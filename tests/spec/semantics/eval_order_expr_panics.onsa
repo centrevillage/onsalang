@@ -1,0 +1,133 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2"]
+
+// W8-03 U7a2/t: which panic of an expression is reported when two of its parts panic (spec §3.5: "左から右に評価する。二項演算子は左の被演算子から、呼び出しは呼び先の式、レシーバ、引数の順に" and
+// "panic しうる式が複数あるときは、この順で最初に panic する式が報告される"; S-75, R-93). The marker is on the line of the statement and its column is where the panicking expression starts
+// (README of the cases, "PANIC"), so the two panics of one line are told by the column. The expressions are in the body of the test, so the panic is the one that the marker reads.
+// No form here is an assignment (see `eval_order_assign_panics.onsa`), an `if`, a block or a `&&` (U7a1, U7a3). The C that the compiler writes cannot show the order of two panics (the boundary
+// gives only the status of a panic); the order of a panic against an early exit (`8 / z + r?`) is seen there, in `tests/host/eval_order_assign_c.onsa`.
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+// Panics (division by zero) when `k` is 0.
+fn mk(k: U32) -> Big {
+  Big { xs: [10000 / k; 4] }
+}
+
+// An aggregate argument, then a scalar.
+fn f(a: U32, b: Big) -> U32 {
+  a + b.xs[0]
+}
+
+// A scalar argument, then an aggregate.
+fn f2(b: Big, a: U32) -> U32 {
+  a + b.xs[1]
+}
+
+fn g(a: U32, b: U32) -> U32 {
+  a * 100 + b
+}
+
+// ------------------------------------------------- operands of one operator
+
+test "the left operand of a sum is evaluated before the right one: a division before an index" {
+  let a: U32 = 8
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let v = a / z + xs[i]   //~ PANIC "the left operand of a sum is evaluated before the right one: a division before an index" @11
+  assert v == 0
+}
+
+test "the left operand of a sum is evaluated before the right one: an index before a division" {
+  let a: U32 = 8
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let v = xs[i] + a / z   //~ PANIC "the left operand of a sum is evaluated before the right one: an index before a division" @11
+  assert v == 0
+}
+
+test "the operands of a division are evaluated before the division: an index in the dividend" {
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let v = xs[i] / z   //~ PANIC "the operands of a division are evaluated before the division: an index in the dividend" @11
+  assert v == 0
+}
+
+test "the right operand of a sum panics when the left one does not" {
+  let a: U32 = 8
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let v = xs[1] + a / z   //~ PANIC "the right operand of a sum panics when the left one does not" @19
+  assert v == 0
+}
+
+test "the index of the right operand panics when the left one does not" {
+  let a: U32 = 8
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let v = a / 1 + xs[i]   //~ PANIC "the index of the right operand panics when the left one does not" @19
+  assert v == 0
+}
+
+// ------------------------------------------------- arguments of one call
+
+test "the first argument of a call is evaluated before the second: a division before an aggregate" {
+  let e: U32 = 0
+  let v = f(100 / e, mk(200 / e))   //~ PANIC "the first argument of a call is evaluated before the second: a division before an aggregate" @13
+  assert v == 0
+}
+
+test "the first argument of a call is evaluated before the second: an aggregate before a division" {
+  let e: U32 = 0
+  let v = f2(mk(200 / e), 100 / e)   //~ PANIC "the first argument of a call is evaluated before the second: an aggregate before a division" @17
+  assert v == 0
+}
+
+test "the first argument of a call is evaluated before the second: an index before a division" {
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let v = g(xs[i], 1 / z)   //~ PANIC "the first argument of a call is evaluated before the second: an index before a division" @13
+  assert v == 0
+}
+
+test "the first argument of a call is evaluated before the second: a division before an index" {
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let v = g(1 / z, xs[i])   //~ PANIC "the first argument of a call is evaluated before the second: a division before an index" @13
+  assert v == 0
+}
+
+test "the second argument of a call panics when the first does not" {
+  let e: U32 = 0
+  let v = f(100 / 1, mk(200 / e))   //~ PANIC "the second argument of a call panics when the first does not" @25
+  assert v == 0
+}
+
+// ------------------------------------------------- the same forms without a panic
+
+test "the arguments of a call give their values when no part panics" {
+  let e: U32 = 5
+  let xs: [U32; 2] = [1, 2]
+  let a = f(100 / e, mk(200 / e))
+  assert a == 270
+  let b = f2(mk(200 / e), 100 / e)
+  assert b == 270
+  let c = g(xs[1], 100 / e)
+  assert c == 220
+}
+
+test "the operands of a sum give their values when no part panics" {
+  let z: U32 = 4
+  let xs: [U32; 2] = [1, 2]
+  assert 8 / z + xs[1] == 4
+  assert xs[1] + 8 / z == 4
+}

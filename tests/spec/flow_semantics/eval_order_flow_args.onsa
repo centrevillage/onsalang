@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§11.3"]
+
+// W8-03 U7a2/t, R-93 (補い 2026-11-25): the arguments of a call of a flow are evaluated from the left as the arguments of a call of a function (§3.5: "呼び出しは呼び先の式、レシーバ、引数の順に"
+// and "flow の本体は、§11.3 のクロックの段の順に評価する。同じ段の中では上の規則に従い"). `g~(100 / e, mk(200 / e))`: `100 / e` and `mk(200 / e)` are of the `block` stage of the parameter
+// `e`, a scalar and an aggregate (`mk` returns `[I32; 2]`) in both orders. The values do not tell the order (no part has an effect), so the tests give the values and that a call with `e = 0`
+// panics and does not write the output. Which of the two panics is reported is not seen here: a panic of `process` is at the call of `process` in the body of the test, not at the
+// expression inside the flow (the same holds for the C of the same flows, whose boundary gives only the status of a panic). The order of the two panics of a flow is seen in the
+// `fn` forms of `eval_order_expr_panics.onsa`.
+
+// `[v, v + 1]`, so the two elements are told from each other (`rt`: it is called with a value of the `block` stage, §11.5).
+rt fn mk(v: I32) -> [I32; 2] {
+  [v, v + 1]
+}
+
+// `a + b[0] + b[1]`.
+flow g(a: I32 at sample, b: [I32; 2] at sample) -> I32 at sample {
+  a + b[0] + b[1]
+}
+
+// `b[0] + b[1] + a`.
+flow g2(b: [I32; 2] at sample, a: I32 at sample) -> I32 at sample {
+  b[0] + b[1] + a
+}
+
+pub flow scalar_then_aggregate(x: I32 at sample, e: I32 at block) -> I32 at sample {
+  x + g~(100 / e, mk(200 / e))
+}
+
+pub flow aggregate_then_scalar(x: I32 at sample, e: I32 at block) -> I32 at sample {
+  x + g2~(mk(200 / e), 100 / e)
+}
+
+test "a call of a flow with a scalar and then an aggregate argument that are made from the parameter gives the values in the order written" {
+  // e = 5: 100 / 5 = 20, mk(200 / 5) = mk(40) = [40, 41]: g = 20 + 40 + 41 = 101. The output is x + 101.
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [0, 0]
+  var st = scalar_then_aggregate.init(8.0)
+  scalar_then_aggregate.process(inout st, scalar_then_aggregate.Params { e: 5 }, xs, inout out)
+  assert out[0] == 102
+  assert out[1] == 103
+}
+
+test "a call of a flow with an aggregate and then a scalar argument that are made from the parameter gives the values in the order written" {
+  // e = 5: mk(200 / 5) = [40, 41], 100 / 5 = 20: g2 = 40 + 41 + 20 = 101. The output is x + 101.
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [0, 0]
+  var st = aggregate_then_scalar.init(8.0)
+  aggregate_then_scalar.process(inout st, aggregate_then_scalar.Params { e: 5 }, xs, inout out)
+  assert out[0] == 102
+  assert out[1] == 103
+}
+
+test "a call of a flow whose two arguments divide by the parameter panics at e = 0 and does not write the output" {
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [7, 7]
+  var st = scalar_then_aggregate.init(8.0)
+  scalar_then_aggregate.process(inout st, scalar_then_aggregate.Params { e: 0 }, xs, inout out) //~ PANIC "a call of a flow whose two arguments divide by the parameter panics at e = 0 and does not write the output"
+  assert out[0] == 7
+}
+
+test "a call of a flow with the aggregate argument first panics at e = 0 and does not write the output" {
+  let xs: [I32; 2] = [1, 2]
+  var out: [I32; 2] = [7, 7]
+  var st = aggregate_then_scalar.init(8.0)
+  aggregate_then_scalar.process(inout st, aggregate_then_scalar.Params { e: 0 }, xs, inout out) //~ PANIC "a call of a flow with the aggregate argument first panics at e = 0 and does not write the output"
+  assert out[0] == 7
+}

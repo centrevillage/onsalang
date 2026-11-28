@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§11.3"]
+
+// W8-03 U7a2a: the arguments of a call of a flow of the `sample` stage are evaluated from the left, as those of a call of a function (§3.5: "呼び出しは呼び先の式、レシーバ、引数の順に"
+// and "同じ段の中では上の規則に従い"), the `block` stage of `eval_order_flow_args.onsa` here at `sample`. `g~(100 / x, mk(200 / x))`: a scalar and then an aggregate, both made from the
+// input. The values do not tell the order; the test that the interpreter runs on the Core with and without the normal form (`NORMALIZED` of `crates/onsa_tests/tests/interp.rs`) compares
+// which of the two divisions panics at x = 0 (the position of the panic inside the flow). Here a panic of `process` is at its call in the body of the test.
+
+// `[v, v + 1]`, so the two elements are told from each other.
+rt fn mk(v: I32) -> [I32; 2] {
+  [v, v + 1]
+}
+
+// `a + b[0] + b[1]`.
+flow g(a: I32 at sample, b: [I32; 2] at sample) -> I32 at sample {
+  a + b[0] + b[1]
+}
+
+pub flow sample_args(x: I32 at sample) -> I32 at sample {
+  x + g~(100 / x, mk(200 / x))
+}
+
+test "the arguments of a call of a flow of the sample stage give the values in the order written" {
+  // x = 5: 100 / 5 = 20, mk(40) = [40, 41], 5 + 20 + 40 + 41 = 106. x = 10: 10, mk(20) = [20, 21], 10 + 10 + 20 + 21 = 61.
+  let xs: [I32; 2] = [5, 10]
+  var out: [I32; 2] = [0, 0]
+  var st = sample_args.init(8.0)
+  sample_args.process(inout st, xs, inout out)
+  assert out[0] == 106
+  assert out[1] == 61
+}
+
+test "the arguments of a call of a flow of the sample stage that divide by the input panic at x = 0" {
+  let xs: [I32; 2] = [0, 1]
+  var out: [I32; 2] = [7, 7]
+  var st = sample_args.init(8.0)
+  sample_args.process(inout st, xs, inout out) //~ PANIC "the arguments of a call of a flow of the sample stage that divide by the input panic at x = 0"
+  assert out[0] == 7
+}

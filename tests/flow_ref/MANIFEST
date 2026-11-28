@@ -28,6 +28,8 @@ file down_gathered_into_named_slow_input_values.tsv rows=5 tests=1 evaluated=1 u
 file down_two_boundaries_values.tsv rows=315 tests=18 evaluated=17 unavailable=0 skipped=1 waiting=0
 file enum_construct.tsv rows=21 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file enum_construct_match.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+file eval_order_flow_args.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file eval_order_flow_args_sample.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file event_arm_values.tsv rows=73 tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
 file event_below_above_block.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file event_block_values.tsv rows=60 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
@@ -218,4 +220,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=219 rows=9505 tests=1631 evaluated=1569 unavailable=1 skipped=61 waiting=6
+total files=221 rows=9531 tests=1637 evaluated=1575 unavailable=1 skipped=61 waiting=6

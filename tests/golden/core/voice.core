@@ -249,7 +249,8 @@ rt fn voice.echo.tick(inout s: voice.echo.State, x: F32) -> F32 {
   }
   let y.vdelay_0.k: U32 = trunc.F32.U32(y.vdelay_0.dc)
   let y.vdelay_0.f: F32 = (y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))
-  let y.vdelay_0.wlk: U32 = ((s.4 + 96001:U32) - y.vdelay_0.k)
+  let __t: U32 = (s.4 + 96001:U32)
+  let y.vdelay_0.wlk: U32 = (__t - y.vdelay_0.k)
   let y.vdelay_0.a: F32 = s.3[known (y.vdelay_0.wlk % 96001:U32)]
   let y.vdelay_0.b: F32 = s.3[known ((y.vdelay_0.wlk - 1:U32) % 96001:U32)]
   let y.vdelay_0: F32 = (((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))
@@ -314,8 +315,10 @@ rt fn voice.Poly.note_on(inout self: voice.Poly, note: U8, velocity: F32) -> () 
   self.2[i] = std.core.Option__U8.Some(note)
   self.1[i].0 = voice.midi_to_hz(note)
   self.1[i].3 = velocity
-  voice.voice.reset(inout self.0[i])
-  self.3 = ((i + 1:U32) % const voice.MAX_VOICES)
+  alias inout __r: voice.voice.State = self.0[i]
+  voice.voice.reset(inout __r)
+  let __t: U32 = (i + 1:U32)
+  self.3 = (__t % const voice.MAX_VOICES)
 }
 rt fn voice.Poly.note_off(inout self: voice.Poly, note: U8) -> () {
   for i in 0:U32..const voice.MAX_VOICES {

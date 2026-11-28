@@ -2,45 +2,71 @@
 //! a use of one is a use of its place, so where roots and projections are
 //! compared it is replaced by that place first ([`resolve`]). The lowering,
 //! the normalization and the verifier read the one table of a function
-//! ([`table`], D-15).
+//! ([`table`], D-15). The verifier's has the views too: what an `inout`
+//! argument writes through a `Let` of a view (the normalization takes
+//! `inout xs.slice(0, n)` to one) is the places it views ([`written`]).
 
 use std::collections::HashMap;
 
-use crate::ir::{FnDef, LocalId, LocalKind, Place, Stmt, StmtKind};
-use crate::walk::{Child, Eval, Part, Role, Scope, block_children, expr_children, place_children, stmt_children};
+use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, LocalKind, Place, Stmt, StmtKind};
+use crate::walk::{
+    Child, Eval, Part, Role, Scope, block_children, expr_children, place_children, stmt_children, written_places,
+};
 
 /// By local of `LocalKind::Alias`: the place its `Alias` statement names,
-/// itself resolved, so the root of each is no alias.
+/// itself resolved, so the root of each is no alias. By local of a `Let` of
+/// a view (of a type that holds one, a value of the forms of
+/// [`written_places`] but no place): its value.
 #[derive(Debug, Default)]
-pub struct Table(HashMap<LocalId, Place>);
+pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>);
 
 /// The table of `f`, of its `Alias` statements in the order of the walk
 /// (one defines an alias before its uses, V-04): a function with no local
 /// of `LocalKind::Alias` is not walked.
 pub fn table(f: &FnDef) -> Table {
-    fn child(t: &mut Table, c: Child<'_>) {
+    with_views(f, &|_| false)
+}
+
+/// The table of `f` and its views, of the locals of a type `views` says
+/// holds a view; a function with neither is not walked.
+pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
+    fn child(t: &mut Table, c: Child<'_>, view: &dyn Fn(LocalId) -> bool) {
         match c {
-            Child::Expr(x, ..) => expr_children(x, &mut |c| child(t, c)),
+            Child::Expr(x, ..) => expr_children(x, &mut |c| child(t, c, view)),
             Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
-                Part::Stmt(s) => stmt(t, s),
-                Part::Value(v, _) => expr_children(v, &mut |c| child(t, c)),
+                Part::Stmt(s) => stmt(t, s, view),
+                Part::Value(v, _) => expr_children(v, &mut |c| child(t, c, view)),
             }),
-            Child::Place(p, role) => place_children(p, role, &mut |c| child(t, c)),
+            Child::Place(p, role) => place_children(p, role, &mut |c| child(t, c, view)),
         }
     }
-    fn stmt(t: &mut Table, s: &Stmt) {
-        stmt_children(s, &mut |c| child(t, c));
-        if let StmtKind::Alias(l, p) = &s.kind {
-            let p = resolve(t, p);
-            t.0.insert(*l, p);
+    fn stmt(t: &mut Table, s: &Stmt, view: &dyn Fn(LocalId) -> bool) {
+        stmt_children(s, &mut |c| child(t, c, view));
+        match &s.kind {
+            StmtKind::Alias(l, p) => _ = t.0.insert(*l, resolve(t, p)),
+            StmtKind::Let(l, e) if view(*l) && e.as_place().is_none() && written_places(e, &mut |_| {}) => {
+                t.1.insert(*l, e.clone());
+            }
+            _ => {}
         }
     }
     let mut t = Table::default();
-    let any = f.locals.iter().any(|l| l.kind != LocalKind::Value);
+    let view = |l: LocalId| views(f.locals[l.0 as usize].ty);
+    let any = f.locals.iter().any(|l| l.kind != LocalKind::Value || views(l.ty));
     if let Some(b) = f.body.as_ref().filter(|_| any) {
-        child(&mut t, Child::Block(b, Scope::Opens, Eval::Always));
+        child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), &view);
     }
     t
+}
+
+/// The places the `inout` argument `e` writes ([`written_places`]), given to
+/// `f`, a local of a view of `t` as the places it views; whether `e` is of
+/// the forms that write places.
+pub fn written<'a>(t: &'a Table, e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) -> bool {
+    written_places(e, &mut |p| match &p.kind {
+        ExprKind::Local(l) if t.1.contains_key(l) => _ = written(t, &t.1[l], f),
+        _ => f(p),
+    })
 }
 
 /// `p` with its root replaced by the place it names, when it is an alias

@@ -231,11 +231,12 @@ fn resolve_replaces_an_alias_by_the_place_it_names() {
 /// The first user (R-433, §3.5): a planar `inout` argument whose index is
 /// not repeatable is named by an alias written through, its index
 /// evaluated once there; one of a repeatable index stays the place, with
-/// no alias and no temporary (`build::stays`).
+/// no alias and no temporary (`build::stays`). As the lowering makes them:
+/// the normal form then takes the two checks of `ws[i]` apart (R2).
 #[test]
 fn a_planar_inout_argument_of_an_index_with_an_effect_is_an_alias() {
     let src = "fn next(inout n: U32) -> U32 {\n  n = n + 1\n  n - 1\n}\n\nfn zero(inout xs: [Span[U8]; 2]) {\n  xs[0].fill!(0)\n}\n\npub fn f(inout ws: [[[U8; 2]; 2]; 2]) {\n  var i: U32 = 0\n  zero(inout ws[next(inout i)])\n  zero(inout ws[i])\n}\n";
-    let d = crate::dump(&super::core(src));
+    let d = crate::dump(&super::core_unnormalized(src));
     let at = d.find("fn t.f(").expect("t.f");
     let f = &d[at..];
     assert_eq!(f.matches("alias inout __planar").count(), 1, "{f}");
@@ -475,4 +476,43 @@ fn a_write_through_a_nested_alias_is_through_the_alias_at_its_root() {
     rejected(&m, Rule::V21, &format!("the alias 4 {LOST}"));
     let m = module(Mode::Inout, |m| [nested(), vec![set(xs(0, 1), 3), read(m, R, 1)]].concat());
     rejected(&m, Rule::V21, &format!("the alias 2 {LOST}"));
+}
+
+/// The views of the table (`alias::with_views`, the hole 2 of the review of
+/// U7a2): an `inout` argument that is a `Let` of a view (the normal form
+/// takes `inout g.slice(0, n)` to one) writes the places it views, so V-21
+/// loses an alias of one of them and V-05 sees the write of a borrowed one.
+#[test]
+fn an_inout_view_of_a_let_writes_the_places_it_views() {
+    let src = "fn fill1(inout xs: Span[U32], v: U32) {\n  xs.fill!(v)\n}\npub fn f(inout g: [U32; 4], n: U32) -> U32 {\n  fill1(inout g.slice(0, n), g.slice(1, n).len())\n  g[0]\n}\n";
+    let m = super::core(src);
+    let d = crate::dump::dump_item(&m, "t.f");
+    assert!(d.contains(": Span[U32] = slice(span(g), 0:U32, n)\n") && d.contains("t.fill1(inout __t@"), "{d}");
+    let fi = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    // An alias of `g[0]` before the call, read after it.
+    let mut lost = m.clone();
+    let f = &mut lost.fns[fi];
+    let q = LocalId(f.locals.len() as u32);
+    f.locals.push(Local { name: "q".into(), ty: Types::U32, kind: LocalKind::Alias { write: false } });
+    let body = f.body.as_mut().expect("a body");
+    body.stmts
+        .insert(0, alias(q, Place::Index(Box::new(Place::Local(LocalId(0))), Box::new(n(0)), sp(), Bounds::Known)));
+    body.value = Some(Box::new(Expr::new(Types::U32, at(), ExprKind::Local(q))));
+    rejected(&lost, Rule::V21, &format!("the alias {} {LOST}", q.0));
+    // `g` taken by borrow.
+    let mut borrowed = m.clone();
+    borrowed.fns[fi].params[0].mode = Mode::Borrow;
+    let err = verify(&borrowed).expect_err("a write of `g`");
+    assert!(err.rule == Rule::V05 && err.message.contains("write to the borrowed parameter `g`"), "{err}");
+}
+
+/// The views of the table are the locals of a type that holds a view only:
+/// a `Let` of an array of two borrowed parameters, of the forms of
+/// `written_places` too, is a value of its own, so its `inout` argument in
+/// a function with a view writes it and not the parameters (V-05 passes).
+#[test]
+fn a_let_of_no_view_is_none_of_the_views() {
+    let src = "fn bump(inout a: [U32; 2]) {\n  a[0] = a[0] + 1\n}\nfn fill2(inout a: Span[U32], b: Span[U32]) {\n  a.fill!(b.len())\n}\npub fn f(x: U32, y: U32, n: U32) -> U32 {\n  var g: [U32; 8] = [0; 8]\n  let h: [U32; 8] = [1; 8]\n  var a = [x, y]\n  bump(inout a)\n  fill2(inout g.slice(0, n), h.slice(1, n))\n  a[0] + x + g[0]\n}\n";
+    let d = crate::dump::dump_item(&super::core(src), "t.f");
+    assert!(d.contains("let a: [U32; 2] = [x, y]\n  t.bump(inout a)\n") && d.contains("t.fill2(inout __t@"), "{d}");
 }

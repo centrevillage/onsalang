@@ -106,7 +106,7 @@ pub fn verify(m: &Module) -> Result<(), VerifyError> {
             f: Some(f),
             env: Env::new(Parts { tys: &m.tys, types: &m.types }, (&consts, &below), Some(f)),
             visible: vec![false; f.locals.len()],
-            aliases: crate::alias::table(f),
+            aliases: crate::alias::with_views(f, &|t| m.facts(t).views),
             aliased: aliased::Aliased::of(f),
             undo: Vec::new(),
             lets: vec![false; f.locals.len()],

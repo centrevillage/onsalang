@@ -367,7 +367,7 @@ fn what_a_delay_stores_of_events_is_read_where_it_is_written() {
   q
 }";
     let t = event_fn(f, "f.tick");
-    let (inner, outer) = (at(&t, "(x + 1:U32))"), at(&t, "let k: U32"));
+    let (inner, outer) = (at(&t, "t.gen.tick(inout s.3, __t"), at(&t, "let k: U32"));
     // The reads of the state (the `let q@` of the `prev~` is after them).
     let state = |r: usize| t[r..].lines().next().is_some_and(|l| l.contains(": U32 = s."));
     let reads: Vec<usize> = t.match_indices("let q@").map(|x| x.0).filter(|&r| state(r)).collect();
@@ -387,7 +387,13 @@ flow gen4(x: U32 at (sample / 4)) -> U32 at event { Some(x) }";
     let t = event_fn(f, "f.tick_4");
     in_order(
         &t,
-        &["let q._hoist_0: U32 = s.", "let k: U32", "t.gen4.tick_4(", "t.f.ev_0(", "((q._hoist_0 * 2:U32) + k)"],
+        &[
+            "let q._hoist_0: U32 = s.",
+            "let k: U32",
+            "t.gen4.tick_4(",
+            "t.f.ev_0(",
+            "= (q._hoist_0 * 2:U32)\n  s.5 = (__t + k)",
+        ],
     );
     assert!(!event_fn(f, "f.tick").contains("_hoist"), "{t}");
 }
@@ -442,16 +448,15 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
     in_order(&t, &["for i in 0:U32..2:U32", "for j in 1:U32..4:U32", "t.f.ev_0(inout s, t, i, j, payload("]);
     assert!(!t.contains("ev_1"), "{t}");
     let e = event_fn(f, "f.ev_0");
-    let first = "t.stamp.ev_0(inout s.1[i].0[(j - 1:U32)].1, t, ev)";
-    in_order(
-        &e,
-        &["inout s: t.f.State, t: U32, i: U32, j: U32, ev: U32) -> ()", first, "t.f.ev_1(inout s, i, j, payload("],
-    );
+    // The place of the replica, its checks taken apart before the call
+    // (the normal form, R2).
+    let first = [": [t.f.r.par_0.State; 3] = s.1[i].0\n", "let __t: U32 = (j - 1:U32)\n", "[__t].1\n"];
+    let call = "t.stamp.ev_0(inout __r";
+    in_order(&e, &["inout s: t.f.State, t: U32, i: U32, j: U32, ev: U32) -> ()", first[0], first[1], first[2], call]);
+    in_order(&e, &[call, "t.f.ev_1(inout s, i, j, payload("]);
     let e1 = event_fn(f, "f.ev_1");
-    in_order(
-        &e1,
-        &["inout s: t.f.State, i: U32, j: U32, ev: U32) -> ()", "t.cnt.ev_0(inout s.1[i].0[(j - 1:U32)].0, ev)"],
-    );
+    let header = "inout s: t.f.State, i: U32, j: U32, ev: U32) -> ()";
+    in_order(&e1, &[header, first[0], first[1], "[__t].0\n", "t.cnt.ev_0(inout __r"]);
     assert!(!e.contains("for ") && !e1.contains("for "), "{e}{e1}");
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
   let d = gen~(x)

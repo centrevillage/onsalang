@@ -1,0 +1,256 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§12.7"]
+
+// W8-03 U7a2/t: the values of an assignment whose right-hand side and place both have effects (spec §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"; R-93, S-75,
+// S-1264, S-1275, R-534). The forms of `eval_order.onsa` (`ys[next(inout k)] = next(inout k)` and the nested `grid[next][next] = next` of scalars) and of
+// `eval_order_struct_index.onsa` (nested indices, the log) are not repeated; the right-hand sides here return an aggregate (`Big`, §12.7: the compiler may build it in the place it is
+// assigned to, which must not change what is read or written), read a place, or build a struct literal into a place that already holds a value. The same forms run in the C that
+// the compiler writes in `tests/host/eval_order_assign_c.onsa` (§13.4). The panics of the same forms are in `eval_order_assign_panics.onsa`.
+//
+// An index that changes its own base is E0702 (S-1275), so no form here writes the base of an index in its index.
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+// A `Big` of four equal elements.
+fn mkv(v: U32) -> Big {
+  Big { xs: [v; 4] }
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// `k` goes up by one and the old value is returned.
+fn take(inout k: U32) -> U32 {
+  let old = k
+  k = k + 1
+  old
+}
+
+// `k` goes up by one and a `Big` of the new value is returned.
+fn next_big(inout k: U32) -> Big {
+  k = k + 1
+  mkv(k)
+}
+
+// `j` goes up by one and a `Big` of `v` is returned.
+fn bump_mk(inout j: U32, v: U32) -> Big {
+  j = j + 1
+  mkv(v)
+}
+
+// A `Big` of the value that `c` has when it is called.
+fn mkc(c: U32) -> Big {
+  mkv(c)
+}
+
+pub struct P {
+  a: Big,
+  b: U32,
+}
+
+pub struct Wp {
+  p: P,
+  n: U32,
+}
+
+pub struct Q {
+  a: U32,
+  b: U32,
+}
+
+pub struct Poly {
+  notes: [Option[U32]; 4],
+}
+
+impl Poly {
+  fn note_on(inout self, i: U32, note: U32) {
+    self.notes[i] = Some(note)
+  }
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+// ------------------------------------------------- the right-hand side is an aggregate
+
+test "an aggregate right-hand side that writes the index variable runs before the index is read" {
+  // The right-hand side first: k = 1 and `Big` of 1. Then the index `next(inout k)` is 2.
+  var ps = [mkv(7), mkv(7), mkv(7), mkv(7)]
+  var k: U32 = 0
+  ps[next(inout k)] = next_big(inout k)
+  assert ps[2].xs[0] == 1
+  assert ps[1].xs[0] == 7
+  assert ps[0].xs[0] == 7
+  assert ps[3].xs[0] == 7
+  assert k == 2
+}
+
+test "a right-hand side that writes the variable of the index leaves the index to read the new value" {
+  // The right-hand side first: j = 1 and `Big` of 3. The index `j` is read after it, so it is 1.
+  var ps = [mkv(0), mkv(0)]
+  var j: U32 = 0
+  ps[j] = bump_mk(inout j, 3)
+  assert ps[1].xs[0] == 3
+  assert ps[0].xs[0] == 0
+  assert j == 1
+}
+
+test "a right-hand side that reads the variable that the index writes reads the old value" {
+  // The right-hand side first: `mkc(c)` with c = 0. Then the index `next(inout c)` is 1.
+  var ps = [mkv(7), mkv(7), mkv(7)]
+  var c: U32 = 0
+  ps[next(inout c)] = mkc(c)
+  assert ps[1].xs[0] == 0
+  assert ps[0].xs[0] == 7
+  assert ps[2].xs[0] == 7
+  assert c == 1
+}
+
+// ------------------------------------------------- the first index is read before the later one writes it (R-534)
+
+test "an assignment reads the index of the base before the later index writes it" {
+  // The right-hand side is 5. The base `g[k]` reads k = 0, then `take(inout k)` gives 0 and k = 1: g[0][0] = 5 (a read of k after the later index would write g[1][0]).
+  var g: [[U32; 2]; 2] = [[0, 1], [10, 11]]
+  var k: U32 = 0
+  g[k][take(inout k)] = 5
+  assert g[0][0] == 5
+  assert g[1][0] == 10
+  assert g[0][1] == 1
+  assert g[1][1] == 11
+  assert k == 1
+}
+
+test "a read takes the index of the base before the later index writes it" {
+  // g[k] reads k = 0, then `take(inout k)` gives 0: g[0][0] = 0 (not g[1][0] = 10).
+  let g: [[U32; 2]; 2] = [[0, 1], [10, 11]]
+  var k: U32 = 0
+  let v = g[k][take(inout k)]
+  assert v == 0
+  assert k == 1
+}
+
+test "an assignment of an aggregate reads the index of the base before the later index writes it" {
+  // The right-hand side `mkv(7)` has no effect. The base `pss[k]` reads k = 0, then `take(inout k)` gives the old value 0 and k = 1: pss[0][0].
+  var pss = [[mkv(0), mkv(0)], [mkv(0), mkv(0)]]
+  var k: U32 = 0
+  pss[k][take(inout k)] = mkv(7)
+  assert pss[0][0].xs[0] == 7
+  assert pss[1][0].xs[0] == 0
+  assert pss[0][1].xs[0] == 0
+  assert pss[1][1].xs[0] == 0
+  assert k == 1
+}
+
+// ------------------------------------------------- the right-hand side is a place
+
+test "a right-hand side that reads a place runs before the index that writes a variable" {
+  // The right-hand side `qs[next(inout k)]` first: k = 1, `Big` of 5. Then the index `next(inout k)` is 2.
+  var ps = [mkv(0), mkv(0), mkv(0)]
+  let qs = [mkv(4), mkv(5), mkv(6)]
+  var k: U32 = 0
+  ps[next(inout k)] = qs[next(inout k)]
+  assert ps[2].xs[0] == 5
+  assert ps[1].xs[0] == 0
+  assert ps[0].xs[0] == 0
+  assert k == 2
+}
+
+test "a scalar right-hand side that reads a place runs before the index that writes a variable" {
+  var ys: [U32; 3] = [0, 0, 0]
+  let xs: [U32; 3] = [4, 5, 6]
+  var k: U32 = 0
+  ys[next(inout k)] = xs[next(inout k)]
+  assert ys[2] == 5
+  assert ys[1] == 0
+  assert ys[0] == 0
+  assert k == 2
+}
+
+test "a place copied into a place of another index takes the element read" {
+  var ps = [mkv(0), mkv(0)]
+  let qs = [mkv(4), mkv(5)]
+  let i: U32 = 1
+  let j: U32 = 0
+  ps[i] = qs[j]
+  assert ps[1].xs[0] == 4
+  assert ps[0].xs[0] == 0
+  assert qs[0].xs[0] == 4
+}
+
+// ------------------------------------------------- a struct literal into a place that holds a value
+
+fn put_p(inout w: Wp, r: Result[U32, U32], t: U32) -> Result[U32, U32] {
+  w.p = P { a: mkv(t), b: r? }
+  Ok(0)
+}
+
+test "a struct literal whose later element returns early leaves the place as it was" {
+  // `r?` is `Err(3)` after the element `a` was built: the function returns `Err(3)` and `w.p` is not assigned.
+  var w = Wp { p: P { a: mkv(1), b: 2 }, n: 0 }
+  match put_p(inout w, Err(3), 9) {
+    Ok(_) => { assert false },
+    Err(e) => { assert e == 3 },
+  }
+  assert w.p.a.xs[0] == 1
+  assert w.p.b == 2
+}
+
+test "the same struct literal whose element does not return early assigns the place" {
+  var w = Wp { p: P { a: mkv(1), b: 2 }, n: 0 }
+  match put_p(inout w, Ok(4), 9) {
+    Ok(v) => { assert v == 0 },
+    Err(_) => { assert false },
+  }
+  assert w.p.a.xs[0] == 9
+  assert w.p.b == 4
+}
+
+test "a struct literal whose later element continues the loop leaves the place as it was" {
+  // i = 1 assigns `P { a: mkv(1), b: 10 }`; i = 2 builds `a` and `continue`s from `b`, so the place keeps the value of i = 1.
+  var w = Wp { p: P { a: mkv(0), b: 0 }, n: 0 }
+  for i in 1 ..< 3 {
+    w.p = P { a: mkv(i), b: if i == 2 { continue } else { i * 10 } }
+    w.n = w.n + 1
+  }
+  assert w.p.a.xs[0] == 1
+  assert w.p.b == 10
+  assert w.n == 1
+}
+
+test "a struct literal that reads the fields of the place it is assigned to reads them before they change" {
+  // Both elements read the old `w.p`: a = mkv(w.p.b) = mkv(2), b = the old a (1).
+  var w = Wp { p: P { a: mkv(1), b: 2 }, n: 0 }
+  w.p = P { a: mkv(w.p.b), b: w.p.a.xs[0] }
+  assert w.p.a.xs[0] == 2
+  assert w.p.b == 1
+}
+
+test "a struct literal of scalars that reads the other field of the place it is assigned to" {
+  // Both elements read the old `q`: a = inc(q.b) = 3, b = inc(q.a) = 2.
+  var q = Q { a: 1, b: 2 }
+  q = Q { a: inc(q.b), b: inc(q.a) }
+  assert q.a == 3
+  assert q.b == 2
+}
+
+// ------------------------------------------------- a right-hand side that has no effect
+
+test "a pure right-hand side is assigned to the element of the index" {
+  var p = Poly { notes: [None, None, None, None] }
+  p.note_on!(2, 60)
+  p.note_on!(0, 61)
+  assert p.notes[2] == Some(60)
+  assert p.notes[0] == Some(61)
+  assert p.notes[1] == None
+  assert p.notes[3] == None
+  p.note_on!(2, 62)
+  assert p.notes[2] == Some(62)
+}

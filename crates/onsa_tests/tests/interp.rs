@@ -317,6 +317,19 @@ const NORMALIZED: &[(&str, &[(&str, &str)])] = &[
     // A `Logic` whose right operand writes, a view written later, the base of
     // a place consumed (H2, H3, k3 and M2 of the review).
     ("tests/spec/semantics/eval_order_logic_and_views.onsa", &[]),
+    // The forms U7a2 changes (R2 and the assignments): two effects in a
+    // tree, and the arguments of a call of a flow of either stage.
+    ("tests/spec/semantics/eval_order_expr_panics.onsa", &[]),
+    ("tests/spec/semantics/eval_order_assign_values.onsa", &[]),
+    ("tests/spec/semantics/eval_order_assign_panics.onsa", &[]),
+    ("tests/spec/flow_semantics/eval_order_flow_args.onsa", &[]),
+    ("tests/spec/flow_semantics/eval_order_flow_args_sample.onsa", &[]),
+    // An aggregate element at a destination before an element that puts
+    // statements out (the regression found in U7a2a).
+    ("tests/spec/semantics/eval_order_dest_elements.onsa", &[]),
+    // An aggregate element at a destination before a later element taken,
+    // and a literal that is an argument (the H1 and M1 of the review).
+    ("tests/spec/semantics/eval_order_dest_later_taken.onsa", &[]),
 ];
 
 /// The record of each test of the Core lowered with `opts` (its full name,
@@ -375,4 +388,37 @@ fn the_normalization_keeps_the_records_of_the_tests() {
         compared += records.len();
     }
     assert!(compared > 0, "no test compared");
+}
+
+/// The elements of a literal at a destination keep their order (§3.5, the
+/// H1 of the review of U7a2a): each of the 343 tuples of three of seven
+/// elements (an index of an aggregate or of a scalar out of range, a
+/// division by zero, a call, a call that panics, a literal), a test of one
+/// source, normalized and not to the same records.
+#[test]
+fn the_normalization_keeps_the_order_of_the_elements_of_a_tuple() {
+    // The text of each element and whether it is an aggregate.
+    const KINDS: [(&str, bool); 7] = [
+        ("ps[i]", true),
+        ("ps[k]", true),
+        ("xs[j]", false),
+        ("(1 / z)", false),
+        ("mkp(xs[l], 0)", true),
+        ("pa(7)", false),
+        ("5", false),
+    ];
+    let mut src = String::from(
+        "pub struct P {\n  a: U32,\n  b: U32,\n}\n\nfn mkp(a: U32, b: U32) -> P {\n  P { a: a, b: b }\n}\n\nfn pa(v: U32) -> U32 {\n  if v == 7 { panic(\"pa\") }\n  v\n}\n",
+    );
+    let read = |n: usize, k: usize| if KINDS[k].1 { format!("t.{n}.a") } else { format!("t.{n}") };
+    for n in 0..KINDS.len().pow(3) {
+        let ks = [n / 49, n / 7 % 7, n % 7];
+        let elems = ks.map(|k| KINDS[k].0).join(", ");
+        let sum = (0..3).map(|e| read(e, ks[e])).collect::<Vec<_>>().join(" + ");
+        src += &format!(
+            "\ntest \"tuple {n}\" {{\n  let ps = [P {{ a: 1, b: 2 }}, P {{ a: 3, b: 4 }}]\n  let xs: [U32; 2] = [1, 2]\n  let (i, j, k, l, z): (U32, U32, U32, U32, U32) = (7, 8, 9, 6, 0)\n  let t = ({elems})\n  assert {sum} + ps[0].a + xs[0] + i + j + k + l + z == 0\n}}\n"
+        );
+    }
+    let records = onsa_diag::stack::run(|| compare_normalized("tuples.onsa", &src));
+    assert_eq!(records.len(), 343, "the tests");
 }

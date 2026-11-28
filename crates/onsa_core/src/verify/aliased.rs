@@ -14,7 +14,7 @@
 use super::{R, Rule, V};
 use crate::ir::*;
 use crate::paths::{Path, disjoint};
-use crate::walk::{Eval, written_places};
+use crate::walk::Eval;
 
 /// The state of the aliases of a function.
 #[derive(Default)]
@@ -161,7 +161,7 @@ impl V<'_> {
             return;
         }
         let (table, pending) = (&self.aliases, &mut self.aliased.pending);
-        written_places(x, &mut |p| {
+        crate::alias::written(table, x, &mut |p| {
             if let (Some(root), Some(path)) = (p.place_root(), Path::of_expr(table, p)) {
                 pending.push((root, path));
             }

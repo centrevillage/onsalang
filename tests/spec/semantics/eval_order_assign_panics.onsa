@@ -1,0 +1,221 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.2", "§12.7"]
+
+// W8-03 U7a2/t: which panic of an assignment is reported when the right-hand side and the place both panic (spec §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"
+// and "panic しうる式が複数あるときは、この順で最初に panic する式が報告される": `xs[i] = f()` で `f` が panic し `i` も範囲外なら `f`; S-75, S-1264 (decided (1): the order of §3.5 is kept without an
+// exception, also for an aggregate that is built in the place, §12.7)). The marker is on the line of the statement and its column is where the panicking expression starts (README of the
+// cases, "PANIC"): the right-hand side starts after the `=`, the place (`ps[i]`, the index expression that fails the range check) at the column 3 of the statement. A panic of the right-hand
+// side is reported at its column, so the first of the two is told from the second by the column. The right-hand side of every statement here is in the body of the test, so the panic is
+// the one that the marker reads (a panic inside a helper reads as the call that the body wrote). The same forms run in C in `tests/host/eval_order_assign_c.onsa`, where only the status
+// of a panic is seen (the C boundary does not carry the position of a panic), so the order of two panics is told only here.
+//
+// An index that changes its own base is E0702 (S-1275); the order of the range check of a base against a later index (`grid[i][1 / z]`) is S-1274 and is not here.
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+pub struct W {
+  big: Big,
+  vs: [Big; 2],
+}
+
+// A `Big` of four equal elements.
+fn mkv(v: U32) -> Big {
+  Big { xs: [v; 4] }
+}
+
+// Panics (division by zero) when `k` is 0.
+fn mk(k: U32) -> Big {
+  Big { xs: [10 / k; 4] }
+}
+
+fn mkdiv(z: U32) -> Big {
+  let q = 10 / z
+  mkv(q)
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// Panics when `k` is 0; the type of the result is the type that the place asks for.
+fn dflt[T: Copy + Default](k: U32) -> T {
+  let d = 10 / k
+  assert d > 0
+  T.default()
+}
+
+// ------------------------------------------------- the right-hand side is reported first
+
+test "the panic of a scalar right-hand side is reported before an index out of range" {
+  let z: U32 = 0
+  let i: U32 = 9
+  var ys: [U32; 4] = [0, 0, 0, 0]
+  ys[i] = 1 / z   //~ PANIC "the panic of a scalar right-hand side is reported before an index out of range" @11
+  assert ys[0] == 0
+}
+
+test "the panic of a call that returns an aggregate is reported before an index out of range" {
+  let z: U32 = 0
+  let i: U32 = 9
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = mkdiv(z)   //~ PANIC "the panic of a call that returns an aggregate is reported before an index out of range" @11
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of a struct literal right-hand side is reported before an index out of range" {
+  let z: U32 = 0
+  let i: U32 = 9
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = Big { xs: [10 / z; 4] }   //~ PANIC "the panic of a struct literal right-hand side is reported before an index out of range" @22
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of an aggregate right-hand side is reported before the first of two indices out of range" {
+  let k: U32 = 0
+  let i: U32 = 5
+  let j: U32 = 6
+  var pss = [[mkv(1), mkv(1)], [mkv(1), mkv(1)]]
+  pss[i][j] = mk(k)   //~ PANIC "the panic of an aggregate right-hand side is reported before the first of two indices out of range" @15
+  assert pss[0][0].xs[0] == 1
+}
+
+test "the panic of an aggregate right-hand side is reported before an index of an array in a field" {
+  let k: U32 = 0
+  let i: U32 = 5
+  var w = W { big: mkv(1), vs: [mkv(1), mkv(1)] }
+  w.vs[i] = mk(k)   //~ PANIC "the panic of an aggregate right-hand side is reported before an index of an array in a field" @13
+  assert w.big.xs[0] == 1
+}
+
+test "the panic of an aggregate right-hand side is reported before an index that is followed by a field" {
+  let k: U32 = 0
+  let i: U32 = 5
+  var ws = [W { big: mkv(1), vs: [mkv(1), mkv(1)] }, W { big: mkv(1), vs: [mkv(1), mkv(1)] }]
+  ws[i].big = mk(k)   //~ PANIC "the panic of an aggregate right-hand side is reported before an index that is followed by a field" @15
+  assert ws[0].big.xs[0] == 1
+}
+
+test "the panic of an aggregate right-hand side is reported before an index that has an effect" {
+  // The index `next(inout c)` is 5, out of range of two elements, and `mk(k)` panics: `mk(k)` first.
+  let k: U32 = 0
+  var c: U32 = 4
+  var ps = [mkv(1), mkv(1)]
+  ps[next(inout c)] = mk(k)   //~ PANIC "the panic of an aggregate right-hand side is reported before an index that has an effect" @23
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of an aggregate right-hand side is reported before an index that subtracts" {
+  // The index `n - 1` is 8, out of range of two elements, and `mk(k)` panics: `mk(k)` first.
+  let k: U32 = 0
+  let n: U32 = 9
+  var ps = [mkv(1), mkv(1)]
+  ps[n - 1] = mk(k)   //~ PANIC "the panic of an aggregate right-hand side is reported before an index that subtracts" @15
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of an arm of an if right-hand side is reported before an index out of range" {
+  let k: U32 = 0
+  let i: U32 = 5
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = if k == 0 {
+    mk(k)   //~ PANIC "the panic of an arm of an if right-hand side is reported before an index out of range" @5
+  } else {
+    mk(1)
+  }
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of an arm of a match right-hand side is reported before an index out of range" {
+  let o: Option[U32] = Some(0)
+  let i: U32 = 5
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = match o {
+    Some(v) => mk(v),   //~ PANIC "the panic of an arm of a match right-hand side is reported before an index out of range" @16
+    None => mk(1),
+  }
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of a generic call that returns a tuple is reported before an index out of range" {
+  let k: U32 = 0
+  let i: U32 = 5
+  var ts: [(U32, U32); 2] = [(0, 0), (0, 0)]
+  ts[i] = dflt(k)   //~ PANIC "the panic of a generic call that returns a tuple is reported before an index out of range" @11
+  assert ts[0].0 == 0
+}
+
+test "the panic of a generic call that returns a scalar is reported before an index out of range" {
+  let k: U32 = 0
+  let i: U32 = 5
+  var us: [U32; 2] = [0, 0]
+  us[i] = dflt(k)   //~ PANIC "the panic of a generic call that returns a scalar is reported before an index out of range" @11
+  assert us[0] == 0
+}
+
+test "the range check of a place that is read is reported before the index of the place that is written" {
+  // Both indices are out of range: the right-hand side `qs[j]` is evaluated first.
+  let i: U32 = 5
+  let j: U32 = 7
+  var ps = [mkv(1), mkv(1)]
+  let qs = [mkv(2), mkv(2)]
+  ps[i] = qs[j]   //~ PANIC "the range check of a place that is read is reported before the index of the place that is written" @11
+  assert ps[0].xs[0] == 1
+}
+
+test "the range check of a scalar element that is read is reported before the index of the place that is written" {
+  let i: U32 = 5
+  let j: U32 = 7
+  var ys: [U32; 2] = [0, 0]
+  let xs: [U32; 2] = [2, 2]
+  ys[i] = xs[j]   //~ PANIC "the range check of a scalar element that is read is reported before the index of the place that is written" @11
+  assert ys[0] == 0
+}
+
+// ------------------------------------------------- only one of the two panics
+
+test "an index out of range is reported when the right-hand side does not panic" {
+  let k: U32 = 1
+  let i: U32 = 5
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = mk(k)   //~ PANIC "an index out of range is reported when the right-hand side does not panic" @3
+  assert ps[0].xs[0] == 1
+}
+
+test "the panic of the right-hand side is reported when the index is in range" {
+  let k: U32 = 0
+  let i: U32 = 1
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = mk(k)   //~ PANIC "the panic of the right-hand side is reported when the index is in range" @11
+  assert ps[0].xs[0] == 1
+}
+
+test "an index out of range of a scalar place is reported when the right-hand side does not panic" {
+  let z: U32 = 1
+  let i: U32 = 9
+  var ys: [U32; 4] = [0, 0, 0, 0]
+  ys[i] = 1 / z   //~ PANIC "an index out of range of a scalar place is reported when the right-hand side does not panic" @3
+  assert ys[0] == 0
+}
+
+test "the later index out of range of a nested place is reported when the right-hand side does not panic" {
+  let k: U32 = 1
+  let i: U32 = 1
+  let j: U32 = 6
+  var pss = [[mkv(1), mkv(1)], [mkv(1), mkv(1)]]
+  pss[i][j] = mk(k)   //~ PANIC "the later index out of range of a nested place is reported when the right-hand side does not panic" @3
+  assert pss[0][0].xs[0] == 1
+}
+
+test "an index that has an effect and is out of range is reported when the right-hand side does not panic" {
+  let k: U32 = 1
+  var c: U32 = 4
+  var ps = [mkv(1), mkv(1)]
+  ps[next(inout c)] = mk(k)   //~ PANIC "an index that has an effect and is out of range is reported when the right-hand side does not panic" @3
+  assert ps[0].xs[0] == 1
+}

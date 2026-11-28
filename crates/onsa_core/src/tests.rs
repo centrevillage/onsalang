@@ -42,10 +42,14 @@ pub(crate) fn package(src: &str) -> (SourceMap, Package) {
 /// Lower a one-module package (lowering verifies it); panics on check or
 /// lowering diagnostics.
 pub(crate) fn core(src: &str) -> Module {
-    let (sources, pkg) = package(src);
-    let a = onsa_sema::analyze(&pkg);
-    assert!(a.diagnostics.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &a.diagnostics));
-    lower(&pkg, &a).unwrap_or_else(|f| panic!("lowering failed:\n{}", failure_text(&sources, &f)))
+    core_opts(src, crate::LowerOptions::default())
+}
+
+/// [`core`] without the stage of the normal form
+/// (`LowerOptions::skip_normalize`): the Core of a test of a form the
+/// lowering makes, which that stage may then split (W8-03).
+pub(crate) fn core_unnormalized(src: &str) -> Module {
+    core_opts(src, crate::LowerOptions { skip_normalize: true, ..Default::default() })
 }
 
 /// Lowering diagnostics of a source that checks cleanly.

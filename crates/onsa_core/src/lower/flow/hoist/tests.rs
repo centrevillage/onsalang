@@ -113,7 +113,9 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
     assert!(d.contains("type t.f.a.par_0.State = struct { par_0: [t.f.a.par_0.par_0.State; 2] }"), "{d}");
     assert!(d.contains("type t.f.b.par_0.State = struct { _hoist_0: F32, _hoist_1: F32 }"), "{d}");
     let init = phase(src, "init");
-    let nested = "for i@4 in 0:U32..2:U32 {\n    for j in 0:U32..2:U32 {\n      s.0[known i@4].0[known j].0 = t.make(round.U32.F32((i@4 + j)))\n";
+    // The argument of `make` with the check of `i + j` is taken before the
+    // call (the normal form, R2).
+    let nested = "for i@4 in 0:U32..2:U32 {\n    for j in 0:U32..2:U32 {\n      let __t: F32 = round.U32.F32((i@4 + j))\n      s.0[known i@4].0[known j].0 = t.make(__t)\n";
     assert!(init.contains(nested), "{init}");
     assert!(init.contains("for i@6 in 0:U32..2:U32 {\n    s.1[known i@6].1 = round.U32.F32(i@6)\n"), "{init}");
     assert_eq!(init.matches("for ").count(), 3, "{init}");

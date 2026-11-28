@@ -887,3 +887,52 @@ target = "tests/host/eval_order_c.onsa::c: an assignment through a field between
 reasons = ["R-93", "S-75"]
 until = "W8-03"
 note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: a scalar right-hand side runs before an index that writes a variable"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: a nested scalar assignment runs the right-hand side before the two indices"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: an aggregate right-hand side runs before an index that writes a variable"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: a right-hand side that writes the variable of the index leaves the index to read the new value"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: a right-hand side that reads the variable that the index writes reads the old value"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: an assignment reads the index of the base before the later index writes it"
+reasons = ["R-534", "S-1275", "R-93"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/eval_order_assign_c.onsa::c: an assignment reads the index of the base before a later index that gives the new value"
+reasons = ["R-534", "S-1275", "R-93"]
+until = "W8-03"
+note = "C は代入の右辺を代入先の添字の後に評価する（§3.5。W8-03 の正規化 U7a2b の代入の規則で直る見込み）"

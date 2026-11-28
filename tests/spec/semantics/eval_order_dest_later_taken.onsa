@@ -1,0 +1,99 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 U7a2a (the implementer, from the repro of the breaker, rules/leader.md 4.9): an aggregate element of a literal before a later element that is taken
+// (§3.5: the elements of a literal and the arguments of a call are evaluated from the left, and the first panic in that order is reported). With
+// i = 7, j = 8 and k = 9 and arrays of length 2, `ps[i]` is out of range first, before `xs[j]` and `ps[k]`. The normal form once took the scalar
+// `xs[j]` before the later `ps[k]` and left the earlier `ps[i]` in the tree, so it reported 8. A literal that is an argument is not at a destination.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  p: P,
+  q: U32,
+  r: P,
+}
+
+fn mkp(a: U32, b: U32) -> P {
+  P { a: a, b: b }
+}
+
+fn peek3(t: (P, U32, P)) -> U32 {
+  t.0.a + t.1 + t.2.a
+}
+
+fn ret(ps: [P; 2], xs: [U32; 2], i: U32, j: U32, k: U32) -> (P, U32, P) {
+  (ps[i], xs[j], ps[k])
+}
+
+test "tuple: index, index, index" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 7
+  let j: U32 = 8
+  let k: U32 = 9
+  let t = (ps[i], xs[j], ps[k]) //~ PANIC "tuple: index, index, index" @12
+  assert t.1 == 0
+}
+
+test "tuple: index, index, call" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 7
+  let j: U32 = 8
+  let t = (ps[i], xs[j], mkp(1, 2)) //~ PANIC "tuple: index, index, call" @12
+  assert t.1 == 0
+}
+
+test "struct: index, index, index" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 7
+  let j: U32 = 8
+  let k: U32 = 9
+  let w = W { p: ps[i], q: xs[j], r: ps[k] } //~ PANIC "struct: index, index, index" @18
+  assert w.q == 0
+}
+
+test "return" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [1, 2]
+  let r = ret(ps, xs, 7, 8, 9) //~ PANIC "return" @11
+  assert r.1 == 0
+}
+
+test "nested" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 7
+  let j: U32 = 8
+  let k: U32 = 9
+  let t = (ps[i], (xs[j], ps[k])) //~ PANIC "nested" @12
+  assert t.1.0 == 0
+}
+
+test "an argument" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 7
+  let j: U32 = 8
+  let k: U32 = 9
+  assert peek3((ps[i], xs[j], ps[k])) == 0 //~ PANIC "an argument" @17
+}
+
+test "values" {
+  let ps = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  let xs: [U32; 2] = [5, 6]
+  let i: U32 = 1
+  let t = (ps[i], xs[i], ps[0])
+  let w = W { p: ps[i], q: xs[0], r: ps[i - 1] }
+  assert t.0.a + t.1 + t.2.b == 11
+  assert w.p.b + w.q + w.r.a == 10
+  assert peek3((ps[0], xs[i], ps[i])) == 10
+  assert ret(ps, xs, 1, 0, 0).1 == 5
+}

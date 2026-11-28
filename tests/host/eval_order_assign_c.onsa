@@ -1,0 +1,868 @@
+// onsa.toml
+// [package]
+// name = "eval_order_assign_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "eoa_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§12.7", "§13.4"]
+//
+// # W8-03 U7a2/t, §3.5 ("代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", "変換先の言語が順序を決めていない所（C の引数や添字）でも、コンパイラが順序を固定して出力する"; S-75, S-1264, S-1275, R-93,
+// # R-534): the C that the compiler writes gives the values that the order of §3.5 gives for an assignment whose right-hand side and place both have effects (the interpreter's forms are in
+// # `tests/spec/semantics/eval_order_assign_values.onsa`; `ys[next(inout k)] = next(inout k)` and `grid[next][next] = next` are in `eval_order.onsa` for the interpreter and here for C).
+// # The three groups of `eval_order_c.onsa` that stay until W8-03 (`assign_logged`, `assign_cube`, `assign_field`: the log of the right-hand side first, the cube, the field between two indices) are the
+// # same forms with a log and are not written again. Each exported function folds what it read into one `U32`. The expected values are derived by hand from §3.5, never from an output;
+// # the value that the wrong order (the index first, or the base index read after the later one) gives is named in the comment of the groups whose forms C writes in the wrong order today.
+// #
+// # The panics (the groups "c: ... panics"): a panic of an exported function is its status 1 (§9.2, §14.2), and the boundary carries no message and no position, so only the status of the
+// # four cases of a form is seen: neither part panics (the value), only the right-hand side, only the index, both. Which of the two panics of the last case C reports cannot be told here
+// # (the interpreter's `eval_order_assign_panics.onsa` tells it by the column). Where a panic and an early exit meet (`put_ret`, `put_try`), the order is seen: the right-hand side exits
+// # before the index is evaluated, so an index out of range does not panic. The same is seen for the operands of a sum and the arguments of a call (`expr_*`, `call_*`: a division against a `?`).
+//
+// # `ys[next(inout k)] = next(inout k)` from k = 0: the right-hand side gives k = 1 and the value 1, then the index is 2 and k = 2: ys[2] = 1, ys[1] = 0. ys[2] * 100 + ys[1] *
+// # 10 + k = 100 + 0 + 2. (The index first: ys[1] = 2, 0 * 100 + 20 + 2.)
+// [[test.host]]
+// name = "c: a scalar right-hand side runs before an index that writes a variable"
+// target = "host"
+// fn = "eval_order_assign_c.scalar_assign"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 102 },
+// ]
+//
+// # `grid[next][next] = next` from k = 0 over 4x4: the right-hand side is 1, the indices are 2 and 3, k = 3: grid[2][3] = 1, grid[1][2] = 0, grid[3][2] = 0. 1 * 1000 + 0 + 0 +
+// # 3. (The indices first: grid[1][2] = 3.)
+// [[test.host]]
+// name = "c: a nested scalar assignment runs the right-hand side before the two indices"
+// target = "host"
+// fn = "eval_order_assign_c.grid_assign"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1003 },
+// ]
+//
+// # `ps[next(inout k)] = next_big(inout k)` from k = 0, ps of 4 `Big` of 0: the right-hand side gives k = 1 and `Big` of 1, then the index is 2 and k = 2: ps[2] = 1, ps[1] = 0,
+// # ps[0] = 0. 1 * 1000 + 0 * 100 + 0 * 10 + 2. (The index first: ps[1] = Big of 2.)
+// [[test.host]]
+// name = "c: an aggregate right-hand side runs before an index that writes a variable"
+// target = "host"
+// fn = "eval_order_assign_c.agg_effect_index"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1002 },
+// ]
+//
+// # `ps[j] = bump_mk(inout j, 3)` from j = 0, ps of 2 `Big` of 0: the right-hand side gives j = 1 and `Big` of 3, then the index j is 1: ps[1] = 3, ps[0] = 0. 3 * 100 + 0 * 10 +
+// # 1. (The index first: ps[0] = 3, 0 + 30 + 1.)
+// [[test.host]]
+// name = "c: a right-hand side that writes the variable of the index leaves the index to read the new value"
+// target = "host"
+// fn = "eval_order_assign_c.rhs_writes_index"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 301 },
+// ]
+//
+// # `ps[next(inout c)] = mkc(c)` from c = 0, ps of 3 `Big` of 7: the right-hand side `mkc(c)` is `Big` of 0, then the index is 1 and c = 1: ps = (7, 0, 7). 7 * 1000 + 0 * 100 +
+// # 7 * 10 + 1. (The index first: mkc(1) = Big of 1 in ps[1], 7171.)
+// [[test.host]]
+// name = "c: a right-hand side that reads the variable that the index writes reads the old value"
+// target = "host"
+// fn = "eval_order_assign_c.index_effect_rhs_reads"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 7071 },
+// ]
+//
+// # `g[k][take(inout k)] = 5` from k = 0 over ((0, 1), (10, 11)) (R-534, k02): the base `g[k]` reads k = 0, `take` gives 0 and k = 1: g[0][0] = 5, g[1][0] = 10. 5 * 1000 + 10 *
+// # 10 + 1. (The base read after the later index: g[1][0] = 5, 0 + 50 + 1.)
+// [[test.host]]
+// name = "c: an assignment reads the index of the base before the later index writes it"
+// target = "host"
+// fn = "eval_order_assign_c.base_index_assign"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 5101 },
+// ]
+//
+// # `g[k][next(inout k)] = 5` from k = 0 over ((0, 1), (10, 11)): the base `g[k]` reads k = 0, `next` gives 1 and k = 1: g[0][1] = 5, g[1][1] = 11. 5 * 1000 + 11 * 10 + 1. (The
+// # base read after the later index: g[1][1] = 5, g[0][1] = 1: 1000 + 50 + 1.)
+// [[test.host]]
+// name = "c: an assignment reads the index of the base before a later index that gives the new value"
+// target = "host"
+// fn = "eval_order_assign_c.base_index_assign_next"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 5111 },
+// ]
+//
+// # `g[k][take(inout k)]` from k = 0 over ((3, 1), (10, 11)) (R-534, k01): the base `g[k]` reads k = 0, `take` gives 0 and k = 1: g[0][0] = 3. 3 * 10 + 1. (The base read after:
+// # g[1][0] = 10, 101.)
+// [[test.host]]
+// name = "c: a read takes the index of the base before the later index writes it"
+// target = "host"
+// fn = "eval_order_assign_c.base_index_read"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 31 },
+// ]
+//
+// # `ps[next(inout k)] = qs[next(inout k)]` from k = 0, ps of 3 `Big` of 0, qs = (4, 5, 6): the right-hand side qs[1] = 5 (k = 1), then the index is 2 (k = 2): ps[2] = 5. 5 *
+// # 1000 + 0 + 0 + 2. (The index first: ps[1] = qs[2] = 6, 600 + 2.)
+// [[test.host]]
+// name = "c: an aggregate right-hand side that reads a place runs before an index that writes a variable"
+// target = "host"
+// fn = "eval_order_assign_c.place_to_place_agg"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 5002 },
+// ]
+//
+// # `ys[next(inout k)] = xs[next(inout k)]` from k = 0, ys = (0, 0, 0), xs = (4, 5, 6): the right-hand side xs[1] = 5 (k = 1), then the index is 2 (k = 2): ys[2] = 5. 5 * 1000 +
+// # 0 + 0 + 2.
+// [[test.host]]
+// name = "c: a scalar right-hand side that reads a place runs before an index that writes a variable"
+// target = "host"
+// fn = "eval_order_assign_c.place_to_place_scalar"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 5002 },
+// ]
+//
+// # `w.p = P { a: mkv(t), b: r? }` with w.p = (Big of 1, 2): with r = 3 (an `Err`) the function returns `Err(3)` and w.p is not assigned: 1 * 1000 + 2 * 100 + 2 (the code 2 of
+// # an `Err`) = 1202; with r = 0 (`Ok(4)`) w.p = (Big of 9, 4): 9 * 1000 + 4 * 100 + 1 = 9401.
+// [[test.host]]
+// name = "c: a struct literal whose later element returns early leaves the place as it was"
+// target = "host"
+// fn = "eval_order_assign_c.exit_leaves_place"
+// steps = [
+//   { call = "fn", args = { r = 3 }, status = 0, result = 1202 },
+//   { call = "fn", args = { r = 0 }, status = 0, result = 9401 },
+// ]
+//
+// # `for i in 1 ..< 3 { w.p = P { a: mkv(i), b: if i == 2 { continue } else { i * 10 } } n += 1 }`: i = 1 assigns (Big of 1, 10) and i = 2 builds `a` and continues, so w.p keeps
+// # (Big of 1, 10) and n = 1: 1 * 1000 + 10 * 10 + 1.
+// [[test.host]]
+// name = "c: a struct literal whose later element continues the loop leaves the place as it was"
+// target = "host"
+// fn = "eval_order_assign_c.continue_leaves_place"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1101 },
+// ]
+//
+// # `w.p = P { a: mkv(w.p.b), b: w.p.a.xs[0] }` from (Big of 1, 2): both elements read the old value: a = Big of 2, b = 1. 2 * 10 + 1.
+// [[test.host]]
+// name = "c: a struct literal that reads the fields of the place it is assigned to reads them before they change"
+// target = "host"
+// fn = "eval_order_assign_c.reads_destination"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 21 },
+// ]
+//
+// # `q = Q { a: inc(q.b), b: inc(q.a) }` from (1, 2): a = inc(2) = 3, b = inc(1) = 2. 3 * 10 + 2.
+// [[test.host]]
+// name = "c: a struct literal of scalars that reads the other field of the place it is assigned to"
+// target = "host"
+// fn = "eval_order_assign_c.reads_destination_scalars"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 32 },
+// ]
+//
+// # `self.notes[i] = Some(note)`: note_on 2 60, note_on 0 61, note_on 2 62: notes = (Some(61), None, Some(62), None). 61 * 10000 + 0 * 100 + 62.
+// [[test.host]]
+// name = "c: a pure right-hand side is assigned to the element of the index"
+// target = "host"
+// fn = "eval_order_assign_c.pure_assign"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 610062 },
+// ]
+//
+// # `ys[i] = 100 / z` over 4 zeros: (i = 1, z = 5): ys[1] = 20: 20 * 100 = 2000; (i = 3, z = 50): ys[3] = 2: 2. Then z = 0 (right-hand side), i = 9 (index), both: status 1.
+// [[test.host]]
+// name = "c: a scalar assignment panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_scalar"
+// steps = [
+//   { call = "fn", args = { i = 1, z = 5 }, status = 0, result = 2000 },
+//   { call = "fn", args = { i = 1, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, z = 5 }, status = 1 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 3, z = 50 }, status = 0, result = 2 },
+// ]
+//
+// # `ps[i] = mk(k)` over (Big of 1, Big of 1), `mk(k)` is Big of 10 / k: (i = 1, k = 5): ps[1] = 2: 1 * 100 + 2 = 102; (i = 0, k = 2): ps[0] = 5: 5 * 100 + 1 = 501.
+// [[test.host]]
+// name = "c: an aggregate call assigned to an index panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_call"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 501 },
+// ]
+//
+// # `ps[i] = Big { xs: [10 / z; 4] }` over (Big of 1, Big of 1): (i = 1, z = 5): 1 * 100 + 2 = 102; (i = 0, z = 2): 5 * 100 + 1 = 501.
+// [[test.host]]
+// name = "c: an aggregate struct literal assigned to an index panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_lit"
+// steps = [
+//   { call = "fn", args = { i = 1, z = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { i = 1, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, z = 5 }, status = 1 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, z = 2 }, status = 0, result = 501 },
+// ]
+//
+// # `pss[i][j] = mk(k)` over 2x2 `Big` of 1: (i = 1, j = 0, k = 5): pss[1][0] = 2: 1000 + 100 + 20 + 1 = 1121; (i = 0, j = 1, k = 2): pss[0][1] = 5: 1000 + 500 + 10 + 1 = 1511.
+// # The panics: k = 0 (right-hand side), i = 5 (the first index), j = 6 (the later index), both.
+// [[test.host]]
+// name = "c: an aggregate assigned to a nested index panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_nested"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 0, k = 5 }, status = 0, result = 1121 },
+//   { call = "fn", args = { i = 1, j = 0, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 5, j = 0, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 1, j = 6, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 5, j = 6, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, j = 1, k = 2 }, status = 0, result = 1511 },
+// ]
+//
+// # `w.vs[i] = mk(k)` over `W { big: Big of 1, vs: (Big of 1, Big of 1) }`: (i = 1, k = 5): vs[1] = 2: 100 + 20 + 1 = 121; (i = 0, k = 2): vs[0] = 5: 500 + 10 + 1 = 511.
+// [[test.host]]
+// name = "c: an aggregate assigned to an index of an array in a field panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_field_array"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 121 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 5, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 5, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 511 },
+// ]
+//
+// # `ws[i].big = mk(k)` over two `W` of Big of 1: (i = 1, k = 5): ws[1].big = 2: 1 * 10 + 2 = 12; (i = 0, k = 2): ws[0].big = 5: 50 + 1 = 51.
+// [[test.host]]
+// name = "c: an aggregate assigned to an index that is followed by a field panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_field_index"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 12 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 5, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 5, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 51 },
+// ]
+//
+// # `ps[i] = if k == 0 { mk(k) } else { mk(2) }` over (Big of 1, Big of 1): (i = 1, k = 7): mk(2) = 5: 100 + 5 = 105; (i = 0, k = 1): 5 * 100 + 1 = 501. k = 0 takes `mk(0)`,
+// # which panics.
+// [[test.host]]
+// name = "c: an if right-hand side assigned to an index panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_if"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 7 }, status = 0, result = 105 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 7 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 1 }, status = 0, result = 501 },
+// ]
+//
+// # `ps[i] = match Some(k) { Some(v) => mk(v), None => mk(1) }` over (Big of 1, Big of 1): (i = 1, k = 5): mk(5) = 2: 102; (i = 0, k = 2): mk(2) = 5: 501.
+// [[test.host]]
+// name = "c: a match right-hand side assigned to an index panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_match"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 501 },
+// ]
+//
+// # `ps[next(inout c)] = mk(k)` over three Big of 1, c from c0: (c0 = 0, k = 5): the index is 1 and c = 1: ps[1] = 2: 1000 + 200 + 10 + 1 = 1211; (c0 = 1, k = 2): the index is 2
+// # and c = 2: ps[2] = 5: 1000 + 100 + 50 + 2 = 1152. c0 = 4 gives the index 5, out of range.
+// [[test.host]]
+// name = "c: an aggregate assigned to an index that has an effect panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_effect_index"
+// steps = [
+//   { call = "fn", args = { c0 = 0, k = 5 }, status = 0, result = 1211 },
+//   { call = "fn", args = { c0 = 0, k = 0 }, status = 1 },
+//   { call = "fn", args = { c0 = 4, k = 5 }, status = 1 },
+//   { call = "fn", args = { c0 = 4, k = 0 }, status = 1 },
+//   { call = "fn", args = { c0 = 1, k = 2 }, status = 0, result = 1152 },
+// ]
+//
+// # `ps[n - 1] = mk(k)` over (Big of 1, Big of 1): (n = 2, k = 5): the index is 1: 102; (n = 1, k = 2): the index is 0: 501. n = 9 gives the index 8, out of range.
+// [[test.host]]
+// name = "c: an aggregate assigned to an index that subtracts panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_minus"
+// steps = [
+//   { call = "fn", args = { n = 2, k = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { n = 2, k = 0 }, status = 1 },
+//   { call = "fn", args = { n = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { n = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { n = 1, k = 2 }, status = 0, result = 501 },
+// ]
+//
+// # `xs[i] = dflt(k)` in a generic function over (5, 6) with T = U32 (`dflt` gives the default 0): (i = 1, k = 5): (5, 0): 5 * 10 + 0 = 50; (i = 0, k = 2): (0, 6): 0 * 10 + 6 =
+// # 6.
+// [[test.host]]
+// name = "c: a generic call assigned to a scalar element panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_generic_scalar"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 50 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 6 },
+// ]
+//
+// # `xs[i] = dflt(k)` in a generic function over ((1, 2), (3, 4)) with T = (U32, U32): (i = 1, k = 5): ((1, 2), (0, 0)): 1000 + 200 = 1200; (i = 0, k = 2): ((0, 0), (3, 4)): 30
+// # + 4 = 34.
+// [[test.host]]
+// name = "c: a generic call assigned to a tuple element panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_generic_tuple"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 1200 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 34 },
+// ]
+//
+// # `ps[i] = qs[j]` over ps = (Big of 1, Big of 1), qs = (Big of 2, Big of 3): (i = 1, j = 0): ps[1] = 2: 1 * 10 + 2 = 12; (i = 0, j = 1): ps[0] = 3: 30 + 1 = 31. j = 7 is the
+// # right-hand side, i = 5 the index.
+// [[test.host]]
+// name = "c: a place copied into a place panics only where the right-hand side or the index fails"
+// target = "host"
+// fn = "eval_order_assign_c.put_copy"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 0 }, status = 0, result = 12 },
+//   { call = "fn", args = { i = 1, j = 7 }, status = 1 },
+//   { call = "fn", args = { i = 5, j = 0 }, status = 1 },
+//   { call = "fn", args = { i = 5, j = 7 }, status = 1 },
+//   { call = "fn", args = { i = 0, j = 1 }, status = 0, result = 31 },
+// ]
+//
+// # `for i in 0 ..< 2 { ps[i] = mk(k + i) }` over (Big of 1, Big of 1): k = 1: mk(1) = 10, mk(2) = 5: 10 * 100 + 5 = 1005; k = 2: mk(2) = 5, mk(3) = 3: 500 + 3 = 503; k = 0: the
+// # first iteration panics: status 1.
+// [[test.host]]
+// name = "c: an aggregate assigned in a loop to the element of the loop variable"
+// target = "host"
+// fn = "eval_order_assign_c.put_loop"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1005 },
+//   { call = "fn", args = { k = 0 }, status = 1 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 503 },
+// ]
+//
+// # `ps[i] = match o { Some(v) => mk(v), None => { return 7 } }` with o = None when k = 0, over (Big of 1, Big of 1): (i = 1, k = 5): mk(5) = 2: 102. (i = 9, k = 0): the
+// # right-hand side returns 7 before the index is evaluated: status 0 and 7 (not a panic of the index). (i = 9, k = 5): the index is out of range: status 1. (i = 1, k = 0): 7.
+// [[test.host]]
+// name = "c: an early return of the right-hand side comes before an index out of range"
+// target = "host"
+// fn = "eval_order_assign_c.put_ret"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 0, result = 7 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 0, result = 7 },
+// ]
+//
+// # `ps[i] = mkr(k)?` where `mkr(0)` is `Err(7)`, over (Big of 1, Big of 1), the function giving 500 + e for `Err(e)`: (i = 1, k = 5): ps[1] = 2: 102. (i = 9, k = 0): the
+// # right-hand side exits with `Err(7)` before the index is evaluated: 507 (not a panic of the index). (i = 9, k = 5): the index is out of range: status 1. (i = 1, k = 0): 507.
+// [[test.host]]
+// name = "c: a try of the right-hand side comes before an index out of range"
+// target = "host"
+// fn = "eval_order_assign_c.put_try"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 0, result = 507 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 0, result = 507 },
+// ]
+//
+// # `8 / z + r?` where r is `Ok(1)` for e = 0 and `Err(e)` otherwise, the function giving 500 + e for an `Err(e)`: (z = 4, e = 0): 2 + 1 = 3; (z = 0, e = 0): the division
+// # panics: status 1; (z = 4, e = 7): the try exits with `Err(7)`: 507; (z = 0, e = 7): the division comes first and panics: status 1 (a try first would give 507).
+// [[test.host]]
+// name = "c: a division on the left of a sum comes before a try on the right"
+// target = "host"
+// fn = "eval_order_assign_c.expr_div_then_try"
+// steps = [
+//   { call = "fn", args = { z = 4, e = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { z = 0, e = 0 }, status = 1 },
+//   { call = "fn", args = { z = 4, e = 7 }, status = 0, result = 507 },
+//   { call = "fn", args = { z = 0, e = 7 }, status = 1 },
+// ]
+//
+// # `r? + 8 / z`: (z = 4, e = 0): 1 + 2 = 3; (z = 0, e = 0): the division panics: status 1; (z = 4, e = 7): 507; (z = 0, e = 7): the try comes first and exits with `Err(7)`: 507
+// # (a division first would panic).
+// [[test.host]]
+// name = "c: a try on the left of a sum comes before a division on the right"
+// target = "host"
+// fn = "eval_order_assign_c.expr_try_then_div"
+// steps = [
+//   { call = "fn", args = { z = 4, e = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { z = 0, e = 0 }, status = 1 },
+//   { call = "fn", args = { z = 4, e = 7 }, status = 0, result = 507 },
+//   { call = "fn", args = { z = 0, e = 7 }, status = 0, result = 507 },
+// ]
+//
+// # `g2(100 / z, r?)` with g2(a, b) = a * 100 + b: (z = 4, e = 0): 25 * 100 + 1 = 2501; (z = 0, e = 0): status 1; (z = 4, e = 7): 507; (z = 0, e = 7): the division comes first
+// # and panics: status 1 (a try first would give 507).
+// [[test.host]]
+// name = "c: a division in the first argument of a call comes before a try in the second"
+// target = "host"
+// fn = "eval_order_assign_c.call_div_then_try"
+// steps = [
+//   { call = "fn", args = { z = 4, e = 0 }, status = 0, result = 2501 },
+//   { call = "fn", args = { z = 0, e = 0 }, status = 1 },
+//   { call = "fn", args = { z = 4, e = 7 }, status = 0, result = 507 },
+//   { call = "fn", args = { z = 0, e = 7 }, status = 1 },
+// ]
+//
+// # `g2(r?, 100 / z)`: (z = 4, e = 0): 1 * 100 + 25 = 125; (z = 0, e = 0): status 1; (z = 4, e = 7): 507; (z = 0, e = 7): the try comes first and exits with `Err(7)`: 507 (a
+// # division first would panic).
+// [[test.host]]
+// name = "c: a try in the first argument of a call comes before a division in the second"
+// target = "host"
+// fn = "eval_order_assign_c.call_try_then_div"
+// steps = [
+//   { call = "fn", args = { z = 4, e = 0 }, status = 0, result = 125 },
+//   { call = "fn", args = { z = 0, e = 0 }, status = 1 },
+//   { call = "fn", args = { z = 4, e = 7 }, status = 0, result = 507 },
+//   { call = "fn", args = { z = 0, e = 7 }, status = 0, result = 507 },
+// ]
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+pub struct W {
+  big: Big,
+  vs: [Big; 2],
+}
+
+pub struct P {
+  a: Big,
+  b: U32,
+}
+
+pub struct Wp {
+  p: P,
+  n: U32,
+}
+
+pub struct Q {
+  a: U32,
+  b: U32,
+}
+
+pub struct Poly {
+  notes: [Option[U32]; 4],
+}
+
+// A `Big` of four equal elements.
+fn mkv(v: U32) -> Big {
+  Big { xs: [v; 4] }
+}
+
+// Panics (division by zero) when `k` is 0.
+fn mk(k: U32) -> Big {
+  Big { xs: [10 / k; 4] }
+}
+
+// `Err(7)` when `k` is 0.
+fn mkr(k: U32) -> Result[Big, U32] {
+  if k == 0 { Err(7) } else { Ok(mkv(10 / k)) }
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// `k` goes up by one and the old value is returned.
+fn take(inout k: U32) -> U32 {
+  let old = k
+  k = k + 1
+  old
+}
+
+// `k` goes up by one and a `Big` of the new value is returned.
+fn next_big(inout k: U32) -> Big {
+  k = k + 1
+  mkv(k)
+}
+
+// `j` goes up by one and a `Big` of `v` is returned.
+fn bump_mk(inout j: U32, v: U32) -> Big {
+  j = j + 1
+  mkv(v)
+}
+
+// A `Big` of the value that `c` has when it is called.
+fn mkc(c: U32) -> Big {
+  mkv(c)
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+// Panics when `k` is 0; the type of the result is the type that the place asks for.
+fn dflt[T: Copy + Default](k: U32) -> T {
+  let _ = 10 / k
+  T.default()
+}
+
+fn put_g[T: Copy + Default](inout xs: [T; 2], i: U32, k: U32) {
+  xs[i] = dflt(k)
+}
+
+impl Poly {
+  fn note_on(inout self, i: U32, note: U32) {
+    self.notes[i] = Some(note)
+  }
+}
+
+fn note_or(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn put_p(inout w: Wp, r: Result[U32, U32], t: U32) -> Result[U32, U32] {
+  w.p = P { a: mkv(t), b: r? }
+  Ok(0)
+}
+
+fn try_put(inout ps: [Big; 2], i: U32, k: U32) -> Result[U32, U32] {
+  ps[i] = mkr(k)?
+  Ok(0)
+}
+
+// ------------------------------------------------- values
+
+@export
+pub fn scalar_assign() -> U32 {
+  var k: U32 = 0
+  var ys: [U32; 4] = [0, 0, 0, 0]
+  ys[next(inout k)] = next(inout k)
+  ys[2] * 100 + ys[1] * 10 + k
+}
+
+@export
+pub fn grid_assign() -> U32 {
+  var k: U32 = 0
+  var grid: [[U32; 4]; 4] = [[0; 4]; 4]
+  grid[next(inout k)][next(inout k)] = next(inout k)
+  grid[2][3] * 1000 + grid[1][2] * 100 + grid[3][2] * 10 + k
+}
+
+@export
+pub fn agg_effect_index() -> U32 {
+  var k: U32 = 0
+  var ps = [mkv(0), mkv(0), mkv(0), mkv(0)]
+  ps[next(inout k)] = next_big(inout k)
+  ps[2].xs[0] * 1000 + ps[1].xs[0] * 100 + ps[0].xs[0] * 10 + k
+}
+
+@export
+pub fn rhs_writes_index() -> U32 {
+  var ps = [mkv(0), mkv(0)]
+  var j: U32 = 0
+  ps[j] = bump_mk(inout j, 3)
+  ps[1].xs[0] * 100 + ps[0].xs[0] * 10 + j
+}
+
+@export
+pub fn index_effect_rhs_reads() -> U32 {
+  var ps = [mkv(7), mkv(7), mkv(7)]
+  var c: U32 = 0
+  ps[next(inout c)] = mkc(c)
+  ps[0].xs[0] * 1000 + ps[1].xs[0] * 100 + ps[2].xs[0] * 10 + c
+}
+
+@export
+pub fn base_index_assign() -> U32 {
+  var g: [[U32; 2]; 2] = [[0, 1], [10, 11]]
+  var k: U32 = 0
+  g[k][take(inout k)] = 5
+  g[0][0] * 1000 + g[1][0] * 10 + k
+}
+
+@export
+pub fn base_index_assign_next() -> U32 {
+  var g: [[U32; 2]; 2] = [[0, 1], [10, 11]]
+  var k: U32 = 0
+  g[k][next(inout k)] = 5
+  g[0][1] * 1000 + g[1][1] * 10 + k
+}
+
+@export
+pub fn base_index_read() -> U32 {
+  let g: [[U32; 2]; 2] = [[3, 1], [10, 11]]
+  var k: U32 = 0
+  let v = g[k][take(inout k)]
+  v * 10 + k
+}
+
+@export
+pub fn place_to_place_agg() -> U32 {
+  var ps = [mkv(0), mkv(0), mkv(0)]
+  let qs = [mkv(4), mkv(5), mkv(6)]
+  var k: U32 = 0
+  ps[next(inout k)] = qs[next(inout k)]
+  ps[2].xs[0] * 1000 + ps[1].xs[0] * 100 + ps[0].xs[0] * 10 + k
+}
+
+@export
+pub fn place_to_place_scalar() -> U32 {
+  var ys: [U32; 3] = [0, 0, 0]
+  let xs: [U32; 3] = [4, 5, 6]
+  var k: U32 = 0
+  ys[next(inout k)] = xs[next(inout k)]
+  ys[2] * 1000 + ys[1] * 100 + ys[0] * 10 + k
+}
+
+@export
+pub fn exit_leaves_place(r: U32) -> U32 {
+  var w = Wp { p: P { a: mkv(1), b: 2 }, n: 0 }
+  let rr: Result[U32, U32] = if r == 0 { Ok(4) } else { Err(r) }
+  let code = match put_p(inout w, rr, 9) {
+    Ok(_) => 1,
+    Err(_) => 2,
+  }
+  w.p.a.xs[0] * 1000 + w.p.b * 100 + code
+}
+
+@export
+pub fn continue_leaves_place() -> U32 {
+  var w = Wp { p: P { a: mkv(0), b: 0 }, n: 0 }
+  for i in 1 ..< 3 {
+    w.p = P { a: mkv(i), b: if i == 2 { continue } else { i * 10 } }
+    w.n = w.n + 1
+  }
+  w.p.a.xs[0] * 1000 + w.p.b * 10 + w.n
+}
+
+@export
+pub fn reads_destination() -> U32 {
+  var w = Wp { p: P { a: mkv(1), b: 2 }, n: 0 }
+  w.p = P { a: mkv(w.p.b), b: w.p.a.xs[0] }
+  w.p.a.xs[0] * 10 + w.p.b
+}
+
+@export
+pub fn reads_destination_scalars() -> U32 {
+  var q = Q { a: 1, b: 2 }
+  q = Q { a: inc(q.b), b: inc(q.a) }
+  q.a * 10 + q.b
+}
+
+@export
+pub fn pure_assign() -> U32 {
+  var p = Poly { notes: [None, None, None, None] }
+  p.note_on!(2, 60)
+  p.note_on!(0, 61)
+  p.note_on!(2, 62)
+  note_or(p.notes[0]) * 10000 + note_or(p.notes[1]) * 100 + note_or(p.notes[2])
+}
+
+// ------------------------------------------------- panics, and a panic against an early exit
+
+@export
+pub fn put_scalar(i: U32, z: U32) -> U32 {
+  var ys: [U32; 4] = [0, 0, 0, 0]
+  ys[i] = 100 / z
+  ys[0] * 1000 + ys[1] * 100 + ys[2] * 10 + ys[3]
+}
+
+@export
+pub fn put_call(i: U32, k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = mk(k)
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_lit(i: U32, z: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = Big { xs: [10 / z; 4] }
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_nested(i: U32, j: U32, k: U32) -> U32 {
+  var pss = [[mkv(1), mkv(1)], [mkv(1), mkv(1)]]
+  pss[i][j] = mk(k)
+  pss[0][0].xs[0] * 1000 + pss[0][1].xs[0] * 100 + pss[1][0].xs[0] * 10 + pss[1][1].xs[0]
+}
+
+@export
+pub fn put_field_array(i: U32, k: U32) -> U32 {
+  var w = W { big: mkv(1), vs: [mkv(1), mkv(1)] }
+  w.vs[i] = mk(k)
+  w.vs[0].xs[0] * 100 + w.vs[1].xs[0] * 10 + w.big.xs[0]
+}
+
+@export
+pub fn put_field_index(i: U32, k: U32) -> U32 {
+  var ws = [W { big: mkv(1), vs: [mkv(1), mkv(1)] }, W { big: mkv(1), vs: [mkv(1), mkv(1)] }]
+  ws[i].big = mk(k)
+  ws[0].big.xs[0] * 10 + ws[1].big.xs[0]
+}
+
+@export
+pub fn put_if(i: U32, k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  ps[i] = if k == 0 { mk(k) } else { mk(2) }
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_match(i: U32, k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  let o: Option[U32] = Some(k)
+  ps[i] = match o {
+    Some(v) => mk(v),
+    None => mk(1),
+  }
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_effect_index(c0: U32, k: U32) -> U32 {
+  var c = c0
+  var ps = [mkv(1), mkv(1), mkv(1)]
+  ps[next(inout c)] = mk(k)
+  ps[0].xs[0] * 1000 + ps[1].xs[0] * 100 + ps[2].xs[0] * 10 + c
+}
+
+@export
+pub fn put_minus(n: U32, k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  ps[n - 1] = mk(k)
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_generic_scalar(i: U32, k: U32) -> U32 {
+  var xs: [U32; 2] = [5, 6]
+  put_g(inout xs, i, k)
+  xs[0] * 10 + xs[1]
+}
+
+@export
+pub fn put_generic_tuple(i: U32, k: U32) -> U32 {
+  var xs: [(U32, U32); 2] = [(1, 2), (3, 4)]
+  put_g(inout xs, i, k)
+  xs[0].0 * 1000 + xs[0].1 * 100 + xs[1].0 * 10 + xs[1].1
+}
+
+@export
+pub fn put_copy(i: U32, j: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  let qs = [mkv(2), mkv(3)]
+  ps[i] = qs[j]
+  ps[0].xs[0] * 10 + ps[1].xs[0]
+}
+
+@export
+pub fn put_loop(k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  for i in 0 ..< 2 {
+    ps[i] = mk(k + i)
+  }
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_ret(i: U32, k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  let o: Option[U32] = if k == 0 { None } else { Some(k) }
+  ps[i] = match o {
+    Some(v) => mk(v),
+    None => { return 7 },
+  }
+  ps[0].xs[0] * 100 + ps[1].xs[0]
+}
+
+@export
+pub fn put_try(i: U32, k: U32) -> U32 {
+  var ps = [mkv(1), mkv(1)]
+  match try_put(inout ps, i, k) {
+    Ok(_) => ps[0].xs[0] * 100 + ps[1].xs[0],
+    Err(e) => 500 + e,
+  }
+}
+
+// ------------------------------------------------- a panic against an early exit inside one expression
+
+fn g2(a: U32, b: U32) -> U32 {
+  a * 100 + b
+}
+
+fn sum_div_try(z: U32, r: Result[U32, U32]) -> Result[U32, U32] {
+  Ok(8 / z + r?)
+}
+
+fn sum_try_div(z: U32, r: Result[U32, U32]) -> Result[U32, U32] {
+  Ok(r? + 8 / z)
+}
+
+fn call_div_try(z: U32, r: Result[U32, U32]) -> Result[U32, U32] {
+  Ok(g2(100 / z, r?))
+}
+
+fn call_try_div(z: U32, r: Result[U32, U32]) -> Result[U32, U32] {
+  Ok(g2(r?, 100 / z))
+}
+
+// `Ok(1)` when `e` is 0, `Err(e)` otherwise.
+fn result_of(e: U32) -> Result[U32, U32] {
+  if e == 0 { Ok(1) } else { Err(e) }
+}
+
+@export
+pub fn expr_div_then_try(z: U32, e: U32) -> U32 {
+  match sum_div_try(z, result_of(e)) {
+    Ok(v) => v,
+    Err(x) => 500 + x,
+  }
+}
+
+@export
+pub fn expr_try_then_div(z: U32, e: U32) -> U32 {
+  match sum_try_div(z, result_of(e)) {
+    Ok(v) => v,
+    Err(x) => 500 + x,
+  }
+}
+
+@export
+pub fn call_div_then_try(z: U32, e: U32) -> U32 {
+  match call_div_try(z, result_of(e)) {
+    Ok(v) => v,
+    Err(x) => 500 + x,
+  }
+}
+
+@export
+pub fn call_try_then_div(z: U32, e: U32) -> U32 {
+  match call_try_div(z, result_of(e)) {
+    Ok(v) => v,
+    Err(x) => 500 + x,
+  }
+}

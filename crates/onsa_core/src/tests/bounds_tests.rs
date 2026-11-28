@@ -383,7 +383,8 @@ fn the_stage_proves_the_indexes_of_a_source() {
                pub fn f(xs: [U32; 4]) -> U32 {\n  var s: U32 = 0\n  for i in 0 ..< K {\n    s = s + xs[i]\n  }\n  \
                for i in 0 ..= 3 {\n    s = s + xs[i]\n  }\n  for i in 0 ..= 4 {\n    s = s + xs[i % 4] + xs[i & 3] + xs[i]\n  }\n  \
                let j = s & 1\n  s + xs[K - 1] + xs[L] + xs[j] + xs[s]\n}\n";
-    let d = crate::dump::dump_item(&crate::tests::core(src), "t.f");
+    // As the stage makes it, before the normal form splits the sums (R2).
+    let d = crate::dump::dump_item(&crate::tests::core_unnormalized(src), "t.f");
     let known = ["xs[known i@2]", "xs[known i@3]", "xs[known (i@4 % 4:U32)]", "xs[known (i@4 & 3:U32)]"];
     for k in known.into_iter().chain(["xs[known (const t.K - 1:U32)]", "xs[known const t.L]", "xs[known j]"]) {
         assert!(d.contains(k), "{k}: {d}");

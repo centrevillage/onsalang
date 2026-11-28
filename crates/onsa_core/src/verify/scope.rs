@@ -11,7 +11,6 @@ use crate::bounds::Var;
 use crate::ir::*;
 use crate::walk::{
     Child, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
-    written_places,
 };
 
 impl<'a> V<'a> {
@@ -205,7 +204,7 @@ impl<'a> V<'a> {
     /// it is of the forms that write places is its parent's check.
     fn inout(&self, x: &Expr) -> R<()> {
         let mut r = Ok(());
-        written_places(x, &mut |p| {
+        crate::alias::written(&self.aliases, x, &mut |p| {
             if let (Ok(()), Some(l)) = (&r, p.place_root()) {
                 r = self.writable(l)
             }

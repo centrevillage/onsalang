@@ -90,6 +90,12 @@ fn binary(op: BinOp, overflow: Overflow, (bits, signed): (u32, bool), rhs: &Expr
     if safe { Own::Pure } else { Own::Panics }
 }
 
+/// Whether `e` is a form of statements (`Block`, `IfExpr`, `Switch`), which
+/// [`own`] counts [`Own::Effect`].
+pub fn form(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. })
+}
+
 /// [`Own::Writes`] when an argument is `inout`, else `other`.
 fn writes_or(args: &[Arg], other: Own) -> Own {
     if args.iter().any(|a| a.mode == Mode::Inout) { Own::Writes } else { other }

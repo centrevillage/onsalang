@@ -1,0 +1,55 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 U7a2a (the parent, from the repro of the implementer, rules/leader.md 4.9): an aggregate element of a literal at a destination (§3.5: the elements
+// of a literal are evaluated from the left, and the first panic in that order is reported). When a later element puts statements before (its index is
+// checked, R2), the earlier element is evaluated first: `mk(z)` with z = 0 divides by zero before `xs[i]` with i = 5 is out of range. The normal form once
+// kept the earlier element in the tree and reported the index.
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+pub struct W {
+  big: Big,
+  vs: [Big; 2],
+}
+
+fn mk(k: U32) -> Big {
+  Big { xs: [10000 / k; 4] }
+}
+
+test "elements" {
+  let z: U32 = 0
+  let i: U32 = 5
+  let xs: [U32; 2] = [1, 2]
+  let v = [mk(z), mk(xs[i])] //~ PANIC "elements" @12
+  assert v[0].xs[0] == 0
+}
+
+test "tuple" {
+  let z: U32 = 0
+  let i: U32 = 5
+  let xs: [U32; 2] = [1, 2]
+  let v = (mk(z), mk(xs[i])) //~ PANIC "tuple" @12
+  assert v.0.xs[0] == 0
+}
+
+test "nested" {
+  let z: U32 = 0
+  let i: U32 = 5
+  let xs: [U32; 2] = [1, 2]
+  let w = W { big: mk(z), vs: [mk(1), mk(xs[i])] } //~ PANIC "nested" @20
+  assert w.big.xs[0] == 0
+}
+
+test "values" {
+  let i: U32 = 1
+  let xs: [U32; 2] = [4, 5]
+  let w = W { big: mk(2), vs: [mk(1), mk(xs[i])] }
+  assert w.big.xs[0] == 5000
+  assert w.vs[0].xs[0] == 10000
+  assert w.vs[1].xs[3] == 2000
+}

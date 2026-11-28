@@ -2,33 +2,42 @@
 //! [`crate::lower`] after the bounds and before the storage of the locals,
 //! on each function. It reads the types and makes none (`&Types`).
 //!
-//! This version (U7a1) puts out of the tree what it may not hold (R1): a
-//! `Block`, an `IfExpr`, a `Switch` or a node that writes ([`Own::Writes`])
-//! at an operand, an argument, an index, a base or a condition goes to the
+//! It puts out of the tree what it may not hold (R1): a `Block`, an
+//! `IfExpr`, a `Switch` or a node that writes ([`Own::Writes`]) at an
+//! operand, an argument, an index, a base or a condition goes to the
 //! statements before, its value to a temporary `__t`; a block is flattened
-//! (it is `Scope::Inline`: it closes neither names nor lives, N5). Before a
-//! child that puts statements out, the earlier children still in the tree
-//! are taken first, in order (R3, N2): those with effects when the child has
-//! effects, and those that read a place the child writes ([`disjoint`]).
+//! (it is `Scope::Inline`: it closes neither names nor lives, N5). A tree
+//! keeps one node of effects (R2, V-10: one that may panic, has an effect
+//! or writes): a node of effects takes a child whose effects remain once
+//! it is walked (E1), and before a child with effects or writes the earlier
+//! children whose effects remain are taken, in order (E2, N2); before a
+//! child that writes, those that read a place it writes ([`disjoint`],
+//! R3). What remains is what the walk left in the tree (a temporary has no
+//! effect). An aggregate element of a literal at a destination (of a `Let`,
+//! a `return`, a value, and the literals in those) is taken only before a
+//! child that puts statements out or a later child taken, so that it can be
+//! made where it goes ([`Left::remaining`]).
 //! A taken child is an `Alias` when it is a place to keep (`__r`), else a
 //! `Let` (W8-03's (C)): the base of a projection is read where the
-//! projection is (N1), so it is never copied.
-//! Not yet normalized, and left as they are (U7a2, U7a3): the right operand
-//! of `Logic` (a `Logic` whose right operand writes goes out whole, like an
-//! `IfExpr`), the condition of a `While`, the indices of a place assigned or
-//! named by an `Alias`, and the effects of a tree (R2).
+//! projection is (N1), so it is named and never copied.
+//! Not yet normalized, and left as they are (U7a2b, U7a3): the inside of
+//! the right operand of `Logic` (its effects are counted; one whose right
+//! operand writes goes out whole, like an `IfExpr`), the condition of a
+//! `While`, the place assigned, and the checks of the steps of a place an
+//! `Alias` names (its indices are walked as the children of one node).
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::alias::{self, Table};
-use crate::effects::{Own, own};
+use crate::effects::{self, Own, own};
 use crate::ir::{
     Block, Bounds, Expr, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Mode, Place, Stmt, StmtKind, Types,
 };
 use crate::paths::{Path, disjoint};
 use crate::walk::{
-    Child, ChildMut, Eval, Part, Role, Scope, block_children, expr_children, expr_children_mut, place_children,
-    stmt_children, stmt_children_mut, written_places,
+    Child, ChildMut, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, expr_children_mut,
+    place_children, place_children_mut, stmt_children, stmt_children_mut, written_places,
 };
 
 /// Put the body of `f` in the normal form.
@@ -59,6 +68,12 @@ struct Sum {
     /// A node of it may panic, has an effect or writes, or a statement of
     /// it leaves, loops or checks an index of a place.
     effects: bool,
+    /// It is itself a node of effects (R2): it may panic, has an effect or
+    /// writes, and is no form of statements.
+    node: bool,
+    /// Its nodes of effects up to 2, those of the right operand of a
+    /// `Logic` too (R2 counts the whole tree).
+    count: u8,
     /// The places it reads and writes, a range of [`Sums::reads`] and
     /// [`Sums::writes`].
     reads: (u32, u32),
@@ -71,6 +86,14 @@ struct Sum {
     /// It is the base of a place, or an `inout` argument: its own read is
     /// where the place or the call is (N1), not among the reads before.
     in_place: bool,
+}
+
+impl Sum {
+    /// At a position of the tree, it may put statements before: by R1, or
+    /// by R2 when it has two nodes of effects. When not, it is passed.
+    fn puts_out(&self) -> bool {
+        self.emits || self.count >= 2
+    }
 }
 
 /// The table of a body, made once before it is walked.
@@ -89,10 +112,11 @@ impl Sums<'_> {
     fn expr(&mut self, e: &Expr, in_place: bool) -> Sum {
         let (i, r0, w0, d0) = (self.sums.len(), self.reads.len(), self.writes.len(), self.decls.len());
         self.sums.push(Sum::default());
-        let form = matches!(e.kind, ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. });
+        let form = effects::form(e);
         let own = own(e, self.tys);
         let out = form || own == Own::Writes;
-        let mut s = Sum { out, emits: out, effects: !form && own != Own::Pure, in_place, ..Sum::default() };
+        let node = !form && own != Own::Pure;
+        let mut s = Sum { out, emits: out, effects: node, node, count: node as u8, in_place, ..Sum::default() };
         let place = matches!(e.kind, ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. });
         if place
             && !in_place
@@ -138,7 +162,10 @@ impl Sums<'_> {
         match c {
             Child::Expr(x, eval, role) => {
                 let k = self.expr(x, place && role == Role::Base || role == Role::Inout);
-                s.effects |= k.effects && eval != Eval::Observed;
+                if eval != Eval::Observed {
+                    s.effects |= k.effects;
+                    s.count = (s.count + k.count).min(2);
+                }
                 s.emits |= k.emits && eval == Eval::Always;
             }
             Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
@@ -165,16 +192,38 @@ impl Sums<'_> {
     }
 }
 
-/// The earlier children of a node still in the tree that may be taken (R3):
-/// each with its number and role, those with effects, and (made when a
-/// child writes) by the root of each place they read. `end`: the end of the
-/// writes of the node in [`Sums::writes`], none at a statement.
+/// The earlier children of a node still in the tree that may be taken (E2,
+/// R3): each with its number and role, those whose effects remain, and
+/// (made when a child writes) by the root of each place they read. `end`:
+/// the end of the writes of the node in [`Sums::writes`], none at a
+/// statement; `node`: the node is one of effects (E1).
 #[derive(Default)]
 struct Left<'e> {
     end: Option<u32>,
+    node: bool,
     kids: Vec<Option<(usize, &'e mut Expr, Role)>>,
     effects: Vec<usize>,
     roots: Option<HashMap<LocalId, Vec<usize>>>,
+}
+
+impl Left<'_> {
+    /// To `pick` (those R3 takes), the children whose effects remain that a
+    /// child with effects or writes takes before it (E2), in order: an
+    /// aggregate element of a literal at a destination (of role `Dest`) only
+    /// when the child put statements out (`put`) or a later child is taken
+    /// (C1), so that it is made where it goes; every other always. The rest
+    /// stay. One that only reads is taken by R3 alone: the children still in
+    /// the tree write nothing (a node that writes goes out, R1).
+    fn remaining(&mut self, tys: &Types, put: bool, pick: &mut Vec<usize>) {
+        let kids = &self.kids;
+        let held = |j: usize| matches!(&kids[j], Some((_, x, Role::Dest)) if tys.is_aggregate(x.ty));
+        pick.extend(self.effects.iter().filter(|&&j| kids[j].is_some() && !held(j)));
+        let last = pick.iter().max().copied();
+        let (now, rest): (Vec<usize>, _) =
+            self.effects.iter().filter(|&&j| held(j)).partition(|&&j| put || last.is_some_and(|l| j < l));
+        pick.extend(now);
+        self.effects = rest;
+    }
 }
 
 /// The walk: `at` is the number of the next expression of the input.
@@ -194,7 +243,7 @@ impl<'a> Norm<'a> {
         let mut out = Vec::with_capacity(b.stmts.len());
         self.stmts(std::mem::take(&mut b.stmts), &mut out);
         if let Some(v) = &mut b.value {
-            if self.dead { self.skip() } else { self.root(v, role, &mut out) }
+            if self.dead { self.skip() } else { _ = self.root(v, role, &mut out) }
         }
         if self.dead {
             b.value = None;
@@ -231,78 +280,106 @@ impl<'a> Norm<'a> {
         let block = matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Block(_)));
         let mut kids = Vec::new();
         stmt_children_mut(&mut s, &mut |c| kids.push(c));
-        self.kids(kids, Role::Read, false, roots, None, out);
+        self.kids(kids, Role::Read, false, roots, Left::default(), out);
         let unit = block && matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Lit(Lit::Unit)));
         if !self.dead && !unit {
             out.push(s);
         }
     }
 
-    /// The children of a node used as `role` (a place when `place`, its
-    /// writes ending at `end`): each expression evaluated always a root
-    /// (`roots`) or at a position of the tree, an arm a block; the others
-    /// left as they are.
+    /// The children of a node used as `role` (a place when `place`, of
+    /// `left` the earlier children): each expression evaluated always a root
+    /// (`roots`) or at a position of the tree, an arm a block, the indices
+    /// of a place an `Alias` names the children of one node; the others left
+    /// as they are. Whether effects of the node remain in the tree.
     fn kids<'e>(
         &mut self,
         kids: Vec<ChildMut<'e>>,
         role: Role,
         place: bool,
         roots: bool,
-        end: Option<u32>,
+        mut left: Left<'e>,
         out: &mut Vec<Stmt>,
-    ) {
-        let mut left = Left { end, ..Left::default() };
+    ) -> bool {
+        let mut rem = left.node;
         for c in kids {
             match c {
-                ChildMut::Expr(x, Eval::Always, r) if !self.dead && roots => self.root(x, r, out),
+                ChildMut::Expr(x, Eval::Always, r) if !self.dead && roots => _ = self.root(x, r, out),
                 ChildMut::Expr(x, Eval::Always, r) if !self.dead => {
                     // The base of the place of an `inout` argument is named
-                    // to be written; another is read, never copied.
-                    let r = if place && r == Role::Base && role == Role::Inout { role } else { r };
-                    if self.t.sums[self.at].emits {
-                        self.take(&mut left, self.at, out);
-                    }
-                    if let Some(i) = self.tree(x, r, out) {
-                        self.keep(&mut left, i, x, r);
+                    // to be written; another is read, never copied. An
+                    // element is at a destination when its literal is.
+                    let r = match r {
+                        Role::Base if place && role == Role::Inout => role,
+                        Role::Dest if role != Role::Dest => Role::Read,
+                        r => r,
+                    };
+                    // The earlier children go before what `x` puts out.
+                    let (k, mut put) = (self.at, Vec::new());
+                    let kept = self.tree(x, r, &mut put);
+                    let dead = std::mem::take(&mut self.dead);
+                    self.take(&mut left, k, !put.is_empty(), out);
+                    self.dead = dead;
+                    out.append(&mut put);
+                    match kept {
+                        Some((i, true)) if left.node && !self.dead => {
+                            let end = self.t.sums[i].writes.1;
+                            self.grab(i, x, r, end..left.end.unwrap_or(end), out);
+                        }
+                        Some((i, kept)) => self.keep(&mut left, i, x, r, kept),
+                        None => {}
                     }
                 }
+                // The right operand of a `Logic`, left as it is (U7a3).
+                ChildMut::Expr(x, Eval::Conditional, r) if !self.dead => {
+                    self.take(&mut left, self.at, false, out);
+                    rem |= self.t.sums[self.at].effects;
+                    self.pass(Child::Expr(x, Eval::Conditional, r));
+                }
                 ChildMut::Block(b, Scope::Opens, _) if !self.dead => self.block(b, role),
+                ChildMut::Place(p, PlaceRole::Alias) if !self.dead => {
+                    let mut xs = Vec::new();
+                    indices(p, &mut xs);
+                    self.kids(xs, Role::Read, false, false, Left::default(), out);
+                }
                 ChildMut::Expr(x, e, r) => self.pass(Child::Expr(x, e, r)),
                 ChildMut::Block(b, s, e) => self.pass(Child::Block(b, s, e)),
                 ChildMut::Place(p, r) => self.pass(Child::Place(p, r)),
             }
         }
+        rem || left.effects.iter().any(|&j| left.kids[j].is_some())
     }
 
     /// `x` at a root (a statement position): a block flattened, another
-    /// form kept with its children normalized.
-    fn root(&mut self, x: &mut Expr, role: Role, out: &mut Vec<Stmt>) {
+    /// form kept with its children normalized. Whether effects of it remain
+    /// in the tree; a subtree that puts no statements out and has one node
+    /// of effects at most is left as it is.
+    fn root(&mut self, x: &mut Expr, role: Role, out: &mut Vec<Stmt>) -> bool {
         let s = self.t.sums[self.at];
-        if !s.emits {
-            return self.skip();
+        if !s.puts_out() {
+            self.skip();
+            return s.effects;
         }
         if let ExprKind::Block(_) = x.kind {
-            if self.flatten(x, out) {
-                self.root(x, role, out);
-            }
-            return;
+            return self.flatten(x, out) && self.root(x, role, out);
         }
         self.at += 1;
         let mut kids = Vec::new();
         expr_children_mut(x, &mut |c| kids.push(c));
-        self.kids(kids, role, s.own_path || s.in_place, false, Some(s.writes.1), out);
+        let left = Left { end: Some(s.writes.1), node: s.node, ..Left::default() };
+        self.kids(kids, role, s.own_path || s.in_place, false, left, out)
     }
 
-    /// `x` at a position of the tree; the number of what stays of it, or
-    /// `None` when a temporary replaced it.
-    fn tree(&mut self, x: &mut Expr, role: Role, out: &mut Vec<Stmt>) -> Option<usize> {
+    /// `x` at a position of the tree; the number of what stays of it and
+    /// whether effects of it remain, or `None` when a temporary replaced it.
+    fn tree(&mut self, x: &mut Expr, role: Role, out: &mut Vec<Stmt>) -> Option<(usize, bool)> {
         if let ExprKind::Block(_) = x.kind {
             return if self.flatten(x, out) { self.tree(x, role, out) } else { None };
         }
         let i = self.at;
-        self.root(x, role, out);
+        let rem = self.root(x, role, out);
         if !self.t.sums[i].out {
-            return Some(i);
+            return Some((i, rem));
         }
         self.extract(x, out);
         None
@@ -329,23 +406,24 @@ impl<'a> Norm<'a> {
         false
     }
 
-    /// Before child `k` puts statements out, the earlier children it must
-    /// follow, in order: (a) those with effects when `k` has some or writes
-    /// (none when `k` is pure, P4), and (b) those that read a place `k` writes
-    /// ([`Sums::seen`]).
+    /// Before child `k` and what it put out, the earlier children it must
+    /// follow, in order: when `k` has effects or writes (none when `k` is
+    /// pure, P4), (a) those whose effects remain ([`Left::remaining`]; `put`:
+    /// `k` put statements out), and (b) those that read a place `k` writes
+    /// ([`Sums::seen`], R3).
     /// One is copied when its place may be written from `k` to the last child
     /// of the node, which come before the node reads it. At a statement
-    /// (`end` none: the condition of an `If`, the ends of a `ForRange`) the
-    /// children are scalars, never named; the `inout` places of a call,
-    /// written after its arguments, are not among them (E0702).
-    fn take(&mut self, left: &mut Left<'_>, k: usize, out: &mut Vec<Stmt>) {
+    /// (`end` none: the condition of an `If`, the ends of a `ForRange`, the
+    /// indices of a place) the children are scalars, never named; the
+    /// `inout` places of a call, written after its arguments, are not among
+    /// them (E0702).
+    fn take(&mut self, left: &mut Left<'_>, k: usize, put: bool, out: &mut Vec<Stmt>) {
         let s = self.t.sums[k];
-        let w = s.writes.0 as usize..s.writes.1 as usize;
         let writes = self.t.seen(k).next().is_some();
         if !s.effects && !writes {
             return;
         }
-        let mut pick = std::mem::take(&mut left.effects);
+        let mut pick = Vec::new();
         if writes {
             let kids = &left.kids;
             let m = left.roots.get_or_insert_with(|| {
@@ -359,26 +437,35 @@ impl<'a> Norm<'a> {
                 pick.extend(hit.filter(|&&j| kids[j].as_ref().is_some_and(|c| reads(c.0))));
             }
         }
+        left.remaining(self.tys, put, &mut pick);
         pick.sort_unstable();
         pick.dedup();
-        let later = w.start..left.end.map_or(w.end, |e| e as usize);
+        let later = s.writes.0..left.end.unwrap_or(s.writes.1);
         for j in pick {
             let Some((i, x, r)) = left.kids[j].take() else { continue };
-            let own = self.t.sums[i].own_path.then(|| &self.reads(i)[0]);
-            let copy = own.is_some_and(|o| self.t.writes[later.clone()].iter().any(|p| !disjoint(o, p)));
-            self.hold(x, r, copy, out);
+            self.grab(i, x, r, later.clone(), out);
         }
     }
 
-    /// Keeps `x` (of number `i`, role `r`) among `left` when it has effects
-    /// or reads a place.
-    fn keep<'e>(&self, left: &mut Left<'e>, i: usize, x: &'e mut Expr, r: Role) {
+    /// Child `x` (of number `i`, role `r`) taken, copied when its place may
+    /// be written in the range `later` of [`Sums::writes`], before the node
+    /// reads it.
+    fn grab(&mut self, i: usize, x: &mut Expr, r: Role, later: Range<u32>, out: &mut Vec<Stmt>) {
+        let own = self.t.sums[i].own_path.then(|| &self.reads(i)[0]);
+        let later = &self.t.writes[later.start as usize..later.end as usize];
+        let copy = own.is_some_and(|o| later.iter().any(|p| !disjoint(o, p)));
+        self.hold(x, r, copy, out);
+    }
+
+    /// Keeps `x` (of number `i`, role `r`) among `left` when its effects
+    /// remain (`rem`) or it reads a place.
+    fn keep<'e>(&self, left: &mut Left<'e>, i: usize, x: &'e mut Expr, r: Role, rem: bool) {
         let s = self.t.sums[i];
-        if !s.effects && s.reads.0 == s.reads.1 {
+        if !rem && s.reads.0 == s.reads.1 {
             return;
         }
         let j = left.kids.len();
-        if s.effects {
+        if rem {
             left.effects.push(j);
         }
         if let Some(m) = &mut left.roots {
@@ -397,11 +484,13 @@ impl<'a> Norm<'a> {
     }
 
     /// Earlier child `x` (of role `role`) taken: the place of an `inout`
-    /// argument named `Alias { write: true }`, a place of an aggregate named
-    /// unless `copy` (its value is read before a write to it), else a `Let`.
+    /// argument named `Alias { write: true }`, a base or a place of an
+    /// aggregate named unless `copy` (its value is read before a write to
+    /// it), else a `Let`.
     fn hold(&mut self, x: &mut Expr, role: Role, copy: bool, out: &mut Vec<Stmt>) {
         let write = role == Role::Inout;
-        let named = write || role != Role::Consume && !copy && self.tys.is_aggregate(x.ty);
+        let base = role == Role::Base || role != Role::Consume && self.tys.is_aggregate(x.ty);
+        let named = write || !copy && base;
         match x.as_place().filter(|_| named) {
             Some(p) => {
                 let l = self.local("__r", x.ty, LocalKind::Alias { write });
@@ -443,4 +532,12 @@ impl<'a> Norm<'a> {
             }),
         }
     }
+}
+
+/// The indices of place `p` named by an `Alias`, in evaluation order.
+fn indices<'e>(p: &'e mut Place, out: &mut Vec<ChildMut<'e>>) {
+    place_children_mut(p, PlaceRole::Alias, &mut |c| match c {
+        ChildMut::Place(b, _) => indices(b, out),
+        c => out.push(c),
+    });
 }
