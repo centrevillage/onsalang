@@ -170,7 +170,7 @@ impl Folder<'_> {
             ExprKind::Cast(x) if limits(x.ty).is_some() => self.constant_at(x, depth + 1),
             ExprKind::Prim { prim: Prim::Len, args } => {
                 match (self.tys.kind(args.first()?.expr.ty), args[0].expr.as_place()) {
-                    (TyKind::Array(_, n), Some(p)) if without_element(&p) => Some(i128::from(*n)),
+                    (TyKind::Array(_, n), Some(p)) if !p.indexed() => Some(i128::from(*n)),
                     _ => None,
                 }
             }
@@ -217,15 +217,6 @@ fn same_binding(a: &Expr, b: &Expr) -> bool {
     match (a.as_place(), b.as_place()) {
         (Some(p), Some(q)) => same_path(&p, &q),
         _ => false,
-    }
-}
-
-/// A local or fields of it: a place that reads no element (no index check).
-fn without_element(p: &Place) -> bool {
-    match p {
-        Place::Local(_) => true,
-        Place::Field(b, _) => without_element(b),
-        Place::Index(..) => false,
     }
 }
 

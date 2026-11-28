@@ -27,7 +27,7 @@ pub(crate) fn of_type(e: Expr, want: CTy, tys: &Types) -> R<Expr> {
     }
 }
 
-pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, mut e: Expr, want: CTy, mode: Mode) -> R<Expr> {
+pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, want: CTy, mode: Mode) -> R<Expr> {
     if e.ty == want {
         return Ok(e);
     }
@@ -38,18 +38,19 @@ pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, mut e: Expr, want: CTy, mo
         (TyKind::Span(_), TyKind::Struct(_)) => crate::lower::fixed_str::view(lw, cx, e),
         (&TyKind::Array(elem, n), &TyKind::Array(_, m)) if lw.m.tys.is_planar(want) && n == m => {
             // Planar: an array of arrays / Bufs (a literal is converted by its elements, S-196),
-            // a value that is no place bound to a temporary first, and the
-            // indices of a place evaluated once (R-433); an `inout` argument
-            // is a place, which an alias names when its indices are not
-            // repeatable (`{ alias r = ws[next(inout i)]; [span(r[0]), …] }`).
+            // a value that is no place bound to a temporary first. A place
+            // with an index is named once, so its indices and checks are
+            // evaluated once (R-433), written through when the argument is
+            // `inout` (`{ alias inout r = ws[i][j]; [span(r[0]), span(r[1])] }`);
+            // an `inout` argument is a place.
             let mut stmts = Vec::new();
-            let base = match mode {
-                Mode::Inout if !stays(&mut e, &lw.m.tys) => {
-                    let Some(p) = e.as_place() else { return Err(internal(span, "inout planar argument of no place")) };
-                    let r = cx.alias("__planar", e.ty, true);
+            let base = match e.as_place() {
+                Some(p) if mode != Mode::Move && p.indexed() => {
+                    let r = cx.alias("__planar", e.ty, mode == Mode::Inout);
                     stmts.push(stmt(span, StmtKind::Alias(r, p)));
                     local_expr(cx, r, span)
                 }
+                None if mode == Mode::Inout => return Err(internal(span, "inout planar argument of no place")),
                 _ => materialize(cx, e, &mut stmts, "__planar", &lw.m.tys),
             };
             let mut out = Vec::new();

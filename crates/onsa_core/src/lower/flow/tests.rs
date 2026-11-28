@@ -481,7 +481,7 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
             "(inout s: t.f.State, i: U32, ev: U32) -> ()",
             "let __bind.v: [U32; 3] = zeroed",
             "__bind.v[known j] = v\n",
-            "s.1[(i - 4294967294:U32)].1[known j].0 = __bind.v[known j]",
+            "].1[known j].0 = __bind.v[known j]",
         ],
     );
     at(&e, "let __bind.n: U32 = zeroed");
@@ -537,15 +537,18 @@ fn the_stage_of_an_event_takes_the_time_of_its_position() {
 }
 
 /// §11.11, S-1251: a tick whose runs of an `.up~` give several events gives
-/// them in an array, one place each in the order they came, a `None` of the
-/// source taking none; the caller runs the stage of each after the whole work
-/// of the callee, in their order. The stage of an event gives one.
+/// them in an array, one place each in the order they came (made there
+/// through an alias, S-1264's P2), a `None` of the source taking none; the
+/// caller runs the stage of each after the whole work of the callee, in their
+/// order. The stage of an event gives one.
 #[test]
 fn a_tick_gives_several_events_in_an_array_in_their_order() {
     let f = "flow two() -> U32 at event { let d = gen~(1).up~(2)\n  let b = fwd~(d)\n  Some(b) }
 flow four() -> U32 at event { let d = two~().up~(2)\n  Some(d) }
 pub flow f() -> U32 at sample { cnt~(four~()) }";
     let t = event_fn(f, "two.tick");
+    // The event is made in its place (S-1264's P2): no temporary.
+    assert!(!t.contains("let __t"), "{t}");
     in_order(
         &t,
         &[
@@ -554,7 +557,8 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             "let __n: U32 = 0:U32",
             "for __j",
             "Some => {",
-            "__out[__n] = t.two.ev_0(inout s, payload(__event, Some, 0))",
+            "alias inout __gave: std.core.Option__U32 = __out[__n]",
+            "__gave = t.two.ev_0(inout s, payload(__event, Some, 0))\n",
             "__n = (__n + 1:U32)",
             "_ => {",
         ],
@@ -571,7 +575,8 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             events,
             "for __i",
             "= __events[known __i]",
-            "__out[__n] = t.four.ev_0(",
+            "alias inout __gave: std.core.Option__U32 = __out[__n]",
+            "__gave = t.four.ev_0(",
         ],
     );
     let t = event_fn(f, "f.tick");

@@ -79,6 +79,14 @@ fn inc(x: U32) -> U32 {
   x + 1
 }
 
+// `g[k % 3][m % 3][next(inout k) % 3] = 1` on 3 x 3 x 3 zeros from k = 0, the sum of g[0][0][1] times 10 and k.
+fn far_base_index(m: U32) -> U32 {
+  var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
+  var k: U32 = 0
+  g[k % 3][m % 3][next(inout k) % 3] = 1
+  g[0][0][1] * 10 + k
+}
+
 // ------------------------------------------------- the right-hand side is an aggregate
 
 test "an aggregate right-hand side that writes the index variable runs before the index is read" {
@@ -115,6 +123,28 @@ test "a right-hand side that reads the variable that the index writes reads the 
 }
 
 // ------------------------------------------------- the first index is read before the later one writes it (R-534)
+
+test "an assignment of three steps reads the first index before the last index writes it" {
+  // The right-hand side is 1. The first index `k % 3` reads k = 0, the second is 1, then `next(inout k)` gives 1: g[0][1][1] = 1, and k = 1. (A read of k after the last
+  // index would write g[1][1][1].)
+  var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
+  var k: U32 = 0
+  g[k % 3][1][next(inout k) % 3] = 1
+  assert g[0][1][1] == 1
+  assert g[1][1][1] == 0
+  assert k == 1
+  // The second index read from a parameter: g[0][0][1] = 1, 1 * 10 + 1.
+  assert far_base_index(0) == 11
+}
+
+test "the three indices of a place that each write are read in their order" {
+  // The right-hand side is 1, then the indices `next(inout k)` give 1, 2 and 3 from k = 0: g[1][2][0] = 1 (3 % 3 = 0), and k = 3.
+  var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
+  var k: U32 = 0
+  g[next(inout k) % 3][next(inout k) % 3][next(inout k) % 3] = 1
+  assert g[1][2][0] == 1
+  assert k == 3
+}
 
 test "an assignment reads the index of the base before the later index writes it" {
   // The right-hand side is 5. The base `g[k]` reads k = 0, then `take(inout k)` gives 0 and k = 1: g[0][0] = 5 (a read of k after the later index would write g[1][0]).

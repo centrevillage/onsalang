@@ -472,6 +472,16 @@ impl Place {
             Place::Field(p, _) | Place::Index(p, ..) => p.root(),
         }
     }
+
+    /// Whether it has a step `Index` (reads an element, with its check):
+    /// not a local or fields of it.
+    pub fn indexed(&self) -> bool {
+        match self {
+            Place::Local(_) => false,
+            Place::Field(p, _) => p.indexed(),
+            Place::Index(..) => true,
+        }
+    }
 }
 
 /// The types of the parts of a type and of a place, of the tables of a

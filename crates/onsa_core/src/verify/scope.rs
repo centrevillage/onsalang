@@ -4,11 +4,13 @@
 //! one of its parent). The context a node is checked in, the locals seen
 //! (V-04), a loop (V-07), the sample loop of a `process` and what is known
 //! of the locals (V-25, V-28), changes in [`V::stmt`] and [`V::child`] only;
-//! the state of the aliases (V-21, `aliased.rs`) in [`V::children`] too.
+//! the state of the aliases (V-21, `aliased.rs`) in [`V::children`] too,
+//! and the place of a use of one at the outermost `Field` or `Index`.
 
 use super::{R, Rule, V};
 use crate::bounds::Var;
 use crate::ir::*;
+use crate::paths::Path;
 use crate::walk::{
     Child, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
 };
@@ -60,6 +62,9 @@ impl<'a> V<'a> {
     /// children are evaluated (V-21).
     pub(super) fn expr(&mut self, e: &'a Expr) -> R<()> {
         let (outer, mark) = (self.at.replace(e.span), self.aliased.mark());
+        if let ExprKind::Field { .. } | ExprKind::Index { .. } = e.kind {
+            self.alias_chain(|t| Path::of_expr(t, e));
+        }
         self.children(|each| expr_children(e, each), None)?;
         self.expr_here(e)?;
         if let ExprKind::Local(l) = e.kind {
@@ -71,6 +76,9 @@ impl<'a> V<'a> {
     }
 
     fn place(&mut self, p: &'a Place, role: PlaceRole) -> R<()> {
+        if let Place::Field(..) | Place::Index(..) = p {
+            self.alias_chain(|t| Some(Path::of_place(t, p)));
+        }
         self.children(|each| place_children(p, role, each), None)?;
         self.place_here(p, role)?;
         match p {

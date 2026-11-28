@@ -330,6 +330,14 @@ const NORMALIZED: &[(&str, &[(&str, &str)])] = &[
     // An aggregate element at a destination before a later element taken,
     // and a literal that is an argument (the H1 and M1 of the review).
     ("tests/spec/semantics/eval_order_dest_later_taken.onsa", &[]),
+    // An `inout` argument that is a view of a place with checked indices,
+    // and events given out several times in a frame (U7a2b).
+    ("tests/spec/semantics/eval_order_inout_views.onsa", &[]),
+    // The assignments of the sweep of the break side of U7a2b (its seed 777).
+    ("tests/spec/semantics/eval_order_assign_generated.onsa", &[]),
+    // Indices that write by assignments alone, and writes apart by a field
+    // from a named prefix (the H1 to H3 of the review of U7a2b).
+    ("tests/spec/semantics/eval_order_index_writes.onsa", &[]),
 ];
 
 /// The record of each test of the Core lowered with `opts` (its full name,

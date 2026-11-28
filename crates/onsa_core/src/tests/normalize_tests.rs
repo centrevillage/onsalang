@@ -360,9 +360,8 @@ fn the_indices_of_the_place_of_an_alias_are_walked() {
     has(&normal, "  let __t: U32 = t.bump(inout i)\n  alias inout __planar: [[U8; 2]; 2] = ws[known (__t % 2:U32)]\n");
 }
 
-/// Not yet normalized (U7a2b, U7a3): of two effects or more, the inside of
-/// the right operand of `&&`, the condition of a `while` and the index of a
-/// place assigned keep their forms.
+/// Not yet normalized (U7a3): of two effects or more, the inside of the
+/// right operand of `&&` and the condition of a `while` keep their forms.
 #[test]
 fn the_positions_left_for_later_keep_two_effects() {
     let src = "pub fn f(xs: [U32; 30], i: U32, j: U32, c: Bool) -> U32 {
@@ -372,17 +371,16 @@ fn the_positions_left_for_later_keep_two_effects() {
   while xs[k] + xs[j] < 20 {
     k = k + 1
   }
-  ys[xs[i] + xs[j]] = 1
   if a { k } else { ys[1] }
 }
 ";
     let (normal, before) = both(src, "f");
     assert_eq!(normal, before);
-    has(&normal, "  ys[(xs[i] + xs[j])] = 1:U32\n");
+    has(&normal, "  while ((xs[k] + xs[j]) < 20:U32) {\n");
 }
 
-/// Not yet normalized (U7a2, U7a3): the right operand of `&&`, the condition
-/// of a `while` and the index of a place assigned keep their forms.
+/// Not yet normalized (U7a3): the right operand of `&&` and the condition of
+/// a `while` keep their forms.
 #[test]
 fn the_positions_left_for_later_are_kept() {
     let src = "pub fn f(x: U32, c: Bool) -> U32 {
@@ -392,7 +390,6 @@ fn the_positions_left_for_later_are_kept() {
   assert a || !a
   while bump(inout k) < 20 {
   }
-  xs[bump(inout k) % 30] = 1
   k + xs[0]
 }
 ";
@@ -413,7 +410,7 @@ fn a_block_statement_leaves_no_unit() {
     let span = assign.span;
     let block = Expr::new(Types::UNIT, span, ExprKind::Block(Block { stmts: vec![assign], value: None }));
     body.stmts.insert(1, Stmt { span, kind: StmtKind::Expr(block) });
-    crate::normalize::normalize(&m.tys, f);
+    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
     has(&plain(&dump_item(&m, "t.f")), "  let k: U32 = x\n  k = (k + 1:U32)\n  k\n}");
 }
 
@@ -437,7 +434,7 @@ fn what_follows_a_block_that_leaves_is_dropped_up_to_the_arm() {
     let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(x)) }], value: None };
     let inner = Expr::new(ty, span, ExprKind::Block(leave));
     **rhs = Expr::new(ty, span, ExprKind::Block(Block { stmts: vec![], value: Some(Box::new(inner)) }));
-    crate::normalize::normalize(&m.tys, f);
+    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
     let text = plain(&dump_item(&m, "t.f"));
     has(&text, "  if c {\n    return x\n  }\n  k\n}");
     assert!(!text.contains("let y") && !text.contains("k = y"), "{text}");
@@ -463,7 +460,352 @@ fn an_if_whose_condition_leaves_is_not_held() {
     let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(x)) }], value: None };
     **cond = Expr::new(ty, span, ExprKind::Block(leave));
     **rhs = iff;
-    crate::normalize::normalize(&m.tys, f);
+    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
     let text = plain(&dump_item(&m, "t.f"));
     has(&text, "{\n  return x\n}");
+}
+
+/// W8-03 U7a2b: the types and functions of the assignments.
+const ASSIGN: &str = "pub struct W {
+  p: P,
+  cells: [C; 3],
+}
+pub struct C {
+  vals: [U32; 3],
+}
+fn bmk(inout k: U32, a: U32) -> P {
+  k = k + 1
+  P { a: a, b: a }
+}
+fn clobber(inout qs: [P; 3]) -> U32 {
+  qs[0] = P { a: 7, b: 7 }
+  1
+}
+";
+
+/// The function `t.<name>` of `src` after [`ASSIGN`], normalized.
+fn normal(src: &str, name: &str) -> String {
+    both(&format!("{ASSIGN}{src}"), name).0
+}
+
+/// S-1264's P1 and P2: the value is taken first when its effects remain
+/// and the place has a check; not when it is pure (it is made where it
+/// goes), nor when the place is known in range (the `k + i` of the call is
+/// taken by E1 only).
+#[test]
+fn the_value_is_taken_when_its_effects_remain_before_a_check() {
+    let src = "pub fn f(i: U32, k: U32) -> U32 {
+  var ps = [P { a: 1, b: 1 }; 3]
+  ps[i] = mkp(k)
+  ps[i] = P { a: k, b: 2 }
+  for j in 0..<3 {
+    ps[j] = mkp(k + j)
+  }
+  ps[0].a
+}
+";
+    let normal = normal(src, "f");
+    has(&normal, "  let __t: t.P = t.mkp(k)\n  ps[i] = __t\n  ps[i] = t.P { a: k, b: 2:U32 }\n");
+    has(&normal, "    let __t: U32 = (k + j)\n    ps[known j] = t.mkp(__t)\n");
+}
+
+/// The supplement of S-1264 (§3.5): a pure value that reads what an index
+/// writes is taken first (the old `k`); a value that writes what an index
+/// reads too, of a place with no check or effects (`k % 30` reads the new
+/// `k`), or with a check (`j` is read after `bmk` writes it).
+#[test]
+fn the_value_is_taken_when_an_index_writes_what_it_reads_or_reads_what_it_writes() {
+    let src = "pub fn f(x: U32) -> U32 {
+  var ys: [U32; 30] = [0; 30]
+  var k = x
+  ys[bump(inout k) % 30] = k
+  ys[k % 30] = bump(inout k)
+  var ps = [P { a: 1, b: 1 }; 3]
+  var j = x % 3
+  ps[j] = bmk(inout j, 3)
+  ys[0] + ps[0].a
+}
+";
+    let normal = normal(src, "f");
+    has(&normal, "  let __t: U32 = k\n  let __t: U32 = t.bump(inout k)\n  ys[known (__t % 30:U32)] = __t\n");
+    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ys[known (k % 30:U32)] = __t\n");
+    has(&normal, "  let __t: t.P = t.bmk(inout j, 3:U32)\n  ps[j] = __t\n");
+}
+
+/// W8-03's (D): a value taken that is a place of an aggregate is named, not
+/// copied (of the root of the place too, which V-21 passes), unless an index
+/// writes it; a form of statements goes to a `Let` (one with no effects
+/// stays), a scalar too.
+#[test]
+fn a_value_taken_is_named_unless_an_index_writes_it() {
+    let src = "pub fn f(x: U32, qs: [P; 3], c: Bool) -> U32 {
+  var ps = [P { a: 1, b: 1 }; 3]
+  var k = x
+  ps[bump(inout k) % 3] = qs[k]
+  var rs = [P { a: 1, b: 1 }; 3]
+  ps[clobber(inout rs) + x] = rs[0]
+  ps[x] = ps[k]
+  ps[k] = if c { mkp(x) } else { qs[1] }
+  ps[x] = if c { qs[0] } else { qs[1] }
+  var ys: [U32; 4] = [0; 4]
+  ys[x] = 100 / k
+  ps[0].a + ys[0]
+}
+";
+    let normal = normal(src, "f");
+    has(&normal, "  alias __r: t.P = qs[k]\n  let __t: U32 = t.bump(inout k)\n  ps[known (__t % 3:U32)] = __r\n");
+    has(
+        &normal,
+        "  let __t: t.P = rs[known 0:U32]\n  let __t: U32 = t.clobber(inout rs)\n  let __t: U32 = (__t + x)\n  ps[__t] = __t\n",
+    );
+    has(&normal, "  alias __r: t.P = ps[k]\n  ps[x] = __r\n");
+    has(
+        &normal,
+        "  let __t: t.P = if c {\n    t.mkp(x)\n  } else {\n    qs[known 1:U32]\n  }\n  ps[k] = __t\n  ps[x] = if c {\n",
+    );
+    has(&normal, "  let __t: U32 = (100:U32 / k)\n  ys[x] = __t\n");
+}
+
+/// W8-03's (B), its (B-ii): a literal that reads the place assigned goes
+/// through a `Let`, whatever its effects; one that does not is made where
+/// it goes.
+#[test]
+fn a_literal_that_reads_the_place_assigned_goes_through_a_let() {
+    let src = "pub fn f(inout w: W, x: U32) {\n  w.p = P { a: w.p.b, b: w.p.a }\n  w.p = P { a: x, b: w.cells[0].vals[1] }\n}\n";
+    let normal = normal(src, "f");
+    has(&normal, "  let __t: t.P = t.P { a: w.0.1, b: w.0.0 }\n  w.0 = __t\n");
+    has(&normal, "  w.0 = t.P { a: x, b: w.1[known 0:U32].0[known 1:U32] }\n");
+}
+
+/// The place assigned, step by step: a prefix whose check remains before
+/// a check is named (E1), through a field too; before an index that writes
+/// (E2); and before an index that writes what an index of it reads (R3 (b),
+/// R-534's side that writes: `k` is read before `bump`). An index whose
+/// effects remain before the check is taken (E1).
+#[test]
+fn the_place_assigned_is_walked_step_by_step() {
+    let src = "pub fn f(inout w: W, x: U32, i: U32, j: U32, xs: [U32; 4]) -> U32 {
+  w.cells[i].vals[j] = x
+  var g: [[U32; 3]; 3] = [[0; 3]; 3]
+  var k = x
+  g[k][bump(inout k) % 3] = 5
+  g[i][bump(inout k) % 3] = 6
+  g[k % 3][bump(inout k) % 3] = 7
+  var ys: [U32; 30] = [0; 30]
+  ys[xs[i] + xs[j]] = 1
+  g[0][0] + ys[0]
+}
+";
+    let normal = normal(src, "f");
+    has(&normal, "  alias inout __r: [U32; 3] = w.1[i].0\n  __r[j] = x\n");
+    has(
+        &normal,
+        "  alias inout __r: [U32; 3] = g[k]\n  let __t: U32 = t.bump(inout k)\n  __r[known (__t % 3:U32)] = 5:U32\n",
+    );
+    has(
+        &normal,
+        "  alias inout __r: [U32; 3] = g[i]\n  let __t: U32 = t.bump(inout k)\n  __r[known (__t % 3:U32)] = 6:U32\n",
+    );
+    has(
+        &normal,
+        "  alias inout __r: [U32; 3] = g[known (k % 3:U32)]\n  let __t: U32 = t.bump(inout k)\n  __r[known (__t % 3:U32)] = 7:U32\n",
+    );
+    has(&normal, "  let __t: U32 = xs[i]\n  let __t: U32 = xs[j]\n  let __t: U32 = (__t + __t)\n  ys[__t] = 1:U32\n");
+}
+
+/// G5: the place an `Alias` names is walked as the place assigned, step by
+/// step: its prefix is named before an index that writes, written through
+/// as the alias is.
+#[test]
+fn the_place_of_an_alias_is_walked_step_by_step() {
+    let src = "fn zero(inout xs: [Span[U8]; 2]) {\n  xs[0].fill!(0)\n}\npub fn f(inout ws: [[[[U8; 2]; 2]; 2]; 2], i: U32) {\n  var k: U32 = i\n  zero(inout ws[k][bump(inout k) % 2])\n}\n";
+    let (normal, before) = both(src, "f");
+    has(&before, "  alias inout __planar: [[U8; 2]; 2] = ws[k][known (t.bump(inout k) % 2:U32)]\n");
+    has(
+        &normal,
+        "  alias inout __r: [[[U8; 2]; 2]; 2] = ws[k]\n  let __t: U32 = t.bump(inout k)\n  alias inout __planar: [[U8; 2]; 2] = __r[known (__t % 2:U32)]\n",
+    );
+}
+
+const VIEWS: &str = "fn fill1(inout xs: Span[U8]) {
+  xs.fill!(1)
+}
+fn put12(inout xs: [Span[U8]; 2]) {
+  xs[0].fill!(1)
+  xs[1].fill!(2)
+}
+fn sum2(xs: [Span[U8]; 2]) -> U32 {
+  (xs[0][0] as U32) + (xs[1][0] as U32)
+}
+";
+
+/// What an `inout` argument writes through (`walk::written_kids`): under a
+/// slice, a span and a planar literal, the base of a place is named to be
+/// written; the range of a slice is read, its bases named to be read.
+#[test]
+fn the_base_under_a_view_of_an_inout_argument_is_written_through() {
+    let src = "pub fn f(inout ws: [[[U8; 4]; 2]; 2], ns: [[U32; 2]; 2], i: U32, j: U32) {
+  fill1(inout ws[i][j].slice(ns[i][j], 3))
+}
+pub fn g(inout ws: [[[U8; 2]; 2]; 2], inout vs: [[[U8; 2]; 2]; 2], i: U32, j: U32) {
+  put12(inout [ws[i][j], vs[j][i]])
+}
+";
+    let f = normal(&format!("{VIEWS}{src}"), "f");
+    has(&f, "  alias inout __r: [[U8; 4]; 2] = ws[i]\n  let __t: Span[U8] = span(__r[j])\n");
+    has(&f, "  alias __r: [U32; 2] = ns[i]\n  let __t: U32 = __r[j]\n");
+    assert_eq!(f.matches("alias inout").count(), 1, "{f}");
+    let g = normal(&format!("{VIEWS}{src}"), "g");
+    has(&g, "  alias inout __r: [[U8; 2]; 2] = ws[i]\n  let __t: Span[U8] = span(__r[j])\n");
+    has(&g, "  alias inout __r: [[U8; 2]; 2] = vs[j]\n");
+    assert!(!g.contains("alias __r"), "{g}");
+}
+
+/// A planar argument of a place with an index is named once by the
+/// lowering, written through when it is `inout` and read when borrowed
+/// (R-433): one check of each index, not one an element.
+#[test]
+fn a_planar_argument_of_a_place_with_an_index_is_named_once() {
+    let src = "pub fn f(inout ws: [[[[U8; 2]; 2]; 2]; 2], i: U32, j: U32) -> U32 {
+  put12(inout ws[i][j])
+  sum2(ws[j][i])
+}
+";
+    let (normal, before) = both(&format!("{VIEWS}{src}"), "f");
+    has(&before, "  alias inout __planar: [[U8; 2]; 2] = ws[i][j]\n");
+    has(&before, "  alias __planar: [[U8; 2]; 2] = ws[j][i]\n");
+    has(
+        &normal,
+        "  alias inout __r: [[[U8; 2]; 2]; 2] = ws[i]\n  alias inout __planar: [[U8; 2]; 2] = __r[j]\n  t.put12(inout [span(__planar[known 0:U32]), span(__planar[known 1:U32])])\n",
+    );
+    has(&normal, "  alias __r: [[[U8; 2]; 2]; 2] = ws[j]\n  alias __planar: [[U8; 2]; 2] = __r[i]\n");
+    assert!(!normal.contains("let __t"), "{normal}");
+}
+
+/// S-1264's P1 and P4: the third condition of the value taken (it writes
+/// what an index reads) is of what stays of it once walked. A child that
+/// writes goes out by R1 first, and what stays reads its temporary: the
+/// literal and the sum are made where they go, with no `Let` of their own.
+#[test]
+fn a_value_whose_child_writes_what_an_index_reads_is_not_taken_whole() {
+    let src = "pub fn f() -> U32 {
+  var ps: [P; 4] = [P { a: 0, b: 0 }; 4]
+  var ys: [U32; 8] = [0; 8]
+  var k: U32 = 0
+  ps[k % 4] = P { a: bump(inout k), b: 1 }
+  ys[k % 8] = 1 + bump(inout k)
+  ys[1] + ps[1].a
+}
+";
+    let normal = normal(src, "f");
+    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ps[known (k % 4:U32)] = t.P { a: __t, b: 1:U32 }\n");
+    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ys[known (k % 8:U32)] = (1:U32 + __t)\n");
+    assert_eq!(normal.matches("let __t").count(), 2, "{normal}");
+}
+
+/// R3 (b) of the place assigned: once a prefix is named, the indices it read
+/// are evaluated in its `Alias`, so a later index that writes what they read
+/// names nothing more (one alias of `g[k]`).
+#[test]
+fn the_indices_of_a_prefix_named_are_not_read_again() {
+    let src = "pub fn f(i: U32) -> U32 {
+  var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
+  var k: U32 = i
+  g[k][bump(inout k) % 3][bump(inout k) % 3] = 5
+  g[0][1][2]
+}
+";
+    let normal = normal(src, "f");
+    has(&normal, "  alias inout __r: [[U32; 3]; 3] = g[k]\n  let __t: U32 = t.bump(inout k)\n");
+    assert_eq!(normal.matches("alias").count(), 1, "{normal}");
+}
+
+/// S-1264's P1 with an index that acts ([`Norm::acts`], the H1 of the
+/// review of U7a2b): the value whose effects remain is taken before an index
+/// with an effect and no check (§3.5: `log(inout l, 2)` first, 221 at the
+/// end), of another place too, and before an index that writes by an
+/// assignment alone; a prefix whose check remains is named before such an
+/// index; a prefix whose index is known but has an effect that remains is
+/// named before a later check (`rem |= r`).
+#[test]
+fn the_value_and_a_prefix_are_taken_before_an_index_that_acts() {
+    let src = "fn log(inout l: U32, d: U32) -> U32 {
+  l = l * 10 + d
+  d
+}
+pub fn f() -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var l: U32 = 0
+  var m: U32 = 0
+  ys[log(inout l, 1) % 4] = log(inout l, 2)
+  ys[log(inout l, 1) % 4] = log(inout m, 2)
+  var x: U32 = 0
+  ys[({ x = 10
+        0 }) % 4] = log(inout m, 3)
+  ys[1] * 100 + l + x
+}
+pub fn h(i: U32, z: U32, j: U32, v: U32) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var x: U32 = 0
+  g[i][({ x = 10
+          0 }) % 4] = 7
+  g[(10 / z) % 4][j] = v
+  g[0][0] + x
+}
+";
+    let f = normal(src, "f");
+    has(
+        &f,
+        "  let __t: U32 = t.log(inout l, 2:U32)\n  let __t: U32 = t.log(inout l, 1:U32)\n  ys[known (__t % 4:U32)] = __t\n",
+    );
+    has(
+        &f,
+        "  let __t: U32 = t.log(inout m, 2:U32)\n  let __t: U32 = t.log(inout l, 1:U32)\n  ys[known (__t % 4:U32)] = __t\n",
+    );
+    has(&f, "  let __t: U32 = t.log(inout m, 3:U32)\n  x = 10:U32\n  ys[known (0:U32 % 4:U32)] = __t\n");
+    let h = normal(src, "h");
+    has(&h, "  alias inout __r: [U32; 4] = g[i]\n  x = 10:U32\n  __r[known (0:U32 % 4:U32)] = 7:U32\n");
+    has(&h, "  alias inout __r: [U32; 4] = g[known ((10:U32 / z) % 4:U32)]\n  __r[j] = v\n");
+}
+
+/// A prefix whose index leaves (a Core made by hand: sema rejects the
+/// source, E0503): what follows in the place is not reached, so nothing is
+/// named after the `return`, and the value that leaves drops its place: a
+/// value that is a place of an aggregate whose index leaves (`g[j] =
+/// g[{ return x }]`) is not named either.
+#[test]
+fn a_place_whose_index_leaves_names_nothing_after_it() {
+    let src = "pub fn f(x: U32, i: U32, j: U32) -> U32 {\n  var g: [[U32; 3]; 3] = [[0; 3]; 3]\n  g[0][0] = x\n  g[i][j]\n}\n";
+    for case in 0..3 {
+        let mut m = core(&format!("{HEAD}{src}"));
+        let row = m.tys.intern(TyKind::Array(Types::U32, 3));
+        let f = m.fns.iter_mut().find(|f| f.name == "t.f").expect("t.f");
+        let id = |name: &str| LocalId(f.locals.iter().position(|l| l.name == name).expect("a local") as u32);
+        let (g, x, j, span) = (id("g"), id("x"), id("j"), f.span);
+        let local = |l: LocalId, ty| Expr::new(ty, span, ExprKind::Local(l));
+        let leave = || {
+            let stmts = vec![Stmt { span, kind: StmtKind::Return(Some(local(x, Types::U32))) }];
+            Expr::new(Types::U32, span, ExprKind::Block(Block { stmts, value: None }))
+        };
+        let at = |b, i| Place::Index(Box::new(b), Box::new(i), span, Bounds::Checked);
+        let p = match case {
+            0 => at(at(Place::Local(g), leave()), local(j, Types::U32)),
+            _ => at(at(Place::Local(g), local(x, Types::U32)), local(j, Types::U32)),
+        };
+        let (p, value) = match case {
+            2 => {
+                let (base, index) = (Box::new(local(g, f.locals[g.0 as usize].ty)), Box::new(leave()));
+                let row_of = Expr::new(row, span, ExprKind::Index { base, index, bounds: Bounds::Checked });
+                (at(Place::Local(g), local(j, Types::U32)), row_of)
+            }
+            1 => (p, leave()),
+            _ => (p, local(x, Types::U32)),
+        };
+        let body = f.body.as_mut().expect("a body");
+        body.stmts[1] = Stmt { span, kind: StmtKind::Assign(p, value) };
+        crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
+        let text = plain(&dump_item(&m, "t.f"));
+        has(&text, "  return x\n}");
+        assert!(!text.contains("alias") && !text.contains("g[x]"), "{text}");
+    }
 }

@@ -34,6 +34,8 @@ const S: LocalId = LocalId(4);
 const P: LocalId = LocalId(5);
 /// `t: (U32, U32)`, a value.
 const T: LocalId = LocalId(6);
+/// `u: (U32, U32)`, an alias written through.
+const U: LocalId = LocalId(7);
 
 fn row(m: &mut Module) -> CTy {
     m.tys.intern(TyKind::Array(Types::U32, 2))
@@ -106,6 +108,7 @@ fn module(mode: Mode, stmts: impl FnOnce(&mut Module) -> Vec<Stmt>) -> Module {
         of("s", Types::U32, true),
         of("p", Types::U32, false),
         Local::value("t", pair),
+        of("u", pair, true),
     ];
     m.fns.push(fn_of("g", vec![Param { local: XS, mode, ty: grid }], locals, stmts));
     let z = Param { local: LocalId(1), mode: Mode::Borrow, ty: Types::U32 };
@@ -228,19 +231,19 @@ fn resolve_replaces_an_alias_by_the_place_it_names() {
     assert_eq!(format!("{:?}", resolve(&table(&values), &Place::Local(S))), format!("{:?}", Place::Local(S)));
 }
 
-/// The first user (R-433, §3.5): a planar `inout` argument whose index is
-/// not repeatable is named by an alias written through, its index
-/// evaluated once there; one of a repeatable index stays the place, with
-/// no alias and no temporary (`build::stays`). As the lowering makes them:
-/// the normal form then takes the two checks of `ws[i]` apart (R2).
+/// The first user (R-433, §3.5): a planar `inout` argument of a place with
+/// an index is named by an alias written through, its index and its check
+/// evaluated once there, whether the index is repeatable or not; no
+/// temporary of the place. As the lowering makes them: the normal form then
+/// takes the two checks of `ws[i]` apart (R2).
 #[test]
 fn a_planar_inout_argument_of_an_index_with_an_effect_is_an_alias() {
     let src = "fn next(inout n: U32) -> U32 {\n  n = n + 1\n  n - 1\n}\n\nfn zero(inout xs: [Span[U8]; 2]) {\n  xs[0].fill!(0)\n}\n\npub fn f(inout ws: [[[U8; 2]; 2]; 2]) {\n  var i: U32 = 0\n  zero(inout ws[next(inout i)])\n  zero(inout ws[i])\n}\n";
     let d = crate::dump(&super::core_unnormalized(src));
     let at = d.find("fn t.f(").expect("t.f");
     let f = &d[at..];
-    assert_eq!(f.matches("alias inout __planar").count(), 1, "{f}");
-    assert!(f.contains("= ws[t.next(inout i)]") && !f.contains("let __"), "{f}");
+    assert_eq!(f.matches("alias inout __planar").count(), 2, "{f}");
+    assert!(f.contains("= ws[t.next(inout i)]") && f.contains("= ws[i]\n") && !f.contains("let __"), "{f}");
 }
 
 /// V-05 of an `inout` block (`walk::written_places`): its value is a place,
@@ -376,6 +379,77 @@ fn a_write_of_another_field_keeps_an_alias() {
     verify(&m).expect("another field");
     let m = module(Mode::Inout, |m| vec![pair(m), alias(P, field(0)), set(field(0), 3), read_one(P)]);
     rejected(&m, Rule::V21, &format!("the alias 5 {LOST}"));
+}
+
+/// The place of a use of an alias is the outermost place it is the root
+/// of (as sema sees it, E0702): of `alias u = t`, a write of `t.1` loses
+/// neither a read nor a write of `u.0`, and loses `u.1` and `u` whole; an
+/// index that reads the alias is a use of its own, and past the arms of an
+/// `If` the alias remembers what either wrote. The loops compare with its
+/// place (`u.0` of before a loop, then a write of `t.1` in it, is rejected).
+#[test]
+fn an_alias_is_used_at_the_outermost_place_it_is_the_root_of() {
+    let pair = |m: &mut Module| {
+        let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
+        st(sp(), StmtKind::Let(T, Expr::new(t, sp(), ExprKind::Zeroed)))
+    };
+    let field = |l, i| Place::Field(Box::new(Place::Local(l)), i);
+    let of_u = |m: &mut Module, i| {
+        let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
+        let u = Box::new(Expr::new(t, at(), ExprKind::Local(U)));
+        Expr::new(Types::U32, sp(), ExprKind::Field { base: u, index: i })
+    };
+    let read_u = |m: &mut Module, i| st(sp(), StmtKind::Expr(of_u(m, i)));
+    let head = |m: &mut Module| vec![pair(m), alias(U, Place::Local(T))];
+    let with = |more: &dyn Fn(&mut Module) -> Vec<Stmt>| module(Mode::Inout, |m| [head(m), more(m)].concat());
+    let lost = format!("the alias 7 {LOST}");
+    let write_u = |i| st(at(), StmtKind::Assign(field(U, i), n(4)));
+    verify(&with(&|m| vec![set(field(T, 1), 3), read_u(m, 0), write_u(0)])).expect("`u.0` after `t.1`");
+    rejected(&with(&|m| vec![set(field(T, 1), 3), read_u(m, 1)]), Rule::V21, &lost);
+    rejected(&with(&|_| vec![set(field(T, 1), 3), write_u(1)]), Rule::V21, &lost);
+    let whole = |m: &mut Module| {
+        let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
+        st(sp(), StmtKind::Expr(Expr::new(t, at(), ExprKind::Local(U))))
+    };
+    rejected(&with(&|m| vec![set(field(T, 1), 3), whole(m)]), Rule::V21, &lost);
+    // `xs[0][u.1]`: the chain of `xs` is not that of `u.1`.
+    let index = |m: &mut Module| {
+        let (r, ix) = (row(m), |base, index| ExprKind::Index { base: Box::new(base), index, bounds: Bounds::Checked });
+        let xs = Expr::new(m.tys.intern(TyKind::Array(r, 2)), sp(), ExprKind::Local(XS));
+        let e = Expr::new(Types::U32, sp(), ix(Expr::new(r, sp(), ix(xs, Box::new(n(0)))), Box::new(of_u(m, 1))));
+        st(sp(), StmtKind::Expr(e))
+    };
+    rejected(&with(&|m| vec![set(field(T, 1), 3), index(m)]), Rule::V21, &lost);
+    let arms = |a: Vec<Stmt>, b: Vec<Stmt>| st(sp(), StmtKind::If(yes(), block(a), block(b)));
+    let m = with(&|m| vec![arms(vec![set(field(T, 1), 3)], vec![]), read_u(m, 0)]);
+    verify(&m).expect("`u.0` past an arm that writes `t.1`");
+    let m = with(&|m| vec![arms(vec![], vec![set(field(T, 1), 3)]), read_u(m, 1)]);
+    rejected(&m, Rule::V21, &lost);
+    let m = with(&|m| vec![arms(vec![set(field(T, 0), 3)], vec![set(field(T, 1), 3)]), read_u(m, 0)]);
+    rejected(&m, Rule::V21, &lost);
+    let m = with(&|m| {
+        vec![st(sp(), StmtKind::While(yes(), block(vec![read_u(m, 0), st(at(), StmtKind::Assign(field(T, 1), n(3)))])))]
+    });
+    rejected(&m, Rule::V21, "the alias 7 used in a loop that then writes a place it names not through it");
+    // The place of an `Alias` is a use: `alias s = u.0` after `t.1`, not `u.1`.
+    verify(&with(&|_| vec![set(field(T, 1), 3), alias(S, field(U, 0))])).expect("`alias s = u.0` after `t.1`");
+    rejected(&with(&|_| vec![set(field(T, 1), 3), alias(S, field(U, 1))]), Rule::V21, &lost);
+    // What an `inout` argument writes: `callee(inout t.1)`, then `u.0`, not `u.1`;
+    // `callee(inout u.0)` after `t.1`.
+    let t1 = |m: &mut Module| {
+        let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
+        Expr::new(
+            Types::U32,
+            sp(),
+            ExprKind::Field { base: Box::new(Expr::new(t, sp(), ExprKind::Local(T))), index: 1 },
+        )
+    };
+    verify(&with(&|m| vec![pass(t1(m)), read_u(m, 0)])).expect("`u.0` after `callee(inout t.1)`");
+    rejected(&with(&|m| vec![pass(t1(m)), read_u(m, 1)]), Rule::V21, &lost);
+    verify(&with(&|m| vec![set(field(T, 1), 3), pass(of_u(m, 0))])).expect("`callee(inout u.0)` after `t.1`");
+    // Each arm begins with the state before the arms.
+    let m = with(&|m| vec![arms(vec![set(field(T, 1), 3)], vec![read_u(m, 1)])]);
+    verify(&m).expect("`u.1` in the arm after one that writes `t.1`");
 }
 
 /// The places an `inout` argument writes are written once the call has

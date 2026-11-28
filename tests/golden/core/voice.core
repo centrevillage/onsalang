@@ -313,12 +313,13 @@ fn voice.Poly.new(sample_rate: F32) -> voice.Poly sret {
 rt fn voice.Poly.note_on(inout self: voice.Poly, note: U8, velocity: F32) -> () {
   let i: U32 = self.3
   self.2[i] = std.core.Option__U8.Some(note)
-  self.1[i].0 = voice.midi_to_hz(note)
+  let __t@4: F32 = voice.midi_to_hz(note)
+  self.1[i].0 = __t@4
   self.1[i].3 = velocity
   alias inout __r: voice.voice.State = self.0[i]
   voice.voice.reset(inout __r)
-  let __t: U32 = (i + 1:U32)
-  self.3 = (__t % const voice.MAX_VOICES)
+  let __t@6: U32 = (i + 1:U32)
+  self.3 = (__t@6 % const voice.MAX_VOICES)
 }
 rt fn voice.Poly.note_off(inout self: voice.Poly, note: U8) -> () {
   for i in 0:U32..const voice.MAX_VOICES {

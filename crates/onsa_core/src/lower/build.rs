@@ -111,14 +111,6 @@ pub(super) fn materialize(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>, nam
     local_expr(cx, t, span)
 }
 
-/// Whether [`materialize`] binds nothing of `e`: a place whose indices are
-/// all [`repeatable`]. (`&mut` as [`unrepeated`], the one walk of both, D-15,
-/// changes nothing here.)
-pub(super) fn stays(e: &mut Expr, tys: &Types) -> bool {
-    let mut all = true;
-    unrepeated(e, tys, &mut |_| all = false) && all
-}
-
 /// Whether `e` is a place ([`Expr::as_place`]); of one, each index that is
 /// not [`repeatable`] given to `f`, the base before its index (R-433).
 fn unrepeated(e: &mut Expr, tys: &Types, f: &mut dyn FnMut(&mut Expr)) -> bool {

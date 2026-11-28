@@ -230,9 +230,10 @@ lists!(ChildMut, PartMut, iter_mut, stmt_children_mut, place_children_mut, expr_
 pub fn written_places<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) -> bool {
     match &e.kind {
         ExprKind::SpanOf(inner) => inner.as_place().map(|_| f(inner)).is_some(),
-        ExprKind::Prim { prim: Prim::Slice, args } => args.first().is_some_and(|a| written_places(&a.expr, f)),
-        ExprKind::Array(items) => items.iter().fold(true, |all, x| written_places(x, f) && all),
-        ExprKind::Struct { fields, .. } => fields.iter().fold(true, |all, (_, x)| written_places(x, f) && all),
+        _ if e.as_place().is_some() => {
+            f(e);
+            true
+        }
         ExprKind::Block(b) => b.value.as_ref().is_some_and(|v| {
             let mut outside = true;
             let lets = |l| b.stmts.iter().any(|s| matches!(s.kind, StmtKind::Let(k, _) if k == l));
@@ -241,7 +242,38 @@ pub fn written_places<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) -> bool {
                 f(p)
             }) && outside
         }),
-        _ => e.as_place().map(|_| f(e)).is_some(),
+        // A projection of no place: of a value.
+        ExprKind::Field { .. } | ExprKind::Index { .. } => false,
+        _ => {
+            let (n, mut k, mut all) = (written_kids(e), 0, true);
+            expr_children(e, &mut |c| {
+                if let Child::Expr(x, ..) = c
+                    && k < n
+                {
+                    all = written_places(x, f) && all;
+                }
+                k += 1;
+            });
+            n > 0 && all
+        }
+    }
+}
+
+/// How many of the first children of `e` ([`expr_children`]) an `inout`
+/// argument `e` writes through, the one choice of [`written_places`] and of
+/// the roles of the normalization: the base of a place, the place of a span,
+/// the first argument of a slice, the value of a block, and every element of
+/// an array literal and of a literal of a generated `Out`. The other children
+/// (an index, the range of a slice) are read.
+pub fn written_kids(e: &Expr) -> usize {
+    match &e.kind {
+        ExprKind::Field { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::SpanOf(_)
+        | ExprKind::Block(_)
+        | ExprKind::Prim { prim: Prim::Slice, .. } => 1,
+        ExprKind::Array(_) | ExprKind::Struct { .. } => usize::MAX,
+        _ => 0,
     }
 }
 

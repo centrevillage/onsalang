@@ -78,6 +78,45 @@
 //   { call = "fn", args = {}, status = 0, result = 7071 },
 // ]
 //
+// # `ys[k % 4] = next(inout k)` from k = 0, ys of 4 zeros: the place is known in range (`k % 4`) and has no effect, so only the write of `k` by the right-hand side orders it. The
+// # right-hand side gives k = 1 and the value 1, then the index `k % 4` reads 1: ys[1] = 1. ys[0] * 100 + ys[1] * 10 + k = 0 + 10 + 1. (The index first: ys[0] = 1, 100 + 0 + 1.)
+// [[test.host]]
+// name = "c: a right-hand side that writes what a known index reads runs before the index"
+// target = "host"
+// fn = "eval_order_assign_c.known_index_rhs_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// # `g[k % 3][1][next(inout k) % 3] = 1` from k = 0, g of 3 x 3 x 3 zeros: the right-hand side is pure, the first index `k % 3` reads 0 (two steps before the index that writes
+// # it), the second is 1, then `next(inout k)` gives 1 and k = 1: g[0][1][1] = 1. g[0][1][1] * 10 + k = 11. (The first index read after the last one: g[1][1][1], 0 + 1.) With the
+// # second index a parameter `m % 3` (m = 0): g[0][0][1] = 1, 11 too.
+// [[test.host]]
+// name = "c: the first index of three steps is read before the last index writes it"
+// target = "host"
+// fn = "eval_order_assign_c.far_base_index"
+// steps = [
+//   { call = "fn", args = { m = 0 }, status = 0, result = 11 },
+// ]
+//
+// [[test.host]]
+// name = "c: the first index of three steps is read before the last index writes it, a constant step between"
+// target = "host"
+// fn = "eval_order_assign_c.far_base_index_known"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// # `g[k % 3][next(inout k) % 3] = 7` from k = 0, g of 3 x 3 zeros: the right-hand side is pure, the base index `k % 3` reads 0, then `next(inout k)` gives 1 and k = 1:
+// # g[0][1] = 7. g[0][1] * 100 + g[1][1] * 10 + k = 700 + 0 + 1. (The base index read after the later one: g[1][1] = 7, 0 + 70 + 1.)
+// [[test.host]]
+// name = "c: a base index is read before a later index of the place assigned writes it"
+// target = "host"
+// fn = "eval_order_assign_c.base_index_before_later"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 701 },
+// ]
+//
 // # `g[k][take(inout k)] = 5` from k = 0 over ((0, 1), (10, 11)) (R-534, k02): the base `g[k]` reads k = 0, `take` gives 0 and k = 1: g[0][0] = 5, g[1][0] = 10. 5 * 1000 + 10 *
 // # 10 + 1. (The base read after the later index: g[1][0] = 5, 0 + 50 + 1.)
 // [[test.host]]
@@ -441,6 +480,48 @@
 //   { call = "fn", args = { z = 4, e = 7 }, status = 0, result = 507 },
 //   { call = "fn", args = { z = 0, e = 7 }, status = 0, result = 507 },
 // ]
+//
+// # The value of an `if` whose arm only assigns, before an index that leaves (the N1 of the review of U7a2b): `ys[({ if d == 1 { return 7 } … 0 }) % 4] = (if d < 9 { z = 1 … 5 }
+// # else { 6 })`, `z` the caller's `inout`, the function giving r * 10 + z: (d = 1): the right-hand side first, z = 1, then the index returns 7: 71 (the index first: 70);
+// # (d = 0): ys[0] = 5 and z = 1: 51.
+// [[test.host]]
+// name = "c: an arm that assigns in the right-hand side comes before an index that returns"
+// target = "host"
+// fn = "eval_order_assign_c.n1_return_index"
+// steps = [
+//   { call = "fn", args = { d = 1 }, status = 0, result = 71 },
+//   { call = "fn", args = { d = 0 }, status = 0, result = 51 },
+// ]
+//
+// # The same in a loop, the index breaking, the function giving ys[0] * 10 + z: (d = 1): z = 1, then the break: 1 (the index first: 0); (d = 0): 51.
+// [[test.host]]
+// name = "c: an arm that assigns in the right-hand side comes before an index that breaks"
+// target = "host"
+// fn = "eval_order_assign_c.n1_break_index"
+// steps = [
+//   { call = "fn", args = { d = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { d = 0 }, status = 0, result = 51 },
+// ]
+//
+// # An index that writes by a block alone (the H1 of the review of U7a2b): `ys[({ x = 10 … 0 }) % 4] = next(inout x)`: the right-hand side first, x = 1 and the value 1, then
+// # x = 10: ys[0] * 100 + x = 110 (the index first: 1111).
+// [[test.host]]
+// name = "c: the right-hand side comes before an index that writes by a block"
+// target = "host"
+// fn = "eval_order_assign_c.h1_index_block_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 110 },
+// ]
+//
+// # A write apart by a field between the steps of the place (the H3 of the review of U7a2b): `g[i][next(inout k) % 3].c[set(inout g[0][0].d) % 4] = 7` with i = 1: g[1], k = 1,
+// # g[0][0].d = 5 and the index 1: g[1][1].c[1] = 7, so 700 + 50 + 1 = 751.
+// [[test.host]]
+// name = "c: a write apart by a field between the steps of the place assigned"
+// target = "host"
+// fn = "eval_order_assign_c.h3_write_apart_by_a_field"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 751 },
+// ]
 
 pub struct Big {
   xs: [U32; 4],
@@ -592,6 +673,38 @@ pub fn index_effect_rhs_reads() -> U32 {
   var c: U32 = 0
   ps[next(inout c)] = mkc(c)
   ps[0].xs[0] * 1000 + ps[1].xs[0] * 100 + ps[2].xs[0] * 10 + c
+}
+
+@export
+pub fn known_index_rhs_writes() -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var k: U32 = 0
+  ys[k % 4] = next(inout k)
+  ys[0] * 100 + ys[1] * 10 + k
+}
+
+@export
+pub fn far_base_index(m: U32) -> U32 {
+  var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
+  var k: U32 = 0
+  g[k % 3][m % 3][next(inout k) % 3] = 1
+  g[0][0][1] * 10 + k
+}
+
+@export
+pub fn far_base_index_known() -> U32 {
+  var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
+  var k: U32 = 0
+  g[k % 3][1][next(inout k) % 3] = 1
+  g[0][1][1] * 10 + k
+}
+
+@export
+pub fn base_index_before_later() -> U32 {
+  var g: [[U32; 3]; 3] = [[0; 3]; 3]
+  var k: U32 = 0
+  g[k % 3][next(inout k) % 3] = 7
+  g[0][1] * 100 + g[1][1] * 10 + k
 }
 
 @export
@@ -865,4 +978,70 @@ pub fn call_try_then_div(z: U32, e: U32) -> U32 {
     Ok(v) => v,
     Err(x) => 500 + x,
   }
+}
+
+struct Ec {
+  c: [U32; 4],
+  d: U32,
+}
+
+fn set5(inout x: U32) -> U32 {
+  x = 5
+  1
+}
+
+fn put_ret_index(inout z: U32, d: U32) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  ys[({
+    if d == 1 { return 7 }
+    0
+  }) % 4] = (if d < 9 {
+    z = 1
+    5
+  } else { 6 })
+  ys[0]
+}
+
+@export
+pub fn n1_return_index(d: U32) -> U32 {
+  var z: U32 = 0
+  let r = put_ret_index(inout z, d)
+  r * 10 + z
+}
+
+@export
+pub fn n1_break_index(d: U32) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var z: U32 = 0
+  var n: U32 = 0
+  while n < 1 {
+    n = n + 1
+    ys[({
+      if d == 1 { break }
+      0
+    }) % 4] = (if d < 9 {
+      z = 1
+      5
+    } else { 6 })
+  }
+  ys[0] * 10 + z
+}
+
+@export
+pub fn h1_index_block_writes() -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var x: U32 = 0
+  ys[({
+    x = 10
+    0
+  }) % 4] = next(inout x)
+  ys[0] * 100 + x
+}
+
+@export
+pub fn h3_write_apart_by_a_field(i: U32) -> U32 {
+  var g: [[Ec; 3]; 3] = [[Ec { c: [0; 4], d: 0 }; 3]; 3]
+  var k: U32 = 0
+  g[i][next(inout k) % 3].c[set5(inout g[0][0].d) % 4] = 7
+  g[1][1].c[1] * 100 + g[0][0].d * 10 + k
 }

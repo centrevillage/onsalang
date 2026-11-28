@@ -1,0 +1,386 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.3"]
+
+// W8-03 U7a2b: indices that write by assignments alone (a block or an arm of an `if` that assigns), and writes apart by a field from the place an index names.
+// §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", "添字 `xs[i]` は、`xs` の後に `i` を評価する", and the arguments in order, then the call.
+// So the right-hand side sees the places before the index writes them, and the index sees what the right-hand side wrote. A write to `g[0][0].d` between the steps of a place
+// `g[i][j].c[…]` changes no element of `c` (§5.2: they are different fields), so the place written or read is the one its indices name.
+// The value is first also when it is an `if`, a `match` or a `&&` whose arm only assigns: what it writes is done before the index leaves (`return`, `break`, `?`), and before the
+// place is evaluated, so the place is the one after that write (a write of its root, or of its `Buf`, too).
+
+struct P { a: U32, b: U32 }
+struct Q { x: U32, y: U32 }
+struct E { c: [U32; 4], d: U32 }
+struct F { c: [U8; 4], d: U32 }
+struct R { ys: [U32; 4], on: Bool }
+struct T { g: [E; 3] }
+struct B { b: Buf[[U32; 2]], n: U32 }
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// Sets `x` to 5, then 1.
+fn set(inout x: U32) -> U32 {
+  x = 5
+  1
+}
+
+// Sets `x` to 5, then 2.
+fn set2(inout x: U32) -> U32 {
+  x = 5
+  2
+}
+
+// Each element of the view is 1.
+fn fill1(inout xs: Span[U8]) {
+  xs.fill!(1)
+}
+
+// Adds 1 to `s.a`, then reads `s.b`.
+fn rd(inout s: P) -> U32 {
+  s.a = s.a + 1
+  s.b
+}
+
+// The right-hand side first: x = 1, its value 1; then the index: x = 10, the index 0. ys[0] = 1, x = 10: 110.
+fn index_block_writes() -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var x: U32 = 0
+  ys[({
+    x = 10
+    0
+  }) % 4] = next(inout x)
+  ys[0] * 100 + x
+}
+
+// As above, the index an `if` whose arm assigns: 110.
+fn index_if_writes(c: Bool) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var x: U32 = 0
+  ys[(if c {
+    x = 10
+    0
+  } else { 1 }) % 4] = next(inout x)
+  ys[0] * 100 + x
+}
+
+// Both by assignments alone: the right-hand side x = 1, its value 5; then the index x = 10. ys[0] = 5, x = 10: 510.
+fn both_assign(c: Bool) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var x: U32 = 0
+  ys[({
+    x = 10
+    0
+  }) % 4] = (if c {
+    x = 1
+    5
+  } else { 6 })
+  ys[0] * 100 + x
+}
+
+// The callee of the right-hand side reads s.b = 2 (s.a = 1); then the index s.b = 9. ys[0] = 2: 200 + 90 + 1 = 291.
+fn callee_reads_what_the_index_writes() -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var s = P { a: 0, b: 2 }
+  ys[({
+    s.b = 9
+    0
+  }) % 4] = rd(inout s)
+  ys[0] * 100 + s.b * 10 + s.a
+}
+
+// The right-hand side qs[1][1].x = 3; then the index qs[0][0].y = 5. ys[0] = 3: 35.
+fn index_assigns_a_field_next_to_the_value(a: U32, b: U32) -> U32 {
+  var qs: [[Q; 2]; 2] = [[Q { x: 3, y: 4 }; 2]; 2]
+  var ys: [U32; 4] = [0; 4]
+  ys[({
+    qs[0][0].y = 5
+    0
+  }) % 4] = qs[a][b].x
+  ys[0] * 10 + qs[0][0].y
+}
+
+// g[1], then k = 1: g[1][1].c; then g[0][0].d = 5 and the index 1: g[1][1].c[1] = 7. 700 + 50 + 1 = 751.
+fn write_apart_by_a_field(i: U32) -> U32 {
+  var g: [[E; 3]; 3] = [[E { c: [0; 4], d: 0 }; 3]; 3]
+  var k: U32 = 0
+  g[i][next(inout k) % 3].c[set(inout g[0][0].d) % 4] = 7
+  g[1][1].c[1] * 100 + g[0][0].d * 10 + k
+}
+
+// g[0] (k = 0), then k = 1: g[0][1].c; then g[0][0].d = 5: g[0][1].c[1] = 7. 751.
+fn write_apart_by_a_field_index_read() -> U32 {
+  var g: [[E; 3]; 3] = [[E { c: [0; 4], d: 0 }; 3]; 3]
+  var k: U32 = 0
+  g[k % 3][next(inout k) % 3].c[set(inout g[0][0].d) % 4] = 7
+  g[0][1].c[1] * 100 + g[0][0].d * 10 + k
+}
+
+// The right-hand side first: qs[0] (k = 0), then k = 1: qs[0][1].c[1] = 2; then the index: qs[0][0].d = 5, the index 2. ys[2] = 2: 25.
+fn value_apart_by_a_field() -> U32 {
+  var qs: [[E; 3]; 3] = [[E { c: [1, 2, 3, 4], d: 0 }; 3]; 3]
+  var ys: [U32; 4] = [0; 4]
+  var k: U32 = 0
+  ys[set2(inout qs[0][0].d)] = qs[k % 3][next(inout k) % 3].c[1]
+  ys[2] * 10 + qs[0][0].d
+}
+
+// A read: g[0], then k = 1, then g[0][0].d = 5 and the index 1: g[0][1].c[1] = 2. 200 + 50 + 1 = 251.
+fn read_apart_by_a_field() -> U32 {
+  var g: [[E; 3]; 3] = [[E { c: [1, 2, 3, 4], d: 0 }; 3]; 3]
+  var k: U32 = 0
+  let v = g[k % 3][next(inout k) % 3].c[set(inout g[0][0].d) % 4]
+  v * 100 + g[0][0].d * 10 + k
+}
+
+// An `inout` view: g[1], k = 1, then g[0][0].d = 5 and the end 2: g[1][1].c[0 ..< 2] = 1. 1000 + 100 + 0 + 5 = 1105.
+fn view_apart_by_a_field(i: U32) -> U32 {
+  var g: [[F; 3]; 3] = [[F { c: [0; 4], d: 0 }; 3]; 3]
+  var k: U32 = 0
+  fill1(inout g[i][next(inout k) % 3].c.slice(0, set2(inout g[0][0].d)))
+  (g[1][1].c[0] as U32) * 1000 + (g[1][1].c[1] as U32) * 100 + (g[1][1].c[2] as U32) * 10 + g[0][0].d
+}
+
+// The value first: s.on = true, its value 5; then the index `r?` returns Err(3): s.on is true, s.ys[0] is 0.
+fn put_question(inout s: R, r: Result[U32, U32], c: Bool) -> Result[U32, U32] {
+  s.ys[r? % 4] = (if c {
+    s.on = true
+    5
+  } else { 6 })
+  Ok(0)
+}
+
+// The value first: z = 1 (the caller's); then the index returns 7: 71.
+fn put_return(inout z: U32, c: Bool, d: Bool) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  ys[({
+    if d { return 7 }
+    0
+  }) % 4] = (if c {
+    z = 1
+    5
+  } else { 6 })
+  ys[0]
+}
+
+fn value_before_a_return_of_the_index() -> U32 {
+  var z: U32 = 0
+  let r = put_return(inout z, true, true)
+  r * 10 + z
+}
+
+// The value first: z = 1; then the index breaks: ys[0] = 0, z = 1: 1. Without the break, ys[0] = 5: 51.
+fn value_before_a_break_of_the_index(c: Bool, d: Bool) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var z: U32 = 0
+  var n: U32 = 0
+  while n < 1 {
+    n = n + 1
+    ys[({
+      if d { break }
+      0
+    }) % 4] = (if c {
+      z = 1
+      5
+    } else { 6 })
+  }
+  ys[0] * 10 + z
+}
+
+// The value a `&&` whose right operand assigns: z = 1, then the index returns 7: 71.
+fn put_logic(inout z: U32, c: Bool, d: Bool) -> U32 {
+  var bs: [Bool; 4] = [false; 4]
+  bs[({
+    if d { return 7 }
+    0
+  }) % 4] = c && ({
+    z = 1
+    true
+  })
+  if bs[0] { 1 } else { 0 }
+}
+
+fn logic_before_a_return_of_the_index() -> U32 {
+  var z: U32 = 0
+  let r = put_logic(inout z, true, true)
+  r * 10 + z
+}
+
+// The value a `match`: z = 1, then the index breaks: 1.
+fn match_before_a_break_of_the_index(o: Option[U32], d: Bool) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var z: U32 = 0
+  var n: U32 = 0
+  while n < 1 {
+    n = n + 1
+    ys[({
+      if d { break }
+      0
+    }) % 4] = match o {
+      Some(v) => {
+        z = v
+        5
+      },
+      None => 6,
+    }
+  }
+  ys[0] * 10 + z
+}
+
+// The value a block whose value is an `if`: z = 2, then the index breaks: 2.
+fn block_value_before_a_break_of_the_index(c: Bool, d: Bool) -> U32 {
+  var ys: [U32; 4] = [0; 4]
+  var z: U32 = 0
+  var n: U32 = 0
+  while n < 1 {
+    n = n + 1
+    ys[({
+      if d { break }
+      0
+    }) % 4] = ({
+      let q = 2
+      if c {
+        z = q
+        5
+      } else { 6 }
+    })
+  }
+  ys[0] * 10 + z
+}
+
+// The value g[0][0] = 9, its value 5; then g[1][1] = 5: 590.
+fn value_writes_the_prefix(i: U32, j: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  g[i][j] = (if c {
+    g[0][0] = 9
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10
+}
+
+// As above, the value a `match`: 590.
+fn match_writes_the_prefix(i: U32, j: U32, o: Option[U32]) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  g[i][j] = match o {
+    Some(v) => {
+      g[0][0] = v
+      5
+    },
+    None => 6,
+  }
+  g[1][1] * 100 + g[0][0] * 10
+}
+
+// The value g[0][0].d = 9, its value 5; then g[1][1].d = 5: 590.
+fn value_writes_the_same_field(i: U32, j: U32, c: Bool) -> U32 {
+  var g: [[E; 3]; 3] = [[E { c: [0; 4], d: 0 }; 3]; 3]
+  g[i][j].d = (if c {
+    g[0][0].d = 9
+    5
+  } else { 6 })
+  g[1][1].d * 100 + g[0][0].d * 10
+}
+
+// The value a `&&`: g[0][0] = true, its value true; then g[1][1] = true: 11.
+fn logic_writes_the_prefix(i: U32, j: U32, c: Bool) -> U32 {
+  var g: [[Bool; 4]; 4] = [[false; 4]; 4]
+  g[i][j] = c && ({
+    g[0][0] = true
+    true
+  })
+  (if g[1][1] { 10 } else { 0 }) + (if g[0][0] { 1 } else { 0 })
+}
+
+// The value s.g[0].c[0] = 9, its value 5; then s.g[1].c[1] = 5: 59.
+fn value_writes_the_prefix_under_a_field(i: U32, j: U32, c: Bool) -> U32 {
+  var s = T { g: [E { c: [0; 4], d: 0 }; 3] }
+  s.g[i].c[j] = (if c {
+    s.g[0].c[0] = 9
+    5
+  } else { 6 })
+  s.g[1].c[1] * 10 + s.g[0].c[0]
+}
+
+// The value g[0][0] = 9, its value 5; then g[1], k = 1: g[1][1] = 5. 500 + 90 + 1 = 591.
+fn value_writes_the_prefix_before_an_effect(i: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var k: U32 = 0
+  g[i][next(inout k) % 4] = (if c {
+    g[0][0] = 9
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10 + k
+}
+
+// The value g[1][1] = 9, its value 5; then g[1][1] = 5: 501.
+fn value_writes_the_element_assigned(i: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var k: U32 = 0
+  g[i][next(inout k) % 4] = (if c {
+    g[1][1] = 9
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10 + k
+}
+
+// The value g = all 3, its value 5; then g[1][1] = 5: 500 + 30 + 1 = 531.
+fn value_writes_the_root(i: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var k: U32 = 0
+  g[i][next(inout k) % 4] = (if c {
+    g = [[3; 4]; 4]
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10 + k
+}
+
+// The value s.b = t (4 rows), its value 5; then s.b[1][1] = 5 in the new `Buf`: 54.
+fn value_replaces_the_buf(i: U32, j: U32, c: Bool) -> U32 uses {Alloc} {
+  var s = B { b: Buf.zeroed(2), n: 0 }
+  var t: Buf[[U32; 2]] = Buf.zeroed(4)
+  t[0][0] = 1
+  s.b[i][j] = (if c {
+    s.b = move t
+    5
+  } else { 6 })
+  s.b[1][1] * 10 + s.b.len() + s.n
+}
+
+test "an index that writes by a block" { assert index_block_writes() == 110 }
+test "an index that writes by an arm" { assert index_if_writes(true) == 110 }
+test "a value and an index that write by assignments" { assert both_assign(true) == 510 }
+test "a callee of the value reads what the index writes" { assert callee_reads_what_the_index_writes() == 291 }
+test "an index assigns a field next to the value" { assert index_assigns_a_field_next_to_the_value(1, 1) == 35 }
+test "a write apart by a field between the steps" { assert write_apart_by_a_field(1) == 751 }
+test "a write apart by a field after an index read" { assert write_apart_by_a_field_index_read() == 751 }
+test "a value apart by a field from the index" { assert value_apart_by_a_field() == 25 }
+test "a read apart by a field" { assert read_apart_by_a_field() == 251 }
+test "a view apart by a field" { assert view_apart_by_a_field(1) == 1105 }
+test "a value written before an index returns by `?`" {
+  var s = R { ys: [0; 4], on: false }
+  match put_question(inout s, Err(3), true) {
+    Ok(_) => { assert false },
+    Err(e) => { assert e == 3 },
+  }
+  assert s.ys[0] == 0
+  assert s.on
+}
+test "a value written before an index returns" { assert value_before_a_return_of_the_index() == 71 }
+test "a value written before an index breaks" { assert value_before_a_break_of_the_index(true, true) == 1 }
+test "a value written and an index that does not break" { assert value_before_a_break_of_the_index(true, false) == 51 }
+test "a logic written before an index returns" { assert logic_before_a_return_of_the_index() == 71 }
+test "a match written before an index breaks" { assert match_before_a_break_of_the_index(Some(1), true) == 1 }
+test "a block value written before an index breaks" { assert block_value_before_a_break_of_the_index(true, true) == 2 }
+test "a value that writes the prefix" { assert value_writes_the_prefix(1, 1, true) == 590 }
+test "a match that writes the prefix" { assert match_writes_the_prefix(1, 1, Some(9)) == 590 }
+test "a value that writes the same field" { assert value_writes_the_same_field(1, 1, true) == 590 }
+test "a logic that writes the prefix" { assert logic_writes_the_prefix(1, 1, true) == 11 }
+test "a value that writes the prefix under a field" { assert value_writes_the_prefix_under_a_field(1, 1, true) == 59 }
+test "a value that writes the prefix before an effect" { assert value_writes_the_prefix_before_an_effect(1, true) == 591 }
+test "a value that writes the element assigned" { assert value_writes_the_element_assigned(1, true) == 501 }
+test "a value that writes the root" { assert value_writes_the_root(1, true) == 531 }
+test "a value that replaces the buf" { assert value_replaces_the_buf(1, 1, true) == 54 }

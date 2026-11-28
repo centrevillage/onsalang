@@ -519,7 +519,16 @@ fn give(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, v: Expr)
     let stage = StageRun { g: w.info, f: f_id, ret, x, state, time, lets: Vec::new(), inputs };
     let call = call_stage(stage, span)?;
     match gave {
-        Some((place, next)) => {
+        Some((mut place, next)) => {
+            // The place past the others named before the call, so that the
+            // event is made where it goes (S-1264's P2): its index, counted
+            // by the lowering, is in range, so the check before the call is
+            // seen nowhere (`alias inout __gave = __out[__n]; __gave = …`).
+            if next.is_some() {
+                let r = cx.alias("__gave", place.ty, true);
+                arm.push(stmt(span, StmtKind::Alias(r, place_of(&place)?)));
+                place = local_expr(cx, r, span);
+            }
             assign(&mut arm, &place, call)?;
             if let Some(n) = next {
                 assign(&mut arm, &n, checked_binary(BinOp::Add, n.clone(), u32_lit(span, 1)))?;

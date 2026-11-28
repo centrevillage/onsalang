@@ -1,0 +1,134 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.3", "§11.9"]
+
+// W8-03 U7a2b: an `inout` argument that is a view of a place with checked indices (spec §5.3: `Span[T]` is "連続した要素の非所有ビュー", `slice(from, to)`; §5.2: an `inout` argument
+// writes its place, a view the place it views; §3.5: the arguments are evaluated in order, then the call). What the callee writes through the view is in the place: a slice of an
+// element of an array of arrays (its range arguments read places with checks too), an array literal of spans of two places at a planar parameter `[Span[U8]; 2]`, and an array of
+// arrays at a planar parameter, written and read. The writes go to the elements the indices name and nowhere else.
+// The last test is an event given out several times in a frame (§11.9, the `.up~(2)` of an event flow): `jv` at twice the rate gives the time 2 k and 2 k + 1 at the frame k (§11.4:
+// "`reset` からの時間を、書いた場所の `sample_rate()` の刻みの数で表したもの"), and `ord` takes them in their order, n = 10 n + e: 1 at frame 0 (0, then 1), 123 at frame 1 (12, then
+// 123), 12345 at frame 2.
+
+// Each element of the view is 1.
+fn fill1(inout xs: Span[U8]) {
+  xs.fill!(1)
+}
+
+// The first view is 1 and the second 2.
+fn put12(inout xs: [Span[U8]; 2]) {
+  xs[0].fill!(1)
+  xs[1].fill!(2)
+}
+
+// The sum of the elements of the two views.
+fn sum2(xs: [Span[U8]; 2]) -> U32 {
+  var s: U32 = 0
+  for k in 0 ..< xs[0].len() {
+    s = s + (xs[0][k] as U32) + (xs[1][k] as U32)
+  }
+  s
+}
+
+fn slice_of_an_element(inout ws: [[[U8; 4]; 2]; 2], i: U32, j: U32, n: U32) {
+  fill1(inout ws[i][j].slice(1, n))
+}
+
+fn slice_of_a_row(inout ws: [[U8; 4]; 2], i: U32, n: U32) {
+  fill1(inout ws[i].slice(0, n))
+}
+
+fn slice_with_checked_ends(inout ws: [[[U8; 4]; 2]; 2], ns: [[U32; 2]; 2], i: U32, j: U32) {
+  fill1(inout ws[i][j].slice(ns[i][j], ns[j][i]))
+}
+
+fn planar_literal(inout ws: [[[U8; 2]; 2]; 2], inout vs: [[[U8; 2]; 2]; 2], i: U32, j: U32) {
+  put12(inout [ws[i][j], vs[j][i]])
+}
+
+fn planar_place(inout ws: [[[[U8; 2]; 2]; 2]; 2], i: U32, j: U32) {
+  put12(inout ws[i][j])
+}
+
+fn planar_read(ws: [[[[U8; 2]; 2]; 2]; 2], i: U32, j: U32) -> U32 {
+  sum2(ws[i][j])
+}
+
+test "a slice of an element of an array of arrays is written where its indices name" {
+  var ws: [[[U8; 4]; 2]; 2] = [[[0; 4]; 2]; 2]
+  slice_of_an_element(inout ws, 1, 0, 3)
+  assert ws[1][0] == [0, 1, 1, 0]
+  assert ws[1][1] == [0, 0, 0, 0]
+  assert ws[0][0] == [0, 0, 0, 0]
+  assert ws[0][1] == [0, 0, 0, 0]
+}
+
+test "a slice of a row is written where its index names" {
+  var ws: [[U8; 4]; 2] = [[0; 4]; 2]
+  slice_of_a_row(inout ws, 1, 2)
+  assert ws[1] == [1, 1, 0, 0]
+  assert ws[0] == [0, 0, 0, 0]
+}
+
+test "the range of a slice read from places with checks is the range written" {
+  // ns[0][1] = 1 and ns[1][0] = 3: the slice of ws[0][1] from 1 to 3.
+  var ws: [[[U8; 4]; 2]; 2] = [[[0; 4]; 2]; 2]
+  let ns: [[U32; 2]; 2] = [[0, 1], [3, 0]]
+  slice_with_checked_ends(inout ws, ns, 0, 1)
+  assert ws[0][1] == [0, 1, 1, 0]
+  assert ws[0][0] == [0, 0, 0, 0]
+  assert ws[1][0] == [0, 0, 0, 0]
+  assert ws[1][1] == [0, 0, 0, 0]
+}
+
+test "an array literal of two places at a planar parameter writes both places" {
+  var ws: [[[U8; 2]; 2]; 2] = [[[0; 2]; 2]; 2]
+  var vs: [[[U8; 2]; 2]; 2] = [[[0; 2]; 2]; 2]
+  planar_literal(inout ws, inout vs, 0, 1)
+  assert ws[0][1] == [1, 1]
+  assert vs[1][0] == [2, 2]
+  assert ws[0][0] == [0, 0]
+  assert ws[1] == [[0, 0], [0, 0]]
+  assert vs[0] == [[0, 0], [0, 0]]
+  assert vs[1][1] == [0, 0]
+}
+
+test "an array of arrays at a planar parameter writes its two rows" {
+  var ws: [[[[U8; 2]; 2]; 2]; 2] = [[[[0; 2]; 2]; 2]; 2]
+  planar_place(inout ws, 1, 0)
+  assert ws[1][0] == [[1, 1], [2, 2]]
+  assert ws[1][1] == [[0, 0], [0, 0]]
+  assert ws[0] == [[[0, 0], [0, 0]], [[0, 0], [0, 0]]]
+}
+
+test "an array of arrays at a borrowed planar parameter is read where its indices name" {
+  // ws[0][1] is [[1, 2], [3, 4]]: the sum 10; the other elements are 100.
+  var ws: [[[[U8; 2]; 2]; 2]; 2] = [[[[100; 2]; 2]; 2]; 2]
+  ws[0][1] = [[1, 2], [3, 4]]
+  assert planar_read(ws, 0, 1) == 10
+}
+
+flow jv() -> U32 at event {
+  Some(sample_tick())
+}
+
+flow ord(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) * 10 + e
+  n
+}
+
+flow wrap() -> U32 at event {
+  Some(jv~().up~(2))
+}
+
+pub flow t_wrap() -> U32 at sample {
+  ord~(wrap~())
+}
+
+test "the events given out twice in a frame are taken in their order" {
+  var out: [U32; 3] = [9; 3]
+  var s = t_wrap.init(8.0)
+  t_wrap.process(inout s, inout out)
+  assert out == [1, 123, 12345]
+}

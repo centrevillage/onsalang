@@ -316,7 +316,8 @@ fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailur
     // The normal form of the order, before `hoisted` sees the locals it adds.
     if !opts.skip_normalize {
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
-        module.fns.iter_mut().for_each(|f| crate::normalize::normalize(&module.tys, f));
+        let parts = crate::ir::Parts { tys: &module.tys, types: &module.types };
+        module.fns.iter_mut().for_each(|f| crate::normalize::normalize(parts, f));
     }
     // After the fold, which may drop a loop that never runs with its `let`s.
     for i in 0..module.fns.len() {
