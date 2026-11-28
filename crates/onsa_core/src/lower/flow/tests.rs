@@ -14,14 +14,16 @@ fn at(text: &str, what: &str) -> usize {
     text.find(what).unwrap_or_default()
 }
 
-/// §11.4: the inner delay of `prev~(prev~(x))` is read in the store of the
+/// §11.4: the inner delay of `prev~(prev~(x))` is read for the store of the
 /// outer one, before its own store, so the outer one keeps the inner one's
-/// output of this tick (x[n-2]), not what the inner one stores now.
+/// output of this tick (x[n-2]), not what the inner one stores now. (The
+/// normal form puts the read out of the store, to the statement before.)
 #[test]
 fn a_delay_inside_a_delay_is_read_in_the_outer_store_before_its_own_store() {
     let t = tick("pub flow f(x: F32 at sample) -> F32 at sample { prev~(prev~(x)) }", "f");
-    let (out, outer, inner_read, inner) = (at(&t, "let __out"), at(&t, "s.0 = "), at(&t, "= s.1\n"), at(&t, "s.1 = x"));
-    assert!(out < outer && outer < inner_read && inner_read < inner, "{t}");
+    let (out, inner_read, outer, inner) =
+        (at(&t, "let __out"), at(&t, "_out.prev_1: F32 = s.1\n"), at(&t, "s.0 = _out.prev_1\n"), at(&t, "s.1 = x"));
+    assert!(out < inner_read && inner_read < outer && outer < inner, "{t}");
 }
 
 /// R-03: a replica of a `par~` stores in a loop of its own after the output,
@@ -264,7 +266,8 @@ fn the_stage_of_an_event_runs_after_the_run_of_the_call_that_gives_it() {
 }
 
 /// The call that gives an event and takes one of it (S-1235): at its event
-/// its arguments, its tick, then the event as its value.
+/// its arguments, its tick, then the event as its value (in the normal form
+/// in the order of the statements).
 #[test]
 fn a_call_that_takes_its_own_event_ticks_before_it_is_read() {
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
@@ -274,7 +277,7 @@ fn a_call_that_takes_its_own_event_ticks_before_it_is_read() {
     let t = event_fn(f, "f.tick");
     in_order(&t, &["t.part.tick(inout", "t.f.ev_0("]);
     assert!(!t.contains("t.part.ev_0"), "{t}");
-    in_order(&event_fn(f, "f.ev_0"), &["t.part.ev_0(inout", "d.prev_0: U32 = s.", "    ev\n", "= d\n}"]);
+    in_order(&event_fn(f, "f.ev_0"), &["d.prev_0: U32 = s.", "t.part.ev_0(inout", "let d: U32 = ev\n", "= d\n}"]);
 }
 
 /// S-1236: one event of two inputs is a tick of each, in their order, and
@@ -365,7 +368,9 @@ fn what_a_delay_stores_of_events_is_read_where_it_is_written() {
 }";
     let t = event_fn(f, "f.tick");
     let (inner, outer) = (at(&t, "(x + 1:U32))"), at(&t, "let k: U32"));
-    let reads: Vec<usize> = t.match_indices("let q@").map(|x| x.0).collect();
+    // The reads of the state (the `let q@` of the `prev~` is after them).
+    let state = |r: usize| t[r..].lines().next().is_some_and(|l| l.contains(": U32 = s."));
+    let reads: Vec<usize> = t.match_indices("let q@").map(|x| x.0).filter(|&r| state(r)).collect();
     assert_eq!(
         reads.iter().filter(|&&r| inner < r && r < outer).count(),
         3,

@@ -1,0 +1,182 @@
+// onsa.toml
+// [package]
+// name = "eval_order_taken_then_written"
+// edition = "2026"
+//
+// [export]
+// prefix = "eotw_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§13.4"]
+//
+// # W8-03 U7a1 (the H1 of its review): §3.5 evaluates the elements of a tuple and the fields of a
+// # struct literal left to right, so an element read first keeps the value it read, though a later
+// # element writes its place. Each function reads `ps[i]` (or `q.r[i]`), then calls a function with
+// # an effect, then writes the place read in a later element: directly, inside a struct literal,
+// # inside an argument, inside the condition of an `if` (the last three are the shapes of the sweep
+// # of the review, seeds 5504, 5557 and 5576). The values are worked out by hand from §3.5.
+// # The C (§13.4) gives the same values at the boundary.
+// [[test.host]]
+// name = "c: an element read before a later element writes it, in a tuple"
+// target = "host"
+// fn = "eval_order_taken_then_written.in_tuple"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 221 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field read before a later field writes it, in a struct literal"
+// target = "host"
+// fn = "eval_order_taken_then_written.in_struct"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 201 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element read before a struct literal after it writes it"
+// target = "host"
+// fn = "eval_order_taken_then_written.in_literal"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 221212 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element read before an argument after it writes it"
+// target = "host"
+// fn = "eval_order_taken_then_written.in_argument"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 561110 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element read before the condition of an if after it writes it"
+// target = "host"
+// fn = "eval_order_taken_then_written.in_condition"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 221399 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Out {
+  first: P,
+  n: U32,
+  m: U32,
+}
+
+pub struct Q {
+  p: P,
+  r: [P; 2],
+}
+
+// Appends the digit `d` to `log` and returns `d`.
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// `x` goes up by ten and the new value is returned.
+fn bump(inout x: U32) -> U32 {
+  x = x + 10
+  x
+}
+
+fn clobber(inout ps: [P; 2]) -> U32 {
+  ps[1] = P { a: 99, b: 99 }
+  0
+}
+
+fn reset(inout q: Q) -> U32 {
+  q = Q { p: P { a: 0, b: 0 }, r: [P { a: 0, b: 0 }, P { a: 0, b: 0 }] }
+  1
+}
+
+fn pair(a: U32, b: U32) -> U32 {
+  a * 10 + b
+}
+
+// From i = 1: `ps[1]` is (2, 2) when read, the log is 1, then `ps[1]` is (99, 99):
+// 2 * 100 + 2 * 10 + 1.
+@export
+pub fn in_tuple(i: U32) -> U32 {
+  var log: U32 = 0
+  var ps = [P { a: 1, b: 1 }, P { a: 2, b: 2 }]
+  let t = (ps[i], tick(inout log, 1), clobber(inout ps))
+  t.0.a * 100 + t.0.b * 10 + log
+}
+
+// From i = 1: `first` is (2, 2), `n` is 1: 2 * 100 + 1.
+@export
+pub fn in_struct(i: U32) -> U32 {
+  var k: U32 = 0
+  var ps = [P { a: 1, b: 1 }, P { a: 2, b: 2 }]
+  let o = Out { first: ps[i], n: next(inout k), m: clobber(inout ps) }
+  o.first.a * 100 + o.n
+}
+
+// From i = 1: `ps[1]` is (2, 2) when read, then k is 1, then the literal is
+// (2, 12) and `ps[1].b` 12: (2 * 1000 + 2 * 100 + 1 * 10 + 2) * 100 + 12.
+@export
+pub fn in_literal(i: U32) -> U32 {
+  var k: U32 = 0
+  var ps = [P { a: 1, b: 1 }, P { a: 2, b: 2 }]
+  let t = (ps[i], next(inout k), P { a: next(inout k), b: bump(inout ps[1].b) })
+  (t.0.a * 1000 + t.0.b * 100 + t.1 * 10 + t.2.a) * 100 + ps[1].b
+}
+
+// From i = 1: `q.r[1]` is (5, 6) when read, then k is 1, then `pair(1, 1)` is
+// 11 and `q.r[1].a` 0: 5 * 100000 + 6 * 10000 + 1 * 1000 + 11 * 10 + 0.
+@export
+pub fn in_argument(i: U32) -> U32 {
+  var k: U32 = 0
+  var q = Q { p: P { a: 1, b: 2 }, r: [P { a: 3, b: 4 }, P { a: 5, b: 6 }] }
+  let t = (q.r[i], next(inout k), pair(k, reset(inout q)))
+  t.0.a * 100000 + t.0.b * 10000 + t.1 * 1000 + t.2 * 10 + q.r[1].a
+}
+
+// From i = 1: `ps[1]` is (2, 2) when read, then k is 1, then the condition
+// writes `ps[1]` with (99, 99) and is true: (2 * 1000 + 2 * 100 + 1 * 10 + 3) * 100 + 99.
+@export
+pub fn in_condition(i: U32) -> U32 {
+  var k: U32 = 0
+  var ps = [P { a: 1, b: 1 }, P { a: 2, b: 2 }]
+  let t = (ps[i], next(inout k), if clobber(inout ps) == 0 { 3 } else { 4 })
+  (t.0.a * 1000 + t.0.b * 100 + t.1 * 10 + t.2) * 100 + ps[1].a
+}
+
+test "in_tuple" {
+  assert in_tuple(1) == 221
+}
+
+test "in_struct" {
+  assert in_struct(1) == 201
+}
+
+test "in_literal" {
+  assert in_literal(1) == 221212
+}
+
+test "in_argument" {
+  assert in_argument(1) == 561110
+}
+
+test "in_condition" {
+  assert in_condition(1) == 221399
+}

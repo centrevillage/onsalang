@@ -15,14 +15,10 @@ rt fn resonator.resonator.ctl(inout s: resonator.resonator.State, p: resonator.r
   s.5 = (1.0:F32 - r)
 }
 rt fn resonator.resonator.tick(inout s: resonator.resonator.State, x: F32) -> F32 {
-  let y1@7: F32 = {
-    let y1@11: F32 = s.3
-    y1@11
-  }
-  let y2@8: F32 = {
-    let y2@12: F32 = s.4
-    y2@12
-  }
+  let y1@11: F32 = s.3
+  let y1@7: F32 = y1@11
+  let y2@12: F32 = s.4
+  let y2@8: F32 = y2@12
   let y: F32 = (((s.5 * x) + (s.1 * y1@7)) - (s.2 * y2@8))
   let __out: F32 = y
   s.3 = y

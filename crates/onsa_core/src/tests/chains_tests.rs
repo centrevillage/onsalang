@@ -95,7 +95,8 @@ fn the_tree_of_the_arms_splits_at_the_middle() {
         );
         let text = crate::dump(&core(&src));
         let after = &text[text.rfind("__arm = ").unwrap()..];
-        let ifs = after.lines().filter_map(|l| l.trim().strip_prefix("if (__arm")?.strip_suffix(") {"));
+        // The top `if` is the value of the `let __out` it is flattened into.
+        let ifs = after.lines().filter_map(|l| l.split_once("if (__arm")?.1.strip_suffix(") {"));
         ifs.map(|c| c.trim_start_matches(|ch: char| ch == '@' || ch.is_ascii_digit()).trim().to_string())
             .collect::<Vec<_>>()
     };

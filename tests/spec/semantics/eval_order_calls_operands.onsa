@@ -1,0 +1,509 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.3", "§7"]
+
+// Evaluation order of calls and operands (spec §3.5, S-75, S-1273..S-1275, R-93, R-534), W8-03 U7a1/t. A call evaluates
+// its arguments from the left and then calls ("引数を全て評価してから呼び出す"); a binary operator evaluates its left
+// operand first ("二項演算子は左の被演算子から"), so a read of a local variable on the left sees the value before a
+// write on the right; an index follows its base; `if`, `match` and a block run where they are written, one branch
+// only; the first panic of the order is the one reported. The C of the same forms is in
+// `tests/host/eval_order_c_calls.onsa` (same functions, folded into one `U32`).
+//
+// `next(inout k)` adds 1 and returns the new value, `post(inout k)` returns the old one, `bump(inout x)` adds 10 and
+// returns the new one, `tick(inout log, d)` appends the digit `d` to the log. Every value is derived by hand from §3.5
+// (the comment above each test). Not covered here: an assignment (`xs[i] = f()`) and `&&` / `||` / `while`
+// (later units of W8-03), an index that changes its own base (E0702, §5.2), the nested read `g[k][next(inout k)]`
+// (eval_order_struct_index.onsa), the planar argument second (c_runtime/planar_inout_index.onsa).
+
+use std.array
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Pt: PartialEq {
+  a: U32,
+  b: U32,
+}
+
+pub enum Sel {
+  Take,
+  Skip,
+}
+
+pub struct Cell {
+  vals: [U32; 4],
+}
+
+pub struct World {
+  cells: [Cell; 3],
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+fn mark(inout log: U32, d: U32, v: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  v
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn post(inout k: U32) -> U32 {
+  k = k + 1
+  k - 1
+}
+
+fn bump(inout x: U32) -> U32 {
+  x = x + 10
+  x
+}
+
+fn set100(inout c: U32) -> I64 {
+  c = 100
+  1
+}
+
+fn set100_i8(inout c: I8) -> I64 {
+  c = 100
+  1
+}
+
+fn sum2(a: U32, p: P) -> U32 {
+  a * 1000 + p.a + p.b
+}
+
+fn set_to(inout x: U32, v: U32) {
+  x = v
+}
+
+fn first(p: P, v: U32) -> U32 {
+  p.a * 10 + v
+}
+
+fn three(a: U32, b: U32, c: U32) -> U32 {
+  a * 100 + b * 10 + c
+}
+
+fn touch(inout p: Pt) -> Pt {
+  let old = p
+  p.a = p.a + 1
+  old
+}
+
+fn add_bumped(inout x: U32) -> U32 {
+  x + ({ bump(inout x) })
+}
+
+fn pair_i(a: I32, b: I32) -> I32 {
+  a + b
+}
+
+fn rows() -> [[[U8; 2]; 2]; 2] {
+  [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+}
+
+fn put(inout xs: [Span[U8]; 2], k: U32) -> U32 {
+  xs[0].fill!(9)
+  k
+}
+
+fn mid(a: U32, inout xs: [Span[U8]; 2], b: U32) -> U32 {
+  xs[0].fill!(9)
+  a * 10 + b
+}
+
+fn total(ws: [[[U8; 2]; 2]; 2]) -> U32 {
+  var t: U32 = 0
+  for a in 0 ..< 2 {
+    for b in 0 ..< 2 {
+      for c in 0 ..< 2 {
+        t = t + (ws[a][b][c] as U32)
+      }
+    }
+  }
+  t
+}
+
+// ----------------------------------------------------------- the arguments of a call
+
+// `sum2(next(c), ps[next(c)])` from c = 0: the first argument is 1, the second index is 2 and `ps[2]` is (30, 3):
+// 1 * 1000 + 33 = 1033 and c = 2 (the element first would give ps[1] and 2 * 1000 + 22).
+test "a value argument runs before the borrowed element that follows it" {
+  var c: U32 = 0
+  let ps = [P { a: 10, b: 1 }, P { a: 20, b: 2 }, P { a: 30, b: 3 }, P { a: 40, b: 4 }]
+  let r = sum2(next(inout c), ps[next(inout c)])
+  assert r == 1033
+  assert c == 2
+}
+
+// `set_to(inout xs[i], next(i))` from i = 1: the place is `xs[1]` when the first argument is evaluated, the second
+// argument is 2 and i = 2, so `xs[1]` is 2 (the index after the second argument would write `xs[2]`).
+test "the place of an inout argument is fixed before the argument after it changes the index" {
+  var xs: [U32; 4] = [0; 4]
+  var i: U32 = 1
+  set_to(inout xs[i], next(inout i))
+  assert xs[1] == 2
+  assert xs[2] == 0
+  assert i == 2
+}
+
+// `first(ps[i], next(i))` from i = 1: `ps[1]` is (20, 2), the second argument is 2: 20 * 10 + 2 = 202 and i = 2.
+test "a borrowed element is taken before the argument after it changes the index" {
+  var i: U32 = 1
+  let ps = [P { a: 10, b: 1 }, P { a: 20, b: 2 }, P { a: 30, b: 3 }, P { a: 40, b: 4 }]
+  let r = first(ps[i], next(inout i))
+  assert r == 202
+  assert i == 2
+}
+
+// The arguments run from the left: log 123 (the branch not taken runs nothing: log 13 and 1 * 100 + 0 + 3).
+test "an if as an argument runs between the arguments around it" {
+  var log: U32 = 0
+  let c = true
+  let r = three(tick(inout log, 1), if c { tick(inout log, 2) } else { 0 }, tick(inout log, 3))
+  assert log == 123
+  assert r == 123
+  var log2: U32 = 0
+  let d = false
+  let q = three(tick(inout log2, 1), if d { tick(inout log2, 2) } else { 0 }, tick(inout log2, 3))
+  assert log2 == 13
+  assert q == 103
+}
+
+test "a match and a block as arguments run between the arguments around them" {
+  var log: U32 = 0
+  let s = Sel.Take
+  let r = three(tick(inout log, 1), match s {
+    Sel.Take => tick(inout log, 2),
+    Sel.Skip => 0,
+  }, { tick(inout log, 3) })
+  assert log == 123
+  assert r == 123
+}
+
+// ---------------------------------------------------------- the operands of an operator
+
+// `7 + 1`: the left `c` is read before `set100` writes 100, so 8 (a late read gives 101), and c = 100.
+test "a cast of a local on the left is read before the call that writes it" {
+  var c: U32 = 7
+  let r = (c as I64) + set100(inout c)
+  assert r == 8
+  assert c == 100
+}
+
+// `1 + 1` for an `I8` (the cast of the left is 1 before the write, not 100).
+test "a cast of a narrow local on the left is read before the call that writes it" {
+  var c: I8 = 1
+  let r = (c as I64) + set100_i8(inout c)
+  assert r == 2
+  assert c == 100
+}
+
+// `5 + 15`: the left `x` is 5, `bump` writes 15 and returns it.
+test "a plain local on the left is read before a block that writes it" {
+  var x: U32 = 5
+  let r = x + ({ bump(inout x) })
+  assert r == 20
+  assert x == 15
+}
+
+test "a plain local on the left is read before an inout parameter that is written" {
+  var x: U32 = 5
+  let r = add_bumped(inout x)
+  assert r == 20
+  assert x == 15
+}
+
+// `5 + 15` when the `if` is taken (x = 15), `5 + 0` and x = 5 when not.
+test "a local on the left is read before an if that writes it" {
+  var x: U32 = 5
+  let c = true
+  let r = (x as I64) + (if c { bump(inout x) as I64 } else { 0 })
+  assert r == 20
+  assert x == 15
+  var y: U32 = 5
+  let d = false
+  let q = (y as I64) + (if d { bump(inout y) as I64 } else { 0 })
+  assert q == 5
+  assert y == 5
+}
+
+test "a local on the left is read before a match that writes it" {
+  var x: U32 = 5
+  let s = Sel.Take
+  let r = (x as I64) + (match s { Sel.Take => bump(inout x) as I64, Sel.Skip => 0 })
+  assert r == 20
+  assert x == 15
+  var y: U32 = 5
+  let m = Sel.Skip
+  let q = (y as I64) + (match m { Sel.Take => bump(inout y) as I64, Sel.Skip => 0 })
+  assert q == 5
+  assert y == 5
+}
+
+// The block assigns `x = 100` and has the value 1: `5 + 1` and x = 100.
+test "a local on the left is read before a block that assigns it" {
+  var x: U32 = 5
+  let r = (x as I64) + ({
+    x = 100
+    1
+  })
+  assert r == 6
+  assert x == 100
+}
+
+// `(k * 10 + next(k)) + k` from k = 1: 10 + 2 + 2 = 14 and k = 2 (the left operands before the call: k * 10 is 10).
+test "three operands read the local on the left before the call that writes it" {
+  var k: U32 = 1
+  let r = k * 10 + next(inout k) + k
+  assert r == 14
+  assert k == 2
+}
+
+// The calls run in the order written: log 123 (6 = 1 + 2 + 3).
+test "an if between two calls in a chain of operands runs in the order written" {
+  var log: U32 = 0
+  let c = true
+  let r = tick(inout log, 1) + (if c { tick(inout log, 2) } else { 0 }) + tick(inout log, 3)
+  assert r == 6
+  assert log == 123
+}
+
+test "a match between two calls in a chain of operands runs in the order written" {
+  var log: U32 = 0
+  let s = Sel.Take
+  let r = tick(inout log, 1) + (match s { Sel.Take => tick(inout log, 2), Sel.Skip => 0 }) + tick(inout log, 3)
+  assert r == 6
+  assert log == 123
+}
+
+// An if inside an if inside a chain: log 1234 (10 = 1 + (2 + 3) + 4).
+test "an if inside an if between two calls runs in the order written" {
+  var log: U32 = 0
+  let c = true
+  let d = true
+  let r = tick(inout log, 1) + (if c { tick(inout log, 2) + (if d { tick(inout log, 3) } else { 0 }) } else { 0 }) + tick(inout log, 4)
+  assert r == 10
+  assert log == 1234
+}
+
+test "a block with statements between two calls runs in the order written" {
+  var log: U32 = 0
+  let r = tick(inout log, 1) + ({
+    let a = tick(inout log, 2)
+    let b = tick(inout log, 3)
+    a + b
+  }) + tick(inout log, 4)
+  assert r == 10
+  assert log == 1234
+}
+
+// ---------------------------------------------------------------- places that do not overlap
+
+// `3 + 14`: the field `b` is written, `a` is not (the fields of one value do not overlap, §5.2).
+test "a field on the left and a write of another field on the right" {
+  var w = P { a: 3, b: 4 }
+  let r = w.a + bump(inout w.b)
+  assert r == 17
+  assert w.b == 14
+}
+
+// `ps[i].a + bump(ps[j].a)`: i = j = 1 is the same element, `20 + 30` = 50 (the left first); i = 0, j = 1 gives 10 + 30 = 40.
+test "an element on the left and a write of an element on the right" {
+  var ps = [P { a: 10, b: 1 }, P { a: 20, b: 2 }]
+  var i: U32 = 1
+  var j: U32 = 1
+  let r = ps[i].a + bump(inout ps[j].a)
+  assert r == 50
+  assert ps[1].a == 30
+  var qs = [P { a: 10, b: 1 }, P { a: 20, b: 2 }]
+  i = 0
+  let q = qs[i].a + bump(inout qs[j].a)
+  assert q == 40
+}
+
+// --------------------------------------------------------------------- aggregate `==`
+
+// `p == touch(p)`: `touch` returns the old (1, 2) and writes (2, 2); the left `p` is (1, 2) before the write, so true.
+test "an aggregate on the left of == is read before the call that writes it" {
+  var p = Pt { a: 1, b: 2 }
+  let eq = p == touch(inout p)
+  assert eq
+  assert p.a == 2
+}
+
+// `touch(p) == p`: the left is the old (1, 2), the right `p` is read after the write, (2, 2): false.
+test "an aggregate on the right of == is read after the call that writes it" {
+  var p = Pt { a: 1, b: 2 }
+  let eq = touch(inout p) == p
+  assert !eq
+  assert p.a == 2
+}
+
+// --------------------------------------------------------------------- nested indices
+
+// `cube[k][k][next(k)]` from k = 0 with the value 4a + 2b + c: the two first indices are read before the write: cube[0][0][1] = 1, k = 1.
+test "three nested indices read the earlier ones before the later one writes" {
+  let cube: [[[U32; 2]; 2]; 2] = [[[0, 1], [2, 3]], [[4, 5], [6, 7]]]
+  var k: U32 = 0
+  let v = cube[k][k][next(inout k)]
+  assert v == 1
+  assert k == 1
+}
+
+// `w.cells[k].vals[next(k)]` from k = 0: cells[0].vals[1] = 2 (the index of the field path is read first).
+test "a nested read through a field reads the earlier index before the later one writes" {
+  let w = World { cells: [Cell { vals: [1, 2, 3, 4] }, Cell { vals: [5, 6, 7, 8] }, Cell { vals: [9, 10, 11, 12] }] }
+  var k: U32 = 0
+  let v = w.cells[k].vals[next(inout k)]
+  assert v == 2
+  assert k == 1
+}
+
+// ------------------------------------------------------------------ planar arguments
+
+// `mid(mark 1, inout ws[mark(2, v)], mark 3)`: the log is 123 (the arguments from the left), `mid` is 1 * 10 + 2 = 12
+// and fills the first row of `ws[v]` with 9 (the rows of ws sum 10 and 26, total 36): v = 0 gives 36 - 3 + 18 = 51 and
+// v = 1 gives 36 - 11 + 18 = 43. The result is 12 + 123 * 1000 + total: 123063 and 123055.
+test "a planar argument between two value arguments runs in the order written" {
+  var ws = rows()
+  var log: U32 = 0
+  let r = mid(mark(inout log, 1, 1), inout ws[mark(inout log, 2, 0)], mark(inout log, 3, 2))
+  assert log == 123
+  assert r + log * 1000 + total(ws) == 123063
+  var vs = rows()
+  var log1: U32 = 0
+  let q = mid(mark(inout log1, 1, 1), inout vs[mark(inout log1, 2, 1)], mark(inout log1, 3, 2))
+  assert q + log1 * 1000 + total(vs) == 123055
+}
+
+// `mid(post(i), inout ws[i + post(i) - 1], 2)` from i = 0: a = 0 and i = 1; the index is (1) + 1 - 1 = 1 with i = 2;
+// `mid` is 0 * 10 + 2 = 2 and fills ws[1][0] = [5, 6] with 9 (total 43): 2 * 1000 + i * 100 + 43 = 2243.
+test "the index of a planar argument reads the local after the argument before it" {
+  var ws = rows()
+  var i: U32 = 0
+  let k = mid(post(inout i), inout ws[i + post(inout i) - 1], 2)
+  assert k == 2
+  assert i == 2
+  assert total(ws) == 43
+}
+
+// `mid(put(inout vs[post(i)], 3), inout ws[post(i)], 4)` from i = 0: the first call fills vs[0][0] (total 51, value 3),
+// then `ws[1]` is taken (i = 2) and `mid` fills ws[1][0] (total 43): 3 * 10 + 4 = 34.
+test "a planar argument after a value argument that has a planar argument of its own" {
+  var ws = rows()
+  var vs = rows()
+  var i: U32 = 0
+  let r = mid(put(inout vs[post(inout i)], 3), inout ws[post(inout i)], 4)
+  assert r == 34
+  assert i == 2
+  assert total(vs) == 51
+  assert total(ws) == 43
+}
+
+test "a planar argument after a value argument is out of range for the second row" {
+  var ws = rows()
+  var vs = rows()
+  var i: U32 = 1
+  let r = mid(put(inout vs[post(inout i)], 3), inout ws[post(inout i)], 4) //~ PANIC "a planar argument after a value argument is out of range for the second row" @54
+  assert r == 0
+}
+
+// -------------------------------------------------------------------------- conditions
+
+// `x < next(x)` from x = 5: 5 < 6 is true (the late read gives 6 < 6), x = 6.
+test "the left of a comparison in a condition is read before the call that writes it" {
+  var x: U32 = 5
+  var r: U32 = 0
+  if x < next(inout x) {
+    r = 1
+  } else {
+    r = 2
+  }
+  assert r == 1
+  assert x == 6
+}
+
+// The first condition does not run the call; the second is `5 < 6`: true, so 2.
+test "the left of a comparison in a later condition is read before the call that writes it" {
+  var x: U32 = 5
+  let r = if x > 100 { 1 } else if x < next(inout x) { 2 } else { 3 }
+  assert r == 2
+  assert x == 6
+}
+
+// `Some(x + next(x))` from x = 5 as the scrutinee: 5 + 6 = 11 (the late read gives 12).
+test "the left of a sum in a scrutinee is read before the call that writes it" {
+  var x: U32 = 5
+  let r = match Some(x + next(inout x)) {
+    Some(v) => v,
+    None => 0,
+  }
+  assert r == 11
+}
+
+// ------------------------------------------------------------------ the first panic
+
+// `xs[i]` (i = 5 out of range) is the left, so it is the first panic; `1 / z` (z = 0) is the second.
+test "an index on the left panics before an if on the right" {
+  let xs: [I32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: I32 = 0
+  let c = true
+  let r = xs[i] + (if c { 1 / z } else { 0 }) //~ PANIC "an index on the left panics before an if on the right" @11
+  assert r == 0
+}
+
+test "an if on the left panics before an index on the right" {
+  let xs: [I32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: I32 = 0
+  let c = true
+  let r = (if c { 1 / z } else { 0 }) + xs[i] //~ PANIC "an if on the left panics before an index on the right" @19
+  assert r == 0
+}
+
+test "an index on the left panics before a block on the right" {
+  let xs: [I32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: I32 = 0
+  let r = xs[i] + ({ 1 / z }) //~ PANIC "an index on the left panics before a block on the right" @11
+  assert r == 0
+}
+
+test "an index in an argument panics before an if in the next argument" {
+  let xs: [I32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: I32 = 0
+  let c = true
+  let r = pair_i(xs[i], if c { 1 / z } else { 0 }) //~ PANIC "an index in an argument panics before an if in the next argument" @18
+  assert r == 0
+}
+
+test "an index on the left panics before a match on the right" {
+  let xs: [I32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: I32 = 0
+  let s = Sel.Take
+  let r = xs[i] + (match s { Sel.Take => 1 / z, Sel.Skip => 0 }) //~ PANIC "an index on the left panics before a match on the right" @11
+  assert r == 0
+}
+
+// The branch that is not taken does not panic: `xs[1] + 0`.
+test "an if that is not taken does not panic beside a valid index" {
+  let xs: [I32; 2] = [1, 2]
+  let z: I32 = 0
+  let c = false
+  let r = xs[1] + (if c { 1 / z } else { 0 })
+  assert r == 2
+}

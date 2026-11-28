@@ -1,0 +1,30 @@
+flow gen(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+flow cnt(m: U32 at event) -> U32 at sample {
+  let c = prev~(^c) + m
+  c at sample
+}
+
+pub struct M: Default {
+  vel: U32,
+  q: U32,
+}
+
+rt fn mk(v: U32) -> M {
+  M { vel: v, q: 0 }
+}
+
+rt fn pick(a: M, b: U32) -> U32 {
+  a.vel + b
+}
+
+@export
+pub flow struct_below(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^d)
+  let w = mk(p)
+  let y = pick(w at sample, cnt~(gen~(x)))
+  let d = gen~(x)
+  y
+}

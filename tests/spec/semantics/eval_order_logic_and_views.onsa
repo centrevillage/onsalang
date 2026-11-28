@@ -1,0 +1,148 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+//
+// # W8-03 U7a1 (the H2, H3, k3 and M2 of its review): §3.5 evaluates the elements of a tuple,
+// # the operands of a comparison and the arguments of a call left to right, and a `&&` runs its
+// # right operand when its left one is true. An element that reads `x` before a `&&` whose right
+// # operand writes `x` keeps the value it read; an element after it sees the write. An element
+// # read before a later `inout` view of its place is written keeps the value it read. The base of
+// # a nested index is fixed before the index that changes it (§5.2). The values are worked out by
+// # hand from §3.5 and the derivation is beside each.
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+// `x` goes up by ten and the new value is returned.
+fn bump(inout x: U32) -> U32 {
+  x = x + 10
+  x
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn two(a: Bool, b: U32) -> U32 {
+  if a { b } else { 0 }
+}
+
+fn fill_ret(inout s: Span[U32], v: U32) -> U32 {
+  s.fill!(v)
+  v
+}
+
+fn eat(move v: U32) -> U32 {
+  v + 1
+}
+
+// From x = 1: `t.0` reads 1, then `bump` makes x 11.
+test "an earlier read, a logic that writes it, a later effect" {
+  var x: U32 = 1
+  var log: U32 = 0
+  let c = log == 0
+  let t = (x, c && bump(inout x) > 0, tick(inout log, 1))
+  assert t.0 == 1
+  assert x == 11
+}
+
+// From x = 1: `bump` makes x 11 before the `if` and the block read it.
+test "a logic that writes, then an if and a block that read" {
+  var x: U32 = 1
+  var log: U32 = 0
+  let c = log == 0
+  let t = (c && bump(inout x) > 0, if c { x } else { 0 })
+  assert t.1 == 11
+  var y: U32 = 1
+  let u = (c && bump(inout y) > 0, {
+    let a = y
+    a
+  })
+  assert u.1 == 11
+}
+
+// From 1: the left `&&` makes x 11 (11 > 5), then the `if` reads 11 > 5; the
+// arguments: `bump` makes y 11, then the `if` reads 11.
+test "the operands of a comparison and the arguments of a call" {
+  var x: U32 = 1
+  var log: U32 = 0
+  let c = log == 0
+  let ok = (c && bump(inout x) > 5) == (if c { x > 5 } else { false })
+  assert ok
+  var y: U32 = 1
+  let r = two(c && bump(inout y) > 5, if c { y + 0 } else { 0 })
+  assert r == 11
+}
+
+fn cond(c: Bool) -> U32 {
+  var x: U32 = 1
+  if (c && bump(inout x) > 5) == (if c { x > 5 } else { false }) { 1 } else { 0 }
+}
+
+// From x = 1: `t.0` reads 1, the `if` makes x 11 (true, and 11 > 5), `t.2`
+// reads 11: 1 * 100 + 11.
+fn left_out(c: Bool) -> U32 {
+  var x: U32 = 1
+  let t = (x, (if c { bump(inout x) > 5 } else { false }) && x > 5, x)
+  if t.1 { t.0 * 100 + t.2 } else { 0 }
+}
+
+test "the condition of an if; a left operand that goes out" {
+  assert cond(true) == 1
+  assert left_out(true) == 111
+}
+
+// From x = 1: `t.0` reads 1, the inner `&&` makes x 11; `u.0` reads 11, the
+// `if` makes x 21, `u.2` reads 21: 1 * 10000 + 11 * 100 + 21.
+fn nested(c: Bool) -> U32 {
+  var x: U32 = 1
+  var log: U32 = 0
+  let t = (x, c && (c && bump(inout x) > 0), tick(inout log, 1))
+  let u = (x, c && (if c { bump(inout x) > 0 } else { false }), x)
+  t.0 * 10000 + u.0 * 100 + u.2
+}
+
+test "a logic in the right operand of a logic, and an if there" {
+  assert nested(true) == 11121
+}
+
+// From x = 1: `p.0` reads 1 before the `if` makes t 11: 1 + 11.
+fn declared_before(x: U32, c: Bool) -> U32 {
+  var t = x
+  let p = (t, if c { bump(inout t) } else { 0 })
+  p.0 + p.1
+}
+
+test "a write to a local declared before the tuple is seen by its elements" {
+  assert declared_before(1, true) == 12
+}
+
+// From i = 0, n = 2: `g[0]` reads (1, 2), the view is `g[0][0..2]`, `next`
+// makes n 3, then the view is filled with 3.
+fn view(i: U32, n0: U32) -> U32 {
+  var g: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+  var log: U32 = 0
+  var n = n0
+  let t = (g[i], tick(inout log, 1), fill_ret(inout g[0].slice(0, n), next(inout n)))
+  t.0[0] * 10 + g[0][0]
+}
+
+test "an element read before a later inout view of its place is written" {
+  assert view(0, 2) == 13
+}
+
+// From i = 0: the base `g[0]` is fixed, then `next` makes i 1: g[0][1] is 2.
+fn consumed(i0: U32) -> U32 {
+  var g: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+  var i = i0
+  eat(g[i][next(inout i)])
+}
+
+test "the base of a consumed place before an index that changes it" {
+  assert consumed(0) == 3
+}

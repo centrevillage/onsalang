@@ -91,16 +91,14 @@ ONSA_INLINE void voice__resonator__ctl(voice__resonator__State* s, const voice__
 }
 
 ONSA_INLINE float voice__resonator__tick(voice__resonator__State* s, float x) {
-  float y1;
-  float y1_11 = s->y1;
-  y1 = y1_11;
-  float y2;
-  float y2_12 = s->y2;
-  y2 = y2_12;
-  float y = (float)((float)((float)(s->y___hoist_0 * x) + (float)(s->b1 * y1)) - (float)(s->b2 * y2));
+  float y1 = s->y1;
+  float y1_7 = y1;
+  float y2 = s->y2;
+  float y2_8 = y2;
+  float y = (float)((float)((float)(s->y___hoist_0 * x) + (float)(s->b1 * y1_7)) - (float)(s->b2 * y2_8));
   float onsa__out = y;
   s->y1 = y;
-  s->y2 = y1;
+  s->y2 = y1_7;
   return onsa__out;
 }
 
@@ -128,8 +126,8 @@ ONSA_INLINE void voice__saw__ctl(voice__saw__State* s, const voice__saw__Params*
 }
 
 ONSA_INLINE float voice__saw__tick(voice__saw__State* s) {
-  float phase;
   float phase__prev_0 = s->phase__prev_0;
+  float phase;
   float onsa_t1 = voice__wrap01((float)(phase__prev_0 + s->phase___hoist_0));
   phase = onsa_t1;
   float onsa__out = (float)((float)(2.0f * phase) - 1.0f);
@@ -163,10 +161,8 @@ ONSA_INLINE void voice__smooth__ctl(voice__smooth__State* s, const voice__smooth
 }
 
 ONSA_INLINE float voice__smooth__tick(voice__smooth__State* s) {
-  float onsa_t2 = s->x;
-  float onsa_t1 = s->a;
   float y__prev_0 = s->y__prev_0;
-  float y = (float)(onsa_t2 + (float)(onsa_t1 * (float)(y__prev_0 - s->x)));
+  float y = (float)(s->x + (float)(s->a * (float)(y__prev_0 - s->x)));
   float onsa__out = y;
   s->y__prev_0 = y;
   return onsa__out;
@@ -201,25 +197,21 @@ ONSA_INLINE void voice__voice__ctl(voice__voice__State* s, const voice__voice__P
 
 ONSA_INLINE float voice__voice__tick(voice__voice__State* s) {
   float src;
-  float src_8;
   float onsa_t1 = voice__saw__tick(&s->src);
-  src_8 = onsa_t1;
-  src = src_8;
+  src = onsa_t1;
+  float src_4 = src;
   float f1;
-  float f1_9;
-  float onsa_t2 = voice__resonator__tick(&s->f1, src);
-  f1_9 = onsa_t2;
-  f1 = f1_9;
+  float onsa_t2 = voice__resonator__tick(&s->f1, src_4);
+  f1 = onsa_t2;
+  float f1_5 = f1;
   float f2;
-  float f2_10;
-  float onsa_t3 = voice__resonator__tick(&s->f2, src);
-  f2_10 = onsa_t3;
-  f2 = f2_10;
-  float onsa_t5 = (float)(f1 + f2);
+  float onsa_t3 = voice__resonator__tick(&s->f2, src_4);
+  f2 = onsa_t3;
+  float f2_6 = f2;
   float onsa_out__smooth_0;
   float onsa_t4 = voice__smooth__tick(&s->onsa_out__smooth_0);
   onsa_out__smooth_0 = onsa_t4;
-  float onsa__out = (float)(onsa_t5 * onsa_out__smooth_0);
+  float onsa__out = (float)((float)(f1_5 + f2_6) * onsa_out__smooth_0);
   return onsa__out;
 }
 
@@ -269,8 +261,6 @@ ONSA_INLINE void voice__echo__ctl(voice__echo__State* s, const voice__echo__Para
 }
 
 ONSA_INLINE float voice__echo__tick(voice__echo__State* s, float x) {
-  float onsa_t4 = x;
-  float onsa_t3 = s->feedback;
   float y__vdelay_0__d = s->d;
   float y__vdelay_0__dc;
   if (y__vdelay_0__d >= 1.0f) {
@@ -290,7 +280,7 @@ ONSA_INLINE float voice__echo__tick(voice__echo__State* s, float x) {
   uint32_t onsa_t2 = onsa_rem_u32(onsa_sub_u32(y__vdelay_0__wlk, UINT32_C(1), "voice.onsa", 99), UINT32_C(96001), "voice.onsa", 99);
   float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa_t2];
   float y__vdelay_0 = (float)((float)((float)(1.0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
-  float y = (float)(onsa_t4 + (float)(onsa_t3 * y__vdelay_0));
+  float y = (float)(x + (float)(s->feedback * y__vdelay_0));
   float onsa__out = y;
   s->y__vdelay_0__buf.a[s->y__vdelay_0__w] = y;
   s->y__vdelay_0__w = onsa_rem_u32(onsa_add_u32(s->y__vdelay_0__w, UINT32_C(1), "voice.onsa", 90), UINT32_C(96001), "voice.onsa", 90);

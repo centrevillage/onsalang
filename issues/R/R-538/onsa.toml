@@ -1,0 +1,13 @@
+[package]
+name = "esvc"
+edition = "2026"
+
+[export]
+prefix = "esvc_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "trap"
+provides = []

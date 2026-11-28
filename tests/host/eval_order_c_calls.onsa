@@ -1,0 +1,768 @@
+// onsa.toml
+// [package]
+// name = "eval_order_c_calls"
+// edition = "2026"
+//
+// [export]
+// prefix = "eocc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§5.3", "§13.4"]
+//
+// # W8-03 U7a1/t, §3.5 ("変換先の言語が順序を決めていない所（C の引数や添字）でも、コンパイラが順序を固定して出力する"): the C that the compiler writes gives the values of the order of §3.5 for the calls and operands
+// # that the interpreter runs in `tests/spec/semantics/eval_order_calls_operands.onsa` (the same functions; the derivation of each value is there). Each exported function folds the values it read and the final
+// # variables into one `U32`. `next(inout k)` adds 1 and returns the new value, `post` returns the old one, `bump` adds 10 and returns the new one, `tick(inout log, d)` appends the digit `d` to the log.
+// # A panic is seen as the status 1 only (§9.2: the result of a panicked call is not compared, and the boundary has no message or position), so which of two panics is first cannot be seen here; what can be seen is that
+// # a branch that is not taken does not run and that a form with a panic reports it. The expected values are worked out by hand from §3.5, never from an output.
+//
+// # `sum2(next(c), ps[next(c)])` from c = 0: 1 and ps[2] = (30, 3): 1 * 1000 + 33 = 1033, c = 2: 1033 * 10 + 2.
+// [[test.host]]
+// name = "c: a value argument runs before the borrowed element that follows it"
+// target = "host"
+// fn = "eval_order_c_calls.args_elem_after_value"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 10332 },
+// ]
+//
+// # `set_to(inout xs[i], next(i))` from i = 1: `xs[1]` is written with 2 and i = 2: xs = (0, 2, 0, 0): 0 * 10000 + 2 * 1000 + 0 * 100 + 0 * 10 + 2.
+// [[test.host]]
+// name = "c: the place of an inout argument is fixed before the argument after it changes the index"
+// target = "host"
+// fn = "eval_order_c_calls.args_inout_place"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2002 },
+// ]
+//
+// # `first(ps[i], next(i))` from i = 1: ps[1] = (20, 2): 20 * 10 + 2 = 202, i = 2: 202 * 10 + 2.
+// [[test.host]]
+// name = "c: a borrowed element is taken before the argument after it changes the index"
+// target = "host"
+// fn = "eval_order_c_calls.args_borrowed_elem"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2022 },
+// ]
+//
+// # `three(tick 1, if c { tick 2 } else { 0 }, tick 3)`: taken: the log is 123 and 1 * 100 + 2 * 10 + 3 = 123 (123 * 1000 + 123); not taken: the log is 13 and 1 * 100 + 0 + 3 = 103 (13 * 1000 + 103).
+// [[test.host]]
+// name = "c: an if as an argument runs between the arguments around it"
+// target = "host"
+// fn = "eval_order_c_calls.args_if"
+// steps = [
+//   { call = "fn", args = { c = 1 }, status = 0, result = 123123 },
+//   { call = "fn", args = { c = 0 }, status = 0, result = 13103 },
+// ]
+//
+// # The same with `match` (Take: 123123; Skip: the log 13, 103) and a block `{ tick 3 }` as the last argument.
+// [[test.host]]
+// name = "c: a match and a block as arguments run between the arguments around them"
+// target = "host"
+// fn = "eval_order_c_calls.args_match_block"
+// steps = [
+//   { call = "fn", args = { t = 1 }, status = 0, result = 123123 },
+//   { call = "fn", args = { t = 0 }, status = 0, result = 13103 },
+// ]
+//
+// # `(c as I64) + set100(inout c)` from c = 7: 7 + 1 = 8 and c = 100: 8 * 1000 + 100 (a late read gives 101 * 1000 + 100).
+// [[test.host]]
+// name = "c: a cast of a local on the left is read before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_cast"
+// steps = [
+//   { call = "fn", args = { c0 = 7 }, status = 0, result = 8100 },
+//   { call = "fn", args = { c0 = 0 }, status = 0, result = 1100 },
+// ]
+//
+// # The same for an `I8` c = 1: (1) + 1 = 2 and c = 100: 2 * 1000 + 100.
+// [[test.host]]
+// name = "c: a cast of a narrow local on the left is read before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_cast_i8"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2100 },
+// ]
+//
+// # `x + ({ bump(x) })` from x = 5: 5 + 15 = 20 and x = 15: 20 * 1000 + 15; the same through an `inout` parameter.
+// [[test.host]]
+// name = "c: a plain local on the left is read before a block that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_block"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 20015 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plain local on the left is read before an inout parameter that is written"
+// target = "host"
+// fn = "eval_order_c_calls.operand_inout_param"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 20015 },
+// ]
+//
+// # `(x as I64) + (if c { bump(x) as I64 } else { 0 })` from x = 5: taken 5 + 15 = 20 and x = 15 (20015), not taken 5 + 0 = 5 and x = 5 (5005). `match` of two variants: the same.
+// [[test.host]]
+// name = "c: a local on the left is read before an if that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_if"
+// steps = [
+//   { call = "fn", args = { c = 1 }, status = 0, result = 20015 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local on the left and an if that does not run"
+// target = "host"
+// fn = "eval_order_c_calls.operand_if"
+// steps = [
+//   { call = "fn", args = { c = 0 }, status = 0, result = 5005 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local on the left is read before a match that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_match"
+// steps = [
+//   { call = "fn", args = { t = 1 }, status = 0, result = 20015 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local on the left and a match that does not run"
+// target = "host"
+// fn = "eval_order_c_calls.operand_match"
+// steps = [
+//   { call = "fn", args = { t = 0 }, status = 0, result = 5005 },
+// ]
+//
+// # `(x as I64) + ({ x = 100; 1 })` from x = 5: 5 + 1 = 6 and x = 100: 6 * 1000 + 100.
+// [[test.host]]
+// name = "c: a local on the left is read before a block that assigns it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_assign_block"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 6100 },
+// ]
+//
+// # `k * 10 + next(k) + k` from k = 1: 10 + 2 + 2 = 14 and k = 2: 14 * 1000 + 2.
+// [[test.host]]
+// name = "c: three operands read the local on the left before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.operand_three"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 14002 },
+// ]
+//
+// # `tick 1 + (if c { tick 2 } else { 0 }) + tick 3`: taken: 6 and the log 123 (6 * 1000 + 123); not taken: 1 + 0 + 3 = 4 and the log 13 (4 * 1000 + 13). The `match` form: the same.
+// [[test.host]]
+// name = "c: an if between two calls in a chain of operands runs in the order written"
+// target = "host"
+// fn = "eval_order_c_calls.chain_if"
+// steps = [
+//   { call = "fn", args = { c = 1 }, status = 0, result = 6123 },
+//   { call = "fn", args = { c = 0 }, status = 0, result = 4013 },
+// ]
+//
+// [[test.host]]
+// name = "c: a match between two calls in a chain of operands runs in the order written"
+// target = "host"
+// fn = "eval_order_c_calls.chain_match"
+// steps = [
+//   { call = "fn", args = { t = 1 }, status = 0, result = 6123 },
+//   { call = "fn", args = { t = 0 }, status = 0, result = 4013 },
+// ]
+//
+// # `tick 1 + (if c { tick 2 + (if d { tick 3 } else { 0 }) } else { 0 }) + tick 4` with c and d true: 1 + 5 + 4 = 10 and the log 1234: 10 * 10000 + 1234. The block with two `let`s gives the same.
+// [[test.host]]
+// name = "c: an if inside an if between two calls runs in the order written"
+// target = "host"
+// fn = "eval_order_c_calls.chain_nested_if"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 101234 },
+// ]
+//
+// [[test.host]]
+// name = "c: a block with statements between two calls runs in the order written"
+// target = "host"
+// fn = "eval_order_c_calls.chain_block_lets"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 101234 },
+// ]
+//
+// # `w.a + bump(inout w.b)` from (3, 4): 3 + 14 = 17 and w.b = 14: 17 * 1000 + 14 (the fields do not overlap; the order does not change the value).
+// [[test.host]]
+// name = "c: a field on the left and a write of another field on the right"
+// target = "host"
+// fn = "eval_order_c_calls.disjoint_field"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 17014 },
+// ]
+//
+// # `ps[i].a + bump(inout ps[j].a)` over ps = ((10, 1), (20, 2)): i = j = 1 is one element: 20 + 30 = 50 and ps[1].a = 30 (50 * 1000 + 30); i = 0, j = 1: 10 + 30 = 40 (40 * 1000 + 30).
+// [[test.host]]
+// name = "c: an element on the left and a write of an element on the right"
+// target = "host"
+// fn = "eval_order_c_calls.disjoint_elem"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 1 }, status = 0, result = 50030 },
+//   { call = "fn", args = { i = 0, j = 1 }, status = 0, result = 40030 },
+//   { call = "fn", args = { i = 2, j = 1 }, status = 1 },
+// ]
+//
+// # `p == touch(inout p)` with p = (1, 2): `touch` returns the old (1, 2) and writes (2, 2); the left is read before: true, p.a = 2: 1 * 100 + 2. `touch(p) == p`: the right is read after: false: 0 * 100 + 2.
+// [[test.host]]
+// name = "c: an aggregate on the left of == is read before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.eq_left"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 102 },
+// ]
+//
+// [[test.host]]
+// name = "c: an aggregate on the right of == is read after the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.eq_right"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2 },
+// ]
+//
+// # `g[k][next(k)]` over ((0, 1), (10, 11)) from k = 0 (R-534): g[0][1] = 1 and k = 1: 1 * 10 + 1 (the late read of the first index gives g[1][1] = 11).
+// [[test.host]]
+// name = "c: a nested read takes the first index before the later one writes it"
+// target = "host"
+// fn = "eval_order_c_calls.nested_two"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// # `cube[k][k][next(k)]` with the value 4a + 2b + c from k = 0: cube[0][0][1] = 1 and k = 1: 1 * 10 + 1.
+// [[test.host]]
+// name = "c: three nested indices read the earlier ones before the later one writes"
+// target = "host"
+// fn = "eval_order_c_calls.nested_three"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// # `w.cells[k].vals[next(k)]` from k = 0 over cells (1, 2, 3, 4), (5, 6, 7, 8), ...: cells[0].vals[1] = 2 and k = 1: 2 * 10 + 1.
+// [[test.host]]
+// name = "c: a nested read through a field reads the earlier index before the later one writes"
+// target = "host"
+// fn = "eval_order_c_calls.nested_field"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 21 },
+// ]
+//
+// # The planar forms over ws = ((1, 2), (3, 4)), ((5, 6), (7, 8)) (the rows 10 and 26, total 36; `mid` and `put` fill the first row of the array they get with 9).
+// # `mid(mark 1, inout ws[mark(2, v)], mark 3)`: the log is 123, `mid` is 12, the total is 36 - 3 + 18 = 51 (v = 0) or 36 - 11 + 18 = 43 (v = 1): 12 + 123000 + total = 123063 and 123055; v = 2 is out of range.
+// [[test.host]]
+// name = "c: a planar argument between two value arguments runs in the order written"
+// target = "host"
+// fn = "eval_order_c_calls.planar_between"
+// steps = [
+//   { call = "fn", args = { v = 0 }, status = 0, result = 123063 },
+//   { call = "fn", args = { v = 1 }, status = 0, result = 123055 },
+// ]
+//
+// [[test.host]]
+// name = "c: a planar argument between two value arguments is out of range"
+// target = "host"
+// fn = "eval_order_c_calls.planar_between"
+// steps = [
+//   { call = "fn", args = { v = 2 }, status = 1 },
+// ]
+//
+// # `mid(post(i), inout ws[i + post(i) - 1], 2)` from i0 = 0: a = 0, the index is 1 + 1 - 1 = 1 (i = 2 after), `mid` is 2 and ws[1][0] is filled (total 43): 2 * 1000 + 2 * 100 + 43 = 2243; i0 = 1: the index is 2 + 2 - 1 = 3, out of range.
+// [[test.host]]
+// name = "c: the index of a planar argument reads the local after the argument before it"
+// target = "host"
+// fn = "eval_order_c_calls.planar_index"
+// steps = [
+//   { call = "fn", args = { i0 = 0 }, status = 0, result = 2243 },
+//   { call = "fn", args = { i0 = 1 }, status = 1 },
+// ]
+//
+// # `mid(put(inout vs[post(i)], 3), inout ws[post(i)], 4)` from i0 = 0: vs[0] is filled (total 51, value 3), then ws[1] (i = 2, total 43), `mid` is 3 * 10 + 4 = 34: 34 * 1000000 + 43 * 10000 + 51 * 100 + 2 = 34435102; i0 = 1: ws[2] is out of range.
+// [[test.host]]
+// name = "c: a planar argument after a value argument that has a planar argument of its own"
+// target = "host"
+// fn = "eval_order_c_calls.planar_after_put"
+// steps = [
+//   { call = "fn", args = { i0 = 0 }, status = 0, result = 34435102 },
+// ]
+//
+// [[test.host]]
+// name = "c: a planar argument after a value argument with a planar argument is out of range"
+// target = "host"
+// fn = "eval_order_c_calls.planar_after_put"
+// steps = [
+//   { call = "fn", args = { i0 = 1 }, status = 1 },
+// ]
+//
+// # `if x < next(x) { 1 } else { 2 }` from x = 5: 5 < 6 true, x = 6: 1 * 100 + 6. The `else if x < next(x)` after a false first condition: 2 * 100 + 6. `match Some(x + next(x))`: 5 + 6 = 11.
+// [[test.host]]
+// name = "c: the left of a comparison in a condition is read before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.cond_if"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 106 },
+// ]
+//
+// [[test.host]]
+// name = "c: the left of a comparison in a later condition is read before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.cond_else_if"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 206 },
+// ]
+//
+// [[test.host]]
+// name = "c: the left of a sum in a scrutinee is read before the call that writes it"
+// target = "host"
+// fn = "eval_order_c_calls.cond_scrutinee"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// # Panics (the status 1 only). With xs = (1, 2): `xs[i] + (if c { 1 / z } else { 0 })` panics for i = 5 (the index), for z = 0 with c = 1 (the division), not for c = 0 (the branch is not taken: xs[1] + 0 = 2) and
+// # gives 1 + 1 / 5 = 1 + 0 = 1 for i = 0, z = 5, c = 1. The reversed `(if c { 1 / z } else { 0 }) + xs[i]`, the block `xs[i] + ({ 1 / z })` and the argument `pair_i(xs[i], if c { 1 / z } else { 0 })` the same.
+// [[test.host]]
+// name = "c: an index on the left and an if on the right"
+// target = "host"
+// fn = "eval_order_c_calls.panic_index_if"
+// steps = [
+//   { call = "fn", args = { i = 1, z = 0, c = 0 }, status = 0, result = 2 },
+//   { call = "fn", args = { i = 0, z = 5, c = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { i = 1, z = 0, c = 1 }, status = 1 },
+//   { call = "fn", args = { i = 5, z = 1, c = 0 }, status = 1 },
+//   { call = "fn", args = { i = 5, z = 0, c = 1 }, status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: an if on the left and an index on the right"
+// target = "host"
+// fn = "eval_order_c_calls.panic_if_index"
+// steps = [
+//   { call = "fn", args = { i = 1, z = 0, c = 0 }, status = 0, result = 2 },
+//   { call = "fn", args = { i = 0, z = 5, c = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { i = 1, z = 0, c = 1 }, status = 1 },
+//   { call = "fn", args = { i = 5, z = 0, c = 1 }, status = 1 },
+// ]
+//
+// # The block `xs[i] + ({ 1 / z })` always runs the division: z = 5 and i = 0: 1 + 0 = 1; z = 0 or i = 5 panics.
+// [[test.host]]
+// name = "c: an index on the left and a block on the right"
+// target = "host"
+// fn = "eval_order_c_calls.panic_block"
+// steps = [
+//   { call = "fn", args = { i = 0, z = 5 }, status = 0, result = 1 },
+//   { call = "fn", args = { i = 0, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 5, z = 5 }, status = 1 },
+//   { call = "fn", args = { i = 5, z = 0 }, status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: an index in an argument and an if in the next argument"
+// target = "host"
+// fn = "eval_order_c_calls.panic_arg"
+// steps = [
+//   { call = "fn", args = { i = 1, z = 0, c = 0 }, status = 0, result = 2 },
+//   { call = "fn", args = { i = 0, z = 5, c = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { i = 1, z = 0, c = 1 }, status = 1 },
+//   { call = "fn", args = { i = 5, z = 0, c = 1 }, status = 1 },
+// ]
+
+use std.array
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Pt: PartialEq {
+  a: U32,
+  b: U32,
+}
+
+pub enum Sel {
+  Take,
+  Skip,
+}
+
+pub struct Cell {
+  vals: [U32; 4],
+}
+
+pub struct World {
+  cells: [Cell; 3],
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+fn mark(inout log: U32, d: U32, v: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  v
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn post(inout k: U32) -> U32 {
+  k = k + 1
+  k - 1
+}
+
+fn bump(inout x: U32) -> U32 {
+  x = x + 10
+  x
+}
+
+fn set100(inout c: U32) -> I64 {
+  c = 100
+  1
+}
+
+fn set100_i8(inout c: I8) -> I64 {
+  c = 100
+  1
+}
+
+fn sum2(a: U32, p: P) -> U32 {
+  a * 1000 + p.a + p.b
+}
+
+fn set_to(inout x: U32, v: U32) {
+  x = v
+}
+
+fn first(p: P, v: U32) -> U32 {
+  p.a * 10 + v
+}
+
+fn three(a: U32, b: U32, c: U32) -> U32 {
+  a * 100 + b * 10 + c
+}
+
+fn touch(inout p: Pt) -> Pt {
+  let old = p
+  p.a = p.a + 1
+  old
+}
+
+fn add_bumped(inout x: U32) -> U32 {
+  x + ({ bump(inout x) })
+}
+
+fn pair_i(a: I32, b: I32) -> I32 {
+  a + b
+}
+
+fn to_u(r: I64) -> U32 {
+  match U32.narrow_from(r) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn sel(t: U32) -> Sel {
+  if t == 1 { Sel.Take } else { Sel.Skip }
+}
+
+fn rows() -> [[[U8; 2]; 2]; 2] {
+  [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+}
+
+fn put(inout xs: [Span[U8]; 2], k: U32) -> U32 {
+  xs[0].fill!(9)
+  k
+}
+
+fn mid(a: U32, inout xs: [Span[U8]; 2], b: U32) -> U32 {
+  xs[0].fill!(9)
+  a * 10 + b
+}
+
+fn total(ws: [[[U8; 2]; 2]; 2]) -> U32 {
+  var t: U32 = 0
+  for a in 0 ..< 2 {
+    for b in 0 ..< 2 {
+      for c in 0 ..< 2 {
+        t = t + (ws[a][b][c] as U32)
+      }
+    }
+  }
+  t
+}
+
+@export
+pub fn args_elem_after_value() -> U32 {
+  var c: U32 = 0
+  let ps = [P { a: 10, b: 1 }, P { a: 20, b: 2 }, P { a: 30, b: 3 }, P { a: 40, b: 4 }]
+  let r = sum2(next(inout c), ps[next(inout c)])
+  r * 10 + c
+}
+
+@export
+pub fn args_inout_place() -> U32 {
+  var xs: [U32; 4] = [0; 4]
+  var i: U32 = 1
+  set_to(inout xs[i], next(inout i))
+  xs[0] * 10000 + xs[1] * 1000 + xs[2] * 100 + xs[3] * 10 + i
+}
+
+@export
+pub fn args_borrowed_elem() -> U32 {
+  var i: U32 = 1
+  let ps = [P { a: 10, b: 1 }, P { a: 20, b: 2 }, P { a: 30, b: 3 }, P { a: 40, b: 4 }]
+  let r = first(ps[i], next(inout i))
+  r * 10 + i
+}
+
+@export
+pub fn args_if(c: U32) -> U32 {
+  var log: U32 = 0
+  let r = three(tick(inout log, 1), if c == 1 { tick(inout log, 2) } else { 0 }, tick(inout log, 3))
+  log * 1000 + r
+}
+
+@export
+pub fn args_match_block(t: U32) -> U32 {
+  var log: U32 = 0
+  let r = three(tick(inout log, 1), match sel(t) {
+    Sel.Take => tick(inout log, 2),
+    Sel.Skip => 0,
+  }, { tick(inout log, 3) })
+  log * 1000 + r
+}
+
+@export
+pub fn operand_cast(c0: U32) -> U32 {
+  var c: U32 = c0
+  let r = (c as I64) + set100(inout c)
+  to_u(r) * 1000 + c
+}
+
+@export
+pub fn operand_cast_i8() -> U32 {
+  var c: I8 = 1
+  let r = (c as I64) + set100_i8(inout c)
+  to_u(r) * 1000 + to_u(c as I64)
+}
+
+@export
+pub fn operand_block() -> U32 {
+  var x: U32 = 5
+  let r = x + ({ bump(inout x) })
+  r * 1000 + x
+}
+
+@export
+pub fn operand_inout_param() -> U32 {
+  var x: U32 = 5
+  let r = add_bumped(inout x)
+  r * 1000 + x
+}
+
+@export
+pub fn operand_if(c: U32) -> U32 {
+  var x: U32 = 5
+  let r = (x as I64) + (if c == 1 { bump(inout x) as I64 } else { 0 })
+  to_u(r) * 1000 + x
+}
+
+@export
+pub fn operand_match(t: U32) -> U32 {
+  var x: U32 = 5
+  let r = (x as I64) + (match sel(t) { Sel.Take => bump(inout x) as I64, Sel.Skip => 0 })
+  to_u(r) * 1000 + x
+}
+
+@export
+pub fn operand_assign_block() -> U32 {
+  var x: U32 = 5
+  let r = (x as I64) + ({
+    x = 100
+    1
+  })
+  to_u(r) * 1000 + x
+}
+
+@export
+pub fn operand_three() -> U32 {
+  var k: U32 = 1
+  let r = k * 10 + next(inout k) + k
+  r * 1000 + k
+}
+
+@export
+pub fn chain_if(c: U32) -> U32 {
+  var log: U32 = 0
+  let r = tick(inout log, 1) + (if c == 1 { tick(inout log, 2) } else { 0 }) + tick(inout log, 3)
+  r * 1000 + log
+}
+
+@export
+pub fn chain_match(t: U32) -> U32 {
+  var log: U32 = 0
+  let r = tick(inout log, 1) + (match sel(t) { Sel.Take => tick(inout log, 2), Sel.Skip => 0 }) + tick(inout log, 3)
+  r * 1000 + log
+}
+
+@export
+pub fn chain_nested_if() -> U32 {
+  var log: U32 = 0
+  let c = true
+  let d = true
+  let r = tick(inout log, 1) + (if c { tick(inout log, 2) + (if d { tick(inout log, 3) } else { 0 }) } else { 0 }) + tick(inout log, 4)
+  r * 10000 + log
+}
+
+@export
+pub fn chain_block_lets() -> U32 {
+  var log: U32 = 0
+  let r = tick(inout log, 1) + ({
+    let a = tick(inout log, 2)
+    let b = tick(inout log, 3)
+    a + b
+  }) + tick(inout log, 4)
+  r * 10000 + log
+}
+
+@export
+pub fn disjoint_field() -> U32 {
+  var w = P { a: 3, b: 4 }
+  let r = w.a + bump(inout w.b)
+  r * 1000 + w.b
+}
+
+@export
+pub fn disjoint_elem(i: U32, j: U32) -> U32 {
+  var ps = [P { a: 10, b: 1 }, P { a: 20, b: 2 }]
+  let r = ps[i].a + bump(inout ps[j].a)
+  r * 1000 + ps[1].a
+}
+
+@export
+pub fn eq_left() -> U32 {
+  var p = Pt { a: 1, b: 2 }
+  let eq = p == touch(inout p)
+  (if eq { 1 } else { 0 }) * 100 + p.a
+}
+
+@export
+pub fn eq_right() -> U32 {
+  var p = Pt { a: 1, b: 2 }
+  let eq = touch(inout p) == p
+  (if eq { 1 } else { 0 }) * 100 + p.a
+}
+
+@export
+pub fn nested_two() -> U32 {
+  let g: [[U32; 2]; 2] = [[0, 1], [10, 11]]
+  var k: U32 = 0
+  let v = g[k][next(inout k)]
+  v * 10 + k
+}
+
+@export
+pub fn nested_three() -> U32 {
+  let cube: [[[U32; 2]; 2]; 2] = [[[0, 1], [2, 3]], [[4, 5], [6, 7]]]
+  var k: U32 = 0
+  let v = cube[k][k][next(inout k)]
+  v * 10 + k
+}
+
+@export
+pub fn nested_field() -> U32 {
+  let w = World { cells: [Cell { vals: [1, 2, 3, 4] }, Cell { vals: [5, 6, 7, 8] }, Cell { vals: [9, 10, 11, 12] }] }
+  var k: U32 = 0
+  let v = w.cells[k].vals[next(inout k)]
+  v * 10 + k
+}
+
+@export
+pub fn planar_between(v: U32) -> U32 {
+  var ws = rows()
+  var log: U32 = 0
+  let r = mid(mark(inout log, 1, 1), inout ws[mark(inout log, 2, v)], mark(inout log, 3, 2))
+  r + log * 1000 + total(ws)
+}
+
+@export
+pub fn planar_index(i0: U32) -> U32 {
+  var ws = rows()
+  var i: U32 = i0
+  let k = mid(post(inout i), inout ws[i + post(inout i) - 1], 2)
+  k * 1000 + i * 100 + total(ws)
+}
+
+@export
+pub fn planar_after_put(i0: U32) -> U32 {
+  var ws = rows()
+  var vs = rows()
+  var i: U32 = i0
+  let r = mid(put(inout vs[post(inout i)], 3), inout ws[post(inout i)], 4)
+  r * 1000000 + total(ws) * 10000 + total(vs) * 100 + i
+}
+
+@export
+pub fn cond_if() -> U32 {
+  var x: U32 = 5
+  var r: U32 = 0
+  if x < next(inout x) {
+    r = 1
+  } else {
+    r = 2
+  }
+  r * 100 + x
+}
+
+@export
+pub fn cond_else_if() -> U32 {
+  var x: U32 = 5
+  let r = if x > 100 { 1 } else if x < next(inout x) { 2 } else { 3 }
+  r * 100 + x
+}
+
+@export
+pub fn cond_scrutinee() -> U32 {
+  var x: U32 = 5
+  match Some(x + next(inout x)) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+@export
+pub fn panic_index_if(i: U32, z: I32, c: U32) -> I32 {
+  let xs: [I32; 2] = [1, 2]
+  xs[i] + (if c == 1 { 1 / z } else { 0 })
+}
+
+@export
+pub fn panic_if_index(i: U32, z: I32, c: U32) -> I32 {
+  let xs: [I32; 2] = [1, 2]
+  (if c == 1 { 1 / z } else { 0 }) + xs[i]
+}
+
+@export
+pub fn panic_block(i: U32, z: I32) -> I32 {
+  let xs: [I32; 2] = [1, 2]
+  xs[i] + ({ 1 / z })
+}
+
+@export
+pub fn panic_arg(i: U32, z: I32, c: U32) -> I32 {
+  let xs: [I32; 2] = [1, 2]
+  pair_i(xs[i], if c == 1 { 1 / z } else { 0 })
+}

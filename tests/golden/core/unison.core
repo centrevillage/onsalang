@@ -17,10 +17,8 @@ rt fn unison.saw.ctl(inout s: unison.saw.State, p: unison.saw.Params) -> () {
   s.2 = (p.0 / s.0)
 }
 rt fn unison.saw.tick(inout s: unison.saw.State) -> F32 {
-  let phase: F32 = unison.wrap01(({
-    let phase.prev_0: F32 = s.1
-    phase.prev_0
-  } + s.2))
+  let phase.prev_0: F32 = s.1
+  let phase: F32 = unison.wrap01((phase.prev_0 + s.2))
   let __out: F32 = ((2.0:F32 * phase) - 1.0:F32)
   s.1 = phase
   __out
@@ -62,18 +60,12 @@ rt fn unison.unison.ctl(inout s: unison.unison.State, p: unison.unison.Params) -
   }
 }
 rt fn unison.unison.tick(inout s: unison.unison.State) -> F32 {
-  let saws@2: [F32; 4] = {
-    let saws@5: [F32; 4] = zeroed:[F32; 4]
-    for i in 0:U32..4:U32 {
-      saws@5[known i] = {
-        {
-          let saws.saw_0: F32 = unison.saw.tick(inout s.0[known i].0)
-          saws.saw_0
-        }
-      }
-    }
-    saws@5
+  let saws@5: [F32; 4] = zeroed:[F32; 4]
+  for i in 0:U32..4:U32 {
+    let saws.saw_0: F32 = unison.saw.tick(inout s.0[known i].0)
+    saws@5[known i] = saws.saw_0
   }
+  let saws@2: [F32; 4] = saws@5
   let __out: F32 = (std.math.sum__F32__4(saws@2) * 0.25:F32)
   __out
 }

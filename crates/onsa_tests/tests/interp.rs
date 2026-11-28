@@ -302,6 +302,21 @@ const NORMALIZED: &[(&str, &[(&str, &str)])] = &[
     ("tests/spec/flow_semantics/event_when_rate_values.onsa", &[]),
     ("tests/spec/flow_semantics/par_branch.onsa", &[]),
     ("tests/spec/flow_semantics/event_two_inputs_block.onsa", &[]),
+    // The forms U7a1 changes (R1 and R3): operands and arguments, a base
+    // checked before a later index, `?`, blocks at operands, a `match` that
+    // panics, `==` of units, and a field of the state read before an event.
+    ("tests/spec/semantics/eval_order_calls_operands.onsa", &[]),
+    ("tests/spec/semantics/index_base_check_order.onsa", &[]),
+    ("tests/spec/semantics/try_operator.onsa", &[]),
+    ("tests/spec/ops/block_operand_whole_places.onsa", &[]),
+    ("tests/spec/semantics/match_panic.onsa", &[]),
+    ("tests/spec/ops/unit_equality_evaluation.onsa", &[]),
+    ("tests/spec/flow_semantics/event_saved_values.onsa", &[]),
+    // A place taken before a later sibling writes it (the H1 of the review).
+    ("tests/spec/semantics/eval_order_taken_then_written.onsa", &[]),
+    // A `Logic` whose right operand writes, a view written later, the base of
+    // a place consumed (H2, H3, k3 and M2 of the review).
+    ("tests/spec/semantics/eval_order_logic_and_views.onsa", &[]),
 ];
 
 /// The record of each test of the Core lowered with `opts` (its full name,

@@ -43,14 +43,10 @@ rt fn voice.resonator.ctl(inout s: voice.resonator.State, p: voice.resonator.Par
   s.5 = (1.0:F32 - r)
 }
 rt fn voice.resonator.tick(inout s: voice.resonator.State, x: F32) -> F32 {
-  let y1@7: F32 = {
-    let y1@11: F32 = s.3
-    y1@11
-  }
-  let y2@8: F32 = {
-    let y2@12: F32 = s.4
-    y2@12
-  }
+  let y1@11: F32 = s.3
+  let y1@7: F32 = y1@11
+  let y2@12: F32 = s.4
+  let y2@8: F32 = y2@12
   let y: F32 = (((s.5 * x) + (s.1 * y1@7)) - (s.2 * y2@8))
   let __out: F32 = y
   s.3 = y
@@ -96,10 +92,8 @@ fn voice.resonator.render(cfg: voice.resonator.Config, params: voice.resonator.P
   voice.resonator.Rendered { out: out }
 }
 fn test voice "resonator decays"() -> () {
-  let o: voice.resonator.Rendered = voice.resonator.render(voice.resonator.Config {}, voice.resonator.Params { fc: 500.0:F32, bw: 100.0:F32 }, {
-    let __arr: Buf[F32] = std.dsp.test.impulse(48000:U32)
-    span(__arr)
-  }, 48000.0:F32)
+  let __arr: Buf[F32] = std.dsp.test.impulse(48000:U32)
+  let o: voice.resonator.Rendered = voice.resonator.render(voice.resonator.Config {}, voice.resonator.Params { fc: 500.0:F32, bw: 100.0:F32 }, span(__arr), 48000.0:F32)
   let __shown: F64 = std.dsp.test.energy(span(o.0), 47000:U32, 48000:U32)
   if (!(__shown < 1e-12:F64)) {
     panic("assert energy(o.out, 47000, 48000) < 1.0e-12"; __shown, 1e-12:F64)
@@ -109,10 +103,8 @@ rt fn voice.saw.ctl(inout s: voice.saw.State, p: voice.saw.Params) -> () {
   s.2 = (p.0 / s.0)
 }
 rt fn voice.saw.tick(inout s: voice.saw.State) -> F32 {
-  let phase: F32 = voice.wrap01(({
-    let phase.prev_0: F32 = s.1
-    phase.prev_0
-  } + s.2))
+  let phase.prev_0: F32 = s.1
+  let phase: F32 = voice.wrap01((phase.prev_0 + s.2))
   let __out: F32 = ((2.0:F32 * phase) - 1.0:F32)
   s.1 = phase
   __out
@@ -152,10 +144,8 @@ rt fn voice.smooth.ctl(inout s: voice.smooth.State, p: voice.smooth.Params) -> (
   s.0 = p.0
 }
 rt fn voice.smooth.tick(inout s: voice.smooth.State) -> F32 {
-  let y: F32 = (s.0 + (s.1 * ({
-    let y.prev_0: F32 = s.2
-    y.prev_0
-  } - s.0)))
+  let y.prev_0: F32 = s.2
+  let y: F32 = (s.0 + (s.1 * (y.prev_0 - s.0)))
   let __out: F32 = y
   s.2 = y
   __out
@@ -196,22 +186,14 @@ rt fn voice.voice.ctl(inout s: voice.voice.State, p: voice.voice.Params) -> () {
   voice.smooth.ctl(inout s.3, voice.smooth.Params { x: p.3 })
 }
 rt fn voice.voice.tick(inout s: voice.voice.State) -> F32 {
-  let src@4: F32 = {
-    let src@8: F32 = voice.saw.tick(inout s.0)
-    src@8
-  }
-  let f1@5: F32 = {
-    let f1@9: F32 = voice.resonator.tick(inout s.1, src@4)
-    f1@9
-  }
-  let f2@6: F32 = {
-    let f2@10: F32 = voice.resonator.tick(inout s.2, src@4)
-    f2@10
-  }
-  let __out: F32 = ((f1@5 + f2@6) * {
-    let _out.smooth_0: F32 = voice.smooth.tick(inout s.3)
-    _out.smooth_0
-  })
+  let src@8: F32 = voice.saw.tick(inout s.0)
+  let src@4: F32 = src@8
+  let f1@9: F32 = voice.resonator.tick(inout s.1, src@4)
+  let f1@5: F32 = f1@9
+  let f2@10: F32 = voice.resonator.tick(inout s.2, src@4)
+  let f2@6: F32 = f2@10
+  let _out.smooth_0: F32 = voice.smooth.tick(inout s.3)
+  let __out: F32 = ((f1@5 + f2@6) * _out.smooth_0)
   __out
 }
 fn voice.voice.init(cfg: voice.voice.Config, sample_rate: F32) -> voice.voice.State sret {
@@ -255,25 +237,23 @@ rt fn voice.echo.ctl(inout s: voice.echo.State, p: voice.echo.Params) -> () {
   s.2 = d
 }
 rt fn voice.echo.tick(inout s: voice.echo.State, x: F32) -> F32 {
-  let y: F32 = (x + (s.1 * {
-    let y.vdelay_0.d: F32 = s.2
-    let y.vdelay_0.dc: F32 = if (y.vdelay_0.d >= 1.0:F32) {
-      if (y.vdelay_0.d <= 96000.0:F32) {
-        y.vdelay_0.d
-      } else {
-        96000.0:F32
-      }
+  let y.vdelay_0.d: F32 = s.2
+  let y.vdelay_0.dc: F32 = if (y.vdelay_0.d >= 1.0:F32) {
+    if (y.vdelay_0.d <= 96000.0:F32) {
+      y.vdelay_0.d
     } else {
-      1.0:F32
+      96000.0:F32
     }
-    let y.vdelay_0.k: U32 = trunc.F32.U32(y.vdelay_0.dc)
-    let y.vdelay_0.f: F32 = (y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))
-    let y.vdelay_0.wlk: U32 = ((s.4 + 96001:U32) - y.vdelay_0.k)
-    let y.vdelay_0.a: F32 = s.3[known (y.vdelay_0.wlk % 96001:U32)]
-    let y.vdelay_0.b: F32 = s.3[known ((y.vdelay_0.wlk - 1:U32) % 96001:U32)]
-    let y.vdelay_0: F32 = (((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))
-    y.vdelay_0
-  }))
+  } else {
+    1.0:F32
+  }
+  let y.vdelay_0.k: U32 = trunc.F32.U32(y.vdelay_0.dc)
+  let y.vdelay_0.f: F32 = (y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))
+  let y.vdelay_0.wlk: U32 = ((s.4 + 96001:U32) - y.vdelay_0.k)
+  let y.vdelay_0.a: F32 = s.3[known (y.vdelay_0.wlk % 96001:U32)]
+  let y.vdelay_0.b: F32 = s.3[known ((y.vdelay_0.wlk - 1:U32) % 96001:U32)]
+  let y.vdelay_0: F32 = (((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))
+  let y: F32 = (x + (s.1 * y.vdelay_0))
   let __out: F32 = y
   s.3[known s.4] = y
   s.4 = ((s.4 + 1:U32) % 96001:U32)
@@ -323,13 +303,11 @@ rt fn voice.midi_to_hz(note: U8) -> F32 {
   (440.0:F32 * math.exp2.F32((((note as F32) - 69.0:F32) / 12.0:F32)))
 }
 fn voice.Poly.new(sample_rate: F32) -> voice.Poly sret {
-  voice.Poly { voices: {
-    let __arr: [voice.voice.State; 8] = zeroed:[voice.voice.State; 8]
-    for __i in 0:U32..8:U32 {
-      __arr[known __i] = voice.voice.init(voice.voice.Config {}, sample_rate)
-    }
-    __arr
-  }, params: [voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }; 8], notes: [std.core.Option__U8.None; 8], next: 0:U32 }
+  let __arr: [voice.voice.State; 8] = zeroed:[voice.voice.State; 8]
+  for __i in 0:U32..8:U32 {
+    __arr[known __i] = voice.voice.init(voice.voice.Config {}, sample_rate)
+  }
+  voice.Poly { voices: __arr, params: [voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }; 8], notes: [std.core.Option__U8.None; 8], next: 0:U32 }
 }
 rt fn voice.Poly.note_on(inout self: voice.Poly, note: U8, velocity: F32) -> () {
   let i: U32 = self.3

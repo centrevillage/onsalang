@@ -11,25 +11,23 @@ rt fn echo.echo.ctl(inout s: echo.echo.State, p: echo.echo.Params) -> () {
   s.2 = d
 }
 rt fn echo.echo.tick(inout s: echo.echo.State, x: F32) -> F32 {
-  let y: F32 = (x + (s.1 * {
-    let y.vdelay_0.d: F32 = s.2
-    let y.vdelay_0.dc: F32 = if (y.vdelay_0.d >= 1.0:F32) {
-      if (y.vdelay_0.d <= 96000.0:F32) {
-        y.vdelay_0.d
-      } else {
-        96000.0:F32
-      }
+  let y.vdelay_0.d: F32 = s.2
+  let y.vdelay_0.dc: F32 = if (y.vdelay_0.d >= 1.0:F32) {
+    if (y.vdelay_0.d <= 96000.0:F32) {
+      y.vdelay_0.d
     } else {
-      1.0:F32
+      96000.0:F32
     }
-    let y.vdelay_0.k: U32 = trunc.F32.U32(y.vdelay_0.dc)
-    let y.vdelay_0.f: F32 = (y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))
-    let y.vdelay_0.wlk: U32 = ((s.4 + 96001:U32) - y.vdelay_0.k)
-    let y.vdelay_0.a: F32 = s.3[known (y.vdelay_0.wlk % 96001:U32)]
-    let y.vdelay_0.b: F32 = s.3[known ((y.vdelay_0.wlk - 1:U32) % 96001:U32)]
-    let y.vdelay_0: F32 = (((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))
-    y.vdelay_0
-  }))
+  } else {
+    1.0:F32
+  }
+  let y.vdelay_0.k: U32 = trunc.F32.U32(y.vdelay_0.dc)
+  let y.vdelay_0.f: F32 = (y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))
+  let y.vdelay_0.wlk: U32 = ((s.4 + 96001:U32) - y.vdelay_0.k)
+  let y.vdelay_0.a: F32 = s.3[known (y.vdelay_0.wlk % 96001:U32)]
+  let y.vdelay_0.b: F32 = s.3[known ((y.vdelay_0.wlk - 1:U32) % 96001:U32)]
+  let y.vdelay_0: F32 = (((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))
+  let y: F32 = (x + (s.1 * y.vdelay_0))
   let __out: F32 = y
   s.3[known s.4] = y
   s.4 = ((s.4 + 1:U32) % 96001:U32)
