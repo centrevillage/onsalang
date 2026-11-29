@@ -13,7 +13,7 @@
 //! ([`ChildMut`], [`PartMut`]) for the passes that rewrite Core in place;
 //! one text makes both (`lists!`), so they cannot differ.
 
-use crate::ir::{Block, Expr, ExprKind, FnDef, Mode, Place, Stmt, StmtKind};
+use crate::ir::{Block, Expr, ExprKind, FnDef, Mode, Place, Stmt, StmtKind, Types};
 use crate::prim::Prim;
 
 /// A direct part of a node, with how it is evaluated.
@@ -219,6 +219,115 @@ macro_rules! lists {
 
 lists!(Child, Part, iter, stmt_children, place_children, expr_children, block_children);
 lists!(ChildMut, PartMut, iter_mut, stmt_children_mut, place_children_mut, expr_children_mut, block_children_mut, mut);
+
+/// The node a child is a part of, for [`stand`]: of the value of a block, `Block`.
+#[derive(Debug, Clone, Copy)]
+pub enum Of<'a> {
+    Stmt(&'a Stmt),
+    Expr(&'a Expr),
+    Place,
+    Block,
+}
+
+/// Where a child stands in the normal form of the order (W8-03, R1 and R2),
+/// the one choice of the normalization and of V-09 and V-10 (D-15). A
+/// statement, the value of a block and a child that stands `Own` each begin
+/// a tree, whose nodes of effects are counted together; the values a panic
+/// shows ([`Eval::Observed`]) are not counted, as no backend but the
+/// interpreter evaluates them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Stand {
+    /// At a statement: a form of statements or a node that writes may be here (R1).
+    #[default]
+    Root,
+    /// In the tree of its parent.
+    Tree,
+    /// In a tree of its own, not at a statement.
+    Own,
+}
+
+/// How child `c` of `of` stands, and whether its value is stored where the
+/// value of `of` goes, given `dest`, whether that of `of` is (of a block,
+/// its value). A block is `Own`: each of its statements and its value
+/// begin a tree, and its value goes where its parent's goes (of an arm, a
+/// block expression), or nowhere (of a statement). The value and the place
+/// of an assignment are one tree (S-1264's P1), so are the two ends of a
+/// `for` (the lowering takes `lo` before `hi`), and a condition is in the
+/// tree of its statement. Of a block and of a place, how it stands is read
+/// by no one: the parts of a block begin their trees, and a place is in
+/// the tree of its statement. Read on a shared borrow of the parent: the
+/// normalization of C3 reads it at the stage of the summaries, before it
+/// rewrites.
+pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool) {
+    let (x, role) = match *c {
+        Child::Block(..) => return (Stand::Own, matches!(of, Of::Expr(_)) && dest),
+        Child::Place(..) => return (Stand::Tree, false),
+        Child::Expr(x, _, role) => (x, role),
+    };
+    match of {
+        Of::Block => (Stand::Root, dest),
+        Of::Place => (Stand::Tree, false),
+        Of::Stmt(s) => match s.kind {
+            StmtKind::Let(..) | StmtKind::Assign(..) | StmtKind::Expr(_) | StmtKind::Return(_) => {
+                (Stand::Root, role == Role::Dest)
+            }
+            StmtKind::If(..) | StmtKind::While(..) | StmtKind::ForRange { .. } => (Stand::Tree, false),
+            StmtKind::Alias(..) | StmtKind::Break | StmtKind::Continue => (Stand::Tree, false),
+        },
+        Of::Expr(e) => match shape(e) {
+            Shape::Form => (Stand::Own, false),
+            Shape::Literal => (if dest && made_in_place(x, tys) { Stand::Own } else { Stand::Tree }, dest),
+            Shape::Other => (Stand::Tree, false),
+        },
+    }
+}
+
+/// What a node is to the normal form (W8-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// A form of statements: `Block`, `IfExpr`, `Switch`.
+    Form,
+    /// A literal of an aggregate, made where its value goes.
+    Literal,
+    Other,
+}
+
+/// What `e` is to the normal form; without a `_`, so that a new node must say.
+pub fn shape(e: &Expr) -> Shape {
+    match e.kind {
+        ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => Shape::Form,
+        ExprKind::Struct { .. }
+        | ExprKind::Variant { .. }
+        | ExprKind::Array(_)
+        | ExprKind::Repeat { .. }
+        | ExprKind::Tuple(_) => Shape::Literal,
+        ExprKind::Lit(_)
+        | ExprKind::Local(_)
+        | ExprKind::Const(_)
+        | ExprKind::Zeroed
+        | ExprKind::Unary(..)
+        | ExprKind::Cast(_)
+        | ExprKind::Binary { .. }
+        | ExprKind::Cmp { .. }
+        | ExprKind::Logic { .. }
+        | ExprKind::Call { .. }
+        | ExprKind::Prim { .. }
+        | ExprKind::Field { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::SpanOf(_)
+        | ExprKind::Tag(_)
+        | ExprKind::Payload { .. }
+        | ExprKind::Panic { .. } => Shape::Other,
+    }
+}
+
+/// Of an element of a literal at a destination, whether it is made where it
+/// goes, apart from the other elements, so that its tree is its own: of an
+/// aggregate type. D2 (which the user decides in the design of C3) changes
+/// this; by some readings of it, `normal.rs` checks the order of the elements too.
+fn made_in_place(x: &Expr, tys: &Types) -> bool {
+    tys.is_aggregate(x.ty)
+}
 
 /// The places an `inout` argument `e` writes, given to `f`, each an
 /// expression that is a place ([`Expr::as_place`]); whether `e` is of the

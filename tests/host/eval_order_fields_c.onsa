@@ -1,0 +1,165 @@
+// onsa.toml
+// [package]
+// name = "eval_order_fields_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "eof_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§12.7"]
+//
+// # W8-03 C2 (the gate's candidate 2 of C2/b), §3.5 ("struct / 配列 / タプルのリテラルは書いた順に評価する"): the C that the compiler writes evaluates the fields of a struct
+// # literal written in an order other than their declaration's in the order written, where two of them panic. C's initializers of a struct (`(T){ .n = …, .p = … }`) are
+// # evaluated in no order the standard fixes, and clang and gcc take the declaration's; the expected panic is the one of the field written first, derived by hand from §3.5,
+// # never from an output. `Q` declares `p` before `n`, `W` declares `ps` before `m`; each literal writes `n` (or `m`) first. The forms: a `let`, an assignment to an
+// # index, the value of a body, and a literal of an array as a field. A panic of an exported function is its status 1 (§9.2, §14.2), with its message and line
+// # (`panic_message`, `panic_line`). (The declaration's order gives the other message, or the other line.)
+//
+// # `Q { n: 60 / z, p: ps[i] }`: (i = 1, z = 6): n = 10, p = (3, 4): 1000 + 30 + 4. Then z = 0, i = 9, both (the division, written first).
+// [[test.host]]
+// name = "c: a `let` of a struct literal evaluates its fields in the order written"
+// target = "host"
+// fn = "eval_order_fields_c.let_div_index"
+// steps = [
+//   { call = "fn", args = { i = 1, z = 6 }, status = 0, result = 1034 },
+//   { call = "fn", args = { i = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 119 },
+//   { call = "fn", args = { i = 9, z = 6 }, status = 1, panic_message = "index out of range", panic_line = 120 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 119 },
+// ]
+//
+// # `Q { n: xs[j], p: ps[i] }`: (i = 2, j = 0): n = 10, p = (5, 6): 1000 + 50 + 6. Then both out of range: the line of `xs[j]`, written first.
+// [[test.host]]
+// name = "c: two indices of a struct literal are evaluated in the order written"
+// target = "host"
+// fn = "eval_order_fields_c.let_two_indices"
+// steps = [
+//   { call = "fn", args = { i = 2, j = 0 }, status = 0, result = 1056 },
+//   { call = "fn", args = { i = 9, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 130 },
+//   { call = "fn", args = { i = 9, j = 0 }, status = 1, panic_message = "index out of range", panic_line = 131 },
+//   { call = "fn", args = { i = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 130 },
+// ]
+//
+// # `qs[1] = Q { n: 60 / z, p: ps[i] }`: (i = 2, z = 3): qs[0].n = 0, qs[1] = (20, (5, 6)): 0 + 2000 + 50 + 6.
+// [[test.host]]
+// name = "c: a struct literal assigned to an index evaluates its fields in the order written"
+// target = "host"
+// fn = "eval_order_fields_c.assign_div_index"
+// steps = [
+//   { call = "fn", args = { i = 2, z = 3 }, status = 0, result = 2056 },
+//   { call = "fn", args = { i = 2, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 141 },
+//   { call = "fn", args = { i = 9, z = 3 }, status = 1, panic_message = "index out of range", panic_line = 142 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 141 },
+// ]
+//
+// # `mkq(i, z)`, whose body's value is `Q { n: 60 / z, p: ps[i] }`: (i = 0, z = 6): n = 10, p = (1, 2): 1000 + 10 + 2.
+// [[test.host]]
+// name = "c: a struct literal of the value of a body evaluates its fields in the order written"
+// target = "host"
+// fn = "eval_order_fields_c.body_div_index"
+// steps = [
+//   { call = "fn", args = { i = 0, z = 6 }, status = 0, result = 1012 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 110 },
+//   { call = "fn", args = { i = 9, z = 6 }, status = 1, panic_message = "index out of range", panic_line = 111 },
+// ]
+//
+// # `W { m: 60 / z, ps: [ps[i], ps[j], ps[0]] }`: (i = 1, j = 2, z = 6): m = 10, the `a` of the elements 3, 5, 1: 10000 + 300 + 50 + 1. Then the division before
+// # both indices, and `ps[i]` before `ps[j]`.
+// [[test.host]]
+// name = "c: a field before an array literal of a struct literal is evaluated first"
+// target = "host"
+// fn = "eval_order_fields_c.let_div_array"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 2, z = 6 }, status = 0, result = 10351 },
+//   { call = "fn", args = { i = 9, j = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 157 },
+//   { call = "fn", args = { i = 9, j = 9, z = 6 }, status = 1, panic_message = "index out of range", panic_line = 159 },
+//   { call = "fn", args = { i = 0, j = 9, z = 6 }, status = 1, panic_message = "index out of range", panic_line = 160 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  p: P,
+  n: U32,
+}
+
+pub struct W {
+  ps: [P; 3],
+  m: U32,
+}
+
+// The three `P` (1, 2), (3, 4), (5, 6).
+fn new_ps() -> [P; 3] {
+  [P { a: 1, b: 2 }, P { a: 3, b: 4 }, P { a: 5, b: 6 }]
+}
+
+// The value of a body: `n` written before `p`.
+fn mkq(i: U32, z: U32) -> Q {
+  let ps = new_ps()
+  Q {
+    n: 60 / z,
+    p: ps[i],
+  }
+}
+
+@export
+pub fn let_div_index(i: U32, z: U32) -> U32 {
+  let ps = new_ps()
+  let t = Q {
+    n: 60 / z,
+    p: ps[i],
+  }
+  t.n * 100 + t.p.a * 10 + t.p.b
+}
+
+@export
+pub fn let_two_indices(i: U32, j: U32) -> U32 {
+  let xs: [U32; 3] = [10, 20, 30]
+  let ps = new_ps()
+  let t = Q {
+    n: xs[j],
+    p: ps[i],
+  }
+  t.n * 100 + t.p.a * 10 + t.p.b
+}
+
+@export
+pub fn assign_div_index(i: U32, z: U32) -> U32 {
+  let ps = new_ps()
+  var qs = [Q { p: ps[0], n: 0 }, Q { p: ps[1], n: 1 }]
+  qs[1] = Q {
+    n: 60 / z,
+    p: ps[i],
+  }
+  qs[0].n * 1000 + qs[1].n * 100 + qs[1].p.a * 10 + qs[1].p.b
+}
+
+@export
+pub fn body_div_index(i: U32, z: U32) -> U32 {
+  let q = mkq(i, z)
+  q.n * 100 + q.p.a * 10 + q.p.b
+}
+
+@export
+pub fn let_div_array(i: U32, j: U32, z: U32) -> U32 {
+  let ps = new_ps()
+  let w = W {
+    m: 60 / z,
+    ps: [
+      ps[i],
+      ps[j],
+      ps[0],
+    ],
+  }
+  w.m * 1000 + w.ps[0].a * 100 + w.ps[1].a * 10 + w.ps[2].a
+}

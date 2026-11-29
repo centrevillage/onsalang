@@ -4,9 +4,9 @@
 //! ([`repeatable`]), and the interpreter stops with an internal error when a
 //! node it classifies [`Own::Pure`] panics.
 
-use crate::ir::{Arg, BinOp, Bounds, Expr, ExprKind, Lit, Mode, Overflow, TyKind, Types, UnOp};
+use crate::ir::{Arg, BinOp, Bounds, Expr, ExprKind, Lit, Mode, Overflow, Place, Stmt, StmtKind, TyKind, Types, UnOp};
 use crate::prim::PrimEffect;
-use crate::walk::{Child, expr_children};
+use crate::walk::{Child, Shape, expr_children, shape};
 
 /// What a node does itself, its children not counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +93,30 @@ fn binary(op: BinOp, overflow: Overflow, (bits, signed): (u32, bool), rhs: &Expr
 /// Whether `e` is a form of statements (`Block`, `IfExpr`, `Switch`), which
 /// [`own`] counts [`Own::Effect`].
 pub fn form(e: &Expr) -> bool {
-    matches!(e.kind, ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. })
+    shape(e) == Shape::Form
+}
+
+/// What statement `s` does itself, its children not counted: a loop or a
+/// way out is `Effect` (a form with one acts, W8-03), an assignment
+/// `Writes`. Without a `_`, so that a new statement must say.
+pub fn stmt(s: &Stmt) -> Own {
+    match s.kind {
+        StmtKind::While(..)
+        | StmtKind::ForRange { .. }
+        | StmtKind::Break
+        | StmtKind::Continue
+        | StmtKind::Return(_) => Own::Effect,
+        StmtKind::Assign(..) => Own::Writes,
+        StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) => Own::Pure,
+    }
+}
+
+/// What the step `p` of a place does itself: a checked index may panic.
+pub fn place(p: &Place) -> Own {
+    match p {
+        Place::Index(_, _, _, Bounds::Checked) => Own::Panics,
+        Place::Index(_, _, _, Bounds::Known) | Place::Local(_) | Place::Field(..) => Own::Pure,
+    }
 }
 
 /// [`Own::Writes`] when an argument is `inout`, else `other`.

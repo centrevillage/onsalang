@@ -12,20 +12,27 @@ use crate::bounds::Var;
 use crate::ir::*;
 use crate::paths::Path;
 use crate::walk::{
-    Child, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
+    Child, Eval, Of, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
     stmt_written,
 };
 
 impl<'a> V<'a> {
-    /// The parts of `b`, in order: its statements, then its value. A block
-    /// is no `inout` argument (V-05), so its value is read.
-    pub(super) fn block(&mut self, b: &'a Block) -> R<()> {
+    /// The parts of `b`, in order: its statements, then its value, which
+    /// goes where the value of `b` goes when `dest`. A block is no `inout`
+    /// argument (V-05), so its value is read.
+    pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
         let mut r = Ok(());
         block_children(b, Role::Read, &mut |p| {
             if r.is_ok() {
                 r = match p {
                     Part::Stmt(s) => self.stmt(s),
-                    Part::Value(v, _) => self.expr(v),
+                    Part::Value(v, role) => {
+                        self.stand(Of::Block, dest, &Child::Expr(v, Eval::Always, role)).and_then(|t| {
+                            let r = self.expr(v);
+                            self.stood(t);
+                            r
+                        })
+                    }
                 }
             }
         });
@@ -36,9 +43,10 @@ impl<'a> V<'a> {
     /// but in its parts.
     pub(super) fn stmt(&mut self, s: &'a Stmt) -> R<()> {
         let outer = self.at.replace(s.span);
-        let var = self.env.variable(&s.kind);
-        self.children(|each| stmt_children(s, each), var)?;
+        let (var, begun) = (self.env.variable(&s.kind), self.stmt_begin(s));
+        self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var)?;
         self.stmt_here(s)?;
+        self.stmt_end(s, begun)?;
         if let StmtKind::Alias(l, p) = &s.kind {
             self.define(*l, true)?;
             if std::mem::replace(&mut self.named[l.0 as usize], true) {
@@ -62,12 +70,14 @@ impl<'a> V<'a> {
     /// The `inout` arguments of `e` write their places once all its
     /// children are evaluated (V-21).
     pub(super) fn expr(&mut self, e: &'a Expr) -> R<()> {
-        let (outer, mark) = (self.at.replace(e.span), self.aliased.mark());
+        let (outer, mark, here, form) =
+            (self.at.replace(e.span), self.aliased.mark(), self.normal.here, self.expr_begin(e));
         if let ExprKind::Field { .. } | ExprKind::Index { .. } = e.kind {
             self.alias_chain(|t| Path::of_expr(t, e));
         }
-        self.children(|each| expr_children(e, each), None)?;
+        self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
         self.expr_here(e)?;
+        self.expr_end(e, here, form)?;
         if let ExprKind::Local(l) = e.kind {
             self.alias_used(l)?;
         }
@@ -81,8 +91,9 @@ impl<'a> V<'a> {
         if let Place::Field(..) | Place::Index(..) = p {
             self.alias_chain(|t| Some(Path::of_place(t, p)));
         }
-        self.children(|each| place_children(p, role, each), None)?;
+        self.children(Of::Place, false, |each| place_children(p, role, each), None)?;
         self.place_here(p, role)?;
+        self.place_end(p)?;
         match p {
             Place::Local(l) => self.alias_used(*l),
             Place::Field(..) | Place::Index(..) => Ok(()),
@@ -92,8 +103,15 @@ impl<'a> V<'a> {
     /// The children `list` gives, in order, each in its context
     /// ([`V::child`]), up to the first error. Of the aliases (V-21): each
     /// arm of a node begins with the state before the arms, and the
-    /// children of a loop are in a loop of their own.
-    fn children(&mut self, list: impl FnOnce(&mut dyn FnMut(Child<'a>)), var: Option<Var>) -> R<()> {
+    /// children of a loop are in a loop of their own. The children are of
+    /// `of`, whose value goes where its parent's does when `dest`.
+    fn children(
+        &mut self,
+        of: Of<'a>,
+        dest: bool,
+        list: impl FnOnce(&mut dyn FnMut(Child<'a>)),
+        var: Option<Var>,
+    ) -> R<()> {
         let (mut r, mut arms, mut looped) = (Ok(()), None, false);
         list(&mut |c| {
             if r.is_err() {
@@ -108,7 +126,7 @@ impl<'a> V<'a> {
                 looped = true;
                 self.aliased.enter();
             }
-            r = self.child(c, var);
+            r = self.child(of, dest, c, var);
             self.aliased.armed(eval, &mut arms);
         });
         self.aliased.arm(Eval::Always, &mut arms);
@@ -126,8 +144,8 @@ impl<'a> V<'a> {
     /// around it if any, as its source is for a `for` (§7, V-07). `var`, the
     /// variable of a `ForRange`, is defined in its body, with its interval,
     /// the sample loop of a `process` (V-25).
-    fn child(&mut self, c: Child<'a>, var: Option<Var>) -> R<()> {
-        let (mark, outer) = (self.undo.len(), (self.in_loop, self.known));
+    fn child(&mut self, of: Of<'a>, dest: bool, c: Child<'a>, var: Option<Var>) -> R<()> {
+        let (mark, outer, stood) = (self.undo.len(), (self.in_loop, self.known), self.stand(of, dest, &c)?);
         let closes = match c {
             Child::Expr(x, eval, role) => {
                 self.expr(x)?;
@@ -147,7 +165,7 @@ impl<'a> V<'a> {
                     }
                     None => None,
                 };
-                self.block(b)?;
+                self.block(b, self.normal.here.1)?;
                 self.env.leave(saved);
                 scope == Scope::Opens || eval != Eval::Always
             }
@@ -162,6 +180,7 @@ impl<'a> V<'a> {
             }
         }
         (self.in_loop, self.known) = outer;
+        self.stood(stood);
         Ok(())
     }
 

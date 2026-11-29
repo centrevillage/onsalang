@@ -13,6 +13,7 @@ use crate::ir::*;
 mod aliased;
 pub(crate) mod depth;
 mod ids;
+mod normal;
 mod prims;
 mod scope;
 mod types;
@@ -25,7 +26,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V25 = 25, V26, V28 = 28, V29,
+    V20 = 20, V21, V22, V25 = 25, V26, V28 = 28, V29, V30,
 }
 
 impl fmt::Display for Rule {
@@ -66,8 +67,50 @@ pub(crate) fn failure(m: &Module, e: VerifyError) -> (VerifyError, String) {
     (e, item_core)
 }
 
-/// The rules of the Core of `m`: V-22 first, as the other rules recurse on the Core.
+/// The forms of Core the verifier checks: as lowered, or in the normal form
+/// of the order too (V-09, V-10, V-30 and V-13 of the literal of an
+/// assignment, W8-03; of the functions, `normal.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Lowered,
+    Normal,
+}
+
+/// The rules of the Core of `m` as lowered ([`verify_form`]).
 pub fn verify(m: &Module) -> Result<(), VerifyError> {
+    verify_form(m, Form::Lowered)
+}
+
+/// The rules of the Core of `m` in `form`: V-22 first, as the other rules recurse on the Core.
+pub fn verify_form(m: &Module, form: Form) -> Result<(), VerifyError> {
+    items(m, form, None)
+}
+
+/// An error of [`normal_errors`]: the tree it is in, and whether it is in a
+/// right operand of a `Logic`.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct Broken {
+    pub error: VerifyError,
+    pub unit: &'static str,
+    pub rhs: bool,
+}
+
+/// Of a Core in the normal form, every error of the normal form, for the
+/// tests that count them (W8-03); an error of another rule ends the walk,
+/// after those of its function found before it (of no tree), as one of a
+/// Core lowered and verified is none.
+#[doc(hidden)]
+pub fn normal_errors(m: &Module) -> Vec<Broken> {
+    let mut found = Vec::new();
+    if let Err(error) = items(m, Form::Normal, Some(&mut found)) {
+        found.push(Broken { error, unit: "", rhs: false });
+    }
+    found
+}
+
+/// [`verify_form`], the errors of the normal form put in `found` when it is given.
+fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     depth::module(m)?;
     ids::table(m)?;
     // V-25 reads the intervals of the constants and the fields below a length, as the stage does.
@@ -80,6 +123,7 @@ pub fn verify(m: &Module) -> Result<(), VerifyError> {
             visible: Vec::new(),
             aliases: crate::alias::Table::default(),
             aliased: aliased::Aliased::default(),
+            normal: normal::Normal::default(),
             undo: Vec::new(),
             lets: Vec::new(),
             named: Vec::new(),
@@ -108,6 +152,7 @@ pub fn verify(m: &Module) -> Result<(), VerifyError> {
             visible: vec![false; f.locals.len()],
             aliases: crate::alias::with_views(f, &|t| m.facts(t).views),
             aliased: aliased::Aliased::of(f),
+            normal: normal::Normal::new(form == Form::Normal, found.is_some(), f.locals.len()),
             undo: Vec::new(),
             lets: vec![false; f.locals.len()],
             named: vec![false; f.locals.len()],
@@ -128,7 +173,10 @@ pub fn verify(m: &Module) -> Result<(), VerifyError> {
         if f.test.is_some() && (!f.params.is_empty() || f.ret != Types::UNIT) {
             return Err(v.err(Rule::V01, "a test function with parameters or a value"));
         }
-        v.block(body)?;
+        // The errors of the normal form are all found when the walk ends.
+        let walked = v.block(body, true);
+        found.as_deref_mut().into_iter().for_each(|all| all.append(v.normal.found.as_mut().expect("collected")));
+        walked?;
         crate::writes::check(m, FnId(i as u32), &v.aliases).map_err(|msg| v.err(Rule::V29, msg))?;
         // V-18 (R-481): stored at the function's level, a local with a `let` below the top of the body.
         for &h in &f.hoisted {
@@ -159,6 +207,8 @@ struct V<'a> {
     aliases: crate::alias::Table,
     /// Whether the aliases may be used where a node is (V-21).
     aliased: aliased::Aliased,
+    /// The trees of the normal form and what is written in them (`normal.rs`).
+    normal: normal::Normal,
     undo: Vec<LocalId>,
     /// The locals a `let` defines.
     lets: Vec<bool>,

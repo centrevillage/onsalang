@@ -6,7 +6,7 @@
 //! keeps to it (V-29, [`check`]).
 
 use crate::alias::{self, Table};
-use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalKind, Mode, Module};
+use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalId, LocalKind, Mode, Module};
 use crate::paths::{Path, Step};
 use crate::walk::{
     Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children, stmt_written, walk_block,
@@ -120,14 +120,22 @@ fn found(w: &Writes, f: &FnDef, t: &Table, views: &dyn Fn(CTy) -> bool, to: &mut
     let Some(body) = f.body.as_ref() else { return false };
     let mut lost = false;
     let mut add = |p: Option<Path>| {
-        let Some(p) = p else { return lost = true };
-        match f.params.iter().position(|q| q.local == p.root && q.mode == Mode::Inout) {
-            Some(k) => to(k, p.steps),
-            None => lost |= f.locals.get(p.root.0 as usize).is_none_or(|l| l.kind != LocalKind::Value || views(l.ty)),
+        let Some(p) = p.filter(|p| !unknown(f, p.root, views)) else { return lost = true };
+        if let Some(k) = f.params.iter().position(|q| q.local == p.root && q.mode == Mode::Inout) {
+            to(k, p.steps)
         }
     };
     each(w, t, Child::Block(body, crate::walk::Scope::Opens, Eval::Always), &mut add);
     !lost
+}
+
+/// Whether a path whose root is `root` is of no known place in `f`: the
+/// root is no `inout` parameter, and is an alias the table does not name
+/// or a local of `views` (a type that holds a view), whose places only its
+/// value knows (V-29, V-30).
+pub(crate) fn unknown(f: &FnDef, root: LocalId, views: &dyn Fn(CTy) -> bool) -> bool {
+    let inout = f.params.iter().any(|q| q.local == root && q.mode == Mode::Inout);
+    !inout && f.locals.get(root.0 as usize).is_none_or(|l| l.kind != LocalKind::Value || views(l.ty))
 }
 
 /// The places child `c` writes, each once to `f`: of a statement

@@ -8,6 +8,7 @@
 
 use crate::alias::{self, Table};
 use crate::ir::{Expr, ExprKind, LocalId, Place};
+use crate::walk::{Child, Part, Role, block_children, expr_children, place_children, stmt_children};
 
 /// A place without its indices: the local and the steps from it, outermost
 /// last. Its root is no alias of the table it was made with.
@@ -75,4 +76,28 @@ fn push_steps(p: &Place, out: &mut Vec<Step>) {
 /// one a prefix of the other, or apart only by indices.
 pub fn disjoint(a: &Path, b: &Path) -> bool {
     a.root != b.root || a.steps.iter().zip(&b.steps).any(|s| matches!(s, (Step::Field(x), Step::Field(y)) if x != y))
+}
+
+/// The places child `c` reads, given to `f` (V-30, V-13): of each
+/// outermost place in it (a chain of `Local`, `Field` and `Index` not the
+/// base of another), its path, and those in its indices; of a place, those
+/// in its indices. A block is looked into, its statements too.
+pub fn reads(t: &Table, c: Child<'_>, f: &mut dyn FnMut(Path)) {
+    match c {
+        Child::Expr(x, ..) => read(t, x, false, f),
+        Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
+            Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, f)),
+            Part::Value(v, _) => read(t, v, false, f),
+        }),
+        Child::Place(p, role) => place_children(p, role, &mut |c| reads(t, c, f)),
+    }
+}
+
+/// [`reads`] of `e`, the base of a place read when `base`.
+fn read(t: &Table, e: &Expr, base: bool, f: &mut dyn FnMut(Path)) {
+    let place = base || Path::of_expr(t, e).map(&mut *f).is_some();
+    expr_children(e, &mut |c| match c {
+        Child::Expr(x, _, role) => read(t, x, place && role == Role::Base, f),
+        c => reads(t, c, f),
+    });
 }
