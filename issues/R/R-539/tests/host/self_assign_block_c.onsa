@@ -1,0 +1,163 @@
+// onsa.toml
+// [package]
+// name = "self_assign_block_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "x50084_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5"]
+//
+// [[test.host]]
+// name = "c: self_assign_block_c"
+// target = "host"
+// fn = "self_assign_block_c.c0"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 599870 },
+// ]
+
+pub struct In {
+  v: [U32; 3],
+  n: U32,
+}
+
+pub struct Gr {
+  rows: [[U32; 3]; 3],
+  t: [In; 3],
+  k: U32,
+}
+
+fn mkg() -> Gr {
+  Gr { rows: [[1, 2, 3], [4, 5, 6], [7, 8, 9]], t: [In { v: [10, 11, 12], n: 13 }, In { v: [14, 15, 16], n: 17 }, In { v: [18, 19, 20], n: 21 }], k: 2 }
+}
+
+fn mki(d: U32) -> In {
+  In { v: [d, d + 1, d + 2], n: d + 3 }
+}
+
+fn mkrow(d: U32) -> [U32; 3] {
+  [d, d + 5, d + 7]
+}
+
+fn fill_s(inout s: Span[U32], v: U32) -> U32 {
+  s.fill!(v)
+  v
+}
+
+fn put3(inout cs: [Span[U32]; 3], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[2].fill!(v + 2)
+  v
+}
+
+fn newh() -> [[[U32; 3]; 3]; 3] {
+  [[[100, 101, 102], [103, 104, 105], [106, 107, 108]], [[109, 110, 111], [112, 113, 114], [115, 116, 117]], [[118, 119, 120], [121, 122, 123], [124, 125, 126]]]
+}
+
+fn tk(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d
+}
+
+fn ix(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d % 3
+}
+
+fn bad(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d + 3
+}
+
+fn nx(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn setk(inout k: U32, d: U32) -> U32 {
+  k = d
+  d % 3
+}
+
+fn bump_row(inout r: [U32; 3], d: U32) -> U32 {
+  r[0] = r[0] + d
+  d
+}
+
+fn bump_in(inout i: In, d: U32) -> U32 {
+  i.n = i.n + d
+  i.v[1] = i.v[1] + d
+  d
+}
+
+fn setg(inout g: Gr, d: U32) -> U32 {
+  g.k = d
+  g.rows[1][1] = d + 40
+  d % 3
+}
+
+fn setn(inout n: U32, d: U32) -> U32 {
+  n = d
+  d % 3
+}
+
+fn rowv(r: [U32; 3], d: U32) -> U32 {
+  (r[0] % 1000) + (r[1] % 1000) * 10 + (r[2] % 1000) * 100 + d
+}
+
+fn inv(i: In, d: U32) -> U32 {
+  rowv(i.v, i.n) + d
+}
+
+fn dig(log: U32, k: U32, j: U32, g: Gr, xs: [U32; 4], ps: [In; 3], h: [[[U32; 3]; 3]; 3]) -> U32 {
+  var f: U32 = 7
+  f = (f * 131 + log) % 1000003
+  f = (f * 131 + k) % 1000003
+  f = (f * 131 + j) % 1000003
+  f = (f * 131 + g.k) % 1000003
+  for i in 0 ..< 4 {
+    f = (f * 131 + xs[i]) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for l in 0 ..< 3 {
+      f = (f * 131 + g.rows[i][l]) % 1000003
+      f = (f * 131 + g.t[i].v[l]) % 1000003
+    }
+    f = (f * 131 + g.t[i].n) % 1000003
+    f = (f * 131 + h[i][0][0] + h[i][1][1] * 3 + h[i][2][2] * 5 + h[0][i][2]) % 1000003
+    f = (f * 131 + ps[i].n + ps[i].v[0] * 3 + ps[i].v[1] * 5 + ps[i].v[2]) % 1000003
+  }
+  f
+}
+
+@export
+pub fn c0() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var j: U32 = 1
+  var g = mkg()
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var ps: [In; 3] = [mki(1), mki(5), mki(9)]
+  var h = newh()
+  xs[ix(inout log, 2)] = bump_in(inout g.t[g.k % 3], 5)
+  k = ({
+    for _ in 0 ..< 2 {
+      g.rows[ix(inout log, 6)][g.rows[1][1] % 3] = (g.rows[1][2] +% g.rows[1][2])
+    }
+    if g.t[k % 3].n < 10 {
+      g.rows[g.rows[1][1] % 3] = [k, 1, k]
+    } else {
+      g.rows[j % 3] = g.rows[0]
+    }
+    k
+  })
+  dig(log, k, j, g, xs, ps, h)
+}

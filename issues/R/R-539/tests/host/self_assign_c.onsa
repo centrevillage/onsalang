@@ -1,0 +1,38 @@
+// onsa.toml
+// [package]
+// name = "self_assign_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "sa_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+//
+// [[test.host]]
+// name = "c: an arm that is the place assigned"
+// target = "host"
+// fn = "self_assign_c.pick"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 12 },
+//   { call = "fn", args = { c = false }, status = 0, result = 34 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+@export
+pub fn pick(c: Bool) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p = if c { P { a: 1, b: 2 } } else { p }
+  p.a * 10 + p.b
+}
