@@ -76,6 +76,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         moves: Vec::new(),
         facts: Default::default(),
         writes: Default::default(),
+        next_stops: Vec::new(),
     }
 }
 
@@ -490,6 +491,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             moves: Vec::new(),
             facts: Default::default(),
             writes: Default::default(),
+            next_stops: Vec::new(),
         };
         let c = emit_fn(&m);
         assert!(c.contains(fits), "{from:?}: {c}");

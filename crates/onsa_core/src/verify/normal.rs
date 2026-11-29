@@ -235,7 +235,7 @@ impl<'a> V<'a> {
             }
             let meets = |w: &Option<Path>| match w {
                 Some(w) if seen.since(m, w.root) => false,
-                w => reads.iter().any(|r| r.as_ref().zip(w.as_ref()).is_none_or(|(r, w)| !disjoint(r, w))),
+                w => reads.iter().any(|r| paths::meets(r.as_ref(), w.as_ref())),
             };
             if inner || writes.iter().any(meets) {
                 let msg = "the value of an assignment writes a place an index of its place reads".to_string();

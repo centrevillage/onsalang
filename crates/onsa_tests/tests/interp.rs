@@ -2,7 +2,6 @@
 //! through `inout`, `const` evaluation through function calls, and flows run
 //! through their generated API.
 
-use onsa_core::verify::Broken;
 use onsa_diag::SourceMap;
 use onsa_interp::{Interp, Value};
 use onsa_tests::normalized::Compared;
@@ -294,7 +293,7 @@ fn compare_normalized(path: &str, src: &str) -> usize {
     let name = path.rsplit('/').next().expect("a file name");
     let input = onsa_driver::PackageInput::single_file(name, src);
     match onsa_diag::stack::run(|| onsa_tests::normalized::compare(path, input, false)) {
-        Ok(Compared::Ran(n)) => n,
+        Ok(Compared::Ran(n, _)) => n,
         Ok(found) => panic!("{path}: {found:?}"),
         Err(e) => panic!("{e}"),
     }
@@ -315,7 +314,7 @@ fn compare_cases(
     for c in cases.iter().filter(|c| pick(c)) {
         let input = c.setup.as_ref().expect("read").input.clone();
         match onsa_diag::stack::run(|| onsa_tests::normalized::compare(&c.path, input, false)) {
-            Ok(Compared::Ran(n)) => (compared, tests) = (compared + 1, tests + n),
+            Ok(Compared::Ran(n, _)) => (compared, tests) = (compared + 1, tests + n),
             Ok(Compared::Checked) => checked += 1,
             Ok(found) => failures.push(format!("{}: {found:?}", c.path)),
             Err(e) => failures.push(e),
@@ -350,53 +349,41 @@ fn heavy_the_normalization_keeps_the_records_of_every_case() {
     eprintln!("compared {compared} cases, {tests} tests; {checked} cases report a diagnostic at the check");
 }
 
-/// The first error of the normal form of the Core of `input` lowered by
-/// the normalization of the default, if any (`normal_errors`, W8-03 C2).
-fn first_normal_error(path: &str, input: onsa_driver::PackageInput) -> Result<Option<Broken>, String> {
-    let mut loaded = onsa_driver::Loaded::from_input(input).map_err(|e| format!("{path}: {e}"))?;
-    let analyzed =
-        onsa_driver::analyze_loaded(&mut loaded).map_err(|e| format!("{path}: {}", e.render(&loaded.sources)))?;
-    if !analyzed.diagnostics.is_empty() {
-        return Ok(None);
-    }
-    match onsa_driver::lower_core(&analyzed) {
-        Ok(m) => Ok(onsa_core::verify::normal_errors(&m).into_iter().next()),
-        Err(onsa_driver::LowerError::Diagnostics(_)) => Ok(None),
-        Err(e) => Err(format!("{path}: {}", e.render(&loaded.sources))),
-    }
-}
-
-/// The cases `pick` selects of `cases` through the new normalization (C3a0:
-/// its entry runs the normalization of the default, its Core verified in
-/// the normal form): a case whose Core is broken there is one whose Core of
-/// the default has an error of the normal form, the same first; any other
-/// runs its tests to the records of the Core not normalized, and its Core
-/// of the default has no such error. The cases compared and broken, and
-/// the broken by rule, tree and what the message names.
-fn compare_next(cases: &[onsa_tests::case::Case], pick: impl Fn(&onsa_tests::case::Case) -> bool) -> (usize, usize) {
-    let (mut compared, mut broken, mut by, mut failures) = (0, 0, std::collections::BTreeMap::new(), Vec::new());
+/// The cases `pick` selects of `cases` through the new normalization
+/// (W8-03 C3a1a): no Core of it is broken in the normal form (a function it
+/// stops on is normalized as by default and verified as lowered), and each
+/// case runs its tests to the records of the Core not normalized. Counted
+/// by function, once by name, of the std or of the cases: those written and
+/// those stopped on, by the kind of the stop; of each, how many break the
+/// normal form in the Core lowered without the stage (of those written,
+/// what the forms, the blocks flattened and R1 mended). The cases compared.
+fn compare_next(cases: &[onsa_tests::case::Case], pick: impl Fn(&onsa_tests::case::Case) -> bool) -> usize {
+    let (mut compared, mut fns, mut failures) = (0, std::collections::BTreeMap::new(), Vec::new());
     for c in cases.iter().filter(|c| pick(c)) {
         let input = c.setup.as_ref().expect("read").input.clone();
-        let found = onsa_diag::stack::run(|| {
-            let first = first_normal_error(&c.path, input.clone())?;
-            onsa_tests::normalized::compare(&c.path, input, true).map(|r| (r, first))
-        });
-        match found {
-            Ok((Compared::Ran(_), None)) => compared += 1,
-            Ok((Compared::Checked, _)) => {}
-            Ok((Compared::Broken(e), Some(b))) if b.error == e => {
-                broken += 1;
-                *by.entry((e.rule.to_string(), b.unit, b.rhs, e.message.split(" in ").next().map(str::to_string)))
-                    .or_insert(0) += 1;
+        match onsa_diag::stack::run(|| onsa_tests::normalized::compare(&c.path, input, true)) {
+            Ok(Compared::Ran(_, found)) => {
+                compared += 1;
+                found.into_iter().for_each(|f| _ = fns.entry(f.name.clone()).or_insert(f));
             }
-            Ok((r, first)) => failures.push(format!("{}: {r:?}, of the default {first:?}", c.path)),
+            Ok(Compared::Checked) => {}
+            Ok(found) => failures.push(format!("{}: {found:?}", c.path)),
             Err(e) => failures.push(e),
         }
     }
     assert!(failures.is_empty(), "{} cases differ:\n{}", failures.len(), failures.join("\n"));
     assert!(compared > 0, "no case compared");
-    eprintln!("compared {compared} cases, broken {broken}: {by:?}");
-    (compared, broken)
+    let mut by = std::collections::BTreeMap::new();
+    for f in fns.values() {
+        let kind = f.stop.map_or("written".to_string(), |s| format!("{s:?}"));
+        let n: &mut (usize, usize) = by.entry((if f.std { "std" } else { "cases" }, kind)).or_default();
+        *n = (n.0 + 1, n.1 + usize::from(f.raw));
+    }
+    eprintln!(
+        "compared {compared} cases; (functions, of them broken lowered without the stage) by place and kind: {by:#?}"
+    );
+    assert!(by.keys().any(|(_, kind)| kind == "written"), "no function written");
+    compared
 }
 
 /// The nets above through the new normalization (W8-03 C3, [`compare_next`]):

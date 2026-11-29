@@ -351,6 +351,11 @@ pub struct Module {
     /// parameter: made before the normalization, which reads it as V-21 does
     /// (R-538, V-29).
     pub writes: crate::writes::Writes,
+    /// The functions the new normalization stopped on, each normalized as
+    /// by default and verified as lowered (W8-03 C3, `lower::finish`): of
+    /// the nets that count them. No other stage reads it.
+    #[doc(hidden)]
+    pub next_stops: Vec<(FnId, crate::order::Stop)>,
 }
 
 /// Why an aggregate is copied (§12.7).

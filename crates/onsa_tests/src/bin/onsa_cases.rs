@@ -27,8 +27,8 @@
 //! onsa_cases --fix-loop-gate [ROOT]  the gate item fix-loop (`onsa_tests::fix_loop::gate`)
 //! onsa_cases --fmt FILE      what `onsa fmt FILE` would write, on the standard output; the file is
 //!                            not written (tools/fmt_props.py, X-1 U12)
-//! onsa_cases --phases [--lower] [--rounds N] PATH...  the time of each phase of the compiler on
-//!                            each input (X-20, `onsa_tests::phases`)
+//! onsa_cases --phases [--lower [--next]] [--rounds N] PATH...  the time of each phase of the
+//!                            compiler on each input (X-20, `onsa_tests::phases`)
 //! onsa_cases --serve         the commands of the gate's tools on the texts of the standard input,
 //!                            one request after another (tools/batch.py; `onsa_tests::serve`)
 //! onsa_cases --test-items [ROOT]  where the test modules of crates/*/src are, as the scan of the
@@ -174,7 +174,7 @@ const FORMS: &[(&str, usize, usize, &str)] = &[
     ("--fix-loop", 1, MANY, "[--json] [--branches] [--pick first|last] [--steps N] [--states N] [--diverge N] FILE..."),
     ("--fix-loop-gate", 0, 1, "[ROOT]"),
     ("--fmt", 1, 1, "FILE"),
-    ("--phases", 1, MANY, "[--lower] [--rounds N] PATH..."),
+    ("--phases", 1, MANY, "[--lower [--next]] [--rounds N] PATH..."),
     ("--serve", 0, 0, ""),
     ("--test-items", 0, 1, "[ROOT]"),
 ];
@@ -415,11 +415,12 @@ fn fix_loop_args(args: &[String]) -> Result<(onsa_tests::fix_loop::Options, bool
 }
 
 fn phases(args: &[String]) -> ExitCode {
-    let (mut lower, mut rounds, mut paths) = (false, 3, Vec::new());
+    let (mut lower, mut next, mut rounds, mut paths) = (false, false, 3, Vec::new());
     let mut args = args.iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--lower" => lower = true,
+            "--next" => next = true,
             "--rounds" => match args.next().and_then(|n| n.parse().ok()) {
                 Some(n) => rounds = n,
                 None => return usage("--rounds needs a number"),
@@ -433,7 +434,7 @@ fn phases(args: &[String]) -> ExitCode {
     }
     for p in paths {
         let measured = onsa_driver::read_input(Some(std::path::Path::new(p)))
-            .and_then(|input| onsa_tests::phases::measure(&input, lower, rounds));
+            .and_then(|input| onsa_tests::phases::measure(&input, (lower, next), rounds));
         match measured {
             Ok((outcome, times)) => println!("{}", onsa_tests::phases::json(p, outcome, &times)),
             Err(e) => println!("{}", serde_json::json!({"path": p, "error": e})),

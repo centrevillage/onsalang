@@ -161,7 +161,7 @@ pub struct Seen {
 }
 
 /// Where a part began in a [`Seen`]: the places written and the locals declared before it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SeenMark {
     pub writes: usize,
     decls: usize,
@@ -176,6 +176,11 @@ impl Seen {
     /// A part begins: what is written and declared is kept until the last ends.
     pub fn begin(&mut self) -> SeenMark {
         self.users += 1;
+        self.mark()
+    }
+
+    /// Where the walk is: what is written and declared after it is since it.
+    pub fn mark(&self) -> SeenMark {
         SeenMark { writes: self.log.len(), decls: self.decls.len() }
     }
 
@@ -215,7 +220,12 @@ impl Seen {
     /// Whether a place written since `m`, before `end`, is seen out of the
     /// part: one not known, or not of a local it declares.
     pub fn outside(&self, m: SeenMark, end: usize) -> bool {
-        self.writes(m, end).iter().any(|w| w.as_ref().is_none_or(|w| !self.since(m, w.root)))
+        self.seen_out(m, end).next().is_some()
+    }
+
+    /// The places written since `m`, before `end`, seen out of the part ([`Seen::outside`]).
+    pub fn seen_out(&self, m: SeenMark, end: usize) -> impl Iterator<Item = &Option<Path>> {
+        self.writes(m, end).iter().filter(move |w| w.as_ref().is_none_or(|w| !self.since(m, w.root)))
     }
 
     /// Whether `l` is declared since `m`.

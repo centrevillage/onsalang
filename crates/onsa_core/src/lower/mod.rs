@@ -331,14 +331,21 @@ fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailur
     if !opts.skip_normalize {
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
-        let (parts, w) = (crate::ir::Parts { tys: &module.tys, types: &module.types }, &module.writes);
-        for f in module.fns.iter_mut() {
-            if next {
-                let stop = |(span, message)| LowerFailure::Internal { span, message };
-                crate::order::normalize(parts, w, f).map_err(stop)?;
-            } else {
-                crate::normalize::normalize(parts, w, f);
+        for i in 0..module.fns.len() {
+            let f = &module.fns[i];
+            // A function the new normalization stops on is normalized as by
+            // default, and kept to be verified as lowered (until C3b).
+            match f.body.as_ref().filter(|_| next).map(|_| crate::order::normalize(&module, f)) {
+                Some(Ok((body, locals))) => {
+                    module.fns[i].body = body;
+                    module.fns[i].locals.extend(locals);
+                    continue;
+                }
+                Some(Err(stop)) => module.next_stops.push((FnId(i as u32), stop)),
+                None => {}
             }
+            let parts = crate::ir::Parts { tys: &module.tys, types: &module.types };
+            crate::normalize::normalize(parts, &module.writes, &mut module.fns[i]);
         }
     }
     // After the fold, which may drop a loop that never runs with its `let`s.

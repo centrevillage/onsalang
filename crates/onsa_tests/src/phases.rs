@@ -1,6 +1,7 @@
 //! `onsa_cases --phases`: the time of each phase of the compiler
 //! (`onsa_diag::timing`) on an input, as `onsa check` checks it and, with
 //! `--lower`, lowered to Core and verified when the check reports nothing
+//! (with `--next` too, by the new normalization, W8-03 C3)
 //! (X-20; the script is `issues/X/X-20/measure_stages.py`).
 //! A process parses std once, in its first check (X-20 E (i)): the rounds after the first do not hold that parse.
 
@@ -23,14 +24,14 @@ pub enum Outcome {
 
 /// The least time of each phase and of the whole over `rounds` runs (each
 /// on a fresh load of `input`).
-pub fn measure(input: &PackageInput, lower: bool, rounds: u32) -> Result<(Outcome, Times), String> {
+pub fn measure(input: &PackageInput, (lower, next): (bool, bool), rounds: u32) -> Result<(Outcome, Times), String> {
     let mut best: Option<(Outcome, Times)> = None;
     for _ in 0..rounds.max(1) {
         let mut loaded = onsa_driver::Loaded::from_input(input.clone())?;
         if !loaded.manifest_diagnostics().is_empty() {
             return Ok((Outcome::Manifest, Times::default()));
         }
-        let (outcome, times) = onsa_diag::stack::run(|| timing::record(|| run(&mut loaded, lower)));
+        let (outcome, times) = onsa_diag::stack::run(|| timing::record(|| run(&mut loaded, lower, next)));
         best = Some(match best {
             None => (outcome, times),
             Some((o, b)) => (o, least(b, times)),
@@ -39,12 +40,15 @@ pub fn measure(input: &PackageInput, lower: bool, rounds: u32) -> Result<(Outcom
     best.ok_or_else(|| "no round".to_string())
 }
 
-fn run(loaded: &mut onsa_driver::Loaded, lower: bool) -> Outcome {
+fn run(loaded: &mut onsa_driver::Loaded, lower: bool, next: bool) -> Outcome {
     let Ok(analyzed) = onsa_driver::analyze_loaded(loaded) else { return Outcome::Internal };
     match (analyzed.diagnostics.is_empty(), lower) {
         (false, _) => Outcome::Diagnostics,
         (true, false) => Outcome::Clean,
-        (true, true) => match onsa_driver::lower_core(&analyzed) {
+        (true, true) => match onsa_driver::lower_core_with(
+            &analyzed,
+            &onsa_core::LowerOptions { next_normalize: next, ..Default::default() },
+        ) {
             Ok(_) => Outcome::Lowered,
             Err(onsa_driver::LowerError::Diagnostics(_)) => Outcome::LowerDiagnostics,
             Err(onsa_driver::LowerError::Internal(_)) => Outcome::Internal,
@@ -83,7 +87,7 @@ mod tests {
         let src = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  let y = x + 0.5 * prev~(^y)\n  y\n}\n\n\
                    fn twice(x: I32) -> I32 {\n  x * 2\n}\n\ntest \"t\" {\n  assert twice(2) == 4\n}\n";
         let input = PackageInput::single_file("m.onsa", src);
-        let (outcome, t) = measure(&input, true, 2).unwrap();
+        let (outcome, t) = measure(&input, (true, false), 2).unwrap();
         assert_eq!(outcome, Outcome::Lowered);
         let missed: Vec<&str> =
             t.phases.iter().filter(|p| p.2 == 0 && p.0 != Phase::Base).map(|p| p.0.name()).collect();

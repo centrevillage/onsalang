@@ -331,7 +331,7 @@ pub fn shape(e: &Expr) -> Shape {
 /// it open; clang and gcc evaluate a struct in the order its fields are
 /// declared). A node of effects in that tree before such a call is V-10
 /// (`normal.rs`), as the call would be evaluated first.
-fn made_apart(x: &Expr, tys: &Types) -> bool {
+pub fn made_apart(x: &Expr, tys: &Types) -> bool {
     tys.is_aggregate(x.ty) && matches!(x.kind, ExprKind::Call { .. })
 }
 

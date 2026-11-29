@@ -1,32 +1,231 @@
 //! The new normalization of the order (W8-03 C3), behind the hidden mark
 //! `LowerOptions::next_normalize`: [`normalize`] is its entry, and its
-//! output is verified in the normal form (`Form::Normal`). Until it is
-//! written (C3a1), the entry runs the normalization of `normalize.rs`, so
-//! that the doors and the nets that compare it are tried first.
+//! output is verified in the normal form (`Form::Normal`).
+//!
+//! One walk of each function, recursive on its structure. Each child is
+//! walked, and two summaries of it decide whether an earlier child of its
+//! node is to be taken before it (`node.rs`, one rule): what it put out,
+//! the statements since a mark, and what is left of it in the tree. They
+//! read the predicates and the tables of the verifier (`walk::stand`,
+//! `effects`, `paths`, `writes::Seen` and `known`, D-15). What a tree may
+//! not hold goes out (R1, `tree.rs`): a block is flattened, and a form of
+//! statements or a node that writes at a position of a tree goes to a
+//! `let __t` before.
+//!
+//! It does not yet take an earlier child (C3a1b), walk a place with an
+//! index (C3a2), nor put out statements in the right operand of a `Logic`
+//! or the condition of a `while` (C3b): where one of those is needed, it
+//! stops on the function ([`Stop`]), which `lower::finish` normalizes as
+//! by default.
 
-use onsa_diag::Span;
+mod node;
+mod tree;
 
-use crate::ir::{FnDef, Parts};
-use crate::writes::Writes;
+use crate::alias::{self, Table};
+use crate::effects::{self, Own};
+use crate::ir::{Block, CTy, ExprKind, FnDef, Lit, Local, LocalId, Module, Place, Stmt, StmtKind};
+use crate::paths::{self, Path};
+use crate::walk::{Of, Role, Shape, shape, stand, stmt_children, stmt_children_mut};
+use crate::writes::{Seen, known};
+#[cfg(test)]
+pub(crate) use node::Pending;
+pub(crate) use node::{Head, Mark, Rest};
 
-/// Why the normalization stops on a function it does not yet rewrite: an
-/// internal error of its [`Stop::message`], which the nets count apart
-/// (C3; the list goes when it is empty for good, C3b).
+/// Why the normalization stops on a function it does not yet rewrite (C3;
+/// the list goes when it is empty for good, C3b).
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {}
-
-impl Stop {
-    pub const ALL: &'static [Stop] = &[];
-
-    pub fn message(self) -> &'static str {
-        match self {}
-    }
+pub enum Stop {
+    /// An earlier child is to be taken, by the term (C3a1b).
+    Take(Term),
+    /// The place of an assignment or of an `Alias` has a step `Index` (C3a2).
+    Indexed,
+    /// The right operand of a `Logic` puts statements out (C3b, R4).
+    Logic,
+    /// The condition of a `while` puts statements out (C3b).
+    Head,
 }
 
-/// Put `f` in the normal form of the order, by the table `w` of what a
-/// call writes; `Err`, where and why it stops (an internal error).
-pub fn normalize(parts: Parts<'_>, w: &Writes, f: &mut FnDef) -> Result<(), (Span, String)> {
-    crate::normalize::normalize(parts, w, f);
-    Ok(())
+/// The term of the rule that takes an earlier child (memo 2.1 and 2.4).
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Term {
+    /// (w): it writes, at a root, and the child put statements out.
+    Writes,
+    /// (a): its effects or an element made apart are left, and what the
+    /// child put out acts, or a later child taken has effects (the closure).
+    Acts,
+    /// (a'): its effects are left, and the child is an element made apart (D2).
+    Apart,
+    /// (b): it reads a place the child's statements write, seen out of them.
+    Reads,
+    /// (c): its effects are left, and so are the child's.
+    Count,
+    /// E1: its effects are left, and the node is itself one of effects.
+    Own,
+    /// (DST): a literal assigned where it is made reads its place (V-13).
+    Dest,
+}
+
+/// The walk of a function.
+pub(crate) struct Walk<'a> {
+    m: &'a Module,
+    f: &'a FnDef,
+    /// The aliases and the views of `f`, as the verifier's.
+    alias: Table,
+    /// The locals made, after those of `f`.
+    locals: Vec<Local>,
+    /// Of the statements put out: the places written and the locals declared.
+    pub(crate) seen: Seen,
+    /// Of the statements put out: the nodes of effects left in their trees
+    /// (an element made apart too), the statements that loop or leave.
+    events: u32,
+    /// The places read by what is left of the trees walked, a range of
+    /// each ([`Rest::reads`]); `None` of one not known (`writes::known`).
+    reads: Vec<Option<Path>>,
+    /// The locals of `f` seen where the walk is, and those that became so,
+    /// undone when a block ends (V-04): of a local seen, a `Let` writes it.
+    visible: Vec<bool>,
+    undo: Vec<LocalId>,
+    /// The statements put out in the block walked.
+    pub(crate) out: Vec<Stmt>,
+    /// A statement left (`return`, `break`, `continue`): what follows is
+    /// not reached up to the end of the block that opens.
+    dead: bool,
+}
+
+type R<T> = Result<T, Stop>;
+
+/// `f` of `m` in the normal form of the order: its body and the locals it
+/// adds, or where it stops. `f` is left as it is.
+#[doc(hidden)]
+pub fn normalize(m: &Module, f: &FnDef) -> R<(Option<Block>, Vec<Local>)> {
+    let (mut w, mut body) = (Walk::new(m, f), f.body.clone());
+    if let Some(b) = &mut body {
+        w.block(b, Role::Dest, true)?;
+    }
+    Ok((body, w.locals))
+}
+
+impl<'a> Walk<'a> {
+    /// The walk of `f` of `m`, at its start: its parameters seen.
+    pub(crate) fn new(m: &'a Module, f: &'a FnDef) -> Walk<'a> {
+        let n = f.locals.len();
+        let alias = alias::with_views(f, &|t| m.facts(t).views);
+        let mut visible = vec![false; n];
+        f.params.iter().for_each(|p| visible[p.local.0 as usize] = true);
+        let (seen, reads, undo, out) = (Seen::new(n), Vec::new(), Vec::new(), Vec::new());
+        Walk { m, f, alias, locals: Vec::new(), seen, events: 0, reads, visible, undo, out, dead: false }
+    }
+
+    /// Block `b`, which opens, its value of `role` stored where it goes when `dest`.
+    fn block(&mut self, b: &mut Block, role: Role, dest: bool) -> R<()> {
+        let (outer, undo) = (std::mem::take(&mut self.out), self.undo.len());
+        self.stmts(std::mem::take(&mut b.stmts))?;
+        if let Some(v) = b.value.as_deref_mut().filter(|_| !self.dead) {
+            let m = self.mark();
+            let rest = self.expr(v, role, dest, false, false)?;
+            self.done(&rest, m);
+        }
+        if self.dead {
+            b.value = None;
+        }
+        b.stmts = std::mem::replace(&mut self.out, outer);
+        self.dead = false;
+        // Past its block a local is no more seen, so a later `Let` of it is a
+        // first; where it was declared is kept in `seen` (B-L3).
+        self.undo.drain(undo..).for_each(|l| self.visible[l.0 as usize] = false);
+        Ok(())
+    }
+
+    /// The statements `list`, those after one that leaves dropped.
+    fn stmts(&mut self, list: Vec<Stmt>) -> R<()> {
+        for s in list {
+            if self.dead {
+                break;
+            }
+            self.stmt(s)?;
+        }
+        Ok(())
+    }
+
+    /// Statement `s`, after the statements it puts out; of an assignment,
+    /// (DST). A block of `()` evaluated for its effects leaves nothing.
+    fn stmt(&mut self, mut s: Stmt) -> R<()> {
+        if let StmtKind::Assign(p, _) | StmtKind::Alias(_, p) = &s.kind
+            && p.indexed()
+        {
+            return Err(Stop::Indexed);
+        }
+        let (m, block) = (self.mark(), matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Block(_))));
+        let mut stands = Vec::new();
+        stmt_children(&s, &mut |c| stands.push(stand(Of::Stmt(&s), &c, false, &self.m.tys)));
+        let mut kids = Vec::new();
+        stmt_children_mut(&mut s, &mut |c| kids.push(c));
+        let rest = self.kids(kids, &stands, Head::default())?;
+        if let StmtKind::Assign(p, e) = &s.kind
+            && !self.dead
+            && shape(e) == Shape::Literal
+        {
+            let to = Path::of_place(&self.alias, p);
+            if self.reads[rest.reads.clone()].iter().any(|r| paths::meets(r.as_ref(), Some(&to))) {
+                return Err(Stop::Take(Term::Dest));
+            }
+        }
+        let unit = block && matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Lit(Lit::Unit)));
+        if self.dead || unit {
+            self.reads.truncate(m.reads);
+        } else {
+            self.put(s, &rest, m);
+        }
+        Ok(())
+    }
+
+    /// Statement `s` put out, `rest` left of its tree since `m`: what it
+    /// does is counted (every statement put out goes through here, B-M1),
+    /// what it writes and declares kept, and its reads let go.
+    fn put(&mut self, s: Stmt, rest: &Rest, m: Mark) {
+        self.events += (effects::stmt(&s) == Own::Effect) as u32;
+        let first = |l: &LocalId, v: &[bool]| v.get(l.0 as usize) == Some(&false);
+        match &s.kind {
+            StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l, &self.visible) => {
+                self.seen.declare(*l);
+                self.visible[l.0 as usize] = true;
+                self.undo.push(*l);
+            }
+            // Of a local seen, a `Let` writes it (a second definition, V-04);
+            // a local made is declared by its one `Let`, and never written.
+            StmtKind::Let(l, _) if (l.0 as usize) < self.visible.len() => self.write(&Place::Local(*l)),
+            StmtKind::Assign(p, _) => self.write(p),
+            _ => {}
+        }
+        self.dead |= matches!(s.kind, StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue);
+        self.done(rest, m);
+        self.out.push(s);
+    }
+
+    /// The tree of a statement or of the value of a block is done, `rest`
+    /// left of it since `m`: its effects are of what is put out (its writes
+    /// are seen already, `Walk::node`).
+    fn done(&mut self, rest: &Rest, m: Mark) {
+        self.events += (rest.eff || rest.own) as u32;
+        self.reads.truncate(m.reads);
+    }
+
+    /// Place `p` written, seen.
+    fn write(&mut self, p: &Place) {
+        let p = self.known(Path::of_place(&self.alias, p));
+        self.seen.write(p);
+    }
+
+    /// `p`, or `None` when it is of no known place in `f` (`writes::known`).
+    fn known(&self, p: Path) -> Option<Path> {
+        known(Some(self.f), self.m, p)
+    }
+
+    /// A new local `__t` of type `ty`.
+    fn temp(&mut self, ty: CTy) -> LocalId {
+        self.locals.push(Local::value("__t", ty));
+        LocalId((self.f.locals.len() + self.locals.len() - 1) as u32)
+    }
 }

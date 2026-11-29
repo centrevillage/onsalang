@@ -1,0 +1,54 @@
+//! The positions of an expression (W8-03 C3, R1): at a root (a statement,
+//! the value of a block) a form of statements and a node that writes stay,
+//! at a position of a tree they go out to a `let __t` before; a block is
+//! flattened at both.
+
+use super::{Mark, R, Rest, Walk};
+use crate::effects::{self, Own};
+use crate::ir::{Expr, ExprKind, Lit, Stmt, StmtKind};
+use crate::walk::Role;
+
+impl Walk<'_> {
+    /// `x`, of `role`, its value stored where it goes when `dest`, the base
+    /// of a place when `base`, at a position of a tree when `tree` (else at
+    /// a root): what is left of it. A form at a position of a tree goes to
+    /// a `let`, so the values of its arms are stored where they go.
+    pub(super) fn expr(&mut self, x: &mut Expr, role: Role, dest: bool, base: bool, tree: bool) -> R<Rest> {
+        let m = self.mark();
+        while let ExprKind::Block(_) = x.kind {
+            if !self.flatten(x)? {
+                return Ok(Rest::default());
+            }
+        }
+        let form = effects::form(x);
+        let rest = self.node(x, role, dest || form && tree, base)?;
+        if tree && !self.dead && (form || effects::own(x, &self.m.tys) == Own::Writes) {
+            self.extract(x, &rest, m);
+            return Ok(Rest::default());
+        }
+        Ok(rest)
+    }
+
+    /// Block `x` flattened (`Scope::Inline`: it closes neither names nor
+    /// lives): its statements put out, and `x` its value. False when it has
+    /// none or leaves, `x` then `()`.
+    fn flatten(&mut self, x: &mut Expr) -> R<bool> {
+        let ExprKind::Block(b) = &mut x.kind else { return Ok(true) };
+        let (stmts, value) = (std::mem::take(&mut b.stmts), b.value.take());
+        x.kind = ExprKind::Lit(Lit::Unit);
+        self.stmts(stmts)?;
+        match value {
+            Some(v) if !self.dead => *x = *v,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// `x` evaluated into a new `__t` before, and replaced by it (R1),
+    /// `rest` left of it since `m`.
+    fn extract(&mut self, x: &mut Expr, rest: &Rest, m: Mark) {
+        let l = self.temp(x.ty);
+        let e = std::mem::replace(x, Expr::new(x.ty, x.span, ExprKind::Local(l)));
+        self.put(Stmt { span: e.span, kind: StmtKind::Let(l, e) }, rest, m);
+    }
+}

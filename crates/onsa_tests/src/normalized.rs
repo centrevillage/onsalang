@@ -5,10 +5,11 @@
 //! values). The interpreter runs the normalized Core, so the comparison of
 //! the interpreter with C does not see an error of the normalization.
 
+use std::collections::HashSet;
 use std::path::Path;
 
-use onsa_core::Rule;
 use onsa_core::order::Stop;
+use onsa_core::{Module, Rule};
 use onsa_diag::SourceMap;
 use onsa_driver::{InternalError, Loaded, LowerError, Origin, PackageInput, TestRun};
 
@@ -61,13 +62,24 @@ pub const SAMPLED: &[&str] = &[
 pub enum Compared {
     /// The check reports a diagnostic: no test runs (the case runner compares its markers).
     Checked,
-    /// The tests compared, of the same records.
-    Ran(usize),
-    /// The new normalization stops (the message of an `onsa_core::order::Stop`).
-    Stopped(String),
+    /// The tests compared, of the same records; through the new
+    /// normalization, its functions with a body.
+    Ran(usize, Vec<Normalized>),
     /// The new normalization made a Core the verifier rejects in the
     /// normal form (V-09, V-10, V-30, V-13): its error.
     Broken(onsa_core::VerifyError),
+}
+
+/// A function of a Core of the new normalization (W8-03 C3): its name,
+/// whether it is of the std, where the normalization stopped on it (then
+/// normalized as by default), and whether the Core lowered without the
+/// stage breaks the normal form in it (`normal_errors`).
+#[derive(Debug, Clone)]
+pub struct Normalized {
+    pub name: String,
+    pub std: bool,
+    pub stop: Option<Stop>,
+    pub raw: bool,
 }
 
 /// Compare the tests of `input` (of `path`), normalized (by the new
@@ -88,25 +100,26 @@ pub fn compare(path: &str, input: PackageInput, next: bool) -> Result<Compared, 
         let entered = times.phases.iter().find(|p| p.0 == onsa_diag::timing::Phase::Normalize).map_or(0, |p| p.2);
         let module = match module {
             Ok(m) => m,
-            Err(LowerError::Diagnostics(d)) => return Ok(Ok((vec![onsa_diag::to_text(sources, &d)], None))),
-            Err(LowerError::Internal(e)) if next && !skip_normalize => return stopped(path, &e, sources).map(Err),
+            Err(LowerError::Diagnostics(d)) => return Ok(Ok((vec![onsa_diag::to_text(sources, &d)], None, None))),
+            Err(LowerError::Internal(e)) if next && !skip_normalize => return broken(path, &e, sources).map(Err),
             Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
         };
         let report = match onsa_driver::run_tests(sources, &module, &onsa_driver::TestOptions::default()) {
             Ok(TestRun::Ran(r)) => r,
-            Ok(TestRun::Unsupported(d)) => return Ok(Ok((vec![onsa_diag::to_text(sources, &d)], Some(entered)))),
+            Ok(TestRun::Unsupported(d)) => return Ok(Ok((vec![onsa_diag::to_text(sources, &d)], Some(entered), None))),
             Ok(TestRun::NoMatch) => return Err(format!("{path}: no test selected without `--filter`")),
             Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
         };
         let records = report.tests.iter().map(|t| format!("{} {:?}", t.full_name(), t.failure)).collect();
-        Ok(Ok((records, Some(entered))))
+        Ok(Ok((records, Some(entered), Some(module))))
     };
-    // Each run: its records and the times the stage ran, or what the new normalization found.
-    let (normal, entered) = match run(false)? {
+    // Each run: its records, the times the stage ran and the Core whose
+    // tests ran, or what the new normalization found.
+    let (normal, entered, ours) = match run(false)? {
         Ok(records) => records,
         Err(found) => return Ok(found),
     };
-    let (before, skipped) = run(true)?.map_err(|found| format!("{path}: without the stage, {found:?}"))?;
+    let (before, skipped, raw) = run(true)?.map_err(|found| format!("{path}: without the stage, {found:?}"))?;
     if entered.is_some_and(|n| n != 1) || skipped.is_some_and(|n| n != 0) {
         return Err(format!("{path}: the stage ran {entered:?} and {skipped:?} times (1 and 0 expected)"));
     }
@@ -114,18 +127,33 @@ pub fn compare(path: &str, input: PackageInput, next: bool) -> Result<Compared, 
         let differ: Vec<_> = normal.iter().zip(&before).filter(|(a, b)| a != b).collect();
         return Err(format!("{path}: {} and {} records; (normalized, before) {differ:#?}", normal.len(), before.len()));
     }
-    Ok(Compared::Ran(normal.len()))
+    let fns = ours.zip(raw).filter(|_| next).map_or(Vec::new(), |(ours, raw)| functions(&ours, raw));
+    Ok(Compared::Ran(normal.len(), fns))
 }
 
-/// Of the internal error `e` of the new normalization, what [`compare`]
-/// counts: a stop of the list `order::Stop`, or a Core broken in the
-/// normal form; `Err` any other.
-fn stopped(path: &str, e: &InternalError, sources: &SourceMap) -> Result<Compared, String> {
+/// The functions with a body of `ours`, a Core of the new normalization;
+/// of `raw`, lowered without the stage, those in which its table of
+/// writes made the normal form is broken.
+fn functions(ours: &Module, mut raw: Module) -> Vec<Normalized> {
+    raw.writes = onsa_core::writes::module(&raw);
+    let errors = onsa_core::verify::normal_errors(&raw);
+    let broken: HashSet<_> = errors.iter().map(|b| b.error.fn_name.as_str()).collect();
+    let stop = |i: usize| ours.next_stops.iter().find(|(g, _)| g.0 as usize == i).map(|s| s.1);
+    let fns = ours.fns.iter().enumerate().filter(|(_, f)| f.body.is_some());
+    let one = |(i, f): (usize, &onsa_core::FnDef)| Normalized {
+        name: f.name.clone(),
+        std: f.span.file.is_shared(),
+        stop: stop(i),
+        raw: broken.contains(f.name.as_str()),
+    };
+    fns.map(one).collect()
+}
+
+/// Of the internal error `e` of the new normalization, a Core it made
+/// broken in the normal form; `Err` any other.
+fn broken(path: &str, e: &InternalError, sources: &SourceMap) -> Result<Compared, String> {
     let normal = [Rule::V09, Rule::V10, Rule::V30, Rule::V13];
     match &e.origin {
-        Origin::Lowering if Stop::ALL.iter().any(|s| e.message.contains(s.message())) => {
-            Ok(Compared::Stopped(e.message.clone()))
-        }
         Origin::Verify(v) if normal.contains(&v.error.rule) => Ok(Compared::Broken(v.error.clone())),
         _ => Err(format!("{path} (the new normalization): {}", e.render(sources))),
     }

@@ -78,6 +78,12 @@ pub fn disjoint(a: &Path, b: &Path) -> bool {
     a.root != b.root || a.steps.iter().zip(&b.steps).any(|s| matches!(s, (Step::Field(x), Step::Field(y)) if x != y))
 }
 
+/// Whether two places of which `None` is of no known place may share
+/// storage: one of no known place meets all.
+pub fn meets(a: Option<&Path>, b: Option<&Path>) -> bool {
+    a.zip(b).is_none_or(|(a, b)| !disjoint(a, b))
+}
+
 /// The places child `c` reads, given to `f` (V-30, V-13): of each
 /// outermost place in it (a chain of `Local`, `Field` and `Index` not the
 /// base of another), its path, and those in its indices; of a place, those
