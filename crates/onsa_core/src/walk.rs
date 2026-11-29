@@ -253,7 +253,9 @@ pub enum Stand {
 /// block expression), or nowhere (of a statement). The value and the place
 /// of an assignment are one tree (S-1264's P1), so are the two ends of a
 /// `for` (the lowering takes `lo` before `hi`), and a condition is in the
-/// tree of its statement. Of a block and of a place, how it stands is read
+/// tree of its statement. Of the elements of a literal at a destination,
+/// a call of an aggregate is `Own` ([`made_in_place`], D2), the others in
+/// the tree of the literal. Of a block and of a place, how it stands is read
 /// by no one: the parts of a block begin their trees, and a place is in
 /// the tree of its statement. Read on a shared borrow of the parent: the
 /// normalization of C3 reads it at the stage of the summaries, before it
@@ -321,12 +323,16 @@ pub fn shape(e: &Expr) -> Shape {
     }
 }
 
-/// Of an element of a literal at a destination, whether it is made where it
-/// goes, apart from the other elements, so that its tree is its own: of an
-/// aggregate type. D2 (which the user decides in the design of C3) changes
-/// this; by some readings of it, `normal.rs` checks the order of the elements too.
+/// Of an element of a literal at a destination, whether it is made apart
+/// from the other elements, so that its tree is its own: a call of an
+/// aggregate type (D2), which the C backend puts in a statement before the
+/// initializer, in the order written. The other elements are of the tree
+/// of the literal: the order of an initializer is not relied on (C leaves
+/// it open; clang and gcc evaluate a struct in the order its fields are
+/// declared). A node of effects in that tree before such a call is V-10
+/// (`normal.rs`), as the call would be evaluated first.
 fn made_in_place(x: &Expr, tys: &Types) -> bool {
-    tys.is_aggregate(x.ty)
+    tys.is_aggregate(x.ty) && matches!(x.kind, ExprKind::Call { .. })
 }
 
 /// The places an `inout` argument `e` writes, given to `f`, each an

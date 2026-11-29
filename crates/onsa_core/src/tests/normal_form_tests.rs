@@ -127,14 +127,14 @@ fn a_form_or_a_write_is_at_a_statement_only() {
     );
     let w = fun("a: U32", "U32", "  var n = a\n  while bump(inout n) < a {\n    n = 1\n  }\n  n");
     rejected(&w, Rule::V09, "the condition of a `while`", false, "bump");
-    // At an index, an end of a `for` and an element made where it goes.
+    // At an index, an end of a `for` and an element of a literal (not made apart, D2).
     let ix = fun("x: U32", "U32", "  var k = x\n  var xs = [0, 0, 0]\n  xs[bump(inout k) % 3] = 1\n  xs[0]");
     rejected(&ix, Rule::V09, "an assignment", false, "bump");
     let end =
         fun("c: Bool", "U32", "  var s = 0\n  for i in 0 ..< (if c { 1 } else { 2 }) {\n    s = s +% i\n  }\n  s");
     rejected(&end, Rule::V09, "the ends of a `for`", false, "if");
     let el = fun("c: Bool", "U32", "  let t = (if c { mkp(1) } else { mkp(2) }, 3)\n  t.1");
-    rejected(&el, Rule::V09, "an element made where it goes", false, "if");
+    rejected(&el, Rule::V09, "a `let`", false, "if");
 }
 
 /// V-09 and V-10 are not of the initializer of a `const`.
@@ -164,12 +164,8 @@ fn a_tree_has_one_node_of_effects() {
     passes(&fun(ps, "Bool", "  c && xs[i] > 0"));
     passes(&fun(ps, "U32", "  var s = 0\n  for k in one(a) ..< j {\n    s = s +% k\n  }\n  s"));
     passes(&fun(ps, "U32", "  var ys = xs\n  ys[a % 3] = 1\n  ys[0] +% a"));
-    // The elements of an aggregate type of a literal at a destination are trees of their own (D2 now).
-    passes(&fun(
-        "ps: [P; 3], xs: [U32; 3], i: U32, j: U32",
-        "U32",
-        "  let t = (mkp(i), mkp(j))\n  let u = (ps[i], xs[j])\n  t.0.a +% u.1",
-    ));
+    // The calls of an aggregate type in a literal at a destination are trees of their own (D2).
+    passes(&fun("ps: [P; 3], xs: [U32; 3], i: U32, j: U32", "U32", "  let t = (mkp(i), mkp(j))\n  t.0.a"));
     let r = rejected(&fun(ps, "U32", "  let t = xs[i] ^ xs[j]\n  t"), Rule::V10, "a `let`", false, "xs[j]");
     assert!(r[0].error.message.contains("the first at"), "{r:#?}");
     rejected(&fun(ps, "U32", "  var ys = xs\n  ys[i] = a / z\n  ys[0]"), Rule::V10, "an assignment", false, "ys[i]");
@@ -187,8 +183,45 @@ fn a_tree_has_one_node_of_effects() {
     rejected(&fun("ps: [P; 3], i: U32", "U32", "  first(ps[i], 1)"), Rule::V10, "the value of a block", false, "first");
     let arm = fun(ps, "U32", "  var ys = xs\n  ys[i] = if c { first(p, a) } else { 2 }\n  ys[0]");
     rejected(&arm, Rule::V10, "an assignment", false, "ys[i]");
-    // The two scalar elements of a literal at a destination are one tree (D2 now).
+    // The two scalar elements of a literal at a destination are one tree (D2).
     rejected(&fun(ps, "U32", "  let t = (one(a), one(z))\n  t.0"), Rule::V10, "a `let`", false, "one(z)");
+}
+
+/// D2: of the elements of a literal at a destination, a call of an
+/// aggregate is made apart, before the literal, and comes after no node of
+/// effects of the literal's tree (V-10); the other elements, of an
+/// aggregate type too, are of that tree (C2/b's high-1 and middle-1).
+#[test]
+fn an_element_made_apart_comes_after_no_effect_of_its_tree() {
+    let q = "pub struct Q {\n  p: P,\n  n: U32,\n}\npub struct W {\n  m: U32,\n  ps: [P; 3],\n}\n";
+    let ps = "ps: [P; 3], xs: [U32; 3], i: U32, j: U32, a: U32, z: U32";
+    let f = |body: &str| format!("{q}{}", fun(ps, "U32", body));
+    passes(&f("  let t = (mkp(a), xs[j])\n  t.1"));
+    passes(&f("  let t = (mkp(a), mkp(z))\n  t.1.a"));
+    let apart = |body: &str| {
+        let e = rejected(&f(body), Rule::V10, "a `let`", false, "mkp(a)");
+        assert!(e[0].error.message.contains("made apart"), "{e:#?}");
+    };
+    apart("  let t = (xs[j], mkp(a))\n  t.0");
+    apart("  let t = ((xs[j], 1), mkp(a))\n  t.1.a");
+    apart("  let t = (ps[i], mkp(a), ps[j])\n  t.1.a");
+    for (body, at) in [
+        ("  let t = (ps[i], xs[j])\n  t.1", "xs[j]"),
+        ("  let t = (ps[i], one(a))\n  t.1", "one(a)"),
+        ("  let t = (P { a: xs[j], b: 1 }, 7 / z)\n  t.1", "7 / z"),
+        ("  let t = Q {\n    n: 5 / z,\n    p: ps[i],\n  }\n  t.n", "ps[i]"),
+        ("  let t = Q {\n    n: 5 / z,\n    p: P { a: 1, b: xs[j] },\n  }\n  t.n", "xs[j]"),
+        ("  let t = Q {\n    n: xs[j],\n    p: ps[i],\n  }\n  t.n", "ps[i]"),
+        ("  let w = W {\n    m: 8 / z,\n    ps: [ps[i], ps[j], ps[0]],\n  }\n  w.m", "ps[i]"),
+    ] {
+        rejected(&f(body), Rule::V10, "a `let`", false, at);
+    }
+    let qs = "  var qs = [Q { p: ps[0], n: 0 }, Q { p: ps[1], n: 1 }]\n  qs[1] = Q {\n    n: 5 / z,\n    p: ps[i],\n  }\n  qs[0].n";
+    rejected(&f(qs), Rule::V10, "an assignment", false, "ps[i]");
+    let local = "  var q = Q { p: ps[0], n: 0 }\n  q = Q {\n    n: 5 / z,\n    p: ps[i],\n  }\n  q.n";
+    rejected(&f(local), Rule::V10, "an assignment", false, "ps[i]");
+    let value = format!("{q}{}", fun(ps, "Q", "  Q {\n    n: 5 / z,\n    p: ps[i],\n  }"));
+    rejected(&value, Rule::V10, "the value of a block", false, "ps[i]");
 }
 
 /// V-10 of the readings decided (W8-03 C2, U1 to U4): the two ends of a

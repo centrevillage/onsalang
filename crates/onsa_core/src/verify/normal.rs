@@ -3,7 +3,8 @@
 //! Where each child stands is [`stand`]: a statement, the value of a block
 //! and a child that stands `Own` begin a tree, whose nodes of effects are
 //! counted together (V-10): a node `effects::own` does not call `Pure`, a
-//! checked step of a place, and a form of statements that acts. A form
+//! checked step of a place, and a form of statements that acts; an element
+//! made apart (`Own`) of a literal comes after none of its tree. A form
 //! acts when, in it, a node is of effects, a step is checked, a statement
 //! loops or leaves, or a place is written that is not of a local a `Let` in
 //! it declares first. The value of an assignment acts the same way, across
@@ -133,8 +134,10 @@ impl<'a> V<'a> {
     }
 
     /// Before child `c` of `of`, whose value goes where `of`'s does when
-    /// `dest`: how it stands, and a tree of its own begun; before the place
-    /// of an assignment, its value counted once (with its place, P1).
+    /// `dest`: how it stands, and a tree of its own begun; an element of a
+    /// literal made apart after a node of effects of the literal's tree is
+    /// V-10 (D2); before the place of an assignment, its value counted once
+    /// (with its place, P1).
     pub(super) fn stand(&mut self, of: Of<'a>, dest: bool, c: &Child<'a>) -> R<Saved> {
         let n = &mut self.normal;
         let saved = Saved(None, n.rhs, n.observed);
@@ -151,6 +154,19 @@ impl<'a> V<'a> {
         }
         let n = &mut self.normal;
         n.here = stand(of, c, dest, &self.m.tys);
+        // An element made apart (D2) is evaluated before the tree of its literal.
+        if let (Of::Expr(l), Child::Expr(x, ..), Stand::Own, Some(first)) = (of, c, n.here.0, n.first)
+            && shape(l) == Shape::Literal
+        {
+            let msg = format!(
+                "an element made apart after a node of effects in {}, the first at {}..{}",
+                self.unit(),
+                first.start,
+                first.end
+            );
+            self.fail(Rule::V10, Some(x.span), msg)?;
+        }
+        let n = &mut self.normal;
         n.rhs += matches!(
             (of, c),
             (Of::Expr(Expr { kind: ExprKind::Logic { .. }, .. }), Child::Expr(_, Eval::Conditional, _))
