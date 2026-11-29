@@ -11,8 +11,9 @@ An `inout` window that sema rejects (E0702, §5.2, S-1275) is kept out when a ca
 `sweep` tells what sema still rejects. The cases that C runs (`--host`) are the ones without a panic and the ones with two panics (the status is 1, the message and
 the line of the first: `panic_message`, `panic_line`, of `MESSAGE` and of the line of its mark).
 The Onsa functions that the cases call are in `tools/evalorder_prelude.onsa`; `fold` there and `fold` here are the same sum.
-The positions of `EXT` (`match`, `aggarg`, `deep`, `forsrc`, `late`) have one more root, `r` (a struct whose `k` is an index that a callee of `r` writes, and whose array of arrays is a place of five steps), the forms
+The positions of `EXT` (`match`, `aggarg`, `deep`, `forsrc`, `late`, `stmt`) have one more root, `r` (a struct whose `k` is an index that a callee of `r` writes, and whose array of arrays is a place of five steps), the forms
 of `G.ext` and `tools/evalorder_prelude_ext.onsa`; the other positions are the same as before the root was added (`check`).
+The position `stmt` (a read, then a block whose statement is a call, a `let` or an assignment of a call that writes what the read reads) adds `tools/evalorder_prelude_stmt.onsa`.
 """
 import copy
 import random
@@ -26,12 +27,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EXT = ("match", "aggarg", "deep", "forsrc", "late")  # the positions whose state has the root `r` (and the forms of `G.ext`)
+EXT = ("match", "aggarg", "deep", "forsrc", "late", "stmt")  # the positions whose state has the root `r` (and the forms of `G.ext`)
 POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table") + EXT
 PLACED = {p: (1, 28, 15) for p in POSITIONS}  # position: (seed, cases of the interpreter, cases of C)
 PLACED |= {"operand": (10, 28, 15), "args": (3, 28, 15), "inout": (25, 28, 15), "index": (7, 28, 15), "assign": (38, 28, 15), "alias": (14, 28, 15), "literal": (26, 28, 15),
            "logic": (2, 28, 15), "cond": (4, 28, 15), "while": (18, 28, 15), "for": (20, 28, 15),
-           "forsrc": (12, 28, 15), "late": (23, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail; `forsrc` has the cases that d447258 fails (an index of the source place that is read after the effect of the next one); `late`, the cases that a write hoisted before the operand changes most
+           "forsrc": (12, 28, 15), "late": (23, 28, 15), "stmt": (29, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail; `forsrc` has the cases that d447258 fails (an index of the source place that is read after the effect of the next one); `late`, the cases that a write hoisted before the operand changes most; `stmt`, the seed with the most cases of the 40 that the new normalization before its fix fails (8 of 28, 5 of C)
+# the seeds of the sweeps (W8-03 C1y) that the new normalization before its fix fails alone, as the cases up to the one that fails (position, seed, cases), in `eval_order_gen_<position>_s<seed>.onsa`
+EXTRA = [("index", 18, 10), ("args", 283, 9), ("borrow", 311, 18), ("index", 187, 20), ("index", 371, 20), ("match", 60, 7), ("operand", 305, 25)]
 SPEC = '["§3.5", "§5.2", "§7", "§12.2", "§12.7"]'
 FOLD = "fold(log, k, t, xs, g, h, ps, ws, p)"
 FOLDS = [FOLD]  # the sum that the case being written ends with (of its roots)
@@ -81,6 +84,12 @@ WRITE = {"set_to": lambda c, k, v: c.__setitem__(k, v), "set_pa": lambda c, k, v
          "set_wp": lambda c, k, v: c[k]["ps"][1].__setitem__("b", v), "set_all": lambda c, k, v: c.__setitem__(k, [v] * 4),
          "put3": lambda c, k, v: (c[k][0].__setitem__(slice(None), [v] * 3), c[k][2].__setitem__(slice(None), [v + 2] * 3)),
          "set_e": lambda c, k, v: c.__setitem__(k, (1, v))}  # fmt: skip
+WRITE["put_a"] = WRITE["set_pa"]  # `put_a(inout q: P, v)`: the same write as `set_pa`, a call of a statement (it returns nothing)
+
+
+OBS2 = {"tup": ("({0}.0 % 1000) * 100 + ({0}.1 % 1000)", lambda v: v[0] % 1000 * 100 + v[1] % 1000),
+        "slit": ("({0}.a % 1000) * 100 + ({0}.b % 1000)", lambda v: v["a"] % 1000 * 100 + v["b"] % 1000),
+        "arr": ("(({0}[0] % 1000) * 7 + ({0}[1] % 1000)) * 7 + ({0}[2] % 1000)", lambda v: (v[0] % 1000 * 7 + v[1] % 1000) * 7 + v[2] % 1000)}  # fmt: skip
 
 
 class Run:
@@ -104,7 +113,8 @@ class Run:
         if c[0] in ("and", "or"):
             a = s.cond(c[1])
             return (a and s.cond(c[2])) if c[0] == "and" else (a or s.cond(c[2]))
-        return s.ev(c[1]) > c[2] if c[0] == "gt" else s.ev(c[1]) < c[2]
+        a, b = s.ev(c[1]), c[2] if isinstance(c[2], int) else s.ev(c[2])  # the right side is a number or an expression
+        return a > b if c[0] == "gt" else a < b
 
     def ev(s, e):
         k, st = e[0], s.st
@@ -139,6 +149,12 @@ class Run:
             c, key = s.cell(e[1]) if k == "nextp" else (st["r"], "k")
             c[key] += 1
             return c[key]
+        if k == "bump":  # `bump(inout <place>)`, a call of a statement that writes the place and returns nothing
+            c, key = s.cell(e[1])
+            c[key] += 1
+            return 0
+        if k == "tf":  # `w.1` of the tuple that `w` holds
+            return st[e[1]][e[2]]
         if k == "peek":  # the place is read where the argument stands, its last digit goes to `log`
             c, key = s.cell(e[1])
             s.log(c[key] % 10)
@@ -226,6 +242,13 @@ class Run:
                 v = s.ev(x[2])
                 c, key = s.cell(x[1])
                 c[key] = v
+            elif k == "call":  # a call alone as a statement
+                s.ev(x[1])
+            elif k == "ifx":  # `if k < c { <exit> }`
+                if st["k"] < x[2]:
+                    raise Exit(x[1])
+            elif k == "obs2":  # `t` from a literal of scalars that was bound
+                st["t"] = OBS2[x[2]][1](st[x[1]])
             elif k == "alias":  # a local is not the origin of a borrow (§5.4): `q` is the value when it is bound
                 c, key = s.cell(x[2])
                 st["q"] = ({"v": copy.deepcopy(c[key])}, "v")
@@ -272,9 +295,13 @@ def M(u):
     return f"\x01{u}\x02"
 
 
-ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl"}
+ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf"}
 BARE = {"add": ATOM | {"div"}, "mod": ATOM | {"mod"}, "cmp": ATOM | {"div", "mod", "add"}}  # what stands without parentheses as an operand
 IND = [2]  # the indentation of the statement that is written
+
+
+def EXIT(kind):
+    return dict(ret="return " + FOLDS[0], brk="break", cnt="continue")[kind]
 
 
 def tx(pl):
@@ -290,7 +317,7 @@ def pa(e, ctx):
 def pc(c):
     if c[0] in ("and", "or"):
         return "(" + pc(c[1]) + (") && (" if c[0] == "and" else ") || (") + pc(c[2]) + ")"
-    return f"{pa(c[1], 'cmp')} {'>' if c[0] == 'gt' else '<'} {c[2]}"
+    return f"{pa(c[1], 'cmp')} {'>' if c[0] == 'gt' else '<'} {c[2] if isinstance(c[2], int) else pa(c[2], 'cmp')}"
 
 
 def block(inner):  # `{` a line `}`: what `onsa fmt` makes of an arm that is an `if`
@@ -336,6 +363,10 @@ def pe(e):
         return f"next(inout {tx(e[1])})"
     if k == "vnext":
         return f"{e[1]}(inout r)"
+    if k == "bump":
+        return f"bump(inout {tx(e[1])})"
+    if k == "tf":
+        return f"{e[1]}.{e[2]}"
     if k == "peek":
         return f"peek(inout log, {tx(e[1])})"
     if k == "apl":
@@ -365,7 +396,7 @@ def pe(e):
     if k in ("ifc", "ifb"):
         return f"if {pc(e[1]) if k == 'ifc' else e[1]} {{ 1 }} else {{ 0 }}"
     if k == "ex":
-        return f"if k > {e[2]} {{ {dict(ret='return ' + FOLDS[0], brk='break', cnt='continue')[e[1]]} }} else {{ 4 }}"
+        return f"if k > {e[2]} {{ {EXIT(e[1])} }} else {{ 4 }}"
     raise AssertionError(k)
 
 
@@ -381,6 +412,12 @@ def ps(x, ind):
         return f"{sp}var {x[1]}: U32 = {x[2]}\n"
     if k == "obs":
         return f"{sp}t = " + (f"({x[1]}[0].a % 1000) * 100 + ({x[1]}[2].b % 1000)" if x[2] == "arr" else f"({x[1]}.0.a % 1000) * 100 + {x[1]}.1") + "\n"
+    if k == "call":
+        return f"{sp}{pe(x[1])}\n"
+    if k == "ifx":
+        return f"{sp}if k < {x[2]} {{ {EXIT(x[1])} }}\n"
+    if k == "obs2":
+        return f"{sp}t = {OBS2[x[2]][0].format(x[1])}\n"
     if k == "while":
         return f"{sp}while {pc(x[1])} {{\n{sub(x[2])}{sp}}}\n"
     if k == "each":
@@ -427,7 +464,7 @@ def writes(e):
     for n in nodes(e):
         if n[0] in ("tick", "boom", "try", "peek"):
             out.add(("log",))
-        elif n[0] == "nextp":
+        elif n[0] in ("nextp", "bump"):
             out.add(path(n[1]))
         elif n[0] == "vnext":
             out.add(("r",))
@@ -716,9 +753,56 @@ def c_late(g, d):  # a block writes a variable that an operand before it reads, 
     return out(g, g.r.choice([("add", a, b), ("add", b, a), ("mix", a, t, b), ("mix", b, t, a)]))
 
 
+def c_stmt(g, d):  # a pure read, then a block (an `if` arm, a `match` arm) whose statement is a call, a `let` or an assignment of a call that writes what the read reads
+    r, u, pre = g.r, g.uid, []
+    ix = lambda: [("i", ("n", 1), u())]  # noqa: E731
+    sp = ("pl", "ps", ix())
+    T, S = r.choice([(("pl", "k", []), None), (("pl", "xs", ix()), None), (("pl", "p", [("f", "a")]), ("pl", "p", [])), (("pl", "ps", sp[2] + [("f", "a")]), sp), (("pl", "r", [("f", "k")]), None)])
+    ex = [x for x in g.exits if x != "try"]
+
+    def blk(arm=None):  # `{ [an exit] <the writer> [a tuple made apart that panics] <the value> }`
+        m = f"w{u()}"
+        c = r.choice(["bump", "let", "asg"] + (["put"] if S else []) + (["vn"] if T[1] == "r" else []))
+        e = ("vnext", r.choice(["vnext", "vbump"])) if c == "vn" else ("nextp", T)
+        st, tail = {"bump": ([("call", ("bump", T))], ("n", r.randint(2, 5))), "put": ([("call", ("wr", "put_a", S, ("n", r.randint(50, 99))))], ("n", r.randint(2, 5))),
+                    "asg": ([("asg", ("pl", m, []), e)], ("v", m)), "let": ([("let", m, e)], ("v", m)), "vn": ([("let", m, e)], ("v", m))}[c]
+        pre.extend([("var", m, 0)] if c == "asg" else [])
+        if g.panic and r.random() < 0.5:  # an aggregate that is made apart: `let w = (mkp(7 / zero()), 1)`
+            q = f"w{u()}"
+            st, tail = st + [("let", q, ("tup", [("mkp", r.choice([g.div(), g.boom()])), ("n", 1)]))], ("add", tail, ("tf", q, 1))
+        if ex and r.random() < 0.6:
+            st.insert(r.choice([0, len(st)]), ("ifx", r.choice(ex), r.randint(1, 2)))
+        return ("blk", st, ("add", tail, ("v", arm)) if arm else tail)
+
+    def A():  # the pure read of what the writer writes: the place, or an index that reads it
+        if g.panic and r.random() < 0.5:
+            return ("rd", ("pl", "xs", [("i", ("nine",), u())]))
+        return ("rd", T) if r.random() < 0.5 else ("rd", ("pl", "xs", [("i", ("mod", ("rd", T), 3), u())]))
+
+    def B():
+        b = blk()
+        return ("if", r.choice([("lt", ("v", "k"), 2), ("gt", ("v", "k"), 0)]), b, ("n", r.randint(2, 5))) if r.random() < 0.3 else b
+
+    shape = r.choice(["add", "add", "tup", "slit", "arr", "cond", "for", "mix", "agg", "match"])
+    if shape == "agg":  # a whole struct is read before the call writes it
+        tp = r.choice([("pl", "p", []), ("pl", "ps", ix())])
+        w = r.choice([("wr", "put_a", tp, ("n", 100)), ("bump", ("pl", tp[1], tp[2] + [("f", "a")]))])
+        return [("let", "v", ("tup", [("rdagg", tp), ("blk", [("call", w)], ("n", r.randint(2, 5)))])), ("obs", "v", "tup")]
+    if shape == "match":
+        names = (f"m{u()}", f"m{u()}")
+        b = ("mt", ("mke", ("n", r.randint(0, 2)), ("n", r.randint(1, 4))), names, [blk(names[0]), blk(names[1]), ("n", 1)])
+        return pre + out(g, ("add", A(), b))
+    a, b = A(), B()
+    if shape in ("tup", "slit", "arr"):
+        return pre + [("let", "v", {"tup": ("tup", [a, b]), "slit": ("slit", a, b), "arr": ("arr", [a, b, A()])}[shape]), ("obs2", "v", shape)]
+    if shape == "for":
+        return pre + [("var", "n", 0), ("for", ("mod", a, 3), ("add", ("mod", b, 3), ("n", 1)), [("asg", ("pl", "n", []), ("add", ("add", ("v", "n"), ("v", "j")), ("n", 1)))]), SET(("v", "n"))]
+    return pre + out(g, {"add": ("add", a, b), "cond": ("ifc", ("gt", a, b)), "mix": ("mix", a, b, ("n", 1))}[shape])
+
+
 CONTEXTS = {"operand": c_operand, "args": c_args, "borrow": c_borrow, "inout": c_inout, "index": c_index, "assign": c_assign, "alias": c_alias,
             "literal": c_literal, "logic": c_logic, "cond": c_cond, "while": c_while, "for": c_for, "table": c_table,
-            "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late}  # fmt: skip
+            "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late, "stmt": c_stmt}  # fmt: skip
 
 
 def make_case(pos, seed, i):
@@ -732,6 +816,8 @@ def make_case(pos, seed, i):
         stmts = [("loop", 3, stmts)] if style == "loop" else stmts
         r = rnd.random() if style == "val" else 1  # a value case is in a test, a function or a function whose state is `inout` parameters (`res`)
         kind = "res" if exits == ["try"] or r < 0.3 else "fn" if exits or r < 0.6 else "test"
+        if pos == "stmt" and random.Random(f"{pos}/{seed}/{i}/kind").random() < 0.75:  # the state of a function that is passed as parameters is what the new normalization takes (C1y)
+            kind = "res"
         case = {"pos": pos, "i": i, "stmts": stmts, "style": style, "kind": kind, "ext": pos in EXT}
         if legal(case):
             return case
@@ -752,7 +838,7 @@ def case_text(case, name, host):
     """The text of a case, with its marks. A panic that the test itself names (`//~ PANIC`) is on a line of its own body."""
     kind, fn, (what, v) = case["kind"], f"c{case['i']}", expect(case)
     ds, fold = (DECLS + ["var r: V = new_v()"], f"fold_v({FOLD}, r)") if case["ext"] else (DECLS, FOLD)
-    FOLDS[0] = fold
+    FOLDS[0] = "Ok(0)" if kind == "res" else fold  # the `return` of a function with its state in the parameters
     body = "".join(ps(x, 2) for x in case["stmts"])
     decls = "".join(f"  {d}\n" for d in ds)
     call = f"  let _ = {fn}_r(" + ", ".join("inout " + d.split()[1].rstrip(":") for d in ds) + ")\n"
@@ -830,6 +916,7 @@ def build(pos, seed, count, host=False, stem=None):
         r = f"status = 0, result = {v}" if what == "val" else f'status = 1, panic_message = "{MESSAGE[kind]}", panic_line = {BOOM if kind == "boom" else LINE}'
         steps += f'// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
     prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text() + (f"\n{(ROOT / 'tools/evalorder_prelude_ext.onsa').read_text()}" if pos in EXT else "")
+    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if pos == "stmt" else "")
     text = header(pos, seed, count, host, steps, stem) + "\n" + prelude + "\n" + "\n".join(body)
     return lines_at(text) if host else text
 
@@ -839,6 +926,8 @@ def place_files():
     for pos, (seed, n, nh) in PLACED.items():
         out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}.onsa"] = (pos, seed, n, False)
         out[ROOT / f"tests/host/eval_order_gen_{pos}.onsa"] = (pos, seed, nh, True)
+    for pos, seed, n in EXTRA:
+        out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}_s{seed}.onsa"] = (pos, seed, n, False)
     return out
 
 
@@ -856,7 +945,7 @@ def cmd_check(a):
     bad = [p for p, spec in place_files().items() if not p.exists() or p.read_text() != build(*spec)]
     for p in bad:
         print(f"differs: {p.relative_to(ROOT)} (`evalorder.py gen all` writes it again)")
-    print(f"{len(PLACED) * 2 - len(bad)} of {len(PLACED) * 2} files are as the seeds write them")
+    print(f"{len(place_files()) - len(bad)} of {len(place_files())} files are as the seeds write them")
     return 1 if bad else 0
 
 
@@ -875,7 +964,7 @@ def cmd_sweep(a):
                 (host / f"eval_order_gen_{pos}_{seed}.onsa").write_text(build(pos, seed, a.count // 3, True, f"eval_order_gen_{pos}_{seed}"))
                 paths.append(f"host/eval_order_gen_{pos}_{seed}.onsa")
     cmd = [sys.executable, "-B", str(ROOT / "tools/run_cases.py"), "--tree", str(work / "tree"), "--bin", a.bin, "--work", str(work / "run")]
-    r = subprocess.run(cmd + (["--hosts"] if a.hosts else []) + paths, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run(cmd + (["--hosts"] if a.hosts else []) + (["--next"] if a.next else []) + paths, capture_output=True, text=True, timeout=1800)
     lines = (r.stdout + r.stderr).split("\n")
     shown = [x[:220] for x in lines if x and not x.startswith("ok ")]
     print("\n".join(shown[: a.show]))
@@ -898,13 +987,14 @@ def _sweep_args(p):
     p.add_argument("--count", type=int, default=28)
     p.add_argument("--pos", nargs="*", choices=POSITIONS)
     p.add_argument("--hosts", action="store_true", help="the cases of C too (a third of the count)")
+    p.add_argument("--next", action="store_true", help="run on the new normalization (`run_cases.py --next`)")
     p.add_argument("--show", type=int, default=40, help="the lines of the runner that are shown")
 
 
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example)
 COMMANDS = {
     "gen": C(_gen_args, cmd_gen, ("parent", "t", "i", "b"),
-             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く 36 ファイルを `PLACED` の種で書き直す",
+             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く全てのファイル（`PLACED` の位置ごとに 2 つと、`EXTRA` の種）を書き直す",
              "評価順の事例を足す・種を替えるとき", "evalorder.py gen all"),
     "check": C(lambda p: None, cmd_check, ("parent", "t", "i", "b"),
                "置いた `eval_order_gen_*.onsa` を種から書き直し、違いがあれば出して終了 1。Python だけ（gate の静的な項にできる）",

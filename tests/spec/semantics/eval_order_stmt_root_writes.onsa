@@ -1,0 +1,355 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§7"]
+
+// §3.5: a binary operator evaluates its left operand first, a literal its elements in the order written, an `if` its
+// condition before the arm it takes, a range its two ends once. What a call that is a statement of a block, of an `if`
+// arm or of a `match` arm (a call alone, `let k = next(inout i)`, `k = next(inout i)`) writes comes after the
+// operand, the element or the condition that was evaluated before the block, so that one reads the value from before.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  p: P,
+  n: U32,
+  r: P,
+}
+
+fn bump(inout x: U32) {
+  x = x + 10
+}
+
+fn next(inout i: U32) -> U32 {
+  i = i + 1
+  i
+}
+
+fn set_a(inout p: P, v: U32) {
+  p.a = v
+}
+
+fn mkp(a: U32) -> P {
+  P { a: a, b: a + 1 }
+}
+
+fn new_g() -> [U32; 3] {
+  [1, 2, 3]
+}
+
+fn index_read(n: U32) -> U32 {
+  var k: U32 = n
+  let g = new_g()
+  g[k % 3] + ({
+    bump(inout k)
+    5
+  })
+}
+
+fn operand_block(n: U32) -> U32 {
+  var x = n
+  x + ({
+    bump(inout x)
+    1
+  })
+}
+
+fn operand_block_after(n: U32) -> U32 {
+  var x = n
+  ({
+    bump(inout x)
+    1
+  }) + x
+}
+
+fn operand_both(n: U32) -> U32 {
+  var x = n
+  x + ({
+    bump(inout x)
+    1
+  }) + x
+}
+
+fn operand_if(n: U32, c: Bool) -> U32 {
+  var x = n
+  x + (if c {
+    bump(inout x)
+    1
+  } else {
+    2
+  })
+}
+
+fn operand_let(n: U32) -> U32 {
+  var i = n
+  i + ({
+    let k = next(inout i)
+    k
+  })
+}
+
+fn operand_assign(n: U32) -> U32 {
+  var i = n
+  var k = 0
+  i + ({
+    k = next(inout i)
+    k
+  })
+}
+
+fn operand_match(n: U32, o: Option[U32]) -> U32 {
+  var x = n
+  x * (match o {
+    Some(k) => {
+      bump(inout x)
+      k
+    },
+    None => 1,
+  })
+}
+
+fn operand_match_let(n: U32, o: Option[U32]) -> U32 {
+  var x = n
+  x * (match o {
+    Some(k) => {
+      let w = next(inout x)
+      k + w
+    },
+    None => 1,
+  })
+}
+
+fn operand_nested(n: U32) -> U32 {
+  var x = n
+  (x + 1) * (x + (if x > 0 {
+    let k = {
+      bump(inout x)
+      2
+    }
+    k
+  } else {
+    3
+  }))
+}
+
+fn operand_inout(inout x: U32) -> U32 {
+  x + ({
+    bump(inout x)
+    1
+  })
+}
+
+fn operand_loop(n: U32) -> U32 {
+  var x = n
+  var t = 0
+  for _ in 0 ..< 3 {
+    t = t + (x + ({
+      bump(inout x)
+      1
+    }))
+  }
+  t
+}
+
+fn field_read(n: U32) -> U32 {
+  var p = P { a: n, b: 0 }
+  p.a + ({
+    set_a(inout p, 100)
+    1
+  })
+}
+
+fn whole_read(n: U32) -> (U32, U32) {
+  var p = P { a: n, b: 0 }
+  let t = (p, {
+    set_a(inout p, 100)
+    1
+  })
+  (t.0.a, p.a)
+}
+
+fn tuple_if(n: U32, c: Bool) -> (U32, U32) {
+  var x = n
+  (x, if c {
+    bump(inout x)
+    1
+  } else {
+    2
+  })
+}
+
+fn unit_element(n: U32) -> U32 {
+  var x = n
+  let t = (x, bump(inout x), x)
+  t.0 + t.2
+}
+
+fn array_elems(n: U32) -> [U32; 3] {
+  var i = n
+  [i, {
+    let k = next(inout i)
+    k
+  }, i]
+}
+
+fn literal_struct(n: U32) -> P {
+  var x = n
+  P {
+    a: x,
+    b: {
+      bump(inout x)
+      x
+    },
+  }
+}
+
+fn literal_nested(n: U32) -> (U32, Q) {
+  var y = n
+  (y, Q {
+    p: {
+      bump(inout y)
+      mkp(y)
+    },
+    n: y,
+    r: mkp(y),
+  })
+}
+
+fn condition(n: U32) -> U32 {
+  var x = n
+  if x > ({
+    bump(inout x)
+    7
+  }) {
+    1
+  } else {
+    2
+  }
+}
+
+fn range_ends(n: U32) -> U32 {
+  var a = n
+  var t = 0
+  for _ in a ..< ({
+    bump(inout a)
+    a
+  }) {
+    t = t + 1
+  }
+  t
+}
+
+fn while_condition(n: U32) -> U32 {
+  var x = 0
+  var t = 0
+  while x < n {
+    t = t + (x + ({
+      bump(inout x)
+      1
+    }))
+  }
+  t
+}
+
+test "an index that is read before a block that writes it" {
+  // §3.5: `g[k % 3]` is `g[0]` (1) when it is evaluated, then `k` is 10
+  assert index_read(0) == 6
+}
+
+test "a read of a variable before a block that writes it" {
+  assert operand_block(5) == 6
+  assert operand_both(5) == 21
+}
+
+test "a read of a variable after a block that writes it" {
+  assert operand_block_after(5) == 16
+}
+
+test "an arm of an if at an operand" {
+  assert operand_if(5, true) == 6
+  assert operand_if(5, false) == 7
+}
+
+test "a let and an assignment of a call that writes, in a block at an operand" {
+  assert operand_let(5) == 11
+  assert operand_assign(5) == 11
+}
+
+test "an arm of a match at an operand" {
+  assert operand_match(5, Some(3)) == 15
+  assert operand_match(5, None) == 5
+  assert operand_match_let(5, Some(3)) == 45
+}
+
+test "a block nested in an arm" {
+  // (5 + 1) * (5 + 2)
+  assert operand_nested(5) == 42
+}
+
+test "a variable that the function was given to write" {
+  var x: U32 = 5
+  assert operand_inout(inout x) == 6
+  assert x == 15
+}
+
+test "in a loop" {
+  // 0 + 1, then 10 + 1, then 20 + 1
+  assert operand_loop(0) == 33
+}
+
+test "a field and a whole struct that are read before a call that writes the struct" {
+  assert field_read(5) == 6
+  let w = whole_read(5)
+  assert w.0 == 5
+  assert w.1 == 100
+}
+
+test "the elements of a tuple" {
+  let a = tuple_if(5, true)
+  assert a.0 == 5
+  assert a.1 == 1
+  let b = tuple_if(5, false)
+  assert b.0 == 5
+  assert b.1 == 2
+  assert unit_element(5) == 20
+}
+
+test "the elements of an array" {
+  let xs = array_elems(5)
+  assert xs[0] == 5
+  assert xs[1] == 6
+  assert xs[2] == 6
+}
+
+test "the fields of a struct literal" {
+  let p = literal_struct(5)
+  assert p.a == 5
+  assert p.b == 15
+}
+
+test "the elements of a literal made of literals" {
+  let d = literal_nested(5)
+  assert d.0 == 5
+  assert d.1.p.a == 15
+  assert d.1.p.b == 16
+  assert d.1.n == 15
+  assert d.1.r.a == 15
+}
+
+test "the condition of an if" {
+  assert condition(8) == 1
+  assert condition(7) == 2
+}
+
+test "the ends of a range" {
+  // 5 ..< 15
+  assert range_ends(5) == 10
+}
+
+test "the condition of a while" {
+  // x = 0: 0 + 1, x = 10: 10 + 1, x = 20: ends
+  assert while_condition(11) == 12
+}

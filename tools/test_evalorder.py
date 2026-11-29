@@ -6,7 +6,9 @@ Alone: python3 -B tools/test_evalorder.py
 """
 import re
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -91,6 +93,40 @@ class OracleExt(unittest.TestCase):  # the forms of the positions of `EXT`
         self.assertTrue(eo.fold(eo.init(True)) != eo.fold(eo.init(False)))
 
 
+class OracleStmt(unittest.TestCase):  # W8-03 C1y: the call that writes is a statement of the block that stands after the read
+    K = ("pl", "k", [])
+    BUMP = [("call", ("bump", K))]
+
+    def test_read_before_a_block_that_writes_it(self):  # `k + { bump(inout k); 1 }`: `k` is read first, the block writes it
+        st = end(("let", "u", ("add", ("v", "k"), ("blk", self.BUMP, ("n", 1)))))
+        self.assertEqual((st["u"], st["k"]), (1, 1))
+        st = end(("let", "u", ("add", ("blk", self.BUMP, ("n", 1)), ("v", "k"))))  # the other way round it reads the new value
+        self.assertEqual(st["u"], 2)
+
+    def test_let_and_assignment_of_a_call(self):  # `{ let w = next(inout k); w }`, `{ w = next(inout k); w }`
+        blk = lambda s: ("blk", [s], ("v", "w"))  # noqa: E731
+        for stmt in (("let", "w", ("nextp", self.K)), ("asg", ("pl", "w", []), ("nextp", self.K))):
+            self.assertEqual(end(("var", "w", 0), ("let", "u", ("add", ("v", "k"), blk(stmt))))["u"], 1)
+
+    def test_tuple_and_condition(self):
+        st = end(("let", "v", ("tup", [("v", "k"), ("blk", self.BUMP, ("n", 4))])), ("obs2", "v", "tup"))
+        self.assertEqual(st["t"], 4)  # (0 % 1000) * 100 + 4
+        st = end(("let", "u", ("ifc", ("gt", ("v", "k"), ("blk", self.BUMP, ("n", 0))))))  # `k > { .. }`: 0 > 0
+        self.assertEqual(st["u"], 0)
+        self.assertEqual(eo.pc(("gt", ("v", "k"), ("blk", self.BUMP, ("n", 0)))).split(" ", 2)[:2], ["k", ">"])
+
+    def test_exit_and_panic_order(self):  # the left operand panics before the block that returns, and the exit is taken when the left one is in range
+        ret = ("blk", [("ifx", "ret", 1)] + self.BUMP, ("n", 3))
+        self.assertEqual(eo.expect(case(("let", "u", ("add", ("rd", XS(("nine",), 5)), ret)))), ("panic", 5))
+        self.assertEqual(eo.expect(case(("let", "u", ("add", ("rd", XS(("n", 1))), ret)))), ("val", eo.fold(eo.init())))  # `if k < 1 { return }` is before the write
+
+    def test_made_apart_panics_after_the_left_one(self):
+        t = ("blk", [("let", "w", ("tup", [("mkp", ("div", ("n", 7), ("zero",), 8)), ("n", 1)]))], ("tf", "w", 1))
+        self.assertEqual(eo.expect(case(("let", "u", ("add", ("rd", XS(("nine",), 5)), t)))), ("panic", 5))
+        self.assertEqual(eo.expect(case(("let", "u", ("add", ("rd", XS(("n", 1))), t)))), ("panic", 8))
+        self.assertEqual(eo.strip(eo.pe(("bump", XS(("n", 1))))), "bump(inout xs[1])")
+
+
 class Model(unittest.TestCase):
     def test_windows_of_the_new_forms(self):
         deep = lambda i: ("pl", "r", [("f", "ws"), ("i", i, 1), ("f", "m")])  # noqa: E731
@@ -131,6 +167,19 @@ class Files(unittest.TestCase):
             for m, n in got:  # the line holds a form of that kind
                 form = {"division by zero": "/ zero()", "index out of range": "nine()]", "boom": 'panic("boom")', "slice out of range": ".slice("}[m]
                 self.assertIn(form, lines[n - 1], (pos, m, n))
+
+    def test_stmt_cases_and_extra_seeds(self):  # the position `stmt` has the forms of its statements; the seeds of the sweeps are placed as files
+        kinds = {n[0] for i in range(60) for n in eo.nodes(eo.make_case("stmt", 29, i)["stmts"])}
+        self.assertLessEqual({"call", "bump", "ifx", "tf", "obs2", "nextp", "mt"}, kinds)
+        self.assertEqual(len(eo.place_files()), 2 * len(eo.PLACED) + len(eo.EXTRA))
+        self.assertTrue(all(pos in eo.POSITIONS and n > 0 for pos, _, n in eo.EXTRA))
+
+    def test_sweep_next(self):  # `sweep --next` gives `run_cases.py` the flag, without it not
+        for flag in (False, True):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(eo.subprocess, "run") as run:
+                run.return_value = mock.Mock(stdout="ok a\n", stderr="", returncode=0)
+                quiet_out(eo.main, ["sweep", "--bin", "b", "--work", tmp, "--seeds", "1:2", "--count", "2", "--pos", "stmt"] + ["--next"] * flag)
+                self.assertEqual("--next" in run.call_args[0][0], flag)
 
     def test_cases_are_of_their_names(self):
         for pos in eo.POSITIONS:

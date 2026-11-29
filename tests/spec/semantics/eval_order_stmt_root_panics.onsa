@@ -1,0 +1,165 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§9.2", "§12.2"]
+
+// §3.5: the first expression that panics in the order is the one that is reported. A left operand `xs[i]` that is
+// out of range panics before the block on its right is entered, so a `return`, a `break`, a `continue` or a call
+// that panics in a statement of the block is never reached. When the left operand is in range, the block runs,
+// and a `return`, a `break` or a `continue` in it leaves as written (§12.2).
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+fn mkz(a: U32) -> P {
+  P { a: 10 / a, b: a }
+}
+
+fn nine() -> U32 {
+  9
+}
+
+fn new_xs() -> [U32; 4] {
+  [10, 20, 30, 40]
+}
+
+fn early_return(xs: [U32; 4], i: U32, c: Bool) -> U32 {
+  let r = xs[i] +% ({
+    if c {
+      return 1
+    }
+    3
+  })
+  r
+}
+
+fn early_break(xs: [U32; 4], i: U32, n: U32) -> U32 {
+  var s = 0
+  for j in 0 ..< n {
+    s = s +% (xs[i] +% ({
+      if j > 0 {
+        break
+      }
+      3
+    }))
+  }
+  s
+}
+
+fn early_continue(xs: [U32; 4], i: U32, n: U32) -> U32 {
+  var s = 0
+  for j in 0 ..< n {
+    s = s +% (xs[i] +% ({
+      if j > 0 {
+        continue
+      }
+      3
+    }))
+  }
+  s
+}
+
+test "an index out of range comes before a return in the block" {
+  let xs = new_xs()
+  let _ = early_return(xs, 9, true) //~ PANIC "an index out of range comes before a return in the block"
+}
+
+test "an index out of range comes before a block that does not return" {
+  let xs = new_xs()
+  let _ = early_return(xs, 9, false) //~ PANIC "an index out of range comes before a block that does not return"
+}
+
+test "an index in range, then the block returns or not" {
+  let xs = new_xs()
+  assert early_return(xs, 1, true) == 1
+  assert early_return(xs, 1, false) == 23
+}
+
+test "an index out of range comes before a break in the block" {
+  let xs = new_xs()
+  let _ = early_break(xs, 9, 3) //~ PANIC "an index out of range comes before a break in the block"
+}
+
+test "an index in range, then the block breaks" {
+  // j = 0: 20 + 3, j = 1: 20 is read and the block leaves the loop
+  let xs = new_xs()
+  assert early_break(xs, 1, 3) == 23
+}
+
+test "an index out of range comes before a continue in the block" {
+  let xs = new_xs()
+  let _ = early_continue(xs, 9, 3) //~ PANIC "an index out of range comes before a continue in the block"
+}
+
+test "an index in range, then the block continues" {
+  let xs = new_xs()
+  assert early_continue(xs, 1, 3) == 23
+}
+
+test "an index out of range comes before an aggregate that a call makes and that panics" {
+  let xs = new_xs()
+  let i = nine()
+  let z = 0
+  let r = xs[i] +% ({ //~ PANIC "an index out of range comes before an aggregate that a call makes and that panics"
+    let t = (mkz(z), 1)
+    t.1
+  })
+  assert r == 0
+}
+
+test "an index out of range comes before a struct literal with such an element" {
+  let xs = new_xs()
+  let i = nine()
+  let z = 0
+  let r = xs[i] +% ({ //~ PANIC "an index out of range comes before a struct literal with such an element"
+    let t = P { a: 1, b: 2 }
+    let u = (mkz(z), t)
+    u.1.a
+  })
+  assert r == 0
+}
+
+test "an index in range, then the call in the block panics" {
+  let xs = new_xs()
+  let z = 0
+  let r = xs[1] +% ({
+    let t = (mkz(z), 1) //~ PANIC "an index in range, then the call in the block panics"
+    t.1
+  })
+  assert r == 0
+}
+
+test "the elements made apart are evaluated in order when they do not panic" {
+  let xs = new_xs()
+  let r = xs[1] +% ({
+    let t = (mkz(5), 1)
+    t.0.a + t.1
+  })
+  assert r == 23
+}
+
+test "a call that makes an aggregate panics before the element on its right" {
+  let xs = new_xs()
+  let j = nine()
+  let a = 0
+  let t = (mkz(a), xs[j]) //~ PANIC "a call that makes an aggregate panics before the element on its right" @12
+  assert t.1 == 0
+}
+
+test "an element on the left panics before a call that makes an aggregate on its right" {
+  let xs = new_xs()
+  let j = nine()
+  let a = 0
+  let t = (xs[j], mkz(a)) //~ PANIC "an element on the left panics before a call that makes an aggregate on its right" @12
+  assert t.0 == 0
+}
+
+test "a field on the left panics before a call that makes an aggregate in a later field" {
+  let xs = new_xs()
+  let j = nine()
+  let a = 0
+  let p = P { a: xs[j], b: mkz(a).b } //~ PANIC "a field on the left panics before a call that makes an aggregate in a later field" @18
+  assert p.a == 0
+}

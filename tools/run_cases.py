@@ -9,7 +9,7 @@ The host sequences of a case (`[[test.host]]`, the calls at the C boundary) run 
 many passed, and one that fails or does not run is a problem of the case (without a C compiler, a problem of kind
 `harness`, as in the test). Without `--hosts` the `ok` says nothing of them: the line says how many did not run.
 
-    tools/run_cases.py [--tree DIR] [--bin ONSA_CASES] [--hosts | --c ITEM] --work DIR <path under tests/>...
+    tools/run_cases.py [--tree DIR] [--bin ONSA_CASES] [--hosts | --c ITEM] [--next] --work DIR <path under tests/>...
 
 --tree  the tree whose cases are run (default: this repository)
 --bin   the case runner (default: <tree>/target/debug/onsa_cases)
@@ -20,6 +20,8 @@ many passed, and one that fails or does not run is a problem of the case (withou
         An empty tests/pending.toml is written in the work directory: as with the cases, a case listed there fails as
         without the list. Exit 0 when the item passes, 1 when it fails or cannot run (its exit 2: no C compiler, no
         case copied that builds a target; its last line says CANNOT RUN).
+--next  run the cases on the new normalization behind the hidden mark (`onsa_cases --run [--hosts] --next`; a function it
+        does not take yet runs on the current one). A usage error (exit 2) with --c
 --work  a scratch directory of the caller, emptied first: an absolute path outside the tree and this repository
         (and its main tree, run from a work tree), neither in them nor holding them; any other is refused with
         exit 1, nothing removed
@@ -114,9 +116,12 @@ def main(argv=None) -> int:
     one = ap.add_mutually_exclusive_group()
     one.add_argument("--hosts", action="store_true")
     one.add_argument("--c", metavar="ITEM")
+    ap.add_argument("--next", action="store_true")
     ap.add_argument("--work", required=True)
     ap.add_argument("paths", nargs="+")
     a = ap.parse_args(argv)
+    if a.next and a.c:
+        ap.error("--next is for the run of the cases, not for --c")
     why = refused(a.work, [a.tree, repo.ROOT, repo.main_tree(repo.ROOT)])
     if why:
         print(f"--work {a.work}: {why}; give an absolute path outside the tree and the repository (nothing removed)")
@@ -159,7 +164,7 @@ def main(argv=None) -> int:
         r = subprocess.run([runner, "--c", a.c, a.work], capture_output=True, text=True, timeout=1800)
         print(r.stdout + r.stderr, end="")
         return 0 if r.returncode == 0 else 1
-    r = subprocess.run([runner, "--run", *(["--hosts"] if a.hosts else []), a.work],
+    r = subprocess.run([runner, "--run", *(["--hosts"] if a.hosts else []), *(["--next"] if a.next else []), a.work],
                        capture_output=True, text=True, timeout=600)  # fmt: skip
     try:
         out = json.loads(r.stdout)
