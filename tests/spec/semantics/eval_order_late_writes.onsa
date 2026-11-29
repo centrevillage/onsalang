@@ -1,0 +1,150 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§7"]
+
+// W8-03 C1x (the carried item (4) of C1): a statement that comes out of an expression (a block, an arm of an `if` or a `match`) and only writes a variable that is declared outside, with no
+// panic and no call in it, is done after the operand or the argument written before it, when that one has an effect (a checked index, a call that writes `log`) and reads the variable.
+// Derived by hand from §3.5: "左から右に評価する", "引数を全て評価してから呼び出す", the block is evaluated where it is written. The value (or the first panic) differs from the one of the order in which
+// the write comes first: the index of `xs[k]` is read with the old `k`, the call `peek(inout log, k)` logs the old `k`.
+
+enum Sel {
+  Take,
+  Skip,
+}
+
+struct P {
+  a: U32,
+  b: U32,
+}
+
+fn peek(inout log: U32, x: U32) -> U32 {
+  log = log * 10 + x
+  x
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+fn mix3(a: U32, b: U32, c: U32) -> U32 {
+  (a % 1000) * 100 + b * 10 + c
+}
+
+// `xs[0]` is read (10), then `k = 9`: 11; `k` is 9: 1109.
+fn index_then_block() -> U32 {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var k: U32 = 0
+  let r = xs[k] + ({
+    k = 9
+    1
+  })
+  r * 100 + k
+}
+
+// `peek` logs 3 and gives 3; the block sets `k` to 7: 3 + 1 = 4, `log` is 3: 40307.
+fn call_then_block() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 3
+  let r = peek(inout log, k) + ({
+    k = 7
+    1
+  })
+  r * 10000 + log * 100 + k
+}
+
+// The arm that is taken writes `k` after the index is read: `c`: 10 + 1 = 11 and `k` = 9 (1109); not `c`: 10 + 2 = 12 and `k` = 0 (1200).
+fn index_then_arm(c: Bool) -> U32 {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var k: U32 = 0
+  let r = xs[k] + (if c {
+    k = 9
+    1
+  } else { 2 })
+  r * 100 + k
+}
+
+// The same with the arm of a `match` on an enum: `Take` writes, `Skip` does not.
+fn index_then_match(s: Sel) -> U32 {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var k: U32 = 0
+  let r = xs[k] + (match s {
+    Sel.Take => {
+      k = 9
+      1
+    },
+    Sel.Skip => 2,
+  })
+  r * 100 + k
+}
+
+// The arguments in order: `xs[k]` is 10, `tick` logs 5, then the block sets `k` to 9: `mix3(10, 5, 5)` = 1055; `log` is 5, `k` is 9: 1055509.
+fn arguments_then_block() -> U32 {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var log: U32 = 0
+  var k: U32 = 0
+  let r = mix3(xs[k], tick(inout log, 5), {
+    k = 9
+    5
+  })
+  r * 1000 + log * 100 + k
+}
+
+// An effect in the middle: `tick` logs 1, `xs[0]` is 10, the block sets `k` to 2, `xs[2]` is 30: 1 + 10 + 0 + 30 = 41; `log` 1, `k` 2: 4102.
+fn operands_around_the_block() -> U32 {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var log: U32 = 0
+  var k: U32 = 0
+  let r = tick(inout log, 1) + xs[k] + ({
+    k = 2
+    0
+  }) + xs[k]
+  r * 100 + k
+}
+
+// The index of a field: `xs[s.a]` (`s.a` is 1: 20) before the block that sets `s.a` to 3: 21; `s.a` is 3: 213.
+fn field_then_block() -> U32 {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var s = P { a: 1, b: 2 }
+  let r = xs[s.a] + ({
+    s.a = 3
+    1
+  })
+  r * 10 + s.a
+}
+
+test "an index is read before the block that writes its variable" { assert index_then_block() == 1109 }
+test "a call is made before the block that writes its argument's variable" { assert call_then_block() == 40307 }
+test "an index is read before the arm of an if that writes its variable" {
+  assert index_then_arm(true) == 1109
+  assert index_then_arm(false) == 1200
+}
+test "an index is read before the arm of a match that writes its variable" {
+  assert index_then_match(Sel.Take) == 1109
+  assert index_then_match(Sel.Skip) == 1200
+}
+test "the arguments are evaluated in order around a block that writes a variable" { assert arguments_then_block() == 1055509 }
+test "operands around a block that writes a variable" { assert operands_around_the_block() == 4102 }
+test "an index of a field is read before the block that writes the field" { assert field_then_block() == 213 }
+
+test "a block that writes the index before the index is read" {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var k: U32 = 0
+  let r = ({
+    k = 9
+    1
+  }) + xs[k] //~ PANIC "a block that writes the index before the index is read"
+  assert r == 0
+}
+
+// `xs[0]` (10) is read before the block, `xs[9 % 4]` (20) after it: 10 + 1 + 20 = 31; `k` is 9: 3109.
+test "an index that is read before the block and one after it" {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  var k: U32 = 0
+  let r = xs[k] + ({
+    k = 9
+    1
+  }) + xs[k % 4]
+  assert r * 100 + k == 3109
+}

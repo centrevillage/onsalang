@@ -1,0 +1,69 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§11.3"]
+
+// W8-03 C1x: the evaluation order of the body of a flow in the interpreter (the same flows as `tests/host/eval_order_flow_c.onsa`, derived by hand from §3.5 and §11.3).
+// A flow has no effect but a panic (§11.2), so the order shows in the first panic, which the test of the interpreter can tell only by the line of the call it names; the messages and lines are
+// checked in C. Here: the values (a branch not taken and the right-hand side of `&&` that is not reached do not run, §3.5), and that a panic of the stage `block` is made at a call
+// of `process` before a sample, also with 0 frames ("`block` の式は `process` の呼び出しごとに 1 回" "0 フレームの呼び出しでも"). Every panic of the flows below is made at the call of `process`.
+
+flow left_first(x: U32 at sample) -> U32 at sample {
+  let t = [10, 20, 30]
+  t[x] + 12 / (x % 3)
+}
+
+flow stage_first(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 1)
+  i: U32 at block,
+) -> U32 at sample {
+  let a = 12 / x
+  let t = [1, 2, 3]
+  a + t[i]
+}
+
+flow guarded(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 0)
+  n: U32 at block,
+) -> U32 at sample {
+  let a = if n != 0 { 100 / n } else { 0 }
+  let b = n != 0 && 12 / n > 1
+  x + a + (if b { 1 } else { 0 })
+}
+
+test "the operands of a sample expression give the value when none panics" {
+  var s = left_first.init(8.0)
+  var out: [U32; 2] = [0; 2]
+  left_first.process(inout s, [1, 2], inout out)
+  assert out == [32, 36]
+}
+
+test "an index before a division panics at the sample whose index is out of range" {
+  var s = left_first.init(8.0)
+  var out: [U32; 2] = [0; 2]
+  left_first.process(inout s, [1, 9], inout out) //~ PANIC "an index before a division panics at the sample whose index is out of range"
+}
+
+test "the block stage gives the value at the samples" {
+  var s = stage_first.init(8.0)
+  var out: [U32; 2] = [0; 2]
+  stage_first.process(inout s, stage_first.Params { i: 1 }, [4, 6], inout out)
+  assert out == [5, 4]
+}
+
+test "a branch that is not taken and a short circuit do not run" {
+  var s = guarded.init(8.0)
+  var out: [U32; 2] = [0; 2]
+  guarded.process(inout s, guarded.Params { n: 0 }, [7, 8], inout out)
+  assert out == [7, 8]
+  guarded.process(inout s, guarded.Params { n: 4 }, [7, 8], inout out)
+  assert out == [33, 34]
+}
+
+test "the block stage panics at a call of no frames" {
+  var s = stage_first.init(8.0)
+  var out: [U32; 0] = []
+  stage_first.process(inout s, stage_first.Params { i: 9 }, [], inout out) //~ PANIC "the block stage panics at a call of no frames"
+}

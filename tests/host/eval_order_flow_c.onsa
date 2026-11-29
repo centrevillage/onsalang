@@ -1,0 +1,140 @@
+// onsa.toml
+// [package]
+// name = "eval_order_flow_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "eofl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§11.3", "§9.2"]
+//
+// # W8-03 C1x: the evaluation order of the body of a flow, which shows in the panic that is reported first (a flow has no effects other than a panic, §11.2). Derived by hand from §3.5 and §11.3:
+// # "同じ段の中では上の規則に従い" (left to right, a `let` before the `let` below it), the expressions of the stage `block` are evaluated once at each call of `process` before the samples
+// # ("`block` の式は `process` の呼び出しごとに 1 回", also with 0 frames), the stage `sample` at each sample, a branch or the right-hand side of `&&` only when it is taken. A panic of an exported
+// # call is the status 1, with the compiler's message and the line of the expression (`panic_message`, `panic_line`).
+//
+// # The two `let`s of the stage `block`, the one above first.
+// # a = 0, b = 0: `12 / a`; a = 1, b = 0: `12 / b`; a = 0, b = 1: `12 / a`; a = 1, b = 1: 12 + 12 at each frame.
+// [[test.host]]
+// name = "c: the lets of the block stage are evaluated from the top"
+// target = "host"
+// flow = "eval_order_flow_c.block_lets"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { a = 0, b = 0 }, frames = 2, status = 1, output = [0, 0], panic_message = "division by zero", panic_line = 103 },
+//   { call = "reset" },
+//   { call = "process", params = { a = 1, b = 0 }, frames = 2, status = 1, output = [0, 0], panic_message = "division by zero", panic_line = 104 },
+//   { call = "reset" },
+//   { call = "process", params = { a = 0, b = 1 }, frames = 2, status = 1, output = [0, 0], panic_message = "division by zero", panic_line = 103 },
+//   { call = "reset" },
+//   { call = "process", params = { a = 1, b = 1 }, frames = 2, status = 0, output = [24, 24] },
+// ]
+//
+// # `t[x] + 12 / (x % 3)` at a sample: the left operand first. x = 9: the index; x = 0: the division only (t[0] is in range); x = 1: 20 + 12 = 32.
+// [[test.host]]
+// name = "c: the operands of a sample expression are evaluated from the left"
+// target = "host"
+// flow = "eval_order_flow_c.left_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 9], status = 1, output = [0, 0], panic_message = "index out of range", panic_line = 111 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 0], status = 1, output = [0, 0], panic_message = "division by zero", panic_line = 111 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 1], status = 0, output = [32, 32] },
+// ]
+//
+// # `12 / (x % 3) + t[x]`: the division first. x = 9: the division (the message tells it from the index of the flow above); x = 4: the index only (4 % 3 = 1, t[4] is out of range); x = 1, 2: 12 + 20 = 32, 6 + 30 = 36.
+// [[test.host]]
+// name = "c: the right operand is evaluated after the left one in a flow too"
+// target = "host"
+// flow = "eval_order_flow_c.right_second"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1, 9], status = 1, output = [0, 0], panic_message = "division by zero", panic_line = 117 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 4], status = 1, output = [0, 0], panic_message = "index out of range", panic_line = 117 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1, 2], status = 0, output = [32, 36] },
+// ]
+//
+// # The stage `block` is evaluated at the call before any sample: `t[i]` (the stage block) panics before `12 / x` (the stage sample) at the first sample, whichever is written first.
+// # i = 9 and x = 0: the index; i = 1 and x = 0: the division at the first sample; i = 1 and x = 4, 6: 12 / 4 + t[1] = 5 and 12 / 6 + t[1] = 4.
+// [[test.host]]
+// name = "c: the block stage panics before the first sample"
+// target = "host"
+// flow = "eval_order_flow_c.stage_first"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { i = 9 }, frames = 2, input = [0, 0], status = 1, output = [0, 0], panic_message = "index out of range", panic_line = 128 },
+//   { call = "reset" },
+//   { call = "process", params = { i = 1 }, frames = 2, input = [0, 0], status = 1, output = [0, 0], panic_message = "division by zero", panic_line = 126 },
+//   { call = "reset" },
+//   { call = "process", params = { i = 1 }, frames = 2, input = [4, 6], status = 0, output = [5, 4] },
+// ]
+//
+// # The branch that is not taken and the right-hand side of `&&` that is not reached do not run: n = 0 gives no panic and the sample is the output; n = 4: 100 / 4 = 25, and 12 / 4 > 1 adds 1.
+// [[test.host]]
+// name = "c: a branch that is not taken and a short circuit do not panic"
+// target = "host"
+// flow = "eval_order_flow_c.guarded"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { n = 0 }, frames = 2, input = [7, 8], status = 0, output = [7, 8] },
+//   { call = "reset" },
+//   { call = "process", params = { n = 4 }, frames = 2, input = [7, 8], status = 0, output = [33, 34] },
+// ]
+
+@export
+pub flow block_lets(
+  @param(min: 0, max: 20, default: 1)
+  a: U32 at block,
+  @param(min: 0, max: 20, default: 1)
+  b: U32 at block,
+) -> U32 at sample {
+  let x = 12 / a
+  let y = 12 / b
+  x + y
+}
+
+@export
+pub flow left_first(x: U32 at sample) -> U32 at sample {
+  let t = [10, 20, 30]
+  t[x] + 12 / (x % 3)
+}
+
+@export
+pub flow right_second(x: U32 at sample) -> U32 at sample {
+  let t = [10, 20, 30]
+  12 / (x % 3) + t[x]
+}
+
+@export
+pub flow stage_first(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 1)
+  i: U32 at block,
+) -> U32 at sample {
+  let a = 12 / x
+  let t = [1, 2, 3]
+  a + t[i]
+}
+
+@export
+pub flow guarded(
+  x: U32 at sample,
+  @param(min: 0, max: 20, default: 0)
+  n: U32 at block,
+) -> U32 at sample {
+  let a = if n != 0 { 100 / n } else { 0 }
+  let b = n != 0 && 12 / n > 1
+  x + a + (if b { 1 } else { 0 })
+}

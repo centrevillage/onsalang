@@ -1,0 +1,165 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§12.2"]
+
+// W8-03 C1x: a `Buf` that is replaced (an assignment of a new `Buf`, a `move` of a variable that is assigned again) at a place of the evaluation order.
+// The expected values are derived by hand from §3.5: left to right ("二項演算子は左の被演算子から"), the arguments in order and all of them before the call, the right-hand side of an assignment
+// before its place, `if` and a block where they are written. A `Buf` is an owned value: what an earlier operand read (a length, an element, a value the call returned) is of the `Buf`
+// that was in the place when it was read, and what a later operand reads is of the `Buf` that the earlier operand put there (§5.2: a moved `var` is usable again once it is assigned).
+
+struct B {
+  b: Buf[U32],
+  n: U32,
+}
+
+// A `Buf` of `n` elements, the first `v`, the last `v + 1` (`n` is not 0).
+fn mk(n: U32, v: U32) -> Buf[U32] uses {Alloc} {
+  var b: Buf[U32] = Buf.zeroed(n)
+  b[0] = v
+  b[n - 1] = v + 1
+  b
+}
+
+fn len_of(move b: Buf[U32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn pair(a: U32, b: U32) -> U32 {
+  a * 10 + b
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+// `s.b[1]` is read (11) before the block replaces `s.b`: 11 + 100 = 111; then `s.b[1]` is of the new `Buf` (21).
+fn read_before_the_block_replaces() -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  var t: Buf[U32] = mk(2, 20)
+  let r = s.b[1] + ({
+    s.b = move t
+    100
+  })
+  r * 1000 + s.b[1]
+}
+
+// The block replaces `s.b` first (`mk(2, 20)`: 21), and the element is read after it: 100 + 21 = 121; `s.b[1]` is 21.
+fn read_after_the_block_replaces() -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  var t: Buf[U32] = mk(2, 20)
+  let r = ({
+    s.b = move t
+    100
+  }) + s.b[1]
+  r * 1000 + s.b[1]
+}
+
+// The first argument is the length of the old `Buf` (2); the second argument replaces it by one of 5 elements before the call: `pair(2, 0)` = 20; then `s.b.len()` is 5.
+fn length_before_the_argument_replaces() -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  var t: Buf[U32] = mk(5, 20)
+  let r = pair(s.b.len(), {
+    s.b = move t
+    0
+  })
+  r * 10 + s.b.len()
+}
+
+// The right-hand side reads the old `Buf` (length 2) to make the new one of length 3: the old one is dropped after the right-hand side is evaluated.
+// `mk(3, tick(inout log, 4))`: the last element is 5, and `log` is 4.
+fn new_buf_from_the_old_one() -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  var log: U32 = 0
+  s.b = mk(s.b.len() + 1, tick(inout log, 4))
+  s.b.len() * 1000 + s.b[2] * 10 + log
+}
+
+// `len_of(move t)` consumes `t` (4 elements) and the block after it assigns `t` again: the sum is 4 + 1; `t` is the new `Buf` (1 element), its element 8 (`mk(1, 7)` sets the first to 7 and then the last, the same, to 8).
+fn moved_then_assigned_again() -> U32 uses {Alloc} {
+  var t: Buf[U32] = mk(4, 10)
+  let r = len_of(move t) + ({
+    t = mk(1, 7)
+    1
+  })
+  r * 100 + t.len() * 10 + t[0]
+}
+
+// The block before the call assigns `t` (1 element) and `len_of(move t)` consumes that one: 1 + 0, in the order written.
+fn assigned_then_moved() -> U32 uses {Alloc} {
+  var t: Buf[U32] = mk(4, 10)
+  let r = ({
+    t = mk(1, 7)
+    0
+  }) + len_of(move t)
+  r
+}
+
+// An arm replaces the `Buf`, and the operand to its right reads it; with the arm not taken the old one: `(if c { s.b = move t; 1 } else { 2 }) + s.b[0]`.
+fn arm_replaces_then_read(c: Bool) -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  var t: Buf[U32] = mk(2, 20)
+  (if c {
+    s.b = move t
+    1
+  } else { 2 }) + s.b[0]
+}
+
+// The element is read first, the arm replaces it after: `s.b[0] + (if c { s.b = move t; 1 } else { 2 })`.
+fn read_then_arm_replaces(c: Bool) -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  var t: Buf[U32] = mk(2, 20)
+  let r = s.b[0] + (if c {
+    s.b = move t
+    1
+  } else { 2 })
+  r * 100 + s.b[0]
+}
+
+// A callee that replaces the `Buf` of an `inout` argument by one of `n` elements (the first 3, the last 4).
+fn grow(inout b: Buf[U32], n: U32) -> U32 uses {Alloc} {
+  b = mk(n, 3)
+  n
+}
+
+// `s.b[1]` is read before the call replaces `s.b` (11), then `grow` gives 4: 15; `s.b` has 4 elements.
+fn read_before_the_callee_replaces() -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  let r = s.b[1] + grow(inout s.b, 4)
+  r * 100 + s.b.len()
+}
+
+// `grow` first (4), then the last element of the new `Buf` (4): 8; `s.b` has 4 elements.
+fn read_after_the_callee_replaces() -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  let r = grow(inout s.b, 4) + s.b[3]
+  r * 100 + s.b.len()
+}
+
+// The arguments in order: `s.b.len()` is the old length 2 and `grow` gives 4: `pair(2, 4)` = 24; the other way round `pair(4, 4)` = 44.
+fn length_and_the_callee(first: Bool) -> U32 uses {Alloc} {
+  var s = B { b: mk(2, 10), n: 0 }
+  if first { pair(s.b.len(), grow(inout s.b, 4)) } else { pair(grow(inout s.b, 4), s.b.len()) }
+}
+
+test "an element is read before the callee that replaces the Buf" { assert read_before_the_callee_replaces() == 1504 }
+test "an element is read after the callee that replaces the Buf" { assert read_after_the_callee_replaces() == 804 }
+test "a length is read in the order of the arguments around a callee that replaces the Buf" {
+  assert length_and_the_callee(true) == 24
+  assert length_and_the_callee(false) == 44
+}
+test "an element is read before the block that replaces the Buf" { assert read_before_the_block_replaces() == 111021 }
+test "an element is read after the block that replaces the Buf" { assert read_after_the_block_replaces() == 121021 }
+test "a length is read before the argument that replaces the Buf" { assert length_before_the_argument_replaces() == 205 }
+test "the old Buf is read by the right-hand side that replaces it" { assert new_buf_from_the_old_one() == 3054 }
+test "a moved variable is assigned again by the operand after it" { assert moved_then_assigned_again() == 518 }
+test "a variable is assigned and then moved in the order written" { assert assigned_then_moved() == 1 }
+test "an arm that replaces the Buf comes before the operand to its right" {
+  assert arm_replaces_then_read(true) == 21
+  assert arm_replaces_then_read(false) == 12
+}
+test "an arm that replaces the Buf comes after the operand to its left" {
+  assert read_then_arm_replaces(true) == 1120
+  assert read_then_arm_replaces(false) == 1210
+}

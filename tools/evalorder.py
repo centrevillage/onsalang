@@ -11,6 +11,8 @@ An `inout` window that sema rejects (E0702, §5.2, S-1275) is kept out when a ca
 `sweep` tells what sema still rejects. The cases that C runs (`--host`) are the ones without a panic and the ones with two panics (the status is 1, the message and
 the line of the first: `panic_message`, `panic_line`, of `MESSAGE` and of the line of its mark).
 The Onsa functions that the cases call are in `tools/evalorder_prelude.onsa`; `fold` there and `fold` here are the same sum.
+The positions of `EXT` (`match`, `aggarg`, `deep`, `forsrc`, `late`) have one more root, `r` (a struct whose `k` is an index that a callee of `r` writes, and whose array of arrays is a place of five steps), the forms
+of `G.ext` and `tools/evalorder_prelude_ext.onsa`; the other positions are the same as before the root was added (`check`).
 """
 import copy
 import random
@@ -24,12 +26,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table")
+EXT = ("match", "aggarg", "deep", "forsrc", "late")  # the positions whose state has the root `r` (and the forms of `G.ext`)
+POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table") + EXT
 PLACED = {p: (1, 28, 15) for p in POSITIONS}  # position: (seed, cases of the interpreter, cases of C)
 PLACED |= {"operand": (10, 28, 15), "args": (3, 28, 15), "inout": (25, 28, 15), "index": (7, 28, 15), "assign": (38, 28, 15), "alias": (14, 28, 15), "literal": (26, 28, 15),
-           "logic": (2, 28, 15), "cond": (4, 28, 15), "while": (18, 28, 15), "for": (20, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail
+           "logic": (2, 28, 15), "cond": (4, 28, 15), "while": (18, 28, 15), "for": (20, 28, 15),
+           "forsrc": (12, 28, 15), "late": (23, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail; `forsrc` has the cases that d447258 fails (an index of the source place that is read after the effect of the next one); `late`, the cases that a write hoisted before the operand changes most
 SPEC = '["§3.5", "§5.2", "§7", "§12.2", "§12.7"]'
 FOLD = "fold(log, k, t, xs, g, h, ps, ws, p)"
+FOLDS = [FOLD]  # the sum that the case being written ends with (of its roots)
 
 
 class Panic(Exception):  # args: the uid of the node that panics
@@ -44,11 +49,14 @@ def pt(a, b):
     return {"a": a, "b": b}
 
 
-def init():
+def init(ext=False):
     ws = [{"ps": [pt(n + 1, n + 2), pt(n + 3, n + 4), pt(n + 5, n + 6)], "m": n + 7} for n in (10, 20, 30)]
-    return {"log": 0, "k": 0, "t": 0, "xs": [10, 20, 30, 40], "g": [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
+    st = {"log": 0, "k": 0, "t": 0, "xs": [10, 20, 30, 40], "g": [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
             "h": [[[100 + 9 * i + 3 * j + l for l in range(3)] for j in range(3)] for i in range(3)],
             "ps": [pt(1, 2), pt(3, 4), pt(5, 6)], "ws": ws, "p": pt(7, 8)}  # fmt: skip
+    if ext:  # `r.es` are enums (the tag, the payload): `A(1)`, `B(2)`, `C`
+        st["r"] = {"ws": [{"ps": [pt(n + 1, n + 2), pt(n + 3, n + 4), pt(n + 5, n + 6)], "m": n + 7} for n in (40, 50, 60)], "k": 0, "es": [(0, 1), (1, 2), (2, 0)]}
+    return st
 
 
 def fold(st):
@@ -57,9 +65,12 @@ def fold(st):
         vals += st["g"][i] + [st["ps"][i]["a"], st["ps"][i]["b"]]
     for w in st["ws"]:
         vals += [x for q in w["ps"] for x in (q["a"], q["b"])] + [w["m"]]
-    vals += [x for plane in st["h"] for row in plane for x in row]
+    vals += [x for plane in st["h"] for row in plane for x in row] + [st["p"]["a"], st["p"]["b"]]
+    if "r" in st:
+        vals += [x for w in st["r"]["ws"] for x in [y for q in w["ps"] for y in (q["a"], q["b"])] + [w["m"]]] + [st["r"]["k"]]
+        vals += [1000 * (t + 1) + n for t, n in st["r"]["es"]]
     f = 0
-    for v in vals + [st["p"]["a"], st["p"]["b"]]:
+    for v in vals:
         f = (f * 131 + v) % 1000003
     return f
 
@@ -68,12 +79,13 @@ def fold(st):
 WRITE = {"set_to": lambda c, k, v: c.__setitem__(k, v), "set_pa": lambda c, k, v: c[k].__setitem__("a", v),
          "set_p": lambda c, k, v: c.__setitem__(k, pt(v, v + 1)), "set_wm": lambda c, k, v: c[k].__setitem__("m", v),
          "set_wp": lambda c, k, v: c[k]["ps"][1].__setitem__("b", v), "set_all": lambda c, k, v: c.__setitem__(k, [v] * 4),
-         "put3": lambda c, k, v: (c[k][0].__setitem__(slice(None), [v] * 3), c[k][2].__setitem__(slice(None), [v + 2] * 3))}  # fmt: skip
+         "put3": lambda c, k, v: (c[k][0].__setitem__(slice(None), [v] * 3), c[k][2].__setitem__(slice(None), [v + 2] * 3)),
+         "set_e": lambda c, k, v: c.__setitem__(k, (1, v))}  # fmt: skip
 
 
 class Run:
-    def __init__(s):
-        s.st = init()
+    def __init__(s, ext=False):
+        s.st = init(ext)
 
     def cell(s, pl):  # (container, key) of a place: the indices read from the left, each checked as it is read
         _, root, steps = pl
@@ -123,6 +135,25 @@ class Run:
         if k in ("next", "next3"):
             st["k"] += 1
             return st["k"] % 3 if k == "next3" else st["k"]
+        if k in ("nextp", "vnext"):  # `next(inout <place>)`; `vnext(inout r)`, `vbump(inout r)`: the callee writes `r.k`
+            c, key = s.cell(e[1]) if k == "nextp" else (st["r"], "k")
+            c[key] += 1
+            return c[key]
+        if k == "peek":  # the place is read where the argument stands, its last digit goes to `log`
+            c, key = s.cell(e[1])
+            s.log(c[key] % 10)
+            return c[key]
+        if k == "mke":
+            a = s.ev(e[1])
+            return (a % 3, s.ev(e[2]))
+        if k == "mt":  # `match <enum> { A(m) => .., B(m) => .., C => .. }`: the payload is a Copy binding, the value it has when the arm is chosen
+            tag, n = s.ev(e[1])
+            if tag < 2:
+                st[e[2][tag]] = n
+            return s.ev(e[3][tag])
+        if k == "apl":  # `first(<literal>, d)`, `rowv([..], d)`: the literal is a value built where the argument stands
+            q, d = s.ev(e[2]), s.ev(e[3])
+            return q["a"] % 1000 * 10 + d % 1000 if e[1] == "first" else q[0] % 1000 + q[1] % 1000 * 10 + d % 1000
         if k == "mix":
             a, b = s.ev(e[1]), s.ev(e[2])
             return ((a % 1000) * 7 + b % 1000) * 7 + s.ev(e[3]) % 1000
@@ -204,6 +235,11 @@ class Run:
             elif k == "while":
                 while s.cond(x[1]) and s.body(x[2]):
                     pass
+            elif k == "each":  # `for s in <place>`: the place is read once; the body writes nothing of it (E0715)
+                c, key = s.cell(x[1])
+                for st["s"] in list(c[key]):
+                    if not s.body(x[2]):
+                        break
             elif k == "for":
                 lo, hi = s.ev(x[1]), s.ev(x[2])
                 for st["j"] in range(lo, hi):
@@ -221,7 +257,7 @@ class Run:
 
 def expect(case):
     """("val", the value of the end state, of the `return` or of the `?`) or ("panic", the uid of the first panic)."""
-    r = Run()
+    r = Run(case.get("ext"))
     try:
         r.run(case["stmts"])
     except Panic as p:
@@ -236,7 +272,7 @@ def M(u):
     return f"\x01{u}\x02"
 
 
-ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try"}
+ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl"}
 BARE = {"add": ATOM | {"div"}, "mod": ATOM | {"mod"}, "cmp": ATOM | {"div", "mod", "add"}}  # what stands without parentheses as an operand
 IND = [2]  # the indentation of the statement that is written
 
@@ -294,8 +330,19 @@ def pe(e):
         return f"{k}(inout k)"
     if k == "try":
         return f"chk(inout log, {e[1]})?"
-    if k in ("mix", "mkp"):
+    if k in ("mix", "mkp", "mke"):
         return k + "(" + ", ".join(pe(x) for x in e[1:]) + ")"
+    if k == "nextp":
+        return f"next(inout {tx(e[1])})"
+    if k == "vnext":
+        return f"{e[1]}(inout r)"
+    if k == "peek":
+        return f"peek(inout log, {tx(e[1])})"
+    if k == "apl":
+        return f"{e[1]}({pe(e[2])}, {pe(e[3])})"
+    if k == "mt":
+        pat = [f"E.A({e[2][0]})", f"E.B({e[2][1]})", "E.C"]
+        return f"match {pe(e[1])} {{ " + ", ".join(f"{pat[i]} => {pe(a)}" for i, a in enumerate(e[3])) + " }"
     if k == "slit":
         return "P { a: " + pe(e[1]) + ", b: " + pe(e[2]) + " }"
     if k in ("arr", "tup"):
@@ -318,7 +365,7 @@ def pe(e):
     if k in ("ifc", "ifb"):
         return f"if {pc(e[1]) if k == 'ifc' else e[1]} {{ 1 }} else {{ 0 }}"
     if k == "ex":
-        return f"if k > {e[2]} {{ {dict(ret='return ' + FOLD, brk='break', cnt='continue')[e[1]]} }} else {{ 4 }}"
+        return f"if k > {e[2]} {{ {dict(ret='return ' + FOLDS[0], brk='break', cnt='continue')[e[1]]} }} else {{ 4 }}"
     raise AssertionError(k)
 
 
@@ -336,6 +383,8 @@ def ps(x, ind):
         return f"{sp}t = " + (f"({x[1]}[0].a % 1000) * 100 + ({x[1]}[2].b % 1000)" if x[2] == "arr" else f"({x[1]}.0.a % 1000) * 100 + {x[1]}.1") + "\n"
     if k == "while":
         return f"{sp}while {pc(x[1])} {{\n{sub(x[2])}{sp}}}\n"
+    if k == "each":
+        return f"{sp}for s in {tx(x[1])} {{\n{sub(x[2])}{sp}}}\n"
     if k == "for":
         return f"{sp}for j in {pe(x[1])} ..< {pe(x[2])} {{\n{sub(x[3])}{sp}}}\n"
     if k == "ife":
@@ -347,8 +396,9 @@ def ps(x, ind):
 
 # ---- building the cases ----
 PLACES = {"S": ["xs:I", "g:II", "h:III", "ps:Ia", "ps:Ib", "p:a", "p:b", "ws:Im", "ws:IpIa", "ws:IpIb"], "P": ["ps:I", "p:", "ws:IpI"], "W": ["ws:I"], "R": ["g:I", "h:II"], "R2": ["h:I"]}
-FIELD = {"a": "a", "b": "b", "m": "m", "p": "ps"}
-CALLEE_TYPE = {"set_to": "S", "set_pa": "P", "set_p": "P", "set_wm": "W", "set_wp": "W"}
+PLACES_X = {**PLACES, "S": PLACES["S"] + ["r:wIpIa", "r:wIpIb", "r:wIm", "r:k"], "P": PLACES["P"] + ["r:wIpI"], "W": PLACES["W"] + ["r:wI"], "E": ["r:eI"]}  # with `r`
+FIELD = {"a": "a", "b": "b", "m": "m", "p": "ps", "w": "ws", "k": "k", "e": "es"}
+CALLEE_TYPE = {"set_to": "S", "set_pa": "P", "set_p": "P", "set_wm": "W", "set_wp": "W", "set_e": "E"}
 
 
 def nodes(e):
@@ -375,8 +425,12 @@ def writes(e):
     """The paths that evaluating `e` writes (`log` and `k` are roots)."""
     out = set()
     for n in nodes(e):
-        if n[0] in ("tick", "boom", "try"):
+        if n[0] in ("tick", "boom", "try", "peek"):
             out.add(("log",))
+        elif n[0] == "nextp":
+            out.add(path(n[1]))
+        elif n[0] == "vnext":
+            out.add(("r",))
         elif n[0] in ("next", "next3"):
             out.add(("k",))
         elif n[0] == "wr":
@@ -386,9 +440,13 @@ def writes(e):
     return out
 
 
+def reads(e):  # the paths that evaluating `e` reads: a place or a local that is read, a place that an argument holds
+    return {path(n[1]) for n in nodes(e) if n[0] in ("rd", "rdagg", "peek")} | {(n[1],) for n in nodes(e) if n[0] == "v"} | {path(n[2]) for n in nodes(e) if n[0] == "bor"}
+
+
 def held(e):  # the paths that a plain place held as an argument names: a read, or the tail of an `if` arm or a block
     k = e[0]
-    return {path(e[1])} if k == "rd" else {(e[1],)} if k == "v" else held(e[2]) | held(e[3]) if k == "if" else held(e[2]) if k == "blk" else set()
+    return {path(e[1])} if k == "rd" else {(e[1],)} if k == "v" else held(e[2]) | held(e[3]) if k == "if" else held(e[2]) if k == "blk" else set().union(*map(held, e[3])) if k == "mt" else set()
 
 
 def legal(case):
@@ -396,14 +454,20 @@ def legal(case):
     plain place read) is not written by another argument, and an `inout` place is not read as a plain place by another; an index does not write
     its base (S-1275); the places of a planar literal do not overlap."""
     for n in nodes(case["stmts"]):
-        if n[0] in ("mix", "wr", "bor", "view"):
+        if n[0] == "peek" and clash({("log",)}, writes(n[1])):  # `inout log` and an index that writes `log`
+            return False
+        if n[0] in ("mix", "mke", "apl", "wr", "bor", "view"):
             tgt = n[2] if n[0] in ("wr", "bor") else n[1] if n[0] == "view" else None
-            args = [tgt] + list(n[3:] if n[0] in ("wr", "bor") else n[2:4]) if tgt else list(n[1:])
+            args = [tgt] + list(n[3:] if n[0] in ("wr", "bor") else n[2:4]) if tgt else list(n[2:4] if n[0] == "apl" else n[1:])
             hold = [tpaths(tgt) if i == 0 and tgt else held(a) for i, a in enumerate(args)]
             if n[0] == "wr" and clash(tpaths(tgt), hold[1]):
                 return False
             if any(clash(hold[i], writes(a)) for i in range(len(args)) for j, a in enumerate(args) if i != j):
                 return False
+        if n[0] == "each" and clash({path(n[1])}, writes(n[2])):  # E0715: the body does not write the place that is iterated
+            return False
+        if n[0] == "each" and clash(reads([x[1] for x in n[1][2] if x[0] == "i"]), writes(n[2])):  # a gap of the spec (reported by C1x/t): whether an index of the source is read again after the body writes it is not stated, so the cases keep it out
+            return False
         if n[0] == "planar" and any(clash({path(a)}, {path(b)} | writes(b)) for i, a in enumerate(n[1]) for j, b in enumerate(n[1]) if i != j):
             return False
         if n[0] == "pl" and any(x[0] == "i" and clash({path(("pl", n[1], n[2][:j]))}, writes(x[1])) for j, x in enumerate(n[2])):
@@ -414,8 +478,9 @@ def legal(case):
 class G:
     """The random choice of the forms of one case; `panic` lets the forms panic, `exits` is the exits that may stand in a value."""
 
-    def __init__(s, rnd, panic, exits):
-        s.r, s.panic, s.exits, s.u, s.dc = rnd, panic, exits, 0, rnd.randint(0, 8)
+    def __init__(s, rnd, panic, exits, ext=False):
+        s.r, s.panic, s.exits, s.u, s.dc, s.ext = rnd, panic, exits, 0, rnd.randint(0, 8), ext
+        s.pl = PLACES_X if ext else PLACES
 
     def uid(s):
         s.u += 1
@@ -437,7 +502,9 @@ class G:
     def idx(s, d, hot=False):  # `hot`: the index reads `k`, so a later argument that writes `k` is seen
         if hot:
             return ("mod", ("v", "k"), 3)
-        c = s.pick([("lit", 4), ("kmod", 4), ("next3", 3), ("modv", 2 if d else 0), ("bad", 3 if s.panic else 0)])
+        c = s.pick([("lit", 4), ("kmod", 4), ("next3", 3), ("modv", 2 if d else 0), ("bad", 3 if s.panic else 0)] + ([("vk", 6), ("vnx", 2)] if s.ext else []))
+        if c in ("vk", "vnx"):  # the index is read from `r.k`, or written by a callee of `r`
+            return ("mod", ("rd", ("pl", "r", [("f", "k")])) if c == "vk" else ("vnext", s.r.choice(["vnext", "vbump"])), 3)
         if c == "lit":
             return ("n", s.r.randint(0, 2))
         if c == "kmod":
@@ -447,13 +514,13 @@ class G:
         return ("mod", s.val(d - 1), 3) if c == "modv" else s.r.choice([("nine",), s.boom(), s.div()])
 
     def place(s, ty, d, under=None, hot=False):
-        root, path = s.r.choice([t for t in PLACES[ty] if under in (None, t.split(":")[0])]).split(":")
+        root, path = s.r.choice([t for t in s.pl[ty] if under in (None, t.split(":")[0])]).split(":")
         return ("pl", root, [("i", s.idx(d, hot), s.uid()) if c == "I" else ("f", FIELD[c]) for c in path])
 
     def wr(s, d, under=None):
-        callee = s.pick([("set_to", 4), ("set_pa", 3), ("set_p", 2), ("set_wm", 2), ("set_wp", 2), ("set_all", 1), ("fill_s", 3), ("put2", 2), ("put3", 1)])
+        callee = s.pick([("set_to", 4), ("set_pa", 3), ("set_p", 2), ("set_wm", 2), ("set_wp", 2), ("set_all", 1), ("fill_s", 3), ("put2", 2), ("put3", 1)] + ([("set_e", 3)] if s.ext else []))
         ty = CALLEE_TYPE.get(callee)
-        if under and (ty is None or not [t for t in PLACES[ty] if t.split(":")[0] == under]):
+        if under and (ty is None or not [t for t in s.pl[ty] if t.split(":")[0] == under]):
             callee, ty = "set_to", "S"
         hot = s.r.random() < 0.3
         if callee in ("set_all", "put3"):
@@ -467,6 +534,15 @@ class G:
             tgt = s.place(ty, d, under, hot)
         return ("wr", callee, tgt, ("next",) if hot else s.val(d - 1))
 
+    def mt(s, d):  # `match <enum value or place> { A(m) => m + .., B(m) => m + .., C => .. }`
+        names = (f"m{s.uid()}", f"m{s.uid()}")
+        scrut = ("rdagg", s.place("E", d)) if s.r.random() < 0.5 else ("mke", s.val(d - 1), s.val(d - 1))
+        return ("mt", scrut, names, [("add", ("v", names[0]), s.val(d - 1)), ("add", ("v", names[1]), s.val(d - 1)), s.val(d - 1)])
+
+    def apl(s, d):  # an aggregate that is not a place, as the argument that is not the last
+        lit = s.r.choice([("slit", s.val(d - 1), s.val(d - 1)), ("mkp", s.val(d - 1))])
+        return ("apl", "first", lit, s.val(d - 1)) if lit[0] == "slit" or s.r.random() < 0.5 else ("apl", "rowv", ("arr", [s.val(d - 1) for _ in range(3)]), s.val(d - 1))
+
     def blk(s, d):
         return ("blk", [("asg", s.place("S", d - 1), s.val(d - 1)) for _ in range(s.r.randint(1, 2))], s.val(d - 1))
 
@@ -475,8 +551,8 @@ class G:
         return (op or s.r.choice(["and", "or"]), c, ("gt", s.val(d - 1, True), s.r.randint(0, 30))) if op or s.r.random() < 0.3 else c
 
     def val(s, d, comp=False):
-        leaf = [("n", 3), ("rk", 2), ("rd", 5), ("tick", 3), ("next", 3), ("dv", 1), ("pan", 4 if s.panic else 0), ("ex", 3 if s.exits else 0)]
-        cmpd = [("add", 3), ("mix", 2), ("wr", 6), ("bor", 3), ("blk", 3), ("if", 3), ("lg", 2)]
+        leaf = [("n", 3), ("rk", 2), ("rd", 5), ("tick", 3), ("next", 3), ("dv", 1), ("pan", 4 if s.panic else 0), ("ex", 3 if s.exits else 0)] + ([("peek", 3), ("nextp", 2), ("vnext", 2)] if s.ext else [])
+        cmpd = [("add", 3), ("mix", 2), ("wr", 6), ("bor", 3), ("blk", 3), ("if", 3), ("lg", 2)] + ([("mt", 4), ("apl", 3)] if s.ext else [])
         c, r = s.pick(cmpd if comp and d > 0 else (leaf + cmpd if d > 0 else leaf)), s.r
         v = lambda: s.val(d - 1)  # noqa: E731
         if c == "n":
@@ -485,6 +561,12 @@ class G:
             return ("v", "k")
         if c == "rd":
             return ("rd", s.place("S", d))
+        if c in ("peek", "nextp"):
+            return (c, s.place("S", d))
+        if c == "vnext":
+            return (c, r.choice(["vnext", "vbump"]))
+        if c in ("mt", "apl"):
+            return s.mt(d) if c == "mt" else s.apl(d)
         if c in ("tick", "next"):
             return (c, s.digit()) if c == "tick" else (c,)
         if c == "dv":
@@ -597,8 +679,46 @@ def c_table(g, d):  # reads of a root around a call that writes a field of it (R
     return out(g, ("add", ("add", parts[0], parts[1]), parts[2]))
 
 
+def c_match(g, d):  # the value of a `match` on an enum: a value that is built, or a place that the arm writes after the payload is bound
+    e = g.mt(d)
+    return out(g, ("add", g.val(d), e) if g.r.random() < 0.3 else e)
+
+
+def c_aggarg(g, d):
+    e = g.apl(d)
+    return out(g, ("add", e, g.val(d)) if g.r.random() < 0.3 else e)
+
+
+def c_deep(g, d):  # a place of up to five steps under `r` whose index reads `r.k` or is written by a callee of `r`, the right-hand side may write `r` (V-29)
+    agg = g.r.random() < 0.3
+    pl = g.place("P" if agg else "S", d, "r")
+    v = g.r.choice([("vnext", g.r.choice(["vnext", "vbump"])), ("nextp", ("pl", "r", [("f", "k")])), g.wr(d, "r"), g.val(d), g.val(d)])
+    return [("asg", pl, ("mkp", v) if agg else v)]
+
+
+def c_forsrc(g, d):  # `for s in <place>`: the index of the place is read once, the statements around the loop write what it iterates
+    src = g.place("R", d) if g.r.random() < 0.6 else ("pl", "xs", [])
+    if g.r.random() < 0.12:  # the first index reads a variable that the second one writes: `h[k % 3][next3(inout k)]` is the row of the old `k` (§3.5)
+        first, second = g.r.choice([(("v", "k"), ("next3",)), (("rd", ("pl", "r", [("f", "k")])), ("mod", ("vnext", g.r.choice(["vnext", "vbump"])), 3))])
+        src = ("pl", "h", [("i", ("mod", first, 3), g.uid()), ("i", second, g.uid())])
+    body = [("asg", ("pl", "n", []), ("add", ("v", "n"), ("v", "s")))] + ([("asg", g.place("S", d), g.val(d))] if g.r.random() < 0.6 else [])
+    around = lambda: [("asg", g.place("S", d), g.val(d))] if g.r.random() < 0.5 else []  # noqa: E731
+    return [("var", "n", 0)] + around() + [("each", src, body)] + around() + [SET(("v", "n"))]
+
+
+def c_late(g, d):  # a block writes a variable that an operand before it reads, and the operand has an effect: a checked index, a call
+    x = g.r.choice([("pl", "k", []), ("pl", "r", [("f", "k")]), ("pl", "ps", [("i", ("n", 0), g.uid()), ("f", "a")]), ("pl", "g", [("i", ("n", 0), g.uid()), ("i", ("n", 1), g.uid())])])
+    a = g.r.choice([("rd", ("pl", "xs", [("i", ("rd", x), g.uid())])), ("peek", x)])
+    a = ("add", ("tick", g.digit()), a) if g.r.random() < 0.4 else a
+    w = ("blk", [("asg", x, ("n", g.r.choice([0, 1, 2, 3, 9])))], ("n", g.r.randint(2, 5)))
+    b = ("if", ("gt", ("v", "k"), g.r.randint(0, 1)), w, ("n", 4)) if g.r.random() < 0.3 else w
+    t = ("tick", g.digit())
+    return out(g, g.r.choice([("add", a, b), ("add", b, a), ("mix", a, t, b), ("mix", b, t, a)]))
+
+
 CONTEXTS = {"operand": c_operand, "args": c_args, "borrow": c_borrow, "inout": c_inout, "index": c_index, "assign": c_assign, "alias": c_alias,
-            "literal": c_literal, "logic": c_logic, "cond": c_cond, "while": c_while, "for": c_for, "table": c_table}  # fmt: skip
+            "literal": c_literal, "logic": c_logic, "cond": c_cond, "while": c_while, "for": c_for, "table": c_table,
+            "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late}  # fmt: skip
 
 
 def make_case(pos, seed, i):
@@ -607,12 +727,12 @@ def make_case(pos, seed, i):
     while True:
         style = rnd.choices(["val", "ret", "loop", "try", "panic", "pret"], [50, 8, 10, 8, 18, 6])[0]
         exits = {"val": [], "panic": [], "ret": ["ret"], "pret": ["ret"], "loop": ["brk", "cnt"], "try": ["try"]}[style]
-        g = G(rnd, style in ("panic", "pret"), exits)
+        g = G(rnd, style in ("panic", "pret"), exits, pos in EXT)
         stmts = CONTEXTS[pos](g, rnd.choice([1, 1, 2]))
         stmts = [("loop", 3, stmts)] if style == "loop" else stmts
         r = rnd.random() if style == "val" else 1  # a value case is in a test, a function or a function whose state is `inout` parameters (`res`)
         kind = "res" if exits == ["try"] or r < 0.3 else "fn" if exits or r < 0.6 else "test"
-        case = {"pos": pos, "i": i, "stmts": stmts, "style": style, "kind": kind}
+        case = {"pos": pos, "i": i, "stmts": stmts, "style": style, "kind": kind, "ext": pos in EXT}
         if legal(case):
             return case
 
@@ -621,8 +741,6 @@ def make_case(pos, seed, i):
 DECLS = ["var log: U32 = 0", "var k: U32 = 0", "var t: U32 = 0", "var xs: [U32; 4] = new_xs()", "var g: [[U32; 3]; 3] = new_g()",
          "var h: [[[U32; 3]; 3]; 3] = new_h()",
          "var ps: [P; 3] = new_ps()", "var ws: [W; 3] = new_ws()", "var p: P = P { a: 7, b: 8 }"]  # fmt: skip
-NAMES = [d.split()[1].rstrip(":") for d in DECLS]
-PARAMS = ", ".join(f"inout {d[4:].split(' =')[0]}" for d in DECLS)
 MARK = re.compile(r"\x01(\d+)\x02")
 
 
@@ -633,18 +751,20 @@ def is_panic(n):
 def case_text(case, name, host):
     """The text of a case, with its marks. A panic that the test itself names (`//~ PANIC`) is on a line of its own body."""
     kind, fn, (what, v) = case["kind"], f"c{case['i']}", expect(case)
+    ds, fold = (DECLS + ["var r: V = new_v()"], f"fold_v({FOLD}, r)") if case["ext"] else (DECLS, FOLD)
+    FOLDS[0] = fold
     body = "".join(ps(x, 2) for x in case["stmts"])
-    decls = "".join(f"  {d}\n" for d in DECLS)
-    call = f"  let _ = {fn}_r(" + ", ".join("inout " + n for n in NAMES) + ")\n"
-    helper = f"fn {fn}_r({PARAMS}) -> Result[U32, U32] {{\n{body}  Ok(0)\n}}\n\n" if kind == "res" else ""
+    decls = "".join(f"  {d}\n" for d in ds)
+    call = f"  let _ = {fn}_r(" + ", ".join("inout " + d.split()[1].rstrip(":") for d in ds) + ")\n"
+    helper = f"fn {fn}_r({', '.join('inout ' + d[4:].split(' =')[0] for d in ds)}) -> Result[U32, U32] {{\n{body}  Ok(0)\n}}\n\n" if kind == "res" else ""
     if host:
-        return helper + f"@export\npub fn {fn}() -> U32 {{\n{decls}{call if kind == 'res' else body}  {FOLD}\n}}\n"
-    mark, last = f' //~ PANIC "{name}"', f"  assert {FOLD} == {v if what == 'val' else 0}\n"
+        return helper + f"@export\npub fn {fn}() -> U32 {{\n{decls}{call if kind == 'res' else body}  {fold}\n}}\n"
+    mark, last = f' //~ PANIC "{name}"', f"  assert {fold} == {v if what == 'val' else 0}\n"
     if kind == "test":
         return f'test "{name}" {{\n{decls}{body}{last}}}\n'
     if kind == "fn":
         use = f"let _ = {fn}()" + mark if what == "panic" else f"assert {fn}() == {v}"
-        return f'fn {fn}() -> U32 {{\n{decls}{body}  {FOLD}\n}}\n\ntest "{name}" {{\n  {use}\n}}\n'
+        return f'fn {fn}() -> U32 {{\n{decls}{body}  {fold}\n}}\n\ntest "{name}" {{\n  {use}\n}}\n'
     return helper + f'test "{name}" {{\n{decls}{call.rstrip(chr(10))}{mark if what == "panic" else ""}\n{last}}}\n'
 
 
@@ -709,7 +829,7 @@ def build(pos, seed, count, host=False, stem=None):
         assert not mark or "//~ PANIC" in body[-1], name
         r = f"status = 0, result = {v}" if what == "val" else f'status = 1, panic_message = "{MESSAGE[kind]}", panic_line = {BOOM if kind == "boom" else LINE}'
         steps += f'// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
-    prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text()
+    prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text() + (f"\n{(ROOT / 'tools/evalorder_prelude_ext.onsa').read_text()}" if pos in EXT else "")
     text = header(pos, seed, count, host, steps, stem) + "\n" + prelude + "\n" + "\n".join(body)
     return lines_at(text) if host else text
 
@@ -784,7 +904,7 @@ def _sweep_args(p):
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example)
 COMMANDS = {
     "gen": C(_gen_args, cmd_gen, ("parent", "t", "i", "b"),
-             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く 26 ファイルを `PLACED` の種で書き直す",
+             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く 36 ファイルを `PLACED` の種で書き直す",
              "評価順の事例を足す・種を替えるとき", "evalorder.py gen all"),
     "check": C(lambda p: None, cmd_check, ("parent", "t", "i", "b"),
                "置いた `eval_order_gen_*.onsa` を種から書き直し、違いがあれば出して終了 1。Python だけ（gate の静的な項にできる）",

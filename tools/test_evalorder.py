@@ -63,7 +63,47 @@ class Oracle(unittest.TestCase):
         self.assertEqual((st["t"], st["xs"][0]), (10, 99))
 
 
+class OracleExt(unittest.TestCase):  # the forms of the positions of `EXT`
+    RK = ("pl", "r", [("f", "k")])
+
+    def test_match_binds_the_payload_when_the_arm_is_chosen(self):  # §5.4: a Copy binding keeps the value it had; the arm writes the place it was bound from
+        es = ("pl", "r", [("f", "es"), ("i", ("n", 1), 1)])
+        arms = [("n", 0), ("add", ("v", "m2"), ("wr", "set_e", es, ("n", 9))), ("n", 0)]
+        r = eo.Run(True)
+        self.assertEqual(r.ev(("mt", ("rdagg", es), ("m1", "m2"), [("v", "m1")] + arms[1:])), 11)  # `B(2)`: 2 + 9
+        self.assertEqual(r.st["r"]["es"][1], (1, 9))
+
+    def test_source_of_a_for_is_read_once(self):  # `for s in g[next3(inout k)]` reads the row g[1] and calls `next3` once
+        r = eo.Run(True)
+        r.run([("var", "n", 0), ("each", ("pl", "g", [("i", ("next3",), 1)]), [("asg", ("pl", "n", []), ("add", ("v", "n"), ("v", "s")))])])
+        self.assertEqual((r.st["n"], r.st["k"]), (15, 1))
+
+    def test_a_write_in_a_block_comes_after_the_operand_before_it(self):  # `xs[k] + { k = 9; 1 }`: `k` is read first; the other way round `k` is 9 and the index is out of range
+        xk, w = ("rd", ("pl", "xs", [("i", ("rd", ("pl", "k", [])), 1)])), ("blk", [("asg", ("pl", "k", []), ("n", 9))], ("n", 1))
+        self.assertEqual(end(("let", "u", ("add", xk, w)))["u"], 11)
+        self.assertEqual(eo.expect(case(("let", "u", ("add", w, xk)))), ("panic", 1))
+
+    def test_deep_place_and_callee_of_the_root(self):
+        deep = ("pl", "r", [("f", "ws"), ("i", ("vnext", "vbump"), 1), ("f", "ps"), ("i", ("n", 2), 2), ("f", "a")])
+        r = eo.Run(True)
+        r.run([("asg", deep, ("n", 99))])
+        self.assertEqual((r.st["r"]["ws"][1]["ps"][2]["a"], r.st["r"]["k"]), (99, 1))
+        self.assertTrue(eo.fold(eo.init(True)) != eo.fold(eo.init(False)))
+
+
 class Model(unittest.TestCase):
+    def test_windows_of_the_new_forms(self):
+        deep = lambda i: ("pl", "r", [("f", "ws"), ("i", i, 1), ("f", "m")])  # noqa: E731
+        self.assertFalse(eo.legal(case(("let", "u", ("rd", deep(("vnext", "vnext")))))))  # `r.ws[vnext(inout r)]`: the index writes its base
+        self.assertTrue(eo.legal(case(("let", "u", ("rd", XS(("vnext", "vnext")))))))
+        self.assertFalse(eo.legal(case(("let", "u", ("peek", XS(("boom", 1, 5)))))))  # `peek(inout log, xs[boom(inout log, 1)])`
+        k = ("v", "k")
+        self.assertFalse(eo.legal(case(("let", "u", ("apl", "first", ("slit", ("next",), ("n", 1)), k)))))  # `k` is held while the literal writes it
+        src, body = ("pl", "g", [("i", ("mod", k, 3), 1)]), ("asg", ("pl", "k", []), ("n", 1))
+        self.assertFalse(eo.legal(case(("each", src, [body]))))  # the body writes what the index of the source reads
+        self.assertFalse(eo.legal(case(("each", src, [("asg", ("pl", "g", [("i", ("n", 0), 2), ("i", ("n", 0), 3)]), ("n", 1))]))))  # E0715
+        self.assertTrue(eo.legal(case(("each", src, [("asg", ("pl", "t", []), ("n", 1))]))))
+
     def test_windows(self):
         mix = lambda *a: case(("let", "u", ("mix",) + a))  # noqa: E731
         self.assertFalse(eo.legal(mix(("next",), ("v", "k"), ("n", 1))))  # `k` changed in another argument while it is borrowed

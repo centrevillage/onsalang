@@ -1,0 +1,73 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.2", "§5.4"]
+
+// W8-03 C1x: the windows that the generated cases of `tools/evalorder.py` (the positions `match`, `aggarg`, `deep`, `forsrc`, `late`) keep out, and sema rejects.
+// §5.2: an argument that holds a place (a plain place read is a held one) is not written by another argument of the call (`h(m, { m = 5 … })`, `f(inout x, g(inout x))`), an index does not
+// write its base (`xs[reset(inout xs)]`); §5.4: the body of a borrowed `for` does not write the place that is iterated (an index of it overlaps any index) or call with `inout` of it.
+
+struct P {
+  a: U32,
+  b: U32,
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn first(q: P, d: U32) -> U32 {
+  q.a * 10 + d
+}
+
+fn pair(a: U32, b: U32) -> U32 {
+  a * 10 + b
+}
+
+fn peek(inout log: U32, x: U32) -> U32 {
+  log = log * 10 + x
+  x
+}
+
+fn bump(inout xs: [U32; 4]) -> U32 {
+  xs[0] = xs[0] + 1
+  xs[0]
+}
+
+fn literal_writes_a_held_place() -> U32 {
+  var k: U32 = 0
+  first(P { a: next(inout k), b: 1 }, k) //~ E0702
+}
+
+fn argument_writes_a_held_place() -> U32 {
+  var k: U32 = 0
+  pair(k, next(inout k)) //~ E0702
+}
+
+fn index_writes_the_inout_log(inout log: U32, xs: [U32; 4]) -> U32 {
+  peek(inout log, xs[peek(inout log, 1)]) //~ E0702
+}
+
+fn index_writes_its_base(inout xs: [U32; 4]) -> U32 {
+  xs[bump(inout xs)] //~ E0702
+}
+
+fn the_body_assigns_the_source(inout xs: [U32; 4]) {
+  for s in xs {
+    xs[0] = s //~ E0715
+  }
+}
+
+fn the_body_assigns_the_row(inout g: [[U32; 3]; 3]) {
+  for r in g[1] {
+    g[0][0] = r //~ E0715
+  }
+}
+
+fn the_body_calls_with_inout(inout xs: [U32; 4]) -> U32 {
+  var n: U32 = 0
+  for s in xs {
+    n = n + bump(inout xs) //~ E0715
+  }
+  n
+}
