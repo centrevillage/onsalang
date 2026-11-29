@@ -127,7 +127,7 @@
   - 親は、`work.py take` の `work check:` の行に従う（三つの答えと意味は `work.py patch --help`）。親がコードを直したときは、主のツリーで作業の検査を回す。
     写した後に登録（文書の表、`tests/pending.toml`、`tools/builtin_names.toml`）を変えたら `--only static` を回し、`tests/pending.toml` を dev の版から作り直したときは `cargo test -p onsa_tests` も回す。文書だけの決定のコミットは `--quick` で確かめる。
   - 網羅の検査: 親が `work.py commit` でコードか事例を変えるコミットをすると、網羅の検査と基のバイナリの保存が裏で起きる（`tools/after_commit.py`）。
-    網羅の検査の重い項目（fuzz、fmt の性質、`heavy`）の結果を変えないコミットでは `work.py commit --no-sweep` を指定し、網羅の検査を外す（例: `cargo test` のテストのコードだけ（`heavy_` のテストを除く）、`tests/` の README や `tests/pending.toml` の注記だけを変える）。基のバイナリは、コードを変えたコミットなら道具が残す。迷うときは外さない。
+    網羅の検査の重い項目（fuzz、fmt の性質、`heavy`、C の処理系）の結果を変えないコミットでは `work.py commit --no-sweep` を指定し、網羅の検査を外す（例: `cargo test` のテストのコードだけ（`heavy_` のテストを除く）、`tests/` の README や `tests/pending.toml` の注記だけを変える）。基のバイナリは、コードを変えたコミットなら道具が残す。迷うときは外さない。
     親は区切りで、gate の要約と `work.py take` の `auto sweep:` の行を見る。FAILED なら、行が指す出力を読み、`rules/leader.md` 4.5 の形で仕分ける。
     gate の要約の `fuzz new:` の行に並ぶ入力（作業ツリーから写したものを含む）は、`fuzz.py sort` で仕分ける（`rules/leader.md` 4.5）。`fuzz left:` の行は、区切りに `fuzz.py left` で読む（`rules/leader.md` 4.5）。
     全体を自分で回す前と、続けて大きく変えるときは止める（止め方と起こし方は `tools/after_commit.py --help`）。
