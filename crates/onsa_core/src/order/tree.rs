@@ -5,7 +5,7 @@
 
 use super::{Mark, R, Rest, Walk};
 use crate::effects::{self, Own};
-use crate::ir::{Expr, ExprKind, Lit, Stmt, StmtKind};
+use crate::ir::{Expr, ExprKind, Lit, Local, Stmt, StmtKind};
 use crate::walk::Role;
 
 impl Walk<'_> {
@@ -47,8 +47,14 @@ impl Walk<'_> {
     /// `x` evaluated into a new `__t` before, and replaced by it (R1),
     /// `rest` left of it since `m`.
     fn extract(&mut self, x: &mut Expr, rest: &Rest, m: Mark) {
-        let l = self.temp(x.ty);
+        let s = self.hold(x);
+        self.put(s, rest, m);
+    }
+
+    /// The statement that evaluates `x` into a new `__t`, `x` replaced by it.
+    pub(super) fn hold(&mut self, x: &mut Expr) -> Stmt {
+        let l = self.local(Local::value("__t", x.ty));
         let e = std::mem::replace(x, Expr::new(x.ty, x.span, ExprKind::Local(l)));
-        self.put(Stmt { span: e.span, kind: StmtKind::Let(l, e) }, rest, m);
+        Stmt { span: e.span, kind: StmtKind::Let(l, e) }
     }
 }

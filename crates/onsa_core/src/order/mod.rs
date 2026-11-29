@@ -7,39 +7,43 @@
 //! node is to be taken before it (`node.rs`, one rule): what it put out,
 //! the statements since a mark, and what is left of it in the tree. They
 //! read the predicates and the tables of the verifier (`walk::stand`,
-//! `effects`, `paths`, `writes::Seen` and `known`, D-15). What a tree may
-//! not hold goes out (R1, `tree.rs`): a block is flattened, and a form of
-//! statements or a node that writes at a position of a tree goes to a
-//! `let __t` before.
+//! `effects`, `paths`, `writes::Seen` and `known`, D-15). An earlier child
+//! is taken by its role alone (`take.rs`). What a tree may not hold goes
+//! out (R1, `tree.rs`): a block is flattened, and a form of statements or a
+//! node that writes at a position of a tree goes to a `let __t` before.
 //!
-//! It does not yet take an earlier child (C3a1b), walk a place with an
-//! index (C3a2), nor put out statements in the right operand of a `Logic`
-//! or the condition of a `while` (C3b): where one of those is needed, it
-//! stops on the function ([`Stop`]), which `lower::finish` normalizes as
-//! by default.
+//! It does not yet walk a place with an index or take a literal at a
+//! destination, a view or a literal assigned that reads its place (C3a2),
+//! nor put out statements in the right operand of a `Logic` or the
+//! condition of a `while` (C3b): where one of those is needed, it stops on
+//! the function ([`Stop`]), which `lower::finish` normalizes as by default.
 
 mod node;
+mod take;
 mod tree;
 
 use crate::alias::{self, Table};
 use crate::effects::{self, Own};
-use crate::ir::{Block, CTy, ExprKind, FnDef, Lit, Local, LocalId, Module, Place, Stmt, StmtKind};
+use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, Module, Place, Stmt, StmtKind};
 use crate::paths::{self, Path};
 use crate::walk::{Of, Role, Shape, shape, stand, stmt_children, stmt_children_mut};
 use crate::writes::{Seen, known};
-#[cfg(test)]
-pub(crate) use node::Pending;
 pub(crate) use node::{Head, Mark, Rest};
+pub(crate) use take::Pending;
 
 /// Why the normalization stops on a function it does not yet rewrite (C3;
 /// the list goes when it is empty for good, C3b).
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
-    /// An earlier child is to be taken, by the term (C3a1b).
-    Take(Term),
     /// The place of an assignment or of an `Alias` has a step `Index` (C3a2).
     Indexed,
+    /// A literal at a destination is to be taken: by its elements (C3a2).
+    Descend,
+    /// An `inout` argument of no place (a view) is to be taken (C3a2).
+    View,
+    /// A literal assigned where it is made reads its place, (DST) (C3a2).
+    Dest,
     /// The right operand of a `Logic` puts statements out (C3b, R4).
     Logic,
     /// The condition of a `while` puts statements out (C3b).
@@ -47,9 +51,8 @@ pub enum Stop {
 }
 
 /// The term of the rule that takes an earlier child (memo 2.1 and 2.4).
-#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Term {
+pub(crate) enum Term {
     /// (w): it writes, at a root, and the child put statements out.
     Writes,
     /// (a): its effects or an element made apart are left, and what the
@@ -59,12 +62,9 @@ pub enum Term {
     Apart,
     /// (b): it reads a place the child's statements write, seen out of them.
     Reads,
-    /// (c): its effects are left, and so are the child's.
+    /// (c): its effects are left, and so are the child's, both counted;
+    /// of E1, the child is the node itself, of effects.
     Count,
-    /// E1: its effects are left, and the node is itself one of effects.
-    Own,
-    /// (DST): a literal assigned where it is made reads its place (V-13).
-    Dest,
 }
 
 /// The walk of a function.
@@ -82,7 +82,8 @@ pub(crate) struct Walk<'a> {
     events: u32,
     /// The places read by what is left of the trees walked, a range of
     /// each ([`Rest::reads`]); `None` of one not known (`writes::known`).
-    reads: Vec<Option<Path>>,
+    /// False of a read let go in the range of a child taken (`take.rs`).
+    reads: Vec<(Option<Path>, bool)>,
     /// The locals of `f` seen where the walk is, and those that became so,
     /// undone when a block ends (V-04): of a local seen, a `Let` writes it.
     visible: Vec<bool>,
@@ -168,8 +169,8 @@ impl<'a> Walk<'a> {
             && shape(e) == Shape::Literal
         {
             let to = Path::of_place(&self.alias, p);
-            if self.reads[rest.reads.clone()].iter().any(|r| paths::meets(r.as_ref(), Some(&to))) {
-                return Err(Stop::Take(Term::Dest));
+            if self.reads[rest.reads.clone()].iter().any(|r| r.1 && paths::meets(r.0.as_ref(), Some(&to))) {
+                return Err(Stop::Dest);
             }
         }
         let unit = block && matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Lit(Lit::Unit)));
@@ -181,11 +182,20 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    /// Statement `s` put out, `rest` left of its tree since `m`: what it
-    /// does is counted (every statement put out goes through here, B-M1),
-    /// what it writes and declares kept, and its reads let go.
+    /// Statement `s` put out, `rest` left of its tree since `m`: [`Walk::record`]
+    /// and its reads let go.
     fn put(&mut self, s: Stmt, rest: &Rest, m: Mark) {
-        self.events += (effects::stmt(&s) == Own::Effect) as u32;
+        self.record(&s, rest);
+        self.reads.truncate(m.reads);
+        self.out.push(s);
+    }
+
+    /// Statement `s`, of a tree that leaves `rest`, put out: what it does is
+    /// counted, what it writes and declares kept. Every statement put out
+    /// goes through here (B-M1): at the end ([`Walk::put`]) or before a
+    /// child (`Walk::settle`).
+    fn record(&mut self, s: &Stmt, rest: &Rest) {
+        self.events += u32::from(effects::stmt(s) == Own::Effect) + u32::from(rest.eff || rest.own);
         let first = |l: &LocalId, v: &[bool]| v.get(l.0 as usize) == Some(&false);
         match &s.kind {
             StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l, &self.visible) => {
@@ -200,15 +210,13 @@ impl<'a> Walk<'a> {
             _ => {}
         }
         self.dead |= matches!(s.kind, StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue);
-        self.done(rest, m);
-        self.out.push(s);
     }
 
-    /// The tree of a statement or of the value of a block is done, `rest`
-    /// left of it since `m`: its effects are of what is put out (its writes
-    /// are seen already, `Walk::node`).
+    /// The tree of the value of a block is done, `rest` left of it since
+    /// `m`: its effects are of what is put out (its writes are seen
+    /// already, `Walk::node`).
     fn done(&mut self, rest: &Rest, m: Mark) {
-        self.events += (rest.eff || rest.own) as u32;
+        self.events += u32::from(rest.eff || rest.own);
         self.reads.truncate(m.reads);
     }
 
@@ -223,9 +231,14 @@ impl<'a> Walk<'a> {
         known(Some(self.f), self.m, p)
     }
 
-    /// A new local `__t` of type `ty`.
-    fn temp(&mut self, ty: CTy) -> LocalId {
-        self.locals.push(Local::value("__t", ty));
+    /// Local `l`, new.
+    fn local(&mut self, l: Local) -> LocalId {
+        self.locals.push(l);
         LocalId((self.f.locals.len() + self.locals.len() - 1) as u32)
+    }
+
+    /// Whether `l` is a local the walk made.
+    fn made(&self, l: LocalId) -> bool {
+        l.0 as usize >= self.f.locals.len()
     }
 }

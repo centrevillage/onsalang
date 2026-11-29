@@ -2,11 +2,11 @@
 //! was when it began ([`Mark`]: what it put out is after it), the walk of
 //! the children of a node or a statement in order ([`Walk::kids`]), and the
 //! one rule of whether an earlier child is taken before a later one
-//! ([`Walk::before`], memo 2.1; this unit stops where it holds).
+//! ([`Walk::before`], memo 2.1; how, `take.rs`).
 
 use std::ops::Range;
 
-use super::{R, Stop, Term, Walk};
+use super::{Pending, R, Stop, Term, Walk};
 use crate::effects::{self, Own};
 use crate::ir::Expr;
 use crate::paths;
@@ -14,8 +14,8 @@ use crate::walk::{ChildMut, Eval, Of, Role, Shape, Stand, expr_children, expr_ch
 use crate::writes::{Seen, SeenMark};
 
 /// What is left of a child in the tree once it is walked. An earlier child
-/// still in the tree is its `Rest`; C3a1b and C3a2 keep with it the child
-/// to take, an expression or the prefix of a place (B-M4).
+/// still in the tree is its `Rest` with the child (`take.rs`); C3a2 keeps
+/// the prefix of a place too (B-M4).
 #[derive(Debug, Default)]
 pub(crate) struct Rest {
     /// A node of effects is left: one `effects::own` does not call `Pure`,
@@ -34,36 +34,17 @@ pub(crate) struct Rest {
 
 impl Rest {
     /// Whether a place it wrote itself is seen out of it: what (w) reads.
-    fn writes(&self, seen: &Seen) -> bool {
+    pub(super) fn writes(&self, seen: &Seen) -> bool {
         seen.outside(self.seen.0, self.seen.1)
-    }
-}
-
-/// The earlier children still in a tree, and whether any of them leaves
-/// effects, an element made apart, a write seen out or a read: where none
-/// of the terms holds of that, it holds of none of them (memo 5.1).
-#[derive(Debug, Default)]
-pub(crate) struct Pending {
-    pub(crate) list: Vec<Rest>,
-    any: Rest,
-    writes: bool,
-    reads: bool,
-}
-
-impl Pending {
-    pub(crate) fn push(&mut self, r: Rest, seen: &Seen) {
-        (self.any.eff, self.any.own) = (self.any.eff || r.eff, self.any.own || r.own);
-        (self.writes, self.reads) = (self.writes || r.writes(seen), self.reads || !r.reads.is_empty());
-        self.list.push(r);
     }
 }
 
 /// Where the walk was when a child began.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Mark {
-    out: usize,
+    pub(super) out: usize,
     events: u32,
-    seen: SeenMark,
+    pub(super) seen: SeenMark,
     pub(super) reads: usize,
 }
 
@@ -90,7 +71,7 @@ impl Walk<'_> {
         let (path, place) = paths::outermost(&self.alias, x, base);
         let start = self.reads.len();
         if let Some(p) = path {
-            self.reads.push(crate::writes::known(Some(f), m, p));
+            self.reads.push((crate::writes::known(Some(f), m, p), true));
         }
         let mut writes = Vec::new();
         if own == Own::Writes
@@ -117,11 +98,11 @@ impl Walk<'_> {
     /// The children `kids` of a node or a statement, standing `stands`, in
     /// order: an expression at a root or at a position of the tree, a block
     /// as one that opens, a place (of no index) passed; before each, the
-    /// earlier children [`Walk::before`] takes, here a stop. What is left
-    /// of them; of a form, its arms that act are an effect of it, as the
-    /// effects left of its condition or its scrutinee are (B-M1).
-    pub(super) fn kids(&mut self, kids: Vec<ChildMut<'_>>, stands: &[(Stand, bool)], head: Head) -> R<Rest> {
-        let (start, mut pending, mut arms) = (self.reads.len(), Pending::default(), None::<Mark>);
+    /// earlier children [`Walk::before`] takes are taken (`Walk::settle`).
+    /// What is left of them; of a form, its arms that act are an effect of
+    /// it, as the effects left of its condition or its scrutinee are (B-M1).
+    pub(super) fn kids<'e>(&mut self, kids: Vec<ChildMut<'e>>, stands: &[(Stand, bool)], head: Head) -> R<Rest> {
+        let (start, mut pending, mut arms) = (self.reads.len(), Pending::<'e>::default(), None::<Mark>);
         for (k, (c, &(stand, dest))) in kids.into_iter().zip(stands).enumerate() {
             if self.dead {
                 break;
@@ -139,7 +120,7 @@ impl Walk<'_> {
                 ChildMut::Place(..) => continue,
             };
             let m = self.mark();
-            let mut r = self.expr(x, role, dest, base, stand != Stand::Root)?;
+            let mut r = self.expr(&mut *x, role, dest, base, stand != Stand::Root)?;
             match eval {
                 Eval::Conditional if self.out.len() > m.out => return Err(Stop::Logic),
                 Eval::Loop if self.out.len() > m.out => return Err(Stop::Head),
@@ -149,19 +130,21 @@ impl Walk<'_> {
             if head.literal && made_apart(x, &self.m.tys) {
                 r.own |= std::mem::take(&mut r.eff);
             }
-            if let Some(&(_, term)) = self.before(&pending, m, &r).first() {
-                return Err(Stop::Take(term));
-            }
-            pending.push(r, &self.seen);
+            // A value a panic shows is not counted (memo 2.1).
+            let counted = eval != Eval::Observed;
+            let taken = self.before(&mut pending, m, &r, counted);
+            self.settle(&mut pending, &taken, m)?;
+            pending.push(x, (role, counted, dest), r, &self.seen);
         }
         // The effect of the node itself, after its children (E1).
-        let only = Rest { eff: true, ..Rest::default() };
-        if head.own && !self.dead && !self.before(&pending, self.mark(), &only).is_empty() {
-            return Err(Stop::Take(Term::Own));
+        if head.own && !self.dead {
+            let (m, only) = (self.mark(), Rest { eff: true, ..Rest::default() });
+            let taken = self.before(&mut pending, m, &only, true);
+            self.settle(&mut pending, &taken, m)?;
         }
-        let eff = head.own || pending.any.eff || arms.is_some_and(|m| self.acts(m));
+        let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
-        Ok(Rest { eff, own: pending.any.own, reads: start..self.reads.len(), seen })
+        Ok(Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), seen })
     }
 
     /// The earlier children of `pending` taken before child `r`, walked
@@ -170,18 +153,31 @@ impl Walk<'_> {
     /// or an element made apart are left and what the child put out acts;
     /// (a') its effects are left and the child is an element made apart;
     /// (b) it reads a place the child's statements write ([`Walk::overlaps`]);
-    /// (c) its effects are left and so are the child's. One taken whose
-    /// effects or element made apart are left is evaluated before the child
-    /// too, so the earlier ones meet (a) as if the child acted (the closure).
-    pub(crate) fn before(&self, pending: &Pending, m: Mark, r: &Rest) -> Vec<(usize, Term)> {
+    /// (c) its effects are left and so are the child's, both counted (of
+    /// E1, the child is the node, `counted`). One taken whose effects or
+    /// element made apart are left is evaluated before the child too, so
+    /// the earlier ones meet (a) as if the child acted (the closure). The
+    /// fold of `pending` first: where no term holds of it, none is looked at;
+    /// where (b) holds of none, none past the last `Pend::live` one (M1).
+    pub(crate) fn before(&self, pending: &mut Pending<'_>, m: Mark, r: &Rest, counted: bool) -> Vec<(usize, Term)> {
         let (put, mut acting, mut taken) = (self.out.len() > m.out, self.acts(m), Vec::new());
-        let out = self.seen.outside(m.seen, self.seen.written());
-        if term(put, acting, (&pending.any, pending.writes), r, || out && pending.reads).is_none() {
+        let end = self.seen.written();
+        let out = self.seen.outside(m.seen, end);
+        let (any, wrote) = pending.fold();
+        let reads = out && pending.may_read(&self.reads, self.seen.seen_out(m.seen, end));
+        if term(put, acting, (&any, wrote), r, counted, || reads).is_none() {
             return taken;
         }
+        let mut live = pending.live;
         for (j, p) in pending.list.iter().enumerate().rev() {
-            let Some(t) = term(put, acting, (p, p.writes(&self.seen)), r, || self.overlaps(p, m)) else { continue };
-            acting |= p.eff || p.own;
+            if live == 0 && !reads {
+                break;
+            }
+            live -= u32::from(p.live());
+            let wrote = p.rest.writes(&self.seen);
+            let count = counted && p.counted;
+            let Some(t) = term(put, acting, (&p.rest, wrote), r, count, || self.overlaps(&p.rest, m)) else { continue };
+            acting |= p.rest.eff || p.rest.own;
             taken.push((j, t));
         }
         taken
@@ -202,7 +198,7 @@ impl Walk<'_> {
             && self
                 .seen
                 .seen_out(m.seen, self.seen.written())
-                .any(|w| reads.iter().any(|r| paths::meets(r.as_ref(), w.as_ref())))
+                .any(|w| reads.iter().any(|r| r.1 && paths::meets(r.0.as_ref(), w.as_ref())))
     }
 
     /// Where the walk is.
@@ -213,9 +209,16 @@ impl Walk<'_> {
 
 /// The first term of [`Walk::before`] an earlier child leaving `p`, and a
 /// write seen out of it when `wrote`, meets before child `r`: statements put
-/// out when `put`, what acts when `acting`, and `reads` whether it reads a
-/// place they write.
-fn term(put: bool, acting: bool, (p, wrote): (&Rest, bool), r: &Rest, reads: impl FnOnce() -> bool) -> Option<Term> {
+/// out when `put`, what acts when `acting`, both counted when `count`, and
+/// `reads` whether it reads a place they write.
+fn term(
+    put: bool,
+    acting: bool,
+    (p, wrote): (&Rest, bool),
+    r: &Rest,
+    count: bool,
+    reads: impl FnOnce() -> bool,
+) -> Option<Term> {
     Some(if put && wrote {
         Term::Writes
     } else if acting && (p.eff || p.own) {
@@ -224,7 +227,7 @@ fn term(put: bool, acting: bool, (p, wrote): (&Rest, bool), r: &Rest, reads: imp
         Term::Apart
     } else if reads() {
         Term::Reads
-    } else if p.eff && r.eff {
+    } else if count && p.eff && r.eff {
         Term::Count
     } else {
         return None;
