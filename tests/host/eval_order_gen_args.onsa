@@ -67,22 +67,20 @@
 //   { call = "fn", args = {}, status = 0, result = 635824 },
 // ]
 //
-// # c6: the first panic is of a div
 // [[test.host]]
 // name = "c: args 3.6"
 // target = "host"
 // fn = "eval_order_gen_args.c6"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 442 },
 // ]
 //
-// # c8: the first panic is of a div
 // [[test.host]]
 // name = "c: args 3.8"
 // target = "host"
 // fn = "eval_order_gen_args.c8"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 461 },
 // ]
 //
 // [[test.host]]

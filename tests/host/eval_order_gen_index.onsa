@@ -75,13 +75,12 @@
 //   { call = "fn", args = {}, status = 0, result = 241761 },
 // ]
 //
-// # c9: the first panic is of a index
 // [[test.host]]
 // name = "c: index 7.9"
 // target = "host"
 // fn = "eval_order_gen_index.c9"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "index out of range", panic_line = 449 },
 // ]
 //
 // [[test.host]]

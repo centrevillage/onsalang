@@ -43,13 +43,12 @@
 //   { call = "fn", args = {}, status = 0, result = 744685 },
 // ]
 //
-// # c3: the first panic is of a div
 // [[test.host]]
 // name = "c: inout 25.3"
 // target = "host"
 // fn = "eval_order_gen_inout.c3"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 375 },
 // ]
 //
 // [[test.host]]

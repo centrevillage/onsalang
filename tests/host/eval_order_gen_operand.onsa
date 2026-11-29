@@ -67,13 +67,12 @@
 //   { call = "fn", args = {}, status = 0, result = 170580 },
 // ]
 //
-// # c6: the first panic is of a div
 // [[test.host]]
 // name = "c: operand 10.6"
 // target = "host"
 // fn = "eval_order_gen_operand.c6"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 439 },
 // ]
 //
 // [[test.host]]
@@ -100,13 +99,12 @@
 //   { call = "fn", args = {}, status = 0, result = 673585 },
 // ]
 //
-// # c12: the first panic is of a div
 // [[test.host]]
 // name = "c: operand 10.12"
 // target = "host"
 // fn = "eval_order_gen_operand.c12"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 518 },
 // ]
 //
 // [[test.host]]

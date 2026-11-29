@@ -8,7 +8,8 @@ its place (the indices from the left, each checked as it is read), all the argum
 The expected value is of the oracle, never of an output of the compiler. `check` writes the placed cases again from the seeds of `PLACED`.
 
 An `inout` window that sema rejects (E0702, §5.2, S-1275) is kept out when a case is built (`legal`, a coarse model: by the name of the root);
-`sweep` tells what sema still rejects. The cases that C runs (`--host`) are the ones without a panic and the ones with two panics (the status is 1).
+`sweep` tells what sema still rejects. The cases that C runs (`--host`) are the ones without a panic and the ones with two panics (the status is 1, the message and
+the line of the first: `panic_message`, `panic_line`, of `MESSAGE` and of the line of its mark).
 The Onsa functions that the cases call are in `tools/evalorder_prelude.onsa`; `fold` there and `fold` here are the same sum.
 """
 import copy
@@ -647,17 +648,34 @@ def case_text(case, name, host):
     return helper + f'test "{name}" {{\n{decls}{call.rstrip(chr(10))}{mark if what == "panic" else ""}\n{last}}}\n'
 
 
-def strip(text, uid=None, name=""):
-    """The text without the marks; the line of the mark `uid` gets `//~ PANIC` with the column of the mark."""
+def strip(text, uid=None, name="", at=False):
+    """The text without the marks; the line of the mark `uid` gets `//~ PANIC` with the column of the mark (`at`: `AT`, found by `lines_at`)."""
     lines = []
     for line in text.split("\n"):
         while m := MARK.search(line):
             if int(m.group(1)) == uid:
-                line = line[: m.start()] + line[m.end() :] + f' //~ PANIC "{name}" @{m.start() + 1}'
+                line = line[: m.start()] + line[m.end() :] + (AT if at else f' //~ PANIC "{name}" @{m.start() + 1}')
             else:
                 line = line[: m.start()] + line[m.end() :]
         lines.append(line)
     return "\n".join(lines)
+
+
+AT, LINE, BOOM = "\x03", "\x04", "\x05"  # the first panic of a case of C, the field of its steps that gets the line, the same of a `boom`
+
+
+def lines_at(text):
+    """The text with the line (from 1) of each `AT` put in each `LINE` in order, and the line of `panic("boom")` of the prelude in each `BOOM`."""
+    lines = text.split("\n")
+    at = [k + 1 for k, line in enumerate(lines) if AT in line]
+    boom = [k + 1 for k, line in enumerate(lines) if 'panic("boom")' in line]
+    assert text.count(LINE) == len(at) and len(boom) == 1
+    for k in at:
+        text = text.replace(LINE, str(k), 1)
+    return text.replace(BOOM, str(boom[0])).replace(AT, "")
+
+
+MESSAGE = {"div": "division by zero", "index": "index out of range", "boom": "boom", "view": "slice out of range"}  # the compiler's messages (`panic_message`)
 
 
 def kind_of(case, uid):
@@ -685,13 +703,15 @@ def build(pos, seed, count, host=False, stem=None):
     for c in cases:
         name, (what, v) = f"{pos} {seed}.{c['i']}", expect(c)
         mark = what == "panic" and c["kind"] == "test" and not host
-        body.append(strip(case_text(c, name, host), v if mark else None, name))
+        kind = kind_of(c, v) if what == "panic" else None
+        at = host and what == "panic" and kind != "boom"
+        body.append(strip(case_text(c, name, host), v if mark or at else None, name, at))
         assert not mark or "//~ PANIC" in body[-1], name
-        first = "" if what == "val" else f"// # c{c['i']}: the first panic is of a {kind_of(c, v)}\n"
-        r = f"status = 0, result = {v}" if what == "val" else "status = 1"
-        steps += f'{first}// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
+        r = f"status = 0, result = {v}" if what == "val" else f'status = 1, panic_message = "{MESSAGE[kind]}", panic_line = {BOOM if kind == "boom" else LINE}'
+        steps += f'// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
     prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text()
-    return header(pos, seed, count, host, steps, stem) + "\n" + prelude + "\n" + "\n".join(body)
+    text = header(pos, seed, count, host, steps, stem) + "\n" + prelude + "\n" + "\n".join(body)
+    return lines_at(text) if host else text
 
 
 def place_files():

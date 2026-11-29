@@ -25,7 +25,7 @@ class RealSteps(unittest.TestCase):
         required = (
             "fmt", "clippy", "test", "spec-examples", "spec-sections", "pending", "gate-selftest", "golden",
             "diag-registry", "diag-negatives", "gap-marks", "builtin-names", "ignored-files", "fuzz",
-            "fmt-props", "vectors", "ignores", "default-inits", "docs", "docs-fmt", "cargo-features",
+            "fmt-props", "vectors", "ignores", "default-inits", "docs", "docs-fmt", "cargo-features", "evalorder",
         )  # fmt: skip
         for r in required + ("spec-coverage",):
             self.assertIn(r, names)
@@ -71,7 +71,7 @@ class RealSteps(unittest.TestCase):
         steps = gate_steps.STEPS
         self.assertEqual(sorted(gate_steps.static_names()), sorted(
             ["pending", "ignores", "gap-marks", "diag-registry", "diag-negatives", "builtin-names", "spec-examples",
-             "spec-sections", "default-inits", "docs", "docs-fmt", "docs-due", "cargo-features", "cross-check"]))  # fmt: skip
+             "spec-sections", "default-inits", "docs", "docs-fmt", "docs-due", "cargo-features", "cross-check", "evalorder"]))  # fmt: skip
         self.assertEqual({s.name: s.narrows for s in steps if s.narrows},
                          {"fuzz": ("tools/fuzz.py", "tools/batch.py", "tools/narrowing.py"),
                           **{n: ("tools/fmt_props.py", "tools/batch.py", "tools/narrowing.py")

@@ -4,6 +4,7 @@ panics, the model of the windows, the files.
 
 Alone: python3 -B tools/test_evalorder.py
 """
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -79,6 +80,17 @@ class Files(unittest.TestCase):
     def test_marks(self):
         self.assertEqual(eo.strip("a \x011\x02b \x017\x02c", 7, "n"), 'a b c //~ PANIC "n" @5')
         self.assertEqual(eo.strip("a \x011\x02b"), "a b")
+
+    def test_lines_of_the_first_panics(self):  # the steps of C name the line of each first panic (`AT`), a `boom` the line of its `panic`
+        text = 'x = 1\n// a { panic_line = \x04 }\n// b { panic_line = \x05 }\n// c { panic_line = \x04 }\ny\x03 / z\n  panic("boom")\nw\x03'
+        self.assertEqual(eo.lines_at(text), 'x = 1\n// a { panic_line = 5 }\n// b { panic_line = 6 }\n// c { panic_line = 7 }\ny / z\n  panic("boom")\nw')
+        for pos in ("operand", "index", "alias", "while"):
+            lines = eo.build(pos, 106, 15, True).split("\n")
+            got = [(m, int(n)) for m, n in (re.findall(r'panic_message = "([^"]+)", panic_line = (\d+)', "\n".join(lines)))]
+            self.assertTrue(got, pos)
+            for m, n in got:  # the line holds a form of that kind
+                form = {"division by zero": "/ zero()", "index out of range": "nine()]", "boom": 'panic("boom")', "slice out of range": ".slice("}[m]
+                self.assertIn(form, lines[n - 1], (pos, m, n))
 
     def test_cases_are_of_their_names(self):
         for pos in eo.POSITIONS:

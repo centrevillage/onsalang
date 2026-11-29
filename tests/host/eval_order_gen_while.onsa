@@ -107,22 +107,20 @@
 //   { call = "fn", args = {}, status = 0, result = 41769 },
 // ]
 //
-// # c14: the first panic is of a div
 // [[test.host]]
 // name = "c: while 18.14"
 // target = "host"
 // fn = "eval_order_gen_while.c14"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 573 },
 // ]
 //
-// # c16: the first panic is of a boom
 // [[test.host]]
 // name = "c: while 18.16"
 // target = "host"
 // fn = "eval_order_gen_while.c16"
 // steps = [
-//   { call = "fn", args = {}, status = 1 },
+//   { call = "fn", args = {}, status = 1, panic_message = "boom", panic_line = 196 },
 // ]
 //
 // [[test.host]]
