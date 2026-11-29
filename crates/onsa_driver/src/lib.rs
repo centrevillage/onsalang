@@ -21,7 +21,7 @@ pub mod verify;
 
 pub use build::{
     BuildError, BuildOptions, BuildOutput, BuildReport, ExportSettings, ResolvedTarget, TargetSettings, build,
-    build_analyzed, build_resolved, resolve_target,
+    build_analyzed, build_analyzed_with, build_resolved, resolve_target,
 };
 pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, levels_dump, parse_only};
 pub use graph::{GraphError, graph};

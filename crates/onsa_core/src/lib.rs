@@ -12,6 +12,8 @@ pub mod ir;
 pub mod layout;
 pub mod lower;
 pub mod normalize;
+#[doc(hidden)]
+pub mod order;
 pub mod paths;
 pub mod prim;
 pub mod reach;

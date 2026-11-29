@@ -95,9 +95,23 @@ pub fn reads(t: &Table, c: Child<'_>, f: &mut dyn FnMut(Path)) {
 
 /// [`reads`] of `e`, the base of a place read when `base`.
 fn read(t: &Table, e: &Expr, base: bool, f: &mut dyn FnMut(Path)) {
-    let place = base || Path::of_expr(t, e).map(&mut *f).is_some();
+    let (path, place) = outermost(t, e, base);
+    if let Some(p) = path {
+        f(p);
+    }
     expr_children(e, &mut |c| match c {
         Child::Expr(x, _, role) => read(t, x, place && role == Role::Base, f),
         c => reads(t, c, f),
     });
+}
+
+/// Of `e`, the base of a place when `base` (a child of [`Role::Base`] of
+/// one): its path when it is an outermost place (of the forms of
+/// [`Path::of_expr`], not a base), and whether it is of a place, so that
+/// its child of `Role::Base` is a base. The one choice of [`reads`] and of
+/// the reads the normalization keeps (W8-03 C3, D-15).
+pub fn outermost(t: &Table, e: &Expr, base: bool) -> (Option<Path>, bool) {
+    let path = if base { None } else { Path::of_expr(t, e) };
+    let place = base || path.is_some();
+    (path, place)
 }

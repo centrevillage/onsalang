@@ -227,6 +227,7 @@ const FAILING: Stages = Stages {
         })
     },
     interface: |_| Err(injected("interface").into()),
+    golden: true,
 };
 
 /// A case that reaches every stage: a target (the build), `mode = "test"`

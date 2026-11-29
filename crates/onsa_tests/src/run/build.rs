@@ -131,7 +131,7 @@ pub(super) fn build_target(
     if !expected.is_empty() {
         return None;
     }
-    if t.golden.contains(&GoldenKind::C) {
+    if t.golden.contains(&GoldenKind::C) && stages.golden {
         let [c, h] = golden::c_paths(&case.name, target);
         for (rel, actual) in [(c, out.unit.source.clone()), (h, crate::c::join_headers(&out.unit))] {
             if let Some(p) = golden::compare(root, &rel, &actual, update) {

@@ -8,12 +8,13 @@
 //! acts when, in it, a node is of effects, a step is checked, a statement
 //! loops or leaves, or a place is written that is not of a local a `Let` in
 //! it declares first. The value of an assignment acts the same way, across
-//! the trees of the elements made in place, and is counted once with its
-//! place. The writes are kept while a form or an assignment is walked, by
-//! the one door of what a call writes (`Writes::call`, V-29) and
-//! `stmt_written`, a place through a view or an alias not named of no
-//! known place (`writes::unknown`). O(nodes); an assignment compares the
-//! places written in its value with those its indices read.
+//! the trees of the elements made apart, and is counted once with its
+//! place. The writes are kept while a form or an assignment is walked
+//! (`writes::Seen`, the record the normalization reads too), by the one
+//! door of what a call writes (`Writes::call`, V-29) and `stmt_written`, a
+//! place through a view or an alias not named of no known place
+//! (`writes::known`). O(nodes); an assignment compares the places written
+//! in its value with those its indices read.
 
 use onsa_diag::Span;
 
@@ -23,6 +24,7 @@ use crate::effects::{self, Own};
 use crate::ir::*;
 use crate::paths::{self, Path, disjoint};
 use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, Stand, shape, stand};
+use crate::writes::{Seen, SeenMark, known};
 
 #[derive(Default)]
 pub(super) struct Normal {
@@ -40,25 +42,19 @@ pub(super) struct Normal {
     observed: u32,
     /// The effects met so far: of a form, whether it acts. The nodes of
     /// effects (a call that writes too), the checked steps, the statements
-    /// that loop or leave; an assignment is in `log`.
+    /// that loop or leave; an assignment is in `seen`.
     events: u32,
-    /// While a form or an assignment is walked (`users`), the places written,
-    /// `None` of a place not known, and the locals a `Let` or an `Alias`
-    /// defines first, of each the place in `decls` after its last, or 0.
-    log: Vec<Option<Path>>,
-    decls: Vec<LocalId>,
-    at: Vec<u32>,
-    users: u32,
-    /// Of the assignment walked, where it began, and where its value ends in `log`.
+    /// While a form or an assignment is walked, what is written and declared.
+    seen: Seen,
+    /// Of the assignment walked, where it began, and where its value ends in `seen`.
     assign: Option<(Mark, usize)>,
     /// The errors, when they are collected (`normal_errors`).
     pub(super) found: Option<Vec<Broken>>,
 }
 
-/// Where a form or an assignment began: the effects and the lengths of the
-/// places written and the locals declared.
+/// Where a form or an assignment began: the effects, and what was written and declared.
 #[derive(Clone, Copy)]
-pub(super) struct Mark(u32, usize, usize);
+pub(super) struct Mark(u32, SeenMark);
 
 /// What a statement saved: the tree around it, and the assignment around it.
 pub(super) type Begun = Option<((u8, Option<Span>, &'static str), Option<(Mark, usize)>)>;
@@ -68,7 +64,7 @@ pub(super) struct Saved(Option<(u8, Option<Span>, &'static str)>, u32, u32);
 
 impl Normal {
     pub(super) fn new(on: bool, collect: bool, locals: usize) -> Normal {
-        Normal { on, found: collect.then(Vec::new), at: vec![0; locals], ..Normal::default() }
+        Normal { on, found: collect.then(Vec::new), seen: Seen::new(locals), ..Normal::default() }
     }
 
     fn open(&mut self, unit: &'static str) -> (u8, Option<Span>, &'static str) {
@@ -76,26 +72,12 @@ impl Normal {
     }
 
     fn begin(&mut self) -> Mark {
-        self.users += 1;
-        Mark(self.events, self.log.len(), self.decls.len())
+        Mark(self.events, self.seen.begin())
     }
 
     /// Whether what was walked since `m` acts, its writes those before `end`.
     fn acts(&self, m: Mark, end: usize) -> bool {
-        self.events > m.0 || self.log[m.1..end].iter().any(|w| w.as_ref().is_none_or(|w| !self.since(m, w.root)))
-    }
-
-    /// Whether `l` is defined since `m`.
-    fn since(&self, m: Mark, l: LocalId) -> bool {
-        self.at.get(l.0 as usize).is_some_and(|&at| at as usize > m.2)
-    }
-
-    fn end(&mut self) {
-        self.users -= 1;
-        if self.users == 0 {
-            self.log.clear();
-            self.decls.drain(..).for_each(|l| self.at[l.0 as usize] = 0);
-        }
+        self.events > m.0 || self.seen.outside(m.1, end)
     }
 }
 
@@ -146,8 +128,8 @@ impl<'a> V<'a> {
         }
         if let (Of::Stmt(Stmt { kind: StmtKind::Assign(_, e), .. }), Child::Place(..), Some((m, _))) = (of, c, n.assign)
         {
-            let acts = n.acts(m, n.log.len());
-            n.assign = Some((m, n.log.len()));
+            let acts = n.acts(m, n.seen.written());
+            n.assign = Some((m, n.seen.written()));
             if acts && n.count == 0 {
                 self.effect(e.span)?;
             }
@@ -176,7 +158,7 @@ impl<'a> V<'a> {
             (Of::Block, _) => "the value of a block",
             (Of::Expr(Expr { kind: ExprKind::IfExpr { .. }, .. }), _) => "the condition of an `if` expression",
             (Of::Expr(Expr { kind: ExprKind::Switch { .. }, .. }), _) => "the scrutinee of a `switch`",
-            _ => "an element made where it goes",
+            _ => "an element made apart",
         };
         let own = matches!(c, Child::Expr(..)) && n.here.0 == Stand::Own || matches!(of, Of::Block);
         Ok(Saved(own.then(|| n.open(unit)), saved.1, saved.2))
@@ -207,7 +189,7 @@ impl<'a> V<'a> {
             StmtKind::ForRange { .. } => "the ends of a `for`",
             StmtKind::Break | StmtKind::Continue => "a statement",
         };
-        let assign = matches!(s.kind, StmtKind::Assign(..)).then(|| n.begin()).map(|m| (m, m.1));
+        let assign = matches!(s.kind, StmtKind::Assign(..)).then(|| n.begin()).map(|m| (m, m.1.writes));
         Some((n.open(unit), std::mem::replace(&mut n.assign, assign)))
     }
 
@@ -217,21 +199,17 @@ impl<'a> V<'a> {
         let Some((tree, outer)) = begun else { return Ok(()) };
         if let (StmtKind::Assign(p, e), Some((m, end))) = (&s.kind, self.normal.assign) {
             self.assigned(p, e, m, end)?;
-            self.normal.end();
+            self.normal.seen.end();
         }
         let n = &mut self.normal;
-        if n.users > 0 {
+        if n.seen.kept() {
             // Of a local seen, a `Let` writes it (a second definition, V-04).
             let first = |l: &LocalId| !self.visible[l.0 as usize];
+            let known = |p| known(self.f, self.m, Path::of_place(&self.aliases, p));
             match &s.kind {
-                StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l) => {
-                    n.decls.push(*l);
-                    n.at[l.0 as usize] = n.decls.len() as u32;
-                }
-                StmtKind::Let(l, _) => {
-                    n.log.push(known(self.f, self.m, Path::of_place(&self.aliases, &Place::Local(*l))))
-                }
-                StmtKind::Assign(p, _) => n.log.push(known(self.f, self.m, Path::of_place(&self.aliases, p))),
+                StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l) => n.seen.declare(*l),
+                StmtKind::Let(l, _) => n.seen.write(known(&Place::Local(*l))),
+                StmtKind::Assign(p, _) => n.seen.write(known(p)),
                 _ => {}
             }
         }
@@ -247,15 +225,16 @@ impl<'a> V<'a> {
     /// names, V-04). V-13: a literal, made in `p`, does not read `p`.
     fn assigned(&mut self, p: &Place, e: &Expr, m: Mark, end: usize) -> R<()> {
         let (n, place) = (&self.normal, Child::Place(p, PlaceRole::Write));
-        let (writes, defined) = (&n.log[m.1..end], n.decls.len() > m.2);
+        let (seen, m) = (&n.seen, m.1);
+        let (writes, defined) = (seen.writes(m, end), seen.declared(m));
         if !writes.is_empty() || defined {
-            let (mut reads, mut inner) = (Vec::new(), defined && n.since(m, p.root()));
+            let (mut reads, mut inner) = (Vec::new(), defined && seen.since(m, p.root()));
             paths::reads(&self.aliases, place, &mut |r| reads.push(known(self.f, self.m, r)));
             if defined {
-                paths::reads(&Table::default(), place, &mut |r| inner |= n.since(m, r.root));
+                paths::reads(&Table::default(), place, &mut |r| inner |= seen.since(m, r.root));
             }
             let meets = |w: &Option<Path>| match w {
-                Some(w) if n.since(m, w.root) => false,
+                Some(w) if seen.since(m, w.root) => false,
                 w => reads.iter().any(|r| r.as_ref().zip(w.as_ref()).is_none_or(|(r, w)| !disjoint(r, w))),
             };
             if inner || writes.iter().any(meets) {
@@ -289,7 +268,7 @@ impl<'a> V<'a> {
             self.fail(Rule::V09, None, format!("{what} in {}, not at a statement", self.unit()))?;
         }
         let acts = match form {
-            Some(m) => self.normal.acts(m, self.normal.log.len()),
+            Some(m) => self.normal.acts(m, self.normal.seen.written()),
             None => own != Own::Pure,
         };
         if acts {
@@ -297,15 +276,14 @@ impl<'a> V<'a> {
         }
         let n = &mut self.normal;
         n.events += (form.is_none() && own != Own::Pure) as u32;
-        if n.users > 0 && own == Own::Writes {
-            let log = &mut n.log;
-            let (f, m) = (self.f, self.m);
-            if !self.m.writes.call(e, &self.aliases, &mut |_, path| log.push(known(f, m, path))) {
-                log.push(None);
+        if n.seen.kept() && own == Own::Writes {
+            let (seen, f, m) = (&mut n.seen, self.f, self.m);
+            if !self.m.writes.call(e, &self.aliases, &mut |_, path| seen.write(known(f, m, path))) {
+                seen.write(None);
             }
         }
         if form.is_some() {
-            self.normal.end();
+            self.normal.seen.end();
         }
         Ok(())
     }
@@ -320,12 +298,4 @@ impl<'a> V<'a> {
         }
         Ok(())
     }
-}
-
-/// `p`, or `None` when it is of no known place in `f` (`writes::unknown`),
-/// but of a parameter: what one views no other parameter does.
-fn known(f: Option<&FnDef>, m: &Module, p: Path) -> Option<Path> {
-    let param = |f: &FnDef| f.params.iter().any(|q| q.local == p.root);
-    let unknown = f.is_some_and(|f| !param(f) && crate::writes::unknown(f, p.root, &|t| m.facts(t).views));
-    (!unknown).then_some(p)
 }

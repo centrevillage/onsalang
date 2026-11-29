@@ -12,7 +12,7 @@ use crate::golden::{self, Update};
 use crate::pending::{self, Pending};
 
 use super::report::{Report, reconcile};
-use super::{CaseRun, HostSteps, RunOptions, internal_problem, run_case};
+use super::{CaseRun, HostSteps, RunOptions, Stages, internal_problem, run_case_with};
 
 // ------------------------------------------------------------ everything
 
@@ -123,7 +123,18 @@ pub fn run_each(
     golden: impl Fn(&Case) -> Update + Sync,
     host_steps: HostSteps,
 ) -> Vec<CaseRun> {
-    run_parallel(cases, |c| run_case(root, c, RunOptions { golden: golden(c), host_steps }))
+    run_each_with(&Stages::DRIVER, root, cases, golden, host_steps)
+}
+
+/// [`run_each`] through `stages`.
+pub fn run_each_with(
+    stages: &Stages,
+    root: &Path,
+    cases: &[Case],
+    golden: impl Fn(&Case) -> Update + Sync,
+    host_steps: HostSteps,
+) -> Vec<CaseRun> {
+    run_parallel(cases, |c| run_case_with(stages, root, c, RunOptions { golden: golden(c), host_steps }))
 }
 
 /// The runs as JSON, for the gate's count of negative examples (K-13): what

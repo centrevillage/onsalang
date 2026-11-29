@@ -65,7 +65,7 @@ mod test_blocks;
 #[cfg(test)]
 mod tests;
 
-pub use all::{run_all, run_all_with, run_each, run_heavy, runs_json};
+pub use all::{run_all, run_all_with, run_each, run_each_with, run_heavy, runs_json};
 use build::{BuildCtx, build_target, conformance_scope, disk_files, host_not_run, manifest_of_target, run_hosts};
 use markers::{canonical, compare, manifest_stage, negative_rules, parser_markers};
 pub use report::{CaseReport, Report, reconcile};
@@ -247,6 +247,9 @@ pub struct Stages {
     pub lower_core: fn(&Analyzed) -> Result<onsa_core::Module, LowerError>,
     pub build: fn(&Loaded, &Analyzed, &str) -> Result<BuildOutput, BuildError>,
     pub interface: fn(&Analyzed) -> Result<Interface, LowerError>,
+    /// Whether the goldens of Core and C are compared: not of a Core of
+    /// another normalization, whose copies are written again later (W8-03 C4).
+    pub golden: bool,
 }
 
 impl Stages {
@@ -254,7 +257,21 @@ impl Stages {
         lower_core: onsa_driver::lower_core,
         build: onsa_driver::build_analyzed,
         interface: onsa_driver::interface,
+        golden: true,
     };
+
+    /// The stages with the new normalization (W8-03 C3, `LowerOptions::next_normalize`).
+    pub const NEXT: Stages = Stages {
+        lower_core: |a| onsa_driver::lower_core_with(a, &next()),
+        build: |l, a, t| onsa_driver::build_analyzed_with(l, a, t, &next()),
+        golden: false,
+        ..Stages::DRIVER
+    };
+}
+
+/// The options of [`Stages::NEXT`].
+fn next() -> onsa_core::LowerOptions {
+    onsa_core::LowerOptions { next_normalize: true, ..Default::default() }
 }
 
 /// A stage that gave no output, other than build diagnostics (those are
@@ -711,6 +728,7 @@ fn outputs(
         }
     };
     if t.golden.contains(&GoldenKind::Core)
+        && stages.golden
         && let Some(m) = &module
     {
         // `lower_core` verified it (R-82).

@@ -53,6 +53,7 @@ use onsa_sema::{Analysis, DefId, ModId, Package};
 use onsa_syntax::ast::{ExprId, PatId};
 
 use crate::ir::*;
+use crate::verify::Form;
 
 /// A generic argument after monomorphization.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -230,12 +231,24 @@ pub struct LowerOptions {
     /// command sets it.
     #[doc(hidden)]
     pub skip_normalize: bool,
+    /// The new normalization ([`crate::order`]) in place of
+    /// [`crate::normalize`], its output verified in the normal form
+    /// (W8-03 C3); on by default with the feature `next_normalize`. No
+    /// command sets it.
+    #[doc(hidden)]
+    pub next_normalize: bool,
 }
 
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        LowerOptions { bulk_threshold: None, ptr_size: crate::layout::PTR_SIZE, instance_limit, skip_normalize: false }
+        LowerOptions {
+            bulk_threshold: None,
+            ptr_size: crate::layout::PTR_SIZE,
+            instance_limit,
+            skip_normalize: false,
+            next_normalize: cfg!(feature = "next_normalize"),
+        }
     }
 }
 
@@ -314,26 +327,34 @@ fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailur
         crate::bounds::module(&mut module);
     }
     // The normal form of the order, before `hoisted` sees the locals it adds.
+    let next = opts.next_normalize && !opts.skip_normalize;
     if !opts.skip_normalize {
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
         let (parts, w) = (crate::ir::Parts { tys: &module.tys, types: &module.types }, &module.writes);
-        module.fns.iter_mut().for_each(|f| crate::normalize::normalize(parts, w, f));
+        for f in module.fns.iter_mut() {
+            if next {
+                let stop = |(span, message)| LowerFailure::Internal { span, message };
+                crate::order::normalize(parts, w, f).map_err(stop)?;
+            } else {
+                crate::normalize::normalize(parts, w, f);
+            }
+        }
     }
     // After the fold, which may drop a loop that never runs with its `let`s.
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(&module, &module.fns[i]);
     }
     module.moves = moves::collect(&module);
-    verified(module)
+    verified(module, if next { Form::Normal } else { Form::Lowered })
 }
 
-/// The stage verifies its own output (R-82), so no caller of [`lower`]
-/// gets a Core the verifier has not seen, in release builds too. Its own
-/// phase, not counted in the lowering's.
-pub(crate) fn verified(module: Module) -> Result<Module, LowerFailure> {
+/// The stage verifies its own output in `form` (R-82), so no caller of
+/// [`lower`] gets a Core the verifier has not seen, in release builds too.
+/// Its own phase, not counted in the lowering's.
+pub(crate) fn verified(module: Module, form: Form) -> Result<Module, LowerFailure> {
     let _verify = onsa_diag::timing::phase(onsa_diag::timing::Phase::Verify);
-    match crate::verify::verify(&module) {
+    match crate::verify::verify_form(&module, form) {
         Ok(()) => Ok(module),
         Err(e) => Err(verify_failure(&module, e)),
     }

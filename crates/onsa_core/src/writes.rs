@@ -3,7 +3,9 @@
 //! as steps from it ([`Places`]), made once before the normalization
 //! ([`module`]) and kept in the module. The normalization and V-21 read the
 //! one table by [`Writes::call`] (D-15); the verifier checks that each body
-//! keeps to it (V-29, [`check`]).
+//! keeps to it (V-29, [`check`]). What a part of a body writes that is seen
+//! out of it ([`Seen`], [`known`]) is the one record of the verifier of the
+//! normal form and of the normalization (W8-03).
 
 use crate::alias::{self, Table};
 use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalId, LocalKind, Mode, Module};
@@ -136,6 +138,95 @@ fn found(w: &Writes, f: &FnDef, t: &Table, views: &dyn Fn(CTy) -> bool, to: &mut
 pub(crate) fn unknown(f: &FnDef, root: LocalId, views: &dyn Fn(CTy) -> bool) -> bool {
     let inout = f.params.iter().any(|q| q.local == root && q.mode == Mode::Inout);
     !inout && f.locals.get(root.0 as usize).is_none_or(|l| l.kind != LocalKind::Value || views(l.ty))
+}
+
+/// `p`, or `None` when it is of no known place in `f` ([`unknown`]), but of
+/// a parameter: what one views no other parameter does.
+pub(crate) fn known(f: Option<&FnDef>, m: &Module, p: Path) -> Option<Path> {
+    let param = |f: &FnDef| f.params.iter().any(|q| q.local == p.root);
+    let unknown = f.is_some_and(|f| !param(f) && unknown(f, p.root, &|t| m.facts(t).views));
+    (!unknown).then_some(p)
+}
+
+/// The places written in the parts of a body walked (W8-03, `Form::Normal`):
+/// while one is ([`Seen::begin`] to [`Seen::end`]), each place written
+/// (`None` of one not [`known`]) and each local a `Let` or an `Alias`
+/// declares first, of each the place in `decls` after its last, or 0.
+#[derive(Debug, Default)]
+pub struct Seen {
+    log: Vec<Option<Path>>,
+    decls: Vec<LocalId>,
+    at: Vec<u32>,
+    users: u32,
+}
+
+/// Where a part began in a [`Seen`]: the places written and the locals declared before it.
+#[derive(Debug, Clone, Copy)]
+pub struct SeenMark {
+    pub writes: usize,
+    decls: usize,
+}
+
+impl Seen {
+    /// Of a function of `locals` locals.
+    pub fn new(locals: usize) -> Seen {
+        Seen { at: vec![0; locals], ..Seen::default() }
+    }
+
+    /// A part begins: what is written and declared is kept until the last ends.
+    pub fn begin(&mut self) -> SeenMark {
+        self.users += 1;
+        SeenMark { writes: self.log.len(), decls: self.decls.len() }
+    }
+
+    pub fn end(&mut self) {
+        self.users -= 1;
+        if self.users == 0 {
+            self.log.clear();
+            self.decls.drain(..).for_each(|l| self.at[l.0 as usize] = 0);
+        }
+    }
+
+    /// Whether a part is walked, so that what is written and declared is kept.
+    pub fn kept(&self) -> bool {
+        self.users > 0
+    }
+
+    pub fn write(&mut self, p: Option<Path>) {
+        self.log.push(p);
+    }
+
+    /// `l` is declared, the first time.
+    pub fn declare(&mut self, l: LocalId) {
+        self.decls.push(l);
+        self.at[l.0 as usize] = self.decls.len() as u32;
+    }
+
+    /// The end of the places written so far, for [`Seen::writes`].
+    pub fn written(&self) -> usize {
+        self.log.len()
+    }
+
+    /// The places written since `m`, before `end`.
+    pub fn writes(&self, m: SeenMark, end: usize) -> &[Option<Path>] {
+        &self.log[m.writes..end]
+    }
+
+    /// Whether a place written since `m`, before `end`, is seen out of the
+    /// part: one not known, or not of a local it declares.
+    pub fn outside(&self, m: SeenMark, end: usize) -> bool {
+        self.writes(m, end).iter().any(|w| w.as_ref().is_none_or(|w| !self.since(m, w.root)))
+    }
+
+    /// Whether `l` is declared since `m`.
+    pub fn since(&self, m: SeenMark, l: LocalId) -> bool {
+        self.at.get(l.0 as usize).is_some_and(|&at| at as usize > m.decls)
+    }
+
+    /// Whether a local is declared since `m`.
+    pub fn declared(&self, m: SeenMark) -> bool {
+        self.decls.len() > m.decls
+    }
 }
 
 /// The places child `c` writes, each once to `f`: of a statement

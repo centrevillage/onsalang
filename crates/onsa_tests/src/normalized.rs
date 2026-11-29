@@ -7,7 +7,10 @@
 
 use std::path::Path;
 
-use onsa_driver::{Loaded, LowerError, PackageInput, TestRun};
+use onsa_core::Rule;
+use onsa_core::order::Stop;
+use onsa_diag::SourceMap;
+use onsa_driver::{InternalError, Loaded, LowerError, Origin, PackageInput, TestRun};
 
 use crate::case::Case;
 use crate::fragment::Mode;
@@ -53,38 +56,57 @@ pub const SAMPLED: &[&str] = &[
     "event_saved_values",
 ];
 
-/// Compare the tests of `input` (of `path`): `Ok(None)` when the check
-/// reports a diagnostic (no test runs; the case runner compares its
-/// markers), `Ok(Some(n))` the tests compared, `Err` how they differ.
-/// Run it on the stack of a command (`onsa_diag::stack`, R-05).
-pub fn compare(path: &str, input: PackageInput) -> Result<Option<usize>, String> {
+/// What [`compare`] found of a case that differs in no record.
+#[derive(Debug)]
+pub enum Compared {
+    /// The check reports a diagnostic: no test runs (the case runner compares its markers).
+    Checked,
+    /// The tests compared, of the same records.
+    Ran(usize),
+    /// The new normalization stops (the message of an `onsa_core::order::Stop`).
+    Stopped(String),
+    /// The new normalization made a Core the verifier rejects in the
+    /// normal form (V-09, V-10, V-30, V-13): its error.
+    Broken(onsa_core::VerifyError),
+}
+
+/// Compare the tests of `input` (of `path`), normalized (by the new
+/// normalization when `next`, W8-03 C3) and not: [`Compared`], or `Err` how
+/// they differ. Run it on the stack of a command (`onsa_diag::stack`, R-05).
+pub fn compare(path: &str, input: PackageInput, next: bool) -> Result<Compared, String> {
     let mut loaded = Loaded::from_input(input).map_err(|e| format!("{path}: {e}"))?;
     let analyzed =
         onsa_driver::analyze_loaded(&mut loaded).map_err(|e| format!("{path}: {}", e.render(&loaded.sources)))?;
     if !analyzed.diagnostics.is_empty() {
-        return Ok(None);
+        return Ok(Compared::Checked);
     }
     let run = |skip_normalize| {
-        let opts = onsa_core::LowerOptions { skip_normalize, ..Default::default() };
+        let opts =
+            onsa_core::LowerOptions { skip_normalize, next_normalize: next && !skip_normalize, ..Default::default() };
         let sources = &loaded.sources;
         let (module, times) = onsa_diag::timing::record(|| onsa_driver::lower_core_with(&analyzed, &opts));
         let entered = times.phases.iter().find(|p| p.0 == onsa_diag::timing::Phase::Normalize).map_or(0, |p| p.2);
         let module = match module {
             Ok(m) => m,
-            Err(LowerError::Diagnostics(d)) => return Ok((vec![onsa_diag::to_text(sources, &d)], None)),
+            Err(LowerError::Diagnostics(d)) => return Ok(Ok((vec![onsa_diag::to_text(sources, &d)], None))),
+            Err(LowerError::Internal(e)) if next && !skip_normalize => return stopped(path, &e, sources).map(Err),
             Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
         };
         let report = match onsa_driver::run_tests(sources, &module, &onsa_driver::TestOptions::default()) {
             Ok(TestRun::Ran(r)) => r,
-            Ok(TestRun::Unsupported(d)) => return Ok((vec![onsa_diag::to_text(sources, &d)], Some(entered))),
+            Ok(TestRun::Unsupported(d)) => return Ok(Ok((vec![onsa_diag::to_text(sources, &d)], Some(entered)))),
             Ok(TestRun::NoMatch) => return Err(format!("{path}: no test selected without `--filter`")),
             Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
         };
         let records = report.tests.iter().map(|t| format!("{} {:?}", t.full_name(), t.failure)).collect();
-        Ok((records, Some(entered)))
+        Ok(Ok((records, Some(entered))))
     };
-    let (normal, entered) = run(false)?;
-    let (before, skipped) = run(true)?;
+    // Each run: its records and the times the stage ran, or what the new normalization found.
+    let (normal, entered) = match run(false)? {
+        Ok(records) => records,
+        Err(found) => return Ok(found),
+    };
+    let (before, skipped) = run(true)?.map_err(|found| format!("{path}: without the stage, {found:?}"))?;
     if entered.is_some_and(|n| n != 1) || skipped.is_some_and(|n| n != 0) {
         return Err(format!("{path}: the stage ran {entered:?} and {skipped:?} times (1 and 0 expected)"));
     }
@@ -92,5 +114,19 @@ pub fn compare(path: &str, input: PackageInput) -> Result<Option<usize>, String>
         let differ: Vec<_> = normal.iter().zip(&before).filter(|(a, b)| a != b).collect();
         return Err(format!("{path}: {} and {} records; (normalized, before) {differ:#?}", normal.len(), before.len()));
     }
-    Ok(Some(normal.len()))
+    Ok(Compared::Ran(normal.len()))
+}
+
+/// Of the internal error `e` of the new normalization, what [`compare`]
+/// counts: a stop of the list `order::Stop`, or a Core broken in the
+/// normal form; `Err` any other.
+fn stopped(path: &str, e: &InternalError, sources: &SourceMap) -> Result<Compared, String> {
+    let normal = [Rule::V09, Rule::V10, Rule::V30, Rule::V13];
+    match &e.origin {
+        Origin::Lowering if Stop::ALL.iter().any(|s| e.message.contains(s.message())) => {
+            Ok(Compared::Stopped(e.message.clone()))
+        }
+        Origin::Verify(v) if normal.contains(&v.error.rule) => Ok(Compared::Broken(v.error.clone())),
+        _ => Err(format!("{path} (the new normalization): {}", e.render(sources))),
+    }
 }
