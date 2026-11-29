@@ -18,6 +18,7 @@ pub mod reach;
 mod rt_cycles;
 pub mod verify;
 pub mod walk;
+pub mod writes;
 
 #[cfg(test)]
 mod tests;

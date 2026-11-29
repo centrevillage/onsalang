@@ -1,0 +1,146 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+//
+// # W8-03 U7a2c (R-538): §3.5 evaluates the elements of a tuple and the operands of a binary
+// # operator left to right, so an element that reads a field keeps the value it read, though a
+// # later element calls a method with `inout self` (or a function that calls one) that writes the
+// # value. The method writes either another field than the one read (`up` writes `n`) or the one
+// # read (`up_a` writes `p.a`), directly, through a function, or on an element of an array. The
+// # values are worked out by hand from §3.5 and the derivation is beside each.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  p: P,
+  n: U32,
+}
+
+impl Q {
+  // `n` goes up by one and the new value is returned.
+  pub fn up(inout self) -> U32 {
+    self.n = self.n + 1
+    self.n
+  }
+
+  // `p.a` goes up by ten and the new value is returned.
+  pub fn up_a(inout self) -> U32 {
+    self.p.a = self.p.a + 10
+    self.p.a
+  }
+}
+
+fn up_through(inout q: Q) -> U32 {
+  q.up!()
+}
+
+fn up_a_through(inout q: Q) -> U32 {
+  q.up_a!()
+}
+
+fn q0() -> Q {
+  Q { p: P { a: 1, b: 2 }, n: 5 }
+}
+
+test "a field, then a method that writes another field" {
+  var q = q0()
+  // `q.p` is read first ({1, 2}); `up` makes `n` 6 and gives 6.
+  let t = (q.p, q.up!())
+  assert t.0.a == 1
+  assert t.0.b == 2
+  assert t.1 == 6
+  // `q.p.b` is 2; `up` makes `n` 7 and gives 7: 2 + 7.
+  let k = q.p.b + q.up!()
+  assert k == 9
+  assert q.n == 7
+}
+
+test "a field, then a method that writes it" {
+  var q = q0()
+  // `q.p` is read first ({1, 2}); `up_a` makes `p.a` 11 and gives 11.
+  let t = (q.p, q.up_a!())
+  assert t.0.a == 1
+  assert t.0.b == 2
+  assert t.1 == 11
+  assert q.p.a == 11
+  // `q.p.a` is 11; `up_a` makes it 21 and gives 21: 11 + 21.
+  let k = q.p.a + q.up_a!()
+  assert k == 32
+  assert q.p.a == 21
+}
+
+test "fields, then functions that call the methods" {
+  var q = q0()
+  // {1, 2}; `n` 6 gives 6; `p.a` is 1; `p.a` 11 gives 11; `n` is 6.
+  let t = (q.p, up_through(inout q), q.p.a, up_a_through(inout q), q.n)
+  assert t.0.a == 1
+  assert t.0.b == 2
+  assert t.1 == 6
+  assert t.2 == 1
+  assert t.3 == 11
+  assert t.4 == 6
+  assert q.p.a == 11
+}
+
+test "the elements of an array, then the methods on one" {
+  var qs = [q0(), Q { p: P { a: 3, b: 4 }, n: 8 }]
+  // `qs[0].p` is {1, 2}; `qs[1].n` 9 gives 9; `qs[1].p.b` is 4.
+  let t = (qs[0].p, qs[1].up!(), qs[1].p.b)
+  assert t.0.a == 1
+  assert t.1 == 9
+  assert t.2 == 4
+  // `qs[1].p` is {3, 4}; `qs[1].p.a` 13 gives 13; `qs[1].p.a` is 13.
+  let u = (qs[1].p, qs[1].up_a!(), qs[1].p.a)
+  assert u.0.a == 3
+  assert u.0.b == 4
+  assert u.1 == 13
+  assert u.2 == 13
+  assert qs[1].n == 9
+}
+
+// ---- an assignment whose value writes more than eight fields of its place through `inout` arguments
+
+pub struct Nine {
+  b1: U32,
+  b2: U32,
+  b3: U32,
+  b4: U32,
+  b5: U32,
+  b6: U32,
+  b7: U32,
+  b8: U32,
+  b9: U32,
+}
+
+pub struct Holder {
+  a: Nine,
+  n: U32,
+}
+
+// The argument goes up by one and the new value is returned.
+fn bump(inout v: U32) -> U32 {
+  v = v + 1
+  v
+}
+
+fn nine(v1: U32, v2: U32, v3: U32, v4: U32, v5: U32, v6: U32, v7: U32, v8: U32, v9: U32) -> Nine {
+  Nine { b1: v1, b2: v2, b3: v3, b4: v4, b5: v5, b6: v6, b7: v7, b8: v8, b9: v9 }
+}
+
+fn set_a(inout x: Holder) {
+  x.a = nine(bump(inout x.a.b1), bump(inout x.a.b2), bump(inout x.a.b3), bump(inout x.a.b4), bump(inout x.a.b5), bump(inout x.a.b6), bump(inout x.a.b7), bump(inout x.a.b8), bump(inout x.a.b9))
+}
+
+test "an assignment whose value writes the fields of its place" {
+  var x = Holder { a: nine(1, 2, 3, 4, 5, 6, 7, 8, 9), n: 0 }
+  // §3.5: the value first, then the place: each `bump` makes `b<i>` i + 1 and gives it, and `x.a` is then those.
+  set_a(inout x)
+  assert x.a.b1 == 2
+  assert x.a.b5 == 6
+  assert x.a.b9 == 10
+  assert x.n == 0
+}

@@ -13,6 +13,7 @@ use crate::ir::*;
 use crate::paths::Path;
 use crate::walk::{
     Child, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
+    stmt_written,
 };
 
 impl<'a> V<'a> {
@@ -45,7 +46,7 @@ impl<'a> V<'a> {
             }
             self.alias_named(*l, p);
         }
-        if let StmtKind::Assign(p, _) = &s.kind {
+        if let Some(p) = stmt_written(s) {
             self.alias_assigned(p)?;
         }
         if let StmtKind::Let(l, e) = &s.kind {
@@ -70,6 +71,7 @@ impl<'a> V<'a> {
         if let ExprKind::Local(l) = e.kind {
             self.alias_used(l)?;
         }
+        self.alias_call(e);
         self.alias_written(mark)?;
         self.at = outer;
         Ok(())
@@ -131,7 +133,6 @@ impl<'a> V<'a> {
                 self.expr(x)?;
                 if role == Role::Inout {
                     self.inout(x)?;
-                    self.alias_inout(x);
                 }
                 eval != Eval::Always
             }

@@ -1,7 +1,8 @@
 //! V-21, its second part: an alias `a` is not used (read, or the root of a
 //! write through it) at a place that may overlap ([`paths::disjoint`]) one
 //! written not through `a` (by an assignment or an `inout` argument) since
-//! its `Alias`, as `a` names the place it evaluated before that write. The
+//! its `Alias`, as `a` names the place it evaluated before that write (of
+//! a call, at the places the table of its callee says, R-538). The
 //! place of a use is the outermost place it is the root of (`a[i].c` of
 //! `alias a = g[j]` is at `g[j][i].c`), as sema sees it (E0702): a write
 //! apart by a field (`g[0][0].d`) is no use of `a[i].c`.
@@ -175,18 +176,15 @@ impl V<'_> {
         self.alias_write(p.root(), &Path::of_place(&self.aliases, p))
     }
 
-    /// The places the `inout` argument `x` writes, written once the call
+    /// The places the `inout` arguments of call `e` write, by the table the
+    /// normalization read ([`crate::writes::Writes::call`]), written once it
     /// has evaluated all its arguments ([`V::alias_written`]).
-    pub(super) fn alias_inout(&mut self, x: &Expr) {
+    pub(super) fn alias_call(&mut self, e: &Expr) {
         if self.aliased.lost.is_empty() {
             return;
         }
-        let (table, pending) = (&self.aliases, &mut self.aliased.pending);
-        crate::alias::written(table, x, &mut |p| {
-            if let (Some(root), Some(path)) = (p.place_root(), Path::of_expr(table, p)) {
-                pending.push((root, path));
-            }
-        });
+        let pending = &mut self.aliased.pending;
+        self.m.writes.call(e, &self.aliases, &mut |p, path| pending.extend(p.place_root().map(|root| (root, path))));
     }
 
     /// Of the call being walked, the places its `inout` arguments write,

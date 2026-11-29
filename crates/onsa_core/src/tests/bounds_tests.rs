@@ -430,6 +430,8 @@ fn tick_with(mut m: Module, stmts: impl FnOnce(&Expr) -> Vec<Stmt>) -> Result<()
     let s = state(&m).2;
     let tick = m.fns.iter_mut().find(|f| f.name == "t.f.tick").expect("tick");
     tick.body.as_mut().expect("a body").stmts.extend(stmts(&s));
+    // The table of what a call writes is of the body before (V-29).
+    m.writes = Default::default();
     verify(&m)
 }
 

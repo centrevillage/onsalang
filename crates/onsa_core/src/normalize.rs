@@ -38,18 +38,20 @@ use onsa_diag::Span;
 use crate::alias::{self, Table};
 use crate::effects::{self, Own, own};
 use crate::ir::{
-    Block, Bounds, Expr, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Mode, Parts, Place, Stmt, StmtKind, Types,
+    Block, Bounds, Expr, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Parts, Place, Stmt, StmtKind, Types,
 };
 use crate::paths::{Path, disjoint};
 use crate::walk::{
     Child, ChildMut, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, expr_children_mut,
-    place_children, stmt_children, stmt_children_mut, written_kids, written_places,
+    place_children, stmt_children, stmt_children_mut, stmt_written, written_kids,
 };
+use crate::writes::Writes;
 
-/// Put the body of `f` in the normal form (`parts`: the types of its module).
-pub fn normalize(parts: Parts<'_>, f: &mut FnDef) {
+/// Put the body of `f` in the normal form (`parts`: the types of its module;
+/// `w`: what its calls write, [`Writes::call`]).
+pub fn normalize(parts: Parts<'_>, w: &Writes, f: &mut FnDef) {
     let (tys, alias) = (parts.tys, alias::table(f));
-    let mut sums = Sums { tys, alias, sums: Vec::new(), reads: Vec::new(), writes: Vec::new(), decls: Vec::new() };
+    let mut sums = Sums { tys, w, alias, sums: Vec::new(), reads: Vec::new(), writes: Vec::new(), decls: Vec::new() };
     let Some(mut body) = f.body.take() else { return };
     sums.child(Child::Block(&body, Scope::Opens, Eval::Always), &mut Sum::default(), false, false);
     let mut n = Norm { tys, parts, t: sums, at: 0, locals: &mut f.locals, dead: false };
@@ -104,6 +106,7 @@ impl Sum {
 /// The table of a body, made once before it is walked.
 struct Sums<'t> {
     tys: &'t Types,
+    w: &'t Writes,
     alias: Table,
     sums: Vec<Sum>,
     reads: Vec<Path>,
@@ -130,12 +133,8 @@ impl Sums<'_> {
             self.reads.push(p);
             s.own_path = true;
         }
-        if let ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } = &e.kind {
-            let (alias, writes) = (&self.alias, &mut self.writes);
-            for a in args.iter().filter(|a| a.mode == Mode::Inout) {
-                written_places(&a.expr, &mut |p| writes.extend(Path::of_expr(alias, p)));
-            }
-        }
+        let writes = &mut self.writes;
+        self.w.call(e, &self.alias, &mut |_, p| writes.push(p));
         let (place, thru, mut k) = (s.own_path || in_place, if inout { written_kids(e) } else { 0 }, 0);
         expr_children(e, &mut |c| {
             self.child(c, &mut s, place, k < thru);
@@ -180,15 +179,15 @@ impl Sums<'_> {
             }
             Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
                 Part::Stmt(st) => {
+                    self.writes.extend(stmt_written(st).map(|p| Path::of_place(&self.alias, p)));
                     match &st.kind {
-                        StmtKind::Assign(p, _) => self.writes.push(Path::of_place(&self.alias, p)),
                         StmtKind::While(..)
                         | StmtKind::ForRange { .. }
                         | StmtKind::Break
                         | StmtKind::Continue
                         | StmtKind::Return(_) => s.effects = true,
                         StmtKind::Let(l, _) | StmtKind::Alias(l, _) => self.decls.push(*l),
-                        StmtKind::Expr(_) | StmtKind::If(..) => {}
+                        StmtKind::Assign(..) | StmtKind::Expr(_) | StmtKind::If(..) => {}
                     }
                     stmt_children(st, &mut |c| self.child(c, s, false, false));
                 }

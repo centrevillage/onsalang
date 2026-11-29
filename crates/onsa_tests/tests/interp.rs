@@ -338,6 +338,12 @@ const NORMALIZED: &[(&str, &[(&str, &str)])] = &[
     // Indices that write by assignments alone, and writes apart by a field
     // from a named prefix (the H1 to H3 of the review of U7a2b).
     ("tests/spec/semantics/eval_order_index_writes.onsa", &[]),
+    // Fields read before a method with `inout self` writes another field or
+    // the same one, by the table of what a callee writes (U7a2c, R-538).
+    ("tests/spec/semantics/eval_order_callee_writes.onsa", &[]),
+    // The fixed choice of the sweep gen3 of the advisor of U7a2c: an earlier
+    // element read before a callee that writes through `inout` (R-538).
+    ("tests/spec/semantics/eval_order_callee_writes_sweep.onsa", &[]),
 ];
 
 /// The record of each test of the Core lowered with `opts` (its full name,

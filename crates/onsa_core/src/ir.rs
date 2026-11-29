@@ -347,6 +347,10 @@ pub struct Module {
     /// What is known of each type, at the pointer width of the target
     /// ([`Module::facts`]): filled by lowering.
     pub facts: crate::layout::Facts,
+    /// What a call may write through each `inout` argument, by function and
+    /// parameter: made before the normalization, which reads it as V-21 does
+    /// (R-538, V-29).
+    pub writes: crate::writes::Writes,
 }
 
 /// Why an aggregate is copied (§12.7).

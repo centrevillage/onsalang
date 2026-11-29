@@ -277,6 +277,18 @@ pub fn written_kids(e: &Expr) -> usize {
     }
 }
 
+/// The place statement `s` writes itself, apart from what its children write
+/// (the `inout` arguments of a call): of an `Assign`, its place. The one
+/// choice of the normalization, the table of what a call writes and V-21;
+/// every form is named, so a new one is a compile error here.
+pub fn stmt_written(s: &Stmt) -> Option<&Place> {
+    match &s.kind {
+        StmtKind::Assign(p, _) => Some(p),
+        StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::While(..) => None,
+        StmtKind::ForRange { .. } | StmtKind::Break | StmtKind::Continue | StmtKind::Return(_) => None,
+    }
+}
+
 pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
     block_children(b, Role::Read, &mut |p| match p {
         Part::Stmt(s) => walk_stmt(s, f),

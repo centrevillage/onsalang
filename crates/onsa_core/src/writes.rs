@@ -1,0 +1,216 @@
+//! What a call writes through its `inout` arguments (R-538): by function and
+//! parameter, the places its body may write through an `inout` parameter,
+//! as steps from it ([`Places`]), made once before the normalization
+//! ([`module`]) and kept in the module. The normalization and V-21 read the
+//! one table by [`Writes::call`] (D-15); the verifier checks that each body
+//! keeps to it (V-29, [`check`]).
+
+use crate::alias::{self, Table};
+use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalKind, Mode, Module};
+use crate::paths::{Path, Step};
+use crate::walk::{
+    Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children, stmt_written, walk_block,
+};
+
+/// The places a parameter may be written at, each the steps from it with
+/// all below it: `[[]]` the whole, none when it is not written.
+pub type Places = Vec<Vec<Step>>;
+
+/// By function, by parameter, what [`module`] found. A parameter of none
+/// (of a function not yet done, or of a Core made without the table) is
+/// written whole.
+#[derive(Debug, Clone, Default)]
+pub struct Writes(pub(crate) Vec<Vec<Places>>);
+
+/// More places of a parameter than this are counted its whole.
+const MOST: usize = 8;
+
+static WHOLE: [Vec<Step>; 1] = [Vec::new()];
+
+impl Writes {
+    /// What parameter `i` of `g` may be written at.
+    pub fn of(&self, g: FnId, i: usize) -> &[Vec<Step>] {
+        self.0.get(g.0 as usize).and_then(|ps| ps.get(i)).map_or(&WHOLE, |p| p)
+    }
+
+    /// The places each `inout` argument of call `e` writes, given to `f`
+    /// with the place written through, by the aliases (and views) of `t`: of
+    /// an argument that is itself a place, of a function, those its table
+    /// gives below that place; else each place it writes, whole (a
+    /// primitive, a span, a slice, a literal of places). Whether each was of
+    /// the forms that write places and given: else the table takes all.
+    pub fn call<'a>(&self, e: &'a Expr, t: &'a Table, f: &mut dyn FnMut(&'a Expr, Path)) -> bool {
+        let (g, args) = match &e.kind {
+            ExprKind::Call { fn_, args } => (Some(*fn_), args),
+            ExprKind::Prim { args, .. } => (None, args),
+            _ => return true,
+        };
+        let mut all = true;
+        for (i, a) in args.iter().enumerate().filter(|(_, a)| a.mode == Mode::Inout) {
+            let writes = alias::written(t, &a.expr, &mut |p| {
+                let Some(path) = Path::of_expr(t, p) else { return all = false };
+                let below = g.filter(|_| std::ptr::eq(p, &a.expr)).map_or(&WHOLE[..], |g| self.of(g, i));
+                for s in below {
+                    let mut at = path.clone();
+                    at.steps.extend(s);
+                    f(p, at);
+                }
+            });
+            all &= writes;
+        }
+        all
+    }
+}
+
+/// The table of `m`: each function after those it calls with an `inout`
+/// argument, so that a callee not yet done is one being done (a call back,
+/// of a cycle) and is read whole; no fixed point is sought. A function of no
+/// body, a parameter written through a local of no known place, or written
+/// at more than [`MOST`] places, is written whole. A function of no `inout`
+/// parameter is not walked.
+pub fn module(m: &Module) -> Writes {
+    let mut w = Writes(vec![Vec::new(); m.fns.len()]);
+    let views = |t| m.facts(t).views;
+    for g in order(m) {
+        let f = &m.fns[g];
+        let (mut ps, mut by) = (vec![WHOLE.to_vec(); f.params.len()], vec![Places::new(); f.params.len()]);
+        if inout(f) && found(&w, f, &alias::table(f), &views, &mut |k, s| put(&mut by[k], s)) {
+            let kept = |(k, _): &(usize, Places)| f.params[*k].mode == Mode::Inout;
+            by.into_iter().enumerate().filter(kept).for_each(|(k, p)| ps[k] = p);
+        }
+        w.0[g] = ps;
+    }
+    w
+}
+
+/// V-29: of function `g` of `m` with a table, each place its body writes
+/// through an `inout` parameter ([`found`], by the tables of its callees and
+/// the aliases and views of `t`) is below one of the table of that
+/// parameter, each compared as it is found (not folded, as [`put`] does: the
+/// order of the writes may change); a body that writes through a local of no
+/// known place has its every `inout` parameter whole.
+pub(crate) fn check(m: &Module, g: FnId, t: &Table) -> Result<(), String> {
+    let f = m.fn_(g);
+    if m.writes.0.get(g.0 as usize).is_none_or(|ps| ps.is_empty()) || !inout(f) {
+        return Ok(());
+    }
+    let mut out = None;
+    let known = found(&m.writes, f, t, &|t| m.facts(t).views, &mut |k, s| {
+        if out.is_none() && !covers(m.writes.of(g, k), &s) {
+            out = Some((k, s));
+        }
+    });
+    if !known {
+        let msg = "not whole, of a body that writes through a local of no known place";
+        let inout = |k: &usize| f.params[*k].mode == Mode::Inout;
+        let part = (0..f.params.len()).filter(inout).find(|&k| !covers(m.writes.of(g, k), &[]));
+        return part.map_or(Ok(()), |k| Err(format!("the parameter {k} {msg}")));
+    }
+    let Some((k, s)) = out else { return Ok(()) };
+    Err(format!("the parameter {k} written at {s:?}, out of its table {:?}", m.writes.of(g, k)))
+}
+
+/// The places the body of `f` writes through its `inout` parameters, each
+/// given to `to` with the parameter, by the table `w` of its callees and the
+/// aliases of `t`; false when it has no body or writes through a local of
+/// `views` (a type that holds a view) or an alias `t` does not name, of no
+/// known place, or has an `inout` argument whose places are not all known
+/// ([`Writes::call`]).
+fn found(w: &Writes, f: &FnDef, t: &Table, views: &dyn Fn(CTy) -> bool, to: &mut dyn FnMut(usize, Vec<Step>)) -> bool {
+    let Some(body) = f.body.as_ref() else { return false };
+    let mut lost = false;
+    let mut add = |p: Option<Path>| {
+        let Some(p) = p else { return lost = true };
+        match f.params.iter().position(|q| q.local == p.root && q.mode == Mode::Inout) {
+            Some(k) => to(k, p.steps),
+            None => lost |= f.locals.get(p.root.0 as usize).is_none_or(|l| l.kind != LocalKind::Value || views(l.ty)),
+        }
+    };
+    each(w, t, Child::Block(body, crate::walk::Scope::Opens, Eval::Always), &mut add);
+    !lost
+}
+
+/// The places child `c` writes, each once to `f`: of a statement
+/// ([`stmt_written`]), and the `inout` arguments of a call ([`Writes::call`]),
+/// `None` for those not all known.
+fn each(w: &Writes, t: &Table, c: Child<'_>, f: &mut dyn FnMut(Option<Path>)) {
+    match c {
+        Child::Expr(x, ..) => {
+            if !w.call(x, t, &mut |_, p| f(Some(p))) {
+                f(None);
+            }
+            expr_children(x, &mut |c| each(w, t, c, f));
+        }
+        Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
+            Part::Stmt(s) => {
+                if let Some(p) = stmt_written(s) {
+                    f(Some(Path::of_place(t, p)));
+                }
+                stmt_children(s, &mut |c| each(w, t, c, f));
+            }
+            Part::Value(v, _) => each(w, t, Child::Expr(v, Eval::Always, Role::Read), f),
+        }),
+        Child::Place(p, role) => place_children(p, role, &mut |c| each(w, t, c, f)),
+    }
+}
+
+/// The functions of `m`, each after those it calls with an `inout` argument
+/// but those it is called back by (of one with an `inout` parameter, which
+/// alone has a table): a depth first walk of that graph, on its own stack.
+fn order(m: &Module) -> Vec<usize> {
+    let callees = |f: &FnDef| {
+        let mut out = Vec::new();
+        if let Some(b) = f.body.as_ref().filter(|_| inout(f)) {
+            walk_block(b, &mut |e| {
+                if let ExprKind::Call { fn_, args } = &e.kind
+                    && args.iter().any(|a| a.mode == Mode::Inout)
+                {
+                    out.push(fn_.0 as usize);
+                }
+            });
+        }
+        out
+    };
+    let (mut seen, mut out) = (vec![false; m.fns.len()], Vec::with_capacity(m.fns.len()));
+    for r in 0..m.fns.len() {
+        if std::mem::replace(&mut seen[r], true) {
+            continue;
+        }
+        let mut stack = vec![(r, callees(&m.fns[r]))];
+        while let Some((f, next)) = stack.last_mut().map(|(f, gs)| (*f, gs.pop())) {
+            match next {
+                Some(g) if g < seen.len() && !std::mem::replace(&mut seen[g], true) => {
+                    stack.push((g, callees(&m.fns[g])));
+                }
+                Some(_) => {}
+                None => {
+                    out.push(f);
+                    stack.pop();
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether `f` has an `inout` parameter: else it has no table to make or check.
+fn inout(f: &FnDef) -> bool {
+    f.params.iter().any(|q| q.mode == Mode::Inout)
+}
+
+/// Whether a place of `places` holds that of `steps`.
+fn covers(places: &[Vec<Step>], steps: &[Step]) -> bool {
+    places.iter().any(|p| steps.starts_with(p))
+}
+
+/// `steps` among `places`, those it holds dropped; more than [`MOST`] are
+/// the whole, at once, so that each is put in a time bound by it.
+fn put(places: &mut Places, steps: Vec<Step>) {
+    if !covers(places, &steps) {
+        places.retain(|p| !p.starts_with(&steps));
+        places.push(steps);
+        if places.len() > MOST {
+            *places = WHOLE.to_vec();
+        }
+    }
+}

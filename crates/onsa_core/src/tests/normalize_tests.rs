@@ -410,7 +410,7 @@ fn a_block_statement_leaves_no_unit() {
     let span = assign.span;
     let block = Expr::new(Types::UNIT, span, ExprKind::Block(Block { stmts: vec![assign], value: None }));
     body.stmts.insert(1, Stmt { span, kind: StmtKind::Expr(block) });
-    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
+    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
     has(&plain(&dump_item(&m, "t.f")), "  let k: U32 = x\n  k = (k + 1:U32)\n  k\n}");
 }
 
@@ -434,7 +434,7 @@ fn what_follows_a_block_that_leaves_is_dropped_up_to_the_arm() {
     let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(x)) }], value: None };
     let inner = Expr::new(ty, span, ExprKind::Block(leave));
     **rhs = Expr::new(ty, span, ExprKind::Block(Block { stmts: vec![], value: Some(Box::new(inner)) }));
-    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
+    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
     let text = plain(&dump_item(&m, "t.f"));
     has(&text, "  if c {\n    return x\n  }\n  k\n}");
     assert!(!text.contains("let y") && !text.contains("k = y"), "{text}");
@@ -460,7 +460,7 @@ fn an_if_whose_condition_leaves_is_not_held() {
     let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(x)) }], value: None };
     **cond = Expr::new(ty, span, ExprKind::Block(leave));
     **rhs = iff;
-    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
+    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
     let text = plain(&dump_item(&m, "t.f"));
     has(&text, "{\n  return x\n}");
 }
@@ -803,9 +803,43 @@ fn a_place_whose_index_leaves_names_nothing_after_it() {
         };
         let body = f.body.as_mut().expect("a body");
         body.stmts[1] = Stmt { span, kind: StmtKind::Assign(p, value) };
-        crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, f);
+        crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
         let text = plain(&dump_item(&m, "t.f"));
         has(&text, "  return x\n}");
         assert!(!text.contains("alias") && !text.contains("g[x]"), "{text}");
     }
+}
+
+/// R-538 (U7a2c): before a call, an earlier sibling is taken by the places
+/// its callee writes (`writes.rs`), not the whole of its `inout` argument:
+/// `v.b` and `q.p` read before a call that writes `v.a` and `q.n` stay in
+/// the tree; `v.a` and `q.p` read before one that writes them (through a
+/// callee of the callee too) are taken first, `q.p` copied.
+#[test]
+fn a_sibling_is_taken_by_what_the_callee_writes() {
+    let src = "pub fn f(p: P) -> U32 {\n  var v = p\n  let r = v.b + touch(inout v)\n  let s = v.a + touch(inout v)\n  r + s\n}\n";
+    let (normal, before) = both(src, "f");
+    has(&before, "let r: U32 = (v.1 + t.touch(inout v))");
+    has(&normal, "  let __t: U32 = t.touch(inout v)\n  let r: U32 = (v.1 + __t)\n");
+    has(&normal, "  let __t: U32 = v.0\n  let __t: U32 = t.touch(inout v)\n  let s: U32 = (__t + __t)\n");
+    let q = "pub struct Q {\n  p: P,\n  n: U32,\n}\nfn up(inout q: Q) -> U32 {\n  q.n = q.n + 1\n  q.n\n}\nfn up_p(inout q: Q) -> U32 {\n  touch(inout q.p)\n}\n";
+    let g = "pub fn g(q0: Q) -> U32 {\n  var q = q0\n  let t = (q.p, up(inout q))\n  let u = (q.p, up_p(inout q))\n  t.0.a + t.1 + u.0.b + u.1\n}\n";
+    let (normal, _) = both(&format!("{q}{g}"), "g");
+    has(&normal, ": U32 = t.up(inout q)\n  let t: (t.P, U32) = (q.0, __t)\n");
+    has(&normal, "  let __t: t.P = q.0\n  let __t: U32 = t.up_p(inout q)\n  let u: (t.P, U32) = (__t, __t)\n");
+}
+
+/// R-538: the `tick` of `struct_below` (`tests/spec/flow_semantics/
+/// event_saved_values.onsa`) reads the state `s.1` of a struct in the first
+/// argument of `pick`, before the event of a later argument (`ev_0(inout s,
+/// …)`), which writes `s.2` alone: the state is read in place, not copied to
+/// a temporary (the copy C made of it, `M onsa__t = s->w;`, comes of one).
+#[test]
+fn a_state_read_before_an_event_that_writes_another_is_not_copied() {
+    let src = "pub struct M: Default {\n  vel: U32,\n  q: U32,\n}\nrt fn mk(v: U32) -> M {\n  M { vel: v, q: 0 }\n}\nrt fn pick(a: M, b: U32) -> U32 {\n  a.vel + b\n}\nflow gen(x: U32 at sample) -> U32 at event {\n  if x % 3 != 0 { Some(x) } else { None }\n}\nflow cnt(m: U32 at event) -> U32 at sample {\n  let c = prev~(^c) + m\n  c at sample\n}\npub flow struct_below(x: U32 at sample) -> U32 at sample {\n  let p = prev~(^d)\n  let w = mk(p)\n  let y = pick(w at sample, cnt~(gen~(x)))\n  let d = gen~(x)\n  y\n}\n";
+    let (normal, before) = both(src, "struct_below.tick");
+    has(&before, "  let y: U32 = t.pick(s.1, {\n");
+    has(&normal, "      t.struct_below.ev_0(inout s, payload(__event, Some, 0))\n");
+    has(&normal, "  let y: U32 = t.pick(s.1, y.cnt_0)\n");
+    assert!(!normal.contains(": t.M = s.1"), "{normal}");
 }

@@ -1,0 +1,2060 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 U7a2c (R-538): written out of the sweep gen3 of the advisor of W8-03 U7a2c, a fixed choice of 203 of its 1218 forms.
+// §3.5 evaluates the elements of a tuple and the operands of a binary operator left to right, so an earlier element reads the value
+// before a later call writes it: each test reads a leaf or an aggregate of `g` (the values of `g0`) before a callee that writes through
+// `inout g` and `inout k` (a field, an element, an aggregate, through a method, a callee, a cycle, a loop, a `match`, a view), and the
+// one expectation is that the read is the initial value.
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  p: P,
+  n: U32,
+}
+
+pub struct G {
+  rows: [Q; 2],
+  m: U32,
+  xs: [U32; 4],
+  o: Option[U32],
+  t: (U32, U32),
+  z: U32,
+}
+
+impl P {
+  pub fn set_a(inout self, v: U32) {
+    self.a = v
+  }
+}
+
+impl Q {
+  pub fn up(inout self) -> U32 {
+    self.n = self.n + 1
+    self.n
+  }
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn add(a: U32, b: U32) -> U32 {
+  a + b
+}
+
+fn swap(inout a: U32, inout b: U32) {
+  let t = a
+  a = b
+  b = t
+}
+
+fn setv[T: Copy](inout x: T, v: T) {
+  x = v
+}
+
+fn two(inout q: Q, inout t: (U32, U32)) {
+  q.p.a = 0
+  t.1 = 0
+}
+
+fn set_p(inout q: Q) {
+  q.p = P { a: 90, b: 91 }
+}
+
+fn g0() -> G {
+  G {
+    rows: [Q { p: P { a: 1, b: 2 }, n: 5 }, Q { p: P { a: 3, b: 4 }, n: 8 }],
+    m: 20,
+    xs: [30, 31, 32, 33],
+    o: Some(9),
+    t: (40, 41),
+    z: 50,
+  }
+}
+
+fn c01(inout g: G, inout k: U32) -> U32 {
+  g.rows[0].n = 99
+  0
+}
+
+fn c02(inout g: G, inout k: U32) -> U32 {
+  g.rows[next(inout k) - 1].up!() - 6
+}
+
+fn c03(inout g: G, inout k: U32) -> U32 {
+  g.rows[1].p = P { a: 90, b: 91 }
+  0
+}
+
+fn c04(inout g: G, inout k: U32) -> U32 {
+  add(next(inout g.m), next(inout g.rows[0].n)) - 27
+}
+
+fn c06(inout g: G, inout k: U32) -> U32 {
+  match g.o {
+    Some(v) => {
+      g.m = v
+    },
+    None => {
+      g.t.1 = 0
+    },
+  }
+  0
+}
+
+fn c07(inout g: G, inout k: U32) -> U32 {
+  let x = {
+    g.xs[2] = 3
+    1
+  }
+  x - 1
+}
+
+fn c08(inout g: G, inout k: U32) -> U32 {
+  swap(inout g.rows[0].n, inout g.m)
+  0
+}
+
+fn c09(inout g: G, inout k: U32) -> U32 {
+  setv(inout g.rows[1].p.b, 0)
+  0
+}
+
+fn c10(inout g: G, inout k: U32) -> U32 {
+  two(inout g.rows[0], inout g.t)
+  0
+}
+
+fn c11(inout g: G, inout k: U32) -> U32 {
+  g.rows[next(inout k) - 1].p.a = g.rows[1].p.a + next(inout g.m)
+  0
+}
+
+fn c12(inout g: G, inout k: U32) -> U32 {
+  if g.m > 100 {
+    return 0
+  }
+  g.xs[0] = 1
+  0
+}
+
+fn c13(inout g: G, inout k: U32) -> U32 {
+  g.o = None
+  0
+}
+
+fn c14(inout g: G, inout k: U32) -> U32 {
+  g.xs.slice(1, 3).fill!(0)
+  0
+}
+
+fn c15(inout g: G, inout k: U32) -> U32 {
+  g.t = (0, 0)
+  0
+}
+
+fn c16(inout g: G, inout k: U32) -> U32 {
+  g.rows[0].p.a = 0
+  g.rows[0].p.b = 0
+  g.rows[0].n = 0
+  g.m = 0
+  g.xs[0] = 0
+  g.t.0 = 0
+  g.t.1 = 0
+  g.o = None
+  g.z = 0
+  0
+}
+
+fn c17(inout g: G, inout k: U32) -> U32 {
+  g.m - 20
+}
+
+fn c18(inout g: G, inout k: U32) -> U32 {
+  if k > 2 {
+    0
+  } else {
+    g.m = 0
+    k = k + 1
+    c18(inout g, inout k)
+  }
+}
+
+fn c19(inout g: G, inout k: U32) -> U32 {
+  c17(inout g, inout k) + c01(inout g, inout k)
+}
+
+fn c20(inout g: G, inout k: U32) -> U32 {
+  let r = c17(inout g, inout k)
+  g.rows[next(inout k) - 1].p.b = r
+  0
+}
+
+fn c21(inout g: G, inout k: U32) -> U32 {
+  set_p(inout g.rows[next(inout g.m) - 21])
+  0
+}
+
+fn c22(inout g: G, inout k: U32) -> U32 {
+  g.rows[0].p.set_a!(5)
+  0
+}
+
+fn c23(inout g: G, inout k: U32) -> U32 {
+  var i: U32 = 0
+  while i < 4 {
+    g.xs[i] = 0
+    i = i + 1
+  }
+  0
+}
+
+fn c24(inout g: G, inout k: U32) -> U32 {
+  g.rows[0].p.a = 0
+  g.rows[0].p.b = 0
+  g.rows[0].n = 0
+  g.m = 0
+  g.xs[0] = 0
+  g.t.0 = 0
+  g.t.1 = 0
+  g.o = None
+  0
+}
+
+fn c25(inout g: G, inout k: U32) -> U32 {
+  setv(inout g.rows, [Q { p: P { a: 0, b: 0 }, n: 0 }, Q { p: P { a: 0, b: 0 }, n: 0 }])
+  0
+}
+
+fn c26(inout g: G, inout k: U32) -> U32 {
+  setv(inout g, g0())
+  0
+}
+
+fn c27(inout g: G, inout k: U32) -> U32 {
+  g.xs[next(inout g.z) - 51] = g.xs[next(inout g.t.0) - 41] + 1
+  0
+}
+
+fn c28(inout g: G, inout k: U32) -> U32 {
+  for i in 0 ..< 2 {
+    if i == 1 {
+      break
+    }
+    g.rows[i].n = c17(inout g, inout k)
+  }
+  0
+}
+
+fn c29(inout g: G, inout k: U32) -> U32 {
+  c16(inout g, inout k)
+}
+
+fn c30(inout g: G, inout k: U32) -> U32 {
+  c18(inout g, inout k)
+}
+
+test "c01 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c01(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c01 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c01(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c01 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c01(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c01 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c01(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c01 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c01(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c01 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c01(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c01 adds g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].p.a + c01(inout g, inout k) * 0
+  assert v == 1
+  assert k < 100
+}
+
+test "c02 reads g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.b, c02(inout g, inout k))
+  assert t.0 == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c02 reads g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.m, c02(inout g, inout k))
+  assert t.0 == 20
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c02 reads g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.0, c02(inout g, inout k))
+  assert t.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c02 reads g.rows[0].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c02(inout g, inout k))
+  assert t.0.b == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c02 reads g.rows first, of it [0].p.a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c02(inout g, inout k))
+  assert t.0[0].p.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c02 reads g.xs first, of it [2]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c02(inout g, inout k))
+  assert t.0[2] == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c02 adds g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].p.b + c02(inout g, inout k) * 0
+  assert v == 2
+  assert k < 100
+}
+
+test "c03 reads g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].n, c03(inout g, inout k))
+  assert t.0 == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c03 reads g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[0], c03(inout g, inout k))
+  assert t.0 == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c03 reads g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.1, c03(inout g, inout k))
+  assert t.0 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c03 reads g.rows[1].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c03(inout g, inout k))
+  assert t.0.a == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c03 reads g.rows first, of it [1].p.b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c03(inout g, inout k))
+  assert t.0[1].p.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c03 reads g.t first, of it .0" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c03(inout g, inout k))
+  assert t.0.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c03 adds g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].n + c03(inout g, inout k) * 0
+  assert v == 5
+  assert k < 100
+}
+
+test "c04 reads g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.a, c04(inout g, inout k))
+  assert t.0 == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c04 reads g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[1], c04(inout g, inout k))
+  assert t.0 == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c04 reads g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.z, c04(inout g, inout k))
+  assert t.0 == 50
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c04 reads g.rows[1].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c04(inout g, inout k))
+  assert t.0.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c04 reads g.rows first, of it [0].n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c04(inout g, inout k))
+  assert t.0[0].n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c04 reads g.t first, of it .1" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c04(inout g, inout k))
+  assert t.0.1 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c04 adds g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[1].p.a + c04(inout g, inout k) * 0
+  assert v == 3
+  assert k < 100
+}
+
+test "c06 reads g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.b, c06(inout g, inout k))
+  assert t.0 == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c06 reads g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[2], c06(inout g, inout k))
+  assert t.0 == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c06 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c06(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c06 reads g.rows[0] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0], c06(inout g, inout k))
+  assert t.0.n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c06 reads g.xs first, of it [0]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c06(inout g, inout k))
+  assert t.0[0] == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c06 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c06(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c06 adds g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[1].p.b + c06(inout g, inout k) * 0
+  assert v == 4
+  assert k < 100
+}
+
+test "c07 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c07(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c07 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c07(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c07 reads g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.b, c07(inout g, inout k))
+  assert t.0 == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c07 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c07(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c07 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c07(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c07 reads g.rows[0].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c07(inout g, inout k))
+  assert t.0.b == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c07 adds g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[1].n + c07(inout g, inout k) * 0
+  assert v == 8
+  assert k < 100
+}
+
+test "c08 reads g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.m, c08(inout g, inout k))
+  assert t.0 == 20
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c08 reads g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.0, c08(inout g, inout k))
+  assert t.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c08 reads g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].n, c08(inout g, inout k))
+  assert t.0 == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c08 reads g.rows first, of it [0].p.a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c08(inout g, inout k))
+  assert t.0[0].p.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c08 reads g.xs first, of it [2]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c08(inout g, inout k))
+  assert t.0[2] == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c08 reads g.rows[1].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c08(inout g, inout k))
+  assert t.0.a == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c08 adds g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.m + c08(inout g, inout k) * 0
+  assert v == 20
+  assert k < 100
+}
+
+test "c09 reads g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[0], c09(inout g, inout k))
+  assert t.0 == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c09 reads g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.1, c09(inout g, inout k))
+  assert t.0 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c09 reads g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.a, c09(inout g, inout k))
+  assert t.0 == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c09 reads g.rows first, of it [1].p.b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c09(inout g, inout k))
+  assert t.0[1].p.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c09 reads g.t first, of it .0" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c09(inout g, inout k))
+  assert t.0.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c09 reads g.rows[1].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c09(inout g, inout k))
+  assert t.0.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c09 adds g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[0] + c09(inout g, inout k) * 0
+  assert v == 30
+  assert k < 100
+}
+
+test "c10 reads g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[1], c10(inout g, inout k))
+  assert t.0 == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c10 reads g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.z, c10(inout g, inout k))
+  assert t.0 == 50
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c10 reads g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.b, c10(inout g, inout k))
+  assert t.0 == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c10 reads g.rows first, of it [0].n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c10(inout g, inout k))
+  assert t.0[0].n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c10 reads g.t first, of it .1" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c10(inout g, inout k))
+  assert t.0.1 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c10 reads g.rows[0] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0], c10(inout g, inout k))
+  assert t.0.n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c10 adds g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[1] + c10(inout g, inout k) * 0
+  assert v == 31
+  assert k < 100
+}
+
+test "c11 reads g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[2], c11(inout g, inout k))
+  assert t.0 == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c11 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c11(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c11 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c11(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c11 reads g.xs first, of it [0]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c11(inout g, inout k))
+  assert t.0[0] == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c11 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c11(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c11 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c11(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c11 adds g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[2] + c11(inout g, inout k) * 0
+  assert v == 32
+  assert k < 100
+}
+
+test "c12 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c12(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c12 reads g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.b, c12(inout g, inout k))
+  assert t.0 == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c12 reads g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.m, c12(inout g, inout k))
+  assert t.0 == 20
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c12 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c12(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c12 reads g.rows[0].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c12(inout g, inout k))
+  assert t.0.b == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c12 reads g.rows first, of it [0].p.a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c12(inout g, inout k))
+  assert t.0[0].p.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c12 adds g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[3] + c12(inout g, inout k) * 0
+  assert v == 33
+  assert k < 100
+}
+
+test "c13 reads g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.0, c13(inout g, inout k))
+  assert t.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c13 reads g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].n, c13(inout g, inout k))
+  assert t.0 == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c13 reads g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[0], c13(inout g, inout k))
+  assert t.0 == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c13 reads g.xs first, of it [2]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c13(inout g, inout k))
+  assert t.0[2] == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c13 reads g.rows[1].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c13(inout g, inout k))
+  assert t.0.a == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c13 reads g.rows first, of it [1].p.b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c13(inout g, inout k))
+  assert t.0[1].p.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c13 adds g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.t.0 + c13(inout g, inout k) * 0
+  assert v == 40
+  assert k < 100
+}
+
+test "c14 reads g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.1, c14(inout g, inout k))
+  assert t.0 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c14 reads g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.a, c14(inout g, inout k))
+  assert t.0 == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c14 reads g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[1], c14(inout g, inout k))
+  assert t.0 == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c14 reads g.t first, of it .0" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c14(inout g, inout k))
+  assert t.0.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c14 reads g.rows[1].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c14(inout g, inout k))
+  assert t.0.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c14 reads g.rows first, of it [0].n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c14(inout g, inout k))
+  assert t.0[0].n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c14 adds g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.t.1 + c14(inout g, inout k) * 0
+  assert v == 41
+  assert k < 100
+}
+
+test "c15 reads g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.z, c15(inout g, inout k))
+  assert t.0 == 50
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c15 reads g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.b, c15(inout g, inout k))
+  assert t.0 == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c15 reads g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[2], c15(inout g, inout k))
+  assert t.0 == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c15 reads g.t first, of it .1" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c15(inout g, inout k))
+  assert t.0.1 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c15 reads g.rows[0] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0], c15(inout g, inout k))
+  assert t.0.n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c15 reads g.xs first, of it [0]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c15(inout g, inout k))
+  assert t.0[0] == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c15 adds g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.z + c15(inout g, inout k) * 0
+  assert v == 50
+  assert k < 100
+}
+
+test "c16 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c16(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c16 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c16(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c16 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c16(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c16 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c16(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c16 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c16(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c16 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c16(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c16 adds g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].p.a + c16(inout g, inout k) * 0
+  assert v == 1
+  assert k < 100
+}
+
+test "c17 reads g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.b, c17(inout g, inout k))
+  assert t.0 == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c17 reads g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.m, c17(inout g, inout k))
+  assert t.0 == 20
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c17 reads g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.0, c17(inout g, inout k))
+  assert t.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c17 reads g.rows[0].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c17(inout g, inout k))
+  assert t.0.b == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c17 reads g.rows first, of it [0].p.a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c17(inout g, inout k))
+  assert t.0[0].p.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c17 reads g.xs first, of it [2]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c17(inout g, inout k))
+  assert t.0[2] == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c17 adds g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].p.b + c17(inout g, inout k) * 0
+  assert v == 2
+  assert k < 100
+}
+
+test "c18 reads g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].n, c18(inout g, inout k))
+  assert t.0 == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c18 reads g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[0], c18(inout g, inout k))
+  assert t.0 == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c18 reads g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.1, c18(inout g, inout k))
+  assert t.0 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c18 reads g.rows[1].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c18(inout g, inout k))
+  assert t.0.a == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c18 reads g.rows first, of it [1].p.b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c18(inout g, inout k))
+  assert t.0[1].p.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c18 reads g.t first, of it .0" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c18(inout g, inout k))
+  assert t.0.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c18 adds g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].n + c18(inout g, inout k) * 0
+  assert v == 5
+  assert k < 100
+}
+
+test "c19 reads g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.a, c19(inout g, inout k))
+  assert t.0 == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c19 reads g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[1], c19(inout g, inout k))
+  assert t.0 == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c19 reads g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.z, c19(inout g, inout k))
+  assert t.0 == 50
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c19 reads g.rows[1].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c19(inout g, inout k))
+  assert t.0.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c19 reads g.rows first, of it [0].n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c19(inout g, inout k))
+  assert t.0[0].n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c19 reads g.t first, of it .1" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c19(inout g, inout k))
+  assert t.0.1 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c19 adds g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[1].p.a + c19(inout g, inout k) * 0
+  assert v == 3
+  assert k < 100
+}
+
+test "c20 reads g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.b, c20(inout g, inout k))
+  assert t.0 == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c20 reads g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[2], c20(inout g, inout k))
+  assert t.0 == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c20 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c20(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c20 reads g.rows[0] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0], c20(inout g, inout k))
+  assert t.0.n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c20 reads g.xs first, of it [0]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c20(inout g, inout k))
+  assert t.0[0] == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c20 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c20(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c20 adds g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[1].p.b + c20(inout g, inout k) * 0
+  assert v == 4
+  assert k < 100
+}
+
+test "c21 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c21(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c21 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c21(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c21 reads g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.b, c21(inout g, inout k))
+  assert t.0 == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c21 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c21(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c21 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c21(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c21 reads g.rows[0].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c21(inout g, inout k))
+  assert t.0.b == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c21 adds g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[1].n + c21(inout g, inout k) * 0
+  assert v == 8
+  assert k < 100
+}
+
+test "c22 reads g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.m, c22(inout g, inout k))
+  assert t.0 == 20
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c22 reads g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.0, c22(inout g, inout k))
+  assert t.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c22 reads g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].n, c22(inout g, inout k))
+  assert t.0 == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c22 reads g.rows first, of it [0].p.a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c22(inout g, inout k))
+  assert t.0[0].p.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c22 reads g.xs first, of it [2]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c22(inout g, inout k))
+  assert t.0[2] == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c22 reads g.rows[1].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c22(inout g, inout k))
+  assert t.0.a == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c22 adds g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.m + c22(inout g, inout k) * 0
+  assert v == 20
+  assert k < 100
+}
+
+test "c23 reads g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[0], c23(inout g, inout k))
+  assert t.0 == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c23 reads g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.1, c23(inout g, inout k))
+  assert t.0 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c23 reads g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.a, c23(inout g, inout k))
+  assert t.0 == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c23 reads g.rows first, of it [1].p.b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c23(inout g, inout k))
+  assert t.0[1].p.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c23 reads g.t first, of it .0" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c23(inout g, inout k))
+  assert t.0.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c23 reads g.rows[1].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c23(inout g, inout k))
+  assert t.0.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c23 adds g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[0] + c23(inout g, inout k) * 0
+  assert v == 30
+  assert k < 100
+}
+
+test "c24 reads g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[1], c24(inout g, inout k))
+  assert t.0 == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c24 reads g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.z, c24(inout g, inout k))
+  assert t.0 == 50
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c24 reads g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.b, c24(inout g, inout k))
+  assert t.0 == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c24 reads g.rows first, of it [0].n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c24(inout g, inout k))
+  assert t.0[0].n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c24 reads g.t first, of it .1" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c24(inout g, inout k))
+  assert t.0.1 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c24 reads g.rows[0] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0], c24(inout g, inout k))
+  assert t.0.n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c24 adds g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[1] + c24(inout g, inout k) * 0
+  assert v == 31
+  assert k < 100
+}
+
+test "c25 reads g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[2], c25(inout g, inout k))
+  assert t.0 == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c25 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c25(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c25 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c25(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c25 reads g.xs first, of it [0]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c25(inout g, inout k))
+  assert t.0[0] == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c25 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c25(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c25 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c25(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c25 adds g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[2] + c25(inout g, inout k) * 0
+  assert v == 32
+  assert k < 100
+}
+
+test "c26 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c26(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c26 reads g.rows[0].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.b, c26(inout g, inout k))
+  assert t.0 == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c26 reads g.m first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.m, c26(inout g, inout k))
+  assert t.0 == 20
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c26 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c26(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c26 reads g.rows[0].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c26(inout g, inout k))
+  assert t.0.b == 2
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c26 reads g.rows first, of it [0].p.a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c26(inout g, inout k))
+  assert t.0[0].p.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c26 adds g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.xs[3] + c26(inout g, inout k) * 0
+  assert v == 33
+  assert k < 100
+}
+
+test "c27 reads g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.0, c27(inout g, inout k))
+  assert t.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c27 reads g.rows[0].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].n, c27(inout g, inout k))
+  assert t.0 == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c27 reads g.xs[0] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[0], c27(inout g, inout k))
+  assert t.0 == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c27 reads g.xs first, of it [2]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c27(inout g, inout k))
+  assert t.0[2] == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c27 reads g.rows[1].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c27(inout g, inout k))
+  assert t.0.a == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c27 reads g.rows first, of it [1].p.b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c27(inout g, inout k))
+  assert t.0[1].p.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c27 adds g.t.0 first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.t.0 + c27(inout g, inout k) * 0
+  assert v == 40
+  assert k < 100
+}
+
+test "c28 reads g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t.1, c28(inout g, inout k))
+  assert t.0 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c28 reads g.rows[1].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.a, c28(inout g, inout k))
+  assert t.0 == 3
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c28 reads g.xs[1] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[1], c28(inout g, inout k))
+  assert t.0 == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c28 reads g.t first, of it .0" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c28(inout g, inout k))
+  assert t.0.0 == 40
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c28 reads g.rows[1].p first, of it .b" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p, c28(inout g, inout k))
+  assert t.0.b == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c28 reads g.rows first, of it [0].n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows, c28(inout g, inout k))
+  assert t.0[0].n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c28 adds g.t.1 first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.t.1 + c28(inout g, inout k) * 0
+  assert v == 41
+  assert k < 100
+}
+
+test "c29 reads g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.z, c29(inout g, inout k))
+  assert t.0 == 50
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c29 reads g.rows[1].p.b first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].p.b, c29(inout g, inout k))
+  assert t.0 == 4
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c29 reads g.xs[2] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[2], c29(inout g, inout k))
+  assert t.0 == 32
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c29 reads g.t first, of it .1" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.t, c29(inout g, inout k))
+  assert t.0.1 == 41
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c29 reads g.rows[0] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0], c29(inout g, inout k))
+  assert t.0.n == 5
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c29 reads g.xs first, of it [0]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c29(inout g, inout k))
+  assert t.0[0] == 30
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c29 adds g.z first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.z + c29(inout g, inout k) * 0
+  assert v == 50
+  assert k < 100
+}
+
+test "c30 reads g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p.a, c30(inout g, inout k))
+  assert t.0 == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c30 reads g.rows[1].n first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1].n, c30(inout g, inout k))
+  assert t.0 == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c30 reads g.xs[3] first" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs[3], c30(inout g, inout k))
+  assert t.0 == 33
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c30 reads g.rows[0].p first, of it .a" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[0].p, c30(inout g, inout k))
+  assert t.0.a == 1
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c30 reads g.rows[1] first, of it .n" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.rows[1], c30(inout g, inout k))
+  assert t.0.n == 8
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c30 reads g.xs first, of it [1]" {
+  var g = g0()
+  var k: U32 = 0
+  let t = (g.xs, c30(inout g, inout k))
+  assert t.0[1] == 31
+  assert t.1 < 1000000
+  assert k < 100
+}
+
+test "c30 adds g.rows[0].p.a first" {
+  var g = g0()
+  var k: U32 = 0
+  let v = g.rows[0].p.a + c30(inout g, inout k) * 0
+  assert v == 1
+  assert k < 100
+}

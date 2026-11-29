@@ -17,6 +17,7 @@ mod prim_tests;
 mod types_tests;
 mod verify_tests;
 mod walk_tests;
+mod writes_tests;
 
 pub(crate) fn package(src: &str) -> (SourceMap, Package) {
     let mut sources = SourceMap::default();

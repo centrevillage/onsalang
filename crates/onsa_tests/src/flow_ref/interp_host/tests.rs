@@ -308,6 +308,7 @@ fn small_module() -> Module {
         flows: vec![],
         moves: vec![],
         facts: Default::default(),
+        writes: Default::default(),
     }
 }
 
