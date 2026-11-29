@@ -83,6 +83,8 @@ pub struct StepPlan {
     pub line: usize,
     pub call: Call,
     pub op: Op,
+    /// The panic the step reports: its message and line ([`Step::panic_message`]).
+    pub panic: Option<(String, Option<u32>)>,
 }
 
 impl StepPlan {
@@ -295,7 +297,12 @@ pub fn plan(s: &Seq, out: &BuildOutput) -> Result<SeqPlan, PlanError> {
             _ => Err("a flow without its types".into()),
         }
         .map_err(|e| e.map(at))?;
-        steps.push(StepPlan { line: st.line, call: st.call, op });
+        steps.push(StepPlan {
+            line: st.line,
+            call: st.call,
+            op,
+            panic: st.panic_message.clone().map(|m| (m, st.panic_line)),
+        });
     }
     Ok(SeqPlan { name: s.name.clone(), line: s.line, callee, steps })
 }

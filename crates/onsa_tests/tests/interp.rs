@@ -284,124 +284,81 @@ fn interp_api_calls_functions_directly() {
     });
 }
 
-// ---- the normalization keeps what the tests record (W8-03, part 1 2.8) ------------------------
+// ---- the normalization keeps what the tests record (W8-03, part 1 2.8, C1) ----------------------
 
-/// The inputs of the test of the normalization: the forms of the order of
-/// evaluation (§3.5) and one each of a chain, `when~`, `par~` and events of
-/// a flow, with the edits that make one pass the checks (text, replacement).
-const NORMALIZED: &[(&str, &[(&str, &str)])] = &[
-    ("tests/spec/semantics/eval_order.onsa", &[]),
-    ("tests/spec/semantics/eval_order_struct_index.onsa", &[]),
-    ("tests/spec/semantics/range_eval_order.onsa", &[]),
-    // E0020 (lines 27 and 28) and E0309 (line 78) stop it at the checks.
-    (
-        "tests/review-phase1/parent/r93.onsa",
-        &[("  pub x: F32,\n  pub y: F32,", "  x: F32,\n  y: F32,"), ("let v = false", "let _ = false")],
-    ),
-    ("tests/spec/flow_semantics/feedback.onsa", &[]),
-    ("tests/spec/flow_semantics/event_when_rate_values.onsa", &[]),
-    ("tests/spec/flow_semantics/par_branch.onsa", &[]),
-    ("tests/spec/flow_semantics/event_two_inputs_block.onsa", &[]),
-    // The forms U7a1 changes (R1 and R3): operands and arguments, a base
-    // checked before a later index, `?`, blocks at operands, a `match` that
-    // panics, `==` of units, and a field of the state read before an event.
-    ("tests/spec/semantics/eval_order_calls_operands.onsa", &[]),
-    ("tests/spec/semantics/index_base_check_order.onsa", &[]),
-    ("tests/spec/semantics/try_operator.onsa", &[]),
-    ("tests/spec/ops/block_operand_whole_places.onsa", &[]),
-    ("tests/spec/semantics/match_panic.onsa", &[]),
-    ("tests/spec/ops/unit_equality_evaluation.onsa", &[]),
-    ("tests/spec/flow_semantics/event_saved_values.onsa", &[]),
-    // A place taken before a later sibling writes it (the H1 of the review).
-    ("tests/spec/semantics/eval_order_taken_then_written.onsa", &[]),
-    // A `Logic` whose right operand writes, a view written later, the base of
-    // a place consumed (H2, H3, k3 and M2 of the review).
-    ("tests/spec/semantics/eval_order_logic_and_views.onsa", &[]),
-    // The forms U7a2 changes (R2 and the assignments): two effects in a
-    // tree, and the arguments of a call of a flow of either stage.
-    ("tests/spec/semantics/eval_order_expr_panics.onsa", &[]),
-    ("tests/spec/semantics/eval_order_assign_values.onsa", &[]),
-    ("tests/spec/semantics/eval_order_assign_panics.onsa", &[]),
-    ("tests/spec/flow_semantics/eval_order_flow_args.onsa", &[]),
-    ("tests/spec/flow_semantics/eval_order_flow_args_sample.onsa", &[]),
-    // An aggregate element at a destination before an element that puts
-    // statements out (the regression found in U7a2a).
-    ("tests/spec/semantics/eval_order_dest_elements.onsa", &[]),
-    // An aggregate element at a destination before a later element taken,
-    // and a literal that is an argument (the H1 and M1 of the review).
-    ("tests/spec/semantics/eval_order_dest_later_taken.onsa", &[]),
-    // An `inout` argument that is a view of a place with checked indices,
-    // and events given out several times in a frame (U7a2b).
-    ("tests/spec/semantics/eval_order_inout_views.onsa", &[]),
-    // The assignments of the sweep of the break side of U7a2b (its seed 777).
-    ("tests/spec/semantics/eval_order_assign_generated.onsa", &[]),
-    // Indices that write by assignments alone, and writes apart by a field
-    // from a named prefix (the H1 to H3 of the review of U7a2b).
-    ("tests/spec/semantics/eval_order_index_writes.onsa", &[]),
-    // Fields read before a method with `inout self` writes another field or
-    // the same one, by the table of what a callee writes (U7a2c, R-538).
-    ("tests/spec/semantics/eval_order_callee_writes.onsa", &[]),
-    // The fixed choice of the sweep gen3 of the advisor of U7a2c: an earlier
-    // element read before a callee that writes through `inout` (R-538).
-    ("tests/spec/semantics/eval_order_callee_writes_sweep.onsa", &[]),
-];
-
-/// The record of each test of the Core lowered with `opts` (its full name,
-/// and of a failure its message, position, calls and values), and the times
-/// the lowering entered the stage of the normalization.
-fn records(
-    loaded: &onsa_driver::Loaded,
-    analyzed: &onsa_driver::Analyzed,
-    opts: &onsa_core::LowerOptions,
-) -> (Vec<(String, Option<String>)>, u32) {
-    let sources = &loaded.sources;
-    let (module, times) = onsa_diag::timing::record(|| onsa_driver::lower_core_with(analyzed, opts));
-    let module = module.unwrap_or_else(|e| panic!("{}", e.render(sources)));
-    let entered = times.phases.iter().find(|p| p.0 == onsa_diag::timing::Phase::Normalize).map_or(0, |p| p.2);
-    let report = match onsa_driver::run_tests(sources, &module, &onsa_driver::TestOptions::default()) {
-        Ok(onsa_driver::TestRun::Ran(r)) => r,
-        _ => panic!("the tests did not run"),
-    };
-    (report.tests.iter().map(|t| (t.full_name(), t.failure.as_ref().map(|f| format!("{f:?}")))).collect(), entered)
+/// The records of the tests of `src` (of the file `path`) normalized and
+/// not are the same ([`onsa_tests::normalized::compare`]); the tests compared.
+fn compare_normalized(path: &str, src: &str) -> usize {
+    let name = path.rsplit('/').next().expect("a file name");
+    let input = onsa_driver::PackageInput::single_file(name, src);
+    match onsa_diag::stack::run(|| onsa_tests::normalized::compare(path, input)) {
+        Ok(Some(n)) => n,
+        Ok(None) => panic!("{path}: the check reports a diagnostic"),
+        Err(e) => panic!("{e}"),
+    }
 }
 
-/// The records of the tests of `src` (of the file `path`) normalized, after
-/// checking that they are those of the Core lowered without the stage and
-/// that the one lowering only entered it.
-fn compare_normalized(path: &str, src: &str) -> Vec<(String, Option<String>)> {
-    let name = path.rsplit('/').next().expect("a file name");
-    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file(name, src)).unwrap();
-    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-    assert!(analyzed.diagnostics.is_empty(), "{path}: {}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
-    let skip = onsa_core::LowerOptions { skip_normalize: true, ..Default::default() };
-    let (normal, entered) = records(&loaded, &analyzed, &Default::default());
-    let (before, skipped) = records(&loaded, &analyzed, &skip);
-    assert_eq!((entered, skipped), (1, 0), "{path}: the stage runs in the one lowering only");
-    assert_eq!(normal.len(), before.len(), "{path}: the tests");
-    let differ: Vec<_> = normal.iter().zip(&before).filter(|(a, b)| a != b).collect();
-    assert!(differ.is_empty(), "{path}: (normalized, before) {differ:#?}");
-    normal
+/// [`onsa_tests::normalized::cases`].
+fn cases() -> Vec<onsa_tests::case::Case> {
+    onsa_tests::normalized::cases(&onsa_tests::case::repo_root()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Compare the cases `pick` selects of `cases`; the cases and the tests
+/// compared, and the cases whose check reports a diagnostic.
+fn compare_cases(
+    cases: &[onsa_tests::case::Case],
+    pick: impl Fn(&onsa_tests::case::Case) -> bool,
+) -> (usize, usize, usize) {
+    let (mut compared, mut tests, mut checked, mut failures) = (0, 0, 0, Vec::new());
+    for c in cases.iter().filter(|c| pick(c)) {
+        let input = c.setup.as_ref().expect("read").input.clone();
+        match onsa_diag::stack::run(|| onsa_tests::normalized::compare(&c.path, input)) {
+            Ok(Some(n)) => (compared, tests) = (compared + 1, tests + n),
+            Ok(None) => checked += 1,
+            Err(e) => failures.push(e),
+        }
+    }
+    assert!(failures.is_empty(), "{} cases differ:\n{}", failures.len(), failures.join("\n"));
+    assert!(compared > 0 && tests > 0, "no case compared");
+    (compared, tests, checked)
 }
 
 /// The Core normalized and the Core lowered without the stage run their
 /// tests to the same records (W8-03, part 1 2.8): each test passes or fails
-/// in both, with the same message at the same position.
+/// in both, with the same message at the same position. Every run: the
+/// cases of the order of evaluation and a few others ([`onsa_tests::normalized::sampled`]).
 #[test]
 fn the_normalization_keeps_the_records_of_the_tests() {
-    let root = onsa_tests::case::repo_root();
-    let mut compared = 0;
-    for (path, edits) in NORMALIZED {
-        let mut src = std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
-        for (from, to) in *edits {
-            assert_eq!(src.matches(from).count(), 1, "{path}: the text `{from}` to edit");
-            src = src.replacen(from, to, 1);
-        }
-        // The lowering and the interpreter on the stack of a command (R-05).
-        let records = onsa_diag::stack::run(|| compare_normalized(path, &src));
-        assert!(!records.is_empty(), "{path}: no test ran");
-        compared += records.len();
+    let cases = cases();
+    // Each name of the list is a case still (a renamed one is never dropped silently).
+    for n in onsa_tests::normalized::SAMPLED {
+        assert_eq!(cases.iter().filter(|c| c.name == *n).count(), 1, "`{n}` of `SAMPLED`: one case of that name");
     }
-    assert!(compared > 0, "no test compared");
+    let (compared, tests, _) = compare_cases(&cases, onsa_tests::normalized::sampled);
+    eprintln!("compared {compared} cases, {tests} tests");
+}
+
+/// [`the_normalization_keeps_the_records_of_the_tests`] over every case of
+/// `mode = "test"` (C1, the net (a)).
+#[test]
+#[ignore = "heavy: every case of `mode = \"test\"` lowered and run twice; the gate item `heavy` runs it"]
+fn heavy_the_normalization_keeps_the_records_of_every_case() {
+    let (compared, tests, checked) = compare_cases(&cases(), |_| true);
+    eprintln!("compared {compared} cases, {tests} tests; {checked} cases report a diagnostic at the check");
+}
+
+/// A reproduction input of the review (not a case): the forms of the order
+/// of evaluation of R-93, with the edits that make it pass the checks
+/// (E0020 at lines 27 and 28, E0309 at line 78).
+#[test]
+fn the_normalization_keeps_the_records_of_r93() {
+    let path = "tests/review-phase1/parent/r93.onsa";
+    let mut src = std::fs::read_to_string(onsa_tests::case::repo_root().join(path)).expect("r93");
+    for (from, to) in [("  pub x: F32,\n  pub y: F32,", "  x: F32,\n  y: F32,"), ("let v = false", "let _ = false")] {
+        assert_eq!(src.matches(from).count(), 1, "{path}: the text `{from}` to edit");
+        src = src.replacen(from, to, 1);
+    }
+    assert!(compare_normalized(path, &src) > 0, "{path}: no test ran");
 }
 
 /// The elements of a literal at a destination keep their order (§3.5, the
@@ -433,6 +390,5 @@ fn the_normalization_keeps_the_order_of_the_elements_of_a_tuple() {
             "\ntest \"tuple {n}\" {{\n  let ps = [P {{ a: 1, b: 2 }}, P {{ a: 3, b: 4 }}]\n  let xs: [U32; 2] = [1, 2]\n  let (i, j, k, l, z): (U32, U32, U32, U32, U32) = (7, 8, 9, 6, 0)\n  let t = ({elems})\n  assert {sum} + ps[0].a + xs[0] + i + j + k + l + z == 0\n}}\n"
         );
     }
-    let records = onsa_diag::stack::run(|| compare_normalized("tuples.onsa", &src));
-    assert_eq!(records.len(), 343, "the tests");
+    assert_eq!(compare_normalized("tuples.onsa", &src), 343, "the tests");
 }

@@ -96,7 +96,7 @@ pub fn outcome(p: &SeqPlan, done: &Finished, unsupported: Option<&Unsupported>) 
     let mut lines = Vec::new();
     let mut compared = 0usize;
     for (k, rec) in records.iter().enumerate() {
-        compared += step(p, k, rec, &mut lines);
+        compared += step(p, k, rec, &mut lines) + panic(p, k, &done.stderr, &mut lines);
     }
     let rest = |lines: &mut Vec<String>, k: usize| {
         let (first, last) = (k + 2, p.steps.len());
@@ -141,7 +141,7 @@ pub fn outcome(p: &SeqPlan, done: &Finished, unsupported: Option<&Unsupported>) 
         }
         return Ok(Outcome::Passed { compared });
     }
-    // What panicked in the run, for the reader (the spec fixes no message, so it is not compared).
+    // What panicked in the run, for the reader (the spec fixes no message: compared where a step's `panic_message` says).
     let panics: Vec<&str> = done.stderr.lines().filter(|l| l.starts_with(PANIC_LINE)).collect();
     if stop.is_none() && !panics.is_empty() {
         lines.push(format!("the panics of the run:\n  {}", panics.join("\n  ")));
@@ -186,6 +186,26 @@ fn step(p: &SeqPlan, k: usize, rec: &Record<'_>, lines: &mut Vec<String>) -> usi
         }
     }
     n
+}
+
+/// Compare the panics the handler wrote in step `k` with its `panic_message`: one,
+/// of that message (and line); the number of values compared.
+fn panic(p: &SeqPlan, k: usize, stderr: &str, lines: &mut Vec<String>) -> usize {
+    let Some((msg, line)) = &p.steps[k].panic else { return 0 };
+    let tag = format!("{PANIC_LINE} step {}: ", k + 1);
+    let got: Vec<&str> = stderr.lines().filter_map(|l| l.strip_prefix(tag.as_str())).collect();
+    // `<message> (<file>:<line>)`: the message and the line.
+    fn at(g: &str) -> Option<(&str, &str)> {
+        let (m, at) = g.strip_suffix(')')?.rsplit_once(" (")?;
+        Some((m, at.rsplit_once(':')?.1))
+    }
+    let same = got.len() == 1 && at(got[0]).is_some_and(|(m, l)| m == msg && line.is_none_or(|n| l == n.to_string()));
+    if !same {
+        let want = line.map_or_else(|| format!("{msg:?}"), |n| format!("{msg:?} at line {n}"));
+        let got = if got.is_empty() { "nothing".into() } else { got.join("; ") };
+        lines.push(format!("{}: panic: expected {want}, got {got}", p.steps[k].label(k)));
+    }
+    1
 }
 
 /// Compare the channels of one output; the number of values compared.

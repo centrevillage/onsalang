@@ -1,0 +1,96 @@
+//! The net (a) of the order of evaluation (W8-03 C1): the Core normalized
+//! and the Core lowered without the stage (`LowerOptions::skip_normalize`)
+//! run the tests of a case of `mode = "test"` to the same records (each
+//! test's full name, and of a failure its message, position, calls and
+//! values). The interpreter runs the normalized Core, so the comparison of
+//! the interpreter with C does not see an error of the normalization.
+
+use std::path::Path;
+
+use onsa_driver::{Loaded, LowerError, PackageInput, TestRun};
+
+use crate::case::Case;
+use crate::fragment::Mode;
+use crate::pending::{Kind, Pending};
+
+/// The cases of `mode = "test"` under `root/tests`, but those the pending
+/// list holds whole (a known cause); `Err`: a case or a directory that
+/// cannot be read.
+pub fn cases(root: &Path) -> Result<Vec<Case>, String> {
+    let (cases, errors) = crate::case::collect(root);
+    let pending = Pending::load(root)?;
+    let mut out = Vec::new();
+    for c in cases {
+        match &c.setup {
+            Err(e) => return Err(format!("{}: {e}", c.path)),
+            Ok(s) if s.test.mode == Mode::Test && pending.get(Kind::TestCase, &c.path).is_none() => out.push(c),
+            Ok(_) => {}
+        }
+    }
+    errors.first().map_or(Ok(out), |e| Err(e.clone()))
+}
+
+/// The few that a test of every run compares: the cases of the order of
+/// evaluation (§3.5), by their file name, and [`SAMPLED`].
+pub fn sampled(case: &Case) -> bool {
+    case.name.contains("eval_order") || SAMPLED.contains(&case.name.as_str())
+}
+
+/// The other cases a test of every run compares (by name): one each of a
+/// chain, `when~`, `par~` and events of a flow, and forms the normalization
+/// changes (a base checked before a later index, `?`, blocks at operands, a
+/// `match` that panics, `==` of units, a field of the state read before an event).
+pub const SAMPLED: &[&str] = &[
+    "feedback",
+    "event_when_rate_values",
+    "par_branch",
+    "event_two_inputs_block",
+    "index_base_check_order",
+    "try_operator",
+    "block_operand_whole_places",
+    "match_panic",
+    "unit_equality_evaluation",
+    "event_saved_values",
+];
+
+/// Compare the tests of `input` (of `path`): `Ok(None)` when the check
+/// reports a diagnostic (no test runs; the case runner compares its
+/// markers), `Ok(Some(n))` the tests compared, `Err` how they differ.
+/// Run it on the stack of a command (`onsa_diag::stack`, R-05).
+pub fn compare(path: &str, input: PackageInput) -> Result<Option<usize>, String> {
+    let mut loaded = Loaded::from_input(input).map_err(|e| format!("{path}: {e}"))?;
+    let analyzed =
+        onsa_driver::analyze_loaded(&mut loaded).map_err(|e| format!("{path}: {}", e.render(&loaded.sources)))?;
+    if !analyzed.diagnostics.is_empty() {
+        return Ok(None);
+    }
+    let run = |skip_normalize| {
+        let opts = onsa_core::LowerOptions { skip_normalize, ..Default::default() };
+        let sources = &loaded.sources;
+        let (module, times) = onsa_diag::timing::record(|| onsa_driver::lower_core_with(&analyzed, &opts));
+        let entered = times.phases.iter().find(|p| p.0 == onsa_diag::timing::Phase::Normalize).map_or(0, |p| p.2);
+        let module = match module {
+            Ok(m) => m,
+            Err(LowerError::Diagnostics(d)) => return Ok((vec![onsa_diag::to_text(sources, &d)], None)),
+            Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
+        };
+        let report = match onsa_driver::run_tests(sources, &module, &onsa_driver::TestOptions::default()) {
+            Ok(TestRun::Ran(r)) => r,
+            Ok(TestRun::Unsupported(d)) => return Ok((vec![onsa_diag::to_text(sources, &d)], Some(entered))),
+            Ok(TestRun::NoMatch) => return Err(format!("{path}: no test selected without `--filter`")),
+            Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
+        };
+        let records = report.tests.iter().map(|t| format!("{} {:?}", t.full_name(), t.failure)).collect();
+        Ok((records, Some(entered)))
+    };
+    let (normal, entered) = run(false)?;
+    let (before, skipped) = run(true)?;
+    if entered.is_some_and(|n| n != 1) || skipped.is_some_and(|n| n != 0) {
+        return Err(format!("{path}: the stage ran {entered:?} and {skipped:?} times (1 and 0 expected)"));
+    }
+    if normal != before {
+        let differ: Vec<_> = normal.iter().zip(&before).filter(|(a, b)| a != b).collect();
+        return Err(format!("{path}: {} and {} records; (normalized, before) {differ:#?}", normal.len(), before.len()));
+    }
+    Ok(Some(normal.len()))
+}

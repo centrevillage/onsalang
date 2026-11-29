@@ -28,8 +28,9 @@ use crate::c;
 use crate::capi;
 
 /// The function the program defines as `ONSA_PANIC_HANDLER`: it writes the
-/// panic to stderr (for the report) and returns, so that the target's
-/// `panic` setting acts.
+/// panic to stderr with the step it is in (`onsa-host-panic: step <k>:
+/// <message> (<file>:<line>)`, 1-based `k`; [`super::compare`]) and returns,
+/// so that the target's `panic` setting acts.
 pub const PANIC_HANDLER: &str = "onsa_host_panic";
 
 /// The line of the panic handler.
@@ -64,13 +65,14 @@ pub fn program(out: &BuildOutput, plans: &[SeqPlan]) -> Program {
     let mut d = c::driver_preamble(&headers);
     let _ = writeln!(
         d,
-        "void {PANIC_HANDLER}(const char* msg, const char* file, uint32_t line) {{\n  \
-         fprintf(stderr, \"{PANIC_LINE} %s (%s:%lu)\\n\", msg, file, (unsigned long)line);\n}}"
+        "static uint32_t onsa_host_at;\nvoid {PANIC_HANDLER}(const char* msg, const char* file, uint32_t line) {{\n  \
+         fprintf(stderr, \"{PANIC_LINE} step %lu: %s (%s:%lu)\\n\", (unsigned long)onsa_host_at + 1, msg, file, \
+         (unsigned long)line);\n}}"
     );
     if out.settings.panic == PanicMode::Reset {
         let _ = writeln!(d, "_Noreturn void onsa_reset_hook(void) {{ _Exit({}); }}", c::RESET_HOOK_EXIT);
     }
-    let _ = writeln!(d, "void onsa_host_step(uint32_t k) {{ onsa_driver_write(&k, sizeof k); }}\n");
+    let _ = writeln!(d, "void onsa_host_step(uint32_t k) {{ onsa_host_at = k; onsa_driver_write(&k, sizeof k); }}\n");
     let mut seqs = Vec::new();
     let mut cases = String::new();
     for (i, p) in plans.iter().enumerate() {

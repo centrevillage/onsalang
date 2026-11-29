@@ -80,6 +80,11 @@ fn the_forms_of_a_sequence() {
         ("space at its ends", GOOD.replacen("name = \"sub\"", "name = \"sub \"", 1)),
         ("the first step of a flow is `init`", flow_seq(&["{ call = \"reset\" }"])),
         ("returns nothing, S-198", flow_seq(&[INIT, "{ call = \"reset\", status = 0 }"])),
+        (
+            "`panic_message` is not a field of `call = \"reset\"`",
+            flow_seq(&[INIT, "{ call = \"reset\", panic_message = \"p\" }"]),
+        ),
+        ("`panic_line` needs `panic_message`", flow_seq(&[&INIT.replace("status = 0", "status = 0, panic_line = 3")])),
         ("needs `sample_rate`", flow_seq(&["{ call = \"init\", config = {}, status = 0 }"])),
         ("needs `config`", flow_seq(&["{ call = \"init\", sample_rate = 8.0, status = 0 }"])),
         (
@@ -395,6 +400,40 @@ fn records_are_compared() {
             .unwrap_err()
             .contains("could not read its input")
     );
+}
+
+/// The panic of a step (`panic_message`, `panic_line`) is compared with the lines the
+/// panic handler wrote in that step: one, of that message (and line).
+#[test]
+fn the_panic_of_a_step_is_compared() {
+    let (_, p) = plans(GOOD);
+    let mut sub = p[1].clone().unwrap();
+    let rec = |k: u32, status: i32, r: i32| [k.to_le_bytes(), status.to_le_bytes(), r.to_le_bytes()].concat();
+    let run = |sub: &SeqPlan, stderr: &str| {
+        let mut done = finished(0, [rec(0, 0, 3), rec(1, 1, 0), u32::MAX.to_le_bytes().to_vec()].concat());
+        done.stderr = stderr.into();
+        compare::outcome(sub, &done, None).unwrap()
+    };
+    let ok = "onsa-host-panic: step 2: integer overflow (m.onsa:14)";
+    sub.steps[1].panic = Some(("integer overflow".into(), Some(14)));
+    assert_eq!(run(&sub, ok), Outcome::Passed { compared: 4 });
+    for (stderr, got) in [
+        ("", "nothing"),
+        ("onsa-host-panic: step 1: integer overflow (m.onsa:14)", "nothing"),
+        ("onsa-host-panic: step 2: index out of range (m.onsa:14)", "index out of range (m.onsa:14)"),
+        ("onsa-host-panic: step 2: integer overflow (m.onsa:15)", "integer overflow (m.onsa:15)"),
+        (&format!("{ok}\n{ok}"), "integer overflow (m.onsa:14); integer overflow (m.onsa:14)"),
+    ] {
+        let Outcome::Failed(m) = run(&sub, stderr) else { panic!("{stderr:?} passed") };
+        let want = format!(
+            "step 2 (fn, line {}): panic: expected \"integer overflow\" at line 14, got {got}",
+            sub.steps[1].line
+        );
+        assert_eq!(m.lines().next(), Some(want.as_str()), "{m}");
+    }
+    // without `panic_line`, the message only
+    sub.steps[1].panic = Some(("integer overflow".into(), None));
+    assert_eq!(run(&sub, "onsa-host-panic: step 2: integer overflow (m.onsa:15)"), Outcome::Passed { compared: 4 });
 }
 
 // ---- end to end: the case runner with a C compiler
@@ -825,9 +864,9 @@ fn records_of_channels_outputs_and_stops() {
     assert!(m.contains("output `b` frame 1: expected 2.0 (0x40000000), got 3.0"), "{m}");
     // with the panics of the run
     let mut done = finished(0, steps(3.0));
-    done.stderr = "onsa-host-panic: index out of range (s.onsa:9)".into();
+    done.stderr = "onsa-host-panic: step 2: index out of range (s.onsa:9)".into();
     let Outcome::Failed(m) = compare::outcome(swap, &done, None).unwrap() else { panic!() };
-    assert!(m.contains("the panics of the run:\n  onsa-host-panic: index out of range (s.onsa:9)"), "{m}");
+    assert!(m.contains("the panics of the run:\n  onsa-host-panic: step 2: index out of range (s.onsa:9)"), "{m}");
     // acc: the program ends inside `reset` (its index, no mark)
     let acc = &plans[3];
     let b = [rec(0, 0, &[]), rec(1, 0, &f32s(&[1.0, 2.0])), 2u32.to_le_bytes().to_vec()].concat();

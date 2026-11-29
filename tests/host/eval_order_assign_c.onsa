@@ -23,9 +23,9 @@
 // # same forms with a log and are not written again. Each exported function folds what it read into one `U32`. The expected values are derived by hand from §3.5, never from an output;
 // # the value that the wrong order (the index first, or the base index read after the later one) gives is named in the comment of the groups whose forms C writes in the wrong order today.
 // #
-// # The panics (the groups "c: ... panics"): a panic of an exported function is its status 1 (§9.2, §14.2), and the boundary carries no message and no position, so only the status of the
-// # four cases of a form is seen: neither part panics (the value), only the right-hand side, only the index, both. Which of the two panics of the last case C reports cannot be told here
-// # (the interpreter's `eval_order_assign_panics.onsa` tells it by the column). Where a panic and an early exit meet (`put_ret`, `put_try`), the order is seen: the right-hand side exits
+// # The panics (the groups "c: ... panics"): a panic of an exported function is its status 1 (§9.2, §14.2), and the harness's panic handler reports its message and line
+// # (`panic_message`, `panic_line`): neither part panics (the value), only the right-hand side, only the index, both (the right-hand side first, §3.5; `put_copy` has one message on one line, and
+// # the interpreter's `eval_order_assign_panics.onsa` tells it by the column). Where a panic and an early exit meet (`put_ret`, `put_try`), the order is seen: the right-hand side exits
 // # before the index is evaluated, so an index out of range does not panic. The same is seen for the operands of a sum and the arguments of a call (`expr_*`, `call_*`: a division against a `?`).
 //
 // # `ys[next(inout k)] = next(inout k)` from k = 0: the right-hand side gives k = 1 and the value 1, then the index is 2 and k = 2: ys[2] = 1, ys[1] = 0. ys[2] * 100 + ys[1] *
@@ -222,9 +222,9 @@
 // fn = "eval_order_assign_c.put_scalar"
 // steps = [
 //   { call = "fn", args = { i = 1, z = 5 }, status = 0, result = 2000 },
-//   { call = "fn", args = { i = 1, z = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, z = 5 }, status = 1 },
-//   { call = "fn", args = { i = 9, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 801 },
+//   { call = "fn", args = { i = 9, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 801 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 801 },
 //   { call = "fn", args = { i = 3, z = 50 }, status = 0, result = 2 },
 // ]
 //
@@ -235,9 +235,9 @@
 // fn = "eval_order_assign_c.put_call"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 102 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 808 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 501 },
 // ]
 //
@@ -248,9 +248,9 @@
 // fn = "eval_order_assign_c.put_lit"
 // steps = [
 //   { call = "fn", args = { i = 1, z = 5 }, status = 0, result = 102 },
-//   { call = "fn", args = { i = 1, z = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, z = 5 }, status = 1 },
-//   { call = "fn", args = { i = 9, z = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 815 },
+//   { call = "fn", args = { i = 9, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 815 },
+//   { call = "fn", args = { i = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 815 },
 //   { call = "fn", args = { i = 0, z = 2 }, status = 0, result = 501 },
 // ]
 //
@@ -262,10 +262,10 @@
 // fn = "eval_order_assign_c.put_nested"
 // steps = [
 //   { call = "fn", args = { i = 1, j = 0, k = 5 }, status = 0, result = 1121 },
-//   { call = "fn", args = { i = 1, j = 0, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 5, j = 0, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 1, j = 6, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 5, j = 6, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, j = 0, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { i = 5, j = 0, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 822 },
+//   { call = "fn", args = { i = 1, j = 6, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 822 },
+//   { call = "fn", args = { i = 5, j = 6, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { i = 0, j = 1, k = 2 }, status = 0, result = 1511 },
 // ]
 //
@@ -276,9 +276,9 @@
 // fn = "eval_order_assign_c.put_field_array"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 121 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 5, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 5, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { i = 5, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 829 },
+//   { call = "fn", args = { i = 5, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 511 },
 // ]
 //
@@ -289,9 +289,9 @@
 // fn = "eval_order_assign_c.put_field_index"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 12 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 5, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 5, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { i = 5, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 836 },
+//   { call = "fn", args = { i = 5, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 51 },
 // ]
 //
@@ -303,9 +303,9 @@
 // fn = "eval_order_assign_c.put_if"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 7 }, status = 0, result = 105 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 7 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { i = 9, k = 7 }, status = 1, panic_message = "index out of range", panic_line = 843 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { i = 0, k = 1 }, status = 0, result = 501 },
 // ]
 //
@@ -316,9 +316,9 @@
 // fn = "eval_order_assign_c.put_match"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 102 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 851 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 501 },
 // ]
 //
@@ -330,9 +330,9 @@
 // fn = "eval_order_assign_c.put_effect_index"
 // steps = [
 //   { call = "fn", args = { c0 = 0, k = 5 }, status = 0, result = 1211 },
-//   { call = "fn", args = { c0 = 0, k = 0 }, status = 1 },
-//   { call = "fn", args = { c0 = 4, k = 5 }, status = 1 },
-//   { call = "fn", args = { c0 = 4, k = 0 }, status = 1 },
+//   { call = "fn", args = { c0 = 0, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { c0 = 4, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 862 },
+//   { call = "fn", args = { c0 = 4, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { c0 = 1, k = 2 }, status = 0, result = 1152 },
 // ]
 //
@@ -343,9 +343,9 @@
 // fn = "eval_order_assign_c.put_minus"
 // steps = [
 //   { call = "fn", args = { n = 2, k = 5 }, status = 0, result = 102 },
-//   { call = "fn", args = { n = 2, k = 0 }, status = 1 },
-//   { call = "fn", args = { n = 9, k = 5 }, status = 1 },
-//   { call = "fn", args = { n = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { n = 2, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
+//   { call = "fn", args = { n = 9, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 869 },
+//   { call = "fn", args = { n = 9, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 561 },
 //   { call = "fn", args = { n = 1, k = 2 }, status = 0, result = 501 },
 // ]
 //
@@ -357,9 +357,9 @@
 // fn = "eval_order_assign_c.put_generic_scalar"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 50 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 605 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 610 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 605 },
 //   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 6 },
 // ]
 //
@@ -371,9 +371,9 @@
 // fn = "eval_order_assign_c.put_generic_tuple"
 // steps = [
 //   { call = "fn", args = { i = 1, k = 5 }, status = 0, result = 1200 },
-//   { call = "fn", args = { i = 1, k = 0 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 5 }, status = 1 },
-//   { call = "fn", args = { i = 9, k = 0 }, status = 1 },
+//   { call = "fn", args = { i = 1, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 605 },
+//   { call = "fn", args = { i = 9, k = 5 }, status = 1, panic_message = "index out of range", panic_line = 610 },
+//   { call = "fn", args = { i = 9, k = 0 }, status = 1, panic_message = "division by zero", panic_line = 605 },
 //   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 34 },
 // ]
 //
@@ -385,9 +385,9 @@
 // fn = "eval_order_assign_c.put_copy"
 // steps = [
 //   { call = "fn", args = { i = 1, j = 0 }, status = 0, result = 12 },
-//   { call = "fn", args = { i = 1, j = 7 }, status = 1 },
-//   { call = "fn", args = { i = 5, j = 0 }, status = 1 },
-//   { call = "fn", args = { i = 5, j = 7 }, status = 1 },
+//   { call = "fn", args = { i = 1, j = 7 }, status = 1, panic_message = "index out of range", panic_line = 891 },
+//   { call = "fn", args = { i = 5, j = 0 }, status = 1, panic_message = "index out of range", panic_line = 891 },
+//   { call = "fn", args = { i = 5, j = 7 }, status = 1, panic_message = "index out of range", panic_line = 891 },
 //   { call = "fn", args = { i = 0, j = 1 }, status = 0, result = 31 },
 // ]
 //

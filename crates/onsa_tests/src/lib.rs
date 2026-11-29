@@ -15,6 +15,7 @@
 //! - `[[test.host]]` runs in [`host`] (K-14), `[[test.fix]]` and the contract
 //!   of the fix candidates (§18.1) in [`fix_contract`] (W3-17).
 //! - The reference evaluator of a flow (Q-02 (b), W7-01) is in [`flow_ref`].
+//! - The Core normalized and not run the tests of every case alike in [`normalized`] (W8-03 C1).
 
 pub mod c;
 pub mod capi;
@@ -32,6 +33,7 @@ pub mod fragment;
 pub mod golden;
 pub mod host;
 pub mod inventory;
+pub mod normalized;
 pub mod pending;
 pub mod phases;
 pub mod run;

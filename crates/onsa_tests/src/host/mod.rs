@@ -24,6 +24,10 @@
 //! (`fill` or the pattern) are written first, then the inputs, so an input
 //! holds its values where buffers overlap.
 //!
+//! `panic_message` (a step that panics) is the message the program's panic handler
+//! writes in that step, once, and `panic_line` its line (optional):
+//! `panic_message = "index out of range", panic_line = 9` (the messages are the compiler's).
+//!
 //! The layers, so that a change of the C API touches one place:
 //!
 //! - this module: the form of a sequence and the checks that need no build
@@ -106,6 +110,10 @@ pub struct Step {
     pub output: Option<toml::Value>,
     pub args: Option<toml::Table>,
     pub result: Option<toml::Value>,
+    /// The panic the step reports through the panic handler of the program
+    /// (its message, and its line when `panic_line`; [`compare`]).
+    pub panic_message: Option<String>,
+    pub panic_line: Option<u32>,
     /// The line of the fragment that holds it (set by [`locate`]).
     #[serde(skip)]
     pub line: usize,
@@ -264,7 +272,7 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
         _ => {}
     }
     // (field, written, allowed for this call)
-    let fields: [(&str, bool, &[Call]); 13] = [
+    let fields: [(&str, bool, &[Call]); 15] = [
         ("config", st.config.is_some(), &[Call::Init]),
         ("sample_rate", st.sample_rate.is_some(), &[Call::Init]),
         ("params", st.params.is_some(), &[Call::Process]),
@@ -278,7 +286,12 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
         ("output", st.output.is_some(), &[Call::Process]),
         ("args", st.args.is_some(), &[Call::Fn]),
         ("result", st.result.is_some(), &[Call::Fn]),
+        ("panic_message", st.panic_message.is_some(), &[Call::Init, Call::Process, Call::Fn]),
+        ("panic_line", st.panic_line.is_some(), &[Call::Init, Call::Process, Call::Fn]),
     ];
+    if st.panic_line.is_some() && st.panic_message.is_none() {
+        return Err("`panic_line` needs `panic_message`".into());
+    }
     for (name, written, calls) in fields {
         if written && !calls.contains(&c) {
             let why = if c == Call::Reset && name == "status" { " (`reset` returns nothing, S-198)" } else { "" };
