@@ -8,9 +8,10 @@ The self-test of `tools/<tool>.py` is `tools/test_<tool>.py`; this collector and
     python3 -B tools/selftest.py --changed-since auto     the ones the diff since `git merge-base HEAD dev` reads
 
 With `--changed-since REV|auto` (the work check passes it, `gate_steps`: `picks`) it runs the self-test of each
-changed tool and those whose imports reach it (`pick`), and says how many of them; all of them when the diff
-touches this collector, a file of tools/ that is not a module, a module that is gone, when two modules have one
-name, or when none would run. The data the self-tests do not read (`gate_steps.SELFTEST_UNREAD`) does not count.
+changed tool and those whose imports reach it (`pick`), and says how many of them; a file of tools/ that is not a
+module (data a tool reads) counts as a change to the modules whose text names it; all of them when the diff
+touches this collector, a file of tools/ that is not a module and that no module names, a module that is gone,
+when two modules have one name, or when none would run. The data the self-tests do not read (`gate_steps.SELFTEST_UNREAD`) does not count.
 The self-tests read made-up inputs, not the repository (`REAL_READS`, checked by tools/test_selftest.py): what
 is checked of the repository itself is the gate's items' (`builtin-names`, `docs`, `vectors`, `cross-check`).
 """
@@ -74,6 +75,12 @@ def _reaches(test, graph, hit):
     return False
 
 
+def _naming(rel, found):
+    """The modules of tools/ whose text names the file `rel` (by its path under tools/): the ones that read it."""
+    name = rel.removeprefix("tools/")
+    return {p for ps in found.values() for p in ps if name in p.read_text(encoding="utf-8")}
+
+
 def pick(root, changed, unread=gate_steps.SELFTEST_UNREAD):
     """(the self-test files to run for the changed paths, what the first line says): see the docstring."""
     root, tests = Path(root), self_tests(root)
@@ -86,8 +93,12 @@ def pick(root, changed, unread=gate_steps.SELFTEST_UNREAD):
     for rel in paths:
         if why:
             break
-        if rel == SELF or not rel.endswith(".py"):
-            why = f"the diff touches {rel}" + ("" if rel == SELF else ", not a module")
+        if rel == SELF:
+            why = f"the diff touches {rel}"
+        elif not rel.endswith(".py"):
+            readers = _naming(rel, found)
+            hit |= readers
+            why = None if readers else f"the diff touches {rel}, not a module, and no module names it"
         elif not (root / rel).is_file():
             why = f"{rel} is gone"
         else:

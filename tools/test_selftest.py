@@ -18,7 +18,8 @@ TOOLS = {
     "tools/a.py": "x = 1\n",
     "tools/b.py": "def f():\n    import a  # inside a function too\n",
     "tools/test_b.py": "import b\n",
-    "tools/run.py": "x = 1\n",
+    "tools/run.py": "DATA = \"tools/run_data.onsa\"  # the data it reads\n",
+    "tools/run_data.onsa": "x\n",
     "tools/test_run.py": "import subprocess  # runs run.py, imports nothing of tools/\n",
     "tools/sub/c.py": "from b import f\n",
     "tools/sub/test_c.py": "import c\n",
@@ -51,12 +52,15 @@ class Pick(unittest.TestCase):
         # its own tool, run without an import; a self-test itself; the places outside tools/ and the unread data
         self.assertEqual(self.pick("tools/run.py", "crates/x.rs", "tools/t.toml")[0], ["tools/test_run.py"])
         self.assertEqual(self.pick("tools/test_run.py")[0], ["tools/test_run.py"])
+        # data under tools/ counts as a change to the modules that name it
+        self.assertEqual(self.pick("tools/run_data.onsa"), (["tools/test_run.py"],
+                         "self-tests: 1 of 3 files (the diff touches tools/run_data.onsa)"))  # fmt: skip
 
     def test_every_self_test_when_it_cannot_be_told(self):
         every = ["tools/sub/test_c.py", "tools/test_b.py", "tools/test_run.py"]
         for changed, why in (
             (("tools/selftest.py",), "the diff touches tools/selftest.py"),
-            (("tools/a.py", "tools/data.txt"), "the diff touches tools/data.txt, not a module"),
+            (("tools/a.py", "tools/data.txt"), "the diff touches tools/data.txt, not a module, and no module names it"),
             (("tools/gone.py",), "tools/gone.py is gone"),
             (("tools/lone.py",), "none reads tools/lone.py"),  # never none
             (("tools/t.toml",), "none reads the diff"),
