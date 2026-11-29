@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Self-tests of tools/evalorder.py (tools/selftest.py runs every self-test): the oracle on forms whose order §3.5 states, the marks of the
+panics, the model of the windows, the files.
+
+Alone: python3 -B tools/test_evalorder.py
+"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evalorder as eo  # noqa: E402
+import repo  # noqa: E402
+from selftest_support import quiet_out  # noqa: E402
+
+XS = lambda e, uid=1: ("pl", "xs", [("i", e, uid)])  # noqa: E731
+WS = lambda i, *fields: ("pl", "ws", [("i", i, 1)] + [("f", f) for f in fields])  # noqa: E731
+KMOD = ("mod", ("v", "k"), 3)
+
+
+def case(*stmts):
+    return {"stmts": list(stmts), "kind": "test", "style": "val", "pos": "x", "i": 0}
+
+
+def end(*stmts):
+    r = eo.Run()
+    r.run(list(stmts))
+    return r.st
+
+
+class Oracle(unittest.TestCase):
+    def test_right_hand_side_before_the_place(self):  # §3.5: `ys[next(inout k)] = next(inout k)`
+        st = end(("asg", XS(("next",)), ("next",)))
+        self.assertEqual((st["xs"], st["k"]), ([10, 20, 1, 40], 2))
+
+    def test_arguments_in_order_before_the_call(self):  # the place is read where the argument stands, `next` writes `k` after it
+        st = end(("let", "u", ("wr", "set_to", XS(KMOD), ("next",))))
+        self.assertEqual((st["xs"], st["k"], st["u"]), ([1, 20, 30, 40], 1, 1))
+
+    def test_first_panic_in_the_order(self):
+        boom = ("boom", 3, 7)
+        self.assertEqual(eo.expect(case(("asg", XS(("nine",), 5), boom))), ("panic", 7))  # `xs[i] = f()`: `f`
+        self.assertEqual(eo.expect(case(("asg", XS(("nine",), 5), ("n", 1)))), ("panic", 5))
+        grid = ("pl", "g", [("i", ("nine",), 1), ("i", ("div", ("n", 7), ("zero",), 9), 2)])  # `g[i][1 / z]`: the range of `i`
+        self.assertEqual(eo.expect(case(("let", "u", ("rd", grid)))), ("panic", 1))
+        self.assertEqual(eo.expect(case(("let", "u", ("add", ("n", 1), boom)))), ("panic", 7))
+
+    def test_short_circuit_and_exit(self):
+        c = ("and", ("gt", ("n", 1), 5), ("gt", ("tick", 3), 0))
+        self.assertEqual(end(("let", "u", ("ifc", c)))["log"], 0)
+        c = case(("let", "u", ("ex", "ret", -1)), ("asg", ("pl", "t", []), ("n", 5)))  # `return` skips the rest
+        self.assertEqual(eo.expect(c), ("val", eo.fold(eo.init())))
+
+    def test_loop_exits(self):
+        body = [("asg", ("pl", "t", []), ("add", ("v", "t"), ("n", 1))), ("let", "u", ("ex", "cnt", -1))]
+        self.assertEqual(end(("loop", 3, body))["t"], 3)  # `continue` ends the pass, not the loop
+        self.assertEqual(end(("loop", 3, [("let", "u", ("ex", "brk", -1))] + body))["t"], 0)
+
+    def test_binding_is_a_value(self):  # §5.4: a local is not the origin of a borrow, a Copy binding keeps the value it had
+        st = end(("alias", "q", XS(("n", 0))), ("asg", XS(("n", 0)), ("n", 99)), ("asg", ("pl", "t", []), ("rd", ("pl", "q", []))))
+        self.assertEqual((st["t"], st["xs"][0]), (10, 99))
+
+
+class Model(unittest.TestCase):
+    def test_windows(self):
+        mix = lambda *a: case(("let", "u", ("mix",) + a))  # noqa: E731
+        self.assertFalse(eo.legal(mix(("next",), ("v", "k"), ("n", 1))))  # `k` changed in another argument while it is borrowed
+        self.assertFalse(eo.legal(mix(("v", "k"), ("next",), ("n", 1))))
+        self.assertTrue(eo.legal(mix(("rd", XS(("n", 0))), ("tick", 1), ("n", 1))))
+        index = lambda e: case(("let", "u", ("rd", ("pl", "ws", [("i", ("n", 0), 1), ("f", "ps"), ("i", e, 2)]))))  # noqa: E731
+        self.assertTrue(eo.legal(index(("wr", "set_to", WS(("n", 0), "m"), ("n", 1)))))  # another field of the element: S-1275 does not bite
+        self.assertFalse(eo.legal(index(("wr", "set_wm", WS(("n", 0)), ("n", 1)))))
+        planar = ("wr", "put2", ("planar", [("pl", "xs", []), XS(("n", 0))]), ("n", 1))
+        self.assertFalse(eo.legal(case(("let", "u", planar))))  # the two places overlap
+
+
+class Files(unittest.TestCase):
+    def test_marks(self):
+        self.assertEqual(eo.strip("a \x011\x02b \x017\x02c", 7, "n"), 'a b c //~ PANIC "n" @5')
+        self.assertEqual(eo.strip("a \x011\x02b"), "a b")
+
+    def test_cases_are_of_their_names(self):
+        for pos in eo.POSITIONS:
+            self.assertEqual(eo.make_case(pos, 1, 3), eo.make_case(pos, 1, 3))
+            for host in (False, True):
+                text = eo.build(pos, 2, 3, host)
+                self.assertIn(f"// evalorder: {pos} 2 3", text.replace("# ", ""))
+                self.assertNotIn("\x01", text)
+
+    def test_help(self):  # rules/tools.md 9.4
+        for name, c in eo.COMMANDS.items():
+            for text in (c.purpose, c.when, c.example):
+                self.assertTrue(text.strip() and "\n" not in text, text)
+            self.assertEqual([r for r in c.roles if r not in repo.ROLES], [])
+            self.assertRegex(c.example, rf"^evalorder\.py {name}( |$)")
+            code, lines = quiet_out(eo.main, ["help", name])
+            self.assertEqual(code, 0)
+            self.assertIn(f"  例:   {c.example}", lines)
+
+
+if __name__ == "__main__":
+    unittest.main()

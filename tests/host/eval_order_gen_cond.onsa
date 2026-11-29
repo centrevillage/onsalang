@@ -1,0 +1,660 @@
+// onsa.toml
+// [package]
+// name = "eval_order_gen_cond"
+// edition = "2026"
+//
+// [export]
+// prefix = "eg_cond_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§7", "§12.2", "§12.7"]
+//
+// # `tools/evalorder.py gen` の種 4 から書き出した、期待は §3.5 から道具の oracle
+// # evalorder: cond 4 15 host
+//
+// [[test.host]]
+// name = "c: cond 4.0"
+// target = "host"
+// fn = "eval_order_gen_cond.c0"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 537119 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.1"
+// target = "host"
+// fn = "eval_order_gen_cond.c1"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 612390 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.2"
+// target = "host"
+// fn = "eval_order_gen_cond.c2"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 466918 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.3"
+// target = "host"
+// fn = "eval_order_gen_cond.c3"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 29219 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.4"
+// target = "host"
+// fn = "eval_order_gen_cond.c4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 457213 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.5"
+// target = "host"
+// fn = "eval_order_gen_cond.c5"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 906543 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.6"
+// target = "host"
+// fn = "eval_order_gen_cond.c6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 903447 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.7"
+// target = "host"
+// fn = "eval_order_gen_cond.c7"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 389074 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.8"
+// target = "host"
+// fn = "eval_order_gen_cond.c8"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 427666 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.9"
+// target = "host"
+// fn = "eval_order_gen_cond.c9"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 149383 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.10"
+// target = "host"
+// fn = "eval_order_gen_cond.c10"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 561215 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.11"
+// target = "host"
+// fn = "eval_order_gen_cond.c11"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 709021 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.12"
+// target = "host"
+// fn = "eval_order_gen_cond.c12"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 980303 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.13"
+// target = "host"
+// fn = "eval_order_gen_cond.c13"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 346615 },
+// ]
+//
+// [[test.host]]
+// name = "c: cond 4.14"
+// target = "host"
+// fn = "eval_order_gen_cond.c14"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 509536 },
+// ]
+//
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  ps: [P; 3],
+  m: U32,
+}
+
+fn new_xs() -> [U32; 4] {
+  [10, 20, 30, 40]
+}
+
+fn new_g() -> [[U32; 3]; 3] {
+  [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+}
+
+fn new_h() -> [[[U32; 3]; 3]; 3] {
+  [
+    [[100, 101, 102], [103, 104, 105], [106, 107, 108]],
+    [[109, 110, 111], [112, 113, 114], [115, 116, 117]],
+    [[118, 119, 120], [121, 122, 123], [124, 125, 126]],
+  ]
+}
+
+fn new_ps() -> [P; 3] {
+  [P { a: 1, b: 2 }, P { a: 3, b: 4 }, P { a: 5, b: 6 }]
+}
+
+fn new_w(n: U32) -> W {
+  W { ps: [P { a: n + 1, b: n + 2 }, P { a: n + 3, b: n + 4 }, P { a: n + 5, b: n + 6 }], m: n + 7 }
+}
+
+fn new_ws() -> [W; 3] {
+  [new_w(10), new_w(20), new_w(30)]
+}
+
+fn zero() -> U32 {
+  0
+}
+
+fn nine() -> U32 {
+  9
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d
+}
+
+fn boom(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  panic("boom")
+}
+
+fn chk(inout log: U32, d: U32) -> Result[U32, U32] {
+  log = (log % 100000000) * 10 + d
+  if d > 5 { Err(d) } else { Ok(d) }
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn next3(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn mix(a: U32, b: U32, c: U32) -> U32 {
+  ((a % 1000) * 7 + (b % 1000)) * 7 + (c % 1000)
+}
+
+fn mkp(d: U32) -> P {
+  P { a: d, b: d + 1 }
+}
+
+fn first(q: P, d: U32) -> U32 {
+  (q.a % 1000) * 10 + (d % 1000)
+}
+
+fn rowv(r: [U32; 3], d: U32) -> U32 {
+  (r[0] % 1000) + (r[1] % 1000) * 10 + (d % 1000)
+}
+
+fn set_to(inout x: U32, v: U32) -> U32 {
+  x = v
+  v
+}
+
+fn set_pa(inout q: P, v: U32) -> U32 {
+  q.a = v
+  v
+}
+
+fn set_p(inout q: P, v: U32) -> U32 {
+  q = P { a: v, b: v + 1 }
+  v
+}
+
+fn set_wm(inout w: W, v: U32) -> U32 {
+  w.m = v
+  v
+}
+
+fn set_wp(inout w: W, v: U32) -> U32 {
+  w.ps[1].b = v
+  v
+}
+
+fn set_all(inout a: [U32; 4], v: U32) -> U32 {
+  a = [v, v, v, v]
+  v
+}
+
+fn put2(inout cs: [Span[U32]; 2], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[1].fill!(v + 1)
+  v
+}
+
+fn put3(inout cs: [Span[U32]; 3], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[2].fill!(v + 2)
+  v
+}
+
+fn fill_s(inout s: Span[U32], v: U32) -> U32 {
+  s.fill!(v)
+  v
+}
+
+fn fold(log: U32, k: U32, t: U32, xs: [U32; 4], g: [[U32; 3]; 3], h: [[[U32; 3]; 3]; 3], ps: [P; 3], ws: [W; 3], p: P) -> U32 {
+  var f: U32 = 0
+  f = (f * 131 + log) % 1000003
+  f = (f * 131 + k) % 1000003
+  f = (f * 131 + t) % 1000003
+  for i in 0 ..< 4 {
+    f = (f * 131 + xs[i]) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + g[i][j]) % 1000003
+    }
+    f = (f * 131 + ps[i].a) % 1000003
+    f = (f * 131 + ps[i].b) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + ws[i].ps[j].a) % 1000003
+      f = (f * 131 + ws[i].ps[j].b) % 1000003
+    }
+    f = (f * 131 + ws[i].m) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      for l in 0 ..< 3 {
+        f = (f * 131 + h[i][j][l]) % 1000003
+      }
+    }
+  }
+  f = (f * 131 + p.a) % 1000003
+  f = (f * 131 + p.b) % 1000003
+  f
+}
+
+@export
+pub fn c0() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = if (if (next(inout k) > 15) && (2 > 26) {
+    ps[next3(inout k)].a = 12 / nine()
+    2
+  } else { k }) > 14 { set_p(inout ws[k % 3].ps[k % 3], next(inout k)) } else { next(inout k) }
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c1() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  for _ in 0 ..< 3 {
+    let u = if next(inout k) + (if k > 1 { continue } else { 4 }) > 15 { set_wp(inout ws[2], next(inout k)) } else { rowv(g[k % 3], next(inout k)) }
+    t = u
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+fn c2_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = if (if (tick(inout log, 8) > 18) && (12 / nine() > 28) { 1 } else { 0 }) > 29 {
+    xs[0] = set_to(inout xs[next3(inout k)], tick(inout log, 9))
+    3
+  } else {
+    if tick(inout log, 1) > 22 { tick(inout log, 2) } else { 3 }
+  }
+  t = u
+  Ok(0)
+}
+
+@export
+pub fn c2() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c2_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c3() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  if (3 > 30) || (({
+    g[k % 3][1] = first(ws[1].ps[k % 3], 4)
+    put3(inout h[0], next(inout k))
+  }) > 22) {
+    ws[({
+      ps[2].b = g[next3(inout k)][next3(inout k)]
+      p.a = next(inout k)
+      tick(inout log, 8)
+    }) % 3].m = next(inout k)
+  } else {
+    xs[1] = tick(inout log, 9)
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+fn c4_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  t = if xs[k % 3] > 26 { k } else {
+    p.a = rowv(h[k % 3][2], tick(inout log, 1))
+    ps[next3(inout k)].b = tick(inout log, 2)
+    set_all(inout xs, ps[k % 3].a)
+  }
+  Ok(0)
+}
+
+@export
+pub fn c4() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c5() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  if 3 > 29 {
+    p.a = set_wm(inout ws[k % 3], next(inout k)) + (if (2 > 20) || (next(inout k) > 2) { 1 } else { 0 })
+  } else {
+    ws[next3(inout k)].ps[next3(inout k)].b = if (ws[k % 3].ps[k % 3].b > 30) && (put2(inout [h[k % 3][0], xs], tick(inout log, 6)) > 2) { 1 } else { 0 }
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+fn c6_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  t = if (first(p, next(inout k)) > 3) && (({
+    g[k % 3][next3(inout k)] = 3
+    next(inout k)
+  }) > 26) { p.b } else {
+    if 12 / nine() > 11 {
+      ws[1].m = {
+        xs[k % 3] = k
+        tick(inout log, 3)
+      }
+      ps[k % 3].a = mix(12 / nine(), next(inout k), p.a)
+      if xs[2] > 19 {
+        ws[k % 3].ps[k % 3].b = k
+        xs[next3(inout k)] = next(inout k)
+        next(inout k)
+      } else { next(inout k) }
+    } else { 5 }
+  }
+  Ok(0)
+}
+
+@export
+pub fn c6() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c6_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c7() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  if (put2(inout [xs, g[next3(inout k)]], tick(inout log, 5)) > 12) || (rowv(h[k % 3][k % 3], next(inout k)) > 26) {
+    ws[0].ps[k % 3].b = h[k % 3][next3(inout k)][2]
+  } else {
+    p.a = 2 + 12 / nine()
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c8() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  if (({
+    h[next3(inout k)][2][2] = tick(inout log, 6)
+    k
+  }) > 28) && (set_p(inout ws[next(inout k) % 3].ps[k % 3], next(inout k)) > 6) {
+    ps[k % 3].a = k
+  } else {
+    ws[1].ps[k % 3].b = 12 / nine()
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c9() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  if next(inout k) > 26 {
+    g[k % 3][k % 3] = next(inout k)
+  } else {
+    ws[1].ps[1].a = next(inout k) + ws[next3(inout k)].m
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c10() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = if (k > 16) && (set_p(inout ws[k % 3].ps[k % 3], next(inout k)) > 27) { next(inout k) } else {
+    g[next3(inout k)][k % 3] = set_pa(inout ps[k % 3], next(inout k))
+    ps[next3(inout k)].b = set_pa(inout ws[k % 3].ps[k % 3], next(inout k))
+    tick(inout log, 3)
+  }
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+@export
+pub fn c11() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = if ({
+    ws[0].m = ws[1].ps[next3(inout k)].b
+    p.b
+  }) > 30 { 2 } else {
+    ps[0].a = tick(inout log, 3)
+    ws[next3(inout k)].m = 12 / nine()
+    next(inout k) + p.a
+  }
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+fn c12_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  if (k > 18) && (({
+    ws[0].ps[k % 3].b = ws[k % 3].ps[2].a
+    xs[0] = next(inout k)
+    next(inout k)
+  }) > 12) {
+    p.b = p.b
+  } else {
+    p.a = 3 + 2
+  }
+  Ok(0)
+}
+
+@export
+pub fn c12() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c12_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+fn c13_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = if (p.a > 30) || (mix(next(inout k), next(inout k), p.b) > 29) {
+    xs[next3(inout k)] = if tick(inout log, 4) > 14 { 4 } else { 12 / nine() }
+    first(p, next(inout k))
+  } else {
+    p.a = ws[k % 3].ps[next3(inout k)].a
+    h[k % 3][k % 3][next3(inout k)] = set_to(inout ps[k % 3].b, next(inout k))
+    next(inout k)
+  }
+  t = u
+  Ok(0)
+}
+
+@export
+pub fn c13() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c13_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+fn c14_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  if tick(inout log, 9) > 13 {
+    xs[0] = tick(inout log, 1) + 12 / nine()
+  } else {
+    ws[next3(inout k)].ps[2].a = k
+  }
+  Ok(0)
+}
+
+@export
+pub fn c14() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c14_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
