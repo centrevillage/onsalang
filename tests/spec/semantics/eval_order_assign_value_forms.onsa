@@ -1,0 +1,78 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 C3a2 (the advisor of C3a1a, stage 2): the value of an assignment is evaluated before its place, where the value is a form or a call left at the root and the
+// index puts statements out or reads what the value writes (the reads of the arms of a form, which go when the arms put statements out, counted again).
+// Derived from §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する". Checked on the default normalization; the new one (C3) is to give the same.
+
+fn next(inout i: U32) -> U32 {
+  i = i + 1
+  i
+}
+
+fn new_xs() -> [U32; 4] {
+  [10, 20, 30, 40]
+}
+
+// the value is a form at the root that reads `a` in an arm; the index writes `a` in a statement
+fn form_reads(c: Bool) -> U32 {
+  var ys = new_xs()
+  var a: U32 = 1
+  ys[({
+    a = 5
+    0
+  })] = if c { a } else { 0 }
+  ys[0] * 10 + a
+}
+
+// the value is a call at the root that writes `k`; the index reads `k` in a statement
+fn call_writes() -> U32 {
+  var ys = new_xs()
+  var k: U32 = 0
+  ys[({
+    let t = k
+    t
+  })] = next(inout k)
+  ys[0] * 100 + ys[1]
+}
+
+// the value is a form at the root that writes `k` in an arm; the index reads `k` in a statement
+fn form_writes(c: Bool) -> U32 {
+  var ys = new_xs()
+  var k: U32 = 0
+  ys[({
+    let t = k
+    t
+  })] = if c {
+    k = 1
+    7
+  } else {
+    8
+  }
+  ys[0] * 100 + ys[1]
+}
+
+// the value is a form at the root that writes `k`; the index reads `k` in its tree
+fn form_writes_tree(c: Bool) -> U32 {
+  var ys = new_xs()
+  var k: U32 = 0
+  ys[k] = if c {
+    k = 1
+    7
+  } else {
+    8
+  }
+  ys[0] * 100 + ys[1]
+}
+
+test "the value of an assignment before its place" {
+  assert form_reads(true) == 15
+  assert form_reads(false) == 5
+  assert call_writes() == 1001
+  assert form_writes(true) == 1007
+  assert form_writes(false) == 820
+  assert form_writes_tree(true) == 1007
+  assert form_writes_tree(false) == 820
+}

@@ -543,10 +543,15 @@ impl<'m> Parts<'m> {
 
     /// A place has no `ty`: its type is of its form, of the `locals` of its function.
     pub fn place(self, locals: &[Local], p: &Place) -> Result<CTy, NoPart> {
+        self.below(locals.get(p.root().0 as usize).map(|x| x.ty).ok_or(NoPart::Local)?, p)
+    }
+
+    /// Of [`Parts::place`], given the type of the root of `p`.
+    pub fn below(self, root: CTy, p: &Place) -> Result<CTy, NoPart> {
         match p {
-            Place::Local(l) => locals.get(l.0 as usize).map(|x| x.ty).ok_or(NoPart::Local),
-            Place::Field(b, i) => self.field(self.place(locals, b)?, *i),
-            Place::Index(b, ..) => self.elem(self.place(locals, b)?),
+            Place::Local(_) => Ok(root),
+            Place::Field(b, i) => self.field(self.below(root, b)?, *i),
+            Place::Index(b, ..) => self.elem(self.below(root, b)?),
         }
     }
 }

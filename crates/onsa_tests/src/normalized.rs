@@ -66,8 +66,9 @@ pub enum Compared {
     /// normalization, its functions with a body.
     Ran(usize, Vec<Normalized>),
     /// The new normalization made a Core the verifier rejects in the
-    /// normal form (V-09, V-10, V-30, V-13): its error.
-    Broken(onsa_core::VerifyError),
+    /// normal form (V-09, V-10, V-30, V-13), or met one it cannot hold (its
+    /// internal error, `onsa_core::order::INTERNAL`): the error.
+    Broken(String),
 }
 
 /// A function of a Core of the new normalization (W8-03 C3): its name,
@@ -150,11 +151,12 @@ fn functions(ours: &Module, mut raw: Module) -> Vec<Normalized> {
 }
 
 /// Of the internal error `e` of the new normalization, a Core it made
-/// broken in the normal form; `Err` any other.
+/// broken in the normal form or could not hold; `Err` any other.
 fn broken(path: &str, e: &InternalError, sources: &SourceMap) -> Result<Compared, String> {
     let normal = [Rule::V09, Rule::V10, Rule::V30, Rule::V13];
     match &e.origin {
-        Origin::Verify(v) if normal.contains(&v.error.rule) => Ok(Compared::Broken(v.error.clone())),
+        Origin::Verify(v) if normal.contains(&v.error.rule) => Ok(Compared::Broken(format!("{:?}", v.error))),
+        Origin::Lowering if e.message.contains(onsa_core::order::INTERNAL) => Ok(Compared::Broken(e.message.clone())),
         _ => Err(format!("{path} (the new normalization): {}", e.render(sources))),
     }
 }

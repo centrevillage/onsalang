@@ -3,30 +3,42 @@
 //! at a position of a tree they go out to a `let __t` before; a block is
 //! flattened at both.
 
-use super::{Mark, R, Rest, Walk};
+use super::{Left, Mark, R, Rest, Slot, Walk};
 use crate::effects::{self, Own};
 use crate::ir::{Expr, ExprKind, Lit, Local, Stmt, StmtKind};
-use crate::walk::Role;
+use crate::walk::{Role, Shape, shape};
 
 impl Walk<'_> {
     /// `x`, of `role`, its value stored where it goes when `dest`, the base
     /// of a place when `base`, at a position of a tree when `tree` (else at
-    /// a root): what is left of it. A form at a position of a tree goes to
-    /// a `let`, so the values of its arms are stored where they go.
-    pub(super) fn expr(&mut self, x: &mut Expr, role: Role, dest: bool, base: bool, tree: bool) -> R<Rest> {
+    /// a root): what is left of it, and what it leaves to the earlier
+    /// children: of a literal there, its parts. A form at a position of a
+    /// tree goes to a `let`, so the values of its arms are stored where they go.
+    pub(super) fn expr<'e>(
+        &mut self,
+        x: &'e mut Expr,
+        role: Role,
+        dest: bool,
+        base: bool,
+        tree: bool,
+    ) -> R<(Rest, Left<'e>)> {
         let m = self.mark();
         while let ExprKind::Block(_) = x.kind {
             if !self.flatten(x)? {
-                return Ok(Rest::default());
+                return Ok((Rest::default(), Left::One(Slot::Expr(x))));
             }
         }
+        if dest && shape(x) == Shape::Literal {
+            let (rest, parts) = self.node(x, role, dest, base)?;
+            return Ok((rest, Left::Parts(parts)));
+        }
         let form = effects::form(x);
-        let rest = self.node(x, role, dest || form && tree, base)?;
+        let rest = self.node(&mut *x, role, dest || form && tree, base)?.0;
         if tree && !self.dead && (form || effects::own(x, &self.m.tys) == Own::Writes) {
             self.extract(x, &rest, m);
-            return Ok(Rest::default());
+            return Ok((Rest::default(), Left::One(Slot::Expr(x))));
         }
-        Ok(rest)
+        Ok((rest, Left::One(Slot::Expr(x))))
     }
 
     /// Block `x` flattened (`Scope::Inline`: it closes neither names nor

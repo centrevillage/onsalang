@@ -1,0 +1,135 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 C3a2 (H1 of the break side and of the advisor): the value of an assignment is a block that ends in a literal reading the place assigned (a field, an element,
+// through a statement of the block or an element made apart), so the literal is made before it is stored. Derived from §3.5: the value before the place, the place after.
+
+pub struct P {
+  x: U32,
+  y: U32,
+}
+pub struct Q {
+  p: P,
+  n: U32,
+}
+pub struct In {
+  v: [U32; 3],
+  n: U32,
+}
+
+fn mkp(a: U32) -> P {
+  P { x: a, y: a + 1 }
+}
+
+// a struct, in a block in parentheses and in one without
+fn swap_block(p0: P) -> U32 {
+  var p = p0
+  p = ({
+    let t: U32 = 1
+    P { x: p.y, y: p.x + t }
+  })
+  p.x * 100 + p.y
+}
+
+fn swap_noparen(p0: P) -> U32 {
+  var p = p0
+  p = {
+    let t: U32 = 1
+    P { x: p.y, y: p.x + t }
+  }
+  p.x * 100 + p.y
+}
+
+// a tuple, and an array of nothing but the elements of its place
+fn swap_tuple() -> U32 {
+  var t: (U32, U32) = (3, 4)
+  t = ({
+    let k: U32 = 0
+    (t.1, t.0 + k)
+  })
+  t.0 * 100 + t.1
+}
+
+fn reverse() -> U32 {
+  var ys: [U32; 3] = [1, 2, 3]
+  ys = ({
+    [ys[2], ys[1], ys[0]]
+  })
+  ys[0] * 100 + ys[1] * 10 + ys[2]
+}
+
+// a place with an index
+fn at_index(i: U32) -> U32 {
+  var ps = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  ps[i] = ({
+    let t: U32 = 1
+    P { x: ps[1].y, y: ps[1].x + t }
+  })
+  ps[i].x * 10 + ps[i].y
+}
+
+fn row() -> U32 {
+  var rows: [[U32; 3]; 3] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+  rows[1] = ({
+    [rows[1][0], 1, 2]
+  })
+  rows[1][0] * 100 + rows[1][1] * 10 + rows[1][2]
+}
+
+fn written_first(i: U32) -> U32 {
+  var ts = [In { v: [10, 11, 12], n: 13 }, In { v: [14, 15, 16], n: 17 }, In { v: [18, 19, 20], n: 21 }]
+  var j: U32 = 0
+  ts[i] = ({
+    j = 3
+    In { v: [ts[1].n, j, 0], n: ts[1].v[0] }
+  })
+  ts[1].v[0] * 10000 + ts[1].v[1] * 1000 + ts[1].v[2] * 100 + ts[1].n
+}
+
+// an element made apart (a call of an aggregate) beside an element that reads the place
+fn made_apart(i: U32) -> U32 {
+  var qs = [Q { p: P { x: 1, y: 2 }, n: 3 }, Q { p: P { x: 4, y: 5 }, n: 6 }]
+  qs[i] = ({
+    let t = qs[i].n
+    Q { p: mkp(t), n: qs[1].p.x }
+  })
+  qs[i].p.x * 100 + qs[i].p.y * 10 + qs[i].n
+}
+
+fn made_apart_written() -> U32 {
+  var t: (P, U32) = (P { x: 1, y: 2 }, 3)
+  var k: U32 = 0
+  t = ({
+    k = 1
+    (mkp(t.1), t.0.x + k)
+  })
+  t.0.x * 100 + t.0.y * 10 + t.1
+}
+
+// the block writes the place in an arm before the literal reads it
+fn arm_writes(c: Bool) -> U32 {
+  var p = P { x: 3, y: 4 }
+  p = ({
+    if c {
+      p.x = 9
+    }
+    P { x: p.y, y: p.x }
+  })
+  p.x * 10 + p.y
+}
+
+test "a block that ends in a literal reading the place assigned" {
+  assert swap_block(P { x: 3, y: 4 }) == 404
+  assert swap_noparen(P { x: 3, y: 4 }) == 404
+  assert swap_tuple() == 403
+  assert reverse() == 321
+  assert at_index(1) == 44
+  assert row() == 412
+  assert written_first(1) == 173014
+  assert made_apart(1) == 674
+  assert made_apart_written() == 342
+  assert arm_writes(true) == 49
+  assert arm_writes(false) == 43
+}

@@ -8,7 +8,7 @@
 
 use super::core_opts;
 use crate::ir::*;
-use crate::order::{Pending, Rest, Stop, Term, Walk};
+use crate::order::{Halt, INTERNAL, Left, Pending, Rest, Slot, Stop, Term, Walk};
 use crate::walk::Role;
 use crate::{LowerOptions, dump_item};
 
@@ -282,8 +282,12 @@ fn what_is_taken_counts_as_put_out() {
 #[test]
 fn dest_takes_a_literal_assigned_that_reads_its_place() {
     let w = "  var w = W { a: i, q: p }\n";
-    stops(&f(&format!("{w}  w = W {{ a: w.q.b, q: p }}\n  w.a")), Stop::Dest);
+    written(&f(&format!("{w}  w = W {{ a: w.q.b, q: p }}\n  w.a")), &["let __t: t.W = t.W {", "w = __t"]);
     written(&f(&format!("{w}  w = W {{ a: j, q: p }}\n  w.a")), &["w = t.W {"]);
+    // H1: a literal as the value is walked, of a block flattened.
+    let block = "  w = ({\n    let t = j\n    W { a: w.q.b, q: P { a: t, b: w.a } }\n  })\n  w.a";
+    written(&f(&format!("{w}{block}")), &["let t: U32 = j", "let __t: t.W = t.W {", "w = __t"]);
+    written(&f(&format!("{w}  w = ({{\n    let t = j\n    W {{ a: t, q: p }}\n  }})\n  w.a")), &["w = t.W { a: t"]);
 }
 
 #[test]
@@ -374,8 +378,7 @@ fn a_value_a_panic_shows_is_not_counted() {
     // Two checks are shown by the `assert`: neither is taken, but the
     // comparison counts both.
     let core = written(&f("  assert xs[i] == xs[j]\n  0"), &["let __t: U32 = xs[i]", "(__t == xs[j])", "panic"]);
-    let shown = &core[core.find("panic").expect("a panic")..];
-    assert!(shown.contains("xs[i]") && shown.contains("xs[j]"), "{core}");
+    assert!(core.contains("; xs[i], xs[j])"), "{core}");
     // C3a1b/b L-2: the shown values take nothing more (one `let __t`, of `xs[i]`).
     assert_eq!(core.matches("let __t").count(), 1, "{core}");
 }
@@ -405,12 +408,8 @@ fn what_follows_a_block_that_leaves_is_dropped() {
 
 #[test]
 fn the_parts_not_yet_walked_stop() {
-    stops(&f("  var ys = xs\n  ys[i] = 1\n  ys[j]"), Stop::Indexed);
     stops(&fk("  if c && bump(inout k) > 0 {\n    return 1\n  }\n  0"), Stop::Logic);
     stops(&fk("  while bump(inout k) < 3 {\n  }\n  0"), Stop::Head);
-    // A literal at a destination to take, by (a'), and a view to take, by (c).
-    stops(&f("  let t = ((mkp(i), xs[j]), mkp(j))\n  t.1.a"), Stop::Descend);
-    stops(&ps("  var ys = xs\n  zs(inout ys.slice(0, j), xs[i]) +% ys[0]"), Stop::View);
 }
 
 /// The rule on summaries made by hand, in a walk of `t.f` of [`XS`]:
@@ -427,7 +426,7 @@ fn rule(put: bool, shown: usize, made: impl FnOnce(&mut Walk<'_>) -> (Vec<Rest>,
     let mut xs = vec![unit.clone(); list.len()];
     let mut pending = Pending::default();
     for (k, (x, p)) in xs.iter_mut().zip(list).enumerate() {
-        pending.push(x, (Role::Read, k >= shown, false), p, &w.seen);
+        pending.push(Left::One(Slot::Expr(x)), (Role::Read, k >= shown), p, &w.seen);
     }
     let at = w.mark();
     w.out.extend(put.then_some(Stmt { span: unit.span, kind: StmtKind::Break }));
@@ -478,4 +477,281 @@ fn values_a_panic_shows_meet_no_count_but_what_acts() {
     assert_eq!(rule(false, 2, |_| (vec![eff(), eff()], eff())), vec![]);
     // …but (a) is of them: by the closure, before one counted and taken.
     assert_eq!(rule(false, 1, |_| (vec![eff(), eff()], eff())), vec![(1, Term::Count), (0, Term::Acts)]);
+}
+
+#[test]
+fn a_step_checked_is_a_node_of_effects() {
+    // C3a2: the check of `ys[…]` after that of its index (E1, (c)).
+    let ys = "  var ys = xs\n";
+    written(&f(&format!("{ys}  ys[xs[i]] = 1\n  ys[0]")), &["let __t: U32 = xs[i]", "ys[__t] = 1:U32"]);
+    // An index known in range: the step is no node of effects.
+    let core = written(&f(&format!("{ys}  ys[xs[i] % 4] = 1\n  ys[0]")), &["ys[known (xs[i] % 4:U32)] = 1:U32"]);
+    assert!(!core.contains("let __t"), "{core}");
+    // A step `Field` is of its prefix alone.
+    let ps_ = "  var ps = [p, p, p, p]\n";
+    written(&f(&format!("{ps_}  ps[xs[i]].a = 1\n  ps[0].a")), &["let __t: U32 = xs[i]", "ps[__t].0 = 1:U32"]);
+}
+
+const GRID: &str = "fn pl(s: [Span[U32]; 2]) -> U32 {\n  1\n}\nfn plw(inout s: [Span[U32]; 2]) -> U32 {\n  1\n}\n";
+
+#[test]
+fn a_prefix_is_named_before_the_effect_of_its_index() {
+    // S-1274: of `grid[i][1 / z]`, the prefix `grid[i]` (its check) before
+    // `1 / z`, named written through as the place assigned.
+    let body =
+        "pub fn f(g: [[U32; 4]; 4], i: U32, z: U32) -> U32 {\n  var grid = g\n  grid[i][1 / z] = 3\n  grid[0][0]\n}\n";
+    let parts = ["alias inout __r: [U32; 4] = grid[i]", "let __t: U32 = (1:U32 / z)", "__r[__t] = 3:U32"];
+    written(body, &parts);
+}
+
+#[test]
+fn a_prefix_of_an_alias_is_named_as_its_local() {
+    // The place of the `alias` of a planar argument: its prefix named
+    // written through when the local is.
+    let g = "[[[[U32; 4]; 2]; 3]; 2]";
+    let read = format!("{GRID}pub fn f(g: {g}, i: U32, z: U32) -> U32 {{\n  pl(g[i][1 / z])\n}}\n");
+    let parts = [
+        "alias __r: [[[U32; 4]; 2]; 3] = g[i]",
+        "let __t: U32 = (1:U32 / z)",
+        "alias __planar: [[U32; 4]; 2] = __r[__t]",
+    ];
+    written(&read, &parts);
+    let write =
+        format!("{GRID}pub fn f(g0: {g}, i: U32, z: U32) -> U32 {{\n  var g = g0\n  plw(inout g[i][1 / z])\n}}\n");
+    let parts = [
+        "alias inout __r: [[[U32; 4]; 2]; 3] = g[i]",
+        "= (1:U32 / z)",
+        "alias inout __planar: [[U32; 4]; 2] = __r[__t]",
+    ];
+    written(&write, &parts);
+}
+
+#[test]
+fn read_takes_a_value_that_writes_what_its_place_reads() {
+    // (b'): the value writes `k`, the place reads it after (§3.5). Known in
+    // range, the place has no effect, so (c) holds not.
+    let value = "if c {\n    k = 1\n    7\n  } else {\n    8\n  }";
+    for place in ["ys[k % 4]", "ys[k]"] {
+        let body = format!("  var ys = xs\n  var k = i\n  {place} = {value}\n  ys[0]");
+        let to = if place == "ys[k]" { "ys[k] = __t" } else { "ys[known (k % 4:U32)] = __t" };
+        written(&f(&body), &["let __t: U32 = if c", "k = 1:U32", to]);
+    }
+    // On summaries made by hand: of a read, a write seen out of the earlier child.
+    let read = |w: &mut Walk<'_>| {
+        w.reads.push((None, true));
+        Rest { reads: w.reads.len() - 1..w.reads.len(), ..Rest::default() }
+    };
+    assert_eq!(rule(false, 0, |w| (vec![wrote(w)], read(w))), vec![(0, Term::Read)]);
+    assert_eq!(rule(false, 0, |w| (vec![wrote(w)], Rest::default())), vec![]);
+}
+
+const Q: &str = "pub struct Q {\n  p: P,\n  n: U32,\n}\n";
+
+/// `t.f` of `body`, `qs` a local of `[Q; 4]`.
+fn qs(params: &str, body: &str) -> String {
+    format!("{Q}pub fn f(q0: [Q; 4], i: U32, j: U32{params}) -> U32 {{\n  var qs = q0\n{body}\n  qs[0].n\n}}\n")
+}
+
+#[test]
+fn an_assignment_counts_the_elements_made_apart_of_its_value() {
+    // The (c) of an assignment: `mkp(a)`, made apart, and the check of
+    // `qs[i]`; it is taken alone, and the literal is assigned as it is.
+    let core = written(
+        &qs(", a: U32", "  qs[i] = Q { p: mkp(a), n: 1 }"),
+        &["let __t: t.P = t.mkp(a)", "qs[i] = t.Q { p: __t, n: 1:U32 }"],
+    );
+    assert!(!core.contains("let __t: t.Q"), "{core}");
+    // The place of no effect: nothing taken.
+    let core = written(
+        &qs(", a: U32", "  qs[i % 4] = Q { p: mkp(a), n: 1 }"),
+        &["qs[known (i % 4:U32)] = t.Q { p: t.mkp(a), n: 1:U32 }"],
+    );
+    assert!(!core.contains("let __t"), "{core}");
+}
+
+#[test]
+fn a_place_that_puts_statements_out_takes_a_value_that_writes() {
+    // (w), q2: the value goes before the statements of its place.
+    let body = "  var ys = xs\n  ys[({\n    let z = i\n    z\n  })] = bump(inout k)\n  ys[0]";
+    written(&fk(body), &["let __t: U32 = t.bump(inout k)", "let z: U32 = i", "ys[z] = __t"]);
+}
+
+#[test]
+fn a_form_at_the_value_reads_what_its_arms_read() {
+    // The reads of a form at the root of the value, counted at its head:
+    // its arm reads `a` before the place writes it.
+    let body =
+        "  var ys = xs\n  var a: U32 = 1\n  ys[({\n    a = 5\n    0\n  })] = if c { a } else { 0 }\n  ys[0] +% a";
+    written(&f(body), &["let __t: U32 = if c {\n    a\n", "a = 5:U32", "ys[0:U32] = __t"]);
+}
+
+#[test]
+fn a_literal_at_a_destination_takes_its_elements_alone() {
+    // q1: its elements taken, the literal as it is, a nested one too: no
+    // temporary of an aggregate.
+    let core = written(
+        &f("  let t = (P { a: xs[i], b: 1 }, xs[j])\n  t.1"),
+        &["let __t: U32 = xs[i]", "let t: (t.P, U32) = (t.P { a: __t, b: 1:U32 }, xs[j])"],
+    );
+    assert_eq!(core.matches("let __t").count(), 1, "{core}");
+    let core = written(
+        &f("  let w = W { a: xs[i], q: P { a: xs[j], b: 1 } }\n  w.a"),
+        &["let __t: U32 = xs[i]", "let w: t.W = t.W { a: __t, q: t.P { a: xs[j], b: 1:U32 } }"],
+    );
+    assert_eq!(core.matches("let __t").count(), 1, "{core}");
+    // Nested, by (a') and the closure (memo 2.3).
+    let parts =
+        ["let __t: t.P = t.mkp(i)", "let __t: U32 = xs[j]", "let t: ((t.P, U32), t.P) = ((__t, __t), t.mkp(j))"];
+    written(&f("  let t = ((mkp(i), xs[j]), mkp(j))\n  t.1.a"), &parts);
+    // A literal at an argument: to a `let`, whole (q3).
+    let parts = ["let __t: t.P = t.P { a: xs[i], b: j }", "let __t: U32 = t.bump(inout k)", "t.first(__t, __t)"];
+    written(&fk("  first(P { a: xs[i], b: j }, bump(inout k))"), &parts);
+}
+
+#[test]
+fn dest_takes_a_literal_whose_part_reads_its_place() {
+    // (DST), the `g1` of review B-M2: the part named `qs[j].p` reads the
+    // place assigned still, so the literal goes to a `let` whole.
+    let parts =
+        ["alias __r: t.P = qs[j].0", "let __t: U32 = t.one(i)", "let __t: t.Q = t.Q { p: __r, n: __t }", "qs[i] = __t"];
+    written(&qs("", "  qs[i] = Q { p: qs[j].p, n: one(i) }"), &parts);
+    // Of a part that reads no more what it read once taken, or of no read of it: assigned as it is.
+    let core = written(
+        &qs("", "  qs[i] = Q { p: mkp(qs[j].n), n: 1 }"),
+        &["let __t: U32 = qs[j].1", "let __t: t.P = t.mkp(__t)", "qs[i] = t.Q { p: __t, n: 1:U32 }"],
+    );
+    assert!(!core.contains("let __t: t.Q"), "{core}");
+    written(
+        &qs(", p: P", "  qs[i] = Q { p: p, n: one(i) }"),
+        &["let __t: U32 = t.one(i)", "qs[i] = t.Q { p: p, n: __t }"],
+    );
+}
+
+#[test]
+fn a_view_taken_is_held() {
+    // q4: an `inout` of no place, of a type of views, to a `let` that views
+    // `ys`, once: the later child that writes `n` takes it no more.
+    let zz = "fn zz(inout s: Span[U32], a: U32, b: U32) -> U32 {\n  b\n}\n";
+    let body = "  var ys = xs\n  var k = i\n  var n = j\n  zz(inout ys.slice(0, n), bump(inout k), bump(inout n))";
+    let core = written(
+        &format!("{zz}{}", f(body)),
+        &[
+            "let __t: Span[U32] = slice(span(ys), 0:U32, n)",
+            "t.bump(inout k)",
+            "t.bump(inout n)",
+            "t.zz(inout __t, __t, __t)",
+        ],
+    );
+    assert_eq!(core.matches("Span[U32] =").count(), 1, "{core}");
+    // Taken by (c), its check before that of `xs[i]`.
+    let parts = ["let __t: Span[U32] = slice(span(ys), 0:U32, j)", "let __t: U32 = xs[i]", "t.zs(inout __t, __t)"];
+    written(&ps("  var ys = xs\n  zs(inout ys.slice(0, j), xs[i]) +% ys[0]"), &parts);
+}
+
+/// `t.f` of `body` after [`HEAD`], its Core before the normalization, and
+/// the definition of `t.f` changed by `change`: why the new one gives none.
+fn halts(body: &str, change: impl FnOnce(&mut FnDef)) -> Halt {
+    let src = format!("{HEAD}{body}");
+    let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+    m.writes = crate::writes::module(&m);
+    let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    let mut def = m.fns[g].clone();
+    change(&mut def);
+    crate::order::normalize(&m, &def).expect_err("no body")
+}
+
+/// Whether `h` is an internal error of `what`.
+fn internal(h: &Halt, what: &str) -> bool {
+    matches!(h, Halt::Internal(_, s) if s.starts_with(INTERNAL) && s.ends_with(what))
+}
+
+/// The three Cores the walk cannot hold, made by hand (memo 3.4).
+#[test]
+fn what_the_walk_cannot_hold_is_an_internal_error() {
+    // A prefix of a place of no type: `grid` made a `U32`.
+    let body =
+        "pub fn f(g: [[U32; 4]; 4], i: U32, z: U32) -> U32 {\n  var grid = g\n  grid[i][1 / z] = 3\n  grid[0][0]\n}\n";
+    let h = halts(body, |def| {
+        let l = def.locals.iter_mut().find(|l| l.name == "grid").expect("grid");
+        l.ty = Types::U32;
+    });
+    assert!(internal(&h, "a prefix of a place of no type named"), "{h:?}");
+    // An `inout` of no place: `put(inout (n +% 1), bump(inout n))`, taken by (b).
+    let h = halts(&f("  var k: U32 = 0\n  var n = i\n  put(inout k, bump(inout n)) +% (n +% 1)"), |def| {
+        let Some(ExprKind::Binary { lhs, rhs, .. }) =
+            def.body.as_mut().and_then(|b| b.value.as_mut()).map(|v| &mut v.kind)
+        else {
+            panic!("a binary: {:?}", def.body)
+        };
+        let ExprKind::Call { args, .. } = &mut lhs.kind else { panic!("a call: {lhs:?}") };
+        args[0].expr = (**rhs).clone();
+    });
+    assert!(internal(&h, "an `inout` of no place nor view taken"), "{h:?}");
+    // A block not flattened at a child: of a node walked alone, as `Walk::expr` flattens first.
+    let src = format!("{HEAD}{}", f("  0"));
+    let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+    let mut w = Walk::new(&m, m.fns.iter().find(|f| f.name == "t.f").expect("t.f"));
+    let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
+    let value = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Unit));
+    let mut x = Expr::new(Types::U32, span, ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(value)) }));
+    let h = w.node(&mut x, Role::Read, false, false).err().expect("no node");
+    assert!(internal(&h, "a block not flattened at a child"), "{h:?}");
+}
+
+#[test]
+fn a_child_neither_live_nor_read_meets_no_term() {
+    // The walk of `Walk::before` ends past the last `live` earlier child
+    // where (b) holds of none (C3a1b から (7)): of an earlier child of no
+    // effect, no element made apart and no write, whose reads no statement
+    // put out writes, no term holds, (b') too, whatever the child is.
+    let read = |w: &mut Walk<'_>| {
+        w.reads.push((None, true));
+        w.reads.len() - 1..w.reads.len()
+    };
+    for (put, eff, own, reads) in (0..16).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0, n & 8 > 0)) {
+        let taken = rule(put, 0, |w| {
+            let live = wrote(w);
+            let idle = Rest { reads: read(w), ..Rest::default() };
+            let reads = if reads { read(w) } else { 0..0 };
+            (vec![Rest { eff: true, ..live }, idle], Rest { eff, own, reads, ..Rest::default() })
+        });
+        assert!(taken.iter().all(|t| t.0 != 1), "{put} {eff} {own} {reads}: {taken:?}");
+    }
+    // Of the same child of effects, (c) holds: it is looked at.
+    let taken = rule(false, 0, |w| {
+        let idle = Rest { eff: true, reads: read(w), ..Rest::default() };
+        (vec![wrote(w), idle], Rest { eff: true, ..Rest::default() })
+    });
+    assert_eq!(taken.first(), Some(&(1, Term::Count)), "{taken:?}");
+}
+
+#[test]
+fn parts_moved_up_are_folded_again() {
+    // C3a2/b M-1: the parts of a literal, folded in its own node, are
+    // folded again in the node they move up to: one taken there before
+    // (by a term but (b)) takes its reads from no fold of it, and one left
+    // is found by its root once a child writes it.
+    let src = format!("{HEAD}{}", f("  0"));
+    let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+    let mut w = Walk::new(&m, m.fns.iter().find(|f| f.name == "t.f").expect("t.f"));
+    let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
+    let mut xs = vec![Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit)); 2];
+    let path = |l| Some(crate::paths::Path { root: LocalId(l), steps: Vec::new() });
+    w.reads.extend([(path(1), true), (path(1), true)]);
+    let (mut inner, mut outer) = (Pending::default(), Pending::default());
+    for (k, x) in xs.iter_mut().enumerate() {
+        let rest = Rest { reads: k..k + 1, ..Rest::default() };
+        inner.push(Left::One(Slot::Expr(x)), (Role::Read, true), rest, &w.seen);
+    }
+    // Folded in the literal: a child writes `j`, which neither reads.
+    let at = w.mark();
+    w.seen.write(path(2));
+    assert_eq!(w.before(&mut inner, at, &Rest::default(), true), vec![]);
+    outer.push(Left::Parts(inner), (Role::Read, true), Rest::default(), &w.seen);
+    let at = w.mark();
+    w.settle(&mut outer, &[(0, Term::Count)], at).expect("taken");
+    // A child writes `i`, which the part left reads.
+    let at = w.mark();
+    w.seen.write(path(1));
+    assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(0, Term::Reads)]);
 }

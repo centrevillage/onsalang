@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 C3a2 (B-M2 of the review of the design of C3): a literal assigned to a place with an index reads that place (by an element taken to a name, or one the index
+// changes), so it is made apart before it is stored. Derived from §3.5: the value before the place, the place after.
+
+pub struct A {
+  x: U32,
+  y: U32,
+}
+pub struct W1 {
+  a: A,
+  n: U32,
+}
+pub struct W {
+  arr: [W1; 3],
+}
+fn f(d: U32) -> U32 {
+  d + 1
+}
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+fn g1(inout w: W, i: U32, j: U32) {
+  w.arr[i] = W1 { a: w.arr[j].a, n: f(i) }
+}
+fn g2(inout w: W, j0: U32) {
+  var j = j0
+  w.arr[next(inout j) % 3] = W1 { a: w.arr[j % 3].a, n: 1 }
+}
+fn mk() -> W {
+  W { arr: [W1 { a: A { x: 1, y: 2 }, n: 3 }, W1 { a: A { x: 4, y: 5 }, n: 6 }, W1 { a: A { x: 7, y: 8 }, n: 9 }] }
+}
+
+test "a literal assigned reads its place" {
+  var w = mk()
+  g1(inout w, 0, 2)
+  assert w.arr[0].a.x == 7 && w.arr[0].a.y == 8 && w.arr[0].n == 1
+  var v = mk()
+  g1(inout v, 1, 1)
+  assert v.arr[1].a.x == 4 && v.arr[1].n == 2
+  var u = mk()
+  g2(inout u, 0)
+  assert u.arr[1].a.x == 1 && u.arr[1].a.y == 2 && u.arr[1].n == 1 && u.arr[0].a.x == 1
+}

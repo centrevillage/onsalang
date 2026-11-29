@@ -341,7 +341,10 @@ fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailur
                     module.fns[i].locals.extend(locals);
                     continue;
                 }
-                Some(Err(stop)) => module.next_stops.push((FnId(i as u32), stop)),
+                Some(Err(crate::order::Halt::Stop(stop))) => module.next_stops.push((FnId(i as u32), stop)),
+                Some(Err(crate::order::Halt::Internal(span, message))) => {
+                    return Err(LowerFailure::Internal { span, message });
+                }
                 None => {}
             }
             let parts = crate::ir::Parts { tys: &module.tys, types: &module.types };

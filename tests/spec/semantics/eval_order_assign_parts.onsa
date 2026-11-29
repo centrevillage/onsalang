@@ -1,0 +1,62 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+
+// W8-03 C3a2 (M1 and M2 of the break side): a literal assigned to a place with an index, its parts taken one by one: an element made apart (a call of an aggregate)
+// before the check of an index of no known range, and the elements of nested literals that read and write in order. Derived from §3.5: the value before the place,
+// the place after, the elements and the operands from left to right, of a place its prefix before its index.
+
+pub struct In {
+  v: [U32; 3],
+  n: U32,
+}
+pub struct Gr {
+  rows: [[U32; 3]; 3],
+  k: U32,
+}
+
+fn mkrow(d: U32) -> [U32; 3] {
+  [d, d + 5, d + 7]
+}
+
+fn mki(d: U32) -> In {
+  In { v: [d, d + 1, d + 2], n: d + 3 }
+}
+
+fn nx(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn setk(inout k: U32, d: U32) -> U32 {
+  k = d
+  d % 3
+}
+
+fn setn(inout n: U32, d: U32) -> U32 {
+  n = d
+  d % 3
+}
+
+// the element made apart and the check of `ts[n]`
+fn made_apart_at(n: U32) -> U32 {
+  var ts = [In { v: [10, 11, 12], n: 13 }, In { v: [14, 15, 16], n: 17 }, In { v: [18, 19, 20], n: 21 }]
+  ts[n] = In { v: mkrow(5), n: 5 }
+  ts[n].v[0] * 1000 + ts[n].v[1] * 100 + ts[n].v[2] * 10 + ts[n].n
+}
+
+// the elements of the nested literals: `k` is 5, then 6 by the first; `g.rows[0][1]` is written by the last
+fn nested_parts(j: U32) -> U32 {
+  var k: U32 = 0
+  var g = Gr { rows: [[1, 2, 3], [4, 5, 6], [7, 8, 9]], k: 2 }
+  var ps: [In; 3] = [mki(1), mki(5), mki(9)]
+  k = ps[nx(inout k)].v[setk(inout k, 3)]
+  ps = [In { n: (g.rows[1][2] +% g.rows[1][2]), v: ps[nx(inout k)].v }, In { v: g.rows[j + 1], n: (g.rows[1][2] *% 3 +% k) }, In { n: setn(inout g.rows[0][j % 3], 5), v: [3, g.k, g.k] }]
+  ps[0].n + ps[0].v[2] * 100 + ps[1].v[0] * 1000 + ps[1].n * 10000 + ps[2].n * 1000000 + ps[2].v[1] * 10000000 + g.rows[0][1] * 100000000
+}
+
+test "the parts of a literal assigned" {
+  assert made_apart_at(1) == 6125
+  assert nested_parts(1) == 522247312
+}

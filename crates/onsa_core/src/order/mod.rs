@@ -12,38 +12,33 @@
 //! out (R1, `tree.rs`): a block is flattened, and a form of statements or a
 //! node that writes at a position of a tree goes to a `let __t` before.
 //!
-//! It does not yet walk a place with an index or take a literal at a
-//! destination, a view or a literal assigned that reads its place (C3a2),
-//! nor put out statements in the right operand of a `Logic` or the
-//! condition of a `while` (C3b): where one of those is needed, it stops on
-//! the function ([`Stop`]), which `lower::finish` normalizes as by default.
+//! A place is walked step by step (`place.rs`), and an assignment as the
+//! node of its value and its place. It does not yet put out statements in
+//! the right operand of a `Logic` or the condition of a `while` (C3b):
+//! where one of those is needed, it stops on the function ([`Stop`]), which
+//! `lower::finish` normalizes as by default. A Core it cannot hold is an
+//! internal error ([`Halt::Internal`], memo 3.4).
 
 mod node;
+mod place;
 mod take;
 mod tree;
 
 use crate::alias::{self, Table};
 use crate::effects::{self, Own};
-use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, Module, Place, Stmt, StmtKind};
-use crate::paths::{self, Path};
-use crate::walk::{Of, Role, Shape, shape, stand, stmt_children, stmt_children_mut};
+use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, Place, Stmt, StmtKind};
+use crate::paths::Path;
+use crate::walk::{Of, Role, stand, stmt_children, stmt_children_mut};
 use crate::writes::{Seen, known};
 pub(crate) use node::{Head, Mark, Rest};
-pub(crate) use take::Pending;
+use onsa_diag::Span;
+pub(crate) use take::{Left, Pending, Slot};
 
 /// Why the normalization stops on a function it does not yet rewrite (C3;
 /// the list goes when it is empty for good, C3b).
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
-    /// The place of an assignment or of an `Alias` has a step `Index` (C3a2).
-    Indexed,
-    /// A literal at a destination is to be taken: by its elements (C3a2).
-    Descend,
-    /// An `inout` argument of no place (a view) is to be taken (C3a2).
-    View,
-    /// A literal assigned where it is made reads its place, (DST) (C3a2).
-    Dest,
     /// The right operand of a `Logic` puts statements out (C3b, R4).
     Logic,
     /// The condition of a `while` puts statements out (C3b).
@@ -62,6 +57,8 @@ pub(crate) enum Term {
     Apart,
     /// (b): it reads a place the child's statements write, seen out of them.
     Reads,
+    /// (b'): it wrote a place, seen out of it, that the child reads still.
+    Read,
     /// (c): its effects are left, and so are the child's, both counted;
     /// of E1, the child is the node itself, of effects.
     Count,
@@ -83,7 +80,7 @@ pub(crate) struct Walk<'a> {
     /// The places read by what is left of the trees walked, a range of
     /// each ([`Rest::reads`]); `None` of one not known (`writes::known`).
     /// False of a read let go in the range of a child taken (`take.rs`).
-    reads: Vec<(Option<Path>, bool)>,
+    pub(crate) reads: Vec<(Option<Path>, bool)>,
     /// The locals of `f` seen where the walk is, and those that became so,
     /// undone when a block ends (V-04): of a local seen, a `Let` writes it.
     visible: Vec<bool>,
@@ -95,10 +92,29 @@ pub(crate) struct Walk<'a> {
     dead: bool,
 }
 
-type R<T> = Result<T, Stop>;
+/// Why the normalization gives no body of a function.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Halt {
+    Stop(Stop),
+    /// A Core it cannot hold, at a span: a place of no type to name, an
+    /// `inout` of no place nor view to take, a block not flattened at a
+    /// child (memo 3.4). Its message begins with [`INTERNAL`].
+    Internal(Span, String),
+}
+
+/// The first words of the message of [`Halt::Internal`].
+pub const INTERNAL: &str = "the normal form of the order: ";
+
+type R<T> = Result<T, Halt>;
+
+/// [`Halt::Internal`] at `at`, of `what`.
+fn internal<T>(at: Span, what: &str) -> R<T> {
+    Err(Halt::Internal(at, format!("{INTERNAL}{what}")))
+}
 
 /// `f` of `m` in the normal form of the order: its body and the locals it
-/// adds, or where it stops. `f` is left as it is.
+/// adds, or why there are none. `f` is left as it is.
 #[doc(hidden)]
 pub fn normalize(m: &Module, f: &FnDef) -> R<(Option<Block>, Vec<Local>)> {
     let (mut w, mut body) = (Walk::new(m, f), f.body.clone());
@@ -125,7 +141,7 @@ impl<'a> Walk<'a> {
         self.stmts(std::mem::take(&mut b.stmts))?;
         if let Some(v) = b.value.as_deref_mut().filter(|_| !self.dead) {
             let m = self.mark();
-            let rest = self.expr(v, role, dest, false, false)?;
+            let rest = self.expr(v, role, dest, false, false)?.0;
             self.done(&rest, m);
         }
         if self.dead {
@@ -150,34 +166,43 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    /// Statement `s`, after the statements it puts out; of an assignment,
-    /// (DST). A block of `()` evaluated for its effects leaves nothing.
+    /// Statement `s`, after the statements it puts out. Of an assignment,
+    /// the node of its value and its place (memo 2.4), (DST), and what it
+    /// writes, of its place before its prefixes are named. A block of `()`
+    /// evaluated for its effects leaves nothing.
     fn stmt(&mut self, mut s: Stmt) -> R<()> {
-        if let StmtKind::Assign(p, _) | StmtKind::Alias(_, p) = &s.kind
-            && p.indexed()
-        {
-            return Err(Stop::Indexed);
-        }
         let (m, block) = (self.mark(), matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Block(_))));
-        let mut stands = Vec::new();
-        stmt_children(&s, &mut |c| stands.push(stand(Of::Stmt(&s), &c, false, &self.m.tys)));
-        let mut kids = Vec::new();
-        stmt_children_mut(&mut s, &mut |c| kids.push(c));
-        let rest = self.kids(kids, &stands, Head::default())?;
-        if let StmtKind::Assign(p, e) = &s.kind
-            && !self.dead
-            && shape(e) == Shape::Literal
-        {
-            let to = Path::of_place(&self.alias, p);
-            if self.reads[rest.reads.clone()].iter().any(|r| r.1 && paths::meets(r.0.as_ref(), Some(&to))) {
-                return Err(Stop::Dest);
+        let (write, to) = match &s.kind {
+            StmtKind::Alias(l, _) => {
+                (self.f.locals.get(l.0 as usize).is_some_and(|l| l.kind == LocalKind::Alias { write: true }), None)
             }
-        }
+            StmtKind::Assign(p, _) => (true, Some(Path::of_place(&self.alias, p))),
+            _ => (true, None),
+        };
+        let assign = matches!(&s.kind, StmtKind::Assign(p, _) if p.indexed());
+        let (mut stands, head) = (Vec::new(), Head { write, assign, ..Head::at(s.span) });
+        stmt_children(&s, &mut |c| stands.push(stand(Of::Stmt(&s), &c, false, &self.m.tys)));
+        let (mut kids, mut pending) = (Vec::new(), Pending::default());
+        stmt_children_mut(&mut s, &mut |c| kids.push(c));
+        let rest = self.kids(kids, &stands, head, &mut pending)?;
+        // (DST): of a literal assigned, as it is walked, a part left reads its place (V-13).
+        let to = to.map(Some);
+        let whole = pending.literal && !self.dead && pending.parts().any(|r| self.meets(r, to.iter()));
         let unit = block && matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Lit(Lit::Unit)));
         if self.dead || unit {
             self.reads.truncate(m.reads);
-        } else {
-            self.put(s, &rest, m);
+            return Ok(());
+        }
+        if let StmtKind::Assign(_, e) = &mut s.kind
+            && whole
+        {
+            let t = self.hold(e);
+            self.put(t, &Rest::default(), m);
+        }
+        self.put(s, &rest, m);
+        if let Some(Some(to)) = to {
+            let to = self.known(to);
+            self.seen.write(to);
         }
         Ok(())
     }
@@ -206,7 +231,7 @@ impl<'a> Walk<'a> {
             // Of a local seen, a `Let` writes it (a second definition, V-04);
             // a local made is declared by its one `Let`, and never written.
             StmtKind::Let(l, _) if (l.0 as usize) < self.visible.len() => self.write(&Place::Local(*l)),
-            StmtKind::Assign(p, _) => self.write(p),
+            // An assignment writes its place as it was ([`Walk::stmt`]).
             _ => {}
         }
         self.dead |= matches!(s.kind, StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue);
