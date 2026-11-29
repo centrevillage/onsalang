@@ -164,22 +164,26 @@ STEPS = [
     # conformance, the sanitizers, x86_64 under Rosetta, the public headers in C11, C99 and C++11.
     # A `-strict` item keeps the warnings its pair switches off for a known cause (the `off` of
     # the row in `onsa_tests::c::ITEMS`; none since W2-09): the list holds the strict one, the
-    # pair always runs.
+    # pair always runs. A work check runs Clang alone; the sweeps run the others, the vectors of C
+    # and the CST (199th session: in 972 work checks the four toolchains failed together, 4 times,
+    # and the headers, the vectors of C and the CST never; a third of the work check's time).
     Step("c-clang", (*C_CHECK, "c-clang"), pendable=True, slow=True),
-    Step("c-gcc", (*C_CHECK, "c-gcc"), pendable=True, slow=True),
-    Step("c-sanitize", (*C_CHECK, "c-sanitize"), pendable=True, slow=True),
-    Step("c-x86", (*C_CHECK, "c-x86"), pendable=True, slow=True),
-    Step("c-header", (*C_CHECK, "c-header"), pendable=True, slow=True),
-    Step("c-header-strict", (*C_CHECK, "c-header-strict"), pendable=True, slow=True),
+    Step("c-gcc", (*C_CHECK, "c-gcc"), pendable=True, slow=True, sweep=True, not_in_work=True),
+    Step("c-sanitize", (*C_CHECK, "c-sanitize"), pendable=True, slow=True, sweep=True, not_in_work=True),
+    Step("c-x86", (*C_CHECK, "c-x86"), pendable=True, slow=True, sweep=True, not_in_work=True),
+    Step("c-header", (*C_CHECK, "c-header"), pendable=True, slow=True, sweep=True, not_in_work=True),
+    Step("c-header-strict", (*C_CHECK, "c-header-strict"), pendable=True, slow=True, sweep=True, not_in_work=True),
     # The generated C against the vectors (W2-02), with every toolchain of the C checks:
     # one case per operation and toolchain, `vectors-c/<op>[<toolchain>]`.
-    Step("vectors-c", (*VECTORS, "c"), pendable=True, by_case_only=True, counts_rows=True, slow=True),
+    Step("vectors-c", (*VECTORS, "c"), pendable=True, by_case_only=True, counts_rows=True, slow=True, sweep=True,
+         not_in_work=True),
     # The properties of `onsa fmt` on perturbed case sources (Q-03, W1-07): the
     # same program, idempotence, the comments on the line of their element
     # (R-70), the normal form.
     Step("fmt-props", (*PY, str(TOOLS / "fmt_props.py")), slow=True, narrows=FMT_TOOLS),
     # The CST gives the source back byte for byte (R-86, W3-01).
-    Step("fmt-cst", (*PY, str(TOOLS / "fmt_props.py"), "--property", "cst"), slow=True, narrows=FMT_TOOLS),
+    Step("fmt-cst", (*PY, str(TOOLS / "fmt_props.py"), "--property", "cst"), slow=True, narrows=FMT_TOOLS,
+         not_in_work=True),
 ]
 
 

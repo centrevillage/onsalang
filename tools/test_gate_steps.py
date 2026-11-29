@@ -52,7 +52,9 @@ class RealSteps(unittest.TestCase):
         self.assertEqual([s.name for s in gate_steps.STEPS if s.slow], slow)
         # the deep fuzzing runs only at a stage end (W3-03)
         self.assertEqual([s.name for s in gate_steps.STEPS if s.stage_end_only], ["fuzz-deep"])
-        self.assertEqual([s.name for s in gate_steps.STEPS if s.not_in_work], ["heavy"])
+        # a work check runs Clang alone of the C checks (199th session)
+        self.assertEqual([s.name for s in gate_steps.STEPS if s.not_in_work],
+                         ["heavy"] + [c for c in self.c_items() if c != "c-clang"] + ["vectors-c", "fmt-cst"])
         # the only items that may be listed: the fix loop (S-475, by case only), the test vectors against the
         # interpreter and the C (W2-02, by case only), the keywords (W3-02, by case only) and the C checks (W1-06)
         self.assertEqual(gate_steps.pendable(),
@@ -95,6 +97,7 @@ class RealSteps(unittest.TestCase):
         sweep = [s.name for s in steps if gate._in_form(s, gate.Form(sweep=(0, 2)), None)]
         self.assertEqual(sweep[0], "save-base")
         self.assertEqual(sorted(sweep), sorted(["save-base", "heavy", "gate-selftest", "fuzz", "fmt-props", "fmt-cst"]
+                                               + [c for c in self.c_items() if c != "c-clang"] + ["vectors-c"]
                                                + gate_steps.static_names()))  # fmt: skip
         for form in (gate.Form(), gate.Form(works=("W3-07",)), gate.Form(stage_end="W3"), gate.Form(quick=True)):
             self.assertEqual([s.name for s in steps if not gate._in_form(s, form, None)], ["save-base"])
