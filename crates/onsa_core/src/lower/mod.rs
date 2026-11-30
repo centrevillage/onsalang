@@ -134,6 +134,9 @@ pub enum LowerFailure {
     /// An internal error (S-67): the command stops. `span` is the source
     /// lowering was at.
     Internal { span: Span, message: String },
+    /// An internal error of the new normalization of the order (W8-03 C3,
+    /// `order::Halt`), told apart from the others by the nets.
+    Order { span: Span, message: String },
     /// The verifier rejected the Core lowering made (R-82): an internal
     /// error, with the item's Core (`dump_item`) for the bug report.
     Verify { error: crate::VerifyError, item_core: String },
@@ -315,7 +318,7 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
 
 /// The passes after the items are lowered, in their one order, and the
 /// verifier last: it reads what they make (`hoisted`, V-18; `moves`, V-20).
-fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailure> {
+pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailure> {
     // No type is made after lowering: what reads the module reads the facts.
     module.fill_all_facts();
     // The comparisons the types decide and the assignments of a place to
@@ -332,23 +335,15 @@ fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, LowerFailur
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
         for i in 0..module.fns.len() {
-            let f = &module.fns[i];
-            // A function the new normalization stops on is normalized as by
-            // default, and kept to be verified as lowered (until C3b).
-            match f.body.as_ref().filter(|_| next).map(|_| crate::order::normalize(&module, f)) {
-                Some(Ok((body, locals))) => {
-                    module.fns[i].body = body;
-                    module.fns[i].locals.extend(locals);
-                    continue;
-                }
-                Some(Err(crate::order::Halt::Stop(stop))) => module.next_stops.push((FnId(i as u32), stop)),
-                Some(Err(crate::order::Halt::Internal(span, message))) => {
-                    return Err(LowerFailure::Internal { span, message });
-                }
-                None => {}
+            if !next {
+                let parts = crate::ir::Parts { tys: &module.tys, types: &module.types };
+                crate::normalize::normalize(parts, &module.writes, &mut module.fns[i]);
+            } else if module.fns[i].body.is_some() {
+                let (body, locals) = crate::order::normalize(&module, &module.fns[i])
+                    .map_err(|h| LowerFailure::Order { span: h.at, message: h.to_string() })?;
+                module.fns[i].body = body;
+                module.fns[i].locals.extend(locals);
             }
-            let parts = crate::ir::Parts { tys: &module.tys, types: &module.types };
-            crate::normalize::normalize(parts, &module.writes, &mut module.fns[i]);
         }
     }
     // After the fold, which may drop a loop that never runs with its `let`s.

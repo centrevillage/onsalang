@@ -23,7 +23,12 @@ impl Walk<'_> {
         let mut kids = Vec::new();
         place_children_mut(p, role, &mut |c| kids.push(c));
         let head = super::Head { own, write, ..super::Head::at(at) };
-        Ok(self.kids(kids, &stands, head, &mut Pending::default())?.rest)
+        let kids = self.kids(kids, &stands, head, &mut Pending::default())?;
+        // Never reached (`cond::Opened`): a place has no condition.
+        if kids.opened.is_some() {
+            return internal(at, "a condition in a place");
+        }
+        Ok(kids.rest)
     }
 
     /// The statement that names the prefix `b` of a step by a new `__r`,

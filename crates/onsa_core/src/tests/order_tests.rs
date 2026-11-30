@@ -1,14 +1,13 @@
 //! W8-03 C3a1a and C3a1b: the new normalization (`order/`), its rule and
 //! how it takes an earlier child. A function `t.f` of a source after
 //! [`HEAD`] is lowered with it (`LowerOptions::next_normalize`): written,
-//! its Core verified in the normal form by the lowering, or stopped on
-//! (`Module::next_stops`) where it needs what C3a2 and C3b do. The terms
+//! its Core verified in the normal form by the lowering. The terms
 //! that no source reaches (the closure, (w), a value a panic shows) are
 //! tried on the rule itself, of summaries made by hand.
 
 use super::core_opts;
 use crate::ir::*;
-use crate::order::{Halt, INTERNAL, Left, Pending, Rest, Slot, Stop, Term, Walk};
+use crate::order::{Halt, Left, Pending, Rest, Slot, Term, Walk};
 use crate::walk::Role;
 use crate::{LowerOptions, dump_item};
 
@@ -54,15 +53,11 @@ fn zs(inout s: Span[U32], v: U32) -> U32 {
 
 /// The function `t.f` of `body` after [`HEAD`], lowered with the new
 /// normalization: its Core without the numbers of the locals (`__t@4` is
-/// `__t`), or where it stopped.
-fn next(body: &str) -> Result<String, Stop> {
+/// `__t`).
+fn next(body: &str) -> String {
     let src = format!("{HEAD}{body}");
     let m = core_opts(&src, LowerOptions { next_normalize: true, ..Default::default() });
-    let g = m.fns.iter().position(|f| f.name == "t.f").expect("a function `t.f`");
-    match m.next_stops.iter().find(|s| s.0.0 as usize == g) {
-        Some(&(_, stop)) => Err(stop),
-        None => Ok(plain(&dump_item(&m, "t.f"))),
-    }
+    plain(&dump_item(&m, "t.f"))
 }
 
 /// `text` without the numbers of the locals.
@@ -79,14 +74,9 @@ fn plain(text: &str) -> String {
     out
 }
 
-/// `body` stops by `stop`.
-fn stops(body: &str, stop: Stop) {
-    assert_eq!(next(body).err(), Some(stop), "{body}");
-}
-
 /// `body` is written, its Core holding each of `parts` in order.
 fn written(body: &str, parts: &[&str]) -> String {
-    let core = next(body).unwrap_or_else(|s| panic!("{body}: stopped, {s:?}"));
+    let core = next(body);
     let mut at = 0;
     for p in parts {
         let found = core[at..].find(p).unwrap_or_else(|| panic!("`{p}` not after {at} in:\n{core}"));
@@ -406,11 +396,6 @@ fn what_follows_a_block_that_leaves_is_dropped() {
     assert!(!text.contains("let y") && !text.contains("k = y"), "{text}");
 }
 
-#[test]
-fn the_parts_not_yet_walked_stop() {
-    stops(&fk("  while bump(inout k) < 3 {\n  }\n  0"), Stop::Head);
-}
-
 /// The rule on summaries made by hand, in a walk of `t.f` of [`XS`]:
 /// `made` writes what it will in `Walk::seen` and makes the earlier
 /// children, of which the first `shown` are values a panic shows, and the
@@ -661,7 +646,26 @@ fn halts(body: &str, change: impl FnOnce(&mut FnDef)) -> Halt {
 
 /// Whether `h` is an internal error of `what`.
 fn internal(h: &Halt, what: &str) -> bool {
-    matches!(h, Halt::Internal(_, s) if s.starts_with(INTERNAL) && s.ends_with(what))
+    h.what == what
+}
+
+/// A body whose `put(inout k, …)` [`no_place`] makes of no place.
+const NO_PLACE: &str = "pub fn f(xs: [U32; 4], i: U32, j: U32, c: Bool, p: P) -> U32 {
+  var k: U32 = 0
+  var n = i
+  put(inout k, bump(inout n)) +% (n +% 1)
+}
+";
+
+/// `put(inout (n +% 1), bump(inout n))` of [`NO_PLACE`], an `inout` of no
+/// place, which (b) takes.
+fn no_place(def: &mut FnDef) {
+    let Some(ExprKind::Binary { lhs, rhs, .. }) = def.body.as_mut().and_then(|b| b.value.as_mut()).map(|v| &mut v.kind)
+    else {
+        panic!("a binary: {:?}", def.body)
+    };
+    let ExprKind::Call { args, .. } = &mut lhs.kind else { panic!("a call: {lhs:?}") };
+    args[0].expr = (**rhs).clone();
 }
 
 /// The three Cores the walk cannot hold, made by hand (memo 3.4).
@@ -676,15 +680,7 @@ fn what_the_walk_cannot_hold_is_an_internal_error() {
     });
     assert!(internal(&h, "a prefix of a place of no type named"), "{h:?}");
     // An `inout` of no place: `put(inout (n +% 1), bump(inout n))`, taken by (b).
-    let h = halts(&f("  var k: U32 = 0\n  var n = i\n  put(inout k, bump(inout n)) +% (n +% 1)"), |def| {
-        let Some(ExprKind::Binary { lhs, rhs, .. }) =
-            def.body.as_mut().and_then(|b| b.value.as_mut()).map(|v| &mut v.kind)
-        else {
-            panic!("a binary: {:?}", def.body)
-        };
-        let ExprKind::Call { args, .. } = &mut lhs.kind else { panic!("a call: {lhs:?}") };
-        args[0].expr = (**rhs).clone();
-    });
+    let h = halts(NO_PLACE, no_place);
     assert!(internal(&h, "an `inout` of no place nor view taken"), "{h:?}");
     // A block not flattened at a child: of a node walked alone, as `Walk::expr` flattens first.
     let src = format!("{HEAD}{}", f("  0"));
@@ -873,4 +869,279 @@ fn the_value_of_an_assignment_reads_what_its_right_operand_reads() {
     // `a` before the index writes it, so the value goes before (r4.onsa).
     let body = "  var bs = [false, false]\n  var a: U32 = 3\n  bs[({\n    a = 9\n    1\n  })] = c && ({\n    let t = a\n    t > 5\n  })\n  if bs[1] { 1 } else { 0 }";
     written(&f(body), &["let __t: Bool = if c {\n    let t: U32 = a", "a = 9:U32", "] = __t"]);
+}
+
+/// `t.f` of [`XS`], `body` in the body of a loop `while n < 3` (its
+/// statements four spaces in), and what of its Core is in that loop.
+fn in_loop(body: &str) -> String {
+    let src = f(&format!("  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {{\n    n = n + 1\n{body}\n  }}\n  k"));
+    let core = next(&src);
+    let at = core.find("    n = (n + 1:U32)\n").unwrap_or_else(|| panic!("no loop in:\n{core}"));
+    core[at..].to_string()
+}
+
+#[test]
+fn a_head_that_puts_statements_out_is_a_while_true() {
+    // `while c { b }` is `while true { head; if !c' { break }; b }`.
+    let core = in_loop("    while bump(inout k) < 3 {\n      k = k +% 1\n    }");
+    let w = "    while true {\n      let __t: U32 = t.bump(inout k)\n      if (!(__t < 3:U32)) {\n        break\n      }\n      k = (k +% 1:U32)\n    }\n  }";
+    assert!(core.contains(w), "{core}");
+    // Of no statement put out, the `while` as it was.
+    let core = in_loop("    while k < 3 {\n      k = k + 1\n    }");
+    assert!(core.contains("    while (k < 3:U32) {\n      k = (k + 1:U32)\n    }") && !core.contains("true"), "{core}");
+    // (c) alone puts statements out of a head (V-10).
+    let core = in_loop("    while xs[i] > 0 && xs[j] > 0 {\n      k = k + 1\n    }");
+    assert!(
+        core.contains("while true {\n      let __t: Bool = (xs[i] > 0:U32)\n      if (!(__t && (xs[j] > 0:U32))) {"),
+        "{core}"
+    );
+}
+
+#[test]
+fn a_jump_in_a_head_is_of_the_loop_around_it() {
+    // In a block flattened and the arm of an `if` there: a flag, set
+    // before the `while true` is left, tried after it.
+    let core = in_loop(
+        "    while ({\n      if c {\n        break\n      }\n      bump(inout k) < 3\n    }) {\n      if c {\n        break\n      }\n    }",
+    );
+    let w = "    let __break: Bool = false\n    while true {\n      if c {\n        __break = true\n        break\n      }\n      let __t: U32 = t.bump(inout k)\n      if (!(__t < 3:U32)) {\n        break\n      }\n      if c {\n        break\n      }\n    }\n    if __break {\n      break\n    }\n  }";
+    // The `break` of the body is of the `while true`: no flag.
+    assert!(core.contains(w), "{core}");
+    // In the arm of a `Logic` made an `if` (R4), a `continue`.
+    let core = in_loop(
+        "    while k < 3 && ({\n      if c {\n        continue\n      }\n      bump(inout k) > 0\n    }) {\n      k = k + 1\n    }",
+    );
+    let parts = [
+        "let __continue: Bool = false\n    while true {\n      let __t: Bool = if (k < 3:U32) {\n        if c {\n          __continue = true\n          break\n        }",
+        "if (!__t) {\n        break\n      }\n      k = (k + 1:U32)\n    }\n    if __continue {\n      continue\n    }\n  }",
+    ];
+    assert!(parts.iter().all(|p| core.contains(p)), "{core}");
+    // A `continue` of the body goes back to the head of the `while true`.
+    let core = in_loop("    while bump(inout k) < 3 {\n      if c {\n        continue\n      }\n    }");
+    assert!(
+        core.contains("        break\n      }\n      if c {\n        continue\n      }\n    }\n  }")
+            && !core.contains("__continue"),
+        "{core}"
+    );
+}
+
+#[test]
+fn a_jump_in_a_head_in_a_head_is_a_flag_of_the_outer_one() {
+    let core = in_loop(
+        "    while ({\n      while ({\n        if c {\n          break\n        }\n        false\n      }) {}\n      false\n    }) {}",
+    );
+    // The inner flag tried in the outer head sets the outer flag.
+    let w = "    let __break: Bool = false\n    while true {\n      let __break: Bool = false\n      while true {\n        if c {\n          __break = true\n          break\n        }\n        if (!false) {\n          break\n        }\n      }\n      if __break {\n        __break = true\n        break\n      }\n      if (!false) {\n        break\n      }\n    }\n    if __break {\n      break\n    }\n  }";
+    assert!(core.contains(w), "{core}");
+    // Two flags, distinct locals.
+    let src = format!(
+        "{HEAD}{}",
+        f(&format!(
+            "  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {{\n    n = n + 1\n{}\n  }}\n  k",
+            "    while ({\n      while ({\n        if c {\n          break\n        }\n        false\n      }) {}\n      false\n    }) {}"
+        ))
+    );
+    let m = core_opts(&src, LowerOptions { next_normalize: true, ..Default::default() });
+    let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+    assert_eq!(g.locals.iter().filter(|l| l.name == "__break").count(), 2, "{:?}", g.locals);
+}
+
+/// Two `break`s and two `continue`s in one head: one flag each, made at
+/// the first and set again at the second.
+#[test]
+fn the_jumps_of_one_head_share_its_flags() {
+    let head = "    while ({\n      if c {\n        break\n      }\n      if j > 0 {\n        break\n      }\n      if i > 0 {\n        continue\n      }\n      if j > 1 {\n        continue\n      }\n      bump(inout k) < 3\n    }) {}";
+    let core = in_loop(head);
+    assert_eq!((core.matches("__break = true").count(), core.matches("__continue = true").count()), (2, 2), "{core}");
+    let lets = ["let __break: Bool = false", "let __continue: Bool = false"];
+    assert!(lets.iter().all(|l| core.matches(l).count() == 1), "{core}");
+    let src = format!(
+        "{HEAD}{}",
+        f(&format!("  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {{\n    n = n + 1\n{head}\n  }}\n  k"))
+    );
+    let m = core_opts(&src, LowerOptions { next_normalize: true, ..Default::default() });
+    let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+    let flags = g.locals.iter().filter(|l| l.name == "__break" || l.name == "__continue").count();
+    assert_eq!(flags, 2, "{:?}", g.locals);
+}
+
+#[test]
+fn a_jump_in_an_end_of_a_for_in_a_head_is_a_flag() {
+    // §7: the ends of a range are out of its body; its body's `break` is its own.
+    let core = in_loop(
+        "    while ({\n      for _ in ({\n        if c {\n          break\n        }\n        0\n      }) ..< 2 {\n        if c {\n          break\n        }\n      }\n      false\n    }) {}",
+    );
+    let w = "    while true {\n      if c {\n        __break = true\n        break\n      }\n      for _ in 0:I32..2:I32 {\n        if c {\n          break\n        }\n      }";
+    assert!(core.contains(w) && core.contains("    if __break {\n      break\n    }\n  }"), "{core}");
+}
+
+/// A head that always leaves, made by hand (sema rejects the source,
+/// E0503): the loop is kept, of the head alone; its body is dropped.
+#[test]
+fn a_head_that_leaves_keeps_the_loop_and_drops_the_body() {
+    let src = format!(
+        "{HEAD}{}",
+        f(
+            "  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {\n    n = n + 1\n    while bump(inout k) < 3 {\n      k = 7\n    }\n  }\n  k"
+        )
+    );
+    for (leave, w) in [
+        ("return", "    while true {\n      t.bump(inout k)\n      return i\n    }\n  }"),
+        (
+            "break",
+            "    let __break: Bool = false\n    while true {\n      t.bump(inout k)\n      __break = true\n      break\n    }\n    if __break {\n      break\n    }\n  }",
+        ),
+    ] {
+        let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+        m.writes = crate::writes::module(&m);
+        let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+        let mut def = m.fns[g].clone();
+        let (param, body) = (def.params[1].local, def.body.as_mut().expect("a body"));
+        let StmtKind::While(_, outer) = &mut body.stmts[2].kind else { panic!("a while: {:?}", body.stmts[2]) };
+        let StmtKind::While(cond, _) = &mut outer.stmts[1].kind else { panic!("a while: {:?}", outer.stmts[1]) };
+        let ExprKind::Cmp { lhs, .. } = &mut cond.kind else { panic!("a comparison: {cond:?}") };
+        // `while ({ bump(inout k); <leave> }) < 3 { k = 7 }`.
+        let (ty, span) = (lhs.ty, lhs.span);
+        let kind = match leave {
+            "return" => StmtKind::Return(Some(Expr::new(Types::U32, span, ExprKind::Local(param)))),
+            _ => StmtKind::Break,
+        };
+        let call = Stmt { span, kind: StmtKind::Expr((**lhs).clone()) };
+        lhs.kind = ExprKind::Block(Block { stmts: vec![call, Stmt { span, kind }], value: None });
+        lhs.ty = ty;
+        let text = normalized(&mut m, g, &def);
+        assert!(text.contains(&format!("    n = (n + 1:U32)\n{w}")), "{text}");
+        assert!(!text.contains("k = 7") && !text.contains("if (!"), "{text}");
+    }
+}
+
+/// The internal error of the walk stops `lower::finish` (`LowerFailure::Order`,
+/// which the driver makes an internal error of the order): the function is
+/// not normalized as by default (C3a2 から (2)).
+#[test]
+fn an_internal_error_of_the_walk_stops_the_lowering() {
+    let src = format!("{HEAD}{NO_PLACE}");
+    let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+    let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    no_place(&mut m.fns[g]);
+    let opts = LowerOptions { next_normalize: true, ..Default::default() };
+    match crate::lower::finish(m, &opts).err() {
+        Some(crate::LowerFailure::Order { message, .. }) => {
+            assert_eq!(message, "the normal form of the order: an `inout` of no place nor view taken")
+        }
+        Some(e) => panic!("{}", super::failure_text(&onsa_diag::SourceMap::default(), &e)),
+        None => panic!("lowered"),
+    }
+}
+
+// ---------------------------------------------------------------- depth (memo 5.2)
+
+/// The source of the three deep forms: the call `bump(inout k)` and the
+/// comparisons a `Logic` and a `while` nest.
+const DEEP: &str = "pub fn f(c: Bool) -> U32 {
+  var k: U32 = 0
+  let b = c && bump(inout k) > 0
+  while bump(inout k) < 3 {
+  }
+  (bump(inout k) +% bump(inout k)) +% (if b { 1 } else { 0 })
+}
+";
+
+/// `t.f` of [`DEEP`] lowered without the normalization, its body one of
+/// the three forms `n` levels deep (memo 5.2): `kind` 0, right-nested
+/// `bump(inout k) +% (…)`, each level taking its left operand out; 1, the
+/// right operand of `c && (c && (… bump(inout k) > 0))`, each an arm; 2,
+/// `while ({ while (…) {}; false }) {}`, each a head that puts statements out.
+fn deep(kind: usize, n: usize) -> (Module, FnDef) {
+    let mut m = core_opts(&format!("{HEAD}{DEEP}"), LowerOptions { skip_normalize: true, ..Default::default() });
+    m.writes = crate::writes::module(&m);
+    let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    let mut def = m.fns[g].clone();
+    let body = def.body.as_mut().expect("a body");
+    let (StmtKind::Let(_, logic), StmtKind::While(..)) = (&body.stmts[1].kind, &body.stmts[2].kind) else {
+        panic!("a let and a while: {body:?}")
+    };
+    let (logic, looped) = (logic.clone(), body.stmts[2].clone());
+    let value = body.value.as_mut().expect("a value");
+    let ExprKind::Binary { lhs: sum, .. } = &value.kind else { panic!("a sum: {value:?}") };
+    let ExprKind::Binary { lhs: call, .. } = &sum.kind else { panic!("a sum of calls: {sum:?}") };
+    let (call, sum) = ((**call).clone(), (**sum).clone());
+    match kind {
+        0 => {
+            let mut e = call.clone();
+            for _ in 0..n {
+                let mut level = sum.clone();
+                let ExprKind::Binary { rhs, .. } = &mut level.kind else { unreachable!() };
+                **rhs = e;
+                e = level;
+            }
+            **value = e;
+        }
+        1 => {
+            let mut e = logic.clone();
+            for _ in 0..n {
+                let mut level = logic.clone();
+                let ExprKind::Logic { rhs, .. } = &mut level.kind else { unreachable!() };
+                **rhs = e;
+                e = level;
+            }
+            body.stmts[1] = Stmt {
+                span: logic.span,
+                kind: StmtKind::Let(
+                    match &body.stmts[1].kind {
+                        StmtKind::Let(l, _) => *l,
+                        _ => unreachable!(),
+                    },
+                    e,
+                ),
+            };
+        }
+        _ => {
+            let mut s = looped.clone();
+            for _ in 0..n {
+                let span = s.span;
+                let no = Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(false)));
+                let head =
+                    Expr::new(Types::BOOL, span, ExprKind::Block(Block { stmts: vec![s], value: Some(Box::new(no)) }));
+                s = Stmt { span, kind: StmtKind::While(head, Block::default()) };
+            }
+            body.stmts[2] = s;
+        }
+    }
+    (m, def)
+}
+
+/// The walk recurses on the structure of the Core, bounded by V-22
+/// (`CORE_DEPTH_LIMIT`, 1400 nodes): each of the three forms of [`deep`]
+/// about 1400 nodes deep is written with a stack of 24 K a node left.
+/// Measured on aarch64-apple-darwin in a debug build (2026-11-30, the lowest
+/// local of `Walk::expr` at 100, 200 and 400 levels): a level of `+%` takes
+/// 11.3 K, of `&&` 11.4 K, of a head (three nodes) 14.3 K; twice the most
+/// of a node.
+#[test]
+fn the_walk_holds_a_core_at_the_limit_of_depth() {
+    let run = || {
+        for (kind, n) in [(0, 1395), (1, 1394), (2, 465)] {
+            let (mut m, def) = deep(kind, n);
+            let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+            m.fns[g] = def.clone();
+            let depth = crate::verify::depth::deepest(&m);
+            assert!((1390..=crate::CORE_DEPTH_LIMIT).contains(&depth), "{kind}: {depth}");
+            let out = onsa_diag::stack::with_stack_left(1400 * (24 << 10), || crate::order::normalize(&m, &def));
+            let (body, _) = out.unwrap_or_else(|h| panic!("{kind}: {h}"));
+            let body = body.expect("a body");
+            // Of the sum, `k`, `b` and each of its `n + 1` calls taken out; of a head, the loop kept.
+            let lets = body.stmts.iter().filter(|s| matches!(s.kind, StmtKind::Let(..))).count();
+            match kind {
+                0 => assert_eq!(lets, n + 3, "{kind}"),
+                1 => assert!(
+                    matches!(&body.stmts[1].kind, StmtKind::Let(_, e) if matches!(e.kind, ExprKind::IfExpr { .. }))
+                ),
+                _ => assert!(
+                    matches!(&body.stmts[2].kind, StmtKind::While(c, _) if matches!(c.kind, ExprKind::Lit(Lit::Bool(true))))
+                ),
+            }
+        }
+    };
+    onsa_diag::stack::spawn("depth", run).expect("a thread").join().expect("joined");
 }

@@ -1,0 +1,361 @@
+// onsa.toml
+// [package]
+// name = "eval_order_while_head_jumps"
+// edition = "2026"
+//
+// [export]
+// prefix = "ewhj_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7"]
+//
+// # W8-03 C3b2 (the jumps in the head of a `while`): a `break` or a `continue` in the condition of a `while` is of the loop
+// # around it (§7), after the writes before it (§3.5), in a block, a `Logic`, a `match`, the source and the end of a `for`, a
+// # head in a head and a `while` in a block. The values are worked out by hand from §3.5 and §7.
+//
+// [[test.host]]
+// name = "c: h1 a continue and a break in the head, each in an if"
+// target = "host"
+// fn = "eval_order_while_head_jumps.h1"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 115171711 },
+// ]
+//
+// [[test.host]]
+// name = "c: h2 a continue and a break in a head in a head in a head"
+// target = "host"
+// fn = "eval_order_while_head_jumps.h2"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1239123123 },
+// ]
+//
+// [[test.host]]
+// name = "c: h4 the writes of a head before its condition"
+// target = "host"
+// fn = "eval_order_while_head_jumps.h4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1828384 },
+// ]
+//
+// [[test.host]]
+// name = "c: h6 a break in the right operand of a Logic and a continue in the end of a for in it"
+// target = "host"
+// fn = "eval_order_while_head_jumps.h6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1226112261 },
+// ]
+//
+// [[test.host]]
+// name = "c: h9 a continue and a break in the arms of a match in the head"
+// target = "host"
+// fn = "eval_order_while_head_jumps.h9"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 15 },
+// ]
+//
+// [[test.host]]
+// name = "c: h10 a head that breaks before the body"
+// target = "host"
+// fn = "eval_order_while_head_jumps.h10"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: e5 a break in the source of a for in the head, and the for body its own"
+// target = "host"
+// fn = "eval_order_while_head_jumps.e5"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 144314431 },
+// ]
+//
+// [[test.host]]
+// name = "c: e6 a break in the head of a while in a block"
+// target = "host"
+// fn = "eval_order_while_head_jumps.e6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1131 },
+// ]
+//
+// [[test.host]]
+// name = "c: e7 a continue in the head of a while in the body of a while of a head"
+// target = "host"
+// fn = "eval_order_while_head_jumps.e7"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 117 },
+// ]
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+fn probe(inout log: U32, d: U32, r: Bool) -> Bool {
+  let shifted = log * 10
+  log = shifted + d
+  r
+}
+
+enum Sel {
+  A,
+  B,
+  C,
+  D,
+}
+
+fn sel(i: U32) -> Sel {
+  if i == 0 {
+    Sel.A
+  } else if i == 1 {
+    Sel.B
+  } else if i == 2 {
+    Sel.C
+  } else {
+    Sel.D
+  }
+}
+
+@export
+pub fn h1() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 4 {
+    while ({
+      let a = probe(inout log, 1, true)
+      if i == 2 {
+        continue
+      }
+      if i == 3 {
+        break
+      }
+      n < 2 && a
+    }) {
+      n = n + 1
+      if n == 1 {
+        continue
+      }
+      let _ = tick(inout log, 5)
+    }
+    let _ = tick(inout log, 7)
+  }
+  log
+}
+
+@export
+pub fn h2() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 3 {
+    while ({
+      let a = probe(inout log, 1, true)
+      while ({
+        let b = probe(inout log, 2, true)
+        while ({
+          let c = tick(inout log, 3)
+          if i == 1 {
+            continue
+          }
+          if i == 2 {
+            break
+          }
+          c > 100
+        }) {}
+        b && n > 100
+      }) {}
+      a && n > 100
+    }) {}
+    let _ = tick(inout log, 9)
+  }
+  log
+}
+
+@export
+pub fn h4() -> U32 {
+  var k: U32 = 0
+  var log: U32 = 0
+  while ({
+    k = k + 1
+    let a = tick(inout log, k)
+    a < 4
+  }) {
+    let _ = tick(inout log, 8)
+  }
+  log
+}
+
+@export
+pub fn h6() -> U32 {
+  var log: U32 = 0
+  for i in 0 ..< 5 {
+    while (i < 100 && ({
+      let t = tick(inout log, 1)
+      if i == 3 {
+        break
+      }
+      for _ in 0 ..< (if i == 1 { continue } else { 2 }) {
+        let _ = tick(inout log, 2)
+      }
+      t > 100
+    })) {}
+    let _ = tick(inout log, 6)
+  }
+  log
+}
+
+@export
+pub fn h9() -> U32 {
+  var log: U32 = 0
+  for i in 0 ..< 4 {
+    let ii: U32 = i
+    while (match sel(ii) {
+      Sel.A => tick(inout log, 1) > 5,
+      Sel.B => {
+        if i == 1 {
+          continue
+        }
+        true
+      },
+      Sel.C => {
+        if i == 2 {
+          break
+        }
+        true
+      },
+      Sel.D => false,
+    }) {}
+    let _ = tick(inout log, 5)
+  }
+  log
+}
+
+@export
+pub fn h10() -> U32 {
+  var log: U32 = 0
+  for i in 0 ..< 3 {
+    while ({
+      let _ = tick(inout log, 1)
+      if i < 5 {
+        break
+      }
+      false
+    }) {
+      let _ = tick(inout log, 9)
+    }
+    let _ = tick(inout log, 5)
+  }
+  log
+}
+
+test "h1" {
+  assert h1() == 115171711
+}
+
+test "h2" {
+  assert h2() == 1239123123
+}
+
+test "h4" {
+  assert h4() == 1828384
+}
+
+test "h6" {
+  assert h6() == 1226112261
+}
+
+test "h9" {
+  assert h9() == 15
+}
+
+test "h10" {
+  assert h10() == 1
+}
+
+// a head whose for source has a break (outer for), and whose for body has its own break
+@export
+pub fn e5() -> U32 {
+  var log: U32 = 0
+  for i in 0 ..< 3 {
+    while ({
+      let _ = tick(inout log, 1)
+      for v in ({
+        if i == 2 {
+          break
+        }
+        [1, 2, 3]
+      }) {
+        let _ = tick(inout log, 4)
+        if v == 2 {
+          break
+        }
+      }
+      false
+    }) {}
+    let _ = tick(inout log, 3)
+  }
+  log
+}
+
+// a while in a block that is the value of a let, whose head breaks the for
+@export
+pub fn e6() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 3 {
+    let v = {
+      while ({
+        let _ = tick(inout log, 1)
+        if i == 1 {
+          break
+        }
+        n < 1
+      }) {
+        n = n + 1
+      }
+      n
+    }
+    let _ = tick(inout log, 2 + v)
+  }
+  log
+}
+
+// a continue in the head of a while in the body of a while whose head also continues
+@export
+pub fn e7() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while ({
+    n = n + 1
+    n < 3
+  }) {
+    while ({
+      let _ = tick(inout log, 1)
+      if n == 1 {
+        continue
+      }
+      false
+    }) {}
+    let _ = tick(inout log, 7)
+  }
+  log
+}
+
+test "e5" {
+  assert e5() == 144314431
+}
+
+test "e6" {
+  assert e6() == 1131
+}
+
+test "e7" {
+  assert e7() == 117
+}

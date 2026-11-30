@@ -31,6 +31,9 @@ pub enum Origin {
     Panic { location: Option<String> },
     /// Lowering reached a state it cannot be in (`internal(...)`).
     Lowering,
+    /// The new normalization of the order met a Core it cannot hold
+    /// (`onsa_core::LowerFailure::Order`, W8-03 C3).
+    Order,
     /// The Core verifier rejected the output of a stage (R-82).
     Verify(Box<VerifyFailure>),
     /// The C compiler rejected the generated C.

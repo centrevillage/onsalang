@@ -15,6 +15,7 @@ use std::fmt;
 use onsa_diag::{Diagnostic, SourceMap};
 
 use crate::InternalError;
+use crate::internal::Origin;
 
 /// A stage boundary of the Core (plan §3.4). The target passes (W9-04) add theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +116,9 @@ impl From<onsa_core::LowerFailure> for LowerError {
         match f {
             onsa_core::LowerFailure::Diagnostics(d) => LowerError::reported(d),
             onsa_core::LowerFailure::Internal { span, message } => InternalError::lowering(span, message).into(),
+            onsa_core::LowerFailure::Order { span, message } => {
+                InternalError { origin: Origin::Order, span: Some(span), message }.into()
+            }
             onsa_core::LowerFailure::Verify { error, item_core } => {
                 VerifyFailure { stage: CoreStage::Lower, error, item_core }.into()
             }

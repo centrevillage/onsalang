@@ -309,7 +309,6 @@ fn small_module() -> Module {
         moves: vec![],
         facts: Default::default(),
         writes: Default::default(),
-        next_stops: vec![],
     }
 }
 

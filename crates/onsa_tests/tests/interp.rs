@@ -350,13 +350,12 @@ fn heavy_the_normalization_keeps_the_records_of_every_case() {
 }
 
 /// The cases `pick` selects of `cases` through the new normalization
-/// (W8-03 C3a1a): no Core of it is broken in the normal form (a function it
-/// stops on is normalized as by default and verified as lowered), and each
+/// (W8-03 C3a1a): no Core of it is broken in the normal form, and each
 /// case runs its tests to the records of the Core not normalized. Counted
-/// by function, once by name, of the std or of the cases: those written and
-/// those stopped on, by the kind of the stop; of each, how many break the
-/// normal form in the Core lowered without the stage (of those written,
-/// what the forms, the blocks flattened and R1 mended). The cases compared.
+/// by function, once by name, of the std or of the cases: those written,
+/// and how many of them break the normal form in the Core lowered without
+/// the stage (what the forms, the blocks flattened and R1 mended). The
+/// cases compared.
 fn compare_next(cases: &[onsa_tests::case::Case], pick: impl Fn(&onsa_tests::case::Case) -> bool) -> usize {
     let (mut compared, mut fns, mut failures) = (0, std::collections::BTreeMap::new(), Vec::new());
     for c in cases.iter().filter(|c| pick(c)) {
@@ -375,14 +374,13 @@ fn compare_next(cases: &[onsa_tests::case::Case], pick: impl Fn(&onsa_tests::cas
     assert!(compared > 0, "no case compared");
     let mut by = std::collections::BTreeMap::new();
     for f in fns.values() {
-        let kind = f.stop.map_or("written".to_string(), |s| format!("{s:?}"));
-        let n: &mut (usize, usize) = by.entry((if f.std { "std" } else { "cases" }, kind)).or_default();
+        let n: &mut (usize, usize) = by.entry(if f.std { "std" } else { "cases" }).or_default();
         *n = (n.0 + 1, n.1 + usize::from(f.raw));
     }
     eprintln!(
-        "compared {compared} cases; (functions, of them broken lowered without the stage) by place and kind: {by:#?}"
+        "compared {compared} cases; (functions written, of them broken lowered without the stage) by place: {by:#?}"
     );
-    assert!(by.keys().any(|(_, kind)| kind == "written"), "no function written");
+    assert!(!by.is_empty(), "no function written");
     compared
 }
 

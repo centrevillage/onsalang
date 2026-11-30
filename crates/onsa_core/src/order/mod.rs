@@ -14,11 +14,10 @@
 //!
 //! A place is walked step by step (`place.rs`), and an assignment as the
 //! node of its value and its place. The right operand of a `Logic` is
-//! walked at the root of an arm, made an `IfExpr` where it needs one (R4,
-//! `cond.rs`). It does not yet put out statements in the condition of a
-//! `while` (C3b2): where that is needed, it stops on the function
-//! ([`Stop`]), which `lower::finish` normalizes as by default. A Core it
-//! cannot hold is an internal error ([`Halt::Internal`], memo 3.4).
+//! walked at the root of an arm, made an `IfExpr` where it needs one (R4),
+//! and the condition of a `while` in a head, made a `while true` where it
+//! puts statements out, with flags of the jumps in it (`cond.rs`). A Core
+//! it cannot hold is an internal error ([`Halt`], memo 3.4).
 
 mod cond;
 mod node;
@@ -32,18 +31,10 @@ use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, 
 use crate::paths::Path;
 use crate::walk::{Of, Role, stand, stmt_children, stmt_children_mut};
 use crate::writes::{Seen, known};
+use cond::Flags;
 pub(crate) use node::{Head, Mark, Rest};
 use onsa_diag::Span;
 pub(crate) use take::{Left, Pending, Slot};
-
-/// Why the normalization stops on a function it does not yet rewrite (C3;
-/// the list goes when it is empty for good, C3b).
-#[doc(hidden)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
-    /// The condition of a `while` puts statements out (C3b).
-    Head,
-}
 
 /// The term of the rule that takes an earlier child (memo 2.1 and 2.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,27 +81,33 @@ pub(crate) struct Walk<'a> {
     /// A statement left (`return`, `break`, `continue`): what follows is
     /// not reached up to the end of the block that opens.
     dead: bool,
+    /// In the head of a `while`, out of the bodies of the loops in it: the
+    /// flags made of the jumps there (`cond.rs`).
+    flags: Option<Flags>,
 }
 
-/// Why the normalization gives no body of a function.
+/// Why the normalization gives no body of a function: a Core it cannot
+/// hold, at a span (memo 3.4): a place of no type to name, an `inout` of no
+/// place nor view to take, a block not flattened at a child, a condition
+/// of no node that has one. `lower::finish` makes it `LowerFailure::Order`.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Halt {
-    Stop(Stop),
-    /// A Core it cannot hold, at a span: a place of no type to name, an
-    /// `inout` of no place nor view to take, a block not flattened at a
-    /// child (memo 3.4). Its message begins with [`INTERNAL`].
-    Internal(Span, String),
+pub struct Halt {
+    pub at: Span,
+    pub what: &'static str,
 }
 
-/// The first words of the message of [`Halt::Internal`].
-pub const INTERNAL: &str = "the normal form of the order: ";
+impl std::fmt::Display for Halt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the normal form of the order: {}", self.what)
+    }
+}
 
 type R<T> = Result<T, Halt>;
 
-/// [`Halt::Internal`] at `at`, of `what`.
-fn internal<T>(at: Span, what: &str) -> R<T> {
-    Err(Halt::Internal(at, format!("{INTERNAL}{what}")))
+/// [`Halt`] at `at`, of `what`.
+fn internal<T>(at: Span, what: &'static str) -> R<T> {
+    Err(Halt { at, what })
 }
 
 /// `f` of `m` in the normal form of the order: its body and the locals it
@@ -132,7 +129,7 @@ impl<'a> Walk<'a> {
         let mut visible = vec![false; n];
         f.params.iter().for_each(|p| visible[p.local.0 as usize] = true);
         let (seen, reads, undo, out) = (Seen::new(n), Vec::new(), Vec::new(), Vec::new());
-        Walk { m, f, alias, locals: Vec::new(), seen, events: 0, reads, visible, undo, out, dead: false }
+        Walk { m, f, alias, locals: Vec::new(), seen, events: 0, reads, visible, undo, out, dead: false, flags: None }
     }
 
     /// Block `b`, which opens, its value of `role` stored where it goes when `dest`.
@@ -174,8 +171,16 @@ impl<'a> Walk<'a> {
     /// Statement `s`, after the statements it puts out. Of an assignment,
     /// the node of its value and its place (memo 2.4), (DST), and what it
     /// writes, of its place before its prefixes are named. A block of `()`
-    /// evaluated for its effects leaves nothing.
+    /// evaluated for its effects leaves nothing. A jump is
+    /// [`Walk::jump`], a `while` whose head put statements out a `while
+    /// true` (`cond::looped`) between the `let`s and the tries of its flags.
     fn stmt(&mut self, mut s: Stmt) -> R<()> {
+        if let StmtKind::Break | StmtKind::Continue = s.kind {
+            let m = self.mark();
+            let jump = self.jump(matches!(s.kind, StmtKind::Break), s.span);
+            jump.into_iter().for_each(|j| self.put(j, &Rest::default(), m));
+            return Ok(());
+        }
         let (m, block) = (self.mark(), matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Block(_))));
         let (write, to) = match &s.kind {
             StmtKind::Alias(l, _) => {
@@ -189,10 +194,19 @@ impl<'a> Walk<'a> {
         stmt_children(&s, &mut |c| stands.push(stand(Of::Stmt(&s), &c, false, &self.m.tys)));
         let (mut kids, mut pending) = (Vec::new(), Pending::default());
         stmt_children_mut(&mut s, &mut |c| kids.push(c));
-        let node::Kids { rest, literal, .. } = self.kids(kids, &stands, head, &mut pending)?;
+        let node::Kids { rest, literal, opened } = self.kids(kids, &stands, head, &mut pending)?;
         // (DST): of a literal assigned, as it is walked, a part left reads its place (V-13).
         let to = to.map(Some);
         let whole = literal && !self.dead && pending.parts().any(|r| self.meets(r, to.iter()));
+        let flags = match (opened, &mut s.kind) {
+            (Some(cond::Opened::Head(arm, flags)), StmtKind::While(c, b)) => {
+                cond::looped(c, b, arm);
+                Some(flags)
+            }
+            (None, _) => None,
+            // Never reached (`cond::Opened`): of a statement, only a `while` has a condition.
+            _ => return internal(s.span, "a condition opened at a statement of none"),
+        };
         let unit = block && matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Lit(Lit::Unit)));
         if self.dead || unit {
             self.reads.truncate(m.reads);
@@ -204,7 +218,10 @@ impl<'a> Walk<'a> {
             let t = self.hold(e);
             self.put(t, &Rest::default(), m);
         }
+        let (lets, tries) = flags.map_or_else(Default::default, |f| self.flagged(f, s.span));
+        lets.into_iter().for_each(|l| self.put(l, &Rest::default(), m));
         self.put(s, &rest, m);
+        tries.into_iter().for_each(|t| self.put(t, &Rest::default(), m));
         if let Some(Some(to)) = to {
             let to = self.known(to);
             self.seen.write(to);

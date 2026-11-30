@@ -8,7 +8,6 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use onsa_core::order::Stop;
 use onsa_core::{Module, Rule};
 use onsa_diag::SourceMap;
 use onsa_driver::{InternalError, Loaded, LowerError, Origin, PackageInput, TestRun};
@@ -67,19 +66,17 @@ pub enum Compared {
     Ran(usize, Vec<Normalized>),
     /// The new normalization made a Core the verifier rejects in the
     /// normal form (V-09, V-10, V-30, V-13), or met one it cannot hold (its
-    /// internal error, `onsa_core::order::INTERNAL`): the error.
+    /// internal error, `Origin::Order`): the error.
     Broken(String),
 }
 
 /// A function of a Core of the new normalization (W8-03 C3): its name,
-/// whether it is of the std, where the normalization stopped on it (then
-/// normalized as by default), and whether the Core lowered without the
+/// whether it is of the std, and whether the Core lowered without the
 /// stage breaks the normal form in it (`normal_errors`).
 #[derive(Debug, Clone)]
 pub struct Normalized {
     pub name: String,
     pub std: bool,
-    pub stop: Option<Stop>,
     pub raw: bool,
 }
 
@@ -139,12 +136,10 @@ fn functions(ours: &Module, mut raw: Module) -> Vec<Normalized> {
     raw.writes = onsa_core::writes::module(&raw);
     let errors = onsa_core::verify::normal_errors(&raw);
     let broken: HashSet<_> = errors.iter().map(|b| b.error.fn_name.as_str()).collect();
-    let stop = |i: usize| ours.next_stops.iter().find(|(g, _)| g.0 as usize == i).map(|s| s.1);
-    let fns = ours.fns.iter().enumerate().filter(|(_, f)| f.body.is_some());
-    let one = |(i, f): (usize, &onsa_core::FnDef)| Normalized {
+    let fns = ours.fns.iter().filter(|f| f.body.is_some());
+    let one = |f: &onsa_core::FnDef| Normalized {
         name: f.name.clone(),
         std: f.span.file.is_shared(),
-        stop: stop(i),
         raw: broken.contains(f.name.as_str()),
     };
     fns.map(one).collect()
@@ -156,7 +151,7 @@ fn broken(path: &str, e: &InternalError, sources: &SourceMap) -> Result<Compared
     let normal = [Rule::V09, Rule::V10, Rule::V30, Rule::V13];
     match &e.origin {
         Origin::Verify(v) if normal.contains(&v.error.rule) => Ok(Compared::Broken(format!("{:?}", v.error))),
-        Origin::Lowering if e.message.contains(onsa_core::order::INTERNAL) => Ok(Compared::Broken(e.message.clone())),
+        Origin::Order => Ok(Compared::Broken(e.message.clone())),
         _ => Err(format!("{path} (the new normalization): {}", e.render(sources))),
     }
 }

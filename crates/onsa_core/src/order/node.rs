@@ -1,16 +1,16 @@
 //! What is left of a child once it is walked ([`Rest`]) and where the walk
 //! was when it began ([`Mark`]: what it put out is after it), the walk of
 //! the children of a node or a statement in order ([`Walk::kids`]), the
-//! right operand of a `Logic` at the root of an arm (R4, `cond.rs`), and the
-//! one rule of whether an earlier child is taken before a later one
-//! ([`Walk::before`], memo 2.1; how, `take.rs`).
+//! right operand of a `Logic` at the root of an arm (R4) and the condition of
+//! a `while` in a head (`cond.rs`), and the one rule of whether an earlier
+//! child is taken before a later one ([`Walk::before`], memo 2.1; how, `take.rs`).
 
 use std::ops::Range;
 
 use onsa_diag::Span;
 
-use super::cond::Arm;
-use super::{Halt, Left, Pending, R, Slot, Stop, Term, Walk, internal};
+use super::cond::{Arm, Opened};
+use super::{Left, Pending, R, Slot, Term, Walk, internal};
 use crate::effects::{self, Own};
 use crate::ir::Expr;
 use crate::paths::{self, Path};
@@ -85,8 +85,9 @@ pub(super) struct Kids {
     /// a destination as it is walked (`Walk::expr`), which (DST) reads.
     pub(super) literal: bool,
     /// Of a `Logic`, its right operand walked at the root of an arm to make
-    /// the `IfExpr` of (R4, `cond::logic`).
-    pub(super) arm: Option<Arm>,
+    /// the `IfExpr` of (R4, `cond::logic`); of a `while`, its condition
+    /// walked in a head to make the `while true` of (`cond::looped`).
+    pub(super) opened: Option<Opened>,
 }
 
 impl Head {
@@ -128,9 +129,15 @@ impl Walk<'_> {
         let form = effects::form(x);
         let literal = dest && shape(x) == Shape::Literal;
         let head = Head { literal, place, thru, own: own != Own::Pure && !form, ..Head::at(x.span) };
-        let (mut kids, mut pending) = (Vec::new(), Pending::default());
+        let (mut kids, mut pending, at) = (Vec::new(), Pending::default(), x.span);
         expr_children_mut(x, &mut |c| kids.push(c));
-        let Kids { mut rest, arm, .. } = self.kids(kids, &stands, head, &mut pending)?;
+        let Kids { mut rest, opened, .. } = self.kids(kids, &stands, head, &mut pending)?;
+        let arm = match opened {
+            Some(Opened::Right(arm)) => Some(arm),
+            // Never reached (`Opened`): a condition of a `while` is of a statement.
+            Some(Opened::Head(..)) => return internal(at, "the head of a `while` at an expression"),
+            None => None,
+        };
         if !writes.is_empty() && !self.dead {
             let at = self.seen.mark();
             writes.into_iter().for_each(|w| self.seen.write(w));
@@ -147,9 +154,10 @@ impl Walk<'_> {
     /// root of an arm (R4): where the arm put statements out, or its root is
     /// a form or a node that writes, it is an arm as those of a form (no
     /// earlier child taken before it), else the operand as it was, in the
-    /// tree. What is left of them; of a form, its arms that act are an
-    /// effect of it, as the effects left of its condition or its scrutinee
-    /// are (B-M1). A block not flattened is an internal error.
+    /// tree. The condition of a `while` is walked at a position of the tree,
+    /// in a head of its own through the same mouth (`cond.rs`). What is left
+    /// of them; of a form, its arms that act are an effect of it, as the
+    /// effects left of its condition or its scrutinee are (B-M1). A block not flattened is an internal error.
     pub(super) fn kids<'e>(
         &mut self,
         kids: Vec<ChildMut<'e>>,
@@ -157,7 +165,7 @@ impl Walk<'_> {
         head: Head,
         pending: &mut Pending<'e>,
     ) -> R<Kids> {
-        let (start, mut arms, mut arm, mut literal) = (self.reads.len(), None::<Mark>, None, false);
+        let (start, mut arms, mut opened, mut literal) = (self.reads.len(), None::<Mark>, None, false);
         for (k, (c, &(stand, dest))) in kids.into_iter().zip(stands).enumerate() {
             if self.dead {
                 break;
@@ -171,22 +179,21 @@ impl Walk<'_> {
                     if value {
                         self.recount(x);
                     }
-                    let right = (eval == Eval::Conditional).then(|| (std::mem::take(&mut self.out), self.undo.len()));
-                    let (mut r, left) = self.expr(x, role, dest, base, stand != Stand::Root && right.is_none())?;
-                    if let Some((outer, undo)) = right {
+                    // A right operand at the root of an arm, a condition of a `while` in a head (`cond.rs`).
+                    let open = self.open(eval);
+                    let tree = stand != Stand::Root && eval != Eval::Conditional;
+                    let (mut r, left) = self.expr(x, role, dest, base, tree)?;
+                    if let Some(open) = open {
                         let root = matches!(&left, Left::One(Slot::Expr(x)) if effects::rooted(x, &self.m.tys));
-                        if self.out.is_empty() && !root {
-                            self.out = outer;
-                        } else {
-                            self.done(&r, m);
-                            let stmts = std::mem::replace(&mut self.out, outer);
-                            arm = Some(Arm { stmts, dead: self.close(undo) });
-                            arms.get_or_insert(m);
+                        if let Some(o) = self.shut(open, &r, m, root) {
+                            // The body of a head that leaves is not walked (`cond::looped`).
+                            let leaves = matches!(&o, Opened::Head(Arm { dead: true, .. }, _));
+                            (opened, _) = (Some(o), arms.get_or_insert(m));
+                            if leaves {
+                                break;
+                            }
                             continue;
                         }
-                    }
-                    if eval == Eval::Loop && self.out.len() > m.out {
-                        return Err(Halt::Stop(Stop::Head));
                     }
                     // Read once it is walked, a block flattened to one too (B-L1).
                     if let Left::One(Slot::Expr(x)) = &left
@@ -199,9 +206,14 @@ impl Walk<'_> {
                     (r, left, role, eval != Eval::Observed)
                 }
                 ChildMut::Block(_, Scope::Inline, _) => return internal(head.at, "a block not flattened at a child"),
-                ChildMut::Block(b, ..) => {
+                ChildMut::Block(b, _, eval) => {
                     arms.get_or_insert(self.mark());
+                    // A jump in the body of a loop is of that loop: no flag of a head (memo 3.4).
+                    let outer = (eval == Eval::Loop).then(|| self.flags.take());
                     self.block(b, Role::Read, dest)?;
+                    if let Some(flags) = outer {
+                        self.flags = flags;
+                    }
                     continue;
                 }
                 ChildMut::Place(p, use_) => {
@@ -227,7 +239,7 @@ impl Walk<'_> {
         }
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
-        Ok(Kids { rest: Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), seen }, literal, arm })
+        Ok(Kids { rest: Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), seen }, literal, opened })
     }
 
     /// The earlier children of `pending` taken before child `r`, walked

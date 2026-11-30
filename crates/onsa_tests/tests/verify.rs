@@ -93,6 +93,18 @@ fn the_verify_failure_of_lowering_is_reported_at_its_stage() {
     }
 }
 
+/// An internal error of the new normalization of the order (W8-03 C3b2)
+/// is one of its own origin, which the nets tell apart
+/// (`onsa_tests::normalized`), and an internal error (exit 101).
+#[test]
+fn the_internal_error_of_the_order_has_its_origin() {
+    let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
+    let message = "the normal form of the order: a block not flattened at a child".to_string();
+    let lowered = LowerError::from(onsa_core::LowerFailure::Order { span, message: message.clone() });
+    let LowerError::Internal(e) = &lowered else { panic!("not an internal error: {lowered:?}") };
+    assert_eq!((&e.origin, e.span, &e.message), (&onsa_driver::Origin::Order, Some(span), &message));
+}
+
 /// The one way of lowering, in every build (no flag turns the verifier
 /// off): the driver's stage enters the verifier once, inside lowering.
 #[test]

@@ -36,7 +36,7 @@ impl Walk<'_> {
         let form = effects::form(x);
         let (rest, _, arm) = self.node(&mut *x, role, dest || form && tree, base)?;
         if let Some(arm) = arm {
-            super::cond::logic(x, arm);
+            super::cond::logic(x, arm)?;
         }
         // Once it is walked, as V-09 reads it: a `Logic` made a form (R4) too.
         if tree && !self.dead && effects::rooted(x, &self.m.tys) {
