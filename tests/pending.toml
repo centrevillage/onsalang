@@ -904,6 +904,20 @@ note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を
 
 [[pending]]
 kind = "test-case"
+target = "tests/spec/semantics/eval_order_logic_right_operand.onsa::c: the place of an inout argument in a right operand is fixed before the argument after it"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/eval_order_logic_right_operand.onsa::c: a borrowed element in a right operand is read before the argument after it"
+reasons = ["R-93", "S-75"]
+until = "W8-03"
+note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
+
+[[pending]]
+kind = "test-case"
 target = "tests/host/eval_order_gen_while.onsa::c: while 18.2"
 reasons = ["R-93", "S-75"]
 until = "W8-03"

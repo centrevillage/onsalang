@@ -1,6 +1,7 @@
 //! What is left of a child once it is walked ([`Rest`]) and where the walk
 //! was when it began ([`Mark`]: what it put out is after it), the walk of
-//! the children of a node or a statement in order ([`Walk::kids`]), and the
+//! the children of a node or a statement in order ([`Walk::kids`]), the
+//! right operand of a `Logic` at the root of an arm (R4, `cond.rs`), and the
 //! one rule of whether an earlier child is taken before a later one
 //! ([`Walk::before`], memo 2.1; how, `take.rs`).
 
@@ -8,6 +9,7 @@ use std::ops::Range;
 
 use onsa_diag::Span;
 
+use super::cond::Arm;
 use super::{Halt, Left, Pending, R, Slot, Stop, Term, Walk, internal};
 use crate::effects::{self, Own};
 use crate::ir::Expr;
@@ -74,6 +76,19 @@ pub(crate) struct Head {
     pub(super) assign: bool,
 }
 
+/// What the walk of the children of a node, a statement or a step of a
+/// place tells its head ([`Walk::kids`]).
+pub(super) struct Kids {
+    /// What is left of them.
+    pub(super) rest: Rest,
+    /// A child left its parts: of an assignment, its value is a literal at
+    /// a destination as it is walked (`Walk::expr`), which (DST) reads.
+    pub(super) literal: bool,
+    /// Of a `Logic`, its right operand walked at the root of an arm to make
+    /// the `IfExpr` of (R4, `cond::logic`).
+    pub(super) arm: Option<Arm>,
+}
+
 impl Head {
     /// Of nothing but `at`.
     pub(super) fn at(at: Span) -> Head {
@@ -85,8 +100,15 @@ impl Walk<'_> {
     /// Node `x`, no block, as in [`Walk::expr`]. At its head, on a shared
     /// borrow before its children change: how each stands, what it writes,
     /// and its place read when it is an outermost one. What is left of it,
-    /// and of its children.
-    pub(crate) fn node<'e>(&mut self, x: &'e mut Expr, role: Role, dest: bool, base: bool) -> R<(Rest, Pending<'e>)> {
+    /// and of its children; of a `Logic`, the arm its right operand makes
+    /// an `IfExpr` of, which the caller does (its children are borrowed).
+    pub(crate) fn node<'e>(
+        &mut self,
+        x: &'e mut Expr,
+        role: Role,
+        dest: bool,
+        base: bool,
+    ) -> R<(Rest, Pending<'e>, Option<Arm>)> {
         let (m, f, tys) = (self.m, self.f, &self.m.tys);
         let own = effects::own(x, tys);
         let (path, place) = paths::outermost(&self.alias, x, base);
@@ -108,30 +130,34 @@ impl Walk<'_> {
         let head = Head { literal, place, thru, own: own != Own::Pure && !form, ..Head::at(x.span) };
         let (mut kids, mut pending) = (Vec::new(), Pending::default());
         expr_children_mut(x, &mut |c| kids.push(c));
-        let mut rest = self.kids(kids, &stands, head, &mut pending)?;
+        let Kids { mut rest, arm, .. } = self.kids(kids, &stands, head, &mut pending)?;
         if !writes.is_empty() && !self.dead {
             let at = self.seen.mark();
             writes.into_iter().for_each(|w| self.seen.write(w));
             rest.seen = (at, self.seen.written());
         }
-        Ok((Rest { reads: start..self.reads.len(), ..rest }, pending))
+        Ok((Rest { reads: start..self.reads.len(), ..rest }, pending, arm))
     }
 
     /// The children `kids` of a node, a statement or a step of a place,
     /// standing `stands`, in order: an expression at a root or at a position
     /// of the tree, a block as one that opens, a place; before each, the
     /// earlier children of `pending` [`Walk::before`] takes are taken
-    /// (`Walk::settle`). What is left of them; of a form, its arms that act
-    /// are an effect of it, as the effects left of its condition or its
-    /// scrutinee are (B-M1). A block not flattened is an internal error.
+    /// (`Walk::settle`). The right operand of a `Logic` is walked at the
+    /// root of an arm (R4): where the arm put statements out, or its root is
+    /// a form or a node that writes, it is an arm as those of a form (no
+    /// earlier child taken before it), else the operand as it was, in the
+    /// tree. What is left of them; of a form, its arms that act are an
+    /// effect of it, as the effects left of its condition or its scrutinee
+    /// are (B-M1). A block not flattened is an internal error.
     pub(super) fn kids<'e>(
         &mut self,
         kids: Vec<ChildMut<'e>>,
         stands: &[(Stand, bool)],
         head: Head,
         pending: &mut Pending<'e>,
-    ) -> R<Rest> {
-        let (start, mut arms) = (self.reads.len(), None::<Mark>);
+    ) -> R<Kids> {
+        let (start, mut arms, mut arm, mut literal) = (self.reads.len(), None::<Mark>, None, false);
         for (k, (c, &(stand, dest))) in kids.into_iter().zip(stands).enumerate() {
             if self.dead {
                 break;
@@ -145,11 +171,22 @@ impl Walk<'_> {
                     if value {
                         self.recount(x);
                     }
-                    let (mut r, left) = self.expr(x, role, dest, base, stand != Stand::Root)?;
-                    match eval {
-                        Eval::Conditional if self.out.len() > m.out => return Err(Halt::Stop(Stop::Logic)),
-                        Eval::Loop if self.out.len() > m.out => return Err(Halt::Stop(Stop::Head)),
-                        _ => {}
+                    let right = (eval == Eval::Conditional).then(|| (std::mem::take(&mut self.out), self.undo.len()));
+                    let (mut r, left) = self.expr(x, role, dest, base, stand != Stand::Root && right.is_none())?;
+                    if let Some((outer, undo)) = right {
+                        let root = matches!(&left, Left::One(Slot::Expr(x)) if effects::rooted(x, &self.m.tys));
+                        if self.out.is_empty() && !root {
+                            self.out = outer;
+                        } else {
+                            self.done(&r, m);
+                            let stmts = std::mem::replace(&mut self.out, outer);
+                            arm = Some(Arm { stmts, dead: self.close(undo) });
+                            arms.get_or_insert(m);
+                            continue;
+                        }
+                    }
+                    if eval == Eval::Loop && self.out.len() > m.out {
+                        return Err(Halt::Stop(Stop::Head));
                     }
                     // Read once it is walked, a block flattened to one too (B-L1).
                     if let Left::One(Slot::Expr(x)) = &left
@@ -177,7 +214,7 @@ impl Walk<'_> {
                 r.reads.start = r.reads.start.min(m.reads);
                 saturate(&mut left);
             }
-            pending.literal |= matches!(left, Left::Parts(_));
+            literal |= matches!(left, Left::Parts(_));
             let taken = self.before(pending, m, &r, counted);
             self.settle(pending, &taken, m)?;
             pending.push(left, (role, counted), r, &self.seen);
@@ -190,7 +227,7 @@ impl Walk<'_> {
         }
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
-        Ok(Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), seen })
+        Ok(Kids { rest: Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), seen }, literal, arm })
     }
 
     /// The earlier children of `pending` taken before child `r`, walked

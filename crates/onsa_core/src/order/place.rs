@@ -8,7 +8,7 @@ use super::{Pending, R, Rest, Walk, internal};
 use crate::effects::{self, Own};
 use crate::ir::{Expr, ExprKind, LocalId, Parts, Place, Stmt};
 use crate::paths;
-use crate::walk::{Child, Eval, Of, PlaceRole, Role, place_children, place_children_mut, stand};
+use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, place_children, place_children_mut, shape, stand};
 
 impl Walk<'_> {
     /// Place `p`, used as `role`, its prefixes named written through when
@@ -23,7 +23,7 @@ impl Walk<'_> {
         let mut kids = Vec::new();
         place_children_mut(p, role, &mut |c| kids.push(c));
         let head = super::Head { own, write, ..super::Head::at(at) };
-        self.kids(kids, &stands, head, &mut Pending::default())
+        Ok(self.kids(kids, &stands, head, &mut Pending::default())?.rest)
     }
 
     /// The statement that names the prefix `b` of a step by a new `__r`,
@@ -44,16 +44,18 @@ impl Walk<'_> {
     }
 
     /// Of the value `x` of an assignment, a form left at the root (through
-    /// the blocks flattened): the places it reads, its arms too, counted at
-    /// its head, as those of its arms are let go when they put statements
-    /// out (memo 1.4).
+    /// the blocks flattened), or a `Logic` the walk may make one (R4): the
+    /// places it reads, its arms too, counted at its head, as those of its
+    /// arms are let go when they put statements out (memo 1.4). Read
+    /// before the walk, so of what may be a form after it (`Shape::Logic`);
+    /// counting every value costs a walk of each (W8-03 C3b1, case B).
     pub(super) fn recount(&mut self, x: &Expr) {
         let mut v = x;
         while let ExprKind::Block(b) = &v.kind {
             let Some(x) = &b.value else { return };
             v = x;
         }
-        if effects::form(v) {
+        if matches!(shape(v), Shape::Form | Shape::Logic) {
             let mut reads = Vec::new();
             paths::reads(&self.alias, Child::Expr(v, Eval::Always, Role::Dest), &mut |p| reads.push(p));
             let reads: Vec<_> = reads.into_iter().map(|p| (self.known(p), true)).collect();

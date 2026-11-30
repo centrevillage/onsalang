@@ -408,7 +408,6 @@ fn what_follows_a_block_that_leaves_is_dropped() {
 
 #[test]
 fn the_parts_not_yet_walked_stop() {
-    stops(&fk("  if c && bump(inout k) > 0 {\n    return 1\n  }\n  0"), Stop::Logic);
     stops(&fk("  while bump(inout k) < 3 {\n  }\n  0"), Stop::Head);
 }
 
@@ -754,4 +753,124 @@ fn parts_moved_up_are_folded_again() {
     let at = w.mark();
     w.seen.write(path(1));
     assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(0, Term::Reads)]);
+}
+
+/// A function `flip` that writes `k` and gives a `Bool`, and one `pick`
+/// of a `U32` and a `Bool`, before `body`.
+fn fl(body: &str) -> String {
+    let flip = "fn flip(inout k: U32) -> Bool {\n  k = k + 1\n  k > 1\n}\n";
+    format!("{flip}fn pick(a: U32, b: Bool) -> U32 {{\n  if b {{ a }} else {{ 0 }}\n}}\n{body}")
+}
+
+#[test]
+fn a_right_operand_that_puts_statements_out_is_an_arm() {
+    // R4: `a && b` is `if a { arm; b } else { false }`.
+    let parts =
+        ["let b: Bool = if c {\n    let __t: U32 = t.bump(inout k)\n    (__t > 0:U32)\n  } else {\n    false\n  }"];
+    written(&fk("  let b = c && bump(inout k) > 0\n  if b { k } else { 0 }"), &parts);
+    // `a || b` is `if a { true } else { arm; b }`.
+    let parts =
+        ["let b: Bool = if c {\n    true\n  } else {\n    let __t: U32 = t.bump(inout k)\n    (__t > 0:U32)\n  }"];
+    written(&fk("  let b = c || bump(inout k) > 0\n  if b { k } else { 0 }"), &parts);
+    // Two effects in the right operand: (c) in the arm (V-10).
+    let parts = ["if c {\n    let __t: U32 = xs[i]\n    ((__t +% xs[j]) > 0:U32)\n  } else {\n    false"];
+    written(&f("  let b = c && (xs[i] +% xs[j] > 0)\n  if b { 1 } else { 0 }"), &parts);
+    // A block flattened in the arm, and its local closed there.
+    let parts = ["if c {\n    true\n  } else {\n    let t: U32 = t.bump(inout k)\n    (t > 9:U32)"];
+    written(&fk("  let b = c || ({\n    let t = bump(inout k)\n    t > 9\n  })\n  if b { 1 } else { 0 }"), &parts);
+}
+
+#[test]
+fn a_right_operand_whose_root_is_a_form_or_writes_is_an_arm() {
+    // Its root a form: no statement put out, the form in the arm.
+    let parts = ["let b: Bool = if c {\n    if (j > 0:U32) {", "} else {\n    false\n  }"];
+    written(&f("  let b = c && (if j > 0 { true } else { false })\n  if b { 1 } else { 0 }"), &parts);
+    // Its root a node that writes.
+    let parts = ["let b: Bool = if c {\n    t.flip(inout k)\n  } else {\n    false\n  }"];
+    written(&fl(&fk("  let b = c && flip(inout k)\n  if b { k } else { 0 }")), &parts);
+}
+
+#[test]
+fn a_right_operand_of_no_arm_stays_in_the_tree() {
+    // Nothing put out, its root no form and no node that writes: the
+    // `Logic` as it was, and (c) takes its left operand (D3).
+    written(
+        &f("  let b = xs[i] > 0 && xs[j] > 0\n  if b { 1 } else { 0 }"),
+        &["let __t: Bool = (xs[i] > 0:U32)", "let b: Bool = (__t && (xs[j] > 0:U32))"],
+    );
+    let core =
+        written(&f("  let b = c || xs[j] > 0\n  if b { 1 } else { 0 }"), &["let b: Bool = (c || (xs[j] > 0:U32))"]);
+    assert!(!core.contains("__t"), "{core}");
+}
+
+#[test]
+fn a_right_operand_at_the_root_of_an_arm_makes_its_own_arm() {
+    // Nested at the right: the inner one at the root of the outer arm.
+    let parts = [
+        "if c {\n    if (j > 0:U32) {\n      let __t: U32 = t.bump(inout k)",
+        "} else {\n      false\n    }\n  } else {\n    false",
+    ];
+    written(&fk("  let b = c && (j > 0 && bump(inout k) > 0)\n  if b { 1 } else { 0 }"), &parts);
+    // Nested at the left: the inner one at a position of the tree goes out.
+    let parts = ["let __t: Bool = if c {", "let b: Bool = (__t && (j > 0:U32))"];
+    written(&fk("  let b = (c && bump(inout k) > 0) && j > 0\n  if b { 1 } else { 0 }"), &parts);
+}
+
+#[test]
+fn a_right_operand_after_a_left_one_that_leaves_is_not_walked() {
+    // `(return 1) && r`, made by hand: nothing follows the `return`, the
+    // right operand neither (its arm would end the leave; of a root that
+    // writes, the walk of it is no statement put out).
+    for r in ["bump(inout k) > 0", "flip(inout k)"] {
+        let src = format!("{HEAD}{}", fl(&fk(&format!("  let b = c && {r}\n  if b {{ k }} else {{ 0 }}"))));
+        let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+        m.writes = crate::writes::module(&m);
+        let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+        let mut def = m.fns[g].clone();
+        let StmtKind::Let(_, b) = &mut def.body.as_mut().expect("a body").stmts[1].kind else { panic!("{def:?}") };
+        let ExprKind::Logic { lhs, .. } = &mut b.kind else { panic!("a logic: {b:?}") };
+        let one = Expr::new(Types::U32, lhs.span, ExprKind::Lit(Lit::Int(1)));
+        let ret = Stmt { span: lhs.span, kind: StmtKind::Return(Some(one)) };
+        lhs.kind = ExprKind::Block(Block { stmts: vec![ret], value: None });
+        let text = normalized(&mut m, g, &def);
+        let body = text.split("fn t.f").nth(1).unwrap_or_default();
+        assert!(body.contains("  return 1:U32\n}") && !body.contains("k)") && !body.contains("if"), "{text}");
+    }
+}
+
+#[test]
+fn a_logic_made_an_if_stands_as_an_if() {
+    // At a position of a tree, read once it is walked: it goes out (V-09).
+    written(&fl(&fk("  let t = (i, c && flip(inout k))\n  t.0")), &["let __t: Bool = if c {", "(i, __t)"]);
+    written(&fl(&fk("  pick(i, c && bump(inout k) > 0)")), &["let __t: Bool = if c {", "t.pick(i, __t)"]);
+    // At the condition of an `if`, its own tree, it goes out too.
+    let parts = ["let __t: Bool = if c {", "let __t: U32 = if __t {", "t.two(i, __t)"];
+    written(&fk("  two(i, if c && bump(inout k) > 0 { 1 } else { 0 })"), &parts);
+}
+
+#[test]
+fn the_arm_of_a_logic_acts_and_writes_as_those_of_a_form() {
+    // Its effect: (c) of the value with the check of the place.
+    let parts = ["let __t: Bool = if c {", "bs[i] = __t"];
+    written(&fk("  var bs = [false, false]\n  bs[i] = c && bump(inout k) > 0\n  if bs[0] { 1 } else { 0 }"), &parts);
+    // What it writes, seen out of it: (b') of a place that reads it.
+    let parts = ["let __t: Bool = if c {", "bs[", "(k % 2:U32)", "] = __t"];
+    written(
+        &fk("  var bs = [false, false]\n  bs[k % 2] = c && bump(inout k) > 0\n  if bs[0] { 1 } else { 0 }"),
+        &parts,
+    );
+    // (b) of an earlier element that reads what it writes (L4).
+    let parts = ["let __t: U32 = k", "let __t: Bool = if c {", "(__t, __t, k)"];
+    written(&fk("  let t = (k, c && bump(inout k) > 0, k)\n  t.0"), &parts);
+    // (a) of an earlier argument of effects, an effect left in its condition too (B-M1).
+    let body = "pub fn f(xs: [U32; 4], j: U32, u: U32, v: U32) -> U32 {\n  var k: U32 = 0\n  pick(u / v, xs[j] > 0 && bump(inout k) > 0) +% k\n}\n";
+    written(&fl(body), &["let __t: U32 = (u / v)", "let __t: Bool = if (xs[j] > 0:U32) {", "t.pick(__t, __t)"]);
+}
+
+#[test]
+fn the_value_of_an_assignment_reads_what_its_right_operand_reads() {
+    // Recounted at its head, of no form there (C3b, case A): the arm reads
+    // `a` before the index writes it, so the value goes before (r4.onsa).
+    let body = "  var bs = [false, false]\n  var a: U32 = 3\n  bs[({\n    a = 9\n    1\n  })] = c && ({\n    let t = a\n    t > 5\n  })\n  if bs[1] { 1 } else { 0 }";
+    written(&f(body), &["let __t: Bool = if c {\n    let t: U32 = a", "a = 9:U32", "] = __t"]);
 }

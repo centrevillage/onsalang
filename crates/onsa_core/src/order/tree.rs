@@ -1,10 +1,10 @@
 //! The positions of an expression (W8-03 C3, R1): at a root (a statement,
 //! the value of a block) a form of statements and a node that writes stay,
-//! at a position of a tree they go out to a `let __t` before; a block is
-//! flattened at both.
+//! at a position of a tree they go out to a `let __t` before, read once
+//! they are walked; a block is flattened at both.
 
 use super::{Left, Mark, R, Rest, Slot, Walk};
-use crate::effects::{self, Own};
+use crate::effects;
 use crate::ir::{Expr, ExprKind, Lit, Local, Stmt, StmtKind};
 use crate::walk::{Role, Shape, shape};
 
@@ -29,12 +29,17 @@ impl Walk<'_> {
             }
         }
         if dest && shape(x) == Shape::Literal {
-            let (rest, parts) = self.node(x, role, dest, base)?;
+            let (rest, parts, _) = self.node(x, role, dest, base)?;
             return Ok((rest, Left::Parts(parts)));
         }
+        // At its head, where the values of the arms of a form go (C3a2 から (1)).
         let form = effects::form(x);
-        let rest = self.node(&mut *x, role, dest || form && tree, base)?.0;
-        if tree && !self.dead && (form || effects::own(x, &self.m.tys) == Own::Writes) {
+        let (rest, _, arm) = self.node(&mut *x, role, dest || form && tree, base)?;
+        if let Some(arm) = arm {
+            super::cond::logic(x, arm);
+        }
+        // Once it is walked, as V-09 reads it: a `Logic` made a form (R4) too.
+        if tree && !self.dead && effects::rooted(x, &self.m.tys) {
             self.extract(x, &rest, m);
             return Ok((Rest::default(), Left::One(Slot::Expr(x))));
         }

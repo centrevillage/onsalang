@@ -1,0 +1,92 @@
+// onsa.toml
+// [package]
+// name = "eval_order_logic_right_leaves"
+// edition = "2026"
+//
+// [export]
+// prefix = "eolv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7"]
+//
+// # W8-03 C3b1 (the break side, M1): a right operand of `&&` or `||` that always leaves (`return`, `break`) is evaluated only when
+// # the left operand does not decide, and leaves then (§3.5, §7): the arm of the `if` it is made has no value. Worked out by hand:
+// # `f(true)` returns 5, `f(false)` gives 100 + 0; `g(true)` gives k = 0, `g(false)` flips k to 1 and returns 7; `h(true)` breaks
+// # after the first k = 1, `h(false)` runs three times.
+// [[test.host]]
+// name = "c: a right operand that returns"
+// target = "host"
+// fn = "eval_order_logic_right_leaves.f"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 5 },
+//   { call = "fn", args = { c = false }, status = 0, result = 100 },
+// ]
+//
+// [[test.host]]
+// name = "c: a right operand of || that writes and returns"
+// target = "host"
+// fn = "eval_order_logic_right_leaves.g"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 0 },
+//   { call = "fn", args = { c = false }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: a right operand that breaks"
+// target = "host"
+// fn = "eval_order_logic_right_leaves.h"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false }, status = 0, result = 3 },
+// ]
+
+fn flip(inout k: U32) -> Bool {
+  k = k + 1
+  k % 2 == 0
+}
+
+@export
+pub fn f(c: Bool) -> U32 {
+  var k: U32 = 0
+  let b = c && ({
+    return 5
+  })
+  if b { k } else { 100 + k }
+}
+
+@export
+pub fn g(c: Bool) -> U32 {
+  var k: U32 = 0
+  let b = c || ({
+    let _ = flip(inout k)
+    return 7
+  })
+  if b { k } else { 100 + k }
+}
+
+@export
+pub fn h(c: Bool) -> U32 {
+  var k: U32 = 0
+  for _ in 0 ..< 3 {
+    k = k + 1
+    let b = c && ({
+      break
+    })
+    if b {
+      k = k + 10
+    }
+  }
+  k
+}
+
+test "f" { assert f(true) == 5 && f(false) == 100 }
+test "g" { assert g(true) == 0 && g(false) == 7 }
+test "h" { assert h(true) == 1 && h(false) == 3 }

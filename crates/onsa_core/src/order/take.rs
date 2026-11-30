@@ -73,9 +73,6 @@ pub(crate) struct Pending<'e> {
     /// `list[..folded]` have their reads in `roots`, which are folded only
     /// when a child writes, once.
     folded: usize,
-    /// A child left its parts: of an assignment, its value is a literal at
-    /// a destination as it is walked (`Walk::expr`), which (DST) reads.
-    pub(super) literal: bool,
 }
 
 type Reads = [(Option<Path>, bool)];

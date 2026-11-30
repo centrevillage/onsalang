@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5"]
+//
+// # W8-03 C3b1 (the L2 of the advisor of C3a2): an assignment evaluates its value, then its place (§3.5), and a `&&` at the
+// # value runs its right operand, which may read what the index of the place writes, or write what it reads. The value is
+// # evaluated before the index in both. The values are worked out by hand from §3.5.
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// The right operand reads `a` before the index writes it.
+fn r4(c: Bool) -> U32 {
+  var bs = [false, false]
+  var a: U32 = 3
+  bs[({
+    a = 9
+    1
+  })] = c && ({
+    let t = a
+    t > 5
+  })
+  if bs[1] { 1 } else { 0 }
+}
+
+// The right operand writes `k` before the place reads it.
+fn r4b(c: Bool) -> U32 {
+  var bs = [false, false]
+  var k: U32 = 0
+  bs[k] = c && next(inout k) > 0
+  if bs[1] { 1 } else { 0 }
+}
+
+// t = 3 and 3 > 5 is false, then a = 9 and bs[1] = false.
+test "r4" { assert r4(true) == 0 }
+// k = 1 and 1 > 0, then bs[1] = true.
+test "r4b" { assert r4b(true) == 1 }

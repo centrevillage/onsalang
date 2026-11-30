@@ -13,12 +13,14 @@
 //! node that writes at a position of a tree goes to a `let __t` before.
 //!
 //! A place is walked step by step (`place.rs`), and an assignment as the
-//! node of its value and its place. It does not yet put out statements in
-//! the right operand of a `Logic` or the condition of a `while` (C3b):
-//! where one of those is needed, it stops on the function ([`Stop`]), which
-//! `lower::finish` normalizes as by default. A Core it cannot hold is an
-//! internal error ([`Halt::Internal`], memo 3.4).
+//! node of its value and its place. The right operand of a `Logic` is
+//! walked at the root of an arm, made an `IfExpr` where it needs one (R4,
+//! `cond.rs`). It does not yet put out statements in the condition of a
+//! `while` (C3b2): where that is needed, it stops on the function
+//! ([`Stop`]), which `lower::finish` normalizes as by default. A Core it
+//! cannot hold is an internal error ([`Halt::Internal`], memo 3.4).
 
+mod cond;
 mod node;
 mod place;
 mod take;
@@ -39,8 +41,6 @@ pub(crate) use take::{Left, Pending, Slot};
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
-    /// The right operand of a `Logic` puts statements out (C3b, R4).
-    Logic,
     /// The condition of a `while` puts statements out (C3b).
     Head,
 }
@@ -144,15 +144,20 @@ impl<'a> Walk<'a> {
             let rest = self.expr(v, role, dest, false, false)?.0;
             self.done(&rest, m);
         }
-        if self.dead {
+        b.stmts = std::mem::replace(&mut self.out, outer);
+        if self.close(undo) {
             b.value = None;
         }
-        b.stmts = std::mem::replace(&mut self.out, outer);
-        self.dead = false;
+        Ok(())
+    }
+
+    /// The end of a block that opens or of the arm of a `Logic` (R4), its
+    /// locals declared from `undo` on: whether it left, which is so no more.
+    fn close(&mut self, undo: usize) -> bool {
         // Past its block a local is no more seen, so a later `Let` of it is a
         // first; where it was declared is kept in `seen` (B-L3).
         self.undo.drain(undo..).for_each(|l| self.visible[l.0 as usize] = false);
-        Ok(())
+        std::mem::take(&mut self.dead)
     }
 
     /// The statements `list`, those after one that leaves dropped.
@@ -184,10 +189,10 @@ impl<'a> Walk<'a> {
         stmt_children(&s, &mut |c| stands.push(stand(Of::Stmt(&s), &c, false, &self.m.tys)));
         let (mut kids, mut pending) = (Vec::new(), Pending::default());
         stmt_children_mut(&mut s, &mut |c| kids.push(c));
-        let rest = self.kids(kids, &stands, head, &mut pending)?;
+        let node::Kids { rest, literal, .. } = self.kids(kids, &stands, head, &mut pending)?;
         // (DST): of a literal assigned, as it is walked, a part left reads its place (V-13).
         let to = to.map(Some);
-        let whole = pending.literal && !self.dead && pending.parts().any(|r| self.meets(r, to.iter()));
+        let whole = literal && !self.dead && pending.parts().any(|r| self.meets(r, to.iter()));
         let unit = block && matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Lit(Lit::Unit)));
         if self.dead || unit {
             self.reads.truncate(m.reads);

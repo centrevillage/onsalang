@@ -96,6 +96,13 @@ pub fn form(e: &Expr) -> bool {
     shape(e) == Shape::Form
 }
 
+/// Whether `e` stands only at a root of the normal form (V-09): a form of
+/// statements or a node that writes, which at a position of a tree goes to
+/// a `let __t` before (R1).
+pub fn rooted(e: &Expr, tys: &Types) -> bool {
+    form(e) || own(e, tys) == Own::Writes
+}
+
 /// What statement `s` does itself, its children not counted: a loop or a
 /// way out is `Effect` (a form with one acts, W8-03), an assignment
 /// `Writes`. Without a `_`, so that a new statement must say.

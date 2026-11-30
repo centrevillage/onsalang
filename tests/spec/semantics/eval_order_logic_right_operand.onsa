@@ -1,0 +1,185 @@
+// onsa.toml
+// [package]
+// name = "eval_order_logic_right_operand"
+// edition = "2026"
+//
+// [export]
+// prefix = "eolr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.2"]
+//
+// # W8-03 C3b1 (R4, the forms of the memo of U7a3, 1.1 and 1.2): the right operand of `&&` and `||` is evaluated left to right as any
+// # expression (§3.5), once and only when the left operand does not decide (`a && b` runs `b` when `a` is true, `a || b` when it is
+// # false). The place of an `inout` argument is fixed when it is evaluated, before an argument after it changes its index (§5.2).
+// # The values are worked out by hand from §3.5, never from an output; the derivation is beside each. `k1` and `k2` are also run in
+// # the C the compiler writes, where the order of the arguments of a call in the right operand is that of §3.5 too.
+//
+// # `k1(true)`: `inout xs[0]` is fixed, then `bump` makes i = 1 and gives 11, `set_to` writes xs[0] = 11: 11 * 1000 + 0 + 1 + 7.
+// [[test.host]]
+// name = "c: the place of an inout argument in a right operand is fixed before the argument after it"
+// target = "host"
+// fn = "eval_order_logic_right_operand.k1"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 11008 },
+//   { call = "fn", args = { c = false }, status = 0, result = 0 },
+// ]
+//
+// # `k2(true)`: `ps[0]` (a = 1) is read, then `bump` makes i = 1 and gives 11: 1 * 100 + 11 == 111, so 1 * 1000 + 1 + 0.
+// [[test.host]]
+// name = "c: a borrowed element in a right operand is read before the argument after it"
+// target = "host"
+// fn = "eval_order_logic_right_operand.k2"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 1001 },
+//   { call = "fn", args = { c = false }, status = 0, result = 0 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+// `i` goes up by one and the new value plus ten is returned.
+fn bump(inout i: U32) -> U32 {
+  i = i + 1
+  i + 10
+}
+
+fn set_to(inout x: U32, v: U32) -> U32 {
+  x = v
+  v
+}
+
+fn first(p: P, v: U32) -> U32 {
+  p.a * 100 + v
+}
+
+// The digit `d` is appended to the log, and returned.
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+fn half(v: U32) -> Result[U32, U32] {
+  if v > 5 { Err(v) } else { Ok(v) }
+}
+
+fn c17(inout j: (U32, U32), inout k: U32) -> U32 {
+  0
+}
+
+fn mark(a: U32, b: Bool) -> U32 {
+  if b { a + 1000 } else { a }
+}
+
+// `inout xs[i]` then a write of `i`, in the right operand of `&&` (K1).
+@export
+pub fn k1(c: Bool) -> U32 {
+  var xs: [U32; 4] = [0; 4]
+  var i: U32 = 0
+  let b = c && set_to(inout xs[i], bump(inout i)) > 0
+  xs[0] * 1000 + xs[1] * 10 + i + (if b { 7 } else { 0 })
+}
+
+// A borrowed `ps[i]` then a write of `i`, in the right operand of `&&` (K2).
+@export
+pub fn k2(c: Bool) -> U32 {
+  var ps: [P; 4] = [P { a: 1, b: 0 }, P { a: 2, b: 0 }, P { a: 3, b: 0 }, P { a: 4, b: 0 }]
+  var i: U32 = 0
+  let b = c && first(ps[i], bump(inout i)) == 111
+  i * 1000 + (if b { 1 } else { 0 }) + ps[0].b
+}
+
+// Two writes in the right operand of `&&` (L1).
+fn l1(c: Bool) -> U32 {
+  var log: U32 = 0
+  let b = c && (tick(inout log, 1) + tick(inout log, 2) > 0)
+  if b { log + 100000 } else { log }
+}
+
+// An `if` with a write in the right operand of `&&` (L2).
+fn l2(c: Bool, d: Bool) -> U32 {
+  var log: U32 = 0
+  let b = c && (if d { tick(inout log, 3) } else { 0 }) > 0
+  if b { log + 100000 } else { log }
+}
+
+// A block in the right operand of `||` (L3).
+fn l3(c: Bool) -> U32 {
+  var log: U32 = 0
+  let b = c || ({
+    let t = tick(inout log, 4)
+    t > 9
+  })
+  if b { log + 100000 } else { log }
+}
+
+// An element read before a `&&` whose right operand writes it, and one after (L4).
+fn l4(c: Bool) -> U32 {
+  var x: U32 = 1
+  let t = (x, c && tick(inout x, 5) > 0, x)
+  t.0 * 100 + t.2
+}
+
+// `?` in the right operand of `&&` (L5).
+fn l5r(c: Bool, v: U32) -> Result[U32, U32] {
+  var log: U32 = 0
+  let b = c && half(v)? > 2
+  if b { Ok(log + 1000) } else { Ok(log + 7) }
+}
+
+fn l5(c: Bool, v: U32) -> U32 {
+  match l5r(c, v) { Ok(x) => x, Err(e) => e + 500 }
+}
+
+// An `inout` call that writes nothing the tuple reads, in the right operand (U4).
+fn u4(c: Bool) -> U32 {
+  var j: (U32, U32) = (1, 2)
+  var k: U32 = 3
+  let t = (j.1, (c && (c17(inout j, inout k) == 0)), j.1)
+  t.0 + t.2
+}
+
+// An argument of effects, then a `&&` whose left operand has an effect and whose right one writes (B-M1).
+fn bm1(u: U32, v: U32, j: U32) -> U32 {
+  let xs: [U32; 2] = [1, 2]
+  var l: U32 = 0
+  let r = mark(u / v, xs[j] > 0 && tick(inout l, 3) > 0)
+  r * 10 + l
+}
+
+// xs[0] = 11 and i = 1 of `c`; nothing of `!c`.
+test "k1" { assert k1(true) == 11008 && k1(false) == 0 }
+test "k2" { assert k2(true) == 1001 && k2(false) == 0 }
+// log = 1 then 12, 1 + 2 > 0: 12 + 100000; of `!c`, no tick.
+test "l1" { assert l1(true) == 100012 && l1(false) == 0 }
+// log = 3, 3 > 0; of `!c` no tick; of `!d` 0 > 0 is false and no tick.
+test "l2" { assert l2(true, true) == 100003 && l2(false, true) == 0 && l2(true, false) == 0 }
+// Of `c`, `||` decides; of `!c`, log = 4 and 4 > 9 is false.
+test "l3" { assert l3(true) == 100000 && l3(false) == 4 }
+// t.0 = 1 is read before `tick` makes x = 15, t.2 = 15 after: 100 + 15; of `!c`, 100 + 1.
+test "l4" { assert l4(true) == 115 && l4(false) == 101 }
+// half(3) = Ok(3) and 3 > 2: 1000; half(9) = Err(9) leaves `l5r`: 9 + 500; of `!c`, no `half`: 7.
+test "l5" { assert l5(true, 3) == 1000 && l5(true, 9) == 509 && l5(false, 9) == 7 }
+// The tuple reads j.1 = 2 twice.
+test "u4" { assert u4(true) == 4 }
+// 8 / 2 = 4, xs[1] = 2 > 0, log = 3 and 3 > 0: mark(4, true) = 1004, then 1004 * 10 + 3.
+test "bm1" { assert bm1(8, 2, 1) == 10043 }
+
+test "the argument before a right operand of effects panics first" {
+  let xs: [U32; 2] = [1, 2]
+  let (u, v, j): (U32, U32, U32) = (8, 0, 5)
+  var l: U32 = 0
+  let r = mark(u / v, xs[j] > 0 && tick(inout l, 3) > 0)   //~ PANIC "the argument before a right operand of effects panics first" @16
+  assert r + l == 0
+}

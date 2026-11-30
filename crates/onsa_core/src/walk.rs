@@ -279,7 +279,7 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
         Of::Expr(e) => match shape(e) {
             Shape::Form => (Stand::Own, false),
             Shape::Literal => (if dest && made_apart(x, tys) { Stand::Own } else { Stand::Tree }, dest),
-            Shape::Other => (Stand::Tree, false),
+            Shape::Logic | Shape::Other => (Stand::Tree, false),
         },
     }
 }
@@ -291,6 +291,9 @@ pub enum Shape {
     Form,
     /// A literal of an aggregate, made where its value goes.
     Literal,
+    /// A `Logic`, which the normalization makes a form `IfExpr` when its
+    /// right operand puts statements out or is a form or writes (R4).
+    Logic,
     Other,
 }
 
@@ -311,7 +314,6 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::Cast(_)
         | ExprKind::Binary { .. }
         | ExprKind::Cmp { .. }
-        | ExprKind::Logic { .. }
         | ExprKind::Call { .. }
         | ExprKind::Prim { .. }
         | ExprKind::Field { .. }
@@ -320,6 +322,7 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::Tag(_)
         | ExprKind::Payload { .. }
         | ExprKind::Panic { .. } => Shape::Other,
+        ExprKind::Logic { .. } => Shape::Logic,
     }
 }
 
