@@ -1,0 +1,39 @@
+// onsa.toml
+// [package]
+// name = "self_assign_logic_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "sal_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+//
+// # The new normalization only (`onsa_cases --run --hosts --next`): R4 makes `b = c || ({ l = l + 1; b })` the `if` whose arm is
+// # `b`, and the C writes `b = b;`. By hand (§3.5): `h1(true)` is 1 (the right operand is not run), `h1(false)` is 10 + 0.
+// [[test.host]]
+// name = "c: the arm of a right operand made an if is the place assigned"
+// target = "host"
+// fn = "self_assign_logic_c.h1"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false }, status = 0, result = 10 },
+// ]
+
+@export
+pub fn h1(c: Bool) -> U32 {
+  var b = false
+  var l: U32 = 0
+  b = c || ({
+    l = l + 1
+    b
+  })
+  l * 10 + (if b { 1 } else { 0 })
+}
