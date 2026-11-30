@@ -28,6 +28,9 @@ impl Walk<'_> {
                 return Ok((Rest::default(), Left::One(Slot::Expr(x))));
             }
         }
+        if !base && !self.spine(x)? {
+            return Ok((Rest::default(), Left::One(Slot::Expr(x))));
+        }
         if dest && shape(x) == Shape::Literal {
             let (rest, parts, _) = self.node(x, role, dest, base)?;
             return Ok((rest, Left::Parts(parts)));
@@ -57,6 +60,25 @@ impl Walk<'_> {
         match value {
             Some(v) if !self.dead => *x = *v,
             _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The blocks of the chain of bases of `x` (of its `Field`s and
+    /// `Index`es, as `Path::of_expr`) flattened in their order, before its
+    /// head is read (C4b2, S1): the one outermost node of a place holds its
+    /// read (`Walk::node`), its bases walked as bases. They are evaluated
+    /// first in `x`, so the order is the same. The blocks of its indices
+    /// stay, after the bases. False when one leaves, as [`Walk::flatten`].
+    fn spine(&mut self, x: &mut Expr) -> R<bool> {
+        let mut x = x;
+        while let ExprKind::Field { base, .. } | ExprKind::Index { base, .. } = &mut x.kind {
+            while let ExprKind::Block(_) = base.kind {
+                if !self.flatten(base)? {
+                    return Ok(false);
+                }
+            }
+            x = base;
         }
         Ok(true)
     }

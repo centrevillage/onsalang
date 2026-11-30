@@ -815,3 +815,93 @@ fn a_state_read_before_an_event_that_writes_another_is_not_copied() {
     has(&normal, "  let y: U32 = t.pick(s.1, y.cnt_0)\n");
     assert!(!normal.contains(": t.M = s.1"), "{normal}");
 }
+
+/// W8-03 C4b2 (R-543): the blocks of the chain of the base of a place are
+/// flattened before its head, so the place is read whole, as the verifier
+/// reads it: a later element that writes another field takes nothing (once
+/// `w.p.a` was copied before `w.p.b` was written), and the place under two
+/// blocks is named once, then copied before the later element writes it.
+#[test]
+fn a_place_whose_base_is_a_block_is_read_whole() {
+    let w = "pub struct W {\n  p: P,\n  n: U32,\n}\n";
+    let src = format!(
+        "{w}pub fn f(w0: W) -> U32 {{\n  var w = w0\n  var k = 0\n  let t = [({{\n    k = 1\n    w.p\n  }}).a, {{\n    w.p.b = 5\n    2\n  }}]\n  t[0] + k\n}}\n"
+    );
+    let (normal, _) = both(&src, "f");
+    has(&normal, "  k = 1:U32\n  w.0.1 = 5:U32\n  let t: [U32; 2] = [w.0.0, 2:U32]\n");
+    let src = "pub fn f(c: U32, d: U32) -> U32 {\n  var grid = [[mkp(1), mkp(2)], [mkp(3), mkp(4)]]\n  var k = 0\n  var v = 0\n  let t = [({\n    k = 1\n    ({\n      v = 1\n      grid\n    })[c]\n  })[d], {\n    grid[0] = [mkp(5), mkp(6)]\n    mkp(3)\n  }]\n  t[0].a + k + v\n}\n";
+    let (normal, _) = both(src, "f");
+    has(
+        &normal,
+        "  k = 1:U32\n  v = 1:U32\n  alias __r: [t.P; 2] = grid[c]\n  let __t: t.P = __r[d]\n  grid[known 0:U32] = [t.mkp(5:U32), t.mkp(6:U32)]\n  let t: [t.P; 2] = [__t, t.mkp(3:U32)]\n",
+    );
+}
+
+/// W8-03 C4b2 (R-544): a place of a `__t` made holds no read of a place of
+/// its own, so it is copied, not named: of a value (the call `mka(1)`), and
+/// of a view, which the later element writes through (a name of it would
+/// read 9).
+#[test]
+fn a_projection_of_a_temporary_is_copied() {
+    let mka = "fn mka(a: U32) -> [P; 2] {\n  [mkp(a), mkp(a)]\n}\n";
+    let src = format!(
+        "{mka}pub fn f(i: U32) -> U32 {{\n  var v = i\n  let t = [mka(1)[v], {{\n    v = 0\n    mkp(3)\n  }}]\n  t[0].a\n}}\n"
+    );
+    let (normal, _) = both(&src, "f");
+    has(&normal, "  let __t: [t.P; 2] = t.mka(1:U32)\n  let __t: t.P = __t[v]\n  v = 0:U32\n");
+    let src = "pub fn f(c: U32) -> U32 {\n  var arr = [mkp(20), mkp(30)]\n  let t = [arr.slice(0, 2)[c], {\n    arr[0] = mkp(9)\n    mkp(3)\n  }]\n  t[0].a\n}\n";
+    let (normal, _) = both(src, "f");
+    has(
+        &normal,
+        "  let __t: t.P = __t[c]\n  arr[known 0:U32] = t.mkp(9:U32)\n  let t: [t.P; 2] = [__t, t.mkp(3:U32)]\n",
+    );
+    assert!(!normal.contains("alias"), "{normal}");
+}
+
+/// W8-03 C4b2: a part of a literal at a destination moved out to the outer
+/// one keeps the read of its place (`Rest::place`), so an aggregate element
+/// taken before a later one that acts is named, not copied.
+#[test]
+fn a_part_moved_out_keeps_its_place() {
+    let src = "pub fn f(c: U32, q: P) -> U32 {\n  var arr = [mkp(1), mkp(2)]\n  var v = 0\n  var gg = [[q, q], [q, q]]\n  gg = [[arr[c], q], [{\n    v = 1\n    mkp(2)\n  }, mkp(3)]]\n  gg[0][0].a + v\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  alias __r: t.P = arr[c]\n  v = 1:U32\n  gg = [[__r, q], [t.mkp(2:U32), t.mkp(3:U32)]]\n");
+}
+
+/// The M24 of the review of W8-03 C4b: the earlier children a write meets
+/// are taken in their order, each once: `k` before `k + __t`, and no copy
+/// of a copy.
+#[test]
+fn the_children_a_write_meets_are_taken_in_their_order() {
+    let src = "fn tick(inout log: U32, d: U32) -> U32 {\n  log = log * 10 + d\n  log\n}\npub fn f(k0: U32) -> U32 {\n  var log: U32 = 0\n  var k = k0\n  let xs = [k, k + tick(inout log, 2), bump(inout k)]\n  xs[0] + xs[1] + xs[2] + log + k\n}\n";
+    let (normal, _) = both(src, "f");
+    has(
+        &normal,
+        "  let __t: U32 = k\n  let __t: U32 = (k + __t)\n  let __t: U32 = t.bump(inout k)\n  let xs: [U32; 3] = [__t, __t, __t]\n",
+    );
+    assert_eq!(normal.matches(": U32 = __t\n").count(), 0, "{normal}");
+}
+
+/// The X13 of the review of W8-03 C4b, the false side of (b'): the value
+/// of an assignment writes `v`, which its place reads nowhere, so it stays.
+#[test]
+fn a_value_that_writes_what_the_place_does_not_read_stays() {
+    let src = "pub fn f(i: U32) -> U32 {\n  var g: [[U32; 3]; 3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]\n  var k = i\n  var v = i\n  g[2][k % 3] = bump(inout v)\n  g[2][0] + v\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  g[known 2:U32][known (k % 3:U32)] = t.bump(inout v)\n");
+}
+
+/// The M-3 of the review of W8-03 C4b2: whether a child taken is copied is
+/// of its own place (`Pending::met`), not of the others taken with it. Of
+/// the two taken before the later element, the write of `grid[0]` meets the
+/// place of the first, copied; the write of `v` only the index of the
+/// second, which stays named.
+#[test]
+fn each_child_taken_is_copied_by_its_own_place() {
+    let src = "pub fn f(c: U32, v0: U32) -> U32 {\n  var grid = [mkp(c), mkp(2)]\n  var arr = [mkp(3), mkp(4)]\n  var v = v0\n  let t = [grid[v % 2], arr[v % 2], ({\n    v = 1\n    grid[0] = mkp(7)\n    mkp(3)\n  })]\n  t[0].a + t[1].a + t[2].a + v\n}\n";
+    let (normal, _) = both(src, "f");
+    has(
+        &normal,
+        "  let __t: t.P = grid[known (v % 2:U32)]\n  alias __r: t.P = arr[known (v % 2:U32)]\n  v = 1:U32\n  grid[known 0:U32] = t.mkp(7:U32)\n  let t: [t.P; 3] = [__t, __r, t.mkp(3:U32)]\n",
+    );
+}

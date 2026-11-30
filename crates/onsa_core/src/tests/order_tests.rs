@@ -413,7 +413,7 @@ fn rule(put: bool, shown: usize, made: impl FnOnce(&mut Walk<'_>) -> (Vec<Rest>,
     }
     let at = w.mark();
     w.out.extend(put.then_some(Stmt { span: unit.span, kind: StmtKind::Break }));
-    w.before(&mut pending, at, &r, true)
+    w.before(&mut pending, at, &r, true).into_iter().map(|(j, t, _)| (j, t)).collect()
 }
 
 /// A summary that wrote a place not known (of a call, or of a form in its
@@ -743,12 +743,12 @@ fn parts_moved_up_are_folded_again() {
     assert_eq!(w.before(&mut inner, at, &Rest::default(), true), vec![]);
     outer.push(Left::Parts(inner), (Role::Read, true), Rest::default(), &w.seen);
     let at = w.mark();
-    w.settle(&mut outer, &[(0, Term::Count)], at).expect("taken");
+    w.settle(&mut outer, &[(0, Term::Count, false)], at).expect("taken");
     // A child writes `i`, which the part left reads.
     let at = w.mark();
     w.seen.write(path(1));
     // The part taken stays where it was (its number does not move).
-    assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(1, Term::Reads)]);
+    assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(1, Term::Reads, false)]);
 }
 
 /// A function `flip` that writes `k` and gives a `Bool`, and one `pick`
@@ -1233,17 +1233,21 @@ fn the_index_takes_out_what_a_write_meets() {
 }
 
 /// The normalization is linear in the size of a wide literal (W8-03 C4b):
-/// of five forms whose earlier children a write meets or not, each of `n`
-/// and of `4n` elements, `order::normalize` alone, the least of three
-/// runs, takes less than 8 times as long at `4n` (4 of a linear time, 16
-/// of a square): a read of a field the writes keep, reads of locals each
+/// of seven forms whose earlier children a write meets or not, each of `n`
+/// and of `4n` elements (`n` 500, of the last two 2000), `order::normalize`
+/// alone, the least of three runs, takes less than 8 times as long at `4n`
+/// (4 of a linear time, 16 of a square): a read of a field the writes keep, reads of locals each
 /// written after, a read of a field of a field, many reads of the index
-/// of a place after a value of many writes (b'), and many parameters.
+/// of a place after a value of many writes (b'), many parameters, many
+/// elements made apart before a block of many writes of its own local
+/// (C4b2: no scan of the writes for each child taken), and pairs of an
+/// element made apart and a block that writes after reads of a local (the
+/// M19 of the review of C4b: the children taken leave `Pending::live`).
 #[test]
 fn the_normalization_is_linear_in_a_wide_literal() {
     let list = |n: usize, f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join(", ");
     let block = |w: &str, v: &str| format!("{{\n    {w}\n    {v}\n  }}");
-    let forms: [(&str, &dyn Fn(usize) -> String); 5] = [
+    let forms: [(&str, &dyn Fn(usize) -> String); 7] = [
         ("onefield", &|n| {
             let items = list(n, &|i| match i {
                 0 => "p.a".into(),
@@ -1276,9 +1280,21 @@ fn the_normalization_is_linear_in_a_wide_literal() {
             let (params, items) = (list(n, &|i| format!("p{i}: U32")), list(n, &|i| format!("p{i}")));
             format!("pub fn f({params}) -> U32 {{\n  let t = [{items}]\n  t[0]\n}}\n")
         }),
+        ("innerout", &|n| {
+            let writes = "\n    a = a +% 1".repeat(n / 2);
+            let last = block(&format!("var a = c{writes}\n    v = 1"), "mkp(a +% v)");
+            let items = list(n / 2, &|_| "mkp(1)".into());
+            format!("pub fn f(c: U32) -> U32 {{\n  var v = c\n  let t = [{items}, {last}]\n  t[0].a\n}}\n")
+        }),
+        ("pairs", &|n| {
+            let reads = list(n / 2, &|_| "v +% 0".into());
+            let pairs = list(n / 4, &|_| format!("mkp(1).a, {}", block("v = 1", "c")));
+            format!("pub fn f(c: U32) -> U32 {{\n  var v = c\n  let t = [{reads}, {pairs}]\n  t[0]\n}}\n")
+        }),
     ];
-    let n = 500;
     for (name, form) in forms {
+        // The square of the last two is small yet at 500 (the C4b2 report).
+        let n = if matches!(name, "innerout" | "pairs") { 2000 } else { 500 };
         let time = |n: usize| {
             let mut m =
                 core_opts(&format!("{HEAD}{}", form(n)), LowerOptions { skip_normalize: true, ..Default::default() });

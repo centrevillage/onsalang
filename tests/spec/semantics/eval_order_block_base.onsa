@@ -1,0 +1,511 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+
+// W8-03 C4b2 (R-543, R-544): a place whose base is a block, `({ S; grid[c] })[I]`, and the projection of a view, `arr.slice(0, 2)[c]`, in a
+// literal before a later element that writes the place they read. §3.5 evaluates the elements of a literal from the left, each to its value, the
+// base of an index before the index, a block's statements before its value; the right side of an assignment before the place is written. So
+// an element keeps the value it read, though a later element (or the assignment) writes its place. The values are worked out by hand from §3.5;
+// each function is called with arguments that give another value where the place is read after the write. The normal form once lost the read of
+// the place under the block (an internal error, V-21 or V-13), or named the projection of the view and read it after the write (a value of 9).
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  p: P,
+  n: U32,
+}
+
+pub struct WA {
+  ps: [P; 2],
+  n: U32,
+}
+
+fn mkp(a: U32) -> P {
+  P { a: a, b: a }
+}
+
+fn mkw(a: U32) -> W {
+  W { p: mkp(a), n: a }
+}
+
+fn mkwa(a: U32) -> WA {
+  WA { ps: [mkp(a), mkp(a +% 1)], n: a }
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k +% 10
+  k
+}
+
+fn id(x: U32) -> U32 {
+  x
+}
+
+// The index a block whose statements write `k` (d1b).
+pub fn d1b(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var k = 0
+  let t = [({
+    k = 1
+    grid[c]
+  })[{
+    k = 2
+    d
+  }], {
+    grid[0] = [mkp(5), mkp(6)]
+    mkp(3)
+  }]
+  t[0].a +% k
+}
+
+// The index a block whose value reads `c` (d1d).
+pub fn d1d(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var k = 0
+  let t = [({
+    k = 1
+    grid[c]
+  })[{
+    k = 2
+    c % 2
+  }], {
+    grid[0] = [mkp(5), mkp(6)]
+    mkp(3)
+  }]
+  t[0].a +% k
+}
+
+// A literal assigned to the place its element reads (pre1): the literal is made, then assigned.
+pub fn pre1(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var k = 0
+  grid[1] = [mkp(1), ({
+    k = 1
+    grid[c]
+  })[{
+    k = 2
+    d
+  }]]
+  grid[0][0].a +% k
+}
+
+pub fn pre1b(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var k = 0
+  grid[1] = [mkp(1), ({
+    k = 1
+    grid[c]
+  })[{
+    k = 2
+    d
+  }]]
+  grid[1][1].a +% k
+}
+
+// An element between, and the index `k` the block writes (rt, R-543).
+pub fn between(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var k = d
+  let t = [({
+    k = 1
+    grid[c]
+  })[k], mkp(1), {
+    grid[c] = [mkp(5), mkp(6)]
+    mkp(3)
+  }]
+  t[0].a +% k
+}
+
+// The index a call that writes `v` (e4).
+pub fn e4(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var v = c
+  var k = d
+  let t = [({
+    k = 1
+    grid[c]
+  })[bump(inout v) % 2], {
+    grid[0] = [mkp(5), mkp(6)]
+    mkp(3)
+  }]
+  t[0].a +% v +% k
+}
+
+// A field over the index, the later element writes the same field (g2).
+pub fn g2(c: U32, d: U32) -> U32 {
+  var gw = [[mkw(c), mkw(d)], [mkw(d), mkw(c)]]
+  var k = 0
+  let t = [({
+    k = 1
+    gw[c]
+  })[{
+    k = 2
+    d
+  }].p, {
+    gw[0][0].p = mkp(9)
+    mkp(3)
+  }]
+  t[0].a +% k +% gw[0][0].n
+}
+
+// The block the base of a field under the index (g3).
+pub fn g3(c: U32, d: U32) -> U32 {
+  var ga = [mkwa(c), mkwa(d)]
+  var k = 0
+  let t = [({
+    k = 1
+    ga[c]
+  }).ps[{
+    k = 2
+    d
+  }], {
+    ga[0].ps[0] = mkp(9)
+    mkp(3)
+  }]
+  t[0].a +% k +% ga[0].n
+}
+
+// The form of g3 in a literal assigned to the place it reads (g4).
+pub fn g4(c: U32, d: U32) -> U32 {
+  var ga = [mkwa(c), mkwa(d)]
+  var k = 0
+  ga[1].ps = [mkp(1), ({
+    k = 1
+    ga[c]
+  }).ps[{
+    k = 2
+    d
+  }]]
+  ga[1].ps[1].a +% k
+}
+
+// A struct literal assigned to the place its field reads (g5).
+pub fn g5(c: U32, d: U32) -> U32 {
+  var gw = [[mkw(c), mkw(d)], [mkw(d), mkw(c)]]
+  var k = 0
+  gw[1][0] = W { p: ({
+    k = 1
+    gw[c]
+  })[{
+    k = 2
+    d
+  }].p, n: 4 }
+  gw[1][0].p.a +% gw[1][0].n +% k
+}
+
+// Two blocks on the chain of the base, one in the other.
+pub fn nest(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c +% 40), mkp(d +% 50)], [mkp(d +% 60), mkp(c +% 70)]]
+  var k = d
+  var v = c
+  let t = [({
+    k = k +% 1
+    ({
+      v = v +% 1
+      grid
+    })[c]
+  })[d], {
+    grid[0] = [mkp(5), mkp(6)]
+    mkp(3)
+  }]
+  t[0].a +% k *% 3 +% v *% 5
+}
+
+// The projection of a view, the later element writes what it views.
+pub fn view(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  let t = [arr.slice(0, 2)[c], {
+    arr[0] = mkp(9)
+    arr[1] = mkp(8)
+    mkp(3)
+  }]
+  t[0].a
+}
+
+// The same, the start of the range a block, an element between.
+pub fn view_start(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var k = 0
+  let t = [arr.slice(({
+    k = 2
+    0
+  }), 2)[c], mkp(k), {
+    arr[0] = mkp(9)
+    arr[1] = mkp(8)
+    mkp(3)
+  }]
+  t[0].a +% t[1].a
+}
+
+// A later element writes both the index and the place an element reads: one of the writes meets its place.
+pub fn both_written(i: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var v = i
+  let t = [arr[v], {
+    v = 1
+    arr[0] = mkp(9)
+    mkp(3)
+  }]
+  t[0].a +% v
+}
+
+// An element named before a later element that acts is copied before a third one writes its place.
+pub fn named_then_written(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var v = 0
+  let t = [arr[c], {
+    v = 1
+    mkp(1)
+  }, {
+    arr[0] = mkp(9)
+    mkp(2)
+  }]
+  t[0].a +% v
+}
+
+fn rd(p: P) -> U32 {
+  p.a +% p.b
+}
+
+fn mka(a: U32) -> [P; 2] {
+  [mkp(a), mkp(a +% 1)]
+}
+
+// The base a block in more positions (the s5, s6, s7, s9, s12 and s14 of the first stage of the advice on W8-03 C4b2): its statements run
+// first in the chain, in the position where the chain is evaluated.
+// An argument of a call, before a later argument that writes `k`.
+pub fn in_arg(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var k = 0
+  let r = rd(({
+    k = 2
+    arr
+  })[c]) +% bump(inout k)
+  r *% 100 +% k
+}
+
+// The right side of `&&`: evaluated only when the left does not decide (§3.5), so `k` is written only then.
+pub fn in_and(c: U32, d: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var k = 0
+  var r = 0
+  if c == 0 && ({
+    k = 7
+    arr
+  })[d].a > 0 {
+    r = k
+  }
+  r *% 100 +% k
+}
+
+// The head of a `while`: evaluated before each turn, so `k` is written once more than the body runs.
+pub fn in_while(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var k = 0
+  var r = 0
+  while ({
+    k = k +% 1
+    arr
+  })[c].a +% k < 40 {
+    r = r +% 1
+    k = k +% 1
+  }
+  r *% 100 +% k
+}
+
+// A block that declares a local it is the value of.
+pub fn in_local(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  ({
+    var tmp = arr
+    tmp[0] = mkp(77)
+    tmp
+  })[c].a
+}
+
+// The index of the place assigned to: the right side first, then the place, its block after it (§3.5).
+pub fn in_dest(c: U32, d: U32) -> U32 {
+  var arr = [mkp(20), mkp(31)]
+  var grid = [[mkp(40), mkp(50)], [mkp(60), mkp(70)]]
+  var k = 5
+  grid[({
+    k = 1
+    arr
+  })[c].a % 2][d] = mkp(k)
+  grid[1][0].a *% 100 +% grid[0][0].a +% k
+}
+
+// A block whose value is an `if`.
+pub fn in_if(c: U32, d: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var k = 0
+  let r = ({
+    k = 3
+    if c == 0 {
+      arr
+    } else {
+      mka(5)
+    }
+  })[d].a
+  r *% 100 +% k
+}
+
+// The value of an element a block whose value is a chain with a block at its base (the f1 of the review of W8-03 C4b2), and the base of the
+// chain a block whose value is a block (its f2): every block of the chain runs before the place is read, before the assignment writes it.
+pub fn value_chain(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c +% 40), mkp(d +% 50)], [mkp(d +% 60), mkp(c +% 70)]]
+  var k = 0
+  grid[1] = [({
+    k = 9
+    mkp(3)
+  }), ({
+    k = 1
+    ({
+      k = 2
+      grid
+    })[c][d]
+  })]
+  grid[1][1].a +% grid[0][0].a *% 3 +% k
+}
+
+pub fn value_nested(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c +% 40), mkp(d +% 50)], [mkp(d +% 60), mkp(c +% 70)]]
+  var k = 0
+  grid[1] = [({
+    k = 9
+    mkp(3)
+  }), ({
+    k = 1
+    ({
+      k = 2
+      grid
+    })
+  })[c][d]]
+  grid[1][1].a +% grid[0][0].a *% 3 +% k
+}
+
+test "the index a block that writes" {
+  assert d1b(0, 1) == 3
+  assert d1b(0, 0) == 2
+}
+
+test "the index a block that reads" {
+  assert d1d(0, 1) == 2
+}
+
+test "a literal assigned to the place it reads" {
+  assert pre1(0, 0) == 2
+  assert pre1b(1, 0) == 2
+}
+
+test "an element between" {
+  assert between(0, 1) == 2
+}
+
+test "the index a call that writes" {
+  assert e4(0, 1) == 11
+}
+
+test "a field over the index" {
+  assert g2(0, 0) == 2
+}
+
+test "a block under a field under the index" {
+  assert g3(0, 0) == 2
+  assert g4(1, 0) == 2
+}
+
+test "a struct literal assigned to the place it reads" {
+  assert g5(1, 0) == 6
+}
+
+test "two blocks on the chain of the base" {
+  assert nest(0, 1) == 62
+}
+
+test "the projection of a view" {
+  assert view(0) == 20
+  assert view(1) == 30
+  assert view_start(0) == 22
+}
+
+test "a later element writes the index and the place" {
+  assert both_written(0) == 21
+}
+
+test "a named element, then a write of its place" {
+  assert named_then_written(0) == 21
+}
+
+test "the base a block in an argument" {
+  assert in_arg(0) == 5212
+}
+
+test "the base a block on the right of and" {
+  assert in_and(0, 1) == 707
+  assert in_and(1, 1) == 0
+}
+
+test "the base a block in the head of a while" {
+  assert in_while(0) == 1021
+}
+
+test "the base a block that declares a local" {
+  assert in_local(0) == 77
+  assert in_local(1) == 30
+}
+
+test "the base a block in the index of the place assigned to" {
+  assert in_dest(1, 0) == 541
+}
+
+test "the base a block whose value is an if" {
+  assert in_if(0, 1) == 3003
+  assert in_if(1, 1) == 603
+}
+
+test "the value of an element a chain with a block at its base" {
+  assert value_chain(0, 0) == 162
+  assert value_chain(1, 1) == 196
+}
+
+test "the base a block whose value is a block" {
+  assert value_nested(0, 0) == 162
+  assert value_nested(1, 1) == 196
+}
+
+// The base of the index out of range panics before the block of the index divides by zero (§3.5: the base, its check, then the index).
+test "the check of the base before the block of the index" {
+  var grid = [[mkp(40), mkp(50)], [mkp(60), mkp(70)]]
+  var k = 0
+  let c = id(0)
+  let z = id(0)
+  let r = ({ //~ PANIC "the check of the base before the block of the index"
+    k = 1
+    grid
+  })[c +% 5][({
+    let y = 1 / z
+    y
+  })].a
+  assert r +% k == 0
+}
+
+test "the check of the base in its block before the block of the index" {
+  var grid = [[mkp(40), mkp(50)], [mkp(60), mkp(70)]]
+  var k = 0
+  let c = id(0)
+  let z = id(0)
+  let r = ({
+    k = 1
+    grid[c +% 5] //~ PANIC "the check of the base in its block before the block of the index"
+  })[({
+    let y = 1 / z
+    y
+  })].a
+  assert r +% k == 0
+}

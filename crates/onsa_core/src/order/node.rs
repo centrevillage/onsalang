@@ -33,6 +33,10 @@ pub(crate) struct Rest {
     pub(crate) own: bool,
     /// What is left reads the places of this range of `Walk::reads`.
     pub(crate) reads: Range<usize>,
+    /// Of them, the read of the place it is, which its node read at its
+    /// head (`paths::outermost`, C4b2); `None` of a base, whose outer node
+    /// holds it, and of a place of a `__t` made, of no place read.
+    pub(crate) place: Option<usize>,
     /// What it wrote itself in `Walk::seen`, from the mark to the end, seen
     /// once its node is walked (as the verifier's `expr_end`): of a call,
     /// what its `inout` arguments write; of a form, what its arms do.
@@ -115,9 +119,10 @@ impl Walk<'_> {
         let own = effects::own(x, tys);
         let (path, place) = paths::outermost(&self.alias, x, base);
         let start = self.reads.len();
-        if let Some(p) = path {
+        let read = path.map(|p| {
             self.reads.push((self.known.path(p), true));
-        }
+            start
+        });
         let mut writes = Vec::new();
         if own == Own::Writes && !m.writes.call(x, &self.alias, &mut |_, p| writes.push(self.known.path(p))) {
             writes.push(None);
@@ -142,7 +147,7 @@ impl Walk<'_> {
             writes.into_iter().for_each(|w| self.seen.write(w));
             rest.seen = (at, self.seen.written());
         }
-        Ok((Rest { reads: start..self.reads.len(), ..rest }, pending, arm))
+        Ok((Rest { reads: start..self.reads.len(), place: read, ..rest }, pending, arm))
     }
 
     /// The children `kids` of a node, a statement or a step of a place,
@@ -238,7 +243,8 @@ impl Walk<'_> {
         }
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
-        Ok(Kids { rest: Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), seen }, literal, opened })
+        let rest = Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), place: None, seen };
+        Ok(Kids { rest, literal, opened })
     }
 
     /// The earlier children of `pending` taken before child `r`, walked
@@ -257,8 +263,15 @@ impl Walk<'_> {
     /// place ([`Pending::met`]); only those and the `Pend::live` ones are
     /// looked at, as no term holds of any other (memo 2.2). The reads met
     /// are taken out of `pending`, so what it gives is to be given to
-    /// [`Walk::settle`] with `pending`, as `Walk::kids` does.
-    pub(crate) fn before(&self, pending: &mut Pending<'_>, m: Mark, r: &Rest, counted: bool) -> Vec<(usize, Term)> {
+    /// [`Walk::settle`] with `pending`, as `Walk::kids` does: each child taken
+    /// with its term, and whether a read met is its place.
+    pub(crate) fn before(
+        &self,
+        pending: &mut Pending<'_>,
+        m: Mark,
+        r: &Rest,
+        counted: bool,
+    ) -> Vec<(usize, Term, bool)> {
         let (put, mut acting, mut taken) = (self.out.len() > m.out, self.acts(m), Vec::new());
         let end = self.seen.written();
         let out = self.seen.outside(m.seen, end);
@@ -269,15 +282,15 @@ impl Walk<'_> {
             return taken;
         }
         let (mut live, mut met) = (pending.live.iter().rev().copied().peekable(), met.into_iter().peekable());
-        while let Some(j) = live.peek().max(met.peek()).copied() {
-            let (_, hit) = (live.next_if_eq(&j), met.next_if_eq(&j).is_some());
+        while let Some(j) = live.peek().copied().max(met.peek().map(|h| h.0)) {
+            let (_, hit) = (live.next_if_eq(&j), met.next_if(|h| h.0 == j));
             let p = &pending.list[j as usize];
             let wrote = p.rest.writes(&self.seen);
             let count = counted && p.counted;
             let read = || self.read(r.reads.clone(), self.seen.seen_out(p.rest.seen.0, p.rest.seen.1));
-            let Some(t) = term(put, acting, (&p.rest, wrote), r, count, (|| hit, read)) else { continue };
+            let Some(t) = term(put, acting, (&p.rest, wrote), r, count, (|| hit.is_some(), read)) else { continue };
             acting |= p.rest.eff || p.rest.own;
-            taken.push((j as usize, t));
+            taken.push((j as usize, t, hit.is_some_and(|h| h.1)));
         }
         taken
     }

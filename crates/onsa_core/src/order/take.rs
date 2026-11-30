@@ -39,9 +39,6 @@ pub(crate) struct Pend<'e> {
     pub(super) counted: bool,
     /// A write of it was seen out of it once it was walked.
     wrote: bool,
-    /// Its first read is met by what the child it is taken before writes
-    /// ([`Pending::met`]), until it is taken.
-    first: bool,
 }
 
 impl Pend<'_> {
@@ -85,7 +82,7 @@ impl<'e> Pending<'e> {
     /// `counted`, as earlier ones, unless nothing is left of them.
     pub(crate) fn push(&mut self, x: Left<'e>, (role, counted): (Role, bool), rest: Rest, seen: &Seen) {
         match x {
-            Left::One(x) => self.add(Pend { wrote: rest.writes(seen), x, role, rest, counted, first: false }),
+            Left::One(x) => self.add(Pend { wrote: rest.writes(seen), x, role, rest, counted }),
             Left::Parts(parts) => parts.list.into_iter().for_each(|p| self.add(p)),
         }
     }
@@ -113,13 +110,17 @@ impl<'e> Pending<'e> {
     }
 
     /// The children of which a read not let go (of `reads`) may be of a
-    /// place one of `writes` writes, from the last, each once, a child whose
-    /// first read is one marked `Pend::first`. Those not yet indexed are
+    /// place one of `writes` writes, from the last, each once, with whether
+    /// one of the reads met is its place (`Rest::place`). Those not yet indexed are
     /// first; the reads met are taken out of the index, so each child of
     /// them is to be taken: [`Walk::before`] takes them, and `Walk::settle`
     /// lets go of their reads. One taken, or let go, may be met still, and
     /// is passed over.
-    pub(super) fn met<'w>(&mut self, reads: &Reads, writes: impl Iterator<Item = &'w Option<Path>>) -> Vec<u32> {
+    pub(super) fn met<'w>(
+        &mut self,
+        reads: &Reads,
+        writes: impl Iterator<Item = &'w Option<Path>>,
+    ) -> Vec<(u32, bool)> {
         let index = self.index.get_or_insert_with(Box::default);
         for (j, p) in self.list.iter().enumerate().skip(self.indexed) {
             for k in p.rest.reads.clone().filter(|&k| reads[k].1) {
@@ -131,26 +132,30 @@ impl<'e> Pending<'e> {
         writes.for_each(|w| index.met(w.as_ref(), &mut hits));
         let mut met = Vec::new();
         for (j, k) in hits {
-            let (p, k) = (&mut self.list[j as usize], k as usize);
+            let (p, k) = (&self.list[j as usize], k as usize);
             if p.rest.reads.contains(&k) && reads[k].1 {
-                p.first |= k == p.rest.reads.start;
-                met.push(j);
+                met.push((j, p.rest.place == Some(k)));
             }
         }
         met.sort_unstable_by(|a, b| b.cmp(a));
-        met.dedup();
+        // Of one child met by several reads, whether any is its place.
+        met.dedup_by(|b, a| {
+            let same = a.0 == b.0;
+            a.1 |= same && b.1;
+            same
+        });
         met
     }
 
     /// Child `j` taken: it leaves the fold, its reads let go but those of
     /// `keep` (in `reads`), which it reads still, and which stay in the
-    /// index, met by no write of what it is taken before.
+    /// index, met by no write of what it is taken before. Its place is let
+    /// go: a name taken again is copied whatever it meets (`Walk::settle`).
     fn forget(&mut self, j: usize, keep: Range<usize>, reads: &mut Reads) {
         let p = &mut self.list[j];
         let rest = std::mem::take(&mut p.rest);
         (self.eff, self.own) = (self.eff - u32::from(rest.eff), self.own - u32::from(rest.own));
         self.wrote -= u32::from(std::mem::take(&mut p.wrote));
-        p.first = false;
         rest.reads.filter(|k| !keep.contains(k)).for_each(|k| reads[k].1 = false);
         p.rest.reads = keep;
     }
@@ -164,35 +169,38 @@ impl Walk<'_> {
     /// those put out (B-M1). By its role (memo 2.2): a place an `inout`
     /// writes through (B-L8) named `Alias { write: true }`, a base named; a
     /// place of an aggregate read named, unless what the child put out
-    /// writes it (its first read met, [`Pending::met`]; of one that reads
-    /// nothing, a write seen out) or it is a name made already, then copied; any other value
-    /// to a `let`; the prefix of a step named, written through as its place.
+    /// writes it (its place met, of `taken`, [`Pending::met`]) or it is a
+    /// name made already, then copied; any other value to a `let`; the
+    /// prefix of a step named, written through as its place. A place read
+    /// is named only when it holds the read of its place (`Rest::place`,
+    /// C4b2): one of none is of a `__t` made, which may view a place no
+    /// read is left of (R-544), so it is copied. A base is named still,
+    /// though it be such a projection: its `h` family of R-544 is left (C4b3).
     /// Its reads are let go, but a name of a value reads its place still:
     /// when a later child writes that, (b) takes it again, to a copy. Of an
     /// `inout` of no place, a view goes to a `let` (`alias::with_views`
     /// resolves it) that reads nothing: it is a reference of a place and
     /// bounds fixed, what it views read in the callee after every argument
     /// (§3.5), and a later child writes that in no source (E0702).
-    pub(crate) fn settle(&mut self, pending: &mut Pending<'_>, taken: &[(usize, Term)], m: Mark) -> R<()> {
+    pub(crate) fn settle(&mut self, pending: &mut Pending<'_>, taken: &[(usize, Term, bool)], m: Mark) -> R<()> {
         if taken.is_empty() {
             return Ok(());
         }
         let mut stmts = Vec::with_capacity(taken.len());
-        for &(j, _) in taken.iter().rev() {
+        for &(j, _, since) in taken.iter().rev() {
             let p = &mut pending.list[j];
-            let since = p.first || p.rest.reads.is_empty() && self.seen.outside(m.seen, self.seen.written());
             let (s, keep) = match &mut p.x {
                 Slot::Place(b, write, at) => (self.name(b, *write, *at)?, 0..0),
                 Slot::Expr(x) => {
-                    // `Walk::node` reads first the place a child is.
-                    let at = p.rest.reads.start..p.rest.reads.end.min(p.rest.reads.start + 1);
                     let named = matches!(x.kind, ExprKind::Local(l) if self.made(l));
                     match (x.as_place(), p.role) {
                         (Some(place), Role::Inout | Role::Base) => (self.alias(x, place, p.role == Role::Inout), 0..0),
                         (None, Role::Inout) if self.m.facts(x.ty).views => (self.hold(x), 0..0),
                         (None, Role::Inout) => return internal(x.span, "an `inout` of no place nor view taken"),
-                        (Some(place), Role::Read | Role::Dest) if self.m.tys.is_aggregate(x.ty) && !named && !since => {
-                            (self.alias(x, place, false), at)
+                        (Some(place), Role::Read | Role::Dest)
+                            if self.m.tys.is_aggregate(x.ty) && !named && !since && p.rest.place.is_some() =>
+                        {
+                            (self.alias(x, place, false), p.rest.place.map_or(0..0, |k| k..k + 1))
                         }
                         _ => (self.hold(x), 0..0),
                     }
