@@ -1,0 +1,432 @@
+// onsa.toml
+// [package]
+// name = "eval_order_while_head_exits"
+// edition = "2026"
+//
+// [export]
+// prefix = "ewhx_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§9.1"]
+//
+// # W8-03 C3b2 (the head of a `while` that leaves and the jumps in it): a `return` or a `?` in the condition of a `while` leaves the
+// # function (§7, §9.1) after the operands written before it; a `break` or a `continue` in the condition of a `while`, or in the
+// # condition of a `while` that is in a condition, is of the loop around that `while` (§7: the condition is outside the body), and
+// # the writes made before it stay. A `continue` in the body of a `while` goes back to the condition, which is evaluated again.
+// # The values are worked out by hand from §3.5 and §7, never from an output; the derivation is beside each. The loops of
+// # `leaves_a_while_true` and `w3` end only when the jump goes to the loop around the `while`; a jump that went to the loop of
+// # the head alone (a wrong flag) would not stop them.
+//
+// [[test.host]]
+// name = "c: return in the condition of a while"
+// target = "host"
+// fn = "eval_order_while_head_exits.w7"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 911 },
+// ]
+//
+// [[test.host]]
+// name = "c: a ? in the condition of a while"
+// target = "host"
+// fn = "eval_order_while_head_exits.w8"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 506 },
+// ]
+//
+// [[test.host]]
+// name = "c: a continue in the body of a while whose condition writes"
+// target = "host"
+// fn = "eval_order_while_head_exits.w9"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1511515 },
+// ]
+//
+// [[test.host]]
+// name = "c: a break in the condition of a while in a for"
+// target = "host"
+// fn = "eval_order_while_head_exits.w2"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// [[test.host]]
+// name = "c: a continue in the condition of a while in a for"
+// target = "host"
+// fn = "eval_order_while_head_exits.w3"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1719 },
+// ]
+//
+// [[test.host]]
+// name = "c: a break in the condition of a while in the condition of a while"
+// target = "host"
+// fn = "eval_order_while_head_exits.n1"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11 },
+// ]
+//
+// [[test.host]]
+// name = "c: a break after a write in the same condition"
+// target = "host"
+// fn = "eval_order_while_head_exits.jump_after_effect"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12121 },
+// ]
+//
+// [[test.host]]
+// name = "c: a continue after a write in the same condition"
+// target = "host"
+// fn = "eval_order_while_head_exits.continue_after_effect"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1271129 },
+// ]
+//
+// [[test.host]]
+// name = "c: a break in the condition is of the inner for"
+// target = "host"
+// fn = "eval_order_while_head_exits.break_in_an_inner_for"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 158158158 },
+// ]
+//
+// [[test.host]]
+// name = "c: a continue in the condition is of the inner for"
+// target = "host"
+// fn = "eval_order_while_head_exits.continue_in_an_inner_for"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1515815158 },
+// ]
+//
+// [[test.host]]
+// name = "c: a break in the condition of a while in a branch"
+// target = "host"
+// fn = "eval_order_while_head_exits.branch_then_break"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 3515 },
+// ]
+//
+// [[test.host]]
+// name = "c: a continue in the condition of a while in the body of a while whose condition writes"
+// target = "host"
+// fn = "eval_order_while_head_exits.outer_head_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12123412 },
+// ]
+//
+// [[test.host]]
+// name = "c: a break in the condition of a while leaves a while true"
+// target = "host"
+// fn = "eval_order_while_head_exits.leaves_a_while_true"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 113 },
+// ]
+
+// The digit `d` is appended to the log, and returned.
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+// The digit `d` is appended to the log, and `r` is returned.
+fn probe(inout log: U32, d: U32, r: Bool) -> Bool {
+  let shifted = log * 10
+  log = shifted + d
+  r
+}
+
+fn half(v: U32) -> Result[U32, U32] {
+  if v > 5 { Err(v) } else { Ok(v) }
+}
+
+// `return` in the condition: n = 0 and 1 write a 1 each (the log is 11), n = 2 returns 11 + 900.
+@export
+pub fn w7() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while (if n == 2 { return log + 900 } else { probe(inout log, 1, true) }) {
+    n = n + 1
+  }
+  log
+}
+
+fn w8r() -> Result[U32, U32] {
+  var log: U32 = 0
+  var n: U32 = 0
+  while half(n + 4)? > 0 {
+    n = n + 1
+    let _ = tick(inout log, 1)
+  }
+  Ok(log)
+}
+
+// `?` in the condition: half(4) and half(5) are Ok and positive, the body runs twice; half(6) is
+// Err(6) and `w8r` returns it. The error is 6 and the caller adds 500: 506.
+@export
+pub fn w8() -> U32 {
+  match w8r() {
+    Ok(x) => x,
+    Err(e) => e + 500,
+  }
+}
+
+// `continue` in the body of a `while` whose condition writes goes back to the condition: n = 0:
+// the condition writes a 1 (log 1), the body makes n 1 and a 5 (log 15). n = 1: log 151, the body
+// makes n 2 and `continue`s. n = 2: log 1511, the body makes n 3 and a 5 (15115). n = 3: log
+// 151151, the body makes n 4 and a 5 (1511515). n = 4: the condition is false and writes nothing.
+@export
+pub fn w9() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while (if n < 4 { probe(inout log, 1, true) } else { false }) {
+    n = n + 1
+    if n == 2 {
+      continue
+    }
+    let _ = tick(inout log, 5)
+  }
+  log
+}
+
+// A `break` in the condition of the `while` is of the `for`. i = 0: n = 0 and 1: the condition
+// writes a 1 each (the log is 11), n is 2. The condition's `break` leaves the `for`: the `tick`
+// after the `while` is not run in this round or in any later one. 11.
+@export
+pub fn w2() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 3 {
+    while (if n >= 2 { break } else { probe(inout log, 1, n < 5) }) {
+      n = n + 1
+    }
+    let _ = tick(inout log, 7 + i)
+  }
+  log
+}
+
+// A `continue` in the condition of the `while` is of the `for`. i = 0: n = 1, the condition writes
+// a 1 and is false (log 1), the `tick` writes a 7 (17). i = 1: n = 2, the condition `continue`s
+// the `for`: no `tick`. i = 2: n = 3, the condition writes a 1 (171), the `tick` writes a 9
+// (1719). A wrong flag would go back to the condition with n still 2 and not stop. 1719.
+@export
+pub fn w3() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 3 {
+    n = n + 1
+    while (if n == 2 { continue } else { probe(inout log, 1, false) }) {
+      n = n + 1
+    }
+    let _ = tick(inout log, 7 + i)
+  }
+  log
+}
+
+// A `break` in the condition of a `while` that is in the condition of a `while` is of the `for`,
+// two conditions out. n = 0 and 1 write a 1 each (the log is 11), n is 2, the inner condition
+// `break`s the `for`. 11.
+@export
+pub fn n1() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for _ in 0 ..< 3 {
+    while ({
+      while (if n >= 2 { break } else { probe(inout log, 1, n < 5) }) {
+        n = n + 1
+      }
+      probe(inout log, 2, false)
+    }) {
+      n = n + 1
+    }
+    let _ = probe(inout log, 7, true)
+  }
+  log
+}
+
+// The condition writes before the `break`: the `let a` and the jump are in one block. n = 0:
+// a 1, not at the bound, a 2 (log 12), the body makes n 1; n = 1: log 1212, n 2; n = 2: the
+// condition writes a 1 (12121) and `break`s the `for`, and the write stays. 12121.
+@export
+pub fn jump_after_effect() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 3 {
+    while ({
+      let a = probe(inout log, 1, true)
+      if n >= 2 {
+        break
+      }
+      probe(inout log, 2, a && n < 5)
+    }) {
+      n = n + 1
+    }
+    let _ = tick(inout log, 7 + i)
+  }
+  log
+}
+
+// The same with a `continue`. i = 0: n = 1, the condition writes a 1 and a 2 (log 12) and is false,
+// the `tick` writes a 7 (127). i = 1: n = 2, the condition writes a 1 (1271) and `continue`s the
+// `for`: no `tick`. i = 2: n = 3, the condition writes a 1 and a 2 (127112), the `tick` writes a
+// 9 (1271129). 1271129.
+@export
+pub fn continue_after_effect() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  for i in 0 ..< 3 {
+    n = n + 1
+    while ({
+      let a = probe(inout log, 1, true)
+      if n == 2 {
+        continue
+      }
+      probe(inout log, 2, a && n > 100)
+    }) {
+      n = n + 100
+    }
+    let _ = tick(inout log, 7 + i)
+  }
+  log
+}
+
+// The loop around the `while` is the inner `for`, not the outer one. j = 0: the condition writes a
+// 1 (it is false), the `tick` a 5: 15. j = 1: the condition `break`s the inner `for`. The `tick` of 8
+// after the inner `for` is run, once per i: "158" for each of the three i. 158158158.
+@export
+pub fn break_in_an_inner_for() -> U32 {
+  var log: U32 = 0
+  for _ in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      while (if j == 1 { break } else { probe(inout log, 1, false) }) {}
+      let _ = tick(inout log, 5)
+    }
+    let _ = tick(inout log, 8)
+  }
+  log
+}
+
+// With `continue` the inner `for` goes on with the next j. j = 0: 1 and 5; j = 1: nothing; j = 2:
+// 1 and 5; then the 8: "15158" for each of the two i. 1515815158.
+@export
+pub fn continue_in_an_inner_for() -> U32 {
+  var log: U32 = 0
+  for _ in 0 ..< 2 {
+    for j in 0 ..< 3 {
+      while (if j == 1 { continue } else { probe(inout log, 1, false) }) {}
+      let _ = tick(inout log, 5)
+    }
+    let _ = tick(inout log, 8)
+  }
+  log
+}
+
+// The `while` is in the branch of an `if` in the `for`. i = 0 takes the `else` (a 3), then the 5 after
+// the `if` (35). i = 1: the condition writes a 1 (it is false) and the 5 (3515). i = 2: the
+// condition `break`s the `for`. 3515.
+@export
+pub fn branch_then_break() -> U32 {
+  var log: U32 = 0
+  for i in 0 ..< 4 {
+    if i >= 1 {
+      while (if i == 2 { break } else { probe(inout log, 1, false) }) {}
+    } else {
+      let _ = tick(inout log, 3)
+    }
+    let _ = tick(inout log, 5)
+  }
+  log
+}
+
+// A `continue` of the condition of the inner `while` goes to the head of the outer `while`, whose
+// condition writes twice (a 1 and a 2 on each evaluation) and is true while n < 2. Evaluation 1
+// (log 12, n 0): the body makes n 1, the inner condition `continue`s. Evaluation 2 (log 1212,
+// n 1): the body makes n 2, the inner condition writes a 3 (false), the `tick` writes a 4 (121234).
+// Evaluation 3 (log 12123412, n 2): false. 12123412.
+@export
+pub fn outer_head_writes() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while tick(inout log, 1) + tick(inout log, 2) < 100 && n < 2 {
+    n = n + 1
+    while (if n == 1 { continue } else { probe(inout log, 3, false) }) {}
+    let _ = tick(inout log, 4)
+  }
+  log
+}
+
+// A `break` of the condition of the inner `while` leaves the `while true` around it, which no
+// condition can: n = 1 (the inner condition writes a 1 as n < 3 and is true, the body makes n 2),
+// n = 2 (a 1, false), then n = 3 and the condition `break`s. The log is 11: 11 * 10 + 3 = 113.
+// A wrong flag would only leave the inner loop and the `while true` would not stop.
+@export
+pub fn leaves_a_while_true() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while true {
+    n = n + 1
+    while (if n >= 3 { break } else { probe(inout log, 1, n < 2) }) {
+      n = n + 1
+    }
+  }
+  log * 10 + n
+}
+
+test "return in the condition of a while" {
+  assert w7() == 911
+}
+
+test "a ? in the condition of a while" {
+  assert w8() == 506
+}
+
+test "a continue in the body of a while whose condition writes" {
+  assert w9() == 1511515
+}
+
+test "a break in the condition of a while in a for" {
+  assert w2() == 11
+}
+
+test "a continue in the condition of a while in a for" {
+  assert w3() == 1719
+}
+
+test "a break in the condition of a while in the condition of a while" {
+  assert n1() == 11
+}
+
+test "a break after a write in the same condition" {
+  assert jump_after_effect() == 12121
+}
+
+test "a continue after a write in the same condition" {
+  assert continue_after_effect() == 1271129
+}
+
+test "a break in the condition is of the inner for" {
+  assert break_in_an_inner_for() == 158158158
+}
+
+test "a continue in the condition is of the inner for" {
+  assert continue_in_an_inner_for() == 1515815158
+}
+
+test "a break in the condition of a while in a branch" {
+  assert branch_then_break() == 3515
+}
+
+test "a continue in the condition of a while in the body of a while whose condition writes" {
+  assert outer_head_writes() == 12123412
+}
+
+test "a break in the condition of a while leaves a while true" {
+  assert leaves_a_while_true() == 113
+}

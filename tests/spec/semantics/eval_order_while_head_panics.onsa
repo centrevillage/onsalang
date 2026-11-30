@@ -1,0 +1,101 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§9.2"]
+
+// W8-03 C3b2 (the head of a `while`): the condition of a `while` is evaluated left to right and the panic that is reported is the first
+// one in that order (spec §3.5: "左から右に評価する" and "panic しうる式が複数あるときは、この順で最初に panic する式が報告される"; §7: the
+// condition is evaluated before every iteration). An operand written before a panic is evaluated first, so a write it makes is seen by
+// the operand that panics, and the right operand of a `&&` is not evaluated when the left one is false. The marker is on the line of
+// the `while` and its column is where the panicking expression starts (README of the cases, "PANIC"); the loops are in the body of
+// each test, so the panic is the one that the marker reads. The C that the compiler writes cannot show the order of two panics (the
+// boundary gives only the status of a panic), so these cases are not run in C. The values are worked out by hand from §3.5.
+// Every test ends with an `assert false` that is never reached when the panic is where the marker says.
+
+// Panics (division by zero) when `b` is 0.
+fn div(a: U32, b: U32) -> U32 {
+  a / b
+}
+
+// `i` goes up by one and the new value is returned.
+fn inc(inout i: U32) -> U32 {
+  i = i + 1
+  i
+}
+
+// The digit `d` is appended to the log, and `r` is returned.
+fn probe(inout log: U32, d: U32, r: Bool) -> Bool {
+  let shifted = log * 10
+  log = shifted + d
+  r
+}
+
+test "the left operand of the condition panics before the right one: an index before a division" {
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let a: U32 = 8
+  let z: U32 = 0
+  while xs[i] + a / z > 0 { //~ PANIC "the left operand of the condition panics before the right one: an index before a division" @9
+  }
+  assert false
+}
+
+test "the left operand of the condition panics before the right one: a division before an index" {
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let a: U32 = 8
+  let z: U32 = 0
+  while a / z + xs[i] > 0 { //~ PANIC "the left operand of the condition panics before the right one: a division before an index" @9
+  }
+  assert false
+}
+
+test "a call in the condition that panics inside is the first panic" {
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: U32 = 0
+  while div(8, z) + xs[i] > 0 { //~ PANIC "a call in the condition that panics inside is the first panic" @9
+  }
+  assert false
+}
+
+test "a write in the condition is seen by the operand after it that panics" {
+  let xs: [U32; 3] = [1, 2, 3]
+  var i: U32 = 2
+  while inc(inout i) + xs[i] > 0 { //~ PANIC "a write in the condition is seen by the operand after it that panics" @24
+    break
+  }
+  assert false
+}
+
+test "a panic in the right operand of a && when the left operand is true" {
+  let xs: [U32; 2] = [1, 2]
+  var i: U32 = 0
+  let z: U32 = 0
+  while inc(inout i) < 2 && div(8, z) > xs[i] { //~ PANIC "a panic in the right operand of a && when the left operand is true" @29
+    break
+  }
+  assert false
+}
+
+test "a panic of the condition in a later evaluation, after the body ran" {
+  var log: U32 = 0
+  var n: U32 = 0
+  while (if n >= 2 { panic("stop") } else { probe(inout log, 1, true) }) { //~ PANIC "a panic of the condition in a later evaluation, after the body ran" @22
+    n = n + 1
+  }
+  assert false
+}
+
+// i = 1: 1 < 3 and xs[1] = 2 > 0, n 1. i = 2: 2 < 3 and xs[2] = 3 > 0, n 2. i = 3: 3 < 3 is false and
+// `xs[3]`, out of range, is not evaluated: no panic.
+test "the right operand of a && that would panic is not evaluated when the left one is false" {
+  let xs: [U32; 3] = [1, 2, 3]
+  var i: U32 = 0
+  var n: U32 = 0
+  while inc(inout i) < 3 && xs[i] > 0 {
+    n = n + 1
+  }
+  assert n == 2
+  assert i == 3
+}

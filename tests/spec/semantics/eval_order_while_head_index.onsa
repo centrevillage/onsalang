@@ -1,0 +1,165 @@
+// onsa.toml
+// [package]
+// name = "eval_order_while_head_index"
+// edition = "2026"
+//
+// [export]
+// prefix = "ewhi_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§7"]
+//
+// # W8-03 C3b2 (the forms K3 and K4 of the memo of U7a3, 1.1, and the forms beside them): the place of an `inout` argument is fixed when
+// # that argument is evaluated, before an argument after it changes the index (§3.5, §5.2); a borrowed element `ps[i]` is read at its
+// # place in the order of the arguments. In the condition of a `while` this holds on every evaluation, on the left of a `&&` and in its
+// # right operand (evaluated only when the left one is true). The values are worked out by hand from §3.5 and §7, never from an output;
+// # the derivation is beside each. In the C that the compiler wrote before the head of a `while` was normalized, the arguments of the
+// # call were taken in the order that C chose, so these are also run in C.
+//
+// [[test.host]]
+// name = "c: the place of an inout argument in the condition of a while is fixed before the argument after it"
+// target = "host"
+// fn = "eval_order_while_head_index.k3"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11121332 },
+// ]
+//
+// [[test.host]]
+// name = "c: a borrowed element in the right operand of the condition of a while is read before the argument after it"
+// target = "host"
+// fn = "eval_order_while_head_index.k4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 111212 },
+// ]
+//
+// [[test.host]]
+// name = "c: the place of an inout argument in the right operand of the condition of a while"
+// target = "host"
+// fn = "eval_order_while_head_index.k5"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11120022 },
+// ]
+//
+// [[test.host]]
+// name = "c: an inout place on the left of a && and a borrowed element in its right operand"
+// target = "host"
+// fn = "eval_order_while_head_index.k6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11131552 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+// `i` goes up by one and the new value plus ten is returned.
+fn bump(inout i: U32) -> U32 {
+  i = i + 1
+  i + 10
+}
+
+fn set_to(inout x: U32, v: U32) -> U32 {
+  x = v
+  v
+}
+
+fn first(p: P, v: U32) -> U32 {
+  p.a * 100 + v
+}
+
+// The value is appended to the log (in thousands), and true is returned.
+fn note(inout log: U32, v: U32) -> Bool {
+  log = log * 1000 + v
+  true
+}
+
+fn four_ps() -> [P; 4] {
+  [P { a: 1, b: 0 }, P { a: 2, b: 0 }, P { a: 3, b: 0 }, P { a: 4, b: 0 }]
+}
+
+// `inout xs[i]` is fixed, then `bump` makes i one more and gives i + 10, and `set_to` writes that
+// value to the fixed place. Evaluation 1: xs[0] = 11 (i is 1), 11 < 13, n 1. Evaluation 2: xs[1] = 12
+// (i is 2), 12 < 13, n 2. Evaluation 3: xs[2] = 13 (i is 3), 13 < 13 is false. xs[0] = 11,
+// xs[1] = 12, xs[2] = 13, i = 3, n = 2: 11 * 1000000 + 12 * 10000 + 13 * 100 + 3 * 10 + 2.
+@export
+pub fn k3() -> U32 {
+  var xs: [U32; 8] = [0; 8]
+  var i: U32 = 0
+  var n: U32 = 0
+  while set_to(inout xs[i], bump(inout i)) < 13 {
+    n = n + 1
+  }
+  xs[0] * 1000000 + xs[1] * 10000 + xs[2] * 100 + i * 10 + n
+}
+
+// `ps[i]` is read, then `bump` makes i one more and gives i + 10: `first` gives a * 100 + that.
+// Evaluation 1: i < 2, ps[0].a = 1, bump gives 11: 111, the log is 111. Evaluation 2: ps[1].a = 2,
+// bump gives 12: 212, the log is 111 * 1000 + 212 = 111212. Evaluation 3: i = 2 is not below 2, and
+// the right operand is not evaluated.
+@export
+pub fn k4() -> U32 {
+  var ps: [P; 4] = four_ps()
+  var i: U32 = 0
+  var log: U32 = 0
+  while i < 2 && note(inout log, first(ps[i], bump(inout i))) {
+    log = log + 0
+  }
+  log
+}
+
+// The same loop as `k3` with a `&&` before the call that stops it at n = 2: evaluations 1 and 2 are
+// those of `k3` (xs[0] = 11, xs[1] = 12, i = 2, n = 2); in evaluation 3 `n < 2` is false and the
+// call is not evaluated (xs[2] stays 0, i stays 2). 11 * 1000000 + 12 * 10000 + 0 * 100 + 2 * 10 + 2.
+@export
+pub fn k5() -> U32 {
+  var xs: [U32; 8] = [0; 8]
+  var i: U32 = 0
+  var n: U32 = 0
+  while n < 2 && set_to(inout xs[i], bump(inout i)) < 13 {
+    n = n + 1
+  }
+  xs[0] * 1000000 + xs[1] * 10000 + xs[2] * 100 + i * 10 + n
+}
+
+// An `inout` place on the left of a `&&` and a borrowed element in its right operand, both with a
+// write of i. Evaluation 1: xs[0] = 11 (i is 1), 11 < 14, then `ps[1]` (a = 2) is read and bump gives
+// 12 (i is 2): 212 > 0, n 1. Evaluation 2: xs[2] = 13 (i is 3), 13 < 14, `ps[3]` (a = 4) and bump gives
+// 14 (i is 4): 414 > 0, n 2. Evaluation 3: xs[4] = 15 (i is 5), 15 < 14 is false and the right operand
+// is not evaluated. xs[0] = 11, xs[2] = 13, xs[4] = 15, i = 5, n = 2:
+// 11 * 1000000 + 13 * 10000 + 15 * 100 + 5 * 10 + 2.
+@export
+pub fn k6() -> U32 {
+  var xs: [U32; 8] = [0; 8]
+  var ps: [P; 4] = four_ps()
+  var i: U32 = 0
+  var n: U32 = 0
+  while set_to(inout xs[i], bump(inout i)) < 14 && first(ps[i], bump(inout i)) > 0 {
+    n = n + 1
+  }
+  xs[0] * 1000000 + xs[2] * 10000 + xs[4] * 100 + i * 10 + n
+}
+
+test "the place of an inout argument in the condition of a while is fixed before the argument after it" {
+  assert k3() == 11121332
+}
+
+test "a borrowed element in the right operand of the condition of a while is read before the argument after it" {
+  assert k4() == 111212
+}
+
+test "the place of an inout argument in the right operand of the condition of a while" {
+  assert k5() == 11120022
+}
+
+test "an inout place on the left of a && and a borrowed element in its right operand" {
+  assert k6() == 11131552
+}

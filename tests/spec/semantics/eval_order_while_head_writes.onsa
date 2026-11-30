@@ -1,0 +1,325 @@
+// onsa.toml
+// [package]
+// name = "eval_order_while_head_writes"
+// edition = "2026"
+//
+// [export]
+// prefix = "ewhw_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7"]
+//
+// # W8-03 C3b2 (the head of a `while`): the condition of a `while` is evaluated left to right (§3.5) before every iteration, the first
+// # one and every one after the body (§7), and the body runs only after the condition has been evaluated and found true. A condition
+// # that writes (twice, or inside an `if`, a `match` or a block) is a form whose statements the compiler puts before the test of the
+// # condition; the body still reads the values that the condition wrote, and a name of the condition is not a name of the body.
+// # The values are worked out by hand from §3.5 and §7, never from an output; the derivation is beside each.
+//
+// [[test.host]]
+// name = "c: a condition that writes twice"
+// target = "host"
+// fn = "eval_order_while_head_writes.two_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 121212123 },
+// ]
+//
+// [[test.host]]
+// name = "c: a condition that is an if with a write in each arm"
+// target = "host"
+// fn = "eval_order_while_head_writes.if_with_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1122 },
+// ]
+//
+// [[test.host]]
+// name = "c: the body reads what a condition with two writes wrote"
+// target = "host"
+// fn = "eval_order_while_head_writes.body_reads_two_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2040608 },
+// ]
+//
+// [[test.host]]
+// name = "c: the body reads what a condition that is an if wrote"
+// target = "host"
+// fn = "eval_order_while_head_writes.body_reads_if_write"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1231112 },
+// ]
+//
+// [[test.host]]
+// name = "c: a name of the condition block and a name of the body"
+// target = "host"
+// fn = "eval_order_while_head_writes.same_name_in_head_and_body"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12712812 },
+// ]
+//
+// [[test.host]]
+// name = "c: a condition that is a match with a write in each arm"
+// target = "host"
+// fn = "eval_order_while_head_writes.match_condition"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 11224 },
+// ]
+//
+// [[test.host]]
+// name = "c: a condition that is a match on a call that writes"
+// target = "host"
+// fn = "eval_order_while_head_writes.match_scrutinee_writes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1232 },
+// ]
+//
+// [[test.host]]
+// name = "c: a condition that writes in a closure"
+// target = "host"
+// fn = "eval_order_while_head_writes.in_a_closure"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 122436 },
+// ]
+//
+// [[test.host]]
+// name = "c: a condition that writes in a generic function"
+// target = "host"
+// fn = "eval_order_while_head_writes.in_a_generic"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 121231 },
+// ]
+
+use std.array
+
+pub enum Mode {
+  Up,
+  Down,
+  Stop,
+}
+
+// The digit `d` is appended to the log, and returned.
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+// The digit `d` is appended to the log, and `r` is returned.
+fn probe(inout log: U32, d: U32, r: Bool) -> Bool {
+  let shifted = log * 10
+  log = shifted + d
+  r
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// A condition that writes twice: `tick`s of 1 and 2 are appended on each evaluation, so the log
+// gets "12" once per evaluation. The first three evaluations (n = 0, 1, 2) are true and each
+// runs the body; the fourth (n = 3) is false: the log is "12" four times, 12121212, and n is 3.
+// 12121212 * 10 + 3.
+@export
+pub fn two_writes() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while tick(inout log, 1) + tick(inout log, 2) < 100 && n < 3 {
+    n = n + 1
+  }
+  log * 10 + n
+}
+
+// An `if` whose arms write: n = 0 and n = 1 take the first arm (a 1 each, true); n = 2 takes the
+// second (a 2, false) and the loop ends. The log is 1, 11, 112 and n is 2: 112 * 10 + 2.
+@export
+pub fn if_with_writes() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while (if n < 2 { probe(inout log, 1, true) } else { probe(inout log, 2, false) }) {
+    n = n + 1
+  }
+  log * 10 + n
+}
+
+// The body reads `k` after the condition wrote it twice. Evaluation 1: k = 1 and 2, the sum 3 is
+// below 12, the body makes log 0 * 100 + 2 = 2. Evaluation 2: k = 3 and 4 (sum 7), log 204.
+// Evaluation 3: k = 5 and 6 (sum 11), log 20406. Evaluation 4: k = 7 and 8 (sum 15) ends the loop,
+// and its writes stay: k is 8. 20406 * 100 + 8.
+@export
+pub fn body_reads_two_writes() -> U32 {
+  var k: U32 = 0
+  var log: U32 = 0
+  while next(inout k) + next(inout k) < 12 {
+    log = log * 100 + k
+  }
+  log * 100 + k
+}
+
+// The body reads `log` after the condition wrote it. n = 0: the log is 1 and the body adds it to
+// `total` (1); n = 1: the log is 11 (total 12); n = 2: the log is 111 (total 123); n = 3: the
+// second arm writes a 2 (the log is 1112) and is false. 123 * 10000 + 1112.
+@export
+pub fn body_reads_if_write() -> U32 {
+  var log: U32 = 0
+  var total: U32 = 0
+  var n: U32 = 0
+  while (if n < 3 { probe(inout log, 1, true) } else { probe(inout log, 2, false) }) {
+    total = total + log
+    n = n + 1
+  }
+  total * 10000 + log
+}
+
+// The `t` of the condition is the first tick; the `t` of the body is another name (n + 7). n = 0:
+// the condition makes the log 12 (t = 1, 1 + 2 < 100, and 0 < 2), the body (t = 7) makes it 127
+// and n 1. The condition makes it 12712 (1 < 2), the body (t = 8) 127128 and n 2. The last
+// evaluation makes it 12712812 and is false (2 < 2). 12712812.
+@export
+pub fn same_name_in_head_and_body() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  while ({
+    let t = tick(inout log, 1)
+    t + tick(inout log, 2) < 100 && n < 2
+  }) {
+    let t = n + 7
+    log = log * 10 + t
+    n = n + 1
+  }
+  log
+}
+
+// A `match` as the condition. Up writes a 1 (true), Down writes a 2 and is true while n < 5, Stop
+// writes nothing and is false. The body adds 1 to n and moves the mode at n = 2 (Down) and at
+// n = 4 (Stop). Up: log 1, n 1; Up: log 11, n 2, Down; Down: log 112 (2 < 5), n 3; Down: log
+// 1122, n 4, Stop; Stop: false. 1122 * 10 + 4.
+@export
+pub fn match_condition() -> U32 {
+  var log: U32 = 0
+  var n: U32 = 0
+  var m = Mode.Up
+  while (match m {
+    Mode.Up => probe(inout log, 1, true),
+    Mode.Down => probe(inout log, 2, n < 5),
+    Mode.Stop => false,
+  }) {
+    n = n + 1
+    if n == 2 {
+      m = Mode.Down
+    }
+    if n == 4 {
+      m = Mode.Stop
+    }
+  }
+  log * 10 + n
+}
+
+// `k` goes up by one; the mode is Up at 1, Down at 2 and Stop after.
+fn step(inout k: U32) -> Mode {
+  k = k + 1
+  if k == 1 {
+    Mode.Up
+  } else if k == 2 {
+    Mode.Down
+  } else {
+    Mode.Stop
+  }
+}
+
+// A `match` on a call that writes: the call is evaluated first and then the arm that it selects.
+// k = 1: Up writes a 1 (log 1), n 1; k = 2: Down writes a 2 (log 12), n 2;
+// k = 3: Stop is false and writes nothing. 12 * 100 + 3 * 10 + 2.
+@export
+pub fn match_scrutinee_writes() -> U32 {
+  var k: U32 = 0
+  var log: U32 = 0
+  var n: U32 = 0
+  while (match step(inout k) {
+    Mode.Up => probe(inout log, 1, true),
+    Mode.Down => probe(inout log, 2, true),
+    Mode.Stop => false,
+  }) {
+    n = n + 1
+  }
+  log * 100 + k * 10 + n
+}
+
+// The same loop as `two_writes` in an anonymous function, the bound of n is its argument `i`. The
+// log is "12" once per evaluation and there are i + 1 evaluations: i = 0: 12; i = 1: 1212;
+// i = 2: 121212. 12 + 1212 + 121212.
+@export
+pub fn in_a_closure() -> U32 {
+  let rs: [U32; 3] = array.from_fn(fn(i) {
+    var log: U32 = 0
+    var n: U32 = 0
+    while tick(inout log, 1) + tick(inout log, 2) < 100 && n < i {
+      n = n + 1
+    }
+    log
+  })
+  rs[0] + rs[1] + rs[2]
+}
+
+// A generic function that returns its argument and the log of the loop: `k` = 2 makes three
+// evaluations (121212), `k` = 0 one (12). The argument is returned whatever the loop does.
+fn hold_n[T: Copy](x: T, k: U32) -> (T, U32) {
+  var log: U32 = 0
+  var n: U32 = 0
+  while tick(inout log, 1) + tick(inout log, 2) < 100 && n < k {
+    n = n + 1
+  }
+  (x, log)
+}
+
+// p = (7, 121212), q = (true, 12): 121212 + 7 + 12.
+@export
+pub fn in_a_generic() -> U32 {
+  let a: U32 = 7
+  let p = hold_n(a, 2)
+  let q = hold_n(true, 0)
+  if q.0 { p.1 + p.0 + q.1 } else { 0 }
+}
+
+test "a condition that writes twice" {
+  assert two_writes() == 121212123
+}
+
+test "a condition that is an if with a write in each arm" {
+  assert if_with_writes() == 1122
+}
+
+test "the body reads what a condition with two writes wrote" {
+  assert body_reads_two_writes() == 2040608
+}
+
+test "the body reads what a condition that is an if wrote" {
+  assert body_reads_if_write() == 1231112
+}
+
+test "a name of the condition block and a name of the body" {
+  assert same_name_in_head_and_body() == 12712812
+}
+
+test "a condition that is a match with a write in each arm" {
+  assert match_condition() == 11224
+}
+
+test "a condition that is a match on a call that writes" {
+  assert match_scrutinee_writes() == 1232
+}
+
+test "a condition that writes in a closure" {
+  assert in_a_closure() == 122436
+}
+
+test "a condition that writes in a generic function" {
+  assert in_a_generic() == 121231
+}
