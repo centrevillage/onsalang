@@ -1,0 +1,796 @@
+// onsa.toml
+// [package]
+// name = "eval_order_gen_view_v_picked"
+// edition = "2026"
+//
+// [export]
+// prefix = "eg_view_v_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§7", "§12.2", "§12.7"]
+//
+// # `tools/evalorder.py gen all` が `PICKED` の事例（種と番号）から書き出した、期待は §3.5 から道具の oracle
+// # evalorder: view_v picked 18 host
+//
+// [[test.host]]
+// name = "c: view_v 4.12"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c0"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 784341 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 7.1"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c1"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 606323 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 7.5"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c2"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 162219 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 32.18"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c3"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 768789 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 63.2"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 686763 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 81.14"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c5"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 99780 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 85.0"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 310528 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 98.1"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c7"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 399981 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 100.15"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c8"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 774228 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 105.7"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c9"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 375272 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 106.4"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c10"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 920827 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 106.5"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c11"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 813069 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 111.1"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c12"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 333282 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 114.2"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c13"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 929443 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 123.4"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c14"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 312160 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 128.11"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c15"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 557744 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 129.2"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c16"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 684988 },
+// ]
+//
+// [[test.host]]
+// name = "c: view_v 197.9"
+// target = "host"
+// fn = "eval_order_gen_view_v_picked.c17"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 73542 },
+// ]
+//
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  ps: [P; 3],
+  m: U32,
+}
+
+fn new_xs() -> [U32; 4] {
+  [10, 20, 30, 40]
+}
+
+fn new_g() -> [[U32; 3]; 3] {
+  [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+}
+
+fn new_h() -> [[[U32; 3]; 3]; 3] {
+  [
+    [[100, 101, 102], [103, 104, 105], [106, 107, 108]],
+    [[109, 110, 111], [112, 113, 114], [115, 116, 117]],
+    [[118, 119, 120], [121, 122, 123], [124, 125, 126]],
+  ]
+}
+
+fn new_ps() -> [P; 3] {
+  [P { a: 1, b: 2 }, P { a: 3, b: 4 }, P { a: 5, b: 6 }]
+}
+
+fn new_w(n: U32) -> W {
+  W { ps: [P { a: n + 1, b: n + 2 }, P { a: n + 3, b: n + 4 }, P { a: n + 5, b: n + 6 }], m: n + 7 }
+}
+
+fn new_ws() -> [W; 3] {
+  [new_w(10), new_w(20), new_w(30)]
+}
+
+fn zero() -> U32 {
+  0
+}
+
+fn nine() -> U32 {
+  9
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d
+}
+
+fn boom(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  panic("boom")
+}
+
+fn chk(inout log: U32, d: U32) -> Result[U32, U32] {
+  log = (log % 100000000) * 10 + d
+  if d > 5 { Err(d) } else { Ok(d) }
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn next3(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn mix(a: U32, b: U32, c: U32) -> U32 {
+  ((a % 1000) * 7 + (b % 1000)) * 7 + (c % 1000)
+}
+
+fn mkp(d: U32) -> P {
+  P { a: d, b: d + 1 }
+}
+
+fn first(q: P, d: U32) -> U32 {
+  (q.a % 1000) * 10 + (d % 1000)
+}
+
+fn rowv(r: [U32; 3], d: U32) -> U32 {
+  (r[0] % 1000) + (r[1] % 1000) * 10 + (d % 1000)
+}
+
+fn set_to(inout x: U32, v: U32) -> U32 {
+  x = v
+  v
+}
+
+fn set_pa(inout q: P, v: U32) -> U32 {
+  q.a = v
+  v
+}
+
+fn set_p(inout q: P, v: U32) -> U32 {
+  q = P { a: v, b: v + 1 }
+  v
+}
+
+fn set_wm(inout w: W, v: U32) -> U32 {
+  w.m = v
+  v
+}
+
+fn set_wp(inout w: W, v: U32) -> U32 {
+  w.ps[1].b = v
+  v
+}
+
+fn set_all(inout a: [U32; 4], v: U32) -> U32 {
+  a = [v, v, v, v]
+  v
+}
+
+fn put2(inout cs: [Span[U32]; 2], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[1].fill!(v + 1)
+  v
+}
+
+fn put3(inout cs: [Span[U32]; 3], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[2].fill!(v + 2)
+  v
+}
+
+fn fill_s(inout s: Span[U32], v: U32) -> U32 {
+  s.fill!(v)
+  v
+}
+
+fn fold(log: U32, k: U32, t: U32, xs: [U32; 4], g: [[U32; 3]; 3], h: [[[U32; 3]; 3]; 3], ps: [P; 3], ws: [W; 3], p: P) -> U32 {
+  var f: U32 = 0
+  f = (f * 131 + log) % 1000003
+  f = (f * 131 + k) % 1000003
+  f = (f * 131 + t) % 1000003
+  for i in 0 ..< 4 {
+    f = (f * 131 + xs[i]) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + g[i][j]) % 1000003
+    }
+    f = (f * 131 + ps[i].a) % 1000003
+    f = (f * 131 + ps[i].b) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + ws[i].ps[j].a) % 1000003
+      f = (f * 131 + ws[i].ps[j].b) % 1000003
+    }
+    f = (f * 131 + ws[i].m) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      for l in 0 ..< 3 {
+        f = (f * 131 + h[i][j][l]) % 1000003
+      }
+    }
+  }
+  f = (f * 131 + p.a) % 1000003
+  f = (f * 131 + p.b) % 1000003
+  f
+}
+
+pub enum E {
+  A(U32),
+  B(U32),
+  C,
+}
+
+pub struct V {
+  ws: [W; 3],
+  k: U32,
+  es: [E; 3],
+}
+
+fn new_v() -> V {
+  V { ws: [new_w(40), new_w(50), new_w(60)], k: 0, es: [E.A(1), E.B(2), E.C] }
+}
+
+fn mke(s: U32, v: U32) -> E {
+  if s % 3 == 0 { E.A(v) } else if s % 3 == 1 { E.B(v) } else { E.C }
+}
+
+fn set_e(inout e: E, n: U32) -> U32 {
+  e = E.B(n)
+  n
+}
+
+fn num_e(e: E) -> U32 {
+  match e { E.A(n) => 1000 + n, E.B(n) => 2000 + n, E.C => 3000 }
+}
+
+fn vnext(inout r: V) -> U32 {
+  r.k = r.k + 1
+  r.k
+}
+
+fn vbump(inout r: V) -> U32 {
+  next(inout r.k)
+}
+
+fn peek(inout log: U32, x: U32) -> U32 {
+  log = (log % 100000000) * 10 + (x % 10)
+  x
+}
+
+fn fold_v(f0: U32, v: V) -> U32 {
+  var f: U32 = f0
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + v.ws[i].ps[j].a) % 1000003
+      f = (f * 131 + v.ws[i].ps[j].b) % 1000003
+    }
+    f = (f * 131 + v.ws[i].m) % 1000003
+  }
+  f = (f * 131 + v.k) % 1000003
+  for i in 0 ..< 3 {
+    f = (f * 131 + num_e(v.es[i])) % 1000003
+  }
+  f
+}
+
+fn bump(inout x: U32) {
+  x = x + 1
+}
+
+fn put_a(inout q: P, v: U32) {
+  q.a = v
+}
+
+fn sumw(xs: Span[U32], d: U32) -> U32 {
+  (xs[0] % 1000) + (xs[1] % 1000) * 3 + (d % 1000) * 7
+}
+
+@export
+pub fn c0() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  r.ws[r.k % 3].ps[2].a = g.slice(1, 3)[r.k % 3 % 2][({
+    bump(inout k)
+    k
+  }) % 3] + fill_s(inout g[1].slice(1, 3), match r.es[k % 3] { E.A(m109) => m109 + ws[k % 3].m, E.B(m110) => m110 + 2, E.C => tick(inout log, 9) })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c1() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  let u = g.slice(0, 2)[r.k % 3 % 2][({
+    k = 3
+    k
+  }) % 3] + ({
+    g[{
+      put_a(inout ws[r.k % 3].ps[1], 86)
+      ws[k % 3].ps[r.k % 3].a = peek(inout log, ws[r.k % 3].ps[0].a)
+      k % 3
+    }][r.k % 3] = tick(inout log, 6)
+    5
+  })
+  t = u
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c2() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  t = (match r.es[k % 3] { E.A(m1) => g.slice(0 + (m1 % 1), 2 + (m1 % 1)), E.B(m2) => g.slice(0 + (m2 % 1), 2 + (m2 % 1)), E.C => g.slice(0, 2) })[r.k % 3 % 2][({
+    k = 1
+    k
+  }) % 3] + ({
+    g[0] = [xs.slice(0, 2)[r.k % 3 % 2], tick(inout log, 7), 2]
+    5
+  })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c3() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  ps[{
+    for _ in 0 ..< 2 {
+      ws[2].ps[next3(inout k)].b = 5
+    }
+    next3(inout k)
+  }].b = (if next(inout k) > 14 { ws.slice(0, 2) } else { ws.slice(0, 2) })[{
+    for _ in 0 ..< 2 {
+      ps[k % 3].b = k
+    }
+    0
+  }].ps[vbump(inout r) % 3].a + set_to(inout ws[0].ps[k % 3].a, peek(inout log, r.ws[k % 3].m))
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c4() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  let u = g.slice(1 + (set_wm(inout ws[k % 3], next(inout k)) % 1), 3)[1][vbump(inout r) % 3] + put3(inout g, ps[r.k % 3].b)
+  t = u
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c5() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  r.ws[next3(inout k)].m = ws.slice(1, 3)[r.k % 3 % 2].ps[vnext(inout r) % 3].a + ({
+    ws[next3(inout k)].ps[k % 3].a = 2
+    3
+  })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c6() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  p.b = (if (peek(inout log, ws[k % 3].m) > 12) || (k > 15) { g.slice(1, 3) } else { g.slice(0, 2) })[k % 3 % 2][({
+    k = 0
+    k
+  }) % 3] + ({
+    g = [[vbump(inout r), 4, 3], [vbump(inout r), 3, 5], [tick(inout log, 2), tick(inout log, 3), tick(inout log, 4)]]
+    2
+  })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c7() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  for _ in 0 ..< 3 {
+    ws[{
+      bump(inout ps[next3(inout k)].b)
+      vbump(inout r) % 3
+    }].ps[next3(inout k)].b = ({
+      ps[vnext(inout r) % 3].a = next(inout k)
+      g.slice(0, 3)
+    })[next3(inout k)][vbump(inout r) % 3] + ({
+      g[k % 3][r.k % 3] = peek(inout log, r.k)
+      3
+    })
+  }
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c8() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  let u = if g.slice(0, 2)[vnext(inout r) % 3 % 2][set_wp(inout ws[k % 3], next(inout k)) % 3] > set_to(inout g[k % 3][k % 3], next(inout k)) { 1 } else { 0 }
+  t = u
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c9() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  var n: U32 = 0
+  while g.slice(0, 3)[next3(inout k)][vnext(inout r) % 3] + ({
+    g[0] = [vnext(inout r), k, next(inout ws[vnext(inout r) % 3].ps[k % 3].b)]
+    g[vbump(inout r) % 3][next(inout k) % 3] = next(inout r.ws[k % 3].ps[1].b)
+    2
+  }) + n < 19 {
+    n = n + 1
+  }
+  t = n
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c10() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  var n: U32 = 0
+  while g.slice(0, 2)[next3(inout k) % 2][vbump(inout r) % 3] + set_to(inout g[k % 3][k % 3], next(inout k)) + n < 14 {
+    n = n + 1
+  }
+  t = n
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c11() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  p.a = g.slice(1, 3)[next3(inout k) % 2][vnext(inout r) % 3] + ({
+    g[2] = [peek(inout log, ws[1].m), first(P { a: 2, b: p.a }, next(inout k)), set_e(inout r.es[1], next(inout k))]
+    g[xs[r.k % 3] % 3][r.k % 3] = {
+      ws[next3(inout k)].ps[2].a = tick(inout log, 4)
+      r.ws[next3(inout k)].m = k
+      vnext(inout r)
+    }
+    5
+  })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c12() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  t = (if 4 > 10 { ws.slice(0, 3) } else { ws.slice(0, 3) })[vnext(inout r) % 3].ps[({
+    k = 1
+    k
+  }) % 3].b + ({
+    ws[k % 3].ps[k % 3].b = first(r.ws[{
+      ps[1].a = xs[r.k % 3]
+      r.k % 3
+    }].ps[peek(inout log, p.a) % 3], 3)
+    2
+  })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c13() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  let u = g.slice(0, 3)[0][vbump(inout r) % 3] + ({
+    g[k % 3][k % 3] = k
+    g[0][next3(inout k)] = 3
+    4
+  })
+  t = u
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c14() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  ws[k % 3].m = ({
+    h[0][r.k % 3][1] = vbump(inout r)
+    ws.slice(0, 2)
+  })[1].ps[({
+    bump(inout k)
+    k
+  }) % 3].b + set_to(inout ws[k % 3].ps[tick(inout log, 1) % 3].b, ps[r.k % 3].a)
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c15() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  ws[0].m = (match r.es[next3(inout k)] { E.A(m1) => h[r.k % 3].slice(1 + (m1 % 1), 3 + (m1 % 1)), E.B(m2) => h[k % 3].slice(1 + (m2 % 1), 3 + (m2 % 1)), E.C => g.slice(0, 2) })[r.k % 3 % 2][vnext(inout r) % 3] + set_to(inout h[r.k % 3][1][1], {
+    xs[k % 3] = tick(inout log, 4)
+    next(inout p.a)
+  })
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c16() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  let v = P { a: g.slice(0 + (h[vnext(inout r) % 3][next3(inout k)][vnext(inout r) % 3] % 1), 2)[{
+    let _ = tick(inout log, 5)
+    bump(inout r.ws[2].ps[k % 3].b)
+    ws[r.k % 3].ps[vnext(inout r) % 3].a % 3 % 2
+  }][vnext(inout r) % 3], b: set_to(inout g[k % 3][k % 3], next(inout k)) }
+  t = (v.a % 1000) * 100 + (v.b % 1000)
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+@export
+pub fn c17() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var r: V = new_v()
+  let v = (g.slice(1, 3)[0][vnext(inout r) % 3], set_to(inout g[{
+    bump(inout ws[r.k % 3].ps[r.k % 3].b)
+    r.k % 3
+  }][next3(inout k)], put2(inout [xs, h[r.k % 3][r.k % 3]], ws[1].ps[vnext(inout r) % 3].a)))
+  t = (v.0 % 1000) * 100 + (v.1 % 1000)
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}

@@ -197,6 +197,132 @@ class OracleNest(unittest.TestCase):  # W8-03 C4t: a literal that is taken apart
         self.assertEqual(eo.sens(case(*stmts)), 1)
 
 
+class OracleView(unittest.TestCase):  # W8-03 C4b3t: a read through a view (a slice, a block, an `if`, a `match`) is a read of the place it was made of, at the point where it stands
+    XSP, GP, PSP, K = ("pl", "xs", []), ("pl", "g", []), ("pl", "ps", []), ("pl", "k", [])
+    bp = lambda s, pl: ("bp", pl)  # noqa: E731
+    sl = lambda s, b, lo, hi, uid=1, bad=False: ("bsl", b, ("n", lo), ("n", hi), uid, bad)  # noqa: E731
+    ix = lambda s, e, uid=2: ("i", e if isinstance(e, tuple) else ("n", e), uid)  # noqa: E731
+    gi = lambda s, i, uid=4: ("pl", "g", [("i", ("n", i), uid)])  # noqa: E731
+    asg = lambda s, pl, e: ("asg", pl, e)  # noqa: E731
+
+    def test_projection_is_read_before_the_sibling_writes_its_place(self):  # `[g.slice(0, 2)[0][({ k = 2; 1 }) % 2], ({ g[0] = [9, 8, 7]; 3 })]`: the element g[0][1] is 2, read first (§3.5, R-544)
+        idx = ("mod", ("blk", [self.asg(self.K, ("n", 2))], ("n", 1)), 2)
+        a = ("brd", self.sl(self.bp(self.GP), 0, 2), [self.ix(0), self.ix(idx, 3)])
+        b = ("blk", [self.asg(self.gi(0), ("arr", [("n", 9), ("n", 8), ("n", 7)]))], ("n", 3))
+        r = eo.Run()
+        self.assertEqual(r.ev(("arr", [a, b])), [2, 3])
+        self.assertEqual((r.st["k"], r.st["g"][0]), (2, [9, 8, 7]))
+        r = eo.Run()  # the other way round the block comes first and the projection sees the new row: 8
+        self.assertEqual(r.ev(("arr", [b, a])), [3, 8])
+
+    def test_field_after_the_projection(self):  # `ps.slice(0, 2)[1].a` is 3; a sibling writes `ps[1].a = 99` after it
+        a = ("brd", self.sl(self.bp(self.PSP), 0, 2), [self.ix(1), ("f", "a")])
+        b = ("blk", [self.asg(("pl", "ps", [("i", ("n", 1), 5), ("f", "a")]), ("n", 99))], ("n", 3))
+        r = eo.Run()
+        self.assertEqual((r.ev(("arr", [a, b])), r.st["ps"][1]["a"]), ([3, 3], 99))
+
+    def test_slice_of_a_slice_and_the_window(self):  # `xs.slice(1, 4).slice(1, 3)[0]` is xs[2]; the range and the index are of the window, not of the array
+        inner = self.sl(self.bp(self.XSP), 1, 4, 7)
+        window = lambda lo, hi, i: ("brd", ("bsl", inner, ("n", lo), ("n", hi), 9, False), [self.ix(i)])  # noqa: E731
+        r = eo.Run()
+        self.assertEqual((r.ev(window(1, 3, 0)), r.ev(window(1, 3, 1))), (30, 40))
+        self.assertEqual(eo.expect(case(("let", "u", window(1, 4, 0)))), ("panic", 9))  # 4 is past the end of the window of 3
+        self.assertEqual(eo.expect(case(("let", "u", window(1, 3, 2)))), ("panic", 2))  # the index 2 is past the end of the window of 2
+        self.assertEqual(eo.expect(case(("let", "u", ("brd", self.sl(self.bp(self.XSP), 3, 5, 7), [self.ix(0)])))), ("panic", 7))  # xs has 4
+
+    def test_if_takes_one_arm_and_block_runs_first(self):  # `(if k > 0 { xs.slice(0, 2) } else { g[1].slice(1, 3) })[1]`
+        arms = ("bif", ("gt", ("v", "k"), 0), self.sl(self.bp(self.XSP), 0, 2), ("bsl", self.bp(self.gi(1)), ("add", ("n", 1), ("mod", ("tick", 5), 1)), ("n", 3), 8, False))
+        e = ("brd", arms, [self.ix(1)])
+        r = eo.Run()
+        self.assertEqual((r.ev(e), r.st["log"]), (6, 5))  # k = 0: g[1][2], and only the arm taken has run its bound
+        r = eo.Run()
+        r.st["k"] = 1
+        self.assertEqual((r.ev(e), r.st["log"]), (20, 0))
+        blk = ("bblk", [self.asg(self.K, ("n", 1))], arms)  # `({ k = 1; (if ..) })[1]`: the block sets `k` before the `if` reads it
+        self.assertEqual(eo.Run().ev(("brd", blk, [self.ix(1)])), 20)
+
+    def test_chain_of_blocks(self):  # `({ k = 1; ({ xs[0] = 5; g })[1] })[0]` is g[1][0] = 4, and both statements have run
+        row = ("bblk", [self.asg(("pl", "xs", [("i", ("n", 0), 6)]), ("n", 5))], self.bp(self.GP))
+        e = ("brd", ("bblk", [self.asg(self.K, ("n", 1))], ("bel", row, [self.ix(1)])), [self.ix(0)])
+        r = eo.Run()
+        self.assertEqual((r.ev(e), r.st["k"], r.st["xs"][0]), (4, 1, 5))
+
+    def test_match_binds_and_takes_one_arm(self):  # `(match mke(1, 2) { E.A(m1) => .., E.B(m2) => g[2].slice(1, 3), E.C => .. })[0]` is g[2][1] = 8
+        arms = [self.sl(self.bp(self.XSP), 0, 2), self.sl(self.bp(self.gi(2)), 1, 3), self.sl(self.bp(self.XSP), 2, 4)]
+        r = eo.Run(True)
+        self.assertEqual(r.ev(("brd", ("bmt", ("mke", ("n", 1), ("n", 2)), ("m1", "m2"), arms), [self.ix(0)])), 8)
+        self.assertEqual(r.st["m2"], 2)
+
+    def test_temporary_array(self):  # `[tick(1), 5, 6].slice(1, 3)[0]`: every element is evaluated, in order, then one is taken
+        r = eo.Run()
+        e = ("brd", ("bsl", ("btm", ("arr", [("tick", 1), ("n", 5), ("tick", 6)])), ("n", 1), ("n", 3), 3, False), [self.ix(0)])
+        self.assertEqual((r.ev(e), r.st["log"]), (5, 16))
+
+    def test_window_as_an_argument_is_read_in_the_call(self):  # `sumw(xs.slice(0, 2), tick(3))`: 10 + 20 * 3 + 3 * 7, the other argument first, then the elements
+        r = eo.Run()
+        e = ("spc", self.sl(self.bp(self.XSP), 0, 2), ("tick", 3))
+        self.assertEqual((r.ev(e), r.st["log"]), (10 + 20 * 3 + 3 * 7, 3))
+        self.assertEqual(eo.strip(eo.pe(e)), "sumw(xs.slice(0, 2), tick(inout log, 3))")
+        w = ("blk", [self.asg(("pl", "xs", [("i", ("n", 0), 5)]), ("n", 1))], ("n", 0))
+        self.assertFalse(eo.legal(case(("let", "u", ("spc", self.sl(self.bp(self.XSP), 0, 2), w)))))  # the other argument writes the window
+        self.assertFalse(eo.legal(case(("let", "u", ("spc", ("bblk", [self.asg(self.K, ("n", 1))], self.sl(self.bp(self.XSP), 0, 2)), ("v", "k"))))))  # the window writes `k`, which the other argument holds
+        self.assertTrue(eo.legal(case(("let", "u", ("spc", self.sl(self.bp(self.XSP), 0, 2), ("tick", 3))))))
+
+    def test_windows_of_the_views(self):  # E0702: an index of a view, or a bound of its slice, does not write what the view is of, an arm of an `if` included
+        w = lambda pl, v=("n", 1): ("blk", [self.asg(pl, v)], ("n", 0))  # noqa: E731
+        under = lambda b, e: case(("let", "u", ("brd", b, [self.ix(e)])))  # noqa: E731
+        xs = self.sl(self.bp(self.XSP), 0, 2)
+        self.assertFalse(eo.legal(under(xs, w(("pl", "xs", [("i", ("n", 0), 5)])))))  # `xs.slice(0, 2)[({ xs[0] = 1; 0 })]`
+        self.assertTrue(eo.legal(under(xs, w(self.K))))  # another root is a window of its own
+        self.assertTrue(eo.legal(under(xs, w(self.gi(0, 5)))))
+        self.assertFalse(eo.legal(case(("let", "u", ("brd", ("bsl", self.bp(self.XSP), w(("pl", "xs", [("i", ("n", 0), 5)])), ("n", 2), 1, False), [self.ix(0)])))))  # a bound
+        arms = ("bif", ("gt", ("v", "k"), 0), xs, self.sl(self.bp(self.gi(0, 6)), 0, 2, 8))
+        self.assertFalse(eo.legal(under(arms, w(self.gi(1, 5)))))  # the arm that is not taken is a place of the view too: `g[1]` overlaps `g[0]`
+        row = ("bel", self.bp(self.GP), [self.ix(0)])
+        self.assertFalse(eo.legal(under(row, w(("pl", "g", [("i", ("n", 1), 5), ("i", ("n", 0), 6)])))))  # the row of `g` that a view of a row is made of
+        mix = lambda a, b: case(("let", "u", ("mix", a, b, ("n", 1))))  # noqa: E731
+        rdv = ("brd", xs, [self.ix(0)])
+        self.assertFalse(eo.legal(mix(rdv, w(("pl", "xs", [("i", ("n", 0), 5)])))))  # a read of a view held as an argument is not written by another one
+        self.assertTrue(eo.legal(mix(rdv, w(self.K))))
+
+    def test_marks_of_the_text(self):
+        e = ("brd", ("bif", ("gt", ("v", "k"), 0), self.sl(self.bp(self.XSP), 0, 2, 3), self.sl(self.bp(self.gi(1, 4)), 1, 3, 5)), [self.ix(1)])
+        self.assertEqual(eo.strip(eo.pe(e)), "(if k > 0 { xs.slice(0, 2) } else { g[1].slice(1, 3) })[1]")
+        self.assertEqual(eo.strip(eo.pe(("brd", self.sl(self.bp(self.XSP), 0, 2, 3), [self.ix(1)]))), "xs.slice(0, 2)[1]")
+        self.assertEqual(eo.strip(eo.pe(("brd", self.sl(self.sl(self.bp(self.PSP), 0, 3, 3), 1, 3, 4), [self.ix(0), ("f", "a")]))), "ps.slice(0, 3).slice(1, 3)[0].a")
+        self.assertEqual(eo.strip(eo.pe(("brd", ("bsl", self.bp(self.XSP), ("n", 0), ("n", 5), 4, True), [self.ix(0)])), 4, "n"), 'xs.slice(0, 5)[0] //~ PANIC "n" @1')  # the mark is where the chain starts
+        self.assertEqual(eo.kind_of({"stmts": [("brd", ("bsl", self.bp(self.XSP), ("n", 0), ("n", 5), 4, True), [self.ix(0)])]}, 4), "view")  # `slice out of range`
+        self.assertTrue(eo.is_panic(("bsl", self.bp(self.XSP), ("n", 0), ("n", 5), 4, True)) and not eo.is_panic(("bsl", self.bp(self.XSP), ("n", 0), ("n", 2), 4, False)))
+
+    def test_order_pairs_of_a_projection_and_a_writer(self):  # `sens`: the projection reads the root that the block writes
+        a, w = ("brd", self.sl(self.bp(self.XSP), 0, 2), [self.ix(1)]), ("blk", [self.asg(("pl", "xs", [("i", ("n", 3), 5)]), ("n", 1))], ("n", 2))
+        self.assertEqual(eo.sens(case(("let", "u", ("add", a, w)))), 1)
+        self.assertEqual(eo.sens(case(("let", "u", ("add", a, ("blk", [self.asg(self.K, ("n", 1))], ("n", 2)))))), 0)
+
+    def test_the_generator_makes_every_base_and_stays_legal(self):
+        kinds = {n[0] for pos in ("view", "view_v") for sd in range(1, 5) for i in range(28) for n in eo.nodes(eo.make_case(pos, sd, i)["stmts"])}
+        self.assertLessEqual({"brd", "bp", "bsl", "bif", "bblk", "bmt", "bel", "btm"}, kinds)
+        for pos in ("view", "view_v", "operand_v", "nest_v"):
+            self.assertTrue(all(eo.legal(eo.make_case(pos, 3, i)) for i in range(28)), pos)
+        for pos in ("operand", "nest", "args_w"):  # the axis is the only place of a read through a view, and a position without it is as it was
+            self.assertFalse({"brd"} & {n[0] for sd in range(1, 4) for i in range(28) for n in eo.nodes(eo.make_case(pos, sd, i)["stmts"])}, pos)
+        self.assertTrue({"brd"} <= {n[0] for sd in range(1, 4) for i in range(28) for n in eo.nodes(eo.make_case("operand_v", sd, i)["stmts"])})
+        for sd in range(1, 4):  # the slice of a view of a literal bound is in the array that it is made of (the cases that the generator makes without a panic never panic by a bound)
+            for i in range(28):
+                c = eo.make_case("view", sd, i)
+                if c["style"] not in ("panic", "pret"):
+                    self.assertTrue(all(not eo.is_panic(n) for n in eo.nodes(c["stmts"]) if n[0] == "bsl"))
+
+    def test_picked_cases_are_the_ones_that_the_files_hold(self):
+        for pos, (cases, hosts) in eo.PICKED.items():
+            self.assertTrue(cases and len(cases) == len(set(cases)) and len(hosts) == len(set(hosts)))
+            self.assertTrue(all(eo.host_ok(eo.make_case(pos, sd, i)) for sd, i in hosts))
+            text = eo.build(pos, 0, len(cases), False, None, cases)
+            self.assertEqual(text.count('test "'), len(cases))
+            self.assertIn(f'"{pos} {cases[0][0]}.{cases[0][1]}"', text)
+            self.assertIn(f"// evalorder: {pos} picked {len(cases)}", text)
+
+
 class Model(unittest.TestCase):
     def test_windows_of_the_new_forms(self):
         deep = lambda i: ("pl", "r", [("f", "ws"), ("i", i, 1), ("f", "m")])  # noqa: E731
@@ -241,17 +367,17 @@ class Files(unittest.TestCase):
     def test_stmt_cases_and_extra_seeds(self):  # the position `stmt` has the forms of its statements; the seeds of the sweeps are placed as files
         kinds = {n[0] for i in range(60) for n in eo.nodes(eo.make_case("stmt", 29, i)["stmts"])}
         self.assertLessEqual({"call", "bump", "ifx", "tf", "obs2", "nextp", "mt"}, kinds)
-        self.assertEqual(len(eo.place_files()), len(eo.PLACED) + sum(1 for _, _, nh in eo.PLACED.values() if nh) + len(eo.EXTRA))  # a count of 0 for C places no file of C
+        self.assertEqual(len(eo.place_files()), len(eo.PLACED) + sum(1 for _, _, nh in eo.PLACED.values() if nh) + len(eo.EXTRA) + len(eo.PICKED) + sum(1 for _, h in eo.PICKED.values() if h))  # a count of 0 for C places no file of C
         self.assertTrue(all(pos in eo.ALL_POSITIONS and n > 0 for pos, _, n in eo.EXTRA))
         self.assertTrue(all(pos in eo.ALL_POSITIONS and n > 0 for pos, (_, n, _) in eo.PLACED.items()))  # C4t: `nest` and the wrapped positions are placed with the others
 
     def test_placed_positions_of_c4t(self):  # the ones the new axis places: files of the interpreter for all, of C for five
         placed = {pos for pos in eo.PLACED if pos == "nest" or pos.endswith("_w")}
-        self.assertEqual(len(placed), 17)
+        self.assertEqual(len(placed), 17)  # the axis `view` has its own seeds and the cases that were picked (`OracleView`)
         self.assertEqual(sorted(pos for pos in placed if eo.PLACED[pos][2]), ["args_w", "cond_w", "logic_w", "nest", "nest_w"])
         files = {p.name for p in eo.place_files()}
         self.assertIn("eval_order_gen_nest_w.onsa", files)
-        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5)  # the 19 of before and the five of C4t
+        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5 + 2)  # the 19 of before, the five of C4t and the two of C4b3t (`PICKED`)
 
     def test_pick_ranks_the_seeds(self):  # `pick` lists a position's seeds by the pairs whose order matters
         code, lines = quiet_out(eo.main, ["pick", "nest", "nest_w", "--seeds", "1:4", "--count", "5", "--top", "2"])

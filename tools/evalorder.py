@@ -18,6 +18,12 @@ The position `nest` (W8-03 C4t) is a context of any other position with the valu
 mixed (an operand, an argument, an index, an assignment in a block, a literal that is taken apart `(P { a: x, b: y }).a`, `&&`, a condition, `match`, a call with `inout`), and `r`.
 The axis `wrap` is the suffix `_w` of a position (`operand_w`, `nest_w`): the same context, and a value or an index that stands at a depth is wrapped in `({ statements; value })` with a chance
 of 0.3 (the statements are an assignment, a call that writes a place, a branch, a loop, a value that is dropped, and an exit where the case has one; they use `tools/evalorder_prelude_stmt.onsa`).
+The axis `view` is the suffix `_v` of a position (`operand_v`, `nest_v`; W8-03 C4b3t): a read of a place of the numbers is, with a chance of 0.6, a read through a base, `brd`: a window of an array (a slice of a place,
+of a slice, of a temporary array; the place itself) or the array that a block, an `if`, a `match` or an element of another base gives, then the steps from an index of the window (`g.slice(0, 2)[c][i].a`,
+`(if p { a.slice(0, 2) } else { b.slice(1, 3) })[c]`, `({ s; ({ t; g })[c] })[i]`). The oracle reads the array itself (`Run.base`: the window is not a copy), at the point where the read stands (§3.5, §5.3); the model
+`legal` takes the places that a base is made of for the places of the window (an index or a bound that writes one is E0702). The position `view` makes the pair that R-544 is of, a read through a base and a sibling that
+writes the root of the base (a block that assigns a cell, a row or the whole array, a call with `inout`, a view of it), in a shape of §3.5 (a sum, a literal, a comparison, the bounds of a `for`, a `while`, the value that is assigned);
+`PICKED` holds the cases of `view` and `view_v` that the build before the fix fails, from a sweep, in one file each (the names keep the seed and the number).
 `sens` counts the pairs of siblings of a case whose order matters, and `pick` ranks the seeds of a position by it (the seeds of `PLACED` for `nest` and the axis are the ones it ranks first and
 that an old build of the normalization fails most).
 """
@@ -33,11 +39,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EXT = ("match", "aggarg", "deep", "forsrc", "late", "stmt", "nest")  # the positions whose state has the root `r` (and the forms of `G.ext`)
-POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep", "forsrc", "late", "stmt", "nest")
+EXT = ("match", "aggarg", "deep", "forsrc", "late", "stmt", "nest", "view")  # the positions whose state has the root `r` (and the forms of `G.ext`)
+POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep", "forsrc", "late", "stmt", "nest", "view")
 WRAPPED = tuple(p + "_w" for p in POSITIONS)  # the axis `wrap` (C4t): the same position with a value (an operand, an argument, an index, a condition, a bound) wrapped in `({ statements; value })`
-ALL_POSITIONS = POSITIONS + WRAPPED
-PLACED = {p: (1, 28, 15) for p in POSITIONS if p != "nest"}  # position: (seed, cases of the interpreter, cases of C)
+VIEWED = tuple(p + "_v" for p in POSITIONS)  # the axis `view` (C4b3t): the same position with a read of a place that is made through a view (a slice, a base that is a block, an `if`, a `match`)
+ALL_POSITIONS = POSITIONS + WRAPPED + VIEWED
+PLACED = {p: (1, 28, 15) for p in POSITIONS if p not in ("nest", "view")}  # position: (seed, cases of the interpreter, cases of C)
 PLACED |= {"operand": (10, 28, 15), "args": (3, 28, 15), "inout": (25, 28, 15), "index": (7, 28, 15), "assign": (38, 28, 15), "alias": (14, 28, 15), "literal": (26, 28, 15),
            "logic": (2, 28, 15), "cond": (4, 28, 15), "while": (18, 28, 15), "for": (20, 28, 15),
            "forsrc": (12, 28, 15), "late": (23, 28, 15), "stmt": (29, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail; `forsrc` has the cases that d447258 fails (an index of the source place that is read after the effect of the next one); `late`, the cases that a write hoisted before the operand changes most; `stmt`, the seed with the most cases of the 40 that the new normalization before its fix fails (8 of 28, 5 of C)
@@ -49,6 +56,14 @@ PLACED |= {"nest": (39, 28, 20), "nest_w": (20, 28, 20), "operand_w": (17, 28, 0
            "borrow_w": (36, 28, 0), "inout_w": (7, 28, 0), "alias_w": (32, 28, 0)}  # fmt: skip
 # the seeds of the sweeps (W8-03 C1y) that the new normalization before its fix fails alone, as the cases up to the one that fails (position, seed, cases), in `eval_order_gen_<position>_s<seed>.onsa`
 EXTRA = [("index", 18, 10), ("args", 283, 9), ("borrow", 311, 18), ("index", 187, 20), ("index", 371, 20), ("match", 60, 7), ("operand", 305, 25)]
+# W8-03 C4b3t: the axis `view`, a file of the interpreter for the positions whose seeds `pick` ranks first (`aggarg_v` 19 is a seed that the build before the fix of R-544 fails); the cases of the position `view` are in `PICKED`
+PLACED |= {"nest_v": (43, 28, 0), "operand_v": (10, 28, 0), "args_v": (52, 28, 0), "index_v": (43, 28, 0), "cond_v": (39, 28, 0), "aggarg_v": (19, 28, 0)}
+PICKED = {
+    "view": ([(12, 2), (17, 16), (27, 10), (27, 15), (36, 0), (39, 9), (42, 33), (44, 17), (45, 21), (53, 22), (53, 35), (54, 4), (65, 16), (68, 28), (72, 31), (76, 16), (82, 16), (88, 21), (88, 33), (89, 24), (90, 33), (92, 43), (104, 39), (111, 23), (114, 26), (116, 15), (116, 42), (127, 42), (128, 32), (140, 25), (146, 26), (153, 31), (155, 7), (156, 4), (157, 35), (160, 17), (162, 41), (164, 31), (165, 6), (172, 4), (172, 25), (181, 26), (185, 26), (189, 2), (190, 15), (192, 33), (195, 3), (196, 3), (198, 29)],
+            [(12, 2), (27, 10), (27, 15), (36, 0), (39, 9), (54, 4), (69, 16), (76, 16), (79, 8), (82, 16), (111, 3), (155, 7), (160, 17), (165, 6), (172, 4), (189, 2), (195, 3), (196, 3)]),
+    "view_v": ([(2, 20), (7, 1), (7, 5), (7, 24), (10, 39), (11, 19), (11, 35), (16, 26), (18, 44), (26, 15), (27, 27), (27, 35), (37, 0), (38, 22), (46, 1), (47, 29), (47, 31), (63, 2), (70, 22), (72, 7), (74, 40), (76, 17), (83, 38), (85, 0), (93, 41), (94, 3), (98, 1), (100, 15), (103, 27), (105, 7), (106, 4), (106, 5), (106, 44), (111, 1), (112, 31), (114, 2), (115, 14), (123, 4), (133, 43), (156, 31), (160, 10), (162, 20), (164, 21), (170, 10), (173, 19), (178, 7), (183, 21), (188, 7), (197, 9), (199, 42)],
+            [(4, 12), (7, 1), (7, 5), (32, 18), (63, 2), (81, 14), (85, 0), (98, 1), (100, 15), (105, 7), (106, 4), (106, 5), (111, 1), (114, 2), (123, 4), (128, 11), (129, 2), (197, 9)]),
+}  # position: (the cases of the interpreter, the cases of C), each (seed, number): the cases that the build before the fix of R-544 fails (W8-03 C4b3t), written in one file
 SPEC = '["§3.5", "§5.2", "§7", "§12.2", "§12.7"]'
 FOLD = "fold(log, k, t, xs, g, h, ps, ws, p)"
 FOLDS = [FOLD]  # the sum that the case being written ends with (of its roots)
@@ -114,6 +129,51 @@ class Run:
         _, root, steps = pl
         c, key = s.st[root] if root == "q" else (s.st, root)
         for step in steps:
+            c = c[key]
+            key = step[1] if step[0] == "f" else s.ev(step[1])
+            if step[0] == "i" and not 0 <= key < len(c):
+                raise Panic(step[2])
+        return c, key
+
+    def base(s, b):
+        """The window (the array, the first index, the end) that a base is: a slice is a window of the array of its base (the place itself, not a copy), `if` and `match` take
+        one arm, a block runs its statements first (§3.5, §5.3: a view reads the place it was made of)."""
+        k = b[0]
+        if k == "bp":
+            c, key = s.cell(b[1])
+            return c[key], 0, len(c[key])
+        if k == "bsl":
+            a, lo0, hi0 = s.base(b[1])
+            lo = s.ev(b[2])
+            hi = s.ev(b[3])
+            if not 0 <= lo <= hi <= hi0 - lo0:
+                raise Panic(b[4])
+            return a, lo0 + lo, lo0 + hi
+        if k == "bif":
+            return s.base(b[2] if s.cond(b[1]) else b[3])
+        if k == "bblk":
+            s.run(b[1])
+            return s.base(b[2])
+        if k == "bel":  # the array that a place of the window holds
+            c, key = s.vcell(b[1], b[2])
+            return c[key], 0, len(c[key])
+        if k == "btm":  # a temporary array
+            a = s.ev(b[1])
+            return a, 0, len(a)
+        if k == "bmt":
+            tag, n = s.ev(b[1])
+            if tag < 2:
+                s.st[b[2][tag]] = n
+            return s.base(b[3][tag])
+        raise AssertionError(k)
+
+    def vcell(s, b, steps):  # (container, key) of the steps of a base; the first step is an index of the window
+        a, lo, hi = s.base(b)
+        i = s.ev(steps[0][1])
+        if not 0 <= i < hi - lo:
+            raise Panic(steps[0][2])
+        c, key = a, lo + i
+        for step in steps[1:]:
             c = c[key]
             key = step[1] if step[0] == "f" else s.ev(step[1])
             if step[0] == "i" and not 0 <= key < len(c):
@@ -200,6 +260,13 @@ class Run:
         if k == "rdagg":
             c, key = s.cell(e[1])
             return copy.deepcopy(c[key])
+        if k == "spc":  # `sumw(<base>, d)`: the window is an argument (a `Span`), its elements are read in the call, after the other argument
+            a, lo, hi = s.base(e[1])
+            d = s.ev(e[2])
+            return a[lo] % 1000 + a[lo + 1] % 1000 * 3 + d % 1000 * 7
+        if k == "brd":  # a read through a base: a window of an array, then the steps from the first index of the window
+            c, key = s.vcell(e[1], e[2])
+            return c[key]
         if k == "wr":  # the place (or the view), then the value, then the call
             tgt = e[2]
             if tgt[0] == "planar":  # `put2(inout [a, b], v)`: the places from the left
@@ -311,7 +378,7 @@ def M(u):
     return f"\x01{u}\x02"
 
 
-ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf", "proj"}
+ATOM = {"spc", "brd", "n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf", "proj"}
 BARE = {"add": ATOM | {"div"}, "mod": ATOM | {"mod"}, "cmp": ATOM | {"div", "mod", "add"}}  # what stands without parentheses as an operand
 IND = [2]  # the indentation of the statement that is written
 
@@ -399,6 +466,10 @@ def pe(e):
         return "(" + pe(lit) + ")." + e[2] if lit[0] == "slit" else pe(lit) + (f".{e[2]}" if lit[0] == "tup" else f"[{e[2]}]")
     if k == "view":
         return M(e[4]) + tx(e[1]) + f".slice({pe(e[2])}, {pe(e[3])})"
+    if k == "brd":
+        return "".join(M(x[2]) for x in e[2] if x[0] == "i") + bt(e[1]) + tail(e[2])
+    if k == "spc":
+        return f"sumw({bt(e[1])}, {pe(e[2])})"
     if k == "wr":
         tgt = pe(e[2]) if e[2][0] == "view" else "[" + ", ".join(map(tx, e[2][1])) + "]" if e[2][0] == "planar" else tx(e[2])
         return f"{e[1]}(inout {tgt}, {pe(e[3])})"
@@ -417,6 +488,47 @@ def pe(e):
         return f"if {pc(e[1]) if k == 'ifc' else e[1]} {{ 1 }} else {{ 0 }}"
     if k == "ex":
         return f"if k > {e[2]} {{ {EXIT(e[1])} }} else {{ 4 }}"
+    raise AssertionError(k)
+
+
+def tail(steps):  # the steps after a base: `[i]`, `.a`
+    return "".join("." + x[1] if x[0] == "f" else "[" + pe(x[1]) + "]" for x in steps)
+
+
+def blkt(stmts, last):  # a block whose value is text that `last` makes at the indentation of the block
+    base = IND[0]
+    inner = "".join(ps(x, base + 2) for x in stmts)
+    IND[0] = base + 2
+    inner += " " * (base + 2) + last()
+    IND[0] = base
+    return "{\n" + inner + "\n" + " " * base + "}"
+
+
+def barm(b):  # the arm of an `if` or a `match` that is a base: `{ base }`, or a block that has statements
+    if b[0] == "bblk":
+        return blkt(b[1], lambda: bt(b[2]))
+    text = "{ " + bt(b) + " }"
+    return block(lambda: bt(b)) if "\n" in text else text
+
+
+def bt(b):
+    """The text of a base (what stands before the first index): a place, a slice of a base, `(if ..)`, `({ .. })`, `(match ..)`, the element of a base that is an array, a temporary array."""
+    k = b[0]
+    if k == "bp":
+        return tx(b[1])
+    if k == "bsl":
+        return M(b[4]) + bt(b[1]) + f".slice({pe(b[2])}, {pe(b[3])})"
+    if k == "bif":
+        return f"(if {pc(b[1])} {barm(b[2])} else {barm(b[3])})"
+    if k == "bblk":
+        return "(" + barm(b) + ")"
+    if k == "bel":
+        return "".join(M(x[2]) for x in b[2] if x[0] == "i") + bt(b[1]) + tail(b[2])
+    if k == "btm":
+        return pe(b[1])
+    if k == "bmt":
+        pat = [f"E.A({b[2][0]})", f"E.B({b[2][1]})", "E.C"]
+        return f"(match {pe(b[1])} {{ " + ", ".join(f"{pat[i]} => {bt(a)}" for i, a in enumerate(b[3])) + " })"
     raise AssertionError(k)
 
 
@@ -456,6 +568,9 @@ def ps(x, ind):
 # ---- building the cases ----
 PLACES = {"S": ["xs:I", "g:II", "h:III", "ps:Ia", "ps:Ib", "p:a", "p:b", "ws:Im", "ws:IpIa", "ws:IpIb"], "P": ["ps:I", "p:", "ws:IpI"], "W": ["ws:I"], "R": ["g:I", "h:II"], "R2": ["h:I"]}
 PLACES_X = {**PLACES, "S": PLACES["S"] + ["r:wIpIa", "r:wIpIb", "r:wIm", "r:k"], "P": PLACES["P"] + ["r:wIpI"], "W": PLACES["W"] + ["r:wI"], "E": ["r:eI"]}  # with `r`
+# the arrays that a view is made of (the axis `view`): the type of the elements (`U` a number, `R` a row of numbers, `P` a `P`, `W` a `W`), the places of the arrays (the notation of `PLACES`), the length of each
+VARRAYS = {"U": [("xs:", 4), ("g:I", 3), ("h:II", 3)], "R": [("g:", 3), ("h:I", 3)], "P": [("ps:", 3), ("ws:Ip", 3)], "W": [("ws:", 3)]}
+VARRAYS_X = {**VARRAYS, "P": VARRAYS["P"] + [("r:wIp", 3)], "W": VARRAYS["W"] + [("r:w", 3)]}  # with `r`
 FIELD = {"a": "a", "b": "b", "m": "m", "p": "ps", "w": "ws", "k": "k", "e": "es"}
 CALLEE_TYPE = {"set_to": "S", "set_pa": "P", "set_p": "P", "set_wm": "W", "set_wp": "W", "set_e": "E"}
 
@@ -470,6 +585,25 @@ def nodes(e):
 
 def path(pl):  # a place as a tuple: the root, then `("f", name)` and `("i",)` (every index overlaps every index, §5.2)
     return (pl[1],) + tuple(("f", x[1]) if x[0] == "f" else ("i",) for x in pl[2])
+
+
+def spath(steps):  # the path of the steps after a base
+    return tuple(("f", x[1]) if x[0] == "f" else ("i",) for x in steps)
+
+
+def bpaths(b):  # the paths of the places that a base is made of, an arm or a tail that may be taken included (the slice of a view is not a step: it is the place)
+    k = b[0]
+    if k == "bp":
+        return {path(b[1])}
+    if k in ("bsl", "bblk"):
+        return bpaths(b[1] if k == "bsl" else b[2])
+    if k == "bif":
+        return bpaths(b[2]) | bpaths(b[3])
+    if k == "bmt":
+        return set().union(*map(bpaths, b[3]))
+    if k == "bel":
+        return {p + spath(b[2]) for p in bpaths(b[1])}
+    return set()
 
 
 def tpaths(t):  # the paths that the target of a call names: a place, a view of a place, a planar literal of places
@@ -500,12 +634,12 @@ def writes(e):
 
 
 def reads(e):  # the paths that evaluating `e` reads: a place or a local that is read, a place that an argument holds
-    return {path(n[1]) for n in nodes(e) if n[0] in ("rd", "rdagg", "peek")} | {(n[1],) for n in nodes(e) if n[0] == "v"} | {path(n[2]) for n in nodes(e) if n[0] == "bor"}
+    return {path(n[1]) for n in nodes(e) if n[0] in ("rd", "rdagg", "peek")} | {p + spath(n[2]) for n in nodes(e) if n[0] == "brd" for p in bpaths(n[1])} | {p + (("i",),) for n in nodes(e) if n[0] == "spc" for p in bpaths(n[1])} | {(n[1],) for n in nodes(e) if n[0] == "v"} | {path(n[2]) for n in nodes(e) if n[0] == "bor"}
 
 
 def held(e):  # the paths that a plain place held as an argument names: a read, or the tail of an `if` arm or a block
     k = e[0]
-    return {path(e[1])} if k == "rd" else {(e[1],)} if k == "v" else held(e[2]) | held(e[3]) if k == "if" else held(e[2]) if k == "blk" else set().union(*map(held, e[3])) if k == "mt" else set()
+    return {p + spath(e[2]) for p in bpaths(e[1])} if k == "brd" else {path(e[1])} if k == "rd" else {(e[1],)} if k == "v" else held(e[2]) | held(e[3]) if k == "if" else held(e[2]) if k == "blk" else set().union(*map(held, e[3])) if k == "mt" else set()
 
 
 def legal(case):
@@ -523,6 +657,12 @@ def legal(case):
                 return False
             if any(clash(hold[i], writes(a)) for i in range(len(args)) for j, a in enumerate(args) if i != j):
                 return False
+        if n[0] in ("brd", "bel") and any(x[0] == "i" and clash({p + spath(n[2][:j]) for p in bpaths(n[1])}, writes(x[1])) for j, x in enumerate(n[2])):  # an index of a view writes the place it is a view of (E0702, §3.5)
+            return False
+        if n[0] == "spc" and (clash(bpaths(n[1]), writes(n[2])) or clash(held(n[2]), writes(n[1]))):  # the window is held as an argument, with the other one: neither writes what the other holds
+            return False
+        if n[0] == "bsl" and clash(bpaths(n[1]), writes(n[2]) | writes(n[3])):  # so does a bound of the slice
+            return False
         if n[0] == "each" and clash({path(n[1])}, writes(n[2])):  # E0715: the body does not write the place that is iterated
             return False
         if n[0] == "each" and clash(reads([x[1] for x in n[1][2] if x[0] == "i"]), writes(n[2])):  # a gap of the spec (reported by C1x/t): whether an index of the source is read again after the body writes it is not stated, so the cases keep it out
@@ -570,12 +710,13 @@ def sens(case):
 class G:
     """The random choice of the forms of one case; `panic` lets the forms panic, `exits` is the exits that may stand in a value.
     `nest` (the position `nest`): the values nest to the depth the context is given, with a budget of the forms that are made, and a literal that is taken apart
-    (`proj`); `wrap` (the axis `_w`): the chance that a value or an index is wrapped in `({ statements; value })`."""
+    (`proj`); `wrap` (the axis `_w`): the chance that a value or an index is wrapped in `({ statements; value })`; `view` (the axis `_v`): the chance that a read of a place
+    is a read through a view (`vrd`), and the chance of the wrap is 0.2 too."""
 
-    def __init__(s, rnd, panic, exits, ext=False, nest=False, wrap=0.0):
+    def __init__(s, rnd, panic, exits, ext=False, nest=False, wrap=0.0, view=0.0):
         s.r, s.panic, s.exits, s.u, s.dc, s.ext = rnd, panic, exits, 0, rnd.randint(0, 8), ext
         s.pl = PLACES_X if ext else PLACES
-        s.nest, s.wrap, s.budget = nest, wrap, 10
+        s.nest, s.wrap, s.budget, s.view = nest, wrap, 10, view
 
     def uid(s):
         s.u += 1
@@ -611,9 +752,141 @@ class G:
             return ("next3",)
         return ("mod", s.val(d - 1), 3) if c == "modv" else s.r.choice([("nine",), s.boom(), s.div()])
 
-    def place(s, ty, d, under=None, hot=False):
-        root, path = s.r.choice([t for t in s.pl[ty] if under in (None, t.split(":")[0])]).split(":")
+    def mkpl(s, spec, d, hot=False):
+        root, path = spec.split(":")
         return ("pl", root, [("i", s.idx(d, hot), s.uid()) if c == "I" else ("f", FIELD[c]) for c in path])
+
+    def place(s, ty, d, under=None, hot=False):
+        return s.mkpl(s.r.choice([t for t in s.pl[ty] if under in (None, t.split(":")[0])]), d, hot)
+
+    def rd(s, d, under=None):  # a read of a place of the numbers: through a view with the chance `view`
+        if s.view and s.r.random() < s.view:
+            if e := s.vrd(d, under, s.r.random() < 0.5):
+                return e
+        return ("rd", s.place("S", d, under))
+
+    # ---- the axis `view`: a read through a base that is a slice, a block, an `if`, a `match`, a temporary array (the chain of §5.3, W8-03 C4b3t)
+    def bound(s, v, d):  # the bound of a slice: a number, or the number and a value that is not seen (`3 + (<value>) % 1`): the value may have an effect
+        return ("add", ("n", v), ("mod", s.val(d - 1), 1)) if d > 0 and s.r.random() < 0.25 else ("n", v)
+
+    def widx(s, d, n):  # an index of a window of the length n: the forms of an index, kept in the window (a panic of the window itself is not made)
+        e = s.idx0(d)
+        e = s.boom() if e == ("nine",) else e
+        e = ("n", s.r.randint(0, n - 1)) if e[0] == "n" else e
+        return s.W(e if n == 3 or e[0] in ("boom", "div") or e[0] == "n" else ("mod", e, n), d)
+
+    def eidx(s, d, n):
+        """An index with an effect, in the range of n: a call that writes `k` (or `r.k`), a block that writes `k` (`({ k = 2; k }) % 3`)."""
+        c = s.pick([("next3", 3), ("vnext", 3 if s.ext else 0), ("blk", 3), ("bump", 2)])
+        e = ("next3",) if c == "next3" else ("vnext", s.r.choice(["vnext", "vbump"])) if c == "vnext" else ("blk", [("asg", ("pl", "k", []), ("n", s.r.randint(0, 3)))], ("v", "k")) if c == "blk" else ("blk", [("call", ("bump", ("pl", "k", [])))], ("v", "k"))
+        return e if c == "next3" and n == 3 else ("mod", e, n)
+
+    def vsrc(s, t, d, under=None, n=None, sl=False):
+        """(a base that is an array of the type t, the length of its window): a slice of a place (the window of the length n if it is given), a slice of a slice, a place, `if`, a block, `match`, a temporary array, the row of a base.
+        `sl`: the arms of an `if` or a `match` are slices (a `Span`), the arrays that the arms name differ in type."""
+        r = s.r
+        specs = [(sp, ln) for sp, ln in (VARRAYS_X if s.ext else VARRAYS)[t] if under in (None, sp.split(":")[0]) and (n is None or n <= ln)]
+        forms = [("sl", 10 if specs else 0), ("slsl", 2 if specs and d > 0 else 0), ("pl", 3 if not sl and [1 for _, ln in specs if n in (None, ln)] else 0), ("if", 4 if d > 0 and not under else 0),
+                 ("blk", 3 if d > 0 else 0), ("tm", 2 if t == "U" and d > 0 else 0), ("mt", 3 if s.ext and d > 0 and not under else 0), ("el", 2 if t in ("U", "P") and d > 0 and not under and not sl else 0),
+                 ("bk", 3 if t == "U" and d > 0 and not under and not sl else 0)]
+        c = s.pick(forms)
+        if c in ("sl", "slsl", "pl"):
+            sp, ln = r.choice([x for x in specs if c != "pl" or n in (None, x[1])])
+            pl = ("bp", s.mkpl(sp, d))
+            if c == "pl":
+                return pl, ln
+            m = n or r.choice([2, 2, ln])
+            lo = r.randint(0, ln - m)
+            if c == "slsl":  # a slice of a slice: the outer one of the length m, taken from an inner one that is longer
+                ilo = r.randint(0, ln - m)
+                hi0 = r.randint(ilo + m, ln)
+                lo = r.randint(0, hi0 - ilo - m)
+                inner = ("bsl", pl, s.bound(ilo, d - 1), s.bound(hi0, d - 1), s.uid(), False)
+                return ("bsl", inner, s.bound(lo, d - 1), s.bound(lo + m, d - 1), s.uid(), False), m
+            bad = s.panic and r.random() < 0.15
+            return ("bsl", pl, s.bound(lo, d), s.bound(ln + 1 if bad else lo + m, d), s.uid(), bad), m
+        if c == "if":
+            m = n or r.choice([2, 2, 3])
+            arms = []
+            for _ in range(2):
+                arms.append(s.vsrc(t, d - 1, None, m, True)[0])
+            return ("bif", s.cond(d), arms[0], arms[1]), m
+        if c == "blk":
+            a, m = s.vsrc(t, d - 1, under, n, sl)
+            return ("bblk", s.vstmts(d), a), m
+        if c == "tm":
+            m = n or 2
+            lo = r.randint(0, 3 - m)
+            return ("bsl", ("btm", ("arr", [s.val(d - 1) for _ in range(3)])), ("n", lo), ("n", lo + m), s.uid(), False), m
+        if c == "mt":  # `(match <enum> { A(m) => .., B(m) => .., C => .. })`: the payload is in the bound of the slice that the arm makes
+            m = n or 2
+            names = (f"m{s.uid()}", f"m{s.uid()}")
+            scrut = ("rdagg", s.place("E", d)) if r.random() < 0.5 else ("mke", s.val(d - 1), s.val(d - 1))
+            arms = []
+            for i in range(3):
+                a, _m = s.vsrc(t, 0, None, m, True)
+                if a[0] == "bsl" and i < 2:  # use the payload: `slice(m % 1, 2 + m % 1)`
+                    use = lambda x: ("add", x, ("mod", ("v", names[i]), 1))  # noqa: E731
+                    a = ("bsl", a[1], use(a[2]), use(a[3]), a[4], a[5])
+                arms.append(a)
+            return ("bmt", scrut, names, arms), m
+        if c == "bk":  # a chain whose bases are blocks: `({ s; ({ t; g })[c] })[i]`
+            row = ("bblk", s.vstmts(d), ("bp", s.mkpl(r.choice(["g:", "h:I"]), d)))
+            return ("bblk", s.vstmts(d), ("bel", row, [("i", s.widx(d, 3), s.uid())])), 3
+        if c == "el":  # the row of a window of rows, the `ps` of a window of `W`s
+            a, m = s.vsrc("R" if t == "U" else "W", d - 1, None, None)
+            return ("bel", a, [("i", s.widx(d, m), s.uid())] + ([("f", "ps")] if t == "P" else [])), 3
+        raise AssertionError(c)
+
+    def sib(s, d, root):
+        """A sibling of a read through a view that writes the place the view is of (`root`): a block with assignments of a cell, of a row or of the whole array, or a call with `inout` (a cell, a whole
+        array, a view of it)."""
+        r = s.r
+        lit = lambda: ("n", r.randint(0, 2))  # noqa: E731
+        i0 = lambda: ("i", lit(), s.uid())  # noqa: E731
+        a3 = lambda: ("arr", [s.val(d - 1) for _ in range(3)])  # noqa: E731
+        wide = {"xs": [("xs", [], ("arr", [s.val(d - 1) for _ in range(4)])), ("xs", [i0()], None)], "g": [("g", [i0()], a3()), ("g", [], ("arr", [a3(), a3(), a3()]))],
+                "h": [("h", [i0(), i0()], a3()), ("h", [i0()], ("arr", [a3(), a3(), a3()]))], "ps": [("ps", [i0()], ("mkp", s.val(d - 1)))]}.get(root, [])
+        c = r.random()
+        if c < 0.35 and wide:  # a block that writes more than a cell
+            root_, steps, v = r.choice(wide)
+            st = [("asg", ("pl", root_, steps), v or s.val(d - 1))] + ([("asg", s.place("S", d, root), s.val(d - 1))] if r.random() < 0.3 else [])
+            return ("blk", st, ("n", r.randint(2, 5)))
+        if c < 0.45 and root in ("xs", "g", "h"):  # a call that writes the whole array, or a view of it
+            callee = r.choice(["set_all", "fill_s"] + (["put3"] if root in ("g", "h") else []))
+            if callee == "set_all":
+                return ("wr", callee, ("pl", "xs", []), s.val(d - 1)) if root == "xs" else s.wr(d, root)
+            if callee == "put3":
+                return ("wr", callee, ("pl", "g", []) if root == "g" else s.place("R2", d), s.val(d - 1))
+            row = {"xs": ("pl", "xs", []), "g": ("pl", "g", [i0()]), "h": ("pl", "h", [i0(), i0()])}[root]
+            return ("wr", callee, ("view", row, ("n", r.randint(0, 1)), ("n", 3), s.uid()), s.val(d - 1))
+        if c < 0.75:
+            st = [("asg", s.place("S", d, root), s.val(d - 1)) for _ in range(r.randint(1, 2))]
+            return ("blk", st, ("n", r.randint(2, 5)))
+        return s.wr(d, root)
+
+    def vstmts(s, d):  # the statements of a block that stands before a base
+        st = [s.wstmt(d - 1) if s.wrap and s.r.random() < 0.3 else ("asg", s.place("S", d - 1), s.val(d - 1)) for _ in range(s.r.randint(1, 2))]
+        ex = [x for x in s.exits if x != "try"]
+        if ex and s.r.random() < 0.3:
+            st.insert(s.r.choice([0, len(st)]), ("ifx", s.r.choice(ex), s.r.randint(1, 2)))
+        return st
+
+    def vrd(s, d, under=None, hot=False):
+        """A read through a base: `(if c { a.slice(0, 2) } else { b.slice(1, 3) })[i].ps[j].a`; None if there is no such array under the root."""
+        r = s.r
+        t = r.choice([t for t in "UURRPPW" if [1 for sp, _ in (VARRAYS_X if s.ext else VARRAYS)[t] if under in (None, sp.split(":")[0])]] or [None])
+        if t is None:
+            return None
+        base, m = s.vsrc(t, d, under)
+        if t == "U" and r.random() < 0.15:  # the window is passed as an argument: `sumw(<base>, <value>)`
+            return ("spc", base, s.val(d - 1))
+        ix = lambda: s.eidx(d, 3) if hot else s.idx(d)  # noqa: E731
+        tails = {"U": [[]], "R": [[("i", ix(), s.uid())]], "P": [[("f", "a")], [("f", "b")]],
+                 "W": [[("f", "m")], [("f", "ps"), ("i", ix(), s.uid()), ("f", "a")], [("f", "ps"), ("i", ix(), s.uid()), ("f", "b")]]}[t]
+        tail = r.choice(tails)
+        first = s.eidx(d, m) if hot and not [x for x in tail if x[0] == "i"] else s.widx(d, m)
+        return ("brd", base, [("i", first, s.uid())] + tail)
 
     def wr(s, d, under=None):
         callee = s.pick([("set_to", 4), ("set_pa", 3), ("set_p", 2), ("set_wm", 2), ("set_wp", 2), ("set_all", 1), ("fill_s", 3), ("put2", 2), ("put3", 1)] + ([("set_e", 3)] if s.ext else []))
@@ -691,7 +964,7 @@ class G:
         if c == "rk":
             return ("v", "k")
         if c == "rd":
-            return ("rd", s.place("S", d))
+            return s.rd(d)
         if c in ("peek", "nextp"):
             return (c, s.place("S", d))
         if c == "vnext":
@@ -755,7 +1028,7 @@ def c_inout(g, d):
 
 
 def c_index(g, d):
-    a, b = ("rd", g.place("S", d)), g.val(d)
+    a, b = g.rd(d), g.val(d)
     return out(g, ("add", a, b) if g.r.random() < 0.5 else ("add", b, a))
 
 
@@ -808,7 +1081,7 @@ def c_for(g, d):
 
 def c_table(g, d):  # reads of a root around a call that writes a field of it (R-538)
     root = g.r.choice(["ps", "p", "ws"])
-    parts = [("rd", g.place("S", d, root)), g.wr(d, root), ("rd", g.place("S", d, root))]
+    parts = [g.rd(d, root), g.wr(d, root), g.rd(d, root)]
     g.r.shuffle(parts)
     return out(g, ("add", ("add", parts[0], parts[1]), parts[2]))
 
@@ -897,13 +1170,44 @@ def c_stmt(g, d):  # a pure read, then a block (an `if` arm, a `match` arm) whos
     return pre + out(g, {"add": ("add", a, b), "cond": ("ifc", ("gt", a, b)), "mix": ("mix", a, b, ("n", 1))}[shape])
 
 
+def c_view(g, d):
+    """A read through a view, and after it a sibling that writes the place the view is of (a block with an assignment, a call with `inout`): `[grid.slice(0, 2)[c][(<index>) % 2].a, ({ grid[0] = ..; 3 })]` (W8-03 C4b3t, R-544).
+    The shapes: the two operands of a sum (either way), a literal that is read after (an array, a tuple, a struct), a comparison, the bounds of a `for`, a `while`, the value that is assigned."""
+    a = g.vrd(d, None, g.r.random() < 0.7)
+    if a is None:
+        a = ("rd", g.place("S", d))
+    roots = sorted(p[0] for p in bpaths(a[1])) if a[0] in ("brd", "spc") else [path(a[1])[0]]
+    root = g.r.choice(roots or ["xs", "g"])  # a base that is a temporary array has no root
+    b = g.sib(d, root)
+    r = g.r.random()
+    if r < 0.2:
+        return out(g, ("add", a, b))
+    if r < 0.3:
+        return out(g, ("add", b, a))
+    if r < 0.5:
+        e = {"arr": ("arr", [a, b, g.val(d)]), "tup": ("tup", [a, b]), "slit": ("slit", a, b)}
+        k = g.r.choice(list(e))
+        return [("let", "v", e[k]), ("obs2", "v", k)]
+    if r < 0.6:
+        return out(g, ("ifc", ("gt", a, b)))
+    if r < 0.7:
+        return [("var", "n", 0), ("for", ("mod", a, 3), ("add", ("mod", b, 3), ("n", 1)), [("asg", ("pl", "n", []), ("add", ("add", ("v", "n"), ("v", "j")), ("n", 1)))]), SET(("v", "n"))]
+    if r < 0.8:
+        return [("var", "n", 0), ("while", ("lt", ("add", ("add", a, b), ("v", "n")), 6 + g.r.randint(0, 30)), [("asg", ("pl", "n", []), ("add", ("v", "n"), ("n", 1)))]), SET(("v", "n"))]
+    return [("asg", g.place("S", d), ("add", a, b))]
+
+
 CONTEXTS = {"operand": c_operand, "args": c_args, "borrow": c_borrow, "inout": c_inout, "index": c_index, "assign": c_assign, "alias": c_alias,
             "literal": c_literal, "logic": c_logic, "cond": c_cond, "while": c_while, "for": c_for, "table": c_table,
-            "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late, "stmt": c_stmt}  # fmt: skip
+            "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late, "stmt": c_stmt, "view": c_view}  # fmt: skip
 
 
 def split(pos):  # ("operand", True) for `operand_w`
     return (pos[:-2], True) if pos.endswith("_w") else (pos, False)
+
+
+def axes(pos):  # ("operand", wrapped, viewed): the axes `wrap` (`_w`) and `view` (`_v`) of a position
+    return (pos[:-2], False, True) if pos.endswith("_v") else split(pos) + (False,)
 
 
 NEST_OF = ["operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep"]  # the contexts the position `nest` is made of
@@ -912,15 +1216,15 @@ NEST_OF = ["operand", "args", "borrow", "inout", "index", "assign", "alias", "li
 def make_case(pos, seed, i):
     """The case i of a position: the same for any count (the random numbers are of the name)."""
     rnd = random.Random(f"{pos}/{seed}/{i}")
-    base, wrapped = split(pos)
+    base, wrapped, viewed = axes(pos)
     while True:
         style = rnd.choices(["val", "ret", "loop", "try", "panic", "pret"], [50, 8, 10, 8, 18, 6])[0]
         exits = {"val": [], "panic": [], "ret": ["ret"], "pret": ["ret"], "loop": ["brk", "cnt"], "try": ["try"]}[style]
-        g = G(rnd, style in ("panic", "pret"), exits, base in EXT, base == "nest", 0.3 if wrapped else 0.0)
+        g = G(rnd, style in ("panic", "pret"), exits, base in EXT, base == "nest", 0.3 if wrapped else 0.2 if viewed else 0.0, 0.6 if viewed else 0.0)
         if base == "nest":  # a context of any other position, with values that nest to the depth 2 to 4
             stmts = CONTEXTS[rnd.choice(NEST_OF)](g, rnd.choice([2, 3, 3, 4]))
         else:
-            stmts = CONTEXTS[base](g, rnd.choice([1, 2, 2] if wrapped else [1, 1, 2]))
+            stmts = CONTEXTS[base](g, rnd.choice([1, 2, 2] if wrapped or viewed else [1, 1, 2]))
         stmts = [("loop", 3, stmts)] if style == "loop" else stmts
         r = rnd.random() if style == "val" else 1  # a value case is in a test, a function or a function whose state is `inout` parameters (`res`)
         kind = "res" if exits == ["try"] or r < 0.3 else "fn" if exits or r < 0.6 else "test"
@@ -939,7 +1243,7 @@ MARK = re.compile(r"\x01(\d+)\x02")
 
 
 def is_panic(n):
-    return n[0] == "boom" or (n[0] == "div" and n[2] == ("zero",)) or (n[0] == "i" and n[1] == ("nine",)) or n[0] == "view"
+    return n[0] == "bsl" and n[5] or n[0] == "boom" or (n[0] == "div" and n[2] == ("zero",)) or (n[0] == "i" and n[1] == ("nine",)) or n[0] == "view"
 
 
 def case_text(case, name, host):
@@ -994,13 +1298,15 @@ MESSAGE = {"div": "division by zero", "index": "index out of range", "boom": "bo
 
 def kind_of(case, uid):
     for n in nodes(case["stmts"]):
-        if (n[0] == "boom" and n[2] == uid) or (n[0] == "div" and n[3] == uid) or (n[0] == "i" and n[2] == uid) or (n[0] == "view" and n[4] == uid):
-            return {"i": "index"}.get(n[0], n[0])
+        if (n[0] == "boom" and n[2] == uid) or (n[0] == "div" and n[3] == uid) or (n[0] == "i" and n[2] == uid) or (n[0] in ("view", "bsl") and n[4] == uid):
+            return {"i": "index", "bsl": "view"}.get(n[0], n[0])
 
 
-def header(pos, seed, count, host, steps="", stem=""):
+def header(pos, seed, count, host, steps="", stem="", only=None):
     pre = "// # " if host else "// "
-    note = f"{pre}`tools/evalorder.py gen` の種 {seed} から書き出した、期待は §3.5 から道具の oracle\n{pre}evalorder: {pos} {seed} {count}{' host' if host else ''}\n"
+    what = f"{pos} {seed} {count}" if only is None else f"{pos} picked {count}"
+    note = f"{pre}`tools/evalorder.py gen` の種 {seed} から書き出した、期待は §3.5 から道具の oracle\n{pre}evalorder: {what}{' host' if host else ''}\n" if only is None else (
+        f"{pre}`tools/evalorder.py gen all` が `PICKED` の事例（種と番号）から書き出した、期待は §3.5 から道具の oracle\n{pre}evalorder: {what}{' host' if host else ''}\n")
     if not host:
         return f'// onsa.toml\n// [test]\n// mode = "test"\n// spec = {SPEC}\n\n' + note
     return (f'// onsa.toml\n// [package]\n// name = "{stem}"\n// edition = "2026"\n//\n// [export]\n// prefix = "eg_{pos}_"\n//\n// [targets.host]\n'
@@ -1008,14 +1314,23 @@ def header(pos, seed, count, host, steps="", stem=""):
             f"// [test]\n// spec = {SPEC}\n//\n" + note + "//\n" + steps)  # fmt: skip
 
 
-def build(pos, seed, count, host=False, stem=None):
+def host_ok(c):  # the cases that C runs: no panic, or two panics (the first is reported)
+    return (c["style"] not in ("panic", "pret") and expect(c)[0] == "val") or (expect(c)[0] == "panic" and sum(map(is_panic, nodes(c["stmts"]))) >= 2)
+
+
+def build(pos, seed, count, host=False, stem=None, only=None):
+    """`only`: the cases (seed, number) that are written, in one file (their functions are numbered from 0 in the file, the names keep the seed and the number)."""
     stem = stem or f"eval_order_gen_{pos}"
-    cases = (make_case(pos, seed, i) for i in range(count * 8 if host else count))
-    if host:
-        cases = [c for c in cases if (c["style"] not in ("panic", "pret") and expect(c)[0] == "val") or (expect(c)[0] == "panic" and sum(map(is_panic, nodes(c["stmts"]))) >= 2)][:count]
+    if only is not None:
+        cases = [dict(make_case(pos, sd, i), i=k, orig=(sd, i)) for k, (sd, i) in enumerate(only)]
+        assert all(not host or host_ok(c) for c in cases)
+    else:
+        cases = (make_case(pos, seed, i) for i in range(count * 8 if host else count))
+        if host:
+            cases = [c for c in cases if host_ok(c)][:count]
     body, steps = [], ""
     for c in cases:
-        name, (what, v) = f"{pos} {seed}.{c['i']}", expect(c)
+        name, (what, v) = f"{pos} {c['orig'][0]}.{c['orig'][1]}" if only is not None else f"{pos} {seed}.{c['i']}", expect(c)
         mark = what == "panic" and c["kind"] == "test" and not host
         kind = kind_of(c, v) if what == "panic" else None
         at = host and what == "panic" and kind != "boom"
@@ -1023,10 +1338,11 @@ def build(pos, seed, count, host=False, stem=None):
         assert not mark or "//~ PANIC" in body[-1], name
         r = f"status = 0, result = {v}" if what == "val" else f'status = 1, panic_message = "{MESSAGE[kind]}", panic_line = {BOOM if kind == "boom" else LINE}'
         steps += f'// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
-    base, wrapped = split(pos)
+    base, wrapped, viewed = axes(pos)
     prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text() + (f"\n{(ROOT / 'tools/evalorder_prelude_ext.onsa').read_text()}" if base in EXT else "")
-    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if base in ("stmt", "nest") or wrapped else "")
-    text = header(pos, seed, count, host, steps, stem) + "\n" + prelude + "\n" + "\n".join(body)
+    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if base in ("stmt", "nest", "view") or wrapped or viewed else "")
+    prelude += f"\n{(ROOT / 'tools/evalorder_prelude_view.onsa').read_text()}" if base == "view" or viewed else ""
+    text = header(pos, seed, count, host, steps, stem, only) + "\n" + prelude + "\n" + "\n".join(body)
     return lines_at(text) if host else text
 
 
@@ -1036,6 +1352,10 @@ def place_files():
         out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}.onsa"] = (pos, seed, n, False)
         if nh:
             out[ROOT / f"tests/host/eval_order_gen_{pos}.onsa"] = (pos, seed, nh, True)
+    for pos, (cases, hosts) in PICKED.items():
+        out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}_picked.onsa"] = (pos, 0, len(cases), False, None, cases)
+        if hosts:
+            out[ROOT / f"tests/host/eval_order_gen_{pos}_picked.onsa"] = (pos, 0, len(hosts), True, f"eval_order_gen_{pos}_picked", hosts)
     for pos, seed, n in EXTRA:
         out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}_s{seed}.onsa"] = (pos, seed, n, False)
     return out
@@ -1122,7 +1442,7 @@ def _sweep_args(p):
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example)
 COMMANDS = {
     "gen": C(_gen_args, cmd_gen, ("parent", "t", "i", "b"),
-             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く全てのファイル（`PLACED` の位置ごとに解釈器の 1 つと、C の件数が 0 でなければ C の 1 つ、`EXTRA` の種）を書き直す",
+             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く全てのファイル（`PLACED` の位置ごとに解釈器の 1 つと、C の件数が 0 でなければ C の 1 つ、`EXTRA` の種、`PICKED` の事例）を書き直す",
              "評価順の事例を足す・種を替えるとき", "evalorder.py gen all"),
     "check": C(lambda p: None, cmd_check, ("parent", "t", "i", "b"),
                "置いた `eval_order_gen_*.onsa` を種から書き直し、違いがあれば出して終了 1。Python だけ（gate の静的な項にできる）",
