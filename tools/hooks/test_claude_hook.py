@@ -31,6 +31,10 @@ class ClaudeHook(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.scratch = Path(self.tmp.name) / "scratch"
         self.scratch.mkdir()
+        self.watch_log = Path(self.tmp.name) / "main" / "target" / "watch" / "log"  # no watch runs (`off`)
+        env = mock.patch.dict(os.environ, {"ONSA_WATCH": "off", "ONSA_WATCH_MAIN": str(Path(self.tmp.name) / "main")})
+        env.start()
+        self.addCleanup(env.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -190,6 +194,28 @@ class ClaudeHook(unittest.TestCase):
             self.assertNotIn("Python-", told)
             self.assertIsNone(self.hook("PostToolUse", bash)[0])
 
+    def test_the_stops_of_the_watch(self):
+        """Each agent (and the main session) is told once of each stop the watch logged since its last Bash; a
+        stop in an agent's first Bash too (its PreToolUse keeps the size of the log)."""
+        self.watch_log.parent.mkdir(parents=True)
+        self.watch_log.write_text("2026-11-30T15:00:00 started pid 7 (…)\n2026-11-30T15:00:01 killed pid 8 4.1 GB (old)\n")
+        impl = {"tool_name": "Bash", "tool_input": {"command": "cargo test"}, "agent_type": "onsa-impl", "agent_id": "a1"}
+        main = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+        for event in (impl, main):
+            self.assertIsNone(self.hook("PreToolUse", event)[0])
+        with self.watch_log.open("a") as f:
+            f.write("2026-11-30T15:00:09 killed pid 9 4.2 GB (over 4096 MB) exe /r/target/debug/deps/t cwd /r args t\n")
+            f.write("2026-11-30T15:00:10 started pid 10 (…)\n")
+        for event in (impl, main):
+            told = self.hook("PostToolUse", event)[0]["additionalContext"]
+            self.assertIn("killed pid 9 4.2 GB (over 4096 MB)", told)
+            self.assertIn("1 件", told)
+            self.assertNotIn("pid 8 ", told)
+            self.assertIsNone(self.hook("PostToolUse", event)[0])
+        with self.watch_log.open("a") as f:
+            f.write("2026-11-30T15:00:11 started pid 11 (…)\n")
+        self.assertIsNone(self.hook("PostToolUse", impl)[0])  # a line that is not a stop is not told
+
     def test_session_start(self):
         root = Path(self.tmp.name) / "repo"
         (root / ".claude" / "agents").mkdir(parents=True)
@@ -206,7 +232,7 @@ class ClaudeHook(unittest.TestCase):
             self.assertEqual(out["hookEventName"], "SessionStart")
             self.assertLessEqual(len(text), claude_hook.SUMMARY_MAX)
             for part in ("git status --short: 40 件", "git worktree list: 1 件", "dev・main の外の枝: 1", "auto sweep: ",
-                         "担当の定義: onsa-x", "docs due の文書: 0",
+                         "担当の定義: onsa-x", "docs due の文書: 0", "watch: off (ONSA_WATCH=off)",
                          "parent: no commit from HEAD has a `Docs-Checked:` trailer"):
                 self.assertIn(part, text)
             self.assertEqual(sum(x.startswith("?? new") for x in text.split("\n")), 10)

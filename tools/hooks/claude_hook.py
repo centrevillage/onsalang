@@ -17,6 +17,8 @@ WorktreeRemove runs `work.py remove` (the verdict of the cleaning up): exit 0 wh
 the reason on stderr and an exit not 0, so that Claude Code keeps it.
 The files go under the session's `scratchpad_dir`: `messages/`, `handback/`, `hooks/`. The crash reports
 are read from $ONSA_CRASH_REPORTS (default ~/Library/Logs/DiagnosticReports; the self-tests change it).
+The watch of the memory (tools/watch.py, X-30) is the one of $ONSA_WATCH_MAIN (default the main tree of this
+hook); SessionStart and each Bash start it when it is not running, but with $ONSA_WATCH=off (the self-tests').
 """
 import datetime
 import json
@@ -34,6 +36,7 @@ TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 import handback  # noqa: E402
 import repo  # noqa: E402
+import watch  # noqa: E402
 
 NO_GATE = ("t", "b", "advisor", "gap", "docs")  # rules/checks.md 4: the roles that never run the gate
 NO_BUILD = ("advisor", "gap")  # nor build, test, run (they use the parent's binaries)
@@ -46,6 +49,7 @@ DOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s;&|()<>'\"\\`]|'[^']*'|\"(?:[^
 HELP = (["--help"], ["-h"])  # the gate's help alone: no run of the gate (M-6)
 DUE_DOC = re.compile(r"^parent: \S+: .* after the docs check ")  # a document of `docs.py due` (counted, not listed)
 SUMMARY_MAX, LOG_WIDTH = 2000, 100  # the state of SessionStart (X9-56) and the width of a line of its log
+WATCH_LINES, WATCH_LINE = 3, 500  # the stops of the watch told after a Bash: the last lines, cut at a width
 WRAPPERS = ("python3", "python", "sh", "bash", "zsh", "exec", "env", "time", "nohup", "command", "{", "!",
             "then", "do", "else", "elif", "if", "while")  # fmt: skip
 WAIT, POLL = 10.0, 0.1  # SubagentStop: the seconds it waits at most for this call's report, and between its reads
@@ -273,6 +277,50 @@ def stop_reason(event, role):
     return None
 
 
+def watch_main():
+    return Path(os.environ.get("ONSA_WATCH_MAIN") or watch.main_of(TOOLS.parent))
+
+
+def watch_state():
+    """Start the watch of the memory when it is not running (X-30); a line of its state."""
+    if os.environ.get("ONSA_WATCH") == "off":
+        return "watch: off (ONSA_WATCH=off)"
+    try:
+        pid = watch.ensure(watch_main())
+    except Exception as e:  # noqa: BLE001 (the line says it; the hook goes on)
+        return f"watch: cannot start ({type(e).__name__}: {str(e)[:200]})"
+    return f"watch: running pid {pid}" if pid else "watch: started now"
+
+
+def watch_seen(event):
+    """The file of the size of the log of the watch that this agent (or the main session) has been told of."""
+    return scratch(event, "hooks") / f"watch-log-seen-{safe(event.get('agent_id') or 'main')}"
+
+
+def watch_size():
+    log = watch.place(watch_main()) / "log"
+    return log, (log.stat().st_size if log.exists() else 0)
+
+
+def watch_news(event):
+    """What to tell of the stops the watch logged since this agent's last Bash (its first Bash keeps the size
+    in PreToolUse, so that a stop in that Bash is told), or None."""
+    seen_file, (log, size) = watch_seen(event), watch_size()
+    seen = int(seen_file.read_text(encoding="utf-8") or 0) if seen_file.exists() else None
+    if seen != size:
+        seen_file.write_text(str(size), encoding="utf-8")
+    if seen is None or size <= seen:
+        return None
+    with log.open("rb") as f:
+        f.seek(seen)
+        new = [x for x in f.read().decode("utf-8", "replace").splitlines() if " kill" in x]
+    if not new:
+        return None
+    shown = "\n".join(x[:WATCH_LINE] for x in new[-WATCH_LINES:])
+    return (f"見張り（tools/watch.py）がメモリの上限を超えたプロセスを SIGKILL で止めた（{log}、{len(new)} 件）:\n{shown}\n"
+            "自分の命令のプロセスか（cwd と args）を確かめ、同じ命令を回し直す前に原因を調べて報告に書く（rules/common.md 3.2）")
+
+
 def pre_tool_use(event):
     out = {"hookEventName": "PreToolUse"}
     reason = stop_reason(event, role_of(event))
@@ -281,6 +329,9 @@ def pre_tool_use(event):
     inp = event.get("tool_input") or {}
     if event.get("tool_name") != "Bash":
         return None
+    watch_state()
+    if event.get("scratchpad_dir") and not watch_seen(event).exists():
+        watch_seen(event).write_text(str(watch_size()[1]), encoding="utf-8")
     line = str(inp.get("command", ""))
     cmds = programs(line)
     if (runs_gate(cmds) or waits(cmds)) and not (isinstance(inp.get("timeout"), int) and inp["timeout"] >= LONG):
@@ -301,6 +352,12 @@ def post_tool_use(event):
         return None
     if tool != "Bash" or not event.get("scratchpad_dir"):
         return None
+    told = [x for x in (crash_news(event), watch_news(event)) if x]
+    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(told)}} if told else None
+
+
+def crash_news(event):
+    """What to tell of the crash reports of onsa that are new since the last Bash of this session, or None."""
     reports = Path(os.environ.get("ONSA_CRASH_REPORTS") or Path.home() / "Library/Logs/DiagnosticReports")
     now = sorted(p.name for p in reports.glob("onsa*.ips")) if reports.is_dir() else []
     seen_file = scratch(event, "hooks") / "crash-reports-seen"
@@ -311,9 +368,8 @@ def post_tool_use(event):
         seen_file.write_text("\n".join(sorted(seen | set(now))), encoding="utf-8")
     if first or not new:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": (
-        f"onsa のクラッシュの報告が新しく出た（{reports}）: {', '.join(new)}。"
-        "どのコマンドで出たかを確かめ、報告に書く（rules/common.md 3.1）")}}  # fmt: skip
+    return (f"onsa のクラッシュの報告が新しく出た（{reports}）: {', '.join(new)}。"
+            "どのコマンドで出たかを確かめ、報告に書く（rules/common.md 3.1）")
 
 
 def run(args, cwd, ok=(0,)):
@@ -349,7 +405,7 @@ def state(cwd):
              f"git worktree list: {len(trees)} 件", *trees[:10],
              f"dev・main の外の枝: {len(branches)}",
              *[x for x in due if not DUE_DOC.match(x)], f"docs due の文書: {sum(bool(DUE_DOC.match(x)) for x in due)}",
-             auto,
+             auto, watch_state(),
              f"担当の定義: {' '.join(agents)}"]  # fmt: skip
     text = "\n".join(parts)
     return text if len(text) <= SUMMARY_MAX else text[: SUMMARY_MAX - 1] + "…"
@@ -503,16 +559,16 @@ C = repo.Command  # (add_arguments, run, roles, purpose, when, example); the hel
 COMMANDS = {
     "PreToolUse": C(lambda p: None, hook(pre_tool_use), EVERY,
                     "道具の呼び出しの前に、止めるもの（担当の作業ツリーへの cd、担当の model、fuzz --deep、役割の gate とビルド、担当の work.py の片付け、"
-                    "テストの担当の crates/*/src）を止め、gate と bg.py wait の timeout を 600000 にし、引用符の無いヒアドキュメントを知らせる",
+                    "テストの担当の crates/*/src）を止め、Bash の前に見張り（watch.py）が動いていなければ起動し、gate と bg.py wait の timeout を 600000 にし、引用符の無いヒアドキュメントを知らせる",
                     "設定の PreToolUse（matcher `Bash|Agent|Read|Grep|Glob`）が呼ぶ。止めた理由の文に代わりにすることがある",
                     EX + "tools/hooks/claude_hook.py PreToolUse"),
     "PostToolUse": C(lambda p: None, hook(post_tool_use), EVERY,
-                     "SendMessage の宛先と本文を scratchpad の messages/ に控え、Bash の後に onsa のクラッシュの報告が新しく出たら知らせる",
+                     "SendMessage の宛先と本文を scratchpad の messages/ に控え、Bash の後に onsa のクラッシュの報告と、見張り（watch.py）が止めたプロセスが新しく出たら知らせる",
                      "設定の PostToolUse（matcher `Bash|SendMessage`）が呼ぶ。控えは `<scratchpad>/messages/<連番>-<宛先>.md`",
                      "echo '{\"tool_name\":\"SendMessage\",\"tool_input\":{\"to\":\"main\",\"message\":\"…\"},"
                      "\"scratchpad_dir\":\"/tmp/s\"}' | python3 -B tools/hooks/claude_hook.py PostToolUse"),
     "SessionStart": C(lambda p: None, hook(session_start), ("parent",),
-                      "セッションの始めと圧縮の後に、状態の要約（git、作業ツリー、枝、docs due、網羅の検査、担当の定義）を文脈に足す",
+                      "セッションの始めと圧縮の後に、状態の要約（git、作業ツリー、枝、docs due、網羅の検査、見張り、担当の定義）を文脈に足す（見張りが動いていなければ起動する）",
                       "設定の SessionStart（matcher `startup|resume|compact`）が呼ぶ。2,000 字以内",
                       "echo '{\"cwd\":\"/Users/centrevillage/projects/onsalang\"}' | python3 -B tools/hooks/claude_hook.py SessionStart"),
     "SubagentStop": C(lambda p: None, hook(subagent_stop), ("parent",),
