@@ -1,0 +1,239 @@
+// onsa.toml
+// [package]
+// name = "const_cmp_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "ccc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+//
+// # Comparisons of two constants (R-522): valid, of a value the constants decide (§3.4), and their C has no warning (§13.4:
+// # `K0 < K0` of a `const` is a self-comparison to a C compiler). By hand: `K0 < K0` is false, so `f` is `x + 1`.
+// [[test.host]]
+// name = "c: a const compared with itself in a flow"
+// target = "host"
+// flow = "const_cmp_c.f"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [3, 7], status = 0, output = [4, 8] },
+// ]
+//
+// # `K0 <= K0` (10), `K1 < 0` (100) and `3 > K0` (1000) hold; `K0 < K0`, `K0 != K0` and `K1 == K1 + 1` do not: 1110.
+// [[test.host]]
+// name = "c: consts compared with themselves and with literals in a function"
+// target = "host"
+// fn = "const_cmp_c.many"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1110 },
+// ]
+//
+// # The edges of the types and the forms of a constant (R-522, the review of W8-03 Cw): the largest and the smallest
+// # `U8`, `I8`, `U64` and `I64`, `Bool`, `Char`, a widening `as`, the length of an array and the `const` of a generic;
+// # a float never folds. Each function adds the weights of the comparisons that hold, worked out by hand from §3.4.
+// [[test.host]]
+// name = "c: ints"
+// target = "host"
+// fn = "const_cmp_c.ints"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 205 },
+// ]
+//
+// [[test.host]]
+// name = "c: signed"
+// target = "host"
+// fn = "const_cmp_c.signed"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 363 },
+// ]
+//
+// [[test.host]]
+// name = "c: wide"
+// target = "host"
+// fn = "const_cmp_c.wide"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 219 },
+// ]
+//
+// [[test.host]]
+// name = "c: bools"
+// target = "host"
+// fn = "const_cmp_c.bools"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: chars"
+// target = "host"
+// fn = "const_cmp_c.chars"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 27 },
+// ]
+//
+// [[test.host]]
+// name = "c: consts"
+// target = "host"
+// fn = "const_cmp_c.consts"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 87 },
+// ]
+//
+// [[test.host]]
+// name = "c: casts"
+// target = "host"
+// fn = "const_cmp_c.casts"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 495 },
+// ]
+//
+// [[test.host]]
+// name = "c: arrlen"
+// target = "host"
+// fn = "const_cmp_c.arrlen"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 221 },
+// ]
+//
+// [[test.host]]
+// name = "c: floats"
+// target = "host"
+// fn = "const_cmp_c.floats"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 13 },
+// ]
+//
+// [[test.host]]
+// name = "c: generic"
+// target = "host"
+// fn = "const_cmp_c.generic"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 3005103 },
+// ]
+//
+// [[test.host]]
+// name = "c: mixed"
+// target = "host"
+// fn = "const_cmp_c.mixed"
+// steps = [
+//   { call = "fn", args = { x = 255 }, status = 0, result = 117 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 103 },
+// ]
+
+const K0: U32 = 0
+const K1: I8 = -1
+
+@export
+pub flow f(x: U32 at sample) -> U32 at sample { if K0 < K0 { x } else { x + 1 } }
+
+@export
+pub fn many() -> U32 {
+  var n: U32 = 0
+  if K0 < K0 {
+    n = n + 1
+  }
+  if K0 <= K0 {
+    n = n + 10
+  }
+  if K1 < 0 {
+    n = n + 100
+  }
+  if 3 > K0 {
+    n = n + 1000
+  }
+  if K0 != K0 {
+    n = n + 10000
+  }
+  if K1 == K1 + 1 {
+    n = n + 100000
+  }
+  n
+}
+
+const U8MAX: U8 = 255
+const I8MIN: I8 = -128
+const I8MAX: I8 = 127
+const I8M1: I8 = -1
+const U64MAX: U64 = 18446744073709551615
+const I64MIN: I64 = -9223372036854775808
+const T: Bool = true
+const F: Bool = false
+const CA: Char = 'a'
+const Z: U32 = 0
+const K: U32 = 7
+const ALIAS: U32 = 7
+const NEG: I32 = -5
+
+fn b(x: Bool, w: U32) -> U32 {
+  if x { w } else { 0 }
+}
+
+@export
+pub fn ints() -> U32 {
+  b(U8MAX == 255, 1) + b(U8MAX < 255, 2) + b(U8MAX > 254, 4) + b(U8MAX >= 255, 8) + b(U8MAX != 255, 16) + b(U8MAX <= 254, 32) + b(0 < U8MAX, 64) + b(254 < U8MAX, 128)
+}
+
+@export
+pub fn signed() -> U32 {
+  b(I8MIN < -127, 1) + b(I8MIN == -128, 2) + b(I8MIN > -127, 4) + b(I8MAX > I8MIN, 8) + b(I8MAX < I8MIN, 16) + b(I8M1 < 0, 32) + b(I8M1 > I8MIN, 64) + b(-1 < I8M1, 128) + b(I8M1 <= -1, 256) + b(I8M1 >= 0, 512)
+}
+
+@export
+pub fn wide() -> U32 {
+  b(U64MAX == 18446744073709551615, 1) + b(U64MAX > 0, 2) + b(U64MAX < 1, 4) + b(I64MIN < 0, 8) + b(I64MIN == -9223372036854775808, 16) + b(I64MIN > -9223372036854775807, 32) + b(I64MIN >= I64MIN, 64) + b(U64MAX >= U64MAX, 128)
+}
+
+@export
+pub fn bools() -> U32 {
+  b(T == true, 1) + b(F == false, 2) + b(T != F, 4) + b(T == F, 8) + b(T != true, 16) + b(false != F, 32)
+}
+
+@export
+pub fn chars() -> U32 {
+  b(CA == 'a', 1) + b(CA < 'b', 2) + b(CA > 'b', 4) + b(CA <= 'a', 8) + b('b' > CA, 16) + b(CA != 'a', 32)
+}
+
+@export
+pub fn consts() -> U32 {
+  b(K == ALIAS, 1) + b(K > Z, 2) + b(Z == 0, 4) + b(K < 7, 8) + b(K <= 7, 16) + b(Z >= K, 32) + b(Z != K, 64)
+}
+
+@export
+pub fn casts() -> U32 {
+  b((U8MAX as I32) < 300, 1) + b((U8MAX as U32) == 255, 2) + b((I8M1 as I32) < 0, 4) + b((I8M1 as I64) == -1, 8) + b((U8MAX as I32) > 255, 16) + b((I8MIN as I16) == -128, 32) + b((U8MAX as I32) >= (I8MAX as I32), 64) + b(255 == (U8MAX as U32), 128) + b(NEG < (I8MAX as I32), 256)
+}
+
+@export
+pub fn arrlen() -> U32 {
+  let xs = [1, 2, 3, 4]
+  b(xs.len() == 4, 1) + b(xs.len() < 4, 2) + b(xs.len() > 3, 4) + b(xs.len() <= 4, 8) + b(4 == xs.len(), 16) + b(xs.len() != 4, 32) + b(K > xs.len(), 64) + b(xs.len() == xs.len(), 128)
+}
+
+@export
+pub fn floats() -> U32 {
+  let x: F32 = 1.5
+  let y: F32 = 2.0
+  b(x == x, 1) + b(y < y, 2) + b(y <= y, 4) + b(y == 2.0, 8) + b(y != y, 16)
+}
+
+fn gen[const N: U32](a: U32) -> U32 {
+  if N == 0 { a } else if N < 3 { a + N } else { a + 100 }
+}
+
+@export
+pub fn generic(a: U32) -> U32 {
+  gen::[0](a) * 1000000 + gen::[2](a) * 1000 + gen::[5](a)
+}
+
+@export
+pub fn mixed(x: U8) -> U32 {
+  b(x <= 255, 1) + b(x < 255, 2) + b(x >= 0, 4) + b(x > 255, 8) + b(x == 255, 16) + b(U8MAX >= x, 32) + b(0 <= x, 64)
+}

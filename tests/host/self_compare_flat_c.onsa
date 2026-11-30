@@ -17,7 +17,8 @@
 // mode = "test"
 // spec = ["§13.4"]
 //
-// # Both ways (the default and `--next`): the block is flattened, its value `n` left, and the C writes `n < n`. By hand: tick
+// # Both ways (the default and `--next`), the normalization puts out the statements of the block and leaves its value `n`:
+// # `n < n` is a self-comparison to a C compiler, and its C has no warning (§13.4: it folds again, R-540). By hand: tick
 // # makes log = 1; `3 < 3` is false, so the result is log = 1.
 // [[test.host]]
 // name = "c: a block flattened to a self-comparison"

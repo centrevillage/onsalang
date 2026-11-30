@@ -486,6 +486,16 @@ impl Place {
             Place::Index(..) => true,
         }
     }
+
+    /// The same local, or the same fields of it, never an element (its index
+    /// is checked): of an assignment of a place to itself (S-288, R-539).
+    pub fn same_path(&self, q: &Place) -> bool {
+        match (self, q) {
+            (Place::Local(a), Place::Local(b)) => a == b,
+            (Place::Field(a, i), Place::Field(b, j)) => i == j && a.same_path(b),
+            _ => false,
+        }
+    }
 }
 
 /// The types of the parts of a type and of a place, of the tables of a

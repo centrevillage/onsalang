@@ -7,7 +7,7 @@ fn generics_use.mix(xs: [F32; 4], g: F32) -> F32 {
   generics_use.clamp__F32(__t, -1.0:F32, 1.0:F32)
 }
 rt fn std.math.sum__F32__4(xs: [F32; 4]) -> F32 {
-  if (4:U32 == 0:U32) {
+  if false {
     return const std.core.num.F32.ZERO
   }
   let acc: F32 = xs[known 0:U32]

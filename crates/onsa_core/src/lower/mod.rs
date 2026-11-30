@@ -345,6 +345,8 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
                 module.fns[i].locals.extend(locals);
             }
         }
+        // What the normalization makes of a block folds too (R-540).
+        fold::fold_normal(&mut module);
     }
     // After the fold, which may drop a loop that never runs with its `let`s.
     for i in 0..module.fns.len() {

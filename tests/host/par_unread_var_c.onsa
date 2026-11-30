@@ -1,0 +1,41 @@
+// onsa.toml
+// [package]
+// name = "par_unread_var_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "puv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+//
+// # The replicas of a `par~` whose end is the largest `U32` (R-523, S-257): the C of each loop over them has no unused
+// # variable (§13.4). By hand (§11.4, §11.5, §11.9): `y` is 3 at every sample (`.down~(2)` runs at the first tick and holds),
+// # each replica has its own `prev~(x)`, 0 at the first tick; `r[0]` is `prev~(x)`, `r[1]` is `prev~(x) + 3`, so the
+// # output is `1001 * prev~(x) + 3`.
+// [[test.host]]
+// name = "c: the replicas of a par~ up to the largest U32"
+// target = "host"
+// flow = "par_unread_var_c.fa"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2, 5, 7], status = 0, output = [3, 2005, 5008] },
+// ]
+
+flow half(x: U32 at sample) -> U32 at sample {
+  x
+}
+
+@export
+pub flow fa(x: U32 at sample) -> U32 at sample {
+  let y = half~(3).down~(2)
+  let r = par~ i in 4294967294 ..= 4294967295 { prev~(x) + ((y * (i - 4294967294)) at sample) }
+  r[0] * 1000 + r[1]
+}

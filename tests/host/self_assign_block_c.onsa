@@ -14,8 +14,10 @@
 // provides = []
 //
 // [test]
-// spec = ["§3.5"]
+// spec = ["§13.4"]
 //
+// # R-539: the value of the block assigned to `k` is `k` itself after its statements, and the C writes no `k = k;`
+// # (§13.4). The result is that of the reproduction (the generator of the break of W8-03 C3a2), kept as it was.
 // [[test.host]]
 // name = "c: self_assign_block_c"
 // target = "host"

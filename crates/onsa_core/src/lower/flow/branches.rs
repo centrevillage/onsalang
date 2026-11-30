@@ -6,7 +6,7 @@
 use std::vec::IntoIter;
 
 use onsa_sema::flow::chain;
-use onsa_syntax::ast::{ExprKind as AK, MatchArm, PatId};
+use onsa_syntax::ast::{ExprKind as AK, MatchArm};
 
 use super::super::body::{arm_test, drop_value, lower_block_expr, pat_bind, push_expr_stmt};
 use super::hoist::{cond_value, placed, work};
@@ -176,7 +176,7 @@ pub(super) fn choose(
             continue;
         }
         let (mut then, mut else_) = (Vec::new(), Vec::new());
-        bind_read(lw, cx, arm.pat, &place, &mut then)?;
+        pat_bind(lw, cx, arm.pat, &place, &mut then)?;
         for (b, slot) in slots {
             let ty = cx.locals[b.0 as usize].ty;
             assign(&mut then, &slot, local_expr(cx, b, span))?;
@@ -206,7 +206,7 @@ fn test_arm(
     let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
     let mut then = Vec::new();
     if binds && arm.guard.is_some() {
-        bind_read(lw, cx, arm.pat, place, &mut then)?;
+        pat_bind(lw, cx, arm.pat, place, &mut then)?;
     }
     if let (true, Some(g)) = (pick.write, arm.guard) {
         placed(lw, cx, true, [g], (s, state), &mut then)?;
@@ -222,19 +222,4 @@ fn test_arm(
         }
     }
     Ok((test, binds, Block { stmts: then, value: None }))
-}
-
-/// The bindings of `pat` against `place` into `out`, each then read for
-/// nothing (a use, as of S-288): a guard or the places read some only, and
-/// so does a block of the work of a stage ([`super::hoist`], S-1247), which
-/// binds again a local another block reads (the C judges a local, not a block).
-pub(super) fn bind_read(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr, out: &mut Vec<Stmt>) -> R<()> {
-    let from = out.len();
-    pat_bind(lw, cx, pat, place, out)?;
-    let bound: Vec<_> = out[from..]
-        .iter()
-        .filter_map(|s| if let StmtKind::Let(l, _) = s.kind { Some((l, s.span)) } else { None })
-        .collect();
-    out.extend(bound.into_iter().map(|(l, at)| stmt(at, StmtKind::Expr(local_expr(cx, l, at)))));
-    Ok(())
 }

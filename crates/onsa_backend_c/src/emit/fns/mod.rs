@@ -34,12 +34,19 @@ pub(crate) struct FnEmitter<'a, 'm> {
     nrvo: Option<LocalId>,
     /// The definition of the guarded twin, once the signature is known.
     guarded: Option<String>,
-    /// The locals the body reads ([`Self::unread_use`]).
-    read: HashSet<LocalId>,
+    /// The declarations the body reads ([`Self::unread_use`]).
+    read: HashSet<Bound>,
     /// The loops around the statement being emitted, the innermost last.
     loops: Vec<LoopC>,
     /// How many loops the body has opened: the number of the next one.
     loops_opened: u32,
+}
+
+/// A declaration whose reads are counted: a statement, or a parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Bound {
+    Stmt(*const Stmt),
+    Local(LocalId),
 }
 
 /// A loop while its C is written. The C of the condition of a `while` can stand in a C loop of that
@@ -96,9 +103,27 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// `(void)x;` for a parameter or a binding the body never reads (S-288:
     /// an unused `let`, a pattern's binding, a `var` only assigned, a local
     /// whose comparisons Core folded), so the C has no `-Wunused-*`. The one
-    /// place of that decision.
-    fn unread_use(&self, l: LocalId, cname: &str) -> Option<String> {
-        (!self.read.contains(&l)).then(|| format!("(void){cname};"))
+    /// place of that decision, of each declaration: a local a flow binds in
+    /// several blocks may be read in some only (R-523).
+    fn unread_use(&self, b: Bound, cname: &str) -> Option<String> {
+        (!self.read.contains(&b)).then(|| format!("(void){cname};"))
+    }
+
+    /// The declarations `body` reads: a read is of the last declaration of
+    /// its local met ([`walk_decls`]), else of the local (a parameter). A
+    /// scope that closes does not give back the one before: neither do the
+    /// C names (`locals`), and Core reads no local out of its scope.
+    fn count_reads(&mut self, body: &Block) {
+        let mut last = HashMap::new();
+        walk_decls(body, &mut |m| match m {
+            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => {
+                self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
+            }
+            Met::Expr(_) => {}
+            Met::Decl(s, l) => {
+                last.insert(l, Bound::Stmt(s));
+            }
+        });
     }
 
     fn enter_loop(&mut self, in_condition: bool) {

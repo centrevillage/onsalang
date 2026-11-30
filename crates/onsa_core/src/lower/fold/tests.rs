@@ -3,7 +3,7 @@
 
 use onsa_diag::{FileId, Span};
 
-use super::fold_module;
+use super::{fold_module, fold_normal};
 use crate::ir::*;
 use crate::prim::Prim;
 
@@ -34,7 +34,14 @@ fn folded(locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>, value: Expr) 
 
 /// [`folded`] in a module of the types `tys`.
 fn folded_in(tys: Types, locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>, value: Expr) -> FnDef {
-    let mut m = Module {
+    let mut m = module(tys, locals, consts, stmts, value);
+    fold_module(&mut m);
+    m.fns.pop().expect("the function")
+}
+
+/// The module of [`folded_in`], not folded.
+fn module(tys: Types, locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>, value: Expr) -> Module {
+    Module {
         tys,
         consts,
         fns: vec![FnDef {
@@ -52,9 +59,7 @@ fn folded_in(tys: Types, locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>
             hoisted: Vec::new(),
         }],
         ..Module::default()
-    };
-    fold_module(&mut m);
-    m.fns.pop().expect("the function")
+    }
 }
 
 fn value(f: &FnDef) -> &Expr {
@@ -278,4 +283,64 @@ fn an_assignment_of_a_binding_to_itself_becomes_a_read() {
     let kept = &f.body.as_ref().expect("a body").stmts;
     assert!(is_local_stmt(&kept[0], 0), "{:?}", kept[0]);
     assert!(matches!(kept[1].kind, StmtKind::Assign(..)), "an element keeps its check: {:?}", kept[1]);
+}
+
+#[test]
+fn two_constants_compared_fold_to_the_result() {
+    let u32t = Types::U32;
+    let k0 = || e(u32t, ExprKind::Const(ConstId(0)));
+    let consts = || vec![ConstDef { name: "m.K0".into(), ty: u32t, init: int(IntKind::U32, 0) }];
+    // `K0 op K0`, `K0 op 1` and `1 op K0` of every comparison (R-522); no statement is kept.
+    let ops = [CmpOp::Eq, CmpOp::Ne, CmpOp::Lt, CmpOp::Le, CmpOp::Gt, CmpOp::Ge];
+    let at = [
+        [true, false, false, true, false, true],
+        [false, true, true, true, false, false],
+        [false, true, false, false, true, true],
+    ];
+    for (i, op) in ops.into_iter().enumerate() {
+        let pairs = [(k0(), k0()), (k0(), int(IntKind::U32, 1)), (int(IntKind::U32, 1), k0())];
+        for (pair, (lhs, rhs)) in pairs.into_iter().enumerate() {
+            let f = folded(&[], consts(), Vec::new(), cmp(op, lhs, rhs));
+            let got = folded_to(value(&f)).map(|(v, kept)| (v, kept.len()));
+            assert_eq!(got, Some((at[pair][i], 0)), "{op:?} of the pair {pair}");
+        }
+    }
+    // Of `Bool` and `Char` too; a float never folds.
+    let b = |v| e(Types::BOOL, ExprKind::Lit(Lit::Bool(v)));
+    let f = folded(&[], Vec::new(), Vec::new(), cmp(CmpOp::Lt, b(false), b(true)));
+    assert_eq!(folded_to(value(&f)).map(|x| x.0), Some(true));
+    let c = |v| e(Types::CHAR, ExprKind::Lit(Lit::Char(v)));
+    let f = folded(&[], Vec::new(), Vec::new(), cmp(CmpOp::Ge, c('a'), c('b')));
+    assert_eq!(folded_to(value(&f)).map(|x| x.0), Some(false));
+    let fl = |v| e(Types::float(FloatKind::F32), ExprKind::Lit(Lit::F32(v)));
+    let f = folded(&[], Vec::new(), Vec::new(), cmp(CmpOp::Eq, fl(1.0), fl(1.0)));
+    assert!(matches!(value(&f).kind, ExprKind::Cmp { .. }), "{:?}", value(&f));
+}
+
+/// Folded again after the normalization (R-540), a comparison folds to the
+/// constant alone, with no block of statements (V-09), and only of operands
+/// with no effect: a local, a widened one; an operand with an effect or a
+/// check stays, which the first fold would keep as a statement.
+#[test]
+fn after_the_normalization_only_operands_with_no_effect_fold() {
+    let (u8t, i32t) = (Types::int(IntKind::U8), Types::int(IntKind::I32));
+    let mut tys = Types::default();
+    let arr = tys.intern(TyKind::Array(u8t, 3));
+    let normal = |x: Expr| {
+        let mut m = module(tys.clone(), &[u8t, arr, Types::U32], Vec::new(), Vec::new(), x);
+        fold_normal(&mut m);
+        m.fns.pop().expect("the function")
+    };
+    let f = normal(cmp(CmpOp::Lt, local(0, u8t), local(0, u8t)));
+    assert!(matches!(value(&f).kind, ExprKind::Lit(Lit::Bool(false))), "{:?}", value(&f));
+    let widened = e(i32t, ExprKind::Cast(Box::new(local(0, u8t))));
+    let f = normal(cmp(CmpOp::Lt, widened, int(IntKind::I32, 256)));
+    assert!(matches!(value(&f).kind, ExprKind::Lit(Lit::Bool(true))), "{:?}", value(&f));
+    let call = e(u8t, ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let index = Box::new(local(2, Types::U32));
+    let elem = e(u8t, ExprKind::Index { base: Box::new(local(1, arr)), index, bounds: Bounds::Checked });
+    for x in [call, elem] {
+        let f = normal(cmp(CmpOp::Ge, x, int(IntKind::U8, 0)));
+        assert!(matches!(value(&f).kind, ExprKind::Cmp { .. }), "{:?}", value(&f));
+    }
 }

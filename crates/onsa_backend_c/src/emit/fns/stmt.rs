@@ -22,7 +22,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let name = self.fresh_local(*l);
                 self.locals.insert(*l, LocalC { lvalue: name.clone() });
                 self.declare(&name, ty, e)?;
-                if let Some(void) = self.unread_use(*l, &name) {
+                if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
                     self.line(&void);
                 }
                 Ok(())
@@ -30,7 +30,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             StmtKind::Assign(p, e) => {
                 let ty = self.place_ty(p)?;
                 let target = self.place(p)?;
-                self.assign_into(&target, ty, e)
+                self.assign_to((&target, ty, Some(p)), e)
             }
             // `T* r = &g.a[…];` (`const` of an alias not written through, which
             // may name a borrowed parameter's place), and a use of it is `(*r)`,
@@ -45,7 +45,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let tn = self.cx.names.name(self.local_ty(*l));
                 let name = self.fresh_local(*l);
                 self.line(&format!("{qualifier}{tn}* {name} = &{target};"));
-                if let Some(void) = self.unread_use(*l, &name) {
+                if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
                     self.line(&void);
                 }
                 self.locals.insert(*l, LocalC { lvalue: format!("(*{name})") });

@@ -13,7 +13,7 @@
 //! ([`ChildMut`], [`PartMut`]) for the passes that rewrite Core in place;
 //! one text makes both (`lists!`), so they cannot differ.
 
-use crate::ir::{Block, Expr, ExprKind, FnDef, Mode, Place, Stmt, StmtKind, Types};
+use crate::ir::{Block, Expr, ExprKind, FnDef, LocalId, Mode, Place, Stmt, StmtKind, Types};
 use crate::prim::Prim;
 
 /// A direct part of a node, with how it is evaluated.
@@ -408,26 +408,62 @@ pub fn stmt_written(s: &Stmt) -> Option<&Place> {
 }
 
 pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
-    block_children(b, Role::Read, &mut |p| match p {
-        Part::Stmt(s) => walk_stmt(s, f),
-        Part::Value(v, _) => walk_expr(v, f),
-    });
+    walk_decls(b, &mut exprs(f));
 }
 
 pub fn walk_stmt(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
-    stmt_children(s, &mut |c| walk_child(c, f));
+    decls_stmt(s, &mut exprs(f));
 }
 
 pub fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
-    f(e);
-    expr_children(e, &mut |c| walk_child(c, f));
+    decls_child(Child::Expr(e, Eval::Always, Role::Read), &mut exprs(f));
 }
 
-fn walk_child(c: Child<'_>, f: &mut dyn FnMut(&Expr)) {
+/// The expressions a walk meets, to `f`.
+fn exprs<'f>(f: &'f mut dyn FnMut(&Expr)) -> impl FnMut(Met<'_>) + 'f {
+    move |m| {
+        if let Met::Expr(e) = m {
+            f(e)
+        }
+    }
+}
+
+/// What [`walk_decls`] meets: every expression, depth first, in evaluation
+/// order (what [`walk_block`] gives), and the statements that declare a local.
+pub enum Met<'a> {
+    Expr(&'a Expr),
+    /// A `Let` or an `Alias` after its value or place, a `ForRange` first.
+    Decl(&'a Stmt, LocalId),
+}
+
+/// The walk of `b` with the declarations ([`Met`]): a reader
+/// tells which declaration of a local a read is of (the C backend, R-523: a
+/// local a flow binds in several blocks, read in some only).
+pub fn walk_decls<'a>(b: &'a Block, f: &mut dyn FnMut(Met<'a>)) {
+    block_children(b, Role::Read, &mut |p| match p {
+        Part::Stmt(s) => decls_stmt(s, f),
+        Part::Value(v, _) => decls_child(Child::Expr(v, Eval::Always, Role::Read), f),
+    });
+}
+
+fn decls_stmt<'a>(s: &'a Stmt, f: &mut dyn FnMut(Met<'a>)) {
+    if let StmtKind::ForRange { local, .. } = s.kind {
+        f(Met::Decl(s, local));
+    }
+    stmt_children(s, &mut |c| decls_child(c, f));
+    if let StmtKind::Let(l, _) | StmtKind::Alias(l, _) = s.kind {
+        f(Met::Decl(s, l));
+    }
+}
+
+fn decls_child<'a>(c: Child<'a>, f: &mut dyn FnMut(Met<'a>)) {
     match c {
-        Child::Expr(x, ..) => walk_expr(x, f),
-        Child::Block(b, ..) => walk_block(b, f),
-        Child::Place(p, role) => place_children(p, role, &mut |c| walk_child(c, f)),
+        Child::Expr(x, ..) => {
+            f(Met::Expr(x));
+            expr_children(x, &mut |c| decls_child(c, f));
+        }
+        Child::Block(b, ..) => walk_decls(b, f),
+        Child::Place(p, role) => place_children(p, role, &mut |c| decls_child(c, f)),
     }
 }
 

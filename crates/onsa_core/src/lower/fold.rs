@@ -10,8 +10,8 @@
 //! unsigned `i`; `y = y`. A C compiler warns about the same text
 //! (`-Wtautological-compare`, `-Wtype-limits`, `-Wself-assign`), and §13.4
 //! promises C without a warning for every source that checks. The fold is
-//! done once here, so every backend reads the same Core (plan D-15); it does
-//! not change a value, so the interpreter's results do not change.
+//! done in the lowering, so every backend reads the same Core (plan D-15);
+//! it does not change a value, so the interpreter's results do not change.
 //!
 //! - The operands of a folded comparison, and the bounds of a dropped `for`,
 //!   are still evaluated, in order, as expression statements (of a block
@@ -22,12 +22,19 @@
 //! - The values a value can have are those of its type, or of the type a
 //!   widening `as` converted it from (§3.3: the conversion keeps the value).
 //!   A constant is a literal, a `const` whose value is one, or the length of
-//!   an array (its type has it).
+//!   an array (its type has it). Two constants compared fold to the result
+//!   (`K0 < K0` of a `const K0`, R-522).
 //! - A float never folds: a NaN changes the result of a comparison with
 //!   itself, and the edges of a float type are not a C warning.
 //! - An assignment of a place to itself becomes the place as an expression
 //!   statement.
+//! - Once more after the normalization ([`fold_normal`], R-540), which puts
+//!   out the statements of a block and leaves its value (`({ …; n }) < n` is
+//!   `n < n`). A comparison folds there only of operands that are pure
+//!   ([`pure`]), as a block of their statements would break the normal form
+//!   (V-09).
 
+use crate::effects::pure;
 use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::{
@@ -36,8 +43,17 @@ use crate::walk::{
 
 /// Fold every function body of `m`.
 pub fn fold_module(m: &mut Module) {
+    fold(m, false)
+}
+
+/// Fold every function body of `m` normalized: what folds leaves no statement.
+pub fn fold_normal(m: &mut Module) {
+    fold(m, true)
+}
+
+fn fold(m: &mut Module, normal: bool) {
     let (consts, tys) = (&m.consts, &m.tys);
-    let f = Folder { consts, tys };
+    let f = Folder { consts, tys, normal };
     for def in &mut m.fns {
         if let Some(b) = &mut def.body {
             f.block(b);
@@ -48,6 +64,8 @@ pub fn fold_module(m: &mut Module) {
 struct Folder<'m> {
     consts: &'m [ConstDef],
     tys: &'m Types,
+    /// After the normalization: a comparison folds only of operands that are pure.
+    normal: bool,
 }
 
 impl Folder<'_> {
@@ -97,7 +115,7 @@ impl Folder<'_> {
     fn stmt(&self, s: &mut Stmt) {
         stmt_children_mut(s, &mut |c| self.child(c));
         if let StmtKind::Assign(p, e) = &mut s.kind
-            && e.as_place().is_some_and(|q| same_path(p, &q))
+            && e.as_place().is_some_and(|q| p.same_path(&q))
         {
             let e = std::mem::replace(e, Expr::new(Types::UNIT, s.span, ExprKind::Lit(Lit::Unit)));
             s.kind = StmtKind::Expr(e);
@@ -109,12 +127,13 @@ impl Folder<'_> {
         expr_children_mut(e, &mut |c| self.child(c));
         if let ExprKind::Cmp { op, lhs, rhs } = &e.kind
             && let Some(value) = self.decided(*op, lhs, rhs)
+            && (!self.normal || pure(lhs, self.tys) && pure(rhs, self.tys))
         {
             let ExprKind::Cmp { lhs, rhs, .. } = std::mem::replace(&mut e.kind, ExprKind::Lit(Lit::Unit)) else {
                 unreachable!("matched above")
             };
             let operands = if same_binding(&lhs, &rhs) { vec![*lhs] } else { vec![*lhs, *rhs] };
-            let stmts = self.effects(operands);
+            let stmts = if self.normal { Vec::new() } else { self.effects(operands) };
             let lit = Expr::new(Types::BOOL, e.span, ExprKind::Lit(Lit::Bool(value)));
             e.kind =
                 if stmts.is_empty() { lit.kind } else { ExprKind::Block(Block { stmts, value: Some(Box::new(lit)) }) };
@@ -130,11 +149,12 @@ impl Folder<'_> {
         }
         // Written as `x op k`, the constant on the right.
         let (op, x, k) = match (self.constant(lhs), self.constant(rhs)) {
-            (None, Some(k)) => (op, lhs, k),
+            (_, Some(k)) => (op, lhs, k),
             (Some(k), None) => (mirror(op), rhs, k),
             _ => return None,
         };
-        let (lo, hi) = values(x)?;
+        // Of two constants, `x` has its one value (R-522).
+        let (lo, hi) = self.constant(x).map_or_else(|| values(x), |a| Some((a, a)))?;
         match op {
             CmpOp::Lt if hi < k => Some(true),
             CmpOp::Lt if lo >= k => Some(false),
@@ -146,6 +166,8 @@ impl Folder<'_> {
             CmpOp::Ge if hi < k => Some(false),
             CmpOp::Eq if k < lo || k > hi => Some(false),
             CmpOp::Ne if k < lo || k > hi => Some(true),
+            CmpOp::Eq if lo == k && hi == k => Some(true),
+            CmpOp::Ne if lo == k && hi == k => Some(false),
             _ => None,
         }
     }
@@ -215,16 +237,7 @@ fn values(x: &Expr) -> Option<(i128, i128)> {
 /// of it (never an element: its index is checked).
 fn same_binding(a: &Expr, b: &Expr) -> bool {
     match (a.as_place(), b.as_place()) {
-        (Some(p), Some(q)) => same_path(&p, &q),
-        _ => false,
-    }
-}
-
-/// The same local, or the same fields of it; never a place with an element.
-fn same_path(p: &Place, q: &Place) -> bool {
-    match (p, q) {
-        (Place::Local(a), Place::Local(b)) => a == b,
-        (Place::Field(a, i), Place::Field(b, j)) => i == j && same_path(a, b),
+        (Some(p), Some(q)) => p.same_path(&q),
         _ => false,
     }
 }

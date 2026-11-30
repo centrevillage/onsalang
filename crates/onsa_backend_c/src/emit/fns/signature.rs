@@ -20,12 +20,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             params.push(format!("{rt}* out"));
             self.used_names.insert("out".into());
         }
-        // The locals the body reads (an assignment to a place is not a read of it).
-        walk_block(body, &mut |e| {
-            if let ExprKind::Local(l) = &e.kind {
-                self.read.insert(*l);
-            }
-        });
+        // The declarations the body reads (an assignment to a place is not a read of it).
+        self.count_reads(body);
         let mut pre = String::new();
         for p in &def.params {
             let cname = self.fresh_local(p.local);
@@ -40,7 +36,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     _ => (format!("{tn} {cname}"), cname.clone()),
                 };
             params.push(decl);
-            if let Some(void) = self.unread_use(p.local, &cname) {
+            if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
                 let _ = writeln!(pre, "  {void}");
             }
             self.locals.insert(p.local, LocalC { lvalue });

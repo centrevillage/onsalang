@@ -1,0 +1,687 @@
+// onsa.toml
+// [package]
+// name = "self_assign_forms_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "saf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+//
+// # The forms of an assignment whose value is a form (`if`, `match`, a block, `||`/`&&` that the new normalization
+// # makes an `if`) and an arm or a block whose value is the place assigned (R-539): of a local, of fields, nested, of
+// # an element (written: its index is checked), of a whole aggregate, of the local returned (NRVO) and of an `inout`
+// # parameter. The C has no `x = x;` (§13.4: no warning), and the values are worked out by hand from §3.5.
+//
+// [[test.host]]
+// name = "c: fld"
+// target = "host"
+// fn = "self_assign_forms_c.fld"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 94 },
+//   { call = "fn", args = { c = false }, status = 0, result = 34 },
+// ]
+//
+// [[test.host]]
+// name = "c: fld_other"
+// target = "host"
+// fn = "self_assign_forms_c.fld_other"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 44 },
+//   { call = "fn", args = { c = false }, status = 0, result = 34 },
+// ]
+//
+// [[test.host]]
+// name = "c: fld_other2"
+// target = "host"
+// fn = "self_assign_forms_c.fld_other2"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 34 },
+//   { call = "fn", args = { c = false }, status = 0, result = 44 },
+// ]
+//
+// [[test.host]]
+// name = "c: deep"
+// target = "host"
+// fn = "self_assign_forms_c.deep"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 355 },
+//   { call = "fn", args = { c = false }, status = 0, result = 445 },
+// ]
+//
+// [[test.host]]
+// name = "c: deep_parent"
+// target = "host"
+// fn = "self_assign_forms_c.deep_parent"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 345 },
+//   { call = "fn", args = { c = false }, status = 0, result = 785 },
+// ]
+//
+// [[test.host]]
+// name = "c: sw"
+// target = "host"
+// fn = "self_assign_forms_c.sw"
+// steps = [
+//   { call = "fn", args = { t = 0 }, status = 0, result = 10 },
+//   { call = "fn", args = { t = 1 }, status = 0, result = 5 },
+//   { call = "fn", args = { t = 2 }, status = 0, result = 6 },
+// ]
+//
+// [[test.host]]
+// name = "c: sw_fld"
+// target = "host"
+// fn = "self_assign_forms_c.sw_fld"
+// steps = [
+//   { call = "fn", args = { t = 0 }, status = 0, result = 34 },
+//   { call = "fn", args = { t = 1 }, status = 0, result = 33 },
+//   { call = "fn", args = { t = 2 }, status = 0, result = 31 },
+// ]
+//
+// [[test.host]]
+// name = "c: sw_whole"
+// target = "host"
+// fn = "self_assign_forms_c.sw_whole"
+// steps = [
+//   { call = "fn", args = { t = 0 }, status = 0, result = 34 },
+//   { call = "fn", args = { t = 1 }, status = 0, result = 43 },
+//   { call = "fn", args = { t = 2 }, status = 0, result = 11 },
+// ]
+//
+// [[test.host]]
+// name = "c: nest"
+// target = "host"
+// fn = "self_assign_forms_c.nest"
+// steps = [
+//   { call = "fn", args = { c = true, d = true }, status = 0, result = 1 },
+//   { call = "fn", args = { c = true, d = false }, status = 0, result = 5 },
+//   { call = "fn", args = { c = false, d = true }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: nest2"
+// target = "host"
+// fn = "self_assign_forms_c.nest2"
+// steps = [
+//   { call = "fn", args = { c = true, d = true }, status = 0, result = 66 },
+//   { call = "fn", args = { c = true, d = false }, status = 0, result = 56 },
+//   { call = "fn", args = { c = false, d = true }, status = 0, result = 56 },
+//   { call = "fn", args = { c = false, d = false }, status = 0, result = 66 },
+// ]
+//
+// [[test.host]]
+// name = "c: blk"
+// target = "host"
+// fn = "self_assign_forms_c.blk"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 12 },
+//   { call = "fn", args = { c = false }, status = 0, result = 2 },
+// ]
+//
+// [[test.host]]
+// name = "c: blk2"
+// target = "host"
+// fn = "self_assign_forms_c.blk2"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 89 },
+//   { call = "fn", args = { c = false }, status = 0, result = 34 },
+// ]
+//
+// [[test.host]]
+// name = "c: blk3"
+// target = "host"
+// fn = "self_assign_forms_c.blk3"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 5 },
+//   { call = "fn", args = { c = false }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: elem"
+// target = "host"
+// fn = "self_assign_forms_c.elem"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 123 },
+//   { call = "fn", args = { i = 1 }, status = 0, result = 123 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 127 },
+// ]
+//
+// [[test.host]]
+// name = "c: elem2"
+// target = "host"
+// fn = "self_assign_forms_c.elem2"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 223 },
+//   { call = "fn", args = { i = 5 }, status = 0, result = 123 },
+// ]
+//
+// [[test.host]]
+// name = "c: whole_arr"
+// target = "host"
+// fn = "self_assign_forms_c.whole_arr"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 456 },
+//   { call = "fn", args = { c = false }, status = 0, result = 123 },
+// ]
+//
+// [[test.host]]
+// name = "c: nrvo"
+// target = "host"
+// fn = "self_assign_forms_c.nrvo"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 56 },
+//   { call = "fn", args = { c = false }, status = 0, result = 12 },
+// ]
+//
+// [[test.host]]
+// name = "c: inoutf"
+// target = "host"
+// fn = "self_assign_forms_c.inoutf"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 99 },
+//   { call = "fn", args = { c = false }, status = 0, result = 12 },
+// ]
+//
+// [[test.host]]
+// name = "c: lg"
+// target = "host"
+// fn = "self_assign_forms_c.lg"
+// steps = [
+//   { call = "fn", args = { c = true, d = false }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false, d = true }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false, d = false }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "c: lg2"
+// target = "host"
+// fn = "self_assign_forms_c.lg2"
+// steps = [
+//   { call = "fn", args = { c = false, d = true }, status = 0, result = 0 },
+//   { call = "fn", args = { c = true, d = true }, status = 0, result = 11 },
+//   { call = "fn", args = { c = true, d = false }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "c: n1"
+// target = "host"
+// fn = "self_assign_forms_c.n1"
+// steps = [
+//   { call = "fn", args = { c = true, d = false }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false, d = true }, status = 0, result = 11 },
+//   { call = "fn", args = { c = false, d = false }, status = 0, result = 110 },
+// ]
+//
+// [[test.host]]
+// name = "c: n2"
+// target = "host"
+// fn = "self_assign_forms_c.n2"
+// steps = [
+//   { call = "fn", args = { c = true, s = true }, status = 0, result = 11 },
+//   { call = "fn", args = { c = true, s = false }, status = 0, result = 1010 },
+//   { call = "fn", args = { c = false, s = true }, status = 0, result = 1001 },
+//   { call = "fn", args = { c = false, s = false }, status = 0, result = 1000 },
+// ]
+//
+// [[test.host]]
+// name = "c: n3"
+// target = "host"
+// fn = "self_assign_forms_c.n3"
+// steps = [
+//   { call = "fn", args = { c = true, s = false }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false, s = true }, status = 0, result = 11 },
+//   { call = "fn", args = { c = false, s = false }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "c: n4"
+// target = "host"
+// fn = "self_assign_forms_c.n4"
+// steps = [
+//   { call = "fn", args = { c = true, d = false, s = true }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false, d = true, s = false }, status = 0, result = 1 },
+//   { call = "fn", args = { c = false, d = false, s = true }, status = 0, result = 11 },
+//   { call = "fn", args = { c = false, d = false, s = false }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "c: n5"
+// target = "host"
+// fn = "self_assign_forms_c.n5"
+// steps = [
+//   { call = "fn", args = { c = false, s = true }, status = 0, result = 0 },
+//   { call = "fn", args = { c = true, s = true }, status = 0, result = 11 },
+//   { call = "fn", args = { c = true, s = false }, status = 0, result = 110 },
+// ]
+//
+// [[test.host]]
+// name = "c: dblk"
+// target = "host"
+// fn = "self_assign_forms_c.dblk"
+// steps = [
+//   { call = "fn", args = { c = 3 }, status = 0, result = 8 },
+// ]
+//
+// [[test.host]]
+// name = "c: dblk2"
+// target = "host"
+// fn = "self_assign_forms_c.dblk2"
+// steps = [
+//   { call = "fn", args = { c = 3 }, status = 0, result = 15 },
+// ]
+//
+// [[test.host]]
+// name = "c: dblk3"
+// target = "host"
+// fn = "self_assign_forms_c.dblk3"
+// steps = [
+//   { call = "fn", args = { c = 3 }, status = 0, result = 15 },
+// ]
+//
+// [[test.host]]
+// name = "c: dblk4"
+// target = "host"
+// fn = "self_assign_forms_c.dblk4"
+// steps = [
+//   { call = "fn", args = { c = 3 }, status = 0, result = 8 },
+// ]
+//
+// [[test.host]]
+// name = "c: nb1"
+// target = "host"
+// fn = "self_assign_forms_c.nb1"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 6 },
+//   { call = "fn", args = { c = false }, status = 0, result = 2 },
+// ]
+//
+// [[test.host]]
+// name = "c: nb2"
+// target = "host"
+// fn = "self_assign_forms_c.nb2"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 17 },
+//   { call = "fn", args = { c = false }, status = 0, result = 22 },
+// ]
+//
+// [[test.host]]
+// name = "c: nb3"
+// target = "host"
+// fn = "self_assign_forms_c.nb3"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 6 },
+// ]
+//
+// [[test.host]]
+// name = "c: nb4"
+// target = "host"
+// fn = "self_assign_forms_c.nb4"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 508 },
+//   { call = "fn", args = { c = false }, status = 0, result = 507 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  p: P,
+  n: U32,
+}
+
+pub enum Sel {
+  A,
+  B,
+  C,
+}
+
+fn sel(t: U32) -> Sel {
+  if t == 0 { Sel.A } else if t == 1 { Sel.B } else { Sel.C }
+}
+
+@export
+pub fn fld(c: Bool) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p.a = if c { 9 } else { p.a }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn fld_other(c: Bool) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p.a = if c { p.b } else { p.a }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn fld_other2(c: Bool) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p.a = if c { p.a } else { p.b }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn deep(c: Bool) -> U32 {
+  var w = W { p: P { a: 3, b: 4 }, n: 5 }
+  w.p.a = if c { w.p.a } else { w.p.b }
+  w.p.b = if c { w.n } else { w.p.b }
+  w.p.a * 100 + w.p.b * 10 + w.n
+}
+
+@export
+pub fn deep_parent(c: Bool) -> U32 {
+  var w = W { p: P { a: 3, b: 4 }, n: 5 }
+  w.p = if c { w.p } else { P { a: 7, b: 8 } }
+  w.p.a * 100 + w.p.b * 10 + w.n
+}
+
+@export
+pub fn sw(t: U32) -> U32 {
+  var x: U32 = 5
+  x = match sel(t) { Sel.A => 10, Sel.B => x, Sel.C => x + 1 }
+  x
+}
+
+@export
+pub fn sw_fld(t: U32) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p.b = match sel(t) { Sel.A => p.b, Sel.B => p.a, Sel.C => 1 }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn sw_whole(t: U32) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p = match sel(t) { Sel.A => p, Sel.B => P { a: p.b, b: p.a }, Sel.C => P { a: 1, b: 1 } }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn nest(c: Bool, d: Bool) -> U32 {
+  var x: U32 = 5
+  x = if c { if d { 1 } else { x } } else { x }
+  x
+}
+
+@export
+pub fn nest2(c: Bool, d: Bool) -> U32 {
+  var x: U32 = 5
+  var y: U32 = 6
+  x = if c { if d { y } else { x } } else { if d { x } else { y } }
+  x * 10 + y
+}
+
+@export
+pub fn blk(c: Bool) -> U32 {
+  var x: U32 = 5
+  x = if c {
+    x = x + 7
+    x
+  } else { 2 }
+  x
+}
+
+@export
+pub fn blk2(c: Bool) -> U32 {
+  var p = P { a: 3, b: 4 }
+  p.a = if c {
+    p = P { a: 8, b: 9 }
+    p.a
+  } else { p.a }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn blk3(c: Bool) -> U32 {
+  var x: U32 = 5
+  x = if c {
+    let t = x
+    x = 100
+    t
+  } else { x }
+  x
+}
+
+@export
+pub fn elem(i: U32) -> U32 {
+  var a = [1, 2, 3]
+  a[i % 3] = if i < 2 { a[i % 3] } else { 7 }
+  a[0] * 100 + a[1] * 10 + a[2]
+}
+
+@export
+pub fn elem2(i: U32) -> U32 {
+  var a = [1, 2, 3]
+  a[0] = if i < 2 { a[1] } else { a[0] }
+  a[0] * 100 + a[1] * 10 + a[2]
+}
+
+@export
+pub fn whole_arr(c: Bool) -> U32 {
+  var a = [1, 2, 3]
+  a = if c { [4, 5, 6] } else { a }
+  a[0] * 100 + a[1] * 10 + a[2]
+}
+
+fn mk(c: Bool) -> P {
+  var r = P { a: 1, b: 2 }
+  r = if c { P { a: 5, b: 6 } } else { r }
+  r
+}
+
+@export
+pub fn nrvo(c: Bool) -> U32 {
+  let q = mk(c)
+  q.a * 10 + q.b
+}
+
+fn bump(inout p: P, c: Bool) {
+  p = if c { P { a: 9, b: 9 } } else { p }
+}
+
+@export
+pub fn inoutf(c: Bool) -> U32 {
+  var p = P { a: 1, b: 2 }
+  bump(inout p, c)
+  p.a * 10 + p.b
+}
+
+@export
+pub fn lg(c: Bool, d: Bool) -> U32 {
+  var b = false
+  var l: U32 = 0
+  b = c || d || ({
+    l = l + 1
+    b
+  })
+  l * 10 + (if b { 1 } else { 0 })
+}
+
+@export
+pub fn lg2(c: Bool, d: Bool) -> U32 {
+  var b = true
+  var l: U32 = 0
+  b = c && ({
+    l = l + 1
+    d && b
+  })
+  l * 10 + (if b { 1 } else { 0 })
+}
+
+pub struct Fl {
+  f: Bool,
+  n: U32,
+}
+
+@export
+pub fn n1(c: Bool, d: Bool) -> U32 {
+  var b = false
+  var l: U32 = 0
+  b = c || ({
+    l = l + 1
+    d || ({
+      l = l + 10
+      b
+    })
+  })
+  l * 10 + (if b { 1 } else { 0 })
+}
+
+@export
+pub fn n2(c: Bool, s: Bool) -> U32 {
+  var b = s
+  var l: U32 = 0
+  b = (c && ({
+    l = l + 1
+    b
+  })) || ({
+    l = l + 100
+    b
+  })
+  l * 10 + (if b { 1 } else { 0 })
+}
+
+@export
+pub fn n3(c: Bool, s: Bool) -> U32 {
+  var q = Fl { f: s, n: 0 }
+  q.f = c || ({
+    q.n = q.n + 1
+    q.f
+  })
+  q.n * 10 + (if q.f { 1 } else { 0 })
+}
+
+@export
+pub fn n4(c: Bool, d: Bool, s: Bool) -> U32 {
+  var q = Fl { f: s, n: 0 }
+  q.f = if c { q.f } else {
+    d || ({
+      q.n = q.n + 1
+      q.f
+    })
+  }
+  q.n * 10 + (if q.f { 1 } else { 0 })
+}
+
+@export
+pub fn n5(c: Bool, s: Bool) -> U32 {
+  var b = s
+  var l: U32 = 0
+  b = c && ({
+    l = l + 1
+    b || ({
+      l = l + 10
+      b
+    })
+  })
+  l * 10 + (if b { 1 } else { 0 })
+}
+
+@export
+pub fn dblk(c: U32) -> U32 {
+  var x: U32 = 5
+  x = {
+    x = x + c
+    x
+  }
+  x
+}
+
+@export
+pub fn dblk2(c: U32) -> U32 {
+  var p = P { a: 1, b: 2 }
+  p.a = {
+    p.b = p.b + c
+    p.a
+  }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn dblk3(c: U32) -> U32 {
+  var p = P { a: 1, b: 2 }
+  p = {
+    p.b = p.b + c
+    p
+  }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn dblk4(c: U32) -> U32 {
+  var x: U32 = 5
+  x = {
+    {
+      x = x + c
+    }
+    x
+  }
+  x
+}
+
+@export
+pub fn nb1(c: Bool) -> U32 {
+  var x: U32 = 5
+  x = if c {
+    {
+      x = x + 1
+      x
+    }
+  } else {
+    2
+  }
+  x
+}
+
+@export
+pub fn nb2(c: Bool) -> U32 {
+  var p = P { a: 1, b: 2 }
+  p.a = if c {
+    {
+      p.b = p.b + 5
+      p.a
+    }
+  } else {
+    p.b
+  }
+  p.a * 10 + p.b
+}
+
+@export
+pub fn nb3(c: Bool) -> U32 {
+  var x: U32 = 5
+  x = (({
+    x = x + 1
+    x
+  }) + 0) * 1
+  x
+}
+
+@export
+pub fn nb4(c: Bool) -> U32 {
+  var x: U32 = 5
+  var y: U32 = 7
+  x = if c {
+    {
+      y = y + 1
+      if y > 7 {
+        x
+      } else {
+        y
+      }
+    }
+  } else {
+    x
+  }
+  x * 100 + y
+}

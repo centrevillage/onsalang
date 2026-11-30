@@ -3,6 +3,10 @@
 use super::text::if_;
 use super::*;
 
+/// Where a value is stored: a C lvalue of a type, and the place of Core it is
+/// of an assignment's, so that a value that is that place is not written (R-539).
+pub(super) type Dest<'d> = (&'d str, CTy, Option<&'d Place>);
+
 impl<'a, 'm> FnEmitter<'a, 'm> {
     /// `T name = e;` or `T name;` followed by construction in place.
     pub(super) fn declare(&mut self, name: &str, ty: CTy, e: &Expr) -> R<()> {
@@ -22,6 +26,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     /// Store the value of `e` into the C lvalue `target` of type `ty`.
     pub(super) fn assign_into(&mut self, target: &str, ty: CTy, e: &Expr) -> R<()> {
+        self.assign_to((target, ty, None), e)
+    }
+
+    /// Store the value of `e` into `d`; of a form, into `d` at each value of it.
+    pub(super) fn assign_to(&mut self, d @ (target, ty, place): Dest<'_>, e: &Expr) -> R<()> {
         match &e.kind {
             ExprKind::Zeroed if self.cx.m.tys.is_aggregate(ty) => {
                 let bulk = match self.kind(ty) {
@@ -56,19 +65,19 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::IfExpr { cond, then, else_ } => {
                 let cs = self.expr(cond)?;
                 self.open(&format!("{} {{", if_(&cs)));
-                self.block_into(then, Some((target, ty)))?;
+                self.block_into(then, Some(d))?;
                 self.indent -= 1;
                 self.line("} else {");
                 self.indent += 1;
-                self.block_into(else_, Some((target, ty)))?;
+                self.block_into(else_, Some(d))?;
                 self.close("}");
                 Ok(())
             }
             ExprKind::Switch { scrutinee, arms, default } => {
                 let s = self.place_like(scrutinee)?;
-                self.switch_into(&s, arms, default.as_ref(), Some((target, ty)))
+                self.switch_into(&s, arms, default.as_ref(), Some(d))
             }
-            ExprKind::Block(b) => self.block_into(b, Some((target, ty))),
+            ExprKind::Block(b) => self.block_into(b, Some(d)),
             ExprKind::Repeat { elem, n } if *n > 8 => {
                 let v = self.materialize(elem)?;
                 self.open("{");
@@ -87,6 +96,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 {
                     return Err(unsupported(e.span, Feature::BulkCopy, &[]));
                 }
+                // The place itself (`p = if c { … } else { p }`): read, not written (S-288).
+                if place.zip(e.as_place()).is_some_and(|(p, q)| p.same_path(&q)) {
+                    return self.expr_stmt(e);
+                }
                 let v = self.expr(e)?;
                 self.line(&format!("{target} = {v};"));
                 Ok(())
@@ -95,7 +108,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// Emit a block's statements; its value goes to `target` (or is dropped).
-    pub(super) fn block_into(&mut self, b: &Block, target: Option<(&str, CTy)>) -> R<()> {
+    pub(super) fn block_into(&mut self, b: &Block, target: Option<Dest<'_>>) -> R<()> {
         for s in &b.stmts {
             self.stmt(s)?;
         }
@@ -103,7 +116,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             && !b.diverges()
         {
             match target {
-                Some((t, ty)) => self.assign_into(t, ty, v)?,
+                Some(d) => self.assign_to(d, v)?,
                 None => self.expr_stmt(v)?,
             }
         }
@@ -115,7 +128,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         s: &str,
         arms: &[(u32, Block)],
         default: Option<&Block>,
-        target: Option<(&str, CTy)>,
+        target: Option<Dest<'_>>,
     ) -> R<()> {
         // Every tag is covered when there is no default (Core's `Switch`): the
         // last arm is then the `else`, so a value it assigns is assigned on every

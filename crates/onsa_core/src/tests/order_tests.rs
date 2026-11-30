@@ -1145,3 +1145,16 @@ fn the_walk_holds_a_core_at_the_limit_of_depth() {
     };
     onsa_diag::stack::spawn("depth", run).expect("a thread").join().expect("joined");
 }
+
+/// A block flattened by the normalization to a comparison of a local with
+/// itself (R-540) folds after it, on both ways: the Core holds the constant,
+/// verified in the normal form (V-09) by the lowering, and the call stays.
+#[test]
+fn a_self_comparison_the_normalization_leaves_folds() {
+    let body = fk("  let b = ({\n    let _ = bump(inout k)\n    i\n  }) < i\n  if b { k } else { j }");
+    let default = core_opts(&format!("{HEAD}{body}"), LowerOptions::default());
+    for core in [next(&body), plain(&dump_item(&default, "t.f"))] {
+        assert!(core.contains("bump(inout k)") && !core.contains("i < i"), "{core}");
+        assert!(core.contains("let b: Bool = false"), "{core}");
+    }
+}

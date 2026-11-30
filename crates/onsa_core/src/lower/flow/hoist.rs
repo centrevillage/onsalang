@@ -8,8 +8,8 @@
 use onsa_sema::flow::{Hoist, HoistId, Pos, positions};
 use onsa_syntax::ast::{BinOp, ExprKind as AK};
 
-use super::super::body::{arm_test, lower_match_with, push_expr_stmt};
-use super::branches::{Pick, bind_read, choose};
+use super::super::body::{arm_test, lower_match_with, pat_bind, push_expr_stmt};
+use super::branches::{Pick, choose};
 use super::*;
 
 #[cfg(test)]
@@ -172,9 +172,7 @@ fn work_of(
                 return Err(unsupported(span, Feature::ValueMatch, &[]));
             }
             let v = cond_value(lw, cx, info, *scrutinee, s, state)?;
-            let m = lower_match_with(lw, cx, e, v, arms, Types::UNIT, bind_read, &mut |lw, cx, i| {
-                under(lw, cx, arms[i].body)
-            })?;
+            let m = lower_match_with(lw, cx, e, v, arms, Types::UNIT, &mut |lw, cx, i| under(lw, cx, arms[i].body))?;
             push_expr_stmt(m, out);
         }
         AK::If { tilde: Some(_), .. } => tilde_if_work(lw, cx, info, e, s, state, out)?,
@@ -358,7 +356,7 @@ fn arm_write(
         let (test, binds) = arm_test(lw, cx, pat, &place)?;
         let mut inner = Vec::new();
         if binds {
-            bind_read(lw, cx, pat, &place, &mut inner)?;
+            pat_bind(lw, cx, pat, &place, &mut inner)?;
         }
         levels.push((span, before, test, inner));
     }

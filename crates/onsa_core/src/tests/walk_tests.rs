@@ -11,9 +11,9 @@ use onsa_diag::{FileId, Span};
 use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::{
-    Child, ChildMut, Part, PartMut, Role, block_children, block_children_mut, expr_children, expr_children_mut,
-    has_return, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_block, walk_stmt,
-    written_places,
+    Child, ChildMut, Met, Part, PartMut, Role, block_children, block_children_mut, expr_children, expr_children_mut,
+    has_return, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_block, walk_decls,
+    walk_stmt, written_places,
 };
 
 fn sp() -> Span {
@@ -295,4 +295,24 @@ fn has_return_sees_each_part() {
     let index = Place::Index(Box::new(Place::Local(LocalId(0))), bx(e(ExprKind::Block(ret()))), sp(), Bounds::Checked);
     assert!(has_return(&body(st(StmtKind::Assign(index, n(1))))));
     assert!(!has_return(&body(st(StmtKind::Assign(indexed(1), n(1))))));
+}
+
+/// The declarations [`walk_decls`] tells among the expressions: a `for`
+/// before its bounds, a `let` after its value and an `alias` after its
+/// place (a read there is of the binding before, R-523).
+#[test]
+fn a_walk_tells_each_declaration_where_its_binding_begins() {
+    let stmts = vec![
+        st(StmtKind::for_excluded(LocalId(1), n(1), n(2), blk(3))),
+        st(StmtKind::Let(LocalId(2), n(4))),
+        st(StmtKind::Alias(LocalId(3), indexed(5))),
+    ];
+    let mut seen = Vec::new();
+    walk_decls(&Block { stmts, value: Some(bx(n(6))) }, &mut |m| {
+        seen.push(match m {
+            Met::Expr(x) => name(x),
+            Met::Decl(_, l) => format!("l{}", l.0),
+        })
+    });
+    assert_eq!(seen, ["l1", "1", "2", "3", "4", "l2", "5", "l3", "6"]);
 }

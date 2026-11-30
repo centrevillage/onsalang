@@ -619,3 +619,58 @@ fn a_negated_integer_const_is_the_negated_literal() {
     let c = emit_fn(&m);
     assert!(c.contains(&format!("= {};", int_lit(IntKind::I32, -5))), "{c}");
 }
+
+/// The reads are of each declaration (R-523): of one local bound in two
+/// arms, as the lowering binds the local of a pattern in each arm, the arm
+/// that reads it gets no `(void)`, the other does (`f(x, y) { if x < y { let
+/// z = x; return z } else { let z = y }; let w = x; w }`).
+#[test]
+fn each_declaration_of_a_local_is_judged_read_or_not() {
+    let i32t = Types::int(IntKind::I32);
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let let_ = |l: u32, from: u32| st(StmtKind::Let(LocalId(l), local(from, i32t)));
+    let then = Block { stmts: vec![let_(2, 0), st(StmtKind::Return(Some(local(2, i32t))))], value: None };
+    let else_ = Block { stmts: vec![let_(2, 1)], value: None };
+    let lt =
+        e(Types::BOOL, ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(local(0, i32t)), rhs: Box::new(local(1, i32t)) });
+    let mut m = one_fn(i32t, local(3, i32t), Vec::new());
+    let f = &mut m.fns[0];
+    f.locals.extend([Local::value("z", i32t), Local::value("w", i32t)]);
+    f.body.as_mut().unwrap().stmts = vec![st(StmtKind::If(lt, then, else_)), let_(3, 0)];
+    let c = emit_fn(&m);
+    assert!(c.contains("int32_t z = x;\n    return z;"), "{c}");
+    assert!(c.contains("int32_t z_2 = y;\n    (void)z_2;"), "{c}");
+    assert!(c.contains("int32_t w = x;") && !c.contains("(void)w;"), "{c}");
+}
+
+/// An assignment whose value is a form gives the place to each value of
+/// the form, and where that value is the place itself it is read, not
+/// written to itself (R-539, S-288): `x = if x < y { y } else { x }`.
+#[test]
+fn an_arm_that_is_the_place_assigned_is_read_only() {
+    let i32t = Types::int(IntKind::I32);
+    let arm = |l: u32| Block { stmts: Vec::new(), value: Some(Box::new(local(l, i32t))) };
+    let lt =
+        e(Types::BOOL, ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(local(0, i32t)), rhs: Box::new(local(1, i32t)) });
+    let value = e(i32t, ExprKind::IfExpr { cond: Box::new(lt), then: arm(1), else_: arm(0) });
+    let mut m = one_fn(i32t, local(0, i32t), Vec::new());
+    let f = &mut m.fns[0];
+    f.body.as_mut().unwrap().stmts = vec![Stmt { span: sp(), kind: StmtKind::Assign(Place::Local(LocalId(0)), value) }];
+    let c = emit_fn(&m);
+    assert!(c.contains("x = y;\n  } else {\n    (void)x;\n  }"), "{c}");
+    assert!(!c.contains("x = x;"), "{c}");
+}
+
+/// A block at the value of an assignment gives the place to its value, as
+/// the arms of a form do: `x = { y; x }` reads `x`, and writes nothing (R-539).
+#[test]
+fn a_block_whose_value_is_the_place_assigned_is_read_only() {
+    let i32t = Types::int(IntKind::I32);
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let block = Block { stmts: vec![st(StmtKind::Expr(local(1, i32t)))], value: Some(Box::new(local(0, i32t))) };
+    let mut m = one_fn(i32t, local(0, i32t), Vec::new());
+    let assign = StmtKind::Assign(Place::Local(LocalId(0)), e(i32t, ExprKind::Block(block)));
+    m.fns[0].body.as_mut().unwrap().stmts = vec![st(assign)];
+    let c = emit_fn(&m);
+    assert!(!c.contains("x = x;") && c.contains("(void)x;"), "{c}");
+}
