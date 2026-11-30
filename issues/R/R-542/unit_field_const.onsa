@@ -1,0 +1,15 @@
+pub struct Q {
+  u: (),
+  n: U32,
+}
+
+fn q() -> Q {
+  Q { u: (), n: 3 }
+}
+
+const Q0: Q = q()
+
+@export
+pub fn get(k: U32) -> U32 {
+  Q0.n + k
+}

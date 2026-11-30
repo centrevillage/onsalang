@@ -1,0 +1,40 @@
+fn tick(inout log: U32, v: U32) -> U32 {
+  log = log + v
+  log
+}
+
+@export
+pub fn lo(x: U32) -> Bool {
+  var m: U32 = x
+  ({
+    m = m + 1
+    0
+  }) <= (x + 1)
+}
+
+@export
+pub fn hi(x: U8) -> Bool {
+  var m: U8 = x
+  (x - 0) <= ({
+    m = m + 1
+    255
+  })
+}
+
+@export
+pub fn sub(x: I8) -> Bool {
+  var m: I8 = x
+  (x * 1) >= ({
+    m = m + 1
+    -128
+  })
+}
+
+@export
+pub fn call(x: U32) -> Bool {
+  var log: U32 = 0
+  ({
+    log = log + 1
+    0
+  }) <= tick(inout log, x)
+}
