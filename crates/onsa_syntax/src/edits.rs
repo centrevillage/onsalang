@@ -333,10 +333,11 @@ pub(crate) fn lexed() -> usize {
 
 /// The candidates of the error `d` in the string literal at `lit` of the
 /// file `text`: an edit inside the literal, which is one token, becomes the
-/// replacement of the literal with the edits inside it (§18.1). The one
-/// place for the lexer's errors of a hole (R-290) and the names stage's.
+/// replacement of the literal with the edits inside it (§18.1). One that
+/// does not close may end at an edit (R-545). The one place for the lexer's
+/// errors of a hole (R-290) and the names stage's.
 pub fn in_literal(mut d: Diagnostic, lit: Span, text: &str) -> Diagnostic {
-    let inside = |e: &Edit| e.span.file == lit.file && lit.start < e.span.start && e.span.end < lit.end;
+    let inside = |e: &Edit| e.span.file == lit.file && lit.start < e.span.start && e.span.end <= lit.end;
     for fix in &mut d.fixes {
         let (inner, mut edits): (Vec<Edit>, Vec<Edit>) = fix.edits().iter().cloned().partition(inside);
         if inner.is_empty() {

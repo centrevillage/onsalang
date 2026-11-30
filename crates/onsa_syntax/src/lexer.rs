@@ -461,13 +461,19 @@ impl<'a> Lexer<'a> {
         }
         if !self.content.is_empty() {
             // A candidate replaces the literal, one token, whole (§18.1): only
-            // that of the first error, the one its unit may report, so that
-            // the candidates of a literal take a linear room in all.
+            // that of the first error of each unit, the one it may report, so
+            // that the candidates of a literal take a linear room in all. A
+            // unit holds the start of a diagnostic: those inside the literal
+            // are of one unit, and one at its start (the E0001 of an unclosed
+            // one) may be of the unit that ends there (R-545).
             let literal = self.span(start);
             let mut content = std::mem::take(&mut self.content);
-            let first = (0..content.len()).min_by(|&a, &b| content[a].order_in_file().cmp(&content[b].order_in_file()));
-            if let Some(i) = first {
-                content[i] = crate::edits::in_literal(content[i].clone(), literal, self.text);
+            for at_start in [true, false] {
+                let of_unit = (0..content.len()).filter(|&i| (content[i].span.start == literal.start) == at_start);
+                let first = of_unit.min_by(|&a, &b| content[a].order_in_file().cmp(&content[b].order_in_file()));
+                if let Some(i) = first {
+                    content[i] = crate::edits::in_literal(content[i].clone(), literal, self.text);
+                }
             }
             self.found.contents.push((literal, content));
         }
@@ -983,6 +989,42 @@ mod tests {
         assert_eq!(kinds(r#""\q""#).1, vec![Code::E0001]);
         assert_eq!(kinds("\"abc").1, vec![Code::E0001]);
         assert!(kinds(r#""\u{1F600}""#).1.is_empty());
+    }
+
+    #[test]
+    fn the_candidate_in_a_literal_that_does_not_close_replaces_it_whole() {
+        // R-545: the E0001 of a literal that does not close is at its start,
+        // maybe of the unit before; the candidate of an error inside it still
+        // replaces the literal, a token, at the end of the file or of a line.
+        // A closed one is as before.
+        let cases = [
+            (r#"x = "}"#, r#""}}"#),
+            ("x = \"}\ny", r#""}}"#),
+            (r#"x = "a}"#, r#""a}}"#),
+            ("x = \"a}\n", r#""a}}"#),
+            (r#"x = "{a}}"#, r#""{a}}}"#),
+            ("x = \"{a.01}\n", r#""{a.1}"#),
+            (r#"x = "{a.01}"#, r#""{a.1}"#),
+            ("x = \"\\x41\n", r#""\u{41}"#),
+            (r#"x = "}""#, r#""}}""#),
+        ];
+        for (src, literal) in cases {
+            let l = lex(FileId(0), src);
+            let bounds: Vec<u32> = l.tokens.iter().flat_map(|t| [t.span.start, t.span.end]).collect();
+            let edits: Vec<_> = l.diagnostics.iter().flat_map(|d| &d.fixes).flat_map(|f| f.edits()).collect();
+            assert_eq!(edits.len(), 1, "{src:?}");
+            let e = edits[0];
+            assert!(bounds.contains(&e.span.start) && bounds.contains(&e.span.end), "{src:?}: {e:?}");
+            assert_eq!((e.span.start, e.replace.as_str()), (4, literal), "{src:?}");
+        }
+        // A `{` that does not close in one that does not close: no candidate.
+        for src in [r#"x = "{"#, "x = \"{a\n", r#"x = "{ }"#] {
+            let l = lex(FileId(0), src);
+            assert_eq!(
+                l.diagnostics.iter().map(|d| (d.code, d.fixes.len())).collect::<Vec<_>>(),
+                [(Code::E0001, 0); 2]
+            );
+        }
     }
 
     #[test]
