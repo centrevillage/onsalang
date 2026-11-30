@@ -1,16 +1,19 @@
 /* The resident part of tools/watch.py (X-30, rules/common.md 3.2); `watch.py start` builds it and starts it:
 
-     watch <lock> <log> <limit_mb> <floor_mb> <critical> <interval_ms> <root>...
+     watch <lock> <log> <limit_mb> <floor_mb> <critical> <level> <every> <interval_ms> <root>...
 
-   Every interval_ms it reads the footprint (the resident and the compressed memory, proc_pid_rusage) of each
-   process of this user. It stops by SIGKILL a process of the roots that is over limit_mb, and, while the memory
-   pressure of the system (kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical) is at `critical`
-   or over, the largest process of the roots over floor_mb (one a round). A process is of the roots when its
+   Every interval_ms (a round) it reads the memory the system has free (kern.memorystatus_level, a percent) and its
+   pressure (kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical). While the free memory is under
+   `level` or the pressure is warn or over, each round, and else every `every` rounds, it reads the footprint (the
+   resident and the compressed memory, proc_pid_rusage) of each process of this user (the most of its work: a
+   round that does not read them costs a thousandth of one that does). It stops by SIGKILL a process of the roots
+   that is over limit_mb, and, while the pressure is at `critical` or over, the largest process of the roots over
+   floor_mb (one a round). A process is of the roots when its
    executable is under a root, or when it is one of TOOL (Python, a compiler, a linker) and its working
    directory or one of its arguments is under a root. Each stop is a line of the log.
    It holds an flock on the lock while it runs and writes its pid there; a second one exits 0 at once.
    It calls no other program and allocates nothing in its loop, so that it weighs on the machine as little as
-   it can (about 1 MB and 0.2 ms of CPU a round, X-30). */
+   it can (about 1 MB; X-30 has the CPU it takes). */
 #include <fcntl.h>
 #include <libproc.h>
 #include <limits.h>
@@ -149,8 +152,9 @@ static void stop(pid_t pid, uint64_t footprint, const char *why) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 8) {
-        fprintf(stderr, "usage: watch <lock> <log> <limit_mb> <floor_mb> <critical> <interval_ms> <root>...\n");
+    if (argc < 10) {
+        fprintf(stderr, "usage: watch <lock> <log> <limit_mb> <floor_mb> <critical> <level> <every> <interval_ms> "
+                        "<root>...\n");
         return 2;
     }
     int lock = open(argv[1], O_RDWR | O_CREAT, 0644);
@@ -165,9 +169,9 @@ int main(int argc, char **argv) {
     if (log_fd < 0)
         return 2;
     uint64_t limit = strtoull(argv[3], NULL, 10) << 20, floor_ = strtoull(argv[4], NULL, 10) << 20;
-    int critical = atoi(argv[5]);
-    long interval = atol(argv[6]);
-    for (int i = 7; i < argc && nroots < MAX_ROOTS; i++) {
+    int critical = atoi(argv[5]), level_under = atoi(argv[6]), every = atoi(argv[7]);
+    long interval = atol(argv[8]);
+    for (int i = 9; i < argc && nroots < MAX_ROOTS; i++) {
         roots[nroots] = argv[i];
         root_len[nroots++] = strlen(argv[i]);
     }
@@ -181,15 +185,21 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN);
     char when[32];
     stamp(when, sizeof when);
-    dprintf(log_fd, "%s started pid %d (over %s MB; at pressure %d, the largest over %s MB; every %ld ms)\n", when,
-            (int)getpid(), argv[3], critical, argv[4], interval);
+    dprintf(log_fd,
+            "%s started pid %d (over %s MB; at pressure %d, the largest over %s MB; a round of %ld ms, reading the "
+            "processes each round under %d%% free or at pressure 2, else every %d rounds)\n",
+            when, (int)getpid(), argv[3], critical, argv[4], interval, level_under, every);
     struct timespec pause = {interval / 1000, (interval % 1000) * 1000000};
     pid_t self = getpid();
     char why[64];
-    for (;;) {
-        int level = 0;
+    for (long round = 0;; round++, nanosleep(&pause, NULL)) {
+        int level = 0, free_ = 0;
         len = sizeof level;
         sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &len, NULL, 0);
+        len = sizeof free_;
+        sysctlbyname("kern.memorystatus_level", &free_, &len, NULL, 0);
+        if (free_ >= level_under && level < 2 && round % (every > 0 ? every : 1) != 0)
+            continue;
         int n = proc_listallpids(pids, (int)sizeof pids);
         pid_t largest = 0;
         uint64_t largest_fp = 0;
@@ -211,6 +221,5 @@ int main(int argc, char **argv) {
             snprintf(why, sizeof why, "the largest over %s MB at pressure %d", argv[4], level);
             stop(largest, largest_fp, why);
         }
-        nanosleep(&pause, NULL);
     }
 }

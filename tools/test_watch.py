@@ -2,7 +2,7 @@
 """Self-tests of tools/watch.py and tools/watch.c (tools/selftest.py runs every self-test).
 
 Each test runs the real watch on a made-up main tree and root (a temporary directory) with a limit of 64 MB and a
-round of 50 ms, and children that take 100 to 200 MB.
+round of 50 ms that reads the processes each round (but where it says), and children that take 100 to 200 MB.
 
 Alone: python3 -B tools/test_watch.py
 """
@@ -76,7 +76,7 @@ class Watch(unittest.TestCase):
         return p
 
     def watch(self, **kw):
-        p = watch.spawn(self.exe, self.main, interval_ms=50, at=[str(self.root)], **kw)
+        p = watch.spawn(self.exe, self.main, **{"level": 101, "interval_ms": 50, "at": [str(self.root)], **kw})
         self.addCleanup(lambda: (p.kill(), p.wait()))
         self.assertEqual(watch.wait_for(self.main, True), p.pid)
         return p
@@ -126,6 +126,19 @@ class Watch(unittest.TestCase):
         kills = [x for x in self.log().splitlines() if " killed " in x]
         self.assertIn(f"pid {large.pid} ", kills[0])
         self.assertIn("(the largest over 64 MB at pressure ", kills[0])
+
+    def test_while_much_is_free_the_processes_are_read_every_few_rounds(self):
+        self.watch(limit_gb=1 / 16, level=0, every=10000)  # read in the first round, before the child is there
+        p = self.child([str(self.root / "alloc"), "160"], self.out)
+        time.sleep(0.3)
+        self.assertIsNone(p.poll(), self.log())
+        p.kill()
+        p.wait()
+        for f in ("lock", "log"):
+            (watch.place(self.main) / f).unlink()
+        self.watch(limit_gb=1 / 16, level=0, every=6)
+        p = self.child([str(self.root / "alloc"), "160"], self.out)
+        self.assertTrue(self.stopped(p), self.log())
 
     def test_one_watch_holds_the_lock_and_stop_ends_it(self):
         first = self.watch()

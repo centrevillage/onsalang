@@ -5,13 +5,14 @@ out of memory (2026-11-30: a test of a mutant grew past 37 GB, and the machine s
 
 Its commands are `start`, `status` and `stop` (COMMANDS, rules/tools.md 9.1); `watch.py help` shows them.
 The resident part is tools/watch.c, built by `start` with `cc -O2` to target/watch/watch of the main tree when it
-is missing or older than its source. Every INTERVAL_MS it reads the footprint (the resident and the compressed
-memory) of each process of this user and stops a process of the roots (the main tree with its worktrees under
+is missing or older than its source. Every INTERVAL_MS it reads the free memory of the system and its pressure
+(two calls), and, while less than LEVEL % is free (or at warn) each round, else every EVERY rounds, the footprint
+(the resident and the compressed memory) of each process of this user; it stops a process of the roots (the main tree with its worktrees under
 `.claude/worktrees/`, and /private/tmp/claude-<uid>, the scratchpads) that is over LIMIT_GB, and, while the
 memory pressure of the system is critical, the largest one of the roots over FLOOR_GB. A process is of the roots
 by its executable (a test binary, onsa), or, for Python, a compiler or a linker, by its working directory or an
 argument; the processes of the user's own applications are never stopped. It calls no other program and
-allocates nothing in its loop: about 1 MB and 0.2 ms of CPU a second (X-30). Each stop is a line of
+allocates nothing in its loop: about 1 MB (X-30 has the CPU it takes). Each stop is a line of
 target/watch/log. The hooks start it at the start of a session and before a Bash when it is not running, and say
 the new lines of the log after a Bash (tools/hooks/claude_hook.py).
 """
@@ -31,7 +32,8 @@ import repo  # noqa: E402
 LIMIT_GB = 4.0  # a process over this is stopped (the largest of the work, 2026-11-30: rustc 0.46, heavy onsa 0.26)
 FLOOR_GB = 1.0  # while the pressure is critical, the largest process over this is stopped
 CRITICAL = 4  # kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical
-INTERVAL_MS = 1000
+INTERVAL_MS = 1000  # a round: the free memory and the pressure are read (two calls of sysctl)
+LEVEL, EVERY = 50, 10  # the processes are read each round under 50 % free (or at warn), else every 10 rounds
 SOURCE = TOOLS / "watch.c"
 SHOWN = 5  # the lines of the log `status` shows
 
@@ -98,13 +100,14 @@ def build(main, flags=()):
     return exe
 
 
-def spawn(exe, main, limit_gb=LIMIT_GB, floor_gb=FLOOR_GB, critical=CRITICAL, interval_ms=INTERVAL_MS, at=None):
+def spawn(exe, main, limit_gb=LIMIT_GB, floor_gb=FLOOR_GB, critical=CRITICAL, level=LEVEL, every=EVERY,
+          interval_ms=INTERVAL_MS, at=None):
     """Start `exe` for `main` (its roots, or `at`) in a session of its own, with no stream of this process; its
     Popen (a second one exits 0 at once)."""
     d = place(main)
     d.mkdir(parents=True, exist_ok=True)
     args = [str(exe), str(d / "lock"), str(d / "log"), str(int(limit_gb * 1024)), str(int(floor_gb * 1024)),
-            str(critical), str(interval_ms), *(at or roots(main))]  # fmt: skip
+            str(critical), str(level), str(every), str(interval_ms), *(at or roots(main))]  # fmt: skip
     return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True, close_fds=True, cwd="/")  # fmt: skip
 
@@ -165,8 +168,9 @@ def cmd_status(args):
     main = the_main(args)
     pid = running(main)
     print(f"watch: running pid {pid}" if pid else "watch: not running")
-    print(f"limits: over {LIMIT_GB:g} GB; at critical pressure the largest over {FLOOR_GB:g} GB; every "
-          f"{INTERVAL_MS} ms; roots {' '.join(roots(main))}")  # fmt: skip
+    print(f"limits: over {LIMIT_GB:g} GB; at critical pressure the largest over {FLOOR_GB:g} GB; a round of "
+          f"{INTERVAL_MS} ms, reading the processes each round under {LEVEL} % free, else every {EVERY}; "
+          f"roots {' '.join(roots(main))}")  # fmt: skip
     done = stops(main)
     print(f"log {place(main) / 'log'}: {len(done)} stop(s)")
     for line in done[-SHOWN:]:
