@@ -1,0 +1,48 @@
+// onsa.toml
+// [package]
+// name = "self_compare_flat_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "scf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§13.4"]
+//
+// # Both ways (the default and `--next`): the block is flattened, its value `n` left, and the C writes `n < n`. By hand: tick
+// # makes log = 1; `3 < 3` is false, so the result is log = 1.
+// [[test.host]]
+// name = "c: a block flattened to a self-comparison"
+// target = "host"
+// fn = "self_compare_flat_c.s1"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1 },
+// ]
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = (log * 31 + d) % 100003
+  d
+}
+
+@export
+pub fn s1() -> U32 {
+  var log: U32 = 0
+  let n: U32 = 3
+  let b = ({
+    let _ = tick(inout log, 1)
+    n
+  }) < n
+  if b { log + 1 } else { log }
+}
+
+test "s1" {
+  assert s1() == 1
+}
