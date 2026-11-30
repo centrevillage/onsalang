@@ -1,0 +1,19 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+fn mkp(a: U32) -> P {
+  P { a: a, b: a }
+}
+pub fn f(c: U32, d: U32) -> U32 {
+  var grid = [[mkp(c), mkp(d)], [mkp(d), mkp(c)]]
+  var k = 0
+  grid[1] = [mkp(1), ({
+    k = 1
+    grid[c]
+  })[{
+    k = 2
+    d
+  }]]
+  grid[0][0].a +% k
+}
