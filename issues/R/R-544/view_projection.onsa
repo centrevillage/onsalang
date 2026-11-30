@@ -1,0 +1,52 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+fn mkp(a: U32) -> P {
+  P { a: a, b: a }
+}
+pub fn f(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  let t = [arr.slice(0, 2)[c], ({
+    arr[0] = mkp(9)
+    arr[1] = mkp(8)
+    mkp(3)
+  })]
+  t[0].a
+}
+pub fn g(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  var k = 0
+  let t = [arr.slice(({
+    k = 2
+    0
+  }), 2)[c], mkp(k), ({
+    arr[0] = mkp(9)
+    arr[1] = mkp(8)
+    mkp(3)
+  })]
+  t[0].a
+}
+pub fn h(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  let t = [grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2].a, ({
+    grid[0] = [mkp(9), mkp(8)]
+    grid[1] = [mkp(7), mkp(6)]
+    3
+  })]
+  t[0] +% k -% k
+}
+test "f" {
+  assert f(0) == 20
+  assert f(1) == 30
+}
+test "g" {
+  assert g(0) == 20
+}
+test "h" {
+  assert h(0, 1) == 30
+}
