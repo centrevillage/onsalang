@@ -915,3 +915,10 @@ target = "tests/host/eval_order_gen_forsrc.onsa::c: forsrc 12.16"
 reasons = ["R-435"]
 until = "W8-03"
 note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
+
+[[pending]]
+kind = "fuzz-input"
+target = "tests/fuzz/4f175af1.onsa"
+reasons = ["R-545"]
+until = "W8-03"
+note = "check: internal|crates/onsa_driver/src/lib.rs|a diagnostic breaks the rules of diagnostics: m.onsa:#:#: E#: the edit Span { fi"
