@@ -1,11 +1,21 @@
-//! W8-03 U7a1: the normal form of the order (`normalize.rs`), R1 and R3. A
-//! function of a source is dumped lowered with the stage and without it
-//! (`LowerOptions::skip_normalize`); the numbers of the locals (`@4`) are
-//! left out of the text, so each temporary reads `__t` and each alias `__r`.
+//! W8-03 U7a1: the normal form of the order (`order/`) on forms of a
+//! source, R1 and R3. A function of a source is dumped lowered with the
+//! stage and without it (`LowerOptions::skip_normalize`); the numbers of the
+//! locals (`@4`) are left out of the text, so each temporary reads `__t` and
+//! each alias `__r`.
 
 use super::{core, failure_text, package};
 use crate::ir::*;
 use crate::{LowerOptions, dump_item, lower_with};
+
+/// [`crate::order::normalize`] on the function `t.f` of `m` again, of a
+/// Core made by hand: its body and the locals it adds.
+fn normalize_f(m: &mut Module) {
+    let i = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    let (body, locals) = crate::order::normalize(m, &m.fns[i]).unwrap_or_else(|h| panic!("{h}"));
+    m.fns[i].body = body;
+    m.fns[i].locals.extend(locals);
+}
 
 /// `text` without the numbers of the locals (`__t@4` is `__t`).
 fn plain(text: &str) -> String {
@@ -170,12 +180,16 @@ fn what_is_taken_is_named_or_copied_by_its_role() {
 }
 
 /// A place taken before a child is copied when a later sibling of the child
-/// writes it: an alias would be read after the write (V-21).
+/// writes it: an alias would be read after the write (V-21). Named before
+/// the child (its check first), it is copied before the sibling.
 #[test]
 fn what_a_later_sibling_writes_is_copied() {
     let src = "fn clobber(inout ps: [P; 2]) -> U32 {\n  ps[1] = P { a: 9, b: 9 }\n  0\n}\npub fn f(i: U32) -> U32 {\n  var k = i\n  var ps = [P { a: 1, b: 1 }, P { a: 2, b: 2 }]\n  let t = (ps[i], bump(inout k), clobber(inout ps))\n  t.0.a + t.1\n}\n";
     let (normal, _) = both(src, "f");
-    has(&normal, "  let __t: t.P = ps[i]\n  let __t: U32 = t.bump(inout k)\n  let __t: U32 = t.clobber(inout ps)\n");
+    has(
+        &normal,
+        "  alias __r: t.P = ps[i]\n  let __t: U32 = t.bump(inout k)\n  let __t: t.P = __r\n  let __t: U32 = t.clobber(inout ps)\n",
+    );
 }
 
 /// The place of an `inout` argument is used where the call is (N1): a later
@@ -206,30 +220,19 @@ pub flow f(y: U32 at sample) -> U32 at sample {
     has(&normal, "t.g2.tick(inout s.1, __value)");
 }
 
-/// A `Logic` whose right operand writes goes out whole, after the earlier
-/// operand that reads what it writes (its right operand is left, U7a3); one
-/// whose right operand does not write stays, an `if` in it too.
-#[test]
-fn a_logic_whose_right_operand_writes_goes_out_whole() {
-    let src = "pub fn f(x: U32, c: Bool) -> U32 {\n  var k = x\n  let b = (k, c && bump(inout k) > 3, c && k > 3)\n  if b.1 || b.2 { k } else { b.0 }\n}\n";
-    let (normal, _) = both(src, "f");
-    has(
-        &normal,
-        "  let __t: U32 = k\n  let __t: Bool = (c && (t.bump(inout k) > 3:U32))\n  let b: (U32, Bool, Bool) = (__t, __t, (c && (k > 3:U32)))\n",
-    );
-    let src = "pub fn f(x: U32, c: Bool) -> U32 {\n  let b = (x, c && (if c { x } else { 0 }) > 3)\n  if b.1 { b.0 } else { 0 }\n}\n";
-    let (normal, _) = both(src, "f");
-    has(&normal, "  let b: (U32, Bool) = (x, (c && (if c {");
-}
-
 /// A write to a local a child declares is not seen by its siblings: it takes
 /// none of them; a write to one declared before it is (its read is taken).
 #[test]
 fn a_write_to_a_local_declared_inside_is_not_seen_out_of_it() {
     let src = "pub fn f(xs: [U32; 3], i: U32, c: Bool) -> U32 {\n  let b = (xs[i], {\n    var a = 0\n    a = i\n    a\n  }, c && ({\n    var d = i\n    set_to(inout d, 3)\n    d > 2\n  }))\n  if b.2 { b.0 } else { b.1 }\n}\n";
     let (normal, _) = both(src, "f");
-    // `xs[i]` is taken before the `&&` whose right operand has effects (R2).
-    has(&normal, "  let a: U32 = 0:U32\n  a = i\n  let __t: U32 = xs[i]\n  let b: (U32, U32, Bool) = (__t, a, (c && {");
+    // `xs[i]` is taken before the `&&` whose right operand has effects (R2),
+    // made an `if` (R4): `d` is written in its arm.
+    has(
+        &normal,
+        "  let a: U32 = 0:U32\n  a = i\n  let __t: U32 = xs[i]\n  let __t: Bool = if c {\n    let d: U32 = i\n",
+    );
+    has(&normal, "  let b: (U32, U32, Bool) = (__t, a, __t)\n");
     let src = "pub fn f(x: U32, c: Bool) -> U32 {\n  var t = x\n  let p = (t, if c { bump(inout t) } else { 0 })\n  p.0 + p.1\n}\n";
     let (normal, _) = both(src, "f");
     has(&normal, "  let __t: U32 = t\n  let __t: U32 = if c {");
@@ -316,30 +319,37 @@ fn a_base_taken_is_named_whatever_its_type() {
 
 /// The H1 and M1 of the review of U7a2a (C1): an aggregate element at a
 /// destination before a later child taken is taken with it, first (`ps[i]`
-/// is checked before `xs[j]`); one after the last taken stays. A literal
-/// that is an argument is no destination: its aggregate element is taken
-/// as a scalar is, before the later element with effects.
+/// is checked before `xs[j]`), named, not copied; an element is a child as
+/// a scalar is (D2 of W8-03), so `ps[k]` is named before the check of
+/// `xs[k]`, and the last stays. A literal that is an argument is no
+/// destination: its aggregate element is taken as a scalar is, before the
+/// later element with effects, and the literal goes to a `let` whole.
 #[test]
 fn an_aggregate_element_at_a_destination_is_taken_before_a_later_child_taken() {
     let src = "fn peek(t: (P, U32)) -> U32 {\n  t.1\n}\npub fn f(ps: [P; 2], xs: [U32; 2], i: U32, j: U32, k: U32) -> U32 {\n  let t = (ps[i], xs[j], ps[k], xs[k])\n  let u = (ps[i], ps[j], xs[k])\n  t.1 + u.2 + peek((ps[i], xs[j]))\n}\n";
     let (normal, _) = both(src, "f");
     has(
         &normal,
-        "  alias __r: t.P = ps[i]\n  let __t: U32 = xs[j]\n  let t: (t.P, U32, t.P, U32) = (__r, __t, ps[k], xs[k])\n",
+        "  alias __r: t.P = ps[i]\n  let __t: U32 = xs[j]\n  alias __r: t.P = ps[k]\n  let t: (t.P, U32, t.P, U32) = (__r, __t, __r, xs[k])\n",
     );
-    has(&normal, "  let u: (t.P, t.P, U32) = (ps[i], ps[j], xs[k])\n");
+    has(&normal, "  alias __r: t.P = ps[i]\n  alias __r: t.P = ps[j]\n  let u: (t.P, t.P, U32) = (__r, __r, xs[k])\n");
     has(&normal, "  alias __r: t.P = ps[i]\n  let __t: (t.P, U32) = (__r, xs[j])\n");
+    assert!(!normal.contains("let __t: t.P"), "{normal}");
 }
 
-/// The right operand of a `Logic`, not walked (U7a3), is counted: an earlier
-/// sibling with effects is taken before a `&&` whose right operand has them.
+/// The right operand of a `Logic` is counted: an earlier sibling with
+/// effects is taken before a `&&` whose right operand has them (an `if` once
+/// it puts statements out, R4).
 #[test]
 fn the_effects_of_the_right_operand_of_a_logic_are_counted() {
     let src = "pub fn f(xs: [U32; 4], i: U32, c: Bool) -> Bool {\n  let b = (xs[i], c && xs[i + 1] > 2)\n  b.1\n}\n";
     let (normal, _) = both(src, "f");
-    has(&normal, "  let __t: U32 = xs[i]\n  let b: (U32, Bool) = (__t, (c && (xs[(i + 1:U32)] > 2:U32)))\n");
-    // Its left operand before it, and the `&&` (walked, or not) before a
-    // later sibling.
+    has(
+        &normal,
+        "  let __t: U32 = xs[i]\n  let __t: Bool = if c {\n    let __t: U32 = (i + 1:U32)\n    (xs[__t] > 2:U32)\n",
+    );
+    has(&normal, "  let b: (U32, Bool) = (__t, __t)\n");
+    // Its left operand before it, and the `&&` before a later sibling.
     let src = "pub fn f(xs: [U32; 4], i: U32, j: U32, c: Bool) -> Bool {\n  let a = xs[i] > 2 && xs[j] > 3\n  let b = (c && xs[i] > 2, xs[j])\n  let d = (xs[i] > 2 && xs[j] > 3, xs[0 + i])\n  a && b.0 && d.0\n}\n";
     let (normal, _) = both(src, "f");
     has(&normal, "  let __t: Bool = (xs[i] > 2:U32)\n  let a: Bool = (__t && (xs[j] > 3:U32))\n");
@@ -360,44 +370,6 @@ fn the_indices_of_the_place_of_an_alias_are_walked() {
     has(&normal, "  let __t: U32 = t.bump(inout i)\n  alias inout __planar: [[U8; 2]; 2] = ws[known (__t % 2:U32)]\n");
 }
 
-/// Not yet normalized (U7a3): of two effects or more, the inside of the
-/// right operand of `&&` and the condition of a `while` keep their forms.
-#[test]
-fn the_positions_left_for_later_keep_two_effects() {
-    let src = "pub fn f(xs: [U32; 30], i: U32, j: U32, c: Bool) -> U32 {
-  var ys: [U32; 30] = [0; 30]
-  var k = i
-  let a = c && xs[i] + xs[j] > 3
-  while xs[k] + xs[j] < 20 {
-    k = k + 1
-  }
-  if a { k } else { ys[1] }
-}
-";
-    let (normal, before) = both(src, "f");
-    assert_eq!(normal, before);
-    has(&normal, "  while ((xs[k] + xs[j]) < 20:U32) {\n");
-}
-
-/// Not yet normalized (U7a3): the right operand of `&&` and the condition of
-/// a `while` keep their forms.
-#[test]
-fn the_positions_left_for_later_are_kept() {
-    let src = "pub fn f(x: U32, c: Bool) -> U32 {
-  var k = x
-  var xs: [U32; 30] = [0; 30]
-  let a = c && bump(inout k) > 3
-  assert a || !a
-  while bump(inout k) < 20 {
-  }
-  k + xs[0]
-}
-";
-    let (normal, before) = both(src, "f");
-    assert_eq!(normal, before);
-    has(&normal, "  let a: Bool = (c && (t.bump(inout k) > 3:U32))\n");
-}
-
 /// A block of `()` as a statement leaves its statements, and no `()` (the
 /// lowering of the source flattens one itself, so the block is put in).
 #[test]
@@ -410,7 +382,7 @@ fn a_block_statement_leaves_no_unit() {
     let span = assign.span;
     let block = Expr::new(Types::UNIT, span, ExprKind::Block(Block { stmts: vec![assign], value: None }));
     body.stmts.insert(1, Stmt { span, kind: StmtKind::Expr(block) });
-    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
+    normalize_f(&mut m);
     has(&plain(&dump_item(&m, "t.f")), "  let k: U32 = x\n  k = (k + 1:U32)\n  k\n}");
 }
 
@@ -434,7 +406,7 @@ fn what_follows_a_block_that_leaves_is_dropped_up_to_the_arm() {
     let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(x)) }], value: None };
     let inner = Expr::new(ty, span, ExprKind::Block(leave));
     **rhs = Expr::new(ty, span, ExprKind::Block(Block { stmts: vec![], value: Some(Box::new(inner)) }));
-    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
+    normalize_f(&mut m);
     let text = plain(&dump_item(&m, "t.f"));
     has(&text, "  if c {\n    return x\n  }\n  k\n}");
     assert!(!text.contains("let y") && !text.contains("k = y"), "{text}");
@@ -460,7 +432,7 @@ fn an_if_whose_condition_leaves_is_not_held() {
     let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(x)) }], value: None };
     **cond = Expr::new(ty, span, ExprKind::Block(leave));
     **rhs = iff;
-    crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
+    normalize_f(&mut m);
     let text = plain(&dump_item(&m, "t.f"));
     has(&text, "{\n  return x\n}");
 }
@@ -720,7 +692,7 @@ fn the_indices_of_a_prefix_named_are_not_read_again() {
     assert_eq!(normal.matches("alias").count(), 1, "{normal}");
 }
 
-/// S-1264's P1 with an index that acts ([`Norm::acts`], the H1 of the
+/// S-1264's P1 with an index that acts (the H1 of the
 /// review of U7a2b): the value whose effects remain is taken before an index
 /// with an effect and no check (§3.5: `log(inout l, 2)` first, 221 at the
 /// end), of another place too, and before an index that writes by an
@@ -803,7 +775,7 @@ fn a_place_whose_index_leaves_names_nothing_after_it() {
         };
         let body = f.body.as_mut().expect("a body");
         body.stmts[1] = Stmt { span, kind: StmtKind::Assign(p, value) };
-        crate::normalize::normalize(Parts { tys: &m.tys, types: &m.types }, &Default::default(), f);
+        normalize_f(&mut m);
         let text = plain(&dump_item(&m, "t.f"));
         has(&text, "  return x\n}");
         assert!(!text.contains("alias") && !text.contains("g[x]"), "{text}");

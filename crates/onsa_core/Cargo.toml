@@ -5,10 +5,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[features]
-# The new normalization of the order on by default (W8-03 C3): a build of its own for `tools/compare.py`.
-next_normalize = []
-
 [dependencies]
 onsa_workspace_hack.workspace = true
 onsa_diag.workspace = true

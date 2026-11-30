@@ -1,6 +1,5 @@
-//! The new normalization of the order (W8-03 C3), behind the hidden mark
-//! `LowerOptions::next_normalize`: [`normalize`] is its entry, and its
-//! output is verified in the normal form (`Form::Normal`).
+//! The normalization of the order (W8-03 C3): [`normalize`] is its entry,
+//! and its output is verified in the normal form (`Form::Normal`).
 //!
 //! One walk of each function, recursive on its structure. Each child is
 //! walked, and two summaries of it decide whether an earlier child of its

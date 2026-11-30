@@ -964,7 +964,7 @@ def cmd_sweep(a):
                 (host / f"eval_order_gen_{pos}_{seed}.onsa").write_text(build(pos, seed, a.count // 3, True, f"eval_order_gen_{pos}_{seed}"))
                 paths.append(f"host/eval_order_gen_{pos}_{seed}.onsa")
     cmd = [sys.executable, "-B", str(ROOT / "tools/run_cases.py"), "--tree", str(work / "tree"), "--bin", a.bin, "--work", str(work / "run")]
-    r = subprocess.run(cmd + (["--hosts"] if a.hosts else []) + (["--next"] if a.next else []) + paths, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run(cmd + (["--hosts"] if a.hosts else []) + paths, capture_output=True, text=True, timeout=1800)
     lines = (r.stdout + r.stderr).split("\n")
     shown = [x[:220] for x in lines if x and not x.startswith("ok ")]
     print("\n".join(shown[: a.show]))
@@ -987,7 +987,6 @@ def _sweep_args(p):
     p.add_argument("--count", type=int, default=28)
     p.add_argument("--pos", nargs="*", choices=POSITIONS)
     p.add_argument("--hosts", action="store_true", help="the cases of C too (a third of the count)")
-    p.add_argument("--next", action="store_true", help="run on the new normalization (`run_cases.py --next`)")
     p.add_argument("--show", type=int, default=40, help="the lines of the runner that are shown")
 
 

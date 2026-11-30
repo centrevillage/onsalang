@@ -351,6 +351,9 @@ pub struct Module {
     /// parameter: made before the normalization, which reads it as V-21 does
     /// (R-538, V-29).
     pub writes: crate::writes::Writes,
+    /// The form the module is in, in which a stage verifies it
+    /// (`verify::with_item`): made `Normal` by the normalization.
+    pub form: crate::verify::Form,
 }
 
 /// Why an aggregate is copied (§12.7).

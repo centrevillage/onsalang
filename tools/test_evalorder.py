@@ -6,9 +6,7 @@ Alone: python3 -B tools/test_evalorder.py
 """
 import re
 import sys
-import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -173,13 +171,6 @@ class Files(unittest.TestCase):
         self.assertLessEqual({"call", "bump", "ifx", "tf", "obs2", "nextp", "mt"}, kinds)
         self.assertEqual(len(eo.place_files()), 2 * len(eo.PLACED) + len(eo.EXTRA))
         self.assertTrue(all(pos in eo.POSITIONS and n > 0 for pos, _, n in eo.EXTRA))
-
-    def test_sweep_next(self):  # `sweep --next` gives `run_cases.py` the flag, without it not
-        for flag in (False, True):
-            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(eo.subprocess, "run") as run:
-                run.return_value = mock.Mock(stdout="ok a\n", stderr="", returncode=0)
-                quiet_out(eo.main, ["sweep", "--bin", "b", "--work", tmp, "--seeds", "1:2", "--count", "2", "--pos", "stmt"] + ["--next"] * flag)
-                self.assertEqual("--next" in run.call_args[0][0], flag)
 
     def test_cases_are_of_their_names(self):
         for pos in eo.POSITIONS:

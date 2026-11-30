@@ -138,21 +138,8 @@ pub struct BuildOutput {
 /// file system (R-80 (5), R-89 (3)): the one entry the tests and `onsa_web`
 /// share with `onsa build`.
 pub fn build_analyzed(loaded: &Loaded, analyzed: &Analyzed, target: &str) -> Result<BuildOutput, BuildError> {
-    build_analyzed_with(loaded, analyzed, target, &LowerOptions::default())
-}
-
-/// [`build_analyzed`], lowering with the hidden options of `base` (the
-/// target sets the pointer width): of the nets of the normalization
-/// (W8-03 C3, `LowerOptions::next_normalize`). No command calls it.
-#[doc(hidden)]
-pub fn build_analyzed_with(
-    loaded: &Loaded,
-    analyzed: &Analyzed,
-    target: &str,
-    base: &LowerOptions,
-) -> Result<BuildOutput, BuildError> {
     let resolved = resolve_target(loaded, target)?;
-    guarded(loaded, analyzed, &resolved, base)
+    guarded(loaded, analyzed, &resolved)
 }
 
 /// The stages of a build after the analysis: the export checks, lowering
@@ -162,27 +149,17 @@ pub fn build_resolved(
     analyzed: &Analyzed,
     resolved: &ResolvedTarget,
 ) -> Result<BuildOutput, BuildError> {
-    guarded(loaded, analyzed, resolved, &LowerOptions::default())
+    guarded(loaded, analyzed, resolved)
 }
 
 /// [`build_stages`] in the guard of the internal errors.
-fn guarded(
-    loaded: &Loaded,
-    analyzed: &Analyzed,
-    resolved: &ResolvedTarget,
-    base: &LowerOptions,
-) -> Result<BuildOutput, BuildError> {
+fn guarded(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget) -> Result<BuildOutput, BuildError> {
     let internal =
         |error: InternalError| BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(error) };
-    guard(|| build_stages(loaded, analyzed, resolved, base)).map_err(internal)?
+    guard(|| build_stages(loaded, analyzed, resolved)).map_err(internal)?
 }
 
-fn build_stages(
-    loaded: &Loaded,
-    analyzed: &Analyzed,
-    resolved: &ResolvedTarget,
-    base: &LowerOptions,
-) -> Result<BuildOutput, BuildError> {
+fn build_stages(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget) -> Result<BuildOutput, BuildError> {
     // Lowering and the build report every diagnostic, each once (S-67): the
     // build's own go through `LowerError::reported`, as lowering's do.
     let diagnostics = |e: LowerError| match e {
@@ -231,7 +208,7 @@ fn build_stages(
 
     // Lower and emit.
     // `bulk_threshold` is not a key of §15.3: `memory.bulk` replaces it (W9-06).
-    let lower_opts = LowerOptions { ptr_size: settings.platform.ptr_size, ..base.clone() };
+    let lower_opts = LowerOptions { ptr_size: settings.platform.ptr_size, ..Default::default() };
     let module = crate::lower_core_with(analyzed, &lower_opts).map_err(diagnostics)?;
     // The exports are the entries of the build (spec §15.2, S-242): the
     // evaluation of the `const`s and the C unit start from them.

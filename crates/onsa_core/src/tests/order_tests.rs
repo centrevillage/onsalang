@@ -1,7 +1,6 @@
-//! W8-03 C3a1a and C3a1b: the new normalization (`order/`), its rule and
-//! how it takes an earlier child. A function `t.f` of a source after
-//! [`HEAD`] is lowered with it (`LowerOptions::next_normalize`): written,
-//! its Core verified in the normal form by the lowering. The terms
+//! W8-03 C3a1a and C3a1b: the normalization (`order/`), its rule and how it
+//! takes an earlier child. A function `t.f` of a source after [`HEAD`] is
+//! lowered: written, its Core verified in the normal form by the lowering. The terms
 //! that no source reaches (the closure, (w), a value a panic shows) are
 //! tried on the rule itself, of summaries made by hand.
 
@@ -56,7 +55,7 @@ fn zs(inout s: Span[U32], v: U32) -> U32 {
 /// `__t`).
 fn next(body: &str) -> String {
     let src = format!("{HEAD}{body}");
-    let m = core_opts(&src, LowerOptions { next_normalize: true, ..Default::default() });
+    let m = core_opts(&src, LowerOptions::default());
     plain(&dump_item(&m, "t.f"))
 }
 
@@ -941,7 +940,7 @@ fn a_jump_in_a_head_in_a_head_is_a_flag_of_the_outer_one() {
             "    while ({\n      while ({\n        if c {\n          break\n        }\n        false\n      }) {}\n      false\n    }) {}"
         ))
     );
-    let m = core_opts(&src, LowerOptions { next_normalize: true, ..Default::default() });
+    let m = core_opts(&src, LowerOptions::default());
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
     assert_eq!(g.locals.iter().filter(|l| l.name == "__break").count(), 2, "{:?}", g.locals);
 }
@@ -959,7 +958,7 @@ fn the_jumps_of_one_head_share_its_flags() {
         "{HEAD}{}",
         f(&format!("  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {{\n    n = n + 1\n{head}\n  }}\n  k"))
     );
-    let m = core_opts(&src, LowerOptions { next_normalize: true, ..Default::default() });
+    let m = core_opts(&src, LowerOptions::default());
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
     let flags = g.locals.iter().filter(|l| l.name == "__break" || l.name == "__continue").count();
     assert_eq!(flags, 2, "{:?}", g.locals);
@@ -1024,7 +1023,7 @@ fn an_internal_error_of_the_walk_stops_the_lowering() {
     let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
     no_place(&mut m.fns[g]);
-    let opts = LowerOptions { next_normalize: true, ..Default::default() };
+    let opts = LowerOptions::default();
     match crate::lower::finish(m, &opts).err() {
         Some(crate::LowerFailure::Order { message, .. }) => {
             assert_eq!(message, "the normal form of the order: an `inout` of no place nor view taken")

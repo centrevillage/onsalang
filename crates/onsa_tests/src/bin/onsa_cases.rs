@@ -4,9 +4,8 @@
 //!
 //! ```text
 //! onsa_cases [ROOT]          the cases under tests/ and their settings (tools/spec_sections.py)
-//! onsa_cases --run [--hosts] [--next] [ROOT]  run every case; the markers each compared (tools/diag_codes.py,
-//!                            K-13); with `--hosts`, the host sequences too (tools/run_cases.py); with
-//!                            `--next`, through the new normalization, no golden compared (W8-03 C3)
+//! onsa_cases --run [--hosts] [ROOT]  run every case; the markers each compared (tools/diag_codes.py, K-13);
+//!                            with `--hosts`, the host sequences too (tools/run_cases.py)
 //! onsa_cases --c ITEM [ROOT] a gate item of the C checks (Q-07, W1-06; `onsa_tests::ccheck`)
 //! onsa_cases --c-items       the names of those items (the cross-check item, tools/crosscheck.py, matches them with the gate's)
 //! onsa_cases --vectors IMPL [ROOT]  the test vectors against `interp` or `c` (gate items vectors-interp,
@@ -27,8 +26,8 @@
 //! onsa_cases --fix-loop-gate [ROOT]  the gate item fix-loop (`onsa_tests::fix_loop::gate`)
 //! onsa_cases --fmt FILE      what `onsa fmt FILE` would write, on the standard output; the file is
 //!                            not written (tools/fmt_props.py, X-1 U12)
-//! onsa_cases --phases [--lower [--next]] [--rounds N] PATH...  the time of each phase of the
-//!                            compiler on each input (X-20, `onsa_tests::phases`)
+//! onsa_cases --phases [--lower] [--rounds N] PATH...  the time of each phase of the compiler on
+//!                            each input (X-20, `onsa_tests::phases`)
 //! onsa_cases --serve         the commands of the gate's tools on the texts of the standard input,
 //!                            one request after another (tools/batch.py; `onsa_tests::serve`)
 //! onsa_cases --test-items [ROOT]  where the test modules of crates/*/src are, as the scan of the
@@ -159,7 +158,7 @@ mod scan;
 /// the least and the most arguments after it, and the words of the usage after it.
 const FORMS: &[(&str, usize, usize, &str)] = &[
     ("", 0, 1, "[ROOT]"),
-    ("--run", 0, 3, "[--hosts] [--next] [ROOT]"),
+    ("--run", 0, 2, "[--hosts] [ROOT]"),
     ("--c", 1, 2, "ITEM [ROOT]"),
     ("--vectors", 1, 2, "interp|c [ROOT]"),
     ("--c-items", 0, 0, ""),
@@ -174,7 +173,7 @@ const FORMS: &[(&str, usize, usize, &str)] = &[
     ("--fix-loop", 1, MANY, "[--json] [--branches] [--pick first|last] [--steps N] [--states N] [--diverge N] FILE..."),
     ("--fix-loop-gate", 0, 1, "[ROOT]"),
     ("--fmt", 1, 1, "FILE"),
-    ("--phases", 1, MANY, "[--lower [--next]] [--rounds N] PATH..."),
+    ("--phases", 1, MANY, "[--lower] [--rounds N] PATH..."),
     ("--serve", 0, 0, ""),
     ("--test-items", 0, 1, "[ROOT]"),
 ];
@@ -208,17 +207,13 @@ fn main() -> ExitCode {
         "--run" => {
             let hosts = rest.first().is_some_and(|a| a == "--hosts");
             let rest = &rest[usize::from(hosts)..];
-            let next = rest.first().is_some_and(|a| a == "--next");
-            let rest = &rest[usize::from(next)..];
             if rest.len() > 1 || rest.first().is_some_and(|a| a.starts_with("--")) {
-                return usage("--run takes `--hosts`, `--next` and then the root");
+                return usage("--run takes `--hosts` and then the root");
             }
             let root = rest.first().map(PathBuf::from).unwrap_or_else(onsa_tests::case::repo_root);
             let (cases, errors) = onsa_tests::case::collect(&root);
             let steps = if hosts { onsa_tests::run::HostSteps::Run } else { onsa_tests::run::HostSteps::Skip };
-            let stages = if next { onsa_tests::run::Stages::NEXT } else { onsa_tests::run::Stages::DRIVER };
-            let off = |_: &_| onsa_tests::golden::Update::Off;
-            let runs = onsa_tests::run::run_each_with(&stages, &root, &cases, off, steps);
+            let runs = onsa_tests::run::run_each(&root, &cases, |_| onsa_tests::golden::Update::Off, steps);
             print(&onsa_tests::run::runs_json(&runs, &errors));
             ExitCode::SUCCESS
         }
@@ -415,12 +410,11 @@ fn fix_loop_args(args: &[String]) -> Result<(onsa_tests::fix_loop::Options, bool
 }
 
 fn phases(args: &[String]) -> ExitCode {
-    let (mut lower, mut next, mut rounds, mut paths) = (false, false, 3, Vec::new());
+    let (mut lower, mut rounds, mut paths) = (false, 3, Vec::new());
     let mut args = args.iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--lower" => lower = true,
-            "--next" => next = true,
             "--rounds" => match args.next().and_then(|n| n.parse().ok()) {
                 Some(n) => rounds = n,
                 None => return usage("--rounds needs a number"),
@@ -434,7 +428,7 @@ fn phases(args: &[String]) -> ExitCode {
     }
     for p in paths {
         let measured = onsa_driver::read_input(Some(std::path::Path::new(p)))
-            .and_then(|input| onsa_tests::phases::measure(&input, (lower, next), rounds));
+            .and_then(|input| onsa_tests::phases::measure(&input, lower, rounds));
         match measured {
             Ok((outcome, times)) => println!("{}", onsa_tests::phases::json(p, outcome, &times)),
             Err(e) => println!("{}", serde_json::json!({"path": p, "error": e})),

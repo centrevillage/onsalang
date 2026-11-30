@@ -16,7 +16,7 @@
 // [test]
 // spec = ["§13.4"]
 //
-// # The forms of an assignment whose value is a form (`if`, `match`, a block, `||`/`&&` that the new normalization
+// # The forms of an assignment whose value is a form (`if`, `match`, a block, `||`/`&&` that the normalization
 // # makes an `if`) and an arm or a block whose value is the place assigned (R-539): of a local, of fields, nested, of
 // # an element (written: its index is checked), of a whole aggregate, of the local returned (NRVO) and of an `inout`
 // # parameter. The C has no `x = x;` (§13.4: no warning), and the values are worked out by hand from §3.5.

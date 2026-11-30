@@ -93,9 +93,8 @@ fn the_verify_failure_of_lowering_is_reported_at_its_stage() {
     }
 }
 
-/// An internal error of the new normalization of the order (W8-03 C3b2)
-/// is one of its own origin, which the nets tell apart
-/// (`onsa_tests::normalized`), and an internal error (exit 101).
+/// An internal error of the normalization of the order (W8-03 C3b2) is
+/// one of its own origin, and an internal error (exit 101).
 #[test]
 fn the_internal_error_of_the_order_has_its_origin() {
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
@@ -239,7 +238,6 @@ const FAILING: Stages = Stages {
         })
     },
     interface: |_| Err(injected("interface").into()),
-    golden: true,
 };
 
 /// A case that reaches every stage: a target (the build), `mode = "test"`
@@ -497,6 +495,53 @@ fn values_of_blocks_nested_at_the_source_limit_lower() {
     lowers_at_the_source_limit(format!("pub fn f() -> I32 {{\n  {body}\n}}\n"));
 }
 
+// The forms the normalization makes deeper (W8-03 C4): a right operand of a
+// `Logic` that puts statements out is an `if` (R4), and a head of a `while`
+// that does a `while true` with its statements in it.
+
+const BUMP: &str = "fn bump(inout k: U32) -> Bool {\n  k = k + 1\n  k > 3\n}\n";
+
+#[test]
+fn logics_whose_right_operands_write_nested_at_the_source_limit_lower() {
+    let body = nested(126, "(c && c)", |e, _| format!("c && (bump(inout k) && {e})"));
+    lowers_at_the_source_limit(format!("{BUMP}pub fn f(c: Bool, x: U32) -> Bool {{\n  var k = x\n  {body}\n}}\n"));
+}
+
+#[test]
+fn heads_of_whiles_in_heads_that_put_statements_out_at_the_source_limit_lower() {
+    let head = nested(84, "(bump(inout k))", |e, _| format!("({{\n  while {e} {{}}\n  bump(inout k)\n}})"));
+    lowers_at_the_source_limit(format!(
+        "{BUMP}pub fn f(x: U32) -> U32 {{\n  var k = x\n  while {head} {{}}\n  k\n}}\n"
+    ));
+}
+
+/// W8-03 C4a: the lowering marks its Core as in the normal form of the order
+/// (`Module::form`), not when the normalization is left out, and a stage
+/// verifies a Core in its form: two calls in one tree (V-10) do not go
+/// through the stage of the constants as normal, and go through as lowered.
+#[test]
+fn a_stage_verifies_the_core_in_its_form() {
+    const CALLS: &str = "fn g(x: I32) -> I32 {\n  x + 1\n}\n\npub fn f(x: I32) -> I32 {\n  g(x)\n}\n";
+    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", CALLS)).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let skip = onsa_core::LowerOptions { skip_normalize: true, ..Default::default() };
+    let lowered =
+        onsa_driver::lower_core_with(&analyzed, &skip).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    assert_eq!(lowered.form, onsa_core::verify::Form::Lowered);
+    let mut m = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    assert_eq!(m.form, onsa_core::verify::Form::Normal);
+    let f = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    let call = m.fns[f].body.as_ref().and_then(|b| b.value.as_deref()).expect("`g(x)`").clone();
+    let mut outer = call.clone();
+    let ExprKind::Call { args, .. } = &mut outer.kind else { panic!("not a call: {call:?}") };
+    args[0].expr = call;
+    set_body(&mut m, Vec::new(), outer);
+    let e = onsa_driver::verify_core(&m, CoreStage::Consts).expect_err("`g(g(x))` in the normal form");
+    assert_eq!(e.error.rule, Rule::V10, "{}", e.error.message);
+    m.form = onsa_core::verify::Form::Lowered;
+    onsa_driver::verify_core(&m, CoreStage::Consts).expect("`g(g(x))` as lowered");
+}
+
 /// A Core at the limit, of the form that takes the most stack a node
 /// (nested calls that take and return a struct by value, in the C backend;
 /// `CORE_DEPTH_LIMIT`), goes through every stage after lowering on the
@@ -522,6 +567,8 @@ fn a_core_at_the_limit_goes_through_every_stage() {
         // The body, the calls and `s`.
         let calls = (0..onsa_core::CORE_DEPTH_LIMIT - 2).fold(args[0].expr.clone(), |e, _| with_arg(e));
         set_body(&mut m, Vec::new(), calls);
+        // Made by hand, not in the normal form of the order: verified as lowered.
+        m.form = onsa_core::verify::Form::Lowered;
         // The copies of the new body (V-20).
         m.moves = onsa_core::lower::moves::collect(&m);
         onsa_driver::verify_core(&m, CoreStage::Lower).expect("a Core at the limit");

@@ -869,76 +869,6 @@ note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 
 [[pending]]
 kind = "test-case"
-target = "tests/host/eval_order_gen_cond.onsa::c: cond 4.6"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_logic.onsa::c: logic 2.3"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_logic.onsa::c: logic 2.4"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_logic.onsa::c: logic 2.12"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_logic.onsa::c: logic 2.15"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_logic_right_operand.onsa::c: the place of an inout argument in a right operand is fixed before the argument after it"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_logic_right_operand.onsa::c: a borrowed element in a right operand is read before the argument after it"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_while.onsa::c: while 18.2"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_while.onsa::c: while 18.4"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_while.onsa::c: while 18.7"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/semantics/eval_order_gen_forsrc.onsa::forsrc 12.12"
 reasons = ["R-435"]
 until = "W8-03"
@@ -985,31 +915,3 @@ target = "tests/host/eval_order_gen_forsrc.onsa::c: forsrc 12.16"
 reasons = ["R-435"]
 until = "W8-03"
 note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_while_head_index.onsa::c: the place of an inout argument in the condition of a while is fixed before the argument after it"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_while_head_index.onsa::c: a borrowed element in the right operand of the condition of a while is read before the argument after it"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_while_head_index.onsa::c: the place of an inout argument in the right operand of the condition of a while"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_while_head_index.onsa::c: an inout place on the left of a && and a borrowed element in its right operand"
-reasons = ["R-93", "S-75"]
-until = "W8-03"
-note = "C は `Logic` の右辺と `while`・`if` の条件の中の評価順を §3.5 のとおりに出さない（正規化が条件の内側を受け持たない。W8-03 の C3 で直る見込み）"

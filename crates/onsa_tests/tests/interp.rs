@@ -292,8 +292,8 @@ fn interp_api_calls_functions_directly() {
 fn compare_normalized(path: &str, src: &str) -> usize {
     let name = path.rsplit('/').next().expect("a file name");
     let input = onsa_driver::PackageInput::single_file(name, src);
-    match onsa_diag::stack::run(|| onsa_tests::normalized::compare(path, input, false)) {
-        Ok(Compared::Ran(n, _)) => n,
+    match onsa_diag::stack::run(|| onsa_tests::normalized::compare(path, input)) {
+        Ok(Compared::Ran(n)) => n,
         Ok(found) => panic!("{path}: {found:?}"),
         Err(e) => panic!("{e}"),
     }
@@ -313,10 +313,9 @@ fn compare_cases(
     let (mut compared, mut tests, mut checked, mut failures) = (0, 0, 0, Vec::new());
     for c in cases.iter().filter(|c| pick(c)) {
         let input = c.setup.as_ref().expect("read").input.clone();
-        match onsa_diag::stack::run(|| onsa_tests::normalized::compare(&c.path, input, false)) {
-            Ok(Compared::Ran(n, _)) => (compared, tests) = (compared + 1, tests + n),
+        match onsa_diag::stack::run(|| onsa_tests::normalized::compare(&c.path, input)) {
+            Ok(Compared::Ran(n)) => (compared, tests) = (compared + 1, tests + n),
             Ok(Compared::Checked) => checked += 1,
-            Ok(found) => failures.push(format!("{}: {found:?}", c.path)),
             Err(e) => failures.push(e),
         }
     }
@@ -347,55 +346,6 @@ fn the_normalization_keeps_the_records_of_the_tests() {
 fn heavy_the_normalization_keeps_the_records_of_every_case() {
     let (compared, tests, checked) = compare_cases(&cases(), |_| true);
     eprintln!("compared {compared} cases, {tests} tests; {checked} cases report a diagnostic at the check");
-}
-
-/// The cases `pick` selects of `cases` through the new normalization
-/// (W8-03 C3a1a): no Core of it is broken in the normal form, and each
-/// case runs its tests to the records of the Core not normalized. Counted
-/// by function, once by name, of the std or of the cases: those written,
-/// and how many of them break the normal form in the Core lowered without
-/// the stage (what the forms, the blocks flattened and R1 mended). The
-/// cases compared.
-fn compare_next(cases: &[onsa_tests::case::Case], pick: impl Fn(&onsa_tests::case::Case) -> bool) -> usize {
-    let (mut compared, mut fns, mut failures) = (0, std::collections::BTreeMap::new(), Vec::new());
-    for c in cases.iter().filter(|c| pick(c)) {
-        let input = c.setup.as_ref().expect("read").input.clone();
-        match onsa_diag::stack::run(|| onsa_tests::normalized::compare(&c.path, input, true)) {
-            Ok(Compared::Ran(_, found)) => {
-                compared += 1;
-                found.into_iter().for_each(|f| _ = fns.entry(f.name.clone()).or_insert(f));
-            }
-            Ok(Compared::Checked) => {}
-            Ok(found) => failures.push(format!("{}: {found:?}", c.path)),
-            Err(e) => failures.push(e),
-        }
-    }
-    assert!(failures.is_empty(), "{} cases differ:\n{}", failures.len(), failures.join("\n"));
-    assert!(compared > 0, "no case compared");
-    let mut by = std::collections::BTreeMap::new();
-    for f in fns.values() {
-        let n: &mut (usize, usize) = by.entry(if f.std { "std" } else { "cases" }).or_default();
-        *n = (n.0 + 1, n.1 + usize::from(f.raw));
-    }
-    eprintln!(
-        "compared {compared} cases; (functions written, of them broken lowered without the stage) by place: {by:#?}"
-    );
-    assert!(!by.is_empty(), "no function written");
-    compared
-}
-
-/// The nets above through the new normalization (W8-03 C3, [`compare_next`]):
-/// the cases of [`onsa_tests::normalized::sampled`].
-#[test]
-fn the_next_normalization_keeps_the_records_of_the_tests() {
-    compare_next(&cases(), onsa_tests::normalized::sampled);
-}
-
-/// [`the_next_normalization_keeps_the_records_of_the_tests`] over every case of `mode = "test"`.
-#[test]
-#[ignore = "heavy: every case of `mode = \"test\"` lowered three times; the gate item `heavy` runs it"]
-fn heavy_the_next_normalization_keeps_the_records_of_every_case() {
-    compare_next(&cases(), |_| true);
 }
 
 /// A reproduction input of the review (not a case): the forms of the order

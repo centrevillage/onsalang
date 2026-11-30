@@ -54,10 +54,11 @@ impl fmt::Display for VerifyError {
 
 impl std::error::Error for VerifyError {}
 
-/// [`verify`], and on a failure the Core of its item ([`failure`]): what a
-/// stage that verifies its output reports (R-82).
+/// [`verify_form`] in the form of `m` (`Module::form`), and on a failure the
+/// Core of its item ([`failure`]): what a stage that verifies its output
+/// reports (R-82).
 pub fn with_item(m: &Module) -> Result<(), (VerifyError, String)> {
-    verify(m).map_err(|e| failure(m, e))
+    verify_form(m, m.form).map_err(|e| failure(m, e))
 }
 
 /// The failure `e` of `m` with the Core of its item (`dump_item`), but of
@@ -70,8 +71,9 @@ pub(crate) fn failure(m: &Module, e: VerifyError) -> (VerifyError, String) {
 /// The forms of Core the verifier checks: as lowered, or in the normal form
 /// of the order too (V-09, V-10, V-30 and V-13 of the literal of an
 /// assignment, W8-03; of the functions, `normal.rs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Form {
+    #[default]
     Lowered,
     Normal,
 }

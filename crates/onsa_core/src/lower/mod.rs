@@ -134,8 +134,8 @@ pub enum LowerFailure {
     /// An internal error (S-67): the command stops. `span` is the source
     /// lowering was at.
     Internal { span: Span, message: String },
-    /// An internal error of the new normalization of the order (W8-03 C3,
-    /// `order::Halt`), told apart from the others by the nets.
+    /// An internal error of the normalization of the order (W8-03 C3,
+    /// `order::Halt`), of an origin of its own.
     Order { span: Span, message: String },
     /// The verifier rejected the Core lowering made (R-82): an internal
     /// error, with the item's Core (`dump_item`) for the bug report.
@@ -229,29 +229,17 @@ pub struct LowerOptions {
     /// The instances a package may have: [`limits::INSTANCE_LIMIT`]. No key
     /// of the manifest sets it: the tests of Core count with a small one.
     pub instance_limit: u32,
-    /// Leave out the stage [`crate::normalize`]: the Core the test of the
-    /// normalization runs to compare with the normal one (W8-03). No
-    /// command sets it.
+    /// Leave out the stage [`crate::order`]: the Core the test of the
+    /// normalization runs to compare with the normal one (W8-03), verified
+    /// as lowered. No command sets it.
     #[doc(hidden)]
     pub skip_normalize: bool,
-    /// The new normalization ([`crate::order`]) in place of
-    /// [`crate::normalize`], its output verified in the normal form
-    /// (W8-03 C3); on by default with the feature `next_normalize`. No
-    /// command sets it.
-    #[doc(hidden)]
-    pub next_normalize: bool,
 }
 
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        LowerOptions {
-            bulk_threshold: None,
-            ptr_size: crate::layout::PTR_SIZE,
-            instance_limit,
-            skip_normalize: false,
-            next_normalize: cfg!(feature = "next_normalize"),
-        }
+        LowerOptions { bulk_threshold: None, ptr_size: crate::layout::PTR_SIZE, instance_limit, skip_normalize: false }
     }
 }
 
@@ -330,15 +318,11 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         crate::bounds::module(&mut module);
     }
     // The normal form of the order, before `hoisted` sees the locals it adds.
-    let next = opts.next_normalize && !opts.skip_normalize;
     if !opts.skip_normalize {
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
         for i in 0..module.fns.len() {
-            if !next {
-                let parts = crate::ir::Parts { tys: &module.tys, types: &module.types };
-                crate::normalize::normalize(parts, &module.writes, &mut module.fns[i]);
-            } else if module.fns[i].body.is_some() {
+            if module.fns[i].body.is_some() {
                 let (body, locals) = crate::order::normalize(&module, &module.fns[i])
                     .map_err(|h| LowerFailure::Order { span: h.at, message: h.to_string() })?;
                 module.fns[i].body = body;
@@ -347,21 +331,22 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         }
         // What the normalization makes of a block folds too (R-540).
         fold::fold_normal(&mut module);
+        module.form = Form::Normal;
     }
     // After the fold, which may drop a loop that never runs with its `let`s.
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(&module, &module.fns[i]);
     }
     module.moves = moves::collect(&module);
-    verified(module, if next { Form::Normal } else { Form::Lowered })
+    verified(module)
 }
 
-/// The stage verifies its own output in `form` (R-82), so no caller of
-/// [`lower`] gets a Core the verifier has not seen, in release builds too.
-/// Its own phase, not counted in the lowering's.
-pub(crate) fn verified(module: Module, form: Form) -> Result<Module, LowerFailure> {
+/// The stage verifies its own output in its form (`Module::form`, R-82), so
+/// no caller of [`lower`] gets a Core the verifier has not seen, in release
+/// builds too. Its own phase, not counted in the lowering's.
+pub(crate) fn verified(module: Module) -> Result<Module, LowerFailure> {
     let _verify = onsa_diag::timing::phase(onsa_diag::timing::Phase::Verify);
-    match crate::verify::verify_form(&module, form) {
+    match crate::verify::verify_form(&module, module.form) {
         Ok(()) => Ok(module),
         Err(e) => Err(verify_failure(&module, e)),
     }

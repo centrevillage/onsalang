@@ -16,8 +16,8 @@
 // [test]
 // spec = ["§13.4"]
 //
-// # The new normalization only (`onsa_cases --run --hosts --next`): R4 makes `b = c || ({ l = l + 1; b })` the `if` whose arm is
-// # `b`, and the C writes `b = b;`. By hand (§3.5): `h1(true)` is 1 (the right operand is not run), `h1(false)` is 10 + 0.
+// # The normalization (R4) makes `b = c || ({ l = l + 1; b })` the `if` whose arm is `b`, and the C writes
+// # `b = b;`. By hand (§3.5): `h1(true)` is 1 (the right operand is not run), `h1(false)` is 10 + 0.
 // [[test.host]]
 // name = "c: the arm of a right operand made an if is the place assigned"
 // target = "host"
