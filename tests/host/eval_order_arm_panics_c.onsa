@@ -1,0 +1,207 @@
+// onsa.toml
+// [package]
+// name = "eval_order_arm_panics_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "eoap_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§9.2", "§13.4", "§14.2"]
+//
+// # W8-03 C4t, §3.5 ("struct / 配列 / タプルのリテラルは書いた順に評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される", "変換先の言語が順序を決めていない所でも、コンパイラが
+// # 順序を固定して出力する"; S-75, R-93): the value of an `if` arm that is an array or a struct literal whose elements are a call that returns a struct (made apart from the elements by C) and
+// # elements that can panic. When two of them panic, C reports the first written one (`panic_message` and `panic_line` of the harness's panic handler: the line of the panicking expression, a panic
+// # in a callee is the line of the callee), not the one that C happens to make first. The values are derived by hand from §3.5, never from an output. The arm that is not taken evaluates nothing
+// # of it (`c = 0`).
+//
+// # `if c > 0 { [div_p(60, z), P { a: xs[i], b: 2 }, mkp(5)] }`: no panic gives (60 / z, xs[i], 5); (z = 3, i = 1): 20 * 10000 + 20 * 100 + 5. The call is written first, so it is
+// # the first panic when both fail (z = 0, i = 7: the division in `div_p`); the arm that is not taken (c = 0) evaluates nothing of it (10203).
+// [[test.host]]
+// name = "c: an array in an arm: the call that panics inside is written first, the index after it"
+// target = "host"
+// fn = "eval_order_arm_panics_c.array_call_first"
+// steps = [
+//   { call = "fn", args = { c = 1, i = 1, z = 3 }, status = 0, result = 202005 },
+//   { call = "fn", args = { c = 1, i = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 1, i = 7, z = 3 }, status = 1, panic_message = "index out of range", panic_line = 133 },
+//   { call = "fn", args = { c = 1, i = 7, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 0, i = 7, z = 0 }, status = 0, result = 10203 },
+// ]
+//
+// # `[P { a: xs[i], b: 2 }, div_p(60, z), mkp(5)]`: (z = 6, i = 2): 30 * 10000 + 10 * 100 + 5. The index is written first, so it is the first panic when both fail (i = 7, z = 0).
+// [[test.host]]
+// name = "c: an array in an arm: the index is written first, the call that panics inside after it"
+// target = "host"
+// fn = "eval_order_arm_panics_c.array_index_first"
+// steps = [
+//   { call = "fn", args = { c = 1, i = 2, z = 6 }, status = 0, result = 301005 },
+//   { call = "fn", args = { c = 1, i = 7, z = 6 }, status = 1, panic_message = "index out of range", panic_line = 148 },
+//   { call = "fn", args = { c = 1, i = 0, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 1, i = 7, z = 0 }, status = 1, panic_message = "index out of range", panic_line = 148 },
+//   { call = "fn", args = { c = 0, i = 7, z = 0 }, status = 0, result = 10203 },
+// ]
+//
+// # `Pair { l: div_p(60, z), r: mkp(xs[i]), n: 7 / w }`: no panic gives l.a = 60 / z, r.a = xs[i], n = 7 / w; (z = 5, i = 2, w = 7): 12 * 10000 + 30 * 100 + 1. The elements are taken in the order they are
+// # written: `l` (the call), then `r` (the index in the argument of a call), then `n` (the division), whichever of them fail.
+// [[test.host]]
+// name = "c: a struct literal in an arm: the first written of three elements that can panic is the one that is reported"
+// target = "host"
+// fn = "eval_order_arm_panics_c.struct_three"
+// steps = [
+//   { call = "fn", args = { c = 1, i = 2, z = 5, w = 7 }, status = 0, result = 123001 },
+//   { call = "fn", args = { c = 1, i = 7, z = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 1, i = 7, z = 5, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 165 },
+//   { call = "fn", args = { c = 1, i = 1, z = 5, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 166 },
+//   { call = "fn", args = { c = 1, i = 1, z = 0, w = 7 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 1, i = 7, z = 0, w = 7 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 0, i = 7, z = 0, w = 0 }, status = 0, result = 10203 },
+// ]
+//
+// # `if c > 1 { [9, 8, 7] } else if c > 0 { [P { a: 100 / z, b: 3 }, mkp(xs[i]), div_p(40, z)] }`: (c = 2): 90807; (c = 1, z = 5, i = 1): 20 * 10000 + 20 * 100 + 8. With z = 0 the first element
+// # panics, not `div_p` after it; with z = 5 and i = 7 the index of the second element.
+// [[test.host]]
+// name = "c: an array in the second arm of an else if: the division written first is the first panic, not the call after it"
+// target = "host"
+// fn = "eval_order_arm_panics_c.else_if_arm"
+// steps = [
+//   { call = "fn", args = { c = 2, i = 7, z = 0 }, status = 0, result = 90807 },
+//   { call = "fn", args = { c = 1, i = 1, z = 5 }, status = 0, result = 202008 },
+//   { call = "fn", args = { c = 1, i = 7, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 183 },
+//   { call = "fn", args = { c = 1, i = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 182 },
+//   { call = "fn", args = { c = 1, i = 7, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 182 },
+//   { call = "fn", args = { c = 0, i = 7, z = 0 }, status = 0, result = 10203 },
+// ]
+//
+// # `ps = if c > 0 { [div_p(60, z), P { a: xs[i], b: 2 }, mkp(ps[0].a)] } else { .. }` from `ps` = (4, 5, 6): the last element reads the old `ps[0].a` = 4 whatever the first element is.
+// # (z = 4, i = 0): 15 * 10000 + 10 * 100 + 4; (z = 1, i = 2): 60 * 10000 + 30 * 100 + 4.
+// [[test.host]]
+// name = "c: an array in an arm that is assigned: the old value of the variable is read by the last element, the first panic is reported"
+// target = "host"
+// fn = "eval_order_arm_panics_c.arm_assigned"
+// steps = [
+//   { call = "fn", args = { c = 1, i = 0, z = 4 }, status = 0, result = 151004 },
+//   { call = "fn", args = { c = 1, i = 2, z = 1 }, status = 0, result = 603004 },
+//   { call = "fn", args = { c = 1, i = 9, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 115 },
+//   { call = "fn", args = { c = 1, i = 9, z = 4 }, status = 1, panic_message = "index out of range", panic_line = 200 },
+//   { call = "fn", args = { c = 0, i = 9, z = 0 }, status = 0, result = 10203 },
+// ]
+//
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Pair {
+  l: P,
+  r: P,
+  n: U32,
+}
+
+fn mkp(d: U32) -> P {
+  P { a: d, b: d + 1 }
+}
+
+// Panics (division by zero) when `z` is 0; the line of the panic is the next line.
+fn div_p(n: U32, z: U32) -> P {
+  P { a: n / z, b: 1 }
+}
+
+fn sum3(ps: [P; 3]) -> U32 {
+  ps[0].a * 10000 + ps[1].a * 100 + ps[2].a
+}
+
+fn sum_pair(v: Pair) -> U32 {
+  v.l.a * 10000 + v.r.a * 100 + v.n
+}
+
+// An array literal as the value of an arm: a call that returns a struct and panics inside (`div_p`), an element that may panic (`xs[i]`).
+@export
+pub fn array_call_first(c: U32, i: U32, z: U32) -> U32 {
+  let xs: [U32; 3] = [10, 20, 30]
+  let ps = if c > 0 {
+    [
+      div_p(60, z),
+      P { a: xs[i], b: 2 },
+      mkp(5),
+    ]
+  } else {
+    [mkp(1), mkp(2), mkp(3)]
+  }
+  sum3(ps)
+}
+
+// The same elements with the index first.
+@export
+pub fn array_index_first(c: U32, i: U32, z: U32) -> U32 {
+  let xs: [U32; 3] = [10, 20, 30]
+  let ps = if c > 0 {
+    [
+      P { a: xs[i], b: 2 },
+      div_p(60, z),
+      mkp(5),
+    ]
+  } else {
+    [mkp(1), mkp(2), mkp(3)]
+  }
+  sum3(ps)
+}
+
+// A struct literal of three elements that can each panic: a call that panics inside, a call whose argument is an index, a division.
+@export
+pub fn struct_three(c: U32, i: U32, z: U32, w: U32) -> U32 {
+  let xs: [U32; 3] = [10, 20, 30]
+  let v = if c > 0 {
+    Pair {
+      l: div_p(60, z),
+      r: mkp(xs[i]),
+      n: 7 / w,
+    }
+  } else {
+    Pair { l: mkp(1), r: mkp(2), n: 3 }
+  }
+  sum_pair(v)
+}
+
+// The arm is the second of an `else if`, and the struct that the call returns is made apart from the elements after it.
+@export
+pub fn else_if_arm(c: U32, i: U32, z: U32) -> U32 {
+  let xs: [U32; 3] = [10, 20, 30]
+  let ps = if c > 1 {
+    [mkp(9), mkp(8), mkp(7)]
+  } else if c > 0 {
+    [
+      P { a: 100 / z, b: 3 },
+      mkp(xs[i]),
+      div_p(40, z),
+    ]
+  } else {
+    [mkp(1), mkp(2), mkp(3)]
+  }
+  sum3(ps)
+}
+
+// The arm value is assigned to a variable that is read before and after.
+@export
+pub fn arm_assigned(c: U32, i: U32, z: U32) -> U32 {
+  let xs: [U32; 3] = [10, 20, 30]
+  var ps = [mkp(4), mkp(5), mkp(6)]
+  ps = if c > 0 {
+    [
+      div_p(60, z),
+      P { a: xs[i], b: 2 },
+      mkp(ps[0].a),
+    ]
+  } else {
+    [mkp(1), mkp(2), mkp(3)]
+  }
+  sum3(ps)
+}

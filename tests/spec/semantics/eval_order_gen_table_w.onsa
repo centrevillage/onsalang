@@ -1,0 +1,741 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§7", "§12.2", "§12.7"]
+
+// `tools/evalorder.py gen` の種 14 から書き出した、期待は §3.5 から道具の oracle
+// evalorder: table_w 14 28
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  ps: [P; 3],
+  m: U32,
+}
+
+fn new_xs() -> [U32; 4] {
+  [10, 20, 30, 40]
+}
+
+fn new_g() -> [[U32; 3]; 3] {
+  [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+}
+
+fn new_h() -> [[[U32; 3]; 3]; 3] {
+  [
+    [[100, 101, 102], [103, 104, 105], [106, 107, 108]],
+    [[109, 110, 111], [112, 113, 114], [115, 116, 117]],
+    [[118, 119, 120], [121, 122, 123], [124, 125, 126]],
+  ]
+}
+
+fn new_ps() -> [P; 3] {
+  [P { a: 1, b: 2 }, P { a: 3, b: 4 }, P { a: 5, b: 6 }]
+}
+
+fn new_w(n: U32) -> W {
+  W { ps: [P { a: n + 1, b: n + 2 }, P { a: n + 3, b: n + 4 }, P { a: n + 5, b: n + 6 }], m: n + 7 }
+}
+
+fn new_ws() -> [W; 3] {
+  [new_w(10), new_w(20), new_w(30)]
+}
+
+fn zero() -> U32 {
+  0
+}
+
+fn nine() -> U32 {
+  9
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d
+}
+
+fn boom(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  panic("boom")
+}
+
+fn chk(inout log: U32, d: U32) -> Result[U32, U32] {
+  log = (log % 100000000) * 10 + d
+  if d > 5 { Err(d) } else { Ok(d) }
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn next3(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn mix(a: U32, b: U32, c: U32) -> U32 {
+  ((a % 1000) * 7 + (b % 1000)) * 7 + (c % 1000)
+}
+
+fn mkp(d: U32) -> P {
+  P { a: d, b: d + 1 }
+}
+
+fn first(q: P, d: U32) -> U32 {
+  (q.a % 1000) * 10 + (d % 1000)
+}
+
+fn rowv(r: [U32; 3], d: U32) -> U32 {
+  (r[0] % 1000) + (r[1] % 1000) * 10 + (d % 1000)
+}
+
+fn set_to(inout x: U32, v: U32) -> U32 {
+  x = v
+  v
+}
+
+fn set_pa(inout q: P, v: U32) -> U32 {
+  q.a = v
+  v
+}
+
+fn set_p(inout q: P, v: U32) -> U32 {
+  q = P { a: v, b: v + 1 }
+  v
+}
+
+fn set_wm(inout w: W, v: U32) -> U32 {
+  w.m = v
+  v
+}
+
+fn set_wp(inout w: W, v: U32) -> U32 {
+  w.ps[1].b = v
+  v
+}
+
+fn set_all(inout a: [U32; 4], v: U32) -> U32 {
+  a = [v, v, v, v]
+  v
+}
+
+fn put2(inout cs: [Span[U32]; 2], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[1].fill!(v + 1)
+  v
+}
+
+fn put3(inout cs: [Span[U32]; 3], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[2].fill!(v + 2)
+  v
+}
+
+fn fill_s(inout s: Span[U32], v: U32) -> U32 {
+  s.fill!(v)
+  v
+}
+
+fn fold(log: U32, k: U32, t: U32, xs: [U32; 4], g: [[U32; 3]; 3], h: [[[U32; 3]; 3]; 3], ps: [P; 3], ws: [W; 3], p: P) -> U32 {
+  var f: U32 = 0
+  f = (f * 131 + log) % 1000003
+  f = (f * 131 + k) % 1000003
+  f = (f * 131 + t) % 1000003
+  for i in 0 ..< 4 {
+    f = (f * 131 + xs[i]) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + g[i][j]) % 1000003
+    }
+    f = (f * 131 + ps[i].a) % 1000003
+    f = (f * 131 + ps[i].b) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + ws[i].ps[j].a) % 1000003
+      f = (f * 131 + ws[i].ps[j].b) % 1000003
+    }
+    f = (f * 131 + ws[i].m) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      for l in 0 ..< 3 {
+        f = (f * 131 + h[i][j][l]) % 1000003
+      }
+    }
+  }
+  f = (f * 131 + p.a) % 1000003
+  f = (f * 131 + p.b) % 1000003
+  f
+}
+
+fn bump(inout x: U32) {
+  x = x + 1
+}
+
+fn put_a(inout q: P, v: U32) {
+  q.a = v
+}
+
+test "table_w 14.0" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = set_to(inout ps[0].b, next(inout k)) + ps[next3(inout k)].a + ps[0].a
+  t = u
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 484953
+}
+
+test "table_w 14.1" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = set_to(inout ps[2].a, put2(inout [xs, h[k % 3][{
+    p.b = 3
+    k % 3
+  }]], next(inout k))) + ps[{
+    ws[{
+      p.b = g[k % 3][k % 3]
+      1
+    }].m = {
+      bump(inout g[2][k % 3])
+      xs[k % 3] = tick(inout log, 6)
+      set_wp(inout ws[k % 3], next(inout k))
+    }
+    next3(inout k)
+  }].b + ps[k % 3].b
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 374815
+}
+
+fn c2_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  t = p.b + p.a + set_to(inout p.b, 4 + tick(inout log, 5))
+  Ok(0)
+}
+
+test "table_w 14.2" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c2_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 92637
+}
+
+test "table_w 14.3" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = set_to(inout p.a, k) + p.a + p.b
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 905604
+}
+
+fn c4() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = set_to(inout ps[k % 3].a, next(inout k)) + ps[2].a + ps[2].a
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.4" {
+  assert c4() == 666287
+}
+
+fn c5() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = set_to(inout p.a, {
+    ws[2].ps[2].a = next(inout k)
+    first(ps[next(inout k) % 3], g[next3(inout k)][1])
+  }) + p.b + p.a
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.5" {
+  assert c5() == 56563
+}
+
+fn c6() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = set_to(inout p.a, next(inout k)) + p.b + p.a
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.6" {
+  assert c6() == 174755
+}
+
+fn c7_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = ws[{
+    bump(inout xs[{
+      ps[next3(inout k)].b = 12 / nine()
+      next3(inout k)
+    }])
+    ps[k % 3].b = g[0][0] + tick(inout log, 4)
+    next3(inout k)
+  }].ps[k % 3].b + set_wp(inout ws[k % 3], {
+    ps[1].a = ps[1].b
+    3
+  }) + ws[{
+    bump(inout h[k % 3][next3(inout k)][k % 3])
+    1
+  }].ps[1].a
+  t = u
+  Ok(0)
+}
+
+test "table_w 14.7" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c7_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 403611
+}
+
+fn c8_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = p.b + set_p(inout p, next(inout k)) + p.a
+  t = u
+  Ok(0)
+}
+
+test "table_w 14.8" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c8_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 174749
+}
+
+fn c9() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = p.b + set_p(inout p, if h[k % 3][next3(inout k)][k % 3] > 23 { ws[7 / zero()].ps[k % 3].b } else {
+    xs[next3(inout k)] = ws[7 / zero()].ps[boom(inout log, 8)].b
+    ps[2].b
+  }) + p.a
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.9" {
+  let _ = c9() //~ PANIC "table_w 14.9"
+}
+
+test "table_w 14.10" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = set_pa(inout p, 4 + tick(inout log, 1)) + p.b + p.a
+  t = u
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 480544
+}
+
+test "table_w 14.11" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = set_to(inout ps[k % 3].b, next(inout k)) + ps[1].a + ps[2].a
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 178908
+}
+
+fn c12() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = p.a + set_to(inout p.a, next(inout k)) + p.a
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.12" {
+  assert c12() == 684012
+}
+
+fn c13() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = set_pa(inout ws[k % 3].ps[k % 3], next(inout k)) + ws[next3(inout k)].ps[next3(inout k)].b + ws[1].ps[next3(inout k)].b
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.13" {
+  assert c13() == 342656
+}
+
+test "table_w 14.14" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = ps[k % 3].b + ps[{
+    for _ in 0 ..< 2 {
+      p.a = k
+    }
+    k % 3
+  }].a + set_to(inout ps[k % 3].a, next(inout k))
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 230157
+}
+
+fn c15() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = p.b + p.b + set_to(inout p.b, tick(inout log, 8))
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.15" {
+  assert c15() == 93159
+}
+
+fn c16_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = set_wm(inout ws[{
+    h[k % 3][k % 3][next3(inout k)] = p.b
+    k % 3
+  }], ps[k % 3].a) + ws[2].ps[{
+    bump(inout p.a)
+    tick(inout log, 9) % 3
+  }].b + ws[1].ps[0].a
+  t = u
+  Ok(0)
+}
+
+test "table_w 14.16" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c16_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 656940
+}
+
+test "table_w 14.17" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = ws[{
+    p.b = 5
+    2
+  }].ps[k % 3].a + ws[0].m + set_wm(inout ws[(if k > 2 { tick(inout log, 6) } else { ws[k % 3].ps[next3(inout k)].a }) % 3], tick(inout log, 7))
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 816249
+}
+
+fn c18() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  for _ in 0 ..< 3 {
+    t = set_to(inout p.b, tick(inout log, 3) + tick(inout log, 4)) + p.b + p.b
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.18" {
+  assert c18() == 158011
+}
+
+fn c19() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  for _ in 0 ..< 3 {
+    let u = ws[next3(inout k)].ps[k % 3].a + ws[1].ps[xs[{
+      let _ = if k > 3 { break } else { 4 }
+      k % 3
+    }] % 3].b + set_to(inout ws[next3(inout k)].ps[2 % 3].b, next(inout k))
+    t = u
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.19" {
+  assert c19() == 292441
+}
+
+test "table_w 14.20" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = ps[k % 3].b + ps[next3(inout k)].a + set_to(inout ps[p.b % 3].b, 3)
+  t = u
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 307278
+}
+
+fn c21() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = ws[1].m + ws[next3(inout k)].ps[k % 3].b + set_to(inout ws[k % 3].ps[k % 3].a, next(inout k))
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.21" {
+  assert c21() == 672751
+}
+
+fn c22() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = ws[k % 3].m + ws[k % 3].ps[tick(inout log, 9) % 3].a + set_to(inout ws[next3(inout k)].ps[{
+    ps[next3(inout k)].b = tick(inout log, 1)
+    next3(inout k)
+  }].b, ps[k % 3].a)
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.22" {
+  assert c22() == 49542
+}
+
+fn c23() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  t = ws[1].ps[1].a + ws[next3(inout k)].ps[{
+    ws[0].m = tick(inout log, 6)
+    h[0][next3(inout k)][k % 3] = k
+    h[next3(inout k)][next3(inout k)][k % 3] % 3
+  }].b + set_to(inout ws[k % 3].ps[next(inout k) % 3].b, next(inout k))
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.23" {
+  assert c23() == 281984
+}
+
+test "table_w 14.24" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = p.b + p.b + set_to(inout p.a, tick(inout log, 1))
+  t = u
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 989277
+}
+
+fn c25() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = p.a + set_to(inout p.b, {
+    if k < 1 { return fold(log, k, t, xs, g, h, ps, ws, p) }
+    ws[2].ps[1].b = if k > 4 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 }
+    bump(inout p.a)
+    {
+      h[1][1][1] = tick(inout log, 6)
+      g[k % 3][next3(inout k)] = 2
+      ws[2].ps[1].b
+    }
+  }) + p.b
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.25" {
+  assert c25() == 980565
+}
+
+fn c26() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let u = p.b + p.a + set_to(inout p.a, tick(inout log, 9))
+  t = u
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "table_w 14.26" {
+  assert c26() == 760264
+}
+
+fn c27_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = p.a + set_to(inout p.b, next(inout k)) + p.b
+  t = u
+  Ok(0)
+}
+
+test "table_w 14.27" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c27_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 684791
+}

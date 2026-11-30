@@ -125,6 +125,78 @@ class OracleStmt(unittest.TestCase):  # W8-03 C1y: the call that writes is a sta
         self.assertEqual(eo.strip(eo.pe(("bump", XS(("n", 1))))), "bump(inout xs[1])")
 
 
+class OracleNest(unittest.TestCase):  # W8-03 C4t: a literal that is taken apart, a block that wraps a value, the order-dependent pairs
+    def test_literal_taken_apart_evaluates_every_element_in_order(self):  # `(tick(7), tick(8)).0`: the value is the first element, the log has both, 7 then 8
+        st = end(("let", "u", ("proj", ("tup", [("tick", 7), ("tick", 8)]), 0)))
+        self.assertEqual((st["u"], st["log"]), (7, 78))
+        st = end(("let", "u", ("proj", ("slit", ("tick", 7), ("tick", 8)), "b")))  # `(P { a: tick(7), b: tick(8) }).b`
+        self.assertEqual((st["u"], st["log"]), (8, 78))
+        st = end(("let", "u", ("proj", ("arr", [("tick", 4), ("tick", 5), ("tick", 6)]), 2)))  # `[tick(4), tick(5), tick(6)][2]`
+        self.assertEqual((st["u"], st["log"]), (6, 456))
+        self.assertEqual(eo.pe(("proj", ("tup", [("n", 1), ("n", 2)]), 1)), "(1, 2).1")
+        self.assertEqual(eo.pe(("proj", ("slit", ("n", 1), ("n", 2)), "a")), "(P { a: 1, b: 2 }).a")
+        self.assertEqual(eo.pe(("proj", ("arr", [("n", 1), ("n", 2), ("n", 3)]), 0)), "[1, 2, 3][0]")
+        boom = ("boom", 3, 7)  # the first element that panics is reported, not the one that is taken
+        self.assertEqual(eo.expect(case(("let", "u", ("proj", ("tup", [("n", 1), ("add", boom, ("rd", XS(("nine",), 5)))]), 0)))), ("panic", 7))
+        self.assertEqual(eo.expect(case(("let", "u", ("proj", ("tup", [("rd", XS(("nine",), 5)), boom]), 1)))), ("panic", 5))
+
+    def test_statements_of_a_wrapped_value(self):  # `({ bump(inout xs[1]); for _ in 0 ..< 2 { bump(inout xs[1]) }; let _ = tick(inout log, 3); if k > 0 { .. } else { xs[0] = 7 }; xs[1] })`
+        bump = ("call", ("bump", XS(("n", 1))))
+        stmts = [bump, ("loop", 2, [bump]), ("disc", ("tick", 3)), ("ife", ("gt", ("v", "k"), 0), [("asg", XS(("n", 3)), ("n", 1))], [("asg", XS(("n", 0)), ("n", 7))]),
+                 ("call", ("wr", "put_a", ("pl", "ps", [("i", ("n", 2), 1)]), ("n", 55)))]
+        r = eo.Run()
+        self.assertEqual(r.ev(("blk", stmts, ("rd", XS(("n", 1))))), 23)  # 20 + 1 + 2
+        self.assertEqual((r.st["log"], r.st["xs"], r.st["ps"][2]["a"]), (3, [7, 23, 30, 40], 55))
+        text = eo.strip(eo.ps(("let", "u", ("add", ("v", "k"), ("blk", stmts, ("rd", XS(("n", 1)))))), 2))
+        self.assertEqual(text.split("\n")[0], "  let u = k + ({")
+        self.assertIn("    for _ in 0 ..< 2 {\n      bump(inout xs[1])\n    }\n    let _ = tick(inout log, 3)\n", text)  # the statements are one level in, the loop body two
+        self.assertEqual(text.split("\n")[-3:], ["    xs[1]", "  })", ""])
+
+    def test_a_block_in_a_block_prints_at_its_own_level(self):  # the line of the value of the outer block is not moved by what the statements before it printed
+        inner = ("blk", [("ife", ("gt", ("v", "k"), 0), [("asg", XS(("n", 0)), ("n", 1))], [("asg", XS(("n", 0)), ("n", 2))])], ("n", 3))
+        text = eo.ps(("let", "u", ("blk", [("asg", XS(("n", 1)), inner), ("loop", 2, [("asg", XS(("n", 2)), ("n", 4))])], ("v", "k"))), 2)
+        self.assertEqual(text.split("\n")[-3:], ["    k", "  }", ""])
+
+    def test_the_generator_wraps_by_the_chance_and_never_without_it(self):
+        import random
+        g = eo.G(random.Random("w"), False, [], False, False, 1.0)
+        e = g.val(2)
+        self.assertEqual(e[0], "blk")  # a chance of 1 wraps the value that stands at depth 2
+        self.assertEqual(g.val(0)[0] != "blk", True)  # a leaf at depth 0 is not wrapped (the statements need a depth to stand in)
+        kinds = {x[0] for i in range(40) for n in eo.nodes(eo.make_case("operand_w", 1, i)["stmts"]) if n[0] == "blk" for x in n[1]}
+        self.assertLessEqual({"asg", "call", "ife", "loop", "disc"} - kinds, set())  # the statements of a block of the axis
+        plain = {x[0] for i in range(40) for n in eo.nodes(eo.make_case("operand", 1, i)["stmts"]) if n[0] == "blk" for x in n[1]}
+        self.assertEqual(plain, {"asg"})  # without the axis a block has only assignments
+        for pos in eo.WRAPPED:  # a block of the axis never has an `inout` window that sema rejects, by the coarse model
+            self.assertTrue(all(eo.legal(eo.make_case(pos, 3, i)) for i in range(6)), pos)
+
+    def test_nest_goes_deeper_than_the_other_positions_and_stays_small(self):
+        def depth(x):
+            if isinstance(x, list):
+                return max([depth(y) for y in x] + [0])
+            if isinstance(x, tuple) and x and isinstance(x[0], str):
+                return max([depth(y) for y in x[1:]] + [0]) + (x[0] in ("add", "mix", "wr", "bor", "blk", "if", "mt", "apl", "proj", "mod"))
+            return 0
+        deepest = lambda pos: max(depth(eo.make_case(pos, 1, i)["stmts"]) for i in range(40))  # noqa: E731
+        self.assertGreaterEqual(deepest("nest"), 6)
+        self.assertGreater(deepest("nest"), deepest("operand"))
+        self.assertLess(max(sum(1 for _ in eo.nodes(eo.make_case("nest", 1, i)["stmts"])) for i in range(40)), 400)  # the budget keeps the text small
+        self.assertTrue({"proj", "mt", "apl", "peek"} <= {n[0] for i in range(60) for n in eo.nodes(eo.make_case("nest", 1, i)["stmts"])})  # the forms of every position
+
+    def test_pairs_whose_order_matters(self):  # `sens`: siblings, one of which writes what the other reads or writes
+        k, bump = ("v", "k"), ("call", ("bump", ("pl", "k", [])))
+        self.assertEqual(eo.sens(case(("let", "u", ("add", k, ("blk", [bump], ("n", 1)))))), 1)  # `k + { bump(inout k); 1 }`
+        self.assertEqual(eo.sens(case(("let", "u", ("add", ("blk", [bump], ("n", 1)), k)))), 1)  # the other way round
+        self.assertEqual(eo.sens(case(("let", "u", ("add", ("n", 1), ("n", 2))))), 0)  # two constants
+        self.assertEqual(eo.sens(case(("let", "u", ("add", ("tick", 1), ("tick", 2))))), 1)  # two calls that log: the log shows the order
+        self.assertEqual(eo.sens(case(("let", "u", ("add", ("tick", 1), ("rd", XS(("n", 1))))))), 0)  # a write of `log` and a read of `xs`
+        self.assertEqual(eo.sens(case(("let", "u", ("add", ("rd", XS(("nine",), 1)), ("boom", 2, 3))))), 1)  # two forms that may panic: the first one is reported
+        arms = ("if", ("gt", k, 0), ("tick", 1), ("tick", 2))
+        self.assertEqual(eo.sens(case(("let", "u", arms))), 0)  # one arm is taken: the arms are not siblings, the condition reads `k` and the arms write `log`
+        stmts = [bump, ("asg", ("pl", "k", []), ("n", 5))]  # two statements that write `k`
+        self.assertEqual(eo.sens(case(*stmts)), 1)
+
+
 class Model(unittest.TestCase):
     def test_windows_of_the_new_forms(self):
         deep = lambda i: ("pl", "r", [("f", "ws"), ("i", i, 1), ("f", "m")])  # noqa: E731
@@ -169,11 +241,26 @@ class Files(unittest.TestCase):
     def test_stmt_cases_and_extra_seeds(self):  # the position `stmt` has the forms of its statements; the seeds of the sweeps are placed as files
         kinds = {n[0] for i in range(60) for n in eo.nodes(eo.make_case("stmt", 29, i)["stmts"])}
         self.assertLessEqual({"call", "bump", "ifx", "tf", "obs2", "nextp", "mt"}, kinds)
-        self.assertEqual(len(eo.place_files()), 2 * len(eo.PLACED) + len(eo.EXTRA))
-        self.assertTrue(all(pos in eo.POSITIONS and n > 0 for pos, _, n in eo.EXTRA))
+        self.assertEqual(len(eo.place_files()), len(eo.PLACED) + sum(1 for _, _, nh in eo.PLACED.values() if nh) + len(eo.EXTRA))  # a count of 0 for C places no file of C
+        self.assertTrue(all(pos in eo.ALL_POSITIONS and n > 0 for pos, _, n in eo.EXTRA))
+        self.assertTrue(all(pos in eo.ALL_POSITIONS and n > 0 for pos, (_, n, _) in eo.PLACED.items()))  # C4t: `nest` and the wrapped positions are placed with the others
+
+    def test_placed_positions_of_c4t(self):  # the ones the new axis places: files of the interpreter for all, of C for five
+        placed = {pos for pos in eo.PLACED if pos == "nest" or pos.endswith("_w")}
+        self.assertEqual(len(placed), 17)
+        self.assertEqual(sorted(pos for pos in placed if eo.PLACED[pos][2]), ["args_w", "cond_w", "logic_w", "nest", "nest_w"])
+        files = {p.name for p in eo.place_files()}
+        self.assertIn("eval_order_gen_nest_w.onsa", files)
+        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5)  # the 19 of before and the five of C4t
+
+    def test_pick_ranks_the_seeds(self):  # `pick` lists a position's seeds by the pairs whose order matters
+        code, lines = quiet_out(eo.main, ["pick", "nest", "nest_w", "--seeds", "1:4", "--count", "5", "--top", "2"])
+        self.assertEqual(code, 0)
+        self.assertEqual([l.split(":")[0] for l in lines if l.strip()], ["nest", "nest_w"])
+        self.assertTrue(all(l.count("pairs in") == 2 for l in lines if l.strip()))
 
     def test_cases_are_of_their_names(self):
-        for pos in eo.POSITIONS:
+        for pos in eo.ALL_POSITIONS:
             self.assertEqual(eo.make_case(pos, 1, 3), eo.make_case(pos, 1, 3))
             for host in (False, True):
                 text = eo.build(pos, 2, 3, host)

@@ -14,6 +14,12 @@ The Onsa functions that the cases call are in `tools/evalorder_prelude.onsa`; `f
 The positions of `EXT` (`match`, `aggarg`, `deep`, `forsrc`, `late`, `stmt`) have one more root, `r` (a struct whose `k` is an index that a callee of `r` writes, and whose array of arrays is a place of five steps), the forms
 of `G.ext` and `tools/evalorder_prelude_ext.onsa`; the other positions are the same as before the root was added (`check`).
 The position `stmt` (a read, then a block whose statement is a call, a `let` or an assignment of a call that writes what the read reads) adds `tools/evalorder_prelude_stmt.onsa`.
+The position `nest` (W8-03 C4t) is a context of any other position with the values nested to the depth 2 to 4 (a budget of the forms keeps the text small), the forms of every position
+mixed (an operand, an argument, an index, an assignment in a block, a literal that is taken apart `(P { a: x, b: y }).a`, `&&`, a condition, `match`, a call with `inout`), and `r`.
+The axis `wrap` is the suffix `_w` of a position (`operand_w`, `nest_w`): the same context, and a value or an index that stands at a depth is wrapped in `({ statements; value })` with a chance
+of 0.3 (the statements are an assignment, a call that writes a place, a branch, a loop, a value that is dropped, and an exit where the case has one; they use `tools/evalorder_prelude_stmt.onsa`).
+`sens` counts the pairs of siblings of a case whose order matters, and `pick` ranks the seeds of a position by it (the seeds of `PLACED` for `nest` and the axis are the ones it ranks first and
+that an old build of the normalization fails most).
 """
 import copy
 import random
@@ -27,12 +33,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EXT = ("match", "aggarg", "deep", "forsrc", "late", "stmt")  # the positions whose state has the root `r` (and the forms of `G.ext`)
-POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table") + EXT
-PLACED = {p: (1, 28, 15) for p in POSITIONS}  # position: (seed, cases of the interpreter, cases of C)
+EXT = ("match", "aggarg", "deep", "forsrc", "late", "stmt", "nest")  # the positions whose state has the root `r` (and the forms of `G.ext`)
+POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep", "forsrc", "late", "stmt", "nest")
+WRAPPED = tuple(p + "_w" for p in POSITIONS)  # the axis `wrap` (C4t): the same position with a value (an operand, an argument, an index, a condition, a bound) wrapped in `({ statements; value })`
+ALL_POSITIONS = POSITIONS + WRAPPED
+PLACED = {p: (1, 28, 15) for p in POSITIONS if p != "nest"}  # position: (seed, cases of the interpreter, cases of C)
 PLACED |= {"operand": (10, 28, 15), "args": (3, 28, 15), "inout": (25, 28, 15), "index": (7, 28, 15), "assign": (38, 28, 15), "alias": (14, 28, 15), "literal": (26, 28, 15),
            "logic": (2, 28, 15), "cond": (4, 28, 15), "while": (18, 28, 15), "for": (20, 28, 15),
            "forsrc": (12, 28, 15), "late": (23, 28, 15), "stmt": (29, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail; `forsrc` has the cases that d447258 fails (an index of the source place that is read after the effect of the next one); `late`, the cases that a write hoisted before the operand changes most; `stmt`, the seed with the most cases of the 40 that the new normalization before its fix fails (8 of 28, 5 of C)
+# W8-03 C4t: `nest` and the wrapped positions, the seeds that `evalorder.py pick` ranks first (many pairs of siblings whose order matters), among them the ones that an old build (`aa164f2`, the
+# normalization before the new one) fails most; every one passes on the new normalization (`--next`). The cases of C are of five positions only (0 cases: no file): a file of C costs about 0.3 s
+# whatever its cases (the C compiler), a case in it about 7 ms; a file of the interpreter about 0.04 s.
+PLACED |= {"nest": (39, 28, 20), "nest_w": (20, 28, 20), "operand_w": (17, 28, 0), "args_w": (38, 28, 15), "index_w": (39, 28, 0), "assign_w": (13, 28, 0), "cond_w": (11, 28, 15),
+           "logic_w": (9, 28, 15), "literal_w": (24, 28, 0), "match_w": (36, 28, 0), "aggarg_w": (13, 28, 0), "while_w": (3, 28, 0), "for_w": (8, 28, 0), "table_w": (14, 28, 0),
+           "borrow_w": (36, 28, 0), "inout_w": (7, 28, 0), "alias_w": (32, 28, 0)}  # fmt: skip
 # the seeds of the sweeps (W8-03 C1y) that the new normalization before its fix fails alone, as the cases up to the one that fails (position, seed, cases), in `eval_order_gen_<position>_s<seed>.onsa`
 EXTRA = [("index", 18, 10), ("args", 283, 9), ("borrow", 311, 18), ("index", 187, 20), ("index", 371, 20), ("match", 60, 7), ("operand", 305, 25)]
 SPEC = '["§3.5", "§5.2", "§7", "§12.2", "§12.7"]'
@@ -181,6 +195,8 @@ class Run:
             return pt(a, s.ev(e[2]))
         if k in ("arr", "tup"):
             return [s.ev(x) for x in e[1]]
+        if k == "proj":  # `(P { a: x, b: y }).a`, `(x, y).1`, `[x, y, z][2]`: every element is evaluated, in order, and one is taken
+            return s.ev(e[1])[e[2]]
         if k == "rdagg":
             c, key = s.cell(e[1])
             return copy.deepcopy(c[key])
@@ -242,7 +258,7 @@ class Run:
                 v = s.ev(x[2])
                 c, key = s.cell(x[1])
                 c[key] = v
-            elif k == "call":  # a call alone as a statement
+            elif k in ("call", "disc"):  # a call alone as a statement, `let _ = <value>`
                 s.ev(x[1])
             elif k == "ifx":  # `if k < c { <exit> }`
                 if st["k"] < x[2]:
@@ -295,7 +311,7 @@ def M(u):
     return f"\x01{u}\x02"
 
 
-ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf"}
+ATOM = {"n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf", "proj"}
 BARE = {"add": ATOM | {"div"}, "mod": ATOM | {"mod"}, "cmp": ATOM | {"div", "mod", "add"}}  # what stands without parentheses as an operand
 IND = [2]  # the indentation of the statement that is written
 
@@ -378,6 +394,9 @@ def pe(e):
         return "P { a: " + pe(e[1]) + ", b: " + pe(e[2]) + " }"
     if k in ("arr", "tup"):
         return ("[" if k == "arr" else "(") + ", ".join(pe(x) for x in e[1]) + ("]" if k == "arr" else ")")
+    if k == "proj":
+        lit = e[1]
+        return "(" + pe(lit) + ")." + e[2] if lit[0] == "slit" else pe(lit) + (f".{e[2]}" if lit[0] == "tup" else f"[{e[2]}]")
     if k == "view":
         return M(e[4]) + tx(e[1]) + f".slice({pe(e[2])}, {pe(e[3])})"
     if k == "wr":
@@ -387,8 +406,9 @@ def pe(e):
         return f"{e[1]}({tx(e[2])}, {pe(e[3])})"
     if k == "blk":
         base = IND[0]
-        IND[0] += 2
-        inner = "".join(ps(x, IND[0]) for x in e[1]) + " " * IND[0] + pe(e[2])
+        inner = "".join(ps(x, base + 2) for x in e[1])  # `ps` leaves `IND` where its last statement was
+        IND[0] = base + 2
+        inner += " " * (base + 2) + pe(e[2])
         IND[0] = base
         return "{\n" + inner + "\n" + " " * base + "}"
     if k == "if":
@@ -414,6 +434,8 @@ def ps(x, ind):
         return f"{sp}t = " + (f"({x[1]}[0].a % 1000) * 100 + ({x[1]}[2].b % 1000)" if x[2] == "arr" else f"({x[1]}.0.a % 1000) * 100 + {x[1]}.1") + "\n"
     if k == "call":
         return f"{sp}{pe(x[1])}\n"
+    if k == "disc":
+        return f"{sp}let _ = {pe(x[1])}\n"
     if k == "ifx":
         return f"{sp}if k < {x[2]} {{ {EXIT(x[1])} }}\n"
     if k == "obs2":
@@ -512,12 +534,48 @@ def legal(case):
     return True
 
 
-class G:
-    """The random choice of the forms of one case; `panic` lets the forms panic, `exits` is the exits that may stand in a value."""
+def effects(e):
+    """(reads, writes) of evaluating `e`: the places and locals it reads, the places it writes (`log` for a call that logs) and `("panic",)` for a form that may panic."""
+    w = writes(e) | ({("panic",)} if any(is_panic(n) for n in nodes(e)) else set())
+    return reads(e), w
 
-    def __init__(s, rnd, panic, exits, ext=False):
+
+def sens(case):
+    """How much of a case depends on the order of §3.5: the pairs of siblings (two operands, two arguments, two statements, a statement and the value
+    of a block, two steps of a place, the scrutinee and an arm), at any depth, such that one of the two writes what the other reads or writes (the
+    log and the first panic included). A normalization that takes the wrong earlier child, or none, changes the value of such a pair."""
+    kids = lambda x: [y for y in (x if isinstance(x, list) else x[1:]) if isinstance(y, (tuple, list))]  # noqa: E731
+
+    def pairs(x):  # one arm of an `if` or a `match` is taken: the arms are not siblings
+        if isinstance(x, tuple) and x[0] == "mt":
+            return [(x[1], arm) for arm in x[3]]
+        ks = kids(x)
+        if isinstance(x, tuple) and x[0] in ("if", "ife"):
+            return [(ks[0], k) for k in ks[1:]]
+        return [(ks[i], ks[j]) for i in range(len(ks)) for j in range(i + 1, len(ks))]
+
+    def walk(x):
+        yield x
+        for y in [x[1]] + list(x[3]) if isinstance(x, tuple) and x[0] == "mt" else kids(x):
+            yield from walk(y)
+
+    n = 0
+    for x in walk(case["stmts"]):
+        for a, b in pairs(x):
+            (ra, wa), (rb, wb) = effects(a), effects(b)
+            n += bool(clash(wa, rb) or clash(ra, wb) or clash(wa, wb))
+    return n
+
+
+class G:
+    """The random choice of the forms of one case; `panic` lets the forms panic, `exits` is the exits that may stand in a value.
+    `nest` (the position `nest`): the values nest to the depth the context is given, with a budget of the forms that are made, and a literal that is taken apart
+    (`proj`); `wrap` (the axis `_w`): the chance that a value or an index is wrapped in `({ statements; value })`."""
+
+    def __init__(s, rnd, panic, exits, ext=False, nest=False, wrap=0.0):
         s.r, s.panic, s.exits, s.u, s.dc, s.ext = rnd, panic, exits, 0, rnd.randint(0, 8), ext
         s.pl = PLACES_X if ext else PLACES
+        s.nest, s.wrap, s.budget = nest, wrap, 10
 
     def uid(s):
         s.u += 1
@@ -539,7 +597,10 @@ class G:
     def idx(s, d, hot=False):  # `hot`: the index reads `k`, so a later argument that writes `k` is seen
         if hot:
             return ("mod", ("v", "k"), 3)
-        c = s.pick([("lit", 4), ("kmod", 4), ("next3", 3), ("modv", 2 if d else 0), ("bad", 3 if s.panic else 0)] + ([("vk", 6), ("vnx", 2)] if s.ext else []))
+        return s.W(s.idx0(d), d)
+
+    def idx0(s, d):
+        c = s.pick([("lit", 4), ("kmod", 4), ("next3", 3), ("modv", (5 if s.nest else 2) if d else 0), ("bad", 3 if s.panic else 0)] + ([("vk", 6), ("vnx", 2)] if s.ext else []))
         if c in ("vk", "vnx"):  # the index is read from `r.k`, or written by a callee of `r`
             return ("mod", ("rd", ("pl", "r", [("f", "k")])) if c == "vk" else ("vnext", s.r.choice(["vnext", "vbump"])), 3)
         if c == "lit":
@@ -587,10 +648,43 @@ class G:
         c = ("gt", s.val(d - 1), s.r.randint(0, 30))
         return (op or s.r.choice(["and", "or"]), c, ("gt", s.val(d - 1, True), s.r.randint(0, 30))) if op or s.r.random() < 0.3 else c
 
+    def W(s, e, d):
+        """The axis `wrap`: `({ statements; e })`, the statements write places before `e` is evaluated."""
+        if not s.wrap or d <= 0 or s.r.random() >= s.wrap:
+            return e
+        st = [s.wstmt(d - 1) for _ in range(s.r.choice([1, 1, 2]))]
+        ex = [x for x in s.exits if x != "try"]
+        if ex and s.r.random() < 0.3:
+            st.insert(s.r.choice([0, len(st)]), ("ifx", s.r.choice(ex), s.r.randint(1, 2)))
+        return ("blk", st, e)
+
+    def wstmt(s, d):  # a statement of a wrapped value: an assignment, a call that writes a place, a branch, a loop, a value that is dropped
+        r, d = s.r, max(d, 0)
+        asg = lambda: ("asg", s.place("S", d), s.val(d))  # noqa: E731
+        c = s.pick([("asg", 6), ("bump", 2), ("put", 1), ("ife", 2), ("loop", 1), ("disc", 2)])
+        if c == "asg":
+            return asg()
+        if c == "bump":
+            return ("call", ("bump", s.place("S", d)))
+        if c == "put":
+            return ("call", ("wr", "put_a", s.place("P", d), ("n", r.randint(50, 99))))
+        if c == "ife":
+            return ("ife", s.cond(d), [asg()], [asg()])
+        return ("loop", 2, [asg()]) if c == "loop" else ("disc", s.val(d))
+
     def val(s, d, comp=False):
+        return s.W(s.val0(d, comp), d)
+
+    def val0(s, d, comp=False):
+        if s.nest and s.budget <= 0:
+            d = 0
         leaf = [("n", 3), ("rk", 2), ("rd", 5), ("tick", 3), ("next", 3), ("dv", 1), ("pan", 4 if s.panic else 0), ("ex", 3 if s.exits else 0)] + ([("peek", 3), ("nextp", 2), ("vnext", 2)] if s.ext else [])
         cmpd = [("add", 3), ("mix", 2), ("wr", 6), ("bor", 3), ("blk", 3), ("if", 3), ("lg", 2)] + ([("mt", 4), ("apl", 3)] if s.ext else [])
+        if s.nest:
+            cmpd = [(k, 2 * w) for k, w in cmpd] + [("proj", 6)]
         c, r = s.pick(cmpd if comp and d > 0 else (leaf + cmpd if d > 0 else leaf)), s.r
+        if s.nest and c in {k for k, _ in cmpd}:
+            s.budget -= 1
         v = lambda: s.val(d - 1)  # noqa: E731
         if c == "n":
             return ("n", r.randint(2, 5))
@@ -613,6 +707,9 @@ class G:
         if c == "ex":
             kind = r.choice(s.exits)
             return ("try", s.digit() if r.random() < 0.5 else 7) if kind == "try" else ("ex", kind, r.randint(1, 4))
+        if c == "proj":
+            what = r.choice(["slit", "tup", "arr"])
+            return ("proj", ("slit", v(), v()), r.choice("ab")) if what == "slit" else ("proj", ("tup", [v(), v()]), r.randint(0, 1)) if what == "tup" else ("proj", ("arr", [v(), v(), v()]), r.randint(0, 2))
         if c == "add":
             return ("add", v(), v())
         if c == "mix":
@@ -805,20 +902,31 @@ CONTEXTS = {"operand": c_operand, "args": c_args, "borrow": c_borrow, "inout": c
             "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late, "stmt": c_stmt}  # fmt: skip
 
 
+def split(pos):  # ("operand", True) for `operand_w`
+    return (pos[:-2], True) if pos.endswith("_w") else (pos, False)
+
+
+NEST_OF = ["operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep"]  # the contexts the position `nest` is made of
+
+
 def make_case(pos, seed, i):
     """The case i of a position: the same for any count (the random numbers are of the name)."""
     rnd = random.Random(f"{pos}/{seed}/{i}")
+    base, wrapped = split(pos)
     while True:
         style = rnd.choices(["val", "ret", "loop", "try", "panic", "pret"], [50, 8, 10, 8, 18, 6])[0]
         exits = {"val": [], "panic": [], "ret": ["ret"], "pret": ["ret"], "loop": ["brk", "cnt"], "try": ["try"]}[style]
-        g = G(rnd, style in ("panic", "pret"), exits, pos in EXT)
-        stmts = CONTEXTS[pos](g, rnd.choice([1, 1, 2]))
+        g = G(rnd, style in ("panic", "pret"), exits, base in EXT, base == "nest", 0.3 if wrapped else 0.0)
+        if base == "nest":  # a context of any other position, with values that nest to the depth 2 to 4
+            stmts = CONTEXTS[rnd.choice(NEST_OF)](g, rnd.choice([2, 3, 3, 4]))
+        else:
+            stmts = CONTEXTS[base](g, rnd.choice([1, 2, 2] if wrapped else [1, 1, 2]))
         stmts = [("loop", 3, stmts)] if style == "loop" else stmts
         r = rnd.random() if style == "val" else 1  # a value case is in a test, a function or a function whose state is `inout` parameters (`res`)
         kind = "res" if exits == ["try"] or r < 0.3 else "fn" if exits or r < 0.6 else "test"
-        if pos == "stmt" and random.Random(f"{pos}/{seed}/{i}/kind").random() < 0.75:  # the state of a function that is passed as parameters is what the new normalization takes (C1y)
+        if base == "stmt" and random.Random(f"{pos}/{seed}/{i}/kind").random() < 0.75:  # the state of a function that is passed as parameters is what the new normalization takes (C1y)
             kind = "res"
-        case = {"pos": pos, "i": i, "stmts": stmts, "style": style, "kind": kind, "ext": pos in EXT}
+        case = {"pos": pos, "i": i, "stmts": stmts, "style": style, "kind": kind, "ext": base in EXT}
         if legal(case):
             return case
 
@@ -915,8 +1023,9 @@ def build(pos, seed, count, host=False, stem=None):
         assert not mark or "//~ PANIC" in body[-1], name
         r = f"status = 0, result = {v}" if what == "val" else f'status = 1, panic_message = "{MESSAGE[kind]}", panic_line = {BOOM if kind == "boom" else LINE}'
         steps += f'// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
-    prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text() + (f"\n{(ROOT / 'tools/evalorder_prelude_ext.onsa').read_text()}" if pos in EXT else "")
-    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if pos == "stmt" else "")
+    base, wrapped = split(pos)
+    prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text() + (f"\n{(ROOT / 'tools/evalorder_prelude_ext.onsa').read_text()}" if base in EXT else "")
+    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if base in ("stmt", "nest") or wrapped else "")
     text = header(pos, seed, count, host, steps, stem) + "\n" + prelude + "\n" + "\n".join(body)
     return lines_at(text) if host else text
 
@@ -925,7 +1034,8 @@ def place_files():
     out = {}
     for pos, (seed, n, nh) in PLACED.items():
         out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}.onsa"] = (pos, seed, n, False)
-        out[ROOT / f"tests/host/eval_order_gen_{pos}.onsa"] = (pos, seed, nh, True)
+        if nh:
+            out[ROOT / f"tests/host/eval_order_gen_{pos}.onsa"] = (pos, seed, nh, True)
     for pos, seed, n in EXTRA:
         out[ROOT / f"tests/spec/semantics/eval_order_gen_{pos}_s{seed}.onsa"] = (pos, seed, n, False)
     return out
@@ -957,7 +1067,7 @@ def cmd_sweep(a):
     lo, hi = map(int, a.seeds.split(":"))
     paths = []
     for seed in range(lo, hi):
-        for pos in a.pos or POSITIONS:
+        for pos in a.pos or ALL_POSITIONS:
             (sem / f"eval_order_gen_{pos}_{seed}.onsa").write_text(build(pos, seed, a.count))
             paths.append(f"spec/semantics/eval_order_gen_{pos}_{seed}.onsa")
             if a.hosts:
@@ -972,8 +1082,27 @@ def cmd_sweep(a):
     return r.returncode
 
 
+def cmd_pick(a):
+    lo, hi = map(int, a.seeds.split(":"))
+    for pos in a.pos:
+        rows = []
+        for seed in range(lo, hi):
+            v = [sens(make_case(pos, seed, i)) for i in range(a.count)]
+            rows.append((sum(v), sum(1 for x in v if x), seed))
+        rows.sort(reverse=True)
+        print(f"{pos}: " + ", ".join(f"seed {seed} ({tot} pairs in {n} of {a.count} cases)" for tot, n, seed in rows[: a.top]))
+    return 0
+
+
+def _pick_args(p):
+    p.add_argument("pos", nargs="+", choices=ALL_POSITIONS)
+    p.add_argument("--seeds", default="1:40", help="A:B, the seeds A to B-1")
+    p.add_argument("--count", type=int, default=28)
+    p.add_argument("--top", type=int, default=5)
+
+
 def _gen_args(p):
-    p.add_argument("pos", choices=POSITIONS + ("all",))
+    p.add_argument("pos", choices=ALL_POSITIONS + ("all",))
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--count", type=int, default=28)
     p.add_argument("--host", action="store_true", help="the cases for C (`[[test.host]]`)")
@@ -985,7 +1114,7 @@ def _sweep_args(p):
     p.add_argument("--work", required=True, help="where the files are written")
     p.add_argument("--seeds", default="2:4", help="A:B, the seeds A to B-1")
     p.add_argument("--count", type=int, default=28)
-    p.add_argument("--pos", nargs="*", choices=POSITIONS)
+    p.add_argument("--pos", nargs="*", choices=ALL_POSITIONS)
     p.add_argument("--hosts", action="store_true", help="the cases of C too (a third of the count)")
     p.add_argument("--show", type=int, default=40, help="the lines of the runner that are shown")
 
@@ -993,11 +1122,14 @@ def _sweep_args(p):
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example)
 COMMANDS = {
     "gen": C(_gen_args, cmd_gen, ("parent", "t", "i", "b"),
-             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く全てのファイル（`PLACED` の位置ごとに 2 つと、`EXTRA` の種）を書き直す",
+             "位置の事例を、種と件数から書き出す（期待値は §3.5 の oracle）。`all` は置く全てのファイル（`PLACED` の位置ごとに解釈器の 1 つと、C の件数が 0 でなければ C の 1 つ、`EXTRA` の種）を書き直す",
              "評価順の事例を足す・種を替えるとき", "evalorder.py gen all"),
     "check": C(lambda p: None, cmd_check, ("parent", "t", "i", "b"),
                "置いた `eval_order_gen_*.onsa` を種から書き直し、違いがあれば出して終了 1。Python だけ（gate の静的な項にできる）",
                "事例か道具を直した後、gate の前", "evalorder.py check"),
+    "pick": C(_pick_args, cmd_pick, ("parent", "t", "b"),
+              "位置ごとに、順の取り違えで値が変わる兄弟の組（`sens`）が多い種を並べる（置く種を選ぶ。コンパイラは使わない）",
+              "`PLACED` の種を替えるとき、置く事例を決まった種で抜き出すとき", "evalorder.py pick nest nest_w --seeds 1:40"),
     "sweep": C(_sweep_args, cmd_sweep, ("parent", "t", "b"),
                "多くの種で書き出して固定の `onsa_cases` に当て（`run_cases.py` 経由）、落ちるもの・検査が拒むものを出す（壊す側の全数の掃引）",
                "決まった種の外の形を、正規化の直しの前後で確かめるとき",

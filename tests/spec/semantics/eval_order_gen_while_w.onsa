@@ -1,0 +1,1034 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§7", "§12.2", "§12.7"]
+
+// `tools/evalorder.py gen` の種 3 から書き出した、期待は §3.5 から道具の oracle
+// evalorder: while_w 3 28
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  ps: [P; 3],
+  m: U32,
+}
+
+fn new_xs() -> [U32; 4] {
+  [10, 20, 30, 40]
+}
+
+fn new_g() -> [[U32; 3]; 3] {
+  [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+}
+
+fn new_h() -> [[[U32; 3]; 3]; 3] {
+  [
+    [[100, 101, 102], [103, 104, 105], [106, 107, 108]],
+    [[109, 110, 111], [112, 113, 114], [115, 116, 117]],
+    [[118, 119, 120], [121, 122, 123], [124, 125, 126]],
+  ]
+}
+
+fn new_ps() -> [P; 3] {
+  [P { a: 1, b: 2 }, P { a: 3, b: 4 }, P { a: 5, b: 6 }]
+}
+
+fn new_w(n: U32) -> W {
+  W { ps: [P { a: n + 1, b: n + 2 }, P { a: n + 3, b: n + 4 }, P { a: n + 5, b: n + 6 }], m: n + 7 }
+}
+
+fn new_ws() -> [W; 3] {
+  [new_w(10), new_w(20), new_w(30)]
+}
+
+fn zero() -> U32 {
+  0
+}
+
+fn nine() -> U32 {
+  9
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  d
+}
+
+fn boom(inout log: U32, d: U32) -> U32 {
+  log = (log % 100000000) * 10 + d
+  panic("boom")
+}
+
+fn chk(inout log: U32, d: U32) -> Result[U32, U32] {
+  log = (log % 100000000) * 10 + d
+  if d > 5 { Err(d) } else { Ok(d) }
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn next3(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn mix(a: U32, b: U32, c: U32) -> U32 {
+  ((a % 1000) * 7 + (b % 1000)) * 7 + (c % 1000)
+}
+
+fn mkp(d: U32) -> P {
+  P { a: d, b: d + 1 }
+}
+
+fn first(q: P, d: U32) -> U32 {
+  (q.a % 1000) * 10 + (d % 1000)
+}
+
+fn rowv(r: [U32; 3], d: U32) -> U32 {
+  (r[0] % 1000) + (r[1] % 1000) * 10 + (d % 1000)
+}
+
+fn set_to(inout x: U32, v: U32) -> U32 {
+  x = v
+  v
+}
+
+fn set_pa(inout q: P, v: U32) -> U32 {
+  q.a = v
+  v
+}
+
+fn set_p(inout q: P, v: U32) -> U32 {
+  q = P { a: v, b: v + 1 }
+  v
+}
+
+fn set_wm(inout w: W, v: U32) -> U32 {
+  w.m = v
+  v
+}
+
+fn set_wp(inout w: W, v: U32) -> U32 {
+  w.ps[1].b = v
+  v
+}
+
+fn set_all(inout a: [U32; 4], v: U32) -> U32 {
+  a = [v, v, v, v]
+  v
+}
+
+fn put2(inout cs: [Span[U32]; 2], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[1].fill!(v + 1)
+  v
+}
+
+fn put3(inout cs: [Span[U32]; 3], v: U32) -> U32 {
+  cs[0].fill!(v)
+  cs[2].fill!(v + 2)
+  v
+}
+
+fn fill_s(inout s: Span[U32], v: U32) -> U32 {
+  s.fill!(v)
+  v
+}
+
+fn fold(log: U32, k: U32, t: U32, xs: [U32; 4], g: [[U32; 3]; 3], h: [[[U32; 3]; 3]; 3], ps: [P; 3], ws: [W; 3], p: P) -> U32 {
+  var f: U32 = 0
+  f = (f * 131 + log) % 1000003
+  f = (f * 131 + k) % 1000003
+  f = (f * 131 + t) % 1000003
+  for i in 0 ..< 4 {
+    f = (f * 131 + xs[i]) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + g[i][j]) % 1000003
+    }
+    f = (f * 131 + ps[i].a) % 1000003
+    f = (f * 131 + ps[i].b) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      f = (f * 131 + ws[i].ps[j].a) % 1000003
+      f = (f * 131 + ws[i].ps[j].b) % 1000003
+    }
+    f = (f * 131 + ws[i].m) % 1000003
+  }
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      for l in 0 ..< 3 {
+        f = (f * 131 + h[i][j][l]) % 1000003
+      }
+    }
+  }
+  f = (f * 131 + p.a) % 1000003
+  f = (f * 131 + p.b) % 1000003
+  f
+}
+
+fn bump(inout x: U32) {
+  x = x + 1
+}
+
+fn put_a(inout q: P, v: U32) {
+  q.a = v
+}
+
+test "while_w 3.0" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    xs[2] = h[next3(inout k)][0][next3(inout k)]
+    h[0][next3(inout k)][next3(inout k)] = k
+    set_to(inout xs[k % 3], next(inout k))
+  }) + n < 6 {
+    n = n + 1
+    p.a = {
+      if next(inout k) > 8 {
+        p.b = tick(inout log, 2)
+      } else {
+        ws[next3(inout k)].ps[k % 3].a = tick(inout log, 3)
+      }
+      for _ in 0 ..< 2 {
+        h[k % 3][next3(inout k)][2] = k
+      }
+      next(inout k)
+    }
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 541849
+}
+
+fn c1() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    ws[next3(inout k)].ps[next3(inout k)].a = set_to(inout ps[next(inout k) % 3].b, 3)
+    xs[1]
+  }) + n < 6 {
+    n = n + 1
+    ps[next3(inout k)].a = mix({
+      if ps[next3(inout k)].a > 13 {
+        p.b = tick(inout log, 7)
+      } else {
+        h[next3(inout k)][next3(inout k)][next3(inout k)] = next(inout k)
+      }
+      rowv(h[next3(inout k)][1], tick(inout log, 6))
+    }, 2, put2(inout [h[k % 3][{
+      bump(inout p.a)
+      1
+    }], xs], 3))
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.1" {
+  assert c1() == 562595
+}
+
+test "while_w 3.2" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    bump(inout ps[0].a)
+    mix(5, tick(inout log, 5), tick(inout log, 6))
+  }) + tick(inout log, 7) + n < 6 {
+    n = n + 1
+    p.b = next(inout k)
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 350801
+}
+
+fn c3() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while (if (k + 3 > 4) && (mix(tick(inout log, 1), xs[next3(inout k)], next(inout k)) > 2) { 1 } else { 0 }) + n < 6 {
+    n = n + 1
+    ws[{
+      if 12 / nine() > 4 {
+        p.a = h[{
+          for _ in 0 ..< 2 {
+            xs[k % 3] = 4
+          }
+          next3(inout k)
+        }][5 % 3][1]
+      } else {
+        p.b = 12 / nine()
+      }
+      k % 3
+    }].ps[{
+      p.b = 5 + ps[0].b
+      g[4 % 3][0] = ps[next3(inout k)].a
+      next3(inout k)
+    }].b = {
+      g[2 % 3][k % 3] = put3(inout h[k % 3], next(inout k))
+      ps[1].a = 4 + 3
+      {
+        bump(inout xs[k % 3])
+        bump(inout ws[k % 3].ps[2].a)
+        h[1][k % 3][p.a % 3]
+      }
+    }
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.3" {
+  assert c3() == 527078
+}
+
+fn c4() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while (if next(inout k) > 17 {
+    ws[0].ps[k % 3].b = p.b
+    ps[next3(inout k)].b = {
+      p.a = next(inout k)
+      3
+    }
+    k + 4
+  } else { if k > 4 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 } }) + n < 6 {
+    n = n + 1
+    ps[1].b = tick(inout log, 5)
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.4" {
+  assert c4() == 281055
+}
+
+fn c5() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    if k < 1 { return fold(log, k, t, xs, g, h, ps, ws, p) }
+    p.b = {
+      if tick(inout log, 3) > 27 {
+        ps[k % 3].a = k
+      } else {
+        p.a = p.b
+      }
+      h[k % 3][0][next3(inout k)] = p.b
+      4
+    }
+    if ({
+      if ws[next(inout k) % 3].ps[k % 3].b > 1 {
+        ws[next3(inout k)].ps[k % 3].b = if k > 1 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 }
+      } else {
+        ws[next3(inout k)].ps[2].b = ws[k % 3].ps[k % 3].b
+      }
+      first(ps[k % 3], next(inout k))
+    }) > 22 {
+      bump(inout g[k % 3][next3(inout k)])
+      {
+        xs[k % 3] = 5
+        ps[next3(inout k)].b = if k > 2 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 }
+        tick(inout log, 1)
+      }
+    } else { tick(inout log, 2) }
+  }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.5" {
+  assert c5() == 980565
+}
+
+fn c6_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while first(p, next(inout k)) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.6" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c6_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 268096
+}
+
+fn c7() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  for _ in 0 ..< 3 {
+    var n: U32 = 0
+    while set_to(inout ws[k % 3].m, next(inout k)) + n < 6 {
+      n = n + 1
+    }
+    t = n
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.7" {
+  assert c7() == 715582
+}
+
+fn c8_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while set_p(inout p, next(inout k)) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.8" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c8_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 602534
+}
+
+fn c9() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while (if k > 2 { ws[next3(inout k)].ps[k % 3].b + 2 } else {
+    xs[k % 3] = tick(inout log, 3)
+    tick(inout log, 2)
+  }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.9" {
+  assert c9() == 909286
+}
+
+fn c10() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while mix({
+    h[next3(inout k)][next3(inout k)][boom(inout log, 8)] = 7 / zero()
+    ps[k % 3].b
+  }, tick(inout log, 1), if k > 3 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.10" {
+  let _ = c10() //~ PANIC "while_w 3.10"
+}
+
+fn c11_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while (if ({
+    g[2][0] = tick(inout log, 8)
+    ps[0].b + ws[next3(inout k)].ps[k % 3].a
+  }) > 14 {
+    h[k % 3][0][0] = 2
+    if (next(inout k) > 30) || (tick(inout log, 9) > 7) { 1 } else { 0 }
+  } else {
+    if (5 > 18) || (2 > 10) { 1 } else { 0 }
+  }) + n < 6 {
+    n = n + 1
+    g[{
+      ps[1].a = next(inout k)
+      next3(inout k)
+    }][{
+      p.a = {
+        let _ = p.b
+        ws[next3(inout k)].ps[1].a = p.a
+        mix(next(inout k), next(inout k), 2)
+      }
+      0
+    }] = ws[next3(inout k)].m
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.11" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c11_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 158767
+}
+
+test "while_w 3.12" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while set_p(inout p, {
+    if g[ws[2].ps[next(inout k) % 3].b % 3][k % 3] > 8 {
+      ws[k % 3].ps[next3(inout k)].b = 2
+    } else {
+      ws[next3(inout k)].ps[k % 3].a = ps[k % 3].a
+    }
+    k
+  }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 144807
+}
+
+fn c13() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    ws[k % 3].m = 3
+    first(ps[k % 3], next(inout k))
+  }) + n < 6 {
+    n = n + 1
+    ws[0].ps[k % 3].b = {
+      ws[next3(inout k)].ps[next(inout k) % 3].b = p.b
+      tick(inout log, 7)
+    }
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.13" {
+  assert c13() == 267468
+}
+
+test "while_w 3.14" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while rowv(g[k % 3], next(inout k)) + n < 6 {
+    n = n + 1
+    p.b = next(inout k)
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 268096
+}
+
+test "while_w 3.15" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while rowv(h[k % 3][next3(inout k)], fill_s(inout xs.slice(k % 3, 4), ws[boom(inout log, 4)].m)) + n < 6 { //~ PANIC "while_w 3.15" @76
+    n = n + 1
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 0
+}
+
+fn c16_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while ({
+    put_a(inout p, 97)
+    mix(k, xs[1], ws[k % 3].m)
+  }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.16" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c16_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 992355
+}
+
+fn c17_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while ({
+    h[k % 3][k % 3][1] = tick(inout log, 6)
+    ws[next3(inout k)].ps[k % 3].a = 3
+    next(inout k)
+  }) + n < 6 {
+    n = n + 1
+    h[next3(inout k)][p.b % 3][k % 3] = chk(inout log, 7)?
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.17" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c17_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 933206
+}
+
+test "while_w 3.18" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while set_p(inout p, next(inout k)) + n < 6 {
+    n = n + 1
+    ws[1].ps[{
+      put_a(inout ps[k % 3], 93)
+      0
+    }].a = first(p, k)
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 254817
+}
+
+fn c19() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    ws[1].ps[next3(inout k)].a = ps[1].b
+    ws[k % 3].ps[2].b = next(inout k)
+    12 / nine()
+  }) + n < 6 {
+    n = n + 1
+    ws[k % 3].ps[k % 3].a = if (ps[0].b > 24) && (3 > 28) { 1 } else { 0 }
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.19" {
+  assert c19() == 67719
+}
+
+test "while_w 3.20" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    let _ = 2
+    4 + 12 / nine()
+  }) + n < 6 {
+    n = n + 1
+    g[1][1] = tick(inout log, 7)
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 499606
+}
+
+fn c21() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  for _ in 0 ..< 3 {
+    var n: U32 = 0
+    while ({
+      p.b = fill_s(inout g[k % 3].slice(k % 3, 3), next(inout k))
+      k + (if 5 > 1 { k } else { h[k % 3][2][k % 3] })
+    }) + n < 6 {
+      n = n + 1
+    }
+    t = n
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.21" {
+  assert c21() == 905727
+}
+
+fn c22() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    let _ = 12 / nine()
+    if k < 2 { return fold(log, k, t, xs, g, h, ps, ws, p) }
+    if (h[0][next3(inout k)][k % 3] > 7) || (k > 20) { 1 } else { 0 }
+  }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.22" {
+  assert c22() == 980565
+}
+
+fn c23() -> U32 {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while (if ({
+    put_a(inout ws[next3(inout k)].ps[k % 3], 75)
+    set_to(inout p.b, 12 / nine())
+  }) > 1 {
+    ps[2].a = next(inout k)
+    set_to(inout ws[k % 3].ps[next3(inout k)].a, tick(inout log, 2))
+  } else {
+    if (tick(inout log, 3) > 15) || (3 > 1) { 1 } else { 0 }
+  }) + n < 6 {
+    n = n + 1
+    p.b = if (if (next(inout k) > 28) || (next(inout k) > 9) { 1 } else { 0 }) > 22 {
+      ws[2].m = {
+        bump(inout ws[2].ps[next3(inout k)].a)
+        {
+          xs[k % 3] = tick(inout log, 7)
+          ps[k % 3].b = next(inout k)
+          p.b
+        }
+      }
+      ws[p.b % 3].m = ws[{
+        p.a = next(inout k)
+        ps[k % 3].a = h[next3(inout k)][next3(inout k)][k % 3]
+        1
+      }].ps[k % 3].a
+      {
+        p.b = k
+        ps[2].a = 12 / nine()
+        if tick(inout log, 8) > 5 {
+          ps[next3(inout k)].b = tick(inout log, 9)
+          p.b = k
+          next(inout k)
+        } else { 4 }
+      }
+    } else {
+      ws[next3(inout k)].ps[next3(inout k)].a = if ws[k % 3].ps[k % 3].a > 30 {
+        ws[next3(inout k)].m = ps[2].b
+        h[k % 3][k % 3][k % 3] = k
+        5
+      } else {
+        p.b = next(inout k)
+        tick(inout log, 1)
+      }
+      h[{
+        ws[k % 3].m = k
+        p.a = k
+        0
+      }][next3(inout k)][next3(inout k)] = {
+        put_a(inout ps[k % 3], 85)
+        next(inout k)
+      }
+      ps[1].b
+    }
+  }
+  t = n
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "while_w 3.23" {
+  assert c23() == 47923
+}
+
+test "while_w 3.24" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while (if ws[{
+    xs[next3(inout k)] = next(inout k)
+    k % 3
+  }].m > 27 { tick(inout log, 2) } else {
+    ws[{
+      for _ in 0 ..< 2 {
+        ps[next3(inout k)].b = tick(inout log, 3)
+      }
+      k % 3
+    }].ps[2].b = 2
+    set_pa(inout p, next(inout k))
+  }) + n < 6 {
+    n = n + 1
+    p.a = 3
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 933204
+}
+
+test "while_w 3.25" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while ({
+    if 3 > 5 {
+      g[1][{
+        h[k % 3][next3(inout k)][k % 3] = tick(inout log, 6)
+        xs[next3(inout k)] = k
+        5 % 3
+      }] = {
+        ws[k % 3].ps[k % 3].b = tick(inout log, 7)
+        if (5 > 2) && (k > 22) {
+          ws[next3(inout k)].m = next(inout k)
+        } else {
+          p.b = ps[next3(inout k)].a
+        }
+        {
+          ws[next3(inout k)].ps[next3(inout k)].b = 2
+          p.a = next(inout k)
+          12 / nine()
+        }
+      }
+    } else {
+      ps[next(inout k) % 3].a = if (2 > 10) && (12 / nine() > 14) { 1 } else { 0 }
+    }
+    if (set_to(inout xs[k % 3], next(inout k)) > 22) && (set_pa(inout p, next(inout k)) > 3) { 12 / nine() } else {
+      ps[k % 3].a = {
+        ws[k % 3].ps[2].b = ws[k % 3].ps[k % 3].a
+        tick(inout log, 4)
+      }
+      {
+        let _ = p.a
+        h[next3(inout k)][2][{
+          bump(inout xs[next3(inout k)])
+          tick(inout log, 5) % 3
+        }]
+      }
+    }
+  }) + n < 6 {
+    n = n + 1
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 539465
+}
+
+fn c26_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while next(inout k) + next(inout k) + n < 6 {
+    n = n + 1
+    p.a = first(ps[k % 3], next(inout k))
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.26" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  let _ = c26_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 915001
+}
+
+test "while_w 3.27" {
+  var log: U32 = 0
+  var k: U32 = 0
+  var t: U32 = 0
+  var xs: [U32; 4] = new_xs()
+  var g: [[U32; 3]; 3] = new_g()
+  var h: [[[U32; 3]; 3]; 3] = new_h()
+  var ps: [P; 3] = new_ps()
+  var ws: [W; 3] = new_ws()
+  var p: P = P { a: 7, b: 8 }
+  var n: U32 = 0
+  while first(ps[k % 3], next(inout k)) + n < 6 {
+    n = n + 1
+    p.b = {
+      bump(inout p.a)
+      ws[k % 3].ps[{
+        h[k % 3][1][2] = tick(inout log, 3)
+        0
+      }].a
+    }
+  }
+  t = n
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 268096
+}
