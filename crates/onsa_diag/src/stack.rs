@@ -31,13 +31,16 @@ use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 /// number of them bounds. The walks through the
 /// declarations a type holds stop at a stack of their own, with an internal
 /// error (`onsa_sema::walk`). Measured on
-/// aarch64-apple-darwin in a debug build (2026-11-05, W5-19, the stack
-/// painted under the call, with the front end at `opt-level = 1` in the dev
-/// profile, `Cargo.toml`): `check` of one function 256 levels deep uses at
-/// most 0.6 MiB (255 nested calls `id(id(...))`; parentheses 0.3 MiB, of
-/// which the parser takes most, about 0.85 K a level), and `build` of such a
-/// function to C 7.2 MiB, most of it in the stages after the front end, which
-/// are not optimized. The interpreter bounds its call depth well
+/// aarch64-apple-darwin in a debug build (2026-11-30, W8-03 C4c1, the stack
+/// painted under the call, with the front end and `onsa_core` at
+/// `opt-level = 1` in the dev profile, `Cargo.toml`): `check` of one function
+/// 256 levels deep uses at most 1.1 MiB (255 nested calls `id(id(...))`;
+/// parentheses 0.7 MiB), and `build` of such a function to C about as much
+/// (8.6 MiB and 5.5 MiB with `onsa_core` not optimized). The forms that take
+/// the most in `build` take about 53 K each (`(x, x).0`, `[x][0]`), in the
+/// stages after lowering (the C backend), which are not optimized; lowering
+/// takes about 6 K each. The
+/// interpreter bounds its call depth well
 /// inside the stack (`onsa_interp::MAX_CALL_DEPTH`, measured there).
 pub const STACK_SIZE: usize = 64 << 20;
 

@@ -85,3 +85,17 @@ opt-level = 1
 
 [profile.dev.package.onsa_sema]
 opt-level = 1
+
+# Lowering, the normalization and the verifier are optimized a little in the
+# dev profile too, for the time of every command that lowers (`dump --core`,
+# `build`, `test`, the cases). Measured on aarch64-apple-darwin (2026-11-30),
+# before -> after, with `tools/compare.py speed all` over 7315 files: `check`
+# 35.7 -> 35.5 s, `fmt --check` 22.0 -> 21.9 s, `dump --core` 11.4 -> 9.3 s;
+# the phases of `onsa_cases --phases --lower` over 1692 files 4.37 -> 2.28 s
+# (normalize 0.83 -> 0.25 s). The build pays for it: after a touch of
+# `onsa_core` 2.9 -> 4.7 s, and then `cargo test --workspace --no-run`
+# 10.8 -> 16.2 s. The frames get smaller, so the stack is measured again
+# (`onsa_diag::stack::STACK_SIZE`, `onsa_interp::MAX_CALL_DEPTH`).
+# `overflow-checks` and `debug-assertions` are the profile's and stay on.
+[profile.dev.package.onsa_core]
+opt-level = 1
