@@ -105,8 +105,9 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
 /// Of a link ([`link`]), whether its child `c`, its `k`th, is its base: its
 /// first, an expression, whatever its role (a slice's first argument is of
 /// `Role::Read`). The one choice of [`base`] and of the bases `Walk::kids`
-/// and [`reads`] walk (D-15). A base so is of a link that reads or is a
-/// base itself; the role `Role::Base` is of the form of a node alone.
+/// and [`reads`] walk (D-15). A base so is of a link, at the head of a
+/// chain or a base itself ([`outermost`]); the role `Role::Base` is of the
+/// form of a node alone.
 pub fn is_base(k: usize, c: &Child<'_>) -> bool {
     k == 0 && matches!(c, Child::Expr(..))
 }
@@ -203,9 +204,11 @@ fn read(t: &Table, e: &Expr, base: bool, views: &dyn Fn(CTy) -> bool, f: &mut dy
 /// base, read what the bottom of their chain is (§5.2), its steps after:
 /// of a local, its path; of a view no place is, the places of each value
 /// it may be (the tails of a block and of the arms of a form, every one),
-/// and of another view, `None`; of a value of no view, nothing, and its
-/// children read on their own. The one choice of [`reads`] and of the
-/// reads the normalization keeps (W8-03 C3, C4b3, D-15).
+/// and of another view, `None`; of a value of no view, nothing. The links
+/// below a link are bases, so the chain is walked down once (W8-03 C4c2):
+/// of one that reads nothing, each of them is of the same bottom, and would
+/// read nothing either. The one choice of [`reads`] and of the reads the
+/// normalization keeps (W8-03 C3, C4b3, D-15).
 pub fn outermost(
     t: &Table,
     e: &Expr,
@@ -217,7 +220,8 @@ pub fn outermost(
     if base || !link && !matches!(e.kind, ExprKind::Local(_)) {
         return base && link;
     }
-    tails(t, e, &mut Vec::new(), views, f) && link
+    tails(t, e, &mut Vec::new(), views, f);
+    link
 }
 
 /// What [`outermost`] reads of the chain of `e`, `steps` below it, and

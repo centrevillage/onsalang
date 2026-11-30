@@ -66,8 +66,7 @@ pub(crate) struct Mark {
 pub(crate) struct Head {
     /// A literal at a destination: an element made apart is `own` (D2).
     pub(super) literal: bool,
-    /// A link of a chain that reads or a base (`paths::outermost`): its
-    /// first child is its base.
+    /// A link (`paths::outermost`): its first child is its base.
     pub(super) place: bool,
     /// The first children an `inout` argument writes through (`written_kids`).
     pub(super) thru: usize,

@@ -55,6 +55,15 @@ pub(crate) fn core_unnormalized(src: &str) -> Module {
     core_opts(src, crate::LowerOptions { skip_normalize: true, ..Default::default() })
 }
 
+/// [`crate::order::normalize`] of `f` of `m`, of a copy of its body (as
+/// `lower::finish` does of the body itself): its body and the locals it adds.
+pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, Vec<Local>), crate::order::Halt> {
+    let alias = crate::alias::with_views(f, &|t| m.facts(t).views);
+    let Some(mut body) = f.body.clone() else { return Ok((None, Vec::new())) };
+    let locals = crate::order::normalize(m, f, alias, &mut body)?;
+    Ok((Some(body), locals))
+}
+
 /// Lowering diagnostics of a source that checks cleanly.
 fn core_err(src: &str) -> Vec<onsa_diag::Diagnostic> {
     let (sources, pkg) = package(src);

@@ -12,7 +12,7 @@ use crate::{LowerOptions, dump_item, lower_with};
 /// Core made by hand: its body and the locals it adds.
 fn normalize_f(m: &mut Module) {
     let i = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
-    let (body, locals) = crate::order::normalize(m, &m.fns[i]).unwrap_or_else(|h| panic!("{h}"));
+    let (body, locals) = super::normalized_body(m, &m.fns[i]).unwrap_or_else(|h| panic!("{h}"));
     m.fns[i].body = body;
     m.fns[i].locals.extend(locals);
 }

@@ -322,10 +322,11 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
         for i in 0..module.fns.len() {
-            if module.fns[i].body.is_some() {
-                let (body, locals) = crate::order::normalize(&module, &module.fns[i])
+            let alias = crate::alias::with_views(&module.fns[i], &|t| module.facts(t).views);
+            if let Some(mut body) = module.fns[i].body.take() {
+                let locals = crate::order::normalize(&module, &module.fns[i], alias, &mut body)
                     .map_err(|h| LowerFailure::Order { span: h.at, message: h.to_string() })?;
-                module.fns[i].body = body;
+                module.fns[i].body = Some(body);
                 module.fns[i].locals.extend(locals);
             }
         }

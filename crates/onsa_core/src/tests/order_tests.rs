@@ -9,6 +9,7 @@ use crate::ir::*;
 use crate::order::{Halt, Left, Pending, Rest, Slot, Term, Walk};
 use crate::walk::Role;
 use crate::{LowerOptions, dump_item};
+use std::time::Duration;
 
 const HEAD: &str = "pub struct P {
   a: U32,
@@ -194,7 +195,7 @@ fn a_second_let_of_a_local_seen_writes_it() {
 
 /// The Core of `t.f`, `m.fns[g]`, its body that of `def` normalized.
 fn normalized(m: &mut Module, g: usize, def: &FnDef) -> String {
-    let (body, locals) = crate::order::normalize(m, def).expect("written");
+    let (body, locals) = super::normalized_body(m, def).expect("written");
     (m.fns[g].body, m.fns[g].locals) = (body, [def.locals.clone(), locals].concat());
     plain(&dump_item(m, "t.f"))
 }
@@ -403,7 +404,7 @@ fn rule(put: bool, shown: usize, made: impl FnOnce(&mut Walk<'_>) -> (Vec<Rest>,
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    let mut w = Walk::new(&m, g);
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
     let (list, r) = made(&mut w);
     let unit = Expr::new(Types::UNIT, onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0), ExprKind::Lit(Lit::Unit));
     let mut xs = vec![unit.clone(); list.len()];
@@ -640,7 +641,7 @@ fn halts(body: &str, change: impl FnOnce(&mut FnDef)) -> Halt {
     let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
     let mut def = m.fns[g].clone();
     change(&mut def);
-    crate::order::normalize(&m, &def).expect_err("no body")
+    super::normalized_body(&m, &def).expect_err("no body")
 }
 
 /// Whether `h` is an internal error of `what`.
@@ -684,7 +685,8 @@ fn what_the_walk_cannot_hold_is_an_internal_error() {
     // A block not flattened at a child: of a node walked alone, as `Walk::expr` flattens first.
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
-    let mut w = Walk::new(&m, m.fns.iter().find(|f| f.name == "t.f").expect("t.f"));
+    let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let value = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Unit));
     let mut x = Expr::new(Types::U32, span, ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(value)) }));
@@ -727,7 +729,8 @@ fn parts_moved_up_are_folded_again() {
     // is found by its root once a child writes it.
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
-    let mut w = Walk::new(&m, m.fns.iter().find(|f| f.name == "t.f").expect("t.f"));
+    let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let mut xs = vec![Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit)); 2];
     let path = |l| Some(crate::paths::Path { root: LocalId(l), steps: Vec::new() });
@@ -1127,7 +1130,7 @@ fn the_walk_holds_a_core_at_the_limit_of_depth() {
             m.fns[g] = def.clone();
             let depth = crate::verify::depth::deepest(&m);
             assert!((1390..=crate::CORE_DEPTH_LIMIT).contains(&depth), "{kind}: {depth}");
-            let out = onsa_diag::stack::with_stack_left(1400 * (24 << 10), || crate::order::normalize(&m, &def));
+            let out = onsa_diag::stack::with_stack_left(1400 * (24 << 10), || super::normalized_body(&m, &def));
             let (body, _) = out.unwrap_or_else(|h| panic!("{kind}: {h}"));
             let body = body.expect("a body");
             // Of the sum, `k`, `b` and each of its `n + 1` calls taken out; of a head, the loop kept.
@@ -1234,10 +1237,10 @@ fn the_index_takes_out_what_a_write_meets() {
 
 /// The normalization is linear in the size of a wide literal (W8-03 C4b):
 /// of seven forms whose earlier children a write meets or not, each of `n`
-/// and of `4n` elements (`n` 500, of the last two 2000), `order::normalize`
-/// alone, the least of three runs, takes less than 8 times as long at `4n`
-/// (4 of a linear time, 16 of a square): a read of a field the writes keep, reads of locals each
-/// written after, a read of a field of a field, many reads of the index
+/// and of `4n` elements (`n` 500, of the last two 4000),
+/// `order::normalize` alone ([`linear`]): a read of a field the writes
+/// keep, reads of locals each written after, a read of a field of a field,
+/// many reads of the index
 /// of a place after a value of many writes (b'), many parameters, many
 /// elements made apart before a block of many writes of its own local
 /// (C4b2: no scan of the writes for each child taken), and pairs of an
@@ -1293,21 +1296,125 @@ fn the_normalization_is_linear_in_a_wide_literal() {
         }),
     ];
     for (name, form) in forms {
-        // The square of the last two is small yet at 500 (the C4b2 report).
-        let n = if matches!(name, "innerout" | "pairs") { 2000 } else { 500 };
-        let time = |n: usize| {
+        // The square of the last two is small yet at 500 (the C4b2 report), and at 2000 that of
+        // the M19 and the G10 of the review of C4b (7.9 and 8.6 times, C4c2).
+        let n = match name {
+            "innerout" | "pairs" => 4000,
+            _ => 500,
+        };
+        let made = |n: usize| {
             let mut m =
                 core_opts(&format!("{HEAD}{}", form(n)), LowerOptions { skip_normalize: true, ..Default::default() });
             m.writes = crate::writes::module(&m);
-            let f = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-            let run = || {
-                let at = std::time::Instant::now();
-                crate::order::normalize(&m, f).unwrap_or_else(|h| panic!("{name}: {h}"));
-                at.elapsed()
-            };
-            (0..3).map(|_| run()).min().expect("three runs")
+            m
         };
-        let (small, large) = (time(n), time(4 * n));
-        assert!(large < small * 8, "{name}: {small:?} at {n}, {large:?} at {}", 4 * n);
+        let time = |m: &Module| {
+            let f = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+            let at = std::time::Instant::now();
+            super::normalized_body(m, f).unwrap_or_else(|h| panic!("{name}: {h}"));
+            at.elapsed()
+        };
+        let (small, large) = (made(n), made(4 * n));
+        linear(name, (n, 4), || time(&small), || time(&large));
+    }
+}
+
+/// The normalization is linear in the length of a chain of fields of a
+/// value of no view (W8-03 C4c2): its links below the outermost are bases,
+/// not walked down again each (`paths::outermost`). Of 40 elements of a
+/// literal, each a chain `n` long of the result of a call, and a block that
+/// writes after, `n` 15 and 120, `order::normalize` alone ([`linear`]).
+#[test]
+fn the_normalization_is_linear_in_a_chain_of_fields() {
+    onsa_diag::stack::run(|| {
+        let made = |n: usize| {
+            let mut types = "pub struct N0 {\n  x: U32,\n}\nfn mk0(a: U32) -> N0 {\n  N0 { x: a }\n}\n".to_string();
+            for i in 1..=n {
+                let j = i - 1;
+                types += &format!(
+                    "pub struct N{i} {{\n  f: N{j},\n}}\nfn mk{i}(a: U32) -> N{i} {{\n  N{i} {{ f: mk{j}(a) }}\n}}\n"
+                );
+            }
+            let items = vec![format!("mk{n}(v){}.x", ".f".repeat(n)); 40].join(", ");
+            let body = format!(
+                "pub fn f(c: U32) -> U32 {{\n  var v = c\n  let t = [{items}, {{\n    v = 1\n    5\n  }}]\n  t[0]\n}}\n"
+            );
+            let mut m =
+                core_opts(&format!("{types}{body}"), LowerOptions { skip_normalize: true, ..Default::default() });
+            m.writes = crate::writes::module(&m);
+            m
+        };
+        let time = |m: &Module| {
+            let f = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+            let at = std::time::Instant::now();
+            super::normalized_body(m, f).unwrap_or_else(|h| panic!("{h}"));
+            at.elapsed()
+        };
+        // Of the chain walked down again at each link, 7.8 to 8.5 times from 30 to 120 (C4c2): 15 to 120.
+        let (small, large) = (made(15), made(120));
+        linear("chain", (15, 8), || time(&small), || time(&large));
+    });
+}
+
+/// Of a time `small` at size `n` and `large` at `k` times `n`, the least
+/// of five runs of each in turn, so a load on the machine that falls on one
+/// falls on the other too (W8-03 C4c2: the times of three runs of one and
+/// then of the other were apart under a heavy build): the large less than
+/// `2k` times the small (`k` of a linear time, `k * k` of a square).
+fn linear(name: &str, (n, k): (usize, u32), mut small: impl FnMut() -> Duration, mut large: impl FnMut() -> Duration) {
+    let (mut s, mut l) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        (s, l) = (s.min(small()), l.min(large()));
+    }
+    let at = n * k as usize;
+    println!("{name}: {s:?} at {n}, {l:?} at {at}, x{:.1}", l.as_secs_f64() / s.as_secs_f64());
+    assert!(l < s * 2 * k, "{name}: {s:?} at {n}, {l:?} at {at}");
+}
+
+/// The verifier is linear in the size of the views of a function (W8-03
+/// C4c2): of four forms, each of `n` and of `4n`, `verify::verify_form`
+/// alone ([`linear`]): many elements of a literal, each a projection of a
+/// view (`xs.slice(0, 2)[i]`), of a view of a form, or of a view of a view,
+/// its index in a block that writes `k`, so the normalization names each
+/// projection (`alias __r`) and `k` is written after each (V-21 looks at the
+/// aliases of the root written alone), and chains of `slice` `n` long, each
+/// link to a `let` of its own (`alias::with_views` takes the path of a
+/// view of a view, not walked again down the chain). The two of the C4b3
+/// mutants D6 (V-21 looks at every alias) and D2 (the chain walked again)
+/// are 10 and 11.6 times.
+#[test]
+fn the_verifier_is_linear_in_views() {
+    // A chain of 120 links is that deep a nesting (`rules/common.md` 3.4).
+    onsa_diag::stack::run(verifier_forms);
+}
+
+/// The forms of [`the_verifier_is_linear_in_views`].
+fn verifier_forms() {
+    let list = |n: usize, f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join(", ");
+    let block = |w: &str, v: &str| format!("({{\n    {w}\n    {v}\n  }})");
+    let at = format!("[{} % 2]", block("k = 2", "c"));
+    let fun = |items: String| {
+        let late = block("xs[0] = mkp(9)", "mkp(3)");
+        let vars =
+            "  var xs = [mkp(20), mkp(30)]\n  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]\n  var k = 0\n";
+        let end = "  t[0].a +% k +% grid[0][0].a +% xs[0].a\n";
+        format!("{HEAD}pub fn f(c: U32) -> U32 {{\n{vars}  let t = [{items}, {late}]\n{end}}}\n")
+    };
+    let forms: [(&str, &dyn Fn(usize) -> String); 4] = [
+        ("proj", &|n| fun(list(n, &|_| format!("xs.slice(0, 2){at}")))),
+        ("if", &|n| fun(list(n, &|_| format!("(if c == 0 {{ xs.slice(0, 2) }} else {{ grid[1].slice(0, 2) }}){at}")))),
+        ("slices", &|n| fun(list(n, &|_| format!("xs.slice(0, 2).slice(0, 2){at}")))),
+        ("chain", &|n| fun(list(16, &|_| format!("xs{}{at}", ".slice(0, 2)".repeat(n))))),
+    ];
+    for (name, form) in forms {
+        let n = if name == "chain" { 30 } else { 500 };
+        let made = |n: usize| core_opts(&form(n), LowerOptions::default());
+        let time = |m: &Module| {
+            let at = std::time::Instant::now();
+            crate::verify::verify_form(m, m.form).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            at.elapsed()
+        };
+        let (small, large) = (made(n), made(4 * n));
+        linear(name, (n, 4), || time(&small), || time(&large));
     }
 }

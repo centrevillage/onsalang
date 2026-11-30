@@ -25,7 +25,7 @@ mod place;
 mod take;
 mod tree;
 
-use crate::alias::{self, Table};
+use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, Place, Stmt, StmtKind};
 use crate::paths::Path;
@@ -112,22 +112,22 @@ fn internal<T>(at: Span, what: &'static str) -> R<T> {
     Err(Halt { at, what })
 }
 
-/// `f` of `m` in the normal form of the order: its body and the locals it
-/// adds, or why there are none. `f` is left as it is.
+/// `body` of `f` of `m`, taken out of it (no copy, W8-03 C4c2), in the
+/// normal form of the order, of `alias`, the table of `f` and its views
+/// ([`crate::alias::with_views`], made before the body is taken): the
+/// locals it adds, or why there are none.
 #[doc(hidden)]
-pub fn normalize(m: &Module, f: &FnDef) -> R<(Option<Block>, Vec<Local>)> {
-    let (mut w, mut body) = (Walk::new(m, f), f.body.clone());
-    if let Some(b) = &mut body {
-        w.block(b, Role::Dest, true)?;
-    }
-    Ok((body, w.locals))
+pub fn normalize(m: &Module, f: &FnDef, alias: Table, body: &mut Block) -> R<Vec<Local>> {
+    let mut w = Walk::new(m, f, alias);
+    w.block(body, Role::Dest, true)?;
+    Ok(w.locals)
 }
 
 impl<'a> Walk<'a> {
-    /// The walk of `f` of `m`, at its start: its parameters seen.
-    pub(crate) fn new(m: &'a Module, f: &'a FnDef) -> Walk<'a> {
+    /// The walk of `f` of `m`, of `alias`, its table and its views, at its
+    /// start: its parameters seen.
+    pub(crate) fn new(m: &'a Module, f: &'a FnDef, alias: Table) -> Walk<'a> {
         let n = f.locals.len();
-        let alias = alias::with_views(f, &|t| m.facts(t).views);
         let mut visible = vec![false; n];
         f.params.iter().for_each(|p| visible[p.local.0 as usize] = true);
         let (seen, reads, undo, out) = (Seen::new(n), Vec::new(), Vec::new(), Vec::new());
