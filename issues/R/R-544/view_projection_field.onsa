@@ -1,0 +1,25 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+pub struct WA {
+  ps: [P; 2],
+  n: U32,
+}
+fn mkp(a: U32) -> P {
+  P { a: a, b: a +% 1 }
+}
+fn bump(inout k: U32) -> U32 {
+  k = k +% 10
+  k
+}
+pub fn f(c: U32, d: U32) -> U32 {
+  var ws = [WA { ps: [mkp(c +% 100), mkp(d +% 110)], n: 1 }, WA { ps: [mkp(c +% 120), mkp(d +% 130)], n: 2 }]
+  var v = c
+  let t = [ws.slice(0, 2)[c].ps[bump(inout v) % 2], ({
+    ws[0].ps[0] = mkp(5)
+    ws[0].ps[1] = mkp(6)
+    mkp(3)
+  })]
+  t[0].a +% t[1].a *% 3 +% v
+}
