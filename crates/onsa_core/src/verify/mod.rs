@@ -154,7 +154,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             visible: vec![false; f.locals.len()],
             aliases: crate::alias::with_views(f, &|t| m.facts(t).views),
             aliased: aliased::Aliased::of(f),
-            normal: normal::Normal::new(form == Form::Normal, found.is_some(), f.locals.len()),
+            normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
             undo: Vec::new(),
             lets: vec![false; f.locals.len()],
             named: vec![false; f.locals.len()],

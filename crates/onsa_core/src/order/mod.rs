@@ -6,7 +6,7 @@
 //! node is to be taken before it (`node.rs`, one rule): what it put out,
 //! the statements since a mark, and what is left of it in the tree. They
 //! read the predicates and the tables of the verifier (`walk::stand`,
-//! `effects`, `paths`, `writes::Seen` and `known`, D-15). An earlier child
+//! `effects`, `paths`, `writes::Seen` and `Known`, D-15). An earlier child
 //! is taken by its role alone (`take.rs`). What a tree may not hold goes
 //! out (R1, `tree.rs`): a block is flattened, and a form of statements or a
 //! node that writes at a position of a tree goes to a `let __t` before.
@@ -19,6 +19,7 @@
 //! it cannot hold is an internal error ([`Halt`], memo 3.4).
 
 mod cond;
+pub(crate) mod index;
 mod node;
 mod place;
 mod take;
@@ -29,7 +30,7 @@ use crate::effects::{self, Own};
 use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, Place, Stmt, StmtKind};
 use crate::paths::Path;
 use crate::walk::{Of, Role, stand, stmt_children, stmt_children_mut};
-use crate::writes::{Seen, known};
+use crate::writes::{Known, Seen};
 use cond::Flags;
 pub(crate) use node::{Head, Mark, Rest};
 use onsa_diag::Span;
@@ -60,6 +61,8 @@ pub(crate) struct Walk<'a> {
     f: &'a FnDef,
     /// The aliases and the views of `f`, as the verifier's.
     alias: Table,
+    /// Of the locals of `f`, those of a known place.
+    known: Known,
     /// The locals made, after those of `f`.
     locals: Vec<Local>,
     /// Of the statements put out: the places written and the locals declared.
@@ -68,7 +71,7 @@ pub(crate) struct Walk<'a> {
     /// (an element made apart too), the statements that loop or leave.
     events: u32,
     /// The places read by what is left of the trees walked, a range of
-    /// each ([`Rest::reads`]); `None` of one not known (`writes::known`).
+    /// each ([`Rest::reads`]); `None` of one not known (`writes::Known`).
     /// False of a read let go in the range of a child taken (`take.rs`).
     pub(crate) reads: Vec<(Option<Path>, bool)>,
     /// The locals of `f` seen where the walk is, and those that became so,
@@ -128,7 +131,22 @@ impl<'a> Walk<'a> {
         let mut visible = vec![false; n];
         f.params.iter().for_each(|p| visible[p.local.0 as usize] = true);
         let (seen, reads, undo, out) = (Seen::new(n), Vec::new(), Vec::new(), Vec::new());
-        Walk { m, f, alias, locals: Vec::new(), seen, events: 0, reads, visible, undo, out, dead: false, flags: None }
+        let known = Known::of(Some(f), m);
+        Walk {
+            m,
+            f,
+            alias,
+            known,
+            locals: Vec::new(),
+            seen,
+            events: 0,
+            reads,
+            visible,
+            undo,
+            out,
+            dead: false,
+            flags: None,
+        }
     }
 
     /// Block `b`, which opens, its value of `role` stored where it goes when `dest`.
@@ -272,9 +290,9 @@ impl<'a> Walk<'a> {
         self.seen.write(p);
     }
 
-    /// `p`, or `None` when it is of no known place in `f` (`writes::known`).
+    /// `p`, or `None` when it is of no known place in `f` (`writes::Known`).
     fn known(&self, p: Path) -> Option<Path> {
-        known(Some(self.f), self.m, p)
+        self.known.path(p)
     }
 
     /// Local `l`, new.

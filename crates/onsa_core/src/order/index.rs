@@ -1,0 +1,129 @@
+//! The reads of the earlier children of a node by their places (W8-03 C4b,
+//! memo 2.1): a tree of the steps of their paths from the root, in which a
+//! write finds the reads it meets (the relation of `paths::meets`) by the
+//! nodes of its own steps alone, and takes them out ([`Index::met`]). Each
+//! read is put in once and taken out once, and a node cut off is never
+//! reached again, so the writes of a node cost a time of their steps and
+//! of the reads put in (memo 3).
+
+use std::collections::HashMap;
+
+use crate::paths::{Path, Step};
+
+/// What the tree holds of a read: of [`Pending`](super::Pending), the child
+/// and the index of the read in `Walk::reads`.
+pub(crate) type Entry = (u32, u32);
+
+/// The key of a step of [`Index::by`]: a field by its index, an index
+/// (any, as `paths::disjoint` parts none) by one past every field.
+const INDEX: u32 = u32::MAX;
+
+/// A node of the tree: the reads whose paths end at it, and its children
+/// with the keys of their steps.
+#[derive(Debug, Default)]
+struct Node {
+    at: Vec<Entry>,
+    kids: Vec<(u32, u32)>,
+}
+
+/// The reads put in, by place; a read of no known place apart (`None`, it
+/// meets every write).
+#[derive(Debug, Default)]
+pub(crate) struct Index {
+    /// Node 0, when any, is above the roots. A node cut off is left empty.
+    nodes: Vec<Node>,
+    /// The child of a node by the key of its step: under node 0, a root by
+    /// its local; else a step `Field` by its index, a step `Index` by [`INDEX`].
+    by: HashMap<(u32, u32), u32>,
+    unknown: Vec<Entry>,
+}
+
+fn key(s: Step) -> u32 {
+    match s {
+        Step::Field(i) => i,
+        Step::Index => INDEX,
+    }
+}
+
+impl Index {
+    /// Read `e` of the place `path` put in.
+    pub(crate) fn insert(&mut self, path: Option<&Path>, e: Entry) {
+        let Some(p) = path else { return self.unknown.push(e) };
+        if self.nodes.is_empty() {
+            self.nodes.push(Node::default());
+        }
+        let mut n = self.child(0, p.root.0);
+        for &s in &p.steps {
+            n = self.child(n, key(s));
+        }
+        self.nodes[n as usize].at.push(e);
+    }
+
+    /// The child of node `n` by key `k`, made when there is none.
+    fn child(&mut self, n: u32, k: u32) -> u32 {
+        let next = self.nodes.len() as u32;
+        let c = *self.by.entry((n, k)).or_insert(next);
+        if c == next {
+            self.nodes.push(Node::default());
+            self.nodes[n as usize].kids.push((k, c));
+        }
+        c
+    }
+
+    /// The reads that write `w` may meet (`paths::meets`), taken out to
+    /// `out`: those of no known place; of `w` of none, all of them, the tree
+    /// made anew; else those on the way of its steps (a read a prefix of
+    /// `w`, or apart from it only by an index), and below its end (`w` a
+    /// prefix of the read), whose nodes are cut off.
+    pub(crate) fn met(&mut self, w: Option<&Path>, out: &mut Vec<Entry>) {
+        out.append(&mut self.unknown);
+        let Some(w) = w else {
+            self.nodes.drain(..).for_each(|mut n| out.append(&mut n.at));
+            return self.by.clear();
+        };
+        if let Some(&n) = self.by.get(&(0, w.root.0)) {
+            self.down(n, &w.steps, out);
+        }
+    }
+
+    /// [`Index::met`] from node `n`, where `steps` are left of the write: a
+    /// step `Field` goes to the child of that field and to one of an index
+    /// (of a type that does not match, which no typed place makes, memo
+    /// X2), a step `Index` to every child.
+    fn down(&mut self, n: u32, steps: &[Step], out: &mut Vec<Entry>) {
+        out.append(&mut self.nodes[n as usize].at);
+        let Some((&s, rest)) = steps.split_first() else { return self.cut(n, out) };
+        match s {
+            Step::Field(i) => {
+                for k in [i, INDEX] {
+                    if let Some(&c) = self.by.get(&(n, k)) {
+                        self.down(c, rest, out);
+                    }
+                }
+            }
+            // The children of `n` are not cut while it is: those of a child are.
+            Step::Index => {
+                for i in 0..self.nodes[n as usize].kids.len() {
+                    let c = self.nodes[n as usize].kids[i].1;
+                    self.down(c, rest, out);
+                }
+            }
+        }
+    }
+
+    /// The reads below node `n` taken out to `out`, its children cut off.
+    fn cut(&mut self, n: u32, out: &mut Vec<Entry>) {
+        if self.nodes[n as usize].kids.is_empty() {
+            return;
+        }
+        let mut stack = vec![n];
+        while let Some(n) = stack.pop() {
+            let node = &mut self.nodes[n as usize];
+            out.append(&mut node.at);
+            for (k, c) in std::mem::take(&mut node.kids) {
+                self.by.remove(&(n, k));
+                stack.push(c);
+            }
+        }
+    }
+}

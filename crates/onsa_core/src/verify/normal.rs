@@ -13,7 +13,7 @@
 //! (`writes::Seen`, the record the normalization reads too), by the one
 //! door of what a call writes (`Writes::call`, V-29) and `stmt_written`, a
 //! place through a view or an alias not named of no known place
-//! (`writes::known`). O(nodes); an assignment compares the places written
+//! (`writes::Known`). O(nodes); an assignment compares the places written
 //! in its value with those its indices read.
 
 use onsa_diag::Span;
@@ -24,7 +24,7 @@ use crate::effects::{self, Own};
 use crate::ir::*;
 use crate::paths::{self, Path, disjoint};
 use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, Stand, shape, stand};
-use crate::writes::{Seen, SeenMark, known};
+use crate::writes::{Known, Seen, SeenMark};
 
 #[derive(Default)]
 pub(super) struct Normal {
@@ -46,6 +46,8 @@ pub(super) struct Normal {
     events: u32,
     /// While a form or an assignment is walked, what is written and declared.
     seen: Seen,
+    /// Of the locals, those of a known place.
+    known: Known,
     /// Of the assignment walked, where it began, and where its value ends in `seen`.
     assign: Option<(Mark, usize)>,
     /// The errors, when they are collected (`normal_errors`).
@@ -63,8 +65,10 @@ pub(super) type Begun = Option<((u8, Option<Span>, &'static str), Option<(Mark, 
 pub(super) struct Saved(Option<(u8, Option<Span>, &'static str)>, u32, u32);
 
 impl Normal {
-    pub(super) fn new(on: bool, collect: bool, locals: usize) -> Normal {
-        Normal { on, found: collect.then(Vec::new), seen: Seen::new(locals), ..Normal::default() }
+    /// Of function `f` of `m`, its rules checked when `on`, its errors collected when `collect`.
+    pub(super) fn new(on: bool, collect: bool, f: &FnDef, m: &Module) -> Normal {
+        let (seen, known) = (Seen::new(f.locals.len()), Known::of(Some(f), m));
+        Normal { on, found: collect.then(Vec::new), seen, known, ..Normal::default() }
     }
 
     fn open(&mut self, unit: &'static str) -> (u8, Option<Span>, &'static str) {
@@ -205,11 +209,12 @@ impl<'a> V<'a> {
         if n.seen.kept() {
             // Of a local seen, a `Let` writes it (a second definition, V-04).
             let first = |l: &LocalId| !self.visible[l.0 as usize];
-            let known = |p| known(self.f, self.m, Path::of_place(&self.aliases, p));
+            let (seen, known) = (&mut n.seen, &n.known);
+            let known = |p| known.path(Path::of_place(&self.aliases, p));
             match &s.kind {
-                StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l) => n.seen.declare(*l),
-                StmtKind::Let(l, _) => n.seen.write(known(&Place::Local(*l))),
-                StmtKind::Assign(p, _) => n.seen.write(known(p)),
+                StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l) => seen.declare(*l),
+                StmtKind::Let(l, _) => seen.write(known(&Place::Local(*l))),
+                StmtKind::Assign(p, _) => seen.write(known(p)),
                 _ => {}
             }
         }
@@ -229,7 +234,7 @@ impl<'a> V<'a> {
         let (writes, defined) = (seen.writes(m, end), seen.declared(m));
         if !writes.is_empty() || defined {
             let (mut reads, mut inner) = (Vec::new(), defined && seen.since(m, p.root()));
-            paths::reads(&self.aliases, place, &mut |r| reads.push(known(self.f, self.m, r)));
+            paths::reads(&self.aliases, place, &mut |r| reads.push(n.known.path(r)));
             if defined {
                 paths::reads(&Table::default(), place, &mut |r| inner |= seen.since(m, r.root));
             }
@@ -277,8 +282,8 @@ impl<'a> V<'a> {
         let n = &mut self.normal;
         n.events += (form.is_none() && own != Own::Pure) as u32;
         if n.seen.kept() && own == Own::Writes {
-            let (seen, f, m) = (&mut n.seen, self.f, self.m);
-            if !self.m.writes.call(e, &self.aliases, &mut |_, path| seen.write(known(f, m, path))) {
+            let (seen, known) = (&mut n.seen, &n.known);
+            if !self.m.writes.call(e, &self.aliases, &mut |_, path| seen.write(known.path(path))) {
                 seen.write(None);
             }
         }

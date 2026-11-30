@@ -10,6 +10,7 @@ use std::ops::Range;
 use onsa_diag::Span;
 
 use super::cond::{Arm, Opened};
+use super::index::Index;
 use super::{Left, Pending, R, Slot, Term, Walk, internal};
 use crate::effects::{self, Own};
 use crate::ir::Expr;
@@ -110,17 +111,15 @@ impl Walk<'_> {
         dest: bool,
         base: bool,
     ) -> R<(Rest, Pending<'e>, Option<Arm>)> {
-        let (m, f, tys) = (self.m, self.f, &self.m.tys);
+        let (m, tys) = (self.m, &self.m.tys);
         let own = effects::own(x, tys);
         let (path, place) = paths::outermost(&self.alias, x, base);
         let start = self.reads.len();
         if let Some(p) = path {
-            self.reads.push((crate::writes::known(Some(f), m, p), true));
+            self.reads.push((self.known.path(p), true));
         }
         let mut writes = Vec::new();
-        if own == Own::Writes
-            && !m.writes.call(x, &self.alias, &mut |_, p| writes.push(crate::writes::known(Some(f), m, p)))
-        {
+        if own == Own::Writes && !m.writes.call(x, &self.alias, &mut |_, p| writes.push(self.known.path(p))) {
             writes.push(None);
         }
         let mut stands = Vec::new();
@@ -253,31 +252,32 @@ impl Walk<'_> {
     /// E1, the child is the node, `counted`). One taken whose effects or
     /// element made apart are left is evaluated before the child too, so
     /// the earlier ones meet (a) as if the child acted (the closure). The
-    /// fold of `pending` first: where no term holds of it, none is looked at;
-    /// where (b) holds of none, none past the last `Pend::live` one (M1).
+    /// fold of `pending` first: where no term holds of it, none is looked
+    /// at. Of (b), the children whose reads the writes meet are found by
+    /// place ([`Pending::met`]); only those and the `Pend::live` ones are
+    /// looked at, as no term holds of any other (memo 2.2). The reads met
+    /// are taken out of `pending`, so what it gives is to be given to
+    /// [`Walk::settle`] with `pending`, as `Walk::kids` does.
     pub(crate) fn before(&self, pending: &mut Pending<'_>, m: Mark, r: &Rest, counted: bool) -> Vec<(usize, Term)> {
         let (put, mut acting, mut taken) = (self.out.len() > m.out, self.acts(m), Vec::new());
         let end = self.seen.written();
         let out = self.seen.outside(m.seen, end);
         let (any, wrote) = pending.fold();
-        let reads = out && pending.may_read(&self.reads, self.seen.seen_out(m.seen, end));
-        let read = || !r.reads.is_empty();
+        let met = if out { pending.met(&self.reads, self.seen.seen_out(m.seen, end)) } else { Vec::new() };
+        let (reads, read) = (!met.is_empty(), || !r.reads.is_empty());
         if term(put, acting, (&any, wrote), r, counted, (|| reads, read)).is_none() {
             return taken;
         }
-        let mut live = pending.live;
-        for (j, p) in pending.list.iter().enumerate().rev() {
-            if live == 0 && !reads {
-                break;
-            }
-            live -= u32::from(p.live());
+        let (mut live, mut met) = (pending.live.iter().rev().copied().peekable(), met.into_iter().peekable());
+        while let Some(j) = live.peek().max(met.peek()).copied() {
+            let (_, hit) = (live.next_if_eq(&j), met.next_if_eq(&j).is_some());
+            let p = &pending.list[j as usize];
             let wrote = p.rest.writes(&self.seen);
             let count = counted && p.counted;
-            let read = || self.meets(r.reads.clone(), self.seen.seen_out(p.rest.seen.0, p.rest.seen.1));
-            let overlaps = || self.meets(p.rest.reads.clone(), self.seen.seen_out(m.seen, end));
-            let Some(t) = term(put, acting, (&p.rest, wrote), r, count, (overlaps, read)) else { continue };
+            let read = || self.read(r.reads.clone(), self.seen.seen_out(p.rest.seen.0, p.rest.seen.1));
+            let Some(t) = term(put, acting, (&p.rest, wrote), r, count, (|| hit, read)) else { continue };
             acting |= p.rest.eff || p.rest.own;
-            taken.push((j, t));
+            taken.push((j as usize, t));
         }
         taken
     }
@@ -294,6 +294,19 @@ impl Walk<'_> {
     pub(super) fn meets<'w>(&self, reads: Range<usize>, mut writes: impl Iterator<Item = &'w Option<Path>>) -> bool {
         let reads = &self.reads[reads];
         !reads.is_empty() && writes.any(|w| reads.iter().any(|r| r.1 && paths::meets(r.0.as_ref(), w.as_ref())))
+    }
+
+    /// [`Walk::meets`] by a tree of `writes` each read is looked up in (the
+    /// relation is the same both ways), in a time of both, not of their
+    /// product: of (b'), many reads of a child after one of many writes.
+    fn read<'w>(&self, reads: Range<usize>, writes: impl Iterator<Item = &'w Option<Path>>) -> bool {
+        let mut tree = Index::default();
+        writes.for_each(|w| tree.insert(w.as_ref(), (0, 0)));
+        let mut hit = Vec::new();
+        self.reads[reads].iter().filter(|r| r.1).any(|r| {
+            tree.met(r.0.as_ref(), &mut hit);
+            !hit.is_empty()
+        })
     }
 
     /// Where the walk is.

@@ -1,16 +1,16 @@
 //! Taking the earlier children of a node out of its tree before a later one
 //! (W8-03 C3a1b, memo 2.2): the earlier children still in the tree with a
-//! fold of them ([`Pending`]), and how one is taken, by its role alone
-//! ([`Walk::settle`]).
+//! fold of them and their reads by place ([`Pending`]), and how one is
+//! taken, by its role alone ([`Walk::settle`]).
 
-use std::collections::HashMap;
 use std::ops::Range;
 
 use onsa_diag::Span;
 
+use super::index::Index;
 use super::{Mark, R, Rest, Term, Walk, internal};
 use crate::ir::{CTy, Expr, ExprKind, Local, LocalId, LocalKind, Place, Stmt, StmtKind};
-use crate::paths::{self, Path};
+use crate::paths::Path;
 use crate::walk::Role;
 use crate::writes::Seen;
 
@@ -39,8 +39,9 @@ pub(crate) struct Pend<'e> {
     pub(super) counted: bool,
     /// A write of it was seen out of it once it was walked.
     wrote: bool,
-    /// Its reads are of [`Pending::roots`].
-    folded: bool,
+    /// Its first read is met by what the child it is taken before writes
+    /// ([`Pending::met`]), until it is taken.
+    first: bool,
 }
 
 impl Pend<'_> {
@@ -56,23 +57,25 @@ impl Pend<'_> {
     }
 }
 
-/// The earlier children still in a tree, of each something left, and a
-/// fold of them: how many leave effects, an element made apart and a write
-/// seen out, how many are [`Pend::live`], and of their reads folded, how
-/// many are of each root (`None` of a place not known). Where no term of [`Walk::before`] holds of the
+/// The earlier children of a tree, of each something left when it was
+/// put, and a fold of them: how many leave effects, an element made apart
+/// and a write seen out. Where no term of [`Walk::before`] holds of the
 /// fold, none holds of any of them (memo 5.1); a child taken leaves it, so
-/// it stays a bound once children are taken.
+/// it stays a bound once children are taken. A child taken stays where it
+/// is, of what it keeps (memo 2.1, 3: their numbers never move); those
+/// [`Pend::live`] are listed, and the reads of `list[..indexed]`, put in
+/// [`Index`] once a child writes (memo 2.1, 5), are taken out by the
+/// writes they meet.
 #[derive(Default)]
 pub(crate) struct Pending<'e> {
     pub(crate) list: Vec<Pend<'e>>,
     pub(super) eff: u32,
     pub(super) own: u32,
     wrote: u32,
-    pub(super) live: u32,
-    roots: HashMap<Option<LocalId>, u32>,
-    /// `list[..folded]` have their reads in `roots`, which are folded only
-    /// when a child writes, once.
-    folded: usize,
+    /// The children `Pend::live`, in order (of one taken, until `Walk::settle` ends).
+    pub(super) live: Vec<u32>,
+    index: Option<Box<Index>>,
+    indexed: usize,
 }
 
 type Reads = [(Option<Path>, bool)];
@@ -82,15 +85,18 @@ impl<'e> Pending<'e> {
     /// `counted`, as earlier ones, unless nothing is left of them.
     pub(crate) fn push(&mut self, x: Left<'e>, (role, counted): (Role, bool), rest: Rest, seen: &Seen) {
         match x {
-            Left::One(x) => self.add(Pend { wrote: rest.writes(seen), x, role, rest, counted, folded: false }),
-            Left::Parts(parts) => parts.list.into_iter().for_each(|p| self.add(Pend { folded: false, ..p })),
+            Left::One(x) => self.add(Pend { wrote: rest.writes(seen), x, role, rest, counted, first: false }),
+            Left::Parts(parts) => parts.list.into_iter().for_each(|p| self.add(p)),
         }
     }
 
     fn add(&mut self, p: Pend<'e>) {
         if p.left() {
             (self.eff, self.own) = (self.eff + u32::from(p.rest.eff), self.own + u32::from(p.rest.own));
-            (self.wrote, self.live) = (self.wrote + u32::from(p.wrote), self.live + u32::from(p.live()));
+            self.wrote += u32::from(p.wrote);
+            if p.live() {
+                self.live.push(self.list.len() as u32);
+            }
             self.list.push(p);
         }
     }
@@ -106,61 +112,60 @@ impl<'e> Pending<'e> {
         (Rest { eff: self.eff > 0, own: self.own > 0, ..Rest::default() }, self.wrote > 0)
     }
 
-    /// Whether a read of them may be of a place one of `writes` writes, by
-    /// its root (M2), those not yet folded folded first.
-    pub(super) fn may_read<'w>(&mut self, reads: &Reads, mut writes: impl Iterator<Item = &'w Option<Path>>) -> bool {
-        for p in &mut self.list[self.folded..] {
-            p.folded = true;
-            count(&mut self.roots, &reads[p.rest.reads.clone()], true);
+    /// The children of which a read not let go (of `reads`) may be of a
+    /// place one of `writes` writes, from the last, each once, a child whose
+    /// first read is one marked `Pend::first`. Those not yet indexed are
+    /// first; the reads met are taken out of the index, so each child of
+    /// them is to be taken: [`Walk::before`] takes them, and `Walk::settle`
+    /// lets go of their reads. One taken, or let go, may be met still, and
+    /// is passed over.
+    pub(super) fn met<'w>(&mut self, reads: &Reads, writes: impl Iterator<Item = &'w Option<Path>>) -> Vec<u32> {
+        let index = self.index.get_or_insert_with(Box::default);
+        for (j, p) in self.list.iter().enumerate().skip(self.indexed) {
+            for k in p.rest.reads.clone().filter(|&k| reads[k].1) {
+                index.insert(reads[k].0.as_ref(), (j as u32, k as u32));
+            }
         }
-        self.folded = self.list.len();
-        let unknown = self.roots.contains_key(&None);
-        writes.any(|w| match w {
-            Some(w) => unknown || self.roots.contains_key(&Some(w.root)),
-            None => !self.roots.is_empty(),
-        })
+        self.indexed = self.list.len();
+        let mut hits = Vec::new();
+        writes.for_each(|w| index.met(w.as_ref(), &mut hits));
+        let mut met = Vec::new();
+        for (j, k) in hits {
+            let (p, k) = (&mut self.list[j as usize], k as usize);
+            if p.rest.reads.contains(&k) && reads[k].1 {
+                p.first |= k == p.rest.reads.start;
+                met.push(j);
+            }
+        }
+        met.sort_unstable_by(|a, b| b.cmp(a));
+        met.dedup();
+        met
     }
 
     /// Child `j` taken: it leaves the fold, its reads let go but those of
-    /// `keep` (in `reads`), which it reads still.
+    /// `keep` (in `reads`), which it reads still, and which stay in the
+    /// index, met by no write of what it is taken before.
     fn forget(&mut self, j: usize, keep: Range<usize>, reads: &mut Reads) {
         let p = &mut self.list[j];
-        self.live -= u32::from(p.live());
         let rest = std::mem::take(&mut p.rest);
         (self.eff, self.own) = (self.eff - u32::from(rest.eff), self.own - u32::from(rest.own));
         self.wrote -= u32::from(std::mem::take(&mut p.wrote));
-        if p.folded {
-            count(&mut self.roots, &reads[rest.reads.clone()], false);
-        }
+        p.first = false;
         rest.reads.filter(|k| !keep.contains(k)).for_each(|k| reads[k].1 = false);
-        if p.folded {
-            count(&mut self.roots, &reads[keep.clone()], true);
-        }
         p.rest.reads = keep;
-    }
-}
-
-/// The reads of `reads` not let go counted in `roots`, by root, added or not.
-fn count(roots: &mut HashMap<Option<LocalId>, u32>, reads: &Reads, add: bool) {
-    for (r, _) in reads.iter().filter(|r| r.1) {
-        let key = r.as_ref().map(|p| p.root);
-        let n = roots.entry(key).or_default();
-        *n = if add { *n + 1 } else { *n - 1 };
-        if *n == 0 {
-            roots.remove(&key);
-        }
     }
 }
 
 impl Walk<'_> {
     /// The earlier children `taken` of `pending` (by [`Walk::before`], from
-    /// the last) taken before the child walked since `m`, in their order,
+    /// the last, of `pending` as it left it) taken before the child walked since `m`, in their order,
     /// in one splice before what it put out (an outer node takes before an
     /// inner one so, at the mark of its child), each a statement counted as
     /// those put out (B-M1). By its role (memo 2.2): a place an `inout`
     /// writes through (B-L8) named `Alias { write: true }`, a base named; a
     /// place of an aggregate read named, unless what the child put out
-    /// writes it or it is a name made already, then copied; any other value
+    /// writes it (its first read met, [`Pending::met`]; of one that reads
+    /// nothing, a write seen out) or it is a name made already, then copied; any other value
     /// to a `let`; the prefix of a step named, written through as its place.
     /// Its reads are let go, but a name of a value reads its place still:
     /// when a later child writes that, (b) takes it again, to a copy. Of an
@@ -175,6 +180,7 @@ impl Walk<'_> {
         let mut stmts = Vec::with_capacity(taken.len());
         for &(j, _) in taken.iter().rev() {
             let p = &mut pending.list[j];
+            let since = p.first || p.rest.reads.is_empty() && self.seen.outside(m.seen, self.seen.written());
             let (s, keep) = match &mut p.x {
                 Slot::Place(b, write, at) => (self.name(b, *write, *at)?, 0..0),
                 Slot::Expr(x) => {
@@ -185,9 +191,7 @@ impl Walk<'_> {
                         (Some(place), Role::Inout | Role::Base) => (self.alias(x, place, p.role == Role::Inout), 0..0),
                         (None, Role::Inout) if self.m.facts(x.ty).views => (self.hold(x), 0..0),
                         (None, Role::Inout) => return internal(x.span, "an `inout` of no place nor view taken"),
-                        (Some(place), Role::Read | Role::Dest)
-                            if self.m.tys.is_aggregate(x.ty) && !named && !self.writes_since(m, at.clone()) =>
-                        {
+                        (Some(place), Role::Read | Role::Dest) if self.m.tys.is_aggregate(x.ty) && !named && !since => {
                             (self.alias(x, place, false), at)
                         }
                         _ => (self.hold(x), 0..0),
@@ -199,20 +203,9 @@ impl Walk<'_> {
             stmts.push(s);
         }
         self.out.splice(m.out..m.out, stmts);
-        // Those after the first taken but not taken are as they were.
-        let mut after = pending.list.split_off(taken[taken.len() - 1].0);
-        after.retain(Pend::left);
-        pending.list.append(&mut after);
-        pending.folded = pending.list.partition_point(|p| p.folded);
+        let Pending { list, live, .. } = pending;
+        live.retain(|&j| list[j as usize].live());
         Ok(())
-    }
-
-    /// Whether what was put out since `m` writes the place read at `at` of
-    /// `Walk::reads` (one of none, if any).
-    fn writes_since(&self, m: Mark, at: Range<usize>) -> bool {
-        let read = at.map(|k| &self.reads[k].0).next();
-        let mut writes = self.seen.seen_out(m.seen, self.seen.written());
-        writes.any(|w| read.is_none_or(|r| paths::meets(w.as_ref(), r.as_ref())))
     }
 
     /// The statement that names place `x` (`p`) by a new `__r`, written

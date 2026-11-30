@@ -747,7 +747,8 @@ fn parts_moved_up_are_folded_again() {
     // A child writes `i`, which the part left reads.
     let at = w.mark();
     w.seen.write(path(1));
-    assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(0, Term::Reads)]);
+    // The part taken stays where it was (its number does not move).
+    assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(1, Term::Reads)]);
 }
 
 /// A function `flip` that writes `k` and gives a `Bool`, and one `pick`
@@ -1155,5 +1156,142 @@ fn a_self_comparison_the_normalization_leaves_folds() {
     for core in [next(&body), plain(&dump_item(&default, "t.f"))] {
         assert!(core.contains("bump(inout k)") && !core.contains("i < i"), "{core}");
         assert!(core.contains("let b: Bool = false"), "{core}");
+    }
+}
+
+/// W8-03 C4b: a write takes, by place, the reads it meets alone: of a
+/// field of a field, a write of another field, or of another field of the
+/// root, meets none; one of the field whole meets a read of a field of it,
+/// and one of a field a read of the field whole. A read let go (the index
+/// of a place named, which it reads no more) takes nothing when it is met.
+#[test]
+fn a_write_takes_by_place_the_reads_it_meets() {
+    let g = |body: &str| format!("pub fn f(w0: W, r: P, k0: U32) -> U32 {{\n  var w = w0\n{body}\n}}\n");
+    let none = |body: &str, parts: &[&str]| {
+        let core = written(&g(body), parts);
+        assert!(!core.contains("__t"), "{core}");
+    };
+    none("  let xs = [w.q.a, {\n    w.q.b = 1\n    k0\n  }]\n  xs[0] +% w.q.b", &["w.1.1 = 1:U32", "[w.1.0, k0]"]);
+    none("  let xs = [w.a, {\n    w.q.a = 1\n    k0\n  }]\n  xs[0] +% w.q.a", &["w.1.0 = 1:U32", "[w.0, k0]"]);
+    let parts = ["let __t: U32 = w.1.0", "w.1 = r", "[__t, k0]"];
+    written(&g("  let xs = [w.q.a, {\n    w.q = r\n    k0\n  }]\n  xs[0] +% w.q.b"), &parts);
+    let parts = ["let __t: t.P = w.1", "w.1.0 = 1:U32", "[__t, r]"];
+    written(&g("  let xs = [w.q, {\n    w.q.a = 1\n    r\n  }]\n  xs[0].a +% w.q.b"), &parts);
+    let body = "pub fn f(g0: [P; 4], p: P, i: U32) -> U32 {\n  var k = i\n  let xs = [g0[k], mkp(i), {\n    k = 1\n    p\n  }]\n  xs[0].a +% k\n}\n";
+    let core = written(body, &["alias __r: t.P = g0[k]", "let __t: t.P = t.mkp(i)", "k = 1:U32", "[__r, __t, p]"]);
+    assert_eq!(core.matches("__r").count(), 2, "{core}");
+}
+
+/// The index of the reads by place (`order::Index`) on a lattice of paths
+/// (two roots, steps of two fields and an index, up to three, and of no
+/// known place): after each write, and a second one, it takes out the
+/// reads left that `paths::meets` says the write meets, and no other; the
+/// reads taken out put in again are taken out again.
+#[test]
+fn the_index_takes_out_what_a_write_meets() {
+    use crate::order::index::Index;
+    use crate::paths::{Path, Step, meets};
+    let steps = [Step::Field(0), Step::Field(1), Step::Index];
+    let mut all = vec![None];
+    for root in 0..2 {
+        let mut level = vec![Vec::new()];
+        for _ in 0..=3 {
+            all.extend(level.iter().map(|s: &Vec<Step>| Some(Path { root: LocalId(root), steps: s.clone() })));
+            level = level.iter().flat_map(|s| steps.iter().map(|&t| [s.clone(), vec![t]].concat())).collect();
+        }
+    }
+    assert_eq!(all.len(), 81);
+    let full = || {
+        let mut x = Index::default();
+        all.iter().enumerate().for_each(|(k, p)| x.insert(p.as_ref(), (0, k as u32)));
+        x
+    };
+    let met = |x: &mut Index, w: &Option<Path>| {
+        let mut out = Vec::new();
+        x.met(w.as_ref(), &mut out);
+        let mut out: Vec<usize> = out.into_iter().map(|e| e.1 as usize).collect();
+        out.sort_unstable();
+        out
+    };
+    let should = |left: &[bool], w: &Option<Path>| {
+        (0..all.len()).filter(|&k| left[k] && meets(all[k].as_ref(), w.as_ref())).collect::<Vec<_>>()
+    };
+    for w in &all {
+        let mut x = full();
+        let first = met(&mut x, w);
+        assert_eq!(first, should(&[true; 81], w), "{w:?}");
+        first.iter().for_each(|&k| x.insert(all[k].as_ref(), (0, k as u32)));
+        assert_eq!(met(&mut x, w), first, "{w:?} again");
+        let mut left = [true; 81];
+        first.iter().for_each(|&k| left[k] = false);
+        for v in &all {
+            let mut y = full();
+            met(&mut y, w);
+            assert_eq!(met(&mut y, v), should(&left, v), "{w:?} then {v:?}");
+        }
+    }
+}
+
+/// The normalization is linear in the size of a wide literal (W8-03 C4b):
+/// of five forms whose earlier children a write meets or not, each of `n`
+/// and of `4n` elements, `order::normalize` alone, the least of three
+/// runs, takes less than 8 times as long at `4n` (4 of a linear time, 16
+/// of a square): a read of a field the writes keep, reads of locals each
+/// written after, a read of a field of a field, many reads of the index
+/// of a place after a value of many writes (b'), and many parameters.
+#[test]
+fn the_normalization_is_linear_in_a_wide_literal() {
+    let list = |n: usize, f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join(", ");
+    let block = |w: &str, v: &str| format!("{{\n    {w}\n    {v}\n  }}");
+    let forms: [(&str, &dyn Fn(usize) -> String); 5] = [
+        ("onefield", &|n| {
+            let items = list(n, &|i| match i {
+                0 => "p.a".into(),
+                _ if i % 2 == 1 => "b".into(),
+                _ => block("p.b = 1", "b"),
+            });
+            format!("pub fn f(b: U32, p0: P) -> U32 {{\n  var p = p0\n  let t = [{items}]\n  t[0]\n}}\n")
+        }),
+        ("distinct", &|n| {
+            let vars: String = (0..n / 2).map(|i| format!("  var v{i} = b\n")).collect();
+            let items =
+                list(n, &|i| if i < n / 2 { format!("v{i}") } else { block(&format!("v{} = 1", i - n / 2), "b") });
+            format!("pub fn f(b: U32) -> U32 {{\n{vars}  let t = [{items}]\n  t[0]\n}}\n")
+        }),
+        ("deepfield", &|n| {
+            let items = list(n, &|i| if i % 2 == 0 { "w.q.a".into() } else { block("w.q.b = 1", "b") });
+            format!("pub fn f(b: U32, w0: W) -> U32 {{\n  var w = w0\n  let t = [{items}]\n  t[0]\n}}\n")
+        }),
+        ("readafter", &|n| {
+            let vars: String = (0..n / 2).map(|i| format!("  var v{i} = b\n  var w{i} = b\n")).collect();
+            let (reads, writes) = (list(n / 2, &|i| format!("v{i}")), list(n / 2, &|i| format!("w{i} = 1")));
+            // The writes read in a wide literal after, not a chain of `+%` (the limit of depth, §2.5).
+            let (writes, zs) = (writes.replace(", ", "\n    "), list(n / 2, &|i| format!("w{i}")));
+            let h = format!("fn h(a: [U32; {}]) -> U32 {{\n  a[0] % 4\n}}\n", n / 2);
+            let at = format!("  ys[h([{reads}]) % 4] = if c {{\n    {writes}\n    7\n  }} else {{\n    8\n  }}\n");
+            let end = format!("  let us = [{zs}]\n  ys[0] +% us[0]\n");
+            format!("{h}pub fn f(b: U32, c: Bool, xs: [U32; 4]) -> U32 {{\n{vars}  var ys = xs\n{at}{end}}}\n")
+        }),
+        ("params", &|n| {
+            let (params, items) = (list(n, &|i| format!("p{i}: U32")), list(n, &|i| format!("p{i}")));
+            format!("pub fn f({params}) -> U32 {{\n  let t = [{items}]\n  t[0]\n}}\n")
+        }),
+    ];
+    let n = 500;
+    for (name, form) in forms {
+        let time = |n: usize| {
+            let mut m =
+                core_opts(&format!("{HEAD}{}", form(n)), LowerOptions { skip_normalize: true, ..Default::default() });
+            m.writes = crate::writes::module(&m);
+            let f = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+            let run = || {
+                let at = std::time::Instant::now();
+                crate::order::normalize(&m, f).unwrap_or_else(|h| panic!("{name}: {h}"));
+                at.elapsed()
+            };
+            (0..3).map(|_| run()).min().expect("three runs")
+        };
+        let (small, large) = (time(n), time(4 * n));
+        assert!(large < small * 8, "{name}: {small:?} at {n}, {large:?} at {}", 4 * n);
     }
 }

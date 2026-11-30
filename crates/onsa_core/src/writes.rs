@@ -4,7 +4,7 @@
 //! ([`module`]) and kept in the module. The normalization and V-21 read the
 //! one table by [`Writes::call`] (D-15); the verifier checks that each body
 //! keeps to it (V-29, [`check`]). What a part of a body writes that is seen
-//! out of it ([`Seen`], [`known`]) is the one record of the verifier of the
+//! out of it ([`Seen`], [`Known`]) is the one record of the verifier of the
 //! normal form and of the normalization (W8-03).
 
 use crate::alias::{self, Table};
@@ -137,20 +137,47 @@ fn found(w: &Writes, f: &FnDef, t: &Table, views: &dyn Fn(CTy) -> bool, to: &mut
 /// value knows (V-29, V-30).
 pub(crate) fn unknown(f: &FnDef, root: LocalId, views: &dyn Fn(CTy) -> bool) -> bool {
     let inout = f.params.iter().any(|q| q.local == root && q.mode == Mode::Inout);
-    !inout && f.locals.get(root.0 as usize).is_none_or(|l| l.kind != LocalKind::Value || views(l.ty))
+    !inout && !value(f, root, views)
 }
 
-/// `p`, or `None` when it is of no known place in `f` ([`unknown`]), but of
-/// a parameter: what one views no other parameter does.
-pub(crate) fn known(f: Option<&FnDef>, m: &Module, p: Path) -> Option<Path> {
-    let param = |f: &FnDef| f.params.iter().any(|q| q.local == p.root);
-    let unknown = f.is_some_and(|f| !param(f) && unknown(f, p.root, &|t| m.facts(t).views));
-    (!unknown).then_some(p)
+/// Whether `root` is a local of `f` of a value (`LocalKind::Value`) of a
+/// type that holds no view: its places are its own.
+fn value(f: &FnDef, root: LocalId, views: &dyn Fn(CTy) -> bool) -> bool {
+    f.locals.get(root.0 as usize).is_some_and(|l| l.kind == LocalKind::Value && !views(l.ty))
+}
+
+/// Of each local of a function, whether a path whose root it is is of a
+/// known place ([`Known::path`]), made once by function (the walk of the
+/// normalization and the verifier read it, D-15); of none, of a constant,
+/// all are.
+#[derive(Debug, Default)]
+pub(crate) struct Known(Option<Vec<bool>>);
+
+impl Known {
+    /// Of `f` of `m`: a local of a value of no view ([`unknown`]) and a
+    /// parameter, of which what one views no other parameter does.
+    pub(crate) fn of(f: Option<&FnDef>, m: &Module) -> Known {
+        Known(f.map(|f| {
+            let views = |t| m.facts(t).views;
+            let mut known: Vec<_> = (0..f.locals.len()).map(|l| value(f, LocalId(l as u32), &views)).collect();
+            for q in &f.params {
+                if let Some(k) = known.get_mut(q.local.0 as usize) {
+                    *k = true;
+                }
+            }
+            known
+        }))
+    }
+
+    /// `p`, or `None` when it is of no known place.
+    pub(crate) fn path(&self, p: Path) -> Option<Path> {
+        self.0.as_ref().is_none_or(|k| k.get(p.root.0 as usize) == Some(&true)).then_some(p)
+    }
 }
 
 /// The places written in the parts of a body walked (W8-03, `Form::Normal`):
 /// while one is ([`Seen::begin`] to [`Seen::end`]), each place written
-/// (`None` of one not [`known`]) and each local a `Let` or an `Alias`
+/// (`None` of one not known, [`Known`]) and each local a `Let` or an `Alias`
 /// declares first, of each the place in `decls` after its last, or 0.
 #[derive(Debug, Default)]
 pub struct Seen {
