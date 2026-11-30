@@ -16,7 +16,7 @@ use crate::effects::{self, Own};
 use crate::ir::Expr;
 use crate::paths::{self, Path};
 use crate::walk::{
-    ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, shape, stand,
+    Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, shape, stand,
 };
 use crate::writes::{Seen, SeenMark};
 
@@ -33,10 +33,11 @@ pub(crate) struct Rest {
     pub(crate) own: bool,
     /// What is left reads the places of this range of `Walk::reads`.
     pub(crate) reads: Range<usize>,
-    /// Of them, the read of the place it is, which its node read at its
-    /// head (`paths::outermost`, C4b2); `None` of a base, whose outer node
-    /// holds it, and of a place of a `__t` made, of no place read.
-    pub(crate) place: Option<usize>,
+    /// Of them, the reads of the places it is, which its node read at its
+    /// head (`paths::outermost`, C4b3: of a view, those it views, one by
+    /// tail); none of a base, whose outer node reads them (B), and of a
+    /// chain of a value of no view, as of a place of a `__t` made (P').
+    pub(crate) place: Range<usize>,
     /// What it wrote itself in `Walk::seen`, from the mark to the end, seen
     /// once its node is walked (as the verifier's `expr_end`): of a call,
     /// what its `inout` arguments write; of a form, what its arms do.
@@ -65,7 +66,8 @@ pub(crate) struct Mark {
 pub(crate) struct Head {
     /// A literal at a destination: an element made apart is `own` (D2).
     pub(super) literal: bool,
-    /// A place (`paths::outermost`): a child of `Role::Base` is its base.
+    /// A link of a chain that reads or a base (`paths::outermost`): its
+    /// first child is its base.
     pub(super) place: bool,
     /// The first children an `inout` argument writes through (`written_kids`).
     pub(super) thru: usize,
@@ -117,12 +119,12 @@ impl Walk<'_> {
     ) -> R<(Rest, Pending<'e>, Option<Arm>)> {
         let (m, tys) = (self.m, &self.m.tys);
         let own = effects::own(x, tys);
-        let (path, place) = paths::outermost(&self.alias, x, base);
-        let start = self.reads.len();
-        let read = path.map(|p| {
-            self.reads.push((self.known.path(p), true));
-            start
+        let (start, reads, known) = (self.reads.len(), &mut self.reads, &self.known);
+        let views = |t| m.facts(t).views;
+        let place = paths::outermost(&self.alias, x, base, &views, &mut |p| {
+            reads.push((p.and_then(|p| known.path(p)), true));
         });
+        let read = start..self.reads.len();
         let mut writes = Vec::new();
         if own == Own::Writes && !m.writes.call(x, &self.alias, &mut |_, p| writes.push(self.known.path(p))) {
             writes.push(None);
@@ -176,10 +178,10 @@ impl Walk<'_> {
             }
             let (m, value) = (self.mark(), head.assign && k == 0);
             let (mut r, left, role, counted) = match c {
-                // A base by the role of its node, before an `inout` writes through it (as `paths::reads`).
+                // The base of a link, before an `inout` writes through it (as `paths::reads`).
                 ChildMut::Expr(x, eval, role) => {
-                    let (base, role) =
-                        (head.place && role == Role::Base, if k < head.thru { Role::Inout } else { role });
+                    let base = head.place && paths::is_base(k, &Child::Expr(x, eval, role));
+                    let role = if k < head.thru { Role::Inout } else { role };
                     if value {
                         self.recount(x);
                     }
@@ -243,7 +245,7 @@ impl Walk<'_> {
         }
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
-        let rest = Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), place: None, seen };
+        let rest = Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), place: 0..0, seen };
         Ok(Kids { rest, literal, opened })
     }
 

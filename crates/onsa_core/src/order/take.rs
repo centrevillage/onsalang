@@ -111,7 +111,7 @@ impl<'e> Pending<'e> {
 
     /// The children of which a read not let go (of `reads`) may be of a
     /// place one of `writes` writes, from the last, each once, with whether
-    /// one of the reads met is its place (`Rest::place`). Those not yet indexed are
+    /// one of the reads met is of its place (`Rest::place`). Those not yet indexed are
     /// first; the reads met are taken out of the index, so each child of
     /// them is to be taken: [`Walk::before`] takes them, and `Walk::settle`
     /// lets go of their reads. One taken, or let go, may be met still, and
@@ -134,7 +134,7 @@ impl<'e> Pending<'e> {
         for (j, k) in hits {
             let (p, k) = (&self.list[j as usize], k as usize);
             if p.rest.reads.contains(&k) && reads[k].1 {
-                met.push((j, p.rest.place == Some(k)));
+                met.push((j, p.rest.place.contains(&k)));
             }
         }
         met.sort_unstable_by(|a, b| b.cmp(a));
@@ -172,10 +172,13 @@ impl Walk<'_> {
     /// writes it (its place met, of `taken`, [`Pending::met`]) or it is a
     /// name made already, then copied; any other value to a `let`; the
     /// prefix of a step named, written through as its place. A place read
-    /// is named only when it holds the read of its place (`Rest::place`,
-    /// C4b2): one of none is of a `__t` made, which may view a place no
-    /// read is left of (R-544), so it is copied. A base is named still,
-    /// though it be such a projection: its `h` family of R-544 is left (C4b3).
+    /// holds the reads of its place (`Rest::place`), a view's of those it
+    /// views (C4b3), but of a chain of a value of no view: of a `__t` made,
+    /// which only its `Let` writes (P'), so it is named. A base holds none,
+    /// its outer node does (B), so it is named. The base of a slice, its
+    /// first argument, holds none either, but is of `Role::Read`, and may
+    /// act and read its index (`chans[i].slice(…)`): a view, no aggregate,
+    /// it goes to a `let`, never named of no read kept.
     /// Its reads are let go, but a name of a value reads its place still:
     /// when a later child writes that, (b) takes it again, to a copy. Of an
     /// `inout` of no place, a view goes to a `let` (`alias::with_views`
@@ -197,10 +200,8 @@ impl Walk<'_> {
                         (Some(place), Role::Inout | Role::Base) => (self.alias(x, place, p.role == Role::Inout), 0..0),
                         (None, Role::Inout) if self.m.facts(x.ty).views => (self.hold(x), 0..0),
                         (None, Role::Inout) => return internal(x.span, "an `inout` of no place nor view taken"),
-                        (Some(place), Role::Read | Role::Dest)
-                            if self.m.tys.is_aggregate(x.ty) && !named && !since && p.rest.place.is_some() =>
-                        {
-                            (self.alias(x, place, false), p.rest.place.map_or(0..0, |k| k..k + 1))
+                        (Some(place), Role::Read | Role::Dest) if self.m.tys.is_aggregate(x.ty) && !named && !since => {
+                            (self.alias(x, place, false), p.rest.place.clone())
                         }
                         _ => (self.hold(x), 0..0),
                     }

@@ -72,7 +72,8 @@ impl<'a> V<'a> {
     pub(super) fn expr(&mut self, e: &'a Expr) -> R<()> {
         let (outer, mark, here, form) =
             (self.at.replace(e.span), self.aliased.mark(), self.normal.here, self.expr_begin(e));
-        if let ExprKind::Field { .. } | ExprKind::Index { .. } = e.kind {
+        // A link of a step (`paths::link`): a view's adds none.
+        if let Some(Some(_)) = crate::paths::link(e) {
             self.alias_chain(|t| Path::of_expr(t, e));
         }
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;

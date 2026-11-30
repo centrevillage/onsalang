@@ -14,8 +14,12 @@
 //! used in it and then written in it at a place overlapping its place,
 //! would be used lost in its next turn. The walk does not tell the code no
 //! path reaches (after a `Return` or a `Break`) from the rest.
-//! O(nodes × aliases × the places remembered); of a function with no alias,
-//! the state is empty and no path is made.
+//! A write looks at the aliases of its root alone (`Aliased::roots`), as
+//! others are of places apart: O(nodes × the aliases of a root × the places
+//! remembered); of a function with no alias, the state is empty and no path
+//! is made.
+
+use std::collections::HashMap;
 
 use super::{R, Rule, V};
 use crate::ir::*;
@@ -29,9 +33,14 @@ pub(super) struct Aliased {
     slot: Vec<Option<usize>>,
     locals: Vec<LocalId>,
     named: Vec<Named>,
+    /// By root of the path of their places, the aliases named, in order.
+    roots: HashMap<LocalId, Vec<usize>>,
     /// By alias: the places that may overlap its place written not through
     /// it since its `Alias`.
     lost: Vec<Vec<Path>>,
+    /// Each place remembered in `lost`, in order, by alias and position:
+    /// undone to the mark of the arms (no copy of the state at an arm).
+    log: Vec<(usize, usize)>,
     /// The place of the use the next local is the root of, made at the
     /// outermost `Field` or `Index` ([`V::alias_chain`]).
     chain: Option<Path>,
@@ -54,9 +63,9 @@ struct Named {
     used_in: Option<u32>,
 }
 
-/// The arms of a node walked so far: the state before them, and what any
-/// wrote.
-pub(super) type Arms = Option<(Vec<Vec<Path>>, Vec<Vec<Path>>)>;
+/// The arms of a node walked so far: the mark of the state before them in
+/// `log`, and what any wrote, by alias.
+pub(super) type Arms = Option<(usize, Vec<(usize, Path)>)>;
 
 impl Aliased {
     /// The state of `f`: empty when it has no local of `LocalKind::Alias`.
@@ -84,11 +93,12 @@ impl Aliased {
     /// before the first; another child is past the arms, of their losses.
     pub(super) fn arm(&mut self, eval: Eval, arms: &mut Arms) {
         match (eval, &mut *arms) {
-            (Eval::Conditional, Some((start, _))) => self.lost.clone_from(start),
-            (Eval::Conditional, None) => *arms = Some((self.lost.clone(), self.lost.clone())),
+            (Eval::Conditional, Some((mark, _))) => self.undo(*mark),
+            (Eval::Conditional, None) => *arms = Some((self.log.len(), Vec::new())),
             (Eval::Always | Eval::Loop | Eval::Observed, _) => {
-                if let Some((_, all)) = arms.take() {
-                    self.lost = all;
+                if let Some((mark, all)) = arms.take() {
+                    self.undo(mark);
+                    all.iter().for_each(|(k, p)| self.remember(*k, p));
                 }
             }
         }
@@ -96,8 +106,23 @@ impl Aliased {
 
     /// After a child evaluated `eval`: an arm adds what it wrote.
     pub(super) fn armed(&mut self, eval: Eval, arms: &mut Arms) {
-        if let (Eval::Conditional, Some((_, all))) = (eval, arms) {
-            all.iter_mut().zip(&self.lost).for_each(|(a, l)| l.iter().for_each(|p| remember(a, p)));
+        if let (Eval::Conditional, Some((mark, all))) = (eval, arms) {
+            all.extend(self.log[*mark..].iter().map(|&(k, i)| (k, self.lost[k][i].clone())));
+        }
+    }
+
+    /// The state as it was at `mark` of `log`.
+    fn undo(&mut self, mark: usize) {
+        for (k, _) in self.log.drain(mark..) {
+            self.lost[k].pop();
+        }
+    }
+
+    /// `p` among the places alias `k` remembers, once.
+    fn remember(&mut self, k: usize, p: &Path) {
+        if !self.lost[k].contains(p) {
+            self.log.push((k, self.lost[k].len()));
+            self.lost[k].push(p.clone());
         }
     }
 
@@ -136,9 +161,12 @@ impl V<'_> {
     pub(super) fn alias_named(&mut self, l: LocalId, p: &Place) {
         let a = &mut self.aliased;
         let Some(k) = a.slot(l) else { return };
-        let path = Some(Path::of_place(&self.aliases, p));
-        a.named[k] = Named { path, via: a.slot(p.root()), depth: a.loops.len(), used_in: None };
-        a.lost[k].clear();
+        let path = Path::of_place(&self.aliases, p);
+        // Named once: a second `Alias` is rejected first (`V::stmt`), a loop walked once.
+        let ks = a.roots.entry(path.root).or_default();
+        ks.insert(ks.partition_point(|&j| j < k), k);
+        // Of none remembered yet: only one named is.
+        a.named[k] = Named { path: Some(path), via: a.slot(p.root()), depth: a.loops.len(), used_in: None };
     }
 
     /// Before the parts of a `Field` or an `Index` of place `path`: of the
@@ -197,16 +225,18 @@ impl V<'_> {
     }
 
     /// A write of `path` through the root `root`: an alias it is not
-    /// through, of a place that may overlap, is lost, and one used before
-    /// in a loop the write is in would be used lost in the next turn.
+    /// through, of a place that may overlap (of the same root), is lost,
+    /// and one used before in a loop the write is in would be used lost in
+    /// the next turn.
     fn alias_write(&mut self, root: LocalId, path: &Path) -> R<()> {
         let a = &mut self.aliased;
-        for k in 0..a.named.len() {
+        for i in 0..a.roots.get(&path.root).map_or(0, Vec::len) {
+            let k = a.roots[&path.root][i];
             let Some(at) = a.named[k].path.as_ref() else { continue };
             if disjoint(at, path) || a.through(root, k) {
                 continue;
             }
-            remember(&mut a.lost[k], path);
+            a.remember(k, path);
             let Named { depth, used_in, .. } = a.named[k];
             if used_in.is_some() && used_in == a.loops.get(depth).copied() {
                 let l = a.locals[k].0;
@@ -215,12 +245,5 @@ impl V<'_> {
             }
         }
         Ok(())
-    }
-}
-
-/// `p` among the places `list` remembers, once.
-fn remember(list: &mut Vec<Path>, p: &Path) {
-    if !list.contains(p) {
-        list.push(p.clone());
     }
 }

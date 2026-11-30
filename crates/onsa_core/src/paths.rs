@@ -4,14 +4,19 @@
 //! checks (S-796): an index is the same as any other, whatever its value,
 //! so only two different fields at the same step part two places.
 //! A local of `LocalKind::Alias` stands for the place it names
-//! ([`alias::resolve`]).
+//! ([`alias::resolve`]), and a local of a span of one place, under a step,
+//! for that place ([`Table::viewed`]).
 
 use crate::alias::{self, Table};
-use crate::ir::{Expr, ExprKind, LocalId, Place};
-use crate::walk::{Child, Part, Role, block_children, expr_children, place_children, stmt_children};
+use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place};
+use crate::prim::Prim;
+use crate::walk::{
+    Child, ChildMut, Part, Role, block_children, expr_children, expr_children_mut, place_children, stmt_children,
+};
 
 /// A place without its indices: the local and the steps from it, outermost
-/// last. Its root is no alias of the table it was made with.
+/// last. Its root is no alias of the table it was made with, nor a span of
+/// one place under a step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Path {
     pub root: LocalId,
@@ -27,32 +32,35 @@ pub enum Step {
 }
 
 impl Path {
-    /// The path of place `p`, through the aliases of `t`.
+    /// The path of place `p`, through the aliases and the views of `t`.
     pub fn of_place(t: &Table, p: &Place) -> Path {
-        let p = alias::resolve(t, p);
-        let mut steps = Vec::new();
-        push_steps(&p, &mut steps);
-        Path { root: p.root(), steps }
+        path(t, p, &[])
     }
 
-    /// The path of expression `e` if it is a place (of the forms of
-    /// [`Expr::as_place`]), through the aliases of `t`; `None` otherwise.
+    /// The path of expression `e` if the bottom of its chain ([`link`]) is a
+    /// local, through the aliases and the views of `t`; `None` otherwise. A
+    /// view adds no step: `slice(span(a), lo, hi)[c]` is `a[lo + c]`.
     pub fn of_expr(t: &Table, e: &Expr) -> Option<Path> {
         let mut steps = Vec::new();
-        let mut x = e;
-        let root = loop {
-            let (step, base) = match &x.kind {
-                ExprKind::Local(l) => break *l,
-                ExprKind::Field { base, index } => (Step::Field(*index), base),
-                ExprKind::Index { base, .. } => (Step::Index, base),
-                _ => return None,
-            };
-            steps.push(step);
-            x = base;
-        };
-        let mut path = Path::of_place(t, &Place::Local(root));
-        path.steps.extend(steps.into_iter().rev());
-        Some(path)
+        match &bottom(e, &mut steps).kind {
+            ExprKind::Local(l) => Some(path(t, &Place::Local(*l), &steps)),
+            _ => None,
+        }
+    }
+}
+
+/// The path of place `p` and then of `more`, outermost first (as [`bottom`]
+/// gives them), its root through the aliases of `t`, and through the span
+/// of one place it is when it has a step (memo 2.5; a local alone is the
+/// view, which a `Let` writes).
+fn path(t: &Table, p: &Place, more: &[Step]) -> Path {
+    let p = alias::resolve(t, p);
+    let mut steps = Vec::new();
+    push_steps(&p, &mut steps);
+    steps.extend(more.iter().rev());
+    match t.viewed(p.root()) {
+        Some(v) if !steps.is_empty() => Path { root: v.root, steps: [&v.steps[..], &steps[..]].concat() },
+        _ => Path { root: p.root(), steps },
     }
 }
 
@@ -71,6 +79,84 @@ fn push_steps(p: &Place, out: &mut Vec<Step>) {
     }
 }
 
+/// Of `e`, whether it is a link of the chain of a place read, and its step:
+/// `None` of one of no step (a view, a tag, a payload, read whole). Its base
+/// is its first child ([`base`]), of `Role::Base` but of a slice, whose
+/// first argument it is. Every form named, so a new one is a compile error
+/// here: the one choice of [`Path::of_expr`], [`outermost`], the spine of
+/// the normalization and the bases it walks (D-15). [`Expr::as_place`] is
+/// of its links of a step alone, a place written. A payload adds no step,
+/// as no `Place` is of one: no write is below it (`payload(x).0` is of
+/// `x.F0`, not of a field of the variant).
+pub fn link(e: &Expr) -> Option<Option<Step>> {
+    match &e.kind {
+        ExprKind::Field { index, .. } => Some(Some(Step::Field(*index))),
+        ExprKind::Index { .. } => Some(Some(Step::Index)),
+        ExprKind::SpanOf(_) | ExprKind::Tag(_) | ExprKind::Payload { .. } => Some(None),
+        ExprKind::Prim { prim: Prim::Slice, .. } => Some(None),
+        ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Zeroed | ExprKind::Unary(..) => None,
+        ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } | ExprKind::Cast(_) => None,
+        ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
+        ExprKind::Array(_) | ExprKind::Repeat { .. } | ExprKind::Tuple(_) | ExprKind::IfExpr { .. } => None,
+        ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Panic { .. } => None,
+    }
+}
+
+/// Of a link ([`link`]), whether its child `c`, its `k`th, is its base: its
+/// first, an expression, whatever its role (a slice's first argument is of
+/// `Role::Read`). The one choice of [`base`] and of the bases `Walk::kids`
+/// and [`reads`] walk (D-15). A base so is of a link that reads or is a
+/// base itself; the role `Role::Base` is of the form of a node alone.
+pub fn is_base(k: usize, c: &Child<'_>) -> bool {
+    k == 0 && matches!(c, Child::Expr(..))
+}
+
+/// The base of link `e` ([`link`]), [`is_base`].
+pub fn base(e: &Expr) -> Option<&Expr> {
+    link(e).and_then(|_| first(e))
+}
+
+/// The child of `e` that is its base if it is a link ([`is_base`]).
+fn first(e: &Expr) -> Option<&Expr> {
+    let (mut k, mut first) = (0, None);
+    expr_children(e, &mut |c| {
+        if is_base(k, &c)
+            && let Child::Expr(x, ..) = c
+        {
+            first = Some(x);
+        }
+        k += 1;
+    });
+    first
+}
+
+/// [`base`], to change.
+pub fn base_mut(e: &mut Expr) -> Option<&mut Expr> {
+    link(e)?;
+    let (mut k, mut first) = (0, None);
+    expr_children_mut(e, &mut |c| {
+        if let ChildMut::Expr(x, eval, role) = c
+            && is_base(k, &Child::Expr(x, eval, role))
+        {
+            first = Some(x);
+        }
+        k += 1;
+    });
+    first
+}
+
+/// The bottom of the chain of `e`, the first of its bases no link, its
+/// steps pushed to `steps`, outermost first.
+fn bottom<'e>(mut e: &'e Expr, steps: &mut Vec<Step>) -> &'e Expr {
+    while let Some(step) = link(e)
+        && let Some(b) = first(e)
+    {
+        steps.extend(step);
+        e = b;
+    }
+    e
+}
+
 /// Whether places `a` and `b` share no storage: their roots differ, or at a
 /// step both have they are different fields. Otherwise they may overlap:
 /// one a prefix of the other, or apart only by indices.
@@ -84,40 +170,86 @@ pub fn meets(a: Option<&Path>, b: Option<&Path>) -> bool {
     a.zip(b).is_none_or(|(a, b)| !disjoint(a, b))
 }
 
-/// The places child `c` reads, given to `f` (V-30, V-13): of each
-/// outermost place in it (a chain of `Local`, `Field` and `Index` not the
-/// base of another), its path, and those in its indices; of a place, those
-/// in its indices. A block is looked into, its statements too.
-pub fn reads(t: &Table, c: Child<'_>, f: &mut dyn FnMut(Path)) {
+/// The places child `c` reads, given to `f` (V-30, V-13, `None` of one no
+/// path knows): of each chain in it, what its outermost link reads
+/// ([`outermost`]), and those in its indices. A block is looked into, its
+/// statements too. `views` says of a type whether it holds a view.
+pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     match c {
-        Child::Expr(x, ..) => read(t, x, false, f),
+        Child::Expr(x, ..) => read(t, x, false, views, f),
         Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
-            Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, f)),
-            Part::Value(v, _) => read(t, v, false, f),
+            Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, views, f)),
+            Part::Value(v, _) => read(t, v, false, views, f),
         }),
-        Child::Place(p, role) => place_children(p, role, &mut |c| reads(t, c, f)),
+        Child::Place(p, role) => place_children(p, role, &mut |c| reads(t, c, views, f)),
     }
 }
 
-/// [`reads`] of `e`, the base of a place read when `base`.
-fn read(t: &Table, e: &Expr, base: bool, f: &mut dyn FnMut(Path)) {
-    let (path, place) = outermost(t, e, base);
-    if let Some(p) = path {
-        f(p);
-    }
-    expr_children(e, &mut |c| match c {
-        Child::Expr(x, _, role) => read(t, x, place && role == Role::Base, f),
-        c => reads(t, c, f),
+/// [`reads`] of `e`, a base when `base`.
+fn read(t: &Table, e: &Expr, base: bool, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
+    let place = outermost(t, e, base, views, f);
+    let mut k = 0;
+    expr_children(e, &mut |c| {
+        match c {
+            Child::Expr(x, ..) => read(t, x, place && is_base(k, &c), views, f),
+            c => reads(t, c, views, f),
+        }
+        k += 1;
     });
 }
 
-/// Of `e`, the base of a place when `base` (a child of [`Role::Base`] of
-/// one): its path when it is an outermost place (of the forms of
-/// [`Path::of_expr`], not a base), and whether it is of a place, so that
-/// its child of `Role::Base` is a base. The one choice of [`reads`] and of
-/// the reads the normalization keeps (W8-03 C3, D-15).
-pub fn outermost(t: &Table, e: &Expr, base: bool) -> (Option<Path>, bool) {
-    let path = if base { None } else { Path::of_expr(t, e) };
-    let place = base || path.is_some();
-    (path, place)
+/// Of `e`, a base when `base`: the places it reads at its head, given to
+/// `f`, and whether its first child is a base. A local, and a link not a
+/// base, read what the bottom of their chain is (§5.2), its steps after:
+/// of a local, its path; of a view no place is, the places of each value
+/// it may be (the tails of a block and of the arms of a form, every one),
+/// and of another view, `None`; of a value of no view, nothing, and its
+/// children read on their own. The one choice of [`reads`] and of the
+/// reads the normalization keeps (W8-03 C3, C4b3, D-15).
+pub fn outermost(
+    t: &Table,
+    e: &Expr,
+    base: bool,
+    views: &dyn Fn(CTy) -> bool,
+    f: &mut dyn FnMut(Option<Path>),
+) -> bool {
+    let link = link(e).is_some();
+    if base || !link && !matches!(e.kind, ExprKind::Local(_)) {
+        return base && link;
+    }
+    tails(t, e, &mut Vec::new(), views, f) && link
+}
+
+/// What [`outermost`] reads of the chain of `e`, `steps` below it, and
+/// whether it reads.
+fn tails(
+    t: &Table,
+    e: &Expr,
+    steps: &mut Vec<Step>,
+    views: &dyn Fn(CTy) -> bool,
+    f: &mut dyn FnMut(Option<Path>),
+) -> bool {
+    let n = steps.len();
+    let x = bottom(e, steps);
+    let mut arms = |blocks: &mut dyn Iterator<Item = &Block>| {
+        let mut read = false;
+        blocks.filter_map(|b| b.value.as_deref()).for_each(|v| read |= tails(t, v, steps, views, f));
+        read
+    };
+    let read = match &x.kind {
+        ExprKind::Local(l) => {
+            f(Some(path(t, &Place::Local(*l), steps)));
+            true
+        }
+        _ if !views(x.ty) => false,
+        ExprKind::Block(b) => arms(&mut std::iter::once(b)),
+        ExprKind::IfExpr { then, else_, .. } => arms(&mut [then, else_].into_iter()),
+        ExprKind::Switch { arms: a, default, .. } => arms(&mut a.iter().map(|a| &a.1).chain(default)),
+        _ => {
+            f(None);
+            true
+        }
+    };
+    steps.truncate(n);
+    read
 }

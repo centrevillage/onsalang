@@ -1,0 +1,80 @@
+// onsa.toml
+// [package]
+// name = "eval_order_view_projection_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "evp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2"]
+//
+// # W8-03 C4b3 (R-544, the `h` family): the C that the compiler writes reads the element of the projection of a view before a later operand writes
+// # the place the view views (§3.5 from the left; §5.2 an element of a view is that of the place it views, of an `if` the place of the arm taken).
+// # The interpreter's forms are in `tests/spec/semantics/eval_order_view_projection.onsa`. The values are derived by hand from §3.5.
+//
+// # `grid.slice(0, 2)[c][({ k = 2; v }) % 2].a` of (0, 1) is `grid[0][1].a`, 30, before `grid[0]` is written: 30 + k 2. (After the write: 8 + 2.)
+// [[test.host]]
+// name = "c: the projection of a view is read before a later element writes its place"
+// target = "host"
+// fn = "eval_order_view_projection_c.h"
+// steps = [
+//   { call = "fn", args = { c = 0, v = 1 }, status = 0, result = 32 },
+// ]
+//
+// # The view of an `if`, `s` 0 its second arm `b`: `b[0][1]` of (0, 1, 0) is 6, before `b[0]` is written: 6 + k 2. (After the write: 9 + 2.) Of the
+// # first arm `a`, (0, 1, 1): `a[0][1]` 2, and `a` is not written: 4.
+// [[test.host]]
+// name = "c: the projection of the view of an if is read before a later element writes the place of the arm taken"
+// target = "host"
+// fn = "eval_order_view_projection_c.if_base"
+// steps = [
+//   { call = "fn", args = { c = 0, v = 1, s = 0 }, status = 0, result = 8 },
+//   { call = "fn", args = { c = 0, v = 1, s = 1 }, status = 0, result = 4 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+fn mkp(a: U32) -> P {
+  P { a: a, b: a }
+}
+
+@export
+pub fn h(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  let t = [grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2].a, ({
+    grid[0] = [mkp(9), mkp(8)]
+    grid[1] = [mkp(7), mkp(6)]
+    3
+  })]
+  t[0] +% k
+}
+
+@export
+pub fn if_base(c: U32, v: U32, s: U32) -> U32 {
+  var a = [[1, 2], [3, 4]]
+  var b = [[5, 6], [7, 8]]
+  var k = 0
+  let t = [(if s == 1 { a.slice(0, 2) } else { b.slice(0, 2) })[c][({
+    k = 2
+    v
+  }) % 2], ({
+    b[0] = [9, 9]
+    5
+  })]
+  t[0] +% k
+}

@@ -455,6 +455,88 @@ fn an_index_that_writes_or_is_a_form_is_not_at_a_statement() {
     assert_eq!(rules(&form)[0], Rule::V09);
 }
 
+/// W8-03 C4b3: V-13 reads an element of a view as one of the place it
+/// views (`__t` a `let` of `slice(span(arr), …)`): the Core of C4a, the
+/// literal assigned to `arr` where it is made, is rejected; the normal form
+/// makes it in a `let` first.
+#[test]
+fn a_literal_assigned_that_reads_its_place_through_a_view_is_rejected() {
+    let body = fun("c: U32", "U32", "  var arr = [mkp(20), mkp(30)]\n  arr = [mkp(3), arr.slice(0, 2)[c]]\n  arr[0].a");
+    passes_normalized(&body);
+    // `let __t = [..]; arr = __t` made `arr = [..]`.
+    let (src, found) = broken_with(&body, false, |m| {
+        let f = m.fns.iter_mut().find(|f| f.name == "t.f").expect("t.f");
+        let stmts = &mut f.body.as_mut().expect("a body").stmts;
+        let made = |w: &[Stmt]| match (&w[0].kind, &w[1].kind) {
+            (StmtKind::Let(l, _), StmtKind::Assign(_, v)) => matches!(v.kind, ExprKind::Local(k) if k == *l),
+            _ => false,
+        };
+        let i = stmts.windows(2).position(made).expect("the literal made first");
+        let StmtKind::Let(_, lit) = stmts.remove(i).kind else { unreachable!() };
+        let StmtKind::Assign(_, value) = &mut stmts[i].kind else { unreachable!() };
+        *value = lit;
+    });
+    assert_eq!(found.first().map(|b| b.error.rule), Some(Rule::V13), "{src}\n{found:#?}");
+}
+
+/// W8-03 C4b3: a read of a chain whose bottom is a view of no place a path
+/// knows (`[s][0]`, made by hand: no source makes one, E0710) meets every
+/// place (`paths::reads` gives `None`): V-30 of an index of the place read
+/// where the value writes, and where it defines a local, and V-13 of a
+/// literal assigned.
+#[test]
+fn a_read_of_a_view_of_no_known_place_meets_every_place() {
+    let ps = "s: Span[U32], xs: [U32; 3], k: U32";
+    // `s` (the local 0) in the index or the value of the assignment `at` read through `[s][0]`.
+    let found = |body: &str, at: usize, decl: bool| {
+        let body = fun(ps, "U32", body);
+        assert!(rules(&body).is_empty(), "{body}");
+        let (_, found) = broken_with(&body, true, |m| {
+            let span = m.fns.iter().find(|f| f.name == "t.f").expect("t.f").params[0].ty;
+            let spans = m.tys.intern(TyKind::Array(span, 1));
+            m.fill_all_facts();
+            let f = m.fns.iter_mut().find(|f| f.name == "t.f").expect("t.f");
+            if decl {
+                let decl = stmts(f).remove(at - 1);
+                let e = assign(&mut stmts(f)[at - 1]).1;
+                let d = std::mem::replace(e, local(LocalId(0), Types::U32));
+                *e = Expr::new(d.ty, sp(), ExprKind::Block(Block { stmts: vec![decl], value: Some(Box::new(d)) }));
+            }
+            let zero = Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(0)));
+            let unknown = Expr::new(spans, sp(), ExprKind::Array(vec![local(LocalId(0), span)]));
+            let unknown = ExprKind::Index { base: Box::new(unknown), index: Box::new(zero), bounds: Bounds::Known };
+            let mut swap = |e: &mut Expr| {
+                if matches!(e.kind, ExprKind::Local(LocalId(0))) {
+                    *e = Expr::new(span, sp(), unknown.clone());
+                }
+            };
+            let at = if decl { at - 1 } else { at };
+            let (p, e) = assign(&mut stmts(f)[at]);
+            match p {
+                Place::Index(_, i, ..) => each(i, &mut swap),
+                _ => each(e, &mut swap),
+            }
+        });
+        found.iter().map(|b| b.error.rule).collect::<Vec<_>>()
+    };
+    let v30 = "  var k2 = k\n  var ys = xs\n  ys[s.len() % 3] = bump(inout k2)\n  ys[0] +% k2";
+    assert_eq!(found(v30, 2, false), [Rule::V30]);
+    let defined = "  var ys = xs\n  let d = k\n  ys[s.len() % 3] = d\n  ys[0]";
+    assert_eq!(found(defined, 2, true), [Rule::V30]);
+    let v13 = "  var ys = xs\n  ys = [1, 2, s.len()]\n  ys[0]";
+    assert_eq!(found(v13, 1, false), [Rule::V13]);
+}
+
+/// Each expression in `e` and then `e`, given to `f`.
+fn each(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
+    crate::walk::expr_children_mut(e, &mut |c| {
+        if let crate::walk::ChildMut::Expr(x, ..) = c {
+            each(x, f);
+        }
+    });
+    f(e);
+}
+
 /// V-13 of each literal: a tuple, an array, a repeat, a variant.
 #[test]
 fn each_literal_assigned_does_not_read_its_place() {

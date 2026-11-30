@@ -495,6 +495,30 @@ fn an_alias_lost_in_an_arm_is_lost_past_the_arms() {
     rejected(&m, Rule::V21, &format!("the alias 3 {LOST}"));
 }
 
+/// The arms undo to the state before them (`Aliased::log`), no further: an
+/// alias lost before them is lost in each and past them; one lost in an
+/// arm of inner arms is used in the next outer arm, and is lost past the
+/// outer arms, of either inner arm.
+#[test]
+fn the_arms_undo_to_the_state_before_them_alone() {
+    let q0 = || alias(Q, at_index(Place::Local(XS), 0));
+    let lost = format!("the alias 3 {LOST}");
+    let arms = |a: Vec<Stmt>, b: Vec<Stmt>| st(sp(), StmtKind::If(yes(), block(a), block(b)));
+    let before = || vec![q0(), set(xs(0, 0), 1)];
+    let m = module(Mode::Inout, |m| [before(), vec![arms(vec![set(xs(1, 1), 2)], vec![read(m, Q, 0)])]].concat());
+    rejected(&m, Rule::V21, &lost);
+    let m = module(Mode::Inout, |m| [before(), vec![arms(vec![set(xs(1, 1), 2)], vec![]), read(m, Q, 0)]].concat());
+    rejected(&m, Rule::V21, &lost);
+    let m = module(Mode::Inout, |m| vec![q0(), arms(vec![arms(vec![], vec![set(xs(0, 0), 1)])], vec![read(m, Q, 0)])]);
+    verify(&m).expect("read in the outer arm after one an inner arm of which writes");
+    let m =
+        module(Mode::Inout, |m| vec![q0(), arms(vec![arms(vec![], vec![set(xs(0, 0), 1)])], vec![]), read(m, Q, 0)]);
+    rejected(&m, Rule::V21, &lost);
+    let m =
+        module(Mode::Inout, |m| vec![q0(), arms(vec![arms(vec![set(xs(0, 0), 1)], vec![])], vec![]), read(m, Q, 0)]);
+    rejected(&m, Rule::V21, &lost);
+}
+
 /// An alias of before a loop, used in it and then lost in it, would be used
 /// lost in its next turn; one written after the loop, or defined in its
 /// body (again in each turn), is not.
@@ -578,6 +602,28 @@ fn an_inout_view_of_a_let_writes_the_places_it_views() {
     borrowed.fns[fi].params[0].mode = Mode::Borrow;
     let err = verify(&borrowed).expect_err("a write of `g`");
     assert!(err.rule == Rule::V05 && err.message.contains("write to the borrowed parameter `g`"), "{err}");
+}
+
+/// W8-03 C4b3: a name of the projection of a view (`alias __r = __t[c]`,
+/// `__t` a `let` of `slice(span(grid), …)`) names the place it views
+/// (`Table::viewed`), so a write of `grid` loses it: the Core of the `h`
+/// family of R-544 (the copy of `__r[…]` after the write) is rejected (V-21).
+#[test]
+fn a_name_of_the_projection_of_a_view_is_lost_by_a_write_of_its_place() {
+    let src = "pub struct P {\n  a: U32,\n  b: U32,\n}\nfn mkp(a: U32) -> P {\n  P { a: a, b: a }\n}\npub fn f(c: U32, v: U32) -> U32 {\n  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]\n  var k = 0\n  let t = [grid.slice(0, 2)[c][({\n    k = 2\n    v\n  }) % 2].a, {\n    grid[0] = [mkp(9), mkp(8)]\n    3\n  }]\n  t[0] + k\n}\n";
+    let mut m = super::core(src);
+    let f = m.fns.iter_mut().find(|f| f.name == "t.f").expect("t.f");
+    let grid = LocalId(f.locals.iter().position(|l| l.name == "grid").expect("grid") as u32);
+    let stmts = &mut f.body.as_mut().expect("a body").stmts;
+    let copy =
+        stmts.iter().position(|s| matches!(&s.kind, StmtKind::Let(_, e) if matches!(e.kind, ExprKind::Field { .. })));
+    let write = stmts.iter().position(|s| matches!(&s.kind, StmtKind::Assign(p, _) if p.root() == grid));
+    let (copy, write) = (copy.expect("the copy"), write.expect("the write"));
+    assert!(copy < write, "{}", crate::dump::dump_item(&m, "t.f"));
+    let s = stmts.remove(copy);
+    stmts.insert(write, s);
+    let err = verify(&m).expect_err("V-21");
+    assert!(err.rule == Rule::V21 && err.message.contains(LOST), "{err}");
 }
 
 /// The views of the table are the locals of a type that holds a view only:

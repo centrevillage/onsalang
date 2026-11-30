@@ -64,15 +64,15 @@ impl Walk<'_> {
         Ok(true)
     }
 
-    /// The blocks of the chain of bases of `x` (of its `Field`s and
-    /// `Index`es, as `Path::of_expr`) flattened in their order, before its
+    /// The blocks of the chain of bases of `x` (of its links,
+    /// `paths::base_mut`, as `Path::of_expr`) flattened in their order, before its
     /// head is read (C4b2, S1): the one outermost node of a place holds its
     /// read (`Walk::node`), its bases walked as bases. They are evaluated
     /// first in `x`, so the order is the same. The blocks of its indices
-    /// stay, after the bases. False when one leaves, as [`Walk::flatten`].
+    /// and of the range of a slice stay, after the bases. False when one leaves, as [`Walk::flatten`].
     fn spine(&mut self, x: &mut Expr) -> R<bool> {
         let mut x = x;
-        while let ExprKind::Field { base, .. } | ExprKind::Index { base, .. } = &mut x.kind {
+        while let Some(base) = crate::paths::base_mut(x) {
             while let ExprKind::Block(_) = base.kind {
                 if !self.flatten(base)? {
                     return Ok(false);

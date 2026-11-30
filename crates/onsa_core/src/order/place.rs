@@ -61,9 +61,9 @@ impl Walk<'_> {
             v = x;
         }
         if matches!(shape(v), Shape::Form | Shape::Logic) {
-            let mut reads = Vec::new();
-            paths::reads(&self.alias, Child::Expr(v, Eval::Always, Role::Dest), &mut |p| reads.push(p));
-            let reads: Vec<_> = reads.into_iter().map(|p| (self.known(p), true)).collect();
+            let (mut reads, views) = (Vec::new(), |t| self.m.facts(t).views);
+            paths::reads(&self.alias, Child::Expr(v, Eval::Always, Role::Dest), &views, &mut |p| reads.push(p));
+            let reads: Vec<_> = reads.into_iter().map(|p| (p.and_then(|p| self.known(p)), true)).collect();
             self.reads.extend(reads);
         }
     }

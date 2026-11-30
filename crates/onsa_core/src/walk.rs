@@ -64,7 +64,9 @@ pub enum Role {
     Read,
     /// The base of a projection (`Field`, `Index`, `Tag`, `Payload`,
     /// `SpanOf`): of a place, its root is read where the parent is, once
-    /// the parent's other children are evaluated (W8-03 N1).
+    /// the parent's other children are evaluated (W8-03 N1). The first
+    /// argument of a slice is the base of its link too (`paths::is_base`),
+    /// but of the role of its mode.
     Base,
     /// Taken by a `move` argument.
     Consume,

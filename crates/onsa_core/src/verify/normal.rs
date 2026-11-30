@@ -229,14 +229,16 @@ impl<'a> V<'a> {
     /// is not of and does not read (a block of the value does not close its
     /// names, V-04). V-13: a literal, made in `p`, does not read `p`.
     fn assigned(&mut self, p: &Place, e: &Expr, m: Mark, end: usize) -> R<()> {
-        let (n, place) = (&self.normal, Child::Place(p, PlaceRole::Write));
+        let (n, place, views) = (&self.normal, Child::Place(p, PlaceRole::Write), |t| self.m.facts(t).views);
         let (seen, m) = (&n.seen, m.1);
         let (writes, defined) = (seen.writes(m, end), seen.declared(m));
         if !writes.is_empty() || defined {
             let (mut reads, mut inner) = (Vec::new(), defined && seen.since(m, p.root()));
-            paths::reads(&self.aliases, place, &mut |r| reads.push(n.known.path(r)));
+            paths::reads(&self.aliases, place, &views, &mut |r| reads.push(r.and_then(|r| n.known.path(r))));
             if defined {
-                paths::reads(&Table::default(), place, &mut |r| inner |= seen.since(m, r.root));
+                paths::reads(&Table::default(), place, &views, &mut |r| {
+                    inner |= r.is_none_or(|r| seen.since(m, r.root))
+                });
             }
             let meets = |w: &Option<Path>| match w {
                 Some(w) if seen.since(m, w.root) => false,
@@ -249,7 +251,8 @@ impl<'a> V<'a> {
         }
         if shape(e) == Shape::Literal {
             let (to, mut meets) = (Path::of_place(&self.aliases, p), false);
-            paths::reads(&self.aliases, Child::Expr(e, Eval::Always, Role::Dest), &mut |r| meets |= !disjoint(&r, &to));
+            let e = Child::Expr(e, Eval::Always, Role::Dest);
+            paths::reads(&self.aliases, e, &views, &mut |r| meets |= r.is_none_or(|r| !disjoint(&r, &to)));
             if meets {
                 self.fail(Rule::V13, None, "a literal assigned where it is made reads its place".to_string())?;
             }

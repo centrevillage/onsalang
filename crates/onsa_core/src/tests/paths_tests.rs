@@ -93,12 +93,49 @@ fn the_path_of_a_place_is_its_root_and_its_steps_outermost_last() {
     assert_eq!(path(&local(B)), Path { root: B, steps: Vec::new() });
 }
 
+/// An expression of no local at the bottom of its chain has no path; a
+/// view adds no step, so `span(xs)` is of `xs` (W8-03 C4b3).
 #[test]
 fn an_expression_that_is_no_place_has_no_path() {
     let t = aliases();
     let call = x(ExprKind::Call { fn_: FnId(0), args: Vec::new() });
-    for e in [n(1), field(call.clone(), 0), index(call, n(0)), x(ExprKind::SpanOf(Box::new(local(XS))))] {
+    for e in [n(1), field(call.clone(), 0), index(call, n(0))] {
         assert_eq!(Path::of_expr(&t, &e), None, "{e:?}");
+    }
+    let span = x(ExprKind::SpanOf(Box::new(local(XS))));
+    assert_eq!(Path::of_expr(&t, &span), Some(Path { root: XS, steps: Vec::new() }));
+}
+
+/// W8-03 C4b3: the base of each link of a chain (`paths::link`) is its
+/// first child, of `Role::Base` but of a slice, its first argument; any
+/// other form is no link.
+#[test]
+fn the_base_of_a_link_is_its_first_child() {
+    use crate::paths::base;
+    use crate::walk::{Child, Role, expr_children};
+    let call = |prim| x(ExprKind::Prim { prim, args: vec![Arg { mode: Mode::Borrow, expr: local(XS) }; 3] });
+    let links = [
+        field(local(S), 0),
+        index(local(XS), n(0)),
+        x(ExprKind::SpanOf(Box::new(local(XS)))),
+        x(ExprKind::Tag(Box::new(local(S)))),
+        x(ExprKind::Payload { base: Box::new(local(S)), tag: 0, index: 0 }),
+    ];
+    for e in &links {
+        let mut role_base = None;
+        expr_children(e, &mut |c| {
+            if let Child::Expr(b, _, Role::Base) = c {
+                role_base = Some(b);
+            }
+        });
+        let (b, rb) = (base(e).expect("a link"), role_base.expect("a base"));
+        assert!(std::ptr::eq(b, rb), "{e:?}");
+    }
+    let slice = call(crate::prim::Prim::Slice);
+    let ExprKind::Prim { args, .. } = &slice.kind else { unreachable!() };
+    assert!(std::ptr::eq(base(&slice).expect("a link"), &args[0].expr));
+    for e in [local(XS), n(1), call(crate::prim::Prim::Fill), x(ExprKind::Call { fn_: FnId(0), args: Vec::new() })] {
+        assert!(base(&e).is_none(), "{e:?}");
     }
 }
 
@@ -146,4 +183,79 @@ fn a_place_through_an_alias_is_the_place_it_names() {
     assert!(!apart(&local(Q), &field(local(S), 0)));
     assert!(apart(&local(Q), &field(local(S), 1)), "`q` is `s.0`, apart from `s.1`");
     assert!(apart(&local(R), &local(Q)), "two roots under the aliases");
+}
+
+/// A function `g` of the locals `xs`, `s`, `b` (values) and of `lets`, each
+/// a local of its type and its `Let`, in order.
+fn with_lets(lets: Vec<(&str, Expr)>) -> FnDef {
+    let mut locals = vec![Local::value("xs", Types::U32), Local::value("s", Types::U32), Local::value("b", Types::U32)];
+    let mut stmts = Vec::new();
+    for (name, e) in lets {
+        let l = locals.iter().position(|l| l.name == name).unwrap_or_else(|| {
+            locals.push(Local::value(name, e.ty));
+            locals.len() - 1
+        });
+        stmts.push(Stmt { span: sp(), kind: StmtKind::Let(LocalId(l as u32), e) });
+    }
+    FnDef {
+        name: "g".into(),
+        params: Vec::new(),
+        ret: Types::UNIT,
+        sret: false,
+        rt: false,
+        locals,
+        body: Some(Block { stmts, value: None }),
+        span: sp(),
+        fp_relaxed: false,
+        test: None,
+        decl: None,
+        hoisted: Vec::new(),
+    }
+}
+
+/// W8-03 C4b3 (`Table::viewed`, memo 2.5): a `Let` of a span of one place
+/// views it, and a slice of that span too (its path taken, not walked
+/// again); a `Let` of a literal of one span is no span (a step of it is no
+/// step of the place); a `Let` again of the local, of no one place, leaves
+/// it viewing none.
+#[test]
+fn a_let_of_a_span_of_one_place_views_it() {
+    use crate::alias::with_views;
+    let mut tys = Types::default();
+    let span = tys.intern(TyKind::Span(Types::U32));
+    let spans = tys.intern(TyKind::Array(span, 1));
+    let views = |t| t == span || t == spans;
+    let of = |ty, kind| Expr::new(ty, sp(), kind);
+    let span_of = |l| of(span, ExprKind::SpanOf(Box::new(local(l))));
+    let arg = |expr| Arg { mode: Mode::Borrow, expr };
+    let v = of(span, ExprKind::Local(LocalId(3)));
+    let slice = of(span, ExprKind::Prim { prim: crate::prim::Prim::Slice, args: vec![arg(v), arg(n(0)), arg(n(1))] });
+    let lets = vec![("v", span_of(XS)), ("u", slice), ("w", of(spans, ExprKind::Array(vec![span_of(B)])))];
+    let t = with_views(&with_lets(lets.clone()), &views);
+    let of_xs = Path { root: XS, steps: Vec::new() };
+    assert_eq!((t.viewed(LocalId(3)), t.viewed(LocalId(4))), (Some(&of_xs), Some(&of_xs)));
+    assert_eq!(t.viewed(LocalId(5)), None);
+    let value = |l| Block { stmts: Vec::new(), value: Some(Box::new(span_of(l))) };
+    let either = ExprKind::IfExpr { cond: Box::new(n(1)), then: value(XS), else_: value(B) };
+    let t = with_views(&with_lets([lets, vec![("v", of(span, either))]].concat()), &views);
+    assert_eq!((t.viewed(LocalId(3)), t.viewed(LocalId(4))), (None, Some(&of_xs)));
+}
+
+/// W8-03 C4b3: the bottom of a chain that is a value of a type that holds a
+/// view, of no form whose values `paths::outermost` reads, is a place no
+/// path knows (`None`), which meets every place; of a value of no view, the
+/// chain reads nothing. No source makes one (E0710): a call here.
+#[test]
+fn a_chain_of_a_view_of_no_place_reads_no_known_place() {
+    use crate::walk::{Child, Eval, Role};
+    let call = x(ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let e = field(index(call, local(B)), 0);
+    let reads = |views: &dyn Fn(CTy) -> bool| {
+        let mut got = Vec::new();
+        crate::paths::reads(&aliases(), Child::Expr(&e, Eval::Always, Role::Read), views, &mut |p| got.push(p));
+        got
+    };
+    let b = Some(Path { root: B, steps: Vec::new() });
+    assert_eq!(reads(&|_| true), [None, b.clone()]);
+    assert_eq!(reads(&|_| false), [b]);
 }

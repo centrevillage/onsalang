@@ -9,6 +9,8 @@
 use std::collections::HashMap;
 
 use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, LocalKind, Place, Stmt, StmtKind};
+use crate::paths::Path;
+use crate::prim::Prim;
 use crate::walk::{
     Child, Eval, Part, Role, Scope, block_children, expr_children, place_children, stmt_children, written_places,
 };
@@ -16,9 +18,18 @@ use crate::walk::{
 /// By local of `LocalKind::Alias`: the place its `Alias` statement names,
 /// itself resolved, so the root of each is no alias. By local of a `Let` of
 /// a view (of a type that holds one, a value of the forms of
-/// [`written_places`] but no place): its value.
+/// [`written_places`] but no place): its value; and of one that is a span
+/// of one place ([`written`]), the path of that place ([`Table::viewed`]).
 #[derive(Debug, Default)]
-pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>);
+pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>, HashMap<LocalId, Path>);
+
+impl Table {
+    /// Of local `l`, a span of one place, the path of that place (C4b3,
+    /// memo 2.5): what a step of it is a step of.
+    pub fn viewed(&self, l: LocalId) -> Option<&Path> {
+        self.2.get(&l)
+    }
+}
 
 /// The table of `f`, of its `Alias` statements in the order of the walk
 /// (one defines an alias before its uses, V-04): a function with no local
@@ -44,8 +55,26 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
         stmt_children(s, &mut |c| child(t, c, view));
         match &s.kind {
             StmtKind::Alias(l, p) => _ = t.0.insert(*l, resolve(t, p)),
-            StmtKind::Let(l, e) if view(*l) && e.as_place().is_none() && written_places(e, &mut |_| {}) => {
-                t.1.insert(*l, e.clone());
+            StmtKind::Let(l, e) if view(*l) => {
+                let mut places = Vec::new();
+                let form = e.as_place().is_none() && written_places(e, &mut |p| places.push(p));
+                // A view of a view is of its place already, one defined before its uses (V-04):
+                // its path is taken, not walked again (no square of a chain of views).
+                let one = match places[..] {
+                    [p] if form && span(e) => match &p.kind {
+                        ExprKind::Local(v) if t.1.contains_key(v) => t.2.get(v).cloned(),
+                        _ => Path::of_expr(t, p),
+                    },
+                    _ => None,
+                };
+                // A `Let` again of `l` makes it anew.
+                match one {
+                    Some(p) => _ = t.2.insert(*l, p),
+                    None => _ = t.2.remove(l),
+                }
+                if form {
+                    t.1.insert(*l, e.clone());
+                }
             }
             _ => {}
         }
@@ -57,6 +86,17 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
         child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), &view);
     }
     t
+}
+
+/// Whether view `e` is a span, of type `Span` (of a span or a slice, as the
+/// value of blocks), not a literal of views: a step of a local of it is a
+/// step of the one place it views ([`Table::viewed`]).
+fn span(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Block(b) => b.value.as_deref().is_some_and(span),
+        ExprKind::SpanOf(_) | ExprKind::Prim { prim: Prim::Slice, .. } => true,
+        _ => false,
+    }
 }
 
 /// The places the `inout` argument `e` writes ([`written_places`]), given to

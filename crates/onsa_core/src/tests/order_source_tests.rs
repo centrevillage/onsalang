@@ -837,18 +837,19 @@ fn a_place_whose_base_is_a_block_is_read_whole() {
     );
 }
 
-/// W8-03 C4b2 (R-544): a place of a `__t` made holds no read of a place of
-/// its own, so it is copied, not named: of a value (the call `mka(1)`), and
-/// of a view, which the later element writes through (a name of it would
-/// read 9).
+/// W8-03 C4b3 (R-544): a projection of a `__t` made of a value (the call
+/// `mka(1)`) is named, though a later element writes its index (P': only
+/// its `Let` writes it; the name reads the index); one of a view reads the
+/// place it views, so it is copied before the later element writes it (a
+/// name of it would read 9).
 #[test]
-fn a_projection_of_a_temporary_is_copied() {
+fn a_projection_of_a_value_is_named_and_of_a_view_written_copied() {
     let mka = "fn mka(a: U32) -> [P; 2] {\n  [mkp(a), mkp(a)]\n}\n";
     let src = format!(
         "{mka}pub fn f(i: U32) -> U32 {{\n  var v = i\n  let t = [mka(1)[v], {{\n    v = 0\n    mkp(3)\n  }}]\n  t[0].a\n}}\n"
     );
     let (normal, _) = both(&src, "f");
-    has(&normal, "  let __t: [t.P; 2] = t.mka(1:U32)\n  let __t: t.P = __t[v]\n  v = 0:U32\n");
+    has(&normal, "  let __t: [t.P; 2] = t.mka(1:U32)\n  alias __r: t.P = __t[v]\n  v = 0:U32\n");
     let src = "pub fn f(c: U32) -> U32 {\n  var arr = [mkp(20), mkp(30)]\n  let t = [arr.slice(0, 2)[c], {\n    arr[0] = mkp(9)\n    mkp(3)\n  }]\n  t[0].a\n}\n";
     let (normal, _) = both(src, "f");
     has(
@@ -856,6 +857,95 @@ fn a_projection_of_a_temporary_is_copied() {
         "  let __t: t.P = __t[c]\n  arr[known 0:U32] = t.mkp(9:U32)\n  let t: [t.P; 2] = [__t, t.mkp(3:U32)]\n",
     );
     assert!(!normal.contains("alias"), "{normal}");
+}
+
+/// W8-03 C4b3 (R-544, the `h` family): the outer node of the projection of
+/// a view reads the place it views (§5.2), so with its base named before the
+/// index puts a statement out, the element is taken, a copy, before a later
+/// element writes that place.
+#[test]
+fn the_projection_of_a_view_is_copied_before_its_place_is_written() {
+    let src = "pub fn f(c: U32, v: U32) -> U32 {\n  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]\n  var k = 0\n  let t = [grid.slice(0, 2)[c][({\n    k = 2\n    v\n  }) % 2].a, {\n    grid[0] = [mkp(9), mkp(8)]\n    3\n  }]\n  t[0] + k\n}\n";
+    let (normal, _) = both(src, "f");
+    let copy = "  alias __r: [t.P; 2] = __t[c]\n  k = 2:U32\n  let __t: U32 = __r[known (v % 2:U32)].0\n  grid[known 0:U32] = ";
+    has(&normal, copy);
+}
+
+/// W8-03 C4b3: the projection of the view of an `if` reads the place of each
+/// arm: a later element that writes another place leaves it named; one that
+/// writes the place of the second arm takes it, a copy, before the write.
+#[test]
+fn a_projection_of_the_view_of_an_if_reads_each_arm() {
+    let f = |write: &str| {
+        format!(
+            "pub fn f(c: U32, p: Bool) -> U32 {{\n  var a = [[1, 2], [3, 4]]\n  var b = [[5, 6], [7, 8]]\n  var z = 0\n  let t = [(if p {{ a.slice(0, 2) }} else {{ b.slice(0, 2) }})[c], {{\n    {write}\n    [5, 5]\n  }}]\n  t[0][1] + z\n}}\n"
+        )
+    };
+    let (normal, _) = both(&f("z = 1"), "f");
+    has(&normal, "  alias __r: [U32; 2] = __t[c]\n  z = 1:U32\n");
+    let (normal, _) = both(&f("b[0] = [9, 9]"), "f");
+    has(&normal, "  let __t: [U32; 2] = __t[c]\n  b[known 0:U32] = [9:U32, 9:U32]\n");
+}
+
+/// W8-03 C4b3 (C4a's names kept): a projection of a value made (`mkg(k)`)
+/// is named before a later operand writes (only its `Let` writes it, P'), and
+/// so is one of a view whose place no later element writes: no row copied.
+#[test]
+fn a_projection_no_write_meets_is_named() {
+    let rows = "fn mkrow(a: U32) -> [U32; 64] {\n  [a; 64]\n}\nfn mkg(a: U32) -> [[U32; 64]; 2] {\n  [mkrow(a), mkrow(a + 1)]\n}\nfn sum(xs: [U32; 64]) -> U32 {\n  xs[0] + xs[63]\n}\n";
+    let src = format!("{rows}pub fn f(c: U32) -> U32 {{\n  var k = c\n  sum(mkg(k)[c]) +% bump(inout k)\n}}\n");
+    let (normal, _) = both(&src, "f");
+    has(&normal, "  alias __r: [U32; 64] = __t[c]\n  let __t: U32 = t.sum(__r)\n");
+    let src = "pub fn f(c: U32, k: U32) -> U32 {\n  var bufs = [[0; 64], [1; 64]]\n  var other = [2; 64]\n  var v = k\n  let t = [bufs.slice(0, 2)[c], {\n    v = v +% 1\n    other\n  }]\n  t[0][3] +% t[1][4] +% v\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  alias __r: [U32; 64] = __t[c]\n  v = (v +% 1:U32)\n");
+}
+
+/// W8-03 C4b3: the read of the projection of a view is of its steps
+/// (`ws.[I].0`), so a later element that writes another field (`.1`) leaves
+/// it named; the base of a slice of a value made (`{ let __arr = mka(1);
+/// span(__arr) }`) is flattened before the head reads `__arr`, which a write
+/// of the index does not meet.
+#[test]
+fn the_read_of_a_view_is_of_its_steps() {
+    let wa = "pub struct WA {\n  ps: [P; 2],\n  n: U32,\n}\n";
+    let src = format!(
+        "{wa}pub fn f(c: U32) -> U32 {{\n  var ws = [WA {{ ps: [mkp(1), mkp(2)], n: 1 }}, WA {{ ps: [mkp(3), mkp(4)], n: 2 }}]\n  let t = [ws.slice(0, 2)[c].ps, {{\n    ws[0].n = 5\n    [mkp(3), mkp(4)]\n  }}]\n  t[0][1].a + ws[0].n\n}}\n"
+    );
+    let (normal, _) = both(&src, "f");
+    has(&normal, "  alias __r: [t.P; 2] = __t[c].0\n  ws[known 0:U32].1 = 5:U32\n");
+    let mka = "fn mka(a: U32) -> [P; 2] {\n  [mkp(a), mkp(a)]\n}\n";
+    let src = format!(
+        "{mka}pub fn f(c: U32, i: U32) -> U32 {{\n  var v = i\n  let t = [mka(1).slice(0, 2)[c], {{\n    v = 0\n    mkp(3)\n  }}]\n  t[0].a + v\n}}\n"
+    );
+    let (normal, _) = both(&src, "f");
+    has(
+        &normal,
+        "  let __arr: [t.P; 2] = t.mka(1:U32)\n  let __t: Span[t.P] = slice(span(__arr), 0:U32, 2:U32)\n  alias __r: t.P = __t[c]\n  v = 0:U32\n",
+    );
+}
+
+/// W8-03 C4b3 (DST): an element of a literal assigned reads its place
+/// through a view, so the literal is made in a `let` first (V-13).
+#[test]
+fn a_literal_that_reads_its_place_through_a_view_is_made_first() {
+    let src = "pub fn f(c: U32) -> U32 {\n  var arr = [mkp(20), mkp(30)]\n  arr = [mkp(3), arr.slice(0, 2)[c]]\n  arr[0].a + arr[1].a\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  let __t: [t.P; 2] = [__t, __t[c]]\n  arr = __t\n");
+}
+
+/// W8-03 C4b3 (the review, middle 1): the base of a slice, its first
+/// argument, is walked as a base though of `Role::Read`, and holds no read;
+/// of an element of a planar parameter (`chans[i]`), before a later operand
+/// that acts, it is taken to a `let` (a view, no aggregate), never named.
+#[test]
+fn the_base_of_a_slice_taken_goes_to_a_let() {
+    let src = "pub fn f(inout chans: [Span[P]; 2], i: U32, c: U32) -> U32 {\n  var k = 0\n  let t = [chans[i].slice(bump(inout k) % 2, 2)[c], ({\n    chans[0][0] = mkp(9)\n    mkp(1)\n  })]\n  t[0].a\n}\n";
+    let (normal, _) = both(src, "f");
+    has(
+        &normal,
+        "  let __t: Span[t.P] = chans[i]\n  let __t: U32 = t.bump(inout k)\n  let __t: Span[t.P] = slice(__t, (__t % 2:U32), 2:U32)\n  let __t: t.P = __t[c]\n",
+    );
 }
 
 /// W8-03 C4b2: a part of a literal at a destination moved out to the outer

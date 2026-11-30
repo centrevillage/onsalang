@@ -1,0 +1,519 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+
+// W8-03 C4b3 (R-544, the `h` family): the projection of a view, `grid.slice(0, 2)[c][I]`, whose outer index puts a statement out and
+// leaves no effect (`({ k = 2; v }) % 2`, `bump(inout v) % 2`), before a later sibling that writes the place the view views. §3.5
+// evaluates the operands and the elements from the left, each to its value, the base before the index, a block's statements before its
+// value; §5.2 reads an element of a view as the element of the place it views (of an `if` or a `match`, the place of the arm taken). So the
+// earlier operand keeps the value it read, though the later one writes that place. The values are worked out by hand from §3.5; each
+// function is called with arguments that give another value where the place is read after the write. The normal form named the projection
+// of the view, kept no read of the place it views, and read it after the write.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct WA {
+  ps: [P; 2],
+  n: U32,
+}
+
+fn mkp(a: U32) -> P {
+  P { a: a, b: a }
+}
+
+fn mka(a: U32) -> [P; 2] {
+  [mkp(a), mkp(a)]
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k +% 10
+  k
+}
+
+fn touch(inout p: P) -> U32 {
+  p.a = p.a +% 100
+  p.a
+}
+
+// The element of the view: row `c` of `grid`, then its element `v % 2`, then `.a` (30 of `h(0, 1)`); after the write, 8.
+pub fn h(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  let t = [grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2].a, ({
+    grid[0] = [mkp(9), mkp(8)]
+    grid[1] = [mkp(7), mkp(6)]
+    3
+  })]
+  t[0] +% k -% k
+}
+
+// The element an aggregate: `P { a: 30, .. }`.
+pub fn h_elem(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  let t = [grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2], ({
+    grid[0] = [mkp(9), mkp(8)]
+    mkp(3)
+  })]
+  t[0].a +% k -% k
+}
+
+// A field after the projection: `ws[0].ps[10 % 2]` is 100; `t[1].a` 3, `v` 10: 100 + 9 + 10.
+pub fn field(c: U32, d: U32) -> U32 {
+  var ws = [WA { ps: [mkp(c +% 100), mkp(d +% 110)], n: 1 }, WA { ps: [mkp(c +% 120), mkp(d +% 130)], n: 2 }]
+  var v = c
+  let t = [ws.slice(0, 2)[c].ps[bump(inout v) % 2], ({
+    ws[0].ps[0] = mkp(5)
+    ws[0].ps[1] = mkp(6)
+    mkp(3)
+  })]
+  t[0].a +% t[1].a *% 3 +% v
+}
+
+// The base a block: `k` 1 first, then `ws[0].ps[0]` 100: 100 + 9 + 10 + 1.
+pub fn base_block(c: U32) -> U32 {
+  var ws = [WA { ps: [mkp(100), mkp(110)], n: 1 }, WA { ps: [mkp(120), mkp(130)], n: 2 }]
+  var v = c
+  var k = 0
+  let t = [({
+    k = 1
+    ws.slice(0, 2)
+  })[c].ps[bump(inout v) % 2], ({
+    ws[0].ps[0] = mkp(5)
+    mkp(3)
+  })]
+  t[0].a +% t[1].a *% 3 +% v +% k
+}
+
+// The inner index a block: `grid[0][10 % 2].a` is 20: 20 + 9 + 10 + 1.
+pub fn index_block(c: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var v = c
+  var k = 0
+  let t = [grid.slice(0, 2)[({
+    k = 1
+    c
+  })][bump(inout v) % 2].a, ({
+    grid[0] = [mkp(9), mkp(8)]
+    3
+  })]
+  t[0] +% t[1] *% 3 +% v +% k
+}
+
+// The low end of a `for`, before its high end writes the place: 30 ..< 100, 70 turns.
+pub fn for_low(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  var s = 0
+  for _ in grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2].a ..< ({
+    grid[0] = [mkp(9), mkp(8)]
+    100
+  }) {
+    s = s +% 1
+  }
+  s +% k -% k
+}
+
+// The left operand of a binary operation: 30 + 3.
+pub fn binary_left(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  let r = grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2].a +% ({
+    grid[0] = [mkp(9), mkp(8)]
+    3
+  })
+  r +% k -% k
+}
+
+// The value of an assignment, whose right operand writes the place: 30 + 3.
+pub fn assign_value(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = 0
+  var r = 0
+  r = grid.slice(0, 2)[c][({
+    k = 2
+    v
+  }) % 2].a +% ({
+    grid[0][1].a = 77
+    3
+  })
+  r +% k -% k
+}
+
+// A later operand writes the place through `inout`: `grid[0][10 % 2].a` is 20, then `touch` makes it 120: 20 + 120.
+pub fn inout_sibling(c: U32, v: U32) -> U32 {
+  var grid = [[mkp(20), mkp(30)], [mkp(40), mkp(50)]]
+  var k = v
+  grid.slice(0, 2)[c][bump(inout k) % 2].a +% touch(inout grid[0][0])
+}
+
+// The view of an `if`: of `p`, `a`; `a[0][1]` is 2, `k` 2.
+pub fn if_base(c: U32, v: U32, p: Bool) -> U32 {
+  var a = [[1, 2], [3, 4]]
+  var b = [[5, 6], [7, 8]]
+  var k = 0
+  let t = [(if p { a.slice(0, 2) } else { b.slice(0, 2) })[c][({
+    k = 2
+    v
+  }) % 2], ({
+    a[0] = [9, 9]
+    b[0] = [9, 9]
+    5
+  })]
+  t[0] +% k
+}
+
+// The second arm taken, and only its place written: `b[0][1]` is 6, `k` 2.
+pub fn if_else(c: U32, v: U32, p: Bool) -> U32 {
+  var a = [[1, 2], [3, 4]]
+  var b = [[5, 6], [7, 8]]
+  var k = 0
+  let t = [(if p { a.slice(0, 2) } else { b.slice(0, 2) })[c][({
+    k = 2
+    v
+  }) % 2], ({
+    b[0] = [9, 9]
+    5
+  })]
+  t[0] +% k
+}
+
+// The view of a `match`, its second arm taken and written: `b[0][1]` is 6, `k` 2.
+pub fn match_else(c: U32, v: U32, o: Option[U32]) -> U32 {
+  var a = [[1, 2], [3, 4]]
+  var b = [[5, 6], [7, 8]]
+  var k = 0
+  let t = [(match o {
+    Some(_) => a.slice(0, 2),
+    None => b.slice(0, 2),
+  })[c][({
+    k = 2
+    v
+  }) % 2], ({
+    b[0] = [9, 9]
+    5
+  })]
+  t[0] +% k
+}
+
+// The element of the view of an `if` read whole: `a[0]` is `[1, 2]`.
+pub fn if_read(c: U32, p: Bool) -> U32 {
+  var a = [[1, 2], [3, 4]]
+  var b = [[5, 6], [7, 8]]
+  let t = [(if p { a.slice(0, 2) } else { b.slice(0, 2) })[c], ({
+    a[0] = [9, 9]
+    [5, 5]
+  })]
+  t[0][1]
+}
+
+// A slice of a slice: `a[0][1]` is 2, `k` 2.
+pub fn slice_slice(c: U32, v: U32) -> U32 {
+  var a = [[1, 2], [3, 4]]
+  var k = 0
+  let t = [a.slice(0, 2).slice(0, 1)[c][({
+    k = 2
+    v
+  }) % 2], ({
+    a[0] = [9, 9]
+    5
+  })]
+  t[0] +% k
+}
+
+// A literal assigned to the place its element reads through a view: the literal is made first, `[3, 20]` of `dst(0)`.
+pub fn dst(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  arr = [mkp(3), arr.slice(0, 2)[c]]
+  arr[0].a +% arr[1].a *% 3
+}
+
+// Both elements through a view: `[30, 20]` of `dst_swap(0)`.
+pub fn dst_swap(c: U32) -> U32 {
+  var arr = [mkp(20), mkp(30)]
+  arr = [arr.slice(0, 2)[1 - c], arr.slice(0, 2)[c]]
+  arr[0].a *% 100 +% arr[1].a
+}
+
+// A projection of a view taken before an element made apart, then the place written by a later one: `ws[0][1].a` 2, `mka(0)` 0, `k` 7.
+pub fn named_later_write(c: U32) -> U32 {
+  var ws = [[mkp(1), mkp(2)], [mkp(3), mkp(4)]]
+  var k = 0
+  let t = [ws.slice(0, 2)[c], mka(k), ({
+    k = 7
+    ws[0] = [mkp(9), mkp(9)]
+    [mkp(3), mkp(4)]
+  })]
+  t[0][1].a +% t[1][0].a +% k
+}
+
+// A later element writes another place: `ws[1][0].a` 3, `n[0]` 5.
+pub fn unrelated_write(c: U32, v: U32) -> U32 {
+  var ws = [[mkp(1), mkp(2)], [mkp(3), mkp(4)]]
+  var n = [0, 0]
+  let t = [ws.slice(0, 2)[c], ({
+    n[0] = 5
+    [mkp(3), mkp(4)]
+  })]
+  t[0][v % 2].a +% n[0]
+}
+
+// Of the forms below (the review of C4b3): `mkq(a)` is `P { a: a, b: a + 1 }`, `mkb(a)` the row `[mkq(a), mkq(a + 2)]`.
+fn mkq(a: U32) -> P {
+  P { a: a, b: a +% 1 }
+}
+
+fn mkb(a: U32) -> [P; 2] {
+  [mkq(a), mkq(a +% 2)]
+}
+
+fn zero2(inout chans: [Span[U32]; 2], n: U32) -> U32 {
+  chans[0][0] = n
+  chans[1][1] = n
+  3
+}
+
+fn zero1(inout chans: [Span[U32]; 1], n: U32) -> U32 {
+  chans[0][0] = n
+  3
+}
+
+// The view of an `if` whose arm puts statements out, the element of a field: of `if_field(0, 0, true)` `k` 11, `ws[0].ps[1]` 12,
+// before the later element writes the field of both arrays.
+pub fn if_field(c: U32, v: U32, p: Bool) -> U32 {
+  var ws = [WA { ps: mkb(10), n: 1 }, WA { ps: mkb(20), n: 2 }]
+  var vs = [WA { ps: mkb(30), n: 3 }, WA { ps: mkb(40), n: 4 }]
+  var k = v
+  let t = [(if p {
+    k = k +% 1
+    ws.slice(0, 2)
+  } else {
+    vs.slice(0, 2)
+  })[c].ps[bump(inout k) % 2], ({
+    ws[0].ps = mkb(70)
+    vs[0].ps = mkb(80)
+    mkq(3)
+  })]
+  t[0].a +% t[1].a +% k
+}
+
+// Nested `if`s of views under a slice: of `(0, 0, true, false)` `b[0][0]` 30, then `b[0]` written; `k` 10.
+pub fn nested_if(c: U32, v: U32, p: Bool, q: Bool) -> U32 {
+  var a = [mkb(10), mkb(20)]
+  var b = [mkb(30), mkb(40)]
+  var d = [mkb(50), mkb(60)]
+  var k = v
+  let t = [(if p {
+    (if q { a.slice(0, 2) } else { b.slice(0, 2) }).slice(0, 2)
+  } else {
+    d.slice(0, 2)
+  })[c][bump(inout k) % 2], ({
+    b[0] = mkb(90)
+    mkq(3)
+  })]
+  t[0].a +% k
+}
+
+// The ranges of the slices act: `k` 10, 20, then 21; `grid[0][0]` 10, before both rows are written.
+pub fn slice_range(c: U32, v: U32) -> U32 {
+  var grid = [mkb(10), mkb(20)]
+  var k = v
+  let t = [grid.slice(bump(inout k) % 2, 2).slice(0, (bump(inout k) % 2) +% 1)[c][({
+    k = k +% 1
+    v
+  }) % 2], ({
+    grid[0] = mkb(90)
+    grid[1] = mkb(95)
+    mkq(3)
+  })]
+  t[0].a +% k
+}
+
+// An `inout` of the place in a later element: `grid[0][0].a` 10, then 110 by `touch`, read 110 by the last; `k` 20.
+pub fn inout_between(c: U32, v: U32) -> U32 {
+  var grid = [mkb(10), mkb(20)]
+  var k = v
+  let t = [grid.slice(0, 2)[c][bump(inout k) % 2], mkq(touch(inout grid[c][bump(inout k) % 2])), grid.slice(0, 2)[c][0]]
+  t[0].a +% t[1].a *% 3 +% t[2].a *% 7 +% k
+}
+
+// The condition of a `while`: the left operand reads 1, 2, 3, 4 before the right one adds 1; the loop runs 3 times, `k` 4.
+pub fn while_cond(c: U32) -> U32 {
+  var grid = [mkb(1), mkb(20)]
+  var n = 0
+  var k = 0
+  while grid.slice(0, 2)[c][({
+    k = k +% 1
+    c
+  }) % 2].a +% ({
+    grid[0][0].a = grid[0][0].a +% 1
+    0
+  }) < 4 {
+    n = n +% 1
+  }
+  n *% 100 +% k
+}
+
+// The arm a block of blocks: `k` 2, then 12; `a[0][0]` 10.
+pub fn arm_block(c: U32, v: U32, p: Bool) -> U32 {
+  var a = [mkb(10), mkb(20)]
+  var b = [mkb(30), mkb(40)]
+  var k = v
+  let t = [(if p {
+    ({
+      k = k +% 1
+      ({
+        k = k +% 1
+        a.slice(0, 2)
+      })
+    })
+  } else {
+    b.slice(0, 2)
+  })[c][bump(inout k) % 2], ({
+    a[0] = mkb(90)
+    mkq(3)
+  })]
+  t[0].a +% k
+}
+
+// An arm of a temporary array, the other of a place: `mkb(4)[1]` 6, or `a[0]` 10 before it is written; `k` 7.
+pub fn arm_temporary(c: U32, v: U32, p: Bool) -> U32 {
+  var a = mkb(10)
+  var k = v
+  let t = [(if p { mkb(k).slice(0, 2) } else { a.slice(0, 2) })[c], ({
+    k = 7
+    a[0] = mkq(90)
+    mkq(3)
+  })]
+  t[0].a +% k
+}
+
+// An arm of a span parameter: `xs[0][0]` 50 (of `g`), or `a[0][0]` 10; `k` 10.
+fn arm_param_in(inout xs: Span[[P; 2]], c: U32, v: U32, p: Bool) -> U32 {
+  var a = [mkb(10), mkb(20)]
+  var k = v
+  let t = [(if p { xs } else { a.slice(0, 2) })[c][bump(inout k) % 2], ({
+    xs[0] = mkb(90)
+    mkq(3)
+  })]
+  t[0].a +% k
+}
+
+pub fn arm_param(c: U32, v: U32, p: Bool) -> U32 {
+  var g = [mkb(50), mkb(60)]
+  arm_param_in(inout g, c, v, p)
+}
+
+// An arm that returns: 77, or `a[0][0]` 10 and `k` 10.
+pub fn arm_return(c: U32, v: U32, p: Bool) -> U32 {
+  var a = [mkb(10), mkb(20)]
+  var k = v
+  let t = [(if p {
+    return 77
+  } else {
+    a.slice(0, 2)
+  })[c][bump(inout k) % 2], ({
+    a[0] = mkb(90)
+    mkq(3)
+  })]
+  t[0].a +% k
+}
+
+// Planar `inout`s of the places between the views: `g[0][0]` 1, then 20; `w[0][0]` 30; `k` 30.
+pub fn planar_between(c: U32, v: U32) -> U32 {
+  var g = [[1, 2], [3, 4]]
+  var w = [[5, 6]]
+  var k = v
+  let t = [g.slice(0, 2)[c][bump(inout k) % 2], zero2(inout g, bump(inout k)), g.slice(0, 2)[c][0], zero1(inout w, bump(inout k)), w.slice(0, 1)[0][c]]
+  t[0] +% t[1] *% 3 +% t[2] *% 5 +% t[4] *% 7 +% k
+}
+
+test "the outer index puts a statement out" {
+  assert h(0, 1) == 30
+  assert h_elem(0, 1) == 30
+}
+
+test "a field after the projection" {
+  assert field(0, 0) == 119
+}
+
+test "a block at the base and at the inner index" {
+  assert base_block(0) == 120
+  assert index_block(0) == 40
+}
+
+test "the low end of a for" {
+  assert for_low(0, 1) == 70
+}
+
+test "the left operand and the value of an assignment" {
+  assert binary_left(0, 1) == 33
+  assert assign_value(0, 1) == 33
+}
+
+test "a later operand writes through inout" {
+  assert inout_sibling(0, 0) == 140
+}
+
+test "the view of an if or a match" {
+  assert if_base(0, 1, true) == 4
+  assert if_else(0, 1, false) == 8
+  assert match_else(0, 1, None) == 8
+  assert if_read(0, true) == 2
+}
+
+test "a slice of a slice" {
+  assert slice_slice(0, 1) == 4
+}
+
+test "a literal assigned through a view" {
+  assert dst(0) == 63
+  assert dst_swap(0) == 3020
+}
+
+test "named, then written" {
+  assert named_later_write(0) == 9
+  assert unrelated_write(1, 0) == 8
+}
+
+test "an arm and a field, nested ifs, ranges that act" {
+  assert if_field(0, 0, true) == 12 +% 3 +% 11
+  assert if_field(0, 0, false) == 30 +% 3 +% 10
+  assert nested_if(0, 0, true, false) == 30 +% 10
+  assert nested_if(0, 0, true, true) == 10 +% 10
+  assert nested_if(0, 0, false, true) == 50 +% 10
+  assert slice_range(0, 0) == 10 +% 21
+}
+
+test "an inout between, the condition of a while" {
+  assert inout_between(0, 0) == 10 +% 110 *% 3 +% 110 *% 7 +% 20
+  assert while_cond(0) == 304
+  assert planar_between(0, 0) == 1 +% 3 *% 3 +% 20 *% 5 +% 30 *% 7 +% 30
+}
+
+test "the arms of a view" {
+  assert arm_block(0, 0, true) == 10 +% 12
+  assert arm_block(0, 1, false) == 32 +% 11
+  assert arm_temporary(1, 4, true) == 6 +% 7
+  assert arm_temporary(0, 4, false) == 10 +% 7
+  assert arm_param(0, 0, true) == 50 +% 10
+  assert arm_param(0, 0, false) == 10 +% 10
+  assert arm_return(0, 0, true) == 77
+  assert arm_return(0, 0, false) == 10 +% 10
+}
