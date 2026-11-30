@@ -38,7 +38,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 - `verify(Module)` は、常に（release も）段の境目ごとに走らせる（降下と正規化の後、ターゲットの pass の後）。失敗は内部エラー（終了コード 101、診断コード無し。S-67）で、破った規則の番号、関数名、Core の位置を報告し、その関数の Core のダンプを不具合の報告用に残す（レビュー R-82）。検証器は D-15 に従い、Core の構造から性質を確かめる。
   規則は次の一覧で全てである。規則ごとに、その規則だけを破った Core を手で作って検証器が拒むことを確かめる否定のテストを置く。Core の形を変えるときは、一覧・検証器・テストを一緒に直す。
   V-09・V-10・V-30 と V-13 の代入の分は、W8-03 で正規化を書き直す間（C4 まで）は新しい道の出力にだけ当てる（`verify::Form::Normal`、2026-11-29）。
-  新しい道は隠しの印 `LowerOptions::next_normalize`（既定で切る feature `next_normalize`）の後ろの `crates/onsa_core/src/order/`（`order::normalize`）で、まだ書き換えない形（`order::Stop`）で止まった関数は今の正規化に戻し、C3b まではその関数を `Form::Lowered` で見る（`Module::next_stops`、2026-11-29）。
+  新しい道は隠しの印 `LowerOptions::next_normalize`（既定で切る feature `next_normalize`）の後ろの `crates/onsa_core/src/order/`（`order::normalize`）で、全ての関数を書き終える（C3b2、2026-11-30）。受け持てない Core（名付けの型が引けない場所、場所でも視点でもない `inout` を取る、平らにしていない子のブロック）は `order::Halt` で内部エラー（`LowerFailure::Order`、終了コード 101）とし、今の正規化には戻さない。
 
 | 番号 | 規則 | 出典 |
 |---|---|---|
