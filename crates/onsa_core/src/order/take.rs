@@ -115,12 +115,16 @@ impl<'e> Pending<'e> {
     /// first; the reads met are taken out of the index, so each child of
     /// them is to be taken: [`Walk::before`] takes them, and `Walk::settle`
     /// lets go of their reads. One taken, or let go, may be met still, and
-    /// is passed over.
+    /// is passed over: of a child, a read left out of its range by
+    /// [`Pending::forget`] is one let go (its flag false).
     pub(super) fn met<'w>(
         &mut self,
         reads: &Reads,
         writes: impl Iterator<Item = &'w Option<Path>>,
     ) -> Vec<(u32, bool)> {
+        if self.list.is_empty() {
+            return Vec::new();
+        }
         let index = self.index.get_or_insert_with(Box::default);
         for (j, p) in self.list.iter().enumerate().skip(self.indexed) {
             for k in p.rest.reads.clone().filter(|&k| reads[k].1) {
@@ -133,7 +137,7 @@ impl<'e> Pending<'e> {
         let mut met = Vec::new();
         for (j, k) in hits {
             let (p, k) = (&self.list[j as usize], k as usize);
-            if p.rest.reads.contains(&k) && reads[k].1 {
+            if reads[k].1 {
                 met.push((j, p.rest.place.contains(&k)));
             }
         }

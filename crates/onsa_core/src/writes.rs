@@ -155,16 +155,14 @@ pub(crate) struct Known(Option<Vec<bool>>);
 
 impl Known {
     /// Of `f` of `m`: a local of a value of no view ([`unknown`]) and a
-    /// parameter, of which what one views no other parameter does.
+    /// parameter, of which what one views no other parameter does. The local
+    /// of a parameter is in the table: the lowering makes it so, and the
+    /// verifier checks it first (V-20, `verify::ids`).
     pub(crate) fn of(f: Option<&FnDef>, m: &Module) -> Known {
         Known(f.map(|f| {
             let views = |t| m.facts(t).views;
             let mut known: Vec<_> = (0..f.locals.len()).map(|l| value(f, LocalId(l as u32), &views)).collect();
-            for q in &f.params {
-                if let Some(k) = known.get_mut(q.local.0 as usize) {
-                    *k = true;
-                }
-            }
+            f.params.iter().for_each(|q| known[q.local.0 as usize] = true);
             known
         }))
     }

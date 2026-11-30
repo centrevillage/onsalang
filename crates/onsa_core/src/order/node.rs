@@ -191,7 +191,8 @@ impl Walk<'_> {
                     if let Some(open) = open {
                         let root = matches!(&left, Left::One(Slot::Expr(x)) if effects::rooted(x, &self.m.tys));
                         if let Some(o) = self.shut(open, &r, m, root) {
-                            // The body of a head that leaves is not walked (`cond::looped`).
+                            // The body of a head that leaves is not walked (`cond::looped`); no
+                            // source makes one (E0503), so no case sees it (W8-03 C4d).
                             let leaves = matches!(&o, Opened::Head(Arm { dead: true, .. }, _));
                             (opened, _) = (Some(o), arms.get_or_insert(m));
                             if leaves {
@@ -232,15 +233,13 @@ impl Walk<'_> {
                 saturate(&mut left);
             }
             literal |= matches!(left, Left::Parts(_));
-            let taken = self.before(pending, m, &r, counted);
-            self.settle(pending, &taken, m)?;
+            self.take(pending, m, &r, counted)?;
             pending.push(left, (role, counted), r, &self.seen);
         }
         // The effect of the node itself, after its children (E1).
         if head.own && !self.dead {
             let (m, only) = (self.mark(), Rest { eff: true, ..Rest::default() });
-            let taken = self.before(pending, m, &only, true);
-            self.settle(pending, &taken, m)?;
+            self.take(pending, m, &only, true)?;
         }
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
@@ -253,7 +252,7 @@ impl Walk<'_> {
     /// 2.1): (w) it writes and the child put statements out; (a) its effects
     /// or an element made apart are left and what the child put out acts;
     /// (a') its effects are left and the child is an element made apart;
-    /// (b) it reads a place the child's statements write ([`Walk::meets`]);
+    /// (b) it reads a place the child's statements write ([`Pending::met`]);
     /// (b') it wrote a place, seen out of it, that the child reads still;
     /// (c) its effects are left and so are the child's, both counted (of
     /// E1, the child is the node, `counted`). One taken whose effects or
@@ -264,8 +263,8 @@ impl Walk<'_> {
     /// place ([`Pending::met`]); only those and the `Pend::live` ones are
     /// looked at, as no term holds of any other (memo 2.2). The reads met
     /// are taken out of `pending`, so what it gives is to be given to
-    /// [`Walk::settle`] with `pending`, as `Walk::kids` does: each child taken
-    /// with its term, and whether a read met is its place.
+    /// [`Walk::settle`] with `pending`, as [`Walk::take`] does (apart, a test
+    /// alone): each child taken with its term, and whether a read met is its place.
     pub(crate) fn before(
         &self,
         pending: &mut Pending<'_>,
@@ -288,12 +287,20 @@ impl Walk<'_> {
             let p = &pending.list[j as usize];
             let wrote = p.rest.writes(&self.seen);
             let count = counted && p.counted;
-            let read = || self.read(r.reads.clone(), self.seen.seen_out(p.rest.seen.0, p.rest.seen.1));
+            let read = || self.meets([r.reads.clone()].into_iter(), self.seen.seen_out(p.rest.seen.0, p.rest.seen.1));
             let Some(t) = term(put, acting, (&p.rest, wrote), r, count, (|| hit.is_some(), read)) else { continue };
             acting |= p.rest.eff || p.rest.own;
             taken.push((j as usize, t, hit.is_some_and(|h| h.1)));
         }
         taken
+    }
+
+    /// The earlier children of `pending` taken before child `r`, walked
+    /// since `m` ([`Walk::before`], then [`Walk::settle`]): the one way the
+    /// walk takes them.
+    fn take(&mut self, pending: &mut Pending<'_>, m: Mark, r: &Rest, counted: bool) -> R<()> {
+        let taken = self.before(pending, m, r, counted);
+        self.settle(pending, &taken, m)
     }
 
     /// Whether what was put out since `m` acts: a node of effects left in
@@ -303,21 +310,20 @@ impl Walk<'_> {
         self.events > m.events || self.seen.outside(m.seen, self.seen.written())
     }
 
-    /// Whether a read of `reads` (of `Walk::reads`) not let go may be of a
-    /// place of `writes` (`None`, of no known place, meets all).
-    pub(super) fn meets<'w>(&self, reads: Range<usize>, mut writes: impl Iterator<Item = &'w Option<Path>>) -> bool {
-        let reads = &self.reads[reads];
-        !reads.is_empty() && writes.any(|w| reads.iter().any(|r| r.1 && paths::meets(r.0.as_ref(), w.as_ref())))
-    }
-
-    /// [`Walk::meets`] by a tree of `writes` each read is looked up in (the
-    /// relation is the same both ways), in a time of both, not of their
+    /// Whether a read of the ranges `reads` (of `Walk::reads`) not let go
+    /// may be of a place of `writes` (`paths::meets`: `None`, of no known
+    /// place, meets all), by a tree of `writes` each read is looked up in
+    /// (the relation is the same both ways), in a time of both, not of their
     /// product: of (b'), many reads of a child after one of many writes.
-    fn read<'w>(&self, reads: Range<usize>, writes: impl Iterator<Item = &'w Option<Path>>) -> bool {
+    pub(super) fn meets<'w>(
+        &self,
+        reads: impl Iterator<Item = Range<usize>>,
+        writes: impl Iterator<Item = &'w Option<Path>>,
+    ) -> bool {
         let mut tree = Index::default();
         writes.for_each(|w| tree.insert(w.as_ref(), (0, 0)));
         let mut hit = Vec::new();
-        self.reads[reads].iter().filter(|r| r.1).any(|r| {
+        reads.flat_map(|r| &self.reads[r]).filter(|r| r.1).any(|r| {
             tree.met(r.0.as_ref(), &mut hit);
             !hit.is_empty()
         })

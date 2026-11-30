@@ -995,3 +995,60 @@ fn each_child_taken_is_copied_by_its_own_place() {
         "  let __t: t.P = grid[known (v % 2:U32)]\n  alias __r: t.P = arr[known (v % 2:U32)]\n  v = 1:U32\n  grid[known 0:U32] = t.mkp(7:U32)\n  let t: [t.P; 3] = [__t, __r, t.mkp(3:U32)]\n",
     );
 }
+
+/// W8-03 C4d (the net of the forms no value shows, `tree.rs`): the value of
+/// an arm of a form at a position of a tree is stored where it goes, so of
+/// a literal there an element made apart is no effect (D2), and no term
+/// takes it before a later element with effects: `mkc`'s check is of C
+/// before the tree, as it is first.
+#[test]
+fn an_element_made_apart_in_the_arm_of_a_form_in_a_tree_stays() {
+    let fns = "fn mkc(a: U32) -> P {\n  P { a: a + 1, b: a }\n}\nfn snd(t: (P, U32)) -> U32 {\n  t.1\n}\n";
+    let f = "pub fn f(xs: [U32; 3], i: U32, c: Bool) -> U32 {\n  snd(if c { (mkc(i), xs[i]) } else { (mkc(2), 0) }) + 1\n}\n";
+    let (normal, _) = both(&format!("{fns}{f}"), "f");
+    has(&normal, "  let __t: (t.P, U32) = if c {\n    (t.mkc(i), xs[i])\n  } else {\n");
+}
+
+/// C4d (`Walk::shut`): what the right operand of a `Logic` leaves at the
+/// root of its arm is of the arm. Its check of `xs[z]`, after a statement
+/// that does not act, makes the `IfExpr` act, so the earlier element with
+/// effects is taken before it.
+#[test]
+fn what_the_arm_of_a_logic_leaves_acts() {
+    let src = "pub fn f(xs: [U32; 3], i: U32, j: U32, c: Bool) -> U32 {\n  let t = (xs[j], c && ({\n    let z = i +% 1\n    xs[z] > 0\n  }), 1)\n  t.0\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  let __t: U32 = xs[j]\n  let __t: Bool = if c {\n");
+}
+
+/// C4d (`Walk::recount`): the value of an assignment to a place with an
+/// index is counted again at its head when it is a form, through its
+/// blocks: the reads of its arms, let go by the statements they put out,
+/// take it before the index that writes them. A value of no form, its
+/// reads taken inside it or its block flattened before, is not, and stays.
+#[test]
+fn the_value_of_an_assignment_is_counted_again_when_it_is_a_form() {
+    let pre = "  var xs: [U32; 30] = [0; 30]\n  var j = i\n  xs[bump(inout j) % 30] = ";
+    let src = format!("pub fn f(i: U32) -> U32 {{\n{pre}(j +% bump(inout j))\n  xs[0]\n}}\n");
+    let (normal, _) = both(&src, "f");
+    has(&normal, "  let __t: U32 = t.bump(inout j)\n  xs[known (__t % 30:U32)] = (__t +% __t)\n");
+    let form = "{\n    let w = 1\n    if c {\n      let z = j\n      z +% w\n    } else {\n      0\n    }\n  }";
+    let src = format!("pub fn f(i: U32, c: Bool) -> U32 {{\n{pre}{form}\n  xs[0]\n}}\n");
+    let (normal, _) = both(&src, "f");
+    has(&normal, "    (z +% w)\n  } else {\n    0:U32\n  }\n  let __t: U32 = t.bump(inout j)\n");
+    let src = format!("pub fn f(i: U32) -> U32 {{\n{pre}{{\n    let a = j\n    a +% 1\n  }}\n  xs[0]\n}}\n");
+    let (normal, _) = both(&src, "f");
+    has(&normal, "  let __t: U32 = t.bump(inout j)\n  xs[known (__t % 30:U32)] = (a +% 1:U32)\n");
+}
+
+/// C4d (DST, `Pending::parts`): of the literal assigned, the reads of its
+/// parts not let go are read, not those of its place: an index of the place
+/// that reads it, and a read a part copied before, hold no literal whole.
+#[test]
+fn a_literal_assigned_is_held_by_the_reads_its_parts_keep() {
+    let src = "pub fn f(i: U32) -> U32 {\n  var g: [[U32; 2]; 2] = [[1, 2], [3, 4]]\n  g[g[0][0] % 2] = [i, 2]\n  g[0][0]\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  g[known (g[known 0:U32][known 0:U32] % 2:U32)] = [i, 2:U32]\n");
+    let src = "pub fn f(x: U32) -> U32 {\n  var q = P { a: x, b: x }\n  q = P { a: q.a +% bump(inout q.a), b: 0 }\n  q.a\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "  let __t: U32 = t.bump(inout q.0)\n  q = t.P { a: (__t +% __t), b: 0:U32 }\n");
+}

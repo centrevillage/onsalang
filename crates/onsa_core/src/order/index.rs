@@ -111,17 +111,17 @@ impl Index {
         }
     }
 
-    /// The reads below node `n` taken out to `out`, its children cut off.
+    /// The reads below node `n` (its own taken out already) taken out to
+    /// `out`, its children cut off.
     fn cut(&mut self, n: u32, out: &mut Vec<Entry>) {
         if self.nodes[n as usize].kids.is_empty() {
             return;
         }
         let mut stack = vec![n];
         while let Some(n) = stack.pop() {
-            let node = &mut self.nodes[n as usize];
-            out.append(&mut node.at);
-            for (k, c) in std::mem::take(&mut node.kids) {
+            for (k, c) in std::mem::take(&mut self.nodes[n as usize].kids) {
                 self.by.remove(&(n, k));
+                out.append(&mut self.nodes[c as usize].at);
                 stack.push(c);
             }
         }

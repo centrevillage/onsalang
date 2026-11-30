@@ -67,7 +67,7 @@ pub(super) struct Saved(Option<(u8, Option<Span>, &'static str)>, u32, u32);
 impl Normal {
     /// Of function `f` of `m`, its rules checked when `on`, its errors collected when `collect`.
     pub(super) fn new(on: bool, collect: bool, f: &FnDef, m: &Module) -> Normal {
-        let (seen, known) = (Seen::new(f.locals.len()), Known::of(Some(f), m));
+        let (seen, known) = (Seen::new(f.locals.len()), Known::of(on.then_some(f), m));
         Normal { on, found: collect.then(Vec::new), seen, known, ..Normal::default() }
     }
 

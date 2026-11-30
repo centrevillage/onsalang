@@ -72,8 +72,9 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
                     Some(p) => _ = t.2.insert(*l, p),
                     None => _ = t.2.remove(l),
                 }
-                if form {
-                    t.1.insert(*l, e.clone());
+                match form {
+                    true => _ = t.1.insert(*l, e.clone()),
+                    false => _ = t.1.remove(l),
                 }
             }
             _ => {}
@@ -90,7 +91,10 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
 
 /// Whether view `e` is a span, of type `Span` (of a span or a slice, as the
 /// value of blocks), not a literal of views: a step of a local of it is a
-/// step of the one place it views ([`Table::viewed`]).
+/// step of the one place it views ([`Table::viewed`]). Of an `if` or a
+/// `match` it is not, though each arm may be a span: the verifier (V-21)
+/// does not see a write through a local of it, which the reads of the
+/// normalization (`paths::outermost`, every arm) and the cases keep right.
 fn span(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Block(b) => b.value.as_deref().is_some_and(span),

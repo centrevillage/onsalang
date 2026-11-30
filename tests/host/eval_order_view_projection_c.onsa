@@ -39,6 +39,30 @@
 //   { call = "fn", args = { c = 0, v = 1, s = 0 }, status = 0, result = 8 },
 //   { call = "fn", args = { c = 0, v = 1, s = 1 }, status = 0, result = 4 },
 // ]
+//
+// # W8-03 C4d, the forms of the review of C4b3 (`mkq(a)` is `P { a: a, b: a + 1 }`, `mkb(a)` the row `[mkq(a), mkq(a + 2)]`). The view of
+// # an `if` whose arm puts statements out, the element of a field: of `p` true, `k` 1, then 11 by `bump`; `ws[0].ps[11 % 2]` is `mkq(12)`, read
+// # before the later element writes the field of both arrays: 12 + 3 + 11. Of `p` false, `k` 10; `vs[0].ps[0]` is `mkq(30)`: 30 + 3 + 10.
+// [[test.host]]
+// name = "c: the element of a field of the view of an if whose arm puts statements out is read before a later element writes it"
+// target = "host"
+// fn = "eval_order_view_projection_c.if_field"
+// steps = [
+//   { call = "fn", args = { c = 0, v = 0, p = true }, status = 0, result = 26 },
+//   { call = "fn", args = { c = 0, v = 0, p = false }, status = 0, result = 43 },
+// ]
+//
+// # Nested `if`s of views under a slice, `k` 10 by `bump`: of (true, false) `b[0][0]` is `mkq(30)`, read before `b[0]` is written: 30 + 10; of (true, true)
+// # `a[0][0]`, 10 + 10; of (false, true) `d[0][0]`, 50 + 10.
+// [[test.host]]
+// name = "c: the element of nested views of ifs under a slice is read before a later element writes the place of the arms taken"
+// target = "host"
+// fn = "eval_order_view_projection_c.nested_if"
+// steps = [
+//   { call = "fn", args = { c = 0, v = 0, p = true, q = false }, status = 0, result = 40 },
+//   { call = "fn", args = { c = 0, v = 0, p = true, q = true }, status = 0, result = 20 },
+//   { call = "fn", args = { c = 0, v = 0, p = false, q = true }, status = 0, result = 60 },
+// ]
 
 pub struct P {
   a: U32,
@@ -77,4 +101,57 @@ pub fn if_base(c: U32, v: U32, s: U32) -> U32 {
     5
   })]
   t[0] +% k
+}
+
+pub struct WA {
+  ps: [P; 2],
+  n: U32,
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k +% 10
+  k
+}
+
+fn mkq(a: U32) -> P {
+  P { a: a, b: a +% 1 }
+}
+
+fn mkb(a: U32) -> [P; 2] {
+  [mkq(a), mkq(a +% 2)]
+}
+
+@export
+pub fn if_field(c: U32, v: U32, p: Bool) -> U32 {
+  var ws = [WA { ps: mkb(10), n: 1 }, WA { ps: mkb(20), n: 2 }]
+  var vs = [WA { ps: mkb(30), n: 3 }, WA { ps: mkb(40), n: 4 }]
+  var k = v
+  let t = [(if p {
+    k = k +% 1
+    ws.slice(0, 2)
+  } else {
+    vs.slice(0, 2)
+  })[c].ps[bump(inout k) % 2], ({
+    ws[0].ps = mkb(70)
+    vs[0].ps = mkb(80)
+    mkq(3)
+  })]
+  t[0].a +% t[1].a +% k
+}
+
+@export
+pub fn nested_if(c: U32, v: U32, p: Bool, q: Bool) -> U32 {
+  var a = [mkb(10), mkb(20)]
+  var b = [mkb(30), mkb(40)]
+  var d = [mkb(50), mkb(60)]
+  var k = v
+  let t = [(if p {
+    (if q { a.slice(0, 2) } else { b.slice(0, 2) }).slice(0, 2)
+  } else {
+    d.slice(0, 2)
+  })[c][bump(inout k) % 2], ({
+    b[0] = mkb(90)
+    mkq(3)
+  })]
+  t[0].a +% k
 }

@@ -217,7 +217,7 @@ fn with_lets(lets: Vec<(&str, Expr)>) -> FnDef {
 /// views it, and a slice of that span too (its path taken, not walked
 /// again); a `Let` of a literal of one span is no span (a step of it is no
 /// step of the place); a `Let` again of the local, of no one place, leaves
-/// it viewing none.
+/// it viewing none, and of no form, of no value.
 #[test]
 fn a_let_of_a_span_of_one_place_views_it() {
     use crate::alias::with_views;
@@ -237,8 +237,14 @@ fn a_let_of_a_span_of_one_place_views_it() {
     assert_eq!(t.viewed(LocalId(5)), None);
     let value = |l| Block { stmts: Vec::new(), value: Some(Box::new(span_of(l))) };
     let either = ExprKind::IfExpr { cond: Box::new(n(1)), then: value(XS), else_: value(B) };
-    let t = with_views(&with_lets([lets, vec![("v", of(span, either))]].concat()), &views);
+    let t = with_views(&with_lets([lets.clone(), vec![("v", of(span, either))]].concat()), &views);
     assert_eq!((t.viewed(LocalId(3)), t.viewed(LocalId(4))), (None, Some(&of_xs)));
+    // W8-03 C4d: of a `Let` again of no form, the value before is none (what
+    // an `inout` of it writes is its own place).
+    let t = with_views(&with_lets([lets, vec![("v", of(span, ExprKind::Local(LocalId(4))))]].concat()), &views);
+    let (v, mut written) = (of(span, ExprKind::Local(LocalId(3))), Vec::new());
+    crate::alias::written(&t, &v, &mut |p| written.push(matches!(p.kind, ExprKind::Local(LocalId(3)))));
+    assert_eq!(written, [true]);
 }
 
 /// W8-03 C4b3: the bottom of a chain that is a value of a type that holds a

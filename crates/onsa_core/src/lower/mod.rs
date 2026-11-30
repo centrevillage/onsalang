@@ -347,10 +347,8 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
 /// builds too. Its own phase, not counted in the lowering's.
 pub(crate) fn verified(module: Module) -> Result<Module, LowerFailure> {
     let _verify = onsa_diag::timing::phase(onsa_diag::timing::Phase::Verify);
-    match crate::verify::verify_form(&module, module.form) {
-        Ok(()) => Ok(module),
-        Err(e) => Err(verify_failure(&module, e)),
-    }
+    let verified = crate::verify::with_item(&module);
+    verified.map(|()| module).map_err(|(error, item_core)| LowerFailure::Verify { error, item_core })
 }
 
 /// The failure `e` of the verifier on `m`, with the Core of its item (R-82).

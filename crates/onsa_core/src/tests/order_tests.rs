@@ -451,6 +451,14 @@ fn a_child_taken_makes_the_earlier_ones_follow() {
     assert_eq!(rule(false, 0, |_| (vec![own(), Rest::default()], own())), vec![]);
     // `(xs[i], xs[j], xs[k])` before the last: (c) of both, from the last.
     assert_eq!(rule(false, 0, |_| (vec![eff(), eff()], eff())), vec![(1, Term::Count), (0, Term::Acts)]);
+    // W8-03 C4d: one taken of an element made apart alone, by a term but
+    // (a) (on summaries made by hand: (b') of a write of it), makes them follow too.
+    let read = |w: &mut Walk<'_>| {
+        w.reads.push((None, true));
+        Rest { reads: w.reads.len() - 1..w.reads.len(), ..Rest::default() }
+    };
+    let taken = rule(false, 0, |w| (vec![eff(), Rest { own: true, ..wrote(w) }], read(w)));
+    assert_eq!(taken, vec![(1, Term::Read), (0, Term::Acts)]);
 }
 
 #[test]
@@ -752,6 +760,25 @@ fn parts_moved_up_are_folded_again() {
     w.seen.write(path(1));
     // The part taken stays where it was (its number does not move).
     assert_eq!(w.before(&mut outer, at, &Rest::default(), true), vec![(1, Term::Reads, false)]);
+}
+
+#[test]
+fn a_value_a_panic_shows_is_taken_before_a_write_of_what_it_reads() {
+    // W8-03 C4d: (b) is of every read, of a value a panic shows too, which
+    // (c) does not count (memo 2.1): a child writes the place it reads.
+    let src = format!("{HEAD}{}", f("  0"));
+    let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+    let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
+    let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
+    let mut x = Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit));
+    let path = Some(crate::paths::Path { root: LocalId(1), steps: Vec::new() });
+    w.reads.push((path.clone(), true));
+    let (mut pending, shown) = (Pending::default(), Rest { reads: 0..1, ..Rest::default() });
+    pending.push(Left::One(Slot::Expr(&mut x)), (Role::Read, false), shown, &w.seen);
+    let at = w.mark();
+    w.seen.write(path);
+    assert_eq!(w.before(&mut pending, at, &Rest::default(), true), vec![(0, Term::Reads, false)]);
 }
 
 /// A function `flip` that writes `k` and gives a `Bool`, and one `pick`

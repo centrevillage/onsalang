@@ -214,7 +214,7 @@ impl<'a> Walk<'a> {
         let node::Kids { rest, literal, opened } = self.kids(kids, &stands, head, &mut pending)?;
         // (DST): of a literal assigned, as it is walked, a part left reads its place (V-13).
         let to = to.map(Some);
-        let whole = literal && !self.dead && pending.parts().any(|r| self.meets(r, to.iter()));
+        let whole = literal && !self.dead && self.meets(pending.parts(), to.iter());
         let flags = match (opened, &mut s.kind) {
             (Some(cond::Opened::Head(arm, flags)), StmtKind::While(c, b)) => {
                 cond::looped(c, b, arm);
