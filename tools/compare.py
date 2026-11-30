@@ -2,8 +2,8 @@
 """Before and after: the diagnostics, the formatting, the Core and the time of `onsa` binaries (rules/refactoring.md 8;
 X-9 X9-18, X9-19; X-6 B1).
 
-Its commands are `diags`, `fmt`, `cst`, `core`, `graph`, `c`, `fixes`, `loops`, `speed`, `run-c` and `probe` (COMMANDS,
-rules/tools.md 9.1); `compare.py help` shows them.
+Its commands are `diags`, `fmt`, `cst`, `core`, `graph`, `c`, `fixes`, `loops`, `speed`, `phases`, `run-c` and `probe`
+(COMMANDS, rules/tools.md 9.1); `compare.py help` shows them.
 `diags` runs `check --json` of both binaries on every case of tests/: the seed files of the gate's fuzz
 (`fuzz.seeds`), a file in a package (a directory below tests/ with an `onsa.toml`, the outermost, as the case
 harness `onsa_tests::case::collect`) giving way to its directory. It lists the cases whose diagnostics differ in
@@ -39,6 +39,9 @@ it checks to 0 and the fixed one finds an error in (X-21 P-4); the choosing runs
 rounds. Each binary is named by its place in the arguments and the path past the directories they share; each run
 shows the wall seconds and the cpu seconds (user + sys of the children). The cpu seconds swing under load too (about
 55% in an A/A of one binary, 2026-10-20): judge on a quiet machine.
+`phases` runs `--phases --lower` of `onsa_cases` binaries on the inputs of `core` (or `--inputs`), CHUNK of them a
+process under `guard.py run`, the order of the binaries turned round a chunk, and sums the time of each phase over the
+inputs every binary lowered (X-31 F5, F6: the scripts of W8-03 C4b to C4d).
 `run-c` builds each bench of RUN_C (a package and a main.c, tools/run_c/bench.h) with both binaries, compiles the
 C with the same flags (CFLAGS, `-fstack-usage` too) and links it with the bench's main, then runs the two a process
 at a time, the order turned round every other round as `speed`, and lists per bench the least time of a run of
@@ -48,7 +51,9 @@ functions of the C that differ (S-1264 P4, W8-03 U2: the time of the generated C
 --json` or `--cmd`, named as in `speed` (W4-03, 70th session: the scripts the agents copied per worktree).
 `core` and `c` take `--sub` (the same rewriting of the texts of both binaries before they are compared) and `--lines`
 (the texts compared as multisets of lines, the lines of one side only shown): X-27 TU3, the scripts of W7-08 U2 and
-W7-07 U1 for the units that change set marks only, or move lines.
+W7-07 U1 for the units that change set marks only, or move lines. `core` takes `--inputs` (files and directories in
+place of its own inputs) and `--classes` (the inputs that differ put in classes by those lines of one side only):
+X-31 F1, the scripts of W8-03 C4b to C4d.
 """
 import argparse
 import io
@@ -93,6 +98,8 @@ RUN_C = ROOT / "tools/run_c"  # the benches of `run-c`: not below tests, std or 
 CC = "clang"
 CFLAGS = ("-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math")  # `run-c`'s, the same for both binaries
 REPS = "5"  # the runs a process of a bench of `run-c` times, its least kept (tools/run_c/bench.h)
+CHUNK = 100  # the inputs of a run of `phases`, the order of the binaries turned round a chunk
+GUARD = ("4", "600")  # the GB and the seconds of `guard.py run` around a run of `phases`
 
 
 def packaged(root, rels) -> list:
@@ -182,11 +189,12 @@ def executable(parser, b) -> str:
     return str(p)
 
 
-def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r) -> int:
+def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, group=None) -> int:
     """`run(binary, case)` of both binaries on every case, `--jobs` at a time. Lists the
     cases that differ (by `key` of the results) or fell (a str is a fall), each with `show(before, after)`, and the
-    count. No pair compared is no pass: every case fell in both, or, with `ran`, no pair is `ran(before, after)`.
-    `where` names, below `--root`, where the cases come from."""
+    count; with `group`, the cases that differ and did not fall are not listed but put in classes by `group(before,
+    after)` (`classes`). No pair compared is no pass: every case fell in both, or, with `ran`, no pair is
+    `ran(before, after)`. `where` names, below `--root`, where the cases come from."""
     before, after = (executable(args.parser_, b) for b in (args.before, args.after))
     if not units:
         print(f"{args.cmd}: no case in {where} of {args.root}")
@@ -194,11 +202,17 @@ def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r) -
     with ThreadPoolExecutor(args.jobs) as ex:
         results = list(ex.map(lambda c: (run(before, c), run(after, c)), units))
     differ = one = both = 0
+    groups = {}
     for case, (b, a) in zip(units, results):
         fell, other = isinstance(b, str) + isinstance(a, str), key(b) != key(a)
         if other or fell:
             differ, one, both = differ + other, one + (fell == 1), both + (fell == 2)
-            print(case, *show(b, a), sep="\n")
+            if group and not fell:
+                groups.setdefault(group(b, a), []).append(case)
+            else:
+                print(case, *show(b, a), sep="\n")
+    if group:
+        classes(groups)
     print(f"{len(units)} cases, {differ} differ, {one} fell in one binary only, {both} fell in both")
     if ran and not any(ran(b, a) for b, a in results):
         print(f"{args.cmd}: no case ran to exit 0 in both binaries")
@@ -340,9 +354,29 @@ def cst(args) -> int:
 
 
 def core(args) -> int:
-    units = core_cases(args.root)
-    run = lambda b, c: outcome([b, "dump", "--core", c], args.root)  # noqa: E731
-    return compared(args, units, ran=ok, where=f"tests (but {REVIEW}) and examples", **rewritten(args, run, texts))
+    units, cwd = (onsa_inputs(args), None) if args.inputs else (core_cases(args.root), args.root)
+    if args.inputs and not units:
+        return 1
+    run = lambda b, c: outcome([b, "dump", "--core", c], cwd)  # noqa: E731
+    return compared(args, units, ran=ok, where=f"tests (but {REVIEW}) and examples", **rewritten(args, run, texts),
+                    group=args.classes and line_class)
+
+
+def line_class(before, after) -> tuple:
+    """The class of an input of `core --classes`: (the exit codes, the lines of the output of one side only, counted
+    as a multiset as `--lines` counts them, before and after, each sorted)."""
+    b, a = (Counter(lines_of(x[1])) for x in (before, after))
+    return before[0], after[0], tuple(sorted((b - a).elements())), tuple(sorted((a - b).elements()))
+
+
+def classes(groups):
+    """The classes of `core --classes`: their number, then each, the most inputs first: the number of its inputs,
+    the first of them, the exit codes when they differ, and the lines of one side only (`-` before, `+` after)."""
+    print(f"{len(groups)} classes of the inputs that differ and did not fall, by the lines of one side only")
+    for i, ((eb, ea, gone, new), cases) in enumerate(sorted(groups.items(), key=lambda g: -len(g[1])), 1):
+        print(f"class {i}: {len(cases)} input(s), the first {cases[0]}" + (f"; exit {eb} -> {ea}" if eb != ea else ""))
+        print(*[f"  {sign} {x.decode('utf-8', 'replace')}" for sign, xs in (("-", gone), ("+", new)) for x in xs]
+              or ["  (no line of one side only: the order of the lines or the blanks around them differ)"], sep="\n")
 
 
 class Flow(NamedTuple):
@@ -668,6 +702,55 @@ def speed(a) -> int:
     return 0
 
 
+def phase_times(binary, chunk, rounds, cwd) -> tuple:
+    """({input: {phase: the least microseconds}} of the inputs of `chunk` that `binary --phases --lower` (an
+    `onsa_cases`) lowered (`Lowered`), and how the run ended when not exit 0 or "") in `cwd`, under `guard.py run`
+    (GUARD) with its line `guard: …` last."""
+    argv = [sys.executable, "-B", str(Path(__file__).with_name("guard.py")), "run", *GUARD, "--"]
+    r = subprocess.run([*argv, binary, "--phases", "--lower", "--rounds", str(rounds), *chunk], cwd=cwd,
+                       capture_output=True, text=True, errors="replace")  # fmt: skip
+    rows = [json.loads(x) for x in r.stdout.splitlines() if x.startswith("{")]
+    last = (r.stdout.strip().splitlines() or [""])[-1]
+    fell = "" if r.returncode == 0 else f"exit {r.returncode}: {last} {r.stderr.strip()[:100]}".strip()
+    return {x["path"]: x["phases_us"] for x in rows if x.get("outcome") == "Lowered"}, fell
+
+
+def phases(a) -> int:
+    bins, names = [executable(a.parser_, b) for b in a.binaries], labels(a.binaries)
+    units, cwd = (onsa_inputs(a), os.getcwd()) if a.inputs else (core_cases(ROOT), ROOT)
+    if a.rounds < 1:
+        a.parser_.error(f"--rounds {a.rounds}: give 1 or more")
+    if not units:
+        if not a.inputs:  # `onsa_inputs` says so of its own
+            print(f"phases: no case in tests (but {REVIEW}) and examples of {ROOT}")
+        return 1
+    got, falls = [{} for _ in bins], []
+    for k in range(0, len(units), CHUNK):
+        for i in turn(list(range(len(bins))), k // CHUNK):
+            times, fell = phase_times(bins[i], units[k:k + CHUNK], a.rounds, cwd)
+            got[i].update(times)
+            if fell:
+                falls.append(f"phases: {names[i]} on the inputs {k + 1} to {min(k + CHUNK, len(units))}: {fell}")
+    common = [u for u in units if all(u in g for g in got)]
+    print(*falls, f"{len(units)} inputs, {len(common)} lowered by every binary; the least of {a.rounds} round(s), "
+          "the ms of each phase summed over them and its share", sep="\n")
+    sums = [Counter() for _ in bins]
+    for g, total in zip(got, sums):
+        for u in common:
+            total.update(g[u])
+    order = sorted(set().union(*sums), key=lambda k: (-sums[-1][k], k))  # the most of the last binary first
+    cell = lambda us, whole: f" {us / 1000:10.1f} {100 * us / max(1, whole):5.1f}%"  # noqa: E731
+    print(*names, "phase".ljust(12) + "".join(n.split(":")[0].rjust(18) for n in names), sep="\n")
+    for p in [*order, "sum"]:
+        print(p.ljust(12) + "".join(cell(sum(t.values()) if p == "sum" else t[p], sum(t.values())) for t in sums))
+    for u in common if a.each else []:
+        print(u, *[f"  {n.split(':')[0]}: sum {sum(g[u].values()) / 1000:.3f} ms; " + ", ".join(f"{p} {g[u].get(p, 0) / 1000:.3f}"
+              for p in order) for n, g in zip(names, got)], sep="\n")  # fmt: skip
+    if not common:
+        print("phases: no input lowered by every binary")
+    return 1 if falls or not common else 0
+
+
 def benches(where) -> list:
     """The names of the benches of `run-c` in `where`: its directories with an onsa.toml (none if it is none)."""
     return sorted(p.name for p in Path(where).iterdir() if (p / "onsa.toml").is_file()) if Path(where).is_dir() else []
@@ -876,6 +959,28 @@ def rewrite_args(p):
                         "--sub と一緒なら置き換えた後の行で比べる。終了コードの決まりは付けないときと同じ")
 
 
+def core_args(p):
+    rewrite_args(p)
+    p.add_argument("--inputs", nargs="+", metavar="PATH", help="既定の入力（tests と examples）の代わりに、このファイルと"
+                   "ディレクトリ（その下の全ての .onsa）を、今のディレクトリから回す（--root は使わない）")
+    p.add_argument("--classes", action="store_true",
+                   help="違う入力を一つずつ並べずに、片方だけの行（--lines と同じ数え方。--sub の後）の多重集合と終了コードで類にまとめ、"
+                        "多い類から、数・最初の入力・その行を出す。--lines が無ければ並べ替えだけの違いも一つの類になる。"
+                        "類が粗すぎるか細かすぎるときは --sub で調える。落ちた入力は今までどおり一つずつ")
+
+
+def phases_args(p):
+    p.add_argument("binaries", nargs="+", metavar="onsa_cases")
+    p.add_argument("--inputs", nargs="+", metavar="PATH", help="既定の入力（core と同じ）の代わりに、このファイルと"
+                   "ディレクトリ（その下の全ての .onsa）を、今のディレクトリから")
+    p.add_argument("--each", action="store_true", help="表の後に、入力ごと・バイナリごとの相の ms（表の順）と和も出す")
+    p.add_argument("--rounds", type=int, default=1, help="入力ごとに測る回の数（既定 %(default)s）。回の間の最小を残す")
+    p.epilog = (f"入力を {CHUNK} 件ずつ、塊ごとにバイナリの順を入れ替えて、一つずつ onsa_cases --phases --lower を guard.py run "
+                f"{GUARD[0]} {GUARD[1]} の下で回す。全てのバイナリで Lowered になった入力だけを数え、相ごとに ms と和に対する割合を出す"
+                "（表の前に番号とバイナリ、欄は番号で。相は最後のバイナリの多い順）。回しが 0 以外で終わった塊（guard が止めたなど）があるか、数える入力が無ければ終了コード 1")
+    p.set_defaults(parser_=p)
+
+
 def fixes_args(p):
     p.add_argument("before", help="前の onsa_cases")
     p.add_argument("after", help="後の onsa_cases")
@@ -953,11 +1058,12 @@ COMMANDS = {
              "二つのバイナリの dump --cst --tree を fuzz の種の .onsa に 1 ファイルずつ回し（構文だけなので tests/review-phase1 も）、終了コードか出力（CST の木）が違うファイルと落ちたファイルを並べる。両方で終了コード 0 のファイルが無ければ失敗",
              "字句・構文解析のリファクタリングの前後で、CST が変わっていないかを見るとき（diags と fmt より直接。AST への降下は見ない）。前のバイナリは diags と同じ",
              "compare.py cst <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
-    "core": C(rewrite_args, core, ("parent", "i", "b"),
+    "core": C(core_args, core, ("parent", "i", "b"),
               "二つのバイナリの dump --core を、tests/ の事例（diags と同じ。未知の入力を持つ tests/review-phase1 は、"
               "降下に進む命令に一括でかけないので除く。rules/common.md 3.2）と examples（パッケージはディレクトリで）に回し、終了コードか出力が違う入力と落ちた入力を並べる。両方で終了コード 0 の入力が無ければ失敗",
               "意味解析・降下のリファクタリングの前後で、Core IR が変わっていないかを見るとき（check を回す diags では降下を確かめられない）。前のバイナリは diags と同じ。"
-              "決めた印だけが変わる単位は --sub で両方を置き換えて、行の並べ替えだけの単位は --lines で比べる",
+              "決めた印だけが変わる単位は --sub で両方を置き換えて、行の並べ替えだけの単位は --lines で比べる。"
+              "生成した入力の前後の違いを形ごとに仕分けるときは --inputs と --classes で",
               "compare.py core <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
     "graph": C(diags_args, graph, ("parent", "i", "b"),
                "二つのバイナリの graph <flow> <ファイル> を、core の入力の各 .onsa（パッケージは中のファイルごと）の行頭で宣言した flow ごとに回し、"
@@ -983,6 +1089,11 @@ COMMANDS = {
                "バイナリの時間を、回ごとに順を入れ替えて交互に測り、回ごとの最小（壁時計と cpu）を、引数の順の番号と経路の違う部分の名前で並べる",
                "リファクタリングの前後で性能が落ちていないかを測り、報告に並べるとき（rules/refactoring.md 8.2）。前のバイナリは diags と同じ",
                "compare.py speed all <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
+    "phases": C(phases_args, phases, ("parent", "i", "b"),
+                "onsa_cases の --phases --lower を core の入力（か --inputs）に回し、全てのバイナリで降りた入力の相ごとの時間（ms）と割合、和を並べる",
+                "降下や検査の時間を変える単位の受け入れで、相ごとの和の前後を比べるとき（W8-03 C4c の類）。"
+                "二つの大きさの形のファイルを --inputs と --each で渡して相ごとの比を読むときも。前のバイナリは主のツリーの target/base/<基>/onsa_cases",
+                "compare.py phases <主のツリー>/target/base/<基>/onsa_cases target/debug/onsa_cases"),
     "run-c": C(run_c_args, run_c, ("parent", "i", "b"),
                "tools/run_c の本（Onsa のパッケージと手書きの C の main）を二つのバイナリで build し、同じ clang -O2 の旗で main と繋いで"
                "一本ずつ順に回し、本ごとの process の輪の最小の時間と比、出力の値の食い違い、関数ごとのスタックの枠の違いを並べる",

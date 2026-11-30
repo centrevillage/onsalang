@@ -82,6 +82,21 @@ print(f"built {{target}} in {{out}} from {{pkg}}" if code == 0 else "m.onsa:1:2:
 sys.exit(code)
 """
 
+# A made-up `onsa_cases --phases --lower --rounds N PATH…` of `Compare.test_phases` (`phases_fakes`).
+FAKE_PHASES = """#!{exe}
+import json, os, sys
+here, name = os.path.split(sys.argv[0])
+with open(os.path.join(here, "calls"), "a") as f:
+    f.write(" ".join([name, *sys.argv[1:]]) + "\\n")
+spec, paths = json.load(open(os.path.join(here, "phases.json")))[name], sys.argv[5:]
+if set(paths) & set(spec.get("fall", [])):
+    sys.stderr.write("boom\\n")
+    sys.exit(3)
+for p in paths:
+    outcome, us = spec.get(p, spec["*"]) if os.path.exists(p) else ["error", {{}}]
+    print(json.dumps({{"outcome": outcome, "path": p, "phases_us": us, "total_us": sum(us.values())}}))
+"""
+
 CASES = """
 === a
 pub fn f() {}
@@ -389,6 +404,113 @@ class Compare(unittest.TestCase):
                 compare.main(["core", before, after, "--sub", bad])
             self.assertEqual(e.exception.code, 2)
             self.assertIn("--sub", buf.getvalue())
+
+    def test_core_inputs_classes(self):
+        """X-31 F1: `--inputs` takes the files and the .onsa below the directories given in place of the inputs of
+        `core`; `--classes` puts the inputs that differ in classes by the lines of one side only (after `--sub`, as
+        `--lines` counts them) and the exit codes, the falls listed as before."""
+        gen = self.root / "gen"
+        for rel in ("g/g1.onsa", "g/g2.onsa", "g/g3.onsa", "g/g4.onsa", "g/g5.onsa", "g/no.txt", "g6.onsa"):
+            (gen / rel).parent.mkdir(parents=True, exist_ok=True)
+            (gen / rel).write_text("")
+        g = {n: str(gen / "g" / f"g{n}.onsa") for n in range(1, 6)} | {6: str(gen / "g6.onsa")}
+        one = "a\n  let _t1 = x\n  use _t1\n"
+        before, after = self.fakes({
+            "before": {"*": [0, one], g[2]: [0, "a\n  let _t5 = x\n  use _t5\n"]},
+            "after": {"*": [0, one], g[1]: [0, "a\n  alias _t1 = x\n  use _t1\n"],
+                      g[2]: [0, "  alias _t9 = x\na\n  use _t9\n"],  # another name, and moved
+                      g[3]: [0, "  use _t1\na\n  let _t1 = x\n"], g[5]: [1, "error\n"], g[6]: ["kill", ""]}},
+            "before", "after")  # fmt: skip
+        run = lambda *more: quiet_out(compare.main, ["core", before, after, "--inputs", str(gen / "g"), g[6], *more])  # noqa: E731
+        fell = [g[6], "  before: exit 0", "  after:  signal 9"]
+        count = "6 cases, 5 differ, 1 fell in one binary only, 0 fell in both"
+        self.assertEqual(run("--classes", "--sub", r"_t\d+=_t"), (1, [
+            *fell, "3 classes of the inputs that differ and did not fall, by the lines of one side only",
+            f"class 1: 2 input(s), the first {g[1]}", "  - let _t = x", "  + alias _t = x",
+            f"class 2: 1 input(s), the first {g[3]}",
+            "  (no line of one side only: the order of the lines or the blanks around them differ)",
+            f"class 3: 1 input(s), the first {g[5]}; exit 0 -> 1", "  - a", "  - let _t = x", "  - use _t", "  + error",
+            count]))  # fmt: skip
+        code, lines = run("--classes")  # the names apart without --sub
+        self.assertEqual([x for x in lines if x.startswith("class ")], [
+            f"class 1: 1 input(s), the first {g[1]}", f"class 2: 1 input(s), the first {g[2]}",
+            f"class 3: 1 input(s), the first {g[3]}", f"class 4: 1 input(s), the first {g[5]}; exit 0 -> 1"])
+        code, lines = run("--classes", "--lines")  # the order alone is no difference with --lines
+        self.assertEqual((code, lines[3], lines[-1]), (1, "3 classes of the inputs that differ and did not fall, by "
+                                                          "the lines of one side only", count.replace("5 differ", "4 differ")))
+        self.assertNotIn(f"class 3: 1 input(s), the first {g[3]}", lines)
+        code, lines = run()  # without --classes, each listed
+        self.assertEqual((code, lines[:2], lines[-1]), (1, [g[1], "  before: exit 0, 4 lines"], count))
+        calls = (self.bin / "calls").read_text().splitlines()
+        self.assertIn(f"before dump --core {g[1]}", calls)
+        self.assertFalse(any("no.txt" in x for x in calls))
+        with mock.patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as e:
+            compare.main(["core", before, after, "--inputs", str(gen / "none")])
+        self.assertEqual(e.exception.code, 2)
+        (gen / "empty").mkdir()
+        self.assertEqual(quiet_out(compare.main, ["core", before, after, "--inputs", str(gen / "empty")]),
+                         (1, [f"core: no .onsa in {gen / 'empty'}"]))
+
+    def phases_fakes(self, spec, *names):
+        """Made-up `onsa_cases` in bin/ for `phases`: a JSON line for each path after `--phases --lower --rounds N`,
+        `spec[its name][the path]` or `["*"]` ([outcome, {phase: us}]), `error` for a path not found from the
+        working directory; it exits 3 at once when a path is in `spec[its name]["fall"]`. It logs its arguments."""
+        (self.bin / "phases.json").write_text(json.dumps(spec))
+        for n in names:
+            (self.bin / n).write_text(FAKE_PHASES.format(exe=sys.executable))
+            (self.bin / n).chmod(0o755)
+        return [str(self.bin / n) for n in names]
+
+    def test_phases(self):
+        # X-31 F5, F6: the inputs of `core` from ROOT, CHUNK at a time, the order of the binaries turned round a
+        # chunk; the inputs every binary lowered summed per phase, the most of the last binary first
+        b1, b2, b3 = self.phases_fakes({
+            "b1": {"*": ["Lowered", {"syntax": 1000, "lower": 3000}], "tests/b.onsa": ["LowerDiagnostics", {"lower": 9}],
+                   str(self.root / "gen/z.onsa"): ["Diagnostics", {}]},
+            "b2": {"*": ["Lowered", {"syntax": 1000, "lower": 2000}], "tests/c.onsa": ["Diagnostics", {"lower": 9}]},
+            "b3": {"*": ["Lowered", {"syntax": 1000, "lower": 2000}], "fall": ["tests/c.onsa"]}}, "b1", "b2", "b3")  # fmt: skip
+        with mock.patch.object(compare, "ROOT", self.root), mock.patch.object(compare, "CHUNK", 2):
+            code, lines = quiet_out(compare.main, ["phases", b1, b2])
+            self.assertEqual((code, lines), (0, [
+                "5 inputs, 3 lowered by every binary; the least of 1 round(s), the ms of each phase summed over them "
+                "and its share",
+                "1:b1", "2:b2", "phase       " + "1".rjust(18) + "2".rjust(18),  # the binaries, then a column each
+                "lower".ljust(12) + " " * 8 + "9.0  75.0%" + " " * 8 + "6.0  66.7%",  # 10 places of ms, the share
+                "syntax".ljust(12) + " " * 8 + "3.0  25.0%" + " " * 8 + "3.0  33.3%",
+                "sum".ljust(12) + " " * 7 + "12.0 100.0%" + " " * 8 + "9.0 100.0%"]))  # fmt: skip
+            chunks = ["tests/a.onsa tests/b.onsa", "tests/c.onsa tests/d.onsa", "tests/p"]
+            self.assertEqual((self.bin / "calls").read_text().splitlines(), [
+                f"{n} --phases --lower --rounds 1 {c}" for n, c in (("b1", chunks[0]), ("b2", chunks[0]),
+                ("b2", chunks[1]), ("b1", chunks[1]), ("b1", chunks[2]), ("b2", chunks[2]))])  # fmt: skip
+            # a run that exits other than 0 is named, its inputs not lowered by it, and fails
+            code, lines = quiet_out(compare.main, ["phases", b3, "--rounds", "2"])
+            self.assertEqual((code, lines[1]), (1, "5 inputs, 3 lowered by every binary; the least of 2 round(s), "
+                                                   "the ms of each phase summed over them and its share"))
+            self.assertRegex(lines[0], r"^phases: 1:b3 on the inputs 3 to 4: exit 3: guard: exit 3 peak \d+ MB [\d.]+ s boom$")
+            self.assertEqual((self.bin / "calls").read_text().splitlines()[7], "b3 --phases --lower --rounds 2 tests/c.onsa "
+                                                                             "tests/d.onsa")  # fmt: skip
+        # --inputs from the working directory, --each a line of each binary for each input lowered by both
+        gen = self.root / "gen"
+        gen.mkdir()
+        for n in ("x", "y", "z"):
+            (gen / f"{n}.onsa").write_text("")
+        code, lines = quiet_out(compare.main, ["phases", b1, b2, "--inputs", str(gen), "--each"])
+        each = ["  1: sum 4.000 ms; lower 3.000, syntax 1.000", "  2: sum 3.000 ms; lower 2.000, syntax 1.000"]
+        self.assertEqual((code, lines[0], lines[7:]), (0, "3 inputs, 2 lowered by every binary; the least of 1 round(s), "
+                         "the ms of each phase summed over them and its share", [str(gen / "x.onsa"), *each,
+                                                                                 str(gen / "y.onsa"), *each]))
+        # none lowered by every binary (nothing summed is no pass), no input, and --rounds 0
+        code, lines = quiet_out(compare.main, ["phases", b1, "--inputs", str(gen / "z.onsa")])
+        self.assertEqual((code, lines[0], lines[-1]), (1, "1 inputs, 0 lowered by every binary; the least of 1 round(s), "
+                         "the ms of each phase summed over them and its share", "phases: no input lowered by every binary"))
+        (self.root / "empty").mkdir()
+        self.assertEqual(quiet_out(compare.main, ["phases", b1, "--inputs", str(self.root / "empty")]),
+                         (1, [f"phases: no .onsa in {self.root / 'empty'}"]))
+        for bad in (["--inputs", str(gen / "none")], ["--rounds", "0"]):  # usage errors
+            with self.subTest(bad=bad), mock.patch.object(sys, "stderr", io.StringIO()), \
+                    self.assertRaises(SystemExit) as e:  # fmt: skip
+                compare.main(["phases", b1, *bad])
+            self.assertEqual(e.exception.code, 2)
 
     def test_graph(self):
         # W7-15 U1: `graph <flow> <file>` of each flow declared at the head of a line of each file of the inputs of
@@ -724,7 +846,8 @@ class Compare(unittest.TestCase):
                 want = [n for n, c in compare.COMMANDS.items() if role in c.roles]
                 self.assertEqual((code, [x.split()[0] for x in lines if not x.startswith(" ")]), (0, want or ["（役割"]))
         names = list(compare.COMMANDS)
-        self.assertEqual(names, ["diags", "fmt", "cst", "core", "graph", "c", "fixes", "loops", "speed", "run-c", "probe"])
+        self.assertEqual(names, ["diags", "fmt", "cst", "core", "graph", "c", "fixes", "loops", "speed", "phases", "run-c",
+                                 "probe"])
         self.assertEqual([x.split()[0] for x in quiet_out(compare.main, ["help"])[1][: len(names)]], names)
         for argv, code in (([], 2), (["--help"], 0)):  # no command is a usage error; `--help` lists the commands
             buf = io.StringIO()

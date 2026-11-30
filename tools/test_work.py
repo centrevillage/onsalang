@@ -750,7 +750,23 @@ class Work(unittest.TestCase):
         self.assertIn("       4      2  m.rs", lines)
         other = git_in(wt, "commit-tree", "-m", "x", git_in(wt, "write-tree").strip()).strip()
         self.assertEqual(quiet_out(work.main, ["lines", "--base", other, "--tree", str(wt)]),
-                         (1, [f"{other} is not an ancestor of the HEAD of {wt}"]))
+                         (1, [f"{other} is neither an ancestor nor a descendant of the HEAD of {wt}"]))
+        # X-31: a descendant of the HEAD (the WIP commit of a worktree the changes were copied from) is counted from;
+        # patch and take still stop on it (the patch goes on dev)
+        copied = (wt / "m.rs").read_text()
+        (wt / "m.rs").write_text(copied.replace("fn b() {}", "fn b() {}\nfn c() {}"))
+        git_in(wt, "add", "-A")  # the copy of all the tree holds
+        wip = git_in(wt, "commit-tree", "-p", "HEAD", "-m", "WIP", git_in(wt, "write-tree").strip()).strip()
+        git_in(wt, "reset", "-q")
+        (wt / "m.rs").write_text(copied.replace("fn b() {}", "fn b() {}\nfn c() {}\nfn d() {}\nfn e() {}"))
+        code, lines = quiet_out(work.main, ["lines", "--base", wip, "--tree", str(wt)])
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[1:], ["       2      0  m.rs", "  1 file(s), +2 -0; without the tests and the data: +2 -0"])
+        (wt / "m.rs").write_text(copied)
+        out = Path(self.tmp.name) / "d.patch"
+        self.assertEqual(quiet_out(work.main, ["patch", str(wt), wip, str(out), "--main", str(self.main)]),
+                         (1, [f"{wip} is not an ancestor of the HEAD of {wt}"]))
+        self.assertFalse(out.exists())
         plain = Path(self.tmp.name) / "plain"
         plain.mkdir()
         git_in(wt, "add", "-A")

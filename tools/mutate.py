@@ -23,6 +23,8 @@ anything is written.
     before = "a < b"
     after = "a <= b"
 
+Each command gets the name of the mutant as `MUTANT` in its environment (over `env`; X-31 F7).
+
 `run` prints a line a mutant: its name, its result, the seconds. The results:
     LIVED                 every command passed
     killed by <label> […] that command failed (exit other than 0); the first names of `^test (\\S+) ... FAILED`
@@ -211,7 +213,7 @@ def try_mutant(tree, commands, texts, name, timeout):
             (tree / rel).write_bytes(new.encode("utf-8"))
         signal.pthread_sigmask(signal.SIG_UNBLOCK, STOPS)
         for label, argv, env in commands:
-            code, out = run_command(tree, argv, env, timeout)
+            code, out = run_command(tree, argv, {**env, "MUTANT": name}, timeout)
             if code is None:
                 return f"TIMEOUT {label}"
             if code != 0:
@@ -299,7 +301,8 @@ C = repo.Command  # (add_arguments, run, roles, purpose, when, example); the hel
 COMMANDS = {
     "run": C(_run_args, cmd_run, ("parent", "t", "i", "b"),
              "一覧の変異を一つずつ木に当て、命令を順に回し（最初に落ちた所で止める）、戻す。変異ごとに結果と秒を一行",
-             "変異を当てて試験が落ちるかを見るとき（台本を書く代わりに。木は普通 rsync の写し）",
+             "変異を当てて試験が落ちるかを見るとき（台本を書く代わりに。木は普通 rsync の写し）。変異ごとのバイナリを作るときも"
+             "（命令が $MUTANT の名のディレクトリへバイナリを写す一覧。LIVED は作れた、COMPILE-ERROR は作れないと読む）",
              "mutate.py run /path/tree /path/mutants.toml flip"),
     "match": C(_list_args, cmd_match, ("parent", "t", "i", "b"),
                "命令を回さずに、各変異の前の字が 1 か所に当たるか（`BAD-MATCH <数>`）を出す",

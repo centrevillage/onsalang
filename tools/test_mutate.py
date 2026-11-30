@@ -133,6 +133,19 @@ class Mutate(unittest.TestCase):
         self.assertEqual((code, self.lines(out)), (0, {"ml": "killed by t"}))
         self.assertBack()
 
+    def test_the_name_of_the_mutant(self):
+        # X-31 F7: every command sees the name as MUTANT (over the list's env), so a list that only builds copies each
+        # binary into a directory of its name: built is LIVED, not built COMPILE-ERROR
+        out = self.root / "bin"
+        build = ("grep -q '<=' a.rs && { echo 'error: could not compile `x`'; exit 101; }; "
+                 f'mkdir -p {out}/"$MUTANT" && cp a.rs {out}/"$MUTANT"/onsa')  # fmt: skip
+        text = (command("build", build, {"MUTANT": "not this"}) + command("again", f'test -f {out}/"$MUTANT"/onsa')
+                + mutant("le", "a.rs", "x < y", "x <= y") + mutant("b", "sub/b.rs", "1", "3"))  # fmt: skip
+        code, lines = self.run_tool(text)
+        self.assertEqual((code, self.lines(lines)), (0, {"le": "COMPILE-ERROR build", "b": "LIVED"}))
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()), ["b/onsa"])
+        self.assertBack()
+
     def test_a_backup_left(self):
         # (d): a backup left stops run and match; restore puts the tree back; a file changed by hand stops it
         text = command("t", "exit 1") + mutant("le", "a.rs", "x < y", "x <= y")

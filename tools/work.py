@@ -104,8 +104,9 @@ the uncommitted changes. git runs inside the command (no shell chains: rules/com
 `lines` (an agent, in its tree `--tree`, default the tree of this tool; X9-20, X-17) prints the lines of what the
 tree holds (uncommitted changes and untracked files too) from a base (`--base`): in a worktree by default the base
 `take` takes (`base_of`; an agent who took over a unit passes the WIP commit of the unit before: rules/common.md
-2.4), in the main tree by default HEAD (an agent there commits nothing: rules/common.md 2.3). It counts them as
-`patch` counts them (`staged_diff`, `summary`: the same lines, the real index not touched alike), and with
+2.4), in the main tree by default HEAD (an agent there commits nothing: rules/common.md 2.3); a base that is not
+an ancestor of the HEAD may be a descendant (the WIP commit of a worktree the changes were copied from). It counts
+them as `patch` counts them (`staged_diff`, `summary`: the same lines, the real index not touched alike), and with
 `--estimate N` prints the line `estimate: …` of `take`. It does nothing and exits 1 out of a git tree or in a merge
 (`in_merge`: the tree may hold conflicts); `patch` (and so `take`) stops alike in a worktree in a merge.
 
@@ -255,13 +256,16 @@ def summary(stats, new, inner=None):
     return code[0] - left[0], code[1] - left[1]
 
 
-def staged_diff(wt, base):
+def staged_diff(wt, base, descendant=False):
     """(the binary diff, `numstat`, the new files, `in_file_tests` of the Rust code) of all `wt` holds from `base`
     (`add -A` in an index of its own, `repo.own_index`: untracked files too; the real index, a `git mv` staged in it
     too, is not touched): what `patch` writes and counts, and `lines` counts. It stops when `base` is not an ancestor
-    of the HEAD."""
-    if git(wt, "merge-base", "--is-ancestor", base, "HEAD", ok=(0, 1)).returncode:
-        raise Failed(f"{base} is not an ancestor of the HEAD of {wt}")
+    of the HEAD, or, with `descendant` (`lines`: the WIP commit of a worktree the changes were copied from, X-31), is
+    neither an ancestor nor a descendant."""
+    under = lambda a, b: not git(wt, "merge-base", "--is-ancestor", a, b, ok=(0, 1)).returncode  # noqa: E731
+    if not under(base, "HEAD") and not (descendant and under("HEAD", base)):
+        raise Failed(f"{base} is {'neither an ancestor nor a descendant' if descendant else 'not an ancestor'} of the "
+                     f"HEAD of {wt}")
     with repo.own_index() as env:
         git(wt, "read-tree", "HEAD", env=env)
         git(wt, "add", "-A", env=env)
@@ -988,7 +992,7 @@ def lines(args):
         return 1
     main = kind == "main"
     base = args.base or (git(tree, "rev-parse", "HEAD").stdout.decode().strip() if main else base_of(tree))
-    _, stats, new, inner = staged_diff(tree, base)
+    _, stats, new, inner = staged_diff(tree, base, descendant=True)
     how = "HEAD of the main tree" if main else f"git merge-base {DEV} HEAD"
     print(f"lines: {tree} from {args.base or f'{base[:9]} ({how})'}, uncommitted changes and untracked files too")
     code = summary(stats, new, inner)
@@ -1146,7 +1150,8 @@ def sync_args(p):
 
 def lines_args(p):
     p.add_argument("--base", help="the commit to count from (default: in a worktree git merge-base dev HEAD, after a "
-                   "unit taken over its WIP commit; in the main tree HEAD)")
+                   "unit taken over its WIP commit; in the main tree HEAD); an ancestor or a descendant of the HEAD (the "
+                   "WIP commit of a worktree the changes were copied from), neither stops it")
     p.add_argument("--estimate", type=positive, help="the lines of the code estimated before the work")
     p.add_argument("--tree", default=ROOT, help="the worktree or the main tree (default the one of this tool)")
 
