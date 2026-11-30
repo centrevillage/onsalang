@@ -1,0 +1,40 @@
+fn setz(inout xs: [U32; 2]) -> Bool {
+  xs[0] = 77
+  false
+}
+
+// owned iteration of a Dup place with no index: the body writes the place
+pub fn m1() -> U32 {
+  var xs: [U32; 2] = [1, 2]
+  var s: U32 = 0
+  for x in move xs {
+    xs[1] = 50
+    s = s + x
+  }
+  s
+}
+test "m1: 3" { assert m1() == 3 }
+
+// owned match of a Dup place with no index: the guard writes the place
+pub fn m2() -> U32 {
+  var xs: [U32; 2] = [7, 9]
+  var r: U32 = 0
+  match move xs {
+    _ if setz(inout xs) => { r = 100 },
+    v => { r = v[0] },
+  }
+  r
+}
+test "m2: 7" { assert m2() == 7 }
+
+// borrowed iteration: the body writes the source (E0715 expected)
+pub fn m3() -> U32 {
+  var xs: [U32; 2] = [1, 2]
+  var s: U32 = 0
+  for x in xs {
+    s = s + x
+  }
+  xs[0] = s
+  s
+}
+test "m3: 3" { assert m3() == 3 }
