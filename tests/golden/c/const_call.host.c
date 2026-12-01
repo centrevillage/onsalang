@@ -64,9 +64,7 @@ ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, const
   const_call__scaled__ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
-    float v;
-    float onsa_t1 = const_call__scaled__tick(&(*s), x);
-    v = onsa_t1;
+    float v = const_call__scaled__tick(&(*s), x);
     output.ptr[i] = v;
   }
 }

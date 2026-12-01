@@ -68,11 +68,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             StmtKind::While(c, b) => {
-                // The condition may need statements: evaluate it inside the loop.
+                // The condition may need statements (a call, V-10): evaluate it inside the loop. They hold
+                // no `break` nor `continue` (V-09: no form in the condition).
                 let mark = self.out.len();
                 let saved_indent = self.indent;
                 self.indent += 1;
-                self.enter_loop(true);
                 let cs = self.expr(c)?;
                 let cond_stmts = self.out.split_off(mark);
                 self.indent = saved_indent;
@@ -83,7 +83,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     self.out.push_str(&cond_stmts);
                     self.line(&format!("{} break;", if_(&format!("!({cs})"))));
                 }
-                self.loop_body(b)
+                self.block_into(b, None)?;
+                self.close("}");
+                Ok(())
             }
             StmtKind::ForRange { local, lo, hi, body, inclusive } => {
                 let los = self.range_end(lo, true)?;
@@ -102,15 +104,16 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     format!("{tn} {i} = {los}; {i} < {his}; {i}++")
                 };
                 self.open(&format!("for ({head}) {{"));
-                self.enter_loop(false);
-                self.loop_body(body)
+                self.block_into(body, None)?;
+                self.close("}");
+                Ok(())
             }
             StmtKind::Break => {
-                self.leave_loop(true);
+                self.line("break;");
                 Ok(())
             }
             StmtKind::Continue => {
-                self.leave_loop(false);
+                self.line("continue;");
                 Ok(())
             }
             StmtKind::Return(None) => {
@@ -126,7 +129,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     self.expr_stmt(e)?;
                     self.line("return;");
                 } else {
-                    let v = self.expr(e)?;
+                    let v = self.root_value(e)?;
                     self.line(&format!("return {v};"));
                 }
                 Ok(())
@@ -180,14 +183,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     self.line(&format!("{tn} {t};"));
                     return self.assign_into(&t, ret, e);
                 }
-                let call = self.call_args(*fn_, args)?;
-                let name = self.cx.fn_name(*fn_).to_string();
-                self.line(&format!("{name}({});", call.join(", ")));
+                let call = self.call_value(*fn_, args)?;
+                self.line(&format!("{call};"));
                 Ok(())
             }
+            // A primitive of `()` writes its own statement.
             ExprKind::Prim { .. } => {
                 let v = self.expr(e)?;
-                if !Self::is_stable(&v) || e.ty != Types::UNIT {
+                if e.ty != Types::UNIT {
                     self.line(&format!("(void)({v});"));
                 }
                 Ok(())
@@ -227,38 +230,29 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
     }
 
-    /// Argument strings for a call, following the callee's parameter modes.
+    /// The arguments of a call, left to right: a value as it is, and a place
+    /// the callee reads or writes through a pointer, `&` its lvalue.
     pub(super) fn call_args(&mut self, f: FnId, args: &[onsa_core::Arg]) -> R<Vec<String>> {
         let callee = self.cx.m.fn_(f);
-        let exprs: Vec<&Expr> = args.iter().map(|a| &a.expr).collect();
         let mut out = Vec::new();
-        // Pointer-passed arguments must be places: evaluate them as such.
-        let mut strs = Vec::new();
-        for (i, a) in args.iter().enumerate() {
-            let p = &callee.params[i];
+        for (a, p) in args.iter().zip(&callee.params) {
             let by_ptr = matches!(p.mode, Mode::Inout) && !matches!(self.kind(p.ty), TyKind::Span(_))
                 || (matches!(p.mode, Mode::Borrow) && self.cx.m.tys.is_aggregate(p.ty));
-            if by_ptr {
+            out.push(if !by_ptr {
+                self.expr(&a.expr)?
+            } else if a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal {
                 // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.
-                let literal = a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal;
-                let s = if literal { self.materialize(&a.expr)? } else { self.lvalue(&a.expr)? };
-                strs.push((s, true));
+                format!("&{}", self.named(&a.expr)?)
             } else {
-                strs.push((String::new(), false));
-            }
-        }
-        // Value arguments in order (place arguments are stable lvalues).
-        let value_exprs: Vec<&Expr> = exprs.iter().enumerate().filter(|(i, _)| !strs[*i].1).map(|(_, e)| *e).collect();
-        let values = self.operands(&value_exprs)?;
-        let mut vi = 0;
-        for (s, by_ptr) in strs {
-            if by_ptr {
-                out.push(format!("&{s}"));
-            } else {
-                out.push(values[vi].clone());
-                vi += 1;
-            }
+                format!("&{}", self.lvalue(&a.expr)?)
+            });
         }
         Ok(out)
+    }
+
+    /// The C call of a function that returns no aggregate through `out`: `f(args)`.
+    pub(super) fn call_value(&mut self, f: FnId, args: &[onsa_core::Arg]) -> R<String> {
+        let call = self.call_args(f, args)?;
+        Ok(format!("{}({})", self.cx.fn_name(f), call.join(", ")))
     }
 }

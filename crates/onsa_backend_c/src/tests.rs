@@ -697,3 +697,163 @@ fn an_end_of_a_for_is_a_local_as_it_is_and_an_inout_once() {
     let inout = c_of(Mode::Inout);
     assert!(inout.contains("uint32_t onsa_t1 = (*x);") && inout.contains("i < onsa_t1;"), "{inout}");
 }
+
+/// `m.f` of [`one_fn`] with `m.g(x: ty) -> ty { x }` beside it (`FnId(1)`),
+/// and `call(a)` the call `m.g(a)`.
+fn with_g(ty: CTy, body: Expr) -> (Module, impl Fn(Expr) -> Expr) {
+    let mut m = one_fn(ty, body, vec![enum_e()]);
+    let mut g = m.fns[0].clone();
+    g.name = "m.g".into();
+    g.params.truncate(1);
+    g.locals.truncate(1);
+    g.body = Some(Block { stmts: Vec::new(), value: Some(Box::new(local(0, ty))) });
+    m.fns.push(g);
+    let call = move |a: Expr| e(ty, ExprKind::Call { fn_: FnId(1), args: vec![Arg { mode: Mode::Borrow, expr: a }] });
+    (m, call)
+}
+
+/// `enum E { A }`, the `TypeId(0)` of [`tys`], for a module the verifier reads.
+fn enum_e() -> TypeDef {
+    TypeDef { name: "m.E".into(), kind: TypeDefKind::Enum { variants: vec![("A".into(), vec![])] } }
+}
+
+/// The C of `m`, a Core of the normal form (checked first).
+fn emit_normal(mut m: Module) -> String {
+    m.facts = layout::Facts::new(8);
+    m.fill_all_facts();
+    verify::verify_form(&m, verify::Form::Normal).unwrap_or_else(|e| panic!("{e:?}"));
+    emit_fn(&m)
+}
+
+/// The C of the body of `m.f` alone.
+fn body_of_f(c: &str) -> &str {
+    let head = |&(i, _): &(usize, &str)| c[i..].lines().next().is_some_and(|l| l.ends_with(") {"));
+    let open = c.match_indices("m__f(").find(head).unwrap_or_else(|| panic!("{c}")).0;
+    &c[open..open + c[open..].find("\n}\n").unwrap_or_else(|| panic!("{c}"))]
+}
+
+/// A call at a root is written there as it is (A1): the value of a `let`,
+/// of an assignment to a local, to an element at a known index and to a
+/// field, of a `return` and of the body, with no temporary.
+#[test]
+fn a_call_at_a_root_is_written_as_it_is() {
+    let i32t = Types::int(IntKind::I32);
+    let (mut m, call) = with_g(i32t, e(i32t, ExprKind::Lit(Lit::Int(0))));
+    let arr = m.tys.intern(TyKind::Array(i32t, 4));
+    let tup = tys().1[1];
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let at = |l: u32| Box::new(Place::Local(LocalId(l)));
+    let f = &mut m.fns[0];
+    f.locals.extend([Local::value("a", i32t), Local::value("xs", arr), Local::value("p", tup)]);
+    let back = Block { stmts: vec![st(StmtKind::Return(Some(call(local(1, i32t)))))], value: None };
+    let lt = e(Types::BOOL, ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(local(0, i32t)), rhs: Box::new(lit_i32(0)) });
+    let body = f.body.as_mut().unwrap();
+    body.stmts = vec![
+        st(StmtKind::Let(LocalId(2), call(local(0, i32t)))),
+        st(StmtKind::Assign(Place::Local(LocalId(2)), call(local(1, i32t)))),
+        st(StmtKind::Let(LocalId(3), e(arr, ExprKind::Zeroed))),
+        st(StmtKind::Assign(
+            Place::Index(at(3), Box::new(e(Types::U32, ExprKind::Lit(Lit::Int(2)))), sp(), Bounds::Known),
+            call(local(2, i32t)),
+        )),
+        st(StmtKind::Let(LocalId(4), e(tup, ExprKind::Zeroed))),
+        st(StmtKind::Assign(Place::Field(at(4), 1), call(local(2, i32t)))),
+        st(StmtKind::If(lt, back, Block { stmts: Vec::new(), value: None })),
+    ];
+    body.value = Some(Box::new(call(local(2, i32t))));
+    let c = emit_normal(m);
+    let f = body_of_f(&c);
+    for line in ["int32_t a = m__g(x);", "a = m__g(y);", "xs.a[UINT32_C(2)] = m__g(a);", "p.f1 = m__g(a);"] {
+        assert!(f.contains(line), "{line}\n{c}");
+    }
+    assert!(f.contains("return m__g(y);") && f.contains("return m__g(a);"), "{c}");
+    assert!(!f.contains("onsa_t1"), "{c}");
+}
+
+/// The element of a `Repeat` is evaluated once (§3.5): a local is written
+/// as it is for each element, a call once into a temporary the elements read.
+#[test]
+fn the_element_of_a_repeat_is_evaluated_once() {
+    let i32t = Types::int(IntKind::I32);
+    let c_of = |n: u32, call_it: bool| {
+        let (mut m, call) = with_g(i32t, lit_i32(0));
+        let arr = m.tys.intern(TyKind::Array(i32t, n));
+        let elem = if call_it { call(local(0, i32t)) } else { local(0, i32t) };
+        let f = &mut m.fns[0];
+        f.locals.push(Local::value("xs", arr));
+        let repeat = e(arr, ExprKind::Repeat { elem: Box::new(elem), n });
+        f.body.as_mut().unwrap().stmts = vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(2), repeat) }];
+        let c = emit_normal(m);
+        body_of_f(&c).to_string()
+    };
+    let loop_of_local = c_of(12, false);
+    assert!(loop_of_local.contains("xs.a[onsa_i] = x;"), "{loop_of_local}");
+    for n in [3, 12] {
+        let f = c_of(n, true);
+        assert_eq!(f.matches("m__g(").count(), 1, "{f}");
+        assert!(f.contains("int32_t onsa_t1 = m__g(x);"), "{f}");
+    }
+    assert!(c_of(3, true).contains("{ onsa_t1, onsa_t1, onsa_t1 }"));
+}
+
+/// A primitive of `()` evaluated for its effects writes its own statement,
+/// and nothing after it; one of a value is `(void)` of it.
+#[test]
+fn a_primitive_statement_of_unit_is_its_statement_alone() {
+    let i32t = Types::int(IntKind::I32);
+    let mut m = one_fn(i32t, local(1, i32t), vec![enum_e()]);
+    let span = m.tys.intern(TyKind::Span(i32t));
+    let f = &mut m.fns[0];
+    f.params[0] = Param { local: LocalId(0), mode: Mode::Inout, ty: span };
+    f.locals[0] = Local::value("s", span);
+    let arg = |mode: Mode, expr: Expr| Arg { mode, expr };
+    let fill = e(
+        Types::UNIT,
+        ExprKind::Prim {
+            prim: prim::Prim::Fill,
+            args: vec![arg(Mode::Inout, local(0, span)), arg(Mode::Borrow, local(1, i32t))],
+        },
+    );
+    let abs = e(
+        i32t,
+        ExprKind::Prim { prim: prim::Prim::IntAbs(IntKind::I32), args: vec![arg(Mode::Borrow, local(1, i32t))] },
+    );
+    let st = |x: Expr| Stmt { span: sp(), kind: StmtKind::Expr(x) };
+    f.body.as_mut().unwrap().stmts = vec![st(fill), st(abs)];
+    let c = emit_normal(m);
+    let f = body_of_f(&c);
+    assert!(f.contains("onsa_fill_i32(s, y);") && !f.contains("onsa_unit"), "{c}");
+    assert!(f.contains("(void)(onsa_abs_i32(y, "), "{c}");
+}
+
+/// A form or a block in a tree is an internal error at its span: the
+/// normal form has them at a root only (V-09).
+#[test]
+fn a_form_in_a_tree_is_an_internal_error() {
+    let i32t = Types::int(IntKind::I32);
+    let arm = |x: Expr| Block { stmts: Vec::new(), value: Some(Box::new(x)) };
+    let lt =
+        || e(Types::BOOL, ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(local(0, i32t)), rhs: Box::new(lit_i32(0)) });
+    let at = Span::new(FileId(0), 7, 9);
+    let forms = [
+        (i32t, ExprKind::IfExpr { cond: Box::new(lt()), then: arm(local(0, i32t)), else_: arm(local(1, i32t)) }),
+        (
+            i32t,
+            ExprKind::Switch {
+                scrutinee: Box::new(local(0, i32t)),
+                arms: vec![(0, arm(lit_i32(1)))],
+                default: Some(arm(lit_i32(2))),
+            },
+        ),
+        (i32t, ExprKind::Block(arm(local(1, i32t)))),
+    ];
+    for (ty, form) in forms {
+        let tree = binary(BinOp::Add, Overflow::Wrap, i32t, local(0, i32t), Expr::new(ty, at, form));
+        let m = one_fn(i32t, tree, Vec::new());
+        let payload = std::panic::catch_unwind(|| emit_fn(&m)).expect_err("an internal error");
+        let bug =
+            payload.downcast::<onsa_diag::internal::InternalBug>().unwrap_or_else(|p| std::panic::resume_unwind(p));
+        assert_eq!(bug.span, Some(at));
+        assert!(bug.message.contains("a form in a tree (V-09)"), "{}", bug.message);
+    }
+}

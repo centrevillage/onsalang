@@ -53,10 +53,8 @@ ONSA_INLINE float echo__echo__tick(echo__echo__State* s, float x) {
   float y__vdelay_0__f = (float)(y__vdelay_0__dc - ((float)y__vdelay_0__k));
   uint32_t onsa__t = onsa_add_u32(s->y__vdelay_0__w, UINT32_C(96001), "echo.onsa", 30);
   uint32_t y__vdelay_0__wlk = onsa_sub_u32(onsa__t, y__vdelay_0__k, "echo.onsa", 30);
-  uint32_t onsa_t1 = onsa_rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "echo.onsa", 39);
-  float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa_t1];
-  uint32_t onsa_t2 = onsa_rem_u32(onsa_sub_u32(y__vdelay_0__wlk, UINT32_C(1), "echo.onsa", 39), UINT32_C(96001), "echo.onsa", 39);
-  float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa_t2];
+  float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa_rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "echo.onsa", 39)];
+  float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa_rem_u32(onsa_sub_u32(y__vdelay_0__wlk, UINT32_C(1), "echo.onsa", 39), UINT32_C(96001), "echo.onsa", 39)];
   float y__vdelay_0 = (float)((float)((float)(1.0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
   float y = (float)(x + (float)(s->feedback * y__vdelay_0));
   float onsa__out = y;
@@ -97,9 +95,7 @@ ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Par
   echo__echo__ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
-    float v;
-    float onsa_t1 = echo__echo__tick(&(*s), x);
-    v = onsa_t1;
+    float v = echo__echo__tick(&(*s), x);
     output.ptr[i] = v;
   }
 }

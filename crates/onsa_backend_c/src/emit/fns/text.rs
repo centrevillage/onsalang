@@ -1,61 +1,32 @@
-//! The helpers that read or make the C text: the operands kept in order, the
-//! lvalues of the chains, the conditions, the names.
+//! The helpers that read or make the C text: the operands, the values
+//! evaluated once, the lvalues of the chains, the conditions, the names.
 
 use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
-    /// A stable C expression: unaffected by later side effects.
-    pub(super) fn is_stable(s: &str) -> bool {
-        is_temp(s)
-            || s.starts_with("INT")
-            || s.starts_with("UINT")
-            || s.starts_with("((int")
-            || s.starts_with("((uint")
-            || s.starts_with(|c: char| c.is_ascii_digit())
-            || s == "true"
-            || s == "false"
-            || s == "NAN"
-            || s == "INFINITY"
-            || s == "(-INFINITY)"
-    }
-
-    /// Evaluate operands in order; earlier operands are saved in temporaries
-    /// as soon as a later operand needs statements.
+    /// The operands, left to right. Nothing else keeps their order: what a
+    /// tree writes as statements before them (a call, an element made apart,
+    /// the loop of a `Repeat`, `parts`) writes no place of the caller (V-09,
+    /// V-10), so an operand read before reads the same value after them.
     pub(super) fn operands(&mut self, es: &[&Expr]) -> R<Vec<String>> {
-        let mut strs: Vec<String> = Vec::new();
-        for e in es {
-            let mark = self.out.len();
-            let s = self.expr(e)?;
-            if self.out.len() != mark {
-                // Statements were emitted: snapshot the earlier operands before them.
-                let mut decls = String::new();
-                for (j, prev) in strs.iter_mut().enumerate() {
-                    if !Self::is_stable(prev) {
-                        let (t, tn) = self.temp(es[j].ty);
-                        for _ in 0..self.indent {
-                            decls.push_str("  ");
-                        }
-                        let _ = writeln!(decls, "{tn} {t} = {prev};");
-                        *prev = t;
-                    }
-                }
-                self.out.insert_str(mark, &decls);
-            }
-            strs.push(s);
-        }
-        Ok(strs)
+        es.iter().map(|e| self.expr(e)).collect()
     }
 
-    /// The value of `e` in a temporary (or as is when it is a literal, a
-    /// temporary, or a plain local: evaluated exactly where it is used).
-    pub(super) fn materialize(&mut self, e: &Expr) -> R<String> {
-        let s = self.expr(e)?;
-        if Self::is_stable(&s) || is_c_ident(&s) {
-            return Ok(s);
-        }
-        let (t, tn) = self.temp(e.ty);
-        self.line(&format!("{tn} {t} = {s};"));
+    /// The value of `e` in a new temporary, declared as a `let` is.
+    pub(super) fn named(&mut self, e: &Expr) -> R<String> {
+        let (t, _) = self.temp(e.ty);
+        self.declare(&t, e.ty, e)?;
         Ok(t)
+    }
+
+    /// The element of a `Repeat`, whose text is written for each element but
+    /// which is evaluated once (§3.5): a literal, a constant or a local as it
+    /// is, another expression in a temporary.
+    pub(super) fn once(&mut self, e: &Expr) -> R<String> {
+        match e.kind {
+            ExprKind::Lit(_) | ExprKind::Const(_) | ExprKind::Local(_) => self.expr(e),
+            _ => self.named(e),
+        }
     }
 
     /// The C lvalue of `e`, a child read as a place (`walk::read_as_place`),
@@ -165,15 +136,3 @@ pub(super) fn dot(base: &str) -> String {
 
 /// The head of the name of a temporary ([`FnEmitter::temp`]), before its number.
 pub(super) const TEMP: &str = "onsa_t";
-
-/// Whether `s` is a temporary: [`TEMP`] and digits only, not a call of
-/// `onsa_trunc_*` nor a local `onsa_t` (`onsa_t_`, R-438).
-fn is_temp(s: &str) -> bool {
-    s.strip_prefix(TEMP).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn is_c_ident(s: &str) -> bool {
-    !s.is_empty()
-        && !s.starts_with(|c: char| c.is_ascii_digit())
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}

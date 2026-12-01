@@ -14,13 +14,48 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if matches!(self.kind(ty), TyKind::Buf(_)) {
             return Err(unsupported(e.span, Feature::Buf, &[]));
         }
-        if needs_construction(e, &self.cx.m.tys) {
+        if self.direct_call(e).is_none() && needs_construction(e, &self.cx.m.tys) {
             self.line(&format!("{tn} {name};"));
             self.assign_into(name, ty, e)
         } else {
-            let v = self.expr(e)?;
+            let v = self.root_value(e)?;
             self.line(&format!("{tn} {name} = {v};"));
             Ok(())
+        }
+    }
+
+    /// The C value of `e` at a root (V-09: the value of a `let`, of an
+    /// assignment, of a `return` and of the body). A call there is written as
+    /// it is (`T x = f(…);`, `x = f(…);`, `return f(…);`): C does not order it
+    /// with the place written, which then has no checked index (V-10) and
+    /// reads no value the call writes (V-30). A form is built in a temporary,
+    /// and a block gives its value.
+    pub(super) fn root_value(&mut self, e: &Expr) -> R<String> {
+        if let Some((f, args)) = self.direct_call(e) {
+            return self.call_value(f, args);
+        }
+        match &e.kind {
+            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => self.named(e),
+            ExprKind::Block(b) => {
+                for s in &b.stmts {
+                    self.stmt(s)?;
+                }
+                match &b.value {
+                    Some(v) if !b.diverges() => self.root_value(v),
+                    // `{ return e }` in value position (R-365).
+                    _ => Ok(self.never_read(e.ty)),
+                }
+            }
+            _ => self.expr(e),
+        }
+    }
+
+    /// A call a root writes as it is: of a function that returns neither an
+    /// aggregate through `out` nor `()`.
+    fn direct_call<'e>(&self, e: &'e Expr) -> Option<(FnId, &'e [onsa_core::Arg])> {
+        match &e.kind {
+            ExprKind::Call { fn_, args } if !self.cx.m.fn_(*fn_).sret && e.ty != Types::UNIT => Some((*fn_, args)),
+            _ => None,
         }
     }
 
@@ -79,7 +114,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Block(b) => self.block_into(b, Some(d)),
             ExprKind::Repeat { elem, n } if *n > 8 => {
-                let v = self.materialize(elem)?;
+                let v = self.once(elem)?;
                 self.open("{");
                 self.line("uint32_t onsa_i;");
                 self.line(&format!("for (onsa_i = 0; onsa_i < {n}; onsa_i++) {target}.a[onsa_i] = {v};"));
@@ -100,7 +135,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 if place.zip(e.as_place()).is_some_and(|(p, q)| p.same_path(&q)) {
                     return self.expr_stmt(e);
                 }
-                let v = self.expr(e)?;
+                let v = self.root_value(e)?;
                 self.line(&format!("{target} = {v};"));
                 Ok(())
             }

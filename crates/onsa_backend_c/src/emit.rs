@@ -3,11 +3,10 @@
 //! Expressions are emitted as C expression strings; anything C cannot hold
 //! in an expression (calls returning aggregates, blocks, `if` / `switch`
 //! expressions, loops building arrays, panics) is hoisted into statements
-//! with temporaries declared at the point of use. Evaluation order is kept
-//! by materialising every earlier operand into a temporary as soon as a
-//! later operand needs statements (`operands`), so the C expression that
-//! remains has no side effects and its sub-expression order no longer
-//! matters.
+//! with temporaries declared at the point of use. The backend reads the
+//! normal form of the order (V-09, V-10): those statements write no place
+//! of the caller, and a tree has one effect at most, so the operands are
+//! written left to right and the order of C among them does not matter.
 //!
 //! This file holds what the parts share; the parts are `unit` (the order of
 //! the unit), `types`, `consts` and `fns` (the function bodies).

@@ -97,7 +97,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             } else if def.ret == Types::UNIT {
                 self.expr_stmt(v)?;
             } else {
-                let e = self.expr(v)?;
+                let e = self.root_value(v)?;
                 self.line(&format!("return {e};"));
             }
         }

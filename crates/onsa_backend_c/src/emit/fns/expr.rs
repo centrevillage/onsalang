@@ -132,21 +132,21 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     self.assign_into(&t, ret, e)?;
                     return Ok(t);
                 }
-                let call = self.call_args(*fn_, args)?;
-                let name = self.cx.fn_name(*fn_).to_string();
+                // In a tree, a call is a statement before it (A1).
+                let call = self.call_value(*fn_, args)?;
                 if ret == Types::UNIT {
-                    self.line(&format!("{name}({});", call.join(", ")));
+                    self.line(&format!("{call};"));
                     return Ok("((onsa_unit){0})".into());
                 }
                 let (t, tn) = self.temp(ret);
-                self.line(&format!("{tn} {t} = {name}({});", call.join(", ")));
+                self.line(&format!("{tn} {t} = {call};"));
                 Ok(t)
             }
             ExprKind::Prim { prim, args } => self.prim(prim, args, e),
             ExprKind::Field { .. } | ExprKind::Payload { .. } => self.lvalue(e),
             ExprKind::Index { base, index, bounds } => {
                 let bs = self.lvalue(base)?;
-                let idx = self.materialize(index)?;
+                let idx = self.expr(index)?;
                 let bt = base.ty;
                 self.index_access(&bs, bt, &idx, e.span, *bounds)
             }
@@ -192,7 +192,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Repeat { elem, n } => {
                 let tn = self.cx.names.name(e.ty);
-                let v = self.materialize(elem)?;
+                let v = self.once(elem)?;
                 // The element of none is evaluated, as in the interpreter,
                 // and not read (no unused temporary, R-432).
                 if *n == 0 {
@@ -223,26 +223,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let xs = self.lvalue(x)?;
                 Ok(format!("{xs}.tag"))
             }
-            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => {
-                if e.ty == Types::UNIT {
-                    self.expr_stmt(e)?;
-                    return Ok("((onsa_unit){0})".into());
-                }
-                let (t, tn) = self.temp(e.ty);
-                self.line(&format!("{tn} {t};"));
-                let ty = e.ty;
-                self.assign_into(&t, ty, e)?;
-                Ok(t)
-            }
-            ExprKind::Block(b) => {
-                for s in &b.stmts {
-                    self.stmt(s)?;
-                }
-                match &b.value {
-                    Some(v) if !b.diverges() => self.expr(v),
-                    // `{ return e }` in value position (R-365), or a block of `()`.
-                    _ => Ok(self.never_read(e.ty)),
-                }
+            // A form, or a block, only stands at a root (V-09): `root_value`, `assign_to`, `expr_stmt`.
+            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) => {
+                onsa_diag::internal::bug(Some(e.span), "internal C backend error: a form in a tree (V-09)")
             }
             ExprKind::Panic { msg: m, .. } => {
                 self.panic_stmt(*m, e.span);
