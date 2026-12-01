@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The watch of the memory of this machine (X-30, rules/common.md 3.2): one resident process stops by SIGKILL the
-processes started from the repository or the scratchpads that grow too large, so that the machine does not run
-out of memory (2026-11-30: a test of a mutant grew past 37 GB, and the machine stopped).
+"""The watch of the memory of this machine (X-30, rules/common.md 3.2): it kills the processes that grow too large.
+One resident process stops by SIGKILL the processes started from the repository or the scratchpads that grow too
+large, so that the machine does not run out of memory (2026-11-30: a test of a mutant grew past 37 GB, and the
+machine stopped).
 
 Its commands are `start`, `status` and `stop` (COMMANDS, rules/tools.md 9.1); `watch.py help` shows them.
 The resident part is tools/watch.c, built by `start` with `cc -O2` to target/watch/watch of the main tree when it

@@ -113,7 +113,7 @@ pub(super) struct Inside {
     /// The root of a place used, whose index was E0702 (S-1275), and the
     /// place as written: not reported as used after a move or a change in it
     /// (S-1276).
-    // SPEC-GAP(S-1276): one E0702, not also the E0704, where both apply (provisional).
+    // S-1276: one E0702, not also the E0704, where both apply.
     pub(super) indexed: Option<(LocalId, Span)>,
     /// The changes made in the arguments of the calls the walk is in, and
     /// how many those calls are (S-193, S-799: `exclusive.rs`).
@@ -235,7 +235,7 @@ impl<'a> Walker<'a> {
             Why::Moved(m, _) if [self.inside.excuse, self.inside.indexed].iter().any(|&x| excused(x, m)) => {
                 return false;
             }
-            // SPEC-GAP(S-1276): of the index, a change too (provisional; of a call, a move only).
+            // S-1276: of the index, a change too (of a call, a move only).
             Why::Stale(c, ..) if excused(self.inside.indexed, c) => return false,
             Why::Moved(m, via_loop) => {
                 // S-85: by a field taken out, said so, with how to read the others.

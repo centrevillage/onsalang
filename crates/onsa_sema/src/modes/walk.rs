@@ -104,7 +104,7 @@ impl<'a> Walker<'a> {
         // A use of a place is of its path, at the whole of it (S-803).
         if let Some((place, excused)) = self.path(r, e) {
             let at = ast.expr(e).span;
-            // SPEC-GAP(S-1276): a change in its index that is E0702 is not also the E0704 of the use (provisional).
+            // S-1276: a change in its index that is E0702 is not also the E0704 of the use.
             let outer = replace(&mut self.inside.indexed, excused.then_some((place.root, at)));
             self.used(r, &place, at, None);
             self.inside.indexed = outer;
@@ -305,7 +305,7 @@ impl<'a> Walker<'a> {
                 reads.push((proj.to_vec(), q))
             });
         }
-        // SPEC-GAP(S-1276): as at the use of a path (`Walker::expr`), provisional.
+        // S-1276: as at the use of a path (`Walker::expr`).
         let outer = replace(&mut self.inside.indexed, excused.then_some((place.root, at)));
         for (proj, q) in reads {
             let by = self.ast.pat(q).span;

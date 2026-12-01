@@ -19,7 +19,7 @@
 // # W8-03 U7a2/t, §3.5 ("代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", "変換先の言語が順序を決めていない所（C の引数や添字）でも、コンパイラが順序を固定して出力する"; S-75, S-1264, S-1275, R-93,
 // # R-534): the C that the compiler writes gives the values that the order of §3.5 gives for an assignment whose right-hand side and place both have effects (the interpreter's forms are in
 // # `tests/spec/semantics/eval_order_assign_values.onsa`; `ys[next(inout k)] = next(inout k)` and `grid[next][next] = next` are in `eval_order.onsa` for the interpreter and here for C).
-// # The three groups of `eval_order_c.onsa` that stay until W8-03 (`assign_logged`, `assign_cube`, `assign_field`: the log of the right-hand side first, the cube, the field between two indices) are the
+// # The three groups of `eval_order_c.onsa` on assignments (`assign_logged`, `assign_cube`, `assign_field`: the log of the right-hand side first, the cube, the field between two indices) are the
 // # same forms with a log and are not written again. Each exported function folds what it read into one `U32`. The expected values are derived by hand from §3.5, never from an output;
 // # the value that the wrong order (the index first, or the base index read after the later one) gives is named in the comment of the groups whose forms C writes in the wrong order today.
 // #

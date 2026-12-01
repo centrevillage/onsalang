@@ -3,7 +3,7 @@
 // spec = ["§5.2", "§5.4", "§7"]
 // fixes = 0
 
-// S-1276 (the detail, provisional until it is decided): an index that changes its base in a form that is E0704 as well
+// S-1276 (a detail, decided as it was provisionally): an index that changes its base in a form that is E0704 as well
 // as E0702 gives one error, E0702, as the arguments of a call do ("同じ位置の E0704 は出さない", S-799). The forms:
 // - the path of a borrowed binding whose index changes the place it derives from (the binding `hh` of `match w` is
 //   the place `w.h`, §5.4, S-803; the same form as `index_expression_changes_the_array` of
