@@ -348,11 +348,11 @@ fn other() -> Span {
 fn a_rule_is_shown_by_its_number() {
     use Rule::*;
     let all = [
-        V01, V02, V03, V04, V05, V06, V07, V08, V09, V10, V11, V12, V13, V14, V15, V16, V17, V18, V20, V21, V22, V25,
-        V26, V28, V29, V30,
+        V01, V02, V03, V04, V05, V06, V07, V08, V09, V10, V11, V12, V13, V14, V15, V16, V17, V18, V20, V21, V22, V23,
+        V25, V26, V28, V29, V30,
     ];
     let shown: Vec<String> = all.iter().map(|r| r.to_string()).collect();
-    let numbers = (1..=18).chain([20, 21, 22, 25, 26, 28, 29, 30]);
+    let numbers = (1..=18).chain([20, 21, 22, 23, 25, 26, 28, 29, 30]);
     assert_eq!(shown, numbers.map(|i| format!("V-{i:02}")).collect::<Vec<_>>());
 }
 
@@ -515,12 +515,13 @@ fn a_local_is_seen_in_its_scope_only() {
         ("the body of a while", st(sp(), StmtKind::While(yes(), block(vec![let_a()], unit())))),
         ("the right operand of a logic", expr(Expr::new(Types::BOOL, sp(), logic))),
         ("the condition of a while", st(sp(), StmtKind::While(inline(vec![let_a()], yes()), empty()))),
-        ("a value a panic shows", expr(Expr::new(Types::UNIT, sp(), panic))),
     ];
     for (name, s) in past {
         let err = rejected(&reads(0, vec![s]), Rule::V04, "local `a` read before definition");
         assert_eq!(err.span, Some(at()), "{name}: {err}");
     }
+    // A value a panic shows holds no `let` (V-23, before the read past it).
+    rejected(&reads(0, vec![expr(Expr::new(Types::UNIT, sp(), panic))]), Rule::V23, "shows 1 values");
     // The condition of a while is not seen in its body.
     let body = block(vec![st(sp(), StmtKind::Expr(Expr::new(Types::U32, at(), ExprKind::Local(LocalId(0)))))], unit());
     let s = st(sp(), StmtKind::While(inline(vec![let_a()], yes()), body));
@@ -551,6 +552,35 @@ fn read(l: u32) -> Expr {
 
 fn let_b() -> Stmt {
     st(sp(), StmtKind::Let(LocalId(1), one()))
+}
+
+/// V-23: a panic shows no value, or the two of a failed `assert`, each one
+/// evaluated again with no effect (S-1261): one value, two of a `panic`, a
+/// call with an `inout` argument and a block are rejected at the panic.
+#[test]
+fn a_panic_shows_none_or_the_two_repeatable_values_of_an_assert() {
+    use PanicOrigin::{Assert, Panic};
+    let unit = || lit(Types::UNIT, Lit::Unit);
+    // `g` of `let a = 1`, then the panic of `shown`; `h(inout x: U32)`.
+    let of = |origin, shown| {
+        let panic = Expr::new(Types::UNIT, at(), ExprKind::Panic { msg: MsgId(0), origin, shown });
+        let mut m = reads(0, vec![st(sp(), StmtKind::Let(LocalId(0), one())), st(sp(), StmtKind::Expr(panic))]);
+        let x = Param { local: LocalId(0), mode: Mode::Inout, ty: Types::U32 };
+        m.fns.push(f("h", vec![x], Types::UNIT, vec![Local::value("x", Types::U32)], vec![], unit()));
+        m.fill_all_facts();
+        m
+    };
+    for (origin, shown) in [(Assert, vec![]), (Panic, vec![]), (Assert, vec![read(0), one()])] {
+        verify(&of(origin, shown.clone())).unwrap_or_else(|e| panic!("{origin:?} {shown:?}: {e}"));
+    }
+    let err = rejected(&of(Assert, vec![read(0)]), Rule::V23, "a panic of `assert` that shows 1 values");
+    assert_eq!(err.span, Some(at()));
+    rejected(&of(Panic, vec![read(0), one()]), Rule::V23, "a panic of `panic` that shows 2 values");
+    let call = ExprKind::Call { fn_: FnId(1), args: vec![Arg { mode: Mode::Inout, expr: read(0) }] };
+    let bumped = inline(vec![st(sp(), StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))], read(0));
+    let not_again = "a value shown that may not be evaluated again";
+    rejected(&of(Assert, vec![read(0), bumped]), Rule::V23, not_again);
+    rejected(&of(Assert, vec![inline(vec![], read(0)), one()]), Rule::V23, not_again);
 }
 
 /// V-05: neither an assignment nor an `inout` argument writes a place of a

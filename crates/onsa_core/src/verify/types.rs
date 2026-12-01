@@ -391,9 +391,18 @@ impl<'a> V<'a> {
                 }
             }
             ExprKind::Block(b) => self.value_block(b, ty, "block")?,
-            ExprKind::Panic { msg: id, .. } => {
+            ExprKind::Panic { msg: id, origin, shown } => {
                 if id.0 as usize >= self.m.messages.len() {
                     return Err(self.err(Rule::V20, "panic message out of range"));
+                }
+                // The values a failed `assert` shows, read again after the
+                // comparison (S-1261).
+                if !matches!((shown.len(), origin), (0, _) | (2, PanicOrigin::Assert)) {
+                    return Err(self
+                        .err(Rule::V23, format!("a panic of `{}` that shows {} values", origin.kind(), shown.len())));
+                }
+                if shown.iter().any(|x| !crate::effects::repeatable(x, tys)) {
+                    return Err(self.err(Rule::V23, "a value shown that may not be evaluated again"));
                 }
             }
         }

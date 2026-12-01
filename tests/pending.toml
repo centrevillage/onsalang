@@ -575,6 +575,34 @@ reasons = ["S-85"]
 until = "W8-04"
 note = "取り出し（S-85）の降下（取り出さなかった残りの破棄）は W8-04。それまで Core が取り出しのある本体を E0200 で止める（X-8、W4-09 U2）"
 
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/eval_order_once_owned.onsa::owned for: the body writes the place that was moved"
+reasons = ["R-548"]
+until = "W8-04"
+note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/eval_order_once_owned.onsa::owned for: the place has an index, the body writes its element"
+reasons = ["R-548"]
+until = "W8-04"
+note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/eval_order_once_owned.onsa::owned match: a guard writes the place that was moved"
+reasons = ["R-548"]
+until = "W8-04"
+note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/eval_order_once_owned.onsa::owned match: the place has an index, a guard writes the place"
+reasons = ["R-548"]
+until = "W8-04"
+note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
+
 # --- W4-20: `par~`（S-745）の事例のうち、後の作業を待つもの
 # --- W5-02 U4a/t: スカラーの関連定数と `from_bits` の事例のうち、後の作業を待つもの（2026-11-03、108 回目）
 
@@ -866,52 +894,3 @@ target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
 until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_gen_forsrc.onsa::forsrc 12.12"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_gen_forsrc.onsa::forsrc 12.15"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_gen_forsrc.onsa::forsrc 12.16"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_gen_forsrc.onsa::forsrc 12.23"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_forsrc.onsa::c: forsrc 12.12"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_forsrc.onsa::c: forsrc 12.15"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/eval_order_gen_forsrc.onsa::c: forsrc 12.16"
-reasons = ["R-435"]
-until = "W8-03"
-note = "降下が借用の `for` の列の場所の純な添字（`h[k % 3][next3(inout k)]` の `k % 3`）を束縛せずに輪の中に残し、効果のある後の添字の後に読む（R-435 の根、`lower/build.rs::materialize`。W8-03 で直す）"

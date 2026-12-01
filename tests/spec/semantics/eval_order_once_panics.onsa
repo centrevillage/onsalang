@@ -1,0 +1,139 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.4", "§7", "§9.2"]
+//
+// # W8-03 U7b1t (S-1274, R-435): the order of the panics of a place that is evaluated once (the source of a `for`, the scrutinee of a `match`, the right-hand side of a destructuring
+// # `let`). §3.5: "`xs` の評価は、中の添字の範囲の検査を含む" and "panic しうる式が複数あるときは、この順で最初に panic する式が報告される": in `h[k][boom(inout j)]` the base `h[k]` is
+// # evaluated, with the check of the range of `k`, before the index `boom(inout j)` is. So when `k` is out of range the panic is the one of the index `k` (the start of the place), whatever
+// # the later index is (a call that panics, a division by a local that is 0); when `k` is in range the later index panics at its own column. The columns are counted by hand from the
+// # line that is marked (the place of the `for` starts at 12, of the `match` at 9, of the `let` at 16).
+
+fn boom(inout j: U32) -> U32 {
+  j = j + 1
+  panic("boom")
+}
+
+fn new_h() -> [[[U32; 3]; 3]; 3] {
+  [
+    [[100, 101, 102], [103, 104, 105], [106, 107, 108]],
+    [[109, 110, 111], [112, 113, 114], [115, 116, 117]],
+    [[118, 119, 120], [121, 122, 123], [124, 125, 126]],
+  ]
+}
+
+fn new_g() -> [[U32; 3]; 3] {
+  [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+}
+
+fn new_tt() -> [[(U32, U32); 3]; 3] {
+  [
+    [(1, 2), (3, 4), (5, 6)],
+    [(7, 8), (9, 10), (11, 12)],
+    [(13, 14), (15, 16), (17, 18)],
+  ]
+}
+
+test "for source: the range of the first index is checked before a call in the second index" {
+  let h = new_h()
+  var k: U32 = 5
+  var j: U32 = 0
+  var n: U32 = 0
+  for x in h[k][boom(inout j)] { //~ PANIC "for source: the range of the first index is checked before a call in the second index" @12
+    n = n + x
+  }
+  assert n == 0
+}
+
+test "for source: the range of the first index is checked before a division by a local that is 0" {
+  let h = new_h()
+  var k: U32 = 5
+  var z: U32 = 0
+  var n: U32 = 0
+  for x in h[k][1 / z] { //~ PANIC "for source: the range of the first index is checked before a division by a local that is 0" @12
+    n = n + x
+  }
+  assert n == 0
+}
+
+test "for source: the first index is in range, the call in the second index panics at its own column" {
+  let h = new_h()
+  var k: U32 = 1
+  var j: U32 = 0
+  var n: U32 = 0
+  for x in h[k][boom(inout j)] { //~ PANIC "for source: the first index is in range, the call in the second index panics at its own column" @17
+    n = n + x
+  }
+  assert n == 0
+}
+
+test "for source: the first index is in range, the division in the second index panics at its own column" {
+  let h = new_h()
+  var k: U32 = 1
+  var z: U32 = 0
+  var n: U32 = 0
+  for x in h[k][1 / z] { //~ PANIC "for source: the first index is in range, the division in the second index panics at its own column" @17
+    n = n + x
+  }
+  assert n == 0
+}
+
+test "match: the range of the first index is checked before a call in the second index" {
+  let g = new_g()
+  var k: U32 = 5
+  var j: U32 = 0
+  var r: U32 = 0
+  match g[k][boom(inout j)] { //~ PANIC "match: the range of the first index is checked before a call in the second index" @9
+    0 => { r = 1 },
+    v => { r = v },
+  }
+  assert r == 0
+}
+
+test "match: the range of the first index is checked before a division by a local that is 0" {
+  let g = new_g()
+  var k: U32 = 5
+  var z: U32 = 0
+  var r: U32 = 0
+  match g[k][1 / z] { //~ PANIC "match: the range of the first index is checked before a division by a local that is 0" @9
+    0 => { r = 1 },
+    v => { r = v },
+  }
+  assert r == 0
+}
+
+test "match: the first index is in range, the call in the second index panics at its own column" {
+  let g = new_g()
+  var k: U32 = 1
+  var j: U32 = 0
+  var r: U32 = 0
+  match g[k][boom(inout j)] { //~ PANIC "match: the first index is in range, the call in the second index panics at its own column" @14
+    0 => { r = 1 },
+    v => { r = v },
+  }
+  assert r == 0
+}
+
+test "destructuring let: the range of the first index is checked before a call in the second index" {
+  let tt = new_tt()
+  var k: U32 = 5
+  var j: U32 = 0
+  let (a, b) = tt[k][boom(inout j)] //~ PANIC "destructuring let: the range of the first index is checked before a call in the second index" @16
+  assert a + b == 0
+}
+
+test "destructuring let: the range of the first index is checked before a division by a local that is 0" {
+  let tt = new_tt()
+  var k: U32 = 5
+  var z: U32 = 0
+  let (a, b) = tt[k][1 / z] //~ PANIC "destructuring let: the range of the first index is checked before a division by a local that is 0" @16
+  assert a + b == 0
+}
+
+test "destructuring let: the first index is in range, the call in the second index panics at its own column" {
+  let tt = new_tt()
+  var k: U32 = 1
+  var j: U32 = 0
+  let (a, b) = tt[k][boom(inout j)] //~ PANIC "destructuring let: the first index is in range, the call in the second index panics at its own column" @22
+  assert a + b == 0
+}

@@ -384,7 +384,8 @@ fn shows(shown: Vec<Expr>) -> Module {
     m
 }
 
-/// The values a panic shows (U4): not counted (V-10), but no form (V-09).
+/// The values a panic shows (U4): not counted (V-10), but no form (V-09 in
+/// the normal form, V-23 in any, W8-03 U7b1).
 #[test]
 fn the_values_a_panic_shows_are_not_counted() {
     assert_eq!(verify_form(&shows(vec![div(), div()]), Form::Normal), Ok(()));
@@ -392,8 +393,9 @@ fn the_values_a_panic_shows_are_not_counted() {
         |v| Block { stmts: Vec::new(), value: Some(Box::new(Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(v))))) };
     let cond = Box::new(Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Bool(true))));
     let form = Expr::new(Types::U32, sp(), ExprKind::IfExpr { cond, then: arm(1), else_: arm(2) });
-    let m = shows(vec![form]);
-    assert_eq!(verify(&m), Ok(()));
+    let m = shows(vec![form, div()]);
+    let e = verify(&m).expect_err("a form shown");
+    assert!(e.rule == Rule::V23 && e.message.contains("may not be evaluated again"), "{e}");
     let e = verify_form(&m, Form::Normal).expect_err("a form shown");
     assert!(e.rule == Rule::V09 && e.message.contains("a form of statements"), "{e}");
 }

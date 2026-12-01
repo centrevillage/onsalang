@@ -1,0 +1,330 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.4", "§7"]
+//
+// # W8-03 U7b1t (R-435): a place that is evaluated once, whose index is a variable that the guard or the body writes. §3.5 evaluates each expression once, from the left: the
+// # source of a `for`, the scrutinee of a `match`, the right-hand side of a destructuring `let` and the operand of `?` are a place `xs[i]` whose indices are read once, in the
+// # order of the text (`xs`, then `i`), and what the place holds is not read again (a `for` over a place, §5.4: the body does not write the place, E0715, and an index variable is
+// # not a part of it; a `match` over a place, §7: a guard does not write the place, the body may, and a Copy binding holds the value it had when it was bound). The values are worked
+// # out by hand from §3.5, §5.4 and §7, never from an output; the derivation is beside each.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+fn bump(inout i: U32) {
+  i = i + 1
+}
+
+fn bumpf(inout i: U32) -> Bool {
+  i = i + 1
+  false
+}
+
+fn next3(inout k: U32) -> U32 {
+  k = k + 1
+  k % 3
+}
+
+fn touch(inout x: U32) {
+  let _ = x
+}
+
+fn grow(inout x: U32) {
+  x = x + 1
+}
+
+fn new_h() -> [[[U32; 3]; 3]; 3] {
+  [
+    [[100, 101, 102], [103, 104, 105], [106, 107, 108]],
+    [[109, 110, 111], [112, 113, 114], [115, 116, 117]],
+    [[118, 119, 120], [121, 122, 123], [124, 125, 126]],
+  ]
+}
+
+fn new_tt() -> [[(U32, U32); 3]; 3] {
+  [
+    [(1, 2), (3, 4), (5, 6)],
+    [(7, 8), (9, 10), (11, 12)],
+    [(13, 14), (15, 16), (17, 18)],
+  ]
+}
+
+fn new_os() -> [[Option[U32]; 3]; 3] {
+  [
+    [Some(11), Some(12), Some(13)],
+    [Some(21), Some(22), Some(23)],
+    [Some(31), Some(32), Some(33)],
+  ]
+}
+
+fn new_ns() -> [[Option[U32]; 3]; 3] {
+  [
+    [Some(11), None, Some(13)],
+    [Some(21), Some(22), Some(23)],
+    [Some(31), Some(32), Some(33)],
+  ]
+}
+
+fn pick(os: [[Option[U32]; 3]; 3], inout k: U32) -> Option[U32] {
+  let v = os[k % 3][next3(inout k)]?
+  Some(v + 1)
+}
+
+fn or_zero(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+// # `xs[i]` with i = 0 is the row [1, 2]: the body writes `i` after the first element, and the place is not read again (a reading again would take 40 from `xs[1]` for the second).
+test "for source: the body writes the index variable of the source" {
+  let xs: [[U32; 2]; 2] = [[1, 2], [30, 40]]
+  var i: U32 = 0
+  var s: U32 = 0
+  for x in xs[i] {
+    i = 1
+    s = s + x
+  }
+  assert s == 3
+  assert i == 1
+}
+
+// # The same with a call that passes `i` inout: the row is [1, 2] (i = 0), `i` is 2 at the end.
+test "for source: the body passes the index variable inout" {
+  let xs: [[U32; 2]; 3] = [[1, 2], [30, 40], [500, 600]]
+  var i: U32 = 0
+  var s: U32 = 0
+  for x in xs[i] {
+    bump(inout i)
+    s = s + x
+  }
+  assert s == 3
+  assert i == 2
+}
+
+// # `xs[i]` is 7 (i = 0) when the scrutinee is evaluated; the guard of the first arm writes `i` and is false; the second arm tests the same 7 (not `xs[1]` = 9), so r = 200.
+test "match: a guard that writes the index variable does not change what the later arms test" {
+  let xs: [U32; 2] = [7, 9]
+  var i: U32 = 0
+  var r: U32 = 0
+  match xs[i] {
+    _ if bumpf(inout i) => { r = 100 },
+    7 => { r = 200 },
+    v => { r = v },
+  }
+  assert r == 200
+  assert i == 1
+}
+
+// # The same, the last arm binds: `v` is the 7 of the scrutinee, not 9.
+test "match: a guard that writes the index variable does not change what a later arm binds" {
+  let xs: [U32; 2] = [7, 9]
+  var i: U32 = 0
+  var r: U32 = 0
+  match xs[i] {
+    _ if bumpf(inout i) => { r = 100 },
+    v => { r = v },
+  }
+  assert r == 7
+}
+
+// # The body of an arm may write what is matched (§7): `v` is a Copy binding with the value it had when it was bound (7), so r = 7; `xs[0]` is 5 afterwards.
+test "match: the body of an arm writes the place that was matched, the Copy binding keeps its value" {
+  var xs: [U32; 2] = [7, 9]
+  var i: U32 = 0
+  var r: U32 = 0
+  match xs[i] {
+    v if v > 5 => {
+      xs[0] = 5
+      r = v
+    },
+    v => { r = v + 1000 },
+  }
+  assert r == 7
+  assert xs[0] == 5
+}
+
+// # `ps[i]` with i = 0 is P { a: 1, b: 2 }: the guard of the first arm writes `i` and is false; the second arm binds x = 1, y = 2 from the same value, writes `ps[0].a`, and then reads
+// # the bindings (Copy: 1 and 2), so r = 102 (a reading again of `ps[1]` would give 304).
+test "match: an aggregate that is matched, a guard writes the index variable and the body writes the place" {
+  var ps: [P; 2] = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  var i: U32 = 0
+  var r: U32 = 0
+  match ps[i] {
+    P { a: x, b: y } if bumpf(inout i) => { r = 1000 + x + y },
+    P { a: x, b: y } => {
+      ps[0].a = 99
+      r = x * 100 + y
+    },
+  }
+  assert r == 102
+  assert ps[0].a == 99
+  assert i == 1
+}
+
+// # (U7b1/b, the breaker's m1) The body of an arm that is not the last writes the place that was matched, and the later arms test it (§7: the first arm that matches is taken,
+// # no later arm is tested after it). With i = 0, `ps[0]` is P { a: 1, b: 2 }: the first arm matches, writes `ps[0].a = 50` and gives 1. With i = 1, `ps[1]` is P { a: 3, b: 4 }:
+// # the first arm does not match, the guard of the second is false (3 > 100), the third binds x = 3, y = 4: 34.
+fn arm_writes_the_place(inout ps: [P; 2], i: U32) -> U32 {
+  var r: U32 = 0
+  match ps[i] {
+    P { a: 1, b: _ } => {
+      ps[i].a = 50
+      r = 1
+    },
+    P { a: x, b: y } if x > 100 => { r = x + y },
+    P { a: x, b: y } => { r = x * 10 + y },
+  }
+  r
+}
+
+test "match: the body of an arm that is not the last writes the place that was matched, a later arm tests it" {
+  var ps: [P; 2] = [P { a: 1, b: 2 }, P { a: 3, b: 4 }]
+  assert arm_writes_the_place(inout ps, 0) == 1
+  assert ps[0].a == 50
+  assert arm_writes_the_place(inout ps, 1) == 34
+}
+
+// # `h[k % 3][next3(inout k)]` with k = 0: `h[k % 3]` is evaluated first (k = 0, row 0), then `next3` makes k = 1 and gives 1: the row h[0][1] = [103, 104, 105], 312 (the plane h[1] would give 339).
+test "for source: a pure index before an index that writes the variable" {
+  let h = new_h()
+  var k: U32 = 0
+  var n: U32 = 0
+  for s in h[k % 3][next3(inout k)] {
+    n = n + s
+  }
+  assert n == 312
+  assert k == 1
+}
+
+// # The same place as a scrutinee: h[0][1][0] = 103 (the arm `0` does not match).
+test "match: a pure index before an index that writes the variable" {
+  let h = new_h()
+  var k: U32 = 0
+  var n: U32 = 0
+  match h[k % 3][next3(inout k)][0] {
+    0 => { n = 1 },
+    v => { n = v },
+  }
+  assert n == 103
+  assert k == 1
+}
+
+// # tt[0][1] = (3, 4): 3 * 100 + 4.
+test "destructuring let: a pure index before an index that writes the variable" {
+  let tt = new_tt()
+  var k: U32 = 0
+  let (a, b) = tt[k % 3][next3(inout k)]
+  assert a * 100 + b == 304
+  assert k == 1
+}
+
+// # The names hold what the place held when they were bound: after the write of `tt[0][1]`, (a, b) is still (3, 4).
+test "destructuring let: a write of the place after the let does not change the names" {
+  var tt = new_tt()
+  var k: U32 = 0
+  let (a, b) = tt[k % 3][next3(inout k)]
+  tt[0][1] = (50, 60)
+  assert a * 100 + b == 304
+}
+
+// # os[0][1] = Some(12) with k = 0, so `pick` gives Some(13); k is 1.
+test "?: a pure index before an index that writes the variable" {
+  let os = new_os()
+  var k: U32 = 0
+  assert or_zero(pick(os, inout k)) == 13
+  assert k == 1
+}
+
+// # os[0][1] = None: the `?` leaves `pick` after both indices were evaluated, k is 1 (not 0), the result is None (0).
+test "?: the operand is None, the indices were evaluated" {
+  let os = new_ns()
+  var k: U32 = 0
+  assert or_zero(pick(os, inout k)) == 0
+  assert k == 1
+}
+
+// # A `for` in a loop: the row `g[i]` is read when the `for` is entered; the write of `g[i][0]` after it does not show in it: n = (1 + 2) + (3 + 4) = 10.
+test "for source in a while loop: a write of the row after the for" {
+  var g: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+  var i: U32 = 0
+  var n: U32 = 0
+  while i < 2 {
+    for x in g[i] {
+      n = n + x
+    }
+    g[i][0] = 10
+    i = i + 1
+  }
+  assert n == 10
+  assert g[1][0] == 10
+}
+
+// # The body writes `i` (the index of the place) in each iteration: the `for` over g[0] = [1, 2] makes n = 3 and ends with i = 0 (it flips twice); it is entered again with i = 0, n = 6, c = 2.
+test "for source in a while loop: the body writes the index variable" {
+  let g: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+  var i: U32 = 0
+  var n: U32 = 0
+  var c: U32 = 0
+  while c < 2 {
+    for x in g[i] {
+      n = n + x
+      i = 1 - i
+    }
+    c = c + 1
+  }
+  assert n == 6
+  assert i == 0
+}
+
+// # §3.5: the end of a range is evaluated once, before the first iteration; a body that passes it inout does not change the number of iterations, whether it writes it or not.
+test "for range: the body passes the end inout and does not write it" {
+  var n: U32 = 3
+  var c: U32 = 0
+  for _ in 0 ..< n {
+    touch(inout n)
+    c = c + 1
+  }
+  assert c == 3
+  assert n == 3
+}
+
+test "for range: the body passes the end inout and writes it" {
+  var n: U32 = 3
+  var c: U32 = 0
+  for _ in 0 ..< n {
+    grow(inout n)
+    c = c + 1
+  }
+  assert c == 3
+  assert n == 6
+}
+
+// # `0 ..= n` with n = 3 has four iterations, and so does it when the body writes `n`.
+test "for range: an inclusive end that the body writes" {
+  var n: U32 = 3
+  var c: U32 = 0
+  for _ in 0 ..= n {
+    n = n + 2
+    c = c + 1
+  }
+  assert c == 4
+  assert n == 11
+}
+
+// # Both ends are evaluated, `lo` first, then `hi`: 1 ..< 4 has three iterations whatever the body writes (j = 1, 2, 3: s = 6).
+test "for range: both ends are variables that the body writes" {
+  var lo: U32 = 1
+  var hi: U32 = 4
+  var s: U32 = 0
+  for j in lo ..< hi {
+    lo = 3
+    hi = 2
+    s = s + j
+  }
+  assert s == 6
+}

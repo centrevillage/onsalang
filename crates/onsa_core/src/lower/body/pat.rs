@@ -254,12 +254,10 @@ pub(crate) fn lower_match_with(
     body: &mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
 ) -> R<Expr> {
     let span = cx.expr(e).span;
-    let mut stmts = Vec::new();
-    let place = materialize(cx, s, &mut stmts, "__match", &lw.m.tys);
     let want = ty != Types::UNIT;
     // Fast path: every arm is a constructor (or a final catch-all) with
     // irrefutable sub-patterns and no guard -> `Switch`.
-    let simple = matches!(lw.m.tys.kind(place.ty), TyKind::Enum(_))
+    let simple = matches!(lw.m.tys.kind(s.ty), TyKind::Enum(_))
         && arms.iter().all(|a| a.guard.is_none())
         && arms.iter().enumerate().all(|(i, a)| match &cx.ast.pat(a.pat).kind {
             PatKind::Path(_) => true,
@@ -267,6 +265,16 @@ pub(crate) fn lower_match_with(
             PatKind::Wild | PatKind::Bind(_) => i == arms.len() - 1,
             _ => false,
         });
+    // An aggregate of the general path, or a `move`, is kept a place: an
+    // arm may write it before a later one reads it (`materialize_kept`).
+    let moved = |x: &ExprId| matches!(cx.expr(*x).kind, AK::Move(_));
+    let kept = matches!(&cx.expr(e).kind, AK::Match { scrutinee, .. } if moved(scrutinee))
+        || (!simple && lw.m.tys.is_aggregate(s.ty));
+    let mut stmts = Vec::new();
+    let place = match kept {
+        true => materialize_kept(cx, s, &mut stmts, "__match", &lw.m.tys),
+        false => materialize(cx, s, &mut stmts, "__match", &lw.m.tys),
+    };
     if simple {
         let mut sw_arms = Vec::new();
         let mut default = None;

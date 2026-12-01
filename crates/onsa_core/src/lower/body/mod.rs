@@ -16,8 +16,8 @@ use onsa_syntax::ast::{
 };
 
 use super::build::{
-    after, balanced, bool_lit, field, field_by_name, float_text, index, lit, local_expr, materialize, payload, stmt,
-    tag_of, u32_lit,
+    after, balanced, bool_lit, field, field_by_name, float_text, index, lit, local_expr, materialize, materialize_kept,
+    payload, stmt, tag_of, u32_lit,
 };
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
 use crate::effects::{pure, repeatable};
@@ -389,7 +389,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             out.push(stmt(cx.expr(*target).span, StmtKind::Assign(place, v)));
             Ok(())
         }
-        AS::For { pat, iter, body, .. } => lower_for(lw, cx, *pat, *iter, *body, span, out),
+        AS::For { pat, moved, iter, body } => lower_for(lw, cx, *pat, (*iter, moved.is_some()), *body, span, out),
         AS::While { cond, body } => {
             let c = lower_expr(lw, cx, *cond)?;
             let b = lower_block_expr(lw, cx, *body)?;
@@ -533,7 +533,7 @@ fn lower_for(
     lw: &mut Lowerer,
     cx: &mut FnCx,
     pat: PatId,
-    iter: ExprId,
+    (iter, moved): (ExprId, bool),
     body: ExprId,
     span: Span,
     out: &mut Vec<Stmt>,
@@ -552,13 +552,18 @@ fn lower_for(
         out.push(stmt(span, StmtKind::ForRange { local: var, lo, hi, body: drop_value(b), inclusive }));
         return Ok(());
     }
-    // Sequence: index loop over a place (or a temporary holding the value).
+    // Sequence: index loop over a place named once (or a temporary holding
+    // the value); of a `move`, the place kept ([`materialize_kept`]).
     let seq = lower_expr(lw, cx, iter)?;
-    let seq = materialize(cx, seq, out, "__seq", &lw.m.tys);
+    let seq = match moved {
+        true => materialize_kept(cx, seq, out, "__seq", &lw.m.tys),
+        false => materialize(cx, seq, out, "__seq", &lw.m.tys),
+    };
     let len = match *lw.m.tys.kind(seq.ty) {
-        // No iteration reads an element of an empty array: its place is
-        // evaluated here, once, for the checks of its indexes, if it may
-        // panic (§3.5, §9.2, R-533; every source once is V-24's, W8-03 U7b).
+        // No iteration reads an element of an empty array: a place kept, or
+        // one at a literal index, is evaluated here, once, for the checks of
+        // its indexes, if it may panic (§3.5, §9.2, R-533). A name checked
+        // them already.
         TyKind::Array(_, 0) => {
             if !pure(&seq, &lw.m.tys) {
                 out.push(stmt(span, StmtKind::Expr(seq.clone())));

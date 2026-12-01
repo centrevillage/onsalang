@@ -323,6 +323,170 @@ class OracleView(unittest.TestCase):  # W8-03 C4b3t: a read through a view (a sl
             self.assertIn(f"// evalorder: {pos} picked {len(cases)}", text)
 
 
+class OnceForms(unittest.TestCase):
+    """W8-03 U7b1t: the place that is evaluated once (the source of a `for`, the scrutinee of a `match`, a destructuring `let`, `?`), by forms whose values are worked out by hand from §3.5, §5.4 and §7."""
+
+    I = ("pl", "i", [])  # noqa: E741
+    N = ("pl", "n", [])
+
+    def run_(self, *stmts):
+        r = eo.Run(True)
+        try:
+            r.run(list(stmts))
+        except eo.Exit:
+            pass
+        return r.st
+
+    def asg(self, pl, v):
+        return ("asg", pl, v)
+
+    def mtch(self, scrut, arms):
+        return ("mtch", scrut, arms)
+
+    def test_guard_that_writes_the_index_does_not_change_what_the_arms_test(self):  # `match xs[i] { _ if next(inout i) > 99 => n = 100, 10 => n = 200, m => n = m }`, xs = [10, 20, 30, 40], i = 0
+        scrut = ("rd", XS(("v", "i")))
+        guard = ("gt", ("nextp", self.I), 99)
+        st = self.run_(("var", "i", 0), ("var", "n", 0), self.mtch(scrut, [(("any",), guard, [self.asg(self.N, ("n", 100))]), (("lit", 10), None, [self.asg(self.N, ("n", 200))]), (("bind", "m"), None, [self.asg(self.N, ("v", "m"))])]))
+        self.assertEqual((st["n"], st["i"]), (200, 1))  # the 10 of `xs[0]` is the scrutinee for the second arm (a reading again would be 20: `m`)
+        st = self.run_(("var", "i", 0), ("var", "n", 0), self.mtch(scrut, [(("any",), guard, [self.asg(self.N, ("n", 100))]), (("lit", 20), None, [self.asg(self.N, ("n", 200))]), (("bind", "m"), None, [self.asg(self.N, ("v", "m"))])]))
+        self.assertEqual((st["n"], st["i"]), (10, 1))  # the arm `20` does not match 10; `m` is 10
+        st = self.run_(("var", "i", 0), ("var", "n", 0), self.mtch(scrut, [(("any",), ("gt", ("nextp", self.I), 0), [self.asg(self.N, ("n", 100))]), (("bind", "m"), None, [self.asg(self.N, ("v", "m"))])]))
+        self.assertEqual((st["n"], st["i"]), (100, 1))  # a guard that is true takes its arm
+
+    def test_copy_bindings_keep_their_value_when_the_body_writes_the_place(self):  # `match ps[i] { P { a: x, b: y } if .. => .., P { a: x, b: y } => { ps[0].a = 99; n = n + x + y } }`: ps[0] = (1, 2)
+        scrut = ("rdagg", ("pl", "ps", [("i", ("v", "i"), 1)]))
+        guard = ("gt", ("nextp", self.I), 99)
+        write = self.asg(("pl", "ps", [("i", ("n", 0), 2), ("f", "a")]), ("n", 99))
+        body = [write, self.asg(self.N, ("add", ("add", ("v", "n"), ("v", "x")), ("v", "y")))]
+        st = self.run_(("var", "i", 0), ("var", "n", 0), self.mtch(scrut, [(("pst", "x", "y"), guard, [self.asg(self.N, ("n", 1000))]), (("pst", "x", "y"), None, body)]))
+        self.assertEqual((st["n"], st["ps"][0], st["i"]), (3, {"a": 99, "b": 2}, 1))  # 1 + 2, not 99 + 2, and not ps[1] = (3, 4)
+
+    def test_destructuring_let_reads_the_place_once(self):  # `let (da, db) = tt[k % 3][next3(inout k)]`: tt[0][1] = (3, 4)
+        pl = ("pl", "tt", [("i", KMOD, 1), ("i", ("next3",), 2)])
+        st = self.run_(("decl", "tt"), ("dlet", pl, "tup"), ("dobs",))
+        self.assertEqual((st["t"], st["k"]), (304, 1))
+        late = self.asg(("pl", "tt", [("i", ("n", 0), 3), ("i", ("n", 1), 4)]), ("tup", [("n", 50), ("n", 60)]))
+        st = self.run_(("decl", "tt"), ("dlet", pl, "tup"), late, ("dobs",))
+        self.assertEqual((st["t"], st["tt"][0][1]), (304, [50, 60]))  # the names hold what the place held
+        ws = ("pl", "ws", [("i", KMOD, 1), ("f", "ps"), ("i", ("next3",), 2)])  # ws[0].ps[1] = P { a: 13, b: 14 }
+        st = self.run_(("dlet", ws, "st"), ("dobs",))
+        self.assertEqual((st["t"], st["k"]), (13 * 100 + 14, 1))
+
+    def test_try_reads_the_place_once(self):  # `rs[k % 3][next3(inout k)]?`: rs[0][1] = Ok(12), rs[1][1] = Err(22)
+        ok = ("tryp", ("pl", "rs", [("i", KMOD, 1), ("i", ("next3",), 2)]))
+        st = self.run_(("decl", "rs"), ("let", "u", ok), ("asg", ("pl", "t", []), ("v", "u")))
+        self.assertEqual((st["t"], st["k"]), (12, 1))
+        err = ("tryp", ("pl", "rs", [("i", ("n", 1), 1), ("i", ("next3",), 2)]))  # rs[1][1] with k = 0 -> next3 = 1: Err(22): the function is left after the indices were evaluated
+        st = self.run_(("decl", "rs"), ("let", "u", err), ("asg", ("pl", "t", []), ("v", "u")))
+        self.assertEqual((st["t"], st["k"]), (0, 1))
+
+    def test_panics_in_the_order_of_the_indices(self):
+        boom, nine = ("boom", 3, 7), ("nine",)
+        src = lambda first, second: ("each", ("pl", "h", [("i", first, 1), ("i", second, 2)]), [])  # noqa: E731
+        self.assertEqual(eo.expect(case(src(nine, boom))), ("panic", 1))  # the range of the first index is checked before the second is evaluated
+        self.assertEqual(eo.expect(case(src(("n", 1), boom))), ("panic", 7))
+        div = ("div", ("n", 7), ("v", "z"), 9)
+        self.assertEqual(eo.expect(case(("var", "z", 0), src(nine, div))), ("panic", 1))
+        self.assertEqual(eo.expect(case(("var", "z", 0), src(("n", 1), div))), ("panic", 9))
+        self.assertTrue(eo.is_panic(div) and eo.is_panic(("i", ("v", "big"), 1)) and not eo.is_panic(("div", ("n", 7), ("v", "w"), 9)))
+
+    def test_end_of_a_range_is_read_once(self):  # `var m = 3; for j in 0 ..< m { m = m + 1; n = n + 1 }`: three iterations
+        st = self.run_(("var", "m", 3), ("var", "n", 0), ("for", ("n", 0), ("v", "m"), [self.asg(("pl", "m", []), ("add", ("v", "m"), ("n", 1))), self.asg(self.N, ("add", ("v", "n"), ("n", 1)))]))
+        self.assertEqual((st["n"], st["m"]), (3, 6))
+
+    def test_model_of_the_windows(self):
+        src = ("pl", "h", [("i", KMOD, 1)])
+        wr = lambda pl: ("asg", pl, ("n", 1))  # noqa: E731
+        self.assertTrue(eo.legal(case(("each", src, [wr(("pl", "k", []))]))))  # the body writes the variable that the index reads
+        self.assertFalse(eo.legal(case(("each", src, [wr(("pl", "h", [("i", ("n", 0), 2), ("i", ("n", 0), 3)]))]))))  # E0715
+        scrut = ("rd", ("pl", "xs", [("i", KMOD, 1)]))
+        guard = lambda pl: ("gt", ("nextp", pl), 99)  # noqa: E731
+        self.assertTrue(eo.legal(case(("mtch", scrut, [(("any",), guard(("pl", "k", [])), [])]))))  # a guard that writes the variable of the index
+        self.assertFalse(eo.legal(case(("mtch", scrut, [(("any",), guard(("pl", "xs", [("i", ("n", 0), 2)])), [])]))))  # a guard that writes the place (E0715)
+        self.assertTrue(eo.legal(case(("mtch", scrut, [(("any",), None, [wr(("pl", "xs", [("i", ("n", 0), 2)]))])]))))  # the body of an arm may write it (§7)
+
+    def test_text_of_a_match_is_what_fmt_writes(self):  # one statement stays on the line of its arm, more are in a block, the last arm has its comma
+        arms = [(("any",), ("gt", ("nextp", self.I), 99), [self.asg(self.N, ("n", 100))]), (("lit", 20), None, [self.asg(self.N, ("n", 200))]),
+                (("bind", "m"), None, [self.asg(("pl", "xs", [("i", ("n", 0), 1)]), ("n", 5)), self.asg(self.N, ("add", ("v", "n"), ("v", "m")))])]
+        text = eo.ps(self.mtch(("rd", XS(("v", "i"))), arms), 2)
+        self.assertEqual(eo.strip(text), "  match xs[i] {\n    _ if next(inout i) > 99 => { n = 100 },\n    20 => { n = 200 },\n    m => {\n      xs[0] = 5\n      n = n + m\n    },\n  }\n")
+        self.assertEqual(eo.strip(eo.ps(("dlet", ("pl", "ws", [("i", ("n", 0), 1), ("f", "ps"), ("i", ("n", 1), 2)]), "st"), 2)), "  let P { a: da, b: db } = ws[0].ps[1]\n")
+
+
+class FailedAndPicked(unittest.TestCase):
+    """`sweep --failed` and `pick --failed` (X-31 F10): the cases that failed, and the ones that are picked from them."""
+
+    OUTPUT = [
+        "FAIL tests/spec/semantics/eval_order_gen_srcfor_1.onsa",
+        "      {'kind': 'test-failed', 'text': 'test eval_order_gen_srcfor_1 \"srcfor 1.22\" failed: assert c() == 5\\n    left: 6\\n    right: 5'}",
+        "      {'kind': 'failed', 'text': 'test eval_order_gen_srcfor_1 \"srcfor 1.3\" is marked PANIC at line 5 @12, but it panicked at x.onsa:5:19: boom'}",
+        "      {'kind': 'test-failed', 'text': 'test eval_order_gen_srcfor_1 \"srcfor 1.22\" failed: assert d() == 7'}",
+        "FAIL tests/host/eval_order_gen_srcmatch_w_2.onsa (3 of 9 host sequence(s) passed)",
+        "      {'kind': 'host-failed', 'text': 'host \"c: srcmatch_w 2.4\" (line 102, target host, fn eval_order_gen_srcmatch_w_2.c4):\\n  step 1 (fn, line 107): result: expected 1, got 2'}",
+        "FAIL tests/spec/semantics/eval_order_gen_srclet_3.onsa",
+        "      {'kind': 'failed', 'text': 'the check diagnostics differ from the markers\\n  expected: (none)\\n  actual:   E0309@tests/spec/semantics/eval_order_gen_srclet_3.onsa:594:7'}",
+        "ok   tests/spec/semantics/eval_order_gen_srctry_1.onsa",
+    ]
+
+    def test_the_failed_cases_are_read_from_the_output_of_the_runner(self):
+        got = eo.failures(self.OUTPUT)
+        self.assertEqual(got["failed"], [{"pos": "srcfor", "seed": 1, "i": 22, "run": "interp"}, {"pos": "srcfor", "seed": 1, "i": 3, "run": "interp"},
+                                         {"pos": "srcmatch_w", "seed": 2, "i": 4, "run": "c"}])  # a case once, in the order of the output; the host sequence is of C
+        self.assertEqual([(r["pos"], r["seed"], r["file"]) for r in got["rejected"]], [("srclet", 3, "eval_order_gen_srclet_3.onsa")])  # a problem that names no case is of its file
+
+    def fake(self, style, *nodes):
+        return {"style": style, "stmts": list(nodes)}
+
+    def test_the_picked_cases_are_the_smallest_of_each_form_in_turn(self):
+        cases = [(1, 0, self.fake("val", ("boom", 1, 1))), (1, 1, self.fake("val", ("tick", 1))), (1, 2, self.fake("val", ("boom", 1, 2), ("n", 1))), (1, 3, self.fake("val", ("tick", 1), ("boom", 2, 3))),
+                 (2, 0, self.fake("panic", ("boom", 1, 4))), (2, 1, self.fake("val", ("boom", 1, 5), ("v", "k"), ("n", 2)))]
+        self.assertEqual({eo.signature(c) for _, _, c in cases}, {"val:boom", "val:tick", "val:boom,tick", "panic:boom"})
+        self.assertEqual(eo.select(cases, 1, 10), [(1, 0), (1, 1), (2, 0), (1, 3)])  # the forms by their smallest case (size 1, 1, 1, 2), one case of each
+        self.assertEqual(eo.select(cases, 2, 10), [(1, 0), (1, 1), (2, 0), (1, 3), (1, 2)])  # then the next smallest of each form (`val:boom` has a second, of size 2), the largest not (per = 2)
+        self.assertEqual(eo.select(cases, 3, 10), [(1, 0), (1, 1), (2, 0), (1, 3), (1, 2), (2, 1)])
+        self.assertEqual(eo.select(cases, 2, 3), [(1, 0), (1, 1), (2, 0)])  # the cap of the position stops the rounds
+        self.assertEqual(eo.select([], 2, 3), [])
+
+    def test_the_families_of_the_forms_take_turns(self):  # the signature of a case of `ONCE` is its tag and whether it panics; the part before `/` is the family
+        tagged = lambda tag, *nodes: {"style": "val", "tag": tag, "stmts": list(nodes)}  # noqa: E731
+        cases = [(1, 0, tagged("h2/k", ("n", 1), ("n", 2), ("n", 3))), (1, 1, tagged("h2/loc", ("n", 1), ("n", 2))), (1, 2, tagged("g1/k", ("n", 1), ("n", 2), ("n", 3), ("n", 4))),
+                 (1, 3, tagged("g1/k", ("n", 1), ("n", 2), ("n", 3), ("n", 4), ("n", 5))), (1, 4, tagged("h2/k", ("boom", 1, 1)))]
+        self.assertEqual([eo.signature(c) for _, _, c in cases], ["h2/k", "h2/loc", "g1/k", "g1/k", "h2/k/panic"])
+        # the sizes: 3, 2, 4, 5, 1. The groups of `h2` by their smallest: h2/k/panic (1), h2/loc (2), h2/k (3); `g1/k` (4) is of its own family: the first of each family are h2/k/panic and g1/k.
+        self.assertEqual(eo.select(cases, 1, 10), [(1, 4), (1, 2), (1, 1), (1, 0)])
+        self.assertEqual(eo.select(cases, 2, 10), [(1, 4), (1, 2), (1, 1), (1, 0), (1, 3)])
+
+    def test_pick_failed_prints_the_items_of_picked(self):
+        import json
+        import tempfile
+
+        failed = [{"pos": "srcfor", "seed": 1, "i": i, "run": run} for i in (2, 5, 9, 11, 14) for run in ("interp", "c") if (i, run) != (14, "c")] + [{"pos": "srctry", "seed": 3, "i": 0, "run": "interp"}]
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "failed.json"
+            f.write_text(json.dumps({"failed": failed, "rejected": []}))
+            code, lines = quiet_out(eo.main, ["pick", "--failed", str(f), "--per", "1", "--cap", "3", "--cap-c", "2"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(lines), 2)
+        for line, pos in zip(lines, ("srcfor", "srctry")):
+            self.assertTrue(line.strip().startswith(f'"{pos}": ('), line)
+        entry = eval("(" + lines[0].split(":", 1)[1].split(",  #")[0] + ")")  # the item is Python: ([(seed, number)..], [..])
+        interp, hosts = entry
+        self.assertTrue(len(interp) <= 3 and len(hosts) <= 2 and set(interp) <= {(1, i) for i in (2, 5, 9, 11, 14)} and set(hosts) <= {(1, i) for i in (2, 5, 9, 11)})
+        self.assertEqual(interp, sorted(interp))
+        self.assertEqual(eo.picked_entry("srctry", failed, 1, 3, 2), ([(3, 0)], []))
+        self.assertEqual(quiet_out(eo.main, ["pick"])[0], 2)  # neither positions nor --failed
+
+    def test_new_positions_are_in_the_sweeps_and_not_placed_by_default(self):
+        for pos in eo.ONCE:
+            self.assertIn(pos, eo.POSITIONS)
+            self.assertIn(pos + "_w", eo.ALL_POSITIONS)
+            self.assertIn(pos + "_v", eo.ALL_POSITIONS)
+            self.assertNotIn(pos, eo.PLACED)  # the cases of the positions are the picked ones
+            self.assertTrue(all(eo.legal(eo.make_case(pos, 2, i)) for i in range(28)), pos)
+        for pos in eo.PICKED:
+            self.assertTrue(pos in eo.ALL_POSITIONS)
+
+
 class Model(unittest.TestCase):
     def test_windows_of_the_new_forms(self):
         deep = lambda i: ("pl", "r", [("f", "ws"), ("i", i, 1), ("f", "m")])  # noqa: E731
@@ -332,7 +496,7 @@ class Model(unittest.TestCase):
         k = ("v", "k")
         self.assertFalse(eo.legal(case(("let", "u", ("apl", "first", ("slit", ("next",), ("n", 1)), k)))))  # `k` is held while the literal writes it
         src, body = ("pl", "g", [("i", ("mod", k, 3), 1)]), ("asg", ("pl", "k", []), ("n", 1))
-        self.assertFalse(eo.legal(case(("each", src, [body]))))  # the body writes what the index of the source reads
+        self.assertTrue(eo.legal(case(("each", src, [body]))))  # the body writes what the index of the source reads: the index is read once (R-435), it is not a part of the place
         self.assertFalse(eo.legal(case(("each", src, [("asg", ("pl", "g", [("i", ("n", 0), 2), ("i", ("n", 0), 3)]), ("n", 1))]))))  # E0715
         self.assertTrue(eo.legal(case(("each", src, [("asg", ("pl", "t", []), ("n", 1))]))))
 
@@ -377,7 +541,7 @@ class Files(unittest.TestCase):
         self.assertEqual(sorted(pos for pos in placed if eo.PLACED[pos][2]), ["args_w", "cond_w", "logic_w", "nest", "nest_w"])
         files = {p.name for p in eo.place_files()}
         self.assertIn("eval_order_gen_nest_w.onsa", files)
-        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5 + 2)  # the 19 of before, the five of C4t and the two of C4b3t (`PICKED`)
+        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5 + 2 + 4)  # the 19 of before, the five of C4t, the two of C4b3t (`PICKED`) and the four of U7b1t
 
     def test_pick_ranks_the_seeds(self):  # `pick` lists a position's seeds by the pairs whose order matters
         code, lines = quiet_out(eo.main, ["pick", "nest", "nest_w", "--seeds", "1:4", "--count", "5", "--top", "2"])

@@ -5,7 +5,7 @@ use onsa_diag::Span;
 
 use super::body::FnCx;
 use super::{Lowerer, R, internal};
-use crate::effects::repeatable;
+use crate::effects::{bare, pure, steady};
 use crate::ir::*;
 
 pub(super) fn local_expr(cx: &FnCx, l: LocalId, span: Span) -> Expr {
@@ -93,39 +93,66 @@ pub(super) fn index_as(base: Expr, idx: Expr, bounds: Bounds, tys: &Types) -> R<
 }
 
 /// Statements that evaluate `e` once, for an expression used more than once
-/// (§3.5): a place stays one, not copied, with each of its indices that is
-/// not [`repeatable`] bound to a temporary first (the base before its index,
-/// R-433); another expression is bound to a temporary. (`tys`: the types of
-/// the module, last as in [`index`].)
-pub(super) fn materialize(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>, name: &str, tys: &Types) -> Expr {
-    let place = unrepeated(&mut e, tys, &mut |i| {
-        let x = Expr::new(i.ty, i.span, std::mem::replace(&mut i.kind, ExprKind::Lit(Lit::Unit)));
-        *i = materialize(cx, x, stmts, "__index", tys);
-    });
-    if place {
+/// (§3.5): one that needs no name ([`bare`]) stays as it is; a place is
+/// named once, its indices and checks evaluated there in order (R-435,
+/// S-1274), of an aggregate by an alias (so not copied, as `__planar` in
+/// `call::coerce`), else (a scalar, a view) by a `let` of its value, as the
+/// normal form names one (`order::take`); another expression is bound to a
+/// temporary. No write between changes what an alias names (E0715). (`tys`:
+/// the types of the module, last as in [`index`].)
+pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &str, tys: &Types) -> Expr {
+    if bare(&e) {
         return e;
     }
     let span = e.span;
-    let t = cx.temp(name, e.ty);
-    stmts.push(stmt(span, StmtKind::Let(t, e)));
+    let t = match e.as_place() {
+        Some(p) if tys.is_aggregate(e.ty) => {
+            let r = cx.alias(name, e.ty, false);
+            stmts.push(stmt(span, StmtKind::Alias(r, p)));
+            r
+        }
+        _ => {
+            let t = cx.temp(name, e.ty);
+            stmts.push(stmt(span, StmtKind::Let(t, e)));
+            t
+        }
+    };
     local_expr(cx, t, span)
 }
 
-/// Whether `e` is a place ([`Expr::as_place`]); of one, each index that is
-/// not [`repeatable`] given to `f`, the base before its index (R-433).
-fn unrepeated(e: &mut Expr, tys: &Types, f: &mut dyn FnMut(&mut Expr)) -> bool {
-    match &mut e.kind {
-        ExprKind::Local(_) => true,
-        ExprKind::Field { base, .. } => unrepeated(base, tys, f),
-        ExprKind::Index { base, index, .. } => {
-            let place = unrepeated(base, tys, f);
-            if place && !repeatable(index, tys) {
-                f(index);
-            }
-            place
-        }
-        _ => false,
+/// [`materialize`] where a name of a place could be read after a write of
+/// it, which V-21 refuses (a copy of an aggregate is the cost of a `let`):
+/// the scrutinee of an aggregate of the general `match` (an arm writes it,
+/// a later arm reads it), of a `match~` (every arm runs), a `move` (W8-04,
+/// R-548). A place stays one: each index that is not [`steady`] is bound to
+/// a `__index` first, from the base (R-435), and before one that is not
+/// [`pure`], the place before it is a statement when it may panic, so that
+/// its checks come first (S-1274).
+pub(super) fn materialize_kept(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>, name: &str, tys: &Types) -> Expr {
+    if e.as_place().is_none() {
+        return materialize(cx, e, stmts, name, tys);
     }
+    bind_indices(cx, &mut e, stmts, tys);
+    e
+}
+
+/// Of the place `e`, each index that is not [`steady`] bound to a `__index`,
+/// the base first, as [`materialize_kept`] says.
+fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, tys: &Types) {
+    let (ExprKind::Field { base, .. } | ExprKind::Index { base, .. }) = &mut e.kind else { return };
+    bind_indices(cx, base, stmts, tys);
+    let ExprKind::Index { base, index, .. } = &mut e.kind else { return };
+    if steady(index) {
+        return;
+    }
+    if !pure(index, tys) && !pure(base, tys) {
+        stmts.push(stmt(base.span, StmtKind::Expr((**base).clone())));
+    }
+    let (ty, span) = (index.ty, index.span);
+    let x = std::mem::replace(&mut **index, Expr::new(ty, span, ExprKind::Lit(Lit::Unit)));
+    let t = cx.temp("__index", ty);
+    stmts.push(stmt(span, StmtKind::Let(t, x)));
+    **index = local_expr(cx, t, span);
 }
 
 /// `value` after the statements `stmts` (of [`materialize`]), a block when

@@ -524,13 +524,15 @@ fn a_struct_literal_and_an_inout_argument_of_the_write_position() {
 }
 
 /// R-533: the statement of the iterable of a `for` over a row of length 0
-/// that the stage proves in range is dropped; one of an index not proved stays.
+/// that the stage proves in range is dropped; one of an index not proved
+/// stays (of a `move`, a place kept); a name checks it (W8-03 U7b1).
 #[test]
 fn the_statement_of_an_iterable_proved_in_range_is_dropped() {
     let src = "pub fn g(gs: [[U32; 0]; 2], i: U32) -> U32 {\n  var s: U32 = 0\n  for x in gs[1] {\n    s = s + x\n  }\n  \
-               for x in gs[i] {\n    s = s + x\n  }\n  s\n}\n";
+               for x in gs[i] {\n    s = s + x\n  }\n  for x in move gs[i] {\n    s = s + x\n  }\n  s\n}\n";
     let d = crate::dump::dump_item(&crate::tests::core(src), "t.g");
-    assert!(!d.contains("gs[known") && d.contains("\n  gs[i]\n"), "{d}");
+    let (named, kept) = ("\n  alias __seq: [U32; 0] = gs[i]\n", "\n  let __index: U32 = i\n  gs[__index]\n");
+    assert!(!d.contains("gs[known") && d.contains(named) && d.contains(kept), "{d}");
 }
 
 /// The index of a replica of a `par~` from 2 is `i -% 2` in a loop of `i`

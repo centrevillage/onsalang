@@ -138,6 +138,27 @@ pub fn repeatable(e: &Expr, tys: &Types) -> bool {
     every(e, tys, |o| matches!(o, Own::Pure | Own::Panics))
 }
 
+/// Whether the index `i` is one the lowering never binds to a temporary: a
+/// literal or a constant, which gives the same value read again.
+pub fn steady(i: &Expr) -> bool {
+    matches!(i.kind, ExprKind::Lit(_) | ExprKind::Const(_))
+}
+
+/// Whether `e` needs no name to be read more than once (§3.5, the lowering's
+/// `materialize`, W8-03): a local, or of one a field or an element at a
+/// [`steady`] index. Read again, it is the same place, of the same value or
+/// the same panic, but for a write of its local between, which the
+/// positions that read it again do not allow (E0715). A literal or a
+/// constant is a value, which a view cannot read (`span(K.0)`).
+pub fn bare(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Local(_) => true,
+        ExprKind::Field { base, .. } => bare(base),
+        ExprKind::Index { base, index, .. } => steady(index) && bare(base),
+        _ => false,
+    }
+}
+
 /// Whether evaluating `e` gives its value and does nothing else: no node of
 /// it may panic, has an effect or writes.
 pub fn pure(e: &Expr, tys: &Types) -> bool {

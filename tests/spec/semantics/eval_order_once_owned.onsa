@@ -1,0 +1,79 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.4", "§7"]
+//
+// # W8-03 U7b1t (R-548): an owned iteration (`for x in move xs`) and an owned match (`match move xs`) over a Dup place. §5.4: "Dup の値の所有の反復（`for s in move bs`。複製を反復する）" and
+// # §5.2: "Dup の値の `move` は複製で読む": the value is a copy that is made where the `move` stands, so a write of the place in the body or in a guard does not show in the elements that
+// # are iterated or in the binding of a later arm (§7: a guard that is false goes on to the next arm with the same value). These are cases of what W8-04 makes of the owned forms; until then
+// # a build reads the place again and shows the write. The values are worked out by hand from §5.2 and §5.4, never from an output; the derivation is beside each.
+
+fn setz(inout xs: [U32; 2]) -> Bool {
+  xs[0] = 77
+  false
+}
+
+fn setg(inout g: [[U32; 2]; 2]) -> Bool {
+  g[0][0] = 77
+  false
+}
+
+// # The copy of `xs` is [1, 2]: s = 1 + 2 = 3 (the write of `xs[1]` is to the place, 51 would be the reading of it).
+test "owned for: the body writes the place that was moved" {
+  var xs: [U32; 2] = [1, 2]
+  var s: U32 = 0
+  for x in move xs {
+    xs[1] = 50
+    s = s + x
+  }
+  assert s == 3
+  assert xs[1] == 50
+}
+
+// # The element `g[i]` is the copy [1, 2] (i = 0): s = 3, whatever `g[0][1]` and `i` are in the body.
+test "owned for: the place has an index, the body writes its element" {
+  var g: [[U32; 2]; 2] = [[1, 2], [30, 40]]
+  var i: U32 = 0
+  var s: U32 = 0
+  for x in move g[i] {
+    g[i][1] = 50
+    s = s + x
+  }
+  assert s == 3
+}
+
+test "owned for: the place has an index, the body writes the index" {
+  var g: [[U32; 2]; 2] = [[1, 2], [30, 40]]
+  var i: U32 = 0
+  var s: U32 = 0
+  for x in move g[i] {
+    i = 1
+    s = s + x
+  }
+  assert s == 3
+  assert i == 1
+}
+
+// # The scrutinee is the copy [7, 9]; the guard of the first arm writes `xs[0]` and is false; the second arm binds the copy, `v[0]` = 7 (the write gives 77).
+test "owned match: a guard writes the place that was moved" {
+  var xs: [U32; 2] = [7, 9]
+  var r: U32 = 0
+  match move xs {
+    _ if setz(inout xs) => { r = 100 },
+    v => { r = v[0] },
+  }
+  assert r == 7
+  assert xs[0] == 77
+}
+
+test "owned match: the place has an index, a guard writes the place" {
+  var g: [[U32; 2]; 2] = [[7, 9], [1, 2]]
+  var i: U32 = 0
+  var r: U32 = 0
+  match move g[i] {
+    _ if setg(inout g) => { r = 100 },
+    v => { r = v[0] },
+  }
+  assert r == 7
+  assert g[0][0] == 77
+}

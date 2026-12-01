@@ -11,6 +11,7 @@ mod bounds_tests;
 mod chains_tests;
 mod depth_tests;
 mod effects_tests;
+mod materialize_tests;
 mod normal_form_tests;
 mod order_source_tests;
 mod order_tests;
