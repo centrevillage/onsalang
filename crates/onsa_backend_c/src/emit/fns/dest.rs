@@ -98,7 +98,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             ExprKind::IfExpr { cond, then, else_ } => {
-                let cs = self.expr(cond)?;
+                let cs = self.condition(cond)?.0;
                 self.open(&format!("{} {{", if_(&cs)));
                 self.block_into(then, Some(d))?;
                 self.indent -= 1;

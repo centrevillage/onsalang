@@ -102,14 +102,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let vs = self.operands(&refs)?;
                 Ok(format!("onsa_rem_euclid_{}({}, {}, {loc})", int_tag(*k), vs[0], vs[1]))
             }
-            Prim::IsNan(_) => {
-                let vs = self.operands(&refs)?;
-                Ok(format!("((bool)isnan({}))", vs[0]))
-            }
-            Prim::IsFinite(_) => {
-                let vs = self.operands(&refs)?;
-                Ok(format!("((bool)isfinite({}))", vs[0]))
-            }
+            Prim::IsNan(_) | Prim::IsFinite(_) => Err(internal("a primitive of `bare` past it")),
             Prim::Len => match self.kind(args[0].expr.ty) {
                 TyKind::Span(_) => Ok(format!("{}.len", self.expr(&args[0].expr)?)),
                 // Of an array, its length: the argument is not evaluated, so it may do nothing.

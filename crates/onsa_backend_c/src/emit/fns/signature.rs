@@ -1,6 +1,6 @@
 //! The signature of a function and its body put together, with the result built in `out` (NRVO, §12.7).
 
-use super::text::{c_param_name, names_result};
+use super::text::names_result;
 use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
@@ -14,10 +14,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         };
         // Signature.
         let name = self.cx.fn_name(self.f).to_string();
+        // Each parameter's declaration and name.
         let mut params = Vec::new();
         if def.sret {
             let rt = self.cx.names.name(def.ret);
-            params.push(format!("{rt}* out"));
+            params.push((format!("{rt}* out"), "out".to_string()));
             self.used_names.insert("out".into());
         }
         // The declarations the body reads (an assignment to a place is not a read of it).
@@ -29,31 +30,31 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             if matches!(self.kind(p.ty), TyKind::Buf(_)) {
                 return Err(unsupported(def.span, Feature::Buf, &[]));
             }
-            let (decl, lvalue) =
-                match (p.mode, self.cx.m.tys.is_aggregate(p.ty), matches!(self.kind(p.ty), TyKind::Span(_))) {
-                    (Mode::Inout, _, false) => (format!("{tn}* {cname}"), format!("(*{cname})")),
-                    (Mode::Borrow, true, false) => (format!("const {tn}* {cname}"), format!("(*{cname})")),
-                    _ => (format!("{tn} {cname}"), cname.clone()),
-                };
-            params.push(decl);
+            let ptr = by_ptr(&self.cx.m.tys, p.mode, p.ty);
+            let decl = match (ptr, p.mode) {
+                (true, Mode::Inout) => format!("{tn}* {cname}"),
+                (true, _) => format!("const {tn}* {cname}"),
+                (false, _) => format!("{tn} {cname}"),
+            };
             if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
                 let _ = writeln!(pre, "  {void}");
             }
-            self.locals.insert(p.local, LocalC { lvalue });
+            params.push((decl, cname.clone()));
+            self.locals.insert(p.local, LocalC { name: cname, ptr });
         }
         let ret = if def.sret || def.ret == Types::UNIT { "void".to_string() } else { self.cx.names.name(def.ret) };
-        let plist = if params.is_empty() { "void".to_string() } else { params.join(", ") };
+        let decls: Vec<&str> = params.iter().map(|p| p.0.as_str()).collect();
+        let plist = if params.is_empty() { "void".to_string() } else { decls.join(", ") };
         // `@fp(relaxed)` (spec §15.5, §13.4, S-54, S-287): the function is relaxed
         // by the runtime's marks, the attribute of GCC on the declaration and the
         // pragma of Clang that opens the body.
         let relaxed = if def.fp_relaxed { "ONSA_FP_RELAXED_FN " } else { "" };
         let proto = format!("{relaxed}ONSA_INLINE {ret} {name}({plist})");
-        let arg_names: Vec<String> = params.iter().map(|p| c_param_name(p).to_string()).collect();
         self.guarded = self.cx.guarded_names.get(&self.f).map(|twin| {
             format!(
                 "static ONSA_NOINLINE ONSA_UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
                 if ret == "void" { "" } else { "return " },
-                arg_names.join(", ")
+                params.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ")
             )
         });
         if def.fp_relaxed {
@@ -68,7 +69,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             && body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if x == l))
         {
             self.nrvo = Some(*l);
-            self.locals.insert(*l, LocalC { lvalue: "(*out)".into() });
+            self.locals.insert(*l, LocalC { name: "out".into(), ptr: true });
         }
 
         self.out.push_str(&pre);
@@ -83,7 +84,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             let name = self.fresh_local(l);
             let tn = self.cx.names.name(ty);
             self.line(&format!("{tn} {name};"));
-            self.locals.insert(l, LocalC { lvalue: name });
+            self.locals.insert(l, LocalC { name, ptr: false });
         }
         let first_stmt = self.out.len();
         for s in &body.stmts {

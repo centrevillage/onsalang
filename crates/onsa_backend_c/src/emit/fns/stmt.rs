@@ -1,6 +1,6 @@
 //! The statements, and the expressions evaluated for their effects.
 
-use super::text::{if_, while_};
+use super::text::{if_, while_, whole};
 use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
@@ -15,12 +15,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 }
                 let ty = self.local_ty(*l);
                 if self.def.hoisted.contains(l) {
-                    let name = self.locals[l].lvalue.clone();
+                    let name = self.local(*l)?.lvalue();
                     self.assign_into(&name, ty, e)?;
                     return Ok(());
                 }
                 let name = self.fresh_local(*l);
-                self.locals.insert(*l, LocalC { lvalue: name.clone() });
+                self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
                 self.declare(&name, ty, e)?;
                 if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
                     self.line(&void);
@@ -28,15 +28,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             StmtKind::Assign(p, e) => {
-                let ty = self.place_ty(p)?;
-                let target = self.place(p)?;
+                let (ty, target) = self.place(p)?;
                 self.assign_to((&target, ty, Some(p)), e)
             }
             // `T* r = &g.a[…];` (`const` of an alias not written through, which
             // may name a borrowed parameter's place), and a use of it is `(*r)`,
             // as of an `inout` or a borrowed parameter.
             StmtKind::Alias(l, p) => {
-                let target = self.place(p)?;
+                let (_, target) = self.place(p)?;
                 let qualifier = match self.def.locals[l.0 as usize].kind {
                     onsa_core::LocalKind::Alias { write: true } => "",
                     onsa_core::LocalKind::Alias { write: false } => "const ",
@@ -48,12 +47,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
                     self.line(&void);
                 }
-                self.locals.insert(*l, LocalC { lvalue: format!("(*{name})") });
+                self.locals.insert(*l, LocalC { name, ptr: true });
                 Ok(())
             }
             StmtKind::Expr(e) => self.expr_stmt(e),
             StmtKind::If(c, a, b) => {
-                let cs = self.expr(c)?;
+                let cs = self.condition(c)?.0;
                 self.open(&format!("{} {{", if_(&cs)));
                 self.block_into(a, None)?;
                 if b.stmts.is_empty() && b.value.is_none() {
@@ -73,15 +72,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let mark = self.out.len();
                 let saved_indent = self.indent;
                 self.indent += 1;
-                let cs = self.expr(c)?;
+                let cs = self.condition(c)?;
                 let cond_stmts = self.out.split_off(mark);
                 self.indent = saved_indent;
                 if cond_stmts.is_empty() {
-                    self.open(&format!("{} {{", while_(&cs)));
+                    self.open(&format!("{} {{", while_(&cs.0)));
                 } else {
                     self.open("for (;;) {");
                     self.out.push_str(&cond_stmts);
-                    self.line(&format!("{} break;", if_(&format!("!({cs})"))));
+                    self.line(&format!("{} break;", if_(&format!("!({})", whole(cs)))));
                 }
                 self.block_into(b, None)?;
                 self.close("}");
@@ -93,7 +92,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let ty = self.local_ty(*local);
                 let tn = self.cx.names.name(ty);
                 let i = self.fresh_local(*local);
-                self.locals.insert(*local, LocalC { lvalue: i.clone() });
+                self.locals.insert(*local, LocalC { name: i.clone(), ptr: false });
                 let head = if *inclusive {
                     // `g` is 1 while `i` is below `hi`: compared before the
                     // step (where a `continue` goes), `i` stops at `hi`, the
@@ -201,7 +200,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Block(b) => self.block_into(b, None),
             ExprKind::IfExpr { cond, then, else_ } => {
-                let cs = self.expr(cond)?;
+                let cs = self.condition(cond)?.0;
                 self.open(&format!("{} {{", if_(&cs)));
                 self.block_into(then, None)?;
                 self.indent -= 1;
@@ -236,9 +235,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let callee = self.cx.m.fn_(f);
         let mut out = Vec::new();
         for (a, p) in args.iter().zip(&callee.params) {
-            let by_ptr = matches!(p.mode, Mode::Inout) && !matches!(self.kind(p.ty), TyKind::Span(_))
-                || (matches!(p.mode, Mode::Borrow) && self.cx.m.tys.is_aggregate(p.ty));
-            out.push(if !by_ptr {
+            out.push(if !by_ptr(&self.cx.m.tys, p.mode, p.ty) {
                 self.expr(&a.expr)?
             } else if a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal {
                 // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.

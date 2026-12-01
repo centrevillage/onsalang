@@ -14,11 +14,19 @@ use text::TEMP;
 
 // ------------------------------------------------------------ functions
 
-/// How a local is reached from C.
+/// How a local is reached from C: by its name, or through the pointer of
+/// that name (an `inout` or a borrowed parameter, an alias, `out`).
 #[derive(Debug, Clone)]
 struct LocalC {
-    /// A complete C lvalue (`x`, `(*s)`, `(*out)`).
-    lvalue: String,
+    name: String,
+    ptr: bool,
+}
+
+impl LocalC {
+    /// Its C lvalue (`x`, `(*s)`, `(*out)`).
+    fn lvalue(&self) -> String {
+        if self.ptr { format!("(*{})", self.name) } else { self.name.clone() }
+    }
 }
 
 pub(crate) struct FnEmitter<'a, 'm> {
@@ -139,6 +147,21 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     fn local_ty(&self, l: LocalId) -> CTy {
         self.def.locals[l.0 as usize].ty
+    }
+
+    fn local(&self, l: LocalId) -> R<&LocalC> {
+        self.locals.get(&l).ok_or_else(|| internal("unknown local"))
+    }
+}
+
+/// Whether a parameter of type `ty` taken as `mode` is passed by its
+/// address: an `inout` but a span, a borrowed aggregate. The signature, a
+/// call and the wrapper of `process` read it.
+pub(crate) fn by_ptr(tys: &Types, mode: Mode, ty: CTy) -> bool {
+    match mode {
+        Mode::Inout => !matches!(tys.kind(ty), TyKind::Span(_)),
+        Mode::Borrow => tys.is_aggregate(ty),
+        Mode::Move => false,
     }
 }
 

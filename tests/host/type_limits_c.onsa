@@ -1,0 +1,98 @@
+// onsa.toml
+// [package]
+// name = "type_limits_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "tlc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+//
+// # A comparison the types decide (`0 <= u` of an unsigned `u`, §3.4) whose constant a block hides until the
+// # normalization, and whose other operand may panic (R-541): its C has no warning (§13.4: gcc's `-Wtype-limits`),
+// # and its operands are still evaluated. By hand: each holds; `m = m + 1` overflows at the largest value of `x`,
+// # as `tick` does at `1 + x`.
+// [[test.host]]
+// name = "c: a compared constant behind a block, of an unsigned value"
+// target = "host"
+// fn = "type_limits_c.lo"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = true },
+//   { call = "fn", args = { x = 4294967295 }, status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: the largest U8 behind a block"
+// target = "host"
+// fn = "type_limits_c.hi"
+// steps = [
+//   { call = "fn", args = { x = 7 }, status = 0, result = true },
+//   { call = "fn", args = { x = 255 }, status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: the smallest I8 behind a block"
+// target = "host"
+// fn = "type_limits_c.sub"
+// steps = [
+//   { call = "fn", args = { x = -128 }, status = 0, result = true },
+//   { call = "fn", args = { x = 127 }, status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: a compared constant behind a block, of a call"
+// target = "host"
+// fn = "type_limits_c.call"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = true },
+//   { call = "fn", args = { x = 4294967295 }, status = 1 },
+// ]
+
+fn tick(inout log: U32, v: U32) -> U32 {
+  log = log + v
+  log
+}
+
+@export
+pub fn lo(x: U32) -> Bool {
+  var m: U32 = x
+  ({
+    m = m + 1
+    0
+  }) <= (x + 1)
+}
+
+@export
+pub fn hi(x: U8) -> Bool {
+  var m: U8 = x
+  (x - 0) <= ({
+    m = m + 1
+    255
+  })
+}
+
+@export
+pub fn sub(x: I8) -> Bool {
+  var m: I8 = x
+  (x * 1) >= ({
+    m = m + 1
+    -128
+  })
+}
+
+@export
+pub fn call(x: U32) -> Bool {
+  var log: U32 = 0
+  ({
+    log = log + 1
+    0
+  }) <= tick(inout log, x)
+}

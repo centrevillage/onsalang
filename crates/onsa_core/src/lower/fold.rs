@@ -51,6 +51,13 @@ pub fn fold_normal(m: &mut Module) {
     fold(m, true)
 }
 
+/// The result of `lhs op rhs` that the types or the identity of the
+/// operands decide, of the fold's judgment: the C backend writes one left
+/// unfolded (an operand does something, R-541) with no comparison.
+pub fn decided(m: &Module, op: CmpOp, lhs: &Expr, rhs: &Expr) -> Option<bool> {
+    Folder { consts: &m.consts, tys: &m.tys, normal: true }.decided(op, lhs, rhs)
+}
+
 fn fold(m: &mut Module, normal: bool) {
     let (consts, tys) = (&m.consts, &m.tys);
     let f = Folder { consts, tys, normal };

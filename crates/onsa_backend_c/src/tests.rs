@@ -857,3 +857,103 @@ fn a_form_in_a_tree_is_an_internal_error() {
         assert!(bug.message.contains("a form in a tree (V-09)"), "{}", bug.message);
     }
 }
+
+/// A condition of an `if` has no parentheses around the whole of it
+/// (R-142: `if ((a == b))` is clang's `-Wparentheses-equality`), and the
+/// same form as a value has them: a comparison, a `&&`, a `!`, `is_nan`,
+/// and a `Bool` read through the pointer of an `inout` parameter.
+#[test]
+fn a_condition_is_written_without_the_parentheses_of_its_value() {
+    let i32t = Types::int(IntKind::I32);
+    let f32t = Types::float(FloatKind::F32);
+    let b = || local(2, Types::BOOL);
+    let lt = || {
+        e(Types::BOOL, ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(local(0, i32t)), rhs: Box::new(local(1, i32t)) })
+    };
+    let and = e(Types::BOOL, ExprKind::Logic { op: LogicOp::And, lhs: Box::new(lt()), rhs: Box::new(b()) });
+    let not = e(Types::BOOL, ExprKind::Unary(UnOp::Not, Box::new(b())));
+    let nan = e(
+        Types::BOOL,
+        ExprKind::Prim {
+            prim: prim::Prim::IsNan(FloatKind::F32),
+            args: vec![Arg { mode: Mode::Borrow, expr: local(3, f32t) }],
+        },
+    );
+    let cases = [(lt(), "x < y"), (and, "(x < y) && (*b)"), (not, "!(*b)"), (nan, "(bool)isnan(f)"), (b(), "*b")];
+    for (cond, text) in cases {
+        let mut m = one_fn(i32t, local(0, i32t), Vec::new());
+        let f = &mut m.fns[0];
+        f.params.push(Param { local: LocalId(2), mode: Mode::Inout, ty: Types::BOOL });
+        f.params.push(Param { local: LocalId(3), mode: Mode::Borrow, ty: f32t });
+        f.locals.extend([Local::value("b", Types::BOOL), Local::value("f", f32t), Local::value("c", Types::BOOL)]);
+        let st = |kind: StmtKind| Stmt { span: sp(), kind };
+        let back = Block { stmts: vec![st(StmtKind::Return(Some(local(1, i32t))))], value: None };
+        let none = Block { stmts: Vec::new(), value: None };
+        f.body.as_mut().unwrap().stmts =
+            vec![st(StmtKind::Let(LocalId(4), cond.clone())), st(StmtKind::If(cond, back, none))];
+        let c = emit_fn(&m);
+        let body = body_of_f(&c);
+        assert!(body.contains(&format!("if ({text}) {{")), "{text}\n{c}");
+        assert!(body.contains(&format!("bool c = ({text});")), "{text}\n{c}");
+    }
+}
+
+/// A field of a local reached through a pointer (an `inout` or a borrowed
+/// parameter) is `p->f`, read and written; of a local of a value, `p.f`.
+#[test]
+fn a_field_through_the_pointer_of_a_local_is_an_arrow() {
+    let i32t = Types::int(IntKind::I32);
+    let tup = tys().1[1];
+    let field = |l: u32| e(i32t, ExprKind::Field { base: Box::new(local(l, tup)), index: 1 });
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let (mut m, _) = with_g(i32t, lit_i32(0));
+    // `m.g(inout p: (Bool, I32), q: (Bool, I32)) -> I32 { p.1 = 3; p.1 +% q.1 }`.
+    let g = &mut m.fns[1];
+    g.params = vec![
+        Param { local: LocalId(0), mode: Mode::Inout, ty: tup },
+        Param { local: LocalId(1), mode: Mode::Move, ty: tup },
+    ];
+    g.locals = vec![Local::value("p", tup), Local::value("q", tup)];
+    let assign = StmtKind::Assign(Place::Field(Box::new(Place::Local(LocalId(0))), 1), lit_i32(3));
+    let sum = binary(BinOp::Add, Overflow::Wrap, i32t, field(0), field(1));
+    g.body = Some(Block { stmts: vec![st(assign)], value: Some(Box::new(sum)) });
+    // `m.f(x, y) { let t = (true, x); g(inout t, t) }`.
+    let pair = e(tup, ExprKind::Tuple(vec![e(Types::BOOL, ExprKind::Lit(Lit::Bool(true))), local(0, i32t)]));
+    let arg = |mode: Mode| Arg { mode, expr: local(2, tup) };
+    let f = &mut m.fns[0];
+    f.locals.push(Local::value("t", tup));
+    let body = f.body.as_mut().unwrap();
+    body.stmts = vec![st(StmtKind::Let(LocalId(2), pair))];
+    body.value =
+        Some(Box::new(e(i32t, ExprKind::Call { fn_: FnId(1), args: vec![arg(Mode::Inout), arg(Mode::Move)] })));
+    let c = emit_fn(&m);
+    assert!(c.contains("p->f1 = INT32_C(3);"), "{c}");
+    assert!(c.contains("onsa_wadd_i32(p->f1, q.f1)"), "{c}");
+}
+
+/// A comparison the types decide, left by the fold because an operand may
+/// panic (R-541: `0 <= x + 1` of a `U32`), evaluates that operand and gives
+/// the value the types decide, with no comparison a C compiler warns about
+/// (`-Wtype-limits`): as a value, and as a condition.
+#[test]
+fn a_comparison_the_types_decide_evaluates_its_operands_alone() {
+    let u32t = Types::U32;
+    let lit = |v: i128| e(u32t, ExprKind::Lit(Lit::Int(v)));
+    let plus1 = || binary(BinOp::Add, Overflow::Checked, u32t, local(0, u32t), lit(1));
+    let cmp =
+        |op: CmpOp, lhs: Expr, rhs: Expr| e(Types::BOOL, ExprKind::Cmp { op, lhs: Box::new(lhs), rhs: Box::new(rhs) });
+    let add = "(void)(onsa_add_u32(x, UINT32_C(1), ";
+    for (c, value) in [(cmp(CmpOp::Le, lit(0), plus1()), "true"), (cmp(CmpOp::Lt, plus1(), lit(0)), "false")] {
+        let mut m = one_fn(u32t, c.clone(), Vec::new());
+        let f = &mut m.fns[0];
+        f.ret = Types::BOOL;
+        let none = || Block { stmts: Vec::new(), value: None };
+        f.body.as_mut().unwrap().stmts = vec![Stmt { span: sp(), kind: StmtKind::If(c, none(), none()) }];
+        let out = emit_fn(&m);
+        let body = body_of_f(&out);
+        assert!(!body.contains("<"), "{out}");
+        assert_eq!(body.matches(add).count(), 2, "{out}");
+        assert!(body.contains(&format!("return ({add}")) && body.contains(&format!("), {value});")), "{out}");
+        assert!(body.contains(&format!("if (({add}")), "{out}");
+    }
+}

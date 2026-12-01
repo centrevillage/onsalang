@@ -1,53 +1,57 @@
 //! The C lvalues of the places: locals, fields and elements.
 
-use super::text::dot;
 use super::*;
+use onsa_core::{NoPart, Parts};
+
+/// The base of a field access: a C lvalue, or the name of a pointer to the
+/// record (a local [`LocalC`] reaches through one), whose field is `p->f`.
+pub(super) type Base = (String, bool);
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
-    pub(super) fn place_ty(&self, p: &Place) -> R<CTy> {
-        Ok(match p {
-            Place::Local(l) => self.local_ty(*l),
-            Place::Field(b, i) => {
-                let bt = self.place_ty(b)?;
-                field_ty(self.cx, bt, *i)?
-            }
-            Place::Index(b, ..) => match self.kind(self.place_ty(b)?) {
-                TyKind::Array(e, _) | TyKind::Span(e) | TyKind::Buf(e) => *e,
-                _ => return Err(internal("index of a non-sequence place")),
-            },
-        })
+    /// The base of a field access of the local `l`: its name, and whether it is of a pointer.
+    pub(super) fn base_of_local(&self, l: LocalId) -> R<Base> {
+        let c = self.local(l)?;
+        Ok((c.name.clone(), c.ptr))
     }
 
     /// Render a field access on a C lvalue / rvalue of type `base_ty`.
-    pub(super) fn field_access(&mut self, base: &str, base_ty: CTy, index: u32) -> R<String> {
+    pub(super) fn field_access(&mut self, (base, ptr): &Base, base_ty: CTy, index: u32) -> R<String> {
+        let dot = if *ptr { format!("{base}->") } else { format!("{base}.") };
         match self.kind(base_ty) {
-            TyKind::Tuple(_) => Ok(format!("{}f{index}", dot(base))),
+            TyKind::Tuple(_) => Ok(format!("{dot}f{index}")),
             TyKind::Struct(id) => {
                 let (fname, _) = self.cx.fields(*id).get(index as usize).ok_or_else(|| internal("field index"))?;
                 if let Some(b) = self.cx.bulk.get(id).cloned()
                     && b.fields.contains(&index)
                 {
-                    return Ok(format!("(*({}*){}bulk).{}", b.struct_name, dot(base), ident(fname)));
+                    return Ok(format!("(*({}*){dot}bulk).{}", b.struct_name, ident(fname)));
                 }
-                Ok(format!("{}{}", dot(base), ident(fname)))
+                Ok(format!("{dot}{}", ident(fname)))
             }
             _ => Err(internal("field of a non-record")),
         }
     }
 
-    pub(super) fn place(&mut self, p: &Place) -> R<String> {
+    /// The type of the place `p` and its C lvalue, in one walk from its root.
+    pub(super) fn place(&mut self, p: &Place) -> R<(CTy, String)> {
+        let m = self.cx.m;
+        let parts = Parts { tys: &m.tys, types: &m.types };
+        let part = |t: Result<CTy, NoPart>| t.map_err(|n| internal(&format!("the type of a place: {n:?}")));
         match p {
-            Place::Local(l) => Ok(self.locals.get(l).ok_or_else(|| internal("unknown local"))?.lvalue.clone()),
+            Place::Local(l) => Ok((self.local_ty(*l), self.local(*l)?.lvalue())),
             Place::Field(b, i) => {
-                let bt = self.place_ty(b)?;
-                let bs = self.place(b)?;
-                self.field_access(&bs, bt, *i)
+                let (bt, bs) = match &**b {
+                    Place::Local(l) => (self.local_ty(*l), self.base_of_local(*l)?),
+                    _ => self.place(b).map(|(t, s)| (t, (s, false)))?,
+                };
+                let s = self.field_access(&bs, bt, *i)?;
+                Ok((part(parts.field(bt, *i))?, s))
             }
             Place::Index(b, i, at, bounds) => {
-                let bt = self.place_ty(b)?;
-                let bs = self.place(b)?;
+                let (bt, bs) = self.place(b)?;
                 let idx = self.expr(i)?;
-                self.index_access(&bs, bt, &idx, *at, *bounds)
+                let s = self.index_access(&bs, bt, &idx, *at, *bounds)?;
+                Ok((part(parts.elem(bt))?, s))
             }
         }
     }
@@ -70,15 +74,5 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             (TyKind::Buf(_), _) => Err(unsupported(span, Feature::Buf, &[])),
             _ => Err(internal("index of a non-sequence")),
         }
-    }
-}
-
-pub(crate) fn field_ty(cx: &Cx, base: CTy, index: u32) -> R<CTy> {
-    match cx.kind(base) {
-        TyKind::Tuple(ts) => ts.get(index as usize).copied().ok_or_else(|| internal("tuple index")),
-        TyKind::Struct(id) => {
-            cx.fields(*id).get(index as usize).map(|(_, t)| *t).ok_or_else(|| internal("field index"))
-        }
-        _ => Err(internal("field of a non-record")),
     }
 }

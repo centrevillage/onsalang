@@ -36,7 +36,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match &e.kind {
             ExprKind::Local(_) | ExprKind::Const(_) => self.expr(e),
             ExprKind::Field { base, index } => {
-                let bs = self.lvalue(base)?;
+                let bs = match &base.kind {
+                    ExprKind::Local(l) => self.base_of_local(*l)?,
+                    _ => (self.lvalue(base)?, false),
+                };
                 self.field_access(&bs, base.ty, *index)
             }
             ExprKind::Index { base, index, bounds } => {
@@ -76,15 +79,20 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 }
 
-/// `if (cond)`: every `if` the backend writes is made here, so its condition
-/// goes through [`condition`] (R-142).
+/// `if (cond)`, of a `cond` with no parentheses around the whole of it
+/// ([`FnEmitter::condition`], R-142).
 pub(super) fn if_(cond: &str) -> String {
-    format!("if ({})", condition(cond))
+    format!("if ({cond})")
 }
 
 /// `while (cond)`, as [`if_`].
 pub(super) fn while_(cond: &str) -> String {
-    format!("while ({})", condition(cond))
+    format!("while ({cond})")
+}
+
+/// The text of a form of [`FnEmitter::bare`] as [`FnEmitter::expr`] writes it.
+pub(super) fn whole((s, wrapped): (String, bool)) -> String {
+    if wrapped { format!("({s})") } else { s }
 }
 
 /// Whether the C `body` names the result `(*out)` outside its string literals
@@ -92,46 +100,6 @@ pub(super) fn while_(cond: &str) -> String {
 pub(super) fn names_result(body: &str) -> bool {
     let unquoted = body.replace("\\\\", "").replace("\\\"", "");
     unquoted.split('"').step_by(2).any(|code| code.contains("(*out)"))
-}
-
-/// A C expression as the condition of `if (…)` / `while (…)`: without the
-/// parentheses that wrap the whole of it (a comparison is emitted as
-/// `(a == b)`, and `if ((a == b))` is clang's `-Wparentheses-equality`, R-142).
-fn condition(s: &str) -> &str {
-    let b = s.as_bytes();
-    if b.first() != Some(&b'(') || b.last() != Some(&b')') {
-        return s;
-    }
-    let mut depth = 0usize;
-    for (i, &c) in b.iter().enumerate() {
-        match c {
-            b'(' => depth += 1,
-            b')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return if i == b.len() - 1 { &s[1..s.len() - 1] } else { s };
-                }
-            }
-            _ => {}
-        }
-    }
-    s
-}
-
-/// The name of a C parameter declaration (`const T* x` → `x`).
-pub(super) fn c_param_name(decl: &str) -> &str {
-    let start = decl.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
-    &decl[start..]
-}
-
-/// `base.` — or `p->` when `base` is a dereferenced pointer parameter `(*p)`.
-pub(super) fn dot(base: &str) -> String {
-    if let Some(inner) = base.strip_prefix("(*").and_then(|r| r.strip_suffix(')'))
-        && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
-        return format!("{inner}->");
-    }
-    format!("{base}.")
 }
 
 /// The head of the name of a temporary ([`FnEmitter::temp`]), before its number.

@@ -102,14 +102,15 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     }
     let _ = writeln!(h, "\n#ifdef __cplusplus\n}}\n#endif");
     let _ = writeln!(h, "#endif /* {up}_H */");
+    let m = cx.m;
     let process_args = io
         .params
         .into_iter()
         .map(|p| crate::IoArg {
-            c_type: cx.names.name(p.elem),
+            c_type: cx.names.name(p.elem(&m.tys)),
+            planar: p.planar(&m.tys),
             name: p.onsa,
             c_name: p.name,
-            planar: p.planar,
             output: p.output,
         })
         .collect();
@@ -159,12 +160,38 @@ struct IoParam {
     name: String,
     /// The Onsa name (of the input or the field of the output).
     onsa: String,
-    elem: CTy,
-    /// `Some(n)`: `[Span[T]; n]` (planar channels)
-    planar: Option<u32>,
     /// The type of the parameter or field: `Span[T]` or `[Span[T]; n]`.
     ty: CTy,
     output: bool,
+}
+
+/// Of a signal of type `ty`, `Span[T]` or `[Span[T]; n]` (planar channels):
+/// `T`, and `Some(n)` of the planar; `None` of another type.
+fn signal(tys: &Types, ty: CTy) -> Option<(CTy, Option<u32>)> {
+    match tys.kind(ty) {
+        TyKind::Span(e) => Some((*e, None)),
+        TyKind::Array(inner, n) => match tys.kind(*inner) {
+            TyKind::Span(e) => Some((*e, Some(*n))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl IoParam {
+    fn of(&self, tys: &Types) -> (CTy, Option<u32>) {
+        signal(tys, self.ty).expect("a signal `process_io` took")
+    }
+
+    /// The type of its samples.
+    fn elem(&self, tys: &Types) -> CTy {
+        self.of(tys).0
+    }
+
+    /// `Some(n)` of `[Span[T]; n]`.
+    fn planar(&self, tys: &Types) -> Option<u32> {
+        self.of(tys).1
+    }
 }
 
 /// One parameter of the Core `process` after the state and the
@@ -173,6 +200,8 @@ struct IoParam {
 struct IoGroup {
     signals: std::ops::Range<usize>,
     of: Option<onsa_core::TypeId>,
+    /// Whether the parameter is passed by its address ([`crate::emit::by_ptr`]).
+    by_ptr: bool,
 }
 
 struct ProcessIo {
@@ -256,27 +285,22 @@ fn process_io(cx: &mut Cx, e: &Export) -> R<ProcessIo> {
         for ty in tys {
             let onsa = names.next().ok_or_else(|| crate::emit::internal("more signals than the flow has"))?.clone();
             let name = ident(&onsa);
-            let (elem, planar) = match m.tys.kind(ty) {
-                TyKind::Span(e) => (*e, None),
-                TyKind::Array(inner, n) => match m.tys.kind(*inner) {
-                    TyKind::Span(e) => (*e, Some(*n)),
-                    _ => return Err(unsupported(def.span, Feature::ProcessParams, &[])),
-                },
-                _ => return Err(unsupported(def.span, Feature::ProcessParams, &[])),
+            let Some((elem, planar)) = signal(&m.tys, ty) else {
+                return Err(unsupported(def.span, Feature::ProcessParams, &[]));
             };
             let et = scalar_c(cx, elem, &format!("the signal `{name}`"))?;
             let c = if output { "" } else { "const " };
             let star = if planar.is_some() { "* const*" } else { "*" };
             let _ = write!(decls, "{c}{et}{star} {name}, ");
-            params.push(IoParam { name, onsa, elem, planar, ty, output });
+            params.push(IoParam { name, onsa, ty, output });
         }
-        groups.push(IoGroup { signals: start..params.len(), of });
+        groups.push(IoGroup { signals: start..params.len(), of, by_ptr: crate::emit::by_ptr(&m.tys, p.mode, p.ty) });
     }
     if names.next().is_some() {
         return Err(crate::emit::internal("fewer signals than the flow has"));
     }
     let user = params.iter().flat_map(|p| {
-        let spans = p.planar.map(|_| (spans_local(p), format!("the channels of the signal `{}`", p.onsa)));
+        let spans = p.planar(&m.tys).map(|_| (spans_local(p), format!("the channels of the signal `{}`", p.onsa)));
         std::iter::once((p.name.clone(), format!("the signal `{}`", p.onsa))).chain(spans)
     });
     own_names(e, meta.name_span, &["_process"], false, user.collect())?;
@@ -296,10 +320,12 @@ struct IoRange {
 /// the parameters of the Core `process` (R-141: by structure, not by name).
 fn io_ranges(cx: &mut Cx, io: &ProcessIo) -> Vec<IoRange> {
     let mut ranges = Vec::new();
+    let m = cx.m;
     for p in &io.params {
-        let c_type = cx.names.name(p.elem);
-        let range = |ptr: String| IoRange { ptr, output: p.output, elem: p.elem, c_type: c_type.clone() };
-        match p.planar {
+        let elem = p.elem(&m.tys);
+        let c_type = cx.names.name(elem);
+        let range = |ptr: String| IoRange { ptr, output: p.output, elem, c_type: c_type.clone() };
+        match p.planar(&m.tys) {
             None => ranges.push(range(p.name.clone())),
             Some(n) => ranges.extend((0..n).map(|k| range(channel_ptr(p, k)))),
         }
@@ -449,7 +475,7 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     // frames reads none of the signal pointers (they may be NULL) and checks no overlap (S-204).
     // S-404: an instance that is poisoned or uninitialized returns 1 even when the
     // buffers overlap (the 1 is decided first).
-    for p in io.params.iter().filter(|p| p.planar == Some(0)) {
+    for p in io.params.iter().filter(|p| p.planar(&cx.m.tys) == Some(0)) {
         // `[Span[T]; 0]`: no channel pointer is read (S-407), so the parameter is not referenced.
         let _ = writeln!(s, "  (void){};", p.name);
     }
@@ -605,11 +631,12 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
 /// that hold them (written to `s`): the views of the signals, and an `In`
 /// or `Out` made of them.
 fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
-    let mut views = Vec::new();
+    let (m, mut views) = (cx.m, Vec::new());
     for p in &io.params {
-        let tag = cx.names.tag(p.elem);
-        let cast = if p.output { String::new() } else { format!("({}*)", cx.names.name(p.elem)) };
-        match p.planar {
+        let elem = p.elem(&m.tys);
+        let tag = cx.names.tag(elem);
+        let cast = if p.output { String::new() } else { format!("({}*)", cx.names.name(elem)) };
+        match p.planar(&m.tys) {
             None => views.push(format!("onsa_span_{tag}_of({cast}{}, frames)", p.name)),
             Some(n) => {
                 let arr = cx.names.name(p.ty);
@@ -631,12 +658,7 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
     for (k, g) in io.groups.iter().enumerate() {
         let Some(id) = g.of else {
             // `[Span[T]; N]` parameters are aggregates: borrowed → `const T*`, `inout` → `T*`.
-            let one = &io.params[g.signals.start];
-            args.push(if one.planar.is_some() {
-                format!("&{}", views[g.signals.start])
-            } else {
-                views[g.signals.start].clone()
-            });
+            args.push(if g.by_ptr { format!("&{}", views[g.signals.start]) } else { views[g.signals.start].clone() });
             continue;
         };
         // An `In` or `Out` (§11.6), passed as a struct is: by its address.
@@ -820,3 +842,6 @@ pub(crate) fn take_panic(cx: &Cx) -> String {
     );
     s
 }
+
+#[cfg(test)]
+mod tests;

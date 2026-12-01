@@ -1,15 +1,17 @@
 //! The expressions, as C expression strings.
 
-use super::text::if_;
+use super::text::{if_, whole};
 use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
     // -------------------------------------------------------- expressions
 
     pub(super) fn expr(&mut self, e: &Expr) -> R<String> {
+        if let Some(t) = self.bare(e)? {
+            return Ok(whole(t));
+        }
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
-            ExprKind::Local(l) => Ok(self.locals.get(l).ok_or_else(|| internal("unknown local"))?.lvalue.clone()),
             ExprKind::Const(c) => Ok(self.cx.const_names.get(c).cloned().ok_or_else(|| internal("unknown const"))?),
             ExprKind::Zeroed => {
                 if let Some(z) = zero_scalar(self.kind(e.ty)) {
@@ -26,7 +28,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     (UnOp::Neg, TyKind::Int(k)) => format!("onsa_neg_{}({v}, {})", int_tag(*k), self.loc(e.span)),
                     (UnOp::Neg, TyKind::Float(FloatKind::F32)) => format!("(float)(-{v})"),
                     (UnOp::Neg, _) => format!("(-{v})"),
-                    (UnOp::Not, TyKind::Bool) => format!("(!{v})"),
                     (UnOp::Not, TyKind::Int(k)) => format!("(({})~{v})", crate::names::int_c(*k)),
                     (UnOp::Not, _) => format!("(!{v})"),
                 })
@@ -72,51 +73,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                             (BinOp::Shr, _) => format!("onsa_shr_{t}({a}, {b}, {loc})"),
                         }
                     }
-                    TyKind::Bool => match op {
-                        BinOp::BitAnd => format!("((bool)({a} & {b}))"),
-                        BinOp::BitOr => format!("((bool)({a} | {b}))"),
-                        BinOp::BitXor => format!("((bool)({a} ^ {b}))"),
-                        _ => return Err(internal("arithmetic on Bool")),
-                    },
                     _ => return Err(internal("binary operator on a non-scalar")),
                 })
             }
-            ExprKind::Cmp { op, lhs, rhs } => {
-                let ops = self.operands(&[lhs, rhs])?;
-                let c = match op {
-                    CmpOp::Eq => "==",
-                    CmpOp::Ne => "!=",
-                    CmpOp::Lt => "<",
-                    CmpOp::Le => "<=",
-                    CmpOp::Gt => ">",
-                    CmpOp::Ge => ">=",
-                };
-                Ok(format!("({} {c} {})", ops[0], ops[1]))
-            }
-            ExprKind::Logic { op, lhs, rhs } => {
-                let a = self.expr(lhs)?;
-                let mark = self.out.len();
-                let saved = self.indent;
-                self.indent += 1;
-                let b = self.expr(rhs)?;
-                let rhs_stmts = self.out.split_off(mark);
-                self.indent = saved;
-                let c = match op {
-                    LogicOp::And => "&&",
-                    LogicOp::Or => "||",
-                };
-                if rhs_stmts.is_empty() {
-                    return Ok(format!("({a} {c} {b})"));
-                }
-                // Short-circuit with statements on the right-hand side.
-                let (t, _) = self.temp(Types::BOOL);
-                self.line(&format!("bool {t} = {a};"));
-                let test = if matches!(op, LogicOp::And) { t.clone() } else { format!("!{t}") };
-                self.open(&format!("{} {{", if_(&test)));
-                self.out.push_str(&rhs_stmts);
-                self.line(&format!("{t} = {b};"));
-                self.close("}");
-                Ok(t)
+            ExprKind::Local(_) | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => {
+                Err(internal("a form of `bare` past it"))
             }
             ExprKind::Cast(x) => {
                 let v = self.expr(x)?;
@@ -233,4 +194,93 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
         }
     }
+
+    /// The C text of a form [`Self::expr`] writes in parentheses as a whole
+    /// (a comparison `(a == b)`, a local through its pointer `(*p)`), with
+    /// none, and whether `expr` puts them ([`whole`]); `None` of another form.
+    fn bare(&mut self, e: &Expr) -> R<Option<(String, bool)>> {
+        let bool_ = matches!(self.kind(e.ty), TyKind::Bool);
+        Ok(Some(match &e.kind {
+            ExprKind::Local(l) => {
+                let c = self.local(*l)?;
+                (if c.ptr { format!("*{}", c.name) } else { c.name.clone() }, c.ptr)
+            }
+            ExprKind::Cmp { op, lhs, rhs } => {
+                let ops = self.operands(&[lhs, rhs])?;
+                // One the types decide, left as an operand does something
+                // (R-541): its operands evaluated, not compared, so that no
+                // C compiler warns (`-Wtype-limits`).
+                if let Some(v) = onsa_core::lower::fold::decided(self.cx.m, *op, lhs, rhs) {
+                    let kept = [lhs, rhs].into_iter().zip(&ops).filter(|(x, _)| !constant(x));
+                    let voids: String = kept.map(|(_, s)| format!("(void)({s}), ")).collect();
+                    return Ok(Some((format!("({voids}{v})"), false)));
+                }
+                let c = match op {
+                    CmpOp::Eq => "==",
+                    CmpOp::Ne => "!=",
+                    CmpOp::Lt => "<",
+                    CmpOp::Le => "<=",
+                    CmpOp::Gt => ">",
+                    CmpOp::Ge => ">=",
+                };
+                (format!("{} {c} {}", ops[0], ops[1]), true)
+            }
+            ExprKind::Logic { op, lhs, rhs } => {
+                let a = self.expr(lhs)?;
+                let mark = self.out.len();
+                let saved = self.indent;
+                self.indent += 1;
+                let b = self.expr(rhs)?;
+                let rhs_stmts = self.out.split_off(mark);
+                self.indent = saved;
+                let c = match op {
+                    LogicOp::And => "&&",
+                    LogicOp::Or => "||",
+                };
+                if rhs_stmts.is_empty() {
+                    return Ok(Some((format!("{a} {c} {b}"), true)));
+                }
+                // Short-circuit with statements on the right-hand side.
+                let (t, _) = self.temp(Types::BOOL);
+                self.line(&format!("bool {t} = {a};"));
+                let test = if matches!(op, LogicOp::And) { t.clone() } else { format!("!{t}") };
+                self.open(&format!("{} {{", if_(&test)));
+                self.out.push_str(&rhs_stmts);
+                self.line(&format!("{t} = {b};"));
+                self.close("}");
+                (t, false)
+            }
+            ExprKind::Unary(UnOp::Not, x) if bool_ => (format!("!{}", self.expr(x)?), true),
+            ExprKind::Binary { op, lhs, rhs, .. } if bool_ => {
+                let ops = self.operands(&[lhs, rhs])?;
+                let c = match op {
+                    BinOp::BitAnd => "&",
+                    BinOp::BitOr => "|",
+                    BinOp::BitXor => "^",
+                    _ => return Err(internal("arithmetic on Bool")),
+                };
+                (format!("(bool)({} {c} {})", ops[0], ops[1]), true)
+            }
+            ExprKind::Prim { prim: p @ (Prim::IsNan(_) | Prim::IsFinite(_)), args } => {
+                let f = if matches!(p, Prim::IsNan(_)) { "isnan" } else { "isfinite" };
+                (format!("(bool){f}({})", self.expr(&args[0].expr)?), true)
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// The C text of the condition `e` of an `if` or a `while`, with no
+    /// parentheses around the whole of it (`if ((a == b))` is clang's
+    /// `-Wparentheses-equality`, R-142), and whether `expr` puts them.
+    pub(super) fn condition(&mut self, e: &Expr) -> R<(String, bool)> {
+        Ok(match self.bare(e)? {
+            Some(t) => t,
+            None => (self.expr(e)?, false),
+        })
+    }
+}
+
+/// A literal or a `const`: an operand whose evaluation does nothing.
+fn constant(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Lit(_) | ExprKind::Const(_))
 }
