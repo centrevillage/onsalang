@@ -1,0 +1,253 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§12.2", "§18.1"]
+// fixes = 0
+
+// W8-04 U0a/t, S-1048 (b), S-1152, S-1153 (spec §11.3: "本体の式（部分式を含む）の型は Affine でもない（E0810。flow の状態 `f.State` とそれを含む型。破棄に `Alloc` の要る値を作る式は
+// §11.5 の E0805 が先）"; §18.1: of the errors left in a unit the first one by the order of `diagnostics`, the start position and then the end position, is the one reported):
+// WHERE the Affine value stands and WHICH ONE is the error, for the forms of flow_affine_value_e0810.onsa.
+// - the places of a body (a plain and a state-holding `par`, a `when~` condition, an arm and a condition of `if`, `match`, `if~` and `match~`, the argument of an instance, the
+//   `init` of a delay, the right side of `&&`): the same E0810 at the first expression of the Affine type, whatever the clock, whether the branch is taken or not, and whether the
+//   position is one that needs the part to be evaluated (a `match~` arm that is not taken is evaluated too; a plain `if` branch is not),
+// - the position of the first by the source: the outer expression over the inner one that starts after it (`peek(give(mkst()))` is `give(..)`, §18.1 start position first), of
+//   two expressions that start at the same place the shorter one (`mkw()` and `mkw().s`), the first of two forms in one expression, the first of two lets, the first of two forms in the two
+//   branches of an `if` (the branch that is taken does not matter), the same as S-372's forms (negative/flow_fn_value_nesting.onsa),
+// - the order of the E0805 and the E0810, when the E0810 is first (the E0805 over the E0810 of the same expression and the E0805 first by position are in
+//   flow_affine_alloc_order_e0805.onsa, which passes today): a state that stands before a call that returns a `Buf` is the E0810 (`st_buf(mkst(), mkbuf())`), whichever code the later one has.
+// One error per flow (§18.1), so each form is a flow of its own. `@N` is the start of the expression (§3.5).
+
+pub flow h(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub struct W {
+  s: h.State,
+  n: F32,
+}
+
+pub rt fn mkst() -> h.State {
+  panic("x")
+}
+
+pub rt fn mks() -> Option[h.State] {
+  None
+}
+
+pub rt fn mkw() -> W {
+  panic("x")
+}
+
+pub rt fn mkbuf() -> Buf[F32] {
+  panic("x")
+}
+
+pub rt fn give(move s: h.State) -> h.State {
+  s
+}
+
+pub rt fn peek(s: h.State) -> F32 {
+  1.0
+}
+
+pub rt fn peek2(o: Option[h.State]) -> F32 {
+  1.0
+}
+
+pub rt fn peekp(p: (h.State, U32)) -> F32 {
+  1.0
+}
+
+pub rt fn peekw(w: W) -> F32 {
+  w.n
+}
+
+pub rt fn blen(b: Buf[F32]) -> F32 {
+  F32.round_from(b.len())
+}
+
+pub rt fn st_buf(s: h.State, b: Buf[F32]) -> F32 {
+  1.0
+}
+
+// ---------------------------------------------------------------- the places of a body
+
+pub flow in_a_plain_par(x: F32 at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    x * peek2(mks())                                            //~ E0810 @15
+  }
+}
+
+pub flow in_a_par_with_a_state(x: F32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    h~(x) * peek2(mks())                                        //~ E0810 @19
+  }
+}
+
+pub flow in_a_nested_par(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 {
+    par~ j in 0 ..< 2 {
+      h~(x) * peek(mkst())                                      //~ E0810 @20
+    }
+  }
+  ys[1][1]
+}
+
+pub flow in_a_when_condition(x: F32 at sample) -> F32 at sample {
+  h~(x).when~(peek2(mks()) > 0.0)                               //~ E0810 @21
+}
+
+pub flow in_the_argument_of_an_instance(x: F32 at sample) -> F32 at sample {
+  h~(x * peek2(mks()))                                          //~ E0810 @16
+}
+
+pub flow in_the_argument_of_a_delay(x: F32 at sample) -> F32 at sample {
+  prev~(x * peek(mkst()))                                       //~ E0810 @18
+}
+
+pub flow in_the_init_of_a_delay(x: F32 at sample) -> F32 at sample {
+  prev~(x, peek2(mks()))                                        //~ E0810 @18
+}
+
+pub flow in_a_branch_of_if(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { x * peek2(mks()) } else { 0.0 }                        //~ E0810 @20
+}
+
+pub flow in_the_else_branch_of_if(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if c { x } else { x * peek2(mks()) }                          //~ E0810 @31
+}
+
+pub flow in_the_condition_of_if(x: F32 at sample) -> F32 at sample {
+  if peek2(mks()) > 0.0 { x } else { 0.0 }                      //~ E0810 @12
+}
+
+pub flow in_a_branch_of_if_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if~ c { h~(x) } else { x * peek2(mks()) }                     //~ E0810 @36
+}
+
+pub flow in_the_condition_of_if_tilde(x: F32 at sample) -> F32 at sample {
+  if~ peek2(mks()) > 0.0 { h~(x) } else { x }                   //~ E0810 @13
+}
+
+pub flow in_an_arm_of_match(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match k {
+    0 => x * peek2(mks()),                                      //~ E0810 @20
+    _ => x,
+  }
+}
+
+pub flow in_a_guard_of_match(x: F32 at sample) -> F32 at sample {
+  match x {
+    v if peek2(mks()) > v => v,                                 //~ E0810 @16
+    _ => 0.0,
+  }
+}
+
+pub flow in_an_arm_of_match_tilde(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match~ k {
+    0 => h~(x),
+    _ => x * peek2(mks()),                                      //~ E0810 @20
+  }
+}
+
+pub flow in_the_guard_of_match_tilde(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match~ k {
+    n if peek2(mks()) > F32.round_from(n) => h~(x),             //~ E0810 @16
+    _ => x,
+  }
+}
+
+pub flow right_of_and(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 && peek2(mks()) > 0.0 { x } else { 0.0 }           //~ E0810 @23
+}
+
+pub flow in_an_init_value(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  let n = k * peek2(mks())                                      //~ E0810 @21
+  x * n
+}
+
+pub flow in_a_block_value(x: F32 at sample, k: F32 at block) -> F32 at sample {
+  let n = k * peek2(mks())                                      //~ E0810 @21
+  x * n
+}
+
+pub flow in_an_if_that_is_the_value(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let n = peek2(if c { mks() } else { None })                   //~ E0810 @17
+  h~(x) * n
+}
+
+pub flow in_a_match_that_is_the_value(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  peek2(match k { 0 => mks(), _ => None }) * h~(x)              //~ E0810 @9
+}
+
+// ---------------------------------------------------------------- the first by position
+
+pub flow nested_calls_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * peek(give(give(mkst())))                                  //~ E0810 @12
+}
+
+pub flow tuple_over_its_element(x: F32 at sample) -> F32 at sample {
+  x * peekp((mkst(), 1))                                        //~ E0810 @13
+}
+
+pub flow call_over_its_field(x: F32 at sample) -> F32 at sample {
+  x * peek(mkw().s)                                             //~ E0810 @12
+}
+
+pub flow struct_literal_over_its_field(x: F32 at sample) -> F32 at sample {
+  x * peek(W { s: mkst(), n: x }.s)                             //~ E0810 @12
+}
+
+pub flow part_of_a_sum_the_first_one(x: F32 at sample) -> F32 at sample {
+  x * peek(mkst()) + peek2(mks())                               //~ E0810 @12
+}
+
+pub flow part_of_a_sum_the_second_one(x: F32 at sample) -> F32 at sample {
+  x * 2.0 + peek2(mks())                                        //~ E0810 @19
+}
+
+pub flow two_lets_the_first_is_reported(x: F32 at sample) -> F32 at sample {
+  let a = x * peek(mkst())                                      //~ E0810 @20
+  let b = a * peek2(mks())
+  b
+}
+
+pub flow two_lets_the_first_is_the_option(x: F32 at sample) -> F32 at sample {
+  let a = x * peek2(mks())                                      //~ E0810 @21
+  let b = a * peek(mkst())
+  b
+}
+
+pub flow two_branches_the_first_by_the_source(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 {
+    x * peek2(mks())                                            //~ E0810 @15
+  } else {
+    x * peek(mkst())
+  }
+}
+
+pub flow output_after_a_let(x: F32 at sample) -> F32 at sample {
+  let a = x * 2.0
+  a * peek(mkst())                                              //~ E0810 @12
+}
+
+// ---------------------------------------------------------------- E0805 over E0810 on the same expression (S-1153)
+
+pub flow a_state_then_a_buf(x: F32 at sample) -> F32 at sample {
+  x * st_buf(mkst(), mkbuf())                                   //~ E0810 @14
+}
+
+pub flow a_state_in_a_let_then_a_buf(x: F32 at sample) -> F32 at sample {
+  let a = x * peek(mkst())                                      //~ E0810 @20
+  let b = a * blen(mkbuf())
+  b
+}
+
+// ---------------------------------------------------------------- not errors
+
+pub flow not_errors(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let a = x * 2.0
+  let b = if c { a } else { 0.0 }
+  let d = par~ i in 0 ..< 2 { h~(x) * F32.round_from(i) }
+  let e = h~(a)
+  b + d[0] + d[1] + e
+}

@@ -278,6 +278,52 @@ fn a_value_made_with_alloc_to_drop_is_in_error() {
     assert_eq!((f.expr("pick(None)"), f.expr("pair(x)")), (Clock::Init, S));
 }
 
+/// S-1048 (b), R-551 (§11.3): the type of an expression of a flow body is
+/// not Affine (E0810): a flow state, and a tuple, an `Option` and a struct
+/// that hold one, at the first by place (an arm's binding of one is then
+/// never made, nor moved twice); it keeps the clock its rule gives. Of one
+/// that is also made with `Alloc` to drop, E0805 (S-1153); of one that also
+/// holds a function type, the E0810 of that, whose note walks the type. A
+/// Shared value (a static string an arm binds) is none.
+#[test]
+fn an_affine_value_in_a_flow_body_is_e0810() {
+    let head = "pub flow h(x: F32 at sample) -> F32 at sample { prev~(x) }
+pub struct W { s: h.State, v: F32 }
+pub struct WF { s: h.State, f: rt fn(F32) -> F32, v: F32 }
+pub struct WB { s: h.State, b: Buf[F32], v: F32 }
+pub rt fn mks(v: F32) -> h.State { panic(\"x\") }
+pub rt fn mko(v: F32) -> Option[h.State] { None }
+pub rt fn mkt(v: F32) -> (h.State, F32) { panic(\"x\") }
+pub rt fn mkw(v: F32) -> W { panic(\"x\") }
+pub rt fn mkwf(v: F32) -> WF { panic(\"x\") }
+pub rt fn mkwb(v: F32) -> WB { panic(\"x\") }
+pub rt fn peek(s: h.State) -> F32 { 1.0 }
+pub rt fn eat(move s: h.State) -> F32 { 1.0 }
+pub rt fn slen(s: Str) -> F32 { 1.0 }
+pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n";
+    let e0810 = onsa_diag::Code::E0810;
+    let cases = [
+        ("  x * peek(mks(x))\n}\n", e0810, "mks(x)"),
+        ("  x * mkt(x).1\n}\n", e0810, "mkt(x)"),
+        ("  match mko(x) {\n    Some(st) => x * eat(st) * eat(st),\n    None => 0.0,\n  }\n}\n", e0810, "mko(x)"),
+        ("  match mko(x) {\n    Some(st) => x * eat(st) * peek(st),\n    None => 0.0,\n  }\n}\n", e0810, "mko(x)"),
+        ("  x * peek(mkw(x).s)\n}\n", e0810, "mkw(x)"),
+        ("  x * mkwf(x).v\n}\n", e0810, "mkwf(x)"),
+        ("  x * mkwb(x).v\n}\n", onsa_diag::Code::E0805, "mkwb(x)"),
+    ];
+    for (body, code, at) in cases {
+        let src = format!("{head}{body}");
+        assert_eq!(reported(&src), vec![(code, at.to_string())], "{body}");
+    }
+    let src = format!("{head}  x * peek(mks(x))\n}}\n");
+    assert_eq!(walk_of(&src, "f").expr("mks(x)"), S);
+    let message = |body: &str| check(&format!("{head}{body}")).diagnostics[0].message.clone();
+    assert!(message("  x * mkwf(x).v\n}\n").contains("function type"));
+    assert!(message("  x * peek(mks(x))\n}\n").contains("`h.State` is Affine"));
+    let body = "  match (if c { Some(\"a\") } else { None }) {\n    Some(s) => x * slen(s),\n    None => x,\n  }\n}\n";
+    assert_eq!(reported(&format!("{head}{body}")), vec![]);
+}
+
 /// The `~` of `par` / `par~` by the content of its body (§11.5, S-1177), in
 /// the flow stage at the head of the replication (S-392): E0811 of a `par`
 /// whose body holds state, with the candidate that adds the `~`, nested and

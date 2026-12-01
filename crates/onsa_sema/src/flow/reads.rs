@@ -37,8 +37,7 @@ pub(super) struct Marked {
     /// The first call (in the order of the file) of a function that is not
     /// `rt` evaluated at a stage after `init` (R-17): E0815 in a
     /// conditional position a condition decided after `init` selects
-    /// (§11.5); else E0200, of a type that is not Copy (S-1160) or of
-    /// constants only (W9-03).
+    /// (§11.5); else E0200, of constants only (W9-03).
     pub(super) diag: Option<Diagnostic>,
     /// The hoisted subexpressions in the order of the walk, with their
     /// stages, owners, whether they are guarded and their arms, of which the
@@ -636,10 +635,16 @@ impl Marker<'_> {
     /// at `init` ([`Walked::non_rt`]), evaluated at a stage after `init`,
     /// under the conditions `g`: one not hoisted to `init` (R-17). With a
     /// value that is not a constant, a condition decided after `init`
-    /// selects its place: E0815 (§11.5, S-1157). Else E0200: of a type that
-    /// is not Copy (S-1160) or of constants only (W9-03).
+    /// selects its place: E0815 (§11.5, S-1157). Else E0200, of constants
+    /// only (W9-03). One whose result is not Copy, which is not hoisted
+    /// (S-1046 (a)), is none: its type is E0805 or E0810 (R-552).
+    // SPEC-GAP(S-1160): of a result that is not Copy, E0805 (§11.5,
+    // S-1043) or E0810 (§11.3, S-1048 (b)), not this E0200.
     fn non_rt_here(&mut self, e: ExprId, callee: ExprId, at: ClockStage, g: Cond) {
         let Some(&varies) = self.non_rt.get(&e).filter(|_| at > ClockStage::Init) else { return };
+        if !self.choose.copy(e) {
+            return;
+        }
         let span = self.ast.expr(e).span;
         let found = span.text_in(self.text).to_string();
         let d = if varies && g > Cond::Init {
@@ -649,8 +654,6 @@ impl Marker<'_> {
             );
             Diagnostic::new(Stage::Flow, Code::E0815, span, msg)
         } else {
-            // SPEC-GAP(S-1160): one whose result is not Copy is not hoisted,
-            // and is E0200 (§11.3, §11.5).
             Feature::NonRtCallAtClock.diagnostic(Stage::Flow, span, &[&at.shown(span)])
         };
         Diagnostic::keep_first(&mut self.out.diag, d.with_found(found));

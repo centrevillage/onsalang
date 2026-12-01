@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§5.4", "§12.2"]
+
+// W8-04 U0a/t, S-1048 (b) (spec §11.3: a part of the body of a flow whose type is Affine is E0810; §11.5: "破棄の要らない値（静的な値と破棄の要らないリテラル、§5.4）は書ける（`"abc".len()`、
+// `pick(Some("a"))`、`pick(Some(if c { "a" } else { "b" }))`）"; §5.4: a Shared value that is static is not dropped with `Alloc`): WHAT STAYS VALID. A `Str` and an `Option[Str]` made of static literals are
+// Shared, not Affine, so the arm of a `match` binds the `Str` out of them and reads it in a flow body, whatever the clock of the object is (`Some("on")` is constant, the choice of an `if` by a `sample`
+// value is `sample`). The `match~` form is E0812 when no arm holds a state (§11.5), so it is not here. Checked only (`onsa test` does not run a `Str` in this version, E0200).
+
+pub rt fn nm(s: Str) -> F32 {
+  F32.round_from(s.len())
+}
+
+// ---------------------------------------------------------------- a Shared value that is static
+
+pub flow static_option_arm(x: F32 at sample) -> F32 at sample {
+  match Some("on") {
+    Some(s) => x * nm(s),
+    None => 0.0,
+  }
+}
+
+pub flow static_option_chosen_by_a_block_value(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  match if c { Some("on") } else { None } {
+    Some(s) => x * nm(s),
+    None => 0.0,
+  }
+}
+
+pub flow static_tuple_arm(x: F32 at sample) -> F32 at sample {
+  match ("on", 2) {
+    (s, n) => x * nm(s) * F32.round_from(n),
+  }
+}
+
+pub flow static_string_in_an_arm_of_a_sample_condition(x: F32 at sample) -> F32 at sample {
+  match Some(if x > 0.0 { "abc" } else { "d" }) {
+    Some(s) => nm(s),
+    None => 0.0,
+  }
+}

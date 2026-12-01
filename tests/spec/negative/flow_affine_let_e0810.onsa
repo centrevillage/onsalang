@@ -1,0 +1,113 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§18.1"]
+// fixes = 0
+
+// W8-04 U0a/t, S-1048 (b) (spec §11.3: "flow の入出力と本体の `let` の値型（信号の値型）`T` は Copy でなければならない（E0810）"; "本体の式（部分式を含む）の型は Affine でもない"): the forms
+// of flow_affine_value_e0810.onsa that are bound by a `let` are the E0810 of the `let` that is there today (the value type of a signal must be Copy), at the whole statement
+// (`let` starts before the value it holds, so it is the first by position, §18.1; the same as e0810_let_value_type.onsa). The new rule changes nothing here, and a
+// call of a function that is not `rt` (R-552: the `let` that the note of the E0200 tells to write) is this error too. This file passes before and after W8-04: it keeps the
+// reported place of these forms, where the expression in the `let` would now be an error of its own. One error per flow.
+
+pub flow h(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub struct W {
+  s: h.State,
+  n: F32,
+}
+
+pub rt fn mkst() -> h.State {
+  panic("x")
+}
+
+pub rt fn mks() -> Option[h.State] {
+  None
+}
+
+pub rt fn mkw() -> W {
+  panic("x")
+}
+
+pub rt fn mkbuf() -> Buf[F32] {
+  panic("x")
+}
+
+pub rt fn peek(s: h.State) -> F32 {
+  1.0
+}
+
+pub rt fn peek2(o: Option[h.State]) -> F32 {
+  1.0
+}
+
+pub rt fn peekw(w: W) -> F32 {
+  w.n
+}
+
+pub fn mkb(sr: F32) -> Buf[F32] {
+  panic("x")
+}
+
+pub fn mkst_nr(sr: F32) -> h.State {
+  h.init(sr)
+}
+
+pub rt fn blen(b: Buf[F32], x: F32) -> F32 {
+  x
+}
+
+pub rt fn run0(s: h.State, x: F32) -> F32 {
+  x
+}
+
+pub flow let_of_an_option_of_a_state(x: F32 at sample) -> F32 at sample {
+  let o = mks()                                                 //~ E0810
+  x * peek2(o)
+}
+
+pub flow let_of_a_state(x: F32 at sample) -> F32 at sample {
+  let s = mkst()                                                //~ E0810
+  x * peek(s)
+}
+
+pub flow let_of_a_struct_with_a_state(x: F32 at sample) -> F32 at sample {
+  let w = mkw()                                                 //~ E0810
+  x * peekw(w)
+}
+
+pub flow let_of_a_tuple_with_a_state(x: F32 at sample) -> F32 at sample {
+  let t = (mkst(), 1)                                           //~ E0810
+  x * peek(t.0)
+}
+
+pub flow let_of_none(x: F32 at sample) -> F32 at sample {
+  let o: Option[h.State] = None                                 //~ E0810
+  x * peek2(o)
+}
+
+pub flow let_of_a_state_with_its_type(x: F32 at sample) -> F32 at sample {
+  let s: h.State = mkst()                                       //~ E0810
+  x * peek(s)
+}
+
+pub flow let_of_a_buf_of_a_call_that_is_not_rt(x: F32 at sample, sr: F32 at init) -> F32 at sample {
+  let b = mkb(sr)                                               //~ E0810
+  blen(b, x)
+}
+
+pub flow let_of_a_state_of_a_call_that_is_not_rt(x: F32 at sample, sr: F32 at init) -> F32 at sample {
+  let s = mkst_nr(sr)                                           //~ E0810
+  run0(s, x)
+}
+
+pub flow let_of_the_state_of_the_flow_that_is_not_rt(x: F32 at sample, sr: F32 at init) -> F32 at sample {
+  let s = h.init(sr)                                            //~ E0810
+  run0(s, x)
+}
+
+pub flow let_first_then_a_state_in_the_output(x: F32 at sample) -> F32 at sample {
+  let o = mks()                                                 //~ E0810
+  x * peek(mkst())
+}

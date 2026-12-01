@@ -257,9 +257,9 @@ pub(super) struct Walk<'a> {
     inout_call: Option<Diagnostic>,
     non_rt: HashMap<ExprId, bool>,
     recorder: NodeBuilder,
-    /// A type → whether it is Dup and whether its drop needs `Alloc`
+    /// A type → its kind and whether its drop needs `Alloc`
     /// ([`Walk::fault`]).
-    dup_drops: HashMap<TyId, (bool, bool)>,
+    kind_drops: HashMap<TyId, (Option<crate::kind::Kind>, bool)>,
     /// At `Check`: the `match~`s, and the bindings of the arms read in the
     /// first argument of a delay, the depth of which is `first`.
     tilde: BTreeMap<ExprId, TildeMatch>,
@@ -353,7 +353,7 @@ pub(super) fn walk(
         inout_call: None,
         non_rt: HashMap::default(),
         recorder: NodeBuilder::new(&cx.pending, ast, body, names),
-        dup_drops: HashMap::default(),
+        kind_drops: HashMap::default(),
         tilde: BTreeMap::new(),
         store: HashSet::default(),
         first: 0,

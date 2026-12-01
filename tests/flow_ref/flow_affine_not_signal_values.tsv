@@ -1,0 +1,10 @@
+# flow_ref 1 source=tests/spec/flow_semantics/flow_affine_not_signal_values.onsa tests=3 evaluated=2 unavailable=1 skipped=0 waiting=0
+@ the state used inside an rt function
+render flow_affine_not_signal_values.state_inside_an_rt_fn sr=0x41000000 in x=[0x3f800000 0x40000000]
+out=[0x40400000 0x40c00000]
+? the state made inside a function at init	unavailable a function a flow generated
+@ a result that is Copy of a function that is not rt, with init arguments
+render flow_affine_not_signal_values.copy_result_in_the_output sr=0x41000000 cfg sr=0x41000000 in x=[0x3f800000 0x40000000]
+out=[0x40800000 0x41000000]
+render flow_affine_not_signal_values.copy_result_in_a_let sr=0x41000000 cfg sr=0x41000000 in x=[0x3f800000 0x40000000]
+out=[0x40800000 0x41000000]

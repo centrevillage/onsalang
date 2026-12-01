@@ -66,6 +66,7 @@ file event_when_values.tsv rows=58 tests=8 evaluated=8 unavailable=0 skipped=0 w
 file feedback.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file feedback_annotated.tsv rows=10 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file field_reads_start_values.tsv rows=21 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file flow_affine_not_signal_values.tsv rows=10 tests=3 evaluated=2 unavailable=1 skipped=0 waiting=0
 file flow_const_alias_derived_init_calls.tsv rows=22 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file flow_const_alias_derived_kinds.tsv rows=55 tests=17 evaluated=17 unavailable=0 skipped=0 waiting=0
 file flow_const_alias_derived_stages.tsv rows=49 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
@@ -221,4 +222,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=222 rows=9570 tests=1647 evaluated=1585 unavailable=1 skipped=61 waiting=6
+total files=223 rows=9580 tests=1650 evaluated=1587 unavailable=2 skipped=61 waiting=6

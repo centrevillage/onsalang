@@ -8,8 +8,8 @@
 //! a call of a function (§11.5), a node in a branch (E0811, E0806); the
 //! others leave it as the rules give it (the `k` of `e at k`, the output of
 //! an instance, the clock of a delay by its first argument, a value whose
-//! type holds a function type, E0810). A value made with `Alloc` to drop
-//! (E0805) is in error too ([`Walk::fault`]).
+//! type holds a function type or is Affine, E0810). A value made with
+//! `Alloc` to drop (E0805) is in error too ([`Walk::fault`]).
 
 use onsa_syntax::ast::{Lit, OperandPlace};
 use onsa_syntax::foreign::{self, RowId};
@@ -17,7 +17,7 @@ use onsa_syntax::foreign::{self, RowId};
 use super::*;
 use crate::binding::{aggregate, unit_variant};
 use crate::clock::{grounded, keeps_delay_state, promote, readable_at};
-use crate::kind::kind_in_body;
+use crate::kind::{Kind, kind_in_body};
 use crate::slot::{Form, Slot};
 
 /// Whether `at` makes a value at the clock `c` one at the clock `k`: it is
@@ -53,6 +53,9 @@ pub(super) enum Fault {
     Alloc(&'static str),
     /// A type that holds a function type (E0810).
     Fn,
+    /// An Affine type (E0810, S-1048 (b)): a flow state and a type that
+    /// holds one.
+    Affine,
 }
 
 /// The branching an `if~` or a `match~` is ([`Walk::check_tilde`]): its
@@ -131,17 +134,33 @@ impl Walk<'_> {
     /// wrong with it, in this order: the same in every mode, reported at
     /// `Check` ([`Self::report_fault`]). A value made with `Alloc` to drop is
     /// in error then (§11.5 gives no rule of its clock): no outer check reads
-    /// its clock; one whose type holds a function type keeps the clock its
-    /// rule gives, which rests on no type (S-1133).
-    // S-1152: every visited expression whose type holds a function is an
-    // E0810 and the first by place is the one reported.
+    /// its clock; one whose type holds a function type or is Affine keeps the
+    /// clock its rule gives, which rests on no type (S-1133).
+    // S-1152: every visited expression whose type holds a function or is
+    // Affine is an E0810 and the first by place is the one reported.
     pub(super) fn fault(&mut self, e: ExprId) -> Option<Fault> {
         let ty = self.ty_of(e);
-        // S-1153: of one expression that is both, E0805 is the one.
+        // S-1153, S-1048 (b): of one expression that is both, E0805 is the
+        // one. Of the two E0810s, that of a function type, whose note walks
+        // the type to it.
         if let Some(what) = self.made(e, ty) {
             return Some(Fault::Alloc(what));
         }
-        crate::signal::holds_fn(self.a, ty).then_some(Fault::Fn)
+        if crate::signal::holds_fn(self.a, ty) {
+            return Some(Fault::Fn);
+        }
+        (self.kind_drops(ty).0 == Some(Kind::Affine)).then_some(Fault::Affine)
+    }
+
+    /// The kind of `ty` in the body and whether its drop needs `Alloc`
+    /// (§4.6, §12.2): the one reading of E0805 and of the E0810 of an Affine
+    /// type ([`Self::fault`]).
+    fn kind_drops(&mut self, ty: TyId) -> (Option<Kind>, bool) {
+        let a = self.a;
+        *self
+            .kind_drops
+            .entry(ty)
+            .or_insert_with(|| (kind_in_body(a, ty, &[]), crate::drop_alloc::Frame::body(a, vec![]).drops(ty)))
     }
 
     /// What `e` is if it makes a value whose drop needs `Alloc` (§11.5,
@@ -163,16 +182,13 @@ impl Walk<'_> {
             _ if aggregate(ast, body, e) || unit_variant(self.a, ast, body, e) => ("this literal", true),
             _ => return None,
         };
-        let a = self.a;
-        let (dup, drops) = *self.dup_drops.entry(ty).or_insert_with(|| {
-            (crate::kind::dup(kind_in_body(a, ty, &[])), crate::drop_alloc::Frame::body(a, vec![]).drops(ty))
-        });
-        (drops && !(dup && literal)).then_some(what)
+        let (kind, drops) = self.kind_drops(ty);
+        (drops && !(crate::kind::dup(kind) && literal)).then_some(what)
     }
 
     /// The diagnostic of the fault `f` of `e`: E0805 of a value made with
     /// `Alloc` to drop, E0810 of a type that holds a function type (§11.3,
-    /// S-372: part of it read too, S-1151).
+    /// S-372: part of it read too, S-1151) or is Affine (S-1048 (b)).
     /// None when the diagnostic kept starts before it, which [`Self::report`]
     /// would keep: the note of the path of an E0810 walks the type.
     pub(super) fn report_fault(&mut self, e: ExprId, f: Fault) {
@@ -192,6 +208,15 @@ impl Walk<'_> {
                 let what = "the type of an expression of a flow body";
                 crate::signal::fn_type_error(self.a, self.ty_of(e), span, what).with_rule(
                     "move this expression into an `rt fn` or a `const` that gives the flow what it reads (`const GAIN: F32 = P.gain`)",
+                )
+            }
+            Fault::Affine => {
+                let msg = format!(
+                    "the type of an expression of a flow body is not Affine; `{}` is Affine (§11.3)",
+                    self.a.display_type(self.ty_of(e))
+                );
+                Diagnostic::new(Stage::Flow, Code::E0810, span, msg).with_rule(
+                    "a flow makes no Affine value (a flow state, a value that holds one): use it in an `fn` or an `rt fn` that returns a value that is Copy",
                 )
             }
         };

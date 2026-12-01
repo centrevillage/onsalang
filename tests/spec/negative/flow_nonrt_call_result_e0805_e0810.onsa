@@ -1,0 +1,113 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§18.1"]
+// fixes = 0
+
+// W8-04 U0a/t, R-552, S-1048 (b), S-1043, S-1153 (spec §11.5: "効果行が空の非 `rt` fn ... 引数のクロックが `init` 以下（`init` か定数）のときだけ呼べる ... 引数が全て定数ならコンパイル時、そうでなければ
+// `init` の段で評価される"; "破棄に `Alloc` の要る所有の値を作る式（呼び出しの結果 ...）は、式のクロックによらず E0805"; §11.3: a part of the body whose type is Affine is E0810; §18.1): a call of a
+// function that is NOT `rt` whose result is not Copy, read by the `sample` stage of a flow (`blen(mkb(sr), x)`, `run0(h.init(sr), x)`), is the error of its VALUE and not the error of the version: E0805
+// when the drop of the result needs `Alloc` (a `Buf`, a `Str` and what holds them), E0810 when it is a flow state and nothing else (§11.3), at the expression that is the call. Before this the form was
+// the E0200 of the version (a call of a function that is not `rt` in an expression at the clock `sample`, with the note "bind the call with a `let` of its own") that stood before both, and the note led to
+// the E0810 of the `let` (negative/flow_affine_let_e0810.onsa). The value is a mistake in any version, so its error stands before the limit of this one (§18.1 is by position, the same expression is
+// E0805 first, S-1153). A result that is Copy is no error of its value and is not here: a call of such a function with `init` arguments is hoisted to `init` (`takef(half_nr(sr), x)` passes, in
+// flow_semantics/flow_affine_not_signal_values.onsa) and its E0200 that stays is in the position of a condition (negative/hoist_cond_unsupported_until_w9_03.onsa). One error per flow, so each form is a
+// flow of its own. `sr` is the `init` input, `x` the `sample` input.
+
+pub flow h(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub struct Both {
+  s: h.State,
+  b: Buf[F32],
+}
+
+pub fn mkb(sr: F32) -> Buf[F32] {
+  panic("x")
+}
+
+pub fn mkst_nr(sr: F32) -> h.State {
+  h.init(sr)
+}
+
+pub fn mkboth(sr: F32) -> Both {
+  panic("x")
+}
+
+pub fn mkopt(sr: F32) -> Option[h.State] {
+  None
+}
+
+pub rt fn blen(b: Buf[F32], x: F32) -> F32 {
+  x
+}
+
+pub rt fn run0(s: h.State, x: F32) -> F32 {
+  x
+}
+
+pub rt fn both_len(b: Both, x: F32) -> F32 {
+  x
+}
+
+pub rt fn opt_len(o: Option[h.State], x: F32) -> F32 {
+  x
+}
+
+// ---------------------------------------------------------------- the drop of the result needs `Alloc`: E0805
+
+pub flow buf_result_in_the_output(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  blen(mkb(sr), x)                                              //~ E0805 @8
+}
+
+pub flow buf_result_in_an_operand(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  x * blen(mkb(sr), x)                                          //~ E0805 @12
+}
+
+pub flow buf_result_in_a_condition(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  if blen(mkb(sr), x) > 0.0 { x } else { 0.0 }                  //~ E0805 @11
+}
+
+pub flow buf_result_in_a_par_body(sr: F32 at init, x: F32 at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    blen(mkb(sr), x)                                            //~ E0805 @10
+  }
+}
+
+pub flow struct_with_a_buf_and_a_state(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  both_len(mkboth(sr), x)                                       //~ E0805 @12
+}
+
+// ---------------------------------------------------------------- a flow state and nothing else: E0810
+
+pub flow state_result_in_the_output(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  run0(mkst_nr(sr), x)                                          //~ E0810 @8
+}
+
+pub flow state_of_the_flow_in_the_output(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  run0(h.init(sr), x)                                           //~ E0810 @8
+}
+
+pub flow state_result_in_an_operand(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  x * run0(mkst_nr(sr), x)                                      //~ E0810 @12
+}
+
+pub flow option_of_a_state_result(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  opt_len(mkopt(sr), x)                                         //~ E0810 @11
+}
+
+pub flow state_result_in_a_par_body(sr: F32 at init, x: F32 at sample) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    run0(mkst_nr(sr), x)                                        //~ E0810 @10
+  }
+}
+
+// ---------------------------------------------------------------- the first by position
+
+pub flow state_then_buf(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  run0(mkst_nr(sr), blen(mkb(sr), x))                           //~ E0810 @8
+}
+
+pub flow buf_then_state(sr: F32 at init, x: F32 at sample) -> F32 at sample {
+  blen(mkb(sr), run0(mkst_nr(sr), x))                           //~ E0805 @8
+}

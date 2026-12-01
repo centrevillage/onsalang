@@ -1,0 +1,90 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§12.2", "§18.1"]
+// fixes = 0
+
+// W8-04 U0a/t, S-1048 (b), S-1153 (spec §11.3: "本体の式（部分式を含む）の型は Affine でもない（E0810。... 破棄に `Alloc` の要る値を作る式は §11.5 の E0805 が先）"; §11.5: a value whose drop needs `Alloc`
+// is E0805; §18.1: by position): the order of the E0805 and the E0810 that passes before and after W8-04. A call that returns a `Buf`, a struct that holds a `Buf` or a `Str` together with a flow
+// state, and `None` as an `Option[Buf[F32]]` are Affine and need `Alloc` to be dropped: they are E0805 and not E0810 (the same expression is both, S-1153), and a `Buf` call that stands before a state
+// is the first by position, so E0805 (a state that stands before a `Buf` is in negative/flow_affine_value_position_e0810.onsa). The E0805 is at the call (the expression that makes the value, S-1043).
+// One error per flow. `@N` is the start of the expression (§3.5).
+
+pub flow h(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub struct Both {
+  s: h.State,
+  b: Buf[F32],
+}
+
+pub struct Named {
+  s: h.State,
+  name: Str,
+}
+
+pub rt fn mkst() -> h.State {
+  panic("x")
+}
+
+pub rt fn mkbuf() -> Buf[F32] {
+  panic("x")
+}
+
+pub rt fn mkboth() -> Both {
+  panic("x")
+}
+
+pub rt fn mknamed() -> Named {
+  panic("x")
+}
+
+pub rt fn peek(s: h.State) -> F32 {
+  1.0
+}
+
+pub rt fn blen(b: Buf[F32]) -> F32 {
+  F32.round_from(b.len())
+}
+
+pub rt fn both_len(b: Both) -> F32 {
+  1.0
+}
+
+pub rt fn named_len(n: Named) -> F32 {
+  1.0
+}
+
+pub rt fn ob_len(o: Option[Buf[F32]]) -> F32 {
+  1.0
+}
+
+pub rt fn buf_st(b: Buf[F32], s: h.State) -> F32 {
+  1.0
+}
+
+pub flow a_call_that_returns_a_buf(x: F32 at sample) -> F32 at sample {
+  x * blen(mkbuf())                                             //~ E0805 @12
+}
+
+pub flow a_call_that_returns_a_struct_with_a_buf(x: F32 at sample) -> F32 at sample {
+  x * both_len(mkboth())                                        //~ E0805 @16
+}
+
+pub flow a_call_that_returns_a_struct_with_a_str(x: F32 at sample) -> F32 at sample {
+  x * named_len(mknamed())                                      //~ E0805 @17
+}
+
+pub flow none_of_a_buf(x: F32 at sample) -> F32 at sample {
+  x * ob_len(None)                                              //~ E0805 @14
+}
+
+pub flow a_buf_then_a_state(x: F32 at sample) -> F32 at sample {
+  x * buf_st(mkbuf(), mkst())                                   //~ E0805 @14
+}
+
+pub flow a_buf_in_a_let_then_a_state(x: F32 at sample) -> F32 at sample {
+  let a = x * blen(mkbuf())                                     //~ E0805 @20
+  let b = a * peek(mkst())
+  b
+}

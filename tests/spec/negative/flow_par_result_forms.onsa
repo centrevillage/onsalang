@@ -91,9 +91,10 @@ pub flow tuple_with_a_text(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the element is a `Buf`
 
-// The `Buf` is made by a call with an effect (`zeroed`, E0805 of the call), which starts after the `par~`, so the E0810 of the `par~` is the error of the flow (§18.1).
+// The `Buf` is made by a call with an effect (`zeroed`, E0805 of the call), which starts after the `par~`, so an E0810 before it is the error of the flow (§18.1):
+// that of the parenthesized `par~`, whose type `[Buf[F32]; 2]` is Affine (§11.3, S-1048 (b)) and which starts before the `par~` (the first by place, S-1152).
 pub flow buf_element(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from((par i in 0 ..< 2 { Buf::[F32].zeroed(2) })[0].len())  //~ E0810 @23
+  x * F32.round_from((par i in 0 ..< 2 { Buf::[F32].zeroed(2) })[0].len())  //~ E0810 @22
 }
 
 // ---------------------------------------------------------------- a `par~` in a `par~`

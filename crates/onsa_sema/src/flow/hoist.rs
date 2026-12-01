@@ -298,7 +298,9 @@ impl Choose<'_> {
         }
     }
 
-    fn copy(&self, e: ExprId) -> bool {
+    /// Whether the type of `e` is Copy: one that is not is not hoisted
+    /// (S-1046 (a)).
+    pub(super) fn copy(&self, e: ExprId) -> bool {
         self.body.expr_types.get(&e).is_some_and(|&ty| crate::kind::not_copy(self.a, ty).is_none())
     }
 }

@@ -1,0 +1,301 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§5.2", "§12.2", "§18.1"]
+// fixes = 0
+
+// W8-04 U0a/t, S-1048 (b), R-551 (spec §11.3: "本体の式（部分式を含む）の型は Affine でもない（E0810。flow の状態 `f.State` とそれを含む型。破棄に `Alloc` の要る値を作る式は
+// §11.5 の E0805 が先）"; §4.6: Affine is `Buf`, a type that implements `Drop`, the state of a flow (`f.State`) and the types that hold them): no expression of the body of a flow has
+// a type that is Affine, a part of an expression too, so a flow body makes no value that has to be moved or dropped. The forms that hold a flow state and do not need `Alloc` to
+// be dropped are the subject here (one with a `Buf` or a `Str` in it is E0805 first, in flow_affine_alloc_order_e0805.onsa).
+// - the binding of an arm (R-551): `match mks() { Some(st) => ... }` takes `st: h.State` out of a value of `Option[h.State]`. The moved-twice form, the read after the move and
+//   the form that moves it once are all the one error (a flow body is not checked for moves, and what has no way to be held is not made), at the first expression by position:
+//   the value that is matched (`mks()`), not the binding (a pattern is no expression),
+// - the field of a value that is made on the spot (`eat1(mkw().s)`, `mkw().n`): the value that holds the state is the error, also when the part that is read is a number,
+// - the value that is made: a literal of the type (`None` as an `Option[h.State]`, `Some(..)`, a tuple, an array, a struct), and the call of a function that returns it,
+// - a type of the user that holds a state (an enum, a struct, a generic one): the type after the instantiation counts, so `pass(mkst())` of the generic `pass[T]` is `h.State`.
+// Each form is a flow of its own (one error per flow, §18.1). The marker is on the first by position; `@N` is the start of the expression (§3.5). Inside an expression that holds
+// another (`peek(give(mkst()))`) the outer one starts first and is the one reported, and of two that start at the same place (`mkw()` and `mkw().s`) the shorter one is.
+// The functions that make a state are `rt` and make it by `panic` (a value is not needed to check): a flow body has no way to hold a state, and that is the rule.
+
+pub flow h(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub struct W {
+  s: h.State,
+  n: F32,
+}
+
+pub struct Held {
+  o: Option[h.State],
+}
+
+pub enum Slot[T: ?Dup] {
+  Empty,
+  Full(T),
+}
+
+pub struct Pair[T: ?Dup] {
+  a: T,
+  n: U32,
+}
+
+pub rt fn mkst() -> h.State {
+  panic("x")
+}
+
+pub rt fn mks() -> Option[h.State] {
+  None
+}
+
+pub rt fn mkw() -> W {
+  panic("x")
+}
+
+pub rt fn mkp() -> (h.State, U32) {
+  panic("x")
+}
+
+pub rt fn mkpo() -> Option[(h.State, U32)] {
+  None
+}
+
+pub rt fn mkheld() -> Held {
+  Held { o: None }
+}
+
+pub rt fn slot() -> Slot[h.State] {
+  Slot.Empty
+}
+
+pub rt fn pair() -> Pair[h.State] {
+  panic("x")
+}
+
+pub rt fn give(move s: h.State) -> h.State {
+  s
+}
+
+pub rt fn eat1(move s: h.State) -> F32 {
+  1.0
+}
+
+pub rt fn peek(s: h.State) -> F32 {
+  1.0
+}
+
+pub rt fn peek2(o: Option[h.State]) -> F32 {
+  1.0
+}
+
+pub rt fn peekp(p: (h.State, U32)) -> F32 {
+  1.0
+}
+
+pub rt fn peekq(p: (F32, Option[h.State])) -> F32 {
+  p.0
+}
+
+pub rt fn peekw(w: W) -> F32 {
+  w.n
+}
+
+pub rt fn count[T: ?Dup](v: T) -> F32 {
+  1.0
+}
+
+pub rt fn pass[T: ?Dup](move v: T) -> T {
+  v
+}
+
+pub rt fn is_full[T: ?Dup](s: Slot[T]) -> F32 {
+  1.0
+}
+
+pub rt fn pair_n[T: ?Dup](p: Pair[T]) -> F32 {
+  F32.round_from(p.n)
+}
+
+// ---------------------------------------------------------------- the binding of an arm (R-551)
+
+pub flow arm_moved_twice(x: F32 at sample) -> F32 at sample {
+  match mks() {                                                 //~ E0810 @9
+    Some(st) => x * eat1(st) * eat1(st),
+    None => 0.0,
+  }
+}
+
+pub flow arm_read_after_the_move(x: F32 at sample) -> F32 at sample {
+  match mks() {                                                 //~ E0810 @9
+    Some(st) => peek(give(st)) * peek(st),
+    None => 0.0,
+  }
+}
+
+pub flow arm_moved_once(x: F32 at sample) -> F32 at sample {
+  match mks() {                                                 //~ E0810 @9
+    Some(st) => x * eat1(st),
+    None => 0.0,
+  }
+}
+
+pub flow arm_read_only(x: F32 at sample) -> F32 at sample {
+  match mks() {                                                 //~ E0810 @9
+    Some(st) => x * peek(st),
+    None => 0.0,
+  }
+}
+
+pub flow arm_binding_not_used(x: F32 at sample) -> F32 at sample {
+  match mks() {                                                 //~ E0810 @9
+    Some(_) => x,
+    None => 0.0,
+  }
+}
+
+pub flow arm_of_a_tuple_in_an_option(x: F32 at sample) -> F32 at sample {
+  match mkpo() {                                                //~ E0810 @9
+    Some((st, n)) => x * peek(st) * F32.round_from(n),
+    None => 0.0,
+  }
+}
+
+pub flow arm_of_a_field_of_a_call(x: F32 at sample) -> F32 at sample {
+  match mkheld().o {                                            //~ E0810 @9
+    Some(st) => x * peek(st),
+    None => 0.0,
+  }
+}
+
+pub flow arm_of_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  match if c { mks() } else { None } {                          //~ E0810 @9
+    Some(st) => x * peek(st),
+    None => 0.0,
+  }
+}
+
+// ---------------------------------------------------------------- the field of a value that is made on the spot
+
+pub flow field_moved_to_a_callee(x: F32 at sample) -> F32 at sample {
+  x * eat1(mkw().s)                                             //~ E0810 @12
+}
+
+pub flow field_borrowed(x: F32 at sample) -> F32 at sample {
+  x * peek(mkw().s)                                             //~ E0810 @12
+}
+
+pub flow field_that_is_a_number(x: F32 at sample) -> F32 at sample {
+  x * mkw().n                                                   //~ E0810 @7
+}
+
+pub flow element_of_a_tuple(x: F32 at sample) -> F32 at sample {
+  x * peek(mkp().0)                                             //~ E0810 @12
+}
+
+pub flow number_of_a_tuple(x: F32 at sample) -> F32 at sample {
+  x * F32.round_from(mkp().1)                                   //~ E0810 @22
+}
+
+pub flow field_of_a_literal(x: F32 at sample) -> F32 at sample {
+  x * peek(W { s: mkst(), n: x }.s)                             //~ E0810 @12
+}
+
+// ---------------------------------------------------------------- the value that is made
+
+pub flow none_as_an_option_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * peek2(None)                                               //~ E0810 @13
+}
+
+pub flow some_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * peek2(Some(mkst()))                                       //~ E0810 @13
+}
+
+pub flow call_that_returns_a_state(x: F32 at sample) -> F32 at sample {
+  x * peek(mkst())                                              //~ E0810 @12
+}
+
+pub flow call_that_returns_an_option(x: F32 at sample) -> F32 at sample {
+  x * peek2(mks())                                              //~ E0810 @13
+}
+
+pub flow call_that_returns_a_tuple(x: F32 at sample) -> F32 at sample {
+  x * peekp(mkp())                                              //~ E0810 @13
+}
+
+pub flow call_that_returns_a_struct(x: F32 at sample) -> F32 at sample {
+  x * peekw(mkw())                                              //~ E0810 @13
+}
+
+pub flow call_that_returns_the_state_it_was_given(x: F32 at sample) -> F32 at sample {
+  x * peek(give(mkst()))                                        //~ E0810 @12
+}
+
+pub flow tuple_literal_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * peekp((mkst(), 1))                                        //~ E0810 @13
+}
+
+pub flow struct_literal_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * peekw(W { s: mkst(), n: x })                              //~ E0810 @13
+}
+
+pub flow array_literal_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * count([mkst()])                                           //~ E0810 @13
+}
+
+pub flow struct_literal_that_holds_none(x: F32 at sample) -> F32 at sample {
+  x * count(Held { o: None })                                   //~ E0810 @13
+}
+
+pub flow none_inside_a_literal(x: F32 at sample) -> F32 at sample {
+  x * peekq((x, None))                                          //~ E0810 @13
+}
+
+// ---------------------------------------------------------------- a type of the user, a generic one
+
+pub flow enum_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * is_full(slot())                                           //~ E0810 @15
+}
+
+pub flow unit_variant_of_a_generic_enum(x: F32 at sample) -> F32 at sample {
+  x * is_full::[h.State](Slot.Empty)                            //~ E0810 @26
+}
+
+pub flow variant_with_a_state(x: F32 at sample) -> F32 at sample {
+  x * is_full(Slot.Full(mkst()))                                //~ E0810 @15
+}
+
+pub flow struct_of_a_state(x: F32 at sample) -> F32 at sample {
+  x * pair_n(pair())                                            //~ E0810 @14
+}
+
+pub flow generic_function_over_a_state(x: F32 at sample) -> F32 at sample {
+  x * count(mkst())                                             //~ E0810 @13
+}
+
+pub flow generic_function_over_an_option(x: F32 at sample) -> F32 at sample {
+  x * count(mks())                                              //~ E0810 @13
+}
+
+pub flow generic_result_is_a_state(x: F32 at sample) -> F32 at sample {
+  x * peek(pass(mkst()))                                        //~ E0810 @12
+}
+
+pub flow generic_result_is_an_option(x: F32 at sample) -> F32 at sample {
+  x * peek2(pass(mks()))                                        //~ E0810 @13
+}
+
+pub flow nested_generic_types(x: F32 at sample) -> F32 at sample {
+  x * count(Some(Slot.Full(mkst())))                            //~ E0810 @13
+}
+
+// ---------------------------------------------------------------- not errors: the type is not Affine
+
+pub flow not_errors(x: F32 at sample) -> F32 at sample {
+  let a = count(x)
+  let b = count(Some(x))
+  let c = count(Slot.Full(x))
+  let d = pair_n(Pair { a: x, n: 3 })
+  let e = count::[Option[F32]](None)
+  let f = is_full::[F32](Slot.Empty)
+  a + b + c + d + e + f
+}

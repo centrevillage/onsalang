@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§18.1"]
+// fixes = 0
+
+// W8-04 U0a/b, S-1048 (b), S-1133 (spec §11.3: the E0810 of an Affine expression of a flow body changes no rule of its clock): the Affine `mkst_x(x)` keeps the clock its
+// rule gives (`sample`, from `x`), so the outer call of `f_nr`, a function that is not `rt` whose argument is then at `sample`, is an E0815 as well; the first by place is the outer one,
+// which starts first (§18.1, S-1152). Were the clock of the Affine expression an error, the outer call would be silent and the E0810 would be the one.
+
+pub flow h(x: F32 at sample) -> F32 at sample { prev~(x) }
+pub rt fn mkst_x(v: F32) -> h.State { panic("x") }
+pub rt fn peek(s: h.State) -> F32 { 1.0 }
+pub fn f_nr(a: F32, b: F32) -> F32 { a + b }
+
+pub flow outer_call_over_an_affine_one(x: F32 at sample) -> F32 at sample {
+  x * f_nr(peek(mkst_x(x)), 1.0) //~ E0815 @7
+}

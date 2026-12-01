@@ -110,8 +110,9 @@ features! {
     ComputedArrayLengths: Language, "constants computed by expressions as array lengths",
         Some("give the constant a literal value, or write the length as a literal");
     /// `{}`: the clock. R-17, S-33: hoisting computes it at `init`, but not
-    /// with constant arguments only (W9-03) or of a type that is not Copy
-    /// (S-1160); under a condition decided after `init` it is E0815.
+    /// with constant arguments only (W9-03; one of a type that is not Copy
+    /// is E0805 or E0810, R-552); under a condition decided after `init` it
+    /// is E0815.
     NonRtCallAtClock: Language, "a call of a function that is not `rt` in an expression at the clock `{}`",
         Some("bind the call with a `let` of its own, which is computed at `init`");
     /// §11.3, S-1078: the N of a derived clock of a port computed by an

@@ -1,0 +1,97 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§12.2", "§5.4"]
+
+// W8-04 U0a/t, S-1048 (b) (spec §11.3: a part of the body of a flow whose type is Affine is E0810): WHAT STAYS VALID when the Affine value is not in the flow body. The rule is about the type of an
+// expression of the body, so (the static Shared values that a body reads are in flow_affine_not_signal_values_shared.onsa, which `onsa test` cannot run in this version: E0200 of `Str`)
+// - the state of a flow made and used INSIDE a function is not an expression of the body: `peek_none()` (an `rt fn` that passes `None` as an `Option[h.State]` to a function) and `init_gain(k)` (a
+//   function that is not `rt` and makes `h.init(k)` in its body) take and return numbers, which is how an expression with a state in it is written (S-1048: "Copy の値を返す `fn` か `rt fn` に包む"),
+// - a call of a function that is not `rt` whose result is Copy, with `init` arguments, is computed at `init` (§11.5): `takef(half_nr(sr), x)`, also bound by a `let` of its own,
+//   so the note that the form with a result that is not Copy once had (R-552) is for a result that is not Copy only.
+// The values: `f.render(cfg, params, xs, sample_rate)` (§11.6).
+
+pub flow h(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub rt fn peek(s: h.State) -> F32 {
+  2.0
+}
+
+pub rt fn peek2(o: Option[h.State]) -> F32 {
+  3.0
+}
+
+pub rt fn peek_none() -> F32 {
+  peek2(None)
+}
+
+pub fn init_gain(k: F32) -> F32 {
+  peek(h.init(k)) * k
+}
+
+pub fn half_nr(v: F32) -> F32 {
+  v * 0.5
+}
+
+pub rt fn takef(v: F32, x: F32) -> F32 {
+  x * v
+}
+
+// ---------------------------------------------------------------- a state that is made and used inside a function
+
+pub flow state_inside_an_rt_fn(x: F32 at sample) -> F32 at sample {
+  x * peek_none()
+}
+
+pub flow state_inside_a_function_at_init(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  let g = init_gain(k)
+  x * g
+}
+
+pub flow state_inside_a_function_in_the_output(x: F32 at sample, k: F32 at init) -> F32 at sample {
+  x * init_gain(k)
+}
+
+// ---------------------------------------------------------------- a result that is Copy of a function that is not `rt`
+
+pub flow copy_result_in_the_output(x: F32 at sample, sr: F32 at init) -> F32 at sample {
+  takef(half_nr(sr), x)
+}
+
+pub flow copy_result_in_a_let(x: F32 at sample, sr: F32 at init) -> F32 at sample {
+  let c = half_nr(sr)
+  takef(c, x)
+}
+
+test "the state used inside an rt function" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = state_inside_an_rt_fn.render(xs, 8.0)
+  assert o.out[0] == 3.0
+  assert o.out[1] == 6.0
+}
+
+test "the state made inside a function at init" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let cfg = state_inside_a_function_at_init.Config { k: 3.0 }
+  let o = state_inside_a_function_at_init.render(cfg, xs, 8.0)
+  assert o.out[0] == 6.0
+  assert o.out[1] == 12.0
+  let cfg2 = state_inside_a_function_in_the_output.Config { k: 3.0 }
+  let p = state_inside_a_function_in_the_output.render(cfg2, xs, 8.0)
+  assert p.out[0] == 6.0
+  assert p.out[1] == 12.0
+}
+
+test "a result that is Copy of a function that is not rt, with init arguments" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let cfg = copy_result_in_the_output.Config { sr: 8.0 }
+  let o = copy_result_in_the_output.render(cfg, xs, 8.0)
+  assert o.out[0] == 4.0
+  assert o.out[1] == 8.0
+  let cfg2 = copy_result_in_a_let.Config { sr: 8.0 }
+  let p = copy_result_in_a_let.render(cfg2, xs, 8.0)
+  assert p.out[0] == 4.0
+  assert p.out[1] == 8.0
+}
