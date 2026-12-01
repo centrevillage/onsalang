@@ -37,7 +37,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 - `Prim` は `std.math` の `target` 宣言と組込みのメンバ（`trunc_sat_from`、`to_bits`、`Span.len` など）。`Prim` の一覧は `onsa_sema::prim` に置き（`onsa_core::prim` が再輸出する）、各バックエンドはこの一覧に対して対応表（`supports`）を持つ（表の欠けはテストで検出、`design/06-placement.md` の「`Prim` の表」の行）。
 - `verify(Module)` は、常に（release も）段の境目ごとに走らせる（降下と正規化の後、ターゲットの pass の後）。失敗は内部エラー（終了コード 101、診断コード無し。S-67）で、破った規則の番号、関数名、Core の位置を報告し、その関数の Core のダンプを不具合の報告用に残す（レビュー R-82）。検証器は D-15 に従い、Core の構造から性質を確かめる。
   規則は次の一覧で全てである。規則ごとに、その規則だけを破った Core を手で作って検証器が拒むことを確かめる否定のテストを置く。Core の形を変えるときは、一覧・検証器・テストを一緒に直す。
-  V-09・V-10・V-30 と V-13 の代入の分は、正規化した Core にだけ当てる。Core は自分の形（`Module::form`: 降下の後は `Lowered`、正規化の後は `Normal`）を持ち、段の境目の検証（定数の段を含む）はその形で行う（W8-03 C4a、2026-11-30）。正規化を外した Core（差分テストの `LowerOptions::skip_normalize`）は `Lowered` のまま。
+  V-09・V-10・V-24・V-30 と V-13 の代入の分は、正規化した Core にだけ当てる。Core は自分の形（`Module::form`: 降下の後は `Lowered`、正規化の後は `Normal`）を持ち、段の境目の検証（定数の段を含む）はその形で行う（W8-03 C4a、2026-11-30）。正規化を外した Core（差分テストの `LowerOptions::skip_normalize`）は `Lowered` のまま。
   正規化は全ての関数を書き終える。受け持てない Core（名付けの型が引けない場所、場所でも視点でもない `inout` を取る、平らにしていない子のブロック）は `order::Halt` で内部エラー（`LowerFailure::Order`、終了コード 101）とする。
 
 | 番号 | 規則 | 出典 |
@@ -65,6 +65,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-21 | `Alias` の局所変数（`LocalKind::Alias`）は一つの `Alias` の文だけで定義し、`write: false` なら代入・`inout` の引数・`write: true` の `Alias` の根にならない。V-05・V-28 は別名を参照先の場所（`alias::resolve`）で見る。別名を通さずに書いた場所と、その後の別名の使いの場所（別名を根とする最も外の `Field`・`Index` の鎖の場所。鎖の無い使いは参照先の全体）が重なれば（`paths::disjoint`）、その使いを拒む（sema の E0702 と同じ比べ方。構造化した制御の上の一回の歩きで、合流は腕ごとに書いた場所の和。ループの中で使った後に同じループで参照先と重なる場所を書くことも拒む）。呼び出しの `inout` の引数が書く場所は、呼び先の表（V-29）で狭める | R-81、W8-03 |
 | V-22 | 式と文の入れ子の深さ（節点は `Block`・文・式・`Place`、関数の本体と定数の初期化式が 1）が `CORE_DEPTH_LIMIT`（1400）以下。降下の直後と各段の検証の頭で、明示のスタックで数える。§2.5 の深さの内の正しいプログラムは、定数の値の入れ子（宣言の鎖に比例、R-319 の残り）が上限を超えない限り通る（超えれば内部エラー。利用者の判断） | R-319、W8-02 |
 | V-23 | `Panic` の表示する値（`shown`）は、空か二つで、二つなら `origin` が `Assert`。各値は繰り返せる（`effects::repeatable`: 書き込み・呼び出し・効果のある `Prim`・文の形を含まない）。表示する値は比べの後に読み直す（S-1261） | S-1261、W8-03 |
+| V-24 | `ForRange` の端（`lo`・`hi`）はリテラル・定数・値の局所変数（`LocalKind::Value`）で、端の局所変数は本体の中で代入・`inout` の引数・`write: true` の `Alias` の参照先（`alias::resolve` の後の根）・`let`・内側の `ForRange` の変数の根にならない（端は輪の前に一度だけ評価する、§3.5・S-188） | S-188、W8-03 |
 | V-25 | 範囲の内と決まった添字（`Bounds::Known`）は、flow に生成した `process`（`FlowFns::process`、名前で比べない）のサンプルループ（`ForRange`）の中にあるか、区間の段（`bounds.rs`）が範囲の内と示せる（検証器は段と同じ関数で示し直す） | S-196、S-1264 |
 | V-26 | 書き位置の記録（`FlowMeta.states` の `below: N`）を持つ欄への書き込み（その欄で終わる場所への代入、その型の構造体のリテラルのその欄の要素）は区間が N 未満で、その欄そのものを `inout` の引数にしない（W8-07 までは `Zeroed` を 0 と数える）。区間の段はその欄の読みを `[0, N−1]` とみなす（型の全ての値がこれで保たれる。Core の外から状態を書く者の義務は R-536） | S-1264 |
 | V-28 | `ForRange` の変数は、本体の中で代入・`inout` の引数・`let`・内側の `ForRange` の根にならない（V-25 の区間の前提） | S-1264 |
