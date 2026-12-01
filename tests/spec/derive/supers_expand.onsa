@@ -8,7 +8,7 @@
 // that lists `Ord` has `==` (`PartialEq`), meets `T: Eq`, `T: PartialOrd` and `T: Ord`, and the list that writes the traits above as well, in
 // any order, gives the same. A list gives no trait that is not above a trait of the list: `Eq` and `PartialOrd` together give `Ord` no more than
 // either does (not_supers_neg.onsa). The types here have fields that meet all the traits, so
-// nothing is reported. `<` is only checked here: the Core of the comparison is W8-10 (S-135). The values of `==` are in supers_values.onsa.
+// nothing is reported. `<` is only checked here: its values are in order_struct.onsa and order_enum.onsa, and the values of `==` are in supers_values.onsa.
 
 pub struct Ranked: Ord {
   rank: U32,

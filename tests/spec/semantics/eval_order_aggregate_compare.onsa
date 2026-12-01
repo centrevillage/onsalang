@@ -1,0 +1,176 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§6.3"]
+
+// W8-10 U1/t, R-119 (spec §3.5: "左から右に評価する。二項演算子は左の被演算子から、呼び出しは呼び先の式、レシーバ、引数の順に、struct / 配列 / タプルのリテラルは書いた順に評価する"; "panic しうる式が複数あるときは、
+// この順で最初に panic する式が報告される"): the operands of `<` `<=` `>` `>=` when they are tuples, arrays and derived structs that have effects. Both operands are evaluated, the left one first and each once,
+// before any element is compared (the lexicographic comparison decides at the first pair that differs, but that is the comparison, not the evaluation), so a panic in an element of the right operand is reported
+// even when the first elements already decide. `tick` appends the digit `d` to the log (`log * 10 + d`) and returns the value it is given, so the log tells the order and the number of the evaluations. Each
+// value is worked out by hand from §3.5 and §6.3. The same functions run in the C that the compiler writes in tests/host/order_aggregate_c.onsa.
+
+pub struct Pt: PartialOrd {
+  a: U32,
+  b: U32,
+}
+
+fn tick(inout log: U32, d: U32, v: (U32, U32)) -> (U32, U32) {
+  log = log * 10 + d
+  v
+}
+
+fn tick_array(inout log: U32, d: U32, v: [U32; 3]) -> [U32; 3] {
+  log = log * 10 + d
+  v
+}
+
+fn tick_pt(inout log: U32, d: U32, a: U32, b: U32) -> Pt {
+  log = log * 10 + d
+  Pt { a: a, b: b }
+}
+
+// A value that depends on the log at the time of the call: the value is the order.
+fn now(inout log: U32, d: U32) -> (U32, U32) {
+  log = log * 10 + d
+  (log, d)
+}
+
+test "the left operand of a comparison of tuples is evaluated before the right one" {
+  var log: U32 = 0
+  let r = tick(inout log, 1, (1, 5)) < tick(inout log, 2, (1, 6))
+  assert log == 12
+  assert r
+}
+
+test "the values are those of the operands in the order, not of the reverse order" {
+  var log: U32 = 0
+  let r = now(inout log, 1) < now(inout log, 2)
+  assert log == 12
+  assert r
+  var log2: U32 = 0
+  let s = now(inout log2, 1) > now(inout log2, 2)
+  assert log2 == 12
+  assert !s
+}
+
+test "the log goes through the two calls in order when it does not start at 0" {
+  var log: U32 = 7
+  let r = now(inout log, 1) < now(inout log, 2)
+  assert log == 7 * 100 + 12
+  assert r
+}
+
+test "each operand is evaluated once whichever of the four comparisons is used" {
+  var a: U32 = 0
+  let r1 = tick(inout a, 1, (3, 3)) < tick(inout a, 2, (3, 3))
+  assert a == 12
+  assert !r1
+  var b: U32 = 0
+  let r2 = tick(inout b, 1, (3, 3)) <= tick(inout b, 2, (3, 3))
+  assert b == 12
+  assert r2
+  var c: U32 = 0
+  let r3 = tick(inout c, 1, (3, 3)) > tick(inout c, 2, (3, 3))
+  assert c == 12
+  assert !r3
+  var d: U32 = 0
+  let r4 = tick(inout d, 1, (3, 3)) >= tick(inout d, 2, (3, 3))
+  assert d == 12
+  assert r4
+}
+
+test "each operand is evaluated once when the first elements already decide" {
+  var log: U32 = 0
+  let r = tick(inout log, 1, (1, 9)) < tick(inout log, 2, (2, 0))
+  assert log == 12
+  assert r
+  var log2: U32 = 0
+  let s = tick(inout log2, 1, (2, 0)) < tick(inout log2, 2, (1, 9))
+  assert log2 == 12
+  assert !s
+}
+
+test "arrays that have effects are evaluated in order and once" {
+  var log: U32 = 0
+  let r = tick_array(inout log, 1, [1, 2, 3]) < tick_array(inout log, 2, [1, 2, 4])
+  assert log == 12
+  assert r
+  var log2: U32 = 0
+  let s = tick_array(inout log2, 1, [1, 2, 3]) >= tick_array(inout log2, 2, [1, 2, 3])
+  assert log2 == 12
+  assert s
+}
+
+test "derived structs that have effects are evaluated in order and once" {
+  var log: U32 = 0
+  let r = tick_pt(inout log, 1, 4, 5) < tick_pt(inout log, 2, 4, 6)
+  assert log == 12
+  assert r
+  var log2: U32 = 0
+  let s = tick_pt(inout log2, 1, 4, 5) > tick_pt(inout log2, 2, 4, 5)
+  assert log2 == 12
+  assert !s
+}
+
+test "the elements of a tuple literal are evaluated in the order they are written, before the comparison" {
+  var log: U32 = 0
+  let r = (bump(inout log, 1), bump(inout log, 2)) < (bump(inout log, 3), bump(inout log, 4))
+  assert log == 1234
+  assert r
+}
+
+fn bump(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+test "a comparison of tuples inside the condition of an if is evaluated once and then one branch" {
+  var log: U32 = 0
+  let n = if tick(inout log, 1, (1, 2)) < tick(inout log, 2, (1, 3)) {
+    bump(inout log, 3)
+  } else {
+    bump(inout log, 4)
+  }
+  assert log == 123
+  assert n == 3
+}
+
+test "a comparison on the left of && that is false leaves the right side unevaluated" {
+  var log: U32 = 0
+  let r = tick(inout log, 1, (2, 0)) < tick(inout log, 2, (1, 0)) && bump(inout log, 3) == 3
+  assert log == 12
+  assert !r
+  var log2: U32 = 0
+  let s = tick(inout log2, 1, (1, 0)) < tick(inout log2, 2, (2, 0)) && bump(inout log2, 3) == 3
+  assert log2 == 123
+  assert s
+}
+
+test "the left operand panics before the right one" {
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let z: U32 = 0
+  let r = (xs[i], 0) < (0, 1 / z)   //~ PANIC "the left operand panics before the right one" @12
+  assert r
+}
+
+test "the right operand is evaluated in full before the comparison decides, a panic in a later element is reported" {
+  let z: U32 = 0
+  let r = (1, 0) < (2, 100 / z)   //~ PANIC "the right operand is evaluated in full before the comparison decides, a panic in a later element is reported" @24
+  assert r
+}
+
+test "the same for arrays: a panic in the right array is reported when the left one decides" {
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let r = [1, 0] < [2, xs[i]]   //~ PANIC "the same for arrays: a panic in the right array is reported when the left one decides" @24
+  assert r
+}
+
+test "the left operand of an array comparison panics before the right one" {
+  let z: U32 = 0
+  let xs: [U32; 2] = [1, 2]
+  let i: U32 = 5
+  let r = [1 / z, 0] < [xs[i], 0]   //~ PANIC "the left operand of an array comparison panics before the right one" @12
+  assert r
+}

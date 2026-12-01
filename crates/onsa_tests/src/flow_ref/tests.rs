@@ -523,9 +523,16 @@ fn arrays_of_one_length_are_equal_when_every_element_is() {
         (Bin::Eq, arr(&[-0.0]), arr(&[0.0]), t(true)),
         (Bin::Eq, arr(&[f32::NAN]), arr(&[f32::NAN]), t(false)),
         (Bin::Eq, Value::Array(vec![]), Value::Array(vec![]), t(true)),
+        // The order (§6.3): the first pair that is not equal decides, and all four are false when it has none.
+        (Bin::Lt, arr(&[0.0]), arr(&[1.0]), t(true)),
+        (Bin::Lt, arr(&[1.0, f32::NAN]), arr(&[2.0, 0.0]), t(true)),
+        (Bin::Ge, arr(&[f32::NAN, 0.0]), arr(&[1.0, 0.0]), t(false)),
+        (Bin::Le, arr(&[f32::NAN]), arr(&[f32::NAN]), t(false)),
+        (Bin::Ge, arr(&[-0.0, 2.0]), arr(&[0.0, 2.0]), t(true)),
+        (Bin::Gt, Value::Array(vec![]), Value::Array(vec![]), t(false)),
     ]);
     assert!(matches!(binary(Bin::Eq, &arr(&[0.0]), &arr(&[0.0, 0.0])), Err(Fault::Internal(_))));
-    assert!(matches!(binary(Bin::Lt, &arr(&[0.0]), &arr(&[1.0])), Err(Fault::Internal(_))));
+    assert!(matches!(binary(Bin::Lt, &arr(&[0.0]), &arr(&[0.0, 0.0])), Err(Fault::Internal(_))));
 }
 
 #[test]

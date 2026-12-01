@@ -387,6 +387,177 @@ fn tuples_arrays_options_and_results_show_their_elements() {
     );
 }
 
+/// §18.1 (S-1261) and §6.3 (R-119, W8-10): the order of two tuples or arrays (`<` `<=` `>` `>=`) is a
+/// comparison like `==`, so a failed one gives the two values it compared, in the `Show` form of §6.3:
+/// each of the four operators, a tuple and an array, literals and variables, a negative number, a `Char`,
+/// floats (a NaN, which makes the four comparisons false), an array of length 0, and a nest of both. An
+/// operand with an effect is evaluated once, in order, and the values shown are the values compared.
+#[test]
+fn the_order_of_tuples_and_arrays_shows_both_sides() {
+    run_cases(
+        "values_order_aggregates",
+        COUNTERS,
+        &[
+            show(
+                "tuple less",
+                "let a: (I32, I32) = (1, 2)\nlet b: (I32, I32) = (1, 1)\nassert a < b",
+                "(1, 2)",
+                "(1, 1)",
+            ),
+            show("tuple literals", "assert (1, 2) < (1, 1)", "(1, 2)", "(1, 1)"),
+            show("tuple less or equal", "assert (2, 0) <= (1, 9)", "(2, 0)", "(1, 9)"),
+            show("tuple greater", "assert (1, 1) > (1, 2)", "(1, 1)", "(1, 2)"),
+            show("tuple greater or equal", "assert (1, 1) >= (1, 2)", "(1, 1)", "(1, 2)"),
+            show("equal tuples are not smaller", "let a: (I32, I32) = (3, 4)\nassert a < a", "(3, 4)", "(3, 4)"),
+            show("negative numbers", "assert (-1, 2) < (-2, 9)", "(-1, 2)", "(-2, 9)"),
+            show("a char", "assert (1, 'b') < (1, 'a')", "(1, 'b')", "(1, 'a')"),
+            show(
+                "array greater",
+                "let a: [I32; 3] = [1, 2, 3]\nlet b: [I32; 3] = [1, 2, 4]\nassert a > b",
+                "[1, 2, 3]",
+                "[1, 2, 4]",
+            ),
+            show(
+                "array less or equal",
+                "let a: [U8; 2] = [2, 0]\nlet b: [U8; 2] = [1, 9]\nassert a <= b",
+                "[2, 0]",
+                "[1, 9]",
+            ),
+            show(
+                "array of chars",
+                "let a: [Char; 2] = ['b', 'a']\nlet b: [Char; 2] = ['a', 'z']\nassert a < b",
+                "['b', 'a']",
+                "['a', 'z']",
+            ),
+            show("empty arrays", "let a: [I32; 0] = []\nassert a < a", "[]", "[]"),
+            show(
+                "a NaN makes all four false",
+                "let n: F32 = F32.NAN\nlet a: [F32; 2] = [n, 0.0]\nlet b: [F32; 2] = [1.0, 0.0]\nassert a < b",
+                "[NaN, 0.0]",
+                "[1.0, 0.0]",
+            ),
+            show(
+                "a NaN is not equal to itself in the order",
+                "let n: F64 = F64.NAN\nlet a: [F64; 1] = [n]\nassert a <= a",
+                "[NaN]",
+                "[NaN]",
+            ),
+            show(
+                "floats after the decided pair",
+                "let n: F32 = F32.NAN\nlet a: (F32, F32) = (1.0, n)\nlet b: (F32, F32) = (2.0, 0.0)\nassert a > b",
+                "(1.0, NaN)",
+                "(2.0, 0.0)",
+            ),
+            show(
+                "negative zero",
+                "let z: F64 = -0.0\nlet a: [F64; 1] = [z]\nlet b: [F64; 1] = [0.0]\nassert a < b",
+                "[-0.0]",
+                "[0.0]",
+            ),
+            show(
+                "a tuple in a tuple and an array in a tuple",
+                "let a: ((I32, Char), [I32; 2]) = ((1, 'a'), [2, 3])\nlet b: ((I32, Char), [I32; 2]) = ((1, 'a'), [2, 2])\nassert a < b",
+                "((1, 'a'), [2, 3])",
+                "((1, 'a'), [2, 2])",
+            ),
+            show(
+                "an array of tuples",
+                "let a: [(U8, Char); 2] = [(1, 'a'), (2, 'b')]\nassert a > [(1, 'a'), (2, 'c')]",
+                "[(1, 'a'), (2, 'b')]",
+                "[(1, 'a'), (2, 'c')]",
+            ),
+            show(
+                "a call on each side",
+                "var n: I32 = 0\nassert (next(inout n), 9) > (next(inout n), 0)",
+                "(1, 9)",
+                "(2, 0)",
+            ),
+            show(
+                "the same with parentheses",
+                "var n: I32 = 0\nassert ((next(inout n), 9) > (next(inout n), 0))",
+                "(1, 9)",
+                "(2, 0)",
+            ),
+        ],
+    );
+}
+
+const ORDER_NO_SHOW_TYPES: &str = "pub struct P: PartialOrd {
+  x: I32,
+}
+
+pub enum M: PartialOrd {
+  Off,
+  On(I32),
+}
+";
+
+/// §18.1 (G1) with the order of §6.3 and §6.4: a derived `PartialOrd` struct or enum has no `Show` in
+/// this version (a derive of `Show` is E0200), so a failed `<` between them, or between aggregates that
+/// hold them, gives no values; the message and the result line are as for `==` of the same types.
+#[test]
+fn the_order_of_types_without_show_gives_no_values() {
+    run_cases(
+        "novalues_order_types",
+        ORDER_NO_SHOW_TYPES,
+        &[
+            plain("struct", "let a = P { x: 2 }\nlet b = P { x: 1 }\nassert a < b"),
+            plain("enum", "assert M.On(1) < M.Off"),
+            plain("enum payloads", "let a = M.On(2)\nlet b = M.On(1)\nassert a <= b"),
+            plain(
+                "tuple with a struct",
+                "let a: (P, I32) = (P { x: 2 }, 1)\nlet b: (P, I32) = (P { x: 1 }, 1)\nassert a < b",
+            ),
+            plain("array of enums", "let a: [M; 2] = [M.Off, M.On(2)]\nlet b: [M; 2] = [M.Off, M.On(1)]\nassert a < b"),
+        ],
+    );
+}
+
+const ORDER_BODIES: &str = "pub fn less[T: PartialOrd](m: T, n: T) {
+  assert m < n
+}
+
+pub fn less_show[T: PartialOrd + Show](s: T, t: T) {
+  assert s < t
+}
+
+pub fn at_least_show[T: PartialOrd + Show](s: T, t: T) {
+  assert s >= t
+}
+";
+
+/// §4.5, §18.1 (G2) with the order of aggregates: in a generic body whose bound is `PartialOrd + Show`
+/// a failed order between tuples or arrays gives the values; with `PartialOrd` alone the bound has no
+/// `Show`, so it gives none, for the same instance. The message and the position are the `assert` in the
+/// generic function.
+#[test]
+fn the_order_in_a_generic_body_shows_values_only_with_show_in_the_bounds() {
+    run_cases(
+        "values_order_generic",
+        ORDER_BODIES,
+        &[
+            show("tuple with show", "less_show((2, 0), (1, 9))", "(2, 0)", "(1, 9)")
+                .msg("assert s < t")
+                .at("assert s < t"),
+            show(
+                "array with show",
+                "let a: [I32; 2] = [1, 2]\nlet b: [I32; 2] = [1, 1]\nless_show(a, b)",
+                "[1, 2]",
+                "[1, 1]",
+            )
+            .msg("assert s < t")
+            .at("assert s < t"),
+            show("at least", "at_least_show((1, 1), (1, 2))", "(1, 1)", "(1, 2)")
+                .msg("assert s >= t")
+                .at("assert s >= t"),
+            plain("tuple without show", "less((2, 0), (1, 9))").msg("assert m < n").at("assert m < n"),
+            plain("array without show", "let a: [I32; 2] = [2, 0]\nlet b: [I32; 2] = [1, 9]\nless(a, b)")
+                .msg("assert m < n")
+                .at("assert m < n"),
+        ],
+    );
+}
+
 // ---------------------------------------------------------------- the forms that give no values
 
 const NO_SHOW_TYPES: &str = "pub struct P: PartialEq {

@@ -1,0 +1,243 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.3", "§3.4"]
+
+// W8-10 U1/t, R-119 (spec §6.3: "大小は、先頭から見て最初の等しくない要素の組で決める（辞書式）。その組が比べられない（浮動小数の NaN）なら、`<` `<=` `>` `>=` は全て偽で、スカラの IEEE の比較と同じである
+// （`[1.0, NaN] < [2.0, 0.0]` は先頭で決まるので真、`[NaN, 0.0] < [1.0, 0.0]` は偽）"; §6.3 table: a float has "IEEE 比較で、NaN は何とも等しくなく大小も無い"): the arrays and tuples that hold a NaN, run in
+// the interpreter. A NaN is not equal to anything, itself included, so a pair that holds one is never "equal": it is the first pair that differs, and it cannot be ordered, so the four comparisons are all false
+// there. A NaN after the deciding pair is not looked at. That a pair of aggregates that holds a NaN is the same (the pair is not equal, and not ordered) follows from reading the rule for the elements in turn:
+// the four comparisons are false there too. `-0.0` and `+0.0` are equal in the IEEE comparison (§3.4), so they are equal elements. The values are worked out by hand; the element types of both widths are used.
+
+test "a NaN in the first pair that differs makes the four comparisons false" {
+  let n: F32 = F32.NAN
+  let a: [F32; 2] = [n, 0.0]
+  let b: [F32; 2] = [1.0, 0.0]
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  assert !(b < a)
+  assert !(b <= a)
+  assert !(b > a)
+  assert !(b >= a)
+}
+
+test "a NaN in the first pair that differs makes the four comparisons false, F64" {
+  let n: F64 = F64.NAN
+  let a: [F64; 2] = [n, 0.0]
+  let b: [F64; 2] = [1.0, 0.0]
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  assert !(b < a)
+  assert !(b <= a)
+  assert !(b > a)
+  assert !(b >= a)
+}
+
+test "a pair that is decided before the NaN is decided without looking at it" {
+  let n: F32 = F32.NAN
+  let a: [F32; 2] = [1.0, n]
+  let b: [F32; 2] = [2.0, 0.0]
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  assert b > a
+  assert b >= a
+  assert !(b < a)
+  assert !(b <= a)
+}
+
+test "a NaN after the deciding pair is not looked at, on either side" {
+  let n: F64 = F64.NAN
+  let a: [F64; 3] = [0.0, n, n]
+  let b: [F64; 3] = [1.0, n, n]
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert b > a
+  let c: [F64; 3] = [0.0, 5.0, n]
+  let d: [F64; 3] = [0.0, 6.0, 0.0]
+  assert c < d
+  assert d >= c
+}
+
+test "a NaN in the second pair when the first are equal makes the four comparisons false" {
+  let n: F32 = F32.NAN
+  let a: [F32; 2] = [1.0, n]
+  let b: [F32; 2] = [1.0, 0.0]
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  assert !(b < a)
+  assert !(b <= a)
+  assert !(b > a)
+  assert !(b >= a)
+}
+
+test "a NaN is not an element that is equal to itself, so an array is not smaller or equal to itself" {
+  let n: F32 = F32.NAN
+  let a: [F32; 1] = [n]
+  let b: [F32; 1] = [n]
+  assert !(a <= b)
+  assert !(a >= b)
+  assert !(a < b)
+  assert !(a > b)
+  assert !(a <= a)
+  assert !(a >= a)
+  let c: [F32; 2] = [1.0, n]
+  assert !(c <= c)
+  assert !(c >= c)
+  assert !(c < c)
+  assert !(c > c)
+}
+
+test "a NaN on both sides at the first pair that differs makes the four comparisons false" {
+  let n: F32 = F32.NAN
+  let a: [F32; 2] = [n, 1.0]
+  let b: [F32; 2] = [n, 2.0]
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+}
+
+test "the order is not total: neither a less than b nor a at least b" {
+  let n: F32 = F32.NAN
+  let a: [F32; 2] = [n, 0.0]
+  let b: [F32; 2] = [1.0, 0.0]
+  assert !(a < b) && !(a >= b)
+  assert !(b < a) && !(b >= a)
+  assert !(a > b) && !(a <= b)
+}
+
+test "an array with a NaN is not equal to itself, and an array that differs before it is not equal" {
+  let n: F32 = F32.NAN
+  let a: [F32; 2] = [1.0, n]
+  assert !(a == a)
+  assert a != a
+  let b: [F32; 2] = [2.0, n]
+  assert !(a == b)
+  assert a != b
+  let c: [F32; 1] = [n]
+  assert !(c == c)
+}
+
+test "minus zero and plus zero are equal elements" {
+  let nz: F32 = -0.0
+  let pz: F32 = 0.0
+  let a: [F32; 1] = [nz]
+  let b: [F32; 1] = [pz]
+  assert !(a < b)
+  assert a <= b
+  assert !(a > b)
+  assert a >= b
+  assert a == b
+  assert !(b < a)
+  assert b <= a
+  assert b >= a
+}
+
+test "equal zeros of the first pair let the next pair decide" {
+  let nz: F64 = -0.0
+  let pz: F64 = 0.0
+  let a: [F64; 2] = [pz, 1.0]
+  let b: [F64; 2] = [nz, 2.0]
+  assert a < b
+  assert !(a > b)
+  assert b > a
+  assert b >= a
+  let c: (F64, F64) = (nz, 3.0)
+  let d: (F64, F64) = (pz, 3.0)
+  assert c <= d
+  assert c >= d
+  assert !(c < d)
+  assert !(c > d)
+}
+
+test "infinities are ordered, and an infinity decides before a NaN after it" {
+  let n: F32 = F32.NAN
+  let inf: F32 = F32.INFINITY
+  let a: [F32; 2] = [inf, n]
+  let b: [F32; 2] = [1.0, 0.0]
+  assert a > b
+  assert a >= b
+  assert !(a < b)
+  assert !(a <= b)
+  let c: [F32; 1] = [-inf]
+  let d: [F32; 1] = [0.0]
+  assert c < d
+  let e: [F32; 1] = [inf]
+  assert e <= e
+  assert e >= e
+  assert !(e < e)
+  assert e == e
+}
+
+test "a tuple of a float and an integer" {
+  let n: F32 = F32.NAN
+  let a: (F32, I32) = (n, 1)
+  let b: (F32, I32) = (1.0, 2)
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  let c: (I32, F32) = (1, n)
+  let d: (I32, F32) = (2, 0.0)
+  assert c < d
+  assert !(c > d)
+  let e: (I32, F32) = (1, 0.0)
+  assert !(c < e)
+  assert !(c <= e)
+  assert !(c > e)
+  assert !(c >= e)
+}
+
+test "a tuple of floats that holds a NaN after the deciding element" {
+  let n: F64 = F64.NAN
+  let a: (F64, F64) = (1.0, n)
+  let b: (F64, F64) = (2.0, 0.0)
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  let c: (F64, F64) = (n, 0.0)
+  let d: (F64, F64) = (1.0, 0.0)
+  assert !(c < d)
+  assert !(c <= d)
+  assert !(c > d)
+  assert !(c >= d)
+}
+
+test "an aggregate element that holds a NaN is a pair that differs and cannot be ordered" {
+  let n: F32 = F32.NAN
+  let a: [(F32, F32); 2] = [(1.0, n), (0.0, 0.0)]
+  let b: [(F32, F32); 2] = [(1.0, n), (1.0, 0.0)]
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  let c: [(F32, F32); 2] = [(0.0, n), (0.0, 0.0)]
+  let d: [(F32, F32); 2] = [(1.0, 0.0), (0.0, 0.0)]
+  assert c < d
+  assert c <= d
+  assert !(c > d)
+  assert d > c
+}
+
+test "a NaN inside an inner array is looked at only when the inner arrays reach it" {
+  let n: F32 = F32.NAN
+  let a: [[F32; 2]; 2] = [[0.0, n], [0.0, 0.0]]
+  let b: [[F32; 2]; 2] = [[1.0, n], [0.0, 0.0]]
+  assert a < b
+  assert b > a
+  let c: [[F32; 2]; 2] = [[1.0, 0.0], [0.0, 0.0]]
+  assert !(b < c)
+  assert !(b <= c)
+  assert !(b > c)
+  assert !(b >= c)
+}

@@ -6,7 +6,7 @@
 // W5-06 U1/t, S-900 (spec §6.4: "`struct P: Ord` は `PartialEq` `Eq` `PartialOrd` `Ord` を実装する"; "`PartialEq` / `Eq` は、全てのフィールド
 // （enum は列挙子と中身）が等しいとき等しい"). The `==` that a list gives only by the traits above it: a struct and an enum that list `Ord`,
 // a struct that lists `Eq`, a struct that lists `PartialOrd`, and the same values through a type parameter with each bound. The
-// values are worked out by hand. `<` is not run: the Core of the comparison is W8-10 (S-135).
+// values are worked out by hand. `<` is not run here; the order of a derived type is run in order_struct.onsa and order_enum.onsa (§6.4).
 
 pub struct Ranked: Ord {
   rank: U32,

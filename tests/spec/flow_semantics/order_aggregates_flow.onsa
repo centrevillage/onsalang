@@ -1,0 +1,183 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.3", "§6.4", "§11.1", "§11.5", "§11.6", "§3.5"]
+
+// W8-10 U1/t, R-119 (spec §6.3: "タプルと `[T; N]` の比較 ... 大小は、先頭から見て最初の等しくない要素の組で決める（辞書式）"; the body of a flow is an expression like the body of a function, §11.5: "`if` / `match` と `&&` / `||`
+// も fn と同じく、取る分岐と必要な右辺だけを評価する"): the order of tuples, arrays and derived structs in the body of a flow, which the first period did not allow (the `<` of two arrays was E0401 there,
+// R-119). The two values compared are a tuple of a delayed value (`prev~`, the state of the flow) and the input, a struct of the same, and arrays given as the parameters of the flow (`at block`, the fields of
+// `Params`, §11.6). With `x = 2 2 5 1`, `prev~(x)` is 0 2 2 5 (the delay starts at 0.0). `(p, x) < (x, p)` is decided by `p` against `x` (when they are equal, `x < p` is false and `x <= p` is true), so it is
+// `p < x` and `(p, x) <= (x, p)` is `p <= x`. The values are worked out by hand.
+
+pub struct Pt: PartialOrd {
+  a: F32,
+  b: F32,
+}
+
+// 1.0 where the previous sample is below the sample: p = 0 2 2 5, x = 2 2 5 1 gives 1 0 1 0.
+pub flow rising(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let t = (p, x)
+  let u = (x, p)
+  if t < u { 1.0 } else { 0.0 }
+}
+
+// The same with `<=`: p <= x gives 1 1 1 0.
+pub flow not_falling(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let t = (p, x)
+  let u = (x, p)
+  if t <= u { 1.0 } else { 0.0 }
+}
+
+// `>` and `>=` of the same two tuples: `t > u` is `p > x`: 0 0 0 1; `t >= u` is `p >= x`: 0 1 0 1.
+pub flow falling(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let t = (p, x)
+  let u = (x, p)
+  if t > u { 1.0 } else { 0.0 }
+}
+
+pub flow level_or_falling(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let t = (p, x)
+  let u = (x, p)
+  if t >= u { 1.0 } else { 0.0 }
+}
+
+// A derived struct built from the state and the input: `old < cur` is decided by `a` (p against x), and when they are equal by `b` (x against p), which is false.
+pub flow struct_rising(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let old = Pt { a: p, b: x }
+  let cur = Pt { a: x, b: p }
+  if old < cur { 1.0 } else { 0.0 }
+}
+
+// An array of the state and the input.
+pub flow array_rising(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let old: [F32; 2] = [p, x]
+  let cur: [F32; 2] = [x, p]
+  if old < cur { 1.0 } else { 0.0 }
+}
+
+// Two arrays given as parameters (`at block`): the condition is computed once for the block, and the branch gives the input or 0.
+pub flow gate(x: F32 at sample, lo: [I32; 2] at block, hi: [I32; 2] at block) -> F32 at sample {
+  if lo < hi { x } else { 0.0 }
+}
+
+pub flow gate_or_equal(x: F32 at sample, lo: [I32; 2] at block, hi: [I32; 2] at block) -> F32 at sample {
+  if lo <= hi { x } else { 0.0 }
+}
+
+// Two tuples given as parameters.
+pub flow gate_pair(x: F32 at sample, lo: (U8, Char) at block, hi: (U8, Char) at block) -> F32 at sample {
+  if lo < hi { x } else { 0.0 }
+}
+
+// The result of a comparison of tuples is a value of the body: it is combined with another condition by `&&`.
+pub flow compare_and_more(x: F32 at sample) -> F32 at sample {
+  let p = prev~(x)
+  let t = (p, x)
+  let u = (x, p)
+  let both = t < u && x > 1.0
+  if both { 1.0 } else { 0.0 }
+}
+
+test "a tuple of the delayed value and the input is smaller than the swapped tuple where the delay is below the input" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = rising.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 0.0
+}
+
+test "the tuples are smaller or equal where the delay is at most the input" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = not_falling.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 0.0
+}
+
+test "the tuples are larger where the delay is above the input" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = falling.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 0.0
+  assert o.out[3] == 1.0
+}
+
+test "the tuples are larger or equal where the delay is at least the input" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = level_or_falling.render(xs, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 0.0
+  assert o.out[3] == 1.0
+}
+
+test "a struct of the delayed value and the input is compared by its fields in the body of a flow" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = struct_rising.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 0.0
+}
+
+test "an array of the delayed value and the input is compared by its elements in the body of a flow" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = array_rising.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 0.0
+}
+
+test "arrays given as parameters decide whether the input passes" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let below = gate.render(gate.Params { lo: [1, 5], hi: [1, 7] }, xs, 8.0)
+  assert below.out[0] == 1.0
+  assert below.out[1] == 2.0
+  assert below.out[2] == 3.0
+  let above = gate.render(gate.Params { lo: [2, 0], hi: [1, 9] }, xs, 8.0)
+  assert above.out[0] == 0.0
+  assert above.out[1] == 0.0
+  assert above.out[2] == 0.0
+  let equal = gate.render(gate.Params { lo: [1, 5], hi: [1, 5] }, xs, 8.0)
+  assert equal.out[0] == 0.0
+  assert equal.out[2] == 0.0
+}
+
+test "equal arrays given as parameters pass when the comparison is smaller or equal" {
+  let xs: [F32; 2] = [4.0, 6.0]
+  let equal = gate_or_equal.render(gate_or_equal.Params { lo: [1, 5], hi: [1, 5] }, xs, 8.0)
+  assert equal.out[0] == 4.0
+  assert equal.out[1] == 6.0
+  let above = gate_or_equal.render(gate_or_equal.Params { lo: [1, 6], hi: [1, 5] }, xs, 8.0)
+  assert above.out[0] == 0.0
+  assert above.out[1] == 0.0
+}
+
+test "tuples given as parameters decide whether the input passes" {
+  let xs: [F32; 2] = [3.0, 4.0]
+  let below = gate_pair.render(gate_pair.Params { lo: (1, 'a'), hi: (1, 'b') }, xs, 8.0)
+  assert below.out[0] == 3.0
+  assert below.out[1] == 4.0
+  let above = gate_pair.render(gate_pair.Params { lo: (2, 'a'), hi: (1, 'z') }, xs, 8.0)
+  assert above.out[0] == 0.0
+  assert above.out[1] == 0.0
+}
+
+test "a comparison of tuples is a value that the body can combine" {
+  let xs: [F32; 4] = [2.0, 2.0, 5.0, 1.0]
+  let o = compare_and_more.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 1.0
+  assert o.out[3] == 0.0
+}

@@ -6,11 +6,11 @@
 // compared with a typed value, is fine in the type check (R-55): the tuple and the array have
 // `PartialOrd` when all the elements have it (the table of §6.3), and the trait of the operator
 // is checked in the statement in which the type has no type variable left and at the end of
-// the function after the defaults of the literals are applied (§4.7). The check only: the
-// lowering of the order of an aggregate value is not done in this version (R-119, W8-10), so
-// this file is not run (`mode` is the default `check`). What is not `PartialOrd` (`Option`, a
-// struct without a derive) is E0401 in negative/infer_compare_trait.onsa, and a float literal that nothing
-// decides is E0405 in negative/infer_compare_float.onsa.
+// the function after the defaults of the literals are applied (§4.7). The check only: this file
+// is not run (`mode` is the default `check`); the lexicographic order of the array and the tuple
+// is run in ops/order_arrays.onsa and ops/order_tuples.onsa (§6.3). What is not `PartialOrd`
+// (`Option`, a struct without a derive) is E0401 in negative/infer_compare_trait.onsa, and a float
+// literal that nothing decides is E0405 in negative/infer_compare_float.onsa.
 
 fn array_of_literals() -> Bool {
   [1, 2] < [1, 3]

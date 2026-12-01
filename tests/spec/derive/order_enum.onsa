@@ -1,0 +1,175 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.4", "§6.3"]
+
+// W8-10 U1/t, S-135, R-119 (spec §6.4: "`PartialOrd` / `Ord` は ... enum では列挙子の宣言順（先に書いたものが小さい）で、同じ列挙子なら中身の辞書式である"), run in the interpreter: the `<` `<=` `>` `>=` of an
+// enum that lists `PartialOrd`. The enumerators are ordered by their place in the declaration, whatever their names, and whatever their payload is (the payload is not looked at when the enumerators differ,
+// a NaN in it included); the same enumerator is ordered by its payload as a tuple is (§6.3); a payload of a tuple, an array or another derived enum is compared as its own type. A NaN in the payload of the
+// same enumerator is the same as in a tuple (order_nan.onsa). The values are worked out by hand. The struct is in order_struct.onsa.
+
+pub enum Level: PartialOrd {
+  Low,
+  Mid,
+  High,
+}
+
+pub enum Unsorted: PartialOrd {
+  Zed,
+  Alpha,
+  Mid,
+}
+
+pub enum Shape: PartialOrd {
+  Dot,
+  Circle(F32),
+  Rect(F32, F32),
+}
+
+pub enum Wide: PartialEq + Eq + PartialOrd + Ord {
+  Off,
+  On(I32),
+  Pair((I32, Char)),
+  List([U8; 2]),
+}
+
+pub enum Wrap: PartialOrd {
+  A(Level),
+  B(Level),
+}
+
+pub struct Key: PartialOrd {
+  level: Level,
+  n: U32,
+}
+
+test "enumerators are ordered by their place in the declaration" {
+  assert Level.Low < Level.Mid
+  assert Level.Low < Level.High
+  assert Level.Mid < Level.High
+  assert Level.Mid > Level.Low
+  assert Level.High > Level.Low
+  assert Level.High > Level.Mid
+  assert Level.Low <= Level.Mid
+  assert Level.High >= Level.Mid
+  assert !(Level.Mid < Level.Low)
+  assert !(Level.High < Level.Mid)
+  assert !(Level.High <= Level.Low)
+  assert !(Level.Low > Level.High)
+  assert !(Level.Low >= Level.Mid)
+}
+
+test "an enumerator is neither smaller nor larger than itself, and is smaller or equal and larger or equal" {
+  assert !(Level.Mid < Level.Mid)
+  assert !(Level.Mid > Level.Mid)
+  assert Level.Mid <= Level.Mid
+  assert Level.Mid >= Level.Mid
+  assert Level.Mid == Level.Mid
+  assert Level.Low <= Level.Low
+  assert Level.High >= Level.High
+}
+
+test "the order is the order of the declaration, not the order of the names" {
+  assert Unsorted.Zed < Unsorted.Alpha
+  assert Unsorted.Alpha < Unsorted.Mid
+  assert Unsorted.Zed < Unsorted.Mid
+  assert Unsorted.Mid > Unsorted.Alpha
+  assert Unsorted.Alpha > Unsorted.Zed
+  assert !(Unsorted.Zed > Unsorted.Alpha)
+  assert Unsorted.Zed <= Unsorted.Zed
+}
+
+test "an enumerator that is declared first is smaller whatever its payload is" {
+  assert Shape.Dot < Shape.Circle(5.0)
+  assert Shape.Circle(9.0) < Shape.Rect(0.0, 0.0)
+  assert Shape.Dot < Shape.Rect(0.0, 0.0)
+  assert Shape.Rect(0.0, 0.0) > Shape.Circle(9.0)
+  assert Shape.Circle(5.0) > Shape.Dot
+  assert !(Shape.Circle(9.0) > Shape.Rect(0.0, 0.0))
+  assert !(Shape.Rect(0.0, 0.0) <= Shape.Circle(9.0))
+  assert Shape.Circle(-100.0) >= Shape.Dot
+}
+
+test "the same enumerator is ordered by its payload" {
+  assert Shape.Circle(1.0) < Shape.Circle(2.0)
+  assert Shape.Circle(1.0) <= Shape.Circle(2.0)
+  assert !(Shape.Circle(1.0) > Shape.Circle(2.0))
+  assert Shape.Circle(2.0) >= Shape.Circle(2.0)
+  assert Shape.Circle(2.0) <= Shape.Circle(2.0)
+  assert !(Shape.Circle(2.0) < Shape.Circle(2.0))
+  assert Shape.Rect(1.0, 5.0) < Shape.Rect(1.0, 6.0)
+  assert Shape.Rect(2.0, 0.0) > Shape.Rect(1.0, 9.0)
+  assert !(Shape.Rect(2.0, 0.0) < Shape.Rect(1.0, 9.0))
+  assert Shape.Dot <= Shape.Dot
+  assert Shape.Dot >= Shape.Dot
+  assert !(Shape.Dot < Shape.Dot)
+  assert !(Shape.Dot > Shape.Dot)
+}
+
+test "a NaN in the payload of the enumerators that differ is not looked at" {
+  let n: F32 = F32.NAN
+  assert Shape.Circle(n) < Shape.Rect(0.0, 0.0)
+  assert Shape.Circle(n) > Shape.Dot
+  assert Shape.Rect(n, n) > Shape.Circle(n)
+  assert !(Shape.Rect(n, n) < Shape.Circle(0.0))
+}
+
+test "a NaN in the payload of the same enumerator makes the four comparisons false" {
+  let n: F32 = F32.NAN
+  assert !(Shape.Circle(n) < Shape.Circle(1.0))
+  assert !(Shape.Circle(n) <= Shape.Circle(1.0))
+  assert !(Shape.Circle(n) > Shape.Circle(1.0))
+  assert !(Shape.Circle(n) >= Shape.Circle(1.0))
+  assert !(Shape.Circle(n) <= Shape.Circle(n))
+  assert !(Shape.Circle(n) >= Shape.Circle(n))
+  assert !(Shape.Rect(1.0, n) < Shape.Rect(1.0, 0.0))
+  assert !(Shape.Rect(1.0, n) >= Shape.Rect(1.0, 0.0))
+  assert Shape.Rect(1.0, n) < Shape.Rect(2.0, 0.0)
+  assert Shape.Rect(1.0, n) <= Shape.Rect(2.0, 0.0)
+}
+
+test "payloads of a tuple and an array are compared as their own types" {
+  assert Wide.Off < Wide.On(-5)
+  assert Wide.On(1) < Wide.On(2)
+  assert Wide.On(-1) < Wide.On(0)
+  assert Wide.Pair((1, 'a')) < Wide.Pair((1, 'b'))
+  assert Wide.Pair((1, 'z')) < Wide.Pair((2, 'a'))
+  assert Wide.List([1, 2]) < Wide.List([1, 3])
+  assert Wide.List([0, 0]) > Wide.Pair((9, 'z'))
+  assert Wide.Pair((0, 'a')) > Wide.On(2147483647)
+  assert Wide.List([1, 2]) >= Wide.List([1, 2])
+  assert !(Wide.List([1, 2]) > Wide.List([1, 2]))
+  assert Wide.Off <= Wide.Off
+}
+
+test "an enum inside an enumerator is compared as a whole at its place" {
+  assert Wrap.A(Level.High) < Wrap.B(Level.Low)
+  assert Wrap.A(Level.Low) < Wrap.A(Level.High)
+  assert Wrap.B(Level.Mid) > Wrap.B(Level.Low)
+  assert Wrap.B(Level.Mid) >= Wrap.B(Level.Mid)
+  assert !(Wrap.B(Level.Low) < Wrap.A(Level.High))
+}
+
+test "an enum as a field is compared in the order of the declaration of the struct" {
+  let a = Key { level: Level.Low, n: 9 }
+  let b = Key { level: Level.Mid, n: 0 }
+  assert a < b
+  assert b > a
+  assert !(a >= b)
+  let c = Key { level: Level.Mid, n: 1 }
+  assert b < c
+  assert b <= b
+  assert a < c
+}
+
+test "enums in a tuple and in an array" {
+  let t: (Level, Level) = (Level.Mid, Level.High)
+  let u: (Level, Level) = (Level.Mid, Level.Low)
+  assert u < t
+  assert t > u
+  let xs: [Level; 3] = [Level.Low, Level.Mid, Level.High]
+  let ys: [Level; 3] = [Level.Low, Level.High, Level.Low]
+  assert xs < ys
+  assert ys > xs
+  assert xs <= xs
+}

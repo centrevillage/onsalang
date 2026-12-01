@@ -132,7 +132,7 @@
 | `parent/r117.onsa` | R-117。W4-07 で期待値付きのテストへ移した: `tests/spec/negative/binding_inout_not_origin_no_candidate.onsa`（`let c = move b` の E0711）・`move_borrowed_place_no_candidate.onsa`。W4-07 U4b-2 で直したので消した（90 回目） |
 | `parent/r118.onsa` | R-118。W4-07 で期待値付きのテストへ移した: `tests/spec/negative/match_change_after_use.onsa`（腕の中で対象を変えた後の E0704）。W4-07 U4b-2 で直したので消した（90 回目） |
 | `parent/r55.onsa` | R-55（範囲を広げた再現）。W5-01 U1/t で期待値付きのテストへ移し、入力は消した: `tests/spec/semantics/infer_compare_literals.onsa`（`a`〜`c`）、`tests/spec/negative/infer_compare_float.onsa`（`d`）、`tests/spec/semantics/infer_compare_typed.onsa`（`q1`・`q3`・`p5`）、`tests/spec/semantics/infer_compare_typed_right.onsa`（`q2`。今も通る）。W5-01 で直す |
-| `parent/r119.onsa` | R-119 |
+| `parent/r119.onsa` | R-119。W8-10 で直る（降下が配列・タプル・derive の型の大小を下ろす）。期待値付きの事例は `tests/spec/ops/order_arrays.onsa`・`order_tuples.onsa`・`order_nan.onsa` |
 | `parent/r120.onsa` | R-120。W4-05 U4a で期待値付きのテストへ移した: `tests/spec/negative/option_result_order.onsa`（E0401） |
 | `parent/r61.onsa` | R-61（計算で決まる定数を長さに使う） |
 | `parent/r62.onsa` | R-62（括弧・腕の中の `else` と `{` の位置）。W3-06/t1 で期待値付きのテストへ移した: `tests/spec/fixes/e0003_else_line.onsa`（`in_a_call`、`in_an_arm`）と `e0003_brace_line.onsa`（`if_in_a_call`、`closure_head`） |
@@ -143,7 +143,7 @@
 | `parent/r74.onsa` | R-74（modes の失敗の後の rt と効果。期待値は各関数の上のコメント。S-64）。W4-06 で期待値付きのテストへ移した: `tests/spec/negative/unit_stage_modes_stops_rt.onsa`・`unit_stage_modes_stops_rt_alloc.onsa`（今の `onsa check` は通り、`onsa test` は 11・14 行の E0200。S-85 の後、取り出しは modes の誤りでない） |
 | `parent/r75/` | R-75（`onsa interface` の大きさと状態のフィールド。仕様の構文で書いたパッケージで、期待値は `dsp.onsa` の先頭のコメント。S-65） |
 | `parent/r76.onsa` | R-76（`onsa graph` の `par` の添字の閉路。S-66）。W7-15 U3 で期待値付きの事例へ移した: `tests/spec/flow/graph_par_frames.onsa`（`unison`・`nest`、`golden_graph`）と `crates/onsa_cli/tests/cli/graph_par_frames.rs`（枠・添字の頂点・辺・実線の閉路の無いこと・ラベル）。テストが使う他の flow は `tests/spec/flow/graph_labels.onsa` |
-| `parent/r77.onsa` | R-77（降下の診断の繰り返し、内部エラー、入力名の予約名。期待値は各項目の上のコメント。S-67）。W1-04 で期待値付きの事例へ移した: `tests/spec/negative/lower_unsupported.onsa`、`names_reserved_inputs.onsa`（W7-03 の実装待ち） |
+| `parent/r77.onsa` | R-77（降下の診断の繰り返し、内部エラー、入力名の予約名。期待値は各項目の上のコメント。S-67）。W1-04 で期待値付きの事例へ移した: `tests/spec/negative/lower_unsupported.onsa`（配列・タプルの大小は R-119 が W8-10 で直るので Shared 型の E0200 に替えた）、`names_reserved_inputs.onsa`（W7-03 の実装待ち） |
 | `parent/r78.onsa` | R-78（意味を変えない余分な情報。fmt が取り除くのが期待値で、各関数の上のコメントに書いた。S-68）。W3-12 で期待値付きのテストへ移した: `crates/onsa_cli/tests/cli/fmt_rewrites.rs` の `r78_the_extra_information_of_r78_onsa_is_taken_off_as_its_comments_say`（九つの関数の入力と期待する全文。`pick` の腕は `{ v }`・`{ 0 }` で、ブロックの波括弧は残る。`-> ()` と `uses {}` の除去が第 2 期へ回ったので、今は ignore）。書き換えごとの形は同じファイルの他のテストと `tests/spec/fmt/rewrite_*.onsa` |
 | `parent/r79/` | R-79（std の `target` 宣言を変換先が与えないとき。期待値は `m.onsa` の各項目の上のコメント。S-69） |
 | `parent/r79_enum.onsa` | R-79、R-53（Option / Result と利用者の総称の enum の推論の食い違い。期待値は先頭のコメント。S-71）。R-53 の部分（利用者の総称の enum の列挙子を後の文で決める形）は W5-01 U1/t で `tests/spec/semantics/infer_generic_literal_call.onsa`（`user_float_later`・`user_nothing_later`）と `tests/spec/negative/infer_generic_literal_open.onsa` へ移した（今も通る）。R-79 の部分は W5-03 の U4 で `Option`・`Result` が std の enum になり、形は `tests/spec/semantics/infer_generic_literal_call.onsa` の「the builtin Option and the user Maybe are alike」にある |

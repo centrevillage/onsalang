@@ -1,0 +1,36 @@
+// onsa.toml
+// [test]
+// spec = ["§6.3", "§3.2", "§4.5"]
+
+// W8-10 U1/t, R-119 (spec §6.3: "タプルと `[T; N]` は、要素の型が全て実装するとき ... `PartialOrd` `Ord`"; the table: `Bool` has `PartialEq` `Eq` `Hash` `Show` `Default` and no order, A-05;
+// §3.2: "各演算子は、被演算子の型がその演算子の trait を満たすことを要する", E0401): the order of a tuple or an array that holds a `Bool` is not defined, so `<` `<=` `>` `>=` of it are E0401,
+// whatever the other elements are and however deep the `Bool` is; the same of the `Bool` itself. `==` and `!=` of the same values are fine (they need `PartialEq`, which all of these have). One
+// error for each function (P-01). The aggregates that have the order (the same shapes without a `Bool`) are in ops/order_tuples.onsa and ops/order_arrays.onsa.
+
+pub fn tuple_with_a_bool(a: (I32, Bool), b: (I32, Bool)) -> Bool {
+  a < b //~ E0401
+}
+
+pub fn array_of_bools(a: [Bool; 2], b: [Bool; 2]) -> Bool {
+  a >= b //~ E0401
+}
+
+pub fn nested_bool(a: ((U8, Char), Bool), b: ((U8, Char), Bool)) -> Bool {
+  a <= b //~ E0401
+}
+
+pub fn bool_alone(a: Bool, b: Bool) -> Bool {
+  a > b //~ E0401
+}
+
+pub fn array_of_tuples_with_a_bool(a: [(U8, Bool); 2], b: [(U8, Bool); 2]) -> Bool {
+  a < b //~ E0401
+}
+
+pub fn literals() -> Bool {
+  (1, true) < (1, false) //~ E0401
+}
+
+pub fn equality_is_defined(a: ((U8, Char), Bool), b: [Bool; 2], c: [Bool; 2]) -> Bool {
+  a == a && b == c && b != c
+}

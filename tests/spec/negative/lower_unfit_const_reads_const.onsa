@@ -15,12 +15,17 @@
 
 // W8-16 B, S-67 (the decision of 2026-11-27): a constant that reads a constant a type stops is not stopped for that. `K`
 // is stopped by the type of its expression (one E0200, at it); `L` reads `K` as an expression with no report and goes on,
-// so its own E0200 (the order of two arrays, R-119) is reported, once. `f` reads `L` and has no E0200 of its own.
+// so its own E0200 (a function value, as the argument of `pick`) is reported, once. `f` reads `L` and has no E0200 of its
+// own.
 
-const A: [I32; 2] = [1, 2]
+fn id(x: U32) -> U32 { x }
+
+// Takes a function value and does not call it: a function value in an argument is a form this version does not lower
+// (one E0200, at the value), and `pick` itself is lowered.
+fn pick(h: fn(U32) -> U32, x: U32) -> U32 { x }
 
 const K: U32 = "abc".len()   //~ E0200 @16
 
-const L: U32 = if A < A { K } else { 2 }   //~ E0200 @21
+const L: U32 = if pick(id, 1) == 1 { K } else { 2 }   //~ E0200 @24
 
 pub fn f(x: U32) -> U32 { L + x }

@@ -136,7 +136,6 @@ features! {
     /// (after an `.up~` outside it), is slower than `sample / 2^31`.
     ResetTicksPastU32: Language, "a `.reset_if~` whose condition resets at a tick slower than `sample / 2^31` in the frame of the part it wraps (`sample / 2^{}`)", None;
     Iteration: Language, "iteration over types other than arrays, `Span`, `Buf` and `Array`", None;
-    OrderingAggregates: Language, "ordering comparisons of aggregate values", None;
     /// R-06: the general path of a value `match` (W8-06).
     ValueMatch: Language,
         "the value of a `match` that is not a plain switch on the variants of one enum (a guard, or a literal, tuple, struct, nested or alternative pattern)",

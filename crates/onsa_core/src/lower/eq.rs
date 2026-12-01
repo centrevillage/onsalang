@@ -1,5 +1,8 @@
 //! Generated structural equality (`==` on aggregates): one `__eq.<type>`
-//! function per type, so backends only compare scalars.
+//! function per type, so backends only compare scalars; and the list the
+//! functions that compare are made by ([`cmp_fn`]), of `__ord` too.
+
+use std::collections::{HashMap, VecDeque};
 
 use onsa_diag::Span;
 
@@ -8,19 +11,54 @@ use super::build::balanced;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
 
-pub(crate) fn eq_fn(lw: &mut Lowerer, ty: CTy, span: Span) -> R<FnId> {
-    if let Some(&id) = lw.eq_fns.get(&ty) {
+/// A function lowering makes to compare two values of a type, borrowed:
+/// `__eq.<T>` (`==`, a `Bool`) or `__ord.<T>` (their order, a `U8`,
+/// [`super::ord`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Made {
+    Eq,
+    Ord,
+}
+
+/// The functions of [`Made`] of each type, and those whose bodies are still
+/// to make.
+#[derive(Default)]
+pub(crate) struct CmpFns {
+    eq: HashMap<CTy, FnId>,
+    ord: HashMap<CTy, FnId>,
+    /// While the bodies are made ([`cmp_fn`]): the functions whose bodies are
+    /// not made yet, in the order they were asked for.
+    todo: Option<VecDeque<(Made, FnId, CTy, Span)>>,
+}
+
+/// The function of `made` on `ty`, asked for at `span`: of its table, or made
+/// here. Its body asks for the functions of the parts of `ty`, which are put
+/// on the list of the bodies to make, not made within it, so that a chain of
+/// declarations takes no stack of Rust (R-319): the functions are in the
+/// order they are first asked for, and each body is made once. O(the parts
+/// of the types compared).
+pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnId> {
+    let table = match made {
+        Made::Eq => &mut lw.cmp_fns.eq,
+        Made::Ord => &mut lw.cmp_fns.ord,
+    };
+    if let Some(&id) = table.get(&ty) {
         return Ok(id);
     }
     let id = FnId(lw.m.fns.len() as u32);
-    let name = format!("__eq.{}", lw.mangle(ty));
+    table.insert(ty, id);
+    let (prefix, ret) = match made {
+        Made::Eq => ("__eq", Types::BOOL),
+        Made::Ord => ("__ord", Types::int(IntKind::U8)),
+    };
+    let (a, b) = (LocalId(0), LocalId(1));
     lw.m.fns.push(FnDef {
-        name,
-        params: Vec::new(),
-        ret: Types::BOOL,
+        name: format!("{prefix}.{}", lw.mangle(ty)),
+        params: vec![Param { local: a, mode: Mode::Borrow, ty }, Param { local: b, mode: Mode::Borrow, ty }],
+        ret,
         sret: false,
         rt: true,
-        locals: Vec::new(),
+        locals: vec![Local::value("a", ty), Local::value("b", ty)],
         body: None,
         span,
         fp_relaxed: false,
@@ -28,17 +66,32 @@ pub(crate) fn eq_fn(lw: &mut Lowerer, ty: CTy, span: Span) -> R<FnId> {
         decl: None,
         hoisted: Vec::new(),
     });
-    lw.eq_fns.insert(ty, id);
-    let mut locals = vec![Local::value("a", ty), Local::value("b", ty)];
-    let (a, b) = (LocalId(0), LocalId(1));
-    let la = Expr::new(ty, span, ExprKind::Local(a));
-    let lb = Expr::new(ty, span, ExprKind::Local(b));
-    let body = eq_body(lw, &mut locals, ty, la, lb, span)?;
-    let f = &mut lw.m.fns[id.0 as usize];
-    f.params = vec![Param { local: a, mode: Mode::Borrow, ty }, Param { local: b, mode: Mode::Borrow, ty }];
-    f.locals = locals;
-    f.body = Some(body);
-    Ok(id)
+    if let Some(todo) = &mut lw.cmp_fns.todo {
+        todo.push_back((made, id, ty, span));
+        return Ok(id);
+    }
+    lw.cmp_fns.todo = Some(VecDeque::from([(made, id, ty, span)]));
+    let r = make_bodies(lw);
+    lw.cmp_fns.todo = None;
+    r.map(|()| id)
+}
+
+/// Make the bodies of the list of [`CmpFns`], the first asked for first,
+/// until none is left.
+fn make_bodies(lw: &mut Lowerer) -> R<()> {
+    while let Some((made, id, ty, span)) = lw.cmp_fns.todo.as_mut().and_then(VecDeque::pop_front) {
+        let mut locals = std::mem::take(&mut lw.m.fns[id.0 as usize].locals);
+        let a = Expr::new(ty, span, ExprKind::Local(LocalId(0)));
+        let b = Expr::new(ty, span, ExprKind::Local(LocalId(1)));
+        let body = match made {
+            Made::Eq => eq_body(lw, &mut locals, ty, a, b, span)?,
+            Made::Ord => super::ord::ord_body(lw, &mut locals, ty, a, b, span)?,
+        };
+        let f = &mut lw.m.fns[id.0 as usize];
+        f.locals = locals;
+        f.body = Some(body);
+    }
+    Ok(())
 }
 
 /// Whether [`compare`] takes values of `ty`: the scalars and `()`; an
@@ -73,7 +126,7 @@ pub(super) fn eq_expr(lw: &mut Lowerer, a: Expr, b: Expr, span: Span, at: Span) 
     if compared_directly(a.ty, &lw.m.tys) {
         return compare(CmpOp::Eq, a, b, span);
     }
-    let f = eq_fn(lw, a.ty, at)?;
+    let f = cmp_fn(lw, Made::Eq, a.ty, at)?;
     Ok(Expr::new(
         Types::BOOL,
         span,

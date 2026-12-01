@@ -193,7 +193,8 @@ fn a_stopped_constant_or_flow_is_reported_once() {
 /// are dropped are those in the stopped unit only (ca10 of W8-16/i).
 #[test]
 fn the_e0200_of_a_constant_read_by_a_stopped_unit_is_kept() {
-    let src = "pub struct W[T] {\n  v: T,\n}\nconst A: [I32; 2] = [1, 2]\nimpl[T] W[T] {\n  const K: (Bool, U32) = (A < [1, 3], 2)\n}\n\
+    let src = "pub struct W[T] {\n  v: T,\n}\nfn id(x: U32) -> U32 {\n  x\n}\nfn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\
+               impl[T] W[T] {\n  const K: (Bool, U32) = (pick(id, 1) == 1, 2)\n}\n\
                pub fn reader(x: U32) -> U32 {\n  let k = W::[U32].K.1\n  k + x + \"q\".len()\n}\n";
-    assert_eq!(lines(src), [(6, onsa_diag::Code::E0200), (10, onsa_diag::Code::E0200)]);
+    assert_eq!(lines(src), [(11, onsa_diag::Code::E0200), (15, onsa_diag::Code::E0200)]);
 }

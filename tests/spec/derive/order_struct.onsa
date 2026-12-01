@@ -1,0 +1,240 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.4", "§6.3"]
+
+// W8-10 U1/t, S-135, R-119 (spec §6.4: "`PartialOrd` / `Ord` は、struct ではフィールドの宣言順の辞書式（タプルと同じ規則で、NaN の扱いも同じ、§6.3）"), run in the interpreter: the `<` `<=` `>` `>=` of a struct
+// that lists `PartialOrd` (its `PartialEq` is made with it, §6.4: "上位の trait は、型がまだ満たしていなければ一緒に生成する"). The fields are compared in the order of the declaration, whatever order the literal
+// writes them in and whatever their names are; a field that is an array, a tuple, a float, a `Char`, a signed integer or another derived struct is compared as the type of that field is (§6.3); a NaN in a field
+// is the same as in a tuple (order_nan.onsa); a struct with a type parameter is ordered when the argument is. The values are worked out by hand. The types are checked in derive/fields_satisfied.onsa; the
+// enums are in order_enum.onsa and the type `FixedStr` in order_fixed_str.onsa.
+
+pub struct Ver: PartialOrd {
+  major: U32,
+  minor: U32,
+  patch: U32,
+}
+
+pub struct Backwards: PartialEq + Eq + PartialOrd + Ord {
+  z: U8,
+  a: U8,
+}
+
+pub struct Mixed: PartialOrd {
+  s: I8,
+  c: Char,
+  f: F32,
+}
+
+pub struct Sample: PartialOrd {
+  x: F32,
+  y: F32,
+}
+
+pub struct Holder: PartialOrd {
+  arr: [U8; 2],
+  pair: (I32, Char),
+  ver: Ver,
+}
+
+pub struct Single: PartialOrd {
+  v: I32,
+}
+
+pub struct Wrapper: PartialOrd {
+  inner: Single,
+}
+
+pub struct Pair[T]: PartialOrd {
+  a: T,
+  b: T,
+}
+
+test "the first field decides, then the next, then the last" {
+  let a = Ver { major: 1, minor: 2, patch: 3 }
+  let b = Ver { major: 2, minor: 0, patch: 0 }
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  assert b > a
+  assert b >= a
+  let c = Ver { major: 1, minor: 3, patch: 0 }
+  assert a < c
+  assert c > a
+  let d = Ver { major: 1, minor: 2, patch: 4 }
+  assert a < d
+  assert a <= d
+  assert !(a > d)
+  assert d >= a
+}
+
+test "equal structs are neither smaller nor larger, and are smaller or equal and larger or equal" {
+  let a = Ver { major: 1, minor: 2, patch: 3 }
+  let b = Ver { major: 1, minor: 2, patch: 3 }
+  assert !(a < b)
+  assert a <= b
+  assert !(a > b)
+  assert a >= b
+  assert a == b
+  assert a <= a
+  assert !(a < a)
+}
+
+test "the fields are compared in the order of the declaration, not in the order the literal writes them" {
+  let a = Ver { patch: 9, major: 1, minor: 2 }
+  let b = Ver { minor: 3, major: 1, patch: 0 }
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  assert b > a
+  let c = Ver { patch: 0, minor: 0, major: 2 }
+  let d = Ver { patch: 99, minor: 99, major: 1 }
+  assert c > d
+  assert !(c < d)
+}
+
+test "the fields are compared in the order of the declaration, not in the order of their names" {
+  let a = Backwards { z: 1, a: 9 }
+  let b = Backwards { z: 2, a: 0 }
+  assert a < b
+  assert !(a > b)
+  assert b > a
+  let c = Backwards { a: 0, z: 1 }
+  let d = Backwards { a: 1, z: 1 }
+  assert c < d
+  assert d >= c
+  assert a >= a
+  assert a <= a
+  assert a == a
+}
+
+test "the listed Ord adds nothing to the order the struct already has" {
+  let a = Backwards { z: 3, a: 3 }
+  let b = Backwards { z: 3, a: 4 }
+  assert a < b
+  assert b > a
+  assert a != b
+}
+
+test "a signed integer, a character and a float are compared as their own types" {
+  let a = Mixed { s: -1, c: 'z', f: 9.0 }
+  let b = Mixed { s: 0, c: 'a', f: 0.0 }
+  assert a < b
+  let c = Mixed { s: 0, c: 'a', f: 9.0 }
+  assert b < c
+  assert a < c
+  let d = Mixed { s: 0, c: 'b', f: -1.0 }
+  assert c < d
+  assert d > c
+  let e = Mixed { s: -128, c: 'a', f: 0.0 }
+  let f = Mixed { s: 127, c: 'a', f: 0.0 }
+  assert e < f
+  assert !(e > f)
+}
+
+test "a NaN in the first field that differs makes the four comparisons false" {
+  let n: F32 = F32.NAN
+  let a = Sample { x: n, y: 0.0 }
+  let b = Sample { x: 1.0, y: 0.0 }
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  assert !(b < a)
+  assert !(b <= a)
+  assert !(b > a)
+  assert !(b >= a)
+}
+
+test "a NaN in a field after the one that decides is not looked at" {
+  let n: F32 = F32.NAN
+  let a = Sample { x: 1.0, y: n }
+  let b = Sample { x: 2.0, y: 0.0 }
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  assert b > a
+  assert b >= a
+}
+
+test "a NaN in the second field when the first are equal makes the four comparisons false" {
+  let n: F32 = F32.NAN
+  let a = Sample { x: 1.0, y: n }
+  let b = Sample { x: 1.0, y: 0.0 }
+  assert !(a < b)
+  assert !(a <= b)
+  assert !(a > b)
+  assert !(a >= b)
+  assert !(a <= a)
+  assert !(a >= a)
+  assert !(a == a)
+}
+
+test "a struct with array, tuple and struct fields is decided by the first field that differs" {
+  let v = Ver { major: 1, minor: 0, patch: 0 }
+  let w = Ver { major: 1, minor: 0, patch: 1 }
+  let a = Holder { arr: [1, 2], pair: (5, 'a'), ver: w }
+  let b = Holder { arr: [1, 3], pair: (0, 'a'), ver: v }
+  assert a < b
+  assert b > a
+  let c = Holder { arr: [1, 2], pair: (5, 'b'), ver: v }
+  assert a < c
+  assert !(a > c)
+  let d = Holder { arr: [1, 2], pair: (5, 'a'), ver: v }
+  assert d < a
+  assert d <= a
+  assert a > d
+  assert a >= d
+  assert !(d >= a)
+  assert d <= d
+}
+
+test "a struct inside a struct is compared as a whole at its place" {
+  let a = Wrapper { inner: Single { v: 1 } }
+  let b = Wrapper { inner: Single { v: 2 } }
+  assert a < b
+  assert b > a
+  assert a <= a
+  assert !(a > b)
+}
+
+test "a struct with a type parameter is ordered by the order of the argument" {
+  let a: Pair[I32] = Pair { a: 1, b: 2 }
+  let b: Pair[I32] = Pair { a: 1, b: 3 }
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  let c: Pair[(U8, Char)] = Pair { a: (1, 'a'), b: (1, 'b') }
+  let d: Pair[(U8, Char)] = Pair { a: (1, 'a'), b: (2, 'a') }
+  assert c < d
+  assert d > c
+  let e: Pair[[U8; 2]] = Pair { a: [1, 2], b: [0, 0] }
+  let f: Pair[[U8; 2]] = Pair { a: [1, 3], b: [0, 0] }
+  assert e < f
+  let n: F32 = F32.NAN
+  let g: Pair[F32] = Pair { a: n, b: 0.0 }
+  let h: Pair[F32] = Pair { a: 1.0, b: 0.0 }
+  assert !(g < h)
+  assert !(g <= h)
+  assert !(g > h)
+  assert !(g >= h)
+}
+
+test "structs in a tuple and in an array are compared as the elements of the tuple and the array" {
+  let a = Ver { major: 1, minor: 0, patch: 0 }
+  let b = Ver { major: 2, minor: 0, patch: 0 }
+  let c = Ver { major: 2, minor: 0, patch: 1 }
+  let t: (Ver, I32) = (a, 9)
+  let u: (Ver, I32) = (b, 0)
+  assert t < u
+  assert u > t
+  let xs: [Ver; 2] = [a, b]
+  let ys: [Ver; 2] = [a, c]
+  assert xs < ys
+  assert ys > xs
+  assert xs <= xs
+  assert !(xs > ys)
+}

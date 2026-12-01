@@ -1,0 +1,116 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.2", "§6.3", "§6.4"]
+
+// W8-10 U1/t, S-614, S-135, R-119 (spec §4.2: "順序は `Str` と同じバイトの辞書順"; §6.4: a derived `PartialOrd` compares "フィールドの宣言順の辞書式"; §6.3: a tuple and an array "先頭から辞書式"), run in the interpreter:
+// the order of `FixedStr[N]` (fixed_str_decl_order.onsa, the scalar form) when the value is a field of a derived struct, an element of a tuple and of an array, and the field of a struct that is the element
+// of an array. The type is Copy (fixed_str_decl_derives.onsa), so these are ordinary aggregates of Copy elements; the bytes of the used part decide (a prefix is smaller, a NUL that is written is a used
+// byte, an upper-case letter is smaller than a lower-case one). The values are worked out by hand.
+
+use std.text.FixedStr
+
+pub struct Entry: PartialOrd {
+  name: FixedStr[8],
+  id: U32,
+}
+
+pub struct Tagged: PartialOrd {
+  id: U32,
+  name: FixedStr[4],
+}
+
+test "the name decides before the id in a struct whose name is declared first" {
+  let a: FixedStr[8] = "a"
+  let b: FixedStr[8] = "b"
+  let x = Entry { name: a, id: 9 }
+  let y = Entry { name: b, id: 1 }
+  assert x < y
+  assert x <= y
+  assert !(x > y)
+  assert !(x >= y)
+  assert y > x
+  assert y >= x
+}
+
+test "the id decides when the names are equal" {
+  let w: FixedStr[8] = "warm"
+  let x = Entry { name: w, id: 1 }
+  let y = Entry { name: w, id: 2 }
+  assert x < y
+  assert y > x
+  assert x <= x
+  assert x >= x
+  assert !(x < x)
+}
+
+test "a prefix is smaller than the longer string in a field" {
+  let short: FixedStr[8] = "war"
+  let long: FixedStr[8] = "warm"
+  let x = Entry { name: short, id: 99 }
+  let y = Entry { name: long, id: 0 }
+  assert x < y
+  assert !(x > y)
+  let empty: FixedStr[8] = ""
+  let z = Entry { name: empty, id: 5 }
+  assert z < x
+}
+
+test "the bytes decide, an upper-case letter is smaller than a lower-case one" {
+  let upper: FixedStr[8] = "B"
+  let lower: FixedStr[8] = "a"
+  let x = Entry { name: upper, id: 0 }
+  let y = Entry { name: lower, id: 0 }
+  assert x < y
+  assert y > x
+}
+
+test "a NUL that is written is a used byte that makes the string longer" {
+  let a: FixedStr[8] = "a"
+  let b: FixedStr[8] = "a\0"
+  let x = Entry { name: a, id: 0 }
+  let y = Entry { name: b, id: 0 }
+  assert x < y
+  assert y > x
+  assert x != y
+}
+
+test "the id of a struct that is declared first decides before the name" {
+  let a: FixedStr[4] = "a"
+  let b: FixedStr[4] = "b"
+  let x = Tagged { id: 1, name: b }
+  let y = Tagged { id: 2, name: a }
+  assert x < y
+  assert y > x
+  let z = Tagged { id: 1, name: a }
+  assert z < x
+  assert z <= x
+}
+
+test "strings in a tuple and in an array" {
+  let a: FixedStr[4] = "ab"
+  let b: FixedStr[4] = "abc"
+  let c: FixedStr[4] = "b"
+  let t: (FixedStr[4], U32) = (a, 9)
+  let u: (FixedStr[4], U32) = (b, 0)
+  assert t < u
+  assert u > t
+  let v: (FixedStr[4], U32) = (a, 10)
+  assert t < v
+  let xs: [FixedStr[4]; 2] = [a, c]
+  let ys: [FixedStr[4]; 2] = [a, b]
+  assert ys < xs
+  assert xs > ys
+  assert xs <= xs
+}
+
+test "structs with strings in an array are compared element by element" {
+  let a: FixedStr[8] = "a"
+  let b: FixedStr[8] = "b"
+  let xs: [Entry; 2] = [Entry { name: a, id: 1 }, Entry { name: b, id: 1 }]
+  let ys: [Entry; 2] = [Entry { name: a, id: 1 }, Entry { name: b, id: 2 }]
+  assert xs < ys
+  assert ys > xs
+  assert !(xs >= ys)
+  assert xs == xs
+}

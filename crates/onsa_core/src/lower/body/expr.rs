@@ -331,7 +331,8 @@ pub(super) fn comparison(lw: &mut Lowerer, (op, op_span): (ABinOp, Span), l: Exp
         let call = super::eq::eq_expr(lw, l, r, sp, op_span)?;
         Ok(if cop == CmpOp::Eq { call } else { Expr::new(Types::BOOL, sp, ExprKind::Unary(UnOp::Not, Box::new(call))) })
     } else {
-        Err(unsupported(op_span, Feature::OrderingAggregates, &[]))
+        let o = super::ord::ord_expr(lw, l, r, sp, op_span)?;
+        super::ord::ordering(cop, o, sp)
     }
 }
 

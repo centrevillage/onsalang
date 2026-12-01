@@ -20,6 +20,11 @@
 
 fn unused_param(s: Str) -> U32 { 1 }   //~ E0200 @17
 
+fn id(x: U32) -> U32 { x }
+
+// Takes a function value and does not call it: its use in an argument is a form this version does not lower.
+fn pick(h: fn(U32) -> U32, x: U32) -> U32 { x }
+
 pub fn caller() -> U32 { unused_param("a") }   //~ E0200
 
 fn inner() -> U32 {
@@ -30,10 +35,10 @@ fn inner() -> U32 {
 // Calls a stopped function and has no other diagnostic: none.
 pub fn plain_caller() -> U32 { inner() + 1 }
 
-// Calls a stopped function and has its own E0200: that one only (the order of two arrays, R-119).
-pub fn caller_with_its_own(a: [I32; 2], b: [I32; 2]) -> U32 {
-  let ordered = a < b   //~ E0200
-  if ordered { inner() } else { 0 }
+// Calls a stopped function and has its own E0200: that one only (a function value, as the argument of `pick`).
+pub fn caller_with_its_own() -> U32 {
+  let n = pick(id, 1)   //~ E0200
+  if n == 1 { inner() } else { 0 }
 }
 
 // A call through two levels.

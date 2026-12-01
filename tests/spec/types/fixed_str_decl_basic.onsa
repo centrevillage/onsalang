@@ -8,7 +8,7 @@
 // the equality is by the used length and the bytes (a NUL that is written is a byte that is used, so `"warm"` and `"warm\0"` differ),
 // the type is Copy (an array of it is made by `[e; N]`, which needs a Dup element, and a copy is apart from the source), and `Default` is
 // the empty string (§4.2: "等値・順序・`Hash`・`Default` は derive による"; the derive of a struct is the sum of its fields, so the empty string has the
-// length 0 and all bytes 0). The order `<` is run in fixed_str_decl_order.onsa (W8-10); the derive lists are checked in fixed_str_decl_derives.onsa.
+// length 0 and all bytes 0). The order `<` is run in fixed_str_decl_order.onsa; the derive lists are checked in fixed_str_decl_derives.onsa.
 
 use std.text.FixedStr
 

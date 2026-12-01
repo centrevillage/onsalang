@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§6.3", "§6.4"]
+
+// W8-10 U1/t, R-119 (spec §4.5: "型パラメータの要求（境界と暗黙の `Dup`）は、型パラメータが決まった文で検査し ... 満たさなければ、要求を生んだ式（呼び出し ...）の位置に E0416"; §6.3: a tuple and `[T; N]` have
+// `PartialOrd` and `Ord` only when all the elements have them, a float has `PartialOrd` and no `Ord`, `Bool` has neither; §6.4: a struct has them when its declaration lists them): a call that gives
+// an aggregate to a parameter whose bound it does not meet is E0416 at the call, for `PartialOrd` and for `Ord`, for a tuple, an array, a struct and an enum. One error in each function that has one. The
+// calls that meet the bound are in ops/order_bounds.onsa.
+
+pub struct Plain: PartialEq {
+  x: I32,
+}
+
+pub struct Ranked: PartialOrd {
+  x: I32,
+}
+
+pub enum Mode: PartialEq {
+  Off,
+  On,
+}
+
+pub fn before[T: PartialOrd](a: T, b: T) -> Bool {
+  a < b
+}
+
+pub fn ranked[T: Ord](a: T, b: T) -> Bool {
+  a <= b
+}
+
+pub fn tuple_with_a_bool() -> Bool {
+  before((1, true), (1, false)) //~ E0416
+}
+
+pub fn array_of_bools(a: [Bool; 2], b: [Bool; 2]) -> Bool {
+  before(a, b) //~ E0416
+}
+
+pub fn struct_without_the_order(a: Plain, b: Plain) -> Bool {
+  before(a, b) //~ E0416
+}
+
+pub fn enum_without_the_order(a: Mode, b: Mode) -> Bool {
+  before(a, b) //~ E0416
+}
+
+pub fn tuple_of_floats_is_not_ord(a: (F32, F32), b: (F32, F32)) -> Bool {
+  ranked(a, b) //~ E0416
+}
+
+pub fn array_of_floats_is_not_ord(a: [F64; 2], b: [F64; 2]) -> Bool {
+  ranked(a, b) //~ E0416
+}
+
+pub fn struct_with_only_partial_ord(a: Ranked, b: Ranked) -> Bool {
+  ranked(a, b) //~ E0416
+}
+
+pub fn tuple_of_a_struct_without_ord(a: (I32, Ranked), b: (I32, Ranked)) -> Bool {
+  ranked(a, b) //~ E0416
+}
+
+pub fn fine(a: (I32, Ranked), b: (F32, F32), c: [U8; 2]) -> Bool {
+  before(a, a) && before(b, b) && ranked(c, c)
+}

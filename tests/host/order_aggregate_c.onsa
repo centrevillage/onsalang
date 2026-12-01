@@ -1,0 +1,492 @@
+// onsa.toml
+// [package]
+// name = "order_aggregate_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "oac_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§6.3", "§6.4", "§3.5", "§13.4"]
+//
+// # W8-10 U1/t, R-119, S-135 (spec §13.4: the C and the interpreter give the same values; §6.3 and §6.4: the order of tuples, arrays, derived structs and enums, a NaN, the two zeros; §3.5: the order of
+// # evaluation of the operands). Each exported function folds the four comparisons of two aggregates into one `U32` (`bits`: 1 for `<`, 2 for `<=`, 4 for `>`, 8 for `>=`): smaller is 3, larger is 12, equal is 10,
+// # and none (a NaN in the pair that decides) is 0. The values are worked out by hand from the rule of §6.3 (the first pair that differs decides), never from an output, and the `test` blocks below run the same
+// # calls in the interpreter against the same values. The C compiler must not make `<=` of a pair with a NaN true, and must not read the second element before the first.
+//
+// # `(a, b) < (c, d)` of an `(I32, U8)`: the first element that differs decides (1 9 / 2 0 is smaller, 1 3 / 1 2 is larger), equal tuples have `<=` and `>=` (10), a signed first element is signed (-1 < 0), an unsigned second one is unsigned (200 < 255).
+// [[test.host]]
+// name = "c: the four comparisons of a tuple of a signed and an unsigned integer"
+// target = "host"
+// fn = "order_aggregate_c.tuple_code"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 9, c = 2, d = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 2, b = 0, c = 1, d = 9 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 1, b = 2, c = 1, d = 3 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 1, b = 3, c = 1, d = 2 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 1, b = 2, c = 1, d = 2 }, status = 0, result = 10 },
+//   { call = "fn", args = { a = -1, b = 255, c = 0, d = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 5, b = 200, c = 5, d = 255 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 5, b = 255, c = 5, d = 200 }, status = 0, result = 12 },
+// ]
+//
+// # a `(U32, I32)`: the largest `U32` is larger than 1 and not smaller (an unsigned order, not the wrapped signed one), and the smallest `I32` is smaller than the largest after an equal first element.
+// [[test.host]]
+// name = "c: the order of the largest unsigned and the extreme signed integers in a tuple"
+// target = "host"
+// fn = "order_aggregate_c.big_code"
+// steps = [
+//   { call = "fn", args = { a = 4294967295, b = 0, c = 1, d = 0 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 1, b = 0, c = 4294967295, d = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 3, b = -2147483648, c = 3, d = 2147483647 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 3, b = 2147483647, c = 3, d = -2147483648 }, status = 0, result = 12 },
+// ]
+//
+// # the arrays `[1, a, b]` and `[1, c, d]`: the first elements are equal, so `a` against `c` decides and `b` against `d` decides when those are equal; equal arrays are 10.
+// [[test.host]]
+// name = "c: the four comparisons of an array of three"
+// target = "host"
+// fn = "order_aggregate_c.array_code"
+// steps = [
+//   { call = "fn", args = { a = 2, b = 3, c = 2, d = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 2, b = 4, c = 2, d = 3 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 2, b = 3, c = 2, d = 3 }, status = 0, result = 10 },
+//   { call = "fn", args = { a = 3, b = 0, c = 2, d = 9 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = -5, b = 0, c = 0, d = 0 }, status = 0, result = 3 },
+// ]
+//
+// # an array of tuples `[(1, -1), (2, -2), (a, b)]` against `[(1, -1), (2, -2), (c, d)]`, the type `[(I32, I8); 3]`: the first two elements are equal, the third decides by `a` against `c`, then the signed `b` against `d`.
+// [[test.host]]
+// name = "c: the four comparisons of an array of tuples"
+// target = "host"
+// fn = "order_aggregate_c.nested_code"
+// steps = [
+//   { call = "fn", args = { a = 3, b = -3, c = 3, d = -2 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 3, b = -2, c = 3, d = -3 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 3, b = -3, c = 3, d = -3 }, status = 0, result = 10 },
+//   { call = "fn", args = { a = -1, b = 0, c = 0, d = -128 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 4, b = 0, c = 3, d = 127 }, status = 0, result = 12 },
+// ]
+//
+// # `[1.0, 2.0, 3.0]` with the element `i` replaced by NaN against `[1.0, 2.0, 4.0]`: NaN is in the pair that decides in all three cases (the first pair, the second, the third), so the four comparisons are all false (0).
+// [[test.host]]
+// name = "c: a NaN in the first pair that differs gives no true comparison"
+// target = "host"
+// fn = "order_aggregate_c.nan_at"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { i = 1 }, status = 0, result = 0 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 0 },
+// ]
+//
+// # `[1.0, 2.0, 3.0]` with the element `i` replaced by NaN against `[1.0, 3.0, 4.0]`: the pair 1 decides (2.0 < 3.0). A NaN at 0 or 1 is in the pair that decides (0), a NaN at 2 is after it and not looked at (smaller: 3).
+// [[test.host]]
+// name = "c: a NaN after the pair that decides is not looked at"
+// target = "host"
+// fn = "order_aggregate_c.nan_after"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { i = 1 }, status = 0, result = 0 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 3 },
+// ]
+//
+// # `[x]` against `[-x]`: `0.0` and `-0.0` are equal (10) either way, 2.5 is larger than -2.5 (12) and -2.5 is smaller than 2.5 (3).
+// [[test.host]]
+// name = "c: the two zeros are equal elements"
+// target = "host"
+// fn = "order_aggregate_c.neg_code"
+// steps = [
+//   { call = "fn", args = { x = 0.0 }, status = 0, result = 10 },
+//   { call = "fn", args = { x = -0.0 }, status = 0, result = 10 },
+//   { call = "fn", args = { x = 2.5 }, status = 0, result = 12 },
+//   { call = "fn", args = { x = -2.5 }, status = 0, result = 3 },
+// ]
+//
+// # `[0.0, x]` against `[-0.0, 2.0]`: the zeros are equal, so `x` against 2.0 decides.
+// [[test.host]]
+// name = "c: equal zeros let the next element decide"
+// target = "host"
+// fn = "order_aggregate_c.zero_then"
+// steps = [
+//   { call = "fn", args = { x = 1.0 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 2.0 }, status = 0, result = 10 },
+//   { call = "fn", args = { x = 3.0 }, status = 0, result = 12 },
+// ]
+//
+// # a derived enum `Shape { Dot, Circle(F32), Rect(F32, F32) }` made from the number of the enumerator (0 Dot, 1 Circle, 2 Rect) and a number (a negative number is NaN): the enumerator declared first is smaller (Dot < Circle(9.0) < Rect), the same enumerator is ordered by its payload (Circle(2.0) < Circle(3.0), equal ones 10), a NaN in the payload of the same enumerator gives 0, and a NaN in the payload of another enumerator is not looked at (Circle(NaN) < Rect: 3).
+// [[test.host]]
+// name = "c: the order of a derived enum, its payload and a NaN"
+// target = "host"
+// fn = "order_aggregate_c.shape_code"
+// steps = [
+//   { call = "fn", args = { k = 0, v = 1.0, l = 1, w = 0.0 }, status = 0, result = 3 },
+//   { call = "fn", args = { k = 1, v = 9.0, l = 2, w = 0.0 }, status = 0, result = 3 },
+//   { call = "fn", args = { k = 2, v = 1.0, l = 1, w = 5.0 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 1, v = 2.0, l = 1, w = 3.0 }, status = 0, result = 3 },
+//   { call = "fn", args = { k = 1, v = 3.0, l = 1, w = 3.0 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, v = 1.0, l = 2, w = 1.0 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 1, v = -1.0, l = 1, w = 3.0 }, status = 0, result = 0 },
+//   { call = "fn", args = { k = 1, v = -1.0, l = 1, w = -1.0 }, status = 0, result = 0 },
+//   { call = "fn", args = { k = 1, v = -1.0, l = 2, w = 0.0 }, status = 0, result = 3 },
+//   { call = "fn", args = { k = 2, v = 1.0, l = 2, w = -1.0 }, status = 0, result = 0 },
+// ]
+//
+// # a derived enum without payload `Level { Low, Mid, High }` (0 Low, 1 Mid, 2 High): the order of the declaration.
+// [[test.host]]
+// name = "c: the order of the enumerators of a derived enum"
+// target = "host"
+// fn = "order_aggregate_c.level_code"
+// steps = [
+//   { call = "fn", args = { k = 0, l = 1 }, status = 0, result = 3 },
+//   { call = "fn", args = { k = 2, l = 0 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 1, l = 1 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 0, l = 2 }, status = 0, result = 3 },
+//   { call = "fn", args = { k = 2, l = 2 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, l = 1 }, status = 0, result = 12 },
+// ]
+//
+// # a derived struct `Ver { major, minor, patch }` whose literals write the fields in the reverse order (`patch`, `minor`, `major`): the order of the declaration decides (1.2.9 against 1.3.0 is smaller by `minor`, where the order of writing would make it larger by `patch`).
+// [[test.host]]
+// name = "c: a derived struct is ordered by the order of its declaration, not of its literal"
+// target = "host"
+// fn = "order_aggregate_c.ver_code"
+// steps = [
+//   { call = "fn", args = { a1 = 1, a2 = 2, a3 = 9, b1 = 1, b2 = 3, b3 = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { a1 = 2, a2 = 0, a3 = 0, b1 = 1, b2 = 9, b3 = 9 }, status = 0, result = 12 },
+//   { call = "fn", args = { a1 = 1, a2 = 2, a3 = 3, b1 = 1, b2 = 2, b3 = 3 }, status = 0, result = 10 },
+//   { call = "fn", args = { a1 = 1, a2 = 2, a3 = 3, b1 = 1, b2 = 2, b3 = 4 }, status = 0, result = 3 },
+// ]
+//
+// # `['a', 'b']` against `['a', c]` where `c` is `'a'`, `'b'` or `'c'` by `k`: larger, equal, smaller.
+// [[test.host]]
+// name = "c: the order of an array of characters"
+// target = "host"
+// fn = "order_aggregate_c.char_code"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 3 },
+// ]
+//
+// # `['\u{FF5E}', 'a']` against `['\u{1F600}', 'a']`: a character below the first plane is smaller than one beyond it (the code point, not the UTF-16 unit).
+// [[test.host]]
+// name = "c: a character beyond the first plane is larger"
+// target = "host"
+// fn = "order_aggregate_c.char_planes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 3 },
+// ]
+//
+// # two arrays of length 0 are neither smaller nor larger and are smaller or equal and larger or equal (10).
+// [[test.host]]
+// name = "c: arrays of length 0"
+// target = "host"
+// fn = "order_aggregate_c.empty_code"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 10 },
+// ]
+//
+// # `now(inout log, d1) < now(inout log, d2)`: each call appends its digit to the log and returns `(log, d)`, so the left operand is `(d1, d1)` and the right one `(d1 * 10 + d2, d2)` when the left is evaluated first (and `(d2, d2)` and `(d2 * 10 + d1, d1)` if the right were first, which gives other values for `<`). The result is `log * 10 + (1 if smaller)`: 1 2: log 12, (1, 1) < (12, 2) is true: 121. 2 1: log 21, (2, 2) < (21, 1): 211. 3 4: log 34, (3, 3) < (34, 4): 341.
+// [[test.host]]
+// name = "c: the operands of a comparison of tuples are evaluated left to right"
+// target = "host"
+// fn = "order_aggregate_c.order_now"
+// steps = [
+//   { call = "fn", args = { d1 = 1, d2 = 2 }, status = 0, result = 121 },
+//   { call = "fn", args = { d1 = 2, d2 = 1 }, status = 0, result = 211 },
+//   { call = "fn", args = { d1 = 3, d2 = 4 }, status = 0, result = 341 },
+// ]
+//
+// # `tick_pt(inout log, d1, 4, 5) < tick_pt(inout log, d2, 4, 6)`, derived structs that have effects: the log is `d1 d2` (12 or 21) and the comparison is true (5 < 6), so `log * 10 + 1`.
+// [[test.host]]
+// name = "c: the operands of a comparison of derived structs are evaluated left to right"
+// target = "host"
+// fn = "order_aggregate_c.order_pt"
+// steps = [
+//   { call = "fn", args = { d1 = 1, d2 = 2 }, status = 0, result = 121 },
+//   { call = "fn", args = { d1 = 2, d2 = 1 }, status = 0, result = 211 },
+// ]
+
+pub enum Shape: PartialOrd {
+  Dot,
+  Circle(F32),
+  Rect(F32, F32),
+}
+
+pub enum Level: PartialOrd {
+  Low,
+  Mid,
+  High,
+}
+
+pub struct Ver: PartialOrd {
+  major: U32,
+  minor: U32,
+  patch: U32,
+}
+
+pub struct Pt: PartialOrd {
+  a: U32,
+  b: U32,
+}
+
+fn bits(lt: Bool, le: Bool, gt: Bool, ge: Bool) -> U32 {
+  (if lt { 1 } else { 0 }) + (if le { 2 } else { 0 }) + (if gt { 4 } else { 0 }) + (if ge { 8 } else { 0 })
+}
+
+fn code[T: PartialOrd](a: T, b: T) -> U32 {
+  bits(a < b, a <= b, a > b, a >= b)
+}
+
+fn num(v: F32) -> F32 {
+  if v < 0.0 { F32.NAN } else { v }
+}
+
+fn shape(k: U32, v: F32) -> Shape {
+  if k == 0 {
+    Shape.Dot
+  } else if k == 1 {
+    Shape.Circle(num(v))
+  } else {
+    Shape.Rect(num(v), num(v))
+  }
+}
+
+fn level(k: U32) -> Level {
+  if k == 0 {
+    Level.Low
+  } else if k == 1 {
+    Level.Mid
+  } else {
+    Level.High
+  }
+}
+
+fn now(inout log: U32, d: U32) -> (U32, U32) {
+  log = log * 10 + d
+  (log, d)
+}
+
+fn tick_pt(inout log: U32, d: U32, a: U32, b: U32) -> Pt {
+  log = log * 10 + d
+  Pt { a: a, b: b }
+}
+
+@export
+pub fn tuple_code(a: I32, b: U8, c: I32, d: U8) -> U32 {
+  code((a, b), (c, d))
+}
+
+@export
+pub fn big_code(a: U32, b: I32, c: U32, d: I32) -> U32 {
+  code((a, b), (c, d))
+}
+
+@export
+pub fn array_code(a: I32, b: I32, c: I32, d: I32) -> U32 {
+  code([1, a, b], [1, c, d])
+}
+
+@export
+pub fn nested_code(a: I32, b: I8, c: I32, d: I8) -> U32 {
+  code([(1, -1), (2, -2), (a, b)], [(1, -1), (2, -2), (c, d)])
+}
+
+@export
+pub fn nan_at(i: U32) -> U32 {
+  var a: [F32; 3] = [1.0, 2.0, 3.0]
+  let b: [F32; 3] = [1.0, 2.0, 4.0]
+  a[i] = F32.NAN
+  code(a, b)
+}
+
+@export
+pub fn nan_after(i: U32) -> U32 {
+  var a: [F32; 3] = [1.0, 2.0, 3.0]
+  let b: [F32; 3] = [1.0, 3.0, 4.0]
+  a[i] = F32.NAN
+  code(a, b)
+}
+
+@export
+pub fn neg_code(x: F32) -> U32 {
+  code([x], [-x])
+}
+
+@export
+pub fn zero_then(x: F32) -> U32 {
+  code([0.0, x], [-0.0, 2.0])
+}
+
+@export
+pub fn shape_code(k: U32, v: F32, l: U32, w: F32) -> U32 {
+  code(shape(k, v), shape(l, w))
+}
+
+@export
+pub fn level_code(k: U32, l: U32) -> U32 {
+  code(level(k), level(l))
+}
+
+@export
+pub fn ver_code(a1: U32, a2: U32, a3: U32, b1: U32, b2: U32, b3: U32) -> U32 {
+  code(Ver { patch: a3, minor: a2, major: a1 }, Ver { patch: b3, minor: b2, major: b1 })
+}
+
+@export
+pub fn char_code(k: U32) -> U32 {
+  let c = if k == 0 {
+    'a'
+  } else if k == 1 {
+    'b'
+  } else {
+    'c'
+  }
+  code(['a', 'b'], ['a', c])
+}
+
+@export
+pub fn char_planes() -> U32 {
+  code(['\u{FF5E}', 'a'], ['\u{1F600}', 'a'])
+}
+
+@export
+pub fn empty_code() -> U32 {
+  let a: [I32; 0] = []
+  code(a, a)
+}
+
+@export
+pub fn order_now(d1: U32, d2: U32) -> U32 {
+  var log: U32 = 0
+  let r = now(inout log, d1) < now(inout log, d2)
+  log * 10 + (if r { 1 } else { 0 })
+}
+
+@export
+pub fn order_pt(d1: U32, d2: U32) -> U32 {
+  var log: U32 = 0
+  let r = tick_pt(inout log, d1, 4, 5) < tick_pt(inout log, d2, 4, 6)
+  log * 10 + (if r { 1 } else { 0 })
+}
+
+test "the four comparisons of a tuple of a signed and an unsigned integer" {
+  assert tuple_code(1, 9, 2, 0) == 3
+  assert tuple_code(2, 0, 1, 9) == 12
+  assert tuple_code(1, 2, 1, 3) == 3
+  assert tuple_code(1, 3, 1, 2) == 12
+  assert tuple_code(1, 2, 1, 2) == 10
+  assert tuple_code(-1, 255, 0, 0) == 3
+  assert tuple_code(5, 200, 5, 255) == 3
+  assert tuple_code(5, 255, 5, 200) == 12
+}
+
+test "the order of the largest unsigned and the extreme signed integers in a tuple" {
+  assert big_code(4294967295, 0, 1, 0) == 12
+  assert big_code(1, 0, 4294967295, 0) == 3
+  assert big_code(3, -2147483648, 3, 2147483647) == 3
+  assert big_code(3, 2147483647, 3, -2147483648) == 12
+}
+
+test "the four comparisons of an array of three" {
+  assert array_code(2, 3, 2, 4) == 3
+  assert array_code(2, 4, 2, 3) == 12
+  assert array_code(2, 3, 2, 3) == 10
+  assert array_code(3, 0, 2, 9) == 12
+  assert array_code(-5, 0, 0, 0) == 3
+}
+
+test "the four comparisons of an array of tuples" {
+  assert nested_code(3, -3, 3, -2) == 3
+  assert nested_code(3, -2, 3, -3) == 12
+  assert nested_code(3, -3, 3, -3) == 10
+  assert nested_code(-1, 0, 0, -128) == 3
+  assert nested_code(4, 0, 3, 127) == 12
+}
+
+test "a NaN in the first pair that differs gives no true comparison" {
+  assert nan_at(0) == 0
+  assert nan_at(1) == 0
+  assert nan_at(2) == 0
+}
+
+test "a NaN after the pair that decides is not looked at" {
+  assert nan_after(0) == 0
+  assert nan_after(1) == 0
+  assert nan_after(2) == 3
+}
+
+test "the two zeros are equal elements" {
+  assert neg_code(0.0) == 10
+  assert neg_code(-0.0) == 10
+  assert neg_code(2.5) == 12
+  assert neg_code(-2.5) == 3
+}
+
+test "equal zeros let the next element decide" {
+  assert zero_then(1.0) == 3
+  assert zero_then(2.0) == 10
+  assert zero_then(3.0) == 12
+}
+
+test "the order of a derived enum, its payload and a NaN" {
+  assert shape_code(0, 1.0, 1, 0.0) == 3
+  assert shape_code(1, 9.0, 2, 0.0) == 3
+  assert shape_code(2, 1.0, 1, 5.0) == 12
+  assert shape_code(1, 2.0, 1, 3.0) == 3
+  assert shape_code(1, 3.0, 1, 3.0) == 10
+  assert shape_code(2, 1.0, 2, 1.0) == 10
+  assert shape_code(1, -1.0, 1, 3.0) == 0
+  assert shape_code(1, -1.0, 1, -1.0) == 0
+  assert shape_code(1, -1.0, 2, 0.0) == 3
+  assert shape_code(2, 1.0, 2, -1.0) == 0
+}
+
+test "the order of the enumerators of a derived enum" {
+  assert level_code(0, 1) == 3
+  assert level_code(2, 0) == 12
+  assert level_code(1, 1) == 10
+  assert level_code(0, 2) == 3
+  assert level_code(2, 2) == 10
+  assert level_code(2, 1) == 12
+}
+
+test "a derived struct is ordered by the order of its declaration, not of its literal" {
+  assert ver_code(1, 2, 9, 1, 3, 0) == 3
+  assert ver_code(2, 0, 0, 1, 9, 9) == 12
+  assert ver_code(1, 2, 3, 1, 2, 3) == 10
+  assert ver_code(1, 2, 3, 1, 2, 4) == 3
+}
+
+test "the order of an array of characters" {
+  assert char_code(0) == 12
+  assert char_code(1) == 10
+  assert char_code(2) == 3
+}
+
+test "a character beyond the first plane is larger" {
+  assert char_planes() == 3
+}
+
+test "arrays of length 0" {
+  assert empty_code() == 10
+}
+
+test "the operands of a comparison of tuples are evaluated left to right" {
+  assert order_now(1, 2) == 121
+  assert order_now(2, 1) == 211
+  assert order_now(3, 4) == 341
+}
+
+test "the operands of a comparison of derived structs are evaluated left to right" {
+  assert order_pt(1, 2) == 121
+  assert order_pt(2, 1) == 211
+}

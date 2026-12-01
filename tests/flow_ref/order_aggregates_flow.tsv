@@ -1,0 +1,39 @@
+# flow_ref 1 source=tests/spec/flow_semantics/order_aggregates_flow.onsa tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
+@ a tuple of the delayed value and the input is smaller than the swapped tuple where the delay is below the input
+render order_aggregates_flow.rising sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x3f800000 0x00000000 0x3f800000 0x00000000]
+@ the tuples are smaller or equal where the delay is at most the input
+render order_aggregates_flow.not_falling sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x3f800000 0x3f800000 0x3f800000 0x00000000]
+@ the tuples are larger where the delay is above the input
+render order_aggregates_flow.falling sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x00000000 0x00000000 0x00000000 0x3f800000]
+@ the tuples are larger or equal where the delay is at least the input
+render order_aggregates_flow.level_or_falling sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x00000000 0x3f800000 0x00000000 0x3f800000]
+@ a struct of the delayed value and the input is compared by its fields in the body of a flow
+render order_aggregates_flow.struct_rising sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x3f800000 0x00000000 0x3f800000 0x00000000]
+@ an array of the delayed value and the input is compared by its elements in the body of a flow
+render order_aggregates_flow.array_rising sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x3f800000 0x00000000 0x3f800000 0x00000000]
+@ arrays given as parameters decide whether the input passes
+render order_aggregates_flow.gate sr=0x41000000 params lo=[1 5] hi=[1 7] in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x3f800000 0x40000000 0x40400000]
+render order_aggregates_flow.gate sr=0x41000000 params lo=[2 0] hi=[1 9] in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x00000000 0x00000000 0x00000000]
+render order_aggregates_flow.gate sr=0x41000000 params lo=[1 5] hi=[1 5] in x=[0x3f800000 0x40000000 0x40400000]
+out=[0x00000000 0x00000000 0x00000000]
+@ equal arrays given as parameters pass when the comparison is smaller or equal
+render order_aggregates_flow.gate_or_equal sr=0x41000000 params lo=[1 5] hi=[1 5] in x=[0x40800000 0x40c00000]
+out=[0x40800000 0x40c00000]
+render order_aggregates_flow.gate_or_equal sr=0x41000000 params lo=[1 6] hi=[1 5] in x=[0x40800000 0x40c00000]
+out=[0x00000000 0x00000000]
+@ tuples given as parameters decide whether the input passes
+render order_aggregates_flow.gate_pair sr=0x41000000 params lo=(1 c97) hi=(1 c98) in x=[0x40400000 0x40800000]
+out=[0x40400000 0x40800000]
+render order_aggregates_flow.gate_pair sr=0x41000000 params lo=(2 c97) hi=(1 c122) in x=[0x40400000 0x40800000]
+out=[0x00000000 0x00000000]
+@ a comparison of tuples is a value that the body can combine
+render order_aggregates_flow.compare_and_more sr=0x41000000 in x=[0x40000000 0x40000000 0x40a00000 0x3f800000]
+out=[0x3f800000 0x00000000 0x3f800000 0x00000000]

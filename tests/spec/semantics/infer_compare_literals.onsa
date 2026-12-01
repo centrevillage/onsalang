@@ -16,7 +16,7 @@
 //
 // Every value below is worked out by hand from the spec text (§6.3: the tuple and the array
 // compare element by element, `Option` by the derive of its declaration). The order of the array
-// and the tuple (lexicographic) is checked in infer_compare_order.onsa; its value is R-119 / W8-10.
+// and the tuple (lexicographic) is checked in infer_compare_order.onsa, and its value is run in ops/order_arrays.onsa and ops/order_tuples.onsa (§6.3).
 
 use std.array
 

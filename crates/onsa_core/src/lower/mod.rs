@@ -40,6 +40,7 @@ pub mod flow;
 pub mod fold;
 mod limits;
 pub mod moves;
+mod ord;
 mod storage;
 mod types;
 
@@ -193,7 +194,8 @@ pub(crate) struct Lowerer<'a> {
     bad_types: HashMap<TypeId, types::BadTy>,
     /// The constants and flows a type stopped, reported once (S-67).
     stopped: HashSet<Stop>,
-    pub(crate) eq_fns: HashMap<CTy, FnId>,
+    /// The functions that compare the values of a type (`eq`, `ord`).
+    cmp_fns: eq::CmpFns,
     messages: HashMap<String, MsgId>,
     pub(crate) flow_fns: HashMap<DefId, flow::FlowFns>,
     /// The empty `Config` and `Params` of the flows with none ([`Lowerer::flow_ty`]).
@@ -380,7 +382,7 @@ impl<'a> Lowerer<'a> {
             fills: Vec::new(),
             bad_types: HashMap::new(),
             stopped: HashSet::new(),
-            eq_fns: HashMap::new(),
+            cmp_fns: eq::CmpFns::default(),
             messages: HashMap::new(),
             flow_fns: HashMap::new(),
             implicit_tys: HashMap::new(),

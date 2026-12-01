@@ -1,0 +1,239 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§6.3", "§6.4", "§3.2"]
+
+// W8-10 U1/t, R-119 (spec §4.5: "各演算子は、被演算子の型がその演算子の trait を満たすことを要する" with the bound `[T: PartialOrd]`; §6.3: a tuple and an array have `PartialOrd` and `Ord` when their elements do; §6.4: a
+// derived type has them): a generic function whose bound is `PartialOrd` or `Ord` and whose body compares with `<` `<=` `>` `>=`, given a tuple, an array, a nested one, a derived struct and a derived enum, in
+// the interpreter. The rule that decides the value is the rule of the type given (the first pair that differs; a NaN makes the four false, order_nan.onsa), whatever the function is. The function `clamp`
+// is the one of §4.5. A tuple or an array whose elements are type parameters, and an array whose length is a `const` parameter, are compared in a generic body too. The values are worked out by hand.
+// The calls that break a bound are in negative/order_aggregate_bound.onsa.
+
+pub fn is_less[T: PartialOrd](a: T, b: T) -> Bool {
+  a < b
+}
+
+pub fn is_less_eq[T: PartialOrd](a: T, b: T) -> Bool {
+  a <= b
+}
+
+pub fn is_greater[T: PartialOrd](a: T, b: T) -> Bool {
+  a > b
+}
+
+pub fn is_greater_eq[T: PartialOrd](a: T, b: T) -> Bool {
+  a >= b
+}
+
+pub fn clamp[T: PartialOrd](x: T, lo: T, hi: T) -> T {
+  if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+pub fn largest[T: Ord](a: T, b: T) -> T {
+  if a < b { b } else { a }
+}
+
+pub fn pair_less[A: PartialOrd + Copy, B: PartialOrd + Copy](a: A, x: B, b: A, y: B) -> Bool {
+  (a, x) < (b, y)
+}
+
+pub fn array_less[T: PartialOrd, const N: U32](a: [T; N], b: [T; N]) -> Bool {
+  a < b
+}
+
+pub struct Ver: PartialEq + Eq + PartialOrd + Ord {
+  major: U32,
+  minor: U32,
+}
+
+pub enum Level: PartialEq + Eq + PartialOrd + Ord {
+  Low,
+  Mid(U32),
+  High,
+}
+
+pub struct Pair[T]: PartialOrd {
+  a: T,
+  b: T,
+}
+
+pub fn pair_struct_less[T: PartialOrd](p: Pair[T], q: Pair[T]) -> Bool {
+  p < q
+}
+
+test "a tuple through a bound of PartialOrd gives the four answers of the tuple" {
+  let a: (I32, I32) = (1, 2)
+  let b: (I32, I32) = (1, 3)
+  assert is_less(a, b)
+  assert is_less_eq(a, b)
+  assert !is_greater(a, b)
+  assert !is_greater_eq(a, b)
+  assert is_greater(b, a)
+  assert is_greater_eq(b, a)
+  assert !is_less(b, a)
+  assert !is_less_eq(b, a)
+  assert !is_less(a, a)
+  assert is_less_eq(a, a)
+  assert !is_greater(a, a)
+  assert is_greater_eq(a, a)
+}
+
+test "an array through a bound of PartialOrd gives the four answers of the array" {
+  let a: [U8; 3] = [1, 2, 3]
+  let b: [U8; 3] = [1, 2, 4]
+  assert is_less(a, b)
+  assert is_less_eq(a, b)
+  assert !is_greater(a, b)
+  assert !is_greater_eq(a, b)
+  assert is_greater(b, a)
+  assert !is_less_eq(b, a)
+  assert is_less_eq(a, a)
+  assert !is_less(a, a)
+}
+
+test "the same function is used for a scalar, a tuple, an array and a nested aggregate" {
+  assert is_less(1, 2)
+  assert is_less('a', 'b')
+  assert is_less((1, 'a'), (1, 'b'))
+  assert is_less([1, 2], [1, 3])
+  assert is_less(((1, 2), [3]), ((1, 2), [4]))
+  assert !is_less(((1, 2), [4]), ((1, 2), [4]))
+  assert is_less_eq(((1, 2), [4]), ((1, 2), [4]))
+}
+
+test "a derived struct and a derived enum through a bound" {
+  let a = Ver { major: 1, minor: 2 }
+  let b = Ver { major: 1, minor: 3 }
+  assert is_less(a, b)
+  assert is_greater(b, a)
+  assert is_less_eq(a, a)
+  assert !is_less(a, a)
+  assert is_less(Level.Low, Level.Mid(0))
+  assert is_less(Level.Mid(5), Level.Mid(6))
+  assert is_less(Level.Mid(9), Level.High)
+  assert is_greater_eq(Level.High, Level.High)
+  assert !is_less(Level.High, Level.Low)
+}
+
+test "a NaN in the first pair that differs makes the four answers false through a bound" {
+  let n: F32 = F32.NAN
+  let a: (F32, F32) = (n, 0.0)
+  let b: (F32, F32) = (1.0, 0.0)
+  assert !is_less(a, b)
+  assert !is_less_eq(a, b)
+  assert !is_greater(a, b)
+  assert !is_greater_eq(a, b)
+  let c: [F32; 2] = [1.0, n]
+  let d: [F32; 2] = [2.0, 0.0]
+  assert is_less(c, d)
+  assert is_less_eq(c, d)
+  assert !is_greater(c, d)
+  let e: [F32; 2] = [1.0, 0.0]
+  assert !is_less(c, e)
+  assert !is_less_eq(c, e)
+  assert !is_greater(c, e)
+  assert !is_greater_eq(c, e)
+}
+
+test "clamp of §4.5 keeps a tuple inside its bounds" {
+  let lo: (I32, I32) = (1, 0)
+  let hi: (I32, I32) = (3, 9)
+  let above: (I32, I32) = (5, 0)
+  let inside: (I32, I32) = (2, 5)
+  let below: (I32, I32) = (0, 9)
+  assert clamp(above, lo, hi) == hi
+  assert clamp(inside, lo, hi) == inside
+  assert clamp(below, lo, hi) == lo
+  let edge: (I32, I32) = (3, 9)
+  assert clamp(edge, lo, hi) == hi
+  let just_above: (I32, I32) = (3, 10)
+  assert clamp(just_above, lo, hi) == hi
+}
+
+test "clamp of an array and of a derived struct" {
+  let lo: [I32; 2] = [1, 1]
+  let hi: [I32; 2] = [1, 5]
+  let x: [I32; 2] = [1, 9]
+  assert clamp(x, lo, hi) == hi
+  let y: [I32; 2] = [0, 9]
+  assert clamp(y, lo, hi) == lo
+  let v = Ver { major: 2, minor: 0 }
+  let vlo = Ver { major: 1, minor: 5 }
+  let vhi = Ver { major: 3, minor: 0 }
+  assert clamp(v, vlo, vhi) == v
+}
+
+test "clamp of a tuple with a NaN returns the value that cannot be ordered" {
+  let n: F32 = F32.NAN
+  let x: (F32, F32) = (n, 0.0)
+  let lo: (F32, F32) = (1.0, 0.0)
+  let hi: (F32, F32) = (3.0, 0.0)
+  let r = clamp(x, lo, hi)
+  assert r.0 != r.0
+  assert r.1 == 0.0
+}
+
+test "the larger of two values of a type that is Ord" {
+  let a: (I32, Char) = (1, 'z')
+  let b: (I32, Char) = (2, 'a')
+  assert largest(a, b) == b
+  assert largest(b, a) == b
+  let xs: [U8; 2] = [1, 9]
+  let ys: [U8; 2] = [2, 0]
+  assert largest(xs, ys) == ys
+  assert largest(Level.Low, Level.High) == Level.High
+  assert largest(Level.Mid(3), Level.Mid(2)) == Level.Mid(3)
+  let t: (Level, Ver) = (Level.High, Ver { major: 1, minor: 0 })
+  let u: (Level, Ver) = (Level.High, Ver { major: 0, minor: 9 })
+  assert largest(t, u) == t
+}
+
+test "a tuple of type parameters and an array of a type parameter in the body" {
+  assert pair_less(1, 'a', 1, 'b')
+  assert !pair_less(1, 'b', 1, 'a')
+  assert pair_less(1, 'z', 2, 'a')
+  assert !pair_less(2, 'a', 2, 'a')
+  let n: F64 = F64.NAN
+  let one: F64 = 1.0
+  let two: F64 = 2.0
+  let zero: F64 = 0.0
+  assert !pair_less(n, 1, one, 2)
+  assert pair_less(one, n, two, zero)
+}
+
+test "an array whose length is a const parameter, also of length 0" {
+  let a: [I32; 3] = [1, 2, 3]
+  let b: [I32; 3] = [1, 2, 4]
+  assert array_less(a, b)
+  assert !array_less(b, a)
+  assert !array_less(a, a)
+  let e: [I32; 0] = []
+  let f: [I32; 0] = []
+  assert !array_less(e, f)
+  let c: [(U8, Char); 2] = [(1, 'a'), (2, 'b')]
+  let d: [(U8, Char); 2] = [(1, 'a'), (2, 'c')]
+  assert array_less(c, d)
+}
+
+test "a generic struct is compared in a body whose bound is the one of its argument" {
+  let a: Pair[I32] = Pair { a: 1, b: 2 }
+  let b: Pair[I32] = Pair { a: 1, b: 3 }
+  assert pair_struct_less(a, b)
+  assert !pair_struct_less(b, a)
+  assert !pair_struct_less(a, a)
+  let c: Pair[(U8, Char)] = Pair { a: (1, 'a'), b: (1, 'b') }
+  let d: Pair[(U8, Char)] = Pair { a: (1, 'a'), b: (2, 'a') }
+  assert pair_struct_less(c, d)
+  let n: F32 = F32.NAN
+  let e: Pair[F32] = Pair { a: n, b: 0.0 }
+  let f: Pair[F32] = Pair { a: 1.0, b: 0.0 }
+  assert !pair_struct_less(e, f)
+}
+
+test "a function that is used for two types is run for each of them" {
+  assert is_less(1, 2)
+  assert is_less((1, 2), (1, 3))
+  assert is_less([1, 2], [1, 3])
+  assert !is_less((2, 0), (1, 9))
+  assert !is_less([2, 0], [1, 9])
+}

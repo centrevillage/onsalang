@@ -14,12 +14,16 @@
 // spec = ["§18.1", "§6.6", "§4.2"]
 
 // W8-16 B, S-67 (the decision of 2026-11-27): the E0200 of a `const` initializer with local bindings is of that
-// initializer, whatever reads it. `L` is declared first, has a form of its own (the order of two arrays, R-119) and
-// lowers `K` in its own lowering after it: both E0200s are reported, as when `K` comes first.
+// initializer, whatever reads it. `L` is declared first, has a form of its own (a function value, as the argument of
+// `pick`) and lowers `K` in its own lowering after it: both E0200s are reported, as when `K` comes first.
 
-const A: [I32; 2] = [1, 2]
+fn id(x: U32) -> U32 { x }
 
-const L: U32 = if A < A { K } else { 2 }   //~ E0200 @21
+// Takes a function value and does not call it: a function value in an argument is a form this version does not lower
+// (one E0200, at the value), and `pick` itself is lowered.
+fn pick(h: fn(U32) -> U32, x: U32) -> U32 { x }
+
+const L: U32 = if pick(id, 1) == 1 { K } else { 2 }   //~ E0200 @24
 
 const K: U32 = {   //~ E0200 @1
   let x = 1

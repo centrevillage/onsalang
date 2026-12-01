@@ -1,0 +1,261 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.3", "§3.2"]
+
+// W8-10 U1/t, R-119 (spec §6.3: "タプルと `[T; N]` は ... `PartialOrd` `Ord`（先頭から辞書式）", and "大小は、先頭から見て最初の等しくない要素の組で決める（辞書式）"): `<` `<=` `>` `>=` of two tuples, run in
+// the interpreter. The first pair of elements that are not equal decides, and the elements after it are not looked at; when all the pairs are equal `<` and `>` are false and `<=` and `>=` are true.
+// The elements are compared as their own types are (§6.3 of the table: the order of a signed integer is the signed one, of an unsigned one the unsigned one, of a `Char` the code point, of a float the
+// IEEE one). A NaN is in order_nan.onsa, an array in order_arrays.onsa, a derived type in tests/spec/derive/order_*.onsa. `Bool` has no `PartialOrd` (A-05), so a tuple that holds one has none: that is
+// in negative/order_aggregate_bool.onsa. The values are worked out by hand.
+
+test "the first element decides, whatever the elements after it are" {
+  let a: (I32, I32) = (1, 9)
+  let b: (I32, I32) = (2, 0)
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  assert b > a
+  assert b >= a
+  assert !(b < a)
+  assert !(b <= a)
+  assert a != b
+}
+
+test "the second element decides when the first are equal" {
+  let a: (I32, I32) = (1, 2)
+  let b: (I32, I32) = (1, 3)
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert !(a >= b)
+  assert b > a
+  assert b >= a
+  assert !(b < a)
+  assert !(b <= a)
+}
+
+test "an element in the middle and the last one decide" {
+  let a: (I32, I32, I32, I32) = (1, 2, 9, 0)
+  let b: (I32, I32, I32, I32) = (1, 3, 0, 0)
+  assert a < b
+  assert b > a
+  assert !(a >= b)
+  let c: (I32, I32, I32, I32) = (1, 2, 3, 4)
+  let d: (I32, I32, I32, I32) = (1, 2, 3, 5)
+  assert c < d
+  assert c <= d
+  assert d > c
+  assert d >= c
+  assert !(d <= c)
+}
+
+test "equal tuples are neither smaller nor larger, and are smaller or equal and larger or equal" {
+  let a: (I32, I32, I32) = (1, 2, 3)
+  let b: (I32, I32, I32) = (1, 2, 3)
+  assert !(a < b)
+  assert a <= b
+  assert !(a > b)
+  assert a >= b
+  assert a == b
+  assert !(b < a)
+  assert b <= a
+  assert !(b > a)
+  assert b >= a
+}
+
+test "a tuple is smaller or equal and larger or equal than itself" {
+  let a: (U8, Char) = (7, 'q')
+  assert a <= a
+  assert a >= a
+  assert !(a < a)
+  assert !(a > a)
+}
+
+test "the elements after the first that differ are not looked at" {
+  let a: (I32, I32, I32) = (1, 100, 100)
+  let b: (I32, I32, I32) = (2, 0, 0)
+  assert a < b
+  assert !(a > b)
+  let c: (I32, I32) = (3, 0)
+  let d: (I32, I32) = (2, 100)
+  assert c > d
+  assert !(c < d)
+}
+
+test "signed integers are ordered as signed ones" {
+  let a: (I8, U8) = (-128, 255)
+  let b: (I8, U8) = (127, 0)
+  assert a < b
+  assert b > a
+  let c: (I32, I32) = (-1, 0)
+  let d: (I32, I32) = (0, -5)
+  assert c < d
+  assert d > c
+  let e: (I16, I16) = (-5, -2)
+  let f: (I16, I16) = (-5, -1)
+  assert e < f
+  assert !(e > f)
+}
+
+test "unsigned integers are ordered as unsigned ones, also the largest" {
+  let a: (U8, U8) = (200, 0)
+  let b: (U8, U8) = (255, 0)
+  assert a < b
+  assert b > a
+  let c: (U32, I32) = (4294967295, 0)
+  let d: (U32, I32) = (1, 0)
+  assert c > d
+  assert !(c < d)
+  let e: (U64, I64) = (18446744073709551615, -9223372036854775807)
+  let f: (U64, I64) = (0, 9223372036854775807)
+  assert e > f
+  assert e >= f
+  assert !(e < f)
+  assert f < e
+}
+
+test "the first element decides before the sign of a later one does" {
+  let a: (U8, I8) = (200, 1)
+  let b: (U8, I8) = (255, -128)
+  assert a < b
+  let c: (U8, I8) = (255, 0)
+  assert b < c
+  assert c > b
+  assert !(c <= b)
+}
+
+test "characters are ordered by code point" {
+  let a: (Char, Char) = ('a', 'b')
+  let b: (Char, Char) = ('a', 'c')
+  assert a < b
+  assert b > a
+  let c: (Char, Char) = ('Z', 'a')
+  let d: (Char, Char) = ('a', 'A')
+  assert c < d
+  assert !(c > d)
+  let e: (Char, I32) = ('é', 0)
+  let f: (Char, I32) = ('z', 0)
+  assert e > f
+  assert !(e < f)
+}
+
+test "a character beyond the first plane is larger than one below it" {
+  let a: (Char, I32) = ('\u{FF5E}', 0)
+  let b: (Char, I32) = ('\u{1F600}', 0)
+  assert a < b
+  assert b > a
+  assert !(a >= b)
+  let c: (Char, Char) = ('\u{1F600}', 'a')
+  let d: (Char, Char) = ('\u{1F600}', 'b')
+  assert c < d
+}
+
+test "different kinds of elements are compared one by one" {
+  let a: (I32, Char, U8) = (1, 'a', 5)
+  let b: (I32, Char, U8) = (1, 'a', 6)
+  let c: (I32, Char, U8) = (1, 'b', 0)
+  assert a < b
+  assert b < c
+  assert a < c
+  assert c > b
+  assert c >= a
+  assert !(c <= a)
+}
+
+test "floats that are numbers are ordered as numbers, F32 and F64" {
+  let a: (F32, F32) = (1.5, 2.5)
+  let b: (F32, F32) = (1.5, 3.0)
+  assert a < b
+  assert b > a
+  assert !(a >= b)
+  let c: (F64, I32) = (-0.5, 9)
+  let d: (F64, I32) = (0.25, 0)
+  assert c < d
+  assert d >= c
+  let e: (F64, F64) = (2.0, 1.0)
+  assert e <= e
+  assert e >= e
+  assert !(e < e)
+}
+
+test "a tuple inside a tuple is compared as a whole at its place" {
+  let a: ((U8, Char), U32) = ((1, 'a'), 5)
+  let b: ((U8, Char), U32) = ((1, 'a'), 4)
+  assert a > b
+  assert b < a
+  assert !(a <= b)
+  let c: ((U8, Char), U32) = ((1, 'b'), 0)
+  assert c > a
+  assert c > b
+  let d: ((U8, Char), U32) = ((0, 'z'), 99)
+  assert d < b
+  assert !(d > c)
+}
+
+test "a tuple of tuples three deep is decided at the level where it differs" {
+  let a: (((I32, I32), I32), I32) = (((1, 2), 3), 4)
+  let b: (((I32, I32), I32), I32) = (((1, 2), 3), 5)
+  let c: (((I32, I32), I32), I32) = (((1, 2), 4), 0)
+  let d: (((I32, I32), I32), I32) = (((1, 3), 0), 0)
+  assert a < b
+  assert b < c
+  assert c < d
+  assert a < d
+  assert d > a
+  assert !(d <= b)
+}
+
+test "an array in a tuple is compared by its elements" {
+  let a: ([I32; 2], I32) = ([1, 2], 3)
+  let b: ([I32; 2], I32) = ([1, 3], 0)
+  assert a < b
+  assert b > a
+  let c: ([I32; 2], I32) = ([1, 2], 4)
+  assert a < c
+  assert c < b
+}
+
+test "a tuple of eight elements that differs in the last one" {
+  let a: (U8, U8, U8, U8, U8, U8, U8, U8) = (1, 2, 3, 4, 5, 6, 7, 8)
+  let b: (U8, U8, U8, U8, U8, U8, U8, U8) = (1, 2, 3, 4, 5, 6, 7, 9)
+  assert a < b
+  assert a <= b
+  assert !(a > b)
+  assert b > a
+  assert a <= a
+}
+
+test "the operands are any expressions of the type" {
+  let x: I32 = 10
+  let y: I32 = 20
+  assert (x + 1, y) < (x + 1, y + 1)
+  assert (x * 2, 0) > (x + 9, 5)
+  assert !((x, y) >= (x, y + 1))
+  assert (y, x) > (x, y)
+}
+
+test "literals decide their type by the other side and by the default" {
+  assert (1, 2) < (1, 3)
+  assert (1, 'b') > (0, 'a')
+  assert (2, 2) >= (2, 2)
+  assert !((3, 4) < (3, 4))
+  let t: (U8, U8) = (1, 2)
+  assert t <= (1, 2)
+  assert t < (1, 3)
+  assert (0, 9) < t
+}
+
+test "the result is a Bool that can be kept, negated and branched on" {
+  let a: (I32, I32) = (1, 2)
+  let b: (I32, I32) = (1, 3)
+  let r = a < b
+  assert r
+  let s = a > b
+  assert !s
+  let n = if a >= b { 10 } else { 20 }
+  assert n == 20
+  assert (a < b) == true
+  assert (a < b) != (b < a)
+}

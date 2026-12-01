@@ -9,6 +9,8 @@
 //! (`trunc_from`, `narrow_from`, ...) and `std.math` are left to the host of the
 //! evaluator's functions.
 
+use std::cmp::Ordering;
+
 use super::value::{IntKind, Scalar, Value};
 
 /// Why an operation panics (§9.2, the kinds of `tests/vectors/FORMAT.md`).
@@ -121,6 +123,54 @@ pub fn binary(op: Bin, a: &Value, b: &Value) -> Result<Value, Fault> {
                 same &= matches!(binary(Bin::Eq, x, y)?, Value::Bool(true));
             }
             Ok(Value::Bool(same == (op == Bin::Eq)))
+        }
+        // The order of tuples, arrays, structs and enums (§6.3, §6.4): all four are false when it has none.
+        (Value::Tuple(..) | Value::Array(_) | Value::Struct(_) | Value::Enum { .. }, _)
+            if matches!(op, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge) =>
+        {
+            let o = order(a, b)?;
+            Ok(Value::Bool(o.is_some_and(|o| match op {
+                Bin::Lt => o.is_lt(),
+                Bin::Le => o.is_le(),
+                Bin::Gt => o.is_gt(),
+                _ => o.is_ge(),
+            })))
+        }
+        _ => internal("the operands of an operator do not agree"),
+    }
+}
+
+/// The order of two values of one type, `None` when they have none (§6.3, §6.4). A scalar's is IEEE for a
+/// float (a NaN has none, `-0.0` equals `0.0`). Tuples, arrays and structs compare their elements from the first
+/// (a struct's in the order of the declaration): the first pair that is not equal decides, and when that pair has
+/// no order, neither has the whole. An enum's variants are in the order of the declaration; two values of one
+/// variant compare their elements so.
+fn order(a: &Value, b: &Value) -> Result<Option<Ordering>, Fault> {
+    fn elements(xs: &[Value], ys: &[Value]) -> Result<Option<Ordering>, Fault> {
+        if xs.len() != ys.len() {
+            return internal("the operands of an operator do not agree");
+        }
+        for (x, y) in xs.iter().zip(ys) {
+            match order(x, y)? {
+                Some(Ordering::Equal) => {}
+                decided => return Ok(decided),
+            }
+        }
+        Ok(Some(Ordering::Equal))
+    }
+    match (a, b) {
+        (Value::Int(k, x, _), Value::Int(l, y, _)) if k == l => Ok(x.partial_cmp(y)),
+        (Value::F32(x), Value::F32(y)) => Ok(x.partial_cmp(y)),
+        (Value::F64(x), Value::F64(y)) => Ok(x.partial_cmp(y)),
+        (Value::Char(x), Value::Char(y)) => Ok(x.partial_cmp(y)),
+        (Value::Tuple(xs, _), Value::Tuple(ys, _)) | (Value::Array(xs), Value::Array(ys)) => elements(xs, ys),
+        (Value::Struct(xs), Value::Struct(ys)) => elements(xs, ys),
+        (Value::Enum { tag: s, fields: xs }, Value::Enum { tag: t, fields: ys }) => {
+            if s == t {
+                elements(xs, ys)
+            } else {
+                Ok(Some(s.cmp(t)))
+            }
         }
         _ => internal("the operands of an operator do not agree"),
     }

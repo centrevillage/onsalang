@@ -379,3 +379,26 @@ fn the_normalization_keeps_the_order_of_the_elements_of_a_tuple() {
     }
     assert_eq!(compare_normalized("tuples.onsa", &src), 343, "the tests");
 }
+
+/// The generated order of aggregates (W8-10, §6.3, §6.4): the first pair of
+/// parts that is not equal decides, of a struct in the order of its fields
+/// declared, of an enum by its variants then their fields; a NaN there makes
+/// the four operators false, after a pair that decides it is not read.
+#[test]
+fn the_order_of_aggregates_is_lexicographic_and_a_nan_that_decides_is_unordered() {
+    all_pass(
+        "pub struct P: PartialOrd {\n  b: I32,\n  a: [F32; 2],\n}\n\
+         pub enum E: Ord {\n  X(U8, (I32, Char)),\n  Y,\n  Z(I32, I32),\n}\n\
+         test \"order\" {\n  let z: F32 = 0.0\n  let nan = z / z\n  \
+         assert !([nan, 0.0] < [1.0, 0.0]) && !([nan, 0.0] <= [1.0, 0.0])\n  \
+         assert !([nan, 0.0] > [1.0, 0.0]) && !([nan, 0.0] >= [1.0, 0.0])\n  \
+         assert [1.0, nan] < [2.0, 0.0]\n  assert !([nan] <= [nan]) && !([nan] >= [nan])\n  \
+         assert (1, 2, 3) < (1, 3, 0) && (2, 0) > (1, 9) && (1, 2) <= (1, 2) && (1, 2) >= (1, 2)\n  \
+         assert !((1, 2) < (1, 2)) && !((1, 2) > (1, 2))\n  \
+         assert P { a: [9.0, 9.0], b: 1 } < P { a: [0.0, 0.0], b: 2 }\n  \
+         assert P { a: [1.0, 2.0], b: 1 } > P { a: [1.0, 1.0], b: 1 }\n  \
+         assert E.X(9, (9, 'z')) < E.Y && E.Y > E.X(0, (0, 'a'))\n  \
+         assert E.X(1, (2, 'a')) < E.X(1, (2, 'b')) && E.X(2, (0, 'a')) >= E.X(1, (9, 'z'))\n  \
+         assert E.Y < E.Z(0, 0) && E.Z(1, 9) < E.Z(2, 0) && E.Z(2, 1) > E.Z(2, 0) && !(E.Z(3, 0) <= E.Z(2, 9))\n}\n",
+    );
+}

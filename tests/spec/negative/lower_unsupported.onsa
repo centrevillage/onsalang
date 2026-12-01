@@ -18,23 +18,27 @@
 // cascade: every one is reported, and those with the same position, code
 // and message are one (§18.1).
 //
-// The unsupported feature here is the ordering of arrays and tuples, which
-// this version does not lower (R-119). W8-10 lowers it: that work replaces
-// it here with another feature lowering does not support.
+// The unsupported feature here is a Shared type (`Str`, `Bytes`: §4.6), which
+// lowering does not support in this version (§18.1: "単位の引数・返り値・
+// ローカルの束縛・式の型がこの版で E0200 になれば、その単位は降下せず、その単位の
+// 降下の診断は、降下できない型ごとに一つの E0200 だけである（総称の単位は具体化ごと）").
+// W8-10 lowers the order of arrays and tuples (R-119), which this file used as
+// its example, so it uses this feature instead.
 
-// Two features in one function: both are reported (lowering does not stop
-// at the first one of a function). The parentheses are for the operator
-// groups of today's parser (S-45).
-pub fn two_features(a: [I32; 2], b: [I32; 2], p: (I32, I32), q: (I32, I32)) -> Bool {
-  (a < b) && (p < q) //~ E0200 //~ E0200
+// Two features in one function: both are reported, one for each type that
+// cannot be lowered (lowering does not stop at the first one of a function).
+pub fn two_features(s: Str, b: Bytes) -> U32 { //~ E0200 //~ E0200
+  0
 }
 
-// One generic function lowered for two types: the same position, code and
+// One generic function lowered for two types: the unsupported type is in
+// its body, at one position, whatever `T` is, with the same code and
 // message, so one diagnostic.
-pub fn lt[T: PartialOrd](a: T, b: T) -> Bool {
-  a < b //~ E0200
+pub fn keep[T: Copy](x: T) -> U32 uses {Alloc} {
+  let s: Str = "a" //~ E0200
+  s.len()
 }
 
-pub fn uses_lt(a: [I32; 2], p: (I32, I32)) -> Bool {
-  lt(a, a) && lt(p, p)
+pub fn uses_keep(a: U32, p: (U32, U32)) -> U32 uses {Alloc} {
+  keep(a) + keep(p)
 }

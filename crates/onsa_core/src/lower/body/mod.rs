@@ -28,7 +28,7 @@ mod call;
 mod expr;
 mod pat;
 
-use super::{derived, eq, flow};
+use super::{derived, eq, flow, ord};
 use call::lower_call;
 pub(super) use call::{of_type, span_of};
 pub(super) use expr::lower_expr;
