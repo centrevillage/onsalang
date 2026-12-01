@@ -63,6 +63,9 @@ pub(crate) struct Walk<'a> {
     alias: Table,
     /// Of the locals of `f`, those of a known place.
     known: Known,
+    /// Of the locals of `f`, those nothing in it writes (`bounds::fixed`):
+    /// an end of a `for` of one is kept (V-24). Of none given, no local.
+    fixed: Vec<bool>,
     /// The locals made, after those of `f`.
     locals: Vec<Local>,
     /// Of the statements put out: the places written and the locals declared.
@@ -114,11 +117,13 @@ fn internal<T>(at: Span, what: &'static str) -> R<T> {
 
 /// `body` of `f` of `m`, taken out of it (no copy, W8-03 C4c2), in the
 /// normal form of the order, of `alias`, the table of `f` and its views
-/// ([`crate::alias::with_views`], made before the body is taken): the
-/// locals it adds, or why there are none.
+/// ([`crate::alias::with_views`], made before the body is taken), and of
+/// `fixed`, its locals nothing writes (`bounds::fixed`): the locals it
+/// adds, or why there are none.
 #[doc(hidden)]
-pub fn normalize(m: &Module, f: &FnDef, alias: Table, body: &mut Block) -> R<Vec<Local>> {
+pub fn normalize(m: &Module, f: &FnDef, (alias, fixed): (Table, Vec<bool>), body: &mut Block) -> R<Vec<Local>> {
     let mut w = Walk::new(m, f, alias);
+    w.fixed = fixed;
     w.block(body, Role::Dest, true)?;
     Ok(w.locals)
 }
@@ -137,6 +142,7 @@ impl<'a> Walk<'a> {
             f,
             alias,
             known,
+            fixed: Vec::new(),
             locals: Vec::new(),
             seen,
             events: 0,
@@ -235,6 +241,16 @@ impl<'a> Walk<'a> {
             let t = self.hold(e);
             self.put(t, &Rest::default(), m);
         }
+        // The ends of a `for`, evaluated once before it (§3.5): each not an
+        // end it may keep (V-24) to a `let __t`, `lo` first.
+        if let StmtKind::ForRange { lo, hi, .. } = &mut s.kind {
+            for e in [lo, hi] {
+                if !effects::end(e, |l| self.kept(l)) {
+                    let t = self.hold(e);
+                    self.put(t, &Rest::default(), m);
+                }
+            }
+        }
         let (lets, tries) = flags.map_or_else(Default::default, |f| self.flagged(f, s.span));
         lets.into_iter().for_each(|l| self.put(l, &Rest::default(), m));
         self.put(s, &rest, m);
@@ -299,6 +315,15 @@ impl<'a> Walk<'a> {
     fn local(&mut self, l: Local) -> LocalId {
         self.locals.push(l);
         LocalId((self.f.locals.len() + self.locals.len() - 1) as u32)
+    }
+
+    /// Whether local `l` may be an end of a `for` (V-24): of a value of its
+    /// own, and nothing in `f` writes it, or the walk made it (a `let
+    /// __t`, never written).
+    fn kept(&self, l: LocalId) -> bool {
+        let (i, n) = (l.0 as usize, self.f.locals.len());
+        let local = if i < n { self.f.locals.get(i) } else { self.locals.get(i - n) };
+        local.is_some_and(|x| x.kind == LocalKind::Value) && (self.made(l) || self.fixed.get(i) == Some(&true))
     }
 
     /// Whether `l` is a local the walk made.

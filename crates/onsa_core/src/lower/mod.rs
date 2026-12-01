@@ -313,10 +313,10 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
     // itself (S-288), before the copies are counted.
     fold::fold_module(&mut module);
     // The indexes proved in range, on the Core folded (§9.2); its own phase.
-    {
+    let mut fixed = {
         let _bounds = onsa_diag::timing::phase(onsa_diag::timing::Phase::Bounds);
-        crate::bounds::module(&mut module);
-    }
+        crate::bounds::module(&mut module)
+    };
     // The normal form of the order, before `hoisted` sees the locals it adds.
     if !opts.skip_normalize {
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
@@ -324,7 +324,8 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         for i in 0..module.fns.len() {
             let alias = crate::alias::with_views(&module.fns[i], &|t| module.facts(t).views);
             if let Some(mut body) = module.fns[i].body.take() {
-                let locals = crate::order::normalize(&module, &module.fns[i], alias, &mut body)
+                let fixed = std::mem::take(&mut fixed[i]);
+                let locals = crate::order::normalize(&module, &module.fns[i], (alias, fixed), &mut body)
                     .map_err(|h| LowerFailure::Order { span: h.at, message: h.to_string() })?;
                 module.fns[i].body = Some(body);
                 module.fns[i].locals.extend(locals);

@@ -159,6 +159,7 @@ impl<'a> V<'a> {
                 self.in_loop |= eval == Eval::Loop;
                 let saved = match var {
                     Some(v) => {
+                        self.ends(of, true)?;
                         self.unwritten(v.local)?;
                         self.define(v.local, false)?;
                         self.known |= self.process;
@@ -168,6 +169,9 @@ impl<'a> V<'a> {
                 };
                 self.block(b, self.normal.here.1)?;
                 self.env.leave(saved);
+                if var.is_some() {
+                    self.ends(of, false)?;
+                }
                 scope == Scope::Opens || eval != Eval::Always
             }
             Child::Place(p, role) => {
@@ -272,11 +276,36 @@ impl<'a> V<'a> {
         }
     }
 
-    /// V-28: the variable of a `for` is not written in its body: no
-    /// assignment, `inout` argument, `let` or `for` has it as its root.
+    /// V-28 and V-24: the variable of a `for`, and a local an end of one
+    /// in the normal form, are not written in its body: no assignment,
+    /// `inout` argument, `let` or `for` has it as its root.
     fn unwritten(&self, l: LocalId) -> R<()> {
         if self.env.looped(l) {
             return Err(self.err(Rule::V28, format!("the variable {} of a `for` written in its body", l.0)));
+        }
+        if self.ends.get(l.0 as usize).is_some_and(|&n| n > 0) {
+            return Err(self.err(Rule::V24, format!("the local {} of an end of a `for` written in its body", l.0)));
+        }
+        Ok(())
+    }
+
+    /// V-24: of `of`, a `ForRange` in the normal form, each end is one
+    /// `effects::end` keeps, of a local of a value; as its body is walked
+    /// (`enter`), its locals are marked, for [`V::unwritten`].
+    fn ends(&mut self, of: Of<'a>, enter: bool) -> R<()> {
+        let Of::Stmt(Stmt { kind: StmtKind::ForRange { lo, hi, .. }, .. }) = of else { return Ok(()) };
+        if !self.normal.on {
+            return Ok(());
+        }
+        for e in [lo, hi] {
+            if !crate::effects::end(e, |l| self.alias_kind(l).is_none()) {
+                return Err(self.err(Rule::V24, "an end of a `for` not a literal, a constant or a local of a value"));
+            }
+            if let ExprKind::Local(l) = e.kind
+                && let Some(n) = self.ends.get_mut(l.0 as usize)
+            {
+                *n = if enter { *n + 1 } else { *n - 1 };
+            }
         }
         Ok(())
     }

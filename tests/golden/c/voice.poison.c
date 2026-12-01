@@ -241,11 +241,10 @@ ONSA_INLINE void voice__voice__reset(voice__voice__State* s) {
 ONSA_INLINE void voice__voice__process(voice__voice__State* s, const voice__voice__Params* params, onsa_span_f32 output) {
   uint32_t len = output.len;
   voice__voice__ctl(&(*s), &(*params));
-  uint32_t onsa_t1 = len;
-  for (uint32_t i = UINT32_C(0); i < onsa_t1; i++) {
+  for (uint32_t i = UINT32_C(0); i < len; i++) {
     float v;
-    float onsa_t2 = voice__voice__tick(&(*s));
-    v = onsa_t2;
+    float onsa_t1 = voice__voice__tick(&(*s));
+    v = onsa_t1;
     output.ptr[i] = v;
   }
 }
@@ -318,12 +317,11 @@ ONSA_INLINE void voice__echo__process(voice__echo__State* s, const voice__echo__
     onsa_panic("span lengths differ", "voice.onsa", 90);
   }
   voice__echo__ctl(&(*s), &(*params));
-  uint32_t onsa_t1 = len;
-  for (uint32_t i = UINT32_C(0); i < onsa_t1; i++) {
+  for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v;
-    float onsa_t2 = voice__echo__tick(&(*s), x);
-    v = onsa_t2;
+    float onsa_t1 = voice__echo__tick(&(*s), x);
+    v = onsa_t1;
     output.ptr[i] = v;
   }
 }

@@ -135,11 +135,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// An end of a `for`, evaluated once before it (§3.5, S-188, R-535): in
-    /// a temporary, but a literal when `literal_kept` (the `hi` of `..=` is
-    /// not: `i <= 255` of a `U8` is always true, a `-Wtype-limits` of GCC).
+    /// a temporary, but a local, which its body does not write (V-24), and a
+    /// literal when `literal_kept` (the `hi` of `..=` is not: `i <= 255` of
+    /// a `U8` is always true, a `-Wtype-limits` of GCC). An `inout`
+    /// parameter is read through its pointer, which a write of the body may
+    /// alias for C: it is in a temporary, read once (W8-03 U7b2/b M1).
     fn range_end(&mut self, e: &Expr, literal_kept: bool) -> R<String> {
         let s = self.expr(e)?;
-        if literal_kept && matches!(e.kind, ExprKind::Lit(_)) {
+        let inout = |l: &LocalId| self.def.params.iter().any(|p| p.local == *l && p.mode == Mode::Inout);
+        if matches!(&e.kind, ExprKind::Local(l) if !inout(l)) || literal_kept && matches!(e.kind, ExprKind::Lit(_)) {
             return Ok(s);
         }
         let (t, tn) = self.temp(e.ty);

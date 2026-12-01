@@ -293,6 +293,30 @@ fn a_write_through_an_alias_of_the_variable_of_a_for_is_rejected() {
     rejected(&m, Rule::V28, "the variable 1 of a `for` written in its body");
 }
 
+/// V-24 through an alias and of one, in the normal form: `let i = 0; alias
+/// inout s = i; for k in 0 ..< i { s = 5 }` writes the end in the body (the
+/// write is the position); `alias p = i; for k in 0 ..< p {}` has an end of
+/// an alias. As lowered, both pass.
+#[test]
+fn an_end_of_a_for_is_no_alias_nor_written_through_one() {
+    const K: LocalId = LocalId(8);
+    let looped = |hi: LocalId, stmts: Vec<Stmt>| {
+        let hi = Expr::new(Types::U32, sp(), ExprKind::Local(hi));
+        st(sp(), StmtKind::for_excluded(K, n(0), hi, Block { stmts, value: Some(Box::new(unit())) }))
+    };
+    let normal = |stmts: Vec<Stmt>| {
+        let mut m = module(Mode::Inout, |_| [vec![st(sp(), StmtKind::Let(I, n(0)))], stmts].concat());
+        m.fns[1].locals.push(Local::value("k", Types::U32));
+        verify(&m).expect("as lowered");
+        crate::verify::verify_form(&m, crate::verify::Form::Normal).expect_err("V-24")
+    };
+    let write = st(at(), StmtKind::Assign(Place::Local(S), n(5)));
+    let err = normal(vec![alias(S, Place::Local(I)), looped(I, vec![write])]);
+    assert!(err.rule == Rule::V24 && err.span == Some(at()) && err.message.contains("the local 1 of an end"), "{err}");
+    let err = normal(vec![alias(P, Place::Local(I)), looped(P, vec![])]);
+    assert!(err.rule == Rule::V24 && err.span == Some(sp()) && err.message.contains("not a literal"), "{err}");
+}
+
 /// `xs[a][b]`.
 fn xs(a: i128, b: i128) -> Place {
     at_index(at_index(Place::Local(XS), a), b)

@@ -75,7 +75,7 @@ pub struct Env<'m> {
     below: &'m Below,
     /// By `LocalId`: the interval of the local, where it has one.
     vars: Vec<Option<Iv>>,
-    /// By `LocalId`: a local of one `let` that nothing writes ([`fixed`]).
+    /// By `LocalId`: a local nothing writes, of one `let` at most ([`fixed`]).
     fixed: Vec<bool>,
     /// By `LocalId`: the variable of a `for` around the node (V-28).
     looped: Vec<bool>,
@@ -270,10 +270,13 @@ pub fn below(m: &Module) -> Below {
     fields.filter_map(|(t, i, f)| Some(((t, i), f.below?))).collect()
 }
 
-/// By `LocalId` of `locals`: whether the body `b` defines the local by one
-/// `let`, and no assignment, `inout` argument, `for` or alias written
-/// through (`LocalKind::Alias { write: true }`, of the root of its place) writes it.
-fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
+/// By `LocalId` of `locals`: whether nothing in the body `b` writes the
+/// local, at a root as written: no second `let`, assignment, `inout`
+/// argument, `for` or alias written through (`LocalKind::Alias { write:
+/// true }`, of the root of its place). Of a local of a `let`, its value
+/// there is its value; the normalization keeps such a local an end of a
+/// `for` (V-24), and this stage reads it at its `let` ([`Env::define`]).
+pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
     struct Scan<'l> {
         locals: &'l [Local],
         lets: Vec<u8>,
@@ -327,22 +330,27 @@ fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
     let n = locals.len();
     let mut scan = Scan { locals, lets: vec![0; n], written: vec![false; n] };
     scan.child(Child::Block(b, Scope::Opens, Eval::Always));
-    scan.lets.iter().zip(&scan.written).map(|(&k, &w)| k == 1 && !w).collect()
+    scan.lets.iter().zip(&scan.written).map(|(&k, &w)| k <= 1 && !w).collect()
 }
 
 /// The checked indexes of an array that each function of `m` proves below
 /// its length become `Known`; a statement of an expression that is pure
 /// then, and was not before, is dropped (R-533: it was kept for the checks).
-pub fn module(m: &mut Module) {
+/// By function, the locals nothing writes ([`fixed`]), which the
+/// normalization reads (what is dropped writes nothing).
+pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
     let (consts, below) = (consts(m), below(m));
     let Module { tys, types, fns, .. } = m;
+    let mut fixed = Vec::with_capacity(fns.len());
     for f in fns.iter_mut() {
         let env = Env::new(Parts { tys, types }, (&consts, &below), Some(f));
         let mut mark = Mark { env, locals: &f.locals, marked: false };
         if let Some(b) = &mut f.body {
             mark.block(b);
         }
+        fixed.push(mark.env.fixed);
     }
+    fixed
 }
 
 /// The walk of [`module`] on a function, on the `&mut` lists of `walk.rs`:

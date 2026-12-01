@@ -95,12 +95,11 @@ ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Par
     onsa_panic("span lengths differ", "echo.onsa", 30);
   }
   echo__echo__ctl(&(*s), &(*params));
-  uint32_t onsa_t1 = len;
-  for (uint32_t i = UINT32_C(0); i < onsa_t1; i++) {
+  for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v;
-    float onsa_t2 = echo__echo__tick(&(*s), x);
-    v = onsa_t2;
+    float onsa_t1 = echo__echo__tick(&(*s), x);
+    v = onsa_t1;
     output.ptr[i] = v;
   }
 }

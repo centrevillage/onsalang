@@ -193,6 +193,44 @@ fn a_second_let_of_a_local_seen_writes_it() {
     assert!(taken.zip(again).is_some_and(|(a, b)| a < b), "{text}");
 }
 
+/// V-24 (W8-03 U7b2): an end of a `for` that is a literal, a constant or a
+/// local of a value nothing in the function writes is kept; another is held
+/// in a `let __t` before the loop, `lo` first: a call, and a local written
+/// anywhere in the function (after the loop, or by an `inout` argument of a
+/// callee that does not write it, risk 1 of the advice A).
+#[test]
+fn a_for_keeps_its_ends_or_holds_them() {
+    let look = "fn look(inout k: U32) -> U32 {\n  k\n}\n";
+    let kept =
+        written(&f("  var s: U32 = 0\n  for k in 1 ..< j {\n    s = s +% k\n  }\n  s"), &["for k in 1:U32..j {"]);
+    assert!(!kept.contains("__t"), "{kept}");
+    let after = "  var n = j\n  var s: U32 = 0\n  for k in 0 ..< n {\n    s = s +% k\n  }\n  n = 0\n  s +% n";
+    written(&f(after), &["let __t: U32 = n", "for k in 0:U32..__t {"]);
+    let touch = "  var n = j\n  var s: U32 = 0\n  for _ in 0 ..< n {\n    s = s +% look(inout n)\n  }\n  s";
+    written(&format!("{look}{}", f(touch)), &["let __t: U32 = n", "for _ in 0:U32..__t {", "t.look(inout n)"]);
+    let call = "  var n = j\n  var s: U32 = 0\n  for k in n ..< bump(inout n) {\n    s = s +% k\n  }\n  s";
+    written(&f(call), &["let __t: U32 = n", "let __t: U32 = t.bump(inout n)", "for k in __t..__t {"]);
+}
+
+/// A local of a second `Let` (a Core made by hand: a flow binds one in
+/// several blocks, R-523) is written: an end of it is held; of one, kept.
+#[test]
+fn an_end_of_a_local_of_two_lets_is_held() {
+    let src = format!("{HEAD}{}", f("  let n = j\n  var s: U32 = 0\n  for k in 0 ..< n {\n    s = s +% k\n  }\n  s"));
+    let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
+    m.writes = crate::writes::module(&m);
+    let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
+    let once = normalized(&mut m.clone(), g, &m.fns[g].clone());
+    assert!(once.contains("for k in 0:U32..n {") && !once.contains("__t"), "{once}");
+    let mut def = m.fns[g].clone();
+    let stmts = &mut def.body.as_mut().expect("a body").stmts;
+    let StmtKind::Let(n, _) = stmts[0].kind else { panic!("a let: {:?}", stmts[0]) };
+    let span = stmts[0].span;
+    stmts.push(Stmt { span, kind: StmtKind::Let(n, Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(1)))) });
+    let twice = normalized(&mut m, g, &def);
+    assert!(twice.contains("let __t: U32 = n\n  for k in 0:U32..__t {"), "{twice}");
+}
+
 /// The Core of `t.f`, `m.fns[g]`, its body that of `def` normalized.
 fn normalized(m: &mut Module, g: usize, def: &FnDef) -> String {
     let (body, locals) = super::normalized_body(m, def).expect("written");
@@ -236,13 +274,13 @@ fn count_takes_an_earlier_effect_before_another() {
     written(&f("  xs[i] +% xs[j]"), &["let __t: U32 = xs[i]", "(__t +% xs[j])"]);
     written(&f("  (i / j) +% (j / i)"), &["let __t: U32 = (i / j)", "(__t +% (j / i))"]);
     written(&f("  xs[i] +% j"), &["(xs[i] +% j)"]);
-    // Of a `Logic` the left, its right stays (D3); of a `for`, the low end.
+    // Of a `Logic` the left, its right stays (D3); of a `for`, the low end (the high is held, V-24).
     written(
         &f("  if (i / j > 0) && (j / i > 0) {\n    return 1\n  }\n  0"),
         &["let __t: Bool = ((i / j) > 0", "(__t && "],
     );
     let body = "  var s: U32 = 0\n  for _ in one(i) ..< one(j) {\n    s = 1\n  }\n  s";
-    written(&f(body), &["let __t: U32 = t.one(i)", "__t..t.one(j)"]);
+    written(&f(body), &["let __t: U32 = t.one(i)", "let __t: U32 = t.one(j)", "__t..__t"]);
 }
 
 #[test]

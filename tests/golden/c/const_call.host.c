@@ -62,12 +62,11 @@ ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, const
     onsa_panic("span lengths differ", "const_call.onsa", 29);
   }
   const_call__scaled__ctl(&(*s), &(*params));
-  uint32_t onsa_t1 = len;
-  for (uint32_t i = UINT32_C(0); i < onsa_t1; i++) {
+  for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v;
-    float onsa_t2 = const_call__scaled__tick(&(*s), x);
-    v = onsa_t2;
+    float onsa_t1 = const_call__scaled__tick(&(*s), x);
+    v = onsa_t1;
     output.ptr[i] = v;
   }
 }

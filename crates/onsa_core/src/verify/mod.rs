@@ -26,7 +26,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V25 = 25, V26, V28 = 28, V29, V30,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V28 = 28, V29, V30,
 }
 
 impl fmt::Display for Rule {
@@ -128,6 +128,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             normal: normal::Normal::default(),
             undo: Vec::new(),
             lets: Vec::new(),
+            ends: Vec::new(),
             named: Vec::new(),
             in_loop: false,
             process: false,
@@ -157,6 +158,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
             undo: Vec::new(),
             lets: vec![false; f.locals.len()],
+            ends: vec![0; f.locals.len()],
             named: vec![false; f.locals.len()],
             in_loop: false,
             process,
@@ -214,6 +216,8 @@ struct V<'a> {
     undo: Vec<LocalId>,
     /// The locals a `let` defines.
     lets: Vec<bool>,
+    /// By local: the `for`s around the node, in the normal form, it is an end of (V-24).
+    ends: Vec<u32>,
     /// The aliases an `Alias` defines, each by one (V-21).
     named: Vec<bool>,
     /// Under the body of a loop (V-07).

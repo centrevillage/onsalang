@@ -1,0 +1,118 @@
+// onsa.toml
+// [package]
+// name = "c_range_ends_in_order"
+// edition = "2026"
+//
+// [export]
+// prefix = "creio_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7"]
+//
+// # W8-03 U7b2 (S-188), §3.5 ("範囲 `a ..= b` は、`a`、`b` の順に、最初の反復の前に一度だけ評価する"): the low end is read before the high end
+// # is evaluated, so a high end that writes the variable of the low end does not change it: `n ..< bump(inout n)` with n = 1 is 1 ..< 11, the sum
+// # of 1 to 10 is 55 and n is 11 after (`..=`: 1 ..= 11, 66). A body that gives the end's variable `inout` to a callee that does not change it runs
+// # as many times as the end said: 0 ..< 3 with `look(inout n)` adding 3 each time is 9. An end written after the loop only: 0 ..< 3 sums to 3, n is 5.
+// # The host functions return the sum * 100 + n.
+// [[test.host]]
+// name = "c: the low end is read before the high end writes it, ..<"
+// target = "host"
+// fn = "c_range_ends_in_order.low_before_high_open"
+// steps = [
+//   { call = "fn", args = { n0 = 1 }, status = 0, result = 5511 },
+// ]
+//
+// [[test.host]]
+// name = "c: the low end is read before the high end writes it, ..="
+// target = "host"
+// fn = "c_range_ends_in_order.low_before_high_closed"
+// steps = [
+//   { call = "fn", args = { n0 = 1 }, status = 0, result = 6611 },
+// ]
+//
+// [[test.host]]
+// name = "c: a body gives the end inout and does not change it"
+// target = "host"
+// fn = "c_range_ends_in_order.body_looks"
+// steps = [
+//   { call = "fn", args = { n0 = 3 }, status = 0, result = 903 },
+// ]
+//
+// [[test.host]]
+// name = "c: an end written after the loop"
+// target = "host"
+// fn = "c_range_ends_in_order.written_after"
+// steps = [
+//   { call = "fn", args = { n0 = 3 }, status = 0, result = 305 },
+// ]
+
+fn bump(inout x: U32) -> U32 {
+  x = x + 10
+  x
+}
+
+fn look(inout x: U32) -> U32 {
+  x
+}
+
+@export
+pub fn low_before_high_open(n0: U32) -> U32 {
+  var n = n0
+  var s: U32 = 0
+  for k in n ..< bump(inout n) {
+    s = s + k
+  }
+  s * 100 + n
+}
+
+@export
+pub fn low_before_high_closed(n0: U32) -> U32 {
+  var n = n0
+  var s: U32 = 0
+  for k in n ..= bump(inout n) {
+    s = s + k
+  }
+  s * 100 + n
+}
+
+@export
+pub fn body_looks(n0: U32) -> U32 {
+  var n = n0
+  var s: U32 = 0
+  for _ in 0 ..< n {
+    s = s + look(inout n)
+  }
+  s * 100 + n
+}
+
+@export
+pub fn written_after(n0: U32) -> U32 {
+  var n = n0
+  var s: U32 = 0
+  for k in 0 ..< n {
+    s = s + k
+  }
+  n = 5
+  s * 100 + n
+}
+
+test "the low end is read before the high end writes it" {
+  assert low_before_high_open(1) == 5511
+  assert low_before_high_closed(1) == 6611
+}
+
+test "a body gives the end inout and does not change it" {
+  assert body_looks(3) == 903
+}
+
+test "an end written after the loop" {
+  assert written_after(3) == 305
+}

@@ -4,7 +4,9 @@
 //! ([`repeatable`]), and the interpreter stops with an internal error when a
 //! node it classifies [`Own::Pure`] panics.
 
-use crate::ir::{Arg, BinOp, Bounds, Expr, ExprKind, Lit, Mode, Overflow, Place, Stmt, StmtKind, TyKind, Types, UnOp};
+use crate::ir::{
+    Arg, BinOp, Bounds, Expr, ExprKind, Lit, LocalId, Mode, Overflow, Place, Stmt, StmtKind, TyKind, Types, UnOp,
+};
 use crate::prim::PrimEffect;
 use crate::walk::{Child, Shape, expr_children, shape};
 
@@ -157,6 +159,24 @@ pub fn bare(e: &Expr) -> bool {
         ExprKind::Index { base, index, .. } => steady(index) && bare(base),
         _ => false,
     }
+}
+
+/// Whether `e` may be an end of a `ForRange` in the normal form (V-24): a
+/// literal, a constant, or a local `kept` takes: one of a value of its own
+/// (`LocalKind::Value`), which the body does not write (the normalization
+/// keeps one nothing in the function writes; the verifier sees the writes).
+pub fn end(e: &Expr, kept: impl Fn(LocalId) -> bool) -> bool {
+    match e.kind {
+        ExprKind::Lit(_) | ExprKind::Const(_) => true,
+        ExprKind::Local(l) => kept(l),
+        _ => false,
+    }
+}
+
+/// Whether no node of `e` writes a place: none of [`Own::Writes`] and no
+/// form of statements, whose statements may write (`every` sees a block).
+pub fn writes_none(e: &Expr, tys: &Types) -> bool {
+    every(e, tys, |o| o != Own::Writes)
 }
 
 /// Whether evaluating `e` gives its value and does nothing else: no node of

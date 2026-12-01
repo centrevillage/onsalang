@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§18.1"]
+//
+// # W8-03 U7b2 (S-1261): an `assert` of a comparison evaluates its two operands once, the left first (§3.5), and shows the two values it compared. A right operand that
+// # writes the place of the left (`inout`) does so after the left is read: `x != bump(inout x)` compares 1 with 2. A left that may panic panics before a right that panics:
+// # with `i` out of range the panic is the index, at the column of `xs[i]`. A right that writes a field of the left: the left `p` is compared as it was before.
+// # An aggregate on the left of a call that does not write it is the same value whenever it is read: `a == big(b)` holds, `a == big(b + 1)` fails at the `assert`.
+
+struct P: PartialEq {
+  a: U32,
+  b: U32,
+}
+
+fn bump(inout x: U32) -> U32 {
+  x = x + 1
+  x
+}
+
+fn boom() -> U32 {
+  panic("boom")
+}
+
+fn q(inout b: U32) -> P {
+  b = b + 1
+  P { a: 1, b: b }
+}
+
+rt fn big(b: U32) -> [U32; 4] {
+  [b, b, b, b]
+}
+
+rt fn agg(b: U32) -> U32 {
+  let a = [b, b, b, b]
+  assert a == big(b)
+  a[0] + a[3]
+}
+
+rt fn agg_off(b: U32) -> U32 {
+  let a = [b, b, b, b]
+  assert a == big(b + 1)
+  a[0]
+}
+
+test "a right that writes the left: the left is read before it" {
+  var x: U32 = 1
+  assert x != bump(inout x)
+  assert x == 2
+}
+
+test "a left that panics: before the right" {
+  let xs = [1, 2, 3]
+  let i: U32 = 5
+  assert xs[i] == boom() //~ PANIC "a left that panics: before the right" @10
+}
+
+test "a right that writes a field of the left: the left is read before it" {
+  var p = P { a: 1, b: 2 }
+  assert p != q(inout p.b)
+  assert p.b == 3
+}
+
+test "an aggregate on the left of a call in an rt fn" {
+  assert agg(7) == 14
+}
+
+test "an aggregate on the left of a call in an rt fn, the assert fails" {
+  assert agg_off(7) == 7 //~ PANIC "an aggregate on the left of a call in an rt fn, the assert fails" @10
+}

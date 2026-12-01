@@ -1,6 +1,6 @@
 //! W8-03 C2: the verifier of the normal form of the order (`Form::Normal`,
 //! `verify/normal.rs`): V-09, V-10, V-30 and V-13 of the literal of an
-//! assignment. A function `t.f` of a source is lowered without the stage
+//! assignment; V-24 (`verify/scope.rs`). A function `t.f` of a source is lowered without the stage
 //! of the normal form (a Core whose trees hold what the stage takes out),
 //! or with it; each rule broken is rejected with the tree it is in and the
 //! node at its position, and the same Core passes as lowered (`verify`).
@@ -155,6 +155,33 @@ fn the_initializer_of_a_const_is_not_in_the_normal_form() {
     assert_eq!(verify_form(&m, Form::Normal), Ok(()));
 }
 
+/// V-24: in the normal form each end of a `for` is a literal, a constant or
+/// a local of a value its body does not write: not a node of an operator,
+/// nor a local the body assigns or gives `inout` (an alias, `alias_tests`).
+/// A local written before and after the loop is one, and of two loops one
+/// in the other a local the inner's body leaves and the outer's writes is
+/// not (the outer's mark is kept past the inner).
+#[test]
+fn an_end_of_a_for_is_a_literal_a_constant_or_a_local_its_body_does_not_write() {
+    let looped = |hi: &str, body: &str| {
+        let body = format!("  var n = a\n  var s = 0\n  for k in 0 ..< {hi} {{\n    s = s +% k\n{body}  }}\n  s");
+        fun("a: U32", "U32", &body)
+    };
+    rejected(&looped("n +% 1", ""), Rule::V24, "", false, "for k");
+    // The position of a write is its place.
+    rejected(&looped("n", "    n = 1\n"), Rule::V24, "", false, "n");
+    rejected(&looped("n", "    set_to(inout n, 1)\n"), Rule::V24, "", false, "set_to(inout n");
+    rejected(&looped("n", "    for j in 0 ..< n {\n      s = s +% j\n    }\n    n = k\n"), Rule::V24, "", false, "n");
+    let nested =
+        "  var s = 0\n  for k in 0 ..< a {\n    for j in 0 ..< a {\n      s = s +% j\n    }\n    s = s +% k\n  }\n  s";
+    passes(&fun("a: U32", "U32", nested));
+    passes(&fun(
+        "a: U32",
+        "U32",
+        "  var n = a\n  n = n +% 1\n  var s = 0\n  for k in 0 ..< n {\n    s = s +% k\n  }\n  n = 0\n  s +% n",
+    ));
+}
+
 /// V-10: a tree has one node of effects at most; the second is the position.
 #[test]
 fn a_tree_has_one_node_of_effects() {
@@ -162,7 +189,8 @@ fn a_tree_has_one_node_of_effects() {
     passes(&fun(ps, "U32", "  var ys = xs\n  ys[i] = a\n  let t = a / z\n  let r = first(p, a)\n  t +% r +% ys[0]"));
     passes(&fun(ps, "U32", "  let v = if xs[i] > 0 { a / z } else { first(p, a) }\n  v"));
     passes(&fun(ps, "Bool", "  c && xs[i] > 0"));
-    passes(&fun(ps, "U32", "  var s = 0\n  for k in one(a) ..< j {\n    s = s +% k\n  }\n  s"));
+    // An end of a `for` not kept is V-24 as lowered (`a_for_keeps_its_ends_or_holds_them`).
+    passes_normalized(&fun(ps, "U32", "  var s = 0\n  for k in one(a) ..< j {\n    s = s +% k\n  }\n  s"));
     passes(&fun(ps, "U32", "  var ys = xs\n  ys[a % 3] = 1\n  ys[0] +% a"));
     // The calls of an aggregate type in a literal at a destination are trees of their own (D2).
     passes(&fun("ps: [P; 3], xs: [U32; 3], i: U32, j: U32", "U32", "  let t = (mkp(i), mkp(j))\n  t.0.a"));

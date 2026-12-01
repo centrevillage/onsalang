@@ -20,7 +20,7 @@ use super::build::{
     payload, stmt, tag_of, u32_lit,
 };
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
-use crate::effects::{pure, repeatable};
+use crate::effects::{pure, repeatable, writes_none};
 use crate::ir::*;
 use crate::prim::{MathFn, Prim, PrimRow, Scalar, row_self};
 
@@ -462,10 +462,12 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
 
 /// The comparison `cmp` of an `assert` that shows its values (§18.1,
 /// S-1261), and the two values: each operand lowered and evaluated once, in
-/// order (§3.5). When one is not [`repeatable`] (has an effect), the left is put in a temporary first
-/// (the right may change what it reads), and so is the right with one; an
-/// operand without an effect is read again when the `assert` fails, to the
-/// same value, as the comparison passed it without a panic.
+/// order (§3.5). An operand not [`repeatable`] (of an effect) is put in a
+/// temporary, and so is the left before a right of one when the left may
+/// panic, or the right may write what the left reads (a node that writes,
+/// [`writes_none`]; a call writes its `inout` arguments only); an operand
+/// not put in one is read again when the `assert` fails, to the same value,
+/// as the comparison passed it without a panic.
 fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec<Stmt>) -> R<(Expr, Vec<Expr>)> {
     let &AK::Binary { op, op_span, lhs, rhs } = &cx.expr(cmp).kind else {
         return Err(internal(cx.expr(cmp).span, "a shown `assert` of no comparison"));
@@ -481,7 +483,8 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
         out.push(stmt(span, StmtKind::Let(t, x)));
         local_expr(cx, t, span)
     };
-    if shows && (effect.0 || effect.1) {
+    let tys = &lw.m.tys;
+    if shows && (effect.0 || effect.1 && !(pure(&l, tys) && writes_none(&r, tys))) {
         l = bind(cx, l);
     }
     if shows && effect.1 {

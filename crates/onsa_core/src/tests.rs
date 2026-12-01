@@ -61,7 +61,8 @@ pub(crate) fn core_unnormalized(src: &str) -> Module {
 pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, Vec<Local>), crate::order::Halt> {
     let alias = crate::alias::with_views(f, &|t| m.facts(t).views);
     let Some(mut body) = f.body.clone() else { return Ok((None, Vec::new())) };
-    let locals = crate::order::normalize(m, f, alias, &mut body)?;
+    let fixed = crate::bounds::fixed(&body, &f.locals);
+    let locals = crate::order::normalize(m, f, (alias, fixed), &mut body)?;
     Ok((Some(body), locals))
 }
 
@@ -203,7 +204,8 @@ fn for_over_array_is_an_index_loop() {
 fn for_over_span_uses_len_prim() {
     let d =
         text("pub rt fn total(xs: Span[F32]) -> F32 {\n  var acc = 0.0\n  for x in xs { acc = acc + x }\n  acc\n}\n");
-    assert!(d.contains("..len(xs) {"), "{d}");
+    // The end held before the loop (V-24).
+    assert!(d.contains("let __t: U32 = len(xs)\n  for __i in 0:U32..__t {"), "{d}");
 }
 
 #[test]

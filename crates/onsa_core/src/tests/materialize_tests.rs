@@ -107,3 +107,30 @@ fn a_place_kept_binds_its_indices_from_the_base() {
     let d = item("swm");
     assert!(in_order(&d, &["let __index: U32 = i", "switch es[__index] {", "payload(es[__index], A, 0)"]), "{d}");
 }
+
+/// The values an `assert` shows (W8-03 U7b2, N7): an operand of an effect
+/// is put in a `let __shown`, and so is the left of a right of one when the
+/// left may panic or the right writes (an `inout` argument); else the left
+/// is read again, an aggregate too (no copy of `a`). Lowered, not normalized.
+#[test]
+fn an_assert_binds_its_left_where_the_right_may_change_it() {
+    let src = "fn bump(inout k: U32) -> U32 {\n  k = k + 1\n  k\n}\n\
+fn one() -> U32 {\n  1\n}\n\
+fn big(x: U32) -> [U32; 2] {\n  [x, x]\n}\n\
+pub fn sh(xs: [U32; 2], a: [U32; 2], i: U32) -> U32 {\n  var x = i\n  assert x == bump(inout x)\n  \
+assert xs[i] == one()\n  assert a == big(2)\n  assert x == i\n  assert bump(inout x) == i\n  x\n}\n";
+    let d = crate::dump::dump_item(&crate::tests::core_unnormalized(src), "t.sh");
+    let want = [
+        "let __shown: U32 = x",
+        "let __shown: U32 = t.bump(inout x)",
+        "let __shown: U32 = xs[i]",
+        "let __shown: U32 = t.one()",
+        "let __shown: [U32; 2] = t.big(2:U32)",
+        "panic(\"assert a == big(2)\"; a, __shown)",
+        "panic(\"assert x == i\"; x, i)",
+        "let __shown: U32 = t.bump(inout x)",
+        "panic(\"assert bump(inout x) == i\"; __shown, i)",
+    ];
+    assert!(in_order(&d, &want), "{d}");
+    assert_eq!(d.matches("let __shown").count(), 6, "{d}");
+}

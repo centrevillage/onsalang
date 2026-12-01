@@ -1,0 +1,120 @@
+// onsa.toml
+// [package]
+// name = "assert_shown_once_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "asoc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§18.1"]
+//
+// # W8-03 U7b2 (S-1261): the forms of `assert_shown_once` in C. An `assert` of a comparison evaluates its two operands once, the left first (§3.5). `x != bump(inout x)` compares
+// # the `x` before the call with the value after it, so it holds and `x` is one more: 5 gives 6. With `i` out of range, `xs[i] == boom()` panics at the index on the line of
+// # the `assert` (`panic_message` and `panic_line` of the panic handler of the harness), and with `i` in range `boom` panics on its own line. `p != q(inout p.b)` compares
+// # the `p` before the call: it holds and `p.b` is one more. `a == big(b)` of an aggregate holds: 2 * b; `a == big(b + 1)` fails on the line of the `assert`.
+// [[test.host]]
+// name = "c: a right that writes the left"
+// target = "host"
+// fn = "assert_shown_once_c.right_writes"
+// steps = [
+//   { call = "fn", args = { x0 = 5 }, status = 0, result = 6 },
+// ]
+//
+// [[test.host]]
+// name = "c: a left that panics before the right"
+// target = "host"
+// fn = "assert_shown_once_c.left_panics"
+// steps = [
+//   { call = "fn", args = { i = 5 }, status = 1, panic_message = "index out of range", panic_line = 86 },
+//   { call = "fn", args = { i = 1 }, status = 1, panic_message = "boom", panic_line = 75 },
+// ]
+//
+// [[test.host]]
+// name = "c: a right that writes a field of the left"
+// target = "host"
+// fn = "assert_shown_once_c.field_written"
+// steps = [
+//   { call = "fn", args = { b0 = 2 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: an aggregate on the left of a call in an rt fn"
+// target = "host"
+// fn = "assert_shown_once_c.agg"
+// steps = [
+//   { call = "fn", args = { b = 7 }, status = 0, result = 14 },
+// ]
+//
+// [[test.host]]
+// name = "c: an aggregate on the left of a call in an rt fn, the assert fails"
+// target = "host"
+// fn = "assert_shown_once_c.agg_off"
+// steps = [
+//   { call = "fn", args = { b = 7 }, status = 1, panic_message = "assert a == big(b + 1)", panic_line = 118 },
+// ]
+
+struct P: PartialEq {
+  a: U32,
+  b: U32,
+}
+
+fn bump(inout x: U32) -> U32 {
+  x = x + 1
+  x
+}
+
+fn boom() -> U32 {
+  panic("boom")
+}
+
+fn q(inout b: U32) -> P {
+  b = b + 1
+  P { a: 1, b: b }
+}
+
+@export
+pub fn left_panics(i: U32) -> U32 {
+  let xs = [1, 2, 3]
+  assert xs[i] == boom()
+  xs[0]
+}
+
+@export
+pub fn right_writes(x0: U32) -> U32 {
+  var x = x0
+  assert x != bump(inout x)
+  x
+}
+
+@export
+pub fn field_written(b0: U32) -> U32 {
+  var p = P { a: 1, b: b0 }
+  assert p != q(inout p.b)
+  p.b
+}
+
+rt fn big(b: U32) -> [U32; 4] {
+  [b, b, b, b]
+}
+
+@export
+pub rt fn agg(b: U32) -> U32 {
+  let a = [b, b, b, b]
+  assert a == big(b)
+  a[0] + a[3]
+}
+
+@export
+pub rt fn agg_off(b: U32) -> U32 {
+  let a = [b, b, b, b]
+  assert a == big(b + 1)
+  a[0]
+}

@@ -676,3 +676,35 @@ fn a_block_whose_value_is_the_place_assigned_is_read_only() {
     let c = emit_fn(&m);
     assert!(!c.contains("x = x;") && c.contains("(void)x;"), "{c}");
 }
+
+/// An end of a `for` that is a local is written as it is (V-24: the body
+/// does not write it), but an `inout` parameter, read through its pointer,
+/// which a write of the body may alias for C, is read once into a
+/// temporary (W8-03 U7b2/b M1: `i < (*n)` read it again each turn).
+#[test]
+fn an_end_of_a_for_is_a_local_as_it_is_and_an_inout_once() {
+    let u32t = Types::U32;
+    let lit0 = || e(u32t, ExprKind::Lit(Lit::Int(0)));
+    let for_to = |hi: Expr| Stmt {
+        span: sp(),
+        kind: StmtKind::ForRange {
+            local: LocalId(2),
+            lo: lit0(),
+            hi,
+            body: Block { stmts: Vec::new(), value: None },
+            inclusive: false,
+        },
+    };
+    let c_of = |mode: Mode| {
+        let mut m = one_fn(u32t, local(1, u32t), Vec::new());
+        let f = &mut m.fns[0];
+        f.params[0].mode = mode;
+        f.locals.push(Local::value("i", u32t));
+        f.body.as_mut().unwrap().stmts = vec![for_to(local(0, u32t))];
+        emit_fn(&m)
+    };
+    let by_value = c_of(Mode::Borrow);
+    assert!(by_value.contains("i < x;"), "{by_value}");
+    let inout = c_of(Mode::Inout);
+    assert!(inout.contains("uint32_t onsa_t1 = (*x);") && inout.contains("i < onsa_t1;"), "{inout}");
+}
