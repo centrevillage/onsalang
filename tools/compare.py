@@ -51,9 +51,12 @@ functions of the C that differ (S-1264 P4, W8-03 U2: the time of the generated C
 --json` or `--cmd`, named as in `speed` (W4-03, 70th session: the scripts the agents copied per worktree).
 `core` and `c` take `--sub` (the same rewriting of the texts of both binaries before they are compared) and `--lines`
 (the texts compared as multisets of lines, the lines of one side only shown): X-27 TU3, the scripts of W7-08 U2 and
-W7-07 U1 for the units that change set marks only, or move lines. `core` takes `--inputs` (files and directories in
-place of its own inputs) and `--classes` (the inputs that differ put in classes by those lines of one side only):
-X-31 F1, the scripts of W8-03 C4b to C4d.
+W7-07 U1 for the units that change set marks only, or move lines. Both take `--inputs` (files and directories in
+place of their own inputs; `c` copies them, new cases too, as its tree's cases) and `--classes` (the inputs that
+differ put in classes by those lines of one side only, of every text of a build in `c`): X-31 F1, the scripts of
+W8-03 C4b to C4d, and of U7b2 to U8b for `c`. `c --frames` compiles the C of the builds that differ, built again by
+both, as the gate's C items do but at each of OPTS with `-fstack-usage`, and sums and lists the stack frames of their
+functions (X-31, 206th session: the scripts of W8-03 U7b1 to U8b, S-1264 P4). Every `--jobs` defaults to JOBS.
 """
 import argparse
 import io
@@ -100,6 +103,9 @@ CFLAGS = ("-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math")  # `run-c`'s
 REPS = "5"  # the runs a process of a bench of `run-c` times, its least kept (tools/run_c/bench.h)
 CHUNK = 100  # the inputs of a run of `phases`, the order of the binaries turned round a chunk
 GUARD = ("4", "600")  # the GB and the seconds of `guard.py run` around a run of `phases`
+JOBS = max(1, (os.cpu_count() or 2) // 2)  # the default of `--jobs`: half the cores, the rest for the builds beside
+C_RS = "crates/onsa_tests/src/c.rs"  # its WARNINGS: of every compile of the gate's C items, and of `c --frames`
+OPTS = ("-O0", "-O2")  # the optimizations `c --frames` compiles at, in place of the target's
 
 
 def packaged(root, rels) -> list:
@@ -189,12 +195,13 @@ def executable(parser, b) -> str:
     return str(p)
 
 
-def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, group=None) -> int:
+def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, group=None, found=None) -> int:
     """`run(binary, case)` of both binaries on every case, `--jobs` at a time. Lists the
     cases that differ (by `key` of the results) or fell (a str is a fall), each with `show(before, after)`, and the
     count; with `group`, the cases that differ and did not fall are not listed but put in classes by `group(before,
     after)` (`classes`). No pair compared is no pass: every case fell in both, or, with `ran`, no pair is
-    `ran(before, after)`. `where` names, below `--root`, where the cases come from."""
+    `ran(before, after)`. `where` names, below `--root`, where the cases come from. To the list `found` it adds
+    (case, before, after) of each case that differs and did not fall."""
     before, after = (executable(args.parser_, b) for b in (args.before, args.after))
     if not units:
         print(f"{args.cmd}: no case in {where} of {args.root}")
@@ -207,6 +214,8 @@ def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, g
         fell, other = isinstance(b, str) + isinstance(a, str), key(b) != key(a)
         if other or fell:
             differ, one, both = differ + other, one + (fell == 1), both + (fell == 2)
+            if found is not None and other and not fell:
+                found.append((case, b, a))
             if group and not fell:
                 groups.setdefault(group(b, a), []).append(case)
             else:
@@ -362,10 +371,17 @@ def core(args) -> int:
                     group=args.classes and line_class)
 
 
+def all_lines(r) -> Counter:
+    """The lines (`lines_of`) of the texts of a result of `outcome` or `built`, all together: the output, and in `c`
+    each file written but BINARY ones (their names are not taken: they carry the package's)."""
+    texts = [r[1], *(t for _, t in r[2] if t is not None)] if len(r) > 2 else [r[1]]
+    return Counter(x for t in texts for x in lines_of(t))
+
+
 def line_class(before, after) -> tuple:
-    """The class of an input of `core --classes`: (the exit codes, the lines of the output of one side only, counted
-    as a multiset as `--lines` counts them, before and after, each sorted)."""
-    b, a = (Counter(lines_of(x[1])) for x in (before, after))
+    """The class of an input of `core --classes` or a build of `c --classes`: (the exit codes, the lines of one side
+    only of `all_lines`, counted as a multiset as `--lines` counts them, before and after, each sorted)."""
+    b, a = all_lines(before), all_lines(after)
     return before[0], after[0], tuple(sorted((b - a).elements())), tuple(sorted((a - b).elements()))
 
 
@@ -413,18 +429,26 @@ class Build(NamedTuple):
         return f"{self.case} [{self.target}]"
 
 
-def c_builds(root, tmp) -> list:
+def c_builds(root, tmp, inputs=None) -> list:
     """[Build] of every target of the inputs of `core_cases` in a copy of the HEAD of `root` below `tmp`; the manifest of
-    a file is the `manifest` of the list of `onsa_cases` (CASES) of the copy. Raises OSError for a file it does not
-    list."""
+    a file is the `manifest` of the list of `onsa_cases` (CASES) of the copy. With `inputs` (files and directories),
+    each is copied in place of the HEAD to `tests/<its place>/` and its builds are named by its path as given.
+    Raises OSError for a file it does not list."""
     tree, packages = Path(tmp) / "head", Path(tmp) / "packages"
+    names = {}  # the directory of an input in the tree: the input
+    for k, x in enumerate(inputs or []):
+        (tree / "tests" / str(k)).mkdir(parents=True)
+        names[f"tests/{k}/{Path(x).name}"] = x
+        (shutil.copytree if Path(x).is_dir() else shutil.copyfile)(x, tree / "tests" / str(k) / Path(x).name)
     # The corpus of the reference evaluator is no case: its files have no manifest to build with.
     paths = ["tests", f":!{REVIEW}", f":!{repo.HEAVY}", f":!{fuzz.FUZZ_DIR}", f":!{FLOW_REF_CORPUS}", "examples"]
-    git = subprocess.run(["git", "-C", str(root), "archive", "HEAD", "--", *paths], capture_output=True)
-    if git.returncode:
+    archive = ["git", "-C", str(root), "archive", "HEAD", "--", *paths]
+    git = None if inputs else subprocess.run(archive, capture_output=True)
+    if git and git.returncode:
         raise OSError(f"git archive HEAD in {root}: {git.stderr.decode('utf-8', 'replace').strip()}")
-    with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
-        tar.extractall(tree, filter="data")
+    if git:
+        with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
+            tar.extractall(tree, filter="data")
     builds, listed = [], {c["path"]: c["manifest"] for c in repo.cases_json(repo.ROOT, CASES, str(tree))}
     for i, case in enumerate(core_cases(tree)):
         package = tree / case
@@ -441,7 +465,9 @@ def c_builds(root, tmp) -> list:
             targets = tomllib.loads(text or "").get("targets")
         except tomllib.TOMLDecodeError:
             targets = None  # no target to build: `check` and `diags` see the error
-        builds += [Build(case, package, t) for t in targets] if isinstance(targets, dict) else []
+        top = "/".join(Path(case).parts[:3])
+        shown = str(Path(names[top], *Path(case).parts[3:])) if inputs else case
+        builds += [Build(shown, package, t) for t in targets] if isinstance(targets, dict) else []
     return builds
 
 
@@ -483,18 +509,91 @@ def build_lines(before, after) -> list:
 
 
 def c(args) -> int:
+    if args.inputs and not onsa_inputs(args):
+        return 1
     with tempfile.TemporaryDirectory() as tmp:
         tmp = os.path.realpath(tmp)  # as the binaries print it
         try:
-            builds = c_builds(args.root, tmp)
+            builds = c_builds(args.root, tmp, args.inputs)
+            warnings = c_warnings() if args.frames else []
         except (OSError, tarfile.TarError, repo.RepoError) as e:
             print(f"c: {e}")
             return 1
         inputs = len({b.case for b in builds})
-        print(f"c: {len(builds)} builds of {inputs} inputs with targets in the HEAD of {args.root}")
+        where = "the inputs given" if args.inputs else f"the HEAD of {args.root}"
+        print(f"c: {len(builds)} builds of {inputs} inputs with targets in {where}")
         run = lambda binary, b: built(binary, b, tmp)  # noqa: E731
-        where = f"the HEAD of tests (but {REVIEW}) and examples"
-        return compared(args, builds, ran=ok, where=where, **rewritten(args, run, build_lines))
+        where = "the inputs given in place" if args.inputs else f"the HEAD of tests (but {REVIEW}) and examples"
+        found = [] if args.frames else None
+        code = compared(args, builds, ran=ok, where=where, **rewritten(args, run, build_lines),
+                        group=args.classes and line_class, found=found)
+        if not args.frames:
+            return code
+        return max(code, frames(args, [b for b, x, y in found if x[0] == y[0] == 0], warnings, tmp))
+
+
+def c_warnings() -> list:
+    """The WARNINGS of C_RS (the gate's C items compile with the target's cflags and them). Raises RepoError when the
+    file has no such line."""
+    m = re.search(r"pub const WARNINGS: &\[&str\] = &\[([^\]]*)\];", repo.read(ROOT, C_RS))
+    if not m:
+        raise repo.RepoError(f"{C_RS}: no line `pub const WARNINGS: &[&str] = &[…];`")
+    return re.findall(r'"([^"]*)"', m[1])
+
+
+def build_frames(binary, b, warnings, tmp):
+    """{opt of OPTS: {(C file, function): the bytes of its stack frame}} of `binary build` of the Build `b`, each C file
+    compiled by CC with the `cflags` of its onsa_build.json but their `-O…`, `warnings`, the opt and `-fstack-usage`,
+    in a new directory below `tmp`, removed after; or (a str) the step that failed and how."""
+    d = Path(tempfile.mkdtemp(dir=tmp))
+    try:
+        out = d / "out"
+        if isinstance(r := ran([binary, "build", "--target", b.target, "--out", str(out), str(b.package)], d), str):
+            return r
+        try:
+            flags = [f for f in json.loads((out / "onsa_build.json").read_bytes())["cflags"] if not f.startswith("-O")]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            return f"onsa_build.json: no list `cflags` ({type(e).__name__})"
+        got = {opt: {} for opt in OPTS}
+        for opt in OPTS:
+            for c in sorted(out.glob("*.c")):
+                o = d / f"{c.stem}{opt}.o"
+                if isinstance(r := ran([CC, *flags, *warnings, opt, "-fstack-usage", "-I", str(out), "-c", str(c),
+                                        "-o", str(o)], d), str):  # fmt: skip
+                    return f"{opt} {c.name}: {r}"
+                try:
+                    got[opt] |= {(c.name, f): n for f, n in stack_frames(o.with_suffix(".su").read_text()).items()}
+                except OSError as e:
+                    return f"{opt} {c.name}: no stack usage file: {e.strerror}"
+        return got
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def frames(args, builds, warnings, tmp) -> int:
+    """`c --frames`: the stack frames of the C of `builds` (those that differ and both binaries built to exit 0) by
+    both binaries (`build_frames`), at each opt the sums, the numbers of functions larger, smaller and the same (a
+    function on one side only is 0 on the other), each larger one, and the builds that fell. Exits 1 when one fell."""
+    binaries = [executable(args.parser_, x) for x in (args.before, args.after)]
+    with ThreadPoolExecutor(args.jobs) as ex:
+        sides = list(ex.map(lambda b: [build_frames(x, b, warnings, tmp) for x in binaries], builds))
+    fell = [(b, s) for b, s in zip(builds, sides) if any(isinstance(x, str) for x in s)]
+    print(f"frames: {len(builds)} builds that differ, built to exit 0 by both; their C by {CC} with its cflags, "
+          f"{' '.join(warnings)} and -fstack-usage, B a frame")
+    for opt in OPTS:
+        pairs = [(b, f, x[opt].get(f, 0), y[opt].get(f, 0)) for b, (x, y) in zip(builds, sides)
+                 if not isinstance(x, str) and not isinstance(y, str) for f in sorted(x[opt].keys() | y[opt].keys())]
+        before, after = sum(p[2] for p in pairs), sum(p[3] for p in pairs)
+        larger = sorted((p for p in pairs if p[3] > p[2]), key=lambda p: p[2] - p[3])
+        smaller = sum(p[3] < p[2] for p in pairs)
+        print(f"{opt}: the sum {before} -> {after} ({after - before:+}), {len(larger)} functions larger, {smaller} "
+              f"smaller, {len(pairs) - len(larger) - smaller} the same")
+        for b, (file, function), x, y in larger:
+            print(f"  larger: {b} {file}:{function} {x} -> {y}")
+    for b, s in fell:
+        print(f"frames: {b} fell", *[f"  {w}: {x}" for w, x in zip(("before", "after"), s) if isinstance(x, str)],
+              sep="\n")
+    return 1 if fell else 0
 
 
 def contract(binary, path):
@@ -942,7 +1041,7 @@ def diags_args(p):
     p.add_argument("before")
     p.add_argument("after")
     p.add_argument("--root", type=Path, default=ROOT)
-    p.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    p.add_argument("--jobs", type=int, default=JOBS, help="同時に回す数（既定: コアの数の半分、ここでは %(default)s）")
     p.set_defaults(parser_=p)
 
 
@@ -961,12 +1060,26 @@ def rewrite_args(p):
 
 def core_args(p):
     rewrite_args(p)
-    p.add_argument("--inputs", nargs="+", metavar="PATH", help="既定の入力（tests と examples）の代わりに、このファイルと"
-                   "ディレクトリ（その下の全ての .onsa）を、今のディレクトリから回す（--root は使わない）")
+    p.add_argument("--inputs", nargs="+", metavar="PATH", help="既定の入力（tests と examples。c は HEAD の）の代わりに、このファイルと"
+                   "ディレクトリ（その下の全ての .onsa）を、今のディレクトリから回す（--root は使わない）。c は追跡していないファイルも"
+                   "そのまま写し、ディレクトリの下のパッケージ（onsa.toml のあるディレクトリ）を一つに、マニフェストの断片を持つファイルを"
+                   "既定の入力と同じに一つのパッケージにする（パッケージの中の一つのファイルを渡しても、そのパッケージにはならない）")
     p.add_argument("--classes", action="store_true",
                    help="違う入力を一つずつ並べずに、片方だけの行（--lines と同じ数え方。--sub の後）の多重集合と終了コードで類にまとめ、"
                         "多い類から、数・最初の入力・その行を出す。--lines が無ければ並べ替えだけの違いも一つの類になる。"
+                        "c は診断の出力と書いた全てのファイルの行を一緒に数える（ファイルの名はパッケージの名を含むので付けない）。"
                         "類が粗すぎるか細かすぎるときは --sub で調える。落ちた入力は今までどおり一つずつ")
+
+
+def c_args(p):
+    core_args(p)
+    p.add_argument("--frames", action="store_true",
+                   help=f"比べた後に、違って両方が終了コード 0 のビルドを両方のバイナリでもう一度ビルドし、C のファイルを {CC} で、"
+                        f"onsa_build.json の cflags（-O を除く）と {C_RS} の WARNINGS（gate の C の項目と同じ）、"
+                        f"{' と '.join(OPTS)} のそれぞれ、-fstack-usage -c でコンパイルして、関数ごとのスタックの枠を比べる。"
+                        "最適化ごとに、枠の和（前 -> 後）と、大きくなった・小さくなった・同じ関数の数（片方だけの関数は他方を 0 に）、"
+                        "大きくなった関数ごとにビルド・ファイル:関数・枠の前 -> 後（増えの大きい順）を出す。"
+                        "ビルドかコンパイルが 0 以外で終わったビルドは段と出力の一行目を出し、終了コード 1。並列は --jobs")
 
 
 def phases_args(p):
@@ -985,7 +1098,7 @@ def fixes_args(p):
     p.add_argument("before", help="前の onsa_cases")
     p.add_argument("after", help="後の onsa_cases")
     p.add_argument("inputs", nargs="+", metavar="input", help="入力のファイルかディレクトリ（その下の全ての .onsa）")
-    p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="同時に回す入力の数（既定: コアの数の半分）")
+    p.add_argument("--jobs", type=int, default=JOBS, help="同時に回す入力の数（既定: コアの数の半分、ここでは %(default)s）")
     p.epilog = ("出力: 一行目に入力・落ちた数と、候補と問題の数の合計（前 -> 後）。次に（候補の数 前 -> 後、前、後）の組ごとの入力の数と最初の入力"
                 "（held は問題の行が無い、broke はある）。その後に、後で破った入力（前の状態と後の問題の行）、"
                 "候補が減り前は守っていた入力（守った候補が消えたかを見る）、落ちた入力（0・1 の外の終了、時間切れ、数の行が無い、"
@@ -1070,13 +1183,15 @@ COMMANDS = {
                "終了コードか出力（DOT）が違う <ファイル>::<flow> と落ちたものを並べる。行頭でない宣言（同じ行の前に属性がある、字下げした）は比べない。両方で終了コード 0 の flow が無ければ失敗",
                "graph の作り（計画の辺・描き方）を変える単位の前後で、出力が変わっていないか（変わった所が意図どおりか）を見るとき。前のバイナリは diags と同じ",
                "compare.py graph <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
-    "c": C(rewrite_args, c, ("parent", "i", "b"),
+    "c": C(c_args, c, ("parent", "i", "b"),
            "二つのバイナリの build を、HEAD の tests/（tests/review-phase1 と fuzz の入力を除く）と examples の写しで、core と同じ入力の全てのターゲットに回し"
            "（マニフェストを断片に持つファイルは、断片から [test] を除いた onsa.toml の一つのパッケージにして）、終了コード・出力（診断）・書いたファイル"
            "（C、ヘッダ、onsa_build.json。.o と .a は名前だけ）が違うビルドと落ちたビルドを並べる",
            "後端・降下の変更の前後で、生成する C とビルドの診断が変わっていないか（変わった所が意図どおりか）を見るとき。前のバイナリは diags と同じ。"
-           "入力は HEAD のものなので、作業ツリーで書き換えた事例は前のまま比べる。--sub と --lines は core と同じ",
-           "compare.py c <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
+           "入力は HEAD のものなので、作業ツリーで書き換えた事例は前のまま比べる（新しい事例と書き換えた事例は --inputs で渡す）。"
+           "--sub・--lines・--classes は core と同じ（差のあるビルドを、片方だけの行の組で類にまとめるときは --classes。類はビルドごとの行の全体なので、一つのビルドに形が混ざると別の類になる）。"
+           "生成する C の形を変える単位で、変わった関数のスタックの枠を比べるときは --frames（S-1264 の P4）",
+           "compare.py c <主のツリー>/target/base/<基>/onsa target/debug/onsa --classes --sub 'onsa_t[0-9]+=T' --frames"),
     "fixes": C(fixes_args, fixes, ("parent", "i", "b"),
                "二つの onsa_cases の --fix-contract を入力ごとに一つずつ回し、候補の数（前 -> 後）と約束を守ったか破ったかの組に分け、後で破った入力と、候補が減り前は守っていた入力と、落ちた入力を並べる",
                "修正候補を変える単位で、生成した入力の格子の前後の違いを、前の候補が約束（§18.1）を守っていたかで仕分けるとき（正しい候補が消えていないか）。前のバイナリは主のツリーの target/base/<基>/onsa_cases",

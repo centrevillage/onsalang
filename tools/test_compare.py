@@ -3,6 +3,7 @@
 
 Alone: python3 -B tools/test_compare.py
 """
+import argparse
 import ast
 import io
 import json
@@ -77,7 +78,7 @@ if code == 0:
     os.makedirs(out)
     open(os.path.join(out, "m.c"), "w").write(c)
     open(os.path.join(out, "m.a"), "wb").write(os.urandom(8))
-    open(os.path.join(out, "onsa_build.json"), "w").write(json.dumps({{"out_dir": out}}))
+    open(os.path.join(out, "onsa_build.json"), "w").write(json.dumps({{"out_dir": out, "cflags": ["-std=c11", "-O2"]}}))
 print(f"built {{target}} in {{out}} from {{pkg}}" if code == 0 else "m.onsa:1:2: error[E0200]: m")
 sys.exit(code)
 """
@@ -95,6 +96,22 @@ if set(paths) & set(spec.get("fall", [])):
 for p in paths:
     outcome, us = spec.get(p, spec["*"]) if os.path.exists(p) else ["error", {{}}]
     print(json.dumps({{"outcome": outcome, "path": p, "phases_us": us, "total_us": sum(us.values())}}))
+"""
+
+# A made-up `clang … -c C -o O` of `Compare.test_c_frames`: it logs its arguments to `cc.log` and writes `O` and the
+# `.su` beside it, a line for each line `fn <name> <bytes>` of the C, the bytes doubled at -O0; it fails on a line `bad`.
+FAKE_CC = """#!{exe}
+import os, sys
+here = os.path.dirname(sys.argv[0])
+open(os.path.join(here, "cc.log"), "a").write(" ".join(sys.argv[1:]) + "\\n")
+c, o = sys.argv[sys.argv.index("-c") + 1], sys.argv[sys.argv.index("-o") + 1]
+lines = open(c).read().split("\\n")
+if "bad" in lines:
+    sys.exit(print(f"{{c}}:1:1: error: bad", file=sys.stderr) or 1)
+k = 2 if "-O0" in sys.argv else 1
+fns = [x.split() for x in lines if x.startswith("fn ")]
+open(o, "w").write("")
+open(o[:-2] + ".su", "w").write("".join(f"{{c}}:1:1:{{n}}\\t{{int(b) * k}}\\tstatic\\n" for _, n, b in fns))
 """
 
 CASES = """
@@ -574,11 +591,9 @@ class Compare(unittest.TestCase):
             "7 cases, 0 differ, 0 fell in one binary only, 0 fell in both",
             "cst: no case ran to exit 0 in both binaries"]))  # fmt: skip
 
-    def test_c(self):
-        # Every target of the inputs of `core` as they are in the HEAD (tests/fuzz and tests/review-phase1 left out),
-        # a fragment as a package of its own with the manifest `onsa_cases` lists (W5-13 U9b: here a made-up list);
-        # the files written, an archive by its name alone, the out directory and the package named, the output and its
-        # codes compared. A file the list does not have is an error.
+    def c_root(self):
+        """A repository of the inputs of `c` and made-up `onsa`s `before` and `after` (FAKE_BUILD) and list of
+        `onsa_cases`: (the list, `run(before, after, *more)` of `compare.py c` on it)."""
         listed = [{"path": "tests/a.onsa", "manifest": '[package]\nname = "a"\n[targets.t1]\n[targets.t2]\n'},
                   {"path": "tests/b.onsa", "manifest": None}, {"path": "tests/c.onsa", "manifest": None},
                   {"path": "tests/d.onsa", "manifest": None}]  # fmt: skip
@@ -598,6 +613,21 @@ class Compare(unittest.TestCase):
         git_in(self.root, "add", "-A")
         git_in(self.root, "commit", "-qm", "head")
         (self.root / "tests/a.onsa").write_text("pub fn f() {}\n")  # not in the HEAD
+        for n in ("before", "after"):
+            (self.bin / n).write_text(FAKE_BUILD.format(exe=sys.executable))
+            (self.bin / n).chmod(0o755)
+
+        def run(before, after, *more):
+            return quiet_out(compare.main, ["c", str(self.bin / before), str(self.bin / after), "--root", str(self.root),
+                                            *more])  # fmt: skip
+        return listed, run
+
+    def test_c(self):
+        # Every target of the inputs of `core` as they are in the HEAD (tests/fuzz and tests/review-phase1 left out),
+        # a fragment as a package of its own with the manifest `onsa_cases` lists (W5-13 U9b: here a made-up list);
+        # the files written, an archive by its name alone, the out directory and the package named, the output and its
+        # codes compared. A file the list does not have is an error.
+        listed, run = self.c_root()
         with tempfile.TemporaryDirectory() as tmp:
             builds = compare.c_builds(self.root, tmp)
             self.assertEqual(list(map(str, builds)), ["tests/a.onsa [t1]", "tests/a.onsa [t2]", "tests/p [host]",
@@ -607,12 +637,6 @@ class Compare(unittest.TestCase):
                                                                            '[targets.t2]\n')  # fmt: skip
         (self.bin / "build.json").write_text(json.dumps({"before": {}, "after": {"t2": [0, "int b;\n"],
                                                                                  "host": [2, ""]}}))  # fmt: skip
-        for n in ("before", "after"):
-            (self.bin / n).write_text(FAKE_BUILD.format(exe=sys.executable))
-            (self.bin / n).chmod(0o755)
-        def run(before, after, *more):
-            return quiet_out(compare.main, ["c", str(self.bin / before), str(self.bin / after), "--root", str(self.root),
-                                            *more])  # fmt: skip
         (self.bin / "cases.json").write_text(json.dumps(listed[:3]))
         self.assertEqual(run("before", "before"), (1, ["c: tests/d.onsa: not a case that `onsa_cases` lists (a file is "
                                                        "built with the manifest of its fragment)"]))  # fmt: skip
@@ -640,6 +664,97 @@ class Compare(unittest.TestCase):
             "4 cases, 1 differ, 0 fell in one binary only, 0 fell in both"]))  # fmt: skip
         self.assertEqual(run("before", "after", *sub, "--lines"),
                          (0, [head, "4 cases, 0 differ, 0 fell in one binary only, 0 fell in both"]))
+
+    def test_c_classes(self):
+        # X-31 (206th session): the builds that differ put in classes by the lines of one side only of all their texts
+        # together, after `--sub`; the names that differ alone (here by --sub) and the order make no other class.
+        listed, run = self.c_root()
+        (self.bin / "build.json").write_text(json.dumps({
+            "before": {"t1": [0, "int a1;\nx = 1;\n"], "t2": [0, "int a7;\nx = 1;\n"]},
+            "after": {"t1": [0, "y = 1;\nint a2;\n"], "t2": [0, "int a9;\ny = 1;\n"]}}))  # fmt: skip
+        head, count = (f"c: 4 builds of 3 inputs with targets in the HEAD of {self.root}",
+                       "4 cases, 2 differ, 0 fell in one binary only, 0 fell in both")
+        classes = "classes of the inputs that differ and did not fall, by the lines of one side only"
+        self.assertEqual(run("before", "after", "--classes", "--sub", r"a\d=a"), (1, [
+            head, f"1 {classes}", "class 1: 2 input(s), the first tests/a.onsa [t1]", "  - x = 1;", "  + y = 1;",
+            count]))  # fmt: skip
+        code, lines = run("before", "after", "--classes")  # the names apart without --sub
+        self.assertEqual((code, lines[1], lines[2], lines[-1]),
+                         (1, f"2 {classes}", "class 1: 1 input(s), the first tests/a.onsa [t1]", count))
+
+    def test_c_inputs(self):
+        # X-31 (206th session): `--inputs` builds the files and directories given, new ones not in the HEAD too, in
+        # place of the HEAD's: a file with a fragment as a package of its own, a package as one, named as given.
+        listed, run = self.c_root()
+        new = self.root / "new"
+        (new / "pkg").mkdir(parents=True)
+        (new / "n.onsa").write_text("pub fn f() {}\n")  # its manifest is the one of the list
+        (new / "pkg/onsa.toml").write_text("[package]\n[targets.host]\n")
+        (new / "pkg/m.onsa").write_text("pub fn f() {}\n")
+        (self.bin / "cases.json").write_text(json.dumps([{"path": "tests/0/n.onsa", "manifest": listed[0]["manifest"]}]))
+        (self.bin / "build.json").write_text(json.dumps({"before": {}, "after": {"t2": [0, "int b;\n"]}}))
+        inputs = [str(new / "n.onsa"), str(new / "pkg")]
+        self.assertEqual(run("before", "after", "--inputs", *inputs), (1, [
+            "c: 3 builds of 2 inputs with targets in the inputs given",
+            f"{new / 'n.onsa'} [t2]", "  before: exit 0, 3 files", "  after:  exit 0, 3 files",
+            "  m.c line 1: 'int a;' -> 'int b;'", "3 cases, 1 differ, 0 fell in one binary only, 0 fell in both"]))
+        (new / "none").mkdir()
+        self.assertEqual(run("before", "after", "--inputs", str(new / "none")), (1, [f"c: no .onsa in {new / 'none'}"]))
+
+    def test_c_frames(self):
+        # X-31 (206th session): the C of the builds that differ and both built to exit 0, built again and compiled
+        # as the gate's C items (the cflags of onsa_build.json but -O…, the WARNINGS of c.rs) at -O0 and -O2 with
+        # -fstack-usage (here a made-up compiler): the sums, the functions larger, smaller and the same, each larger
+        # one, and a build whose compile fails.
+        listed, run = self.c_root()
+        (self.bin / "cc").write_text(FAKE_CC.format(exe=sys.executable))
+        (self.bin / "cc").chmod(0o755)
+        self.enterContext(mock.patch.object(compare, "CC", str(self.bin / "cc")))
+        (self.bin / "build.json").write_text(json.dumps({
+            "before": {"t1": [0, "fn f 16\nfn g 8\n"], "t2": [0, "fn k 4\n"], "host": [0, "fn x 1\n"]},
+            "after": {"t1": [0, "fn f 32\nfn h 8\n"], "t2": [0, "fn k 4\n"], "host": [0, "bad\nfn x 1\n"],
+                      "ex": [1, ""]}}))  # fmt: skip
+        warnings = compare.c_warnings()
+        code, lines = run("before", "after", "--frames")
+        self.assertEqual((code, lines[-10:-1]), (1, [
+            "4 cases, 3 differ, 0 fell in one binary only, 0 fell in both",
+            f"frames: 2 builds that differ, built to exit 0 by both; their C by {self.bin / 'cc'} with its cflags, "
+            f"{' '.join(warnings)} and -fstack-usage, B a frame",
+            "-O0: the sum 48 -> 80 (+32), 2 functions larger, 1 smaller, 0 the same",
+            "  larger: tests/a.onsa [t1] m.c:f 32 -> 64", "  larger: tests/a.onsa [t1] m.c:h 0 -> 16",
+            "-O2: the sum 24 -> 40 (+16), 2 functions larger, 1 smaller, 0 the same",
+            "  larger: tests/a.onsa [t1] m.c:f 16 -> 32", "  larger: tests/a.onsa [t1] m.c:h 0 -> 8",
+            "frames: tests/p [host] fell"]))  # fmt: skip
+        self.assertTrue(lines[-1].startswith("  after: -O0 m.c: cc: exit 1: ") and "/m.c:1:1: error" in lines[-1],
+                        lines[-1])  # the first line of its output, cut at 100 characters
+        logged = (self.bin / "cc.log").read_text().splitlines()
+        self.assertEqual(len(logged), 2 * 2 + 1 * 2 + 1)  # t1 both sides at both opts, host before both, after -O0
+        for x in logged:
+            self.assertTrue(x.startswith(f"-std=c11 {' '.join(warnings)} -O") and "-O2 -O" not in x, x)
+            self.assertIn(" -fstack-usage -I ", x)
+        (self.bin / "build.json").write_text(json.dumps({"before": {}, "after": {}}))
+        self.assertEqual(run("before", "after", "--frames")[1][-4:], [
+            "4 cases, 0 differ, 0 fell in one binary only, 0 fell in both",
+            f"frames: 0 builds that differ, built to exit 0 by both; their C by {self.bin / 'cc'} with its cflags, "
+            f"{' '.join(warnings)} and -fstack-usage, B a frame",
+            "-O0: the sum 0 -> 0 (+0), 0 functions larger, 0 smaller, 0 the same",
+            "-O2: the sum 0 -> 0 (+0), 0 functions larger, 0 smaller, 0 the same"])  # fmt: skip
+        self.assertTrue(warnings and all(w.startswith("-W") or w == "-pedantic" for w in warnings), warnings)
+        with mock.patch.object(compare.repo, "read", return_value="pub const CFLAGS: &[&str] = &[];\n"), \
+                self.assertRaises(repo.RepoError):  # fmt: skip
+            compare.c_warnings()
+
+    def test_jobs_default(self):
+        # X-31 (206th session): every `--jobs` defaults to half the cores (one JOBS), at least 1.
+        self.assertEqual(compare.JOBS, max(1, (os.cpu_count() or 2) // 2))
+        with_jobs = []
+        for name, cmd in compare.COMMANDS.items():
+            p = argparse.ArgumentParser()
+            cmd.add_arguments(p)
+            if any(a.dest == "jobs" for a in p._actions):
+                with_jobs.append(name)
+                self.assertEqual(p.get_default("jobs"), compare.JOBS, name)
+        self.assertEqual(with_jobs, ["diags", "fmt", "cst", "core", "graph", "c", "fixes", "loops"])
 
     def test_speed_turns_round(self):
         b1, b2 = self.fakes({}, "b1", "b2")
