@@ -61,10 +61,13 @@ class Watch(unittest.TestCase):
     def setUp(self):
         for f in ("lock", "log"):
             (watch.place(self.main) / f).unlink(missing_ok=True)
+        for f in self.out.glob("ready*"):  # a test before made these: a child would seem to have its memory at once
+            f.unlink()
         self.n = 0
 
-    def child(self, argv, cwd):
-        """Start `argv` (its last argument is a file it makes once its memory is taken) and wait for it."""
+    def child(self, argv, cwd, may_end=False):
+        """Start `argv` (its last argument is a file it makes once its memory is taken) and wait for it; with
+        `may_end`, for it to end too (a watch that runs may stop it while it takes its memory, before the file)."""
         self.n += 1
         ready = self.out / f"ready{self.n}"
         p = subprocess.Popen([*argv, str(ready)], cwd=cwd)
@@ -72,7 +75,7 @@ class Watch(unittest.TestCase):
         end = time.time() + 10
         while not ready.exists() and p.poll() is None and time.time() < end:
             time.sleep(0.01)
-        self.assertTrue(ready.exists(), argv)
+        self.assertTrue(ready.exists() or may_end and p.poll() is not None, argv)
         return p
 
     def watch(self, **kw):
@@ -93,7 +96,7 @@ class Watch(unittest.TestCase):
 
     def test_a_process_of_a_root_over_the_limit_is_stopped(self):
         self.watch(limit_gb=1 / 16)
-        p = self.child([PY, "-c", GROW, "160"], self.root)  # Python, by its working directory
+        p = self.child([PY, "-c", GROW, "160"], self.root, may_end=True)  # Python, by its working directory
         self.assertTrue(self.stopped(p), self.log())
         self.assertRegex(self.log(), rf"killed pid {p.pid} 0\.[12] GB \(over 64 MB\) exe \S+ cwd {self.root} args ")
         out = io.StringIO()
@@ -103,8 +106,8 @@ class Watch(unittest.TestCase):
 
     def test_an_argument_or_the_executable_under_a_root_is_of_the_roots(self):
         self.watch(limit_gb=1 / 16)
-        by_arg = self.child([PY, str(self.root / "grow.py"), "160"], self.out)
-        by_exe = self.child([str(self.root / "alloc"), "160"], self.out)
+        by_arg = self.child([PY, str(self.root / "grow.py"), "160"], self.out, may_end=True)
+        by_exe = self.child([str(self.root / "alloc"), "160"], self.out, may_end=True)
         self.assertTrue(self.stopped(by_arg), self.log())
         self.assertTrue(self.stopped(by_exe), self.log())
 
@@ -137,7 +140,7 @@ class Watch(unittest.TestCase):
         for f in ("lock", "log"):
             (watch.place(self.main) / f).unlink()
         self.watch(limit_gb=1 / 16, level=0, every=6)
-        p = self.child([str(self.root / "alloc"), "160"], self.out)
+        p = self.child([str(self.root / "alloc"), "160"], self.out, may_end=True)
         self.assertTrue(self.stopped(p), self.log())
 
     def test_one_watch_holds_the_lock_and_stop_ends_it(self):
