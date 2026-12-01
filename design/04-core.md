@@ -7,7 +7,7 @@ pub struct FnDef {
     params: Vec<Param>,                   // Param { local, mode: Borrow|Inout|Move, ty }
     ret: Ty, sret: bool,                  // 集成体を返すなら sret = true（§12.7）
     rt: bool, locals: Vec<Local>, body: Block,
-    decl: Option<DefId>,                  // 元の宣言。`__eq` と flow の生成する関数は None（S-911）
+    decl: Option<DefId>,                  // 元の宣言。`__eq`・`__ord` と flow の生成する関数は None（S-911）
     hoisted: Vec<LocalId>,                // 記憶域を関数の高さに置く局所変数（R-481。下の注）
 }
 pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
