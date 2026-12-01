@@ -1,6 +1,6 @@
 //! W8-03 C2: the verifier of the normal form of the order (`Form::Normal`,
-//! `verify/normal.rs`): V-09, V-10, V-30 and V-13 of the literal of an
-//! assignment; V-24 (`verify/scope.rs`). A function `t.f` of a source is lowered without the stage
+//! `verify/normal.rs`): V-09, V-10, V-30, V-31 and V-13 of the literal of
+//! an assignment; V-24 (`verify/scope.rs`). A function `t.f` of a source is lowered without the stage
 //! of the normal form (a Core whose trees hold what the stage takes out),
 //! or with it; each rule broken is rejected with the tree it is in and the
 //! node at its position, and the same Core passes as lowered (`verify`).
@@ -549,12 +549,13 @@ fn a_read_of_a_view_of_no_known_place_meets_every_place() {
         });
         found.iter().map(|b| b.error.rule).collect::<Vec<_>>()
     };
+    // The base `[s]` is no chain, V-31 too (N6).
     let v30 = "  var k2 = k\n  var ys = xs\n  ys[s.len() % 3] = bump(inout k2)\n  ys[0] +% k2";
-    assert_eq!(found(v30, 2, false), [Rule::V30]);
+    assert_eq!(found(v30, 2, false), [Rule::V31, Rule::V30]);
     let defined = "  var ys = xs\n  let d = k\n  ys[s.len() % 3] = d\n  ys[0]";
-    assert_eq!(found(defined, 2, true), [Rule::V30]);
+    assert_eq!(found(defined, 2, true), [Rule::V31, Rule::V30]);
     let v13 = "  var ys = xs\n  ys = [1, 2, s.len()]\n  ys[0]";
-    assert_eq!(found(v13, 1, false), [Rule::V13]);
+    assert_eq!(found(v13, 1, false), [Rule::V31, Rule::V13]);
 }
 
 /// Each expression in `e` and then `e`, given to `f`.
@@ -815,4 +816,75 @@ fn a_deep_index_and_deep_forms_are_verified_in_the_normal_form() {
 fn a_parameter_of_a_view_is_of_known_places() {
     let ps = "s: Span[U32], xs: [U32; 3], x: U32";
     passes_normalized(&fun(ps, "U32", "  var k = x\n  var ys = xs\n  ys[s.len() % 3] = bump(inout k)\n  ys[0] +% k"));
+}
+
+/// V-31 (N6): a child C reads as an lvalue (`walk::read_as_place`) is a
+/// chain of a local or a constant: not a call at the base of a projection,
+/// a literal borrowed, a slice at the base of an index, a call at the
+/// scrutinee of a `switch` or a `Zeroed` at a base (made by hand). A chain
+/// through a payload or of a constant, a literal of places given `inout`
+/// (§5.3) and the values a panic shows pass.
+#[test]
+fn a_child_read_as_a_place_is_a_chain() {
+    let v31 = |ps: &str, body: &str, at: &str| {
+        let e = rejected(&fun(ps, "U32", body), Rule::V31, "the value of a block", false, at);
+        assert!(e[0].error.message.contains("read as a place"), "{e:#?}");
+    };
+    v31("k: U32", "  mkp(k).a", "mkp(k)");
+    v31("x: U32", "  first(P { a: x, b: 1 }, 2)", "P { a: x");
+    v31("xs: [U32; 4], a: U32", "  xs.slice(a, 2)[1]", "xs.slice");
+    // The scrutinee `h` made the call of its `let`, and the base `o` a `Zeroed`.
+    let half = "fn half(x: U32) -> Option[U32] {\n  if x % 2 == 0 { Some(x / 2) } else { None }\n}\n";
+    let src = "  let o = mkp(x)\n  let h = half(x)\n  match h {\n    Some(_) => o.a,\n    None => 0,\n  }";
+    let src = format!("{half}{}", fun("x: U32", "U32", src));
+    let made = |edit: fn(&mut FnDef)| rules_with(&src, edit);
+    assert!(rules(&src).is_empty());
+    let zeroed = made(|f| {
+        let Some(Expr { kind: ExprKind::Switch { arms, .. }, .. }) =
+            f.body.as_mut().and_then(|b| b.value.as_deref_mut())
+        else {
+            panic!("a switch")
+        };
+        let base = arms[0].1.value.as_deref_mut().and_then(|v| match &mut v.kind {
+            ExprKind::Field { base, .. } => Some(base),
+            _ => None,
+        });
+        let base = base.expect("`o.a`");
+        base.kind = ExprKind::Zeroed;
+    });
+    assert_eq!(zeroed, [Rule::V31]);
+    let edit = |f: &mut FnDef| {
+        let call = match &stmts(f)[1].kind {
+            StmtKind::Let(_, e) => e.clone(),
+            _ => panic!("`let h`"),
+        };
+        let Some(Expr { kind: ExprKind::Switch { scrutinee, .. }, .. }) =
+            f.body.as_mut().and_then(|b| b.value.as_deref_mut())
+        else {
+            panic!("a switch")
+        };
+        **scrutinee = call;
+    };
+    let mut m = core_unnormalized(&format!("{HEAD}{src}"));
+    edit(m.fns.iter_mut().find(|f| f.name == "t.f").expect("t.f"));
+    assert_eq!(normal_errors(&m).first().map(|b| b.error.rule), Some(Rule::V31));
+    let pay = "  match o {\n    Some(P { a: x, b: _ }) => x,\n    None => 0,\n  }";
+    passes(&fun("o: Option[P]", "U32", pay));
+    passes(&format!("const K: P = P {{ a: 1, b: 2 }}\n{}", fun("", "U32", "  K.a")));
+    let planar = "fn put2(inout xs: [Span[U8]; 2]) {\n  xs[0].fill!(1)\n}\n";
+    passes(&format!("{planar}{}", fun("inout a: [U8; 2], inout b: [U8; 2]", "()", "  put2(inout [a, b])")));
+    let (a, z) = (local(LocalId(0), Types::U32), local(LocalId(1), Types::U32));
+    // The first of the two values an `assert` shows (V-23) is `(a, z).0`.
+    let mut m = shows(vec![div(), div()]);
+    let pair = m.tys.intern(TyKind::Tuple(Box::new([Types::U32, Types::U32])));
+    let base = Box::new(Expr::new(pair, sp(), ExprKind::Tuple(vec![a, z])));
+    let shown = Expr::new(Types::U32, sp(), ExprKind::Field { base, index: 0 });
+    let StmtKind::Expr(Expr { kind: ExprKind::Panic { shown: s, .. }, .. }) =
+        &mut m.fns[0].body.as_mut().expect("g").stmts[0].kind
+    else {
+        panic!("the panic")
+    };
+    s[0] = shown;
+    m.fill_all_facts();
+    assert_eq!(verify_form(&m, Form::Normal), Ok(()));
 }

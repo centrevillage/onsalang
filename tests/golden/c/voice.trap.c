@@ -186,14 +186,14 @@ ONSA_INLINE void voice__smooth__reset(voice__smooth__State* s) {
 }
 
 ONSA_INLINE void voice__voice__ctl(voice__voice__State* s, const voice__voice__Params* p) {
-  voice__saw__Params onsa_t1 = ((voice__saw__Params){ .f0 = p->f0 });
-  voice__saw__ctl(&s->src, &onsa_t1);
-  voice__resonator__Params onsa_t2 = ((voice__resonator__Params){ .fc = p->vowel_f1, .bw = 80.0f });
-  voice__resonator__ctl(&s->f1, &onsa_t2);
-  voice__resonator__Params onsa_t3 = ((voice__resonator__Params){ .fc = p->vowel_f2, .bw = 120.0f });
-  voice__resonator__ctl(&s->f2, &onsa_t3);
-  voice__smooth__Params onsa_t4 = ((voice__smooth__Params){ .x = p->gain });
-  voice__smooth__ctl(&s->onsa_out__smooth_0, &onsa_t4);
+  voice__saw__Params onsa__t = ((voice__saw__Params){ .f0 = p->f0 });
+  voice__saw__ctl(&s->src, &onsa__t);
+  voice__resonator__Params onsa__t_10 = ((voice__resonator__Params){ .fc = p->vowel_f1, .bw = 80.0f });
+  voice__resonator__ctl(&s->f1, &onsa__t_10);
+  voice__resonator__Params onsa__t_11 = ((voice__resonator__Params){ .fc = p->vowel_f2, .bw = 120.0f });
+  voice__resonator__ctl(&s->f2, &onsa__t_11);
+  voice__smooth__Params onsa__t_12 = ((voice__smooth__Params){ .x = p->gain });
+  voice__smooth__ctl(&s->onsa_out__smooth_0, &onsa__t_12);
 }
 
 ONSA_INLINE float voice__voice__tick(voice__voice__State* s) {
@@ -219,14 +219,14 @@ ONSA_INLINE float voice__voice__tick(voice__voice__State* s) {
 ONSA_INLINE void voice__voice__init(voice__voice__State* out, const voice__voice__Config* cfg, float sample_rate) {
   (void)cfg;
   memset(&(*out), 0, sizeof (*out));
-  voice__saw__Config onsa_t1 = ((voice__saw__Config){ .onsa_empty = 0 });
-  voice__saw__init(&out->src, &onsa_t1, sample_rate);
-  voice__resonator__Config onsa_t2 = ((voice__resonator__Config){ .onsa_empty = 0 });
-  voice__resonator__init(&out->f1, &onsa_t2, sample_rate);
-  voice__resonator__Config onsa_t3 = ((voice__resonator__Config){ .onsa_empty = 0 });
-  voice__resonator__init(&out->f2, &onsa_t3, sample_rate);
-  voice__smooth__Config onsa_t4 = ((voice__smooth__Config){ .time = 0.01f });
-  voice__smooth__init(&out->onsa_out__smooth_0, &onsa_t4, sample_rate);
+  voice__saw__Config onsa__t = ((voice__saw__Config){ .onsa_empty = 0 });
+  voice__saw__init(&out->src, &onsa__t, sample_rate);
+  voice__resonator__Config onsa__t_11 = ((voice__resonator__Config){ .onsa_empty = 0 });
+  voice__resonator__init(&out->f1, &onsa__t_11, sample_rate);
+  voice__resonator__Config onsa__t_12 = ((voice__resonator__Config){ .onsa_empty = 0 });
+  voice__resonator__init(&out->f2, &onsa__t_12, sample_rate);
+  voice__smooth__Config onsa__t_13 = ((voice__smooth__Config){ .time = 0.01f });
+  voice__smooth__init(&out->onsa_out__smooth_0, &onsa__t_13, sample_rate);
   out->onsa_poisoned = false;
   out->onsa_initialized = true;
 }

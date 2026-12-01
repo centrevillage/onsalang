@@ -216,8 +216,12 @@ pub flow f() -> F32 at sample {
 }";
     let m = crate::tests::core(src);
     let init = crate::dump::dump_item(&m, "t.f.init");
-    assert!(init.contains("t.rate.init(t.rate.Config {}, ((sample_rate / 4.0:F32) / 2.0:F32))"), "{init}");
-    assert!(init.contains("t.rate.init(t.rate.Config {}, sample_rate)"), "{init}");
+    // The borrowed `Config {}` goes to a `let` (N6).
+    assert!(init.contains("t.rate.init(__t@3, ((sample_rate / 4.0:F32) / 2.0:F32))"), "{init}");
+    assert!(
+        init.contains("let __t@4: t.rate.Config = t.rate.Config {}\n  s.2 = t.rate.init(__t@4, sample_rate)"),
+        "{init}"
+    );
     let slow = crate::dump::dump_item(&m, "t.f.tick_8");
     assert!(slow.contains("t.rate.tick(inout s.1)"), "{slow}");
 }

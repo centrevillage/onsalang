@@ -13,10 +13,11 @@ use super::cond::{Arm, Opened};
 use super::index::Index;
 use super::{Left, Pending, R, Slot, Term, Walk, internal};
 use crate::effects::{self, Own};
-use crate::ir::Expr;
+use crate::ir::{Expr, Types};
 use crate::paths::{self, Path};
 use crate::walk::{
-    Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, shape, stand,
+    Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, read_as_place,
+    shape, stand,
 };
 use crate::writes::{Seen, SeenMark};
 
@@ -129,7 +130,7 @@ impl Walk<'_> {
             writes.push(None);
         }
         let mut stands = Vec::new();
-        expr_children(x, &mut |c| stands.push(stand(Of::Expr(x), &c, dest, tys)));
+        expr_children(x, &mut |c| stands.push(standing(Of::Expr(x), &c, dest, tys)));
         let thru = if role == Role::Inout { crate::walk::written_kids(x) } else { 0 };
         let form = effects::form(x);
         let literal = dest && shape(x) == Shape::Literal;
@@ -166,12 +167,12 @@ impl Walk<'_> {
     pub(super) fn kids<'e>(
         &mut self,
         kids: Vec<ChildMut<'e>>,
-        stands: &[(Stand, bool)],
+        stands: &[(Stand, bool, bool)],
         head: Head,
         pending: &mut Pending<'e>,
     ) -> R<Kids> {
         let (start, mut arms, mut opened, mut literal) = (self.reads.len(), None::<Mark>, None, false);
-        for (k, (c, &(stand, dest))) in kids.into_iter().zip(stands).enumerate() {
+        for (k, (c, &(stand, dest, place))) in kids.into_iter().zip(stands).enumerate() {
             if self.dead {
                 break;
             }
@@ -187,7 +188,11 @@ impl Walk<'_> {
                     // A right operand at the root of an arm, a condition of a `while` in a head (`cond.rs`).
                     let open = self.open(eval);
                     let tree = stand != Stand::Root && eval != Eval::Conditional;
-                    let (mut r, left) = self.expr(x, role, dest, base, tree)?;
+                    // Under a value a panic shows nothing is taken out (`Walk::observed`).
+                    let observed = u32::from(eval == Eval::Observed);
+                    self.observed += observed;
+                    let (mut r, left) = self.expr(x, (role, place), dest, base, tree)?;
+                    self.observed -= observed;
                     if let Some(open) = open {
                         let root = matches!(&left, Left::One(Slot::Expr(x)) if effects::rooted(x, &self.m.tys));
                         if let Some(o) = self.shut(open, &r, m, root) {
@@ -299,6 +304,9 @@ impl Walk<'_> {
     /// since `m` ([`Walk::before`], then [`Walk::settle`]): the one way the
     /// walk takes them.
     fn take(&mut self, pending: &mut Pending<'_>, m: Mark, r: &Rest, counted: bool) -> R<()> {
+        if self.observed > 0 {
+            return Ok(());
+        }
         let taken = self.before(pending, m, r, counted);
         self.settle(pending, &taken, m)
     }
@@ -333,6 +341,13 @@ impl Walk<'_> {
     pub(crate) fn mark(&self) -> Mark {
         Mark { out: self.out.len(), events: self.events, seen: self.seen.mark(), reads: self.reads.len() }
     }
+}
+
+/// How child `c` of `of` stands and whether its value goes where `of`'s
+/// does ([`stand`]), and whether it is read as a place ([`read_as_place`], N6).
+pub(super) fn standing(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool, bool) {
+    let (stand, dest) = stand(of, c, dest, tys);
+    (stand, dest, read_as_place(of, c, tys))
 }
 
 /// Of the value of an assignment, which leaves `left`: one tree across its

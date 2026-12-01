@@ -76,7 +76,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         moves: Vec::new(),
         facts: Default::default(),
         writes: Default::default(),
-        form: Default::default(),
+        form: verify::Form::Normal,
     }
 }
 
@@ -208,33 +208,22 @@ fn array_wrappers_are_shared_and_enums_switch() {
         ret: Types::int(IntKind::I32),
         sret: false,
         rt: true,
-        locals: vec![Local::value("v", tys().1[0])],
+        // The borrowed literals in a `let` each (N6).
+        locals: ["v", "a", "b"].map(|n| Local::value(n, tys().1[0])).to_vec(),
         body: Some(Block {
-            stmts: vec![Stmt {
-                span: sp(),
-                kind: StmtKind::Let(
-                    LocalId(0),
-                    e(
-                        tys().1[0],
-                        ExprKind::Call {
-                            fn_: FnId(0),
-                            args: vec![
-                                Arg {
-                                    mode: Mode::Borrow,
-                                    expr: e(tys().1[0], ExprKind::Variant { ty: TypeId(0), tag: 0, fields: vec![] }),
-                                },
-                                Arg {
-                                    mode: Mode::Borrow,
-                                    expr: e(
-                                        tys().1[0],
-                                        ExprKind::Variant { ty: TypeId(0), tag: 1, fields: vec![lit_i32(4)] },
-                                    ),
-                                },
-                            ],
-                        },
-                    ),
+            stmts: [
+                (1, ExprKind::Variant { ty: TypeId(0), tag: 0, fields: vec![] }),
+                (2, ExprKind::Variant { ty: TypeId(0), tag: 1, fields: vec![lit_i32(4)] }),
+                (
+                    0,
+                    ExprKind::Call {
+                        fn_: FnId(0),
+                        args: [1, 2].map(|l| Arg { mode: Mode::Borrow, expr: local(l, tys().1[0]) }).to_vec(),
+                    },
                 ),
-            }],
+            ]
+            .map(|(l, x)| Stmt { span: sp(), kind: StmtKind::Let(LocalId(l), e(tys().1[0], x)) })
+            .to_vec(),
             value: Some(Box::new(e(Types::int(IntKind::I32), ExprKind::Tag(Box::new(local(0, tys().1[0])))))),
         }),
         span: sp(),
@@ -491,7 +480,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             moves: Vec::new(),
             facts: Default::default(),
             writes: Default::default(),
-            form: Default::default(),
+            form: verify::Form::Normal,
         };
         let c = emit_fn(&m);
         assert!(c.contains(fits), "{from:?}: {c}");
@@ -573,7 +562,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     f.body =
         Some(Block { stmts: vec![st(StmtKind::Let(LocalId(2), e(arr, call)))], value: Some(Box::new(e(f32t, index))) });
     f.hoisted = Vec::new();
-    let m = Module { tys: tys().0, fns: vec![f, g], ..Module::default() };
+    let m = Module { tys: tys().0, fns: vec![f, g], form: verify::Form::Normal, ..Module::default() };
     let c = emit_fn(&m);
     let head = c.lines().find(|l| l.contains("void m__g(") && l.ends_with('{')).expect("g");
     let body = &c[c.find(head).unwrap() + head.len() - 1..];

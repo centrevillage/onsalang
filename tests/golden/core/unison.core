@@ -56,7 +56,8 @@ rt fn unison.wrap01(x: F32) -> F32 {
 }
 rt fn unison.unison.ctl(inout s: unison.unison.State, p: unison.unison.Params) -> () {
   for i in 0:U32..4:U32 {
-    unison.saw.ctl(inout s.0[known i].0, unison.saw.Params { f0: (p.0 * (1.0:F32 + (p.1 * s.0[known i].1))) })
+    let __t: unison.saw.Params = unison.saw.Params { f0: (p.0 * (1.0:F32 + (p.1 * s.0[known i].1))) }
+    unison.saw.ctl(inout s.0[known i].0, __t)
   }
 }
 rt fn unison.unison.tick(inout s: unison.unison.State) -> F32 {
@@ -73,7 +74,8 @@ fn unison.unison.init(cfg: unison.unison.Config, sample_rate: F32) -> unison.uni
   let s: unison.unison.State = zeroed:unison.unison.State
   for i in 0:U32..4:U32 {
     s.0[known i].1 = unison.spread(i, const unison.UNISON)
-    s.0[known i].0 = unison.saw.init(unison.saw.Config {}, sample_rate)
+    let __t: unison.saw.Config = unison.saw.Config {}
+    s.0[known i].0 = unison.saw.init(__t, sample_rate)
   }
   s.1 = false
   s.2 = true

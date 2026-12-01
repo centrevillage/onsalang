@@ -13,7 +13,7 @@ use crate::names::{Entry, TypeNames};
 use crate::{EmitOptions, emit};
 
 fn module(tys: Types, types: Vec<TypeDef>) -> Module {
-    Module { tys, types, ..Module::default() }
+    Module { tys, types, form: verify::Form::Normal, ..Module::default() }
 }
 
 fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {

@@ -1,0 +1,289 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+
+// W8-03 U8t (a net before the normal form of the C back end changes): a call whose value goes to a destination, a `let`, an element of an array at a constant index, a field, the value
+// of a function, an early `return`. §3.5 evaluates the right side of an assignment first and the destination after it ("代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する")
+// and all the arguments before the call; the value of the call replaces the destination as a whole, whatever the call wrote into the place that its `inout` argument names. Here the `inout`
+// argument reads the same root as the destination, the same element or field (`xs[2] = f10(inout xs[2])`), or another one of the same array or struct (`xs[2] = f10(inout xs[0])`):
+// §5.2 allows them (the destination is no argument, E0702 is not there). `f10` makes its place one more and returns ten times the new value, `swpi` returns the struct with its two
+// fields swapped and `swpw` writes 9 into `x` first. The values are worked out by hand from §3.5, never from an output.
+
+pub struct P {
+  x: U32,
+  y: U32,
+}
+
+pub struct W {
+  p: P,
+  n: U32,
+}
+
+fn nx(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn f10(inout v: U32) -> U32 {
+  v = v + 1
+  v * 10
+}
+
+fn sc(a: U32) -> U32 {
+  a * 3 + 1
+}
+
+// The value is (p.y, p.x) of the argument as it is when the call starts, and the argument is not written.
+fn swpi(inout p: P) -> P {
+  P { x: p.y, y: p.x }
+}
+
+// The argument is written (x = 9) before the value is made: (p.y, 9).
+fn swpw(inout p: P) -> P {
+  p.x = 9
+  P { x: p.y, y: p.x }
+}
+
+// A borrowed argument (no `inout`) that is the destination too: `p = swp(p)`.
+fn swp(p: P) -> P {
+  P { x: p.y, y: p.x }
+}
+
+fn fx(p: P) -> U32 {
+  p.y * 10 + p.x
+}
+
+fn r_scalar(inout k: U32, go: Bool) -> U32 {
+  if go {
+    return f10(inout k)
+  }
+  0
+}
+
+fn r_tail(inout k: U32) -> U32 {
+  f10(inout k)
+}
+
+fn r_agg(inout p: P, go: Bool) -> P {
+  if go {
+    return swpi(inout p)
+  }
+  P { x: 0, y: 0 }
+}
+
+fn r_tail_agg(inout p: P) -> P {
+  swpw(inout p)
+}
+
+test "an element at a constant index gets the value of a call that writes another variable" {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  var k: U32 = 5
+  xs[2] = f10(inout k)
+  assert xs[0] == 1
+  assert xs[1] == 2
+  assert xs[2] == 60
+  assert xs[3] == 4
+  assert k == 6
+}
+
+test "an element at a constant index gets the value of a call that writes another element" {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  xs[2] = f10(inout xs[0])
+  assert xs[0] == 2
+  assert xs[1] == 2
+  assert xs[2] == 20
+  assert xs[3] == 4
+}
+
+test "an element at a constant index gets the value of a call that writes the same element" {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  xs[2] = f10(inout xs[2])
+  assert xs[0] == 1
+  assert xs[1] == 2
+  assert xs[2] == 40
+  assert xs[3] == 4
+}
+
+test "a field gets the value of a call that writes a variable" {
+  var p = P { x: 1, y: 2 }
+  var k: U32 = 7
+  p.x = nx(inout k)
+  assert p.x == 8
+  assert p.y == 2
+  assert k == 8
+}
+
+test "a field gets the value of a call that writes another field" {
+  var p = P { x: 1, y: 2 }
+  p.x = f10(inout p.y)
+  assert p.x == 30
+  assert p.y == 3
+}
+
+test "a field gets the value of a call that writes the same field" {
+  var p = P { x: 1, y: 2 }
+  p.x = f10(inout p.x)
+  assert p.x == 20
+  assert p.y == 2
+}
+
+test "an element that is a struct gets the value of a call that reads the same element" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  ps[2] = swpi(inout ps[2])
+  assert ps[0].x == 1 && ps[0].y == 2
+  assert ps[1].x == 3 && ps[1].y == 4
+  assert ps[2].x == 6 && ps[2].y == 5
+}
+
+test "an element that is a struct gets the value of a call that reads another element" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  ps[2] = swpi(inout ps[0])
+  assert ps[0].x == 1 && ps[0].y == 2
+  assert ps[1].x == 3 && ps[1].y == 4
+  assert ps[2].x == 2 && ps[2].y == 1
+}
+
+test "an element that is a struct gets the value of a call that writes the same element" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  ps[2] = swpw(inout ps[2])
+  assert ps[0].x == 1 && ps[0].y == 2
+  assert ps[1].x == 3 && ps[1].y == 4
+  assert ps[2].x == 6 && ps[2].y == 9
+}
+
+test "an element that is a struct gets the value of a call that writes another element" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  ps[2] = swpw(inout ps[0])
+  assert ps[0].x == 9 && ps[0].y == 2
+  assert ps[1].x == 3 && ps[1].y == 4
+  assert ps[2].x == 2 && ps[2].y == 9
+}
+
+test "an element at a variable index gets the value of a call that reads the same element" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  var j: U32 = 1
+  ps[j] = swpi(inout ps[j])
+  assert ps[0].x == 1 && ps[0].y == 2
+  assert ps[1].x == 4 && ps[1].y == 3
+  assert ps[2].x == 5 && ps[2].y == 6
+}
+
+test "a field that is a struct gets the value of a call that reads the same field" {
+  var w = W { p: P { x: 1, y: 2 }, n: 3 }
+  w.p = swpi(inout w.p)
+  assert w.p.x == 2 && w.p.y == 1
+  assert w.n == 3
+}
+
+test "a field that is a struct gets the value of a call that writes the same field" {
+  var w = W { p: P { x: 1, y: 2 }, n: 3 }
+  w.p = swpw(inout w.p)
+  assert w.p.x == 2 && w.p.y == 9
+  assert w.n == 3
+}
+
+test "a let gets the value of a call that writes a variable" {
+  var k: U32 = 4
+  let t = f10(inout k)
+  assert t == 50
+  assert k == 5
+}
+
+test "a let keeps the value of a call after its argument changes" {
+  var a: U32 = 4
+  let t = sc(a)
+  a = 9
+  assert t == 13
+  assert a == 9
+}
+
+test "a let gets the value of a call that reads its argument" {
+  var p = P { x: 1, y: 2 }
+  let q = swpi(inout p)
+  assert q.x == 2 && q.y == 1
+  assert p.x == 1 && p.y == 2
+}
+
+test "a let gets the value of a call that writes its argument" {
+  var p = P { x: 1, y: 2 }
+  let q = swpw(inout p)
+  assert q.x == 2 && q.y == 9
+  assert p.x == 9 && p.y == 2
+}
+
+test "an early return of a call that writes its argument, and the fall through" {
+  var k: U32 = 4
+  assert r_scalar(inout k, true) == 50
+  assert k == 5
+  var j: U32 = 4
+  assert r_scalar(inout j, false) == 0
+  assert j == 4
+}
+
+test "the value of a function is a call that writes its argument" {
+  var k: U32 = 4
+  assert r_tail(inout k) == 50
+  assert k == 5
+}
+
+test "an early return of a struct that a call makes from its argument" {
+  var p = P { x: 1, y: 2 }
+  let r = r_agg(inout p, true)
+  assert r.x == 2 && r.y == 1
+  assert p.x == 1 && p.y == 2
+  var q = P { x: 1, y: 2 }
+  let s = r_agg(inout q, false)
+  assert s.x == 0 && s.y == 0
+  assert q.x == 1 && q.y == 2
+}
+
+test "the value of a function is a struct that a call makes after writing its argument" {
+  var p = P { x: 1, y: 2 }
+  let r = r_tail_agg(inout p)
+  assert r.x == 2 && r.y == 9
+  assert p.x == 9 && p.y == 2
+}
+
+test "a variable gets the value of a call that borrows it" {
+  var p = P { x: 1, y: 2 }
+  p = swp(p)
+  assert p.x == 2 && p.y == 1
+}
+
+test "an element at a constant index gets the value of a call that borrows it" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  ps[2] = swp(ps[2])
+  assert ps[0].x == 1 && ps[0].y == 2
+  assert ps[2].x == 6 && ps[2].y == 5
+}
+
+test "an element at a variable index gets the value of a call that borrows it" {
+  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
+  var j: U32 = 1
+  ps[j] = swp(ps[j])
+  assert ps[1].x == 4 && ps[1].y == 3
+  assert ps[2].x == 5 && ps[2].y == 6
+}
+
+test "a field that is a struct gets the value of a call that borrows it" {
+  var w = W { p: P { x: 1, y: 2 }, n: 3 }
+  w.p = swp(w.p)
+  assert w.p.x == 2 && w.p.y == 1
+  assert w.n == 3
+}
+
+test "a let and a variable each get the value of a call that borrows" {
+  var p = P { x: 1, y: 2 }
+  let q = swp(p)
+  p = swp(q)
+  assert q.x == 2 && q.y == 1
+  assert p.x == 1 && p.y == 2
+}
+
+test "a field gets the value of a call that borrows the struct it belongs to" {
+  var p = P { x: 1, y: 2 }
+  p.x = fx(p)
+  assert p.x == 21
+  assert p.y == 2
+}

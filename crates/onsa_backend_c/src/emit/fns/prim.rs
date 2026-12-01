@@ -110,14 +110,18 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let vs = self.operands(&refs)?;
                 Ok(format!("((bool)isfinite({}))", vs[0]))
             }
-            Prim::Len => {
-                let s = self.place_like(&args[0].expr)?;
-                match self.kind(args[0].expr.ty) {
-                    TyKind::Span(_) => Ok(format!("{s}.len")),
-                    TyKind::Array(_, n) => Ok(format!("UINT32_C({n})")),
-                    _ => Err(unsupported(e.span, Feature::Buf, &[])),
+            Prim::Len => match self.kind(args[0].expr.ty) {
+                TyKind::Span(_) => Ok(format!("{}.len", self.expr(&args[0].expr)?)),
+                // Of an array, its length: the argument is not evaluated, so it may do nothing.
+                TyKind::Array(_, n) if onsa_core::effects::pure(&args[0].expr, &self.cx.m.tys) => {
+                    Ok(format!("UINT32_C({n})"))
                 }
-            }
+                TyKind::Array(..) => onsa_diag::internal::bug(
+                    Some(args[0].expr.span),
+                    "internal C backend error: the length of an array of an expression that does something",
+                ),
+                _ => Err(unsupported(e.span, Feature::Buf, &[])),
+            },
             Prim::Slice => {
                 let s = self.span_arg(&args[0].expr)?;
                 let vs = self.operands(&refs[1..])?;
@@ -147,10 +151,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// A span-typed argument as a C value (lowering made an array argument
-    /// the `SpanOf` of its place).
+    /// the `SpanOf` of its place), read as a value.
     fn span_arg(&mut self, e: &Expr) -> R<String> {
         match self.kind(e.ty) {
-            TyKind::Span(_) => self.place_like(e),
+            TyKind::Span(_) => self.expr(e),
             _ => Err(unsupported(e.span, Feature::Buf, &[])),
         }
     }

@@ -1,0 +1,59 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2", "§18.1"]
+
+// W8-03 U8t (a net before the normal form of the C back end changes): an `assert` of a comparison whose operands project a literal, a tuple (`(x, y).0`), an array (`[x, y][1]`) or a struct
+// (`P { a: x, b: y }.b`). §3.5: the two operands are evaluated once, the left first; §18.1: an `assert` that fails reports `assert <the source of the expression>` and, as the operands are
+// comparisons of values that satisfy `Show`, the two values it compared. The cases that fail are marked TESTFAIL (the body of the test is the check that fails, as the spec says); the
+// text and the two values of the failure are not a part of what a case can compare, `host/eval_order_norm_c.onsa` compares the text of the failure in C (`panic_message`). The values that hold
+// are worked out by hand from §3.5.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+fn bump(inout n: U32) -> U32 {
+  n = n + 1
+  n
+}
+
+test "operands that project a tuple and an array literal hold" {
+  let x: U32 = 3
+  let y: U32 = 3
+  assert (x, y).0 == [x, y][1]
+  assert (x, y).1 == [x, y][0]
+  var i: U32 = 1
+  assert [x + 1, y][i - 1] == (y + 1, x).0
+  assert [x, y + 1][i] == (x, y + 1).1
+}
+
+test "operands that project a struct literal hold" {
+  let x: U32 = 3
+  let y: U32 = 5
+  var i: U32 = 1
+  assert P { a: x, b: y }.b == [x, y][i]
+  assert P { a: y, b: x }.a == [x, y][i]
+  assert P { a: x, b: y }.a != P { a: y, b: x }.a
+}
+
+test "operands that write are evaluated once, the left one first" {
+  var n: U32 = 0
+  assert (bump(inout n), 5).1 == [bump(inout n), 5][1]
+  assert n == 2
+  var m: U32 = 0
+  assert (bump(inout m), 5).0 != [bump(inout m), 5][0]
+  assert m == 2
+}
+
+test "an assert whose operands project literals fails" {
+  let x: U32 = 1
+  let y: U32 = 2
+  assert (x, y).0 == [x, y][1] //~ TESTFAIL "an assert whose operands project literals fails"
+}
+
+test "an assert whose operands project literals that write fails after one evaluation of each" {
+  var n: U32 = 0
+  assert (bump(inout n), 5).0 == [bump(inout n), 5][0] //~ TESTFAIL "an assert whose operands project literals that write fails after one evaluation of each"
+}

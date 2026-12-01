@@ -1,4 +1,5 @@
-//! The helpers that read or make the C text: the operands kept in order, the conditions, the names.
+//! The helpers that read or make the C text: the operands kept in order, the
+//! lvalues of the chains, the conditions, the names.
 
 use super::*;
 
@@ -57,9 +58,50 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok(t)
     }
 
-    /// A place-like C string for `e` (an lvalue, or a temporary holding it).
-    pub(super) fn place_like(&mut self, e: &Expr) -> R<String> {
-        if let Some(p) = e.as_place() { self.place(&p) } else { self.materialize(e) }
+    /// The C lvalue of `e`, a child read as a place (`walk::read_as_place`),
+    /// which the normal form makes a chain of a local or a constant (N6,
+    /// V-31): another expression is an internal error, at its span.
+    pub(super) fn lvalue(&mut self, e: &Expr) -> R<String> {
+        match &e.kind {
+            ExprKind::Local(_) | ExprKind::Const(_) => self.expr(e),
+            ExprKind::Field { base, index } => {
+                let bs = self.lvalue(base)?;
+                self.field_access(&bs, base.ty, *index)
+            }
+            ExprKind::Index { base, index, bounds } => {
+                let bs = self.lvalue(base)?;
+                let idx = self.expr(index)?;
+                self.index_access(&bs, base.ty, &idx, e.span, *bounds)
+            }
+            ExprKind::Payload { base, tag, index } => {
+                let bs = self.lvalue(base)?;
+                let TyKind::Enum(id) = self.kind(base.ty) else { return Err(internal("payload of a non-enum")) };
+                let vname = ident(&self.cx.variants(*id)[*tag as usize].0);
+                Ok(format!("{bs}.u.v_{vname}.f{index}"))
+            }
+            ExprKind::Lit(_)
+            | ExprKind::Zeroed
+            | ExprKind::Unary(..)
+            | ExprKind::Cast(_)
+            | ExprKind::Binary { .. }
+            | ExprKind::Cmp { .. }
+            | ExprKind::Logic { .. }
+            | ExprKind::Call { .. }
+            | ExprKind::Prim { .. }
+            | ExprKind::SpanOf(_)
+            | ExprKind::Tag(_)
+            | ExprKind::Struct { .. }
+            | ExprKind::Variant { .. }
+            | ExprKind::Array(_)
+            | ExprKind::Repeat { .. }
+            | ExprKind::Tuple(_)
+            | ExprKind::IfExpr { .. }
+            | ExprKind::Switch { .. }
+            | ExprKind::Block(_)
+            | ExprKind::Panic { .. } => {
+                onsa_diag::internal::bug(Some(e.span), "internal C backend error: read as a place, no chain (V-31)")
+            }
+        }
     }
 }
 

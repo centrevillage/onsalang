@@ -1,0 +1,1698 @@
+// onsa.toml
+// [package]
+// name = "eval_order_norm_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "eonc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§7", "§9.2", "§13.4", "§18.1"]
+//
+// # W8-03 U8t (a net before the normal form of the C back end changes), in C: the forms of `tests/spec/semantics/eval_order_head_calls.onsa`, `eval_order_dest_struct_literals.onsa`,
+// # `eval_order_place_reads.onsa`, `eval_order_direct_dest.onsa`, `eval_order_repeat_once.onsa` and `eval_order_assert_projection.onsa` with their panics read at the boundary
+// # (`panic_message` and `panic_line` of the panic handler of the harness: the line of the panicking expression, the line of the callee for a panic in a callee, the line of an element
+// # for a literal written on lines of its own). The values are worked out by hand from §3.5, §5.2 and §7, never from an output. A panic that is read as `index out of range` or
+// # `division by zero` has the text of the checks of the compiler; the text of a range that `slice` rejects is not a part of the spec, so those steps give only the line.
+//
+// # `h_count_and`: `while k < v && small(k, lim)`: with v = 4, lim 0 the left operand ends the loop at k = 4 before `small(4, 0)` is called (4); lim 2 ends it at k = 3 (3); v
+// # = 0 runs no round; v = 5 lets k = 4 reach the call, which panics.
+// [[test.host]]
+// name = "c: h_count_and"
+// target = "host"
+// fn = "eval_order_norm_c.h_count_and"
+// steps = [
+//   { call = "fn", args = { v = 4, lim = 0 }, status = 0, result = 4 },
+//   { call = "fn", args = { v = 9, lim = 2 }, status = 0, result = 3 },
+//   { call = "fn", args = { v = 0, lim = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { v = 5, lim = 0 }, status = 1, panic_message = "index out of range", panic_line = 892 },
+// ]
+//
+// # `h_gate`: `a && small(k, lim)`: a false does not call it (k = 9 would panic); a true: 5 > 4 holds (1), 4 > 4 does not (0); a true with k = 9 panics inside `small`.
+// [[test.host]]
+// name = "c: h_gate"
+// target = "host"
+// fn = "eval_order_norm_c.h_gate"
+// steps = [
+//   { call = "fn", args = { a = 0, k = 9, lim = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1, k = 0, lim = 4 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 1, k = 1, lim = 4 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1, k = 9, lim = 0 }, status = 1, panic_message = "index out of range", panic_line = 892 },
+// ]
+//
+// # `h_sum_below`: `while xs[i] < v` over 1, 2, 4, 8, 16 with the sum and `i` read again in every round: v = 9 sums 1 + 2 + 4 + 8 = 15 and stops at i = 4 (1504); v = 3: 1 + 2
+// # = 3, i = 2 (302); v = 1: none (0); v = 100 reads `xs[5]` in the head, on the line of the `while`.
+// [[test.host]]
+// name = "c: h_sum_below"
+// target = "host"
+// fn = "eval_order_norm_c.h_sum_below"
+// steps = [
+//   { call = "fn", args = { v = 9 }, status = 0, result = 1504 },
+//   { call = "fn", args = { v = 3 }, status = 0, result = 302 },
+//   { call = "fn", args = { v = 1 }, status = 0, result = 0 },
+//   { call = "fn", args = { v = 100 }, status = 1, panic_message = "index out of range", panic_line = 1102 },
+// ]
+//
+// # `h_head_lit`: `while k < v && m != Mode.C(1)` with the continue of the even rounds (spec of `eval_order_head_calls.onsa`): (3, 9): s = 10 + 30, k = 3: 403. (9, 2): k = 2
+// # sets m, s = 10: 102. (9, 4): s = 10 + 30, k = 4: 404. (0, 0): 0. (9, 99): k = 5 indexes `xs[4]` in the body.
+// [[test.host]]
+// name = "c: h_head_lit"
+// target = "host"
+// fn = "eval_order_norm_c.h_head_lit"
+// steps = [
+//   { call = "fn", args = { v = 3, stop = 9 }, status = 0, result = 403 },
+//   { call = "fn", args = { v = 9, stop = 2 }, status = 0, result = 102 },
+//   { call = "fn", args = { v = 9, stop = 4 }, status = 0, result = 404 },
+//   { call = "fn", args = { v = 0, stop = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { v = 9, stop = 99 }, status = 1, panic_message = "index out of range", panic_line = 1123 },
+// ]
+//
+// # `h_head_idx`: `while k < v && m != Mode.C(xs[k])`: (4, 0): m is A, 4 rounds with s = 2 (the odd k): 24. (6, 30): m = C(30) equals C(xs[2]) at k = 2: s = 1: 12. (0, 0): 0.
+// # (5, 0): `xs[4]` is read in the head when k = 4 < 5.
+// [[test.host]]
+// name = "c: h_head_idx"
+// target = "host"
+// fn = "eval_order_norm_c.h_head_idx"
+// steps = [
+//   { call = "fn", args = { v = 4, c = 0 }, status = 0, result = 24 },
+//   { call = "fn", args = { v = 6, c = 30 }, status = 0, result = 12 },
+//   { call = "fn", args = { v = 0, c = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { v = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1137 },
+// ]
+//
+// # `h_head_or`: `while k < 3 || m != Mode.B`: stop 5: s = 2 + 4, k = 5: 65. stop 2: m is B from k = 2, the loop ends at k = 3 with s = 2: 23. stop 4: s = 2 + 4, k = 4: 64.
+// [[test.host]]
+// name = "c: h_head_or"
+// target = "host"
+// fn = "eval_order_norm_c.h_head_or"
+// steps = [
+//   { call = "fn", args = { stop = 5 }, status = 0, result = 65 },
+//   { call = "fn", args = { stop = 2 }, status = 0, result = 23 },
+//   { call = "fn", args = { stop = 4 }, status = 0, result = 64 },
+// ]
+//
+// # `h_head_or_skips`: `while k < 6 || m == Mode.C(xs[k])` with 4 entries: the right operand is not evaluated while k < 6, so stop 5 gives 5 and stop 0 gives 0; stop 9
+// # reaches k = 6, where `xs[6]` is read in the head.
+// [[test.host]]
+// name = "c: h_head_or_skips"
+// target = "host"
+// fn = "eval_order_norm_c.h_head_or_skips"
+// steps = [
+//   { call = "fn", args = { stop = 5 }, status = 0, result = 5 },
+//   { call = "fn", args = { stop = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { stop = 9 }, status = 1, panic_message = "index out of range", panic_line = 1170 },
+// ]
+//
+// # `h_and_idx`: `a && m == Mode.C(xs[i])` with xs = 7, 8, 9 (c = 0 is A, 99 is B, else C(c)): a false: 0 whatever i is; C(8) with i = 1: 1, with i = 0: 0; B: 0; a true with
+// # i = 5 reads `xs[5]`.
+// [[test.host]]
+// name = "c: h_and_idx"
+// target = "host"
+// fn = "eval_order_norm_c.h_and_idx"
+// steps = [
+//   { call = "fn", args = { a = 0, c = 0, i = 9 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1, c = 8, i = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 1, c = 8, i = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1, c = 99, i = 2 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1, c = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 901 },
+// ]
+//
+// # `h_or_idx`: `a || m != Mode.C(xs[i])`: a true: 1 whatever i is; a false with C(9) and i = 2: 9 != 9 is false (0), with i = 0: 1; with A: 1; a false with i = 5 reads
+// # `xs[5]`.
+// [[test.host]]
+// name = "c: h_or_idx"
+// target = "host"
+// fn = "eval_order_norm_c.h_or_idx"
+// steps = [
+//   { call = "fn", args = { a = 1, c = 0, i = 9 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 0, c = 9, i = 2 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 0, c = 9, i = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 0, c = 0, i = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 0, c = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 906 },
+// ]
+//
+// # `h_and_bump`: `a && m == Mode.C(nx(inout k))` as `result * 100 + k`: a false does not write k (5): 5. a true, C(6), k = 5: k = 6 and C(6) == C(6): 106. k = 6: k = 7, C(6)
+// # == C(7) is false: 7.
+// [[test.host]]
+// name = "c: h_and_bump"
+// target = "host"
+// fn = "eval_order_norm_c.h_and_bump"
+// steps = [
+//   { call = "fn", args = { a = 0, c = 6, k0 = 5 }, status = 0, result = 5 },
+//   { call = "fn", args = { a = 1, c = 6, k0 = 5 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 1, c = 6, k0 = 6 }, status = 0, result = 7 },
+// ]
+//
+// # `s_let`: `let q = Q { z: xs[i], y: mk_in(ys[i2]), x: 7 / w }` (declared x, y, z): (1, 0, 7): z 6, y = (25, 4), x 1: 1 * 1000000 + 25 * 10000 + 4 * 100 + 6. (2, 2, 3): z
+// # 7, y = (20, 5), x 2: 2200507. The first panic in the written order: the index of z (7, 1, 0), the index in the argument of the call (1, 3, 0), the division inside the
+// # call (1, 1, 0), the division of x (1, 0, 0).
+// [[test.host]]
+// name = "c: s_let"
+// target = "host"
+// fn = "eval_order_norm_c.s_let"
+// steps = [
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7 }, status = 0, result = 1250406 },
+//   { call = "fn", args = { i = 2, i2 = 2, w = 3 }, status = 0, result = 2200507 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 1203 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 1204 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 914 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 1205 },
+// ]
+//
+// # `s_assign`: `qs[j] = Q { .. }` of the same literal, as `digest(qs[j]) * 10 + qs[1 - j].x`: (1, 0, 7, 1): 12504060 + 1; (2, 2, 3, 0): 22005070 + 5. The literal is
+// # evaluated before the place `qs[j]` (§3.5): with j = 9 and a literal that does not panic the panic is the index of the place; with a literal that panics it is the
+// # literal's.
+// [[test.host]]
+// name = "c: s_assign"
+// target = "host"
+// fn = "eval_order_norm_c.s_assign"
+// steps = [
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 1 }, status = 0, result = 12504061 },
+//   { call = "fn", args = { i = 2, i2 = 2, w = 3, j = 0 }, status = 0, result = 22005075 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1216 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1217 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 914 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 1218 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1215 },
+// ]
+//
+// # `s_ret`: The value of a function `ret_value` is the same literal: the values of `s_let`, and the panics on the lines of the literal in `ret_value`.
+// [[test.host]]
+// name = "c: s_ret"
+// target = "host"
+// fn = "eval_order_norm_c.s_ret"
+// steps = [
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7 }, status = 0, result = 1250406 },
+//   { call = "fn", args = { i = 2, i2 = 2, w = 3 }, status = 0, result = 2200507 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 929 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 930 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 914 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 931 },
+// ]
+//
+// # `s_nested`: `W { k: ks[j], p: Q { z, y, x } }` (declared p, k; written k, then p): `digest(v.p) * 100 + v.k` with ks = 3, 4: (1, 0, 7, 0): 125040600 + 3; j = 1: + 4. The
+// # first panic: `ks[j]` (7, 1, 0, 9), then the index of z, the argument of the call, the call, x.
+// [[test.host]]
+// name = "c: s_nested"
+// target = "host"
+// fn = "eval_order_norm_c.s_nested"
+// steps = [
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 0 }, status = 0, result = 125040603 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 1 }, status = 0, result = 125040604 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1234 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 1 }, status = 1, panic_message = "index out of range", panic_line = 1236 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0, j = 1 }, status = 1, panic_message = "index out of range", panic_line = 1237 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 914 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 1238 },
+// ]
+//
+// # `s_let_log`: The elements write 1, 2, 3 into a log in the order they are written (z 1, y = mk_in(2) = (50, 2), x 3), as `log * 100000 + x * 10000 + y.a * 100 + y.b * 10 +
+// # z`: 12300000 + 30000 + 5000 + 20 + 1.
+// [[test.host]]
+// name = "c: s_let_log"
+// target = "host"
+// fn = "eval_order_norm_c.s_let_log"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12335021 },
+// ]
+//
+// # `s_assign_log`: The same literal assigned to `qs[tick(inout log, 9) % 2]`: the right side first (log 123), then the place (log 1239, index 1): 123900000 + 30000 + 5000 +
+// # 20 + 1.
+// [[test.host]]
+// name = "c: s_assign_log"
+// target = "host"
+// fn = "eval_order_norm_c.s_assign_log"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 123935021 },
+// ]
+//
+// # `s_ret_log`: The same literal as the value of a function: 12335021.
+// [[test.host]]
+// name = "c: s_ret_log"
+// target = "host"
+// fn = "eval_order_norm_c.s_ret_log"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12335021 },
+// ]
+//
+// # `s_return_log`: The same literal as the value of an early `return` (1: 12335021) and the fall through after it, whose literal writes 4, 5, 6: z 4, y = mk_in(5) = (20, 5),
+// # x 6, log 456: 45600000 + 60000 + 2000 + 50 + 4.
+// [[test.host]]
+// name = "c: s_return_log"
+// target = "host"
+// fn = "eval_order_norm_c.s_return_log"
+// steps = [
+//   { call = "fn", args = { early = 1 }, status = 0, result = 12335021 },
+//   { call = "fn", args = { early = 0 }, status = 0, result = 45662054 },
+// ]
+//
+// # `s_nested_log`: `W { k: tick 1, p: Q { z: tick 2, y: mk_in(tick 3), x: tick 4 } }`: log 1234, k 1, x 4, y.b 3, z 2: `log * 10000 + k * 1000 + x * 100 + y.b * 10 + z`.
+// [[test.host]]
+// name = "c: s_nested_log"
+// target = "host"
+// fn = "eval_order_norm_c.s_nested_log"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12341432 },
+// ]
+//
+// # `p_row`: `row(k)[j]` with row(k) = 100 / k, 200 / k, 300 / k: (2, 1): 100, (2, 2): 150. The call is the base: with k = 0 it panics inside (division, on the line of `row`)
+// # before the index is looked at (j = 9); with k = 2 and j = 9 the panic is the index of the expression.
+// [[test.host]]
+// name = "c: p_row"
+// target = "host"
+// fn = "eval_order_norm_c.p_row"
+// steps = [
+//   { call = "fn", args = { k = 2, j = 1 }, status = 0, result = 100 },
+//   { call = "fn", args = { k = 2, j = 2 }, status = 0, result = 150 },
+//   { call = "fn", args = { k = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 951 },
+//   { call = "fn", args = { k = 2, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1284 },
+// ]
+//
+// # `p_row_div`: `row(k)[10 / w]`: (2, 5): row(2)[2] = 150. k = 0: the call first (division in `row`); k = 2, w = 0: the division of the index (on the line of the
+// # expression); k = 2, w = 1: the index 10 is out of range.
+// [[test.host]]
+// name = "c: p_row_div"
+// target = "host"
+// fn = "eval_order_norm_c.p_row_div"
+// steps = [
+//   { call = "fn", args = { k = 2, w = 5 }, status = 0, result = 150 },
+//   { call = "fn", args = { k = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 951 },
+//   { call = "fn", args = { k = 2, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 1289 },
+//   { call = "fn", args = { k = 2, w = 1 }, status = 1, panic_message = "index out of range", panic_line = 1289 },
+// ]
+//
+// # `p_rown`: `rown(inout k)[k]` as `value * 10 + k`: the index reads k after the base wrote it. k0 = 0: [10, 20, 30][1] = 20, k 1: 201. k0 = 1: [20, 40, 60][2] = 60, k 2:
+// # 602.
+// [[test.host]]
+// name = "c: p_rown"
+// target = "host"
+// fn = "eval_order_norm_c.p_rown"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 201 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 602 },
+// ]
+//
+// # `p_mkn`: `mkn(inout k).a + k`: k0 = 0: 10 + 1 = 11; k0 = 2: 30 + 3 = 33.
+// [[test.host]]
+// name = "c: p_mkn"
+// target = "host"
+// fn = "eval_order_norm_c.p_mkn"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 11 },
+//   { call = "fn", args = { k0 = 2 }, status = 0, result = 33 },
+// ]
+//
+// # `p_sum`: `sum(P { a: xs[i], b: ys[j] })` with xs = 1, 2, 3 and ys = 4, 5, 6 (the literal is written on lines of its own): (1, 2): 2 * 100 + 6. Both out of range: `a` is
+// # the first panic; only j: `b`.
+// [[test.host]]
+// name = "c: p_sum"
+// target = "host"
+// fn = "eval_order_norm_c.p_sum"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 2 }, status = 0, result = 206 },
+//   { call = "fn", args = { i = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1310 },
+//   { call = "fn", args = { i = 1, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1311 },
+// ]
+//
+// # `p_sum_rev`: The same literal written `b` first: (1, 2): 206. Both out of range: `b` is the first panic; only i: `a`.
+// [[test.host]]
+// name = "c: p_sum_rev"
+// target = "host"
+// fn = "eval_order_norm_c.p_sum_rev"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 2 }, status = 0, result = 206 },
+//   { call = "fn", args = { i = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1320 },
+//   { call = "fn", args = { i = 7, j = 2 }, status = 1, panic_message = "index out of range", panic_line = 1321 },
+// ]
+//
+// # `p_sum_eff`: `sum(P { b: nx(inout k), a: nx(inout k) })` as `result * 10 + k`: written b first. k0 = 0: b 1, a 2: 201, k 2: 2012. k0 = 5: b 6, a 7: 706, k 7: 7067.
+// [[test.host]]
+// name = "c: p_sum_eff"
+// target = "host"
+// fn = "eval_order_norm_c.p_sum_eff"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 2012 },
+//   { call = "fn", args = { k0 = 5 }, status = 0, result = 7067 },
+// ]
+//
+// # `p_read`: `match mko(inout k, sel)` with the arms reading the payload chain and `k` that the call wrote (k = 1) as `r * 10 + k`: Wrap(Val(10)): 10 * 10 + 1 = 101, 1011;
+// # Wrap(Pair(1, 2)): 100 + 20 + 1 = 121, 1211; Wrap(Nil): 1 + 900, 9011; Pass(1): 1 + 800 + 1 = 802, 8021.
+// [[test.host]]
+// name = "c: p_read"
+// target = "host"
+// fn = "eval_order_norm_c.p_read"
+// steps = [
+//   { call = "fn", args = { sel = 0 }, status = 0, result = 1011 },
+//   { call = "fn", args = { sel = 1 }, status = 0, result = 1211 },
+//   { call = "fn", args = { sel = 2 }, status = 0, result = 9011 },
+//   { call = "fn", args = { sel = 3 }, status = 0, result = 8021 },
+// ]
+//
+// # `p_lit_match`: `match Outer.Wrap(Inner.Pair(xs[i], 60 / j))` with xs = 1, 2, 3 and `a * 10 + b`: (1, 20): 20 + 3 = 23; (0, 60): 10 + 1 = 11. The first payload written is
+// # the first panic: (7, 0): the index; (1, 0): the division.
+// [[test.host]]
+// name = "c: p_lit_match"
+// target = "host"
+// fn = "eval_order_norm_c.p_lit_match"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 20 }, status = 0, result = 23 },
+//   { call = "fn", args = { i = 0, j = 60 }, status = 0, result = 11 },
+//   { call = "fn", args = { i = 7, j = 0 }, status = 1, panic_message = "index out of range", panic_line = 1343 },
+//   { call = "fn", args = { i = 1, j = 0 }, status = 1, panic_message = "division by zero", panic_line = 1343 },
+// ]
+//
+// # `p_lit_match_eff`: `match Outer.Wrap(Inner.Pair(nx(inout k), nx(inout k)))`: (1, 2), k = 2 in the arm: 12 + 200 = 212.
+// [[test.host]]
+// name = "c: p_lit_match_eff"
+// target = "host"
+// fn = "eval_order_norm_c.p_lit_match_eff"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 212 },
+// ]
+//
+// # `p_slice`: `xs.slice(a, b)[i]` over 10, 20, 30, 40, 50: (1, 4, 2): [20, 30, 40][2] = 40; (0, 5, 4): 50; (2, 3, 0): 30. An index out of the slice panics on the line of the
+// # expression: (1, 3, 7). (A range that `slice` rejects panics too, but the text of that panic is not in the spec and a step with a line needs a text, so those steps are not
+// # here.)
+// [[test.host]]
+// name = "c: p_slice"
+// target = "host"
+// fn = "eval_order_norm_c.p_slice"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 4, i = 2 }, status = 0, result = 40 },
+//   { call = "fn", args = { a = 0, b = 5, i = 4 }, status = 0, result = 50 },
+//   { call = "fn", args = { a = 2, b = 3, i = 0 }, status = 0, result = 30 },
+//   { call = "fn", args = { a = 1, b = 3, i = 7 }, status = 1, panic_message = "index out of range", panic_line = 1366 },
+// ]
+//
+// # `p_slice_pick`: `xs.slice(a, b)[pick(z)]` with pick(z) = 7 / z: (1, 3, 7): pick 1, [20, 30][1] = 30. With the range in order and z = 0: the division in `pick`; z = 1: the
+// # index 7 is out of the slice.
+// [[test.host]]
+// name = "c: p_slice_pick"
+// target = "host"
+// fn = "eval_order_norm_c.p_slice_pick"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 3, z = 7 }, status = 0, result = 30 },
+//   { call = "fn", args = { a = 1, b = 3, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 977 },
+//   { call = "fn", args = { a = 1, b = 3, z = 1 }, status = 1, panic_message = "index out of range", panic_line = 1372 },
+// ]
+//
+// # `p_slice_eff`: `xs.slice(nx(inout k), nx(inout k) + 2)[k]` with k0 = 0: the range (1, 4) and the index k = 2: [20, 30, 40][2] = 40, as `value * 10 + k` 402.
+// [[test.host]]
+// name = "c: p_slice_eff"
+// target = "host"
+// fn = "eval_order_norm_c.p_slice_eff"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 402 },
+// ]
+//
+// # `p_sumq`: `sumq(Q5 { x: mkp(a), n: ys[j] })` with mkp(a) = (60 / a, a) and `x.a * 1000 + x.b * 100 + n`: (3, 2): 20 * 1000 + 300 + 6 = 20306. The call is written first: a
+// # = 0 panics inside `mkp` (division) before the index; with a = 2 and j = 9 the index.
+// [[test.host]]
+// name = "c: p_sumq"
+// target = "host"
+// fn = "eval_order_norm_c.p_sumq"
+// steps = [
+//   { call = "fn", args = { a = 3, j = 2 }, status = 0, result = 20306 },
+//   { call = "fn", args = { a = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 969 },
+//   { call = "fn", args = { a = 2, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1388 },
+// ]
+//
+// # `p_sumq_rev`: The same literal written `n` first: (3, 2): 20306. The index is the first panic: (0, 9); then the call: (0, 1).
+// [[test.host]]
+// name = "c: p_sumq_rev"
+// target = "host"
+// fn = "eval_order_norm_c.p_sumq_rev"
+// steps = [
+//   { call = "fn", args = { a = 3, j = 2 }, status = 0, result = 20306 },
+//   { call = "fn", args = { a = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1396 },
+//   { call = "fn", args = { a = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 969 },
+// ]
+//
+// # `p_sumq_eff`: `sumq(Q5 { x: mkp(nx(inout k)), n: nx(inout k) })` as `result * 10 + k`: x = mkp(1) = (60, 1), n 2: 60102, k 2: 601022.
+// [[test.host]]
+// name = "c: p_sumq_eff"
+// target = "host"
+// fn = "eval_order_norm_c.p_sumq_eff"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 601022 },
+// ]
+//
+// # `p_sumq_eff_rev`: Written `n` first: n 1, x = mkp(2) = (30, 2): 30201, k 2: 302012.
+// [[test.host]]
+// name = "c: p_sumq_eff_rev"
+// target = "host"
+// fn = "eval_order_norm_c.p_sumq_eff_rev"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 302012 },
+// ]
+//
+// # `dd1`: `xs[2] = f10(inout k)` as `digest(xs) * 10 + k` (digest: xs[0] * 10000 + xs[1] * 1000 + xs[2] * 10 + xs[3]): k0 = 5: k 6, xs = 1, 2, 60, 4: 12604 * 10 + 6.
+// [[test.host]]
+// name = "c: dd1"
+// target = "host"
+// fn = "eval_order_norm_c.dd1"
+// steps = [
+//   { call = "fn", args = { k0 = 5 }, status = 0, result = 126046 },
+// ]
+//
+// # `dd2`: `xs[2] = f10(inout xs[0])`: xs[0] 2, the value 20: xs = 2, 2, 20, 4.
+// [[test.host]]
+// name = "c: dd2"
+// target = "host"
+// fn = "eval_order_norm_c.dd2"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 22204 },
+// ]
+//
+// # `dd3`: `xs[2] = f10(inout xs[2])`: the call makes xs[2] 4 and returns 40, which replaces it: xs = 1, 2, 40, 4.
+// [[test.host]]
+// name = "c: dd3"
+// target = "host"
+// fn = "eval_order_norm_c.dd3"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12404 },
+// ]
+//
+// # `dd4`: `p.x = nx(inout k)` as `dp(p) * 100 + k` (dp: x * 1000 + y): k0 = 7: p = (8, 2), k 8: 8002 * 100 + 8.
+// [[test.host]]
+// name = "c: dd4"
+// target = "host"
+// fn = "eval_order_norm_c.dd4"
+// steps = [
+//   { call = "fn", args = { k0 = 7 }, status = 0, result = 800208 },
+// ]
+//
+// # `dd5`: `p.x = f10(inout p.y)`: p.y 3, the value 30: p = (30, 3).
+// [[test.host]]
+// name = "c: dd5"
+// target = "host"
+// fn = "eval_order_norm_c.dd5"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 30003 },
+// ]
+//
+// # `dd6`: `p.x = f10(inout p.x)`: p.x 2, the value 20: p = (20, 2).
+// [[test.host]]
+// name = "c: dd6"
+// target = "host"
+// fn = "eval_order_norm_c.dd6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 20002 },
+// ]
+//
+// # `dd7`: `ps[2] = swpi(inout ps[2])` with ps = (1, 2), (3, 4), (5, 6), as `c(ps[0]) * 10000 + c(ps[1]) * 100 + c(ps[2])` (c: x * 10 + y): ps[2] = (6, 5): 12, 34, 65.
+// [[test.host]]
+// name = "c: dd7"
+// target = "host"
+// fn = "eval_order_norm_c.dd7"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 123465 },
+// ]
+//
+// # `dd8`: `ps[2] = swpi(inout ps[0])`: ps[2] = (2, 1), ps[0] unchanged: 12, 34, 21.
+// [[test.host]]
+// name = "c: dd8"
+// target = "host"
+// fn = "eval_order_norm_c.dd8"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 123421 },
+// ]
+//
+// # `dd9`: `ps[2] = swpw(inout ps[2])`: the value is (6, 9) (swpw writes x = 9 first): 12, 34, 69.
+// [[test.host]]
+// name = "c: dd9"
+// target = "host"
+// fn = "eval_order_norm_c.dd9"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 123469 },
+// ]
+//
+// # `dd10`: `ps[2] = swpw(inout ps[0])`: ps[0] = (9, 2), ps[2] = (2, 9): 92, 34, 29.
+// [[test.host]]
+// name = "c: dd10"
+// target = "host"
+// fn = "eval_order_norm_c.dd10"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 923429 },
+// ]
+//
+// # `dd11`: `w.p = swpi(inout w.p)` as `c(w.p) * 10 + w.n`: p = (2, 1), n 3: 213.
+// [[test.host]]
+// name = "c: dd11"
+// target = "host"
+// fn = "eval_order_norm_c.dd11"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 213 },
+// ]
+//
+// # `dd12`: `w.p = swpw(inout w.p)`: p = (2, 9), n 3: 293.
+// [[test.host]]
+// name = "c: dd12"
+// target = "host"
+// fn = "eval_order_norm_c.dd12"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 293 },
+// ]
+//
+// # `dd13`: `ps[j] = swpi(inout ps[j])` at a variable index: j = 1: ps[1] = (4, 3): 12, 43, 56. With j = 9 the place of the argument is out of range.
+// [[test.host]]
+// name = "c: dd13"
+// target = "host"
+// fn = "eval_order_norm_c.dd13"
+// steps = [
+//   { call = "fn", args = { j = 1 }, status = 0, result = 124356 },
+//   { call = "fn", args = { j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1506 },
+// ]
+//
+// # `let1`: `let t = f10(inout k)` as `t * 100 + k`: k0 = 4: t 50, k 5: 5005.
+// [[test.host]]
+// name = "c: let1"
+// target = "host"
+// fn = "eval_order_norm_c.let1"
+// steps = [
+//   { call = "fn", args = { k0 = 4 }, status = 0, result = 5005 },
+// ]
+//
+// # `let2`: `let t = sc(a)` (a * 3 + 1) and then `a = 9`: t keeps 13: 13 * 100 + 9.
+// [[test.host]]
+// name = "c: let2"
+// target = "host"
+// fn = "eval_order_norm_c.let2"
+// steps = [
+//   { call = "fn", args = { a0 = 4 }, status = 0, result = 1309 },
+// ]
+//
+// # `let3`: `let q = swpi(inout p)` as `c(q) * 100 + c(p)`: q = (2, 1), p unchanged (1, 2): 2112.
+// [[test.host]]
+// name = "c: let3"
+// target = "host"
+// fn = "eval_order_norm_c.let3"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2112 },
+// ]
+//
+// # `let4`: `let q = swpw(inout p)`: q = (2, 9), p = (9, 2): 2992.
+// [[test.host]]
+// name = "c: let4"
+// target = "host"
+// fn = "eval_order_norm_c.let4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2992 },
+// ]
+//
+// # `ret1`: An early `return f10(inout k)` as `r * 100 + k`: (4, go): 50, k 5: 5005; without the return: 0, k 4: 4.
+// [[test.host]]
+// name = "c: ret1"
+// target = "host"
+// fn = "eval_order_norm_c.ret1"
+// steps = [
+//   { call = "fn", args = { k0 = 4, go = 1 }, status = 0, result = 5005 },
+//   { call = "fn", args = { k0 = 4, go = 0 }, status = 0, result = 4 },
+// ]
+//
+// # `ret2`: The value of a function `f10(inout k)`: 5005.
+// [[test.host]]
+// name = "c: ret2"
+// target = "host"
+// fn = "eval_order_norm_c.ret2"
+// steps = [
+//   { call = "fn", args = { k0 = 4 }, status = 0, result = 5005 },
+// ]
+//
+// # `ret3`: An early `return swpi(inout p)` as `c(r) * 100 + c(p)`: r = (2, 1), p = (1, 2): 2112; without the return r = (0, 0): 12.
+// [[test.host]]
+// name = "c: ret3"
+// target = "host"
+// fn = "eval_order_norm_c.ret3"
+// steps = [
+//   { call = "fn", args = { go = 1 }, status = 0, result = 2112 },
+//   { call = "fn", args = { go = 0 }, status = 0, result = 12 },
+// ]
+//
+// # `ret4`: The value of a function `swpw(inout p)`: r = (2, 9), p = (9, 2): 2992.
+// [[test.host]]
+// name = "c: ret4"
+// target = "host"
+// fn = "eval_order_norm_c.ret4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2992 },
+// ]
+//
+// # `al1`: `p = swp(p)` (swp borrows p and swaps the fields) with p = (1, 2): the value replaces p after the call, (2, 1): 21.
+// [[test.host]]
+// name = "c: al1"
+// target = "host"
+// fn = "eval_order_norm_c.al1"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 21 },
+// ]
+//
+// # `al2`: `ps[2] = swp(ps[2])` with ps[2] = (5, 6): (6, 5): 65.
+// [[test.host]]
+// name = "c: al2"
+// target = "host"
+// fn = "eval_order_norm_c.al2"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 65 },
+// ]
+//
+// # `al3`: `ps[j] = swp(ps[j])` with j = 1 and ps[1] = (3, 4): (4, 3): 43.
+// [[test.host]]
+// name = "c: al3"
+// target = "host"
+// fn = "eval_order_norm_c.al3"
+// steps = [
+//   { call = "fn", args = { j = 1 }, status = 0, result = 43 },
+// ]
+//
+// # `al4`: `w.p = swp(w.p)` with w.p = (1, 2): 21.
+// [[test.host]]
+// name = "c: al4"
+// target = "host"
+// fn = "eval_order_norm_c.al4"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 21 },
+// ]
+//
+// # `al5`: `let q = swp(p)` then `p = swp(q)`: q = (2, 1), p = (1, 2) again: 21 * 100 + 12.
+// [[test.host]]
+// name = "c: al5"
+// target = "host"
+// fn = "eval_order_norm_c.al5"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2112 },
+// ]
+//
+// # `al6`: `p.x = fx(p)` with fx(p) = p.y * 10 + p.x, p = (1, 2): p.x = 21, p.y = 2: 21 * 100 + 2.
+// [[test.host]]
+// name = "c: al6"
+// target = "host"
+// fn = "eval_order_norm_c.al6"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 2102 },
+// ]
+//
+// # `r_k12`: `[nx(inout k); 12]`: 12 * 10 + 1.
+// [[test.host]]
+// name = "c: r_k12"
+// target = "host"
+// fn = "eval_order_norm_c.r_k12"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 121 },
+// ]
+//
+// # `r_p12`: `[mkn(inout k); 12]` (mkn makes (10 k, k)): the copies are (10, 1), the sum of a 120 and of b 12, k 1: 120 * 1000 + 12 * 10 + 1.
+// [[test.host]]
+// name = "c: r_p12"
+// target = "host"
+// fn = "eval_order_norm_c.r_p12"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 120121 },
+// ]
+//
+// # `r_zero`: `[nx(inout k); 0]` and `[mkn(inout k); 0]` evaluate their element once each (k 2) and have no element: 2 * 10 + 0.
+// [[test.host]]
+// name = "c: r_zero"
+// target = "host"
+// fn = "eval_order_norm_c.r_zero"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 20 },
+// ]
+//
+// # `r_loop`: The literal in a loop of 3 rounds is evaluated 3 times: a[11] is 1, 2, 3, the sum 6, k 3: 63.
+// [[test.host]]
+// name = "c: r_loop"
+// target = "host"
+// fn = "eval_order_norm_c.r_loop"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 63 },
+// ]
+//
+// # `r_tuple`: `(nx, [nx; 12], nx)`: 1, 2, 3 in this order, k 3: 1233.
+// [[test.host]]
+// name = "c: r_tuple"
+// target = "host"
+// fn = "eval_order_norm_c.r_tuple"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1233 },
+// ]
+//
+// # `r_first`: `([100 / z; 12], ys[j])`: (1, 1): 100 + 5 = 105. The element written first panics first: (0, 9) is the division; with z = 5 and j = 9 the index.
+// [[test.host]]
+// name = "c: r_first"
+// target = "host"
+// fn = "eval_order_norm_c.r_first"
+// steps = [
+//   { call = "fn", args = { z = 1, j = 1 }, status = 0, result = 105 },
+//   { call = "fn", args = { z = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 1661 },
+//   { call = "fn", args = { z = 5, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1661 },
+// ]
+//
+// # `r_second`: `(ys[j], [100 / z; 12])`: (4, 1): 5 + 25 = 30. The index is first: (0, 9); then the division: (0, 1).
+// [[test.host]]
+// name = "c: r_second"
+// target = "host"
+// fn = "eval_order_norm_c.r_second"
+// steps = [
+//   { call = "fn", args = { z = 4, j = 1 }, status = 0, result = 30 },
+//   { call = "fn", args = { z = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1668 },
+//   { call = "fn", args = { z = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 1668 },
+// ]
+//
+// # `a_proj`: `assert (x, y).0 == [x, y][1]`: holds for x = y (3, 3: 33); (1, 2) fails with the text of the expression.
+// [[test.host]]
+// name = "c: a_proj"
+// target = "host"
+// fn = "eval_order_norm_c.a_proj"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 3 }, status = 0, result = 33 },
+//   { call = "fn", args = { x = 1, y = 2 }, status = 1, panic_message = "assert (x, y).0 == [x, y][1]", panic_line = 1676 },
+// ]
+//
+// # `a_proj_struct`: `assert P { a: x, b: y }.b == [x, y][i]`: (3, 5, 1): 5 == 5, 35; (3, 5, 0): 5 == 3 fails.
+// [[test.host]]
+// name = "c: a_proj_struct"
+// target = "host"
+// fn = "eval_order_norm_c.a_proj_struct"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 5, i = 1 }, status = 0, result = 35 },
+//   { call = "fn", args = { x = 3, y = 5, i = 0 }, status = 1, panic_message = "assert P { a: x, b: y }.b == [x, y][i]", panic_line = 1682 },
+// ]
+//
+// # `a_proj_write`: `assert (bump(inout n), 5).1 == [bump(inout n), 5][1]` evaluates each side once: n0 = 0: 2; n0 = 10: 12.
+// [[test.host]]
+// name = "c: a_proj_write"
+// target = "host"
+// fn = "eval_order_norm_c.a_proj_write"
+// steps = [
+//   { call = "fn", args = { n0 = 0 }, status = 0, result = 2 },
+//   { call = "fn", args = { n0 = 10 }, status = 0, result = 12 },
+// ]
+//
+// # `a_proj_write_fail`: `assert (bump(inout n), 5).0 == [bump(inout n), 5][0]` compares 1 with 2 and fails.
+// [[test.host]]
+// name = "c: a_proj_write_fail"
+// target = "host"
+// fn = "eval_order_norm_c.a_proj_write_fail"
+// steps = [
+//   { call = "fn", args = { n0 = 0 }, status = 1, panic_message = "assert (bump(inout n), 5).0 == [bump(inout n), 5][0]", panic_line = 1696 },
+// ]
+
+pub enum Mode: PartialEq {
+  A,
+  B,
+  C(U32),
+}
+
+pub enum Inner {
+  Val(U32),
+  Pair(U32, U32),
+  Nil,
+}
+
+pub enum Outer {
+  Wrap(Inner),
+  Pass(U32),
+}
+
+pub struct In {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  x: U32,
+  y: In,
+  z: U32,
+}
+
+pub struct W {
+  p: Q,
+  k: U32,
+}
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q5 {
+  x: P,
+  n: U32,
+}
+
+pub struct D {
+  x: U32,
+  y: U32,
+}
+
+pub struct Wd {
+  p: D,
+  n: U32,
+}
+
+fn nx(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+fn mode(c: U32) -> Mode {
+  if c == 0 {
+    Mode.A
+  } else if c == 99 {
+    Mode.B
+  } else {
+    Mode.C(c)
+  }
+}
+
+fn yn(b: Bool) -> U32 {
+  if b {
+    1
+  } else {
+    0
+  }
+}
+
+fn small(k: U32, lim: U32) -> Bool {
+  let t: [U32; 4] = [5, 4, 3, 2]
+  t[k] > lim
+}
+
+fn gate(a: Bool, k: U32, lim: U32) -> Bool {
+  a && small(k, lim)
+}
+
+fn and_idx(a: Bool, m: Mode, i: U32) -> Bool {
+  let xs: [U32; 3] = [7, 8, 9]
+  a && m == Mode.C(xs[i])
+}
+
+fn or_idx(a: Bool, m: Mode, i: U32) -> Bool {
+  let xs: [U32; 3] = [7, 8, 9]
+  a || m != Mode.C(xs[i])
+}
+
+fn and_bump(a: Bool, m: Mode, inout k: U32) -> Bool {
+  a && m == Mode.C(nx(inout k))
+}
+
+fn mk_in(v: U32) -> In {
+  In { a: 100 / v, b: v }
+}
+
+fn digest(q: Q) -> U32 {
+  q.x * 1000000 + q.y.a * 10000 + q.y.b * 100 + q.z
+}
+
+fn fold2(q: Q, log: U32) -> U32 {
+  log * 100000 + q.x * 10000 + q.y.a * 100 + q.y.b * 10 + q.z
+}
+
+fn ret_value(i: U32, i2: U32, w: U32) -> Q {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  Q {
+    z: xs[i],
+    y: mk_in(ys[i2]),
+    x: 7 / w,
+  }
+}
+
+fn ret_tick(inout log: U32) -> Q {
+  Q { z: tick(inout log, 1), y: mk_in(tick(inout log, 2)), x: tick(inout log, 3) }
+}
+
+fn ret_explicit(inout log: U32, early: Bool) -> Q {
+  if early {
+    return Q { z: tick(inout log, 1), y: mk_in(tick(inout log, 2)), x: tick(inout log, 3) }
+  }
+  Q { z: tick(inout log, 4), y: mk_in(tick(inout log, 5)), x: tick(inout log, 6) }
+}
+
+fn mk_p(k: U32) -> P {
+  P { a: 100 / k, b: k }
+}
+
+fn row(k: U32) -> [U32; 3] {
+  [100 / k, 200 / k, 300 / k]
+}
+
+fn mkn(inout k: U32) -> P {
+  k = k + 1
+  P { a: k * 10, b: k }
+}
+
+fn rown(inout k: U32) -> [U32; 3] {
+  k = k + 1
+  [10 * k, 20 * k, 30 * k]
+}
+
+fn sum(p: P) -> U32 {
+  p.a * 100 + p.b
+}
+
+fn mkp(k: U32) -> P {
+  P { a: 60 / k, b: k }
+}
+
+fn sumq(q: Q5) -> U32 {
+  q.x.a * 1000 + q.x.b * 100 + q.n
+}
+
+fn pick(z: U32) -> U32 {
+  7 / z
+}
+
+fn mko(inout k: U32, sel: U32) -> Outer {
+  k = k + 1
+  if sel == 0 {
+    Outer.Wrap(Inner.Val(k * 10))
+  } else if sel == 1 {
+    Outer.Wrap(Inner.Pair(k, k * 2))
+  } else if sel == 2 {
+    Outer.Wrap(Inner.Nil)
+  } else {
+    Outer.Pass(k)
+  }
+}
+
+fn read(inout k: U32, sel: U32) -> U32 {
+  var r: U32 = 0
+  match mko(inout k, sel) {
+    Outer.Wrap(Inner.Val(v)) => { r = v * 10 + k },
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 100 + b * 10 + k },
+    Outer.Wrap(Inner.Nil) => { r = k + 900 },
+    Outer.Pass(n) => { r = n + 800 + k },
+  }
+  r
+}
+
+fn f10(inout v: U32) -> U32 {
+  v = v + 1
+  v * 10
+}
+
+fn sc(a: U32) -> U32 {
+  a * 3 + 1
+}
+
+fn swpi(inout p: D) -> D {
+  D { x: p.y, y: p.x }
+}
+
+fn swpw(inout p: D) -> D {
+  p.x = 9
+  D { x: p.y, y: p.x }
+}
+
+fn r_scalar(inout k: U32, go: Bool) -> U32 {
+  if go {
+    return f10(inout k)
+  }
+  0
+}
+
+fn r_tail(inout k: U32) -> U32 {
+  f10(inout k)
+}
+
+fn r_agg(inout p: D, go: Bool) -> D {
+  if go {
+    return swpi(inout p)
+  }
+  D { x: 0, y: 0 }
+}
+
+fn r_tail_agg(inout p: D) -> D {
+  swpw(inout p)
+}
+
+fn dxs(xs: [U32; 4]) -> U32 {
+  xs[0] * 10000 + xs[1] * 1000 + xs[2] * 10 + xs[3]
+}
+
+fn dp(p: D) -> U32 {
+  p.x * 1000 + p.y
+}
+
+fn c2(p: D) -> U32 {
+  p.x * 10 + p.y
+}
+
+fn dps(ps: [D; 3]) -> U32 {
+  c2(ps[0]) * 10000 + c2(ps[1]) * 100 + c2(ps[2])
+}
+
+fn total(xs: [U32; 12]) -> U32 {
+  var s: U32 = 0
+  for x in xs {
+    s = s + x
+  }
+  s
+}
+
+fn bump(inout n: U32) -> U32 {
+  n = n + 1
+  n
+}
+
+fn swp(p: D) -> D {
+  D { x: p.y, y: p.x }
+}
+
+fn fx(p: D) -> U32 {
+  p.y * 10 + p.x
+}
+
+// ---- the head of a loop: a call, an index and a literal that a derived `==` borrows
+
+@export
+pub fn h_count_and(v: U32, lim: U32) -> U32 {
+  var k: U32 = 0
+  while k < v && small(k, lim) {
+    k = k + 1
+  }
+  k
+}
+
+@export
+pub fn h_gate(a: U32, k: U32, lim: U32) -> U32 {
+  yn(gate(a != 0, k, lim))
+}
+
+@export
+pub fn h_sum_below(v: U32) -> U32 {
+  let xs: [U32; 5] = [1, 2, 4, 8, 16]
+  var i: U32 = 0
+  var s: U32 = 0
+  while xs[i] < v {
+    s = s + xs[i]
+    i = i + 1
+  }
+  s * 100 + i
+}
+
+@export
+pub fn h_head_lit(v: U32, stop: U32) -> U32 {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  var m = Mode.A
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < v && m != Mode.C(1) {
+    k = k + 1
+    if k == stop {
+      m = Mode.C(1)
+    }
+    if k % 2 == 0 {
+      continue
+    }
+    s = s + xs[k - 1]
+  }
+  s * 10 + k
+}
+
+@export
+pub fn h_head_idx(v: U32, c: U32) -> U32 {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  var m = Mode.A
+  if c > 0 {
+    m = Mode.C(c)
+  }
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < v && m != Mode.C(xs[k]) {
+    k = k + 1
+    if k % 2 == 0 {
+      continue
+    }
+    s = s + 1
+  }
+  s * 10 + k
+}
+
+@export
+pub fn h_head_or(stop: U32) -> U32 {
+  var m = Mode.A
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < 3 || m != Mode.B {
+    k = k + 1
+    if k == stop {
+      m = Mode.B
+    }
+    if k % 2 == 1 {
+      continue
+    }
+    s = s + k
+  }
+  s * 10 + k
+}
+
+@export
+pub fn h_head_or_skips(stop: U32) -> U32 {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  let m = Mode.A
+  var k: U32 = 0
+  while k < 6 || m == Mode.C(xs[k]) {
+    if k == stop {
+      break
+    }
+    k = k + 1
+  }
+  k
+}
+
+@export
+pub fn h_and_idx(a: U32, c: U32, i: U32) -> U32 {
+  yn(and_idx(a != 0, mode(c), i))
+}
+
+@export
+pub fn h_or_idx(a: U32, c: U32, i: U32) -> U32 {
+  yn(or_idx(a != 0, mode(c), i))
+}
+
+@export
+pub fn h_and_bump(a: U32, c: U32, k0: U32) -> U32 {
+  var k = k0
+  let r = yn(and_bump(a != 0, mode(c), inout k))
+  r * 100 + k
+}
+
+// ---- a struct literal written in another order than it is declared, at four destinations
+
+@export
+pub fn s_let(i: U32, i2: U32, w: U32) -> U32 {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let q = Q {
+    z: xs[i],
+    y: mk_in(ys[i2]),
+    x: 7 / w,
+  }
+  digest(q)
+}
+
+@export
+pub fn s_assign(i: U32, i2: U32, w: U32, j: U32) -> U32 {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  qs[j] = Q {
+    z: xs[i],
+    y: mk_in(ys[i2]),
+    x: 7 / w,
+  }
+  digest(qs[j]) * 10 + qs[1 - j].x
+}
+
+@export
+pub fn s_ret(i: U32, i2: U32, w: U32) -> U32 {
+  digest(ret_value(i, i2, w))
+}
+
+@export
+pub fn s_nested(i: U32, i2: U32, w: U32, j: U32) -> U32 {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let v = W {
+    k: ks[j],
+    p: Q {
+      z: xs[i],
+      y: mk_in(ys[i2]),
+      x: 7 / w,
+    },
+  }
+  digest(v.p) * 100 + v.k
+}
+
+@export
+pub fn s_let_log() -> U32 {
+  var log: U32 = 0
+  let q = Q { z: tick(inout log, 1), y: mk_in(tick(inout log, 2)), x: tick(inout log, 3) }
+  fold2(q, log)
+}
+
+@export
+pub fn s_assign_log() -> U32 {
+  var log: U32 = 0
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  qs[tick(inout log, 9) % 2] = Q { z: tick(inout log, 1), y: mk_in(tick(inout log, 2)), x: tick(inout log, 3) }
+  fold2(qs[1], log)
+}
+
+@export
+pub fn s_ret_log() -> U32 {
+  var log: U32 = 0
+  let q = ret_tick(inout log)
+  fold2(q, log)
+}
+
+@export
+pub fn s_return_log(early: U32) -> U32 {
+  var log: U32 = 0
+  let q = ret_explicit(inout log, early != 0)
+  fold2(q, log)
+}
+
+@export
+pub fn s_nested_log() -> U32 {
+  var log: U32 = 0
+  let v = W { k: tick(inout log, 1), p: Q { z: tick(inout log, 2), y: mk_in(tick(inout log, 3)), x: tick(inout log, 4) } }
+  log * 10000 + v.k * 1000 + v.p.x * 100 + v.p.y.b * 10 + v.p.z
+}
+
+// ---- a call or a literal that is read as a place
+
+@export
+pub fn p_row(k: U32, j: U32) -> U32 {
+  row(k)[j]
+}
+
+@export
+pub fn p_row_div(k: U32, w: U32) -> U32 {
+  row(k)[10 / w]
+}
+
+@export
+pub fn p_rown(k0: U32) -> U32 {
+  var k = k0
+  let v = rown(inout k)[k]
+  v * 10 + k
+}
+
+@export
+pub fn p_mkn(k0: U32) -> U32 {
+  var k = k0
+  mkn(inout k).a + k
+}
+
+@export
+pub fn p_sum(i: U32, j: U32) -> U32 {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  sum(P {
+    a: xs[i],
+    b: ys[j],
+  })
+}
+
+@export
+pub fn p_sum_rev(i: U32, j: U32) -> U32 {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  sum(P {
+    b: ys[j],
+    a: xs[i],
+  })
+}
+
+@export
+pub fn p_sum_eff(k0: U32) -> U32 {
+  var k = k0
+  let r = sum(P { b: nx(inout k), a: nx(inout k) })
+  r * 10 + k
+}
+
+@export
+pub fn p_read(sel: U32) -> U32 {
+  var k: U32 = 0
+  let r = read(inout k, sel)
+  r * 10 + k
+}
+
+@export
+pub fn p_lit_match(i: U32, j: U32) -> U32 {
+  let xs: [U32; 3] = [1, 2, 3]
+  var r: U32 = 0
+  match Outer.Wrap(Inner.Pair(xs[i], 60 / j)) {
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 10 + b },
+    Outer.Wrap(_) => { r = 1000 },
+    Outer.Pass(n) => { r = n },
+  }
+  r
+}
+
+@export
+pub fn p_lit_match_eff() -> U32 {
+  var k: U32 = 0
+  var t: U32 = 0
+  match Outer.Wrap(Inner.Pair(nx(inout k), nx(inout k))) {
+    Outer.Wrap(Inner.Pair(a, b)) => { t = a * 10 + b + k * 100 },
+    Outer.Wrap(_) => { t = 1000 },
+    Outer.Pass(n) => { t = n },
+  }
+  t
+}
+
+@export
+pub fn p_slice(a: U32, b: U32, i: U32) -> U32 {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  xs.slice(a, b)[i]
+}
+
+@export
+pub fn p_slice_pick(a: U32, b: U32, z: U32) -> U32 {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  xs.slice(a, b)[pick(z)]
+}
+
+@export
+pub fn p_slice_eff(k0: U32) -> U32 {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  var k = k0
+  let v = xs.slice(nx(inout k), nx(inout k) + 2)[k]
+  v * 10 + k
+}
+
+@export
+pub fn p_sumq(a: U32, j: U32) -> U32 {
+  let ys: [U32; 3] = [4, 5, 6]
+  sumq(Q5 {
+    x: mkp(a),
+    n: ys[j],
+  })
+}
+
+@export
+pub fn p_sumq_rev(a: U32, j: U32) -> U32 {
+  let ys: [U32; 3] = [4, 5, 6]
+  sumq(Q5 {
+    n: ys[j],
+    x: mkp(a),
+  })
+}
+
+@export
+pub fn p_sumq_eff(k0: U32) -> U32 {
+  var k = k0
+  let r = sumq(Q5 { x: mkp(nx(inout k)), n: nx(inout k) })
+  r * 10 + k
+}
+
+@export
+pub fn p_sumq_eff_rev(k0: U32) -> U32 {
+  var k = k0
+  let r = sumq(Q5 { n: nx(inout k), x: mkp(nx(inout k)) })
+  r * 10 + k
+}
+
+// ---- a call written straight into its destination
+
+@export
+pub fn dd1(k0: U32) -> U32 {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  var k = k0
+  xs[2] = f10(inout k)
+  dxs(xs) * 10 + k
+}
+
+@export
+pub fn dd2() -> U32 {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  xs[2] = f10(inout xs[0])
+  dxs(xs)
+}
+
+@export
+pub fn dd3() -> U32 {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  xs[2] = f10(inout xs[2])
+  dxs(xs)
+}
+
+@export
+pub fn dd4(k0: U32) -> U32 {
+  var p = D { x: 1, y: 2 }
+  var k = k0
+  p.x = nx(inout k)
+  dp(p) * 100 + k
+}
+
+@export
+pub fn dd5() -> U32 {
+  var p = D { x: 1, y: 2 }
+  p.x = f10(inout p.y)
+  dp(p)
+}
+
+@export
+pub fn dd6() -> U32 {
+  var p = D { x: 1, y: 2 }
+  p.x = f10(inout p.x)
+  dp(p)
+}
+
+@export
+pub fn dd7() -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[2] = swpi(inout ps[2])
+  dps(ps)
+}
+
+@export
+pub fn dd8() -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[2] = swpi(inout ps[0])
+  dps(ps)
+}
+
+@export
+pub fn dd9() -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[2] = swpw(inout ps[2])
+  dps(ps)
+}
+
+@export
+pub fn dd10() -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[2] = swpw(inout ps[0])
+  dps(ps)
+}
+
+@export
+pub fn dd11() -> U32 {
+  var w = Wd { p: D { x: 1, y: 2 }, n: 3 }
+  w.p = swpi(inout w.p)
+  c2(w.p) * 10 + w.n
+}
+
+@export
+pub fn dd12() -> U32 {
+  var w = Wd { p: D { x: 1, y: 2 }, n: 3 }
+  w.p = swpw(inout w.p)
+  c2(w.p) * 10 + w.n
+}
+
+@export
+pub fn dd13(j: U32) -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[j] = swpi(inout ps[j])
+  dps(ps)
+}
+
+@export
+pub fn let1(k0: U32) -> U32 {
+  var k = k0
+  let t = f10(inout k)
+  t * 100 + k
+}
+
+@export
+pub fn let2(a0: U32) -> U32 {
+  var a = a0
+  let t = sc(a)
+  a = 9
+  t * 100 + a
+}
+
+@export
+pub fn let3() -> U32 {
+  var p = D { x: 1, y: 2 }
+  let q = swpi(inout p)
+  c2(q) * 100 + c2(p)
+}
+
+@export
+pub fn let4() -> U32 {
+  var p = D { x: 1, y: 2 }
+  let q = swpw(inout p)
+  c2(q) * 100 + c2(p)
+}
+
+@export
+pub fn ret1(k0: U32, go: U32) -> U32 {
+  var k = k0
+  let r = r_scalar(inout k, go != 0)
+  r * 100 + k
+}
+
+@export
+pub fn ret2(k0: U32) -> U32 {
+  var k = k0
+  let r = r_tail(inout k)
+  r * 100 + k
+}
+
+@export
+pub fn ret3(go: U32) -> U32 {
+  var p = D { x: 1, y: 2 }
+  let r = r_agg(inout p, go != 0)
+  c2(r) * 100 + c2(p)
+}
+
+@export
+pub fn ret4() -> U32 {
+  var p = D { x: 1, y: 2 }
+  let r = r_tail_agg(inout p)
+  c2(r) * 100 + c2(p)
+}
+
+@export
+pub fn al1() -> U32 {
+  var p = D { x: 1, y: 2 }
+  p = swp(p)
+  c2(p)
+}
+
+@export
+pub fn al2() -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[2] = swp(ps[2])
+  c2(ps[2])
+}
+
+@export
+pub fn al3(j: U32) -> U32 {
+  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
+  ps[j] = swp(ps[j])
+  c2(ps[j])
+}
+
+@export
+pub fn al4() -> U32 {
+  var w = Wd { p: D { x: 1, y: 2 }, n: 3 }
+  w.p = swp(w.p)
+  c2(w.p)
+}
+
+@export
+pub fn al5() -> U32 {
+  var p = D { x: 1, y: 2 }
+  let q = swp(p)
+  p = swp(q)
+  c2(q) * 100 + c2(p)
+}
+
+@export
+pub fn al6() -> U32 {
+  var p = D { x: 1, y: 2 }
+  p.x = fx(p)
+  p.x * 100 + p.y
+}
+
+// ---- the element of `[e; n]`
+
+@export
+pub fn r_k12() -> U32 {
+  var k: U32 = 0
+  let xs = [nx(inout k); 12]
+  total(xs) * 10 + k
+}
+
+@export
+pub fn r_p12() -> U32 {
+  var k: U32 = 0
+  let ps = [mkn(inout k); 12]
+  var sa: U32 = 0
+  var sb: U32 = 0
+  for p in ps {
+    sa = sa + p.a
+    sb = sb + p.b
+  }
+  sa * 1000 + sb * 10 + k
+}
+
+@export
+pub fn r_zero() -> U32 {
+  var k: U32 = 0
+  let xs: [U32; 0] = [nx(inout k); 0]
+  let ps: [P; 0] = [mkn(inout k); 0]
+  k * 10 + xs.len() + ps.len()
+}
+
+@export
+pub fn r_loop() -> U32 {
+  var k: U32 = 0
+  var s: U32 = 0
+  for _ in 0 ..< 3 {
+    let a = [nx(inout k); 12]
+    s = s + a[11]
+  }
+  s * 10 + k
+}
+
+@export
+pub fn r_tuple() -> U32 {
+  var k: U32 = 0
+  let t = (nx(inout k), [nx(inout k); 12], nx(inout k))
+  t.0 * 1000 + t.1[0] * 100 + t.2 * 10 + k
+}
+
+@export
+pub fn r_first(z: U32, j: U32) -> U32 {
+  let ys: [U32; 3] = [4, 5, 6]
+  let t = ([100 / z; 12], ys[j])
+  t.0[11] + t.1
+}
+
+@export
+pub fn r_second(z: U32, j: U32) -> U32 {
+  let ys: [U32; 3] = [4, 5, 6]
+  let t = (ys[j], [100 / z; 12])
+  t.0 + t.1[11]
+}
+
+// ---- an `assert` whose operands project a literal
+
+@export
+pub fn a_proj(x: U32, y: U32) -> U32 {
+  assert (x, y).0 == [x, y][1]
+  x * 10 + y
+}
+
+@export
+pub fn a_proj_struct(x: U32, y: U32, i: U32) -> U32 {
+  assert P { a: x, b: y }.b == [x, y][i]
+  x * 10 + y
+}
+
+@export
+pub fn a_proj_write(n0: U32) -> U32 {
+  var n = n0
+  assert (bump(inout n), 5).1 == [bump(inout n), 5][1]
+  n
+}
+
+@export
+pub fn a_proj_write_fail(n0: U32) -> U32 {
+  var n = n0
+  assert (bump(inout n), 5).0 == [bump(inout n), 5][0]
+  n
+}

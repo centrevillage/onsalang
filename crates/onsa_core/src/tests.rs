@@ -185,7 +185,11 @@ fn match_with_guard_uses_if_chain() {
 #[test]
 fn option_equality_uses_generated_eq() {
     let d = text("pub fn f(a: Option[U8], b: U8) -> Bool {\n  a == Some(b)\n}\n");
-    assert!(d.contains("__eq.std_core_Option__U8(a, std.core.Option__U8.Some(b))"), "{d}");
+    // The borrowed literal goes to a `let` (N6).
+    assert!(
+        d.contains("let __t: std.core.Option__U8 = std.core.Option__U8.Some(b)\n  __eq.std_core_Option__U8(a, __t)"),
+        "{d}"
+    );
     assert!(
         d.contains("rt fn __eq.std_core_Option__U8(a: std.core.Option__U8, b: std.core.Option__U8) -> Bool"),
         "{d}"
@@ -785,10 +789,12 @@ fn sub_instances_are_wired_per_phase() {
         "{d}"
     );
     // init: sub inits with Config from the Init args; ctl: sub ctls with Params from the Ctl args; tick: sub ticks.
-    assert!(d.contains("s.0 = t.saw.init(t.saw.Config {}, sample_rate)"), "{d}");
-    assert!(d.contains("s.1 = t.smooth.init(t.smooth.Config { time: 0.01:F32 }, sample_rate)"), "{d}");
-    assert!(d.contains("t.saw.ctl(inout s.0, t.saw.Params { f0: p.0 })"), "{d}");
-    assert!(d.contains("t.smooth.ctl(inout s.1, t.smooth.Params { x: p.1 })"), "{d}");
+    // The borrowed `Config` and `Params` go to a `let` each (N6).
+    assert!(d.contains("t.saw.Config = t.saw.Config {}\n  s.0 = t.saw.init(__t@6, sample_rate)"), "{d}");
+    let config = "t.smooth.Config = t.smooth.Config { time: 0.01:F32 }\n  s.1 = t.smooth.init(__t@7, sample_rate)";
+    assert!(d.contains(config), "{d}");
+    assert!(d.contains("t.saw.Params = t.saw.Params { f0: p.0 }\n  t.saw.ctl(inout s.0, __t@5)"), "{d}");
+    assert!(d.contains("t.smooth.Params = t.smooth.Params { x: p.1 }\n  t.smooth.ctl(inout s.1, __t@6)"), "{d}");
     assert!(d.contains("= t.saw.tick(inout s.0)"), "{d}");
     assert!(d.contains("= t.smooth.tick(inout s.1)"), "{d}");
     assert!(d.contains("t.saw.reset(inout s.0)\n  t.smooth.reset(inout s.1)"), "{d}");
@@ -823,8 +829,12 @@ fn par_replicates_state_and_loops() {
     // in the one loop of the body, before the `init` of the call (S-1233).
     assert!(d.contains("type t.uni.saws.State = struct { saw_0: t.saw.State, _hoist_0: F32 }"), "{d}");
     let field = "for i in 0:U32..4:U32 {\n    s.0[known i].1 = (1.0:F32 + (round.U32.F32(i) * 0.01:F32))\n";
-    assert!(d.contains(&format!("{field}    s.0[known i].0 = t.saw.init(t.saw.Config {{}}, sample_rate)")), "{d}");
-    assert!(d.contains("t.saw.ctl(inout s.0[known i].0, t.saw.Params { f0: (p.0 * s.0[known i].1) })"), "{d}");
+    // The borrowed `Config` and `Params` go to a `let` each (N6).
+    let init = "    let __t: t.saw.Config = t.saw.Config {}\n    s.0[known i].0 = t.saw.init(__t, sample_rate)";
+    assert!(d.contains(&format!("{field}{init}")), "{d}");
+    let params =
+        "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * s.0[known i].1) }\n    t.saw.ctl(inout s.0[known i].0, __t)";
+    assert!(d.contains(params), "{d}");
     assert!(d.contains("= t.saw.tick(inout s.0[known i].0)"), "{d}");
     assert!(d.contains("t.saw.reset(inout s.0[known i].0)"), "{d}");
     assert!(d.contains("std.math.sum__F32__4("), "{d}");

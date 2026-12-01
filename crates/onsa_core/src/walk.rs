@@ -328,6 +328,78 @@ pub fn shape(e: &Expr) -> Shape {
     }
 }
 
+/// Whether child `c` of `of` is read as a place (N6, V-31): C reads it as
+/// an lvalue, so in the normal form it is a [`chain`]. It is the base of a
+/// projection (`Field`, `Index`, `Payload`, `Tag`, `SpanOf`, of
+/// [`Role::Base`]), the scrutinee of a `Switch`, and a borrowed argument
+/// of a call of an aggregate type. Not a destination, an `inout` argument
+/// (a literal of places, §5.3 and §11.6, is of the places it writes) nor a
+/// value given by `move`. Without a `_`, so that a new node must say.
+pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
+    let (Of::Expr(e), Child::Expr(x, _, role)) = (of, c) else { return false };
+    match e.kind {
+        ExprKind::Field { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::Payload { .. }
+        | ExprKind::Tag(_)
+        | ExprKind::SpanOf(_) => *role == Role::Base,
+        // Its one child of an expression; its arms are blocks.
+        ExprKind::Switch { .. } => true,
+        ExprKind::Call { .. } => *role == Role::Read && tys.is_aggregate(x.ty),
+        ExprKind::Lit(_)
+        | ExprKind::Local(_)
+        | ExprKind::Const(_)
+        | ExprKind::Zeroed
+        | ExprKind::Unary(..)
+        | ExprKind::Cast(_)
+        | ExprKind::Binary { .. }
+        | ExprKind::Cmp { .. }
+        | ExprKind::Logic { .. }
+        | ExprKind::Prim { .. }
+        | ExprKind::Struct { .. }
+        | ExprKind::Variant { .. }
+        | ExprKind::Array(_)
+        | ExprKind::Repeat { .. }
+        | ExprKind::Tuple(_)
+        | ExprKind::IfExpr { .. }
+        | ExprKind::Block(_)
+        | ExprKind::Panic { .. } => false,
+    }
+}
+
+/// Whether `e` is a link of a chain (N6): a local or a constant, or a
+/// `Field`, an `Index` or a `Payload` of a base that is one. One level is
+/// looked at: the base is a child [`read_as_place`] itself.
+pub fn chain(e: &Expr) -> bool {
+    match e.kind {
+        ExprKind::Local(_)
+        | ExprKind::Const(_)
+        | ExprKind::Field { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::Payload { .. } => true,
+        ExprKind::Lit(_)
+        | ExprKind::Zeroed
+        | ExprKind::Unary(..)
+        | ExprKind::Cast(_)
+        | ExprKind::Binary { .. }
+        | ExprKind::Cmp { .. }
+        | ExprKind::Logic { .. }
+        | ExprKind::Call { .. }
+        | ExprKind::Prim { .. }
+        | ExprKind::SpanOf(_)
+        | ExprKind::Tag(_)
+        | ExprKind::Struct { .. }
+        | ExprKind::Variant { .. }
+        | ExprKind::Array(_)
+        | ExprKind::Repeat { .. }
+        | ExprKind::Tuple(_)
+        | ExprKind::IfExpr { .. }
+        | ExprKind::Switch { .. }
+        | ExprKind::Block(_)
+        | ExprKind::Panic { .. } => false,
+    }
+}
+
 /// Of an element of a literal at a destination, whether it is made apart
 /// from the other elements, so that its tree is its own: a call of an
 /// aggregate type (D2), which the C backend puts in a statement before the

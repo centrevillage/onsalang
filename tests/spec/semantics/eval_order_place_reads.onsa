@@ -1,0 +1,388 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§7", "§9.2"]
+
+// W8-03 U8t (a net before the normal form of the C back end changes): the expressions that C reads as a place, a call or a literal that is projected (`mk(k).a`, `row(k)[j]`,
+// `xs.slice(a, b)[i]`), a literal that a call borrows (`sum(P { a: xs[i], b: ys[j] })`), the scrutinee of a `match` whose arms read a chain of payloads. §3.5: the base of a projection is
+// evaluated before its index ("添字 `xs[i]` は、`xs` の後に `i` を評価する。`xs` の評価は、中の添字の範囲の検査を含む"), the elements of a literal are evaluated from the left, the arguments
+// all before the call, and the first panic in that order is reported. The marker of a panic is the line of the call in the body of the test and the column where the panicking expression
+// starts (README of the cases, "PANIC"); a panic inside a projection and the panic of the projection itself start at the same column, so a projection whose index is another expression that panics
+// is used to tell them apart. The values are worked out by hand from §3.5, never from an output.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q5 {
+  x: P,
+  n: U32,
+}
+
+pub enum Inner {
+  Val(U32),
+  Pair(U32, U32),
+  Nil,
+}
+
+pub enum Outer {
+  Wrap(Inner),
+  Pass(U32),
+}
+
+fn nxt(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// Panics (division by zero) for k = 0.
+fn mk(k: U32) -> P {
+  P { a: 100 / k, b: k }
+}
+
+fn row(k: U32) -> [U32; 3] {
+  [100 / k, 200 / k, 300 / k]
+}
+
+fn mkn(inout k: U32) -> P {
+  k = k + 1
+  P { a: k * 10, b: k }
+}
+
+fn rown(inout k: U32) -> [U32; 3] {
+  k = k + 1
+  [10 * k, 20 * k, 30 * k]
+}
+
+fn sum(p: P) -> U32 {
+  p.a * 100 + p.b
+}
+
+fn add(p: P, n: U32) -> U32 {
+  p.a * 100 + p.b * 10 + n
+}
+
+fn mkp(k: U32) -> P {
+  P { a: 60 / k, b: k }
+}
+
+fn sumq(q: Q5) -> U32 {
+  q.x.a * 1000 + q.x.b * 100 + q.n
+}
+
+fn pick(z: U32) -> U32 {
+  7 / z
+}
+
+// The payload chain of a value of `Outer`: Wrap(Val(7)) 1007, Wrap(Pair(3, 4)) 34, Wrap(Nil) 5, Pass(9) 2009.
+fn chain(o: Outer) -> U32 {
+  var r: U32 = 0
+  match o {
+    Outer.Wrap(Inner.Val(v)) => { r = v + 1000 },
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 10 + b },
+    Outer.Wrap(Inner.Nil) => { r = 5 },
+    Outer.Pass(n) => { r = n + 2000 },
+  }
+  r
+}
+
+// `k` is read by the arm after the call that makes the value has written it: the value is Wrap(Val(10)) for sel 0 (k = 1: 10 * 10 + 1), Wrap(Pair(1, 2)) for sel 1 (100 + 20 + 1),
+// Wrap(Nil) for sel 2 (1 + 900), Pass(1) for sel 3 (1 + 800 + 1).
+fn mko(inout k: U32, sel: U32) -> Outer {
+  k = k + 1
+  if sel == 0 {
+    Outer.Wrap(Inner.Val(k * 10))
+  } else if sel == 1 {
+    Outer.Wrap(Inner.Pair(k, k * 2))
+  } else if sel == 2 {
+    Outer.Wrap(Inner.Nil)
+  } else {
+    Outer.Pass(k)
+  }
+}
+
+fn read(inout k: U32, sel: U32) -> U32 {
+  var r: U32 = 0
+  match mko(inout k, sel) {
+    Outer.Wrap(Inner.Val(v)) => { r = v * 10 + k },
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 100 + b * 10 + k },
+    Outer.Wrap(Inner.Nil) => { r = k + 900 },
+    Outer.Pass(n) => { r = n + 800 + k },
+  }
+  r
+}
+
+test "a call that is projected: a field and an element" {
+  assert mk(4).a == 25
+  assert mk(4).b == 4
+  assert row(2)[1] == 100
+  assert row(2)[2] == 150
+}
+
+test "the base of a projection writes before the operand after it reads" {
+  var k: U32 = 0
+  assert mkn(inout k).a + k == 11
+  var j: U32 = 0
+  assert rown(inout j)[j] == 20
+  assert j == 1
+}
+
+test "the call that is projected panics before the index that is another panic" {
+  let z: U32 = 0
+  let w: U32 = 0
+  let v = row(z)[10 / w] //~ PANIC "the call that is projected panics before the index that is another panic" @11
+  assert v == 0
+}
+
+test "the index of a projection of a call, when the call does not panic" {
+  let z: U32 = 2
+  let w: U32 = 0
+  let v = row(z)[10 / w] //~ PANIC "the index of a projection of a call, when the call does not panic" @18
+  assert v == 0
+}
+
+test "the index of a projection of a call is out of range" {
+  let z: U32 = 2
+  let w: U32 = 1
+  let v = row(z)[10 / w] //~ PANIC "the index of a projection of a call is out of range" @11
+  assert v == 0
+}
+
+test "the field of a call that panics inside" {
+  let z: U32 = 0
+  let v = mk(z).a //~ PANIC "the field of a call that panics inside" @11
+  assert v == 0
+}
+
+test "a literal that a call borrows: the values" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  assert sum(P { a: xs[1], b: ys[2] }) == 206
+  assert sum(P { b: ys[2], a: xs[1] }) == 206
+}
+
+test "a literal that a call borrows: the elements and the next argument write in the order they are written" {
+  var k: U32 = 0
+  assert sum(P { b: nxt(inout k), a: nxt(inout k) }) == 201
+  assert k == 2
+  var j: U32 = 0
+  assert add(P { a: nxt(inout j), b: 0 }, nxt(inout j)) == 102
+  assert j == 2
+}
+
+test "a literal that a call borrows: the first element written is the first panic, a" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  let i: U32 = 7
+  let j: U32 = 9
+  let r = sum(P { a: xs[i], b: ys[j] }) //~ PANIC "a literal that a call borrows: the first element written is the first panic, a" @22
+  assert r == 0
+}
+
+test "a literal that a call borrows: the second element written, b" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  let i: U32 = 1
+  let j: U32 = 9
+  let r = sum(P { a: xs[i], b: ys[j] }) //~ PANIC "a literal that a call borrows: the second element written, b" @32
+  assert r == 0
+}
+
+test "a literal that a call borrows, written in the other order: b is the first" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  let i: U32 = 7
+  let j: U32 = 9
+  let r = sum(P { b: ys[j], a: xs[i] }) //~ PANIC "a literal that a call borrows, written in the other order: b is the first" @22
+  assert r == 0
+}
+
+test "a literal that a call borrows, written in the other order: a is the second" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  let i: U32 = 7
+  let j: U32 = 1
+  let r = sum(P { b: ys[j], a: xs[i] }) //~ PANIC "a literal that a call borrows, written in the other order: a is the second" @32
+  assert r == 0
+}
+
+test "the payload chain of a value" {
+  assert chain(Outer.Wrap(Inner.Val(7))) == 1007
+  assert chain(Outer.Wrap(Inner.Pair(3, 4))) == 34
+  assert chain(Outer.Wrap(Inner.Nil)) == 5
+  assert chain(Outer.Pass(9)) == 2009
+}
+
+test "the payload chain of a call that writes k before the arm reads it" {
+  var k: U32 = 0
+  assert read(inout k, 0) == 101
+  assert k == 1
+  var k1: U32 = 0
+  assert read(inout k1, 1) == 121
+  var k2: U32 = 0
+  assert read(inout k2, 2) == 901
+  var k3: U32 = 0
+  assert read(inout k3, 3) == 802
+}
+
+// The array literal of `Outer` as the scrutinee, read through an index: i = 1 is Wrap(Pair(3, 4)), i = 3 is Pass(9).
+test "the payload chain of an element of an array" {
+  let os: [Outer; 4] = [Outer.Wrap(Inner.Val(7)), Outer.Wrap(Inner.Pair(3, 4)), Outer.Wrap(Inner.Nil), Outer.Pass(9)]
+  var i: U32 = 1
+  var s: U32 = 0
+  while i < 4 {
+    s = s + chain(os[i])
+    i = i + 2
+  }
+  assert s == 34 + 2009
+}
+
+test "the scrutinee is a literal: the values and the effects of its payloads" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  var r: U32 = 0
+  match Outer.Wrap(Inner.Pair(xs[1], ys[2])) {
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 10 + b },
+    Outer.Wrap(_) => { r = 1000 },
+    Outer.Pass(n) => { r = n },
+  }
+  assert r == 26
+  var k: U32 = 0
+  var t: U32 = 0
+  match Outer.Wrap(Inner.Pair(nxt(inout k), nxt(inout k))) {
+    Outer.Wrap(Inner.Pair(a, b)) => { t = a * 10 + b + k * 100 },
+    Outer.Wrap(_) => { t = 1000 },
+    Outer.Pass(n) => { t = n },
+  }
+  assert t == 212
+}
+
+test "the scrutinee is a literal: the first payload written is the first panic" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  let i: U32 = 7
+  let j: U32 = 9
+  var r: U32 = 0
+  match Outer.Wrap(Inner.Pair(xs[i], ys[j])) { //~ PANIC "the scrutinee is a literal: the first payload written is the first panic" @31
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 10 + b },
+    Outer.Wrap(_) => { r = 1000 },
+    Outer.Pass(n) => { r = n },
+  }
+  assert r == 0
+}
+
+test "the scrutinee is a literal: the second payload written" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let ys: [U32; 3] = [4, 5, 6]
+  let i: U32 = 1
+  let j: U32 = 9
+  var r: U32 = 0
+  match Outer.Wrap(Inner.Pair(xs[i], ys[j])) { //~ PANIC "the scrutinee is a literal: the second payload written" @38
+    Outer.Wrap(Inner.Pair(a, b)) => { r = a * 10 + b },
+    Outer.Wrap(_) => { r = 1000 },
+    Outer.Pass(n) => { r = n },
+  }
+  assert r == 0
+}
+
+test "a slice that is indexed: the values" {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  assert xs.slice(1, 4)[2] == 40
+  assert xs.slice(0, 5)[4] == 50
+  assert xs.slice(2, 3)[0] == 30
+}
+
+// k = 0: the range is (1, 2 + 2) and the index reads k after both writes (2): [20, 30, 40][2] is 40.
+test "a slice that is indexed: the range and the index are evaluated in order" {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  var k: U32 = 0
+  let v = xs.slice(nxt(inout k), nxt(inout k) + 2)[k]
+  assert v == 40
+  assert k == 2
+}
+
+test "a slice that is indexed: the range panics before the index that is another panic" {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  let a: U32 = 2
+  let b: U32 = 9
+  let z: U32 = 0
+  let v = xs.slice(a, b)[pick(z)] //~ PANIC "a slice that is indexed: the range panics before the index that is another panic" @11
+  assert v == 0
+}
+
+test "a slice that is indexed: the range is in order and the index panics" {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  let a: U32 = 1
+  let b: U32 = 3
+  let z: U32 = 0
+  let v = xs.slice(a, b)[pick(z)] //~ PANIC "a slice that is indexed: the range is in order and the index panics" @26
+  assert v == 0
+}
+
+test "a slice that is indexed: the index is out of the range of the slice" {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  let a: U32 = 1
+  let b: U32 = 3
+  let z: U32 = 1
+  let v = xs.slice(a, b)[pick(z)] //~ PANIC "a slice that is indexed: the index is out of the range of the slice" @11
+  assert v == 0
+}
+
+test "a slice whose ends are reversed panics" {
+  let xs: [U32; 5] = [10, 20, 30, 40, 50]
+  let a: U32 = 4
+  let b: U32 = 2
+  let v = xs.slice(a, b)[0] //~ PANIC "a slice whose ends are reversed panics" @11
+  assert v == 0
+}
+
+test "a literal with two effects that a call borrows: the values" {
+  let ys: [U32; 3] = [4, 5, 6]
+  assert sumq(Q5 { x: mkp(3), n: ys[2] }) == 20306
+  assert sumq(Q5 { n: ys[2], x: mkp(3) }) == 20306
+  let v: U32 = 3
+  assert sumq(Q5 { x: mkp(v), n: v + 1 }) == 20304
+  assert sumq(Q5 { n: v + 1, x: mkp(v) }) == 20304
+}
+
+test "a literal with two effects that a call borrows: the order of the writes" {
+  var k: U32 = 0
+  assert sumq(Q5 { x: mkp(nxt(inout k)), n: nxt(inout k) }) == 60102
+  assert k == 2
+  var j: U32 = 0
+  assert sumq(Q5 { n: nxt(inout j), x: mkp(nxt(inout j)) }) == 30201
+  assert j == 2
+}
+
+test "a literal with two effects that a call borrows: the call that is written first panics" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let a: U32 = 0
+  let j: U32 = 9
+  let r = sumq(Q5 { x: mkp(a), n: ys[j] }) //~ PANIC "a literal with two effects that a call borrows: the call that is written first panics" @24
+  assert r == 0
+}
+
+test "a literal with two effects that a call borrows: the index after the call" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let a: U32 = 2
+  let j: U32 = 9
+  let r = sumq(Q5 { x: mkp(a), n: ys[j] }) //~ PANIC "a literal with two effects that a call borrows: the index after the call" @35
+  assert r == 0
+}
+
+test "a literal with two effects that a call borrows, written in the other order: the index first" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let a: U32 = 0
+  let j: U32 = 9
+  let r = sumq(Q5 { n: ys[j], x: mkp(a) }) //~ PANIC "a literal with two effects that a call borrows, written in the other order: the index first" @24
+  assert r == 0
+}
+
+test "a literal with two effects that a call borrows, written in the other order: the call after the index" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let a: U32 = 0
+  let j: U32 = 1
+  let r = sumq(Q5 { n: ys[j], x: mkp(a) }) //~ PANIC "a literal with two effects that a call borrows, written in the other order: the call after the index" @34
+  assert r == 0
+}

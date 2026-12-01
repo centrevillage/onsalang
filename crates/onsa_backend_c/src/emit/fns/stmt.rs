@@ -209,7 +209,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             ExprKind::Switch { scrutinee, arms, default } => {
-                let s = self.place_like(scrutinee)?;
+                let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), None)
             }
             // A local read for nothing (a comparison Core folded, S-288) is still a use of it.
@@ -239,7 +239,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             let by_ptr = matches!(p.mode, Mode::Inout) && !matches!(self.kind(p.ty), TyKind::Span(_))
                 || (matches!(p.mode, Mode::Borrow) && self.cx.m.tys.is_aggregate(p.ty));
             if by_ptr {
-                let s = self.place_like(&a.expr)?;
+                // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.
+                let literal = a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal;
+                let s = if literal { self.materialize(&a.expr)? } else { self.lvalue(&a.expr)? };
                 strs.push((s, true));
             } else {
                 strs.push((String::new(), false));

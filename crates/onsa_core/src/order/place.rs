@@ -8,7 +8,7 @@ use super::{Pending, R, Rest, Walk, internal};
 use crate::effects::{self, Own};
 use crate::ir::{Expr, ExprKind, LocalId, Parts, Place, Stmt};
 use crate::paths;
-use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, place_children, place_children_mut, shape, stand};
+use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, place_children, place_children_mut, shape};
 
 impl Walk<'_> {
     /// Place `p`, used as `role`, its prefixes named written through when
@@ -19,7 +19,7 @@ impl Walk<'_> {
         let own = effects::place(p) != Own::Pure;
         let at = if let Place::Index(_, _, at, _) = p { *at } else { at };
         let mut stands = Vec::new();
-        place_children(p, role, &mut |c| stands.push(stand(Of::Place, &c, false, &self.m.tys)));
+        place_children(p, role, &mut |c| stands.push(super::node::standing(Of::Place, &c, false, &self.m.tys)));
         let mut kids = Vec::new();
         place_children_mut(p, role, &mut |c| kids.push(c));
         let head = super::Head { own, write, ..super::Head::at(at) };

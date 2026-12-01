@@ -1,0 +1,85 @@
+// onsa.toml
+// [package]
+// name = "assert_array_literal_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "aalc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§13.4", "§18.1"]
+//
+// # W8-03 U8t, §13.4 ("検査を通った全てのソースから生成した C は、… GCC / Clang の `-Wall -Wextra -pedantic` で警告を出さない"): an `assert` whose operand is an array literal that holds an
+// # element or an index that can panic and that is indexed by a variable (`[x + 1, y][i]`, `[x, y][i - 1]`). The values are worked out by hand from §3.5, never from an output; the text of
+// # a failure is `assert <the source of the expression>` (§18.1) and its line is the line of the `assert` (`panic_message` and `panic_line` of the harness).
+// # `[x + 1, y][i] == y; x`: i = 1 reads y, which holds, and the value is x (3). i = 0 reads x + 1: it holds for x = 4, y = 5 (value 4) and fails for x = 3, y = 5.
+// [[test.host]]
+// name = "c: an array literal with an element that can panic, indexed by a variable"
+// target = "host"
+// fn = "assert_array_literal_c.elem_checked"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 5, i = 1 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 4, y = 5, i = 0 }, status = 0, result = 4 },
+//   { call = "fn", args = { x = 3, y = 5, i = 0 }, status = 1, panic_message = "assert [x + 1, y][i] == y", panic_line = 65 },
+// ]
+//
+// # `[x, y][i - 1] == y; x * 10 + y`: i = 2 reads y, which holds (3, 5: 35); i = 1 reads x (3 against 5) and fails.
+// [[test.host]]
+// name = "c: an array literal indexed by a variable minus one"
+// target = "host"
+// fn = "assert_array_literal_c.index_checked"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 5, i = 2 }, status = 0, result = 35 },
+//   { call = "fn", args = { x = 3, y = 5, i = 1 }, status = 1, panic_message = "assert [x, y][i - 1] == y", panic_line = 71 },
+// ]
+//
+// # `[x + 1, y][i - 1] == (y + 1, x).0` holds when x == y: (3, 3, 1) is 33; (1, 2, 1) fails.
+// [[test.host]]
+// name = "c: an array literal with both, against a tuple literal"
+// target = "host"
+// fn = "assert_array_literal_c.both_checked"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 3, i = 1 }, status = 0, result = 33 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 1, panic_message = "assert [x + 1, y][i - 1] == (y + 1, x).0", panic_line = 77 },
+// ]
+//
+// # The same literal on the right: `y == [x + 1, y][i - 1]`, (2, 3, 1): [3, 3][0] = 3 == 3, 23; (2, 2, 1) fails (3 against 2).
+// [[test.host]]
+// name = "c: an array literal on the right"
+// target = "host"
+// fn = "assert_array_literal_c.right_checked"
+// steps = [
+//   { call = "fn", args = { x = 2, y = 3, i = 1 }, status = 0, result = 23 },
+//   { call = "fn", args = { x = 2, y = 2, i = 1 }, status = 1, panic_message = "assert y == [x + 1, y][i - 1]", panic_line = 83 },
+// ]
+
+@export
+pub fn elem_checked(x: U32, y: U32, i: U32) -> U32 {
+  assert [x + 1, y][i] == y
+  x
+}
+
+@export
+pub fn index_checked(x: U32, y: U32, i: U32) -> U32 {
+  assert [x, y][i - 1] == y
+  x * 10 + y
+}
+
+@export
+pub fn both_checked(x: U32, y: U32, i: U32) -> U32 {
+  assert [x + 1, y][i - 1] == (y + 1, x).0
+  x * 10 + y
+}
+
+@export
+pub fn right_checked(x: U32, y: U32, i: U32) -> U32 {
+  assert y == [x + 1, y][i - 1]
+  x * 10 + y
+}

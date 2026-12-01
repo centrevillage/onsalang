@@ -143,19 +143,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(t)
             }
             ExprKind::Prim { prim, args } => self.prim(prim, args, e),
-            ExprKind::Field { base, index } => {
-                let bs = self.place_like(base)?;
-                let bt = base.ty;
-                self.field_access(&bs, bt, *index)
-            }
+            ExprKind::Field { .. } | ExprKind::Payload { .. } => self.lvalue(e),
             ExprKind::Index { base, index, bounds } => {
-                let bs = self.place_like(base)?;
+                let bs = self.lvalue(base)?;
                 let idx = self.materialize(index)?;
                 let bt = base.ty;
                 self.index_access(&bs, bt, &idx, e.span, *bounds)
             }
             ExprKind::SpanOf(x) => {
-                let xs = self.place_like(x)?;
+                let xs = self.lvalue(x)?;
                 match self.kind(x.ty) {
                     TyKind::Array(el, n) => Ok(self.array_span(&xs, e.ty, *el, *n)),
                     TyKind::Span(_) => Ok(xs),
@@ -224,14 +220,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(format!("(({tn}){{ {} }})", parts.join(", ")))
             }
             ExprKind::Tag(x) => {
-                let xs = self.place_like(x)?;
+                let xs = self.lvalue(x)?;
                 Ok(format!("{xs}.tag"))
-            }
-            ExprKind::Payload { base, tag, index } => {
-                let bs = self.place_like(base)?;
-                let TyKind::Enum(id) = self.kind(base.ty) else { return Err(internal("payload of a non-enum")) };
-                let vname = ident(&self.cx.variants(*id)[*tag as usize].0);
-                Ok(format!("{bs}.u.v_{vname}.f{index}"))
             }
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => {
                 if e.ty == Types::UNIT {

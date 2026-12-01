@@ -7,6 +7,10 @@ use super::*;
 // ------------------------------------------------------------ the unit
 
 pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
+    // The C reads the normal form of the order (V-09, V-10, V-24, V-30, V-31), not checked again here.
+    if m.form != onsa_core::verify::Form::Normal {
+        onsa_diag::internal::bug(None, "internal C backend error: a Core not in the normal form of the order");
+    }
     let mut diags = Vec::new();
     let mut cx = Cx {
         m,

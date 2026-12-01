@@ -6,18 +6,20 @@
 use super::{Left, Mark, R, Rest, Slot, Walk};
 use crate::effects;
 use crate::ir::{Expr, ExprKind, Lit, Local, Stmt, StmtKind};
-use crate::walk::{Role, Shape, shape};
+use crate::walk::{Role, Shape, chain, shape};
 
 impl Walk<'_> {
-    /// `x`, of `role`, its value stored where it goes when `dest`, the base
-    /// of a place when `base`, at a position of a tree when `tree` (else at
-    /// a root): what is left of it, and what it leaves to the earlier
-    /// children: of a literal there, its parts. A form at a position of a
-    /// tree goes to a `let`, so the values of its arms are stored where they go.
+    /// `x`, of `role`, read as a place when `place` (N6), its value stored
+    /// where it goes when `dest`, the base of a place when `base`, at a
+    /// position of a tree when `tree` (else at a root): what is left of it,
+    /// and what it leaves to the earlier children: of a literal there, its
+    /// parts. A form at a position of a tree goes to a `let`, so the values
+    /// of its arms are stored where they go; so does one read as a place
+    /// that is no chain (`walk::chain`).
     pub(super) fn expr<'e>(
         &mut self,
         x: &'e mut Expr,
-        role: Role,
+        (role, place): (Role, bool),
         dest: bool,
         base: bool,
         tree: bool,
@@ -41,8 +43,8 @@ impl Walk<'_> {
         if let Some(arm) = arm {
             super::cond::logic(x, arm)?;
         }
-        // Once it is walked, as V-09 reads it: a `Logic` made a form (R4) too.
-        if tree && !self.dead && effects::rooted(x, &self.m.tys) {
+        // Once it is walked, as V-09 and V-31 read it: a `Logic` made a form (R4) too.
+        if tree && !self.dead && self.observed == 0 && (effects::rooted(x, &self.m.tys) || place && !chain(x)) {
             self.extract(x, &rest, m);
             return Ok((Rest::default(), Left::One(Slot::Expr(x))));
         }

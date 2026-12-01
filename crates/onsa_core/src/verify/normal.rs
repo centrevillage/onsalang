@@ -1,5 +1,5 @@
 //! The normal form of the order (W8-03, `Form::Normal`) on the one walk of
-//! `scope.rs`: V-09, V-10, V-30 and V-13 of the literal of an assignment.
+//! `scope.rs`: V-09, V-10, V-30, V-31 and V-13 of the literal of an assignment.
 //! Where each child stands is [`stand`]: a statement, the value of a block
 //! and a child that stands `Own` begin a tree, whose nodes of effects are
 //! counted together (V-10): a node `effects::own` does not call `Pure`, a
@@ -23,7 +23,7 @@ use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::*;
 use crate::paths::{self, Path, disjoint};
-use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, Stand, shape, stand};
+use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, Stand, chain, read_as_place, shape, stand};
 use crate::writes::{Known, Seen, SeenMark};
 
 #[derive(Default)]
@@ -137,6 +137,14 @@ impl<'a> V<'a> {
             if acts && n.count == 0 {
                 self.effect(e.span)?;
             }
+        }
+        // V-31 (N6): C reads it as an lvalue; a value a panic shows is not evaluated by C.
+        if let Child::Expr(x, ..) = c
+            && self.normal.observed == 0
+            && read_as_place(of, c, &self.m.tys)
+            && !chain(x)
+        {
+            self.fail(Rule::V31, Some(x.span), "a child read as a place is no chain of a local or a constant".into())?;
         }
         let n = &mut self.normal;
         n.here = stand(of, c, dest, &self.m.tys);

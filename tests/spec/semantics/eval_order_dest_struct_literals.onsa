@@ -1,0 +1,299 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2"]
+
+// W8-03 U8t (a net before the normal form of the C back end changes): a struct literal written in another order than the one it is declared in, at a destination (a `let`, an
+// assignment to a checked place, the value of a function, a literal inside a literal). §3.5: "struct / 配列 / タプルのリテラルは書いた順に評価する", "代入は右辺を先に評価し、その後に
+// 代入先の場所（添字の式）を評価する", and the first panic in that order is reported. `Q { x, y, z }` is declared with `y: In`, a struct that `mk(v)` returns; it is written as `z`, `y`, `x`:
+// the index `xs[i]` of `z` is read first, then the argument `ys[i2]` of the call and the call (`100 / v` panics for v = 0), then `7 / w`. `W { p, k }` is written `k`, `p` and `p` is
+// written `z`, `y`, `x`. The marker of a panic is the line of the call in the body of the test and the column where the panicking expression starts (README of the cases, "PANIC"), so
+// the literals that panic are written in the body of the test on one line. The values are worked out by hand from §3.5, never from an output. The value of a function is not marked, its
+// order is shown by the digits that `tick` writes into a log (and by the cases in C of `host/eval_order_norm_c.onsa`, which show the line of the panic).
+
+pub struct In {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  x: U32,
+  y: In,
+  z: U32,
+}
+
+pub struct W {
+  p: Q,
+  k: U32,
+}
+
+fn mk(v: U32) -> In {
+  In { a: 100 / v, b: v }
+}
+
+fn digest(q: Q) -> U32 {
+  q.x * 1000000 + q.y.a * 10000 + q.y.b * 100 + q.z
+}
+
+fn tick(inout log: U32, d: U32) -> U32 {
+  let shifted = log * 10
+  log = shifted + d
+  d
+}
+
+// The log gets 1, 2, 3 in the order the elements are written: z 1, y = mk(2) = (50, 2), x 3.
+fn ret_tick(inout log: U32) -> Q {
+  Q { z: tick(inout log, 1), y: mk(tick(inout log, 2)), x: tick(inout log, 3) }
+}
+
+// An early `return` of the literal; the value after it is another literal, which is not evaluated.
+fn ret_explicit(inout log: U32, early: Bool) -> Q {
+  if early {
+    return Q { z: tick(inout log, 1), y: mk(tick(inout log, 2)), x: tick(inout log, 3) }
+  }
+  Q { z: tick(inout log, 4), y: mk(tick(inout log, 5)), x: tick(inout log, 6) }
+}
+
+fn ret_value(i: U32, i2: U32, w: U32) -> Q {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  Q { z: xs[i], y: mk(ys[i2]), x: 7 / w }
+}
+
+// (1, 0, 7): z = 6, y = mk(4) = (25, 4), x = 1: 1 * 1000000 + 25 * 10000 + 4 * 100 + 6.
+test "a let: the values of a literal written in another order" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let q = Q { z: xs[1], y: mk(ys[0]), x: 7 / 7 }
+  assert digest(q) == 1250406
+  let r = Q { z: xs[2], y: mk(ys[2]), x: 7 / 3 }
+  assert digest(r) == 2200507
+}
+
+test "a let: the first written element is the index of z" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let i: U32 = 7
+  let i2: U32 = 1
+  let w: U32 = 0
+  let q = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "a let: the first written element is the index of z" @18
+  assert digest(q) == 0
+}
+
+test "a let: the argument of the call is read before the call, after z" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let i: U32 = 1
+  let i2: U32 = 3
+  let w: U32 = 0
+  let q = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "a let: the argument of the call is read before the call, after z" @31
+  assert digest(q) == 0
+}
+
+test "a let: the call that panics inside is before the division of x" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let i: U32 = 1
+  let i2: U32 = 1
+  let w: U32 = 0
+  let q = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "a let: the call that panics inside is before the division of x" @28
+  assert digest(q) == 0
+}
+
+test "a let: x is the last" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let i: U32 = 1
+  let i2: U32 = 0
+  let w: U32 = 0
+  let q = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "a let: x is the last" @43
+  assert digest(q) == 0
+}
+
+test "a let: the elements write a log in the order they are written" {
+  var log: U32 = 0
+  let q = Q { z: tick(inout log, 1), y: mk(tick(inout log, 2)), x: tick(inout log, 3) }
+  assert log == 123
+  assert digest(q) == 3500201
+}
+
+test "an assignment to a checked place: the values" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  var j: U32 = 1
+  qs[j] = Q { z: xs[1], y: mk(ys[0]), x: 7 / 7 }
+  assert digest(qs[1]) == 1250406
+  assert digest(qs[0]) == 1020304
+  j = 0
+  qs[j] = Q { z: xs[2], y: mk(ys[2]), x: 7 / 3 }
+  assert digest(qs[0]) == 2200507
+  assert digest(qs[1]) == 1250406
+}
+
+test "an assignment to a checked place: the index of z is the first panic" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  let i: U32 = 7
+  let i2: U32 = 1
+  let w: U32 = 0
+  let j: U32 = 9
+  qs[j] = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "an assignment to a checked place: the index of z is the first panic" @18
+  assert digest(qs[0]) == 0
+}
+
+test "an assignment to a checked place: the argument of the call" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  let i: U32 = 1
+  let i2: U32 = 3
+  let w: U32 = 0
+  let j: U32 = 9
+  qs[j] = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "an assignment to a checked place: the argument of the call" @31
+  assert digest(qs[0]) == 0
+}
+
+test "an assignment to a checked place: the call that panics inside" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  let i: U32 = 1
+  let i2: U32 = 1
+  let w: U32 = 0
+  let j: U32 = 9
+  qs[j] = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "an assignment to a checked place: the call that panics inside" @28
+  assert digest(qs[0]) == 0
+}
+
+test "an assignment to a checked place: x" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  let i: U32 = 1
+  let i2: U32 = 0
+  let w: U32 = 0
+  let j: U32 = 9
+  qs[j] = Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } //~ PANIC "an assignment to a checked place: x" @43
+  assert digest(qs[0]) == 0
+}
+
+test "an assignment to a checked place: the place is read after the literal, so its index is the last" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  let j: U32 = 9
+  qs[j] = Q { z: xs[1], y: mk(ys[0]), x: 7 / 7 } //~ PANIC "an assignment to a checked place: the place is read after the literal, so its index is the last" @3
+  assert digest(qs[0]) == 0
+}
+
+test "an assignment to a checked place: the elements write a log in the order they are written" {
+  var log: U32 = 0
+  var qs: [Q; 2] = [Q { x: 1, y: In { a: 2, b: 3 }, z: 4 }, Q { x: 5, y: In { a: 6, b: 7 }, z: 8 }]
+  qs[tick(inout log, 9) % 2] = Q { z: tick(inout log, 1), y: mk(tick(inout log, 2)), x: tick(inout log, 3) }
+  assert log == 1239
+  assert digest(qs[1]) == 3500201
+  assert digest(qs[0]) == 1020304
+}
+
+test "the value of a function: the values" {
+  assert digest(ret_value(1, 0, 7)) == 1250406
+  assert digest(ret_value(2, 2, 3)) == 2200507
+}
+
+test "the value of a function: the elements write a log in the order they are written" {
+  var log: U32 = 0
+  let q = ret_tick(inout log)
+  assert log == 123
+  assert digest(q) == 3500201
+}
+
+test "a return: the elements write a log in the order they are written" {
+  var log: U32 = 0
+  let q = ret_explicit(inout log, true)
+  assert log == 123
+  assert digest(q) == 3500201
+  var later: U32 = 0
+  let r = ret_explicit(inout later, false)
+  assert later == 456
+  assert digest(r) == 6200504
+}
+
+test "the value of a function: a panic in the literal is a panic of the call" {
+  let q = ret_value(1, 1, 0) //~ PANIC "the value of a function: a panic in the literal is a panic of the call" @11
+  assert digest(q) == 0
+}
+
+test "a literal in a literal: the values" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let v = W { k: ks[0], p: Q { z: xs[1], y: mk(ys[0]), x: 7 / 7 } }
+  assert digest(v.p) == 1250406
+  assert v.k == 3
+}
+
+test "a literal in a literal: the outer element written first is the first panic" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let i: U32 = 7
+  let i2: U32 = 1
+  let w: U32 = 0
+  let j: U32 = 9
+  let v = W { k: ks[j], p: Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } } //~ PANIC "a literal in a literal: the outer element written first is the first panic" @18
+  assert v.k == 0
+}
+
+test "a literal in a literal: the index of z, then the argument, the call and x" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let i: U32 = 7
+  let i2: U32 = 1
+  let w: U32 = 0
+  let v = W { k: ks[1], p: Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } } //~ PANIC "a literal in a literal: the index of z, then the argument, the call and x" @35
+  assert v.k == 0
+}
+
+test "a literal in a literal: the argument of the call" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let i: U32 = 1
+  let i2: U32 = 3
+  let w: U32 = 0
+  let v = W { k: ks[1], p: Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } } //~ PANIC "a literal in a literal: the argument of the call" @48
+  assert v.k == 0
+}
+
+test "a literal in a literal: the call that panics inside" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let i: U32 = 1
+  let i2: U32 = 1
+  let w: U32 = 0
+  let v = W { k: ks[1], p: Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } } //~ PANIC "a literal in a literal: the call that panics inside" @45
+  assert v.k == 0
+}
+
+test "a literal in a literal: x" {
+  let xs: [U32; 3] = [5, 6, 7]
+  let ys: [U32; 3] = [4, 0, 5]
+  let ks: [U32; 2] = [3, 4]
+  let i: U32 = 1
+  let i2: U32 = 0
+  let w: U32 = 0
+  let v = W { k: ks[1], p: Q { z: xs[i], y: mk(ys[i2]), x: 7 / w } } //~ PANIC "a literal in a literal: x" @60
+  assert v.k == 0
+}
+
+test "a literal in a literal: the elements write a log in the order they are written" {
+  var log: U32 = 0
+  let v = W { k: tick(inout log, 1), p: Q { z: tick(inout log, 2), y: mk(tick(inout log, 3)), x: tick(inout log, 4) } }
+  assert log == 1234
+  assert v.k == 1
+  assert digest(v.p) == 4330302
+}

@@ -176,7 +176,11 @@ fn what_is_taken_is_named_or_copied_by_its_role() {
     );
     let src = "pub fn f(p: P) -> Bool {\n  var q = p\n  q == P { a: touch(inout q), b: q.b }\n}\n";
     let (normal, _) = both(src, "f");
-    has(&normal, "  let __t: t.P = q\n  let __t: U32 = t.touch(inout q)\n  __eq.t_P(__t, t.P { a: __t, b: q.1 })\n}");
+    // The literal read as a place goes to a `let` after the call it holds (N6).
+    has(
+        &normal,
+        "  let __t: t.P = q\n  let __t: U32 = t.touch(inout q)\n  let __t: t.P = t.P { a: __t, b: q.1 }\n  __eq.t_P(__t, __t)\n}",
+    );
 }
 
 /// A place taken before a child is copied when a later sibling of the child
@@ -650,8 +654,12 @@ fn a_planar_argument_of_a_place_with_an_index_is_named_once() {
         &normal,
         "  alias inout __r: [[[U8; 2]; 2]; 2] = ws[i]\n  alias inout __planar: [[U8; 2]; 2] = __r[j]\n  t.put12(inout [span(__planar[known 0:U32]), span(__planar[known 1:U32])])\n",
     );
-    has(&normal, "  alias __r: [[[U8; 2]; 2]; 2] = ws[j]\n  alias __planar: [[U8; 2]; 2] = __r[i]\n");
-    assert!(!normal.contains("let __t"), "{normal}");
+    // The borrowed literal is read as a place, so it goes to a `let` (N6), its spans as they were.
+    has(
+        &normal,
+        "  alias __r: [[[U8; 2]; 2]; 2] = ws[j]\n  alias __planar: [[U8; 2]; 2] = __r[i]\n  let __t: [Span[U8]; 2] = [span(__planar[known 0:U32]), span(__planar[known 1:U32])]\n  t.sum2(__t)\n",
+    );
+    assert_eq!(normal.matches("let __t").count(), 1, "{normal}");
 }
 
 /// S-1264's P1 and P4: the third condition of the value taken (it writes
@@ -1051,4 +1059,79 @@ fn a_literal_assigned_is_held_by_the_reads_its_parts_keep() {
     let src = "pub fn f(x: U32) -> U32 {\n  var q = P { a: x, b: x }\n  q = P { a: q.a +% bump(inout q.a), b: 0 }\n  q.a\n}\n";
     let (normal, _) = both(src, "f");
     has(&normal, "  let __t: U32 = t.bump(inout q.0)\n  q = t.P { a: (__t +% __t), b: 0:U32 }\n");
+}
+
+/// N6 (W8-03 U8a): a child C reads as an lvalue (`walk::read_as_place`)
+/// is a chain of a local or a constant, else it goes to a `let __t`
+/// before: a call at the base of a projection, a literal borrowed, a slice
+/// at the base of an index, a call at the scrutinee of a `switch` (the
+/// lowering names one `__match`: made by hand). A chain through a payload
+/// or of a constant, a literal of places given `inout` (§5.3) and the
+/// values a panic shows are as they are.
+#[test]
+fn a_child_read_as_a_place_is_a_chain() {
+    let named = [
+        ("pub fn f(k: U32) -> U32 {\n  mkp(k).a\n}\n", "  let __t: t.P = t.mkp(k)\n  __t.0\n"),
+        (
+            "pub fn f(x: U32) -> U32 {\n  first(P { a: x, b: 1 }, 2)\n}\n",
+            "  let __t: t.P = t.P { a: x, b: 1:U32 }\n  t.first(__t, 2:U32)\n",
+        ),
+        (
+            "pub fn f(xs: [U32; 4], a: U32) -> U32 {\n  xs.slice(a, 2)[1]\n}\n",
+            "  let __t: Span[U32] = slice(span(xs), a, 2:U32)\n  __t[1:U32]\n",
+        ),
+    ];
+    for (src, want) in named {
+        has(&both(src, "f").0, want);
+    }
+    let src = "pub fn f(x: U32) -> U32 {\n  match half(x) {\n    Some(_) => 1,\n    None => 0,\n  }\n}\n";
+    let mut m = core(&format!("{HEAD}{src}"));
+    let body = m.fns.iter_mut().find(|f| f.name == "t.f").and_then(|f| f.body.as_mut()).expect("t.f");
+    let StmtKind::Let(_, call) = body.stmts.remove(0).kind else { panic!("the `let __match`: {body:?}") };
+    let Some(ExprKind::Switch { scrutinee, .. }) = body.value.as_deref_mut().map(|v| &mut v.kind) else {
+        panic!("a switch: {body:?}")
+    };
+    **scrutinee = call;
+    normalize_f(&mut m);
+    has(&plain(&dump_item(&m, "t.f")), "  let __t: std.core.Option__U32 = t.half(x)\n  switch __t {\n");
+    let kept = [
+        (
+            "pub fn f(o: Option[P]) -> U32 {\n  match o {\n    Some(P { a: x, b: _ }) => x,\n    None => 0,\n  }\n}\n",
+            "      let x: U32 = payload(o, Some, 0).0\n",
+        ),
+        ("const K: P = P { a: 1, b: 2 }\npub fn f() -> U32 {\n  K.a\n}\n", "  const t.K.0\n"),
+        (
+            &format!("{VIEWS}pub fn f(inout a: [U8; 2], inout b: [U8; 2]) {{\n  put12(inout [a, b])\n}}\n"),
+            "  t.put12(inout [span(a), span(b)])\n",
+        ),
+        (
+            "pub fn f(x: U32, y: U32) {\n  assert (x, y).0 == [x, y][1]\n}\n",
+            "    panic(\"assert (x, y).0 == [x, y][1]\"; (x, y).0, [x, y][known 1:U32])\n",
+        ),
+    ];
+    for (src, want) in kept {
+        let normal = both(src, "f").0;
+        has(&normal, want);
+        // Of the panic, its condition is read in C: its bases go to a `let` each.
+        let lets = if src.contains("assert") { 2 } else { 0 };
+        assert_eq!(normal.matches("let __t").count(), lets, "{normal}");
+    }
+}
+
+/// Under the values a panic shows nothing is taken out nor before another
+/// (`Walk::observed`): they were evaluated once as the operands of the
+/// condition and are of a form V-23 lets be evaluated again, and C writes
+/// none of them, so a `let` there would be read by none (`-Wunused-variable`,
+/// §13.4). The condition is normalized as any other tree.
+#[test]
+fn nothing_is_taken_out_of_the_values_a_panic_shows() {
+    let src = "pub fn f(x: U32, y: U32, i: U32) -> U32 {\n  assert [x + 1, y][i - 1] == y + 1\n  x\n}\n";
+    let normal = both(src, "f").0;
+    let shown = "  if (!(__t == (y + 1:U32))) {\n    panic(\"assert [x + 1, y][i - 1] == y + 1\"; [(x + 1:U32), y][(i - 1:U32)], (y + 1:U32))\n  }\n";
+    has(
+        &normal,
+        &format!(
+            "  let __t: [U32; 2] = [(x + 1:U32), y]\n  let __t: U32 = (i - 1:U32)\n  let __t: U32 = __t[__t]\n{shown}"
+        ),
+    );
 }

@@ -16,7 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use onsa_core::prim::{MathFn, Prim};
-use onsa_core::walk::{Met, has_return, walk_block, walk_decls};
+use onsa_core::walk::{Met, Shape, has_return, shape, walk_block, walk_decls};
 use onsa_core::{
     BinOp, Block, Bounds, CTy, CmpOp, ConstId, Expr, ExprKind, FloatKind, FnDef, FnId, IntKind, Lit, LocalId, LogicOp,
     Mode, Module, Overflow, Place, Stmt, StmtKind, TyKind, TypeDefKind, TypeId, Types, UnOp,

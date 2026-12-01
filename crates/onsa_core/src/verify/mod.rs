@@ -26,7 +26,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V28 = 28, V29, V30,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V28 = 28, V29, V30, V31,
 }
 
 impl fmt::Display for Rule {
@@ -69,7 +69,7 @@ pub(crate) fn failure(m: &Module, e: VerifyError) -> (VerifyError, String) {
 }
 
 /// The forms of Core the verifier checks: as lowered, or in the normal form
-/// of the order too (V-09, V-10, V-30 and V-13 of the literal of an
+/// of the order too (V-09, V-10, V-30, V-31 and V-13 of the literal of an
 /// assignment, W8-03; of the functions, `normal.rs`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Form {

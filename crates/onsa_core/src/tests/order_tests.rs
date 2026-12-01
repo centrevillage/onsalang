@@ -1308,14 +1308,15 @@ fn the_index_takes_out_what_a_write_meets() {
 /// many reads of the index
 /// of a place after a value of many writes (b'), many parameters, many
 /// elements made apart before a block of many writes of its own local
-/// (C4b2: no scan of the writes for each child taken), and pairs of an
+/// (C4b2: no scan of the writes for each child taken), pairs of an
 /// element made apart and a block that writes after reads of a local (the
-/// M19 of the review of C4b: the children taken leave `Pending::live`).
+/// M19 of the review of C4b: the children taken leave `Pending::live`), and
+/// a literal borrowed by a call, which goes to a `let` once walked (N6).
 #[test]
 fn the_normalization_is_linear_in_a_wide_literal() {
     let list = |n: usize, f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join(", ");
     let block = |w: &str, v: &str| format!("{{\n    {w}\n    {v}\n  }}");
-    let forms: [(&str, &dyn Fn(usize) -> String); 7] = [
+    let forms: [(&str, &dyn Fn(usize) -> String); 8] = [
         ("onefield", &|n| {
             let items = list(n, &|i| match i {
                 0 => "p.a".into(),
@@ -1358,6 +1359,11 @@ fn the_normalization_is_linear_in_a_wide_literal() {
             let reads = list(n / 2, &|_| "v +% 0".into());
             let pairs = list(n / 4, &|_| format!("mkp(1).a, {}", block("v = 1", "c")));
             format!("pub fn f(c: U32) -> U32 {{\n  var v = c\n  let t = [{reads}, {pairs}]\n  t[0]\n}}\n")
+        }),
+        ("borrowed", &|n| {
+            let items = list(n, &|i| if i % 2 == 0 { "p.a".into() } else { block("p.b = 1", "b") });
+            let h = format!("fn h(a: [U32; {n}]) -> U32 {{\n  a[0]\n}}\n");
+            format!("{h}pub fn f(b: U32, p0: P) -> U32 {{\n  var p = p0\n  h([{items}])\n}}\n")
         }),
     ];
     for (name, form) in forms {

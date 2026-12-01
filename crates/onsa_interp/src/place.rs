@@ -137,7 +137,8 @@ impl<'m> Interp<'m> {
                     return out_of_range(
                         bounds,
                         span,
-                        format!("index {i} out of range for a span of length {}", s.len),
+                        // As a span read as a value says (`exec.rs::index_value`): N6 may name one.
+                        format!("index {i} out of range for a sequence of length {}", s.len),
                     );
                 }
                 let mut projs = s.projs.clone();

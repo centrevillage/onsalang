@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use onsa_core::{
-    Block, Bounds, ConstId, Expr, ExprKind, FnId, Lit, LocalId, MsgId, PanicOrigin, Place, Rule, Stmt, StmtKind,
-    TyKind, TypeId, Types, VerifyError,
+    BinOp, Block, Bounds, ConstId, Expr, ExprKind, FnId, Lit, LocalId, MsgId, Overflow, PanicOrigin, Place, Rule, Stmt,
+    StmtKind, TyKind, TypeId, Types, VerifyError,
 };
 use onsa_driver::{BuildError, CoreStage, LowerError, VerifyFailure};
 use onsa_tests::case::{Case, CaseKind, Setup};
@@ -545,8 +545,10 @@ fn a_stage_verifies_the_core_in_its_form() {
 /// A Core at the limit, of the form that takes the most stack a node
 /// (nested calls that take and return a struct by value, in the C backend;
 /// `CORE_DEPTH_LIMIT`), goes through every stage after lowering on the
-/// stack of a command: the verifier, the fold, the copies, the dump, the
-/// interpreter and the C backend.
+/// stack of a command: the verifier, the fold, the copies, the dump and the
+/// interpreter. The C backend reads the normal form of the order only
+/// (`Form::Normal`), where no call is in a tree of another: of it, a body
+/// of the same depth in that form, a sum that wraps `a +% (a +% …)`.
 #[test]
 fn a_core_at_the_limit_goes_through_every_stage() {
     const NESTED: &str = "pub struct S {\n  a: I32,\n  b: I32,\n}\n\nfn g(s: S) -> S {\n  S { a: s.b, b: s.a }\n}\n\npub fn f(s: S) -> S {\n  g(s)\n}\n\npub fn h(a: I32) -> I32 {\n  f(S { a: a, b: 4 }).a\n}\n";
@@ -581,16 +583,43 @@ fn a_core_at_the_limit_goes_through_every_stage() {
             matches!(&got, Ok(onsa_interp::Value::Struct(v)) if matches!(v[..], [onsa_interp::Value::I32(3), onsa_interp::Value::I32(4)])),
             "{got:?}"
         );
+        let mut n = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        assert_eq!(n.form, onsa_core::verify::Form::Normal);
+        let h = n.fns.iter_mut().find(|f| f.name == "t.h").expect("t.h");
+        let (i32t, at) = (Types::int(onsa_core::IntKind::I32), h.span);
+        let a = Expr::new(i32t, at, ExprKind::Local(h.params[0].local));
+        let sum = (0..onsa_core::CORE_DEPTH_LIMIT - 2).fold(a.clone(), |e, _| {
+            let (lhs, rhs) = (Box::new(a.clone()), Box::new(e));
+            Expr::new(i32t, at, ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs, rhs })
+        });
+        h.body = Some(Block { stmts: Vec::new(), value: Some(Box::new(sum)) });
+        n.moves = onsa_core::lower::moves::collect(&n);
+        onsa_driver::verify_core(&n, CoreStage::Lower).expect("a Core at the limit in the normal form");
         let opts = onsa_backend_c::EmitOptions {
             package: "t".into(),
             prefix: Some("t_".into()),
-            // `t.h`: a function that returns an aggregate is not exported (E0200).
             export_fns: vec!["t.h".into()],
             ..Default::default()
         };
-        let c = onsa_backend_c::emit(&m, &opts).unwrap_or_else(|e| panic!("{e:?}"));
-        assert!(c.source.matches("t__g(").count() >= onsa_core::CORE_DEPTH_LIMIT as usize - 2);
+        let c = onsa_backend_c::emit(&n, &opts).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(c.source.matches("onsa_wadd_i32(").count() >= onsa_core::CORE_DEPTH_LIMIT as usize - 2);
     })
+}
+
+/// The C backend reads the normal form of the order (V-09, V-10, V-24,
+/// V-30, V-31): a Core in another form is an internal error, not C made
+/// of what it does not hold.
+#[test]
+fn the_c_backend_takes_the_normal_form_only() {
+    let (_, mut m) = core();
+    let opts =
+        onsa_backend_c::EmitOptions { prefix: Some("t_".into()), export_fns: vec!["t.f".into()], ..Default::default() };
+    assert!(onsa_backend_c::emit(&m, &opts).is_ok());
+    m.form = onsa_core::verify::Form::Lowered;
+    let emit = std::panic::AssertUnwindSafe(|| onsa_backend_c::emit(&m, &opts));
+    let bug = std::panic::catch_unwind(emit).expect_err("an internal error");
+    let bug = bug.downcast::<onsa_diag::internal::InternalBug>().expect("an internal error");
+    assert!(bug.message.contains("not in the normal form"), "{}", bug.message);
 }
 
 /// W8-03 U6a: an alias not written through (`LocalKind::Alias { write:

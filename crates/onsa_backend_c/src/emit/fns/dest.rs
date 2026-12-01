@@ -74,7 +74,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             ExprKind::Switch { scrutinee, arms, default } => {
-                let s = self.place_like(scrutinee)?;
+                let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), Some(d))
             }
             ExprKind::Block(b) => self.block_into(b, Some(d)),

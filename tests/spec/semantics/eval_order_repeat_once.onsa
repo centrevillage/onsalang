@@ -1,0 +1,140 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§2.4", "§12.2"]
+
+// W8-03 U8t (a net before the normal form of the C back end changes): the element of `[e; n]` is evaluated once, whatever `n` is (§2.4, the literal of an array: "`e` を 1 回
+// 評価して N 個に複製する"; for a length of 0: "置いた値はどの要素にもならず、その場で破棄される", so `e` is still evaluated, once). `nx` writes its argument and returns the new value, `mkp`
+// writes it and returns a struct made of it: if the element were evaluated for every copy, `k` would count the copies. The lengths 3, 12 (more than a back end may unroll) and 0 are used, with a
+// scalar and with a struct, in a literal in a literal, with a constant length, in a loop (the element is evaluated again for every evaluation of the literal, once each), and with a panic in
+// the element (once: the first panic in the order of §3.5). The values are worked out by hand, never from an output.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+const N: U32 = 12
+
+fn nx(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn mkp(inout k: U32) -> P {
+  k = k + 1
+  P { a: k, b: k * 2 }
+}
+
+fn total(xs: [U32; 12]) -> U32 {
+  var s: U32 = 0
+  for x in xs {
+    s = s + x
+  }
+  s
+}
+
+test "a scalar element is evaluated once for three copies" {
+  var k: U32 = 0
+  let xs = [nx(inout k); 3]
+  assert k == 1
+  assert xs[0] == 1
+  assert xs[1] == 1
+  assert xs[2] == 1
+}
+
+test "a scalar element is evaluated once for twelve copies" {
+  var k: U32 = 0
+  let xs = [nx(inout k); 12]
+  assert k == 1
+  assert xs[0] == 1
+  assert xs[11] == 1
+  assert total(xs) == 12
+}
+
+test "a struct element is evaluated once for twelve copies" {
+  var k: U32 = 0
+  let ps = [mkp(inout k); 12]
+  assert k == 1
+  assert ps[0].a == 1 && ps[0].b == 2
+  assert ps[7].a == 1 && ps[7].b == 2
+  assert ps[11].a == 1 && ps[11].b == 2
+  var sa: U32 = 0
+  var sb: U32 = 0
+  for p in ps {
+    sa = sa + p.a
+    sb = sb + p.b
+  }
+  assert sa == 12
+  assert sb == 24
+}
+
+test "an element that is a literal is evaluated once, then copied again" {
+  var k: U32 = 0
+  let xs = [[nx(inout k); 3]; 4]
+  assert k == 1
+  assert xs[0][0] == 1
+  assert xs[3][2] == 1
+}
+
+test "the element of a literal of length 0 is evaluated once" {
+  var k: U32 = 0
+  let xs: [U32; 0] = [nx(inout k); 0]
+  assert xs.len() == 0
+  assert k == 1
+  let ps: [P; 0] = [mkp(inout k); 0]
+  assert ps.len() == 0
+  assert k == 2
+}
+
+test "a constant length" {
+  var k: U32 = 0
+  let xs = [nx(inout k); N]
+  assert k == 1
+  assert total(xs) == 12
+}
+
+test "the literal is evaluated again in every round of a loop, once each" {
+  var k: U32 = 0
+  var s: U32 = 0
+  for _ in 0 ..< 3 {
+    let a = [nx(inout k); 12]
+    s = s + a[11]
+  }
+  assert k == 3
+  assert s == 6
+}
+
+test "the element is evaluated in the place the literal has among its siblings" {
+  var k: U32 = 0
+  let t = (nx(inout k), [nx(inout k); 12], nx(inout k))
+  assert t.0 == 1
+  assert t.1[0] == 2
+  assert t.1[11] == 2
+  assert t.2 == 3
+  assert k == 3
+}
+
+test "the element panics once: before the sibling written after it" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let z: U32 = 0
+  let j: U32 = 9
+  let t = ([100 / z; 12], ys[j]) //~ PANIC "the element panics once: before the sibling written after it" @13
+  assert t.1 == 0
+}
+
+test "the element panics once: after the sibling written before it" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let z: U32 = 0
+  let j: U32 = 9
+  let t = (ys[j], [100 / z; 12]) //~ PANIC "the element panics once: after the sibling written before it" @12
+  assert t.0 == 0
+}
+
+test "the element panics once: after the sibling written before it, which does not panic" {
+  let ys: [U32; 3] = [4, 5, 6]
+  let z: U32 = 0
+  let j: U32 = 1
+  let t = (ys[j], [100 / z; 12]) //~ PANIC "the element panics once: after the sibling written before it, which does not panic" @20
+  assert t.0 == 0
+}

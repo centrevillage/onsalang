@@ -29,7 +29,7 @@ use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, Place, Stmt, StmtKind};
 use crate::paths::Path;
-use crate::walk::{Of, Role, stand, stmt_children, stmt_children_mut};
+use crate::walk::{Of, Role, stmt_children, stmt_children_mut};
 use crate::writes::{Known, Seen};
 use cond::Flags;
 pub(crate) use node::{Head, Mark, Rest};
@@ -89,6 +89,12 @@ pub(crate) struct Walk<'a> {
     /// In the head of a `while`, out of the bodies of the loops in it: the
     /// flags made of the jumps there (`cond.rs`).
     flags: Option<Flags>,
+    /// The values a panic shows around the node walked (`Eval::Observed`):
+    /// under one, no child is taken out nor taken before another (N6 and
+    /// R1 too). It is of a form V-23 lets be evaluated again, evaluated
+    /// once already as an operand of the condition, and no backend but the
+    /// interpreter evaluates it; a name made there would be read by none.
+    observed: u32,
 }
 
 /// Why the normalization gives no body of a function: a Core it cannot
@@ -152,6 +158,7 @@ impl<'a> Walk<'a> {
             out,
             dead: false,
             flags: None,
+            observed: 0,
         }
     }
 
@@ -161,7 +168,7 @@ impl<'a> Walk<'a> {
         self.stmts(std::mem::take(&mut b.stmts))?;
         if let Some(v) = b.value.as_deref_mut().filter(|_| !self.dead) {
             let m = self.mark();
-            let rest = self.expr(v, role, dest, false, false)?.0;
+            let rest = self.expr(v, (role, false), dest, false, false)?.0;
             self.done(&rest, m);
         }
         b.stmts = std::mem::replace(&mut self.out, outer);
@@ -214,7 +221,7 @@ impl<'a> Walk<'a> {
         };
         let assign = matches!(&s.kind, StmtKind::Assign(p, _) if p.indexed());
         let (mut stands, head) = (Vec::new(), Head { write, assign, ..Head::at(s.span) });
-        stmt_children(&s, &mut |c| stands.push(stand(Of::Stmt(&s), &c, false, &self.m.tys)));
+        stmt_children(&s, &mut |c| stands.push(node::standing(Of::Stmt(&s), &c, false, &self.m.tys)));
         let (mut kids, mut pending) = (Vec::new(), Pending::default());
         stmt_children_mut(&mut s, &mut |c| kids.push(c));
         let node::Kids { rest, literal, opened } = self.kids(kids, &stands, head, &mut pending)?;

@@ -1,0 +1,335 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§9.2"]
+
+// W8-03 U8t (a net before the normal form of the C back end changes): the condition of a `while` and the right operand of `&&` and `||` hold a call, a checked index, or
+// a literal that an `==` of a derived enum borrows (`m == Mode.C(1)`, `m != Mode.C(xs[k])`). §3.5: the operands are evaluated from the left, the right operand of `&&`
+// and `||` only when the left one does not decide the result, a `while` evaluates its condition before every round (§7), and the first panic in that order is reported
+// (the marker of a panic is the line of the call in the body of the test and the column where the panicking expression starts, README of the cases, "PANIC"). The values
+// are worked out by hand from §3.5, never from an output. Where a panic is expected the loop is in the body of the test, so that the marker tells the head of the loop from the body.
+
+pub enum Mode: PartialEq {
+  A,
+  B,
+  C(U32),
+}
+
+// True while the entry of the table is above `lim`: 5, 4, 3, 2 for k = 0, 1, 2, 3, and a panic (index out of range) for k >= 4.
+fn small(k: U32, lim: U32) -> Bool {
+  let t: [U32; 4] = [5, 4, 3, 2]
+  t[k] > lim
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// k = 0, 1, 2 with lim 2: 5, 4, 3 are above 2, so 3 rounds. lim 3: 2 rounds. lim 4: 1 round. lim 5: none.
+fn count_small(lim: U32) -> U32 {
+  var k: U32 = 0
+  while small(k, lim) {
+    k = k + 1
+  }
+  k
+}
+
+fn gate(a: Bool, k: U32, lim: U32) -> Bool {
+  a && small(k, lim)
+}
+
+fn either(a: Bool, k: U32) -> Bool {
+  a || small(k, 0)
+}
+
+// `small(4, 0)` panics, but the left operand `k < v` stops the loop at k = 4 when v is 4.
+fn count_and(v: U32, lim: U32) -> U32 {
+  var k: U32 = 0
+  while k < v && small(k, lim) {
+    k = k + 1
+  }
+  k
+}
+
+// The sum of the entries below `v` (1, 2, 4, 8, 16), the index `i` is read again in every round.
+fn sum_below(v: U32) -> U32 {
+  let xs: [U32; 5] = [1, 2, 4, 8, 16]
+  var i: U32 = 0
+  var s: U32 = 0
+  while xs[i] < v {
+    s = s + xs[i]
+    i = i + 1
+  }
+  s * 100 + i
+}
+
+fn and_a(a: Bool, m: Mode) -> Bool {
+  a && m == Mode.A
+}
+
+fn or_c(a: Bool, m: Mode) -> Bool {
+  a || m == Mode.C(1)
+}
+
+fn and_idx(a: Bool, m: Mode, i: U32) -> Bool {
+  let xs: [U32; 3] = [7, 8, 9]
+  a && m == Mode.C(xs[i])
+}
+
+fn or_idx(a: Bool, m: Mode, i: U32) -> Bool {
+  let xs: [U32; 3] = [7, 8, 9]
+  a || m != Mode.C(xs[i])
+}
+
+fn and_bump(a: Bool, m: Mode, inout k: U32) -> Bool {
+  a && m == Mode.C(bump(inout k))
+}
+
+// The condition holds a literal that a derived `!=` borrows, the body continues in the even rounds and indexes `xs` in the odd ones.
+// (3, 9): rounds k = 1 (s 10), 2 (continue), 3 (s 40), then 3 < 3 is false: 403. (9, 2): k = 1 (s 10), k = 2 sets m and continues, then `m != Mode.C(1)` is false: 102.
+// (9, 4): s 10 at k = 1, s 40 at k = 3, m set at k = 4: 404. (0, 0): no round.
+fn head_lit(v: U32, stop: U32) -> U32 {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  var m = Mode.A
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < v && m != Mode.C(1) {
+    k = k + 1
+    if k == stop {
+      m = Mode.C(1)
+    }
+    if k % 2 == 0 {
+      continue
+    }
+    s = s + xs[k - 1]
+  }
+  s * 10 + k
+}
+
+// The payload of the literal is an index: `m != Mode.C(xs[k])` is evaluated only while `k < v`.
+// (4, 0): m is A, so 4 rounds, s counts the odd k: 2, k 4: 24. (6, 30): m is C(30), it is C(xs[2]) at k = 2: s 1, k 2: 12.
+fn head_idx(v: U32, c: U32) -> U32 {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  var m = Mode.A
+  if c > 0 {
+    m = Mode.C(c)
+  }
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < v && m != Mode.C(xs[k]) {
+    k = k + 1
+    if k % 2 == 0 {
+      continue
+    }
+    s = s + 1
+  }
+  s * 10 + k
+}
+
+// `||` in the head: the loop goes on while k < 3, and then until m is B. stop 5: k = 5 sets m, s = 2 + 4: 65. stop 2: m is B from k = 2, the loop ends at k = 3 (s 2): 23.
+// stop 4: s = 2 + 4, k 4: 64.
+fn head_or(stop: U32) -> U32 {
+  var m = Mode.A
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < 3 || m != Mode.B {
+    k = k + 1
+    if k == stop {
+      m = Mode.B
+    }
+    if k % 2 == 1 {
+      continue
+    }
+    s = s + k
+  }
+  s * 10 + k
+}
+
+// While k < 6 the right operand `xs[k]` (4 entries) is not evaluated: it is for k = 6 only. With stop 5 the loop breaks before.
+fn head_or_skips(stop: U32) -> U32 {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  let m = Mode.A
+  var k: U32 = 0
+  while k < 6 || m == Mode.C(xs[k]) {
+    if k == stop {
+      break
+    }
+    k = k + 1
+  }
+  k
+}
+
+test "a pure call in the condition of a while ends the loop" {
+  assert count_small(2) == 3
+  assert count_small(3) == 2
+  assert count_small(4) == 1
+  assert count_small(5) == 0
+}
+
+test "a pure call as the right operand of && is not called when the left one is false" {
+  assert !gate(false, 9, 0)
+  assert gate(true, 0, 4)
+  assert !gate(true, 1, 4)
+  assert either(true, 9)
+  assert either(false, 3)
+}
+
+test "a call as the right operand of && panics when the left one is true" {
+  let r = gate(true, 9, 0) //~ PANIC "a call as the right operand of && panics when the left one is true" @11
+  assert r
+}
+
+test "a call as the right operand of || panics when the left one is false" {
+  let r = either(false, 9) //~ PANIC "a call as the right operand of || panics when the left one is false" @11
+  assert r
+}
+
+test "the left operand of a && in the head stops the loop before the call would panic" {
+  assert count_and(4, 0) == 4
+  assert count_and(9, 2) == 3
+  assert count_and(0, 0) == 0
+}
+
+test "the call after the && in the head panics in the round the left operand allows" {
+  let n = count_and(5, 0) //~ PANIC "the call after the && in the head panics in the round the left operand allows" @11
+  assert n == 5
+}
+
+test "the index of the condition is read again in every round" {
+  assert sum_below(9) == 1504
+  assert sum_below(3) == 302
+  assert sum_below(1) == 0
+}
+
+test "the index of the condition leaves the range in a round" {
+  let xs: [U32; 5] = [1, 2, 4, 8, 16]
+  var i: U32 = 0
+  var s: U32 = 0
+  while xs[i] < 100 { //~ PANIC "the index of the condition leaves the range in a round" @9
+    s = s + xs[i]
+    i = i + 1
+  }
+  assert false
+}
+
+test "the call of the condition panics in a round before the body would" {
+  let ys: [U32; 4] = [1, 1, 1, 1]
+  var k: U32 = 0
+  var n: U32 = 0
+  while small(k, 0) { //~ PANIC "the call of the condition panics in a round before the body would" @9
+    n = n + ys[k]
+    k = k + 1
+  }
+  assert false
+}
+
+test "the body panics in a round before the call of the condition would" {
+  let ys: [U32; 2] = [1, 1]
+  var k: U32 = 0
+  var n: U32 = 0
+  while small(k, 0) {
+    n = n + ys[k] //~ PANIC "the body panics in a round before the call of the condition would" @13
+    k = k + 1
+  }
+  assert false
+}
+
+test "a derived == against a literal as the right operand of && and ||" {
+  assert and_a(true, Mode.A)
+  assert !and_a(true, Mode.B)
+  assert !and_a(true, Mode.C(1))
+  assert !and_a(false, Mode.A)
+  assert or_c(true, Mode.B)
+  assert or_c(false, Mode.C(1))
+  assert !or_c(false, Mode.C(2))
+  assert !or_c(false, Mode.A)
+}
+
+test "the literal after && is evaluated only when the left operand is true" {
+  assert !and_idx(false, Mode.A, 9)
+  assert and_idx(true, Mode.C(8), 1)
+  assert !and_idx(true, Mode.C(8), 0)
+  assert !and_idx(true, Mode.B, 2)
+}
+
+test "the literal after || is evaluated only when the left operand is false" {
+  assert or_idx(true, Mode.A, 9)
+  assert !or_idx(false, Mode.C(9), 2)
+  assert or_idx(false, Mode.C(9), 0)
+  assert or_idx(false, Mode.A, 1)
+}
+
+test "the literal after && panics in its payload when the left operand is true" {
+  let r = and_idx(true, Mode.A, 5) //~ PANIC "the literal after && panics in its payload when the left operand is true" @11
+  assert !r
+}
+
+test "the literal after || panics in its payload when the left operand is false" {
+  let r = or_idx(false, Mode.A, 5) //~ PANIC "the literal after || panics in its payload when the left operand is false" @11
+  assert r
+}
+
+test "the payload of the literal after && is written only when the left operand is true" {
+  var k: U32 = 5
+  assert !and_bump(false, Mode.C(6), inout k)
+  assert k == 5
+  assert and_bump(true, Mode.C(6), inout k)
+  assert k == 6
+  assert !and_bump(true, Mode.C(6), inout k)
+  assert k == 7
+}
+
+test "a literal borrowed by != in the head, the body continues" {
+  assert head_lit(3, 9) == 403
+  assert head_lit(9, 2) == 102
+  assert head_lit(9, 4) == 404
+  assert head_lit(0, 0) == 0
+}
+
+test "the body indexes in a round after continues, with a literal in the head" {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  let m = Mode.A
+  var k: U32 = 0
+  var s: U32 = 0
+  while k < 9 && m != Mode.C(1) {
+    k = k + 1
+    if k % 2 == 0 {
+      continue
+    }
+    s = s + xs[k - 1] //~ PANIC "the body indexes in a round after continues, with a literal in the head" @13
+  }
+  assert false
+}
+
+test "the payload of the literal in the head is read only while the left operand is true" {
+  assert head_idx(4, 0) == 24
+  assert head_idx(6, 30) == 12
+  assert head_idx(0, 0) == 0
+}
+
+test "the payload of the literal in the head is an index that leaves the range" {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  let m = Mode.A
+  var k: U32 = 0
+  while k < 5 && m != Mode.C(xs[k]) { //~ PANIC "the payload of the literal in the head is an index that leaves the range" @30
+    k = k + 1
+  }
+  assert false
+}
+
+test "a literal borrowed by != in the head of a || loop" {
+  assert head_or(5) == 65
+  assert head_or(2) == 23
+  assert head_or(4) == 64
+}
+
+test "the right operand of || in the head is skipped while the left one is true" {
+  assert head_or_skips(5) == 5
+  assert head_or_skips(0) == 0
+}
+
+test "the right operand of || in the head is evaluated when the left one is false" {
+  let k = head_or_skips(9) //~ PANIC "the right operand of || in the head is evaluated when the left one is false" @11
+  assert k == 9
+}
