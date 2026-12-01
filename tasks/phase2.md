@@ -2,6 +2,8 @@
 
 第 2 期の作業を作るときに、各作業の `持ち越し` へ移す。
 
+- **W8-04 の設計から（2026-12-01、208 回目、親）:** (1) 生成する破棄の関数 `__drop.<T>(move x: T)` は Core では値で受けるが、C の後端で破棄の要る値を出すとき（Shared・`impl Drop`）は場所のポインタで渡す（値で渡すと破棄のたびに集成体の写し、S-1264 の P4。段 B の低 1）。(2) `let t = TABLE`（Copy の定数の束縛）の写しは第 1 期は残る（後退ではない）。消すときに `Place::Const` と、読みを定数の鎖に置き換える形を比べ直す（`target/notes/208/w804/decided.md` の割れた点 2、S-780）。
+
 - **第 2 期（fmt の書き換えの残り。29 回目、W3-12 の範囲を縮めた）:** `-> ()`・空の `uses {}` の除去（S-540。無名関数では外さない、S-546）と、冗長な括弧の除去（S-339 の基準、S-115・S-336・S-45 の fmt、S-536 の括弧、S-537 の fmt の部分）を入れる。
   範囲にコメントがあれば書き換えない（S-536 (1)、S-538 (s2)）。書き換えはどのプログラムでも各段の判定を変えない（仕様 §18.2。gate の性質 `meaning` が確かめる）。
   - 注意（2026-11-02、W4 の終わりの `tests/review-phase1/` の確かめ）: `crates/onsa_cli/tests/cli/fmt_rewrites.rs` の ignore 中の `r78_the_extra_information_of_r78_onsa_is_taken_off_as_its_comments_say` の期待は、`set_one` の値の無い末尾の `return` も外すが、仕様 `spec/tools.md` §3.3 と §6.1 は fmt がそれを外さないと決めている（`tests/spec/fmt/rewrite_valueless_return_kept.onsa`）。
