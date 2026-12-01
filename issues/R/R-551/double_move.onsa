@@ -1,0 +1,9 @@
+pub flow h(x: F32 at sample) -> F32 at sample { prev~(x) }
+pub rt fn mks() -> Option[h.State] { None }
+pub rt fn eat1(move s: h.State) -> F32 { 1.0 }
+pub flow g(x: F32 at sample) -> F32 at sample {
+  match mks() {
+    Some(st) => x * eat1(st) * eat1(st),
+    None => 0.0,
+  }
+}
