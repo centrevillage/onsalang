@@ -15,9 +15,14 @@
 //! would be used lost in its next turn. The walk does not tell the code no
 //! path reaches (after a `Return` or a `Break`) from the rest.
 //! A write looks at the aliases of its root alone (`Aliased::roots`), as
-//! others are of places apart: O(nodes × the aliases of a root × the places
-//! remembered); of a function with no alias, the state is empty and no path
-//! is made.
+//! others are of places apart, and of those the live ones: an alias leaves
+//! `roots` at its last use (counted by `alias::Table::uses`), or, of one in
+//! a loop its `Alias` is not in, when the walk leaves the outermost such
+//! loop, as a write later in it is a write before the use of its next turn.
+//! Forgotten, it is used nowhere after, so no error is lost. The arms undo
+//! `lost` alone: an alias forgotten in one has no use in the next. So
+//! O(nodes × the live aliases of a root × the places remembered); of a
+//! function with no alias, the state is empty and no path is made.
 
 use std::collections::HashMap;
 
@@ -33,6 +38,8 @@ pub(super) struct Aliased {
     slot: Vec<Option<usize>>,
     locals: Vec<LocalId>,
     named: Vec<Named>,
+    /// By alias: its uses not walked yet.
+    left: Vec<u32>,
     /// By root of the path of their places, the aliases named, in order.
     roots: HashMap<LocalId, Vec<usize>>,
     /// By alias: the places that may overlap its place written not through
@@ -47,6 +54,8 @@ pub(super) struct Aliased {
     /// The loops around the node, by number, and how many were opened.
     loops: Vec<u32>,
     opened: u32,
+    /// By loop of `loops`: the aliases used last in it, forgotten when it is left.
+    last: Vec<Vec<usize>>,
     /// The places the `inout` arguments of the calls being walked write,
     /// each with the root it is written through.
     pending: Vec<(LocalId, Path)>,
@@ -68,8 +77,9 @@ struct Named {
 pub(super) type Arms = Option<(usize, Vec<(usize, Path)>)>;
 
 impl Aliased {
-    /// The state of `f`: empty when it has no local of `LocalKind::Alias`.
-    pub(super) fn of(f: &FnDef) -> Aliased {
+    /// The state of `f`, of its uses in `t`: empty when it has no local of
+    /// `LocalKind::Alias`.
+    pub(super) fn of(f: &FnDef, t: &crate::alias::Table) -> Aliased {
         let mut a = Aliased::default();
         if f.locals.iter().any(|l| l.kind != LocalKind::Value) {
             for (i, l) in f.locals.iter().enumerate() {
@@ -81,6 +91,7 @@ impl Aliased {
             }
             let n = a.locals.len();
             (a.named, a.lost) = (vec![Named::default(); n], vec![Vec::new(); n]);
+            a.left = a.locals.iter().map(|&l| t.uses(l)).collect();
         }
         a
     }
@@ -134,10 +145,24 @@ impl Aliased {
     pub(super) fn enter(&mut self) {
         self.opened += 1;
         self.loops.push(self.opened);
+        self.last.push(Vec::new());
     }
 
     pub(super) fn leave(&mut self) {
         self.loops.pop();
+        for k in self.last.pop().unwrap_or_default() {
+            self.forget(k);
+        }
+    }
+
+    /// Alias `k` out of `roots`: no write looks at it again.
+    fn forget(&mut self, k: usize) {
+        let Some(root) = self.named[k].path.as_ref().map(|p| p.root) else { return };
+        if let Some(ks) = self.roots.get_mut(&root)
+            && let Ok(i) = ks.binary_search(&k)
+        {
+            ks.remove(i);
+        }
     }
 
     /// Whether a write through the root `through` is through alias `k`: the
@@ -163,8 +188,11 @@ impl V<'_> {
         let Some(k) = a.slot(l) else { return };
         let path = Path::of_place(&self.aliases, p);
         // Named once: a second `Alias` is rejected first (`V::stmt`), a loop walked once.
-        let ks = a.roots.entry(path.root).or_default();
-        ks.insert(ks.partition_point(|&j| j < k), k);
+        // One with no use is no alias any write looks at.
+        if a.left[k] > 0 {
+            let ks = a.roots.entry(path.root).or_default();
+            ks.insert(ks.partition_point(|&j| j < k), k);
+        }
         // Of none remembered yet: only one named is.
         a.named[k] = Named { path: Some(path), via: a.slot(p.root()), depth: a.loops.len(), used_in: None };
     }
@@ -180,7 +208,8 @@ impl V<'_> {
 
     /// A use of `l`, at the place of its chain or else its whole place: of
     /// an alias, at no place remembered; in a loop its `Alias` is not in,
-    /// that loop is the one it was used in last.
+    /// that loop is the one it was used in last. Its last use forgets it,
+    /// there or when that loop is left.
     pub(super) fn alias_used(&mut self, l: LocalId) -> R<()> {
         let chain = self.aliased.chain.take();
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
@@ -190,8 +219,16 @@ impl V<'_> {
             return Err(self.err(Rule::V21, msg));
         }
         let a = &mut self.aliased;
-        if let Some(&n) = a.loops.get(a.named[k].depth) {
+        let depth = a.named[k].depth;
+        if let Some(&n) = a.loops.get(depth) {
             a.named[k].used_in = Some(n);
+        }
+        a.left[k] -= 1;
+        if a.left[k] == 0 {
+            match a.last.get_mut(depth) {
+                Some(last) => last.push(k),
+                None => a.forget(k),
+            }
         }
         Ok(())
     }

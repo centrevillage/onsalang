@@ -600,6 +600,58 @@ fn a_write_through_a_nested_alias_is_through_the_alias_at_its_root() {
     rejected(&m, Rule::V21, &format!("the alias 2 {LOST}"));
 }
 
+/// W8-03 U7b3: a write looks at an alias until its last use (of the
+/// count of `alias::Table::uses`), or, of a last use in a loop its `Alias`
+/// is not in, until the walk leaves that loop, as a write later in the
+/// loop is before the use of its next turn. The uses are counted over the
+/// arms (a use in an arm is not the last of one used in the next arm or
+/// past them), and the place of an `Alias` is a use of the alias at its root.
+#[test]
+fn an_alias_is_forgotten_after_its_last_use_alone() {
+    let q0 = || alias(Q, at_index(Place::Local(XS), 0));
+    let (lost, looped) =
+        (format!("the alias 3 {LOST}"), "the alias 3 used in a loop that then writes a place it names not through it");
+    let arms = |a: Vec<Stmt>, b: Vec<Stmt>| st(sp(), StmtKind::If(yes(), block(a), block(b)));
+    let lp = |body: Vec<Stmt>| st(sp(), StmtKind::While(yes(), block(body)));
+    let write = || st(at(), StmtKind::Assign(xs(1, 1), n(2)));
+    // `xs[1][1]`, an expression.
+    let xs11 = |m: &mut Module| {
+        let (r, ix) = (row(m), |base, k| ExprKind::Index {
+            base: Box::new(base),
+            index: Box::new(n(k)),
+            bounds: Bounds::Checked,
+        });
+        let xs = Expr::new(m.tys.intern(TyKind::Array(r, 2)), sp(), ExprKind::Local(XS));
+        Expr::new(Types::U32, sp(), ix(Expr::new(r, sp(), ix(xs, 1)), 1))
+    };
+    // The last use in the loop, in an arm, then a write in it, by an assignment or an `inout` argument.
+    let m = module(Mode::Inout, |m| vec![q0(), lp(vec![arms(vec![read(m, Q, 0)], vec![]), write()])]);
+    rejected(&m, Rule::V21, looped);
+    let m = module(Mode::Inout, |m| vec![q0(), lp(vec![read(m, Q, 0), pass(xs11(m))])]);
+    rejected(&m, Rule::V21, looped);
+    let m = module(Mode::Inout, |m| vec![q0(), lp(vec![lp(vec![read(m, Q, 0)]), arms(vec![], vec![write()])])]);
+    rejected(&m, Rule::V21, looped);
+    // A use in an arm, a write and a use in the next arm; uses in both arms, a write and a use past them.
+    let m = module(Mode::Inout, |m| vec![q0(), arms(vec![read(m, Q, 0)], vec![set(xs(0, 0), 1), read(m, Q, 1)])]);
+    rejected(&m, Rule::V21, &lost);
+    let m = module(Mode::Inout, |m| {
+        vec![q0(), arms(vec![read(m, Q, 0)], vec![read(m, Q, 1)]), set(xs(1, 0), 1), read(m, Q, 0)]
+    });
+    rejected(&m, Rule::V21, &lost);
+    // `alias s = r[1]`: `s` used, its root written, `s` used again; `r` used by the `Alias`, then lost.
+    let nested = || vec![alias(R, at_index(Place::Local(XS), 0)), alias(S, at_index(Place::Local(R), 1))];
+    let m = module(Mode::Inout, |_| [nested(), vec![read_one(S), set(xs(0, 1), 3), read_one(S)]].concat());
+    rejected(&m, Rule::V21, &format!("the alias 4 {LOST}"));
+    let m = module(Mode::Inout, |m| [nested(), vec![set(xs(1, 1), 3), read(m, R, 0)]].concat());
+    rejected(&m, Rule::V21, &format!("the alias 2 {LOST}"));
+    // Accepted: a write after the last use; of an alias defined in the body of a loop and used
+    // last in an inner one, a write after the inner loop (its next turn names the place again).
+    verify(&module(Mode::Inout, |m| vec![q0(), read(m, Q, 0), read(m, Q, 1), set(xs(0, 0), 1)]))
+        .expect("written after the last use");
+    let m = module(Mode::Inout, |m| vec![lp(vec![q0(), lp(vec![read(m, Q, 0)]), write()])]);
+    verify(&m).expect("defined in the body, used last in an inner loop");
+}
+
 /// The views of the table (`alias::with_views`, the hole 2 of the review of
 /// U7a2): an `inout` argument that is a `Let` of a view (the normal form
 /// takes `inout g.slice(0, n)` to one) writes the places it views, so V-21

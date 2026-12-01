@@ -30,7 +30,10 @@ side of a destructuring `let` (a tuple or a struct, a later write of the place d
 first index that is out of range (`nine()`, a local that is 9) and a panic after it (`boom`, `7 / zero()`, `7 / z` with a local `z` that is 0, an out-of-range read): the range of the first index is checked before the second is evaluated (S-1274). The oracle reads the place once
 (`Run.cell` for the `each`, `dlet`, `tryp` and `mtch` statements). The body of a `for` that writes the variable of the index is not kept out any more (it was a gap of the spec, R-435); the guard of a `match` that writes the place (E0715) still is. `tools/evalorder_prelude_once.onsa` has `new_tt`
 and `new_rs`; the form of a case is `case["tag"]` (`h2/loc`, `agg1/cell`), the signature of `pick --failed`.
-`sweep --failed FILE` writes the cases that failed (position, seed, number, interpreter or C) and the problems that name no case (`failures`); `pick --failed FILE` takes them by form, the smallest of each in turn (`select`), and prints the items of `PICKED` (X-31 F10).
+The position `forend` (W8-03 U7b3t) is the end of a `for` that is a plain local variable (a `let`, a `var`, a borrowed or an `inout` parameter of a function of the case, the state `k`, the variable of an outer `for`; ends `0 ..< e`, `m ..< e`, `e ..< m`, `e ..< e`,
+`e ..< next(inout e) % 3 + 1`, `next(inout e) % 3 ..< e`, `..=` too) that the body writes (an assignment, `bump(inout e)`, `next(inout e)`, in the body, an `if`, an inner `for` or `while`, before and after the loop). The oracle takes both ends once, `lo` then `hi`, before the first
+iteration (§3.5); `Run(again=True)` is the loop that reads `hi` before each iteration, and `matters` keeps the cases that it gives another value for (`pick --all`). The functions of a case are `case["fns"]` (`fcall`); a case runs at most 3000 loop bodies (`small`).
+`sweep --failed FILE` writes the cases that failed (position, seed, number, interpreter or C) and the problems that name no case (`failures`); `pick --failed FILE` takes them by form, the smallest of each in turn (`select`), and prints the items of `PICKED` (X-31 F10); `pick --all A:B` takes the cases of the seeds A to B-1 as if they had failed (the positions that pass on a build, `matters` only).
 `sens` counts the pairs of siblings of a case whose order matters, and `pick` ranks the seeds of a position by it (the seeds of `PLACED` for `nest` and the axis are the ones it ranks first and
 that an old build of the normalization fails most).
 """
@@ -48,12 +51,13 @@ import repo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ONCE = ("srcfor", "srcmatch", "srclet", "srctry")  # W8-03 U7b1t: the source of a `for`, the scrutinee of a `match`, the right-hand side of a destructuring `let` and the operand of `?` are a place that is evaluated once (§3.5)
+FOREND = ("forend",)  # W8-03 U7b3t: the end of a `for` is a plain local variable that the body writes (§3.5: the ends are evaluated once, before the first iteration)
 EXT = ("match", "aggarg", "deep", "forsrc", "late", "stmt", "nest", "view") + ONCE  # the positions whose state has the root `r` (and the forms of `G.ext`)
-POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep", "forsrc", "late", "stmt", "nest", "view") + ONCE
+POSITIONS = ("operand", "args", "borrow", "inout", "index", "assign", "alias", "literal", "logic", "cond", "while", "for", "table", "match", "aggarg", "deep", "forsrc", "late", "stmt", "nest", "view") + ONCE + FOREND
 WRAPPED = tuple(p + "_w" for p in POSITIONS)  # the axis `wrap` (C4t): the same position with a value (an operand, an argument, an index, a condition, a bound) wrapped in `({ statements; value })`
 VIEWED = tuple(p + "_v" for p in POSITIONS)  # the axis `view` (C4b3t): the same position with a read of a place that is made through a view (a slice, a base that is a block, an `if`, a `match`)
 ALL_POSITIONS = POSITIONS + WRAPPED + VIEWED
-PLACED = {p: (1, 28, 15) for p in POSITIONS if p not in ("nest", "view") + ONCE}  # position: (seed, cases of the interpreter, cases of C)
+PLACED = {p: (1, 28, 15) for p in POSITIONS if p not in ("nest", "view") + ONCE + FOREND}  # position: (seed, cases of the interpreter, cases of C)
 PLACED |= {"operand": (10, 28, 15), "args": (3, 28, 15), "inout": (25, 28, 15), "index": (7, 28, 15), "assign": (38, 28, 15), "alias": (14, 28, 15), "literal": (26, 28, 15),
            "logic": (2, 28, 15), "cond": (4, 28, 15), "while": (18, 28, 15), "for": (20, 28, 15),
            "forsrc": (12, 28, 15), "late": (23, 28, 15), "stmt": (29, 28, 15)}  # the seeds that the old builds and C of 3b19706 fail; `forsrc` has the cases that d447258 fails (an index of the source place that is read after the effect of the next one); `late`, the cases that a write hoisted before the operand changes most; `stmt`, the seed with the most cases of the 40 that the new normalization before its fix fails (8 of 28, 5 of C)
@@ -84,6 +88,11 @@ PICKED = {
     "srcmatch_v": ([(4, 14), (5, 15), (5, 27), (8, 13), (14, 14), (15, 5), (43, 5), (43, 26), (45, 1), (50, 24), (65, 14), (65, 15), (66, 27), (67, 0), (75, 4), (86, 1), (89, 11), (89, 18), (106, 18), (107, 21), (116, 26), (122, 23), (128, 3), (143, 1), (154, 7), (158, 7), (163, 14), (182, 14)], []),
     "srclet_v": ([(1, 21), (2, 8), (2, 10), (4, 5), (5, 10), (8, 16), (9, 4), (9, 16), (23, 21), (29, 19), (29, 26), (38, 19), (39, 23), (93, 17), (99, 14), (185, 26)], []),
     "srctry_v": ([(1, 10), (1, 14), (1, 16), (1, 24), (3, 3), (5, 12), (58, 24)], []),
+    # W8-03 U7b3t: `forend` and its axes (`python3 tools/evalorder.py pick forend forend_w forend_v --all 1:80 --per 1 --cap 12 --cap-c 4`): every one passes on the build before U7b2 and on the one after it, so these are the smallest case
+    # of each form (the kind of the end, the heads, where the body writes) whose value is not the one of a loop that reads its end again (`matters`)
+"forend": ([(1, 9), (2, 0), (2, 16), (9, 9), (11, 6), (13, 23), (22, 17), (34, 1), (36, 11), (69, 26), (71, 26), (76, 6)], [(1, 9), (2, 16), (36, 11), (69, 26)]),
+    "forend_w": ([(5, 12), (7, 12), (9, 4), (9, 22), (15, 6), (16, 25), (19, 7), (19, 27), (26, 6), (37, 5), (72, 0), (79, 23)], [(7, 12), (9, 4), (9, 22), (72, 0)]),
+    "forend_v": ([(5, 8), (6, 17), (10, 5), (11, 0), (12, 3), (17, 14), (18, 11), (20, 4), (47, 24), (59, 6), (60, 20), (71, 9)], [(5, 8), (6, 17), (10, 5), (71, 9)]),
 }  # position: (the cases of the interpreter, the cases of C), each (seed, number): the cases that the build before the fix of R-544 fails (W8-03 C4b3t), written in one file
 SPEC = '["§3.5", "§5.2", "§7", "§12.2", "§12.7"]'
 FOLD = "fold(log, k, t, xs, g, h, ps, ws, p)"
@@ -147,8 +156,11 @@ OBS2 = {"tup": ("({0}.0 % 1000) * 100 + ({0}.1 % 1000)", lambda v: v[0] % 1000 *
 
 
 class Run:
-    def __init__(s, ext=False):
+    def __init__(s, ext=False, fns=(), again=False):
         s.st = init(ext)
+        s.fns = fns  # the functions of the case (`fcall`): (parameters, statements, the value)
+        s.steps = 0  # the bodies of the loops that were run
+        s.again = again  # not §3.5: the end of a `for` is read again before each iteration (`matters`: a case that this gives another value for is about the end being read once)
 
     def cell(s, pl):  # (container, key) of a place: the indices read from the left, each checked as it is read
         _, root, steps = pl
@@ -298,6 +310,18 @@ class Run:
         if k == "brd":  # a read through a base: a window of an array, then the steps from the first index of the window
             c, key = s.vcell(e[1], e[2])
             return c[key]
+        if k == "fcall":  # `f(inout x, v)`: the arguments from the left, then the call; a function of the case reads its parameters and its own locals only, so the value of an `inout` one goes in and comes out
+            params, stmts, ret = s.fns[e[1]]
+            got = [s.cell(a[1]) if a[0] == "inout" else s.ev(a[1]) for a in e[2]]
+            scope = {nm: (got[i][0][got[i][1]] if mode == "inout" else got[i]) for i, (mode, nm) in enumerate(params)}
+            saved, s.st = s.st, scope
+            s.run(stmts)
+            v = s.ev(ret)
+            s.st = saved
+            for i, (mode, nm) in enumerate(params):
+                if mode == "inout":
+                    got[i][0][got[i][1]] = scope[nm]
+            return v
         if k == "wr":  # the place (or the view), then the value, then the call
             tgt = e[2]
             if tgt[0] == "planar":  # `put2(inout [a, b], v)`: the places from the left
@@ -335,6 +359,7 @@ class Run:
         raise AssertionError(k)
 
     def body(s, stmts):  # False when the body ends with a `break`
+        s.steps += 1
         try:
             s.run(stmts)
         except Exit as x:
@@ -377,9 +402,18 @@ class Run:
                 for st["s"] in list(c[key]):
                     if not s.body(x[2]):
                         break
-            elif k == "for":
+            elif k == "for":  # ("for", lo, hi, body[, inclusive[, the name of the variable]]): the ends are evaluated once, `lo` then `hi`, before the first iteration (§3.5)
+                name, more = x[5] if len(x) > 5 else "j", 1 if len(x) > 4 and x[4] else 0
+                if s.again:
+                    i = lo = s.ev(x[1])
+                    while i < s.ev(x[2]) + more and i < lo + 200:  # the cap: an end that the body writes may never be reached
+                        st[name] = i
+                        if not s.body(x[3]):
+                            break
+                        i += 1
+                    continue
                 lo, hi = s.ev(x[1]), s.ev(x[2])
-                for st["j"] in range(lo, hi):
+                for st[name] in range(lo, hi + more):
                     if not s.body(x[3]):
                         break
             elif k == "decl":  # `var tt = new_tt()`
@@ -415,9 +449,9 @@ class Run:
                 raise AssertionError(k)
 
 
-def expect(case):
+def expect(case, again=False):
     """("val", the value of the end state, of the `return` or of the `?`) or ("panic", the uid of the first panic)."""
-    r = Run(case.get("ext"))
+    r = Run(case.get("ext"), case.get("fns", ()), again)
     try:
         r.run(case["stmts"])
     except Panic as p:
@@ -432,9 +466,10 @@ def M(u):
     return f"\x01{u}\x02"
 
 
-ATOM = {"spc", "brd", "n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf", "proj"}
+ATOM = {"fcall", "spc", "brd", "n", "v", "rd", "rdagg", "tick", "next", "next3", "nine", "zero", "boom", "wr", "bor", "mix", "mkp", "try", "nextp", "vnext", "peek", "mke", "apl", "tf", "proj"}
 BARE = {"add": ATOM | {"div"}, "mod": ATOM | {"mod"}, "cmp": ATOM | {"div", "mod", "add"}}  # what stands without parentheses as an operand
 IND = [2]  # the indentation of the statement that is written
+FNAME = ["c0"]  # the name of the function of the case that is written: `c3`, its functions of `fns` are `c3_f0`, ...
 
 
 def EXIT(kind):
@@ -504,6 +539,8 @@ def pe(e):
         return f"bump(inout {tx(e[1])})"
     if k == "tf":
         return f"{e[1]}.{e[2]}"
+    if k == "fcall":
+        return f"{FNAME[0]}_f{e[1]}(" + ", ".join(("inout " + tx(a[1])) if a[0] == "inout" else pe(a[1]) for a in e[2]) + ")"
     if k == "tryp":
         return tx(e[1]) + "?"
     if k == "peek":
@@ -631,7 +668,7 @@ def ps(x, ind):
     if k == "each":
         return f"{sp}for s in {tx(x[1])} {{\n{sub(x[2])}{sp}}}\n"
     if k == "for":
-        return f"{sp}for j in {pe(x[1])} ..< {pe(x[2])} {{\n{sub(x[3])}{sp}}}\n"
+        return f"{sp}for {x[5] if len(x) > 5 else 'j'} in {pe(x[1])} {'..=' if len(x) > 4 and x[4] else '..<'} {pe(x[2])} {{\n{sub(x[3])}{sp}}}\n"
     if k == "ife":
         return f"{sp}if {pc(x[1])} {{\n{sub(x[2])}{sp}}} else {{\n{sub(x[3])}{sp}}}\n"
     if k == "loop":
@@ -702,6 +739,8 @@ def writes(e):
             out.add(("k",))
         elif n[0] == "wr":
             out |= tpaths(n[2])
+        elif n[0] == "fcall":
+            out |= {path(a[1]) for a in n[2] if a[0] == "inout"}
         elif n[0] == "asg":
             out.add(path(n[1]))
     return out
@@ -793,6 +832,7 @@ class G:
         s.r, s.panic, s.exits, s.u, s.dc, s.ext = rnd, panic, exits, 0, rnd.randint(0, 8), ext
         s.pl = PLACES_X if ext else PLACES
         s.nest, s.wrap, s.budget, s.view = nest, wrap, 10, view
+        s.fns, s.tag_parts = [], []  # the functions of the case (`forend`: a function whose parameter is the end of a `for`)
         s.tag = ""  # the form of a case of `ONCE` (the shape of the place and the variable that its index reads): the signature of `pick --failed`
 
     def uid(s):
@@ -1435,11 +1475,121 @@ def c_srctry(g, d):  # `let u = rs[k % 3][next3(inout k)]?`: the place is read o
     steps = src_index(g, d, "rs", iv, True, pre)
     return pre + [("let", "u", ("tryp", ("pl", "rs", steps))), SET(("v", "u"))] + ([("call", ("bump", ("pl", "k", [])))] if g.r.random() < 0.5 else [])
 
+# ---- W8-03 U7b3t: the end of a `for` is a plain local variable. A `let`, a `var`, a borrowed or an `inout` parameter of a function of the case (`fns`), the state `k` (a `var`, or an `inout` parameter when the case
+# is a function with its state in the parameters), the variable of an outer `for`. The body writes it (an assignment, `bump(inout e)`, `next(inout e)`; there is no compound assignment, E0020), in the body, in an `if`, in an inner `for` or `while`, before or
+# after the loop; the ends are both the local, or the local and another one, or one of them is an expression that writes it. §3.5: `lo`, then `hi`, once before the first iteration.
+FE_WRITE = [("asg", 3), ("inc", 3), ("setj", 2), ("bump", 3), ("next", 2), ("jasg", 2)]
+
+
+def fe_write(g, v, inside, grow=True):
+    """A statement that writes the local `v`; `inside`: in the body of the `for`, where `j` is read; `grow`: the write may add the loop variable (`e = e + j`), which is not kept out of a local that an enclosing loop reads
+    again (its value would grow as the square each time, and overflow)."""
+    r, pl = g.r, ("pl", v, [])
+    c = g.pick([(k, 0 if (k in ("jasg", "setj") and not inside) or (k == "jasg" and not grow) else w) for k, w in FE_WRITE])
+    return {"asg": lambda: ("asg", pl, ("n", r.randint(0, 6))), "inc": lambda: ("asg", pl, ("add", ("v", v), ("n", r.randint(1, 2)))), "setj": lambda: ("asg", pl, ("add", ("v", "j"), ("n", r.randint(0, 2)))),
+            "bump": lambda: ("call", ("bump", pl)), "next": lambda: ("disc", ("nextp", pl)), "jasg": lambda: ("asg", pl, ("add", ("v", v), ("v", "j")))}[c]()
+
+
+def fe_unit(g, E, acc, writable):
+    """One loop over the local `E` (`e`, `k` or the variable `o` of an outer loop): (the declaration of a second local `m`, or [], the statements of the loop with the writes before and after it, whether `m` is there).
+    `acc` is the accumulator that the body adds to (`n`, or `a`, an `inout` parameter), `writable` the locals that the body may write (`E` if it is a `var` or an `inout` parameter, not a `let`, a borrowed parameter or a loop variable)."""
+    r = g.r
+    free = E in writable  # the end itself can be written
+    shape = g.pick([("0E", 4), ("aE", 1), ("ME", 2), ("EM", 2), ("EE", 3), ("Efx", 3), ("fxE", 3), ("0M", 0 if free else 3), ("MM", 0 if free else 2)])
+    if not free:  # a local that is not written is an end, with another local that the body writes
+        shape = r.choice([shape, "ME", "EM", "0M", "MM"]) if shape in ("0E", "aE", "EE") else shape
+    m = shape in ("ME", "EM", "0M", "MM") or r.random() < 0.3
+    mvar = m and r.random() < (0.7 if free else 0.95)
+    pre = [("var", "m", r.randint(1, 4)) if mvar else ("let", "m", ("n", r.randint(1, 4)))] if m else []
+    writable = writable + (["m"] if mvar else [])
+    incl = r.random() < 0.4
+    ev, pl = ("v", E), ("pl", E, [])
+    if shape == "0E":
+        lo, hi = ("n", 0), ev
+    elif shape == "aE":
+        lo, hi = ("n", r.randint(1, 2)), ev
+    elif shape == "ME":
+        lo, hi = ("v", "m"), ev
+    elif shape == "EM":
+        lo, hi = ev, ("v", "m")
+    elif shape == "0M":
+        lo, hi = ("n", 0), ("v", "m")
+    elif shape == "MM":
+        lo, hi = ("v", "m"), ("v", "m")
+    elif shape == "EE":
+        lo, hi = ev, ev
+    elif shape == "Efx":  # `lo` is the local, `hi` writes it: `lo` is read before
+        lo, hi = ev, ("add", ("mod", ("nextp", pl), 3), ("n", 1)) if E in writable else ("add", ev, ("n", 1))
+    else:  # `lo` writes the local, `hi` reads it after
+        lo, hi = ("mod", ("nextp", pl) if E in writable else ev, 3), ev
+    tags = [shape + ("=" if incl else "")]
+
+    def add(x):
+        return ("asg", ("pl", acc, []), ("add", ("v", acc), x))
+
+    def inner_acc(q):  # a term that reads the variable of the loop and the end (which the body may have written)
+        forms = [lambda: add(("add", ("v", q), ("n", 1))), lambda: add(("add", ("v", q), ev)), lambda: add(("mix", ("v", q), ev, ("n", 1)))]
+        return r.choice(forms[1:] if E == "o" else forms)()  # the variable of an outer loop is read nowhere else (E0309)
+
+    places = ["direct", "inner_for", "inner_end", "inner_while"] + (["cond", "arms", "before", "after"] if writable else [])
+    wheres = r.sample(places, r.choice([1, 1, 2]))
+    again = E == "o" or "inner_end" in wheres  # a local that is an end is read again when the loop that holds it is entered again
+    wr = lambda inside: fe_write(g, E if free and r.random() < 0.7 else r.choice(writable), inside, not again)  # noqa: E731
+    body, before, after = [inner_acc("j")], [], []
+    for w in wheres:
+        if w == "direct" and writable:
+            body.insert(r.randint(0, len(body)), wr(True))
+        elif w == "cond":
+            body.append(("ife", ("lt", ("v", "j"), r.randint(1, 2)), [wr(True)], [add(("n", 1))]))
+        elif w == "arms":
+            body.append(("ife", ("gt", ("v", "j"), r.randint(0, 1)), [wr(True)], [wr(True)]))
+        elif w == "inner_for":
+            body.append(("for", ("n", 0), ("n", 2), [inner_acc("q")] + ([wr(True)] if writable else []), False, "q"))
+        elif w == "inner_end":  # an inner loop whose end is the same local: it is evaluated again each time the inner loop is entered
+            body.append(("for", ("n", 0), ev, [inner_acc("q")] + ([fe_write(g, E, True, False) if E in writable else wr(True)] if writable else []), False, "q"))
+        elif w == "inner_while":
+            body += [("var", "w", 0), ("while", ("lt", ("v", "w"), 2), [("asg", ("pl", "w", []), ("add", ("v", "w"), ("n", 1))), inner_acc("w")] + ([wr(True)] if writable else []))]
+        elif w == "before":
+            before.append(wr(False))
+        elif w == "after":
+            after.append(wr(False))
+    g.tag_parts = tags + ["+".join(sorted(wheres)) if writable else "nowrite"]
+    return pre, before + [("for", lo, hi, body, incl, "j")] + after, m
+
+
+def c_forend(g, d):
+    r = g.r
+    ek = g.pick([("let", 3), ("var", 5), ("kst", 3), ("par", 3), ("inp", 4), ("outer", 3)])
+    init = lambda: ("n", r.randint(1, 4)) if r.random() < 0.5 else ("add", ("mod", g.val(d), 4), ("n", 1))  # noqa: E731 a number 1 to 4, or a value of the state
+    mval = lambda m: ("v", "m") if m else ("n", 0)  # noqa: E731
+    if ek in ("par", "inp"):  # the end is a parameter of a function of the case, which is called with a value or with `inout k`
+        inp = ek == "inp"
+        second = inp and r.random() < 0.5  # a second `inout` parameter, that the body adds to
+        acc = "a" if second else "n"
+        pre, loop, m = fe_unit(g, "e", acc, ["e"] if inp else [])
+        params = [("inout" if inp else "val", "e")] + ([("inout", "a")] if second else [])
+        g.fns.append((params, ([] if second else [("var", "n", 0)]) + pre + loop, ("mix", ("v", acc), ("v", "e"), mval(m))))
+        args = ([("inout", ("pl", "k", []))] + ([("inout", ("pl", "t", []))] if second else [])) if inp else [("val", init())]
+        g.tag = "/".join([ek] + g.tag_parts) + ("/a" if second else "")
+        call = ("fcall", 0, args)
+        return ([("asg", ("pl", "k", []), ("n", r.randint(1, 3)))] if inp else []) + ([("let", "u", call), SET(("v", "u"))] if second else out(g, call))
+    if ek == "outer":  # the end of the loop is the variable of an outer loop, which the body cannot write
+        pre, loop, m = fe_unit(g, "o", "n", [])
+        g.tag = "/".join([ek] + g.tag_parts)
+        return [("var", "n", 0)] + pre + [("for", ("n", r.randint(0, 1)), ("n", r.randint(2, 3)), loop, r.random() < 0.3, "o")] + out(g, ("mix", ("v", "n"), ("n", 0), mval(m)))
+    E = "k" if ek == "kst" else "e"
+    fromk = ek == "let" and r.random() < 0.5  # `let e = k % 3 + 1`: the local is a copy, what the body writes to `k` does not change it
+    pre, loop, m = fe_unit(g, E, "n", ["e"] if ek == "var" else ["k"] if ek == "kst" or fromk else [])
+    setup = {"let": [("asg", ("pl", "k", []), ("n", r.randint(0, 5))), ("let", "e", ("add", ("mod", ("v", "k"), 3), ("n", 1)))] if fromk else [("let", "e", init())],
+             "var": [("var", "e", r.randint(1, 4))], "kst": [("asg", ("pl", "k", []), init())]}[ek]
+    g.tag = "/".join([ek] + g.tag_parts)
+    return [("var", "n", 0)] + pre + setup + loop + out(g, ("mix", ("v", "n"), ("v", E), mval(m)))
+
 
 CONTEXTS = {"operand": c_operand, "args": c_args, "borrow": c_borrow, "inout": c_inout, "index": c_index, "assign": c_assign, "alias": c_alias,
             "literal": c_literal, "logic": c_logic, "cond": c_cond, "while": c_while, "for": c_for, "table": c_table,
             "match": c_match, "aggarg": c_aggarg, "deep": c_deep, "forsrc": c_forsrc, "late": c_late, "stmt": c_stmt, "view": c_view,
-            "srcfor": c_srcfor, "srcmatch": c_srcmatch, "srclet": c_srclet, "srctry": c_srctry}  # fmt: skip
+            "srcfor": c_srcfor, "srcmatch": c_srcmatch, "srclet": c_srclet, "srctry": c_srctry, "forend": c_forend}  # fmt: skip
 
 
 def split(pos):  # ("operand", True) for `operand_w`
@@ -1461,6 +1611,8 @@ def make_case(pos, seed, i):
         style = rnd.choices(["val", "ret", "loop", "try", "panic", "pret"], [50, 8, 10, 8, 18, 6])[0]
         if base == "srctry":  # `?` is in a function that returns a `Result`
             style = rnd.choices(["try", "panic"], [3, 2])[0]
+        if base == "forend":  # no panic: the cases are about the number of iterations and the values of the body
+            style = rnd.choices(["val", "ret", "loop"], [60, 15, 25])[0]
         exits = {"val": [], "panic": [], "ret": ["ret"], "pret": ["ret"], "loop": ["brk", "cnt"], "try": ["try"]}[style]
         g = G(rnd, style in ("panic", "pret"), exits, base in EXT, base == "nest", 0.3 if wrapped else 0.2 if viewed else 0.0, 0.6 if viewed else 0.0)
         if base == "nest":  # a context of any other position, with values that nest to the depth 2 to 4
@@ -1475,7 +1627,9 @@ def make_case(pos, seed, i):
         case = {"pos": pos, "i": i, "stmts": stmts, "style": style, "kind": kind, "ext": base in EXT}
         if g.tag:
             case["tag"] = g.tag
-        if legal(case):
+        if g.fns:
+            case["fns"] = g.fns
+        if legal(case) and (base != "forend" or small(case)):
             return case
 
 
@@ -1490,9 +1644,18 @@ def is_panic(n):
     return n[0] == "bsl" and n[5] or n[0] == "boom" or (n[0] == "div" and n[2] in (("zero",), ("v", "z"))) or (n[0] == "i" and n[1] in (("nine",), ("v", "big"))) or n[0] == "view"
 
 
+def fn_text(name, fd):  # a function of the case: `fn c3_f0(inout e: U32, a: U32) -> U32 { .. }`, its statements and the value it ends with
+    params, stmts, ret = fd
+    sig = ", ".join(("inout " if mode == "inout" else "") + f"{nm}: U32" for mode, nm in params)
+    body = "".join(ps(x, 2) for x in stmts)
+    return f"fn {name}({sig}) -> U32 {{\n{body}  {pe(ret)}\n}}\n\n"
+
+
 def case_text(case, name, host):
     """The text of a case, with its marks. A panic that the test itself names (`//~ PANIC`) is on a line of its own body."""
     kind, fn, (what, v) = case["kind"], f"c{case['i']}", expect(case)
+    FNAME[0] = fn
+    aux = "".join(fn_text(f"{fn}_f{n}", fd) for n, fd in enumerate(case.get("fns", ())))
     ds, fold = (DECLS + ["var r: V = new_v()"], f"fold_v({FOLD}, r)") if case["ext"] else (DECLS, FOLD)
     FOLDS[0] = "Ok(0)" if kind == "res" else fold  # the `return` of a function with its state in the parameters
     body = "".join(ps(x, 2) for x in case["stmts"])
@@ -1500,14 +1663,14 @@ def case_text(case, name, host):
     call = f"  let _ = {fn}_r(" + ", ".join("inout " + d.split()[1].rstrip(":") for d in ds) + ")\n"
     helper = f"fn {fn}_r({', '.join('inout ' + d[4:].split(' =')[0] for d in ds)}) -> Result[U32, U32] {{\n{body}  Ok(0)\n}}\n\n" if kind == "res" else ""
     if host:
-        return helper + f"@export\npub fn {fn}() -> U32 {{\n{decls}{call if kind == 'res' else body}  {fold}\n}}\n"
+        return aux + helper + f"@export\npub fn {fn}() -> U32 {{\n{decls}{call if kind == 'res' else body}  {fold}\n}}\n"
     mark, last = f' //~ PANIC "{name}"', f"  assert {fold} == {v if what == 'val' else 0}\n"
     if kind == "test":
-        return f'test "{name}" {{\n{decls}{body}{last}}}\n'
+        return aux + f'test "{name}" {{\n{decls}{body}{last}}}\n'
     if kind == "fn":
         use = f"let _ = {fn}()" + mark if what == "panic" else f"assert {fn}() == {v}"
-        return f'fn {fn}() -> U32 {{\n{decls}{body}  {fold}\n}}\n\ntest "{name}" {{\n  {use}\n}}\n'
-    return helper + f'test "{name}" {{\n{decls}{call.rstrip(chr(10))}{mark if what == "panic" else ""}\n{last}}}\n'
+        return aux + f'fn {fn}() -> U32 {{\n{decls}{body}  {fold}\n}}\n\ntest "{name}" {{\n  {use}\n}}\n'
+    return aux + helper + f'test "{name}" {{\n{decls}{call.rstrip(chr(10))}{mark if what == "panic" else ""}\n{last}}}\n'
 
 
 def strip(text, uid=None, name="", at=False):
@@ -1584,7 +1747,7 @@ def build(pos, seed, count, host=False, stem=None, only=None):
         steps += f'// [[test.host]]\n// name = "c: {name}"\n// target = "host"\n// fn = "{stem}.c{c["i"]}"\n// steps = [\n//   {{ call = "fn", args = {{}}, {r} }},\n// ]\n//\n'
     base, wrapped, viewed = axes(pos)
     prelude = (ROOT / "tools/evalorder_prelude.onsa").read_text() + (f"\n{(ROOT / 'tools/evalorder_prelude_ext.onsa').read_text()}" if base in EXT else "")
-    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if base in ("stmt", "nest", "view") + ONCE or wrapped or viewed else "")
+    prelude += (f"\n{(ROOT / 'tools/evalorder_prelude_stmt.onsa').read_text()}" if base in ("stmt", "nest", "view") + ONCE + FOREND or wrapped or viewed else "")
     prelude += f"\n{(ROOT / 'tools/evalorder_prelude_view.onsa').read_text()}" if base == "view" or viewed else ""
     prelude += f"\n{(ROOT / 'tools/evalorder_prelude_once.onsa').read_text()}" if base in ONCE else ""
     text = header(pos, seed, count, host, steps, stem, only) + "\n" + prelude + "\n" + "\n".join(body)
@@ -1685,6 +1848,21 @@ def signature(case):
     return case["style"] + ":" + ",".join(kinds)
 
 
+def small(case):
+    """Whether the loops of a case run few iterations (at most 3000 bodies: a local that is an end and that the body writes may grow as the loop that reads it is entered again)."""
+    r = Run(case.get("ext"), case.get("fns", ()))
+    try:
+        r.run(case["stmts"])
+    except (Panic, Exit):
+        pass
+    return r.steps <= 3000
+
+
+def matters(case):
+    """Whether a case is about what its position is about: for the positions of `FOREND`, that the value of the case is not the one that a `for` that read its end again before each iteration would give; the others, always."""
+    return case["pos"].split("_")[0] not in FOREND or expect(case) != expect(case, True)
+
+
 def size(case):  # the number of the nodes of a case: the smaller one is the easier to read
     return sum(1 for _ in nodes(case["stmts"]))
 
@@ -1715,17 +1893,32 @@ def picked_entry(pos, failed, per, cap, cap_c):
     return pick("interp", cap), pick("c", cap_c)
 
 
+def all_cases(poss, seeds, count):
+    """The cases of the seeds `A:B` of the positions as the list of `sweep --failed` has them (every case of the interpreter, and of C the ones C runs, that `matters`): for a position whose cases all pass, `pick --all`."""
+    lo, hi = map(int, seeds.split(":"))
+    out = []
+    for pos in poss:
+        for seed in range(lo, hi):
+            for i in range(count):
+                c = make_case(pos, seed, i)
+                if matters(c):
+                    out.append({"pos": pos, "seed": seed, "i": i, "run": "interp"})
+                    if host_ok(c):
+                        out.append({"pos": pos, "seed": seed, "i": i, "run": "c"})
+    return out
+
+
 def cmd_pick(a):
-    if a.failed:
-        data = json.loads(Path(a.failed).read_text())
+    if a.failed or a.all:
+        data = {"failed": all_cases(a.pos, a.all, a.count)} if a.all else json.loads(Path(a.failed).read_text())
         poss = a.pos or sorted({f["pos"] for f in data["failed"]})
         for pos in poss:
             interp, host = picked_entry(pos, data["failed"], a.per, a.cap, a.cap_c)
             total = sum(1 for f in data["failed"] if f["pos"] == pos)
-            print(f"    \"{pos}\": ({interp}, {host}),  # {total} cases failed, {len(interp)} + {len(host)} picked")
+            print(f"    \"{pos}\": ({interp}, {host}),  # {total} cases {'of the seeds' if a.all else 'failed'}, {len(interp)} + {len(host)} picked")
         return 0
     if not a.pos:
-        print("evalorder.py pick: give the positions, or --failed FILE", file=sys.stderr)
+        print("evalorder.py pick: give the positions, or --failed FILE, or --all A:B", file=sys.stderr)
         return 2
     lo, hi = map(int, a.seeds.split(":"))
     for pos in a.pos:
@@ -1744,9 +1937,10 @@ def _pick_args(p):
     p.add_argument("--count", type=int, default=28)
     p.add_argument("--top", type=int, default=5)
     p.add_argument("--failed", help="the JSON file of `sweep --failed`: the `PICKED` items of the cases that failed, by the form (the positions given, or all of the file)")
-    p.add_argument("--per", type=int, default=2, help="with --failed: the cases of one form that are taken")
-    p.add_argument("--cap", type=int, default=12, help="with --failed: the cases of the interpreter that are taken for a position")
-    p.add_argument("--cap-c", type=int, default=6, help="with --failed: the cases of C that are taken for a position")
+    p.add_argument("--all", help="A:B, in place of --failed: the cases of the positions given (--count of each seed) in the seeds A to B-1 are taken as they were failed ones (the cases of a position that passes on the build)")
+    p.add_argument("--per", type=int, default=2, help="with --failed or --all: the cases of one form that are taken")
+    p.add_argument("--cap", type=int, default=12, help="with --failed or --all: the cases of the interpreter that are taken for a position")
+    p.add_argument("--cap-c", type=int, default=6, help="with --failed or --all: the cases of C that are taken for a position")
 
 
 def _gen_args(p):
@@ -1778,10 +1972,11 @@ COMMANDS = {
                "事例か道具を直した後、gate の前", "evalorder.py check"),
     "pick": C(_pick_args, cmd_pick, ("parent", "t", "b"),
               "置く事例を選ぶ（コンパイラは使わない）。引数 `--failed` が無いときは、位置ごとに、順の取り違えで値が変わる兄弟の組（`sens`）が多い種を並べる。"
+              "`--all A:B` は、種 A〜B-1 の全ての事例を落ちたものとして扱う（全てが通る位置。`forend` の位置は、端を一度だけ読む oracle と各反復の前に読み直す oracle で値が違う事例だけ）。"
               "`--failed FILE`（`sweep --failed` が書いた JSON）があるときは、落ちた事例を形の署名（`signature`: 文体と、どの事例にもある節点を除いた節点の種類）でまとめ、"
               "署名ごとに小さい事例から `--per` 件、位置ごとに解釈器は `--cap` 件・C は `--cap-c` 件まで、署名を順に回して選び、`PICKED` の項（`\"位置\": ([(種, 番)…], [(種, 番)…]),`）を出す",
               "`PLACED` の種を替えるとき、置く事例を決まった種で抜き出すとき。`--failed` は、固定のバイナリで落ちた事例を `PICKED` に置くとき（`sweep --failed` の後）",
-              "evalorder.py pick nest nest_w --seeds 1:40  /  evalorder.py pick --failed P/failed.json --per 2 --cap 12 --cap-c 6"),
+              "evalorder.py pick nest nest_w --seeds 1:40  /  evalorder.py pick --failed P/failed.json --per 2 --cap 12 --cap-c 6  /  evalorder.py pick forend --all 1:80 --per 1 --cap 12 --cap-c 4"),
     "sweep": C(_sweep_args, cmd_sweep, ("parent", "t", "b"),
                "多くの種で書き出して固定の `onsa_cases` に当て（`run_cases.py` 経由）、落ちるもの・検査が拒むものを出す（壊す側の全数の掃引）。"
                "`--failed FILE` は、落ちた事例（位置・種・番・解釈器か C か）と、事例を名指さない問題（検査が拒んだファイル）を JSON に書く",

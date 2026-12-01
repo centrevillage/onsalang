@@ -413,6 +413,104 @@ class OnceForms(unittest.TestCase):
         self.assertEqual(eo.strip(eo.ps(("dlet", ("pl", "ws", [("i", ("n", 0), 1), ("f", "ps"), ("i", ("n", 1), 2)]), "st"), 2)), "  let P { a: da, b: db } = ws[0].ps[1]\n")
 
 
+class ForEnds(unittest.TestCase):  # W8-03 U7b3t: the end of a `for` is a plain local that the body writes; §3.5: `lo`, then `hi`, once, before the first iteration
+    N = ("pl", "n", [])
+    count = ("asg", N, ("add", ("v", "n"), ("n", 1)))
+
+    def test_the_end_is_read_once_whatever_the_body_writes(self):  # `var e = 3; for j in 0 ..< e { e = e + 1; n = n + 1 }`: three iterations, `e` is 6 after
+        st = end(("var", "e", 3), ("var", "n", 0), ("for", ("n", 0), ("v", "e"), [("asg", ("pl", "e", []), ("add", ("v", "e"), ("n", 1))), self.count]))
+        self.assertEqual((st["n"], st["e"]), (3, 6))
+        st = end(("var", "e", 3), ("var", "n", 0), ("for", ("n", 0), ("v", "e"), [("asg", ("pl", "e", []), ("n", 0)), self.count], False, "q"))  # the body writes it down: still three
+        self.assertEqual((st["n"], st["e"]), (3, 0))
+
+    def test_an_inclusive_end_and_a_variable_that_is_named(self):  # `for q in 1 ..= e` with e = 3: q = 1, 2, 3, and the sum of the loop variable is 6
+        st = end(("var", "e", 3), ("var", "n", 0), ("for", ("n", 1), ("v", "e"), [("asg", self.N, ("add", ("v", "n"), ("v", "q"))), ("call", ("bump", ("pl", "e", [])))], True, "q"))
+        self.assertEqual((st["n"], st["e"]), (6, 6))
+        st = end(("var", "e", 0), ("var", "n", 0), ("for", ("n", 0), ("v", "e"), [self.count], True))  # `0 ..= 0` is one iteration, `0 ..< 0` none
+        self.assertEqual(st["n"], 1)
+        st = end(("var", "e", 0), ("var", "n", 0), ("for", ("n", 0), ("v", "e"), [self.count]))
+        self.assertEqual(st["n"], 0)
+
+    def test_the_first_end_is_read_before_the_second_one_writes_it(self):  # `for j in e ..< next(inout e) % 3 + 1` with e = 0: lo = 0, then hi = 1 % 3 + 1 = 2: two iterations (hi first would make lo 1: one)
+        nxt = ("add", ("mod", ("nextp", ("pl", "e", [])), 3), ("n", 1))
+        st = end(("var", "e", 0), ("var", "n", 0), ("for", ("v", "e"), nxt, [self.count]))
+        self.assertEqual((st["n"], st["e"]), (2, 1))
+
+    def test_the_second_end_is_read_after_the_first_one_writes_it(self):  # `for j in next(inout e) % 3 ..< e` with e = 2: lo = 3 % 3 = 0, then hi = 3: three iterations (hi first: 2)
+        nxt = ("mod", ("nextp", ("pl", "e", [])), 3)
+        st = end(("var", "e", 2), ("var", "n", 0), ("for", nxt, ("v", "e"), [self.count]))
+        self.assertEqual((st["n"], st["e"]), (3, 3))
+
+    def test_the_variable_of_an_outer_loop_is_an_end(self):  # `for o in 1 ..< 4 { for j in 0 ..< o { n = n + 1 } }`: 1 + 2 + 3
+        st = end(("var", "n", 0), ("for", ("n", 1), ("n", 4), [("for", ("n", 0), ("v", "o"), [self.count])], False, "o"))
+        self.assertEqual(st["n"], 6)
+
+    def test_a_parameter_that_is_inout_comes_out_written(self):  # `fn f(inout e) { var n = 0; for j in 0 ..< e { n = n + 1; e = e + 1 }; mix(n, e, 0) }` with k = 2: n = 2, e = 4, mix = (2 * 7 + 4) * 7
+        body = [("var", "n", 0), ("for", ("n", 0), ("v", "e"), [self.count, ("asg", ("pl", "e", []), ("add", ("v", "e"), ("n", 1)))])]
+        fns = [([("inout", "e")], body, ("mix", ("v", "n"), ("v", "e"), ("n", 0)))]
+        r = eo.Run(False, fns)
+        r.run([("asg", ("pl", "k", []), ("n", 2)), ("let", "u", ("fcall", 0, [("inout", ("pl", "k", []))]))])
+        self.assertEqual((r.st["u"], r.st["k"]), (126, 4))
+        self.assertNotIn("e", r.st)  # the parameter is of the function
+        body = [("var", "n", 0), ("for", ("n", 0), ("v", "e"), [self.count])]  # a borrowed one: the value goes in and nothing comes out
+        r = eo.Run(False, [([("val", "e")], body, ("v", "n"))])
+        r.run([("let", "u", ("fcall", 0, [("val", ("add", ("n", 1), ("n", 2)))]))])
+        self.assertEqual(r.st["u"], 3)
+
+    def test_a_second_inout_parameter_is_written_by_the_body(self):  # `f(inout k, inout t)`: the accumulator `a` is `t`, the end is `k`
+        body = [("for", ("n", 0), ("v", "e"), [("asg", ("pl", "a", []), ("add", ("v", "a"), ("add", ("v", "j"), ("n", 1)))), ("call", ("bump", ("pl", "e", [])))])]
+        fns = [([("inout", "e"), ("inout", "a")], body, ("n", 0))]
+        r = eo.Run(False, fns)
+        r.run([("asg", ("pl", "k", []), ("n", 3)), ("asg", ("pl", "t", []), ("n", 100)), ("call", ("fcall", 0, [("inout", ("pl", "k", [])), ("inout", ("pl", "t", []))]))])
+        self.assertEqual((r.st["k"], r.st["t"]), (6, 100 + 1 + 2 + 3))
+
+    def test_the_text_of_a_loop_and_of_a_function_of_the_case(self):
+        self.assertEqual(eo.ps(("for", ("n", 0), ("v", "e"), [("asg", self.N, ("n", 1))], True, "q"), 2), "  for q in 0 ..= e {\n    n = 1\n  }\n")
+        self.assertEqual(eo.ps(("for", ("n", 0), ("v", "e"), [("asg", self.N, ("n", 1))]), 2), "  for j in 0 ..< e {\n    n = 1\n  }\n")  # the old form: `j`, exclusive
+        fd = ([("inout", "e"), ("val", "d")], [("var", "n", 0), ("for", ("v", "e"), ("v", "d"), [self.count])], ("mix", ("v", "n"), ("v", "e"), ("n", 0)))
+        self.assertEqual(eo.fn_text("c3_f0", fd), "fn c3_f0(inout e: U32, d: U32) -> U32 {\n  var n: U32 = 0\n  for j in e ..< d {\n    n = n + 1\n  }\n  mix(n, e, 0)\n}\n\n")
+        eo.FNAME[0] = "c3"
+        self.assertEqual(eo.pe(("fcall", 0, [("inout", ("pl", "k", [])), ("val", ("n", 2))])), "c3_f0(inout k, 2)")
+
+    def test_the_generator_makes_every_kind_of_end_and_every_case_is_legal_and_has_no_panic(self):
+        cases = [eo.make_case("forend", seed, i) for seed in (1, 2, 3) for i in range(28)]
+        self.assertEqual({c["tag"].split("/")[0] for c in cases}, {"let", "var", "kst", "par", "inp", "outer"})
+        self.assertTrue(all(eo.legal(c) and eo.expect(c)[0] == "val" and not any(eo.is_panic(n) for n in eo.nodes(c["stmts"])) for c in cases))
+        self.assertTrue(all(("fns" in c) == (c["tag"].split("/")[0] in ("par", "inp")) for c in cases))  # the end is a parameter of a function of the case
+        self.assertEqual({c["style"] for c in cases} - {"val", "ret", "loop"}, set())
+        for c in cases:
+            heads = [n for n in eo.nodes(c["stmts"] + [x for fd in c.get("fns", ()) for x in fd[1]]) if n[0] == "for"]
+            self.assertTrue(heads, c["tag"])
+            self.assertTrue(all(len(n) in (4, 6) for n in heads), c["tag"])  # `("for", lo, hi, body[, inclusive, name])`: the generator names the variable when it gives the flag
+
+    def test_the_end_that_is_read_again_gives_other_values(self):  # the cases are about a read once: an oracle that read `hi` before each iteration would not give their values (`matters`)
+        cases = [eo.make_case("forend", seed, i) for seed in (1, 2, 3) for i in range(28)]
+        self.assertTrue(all(eo.expect(c)[0] == "val" for c in cases))
+        differ = [c for c in cases if eo.matters(c)]
+        self.assertGreater(len(differ), len(cases) // 4)  # a quarter of the cases at least (the ones whose end is written)
+        self.assertEqual({c["tag"].split("/")[0] for c in differ}, {"let", "var", "kst", "par", "inp", "outer"})  # the end that is a `let`, a borrowed parameter, the variable of an outer loop is read with a second local that the body writes
+        two = ("for", ("n", 0), ("v", "e"), [("asg", ("pl", "e", []), ("add", ("v", "e"), ("n", 1))), self.count])  # the end that the body writes: three iterations, not a loop that never ends
+        run = lambda again: eo.expect({"stmts": [("var", "e", 3), ("var", "n", 0), two, ("asg", ("pl", "t", []), ("v", "n"))]}, again)  # noqa: E731
+        self.assertNotEqual(run(False), run(True))
+        self.assertTrue(eo.matters({"pos": "operand", "stmts": []}))  # the other positions have no such measure
+
+    def test_the_position_is_in_the_sweeps_and_its_cases_are_picked(self):
+        self.assertIn("forend", eo.POSITIONS)
+        self.assertLessEqual({"forend_w", "forend_v"}, set(eo.ALL_POSITIONS))
+        self.assertNotIn("forend", eo.PLACED)
+        self.assertIn("forend", eo.PICKED)
+        code, lines = quiet_out(eo.main, ["pick", "forend", "--all", "1:6", "--per", "1", "--cap", "5", "--cap-c", "3"])
+        self.assertEqual(code, 0)
+        interp, hosts = eval("(" + lines[0].split(":", 1)[1].split(",  #")[0] + ")")
+        self.assertTrue(0 < len(interp) <= 5 and len(hosts) <= 3 and set(hosts) <= set(interp) | {(sd, i) for sd in range(1, 6) for i in range(28)})
+        self.assertTrue(all(eo.matters(eo.make_case("forend", sd, i)) for sd, i in interp + hosts))
+
+    def test_picked_cases_keep_their_seed_and_number_in_the_name(self):
+        text = eo.build("forend", 0, 2, False, None, [(1, 0), (2, 3)])
+        self.assertIn('test "forend 1.0"', text)
+        self.assertIn('test "forend 2.3"', text)
+
+
 class FailedAndPicked(unittest.TestCase):
     """`sweep --failed` and `pick --failed` (X-31 F10): the cases that failed, and the ones that are picked from them."""
 
@@ -541,7 +639,7 @@ class Files(unittest.TestCase):
         self.assertEqual(sorted(pos for pos in placed if eo.PLACED[pos][2]), ["args_w", "cond_w", "logic_w", "nest", "nest_w"])
         files = {p.name for p in eo.place_files()}
         self.assertIn("eval_order_gen_nest_w.onsa", files)
-        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5 + 2 + 4)  # the 19 of before, the five of C4t, the two of C4b3t (`PICKED`) and the four of U7b1t
+        self.assertEqual(sum(1 for p in eo.place_files() if p.parent.name == "host"), 19 + 5 + 2 + 4 + 3)  # the 19 of before, the five of C4t, the two of C4b3t (`PICKED`), the four of U7b1t and the three of U7b3t (`forend`, `forend_w`, `forend_v`)
 
     def test_pick_ranks_the_seeds(self):  # `pick` lists a position's seeds by the pairs whose order matters
         code, lines = quiet_out(eo.main, ["pick", "nest", "nest_w", "--seeds", "1:4", "--count", "5", "--top", "2"])

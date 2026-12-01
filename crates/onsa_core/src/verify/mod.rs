@@ -148,13 +148,15 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     }
     for (i, (f, &process)) in m.fns.iter().zip(&process).enumerate() {
         let Some(body) = &f.body else { continue };
+        let aliases = crate::alias::with_views(f, &|t| m.facts(t).views);
+        let aliased = aliased::Aliased::of(f, &aliases);
         let mut v = V {
             m,
             f: Some(f),
             env: Env::new(Parts { tys: &m.tys, types: &m.types }, (&consts, &below), Some(f)),
             visible: vec![false; f.locals.len()],
-            aliases: crate::alias::with_views(f, &|t| m.facts(t).views),
-            aliased: aliased::Aliased::of(f),
+            aliases,
+            aliased,
             normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
             undo: Vec::new(),
             lets: vec![false; f.locals.len()],

@@ -20,14 +20,28 @@ use crate::walk::{
 /// a view (of a type that holds one, a value of the forms of
 /// [`written_places`] but no place): its value; and of one that is a span
 /// of one place ([`written`]), the path of that place ([`Table::viewed`]).
+/// By local: the number of its uses ([`Table::uses`]).
 #[derive(Debug, Default)]
-pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>, HashMap<LocalId, Path>);
+pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>, HashMap<LocalId, Path>, Vec<u32>);
 
 impl Table {
     /// Of local `l`, a span of one place, the path of that place (C4b3,
     /// memo 2.5): what a step of it is a step of.
     pub fn viewed(&self, l: LocalId) -> Option<&Path> {
         self.2.get(&l)
+    }
+
+    /// The uses of local `l` in its function, each a node of `ExprKind::Local`
+    /// or `Place::Local`, as the verifier walks them (V-21 forgets an alias
+    /// once it has none left); of a function not walked, none.
+    pub fn uses(&self, l: LocalId) -> u32 {
+        self.3.get(l.0 as usize).copied().unwrap_or(0)
+    }
+
+    fn used(&mut self, l: LocalId) {
+        if let Some(n) = self.3.get_mut(l.0 as usize) {
+            *n += 1;
+        }
     }
 }
 
@@ -43,13 +57,24 @@ pub fn table(f: &FnDef) -> Table {
 pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
     fn child(t: &mut Table, c: Child<'_>, view: &dyn Fn(LocalId) -> bool) {
         match c {
-            Child::Expr(x, ..) => expr_children(x, &mut |c| child(t, c, view)),
+            Child::Expr(x, ..) => expr(t, x, view),
             Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
                 Part::Stmt(s) => stmt(t, s, view),
-                Part::Value(v, _) => expr_children(v, &mut |c| child(t, c, view)),
+                Part::Value(v, _) => expr(t, v, view),
             }),
-            Child::Place(p, role) => place_children(p, role, &mut |c| child(t, c, view)),
+            Child::Place(p, role) => {
+                if let Place::Local(l) = p {
+                    t.used(*l);
+                }
+                place_children(p, role, &mut |c| child(t, c, view))
+            }
         }
+    }
+    fn expr(t: &mut Table, x: &Expr, view: &dyn Fn(LocalId) -> bool) {
+        if let ExprKind::Local(l) = x.kind {
+            t.used(l);
+        }
+        expr_children(x, &mut |c| child(t, c, view))
     }
     fn stmt(t: &mut Table, s: &Stmt, view: &dyn Fn(LocalId) -> bool) {
         stmt_children(s, &mut |c| child(t, c, view));
@@ -84,6 +109,7 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
     let view = |l: LocalId| views(f.locals[l.0 as usize].ty);
     let any = f.locals.iter().any(|l| l.kind != LocalKind::Value || views(l.ty));
     if let Some(b) = f.body.as_ref().filter(|_| any) {
+        t.3 = vec![0; f.locals.len()];
         child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), &view);
     }
     t

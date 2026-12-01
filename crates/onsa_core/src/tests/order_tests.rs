@@ -1446,7 +1446,9 @@ fn linear(name: &str, (n, k): (usize, u32), mut small: impl FnMut() -> Duration,
 /// link to a `let` of its own (`alias::with_views` takes the path of a
 /// view of a view, not walked again down the chain). The two of the C4b3
 /// mutants D6 (V-21 looks at every alias) and D2 (the chain walked again)
-/// are 10 and 11.6 times.
+/// are 10 and 11.6 times. And (U7b3) `n` assignments of a place of six
+/// indices, each with an effect, so each names five aliases of one root
+/// (`alias __r`): V-21 forgets each at its last use.
 #[test]
 fn the_verifier_is_linear_in_views() {
     // A chain of 120 links is that deep a nesting (`rules/common.md` 3.4).
@@ -1465,11 +1467,20 @@ fn verifier_forms() {
         let end = "  t[0].a +% k +% grid[0][0].a +% xs[0].a\n";
         format!("{HEAD}pub fn f(c: U32) -> U32 {{\n{vars}  let t = [{items}, {late}]\n{end}}}\n")
     };
-    let forms: [(&str, &dyn Fn(usize) -> String); 4] = [
+    let steps = |n: usize| {
+        let ty = (0..6).fold("U32".to_string(), |t, _| format!("[{t}; 2]"));
+        let body = format!("  g{} = i\n", "[i / one()]".repeat(6)).repeat(n);
+        let end = "[0]".repeat(6);
+        format!(
+            "fn one() -> U32 {{\n  1\n}}\npub fn f(i: U32, z: {ty}) -> U32 {{\n  var g = z\n{body}  i + g{end}\n}}\n"
+        )
+    };
+    let forms: [(&str, &dyn Fn(usize) -> String); 5] = [
         ("proj", &|n| fun(list(n, &|_| format!("xs.slice(0, 2){at}")))),
         ("if", &|n| fun(list(n, &|_| format!("(if c == 0 {{ xs.slice(0, 2) }} else {{ grid[1].slice(0, 2) }}){at}")))),
         ("slices", &|n| fun(list(n, &|_| format!("xs.slice(0, 2).slice(0, 2){at}")))),
         ("chain", &|n| fun(list(16, &|_| format!("xs{}{at}", ".slice(0, 2)".repeat(n))))),
+        ("steps", &steps),
     ];
     for (name, form) in forms {
         let n = if name == "chain" { 30 } else { 500 };
