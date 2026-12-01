@@ -140,10 +140,11 @@ pub fn repeatable(e: &Expr, tys: &Types) -> bool {
     every(e, tys, |o| matches!(o, Own::Pure | Own::Panics))
 }
 
-/// Whether the index `i` is one the lowering never binds to a temporary: a
-/// literal or a constant, which gives the same value read again.
-pub fn steady(i: &Expr) -> bool {
-    matches!(i.kind, ExprKind::Lit(_) | ExprKind::Const(_))
+/// Whether `e` is a literal or a constant: its evaluation does nothing, and
+/// read again it gives the same value (an index the lowering never binds to
+/// a temporary, an operand dropped where only its effects are kept).
+pub fn steady(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Lit(_) | ExprKind::Const(_))
 }
 
 /// Whether `e` needs no name to be read more than once (§3.5, the lowering's
@@ -166,11 +167,7 @@ pub fn bare(e: &Expr) -> bool {
 /// (`LocalKind::Value`), which the body does not write (the normalization
 /// keeps one nothing in the function writes; the verifier sees the writes).
 pub fn end(e: &Expr, kept: impl Fn(LocalId) -> bool) -> bool {
-    match e.kind {
-        ExprKind::Lit(_) | ExprKind::Const(_) => true,
-        ExprKind::Local(l) => kept(l),
-        _ => false,
-    }
+    steady(e) || matches!(e.kind, ExprKind::Local(l) if kept(l))
 }
 
 /// Whether no node of `e` writes a place: none of [`Own::Writes`] and no

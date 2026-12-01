@@ -34,7 +34,7 @@
 //!   ([`pure`]), as a block of their statements would break the normal form
 //!   (V-09).
 
-use crate::effects::pure;
+use crate::effects::{pure, steady};
 use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::{
@@ -103,10 +103,7 @@ impl Folder<'_> {
     /// The expressions as statements, in order, but those without an effect
     /// or a read (a literal, a `const`).
     fn effects(&self, xs: impl IntoIterator<Item = Expr>) -> Vec<Stmt> {
-        xs.into_iter()
-            .filter(|x| !matches!(x.kind, ExprKind::Lit(_) | ExprKind::Const(_)))
-            .map(|x| Stmt { span: x.span, kind: StmtKind::Expr(x) })
-            .collect()
+        xs.into_iter().filter(|x| !steady(x)).map(|x| Stmt { span: x.span, kind: StmtKind::Expr(x) }).collect()
     }
 
     fn child(&self, c: ChildMut<'_>) {

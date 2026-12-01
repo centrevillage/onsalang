@@ -223,8 +223,11 @@ impl V<'_> {
         if let Some(&n) = a.loops.get(depth) {
             a.named[k].used_in = Some(n);
         }
-        a.left[k] -= 1;
-        if a.left[k] == 0 {
+        let Some(left) = a.left[k].checked_sub(1) else {
+            return Err(self.err(Rule::V21, format!("the alias {} used more often than counted", l.0)));
+        };
+        a.left[k] = left;
+        if left == 0 {
             match a.last.get_mut(depth) {
                 Some(last) => last.push(k),
                 None => a.forget(k),

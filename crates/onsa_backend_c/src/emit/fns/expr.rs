@@ -2,6 +2,7 @@
 
 use super::text::{if_, whole};
 use super::*;
+use onsa_core::effects::steady;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
     // -------------------------------------------------------- expressions
@@ -211,7 +212,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 // (R-541): its operands evaluated, not compared, so that no
                 // C compiler warns (`-Wtype-limits`).
                 if let Some(v) = onsa_core::lower::fold::decided(self.cx.m, *op, lhs, rhs) {
-                    let kept = [lhs, rhs].into_iter().zip(&ops).filter(|(x, _)| !constant(x));
+                    let kept = [lhs, rhs].into_iter().zip(&ops).filter(|(x, _)| !steady(x));
                     let voids: String = kept.map(|(_, s)| format!("(void)({s}), ")).collect();
                     return Ok(Some((format!("({voids}{v})"), false)));
                 }
@@ -278,9 +279,4 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             None => (self.expr(e)?, false),
         })
     }
-}
-
-/// A literal or a `const`: an operand whose evaluation does nothing.
-fn constant(e: &Expr) -> bool {
-    matches!(e.kind, ExprKind::Lit(_) | ExprKind::Const(_))
 }

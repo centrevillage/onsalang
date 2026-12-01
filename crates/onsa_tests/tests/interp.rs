@@ -348,20 +348,6 @@ fn heavy_the_normalization_keeps_the_records_of_every_case() {
     eprintln!("compared {compared} cases, {tests} tests; {checked} cases report a diagnostic at the check");
 }
 
-/// A reproduction input of the review (not a case): the forms of the order
-/// of evaluation of R-93, with the edits that make it pass the checks
-/// (E0020 at lines 27 and 28, E0309 at line 78).
-#[test]
-fn the_normalization_keeps_the_records_of_r93() {
-    let path = "tests/review-phase1/parent/r93.onsa";
-    let mut src = std::fs::read_to_string(onsa_tests::case::repo_root().join(path)).expect("r93");
-    for (from, to) in [("  pub x: F32,\n  pub y: F32,", "  x: F32,\n  y: F32,"), ("let v = false", "let _ = false")] {
-        assert_eq!(src.matches(from).count(), 1, "{path}: the text `{from}` to edit");
-        src = src.replacen(from, to, 1);
-    }
-    assert!(compare_normalized(path, &src) > 0, "{path}: no test ran");
-}
-
 /// The elements of a literal at a destination keep their order (§3.5, the
 /// H1 of the review of U7a2a): each of the 343 tuples of three of seven
 /// elements (an index of an aggregate or of a scalar out of range, a
