@@ -1,0 +1,75 @@
+// onsa.toml
+// [package]
+// name = "match_enum_literal_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "melc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§7", "§13.4"]
+//
+// # A `match` whose subject is an enum value made from a variant with fields, written as a literal, kept in a `let` or
+// # in a field of a struct (R-550): the arm of another variant is never reached, and the C has no warning at any level
+// # of optimization (§13.4). By hand (§7): the subject is `E.B(k)`, so the arm `E.B(x)` gives `k`.
+// [[test.host]]
+// name = "c: the subject is the literal"
+// target = "host"
+// fn = "match_enum_literal_c.direct"
+// steps = [
+//   { call = "fn", args = { k = 7 }, status = 0, result = 7 },
+//   { call = "fn", args = { k = 4294967295 }, status = 0, result = 4294967295 },
+// ]
+//
+// [[test.host]]
+// name = "c: the subject is a let"
+// target = "host"
+// fn = "match_enum_literal_c.via_let"
+// steps = [
+//   { call = "fn", args = { k = 7 }, status = 0, result = 7 },
+//   { call = "fn", args = { k = 4294967295 }, status = 0, result = 4294967295 },
+// ]
+//
+// [[test.host]]
+// name = "c: the subject is a field"
+// target = "host"
+// fn = "match_enum_literal_c.in_field"
+// steps = [
+//   { call = "fn", args = { k = 7 }, status = 0, result = 7 },
+//   { call = "fn", args = { k = 4294967295 }, status = 0, result = 4294967295 },
+// ]
+
+pub enum E {
+  A,
+  B(U32),
+  C(U32, U32),
+}
+
+pub struct P {
+  m: E,
+  n: U32,
+}
+
+@export
+pub fn direct(k: U32) -> U32 {
+  match E.B(k) { E.A => 5, E.B(x) => x, E.C(x, y) => x + y }
+}
+
+@export
+pub fn via_let(k: U32) -> U32 {
+  let e = E.B(k)
+  match e { E.A => 5, E.B(x) => x, E.C(x, y) => x + y }
+}
+
+@export
+pub fn in_field(k: U32) -> U32 {
+  let p = P { m: E.B(k), n: 1 }
+  match p.m { E.A => 5, E.B(x) => x, E.C(x, y) => x + y }
+}

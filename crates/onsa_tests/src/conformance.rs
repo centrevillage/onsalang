@@ -773,7 +773,7 @@ mod tests {
         assert!(Shape::of(&out.module, &odd).unwrap_err().contains("1 `block` inputs but 0 fields"));
         // Through `run`: counted in `skipped`, nothing compiled.
         out.module.flows[0].outputs[0].1 = Types::UNIT;
-        let t = Toolchain { cc: "onsa-no-such-cc", flags: &[], off: &[], runner: Runner::Native };
+        let t = Toolchain { cc: "onsa-no-such-cc", flags: &[], off: &[], levels: &[], runner: Runner::Native };
         let o = run(&out, &t, Path::new("/nonexistent"));
         assert_eq!(o.compared, 0);
         assert!(o.problems.is_empty(), "{:?}", o.problems);

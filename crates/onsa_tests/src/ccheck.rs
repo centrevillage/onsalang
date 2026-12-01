@@ -563,7 +563,13 @@ mod tests {
     fn a_missing_program_fails_the_item() {
         let item = Item {
             name: "c-none",
-            check: Check::Unit(Toolchain { cc: "onsa-no-such-cc", flags: &[], off: &[], runner: c::Runner::Native }),
+            check: Check::Unit(Toolchain {
+                cc: "onsa-no-such-cc",
+                flags: &[],
+                off: &[],
+                levels: &[],
+                runner: c::Runner::Native,
+            }),
         };
         let r = check(&item, &[]);
         assert!(r.results.is_empty());

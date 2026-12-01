@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! c-clang          clang   -Wall -Wextra -Werror -pedantic, the target's flags; conformance
-//! c-gcc            gcc-15  the same
+//! c-gcc            gcc-15  the same; each build compiled (not run) at -O0 too
 //! c-sanitize       clang   as c-clang with ASan and UBSan; conformance under the sanitizers
 //! c-x86            clang   as c-clang with -arch x86_64; conformance under Rosetta
 //! c-header         the public headers alone in C11 (clang, gcc-15)
@@ -380,6 +380,10 @@ pub struct Toolchain {
     /// Warnings switched off for a known cause that a later work removes (last:
     /// they win); a row with them has a `-strict` pair without them.
     pub off: &'static [&'static str],
+    /// More optimization levels each build is compiled at (compile only, no
+    /// run), after the target's level: the last `-O` of a command wins
+    /// (§13.4: no warning at any level).
+    pub levels: &'static [&'static str],
     pub runner: Runner,
 }
 
@@ -457,8 +461,14 @@ const HEADER_C11: &[&str] = &["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedan
 const HEADER_C99: &[&str] = &["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-fsyntax-only"];
 const HEADER_CXX11: &[&str] = &["-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-fsyntax-only"];
 
-const fn unit(cc: &'static str, flags: &'static [&'static str], off: &'static [&'static str], runner: Runner) -> Check {
-    Check::Unit(Toolchain { cc, flags, off, runner })
+const fn unit(
+    cc: &'static str,
+    flags: &'static [&'static str],
+    off: &'static [&'static str],
+    levels: &'static [&'static str],
+    runner: Runner,
+) -> Check {
+    Check::Unit(Toolchain { cc, flags, off, levels, runner })
 }
 
 const fn header(
@@ -473,10 +483,10 @@ const fn header(
 
 /// The C checks, one gate item each (Q-07).
 pub const ITEMS: &[Item] = &[
-    Item { name: "c-clang", check: unit("clang", &[], &[], Runner::Native) },
-    Item { name: "c-gcc", check: unit("gcc-15", &[], &[], Runner::Native) },
-    Item { name: "c-sanitize", check: unit("clang", SANITIZE, &[], Runner::Sanitized) },
-    Item { name: "c-x86", check: unit("clang", &["-arch", "x86_64"], &[], Runner::Rosetta) },
+    Item { name: "c-clang", check: unit("clang", &[], &[], &[], Runner::Native) },
+    Item { name: "c-gcc", check: unit("gcc-15", &[], &[], &["-O0"], Runner::Native) },
+    Item { name: "c-sanitize", check: unit("clang", SANITIZE, &[], &[], Runner::Sanitized) },
+    Item { name: "c-x86", check: unit("clang", &["-arch", "x86_64"], &[], &[], Runner::Rosetta) },
     Item {
         name: "c-header",
         check: Check::Headers(&[
@@ -557,11 +567,28 @@ pub fn command(t: &Toolchain, target_flags: &[String], dir: &Path) -> Command {
     c
 }
 
-/// Compile the C source of a build to an object in `dir` (the files must be written there).
+/// Compile the C source of a build to an object in `dir` (the files must be
+/// written there), at the target's level and then at each of the
+/// toolchain's [`Toolchain::levels`]; the first failure.
 pub fn compile_object(t: &Toolchain, target_flags: &[String], dir: &Path, source_name: &str) -> Result<(), String> {
-    let mut c = command(t, target_flags, dir);
-    c.arg("-c").arg(dir.join(source_name)).arg("-o").arg(dir.join("out.o"));
-    compile(&mut c, &format!("{} -c {source_name}", t.cc))
+    for (mut c, what) in object_compiles(t, target_flags, dir, source_name) {
+        compile(&mut c, &what)?;
+    }
+    Ok(())
+}
+
+/// The commands of [`compile_object`], each with its name in a failure
+/// (`gcc-15 -O0 -c <source>` for a level).
+fn object_compiles(t: &Toolchain, target_flags: &[String], dir: &Path, source_name: &str) -> Vec<(Command, String)> {
+    let levels = [None].into_iter().chain(t.levels.iter().map(Some));
+    levels
+        .map(|level| {
+            let mut c = command(t, target_flags, dir);
+            c.args(level).arg("-c").arg(dir.join(source_name)).arg("-o").arg(dir.join("out.o"));
+            let shown = level.map_or(String::new(), |l| format!(" {l}"));
+            (c, format!("{}{shown} -c {source_name}", t.cc))
+        })
+        .collect()
 }
 
 /// Compile a file that includes one public header (written in `dir`) twice,
@@ -651,6 +678,29 @@ mod tests {
         }
         assert!(pid_alive(me));
         let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// `c-gcc` compiles each build at the target's level and again at `-O0`
+    /// (R-550), the `-O0` last so that it wins; the others at the target's only.
+    #[test]
+    fn c_gcc_compiles_at_o0_too() {
+        let flags = ["-std=c11".to_string(), "-O2".to_string()];
+        let of = |name: &str| match item(name).map(|i| i.check) {
+            Some(Check::Unit(t)) => object_compiles(&t, &flags, Path::new("d"), "s.c"),
+            _ => panic!("no unit item `{name}`"),
+        };
+        let gcc = of("c-gcc");
+        let names: Vec<&str> = gcc.iter().map(|(_, w)| w.as_str()).collect();
+        assert_eq!(names, ["gcc-15 -c s.c", "gcc-15 -O0 -c s.c"]);
+        let levels = |c: &Command| -> Vec<String> {
+            c.get_args().map(|a| a.to_string_lossy().into_owned()).filter(|a| a.starts_with("-O")).collect()
+        };
+        assert_eq!(levels(&gcc[0].0), ["-O2"]);
+        assert_eq!(levels(&gcc[1].0), ["-O2", "-O0"]);
+        assert!(gcc[1].0.get_args().any(|a| a == "-Werror"));
+        for name in ["c-clang", "c-sanitize", "c-x86"] {
+            assert_eq!(of(name).len(), 1, "{name}");
+        }
     }
 
     /// No item switches a warning off since W2-09 (R-67, S-54): every C check
