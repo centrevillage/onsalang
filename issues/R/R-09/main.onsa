@@ -1,0 +1,66 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  x: P,
+  y: P,
+  n: U32,
+}
+
+fn mk(v: U32) -> P {
+  P { a: v, b: v + 1 }
+}
+
+// builds its result in steps: NRVO writes `out` before it reads `p`
+fn swap(p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  r.b = p.a
+  r
+}
+
+fn swapq(q: Q) -> P {
+  var r = P { a: q.x.b, b: 0 }
+  r.b = q.x.a
+  r
+}
+
+// expect 2 * 100 + 1 = 201
+@export
+pub fn alias_whole() -> U32 {
+  var p = P { a: 1, b: 2 }
+  p = swap(p)
+  p.a * 100 + p.b
+}
+
+// expect 201
+@export
+pub fn alias_field() -> U32 {
+  var q = Q { x: P { a: 1, b: 2 }, y: P { a: 5, b: 6 }, n: 0 }
+  q.x = swapq(q)
+  q.x.a * 100 + q.x.b
+}
+
+// expect 201
+@export
+pub fn alias_index(i: U32) -> U32 {
+  var ps = [P { a: 1, b: 2 }; 4]
+  ps[i] = swap(ps[i])
+  ps[i].a * 100 + ps[i].b
+}
+
+// expect 201
+@export
+pub fn alias_let() -> U32 {
+  let p = P { a: 1, b: 2 }
+  let q = swap(p)
+  q.a * 100 + q.b
+}
+
+test "alias" {
+  assert alias_whole() == 201
+  assert alias_field() == 201
+  assert alias_index(1) == 201
+  assert alias_let() == 201
+}
