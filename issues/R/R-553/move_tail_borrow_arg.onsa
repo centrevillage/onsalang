@@ -1,0 +1,9 @@
+struct H { n: U32, b: Buf[F32] }
+fn mkh(k: U32) -> H uses {Alloc} { H { n: k, b: Buf.zeroed(4) } }
+fn rdh(h: H) -> U32 { h.n }
+pub fn f() -> U32 uses {Alloc} {
+  rdh({
+    let h = mkh(1)
+    move h
+  })
+}
