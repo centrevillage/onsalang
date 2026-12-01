@@ -1,0 +1,10 @@
+pub enum E {
+  A,
+  B(U32),
+  C(U32, U32),
+}
+
+@export
+pub fn s_lit(k: U32) -> U32 {
+  match E.B(k) { E.A => 5, E.B(x) => x, E.C(x, y) => x + y }
+}
