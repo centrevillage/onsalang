@@ -1,0 +1,5 @@
+@export
+pub fn a(x: U32, y: U32, i: U32) -> U32 {
+  assert [x + 1, y][i - 1] == y + 1
+  x
+}
