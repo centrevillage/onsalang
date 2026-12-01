@@ -51,7 +51,7 @@ pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, want: CTy, mode: 
                     local_expr(cx, r, span)
                 }
                 None if mode == Mode::Inout => return Err(internal(span, "inout planar argument of no place")),
-                _ => materialize(cx, e, &mut stmts, "__planar", &lw.m.tys),
+                _ => materialize(cx, e, &mut stmts, "__planar", &mut lw.m),
             };
             let mut out = Vec::new();
             for i in 0..n {
@@ -86,8 +86,13 @@ pub(crate) fn span_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R
         if mode == Mode::Inout {
             return Err(internal(span, "inout span of a temporary"));
         }
-        // A temporary: bind it so the span has a place to point at.
+        // A temporary: bind it so the span has a place to point at. A
+        // value of places it reads owns nothing (`owns::let_kind`, W8-04).
+        let mut e = e;
+        let copy = lw.m.copy(e.ty);
+        let kind = crate::owns::let_kind(&mut e, copy, &mut |ty| cx.temp("__owned", ty));
         let t = cx.temp("__arr", e.ty);
+        cx.locals[t.0 as usize].kind = kind;
         let let_ = stmt(span, StmtKind::Let(t, e));
         let local = local_expr(cx, t, span);
         let sp = Expr::new(view, span, ExprKind::SpanOf(Box::new(local)));

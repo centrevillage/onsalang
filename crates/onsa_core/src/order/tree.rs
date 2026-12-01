@@ -5,7 +5,7 @@
 
 use super::{Left, Mark, R, Rest, Slot, Walk};
 use crate::effects;
-use crate::ir::{Expr, ExprKind, Lit, Local, Stmt, StmtKind};
+use crate::ir::{Expr, ExprKind, Lit, Local, LocalKind, Stmt, StmtKind};
 use crate::walk::{Role, Shape, chain, shape};
 
 impl Walk<'_> {
@@ -45,7 +45,7 @@ impl Walk<'_> {
         }
         // Once it is walked, as V-09 and V-31 read it: a `Logic` made a form (R4) too.
         if tree && !self.dead && self.observed == 0 && (effects::rooted(x, &self.m.tys) || place && !chain(x)) {
-            self.extract(x, &rest, m);
+            self.extract(x, role, &rest, m);
             return Ok((Rest::default(), Left::One(Slot::Expr(x))));
         }
         Ok((rest, Left::One(Slot::Expr(x))))
@@ -85,16 +85,27 @@ impl Walk<'_> {
         Ok(true)
     }
 
-    /// `x` evaluated into a new `__t` before, and replaced by it (R1),
-    /// `rest` left of it since `m`.
-    fn extract(&mut self, x: &mut Expr, rest: &Rest, m: Mark) {
-        let s = self.hold(x);
+    /// `x` of `role` evaluated into a new `__t` before, and replaced by it
+    /// (R1), `rest` left of it since `m`.
+    fn extract(&mut self, x: &mut Expr, role: Role, rest: &Rest, m: Mark) {
+        let s = self.hold(x, role);
         self.put(s, rest, m);
     }
 
-    /// The statement that evaluates `x` into a new `__t`, `x` replaced by it.
-    pub(super) fn hold(&mut self, x: &mut Expr) -> Stmt {
-        let l = self.local(Local::value("__t", x.ty));
+    /// The statement that evaluates `x` of `role` into a new `__t`, `x`
+    /// replaced by it. Of a position that borrows (a read, a base, an
+    /// `inout`), the `__t` of a value not Copy that is the bits of what
+    /// places own does not own it (`owns::let_kind`, W8-04); of one that
+    /// takes it, it does.
+    pub(super) fn hold(&mut self, x: &mut Expr, role: Role) -> Stmt {
+        let kind = match role {
+            Role::Read | Role::Base | Role::Inout => {
+                let copy = self.m.facts(x.ty).copy;
+                crate::owns::let_kind(x, copy, &mut |ty| self.local(Local::value("__owned", ty)))
+            }
+            Role::Consume | Role::Dest => LocalKind::Value,
+        };
+        let l = self.local(Local { kind, ..Local::value("__t", x.ty) });
         let e = std::mem::replace(x, Expr::new(x.ty, x.span, ExprKind::Local(l)));
         Stmt { span: e.span, kind: StmtKind::Let(l, e) }
     }

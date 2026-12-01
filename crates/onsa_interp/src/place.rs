@@ -71,7 +71,21 @@ impl<'m> Interp<'m> {
                 self.project_field(r, *i, span)
             }
             Place::Index(b, e, at, bounds) => self.resolve_index(f, b, e, (*at, *bounds), span),
+            Place::Payload(b, tag, i) => {
+                let r = self.resolve_place(f, b, span)?;
+                self.project_payload(r, *tag, *i, span)
+            }
         }
+    }
+
+    /// Field `i` of the variant `tag` of the enum at `r`: of another variant,
+    /// an internal error (Core reads a payload under its tag test).
+    pub(super) fn project_payload(&self, r: PlaceRef, tag: u32, i: u32, span: Span) -> R<PlaceRef> {
+        let ok = self.peek(&r, span, |v| matches!(v, Leaf::Val(Value::Enum { tag: t, .. }) if *t == tag))?;
+        if !ok {
+            internal(span, "payload of the wrong variant");
+        }
+        self.project_field(r, i, span)
     }
 
     /// The element `base[e]` at `at` (§3.5, S-75, S-1275): the base, the

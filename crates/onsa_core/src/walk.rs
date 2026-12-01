@@ -142,7 +142,7 @@ macro_rules! lists {
         pub fn $place<'a>(p: &'a $($m)? Place, role: PlaceRole, f: &mut dyn FnMut($child<'a>)) {
             match p {
                 Place::Local(_) => {}
-                Place::Field(b, _) => f($child::Place(b, role)),
+                Place::Field(b, _) | Place::Payload(b, ..) => f($child::Place(b, role)),
                 Place::Index(b, i, ..) => {
                     f($child::Place(b, role));
                     f($child::Expr(i, Eval::Always, Role::Read));

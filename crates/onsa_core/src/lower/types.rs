@@ -12,6 +12,7 @@
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Span, Stage};
 use onsa_sema::DefId;
+use onsa_sema::Kind;
 use onsa_sema::def::{DefKind, Fields};
 use onsa_sema::ty::{Measure, TyId};
 
@@ -125,10 +126,12 @@ impl Lowerer<'_> {
         }
     }
 
-    /// A new type of the module (the one place that makes one).
-    pub(super) fn new_type(&mut self, name: String, kind: TypeDefKind) -> TypeId {
+    /// A new type of the module (the one place that makes one), Copy of
+    /// its declaration when `copy` ([`crate::layout::Facts::declare`]).
+    pub(super) fn new_type(&mut self, name: String, kind: TypeDefKind, copy: bool) -> TypeId {
         let id = TypeId(self.m.types.len() as u32);
         self.m.types.push(TypeDef { name, kind });
+        self.m.facts.declare(id, copy);
         id
     }
 
@@ -156,7 +159,8 @@ impl Lowerer<'_> {
         let measure = self.within(args, span)?;
         self.count_instance(d, span)?;
         let name = format!("{}{}", self.qual_name(d), self.mangle_args(&gargs));
-        let id = self.new_type(name, TypeDefKind::Opaque);
+        let own = onsa_sema::kind::of_decl(a, d);
+        let id = self.new_type(name, TypeDefKind::Opaque, !matches!(own, Some(Kind::Shared | Kind::Affine)));
         if measure != Measure::LEAF {
             self.type_measures.insert(id, measure);
         }

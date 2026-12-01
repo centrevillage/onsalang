@@ -39,7 +39,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let qualifier = match self.def.locals[l.0 as usize].kind {
                     onsa_core::LocalKind::Alias { write: true } => "",
                     onsa_core::LocalKind::Alias { write: false } => "const ",
-                    onsa_core::LocalKind::Value => return Err(internal("an alias of a local of a value")),
+                    onsa_core::LocalKind::Value | onsa_core::LocalKind::Unowned => {
+                        return Err(internal("an alias of a local of a value"));
+                    }
                 };
                 let tn = self.cx.names.name(self.local_ty(*l));
                 let name = self.fresh_local(*l);

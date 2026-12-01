@@ -13,6 +13,7 @@ pub mod layout;
 pub mod lower;
 #[doc(hidden)]
 pub mod order;
+pub mod owns;
 pub mod paths;
 pub mod prim;
 pub mod reach;

@@ -254,7 +254,7 @@ impl<'a> Read<'a> {
     }
 
     /// The summary of `d`, read when it is first asked ([`crate::walk::Known`]).
-    fn summary(&self, d: DefId) -> Facts {
+    pub(crate) fn summary(&self, d: DefId) -> Facts {
         let a = self.w.a;
         let mut kept = a.known.summaries.borrow_mut();
         let before = kept.reads(|c| c.decls.contains(&d) || c.holds.0.contains(&d));

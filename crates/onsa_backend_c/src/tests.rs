@@ -634,6 +634,23 @@ fn each_declaration_of_a_local_is_judged_read_or_not() {
     assert!(c.contains("int32_t w = x;") && !c.contains("(void)w;"), "{c}");
 }
 
+/// The root of the place an alias names is read (W8-04 U1): of `let z =
+/// x; alias a = z; a`, `z` gets no `(void)`.
+#[test]
+fn the_root_of_the_place_of_an_alias_is_read() {
+    let i32t = Types::int(IntKind::I32);
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let mut m = one_fn(i32t, local(3, i32t), Vec::new());
+    let f = &mut m.fns[0];
+    let a = Local { name: "a".into(), ty: i32t, kind: LocalKind::Alias { write: false } };
+    f.locals.extend([Local::value("z", i32t), a]);
+    let stmts =
+        vec![st(StmtKind::Let(LocalId(2), local(0, i32t))), st(StmtKind::Alias(LocalId(3), Place::Local(LocalId(2))))];
+    f.body.as_mut().unwrap().stmts = stmts;
+    let c = emit_fn(&m);
+    assert!(c.contains("int32_t z = x;") && !c.contains("(void)z;"), "{c}");
+}
+
 /// An assignment whose value is a form gives the place to each value of
 /// the form, and where that value is the place itself it is read, not
 /// written to itself (R-539, S-288): `x = if x < y { y } else { x }`.

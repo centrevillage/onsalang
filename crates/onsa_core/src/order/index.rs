@@ -14,16 +14,20 @@ use crate::paths::{Path, Step};
 /// and the index of the read in `Walk::reads`.
 pub(crate) type Entry = (u32, u32);
 
-/// The key of a step of [`Index::by`]: a field by its index, an index
-/// (any, as `paths::disjoint` parts none) by one past every field.
-const INDEX: u32 = u32::MAX;
+/// The key of a child of [`Index::by`]: under node 0, a root by its local;
+/// else its step (an index any, as `paths::disjoint` parts none).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    Root(u32),
+    Step(Step),
+}
 
 /// A node of the tree: the reads whose paths end at it, and its children
 /// with the keys of their steps.
 #[derive(Debug, Default)]
 struct Node {
     at: Vec<Entry>,
-    kids: Vec<(u32, u32)>,
+    kids: Vec<(Key, u32)>,
 }
 
 /// The reads put in, by place; a read of no known place apart (`None`, it
@@ -32,17 +36,9 @@ struct Node {
 pub(crate) struct Index {
     /// Node 0, when any, is above the roots. A node cut off is left empty.
     nodes: Vec<Node>,
-    /// The child of a node by the key of its step: under node 0, a root by
-    /// its local; else a step `Field` by its index, a step `Index` by [`INDEX`].
-    by: HashMap<(u32, u32), u32>,
+    /// The child of a node by its [`Key`].
+    by: HashMap<(u32, Key), u32>,
     unknown: Vec<Entry>,
-}
-
-fn key(s: Step) -> u32 {
-    match s {
-        Step::Field(i) => i,
-        Step::Index => INDEX,
-    }
 }
 
 impl Index {
@@ -52,15 +48,15 @@ impl Index {
         if self.nodes.is_empty() {
             self.nodes.push(Node::default());
         }
-        let mut n = self.child(0, p.root.0);
+        let mut n = self.child(0, Key::Root(p.root.0));
         for &s in &p.steps {
-            n = self.child(n, key(s));
+            n = self.child(n, Key::Step(s));
         }
         self.nodes[n as usize].at.push(e);
     }
 
     /// The child of node `n` by key `k`, made when there is none.
-    fn child(&mut self, n: u32, k: u32) -> u32 {
+    fn child(&mut self, n: u32, k: Key) -> u32 {
         let next = self.nodes.len() as u32;
         let c = *self.by.entry((n, k)).or_insert(next);
         if c == next {
@@ -81,7 +77,7 @@ impl Index {
             self.nodes.drain(..).for_each(|mut n| out.append(&mut n.at));
             return self.by.clear();
         };
-        if let Some(&n) = self.by.get(&(0, w.root.0)) {
+        if let Some(&n) = self.by.get(&(0, Key::Root(w.root.0))) {
             self.down(n, &w.steps, out);
         }
     }
@@ -89,23 +85,28 @@ impl Index {
     /// [`Index::met`] from node `n`, where `steps` are left of the write: a
     /// step `Field` goes to the child of that field and to one of an index
     /// (of a type that does not match, which no typed place makes, memo
-    /// X2), a step `Index` to every child.
+    /// X2), a step `Index` to every child, a step `Payload` to every child
+    /// but those of other fields of its variant (`paths::disjoint`).
     fn down(&mut self, n: u32, steps: &[Step], out: &mut Vec<Entry>) {
         out.append(&mut self.nodes[n as usize].at);
         let Some((&s, rest)) = steps.split_first() else { return self.cut(n, out) };
         match s {
             Step::Field(i) => {
-                for k in [i, INDEX] {
-                    if let Some(&c) = self.by.get(&(n, k)) {
+                for k in [Step::Field(i), Step::Index] {
+                    if let Some(&c) = self.by.get(&(n, Key::Step(k))) {
                         self.down(c, rest, out);
                     }
                 }
             }
             // The children of `n` are not cut while it is: those of a child are.
-            Step::Index => {
+            Step::Index | Step::Payload(..) => {
                 for i in 0..self.nodes[n as usize].kids.len() {
-                    let c = self.nodes[n as usize].kids[i].1;
-                    self.down(c, rest, out);
+                    let (k, c) = self.nodes[n as usize].kids[i];
+                    let apart =
+                        matches!((s, k), (Step::Payload(t, x), Key::Step(Step::Payload(u, y))) if t == u && x != y);
+                    if !apart {
+                        self.down(c, rest, out);
+                    }
                 }
             }
         }

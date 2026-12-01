@@ -245,7 +245,7 @@ impl<'a> Walk<'a> {
         if let StmtKind::Assign(_, e) = &mut s.kind
             && whole
         {
-            let t = self.hold(e);
+            let t = self.hold(e, Role::Dest);
             self.put(t, &Rest::default(), m);
         }
         // The ends of a `for`, evaluated once before it (§3.5): each not an
@@ -253,7 +253,7 @@ impl<'a> Walk<'a> {
         if let StmtKind::ForRange { lo, hi, .. } = &mut s.kind {
             for e in [lo, hi] {
                 if !effects::end(e, |l| self.kept(l)) {
-                    let t = self.hold(e);
+                    let t = self.hold(e, Role::Read);
                     self.put(t, &Rest::default(), m);
                 }
             }
@@ -330,7 +330,7 @@ impl<'a> Walk<'a> {
     fn kept(&self, l: LocalId) -> bool {
         let (i, n) = (l.0 as usize, self.f.locals.len());
         let local = if i < n { self.f.locals.get(i) } else { self.locals.get(i - n) };
-        local.is_some_and(|x| x.kind == LocalKind::Value) && (self.made(l) || self.fixed.get(i) == Some(&true))
+        local.is_some_and(|x| x.kind.holds_value()) && (self.made(l) || self.fixed.get(i) == Some(&true))
     }
 
     /// Whether `l` is a local the walk made.

@@ -1254,21 +1254,30 @@ fn a_write_takes_by_place_the_reads_it_meets() {
 /// (two roots, steps of two fields and an index, up to three, and of no
 /// known place): after each write, and a second one, it takes out the
 /// reads left that `paths::meets` says the write meets, and no other; the
-/// reads taken out put in again are taken out again.
+/// reads taken out put in again are taken out again. W8-04 U1: of steps
+/// of payloads too (two fields of one variant, another variant, an index),
+/// up to two.
 #[test]
 fn the_index_takes_out_what_a_write_meets() {
+    use crate::paths::Step;
+    takes_out_what_a_write_meets(&[Step::Field(0), Step::Field(1), Step::Index], 3);
+    takes_out_what_a_write_meets(&[Step::Payload(0, 0), Step::Payload(0, 1), Step::Payload(1, 0), Step::Index], 2);
+}
+
+/// [`the_index_takes_out_what_a_write_meets`] of the paths of two roots and
+/// up to `depth` of `steps`.
+fn takes_out_what_a_write_meets(steps: &[crate::paths::Step], depth: usize) {
     use crate::order::index::Index;
     use crate::paths::{Path, Step, meets};
-    let steps = [Step::Field(0), Step::Field(1), Step::Index];
     let mut all = vec![None];
     for root in 0..2 {
         let mut level = vec![Vec::new()];
-        for _ in 0..=3 {
+        for _ in 0..=depth {
             all.extend(level.iter().map(|s: &Vec<Step>| Some(Path { root: LocalId(root), steps: s.clone() })));
             level = level.iter().flat_map(|s| steps.iter().map(|&t| [s.clone(), vec![t]].concat())).collect();
         }
     }
-    assert_eq!(all.len(), 81);
+    let n = all.len();
     let full = || {
         let mut x = Index::default();
         all.iter().enumerate().for_each(|(k, p)| x.insert(p.as_ref(), (0, k as u32)));
@@ -1287,10 +1296,10 @@ fn the_index_takes_out_what_a_write_meets() {
     for w in &all {
         let mut x = full();
         let first = met(&mut x, w);
-        assert_eq!(first, should(&[true; 81], w), "{w:?}");
+        assert_eq!(first, should(&vec![true; n], w), "{w:?}");
         first.iter().for_each(|&k| x.insert(all[k].as_ref(), (0, k as u32)));
         assert_eq!(met(&mut x, w), first, "{w:?} again");
-        let mut left = [true; 81];
+        let mut left = vec![true; n];
         first.iter().for_each(|&k| left[k] = false);
         for v in &all {
             let mut y = full();

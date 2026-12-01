@@ -49,9 +49,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Payload { base, tag, index } => {
                 let bs = self.lvalue(base)?;
-                let TyKind::Enum(id) = self.kind(base.ty) else { return Err(internal("payload of a non-enum")) };
-                let vname = ident(&self.cx.variants(*id)[*tag as usize].0);
-                Ok(format!("{bs}.u.v_{vname}.f{index}"))
+                self.payload_access(&bs, base.ty, *tag, *index)
             }
             ExprKind::Lit(_)
             | ExprKind::Zeroed

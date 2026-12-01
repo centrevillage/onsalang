@@ -23,12 +23,14 @@ pub struct Path {
     pub steps: Vec<Step>,
 }
 
-/// A step into a value: a field of a struct or an element of a tuple, or
-/// an element of an array at any index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A step into a value: a field of a struct or an element of a tuple, an
+/// element of an array at any index, or a field of a variant of an enum
+/// (its tag and the field).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     Field(u32),
     Index,
+    Payload(u32, u32),
 }
 
 impl Path {
@@ -76,23 +78,27 @@ fn push_steps(p: &Place, out: &mut Vec<Step>) {
             push_steps(b, out);
             out.push(Step::Index);
         }
+        Place::Payload(b, tag, i) => {
+            push_steps(b, out);
+            out.push(Step::Payload(*tag, *i));
+        }
     }
 }
 
 /// Of `e`, whether it is a link of the chain of a place read, and its step:
-/// `None` of one of no step (a view, a tag, a payload, read whole). Its base
+/// `None` of one of no step (a view, a tag, read whole). Its base
 /// is its first child ([`base`]), of `Role::Base` but of a slice, whose
 /// first argument it is. Every form named, so a new one is a compile error
 /// here: the one choice of [`Path::of_expr`], [`outermost`], the spine of
 /// the normalization and the bases it walks (D-15). [`Expr::as_place`] is
-/// of its links of a step alone, a place written. A payload adds no step,
-/// as no `Place` is of one: no write is below it (`payload(x).0` is of
-/// `x.F0`, not of a field of the variant).
+/// of its links of a field and an index alone, a place written; a payload
+/// is a step of a place of the lowering's (`Place::Payload`), never written.
 pub fn link(e: &Expr) -> Option<Option<Step>> {
     match &e.kind {
         ExprKind::Field { index, .. } => Some(Some(Step::Field(*index))),
         ExprKind::Index { .. } => Some(Some(Step::Index)),
-        ExprKind::SpanOf(_) | ExprKind::Tag(_) | ExprKind::Payload { .. } => Some(None),
+        &ExprKind::Payload { tag, index, .. } => Some(Some(Step::Payload(tag, index))),
+        ExprKind::SpanOf(_) | ExprKind::Tag(_) => Some(None),
         ExprKind::Prim { prim: Prim::Slice, .. } => Some(None),
         ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Zeroed | ExprKind::Unary(..) => None,
         ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } | ExprKind::Cast(_) => None,
@@ -159,10 +165,18 @@ fn bottom<'e>(mut e: &'e Expr, steps: &mut Vec<Step>) -> &'e Expr {
 }
 
 /// Whether places `a` and `b` share no storage: their roots differ, or at a
-/// step both have they are different fields. Otherwise they may overlap:
-/// one a prefix of the other, or apart only by indices.
+/// step both have they are different fields, or different fields of one
+/// variant. Otherwise they may overlap: one a prefix of the other, apart
+/// only by indices, or by variants (their payloads share storage, as the
+/// members of a C union). Past two variants, a later step of different
+/// fields still parts them: no harm, as no place of a payload is written.
 pub fn disjoint(a: &Path, b: &Path) -> bool {
-    a.root != b.root || a.steps.iter().zip(&b.steps).any(|s| matches!(s, (Step::Field(x), Step::Field(y)) if x != y))
+    a.root != b.root
+        || a.steps.iter().zip(&b.steps).any(|s| match s {
+            (Step::Field(x), Step::Field(y)) => x != y,
+            (Step::Payload(t, x), Step::Payload(u, y)) => t == u && x != y,
+            _ => false,
+        })
 }
 
 /// Whether two places of which `None` is of no known place may share

@@ -171,6 +171,38 @@ fn indices_of_any_value_overlap() {
     assert!(apart(&field(index(local(XS), n(0)), 1), &field(index(local(XS), n(1)), 2)), "fields past the index");
 }
 
+/// W8-04 U1: a step of a payload (`Step::Payload`, of an expression and of
+/// a place alike): two fields of one variant are disjoint, the payloads of
+/// two variants are not (the members of a C union), nor a payload and its
+/// base.
+#[test]
+fn fields_of_one_variant_are_disjoint_and_two_variants_overlap() {
+    let t = aliases();
+    let of = |tag, i| {
+        let e = x(ExprKind::Payload { base: Box::new(local(S)), tag, index: i });
+        let p = Path::of_expr(&t, &e).expect("a place");
+        assert_eq!(Path::of_place(&t, &Place::Payload(Box::new(Place::Local(S)), tag, i)), p);
+        p
+    };
+    let apart = |a: &Path, b: &Path| {
+        assert_eq!(disjoint(a, b), disjoint(b, a), "{a:?} {b:?}");
+        disjoint(a, b)
+    };
+    assert_eq!(of(1, 0), Path { root: S, steps: vec![Step::Payload(1, 0)] });
+    assert!(apart(&of(1, 0), &of(1, 1)), "two fields of one variant");
+    assert!(!apart(&of(1, 0), &of(1, 0)));
+    assert!(!apart(&of(1, 0), &of(2, 0)), "two variants");
+    assert!(!apart(&of(1, 0), &of(2, 1)), "two variants, two fields");
+    assert!(!apart(&of(1, 0), &Path { root: S, steps: Vec::new() }), "the base");
+    let past = |tag, f| {
+        let mut p = of(tag, 0);
+        p.steps.push(Step::Field(f));
+        p
+    };
+    assert!(apart(&past(1, 0), &past(1, 1)), "two fields of one payload");
+    assert!(!apart(&past(1, 0), &past(2, 0)), "a field of two variants");
+}
+
 /// `r` names `xs[1]` and `q` names `s.0`: a place through one is the place
 /// it names.
 #[test]

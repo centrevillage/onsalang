@@ -29,7 +29,7 @@ pub(super) fn view(lw: &mut Lowerer, cx: &mut FnCx, e: Expr) -> R<Expr> {
     let TyKind::Struct(id) = *lw.m.tys.kind(e.ty) else { return Err(internal(span, "a view of a non-struct")) };
     let row = row(lw, id, span)?;
     let mut stmts = Vec::new();
-    let base = materialize(cx, e, &mut stmts, "__fixed_str", &lw.m.tys);
+    let base = materialize(cx, e, &mut stmts, "__fixed_str", &mut lw.m);
     let (bytes, len) = (field(lw, base.clone(), row.bytes)?, field(lw, base, row.len)?);
     let TyKind::Array(el, _) = *lw.m.tys.kind(bytes.ty) else {
         return Err(internal(span, "the bytes of a `FixedStr`"));

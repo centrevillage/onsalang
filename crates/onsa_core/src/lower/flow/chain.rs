@@ -142,7 +142,7 @@ fn fold(words: &[Expr], r: Ratio, j: Option<&Expr>, span: Span) -> R<Vec<Expr>> 
 /// The time the callee of the walk takes from that of its caller (§11.4,
 /// S-1217): two words folded out of each boundary, the outermost first, in
 /// `let`s `t_in`, `t_hi_in` into `out` that the next shares, cut to `words`.
-fn child_time(cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, words: usize, tys: &Types) -> R<Vec<Expr>> {
+fn child_time(cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, words: usize, m: &mut Module) -> R<Vec<Expr>> {
     let mut time = cx.flow.as_ref().expect("flow context").now.time.clone();
     // The stage of an event in an `.up~` is of no run of it: the run 0 (§11.4).
     let first = u32_lit(w.span, 0);
@@ -155,7 +155,7 @@ fn child_time(cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, words: usize, tys: &
         // run.
         let j = w.j(k).or((!b.ratio.slower_than_body()).then_some(&first));
         let kept = fold(&time, b.ratio, j, w.span)?.into_iter().take(if k == 0 { words } else { 2 });
-        time = kept.zip(["t_in", "t_hi_in"]).map(|(e, name)| materialize(cx, e, out, name, tys)).collect();
+        time = kept.zip(["t_in", "t_hi_in"]).map(|(e, name)| materialize(cx, e, out, name, m)).collect();
     }
     let time = time.get(..words).ok_or_else(|| internal(w.span, format!("a callee of {words} words of time")))?;
     Ok(time.to_vec())
@@ -307,7 +307,7 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
                 let src = match from {
                     Feed::Arg => match w.port(port)? {
                         (v, Some(q)) => {
-                            let v = materialize(cx, v, out, "__arg", &lw.m.tys);
+                            let v = materialize(cx, v, out, "__arg", &mut lw.m);
                             Src::At(v, at(lw, cx, w, (f, caller), x, q)?, q)
                         }
                         (v, None) => Src::Value(v),
@@ -318,7 +318,7 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
                         Src::At(w.field(lw, part)?, at(lw, cx, w, (f, o as usize), x, q)?, q)
                     }
                 };
-                copy(cx, out, (dst, k), pos, src, (x, span), &lw.m.tys)?;
+                copy(cx, out, (dst, k), pos, src, (x, span), &mut lw.m)?;
             }
             Op::Run { body, out: Out::Event } => {
                 let v = run(lw, cx, w, body)?;
@@ -350,7 +350,7 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
                 assign(&mut ran, &held, index(v.clone(), last, &lw.m.tys)?)?;
                 let ty = lw.ty(TyKind::Array(held.ty, n));
                 let all = Expr::new(ty, span, ExprKind::Repeat { elem: Box::new(held), n });
-                copy(cx, &mut not, (v, e), pos, Src::Value(all), (o, span), &lw.m.tys)?;
+                copy(cx, &mut not, (v, e), pos, Src::Value(all), (o, span), &mut lw.m)?;
                 let (ran, not) = (Block { stmts: ran, value: None }, Block { stmts: not, value: None });
                 out.push(stmt(span, StmtKind::If(on, ran, not)));
             }
@@ -358,7 +358,7 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
                 let on = match cond {
                     CondRead::Read => {
                         let v = w.cond(lw, cx, out, w.guard(g)?.at)?;
-                        let v = materialize(cx, v, out, "__on", &lw.m.tys);
+                        let v = materialize(cx, v, out, "__on", &mut lw.m);
                         if w.info.field_at(FieldOf::Node(w.id, Part::On(g))).is_some() {
                             assign(out, &w.field(lw, Part::On(g))?, v.clone())?;
                         }
@@ -413,7 +413,7 @@ fn ops(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &mut Walk, list:
                 let (array, (dst, e, own)) = (Part::Deal(from), target(lw, w, to)?);
                 let (pos, q) = (at(lw, cx, w, (by as usize, own), x, e)?, exp(n, array, span)?);
                 let src = Src::At(w.field(lw, array)?, at(lw, cx, w, (by as usize, from as usize), x, q)?, q);
-                copy(cx, out, (dst, e), pos, src, (x, span), &lw.m.tys)?;
+                copy(cx, out, (dst, e), pos, src, (x, span), &mut lw.m)?;
             }
             Op::Each { bound: u, once, ref groups } => {
                 let l = (!once).then(|| cx.temp("__j", Types::U32));
@@ -504,10 +504,10 @@ fn give(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, v: Expr)
     let mut one = Vec::new();
     let (v, each) = match *lw.m.tys.kind(v.ty) {
         TyKind::Array(_, n) => {
-            let (all, i) = (materialize(cx, v, out, "__events", &lw.m.tys), cx.temp("__i", Types::U32));
+            let (all, i) = (materialize(cx, v, out, "__events", &mut lw.m), cx.temp("__i", Types::U32));
             (hold(cx, &mut one, index(all, local_expr(cx, i, span), &lw.m.tys)?, "__event"), Some((i, n)))
         }
-        _ => (materialize(cx, v, out, "__event", &lw.m.tys), None),
+        _ => (materialize(cx, v, out, "__event", &mut lw.m), None),
     };
     let some = super::event_option(lw.a, span)?.keep;
     let event = payload(lw, v.clone(), some, 0)?;
@@ -555,7 +555,7 @@ fn give(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, v: Expr)
 /// elements of each frame inside the boundary `from` (`frame` of the walk
 /// gives both). The value when it is not made in a local.
 fn put(
-    lw: &Lowerer,
+    lw: &mut Lowerer,
     cx: &mut FnCx,
     out: &mut Vec<Stmt>,
     w: &Walk,
@@ -579,7 +579,7 @@ fn put(
     // Of the value of a tick of the caller made once in a loop, e ≤ 0 (the memo of U6b 2.5).
     let (dst, e, own) = target(lw, w, to)?;
     let pos = at(lw, cx, w, (from, own), m, e)?;
-    copy(cx, out, (dst, e), pos, Src::Value(v), (m, w.span), &lw.m.tys)?;
+    copy(cx, out, (dst, e), pos, Src::Value(v), (m, w.span), &mut lw.m)?;
     Ok(None)
 }
 
@@ -743,24 +743,24 @@ fn copy(
     pos: Expr,
     src: Src,
     (x, span): (Ratio, Span),
-    tys: &Types,
+    m: &mut Module,
 ) -> R<()> {
     let count = count(x, span)?;
     let (a, at) = match src {
         Src::Value(v) if whole(x, e) || count == 1 => {
-            let place = if whole(x, e) { dst } else { index(dst, pos, tys)? };
-            return assign(out, &place, of_type(v, place.ty, tys)?);
+            let place = if whole(x, e) { dst } else { index(dst, pos, &m.tys)? };
+            return assign(out, &place, of_type(v, place.ty, &m.tys)?);
         }
         Src::At(a, _, q) if whole(x, e) && whole(x, q) => return assign(out, &dst, a),
-        Src::At(a, at, _) if whole(x, e) && count == 1 => return assign(out, &dst, index(a, at, tys)?),
-        Src::At(a, at, _) if count == 1 => return assign(out, &index(dst, pos, tys)?, index(a, at, tys)?),
-        Src::Value(v) => (materialize(cx, v, out, "__chunk", tys), u32_lit(span, 0)),
+        Src::At(a, at, _) if whole(x, e) && count == 1 => return assign(out, &dst, index(a, at, &m.tys)?),
+        Src::At(a, at, _) if count == 1 => return assign(out, &index(dst, pos, &m.tys)?, index(a, at, &m.tys)?),
+        Src::Value(v) => (materialize(cx, v, out, "__chunk", m), u32_lit(span, 0)),
         Src::At(a, at, _) => (a, at),
     };
     let i = cx.temp("__i", Types::U32);
-    let place = index(dst, checked_binary(BinOp::Add, pos, local_expr(cx, i, span)), tys)?;
+    let place = index(dst, checked_binary(BinOp::Add, pos, local_expr(cx, i, span)), &m.tys)?;
     let mut body = Vec::new();
-    assign(&mut body, &place, index(a, checked_binary(BinOp::Add, at, local_expr(cx, i, span)), tys)?)?;
+    assign(&mut body, &place, index(a, checked_binary(BinOp::Add, at, local_expr(cx, i, span)), &m.tys)?)?;
     let block = Block { stmts: body, value: None };
     out.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), u32_lit(span, count), block)));
     Ok(())
@@ -797,7 +797,7 @@ fn window(
         &TyKind::Array(t, _) => {
             let ty = lw.ty(TyKind::Array(t, count));
             let l = zeroed(cx, out, name, ty, span);
-            copy(cx, out, (l.clone(), k), u32_lit(span, 0), Src::At(src, at, e), (k, span), &lw.m.tys)?;
+            copy(cx, out, (l.clone(), k), u32_lit(span, 0), Src::At(src, at, e), (k, span), &mut lw.m)?;
             Ok(l)
         }
         t => Err(internal(span, format!("a window of the type {}", crate::dump::kind_name(&lw.m, t)))),
@@ -827,7 +827,7 @@ fn run(lw: &mut Lowerer, cx: &mut FnCx, w: &Walk, body: ClockStage) -> R<Expr> {
     let f = sub.stage_fn(body).ok_or_else(|| internal(span, format!("a callee with no stage {body:?}")))?;
     let own = w.field(lw, Part::Own)?;
     let (words, mut lets) = (g.time_words(body), Vec::new());
-    let time = if words > 0 { child_time(cx, &mut lets, w, words, &lw.m.tys)? } else { Vec::new() };
+    let time = if words > 0 { child_time(cx, &mut lets, w, words, &mut lw.m)? } else { Vec::new() };
     let mut inputs = Vec::new();
     for input in head_inputs(lw, w, body)? {
         let (src, e, owner) = match n.ring_of(0, Port::Input(input)) {

@@ -272,7 +272,20 @@ impl Local {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalKind {
     Value,
-    Alias { write: bool },
+    /// A value of its own, of a type not Copy, that it does not own: the
+    /// bits of a value a place owns (a `Let` of tails that are all reads of
+    /// places, W8-04), which a use of it does not take and its end drops not.
+    Unowned,
+    Alias {
+        write: bool,
+    },
+}
+
+impl LocalKind {
+    /// It holds a value of its own: not an alias.
+    pub fn holds_value(self) -> bool {
+        matches!(self, LocalKind::Value | LocalKind::Unowned)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -459,6 +472,9 @@ pub enum Place {
     /// `base[index]`, with the position of the whole element (`xs[i]`): where
     /// its index out of range panics (§18.1, R-188).
     Index(Box<Place>, Box<Expr>, Span, Bounds),
+    /// Field `index` of the variant `tag` of an enum, its tag that one: the
+    /// place of [`ExprKind::Payload`].
+    Payload(Box<Place>, u32, u32),
 }
 
 /// Whether an index is checked against the length of its sequence (§18.1),
@@ -476,7 +492,7 @@ impl Place {
     pub fn root(&self) -> LocalId {
         match self {
             Place::Local(l) => *l,
-            Place::Field(p, _) | Place::Index(p, ..) => p.root(),
+            Place::Field(p, _) | Place::Index(p, ..) | Place::Payload(p, ..) => p.root(),
         }
     }
 
@@ -485,7 +501,7 @@ impl Place {
     pub fn indexed(&self) -> bool {
         match self {
             Place::Local(_) => false,
-            Place::Field(p, _) => p.indexed(),
+            Place::Field(p, _) | Place::Payload(p, ..) => p.indexed(),
             Place::Index(..) => true,
         }
     }
@@ -496,6 +512,7 @@ impl Place {
         match (self, q) {
             (Place::Local(a), Place::Local(b)) => a == b,
             (Place::Field(a, i), Place::Field(b, j)) => i == j && a.same_path(b),
+            (Place::Payload(a, t, i), Place::Payload(b, u, j)) => (t, i) == (u, j) && a.same_path(b),
             _ => false,
         }
     }
@@ -560,6 +577,18 @@ impl<'m> Parts<'m> {
             Place::Local(_) => Ok(root),
             Place::Field(b, i) => self.field(self.below(root, b)?, *i),
             Place::Index(b, ..) => self.elem(self.below(root, b)?),
+            Place::Payload(b, tag, i) => self.payload(self.below(root, b)?, *tag, *i),
+        }
+    }
+
+    pub fn payload(self, base: CTy, tag: u32, i: u32) -> Result<CTy, NoPart> {
+        let TyKind::Enum(id) = self.kind(base)? else { return Err(NoPart::NoFields(base)) };
+        match &self.types.get(id.0 as usize).ok_or(NoPart::Type(*id))?.kind {
+            TypeDefKind::Enum { variants } => {
+                let fields = variants.get(tag as usize).map(|v| &v.1).ok_or(NoPart::Field)?;
+                fields.get(i as usize).copied().ok_or(NoPart::Field)
+            }
+            _ => Err(NoPart::NoFields(base)),
         }
     }
 }

@@ -101,17 +101,23 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// The declarations `body` reads: a read is of the last declaration of
-    /// its local met ([`walk_decls`]), else of the local (a parameter). A
-    /// scope that closes does not give back the one before: neither do the
+    /// its local met ([`walk_decls`]), else of the local (a parameter), and
+    /// so is the root of the place an alias names (`&g.a[i]` uses `g`); the
+    /// root of a place written is not (C warns of a local set and not used).
+    /// A scope that closes does not give back the one before: neither do the
     /// C names (`locals`), and Core reads no local out of its scope.
     fn count_reads(&mut self, body: &Block) {
         let mut last = HashMap::new();
+        let mut read = |last: &HashMap<_, _>, l: &LocalId| {
+            self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
+        };
         walk_decls(body, &mut |m| match m {
-            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => {
-                self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
-            }
+            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => read(&last, l),
             Met::Expr(_) => {}
             Met::Decl(s, l) => {
+                if let StmtKind::Alias(_, p) = &s.kind {
+                    read(&last, &p.root());
+                }
                 last.insert(l, Bound::Stmt(s));
             }
         });

@@ -94,7 +94,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
         PlanKind::Prev { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
             let v = init_value(lw, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
-            let v = materialize(cx, v, out, &format!("{name}.init"), &lw.m.tys);
+            let v = materialize(cx, v, out, &format!("{name}.init"), &mut lw.m);
             if info.field(at(Part::Init)).is_some() {
                 assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
             }
@@ -104,7 +104,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
             let t = lw.core_ty(*ty, &[], span)?;
             let len = ring_len(&n.kind, span)?;
             let v = init_value(lw, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
-            let v = materialize(cx, v, out, &format!("{name}.init"), &lw.m.tys);
+            let v = materialize(cx, v, out, &format!("{name}.init"), &mut lw.m);
             if info.field(at(Part::Init)).is_some() {
                 assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
             }
@@ -521,7 +521,7 @@ fn store_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
     // Evaluated while a guard stops it too (§11.10), stored of a tick it ran (its `_ran`).
     let ran = n.runs_guarded().then(|| sfield(lw, info, state, at(Part::Ran), span)).transpose()?;
     let v = lower_expr(lw, cx, arg)?;
-    let v = if ran.is_some() { materialize(cx, v, out, "__store", &lw.m.tys) } else { v };
+    let v = if ran.is_some() { materialize(cx, v, out, "__store", &mut lw.m) } else { v };
     let mut store = Vec::new();
     match ring {
         None => assign(&mut store, &sfield(lw, info, state, at(Part::Own), span)?, v)?,

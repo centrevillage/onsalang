@@ -17,7 +17,7 @@ use onsa_syntax::ast::{
 
 use super::build::{
     after, balanced, bool_lit, field, field_by_name, float_text, index, lit, local_expr, materialize, materialize_kept,
-    payload, stmt, tag_of, u32_lit,
+    name_value, payload, stmt, tag_of, u32_lit,
 };
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
 use crate::effects::{pure, repeatable, writes_none};
@@ -478,17 +478,28 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
     // SPEC-GAP(S-1263): a `const` has no temporary of its own (`Feature::ConstBindings`): the
     // `assert` of its initializer with an operand of an effect shows no values.
     let shows = !(cx.constant && (effect.0 || effect.1));
-    let mut bind = |cx: &mut FnCx, x: Expr| {
-        let (span, t) = (x.span, cx.temp("__shown", x.ty));
+    // Named as `materialize` names (W8-04), of a position that borrows; the
+    // left a right that writes may change is copied (an alias would read the
+    // write), a local too.
+    let mut bind = |cx: &mut FnCx, m: &mut Module, mut x: Expr, written: bool| {
+        if !written {
+            let place = x.as_place();
+            return name_value(cx, (x, place), true, out, ("__shown", m));
+        }
+        let (span, copy) = (x.span, m.copy(x.ty));
+        let kind = crate::owns::let_kind(&mut x, copy, &mut |ty| cx.temp("__owned", ty));
+        let t = cx.temp("__shown", x.ty);
+        cx.locals[t.0 as usize].kind = kind;
         out.push(stmt(span, StmtKind::Let(t, x)));
         local_expr(cx, t, span)
     };
     let tys = &lw.m.tys;
+    let written = effect.1 && !writes_none(&r, tys);
     if shows && (effect.0 || effect.1 && !(pure(&l, tys) && writes_none(&r, tys))) {
-        l = bind(cx, l);
+        l = bind(cx, &mut lw.m, l, written);
     }
     if shows && effect.1 {
-        r = bind(cx, r);
+        r = bind(cx, &mut lw.m, r, false);
     }
     let shown = if shows { vec![l.clone(), r.clone()] } else { Vec::new() };
     let sp = cx.expr(cmp).span;
@@ -559,8 +570,8 @@ fn lower_for(
     // the value); of a `move`, the place kept ([`materialize_kept`]).
     let seq = lower_expr(lw, cx, iter)?;
     let seq = match moved {
-        true => materialize_kept(cx, seq, out, "__seq", &lw.m.tys),
-        false => materialize(cx, seq, out, "__seq", &lw.m.tys),
+        true => materialize_kept(cx, seq, out, "__seq", &mut lw.m),
+        false => materialize(cx, seq, out, "__seq", &mut lw.m),
     };
     let len = match *lw.m.tys.kind(seq.ty) {
         // No iteration reads an element of an empty array: a place kept, or

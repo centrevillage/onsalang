@@ -59,6 +59,7 @@ fn place_name(p: &Place) -> String {
         Place::Local(l) => format!("l{}", l.0),
         Place::Field(_, i) => format!("f{i}"),
         Place::Index(_, i, ..) => format!("[{}]", name(i)),
+        Place::Payload(_, t, i) => format!("p{t}.{i}"),
     }
 }
 

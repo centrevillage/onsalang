@@ -288,8 +288,10 @@ impl<'a> Dumper<'a> {
 
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
+            // `let unowned t: T = …` of a value it does not own (`LocalKind::Unowned`).
             StmtKind::Let(l, e) => {
-                self.out.push_str("let ");
+                let unowned = self.locals.get(l.0 as usize).map(|l| l.kind) == Some(LocalKind::Unowned);
+                self.out.push_str(if unowned { "let unowned " } else { "let " });
                 self.typed(*l);
                 self.out.push_str(" = ");
                 self.expr(e);
@@ -378,6 +380,17 @@ impl<'a> Dumper<'a> {
             Place::Index(b, i, _, bounds) => {
                 self.place(b);
                 self.index(i, *bounds);
+            }
+            // As the expression: `payload(o, Some, 0)`.
+            Place::Payload(b, tag, i) => {
+                let parts = crate::ir::Parts { tys: &self.m.tys, types: &self.m.types };
+                let vname = match parts.place(self.locals, b).ok().and_then(|t| parts.kind(t).ok()) {
+                    Some(TyKind::Enum(id)) => Self::variant_name(self.type_def_of(*id), *tag),
+                    _ => tag.to_string(),
+                };
+                self.out.push_str("payload(");
+                self.place(b);
+                let _ = write!(self.out, ", {vname}, {i})");
             }
         }
     }

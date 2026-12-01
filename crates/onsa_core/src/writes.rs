@@ -8,7 +8,7 @@
 //! normal form and of the normalization (W8-03).
 
 use crate::alias::{self, Table};
-use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalId, LocalKind, Mode, Module};
+use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalId, Mode, Module};
 use crate::paths::{Path, Step};
 use crate::walk::{
     Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children, stmt_written, walk_block,
@@ -140,10 +140,10 @@ pub(crate) fn unknown(f: &FnDef, root: LocalId, views: &dyn Fn(CTy) -> bool) -> 
     !inout && !value(f, root, views)
 }
 
-/// Whether `root` is a local of `f` of a value (`LocalKind::Value`) of a
+/// Whether `root` is a local of `f` of a value (`LocalKind::holds_value`) of a
 /// type that holds no view: its places are its own.
 fn value(f: &FnDef, root: LocalId, views: &dyn Fn(CTy) -> bool) -> bool {
-    f.locals.get(root.0 as usize).is_some_and(|l| l.kind == LocalKind::Value && !views(l.ty))
+    f.locals.get(root.0 as usize).is_some_and(|l| l.kind.holds_value() && !views(l.ty))
 }
 
 /// Of each local of a function, whether a path whose root it is is of a

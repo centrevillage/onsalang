@@ -26,6 +26,11 @@ pub struct TyFacts {
     /// The value holds a view: a `Span`, or an aggregate with one in an
     /// element, a field or a payload (the element of a `Buf` is not one).
     pub views: bool,
+    /// The value is Copy (§4.6): its bits are a copy of it, and nothing is
+    /// dropped. Of the parts, as the check judges the kinds; a struct or an
+    /// enum not Copy of its declaration is not ([`Facts::declare`]). A
+    /// `Span` and a function pointer are (copied as bits, nothing dropped).
+    pub copy: bool,
 }
 
 /// The facts of the types of a module, by id, at the pointer width of the
@@ -34,6 +39,9 @@ pub struct TyFacts {
 pub struct Facts {
     ptr: u32,
     of: Vec<Slot>,
+    /// By `TypeId`: the struct or enum is not Copy of its declaration,
+    /// whatever its parts (a flow's state, §4.6), as the check judges it.
+    not_copy: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -52,7 +60,23 @@ impl Default for Facts {
 
 impl Facts {
     pub fn new(ptr: u32) -> Self {
-        Facts { ptr, of: Vec::new() }
+        Facts { ptr, of: Vec::new(), not_copy: Vec::new() }
+    }
+
+    /// The struct or enum `id` is Copy of its declaration when `copy`
+    /// (`onsa_sema::kind::of_decl`): what lowering records as it makes the
+    /// type (`Lowerer::new_type`), before its facts are filled. One not
+    /// recorded is: of a module a test makes by hand.
+    pub fn declare(&mut self, id: TypeId, copy: bool) {
+        let i = id.0 as usize;
+        if self.not_copy.len() <= i {
+            self.not_copy.resize(i + 1, false);
+        }
+        self.not_copy[i] = !copy;
+    }
+
+    fn declared(&self, id: TypeId) -> bool {
+        !self.not_copy.get(id.0 as usize).copied().unwrap_or(false)
     }
 
     /// The pointer width of the target in bytes (the bulk slot, `Span`s), T4-5.
@@ -104,6 +128,15 @@ impl Module {
         }
     }
 
+    /// Whether a value of `t` is Copy ([`TyFacts::copy`]), its facts filled
+    /// first: of lowering, which reads it as it makes a body (the types it
+    /// reads are made whole, a flow's state too, as no body reads it before
+    /// its flow is lowered).
+    pub fn copy(&mut self, t: CTy) -> bool {
+        self.fill_facts(t);
+        self.facts(t).copy
+    }
+
     /// The facts of `t`, which [`Module::fill_facts`] filled.
     pub fn facts(&self, t: CTy) -> TyFacts {
         match self.facts.of.get(t.index()) {
@@ -146,22 +179,24 @@ impl Module {
 /// largest variant), the same rules as `onsa_sema::layout`.
 fn combine(m: &Module, t: CTy) -> TyFacts {
     let ptr = m.facts.ptr;
-    let leaf = |n: u32| TyFacts { size: n, align: n, views: false };
+    let leaf = |n: u32| TyFacts { size: n, align: n, views: false, copy: true };
     // The parts in declaration order, at their natural alignment.
     let record = |ts: &mut dyn Iterator<Item = CTy>| {
-        let mut views = false;
+        let (mut views, mut copy) = (false, true);
         let parts = ts.map(|t| {
             let f = m.facts(t);
             views |= f.views;
+            copy &= f.copy;
             (f.size, f.align)
         });
         let (size, align) = extent(parts, |_| {});
-        TyFacts { size, align, views }
+        TyFacts { size, align, views, copy }
     };
+    let declared = |id: TypeId, f: TyFacts| TyFacts { copy: f.copy && m.facts.declared(id), ..f };
     // No value is of no bytes, as in C (R-504, S-1156): `()`, a tuple or a
     // struct of no fields hold one byte, aligned to one, an array of none one element.
     let held = |f: TyFacts| TyFacts { size: f.size.max(1), ..f };
-    let opaque = TyFacts { size: 0, align: 1, views: false };
+    let opaque = TyFacts { size: 0, align: 1, views: false, copy: true };
     match m.tys.kind(t) {
         TyKind::Int(IntKind::I8 | IntKind::U8) | TyKind::Bool | TyKind::Unit => leaf(1),
         TyKind::Int(IntKind::I16 | IntKind::U16) => leaf(2),
@@ -172,32 +207,40 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
             TyFacts { size: f.size.saturating_mul((*n).max(1)), ..f }
         }
         TyKind::Tuple(ts) => held(record(&mut ts.iter().copied())),
-        TyKind::Struct(id) => match &m.ty(*id).kind {
-            TypeDefKind::Struct { fields } => held(record(&mut fields.iter().map(|&(_, t)| t))),
-            _ => opaque,
-        },
-        TyKind::Enum(id) => match &m.ty(*id).kind {
-            TypeDefKind::Enum { variants } => {
-                let tag = match variants.len() {
-                    0..=256 => 1,
-                    257..=65536 => 2,
-                    _ => 4,
-                };
-                let (mut payload_size, mut payload_align, mut views) = (0, 1, false);
-                for (_, tys) in variants {
-                    let r = record(&mut tys.iter().copied());
-                    payload_size = payload_size.max(r.size);
-                    payload_align = payload_align.max(r.align);
-                    views |= r.views;
+        TyKind::Struct(id) => declared(
+            *id,
+            match &m.ty(*id).kind {
+                TypeDefKind::Struct { fields } => held(record(&mut fields.iter().map(|&(_, t)| t))),
+                _ => opaque,
+            },
+        ),
+        TyKind::Enum(id) => declared(
+            *id,
+            match &m.ty(*id).kind {
+                TypeDefKind::Enum { variants } => {
+                    let tag = match variants.len() {
+                        0..=256 => 1,
+                        257..=65536 => 2,
+                        _ => 4,
+                    };
+                    let (mut payload_size, mut payload_align, mut views, mut copy) = (0, 1, false, true);
+                    for (_, tys) in variants {
+                        let r = record(&mut tys.iter().copied());
+                        payload_size = payload_size.max(r.size);
+                        payload_align = payload_align.max(r.align);
+                        views |= r.views;
+                        copy &= r.copy;
+                    }
+                    let align = tag.max(payload_align);
+                    let size = round_up(round_up(tag, payload_align).saturating_add(payload_size), align);
+                    TyFacts { size, align, views, copy }
                 }
-                let align = tag.max(payload_align);
-                let size = round_up(round_up(tag, payload_align).saturating_add(payload_size), align);
-                TyFacts { size, align, views }
-            }
-            _ => opaque,
-        },
-        TyKind::Span(_) => TyFacts { size: 2 * ptr, align: ptr, views: true },
-        TyKind::FnPtr(_) | TyKind::Buf(_) => leaf(ptr),
+                _ => opaque,
+            },
+        ),
+        TyKind::Span(_) => TyFacts { size: 2 * ptr, align: ptr, views: true, copy: true },
+        TyKind::FnPtr(_) => leaf(ptr),
+        TyKind::Buf(_) => TyFacts { copy: false, ..leaf(ptr) },
     }
 }
 

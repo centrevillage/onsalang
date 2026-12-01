@@ -450,11 +450,7 @@ impl<'m> Interp<'m> {
         let span = at.span;
         if let Some(p) = base.as_place() {
             let r = self.resolve_place(f, &p, span)?;
-            let ok = self.peek(&r, span, |v| matches!(v, Leaf::Val(Value::Enum { tag: t, .. }) if *t == tag))?;
-            if !ok {
-                internal(span, "payload of the wrong variant");
-            }
-            let r = self.project_field(r, index, span)?;
+            let r = self.project_payload(r, tag, index, span)?;
             return self.read(&r, span);
         }
         match self.eval(f, base)? {

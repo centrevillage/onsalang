@@ -468,7 +468,8 @@ impl Lowerer<'_> {
             return Ok(id);
         }
         let name = format!("{}.{}", self.qual_name(flow), t.name());
-        let id = self.new_type(name, TypeDefKind::Struct { fields: Vec::new() });
+        // Empty, as a `Config` or `Params` of no field: Copy.
+        let id = self.new_type(name, TypeDefKind::Struct { fields: Vec::new() }, true);
         self.implicit_tys.insert((flow, t), id);
         Ok(id)
     }

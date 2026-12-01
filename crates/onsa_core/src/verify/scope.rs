@@ -89,7 +89,7 @@ impl<'a> V<'a> {
     }
 
     fn place(&mut self, p: &'a Place, role: PlaceRole) -> R<()> {
-        if let Place::Field(..) | Place::Index(..) = p {
+        if let Place::Field(..) | Place::Index(..) | Place::Payload(..) = p {
             self.alias_chain(|t| Some(Path::of_place(t, p)));
         }
         self.children(Of::Place, false, |each| place_children(p, role, each), None)?;
@@ -97,7 +97,7 @@ impl<'a> V<'a> {
         self.place_end(p)?;
         match p {
             Place::Local(l) => self.alias_used(*l),
-            Place::Field(..) | Place::Index(..) => Ok(()),
+            Place::Field(..) | Place::Index(..) | Place::Payload(..) => Ok(()),
         }
     }
 
@@ -272,7 +272,7 @@ impl<'a> V<'a> {
     pub(super) fn alias_kind(&self, l: LocalId) -> Option<bool> {
         match self.f?.locals.get(l.0 as usize)?.kind {
             LocalKind::Alias { write } => Some(write),
-            LocalKind::Value => None,
+            LocalKind::Value | LocalKind::Unowned => None,
         }
     }
 

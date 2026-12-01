@@ -179,7 +179,7 @@ fn a_type_that_holds_itself_or_has_no_facts_is_an_internal_error() {
     m.fill_facts(pair);
     m.fill_facts(pair);
     m.fill_all_facts();
-    assert_eq!(m.facts(pair), TyFacts { size: 8, align: 4, views: false });
+    assert_eq!(m.facts(pair), TyFacts { size: 8, align: 4, views: false, copy: true });
 }
 
 /// The verifier holds the facts to cover the type table (V-20): a slot
@@ -240,4 +240,32 @@ fn bulk_at_the_threshold_and_its_alignment() {
     let at = flow_layout(&m, TypeId(0), Some(4096));
     assert_eq!((at.bulk_size, at.size, at.align), (4096, 4, 8), "{at:?}");
     assert_eq!(flow_layout(&m, TypeId(0), Some(4097)).bulk_size, 0);
+}
+
+/// W8-04 U1: a struct or an enum is Copy when its declaration is and its
+/// parts are (§4.6): one declared not Copy (`Facts::declare`, a flow's
+/// state) is not, of parts all Copy; one not declared is, as is the same
+/// struct declared Copy; a struct that holds a `Buf` is not.
+#[test]
+fn a_struct_is_copy_by_its_declaration_and_its_parts() {
+    let mut m = Module::default();
+    let u8t = Types::int(IntKind::U8);
+    let buf = m.tys.intern(TyKind::Buf(F32));
+    let def =
+        |name: &str, fields: Vec<(String, CTy)>| TypeDef { name: name.into(), kind: TypeDefKind::Struct { fields } };
+    m.types.push(def("t.State", vec![("k".into(), u8t)]));
+    m.types.push(def("t.Plain", vec![("k".into(), u8t)]));
+    m.types.push(def("t.Held", vec![("b".into(), buf)]));
+    m.types.push(def("t.Said", vec![("k".into(), u8t)]));
+    m.facts.declare(TypeId(0), false);
+    m.facts.declare(TypeId(3), true);
+    let copy: Vec<bool> = (0..4)
+        .map(|i| {
+            let t = m.tys.intern(TyKind::Struct(TypeId(i)));
+            m.copy(t)
+        })
+        .collect();
+    assert_eq!(copy, [false, true, false, true], "State Plain Held Said");
+    let span = m.tys.intern(TyKind::Span(F32));
+    assert!(!m.copy(buf) && m.copy(F32) && m.copy(span));
 }

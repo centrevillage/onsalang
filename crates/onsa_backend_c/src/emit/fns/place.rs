@@ -53,7 +53,19 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.index_access(&bs, bt, &idx, *at, *bounds)?;
                 Ok((part(parts.elem(bt))?, s))
             }
+            Place::Payload(b, tag, i) => {
+                let (bt, bs) = self.place(b)?;
+                let s = self.payload_access(&bs, bt, *tag, *i)?;
+                Ok((part(parts.payload(bt, *tag, *i))?, s))
+            }
         }
+    }
+
+    /// Field `index` of the variant `tag` of the C lvalue `base` of the enum `base_ty`.
+    pub(super) fn payload_access(&self, base: &str, base_ty: CTy, tag: u32, index: u32) -> R<String> {
+        let TyKind::Enum(id) = self.kind(base_ty) else { return Err(internal("payload of a non-enum")) };
+        let vname = ident(&self.cx.variants(*id)[tag as usize].0);
+        Ok(format!("{base}.u.v_{vname}.f{index}"))
     }
 
     /// `base[idx]`; checked by `onsa_idx` unless known in range (S-196).

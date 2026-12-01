@@ -115,7 +115,7 @@ impl<'a> V<'a> {
                 self.writable(*l)
             }
             (Place::Local(l), PlaceRole::Alias) => self.read_local(*l, "named by an alias").map(|_| ()),
-            (Place::Field(..), _) => Ok(()),
+            (Place::Field(..) | Place::Payload(..), _) => Ok(()),
             (Place::Index(b, i, _, bounds), _) => {
                 if *bounds == Bounds::Known {
                     self.known(i, self.place_ty(b)?)?;

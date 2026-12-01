@@ -11,9 +11,11 @@
 //! may overlap its place, each once), on the one walk of `scope.rs`: the
 //! arms of a node begin with the state before them, and past them an alias
 //! remembers what any arm did. A loop is walked once: an alias of before it,
-//! used in it and then written in it at a place overlapping its place,
-//! would be used lost in its next turn. The walk does not tell the code no
-//! path reaches (after a `Return` or a `Break`) from the rest.
+//! used in it and then written in it at a place overlapping the place of a
+//! use in it, would be used lost in its next turn (as sema sees it, the
+//! places of the uses in the loop, not the whole place). The walk does not
+//! tell the code no path reaches (after a `Return` or a `Break`) from the
+//! rest.
 //! A write looks at the aliases of its root alone (`Aliased::roots`), as
 //! others are of places apart, and of those the live ones: an alias leaves
 //! `roots` at its last use (counted by `alias::Table::uses`), or, of one in
@@ -21,8 +23,9 @@
 //! loop, as a write later in it is a write before the use of its next turn.
 //! Forgotten, it is used nowhere after, so no error is lost. The arms undo
 //! `lost` alone: an alias forgotten in one has no use in the next. So
-//! O(nodes × the live aliases of a root × the places remembered); of a
-//! function with no alias, the state is empty and no path is made.
+//! O(nodes × the live aliases of a root × the places remembered or used in
+//! the loop, each once); of a function with no alias, the state is empty
+//! and no path is made.
 
 use std::collections::HashMap;
 
@@ -62,14 +65,16 @@ pub(super) struct Aliased {
 }
 
 /// An alias, once its `Alias` is walked: the path of its place, the alias
-/// at the root of that place, the depth of the loops at its `Alias`, and
-/// the loop of that depth it was used in last.
+/// at the root of that place, the depth of the loops at its `Alias`, the
+/// loop of that depth it was used in last, and the places of its uses in
+/// that loop (each once).
 #[derive(Clone, Default)]
 struct Named {
     path: Option<Path>,
     via: Option<usize>,
     depth: usize,
     used_in: Option<u32>,
+    used_at: Vec<Path>,
 }
 
 /// The arms of a node walked so far: the mark of the state before them in
@@ -81,9 +86,9 @@ impl Aliased {
     /// `LocalKind::Alias`.
     pub(super) fn of(f: &FnDef, t: &crate::alias::Table) -> Aliased {
         let mut a = Aliased::default();
-        if f.locals.iter().any(|l| l.kind != LocalKind::Value) {
+        if f.locals.iter().any(|l| !l.kind.holds_value()) {
             for (i, l) in f.locals.iter().enumerate() {
-                let alias = l.kind != LocalKind::Value;
+                let alias = !l.kind.holds_value();
                 a.slot.push(alias.then_some(a.locals.len()));
                 if alias {
                     a.locals.push(LocalId(i as u32));
@@ -194,7 +199,7 @@ impl V<'_> {
             ks.insert(ks.partition_point(|&j| j < k), k);
         }
         // Of none remembered yet: only one named is.
-        a.named[k] = Named { path: Some(path), via: a.slot(p.root()), depth: a.loops.len(), used_in: None };
+        a.named[k] = Named { path: Some(path), via: a.slot(p.root()), depth: a.loops.len(), ..Named::default() };
     }
 
     /// Before the parts of a `Field` or an `Index` of place `path`: of the
@@ -208,8 +213,8 @@ impl V<'_> {
 
     /// A use of `l`, at the place of its chain or else its whole place: of
     /// an alias, at no place remembered; in a loop its `Alias` is not in,
-    /// that loop is the one it was used in last. Its last use forgets it,
-    /// there or when that loop is left.
+    /// that loop is the one it was used in last, and the place one of its
+    /// uses there. Its last use forgets it, there or when that loop is left.
     pub(super) fn alias_used(&mut self, l: LocalId) -> R<()> {
         let chain = self.aliased.chain.take();
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
@@ -221,7 +226,15 @@ impl V<'_> {
         let a = &mut self.aliased;
         let depth = a.named[k].depth;
         if let Some(&n) = a.loops.get(depth) {
-            a.named[k].used_in = Some(n);
+            let named = &mut a.named[k];
+            if named.used_in != Some(n) {
+                (named.used_in, named.used_at) = (Some(n), Vec::new());
+            }
+            if let Some(at) = chain.or_else(|| named.path.clone())
+                && !named.used_at.contains(&at)
+            {
+                named.used_at.push(at);
+            }
         }
         let Some(left) = a.left[k].checked_sub(1) else {
             return Err(self.err(Rule::V21, format!("the alias {} used more often than counted", l.0)));
@@ -266,8 +279,8 @@ impl V<'_> {
 
     /// A write of `path` through the root `root`: an alias it is not
     /// through, of a place that may overlap (of the same root), is lost,
-    /// and one used before in a loop the write is in would be used lost in
-    /// the next turn.
+    /// and one used before in a loop the write is in, at a place that may
+    /// overlap, would be used lost in the next turn.
     fn alias_write(&mut self, root: LocalId, path: &Path) -> R<()> {
         let a = &mut self.aliased;
         for i in 0..a.roots.get(&path.root).map_or(0, Vec::len) {
@@ -277,8 +290,9 @@ impl V<'_> {
                 continue;
             }
             a.remember(k, path);
-            let Named { depth, used_in, .. } = a.named[k];
-            if used_in.is_some() && used_in == a.loops.get(depth).copied() {
+            let Named { depth, used_in, ref used_at, .. } = a.named[k];
+            if used_in.is_some() && used_in == a.loops.get(depth).copied() && used_at.iter().any(|u| !disjoint(u, path))
+            {
                 let l = a.locals[k].0;
                 let msg = format!("the alias {l} used in a loop that then writes a place it names not through it");
                 return Err(self.err(Rule::V21, msg));

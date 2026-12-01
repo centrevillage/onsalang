@@ -350,7 +350,7 @@ fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy,
         return Err(internal(span, "`?` in a function without Option / Result"));
     };
     let mut stmts = Vec::new();
-    let tmp = materialize(cx, v, &mut stmts, "__try", &lw.m.tys);
+    let tmp = materialize(cx, v, &mut stmts, "__try", &mut lw.m);
     // `exit` returns itself, with its elements; `keep` gives its element.
     let n = lw.enum_variants(id)[exit as usize].1.len() as u32;
     let fields = (0..n).map(|i| payload(lw, tmp.clone(), exit, i)).collect::<R<Vec<_>>>()?;

@@ -124,7 +124,7 @@ pub fn stmt(s: &Stmt) -> Own {
 pub fn place(p: &Place) -> Own {
     match p {
         Place::Index(_, _, _, Bounds::Checked) => Own::Panics,
-        Place::Index(_, _, _, Bounds::Known) | Place::Local(_) | Place::Field(..) => Own::Pure,
+        Place::Index(_, _, _, Bounds::Known) | Place::Local(_) | Place::Field(..) | Place::Payload(..) => Own::Pure,
     }
 }
 

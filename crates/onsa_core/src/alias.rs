@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, LocalKind, Place, Stmt, StmtKind};
+use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, Place, Stmt, StmtKind};
 use crate::paths::Path;
 use crate::prim::Prim;
 use crate::walk::{
@@ -107,7 +107,7 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
     }
     let mut t = Table::default();
     let view = |l: LocalId| views(f.locals[l.0 as usize].ty);
-    let any = f.locals.iter().any(|l| l.kind != LocalKind::Value || views(l.ty));
+    let any = f.locals.iter().any(|l| !l.kind.holds_value() || views(l.ty));
     if let Some(b) = f.body.as_ref().filter(|_| any) {
         t.3 = vec![0; f.locals.len()];
         child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), &view);
@@ -146,5 +146,6 @@ pub fn resolve(t: &Table, p: &Place) -> Place {
         Place::Local(l) => t.0.get(l).cloned().unwrap_or(Place::Local(*l)),
         Place::Field(b, i) => Place::Field(Box::new(resolve(t, b)), *i),
         Place::Index(b, i, at, bounds) => Place::Index(Box::new(resolve(t, b)), i.clone(), *at, *bounds),
+        Place::Payload(b, tag, i) => Place::Payload(Box::new(resolve(t, b)), *tag, *i),
     }
 }

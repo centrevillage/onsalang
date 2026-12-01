@@ -82,6 +82,14 @@ pub(crate) fn params_in_body(a: &Analysis, generics: &[GenericDef]) -> Vec<Facts
     generics.iter().enumerate().map(|g| Facts::param(param(g))).collect()
 }
 
+/// The kind the declaration `d` has of its own, its type parameters taken as
+/// Copy: an instance is of the greatest of it and the kinds of the arguments
+/// it holds as values. What lowering records of a type it makes, which it
+/// joins with the parts of the instance (`TyFacts::copy`, W8-04).
+pub fn of_decl(a: &Analysis, d: DefId) -> Option<Kind> {
+    Read::new(a, Vec::new()).summary(d).kind
+}
+
 /// Kind of a user type by its def (`onsa interface`), without interning its `TyId`.
 pub fn kind_of_named(a: &Analysis, d: DefId, args: &[TyId]) -> Option<Kind> {
     Read::new(a, Vec::new()).named(d, args).kind

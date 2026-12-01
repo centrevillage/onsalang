@@ -202,12 +202,12 @@ impl Walk<'_> {
                     let named = matches!(x.kind, ExprKind::Local(l) if self.made(l));
                     match (x.as_place(), p.role) {
                         (Some(place), Role::Inout | Role::Base) => (self.alias(x, place, p.role == Role::Inout), 0..0),
-                        (None, Role::Inout) if self.m.facts(x.ty).views => (self.hold(x), 0..0),
+                        (None, Role::Inout) if self.m.facts(x.ty).views => (self.hold(x, p.role), 0..0),
                         (None, Role::Inout) => return internal(x.span, "an `inout` of no place nor view taken"),
                         (Some(place), Role::Read | Role::Dest) if self.m.tys.is_aggregate(x.ty) && !named && !since => {
                             (self.alias(x, place, false), p.rest.place.clone())
                         }
-                        _ => (self.hold(x), 0..0),
+                        _ => (self.hold(x, p.role), 0..0),
                     }
                 }
             };

@@ -95,24 +95,45 @@ pub(super) fn index_as(base: Expr, idx: Expr, bounds: Bounds, tys: &Types) -> R<
 /// Statements that evaluate `e` once, for an expression used more than once
 /// (§3.5): one that needs no name ([`bare`]) stays as it is; a place is
 /// named once, its indices and checks evaluated there in order (R-435,
-/// S-1274), of an aggregate by an alias (so not copied, as `__planar` in
-/// `call::coerce`), else (a scalar, a view) by a `let` of its value, as the
-/// normal form names one (`order::take`); another expression is bound to a
-/// temporary. No write between changes what an alias names (E0715). (`tys`:
-/// the types of the module, last as in [`index`].)
-pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &str, tys: &Types) -> Expr {
+/// S-1274), of an aggregate or of a value not Copy by an alias (so not
+/// copied, as `__planar` in `call::coerce`; W8-04), else (a scalar, a view)
+/// by a `let` of its value, as the normal form names one (`order::take`);
+/// another expression is bound to a temporary, which owns its value. No
+/// write between changes what an alias names (E0715). (`m`: the module,
+/// last as `tys` in [`index`].)
+pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &str, m: &mut Module) -> Expr {
+    let place = e.as_place();
+    name_value(cx, (e, place), false, stmts, (name, m))
+}
+
+/// [`materialize`] of `e`, the place `place` when it is one (a payload too,
+/// `pat::At`), of a position that borrows it when `borrowed`: there a
+/// temporary of tails that read places owns nothing (`owns::let_kind`).
+pub(super) fn name_value(
+    cx: &mut FnCx,
+    (mut e, place): (Expr, Option<Place>),
+    borrowed: bool,
+    stmts: &mut Vec<Stmt>,
+    (name, m): (&str, &mut Module),
+) -> Expr {
     if bare(&e) {
         return e;
     }
     let span = e.span;
-    let t = match e.as_place() {
-        Some(p) if tys.is_aggregate(e.ty) => {
+    let copy = m.copy(e.ty);
+    let t = match place {
+        Some(p) if m.tys.is_aggregate(e.ty) || !copy => {
             let r = cx.alias(name, e.ty, false);
             stmts.push(stmt(span, StmtKind::Alias(r, p)));
             r
         }
         _ => {
+            let kind = match borrowed {
+                true => crate::owns::let_kind(&mut e, copy, &mut |ty| cx.temp("__owned", ty)),
+                false => LocalKind::Value,
+            };
             let t = cx.temp(name, e.ty);
+            cx.locals[t.0 as usize].kind = kind;
             stmts.push(stmt(span, StmtKind::Let(t, e)));
             t
         }
@@ -128,11 +149,11 @@ pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &
 /// a `__index` first, from the base (R-435), and before one that is not
 /// [`pure`], the place before it is a statement when it may panic, so that
 /// its checks come first (S-1274).
-pub(super) fn materialize_kept(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>, name: &str, tys: &Types) -> Expr {
+pub(super) fn materialize_kept(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>, name: &str, m: &mut Module) -> Expr {
     if e.as_place().is_none() {
-        return materialize(cx, e, stmts, name, tys);
+        return materialize(cx, e, stmts, name, m);
     }
-    bind_indices(cx, &mut e, stmts, tys);
+    bind_indices(cx, &mut e, stmts, &m.tys);
     e
 }
 

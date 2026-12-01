@@ -1,56 +1,154 @@
 //! Lowering of function bodies: patterns and `match` (T3-3).
 
 use super::*;
+use onsa_sema::binding::Bind;
 
 // ---------------------------------------------------------------- patterns
 
 /// Bind an irrefutable pattern (`let`, `for`, switch arms) to `value`.
 pub(crate) fn bind_irrefutable(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, value: Expr, out: &mut Vec<Stmt>) -> R<()> {
+    bind(lw, cx, pat, At::of(value), false, out)
+}
+
+/// Bindings of a (possibly refutable) pattern once it is known to match.
+pub(crate) fn pat_bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr, out: &mut Vec<Stmt>) -> R<()> {
+    bind(lw, cx, pat, At::of(place.clone()), true, out)
+}
+
+/// A value a pattern is bound to, and the place it is when it is one: the
+/// steps of the pattern are pushed to both, a field (`Place::Field`) and a
+/// field of a variant (`Place::Payload`, of which no expression is a place).
+#[derive(Clone)]
+struct At {
+    e: Expr,
+    place: Option<Place>,
+}
+
+impl At {
+    fn of(e: Expr) -> At {
+        let place = e.as_place();
+        At { e, place }
+    }
+
+    fn field(self, lw: &Lowerer, i: u32) -> R<At> {
+        let place = self.place.map(|p| Place::Field(Box::new(p), i));
+        Ok(At { e: field(lw, self.e, i)?, place })
+    }
+
+    fn named(self, lw: &Lowerer, name: &ast::Ident) -> R<At> {
+        let e = field_by_name(lw, self.e, &name.name, name.span)?;
+        let ExprKind::Field { index, .. } = e.kind else { return Err(internal(name.span, "a field of no field")) };
+        let place = self.place.map(|p| Place::Field(Box::new(p), index));
+        Ok(At { e, place })
+    }
+
+    fn payload(self, lw: &Lowerer, tag: u32, i: u32) -> R<At> {
+        let place = self.place.map(|p| Place::Payload(Box::new(p), tag, i));
+        Ok(At { e: payload(lw, self.e, tag, i)?, place })
+    }
+}
+
+/// The one walk of the bindings of pattern `pat` to `at` (W8-04): of a
+/// refutable pattern (`match`), once it is known to match, `at` a place
+/// named already (`lower_match_with`); else (`let`, `for`) any value, named
+/// once ([`name_value`]) where the pattern takes it apart, and evaluated
+/// where it binds nothing. Each binding is bound to the steps of the
+/// pattern from it ([`bind_local`]). (W8-06 binds the arms of a choice of
+/// many by the same walk, each arm from the place of the subject.)
+fn bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, out: &mut Vec<Stmt>) -> R<()> {
     let p = cx.ast.pat(pat);
     let span = p.span;
     match &p.kind {
-        PatKind::Bind(_) => {
-            let l = cx.pat_local(pat)?;
-            out.push(stmt(span, StmtKind::Let(l, value)));
+        PatKind::Bind(_) => bind_local(lw, cx, (cx.pat_local(pat)?, span), at, out),
+        PatKind::Wild | PatKind::Path(_) => {
+            if !refutable {
+                push_expr_stmt(at.e, out);
+            }
             Ok(())
         }
-        PatKind::Wild => {
-            push_expr_stmt(value, out);
-            Ok(())
+        PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) if refutable => Ok(()),
+        PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) => {
+            Err(internal(span, "refutable pattern in an irrefutable position"))
         }
         PatKind::Tuple(elems) => {
-            let base = materialize(cx, value, out, "__tuple", &lw.m.tys);
+            let base = whole(lw, cx, pat, at, refutable, "__tuple", out);
             for (i, &el) in elems.iter().enumerate() {
-                let f = field(lw, base.clone(), i as u32)?;
-                bind_irrefutable(lw, cx, el, f, out)?;
+                bind(lw, cx, el, base.clone().field(lw, i as u32)?, refutable, out)?;
             }
             Ok(())
         }
         PatKind::Struct { fields, .. } => {
-            let base = materialize(cx, value, out, "__struct", &lw.m.tys);
+            let base = whole(lw, cx, pat, at, refutable, "__struct", out);
             for (name, fp) in fields {
-                let f = field_by_name(lw, base.clone(), &name.name, name.span)?;
-                bind_irrefutable(lw, cx, *fp, f, out)?;
+                bind(lw, cx, *fp, base.clone().named(lw, name)?, refutable, out)?;
             }
             Ok(())
         }
         PatKind::TupleStruct { elems, .. } => {
-            let (tag, _) = ctor_of(lw, cx, pat, value.ty)?;
-            let base = materialize(cx, value, out, "__variant", &lw.m.tys);
+            let (tag, _) = ctor_of(lw, cx, pat, at.e.ty)?;
+            let base = whole(lw, cx, pat, at, refutable, "__variant", out);
             for (i, &el) in elems.iter().enumerate() {
-                let f = payload(lw, base.clone(), tag, i as u32)?;
-                bind_irrefutable(lw, cx, el, f, out)?;
+                bind(lw, cx, el, base.clone().payload(lw, tag, i as u32)?, refutable, out)?;
             }
             Ok(())
         }
-        PatKind::Path(_) => {
-            push_expr_stmt(value, out);
-            Ok(())
-        }
-        PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) => {
-            Err(internal(span, "refutable pattern in an irrefutable position"))
-        }
     }
+}
+
+/// The value pattern `pat` takes apart: of a refutable one `at`, a place;
+/// else `at` named once, by an alias of a place, of a position that
+/// borrows it when the pattern binds a borrow.
+fn whole(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, name: &str, out: &mut Vec<Stmt>) -> At {
+    if refutable {
+        return at;
+    }
+    let borrowed = borrows(cx, pat);
+    At::of(name_value(cx, (at.e, at.place), borrowed, out, (name, &mut lw.m)))
+}
+
+/// Whether pattern `pat` binds a borrow (§5.4): the head it is of is of the
+/// row of a borrow, and so are all its bindings.
+fn borrows(cx: &FnCx, pat: PatId) -> bool {
+    match &cx.ast.pat(pat).kind {
+        PatKind::Bind(_) => cx.pat_local(pat).is_ok_and(|l| borrowed(cx, l)),
+        PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) => false,
+        PatKind::Tuple(es) | PatKind::TupleStruct { elems: es, .. } | PatKind::Or(es) => {
+            es.iter().any(|&e| borrows(cx, e))
+        }
+        PatKind::Struct { fields, .. } => fields.iter().any(|(_, p)| borrows(cx, *p)),
+    }
+}
+
+/// Whether the local `l` is a borrow of its check (`Bind::Borrow`).
+fn borrowed(cx: &FnCx, l: LocalId) -> bool {
+    cx.info.locals.get(l.0 as usize).is_some_and(|x| matches!(x.state, Bind::Borrow { .. }))
+}
+
+/// The binding `l` of the value `at`: of a borrow of a type not Copy, the
+/// place it derives from when `at` is one (`Alias`, so it is not copied,
+/// R-484), else a `let` that owns nothing of tails that read places
+/// (`owns::let_kind`, of several tails: `if c { h1.b } else { h2.b }`); of
+/// a Copy borrow, its value when it is bound (§5.4); an owned binding owns
+/// what it is bound to.
+fn bind_local(lw: &mut Lowerer, cx: &mut FnCx, (l, span): (LocalId, Span), at: At, out: &mut Vec<Stmt>) -> R<()> {
+    let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty) else {
+        return Err(internal(span, "a binding of no local"));
+    };
+    let (borrowed, copy) = (borrowed(cx, l), lw.m.copy(ty));
+    let (kind, s) = match at.place {
+        Some(p) if borrowed && !copy => (LocalKind::Alias { write: false }, StmtKind::Alias(l, p)),
+        _ => {
+            let mut e = at.e;
+            let kind = match borrowed {
+                true => crate::owns::let_kind(&mut e, copy, &mut |ty| cx.temp("__owned", ty)),
+                false => LocalKind::Value,
+            };
+            (kind, StmtKind::Let(l, e))
+        }
+    };
+    cx.locals[l.0 as usize].kind = kind;
+    out.push(stmt(span, s));
+    Ok(())
 }
 
 /// Constructor tag (and arity) of the ctor pattern `pat` against an enum
@@ -173,42 +271,6 @@ pub(super) fn tag_test(lw: &Lowerer, place: &Expr, tag: u32) -> R<Expr> {
     Ok(Expr::new(Types::BOOL, span, ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(t), rhs: Box::new(rhs) }))
 }
 
-/// Bindings of a (possibly refutable) pattern once it is known to match.
-pub(crate) fn pat_bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr, out: &mut Vec<Stmt>) -> R<()> {
-    let p = cx.ast.pat(pat);
-    let span = p.span;
-    match &p.kind {
-        PatKind::Bind(_) => {
-            let l = cx.pat_local(pat)?;
-            out.push(stmt(span, StmtKind::Let(l, place.clone())));
-            Ok(())
-        }
-        PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) | PatKind::Or(_) => Ok(()),
-        PatKind::TupleStruct { elems, .. } => {
-            let (tag, _) = ctor_of(lw, cx, pat, place.ty)?;
-            for (i, &el) in elems.iter().enumerate() {
-                let sub = payload(lw, place.clone(), tag, i as u32)?;
-                pat_bind(lw, cx, el, &sub, out)?;
-            }
-            Ok(())
-        }
-        PatKind::Tuple(elems) => {
-            for (i, &el) in elems.iter().enumerate() {
-                let sub = field(lw, place.clone(), i as u32)?;
-                pat_bind(lw, cx, el, &sub, out)?;
-            }
-            Ok(())
-        }
-        PatKind::Struct { fields, .. } => {
-            for (name, fp) in fields {
-                let sub = field_by_name(lw, place.clone(), &name.name, name.span)?;
-                pat_bind(lw, cx, *fp, &sub, out)?;
-            }
-            Ok(())
-        }
-    }
-}
-
 // ---------------------------------------------------------------- match
 
 pub(super) fn lower_match(
@@ -272,8 +334,8 @@ pub(crate) fn lower_match_with(
         || (!simple && lw.m.tys.is_aggregate(s.ty));
     let mut stmts = Vec::new();
     let place = match kept {
-        true => materialize_kept(cx, s, &mut stmts, "__match", &lw.m.tys),
-        false => materialize(cx, s, &mut stmts, "__match", &lw.m.tys),
+        true => materialize_kept(cx, s, &mut stmts, "__match", &mut lw.m),
+        false => materialize(cx, s, &mut stmts, "__match", &mut lw.m),
     };
     if simple {
         let mut sw_arms = Vec::new();

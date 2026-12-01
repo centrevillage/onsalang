@@ -409,8 +409,8 @@ fn a_write_of_another_field_keeps_an_alias() {
 /// of (as sema sees it, E0702): of `alias u = t`, a write of `t.1` loses
 /// neither a read nor a write of `u.0`, and loses `u.1` and `u` whole; an
 /// index that reads the alias is a use of its own, and past the arms of an
-/// `If` the alias remembers what either wrote. The loops compare with its
-/// place (`u.0` of before a loop, then a write of `t.1` in it, is rejected).
+/// `If` the alias remembers what either wrote. A loop compares the places
+/// of the uses in it ([`an_alias_used_in_a_loop_is_used_at_the_places_of_its_uses_there`]).
 #[test]
 fn an_alias_is_used_at_the_outermost_place_it_is_the_root_of() {
     let pair = |m: &mut Module| {
@@ -451,10 +451,6 @@ fn an_alias_is_used_at_the_outermost_place_it_is_the_root_of() {
     rejected(&m, Rule::V21, &lost);
     let m = with(&|m| vec![arms(vec![set(field(T, 0), 3)], vec![set(field(T, 1), 3)]), read_u(m, 0)]);
     rejected(&m, Rule::V21, &lost);
-    let m = with(&|m| {
-        vec![st(sp(), StmtKind::While(yes(), block(vec![read_u(m, 0), st(at(), StmtKind::Assign(field(T, 1), n(3)))])))]
-    });
-    rejected(&m, Rule::V21, "the alias 7 used in a loop that then writes a place it names not through it");
     // The place of an `Alias` is a use: `alias s = u.0` after `t.1`, not `u.1`.
     verify(&with(&|_| vec![set(field(T, 1), 3), alias(S, field(U, 0))])).expect("`alias s = u.0` after `t.1`");
     rejected(&with(&|_| vec![set(field(T, 1), 3), alias(S, field(U, 1))]), Rule::V21, &lost);
@@ -567,6 +563,48 @@ fn an_alias_used_in_a_loop_that_then_writes_its_place_is_rejected() {
         vec![st(sp(), StmtKind::While(yes(), block(vec![q0(), read(m, Q, 0), set(xs(0, 0), 1)])))]
     });
     verify(&m).expect("defined in the body");
+}
+
+/// V-21 in a loop: an alias of before it, used in it and then written not
+/// through it, is rejected when the write may overlap ([`disjoint`]) the
+/// place of a use in the loop, as sema sees it (§7, S-803): of `alias u =
+/// t`, `u.0` then `t.1` in a loop is accepted; `u.1` then `t.1`, `u` whole
+/// then `t.1`, and a use in either arm then `t.1` are not. A use in an outer
+/// loop is lost by a write in an inner one; the uses of an earlier loop are
+/// not those of the next.
+///
+/// [`disjoint`]: crate::paths::disjoint
+#[test]
+fn an_alias_used_in_a_loop_is_used_at_the_places_of_its_uses_there() {
+    let tuple = |m: &mut Module| m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
+    let pair = |m: &mut Module| {
+        let t = tuple(m);
+        st(sp(), StmtKind::Let(T, Expr::new(t, sp(), ExprKind::Zeroed)))
+    };
+    let read_u = |m: &mut Module, i| {
+        let u = Box::new(Expr::new(tuple(m), at(), ExprKind::Local(U)));
+        st(sp(), StmtKind::Expr(Expr::new(Types::U32, sp(), ExprKind::Field { base: u, index: i })))
+    };
+    let whole = |m: &mut Module| st(sp(), StmtKind::Expr(Expr::new(tuple(m), at(), ExprKind::Local(U))));
+    let t1 = || st(at(), StmtKind::Assign(Place::Field(Box::new(Place::Local(T)), 1), n(3)));
+    let lp = |body: Vec<Stmt>| st(sp(), StmtKind::While(yes(), block(body)));
+    let arms = |a: Vec<Stmt>, b: Vec<Stmt>| st(sp(), StmtKind::If(yes(), block(a), block(b)));
+    let with = |more: &dyn Fn(&mut Module) -> Vec<Stmt>| {
+        module(Mode::Inout, |m| [vec![pair(m), alias(U, Place::Local(T))], more(m)].concat())
+    };
+    let looped = "the alias 7 used in a loop that then writes a place it names not through it";
+    verify(&with(&|m| vec![lp(vec![read_u(m, 0), t1()]), read_u(m, 0)])).expect("`u.0`, then `t.1`, in a loop");
+    rejected(&with(&|m| vec![lp(vec![read_u(m, 1), t1()]), read_u(m, 0)]), Rule::V21, looped);
+    rejected(&with(&|m| vec![lp(vec![whole(m), t1()]), read_u(m, 0)]), Rule::V21, looped);
+    let m = with(&|m| vec![lp(vec![arms(vec![read_u(m, 0)], vec![read_u(m, 1)]), t1()]), read_u(m, 0)]);
+    rejected(&m, Rule::V21, looped);
+    // Nested: a use of the outer loop, a write of the inner; a use in an inner loop, a write in the next.
+    verify(&with(&|m| vec![lp(vec![read_u(m, 0), lp(vec![t1()])]), read_u(m, 0)])).expect("`u.0`, then `t.1` inner");
+    rejected(&with(&|m| vec![lp(vec![read_u(m, 1), lp(vec![t1()])]), read_u(m, 0)]), Rule::V21, looped);
+    rejected(&with(&|m| vec![lp(vec![lp(vec![read_u(m, 1)]), lp(vec![t1()])]), read_u(m, 0)]), Rule::V21, looped);
+    // `u.1` in a loop, then `u.0` and `t.1` in the next one.
+    let m = with(&|m| vec![lp(vec![read_u(m, 1)]), lp(vec![read_u(m, 0), t1()]), read_u(m, 0)]);
+    verify(&m).expect("the uses of an earlier loop");
 }
 
 /// The walk does not tell code no path reaches: a read after a `Return`
