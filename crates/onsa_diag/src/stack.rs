@@ -37,11 +37,12 @@ use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 /// 256 levels deep uses at most 1.1 MiB (255 nested calls `id(id(...))`;
 /// parentheses 0.7 MiB), and `build` of such a function to C about as much
 /// (8.6 MiB and 5.5 MiB with `onsa_core` not optimized). The forms that take
-/// the most in `build` take about 53 K each (`(x, x).0`, `[x][0]`), in the
-/// stages after lowering (the C backend), which are not optimized; lowering
-/// takes about 6 K each. The
-/// interpreter bounds its call depth well
-/// inside the stack (`onsa_interp::MAX_CALL_DEPTH`, measured there).
+/// the most in `build` take about 21 K a level (`x +% (x +% ...)`, a nested
+/// literal `[[x]]`: 5.2 MiB at 255 levels; 2026-12-01,
+/// `heavy_measure_the_stack_of_check_lowering_and_c`), in the C backend,
+/// which is not optimized; lowering takes up to about 6 K a level. The
+/// interpreter bounds its call depth well inside the stack
+/// (`onsa_interp::MAX_CALL_DEPTH`, measured there).
 pub const STACK_SIZE: usize = 64 << 20;
 
 thread_local! {

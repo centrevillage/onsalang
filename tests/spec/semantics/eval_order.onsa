@@ -144,6 +144,13 @@ test "the receiver is evaluated before the arguments" {
   assert log == 12
 }
 
+test "the receiver of len on an array of a fixed length is evaluated (R-343)" {
+  var log: U32 = 0
+  let n = mk(inout log, 1).len() + tick(inout log, 2)
+  assert n == 6
+  assert log == 12
+}
+
 test "arguments are evaluated left to right" {
   var log: U32 = 0
   let r = first_minus(tick_i(inout log, 1, 100), tick_i(inout log, 2, 10), tick_i(inout log, 3, 1))
