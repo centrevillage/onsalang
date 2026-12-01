@@ -1,0 +1,183 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§18.1"]
+// fixes = 0
+
+// R-553, S-1281 (ii), S-1282 (F3') (§5.2: "それ以外の位置（文、条件、二項演算子の被演算子、添字、範囲の端、借用と `inout` の引数）に置いたブロックの末尾の `move` は E0703 で、末尾の `move` ごとに一件、
+// その `move` を消す修正候補を示す"; "消費しない位置 … の末尾に書いた式が Copy でない値で、その場所の根が、その腕・ブロックの中で宣言した束縛 … なら、置けない（E0716）"; §18.1: "元の診断が … 唯一の誤りなら、
+// 当てた後の触れた単位の全てに … 診断を残さない"): a `move` that is written at the tail of a block, an `if` or a `match` that is put where nothing is consumed (a borrowed argument, a receiver, an operand,
+// and the base of a path whose value is `Copy`, which reads the field in every position), when the root of the tail is a binding that the arm or the block declares. The only error is the E0716 at the
+// tail, and there is no E0703 (its candidate, to remove the `move`, would leave the E0716 in the same stage: R-553), so nothing has a repair candidate (`fixes = 0`). The `move` at a tail whose root is a
+// place outside is an E0703 with the candidate, in negative/path_base_copy_move_outer.onsa (and in negative/move_tail_unconsumed.onsa for a borrowed argument). Each function holds one tail with the
+// `move`; the error is at the line of the tail.
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct G {
+  n: U32,
+  s: Str,
+}
+
+pub struct Q {
+  o: Option[U32],
+  b: Buf[F32],
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub rt fn mkg(k: U32) -> G {
+  G { n: k, s: "a" }
+}
+
+pub fn mkq(k: U32) -> Q uses {Alloc} {
+  Q { o: Some(k), b: Buf.zeroed(4) }
+}
+
+pub fn rdh(h: H) -> U32 {
+  h.n
+}
+
+pub fn eat(move x: U32) -> U32 {
+  x
+}
+
+pub fn ids(a: Str) -> Str {
+  a
+}
+
+// ------------------------------------------------------------------------ a borrowed argument
+
+pub fn borrowed_arg_block() -> U32 uses {Alloc} {
+  rdh({
+    let h = mkh(1)
+    move h //~ E0716
+  })
+}
+
+pub fn borrowed_arg_if(c: Bool, p: H) -> U32 uses {Alloc} {
+  rdh(if c {
+    let h = mkh(1)
+    move h //~ E0716
+  } else {
+    p
+  })
+}
+
+pub fn borrowed_arg_else_arm(c: Bool, p: H) -> U32 uses {Alloc} {
+  rdh(if c {
+    p
+  } else {
+    var h = mkh(2)
+    h.n = 3
+    move h //~ E0716
+  })
+}
+
+pub fn borrowed_arg_owned_arm(move o: Option[H]) -> U32 uses {Alloc} {
+  rdh(match move o { Some(h) => move h, None => mkh(0) }) //~ E0716
+}
+
+// ------------------------------------------------------------------------ a receiver and an operand
+
+pub fn receiver() -> U32 uses {Alloc} {
+  ({
+    let b: Buf[F32] = Buf.zeroed(4)
+    move b //~ E0716
+  }).len()
+}
+
+pub fn operand_of_a_comparison(c: Bool, a: Str, s: Str, u: Str) -> Bool uses {Alloc} {
+  (if c {
+    let t = ids(a)
+    move t //~ E0716
+  } else {
+    s
+  }) == u
+}
+
+// -------------------------------------------------- the base of a path whose value is `Copy`
+
+pub fn let_head() -> U32 uses {Alloc} {
+  let x = ({
+    let h = mkh(1)
+    move h //~ E0716
+  }).n
+  x
+}
+
+pub fn var_head(c: Bool, p: H) -> U32 uses {Alloc} {
+  var x = (if c {
+    let h = mkh(1)
+    move h //~ E0716
+  } else {
+    p
+  }).n
+  x = x + 1
+  x
+}
+
+pub fn assign_rhs() -> U32 uses {Alloc} {
+  var x: U32 = 0
+  x = ({
+    let h = mkh(1)
+    move h //~ E0716
+  }).n
+  x
+}
+
+pub fn tuple_elem() -> (U32, U32) uses {Alloc} {
+  (({
+    let h = mkh(1)
+    move h //~ E0716
+  }).n, 2)
+}
+
+pub fn move_arg() -> U32 uses {Alloc} {
+  eat(({
+    let h = mkh(1)
+    move h //~ E0716
+  }).n)
+}
+
+pub fn return_in_an_if(c: Bool) -> U32 uses {Alloc} {
+  if c {
+    return ({
+      let h = mkh(1)
+      move h //~ E0716
+    }).n
+  }
+  0
+}
+
+pub fn function_tail() -> U32 uses {Alloc} {
+  ({
+    let h = mkh(1)
+    move h //~ E0716
+  }).n
+}
+
+pub fn owned_arm(move o: Option[H]) -> U32 uses {Alloc} {
+  let x = (match move o { Some(h) => move h, None => mkh(0) }).n //~ E0716
+  x
+}
+
+pub fn try_form() -> Option[U32] uses {Alloc} {
+  let x = ({
+    let q = mkq(1)
+    move q //~ E0716
+  }).o?
+  Some(x)
+}
+
+pub fn dup_value() -> U32 {
+  let x = ({
+    let g = mkg(1)
+    move g //~ E0716
+  }).n
+  x
+}

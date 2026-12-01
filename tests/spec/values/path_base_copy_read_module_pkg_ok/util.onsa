@@ -1,0 +1,30 @@
+// The declarations that app.onsa uses: a struct that holds a value of a type parameter that may be `Affine` (`T: ?Dup`), and the generic functions that read the `Copy` field `n` of a block, an `if`
+// or a `match` over two of them. The tails are borrowed arguments of a type that is not known, so the reading that consumed the base would be an E0711 for each (§4.5: the body is checked by the bound).
+
+pub struct Hold[T: ?Dup] {
+  v: T,
+  n: U32,
+}
+
+pub enum Sel {
+  A,
+  B,
+}
+
+pub fn count[T: ?Dup](c: Bool, p: Hold[T], q: Hold[T]) -> U32 {
+  (if c { p } else { q }).n
+}
+
+pub fn count_let[T: ?Dup](c: Bool, p: Hold[T], q: Hold[T]) -> U32 {
+  let x = (if c { p } else { q }).n
+  x + 1
+}
+
+pub fn count_match[T: ?Dup](k: Sel, p: Hold[T], q: Hold[T]) -> U32 {
+  (match k { Sel.A => p, Sel.B => q }).n
+}
+
+pub fn count_owned[T: ?Dup](c: Bool, move p: Hold[T], move q: Hold[T]) -> U32 uses {Alloc} {
+  let x = (if c { p } else { q }).n
+  x + p.n + q.n
+}

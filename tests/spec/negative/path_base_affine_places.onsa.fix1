@@ -1,0 +1,145 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§9.1"]
+// fixes = 1
+
+// S-1280 (2), S-1282 (F3') (§5.2: "Affine の変数（フィールドの経路を含む）には `move` を書き"; "例外は関数の返り値 … と、中身を取り出す形 … で、… 書かなくても見える。Affine 値を `move` 無しでこれらの位置に置くと
+// E0711（修正候補は `move` の挿入）"; "フィールドとタプルの要素の経路の基に置いたブロックは、… Copy でなければ経路の位置を継ぐ"): the path whose value is not `Copy` (`.b`, a `Buf`) takes its place from the place where it is put,
+// as the block does without a path. The head of a `let` and of a `var`, the right side of an assignment, an element of a tuple, a struct, an array and a constructor are where a value is consumed, so
+// a tail that is an `Affine` value and has no `move` is an E0711 whose one candidate inserts the `move` (a binding of the block, an owned local, an arm of an `if`); the argument of a `move`
+// parameter is an E0703 (this parameter is `move`: write `move` before the argument), whose one candidate inserts it as well. The return value and the operand of `?` need no `move`
+// (values/path_base_affine_ok.onsa). The mark is at the line of the tail. One error per function. The copy of the file after the candidates is made with `UPDATE_GOLDEN`; the contract
+// of §18.1 checks that no diagnostic is left in the unit after each candidate (`fixes = 1`).
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct Inner {
+  b: Buf[F32],
+}
+
+pub struct Wrap {
+  inner: Inner,
+  n: U32,
+}
+
+pub struct K {
+  o: Option[Buf[F32]],
+  n: U32,
+}
+
+pub enum Sel {
+  A,
+  B,
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub fn mkw(k: U32) -> Wrap uses {Alloc} {
+  Wrap { inner: Inner { b: Buf.zeroed(4) }, n: k }
+}
+
+pub fn mkk(k: U32) -> K uses {Alloc} {
+  K { o: Some(Buf.zeroed(4)), n: k }
+}
+
+pub fn take_buf(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+// ------------------------------------------------------------------------ the head of a binding
+
+pub fn let_head() -> U32 uses {Alloc} {
+  let x = ({
+    let h = mkh(1)
+    move h //~ E0711
+  }).b
+  x.len()
+}
+
+pub fn var_head() -> U32 uses {Alloc} {
+  var x = ({
+    let h = mkh(1)
+    move h //~ E0711
+  }).b
+  x.fill!(1.0)
+  x.len()
+}
+
+pub fn let_head_if(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  let x = (if c { move a } else { move b }).b //~ E0711
+  x.len()
+}
+
+pub fn let_head_match(k: Sel) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  let x = (match k { Sel.A => move a, Sel.B => move b }).b //~ E0711
+  x.len()
+}
+
+pub fn let_head_nested_path() -> U32 uses {Alloc} {
+  let x = ({
+    let w = mkw(1)
+    move w //~ E0711
+  }).inner.b
+  x.len()
+}
+
+pub fn let_head_a_moved_parameter(move a: H) -> U32 uses {Alloc} {
+  let x = ({ move a }).b //~ E0711
+  x.len()
+}
+
+// ------------------------------------------------------------------------- where a value is put
+
+pub fn assign_rhs() -> U32 uses {Alloc} {
+  var x: Buf[F32] = Buf.zeroed(2)
+  x = ({
+    let h = mkh(1)
+    move h //~ E0711
+  }).b
+  x.len()
+}
+
+pub fn tuple_elem() -> (U32, Buf[F32]) uses {Alloc} {
+  (1, ({
+    let h = mkh(1)
+    move h //~ E0711
+  }).b)
+}
+
+pub fn array_elem() -> [Buf[F32]; 1] uses {Alloc} {
+  [({
+    let h = mkh(1)
+    move h //~ E0711
+  }).b]
+}
+
+pub fn ctor_elem() -> Option[Buf[F32]] uses {Alloc} {
+  Some(({
+    let h = mkh(1)
+    move h //~ E0711
+  }).b)
+}
+
+// ------------------------------------------------------------------ the argument of a `move` parameter
+
+pub fn move_arg() -> U32 uses {Alloc} {
+  take_buf(({
+    let h = mkh(1)
+    move h //~ E0703
+  }).b)
+}
+
+pub fn move_arg_if(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  take_buf((if c { move a } else { move b }).b) //~ E0703
+}

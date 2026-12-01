@@ -16,7 +16,7 @@ use super::place::{Place, bound_by, place_of};
 use super::state::{Releases, within};
 use crate::Kind;
 use crate::binding::{Bind, Head};
-use crate::body::{Copied, CopiedWhy, DropPoint, LocalId};
+use crate::body::{Copied, CopiedWhy, DropPoint, LocalId, Outcome};
 
 /// The drop points `points` of a body that stay: a point of a binding
 /// released on every path (`unless`) is kept if one of its releases copied
@@ -51,12 +51,17 @@ impl Walker<'_> {
     pub(super) fn release(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), kind: Kind) {
         let (l, whole) = (p.root, p.proj.is_empty());
         let state = self.info.locals[l.0 as usize].state;
+        if kind == Kind::Copy {
+            return;
+        }
+        // A copy; a release copies if used after (`settled`).
+        self.outcome(x, Outcome::Dup);
         let rows = match () {
-            _ if kind == Kind::Copy => return,
             _ if state.owned() && !whole => vec![(l, CopiedWhy::Part)],
             _ if state.owned() => match self.holder(p) {
                 Some(head) => vec![(l, CopiedWhy::Held(head))],
                 None => {
+                    self.outcome(x, Outcome::Release);
                     r.cur.change(l, |d| d.released(l, x));
                     if self.inside.calls > 0 {
                         let change = Changed { place: p.clone(), at, direct: None, release: true };

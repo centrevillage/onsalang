@@ -857,10 +857,15 @@ fn where_a_move_is_written() {
     let all = [Pos::Read, Pos::Arg(Mode::Borrow), Pos::Arg(Mode::Inout), Pos::Kept, Pos::MoveArg, Pos::Bind];
     let all = all.into_iter().chain([Pos::Own, Pos::Value, Pos::Return, Pos::Extract, Pos::Unknown]);
     let (consumes, takes): (Vec<_>, Vec<_>) =
-        all.map(|p| (p.consumes().then_some(p), p.takes_move().then_some(p))).unzip();
+        all.clone().map(|p| (p.row().consumes.then_some(p), p.row().takes_move.then_some(p))).unzip();
     let consumes: Vec<Pos> = consumes.into_iter().flatten().collect();
     assert_eq!(consumes, [Pos::MoveArg, Pos::Own, Pos::Value, Pos::Return, Pos::Extract]);
     assert_eq!(takes.into_iter().flatten().collect::<Vec<_>>(), [Pos::MoveArg, Pos::Own, Pos::Value]);
+    // S-1280 (2): the base of a path taken out stands where the path does; a base read is read, or waits.
+    for p in all {
+        let base = if p.row().consumes || p.row().waits { p } else { Pos::Read };
+        assert_eq!(p.row().base, base, "{p:?}");
+    }
 }
 
 /// The places of the walk and their overlap (§5.2).
@@ -4030,4 +4035,136 @@ pub fn two(move s: Str, n: U32) -> U32 uses {{Alloc}} {{ n }}
     }
     // Both kinds are met (a place held is the one with a row alone), so the test reads something.
     assert!(released > 0 && held > 0, "{released} released, {held} held");
+}
+
+const HOLDERS: &str = "pub fn mkhold() -> Holder uses {Alloc} { Holder { buf: Buf.zeroed(1), n: 1 } }
+";
+
+/// The function `name` of `body` after [`PRELUDE`] and [`HOLDERS`], with no
+/// diagnostic: the texts of what `f` picks of its body info, by
+/// expressions, and its drop points' texts.
+fn of_holders<T>(body: &str, name: &str, f: impl Fn(&crate::body::BodyInfo) -> Vec<(ExprId, T)>) -> Vec<(String, T)> {
+    let src = format!("{PRELUDE}{HOLDERS}{body}");
+    let (pkg, a) = analyzed(&src);
+    let said: Vec<_> = a.diagnostics.iter().filter(|d| d.span.file == FileId(0)).collect();
+    assert!(said.is_empty(), "{said:?}");
+    let id = (0..a.defs.len() as u32).map(crate::DefId).find(|&d| a.def(d).name == name).expect("the function");
+    let ast = &crate::module_of_def(&pkg, &a, id).expect("its module").parsed.ast;
+    let mut rows = f(&a.bodies[&id]);
+    rows.sort_by_key(|(e, _)| ast.expr(*e).span.start);
+    let text = |e: ExprId| src[ast.expr(e).span.start as usize..ast.expr(e).span.end as usize].to_string();
+    rows.into_iter().map(|(e, t)| (text(e), t)).collect()
+}
+
+/// W8-04 (decided, the split point 6): a consumption of a value that is not
+/// Copy has one outcome, after the releases used after are known (S-1030):
+/// the last use of an owned binding moves, a Dup value used after is copied
+/// and its last use released, a field of an owned binding and of a value made
+/// is taken out (S-85, D2), a Dup value of a borrowed parameter and a Dup
+/// field are copied (S-1034); a Copy value has none.
+#[test]
+fn each_consumption_has_one_outcome() {
+    use crate::body::Outcome::{Dup, Move, Release, TakeOut};
+    let body = "pub fn last() uses {Alloc} {
+  let b = mk()
+  take(move b)
+}
+pub fn after(move s: Str) uses {Alloc} {
+  ts(s)
+  ts(s)
+}
+pub fn part(move h: Holder) uses {Alloc} {
+  take(move h.buf)
+}
+pub fn made() uses {Alloc} {
+  take(mkhold().buf)
+}
+pub fn lent(s: Str) uses {Alloc} {
+  ts(s)
+}
+pub fn copy(n: U32) {
+  tk(n)
+}
+";
+    let rows = |name: &str| of_holders(body, name, |i| i.outcomes.iter().map(|(&e, &o)| (e, o)).collect());
+    let row = |t: &str, o| (t.to_string(), o);
+    assert_eq!(rows("last"), [row("b", Move)]);
+    assert_eq!(rows("after"), [row("s", Dup), row("s", Release)]);
+    assert_eq!(rows("part"), [row("h.buf", TakeOut)]);
+    assert_eq!(rows("made"), [row("mkhold().buf", TakeOut)]);
+    assert_eq!(rows("lent"), [row("s", Dup)]);
+    assert_eq!(rows("copy"), []);
+}
+
+/// S-1281 (ii), S-1282 (F3'): a path of a Copy value reads a block, an `if`
+/// or a `match` at its root wherever it stands, so the tails are not consumed
+/// (`a` is used after, a value made at a tail is dropped there); a path that
+/// is not Copy takes the position (its tails move, S-1280); a call at the root
+/// is taken out of as before (its whole dropped at the path, D2).
+#[test]
+fn a_copy_path_reads_a_block_at_its_root() {
+    let body = "pub fn copy_path(c: Bool) -> U32 uses {Alloc} {
+  let a = Holder { buf: mk(), n: 1 }
+  let b = Holder { buf: mk(), n: 2 }
+  let x = (if c { a } else { b }).n
+  x + a.n + len_of(b.buf)
+}
+pub fn affine_path(c: Bool) -> U32 uses {Alloc} {
+  let a = Holder { buf: mk(), n: 1 }
+  let b = Holder { buf: mk(), n: 2 }
+  take((if c { move a } else { move b }).buf)
+  a.n
+}
+";
+    assert_eq!(diags(&format!("{HOLDERS}{body}")), [at(12, MOVED)]);
+    let temps = |name: &str| {
+        let body = "pub fn block() -> U32 uses {Alloc} {
+  let x = ({ mkhold() }).n
+  x
+}
+pub fn call() -> U32 uses {Alloc} {
+  let x = mkhold().n
+  x
+}
+";
+        let len = |s: Span| (s.end - s.start) as usize;
+        of_holders(body, name, |i| {
+            (i.drops.iter())
+                .filter_map(|d| if let crate::body::Dropped::Temp(e) = d.what { Some((e, len(d.at))) } else { None })
+                .collect()
+        })
+    };
+    // The value made dropped, and the length of the text it is dropped at.
+    assert_eq!(temps("block"), [("mkhold()".to_string(), "mkhold()".len())]);
+    assert_eq!(temps("call"), [("mkhold()".to_string(), "mkhold().n".len())]);
+}
+
+/// R-553 (§18.1, S-799): a tail `move` at a position that consumes nothing,
+/// on a binding the block declares, is its E0716 alone (no E0703, which a
+/// candidate would leave the E0716 of); on a place outside, the E0703.
+#[test]
+fn a_tail_move_on_a_binding_of_the_block_is_its_e0716() {
+    let inner = "pub fn t() -> U32 uses {Alloc} {
+  len_of({
+    let h = mk()
+    move h
+  })
+}
+";
+    assert_eq!(all_found(inner), [(Code::E0716, 4, "move h".to_string())]);
+    let outer = "pub fn t(c: Bool) -> U32 uses {Alloc} {
+  let a = mk()
+  len_of(if c { move a } else { mk() })
+}
+";
+    assert_eq!(all_found(outer), [(Code::E0703, 3, "a".to_string())]);
+    let path = "pub fn t() -> U32 uses {Alloc} {
+  let x = ({
+    let h = Holder { buf: mk(), n: 1 }
+    move h
+  }).n
+  x
+}
+";
+    assert_eq!(all_found(path), [(Code::E0716, 4, "move h".to_string())]);
 }

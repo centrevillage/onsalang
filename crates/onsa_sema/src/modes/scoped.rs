@@ -64,11 +64,24 @@ impl Walker<'_> {
     /// Copy and whose root, the binding it derives from (S-796), `within`
     /// declares; not a binding that needs no drop (S-1118), nor a tail of the
     /// error type (§18.1). At the tail, noted at the binding; no candidate.
+    /// A tail `move` on such a place is of it, and has no E0703 (R-553).
     pub(super) fn ends_inside(&mut self, leaves: &[Leaf], within: ExprId, reader: Reader) {
-        let inside = self.ast.expr(within).span;
+        let (inside, mut found) = (self.ast.expr(within).span, false);
         for leaf in leaves.iter().filter(|l| !l.through()) {
-            let What::Place(b) = leaf.what else { continue };
+            // R-553: a tail `move` on a place is the place's; it is E0716 only (§18.1).
+            let (b, moved) = match leaf.what {
+                What::Place(b) => (b, None),
+                What::Value(v) => match self.ast.expr(v).kind {
+                    ExprKind::Move(y) => (self.ast.without_parens(y), Some(v)),
+                    _ => continue,
+                },
+                What::Unit(_) | What::Exits => continue,
+            };
             let Some(place) = place_of(self.ast, self.names, b) else {
+                // R-198's E0711.
+                if moved.is_some() {
+                    continue;
+                }
                 bug(Some(self.ast.expr(b).span), "a place leaf with no place")
             };
             let local = |l: LocalId| &self.info.locals[l.0 as usize];
@@ -87,10 +100,13 @@ impl Walker<'_> {
             if local(l).state == (Bind::Borrow { no_drop: true }) || copied {
                 continue;
             }
-            let made = leaves.iter().all(|o| std::ptr::eq(o, leaf) || matches!(o.what, What::Value(_)));
-            let (viewed, whole) = (place.root != l || leaf.viewed, place.proj.is_empty());
-            let d = self.scoped_diag(leaf, Ends { local: l, viewed, whole, made }, reader);
-            return self.report(d);
+            self.m.ended.extend(moved);
+            if !std::mem::replace(&mut found, true) {
+                let made = leaves.iter().all(|o| std::ptr::eq(o, leaf) || matches!(o.what, What::Value(_)));
+                let (viewed, whole) = (place.root != l || leaf.viewed, place.proj.is_empty());
+                let d = self.scoped_diag(leaf, Ends { local: l, viewed, whole, made }, reader);
+                self.report(d);
+            }
         }
     }
 

@@ -1,0 +1,154 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§9.1"]
+
+// S-1280 (2), S-1282 (F3') (§5.2: "返り値の位置と取り出す形（`?`・`move self`）に置いた、Copy でない経路の基のブロック・`if`・`match` の末尾は経路の位置を継ぎ、`move` を書かない"; "返り値の位置に書いた `move` …
+// は意味を変えない余分な情報で、検査は受け付ける"): a path whose value is not `Copy` (`.b`, a `Buf`; `.inner` and `.o`) that is put at the return value or taken out (`?`, the receiver of a `move self`
+// method) takes the place of its block, so a tail that is an `Affine` value needs no `move`: a binding of the block (`({ let h = mk(2) … h }).b`), an owned local, an arm of an `if` or of a `match`. A
+// `move` that is written there is accepted as at a return value. The case is checked and not run: this version does not take a field out of a value at lowering (E0200 at `onsa test`). Where the path is put at the
+// head of a binding or where a value is put, the tail needs the `move` (negative/path_base_affine_places.onsa). A tail whose path is `Copy` is not here (values/path_base_copy_read.onsa).
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct Inner {
+  b: Buf[F32],
+}
+
+pub struct Wrap {
+  inner: Inner,
+  n: U32,
+}
+
+pub struct K {
+  o: Option[Buf[F32]],
+  n: U32,
+}
+
+pub enum Sel {
+  A,
+  B,
+}
+
+impl Inner {
+  pub fn into(move self) -> Buf[F32] {
+    self.b
+  }
+}
+
+pub fn mk(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(k) }
+}
+
+pub fn mkw(k: U32) -> Wrap uses {Alloc} {
+  Wrap { inner: Inner { b: Buf.zeroed(k) }, n: k }
+}
+
+pub fn mkk(k: U32) -> K uses {Alloc} {
+  K { o: Some(Buf.zeroed(k)), n: k }
+}
+
+// ------------------------------------------------------------------------ the return value
+
+pub fn ret_block(c: Bool) -> Buf[F32] uses {Alloc} {
+  if c {
+    return ({
+      let h = mk(2)
+      h
+    }).b
+  }
+  Buf.zeroed(1)
+}
+
+pub fn ret_tail() -> Buf[F32] uses {Alloc} {
+  ({
+    let h = mk(3)
+    h
+  }).b
+}
+
+pub fn ret_if(c: Bool) -> Buf[F32] uses {Alloc} {
+  let a = mk(4)
+  let b = mk(5)
+  (if c { a } else { b }).b
+}
+
+pub fn ret_if_arm_binding(c: Bool, p: H) -> Buf[F32] uses {Alloc} {
+  (if c {
+    let h = mk(6)
+    h
+  } else {
+    let g = mk(7)
+    g
+  }).b
+}
+
+pub fn ret_match(k: Sel) -> Buf[F32] uses {Alloc} {
+  let a = mk(8)
+  let b = mk(9)
+  (match k { Sel.A => a, Sel.B => b }).b
+}
+
+pub fn ret_owned_arm(move o: Option[H]) -> Buf[F32] uses {Alloc} {
+  (match move o { Some(h) => h, None => mk(1) }).b
+}
+
+pub fn ret_move_written(c: Bool) -> Buf[F32] uses {Alloc} {
+  let a = mk(10)
+  let b = mk(11)
+  if c {
+    return (if c { move a } else { move b }).b
+  }
+  ({
+    let h = mk(12)
+    move h
+  }).b
+}
+
+// ----------------------------------------------------- a `move self` method and `?`
+
+pub fn into_if(c: Bool) -> Buf[F32] uses {Alloc} {
+  let a = mkw(2)
+  let b = mkw(3)
+  (if c { a } else { b }).inner.into()
+}
+
+pub fn into_block() -> Buf[F32] uses {Alloc} {
+  ({
+    let w = mkw(4)
+    w
+  }).inner.into()
+}
+
+pub fn try_block() -> Option[U32] uses {Alloc} {
+  let x = ({
+    let k = mkk(5)
+    k
+  }).o?
+  Some(x.len())
+}
+
+pub fn try_if(c: Bool) -> Option[U32] uses {Alloc} {
+  let a = mkk(6)
+  let b = mkk(7)
+  let x = (if c { a } else { b }).o?
+  Some(x.len())
+}
+
+pub fn try_none() -> Option[U32] uses {Alloc} {
+  let x = ({
+    let k = K { o: None, n: 1 }
+    k
+  }).o?
+  Some(x.len())
+}
+
+pub fn try_move_written() -> Option[U32] uses {Alloc} {
+  let x = ({
+    let k = mkk(8)
+    move k
+  }).o?
+  Some(x.len())
+}

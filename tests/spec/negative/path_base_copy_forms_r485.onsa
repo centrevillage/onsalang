@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2"]
+// fixes = 0
+
+// R-485, S-1281 (ii), S-1282 (F3') (§5.2: "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で"): the five forms of R-485 (a path `.n` of a block whose
+// tail is the binding `h` of the block, at each position), as they were written there. Before the decision the position alone changed the result: the return value and the tail of the function
+// passed without a mark, the head of a `let` was an E0711 and the argument of a `move` parameter an E0703. The path `.n` is `Copy`, so the base reads the field in every position, and the tail `h` of
+// the block, which is not `Copy`, ends before the field is read: an E0716 at the tail in the four forms that have a binding of the block as the tail, with no repair candidate (`fixes = 0`). The form
+// that reads the field of a call result (`mkh(1).n`) has no block and no binding of a block: a temporary value that the path reads and drops after (`Alloc` is in the row), as before, with no error.
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub fn eat(move x: U32) -> U32 {
+  x
+}
+
+// the return value (the `return` is in an `if`, so that `onsa fmt` keeps it)
+pub fn ret(c: Bool) -> U32 uses {Alloc} {
+  if c {
+    return ({
+      let h = mkh(1)
+      h //~ E0716
+    }).n
+  }
+  0
+}
+
+// the tail of the function
+pub fn tail_value() -> U32 uses {Alloc} {
+  ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+}
+
+// the head of a `let`
+pub fn let_head() -> U32 uses {Alloc} {
+  let x = ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+  x
+}
+
+// the field of a call result: no block, no error
+pub fn call_result_field() -> U32 uses {Alloc} {
+  let x = mkh(1).n
+  x
+}
+
+// the argument of a `move` parameter
+pub fn move_arg() -> U32 uses {Alloc} {
+  eat(({
+    let h = mkh(1)
+    h //~ E0716
+  }).n)
+}

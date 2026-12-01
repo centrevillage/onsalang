@@ -1,0 +1,154 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§18.1"]
+// fixes = 1
+
+// S-1281 (ii), S-1282 (F3'), R-553 (§5.2: "それ以外の位置（文、条件、二項演算子の被演算子、添字、範囲の端、借用と `inout` の引数）に置いたブロックの末尾の `move` は E0703 で、末尾の `move` ごとに一件、その
+// `move` を消す修正候補を示す"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基"): a `move` that is written at a tail whose root is a place outside
+// (an owned local or a `move` parameter), where the tail is the base of a path whose value is `Copy`. The base reads the field and consumes nothing, so the `move` is an E0703 at its operand, in every
+// position (the head of a `let` and of a `var`, the right side of an assignment, an element of a tuple, a struct, an array and a constructor, the argument of a `move` parameter, the return value, the operand of
+// `?`), for a tail that is an `Affine` value (`H` holds a `Buf`) and for one that is a `Dup` value that is not `Copy` (`G` holds a `Str`). The one candidate removes the `move`; the contract of §18.1 checks that no
+// diagnostic is left in the unit after it (`fixes = 1`; the copy of the file after the candidates is made with `UPDATE_GOLDEN`). A `move` at the tail whose root is a binding of the block is an E0716, in
+// negative/path_base_move_tail_local.onsa. One error per function (the unit stops at its first error); where a function has two tails with a `move`, the first is reported.
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct G {
+  n: U32,
+  s: Str,
+}
+
+pub struct Pt {
+  x: U32,
+  y: U32,
+}
+
+pub struct Q {
+  o: Option[U32],
+  b: Buf[F32],
+}
+
+pub enum Sel {
+  A,
+  B,
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub fn mkq(k: U32) -> Q uses {Alloc} {
+  Q { o: Some(k), b: Buf.zeroed(4) }
+}
+
+pub fn eat(move x: U32) -> U32 {
+  x
+}
+
+// ------------------------------------------------------------------------ the head of a binding
+
+pub fn let_head(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  let x = (if c { move a } else { b }).n //~ E0703
+  x + a.n
+}
+
+pub fn let_head_one_tail(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let x = (if c { move a } else { mkh(2) }).n //~ E0703
+  x + a.n
+}
+
+pub fn let_head_else_tail(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let x = (if c { mkh(2) } else { move a }).n //~ E0703
+  x + a.n
+}
+
+pub fn let_head_match(k: Sel) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let x = (match k { Sel.A => move a, Sel.B => mkh(2) }).n //~ E0703
+  x + a.n
+}
+
+pub fn let_head_block() -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let x = ({ move a }).n //~ E0703
+  x + a.n
+}
+
+pub fn let_head_move_parameter(c: Bool, move a: H, move b: H) -> U32 uses {Alloc} {
+  let x = (if c { move a } else { b }).n //~ E0703
+  x + a.n
+}
+
+pub fn let_head_dup(c: Bool, move p: G, move q: G) -> U32 uses {Alloc} {
+  let x = (if c { move p } else { q }).n //~ E0703
+  x + p.n
+}
+
+pub fn var_head(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  var x = (if c { move a } else { mkh(2) }).n //~ E0703
+  x = x + a.n
+  x
+}
+
+// ------------------------------------------------------------------------- where a value is put
+
+pub fn assign_rhs(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  var x: U32 = 0
+  x = (if c { move a } else { mkh(2) }).n //~ E0703
+  x + a.n
+}
+
+pub fn tuple_elem(c: Bool) -> (U32, U32) uses {Alloc} {
+  let a = mkh(1)
+  ((if c { move a } else { mkh(2) }).n, a.n) //~ E0703
+}
+
+pub fn struct_elem() -> Pt uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  Pt { x: ({ move a }).n, y: b.n } //~ E0703
+}
+
+pub fn array_elem(c: Bool) -> [U32; 2] uses {Alloc} {
+  let a = mkh(1)
+  [(if c { move a } else { mkh(2) }).n, a.n] //~ E0703
+}
+
+pub fn ctor_elem(c: Bool) -> Option[U32] uses {Alloc} {
+  let a = mkh(1)
+  Some((if c { move a } else { mkh(2) }).n) //~ E0703
+}
+
+pub fn move_arg(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let x = eat((if c { move a } else { mkh(2) }).n) //~ E0703
+  x + a.n
+}
+
+// ----------------------------------------------------------------- the return value and `?`
+
+pub fn return_in_an_if(c: Bool, move a: H) -> U32 uses {Alloc} {
+  if c {
+    return (if c { move a } else { mkh(2) }).n //~ E0703
+  }
+  a.n
+}
+
+pub fn function_tail(c: Bool, move a: H) -> U32 uses {Alloc} {
+  (if c { move a } else { mkh(2) }).n //~ E0703
+}
+
+pub fn try_form(c: Bool) -> Option[U32] uses {Alloc} {
+  let a = mkq(1)
+  let x = (if c { move a } else { mkq(2) }).o? //~ E0703
+  Some(x + a.b.len())
+}

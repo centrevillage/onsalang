@@ -1,0 +1,274 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.2"]
+
+// S-1281 (ii), S-1282 (F3'), R-485 (§5.2: "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で（`(if c { a } else { b }).n` は
+// `a` を消費しない）"; §12.2: "消費しない位置（… 添字とフィールドを読む基）"): a block, an `if` or a `match` that is the base of a field or a tuple element whose value is `Copy` reads the field
+// where the path is put, so the tails are not consumed, in every position: the head of a `let` and of a `var`, the right side of an assignment, an element of a tuple, a struct, an array and a
+// constructor, the argument of a `move` parameter, the return value, and the operand of `?` (`.o?`, whose value `Option[U32]` is `Copy`). No `move` is written, and the tails stay usable after (`a` is read
+// after `(if c { a } else { b }).n`). The tails are an owned local, a borrowed argument, a path of `self`, the binding of a borrowed `match` arm, an `inout` argument and the base of a nested path. A tail
+// that is borrowed or `inout` is not moved, so the old reading (the base is consumed where the path is put) is an E0711 or an E0704 here (negative/path_base_affine_places.onsa keeps the field that is not `Copy`).
+// Each value follows from the code by hand. A `Dup` base that is not `Copy` is in values/path_base_copy_read_dup.onsa (`Str` is not run by this version). The positions that stay as they are (a `Copy`
+// struct, a nested path read at the return) are in values/path_base_copy_read_stays.onsa; the tail that is a binding of the block is in negative/path_base_copy_block_binding.onsa.
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct W {
+  l: H,
+  r: H,
+}
+
+pub struct Pt {
+  x: U32,
+  y: U32,
+}
+
+pub enum Sel {
+  A,
+  B,
+}
+
+pub struct Q {
+  o: Option[U32],
+  b: Buf[F32],
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub fn mkq(k: U32) -> Q uses {Alloc} {
+  Q { o: Some(k), b: Buf.zeroed(4) }
+}
+
+pub fn eat(move x: U32) -> U32 {
+  x
+}
+
+// ------------------------------------------------------------------------ the head of a binding
+
+pub fn let_owned(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  let x = (if c { a } else { b }).n
+  x + a.b.len() + b.n
+}
+
+pub fn let_owned_match(k: Sel) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  let x = (match k { Sel.A => a, Sel.B => b }).n
+  x + a.b.len() + b.n
+}
+
+pub fn let_owned_block() -> U32 uses {Alloc} {
+  let a = mkh(5)
+  let x = ({ a }).n
+  x + a.n
+}
+
+pub fn var_owned(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  var x = (if c { a } else { b }).n
+  x = x + a.n
+  x
+}
+
+pub fn let_borrowed(c: Bool, p: H, q: H) -> U32 {
+  let x = (if c { p } else { q }).n
+  x + 1
+}
+
+pub fn let_nested_if(c: Bool, d: Bool, p: H, q: H, r: H) -> U32 {
+  let x = (if c { if d { p } else { q } } else { r }).n
+  x
+}
+
+// ------------------------------------------------------------------------- where a value is put
+
+pub fn assign_owned(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  var x: U32 = 0
+  x = (if c { a } else { b }).n
+  x + a.n + b.n
+}
+
+pub fn tuple_elem(c: Bool) -> (U32, U32) uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  ((if c { a } else { b }).n, a.n)
+}
+
+pub fn struct_elem(c: Bool) -> Pt uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  Pt { x: (if c { a } else { b }).n, y: b.n }
+}
+
+pub fn array_elem(c: Bool) -> [U32; 2] uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  [(if c { a } else { b }).n, a.n]
+}
+
+pub fn ctor_elem(c: Bool) -> Option[U32] uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  Some((if c { a } else { b }).n)
+}
+
+pub fn move_arg(c: Bool) -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  let x = eat((if c { a } else { b }).n)
+  x + a.n
+}
+
+// ----------------------------------------------------------------- the return value and `?`
+
+pub fn ret_tail(c: Bool, p: H, q: H) -> U32 {
+  (if c { p } else { q }).n
+}
+
+pub fn ret_return(c: Bool, p: H, q: H) -> U32 {
+  if c {
+    return (if c { p } else { q }).n
+  }
+  (if c { p } else { q }).n
+}
+
+pub fn ret_match(k: Sel, p: H, q: H) -> U32 {
+  (match k { Sel.A => p, Sel.B => q }).n
+}
+
+pub fn try_form(c: Bool) -> Option[U32] uses {Alloc} {
+  let a = mkq(1)
+  let b = mkq(2)
+  let x = (if c { a } else { b }).o?
+  Some(x + a.b.len())
+}
+
+// ----------------------------------------------------- a tail that is not an owned local
+
+pub fn inout_tail(c: Bool, inout a: H, inout b: H) -> U32 {
+  let x = (if c { a } else { b }).n
+  a.n = x + 1
+  x
+}
+
+impl W {
+  pub fn pick(self, c: Bool) -> U32 {
+    (if c { self.l } else { self.r }).n
+  }
+
+  pub fn pick_let(self, c: Bool) -> U32 {
+    let x = (if c { self.l } else { self.r }).n
+    x + 1
+  }
+}
+
+pub fn arm_borrowed(o: Option[H], g: H) -> U32 {
+  let x = (match o { Some(e) => e, None => g }).n
+  x
+}
+
+pub fn tuple_path(c: Bool) -> U32 uses {Alloc} {
+  let t: (U32, Buf[F32]) = (1, Buf.zeroed(2))
+  let u: (U32, Buf[F32]) = (2, Buf.zeroed(3))
+  let x = (if c { t } else { u }).0
+  x + t.1.len()
+}
+
+pub fn in_a_loop() -> U32 uses {Alloc} {
+  let a = mkh(1)
+  let b = mkh(2)
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + (if i % 2 == 0 { a } else { b }).n
+  }
+  s + a.n
+}
+
+test "the head of a binding" {
+  assert let_owned(true) == 7
+  assert let_owned(false) == 8
+  assert let_owned_match(Sel.A) == 7
+  assert let_owned_match(Sel.B) == 8
+  assert let_owned_block() == 10
+  assert var_owned(true) == 2
+  assert var_owned(false) == 3
+  let p = mkh(7)
+  let q = mkh(8)
+  let r = mkh(9)
+  assert let_borrowed(true, p, q) == 8
+  assert let_borrowed(false, p, q) == 9
+  assert let_nested_if(true, true, p, q, r) == 7
+  assert let_nested_if(true, false, p, q, r) == 8
+  assert let_nested_if(false, true, p, q, r) == 9
+}
+
+test "where a value is put" {
+  assert assign_owned(true) == 4
+  assert assign_owned(false) == 5
+  let t = tuple_elem(true)
+  assert t.0 == 1
+  assert t.1 == 1
+  let u = tuple_elem(false)
+  assert u.0 == 2
+  assert u.1 == 1
+  let s = struct_elem(true)
+  assert s.x == 1
+  assert s.y == 2
+  let v = struct_elem(false)
+  assert v.x == 2
+  assert v.y == 2
+  let xs = array_elem(true)
+  assert xs[0] == 1
+  assert xs[1] == 1
+  let ys = array_elem(false)
+  assert ys[0] == 2
+  assert ys[1] == 1
+  assert ctor_elem(true) == Some(1)
+  assert ctor_elem(false) == Some(2)
+  assert move_arg(true) == 2
+  assert move_arg(false) == 3
+}
+
+test "the return value and the operand of `?`" {
+  let p = mkh(7)
+  let q = mkh(8)
+  assert ret_tail(true, p, q) == 7
+  assert ret_tail(false, p, q) == 8
+  assert ret_return(true, p, q) == 7
+  assert ret_return(false, p, q) == 8
+  assert ret_match(Sel.A, p, q) == 7
+  assert ret_match(Sel.B, p, q) == 8
+  assert try_form(true) == Some(5)
+  assert try_form(false) == Some(6)
+}
+
+test "a tail that is not an owned local" {
+  var a = mkh(10)
+  var b = mkh(20)
+  assert inout_tail(true, inout a, inout b) == 10
+  assert a.n == 11
+  assert inout_tail(false, inout a, inout b) == 20
+  assert a.n == 21
+  let w = W { l: mkh(3), r: mkh(4) }
+  assert w.pick(true) == 3
+  assert w.pick(false) == 4
+  assert w.pick_let(true) == 4
+  assert w.pick_let(false) == 5
+  assert arm_borrowed(Some(mkh(5)), mkh(6)) == 5
+  assert arm_borrowed(None, mkh(6)) == 6
+  assert tuple_path(true) == 3
+  assert tuple_path(false) == 4
+  // i = 0, 1, 2 read a, b, a: 1 + 2 + 1, and a.n after the loop is 1.
+  assert in_a_loop() == 5
+}

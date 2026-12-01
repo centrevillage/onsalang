@@ -1,0 +1,38 @@
+use util.{H, mkh, mkq, eat}
+
+pub fn let_head() -> U32 uses {Alloc} {
+  let x = ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+  x
+}
+
+pub fn move_arg(c: Bool, p: H) -> U32 uses {Alloc} {
+  eat((if c {
+    let h = mkh(1)
+    h //~ E0716
+  } else {
+    p
+  }).n)
+}
+
+pub fn return_in_an_if(c: Bool, move o: Option[H]) -> U32 uses {Alloc} {
+  if c {
+    return (match move o { Some(h) => h, None => mkh(0) }).n //~ E0716
+  }
+  1
+}
+
+pub fn try_form() -> Option[U32] uses {Alloc} {
+  let x = ({
+    let q = mkq(1)
+    q //~ E0716
+  }).o?
+  Some(x)
+}
+
+pub fn the_tails_that_stay(c: Bool, p: H, q: H) -> U32 {
+  let x = (if c { p } else { q }).n
+  x
+}

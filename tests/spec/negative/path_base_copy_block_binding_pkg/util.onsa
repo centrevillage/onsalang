@@ -1,0 +1,29 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§15.1"]
+// fixes = 0
+
+// S-1281 (ii), S-1282 (F3') (§5.2) across modules: the types and the makers that app.onsa uses. The E0716 of a tail that is a binding of its own block, `if` arm or `match` arm and is not `Copy`, at the
+// base of a path whose value is `Copy`, is found in app.onsa at the tail, whatever module declares the struct, the maker and the method that the binding holds (§15.1). No repair candidate (`fixes = 0`).
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct Q {
+  o: Option[U32],
+  b: Buf[F32],
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub fn mkq(k: U32) -> Q uses {Alloc} {
+  Q { o: Some(k), b: Buf.zeroed(4) }
+}
+
+pub fn eat(move x: U32) -> U32 {
+  x
+}

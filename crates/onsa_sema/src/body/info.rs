@@ -239,6 +239,12 @@ pub struct BodyInfo {
     /// drop points by them; the notes of the E0601 of a drop and Core
     /// (W8-04) read them alone. Not of a flow's body.
     pub copied: Vec<Copied>,
+    /// What each consumption of a value that is not Copy does, by the
+    /// expression consumed (without parentheses): a place, or a path of a
+    /// value made (§5.2, §12.2; decided after the releases used after are
+    /// copies, S-1030). The modes stage writes them, Core reads them (D-15,
+    /// W8-04). Not of a flow's body.
+    pub outcomes: HashMap<ExprId, Outcome>,
     /// The parts of the values the patterns and the `move _` parameters bind
     /// to no name (§5.4, S-1036, S-1044), with their types: the modes stage
     /// drops those of an owned head.
@@ -285,6 +291,21 @@ pub struct Copied {
     pub root: LocalId,
     pub at: ExprId,
     pub why: CopiedWhy,
+}
+
+/// What a consumption of a value that is not Copy does ([`BodyInfo::outcomes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    /// The whole of an owned Affine place moves.
+    Move,
+    /// A path of fields is taken out of an owned place or a value made, and
+    /// the rest of it dropped there (S-85, `Dropped::Rest`, `Dropped::TempRest`).
+    TakeOut,
+    /// The whole of an owned binding of a Dup value moves: released, not used
+    /// after (S-1030).
+    Release,
+    /// A Dup value is copied, and the place keeps it (S-1034, S-1035).
+    Dup,
 }
 
 /// Why a consumption of a Dup value copies it (S-1035, R-466): one of the
@@ -405,6 +426,8 @@ pub enum Dropped {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Taken<R = LocalId> {
     pub root: R,
+    /// The expression that takes it out (the key of its [`Outcome`]).
+    pub at: ExprId,
     /// Its steps: fields and tuple elements only.
     pub(crate) path: Vec<Proj>,
 }

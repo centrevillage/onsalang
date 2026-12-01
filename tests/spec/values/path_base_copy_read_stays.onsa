@@ -1,0 +1,60 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.2"]
+
+// S-1281 (ii), S-1282 (F3'), the forms that the decision leaves as they are and that pass before it (§5.2: "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらず
+// フィールドを読む基"): the base is `Copy` as a whole (`P` holds two `I32`, so it is copied wherever it is put and the path is a read of a copy), a call result as the base (a temporary value, with
+// `Alloc` in the row for the drop of the rest: "呼び出しの結果の基は今のまま"), and the field written in each tail (`if c { p.n } else { q.n }`). Each value follows from the code by hand. The forms
+// that the decision changes are in values/path_base_copy_read.onsa.
+
+pub struct P {
+  x: I32,
+  y: I32,
+}
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub fn copy_struct_let(c: Bool, p: P, q: P) -> I32 {
+  let v = (if c { p } else { q }).x
+  v + p.y
+}
+
+pub fn copy_struct_tuple(c: Bool, p: P, q: P) -> (I32, I32) {
+  ((if c { p } else { q }).x, p.x)
+}
+
+pub fn call_result_let(k: U32) -> U32 uses {Alloc} {
+  let x = mkh(k).n
+  x + 1
+}
+
+pub fn the_field_in_each_tail(c: Bool, p: H, q: H) -> U32 {
+  let x = if c { p.n } else { q.n }
+  x
+}
+
+test "a Copy base and a call result" {
+  let p = P { x: 5, y: 6 }
+  let q = P { x: 7, y: 8 }
+  assert copy_struct_let(true, p, q) == 11
+  assert copy_struct_let(false, p, q) == 13
+  let t = copy_struct_tuple(false, p, q)
+  assert t.0 == 7
+  assert t.1 == 5
+  assert call_result_let(4) == 5
+}
+
+test "the field written in each tail" {
+  let p = mkh(3)
+  let q = mkh(6)
+  assert the_field_in_each_tail(true, p, q) == 3
+  assert the_field_in_each_tail(false, p, q) == 6
+}

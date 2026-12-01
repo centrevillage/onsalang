@@ -73,7 +73,7 @@ impl Walker<'_> {
             Some((base, Mode::Inout)) => self.write_place(r, base, How::Bang),
             Some((base, m)) => {
                 self.expr(r, base, Pos::Arg(m));
-                if !(pos.waits() && self.cx().view_base(e).is_some()) {
+                if !(pos.row().waits && self.cx().view_base(e).is_some()) {
                     self.waits(r, base, Pos::Arg(m));
                 }
             }

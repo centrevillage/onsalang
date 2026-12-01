@@ -13,7 +13,7 @@ use onsa_diag::{Edit, Fix};
 use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::check::Walker;
-use super::consume::Movable;
+use super::consume::{Verdict, outcome};
 use super::place::place_of;
 use super::walk::Pos;
 use crate::tails::Tail;
@@ -44,20 +44,18 @@ impl Walker<'_> {
     }
 
     /// Where the tail `v` (without parentheses) at `pos` takes `move`
-    /// (S-807: where it is written, [`Pos::takes_move`]): an owned Affine
+    /// (S-807: where it is written, [`Verdict::Unmarked`]): an owned Affine
     /// place with none, before its parentheses. `None` if it is an Affine
-    /// place that cannot move ([`Walker::movable`]), or an element of an
-    /// array where the value is consumed.
+    /// place that cannot move ([`Verdict::Stays`]).
     fn wants_move(&mut self, v: ExprId, pos: Pos) -> Option<Option<u32>> {
         let Some(place) = place_of(self.ast, self.names, v) else { return Some(None) };
         let Some(&ty) = self.info.expr_types.get(&v) else { bug(Some(self.ast.expr(v).span), "a tail with no type") };
-        match self.movable(&place, ty) {
-            None | Some(Movable::Copied(_)) => Some(None),
-            // An element does not move out of its array (§5.2): read, the `move` only goes.
-            Some(Movable::Element) => (!pos.consumes()).then_some(None),
-            Some(Movable::Owned) if !pos.takes_move() => Some(None),
-            Some(Movable::Owned) => self.before_parens(v).map(Some),
-            Some(Movable::Inout | Movable::Borrowed) => None,
+        let Some(movable) = self.movable(&place, ty) else { return Some(None) };
+        match outcome(movable, pos.row(), false) {
+            // An element where nothing consumes it is read: the `move` only goes.
+            Verdict::Read | Verdict::Copy(..) | Verdict::Move => Some(None),
+            Verdict::Unmarked => self.before_parens(v).map(Some),
+            Verdict::Stays => None,
         }
     }
 

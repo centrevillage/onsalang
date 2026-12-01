@@ -1,0 +1,44 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§5.2", "§15.1"]
+
+// S-1281 (ii), S-1282 (F3') across modules and a type parameter (§5.2: the base of a field whose value is `Copy` is read where the path is put; §4.5: "本体は境界で検査する"): util.onsa declares `Hold[T]`
+// and the generic functions that read `.n` of an `if` or a `match` over borrowed `Hold[T]` and over owned ones (`move p: Hold[T]`, then `p.n` is read after, so the tails are not consumed).
+// The functions are called here with a `Copy` payload (`U32`) and with an `Affine` one (`Buf[F32]`), and the values are the same. The local `if` over a `Hold[Buf[F32]]` of this module is read
+// as well. Each value follows from the code by hand.
+
+use util.{Hold, Sel, count, count_let, count_match, count_owned}
+
+pub fn local_read(c: Bool, p: Hold[Buf[F32]], q: Hold[Buf[F32]]) -> U32 {
+  (if c { p } else { q }).n
+}
+
+pub fn mk(k: U32) -> Hold[Buf[F32]] uses {Alloc} {
+  Hold { v: Buf.zeroed(2), n: k }
+}
+
+test "a generic function over a Copy payload" {
+  let p = Hold { v: 1, n: 10 }
+  let q = Hold { v: 2, n: 20 }
+  assert count(true, p, q) == 10
+  assert count(false, p, q) == 20
+  assert count_let(true, p, q) == 11
+  assert count_let(false, p, q) == 21
+  assert count_match(Sel.A, p, q) == 10
+  assert count_match(Sel.B, p, q) == 20
+}
+
+test "a generic function over an Affine payload" {
+  let p = mk(3)
+  let q = mk(4)
+  assert count(true, p, q) == 3
+  assert count(false, p, q) == 4
+  assert count_let(false, p, q) == 5
+  assert count_match(Sel.B, p, q) == 4
+  assert local_read(true, p, q) == 3
+  assert local_read(false, p, q) == 4
+  // The owned function reads `.n` of the chosen one, then both: 3 + 3 + 4 and 4 + 3 + 4.
+  assert count_owned(true, mk(3), mk(4)) == 10
+  assert count_owned(false, mk(3), mk(4)) == 11
+}

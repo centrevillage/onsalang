@@ -1,0 +1,289 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§12.2"]
+// fixes = 0
+
+// S-1281 (ii), S-1282 (F3'), R-485, S-1115 (§5.2: "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基"; "消費しない位置（… 添字とフィールドを
+// 読む基、§12.2）と借用の行の見出し … の末尾に書いた式が Copy でない値で、その場所の根が、その腕・ブロックの中で宣言した束縛 … なら、置けない（E0716）"): the base of a path whose value is `Copy` (`.n`, `.0`,
+// `.l.n`, `.o` and `.xs`) reads the field, so a tail that is a binding of its own block, `if` arm or `match` arm and is not `Copy` (`h` is a struct that holds a `Buf`, `g` one that holds a `Str`) ends
+// before the field is read: an E0716 at the tail, in every position, with no repair candidate (`fixes = 0`; the writer declares the binding before the expression). The positions are the return value
+// (in an `if`, so that `onsa fmt` keeps the `return`), a `let` and a `var` head, the right side of an assignment, an element of a tuple, a struct, an array and a constructor, the argument of a `move`
+// parameter, the operand of `?`, the heading of a `match` and of a `for`, and an arm of an `if` and of a `match` that owns its binding. One error per function (P-01), at the line of the tail. The
+// R-485 forms are in negative/path_base_copy_forms_r485.onsa, the `move` that is written at such a tail in negative/path_base_move_tail_local.onsa, the tails that stay in values/path_base_copy_read.onsa.
+
+use std.array
+
+pub struct H {
+  n: U32,
+  b: Buf[F32],
+}
+
+pub struct G {
+  n: U32,
+  s: Str,
+}
+
+pub struct W {
+  l: H,
+  r: H,
+}
+
+pub struct Pt {
+  x: U32,
+  y: U32,
+}
+
+pub struct Q {
+  o: Option[U32],
+  b: Buf[F32],
+}
+
+pub struct A2 {
+  xs: [U32; 2],
+  b: Buf[F32],
+}
+
+pub fn mkh(k: U32) -> H uses {Alloc} {
+  H { n: k, b: Buf.zeroed(4) }
+}
+
+pub rt fn mkg(k: U32) -> G {
+  G { n: k, s: "a" }
+}
+
+pub fn mkw(k: U32) -> W uses {Alloc} {
+  W { l: mkh(k), r: mkh(k) }
+}
+
+pub fn mkq(k: U32) -> Q uses {Alloc} {
+  Q { o: Some(k), b: Buf.zeroed(4) }
+}
+
+pub fn mka2(k: U32) -> A2 uses {Alloc} {
+  A2 { xs: [k; 2], b: Buf.zeroed(4) }
+}
+
+pub fn eat(move x: U32) -> U32 {
+  x
+}
+
+// ------------------------------------------------------------------------ the head of a binding
+
+pub fn let_head() -> U32 uses {Alloc} {
+  let x = ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+  x
+}
+
+pub fn var_head() -> U32 uses {Alloc} {
+  var x = ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+  x = x + 1
+  x
+}
+
+pub fn let_head_if_arm(c: Bool, p: H) -> U32 uses {Alloc} {
+  let x = (if c {
+    let h = mkh(1)
+    h //~ E0716
+  } else {
+    p
+  }).n
+  x
+}
+
+pub fn let_head_else_arm(c: Bool, p: H) -> U32 uses {Alloc} {
+  let x = (if c {
+    p
+  } else {
+    var h = mkh(2)
+    h.n = 3
+    h //~ E0716
+  }).n
+  x
+}
+
+pub fn let_head_owned_arm(move o: Option[H]) -> U32 uses {Alloc} {
+  let x = (match move o { Some(h) => h, None => mkh(0) }).n //~ E0716
+  x
+}
+
+pub fn let_head_dup() -> U32 {
+  let x = ({
+    let g = mkg(1)
+    g //~ E0716
+  }).n
+  x
+}
+
+pub fn let_head_tuple_element() -> U32 uses {Alloc} {
+  let x = ({
+    let t: (U32, Buf[F32]) = (1, Buf.zeroed(2))
+    t //~ E0716
+  }).0
+  x
+}
+
+pub fn let_head_nested_path() -> U32 uses {Alloc} {
+  let x = ({
+    let w = mkw(1)
+    w //~ E0716
+  }).l.n
+  x
+}
+
+pub fn let_head_through_a_binding_of_the_block() -> U32 uses {Alloc} {
+  let x = ({
+    let h = mkh(1)
+    let k = move h
+    k //~ E0716
+  }).n
+  x
+}
+
+pub fn match_heading() -> U32 uses {Alloc} {
+  match ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n {
+    0 => 1,
+    _ => 2,
+  }
+}
+
+pub fn for_heading() -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for v in ({
+    let a = mka2(1)
+    a //~ E0716
+  }).xs {
+    s = s + v
+  }
+  s
+}
+
+// ------------------------------------------------------------------------- where a value is put
+
+pub fn assign_rhs() -> U32 uses {Alloc} {
+  var x: U32 = 0
+  x = ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+  x
+}
+
+pub fn tuple_elem() -> (U32, U32) uses {Alloc} {
+  (({
+    let h = mkh(1)
+    h //~ E0716
+  }).n, 2)
+}
+
+pub fn struct_elem() -> Pt uses {Alloc} {
+  Pt { x: ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n, y: 2 }
+}
+
+pub fn array_elem() -> [U32; 2] uses {Alloc} {
+  [({
+    let h = mkh(1)
+    h //~ E0716
+  }).n, 2]
+}
+
+pub fn ctor_elem() -> Option[U32] uses {Alloc} {
+  Some(({
+    let h = mkh(1)
+    h //~ E0716
+  }).n)
+}
+
+pub fn move_arg() -> U32 uses {Alloc} {
+  eat(({
+    let h = mkh(1)
+    h //~ E0716
+  }).n)
+}
+
+// ----------------------------------------------------------------- the return value and `?`
+
+pub fn return_in_an_if(c: Bool) -> U32 uses {Alloc} {
+  if c {
+    return ({
+      let h = mkh(1)
+      h //~ E0716
+    }).n
+  }
+  0
+}
+
+pub fn return_a_match_arm(c: Bool, move o: Option[H]) -> U32 uses {Alloc} {
+  if c {
+    return (match move o { Some(h) => h, None => mkh(0) }).n //~ E0716
+  }
+  1
+}
+
+pub fn function_tail() -> U32 uses {Alloc} {
+  ({
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+}
+
+pub fn function_tail_if(c: Bool, p: H) -> U32 uses {Alloc} {
+  (if c {
+    p
+  } else {
+    let h = mkh(1)
+    h //~ E0716
+  }).n
+}
+
+pub fn try_form() -> Option[U32] uses {Alloc} {
+  let x = ({
+    let q = mkq(1)
+    q //~ E0716
+  }).o?
+  Some(x)
+}
+
+// ------------------------------------------------------------------------------- an `rt fn`
+
+pub rt fn dup_in_an_rt_fn() -> U32 {
+  let x = ({
+    let g = mkg(1)
+    g //~ E0716
+  }).n
+  x
+}
+
+// ------------------------------------------------------------------------------- a closure
+
+pub fn in_a_closure() -> [U32; 3] uses {Alloc} {
+  array.from_fn(fn(i: U32) -> U32 {
+    let x = ({
+      let h = mkh(i)
+      h //~ E0716
+    }).n
+    x
+  })
+}
+
+pub fn in_a_closure_at_the_return() -> [U32; 3] uses {Alloc} {
+  array.from_fn(fn(i: U32) -> U32 {
+    (if i > 1 {
+      let h = mkh(i)
+      h //~ E0716
+    } else {
+      mkh(0)
+    }).n
+  })
+}

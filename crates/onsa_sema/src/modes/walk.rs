@@ -13,7 +13,7 @@ use super::flow::Run;
 use super::place::{Place, Proj, hole_place, pattern_places, place_of};
 use super::scoped::Reader;
 use crate::Kind;
-use crate::body::{Dropped, Taken, Target};
+use crate::body::{Dropped, Outcome, Taken, Target};
 use crate::sources::planar_parts;
 use crate::ty::{Ty, TyId};
 
@@ -51,38 +51,61 @@ pub(super) enum Pos {
     Unknown,
 }
 
-impl Pos {
-    /// A value at it is consumed (§5.2): moved, copied or an error; the
-    /// whole of an owned binding of a Dup value that is not Copy is
-    /// released at it (S-1030, `Walker::release`).
-    pub(super) fn consumes(self) -> bool {
-        matches!(self, Pos::Own | Pos::Value | Pos::MoveArg | Pos::Return | Pos::Extract)
-    }
-
+/// What the walk does at a position (§5.2, §5.3): the one table of the
+/// consuming positions, which the walk, the consumption (`outcome`), the
+/// candidates (`marks.rs`), the second-class values and the values that
+/// wait read.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Row {
+    /// A value at it is consumed: moved, copied or an error; the whole of
+    /// an owned binding of a Dup value that is not Copy is released at it
+    /// (S-1030, `Walker::release`).
+    pub(super) consumes: bool,
+    /// An owned Affine place at it is moved with `move` written (S-807):
+    /// of the consuming positions, all but a return and `Extract`.
+    pub(super) takes_move: bool,
     /// A value made at it is borrowed by a call or an index, and waits for
     /// it to run (R-32, D3: `Walker::waits`); at another position that does
     /// not consume, it is dropped where it is.
-    pub(super) fn waits(self) -> bool {
-        matches!(self, Pos::Arg(Mode::Borrow) | Pos::Kept)
-    }
+    pub(super) waits: bool,
+    /// What a second-class value at it would be (§5.3), `None` where one stands.
+    pub(super) out: Option<&'static str>,
+    /// The words of the E0703 of a `move` on a Dup value at it (S-609, S-795).
+    pub(super) marked: Option<&'static str>,
+    /// Where the base of a path at it stands: of a value made, at a consuming
+    /// position, the base of the path taken out (S-1280); else, read.
+    pub(super) base: Pos,
+}
 
-    /// It consumes, and an owned Affine place at it is moved with `move`
-    /// written (§5.2, S-807): of the consuming positions, all but a return
-    /// and the ones with no mark (`Extract`).
-    pub(super) fn takes_move(self) -> bool {
-        matches!(self, Pos::Own | Pos::Value | Pos::MoveArg)
-    }
+/// A row with no words of an E0703 of a mark, its cells in the order of [`Row`].
+const fn cells(consumes: bool, takes_move: bool, waits: bool, out: Option<&'static str>, base: Pos) -> Row {
+    Row { consumes, takes_move, waits, out, marked: None, base }
+}
 
-    /// What a second-class value at it would be (§5.3), `None` where one
-    /// stands (an operand, a function-type argument).
-    pub(super) fn out(self) -> Option<&'static str> {
-        Some(match self {
-            Pos::Read | Pos::Arg(_) | Pos::Unknown => return None,
-            Pos::Bind | Pos::Own | Pos::Value => "stored",
-            Pos::Return => "returned",
-            Pos::MoveArg | Pos::Extract => "moved",
-            Pos::Kept => "passed to a parameter whose type is not a function type",
-        })
+const STORED: Option<&str> = Some("stored");
+const MOVED: Option<&str> = Some("moved");
+
+impl Pos {
+    /// Its row of the table.
+    pub(super) const fn row(self) -> Row {
+        match self {
+            Pos::Read => cells(false, false, false, None, Pos::Read),
+            Pos::Arg(Mode::Borrow) => cells(false, false, true, None, self),
+            Pos::Arg(Mode::Inout | Mode::Move) => cells(false, false, false, None, Pos::Read),
+            Pos::Kept => {
+                cells(false, false, true, Some("passed to a parameter whose type is not a function type"), self)
+            }
+            Pos::MoveArg => Row {
+                marked: Some("a `move` parameter takes it with no `move`"),
+                ..cells(true, true, false, MOVED, self)
+            },
+            Pos::Bind => cells(false, false, false, STORED, Pos::Read),
+            Pos::Own => cells(true, true, false, STORED, self),
+            Pos::Value => Row { marked: Some("`move` here moves nothing"), ..cells(true, true, false, STORED, self) },
+            Pos::Return => cells(true, false, false, Some("returned"), self),
+            Pos::Extract => cells(true, false, false, MOVED, self),
+            Pos::Unknown => cells(false, false, false, None, Pos::Read),
+        }
     }
 }
 
@@ -95,7 +118,7 @@ impl<'a> Walker<'a> {
         }
         let ast = self.ast;
         // A place goes whole to `consume` (a candidate outside parentheses).
-        if pos.consumes() && place_of(ast, self.names, e).is_some() {
+        if pos.row().consumes && place_of(ast, self.names, e).is_some() {
             return self.consume(r, e, pos, None);
         }
         if self.control(r, e, pos) || self.out_of_place(r, e, pos) {
@@ -149,20 +172,23 @@ impl<'a> Walker<'a> {
                 let values = r.items();
                 self.scoped(*base, Reader::INDEX);
                 self.expr(r, *base, Pos::Arg(Mode::Borrow));
-                if !pos.waits() {
+                if !pos.row().waits {
                     self.waits(r, *base, Pos::Arg(Mode::Borrow));
                 }
                 self.indexed(r, *base, *index);
                 self.ran(r, values, ast.expr(e).span);
             }
             // A path of a value made here (D2): consumed, the rest of it is dropped there; else the whole, after.
-            ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => match pos.consumes() {
-                true => self.take_out(r, e, pos),
-                false => {
-                    self.scoped(*base, Reader::FIELD);
-                    self.expr(r, *base, if pos.waits() { pos } else { Pos::Read })
+            // S-1281, S-1282: a path of a Copy value reads a block, an `if` or a `match` at its root, wherever it stands.
+            ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => {
+                match (pos.row().consumes, pos.row().consumes && self.reads_root(e)) {
+                    (true, false) => self.take_out(r, e, pos),
+                    (_, read) => {
+                        self.scoped(*base, Reader::FIELD);
+                        self.expr(r, *base, if read { Pos::Read } else { pos.row().base })
+                    }
                 }
-            },
+            }
             // An operand is read by the operation (§12.2: E0716).
             ExprKind::Binary { lhs, rhs, .. } => [*lhs, *rhs].into_iter().for_each(|x| self.operand(r, x)),
             ExprKind::Unary { expr, .. } => self.operand(r, *expr),
@@ -176,7 +202,7 @@ impl<'a> Walker<'a> {
             _ => ast.sub_exprs(e).into_iter().for_each(|x| self.expr(r, x, Pos::Read)),
         }
         // A value made where nothing consumes it is dropped there (R-32), or waits for its call or index (D3).
-        if !pos.consumes() && !pos.waits() && pos != Pos::Unknown && self.made(e, false) {
+        if !pos.row().consumes && !pos.row().waits && pos != Pos::Unknown && self.made(e, false) {
             self.drop_point(r, ast.expr(e).span, Dropped::Temp(e), (true, None));
         }
     }
@@ -227,15 +253,30 @@ impl<'a> Walker<'a> {
         if !self.made(root, true) {
             return self.expr(r, root, Pos::Read);
         }
-        self.expr(r, root, pos);
+        self.expr(r, root, pos.row().base);
         let ty = self.info.expr_types.get(&e).copied();
         let at = self.ast.expr(e).span;
         let what = match ty.and_then(|t| self.kind_of(t)) {
-            Some(Kind::Affine) => Dropped::TempRest(Box::new(Taken { root, path })),
+            Some(Kind::Affine) => {
+                self.outcome(e, Outcome::TakeOut);
+                Dropped::TempRest(Box::new(Taken { root, at: e, path }))
+            }
             // SPEC-GAP(S-1034): a Shared field is copied (§5.2), and the whole value dropped.
-            _ => Dropped::Temp(root),
+            Some(Kind::Shared) => {
+                self.outcome(e, Outcome::Dup);
+                Dropped::Temp(root)
+            }
+            Some(Kind::Copy) | None => Dropped::Temp(root),
         };
         self.drop_point(r, at, what, (true, None));
+    }
+
+    /// Whether the path `e` is of a Copy value and its root a block, an `if`
+    /// or a `match` (S-1282 (F3')), which it reads where it is consumed.
+    fn reads_root(&mut self, e: ExprId) -> bool {
+        let root = self.root_of_path(e, None);
+        let copy = self.info.expr_types.get(&e).is_some_and(|&t| self.kind_of(t) == Some(Kind::Copy));
+        copy && matches!(self.ast.expr(root).kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. })
     }
 
     /// The root of `e` through its fields and tuple elements (and

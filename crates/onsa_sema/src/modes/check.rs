@@ -3,7 +3,7 @@
 //! makes, and the E0704 of a place used after its root moved or a change
 //! it overlaps (`Walker::used`).
 
-use onsa_diag::hash::HashMap;
+use onsa_diag::hash::{HashMap, HashSet};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_syntax::ast::{Ast, ExprId, StmtId};
@@ -15,7 +15,7 @@ use super::place::{Change, Deps, Place, Proj, path_text};
 use super::release::kept;
 use super::state::{LoopSum, Releases, Status};
 use super::walk::Pos;
-use crate::body::{BodyInfo, Copied, CopiedWhy, DropPoint, LocalId, generics_of, root_of};
+use crate::body::{BodyInfo, Copied, CopiedWhy, DropPoint, LocalId, Outcome, generics_of, root_of};
 use crate::def::{BodyKind, GenericDef};
 use crate::names::body::{BodyNames, Origin};
 use crate::ty::TyId;
@@ -57,16 +57,28 @@ pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
             let mut copied: Vec<Copied> =
                 (w.m.copied.into_iter()).map(|((root, at), why)| Copied { root, at, why }).collect();
             copied.sort_unstable_by_key(|c| (c.root, ast.expr(c.at).span.start, c.at.0));
-            drops.push((id, kept(w.m.drops, &w.m.unless, &copied), copied));
+            let outcomes = settled(w.m.outcomes, &copied);
+            drops.push((id, kept(w.m.drops, &w.m.unless, &copied), copied, outcomes));
         }
     }
     a.diagnostics.extend(found);
-    // The stages after read the drop points and the copies (R-32, R-83,
-    // S-1035; D-15: decided here only).
-    for (id, d, copied) in drops {
+    // The stages after read the drop points, the copies and the outcomes
+    // (R-32, R-83, S-1035; D-15: decided here only).
+    for (id, d, copied, outcomes) in drops {
         let Some(info) = a.bodies.get_mut(&id) else { bug(Some(a.def(id).span), "a body walked and gone") };
-        (info.drops, info.copied) = (d, copied);
+        (info.drops, info.copied, info.outcomes) = (d, copied, outcomes);
     }
+}
+
+/// The outcomes of a body, once its releases used after are known (S-1030):
+/// a release with a row of `copied` copies.
+fn settled(mut outcomes: HashMap<ExprId, Outcome>, copied: &[Copied]) -> HashMap<ExprId, Outcome> {
+    for c in copied {
+        if let Some(o @ Outcome::Release) = outcomes.get_mut(&c.at) {
+            *o = Outcome::Dup;
+        }
+    }
+    outcomes
 }
 
 /// The rule of an E0704 after a field was taken out (S-85, §5.2).
@@ -163,6 +175,11 @@ pub(super) struct Made {
     /// it and the expression, and the first reason found, by every walk
     /// (S-1030, S-1035: [`Walker::restore`], [`Walker::release`]).
     pub(super) copied: HashMap<(LocalId, ExprId), CopiedWhy>,
+    /// What each consumption that is not of a Copy value does, by the walk
+    /// that reports ([`BodyInfo::outcomes`]; a release, until `settled`).
+    pub(super) outcomes: HashMap<ExprId, Outcome>,
+    /// The tail `move`s on a place E0716 is of (R-553): no E0703 of their own.
+    pub(super) ended: HashSet<ExprId>,
     /// Of each borrow binding consumed, the owned bindings whose whole it
     /// derives from, the heads that derive them and whether their value is
     /// it ([`Walker::release`]).
@@ -305,6 +322,13 @@ impl<'a> Walker<'a> {
         match text.contains('\n') {
             false => path_text(text, more),
             true => path_text(&self.info.locals[p.root.0 as usize].name, &p.proj),
+        }
+    }
+
+    /// The consumption `x` does `o` ([`BodyInfo::outcomes`]), by the walk that reports.
+    pub(super) fn outcome(&mut self, x: ExprId, o: Outcome) {
+        if self.reports {
+            self.m.outcomes.insert(x, o);
         }
     }
 

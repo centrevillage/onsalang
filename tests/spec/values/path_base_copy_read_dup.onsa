@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2"]
+
+// S-1281 (ii), S-1282 (F3') (§5.2: "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で"; §12.2: "一時の値 … を消費しない位置
+// （… 添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される", and the drop of a value that is not `Copy` needs `Alloc`): the base of a field that is `Copy` is `G`, a `Dup` value that is
+// not `Copy` (it holds a `Str`), and its tails are borrowed arguments. The base reads the field, so the tails are neither copied nor dropped: an `rt fn` that reads `.n` of `(if c { p } else { q })`
+// needs no `Alloc` in any position (the head of a `let`, the return value, the argument of a `move` parameter, an element of a tuple). The reading before copied the tail (`p` is a `Dup` value that
+// would be moved if it could), and dropped the copy after the use, which is an E0601. The tails here are all borrowed arguments, so nothing in the function is dropped. This version does not run a
+// `Str` (E0200 at `onsa test`), so the case is checked and not run (`mode` is `check`).
+
+pub struct G {
+  n: U32,
+  s: Str,
+}
+
+pub struct Pair {
+  a: G,
+  b: G,
+}
+
+pub rt fn eat_rt(move x: U32) -> U32 {
+  x
+}
+
+pub rt fn dup_let(c: Bool, p: G, q: G) -> U32 {
+  let x = (if c { p } else { q }).n
+  x
+}
+
+pub rt fn dup_var(c: Bool, p: G, q: G) -> U32 {
+  var x = (if c { p } else { q }).n
+  x = x + 1
+  x
+}
+
+pub rt fn dup_ret(c: Bool, p: G, q: G) -> U32 {
+  (if c { p } else { q }).n
+}
+
+pub rt fn dup_return(c: Bool, p: G, q: G) -> U32 {
+  if c {
+    return (if c { p } else { q }).n
+  }
+  q.n
+}
+
+pub rt fn dup_match(o: Option[G], p: G) -> U32 {
+  (match o { Some(e) => e, None => p }).n
+}
+
+pub rt fn dup_block(p: G) -> U32 {
+  ({ p }).n
+}
+
+pub rt fn dup_arg(c: Bool, p: G, q: G) -> U32 {
+  eat_rt((if c { p } else { q }).n)
+}
+
+pub rt fn dup_tuple(c: Bool, p: G, q: G) -> (U32, U32) {
+  ((if c { p } else { q }).n, p.n)
+}
+
+pub rt fn dup_nested(c: Bool, w: Pair, v: Pair) -> U32 {
+  (if c { w } else { v }).a.n
+}
+
+impl Pair {
+  pub rt fn pick(self, c: Bool) -> U32 {
+    (if c { self.a } else { self.b }).n
+  }
+}

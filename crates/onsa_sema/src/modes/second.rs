@@ -92,7 +92,7 @@ impl Walker<'_> {
     /// S-788: the name it binds stays second-class). `true` if reported; `e`
     /// is then walked as read.
     pub(super) fn out_of_place(&mut self, r: &mut Run, e: ExprId, pos: Pos) -> bool {
-        let Some(how) = pos.out() else { return false };
+        let Some(how) = pos.row().out else { return false };
         let class = match self.second_class(e) {
             None => return false,
             Some(class) if class.is_view() && matches!(pos, Pos::Bind | Pos::Kept) => return false,
@@ -137,7 +137,7 @@ impl Walker<'_> {
     /// error of its own when a tail is a function value that is E0710 there,
     /// which removing the mark would leave; `e` is walked at `pos`.
     pub(super) fn marked_tail(&self, e: ExprId, pos: Pos) -> bool {
-        pos.out().is_some() && matches!(self.tail_class(e), Some(SecondClass::FnParam | SecondClass::Closure))
+        pos.row().out.is_some() && matches!(self.tail_class(e), Some(SecondClass::FnParam | SecondClass::Closure))
     }
 
     /// The E0710 of the second-class value at `at` of `class`, which cannot

@@ -99,11 +99,11 @@ impl Walker<'_> {
     /// The one place that decides it.
     pub(super) fn waits(&mut self, r: &mut Run, e: ExprId, pos: Pos) {
         let x = self.value_of(e);
-        if pos.consumes() {
+        if pos.row().consumes {
             if self.owned(x) {
                 r.push(Nameless::Value(x));
             }
-        } else if pos.waits() {
+        } else if pos.row().waits {
             self.temps(r, x);
         }
     }
@@ -120,7 +120,7 @@ impl Walker<'_> {
             Ty::Array(_, Len::Param(_)) => false,
             _ => return,
         };
-        if pos.consumes() && self.owned(x) {
+        if pos.row().consumes && self.owned(x) {
             self.drop_point(r, self.ast.expr(x).span, Dropped::Unplaced { value: x, zero }, (true, None));
         }
     }

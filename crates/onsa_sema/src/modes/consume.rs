@@ -10,11 +10,11 @@ use onsa_syntax::ast::ExprId;
 use super::check::Walker;
 use super::flow::Run;
 use super::place::{Place, Proj, place_of};
-use super::walk::Pos;
+use super::walk::{Pos, Row};
 use super::write::Of;
 use crate::Kind;
 use crate::binding::Bind;
-use crate::body::{Dropped, Taken};
+use crate::body::{Dropped, Outcome, Taken};
 use crate::ty::TyId;
 
 /// S-784, S-785: at `?` and a `move self` receiver, how to read the value
@@ -41,6 +41,35 @@ pub(super) enum Movable {
     Element,
     /// An owned Affine place: it moves.
     Owned,
+}
+
+/// What a place does at a position (§5.2), by what it is ([`Movable`]), the
+/// row of the position and whether `move` is written on it ([`outcome`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Verdict {
+    /// Read where it stands: the position consumes nothing.
+    Read,
+    /// A Dup value of the kind, released or copied (S-1030); a `move` on
+    /// it is the E0703 of these words, if any (S-609, S-795).
+    Copy(Kind, Option<&'static str>),
+    /// An owned Affine place moved (a path of fields taken out, S-85).
+    Move,
+    /// An owned Affine place with no `move` where it is written (S-807).
+    Unmarked,
+    /// An Affine place that cannot move (`inout`, borrowed, an element at a
+    /// consuming position): E0711 where consumed, no candidate of a `move`.
+    Stays,
+}
+
+/// The one decision of [`Verdict`] (§5.2): consumed, read, or an error.
+pub(super) fn outcome(m: Movable, row: Row, marked: bool) -> Verdict {
+    match (m, row.consumes) {
+        (Movable::Copied(kind), _) => Verdict::Copy(kind, row.marked.filter(|_| marked)),
+        (Movable::Inout | Movable::Borrowed, _) | (Movable::Element, true) => Verdict::Stays,
+        (Movable::Element | Movable::Owned, false) => Verdict::Read,
+        (Movable::Owned, true) if row.takes_move && !marked => Verdict::Unmarked,
+        (Movable::Owned, true) => Verdict::Move,
+    }
 }
 
 impl Walker<'_> {
@@ -94,62 +123,62 @@ impl Walker<'_> {
             Pos::Extract => plain(message).with_rule(EXTRACT),
             _ => plain(message),
         };
-        let d = match movable {
+        let d = match outcome(movable, pos.row(), mark.is_some()) {
             // Copied; a `move` on a `move` argument (S-609) or where a value is put (S-795) is E0703.
-            Movable::Copied(kind) => {
+            Verdict::Copy(kind, how) => {
                 self.release(r, &place, (x, at), kind);
-                let (how, Some(m)) = (pos, mark) else { return };
-                let how = match how {
-                    Pos::MoveArg => "a `move` parameter takes it with no `move`",
-                    Pos::Value => "`move` here moves nothing",
-                    _ => return,
-                };
+                let (Some(how), Some(m)) = (how, mark) else { return };
                 let message = format!("`{name}` is {}, so it is copied; {how} (§5.2)", kind.name());
                 Diagnostic::new(Stage::Modes, Code::E0703, at, message).with_fix(self.unmark(at.file, m, "move"))
             }
             // R-117, S-41: with no candidate (the fix is the mode, away from here).
-            Movable::Inout => error(format!(
-                "cannot move `{name}`: `{root}` is an `inout` parameter, which does not own its value (§5.2)"
-            )),
-            Movable::Borrowed => error(format!(
-                "cannot move `{name}`: `{root}` is borrowed here and the value is Affine; only owned values move (§5.2, §5.4)"
-            )),
-            Movable::Element => error(format!(
-                "cannot move `{name}` out of an array: its elements move with the array (`for x in move xs`) (§5.2)"
-            )),
-            Movable::Owned => match mark {
-                None if pos.takes_move() => {
-                    let d = match pos {
-                        Pos::MoveArg => {
-                            let message = "this parameter is `move`; write `move` before the argument (§5.2)";
-                            Diagnostic::new(Stage::Modes, Code::E0703, at, message)
-                        }
-                        _ => error(format!("Affine value `{name}` is consumed here; write `move {name}` (§5.2)")),
-                    };
-                    self.add_move(e, &place).into_iter().fold(d, Diagnostic::with_fix)
-                }
-                // An erroneous move (E0712 at the anonymous function) moves nothing.
-                _ if self.captured(l) => return,
-                _ if !live => return self.record(&place, at, of),
-                // S-85: a path of fields is taken out, and its root moves whole.
-                _ => return self.move_place(r, &place, at, of),
-            },
+            Verdict::Stays => error(match movable {
+                Movable::Inout => format!(
+                    "cannot move `{name}`: `{root}` is an `inout` parameter, which does not own its value (§5.2)"
+                ),
+                Movable::Borrowed => format!(
+                    "cannot move `{name}`: `{root}` is borrowed here and the value is Affine; only owned values move (§5.2, §5.4)"
+                ),
+                Movable::Element => format!(
+                    "cannot move `{name}` out of an array: its elements move with the array (`for x in move xs`) (§5.2)"
+                ),
+                Movable::Owned | Movable::Copied(_) => bug(Some(at), "an owned or Dup place that stays"),
+            }),
+            Verdict::Unmarked => {
+                let d = match pos {
+                    Pos::MoveArg => {
+                        let message = "this parameter is `move`; write `move` before the argument (§5.2)";
+                        Diagnostic::new(Stage::Modes, Code::E0703, at, message)
+                    }
+                    _ => error(format!("Affine value `{name}` is consumed here; write `move {name}` (§5.2)")),
+                };
+                self.add_move(e, &place).into_iter().fold(d, Diagnostic::with_fix)
+            }
+            Verdict::Read => bug(Some(at), "a consumption at a position that consumes nothing"),
+            // An erroneous move (E0712 at the anonymous function) moves nothing.
+            Verdict::Move if self.captured(l) => return,
+            Verdict::Move if !live => return self.record(&place, at, of),
+            // S-85: a path of fields is taken out, and its root moves whole.
+            Verdict::Move => return self.move_place(r, &place, (x, at), of),
         };
         if live {
             self.report(d);
         }
     }
 
-    /// The owned Affine place `p` is moved at `at` (§5.2): its root, also
-    /// when `p` is a path of fields, which it takes out (S-85).
-    pub(super) fn move_place(&mut self, r: &mut Run, p: &Place, at: Span, of: Of) {
+    /// The owned Affine place `p`, the expression `x`, is moved at `at`
+    /// (§5.2): its root, also when `p` is a path of fields, which it takes
+    /// out (S-85).
+    pub(super) fn move_place(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), of: Of) {
         if !p.proj.is_empty() {
             self.m.takes.insert(at, p.clone());
             if p.proj.iter().any(|s| matches!(s, Proj::Index | Proj::Payload)) {
                 bug(Some(at), "a field taken out through an element or a payload")
             }
-            self.drop_point(r, at, Dropped::Rest(Taken { root: p.root, path: p.proj.clone() }), (true, None));
+            let rest = Taken { root: p.root, at: x, path: p.proj.clone() };
+            self.drop_point(r, at, Dropped::Rest(rest), (true, None));
         }
+        self.outcome(x, if p.proj.is_empty() { Outcome::Move } else { Outcome::TakeOut });
         self.move_local(r, p, at, of);
     }
 
@@ -173,7 +202,7 @@ impl Walker<'_> {
     /// unknown callee (§18.1), R-198's only.
     pub(super) fn marked(&mut self, r: &mut Run, m: ExprId, e: ExprId, pos: Pos) {
         let span = self.ast.expr(m).span;
-        if pos.consumes() {
+        if pos.row().consumes {
             return self.consume(r, e, pos, Some(span.start));
         }
         if self.marked_tail(e, pos) {
@@ -181,7 +210,7 @@ impl Walker<'_> {
         }
         if place_of(self.ast, self.names, e).is_none() {
             self.needs_a_place(e, span.start, pos);
-        } else if pos != Pos::Unknown {
+        } else if pos != Pos::Unknown && !self.m.ended.contains(&m) {
             let message = "`move` here consumes nothing: this value is not consumed where it stands (§5.2)";
             let at = self.ast.expr(self.ast.without_parens(e)).span;
             let d = Diagnostic::new(Stage::Modes, Code::E0703, at, message);
