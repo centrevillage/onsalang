@@ -18,6 +18,7 @@ mod normal_form_tests;
 mod ord_tests;
 mod order_source_tests;
 mod order_tests;
+mod owned_tests;
 mod owns_tests;
 mod paths_tests;
 mod prim_tests;

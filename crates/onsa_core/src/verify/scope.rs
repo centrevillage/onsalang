@@ -6,9 +6,11 @@
 //! loop of a `process` and what is known of the locals (V-25, V-28),
 //! changes in [`V::stmt`], [`V::block`] and [`V::child`] only. What the walk
 //! meets of the flow of control is said in one place ([`Event`]), with the
-//! loop a jump leaves (V-07, [`V::target`]), to the rules that keep a state
-//! of it (V-21, `aliased.rs`), with the place of a use of an alias at the
-//! outermost `Field` or `Index`.
+//! loop a jump leaves (V-07, [`V::target`]), and whether a path reaches the
+//! node ([`Reach`]), to the rules that keep a state of it (V-21,
+//! `aliased.rs`; V-11, `owned.rs`), with the place of a use of an alias at
+//! the outermost `Field` or `Index`; V-11 is told the reads, the outermost
+//! places, the `Let`s, the scopes that close and the ways out too.
 
 use super::{R, Rule, V};
 use crate::bounds::Var;
@@ -59,17 +61,92 @@ pub(super) enum Jump {
     Leave,
 }
 
+/// Whether a path reaches the node being walked (R-554), the one reading of
+/// it of the rules that keep a state (V-21, V-11; D-15), which runs in every
+/// function, O(1) by event. No path reaches past a `Return`, a `Panic`, a
+/// `Break`, a `Continue` or a `Leave`; past the arms of a node, one reaches
+/// if one reached an arm and ended it, or the arms may be skipped (`skip`);
+/// past a loop, if one left by its condition (not the literal `true`) or a
+/// `break` of it; past an `Exits`, if one fell through its last arm or left
+/// by a `Leave`. Of the code no path reaches, a jump reaches nothing.
+#[derive(Default)]
+pub(super) struct Reach {
+    /// No path reaches the node; `was`: none reached it before the last event.
+    pub(super) dead: bool,
+    pub(super) was: bool,
+    /// The arms around: none reached them, they may be skipped, one is ended.
+    arms: Vec<(bool, bool, bool)>,
+    /// The loops around, the innermost last (V-07, [`V::target`]).
+    loops: Vec<Looping>,
+    /// The `Exits` around: whether a `Leave` of it is reached.
+    exits: Vec<bool>,
+}
+
+/// A loop: its body is walked, its condition is the literal `true`, a path
+/// leaves by its condition, by a `break` of it.
+#[derive(Default)]
+struct Looping {
+    body: bool,
+    literal: bool,
+    cond: bool,
+    brk: bool,
+}
+
+impl Reach {
+    fn step(&mut self, e: Event) {
+        self.was = self.dead;
+        match e {
+            Event::Arms { skip } => self.arms.push((self.dead, skip, false)),
+            Event::Arm => self.dead = self.arms.last().is_some_and(|a| a.0),
+            Event::Armed => {
+                if let Some(a) = self.arms.last_mut().filter(|_| !self.was) {
+                    a.2 = true;
+                }
+            }
+            Event::Joined => {
+                let (dead, skip, live) = self.arms.pop().unwrap_or_default();
+                self.dead = dead || !live && !skip;
+            }
+            Event::Loop { literal } => self.loops.push(Looping { literal, ..Looping::default() }),
+            Event::Body => {
+                if let Some(l) = self.loops.last_mut() {
+                    (l.body, l.cond) = (true, !self.dead && !l.literal);
+                }
+            }
+            Event::Looped => self.dead = !self.loops.pop().is_some_and(|l| l.cond || l.brk),
+            Event::Exits => self.exits.push(false),
+            Event::Exited => self.dead = self.was && !self.exits.pop().unwrap_or_default(),
+            Event::Stop => self.dead = true,
+            Event::Jump(j) => {
+                match j {
+                    Jump::Leave => self.exits.last_mut().filter(|_| !self.was).into_iter().for_each(|x| *x = true),
+                    Jump::Break(t) => {
+                        self.loops.get_mut(t).filter(|_| !self.was).into_iter().for_each(|l| l.brk = true)
+                    }
+                    Jump::Continue(_) => {}
+                }
+                self.dead = true;
+            }
+        }
+    }
+
+    /// At [`Event::Body`] and past it: a path leaves the innermost loop by its condition.
+    pub(super) fn leaves(&self) -> bool {
+        self.loops.last().is_some_and(|l| l.cond)
+    }
+}
+
 impl<'a> V<'a> {
     /// What the walk meets of the flow of control, to the rules that keep a
-    /// state of it, past the loops around kept ([`V::target`]).
+    /// state of it, past the loops around kept ([`V::target`]). [`Reach`]
+    /// steps first, then the readers run: of `Armed` and `Jump`, they read
+    /// the reach before the event (`was`), of `Joined`, `Looped` and
+    /// `Exited` the reach past it (`dead`) and, of the end of the last arm
+    /// or of the body, before it (`was`).
     fn event(&mut self, e: Event) -> R<()> {
-        match e {
-            Event::Loop { .. } => self.loops.push(false),
-            Event::Body => self.loops.last_mut().into_iter().for_each(|b| *b = true),
-            Event::Looped => _ = self.loops.pop(),
-            _ => {}
-        }
-        self.alias_event(e)
+        self.reach.step(e);
+        self.alias_event(e)?;
+        self.owned_event(e)
     }
 
     /// V-07: the loop a `break` or a `continue` past `n` bodies of loops
@@ -77,7 +154,7 @@ impl<'a> V<'a> {
     /// `n + 1`-th from the innermost. The condition of a loop is out of its
     /// body, and of the loop around (§7).
     fn target(&self, n: u32) -> R<usize> {
-        let mut bodies = self.loops.iter().enumerate().rev().filter(|&(_, &body)| body);
+        let mut bodies = self.reach.loops.iter().enumerate().rev().filter(|&(_, l)| l.body);
         bodies.nth(n as usize).map(|(t, _)| t).ok_or_else(|| self.err(Rule::V07, "break / continue outside a loop"))
     }
 
@@ -117,7 +194,10 @@ impl<'a> V<'a> {
         self.stmt_here(s)?;
         let way = match s.kind.way() {
             None => None,
-            Some(Way::Return) => Some(Event::Stop),
+            Some(Way::Return) => {
+                self.owned_exit()?;
+                Some(Event::Stop)
+            }
             Some(Way::Break(n)) => Some(Event::Jump(Jump::Break(self.target(n)?))),
             Some(Way::Continue(n)) => Some(Event::Jump(Jump::Continue(self.target(n)?))),
             Some(Way::Leave) => Some(Event::Jump(Jump::Leave)),
@@ -139,6 +219,7 @@ impl<'a> V<'a> {
             self.define(*l, false)?;
             self.lets[l.0 as usize] = true;
             self.env.define(*l, e);
+            self.owned_let(*l, e)?;
         }
         self.at = outer;
         Ok(())
@@ -161,6 +242,7 @@ impl<'a> V<'a> {
         self.expr_end(e, here, form)?;
         if let ExprKind::Local(l) = e.kind {
             self.alias_used(l)?;
+            self.owned_read(l)?;
         }
         self.alias_call(e);
         self.alias_written(mark)?;
@@ -283,10 +365,14 @@ impl<'a> V<'a> {
             }
             Child::Place(p, role) => {
                 self.place(p, role)?;
+                if !matches!(of, Of::Place) {
+                    self.owned_place(of, p, role)?;
+                }
                 false
             }
         };
         if closes {
+            self.owned_closed(mark);
             for l in self.undo.drain(mark..) {
                 self.visible[l.0 as usize] = false;
             }

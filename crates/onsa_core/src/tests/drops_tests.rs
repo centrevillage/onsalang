@@ -121,7 +121,8 @@ fn a_drop_or_a_move_not_of_the_kind_of_its_type_is_rejected() {
     let moved = |l: u32| ExprKind::Move(Place::Local(LocalId(l)));
     let duped = |l: u32| ExprKind::Dup(Place::Local(LocalId(l)));
     let params = [h, buf, k, h, buf, k];
-    let ok = vec![drop_(0, via_h), drop_(1, None), let_(3, h, moved(0)), let_(4, buf, moved(1))];
+    // Of locals dropped first, a `let` again of a value moved from one live (V-11).
+    let ok = vec![drop_(0, via_h), drop_(1, None), let_(0, h, moved(3)), let_(1, buf, moved(4))];
     assert_eq!(verify(&with_g(m.clone(), &params, ok)), Ok(()));
     let cases: [(Vec<Stmt>, &str); 7] = [
         (vec![drop_(2, None)], "a drop of `U32`, of no kind of drop"),

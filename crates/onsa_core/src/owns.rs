@@ -2,7 +2,7 @@
 //! value whose tails are reads of places is the bits of what the places
 //! own, and the local that names it owns nothing (`LocalKind::Unowned`).
 //! The one choice of the lowering and of the normalization, where they name
-//! a value (D-15).
+//! a value, and the tails V-11 reads of a `Let` of an `Unowned` (D-15).
 
 use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, LocalKind, Stmt, StmtKind};
 
@@ -21,8 +21,7 @@ pub fn let_kind(e: &mut Expr, copy: bool, temp: &mut dyn FnMut(CTy) -> LocalId) 
         return LocalKind::Unowned;
     }
     let mut blocks = Vec::new();
-    ends(e, &mut blocks);
-    let read = |b: &Block| b.value.as_deref().is_some_and(|v| v.as_place().is_some());
+    ends_mut(e, &mut blocks);
     if !blocks.iter().any(|b| read(b)) {
         return LocalKind::Value;
     }
@@ -36,34 +35,55 @@ pub fn let_kind(e: &mut Expr, copy: bool, temp: &mut dyn FnMut(CTy) -> LocalId) 
     LocalKind::Unowned
 }
 
-/// The blocks whose values are the tails of `e`, of a block, an `if` and a
-/// `switch`, each its value no other of those, nor a panic (no value).
-fn ends<'e>(e: &'e mut Expr, out: &mut Vec<&'e mut Block>) {
-    match &mut e.kind {
-        ExprKind::Block(b) => end(b, out),
-        ExprKind::IfExpr { then, else_, .. } => {
-            end(then, out);
-            end(else_, out);
-        }
-        ExprKind::Switch { arms, default, .. } => {
-            arms.iter_mut().map(|a| &mut a.1).chain(default).for_each(|b| end(b, out));
-        }
-        _ => {}
-    }
+/// V-11: the value `e` of a `Let` of an `Unowned` is what [`let_kind`]
+/// makes: a place, or of tails ([`ends`]) that are all reads of places.
+pub fn reads_places(e: &Expr) -> bool {
+    let mut blocks = Vec::new();
+    ends(e, &mut blocks);
+    e.as_place().is_some() || !blocks.is_empty() && blocks.iter().all(|b| read(b))
 }
 
-/// Of [`ends`], block `b`.
-fn end<'e>(b: &'e mut Block, out: &mut Vec<&'e mut Block>) {
-    match b.value.as_deref().map(|v| (forks(v), matches!(v.kind, ExprKind::Panic { .. }))) {
-        Some((true, _)) => {
-            if let Some(v) = b.value.as_deref_mut() {
-                ends(v, out)
+/// The value of `b` is a read of a place.
+fn read(b: &Block) -> bool {
+    b.value.as_deref().is_some_and(|v| v.as_place().is_some())
+}
+
+/// The shared and the `&mut` versions of [`ends`], from one text (D-15).
+macro_rules! tails {
+    ($ends:ident, $end:ident, $iter:ident, $deref:ident $(, $m:tt)?) => {
+        /// The blocks whose values are the tails of `e`, of a block, an `if`
+        /// and a `switch`, each its value no other of those, nor a panic (no value).
+        fn $ends<'e>(e: &'e $($m)? Expr, out: &mut Vec<&'e $($m)? Block>) {
+            match &$($m)? e.kind {
+                ExprKind::Block(b) => $end(b, out),
+                ExprKind::IfExpr { then, else_, .. } => {
+                    $end(then, out);
+                    $end(else_, out);
+                }
+                ExprKind::Switch { arms, default, .. } => {
+                    arms.$iter().map(|a| &$($m)? a.1).chain(default).for_each(|b| $end(b, out));
+                }
+                _ => {}
             }
         }
-        Some((false, false)) => out.push(b),
-        _ => {}
-    }
+
+        /// Of the tails, block `b`.
+        fn $end<'e>(b: &'e $($m)? Block, out: &mut Vec<&'e $($m)? Block>) {
+            match b.value.as_deref().map(|v| (forks(v), matches!(v.kind, ExprKind::Panic { .. }))) {
+                Some((true, _)) => {
+                    if let Some(v) = b.value.$deref() {
+                        $ends(v, out)
+                    }
+                }
+                Some((false, false)) => out.push(b),
+                _ => {}
+            }
+        }
+    };
 }
+
+tails!(ends, end, iter, as_deref);
+tails!(ends_mut, end_mut, iter_mut, as_deref_mut, mut);
 
 /// Whether `e` gives the value of one of its blocks.
 fn forks(e: &Expr) -> bool {

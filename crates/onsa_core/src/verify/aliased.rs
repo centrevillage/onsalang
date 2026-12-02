@@ -9,9 +9,9 @@
 //!
 //! The state is of each alias, the places it remembers written (those that
 //! may overlap its place, each once), on the one walk of `scope.rs`, which
-//! says what it meets of the flow of control ([`Event`], R-554). No path
-//! reaches past a `Return`, a `Panic`, a `Break`, a `Continue` or a
-//! `Leave` (`dead`): there no use is checked and no write remembered. The
+//! says what it meets of the flow of control ([`Event`], R-554), and
+//! whether a path reaches the node (`Reach`): where none does, no use is
+//! checked and no write remembered. The
 //! arms of a node begin with the state before them, and past them an alias
 //! remembers what an arm that ends reached (the right operand of a `Logic`
 //! may be taken by none); the arms of an `Exits` are walked in order, as
@@ -78,8 +78,6 @@ pub(super) struct Aliased {
     /// The places the `inout` arguments of the calls being walked write,
     /// each with the root it is written through.
     pending: Vec<(LocalId, Path)>,
-    /// No path reaches the node being walked.
-    dead: bool,
     /// The arms around the node, the innermost last.
     arms: Vec<Arms>,
     /// The loops around the node, the innermost last.
@@ -98,19 +96,15 @@ struct Named {
     depth: usize,
 }
 
-/// The arms of a node: the mark of the state before them in `log`, whether
-/// a path reached them, whether a path may take none (`skip`), whether one
-/// that ends is reached, and the writes of those.
+/// The arms of a node: the mark of the state before them in `log`, and the
+/// writes of the arms that end reached.
 struct Arms {
     mark: usize,
-    dead: bool,
-    skip: bool,
-    live: bool,
     all: Writes,
 }
 
-/// A loop: the mark of the state before it, whether its condition is the
-/// literal `true`; of a condition that may leave, the end of its writes in
+/// A loop: the mark of the state before it; of a condition that leaves
+/// (`Reach::leaves`), the end of its writes in
 /// `log`; the writes of the paths of its `break`s and `continue`s, if any
 /// is reached; the places of the uses in it of the aliases of before it;
 /// the aliases used last in it, forgotten when it is left; and the loops
@@ -118,7 +112,6 @@ struct Arms {
 #[derive(Default)]
 struct Loop {
     mark: usize,
-    literal: bool,
     cond: Option<usize>,
     brk: Option<Writes>,
     cont: Option<Writes>,
@@ -248,25 +241,20 @@ impl Loop {
 impl V<'_> {
     /// What the walk meets of the flow of control ([`Event`]).
     pub(super) fn alias_event(&mut self, e: Event) -> R<()> {
-        let a = &mut self.aliased;
+        let (a, r) = (&mut self.aliased, &self.reach);
         if a.lost.is_empty() {
             return Ok(());
         }
         match e {
-            Event::Arms { skip } => {
-                let arms = Arms { mark: a.log.len(), dead: a.dead, skip, live: false, all: Vec::new() };
-                a.arms.push(arms);
-            }
+            Event::Arms { .. } => a.arms.push(Arms { mark: a.log.len(), all: Vec::new() }),
             Event::Arm => {
-                if let Some(&Arms { mark, dead, .. }) = a.arms.last() {
+                if let Some(&Arms { mark, .. }) = a.arms.last() {
                     a.undo(mark);
-                    a.dead = dead;
                 }
             }
             Event::Armed => {
-                let ws = a.arms.last().filter(|_| !a.dead).map(|g| a.since(g.mark));
+                let ws = a.arms.last().filter(|_| !r.was).map(|g| a.since(g.mark));
                 if let (Some(ws), Some(g)) = (ws, a.arms.last_mut()) {
-                    g.live = true;
                     add(&mut g.all, &ws);
                 }
             }
@@ -274,33 +262,30 @@ impl V<'_> {
                 if let Some(g) = a.arms.pop() {
                     a.undo(g.mark);
                     a.join(&g.all);
-                    a.dead = g.dead || !g.live && !g.skip;
                 }
             }
-            Event::Loop { literal } => a.loops.push(Loop { mark: a.log.len(), literal, ..Loop::default() }),
+            Event::Loop { .. } => a.loops.push(Loop { mark: a.log.len(), ..Loop::default() }),
             Event::Body => {
-                let end = (!a.dead).then_some(a.log.len());
+                let end = r.leaves().then_some(a.log.len());
                 if let Some(l) = a.loops.last_mut() {
-                    l.cond = end.filter(|_| !l.literal);
+                    l.cond = end;
                 }
             }
             Event::Looped => return self.looped(),
             Event::Exits => a.exits.push((a.log.len(), None)),
             Event::Exited => {
                 if let Some((mark, left)) = a.exits.pop() {
-                    if a.dead {
+                    if r.was {
                         a.undo(mark);
-                        a.dead = left.is_none();
                     }
                     a.join(&left.unwrap_or_default());
                 }
             }
-            Event::Stop => a.dead = true,
+            Event::Stop => {}
             Event::Jump(j) => {
-                if !a.dead && a.jump(j).is_none() {
+                if !r.was && a.jump(j).is_none() {
                     return Err(self.err(Rule::V21, "a jump out of no loop or `Exits` walked"));
                 }
-                a.dead = true;
             }
         }
         Ok(())
@@ -309,14 +294,14 @@ impl V<'_> {
     /// A loop left: its back edge checked against the uses in it, and past
     /// it the writes of the paths that leave it.
     fn looped(&mut self) -> R<()> {
-        let a = &mut self.aliased;
+        let (a, r) = (&mut self.aliased, &self.reach);
         let Some(mut l) = a.loops.pop() else { return Err(self.err(Rule::V21, "a loop left, none walked")) };
-        let mut back = (!a.dead).then(|| a.since(l.mark));
+        let mut back = (!r.was).then(|| a.since(l.mark));
         if let Some(c) = &l.cont {
             add(back.get_or_insert_default(), c);
         }
         let mut out = l.cond.map_or_else(Vec::new, |end| a.between(l.mark, end));
-        let reached = l.cond.is_some() || l.brk.is_some();
+        let reached = !r.dead;
         add(&mut out, &l.brk.take().unwrap_or_default());
         if let Some(back) = &back {
             for (k, p, at) in back {
@@ -336,7 +321,6 @@ impl V<'_> {
         if reached {
             a.join(&out);
         }
-        a.dead = !reached;
         // A use of an alias of before the loop around is one in that loop too.
         let outer = a.loops.len();
         if let Some(o) = outer.checked_sub(1) {
@@ -382,8 +366,8 @@ impl V<'_> {
     pub(super) fn alias_used(&mut self, l: LocalId) -> R<()> {
         let chain = self.aliased.chain.take();
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
-        let a = &mut self.aliased;
-        let (depth, dead) = (a.named[k].depth, a.dead);
+        let (a, dead) = (&mut self.aliased, self.reach.dead);
+        let depth = a.named[k].depth;
         if let (false, Some(at)) = (dead, chain.or_else(|| a.named[k].path.clone())) {
             if a.lost[k].iter().any(|w| !disjoint(w, &at)) {
                 let msg = format!("the alias {} used after a place it names was written not through it", l.0);
@@ -442,7 +426,7 @@ impl V<'_> {
     /// not through, of a place that may overlap (of the same root), is lost.
     fn alias_write(&mut self, root: LocalId, path: &Path) {
         let (a, at) = (&mut self.aliased, self.at);
-        if a.dead {
+        if self.reach.dead {
             return;
         }
         for i in 0..a.roots.get(&path.root).map_or(0, Vec::len) {

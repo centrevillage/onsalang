@@ -14,6 +14,7 @@ mod aliased;
 pub(crate) mod depth;
 mod ids;
 mod normal;
+mod owned;
 mod prims;
 mod scope;
 mod types;
@@ -125,12 +126,13 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             visible: Vec::new(),
             aliases: crate::alias::Table::default(),
             aliased: aliased::Aliased::default(),
+            owned: owned::Owned::default(),
             normal: normal::Normal::default(),
             undo: Vec::new(),
             lets: Vec::new(),
             ends: Vec::new(),
             named: Vec::new(),
-            loops: Vec::new(),
+            reach: scope::Reach::default(),
             end: false,
             process: false,
             known: false,
@@ -151,6 +153,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         let Some(body) = &f.body else { continue };
         let aliases = crate::alias::with_views(f, &|t| m.facts(t).views);
         let aliased = aliased::Aliased::of(f, &aliases);
+        let owned = owned::Owned::of(f, m);
         let mut v = V {
             m,
             f: Some(f),
@@ -158,12 +161,13 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             visible: vec![false; f.locals.len()],
             aliases,
             aliased,
+            owned,
             normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
             undo: Vec::new(),
             lets: vec![false; f.locals.len()],
             ends: vec![0; f.locals.len()],
             named: vec![false; f.locals.len()],
-            loops: Vec::new(),
+            reach: scope::Reach::default(),
             end: false,
             process,
             known: false,
@@ -174,6 +178,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             v.same(v.local_ty(p.local)?, p.ty, "parameter")?;
             v.define(p.local, false)?;
         }
+        v.owned_start()?;
         if f.sret != v.tys_of(f.ret)?.is_aggregate(f.ret) {
             return Err(v.err(Rule::V14, "sret flag does not match the return type"));
         }
@@ -185,6 +190,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         let walked = v.block(body, true);
         found.as_deref_mut().into_iter().for_each(|all| all.append(v.normal.found.as_mut().expect("collected")));
         walked?;
+        v.owned_exit()?;
         crate::writes::check(m, FnId(i as u32), &v.aliases).map_err(|msg| v.err(Rule::V29, msg))?;
         // V-18 (R-481): stored at the function's level, a local with a `let` below the top of the body.
         for &h in &f.hoisted {
@@ -215,6 +221,8 @@ struct V<'a> {
     aliases: crate::alias::Table,
     /// Whether the aliases may be used where a node is (V-21).
     aliased: aliased::Aliased,
+    /// The states the owned locals may be in where a node is (V-11).
+    owned: owned::Owned,
     /// The trees of the normal form and what is written in them (`normal.rs`).
     normal: normal::Normal,
     undo: Vec<LocalId>,
@@ -224,9 +232,8 @@ struct V<'a> {
     ends: Vec<u32>,
     /// The aliases an `Alias` defines, each by one (V-21).
     named: Vec<bool>,
-    /// The loops around the node, the innermost last: whether its body is
-    /// walked (V-07, [`V::target`]).
-    loops: Vec<bool>,
+    /// Whether a path reaches the node, and the loops around it (V-07, V-11, V-21).
+    reach: scope::Reach,
     /// The statement walked (in [`V::block`], the block) is at the end of an
     /// arm of an `Exits`: its last statement, or one of a block of an `If`
     /// that is, of a block of no value (V-07).
