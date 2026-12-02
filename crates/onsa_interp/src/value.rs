@@ -111,9 +111,11 @@ pub enum Value {
         fields: Vec<Value>,
     },
     Span(SpanRef),
-    /// The slot holds a `Value::Array`.
+    /// The slot holds a `Value::Array`, or `Freed` once the `Buf` is dropped.
     Buf(Slot),
     Fn(FnId),
+    /// What the slot of a `Buf` dropped holds (W8-04): no read finds an array.
+    Freed,
 }
 
 impl Value {
@@ -337,6 +339,7 @@ pub fn show(v: &Value) -> String {
         Value::Span(s) => format!("Span[{}..{}]", s.start, s.start + s.len),
         Value::Buf(b) => format!("Buf[{}]", b.borrow().f32_samples().map(|v| v.len()).unwrap_or(0)),
         Value::Fn(f) => format!("fn#{}", f.0),
+        Value::Freed => "<freed>".into(),
     }
 }
 

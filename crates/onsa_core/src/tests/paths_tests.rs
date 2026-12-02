@@ -297,3 +297,20 @@ fn a_chain_of_a_view_of_no_place_reads_no_known_place() {
     assert_eq!(reads(&|_| true), [None, b.clone()]);
     assert_eq!(reads(&|_| false), [b]);
 }
+
+/// W8-04 U2: a `Move` and a `Dup` read their place whole (through an alias,
+/// the place it names), and the indices in it.
+#[test]
+fn a_move_and_a_dup_read_their_place() {
+    use crate::walk::{Child, Eval, Role};
+    let reads = |kind: ExprKind| {
+        let (e, mut got) = (x(kind), Vec::new());
+        crate::paths::reads(&aliases(), Child::Expr(&e, Eval::Always, Role::Read), &|_| false, &mut |p| got.push(p));
+        got
+    };
+    let place = |e: &Expr| e.as_place().expect("a place");
+    let (s0, row) = (field(local(S), 0), index(local(XS), local(B)));
+    assert_eq!(reads(ExprKind::Move(place(&s0))), [Some(path(&s0))]);
+    assert_eq!(reads(ExprKind::Dup(place(&local(Q)))), [Some(path(&s0))]);
+    assert_eq!(reads(ExprKind::Dup(place(&row))), [Some(path(&row)), Some(path(&local(B)))]);
+}

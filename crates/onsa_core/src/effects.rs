@@ -8,7 +8,7 @@ use crate::ir::{
     Arg, BinOp, Bounds, Expr, ExprKind, Lit, LocalId, Mode, Overflow, Place, Stmt, StmtKind, TyKind, Types, UnOp,
 };
 use crate::prim::PrimEffect;
-use crate::walk::{Child, Shape, expr_children, shape};
+use crate::walk::{Child, Shape, expr_children, place_children, shape};
 
 /// What a node does itself, its children not counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,9 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Tuple(_)
         | ExprKind::Logic { .. }
         | ExprKind::Cmp { .. } => Own::Pure,
+        // Taking or copying a value is no effect to observe (V-11 sees a use
+        // of a place gone); its place is a child.
+        ExprKind::Move(_) | ExprKind::Dup(_) => Own::Pure,
         // `-MIN`; of a float, IEEE.
         ExprKind::Unary(UnOp::Neg, _) if tys.is_int(e.ty) => Own::Panics,
         ExprKind::Unary(..) => Own::Pure,
@@ -115,7 +118,9 @@ pub fn stmt(s: &Stmt) -> Own {
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
         | StmtKind::Leave
-        | StmtKind::Return(_) => Own::Effect,
+        | StmtKind::Return(_)
+        // It frees, or calls its `__drop`.
+        | StmtKind::Drop { .. } => Own::Effect,
         StmtKind::Assign(..) => Own::Writes,
         StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::Exits(_) => {
             Own::Pure
@@ -188,14 +193,21 @@ pub fn pure(e: &Expr, tys: &Types) -> bool {
 /// Whether what every node of `e` does itself is `ok`.
 fn every(e: &Expr, tys: &Types, ok_own: fn(Own) -> bool) -> bool {
     let mut ok = ok_own(own(e, tys));
-    expr_children(e, &mut |c| {
-        ok = ok
-            && match c {
-                Child::Expr(x, ..) => every(x, tys, ok_own),
-                // Not a guard: a block is a child of the forms of statements
-                // only, which are `Effect` already, and an expression has no place.
-                Child::Block(..) | Child::Place(..) => false,
-            }
-    });
+    expr_children(e, &mut |c| ok = ok && every_child(c, tys, ok_own));
     ok
+}
+
+/// [`every`] of a child: of a place (of a `Move`, a `Dup`), each step and index.
+fn every_child(c: Child<'_>, tys: &Types, ok_own: fn(Own) -> bool) -> bool {
+    match c {
+        Child::Expr(x, ..) => every(x, tys, ok_own),
+        Child::Place(p, role) => {
+            let mut ok = ok_own(place(p));
+            place_children(p, role, &mut |c| ok = ok && every_child(c, tys, ok_own));
+            ok
+        }
+        // Not a guard: a block is a child of the forms of statements only,
+        // which are `Effect` already.
+        Child::Block(..) => false,
+    }
 }

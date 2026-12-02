@@ -11,6 +11,7 @@ mod alias_tests;
 mod bounds_tests;
 mod chains_tests;
 mod depth_tests;
+mod drops_tests;
 mod effects_tests;
 mod materialize_tests;
 mod normal_form_tests;
@@ -575,7 +576,7 @@ fn core_with(src: &str, bulk_threshold: Option<u32>) -> Module {
     core_opts(src, crate::LowerOptions { bulk_threshold, ..Default::default() })
 }
 
-fn core_opts(src: &str, opts: crate::LowerOptions) -> Module {
+pub(crate) fn core_opts(src: &str, opts: crate::LowerOptions) -> Module {
     let (sources, pkg) = package(src);
     let a = onsa_sema::analyze(&pkg);
     assert!(a.diagnostics.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &a.diagnostics));

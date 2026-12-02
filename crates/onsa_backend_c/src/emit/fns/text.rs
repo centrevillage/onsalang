@@ -70,6 +70,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             | ExprKind::IfExpr { .. }
             | ExprKind::Switch { .. }
             | ExprKind::Block(_)
+            | ExprKind::Move(_)
+            | ExprKind::Dup(_)
             | ExprKind::Panic { .. } => {
                 onsa_diag::internal::bug(Some(e.span), "internal C backend error: read as a place, no chain (V-31)")
             }

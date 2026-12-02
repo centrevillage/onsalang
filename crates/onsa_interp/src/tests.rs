@@ -1418,3 +1418,5 @@ fn a_jump_past_a_body_is_of_the_loop_around() {
         assert_eq!(jumps(StmtKind::Continue(1), true, true), 224);
     })
 }
+
+mod drops;

@@ -6,6 +6,7 @@ use onsa_sema::widens;
 
 use super::{R, Rule, V};
 use crate::ir::*;
+use crate::layout::DropKind;
 use crate::prim::scalar;
 use crate::walk::{PlaceRole, written_places};
 
@@ -93,6 +94,7 @@ impl<'a> V<'a> {
                 true => Ok(()),
                 false => Err(self.err(Rule::V07, "a `Leave` not at the end of an arm of an `Exits`")),
             },
+            StmtKind::Drop { place, via, .. } => self.dropped(self.place_ty(place)?, *via),
             StmtKind::Return(e) => {
                 let ret = self.f.map_or(Types::UNIT, |f| f.ret);
                 match e {
@@ -101,6 +103,28 @@ impl<'a> V<'a> {
                 }
             }
         }
+    }
+
+    /// V-12: the kind of drop of `t` is not `None`; of `Parts`, `via` is a
+    /// function lowering made to drop a `t` (no declaration, one `move`
+    /// parameter of `t`, of `()`), of another kind none.
+    fn dropped(&self, t: CTy, via: Option<FnId>) -> R<()> {
+        let name = crate::dump::type_name(self.m, t);
+        let bad = match (self.m.facts(t).drop, via) {
+            (DropKind::None, _) => "of no kind of drop",
+            (DropKind::Parts, None) => "of parts, with no `__drop`",
+            (DropKind::Parts, Some(f)) => {
+                let g = self.callee(f)?;
+                let one = matches!(&g.params[..], [p] if p.mode == Mode::Move && p.ty == t);
+                match g.decl.is_none() && one && g.ret == Types::UNIT {
+                    true => return Ok(()),
+                    false => "of parts, by a function that drops no value of it",
+                }
+            }
+            (DropKind::Free | DropKind::RefCount | DropKind::User, Some(_)) => "of a leaf, with a `__drop`",
+            (DropKind::Free | DropKind::RefCount | DropKind::User, None) => return Ok(()),
+        };
+        Err(self.err(Rule::V12, format!("a drop of `{name}`, {bad}")))
     }
 
     /// Of the root first: a local outside a function is its own error.
@@ -117,6 +141,9 @@ impl<'a> V<'a> {
                 self.writable(*l)
             }
             (Place::Local(l), PlaceRole::Alias) => self.read_local(*l, "named by an alias").map(|_| ()),
+            (Place::Local(l), PlaceRole::Move) => self.read_local(*l, "moved").map(|_| ()),
+            (Place::Local(l), PlaceRole::Dup) => self.read_local(*l, "copied").map(|_| ()),
+            (Place::Local(l), PlaceRole::Drop) => self.read_local(*l, "dropped").map(|_| ()),
             (Place::Field(..) | Place::Payload(..), _) => Ok(()),
             (Place::Index(b, i, _, bounds), _) => {
                 if *bounds == Bounds::Known {
@@ -393,6 +420,21 @@ impl<'a> V<'a> {
                 }
             }
             ExprKind::Block(b) => self.value_block(b, ty, "block")?,
+            // V-12: what a `Move` takes is not Copy, what a `Dup` copies is
+            // of a `RefCount` type.
+            ExprKind::Move(p) | ExprKind::Dup(p) => {
+                let (pt, take) = (self.place_ty(p)?, matches!(e.kind, ExprKind::Move(_)));
+                self.same(pt, ty, if take { "move" } else { "dup" })?;
+                let facts = self.m.facts(pt);
+                let bad = match take {
+                    true => facts.copy.then_some(("a `move`", "which is Copy")),
+                    false => (facts.drop != DropKind::RefCount).then_some(("a `dup`", "of no `RefCount` type")),
+                };
+                if let Some((what, why)) = bad {
+                    let name = crate::dump::type_name(self.m, pt);
+                    return Err(self.err(Rule::V12, format!("{what} of `{name}`, {why}")));
+                }
+            }
             ExprKind::Panic { msg: id, origin, shown } => {
                 if id.0 as usize >= self.m.messages.len() {
                     return Err(self.err(Rule::V20, "panic message out of range"));

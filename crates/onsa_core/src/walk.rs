@@ -84,6 +84,12 @@ pub enum PlaceRole {
     /// Named by an `Alias` statement: its indices are read there, and it is
     /// used later through the alias.
     Alias,
+    /// Its value taken by a `Move`, which leaves it gone.
+    Move,
+    /// Its value copied by a `Dup`.
+    Dup,
+    /// Its value ended by a `Drop`.
+    Drop,
 }
 
 /// A part of a block ([`block_children`]).
@@ -118,6 +124,7 @@ macro_rules! lists {
                     f($child::Place(p, PlaceRole::Write));
                 }
                 StmtKind::Alias(_, p) => f($child::Place(p, PlaceRole::Alias)),
+                StmtKind::Drop { place, .. } => f($child::Place(place, PlaceRole::Drop)),
                 StmtKind::Expr(e) => f(read(e)),
                 StmtKind::If(c, a, b) => {
                     f(read(c));
@@ -151,8 +158,8 @@ macro_rules! lists {
             }
         }
 
-        /// The direct parts of `e`, in evaluation order. An expression has no
-        /// [`Child::Place`].
+        /// The direct parts of `e`, in evaluation order. Of an expression,
+        /// only a `Move` and a `Dup` have a [`Child::Place`].
         pub fn $expr<'a>(e: &'a $($m)? Expr, f: &mut dyn FnMut($child<'a>)) {
             use Eval::{Always, Conditional};
             let mut each = |xs: &mut dyn Iterator<Item = &'a $($m)? Expr>, role| {
@@ -201,6 +208,8 @@ macro_rules! lists {
                     blocks.for_each(|b| f($child::Block(b, Scope::Opens, Conditional)));
                 }
                 ExprKind::Block(b) => f($child::Block(b, Scope::Inline, Always)),
+                ExprKind::Move(p) => f($child::Place(p, PlaceRole::Move)),
+                ExprKind::Dup(p) => f($child::Place(p, PlaceRole::Dup)),
                 ExprKind::Panic { shown, .. } => {
                     shown.$iter().for_each(|x| f($child::Expr(x, Eval::Observed, Role::Read)))
                 }
@@ -278,7 +287,7 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
             }
             StmtKind::If(..) | StmtKind::While(..) | StmtKind::ForRange { .. } => (Stand::Tree, false),
             StmtKind::Alias(..) | StmtKind::Break(_) | StmtKind::Continue(_) => (Stand::Tree, false),
-            StmtKind::Exits(_) | StmtKind::Leave => (Stand::Tree, false),
+            StmtKind::Exits(_) | StmtKind::Leave | StmtKind::Drop { .. } => (Stand::Tree, false),
         },
         Of::Expr(e) => match shape(e) {
             Shape::Form => (Stand::Own, false),
@@ -325,6 +334,8 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::SpanOf(_)
         | ExprKind::Tag(_)
         | ExprKind::Payload { .. }
+        | ExprKind::Move(_)
+        | ExprKind::Dup(_)
         | ExprKind::Panic { .. } => Shape::Other,
         ExprKind::Logic { .. } => Shape::Logic,
     }
@@ -365,6 +376,8 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::Tuple(_)
         | ExprKind::IfExpr { .. }
         | ExprKind::Block(_)
+        | ExprKind::Move(_)
+        | ExprKind::Dup(_)
         | ExprKind::Panic { .. } => false,
     }
 }
@@ -398,6 +411,8 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::IfExpr { .. }
         | ExprKind::Switch { .. }
         | ExprKind::Block(_)
+        | ExprKind::Move(_)
+        | ExprKind::Dup(_)
         | ExprKind::Panic { .. } => false,
     }
 }
@@ -478,6 +493,9 @@ pub fn written_kids(e: &Expr) -> usize {
 pub fn stmt_written(s: &Stmt) -> Option<&Place> {
     match &s.kind {
         StmtKind::Assign(p, _) => Some(p),
+        // W8-04 U6: a `Drop` (and a `Move`, an expression) ends the value of
+        // its place, a write to V-21 and V-29 (design memo 4.3).
+        StmtKind::Drop { .. } => None,
         StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::While(..) => None,
         StmtKind::ForRange { .. } | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(_) => None,
         StmtKind::Exits(_) | StmtKind::Leave => None,

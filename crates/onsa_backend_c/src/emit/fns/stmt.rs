@@ -123,6 +123,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("{flag} = true;"));
                 Ok(())
             }
+            // Of a type to drop, which phase 1 does not give C (a `Buf`).
+            StmtKind::Drop { .. } => Err(internal("a `Drop`, of a type phase 1 does not give C")),
             StmtKind::Break(n) => self.jump(true, *n),
             StmtKind::Continue(n) => self.jump(false, *n),
             StmtKind::Return(None) => {

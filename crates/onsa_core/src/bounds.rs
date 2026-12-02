@@ -172,6 +172,8 @@ impl<'m> Env<'m> {
             | ExprKind::IfExpr { .. }
             | ExprKind::Switch { .. }
             | ExprKind::Block(_)
+            | ExprKind::Move(_)
+            | ExprKind::Dup(_)
             | ExprKind::Panic { .. } => None,
         }
     }
@@ -309,7 +311,9 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
                 | StmtKind::Continue(_)
                 | StmtKind::Return(_)
                 | StmtKind::Exits(_)
-                | StmtKind::Leave => {}
+                | StmtKind::Leave
+                // Of a type not Copy: of no interval.
+                | StmtKind::Drop { .. } => {}
             }
             stmt_children(s, &mut |c| self.child(c));
         }

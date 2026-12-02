@@ -168,6 +168,8 @@ impl Cx<'_> {
             StmtKind::Exits(arms) => arms.iter().for_each(|b| self.block(b, false)),
             // An alias is no copy: its place is used where the alias is.
             StmtKind::Alias(..) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Leave => {}
+            // U9 counts the copies of the nodes of W8-04.
+            StmtKind::Drop { .. } => {}
             StmtKind::Return(Some(e)) => self.stored(e, None),
             StmtKind::Return(None) => {}
         }

@@ -353,6 +353,18 @@ impl<'a> Dumper<'a> {
                 }
             }
             StmtKind::Leave => self.out.push_str("leave"),
+            // `drop x`, `drop if_live x`, `drop x via __drop.t_P` of a `Parts` type.
+            StmtKind::Drop { place, when, via } => {
+                self.out.push_str(match when {
+                    DropWhen::Sure => "drop ",
+                    DropWhen::IfLive => "drop if_live ",
+                });
+                self.place(place);
+                if let Some(f) = via {
+                    self.out.push_str(" via ");
+                    self.fn_name(*f);
+                }
+            }
             StmtKind::Break(n) => self.jump("break", *n),
             StmtKind::Continue(n) => self.jump("continue", *n),
             StmtKind::Return(e) => {
@@ -361,6 +373,15 @@ impl<'a> Dumper<'a> {
                     self.out.push(' ');
                     self.expr(e);
                 }
+            }
+        }
+    }
+
+    fn fn_name(&mut self, f: FnId) {
+        match self.m.fns.get(f.0 as usize) {
+            Some(def) => self.out.push_str(&def.name),
+            None => {
+                let _ = write!(self.out, "<bad fn {}>", f.0);
             }
         }
     }
@@ -533,12 +554,7 @@ impl<'a> Dumper<'a> {
                 self.out.push(')');
             }
             ExprKind::Call { fn_, args } => {
-                match self.m.fns.get(fn_.0 as usize) {
-                    Some(def) => self.out.push_str(&def.name),
-                    None => {
-                        let _ = write!(self.out, "<bad fn {}>", fn_.0);
-                    }
-                }
+                self.fn_name(*fn_);
                 self.args(args);
             }
             ExprKind::Prim { prim, args } => {
@@ -653,6 +669,14 @@ impl<'a> Dumper<'a> {
                 self.out.push('}');
             }
             ExprKind::Block(b) => self.block(b),
+            ExprKind::Move(p) => {
+                self.out.push_str("move ");
+                self.place(p);
+            }
+            ExprKind::Dup(p) => {
+                self.out.push_str("dup ");
+                self.place(p);
+            }
             ExprKind::Panic { msg: id, shown, .. } => {
                 match self.m.messages.get(id.0 as usize) {
                     Some(text) => {

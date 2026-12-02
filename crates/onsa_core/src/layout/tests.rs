@@ -179,7 +179,7 @@ fn a_type_that_holds_itself_or_has_no_facts_is_an_internal_error() {
     m.fill_facts(pair);
     m.fill_facts(pair);
     m.fill_all_facts();
-    assert_eq!(m.facts(pair), TyFacts { size: 8, align: 4, views: false, copy: true });
+    assert_eq!(m.facts(pair), TyFacts { size: 8, align: 4, views: false, copy: true, drop: DropKind::None });
 }
 
 /// The verifier holds the facts to cover the type table (V-20): a slot
@@ -266,6 +266,10 @@ fn a_struct_is_copy_by_its_declaration_and_its_parts() {
         })
         .collect();
     assert_eq!(copy, [false, true, false, true], "State Plain Held Said");
+    // Not Copy of its declaration, a state has nothing to drop (W8-04 U2).
+    let ids: Vec<CTy> = (0..4).map(|i| m.tys.intern(TyKind::Struct(TypeId(i)))).collect();
+    let drop: Vec<DropKind> = ids.into_iter().map(|t| m.facts(t).drop).collect();
+    assert_eq!(drop, [DropKind::None, DropKind::None, DropKind::Parts, DropKind::None], "State Plain Held Said");
     let span = m.tys.intern(TyKind::Span(F32));
     assert!(!m.copy(buf) && m.copy(F32) && m.copy(span));
 }

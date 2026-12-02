@@ -467,6 +467,23 @@ pub enum StmtKind {
     /// Leaves the innermost `Exits` around it, from the end of one of its
     /// arms (V-07): no loop is between.
     Leave,
+    /// Ends the value at `place` (W8-04): the kind of drop of its type is not
+    /// `None`, and `via` is the generated `__drop` of a `Parts` one, of no
+    /// other (V-12); a backend drops a leaf of its kind and calls `via`.
+    /// `IfLive`: only if a path to here left it live (the place of a value
+    /// some paths move).
+    Drop {
+        place: Place,
+        when: DropWhen,
+        via: Option<FnId>,
+    },
+}
+
+/// When a [`StmtKind::Drop`] drops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropWhen {
+    Sure,
+    IfLive,
 }
 
 /// The way out of a statement past which no path goes on ([`StmtKind::way`]).
@@ -802,6 +819,12 @@ pub enum ExprKind {
         default: Option<Block>,
     },
     Block(Block),
+    /// The value of a place, which is gone after (W8-04): of a type not Copy
+    /// (V-12). A backend reads the place (C copies its bytes).
+    Move(Place),
+    /// A copy of the value of a place of a type not Copy that is Dup (V-12):
+    /// of a `RefCount` type, none in phase 1.
+    Dup(Place),
     /// Abort (§9.2); has whatever type the context needs.
     Panic {
         msg: MsgId,

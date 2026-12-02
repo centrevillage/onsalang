@@ -1,6 +1,7 @@
 //! Generated structural equality (`==` on aggregates): one `__eq.<type>`
 //! function per type, so backends only compare scalars; and the list the
-//! functions that compare are made by ([`cmp_fn`]), of `__ord` too.
+//! functions lowering makes of a type are made by ([`cmp_fn`]), of `__ord`
+//! and `__drop` too.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -11,13 +12,14 @@ use super::build::balanced;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
 
-/// A function lowering makes to compare two values of a type, borrowed:
-/// `__eq.<T>` (`==`, a `Bool`) or `__ord.<T>` (their order, a `U8`,
-/// [`super::ord`]).
+/// A function lowering makes of a type: to compare two values of it,
+/// borrowed, `__eq.<T>` (`==`, a `Bool`) or `__ord.<T>` (their order, a
+/// `U8`, [`super::ord`]); to drop one, taken, `__drop.<T>` ([`super::drop`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Made {
     Eq,
     Ord,
+    Drop,
 }
 
 /// The functions of [`Made`] of each type, and those whose bodies are still
@@ -26,6 +28,7 @@ pub(crate) enum Made {
 pub(crate) struct CmpFns {
     eq: HashMap<CTy, FnId>,
     ord: HashMap<CTy, FnId>,
+    drop: HashMap<CTy, FnId>,
     /// While the bodies are made ([`cmp_fn`]): the functions whose bodies are
     /// not made yet, in the order they were asked for.
     todo: Option<VecDeque<(Made, FnId, CTy, Span)>>,
@@ -41,6 +44,7 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
     let table = match made {
         Made::Eq => &mut lw.cmp_fns.eq,
         Made::Ord => &mut lw.cmp_fns.ord,
+        Made::Drop => &mut lw.cmp_fns.drop,
     };
     if let Some(&id) = table.get(&ty) {
         return Ok(id);
@@ -50,15 +54,22 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
     let (prefix, ret) = match made {
         Made::Eq => ("__eq", Types::BOOL),
         Made::Ord => ("__ord", Types::int(IntKind::U8)),
+        Made::Drop => ("__drop", Types::UNIT),
     };
-    let (a, b) = (LocalId(0), LocalId(1));
+    // Two values borrowed to compare, one taken to drop.
+    let (names, mode): (&[&str], _) = match made {
+        Made::Eq | Made::Ord => (&["a", "b"], Mode::Borrow),
+        Made::Drop => (&["x"], Mode::Move),
+    };
+    let params = (0..names.len()).map(|i| Param { local: LocalId(i as u32), mode, ty }).collect();
+    let locals = names.iter().map(|&n| Local::value(n, ty)).collect();
     lw.m.fns.push(FnDef {
         name: format!("{prefix}.{}", lw.mangle(ty)),
-        params: vec![Param { local: a, mode: Mode::Borrow, ty }, Param { local: b, mode: Mode::Borrow, ty }],
+        params,
         ret,
         sret: false,
         rt: true,
-        locals: vec![Local::value("a", ty), Local::value("b", ty)],
+        locals,
         body: None,
         span,
         fp_relaxed: false,
@@ -86,6 +97,7 @@ fn make_bodies(lw: &mut Lowerer) -> R<()> {
         let body = match made {
             Made::Eq => eq_body(lw, &mut locals, ty, a, b, span)?,
             Made::Ord => super::ord::ord_body(lw, &mut locals, ty, a, b, span)?,
+            Made::Drop => super::drop::drop_body(lw, &mut locals, ty, span)?,
         };
         let f = &mut lw.m.fns[id.0 as usize];
         f.locals = locals;

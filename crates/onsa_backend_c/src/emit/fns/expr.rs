@@ -193,6 +193,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.panic_stmt(*m, e.span);
                 Ok(self.never_read(e.ty))
             }
+            // Its bytes, as a read of the place: a value not Copy reaches C
+            // with nothing to drop alone (the state of a flow).
+            ExprKind::Move(p) => Ok(self.place(p)?.1),
+            // Of a `RefCount` type (V-12), which phase 1 does not give C.
+            ExprKind::Dup(_) => Err(internal("a `Dup`, of a type phase 1 does not give C")),
         }
     }
 

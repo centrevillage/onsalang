@@ -1,13 +1,14 @@
 //! The walk of the tree: statements and expressions.
 
 use onsa_core::effects::{Own, own};
+use onsa_core::verify::Form;
 use onsa_core::{
-    Arg, BinOp, Block, Bounds, CTy, CmpOp, Expr, ExprKind, FnId, IntKind, Lit, LocalId, LogicOp, Mode, MsgId, Overflow,
-    PanicOrigin, Place, Stmt, StmtKind, TyKind, UnOp,
+    Arg, BinOp, Block, Bounds, CTy, CmpOp, DropWhen, Expr, ExprKind, FnId, IntKind, Lit, LocalId, LogicOp, Mode, MsgId,
+    Overflow, PanicOrigin, Place, Stmt, StmtKind, TyKind, UnOp,
 };
 use onsa_diag::Span;
 
-use crate::numeric::{bool_of, int_kind_of, int_of};
+use crate::numeric::{bool_of, int_kind_of, int_of, mismatch};
 use crate::place::{ArgVal, Frame, Leaf, Loc};
 use crate::value::{ArrayData, SpanRef, Value, int_value, show_as, slot, zero};
 use crate::{Failure, Interp, Panic, R, Signal, internal, out_of_range};
@@ -43,7 +44,36 @@ impl<'m> Interp<'m> {
             StmtKind::Return(e) => self.exec_return(f, e.as_ref()),
             StmtKind::Exits(arms) => self.exec_exits(f, arms),
             StmtKind::Leave => Err(Signal::Leave),
+            StmtKind::Drop { place, when, via } => self.exec_drop(f, place, (*when, *via), s.span),
         }
+    }
+
+    /// A drop (W8-04): of a place gone (`IfLive`, its local not defined:
+    /// moved, dropped, or of an arm not run), nothing; of a `Parts` type, a
+    /// call of its `__drop` (counted, §12.5, S-1278); of a leaf, a `Buf` whose
+    /// storage is then `Freed`, which a read of it and a second drop find
+    /// (internal errors). No other leaf reaches Core in phase 1. A whole local
+    /// dropped is then gone, as moved: a `Sure` drop of it again, an internal
+    /// error.
+    #[inline(never)]
+    fn exec_drop(&self, f: &mut Frame, p: &Place, (when, via): (DropWhen, Option<FnId>), span: Span) -> R<()> {
+        if when == DropWhen::IfLive && f.locals[p.root().0 as usize].is_none() {
+            return Ok(());
+        }
+        let r = self.resolve_place(f, p, span)?;
+        match (via, self.read(&r, span)?) {
+            (Some(g), v) => drop(self.call_with(g, vec![ArgVal::Val(v)], span)?),
+            (None, Value::Buf(b)) => {
+                if let Value::Freed = std::mem::replace(&mut *b.borrow_mut(), Value::Freed) {
+                    internal(span, "a `Buf` dropped twice");
+                }
+            }
+            (None, v) => mismatch(span, "a `Buf` to drop", &v),
+        }
+        if let Place::Local(l) = p {
+            f.locals[l.0 as usize] = None;
+        }
+        Ok(())
     }
 
     /// The arms in order, until one leaves.
@@ -91,6 +121,13 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn exec_assign(&self, f: &mut Frame, p: &Place, e: &Expr, span: Span) -> R<()> {
         let v = self.eval(f, e)?;
+        // A whole local gone (moved or dropped) is defined again, as by a `let`.
+        if let Place::Local(l) = p
+            && f.locals[l.0 as usize].is_none()
+        {
+            f.locals[l.0 as usize] = Some(Loc::Slot(slot(v)));
+            return Ok(());
+        }
         let r = self.resolve_place(f, p, span)?;
         self.write(&r, v, span)
     }
@@ -160,15 +197,22 @@ impl<'m> Interp<'m> {
         Ok(int_of(&v, IntKind::U32, e.span) as u32)
     }
 
+    /// An `inout` place is the caller's, and so is the place of an aggregate
+    /// borrowed in the normal form, not copied (R-383), as C passes it: the
+    /// callee writes no borrowed parameter (V-05), and the order names a read
+    /// a later argument writes (R3, V-30). Of a Core not normalized (a test
+    /// that compares the two), a copy.
     fn eval_args(&self, f: &mut Frame, args: &[Arg]) -> R<Vec<ArgVal>> {
         let mut out = Vec::with_capacity(args.len());
         for a in args {
-            if a.mode == Mode::Inout
-                && let Some(p) = a.expr.as_place()
-            {
-                out.push(ArgVal::Place(self.resolve_place(f, &p, a.expr.span)?));
-            } else {
-                out.push(ArgVal::Val(self.eval(f, &a.expr)?));
+            let by_place = match a.mode {
+                Mode::Inout => true,
+                Mode::Borrow => self.m.form == Form::Normal && self.m.tys.is_aggregate(a.expr.ty),
+                Mode::Move => false,
+            };
+            match a.expr.as_place().filter(|_| by_place) {
+                Some(p) => out.push(ArgVal::Place(self.resolve_place(f, &p, a.expr.span)?)),
+                None => out.push(ArgVal::Val(self.eval(f, &a.expr)?)),
             }
         }
         Ok(out)
@@ -213,6 +257,8 @@ impl<'m> Interp<'m> {
             ExprKind::IfExpr { cond, then, else_ } => self.eval_if(f, cond, then, else_),
             ExprKind::Switch { scrutinee, arms, default } => self.eval_switch(f, scrutinee, arms, default, e),
             ExprKind::Block(b) => self.exec_block(f, b),
+            ExprKind::Move(p) => self.eval_move(f, p, span),
+            ExprKind::Dup(p) => self.eval_place(f, p, span),
             ExprKind::Panic { msg, origin, shown } => self.eval_panic(f, (*msg, *origin), shown, span),
         }
     }
@@ -328,6 +374,24 @@ impl<'m> Interp<'m> {
             Lit::Char(c) => Value::Char(*c),
             Lit::Unit => Value::Unit,
         })
+    }
+
+    /// The value at `p`; of a whole local, its slot of the frame is then
+    /// empty, and a read of it an internal error (W8-04).
+    #[inline(never)]
+    fn eval_move(&self, f: &mut Frame, p: &Place, span: Span) -> R<Value> {
+        let v = self.eval_place(f, p, span)?;
+        if let Place::Local(l) = p {
+            f.locals[l.0 as usize] = None;
+        }
+        Ok(v)
+    }
+
+    /// The value at `p`, copied (of a `Dup`, of no `RefCount` in phase 1).
+    #[inline(never)]
+    fn eval_place(&self, f: &mut Frame, p: &Place, span: Span) -> R<Value> {
+        let r = self.resolve_place(f, p, span)?;
+        self.read(&r, span)
     }
 
     #[inline(never)]

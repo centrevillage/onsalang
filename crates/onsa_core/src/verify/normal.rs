@@ -200,6 +200,7 @@ impl<'a> V<'a> {
             StmtKind::While(..) => "the condition of a `while`",
             StmtKind::ForRange { .. } => "the ends of a `for`",
             StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Exits(_) | StmtKind::Leave => "a statement",
+            StmtKind::Drop { .. } => "a `drop`",
         };
         let assign = matches!(s.kind, StmtKind::Assign(..)).then(|| n.begin()).map(|m| (m, m.1.writes));
         Some((n.open(unit), std::mem::replace(&mut n.assign, assign)))

@@ -31,6 +31,26 @@ pub struct TyFacts {
     /// enum not Copy of its declaration is not ([`Facts::declare`]). A
     /// `Span` and a function pointer are (copied as bits, nothing dropped).
     pub copy: bool,
+    /// How a value is dropped (W8-04, V-12): of the parts, as `copy`.
+    pub drop: DropKind,
+}
+
+/// How a value of a type is dropped (W8-01 part 1, 3.7): a backend drops a
+/// leaf of its kind and calls the generated `__drop` of a `Parts` type
+/// (`StmtKind::Drop`), naming every kind (no `_`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropKind {
+    /// Nothing to drop: a Copy type, a `Span`, a function pointer, an
+    /// aggregate of those.
+    None,
+    /// A `Buf`, whose storage is freed.
+    Free,
+    /// A Shared type (phase 2: E0200 before Core).
+    RefCount,
+    /// A type of `impl Drop` (phase 2: E0200 before Core).
+    User,
+    /// An aggregate with a part to drop (an enum, of a variant).
+    Parts,
 }
 
 /// The facts of the types of a module, by id, at the pointer width of the
@@ -179,24 +199,27 @@ impl Module {
 /// largest variant), the same rules as `onsa_sema::layout`.
 fn combine(m: &Module, t: CTy) -> TyFacts {
     let ptr = m.facts.ptr;
-    let leaf = |n: u32| TyFacts { size: n, align: n, views: false, copy: true };
+    let leaf = |n: u32| TyFacts { size: n, align: n, views: false, copy: true, drop: DropKind::None };
+    // An aggregate is dropped by its parts if one is to be dropped.
+    let parts = |any: bool| if any { DropKind::Parts } else { DropKind::None };
     // The parts in declaration order, at their natural alignment.
     let record = |ts: &mut dyn Iterator<Item = CTy>| {
-        let (mut views, mut copy) = (false, true);
-        let parts = ts.map(|t| {
+        let (mut views, mut copy, mut drops) = (false, true, false);
+        let sized = ts.map(|t| {
             let f = m.facts(t);
             views |= f.views;
             copy &= f.copy;
+            drops |= f.drop != DropKind::None;
             (f.size, f.align)
         });
-        let (size, align) = extent(parts, |_| {});
-        TyFacts { size, align, views, copy }
+        let (size, align) = extent(sized, |_| {});
+        TyFacts { size, align, views, copy, drop: parts(drops) }
     };
     let declared = |id: TypeId, f: TyFacts| TyFacts { copy: f.copy && m.facts.declared(id), ..f };
     // No value is of no bytes, as in C (R-504, S-1156): `()`, a tuple or a
     // struct of no fields hold one byte, aligned to one, an array of none one element.
     let held = |f: TyFacts| TyFacts { size: f.size.max(1), ..f };
-    let opaque = TyFacts { size: 0, align: 1, views: false, copy: true };
+    let opaque = TyFacts { size: 0, align: 1, views: false, copy: true, drop: DropKind::None };
     match m.tys.kind(t) {
         TyKind::Int(IntKind::I8 | IntKind::U8) | TyKind::Bool | TyKind::Unit => leaf(1),
         TyKind::Int(IntKind::I16 | IntKind::U16) => leaf(2),
@@ -204,7 +227,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
         TyKind::Int(IntKind::I64 | IntKind::U64) | TyKind::Float(FloatKind::F64) => leaf(8),
         TyKind::Array(e, n) => {
             let f = m.facts(*e);
-            TyFacts { size: f.size.saturating_mul((*n).max(1)), ..f }
+            TyFacts { size: f.size.saturating_mul((*n).max(1)), drop: parts(f.drop != DropKind::None), ..f }
         }
         TyKind::Tuple(ts) => held(record(&mut ts.iter().copied())),
         TyKind::Struct(id) => declared(
@@ -224,23 +247,25 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                         _ => 4,
                     };
                     let (mut payload_size, mut payload_align, mut views, mut copy) = (0, 1, false, true);
+                    let mut drops = false;
                     for (_, tys) in variants {
                         let r = record(&mut tys.iter().copied());
                         payload_size = payload_size.max(r.size);
                         payload_align = payload_align.max(r.align);
                         views |= r.views;
                         copy &= r.copy;
+                        drops |= r.drop != DropKind::None;
                     }
                     let align = tag.max(payload_align);
                     let size = round_up(round_up(tag, payload_align).saturating_add(payload_size), align);
-                    TyFacts { size, align, views, copy }
+                    TyFacts { size, align, views, copy, drop: parts(drops) }
                 }
                 _ => opaque,
             },
         ),
-        TyKind::Span(_) => TyFacts { size: 2 * ptr, align: ptr, views: true, copy: true },
+        TyKind::Span(_) => TyFacts { size: 2 * ptr, align: ptr, views: true, copy: true, drop: DropKind::None },
         TyKind::FnPtr(_) => leaf(ptr),
-        TyKind::Buf(_) => TyFacts { copy: false, ..leaf(ptr) },
+        TyKind::Buf(_) => TyFacts { copy: false, drop: DropKind::Free, ..leaf(ptr) },
     }
 }
 

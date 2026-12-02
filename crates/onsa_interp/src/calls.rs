@@ -229,7 +229,8 @@ impl<'m> Interp<'m> {
         let mut frame = Frame { locals: vec![None; f.locals.len()] };
         for (p, a) in f.params.iter().zip(args) {
             let loc = match (p.mode, a) {
-                (Mode::Inout, ArgVal::Place(pr)) => Loc::Alias(pr),
+                // Of a borrowed one, read only (R-383).
+                (Mode::Inout | Mode::Borrow, ArgVal::Place(pr)) => Loc::Alias(pr),
                 (_, ArgVal::Val(v)) => Loc::Slot(slot(v)),
                 (_, ArgVal::Place(pr)) => Loc::Slot(slot(self.read(&pr, f.span)?)),
             };

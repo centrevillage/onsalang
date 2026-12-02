@@ -11,7 +11,8 @@ use crate::alias::{self, Table};
 use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place};
 use crate::prim::Prim;
 use crate::walk::{
-    Child, ChildMut, Part, Role, block_children, expr_children, expr_children_mut, place_children, stmt_children,
+    Child, ChildMut, Part, PlaceRole, Role, block_children, expr_children, expr_children_mut, place_children,
+    stmt_children,
 };
 
 /// A place without its indices: the local and the steps from it, outermost
@@ -105,6 +106,8 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
         ExprKind::Array(_) | ExprKind::Repeat { .. } | ExprKind::Tuple(_) | ExprKind::IfExpr { .. } => None,
         ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Panic { .. } => None,
+        // Its place is a child of a place ([`reads`]).
+        ExprKind::Move(_) | ExprKind::Dup(_) => None,
     }
 }
 
@@ -196,7 +199,14 @@ pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn F
             Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, views, f)),
             Part::Value(v, _) => read(t, v, false, views, f),
         }),
-        Child::Place(p, role) => place_children(p, role, &mut |c| reads(t, c, views, f)),
+        Child::Place(p, role) => {
+            // A `Move` and a `Dup` read their place whole; of the others and
+            // of the prefixes, the indices are read.
+            if matches!(role, PlaceRole::Move | PlaceRole::Dup) {
+                f(Some(Path::of_place(t, p)));
+            }
+            place_children(p, PlaceRole::Write, &mut |c| reads(t, c, views, f))
+        }
     }
 }
 
