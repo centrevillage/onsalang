@@ -455,6 +455,35 @@ fn overwrites_leave_no_buf() {
     assert_eq!(no_buf_left("values/overwrite_two_indices_run.onsa", &panics), panics.len());
 }
 
+/// Every test of the case of the rests of the owned `for`s
+/// (`values/owned_for_rest_run.onsa`, W8-04 U5-2) passes and leaves no
+/// `Buf` it made not dropped: the elements an exit leaves and the
+/// container of a `Buf` are dropped once, and a head written while it is
+/// open is taken first (R-548); so do the case of the changes beside an
+/// owned iteration (an Affine head the body assigns) and the cases of
+/// U5-2/t, but the tests named (a panic; the forms of U5-3).
+#[test]
+fn the_rests_of_owned_fors_leave_no_buf() {
+    assert_eq!(no_buf_left("values/owned_for_rest_run.onsa", &[]), 0);
+    assert_eq!(no_buf_left("values/borrow_for_change_ok.onsa", &[]), 0);
+    for case in [
+        "values/owned_for_nested_run.onsa",
+        "semantics/owned_heading_written_run.onsa",
+        "semantics/owned_heading_written_r548.onsa",
+    ] {
+        assert_eq!(no_buf_left(case, &[]), 0);
+    }
+    let skip = [
+        // A panic stops the program.
+        "a panic in the body stops the test and the elements that are left are not dropped",
+        // U5-3: the part `for (a, _)` binds to no name (`Discard`).
+        "a pattern of a tuple that leaves a part drops the part at the end of the iteration",
+        // U5-3: the element `for _` binds to no name (`Discard`); the rest is dropped.
+        "an owned for over an element of a generic type, a Buf and a Copy value",
+    ];
+    assert_eq!(no_buf_left("values/owned_for_exits_run.onsa", &skip), skip.len());
+}
+
 /// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they
 /// made not dropped: the locals an exit leaves (`?`, `break`, `continue`,
 /// `return`) and the values that wait are dropped there. Not the tests that

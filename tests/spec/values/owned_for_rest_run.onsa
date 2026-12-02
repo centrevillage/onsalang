@@ -1,0 +1,271 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§5.4", "§7"]
+
+// W8-04 U5-2/i (§12.2, §5.4, §7): the values of the programs that leave an owned `for` early or reach its end, and of an owned `for`
+// and an owned `match` whose head is written while it is open (R-548). §12.2 and S-1037 drop the rest of the value an owned `for`
+// iterates: at a `break`, a `return` and a `?` the elements not iterated, and the container of a `Buf` once; §5.4 iterates the value
+// the `move` takes, so a write of the place in the body is not seen by a later element, and §7 tries a later arm on the value as it
+// was matched. Each shape is run in the interpreter, whose drop of a value that is wrong would be an internal error; a test of
+// `onsa_tests` (`the_rests_of_owned_fors_leave_no_buf`) runs these tests and finds every `Buf` made dropped. The forms of the inputs
+// of the design of W8-04 U5 (`fr.onsa`, `rv.onsa`, `b1.onsa`, `b2.onsa`, `issues/R/R-548/affine.onsa`); every value is worked out by
+// hand.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn k(n: U32) -> Option[U32] {
+  if n > 5 { None } else { Some(n) }
+}
+
+// # Lengths 1, 3, 5; the `break` at the second: s = 1.
+fn brk(n: U32) -> U32 uses {Alloc} {
+  let xs = [mk(1), mk(n), mk(5)]
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() == n {
+      break
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+// # The `return` at the second of three.
+fn ret(n: U32) -> U32 uses {Alloc} {
+  let xs = [mk(1), mk(n), mk(5)]
+  for x in move xs {
+    if x.len() == n {
+      return 100
+    }
+  }
+  0
+}
+
+// # k(1) + k(3) + k(5) = 9; with n = 7 the second is None and the `?` leaves.
+fn tried(n: U32) -> Option[U32] uses {Alloc} {
+  let xs = [mk(1), mk(n), mk(5)]
+  var s: U32 = 0
+  for x in move xs {
+    s = s + k(x.len())?
+  }
+  Some(s)
+}
+
+// # The second skipped: s = 1 + 5 = 6.
+fn cont(n: U32) -> U32 uses {Alloc} {
+  let xs = [mk(1), mk(n), mk(5)]
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() == n {
+      continue
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+// # The elements of a `Buf` are zero: s = 0.0, whether the `break` is taken or not (with c, the first adds 1.0).
+fn buf_brk(n: U32, c: Bool) -> F32 uses {Alloc} {
+  var b = mk(n)
+  var s: F32 = 0.0
+  for x in move b {
+    s = s + x + 1.0
+    if c {
+      break
+    }
+  }
+  s
+}
+
+// # The first element is 0.0: the `return` leaves with 2.0.
+fn buf_ret(n: U32) -> F32 uses {Alloc} {
+  let b = mk(n)
+  for x in move b {
+    if x == 0.0 {
+      return 2.0
+    }
+  }
+  1.0
+}
+
+// # A `Buf` made: 3 elements of 0.0 plus 1.0 each = 3.0.
+fn buf_made(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in mk(n) {
+    s = s + x + 1.0
+  }
+  s
+}
+
+// # An array made, left at its first element of length 1: s = 0.
+fn made_brk(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in [mk(1), mk(n)] {
+    if x.len() == 1 {
+      break
+    }
+    s = s + 1
+  }
+  s
+}
+
+// # The `return` in the inner loop at the element of length n: of the first row (n = 2) or the second (n = 4).
+fn nested(n: U32) -> U32 uses {Alloc} {
+  let xs = [[mk(1), mk(2)], [mk(3), mk(4)]]
+  for row in move xs {
+    for x in move row {
+      if x.len() == n {
+        return 9
+      }
+    }
+  }
+  0
+}
+
+// # The pairs (1, 2), (3, 4); the `break` at the second: s = 2.
+fn pairs(n: U32) -> U32 uses {Alloc} {
+  let xs = [(mk(1), mk(2)), (mk(n), mk(4))]
+  var s: U32 = 0
+  for (a, b) in move xs {
+    if a.len() == n {
+      break
+    }
+    s = s + b.len()
+  }
+  s
+}
+
+// # The elements taken are of lengths 1 and 2: s = 3, whatever `xs` is given in the body (R-548).
+fn revive(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(1), mk(2)]
+  var s: U32 = 0
+  for x in move xs {
+    s = s + take(move x)
+    xs = [mk(10), mk(n)]
+  }
+  s
+}
+
+// # The first taken (1), then the `break`: s = 1; the two not iterated are dropped, and the new `xs` after.
+fn revive_rest(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(1), mk(2), mk(3)]
+  var s: U32 = 0
+  for x in move xs {
+    s = s + take(move x)
+    xs = [mk(10), mk(n), mk(5)]
+    if s > 0 {
+      break
+    }
+  }
+  s
+}
+
+// # mk2(1) is of lengths 1 and 2: s = 3 (R-548, the Affine form).
+fn for_revive(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    s = s + x.len()
+  }
+  s
+}
+
+// # The guard is false: the second arm binds the value as matched, of length n (R-548, §7).
+fn match_revive(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(_) if {
+      o = None
+      false
+    } => { r = 100 },
+    Some(b) => { r = b.len() },
+    None => { r = 50 },
+  }
+  r
+}
+
+// # None matched; the arm writes a new value, read after: n + 4.
+fn none_arm(n: U32) -> U32 uses {Alloc} {
+  var o: Option[Buf[F32]] = None
+  match move o {
+    Some(b) => { o = Some(mk(b.len() + 1)) },
+    None => { o = Some(mk(n + 4)) },
+  }
+  match o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+test "a break drops the elements not iterated" {
+  assert brk(3) == 1
+}
+
+test "a return drops the elements not iterated" {
+  assert ret(3) == 100
+}
+
+test "a question mark that does not leave" {
+  assert tried(3) == Some(9)
+}
+
+test "a question mark that leaves drops the elements not iterated" {
+  assert tried(7) == None
+}
+
+test "a continue leaves no element" {
+  assert cont(3) == 6
+}
+
+test "the container of a buf after a break and after the end" {
+  assert buf_brk(2, true) == 1.0
+  assert buf_brk(2, false) == 2.0
+}
+
+test "the container of a buf at a return" {
+  assert buf_ret(3) == 2.0
+}
+
+test "a buf made" {
+  assert buf_made(3) == 3.0
+}
+
+test "an array made left early" {
+  assert made_brk(3) == 0
+}
+
+test "a return in two owned loops" {
+  assert nested(2) == 9
+  assert nested(4) == 9
+}
+
+test "a break of a pair" {
+  assert pairs(3) == 2
+}
+
+test "the place written in the body is not iterated" {
+  assert revive(3) == 3
+  assert revive_rest(3) == 1
+  assert for_revive(1) == 3
+}
+
+test "a guard that writes the place matched" {
+  assert match_revive(3) == 3
+}
+
+test "an arm that writes the place matched" {
+  assert none_arm(1) == 5
+}

@@ -26,6 +26,33 @@ pub(super) fn lower_head(lw: &mut Lowerer, cx: &mut FnCx, mut e: ExprId) -> R<(E
     Ok((lower_taken(lw, cx, e, false)?, how))
 }
 
+/// The head `x` of the owned `for` or `match` whose head is `head` as
+/// written, of what its consumption does (`how`): where sema records that
+/// a place it overlaps is written while it is open (R-548, §5.4, §7,
+/// `BodyInfo::rewritten`), in the body of the `for` or a guard, or in an
+/// arm's body of a value not Copy at the instance (whose rest no binding
+/// takes is read after), taken once, `let name = take(p, how)` (a copy of
+/// a Copy one, else its `Move` or `Dup`), and read of that local, which
+/// sema has no record of; else as it is.
+pub(super) fn kept_head(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    head: ExprId,
+    (x, how): (Expr, Option<Outcome>),
+    out: &mut Vec<Stmt>,
+    name: &str,
+) -> (Expr, Option<Outcome>) {
+    let rewritten = cx.info.rewritten.get(&head).is_some_and(|r| r.again || r.arm && !lw.m.copy(x.ty));
+    if !rewritten {
+        return (x, how);
+    }
+    let Some(p) = x.as_place() else { return (x, how) };
+    let (ty, span) = (x.ty, x.span);
+    let t = cx.temp(name, ty);
+    out.push(stmt(span, StmtKind::Let(t, take(&mut lw.m, x, Some(p), how))));
+    (local_expr(cx, t, span), None)
+}
+
 /// The value `x`, of the place `p` (none: no place), taken as its
 /// consumption `how` says (W8-04, the one map of it, D-15): of a place of a
 /// type not Copy as made (of an instance of a generic too, so a Copy one

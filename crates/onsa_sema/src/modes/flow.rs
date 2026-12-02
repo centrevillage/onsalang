@@ -163,6 +163,8 @@ impl Walker<'_> {
                 // A guard changes no place of a borrowed head, and consumes
                 // no binding of its arm of an owned one (§7: E0715, `frozen.rs`).
                 let mut held = borrows.and_then(|places| self.frame(subject, places));
+                // An owned head that is a place, open in the guards and the arms' bodies (R-548).
+                let mut open = if owned { self.owned_head(*scrutinee) } else { None };
                 for arm in arms {
                     r.cur.reset(m, &tried);
                     let outer = r.items();
@@ -170,11 +172,11 @@ impl Walker<'_> {
                     if let Some(g) = arm.guard {
                         let mut arm_held = owned.then(|| self.arm_frame(subject, arm.pat));
                         let frame = if owned { &mut arm_held } else { &mut held };
-                        self.holding(frame, |w| w.expr(r, g, Pos::Read));
+                        self.open(&mut open, false, |w| w.holding(frame, |w| w.expr(r, g, Pos::Read)));
                         // False: back to the head, the arm's bindings out with no drop (S-1039).
                         r.cur.join_into(m, &mut tried, Joins::Jumps);
                     }
-                    self.expr(r, arm.body, pos);
+                    self.open(&mut open, true, |w| w.expr(r, arm.body, pos));
                     self.ends(r, outer, ast.expr(arm.body).span);
                     r.forget(outer);
                     r.cur.join_into(m, &mut out, Joins::Falls);
@@ -266,7 +268,10 @@ impl Walker<'_> {
                 let whole = place_of(ast, self.names, *iter).filter(|p| p.proj.is_empty()).map(|p| p.root);
                 let rest = ty.is_some_and(|t| self.kind_of(t) != Some(Kind::Copy)).then_some((*iter, whole));
                 let mut held = borrows.and_then(|places| self.frame(Head::For(s), places));
-                self.holding(&mut held, |w| w.run_loop(r, s, (None, Some(*pat), rest, *body)));
+                // An owned head that is a place, open in the body (R-548: its writes recorded).
+                let mut head = if owned && !range { self.owned_head(*iter) } else { None };
+                let walk = |w: &mut Self| w.holding(&mut held, |w| w.run_loop(r, s, (None, Some(*pat), rest, *body)));
+                self.open(&mut head, false, walk);
             }
             // A `while true` with no `break` is left by no path (S-1042: `iterate`).
             StmtKind::While { cond, body } => self.run_loop(r, s, (Some(*cond), None, None, *body)),

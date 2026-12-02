@@ -10,10 +10,10 @@ use onsa_diag::{Code, Diagnostic, Span, Stage};
 
 use std::collections::BTreeSet;
 
-use onsa_syntax::ast::PatId;
+use onsa_syntax::ast::{ExprId, PatId};
 
 use super::check::Walker;
-use super::place::{Place, path_text};
+use super::place::{Deps, Place, path_text, place_of};
 use crate::binding::Head;
 use crate::body::LocalId;
 
@@ -34,6 +34,16 @@ pub(super) struct Frozen {
     holds: Holds,
     head: Head,
     places: Vec<(Place, Span, BTreeSet<LocalId>)>,
+}
+
+/// An owned head that is a place, open while the body of its `for`, or a
+/// guard or an arm's body of its `match`, is walked (R-548): its expression
+/// as written, its place and the roots of it, and whether an arm's body is.
+pub(super) struct OwnedHead {
+    head: ExprId,
+    place: Place,
+    roots: BTreeSet<LocalId>,
+    arm: bool,
 }
 
 impl Walker<'_> {
@@ -76,6 +86,42 @@ impl Walker<'_> {
         self.inside.frozen.push(frame);
         f(self);
         *held = self.inside.frozen.pop();
+    }
+
+    /// The owned head `head` (the `for`'s value, the `match`'s scrutinee),
+    /// if its value is a place ([`Walker::open`]).
+    pub(super) fn owned_head(&self, head: ExprId) -> Option<OwnedHead> {
+        let place = place_of(self.ast, self.names, self.value_of(head))?;
+        let roots = self.deps.origins(place.root).collect();
+        Some(OwnedHead { head, place, roots, arm: false })
+    }
+
+    /// Walk `f` with the owned head `head` open (pushed, then popped and
+    /// kept for the next walk in it), in an arm's body if `arm`.
+    pub(super) fn open(&mut self, head: &mut Option<OwnedHead>, arm: bool, f: impl FnOnce(&mut Self)) {
+        let Some(mut h) = head.take() else { return f(self) };
+        h.arm = arm;
+        self.inside.heads.push(h);
+        f(self);
+        *head = self.inside.heads.pop();
+    }
+
+    /// The write of `w` (`Walker::write_place`): of each owned head open
+    /// whose place it overlaps, where it is written (R-548,
+    /// [`crate::body::BodyInfo::rewritten`]). O(the heads open).
+    pub(super) fn rewrites(&mut self, w: &Place) {
+        if self.inside.heads.is_empty() {
+            return;
+        }
+        let mine: BTreeSet<_> = self.deps.origins(w.root).collect();
+        for h in self.inside.heads.iter().filter(|h| overlaps(&self.deps, (w, &mine), (&h.place, &h.roots))) {
+            let r = self.m.rewritten.entry(h.head).or_default();
+            if h.arm {
+                r.arm = true;
+            } else {
+                r.again = true;
+            }
+        }
     }
 
     /// Whether the change of `w` at `at` (a write, a move; of the whole
@@ -124,14 +170,20 @@ impl Walker<'_> {
     /// The places the frames hold that `w` overlaps, outermost first, with
     /// what each frame holds and its head.
     fn hits(&self, w: &Place) -> Vec<(Holds, Place, Span, Head)> {
-        // A place of no root in common is passed over before `meets` (its ways are long).
         let mine: BTreeSet<_> = self.deps.origins(w.root).collect();
         (self.inside.frozen.iter())
             .flat_map(|f| f.places.iter().map(move |p| (f, p)))
-            .filter(|(_, (p, _, o))| !mine.is_disjoint(o) && self.deps.meets(w, p))
+            .filter(|(_, (p, _, o))| overlaps(&self.deps, (w, &mine), (p, o)))
             .map(|(f, (p, at, _))| (f.holds, p.clone(), *at, f.head))
             .collect()
     }
+}
+
+/// Whether the place `w`, of the roots `mine`, overlaps `p`, of the roots
+/// `of` ([`Deps::meets`]; one of no root in common is passed over first,
+/// its ways are long).
+fn overlaps(deps: &Deps, (w, mine): (&Place, &BTreeSet<LocalId>), (p, of): (&Place, &BTreeSet<LocalId>)) -> bool {
+    !mine.is_disjoint(of) && deps.meets(w, p)
 }
 
 /// The words of an E0715 of a frame that `holds`: where the change is, the

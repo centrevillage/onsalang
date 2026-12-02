@@ -10,12 +10,12 @@ use onsa_syntax::ast::{Ast, ExprId, StmtId};
 
 use super::capture::Frame;
 use super::flow::Run;
-use super::frozen::Frozen;
+use super::frozen::{Frozen, OwnedHead};
 use super::place::{Change, Deps, Place, Proj, path_text};
 use super::release::kept;
 use super::state::{LoopSum, Releases, Status};
 use super::walk::Pos;
-use crate::body::{BodyInfo, Copied, CopiedWhy, DropPoint, LocalId, Outcome, generics_of, root_of};
+use crate::body::{BodyInfo, Copied, CopiedWhy, DropPoint, LocalId, Outcome, Rewritten, generics_of, root_of};
 use crate::def::{BodyKind, GenericDef};
 use crate::names::body::{BodyNames, Origin};
 use crate::ty::TyId;
@@ -27,7 +27,7 @@ use crate::{Analysis, DefId, Kind, Package, module_of_def};
 pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
     let mut ids: Vec<DefId> = a.bodies.keys().copied().filter(|&id| a.is_new(id)).collect();
     ids.sort();
-    let (mut found, mut drops) = (Vec::new(), Vec::new());
+    let (mut found, mut drops, mut rewritten) = (Vec::new(), Vec::new(), Vec::new());
     for id in ids {
         if !a.body_checked(id, Stage::Modes) {
             continue;
@@ -52,6 +52,7 @@ pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
         w.expr(&mut run, root, Pos::Return);
         w.body_end(&run, root);
         found.extend(Diagnostic::first_in_file(w.m.found));
+        rewritten.push((id, std::mem::take(&mut w.m.rewritten)));
         if drops_made {
             let ast = w.ast;
             let mut copied: Vec<Copied> =
@@ -67,6 +68,10 @@ pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
     for (id, d, copied, outcomes) in drops {
         let Some(info) = a.bodies.get_mut(&id) else { bug(Some(a.def(id).span), "a body walked and gone") };
         (info.drops, info.copied, info.outcomes) = (d, copied, outcomes);
+    }
+    for (id, r) in rewritten {
+        let Some(info) = a.bodies.get_mut(&id) else { bug(Some(a.def(id).span), "a body walked and gone") };
+        info.rewritten = r;
     }
 }
 
@@ -113,6 +118,8 @@ pub(super) struct Walker<'a> {
 pub(super) struct Inside {
     pub(super) frames: Vec<Frame>,
     pub(super) frozen: Vec<Frozen>,
+    /// The owned heads that are places open around (R-548, `frozen.rs`).
+    pub(super) heads: Vec<OwnedHead>,
     /// The changes of the places of the call's direct arguments, made after
     /// it (§7, S-796).
     pub(super) after_call: Vec<(Place, Span)>,
@@ -178,6 +185,9 @@ pub(super) struct Made {
     /// What each consumption that is not of a Copy value does, by the walk
     /// that reports ([`BodyInfo::outcomes`]; a release, until `settled`).
     pub(super) outcomes: HashMap<ExprId, Outcome>,
+    /// Where the place of each owned head is written while it is open
+    /// ([`BodyInfo::rewritten`]), by every walk.
+    pub(super) rewritten: HashMap<ExprId, Rewritten>,
     /// The tail `move`s on a place E0716 is of (R-553): no E0703 of their own.
     pub(super) ended: HashSet<ExprId>,
     /// Of each borrow binding consumed, the owned bindings whose whole it

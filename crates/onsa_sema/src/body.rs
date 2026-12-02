@@ -69,7 +69,7 @@ pub(crate) use operator_fix::UNSIGNED_NEGATION;
 
 pub use info::{
     BodyInfo, Copied, CopiedWhy, Discard, DropPoint, Dropped, InstId, Instance, LocalId, LocalInfo, LocalKind, Outcome,
-    RowFrom, Taken, Target, TryArms, Unbound, View,
+    Rewritten, RowFrom, Taken, Target, TryArms, Unbound, View,
 };
 
 // ---------------------------------------------------------------- checker

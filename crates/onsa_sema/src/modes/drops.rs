@@ -126,7 +126,7 @@ impl Walker<'_> {
     }
 
     /// The value `e` puts: without parentheses and `move`.
-    fn value_of(&self, e: ExprId) -> ExprId {
+    pub(super) fn value_of(&self, e: ExprId) -> ExprId {
         let mut x = self.ast.without_parens(e);
         while let ExprKind::Move(y) = &self.ast.expr(x).kind {
             x = self.ast.without_parens(*y);

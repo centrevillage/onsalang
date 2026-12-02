@@ -9,9 +9,10 @@
 //! value of an operand waits at (`Value`), it names the operands before it
 //! ([`Waiting`], U4-3), and an exit drops those it holds. Of an assignment
 //! to a place that may hold a value (`Overwrite`), the value before it is
-//! written ([`overwrite`], U5-1). The other kinds are not placed yet
-//! (`IterRest` and `Discard` U5; `Rest` and `TempRest` U8; `Unplaced`
-//! phase 2).
+//! written ([`overwrite`], U5-1). Of an owned `for` (`IterRest`), the
+//! elements an exit leaves and the container of a `Buf` ([`rest_of`],
+//! [`after_loop`], U5-2). The other kinds are not placed yet (`Discard`
+//! U5-3; `Rest` and `TempRest` U8; `Unplaced` phase 2).
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,7 +22,7 @@ use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
 use super::body::lower_expr;
-use super::build::{after, bind_indices, local_expr, name_once, stmt};
+use super::build::{after, bind_indices, index, local_expr, name_once, stmt, u32_lit};
 use super::drop::drop_stmt;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
@@ -34,8 +35,10 @@ pub(crate) struct Drops {
     /// sema's order, whether surely, and where.
     ends: HashMap<u32, (usize, bool, Span)>,
     /// Of an exit (the span of a `return`, a `break`, a `continue`, a `?`),
-    /// the owned locals it leaves, in sema's order, and whether surely.
-    exits: HashMap<Span, Vec<(LocalId, bool)>>,
+    /// what it leaves, in sema's order, and whether surely.
+    exits: HashMap<Span, Vec<(Leaving, bool)>>,
+    /// The values the owned `for`s iterate whose end drops their rest.
+    rests: HashSet<ExprId>,
     /// Of a value made with a `Temp` point, where it is dropped: its
     /// consumer, or itself when it is read where it is made.
     temps: HashMap<ExprId, Span>,
@@ -45,6 +48,24 @@ pub(crate) struct Drops {
     /// Of the target of an assignment with an `Overwrite` point, whether
     /// the place surely holds a value there.
     overwrites: HashMap<ExprId, bool>,
+}
+
+/// What an exit leaves ([`Drops::exits`]): an owned local, or the rest of
+/// the value an owned `for` iterates (by it as written, `FnCx::fors`).
+#[derive(Clone, Copy)]
+enum Leaving {
+    Local(LocalId),
+    Rest(ExprId),
+}
+
+/// An owned `for` around where the lowering is (`FnCx::fors`): the value
+/// it iterates as written, the place it iterates (named once, or `__seq`
+/// where its head is taken, `body::expr::kept_head`), and its `__i`.
+#[derive(Clone)]
+pub(crate) struct Iterated {
+    pub iter: ExprId,
+    pub seq: Expr,
+    pub i: LocalId,
 }
 
 /// A temporary the lowering named ([`name`]), not dropped yet.
@@ -68,7 +89,13 @@ impl Drops {
                 Dropped::End(l) => {
                     d.ends.insert(l.0, (n, p.sure, p.at));
                 }
-                Dropped::Exit(l) => d.exits.entry(p.at).or_default().push((LocalId(l.0), p.sure)),
+                Dropped::Exit(l) => d.exits.entry(p.at).or_default().push((Leaving::Local(LocalId(l.0)), p.sure)),
+                Dropped::IterRest { iter, early: true, .. } => {
+                    d.exits.entry(p.at).or_default().push((Leaving::Rest(iter), p.sure))
+                }
+                Dropped::IterRest { iter, early: false, .. } => {
+                    d.rests.insert(iter);
+                }
                 Dropped::Temp(e) => {
                     d.temps.insert(e, p.at);
                 }
@@ -103,8 +130,9 @@ pub(crate) fn close(lw: &mut Lowerer, cx: &mut FnCx, mark: usize, b: Block) -> R
 }
 
 /// The exit at `at` (a `return`, a `break`, a `continue`, the arm of a `?`
-/// that leaves) of the value `v`: the `Drop` of each local it leaves, in
-/// sema's order, then of each temporary held (of the innermost loop's body,
+/// that leaves) of the value `v`: the `Drop` of each local it leaves and
+/// the rest of each owned `for` ([`rest_of`]; of a `break`, `looped`, its
+/// container is the one after the loop's), in sema's order, then of each temporary held (of the innermost loop's body,
 /// `FnCx::loops`, when it leaves a loop), in the order named, pushed to `out` after
 /// `v` ([`settle`]), and the value to leave with. In a guard, a binding of
 /// its arm bound once it passes is dropped by its place (`FnCx::guarded`).
@@ -118,7 +146,17 @@ pub(crate) fn exit(
 ) -> R<Option<Expr>> {
     let left = cx.drops.exits.get(&at).cloned().unwrap_or_default();
     let mut drops = Vec::new();
-    for (l, sure) in left {
+    for (what, sure) in left {
+        let l = match what {
+            Leaving::Local(l) => l,
+            Leaving::Rest(iter) => {
+                let Some(f) = cx.fors.iter().rfind(|f| f.iter == iter).cloned() else {
+                    return Err(internal(at, "the rest of an owned `for` not around"));
+                };
+                drops.extend(rest_of(lw, cx, &f, at, !looped)?);
+                continue;
+            }
+        };
         let place = cx.guarded.get(&l.0).map_or(Place::Local(l), |g| g.place.clone());
         drops.extend(drop_of(lw, cx, place, l, sure, at)?);
     }
@@ -131,6 +169,57 @@ pub(crate) fn exit(
     let b = settle(lw, cx, Block { stmts: Vec::new(), value: v.map(Box::new) }, drops);
     out.extend(b.stmts);
     Ok(b.value.map(|v| *v))
+}
+
+/// The rest of the owned `for` `f` an exit at `at` leaves (S-1037): of an
+/// array of elements to drop at the instance, those after `__i`, `let
+/// __from = __i + 1; for __j in __from ..< N { drop seq[__j] }` (`__i < N`:
+/// the sum never wraps); of a `Buf`, its container where `container`.
+/// None in the initializer of a `const` (decision 8).
+fn rest_of(lw: &mut Lowerer, cx: &mut FnCx, f: &Iterated, at: Span, container: bool) -> R<Vec<Stmt>> {
+    let array = match *lw.m.tys.kind(f.seq.ty) {
+        TyKind::Array(elem, n) => Some((elem, n)),
+        _ => None,
+    };
+    match array {
+        _ if cx.constant => Ok(Vec::new()),
+        Some((elem, n)) if lw.m.to_drop(elem) => {
+            let (from, j) = (cx.temp("__from", Types::U32), cx.temp("__j", Types::U32));
+            let (i, one) = (Box::new(local_expr(cx, f.i, at)), Box::new(u32_lit(at, 1)));
+            let next = Expr::new(
+                Types::U32,
+                at,
+                ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs: i, rhs: one },
+            );
+            let e = index(f.seq.clone(), local_expr(cx, j, at), &lw.m.tys)?;
+            let Some(place) = e.as_place() else { return Err(internal(at, "an element of no place")) };
+            let body =
+                Block { stmts: drop_stmt(lw, place, elem, DropWhen::Sure, at)?.into_iter().collect(), value: None };
+            let lo = local_expr(cx, from, at);
+            Ok(vec![stmt(at, StmtKind::Let(from, next)), stmt(at, StmtKind::for_excluded(j, lo, u32_lit(at, n), body))])
+        }
+        None if container => Ok(container_of(lw, cx, f, at)?.into_iter().collect()),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The end of the owned `for` `f` at `at`, where sema drops its rest
+/// (S-1037): the container of a `Buf` (an array has none).
+pub(crate) fn after_loop(lw: &mut Lowerer, cx: &FnCx, f: &Iterated, at: Span) -> R<Option<Stmt>> {
+    if !cx.drops.rests.contains(&f.iter) {
+        return Ok(None);
+    }
+    container_of(lw, cx, f, at)
+}
+
+/// The `Drop` at `at` of the container of a `Buf` `f` iterates, surely
+/// (none of an array, of no container, nor in the initializer of a `const`).
+fn container_of(lw: &mut Lowerer, cx: &FnCx, f: &Iterated, at: Span) -> R<Option<Stmt>> {
+    if cx.constant || !matches!(lw.m.tys.kind(f.seq.ty), TyKind::Buf(_)) {
+        return Ok(None);
+    }
+    let Some(place) = f.seq.as_place() else { return Err(internal(at, "the value of an owned `for` is no place")) };
+    drop_stmt(lw, place, f.seq.ty, DropWhen::Sure, at)
 }
 
 /// The `Drop` of `place`, of the local `l` or a part of its type, `sure`

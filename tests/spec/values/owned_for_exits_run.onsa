@@ -1,0 +1,698 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§12.2", "§9.1", "§9.2", "§3.5"]
+
+// W8-04 U5-2/t (§5.4, §7, §12.2, §9.1, §9.2, §3.5): the owned `for` (`for x in move xs`) of an array whose elements are `Buf`, a struct, a tuple, an `Option`, and of a `Buf` itself, run to the end and
+// left by `break`, `continue` then `break`, `return` and `?`, on the way that leaves with elements that are not iterated yet and on the way that does not. §5.4: "`for s in move xs`: 所有。`xs` を消費する。
+// ... ループを出るとき（終わり、`break`、`return`、`?`）に、まだ反復していない要素とヒープの容れ物（`Array`・`Buf`）が破棄される（§12.2）", and the element of the iteration that is left is owned by the body, so it is dropped
+// at the end of the iteration (or moved on by `take(move x)`), and the part that a pattern does not bind (`for (a, _) in move xs`) is dropped at the end of the iteration (§5.4, the paragraph below the table).
+// §9.1: a `?` leaves the function with `None`. In the interpreter a drop that is wrong (twice, or of a value that was moved) is an internal error and a value that is left alive shows in the count of the `Buf` that are alive
+// after a test, so what is asked of each shape is that it runs to the end of its test with the values that the spec says. Every value is worked out by hand: the `Buf` of `mk(n)` has the length `n`; `bump(inout c, d)`
+// appends the digit `d` to the log `c` (`c = c * 10 + d`), so a number of digits is the order in which the effects ran (§3.5).
+// The nested loops, the iteration of a `Buf` and of a value that is made are in values/owned_for_nested_run.onsa; the places that the head names are written in the body in semantics/owned_heading_written_run.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn show_buf(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn ok_unless(k: U32, bad: U32) -> Option[U32] {
+  if k == bad {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn keep_unless(move b: Buf[F32], bad: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if b.len() == bad {
+    None
+  } else {
+    Some(move b)
+  }
+}
+
+// -------------------------------------------------------------------------------------------- to the end, one element type each
+
+fn sum_bufs(move xs: [Buf[F32]; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    s = s + x.len()
+  }
+  s
+}
+
+fn sum_hs(move hs: [H; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for h in move hs {
+    s = s + h.n * 10 + h.b.len()
+  }
+  s
+}
+
+fn sum_opts(move os: [Option[Buf[F32]]; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for o in move os {
+    match move o {
+      Some(b) => { s = s + b.len() },
+      None => { s = s + 100 },
+    }
+  }
+  s
+}
+
+fn sum_opts_borrowed(move os: [Option[Buf[F32]]; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for o in move os {
+    s = s + show_buf(o)
+  }
+  s
+}
+
+fn sum_pairs(move ps: [(Buf[F32], Buf[F32]); 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, b) in move ps {
+    s = s + a.len() * 10 + b.len()
+  }
+  s
+}
+
+fn first_of_pairs(move ps: [(Buf[F32], Buf[F32]); 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ps {
+    s = s + a.len()
+  }
+  s
+}
+
+fn sum_tuples(move ps: [(Buf[F32], Buf[F32]); 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for t in move ps {
+    s = s + t.0.len() * 10 + t.1.len()
+  }
+  s
+}
+
+fn sum_copy(move xs: [U32; 3]) -> U32 {
+  var s: U32 = 0
+  for x in move xs {
+    s = s + x
+  }
+  s
+}
+
+fn log_order(move xs: [Buf[F32]; 3], inout c: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    s = s + bump(inout c, x.len())
+  }
+  s
+}
+
+fn log_heading_once(inout c: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in [mk(bump(inout c, 1)), mk(bump(inout c, 2)), mk(bump(inout c, 3))] {
+    s = s + bump(inout c, x.len() + 4)
+  }
+  s
+}
+
+test "an owned for runs to the end over each kind of element" {
+  assert sum_bufs([mk(1), mk(2), mk(3)]) == 6
+  assert sum_hs([mkh(1), mkh(2)]) == 33
+  assert sum_opts([Some(mk(2)), None, Some(mk(5))]) == 107
+  assert sum_opts_borrowed([Some(mk(2)), None, Some(mk(5))]) == 2 + 9999 + 5
+  assert sum_pairs([(mk(1), mk(2)), (mk(3), mk(4))]) == 46
+  assert sum_tuples([(mk(1), mk(2)), (mk(3), mk(4))]) == 46
+  assert sum_copy([1, 2, 3]) == 6
+}
+
+test "a pattern of a tuple that leaves a part drops the part at the end of the iteration" {
+  assert first_of_pairs([(mk(1), mk(2)), (mk(3), mk(4))]) == 4
+}
+
+test "the heading is evaluated once, before the body, and the iterations follow in order" {
+  var c: U32 = 0
+  assert log_order([mk(1), mk(2), mk(3)], inout c) == 6
+  assert c == 123
+  var d: U32 = 0
+  assert log_heading_once(inout d) == 5 + 6 + 7
+  assert d == 123567
+}
+
+// -------------------------------------------------------------------------------------------------------- break and continue
+
+fn break_at(move xs: [Buf[F32]; 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() > lim {
+      break
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+fn eat_then_break(move xs: [Buf[F32]; 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() > lim {
+      s = s + take(move x) * 100
+      break
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+fn skip_then_break(move xs: [Buf[F32]; 5], stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var i: U32 = 0
+  for x in move xs {
+    i = i + 1
+    if x.len() % 2 == 0 {
+      continue
+    }
+    if x.len() == stop {
+      break
+    }
+    s = s + x.len()
+  }
+  s * 10 + i
+}
+
+fn eat_then_continue(move xs: [Buf[F32]; 4]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() % 2 == 0 {
+      s = s + take(move x)
+      continue
+    }
+    s = s + x.len() * 100
+  }
+  s
+}
+
+fn break_pairs(move ps: [(Buf[F32], Buf[F32]); 3], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, b) in move ps {
+    if a.len() + b.len() > lim {
+      break
+    }
+    s = s + a.len() * 10 + b.len()
+  }
+  s
+}
+
+fn break_opts(move os: [Option[Buf[F32]]; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for o in move os {
+    match move o {
+      Some(b) => { s = s + b.len() },
+      None => { break },
+    }
+  }
+  s
+}
+
+fn break_hs(move hs: [H; 3], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for h in move hs {
+    if h.n > lim {
+      break
+    }
+    s = s + h.n
+  }
+  s
+}
+
+test "a break at the first, a middle, the last iteration, and no break" {
+  assert break_at([mk(1), mk(2), mk(3), mk(4)], 0) == 0
+  assert break_at([mk(1), mk(2), mk(3), mk(4)], 1) == 1
+  assert break_at([mk(1), mk(2), mk(3), mk(4)], 2) == 3
+  assert break_at([mk(1), mk(2), mk(3), mk(4)], 3) == 6
+  assert break_at([mk(1), mk(2), mk(3), mk(4)], 9) == 10
+}
+
+test "an element that is moved on and then the break, and the break that leaves the element" {
+  assert eat_then_break([mk(1), mk(2), mk(3), mk(4)], 0) == 100
+  assert eat_then_break([mk(1), mk(2), mk(3), mk(4)], 2) == 303
+  assert eat_then_break([mk(1), mk(2), mk(3), mk(4)], 3) == 406
+  assert eat_then_break([mk(1), mk(2), mk(3), mk(4)], 9) == 10
+}
+
+test "a continue and then a break later in the loop" {
+  assert skip_then_break([mk(1), mk(2), mk(3), mk(4), mk(5)], 3) == 13
+  assert skip_then_break([mk(1), mk(2), mk(3), mk(4), mk(5)], 9) == 95
+  assert skip_then_break([mk(1), mk(2), mk(3), mk(4), mk(5)], 1) == 1
+}
+
+test "an element is moved on in the body of a continue and kept on the other way" {
+  assert eat_then_continue([mk(1), mk(2), mk(3), mk(4)]) == 1 * 100 + 2 + 300 + 4
+}
+
+test "a break over tuples, options and structs leaves the rest" {
+  assert break_pairs([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 3) == 11
+  assert break_pairs([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 4) == 11 + 22
+  assert break_pairs([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 1) == 0
+  assert break_pairs([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 9) == 11 + 22 + 33
+  assert break_opts([Some(mk(2)), Some(mk(3)), None]) == 5
+  assert break_opts([Some(mk(2)), None, Some(mk(7))]) == 2
+  assert break_opts([None, Some(mk(2)), Some(mk(7))]) == 0
+  assert break_hs([mkh(1), mkh(2), mkh(3)], 1) == 1
+  assert break_hs([mkh(1), mkh(2), mkh(3)], 9) == 6
+}
+
+// --------------------------------------------------------------------------------------------------------- return and the `?`
+
+fn find_len(move xs: [Buf[F32]; 3], want: U32) -> U32 uses {Alloc} {
+  for x in move xs {
+    if x.len() == want {
+      return x.len() * 100
+    }
+  }
+  7
+}
+
+fn find_take(move xs: [Buf[F32]; 3], want: U32) -> U32 uses {Alloc} {
+  for x in move xs {
+    if x.len() == want {
+      return take(move x) + 1000
+    }
+  }
+  7
+}
+
+fn find_buf(move xs: [Buf[F32]; 3], want: U32) -> Option[Buf[F32]] uses {Alloc} {
+  for x in move xs {
+    if x.len() == want {
+      return Some(move x)
+    }
+  }
+  None
+}
+
+fn find_pair(move ps: [(Buf[F32], Buf[F32]); 3], want: U32) -> U32 uses {Alloc} {
+  for (a, b) in move ps {
+    if a.len() == want {
+      return b.len()
+    }
+  }
+  7
+}
+
+fn find_opt(move os: [Option[Buf[F32]]; 3]) -> U32 uses {Alloc} {
+  for o in move os {
+    match move o {
+      Some(b) => { return b.len() },
+      None => {},
+    }
+  }
+  7
+}
+
+fn sum_checked(move xs: [Buf[F32]; 3], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    let k = ok_unless(x.len(), bad)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn keep_all(move xs: [Buf[F32]; 3], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    let b = keep_unless(move x, bad)?
+    s = s + b.len()
+  }
+  Some(s)
+}
+
+fn log_checked(move xs: [Buf[F32]; 3], bad: U32, inout c: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    let k = ok_unless(bump(inout c, x.len()), bad)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn pair_checked(move ps: [(Buf[F32], Buf[F32]); 3], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for (a, b) in move ps {
+    let k = ok_unless(a.len() + b.len(), bad)?
+    s = s + k
+  }
+  Some(s)
+}
+
+test "a return from the body leaves with the elements that are not iterated" {
+  assert find_len([mk(1), mk(2), mk(3)], 1) == 100
+  assert find_len([mk(1), mk(2), mk(3)], 2) == 200
+  assert find_len([mk(1), mk(2), mk(3)], 3) == 300
+  assert find_len([mk(1), mk(2), mk(3)], 9) == 7
+}
+
+test "a return that moves the element on and a return that gives the element back" {
+  assert find_take([mk(1), mk(2), mk(3)], 2) == 1002
+  assert find_take([mk(1), mk(2), mk(3)], 9) == 7
+  assert show_buf(find_buf([mk(1), mk(2), mk(3)], 2)) == 2
+  assert show_buf(find_buf([mk(1), mk(2), mk(3)], 3)) == 3
+  assert show_buf(find_buf([mk(1), mk(2), mk(3)], 9)) == 9999
+}
+
+test "a return over tuples and options" {
+  assert find_pair([(mk(1), mk(4)), (mk(2), mk(5)), (mk(3), mk(6))], 2) == 5
+  assert find_pair([(mk(1), mk(4)), (mk(2), mk(5)), (mk(3), mk(6))], 9) == 7
+  assert find_opt([None, Some(mk(4)), Some(mk(9))]) == 4
+  assert find_opt([None, None, None]) == 7
+  assert find_opt([Some(mk(1)), None, None]) == 1
+}
+
+test "a ? in the body that is None leaves with the elements that are not iterated" {
+  assert show(sum_checked([mk(1), mk(2), mk(3)], 9)) == 6
+  assert show(sum_checked([mk(1), mk(2), mk(3)], 1)) == 9999
+  assert show(sum_checked([mk(1), mk(2), mk(3)], 2)) == 9999
+  assert show(sum_checked([mk(1), mk(2), mk(3)], 3)) == 9999
+}
+
+test "a ? whose operand takes the element, the element of the Some way is used" {
+  assert show(keep_all([mk(1), mk(2), mk(3)], 9)) == 6
+  assert show(keep_all([mk(1), mk(2), mk(3)], 1)) == 9999
+  assert show(keep_all([mk(1), mk(2), mk(3)], 2)) == 9999
+  assert show(keep_all([mk(1), mk(2), mk(3)], 3)) == 9999
+}
+
+test "the effects of the iterations before the ? are done and the ones after are not" {
+  var c: U32 = 0
+  assert show(log_checked([mk(1), mk(2), mk(3)], 2, inout c)) == 9999
+  assert c == 12
+  var d: U32 = 0
+  assert show(log_checked([mk(1), mk(2), mk(3)], 9, inout d)) == 6
+  assert d == 123
+}
+
+test "a ? over tuples" {
+  assert show(pair_checked([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 2)) == 9999
+  assert show(pair_checked([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 4)) == 9999
+  assert show(pair_checked([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 6)) == 9999
+  assert show(pair_checked([(mk(1), mk(1)), (mk(2), mk(2)), (mk(3), mk(3))], 9)) == 12
+}
+
+// ----------------------------------------------------------------------------------------- an array of none, and a loop of one
+
+fn none_bufs() -> [Buf[F32]; 0] {
+  []
+}
+
+fn count_none() -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for x in none_bufs() {
+    n = n + x.len() + 1
+  }
+  n + 5
+}
+
+fn count_none_var(c: U32) -> U32 uses {Alloc} {
+  let zs: [Buf[F32]; 0] = []
+  var n: U32 = c
+  for x in move zs {
+    n = n + x.len() + 1
+  }
+  let b = mk(3)
+  n * 10 + b.len()
+}
+
+fn none_then_return() -> U32 uses {Alloc} {
+  for x in none_bufs() {
+    return x.len()
+  }
+  let b = mk(4)
+  b.len()
+}
+
+fn none_then_try() -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in none_bufs() {
+    let k = ok_unless(x.len(), 0)?
+    s = s + k
+  }
+  Some(s + 1)
+}
+
+fn none_pairs() -> [(Buf[F32], Buf[F32]); 0] {
+  []
+}
+
+fn one_of_each(move xs: [Buf[F32]; 1]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() == 1 {
+      break
+    }
+    s = s + 50
+  }
+  s + 1
+}
+
+test "an owned for over an array of length 0 runs no iteration and the code after it runs" {
+  assert count_none() == 5
+  assert count_none_var(4) == 43
+  assert none_then_return() == 4
+  assert show(none_then_try()) == 1
+}
+
+test "an owned for over an array of tuples of length 0" {
+  var s: U32 = 0
+  for (a, b) in none_pairs() {
+    s = s + a.len() + b.len()
+  }
+  assert s == 0
+}
+
+test "an array of one element, left by a break or not" {
+  assert one_of_each([mk(1)]) == 1
+  assert one_of_each([mk(2)]) == 51
+}
+
+// ------------------------------------------------------------------------------------------------------------------ a generic element
+
+fn count_until[T: ?Dup](move xs: [T; 4], stop: U32) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in move xs {
+    n = n + 1
+    if n == stop {
+      break
+    }
+  }
+  n * 10 + stop
+}
+
+test "an owned for over an element of a generic type, a Buf and a Copy value" {
+  assert count_until([mk(1), mk(2), mk(3), mk(4)], 2) == 22
+  assert count_until([mk(1), mk(2), mk(3), mk(4)], 9) == 49
+  assert count_until([1, 2, 3, 4], 3) == 33
+  assert count_until([1, 2, 3, 4], 9) == 49
+}
+
+// ------------------------------------------------------------------------------------------ other exits that are in the iteration
+
+fn break_in_block(move xs: [Buf[F32]; 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    let k: U32 = {
+      if x.len() > lim {
+        break
+      }
+      x.len() * 10
+    }
+    s = s + k
+  }
+  s
+}
+
+fn return_in_both_arms(move xs: [Buf[F32]; 3], lim: U32) -> U32 uses {Alloc} {
+  for x in move xs {
+    if x.len() > lim {
+      return 1
+    } else {
+      return 2
+    }
+  }
+  3
+}
+
+fn return_in_one_arm(move xs: [Buf[F32]; 3], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() > lim {
+      return s * 10 + x.len()
+    } else {
+      s = s + 1
+    }
+  }
+  s + 500
+}
+
+fn while_with_for(limit: U32) -> U32 uses {Alloc} {
+  var round: U32 = 0
+  var s: U32 = 0
+  while round < 3 {
+    let xs = [mk(1), mk(2), mk(3)]
+    for x in move xs {
+      if x.len() > round + 1 {
+        break
+      }
+      s = s + x.len()
+    }
+    round = round + 1
+    if s > limit {
+      break
+    }
+  }
+  s * 10 + round
+}
+
+fn while_with_for_return(limit: U32) -> U32 uses {Alloc} {
+  var round: U32 = 0
+  while true {
+    for x in [mk(1), mk(2), mk(3)] {
+      if x.len() == round + 1 && round == limit {
+        return round * 100 + x.len()
+      }
+    }
+    round = round + 1
+    if round > 5 {
+      break
+    }
+  }
+  round
+}
+
+fn break_outer_from_inner(stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    let xs = [mk(1), mk(2), mk(3)]
+    for x in move xs {
+      s = s + x.len()
+      if x.len() == 2 {
+        break
+      }
+    }
+    if i == stop {
+      break
+    }
+  }
+  s
+}
+
+fn for_in_for_range(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    for x in [mk(i + 1), mk(i + 2)] {
+      if x.len() == 4 {
+        break
+      }
+      s = s + x.len()
+    }
+  }
+  s
+}
+
+fn branch_for_or_not(c: Bool, move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  if c {
+    for x in move xs {
+      s = s + x.len()
+      if s > 1 {
+        break
+      }
+    }
+  } else {
+    s = xs[0].len() + 100
+  }
+  s
+}
+
+fn panic_in_body(move xs: [Buf[F32]; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move xs {
+    if x.len() == 2 {
+      panic("boom")
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+test "a break from a block inside the body leaves with the element" {
+  assert break_in_block([mk(1), mk(2), mk(3), mk(4)], 2) == 30
+  assert break_in_block([mk(1), mk(2), mk(3), mk(4)], 9) == 100
+  assert break_in_block([mk(1), mk(2), mk(3), mk(4)], 0) == 0
+}
+
+test "the arms of an if both return, or one of them does" {
+  assert return_in_both_arms([mk(1), mk(2), mk(3)], 0) == 1
+  assert return_in_both_arms([mk(1), mk(2), mk(3)], 5) == 2
+  assert return_in_one_arm([mk(1), mk(2), mk(3)], 1) == 12
+  assert return_in_one_arm([mk(1), mk(2), mk(3)], 0) == 1
+  assert return_in_one_arm([mk(1), mk(2), mk(3)], 9) == 503
+}
+
+test "an owned for in a while loop that breaks or returns" {
+  assert while_with_for(100) == 103
+  assert while_with_for(3) == 42
+  assert while_with_for_return(1) == 102
+  assert while_with_for_return(9) == 6
+}
+
+test "an owned for in an outer loop, left by a break and then the outer loop leaves" {
+  assert break_outer_from_inner(0) == 3
+  assert break_outer_from_inner(1) == 6
+  assert break_outer_from_inner(9) == 9
+  assert for_in_for_range(4) == 11
+}
+
+test "an owned for on one path of a branch and a read of the array on the other" {
+  assert branch_for_or_not(true, [mk(1), mk(2)]) == 3
+  assert branch_for_or_not(true, [mk(1), mk(1)]) == 2
+  assert branch_for_or_not(false, [mk(1), mk(2)]) == 101
+}
+
+test "a panic in the body stops the test and the elements that are left are not dropped" {
+  let r = panic_in_body([mk(1), mk(2), mk(3)]) //~ PANIC "a panic in the body stops the test and the elements that are left are not dropped"
+  assert r == 0
+}

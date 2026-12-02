@@ -1,0 +1,165 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§12.2"]
+
+// W8-04 U5-2/t (§5.2, §5.4, §7, §12.2): the owned `for` and the owned `match` whose heading is the Affine field of a value that is owned (`for x in move h.a`, `match move h.o`). §5.2: "所有する値の Affine のフィールドを
+// 消費する位置に置くと（`let b = move s.buf`、`f(move s.buf)`、返り値の `s.buf`）、`s` 全体を消費する。取り出したフィールド以外はその場で破棄され、以後 `s` は使えない" and "移した `var` は全体に代入すると再び使え"; the heading of
+// a `for` and of a `match` is a consuming position (§5.2, §5.4). So the heading consumes `h`: the elements of the field are the ones of the loop, the other fields are dropped where the heading stands, and `h` is not usable
+// until the body or the arm writes it whole; what the body writes is its own, and the elements that the loop has not iterated are dropped when it is left (§5.4). The take-out of a field is W8-04 U8: until then Core stops
+// a body with it with E0200 ("taking a field out of a value", S-85), so these cases are listed in tests/pending.toml and their values are worked out by hand, never run.
+// `mkhb(n)` is a value with `a` of the lengths `n`, `n + 1`, `n + 2`, an `extra` of the length 50 and `n`.
+
+pub struct HB {
+  a: [Buf[F32]; 3],
+  extra: Buf[F32],
+  n: U32,
+}
+
+pub struct HC {
+  o: Option[Buf[F32]],
+  extra: Buf[F32],
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkhb(n: U32) -> HB uses {Alloc} {
+  HB { a: [mk(n), mk(n + 1), mk(n + 2)], extra: mk(50), n: n }
+}
+
+fn mkhc(n: U32) -> HC uses {Alloc} {
+  HC { o: Some(mk(n)), extra: mk(60) }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn ok_unless(k: U32, bad: U32) -> Option[U32] {
+  if k == bad {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn field_to_end(n: U32) -> U32 uses {Alloc} {
+  let h = mkhb(n)
+  var s: U32 = 0
+  for x in move h.a {
+    s = s + x.len()
+  }
+  s
+}
+
+fn field_break(n: U32, lim: U32) -> U32 uses {Alloc} {
+  let h = mkhb(n)
+  var s: U32 = 0
+  for x in move h.a {
+    if x.len() > lim {
+      break
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+fn field_return(move h: HB, want: U32) -> U32 uses {Alloc} {
+  let k = h.n
+  for x in move h.a {
+    if x.len() == want {
+      return x.len() * 10 + k
+    }
+  }
+  7
+}
+
+fn field_try(move h: HB, bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in move h.a {
+    let k = ok_unless(x.len(), bad)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn field_rewrite(n: U32) -> U32 uses {Alloc} {
+  var h = mkhb(n)
+  var s: U32 = 0
+  for x in move h.a {
+    h = mkhb(10)
+    s = s + x.len()
+  }
+  s
+}
+
+fn field_rewrite_return(n: U32) -> U32 uses {Alloc} {
+  var h = mkhb(n)
+  for x in move h.a {
+    h = mkhb(10)
+    if x.len() == n + 2 {
+      return x.len() * 100 + h.n
+    }
+  }
+  0
+}
+
+fn match_field_arm_rewrites(n: U32) -> U32 uses {Alloc} {
+  var h = mkhc(n)
+  var r: U32 = 0
+  match move h.o {
+    Some(b) => {
+      h = mkhc(5)
+      r = b.len() * 100 + h.extra.len()
+    },
+    None => {
+      h = mkhc(1)
+    },
+  }
+  r
+}
+
+fn match_field_guard_rewrites(n: U32) -> U32 uses {Alloc} {
+  var h = mkhc(n)
+  var r: U32 = 0
+  match move h.o {
+    Some(_) if {
+      h = mkhc(7)
+      false
+    } => { r = 100 },
+    Some(b) => { r = b.len() },
+    None => { r = 50 },
+  }
+  r
+}
+
+test "a for over a field that is taken out: to the end, and the rest of the value is dropped at the heading" {
+  assert field_to_end(1) == 6
+  assert field_to_end(4) == 15
+}
+
+test "a for over a field that is taken out, left by a break, a return or a ?" {
+  assert field_break(1, 2) == 3
+  assert field_break(1, 0) == 0
+  assert field_break(1, 9) == 6
+  assert field_return(mkhb(1), 2) == 21
+  assert field_return(mkhb(1), 9) == 7
+  assert show(field_try(mkhb(1), 2)) == 9999
+  assert show(field_try(mkhb(1), 9)) == 6
+}
+
+test "a for over a field that is taken out: the body writes the value whole and the elements are the ones of the value moved" {
+  assert field_rewrite(1) == 6
+  assert field_rewrite(2) == 9
+  assert field_rewrite_return(1) == 310
+}
+
+test "a match over a field that is taken out: the arm writes the value whole, a guard writes it and is false" {
+  assert match_field_arm_rewrites(3) == 3 * 100 + 60
+  assert match_field_guard_rewrites(3) == 3
+}

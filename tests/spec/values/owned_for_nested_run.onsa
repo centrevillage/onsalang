@@ -1,0 +1,569 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§12.2", "§9.1", "§3.5"]
+
+// W8-04 U5-2/t (§5.4, §7, §12.2, §9.1, §3.5): the owned `for` that is in another owned `for`, the iteration of a `Buf` itself (`for x in move b`, the elements are `F32`) and of a value that is made (`for x in [mk(1), mk(n)]`,
+// `for x in mk2(n)`, `for x in mk(n)`). §5.4: "`for s in move xs` ... ループを出るとき（終わり、`break`、`return`、`?`）に、まだ反復していない要素とヒープの容れ物（`Array`・`Buf`）が破棄される" and
+// "`for s in f(...)`（場所でも破棄の要らない値でもない反復元）: 所有。一時の値を消費する。`for s in move xs` と同じ". A `return` or a `?` of the inner loop leaves both loops: the elements that the inner loop has not
+// iterated and the elements that the outer loop has not iterated are dropped, and so is the element of each of them that the body holds. §9.1: a `?` that is `None` leaves the function. §12.2: the values that
+// are held when an exit leaves are dropped by it. A drop that is wrong would be an internal error of the interpreter, so what is asked is that each shape runs to the end of its test with the values the spec
+// says. Every value is worked out by hand: the `Buf` of `mk(n)` has the length `n`, and `ramp(n)` holds `1.0`, `2.0`, ... `n`. The loops over elements that are `Buf` and the exits of one loop are in
+// values/owned_for_exits_run.onsa.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn ramp(n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.round_from(i + 1)
+  }
+  b
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn show_f(o: Option[F32]) -> F32 {
+  match o {
+    Some(v) => v,
+    None => 9999.0,
+  }
+}
+
+fn show_buf(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn ok_unless(k: U32, bad: U32) -> Option[U32] {
+  if k == bad {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn small(x: F32) -> Option[F32] {
+  if x > 3.0 {
+    None
+  } else {
+    Some(x)
+  }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+// ------------------------------------------------------------------------------------------------- an owned for in an owned for
+
+fn nested_return(move g: [[Buf[F32]; 2]; 2], want: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for row in move g {
+    for x in move row {
+      if x.len() == want {
+        return s * 100 + x.len()
+      }
+      s = s + x.len()
+    }
+  }
+  s
+}
+
+fn nested_try(move g: [[Buf[F32]; 2]; 2], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for row in move g {
+    for x in move row {
+      let k = ok_unless(x.len(), bad)?
+      s = s + k
+    }
+  }
+  Some(s)
+}
+
+fn nested_break(move g: [[Buf[F32]; 3]; 2], stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var n: U32 = 0
+  for row in move g {
+    for x in move row {
+      n = n + 1
+      if x.len() == stop {
+        break
+      }
+      s = s + x.len()
+    }
+  }
+  s * 10 + n
+}
+
+fn nested_break_outer(move g: [[Buf[F32]; 2]; 3], stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for row in move g {
+    for x in move row {
+      s = s + x.len()
+    }
+    if s >= stop {
+      break
+    }
+  }
+  s
+}
+
+fn nested_continue(move g: [[Buf[F32]; 2]; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for row in move g {
+    for x in move row {
+      if x.len() % 2 == 0 {
+        continue
+      }
+      s = s + x.len()
+    }
+  }
+  s
+}
+
+fn nested_pairs(move g: [[(Buf[F32], Buf[F32]); 2]; 2], want: U32) -> U32 uses {Alloc} {
+  for row in move g {
+    for (a, b) in move row {
+      if a.len() == want {
+        return b.len()
+      }
+    }
+  }
+  7
+}
+
+fn nested_move_on(move g: [[Buf[F32]; 2]; 2], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for row in move g {
+    for x in move row {
+      if x.len() > lim {
+        return s + take(move x) * 100
+      }
+      s = s + x.len()
+    }
+  }
+  s
+}
+
+fn nested_log(move g: [[Buf[F32]; 2]; 2], stop: U32, inout c: U32) -> U32 uses {Alloc} {
+  for row in move g {
+    let _ = bump(inout c, 9)
+    for x in move row {
+      if bump(inout c, x.len()) == stop {
+        return c
+      }
+    }
+  }
+  c
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn inner_array_of_the_element(move g: [(U32, [Buf[F32]; 2]); 2], want: U32) -> U32 uses {Alloc} {
+  for (k, row) in move g {
+    for x in move row {
+      if x.len() == want {
+        return k * 10 + x.len()
+      }
+    }
+  }
+  7
+}
+
+test "a return of the inner loop: the rest of both loops, of the inner only, of the outer only, of neither" {
+  assert nested_return([[mk(1), mk(2)], [mk(3), mk(4)]], 1) == 1
+  assert nested_return([[mk(1), mk(2)], [mk(3), mk(4)]], 2) == 102
+  assert nested_return([[mk(1), mk(2)], [mk(3), mk(4)]], 3) == 303
+  assert nested_return([[mk(1), mk(2)], [mk(3), mk(4)]], 4) == 604
+  assert nested_return([[mk(1), mk(2)], [mk(3), mk(4)]], 9) == 10
+}
+
+test "a ? of the inner loop that is None, with the rest of both loops" {
+  assert show(nested_try([[mk(1), mk(2)], [mk(3), mk(4)]], 1)) == 9999
+  assert show(nested_try([[mk(1), mk(2)], [mk(3), mk(4)]], 2)) == 9999
+  assert show(nested_try([[mk(1), mk(2)], [mk(3), mk(4)]], 3)) == 9999
+  assert show(nested_try([[mk(1), mk(2)], [mk(3), mk(4)]], 4)) == 9999
+  assert show(nested_try([[mk(1), mk(2)], [mk(3), mk(4)]], 9)) == 10
+}
+
+test "a break of the inner loop leaves the outer loop on, a break of the outer loop leaves the rest of the rows" {
+  assert nested_break([[mk(1), mk(2), mk(3)], [mk(2), mk(3), mk(4)]], 2) == 1 * 10 + 3
+  assert nested_break([[mk(1), mk(2), mk(3)], [mk(2), mk(3), mk(4)]], 3) == 5 * 10 + 5
+  assert nested_break([[mk(1), mk(2), mk(3)], [mk(2), mk(3), mk(4)]], 9) == 15 * 10 + 6
+  assert nested_break_outer([[mk(1), mk(2)], [mk(3), mk(4)], [mk(5), mk(6)]], 4) == 10
+  assert nested_break_outer([[mk(1), mk(2)], [mk(3), mk(4)], [mk(5), mk(6)]], 99) == 21
+  assert nested_break_outer([[mk(1), mk(2)], [mk(3), mk(4)], [mk(5), mk(6)]], 1) == 3
+}
+
+test "a continue of the inner loop and a move of the element on in the inner loop" {
+  assert nested_continue([[mk(1), mk(2)], [mk(3), mk(4)]]) == 4
+  assert nested_move_on([[mk(1), mk(2)], [mk(3), mk(4)]], 2) == 3 + 300
+  assert nested_move_on([[mk(1), mk(2)], [mk(3), mk(4)]], 0) == 100
+  assert nested_move_on([[mk(1), mk(2)], [mk(3), mk(4)]], 9) == 10
+}
+
+test "tuples in rows, and a row that is the field of a tuple" {
+  assert nested_pairs([[(mk(1), mk(5)), (mk(2), mk(6))], [(mk(3), mk(8)), (mk(4), mk(9))]], 3) == 8
+  assert nested_pairs([[(mk(1), mk(5)), (mk(2), mk(6))], [(mk(3), mk(8)), (mk(4), mk(9))]], 1) == 5
+  assert nested_pairs([[(mk(1), mk(5)), (mk(2), mk(6))], [(mk(3), mk(8)), (mk(4), mk(9))]], 9) == 7
+  assert inner_array_of_the_element([(1, [mk(2), mk(3)]), (4, [mk(5), mk(6)])], 3) == 13
+  assert inner_array_of_the_element([(1, [mk(2), mk(3)]), (4, [mk(5), mk(6)])], 5) == 45
+  assert inner_array_of_the_element([(1, [mk(2), mk(3)]), (4, [mk(5), mk(6)])], 9) == 7
+}
+
+test "the order of the effects of two loops, left by a return in the inner one" {
+  var c: U32 = 0
+  assert nested_log([[mk(1), mk(2)], [mk(3), mk(4)]], 3, inout c) == 91293
+  assert c == 91293
+  var d: U32 = 0
+  assert nested_log([[mk(1), mk(2)], [mk(3), mk(4)]], 9, inout d) == 912934
+  assert d == 912934
+}
+
+// ------------------------------------------------------------------------------------------------------ the iteration of a Buf
+
+fn sum_ramp(move b: Buf[F32]) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in move b {
+    s = s + x
+  }
+  s
+}
+
+fn ramp_break(n: U32, lim: F32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in ramp(n) {
+    if x > lim {
+      break
+    }
+    s = s + x
+  }
+  s
+}
+
+fn ramp_local_break(n: U32, lim: F32) -> F32 uses {Alloc} {
+  let b = ramp(n)
+  var s: F32 = 0.0
+  for x in move b {
+    if x > lim {
+      break
+    }
+    s = s + x
+  }
+  s
+}
+
+fn ramp_return(move b: Buf[F32], want: F32) -> U32 uses {Alloc} {
+  for x in move b {
+    if x == want {
+      return 100
+    }
+  }
+  7
+}
+
+fn ramp_try(move b: Buf[F32]) -> Option[F32] uses {Alloc} {
+  var s: F32 = 0.0
+  for x in move b {
+    let k = small(x)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn ramp_reused(n: U32) -> F32 uses {Alloc} {
+  var b = ramp(n)
+  var s: F32 = 0.0
+  for x in move b {
+    s = s + x
+  }
+  b = ramp(2)
+  s * 100.0 + b[1]
+}
+
+fn ramp_reused_after_break(n: U32, lim: F32) -> U32 uses {Alloc} {
+  var b = ramp(n)
+  var s: U32 = 0
+  for x in move b {
+    if x > lim {
+      break
+    }
+    s = s + 1
+  }
+  b = mk(s + 4)
+  s * 100 + b.len()
+}
+
+fn ramp_reused_after_return(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var b = ramp(n)
+  if c {
+    for x in move b {
+      if x > 1.5 {
+        return 1
+      }
+    }
+  }
+  b = mk(6)
+  b.len()
+}
+
+fn zeroed_loop(n: U32) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  for x in mk(n) {
+    if x == 0.0 {
+      k = k + 1
+    }
+  }
+  k
+}
+
+fn buf_in_buf_loop(move b: Buf[F32]) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in move b {
+    for y in ramp(2) {
+      s = s + x * y
+    }
+  }
+  s
+}
+
+test "a Buf is iterated to the end and its elements are read" {
+  assert sum_ramp(ramp(4)) == 10.0
+  assert sum_ramp(ramp(1)) == 1.0
+  assert sum_ramp(mk(3)) == 0.0
+  assert zeroed_loop(5) == 5
+  assert zeroed_loop(0) == 0
+}
+
+test "a Buf that is left by a break, a return or a ?" {
+  assert ramp_break(5, 3.0) == 6.0
+  assert ramp_break(5, 0.0) == 0.0
+  assert ramp_break(5, 9.0) == 15.0
+  assert ramp_local_break(5, 2.0) == 3.0
+  assert ramp_return(ramp(5), 2.0) == 100
+  assert ramp_return(ramp(5), 5.0) == 100
+  assert ramp_return(ramp(5), 9.0) == 7
+  assert show_f(ramp_try(ramp(3))) == 6.0
+  assert show_f(ramp_try(ramp(5))) == 9999.0
+  assert show_f(ramp_try(ramp(4))) == 9999.0
+}
+
+test "the variable of an iterated Buf is written and read after the loop" {
+  assert ramp_reused(3) == 602.0
+  assert ramp_reused(0) == 2.0
+  assert ramp_reused_after_break(5, 2.0) == 206
+  assert ramp_reused_after_break(5, 9.0) == 509
+  assert ramp_reused_after_return(true, 4) == 1
+  assert ramp_reused_after_return(true, 1) == 6
+  assert ramp_reused_after_return(false, 4) == 6
+}
+
+test "a Buf in the loop of a Buf" {
+  assert buf_in_buf_loop(ramp(3)) == 6.0 * 3.0
+}
+
+// ----------------------------------------------------------------------------------------------- the iteration of a value that is made
+
+fn made_literal(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in [mk(1), mk(n)] {
+    s = s + x.len()
+  }
+  s
+}
+
+fn made_literal_break(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in [mk(1), mk(n), mk(3)] {
+    if x.len() == stop {
+      break
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+fn made_literal_return(n: U32) -> U32 uses {Alloc} {
+  for x in [mk(1), mk(n), mk(3)] {
+    if x.len() == n {
+      return x.len() * 10
+    }
+  }
+  7
+}
+
+fn made_array(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in mk2(n) {
+    s = s + x.len()
+  }
+  s
+}
+
+fn made_array_break(n: U32, lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in mk2(n) {
+    if x.len() > lim {
+      break
+    }
+    s = s + x.len()
+  }
+  s
+}
+
+fn made_array_return(n: U32, lim: U32) -> U32 uses {Alloc} {
+  for x in mk2(n) {
+    if x.len() > lim {
+      return x.len() + 100
+    }
+  }
+  7
+}
+
+fn made_array_try(n: U32, bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in mk2(n) {
+    let k = ok_unless(x.len(), bad)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn made_buf(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in ramp(n) {
+    s = s + x
+  }
+  s
+}
+
+fn made_buf_break(n: U32, lim: F32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in ramp(n) {
+    if x > lim {
+      break
+    }
+    s = s + x
+  }
+  s
+}
+
+fn made_buf_return(n: U32, want: F32) -> U32 uses {Alloc} {
+  for x in ramp(n) {
+    if x == want {
+      return 50
+    }
+  }
+  7
+}
+
+fn made_buf_try(n: U32) -> Option[F32] uses {Alloc} {
+  var s: F32 = 0.0
+  for x in ramp(n) {
+    let k = small(x)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn made_with_try_in_the_heading(o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for x in [mk(1), mk(o?), mk(3)] {
+    s = s + x.len()
+  }
+  Some(s)
+}
+
+fn made_from_options(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for o in [mk_opt(n), mk_opt(0), mk_opt(n + 1)] {
+    match move o {
+      Some(b) => { s = s + b.len() },
+      None => { s = s + 100 },
+    }
+  }
+  s
+}
+
+fn made_nested(n: U32, lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for a in mk2(n) {
+    for b in mk2(a.len()) {
+      if b.len() > lim {
+        return s * 100 + b.len()
+      }
+      s = s + b.len()
+    }
+  }
+  s
+}
+
+test "an array that is written in the heading is iterated to the end, to a break and to a return" {
+  assert made_literal(5) == 6
+  assert made_literal_break(2, 2) == 1
+  assert made_literal_break(2, 1) == 0
+  assert made_literal_break(2, 3) == 3
+  assert made_literal_break(2, 9) == 6
+  assert made_literal_return(2) == 20
+  assert made_literal_return(9) == 90
+  assert made_literal_return(1) == 10
+}
+
+test "the array that a function returns is iterated to the end, to a break, to a return and to a ?" {
+  assert made_array(3) == 7
+  assert made_array_break(3, 3) == 3
+  assert made_array_break(3, 9) == 7
+  assert made_array_break(3, 1) == 0
+  assert made_array_return(3, 3) == 104
+  assert made_array_return(3, 9) == 7
+  assert show(made_array_try(3, 3)) == 9999
+  assert show(made_array_try(3, 4)) == 9999
+  assert show(made_array_try(3, 9)) == 7
+}
+
+test "the Buf that a function returns is iterated to the end, to a break, to a return and to a ?" {
+  assert made_buf(4) == 10.0
+  assert made_buf_break(5, 2.0) == 3.0
+  assert made_buf_break(5, 9.0) == 15.0
+  assert made_buf_return(5, 3.0) == 50
+  assert made_buf_return(5, 9.0) == 7
+  assert show_f(made_buf_try(3)) == 6.0
+  assert show_f(made_buf_try(4)) == 9999.0
+}
+
+test "a ? in the heading leaves with the elements that are made before it" {
+  assert show(made_with_try_in_the_heading(Some(2))) == 6
+  assert show(made_with_try_in_the_heading(None)) == 9999
+}
+
+test "an array of options that are made, and a loop over a made array in a loop over a made array" {
+  assert made_from_options(2) == 2 + 100 + 3
+  assert made_nested(2, 9) == 2 + 3 + 3 + 4
+  assert made_nested(2, 2) == 2 * 100 + 3
+  assert made_nested(1, 1) == 1 * 100 + 2
+}

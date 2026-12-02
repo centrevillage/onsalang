@@ -19,6 +19,7 @@ mod ord_tests;
 mod order_move_tests;
 mod order_source_tests;
 mod order_tests;
+mod owned_for_tests;
 mod owned_tests;
 mod owns_tests;
 mod paths_tests;

@@ -1,0 +1,84 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§3.5"]
+
+// W8-04 U5-2/t (R-548; §7, §5.4, §3.5): the guard of an arm of an owned `match` writes the place that the heading names and then reads the binding of its own arm. §7: "所有の `match`（`match move x`）のガードでは、その腕の束縛を
+// 消費できない。... 腕が選ばれるまで対象の値は一つのままで、ガードが偽なら後の腕が同じ値で判定される。腕の束縛が中身を所有するのは、腕が選ばれた後である", §5.4: the binding of an arm of `match move x` is owned. The heading
+// consumed the value, so the binding in the guard is a part of the value that was consumed and the write of the place does not change it: the guard reads the length of the original, and the next arm binds the original too.
+// Today the binding in the guard is an alias of the place that the heading names (`payload(o, Some, 0)`), so the lowering gets a guard that reads the binding after the place is written and the verifier stops it
+// (V-21, an internal error of `onsa test`, exit 101). It is a file of its own so that the other forms of R-548 (semantics/owned_heading_written_r548.onsa) are run. Every value is worked out by hand.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+fn guard_writes_none_arm(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  var r: U32 = 0
+  match move o {
+    None => { r = 60 },
+    Some(b) if {
+      o = None
+      b.len() > 100
+    } => { r = 100 },
+    Some(b) => { r = b.len() },
+  }
+  r
+}
+
+fn two_guards_write(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(b) if {
+      o = Some(mk(40))
+      b.len() > 100
+    } => { r = 100 },
+    Some(b) if {
+      o = Some(mk(30))
+      b.len() > 100
+    } => { r = 200 },
+    Some(b) => { r = b.len() },
+    None => { r = 7 },
+  }
+  r
+}
+
+fn guard_true_after_write(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  var r: U32 = 0
+  match move o {
+    Some(b) if {
+      o = Some(mk(40))
+      b.len() > 2
+    } => { r = b.len() * 10 },
+    Some(b) => { r = b.len() },
+    None => { r = 60 },
+  }
+  r
+}
+
+test "a guard writes the place and then reads its binding: the binding is the value that was moved" {
+  assert guard_writes_none_arm(3) == 3
+  assert guard_writes_none_arm(0) == 60
+}
+
+test "two guards that write the place and read their bindings, the third arm binds the value that was moved" {
+  assert two_guards_write(3) == 3
+  assert two_guards_write(6) == 6
+}
+
+test "a guard that writes the place and is true: the arm that is entered has the value that was moved" {
+  assert guard_true_after_write(3) == 30
+  assert guard_true_after_write(2) == 2
+  assert guard_true_after_write(0) == 60
+}

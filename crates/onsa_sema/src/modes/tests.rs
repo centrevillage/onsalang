@@ -4168,3 +4168,58 @@ fn a_tail_move_on_a_binding_of_the_block_is_its_e0716() {
 ";
     assert_eq!(all_found(path), [(Code::E0716, 4, "move h".to_string())]);
 }
+
+/// W8-04 U5-2 (R-548, decided 6): a write of a place that overlaps the
+/// place of an owned head while it is open is recorded by the head as
+/// written: in the body of a `for` or a guard (`again`), in an arm's body
+/// (`arm`); by an assignment, an `inout` argument and an `inout self`
+/// receiver; not of a place it does not overlap (another field), nor of a
+/// local its index reads.
+#[test]
+fn a_write_of_the_place_of_an_owned_head_open_is_recorded() {
+    use crate::body::Rewritten;
+    let body = "pub struct Q { a: [U32; 2], k: U32 }
+impl Q {
+  pub fn bump(inout self) { self.k = 1 }
+}
+pub fn setz(inout xs: [U32; 2]) -> Bool {
+  xs[0] = 7
+  false
+}
+pub fn fors(n: U32) -> U32 {
+  var q = Q { a: [1, 2], k: n }
+  var p = Q { a: [1, 2], k: n }
+  var g: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+  var i: U32 = 0
+  var s: U32 = 0
+  for x in move q.a { q.a[1] = 5
+    s = s + x }
+  for x in move q.a { q.k = 3
+    s = s + x }
+  for x in move p.a { p.bump!()
+    s = s + x }
+  for x in move g[i] { i = 1
+    s = s + x }
+  s
+}
+pub fn guards(n: U32) -> U32 uses {Alloc} {
+  var xs: [U32; 2] = [1, n]
+  var o = Some(mk())
+  var r: U32 = 0
+  match move xs {
+    _ if setz(inout xs) => { r = 1 },
+    v => { r = v[0] },
+  }
+  match move o {
+    Some(b) => { o = None
+      r = len_of(b) },
+    None => {},
+  }
+  r
+}
+";
+    let rows = |name: &str| of_holders(body, name, |i| i.rewritten.iter().map(|(&e, &r)| (e, r)).collect());
+    let (again, arm) = (Rewritten { again: true, arm: false }, Rewritten { again: false, arm: true });
+    assert_eq!(rows("fors"), [("q.a".to_string(), again), ("p.a".to_string(), again)]);
+    assert_eq!(rows("guards"), [("move xs".to_string(), again), ("move o".to_string(), arm)]);
+}

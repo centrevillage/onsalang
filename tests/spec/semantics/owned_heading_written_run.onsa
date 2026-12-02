@@ -1,0 +1,221 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§3.5", "§12.2"]
+
+// W8-04 U5-2/t (§5.2, §5.4, §7, §3.5, §12.2): the heading of an owned `for` or an owned `match` is open while a place is written, in the forms whose value is the same whether or not the heading reads its place again (the forms whose
+// value is not are in semantics/owned_heading_written_r548.onsa). §5.4: the elements of an owned `for` are the ones of the value that the heading consumed (Affine) or copied (Dup, "複製を反復する"); §7: the arm of a `match move`
+// binds the value of the heading; §5.2: "移した `var` は全体に代入すると再び使え". The forms: a write of a field that the heading does not name, a write in the round that the loop leaves (so that no later element is read), a write of
+// the place by the body of an arm after the arm has bound the value, a write of the index and of an element of an array that the heading names by an index (the element is copied at the heading, §5.2), and an arm that writes the place
+// and iterates its binding. What is asked is that each runs to the end (the value that was written is dropped by its owner, the value that the heading consumed by the loop or the arm, and none of them twice) with the values that the
+// spec says. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `mk2(n)` is `[mk(n), mk(n + 1)]`, `ramp(n)` holds `1.0`, ... `n`.
+
+pub struct F {
+  coeffs: [F32; 3],
+  acc: F32,
+}
+
+fn mkf() -> F {
+  F { coeffs: [1.0, 2.0, 3.0], acc: 10.0 }
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn ramp(n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.round_from(i + 1)
+  }
+  b
+}
+
+fn opt_len(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+fn buf_rewritten_break(n: U32, lim: F32) -> F32 uses {Alloc} {
+  var b = ramp(n)
+  var s: F32 = 0.0
+  for x in move b {
+    if x > lim {
+      break
+    }
+    b = ramp(5)
+    s = s + x
+  }
+  s
+}
+
+fn arm_rewrites(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  var r: U32 = 0
+  match move o {
+    Some(b) => {
+      o = Some(mk(20))
+      r = b.len() * 100 + opt_len(o)
+    },
+    None => {
+      o = Some(mk(1))
+    },
+  }
+  r * 100 + opt_len(o)
+}
+
+fn arm_rewrites_then_binding(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  var r: U32 = 0
+  match move o {
+    Some(b) => {
+      o = None
+      r = b.len()
+    },
+    None => {
+      o = None
+    },
+  }
+  r * 10 + opt_len(o)
+}
+
+fn arm_writes_heading() -> F32 {
+  var f = mkf()
+  var r: F32 = 0.0
+  match move f.coeffs {
+    v => {
+      f.coeffs[0] = 9.0
+      r = v[0] * 10.0 + f.coeffs[0]
+    },
+  }
+  r
+}
+
+fn arm_writes_index() -> U32 {
+  var g: [[U32; 2]; 2] = [[1, 2], [30, 40]]
+  var i: U32 = 0
+  var r: U32 = 0
+  match move g[i] {
+    v => {
+      i = 1
+      g[0][1] = 50
+      r = v[0] * 100 + v[1]
+    },
+  }
+  r * 100 + g[0][1]
+}
+
+fn for_writes_index_and_row(k0: U32) -> U32 {
+  var g: [[U32; 2]; 2] = [[1, 2], [30, 40]]
+  var k: U32 = k0
+  var s: U32 = 0
+  for x in move g[k] {
+    k = 1 - k
+    g[1][0] = 77
+    s = s * 100 + x
+  }
+  s
+}
+
+fn rewrite_then_break(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    s = s + x.len() * 100 + xs[1].len()
+    break
+  }
+  s
+}
+
+fn dup_writes_other_field() -> F32 {
+  var f = mkf()
+  for c in move f.coeffs {
+    f.acc = f.acc + c
+  }
+  f.acc
+}
+
+fn dup_write_then_break() -> F32 {
+  var f = mkf()
+  var s: F32 = 0.0
+  for c in move f.coeffs {
+    f.coeffs[0] = 9.0
+    if c == 2.0 {
+      break
+    }
+    s = s + c
+  }
+  s * 100.0 + f.coeffs[0]
+}
+
+fn arm_writes_and_reads_binding(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var r: U32 = 0
+  match move xs {
+    arr => {
+      xs = mk2(10)
+      for y in move arr {
+        r = r + y.len()
+      }
+      r = r * 100 + xs[0].len()
+    },
+  }
+  r
+}
+
+test "owned for over a Buf: the body writes the Buf and the loop is left by a break" {
+  assert buf_rewritten_break(4, 3.0) == 6.0
+}
+
+test "owned match of an Option: the arm writes the place after it bound the value, both the binding and the place are read" {
+  assert arm_rewrites(3) == (3 * 100 + 20) * 100 + 20
+  assert arm_rewrites(0) == 1
+}
+
+test "owned match of an Option: the arm writes None and reads the binding, the place is read after the match" {
+  assert arm_rewrites_then_binding(4) == 4 * 10 + 9999
+}
+
+test "owned match of a Dup array: the arm writes the place after it bound the copy" {
+  assert arm_writes_heading() == 19.0
+}
+
+test "owned match of an element of an array of arrays: the arm writes the index and an element after it bound the copy" {
+  assert arm_writes_index() == 102 * 100 + 50
+}
+
+test "owned for over an Affine array: the body writes the array, reads it in the round and breaks" {
+  assert rewrite_then_break(2) == 211
+}
+
+test "owned for over a Dup array: the body writes another field of the struct" {
+  assert dup_writes_other_field() == 16.0
+}
+
+test "owned for over a Dup array: the body writes an element and the loop breaks in the second round" {
+  assert dup_write_then_break() == 109.0
+}
+
+test "owned match of an array: the arm writes the place and iterates its binding" {
+  assert arm_writes_and_reads_binding(2) == (2 + 3) * 100 + 10
+}
+
+test "owned for over an element of an array of Dup arrays: the body writes the index and another row" {
+  assert for_writes_index_and_row(0) == 1 * 100 + 2
+  assert for_writes_index_and_row(1) == 30 * 100 + 40
+}

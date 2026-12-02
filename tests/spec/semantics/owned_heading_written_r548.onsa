@@ -1,0 +1,348 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§3.5", "§12.2"]
+
+// W8-04 U5-2/t (R-548; §5.2, §5.4, §7, §3.5, §12.2): the place that the heading of an owned `for` or an owned `match` names is written while the heading is open (in the body of the loop, in a guard, in the body of an arm).
+// §5.4: "`for s in move xs`: 所有。`xs` を消費する" and "Dup の値の所有の反復（`for s in move bs`。複製を反復する）", §5.2: "Dup の値の `move` は複製で読む" and "移した `var` は全体に代入すると再び使え", §7: "所有の `match` ...
+// 腕が選ばれるまで対象の値は一つのままで、ガードが偽なら後の腕が同じ値で判定される". The heading consumes the value (Affine) or copies it (Dup) where it stands, before the first iteration and before the first guard, so a value that
+// the body or a guard writes to the place of the heading is not seen by a later element or a later arm: the elements and the bindings are the ones of the value that the heading consumed. What is written stays in the place
+// (a later write of the body reads it: `xs = mk2(10)` and then `xs[1].len()` is the new value), the elements that the loop has not iterated are dropped when it leaves, whatever the place holds then (§5.4, §12.2).
+// A value that is moved by the heading cannot be read after the loop or the `match` (E0704: the body may not have run), so the new value is read in the body, after the write.
+// Every form here has a value that differs when a heading reads its place again, as the lowering does today (R-548), so the file is listed in tests/pending.toml until W8-04 U5-2. The forms of the same kind whose value does not
+// depend on it (a break in the first round, a write of another field, an arm that writes the place after it bound the value) are in semantics/owned_heading_written_run.onsa, the guards that read the binding after they write
+// the place are in semantics/owned_heading_guard_reads_r548.onsa, the heading that is the field of a value is in semantics/owned_heading_field_until_w8_04.onsa, and the first four forms of Dup places are in
+// semantics/eval_order_once_owned.onsa. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `mk2(n)` is `[mk(n), mk(n + 1)]`, `ramp(n)` holds `1.0`, ... `n`.
+
+pub struct F {
+  coeffs: [F32; 3],
+  acc: F32,
+}
+
+fn mkf() -> F {
+  F { coeffs: [1.0, 2.0, 3.0], acc: 10.0 }
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn ramp(n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.round_from(i + 1)
+  }
+  b
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn ok_unless(k: U32, bad: U32) -> Option[U32] {
+  if k == bad {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn reset(inout f: F) {
+  f.coeffs = [0.0, 0.0, 0.0]
+}
+
+fn for_revive(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    s = s + x.len()
+  }
+  s
+}
+
+fn for_revive_read(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    s = s + x.len() * 100 + xs[1].len()
+  }
+  s
+}
+
+fn rewrite_return(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  for x in move xs {
+    xs = mk2(10)
+    if x.len() == n + 1 {
+      return x.len() * 100 + xs[0].len()
+    }
+  }
+  0
+}
+
+fn rewrite_try(n: U32, bad: U32) -> Option[U32] uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    let k = ok_unless(x.len(), bad)?
+    s = s + k
+  }
+  Some(s)
+}
+
+fn rewrite_each_round(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  var k: U32 = 20
+  for x in move xs {
+    xs = mk2(k)
+    k = k + 10
+    s = s + x.len()
+  }
+  s
+}
+
+fn rewrite_after_break_in_second(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    s = s + x.len()
+    if s > n {
+      break
+    }
+  }
+  s
+}
+
+fn nested_rewrite(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(x.len() + 4)
+    for y in move xs {
+      s = s + y.len()
+    }
+    xs = mk2(3)
+  }
+  s
+}
+
+fn buf_rewritten(n: U32) -> F32 uses {Alloc} {
+  var b = ramp(n)
+  var s: F32 = 0.0
+  for x in move b {
+    b = mk(9)
+    s = s + x * 100.0 + F32.round_from(b.len())
+  }
+  s
+}
+
+fn match_revive(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(_) if {
+      o = None
+      false
+    } => { r = 100 },
+    Some(b) => { r = b.len() },
+    None => { r = 50 },
+  }
+  r
+}
+
+fn guard_writes_some(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(_) if {
+      o = Some(mk(50))
+      false
+    } => { r = 100 },
+    Some(b) => { r = b.len() },
+    None => { r = 7 },
+  }
+  r
+}
+
+fn tuple_guard(n: U32) -> U32 uses {Alloc} {
+  var t = (mk(n), mk(n + 1))
+  var r: U32 = 0
+  match move t {
+    (a, _) if {
+      t = (mk(7), mk(8))
+      false
+    } => { r = 1000 + a.len() },
+    (a, b) => { r = a.len() * 10 + b.len() },
+  }
+  r
+}
+
+fn buf_guard(n: U32) -> U32 uses {Alloc} {
+  var b = mk(n)
+  var r: U32 = 0
+  match move b {
+    _ if {
+      b = mk(5)
+      false
+    } => { r = 100 },
+    k => { r = k.len() },
+  }
+  r
+}
+
+fn body_writes_element() -> F32 {
+  var f = mkf()
+  var s: F32 = 0.0
+  for c in move f.coeffs {
+    f.coeffs[1] = 9.0
+    s = s + c
+  }
+  s * 100.0 + f.coeffs[1]
+}
+
+fn body_writes_whole() -> F32 {
+  var f = mkf()
+  var s: F32 = 0.0
+  for c in move f.coeffs {
+    f.coeffs = [7.0, 8.0, 9.0]
+    s = s + c
+  }
+  s * 100.0 + f.coeffs[2]
+}
+
+fn body_resets_by_a_call() -> F32 {
+  var f = mkf()
+  var s: F32 = 0.0
+  for c in move f.coeffs {
+    reset(inout f)
+    s = s + c
+  }
+  s * 100.0 + f.coeffs[0]
+}
+
+fn return_after_write() -> F32 {
+  var f = mkf()
+  for c in move f.coeffs {
+    f.coeffs[2] = 100.0
+    if c == 3.0 {
+      return c * 10.0 + f.coeffs[2]
+    }
+  }
+  0.0
+}
+
+fn nested_same_place() -> U32 {
+  var xs: [U32; 2] = [1, 2]
+  var s: U32 = 0
+  for a in move xs {
+    xs[1] = a
+    for b in move xs {
+      s = s + a * 100 + b
+    }
+  }
+  s
+}
+
+fn guard_true_writes(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(b) if {
+      o = Some(mk(40))
+      true
+    } => { r = b.len() },
+    Some(_) => { r = 1000 },
+    None => { r = 7 },
+  }
+  r
+}
+
+test "owned for over an Affine array: the body writes the array whole in each round and the elements are the ones of the array moved" {
+  assert for_revive(1) == 3
+  assert for_revive(4) == 9
+}
+
+test "owned for over an Affine array: the body reads the new array in the round that writes it, the next element is still the old one" {
+  assert for_revive_read(1) == (100 + 11) + (200 + 11)
+}
+
+test "owned for over an Affine array: a return in the second round tests the element of the array moved" {
+  assert rewrite_return(2) == 310
+  assert rewrite_return(5) == 610
+}
+
+test "owned for over an Affine array: a ? in the second round tests the element of the array moved" {
+  assert show(rewrite_try(2, 3)) == 9999
+  assert show(rewrite_try(2, 11)) == 5
+  assert show(rewrite_try(2, 9)) == 5
+}
+
+test "owned for over an Affine array: the array is written with a different value in each round" {
+  assert rewrite_each_round(2) == 5
+}
+
+test "owned for over an Affine array: a break in the second round after the array is written" {
+  assert rewrite_after_break_in_second(2) == 5
+}
+
+test "owned for over an Affine array: the body writes the array and iterates the new one by an inner loop" {
+  assert nested_rewrite(1) == 5 + 6 + 6 + 7
+}
+
+test "owned for over a Buf: the body writes the Buf and the elements are the ones of the Buf moved" {
+  assert buf_rewritten(3) == (100.0 + 9.0) + (200.0 + 9.0) + (300.0 + 9.0)
+  assert buf_rewritten(0) == 0.0
+}
+
+test "owned match of an Option: a guard that is false writes None and the next arm binds the value moved" {
+  assert match_revive(3) == 3
+  assert match_revive(1) == 1
+}
+
+test "owned match of an Option: a guard that is false writes a Some and the next arm binds the value moved" {
+  assert guard_writes_some(3) == 3
+}
+
+test "owned match of a tuple: a guard that is false writes a tuple and the next arm binds the value moved" {
+  assert tuple_guard(2) == 2 * 10 + 3
+}
+
+test "owned match of a Buf: a guard that is false writes a Buf and the next arm binds the value moved" {
+  assert buf_guard(4) == 4
+}
+
+test "owned for over a Dup array: the body writes an element of the place and the next element is the copy's" {
+  assert body_writes_element() == 6.0 * 100.0 + 9.0
+}
+
+test "owned for over a Dup array: the body writes the whole place and the elements are the copy's" {
+  assert body_writes_whole() == 6.0 * 100.0 + 9.0
+}
+
+test "owned for over a Dup array: the body calls a function that writes the place with inout" {
+  assert body_resets_by_a_call() == 6.0 * 100.0 + 0.0
+}
+
+test "owned for over a Dup array: a return after a write tests the element of the copy" {
+  assert return_after_write() == 130.0
+}
+
+test "owned for over a Dup array inside an owned for over the same place, the outer body writes the place" {
+  assert nested_same_place() == 605
+}
+
+test "owned match of an Option: a guard that is true writes the place and the arm binds the value moved" {
+  assert guard_true_writes(3) == 3
+}

@@ -598,31 +598,10 @@ note = "`exit_loops_guards_run.onsa` のガードの付いた所有の `match` �
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/semantics/eval_order_once_owned.onsa::owned for: the body writes the place that was moved"
-reasons = ["R-548"]
+target = "tests/spec/semantics/owned_heading_field_until_w8_04.onsa"
+reasons = ["S-85"]
 until = "W8-04"
-note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_once_owned.onsa::owned for: the place has an index, the body writes its element"
-reasons = ["R-548"]
-until = "W8-04"
-note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_once_owned.onsa::owned match: a guard writes the place that was moved"
-reasons = ["R-548"]
-until = "W8-04"
-note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/eval_order_once_owned.onsa::owned match: the place has an index, a guard writes the place"
-reasons = ["R-548"]
-until = "W8-04"
-note = "Dup の場所の所有の反復・照合が複製を作らず、本体・ガードがその場所に書いた値が後の要素・腕の束縛に見える（R-548、移動・複製の降下の W8-04 で直す。W8-03 U7b1t の事例、205 回目）"
+note = "見出しがフィールドの所有の `for`・`match`（取り出し）の降下は U8。W8-04 U5-2/t の事例、212 回目"
 
 # --- W4-20: `par~`（S-745）の事例のうち、後の作業を待つもの
 # --- W5-02 U4a/t: スカラーの関連定数と `from_bits` の事例のうち、後の作業を待つもの（2026-11-03、108 回目）

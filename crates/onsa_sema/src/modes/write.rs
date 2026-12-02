@@ -62,7 +62,8 @@ impl Walker<'_> {
     /// and a receiver change their place after the call (§7, S-796). A place
     /// a borrowed `for` or a guard holds is not written, after the E0701
     /// (E0715, `frozen.rs`). A partial view writes its base (§5.2: whether it
-    /// can, by its root), walked as the call of `slice` it is.
+    /// can, by its root), walked as the call of `slice` it is. A write of the
+    /// place of an owned head open is recorded (R-548, `frozen.rs`).
     pub(super) fn write_place(&mut self, r: &mut Run, target: ExprId, how: How) {
         let at = self.ast.expr(target).span;
         let Some(place) = self.written_place(target) else {
@@ -76,6 +77,7 @@ impl Walker<'_> {
             self.report(Diagnostic::new(Stage::Modes, Code::E0701, at, message));
             return self.expr(r, target, Pos::Read);
         };
+        self.rewrites(&place);
         let (l, whole) = (place.root, how == How::Assign && place.proj.is_empty());
         let of = if how == How::Assign { Of::Other } else { Of::Arg };
         let live = self.live(r, &place);

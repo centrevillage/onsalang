@@ -249,6 +249,12 @@ pub struct BodyInfo {
     /// to no name (§5.4, S-1036, S-1044), with their types: the modes stage
     /// drops those of an owned head.
     pub discards: HashMap<Unbound, Discard>,
+    /// Of an owned head that is a place (`for x in move p`, `match move
+    /// p`), by its expression as written (the `for`'s value, the `match`'s
+    /// scrutinee), where a place that overlaps it is written while it is
+    /// open (R-548, §5.4, §7). The modes stage writes them, Core reads them
+    /// (D-15, W8-04 U5-2): of all bodies.
+    pub rewritten: HashMap<ExprId, Rewritten>,
     /// How the effect row of each anonymous function was decided (§8.1): the
     /// notes of its E0601 read it (`crate::uses::Scope`, S-1041). Only the
     /// bodies of a package are recorded, so not in the base of std.
@@ -420,6 +426,16 @@ pub enum Dropped {
     /// element, it is dropped there. `zero`: the length is 0 (not a const
     /// parameter).
     Unplaced { value: ExprId, zero: bool },
+}
+
+/// Where the place of an owned head is written while it is open
+/// ([`BodyInfo::rewritten`]): in the body of a `for` or a guard of a
+/// `match`, which read the head again (`again`), or in an arm's body
+/// (`arm`), where the rest the arm binds to no name is read after.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rewritten {
+    pub again: bool,
+    pub arm: bool,
 }
 
 /// A path of fields taken out of the owned local `root` (S-85), or of a value.

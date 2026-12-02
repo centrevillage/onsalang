@@ -78,6 +78,9 @@ pub(crate) struct FnCx<'b> {
     /// Of each loop around, where its body's temporaries begin in `held`:
     /// a `break` or a `continue` drops those after.
     pub loops: Vec<usize>,
+    /// The `for`s over a sequence around, innermost last: an exit drops the
+    /// rest of an owned one (`drops::exit`, W8-04 U5-2).
+    pub fors: Vec<super::drops::Iterated>,
     /// The root of the statement lowered, a `let`'s or a `var`'s value or
     /// an expression statement, whose temporaries its end drops.
     pub root: Option<ExprId>,
@@ -199,6 +202,7 @@ impl<'b> FnCx<'b> {
             scopes: Vec::new(),
             next_scope: 1,
             loops: Vec::new(),
+            fors: Vec::new(),
             root: None,
         })
     }
@@ -677,8 +681,10 @@ fn lower_for(
         return Ok(());
     }
     // Sequence: index loop over a place named once (or a temporary holding
-    // the value); of a `move`, the place kept ([`materialize_kept`]).
-    let (seq, how) = expr::lower_head(lw, cx, iter)?;
+    // the value); of a `move`, the place kept ([`materialize_kept`]), or
+    // taken first where the body writes it (R-548).
+    let head = expr::lower_head(lw, cx, iter)?;
+    let (seq, how) = expr::kept_head(lw, cx, iter, head, out, "__seq");
     let seq = match moved {
         true => materialize_kept(cx, seq, out, "__seq", &mut lw.m),
         false => materialize(cx, seq, out, "__seq", &mut lw.m),
@@ -706,12 +712,16 @@ fn lower_for(
     };
     let i = cx.temp("__i", Types::U32);
     let (mut stmts, mark) = (Vec::new(), cx.bound.len());
-    let elem = index(seq, local_expr(cx, i, span), &lw.m.tys)?;
+    let elem = index(seq.clone(), local_expr(cx, i, span), &lw.m.tys)?;
     bind_irrefutable(lw, cx, pat, (elem, how), &mut stmts)?;
-    let b = in_loop(cx, |cx| lower_block_expr(lw, cx, body))?;
-    stmts.extend(drop_value(b).stmts);
+    let f = super::drops::Iterated { iter, seq, i };
+    cx.fors.push(f.clone());
+    let b = in_loop(cx, |cx| lower_block_expr(lw, cx, body));
+    cx.fors.pop();
+    stmts.extend(drop_value(b?).stmts);
     // The bindings of the pattern, at the end of each iteration.
     let body = super::drops::close(lw, cx, mark, Block { stmts, value: None })?;
     out.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, body)));
+    out.extend(super::drops::after_loop(lw, cx, &f, cx.expr(iter).span)?);
     Ok(())
 }

@@ -396,6 +396,11 @@ pub(crate) fn lower_match_with(
     let kept = matches!(&cx.expr(e).kind, AK::Match { scrutinee, .. } if moved(scrutinee))
         || (!simple && lw.m.tys.is_aggregate(s.ty));
     let mut stmts = Vec::new();
+    // Taken first where a guard or an arm writes it (R-548).
+    let (s, how) = match &cx.expr(e).kind {
+        AK::Match { scrutinee, .. } => super::expr::kept_head(lw, cx, *scrutinee, (s, how), &mut stmts, "__match"),
+        _ => (s, how),
+    };
     let place = match kept {
         true => materialize_kept(cx, s, &mut stmts, "__match", &mut lw.m),
         false => materialize(cx, s, &mut stmts, "__match", &mut lw.m),
