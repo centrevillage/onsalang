@@ -22,6 +22,7 @@
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
 | 到達と `walk` | Core の `reach` | R-80 (3) |
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |
+| Core の値の破棄の種類（`TyFacts.drop`） | `layout.rs` が葉の型の形から決め、集成体は部品で畳む（破棄する部品があれば `Parts`）。`Parts` の型の `__drop` は降下の `lower/drop.rs` が型ごとに一度作る | W8-04 |
 | `Let` が値を所有しないか（`LocalKind::Unowned`） | Core の `owns::let_kind`。降下（借用の束縛・名付け）と正規化（`order::tree::hold`）が呼ぶ | W8-04 |
 | `for` の端に残す局所（書かれない局所、V-24） | Core の区間の段の `bounds::fixed`（関数の全体で字面の根: 二つ目の `let`、代入、`inout` の引数、`for`、`write: true` の別名）を、区間の段と正規化が読む（`bounds::module` が関数ごとの表を返す）。端の形は `effects::end`。検証器の V-24・V-28 は本体の書き込みを `verify/scope.rs::unwritten` で見る（`fixed` の方が広く「書かれる」と数えるので、食い違いは余分な一時になる側） | W8-03 U7b2 |
 | 場所として読む位置（C が左辺値で読む子: 射影の基、`Switch` の対象、集成体の借用の引数） | Core の `walk::read_as_place`（位置）と `walk::chain`（形）を、正規化（`order/node.rs`）・検証器の V-31・C の後端の `lvalue` が読む | W8-03 |

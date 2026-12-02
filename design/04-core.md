@@ -7,7 +7,7 @@ pub struct FnDef {
     params: Vec<Param>,                   // Param { local, mode: Borrow|Inout|Move, ty }
     ret: Ty, sret: bool,                  // 集成体を返すなら sret = true（§12.7）
     rt: bool, locals: Vec<Local>, body: Block,
-    decl: Option<DefId>,                  // 元の宣言。`__eq`・`__ord` と flow の生成する関数は None（S-911）
+    decl: Option<DefId>,                  // 元の宣言。`__eq`・`__ord`・`__drop` と flow の生成する関数は None（S-911）
     hoisted: Vec<LocalId>,                // 記憶域を関数の高さに置く局所変数（R-481。下の注）
 }
 pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
@@ -17,7 +17,8 @@ pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
                 Break(u32), Continue(u32),  // 的のループまでにまたぐループの本体の数（降下は 0、正規化が条件の `while true` の分を足す。dump は `break 1`）
                 Return(Option<Expr>),
                 Exits(Vec<Block>),  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match。dump は `exits { … } or { … }`）
-                Leave }            // 囲む最も内の Exits を抜ける（dump は `leave`）
+                Leave,             // 囲む最も内の Exits を抜ける（dump は `leave`）
+                Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は経路が生かした所だけ。via は Parts の型の生成した `__drop`（V-12）
 pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unary(UnOp, Ty, Box<Expr>), Binary(BinOp, NumTy, Overflow, Box<Expr>, Box<Expr>),  // Overflow: Checked|Wrap|Sat
                 Cmp(CmpOp, Ty, ..), Cast(Ty, Ty, ..), Call(FnId, Vec<Arg>), Prim(PrimId, Vec<Expr>),
@@ -25,6 +26,7 @@ pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Struct(Ty, Vec<(u32, Expr)>), Array(Vec<Expr>),  // Struct: （欄の番号, 式）を書いた順に（§3.5）
                 Repeat(Box<Expr>, u32), Tuple(Vec<Expr>),
                 IfExpr(..), Switch(Box<Expr>, Vec<(Tag, Block)>),  // enum のタグで分岐。束縛は Field で取り出す
+                Move(Place), Dup(Place),  // 場所の値。Move は Copy でない型で、場所はその後に消える。Dup は Copy でない Dup の型（V-12）
                 Panic(MsgId) }
 pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr, Bounds),
                  Payload(Box<Place>, u32, u32) }  // 列挙子（tag）のペイロードの欄。読むだけ。違う tag どうしは重なる（`paths::disjoint`）
@@ -58,7 +60,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-09 | 書き込みを持つ式（`effects::Own::Writes`）と文の形（`Block`・`IfExpr`・`Switch`）は、文の位置（`walk::stand` が `Root` の子: `Let`・`Assign`・`Expr`・`Return` の式とブロックの値）にだけある（正規形の R1）。`panic` の表示する値も木の位置である。だから正規形のループの条件に `Break`・`Continue` は無い（条件の中の抜けは、正規化が条件を `while true` の本体に出して `Break(n)` で書く）。定数の初期化式は見ない | R-81、W8-03、R-554 |
 | V-10 | 数えの単位（木）ごとに、効果の節点（`effects::own` が `Pure` でない節点と、検査付きの添字の段）は一つまで（正規形の R2）。木を始めるのは文とブロックの値と、`walk::stand` が `Own` の子（`if` 式の条件、`switch` の対象、宛先のリテラルの集成体を返す呼び出しの要素）で、文の条件・`Logic` の右辺・`for` の両端（正規形では V-24 で原子）は文の木にある。宛先のリテラルの他の要素はリテラルの木にあり、集成体を返す呼び出しの要素の前にその木の効果の節点があってはならない（C は呼び出しを初期化子の前に出し、初期化子の中の順は決めない）。文の形は、中に効果の節点・検査の段・ループと抜け・形の中で宣言しない場所への書き込みがあれば 1 と数える。代入は値と場所を一つの木で数え、値は要素の木をまたいで 1 まで。`panic` の表示する値と定数の初期化式は見ない | R-81、W8-03 |
 | V-11 | 所有する値は、全ての経路でちょうど一度、移動か破棄される。移動・破棄の後は使わない | R-81 |
-| V-12 | 破棄の種類は、型の破棄の種類と一致する | R-81 |
+| V-12 | `Drop(p, …)` の `p` の型の破棄の種類（型の事実の表の `drop`）が `None` でなく、`Parts` の型には生成した `__drop` の関数（`via`。宣言を持たず、引数一つ `move` でその型、値は `()`）を持ち、他の種類には持たない。`Move(p)` の型は Copy でなく、`Dup(p)` の型は Copy でない Dup（`RefCount` の型）である | R-81、W8-04 |
 | V-13 | 集成体を作る式は宛先を持ち、宛先は構築に使う値と重ならない（判定は §5.2 と同じ関数）。W8-03 からは代入の値の根のリテラルが代入先を読まないことを見る（宛先の全体は W8-05） | R-81、S-76、W8-03 |
 | V-14 | `sret` の印は返り値の型と一致し、`sret` の関数は返り値の置き場所のローカルを持ち、NRVO の記録はそれと一致する | R-81、R-80 |
 | V-15 | ターゲットの pass の後: 記録した配置の性質（オフセットはアラインメントの倍数、フィールドは重ならない、大きさは最後のフィールドの終わり以上でアラインメントの倍数、bulk 領域には `@mem(bulk)` のフィールドだけ） | R-80、R-82 |
