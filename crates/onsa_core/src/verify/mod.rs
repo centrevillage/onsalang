@@ -130,7 +130,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             lets: Vec::new(),
             ends: Vec::new(),
             named: Vec::new(),
-            in_loop: false,
+            loops: Vec::new(),
             end: false,
             process: false,
             known: false,
@@ -163,7 +163,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             lets: vec![false; f.locals.len()],
             ends: vec![0; f.locals.len()],
             named: vec![false; f.locals.len()],
-            in_loop: false,
+            loops: Vec::new(),
             end: false,
             process,
             known: false,
@@ -224,8 +224,9 @@ struct V<'a> {
     ends: Vec<u32>,
     /// The aliases an `Alias` defines, each by one (V-21).
     named: Vec<bool>,
-    /// Under the body of a loop (V-07).
-    in_loop: bool,
+    /// The loops around the node, the innermost last: whether its body is
+    /// walked (V-07, [`V::target`]).
+    loops: Vec<bool>,
     /// The statement walked (in [`V::block`], the block) is at the end of an
     /// arm of an `Exits`: its last statement, or one of a block of an `If`
     /// that is, of a block of no value (V-07).

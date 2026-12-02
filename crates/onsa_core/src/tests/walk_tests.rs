@@ -125,7 +125,7 @@ fn the_children_of_each_statement() {
     let for_ = StmtKind::for_excluded(LocalId(0), n(1), n(2), blk(3));
     assert_eq!(of_stmt(for_), ["1 Always Read", "2 Always Read", "{3} Opens Loop"]);
     assert_eq!(of_stmt(StmtKind::Return(Some(n(1)))), ["1 Always Dest"]);
-    for kind in [StmtKind::Return(None), StmtKind::Break, StmtKind::Continue] {
+    for kind in [StmtKind::Return(None), StmtKind::Break(0), StmtKind::Continue(0)] {
         assert!(of_stmt(kind).is_empty());
     }
 }
@@ -216,10 +216,10 @@ fn a_block_gives_its_statements_then_its_value_of_the_role_given() {
         same(out, out_mut)
     };
     for role in [Role::Read, Role::Base, Role::Consume, Role::Dest, Role::Inout] {
-        let b = Block { stmts: vec![st(StmtKind::Break), st(StmtKind::Continue)], value: Some(bx(n(1))) };
-        assert_eq!(list(&b, role), ["Break".to_string(), "Continue".into(), format!("1 {role:?}")]);
+        let b = Block { stmts: vec![st(StmtKind::Break(0)), st(StmtKind::Continue(0))], value: Some(bx(n(1))) };
+        assert_eq!(list(&b, role), ["Break(0)".to_string(), "Continue(0)".into(), format!("1 {role:?}")]);
     }
-    assert_eq!(list(&Block { stmts: vec![st(StmtKind::Break)], value: None }, Role::Dest), ["Break"]);
+    assert_eq!(list(&Block { stmts: vec![st(StmtKind::Break(0))], value: None }, Role::Dest), ["Break(0)"]);
 }
 
 #[test]

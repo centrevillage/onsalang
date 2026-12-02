@@ -167,7 +167,7 @@ impl Cx<'_> {
             }
             StmtKind::Exits(arms) => arms.iter().for_each(|b| self.block(b, false)),
             // An alias is no copy: its place is used where the alias is.
-            StmtKind::Alias(..) | StmtKind::Break | StmtKind::Continue | StmtKind::Leave => {}
+            StmtKind::Alias(..) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Leave => {}
             StmtKind::Return(Some(e)) => self.stored(e, None),
             StmtKind::Return(None) => {}
         }

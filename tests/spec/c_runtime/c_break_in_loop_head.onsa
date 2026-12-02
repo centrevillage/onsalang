@@ -78,6 +78,17 @@
 // steps = [
 //   { call = "fn", args = { c = true }, status = 0, result = 7 },
 // ]
+//
+// [[test.host]]
+// name = "in_an_arm_of_a_match"
+// target = "host"
+// fn = "c_break_in_loop_head.in_an_arm_of_a_match"
+// steps = [
+//   { call = "fn", args = { brk = true, a = 2, k = 5 }, status = 0, result = 123 },
+//   { call = "fn", args = { brk = false, a = 2, k = 5 }, status = 0, result = 133 },
+//   { call = "fn", args = { brk = true, a = 9, k = 5 }, status = 0, result = 43 },
+//   { call = "fn", args = { brk = true, a = 2, k = 0 }, status = 0, result = 4040 },
+// ]
 
 // A `break` or a `continue` in the condition of a `while` or in the source of a `for` is of the loop around that
 // loop (spec §7), in C too: the C of a condition that needs statements stands in a C loop of that `while`, which a
@@ -203,6 +214,35 @@ pub fn a_loop_in_a_condition(c: Bool) -> I32 {
   n
 }
 
+// A `break` or a `continue` in a condition in an arm of a general `match` (an `Exits` of Core) is of the loop around
+// the `match` too.
+@export
+pub fn in_an_arm_of_a_match(brk: Bool, a: I32, k: I32) -> I32 {
+  var t: I32 = 0
+  for i in 0 ..< 4 {
+    match k {
+      0 if a > 1 => {
+        t = t + 1000
+      },
+      _ => {
+        while (if i == a {
+          t = t + 100
+          if brk {
+            break
+          }
+          continue
+        } else {
+          t < 3
+        }) {
+          t = t + 1
+        }
+      },
+    }
+    t = t + 10
+  }
+  t
+}
+
 test "the same in the interpreter" {
   assert in_a_condition(true) == 1
   assert in_a_source(true) == 1
@@ -211,4 +251,6 @@ test "the same in the interpreter" {
   assert in_a_condition_in_a_condition(true) == 1
   assert a_loop_in_a_condition(true) == 101
   assert leaves_a_while_true(true) == 7
+  assert in_an_arm_of_a_match(true, 2, 5) == 123
+  assert in_an_arm_of_a_match(false, 2, 5) == 133
 }

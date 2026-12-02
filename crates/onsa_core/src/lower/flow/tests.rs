@@ -679,7 +679,7 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
     let mut out = Vec::new();
     let failed: R<()> = Replicas::scoped(&mut lw, &mut g.cx, (par, &s, span), &mut out, |_, cx, _, _, body| {
         assert_eq!(cx.flow.as_ref().expect("flow context").now.scopes.len(), 2, "the scope of the element");
-        body.push(stmt(span, StmtKind::Break));
+        body.push(stmt(span, StmtKind::Break(0)));
         Err(internal(span, "the body"))
     });
     assert!(failed.is_err() && out.is_empty() && depth(&mut g) == 1, "{out:?}");
@@ -687,7 +687,7 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
     assert!(empty.is_ok(), "an empty body");
     assert!(out.is_empty() && depth(&mut g) == 1, "{out:?}");
     let some = Replicas::scoped(&mut lw, &mut g.cx, (par, &s, span), &mut out, |_, _, _, _, body| {
-        body.push(stmt(span, StmtKind::Break));
+        body.push(stmt(span, StmtKind::Break(0)));
         Ok(())
     });
     assert!(some.is_ok(), "a body");

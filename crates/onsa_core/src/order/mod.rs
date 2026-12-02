@@ -31,7 +31,6 @@ use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, 
 use crate::paths::Path;
 use crate::walk::{Of, Role, stmt_children, stmt_children_mut};
 use crate::writes::{Known, Seen};
-use cond::Flags;
 pub(crate) use node::{Head, Mark, Rest};
 use onsa_diag::Span;
 pub(crate) use take::{Left, Pending, Slot};
@@ -86,9 +85,9 @@ pub(crate) struct Walk<'a> {
     /// A statement left (`return`, `break`, `continue`): what follows is
     /// not reached up to the end of the block that opens.
     dead: bool,
-    /// In the head of a `while`, out of the bodies of the loops in it: the
-    /// flags made of the jumps there (`cond.rs`).
-    flags: Option<Flags>,
+    /// By the body of a loop around the node walked, the body of the
+    /// function first: the heads of `while`s open in it (`cond.rs`).
+    heads: Vec<u32>,
     /// The values a panic shows around the node walked (`Eval::Observed`):
     /// under one, no child is taken out nor taken before another (N6 and
     /// R1 too). It is of a form V-23 lets be evaluated again, evaluated
@@ -157,7 +156,7 @@ impl<'a> Walk<'a> {
             undo,
             out,
             dead: false,
-            flags: None,
+            heads: vec![0],
             observed: 0,
         }
     }
@@ -201,14 +200,14 @@ impl<'a> Walk<'a> {
     /// Statement `s`, after the statements it puts out. Of an assignment,
     /// the node of its value and its place (memo 2.4), (DST), and what it
     /// writes, of its place before its prefixes are named. A block of `()`
-    /// evaluated for its effects leaves nothing. A jump is
-    /// [`Walk::jump`], a `while` whose head put statements out a `while
-    /// true` (`cond::looped`) between the `let`s and the tries of its flags.
+    /// evaluated for its effects leaves nothing. A jump leaves past the
+    /// heads it is in ([`Walk::jump`]), a `while` whose head put statements
+    /// out is a `while true` (`cond::looped`).
     fn stmt(&mut self, mut s: Stmt) -> R<()> {
-        if let StmtKind::Break | StmtKind::Continue = s.kind {
+        if let StmtKind::Break(n) | StmtKind::Continue(n) = &mut s.kind {
+            *n = self.jump(*n);
             let m = self.mark();
-            let jump = self.jump(matches!(s.kind, StmtKind::Break), s.span);
-            jump.into_iter().for_each(|j| self.put(j, &Rest::default(), m));
+            self.put(s, &Rest::default(), m);
             return Ok(());
         }
         let (m, block) = (self.mark(), matches!(&s.kind, StmtKind::Expr(e) if matches!(e.kind, ExprKind::Block(_))));
@@ -228,12 +227,9 @@ impl<'a> Walk<'a> {
         // (DST): of a literal assigned, as it is walked, a part left reads its place (V-13).
         let to = to.map(Some);
         let whole = literal && !self.dead && self.meets(pending.parts(), to.iter());
-        let flags = match (opened, &mut s.kind) {
-            (Some(cond::Opened::Head(arm, flags)), StmtKind::While(c, b)) => {
-                cond::looped(c, b, arm);
-                Some(flags)
-            }
-            (None, _) => None,
+        match (opened, &mut s.kind) {
+            (Some(cond::Opened::Head(arm)), StmtKind::While(c, b)) => cond::looped(c, b, arm),
+            (None, _) => {}
             // Never reached (`cond::Opened`): of a statement, only a `while` has a condition.
             _ => return internal(s.span, "a condition opened at a statement of none"),
         };
@@ -258,10 +254,7 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-        let (lets, tries) = flags.map_or_else(Default::default, |f| self.flagged(f, s.span));
-        lets.into_iter().for_each(|l| self.put(l, &Rest::default(), m));
         self.put(s, &rest, m);
-        tries.into_iter().for_each(|t| self.put(t, &Rest::default(), m));
         if let Some(Some(to)) = to {
             let to = self.known(to);
             self.seen.write(to);

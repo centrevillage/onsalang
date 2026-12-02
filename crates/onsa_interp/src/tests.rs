@@ -1352,3 +1352,69 @@ fn the_zero_of_an_enum_and_a_span_and_the_show_of_a_tuple() {
     let b = Value::Enum { tag: 0, fields: vec![Value::Enum { tag: 0, fields: Vec::new() }, Value::U32(3)] };
     assert_eq!(show_as(&m, f, &b), "B(X, 3)");
 }
+
+/// `var t = 0; for i in 0..<3 { t += 1; while <head> { if i == 1 { <jump> }; t += 10; break }; t += 100 }; t`,
+/// the head `true` or, of `in_head`, a block that runs the `if` first; of
+/// `outer`, the `for` in `for o in 0..<2 { <it>; t += 1000 }`.
+fn jumps(jump: StmtKind, in_head: bool, outer: bool) -> u32 {
+    let st = |kind| Stmt { span: sp(), kind };
+    let t = Place::Local(LocalId(0));
+    let add = |n| st(StmtKind::Assign(t.clone(), bin(BinOp::Add, Overflow::Wrap, u32_local(0), int(IntKind::U32, n))));
+    let one = Expr::new(
+        Types::BOOL,
+        sp(),
+        ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(u32_local(1)), rhs: Box::new(int(IntKind::U32, 1)) },
+    );
+    let jumps = st(StmtKind::If(one, Block { stmts: vec![st(jump)], value: None }, Block::default()));
+    let yes = Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Bool(true)));
+    let (head, mut inner) = match in_head {
+        true => (Expr::new(Types::BOOL, sp(), ExprKind::Block(value_block(vec![jumps], yes))), vec![]),
+        false => (yes, vec![jumps]),
+    };
+    inner.extend([add(10), st(StmtKind::Break(0))]);
+    let body = vec![add(1), st(StmtKind::While(head, Block { stmts: inner, value: None })), add(100)];
+    let range = |l, hi, stmts| {
+        StmtKind::for_excluded(LocalId(l), int(IntKind::U32, 0), int(IntKind::U32, hi), Block { stmts, value: None })
+    };
+    let mut looped = range(1, 3, body);
+    if outer {
+        looped = range(2, 2, vec![st(looped), add(1000)]);
+    }
+    let stmts = vec![st(StmtKind::Let(LocalId(0), int(IntKind::U32, 0))), st(looped)];
+    let m = Module {
+        tys: tys(),
+        fns: vec![FnDef {
+            name: "f".into(),
+            params: Vec::new(),
+            ret: u32_(),
+            sret: false,
+            rt: false,
+            locals: vec![Local::value("t", u32_()), Local::value("i", u32_()), Local::value("o", u32_())],
+            body: Some(value_block(stmts, u32_local(0))),
+            span: sp(),
+            fp_relaxed: false,
+            test: None,
+            decl: None,
+            hoisted: Vec::new(),
+        }],
+        ..Default::default()
+    };
+    as_i128(Interp::new(&m).call(FnId(0), Vec::new()).expect("no failure")) as u32
+}
+
+/// A `break 1` or a `continue 1` in the body of the `while` leaves the `for`
+/// around it, or goes on with its next turn; a `break` in the condition of
+/// the `while` is of the `for` (§7), as the `break 1` of the normal form.
+#[test]
+fn a_jump_past_a_body_is_of_the_loop_around() {
+    on_stack(|| {
+        assert_eq!(jumps(StmtKind::Break(0), false, false), 323);
+        assert_eq!(jumps(StmtKind::Break(1), false, false), 112);
+        assert_eq!(jumps(StmtKind::Continue(1), false, false), 223);
+        assert_eq!(jumps(StmtKind::Break(0), true, false), 112);
+        assert_eq!(jumps(StmtKind::Continue(0), true, false), 223);
+        // Not past a body in the condition: a `break 1` there is of the `for o`.
+        assert_eq!(jumps(StmtKind::Break(1), true, true), 112);
+        assert_eq!(jumps(StmtKind::Continue(1), true, true), 224);
+    })
+}

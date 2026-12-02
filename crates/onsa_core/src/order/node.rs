@@ -198,7 +198,7 @@ impl Walk<'_> {
                         if let Some(o) = self.shut(open, &r, m, root) {
                             // The body of a head that leaves is not walked (`cond::looped`); no
                             // source makes one (E0503), so no case sees it (W8-03 C4d).
-                            let leaves = matches!(&o, Opened::Head(Arm { dead: true, .. }, _));
+                            let leaves = matches!(&o, Opened::Head(Arm { dead: true, .. }));
                             (opened, _) = (Some(o), arms.get_or_insert(m));
                             if leaves {
                                 break;
@@ -219,11 +219,12 @@ impl Walk<'_> {
                 ChildMut::Block(_, Scope::Inline, _) => return internal(head.at, "a block not flattened at a child"),
                 ChildMut::Block(b, _, eval) => {
                     arms.get_or_insert(self.mark());
-                    // A jump in the body of a loop is of that loop: no flag of a head (memo 3.4).
-                    let outer = (eval == Eval::Loop).then(|| self.flags.take());
+                    // The body of a loop, of the heads open in it (`Walk::jump`).
+                    let body = eval == Eval::Loop;
+                    self.heads.extend(body.then_some(0));
                     self.block(b, Role::Read, dest)?;
-                    if let Some(flags) = outer {
-                        self.flags = flags;
+                    if body {
+                        self.heads.pop();
                     }
                     continue;
                 }

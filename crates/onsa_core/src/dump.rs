@@ -286,6 +286,14 @@ impl<'a> Dumper<'a> {
         self.out.push('}');
     }
 
+    /// `break`, or `break 1` past one body of a loop (`StmtKind::Break`).
+    fn jump(&mut self, word: &str, n: u32) {
+        self.out.push_str(word);
+        if n > 0 {
+            self.out.push_str(&format!(" {n}"));
+        }
+    }
+
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
             // `let unowned t: T = …` of a value it does not own (`LocalKind::Unowned`).
@@ -345,8 +353,8 @@ impl<'a> Dumper<'a> {
                 }
             }
             StmtKind::Leave => self.out.push_str("leave"),
-            StmtKind::Break => self.out.push_str("break"),
-            StmtKind::Continue => self.out.push_str("continue"),
+            StmtKind::Break(n) => self.jump("break", *n),
+            StmtKind::Continue(n) => self.jump("continue", *n),
             StmtKind::Return(e) => {
                 self.out.push_str("return");
                 if let Some(e) = e {

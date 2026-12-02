@@ -220,7 +220,7 @@ fn each_rule_of_a_form_is_rejected_with_its_number() {
     let zeroed = ExprKind::Prim { prim: Prim::BufZeroed, args: vec![Arg { mode: Mode::Borrow, expr: one() }] };
     rejected(&rt(with_stmt(base(), Expr::new(Types::UNIT, sp(), zeroed))), Rule::V06, "non-rt primitive `buf.zeroed`");
     let mut m = base();
-    let stmts = vec![Stmt { span: sp(), kind: StmtKind::Break }];
+    let stmts = vec![Stmt { span: sp(), kind: StmtKind::Break(0) }];
     m.fns.push(f("g", vec![], Types::UNIT, vec![], stmts, unit()));
     rejected(&m, Rule::V07, "break / continue outside a loop");
     // A `Switch` of a tag twice, and of no arm.
@@ -641,7 +641,7 @@ fn a_borrowed_parameter_is_not_written() {
 fn a_break_is_in_the_body_of_a_loop() {
     let unit = || lit(Types::UNIT, Lit::Unit);
     let breaks = || {
-        let leave = block(vec![st(at(), StmtKind::Break)], unit());
+        let leave = block(vec![st(at(), StmtKind::Break(0))], unit());
         let cond = inline(vec![st(sp(), StmtKind::If(yes(), leave, block(vec![], unit())))], yes());
         st(sp(), StmtKind::While(cond, block(vec![], unit())))
     };
@@ -661,8 +661,38 @@ fn a_break_after_a_loop_is_outside_it() {
     let unit = || lit(Types::UNIT, Lit::Unit);
     let mut m = base();
     let looped = st(sp(), StmtKind::While(yes(), block(vec![], unit())));
-    m.fns.push(f("g", vec![], Types::UNIT, vec![], vec![looped, st(at(), StmtKind::Break)], unit()));
+    m.fns.push(f("g", vec![], Types::UNIT, vec![], vec![looped, st(at(), StmtKind::Break(0))], unit()));
     assert_eq!(rejected(&m, Rule::V07, "break / continue outside a loop").span, Some(at()));
+}
+
+/// V-07: a `break 1` or a `continue 1` is in the bodies of two loops; a
+/// condition is out of the body of its loop (§7), so one there counts the
+/// loops around.
+#[test]
+fn a_jump_past_a_body_is_in_two() {
+    let unit = || lit(Types::UNIT, Lit::Unit);
+    let looped = |body: Vec<Stmt>| st(sp(), StmtKind::While(yes(), block(body, unit())));
+    let in_cond = |jump: StmtKind| {
+        let leave = block(vec![st(at(), jump)], unit());
+        let cond = inline(vec![st(sp(), StmtKind::If(yes(), leave, block(vec![], unit())))], yes());
+        st(sp(), StmtKind::While(cond, block(vec![], unit())))
+    };
+    let run = |stmts: Vec<Stmt>| {
+        let mut m = base();
+        m.fns.push(f("g", vec![], Types::UNIT, vec![], stmts, unit()));
+        m.fill_all_facts();
+        m
+    };
+    for jump in [StmtKind::Break(1), StmtKind::Continue(1)] {
+        let one = || st(at(), jump.clone());
+        // In the body of one loop; in a condition in the body of one loop.
+        for stmts in [vec![looped(vec![one()])], vec![looped(vec![in_cond(jump.clone())])]] {
+            assert_eq!(rejected(&run(stmts), Rule::V07, "break / continue outside a loop").span, Some(at()));
+        }
+        // In the bodies of two loops; in a condition in the bodies of two.
+        verify(&run(vec![looped(vec![looped(vec![one()])])])).expect("past one body");
+        verify(&run(vec![looped(vec![looped(vec![in_cond(jump.clone())])])])).expect("past one body");
+    }
 }
 
 /// A local seen outside stays seen past an inner scope that `let`s it again.

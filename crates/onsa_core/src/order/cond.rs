@@ -7,14 +7,14 @@
 //! at a position of a tree it goes to a `let __t`, at a root it stays
 //! (`Walk::expr`). Where the head put statements out, the `while` is a
 //! `while true` that begins with them ([`looped`]), and a `break` or a
-//! `continue` in it, of the loop around, sets a flag and leaves the
-//! `while true` ([`Walk::jump`]), the flag tried after it ([`Walk::flagged`]).
-//! Nothing is foreseen: what a condition puts out is known once it is walked.
+//! `continue` in it, of the loop around, leaves past that `while true` too
+//! ([`Walk::jump`]: `break 1`). Nothing is foreseen: what a condition puts
+//! out is known once it is walked.
 
 use onsa_diag::Span;
 
 use super::{Mark, R, Rest, Walk, internal};
-use crate::ir::{Block, Expr, ExprKind, Lit, Local, LocalId, LogicOp, Place, Stmt, StmtKind, Types, UnOp};
+use crate::ir::{Block, Expr, ExprKind, Lit, LogicOp, Stmt, StmtKind, Types, UnOp};
 use crate::walk::Eval;
 
 /// The right operand of a `Logic` walked at the root of an arm (R4), or the
@@ -25,52 +25,52 @@ pub(crate) struct Arm {
     pub(super) dead: bool,
 }
 
-/// The flags of a head, made by a `break` or a `continue` in it (memo 3.4).
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Flags {
-    brk: Option<LocalId>,
-    cont: Option<LocalId>,
-}
-
 /// A condition walked apart from its node, which its head makes of it: the
 /// arm of a `Logic` an `IfExpr` ([`logic`]), the head of a `while` a
-/// `while true` ([`looped`]) with the flags it made. Of the children of
+/// `while true` ([`looped`]). Of the children of
 /// `walk.rs`, an expression of `Eval::Loop` is only the condition of a
 /// `While`, and one of `Eval::Conditional` only the right operand of a
 /// `Logic`: a head or an arm met at another node is never reached.
 pub(crate) enum Opened {
     Right(Arm),
-    Head(Arm, Flags),
+    Head(Arm),
 }
 
 /// Where the walk was when a condition was opened: the statements put out
-/// before it, the locals declared, and of a head, the flags around it.
+/// before it, the locals declared, and whether it is a head.
 pub(super) struct Open {
     out: Vec<Stmt>,
     undo: usize,
-    flags: Option<Option<Flags>>,
+    head: bool,
 }
 
 impl Walk<'_> {
     /// Before a child evaluated as `eval`: of the right operand of a `Logic`
     /// (`Conditional`) or the condition of a `while` (`Loop`), what was put
-    /// out set aside, and of a head, its flags. The arms of a form are
-    /// blocks, so of an expression these are the only ones (`walk.rs`).
+    /// out set aside, and of a head, it counted open ([`Walk::jump`]). The
+    /// arms of a form are blocks, so of an expression these are the only
+    /// ones (`walk.rs`).
     pub(super) fn open(&mut self, eval: Eval) -> Option<Open> {
-        let flags = match eval {
-            Eval::Conditional => None,
-            Eval::Loop => Some(self.flags.replace(Flags::default())),
+        let head = match eval {
+            Eval::Conditional => false,
+            Eval::Loop => true,
             Eval::Always | Eval::Observed => return None,
         };
-        Some(Open { out: std::mem::take(&mut self.out), undo: self.undo.len(), flags })
+        if let (true, Some(n)) = (head, self.heads.last_mut()) {
+            *n += 1;
+        }
+        Some(Open { out: std::mem::take(&mut self.out), undo: self.undo.len(), head })
     }
 
     /// The condition opened at `open` walked since `m` to `rest`, its root
     /// a form or a node that writes when `root`: of no statement put out
-    /// and no such root, as it was, in the tree (a flag puts a statement
-    /// out); else its arm, closed as a block (C3a1a から (3): no `undo`).
+    /// and no such root, as it was, in the tree; else its arm, closed as a
+    /// block (C3a1a から (3): no `undo`). A jump is a statement, in a form
+    /// (V-09): a head that has one is a `while true` ([`Walk::jump`]).
     pub(super) fn shut(&mut self, open: Open, rest: &Rest, m: Mark, root: bool) -> Option<Opened> {
-        let flags = open.flags.map(|outer| std::mem::replace(&mut self.flags, outer));
+        if let (true, Some(n)) = (open.head, self.heads.last_mut()) {
+            *n -= 1;
+        }
         if self.out.is_empty() && !root {
             self.out = open.out;
             return None;
@@ -78,39 +78,14 @@ impl Walk<'_> {
         self.done(rest, m);
         let stmts = std::mem::replace(&mut self.out, open.out);
         let arm = Arm { stmts, dead: self.close(open.undo) };
-        Some(match flags {
-            Some(f) => Opened::Head(arm, f.unwrap_or_default()),
-            None => Opened::Right(arm),
-        })
+        Some(if open.head { Opened::Head(arm) } else { Opened::Right(arm) })
     }
 
-    /// The statements of a `break` (when `brk`) or a `continue` at `at`: in
-    /// a head, of the loop around it, its flag set and a `break` that leaves
-    /// the `while true` of the head (the flag made at the first).
-    pub(super) fn jump(&mut self, brk: bool, at: Span) -> Vec<Stmt> {
-        let st = |kind| Stmt { span: at, kind };
-        let Some(mut flags) = self.flags else {
-            return vec![st(if brk { StmtKind::Break } else { StmtKind::Continue })];
-        };
-        let (slot, name) = if brk { (&mut flags.brk, "__break") } else { (&mut flags.cont, "__continue") };
-        let l = *slot.get_or_insert_with(|| self.local(Local::value(name, Types::BOOL)));
-        self.flags = Some(flags);
-        vec![st(StmtKind::Assign(Place::Local(l), bool_at(true, at))), st(StmtKind::Break)]
-    }
-
-    /// Of the flags made in a head of a `while` at `at`: their `let`s, to go
-    /// before the `while true`, and the statements that try them, after it,
-    /// each a jump where the walk is (of an outer head, its flag).
-    pub(super) fn flagged(&mut self, f: Flags, at: Span) -> (Vec<Stmt>, Vec<Stmt>) {
-        let (mut lets, mut tries) = (Vec::new(), Vec::new());
-        for (l, brk) in [(f.brk, true), (f.cont, false)] {
-            let Some(l) = l else { continue };
-            lets.push(Stmt { span: at, kind: StmtKind::Let(l, bool_at(false, at)) });
-            let jump = Block { stmts: self.jump(brk, at), value: None };
-            let flag = Expr::new(Types::BOOL, at, ExprKind::Local(l));
-            tries.push(Stmt { span: at, kind: StmtKind::If(flag, jump, Block::default()) });
-        }
-        (lets, tries)
+    /// The `n` of a jump past `n` bodies of loops (`StmtKind::Break`), past
+    /// the `while true` of each head open in those bodies and in the one it
+    /// leaves too, as a jump in a head is of the loop around it (§7).
+    pub(super) fn jump(&self, n: u32) -> u32 {
+        n + self.heads.iter().rev().take(n as usize + 1).sum::<u32>()
     }
 }
 
@@ -147,7 +122,7 @@ pub(super) fn looped(c: &mut Expr, b: &mut Block, arm: Arm) {
         b.value = None;
     } else {
         let not = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(cond)));
-        let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Break }], value: None };
+        let leave = Block { stmts: vec![Stmt { span, kind: StmtKind::Break(0) }], value: None };
         stmts.push(Stmt { span, kind: StmtKind::If(not, leave, Block::default()) });
         stmts.append(&mut b.stmts);
     }

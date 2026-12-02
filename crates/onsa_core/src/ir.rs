@@ -452,8 +452,13 @@ pub enum StmtKind {
         body: Block,
         inclusive: bool,
     },
-    Break,
-    Continue,
+    /// Leaves the loop whose body it is in, past `n` bodies of loops in it
+    /// (V-07): the lowering makes `n = 0`; the normalization counts the
+    /// `while true` of a head it is in (`order/cond.rs`). The condition of
+    /// a loop is out of its body (§7).
+    Break(u32),
+    /// The next turn of that loop, as of [`StmtKind::Break`].
+    Continue(u32),
     Return(Option<Expr>),
     /// The arms in order, until one leaves by a `Leave`: the arms after it
     /// are not run (the general `match`, R-554: each arm `if test { binds;
@@ -468,8 +473,8 @@ pub enum StmtKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
     Return,
-    Break,
-    Continue,
+    Break(u32),
+    Continue(u32),
     Leave,
 }
 
@@ -479,8 +484,8 @@ impl StmtKind {
     pub fn way(&self) -> Option<Way> {
         match self {
             StmtKind::Return(_) => Some(Way::Return),
-            StmtKind::Break => Some(Way::Break),
-            StmtKind::Continue => Some(Way::Continue),
+            StmtKind::Break(n) => Some(Way::Break(*n)),
+            StmtKind::Continue(n) => Some(Way::Continue(*n)),
             StmtKind::Leave => Some(Way::Leave),
             _ => None,
         }

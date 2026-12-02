@@ -85,12 +85,8 @@ impl<'a> V<'a> {
                 let vt = self.local_ty(*l)?;
                 self.same(lt, vt, "for variable")
             }
-            StmtKind::Break | StmtKind::Continue => {
-                if !self.in_loop {
-                    return Err(self.err(Rule::V07, "break / continue outside a loop"));
-                }
-                Ok(())
-            }
+            // V-07: of a loop around, found where it leaves (`V::target`).
+            StmtKind::Break(_) | StmtKind::Continue(_) => Ok(()),
             StmtKind::Exits(_) => Ok(()),
             // At the end of an arm of an `Exits` (`V::end`), so in no loop of it.
             StmtKind::Leave => match self.end {

@@ -451,7 +451,7 @@ fn rule(put: bool, shown: usize, made: impl FnOnce(&mut Walk<'_>) -> (Vec<Rest>,
         pending.push(Left::One(Slot::Expr(x)), (Role::Read, k >= shown), p, &w.seen);
     }
     let at = w.mark();
-    w.out.extend(put.then_some(Stmt { span: unit.span, kind: StmtKind::Break }));
+    w.out.extend(put.then_some(Stmt { span: unit.span, kind: StmtKind::Break(0) }));
     w.before(&mut pending, at, &r, true).into_iter().map(|(j, t, _)| (j, t)).collect()
 }
 
@@ -967,80 +967,73 @@ fn a_head_that_puts_statements_out_is_a_while_true() {
 
 #[test]
 fn a_jump_in_a_head_is_of_the_loop_around_it() {
-    // In a block flattened and the arm of an `if` there: a flag, set
-    // before the `while true` is left, tried after it.
+    // In a block flattened and the arm of an `if` there: past the
+    // `while true` of the head too.
     let core = in_loop(
         "    while ({\n      if c {\n        break\n      }\n      bump(inout k) < 3\n    }) {\n      if c {\n        break\n      }\n    }",
     );
-    let w = "    let __break: Bool = false\n    while true {\n      if c {\n        __break = true\n        break\n      }\n      let __t: U32 = t.bump(inout k)\n      if (!(__t < 3:U32)) {\n        break\n      }\n      if c {\n        break\n      }\n    }\n    if __break {\n      break\n    }\n  }";
-    // The `break` of the body is of the `while true`: no flag.
+    let w = "    while true {\n      if c {\n        break 1\n      }\n      let __t: U32 = t.bump(inout k)\n      if (!(__t < 3:U32)) {\n        break\n      }\n      if c {\n        break\n      }\n    }\n  }";
+    // The `break` of the body is of the `while true`.
     assert!(core.contains(w), "{core}");
     // In the arm of a `Logic` made an `if` (R4), a `continue`.
     let core = in_loop(
         "    while k < 3 && ({\n      if c {\n        continue\n      }\n      bump(inout k) > 0\n    }) {\n      k = k + 1\n    }",
     );
     let parts = [
-        "let __continue: Bool = false\n    while true {\n      let __t: Bool = if (k < 3:U32) {\n        if c {\n          __continue = true\n          break\n        }",
-        "if (!__t) {\n        break\n      }\n      k = (k + 1:U32)\n    }\n    if __continue {\n      continue\n    }\n  }",
+        "    while true {\n      let __t: Bool = if (k < 3:U32) {\n        if c {\n          continue 1\n        }",
+        "if (!__t) {\n        break\n      }\n      k = (k + 1:U32)\n    }\n  }",
     ];
     assert!(parts.iter().all(|p| core.contains(p)), "{core}");
     // A `continue` of the body goes back to the head of the `while true`.
     let core = in_loop("    while bump(inout k) < 3 {\n      if c {\n        continue\n      }\n    }");
     assert!(
         core.contains("        break\n      }\n      if c {\n        continue\n      }\n    }\n  }")
-            && !core.contains("__continue"),
+            && !core.contains("continue 1"),
         "{core}"
     );
 }
 
 #[test]
-fn a_jump_in_a_head_in_a_head_is_a_flag_of_the_outer_one() {
+fn a_jump_in_a_head_in_a_head_is_past_both() {
     let core = in_loop(
         "    while ({\n      while ({\n        if c {\n          break\n        }\n        false\n      }) {}\n      false\n    }) {}",
     );
-    // The inner flag tried in the outer head sets the outer flag.
-    let w = "    let __break: Bool = false\n    while true {\n      let __break: Bool = false\n      while true {\n        if c {\n          __break = true\n          break\n        }\n        if (!false) {\n          break\n        }\n      }\n      if __break {\n        __break = true\n        break\n      }\n      if (!false) {\n        break\n      }\n    }\n    if __break {\n      break\n    }\n  }";
+    let w = "    while true {\n      while true {\n        if c {\n          break 2\n        }\n        if (!false) {\n          break\n        }\n      }\n      if (!false) {\n        break\n      }\n    }\n  }";
     assert!(core.contains(w), "{core}");
-    // Two flags, distinct locals.
-    let src = format!(
-        "{HEAD}{}",
-        f(&format!(
-            "  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {{\n    n = n + 1\n{}\n  }}\n  k",
-            "    while ({\n      while ({\n        if c {\n          break\n        }\n        false\n      }) {}\n      false\n    }) {}"
-        ))
-    );
-    let m = core_opts(&src, LowerOptions::default());
-    let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    assert_eq!(g.locals.iter().filter(|l| l.name == "__break").count(), 2, "{:?}", g.locals);
 }
 
-/// Two `break`s and two `continue`s in one head: one flag each, made at
-/// the first and set again at the second.
+/// A head shut no longer counts: the jump of the head after it is past
+/// that head alone.
 #[test]
-fn the_jumps_of_one_head_share_its_flags() {
+fn a_head_after_a_head_counts_itself_alone() {
+    let head = "    while ({\n      if c {\n        break\n      }\n      bump(inout k) < 3\n    }) {}";
+    let core = in_loop(&format!("{head}\n{head}"));
+    assert_eq!((core.matches("break 1\n").count(), core.matches("break 2\n").count()), (2, 0), "{core}");
+}
+
+/// Two `break`s and two `continue`s in one head: each past it, no local made.
+#[test]
+fn the_jumps_of_one_head_are_each_past_it() {
     let head = "    while ({\n      if c {\n        break\n      }\n      if j > 0 {\n        break\n      }\n      if i > 0 {\n        continue\n      }\n      if j > 1 {\n        continue\n      }\n      bump(inout k) < 3\n    }) {}";
     let core = in_loop(head);
-    assert_eq!((core.matches("__break = true").count(), core.matches("__continue = true").count()), (2, 2), "{core}");
-    let lets = ["let __break: Bool = false", "let __continue: Bool = false"];
-    assert!(lets.iter().all(|l| core.matches(l).count() == 1), "{core}");
+    assert_eq!((core.matches("break 1\n").count(), core.matches("continue 1\n").count()), (2, 2), "{core}");
     let src = format!(
         "{HEAD}{}",
         f(&format!("  var k: U32 = 0\n  var n: U32 = 0\n  while n < 3 {{\n    n = n + 1\n{head}\n  }}\n  k"))
     );
     let m = core_opts(&src, LowerOptions::default());
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    let flags = g.locals.iter().filter(|l| l.name == "__break" || l.name == "__continue").count();
-    assert_eq!(flags, 2, "{:?}", g.locals);
+    assert!(g.locals.iter().all(|l| l.name != "__break" && l.name != "__continue"), "{:?}", g.locals);
 }
 
 #[test]
-fn a_jump_in_an_end_of_a_for_in_a_head_is_a_flag() {
+fn a_jump_in_an_end_of_a_for_in_a_head_is_past_the_head() {
     // §7: the ends of a range are out of its body; its body's `break` is its own.
     let core = in_loop(
         "    while ({\n      for _ in ({\n        if c {\n          break\n        }\n        0\n      }) ..< 2 {\n        if c {\n          break\n        }\n      }\n      false\n    }) {}",
     );
-    let w = "    while true {\n      if c {\n        __break = true\n        break\n      }\n      for _ in 0:I32..2:I32 {\n        if c {\n          break\n        }\n      }";
-    assert!(core.contains(w) && core.contains("    if __break {\n      break\n    }\n  }"), "{core}");
+    let w = "    while true {\n      if c {\n        break 1\n      }\n      for _ in 0:I32..2:I32 {\n        if c {\n          break\n        }\n      }";
+    assert!(core.contains(w), "{core}");
 }
 
 /// A head that always leaves, made by hand (sema rejects the source,
@@ -1055,10 +1048,7 @@ fn a_head_that_leaves_keeps_the_loop_and_drops_the_body() {
     );
     for (leave, w) in [
         ("return", "    while true {\n      t.bump(inout k)\n      return i\n    }\n  }"),
-        (
-            "break",
-            "    let __break: Bool = false\n    while true {\n      t.bump(inout k)\n      __break = true\n      break\n    }\n    if __break {\n      break\n    }\n  }",
-        ),
+        ("break", "    while true {\n      t.bump(inout k)\n      break 1\n    }\n  }"),
     ] {
         let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
         m.writes = crate::writes::module(&m);
@@ -1072,7 +1062,7 @@ fn a_head_that_leaves_keeps_the_loop_and_drops_the_body() {
         let (ty, span) = (lhs.ty, lhs.span);
         let kind = match leave {
             "return" => StmtKind::Return(Some(Expr::new(Types::U32, span, ExprKind::Local(param)))),
-            _ => StmtKind::Break,
+            _ => StmtKind::Break(0),
         };
         let call = Stmt { span, kind: StmtKind::Expr((**lhs).clone()) };
         lhs.kind = ExprKind::Block(Block { stmts: vec![call, Stmt { span, kind }], value: None });

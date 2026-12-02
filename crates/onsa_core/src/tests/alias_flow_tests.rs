@@ -7,7 +7,9 @@
 //!
 //! The text: `u` a use of the alias `q` of `t.0`, `w` a write of `t.0`
 //! (not through `q`), `x` one of `t.1`; `b`, `c`, `r`, `p` a `break`, a
-//! `continue`, a `return`, a `panic`; `a` the `Alias` of `q` (else it is
+//! `continue`, a `return`, a `panic`; `b1`, `c1` a `break 1`, a `continue 1`
+//! (past the body of one loop, as the normal form of a jump in a condition
+//! of a loop); `a` the `Alias` of `q` (else it is
 //! the first statement); `if {…} {…}`; `wh {…}` a `while` of a condition
 //! that may leave, `wt {…}` a `while true`, `wc {…} {…}` a `while` whose
 //! condition runs the statements of its first block, `fo {…}` a `for`;
@@ -29,6 +31,8 @@ enum N {
     X,
     B,
     C,
+    B1,
+    C1,
     R,
     P,
     A,
@@ -64,6 +68,8 @@ fn list<'t>(t: &mut std::iter::Peekable<impl Iterator<Item = &'t str>>) -> Vec<N
             "x" => N::X,
             "b" => N::B,
             "c" => N::C,
+            "b1" => N::B1,
+            "c1" => N::C1,
             "r" => N::R,
             "p" => N::P,
             "a" => N::A,
@@ -147,8 +153,10 @@ impl Build {
             N::U => StmtKind::Expr(Expr::new(Types::U32, sp(), ExprKind::Local(Q))),
             N::W => StmtKind::Assign(field(0), n(1)),
             N::X => StmtKind::Assign(field(1), n(1)),
-            N::B => StmtKind::Break,
-            N::C => StmtKind::Continue,
+            N::B => StmtKind::Break(0),
+            N::C => StmtKind::Continue(0),
+            N::B1 => StmtKind::Break(1),
+            N::C1 => StmtKind::Continue(1),
             N::R => StmtKind::Return(None),
             N::P => {
                 let panic = ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: Vec::new() };
@@ -227,7 +235,7 @@ fn has_alias(ns: &[N]) -> bool {
         N::IfC(c, a, b) => has_alias(c) || has_alias(a) || has_alias(b),
         N::Wh(a) | N::Wt(a) | N::Fo(a) | N::Lg(a) => has_alias(a),
         N::Ex(arms) => arms.iter().any(|a| has_alias(a)),
-        N::U | N::W | N::X | N::B | N::C | N::R | N::P | N::Lv => false,
+        N::U | N::W | N::X | N::B | N::C | N::B1 | N::C1 | N::R | N::P | N::Lv => false,
     })
 }
 
@@ -292,6 +300,14 @@ fn v21_reads_the_paths_that_reach_a_use() {
         ("ex [ ? { w } ] u", false),
         ("wh { ex [ ? { u } _ { w } ] }", false),
         ("wh { ex [ ? { w c } _ { } ] u }", false),
+        // A jump past a body, as the normal form of one in a condition (class C).
+        ("wh { wt { if { w b1 } { } if { b } { } u } }", true),
+        ("wh { wt { if { x b1 } { } if { b } { } } u }", true),
+        ("fo { ex [ ? { wt { if { w b1 } { } if { b } { } } } _ { u } ] }", true),
+        ("wh { wt { if { w b1 } { } if { b } { } u } } u", false),
+        ("wh { wt { if { w c1 } { } if { b } { } } u }", false),
+        ("wh { u wt { if { w c1 } { } if { b } { } } }", false),
+        ("fo { ex [ ? { wt { if { w b1 } { } if { b } { } } } _ { u } ] } u", false),
     ];
     for &(text, want) in rows {
         assert_eq!(accepted(text, &parse(text)), want, "`{text}`");
@@ -307,13 +323,18 @@ fn or(a: St, b: St) -> St {
 
 const NONE: St = [false, false];
 
-/// The states of the paths that go on, that break, that continue and that leave.
+/// The states of the paths that go on, that break and that continue (by
+/// the bodies of loops they are past), and that leave.
 #[derive(Default)]
 struct Out {
     on: St,
-    brk: St,
-    cont: St,
+    brk: [St; 2],
+    cont: [St; 2],
     lv: St,
+}
+
+fn ors(a: [St; 2], b: [St; 2]) -> [St; 2] {
+    [or(a[0], b[0]), or(a[1], b[1])]
 }
 
 /// The paths of `ns` from the states `s`, each loop run up to twice each
@@ -324,7 +345,7 @@ fn run(ns: &[N], s: St, bad: &mut bool) -> Out {
     let mut o = Out { on: s, ..Out::default() };
     for x in ns {
         let r = step(x, o.on, bad);
-        (o.on, o.brk, o.cont, o.lv) = (r.on, or(o.brk, r.brk), or(o.cont, r.cont), or(o.lv, r.lv));
+        (o.on, o.brk, o.cont, o.lv) = (r.on, ors(o.brk, r.brk), ors(o.cont, r.cont), or(o.lv, r.lv));
     }
     o
 }
@@ -340,21 +361,23 @@ fn step(x: &N, s: St, bad: &mut bool) -> Out {
         N::W => on([false, any]),
         N::A => on([any, false]),
         N::X => on(s),
-        N::B => Out { brk: s, ..Out::default() },
-        N::C => Out { cont: s, ..Out::default() },
+        N::B => Out { brk: [s, NONE], ..Out::default() },
+        N::C => Out { cont: [s, NONE], ..Out::default() },
+        N::B1 => Out { brk: [NONE, s], ..Out::default() },
+        N::C1 => Out { cont: [NONE, s], ..Out::default() },
         N::R | N::P => on(NONE),
         N::Lv => Out { lv: s, ..Out::default() },
         N::If(a, b) => {
             let (a, b) = (run(a, s, bad), run(b, s, bad));
-            Out { on: or(a.on, b.on), brk: or(a.brk, b.brk), cont: or(a.cont, b.cont), lv: or(a.lv, b.lv) }
+            Out { on: or(a.on, b.on), brk: ors(a.brk, b.brk), cont: ors(a.cont, b.cont), lv: or(a.lv, b.lv) }
         }
         N::IfC(c, a, b) => {
             let rc = run(c, s, bad);
             let (a, b) = (run(a, rc.on, bad), run(b, rc.on, bad));
             Out {
                 on: or(a.on, b.on),
-                brk: or(rc.brk, or(a.brk, b.brk)),
-                cont: or(rc.cont, or(a.cont, b.cont)),
+                brk: ors(rc.brk, ors(a.brk, b.brk)),
+                cont: ors(rc.cont, ors(a.cont, b.cont)),
                 lv: or(rc.lv, or(a.lv, b.lv)),
             }
         }
@@ -366,7 +389,7 @@ fn step(x: &N, s: St, bad: &mut bool) -> Out {
             let (mut o, mut rest) = (Out::default(), s);
             for a in arms {
                 let r = run(a, rest, bad);
-                (o.brk, o.cont, o.lv, rest) = (or(o.brk, r.brk), or(o.cont, r.cont), or(o.lv, r.lv), r.on);
+                (o.brk, o.cont, o.lv, rest) = (ors(o.brk, r.brk), ors(o.cont, r.cont), or(o.lv, r.lv), r.on);
             }
             Out { on: or(o.lv, rest), brk: o.brk, cont: o.cont, lv: NONE }
         }
@@ -381,7 +404,7 @@ fn looped(x: &N, c: &[N], b: &[N], s: St, bad: &mut bool) -> Out {
     let mut head = s;
     for turn in 0..3 {
         let r = run(c, head, bad);
-        (o.brk, o.cont) = (or(o.brk, r.brk), or(o.cont, r.cont));
+        (o.brk, o.cont) = (ors(o.brk, r.brk), ors(o.cont, r.cont));
         if !matches!(x, N::Wt(_)) {
             o.on = or(o.on, r.on);
         }
@@ -389,8 +412,10 @@ fn looped(x: &N, c: &[N], b: &[N], s: St, bad: &mut bool) -> Out {
             break;
         }
         let r = run(b, r.on, bad);
-        o.on = or(o.on, r.brk);
-        head = or(r.on, r.cont);
+        o.on = or(o.on, r.brk[0]);
+        // Past this body: of the loop around.
+        (o.brk[0], o.cont[0]) = (or(o.brk[0], r.brk[1]), or(o.cont[0], r.cont[1]));
+        head = or(r.on, r.cont[0]);
     }
     o
 }
@@ -405,28 +430,34 @@ impl Gen {
     }
 
     /// Up to 3 statements, of depth up to `depth`; a `break` or a
-    /// `continue` when `looped`, `Exits` and `Logic` in no condition.
+    /// `continue` when `looped`, `Exits` and `Logic` in no condition; in a
+    /// loop, a `while true` of the normal form of a head that jumps.
     fn stmts(&mut self, depth: u32, looped: bool) -> Vec<N> {
         (0..self.below(4)).map(|_| self.stmt(depth, looped)).collect()
     }
 
     fn stmt(&mut self, depth: u32, looped: bool) -> N {
         let leaves = [N::U, N::U, N::U, N::W, N::W, N::X, N::R, N::P, N::B, N::C];
-        let k = self.below(if depth == 0 { 10 } else { 22 });
+        let k = self.below(if depth == 0 { 10 } else { 25 });
         match k {
             0..10 => match &leaves[k as usize] {
                 N::B | N::C if !looped => N::U,
                 x => x.clone(),
             },
             10 => N::If(self.stmts(depth - 1, looped), self.stmts(depth - 1, looped)),
-            11 => N::IfC(self.cond(looped), self.stmts(depth - 1, looped), self.stmts(depth - 1, looped)),
+            11 => N::IfC(self.cond(looped, 0), self.stmts(depth - 1, looped), self.stmts(depth - 1, looped)),
             12 | 13 => N::Wh(self.stmts(depth - 1, true)),
             14 => N::Wt(self.stmts(depth - 1, true)),
             15 => N::Fo(self.stmts(depth - 1, true)),
-            16 => N::Wc(self.cond(looped), self.stmts(depth - 1, true)),
+            16 => N::Wc(self.cond(looped, 0), self.stmts(depth - 1, true)),
             17..21 => {
                 let arms = (0..1 + self.below(3)).map(|_| self.arm(depth - 1, looped));
                 N::Ex(arms.collect())
+            }
+            // `while true { head; if !c { break }; body }`, its jumps past it (`order/cond.rs`).
+            21..24 if looped => {
+                let head = [self.cond(true, 1), vec![N::If(vec![N::B], Vec::new())]];
+                N::Wt([head.concat(), self.stmts(depth - 1, true)].concat())
             }
             _ => N::Lg((0..self.below(3)).map(|_| [N::U, N::W, N::X, N::P][self.below(4) as usize].clone()).collect()),
         }
@@ -437,7 +468,7 @@ impl Gen {
     fn arm(&mut self, depth: u32, looped: bool) -> Vec<N> {
         let body = self.stmts(depth, looped);
         let with = |mut b: Vec<N>| {
-            if !matches!(b.last(), Some(N::R | N::P | N::B | N::C)) {
+            if !matches!(b.last(), Some(N::R | N::P | N::B | N::C | N::B1 | N::C1)) {
                 b.push(N::Lv);
             }
             b
@@ -446,19 +477,20 @@ impl Gen {
             0 => with(body),
             1 => vec![N::If(with(body), Vec::new())],
             2 => {
-                let (pre, g) = (self.stmts(0, looped), self.cond(looped));
+                let (pre, g) = (self.stmts(0, looped), self.cond(looped, 0));
                 vec![N::If([pre, vec![N::IfC(g, with(body), Vec::new())]].concat(), Vec::new())]
             }
-            _ => vec![N::IfC(self.cond(looped), with(body), Vec::new())],
+            _ => vec![N::IfC(self.cond(looped, 0), with(body), Vec::new())],
         }
     }
 
-    /// The statements of a condition: of the loop around, its `break`s and `continue`s.
-    fn cond(&mut self, looped: bool) -> Vec<N> {
+    /// The statements of a condition: of the loop around, its `break`s and
+    /// `continue`s, past `past` bodies of loops.
+    fn cond(&mut self, looped: bool, past: usize) -> Vec<N> {
         (0..self.below(3))
             .map(|_| match self.below(5) {
-                0 if looped => N::If(vec![N::B], Vec::new()),
-                1 if looped => N::If(vec![N::C], Vec::new()),
+                0 if looped => N::If(vec![[N::B, N::B1][past].clone()], Vec::new()),
+                1 if looped => N::If(vec![[N::C, N::C1][past].clone()], Vec::new()),
                 2 => N::W,
                 3 => N::X,
                 _ => N::U,
@@ -472,16 +504,21 @@ impl Gen {
 #[test]
 fn v21_is_the_reference_of_the_paths() {
     let mut g = Gen(0x5eed_0554);
-    let (mut rejected, mut total) = (0, 0);
+    let (mut rejected, mut total, mut past) = (0, 0, [0, 0]);
     while total < 1000 {
         let ns: Vec<N> = (0..1 + g.below(4)).map(|_| g.stmt(3, false)).collect();
         let mut bad = false;
         run(&ns, [true, false], &mut bad);
-        assert_eq!(accepted(&format!("{ns:?}"), &ns), !bad, "{ns:?}");
+        let text = format!("{ns:?}");
+        assert_eq!(accepted(&text, &ns), !bad, "{ns:?}");
         (rejected, total) = (rejected + u32::from(bad), total + 1);
+        if text.contains("B1") || text.contains("C1") {
+            past[usize::from(bad)] += 1;
+        }
     }
-    // Both answers are met.
+    // Both answers are met, of bodies with a jump past a body too.
     assert!((100..900).contains(&rejected), "{rejected} of {total} rejected");
+    assert!(past.iter().all(|&n| n >= 20), "of a jump past a body, {past:?} accepted and rejected");
 }
 
 /// Whether V-07 rejects the body; another rule broken is the text's error.

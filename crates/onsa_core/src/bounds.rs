@@ -305,8 +305,8 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
                 StmtKind::Expr(_)
                 | StmtKind::If(..)
                 | StmtKind::While(..)
-                | StmtKind::Break
-                | StmtKind::Continue
+                | StmtKind::Break(_)
+                | StmtKind::Continue(_)
                 | StmtKind::Return(_)
                 | StmtKind::Exits(_)
                 | StmtKind::Leave => {}

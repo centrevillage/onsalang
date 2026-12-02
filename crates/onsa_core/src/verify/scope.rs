@@ -2,12 +2,13 @@
 //! children of a node in evaluation order, then the node where it is
 //! ([`V::stmt_here`], [`V::expr_here`]; an error in a part is found before
 //! one of its parent). The context a node is checked in, the locals seen
-//! (V-04), a loop and the end of an arm of an `Exits` (V-07), the sample
+//! (V-04), the end of an arm of an `Exits` (V-07), the sample
 //! loop of a `process` and what is known of the locals (V-25, V-28),
 //! changes in [`V::stmt`], [`V::block`] and [`V::child`] only. What the walk
-//! meets of the flow of control is said in one place ([`Event`]), to the
-//! rules that keep a state of it (V-21, `aliased.rs`), with the place of a
-//! use of an alias at the outermost `Field` or `Index`.
+//! meets of the flow of control is said in one place ([`Event`]), with the
+//! loop a jump leaves (V-07, [`V::target`]), to the rules that keep a state
+//! of it (V-21, `aliased.rs`), with the place of a use of an alias at the
+//! outermost `Field` or `Index`.
 
 use super::{R, Rule, V};
 use crate::bounds::Var;
@@ -49,19 +50,35 @@ pub(super) enum Event {
     Jump(Jump),
 }
 
-/// A jump: no path goes on past it, but to what it leaves or goes on with.
+/// A jump: no path goes on past it, but to what it leaves or goes on with:
+/// of a loop, its number among the loops around, the outermost 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Jump {
-    Break,
-    Continue,
+    Break(usize),
+    Continue(usize),
     Leave,
 }
 
 impl<'a> V<'a> {
     /// What the walk meets of the flow of control, to the rules that keep a
-    /// state of it.
+    /// state of it, past the loops around kept ([`V::target`]).
     fn event(&mut self, e: Event) -> R<()> {
+        match e {
+            Event::Loop { .. } => self.loops.push(false),
+            Event::Body => self.loops.last_mut().into_iter().for_each(|b| *b = true),
+            Event::Looped => _ = self.loops.pop(),
+            _ => {}
+        }
         self.alias_event(e)
+    }
+
+    /// V-07: the loop a `break` or a `continue` past `n` bodies of loops
+    /// leaves, by its number: of the loops around whose body is walked, the
+    /// `n + 1`-th from the innermost. The condition of a loop is out of its
+    /// body, and of the loop around (§7).
+    fn target(&self, n: u32) -> R<usize> {
+        let mut bodies = self.loops.iter().enumerate().rev().filter(|&(_, &body)| body);
+        bodies.nth(n as usize).map(|(t, _)| t).ok_or_else(|| self.err(Rule::V07, "break / continue outside a loop"))
     }
 
     /// The parts of `b`, in order: its statements, then its value, which
@@ -98,12 +115,13 @@ impl<'a> V<'a> {
         let (var, begun) = (self.env.variable(&s.kind), self.stmt_begin(s));
         self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var)?;
         self.stmt_here(s)?;
-        let way = s.kind.way().map(|w| match w {
-            Way::Return => Event::Stop,
-            Way::Break => Event::Jump(Jump::Break),
-            Way::Continue => Event::Jump(Jump::Continue),
-            Way::Leave => Event::Jump(Jump::Leave),
-        });
+        let way = match s.kind.way() {
+            None => None,
+            Some(Way::Return) => Some(Event::Stop),
+            Some(Way::Break(n)) => Some(Event::Jump(Jump::Break(self.target(n)?))),
+            Some(Way::Continue(n)) => Some(Event::Jump(Jump::Continue(self.target(n)?))),
+            Some(Way::Leave) => Some(Event::Jump(Jump::Leave)),
+        };
         way.map_or(Ok(()), |e| self.event(e))?;
         self.stmt_end(s, begun)?;
         if let StmtKind::Alias(l, p) = &s.kind {
@@ -229,7 +247,7 @@ impl<'a> V<'a> {
     /// variable of a `ForRange`, is defined in its body, with its interval,
     /// the sample loop of a `process` (V-25).
     fn child(&mut self, of: Of<'a>, dest: bool, c: Child<'a>, var: Option<Var>) -> R<()> {
-        let (mark, outer, stood) = (self.undo.len(), (self.in_loop, self.known, self.end), self.stand(of, dest, &c)?);
+        let (mark, outer, stood) = (self.undo.len(), (self.known, self.end), self.stand(of, dest, &c)?);
         let closes = match c {
             Child::Expr(x, eval, role) => {
                 self.expr(x)?;
@@ -239,7 +257,6 @@ impl<'a> V<'a> {
                 eval != Eval::Always
             }
             Child::Block(b, scope, eval) => {
-                self.in_loop |= eval == Eval::Loop;
                 // V-07: at the end of an arm of an `Exits`, an arm, and a block of an `If` that is.
                 self.end = match of {
                     Of::Stmt(s) => {
@@ -274,7 +291,7 @@ impl<'a> V<'a> {
                 self.visible[l.0 as usize] = false;
             }
         }
-        (self.in_loop, self.known, self.end) = outer;
+        (self.known, self.end) = outer;
         self.stood(stood);
         Ok(())
     }

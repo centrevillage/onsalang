@@ -1,0 +1,346 @@
+// onsa.toml
+// [package]
+// name = "break_in_loop_head_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "blh_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§7", "§13.4"]
+// conformance = true
+
+// A `break` or a `continue` in the condition of a loop is of the loop
+// around (§7), through one head or more: the C of its flags against the
+// interpreter.
+
+rt fn gen_loop[T: Copy](x: T, n: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 4 {
+    var c: U32 = 0
+    while ({
+      c = c + 1
+      if (i + n + c) % 3 == 0 {
+        break
+      }
+      if (i + n + c) % 4 == 1 {
+        continue
+      }
+      c < 3
+    }) {
+      r = r + c
+    }
+    r = r * 3 + 1
+  }
+  r
+}
+
+rt fn dead_head(k: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 4 {
+    r = r + 1
+    while ({
+      r = r + 10
+      if i < 9 {
+        break
+      }
+      false
+    }) {
+      r = r + 100
+    }
+    r = r + 1000
+  }
+  r
+}
+
+rt fn dead_head_continue(k: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 4 {
+    r = r + 1
+    if i == 3 { r = r + 5 }
+    while ({
+      r = r + 10
+      if k < 9 {
+        continue
+      }
+      false
+    }) {
+      r = r + 100
+    }
+    r = r + 1000
+  }
+  r
+}
+
+rt fn three(k: U32) -> U32 {
+  var r: U32 = 0
+  var o: U32 = 0
+  while o < 5 {
+    o = o + 1
+    var a: U32 = 0
+    while ({
+      a = a + 1
+      var b: U32 = 0
+      while ({
+        b = b + 1
+        var c: U32 = 0
+        while ({
+          c = c + 1
+          if (o + a + b + c + k) % 5 == 0 {
+            break
+          }
+          if (o + a + b + c + k) % 7 == 1 {
+            continue
+          }
+          c < 2
+        }) {
+          r = r + 1
+        }
+        b < 2
+      }) {
+        r = r * 3 + 2
+      }
+      a < 3
+    }) {
+      r = r + 10
+    }
+    r = r + 1000
+  }
+  r
+}
+
+rt fn three_while_true(k: U32) -> U32 {
+  var r: U32 = 0
+  var o: U32 = 0
+  while true {
+    o = o + 1
+    if o > 4 {
+      break
+    }
+    while ({
+      while ({
+        while ({
+          if (o + k) % 3 == 0 {
+            continue
+          }
+          if (o + k) % 3 == 1 {
+            break
+          }
+          r = r + 1
+          false
+        }) {
+          r = r + 100
+        }
+        r = r + 2
+        false
+      }) {
+        r = r + 1000
+      }
+      r = r + 3
+      false
+    }) {
+      r = r + 10000
+    }
+    r = r + 7
+  }
+  r
+}
+
+rt fn in_logic(k: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 5 {
+    var c: U32 = 0
+    while (c < 3 && ({
+      c = c + 1
+      if (i + k) % 3 == 0 {
+        continue
+      }
+      if (i + k) % 5 == 1 {
+        break
+      }
+      r = r + 1
+      true
+    })) {
+      r = r + 100
+    }
+    r = r + 1000
+  }
+  r
+}
+
+rt fn in_or(k: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 5 {
+    var c: U32 = 0
+    while (c > 5 || ({
+      c = c + 1
+      if (i + k) % 3 == 0 {
+        continue
+      }
+      if (i + k) % 5 == 1 {
+        break
+      }
+      c < 3
+    })) {
+      r = r + 100
+    }
+    r = r + 1000
+  }
+  r
+}
+
+rt fn half(v: U32) -> Result[U32, U32] {
+  if v > 5 { Err(v) } else { Ok(v) }
+}
+
+rt fn with_try(k: U32) -> Result[U32, U32] {
+  var r: U32 = 0
+  for i in 0 ..< 5 {
+    var c: U32 = 0
+    while ({
+      c = c + 1
+      if (i + k) % 3 == 0 {
+        continue
+      }
+      let h = half(i + c + k)?
+      if h == 4 {
+        break
+      }
+      c < 3
+    }) {
+      r = r + 100
+    }
+    r = r + 1000
+  }
+  Ok(r)
+}
+
+rt fn with_try_flat(k: U32) -> U32 {
+  match with_try(k) {
+    Ok(v) => v,
+    Err(e) => e + 7,
+  }
+}
+
+rt fn in_for_source(k: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 4 {
+    var c: U32 = 0
+    while ({
+      c = c + 1
+      for v in ({
+        if (i + k + c) % 4 == 0 {
+          continue
+        }
+        if (i + k + c) % 4 == 1 {
+          break
+        }
+        [1, 2, 3]
+      }) {
+        r = r + v
+        if v == 2 {
+          break
+        }
+      }
+      c < 3
+    }) {
+      r = r + 100
+    }
+    r = r + 1000
+  }
+  r
+}
+
+rt fn exits_arm_head(k: U32, j: U32) -> U32 {
+  var r: U32 = 0
+  for i in 0 ..< 4 {
+    match (i, j) {
+      (0, _) if r % 2 == 0 => {
+        r = r + 1
+      },
+      (_, 1) if k > 1 => {
+        var c: U32 = 0
+        while ({
+          c = c + 1
+          if (i + c) % 3 == 0 {
+            continue
+          }
+          if (i + c + k) % 4 == 0 {
+            break
+          }
+          c < 3
+        }) {
+          r = r + 100
+        }
+        r = r + 3
+      },
+      _ => {
+        var c: U32 = 0
+        while ({
+          c = c + 1
+          if (i + c + k) % 3 == 0 {
+            break
+          }
+          c < 3
+        }) {
+          r = r + 7
+        }
+        r = r + 5
+      },
+    }
+    r = r + 1000
+  }
+  r
+}
+
+@export
+pub flow fl_dead_head(in0: U32 at sample) -> U32 at sample {
+  dead_head(in0 % 5)
+}
+
+@export
+pub flow fl_dead_head_continue(in0: U32 at sample) -> U32 at sample {
+  dead_head_continue(in0 % 5)
+}
+
+@export
+pub flow fl_three(in0: U32 at sample) -> U32 at sample {
+  three(in0 % 5)
+}
+
+@export
+pub flow fl_three_while_true(in0: U32 at sample) -> U32 at sample {
+  three_while_true(in0 % 5)
+}
+
+@export
+pub flow fl_in_logic(in0: U32 at sample) -> U32 at sample {
+  in_logic(in0 % 5)
+}
+
+@export
+pub flow fl_in_or(in0: U32 at sample) -> U32 at sample {
+  in_or(in0 % 5)
+}
+
+@export
+pub flow fl_with_try_flat(in0: U32 at sample) -> U32 at sample {
+  with_try_flat(in0 % 5)
+}
+
+@export
+pub flow fl_in_for_source(in0: U32 at sample) -> U32 at sample {
+  in_for_source(in0 % 5)
+}
+
+@export
+pub flow fl_exits_arm_head(in0: U32 at sample, in1: U32 at sample) -> U32 at sample {
+  exits_arm_head(in0 % 5, in1 % 5)
+}

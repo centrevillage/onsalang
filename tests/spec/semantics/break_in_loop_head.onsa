@@ -121,6 +121,46 @@ fn a_loop_in_a_condition(c: Bool) -> I32 {
   n
 }
 
+// A value moved in a condition before its `break` or `continue` of the loop around: the path that moves it leaves the
+// body where the value is dropped.
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn moved_then_break(a: U32) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for i in 0 ..< 4 {
+    let s: Buf[F32] = Buf.zeroed(3)
+    while (if i == a {
+      t = t + eat(move s)
+      break
+    } else {
+      false
+    }) {
+      t = t + 100
+    }
+    t = t + 1
+  }
+  t
+}
+
+fn moved_then_continue(a: U32) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for i in 0 ..< 4 {
+    let s: Buf[F32] = Buf.zeroed(3)
+    while (if i == a {
+      t = t + eat(move s)
+      continue
+    } else {
+      false
+    }) {
+      t = t + 100
+    }
+    t = t + 1
+  }
+  t
+}
+
 test "a break in a condition leaves the loop around it" {
   assert in_a_condition(true) == 1
   assert in_a_condition(false) == 11
@@ -153,4 +193,10 @@ test "a loop in a condition keeps its own break" {
 
 test "a break in a condition leaves a while true around it" {
   assert leaves_a_while_true(true) == 7
+}
+
+test "a value moved in a condition before a jump of the loop around" {
+  assert moved_then_break(2) == 5
+  assert moved_then_continue(2) == 6
+  assert moved_then_break(9) == 4
 }

@@ -126,10 +126,25 @@ impl Failure {
 enum Signal {
     Fail(Box<Failure>),
     Return(Value),
-    Break,
-    Continue,
+    /// Out of the loop past `n` bodies of loops (`StmtKind::Break`).
+    Break(u32),
+    Continue(u32),
     /// Out of the innermost `Exits`.
     Leave,
+}
+
+impl Signal {
+    /// Out of the body of a loop it does not leave: a jump past it is past
+    /// one body fewer. The condition of a loop is out of its body (§7), so
+    /// a jump of it is not this.
+    fn out_of_loop(self) -> Signal {
+        debug_assert!(!matches!(self, Signal::Break(0) | Signal::Continue(0)), "a jump of the loop left past it");
+        match self {
+            Signal::Break(n) => Signal::Break(n - 1),
+            Signal::Continue(n) => Signal::Continue(n - 1),
+            s => s,
+        }
+    }
 }
 
 type R<T> = Result<T, Signal>;

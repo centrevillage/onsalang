@@ -112,8 +112,8 @@ pub fn stmt(s: &Stmt) -> Own {
     match s.kind {
         StmtKind::While(..)
         | StmtKind::ForRange { .. }
-        | StmtKind::Break
-        | StmtKind::Continue
+        | StmtKind::Break(_)
+        | StmtKind::Continue(_)
         | StmtKind::Leave
         | StmtKind::Return(_) => Own::Effect,
         StmtKind::Assign(..) => Own::Writes,

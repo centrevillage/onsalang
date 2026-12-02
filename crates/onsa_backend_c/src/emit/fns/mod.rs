@@ -47,8 +47,23 @@ pub(crate) struct FnEmitter<'a, 'm> {
     /// The flags of the `Exits` around the statement, the innermost last:
     /// set where an arm leaves ([`Self::exits`]).
     exits: Vec<String>,
-    /// The flags named: the next is looked for from it ([`Self::exits`]).
-    flags: u32,
+    /// By the C loop around the statement, the innermost last: the flags
+    /// of the jumps past it ([`Self::jump`]).
+    loops: Vec<Vec<Jump>>,
+    /// By [`FLAGS`], the flags named: the next is looked for from it ([`Self::flag`]).
+    flags: [u32; 3],
+}
+
+/// The names of the flags: of an `Exits`, of a `break` and of a `continue`
+/// past a C loop.
+const FLAGS: [&str; 3] = ["onsa__done", "onsa__break", "onsa__continue"];
+
+/// A jump past a C loop: whether a `break`, the bodies of loops it is past
+/// after that one, and its flag.
+struct Jump {
+    brk: bool,
+    n: u32,
+    flag: String,
 }
 
 /// A declaration whose reads are counted: a statement, or a parameter.
@@ -74,7 +89,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             guarded: None,
             read: HashSet::new(),
             exits: Vec::new(),
-            flags: 0,
+            loops: Vec::new(),
+            flags: [0; 3],
         }
     }
 
@@ -146,6 +162,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
         self.used_names.insert(name.clone());
         name
+    }
+
+    /// A flag of kind `k` of [`FLAGS`], looked for from the last one of its
+    /// kind: once each, not again for each flag.
+    fn flag(&mut self, k: usize) -> String {
+        let (base, mut n) = (FLAGS[k], self.flags[k]);
+        let flag = self.fresh(base, &|n| format!("{base}_{}", n + 1), &mut n);
+        self.flags[k] = n;
+        flag
     }
 
     fn temp(&mut self, ty: CTy) -> (String, String) {

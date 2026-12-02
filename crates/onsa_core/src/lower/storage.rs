@@ -88,8 +88,8 @@ impl<'a> Storage<'a> {
             | StmtKind::If(..)
             | StmtKind::While(..)
             | StmtKind::ForRange { .. }
-            | StmtKind::Break
-            | StmtKind::Continue
+            | StmtKind::Break(_)
+            | StmtKind::Continue(_)
             | StmtKind::Return(_)
             | StmtKind::Exits(_)
             | StmtKind::Leave => {}

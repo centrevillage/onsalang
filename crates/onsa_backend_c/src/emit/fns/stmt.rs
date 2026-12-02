@@ -6,7 +6,15 @@ use super::*;
 impl<'a, 'm> FnEmitter<'a, 'm> {
     // -------------------------------------------------------- statements
 
+    /// A statement; of a loop, with the flags of the jumps past it ([`Self::looped`]).
     pub(super) fn stmt(&mut self, s: &Stmt) -> R<()> {
+        match s.kind {
+            StmtKind::While(..) | StmtKind::ForRange { .. } => self.looped(|me| me.stmt_of(s)),
+            _ => self.stmt_of(s),
+        }
+    }
+
+    fn stmt_of(&mut self, s: &Stmt) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => {
                 if Some(*l) == self.nrvo {
@@ -115,14 +123,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("{flag} = true;"));
                 Ok(())
             }
-            StmtKind::Break => {
-                self.line("break;");
-                Ok(())
-            }
-            StmtKind::Continue => {
-                self.line("continue;");
-                Ok(())
-            }
+            StmtKind::Break(n) => self.jump(true, *n),
+            StmtKind::Continue(n) => self.jump(false, *n),
             StmtKind::Return(None) => {
                 self.line("return;");
                 Ok(())
@@ -144,6 +146,51 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
     }
 
+    /// The C loop `write` writes, the flags of the jumps past it before it,
+    /// each tried after it (those of `break`s first), as a jump past one
+    /// body of a loop fewer ([`Self::jump`]).
+    fn looped(&mut self, write: impl FnOnce(&mut Self) -> R<()>) -> R<()> {
+        let mark = self.out.len();
+        self.loops.push(Vec::new());
+        write(self)?;
+        let mut jumps = self.loops.pop().unwrap_or_default();
+        if jumps.is_empty() {
+            return Ok(());
+        }
+        jumps.sort_by_key(|j| (!j.brk, j.n));
+        let text = self.out.split_off(mark);
+        jumps.iter().for_each(|j| self.line(&format!("bool {} = false;", j.flag)));
+        self.out.push_str(&text);
+        for j in jumps {
+            self.open(&format!("{} {{", if_(&j.flag)));
+            self.jump(j.brk, j.n)?;
+            self.close("}");
+        }
+        Ok(())
+    }
+
+    /// A `break` (when `brk`) or a `continue` past `n` bodies of loops (V-07):
+    /// past none, the one of C; else the flag of the C loop it is in for it
+    /// set ([`Self::looped`]), and that loop left.
+    fn jump(&mut self, brk: bool, n: u32) -> R<()> {
+        let Some(m) = n.checked_sub(1) else {
+            self.line(if brk { "break;" } else { "continue;" });
+            return Ok(());
+        };
+        let jumps = self.loops.last().ok_or_else(|| internal("a jump past a loop in no loop"))?;
+        let flag = match jumps.iter().find(|j| j.brk == brk && j.n == m) {
+            Some(j) => j.flag.clone(),
+            None => {
+                let flag = self.flag(1 + usize::from(!brk));
+                self.loops.last_mut().into_iter().for_each(|js| js.push(Jump { brk, n: m, flag: flag.clone() }));
+                flag
+            }
+        };
+        self.line(&format!("{flag} = true;"));
+        self.line("break;");
+        Ok(())
+    }
+
     /// The arms of an `Exits`, each run while a flag says none left: a
     /// `Leave` sets it, at the end of the arm (V-07), so nothing of the arm
     /// runs after it. An arm of one `if` with no `else` has the flag in its
@@ -155,10 +202,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if arms.is_empty() {
             return Ok(());
         }
-        // Looked for from the last one: once each, not again for each flag.
-        let mut n = self.flags;
-        let flag = self.fresh("onsa__done", &|n| format!("onsa__done_{}", n + 1), &mut n);
-        self.flags = n;
+        let flag = self.flag(0);
         self.line(&format!("bool {flag} = false;"));
         self.exits.push(flag.clone());
         for b in arms {

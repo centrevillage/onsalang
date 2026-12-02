@@ -397,11 +397,11 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             Ok(())
         }
         AS::Break => {
-            out.push(stmt(span, StmtKind::Break));
+            out.push(stmt(span, StmtKind::Break(0)));
             Ok(())
         }
         AS::Continue => {
-            out.push(stmt(span, StmtKind::Continue));
+            out.push(stmt(span, StmtKind::Continue(0)));
             Ok(())
         }
         AS::Return(v) => {

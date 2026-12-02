@@ -1,0 +1,111 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§5.2"]
+
+// R-554 (§7: "内側のループの条件と `for` の反復元は本体の外なので、そこの `break` と `continue` は外のループのものである", "腕の本体では
+// `x` を変更できる。変更すると、Copy でない束縛（腕の束縛と、そこから `let` などで派生した借用束縛）とその経路のうち、場所が変更した
+// 場所と重なるものは以後使えない（E0704）"), run in the interpreter. The condition of an inner `while` writes `m.st` and then
+// leaves the outer loop with a `break` (or goes to its next iteration with a `continue`): the write is on a path that leaves the
+// outer loop, so the binding `h` of the arm `St.Run(h)` of `match m.st`, outside of the outer loop, is read by the code that the
+// other paths run (the body of the outer loop, the body and the condition of the inner loop) as before. With the `continue`
+// the binding is made in the outer loop, so the next iteration makes it again from the state that the write made. The
+// state after the call is read back with `code` (Idle 0, Run(h) 10 + `h.n`, Done 99; the buffer of `mkh(n)` has the length n and
+// `h.n` is 10 * n). The write whose path goes on to a read is E0704 (negative/borrow_alias_exit_merge.onsa). Every binding is
+// read (an unread one is an E0309).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub enum St {
+  Idle,
+  Run(H),
+  Done,
+}
+
+pub struct M {
+  st: St,
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: Buf.zeroed(n), n: n * 10 }
+}
+
+fn run(n: U32) -> M uses {Alloc} {
+  M { st: St.Run(mkh(n)) }
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+fn code(m: M) -> U32 {
+  match m.st {
+    St.Idle => 0,
+    St.Run(h) => 10 + h.n,
+    St.Done => 99,
+  }
+}
+
+fn break_of_the_outer_loop(inout m: M, a: U32, lim: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< 4 {
+        t = t + 1
+        while (if i == a {
+          m.st = St.Done
+          break
+        } else {
+          t < lim
+        }) {
+          t = t + len_of(h.b)
+        }
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+fn continue_of_the_outer_loop(inout m: M, a: U32) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for i in 0 ..< 4 {
+    match m.st {
+      St.Run(h) => {
+        t = t + 1
+        while (if i == a {
+          m.st = St.Run(mkh(5))
+          continue
+        } else {
+          false
+        }) {
+          t = t + len_of(h.b)
+        }
+        t = t + len_of(h.b)
+      },
+      _ => {},
+    }
+  }
+  t
+}
+
+test "the condition of an inner loop writes and breaks the outer loop" {
+  var m = run(3)
+  assert break_of_the_outer_loop(inout m, 2, 4) == 6
+  assert code(m) == 99
+  var n = run(3)
+  assert break_of_the_outer_loop(inout n, 9, 4) == 7
+  assert code(n) == 40
+}
+
+test "the condition of an inner loop writes and goes on with the outer loop" {
+  var m = run(3)
+  assert continue_of_the_outer_loop(inout m, 1) == 17
+  assert code(m) == 60
+  var n = run(3)
+  assert continue_of_the_outer_loop(inout n, 9) == 16
+  assert code(n) == 40
+}

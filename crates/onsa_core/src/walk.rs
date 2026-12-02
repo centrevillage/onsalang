@@ -134,7 +134,7 @@ macro_rules! lists {
                     f($child::Block(b, Scope::Opens, Loop));
                 }
                 StmtKind::Exits(arms) => arms.$iter().for_each(|b| f($child::Block(b, Scope::Opens, Conditional))),
-                StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) | StmtKind::Leave => {}
+                StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(None) | StmtKind::Leave => {}
             }
         }
 
@@ -277,7 +277,7 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
                 (Stand::Root, role == Role::Dest)
             }
             StmtKind::If(..) | StmtKind::While(..) | StmtKind::ForRange { .. } => (Stand::Tree, false),
-            StmtKind::Alias(..) | StmtKind::Break | StmtKind::Continue => (Stand::Tree, false),
+            StmtKind::Alias(..) | StmtKind::Break(_) | StmtKind::Continue(_) => (Stand::Tree, false),
             StmtKind::Exits(_) | StmtKind::Leave => (Stand::Tree, false),
         },
         Of::Expr(e) => match shape(e) {
@@ -479,7 +479,7 @@ pub fn stmt_written(s: &Stmt) -> Option<&Place> {
     match &s.kind {
         StmtKind::Assign(p, _) => Some(p),
         StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::While(..) => None,
-        StmtKind::ForRange { .. } | StmtKind::Break | StmtKind::Continue | StmtKind::Return(_) => None,
+        StmtKind::ForRange { .. } | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(_) => None,
         StmtKind::Exits(_) | StmtKind::Leave => None,
     }
 }

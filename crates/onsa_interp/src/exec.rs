@@ -38,8 +38,8 @@ impl<'m> Interp<'m> {
             StmtKind::ForRange { local, lo, hi, body, inclusive } => {
                 self.exec_for(f, *local, [lo, hi], *inclusive, body, s.span)
             }
-            StmtKind::Break => Err(Signal::Break),
-            StmtKind::Continue => Err(Signal::Continue),
+            StmtKind::Break(n) => Err(Signal::Break(*n)),
+            StmtKind::Continue(n) => Err(Signal::Continue(*n)),
             StmtKind::Return(e) => self.exec_return(f, e.as_ref()),
             StmtKind::Exits(arms) => self.exec_exits(f, arms),
             StmtKind::Leave => Err(Signal::Leave),
@@ -107,9 +107,9 @@ impl<'m> Interp<'m> {
     fn exec_while(&self, f: &mut Frame, c: &Expr, body: &Block) -> R<()> {
         while self.eval_bool(f, c)? {
             match self.exec_block(f, body) {
-                Ok(_) | Err(Signal::Continue) => {}
-                Err(Signal::Break) => break,
-                Err(e) => return Err(e),
+                Ok(_) | Err(Signal::Continue(0)) => {}
+                Err(Signal::Break(0)) => break,
+                Err(e) => return Err(e.out_of_loop()),
             }
         }
         Ok(())
@@ -137,9 +137,9 @@ impl<'m> Interp<'m> {
         while if inclusive { i <= hi_i } else { i < hi_i } {
             *var.borrow_mut() = int_value(kind, i);
             match self.exec_block(f, body) {
-                Ok(_) | Err(Signal::Continue) => {}
-                Err(Signal::Break) => break,
-                Err(e) => return Err(e),
+                Ok(_) | Err(Signal::Continue(0)) => {}
+                Err(Signal::Break(0)) => break,
+                Err(e) => return Err(e.out_of_loop()),
             }
             i += 1;
         }

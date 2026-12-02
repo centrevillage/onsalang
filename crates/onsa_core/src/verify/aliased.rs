@@ -17,8 +17,8 @@
 //! may be taken by none); the arms of an `Exits` are walked in order, as
 //! one is run when the ones before it do not leave, and past them an alias
 //! remembers what the paths that leave reached. A jump adds the writes of
-//! its path to what it leaves: the innermost loop whose body it is in (one
-//! in a condition is of a loop around it, V-07), or `Exits`. A loop is
+//! its path to what it leaves: the loop `scope.rs` finds (V-07; one in a
+//! condition is of a loop around it), or `Exits`. A loop is
 //! walked once: past it, an alias remembers the writes of its condition,
 //! of each `break`, and of a turn that goes on (at the end of its body or
 //! by a `continue`, its back edge); of a `while true`, its condition leaves
@@ -27,8 +27,9 @@
 //! the places remembered only grow, each point of a loop in a later turn
 //! remembers those of its first and of the back edge, which a later turn
 //! does not change: so the one comparison of the back edge with the uses
-//! is that of every later turn. A jump out of a condition of a loop, in a
-//! later turn, has the writes of its back edge too.
+//! is that of every later turn. A jump out of a loop it is in (out of its
+//! condition, or past its body), in a later turn, has the writes of its
+//! back edge too.
 //! A write looks at the aliases of its root alone (`Aliased::roots`), as
 //! others are of places apart, and of those the live ones: an alias leaves
 //! `roots` at its last use (counted by `alias::Table::uses`), or, of one in
@@ -109,16 +110,15 @@ struct Arms {
 }
 
 /// A loop: the mark of the state before it, whether its condition is the
-/// literal `true`, whether its body is walked; of a condition that may
-/// leave, the end of its writes in `log`; the writes of the paths of its
-/// `break`s and `continue`s, if any is reached; the places of the uses in
-/// it of the aliases of before it; the aliases used last in it, forgotten
-/// when it is left; and the loops around it a jump in its condition is of.
+/// literal `true`; of a condition that may leave, the end of its writes in
+/// `log`; the writes of the paths of its `break`s and `continue`s, if any
+/// is reached; the places of the uses in it of the aliases of before it;
+/// the aliases used last in it, forgotten when it is left; and the loops
+/// around it a jump in it leaves.
 #[derive(Default)]
 struct Loop {
     mark: usize,
     literal: bool,
-    body: bool,
     cond: Option<usize>,
     brk: Option<Writes>,
     cont: Option<Writes>,
@@ -194,23 +194,22 @@ impl Aliased {
     }
 
     /// A jump `j`, of a path reached: its writes are of what it leaves.
-    fn jump(&mut self, j: Jump) {
+    /// The frames are pushed at the events of `scope.rs`, which found the
+    /// one it leaves (V-07): of none, `None`.
+    fn jump(&mut self, j: Jump) -> Option<()> {
         match j {
             Jump::Leave => {
-                let ws = self.exits.last().map(|&(mark, _)| self.since(mark));
-                if let (Some(ws), Some((_, left))) = (ws, self.exits.last_mut()) {
-                    add(left.get_or_insert_default(), &ws);
-                }
+                let ws = self.since(self.exits.last()?.0);
+                add(self.exits.last_mut()?.1.get_or_insert_default(), &ws);
             }
-            Jump::Break | Jump::Continue => {
-                // V-07 rejects one in no loop first.
-                let Some(t) = self.loops.iter().rposition(|l| l.body) else { return };
-                let ws = self.since(self.loops[t].mark);
+            Jump::Break(t) | Jump::Continue(t) => {
+                let ws = self.since(self.loops.get(t)?.mark);
                 add(self.loops[t].sum(j).get_or_insert_default(), &ws);
-                // Of a condition: in a later turn, with the writes of its back edge.
+                // Out of a loop in it: in a later turn, with the writes of its back edge.
                 self.loops[t + 1..].iter_mut().for_each(|l| l.outs.push((t, j)));
             }
         }
+        Some(())
     }
 
     /// Alias `k` out of `roots`: no write looks at it again.
@@ -242,7 +241,7 @@ impl Aliased {
 impl Loop {
     /// The writes of the jumps `j` out of it.
     fn sum(&mut self, j: Jump) -> &mut Option<Writes> {
-        if j == Jump::Break { &mut self.brk } else { &mut self.cont }
+        if matches!(j, Jump::Break(_)) { &mut self.brk } else { &mut self.cont }
     }
 }
 
@@ -283,7 +282,6 @@ impl V<'_> {
                 let end = (!a.dead).then_some(a.log.len());
                 if let Some(l) = a.loops.last_mut() {
                     l.cond = end.filter(|_| !l.literal);
-                    l.body = true;
                 }
             }
             Event::Looped => return self.looped(),
@@ -299,8 +297,8 @@ impl V<'_> {
             }
             Event::Stop => a.dead = true,
             Event::Jump(j) => {
-                if !a.dead {
-                    a.jump(j);
+                if !a.dead && a.jump(j).is_none() {
+                    return Err(self.err(Rule::V21, "a jump out of no loop or `Exits` walked"));
                 }
                 a.dead = true;
             }
@@ -312,7 +310,7 @@ impl V<'_> {
     /// it the writes of the paths that leave it.
     fn looped(&mut self) -> R<()> {
         let a = &mut self.aliased;
-        let Some(mut l) = a.loops.pop() else { return Ok(()) };
+        let Some(mut l) = a.loops.pop() else { return Err(self.err(Rule::V21, "a loop left, none walked")) };
         let mut back = (!a.dead).then(|| a.since(l.mark));
         if let Some(c) = &l.cont {
             add(back.get_or_insert_default(), c);
