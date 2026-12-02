@@ -79,6 +79,9 @@ pub(crate) fn span_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R
         TyKind::Span(_) => return Ok(e),
         _ => return Err(internal(span, "span of a non-sequence")),
     };
+    if matches!(&e.kind, ExprKind::Block(b) if b.value.as_ref().is_some_and(|v| v.as_place().is_some())) {
+        return inside(e, |e| span_of(lw, cx, e, mode));
+    }
     let view = lw.ty(TyKind::Span(elem));
     let base = if e.as_place().is_some() {
         e

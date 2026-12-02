@@ -308,3 +308,25 @@ fn a_view_of_an_alias_hoists_the_root_of_its_place() {
     m.fns[0].locals[5].kind = LocalKind::Alias { write: false };
     assert_eq!(hoisted_by_hand(m), ["t"]);
 }
+
+/// A local dropped out of the scope of its `let` is hoisted (W8-04 U4-2):
+/// a temporary of an arm a call borrows, of each arm a field of the value
+/// reads, and of an arm a later arm leaves by its `return`. One dropped in
+/// its scope (an arm, a loop's body) or at the function's level is not.
+#[test]
+fn a_local_dropped_out_of_its_scope_is_hoisted() {
+    let src = "pub struct H { b: Buf[F32], n: U32 }\nfn mk(n: U32) -> Buf[F32] uses {Alloc} {\n  Buf.zeroed(n)\n}\n\
+fn mkh(n: U32) -> H uses {Alloc} {\n  H { b: mk(n), n: n }\n}\nfn len_of(b: Buf[F32]) -> U32 {\n  b.len()\n}\n\
+fn two_ref(h: H, k: U32) -> U32 {\n  h.n + k\n}\n\
+fn arm(c: Bool, n: U32, xs: Buf[F32]) -> U32 uses {Alloc} {\n  len_of(if c { mk(n) } else { xs })\n}\n\
+fn arms(c: Bool) -> U32 uses {Alloc} {\n  (if c { mkh(1) } else { mkh(2) }).n\n}\n\
+fn left(c: Bool, n: U32) -> U32 uses {Alloc} {\n  two_ref(if c { mkh(n) } else { return 3 }, 1)\n}\n\
+fn inner(c: Bool, n: U32) -> U32 uses {Alloc} {\n  if c { len_of(mk(n)) } else { 0 }\n}\n\
+fn looped(n: U32) -> U32 uses {Alloc} {\n  var s: U32 = 0\n  for i in 0 ..< n {\n    s = s + len_of(mk(i))\n  }\n  s + len_of(mk(n))\n}\n";
+    let m = core(src);
+    let d = crate::dump(&m);
+    assert_eq!(hoisted_in(&m, "arm"), ["__tmp"], "{d}");
+    assert_eq!(hoisted_in(&m, "arms"), ["__tmp", "__tmp"], "{d}");
+    assert_eq!(hoisted_in(&m, "left"), ["__tmp"], "{d}");
+    assert!(hoisted_in(&m, "inner").is_empty() && hoisted_in(&m, "looped").is_empty(), "{d}");
+}

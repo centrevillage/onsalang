@@ -16,8 +16,8 @@ use onsa_syntax::ast::{
 };
 
 use super::build::{
-    after, balanced, bool_lit, field, field_by_name, float_text, index, lit, local_expr, materialize, materialize_kept,
-    name_value, payload, stmt, tag_of, u32_lit,
+    after, balanced, bool_lit, field, field_by_name, float_text, index, inside, lit, local_expr, materialize,
+    materialize_kept, name_value, payload, stmt, tag_of, u32_lit,
 };
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
 use crate::effects::{pure, repeatable, takes, writes_none};
@@ -72,6 +72,19 @@ pub(crate) struct FnCx<'b> {
     /// of a type not Copy, bound once it passes: an exit in the guard drops
     /// it there ([`super::drops::exit`]).
     pub guard_paths: std::collections::HashMap<u32, Place>,
+    /// The temporaries named and not dropped yet, in the order named
+    /// (`drops::name`, W8-04 U4-2).
+    pub held: Vec<super::drops::Held>,
+    /// The scopes a backend opens that are open where the lowering is, by
+    /// their numbers ([`FnCx::scoped`]), and the next number.
+    pub scopes: Vec<u32>,
+    pub next_scope: u32,
+    /// Of each loop around, where its body's temporaries begin in `held`:
+    /// a `break` or a `continue` drops those after.
+    pub loops: Vec<usize>,
+    /// The root of the statement lowered, a `let`'s or a `var`'s value or
+    /// an expression statement, whose temporaries its end drops.
+    pub root: Option<ExprId>,
 }
 
 /// A binding of a unit: its type, where it is converted (the limits of
@@ -178,6 +191,11 @@ impl<'b> FnCx<'b> {
             drops: super::drops::Drops::new(info),
             bound: Vec::new(),
             guard_paths: std::collections::HashMap::new(),
+            held: Vec::new(),
+            scopes: Vec::new(),
+            next_scope: 1,
+            loops: Vec::new(),
+            root: None,
         })
     }
 
@@ -185,6 +203,17 @@ impl<'b> FnCx<'b> {
         let id = LocalId(self.locals.len() as u32);
         self.locals.push(Local::value(name, ty));
         id
+    }
+
+    /// `f` in a scope a backend opens (an arm, the body of a loop, the right
+    /// operand of `&&` and `||`, the condition of a `while`): a temporary
+    /// named in it is dropped surely in it alone (decision 1, 5).
+    pub(crate) fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.scopes.push(self.next_scope);
+        self.next_scope += 1;
+        let r = f(self);
+        self.scopes.pop();
+        r
     }
 
     /// A local that names a place (`StmtKind::Alias`), written through it when `write`.
@@ -319,8 +348,11 @@ pub(crate) fn lower_fn_body(lw: &mut Lowerer, cx: &mut FnCx, body: ExprId) -> R<
     };
     let want = cx.ret;
     let block = lower_block(lw, cx, b, want)?;
-    // The parameters (`bind_params`), after the block's own.
-    super::drops::close(lw, cx, 0, block)
+    // The parameters (`bind_params`), after the block's own, and the
+    // temporaries left.
+    let block = super::drops::close(lw, cx, 0, block)?;
+    let rest = super::drops::rest(lw, cx, 0)?;
+    Ok(super::drops::settle(lw, cx, block, rest))
 }
 
 /// Lower a block of the type `want`; a type other than `()` keeps the tail
@@ -330,13 +362,20 @@ pub(crate) fn lower_fn_body(lw: &mut Lowerer, cx: &mut FnCx, body: ExprId) -> R<
 fn lower_block(lw: &mut Lowerer, cx: &mut FnCx, b: &ast::Block, want: CTy) -> R<Block> {
     let (want_value, mark) = (want != Types::UNIT, cx.bound.len());
     let mut stmts = Vec::new();
+    // Of each statement, the temporaries left are dropped at its end (U4-2).
     for &s in &b.stmts {
+        let (held, root) = (cx.held.len(), std::mem::replace(&mut cx.root, root_of(cx.ast, s)));
         lower_stmt(lw, cx, s, &mut stmts)?;
+        cx.root = root;
+        super::drops::stmt_end(lw, cx, held, cx.info.diverging.stmt(cx.ast, s), &mut stmts)?;
     }
     let value = match b.tail {
         Some(t) if want_value => Some(Box::new(lower_expr(lw, cx, t)?)),
         Some(t) => {
+            let (held, root) = (cx.held.len(), cx.root.replace(cx.ast.without_parens(t)));
             lower_expr_stmt(lw, cx, t, &mut stmts)?;
+            cx.root = root;
+            super::drops::stmt_end(lw, cx, held, cx.info.diverging.expr(t), &mut stmts)?;
             None
         }
         None => None,
@@ -354,8 +393,13 @@ fn lower_block(lw: &mut Lowerer, cx: &mut FnCx, b: &ast::Block, want: CTy) -> R<
     }
 }
 
-/// A block expression in value position: its sema type decides whether it has a value.
+/// A block expression in value position: its sema type decides whether it
+/// has a value. A backend opens it ([`FnCx::scoped`]).
 pub(super) fn lower_block_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Block> {
+    cx.scoped(|cx| scope_block(lw, cx, e))
+}
+
+fn scope_block(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Block> {
     let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, cx.expr(e).span)?;
     match &cx.expr(e).kind {
         AK::Block(b) => lower_block(lw, cx, b, ty),
@@ -418,13 +462,13 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
         }
         AS::For { pat, moved, iter, body } => lower_for(lw, cx, *pat, (*iter, moved.is_some()), *body, span, out),
         AS::While { cond, body } => {
-            let c = lower_expr(lw, cx, *cond)?;
-            let b = lower_block_expr(lw, cx, *body)?;
+            let c = cx.scoped(|cx| lower_expr(lw, cx, *cond))?;
+            let b = in_loop(cx, |cx| lower_block_expr(lw, cx, *body))?;
             out.push(stmt(span, StmtKind::While(c, b)));
             Ok(())
         }
         AS::Break | AS::Continue => {
-            super::drops::exit(lw, cx, span, None, out)?;
+            super::drops::exit(lw, cx, (span, true), None, out)?;
             out.push(stmt(span, if matches!(st.kind, AS::Break) { StmtKind::Break(0) } else { StmtKind::Continue(0) }));
             Ok(())
         }
@@ -448,7 +492,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
                 }
                 e => e,
             };
-            let e = super::drops::exit(lw, cx, span, e, out)?;
+            let e = super::drops::exit(lw, cx, (span, false), e, out)?;
             out.push(stmt(span, StmtKind::Return(e)));
             Ok(())
         }
@@ -564,6 +608,25 @@ fn lower_expr_stmt(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stm
     }
 }
 
+/// The root of the statement `s` (`FnCx::root`): the value of a `let` or a
+/// `var`, the expression of an expression statement.
+fn root_of(ast: &Ast, s: StmtId) -> Option<ExprId> {
+    match &ast.stmt(s).kind {
+        AS::Let { init, .. } | AS::Var { init, .. } => Some(*init),
+        AS::Expr(e) => Some(ast.without_parens(*e)),
+        _ => None,
+    }
+}
+
+/// `f`, the body of a loop: a `break` or a `continue` in it drops the
+/// temporaries named after its start (`FnCx::loops`).
+fn in_loop<T>(cx: &mut FnCx, f: impl FnOnce(&mut FnCx) -> T) -> T {
+    cx.loops.push(cx.held.len());
+    let r = f(cx);
+    cx.loops.pop();
+    r
+}
+
 pub(super) fn drop_value(mut b: Block) -> Block {
     if let Some(v) = b.value.take() {
         push_expr_stmt(*v, &mut b.stmts);
@@ -594,7 +657,7 @@ fn lower_for(
             PatKind::Wild => cx.temp("_", lo.ty),
             _ => return Err(internal(span, "range loop pattern")),
         };
-        let b = lower_block_expr(lw, cx, body)?;
+        let b = in_loop(cx, |cx| lower_block_expr(lw, cx, body))?;
         let body = super::drops::close(lw, cx, mark, drop_value(b))?;
         let inclusive = r.end == RangeEnd::Included;
         out.push(stmt(span, StmtKind::ForRange { local: var, lo, hi, body, inclusive }));
@@ -632,7 +695,7 @@ fn lower_for(
     let (mut stmts, mark) = (Vec::new(), cx.bound.len());
     let elem = index(seq, local_expr(cx, i, span), &lw.m.tys)?;
     bind_irrefutable(lw, cx, pat, (elem, how), &mut stmts)?;
-    let b = lower_block_expr(lw, cx, body)?;
+    let b = in_loop(cx, |cx| lower_block_expr(lw, cx, body))?;
     stmts.extend(drop_value(b).stmts);
     // The bindings of the pattern, at the end of each iteration.
     let body = super::drops::close(lw, cx, mark, Block { stmts, value: None })?;

@@ -248,6 +248,10 @@ pub struct Interp<'m> {
     /// The evaluations running: more than one when a `const` is evaluated
     /// inside another evaluation (only for the message of the safety net).
     evals: Cell<u32>,
+    /// The `Buf`s made (`Buf.zeroed`) and not dropped, and the initializers
+    /// of `const`s running, whose own are not counted ([`Interp::bufs`]).
+    bufs: Cell<i64>,
+    consts_running: Cell<u32>,
 }
 
 impl<'m> Interp<'m> {
@@ -258,6 +262,22 @@ impl<'m> Interp<'m> {
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
             depth: Cell::new(0),
             evals: Cell::new(0),
+            bufs: Cell::new(0),
+            consts_running: Cell::new(0),
+        }
+    }
+
+    /// The `Buf`s made and not dropped yet (W8-04 U4-2: a test reads it),
+    /// of no initializer of a `const`, which drops nothing (decision 8). It
+    /// is read only: no run checks it.
+    pub fn bufs(&self) -> i64 {
+        self.bufs.get()
+    }
+
+    /// One `Buf` more made (`by` 1) or dropped (-1), out of a `const`.
+    fn count_buf(&self, by: i64) {
+        if self.consts_running.get() == 0 {
+            self.bufs.set(self.bufs.get() + by);
         }
     }
 

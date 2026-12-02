@@ -37,8 +37,7 @@
 //!   are not taken (the bits of places); that of another `Let` is.
 //!
 //! Left to later units, each at one condition here or a place to add one:
-//! R7 of a `hoisted` local (U4, which drops it: [`V::owned_let`]); the
-//! requirement of R8, an assignment of the whole to a local not live (U5,
+//! the requirement of R8, an assignment of the whole to a local not live (U5,
 //! which drops it first: [`V::owned_place`]); the parts, the leaks, the
 //! tags and the elements (U6).
 //!
@@ -385,7 +384,7 @@ impl V<'_> {
     }
 
     /// The `Let` of `l` of the value `e`, walked: R12 of an `Unowned`; R7,
-    /// of an owned local of a kind of drop not `hoisted` (U4), one not live;
+    /// of an owned local of a kind of drop, one not live;
     /// past it, the local is live.
     pub(super) fn owned_let(&mut self, l: LocalId, e: &Expr) -> R<()> {
         let Some(f) = self.f else { return Ok(()) };
@@ -396,7 +395,7 @@ impl V<'_> {
         }
         let Some(n) = self.owned_here(l) else { return Ok(()) };
         let k = self.owned.kept[n];
-        if k.drops && !k.hoisted {
+        if k.drops {
             self.require(n, GONE | UNDEF, "defined by a `let`")?;
         }
         self.owned.now.set(n, LIVE);

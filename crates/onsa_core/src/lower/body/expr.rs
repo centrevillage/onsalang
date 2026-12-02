@@ -42,9 +42,11 @@ pub(super) fn take(m: &mut Module, x: Expr, p: Option<Place>, how: Option<Outcom
     Expr::new(x.ty, x.span, kind)
 }
 
-/// [`lower_expr`], its value taken when `take`.
+/// [`lower_expr`], its value taken when `take`: the temporaries it ends
+/// dropped after it, and it named when it is one (`drops::end`,
+/// `drops::name`, W8-04 U4-2), before it is converted to a view.
 fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<Expr> {
-    let hole = Hole::Expr(cx.module, e);
+    let (hole, held) = (Hole::Expr(cx.module, e), cx.held.len());
     let x = if lw.holes.contains(&hole) {
         // An expression that uses an unsupported feature (S-67): a fresh
         // local of its type stands for it, so lowering reaches the next one.
@@ -58,6 +60,8 @@ fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<Expr
         lower_expr_at(lw, cx, e).map_err(|f| at_hole(f, hole))?
     };
     let x = if take { consumed(lw, cx, e, x) } else { x };
+    let x = super::super::drops::end(lw, cx, held, e, x)?;
+    let x = super::super::drops::name(lw, cx, e, x);
     match cx.info.views.get(&e) {
         Some(v) if v.tail => {
             let to = lw.core_ty(v.to, &cx.args, x.span)?;
@@ -217,20 +221,22 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         AK::Call { callee, args, .. } => return lower_call(lw, cx, e, *callee, args, ty),
         AK::Field { base, name } => {
             let b = lower_expr(lw, cx, *base)?;
-            return field_by_name(lw, b, &name.name, span);
+            return inside(b, |b| field_by_name(lw, b, &name.name, span));
         }
         AK::TupleIndex { base, index, .. } => {
             let b = lower_expr(lw, cx, *base)?;
-            return field(lw, b, *index);
+            return inside(b, |b| field(lw, b, *index));
         }
         AK::Index { base, index: i } => {
             let b = lower_expr(lw, cx, *base)?;
             let i = lower_expr(lw, cx, *i)?;
             // The whole `xs[i]`, not its base: the position of its panic
             // (§18.1, S-233).
-            let mut x = index(b, i, &lw.m.tys)?;
-            x.span = span;
-            return Ok(x);
+            return inside(b, |b| {
+                let mut x = index(b, i, &lw.m.tys)?;
+                x.span = span;
+                Ok(x)
+            });
         }
         AK::Try(inner) => return lower_try(lw, cx, e, *inner, ty, span),
         AK::Range(_) => return Err(internal(span, "range outside a loop head")),
@@ -286,7 +292,11 @@ fn lower_binary(
 ) -> R<Expr> {
     let sp = cx.expr(e).span;
     let l = lower_expr(lw, cx, lhs)?;
-    let r = lower_expr(lw, cx, rhs)?;
+    // The right operand of `&&` and `||` is a scope a backend opens.
+    let r = match op.group() {
+        OpGroup::And | OpGroup::Or => cx.scoped(|cx| lower_expr(lw, cx, rhs))?,
+        _ => lower_expr(lw, cx, rhs)?,
+    };
     // One arm for each operator in the two inner matches, without a `_`, so
     // that a new one must say.
     let not_in_group = || internal(op_span, "an operator out of its group");
@@ -416,7 +426,7 @@ fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy,
     let early = Expr::new(cx.ret, span, ExprKind::Variant { ty: ret_id, tag: exit, fields });
     // Of the arm that leaves alone, what the exit leaves dropped first.
     let mut bad = Vec::new();
-    let early = super::super::drops::exit(lw, cx, span, Some(early), &mut bad)?;
+    let early = super::super::drops::exit(lw, cx, (span, false), Some(early), &mut bad)?;
     bad.push(stmt(span, StmtKind::Return(early)));
     let bad_block = Block { stmts: bad, value: None };
     let good_block = Block { stmts: Vec::new(), value: Some(Box::new(part(lw, keep, 0)?)) };

@@ -102,7 +102,10 @@ impl<'m> Interp<'m> {
         let _back = ConstBack(cell);
         let mut f = Frame::new(Vec::new());
         let init = &self.m.const_(id).init;
-        match self.eval(&mut f, init) {
+        self.consts_running.set(self.consts_running.get() + 1);
+        let v = self.eval(&mut f, init);
+        self.consts_running.set(self.consts_running.get() - 1);
+        match v {
             Ok(v) => {
                 *cell.borrow_mut() = ConstState::Done(v.clone());
                 Ok(v)

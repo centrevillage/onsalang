@@ -173,6 +173,20 @@ fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, tys: &Types)
     **index = local_expr(cx, t, span);
 }
 
+/// `f` of `e`, or of a block expression whose value is a place (a
+/// temporary named, `drops::name`) `f` of its value in it: of a field, an
+/// index and a view of it, a place still (W8-04 U4-2, D3: no copy owns a
+/// part of it).
+pub(super) fn inside(e: Expr, f: impl FnOnce(Expr) -> R<Expr>) -> R<Expr> {
+    match e.kind {
+        ExprKind::Block(Block { stmts, value: Some(v) }) if v.as_place().is_some() => {
+            let v = f(*v)?;
+            Ok(Expr::new(v.ty, v.span, ExprKind::Block(Block { stmts, value: Some(Box::new(v)) })))
+        }
+        kind => f(Expr { kind, ..e }),
+    }
+}
+
 /// `value` after the statements `stmts` (of [`materialize`]), a block when
 /// there are some.
 pub(super) fn after(stmts: Vec<Stmt>, value: Expr) -> Expr {

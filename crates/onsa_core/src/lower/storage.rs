@@ -11,12 +11,14 @@ use std::collections::BTreeSet;
 use crate::ir::*;
 use crate::walk::{Child, Part, Role, Scope, block_children, expr_children, place_children, stmt_children};
 
-/// The locals of `f` a view out of a scope reads, stored at the function's
-/// level, ascending: a value leaves a scope as the value of an arm, or
-/// assigned to a place whose root the scope does not declare (a root with no
-/// `let`, a parameter or `__result`, is at the function's level). Of the
-/// locals the value views ([`Storage::roots`]), the ones the scope declares,
-/// at any depth. Linear in the body, times the depth of the scopes.
+/// The locals of `f` stored at the function's level, ascending: those a
+/// view out of a scope reads, and those dropped out of the scope of their
+/// `let` (a temporary named in an arm, W8-04 U4-2). A value leaves a scope as
+/// the value of an arm, or assigned to a place whose root the scope does
+/// not declare (a root with no `let`, a parameter or `__result`, is at the
+/// function's level). Of the locals the value views ([`Storage::roots`]),
+/// the ones the scope declares, at any depth. Linear in the body, times the
+/// depth of the scopes.
 pub(crate) fn hoisted(m: &Module, f: &FnDef) -> Vec<LocalId> {
     let Some(body) = &f.body else { return Vec::new() };
     let n = f.locals.len();
@@ -29,9 +31,13 @@ pub(crate) fn hoisted(m: &Module, f: &FnDef) -> Vec<LocalId> {
         declared: vec![0; n],
         exits: Vec::new(),
         aliases: crate::alias::table(f),
+        open: Vec::new(),
+        next: 0,
+        scope: vec![0; n],
+        out: BTreeSet::new(),
     };
     s.block(body, false);
-    let mut out = BTreeSet::new();
+    let mut out = std::mem::take(&mut s.out);
     for (v, inside) in std::mem::take(&mut s.exits) {
         let mut roots = BTreeSet::new();
         s.roots(v, &mut roots);
@@ -53,11 +59,22 @@ struct Storage<'a> {
     exits: Vec<(&'a Expr, u32)>,
     /// An alias has no storage: of its uses, the root of its place is read.
     aliases: crate::alias::Table,
+    /// The numbers of the scopes open (one more each scope), and of each
+    /// local's `let`, the number of its scope (0: the function's level).
+    open: Vec<u32>,
+    next: u32,
+    scope: Vec<u32>,
+    /// The locals dropped out of the scope of their `let`.
+    out: BTreeSet<LocalId>,
 }
 
 impl<'a> Storage<'a> {
     fn block(&mut self, b: &'a Block, scope: bool) {
         self.depth += u32::from(scope);
+        if scope {
+            self.next += 1;
+            self.open.push(self.next);
+        }
         block_children(b, Role::Read, &mut |p| match p {
             Part::Stmt(s) => self.stmt(s),
             Part::Value(v, _) => {
@@ -68,6 +85,9 @@ impl<'a> Storage<'a> {
             }
         });
         self.depth -= u32::from(scope);
+        if scope {
+            self.open.pop();
+        }
     }
 
     /// The parts of `s`, then what it gives a local.
@@ -76,7 +96,15 @@ impl<'a> Storage<'a> {
         match &s.kind {
             StmtKind::Let(l, e) => {
                 self.declared[l.0 as usize] = self.depth;
+                self.scope[l.0 as usize] = self.open.last().copied().unwrap_or_default();
                 self.defs[l.0 as usize].push(e);
+            }
+            StmtKind::Drop { place, .. } => {
+                let root = self.root(place.root());
+                let n = self.scope[root.0 as usize];
+                if n != 0 && !self.open.contains(&n) {
+                    self.out.insert(root);
+                }
             }
             StmtKind::Assign(p, e) => {
                 let root = self.root(p.root()).0 as usize;
@@ -92,8 +120,7 @@ impl<'a> Storage<'a> {
             | StmtKind::Continue(_)
             | StmtKind::Return(_)
             | StmtKind::Exits(_)
-            | StmtKind::Leave
-            | StmtKind::Drop { .. } => {}
+            | StmtKind::Leave => {}
         }
     }
 

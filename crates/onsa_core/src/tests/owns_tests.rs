@@ -12,6 +12,7 @@ pub struct C {\n  a: U32,\n  f: fn(U32) -> U32,\n}\n\
 pub struct W[T: ?Dup] {\n  x: T,\n}\n\
 fn len_of(b: Buf[F32]) -> U32 {\n  b.len()\n}\n\
 fn two(b: Buf[F32], k: U32) -> U32 {\n  b.len() + k\n}\n\
+fn eat(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {\n  b.len() + k\n}\n\
 fn bump(inout k: U32) -> U32 {\n  k = k + 1\n  k\n}\n\
 fn pick(p: (U32, U32), k: U32) -> U32 {\n  p.0 + k\n}\n\
 fn mkh(n: U32) -> H uses {Alloc} {\n  H { b: Buf.zeroed(n), n: n }\n}\n\
@@ -26,7 +27,7 @@ pub fn e2(c: Bool, h1: H, h2: H) -> U32 {\n  let t = if c { h1.b } else { h2.b }
 pub fn e7(c: Bool, n: U32, h2: H) -> U32 uses {Alloc} {\n  eat_ref(if c { mkh(n) } else { h2 })\n}\n\
 pub fn held(c: Bool, h1: H, h2: H, inout k: U32) -> U32 {\n  two(if c { h1.b } else { h2.b }, bump(inout k))\n}\n\
 pub fn held_copy(c: Bool, p: (U32, U32), q: (U32, U32), inout k: U32) -> U32 {\n  pick(if c { p } else { q }, bump(inout k))\n}\n\
-pub fn owned(c: Bool, n: U32) -> U32 uses {Alloc} {\n  two(if c { Buf.zeroed(n) } else { Buf.zeroed(n) }, 1)\n}\n\
+pub fn owned(c: Bool, n: U32) -> U32 uses {Alloc} {\n  eat(if c { Buf.zeroed(n) } else { Buf.zeroed(n) }, 1)\n}\n\
 pub fn or_panic(c: Bool, h1: H) -> U32 {\n  let t = if c { h1.b } else { panic(\"no\") }\n  t.len()\n}\n\
 pub fn seq(hs: [H; 2], i: U32) -> F32 {\n  var s: F32 = 0.0\n  for x in hs[i].b {\n    s = s + x\n  }\n  s\n}\n";
 
@@ -79,7 +80,8 @@ fn a_place_not_copy_is_named_by_an_alias() {
 
 /// A `let` of a value not Copy it does not own is `unowned`: tails that
 /// read places (`e2`; the tuple a destructuring reads, its parts aliases),
-/// one owned tail named in its arm first (`e7`), and a value the
+/// one owned tail named in its arm first (`e7`, the temporary its call
+/// borrows, W8-04 U4-2), and a value the
 /// normalization holds (`held`). Of a Copy type or of owned tails, a `let`.
 #[test]
 fn a_let_of_a_value_it_does_not_own_is_unowned() {
@@ -90,7 +92,7 @@ fn a_let_of_a_value_it_does_not_own_is_unowned() {
     let e7 = item("e7");
     let at =
         e7.iter().position(|l| l.starts_with("let unowned __t: t.H = if c {")).unwrap_or_else(|| panic!("{e7:#?}"));
-    assert_eq!(e7[at + 1..at + 3], ["let __owned: t.H = t.mkh(n)", "__owned"], "{e7:#?}");
+    assert_eq!(e7[at + 1..at + 3], ["let __tmp: t.H = t.mkh(n)", "__tmp"], "{e7:#?}");
     assert!(has("held", "let unowned __t") && !has("held_copy", "let unowned"), "{:#?}", item("held"));
     assert!(has("held_copy", "let __t"), "{:#?}", item("held_copy"));
     assert!(has("owned", "let __t: Buf[F32] = if c {") && !has("owned", "let unowned"), "{:#?}", item("owned"));

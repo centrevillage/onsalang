@@ -67,6 +67,7 @@ impl<'m> Interp<'m> {
                 if let Value::Freed = std::mem::replace(&mut *b.borrow_mut(), Value::Freed) {
                     internal(span, "a `Buf` dropped twice");
                 }
+                self.count_buf(-1);
             }
             (None, v) => mismatch(span, "a `Buf` to drop", &v),
         }

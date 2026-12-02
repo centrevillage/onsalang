@@ -222,6 +222,34 @@ fn ret() -> Stmt {
     st(StmtKind::Return(None))
 }
 
+/// V-04 of a `hoisted` local (W8-04 U4-2): dropped if live out of the scope
+/// of its `let` (after the arm, in another arm, past a loop's body), it
+/// passes; dropped there not `hoisted`, of a path, or surely, read or
+/// written there, it is refused.
+#[test]
+fn v04_lets_a_hoisted_local_be_dropped_if_live_out_of_its_scope() {
+    let arm = || if_(vec![l(Z)], vec![]);
+    for stmts in [
+        vec![arm(), i(whole(Z))],
+        vec![if_(vec![l(Z)], vec![i(whole(Z)), ret()]), i(whole(Z))],
+        vec![wh(vec![arm(), i(whole(Z))])],
+    ] {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g(stmts, &[Z])), Ok(()), "{text}");
+    }
+    let refused = [
+        (vec![arm(), i(whole(Z))], &[][..], "local `z` dropped before definition"),
+        (vec![arm(), i(part(Z, 0))], &[Z][..], "local `z` dropped before definition"),
+        (vec![arm(), d(whole(Z))], &[Z][..], "local `z` dropped before definition"),
+        (vec![arm(), u(Z), i(whole(Z))], &[Z][..], "local `z` read before definition"),
+        (vec![arm(), s(whole(Z)), i(whole(Z))], &[Z][..], "local `z` written before definition"),
+    ];
+    for (stmts, hoisted, message) in refused {
+        let err = verify(&g(stmts, hoisted)).expect_err(message);
+        assert!(err.rule == Rule::V04 && err.message == message, "{message}: {err}");
+    }
+}
+
 /// Each rule broken alone (memo 6.1, 1 to 13).
 #[test]
 fn v11_rejects_each_rule_broken_alone() {
@@ -363,10 +391,18 @@ fn v11_accepts_the_paths_that_leave_a_local_live_where_it_is_used() {
         let text = format!("{stmts:?}");
         assert_eq!(verify(&g(stmts, &[])), Ok(()), "{text}");
     }
-    // A `hoisted` local of a kind of drop is defined again live till U4 drops it.
+    // R7 of a `hoisted` local of a kind of drop too (W8-04 U4-2 drops it if
+    // live out of the scope of its `let`): defined again while live, it is
+    // refused; past its drop, not.
     let twice = vec![if_(vec![l(Z), l(Z)], vec![]), if_(vec![l(Z)], vec![])];
-    assert_eq!(verify(&g(twice.clone(), &[Z])), Ok(()));
+    rejected(&g(twice.clone(), &[Z]), "the local `z` defined by a `let` while it is live");
     rejected(&g(twice, &[]), "the local `z` defined by a `let` while it is live");
+    let again = vec![if_(vec![l(Z)], vec![]), i(whole(Z)), if_(vec![l(Z)], vec![]), i(whole(Z))];
+    assert_eq!(verify(&g(again, &[Z])), Ok(()));
+    let looped = vec![wh(vec![if_(vec![l(Z)], vec![]), i(whole(Z))])];
+    assert_eq!(verify(&g(looped.clone(), &[Z])), Ok(()));
+    let leaked = vec![wh(vec![if_(vec![l(Z)], vec![])])];
+    rejected(&g(leaked, &[Z]), "the local `z` defined by a `let` where a path may leave it live");
 }
 
 /// The Core lowered from sources of each kind of owned local (the probes

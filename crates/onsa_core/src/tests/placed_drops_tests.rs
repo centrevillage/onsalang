@@ -100,10 +100,12 @@ fn an_exit_in_a_guard_drops_the_bindings_by_their_places() {
 
 /// The kind of drop of the instance decides (decision 1, 3): of a generic
 /// at `U32`, none; at `Buf[F32]`, a `Drop`. A value made and borrowed (a
-/// `Temp`, U4-2) is not dropped yet.
+/// `Temp`) is dropped after its call (W8-04 U4-2), and nothing else.
 #[test]
 fn an_instance_at_a_type_not_to_drop_drops_nothing() {
     assert_eq!(body("t.gen__U32"), "0:U32");
     assert_eq!(body("t.gen__Buf_F32"), "drop x; 0:U32");
-    assert!(!body("t.uses_gen").contains("drop"), "{}", body("t.uses_gen"));
+    let uses = body("t.uses_gen");
+    assert_eq!(uses.matches("drop").count(), 1, "{uses}");
+    assert!(uses.contains("let __r: U32 = t.len_of(__tmp); drop __tmp;"), "{uses}");
 }

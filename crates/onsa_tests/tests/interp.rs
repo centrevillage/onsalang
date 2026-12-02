@@ -402,3 +402,28 @@ fn the_order_of_aggregates_is_lexicographic_and_a_nan_that_decides_is_unordered(
          assert E.Y < E.Z(0, 0) && E.Z(1, 9) < E.Z(2, 0) && E.Z(2, 1) > E.Z(2, 0) && !(E.Z(3, 0) <= E.Z(2, 9))\n}\n",
     );
 }
+
+// ---- the temporaries the lowering drops (W8-04 U4-2) -------------------------------------------
+
+/// Every test of the case of the temporaries (`values/temps_dropped_run.onsa`)
+/// passes and leaves no `Buf` it made not dropped (`Interp::bufs`): each
+/// value made that a consumer borrows or that is read where it is made is
+/// dropped once, on the way it is consumed and on each way an exit leaves.
+#[test]
+fn temporaries_leave_no_buf() {
+    let path = onsa_tests::case::repo_root().join("tests/spec/values/temps_dropped_run.onsa");
+    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let (loaded, analyzed) = load(&src);
+    assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
+    let module = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let tests: Vec<_> = module.fns.iter().enumerate().filter(|(_, f)| f.test.is_some()).collect();
+    assert!(tests.len() >= 10, "{} tests", tests.len());
+    onsa_diag::stack::run(|| {
+        for (i, f) in tests {
+            let interp = Interp::new(&module);
+            let ran = interp.call(onsa_core::FnId(i as u32), Vec::new());
+            assert!(ran.is_ok(), "{}: {:?}", f.name, ran.err());
+            assert_eq!(interp.bufs(), 0, "{}: the `Buf`s made and not dropped", f.name);
+        }
+    });
+}

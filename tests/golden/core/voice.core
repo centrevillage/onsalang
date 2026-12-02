@@ -94,8 +94,9 @@ fn voice.resonator.render(cfg: voice.resonator.Config, params: voice.resonator.P
 fn test voice "resonator decays"() -> () {
   let __t@3: voice.resonator.Config = voice.resonator.Config {}
   let __t@4: voice.resonator.Params = voice.resonator.Params { fc: 500.0:F32, bw: 100.0:F32 }
-  let __arr: Buf[F32] = std.dsp.test.impulse(48000:U32)
-  let o: voice.resonator.Rendered = voice.resonator.render(__t@3, __t@4, span(__arr), 48000.0:F32)
+  let __tmp: Buf[F32] = std.dsp.test.impulse(48000:U32)
+  let o: voice.resonator.Rendered = voice.resonator.render(__t@3, __t@4, span(__tmp), 48000.0:F32)
+  drop __tmp
   let __shown: F64 = std.dsp.test.energy(span(o.0), 47000:U32, 48000:U32)
   if (!(__shown < 1e-12:F64)) {
     panic("assert energy(o.out, 47000, 48000) < 1.0e-12"; __shown, 1e-12:F64)

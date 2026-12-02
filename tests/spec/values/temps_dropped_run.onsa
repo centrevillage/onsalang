@@ -1,0 +1,283 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§5.3", "§9.1", "§7"]
+
+// W8-04 U4-2/i (§12.2, §3.5, §5.3, §9.1, §7): the values of the programs where a value made is borrowed by its consumer (a call, a receiver,
+// the base of an index or of a partial view) or read where it is made (the base of a field), and is dropped after its consumer runs, or where
+// an early exit leaves it first. §12.2: "値は、それを読む式の評価が終わった時に破棄される", and at an exit "抜けるときに破棄される". Each shape is
+// run on both ways (the arm that makes the value and the arm that does not, the exit taken and not), in the interpreter, whose drop of a value
+// that is wrong would be an internal error; a test of `onsa_tests` (`temporaries_leave_no_buf`) runs these tests and finds every `Buf` made
+// dropped. Every value is worked out by hand.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct A {
+  h: H,
+  k: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn mka(n: U32) -> A uses {Alloc} {
+  A { h: mkh(n), k: n }
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn idb(move b: Buf[F32]) -> Buf[F32] {
+  b
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+fn len_sp(s: Span[F32]) -> U32 {
+  s.len()
+}
+
+fn take(s: Span[F32]) -> U32 {
+  s.len()
+}
+
+fn eat_ref(h: H) -> U32 {
+  h.n * 10 + h.b.len()
+}
+
+fn two_ref(h: H, k: U32) -> U32 {
+  h.n * 10 + k
+}
+
+fn len2(a: Buf[F32], x: U32) -> U32 {
+  a.len() * 100 + x
+}
+
+fn opt(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn showf(o: Option[F32]) -> F32 {
+  match o {
+    Some(v) => v,
+    None => 99.0,
+  }
+}
+
+// --------------------------------------------------------------------- a consumer that borrows a value made
+
+fn by_call(n: U32) -> U32 uses {Alloc} {
+  len_of(mk(n))
+}
+
+fn by_receiver(n: U32) -> U32 uses {Alloc} {
+  mk(n).len()
+}
+
+fn by_index(n: U32) -> U32 uses {Alloc} {
+  len_of(mk2(n)[1])
+}
+
+fn by_index_view(n: U32) -> U32 uses {Alloc} {
+  len_sp(mk2(n)[0])
+}
+
+fn by_partial_view(move a: Buf[F32]) -> U32 uses {Alloc} {
+  take(idb(move a).slice(0, 1))
+}
+
+fn by_index_of_moved(n: U32) -> U32 uses {Alloc} {
+  len_sp(two(mk(n), mk(n + 1))[0]) * 10 + len_of(two(mk(n), mk(n + 2))[1])
+}
+
+fn by_statement(n: U32) -> U32 uses {Alloc} {
+  let k = len_of(mk(n))
+  var m = len_of(mk(n + 1))
+  m = m + len_of(mk(n + 2))
+  k * 100 + m
+}
+
+test "a value made is borrowed by a call, a receiver, an index and a partial view" {
+  assert by_call(3) == 3
+  assert by_receiver(4) == 4
+  assert by_index(5) == 6
+  assert by_index_view(5) == 5
+  assert by_partial_view(mk(4)) == 1
+  assert by_index_of_moved(2) == 24
+  assert by_statement(2) == 207
+}
+
+// --------------------------------------------------------------------- a value made read where it is made
+
+fn field_of_made(n: U32) -> U32 uses {Alloc} {
+  mkh(n).n + 1
+}
+
+fn path_of_made(n: U32) -> U32 uses {Alloc} {
+  mka(n).h.n + 1
+}
+
+fn field_of_arm(c: Bool) -> U32 uses {Alloc} {
+  (if c { mkh(1) } else { mkh(2) }).n
+}
+
+test "a value made is read where it is made" {
+  assert field_of_made(4) == 5
+  assert path_of_made(6) == 7
+  assert field_of_arm(true) == 1
+  assert field_of_arm(false) == 2
+}
+
+// --------------------------------------------------------------------- the tail of an arm, borrowed
+
+fn arm_or_place(c: Bool, n: U32, h2: H) -> U32 uses {Alloc} {
+  eat_ref(if c { mkh(n) } else { h2 })
+}
+
+fn arm_or_return(c: Bool, n: U32) -> U32 uses {Alloc} {
+  two_ref(if c { mkh(n) } else { return 3 }, 1)
+}
+
+fn arm_then_exit(c: Bool, n: U32, xs: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {
+  Some(len2(if c { mk(n) } else { xs }, opt(k)?))
+}
+
+test "the tail of an arm that makes a value and one that is a place" {
+  let h2 = mkh(7)
+  assert arm_or_place(true, 3, h2) == 33
+  assert arm_or_place(false, 3, h2) == 77
+}
+
+test "the tail of an arm that makes a value and an arm that returns" {
+  assert arm_or_return(true, 4) == 41
+  assert arm_or_return(false, 4) == 3
+}
+
+test "the tail of an arm and a later argument that exits" {
+  let xs = mk(5)
+  assert show(arm_then_exit(true, 7, xs, 3)) == 703
+  assert show(arm_then_exit(true, 7, xs, 0)) == 9999
+  assert show(arm_then_exit(false, 7, xs, 3)) == 503
+  assert show(arm_then_exit(false, 7, xs, 0)) == 9999
+}
+
+// --------------------------------------------------------------------- in a loop, a `continue` and a `break`
+
+fn loop_continue(n: U32, h2: H) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    s = s + eat_ref(if i % 2 == 0 {
+      mkh(i)
+    } else {
+      if i == 3 {
+        continue
+      }
+      h2
+    })
+  }
+  s
+}
+
+fn loop_break(n: U32, h2: H) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    s = s + eat_ref(if i % 2 == 0 {
+      mkh(i)
+    } else {
+      if i == 3 {
+        break
+      }
+      h2
+    })
+  }
+  s
+}
+
+fn loop_pending(n: U32, h2: H) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var i: U32 = 0
+  while i < n {
+    i = i + 1
+    s = s + two_ref(if i % 2 == 0 { mkh(i) } else { h2 }, if i == 2 { continue } else { 1 })
+  }
+  s
+}
+
+test "the tail of an arm in a loop and a `continue`" {
+  let h2 = mkh(7)
+  assert loop_continue(6, h2) == 220
+}
+
+test "the tail of an arm in a loop and a `break`" {
+  let h2 = mkh(7)
+  assert loop_break(6, h2) == 99
+}
+
+test "a value made waits in a loop for a later argument that continues" {
+  let h2 = mkh(7)
+  assert loop_pending(5, h2) == 254
+}
+
+// --------------------------------------------------------------------- an exit in a partial view or an index (R-557)
+
+fn recv_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(idb(move a).slice(0, o?).len())
+}
+
+fn idx_exit(move a: Buf[F32], o: Option[U32]) -> Option[F32] uses {Alloc} {
+  Some(idb(move a)[o?])
+}
+
+fn idx_wait_exit(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(len_sp(two(move a, move b)[o?]))
+}
+
+fn arg_slice_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(len_sp(idb(move a).slice(0, o?)))
+}
+
+test "an exit in the range of a partial view of a receiver" {
+  assert show(recv_exit(mk(4), Some(2))) == 2
+  assert show(recv_exit(mk(4), None)) == 9999
+}
+
+test "an exit in the index of a value made" {
+  assert showf(idx_exit(mk(4), Some(1))) == 0.0
+  assert showf(idx_exit(mk(4), None)) == 99.0
+}
+
+test "an exit in the index of a value made that a call borrows" {
+  assert show(idx_wait_exit(mk(4), mk(5), Some(1))) == 5
+  assert show(idx_wait_exit(mk(4), mk(5), None)) == 9999
+}
+
+test "an exit in the range of a partial view that a call borrows" {
+  assert show(arg_slice_exit(mk(4), Some(3))) == 3
+  assert show(arg_slice_exit(mk(4), None)) == 9999
+}

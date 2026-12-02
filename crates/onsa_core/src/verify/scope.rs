@@ -196,7 +196,18 @@ impl<'a> V<'a> {
     pub(super) fn stmt(&mut self, s: &'a Stmt) -> R<()> {
         let outer = self.at.replace(s.span);
         let (var, begun) = (self.env.variable(&s.kind), self.stmt_begin(s));
-        self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var)?;
+        // V-04: a `hoisted` local is dropped if live out of the scope of its
+        // `let` too (W8-04 U4-2, a temporary of an arm), nor read nor written there.
+        let out = match &s.kind {
+            StmtKind::Drop { place: Place::Local(l), when: DropWhen::IfLive, .. } => {
+                Some(*l).filter(|l| !self.visible[l.0 as usize] && self.f.is_some_and(|f| f.hoisted.contains(l)))
+            }
+            _ => None,
+        };
+        out.iter().for_each(|l| self.visible[l.0 as usize] = true);
+        let walked = self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var);
+        out.iter().for_each(|l| self.visible[l.0 as usize] = false);
+        walked?;
         self.stmt_here(s)?;
         let way = match s.kind.way() {
             None => None,

@@ -100,6 +100,7 @@ impl<'m> Interp<'m> {
                     TyKind::Buf(e) => *e,
                     _ => internal(span, "Buf.zeroed type"),
                 };
+                self.count_buf(1);
                 Ok(Value::Buf(slot(Value::Array(zero_array(self.m, elem, n)))))
             }
             _ => internal(span, "not a sequence primitive"),
