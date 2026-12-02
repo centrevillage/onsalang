@@ -375,6 +375,11 @@ pub(crate) fn lower_match_with(
     let mut exits = Vec::new();
     for (i, arm) in arms.iter().enumerate() {
         let (test, binds) = arm_test(lw, cx, arm.pat, &place)?;
+        // The last arm of no guard: a value that reaches it is of its pattern
+        // (§7, only those count to cover all), so it has no test, and no path
+        // falls through the `match`. Its test is made still: of a pattern of
+        // no lowering, `arm_test` says so (E0200).
+        let test = test.filter(|_| i + 1 < arms.len() || arm.guard.is_some());
         let mut inner = Vec::new();
         if binds {
             pat_bind(lw, cx, arm.pat, &place, &mut inner)?;

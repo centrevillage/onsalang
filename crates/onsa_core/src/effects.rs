@@ -8,7 +8,7 @@ use crate::ir::{
     Arg, BinOp, Bounds, Expr, ExprKind, Lit, LocalId, Mode, Overflow, Place, Stmt, StmtKind, TyKind, Types, UnOp,
 };
 use crate::prim::PrimEffect;
-use crate::walk::{Child, Shape, expr_children, place_children, shape};
+use crate::walk::{Child, Shape, expr_children, place_children, shape, walk_expr};
 
 /// What a node does itself, its children not counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,8 +144,20 @@ fn writes_or(args: &[Arg], other: Own) -> Own {
 /// Whether evaluating `e` a second time gives the same value or the same
 /// panic, in the same order (what the lowering may evaluate again, V-23): no
 /// node of it has an effect, writes or is a form of statements.
+/// None takes the value of a place ([`takes`]): evaluated again, it would
+/// take what it took already.
 pub fn repeatable(e: &Expr, tys: &Types) -> bool {
-    every(e, tys, |o| matches!(o, Own::Pure | Own::Panics))
+    every(e, tys, |o| matches!(o, Own::Pure | Own::Panics)) && !takes(e)
+}
+
+/// Whether a node of `e`, in its blocks too, is a `Move` or a `Dup`: it
+/// takes or copies the value of a place, which [`own`] counts `Pure` (V-10)
+/// but which is not to be evaluated twice ([`repeatable`]) nor dropped
+/// ([`pure`]): the place is gone or its value is shared (V-11, V-12).
+pub fn takes(e: &Expr) -> bool {
+    let mut any = false;
+    walk_expr(e, &mut |x| any |= matches!(x.kind, ExprKind::Move(_) | ExprKind::Dup(_)));
+    any
 }
 
 /// Whether `e` is a literal or a constant: its evaluation does nothing, and
@@ -185,9 +197,9 @@ pub fn writes_none(e: &Expr, tys: &Types) -> bool {
 }
 
 /// Whether evaluating `e` gives its value and does nothing else: no node of
-/// it may panic, has an effect or writes.
+/// it may panic, has an effect or writes, and none [`takes`].
 pub fn pure(e: &Expr, tys: &Types) -> bool {
-    every(e, tys, |o| o == Own::Pure)
+    every(e, tys, |o| o == Own::Pure) && !takes(e)
 }
 
 /// Whether what every node of `e` does itself is `ok`.

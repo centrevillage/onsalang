@@ -1,9 +1,9 @@
 //! The table of `effects::own` row by row (W8-03): what a node does itself,
-//! its children not counted, and `repeatable` of a tree.
+//! its children not counted, and `repeatable`, `pure` and `takes` of a tree.
 
 use onsa_diag::{FileId, Span};
 
-use crate::effects::{Own, own, repeatable};
+use crate::effects::{Own, own, pure, repeatable, takes};
 use crate::ir::*;
 use crate::prim::{CheckedOp, MathFn, PendingPrim, Prim};
 
@@ -106,4 +106,39 @@ fn each_row_of_the_table_of_own() {
     assert!(repeatable(&div, &tys));
     let call = Expr::new(i32_, sp(), ExprKind::Call { fn_: FnId(0), args: Vec::new() });
     assert!(!repeatable(&bin(BinOp::Add, Overflow::Wrap, x(), call), &tys));
+}
+
+/// W8-04 U3-0: a tree a node of which takes or copies the value of a place
+/// (`Move`, `Dup`), in a block too, is neither repeatable nor pure; `own`
+/// counts each of them `Pure` still (V-10).
+#[test]
+fn a_tree_that_takes_is_not_repeatable_nor_pure() {
+    let tys = Types::default();
+    let u = || local(Types::U32);
+    let at = |kind| Expr::new(Types::U32, sp(), kind);
+    let mv = || at(ExprKind::Move(Place::Local(LocalId(0))));
+    let dup = || at(ExprKind::Dup(Place::Local(LocalId(0))));
+    let tuple = |a| at(ExprKind::Tuple(vec![a, lit(Types::U32, 3)]));
+    let field = |b| at(ExprKind::Field { base: Box::new(b), index: 1 });
+    let block = |v| at(ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(v)) }));
+    let add = |a, b| bin(BinOp::Add, Overflow::Wrap, a, b);
+    let checked = |a, b| bin(BinOp::Add, Overflow::Checked, a, b);
+    // The tree, whether it takes, is repeatable and is pure.
+    let rows = [
+        (u(), false, true, true),
+        (mv(), true, false, false),
+        (dup(), true, false, false),
+        (field(tuple(mv())), true, false, false),
+        (field(tuple(u())), false, true, true),
+        (add(u(), mv()), true, false, false),
+        (add(u(), u()), false, true, true),
+        (checked(dup(), u()), true, false, false),
+        (checked(u(), u()), false, true, false),
+        (block(u()), false, false, false),
+        (block(mv()), true, false, false),
+    ];
+    for (e, t, r, p) in &rows {
+        assert_eq!((takes(e), repeatable(e, &tys), pure(e, &tys)), (*t, *r, *p), "{e:?}");
+    }
+    assert_eq!((own(&mv(), &tys), own(&dup(), &tys)), (Own::Pure, Own::Pure));
 }

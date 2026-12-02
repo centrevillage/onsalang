@@ -16,6 +16,7 @@ mod effects_tests;
 mod materialize_tests;
 mod normal_form_tests;
 mod ord_tests;
+mod order_move_tests;
 mod order_source_tests;
 mod order_tests;
 mod owned_tests;
@@ -185,6 +186,36 @@ fn match_with_guard_uses_exits() {
     assert_eq!(diags[0].code, onsa_diag::Code::E0200, "{diags:?}");
     assert!(diags[0].message.contains("the value of a `match`"), "{diags:?}");
     assert_eq!(diags[0].notes.len(), 1, "{diags:?}");
+}
+
+/// X1 (W8-04 U3-0): of a general `match`, the last arm of no guard has no
+/// test (§7: the arms of no guard cover every value), so no path falls
+/// through it: of `Bool`, and of arms of guards before it; a pattern of no
+/// lowering in it is reported still (E0200). An arm of a guard keeps its test.
+#[test]
+fn the_last_arm_of_no_guard_has_no_test() {
+    let arm = |pat: &str, v: &str| format!("    {pat} => {{\n      y = {v}\n    }},\n");
+    let f = |params: &str, arms: &[String]| {
+        format!("pub fn f(inout y: I32, {params}) {{\n  match x {{\n{}  }}\n}}\n", arms.concat())
+    };
+    let d = text(&f("x: Bool", &[arm("true", "1"), arm("false", "2")]));
+    assert!(
+        d.contains("if (x == true) {") && !d.contains("(x == false)") && d.contains("} or {\n    y = 2:I32"),
+        "{d}"
+    );
+    let guards = [arm("true if c", "1"), arm("false if c", "2"), arm("true", "3"), arm("false", "4")];
+    let d = text(&f("x: Bool, c: Bool", &guards));
+    assert!(d.matches("(x == false)").count() == 1 && d.contains("} or {\n    y = 4:I32"), "{d}");
+    let d = text(&f("x: Option[I32]", &[arm("Some(v) if v > 0", "v"), arm("Some(v)", "-v"), arm("None", "0")]));
+    assert!(d.contains("(tag(x) == 1:U8)") && !d.contains("(tag(x) == 0:U8)"), "{d}");
+    // The or-pattern with bindings of the last arm is E0200, as that of an arm before it.
+    let e = "pub enum E { A(I32), B(I32), C(I32), D(I32) }\n";
+    let last = [arm("E.A(v) if v > 0", "v"), arm("E.A(v) | E.B(v)", "v"), arm("E.C(v) | E.D(v)", "v")];
+    let src = format!("{e}{}", f("x: E", &last));
+    let diags = core_err(&src);
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert!(diags.iter().any(|d| src[d.span.start as usize..].starts_with("E.C(v) | E.D(v)")), "{diags:?}");
+    assert!(diags.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("or-patterns")), "{diags:?}");
 }
 
 #[test]

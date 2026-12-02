@@ -13,7 +13,7 @@ use super::cond::{Arm, Opened};
 use super::index::Index;
 use super::{Left, Pending, R, Slot, Term, Walk, internal};
 use crate::effects::{self, Own};
-use crate::ir::{Expr, Types};
+use crate::ir::{Expr, ExprKind, Types};
 use crate::paths::{self, Path};
 use crate::walk::{
     Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, read_as_place,
@@ -59,6 +59,7 @@ pub(crate) struct Mark {
     events: u32,
     pub(super) seen: SeenMark,
     pub(super) reads: usize,
+    gone: usize,
 }
 
 /// What the head of a node, a statement or a step of a place tells the
@@ -125,6 +126,16 @@ impl Walk<'_> {
             reads.push((p.and_then(|p| known.path(p)), true));
         });
         let read = start..self.reads.len();
+        // A `Move` and a `Dup` read their place whole (as `paths::reads`);
+        // a `Move` leaves its root gone once its place is walked (`Walk::gone`).
+        let taken = match &x.kind {
+            ExprKind::Move(p) => Some((Path::of_place(&self.alias, p), true)),
+            ExprKind::Dup(p) => Some((Path::of_place(&self.alias, p), false)),
+            _ => None,
+        };
+        if let Some((p, _)) = &taken {
+            self.reads.push((self.known(p.clone()), true));
+        }
         let mut writes = Vec::new();
         if own == Own::Writes && !m.writes.call(x, &self.alias, &mut |_, p| writes.push(self.known.path(p))) {
             writes.push(None);
@@ -148,6 +159,9 @@ impl Walk<'_> {
             let at = self.seen.mark();
             writes.into_iter().for_each(|w| self.seen.write(w));
             rest.seen = (at, self.seen.written());
+        }
+        if let Some((p, true)) = taken.filter(|_| !self.dead) {
+            self.gone.push(self.known(Path { root: p.root, steps: Vec::new() }));
         }
         Ok((Rest { reads: start..self.reads.len(), place: read, ..rest }, pending, arm))
     }
@@ -258,7 +272,8 @@ impl Walk<'_> {
     /// 2.1): (w) it writes and the child put statements out; (a) its effects
     /// or an element made apart are left and what the child put out acts;
     /// (a') its effects are left and the child is an element made apart;
-    /// (b) it reads a place the child's statements write ([`Pending::met`]);
+    /// (b) it reads a place the child's statements write ([`Pending::met`]),
+    /// or the root of a place a `Move` of the child took (`Walk::gone`);
     /// (b') it wrote a place, seen out of it, that the child reads still;
     /// (c) its effects are left and so are the child's, both counted (of
     /// E1, the child is the node, `counted`). One taken whose effects or
@@ -280,9 +295,13 @@ impl Walk<'_> {
     ) -> Vec<(usize, Term, bool)> {
         let (put, mut acting, mut taken) = (self.out.len() > m.out, self.acts(m), Vec::new());
         let end = self.seen.written();
-        let out = self.seen.outside(m.seen, end);
+        // Of (b), a root a `Move` took since `m` is written too (`Walk::gone`).
+        let gone =
+            || self.gone[m.gone..].iter().filter(|g| g.as_ref().is_none_or(|g| !self.seen.since(m.seen, g.root)));
+        let out = self.seen.outside(m.seen, end) || gone().next().is_some();
         let (any, wrote) = pending.fold();
-        let met = if out { pending.met(&self.reads, self.seen.seen_out(m.seen, end)) } else { Vec::new() };
+        let met =
+            if out { pending.met(&self.reads, self.seen.seen_out(m.seen, end).chain(gone())) } else { Vec::new() };
         let (reads, read) = (!met.is_empty(), || !r.reads.is_empty());
         if term(put, acting, (&any, wrote), r, counted, (|| reads, read)).is_none() {
             return taken;
@@ -340,7 +359,8 @@ impl Walk<'_> {
 
     /// Where the walk is.
     pub(crate) fn mark(&self) -> Mark {
-        Mark { out: self.out.len(), events: self.events, seen: self.seen.mark(), reads: self.reads.len() }
+        let (seen, reads, gone) = (self.seen.mark(), self.reads.len(), self.gone.len());
+        Mark { out: self.out.len(), events: self.events, seen, reads, gone }
     }
 }
 

@@ -143,7 +143,8 @@ fn a_drop_or_a_move_not_of_the_kind_of_its_type_is_rejected() {
 }
 
 /// The dump of the nodes (`move p`, `drop p via f`, `drop if_live p`), what
-/// they do (a `Move` takes a value, no effect to order; a `Drop` acts), and
+/// they do (a `Move` takes a value, no effect to order, but neither pure
+/// nor repeatable; a `Drop` acts), and
 /// a call of a value moved stays one tree in the normal form, as verified.
 #[test]
 fn a_move_is_a_read_of_no_effect_and_a_drop_acts() {
@@ -171,7 +172,8 @@ fn a_move_is_a_read_of_no_effect_and_a_drop_acts() {
     let want = "  __drop.t_H(move move p0)\n  drop if_live p1\n  drop p2 via __drop.t_H\n";
     assert!(text.contains(want), "{text}");
     assert_eq!(crate::effects::own(&moved, &m.tys), crate::effects::Own::Pure);
-    assert!(crate::effects::pure(&moved, &m.tys) && crate::effects::repeatable(&moved, &m.tys));
+    // Not to be dropped nor evaluated twice (`effects::takes`, W8-04 U3-0).
+    assert!(!crate::effects::pure(&moved, &m.tys) && !crate::effects::repeatable(&moved, &m.tys));
     let s = &g.body.as_ref().expect("body").stmts;
     assert_eq!(crate::effects::stmt(&s[2]), crate::effects::Own::Effect);
 }

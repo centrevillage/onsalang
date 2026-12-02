@@ -69,6 +69,10 @@ pub(crate) struct Walk<'a> {
     locals: Vec<Local>,
     /// Of the statements put out: the places written and the locals declared.
     pub(crate) seen: Seen,
+    /// The roots of the places a `Move` took, of the nodes walked: written
+    /// to (b) of `Walk::before` alone (W8-04 U3), not to `seen`, which what
+    /// acts and (w) read; `None` of one not known.
+    gone: Vec<Option<Path>>,
     /// Of the statements put out: the nodes of effects left in their trees
     /// (an element made apart too), the statements that loop or leave.
     events: u32,
@@ -150,6 +154,7 @@ impl<'a> Walk<'a> {
             fixed: Vec::new(),
             locals: Vec::new(),
             seen,
+            gone: Vec::new(),
             events: 0,
             reads,
             visible,

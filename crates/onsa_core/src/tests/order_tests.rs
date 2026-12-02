@@ -61,7 +61,7 @@ fn next(body: &str) -> String {
 }
 
 /// `text` without the numbers of the locals.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
