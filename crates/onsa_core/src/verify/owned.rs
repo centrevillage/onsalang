@@ -36,18 +36,32 @@
 //! requirement of R8, an assignment of the whole to a local not live (U5,
 //! which drops it first: [`V::owned_place`]); R13, a bare read of an owned
 //! local where a value is taken (U3, which moves it); the parts, the leaks,
-//! the tags and the elements (U6). A loop is seen in its first turn
-//! (U3a2 makes its summary): its head is its entry, and past it the states
-//! are those of the paths that leave by its condition (not the literal
-//! `true`) or by a `break` of it (of one past the body of a loop in it too);
-//! a `continue` goes to its head, not seen. That misses the errors of a
-//! later turn and rejects no correct program: a set of the first turn is in
-//! the set of every turn, and each requirement is that the set be in one.
+//! the tags and the elements (U6).
+//!
+//! A loop (decision 1, 1, on one walk): in it, the state of a local is an
+//! effect on its head, a pair: whether a path keeps the state of the head
+//! (`THRU`), and the states the other paths left. A requirement of the
+//! states those left is checked where it is; one of the head is sent to the
+//! loop ([`Frame::sent`]), once by local and requirement. Past the body, the
+//! head is known: its entry joined to what the paths left that end the body
+//! or `continue` it, as a later turn adds none (each effect keeps the head or
+//! sets a state). The requirements sent are checked on it, and those of a
+//! head kept on to the loop around; past the loop, the states are those of
+//! the paths that leave by its condition (not the literal `true`) or by a
+//! `break` of it, the head put in, and so are those of a jump to a loop
+//! around it. Opaque meets every requirement there too. U6, which reads the
+//! parts, requires of a path of a root that keeps the head a head live, and
+//! rejects a join of parts and a head.
 //!
 //! The states are planes of bits, one plane by state and one bit by owned
-//! local: a copy or a union is O(⌈T/64⌉) of T owned locals, at each arm,
-//! loop and jump; a node is O(1). A function with no owned local keeps no
-//! state (the checks of the forms alone run: R5, R6, R12).
+//! local: a copy, a union or a head put in is O(⌈T/64⌉) of T owned locals,
+//! at each arm, loop and jump; a node is O(1), and a requirement sent is
+//! checked once by loop it is sent past. A function with no owned local
+//! keeps no state (the checks of the forms alone run: R5, R6, R12).
+
+use std::collections::HashSet;
+
+use onsa_diag::Span;
 
 use super::scope::{Event, Jump};
 use super::{R, Rule, V};
@@ -59,7 +73,9 @@ const LIVE: u8 = 1;
 const GONE: u8 = 2;
 const UNDEF: u8 = 4;
 const OPAQUE: u8 = 8;
-const PLANES: usize = 4;
+/// In a loop, a path keeps the state of its head: the last plane.
+const THRU: u8 = 16;
+const PLANES: usize = 5;
 
 /// The sets of states of the owned locals: plane `b` of the words holds the
 /// bits of the state `1 << b`, a bit by local.
@@ -83,6 +99,48 @@ impl St {
     fn or(&mut self, o: &St) {
         self.0.iter_mut().zip(&o.0).for_each(|(a, b)| *a |= b);
     }
+
+    /// The head of a loop, of the size of `self`: each local keeps it.
+    fn head(&self) -> St {
+        let mut s = St(vec![0; self.0.len()]);
+        let w = s.0.len() / PLANES;
+        s.0[(PLANES - 1) * w..].fill(!0);
+        s
+    }
+
+    /// Of `o`, the states its paths left (not `THRU`), joined.
+    fn or_left(&mut self, o: &St) {
+        let w = self.0.len() / PLANES;
+        self.0[..(PLANES - 1) * w].iter_mut().zip(&o.0).for_each(|(a, b)| *a |= b);
+    }
+
+    /// The head `h` of the loop put in: a path that keeps it has its states.
+    fn put(&mut self, h: &St) {
+        let w = self.0.len() / PLANES;
+        for j in 0..w {
+            let thru = self.0[(PLANES - 1) * w + j];
+            for b in 0..PLANES {
+                let word = &mut self.0[b * w + j];
+                *word = if b == PLANES - 1 { thru & h.0[b * w + j] } else { *word | thru & h.0[b * w + j] };
+            }
+        }
+    }
+}
+
+/// Why the states `s` are not all in `allowed`; `None`: they are, or
+/// opaque, or of the head of a loop (`THRU`, what it is required of).
+fn why(s: u8, allowed: u8) -> Option<&'static str> {
+    let bad = s & !allowed & !OPAQUE & !THRU;
+    let all = s & !bad & !OPAQUE == 0;
+    Some(match (bad & GONE != 0, bad & UNDEF != 0, all) {
+        _ if bad == 0 => return None,
+        (true, _, true) => "after a move or a drop",
+        (true, _, false) => "where a path may have moved or dropped it",
+        (false, true, true) => "before its definition",
+        (false, true, false) => "where a path may leave it undefined",
+        (false, false, true) => "while it is live",
+        (false, false, false) => "where a path may leave it live",
+    })
 }
 
 /// `more` joined to the union `sum` (`None`: of no path yet).
@@ -103,10 +161,57 @@ struct Kept {
 
 /// A loop or an `Exits` around the node: the mark of `V::undo` before it,
 /// and the union of the paths that leave it (of a loop, by its condition
-/// and its `break`s; of an `Exits`, by its `Leave`s).
+/// and its `break`s; of an `Exits`, by its `Leave`s). Of a loop, in which
+/// the states are effects on its head: the states of its entry, of the
+/// paths that `continue` it, those of the jumps to a loop around it (its
+/// number, a `break`, the union of their states), and the requirements on
+/// its head.
+#[derive(Default)]
 struct Frame {
     mark: usize,
     out: Option<St>,
+    entry: St,
+    cont: Option<St>,
+    outs: Vec<(usize, bool, St)>,
+    sent: Vec<Sent>,
+    seen: HashSet<(usize, u8)>,
+}
+
+impl Frame {
+    /// The requirement `s` sent to this loop, once by local and requirement.
+    fn send(&mut self, s: Sent) {
+        if self.seen.insert((s.n, s.allowed)) {
+            self.sent.push(s);
+        }
+    }
+}
+
+/// A requirement on the head of a loop: the owned local `n` `what` (read,
+/// moved, …) at `at` is in a state of `allowed`, its other paths having left
+/// it in `here`.
+#[derive(Clone, Copy)]
+struct Sent {
+    n: usize,
+    allowed: u8,
+    what: &'static str,
+    at: Option<Span>,
+    here: u8,
+}
+
+/// The state `st` of a jump to the loop `t`, a `break` or else a
+/// `continue`, to the innermost of `loops`: of it, or one to a loop around,
+/// joined to those of the same loop and kind (one by loop around and kind).
+fn route(loops: &mut [Frame], t: usize, brk: bool, st: St) {
+    let last = loops.len().wrapping_sub(1);
+    let Some(l) = loops.last_mut() else { return };
+    match (t == last, brk) {
+        (true, true) => join(&mut l.out, &st),
+        (true, false) => join(&mut l.cont, &st),
+        (false, _) => match l.outs.iter_mut().find(|o| (o.0, o.1) == (t, brk)) {
+            Some(o) => o.2.or(&st),
+            None => l.outs.push((t, brk, st)),
+        },
+    }
 }
 
 /// The state of the owned locals of a function.
@@ -165,21 +270,22 @@ impl V<'_> {
     }
 
     /// The owned local of number `n`, `what` (read, moved, …), is in a state
-    /// of `allowed`, or opaque.
-    fn require(&self, n: usize, allowed: u8, what: &str) -> R<()> {
+    /// of `allowed`, or opaque: of the states the paths left, here; of the
+    /// head of the loop, if a path keeps it, sent to the loop.
+    fn require(&mut self, n: usize, allowed: u8, what: &'static str) -> R<()> {
         let s = self.owned.now.get(n);
-        let bad = s & !allowed & !OPAQUE;
-        if bad == 0 {
-            return Ok(());
+        if let Some(why) = why(s, allowed) {
+            return self.owned_err(n, what, why);
         }
-        let why = match (bad & GONE != 0, bad & UNDEF != 0, s & !bad & !OPAQUE == 0) {
-            (true, _, true) => "after a move or a drop",
-            (true, _, false) => "where a path may have moved or dropped it",
-            (false, true, true) => "before its definition",
-            (false, true, false) => "where a path may leave it undefined",
-            (false, false, true) => "while it is live",
-            (false, false, false) => "where a path may leave it live",
-        };
+        if s & THRU != 0
+            && let Some(l) = self.owned.loops.last_mut()
+        {
+            l.send(Sent { n, allowed, what, at: self.at, here: s & !THRU });
+        }
+        Ok(())
+    }
+
+    fn owned_err(&self, n: usize, what: &str, why: &str) -> R<()> {
         let name = self.f.map_or("", |f| &f.locals[self.owned.kept[n].local.0 as usize].name);
         Err(self.err(Rule::V11, format!("the local `{name}` {what} {why}")))
     }
@@ -199,7 +305,7 @@ impl V<'_> {
     }
 
     /// R1: a read of an owned local is of a live one.
-    pub(super) fn owned_read(&self, l: LocalId) -> R<()> {
+    pub(super) fn owned_read(&mut self, l: LocalId) -> R<()> {
         self.owned_here(l).map_or(Ok(()), |n| self.require(n, LIVE, "read"))
     }
 
@@ -228,6 +334,9 @@ impl V<'_> {
             let msg =
                 format!("the local `{}` {what} owns no value (a borrowed parameter, an `Unowned`, an alias)", l.name);
             return Err(self.err(Rule::V11, msg));
+        }
+        if whole && matches!(role, PlaceRole::Write) && l.kind == LocalKind::Unowned {
+            return Err(self.err(Rule::V11, format!("the local `{}` that owns nothing is assigned whole", l.name)));
         }
         let Some(n) = self.owned_here(root) else { return Ok(()) };
         let next = match (whole, role) {
@@ -270,7 +379,7 @@ impl V<'_> {
 
     /// R11: where the function returns (past the value of a `Return`, at the
     /// end of its body), reached, each `inout` parameter is live.
-    pub(super) fn owned_exit(&self) -> R<()> {
+    pub(super) fn owned_exit(&mut self) -> R<()> {
         let Some(f) = self.f else { return Ok(()) };
         for p in f.params.iter().filter(|p| p.mode == Mode::Inout) {
             if let Some(n) = self.owned_here(p.local) {
@@ -311,7 +420,7 @@ impl V<'_> {
                     }
                 }
             }
-            Event::Exits => o.exits.push(Frame { mark: self.undo.len(), out: None }),
+            Event::Exits => o.exits.push(Frame { mark: self.undo.len(), ..Frame::default() }),
             Event::Exited => {
                 if let Some(Frame { out: Some(out), .. }) = o.exits.pop() {
                     match r.was {
@@ -326,16 +435,17 @@ impl V<'_> {
         Ok(())
     }
 
-    /// A loop, in its first turn (U3a2 makes its summary), and a jump: the
-    /// state of a path that leaves a loop by its condition or by a `break`,
-    /// or an `Exits` by a `Leave`, with the locals defined in it undefined
-    /// (R10), is of the paths past it; a `continue` goes to the head of a
-    /// later turn.
+    /// A loop and a jump. Entered, a loop keeps its entry, and in it each
+    /// local keeps the head; past its condition, the state of the paths that
+    /// leave by it is kept. A jump, the locals defined in what it leaves
+    /// undefined (R10), goes to the `Exits` it leaves or, of a loop, to the
+    /// innermost ([`route`]). Past a loop: [`V::owned_looped`].
     fn owned_loop(&mut self, e: Event) -> R<()> {
         let (Owned { slot, kept, now, loops, exits, .. }, r) = (&mut self.owned, &self.reach);
-        let frame = match e {
+        let (t, brk) = match e {
             Event::Loop { .. } => {
-                loops.push(Frame { mark: self.undo.len(), out: None });
+                let entry = std::mem::replace(now, now.head());
+                loops.push(Frame { mark: self.undo.len(), entry, ..Frame::default() });
                 return Ok(());
             }
             Event::Body => {
@@ -344,20 +454,62 @@ impl V<'_> {
                 }
                 return Ok(());
             }
-            Event::Looped => {
-                if let Some(out) = loops.pop().and_then(|l| l.out) {
-                    *now = out;
-                }
-                return Ok(());
-            }
-            Event::Jump(Jump::Break(t)) if !r.was => loops.get_mut(t),
-            Event::Jump(Jump::Leave) if !r.was => exits.last_mut(),
+            Event::Looped => return self.owned_looped(),
+            Event::Jump(Jump::Break(t)) if !r.was => (Some(t), true),
+            Event::Jump(Jump::Continue(t)) if !r.was => (Some(t), false),
+            Event::Jump(Jump::Leave) if !r.was => (None, true),
             _ => return Ok(()),
         };
-        let Some(frame) = frame else { return Err(self.err(Rule::V11, "a jump out of no loop or `Exits` walked")) };
+        let frame = match t {
+            Some(t) => loops.get(t),
+            None => exits.last(),
+        };
+        let Some(mark) = frame.map(|f| f.mark) else {
+            return Err(self.err(Rule::V11, "a jump out of no loop or `Exits` walked"));
+        };
         let mut st = now.clone();
-        close(slot, kept, &mut st, &self.undo[frame.mark..]);
-        join(&mut frame.out, &st);
+        close(slot, kept, &mut st, &self.undo[mark..]);
+        match (t, exits.last_mut()) {
+            (Some(t), _) => route(loops, t, brk, st),
+            (None, Some(x)) => join(&mut x.out, &st),
+            (None, None) => {}
+        }
+        Ok(())
+    }
+
+    /// Past a loop: its head is its entry joined to the states left by the
+    /// paths that end its body or `continue` it; the requirements sent to it
+    /// are checked on that, at where they were sent from, and those of a
+    /// head kept sent on to the loop around. The states past it and those of
+    /// the jumps to a loop around are the head put in.
+    fn owned_looped(&mut self) -> R<()> {
+        let (o, was) = (&mut self.owned, self.reach.was);
+        let Some(f) = o.loops.pop() else { return Ok(()) };
+        let mut head = f.entry;
+        for back in [(!was).then_some(&o.now), f.cont.as_ref()].into_iter().flatten() {
+            head.or_left(back);
+        }
+        for s in &f.sent {
+            let h = head.get(s.n);
+            let here = s.here | h & !THRU;
+            if let Some(why) = why(s.here | h, s.allowed) {
+                self.at = s.at;
+                return self.owned_err(s.n, s.what, why);
+            }
+            if h & THRU != 0
+                && let Some(l) = o.loops.last_mut()
+            {
+                l.send(Sent { here, ..*s });
+            }
+        }
+        if let Some(mut out) = f.out {
+            out.put(&head);
+            o.now = out;
+        }
+        for (t, brk, mut st) in f.outs {
+            st.put(&head);
+            route(&mut o.loops, t, brk, st);
+        }
         Ok(())
     }
 }

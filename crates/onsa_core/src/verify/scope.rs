@@ -115,7 +115,10 @@ impl Reach {
             }
             Event::Looped => self.dead = !self.loops.pop().is_some_and(|l| l.cond || l.brk),
             Event::Exits => self.exits.push(false),
-            Event::Exited => self.dead = self.was && !self.exits.pop().unwrap_or_default(),
+            Event::Exited => {
+                let left = self.exits.pop().unwrap_or_default();
+                self.dead = self.was && !left;
+            }
             Event::Stop => self.dead = true,
             Event::Jump(j) => {
                 match j {
@@ -142,7 +145,10 @@ impl<'a> V<'a> {
     /// steps first, then the readers run: of `Armed` and `Jump`, they read
     /// the reach before the event (`was`), of `Joined`, `Looped` and
     /// `Exited` the reach past it (`dead`) and, of the end of the last arm
-    /// or of the body, before it (`was`).
+    /// or of the body, before it (`was`). The loops a reader keeps are
+    /// those of the reach, by the same number (a jump's [`Jump`]): a reader
+    /// that keeps no state of a function (V-21 of one of no alias, V-11 of
+    /// one of no owned local) leaves out each event of it, or none.
     fn event(&mut self, e: Event) -> R<()> {
         self.reach.step(e);
         self.alias_event(e)?;

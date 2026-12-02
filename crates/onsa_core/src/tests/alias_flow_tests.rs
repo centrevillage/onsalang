@@ -17,7 +17,11 @@
 //! `_` always, each left at its end, and whose arm `| {…}` is the statements
 //! as they are; `lv` a `Leave`; `ifc {…} {…} {…}` an `if` whose condition
 //! runs the statements of its first block; `lg {…}` the right operand of a
-//! `&&`. V-07 on where a `Leave` stands, in the same text.
+//! `&&`. V-07 on where a `Leave` stands, in the same text. The text is
+//! read by the tests of V-11 too (`owned_tests.rs`), with the forms of
+//! its locals: `m`, `d`, `i`, `s`, `l`, `ps` (a `panic` that shows it),
+//! and of a second local `m2`, …, `l2`, `u2`, `ps2` ([`N::O`]), and the
+//! jumps past more bodies `b2`, `c2`, `b3`, `c3` ([`N::J`]).
 
 use onsa_diag::{FileId, Span};
 
@@ -25,7 +29,7 @@ use crate::ir::*;
 use crate::{Rule, verify};
 
 #[derive(Debug, Clone)]
-enum N {
+pub(super) enum N {
     U,
     W,
     X,
@@ -45,9 +49,15 @@ enum N {
     Fo(Vec<N>),
     Ex(Vec<Vec<N>>),
     Lg(Vec<N>),
+    /// Of V-11, of the local 0 or 1: `m` a `Move`, `d` a `Drop`, `i` a
+    /// `Drop` if live, `s` an assignment, `l` a `Let`, `p` a `panic` that
+    /// shows it, `u` a read (of the local 1; of the local 0, [`N::U`]).
+    O(char, u8),
+    /// Of V-11: a `break` (or a `continue`) past `n` bodies, `n` 2 or 3.
+    J(bool, u8),
 }
 
-fn parse(text: &str) -> Vec<N> {
+pub(super) fn parse(text: &str) -> Vec<N> {
     let spaced = text.replace('{', " { ").replace('}', " } ").replace('[', " [ ").replace(']', " ] ");
     let mut t = spaced.split_whitespace().peekable();
     let ns = list(&mut t);
@@ -95,6 +105,9 @@ fn list<'t>(t: &mut std::iter::Peekable<impl Iterator<Item = &'t str>>) -> Vec<N
                 }
                 N::Ex(arms)
             }
+            "m" | "d" | "i" | "s" | "l" | "ps" => N::O(w.as_bytes()[0] as char, 0),
+            "m2" | "d2" | "i2" | "s2" | "l2" | "u2" | "ps2" => N::O(w.as_bytes()[0] as char, 1),
+            "b2" | "b3" | "c2" | "c3" => N::J(w.starts_with('b'), w.as_bytes()[1] - b'0'),
             _ => panic!("no form `{w}`"),
         });
     }
@@ -185,6 +198,7 @@ impl Build {
                 StmtKind::for_excluded(local, n(0), n(2), blk(self.stmts(b)))
             }
             N::Ex(arms) => StmtKind::Exits(arms.iter().map(|a| blk(self.stmts(a))).collect()),
+            N::O(..) | N::J(..) => panic!("no form of V-21 `{x:?}`"),
             N::Lg(a) => {
                 let rhs = Expr::new(
                     Types::BOOL,
@@ -235,7 +249,7 @@ fn has_alias(ns: &[N]) -> bool {
         N::IfC(c, a, b) => has_alias(c) || has_alias(a) || has_alias(b),
         N::Wh(a) | N::Wt(a) | N::Fo(a) | N::Lg(a) => has_alias(a),
         N::Ex(arms) => arms.iter().any(|a| has_alias(a)),
-        N::U | N::W | N::X | N::B | N::C | N::B1 | N::C1 | N::R | N::P | N::Lv => false,
+        N::U | N::W | N::X | N::B | N::C | N::B1 | N::C1 | N::R | N::P | N::Lv | N::O(..) | N::J(..) => false,
     })
 }
 
@@ -298,6 +312,8 @@ fn v21_reads_the_paths_that_reach_a_use() {
         ("wh { ex [ ? { u b } _ { w b } ] }", true),
         ("ex [ ? { w } _ { x } ] u", false),
         ("ex [ ? { w } ] u", false),
+        // An `Exits` in an arm that ends reached, of no `Leave`: the outer one is left by its own.
+        ("ex [ | { if { w lv } { } } | { ex [ | { } ] p } ] u", false),
         ("wh { ex [ ? { u } _ { w } ] }", false),
         ("wh { ex [ ? { w c } _ { } ] u }", false),
         // A jump past a body, as the normal form of one in a condition (class C).
@@ -395,6 +411,7 @@ fn step(x: &N, s: St, bad: &mut bool) -> Out {
         }
         N::Wh(b) | N::Wt(b) | N::Fo(b) => looped(x, &[], b, s, bad),
         N::Wc(c, b) => looped(x, c, b, s, bad),
+        N::O(..) | N::J(..) => panic!("no form of V-21 `{x:?}`"),
     }
 }
 
@@ -421,10 +438,10 @@ fn looped(x: &N, c: &[N], b: &[N], s: St, bad: &mut bool) -> Out {
 }
 
 /// A small linear congruential generator, of a fixed seed.
-struct Gen(u64);
+pub(super) struct Gen(pub(super) u64);
 
 impl Gen {
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 33) % n
     }
@@ -464,7 +481,8 @@ impl Gen {
     }
 
     /// An arm as the lowering makes it: a test, a guard (a condition of
-    /// statements), a body that leaves at its end unless it jumps.
+    /// statements), a body that leaves at its end unless it jumps; or one
+    /// that falls through to the next arm (past the last, the `Exits`).
     fn arm(&mut self, depth: u32, looped: bool) -> Vec<N> {
         let body = self.stmts(depth, looped);
         let with = |mut b: Vec<N>| {
@@ -473,7 +491,8 @@ impl Gen {
             }
             b
         };
-        match self.below(4) {
+        match self.below(5) {
+            4 => body,
             0 => with(body),
             1 => vec![N::If(with(body), Vec::new())],
             2 => {

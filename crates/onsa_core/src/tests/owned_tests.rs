@@ -278,6 +278,7 @@ fn v11_rejects_each_rule_broken_alone() {
         ),
         // 13: a `let` of what owns nothing of a value made (R12).
         (vec![lt(made(T))], "the local `t` that owns nothing is of a value not of places"),
+        (vec![lt(local(H_)), s(whole(T))], "the local `t` that owns nothing is assigned whole"),
         // A `while` may leave by its condition, so a move in it may be undone past it.
         (
             vec![l(A), m(whole(A)), wh(vec![s(whole(A)), st(StmtKind::Break(0))]), u(A)],
@@ -707,3 +708,548 @@ pub fn for_reassign(n: U32) -> U32 uses {Alloc} {
   r
 }
 "#;
+
+fn cont(n: u32) -> Stmt {
+    st(StmtKind::Continue(n))
+}
+
+fn brk(n: u32) -> Stmt {
+    st(StmtKind::Break(n))
+}
+
+/// A `while` whose condition runs `stmts` first.
+fn wc(stmts: Vec<Stmt>, b: Vec<Stmt>) -> Stmt {
+    let cond = Expr::new(Types::BOOL, sp(), ExprKind::Block(Block { stmts, value: Some(Box::new(some())) }));
+    st(StmtKind::While(cond, blk(b)))
+}
+
+/// The turns of a loop (memo 6.1, 14 to 20, and the head required by a `let`
+/// and a `return`, and a `while` not `true` that leaves by its condition).
+#[test]
+fn v11_rejects_what_a_later_turn_of_a_loop_breaks() {
+    let a = || whole(A);
+    let may = "the local `a` read where a path may have moved or dropped it";
+    let cases: Vec<(Vec<Stmt>, &str)> = vec![
+        // 14: a move of a local defined before, in its second turn.
+        (vec![l(A), wh(vec![m(a())])], "the local `a` moved where a path may have moved or dropped it"),
+        // 15: moved in the body, read by the condition.
+        (vec![l(A), wc(vec![u(A)], vec![i(a())])], may),
+        // 16: read past a loop that may move it.
+        (vec![l(A), wh(vec![if_(vec![i(a())], vec![s(a())])]), u(A)], may),
+        // 17: dropped before a `continue`, read at the top of the body.
+        (vec![l(A), wh(vec![u(A), if_(vec![d(a()), cont(0)], vec![])])], may),
+        // 18: moved before a `break 1` of an inner loop, read past the outer one.
+        (vec![l(A), wh(vec![wh(vec![if_(vec![m(a()), brk(1)], vec![])])]), u(A)], may),
+        // 19: a `continue 1` takes a move to the head of the outer loop.
+        (vec![l(A), wh(vec![u(A), wh(vec![if_(vec![m(a()), cont(1)], vec![])])])], may),
+        // 20: moved in an inner loop, read in the next turn of the outer one.
+        (vec![l(A), wh(vec![u(A), wh(vec![if_(vec![m(a()), brk(0)], vec![])])])], may),
+        // A `let` of a local defined before the loop, live in the head.
+        (vec![l(A), wh(vec![l(A)])], "the local `a` defined by a `let` while it is live"),
+        // An `inout` parameter dropped in a turn before one that returns.
+        (
+            vec![wh(vec![if_(vec![ret()], vec![]), i(whole(X))])],
+            "the local `x` given back `inout` where a path may have moved or dropped it",
+        ),
+        // A `while` not `true` leaves by its condition too, at the head of a later turn.
+        (vec![l(A), m(a()), wh(vec![s(a()), if_(vec![brk(0)], vec![]), m(a())]), u(A)], may),
+    ];
+    for (stmts, message) in cases {
+        rejected(&g(stmts, &[]), message);
+    }
+    // At the node of the requirement, not of the loop.
+    let at = Span::new(FileId(0), 7, 9);
+    let read = st(StmtKind::Expr(Expr::new(tys().h, at, ExprKind::Local(LocalId(A)))));
+    let err = verify(&g(vec![l(A), wh(vec![wh(vec![read]), d(a())])], &[])).expect_err("read");
+    assert_eq!((err.rule, err.span, err.message.as_str()), (Rule::V11, Some(at), may));
+}
+
+/// The turns of a loop that leave a local live where it is used (memo 6.2).
+#[test]
+fn v11_accepts_the_turns_of_a_loop_that_keep_a_local_live() {
+    let a = || whole(A);
+    let accepted: Vec<Vec<Stmt>> = vec![
+        // Moved before the loop, made again and moved in it; moved on a path before it.
+        vec![l(A), m(a()), wh(vec![s(a()), m(a())])],
+        vec![l(A), if_(vec![m(a())], vec![]), wh(vec![i(a()), s(a()), m(a())])],
+        // Made again before a `continue`.
+        vec![l(A), wh(vec![m(a()), if_(vec![s(a()), cont(0)], vec![]), s(a())]), u(A)],
+        // A `while true` leaves by its `break`s alone, past a later turn too (decision 1, 8).
+        vec![l(A), m(a()), wt(vec![s(a()), if_(vec![brk(0)], vec![]), m(a())]), u(A)],
+        // Three deep: made again in the inner loops, moved in the outer one.
+        vec![l(A), wh(vec![m(a()), wt(vec![wt(vec![s(a()), brk(0)]), brk(0)])]), u(A)],
+        // No path goes on past a `return` in the loop.
+        vec![l(A), wh(vec![u(A), if_(vec![m(a()), ret()], vec![])]), u(A)],
+        // Defined in the body: each turn, a `continue` and a `break` leave it undefined (R9, R10).
+        vec![wh(vec![l(A), if_(vec![cont(0)], vec![]), m(a())])],
+        vec![wh(vec![l(A), wh(vec![if_(vec![cont(1)], vec![]), brk(0)]), d(a())])],
+        // A requirement of the head of an inner loop is of the head of the outer one.
+        vec![l(A), wh(vec![wh(vec![wh(vec![u(A)])]), m(a()), s(a())]), d(a())],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g(stmts, &[])), Ok(()), "{text}");
+    }
+}
+
+/// 200 loops in one another, each moving and making again a local of the
+/// outermost, the innermost reading it: each requirement sent is checked
+/// once by loop it is sent past (memo 4.3).
+#[test]
+fn v11_checks_a_requirement_of_200_loops_deep_once_each() {
+    let deep = |remade: bool| {
+        let mut body = vec![u(A)];
+        for _ in 0..200 {
+            let mut outer = vec![wh(body), m(whole(A))];
+            outer.extend(remade.then(|| s(whole(A))));
+            body = outer;
+        }
+        g(vec![l(A), wh(body)], &[])
+    };
+    let (ok, bad) = onsa_diag::stack::spawn("v11", move || (verify(&deep(true)), verify(&deep(false))))
+        .expect("thread")
+        .join()
+        .expect("joined");
+    assert_eq!(ok, Ok(()));
+    assert!(bad.is_err_and(|e| e.rule == Rule::V11 && e.message.starts_with("the local `a` read where a path")));
+}
+
+use super::alias_flow_tests::{Gen, N, parse};
+
+const LIVE: u8 = 1;
+const GONE: u8 = 2;
+const UNDEF: u8 = 4;
+
+/// The numbers of `b` and `e` among the locals of `g`, and how many: of one
+/// word of bits, and of `b` and `e` in other words than the first.
+const LAYOUTS: [([u32; 2], usize); 3] = [([0, 1], 2), ([63, 64], 130), ([64, 129], 130)];
+
+/// The Core of a text (`alias_flow_tests.rs`): `b`, local 0 of the text,
+/// a `move` parameter of `H`; `e`, local 1 (`u2`, `l2`, …), one of `H`;
+/// at the numbers `ids`, the others of `H` unused; the variables of the
+/// `for`s past them.
+struct Text {
+    ids: [u32; 2],
+    h: CTy,
+    locals: Vec<Local>,
+}
+
+impl Text {
+    fn stmts(&mut self, ns: &[N]) -> Vec<Stmt> {
+        ns.iter().map(|x| self.stmt(x)).collect()
+    }
+
+    fn stmt(&mut self, x: &N) -> Stmt {
+        let cond = |t: &mut Text, c: &[N]| {
+            let stmts = t.stmts(c);
+            Expr::new(Types::BOOL, sp(), ExprKind::Block(Block { stmts, value: Some(Box::new(some())) }))
+        };
+        let read = |t: &Text, k: usize| Expr::new(t.h, sp(), ExprKind::Local(LocalId(t.ids[k])));
+        let panic = |shown: Vec<Expr>| {
+            let origin = if shown.is_empty() { PanicOrigin::Panic } else { PanicOrigin::Assert };
+            st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), ExprKind::Panic { msg: MsgId(0), origin, shown })))
+        };
+        match x {
+            N::U => st(StmtKind::Expr(read(self, 0))),
+            N::O(op, k) => {
+                let (k, id) = (usize::from(*k), self.ids[usize::from(*k)]);
+                let at = || Expr::new(tys().h, sp(), ExprKind::Zeroed);
+                match op {
+                    'm' => st(StmtKind::Expr(Expr::new(self.h, sp(), ExprKind::Move(whole(id))))),
+                    'd' => d(whole(id)),
+                    'i' => i(whole(id)),
+                    's' => st(StmtKind::Assign(whole(id), at())),
+                    'l' => st(StmtKind::Let(LocalId(id), at())),
+                    'p' => panic(vec![read(self, k), read(self, k)]),
+                    _ => st(StmtKind::Expr(read(self, k))),
+                }
+            }
+            N::B => brk(0),
+            N::C => cont(0),
+            N::B1 => brk(1),
+            N::C1 => cont(1),
+            N::J(b, n) => st(if *b { StmtKind::Break(u32::from(*n)) } else { StmtKind::Continue(u32::from(*n)) }),
+            N::R => ret(),
+            N::P => panic(Vec::new()),
+            N::Lv => st(StmtKind::Leave),
+            N::If(a, b) => if_(self.stmts(a), self.stmts(b)),
+            N::IfC(c, a, b) => st(StmtKind::If(cond(self, c), blk(self.stmts(a)), blk(self.stmts(b)))),
+            N::Wh(b) => wh(self.stmts(b)),
+            N::Wt(b) => wt(self.stmts(b)),
+            N::Wc(c, b) => st(StmtKind::While(cond(self, c), blk(self.stmts(b)))),
+            N::Fo(b) => {
+                let local = LocalId(self.locals.len() as u32);
+                self.locals.push(Local::value("i", Types::U32));
+                st(StmtKind::for_excluded(local, n(0), n(2), blk(self.stmts(b))))
+            }
+            N::Ex(arms) => ex(arms.iter().map(|a| self.stmts(a)).collect()),
+            N::Lg(a) => lg(self.stmts(a)),
+            N::W | N::X | N::A => panic!("no form of V-11 `{x:?}`"),
+        }
+    }
+}
+
+/// Whether V-11 accepts the body `ns` of `g(move b: H)`, of the locals
+/// `layout` (`LAYOUTS`), in `m` (the module, `g` added and taken out);
+/// another rule broken is the text's error.
+fn takes(m: &mut Module, ns: &[N], (ids, count): ([u32; 2], usize)) -> bool {
+    let h = tys().h;
+    let mut t = Text { ids, h, locals: (0..count).map(|_| Local::value("_", h)).collect() };
+    (t.locals[ids[0] as usize].name, t.locals[ids[1] as usize].name) = ("b".into(), "e".into());
+    let body = t.stmts(ns);
+    m.fns.push(FnDef {
+        name: "g".into(),
+        params: vec![Param { local: LocalId(ids[0]), mode: Mode::Move, ty: h }],
+        ret: Types::UNIT,
+        sret: false,
+        rt: false,
+        locals: t.locals,
+        body: Some(blk(body)),
+        span: sp(),
+        fp_relaxed: false,
+        test: None,
+        decl: None,
+        hoisted: Vec::new(),
+    });
+    let r = verify(m);
+    m.fns.pop();
+    match r {
+        Ok(()) => true,
+        Err(e) if e.rule == Rule::V11 => false,
+        Err(e) => panic!("{ns:?}: {e}"),
+    }
+}
+
+/// The states of `b` and `e` of the paths at a point (`LIVE`, `GONE`,
+/// `UNDEF`); of no path, `[0, 0]`.
+type S = [u8; 2];
+
+const NONE: S = [0, 0];
+
+fn or(a: S, b: S) -> S {
+    [a[0] | b[0], a[1] | b[1]]
+}
+
+/// Of the jumps, by the bodies of loops they are past (up to 3).
+type Js = [S; 4];
+
+fn ors(a: Js, b: Js) -> Js {
+    std::array::from_fn(|i| or(a[i], b[i]))
+}
+
+/// The states of the paths that go on, that break and that continue, and that leave.
+#[derive(Default)]
+struct Out {
+    on: S,
+    brk: Js,
+    cont: Js,
+    lv: S,
+}
+
+/// The run of the paths: `bad` if one breaks a requirement; each loop run
+/// up to `turns` times each time it is entered.
+struct Paths {
+    bad: bool,
+    turns: u32,
+}
+
+impl Paths {
+    /// The paths of the block `ns` from `s`, `e` seen (defined before it)
+    /// when `seen`: of a block that defines it, it is undefined past it.
+    fn run(&mut self, ns: &[N], s: S, seen: bool) -> Out {
+        let (mut o, mut defined) = (Out { on: s, ..Out::default() }, seen);
+        for x in ns {
+            let r = self.step(x, o.on, defined);
+            defined |= matches!(x, N::O('l', 1));
+            (o.on, o.brk, o.cont, o.lv) = (r.on, ors(o.brk, r.brk), ors(o.cont, r.cont), or(o.lv, r.lv));
+        }
+        if defined && !seen {
+            let undef = |s: S| if s == NONE { s } else { [s[0], UNDEF] };
+            (o.on, o.lv) = (undef(o.on), undef(o.lv));
+            for s in o.brk.iter_mut().chain(&mut o.cont) {
+                *s = undef(*s);
+            }
+        }
+        o
+    }
+
+    fn step(&mut self, x: &N, mut s: S, seen: bool) -> Out {
+        let on = |on| Out { on, ..Out::default() };
+        let jump = |brk: bool, n: usize| {
+            let mut js = [NONE; 4];
+            js[n] = s;
+            if brk { Out { brk: js, ..Out::default() } } else { Out { cont: js, ..Out::default() } }
+        };
+        let op = match x {
+            N::U => Some(('u', 0)),
+            N::O(op, k) => Some((*op, usize::from(*k))),
+            _ => None,
+        };
+        if let Some((op, k)) = op {
+            if s != NONE {
+                let (need, next) = match op {
+                    'm' | 'd' => (LIVE, GONE),
+                    'i' => (!0, GONE),
+                    's' => (!0, LIVE),
+                    'l' => (GONE | UNDEF, LIVE),
+                    _ => (LIVE, s[k]),
+                };
+                self.bad |= s[k] & !need != 0;
+                s[k] = next;
+            }
+            return on(if op == 'p' { NONE } else { s });
+        }
+        match x {
+            N::B => jump(true, 0),
+            N::C => jump(false, 0),
+            N::B1 => jump(true, 1),
+            N::C1 => jump(false, 1),
+            N::J(b, n) => jump(*b, usize::from(*n)),
+            N::R | N::P => on(NONE),
+            N::Lv => Out { lv: s, ..Out::default() },
+            N::If(a, b) => {
+                let (a, b) = (self.run(a, s, seen), self.run(b, s, seen));
+                Out { on: or(a.on, b.on), brk: ors(a.brk, b.brk), cont: ors(a.cont, b.cont), lv: or(a.lv, b.lv) }
+            }
+            N::IfC(c, a, b) => {
+                let rc = self.run(c, s, seen);
+                let (a, b) = (self.run(a, rc.on, seen), self.run(b, rc.on, seen));
+                Out {
+                    on: or(a.on, b.on),
+                    brk: ors(rc.brk, ors(a.brk, b.brk)),
+                    cont: ors(rc.cont, ors(a.cont, b.cont)),
+                    lv: or(rc.lv, or(a.lv, b.lv)),
+                }
+            }
+            N::Lg(a) => {
+                let r = self.run(a, s, seen);
+                Out { on: or(s, r.on), ..r }
+            }
+            N::Ex(arms) => {
+                let (mut o, mut rest) = (Out::default(), s);
+                for a in arms {
+                    let r = self.run(a, rest, seen);
+                    (o.brk, o.cont, o.lv, rest) = (ors(o.brk, r.brk), ors(o.cont, r.cont), or(o.lv, r.lv), r.on);
+                }
+                Out { on: or(o.lv, rest), brk: o.brk, cont: o.cont, lv: NONE }
+            }
+            N::Wh(b) | N::Wt(b) | N::Fo(b) => self.looped(x, &[], b, s, seen),
+            N::Wc(c, b) => self.looped(x, c, b, s, seen),
+            _ => panic!("no form of V-11 `{x:?}`"),
+        }
+    }
+
+    /// A loop `x` of the condition statements `c` and the body `b`.
+    fn looped(&mut self, x: &N, c: &[N], b: &[N], s: S, seen: bool) -> Out {
+        let mut o = Out::default();
+        let mut head = s;
+        for turn in 0..=self.turns {
+            let r = self.run(c, head, seen);
+            (o.brk, o.cont) = (ors(o.brk, r.brk), ors(o.cont, r.cont));
+            if !matches!(x, N::Wt(_)) {
+                o.on = or(o.on, r.on);
+            }
+            if turn == self.turns {
+                break;
+            }
+            let r = self.run(b, r.on, seen);
+            o.on = or(o.on, r.brk[0]);
+            // Past this body: of the loops around.
+            for i in 0..3 {
+                (o.brk[i], o.cont[i]) = (or(o.brk[i], r.brk[i + 1]), or(o.cont[i], r.cont[i + 1]));
+            }
+            head = or(r.on, r.cont[0]);
+        }
+        o
+    }
+}
+
+/// Whether a path of `ns` breaks a requirement, each loop run up to `turns` times.
+fn breaks(ns: &[N], turns: u32) -> bool {
+    let mut p = Paths { bad: false, turns };
+    p.run(ns, [LIVE, UNDEF], false);
+    p.bad
+}
+
+/// Bodies of `b` and `e` made from a fixed seed, `e` used where its `let`
+/// is seen; `loops`, the bodies of loops around. The arms made that fall through.
+struct Make(Gen, u32);
+
+impl Make {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0.below(n)
+    }
+
+    /// An operation of `b`, or of `e` when `seen`.
+    fn op(&mut self, seen: bool) -> N {
+        let k = self.below(if seen { 16 } else { 8 }) as usize;
+        match ['u', 'u', 'm', 'd', 'i', 's', 's', 'l'][k % 8] {
+            'u' if k < 8 => N::U,
+            op => N::O(op, u8::from(k >= 8)),
+        }
+    }
+
+    /// A `break` or a `continue` past `min` bodies or more (up to 3), of the `loops` around.
+    fn jump(&mut self, loops: u32, min: u32) -> Option<N> {
+        let far = self.below(2) == 0;
+        let n = if far {
+            loops.saturating_sub(1)
+        } else {
+            min + self.below(u64::from(loops.saturating_sub(min)).max(1)) as u32
+        };
+        let n = n.clamp(min, 3);
+        (n < loops).then(|| match (self.below(2) == 0, n) {
+            (true, 0) => N::B,
+            (false, 0) => N::C,
+            (true, 1) => N::B1,
+            (false, 1) => N::C1,
+            (b, n) => N::J(b, n as u8),
+        })
+    }
+
+    /// Up to 3 statements of depth up to `depth` (as `alias_flow_tests.rs`
+    /// makes them), the `let` of `e` among them.
+    fn stmts(&mut self, depth: u32, loops: u32, mut seen: bool) -> Vec<N> {
+        (0..self.below(4)).map(|_| self.stmt(depth, loops, &mut seen)).collect()
+    }
+
+    fn stmt(&mut self, depth: u32, loops: u32, seen: &mut bool) -> N {
+        let k = self.below(if depth == 0 { 14 } else { 26 });
+        let sn = *seen;
+        match k {
+            0..8 => self.op(sn),
+            8 | 9 => {
+                *seen = true;
+                if sn { self.op(true) } else { N::O('l', 1) }
+            }
+            10 => N::R,
+            11 if self.below(2) == 0 => N::P,
+            11 => N::O('p', u8::from(sn && self.below(2) == 0)),
+            12 | 13 => self.jump(loops, 0).unwrap_or_else(|| self.op(sn)),
+            14 => N::If(self.stmts(depth - 1, loops, sn), self.stmts(depth - 1, loops, sn)),
+            15 => N::IfC(self.cond(loops, 0, sn), self.stmts(depth - 1, loops, sn), self.stmts(depth - 1, loops, sn)),
+            16 | 17 => N::Wh(self.stmts(depth - 1, loops + 1, sn)),
+            18 => N::Wt(self.stmts(depth - 1, loops + 1, sn)),
+            19 => N::Fo(self.stmts(depth - 1, loops + 1, sn)),
+            20 => N::Wc(self.cond(loops, 0, sn), self.stmts(depth - 1, loops + 1, sn)),
+            21 | 22 => N::Ex((0..1 + self.below(3)).map(|_| self.arm(depth - 1, loops, sn)).collect()),
+            // `while true { head; if !c { break }; body }`, its jumps past it (`order/cond.rs`).
+            23 | 24 if loops > 0 => {
+                let head = [self.cond(loops + 1, 1, sn), vec![N::If(vec![N::B], Vec::new())]];
+                N::Wt([head.concat(), self.stmts(depth - 1, loops + 1, sn)].concat())
+            }
+            _ => N::Lg(self.lg(sn)),
+        }
+    }
+
+    fn lg(&mut self, seen: bool) -> Vec<N> {
+        (0..self.below(3)).map(|_| if self.below(4) == 0 { N::P } else { self.op(seen) }).collect()
+    }
+
+    /// An arm as the lowering makes it (`alias_flow_tests.rs`), or one that falls through.
+    fn arm(&mut self, depth: u32, loops: u32, seen: bool) -> Vec<N> {
+        let mut body = self.stmts(depth, loops, seen);
+        let ends = matches!(body.last(), Some(N::R | N::P | N::B | N::C | N::B1 | N::C1 | N::J(..) | N::O('p', _)));
+        if !ends && self.below(4) != 0 {
+            body.push(N::Lv);
+        } else if !ends {
+            self.1 += 1;
+        }
+        match self.below(3) {
+            0 => body,
+            1 => vec![N::If(body, Vec::new())],
+            _ => vec![N::IfC(self.cond(loops, 0, seen), body, Vec::new())],
+        }
+    }
+
+    /// The statements of a condition: its jumps past `min` bodies or more
+    /// of the `loops` around, an `Exits`, a `Logic`.
+    fn cond(&mut self, loops: u32, min: u32, seen: bool) -> Vec<N> {
+        (0..self.below(3))
+            .map(|_| match self.below(8) {
+                0 | 1 => self.jump(loops, min).map_or_else(|| self.op(seen), |j| N::If(vec![j], Vec::new())),
+                2 => N::Ex((0..1 + self.below(2)).map(|_| self.arm(0, loops, seen)).collect()),
+                3 => N::Lg(self.lg(seen)),
+                _ => self.op(seen),
+            })
+            .collect()
+    }
+}
+
+/// The forms of the text, and the reference of the paths agrees on them.
+#[test]
+fn v11_reads_the_turns_of_the_text() {
+    let rows: &[(&str, bool)] = &[
+        ("wh { m s }", true),
+        ("wh { m }", false),
+        ("m wh { s m }", true),
+        ("m wh { s m } u", false),
+        ("m wt { s if { b } { } m } u", true),
+        ("wh { u if { d c } { } }", false),
+        ("wh { u if { d s c } { } }", true),
+        ("wh { wh { if { m b1 } { } } } u", false),
+        ("wh { u wh { if { m c1 } { } } }", false),
+        ("wh { u wh { if { m b } { } } }", false),
+        // A jump out of a loop carries the head of a later turn of it.
+        ("wt { wh { if { b1 } { } i } s } u", false),
+        ("wt { wh { if { b1 } { } i s } s } u", true),
+        ("wh { l2 if { c } { } m2 }", true),
+        ("wh { l2 wh { if { c1 } { } b } d2 }", true),
+        ("wh { l2 if { b } { } m2 } l2", true),
+        ("l2 wh { l2 }", false),
+        ("l2 wh { m2 l2 }", true),
+        ("fo { if { m s } { s } }", true),
+        ("fo { if { m } { } }", false),
+        ("ex [ ? { m } _ { u } ]", true),
+        ("ex [ | { if { m } { } } _ { u } ]", false),
+        // An `Exits` in an arm of another, left by a path: no path reaches past the outer one.
+        ("ex [ | { ex [ | { if { lv } { } } ] } | { i p } ] u", true),
+        ("ex [ | { if { m lv } { } } | { ex [ | { } ] p } ] u", false),
+        ("wh { ex [ ? { m c } _ { } ] u }", false),
+        ("wh { ex [ ? { m s c } _ { } ] u }", true),
+        ("wc { u } { i }", false),
+        ("wh { wc { if { b } { } } { m } } u", false),
+    ];
+    let mut m = g(vec![], &[]);
+    m.fns.pop();
+    for &(text, want) in rows {
+        let ns = parse(text);
+        assert_eq!((takes(&mut m, &ns, LAYOUTS[0]), !breaks(&ns, 2)), (want, want), "`{text}`");
+    }
+}
+
+/// V-11 against the reference of the paths ([`Paths`]), on 3000 bodies of
+/// a fixed seed in each of `LAYOUTS`: each accepted exactly when no path
+/// breaks a requirement, each loop run up to twice each time it is entered
+/// (memo 4.1, its last paragraph). Of them, some are so by a later turn
+/// alone, some jump past two bodies or more, some have an arm that falls
+/// through, a `panic` that shows a local.
+#[test]
+fn v11_is_the_reference_of_the_paths() {
+    let mut g_ = Make(Gen(0x5eed_0011), 0);
+    let mut m = g(vec![], &[]);
+    m.fns.pop();
+    let (mut rejected, mut later, mut of_e, mut forms) = (0, 0, [0, 0], [0; 3]);
+    for layout in LAYOUTS {
+        for _ in 0..3000 {
+            let mut seen = false;
+            let ns: Vec<N> = (0..1 + g_.below(4)).map(|_| g_.stmt(4, 0, &mut seen)).collect();
+            let bad = breaks(&ns, 2);
+            assert_eq!(takes(&mut m, &ns, layout), !bad, "{layout:?} {ns:?}");
+            rejected += u32::from(bad);
+            later += u32::from(bad != breaks(&ns, 1));
+            if seen {
+                of_e[usize::from(bad)] += 1;
+            }
+            let text = format!("{ns:?}");
+            let falls = std::mem::take(&mut g_.1);
+            for (n, f) in forms.iter_mut().zip([text.contains("J("), falls > 0, text.contains("O('p'")]) {
+                *n += u32::from(f);
+            }
+        }
+    }
+    assert!((1800..7200).contains(&rejected), "{rejected} rejected");
+    assert!(later >= 120, "{later} of a later turn");
+    assert!(of_e.iter().all(|&n| n >= 300), "of `e`, {of_e:?} accepted and rejected");
+    assert!(forms.iter().all(|&n| n >= 200), "of jumps past bodies, arms, panics: {forms:?}");
+}
