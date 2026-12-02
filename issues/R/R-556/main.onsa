@@ -1,0 +1,63 @@
+
+// An owned arm with a guard (§7) of a state (§12.7) owns its payload once it is chosen: a guard that reads its binding
+// reads the value whole, and one that is false leaves it to the next arm, of an `Option` and of a pair in it.
+
+flow saw(f0: F32 at block) -> F32 at sample {
+  let phase = prev~(^phase) + (f0 / sample_rate())
+  (2.0 * phase) - 1.0
+}
+
+fn sink(move s: saw.State) -> U32 {
+  1
+}
+
+fn tag(s: saw.State) -> U32 {
+  3
+}
+
+fn one(n: U32) -> Option[saw.State] {
+  if n == 0 { None } else { Some(saw.init(48000.0)) }
+}
+
+fn two(n: U32) -> Option[(saw.State, saw.State)] {
+  if n == 0 { None } else { Some((saw.init(48000.0), saw.init(44100.0))) }
+}
+
+fn rest(move o: Option[(saw.State, saw.State)]) -> U32 {
+  match move o {
+    Some((a, b)) => sink(move a) * 100 + sink(move b) * 400,
+    None => 9,
+  }
+}
+
+// The first guard reads its binding, the second does not.
+@export
+pub fn picked(n: U32) -> U32 {
+  var r: U32 = 0
+  match one(n) {
+    Some(s) if tag(s) > n => { r = 10 + sink(move s) },
+    Some(s) if n > 5 => { r = 20 + sink(move s) },
+    Some(s) => { r = 30 + sink(move s) },
+    None => { r = 40 },
+  }
+  r
+}
+
+// The first arm binds the whole and its guard does not read it; the second reads a part of a pair.
+@export
+pub fn paired(n: U32) -> U32 {
+  let o = two(n)
+  var r: U32 = 0
+  match move o {
+    x if n > 8 => { r = rest(move x) },
+    Some((a, b)) if tag(b) > n => { r = sink(move a) * 100 + sink(move b) },
+    Some((a, b)) => { r = sink(move a) * 200 + sink(move b) * 5 },
+    None => { r = 9 },
+  }
+  r
+}
+
+@export
+pub flow guarded_state_moves(x: F32 at sample) -> F32 at sample {
+  if picked(4) + paired(1) == 133 { x } else { x + 1.0 }
+}
