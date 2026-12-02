@@ -1,0 +1,31 @@
+fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n) }
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} { [mk(n), mk(n + 1)] }
+
+fn for_revive(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    xs = mk2(10)
+    s = s + x.len()
+  }
+  s
+}
+
+fn match_revive(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(_) if { o = None
+      false } => { r = 100 },
+    Some(b) => { r = b.len() },
+    None => { r = 50 },
+  }
+  r
+}
+
+test "for" {
+  assert for_revive(1) == 3
+}
+test "match" {
+  assert match_revive(3) == 3
+}
