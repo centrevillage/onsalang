@@ -1,0 +1,27 @@
+fn idb(move b: Buf[F32]) -> Buf[F32] {
+  b
+}
+
+fn len_of(xs: Span[F32]) -> U32 {
+  xs.len()
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn recv_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(idb(move a).slice(0, o?).len())
+}
+
+fn idx_exit(move a: Buf[F32], o: Option[U32]) -> Option[F32] {
+  Some(idb(move a)[o?])
+}
+
+fn idx_wait_exit(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(len_of(two(move a, move b)[o?]))
+}
+
+fn arg_slice_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(len_of(idb(move a).slice(0, o?)))
+}
