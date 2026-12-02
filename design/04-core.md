@@ -18,7 +18,7 @@ pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
                 Return(Option<Expr>),
                 Exits(Vec<Block>),  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match。dump は `exits { … } or { … }`）
                 Leave,             // 囲む最も内の Exits を抜ける（dump は `leave`）
-                Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は根が生きている状態だけで終え、消えた・未定義・部分（経路の `Move` と、上書きでない経路の `Drop` の後。V-11）では何もしない。via は Parts の型の生成した `__drop`（V-12）
+                Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は根が生きている状態だけで終え、消えた・未定義・部分（経路の `Move` と、上書きでない経路の `Drop` の後。V-11）では何もしない。上書きの対（`Drop(p)` の次の文が同じ字の `Assign(p, …)`。添字の Bounds は比べない）の `Drop` は根の状態を変えない。対でない経路の `Drop` は根を部分にする。via は Parts の型の生成した `__drop`（V-12）
 pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unary(UnOp, Ty, Box<Expr>), Binary(BinOp, NumTy, Overflow, Box<Expr>, Box<Expr>),  // Overflow: Checked|Wrap|Sat
                 Cmp(CmpOp, Ty, ..), Cast(Ty, Ty, ..), Call(FnId, Vec<Arg>), Prim(PrimId, Vec<Expr>),
