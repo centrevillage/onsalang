@@ -122,7 +122,7 @@ impl<'a> Checker<'a> {
     /// `u`, written at `at`, binds parts of the types `tys` to no name
     /// (`BodyInfo::discards`).
     pub(crate) fn unbound(&mut self, u: Unbound, at: Span, tys: Vec<TyId>) {
-        self.info.discards.insert(u, Discard { at, tys });
+        self.info.discards.insert(u, Discard { at, tys, fields: Vec::new() });
     }
 
     /// The element types of a tuple pattern of `n` elements against `ty`, for

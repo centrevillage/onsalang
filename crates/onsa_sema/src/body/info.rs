@@ -372,11 +372,14 @@ pub enum Unbound {
     Param { closure: Option<ExprId>, index: u32 },
 }
 
-/// Where it is written, and the types of the parts.
+/// Where it is written, and the types of the parts; of a struct pattern's
+/// last `_`, the numbers of the fields it leaves, in the order of `tys`
+/// (Core reads them, D-15, W8-04 U5-3), none of the others.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Discard {
     pub at: Span,
     pub tys: Vec<TyId>,
+    pub fields: Vec<u32>,
 }
 
 /// A drop point of a body: where (`at`, by what it drops: of an `End` the

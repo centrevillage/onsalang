@@ -6,7 +6,7 @@
 
 use onsa_diag::Span;
 use onsa_diag::unsupported::Feature;
-use onsa_sema::body::{BodyInfo, Dropped, InstId, Outcome, Target, TryArms};
+use onsa_sema::body::{BodyInfo, Dropped, InstId, Outcome, Target, TryArms, Unbound};
 use onsa_sema::def::{DefKind, FnDef as SFnDef};
 use onsa_sema::ty::TyId;
 use onsa_sema::{DefId, ModId};
@@ -19,7 +19,7 @@ use super::build::{
     after, balanced, bool_lit, field, field_by_name, float_text, index, inside, lit, local_expr, materialize,
     materialize_kept, name_value, payload, stmt, tag_of, u32_lit,
 };
-use super::drops::{Slot, Waiting};
+use super::drops::{Owner, Slot, Waiting};
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
 use crate::effects::{pure, repeatable, takes, writes_none};
 use crate::ir::*;
@@ -64,10 +64,14 @@ pub(crate) struct FnCx<'b> {
     pub guarded: std::collections::HashMap<u32, Guarded>,
     /// The drop points of the body Core places (W8-04 U4).
     pub drops: super::drops::Drops,
-    /// The bindings of sema bound, those of the scopes open last (the
-    /// parameters, `let`, `var`, the bindings of an arm and of a `for`):
+    /// What the scopes open own, those open last last: the bindings of
+    /// sema bound (the parameters, `let`, `var`, the bindings of an arm and
+    /// of a `for`) and the parts bound to no name (`parts`):
     /// [`super::drops::close`] takes those of the scope it closes.
-    pub bound: Vec<LocalId>,
+    pub bound: Vec<Owner>,
+    /// The parts the patterns and the `move _` parameters bind to no name
+    /// (W8-04 U5-3, `drops::discard`).
+    pub parts: super::drops::Parts,
     /// The temporaries named and not dropped yet, in the order named
     /// (`drops::name`, W8-04 U4-2).
     pub held: Vec<super::drops::Held>,
@@ -198,6 +202,7 @@ impl<'b> FnCx<'b> {
             guarded: std::collections::HashMap::new(),
             drops: super::drops::Drops::new(info),
             bound: Vec::new(),
+            parts: Default::default(),
             held: Vec::new(),
             scopes: Vec::new(),
             next_scope: 1,
@@ -205,6 +210,11 @@ impl<'b> FnCx<'b> {
             fors: Vec::new(),
             root: None,
         })
+    }
+
+    /// The binding `l` of sema bound in the scope open (`FnCx::bound`).
+    pub(crate) fn bind(&mut self, l: LocalId) {
+        self.bound.push(Owner::Local(l));
     }
 
     pub(crate) fn temp(&mut self, name: &str, ty: CTy) -> LocalId {
@@ -314,25 +324,30 @@ pub(crate) fn bind_params(lw: &mut Lowerer, cx: &mut FnCx, d: DefId, f: &SFnDef)
     // Sema declares parameter locals first, in order, skipping `_`.
     let mut next_local = 0usize;
     let wild = cx.wild.clone();
-    let mut sig = f.params.iter().zip(wild);
+    let mut sig = (0..).zip(f.params.iter().zip(wild));
     for p in &ast_params {
         match &p.name {
             ast::ParamName::SelfParam(_) => {
                 let l = LocalId(next_local as u32);
                 next_local += 1;
-                cx.bound.push(l);
+                cx.bind(l);
                 let Some(local) = cx.locals.get(l.0 as usize) else { return Err(internal(span, "missing self local")) };
                 let mode = core_mode(f.self_mode.unwrap_or(ast::Mode::Borrow));
                 params.push(Param { local: l, mode, ty: local.ty });
             }
             ast::ParamName::Ident(_) | ast::ParamName::Wild(_) => {
-                let Some((ps, wild)) = sig.next() else { return Err(internal(span, "parameter count")) };
+                let Some((index, (ps, wild))) = sig.next() else { return Err(internal(span, "parameter count")) };
                 let l = match wild {
-                    Some(ty) => cx.temp("_", ty),
+                    // A `move _` owns its value with no name (§5.4): the body's end and its exits drop it.
+                    Some(ty) => {
+                        let l = cx.temp("_", ty);
+                        pat::discard(cx, Unbound::Param { closure: None, index }, (Place::Local(l), ty))?;
+                        l
+                    }
                     None => {
                         let l = LocalId(next_local as u32);
                         next_local += 1;
-                        cx.bound.push(l);
+                        cx.bind(l);
                         l
                     }
                 };
@@ -449,12 +464,14 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
                 PatKind::Bind(_) => (lower_expr(lw, cx, *init)?, None),
                 _ => expr::lower_head(lw, cx, *init)?,
             };
-            bind_irrefutable(lw, cx, *pat, v, out)
+            let mark = cx.bound.len();
+            bind_irrefutable(lw, cx, *pat, v, out)?;
+            super::drops::let_end(lw, cx, mark, out)
         }
         AS::Var { name, init, .. } => {
             let v = lower_expr(lw, cx, *init)?;
             let l = cx.local_by_span(name.span)?;
-            cx.bound.push(l);
+            cx.bind(l);
             out.push(stmt(span, StmtKind::Let(l, v)));
             Ok(())
         }
@@ -668,7 +685,7 @@ fn lower_for(
         let var = match &cx.ast.pat(pat).kind {
             PatKind::Bind(_) => {
                 let l = cx.pat_local(pat)?;
-                cx.bound.push(l);
+                cx.bind(l);
                 l
             }
             PatKind::Wild => cx.temp("_", lo.ty),

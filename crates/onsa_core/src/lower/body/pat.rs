@@ -1,7 +1,9 @@
 //! Lowering of function bodies: patterns and `match` (T3-3).
 
+use super::super::drops::discard as record;
 use super::*;
 use onsa_sema::binding::Bind;
+use onsa_sema::body::Unbound;
 
 // ---------------------------------------------------------------- patterns
 
@@ -80,7 +82,8 @@ struct Late {
 /// named already (`lower_match_with`); else (`let`, `for`) any value, named
 /// once ([`name_value`]) where the pattern takes it apart, and evaluated
 /// where it binds nothing. Each binding is bound to the steps of the
-/// pattern from it ([`bind_local`]), those of an arm with a guard to `late`.
+/// pattern from it ([`bind_local`]), those of an arm with a guard to `late`;
+/// each part bound to no name that sema drops is recorded ([`discard`]).
 /// (W8-06 binds the arms of a choice of many by the same walk, each arm
 /// from the place of the subject.)
 fn bind(
@@ -96,33 +99,69 @@ fn bind(
     let span = p.span;
     match &p.kind {
         PatKind::Bind(_) => bind_local(lw, cx, (cx.pat_local(pat)?, span), at, out, late),
-        PatKind::Wild | PatKind::Path(_) => {
+        PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) if !refutable => {
+            Err(internal(span, "refutable pattern in an irrefutable position"))
+        }
+        PatKind::Wild | PatKind::Path(_) | PatKind::Lit(_) | PatKind::Neg(_) => {
+            let ty = at.e.ty;
+            let place = match at.place {
+                Some(p) => p,
+                // A value made (`let _ = mk(n)`), named to drop it (decided 3).
+                None if !refutable && discards(lw, cx, Unbound::Pat(pat))? => {
+                    let t = cx.temp("__discard", ty);
+                    out.push(stmt(span, StmtKind::Let(t, at.e)));
+                    return discard(cx, Unbound::Pat(pat), (Place::Local(t), ty));
+                }
+                None => {
+                    push_expr_stmt(at.e, out);
+                    return Ok(());
+                }
+            };
             if !refutable {
                 push_expr_stmt(at.e, out);
             }
+            discard(cx, Unbound::Pat(pat), (place, ty))
+        }
+        // A choice binds nothing (E0200 `OrPatternBindings`): what it binds
+        // to no name is its place, dropped once (decided 1). When it binds,
+        // each branch binds its own (W8-06).
+        PatKind::Or(_) => {
+            let mut keys = Vec::new();
+            unbound_in(cx, pat, &mut keys);
+            match (at.place, keys.iter().any(|&u| cx.drops.discards(u))) {
+                (Some(p), true) => record(cx, keys, vec![(p, at.e.ty)]),
+                (None, true) => return Err(internal(span, "a choice of no place")),
+                (_, false) => {}
+            }
             Ok(())
         }
-        PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) if refutable => Ok(()),
-        PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) => {
-            Err(internal(span, "refutable pattern in an irrefutable position"))
-        }
         PatKind::Tuple(elems) => {
-            let base = whole(lw, cx, pat, at, refutable, "__tuple", out);
+            let base = whole(lw, cx, pat, at, refutable, "__tuple", out)?;
             for (i, &el) in elems.iter().enumerate() {
                 bind(lw, cx, el, base.clone().field(lw, i as u32)?, refutable, out, late.as_deref_mut())?;
             }
             Ok(())
         }
         PatKind::Struct { fields, .. } => {
-            let base = whole(lw, cx, pat, at, refutable, "__struct", out);
+            let base = whole(lw, cx, pat, at, refutable, "__struct", out)?;
             for (name, fp) in fields {
                 bind(lw, cx, *fp, base.clone().named(lw, name)?, refutable, out, late.as_deref_mut())?;
             }
+            // Its last `_`: the fields it leaves (sema's numbers, D-15).
+            let u = Unbound::Pat(pat);
+            let Some(d) = cx.info.discards.get(&u).filter(|_| cx.drops.discards(u)) else { return Ok(()) };
+            let mut places = Vec::new();
+            for &i in &d.fields {
+                let f = base.clone().field(lw, i)?;
+                let Some(p) = f.place else { return Err(internal(span, "a field left of no place")) };
+                places.push((p, f.e.ty));
+            }
+            record(cx, vec![u], places);
             Ok(())
         }
         PatKind::TupleStruct { elems, .. } => {
             let (tag, _) = ctor_of(lw, cx, pat, at.e.ty)?;
-            let base = whole(lw, cx, pat, at, refutable, "__variant", out);
+            let base = whole(lw, cx, pat, at, refutable, "__variant", out)?;
             for (i, &el) in elems.iter().enumerate() {
                 bind(lw, cx, el, base.clone().payload(lw, tag, i as u32)?, refutable, out, late.as_deref_mut())?;
             }
@@ -132,31 +171,85 @@ fn bind(
 }
 
 /// The value pattern `pat` takes apart: of a refutable one `at`, a place;
-/// a place `at` of a pattern that moves a part too, whose parts its
-/// bindings take (W8-04: the root of a `Move` is no alias, V-11): a local,
-/// or the element of a `for` at its `__i` (an element moves with its array
-/// alone, §5.2), read again of the same value; else `at` named once, by an
-/// alias of a place (its index evaluated once, §5.4).
-fn whole(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, name: &str, out: &mut Vec<Stmt>) -> At {
-    if refutable || at.place.is_some() && moves(lw, cx, pat) {
-        return at;
+/// a place `at` of a pattern that moves or drops a part too, whose parts
+/// its bindings take (W8-04: the root of a `Move` or a `Drop` is no alias,
+/// V-11): a local, or the element of a `for` at its `__i` (an element moves
+/// with its array alone, §5.2), read again of the same value; else `at`
+/// named once, by an alias of a place (its index evaluated once, §5.4).
+fn whole(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    pat: PatId,
+    at: At,
+    refutable: bool,
+    name: &str,
+    out: &mut Vec<Stmt>,
+) -> R<At> {
+    if refutable || at.place.is_some() && moves(lw, cx, pat)? {
+        return Ok(at);
     }
-    At::of(name_value(cx, (at.e, at.place), out, (name, &mut lw.m)), at.how)
+    Ok(At::of(name_value(cx, (at.e, at.place), out, (name, &mut lw.m)), at.how))
 }
 
 /// Whether pattern `pat` has a binding that takes what it is bound to (an
-/// owned one of a type not Copy, [`bind_local`]).
-fn moves(lw: &mut Lowerer, cx: &FnCx, pat: PatId) -> bool {
-    match &cx.ast.pat(pat).kind {
+/// owned one of a type not Copy, [`bind_local`]) or drops a part it binds
+/// to no name ([`discards`]).
+fn moves(lw: &mut Lowerer, cx: &FnCx, pat: PatId) -> R<bool> {
+    let parts = |lw: &mut Lowerer, ps: &mut dyn Iterator<Item = PatId>| -> R<bool> {
+        for p in ps {
+            if moves(lw, cx, p)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    Ok(match &cx.ast.pat(pat).kind {
         PatKind::Bind(_) => cx.pat_local(pat).is_ok_and(|l| {
             let ty = cx.locals.get(l.0 as usize).map(|x| x.ty);
             !borrowed(cx, l) && ty.is_some_and(|t| !lw.m.copy(t))
         }),
-        PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) => false,
+        PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) => discards(lw, cx, Unbound::Pat(pat))?,
         PatKind::Tuple(es) | PatKind::TupleStruct { elems: es, .. } | PatKind::Or(es) => {
-            es.iter().any(|&e| moves(lw, cx, e))
+            parts(lw, &mut es.iter().copied())?
         }
-        PatKind::Struct { fields, .. } => fields.iter().any(|(_, p)| moves(lw, cx, *p)),
+        PatKind::Struct { fields, .. } => {
+            discards(lw, cx, Unbound::Pat(pat))? || parts(lw, &mut fields.iter().map(|f| f.1))?
+        }
+    })
+}
+
+/// Whether sema drops what `u` binds to no name (its `Discard` point) and
+/// a part of it is of a type to drop at the instance (decision 1, 3).
+fn discards(lw: &mut Lowerer, cx: &FnCx, u: Unbound) -> R<bool> {
+    let Some(d) = cx.info.discards.get(&u).filter(|_| cx.drops.discards(u)) else { return Ok(false) };
+    for &t in &d.tys {
+        let ty = lw.core_ty(t, &cx.args, d.at)?;
+        if lw.m.to_drop(ty) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The part `(place, ty)` that `u` binds to no name, recorded where sema
+/// drops it ([`super::super::drops::discard`]).
+pub(super) fn discard(cx: &mut FnCx, u: Unbound, part: (Place, CTy)) -> R<()> {
+    if cx.drops.discards(u) {
+        record(cx, vec![u], vec![part]);
+    }
+    Ok(())
+}
+
+/// Each key under the pattern `p`, its own too (of a choice, those it
+/// binds to no name).
+fn unbound_in(cx: &FnCx, p: PatId, keys: &mut Vec<Unbound>) {
+    keys.push(Unbound::Pat(p));
+    match &cx.ast.pat(p).kind {
+        PatKind::Tuple(ps) | PatKind::TupleStruct { elems: ps, .. } | PatKind::Or(ps) => {
+            ps.iter().for_each(|&q| unbound_in(cx, q, keys))
+        }
+        PatKind::Struct { fields, .. } => fields.iter().for_each(|&(_, q)| unbound_in(cx, q, keys)),
+        PatKind::Bind(_) | PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) => {}
     }
 }
 
@@ -184,7 +277,7 @@ fn bind_local(
     let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty) else {
         return Err(internal(span, "a binding of no local"));
     };
-    cx.bound.push(l);
+    cx.bind(l);
     let (borrowed, copy) = (borrowed(cx, l), lw.m.copy(ty));
     let (kind, s) = match at.place {
         Some(p) if borrowed && !copy => (LocalKind::Alias { write: false }, StmtKind::Alias(l, p)),
@@ -311,6 +404,8 @@ pub(crate) fn pat_test(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr
             Ok(balanced(LogicOp::And, parts, span))
         }
         PatKind::Or(alts) => {
+            // Opened (W8-06), a choice that binds drops by its whole place
+            // no more what it binds to no name ([`bind`]): look at it again.
             if alts.iter().any(|&a| pat_binds(cx, a)) {
                 return Err(unsupported(span, Feature::OrPatternBindings, &[]));
             }

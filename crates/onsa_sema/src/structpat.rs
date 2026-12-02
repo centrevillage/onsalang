@@ -17,7 +17,7 @@ use onsa_diag::{Code, Diagnostic, Edit, Fix, Span, Stage};
 use onsa_syntax::ast::{Ident, PatId, Path, RestMark, StructRest};
 use onsa_syntax::foreign::{self, RowId};
 
-use crate::body::{Checker, R, Unbound};
+use crate::body::{Checker, Discard, R, Unbound};
 use crate::def::{DefId, DefKind, FieldDef, Fields};
 use crate::resolve::{Entity, Owner};
 use crate::ty::{Ty, TyId};
@@ -113,7 +113,9 @@ impl<'a> Checker<'a> {
             // The last `_` ignores what is left (§7, S-903): binds it to no name (§5.4).
             Some(rest @ StructRest { mark: RestMark::Underscore, .. }) if !missing.is_empty() => {
                 let tys = missing.iter().map(|f| self.a.types.subst(f.ty, &args)).collect();
-                self.unbound(Unbound::Pat(pat), rest.span, tys);
+                let left = defs.iter().enumerate().filter(|(_, f)| !seen.contains(&f.name.as_str()));
+                let fields = left.map(|(i, _)| i as u32).collect();
+                self.info.discards.insert(Unbound::Pat(pat), Discard { at: rest.span, tys, fields });
                 Ok(defs.len())
             }
             Some(rest @ StructRest { mark: RestMark::Underscore, .. }) => {

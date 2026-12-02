@@ -1,0 +1,521 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§5.2", "§7", "§9.1", "§9.2", "§3.5", "§12.2"]
+
+// W8-04 U5-3/t (§5.4, §5.2, §7, §9.1, §9.2, §3.5, §12.2): the part that the heading of an owned `let` consumes and the pattern does not bind (`let _ = e`, `let (a, _) = e`, the last `_` of a struct pattern), and
+// the argument `move _: T`. §5.4, the paragraph below the table: "所有の見出し（`let`・`match`・`for` の所有の行）が消費した値のうち、パターンが束縛しなかった部分（`_`、最後の `_` が残すフィールド …）は、
+// `let`（`let _ = e` を含む）では文の終わりに … 破棄される。腕が panic で抜ければ、その破棄は起きない（§9.2）"; §5.2 and §8.1: the argument `move _` is owned by the function and is dropped (it has no name) at
+// the end of the function and at a `return` and a `?` that leave it. The drop is not seen in a value (the first version has no way to see it), so each shape is run for the values that the spec says and for the order of
+// the effects (§3.5); in the interpreter a drop that is wrong (twice, of a value that was moved, of a value that is not there) is an internal error, and a test of `onsa_tests` that counts the `Buf` that are alive
+// after a test sees a value that is left. What is asked of each shape is that it runs to the end of its test with these values, on the way that leaves early and on the way that does not. Every value is worked out by
+// hand: `mk(n)` is a `Buf` of the length `n`, `bump(inout c, d)` appends the digit `d` to the log `c` (`c = c * 10 + d`), so a number of digits is the order in which the effects ran.
+// The `match` arms are in values/wild_match_run.onsa, the owned `for` in values/wild_for_run.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct H3 {
+  a: Buf[F32],
+  b: Buf[F32],
+  n: U32,
+  x: F32,
+  c: Buf[F32],
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+// # The lengths of `a`, `b`, `c` are k, k + 1, k + 3 and the Copy field `n` is `n`.
+fn mk3(k: U32, n: U32) -> H3 uses {Alloc} {
+  H3 { a: mk(k), b: mk(k + 1), n: n, x: 1.5, c: mk(k + 3) }
+}
+
+fn mk_pair(n: U32) -> (Buf[F32], Buf[F32]) uses {Alloc} {
+  (mk(n), mk(n + 1))
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn ok_unless(k: U32, bad: U32) -> Option[U32] {
+  if k == bad {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+// ----------------------------------------------------------------------------------------------- `let _ = e`
+
+fn let_made(n: U32, inout c: U32) -> U32 uses {Alloc} {
+  let _ = mk(bump(inout c, n))
+  bump(inout c, 7)
+}
+
+fn let_move_local(n: U32) -> U32 uses {Alloc} {
+  let b = mk(n)
+  let k = b.len()
+  let _ = move b
+  k + 100
+}
+
+fn let_move_var(n: U32) -> U32 uses {Alloc} {
+  var b = mk(n)
+  b[0] = 1.0
+  let k = b.len() * 10
+  let _ = move b
+  b = mk(n + 1)
+  k + b.len()
+}
+
+fn let_wild_kinds(n: U32, inout c: U32) -> U32 uses {Alloc} {
+  let _ = mkh(bump(inout c, n))
+  let _ = mk_opt(bump(inout c, n + 1))
+  let _ = mk_pair(bump(inout c, n + 2))
+  let _ = [mk(bump(inout c, 1)), mk(bump(inout c, 2))]
+  let o = Some(mk(n))
+  let _ = move o
+  bump(inout c, 9)
+}
+
+test "a let of `_` drops the value at the end of the statement and the next statement runs in order" {
+  var c: U32 = 0
+  assert let_made(3, inout c) == 7
+  assert c == 37
+  var d: U32 = 0
+  assert let_made(0, inout d) == 7
+  assert d == 7
+  assert let_move_local(4) == 104
+  assert let_move_var(3) == 34
+  var e: U32 = 0
+  assert let_wild_kinds(1, inout e) == 9
+  assert e == 123129
+}
+
+// ----------------------------------------------------------------------------------------------- a tuple
+
+fn let_tuple_first(n: U32, early: Bool) -> U32 uses {Alloc} {
+  let (a, _) = (mk(1), mk(n))
+  if early {
+    return a.len() + 10
+  }
+  a.len() + n * 100
+}
+
+fn let_tuple_order(inout c: U32) -> U32 uses {Alloc} {
+  let (a, _) = (mk(bump(inout c, 1)), mk(bump(inout c, 2)))
+  bump(inout c, 3) + a.len()
+}
+
+fn let_first(move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  let (a, _) = move p
+  a.len()
+}
+
+fn let_second(move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  let (_, b) = move p
+  b.len()
+}
+
+fn let_both_wild(move p: (Buf[F32], Buf[F32]), n: U32) -> U32 uses {Alloc} {
+  let (_, _) = move p
+  n + 1
+}
+
+fn let_both_wild_local(n: U32) -> U32 uses {Alloc} {
+  let p = (mk(n), mk(n + 1))
+  let (_, _) = move p
+  n + 2
+}
+
+fn let_middle(move t: (U32, Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  let (n, _, b) = move t
+  n * 100 + b.len()
+}
+
+fn let_nested(move q: ((Buf[F32], Buf[F32]), (Buf[F32], Buf[F32]))) -> U32 uses {Alloc} {
+  let ((a, _), (_, d)) = move q
+  a.len() * 10 + d.len()
+}
+
+fn let_nested_inner(move q: (Buf[F32], (Buf[F32], U32, Buf[F32]))) -> U32 uses {Alloc} {
+  let (a, (_, n, _)) = move q
+  a.len() * 100 + n
+}
+
+fn let_nested_whole(move q: (Buf[F32], (Buf[F32], Buf[F32]))) -> U32 uses {Alloc} {
+  let (a, _) = move q
+  a.len()
+}
+
+fn let_then_question(move p: (Buf[F32], Buf[F32]), o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let (a, _) = move p
+  let k = o?
+  Some(a.len() + k)
+}
+
+test "a tuple that leaves a part" {
+  assert let_tuple_first(3, false) == 301
+  assert let_tuple_first(3, true) == 11
+  var c: U32 = 0
+  assert let_tuple_order(inout c) == 4
+  assert c == 123
+  assert let_first((mk(2), mk(5))) == 2
+  assert let_second((mk(2), mk(5))) == 5
+  assert let_both_wild((mk(2), mk(5)), 7) == 8
+  assert let_both_wild_local(3) == 5
+  assert let_middle((7, mk(2), mk(3))) == 703
+}
+
+test "a nested tuple that leaves the parts of each level" {
+  assert let_nested(((mk(1), mk(2)), (mk(3), mk(4)))) == 14
+  assert let_nested_inner((mk(2), (mk(3), 7, mk(4)))) == 207
+  assert let_nested_whole((mk(2), (mk(3), mk(4)))) == 2
+}
+
+test "a let that leaves a part, then a `?` that leaves the function" {
+  assert show(let_then_question((mk(2), mk(5)), Some(3))) == 5
+  assert show(let_then_question((mk(2), mk(5)), None)) == 9999
+}
+
+// ----------------------------------------------------------------------------------------------- a struct
+
+fn let_struct_rest(move h: H3) -> U32 uses {Alloc} {
+  let H3 { a: a, _ } = move h
+  a.len()
+}
+
+fn let_struct_mid(move h: H3) -> U32 uses {Alloc} {
+  let H3 { a: _, b: b, n: n, x: _, c: _ } = move h
+  b.len() * 100 + n
+}
+
+fn let_struct_copy_only(move h: H3) -> U32 uses {Alloc} {
+  let H3 { n: n, _ } = move h
+  n
+}
+
+fn let_struct_last(move h: H3) -> U32 uses {Alloc} {
+  let H3 { c: c, _ } = move h
+  c.len()
+}
+
+fn let_struct_small(move h: H) -> U32 uses {Alloc} {
+  let H { b: _, n: n } = move h
+  n
+}
+
+fn let_struct_small_rest(move h: H) -> U32 uses {Alloc} {
+  let H { b: b, _ } = move h
+  b.len()
+}
+
+fn let_struct_in_tuple(move pr: (H, H)) -> U32 uses {Alloc} {
+  let (H { b: b, _ }, _) = move pr
+  b.len()
+}
+
+fn let_struct_made(n: U32) -> U32 uses {Alloc} {
+  let H3 { a: a, _ } = mk3(n, 9)
+  a.len()
+}
+
+fn let_struct_exit(move h: H3, early: Bool) -> U32 uses {Alloc} {
+  let H3 { b: b, _ } = move h
+  if early {
+    return b.len()
+  }
+  b.len() * 10
+}
+
+test "a struct pattern whose last `_` leaves fields that need a drop and fields that do not" {
+  assert let_struct_rest(mk3(1, 9)) == 1
+  assert let_struct_mid(mk3(1, 9)) == 209
+  assert let_struct_copy_only(mk3(1, 9)) == 9
+  assert let_struct_last(mk3(1, 9)) == 4
+  assert let_struct_small(mkh(3)) == 3
+  assert let_struct_small_rest(mkh(3)) == 3
+  assert let_struct_in_tuple((mkh(3), mkh(4))) == 3
+  assert let_struct_made(2) == 2
+  assert let_struct_exit(mk3(1, 9), true) == 2
+  assert let_struct_exit(mk3(1, 9), false) == 20
+}
+
+// ----------------------------------------------------------------------------------------------- a value that is made
+
+fn let_made_pair(n: U32) -> U32 uses {Alloc} {
+  let (a, _) = mk_pair(n)
+  a.len()
+}
+
+fn let_made_second(n: U32) -> U32 uses {Alloc} {
+  let (_, b) = mk_pair(n)
+  b.len()
+}
+
+fn let_made_nested(n: U32) -> U32 uses {Alloc} {
+  let ((a, _), _) = (mk_pair(n), mk_pair(n + 5))
+  a.len()
+}
+
+fn let_made_wild_pair(n: U32, inout c: U32) -> U32 uses {Alloc} {
+  let (_, _) = mk_pair(bump(inout c, n))
+  bump(inout c, 8)
+}
+
+test "a pattern of a value that is made leaves a part" {
+  assert let_made_pair(3) == 3
+  assert let_made_second(3) == 4
+  assert let_made_nested(2) == 2
+  var c: U32 = 0
+  assert let_made_wild_pair(4, inout c) == 8
+  assert c == 48
+}
+
+// ----------------------------------------------------------------------------------------------- in a loop, a branch and a generic
+
+fn let_in_loop(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    let (a, _) = (mk(i + 1), mk(i + 2))
+    if i == stop {
+      break
+    }
+    if a.len() % 2 == 0 {
+      continue
+    }
+    s = s + a.len()
+  }
+  s
+}
+
+fn let_in_while(limit: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  while i < 10 {
+    let _ = mk(i + 1)
+    if i == limit {
+      return i * 100
+    }
+    i = i + 1
+  }
+  7
+}
+
+fn let_in_branches(k: U32) -> U32 uses {Alloc} {
+  if k == 0 {
+    let _ = mk(1)
+    10
+  } else if k == 1 {
+    let (a, _) = (mk(2), mk(3))
+    a.len()
+  } else {
+    let (_, b) = (mk(4), mk(5))
+    b.len() + 100
+  }
+}
+
+fn first_of[T: ?Dup](move p: (T, T)) -> T uses {Alloc} {
+  let (a, _) = move p
+  a
+}
+
+test "a let that leaves a part in a loop that breaks and continues, in a while that returns and in a branch" {
+  assert let_in_loop(5, 3) == 4
+  assert let_in_loop(5, 9) == 9
+  assert let_in_loop(0, 0) == 0
+  assert let_in_while(3) == 300
+  assert let_in_while(20) == 7
+  assert let_in_branches(0) == 10
+  assert let_in_branches(1) == 2
+  assert let_in_branches(2) == 105
+}
+
+test "a pattern of a generic type that leaves a part" {
+  assert first_of((mk(2), mk(3))).len() == 2
+  assert first_of((7, 8)) == 7
+  assert first_of((Some(mk(4)), None)).unwrap().len() == 4
+}
+
+// ----------------------------------------------------------------------------------------------- `move _`
+
+fn f_end(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+  n + 1
+}
+
+fn f_return(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+  if n > 5 {
+    return n * 100
+  }
+  n + 1
+}
+
+fn f_question(move _: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let k = o?
+  Some(k + 1)
+}
+
+fn f_loop_return(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  while i < 10 {
+    if i == n {
+      return i + 1000
+    }
+    i = i + 1
+  }
+  5
+}
+
+fn f_aggregate(move _: (Buf[F32], Buf[F32]), move _: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  n * 2
+}
+
+fn f_named_and_wild(move a: Buf[F32], move _: Buf[F32]) -> U32 uses {Alloc} {
+  a.len()
+}
+
+fn f_wild_then_named(move _: Buf[F32], move a: Buf[F32], early: Bool) -> U32 uses {Alloc} {
+  if early {
+    return 1
+  }
+  a.len()
+}
+
+fn f_generic[T: ?Dup](move _: T, n: U32) -> U32 uses {Alloc} {
+  n + 3
+}
+
+fn f_struct(move _: H3, n: U32) -> U32 uses {Alloc} {
+  n
+}
+
+fn f_log(move _: Buf[F32], inout c: U32) -> U32 uses {Alloc} {
+  bump(inout c, 5)
+}
+
+test "an argument `move _` is dropped when the function ends, at a `return` and at a `?`" {
+  assert f_end(mk(3), 4) == 5
+  assert f_return(mk(3), 4) == 5
+  assert f_return(mk(3), 8) == 800
+  assert show(f_question(mk(3), Some(4))) == 5
+  assert show(f_question(mk(3), None)) == 9999
+  assert f_loop_return(mk(3), 4) == 1004
+  assert f_loop_return(mk(3), 40) == 5
+}
+
+test "arguments `move _` of an aggregate, a generic type and a struct, with arguments that are named" {
+  assert f_aggregate((mk(1), mk(2)), Some(mk(3)), 6) == 12
+  assert f_aggregate((mk(1), mk(2)), None, 7) == 14
+  assert f_named_and_wild(mk(3), mk(4)) == 3
+  assert f_wild_then_named(mk(2), mk(3), true) == 1
+  assert f_wild_then_named(mk(2), mk(3), false) == 3
+  assert f_generic(mk(3), 4) == 7
+  assert f_generic(3, 4) == 7
+  assert f_generic(Some(mk(2)), 5) == 8
+  assert f_struct(mk3(1, 2), 6) == 6
+}
+
+test "an argument `move _` that is a local moved on, and the order of the arguments" {
+  let b = mk(2)
+  assert f_end(move b, 3) == 4
+  var c: U32 = 0
+  let m = mk(bump(inout c, 1))
+  assert f_log(move m, inout c) == 5
+  assert c == 15
+}
+
+// ----------------------------------------------------------------------------------------------- a panic leaves the drop undone
+
+fn let_then_panic(n: U32) -> U32 uses {Alloc} {
+  let (a, _) = (mk(1), mk(n))
+  if n == 2 {
+    panic("boom")
+  }
+  a.len() + n
+}
+
+fn let_wild_then_panic(n: U32) -> U32 uses {Alloc} {
+  let _ = mk(n)
+  if n == 2 {
+    panic("boom")
+  }
+  n
+}
+
+fn let_struct_then_panic(move h: H3) -> U32 uses {Alloc} {
+  let H3 { a: a, _ } = move h
+  if a.len() == 1 {
+    panic("boom")
+  }
+  a.len()
+}
+
+fn param_then_panic(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+  if n == 3 {
+    panic("boom")
+  }
+  n
+}
+
+fn let_unwrap_panic(n: U32) -> U32 uses {Alloc} {
+  let (a, _) = (mk(n), mk(1))
+  let k = ok_unless(a.len(), 3).unwrap()
+  k
+}
+
+test "a panic after a let of a tuple that leaves a part stops the test" {
+  let r = let_then_panic(2) //~ PANIC "a panic after a let of a tuple that leaves a part stops the test"
+  assert r == 0
+}
+
+test "a panic after a let of `_` stops the test" {
+  let r = let_wild_then_panic(2) //~ PANIC "a panic after a let of `_` stops the test"
+  assert r == 0
+}
+
+test "a panic after a let of a struct that leaves fields stops the test" {
+  let r = let_struct_then_panic(mk3(1, 9)) //~ PANIC "a panic after a let of a struct that leaves fields stops the test"
+  assert r == 0
+}
+
+test "a panic in a function with an argument `move _` stops the test" {
+  let r = param_then_panic(mk(2), 3) //~ PANIC "a panic in a function with an argument `move _` stops the test"
+  assert r == 0
+}
+
+test "an unwrap of a `None` after a let that leaves a part stops the test" {
+  let r = let_unwrap_panic(3) //~ PANIC "an unwrap of a `None` after a let that leaves a part stops the test"
+  assert r == 0
+}
+
+test "the same functions on the ways that do not panic" {
+  assert let_then_panic(3) == 4
+  assert let_wild_then_panic(1) == 1
+  assert let_struct_then_panic(mk3(2, 9)) == 2
+  assert param_then_panic(mk(2), 2) == 2
+  assert let_unwrap_panic(2) == 2
+}

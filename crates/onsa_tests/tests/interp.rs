@@ -461,7 +461,7 @@ fn overwrites_leave_no_buf() {
 /// container of a `Buf` are dropped once, and a head written while it is
 /// open is taken first (R-548); so do the case of the changes beside an
 /// owned iteration (an Affine head the body assigns) and the cases of
-/// U5-2/t, but the tests named (a panic; the forms of U5-3).
+/// U5-2/t, but the test named (a panic).
 #[test]
 fn the_rests_of_owned_fors_leave_no_buf() {
     assert_eq!(no_buf_left("values/owned_for_rest_run.onsa", &[]), 0);
@@ -473,23 +473,15 @@ fn the_rests_of_owned_fors_leave_no_buf() {
     ] {
         assert_eq!(no_buf_left(case, &[]), 0);
     }
-    let skip = [
-        // A panic stops the program.
-        "a panic in the body stops the test and the elements that are left are not dropped",
-        // U5-3: the part `for (a, _)` binds to no name (`Discard`).
-        "a pattern of a tuple that leaves a part drops the part at the end of the iteration",
-        // U5-3: the element `for _` binds to no name (`Discard`); the rest is dropped.
-        "an owned for over an element of a generic type, a Buf and a Copy value",
-    ];
+    // A panic stops the program.
+    let skip = ["a panic in the body stops the test and the elements that are left are not dropped"];
     assert_eq!(no_buf_left("values/owned_for_exits_run.onsa", &skip), skip.len());
 }
 
 /// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they
 /// made not dropped: the locals an exit leaves (`?`, `break`, `continue`,
 /// `return`) and the values that wait are dropped there. Not the tests that
-/// panic (`//~ PANIC`: the program stops), nor those of the leaks U5
-/// places (a `_`, an owned `match` whose guard is false into a `_` arm),
-/// each named.
+/// panic (`//~ PANIC`: the program stops), each named.
 #[test]
 fn the_exits_leave_no_buf() {
     let pending = [
@@ -501,16 +493,148 @@ fn the_exits_leave_no_buf() {
         "an assignment whose index is out of range panics after its value",
     ];
     assert_eq!(no_buf_left("values/exit_pending_temps_run.onsa", &pending), pending.len());
-    // U5: the `_` arm of an owned `match`.
-    let guards = ["a guard that reads one binding of a tuple pattern and the arm moves both"];
-    assert_eq!(no_buf_left("values/exit_loops_guards_run.onsa", &guards), guards.len());
-    // U5: a guard that is false into the `_` arm of an owned `match`.
-    let root = ["a `?` in the guard of an owned arm"];
-    assert_eq!(no_buf_left("values/drop_partly_moved_root.onsa", &root), root.len());
-    // U5: a `_` of a pattern of an owned `let`.
-    let paths = ["a tuple moved apart with a part that is not bound"];
-    assert_eq!(no_buf_left("values/moved_path_both_ways_run.onsa", &paths), paths.len());
+    for case in [
+        "values/exit_loops_guards_run.onsa",
+        "values/drop_partly_moved_root.onsa",
+        "values/moved_path_both_ways_run.onsa",
+    ] {
+        assert_eq!(no_buf_left(case, &[]), 0);
+    }
 }
+
+/// What the patterns and the `move _` parameters bind to no name (W8-04
+/// U5-3, §5.4, S-1036) is dropped once, at the end of a `let`, of an arm, of
+/// an iteration, of the body, and at an exit: the cases of U5-3/t, but the
+/// tests that panic, each named, and the forms of the design of U5.
+#[test]
+fn the_parts_bound_to_no_name_leave_no_buf() {
+    let panics = [
+        "a panic after a let of a tuple that leaves a part stops the test",
+        "a panic after a let of `_` stops the test",
+        "a panic after a let of a struct that leaves fields stops the test",
+        "a panic in a function with an argument `move _` stops the test",
+        "an unwrap of a `None` after a let that leaves a part stops the test",
+    ];
+    assert_eq!(no_buf_left("values/wild_let_run.onsa", &panics), panics.len());
+    let panics = [
+        "a panic in an arm of `Some(_)` stops the test",
+        "a panic in the `_` arm that took the whole value stops the test",
+        "a panic in a guard stops the test",
+        "a panic in an arm of a select stops the test",
+        "a panic in an arm of a match of a value that is made stops the test",
+        "an unwrap of a `None` in an arm that leaves a part stops the test",
+    ];
+    assert_eq!(no_buf_left("values/wild_match_run.onsa", &panics), panics.len());
+    let panics = [
+        "a panic in the body of an owned for that leaves a part stops the test",
+        "a panic in the body of `for _` stops the test",
+        "a panic in the body of an owned for of a value that is made stops the test",
+        "a panic in an inner loop stops the test",
+        "an unwrap of a `None` in the body of an owned for stops the test",
+    ];
+    assert_eq!(no_buf_left("values/wild_for_run.onsa", &panics), panics.len());
+    assert_eq!(bufs_left("the forms of the design", PARTS_OF_THE_DESIGN, &[]), 0);
+}
+
+/// The forms of the design of W8-04 U5 of what is bound to no name (its
+/// inputs `probe/ds.onsa`, `orp.onsa`, `adv_in/a4.onsa`, `advB_in/b1.onsa`,
+/// `b2.onsa`, `b3.onsa`, `b5.onsa`), each test one.
+const PARTS_OF_THE_DESIGN: &str = "\
+fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n) }
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+fn k(n: U32) -> Option[U32] { if n > 5 { None } else { Some(n) } }
+struct P { a: Buf[F32], b: Buf[F32], c: U32 }
+enum E { A(Buf[F32]), B(Buf[F32], U32), C }
+fn some_wild(n: U32) -> U32 uses {Alloc} {
+  let o = Some(mk(n))
+  match move o { Some(_) => 1, None => 0 }
+}
+fn wild_arm(n: U32) -> U32 uses {Alloc} {
+  let o = Some(mk(n))
+  match move o { None => 0, _ => 1 }
+}
+fn guard_wild(n: U32) -> U32 uses {Alloc} {
+  let o = Some(mk(n))
+  var r: U32 = 0
+  match move o { Some(b) if b.len() > 9 => { r = take(move b) }, _ => { r = 1 } }
+  r
+}
+fn tuple_let(n: U32) -> U32 uses {Alloc} {
+  let (a, _) = (mk(1), mk(n))
+  take(move a)
+}
+fn let_kw(n: U32) -> U32 uses {Alloc} {
+  let p = (n, mk(n))
+  let (j, _) = move p
+  j
+}
+fn wild_let(n: U32) -> U32 uses {Alloc} {
+  let _ = mk(n)
+  n
+}
+fn ignored(move _: Buf[F32], n: U32) -> U32 uses {Alloc} { n }
+fn ignored_exit(move _: Buf[F32], n: U32) -> Option[U32] uses {Alloc} { Some(k(n)?) }
+fn arm_exit(n: U32) -> Option[U32] uses {Alloc} {
+  let o = Some((mk(n), mk(2)))
+  var r: U32 = 0
+  match move o { Some((a, _)) => { r = k(take(move a))? }, None => { r = 9 } }
+  Some(r)
+}
+fn struct_rest(n: U32) -> U32 uses {Alloc} {
+  let p = P { a: mk(1), b: mk(n), c: 3 }
+  let P { a: a, _ } = move p
+  take(move a)
+}
+fn orp(n: U32, a: Bool) -> U32 uses {Alloc} {
+  let e = if a { E.A(mk(n)) } else { E.B(mk(n), 3) }
+  var r: U32 = 0
+  match move e { E.A(_) | E.B(_, 4) => { r = 1 }, E.B(_, 3) => { r = 3 }, _ => { r = 2 } }
+  r
+}
+fn for_kw(n: U32) -> U32 uses {Alloc} {
+  var xs = [(n, mk(n)), (n + 1, mk(n + 1))]
+  var s: U32 = 0
+  for (j, _) in move xs { s = s + j }
+  s
+}
+fn arm_body(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var r: U32 = 0
+  match move o {
+    Some(_) => { o = None
+      r = 1 },
+    None => { o = Some(mk(n + 4)) },
+  }
+  match o { Some(b) => b.len() + r, None => r }
+}
+fn arm_returns(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var o: Option[Buf[F32]] = None
+  if c { o = Some(mk(n)) }
+  match move o {
+    Some(b) => { return take(move b) },
+    None => {},
+  }
+  o = Some(mk(n + 1))
+  match o { Some(b) => b.len() + 10, None => 0 }
+}
+test \"some wild\" { assert some_wild(3) == 1 }
+test \"wild arm\" { assert wild_arm(3) == 1 }
+test \"guard wild\" { assert guard_wild(3) == 1 }
+test \"tuple let\" { assert tuple_let(3) == 1 }
+test \"let kw\" { assert let_kw(4) == 4 }
+test \"wild let\" { assert wild_let(3) == 3 }
+test \"param\" { assert ignored(mk(3), 3) == 3 }
+test \"param exit\" { assert ignored_exit(mk(7), 7) == None }
+test \"arm exit some\" { assert arm_exit(3) == Some(3) }
+test \"arm exit none\" { assert arm_exit(7) == None }
+test \"struct rest\" { assert struct_rest(3) == 1 }
+test \"choice\" { assert orp(3, true) == 1 }
+test \"choice past\" { assert orp(3, false) == 3 }
+test \"for kw\" { assert for_kw(1) == 3 }
+test \"arm body\" { assert arm_body(1) == 1 }
+test \"arm returns\" { assert arm_returns(1, true) == 1 }
+test \"arm returns not\" { assert arm_returns(1, false) == 12 }
+";
 
 /// Runs each test of the case `case` (under `tests/spec/`) but those of
 /// `skip`, which passes and leaves no `Buf` it made not dropped
@@ -518,7 +642,12 @@ fn the_exits_leave_no_buf() {
 fn no_buf_left(case: &str, skip: &[&str]) -> usize {
     let path = onsa_tests::case::repo_root().join("tests/spec").join(case);
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let (loaded, analyzed) = load(&src);
+    bufs_left(case, &src, skip)
+}
+
+/// [`no_buf_left`] of the source `src`, named `case`.
+fn bufs_left(case: &str, src: &str, skip: &[&str]) -> usize {
+    let (loaded, analyzed) = load(src);
     assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
     let module = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
     let tests: Vec<_> = module.fns.iter().enumerate().filter_map(|(i, f)| Some((i, f.test.as_ref()?))).collect();

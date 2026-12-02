@@ -1,0 +1,559 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§9.1", "§9.2", "§3.5", "§12.2"]
+
+// W8-04 U5-3/t (§5.4, §7, §9.1, §9.2, §3.5, §12.2): the part that an owned `for` (`for … in move xs`, and a value that is made, `for … in mk_pairs(n)`) consumes of an element and the pattern does not bind
+// (`for (k, _) in move xs`, `for (a, _) in move ys`, `for _ in move zs`, the last `_` of a struct pattern). §5.4, the paragraph below the table: "所有の見出し … が消費した値のうち、パターンが束縛しなかった部分
+// （`_`、最後の `_` が残すフィールド …）は … `match` の腕と `for` の本体ではその腕・反復の終わり（`return`・`break`・`continue`・`?` で出るときを含む）に破棄される。腕が panic で抜ければ、その破棄は起きない"; and the row of
+// the table: at the exit of the loop the elements that are not iterated and the container are dropped (§12.2), so a `break`, a `return` and a `?` leave both the part of the round that is left unbound and the rest of the
+// elements. The drop is not seen in a value, so each shape is run for the values that the spec says and for the order of the effects (§3.5, `bump(inout c, d)` appends the digit `d` to the log
+// `c = c * 10 + d`); in the interpreter a drop that is wrong (twice, of a value that was moved, of an element that was not reached) is an internal error, and a test of `onsa_tests` that counts the `Buf` alive after
+// a test sees a value that is left. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `mk_kb(n)` is `[(1, mk(n)), (2, mk(n + 1)), (3, mk(n + 2))]`, `mk_ys4()` is `[(mk(1), mk(5)), (mk(2), mk(6)),
+// (mk(3), mk(7)), (mk(4), mk(8))]` and `mk_kb4()` is `[(1, mk(5)), (2, mk(6)), (3, mk(7)), (4, mk(8))]`.
+// The `let` and the argument `move _` are in values/wild_let_run.onsa, the `match` arms in values/wild_match_run.onsa; the owned `for` whose pattern binds every part is in values/owned_for_exits_run.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(k: U32) -> H uses {Alloc} {
+  H { b: mk(k + 10), n: k }
+}
+
+fn mk_kb(n: U32) -> [(U32, Buf[F32]); 3] uses {Alloc} {
+  [(1, mk(n)), (2, mk(n + 1)), (3, mk(n + 2))]
+}
+
+fn mk_kb4() -> [(U32, Buf[F32]); 4] uses {Alloc} {
+  [(1, mk(5)), (2, mk(6)), (3, mk(7)), (4, mk(8))]
+}
+
+fn mk_ys4() -> [(Buf[F32], Buf[F32]); 4] uses {Alloc} {
+  [(mk(1), mk(5)), (mk(2), mk(6)), (mk(3), mk(7)), (mk(4), mk(8))]
+}
+
+fn mk_bufs(n: U32) -> [Buf[F32]; 3] uses {Alloc} {
+  [mk(n), mk(n + 1), mk(n + 2)]
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn ok_unless(k: U32, bad: U32) -> Option[U32] {
+  if k == bad {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+// ----------------------------------------------------------------------------------------------- to the end
+
+fn for_k(move xs: [(U32, Buf[F32]); 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in move xs {
+    s = s + k
+  }
+  s
+}
+
+fn for_a(move ys: [(Buf[F32], Buf[F32]); 4]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    s = s * 10 + a.len()
+  }
+  s
+}
+
+fn for_b(move ys: [(Buf[F32], Buf[F32]); 4]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (_, b) in move ys {
+    s = s + b.len()
+  }
+  s
+}
+
+fn for_both_wild(move ys: [(Buf[F32], Buf[F32]); 4]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (_, _) in move ys {
+    s = s + 1
+  }
+  s
+}
+
+fn for_triple(move ts: [(U32, Buf[F32], Buf[F32]); 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _, b) in move ts {
+    s = s + k * 10 + b.len()
+  }
+  s
+}
+
+fn for_wild_all(move zs: [Buf[F32]; 3], inout c: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for _ in move zs {
+    s = s + bump(inout c, 5)
+  }
+  s
+}
+
+fn for_struct_n(move hs: [H; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for H { n: n, _ } in move hs {
+    s = s + n
+  }
+  s
+}
+
+fn for_struct_b(move hs: [H; 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for H { b: b, _ } in move hs {
+    s = s + b.len()
+  }
+  s
+}
+
+fn count_pairs[T: ?Dup](move xs: [(T, T); 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (_, _) in move xs {
+    s = s + 1
+  }
+  s
+}
+
+test "a pattern that leaves a part runs to the end over a tuple" {
+  assert for_k(mk_kb(5)) == 6
+  assert for_a(mk_ys4()) == 1234
+  assert for_b(mk_ys4()) == 26
+  assert for_both_wild(mk_ys4()) == 4
+  assert for_triple([(1, mk(2), mk(3)), (4, mk(5), mk(6))]) == 13 + 46
+}
+
+test "`for _` runs to the end and a struct pattern whose last `_` leaves fields" {
+  var c: U32 = 0
+  assert for_wild_all([mk(1), mk(2), mk(3)], inout c) == 15
+  assert c == 555
+  assert for_struct_n([mkh(1), mkh(2), mkh(3)]) == 6
+  assert for_struct_b([mkh(1), mkh(2), mkh(3)]) == 36
+}
+
+test "a pattern of a generic type that leaves both parts" {
+  assert count_pairs([(mk(1), mk(2)), (mk(3), mk(4)), (mk(5), mk(6))]) == 3
+  assert count_pairs([(1, 2), (3, 4), (5, 6)]) == 3
+}
+
+// ----------------------------------------------------------------------------------------------- break and continue
+
+fn for_break_k(move xs: [(U32, Buf[F32]); 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in move xs {
+    if k > lim {
+      break
+    }
+    s = s + k
+  }
+  s
+}
+
+fn for_break_a(move ys: [(Buf[F32], Buf[F32]); 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    if a.len() > lim {
+      break
+    }
+    s = s + a.len()
+  }
+  s
+}
+
+fn for_continue_a(move ys: [(Buf[F32], Buf[F32]); 4]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    if a.len() % 2 == 0 {
+      continue
+    }
+    s = s * 10 + a.len()
+  }
+  s
+}
+
+fn for_skip_stop(move ys: [(Buf[F32], Buf[F32]); 4], stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var i: U32 = 0
+  for (a, _) in move ys {
+    i = i + 1
+    if a.len() % 2 == 0 {
+      continue
+    }
+    if a.len() == stop {
+      break
+    }
+    s = s + a.len()
+  }
+  s * 10 + i
+}
+
+fn for_wild_break(move zs: [Buf[F32]; 4], stop: U32, inout c: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  for _ in move zs {
+    i = i + 1
+    if bump(inout c, i) == stop {
+      break
+    }
+  }
+  i
+}
+
+fn for_wild_continue(move zs: [Buf[F32]; 4]) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  var s: U32 = 0
+  for _ in move zs {
+    i = i + 1
+    if i % 2 == 1 {
+      continue
+    }
+    s = s + i
+  }
+  s
+}
+
+test "a break leaves the part of the round that is unbound and the elements that are not iterated" {
+  assert for_break_k(mk_kb4(), 2) == 3
+  assert for_break_k(mk_kb4(), 0) == 0
+  assert for_break_k(mk_kb4(), 3) == 6
+  assert for_break_k(mk_kb4(), 9) == 10
+  assert for_break_a(mk_ys4(), 2) == 3
+  assert for_break_a(mk_ys4(), 0) == 0
+  assert for_break_a(mk_ys4(), 3) == 6
+  assert for_break_a(mk_ys4(), 9) == 10
+}
+
+test "a continue drops the part of the round and the loop goes on, and a break may follow" {
+  assert for_continue_a(mk_ys4()) == 13
+  assert for_skip_stop(mk_ys4(), 3) == 13
+  assert for_skip_stop(mk_ys4(), 9) == 44
+  assert for_skip_stop(mk_ys4(), 1) == 1
+}
+
+test "a `for _` that breaks and continues" {
+  var c: U32 = 0
+  assert for_wild_break([mk(1), mk(2), mk(3), mk(4)], 3, inout c) == 3
+  assert c == 123
+  var d: U32 = 0
+  assert for_wild_break([mk(1), mk(2), mk(3), mk(4)], 9, inout d) == 4
+  assert d == 1234
+  assert for_wild_continue([mk(1), mk(2), mk(3), mk(4)]) == 6
+}
+
+// ----------------------------------------------------------------------------------------------- return and the `?`
+
+fn for_return_a(move ys: [(Buf[F32], Buf[F32]); 4], want: U32) -> U32 uses {Alloc} {
+  for (a, _) in move ys {
+    if a.len() == want {
+      return a.len() * 100
+    }
+  }
+  7
+}
+
+fn for_return_k(move xs: [(U32, Buf[F32]); 4], want: U32) -> U32 uses {Alloc} {
+  for (k, _) in move xs {
+    if k == want {
+      return k + 1000
+    }
+  }
+  7
+}
+
+fn for_wild_return(move zs: [Buf[F32]; 4], stop: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  for _ in move zs {
+    i = i + 1
+    if i == stop {
+      return i * 100
+    }
+  }
+  7
+}
+
+fn for_question_k(move xs: [(U32, Buf[F32]); 4], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in move xs {
+    let v = ok_unless(k, bad)?
+    s = s + v
+  }
+  Some(s)
+}
+
+fn for_question_a(move ys: [(Buf[F32], Buf[F32]); 4], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    let v = ok_unless(a.len(), bad)?
+    s = s * 10 + v
+  }
+  Some(s)
+}
+
+fn for_wild_question(move zs: [Buf[F32]; 3], bad: U32) -> Option[U32] uses {Alloc} {
+  var i: U32 = 0
+  for _ in move zs {
+    i = i + 1
+    let k = ok_unless(i, bad)?
+    i = k
+  }
+  Some(i)
+}
+
+test "a return from the body leaves the part of the round and the rest" {
+  assert for_return_a(mk_ys4(), 2) == 200
+  assert for_return_a(mk_ys4(), 4) == 400
+  assert for_return_a(mk_ys4(), 1) == 100
+  assert for_return_a(mk_ys4(), 9) == 7
+  assert for_return_k(mk_kb4(), 3) == 1003
+  assert for_return_k(mk_kb4(), 9) == 7
+  assert for_wild_return([mk(1), mk(2), mk(3), mk(4)], 2) == 200
+  assert for_wild_return([mk(1), mk(2), mk(3), mk(4)], 9) == 7
+}
+
+test "a `?` in the body leaves the part of the round and the rest" {
+  assert show(for_question_k(mk_kb4(), 3)) == 9999
+  assert show(for_question_k(mk_kb4(), 1)) == 9999
+  assert show(for_question_k(mk_kb4(), 9)) == 10
+  assert show(for_question_a(mk_ys4(), 3)) == 9999
+  assert show(for_question_a(mk_ys4(), 9)) == 1234
+  assert show(for_wild_question([mk(1), mk(2), mk(3)], 2)) == 9999
+  assert show(for_wild_question([mk(1), mk(2), mk(3)], 9)) == 3
+}
+
+// ----------------------------------------------------------------------------------------------- nested loops
+
+fn nested_break(move ys: [(Buf[F32], Buf[F32]); 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    for (k, _) in mk_kb(a.len()) {
+      if k > lim {
+        break
+      }
+      s = s + k
+    }
+    s = s + 100
+  }
+  s
+}
+
+fn nested_return(move ys: [(Buf[F32], Buf[F32]); 4], want: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    for (k, _) in mk_kb(a.len()) {
+      if k == want {
+        return s * 100 + a.len()
+      }
+      s = s + k
+    }
+    s = s + 10
+  }
+  s
+}
+
+fn nested_question(move ys: [(Buf[F32], Buf[F32]); 4], bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    for (k, _) in mk_kb(a.len()) {
+      let v = ok_unless(k + a.len(), bad)?
+      s = s + v
+    }
+  }
+  Some(s)
+}
+
+test "an inner loop that breaks and an outer loop that goes on" {
+  assert nested_break(mk_ys4(), 1) == 404
+  assert nested_break(mk_ys4(), 9) == 424
+  assert nested_break(mk_ys4(), 0) == 400
+}
+
+test "an inner loop that returns or leaves with a `?` leaves both loops" {
+  assert nested_return(mk_ys4(), 2) == 101
+  assert nested_return(mk_ys4(), 3) == 301
+  assert nested_return(mk_ys4(), 9) == 64
+  assert show(nested_question(mk_ys4(), 9)) == (1 + 1) + (2 + 1) + (3 + 1) + (1 + 2) + (2 + 2) + (3 + 2) + (1 + 3) + (2 + 3) + (3 + 3) + (1 + 4) + (2 + 4) + (3 + 4)
+  assert show(nested_question(mk_ys4(), 3)) == 9999
+  assert show(nested_question(mk_ys4(), 7)) == 9999
+}
+
+// ----------------------------------------------------------------------------------------------- a value that is made
+
+fn made_k(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in mk_kb(n) {
+    s = s + k * 10
+  }
+  s
+}
+
+fn made_a(lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in mk_ys4() {
+    if a.len() > lim {
+      break
+    }
+    s = s * 10 + a.len()
+  }
+  s
+}
+
+fn made_wild(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for _ in mk_bufs(n) {
+    s = s + 1
+  }
+  s
+}
+
+fn made_return(want: U32) -> U32 uses {Alloc} {
+  for (k, _) in mk_kb4() {
+    if k == want {
+      return k * 10
+    }
+  }
+  7
+}
+
+fn made_question(bad: U32) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in mk_kb4() {
+    let v = ok_unless(k, bad)?
+    s = s + v
+  }
+  Some(s)
+}
+
+fn made_log(inout c: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in mk_kb(bump(inout c, 1)) {
+    s = s + bump(inout c, k + 3)
+  }
+  s
+}
+
+test "an owned for of a value that is made leaves the part of the round" {
+  assert made_k(2) == 60
+  assert made_a(9) == 1234
+  assert made_a(2) == 12
+  assert made_a(0) == 0
+  assert made_wild(4) == 3
+  assert made_return(2) == 20
+  assert made_return(9) == 7
+  assert show(made_question(3)) == 9999
+  assert show(made_question(9)) == 10
+}
+
+test "the value that is made is evaluated once before the body and the iterations follow in order" {
+  var c: U32 = 0
+  assert made_log(inout c) == 15
+  assert c == 1456
+}
+
+// ----------------------------------------------------------------------------------------------- a panic leaves the drop undone
+
+fn for_panic(move xs: [(U32, Buf[F32]); 4], hit: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in move xs {
+    if k == hit {
+      panic("boom")
+    }
+    s = s + k
+  }
+  s
+}
+
+fn for_wild_panic(move zs: [Buf[F32]; 4], hit: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  for _ in move zs {
+    i = i + 1
+    if i == hit {
+      panic("boom")
+    }
+  }
+  i
+}
+
+fn made_panic(hit: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (k, _) in mk_kb4() {
+    if k == hit {
+      panic("boom")
+    }
+    s = s + k
+  }
+  s
+}
+
+fn nested_panic(move ys: [(Buf[F32], Buf[F32]); 4], hit: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    for (k, _) in mk_kb(a.len()) {
+      if k == hit {
+        panic("boom")
+      }
+      s = s + k
+    }
+  }
+  s
+}
+
+fn for_unwrap_panic(move ys: [(Buf[F32], Buf[F32]); 4], bad: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, _) in move ys {
+    s = s + ok_unless(a.len(), bad).unwrap()
+  }
+  s
+}
+
+test "a panic in the body of an owned for that leaves a part stops the test" {
+  let r = for_panic(mk_kb4(), 3) //~ PANIC "a panic in the body of an owned for that leaves a part stops the test"
+  assert r == 0
+}
+
+test "a panic in the body of `for _` stops the test" {
+  let r = for_wild_panic([mk(1), mk(2), mk(3), mk(4)], 2) //~ PANIC "a panic in the body of `for _` stops the test"
+  assert r == 0
+}
+
+test "a panic in the body of an owned for of a value that is made stops the test" {
+  let r = made_panic(2) //~ PANIC "a panic in the body of an owned for of a value that is made stops the test"
+  assert r == 0
+}
+
+test "a panic in an inner loop stops the test" {
+  let r = nested_panic(mk_ys4(), 2) //~ PANIC "a panic in an inner loop stops the test"
+  assert r == 0
+}
+
+test "an unwrap of a `None` in the body of an owned for stops the test" {
+  let r = for_unwrap_panic(mk_ys4(), 3) //~ PANIC "an unwrap of a `None` in the body of an owned for stops the test"
+  assert r == 0
+}
+
+test "the same functions on the ways that do not panic" {
+  assert for_panic(mk_kb4(), 9) == 10
+  assert for_wild_panic([mk(1), mk(2), mk(3), mk(4)], 9) == 4
+  assert made_panic(9) == 10
+  assert nested_panic(mk_ys4(), 9) == 24
+  assert for_unwrap_panic(mk_ys4(), 9) == 10
+}

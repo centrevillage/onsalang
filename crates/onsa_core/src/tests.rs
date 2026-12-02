@@ -11,6 +11,7 @@ mod alias_tests;
 mod bounds_tests;
 mod chains_tests;
 mod depth_tests;
+mod discard_tests;
 mod drops_tests;
 mod effects_tests;
 mod materialize_tests;

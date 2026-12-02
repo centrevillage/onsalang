@@ -11,13 +11,15 @@
 //! to a place that may hold a value (`Overwrite`), the value before it is
 //! written ([`overwrite`], U5-1). Of an owned `for` (`IterRest`), the
 //! elements an exit leaves and the container of a `Buf` ([`rest_of`],
-//! [`after_loop`], U5-2). The other kinds are not placed yet (`Discard`
-//! U5-3; `Rest` and `TempRest` U8; `Unplaced` phase 2).
+//! [`after_loop`], U5-2). Of what a pattern or a `move _` parameter binds
+//! to no name (`Discard`), its places the walk of the bindings records
+//! ([`discard`], U5-3). The other kinds are not placed yet (`Rest` and
+//! `TempRest` U8; `Unplaced` phase 2).
 
 use std::collections::{HashMap, HashSet};
 
 use onsa_diag::Span;
-use onsa_sema::body::{BodyInfo, Dropped};
+use onsa_sema::body::{BodyInfo, Dropped, Unbound};
 use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
@@ -48,14 +50,45 @@ pub(crate) struct Drops {
     /// Of the target of an assignment with an `Overwrite` point, whether
     /// the place surely holds a value there.
     overwrites: HashMap<ExprId, bool>,
+    /// Of what binds a part to no name with a `Discard` point, its point at
+    /// the end of its scope (its `at` empty, `DropPoint`): its number in
+    /// sema's order and where; with one of an exit alone, none.
+    parts: HashMap<Unbound, Option<(usize, Span)>>,
 }
 
-/// What an exit leaves ([`Drops::exits`]): an owned local, or the rest of
-/// the value an owned `for` iterates (by it as written, `FnCx::fors`).
+/// What an exit leaves ([`Drops::exits`]): an owned local, the rest of
+/// the value an owned `for` iterates (by it as written, `FnCx::fors`), or
+/// a part bound to no name.
 #[derive(Clone, Copy)]
 enum Leaving {
     Local(LocalId),
     Rest(ExprId),
+    Part(Unbound),
+}
+
+/// What a scope open owns (`FnCx::bound`): a binding of sema, or the parts
+/// bound to no name of [`Parts`] at a number.
+#[derive(Clone, Copy)]
+pub(crate) enum Owner {
+    Local(LocalId),
+    Part(usize),
+}
+
+/// The parts the patterns and the `move _` parameters bind to no name that
+/// sema drops (W8-04 U5-3), recorded by the walk of the bindings
+/// ([`discard`]) and never let go: a guard is lowered after its arm's body
+/// is closed, and an exit in it drops them.
+#[derive(Default)]
+pub(crate) struct Parts {
+    all: Vec<Part>,
+    of: HashMap<Unbound, usize>,
+}
+
+/// Of [`Parts`], the keys one is of (of a choice, each under it: §7, one
+/// place for all), and its places and their types.
+struct Part {
+    keys: Vec<Unbound>,
+    places: Vec<(Place, CTy)>,
 }
 
 /// An owned `for` around where the lowering is (`FnCx::fors`): the value
@@ -105,12 +138,37 @@ impl Drops {
                 Dropped::Overwrite(e, _) => {
                     d.overwrites.insert(e, p.sure);
                 }
+                Dropped::Discard(u) if p.at.start == p.at.end => {
+                    d.parts.insert(u, Some((n, p.at)));
+                }
+                Dropped::Discard(u) => {
+                    d.parts.entry(u).or_default();
+                    d.exits.entry(p.at).or_default().push((Leaving::Part(u), p.sure));
+                }
                 _ => {}
             }
         }
         d.values.retain(|e| !d.temps.contains_key(e));
         d
     }
+
+    /// Whether `u` has a `Discard` point.
+    pub(crate) fn discards(&self, u: Unbound) -> bool {
+        self.parts.contains_key(&u)
+    }
+}
+
+/// The parts `places` each of `keys` with a `Discard` point binds to no
+/// name, of a type to drop at the instance (of others, none), recorded and
+/// owned by the scope open (`FnCx::bound`): [`close`] or [`let_end`] drops
+/// them at its end, [`exit`] at an exit.
+pub(crate) fn discard(cx: &mut FnCx, keys: Vec<Unbound>, places: Vec<(Place, CTy)>) {
+    let n = cx.parts.all.len();
+    for &u in &keys {
+        cx.parts.of.insert(u, n);
+    }
+    cx.parts.all.push(Part { keys, places });
+    cx.bound.push(Owner::Part(n));
 }
 
 /// The end of the scope of the bindings bound after the first `mark`
@@ -120,19 +178,63 @@ impl Drops {
 // SPEC-GAP(S-1283): the bindings of one scope are dropped in the order of sema's points.
 pub(crate) fn close(lw: &mut Lowerer, cx: &mut FnCx, mark: usize, b: Block) -> R<Block> {
     let bound = cx.bound.split_off(mark);
-    let mut ends: Vec<_> = bound.iter().filter_map(|l| cx.drops.ends.get(&l.0).map(|&e| (e, *l))).collect();
-    ends.sort_unstable_by_key(|e| e.0.0);
-    let mut drops = Vec::new();
-    for ((_, sure, at), l) in ends {
-        drops.extend(drop_of(lw, cx, Place::Local(l), l, sure, at)?);
-    }
+    let drops = ends_of(lw, cx, bound)?;
     Ok(settle(lw, cx, b, drops))
 }
 
+/// The end of a `let` (S-1036 (1')): the parts its pattern binds to no
+/// name, bound after the first `mark`, dropped after it; its bindings
+/// stay bound.
+// SPEC-GAP(S-1283): the parts a `let` binds to no name are dropped before the temporaries left.
+pub(crate) fn let_end(lw: &mut Lowerer, cx: &mut FnCx, mark: usize, out: &mut Vec<Stmt>) -> R<()> {
+    let (parts, locals) = cx.bound.split_off(mark).into_iter().partition(|o| matches!(o, Owner::Part(_)));
+    cx.bound.extend(locals);
+    out.extend(ends_of(lw, cx, parts)?);
+    Ok(())
+}
+
+/// The `Drop`s of what `bound` owns that sema drops at the end of its
+/// scope (its `End` point), in sema's order: of a local, it; of the parts
+/// bound to no name (of the first of their keys there), each place surely
+/// (of a choice too: `__drop` reads its tag, decided 5).
+fn ends_of(lw: &mut Lowerer, cx: &mut FnCx, bound: Vec<Owner>) -> R<Vec<Stmt>> {
+    let mut ends = Vec::new();
+    for o in bound {
+        let end = match o {
+            Owner::Local(l) => cx.drops.ends.get(&l.0).copied(),
+            Owner::Part(i) => {
+                let points = cx.parts.all[i].keys.iter().filter_map(|u| cx.drops.parts.get(u).copied().flatten());
+                points.min().map(|(n, at)| (n, true, at))
+            }
+        };
+        ends.extend(end.map(|e| (e, o)));
+    }
+    ends.sort_unstable_by_key(|e| e.0.0);
+    let mut drops = Vec::new();
+    for ((_, sure, at), o) in ends {
+        match o {
+            Owner::Local(l) => drops.extend(drop_of(lw, cx, Place::Local(l), l, sure, at)?),
+            Owner::Part(i) => drops.extend(parts_drops(lw, cx, i, at)?),
+        }
+    }
+    Ok(drops)
+}
+
+/// The `Drop`s at `at` of the places of the parts bound to no name at `i`
+/// ([`Parts`]), surely.
+fn parts_drops(lw: &mut Lowerer, cx: &FnCx, i: usize, at: Span) -> R<Vec<Stmt>> {
+    let mut drops = Vec::new();
+    for (place, ty) in &cx.parts.all[i].places {
+        drops.extend(drop_stmt(lw, place.clone(), *ty, DropWhen::Sure, at)?);
+    }
+    Ok(drops)
+}
+
 /// The exit at `at` (a `return`, a `break`, a `continue`, the arm of a `?`
-/// that leaves) of the value `v`: the `Drop` of each local it leaves and
-/// the rest of each owned `for` ([`rest_of`]; of a `break`, `looped`, its
-/// container is the one after the loop's), in sema's order, then of each temporary held (of the innermost loop's body,
+/// that leaves) of the value `v`: the `Drop` of each local it leaves, the
+/// rest of each owned `for` ([`rest_of`]; of a `break`, `looped`, its
+/// container is the one after the loop's) and the parts bound to no name
+/// ([`Parts`]), in sema's order, then of each temporary held (of the innermost loop's body,
 /// `FnCx::loops`, when it leaves a loop), in the order named, pushed to `out` after
 /// `v` ([`settle`]), and the value to leave with. In a guard, a binding of
 /// its arm bound once it passes is dropped by its place (`FnCx::guarded`).
@@ -145,7 +247,7 @@ pub(crate) fn exit(
     out: &mut Vec<Stmt>,
 ) -> R<Option<Expr>> {
     let left = cx.drops.exits.get(&at).cloned().unwrap_or_default();
-    let mut drops = Vec::new();
+    let (mut drops, mut parts) = (Vec::new(), HashSet::new());
     for (what, sure) in left {
         let l = match what {
             Leaving::Local(l) => l,
@@ -154,6 +256,16 @@ pub(crate) fn exit(
                     return Err(internal(at, "the rest of an owned `for` not around"));
                 };
                 drops.extend(rest_of(lw, cx, &f, at, !looped)?);
+                continue;
+            }
+            // Of the keys of a choice, its place once.
+            Leaving::Part(u) => {
+                match cx.parts.of.get(&u) {
+                    Some(&i) if parts.insert(i) => drops.extend(parts_drops(lw, cx, i, at)?),
+                    Some(_) => {}
+                    None if cx.placeholder => {}
+                    None => return Err(internal(at, "a part bound to no name not recorded")),
+                }
                 continue;
             }
         };

@@ -1,0 +1,872 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§9.1", "§9.2", "§3.5", "§12.2"]
+
+// W8-04 U5-3/t (§5.4, §7, §9.1, §9.2, §3.5, §12.2): the part that an owned `match` (`match move o`, and a value that is made, `match mk_opt(n)`) consumes and the pattern of the arm does not bind. §5.4, the paragraph
+// below the table: "所有の見出し … が消費した値のうち、パターンが束縛しなかった部分（`_`、最後の `_` が残すフィールド、束縛の無い腕の対象。当たった単位形の列挙子には、入れ子の節（`Some(None) =>` の `None`）でも
+// 残りが無い）は … `match` の腕と `for` の本体ではその腕・反復の終わり（`return`・`break`・`continue`・`?` で出るときを含む）に破棄される。腕が panic で抜ければ、その破棄は起きない"; §7: "所有の `match` のガードでは …
+// 腕が選ばれるまで対象の値は一つのままで、ガードが偽なら後の腕が同じ値で判定される。腕の束縛が中身を所有するのは、腕が選ばれた後である", an arm of a select (`p | q`) tries its branches from the left, and the guard
+// is evaluated once after the pattern has matched. The drop is not seen in a value, so each shape is run for the values that the spec says and for the order of the effects (§3.5, `bump(inout c, d)` appends the digit
+// `d` to the log `c = c * 10 + d`); in the interpreter a drop that is wrong (twice, of a value that was moved, of the part that the arm bound, of a value that the body of the arm wrote over) is an internal error,
+// and a test of `onsa_tests` that counts the `Buf` alive after a test sees a value that is left. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`.
+// This version supports the value of a `match` only when it is a plain switch on the variants of one enum (E0200 otherwise, as for a guard, a literal, a tuple, a struct, a nested pattern and an alternative), and an alternative
+// that binds a name is E0200; so the arms of such a `match` are written as a statement that assigns a `var` (`r = …`), which is what the note of the E0200 says. The semantics of the arms is the same.
+// The `let` and the argument `move _` are in values/wild_let_run.onsa, the owned `for` in values/wild_for_run.onsa.
+
+pub struct H3 {
+  a: Buf[F32],
+  b: Buf[F32],
+  n: U32,
+  x: F32,
+  c: Buf[F32],
+}
+
+pub enum E {
+  A(Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C(Buf[F32]),
+  D,
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk3(k: U32, n: U32) -> H3 uses {Alloc} {
+  H3 { a: mk(k), b: mk(k + 1), n: n, x: 1.5, c: mk(k + 3) }
+}
+
+fn mk_pair(n: U32) -> (Buf[F32], Buf[F32]) uses {Alloc} {
+  (mk(n), mk(n + 1))
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+// # 0: `A(mk(n))`, 1: `B(mk(n), mk(n + 1))`, 2: `C(mk(n))`, otherwise `D`.
+fn mke(k: U32, n: U32) -> E uses {Alloc} {
+  if k == 0 {
+    E.A(mk(n))
+  } else if k == 1 {
+    E.B(mk(n), mk(n + 1))
+  } else if k == 2 {
+    E.C(mk(n))
+  } else {
+    E.D
+  }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn opt_len(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// ----------------------------------------------------------------------------------------------- `Some(_)`, `_` and `None`
+
+fn arm_some_wild(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(_) => n + 1,
+    None => n + 2,
+  }
+}
+
+fn arm_default(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => b.len() + n,
+    _ => 0,
+  }
+}
+
+fn arm_none_then_wild(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match move o {
+    None => 1,
+    _ => 2,
+  }
+}
+
+fn arm_only_wild(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    _ => n,
+  }
+}
+
+fn arm_log(move o: Option[Buf[F32]], inout c: U32) -> U32 uses {Alloc} {
+  let r = match move o {
+    Some(_) => bump(inout c, 1),
+    None => bump(inout c, 2),
+  }
+  r + bump(inout c, 3)
+}
+
+fn arm_take(move o: Option[(Buf[F32], Buf[F32])]) -> U32 uses {Alloc} {
+  match move o {
+    Some((a, _)) => take(move a) + 1,
+    None => 0,
+  }
+}
+
+fn arm_tuple_lit(move p: (U32, Buf[F32])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (0, _) => {
+      r = 100
+    },
+    (k, b) => {
+      r = k + b.len()
+    },
+  }
+  r
+}
+
+fn arm_struct(move h: H3) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move h {
+    H3 { n: 0, _ } => {
+      r = 1
+    },
+    H3 { a: a, _ } => {
+      r = a.len()
+    },
+  }
+  r
+}
+
+fn arm_nested_none(move o: Option[Option[Buf[F32]]]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(None) => {
+      r = 1
+    },
+    Some(Some(_)) => {
+      r = 2
+    },
+    None => {
+      r = 3
+    },
+  }
+  r
+}
+
+fn arm_untouched_param(move o: Option[Buf[F32]], move p: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(_) => {
+      match move p {
+        Some(_) => {
+          if n > 3 {
+            return n * 100
+          }
+          n + 1
+        },
+        None => n + 2,
+      }
+    },
+    None => n + 3,
+  }
+}
+
+test "an arm of `Some(_)`, of `_` and of `None` drops the part that it does not bind at the end of the arm" {
+  assert arm_some_wild(Some(mk(3)), 5) == 6
+  assert arm_some_wild(None, 5) == 7
+  assert arm_default(Some(mk(3)), 5) == 8
+  assert arm_default(None, 5) == 0
+  assert arm_none_then_wild(Some(mk(4))) == 2
+  assert arm_none_then_wild(None) == 1
+  assert arm_only_wild(Some(mk(2)), 6) == 6
+  assert arm_only_wild(None, 6) == 6
+}
+
+test "the order of the effects around the arm" {
+  var c: U32 = 0
+  assert arm_log(Some(mk(2)), inout c) == 4
+  assert c == 13
+  var d: U32 = 0
+  assert arm_log(None, inout d) == 5
+  assert d == 23
+}
+
+test "an arm that moves on one binding and leaves the other, and an arm of a pattern with a literal, a struct and a unit form" {
+  assert arm_take(Some((mk(3), mk(4)))) == 4
+  assert arm_take(None) == 0
+  assert arm_tuple_lit((0, mk(2))) == 100
+  assert arm_tuple_lit((3, mk(2))) == 5
+  assert arm_struct(mk3(2, 0)) == 1
+  assert arm_struct(mk3(2, 5)) == 2
+  assert arm_nested_none(Some(None)) == 1
+  assert arm_nested_none(Some(Some(mk(3)))) == 2
+  assert arm_nested_none(None) == 3
+}
+
+test "a match inside an arm and an argument that no arm touches" {
+  assert arm_untouched_param(Some(mk(1)), Some(mk(2)), 5) == 500
+  assert arm_untouched_param(Some(mk(1)), Some(mk(2)), 2) == 3
+  assert arm_untouched_param(Some(mk(1)), None, 2) == 4
+  assert arm_untouched_param(None, Some(mk(2)), 2) == 5
+  assert arm_untouched_param(None, None, 2) == 5
+}
+
+// ----------------------------------------------------------------------------------------------- an arm that leaves the function
+
+fn arm_question(move o: Option[(Buf[F32], Buf[F32])], o2: Option[U32]) -> Option[U32] uses {Alloc} {
+  match move o {
+    Some((a, _)) => {
+      let k = o2?
+      Some(a.len() * 10 + k)
+    },
+    None => Some(99),
+  }
+}
+
+fn arm_wild_question(move o: Option[Buf[F32]], o2: Option[U32]) -> Option[U32] uses {Alloc} {
+  match move o {
+    Some(_) => {
+      let k = o2?
+      Some(k + 1)
+    },
+    None => Some(0),
+  }
+}
+
+fn arm_return(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(_) => {
+      if n > 3 {
+        return n * 100
+      }
+    },
+    None => {},
+  }
+  n + 1
+}
+
+// # The `if` is not the last of the function, so that `onsa fmt` keeps the `return`s; for `n` of 1000 or more the `match` is not reached and `o` is dropped at the end of the function.
+fn arm_all_return(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  if n < 1000 {
+    match move o {
+      Some(b) => {
+        return b.len() + n
+      },
+      None => {
+        return 777
+      },
+    }
+  }
+  5
+}
+
+fn arm_all_return_wild(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  if n < 1000 {
+    match move o {
+      Some(_) => {
+        return n
+      },
+      _ => {
+        return n + 1000
+      },
+    }
+  }
+  5
+}
+
+fn arms_in_loop(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    match mk_opt(i % 3) {
+      Some(_) => {
+        if i == stop {
+          break
+        }
+        s = s + 1
+      },
+      None => {
+        continue
+      },
+    }
+    s = s + 10
+  }
+  s
+}
+
+test "an arm that leaves with a `?`" {
+  assert show(arm_question(Some((mk(2), mk(5))), Some(3))) == 23
+  assert show(arm_question(Some((mk(2), mk(5))), None)) == 9999
+  assert show(arm_question(None, None)) == 99
+  assert show(arm_wild_question(Some(mk(2)), Some(3))) == 4
+  assert show(arm_wild_question(Some(mk(2)), None)) == 9999
+  assert show(arm_wild_question(None, None)) == 0
+}
+
+test "an arm that leaves with a `return`, and a match whose arms all return" {
+  assert arm_return(Some(mk(2)), 5) == 500
+  assert arm_return(Some(mk(2)), 2) == 3
+  assert arm_return(None, 5) == 6
+  assert arm_all_return(Some(mk(2)), 3) == 5
+  assert arm_all_return(None, 3) == 777
+  assert arm_all_return_wild(Some(mk(2)), 3) == 3
+  assert arm_all_return_wild(None, 3) == 1003
+  assert arm_all_return(Some(mk(2)), 2000) == 5
+  assert arm_all_return(None, 2000) == 5
+  assert arm_all_return_wild(Some(mk(2)), 2000) == 5
+  assert arm_all_return_wild(None, 2000) == 5
+}
+
+test "arms of a match in a loop that break and continue" {
+  assert arms_in_loop(6, 9) == 44
+  assert arms_in_loop(6, 4) == 22
+  assert arms_in_loop(0, 0) == 0
+  assert arms_in_loop(1, 0) == 0
+}
+
+// ----------------------------------------------------------------------------------------------- a guard
+
+fn guard_value(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() > 2 => {
+      r = b.len() * 10
+    },
+    _ => {
+      r = n
+    },
+  }
+  r
+}
+
+fn guard_log(move o: Option[Buf[F32]], inout c: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if bump(inout c, b.len()) > 2 => {
+      r = bump(inout c, 7)
+    },
+    Some(_) => {
+      r = bump(inout c, 8)
+    },
+    None => {
+      r = bump(inout c, 9)
+    },
+  }
+  r + bump(inout c, 4)
+}
+
+fn guard_select(move e: E, n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(_) | E.C(_) if n > 3 => {
+      r = 1
+    },
+    E.A(_) | E.B(_, _) => {
+      r = 2
+    },
+    _ => {
+      r = 3
+    },
+  }
+  r
+}
+
+fn guard_exit(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() > n => {
+      return b.len() * 100
+    },
+    Some(_) => {
+      r = n
+    },
+    None => {},
+  }
+  r
+}
+
+fn guard_in_loop(move xs: [Option[Buf[F32]]; 4], lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for o in move xs {
+    match move o {
+      Some(b) if b.len() > lim => {
+        s = s + b.len()
+      },
+      Some(_) => {
+        continue
+      },
+      None => {
+        break
+      },
+    }
+    s = s + 100
+  }
+  s
+}
+
+test "a guard that is true takes the arm and a guard that is false falls to the next arm with the same value" {
+  assert guard_value(Some(mk(3)), 5) == 30
+  assert guard_value(Some(mk(1)), 5) == 5
+  assert guard_value(None, 5) == 5
+}
+
+test "the guard is evaluated once and the effects of the arm follow in order" {
+  var c: U32 = 0
+  assert guard_log(Some(mk(3)), inout c) == 11
+  assert c == 374
+  var d: U32 = 0
+  assert guard_log(Some(mk(1)), inout d) == 12
+  assert d == 184
+  var e: U32 = 0
+  assert guard_log(None, inout e) == 13
+  assert e == 94
+}
+
+test "a guard on an arm of a select, an arm that leaves from a guarded arm, and a guarded arm in a loop" {
+  assert guard_select(mke(0, 3), 5) == 1
+  assert guard_select(mke(2, 3), 5) == 1
+  assert guard_select(mke(1, 3), 5) == 2
+  assert guard_select(mke(3, 3), 5) == 3
+  assert guard_select(mke(0, 1), 2) == 2
+  assert guard_select(mke(2, 1), 2) == 3
+  assert guard_select(mke(1, 1), 2) == 2
+  assert guard_select(mke(3, 1), 2) == 3
+  assert guard_exit(Some(mk(4)), 2) == 400
+  assert guard_exit(Some(mk(1)), 2) == 2
+  assert guard_exit(None, 2) == 0
+  assert guard_in_loop([Some(mk(3)), Some(mk(1)), Some(mk(4)), None], 2) == 3 + 100 + 4 + 100
+  assert guard_in_loop([Some(mk(3)), None, Some(mk(4)), Some(mk(5))], 2) == 3 + 100
+  assert guard_in_loop([None, Some(mk(3)), Some(mk(4)), Some(mk(5))], 2) == 0
+}
+
+// ----------------------------------------------------------------------------------------------- a select
+
+fn sel_enum(move e: E) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(_) | E.B(_, _) => {
+      r = 1
+    },
+    E.C(b) => {
+      r = b.len() + 10
+    },
+    E.D => {
+      r = 3
+    },
+  }
+  r
+}
+
+fn sel_bind_other(move e: E) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(_) | E.C(_) => {
+      r = 1
+    },
+    E.B(x, _) => {
+      r = x.len() + 100
+    },
+    E.D => {},
+  }
+  r
+}
+
+fn sel_opt(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(_) | None => {
+      r = n
+    },
+  }
+  r
+}
+
+fn sel_nested(move o: Option[E]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(E.A(_) | E.C(_)) => {
+      r = 1
+    },
+    Some(E.B(_, b)) => {
+      r = b.len() + 10
+    },
+    Some(E.D) => {
+      r = 3
+    },
+    None => {
+      r = 4
+    },
+  }
+  r
+}
+
+fn sel_exit(move e: E, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var r: Option[U32] = None
+  match move e {
+    E.A(_) | E.B(_, _) => {
+      let k = o?
+      r = Some(k + 1)
+    },
+    E.C(_) => {
+      r = Some(50)
+    },
+    E.D => {},
+  }
+  r
+}
+
+test "a select whose branches bind nothing, and the arms next to it" {
+  assert sel_enum(mke(0, 5)) == 1
+  assert sel_enum(mke(1, 1)) == 1
+  assert sel_enum(mke(2, 4)) == 14
+  assert sel_enum(mke(3, 0)) == 3
+  assert sel_opt(Some(mk(2)), 6) == 6
+  assert sel_opt(None, 6) == 6
+}
+
+test "a select next to an arm that binds, and a select in a nested pattern" {
+  assert sel_bind_other(mke(0, 2)) == 1
+  assert sel_bind_other(mke(2, 3)) == 1
+  assert sel_bind_other(mke(1, 5)) == 105
+  assert sel_bind_other(mke(3, 0)) == 0
+  assert sel_nested(Some(mke(0, 2))) == 1
+  assert sel_nested(Some(mke(2, 2))) == 1
+  assert sel_nested(Some(mke(1, 2))) == 13
+  assert sel_nested(Some(mke(3, 2))) == 3
+  assert sel_nested(None) == 4
+}
+
+test "an arm of a select that leaves with a `?`" {
+  assert show(sel_exit(mke(0, 2), Some(4))) == 5
+  assert show(sel_exit(mke(1, 2), Some(4))) == 5
+  assert show(sel_exit(mke(0, 2), None)) == 9999
+  assert show(sel_exit(mke(1, 2), None)) == 9999
+  assert show(sel_exit(mke(2, 2), None)) == 50
+  assert show(sel_exit(mke(3, 2), Some(1))) == 9999
+}
+
+// ----------------------------------------------------------------------------------------------- the arm writes the place of the heading
+
+fn arm_writes_some(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  var r: U32 = 0
+  match move o {
+    Some(_) => {
+      o = None
+      r = 100
+    },
+    None => {
+      o = Some(mk(7))
+      r = 200
+    },
+  }
+  r + opt_len(o)
+}
+
+fn arm_wild_writes(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  match move o {
+    _ => {
+      o = Some(mk(4))
+    },
+  }
+  opt_len(o)
+}
+
+fn arm_writes_then_reads(n: U32) -> U32 uses {Alloc} {
+  var o = mk_opt(n)
+  var r: U32 = 0
+  match move o {
+    Some(b) => {
+      o = Some(mk(b.len() + 1))
+      r = b.len() * 100 + opt_len(o)
+    },
+    None => {
+      o = Some(mk(5))
+    },
+  }
+  r + opt_len(o)
+}
+
+fn arm_select_writes(k: U32) -> U32 uses {Alloc} {
+  var e = mke(k, 2)
+  var r: U32 = 0
+  match move e {
+    E.A(_) | E.B(_, _) => {
+      e = E.D
+      r = 1
+    },
+    E.C(b) => {
+      e = E.A(mk(b.len() + 1))
+      r = 2
+    },
+    E.D => {
+      e = E.C(mk(6))
+      r = 3
+    },
+  }
+  r * 10 + sel_enum(move e)
+}
+
+test "a write of the place of the heading in an arm does not change what the arm drops" {
+  assert arm_writes_some(3) == 100 + 9999
+  assert arm_writes_some(0) == 200 + 7
+  assert arm_wild_writes(0) == 4
+  assert arm_wild_writes(3) == 4
+  assert arm_writes_then_reads(2) == 200 + 3 + 3
+  assert arm_writes_then_reads(0) == 5
+  assert arm_select_writes(0) == 10 + 3
+  assert arm_select_writes(1) == 10 + 3
+  assert arm_select_writes(2) == 20 + 1
+  assert arm_select_writes(3) == 30 + 16
+}
+
+// ----------------------------------------------------------------------------------------------- a value that is made
+
+fn made_match(n: U32) -> U32 uses {Alloc} {
+  match mk_opt(n) {
+    Some(_) => 10,
+    None => 20,
+  }
+}
+
+fn made_guard(n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match mk_opt(n) {
+    Some(b) if b.len() > 2 => {
+      r = 1
+    },
+    _ => {
+      r = 2
+    },
+  }
+  r
+}
+
+fn made_pair(n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match mk_pair(n) {
+    (a, _) => {
+      r = a.len()
+    },
+  }
+  r
+}
+
+fn made_enum(k: U32, n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match mke(k, n) {
+    E.A(_) | E.B(_, _) => {
+      r = 1
+    },
+    E.C(b) => {
+      r = b.len() + 10
+    },
+    E.D => {
+      r = 3
+    },
+  }
+  r
+}
+
+fn made_exit(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  match mk_opt(n) {
+    Some(_) => {
+      let k = o?
+      Some(k + 1)
+    },
+    None => None,
+  }
+}
+
+fn made_return(n: U32) -> U32 uses {Alloc} {
+  if n < 1000 {
+    match mk_opt(n) {
+      Some(_) => {
+        return n * 10
+      },
+      None => {
+        return 5
+      },
+    }
+  }
+  6
+}
+
+fn made_log(n: U32, inout c: U32) -> U32 uses {Alloc} {
+  let r = match mk_opt(bump(inout c, n)) {
+    Some(_) => bump(inout c, 6),
+    None => bump(inout c, 7),
+  }
+  r + bump(inout c, 8)
+}
+
+test "a match of a value that is made leaves the part that its arm does not bind" {
+  assert made_match(3) == 10
+  assert made_match(0) == 20
+  assert made_guard(3) == 1
+  assert made_guard(1) == 2
+  assert made_guard(0) == 2
+  assert made_pair(4) == 4
+  assert made_enum(0, 3) == 1
+  assert made_enum(1, 3) == 1
+  assert made_enum(2, 3) == 13
+  assert made_enum(3, 3) == 3
+}
+
+test "an arm of a match of a value that is made leaves with a `?` or a `return`" {
+  assert show(made_exit(3, Some(2))) == 3
+  assert show(made_exit(3, None)) == 9999
+  assert show(made_exit(0, None)) == 9999 // the `None` arm does not read `o`
+  assert made_return(3) == 30
+  assert made_return(0) == 5
+  assert made_return(2000) == 6
+}
+
+test "the value that is made is evaluated before the arm and the effects follow in order" {
+  var c: U32 = 0
+  assert made_log(2, inout c) == 14
+  assert c == 268
+  var d: U32 = 0
+  assert made_log(0, inout d) == 15
+  assert d == 78
+}
+
+// ----------------------------------------------------------------------------------------------- a panic leaves the drop undone
+
+fn arm_panic(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(_) => {
+      if n == 3 {
+        panic("boom")
+      }
+      n + 1
+    },
+    None => n,
+  }
+}
+
+fn arm_default_panic(move o: Option[Buf[F32]], n: U32) -> U32 uses {Alloc} {
+  match move o {
+    None => n,
+    _ => {
+      if n == 3 {
+        panic("boom")
+      }
+      n + 1
+    },
+  }
+}
+
+fn chk(n: U32) -> Bool {
+  if n == 2 {
+    panic("boom")
+  }
+  n > 0
+}
+
+fn guard_panic(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if chk(b.len()) => {
+      r = b.len()
+    },
+    _ => {},
+  }
+  r
+}
+
+fn sel_panic(move e: E, n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(_) | E.B(_, _) => {
+      if n == 3 {
+        panic("boom")
+      }
+      r = n
+    },
+    _ => {},
+  }
+  r
+}
+
+fn made_panic(n: U32) -> U32 uses {Alloc} {
+  match mk_opt(n) {
+    Some(_) => {
+      if n == 3 {
+        panic("boom")
+      }
+      n
+    },
+    None => 0,
+  }
+}
+
+fn arm_unwrap_panic(move o: Option[Buf[F32]], p: Option[U32]) -> U32 uses {Alloc} {
+  match move o {
+    Some(_) => p.unwrap(),
+    None => 0,
+  }
+}
+
+test "a panic in an arm of `Some(_)` stops the test" {
+  let r = arm_panic(Some(mk(2)), 3) //~ PANIC "a panic in an arm of `Some(_)` stops the test"
+  assert r == 0
+}
+
+test "a panic in the `_` arm that took the whole value stops the test" {
+  let r = arm_default_panic(Some(mk(2)), 3) //~ PANIC "a panic in the `_` arm that took the whole value stops the test"
+  assert r == 0
+}
+
+test "a panic in a guard stops the test" {
+  let r = guard_panic(Some(mk(2))) //~ PANIC "a panic in a guard stops the test"
+  assert r == 0
+}
+
+test "a panic in an arm of a select stops the test" {
+  let r = sel_panic(mke(1, 1), 3) //~ PANIC "a panic in an arm of a select stops the test"
+  assert r == 0
+}
+
+test "a panic in an arm of a match of a value that is made stops the test" {
+  let r = made_panic(3) //~ PANIC "a panic in an arm of a match of a value that is made stops the test"
+  assert r == 0
+}
+
+test "an unwrap of a `None` in an arm that leaves a part stops the test" {
+  let r = arm_unwrap_panic(Some(mk(2)), None) //~ PANIC "an unwrap of a `None` in an arm that leaves a part stops the test"
+  assert r == 0
+}
+
+test "the same functions on the ways that do not panic" {
+  assert arm_panic(Some(mk(2)), 2) == 3
+  assert arm_panic(None, 3) == 3
+  assert arm_default_panic(Some(mk(2)), 2) == 3
+  assert arm_default_panic(None, 3) == 3
+  assert guard_panic(Some(mk(1))) == 1
+  assert guard_panic(Some(mk(3))) == 3
+  assert guard_panic(None) == 0
+  assert sel_panic(mke(1, 1), 2) == 2
+  assert sel_panic(mke(2, 1), 3) == 0
+  assert made_panic(2) == 2
+  assert made_panic(0) == 0
+  assert arm_unwrap_panic(Some(mk(2)), Some(5)) == 5
+  assert arm_unwrap_panic(None, None) == 0
+}
