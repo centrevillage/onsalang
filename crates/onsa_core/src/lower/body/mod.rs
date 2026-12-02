@@ -454,16 +454,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             out.push(stmt(span, StmtKind::Let(l, v)));
             Ok(())
         }
-        AS::Assign { target, value } => {
-            let t = lower_expr(lw, cx, *target)?;
-            let Some(place) = t.as_place() else { return Err(internal(span, "assignment target is not a place")) };
-            let v = lower_expr(lw, cx, *value)?;
-            // The position of an assignment is its target (`xs[i]` of `xs[i] =
-            // v`): where its write panics, an index out of range (§18.1,
-            // R-185). The value's panics have the value's own positions.
-            out.push(stmt(cx.expr(*target).span, StmtKind::Assign(place, v)));
-            Ok(())
-        }
+        AS::Assign { target, value } => lower_assign(lw, cx, (*target, *value), out),
         AS::For { pat, moved, iter, body } => lower_for(lw, cx, *pat, (*iter, moved.is_some()), *body, span, out),
         AS::While { cond, body } => {
             let c = cx.scoped(|cx| lower_expr(lw, cx, *cond))?;
@@ -532,6 +523,24 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
         }
         AS::Expr(e) => lower_expr_stmt(lw, cx, *e, out),
     }
+}
+
+/// The assignment of `value` to `target`: of a value to drop the place may
+/// hold, the value first ([`super::drops::overwrite`], W8-04 U5-1); else
+/// the target lowered first, as before.
+fn lower_assign(lw: &mut Lowerer, cx: &mut FnCx, (target, value): (ExprId, ExprId), out: &mut Vec<Stmt>) -> R<()> {
+    if super::drops::overwrite(lw, cx, (target, value), out)? {
+        return Ok(());
+    }
+    let t = lower_expr(lw, cx, target)?;
+    let at = cx.expr(target).span;
+    let Some(place) = t.as_place() else { return Err(internal(at, "assignment target is not a place")) };
+    let v = lower_expr(lw, cx, value)?;
+    // The position of an assignment is its target (`xs[i]` of `xs[i] =
+    // v`): where its write panics, an index out of range (§18.1,
+    // R-185). The value's panics have the value's own positions.
+    out.push(stmt(at, StmtKind::Assign(place, v)));
+    Ok(())
 }
 
 /// The comparison `cmp` of an `assert` that shows its values (§18.1,

@@ -423,12 +423,38 @@ fn waiting_values_leave_no_buf() {
     assert_eq!(no_buf_left("values/waiting_values_run.onsa", &[]), 0);
 }
 
+/// Every test of the case of the overwrites (`values/overwrite_values_run.onsa`,
+/// W8-04 U5-1) passes and leaves no `Buf` it made not dropped: the value a
+/// place held is dropped where a new one is assigned to it, once, and the
+/// new one where an exit in the target leaves it.
+#[test]
+fn overwrites_leave_no_buf() {
+    assert_eq!(no_buf_left("values/overwrite_values_run.onsa", &[]), 0);
+    // The cases of the tests of U5-1, but the tests that panic (`//~ PANIC`:
+    // the program stops).
+    let panics = [
+        "the panic of the value is reported before an index out of range",
+        "the panic of the value is reported when the index is in range",
+        "an index out of range is reported when the value is right",
+        "the panic of a struct value is reported before an index out of range of a field of an element",
+        "an index out of range of a field of an element is reported when the value is right",
+        "the panic of a whole struct value is reported",
+        "the panic of a literal that holds a made value is reported before an index out of range",
+    ];
+    assert_eq!(no_buf_left("values/overwrite_run.onsa", &panics), panics.len());
+    let panics = [
+        "an index out of range panics after the value of an element is made",
+        "two exits: an index out of range after the value panics",
+    ];
+    assert_eq!(no_buf_left("values/overwrite_exit_loops_run.onsa", &panics), panics.len());
+}
+
 /// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they
 /// made not dropped: the locals an exit leaves (`?`, `break`, `continue`,
 /// `return`) and the values that wait are dropped there. Not the tests that
 /// panic (`//~ PANIC`: the program stops), nor those of the leaks U5
-/// places (an overwrite, a `_`, an owned `match` whose guard is false into
-/// a `_` arm, the value of an assignment that waits), each named.
+/// places (a `_`, an owned `match` whose guard is false into a `_` arm),
+/// each named.
 #[test]
 fn the_exits_leave_no_buf() {
     let pending = [
@@ -438,11 +464,6 @@ fn the_exits_leave_no_buf() {
         "a literal with an index out of range before a later element that exits panics",
         "a literal with an element that does not exit before an index out of range panics",
         "an assignment whose index is out of range panics after its value",
-        // U5: the value of an assignment that waits, an overwrite.
-        "an assignment evaluates its value before an index that exits",
-        "an assignment to the second element after its value",
-        "an assignment to the first element after its value",
-        "an assignment of a literal that does not exit replaces the target",
     ];
     assert_eq!(no_buf_left("values/exit_pending_temps_run.onsa", &pending), pending.len());
     // U5: the `_` arm of an owned `match`.

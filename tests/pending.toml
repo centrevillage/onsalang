@@ -584,6 +584,13 @@ note = "フィールドの取り出し（`move s.a`）が根の全体を消費�
 
 [[pending]]
 kind = "test-case"
+target = "tests/spec/values/overwrite_field_taken_until_w8_04.onsa"
+reasons = ["S-85"]
+until = "W8-04"
+note = "フィールドを取り出した（`let b2 = move h.b`、`take(move h.b)`）構造体を全体に代入し直す形（W8-04 U5-1/t、211 回目）。取り出しの降下（U8）まで Core が E0200 で止める。期待値は手で導き、まだ走らせていない"
+
+[[pending]]
+kind = "test-case"
 target = "tests/spec/values/exit_guard_value_until_w8_06.onsa"
 reasons = ["R-06"]
 until = "W8-06"

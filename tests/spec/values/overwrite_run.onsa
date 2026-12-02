@@ -1,0 +1,455 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.2", "§12.7", "§5.2", "§9.1", "§9.2"]
+
+// W8-04 U5-1/t (§3.5, §12.2, §12.7, §5.2, §9.1, §9.2): the overwrite of a value that has to be dropped (a `Buf[F32]`, and the aggregates that own one),
+// by an assignment, seen as the values that are read after it and as the order of the effects. The first period does not show a drop as a value,
+// so what is asked is that every form runs to the end of its test (a drop that is wrong would be an internal error of the interpreter) and that the
+// values that can be seen are the ones the spec says. §12.2 (the table of the operations that need `Alloc`): the drop of the value an assignment
+// overwrites ("代入で上書きされる前の値の破棄を含む（代入先が `var`・`move` の引数・`inout` の引数のどの場所でも、フィールドと要素への代入はその場所の型で決まる）").
+// §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", the index is evaluated once ("添字 `xs[i]` は、`xs` の後に `i` を評価する"), and
+// "panic しうる式が複数あるときは、この順で最初に panic する式が報告される" (`xs[i] = f()` で `f` が panic し `i` も範囲外なら `f`). §12.7: the target is read by the
+// value (`h = mkh(h.n + 1)`, `p = P { x: p.y, y: p.x }`) and the right-hand side is evaluated to its end before the target is written ("代入は右辺を評価し終えてから代入先の場所を評価する").
+// §9.1: a `?` in the right-hand side or in the index leaves before the target is touched, so the target stays as it was. Every value is worked out by hand.
+// `bump(inout c, d)` appends the digit `d` to the log `c` (`c = c * 10 + d`) and returns `d`: a log of 42 says that the effect of 4 ran before the effect of 2.
+// The exits that a made value waits for, the reads of the old value, the `inout` parameters and the loops are in values/overwrite_exit_loops_run.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct W {
+  h: H,
+  xs: [Buf[F32]; 2],
+  k: U32,
+}
+
+pub enum Slot {
+  Empty,
+  Held(Buf[F32]),
+  Pair(Buf[F32], U32),
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn ix(inout c: U32, k: U32) -> U32 {
+  let _ = bump(inout c, 2)
+  k
+}
+
+fn next(inout k: U32) -> U32 {
+  let old = k
+  k = k + 1
+  old
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn mkw(n: U32) -> W uses {Alloc} {
+  W { h: mkh(n), xs: [mk(n + 1), mk(n + 2)], k: n }
+}
+
+// Panics (division by zero) when `z` is 0, otherwise a `Buf` of `10 / z` elements.
+fn mkdz(z: U32) -> Buf[F32] uses {Alloc} {
+  mk(10 / z)
+}
+
+fn mkhdz(z: U32) -> H uses {Alloc} {
+  mkh(10 / z)
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn opt_len(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn slot_len(s: Slot) -> U32 {
+  match s {
+    Slot.Empty => 0,
+    Slot.Held(b) => b.len(),
+    Slot.Pair(b, k) => b.len() * 10 + k,
+  }
+}
+
+// ------------------------------------------------------------------------------ each place that is overwritten
+
+test "a whole struct is overwritten" {
+  var h = mkh(3)
+  assert h.b.len() == 3
+  h = mkh(5)
+  assert h.b.len() == 5
+  assert h.n == 5
+}
+
+test "a field of a struct is overwritten and the other field stays" {
+  var h = mkh(3)
+  h.b = mk(7)
+  assert h.b.len() == 7
+  assert h.n == 3
+}
+
+test "an element of an array is overwritten and the others stay" {
+  var xs = [mk(1), mk(2), mk(3)]
+  xs[1] = mk(9)
+  assert xs[0].len() == 1
+  assert xs[1].len() == 9
+  assert xs[2].len() == 3
+}
+
+test "a whole array is overwritten" {
+  var xs = [mk(1), mk(2), mk(3)]
+  xs = [mk(4), mk(5), mk(6)]
+  assert xs[0].len() == 4
+  assert xs[1].len() == 5
+  assert xs[2].len() == 6
+}
+
+test "an element of a tuple and a whole tuple are overwritten" {
+  var t: (Buf[F32], U32) = (mk(1), 5)
+  t.0 = mk(4)
+  assert t.0.len() == 4
+  assert t.1 == 5
+  t = (mk(6), 2)
+  assert t.0.len() == 6
+  assert t.1 == 2
+}
+
+test "an Option is overwritten by a Some, by None, and None by a Some" {
+  var o: Option[Buf[F32]] = Some(mk(3))
+  assert opt_len(o) == 3
+  o = Some(mk(5))
+  assert opt_len(o) == 5
+  o = None
+  assert opt_len(o) == 9999
+  o = Some(mk(2))
+  assert opt_len(o) == 2
+}
+
+test "a value of an enum is replaced by another variant and by the same one" {
+  var s = Slot.Held(mk(4))
+  assert slot_len(s) == 4
+  s = Slot.Pair(mk(5), 6)
+  assert slot_len(s) == 56
+  s = Slot.Empty
+  assert slot_len(s) == 0
+  s = Slot.Held(mk(7))
+  s = Slot.Held(mk(8))
+  assert slot_len(s) == 8
+}
+
+test "the same place is overwritten twice in a row" {
+  var h = mkh(1)
+  h = mkh(2)
+  h = mkh(3)
+  h.b = mk(4)
+  h.b = mk(5)
+  assert h.b.len() == 5
+  assert h.n == 3
+}
+
+test "the places of a struct that holds a struct and an array" {
+  var w = mkw(2)
+  w.h.b = mk(9)
+  assert w.h.b.len() == 9
+  assert w.h.n == 2
+  w.xs[1] = mk(8)
+  assert w.xs[0].len() == 3
+  assert w.xs[1].len() == 8
+  w.h = mkh(6)
+  assert w.h.b.len() == 6
+  assert w.h.n == 6
+  assert w.k == 2
+  w = mkw(5)
+  assert w.h.n == 5
+  assert w.xs[0].len() == 6
+  assert w.xs[1].len() == 7
+  assert w.k == 5
+}
+
+test "an element of an array of structs, and a field of an element" {
+  var hs = [mkh(1), mkh(2)]
+  hs[1] = mkh(4)
+  hs[0].b = mk(6)
+  assert hs[0].b.len() == 6
+  assert hs[0].n == 1
+  assert hs[1].b.len() == 4
+  assert hs[1].n == 4
+}
+
+// ------------------------------------------- the right-hand side leaves (`?`) before the target is touched, or does not
+
+fn set_whole(inout h: H, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  h = mkh(o?)
+  Some(h.n)
+}
+
+fn set_field(inout h: H, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  h.b = mk(o?)
+  Some(h.b.len())
+}
+
+fn set_elem(inout xs: [Buf[F32]; 3], i: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  xs[i] = mk(o?)
+  Some(xs[i].len())
+}
+
+fn set_tuple(inout t: (Buf[F32], U32), o: Option[U32]) -> Option[U32] uses {Alloc} {
+  t.0 = mk(o?)
+  Some(t.0.len() * 10 + t.1)
+}
+
+fn set_option(inout x: Option[Buf[F32]], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  x = Some(mk(o?))
+  Some(opt_len(x))
+}
+
+fn set_slot(inout s: Slot, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  s = Slot.Pair(mk(o?), 1)
+  Some(slot_len(s))
+}
+
+test "a whole struct: the exit leaves it and the other path replaces it" {
+  var h = mkh(3)
+  assert show(set_whole(inout h, None)) == 9999
+  assert h.n == 3
+  assert h.b.len() == 3
+  assert show(set_whole(inout h, Some(8))) == 8
+  assert h.b.len() == 8
+}
+
+test "a field: the exit leaves it and the other path replaces it" {
+  var h = mkh(3)
+  assert show(set_field(inout h, None)) == 9999
+  assert h.b.len() == 3
+  assert show(set_field(inout h, Some(6))) == 6
+  assert h.b.len() == 6
+  assert h.n == 3
+}
+
+test "an element: the exit leaves it and the other path replaces it" {
+  var xs = [mk(1), mk(2), mk(3)]
+  assert show(set_elem(inout xs, 1, None)) == 9999
+  assert xs[1].len() == 2
+  assert show(set_elem(inout xs, 1, Some(7))) == 7
+  assert xs[0].len() == 1
+  assert xs[1].len() == 7
+  assert xs[2].len() == 3
+}
+
+test "an element of a tuple: the exit leaves it and the other path replaces it" {
+  var t: (Buf[F32], U32) = (mk(2), 5)
+  assert show(set_tuple(inout t, None)) == 9999
+  assert t.0.len() == 2
+  assert show(set_tuple(inout t, Some(4))) == 45
+  assert t.0.len() == 4
+}
+
+test "an Option: the exit leaves it and the other path replaces it" {
+  var x: Option[Buf[F32]] = None
+  assert show(set_option(inout x, None)) == 9999
+  assert opt_len(x) == 9999
+  assert show(set_option(inout x, Some(3))) == 3
+  assert show(set_option(inout x, None)) == 9999
+  assert opt_len(x) == 3
+  assert show(set_option(inout x, Some(5))) == 5
+}
+
+test "an enum value: the exit leaves it and the other path replaces it" {
+  var s = Slot.Held(mk(4))
+  assert show(set_slot(inout s, None)) == 9999
+  assert slot_len(s) == 4
+  assert show(set_slot(inout s, Some(3))) == 31
+  assert slot_len(s) == 31
+}
+
+// ---------------------------------------------------------------------------- the order of the effects (§3.5)
+
+test "an element: the value is evaluated before the index" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var c: U32 = 0
+  xs[ix(inout c, 1)] = mk(bump(inout c, 4))
+  assert c == 42
+  assert xs[0].len() == 1
+  assert xs[1].len() == 4
+  assert xs[2].len() == 3
+}
+
+test "a field of an element: the value is evaluated before the index" {
+  var hs = [mkh(1), mkh(2)]
+  var c: U32 = 0
+  hs[ix(inout c, 1)].b = mk(bump(inout c, 3))
+  assert c == 32
+  assert hs[0].b.len() == 1
+  assert hs[1].b.len() == 3
+  assert hs[1].n == 2
+}
+
+test "a whole struct: the value is evaluated and its effect has run" {
+  var h = mkh(3)
+  var c: U32 = 0
+  h = mkh(bump(inout c, 1) + 4)
+  assert c == 1
+  assert h.n == 5
+  assert h.b.len() == 5
+}
+
+test "an element of an array in a field: the value is evaluated before the index" {
+  var w = mkw(2)
+  var c: U32 = 0
+  w.xs[ix(inout c, 0)] = mk(bump(inout c, 6))
+  assert c == 62
+  assert w.xs[0].len() == 6
+  assert w.xs[1].len() == 4
+}
+
+test "the index is evaluated once" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var k: U32 = 0
+  xs[next(inout k)] = mk(k + 5)
+  assert k == 1
+  assert xs[0].len() == 5
+  assert xs[1].len() == 2
+  xs[next(inout k)] = mk(k + 5)
+  assert k == 2
+  assert xs[0].len() == 5
+  assert xs[1].len() == 6
+  assert xs[2].len() == 3
+}
+
+test "the index of a field of an element is evaluated once" {
+  var hs = [mkh(1), mkh(2), mkh(3)]
+  var k: U32 = 1
+  hs[next(inout k)].b = mk(k * 10)
+  assert k == 2
+  assert hs[1].b.len() == 10
+  assert hs[1].n == 2
+  assert hs[2].b.len() == 3
+}
+
+test "the right-hand side is a block with a local that is dropped inside it" {
+  var h = mkh(1)
+  h.b = {
+    let t = mk(3)
+    mk(t.len() + 2)
+  }
+  assert h.b.len() == 5
+  var xs = [mk(1), mk(2)]
+  xs[1] = {
+    let t = mk(4)
+    let u = mk(t.len() * 2)
+    mk(u.len() + 1)
+  }
+  assert xs[1].len() == 9
+}
+
+test "the right-hand side is an if and a match that make the value" {
+  var xs = [mk(1), mk(2)]
+  var h = mkh(1)
+  var o: Option[Buf[F32]] = None
+  let c = true
+  let some: Option[U32] = Some(3)
+  let none: Option[U32] = None
+  xs[0] = if c { mk(7) } else { mk(8) }
+  h = if c { mkh(2) } else { mkh(3) }
+  o = match some {
+    Some(n) => Some(mk(n)),
+    None => None,
+  }
+  assert xs[0].len() == 7
+  assert h.n == 2
+  assert opt_len(o) == 3
+  o = match none {
+    Some(n) => Some(mk(n)),
+    None => None,
+  }
+  assert opt_len(o) == 9999
+}
+
+// ------------------------------------------------ the panic that is reported when the value and the place both can panic
+
+fn put_dz(inout xs: [Buf[F32]; 2], i: U32, z: U32) -> U32 uses {Alloc} {
+  xs[i] = mkdz(z)
+  xs[i].len()
+}
+
+test "an element is written when the value and the index are right" {
+  var xs = [mk(1), mk(2)]
+  assert put_dz(inout xs, 1, 2) == 5
+  assert xs[0].len() == 1
+  assert xs[1].len() == 5
+}
+
+test "the panic of the value is reported before an index out of range" {
+  var xs = [mk(1), mk(2)]
+  let z: U32 = 0
+  let i: U32 = 9
+  xs[i] = mkdz(z) //~ PANIC "the panic of the value is reported before an index out of range" @11
+  assert xs[0].len() == 1
+}
+
+test "the panic of the value is reported when the index is in range" {
+  var xs = [mk(1), mk(2)]
+  let z: U32 = 0
+  let i: U32 = 1
+  xs[i] = mkdz(z) //~ PANIC "the panic of the value is reported when the index is in range" @11
+  assert xs[0].len() == 1
+}
+
+test "an index out of range is reported when the value is right" {
+  var xs = [mk(1), mk(2)]
+  let z: U32 = 5
+  let i: U32 = 9
+  xs[i] = mkdz(z) //~ PANIC "an index out of range is reported when the value is right" @3
+  assert xs[0].len() == 1
+}
+
+test "the panic of a struct value is reported before an index out of range of a field of an element" {
+  var hs = [mkh(1), mkh(2)]
+  let z: U32 = 0
+  let i: U32 = 9
+  hs[i].b = mkdz(z) //~ PANIC "the panic of a struct value is reported before an index out of range of a field of an element" @13
+  assert hs[0].n == 1
+}
+
+test "an index out of range of a field of an element is reported when the value is right" {
+  var hs = [mkh(1), mkh(2)]
+  let z: U32 = 2
+  let i: U32 = 9
+  hs[i].b = mkdz(z) //~ PANIC "an index out of range of a field of an element is reported when the value is right" @3
+  assert hs[0].n == 1
+}
+
+test "the panic of a whole struct value is reported" {
+  var h = mkh(2)
+  let z: U32 = 0
+  h = mkhdz(z) //~ PANIC "the panic of a whole struct value is reported" @7
+  assert h.n == 2
+}
+
+test "the panic of a literal that holds a made value is reported before an index out of range" {
+  var hs = [mkh(1), mkh(2)]
+  let z: U32 = 0
+  let i: U32 = 9
+  hs[i] = H { b: mk(4), n: 10 / z } //~ PANIC "the panic of a literal that holds a made value is reported before an index out of range" @28
+  assert hs[0].n == 1
+}

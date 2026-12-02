@@ -35,7 +35,30 @@ fn waits(move a: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {\n  Some(take2(m
 fn rewritten(move a: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {\n  var a2 = move a\n  \
 let p = (move a2, { a2 = mk(7)\n    ok(k)? })\n  Some(p.0.len() + p.1 + a2.len())\n}\n\
 fn copied(k: U32) -> Option[U32] uses {Alloc} {\n  var p = (k, k)\n  let t = (p, mk(1), { p.0 = 9\n    ok(k)? })\n  \
-Some(t.0.0 + p.0 + t.2)\n}\n";
+Some(t.0.0 + p.0 + t.2)\n}\n\
+pub struct A {\n  h: H,\n  k: U32,\n}\n\
+fn mka(n: U32) -> A uses {Alloc} {\n  A { h: mkh(n), k: n }\n}\n\
+fn two(a: Buf[F32], b: Buf[F32], x: U32) -> U32 {\n  a.len() + b.len() + x\n}\n\
+fn own1(move a: Buf[F32], b: Buf[F32], x: U32) -> U32 uses {Alloc} {\n  a.len() + b.len() + x\n}\n\
+fn gid[T: ?Dup](move x: T) -> T {\n  x\n}\n\
+fn glen[T: ?Dup](x: T) -> U32 {\n  1\n}\n\
+fn gw[T: ?Dup](move a: T) -> U32 uses {Alloc} {\n  glen(gid(move a))\n}\n\
+fn uses_gw(n: U32) -> U32 uses {Alloc} {\n  gw(n) + gw(mk(n))\n}\n\
+fn borrowed(k: U32) -> Option[U32] uses {Alloc} {\n  Some(two(mk(1), mk(2), ok(k)?))\n}\n\
+fn as_is(move pa: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {\n  Some(own1(mk(1), pa, ok(k)?) + pa.len())\n}\n\
+fn not_copy(n: U32) -> U32 uses {Alloc} {\n  mka(n).h.n + mka(n).k\n}\n\
+fn ow_whole(n: U32) -> U32 uses {Alloc} {\n  var b = mk(1)\n  b = mk(n)\n  b.len()\n}\n\
+fn ow_field(n: U32) -> U32 uses {Alloc} {\n  var h = mkh(1)\n  h.b = mk(n)\n  h.n = 4\n  h.b.len() + h.n\n}\n\
+fn ow_elem(n: U32, i: U32) -> U32 uses {Alloc} {\n  var xs = [mk(1), mk(2)]\n  xs[i] = mk(n)\n  xs[0].len()\n}\n\
+fn ow_inout(inout h: H, n: U32) uses {Alloc} {\n  h = mkh(n)\n  h.b = mk(n)\n}\n\
+fn ow_moved(n: U32) -> U32 uses {Alloc} {\n  var b = mk(1)\n  let t = take(move b)\n  b = mk(n)\n  b.len() + t\n}\n\
+fn ow_maybe(c: Bool, n: U32) -> U32 uses {Alloc} {\n  var b = mk(1)\n  var s: U32 = 0\n  if c {\n    \
+s = take(move b)\n  }\n  b = mk(n)\n  b.len() + s\n}\n\
+fn ow_gen[T: ?Dup](move a: T, move b: T) -> T uses {Alloc} {\n  var x = move a\n  x = move b\n  x\n}\n\
+fn uses_ow_gen(n: U32) -> U32 uses {Alloc} {\n  ow_gen(n, n) + ow_gen(mk(1), mk(n)).len()\n}\n\
+fn ow_loop(n: U32) -> U32 uses {Alloc} {\n  var b = mk(1)\n  for i in 0..<n {\n    b = mk(i)\n  }\n  b.len()\n}\n\
+fn ow_exit(n: U32, k: U32) -> Option[U32] uses {Alloc} {\n  var xs = [mk(1), mk(2)]\n  xs[ok(k)? % 2] = mk(n)\n  \
+Some(xs[0].len())\n}\n";
 
 fn module() -> &'static crate::ir::Module {
     use std::sync::OnceLock;
@@ -147,8 +170,9 @@ fn the_operands_of_a_consumer_a_value_waits_at_are_named_before_it() {
 }
 
 /// Of the cases of W8-04 U4 (the values of the exits, the temporaries, the
-/// values that wait), each value sema says an exit leaves is held there
-/// (`drops::check`, run at each exit the lowering makes).
+/// values that wait) and U5-1 (the overwrites), each value sema says an
+/// exit leaves is held there (`drops::check`, run at each exit the
+/// lowering makes).
 #[test]
 fn the_values_an_exit_leaves_are_held_there() {
     let cases = [
@@ -158,8 +182,74 @@ fn the_values_an_exit_leaves_are_held_there() {
         include_str!("../../../../tests/spec/values/waiting_values_run.onsa"),
         include_str!("../../../../tests/spec/values/drop_partly_moved_root.onsa"),
         include_str!("../../../../tests/spec/values/moved_path_both_ways_run.onsa"),
+        include_str!("../../../../tests/spec/values/overwrite_values_run.onsa"),
     ];
     for src in cases {
         onsa_diag::stack::run(|| super::core(src));
     }
+}
+
+/// Of a consumer an operand waits at (U4-3; W8-04 U4-2・U4-3's break): no
+/// temporary at an instance at a type not to drop (`name`'s filter); a
+/// consumer that borrows its temporaries names no operand (no `Value`
+/// point of a temporary); a place borrowed of no index stays as it is; a
+/// temporary read where it is made is not ended by an expression of a type
+/// not Copy (`end`), but by the Copy one that reads it.
+#[test]
+fn the_temporaries_and_the_operands_are_named_where_they_drop_alone() {
+    assert_eq!(body("t.gw__U32"), "let __t: U32 = t.gid__U32(move a); t.glen__U32(__t)");
+    assert!(body("t.gw__Buf_F32").starts_with("let __tmp: Buf[F32] = t.gid__Buf_F32(move move a);"));
+    let b = body("t.borrowed");
+    assert!(b.contains("None => {; drop __tmp@1; drop __tmp@2; return"), "{b}");
+    assert!(
+        b.contains("let __r: U32 = t.two(__tmp@1, __tmp@2, __t); drop __tmp@1; drop __tmp@2;") && !b.contains("__w"),
+        "{b}"
+    );
+    let a = body("t.as_is");
+    assert!(a.contains("t.own1(move move __w@2, pa, __w@4)") && !a.contains("unowned"), "{a}");
+    assert_eq!(
+        body("t.not_copy"),
+        "let __tmp@1: t.A = t.mka(n); let __r@2: U32 = __tmp@1.0.1; drop __tmp@1 via __drop.t_A; \
+         let __tmp@3: t.A = t.mka(n); let __r@4: U32 = __tmp@3.1; drop __tmp@3 via __drop.t_A; (__r@2 + __r@4)"
+    );
+}
+
+/// An overwrite (W8-04 U5-1, S-1265): of a place that may hold a value to
+/// drop, the value first, then the indices of the place once, the drop of
+/// the value it held (`IfLive` where a path moved the whole), then the
+/// write; whole, a field, an element, an `inout` parameter alike. None
+/// after a move, nor at a type not to drop (an instance too). In a loop, the
+/// value is moved each turn; an exit in the target drops it.
+#[test]
+fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
+    assert_eq!(
+        body("t.ow_whole"),
+        "let b: Buf[F32] = t.mk(1:U32); let __new: Buf[F32] = t.mk(n); drop b; b = move __new; \
+         let __v: U32 = len(span(b)); drop b; __v"
+    );
+    let f = body("t.ow_field");
+    assert!(f.contains("let __new: Buf[F32] = t.mk(n); drop h.0; h.0 = move __new; h.1 = 4:U32;"), "{f}");
+    let e = body("t.ow_elem");
+    assert!(
+        e.contains("let __new: Buf[F32] = t.mk(n); let __index: U32 = i; drop xs[__index]; xs[__index] = move __new;"),
+        "{e}"
+    );
+    assert_eq!(
+        body("t.ow_inout"),
+        "let __new@2: t.H = t.mkh(n); drop h via __drop.t_H; h = move __new@2; \
+         let __new@3: Buf[F32] = t.mk(n); drop h.0; h.0 = move __new@3"
+    );
+    let m = body("t.ow_moved");
+    assert!(m.contains("; b = t.mk(n);") && !m.contains("__new"), "{m}");
+    let c = body("t.ow_maybe");
+    assert!(c.contains("let __new: Buf[F32] = t.mk(n); drop if_live b; b = move __new;"), "{c}");
+    assert_eq!(body("t.ow_gen__U32"), "let x: U32 = a; x = b; x");
+    assert!(body("t.ow_gen__Buf_F32").contains("let __new: Buf[F32] = move b; drop x; x = move __new; move x"));
+    let l = body("t.ow_loop");
+    assert!(l.contains("{; let __new: Buf[F32] = t.mk(i); drop b; b = move __new; let __v"), "{l}");
+    assert!(!l.contains("drop __new"), "{l}");
+    let x = body("t.ow_exit");
+    assert!(x.contains("let __new: Buf[F32] = t.mk(n); let __try"), "{x}");
+    assert!(x.contains("None => {; drop xs via __drop.A2_Buf_F32; drop __new; return"), "{x}");
+    assert!(x.contains("drop xs[known __index]; xs[known __index] = move __new;"), "{x}");
 }

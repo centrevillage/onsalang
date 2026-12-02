@@ -1,0 +1,237 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§5.2", "§9.1"]
+
+// W8-04 U5-1/i (§12.2, §3.5, §5.2, §9.1): the values of the programs that assign a value to drop to a place that may hold one: §12.2 drops
+// the value the place held there, §3.5 evaluates the value first, then the place (its index once), §5.2 makes a variable moved whole usable
+// again by an assignment and an `inout` parameter writes the caller's place. Each shape is run in the interpreter, whose drop of a value that
+// is wrong would be an internal error; a test of `onsa_tests` (`overwrites_leave_no_buf`) runs these tests and finds every `Buf` made
+// dropped. The forms of the inputs of the design of W8-04 U5 (`ow.onsa`, `el.onsa`, `a1.onsa`, `a4.onsa`); every value is worked out by
+// hand.
+
+struct S {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mks(n: U32) -> S uses {Alloc} {
+  S { b: Buf.zeroed(n), n: n }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn pass(move b: Buf[F32]) -> Buf[F32] {
+  b
+}
+
+fn k(n: U32) -> Option[U32] {
+  if n > 5 { None } else { Some(n % 2) }
+}
+
+fn next(inout c: U32) -> U32 {
+  c = c + 1
+  c - 1
+}
+
+fn whole(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  b = mk(n)
+  b.len()
+}
+
+fn field(n: U32) -> U32 uses {Alloc} {
+  var s = S { b: mk(1), n: 0 }
+  s.b = mk(n)
+  s.n = 4
+  s.b.len() + s.n
+}
+
+fn elem(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(1), mk(2)]
+  xs[n % 2] = mk(n)
+  xs[0].len() + xs[1].len()
+}
+
+fn elem_at(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(1), mk(2)]
+  xs[1] = mk(n)
+  xs[0].len() + xs[1].len()
+}
+
+fn set(inout b: Buf[F32], n: U32) uses {Alloc} {
+  b = mk(n)
+}
+
+fn set_field(inout s: S, n: U32) uses {Alloc} {
+  s.b = mk(n)
+}
+
+fn set_whole(inout s: S, n: U32) uses {Alloc} {
+  s = mks(n)
+}
+
+fn via_inout(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  set(inout b, n)
+  b.len()
+}
+
+fn via_inout_s(n: U32) -> U32 uses {Alloc} {
+  var s = mks(1)
+  set_field(inout s, n)
+  let a = s.b.len()
+  set_whole(inout s, n + 1)
+  a * 10 + s.b.len()
+}
+
+fn after_move(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  let t = take(move b)
+  b = mk(n)
+  b.len() + t
+}
+
+fn maybe_moved(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  var t: U32 = 0
+  if c {
+    t = take(move b)
+  }
+  b = mk(n)
+  b.len() + t
+}
+
+fn waits(n: U32) -> Option[U32] uses {Alloc} {
+  var xs = [mk(1), mk(2)]
+  xs[k(n)?] = mk(n)
+  Some(xs[0].len() + xs[1].len())
+}
+
+fn waits_at(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var xs = [mk(n), mk(n)]
+  xs[o?] = mk(n + 1)
+  Some(xs[0].len())
+}
+
+fn index_once(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(n), mk(n)]
+  var j: U32 = 0
+  xs[next(inout j)] = mk(j + 5)
+  xs[0].len() * 10 + j
+}
+
+fn self_read(n: U32) -> U32 uses {Alloc} {
+  var s = S { b: mk(3), n: 0 }
+  s = S { b: mk(s.b.len() + n), n: s.n }
+  s.b.len()
+}
+
+fn self_whole(n: U32) -> U32 uses {Alloc} {
+  var s = mks(n)
+  s = mks(s.n + 1)
+  s.n
+}
+
+fn self_field(n: U32) -> U32 uses {Alloc} {
+  var s = mks(n)
+  s.b = mk(s.b.len() + 1)
+  s.b.len()
+}
+
+fn self_pass(n: U32) -> U32 uses {Alloc} {
+  var b = mk(n)
+  b = pass(move b)
+  b.len()
+}
+
+fn cond_pass(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var b = mk(n)
+  b = if c { pass(move b) } else { mk(n + 1) }
+  b.len()
+}
+
+fn in_loop(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  for i in 0 ..< n {
+    b = mk(i)
+  }
+  b.len()
+}
+
+test "a whole variable" {
+  assert whole(3) == 3
+}
+
+test "a field" {
+  assert field(3) == 7
+}
+
+test "an element at an index computed" {
+  assert elem(3) == 4
+}
+
+test "an element at a literal index" {
+  assert elem_at(3) == 4
+}
+
+test "a whole inout parameter read by the caller" {
+  assert via_inout(3) == 3
+}
+
+test "a field and the whole of an inout parameter read by the caller" {
+  assert via_inout_s(3) == 34
+}
+
+test "a variable moved before" {
+  assert after_move(3) == 4
+}
+
+test "a variable moved on one path, that path" {
+  assert maybe_moved(true, 3) == 4
+}
+
+test "a variable moved on one path, the other path" {
+  assert maybe_moved(false, 3) == 3
+}
+
+test "an index that exits, the way that goes on" {
+  assert waits(3) == Some(4)
+}
+
+test "an index that exits, the way that exits" {
+  assert waits(7) == None
+}
+
+test "an index of a `?`, the first, the second and the exit" {
+  assert waits_at(1, Some(0)) == Some(2)
+  assert waits_at(1, Some(1)) == Some(1)
+  assert waits_at(1, None) == None
+}
+
+test "the value before the index, the index once" {
+  assert index_once(1) == 51
+}
+
+test "a value that reads the place it is assigned to" {
+  assert self_read(2) == 5
+  assert self_whole(1) == 2
+  assert self_field(1) == 2
+}
+
+test "a value moved out of the place and back" {
+  assert self_pass(1) == 1
+  assert cond_pass(1, true) == 1
+  assert cond_pass(1, false) == 2
+}
+
+test "in a loop" {
+  assert in_loop(3) == 2
+  assert in_loop(0) == 1
+}

@@ -223,6 +223,65 @@ fn an_if_live_drop_of_a_local_taken_by_a_path_does_nothing() {
     assert_eq!(stops(&m, 4, args), freed);
 }
 
+/// The pair of an overwrite (W8-04 U5-1, `walk::overwritten`): its `Drop`
+/// of a path leaves the root whole, so that an `IfLive` drop of it after
+/// drops the new value (here the `Buf` of `b` too); a `Drop` of a path not
+/// followed by an `Assign` of the same place leaves it partly, which an
+/// `IfLive` drop leaves. The whole `Drop` of an `inout` parameter keeps
+/// the caller's place, which the `Assign` after writes.
+#[test]
+fn the_pair_of_an_overwrite_leaves_the_root_whole_and_an_inout_the_place_of_the_caller() {
+    let m = module(|b, h| {
+        let (path, n) = (|| Place::Field(Box::new(local(0)), 0), Place::Field(Box::new(local(0)), 1));
+        let moved = |l| Expr::new(b, sp(), ExprKind::Move(local(l)));
+        let if_live = drop_(local(0), DropWhen::IfLive, Some(0));
+        let three = Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(3)));
+        let mut set = func(
+            "set",
+            &[b, b],
+            &[],
+            vec![drop_(local(0), DropWhen::Sure, None), StmtKind::Assign(local(0), moved(1))],
+            None,
+        );
+        set.params[0].mode = Mode::Inout;
+        let args = vec![
+            Arg { mode: Mode::Inout, expr: Expr::new(b, sp(), ExprKind::Local(LocalId(0))) },
+            Arg { mode: Mode::Move, expr: moved(1) },
+        ];
+        let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(3), args });
+        vec![
+            // 1: `drop h.b; h.b = move c; drop if_live h via __drop.H; len(b)`, `c` the `Buf` of `b`
+            func(
+                "pair",
+                &[h, b, b],
+                &[],
+                vec![drop_(path(), DropWhen::Sure, None), StmtKind::Assign(path(), moved(1)), if_live.clone()],
+                Some(len(2, false, b, b)),
+            ),
+            // 2: `drop h.b; h.n = 3; drop if_live h via __drop.H`
+            func(
+                "apart",
+                &[h],
+                &[],
+                vec![drop_(path(), DropWhen::Sure, None), StmtKind::Assign(n, three), if_live],
+                None,
+            ),
+            // 3: `fn set(inout b, move c) { drop b; b = move c }`
+            set,
+            // 4: `set(inout b, move c); len(b)`
+            func("caller", &[b, b], &[], vec![StmtKind::Expr(call)], Some(len(0, false, b, b))),
+        ]
+    });
+    let shared = || {
+        let b = buf(2);
+        vec![Value::Struct(vec![buf(5), Value::U32(7)]), b.clone(), b]
+    };
+    let freed = "the array of a `Buf` expected, found the storage of a `Buf` dropped";
+    assert_eq!(stops(&m, 1, shared), freed);
+    assert_eq!(runs(&m, 2, || vec![Value::Struct(vec![buf(5), Value::U32(7)])]), "()");
+    assert_eq!(runs(&m, 4, || vec![buf(3), buf(4)]), "4");
+}
+
 /// A drop of parts calls its `__drop`, which frees the `Buf` of the value
 /// (shared here with the parameter `b`). A `Dup` copies the value of its
 /// place.

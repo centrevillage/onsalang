@@ -167,7 +167,7 @@ pub(super) fn materialize_kept(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>
 
 /// Of the place `e`, each index that is not [`steady`] bound to a `__index`,
 /// the base first, as [`materialize_kept`] says.
-fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, tys: &Types) {
+pub(super) fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, tys: &Types) {
     let (ExprKind::Field { base, .. } | ExprKind::Index { base, .. }) = &mut e.kind else { return };
     bind_indices(cx, base, stmts, tys);
     let ExprKind::Index { base, index, .. } = &mut e.kind else { return };
@@ -187,7 +187,7 @@ fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, tys: &Types)
 /// `f` of `e`, or of a block expression whose value is a place (a
 /// temporary named, `drops::name`) `f` of its value in it: of a field, an
 /// index and a view of it, a place still (W8-04 U4-2, D3: no copy owns a
-/// part of it).
+/// part of it). The one test of such a block (`f` is not given one).
 pub(super) fn inside(e: Expr, f: impl FnOnce(Expr) -> R<Expr>) -> R<Expr> {
     match e.kind {
         ExprKind::Block(Block { stmts, value: Some(v) }) if v.as_place().is_some() => {

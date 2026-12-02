@@ -566,6 +566,28 @@ impl Place {
             _ => false,
         }
     }
+
+    /// The same place as written: the same local and steps, each index the
+    /// same local, literal or constant, whatever its `Bounds` (a stage may
+    /// know one in range and not the other). Of the pair of an overwrite
+    /// (`walk::overwritten`, W8-04 U5).
+    pub fn same_text(&self, q: &Place) -> bool {
+        match (self, q) {
+            (Place::Local(a), Place::Local(b)) => a == b,
+            (Place::Field(a, i), Place::Field(b, j)) => i == j && a.same_text(b),
+            (Place::Payload(a, t, i), Place::Payload(b, u, j)) => (t, i) == (u, j) && a.same_text(b),
+            (Place::Index(a, x, ..), Place::Index(b, y, ..)) => {
+                a.same_text(b)
+                    && match (&x.kind, &y.kind) {
+                        (ExprKind::Local(k), ExprKind::Local(l)) => k == l,
+                        (ExprKind::Lit(k), ExprKind::Lit(l)) => k == l,
+                        (ExprKind::Const(k), ExprKind::Const(l)) => k == l,
+                        _ => false,
+                    }
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The types of the parts of a type and of a place, of the tables of a

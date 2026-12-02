@@ -502,6 +502,15 @@ pub fn stmt_written(s: &Stmt) -> Option<&Place> {
     }
 }
 
+/// Whether `stmts[k]` is the `Drop` of an overwrite: the next statement is
+/// an `Assign` of the same place as written ([`Place::same_text`]). Its
+/// `Drop` leaves the state of the root as it is; another `Drop` of a path
+/// leaves it partly (W8-04 U5, `design/04-core.md`).
+pub fn overwritten(stmts: &[Stmt], k: usize) -> bool {
+    let Some(StmtKind::Drop { place, .. }) = stmts.get(k).map(|s| &s.kind) else { return false };
+    matches!(stmts.get(k + 1).map(|s| &s.kind), Some(StmtKind::Assign(q, _)) if place.same_text(q))
+}
+
 pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
     walk_decls(b, &mut exprs(f));
 }

@@ -85,16 +85,19 @@ pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, want: CTy, mode: 
     }
 }
 
+/// The view of the sequence `e`; of a block whose value is a place (a
+/// temporary named), of its value in it ([`inside`]).
 pub(crate) fn span_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R<Expr> {
+    inside(e, |e| view_of(lw, cx, e, mode))
+}
+
+fn view_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R<Expr> {
     let span = e.span;
     let elem = match *lw.m.tys.kind(e.ty) {
         TyKind::Array(t, _) | TyKind::Buf(t) => t,
         TyKind::Span(_) => return Ok(e),
         _ => return Err(internal(span, "span of a non-sequence")),
     };
-    if matches!(&e.kind, ExprKind::Block(b) if b.value.as_ref().is_some_and(|v| v.as_place().is_some())) {
-        return inside(e, |e| span_of(lw, cx, e, mode));
-    }
     let view = lw.ty(TyKind::Span(elem));
     let base = if e.as_place().is_some() {
         e

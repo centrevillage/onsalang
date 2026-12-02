@@ -317,3 +317,26 @@ fn a_walk_tells_each_declaration_where_its_binding_begins() {
     });
     assert_eq!(seen, ["l1", "1", "2", "3", "4", "l2", "5", "l3", "6"]);
 }
+
+/// The pair of an overwrite (W8-04 U5-1): a `Drop` the next statement of
+/// which is an `Assign` of the same place as written, each index the same
+/// local or literal whatever its `Bounds`; not of another place, another
+/// index, nor with a statement between.
+#[test]
+fn the_drop_of_an_overwrite_is_followed_by_an_assign_of_the_same_place() {
+    let (xs, i, j) = (|| Box::new(Place::Local(LocalId(0))), LocalId(1), LocalId(2));
+    let at = |x: Expr, b: Bounds| Place::Index(xs(), bx(x), sp(), b);
+    let drop_ = |p: Place| st(StmtKind::Drop { place: p, when: DropWhen::Sure, via: None });
+    let assign = |p: Place| st(StmtKind::Assign(p, n(9)));
+    let field = |p: Place, k: u32| Place::Field(Box::new(p), k);
+    let local = |l: LocalId| e(ExprKind::Local(l));
+    let pair = |d: Place, a: Place| crate::walk::overwritten(&[drop_(d), assign(a)], 0);
+    assert!(pair(at(local(i), Bounds::Known), at(local(i), Bounds::Checked)));
+    assert!(pair(field(at(n(1), Bounds::Checked), 0), field(at(n(1), Bounds::Known), 0)));
+    assert!(pair(Place::Local(LocalId(0)), Place::Local(LocalId(0))));
+    assert!(!pair(at(local(i), Bounds::Checked), at(local(j), Bounds::Checked)));
+    assert!(!pair(at(n(0), Bounds::Checked), at(n(1), Bounds::Checked)));
+    assert!(!pair(field(Place::Local(i), 0), field(Place::Local(i), 1)));
+    let between = [drop_(Place::Local(i)), st(StmtKind::Expr(n(1))), assign(Place::Local(i))];
+    assert!(!crate::walk::overwritten(&between, 0) && !crate::walk::overwritten(&between, 2));
+}

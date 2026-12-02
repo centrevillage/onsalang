@@ -1,0 +1,703 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.2", "§12.7", "§5.2", "§9.1", "§9.2", "§7", "§6.3"]
+
+// W8-04 U5-1/t (§3.5, §12.2, §12.7, §5.2, §9.1, §9.2, §7, §6.3): the overwrite of a value that has to be dropped when a value waits in the assignment (an exit
+// in the index or in the right-hand side), when the right-hand side reads the old value, when the target is an `inout` or a `move` parameter,
+// when the variable was moved before it is written again, and when the assignment is in a loop. Every form is run on the way that exits (or breaks, or does not move)
+// and on the way that does not, in the interpreter, so what is asked is that the program runs to the end of its test (a drop that is wrong would be an
+// internal error of the interpreter) and that the values that can be seen are the ones the spec says. §9.1: a `?` in the index or in the value leaves the function
+// before the target is written, so the target is as it was (the value that was made before the exit is not seen: it is dropped when the exit leaves, §12.2).
+// §3.5: the value is evaluated first, then the place ("代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"), so an exit of the value hides the effects of the index.
+// §12.7: the right-hand side reads the old value (`h = mkh(h.n + 1)`, `p = P { x: p.y, y: p.x }`, `x = f(x)`), and the target is written when it has been evaluated to its end.
+// §5.2: "移した `var` は全体に代入すると再び使え" (a field or an element is a use, E0704), `inout` is a mutable borrow of a place of the caller (the whole and the fields are written
+// from the callee and read by the caller), a `move` parameter is the callee's own and can be written (R-191). §12.2: the drop of the value that an assignment overwrites
+// needs `Alloc` for any place of an `inout`, a `move` parameter or a `var`. §7: `break` and `continue` leave the body of the loop before the target is written.
+// `bump(inout c, d)` appends the digit `d` to the log `c` (`c = c * 10 + d`). Every value is worked out by hand.
+// The places that are overwritten and the order of the effects are in values/overwrite_run.onsa; the variable whose field was taken out (`let b = move h.b`, E0200 until W8-04 U8) is in
+// values/overwrite_field_taken_until_w8_04.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub enum Slot {
+  Empty,
+  Held(Buf[F32]),
+  Pair(Buf[F32], U32),
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn opt_len(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn slot_len(s: Slot) -> U32 {
+  match s {
+    Slot.Empty => 0,
+    Slot.Held(b) => b.len(),
+    Slot.Pair(b, k) => b.len() * 10 + k,
+  }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn take_h(move h: H) -> U32 uses {Alloc} {
+  h.n * 10 + h.b.len()
+}
+
+fn take_opt(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => b.len(),
+    None => 7,
+  }
+}
+
+fn longer(b: Buf[F32]) -> Buf[F32] uses {Alloc} {
+  mk(b.len() + 1)
+}
+
+fn grown(h: H) -> H uses {Alloc} {
+  mkh(h.n + 2)
+}
+
+// ------------------------------------------------------------------- an exit in the index or in the value that waits
+
+fn put_at(inout xs: [Buf[F32]; 3], o: Option[U32], n: U32) -> Option[U32] uses {Alloc} {
+  xs[o?] = mk(n)
+  Some(xs[0].len() * 100 + xs[1].len() * 10 + xs[2].len())
+}
+
+fn put_lit(inout h: H, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  h = H { b: mk(2), n: o? }
+  Some(h.n)
+}
+
+fn put_field_at(inout hs: [H; 2], o: Option[U32], n: U32) -> Option[U32] uses {Alloc} {
+  hs[o?].b = mk(n)
+  Some(hs[0].b.len() * 10 + hs[1].b.len())
+}
+
+fn put_tuple(inout t: (Buf[F32], U32), o: Option[U32]) -> Option[U32] uses {Alloc} {
+  t = (mk(2), o?)
+  Some(t.0.len() * 10 + t.1)
+}
+
+fn put_array(inout xs: [Buf[F32]; 3], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  xs = [mk(7), mk(o?), mk(9)]
+  Some(xs[0].len() * 100 + xs[1].len() * 10 + xs[2].len())
+}
+
+fn ixo(inout c: U32, o: Option[U32]) -> Option[U32] {
+  let _ = bump(inout c, 2)
+  o
+}
+
+fn mko(inout c: U32, d: U32, o: Option[U32]) -> Option[Buf[F32]] uses {Alloc} {
+  let _ = bump(inout c, d)
+  match o {
+    Some(n) => Some(mk(n)),
+    None => None,
+  }
+}
+
+fn put_both(inout xs: [Buf[F32]; 3], inout c: U32, a: Option[U32], b: Option[U32]) -> Option[U32] uses {Alloc} {
+  xs[ixo(inout c, a)?] = mko(inout c, 4, b)?
+  Some(xs[0].len() * 100 + xs[1].len() * 10 + xs[2].len())
+}
+
+fn put_return(inout h: H, c: Bool) -> U32 uses {Alloc} {
+  h = H {
+    b: mk(2),
+    n: {
+      if c {
+        return 77
+      }
+      5
+    },
+  }
+  h.n
+}
+
+test "an exit in the index leaves the element and a later path writes it" {
+  var xs = [mk(1), mk(2), mk(3)]
+  assert show(put_at(inout xs, None, 5)) == 9999
+  assert xs[0].len() == 1
+  assert xs[1].len() == 2
+  assert xs[2].len() == 3
+  assert show(put_at(inout xs, Some(1), 5)) == 153
+  assert show(put_at(inout xs, Some(2), 4)) == 154
+}
+
+test "an index out of range panics after the value of an element is made" {
+  var xs = [mk(1), mk(2), mk(3)]
+  let r = put_at(inout xs, Some(7), 5) //~ PANIC "an index out of range panics after the value of an element is made"
+  assert show(r) == 9999
+}
+
+test "an exit in a field of a literal leaves the whole struct as it was" {
+  var h = mkh(3)
+  assert show(put_lit(inout h, None)) == 9999
+  assert h.n == 3
+  assert h.b.len() == 3
+  assert show(put_lit(inout h, Some(8))) == 8
+  assert h.n == 8
+  assert h.b.len() == 2
+}
+
+test "an exit in the index of a field of an element" {
+  var hs = [mkh(1), mkh(2)]
+  assert show(put_field_at(inout hs, None, 6)) == 9999
+  assert hs[0].b.len() == 1
+  assert hs[1].b.len() == 2
+  assert show(put_field_at(inout hs, Some(1), 6)) == 16
+  assert hs[1].n == 2
+}
+
+test "an exit in a field of a tuple" {
+  var t: (Buf[F32], U32) = (mk(4), 3)
+  assert show(put_tuple(inout t, None)) == 9999
+  assert t.0.len() == 4
+  assert t.1 == 3
+  assert show(put_tuple(inout t, Some(6))) == 26
+  assert t.0.len() == 2
+}
+
+test "an exit in the middle of an array literal that is written whole" {
+  var xs = [mk(1), mk(2), mk(3)]
+  assert show(put_array(inout xs, None)) == 9999
+  assert xs[0].len() == 1
+  assert xs[1].len() == 2
+  assert xs[2].len() == 3
+  assert show(put_array(inout xs, Some(8))) == 789
+  assert xs[1].len() == 8
+}
+
+test "two exits: the value is evaluated first and its exit hides the effect of the index" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var c: U32 = 0
+  assert show(put_both(inout xs, inout c, Some(1), Some(5))) == 153
+  assert c == 42
+}
+
+test "two exits: the exit of the value" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var c: U32 = 0
+  assert show(put_both(inout xs, inout c, Some(1), None)) == 9999
+  assert c == 4
+  assert xs[1].len() == 2
+}
+
+test "two exits: the exit of the index after the value" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var c: U32 = 0
+  assert show(put_both(inout xs, inout c, None, Some(5))) == 9999
+  assert c == 42
+  assert xs[1].len() == 2
+}
+
+test "two exits: both exit and only the value runs" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var c: U32 = 0
+  assert show(put_both(inout xs, inout c, None, None)) == 9999
+  assert c == 4
+}
+
+test "two exits: an index out of range after the value panics" {
+  var xs = [mk(1), mk(2), mk(3)]
+  var c: U32 = 0
+  let r = put_both(inout xs, inout c, Some(7), Some(5)) //~ PANIC "two exits: an index out of range after the value panics"
+  assert show(r) == 9999
+}
+
+test "a return in a field of a literal leaves the struct as it was" {
+  var h = mkh(3)
+  assert put_return(inout h, true) == 77
+  assert h.n == 3
+  assert h.b.len() == 3
+  assert put_return(inout h, false) == 5
+  assert h.b.len() == 2
+}
+
+// -------------------------------------------------------------------------------- the right-hand side reads the old value
+
+test "a struct is built from the old struct" {
+  var h = mkh(3)
+  h = mkh(h.n + 1)
+  assert h.n == 4
+  assert h.b.len() == 4
+}
+
+test "a field is built from the old field" {
+  var h = mkh(3)
+  h.b = mk(h.b.len() + 1)
+  assert h.b.len() == 4
+  assert h.n == 3
+}
+
+test "an element is built from itself and from another element" {
+  var xs = [mk(1), mk(2)]
+  xs[0] = mk(xs[0].len() + 1)
+  assert xs[0].len() == 2
+  xs[1] = mk(xs[0].len() + xs[1].len())
+  assert xs[1].len() == 4
+  assert xs[0].len() == 2
+}
+
+test "a field of an element is built from another element" {
+  var hs = [mkh(1), mkh(2)]
+  hs[1].b = mk(hs[0].b.len() + hs[1].n)
+  assert hs[1].b.len() == 3
+  assert hs[1].n == 2
+}
+
+test "a struct that is written from its own fields swaps them" {
+  var h = H { b: mk(2), n: 5 }
+  h = H { b: mk(h.n), n: h.b.len() }
+  assert h.b.len() == 5
+  assert h.n == 2
+}
+
+test "a tuple that is written from its own elements swaps them" {
+  var t: (Buf[F32], U32) = (mk(2), 5)
+  t = (mk(t.1), t.0.len())
+  assert t.0.len() == 5
+  assert t.1 == 2
+}
+
+test "an Option and an enum value are built from the old value" {
+  var o: Option[Buf[F32]] = Some(mk(2))
+  o = Some(mk(opt_len(o) + 1))
+  assert opt_len(o) == 3
+  var s = Slot.Held(mk(2))
+  s = Slot.Held(mk(slot_len(s) + 1))
+  assert slot_len(s) == 3
+  s = Slot.Pair(mk(slot_len(s)), 4)
+  assert slot_len(s) == 34
+}
+
+test "a call that borrows the target and returns the new value" {
+  var b = mk(2)
+  b = longer(b)
+  assert b.len() == 3
+  var h = mkh(1)
+  h = grown(h)
+  assert h.n == 3
+  assert h.b.len() == 3
+  var xs = [mk(1), mk(2)]
+  xs[1] = longer(xs[1])
+  assert xs[1].len() == 3
+}
+
+// ------------------------------------------------------------------------ an `inout` and a `move` parameter
+
+fn io(inout b: Buf[F32], n: U32) uses {Alloc} {
+  b = mk(n)
+}
+
+fn io_h(inout h: H, n: U32) uses {Alloc} {
+  h = mkh(n)
+}
+
+fn io_hb(inout h: H, n: U32) uses {Alloc} {
+  h.b = mk(n)
+}
+
+fn io_elem(inout xs: [Buf[F32]; 3], i: U32, n: U32) uses {Alloc} {
+  xs[i] = mk(n)
+}
+
+fn io_self(inout h: H) uses {Alloc} {
+  h = mkh(h.n + 1)
+}
+
+fn io_chain(inout h: H, n: U32) uses {Alloc} {
+  io(inout h.b, n)
+  io_hb(inout h, n + 1)
+}
+
+fn io_exit(inout b: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  b = mk(o?)
+  Some(b.len())
+}
+
+fn mv(move b: Buf[F32], n: U32) -> U32 uses {Alloc} {
+  b = mk(n)
+  b.len()
+}
+
+fn mv_h(move h: H, n: U32) -> U32 uses {Alloc} {
+  h.b = mk(n)
+  h.n * 100 + h.b.len()
+}
+
+fn local_twice(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  b = mk(n)
+  b = mk(b.len() + 1)
+  b.len()
+}
+
+test "the whole of an inout buffer is overwritten and the caller reads the new value" {
+  var b = mk(2)
+  io(inout b, 6)
+  assert b.len() == 6
+  io(inout b, 3)
+  assert b.len() == 3
+}
+
+test "the whole and a field of an inout struct are overwritten" {
+  var h = mkh(2)
+  io_h(inout h, 5)
+  assert h.n == 5
+  assert h.b.len() == 5
+  io_hb(inout h, 7)
+  assert h.n == 5
+  assert h.b.len() == 7
+  io_self(inout h)
+  io_self(inout h)
+  assert h.n == 7
+  assert h.b.len() == 7
+}
+
+test "an element of an inout array is overwritten" {
+  var xs = [mk(1), mk(2), mk(3)]
+  io_elem(inout xs, 1, 8)
+  io_elem(inout xs, 1, 9)
+  assert xs[0].len() == 1
+  assert xs[1].len() == 9
+  assert xs[2].len() == 3
+}
+
+test "a field, an element and a tuple element that are passed on as inout are overwritten whole" {
+  var h = mkh(2)
+  io(inout h.b, 7)
+  assert h.b.len() == 7
+  assert h.n == 2
+  var xs = [mk(1), mk(2)]
+  io(inout xs[1], 8)
+  assert xs[0].len() == 1
+  assert xs[1].len() == 8
+  var t: (Buf[F32], U32) = (mk(3), 4)
+  io(inout t.0, 9)
+  assert t.0.len() == 9
+  assert t.1 == 4
+  var hs = [mkh(1), mkh(2)]
+  io(inout hs[1].b, 4)
+  assert hs[1].b.len() == 4
+  assert hs[1].n == 2
+}
+
+test "an inout that passes the same place on twice is written by each callee" {
+  var h = mkh(2)
+  io_chain(inout h, 5)
+  assert h.b.len() == 6
+  assert h.n == 2
+}
+
+test "an inout that exits before the write keeps the old value" {
+  var b = mk(2)
+  assert show(io_exit(inout b, None)) == 9999
+  assert b.len() == 2
+  assert show(io_exit(inout b, Some(5))) == 5
+  assert b.len() == 5
+}
+
+test "a move parameter is overwritten and the caller keeps nothing of it" {
+  assert mv(mk(3), 4) == 4
+  var b = mk(2)
+  assert mv(move b, 6) == 6
+  assert mv_h(mkh(2), 5) == 205
+  assert local_twice(4) == 5
+}
+
+// ------------------------------------------------- a variable that was moved, and one that is moved on one path
+
+fn cond_move(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var b = mk(2)
+  var r: U32 = 0
+  if c {
+    r = take(move b)
+  }
+  b = mk(n)
+  r * 100 + b.len()
+}
+
+fn cond_move_whole(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var h = mkh(3)
+  var r: U32 = 0
+  if c {
+    r = take_h(move h)
+  } else {
+    r = h.n
+  }
+  h = mkh(n)
+  r * 100 + h.n * 10 + h.b.len()
+}
+
+fn cond_move_opt(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var o: Option[Buf[F32]] = Some(mk(2))
+  var r: U32 = 0
+  if c {
+    r = take_opt(move o)
+  }
+  o = Some(mk(n))
+  r * 100 + opt_len(o)
+}
+
+fn cond_overwrite(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var b = mk(2)
+  if c {
+    b = mk(n)
+  }
+  b.len()
+}
+
+fn move_then_set(n: U32) -> U32 uses {Alloc} {
+  var b = mk(2)
+  let r = take(move b)
+  b = mk(n)
+  r * 100 + b.len()
+}
+
+fn let_move_then_set(n: U32) -> U32 uses {Alloc} {
+  var b = mk(2)
+  let old = move b
+  b = mk(n)
+  old.len() * 100 + b.len()
+}
+
+fn moved_twice(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  var r: U32 = 0
+  r = r + take(move b)
+  b = mk(n)
+  r = r + take(move b)
+  b = mk(n + 1)
+  r * 100 + b.len()
+}
+
+fn regrow(move h: H) -> H uses {Alloc} {
+  mkh(h.n + 1)
+}
+
+fn moved_into_the_value(n: U32) -> U32 uses {Alloc} {
+  var h = mkh(n)
+  h = regrow(move h)
+  h = regrow(move h)
+  h.n * 10 + h.b.len()
+}
+
+test "a variable moved on one path is written whole afterwards" {
+  assert cond_move(true, 5) == 205
+  assert cond_move(false, 5) == 5
+}
+
+test "a struct moved whole on one path and read on the other is written whole afterwards" {
+  assert cond_move_whole(true, 4) == 3344
+  assert cond_move_whole(false, 4) == 344
+}
+
+test "an Option moved on one path is written whole afterwards" {
+  assert cond_move_opt(true, 5) == 205
+  assert cond_move_opt(false, 5) == 5
+}
+
+test "a variable that is overwritten on one path only" {
+  assert cond_overwrite(true, 6) == 6
+  assert cond_overwrite(false, 6) == 2
+}
+
+test "a variable that was moved and a variable that was taken by a let are written again" {
+  assert move_then_set(5) == 205
+  assert let_move_then_set(5) == 205
+}
+
+test "a variable moved twice and written between" {
+  assert moved_twice(3) == 404
+}
+
+test "a variable is moved into the call that builds its next value" {
+  assert moved_into_the_value(3) == 55
+}
+
+// ------------------------------------------------------------------------------------ the assignment in a loop
+
+fn loop_replace(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  for _ in 0 ..< n {
+    b = mk(b.len() + 1)
+  }
+  b.len()
+}
+
+fn loop_break(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var h = mkh(1)
+  for i in 0 ..< n {
+    if i == stop {
+      break
+    }
+    h = mkh(h.n + 2)
+  }
+  h.n * 100 + h.b.len()
+}
+
+fn loop_elements(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(1), mk(2), mk(3)]
+  for i in 0 ..< n {
+    xs[i % 3] = mk(xs[i % 3].len() + 10)
+    if i % 2 == 1 {
+      continue
+    }
+    xs[(i + 1) % 3] = mk(xs[(i + 1) % 3].len() + 1)
+  }
+  xs[0].len() * 10000 + xs[1].len() * 100 + xs[2].len()
+}
+
+fn loop_field_break(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var h = mkh(1)
+  for i in 0 ..< n {
+    h.b = mk(h.b.len() + 2)
+    if i == stop {
+      break
+    }
+    h.n = h.n + 1
+  }
+  h.n * 100 + h.b.len()
+}
+
+fn while_replace(limit: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  var i: U32 = 0
+  while true {
+    b = mk(b.len() * 2)
+    i = i + 1
+    if b.len() > limit {
+      break
+    }
+  }
+  b.len() * 10 + i
+}
+
+fn loop_break_in_value(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var h = mkh(1)
+  for i in 0 ..< n {
+    h = H {
+      b: mk(i + 5),
+      n: {
+        if i == stop {
+          break
+        }
+        i + 10
+      },
+    }
+  }
+  h.n * 100 + h.b.len()
+}
+
+fn loop_continue_in_index(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(1), mk(2), mk(3)]
+  for i in 0 ..< n {
+    xs[{
+      if i % 2 == 1 {
+        continue
+      }
+      i % 3
+    }] = mk(i + 10)
+  }
+  xs[0].len() * 10000 + xs[1].len() * 100 + xs[2].len()
+}
+
+fn loop_move_and_set(n: U32) -> U32 uses {Alloc} {
+  var b = mk(1)
+  var total: U32 = 0
+  for i in 0 ..< n {
+    if i % 2 == 0 {
+      total = total + take(move b)
+    }
+    b = mk(i + 3)
+  }
+  total * 100 + b.len()
+}
+
+test "a variable that is written again in each round of a loop" {
+  assert loop_replace(4) == 5
+  assert loop_replace(0) == 1
+}
+
+test "a loop that overwrites a struct and leaves by break" {
+  assert loop_break(5, 2) == 505
+  assert loop_break(5, 9) == 1111
+}
+
+test "a loop that overwrites elements and continues" {
+  assert loop_elements(5) == 222314
+}
+
+test "a loop that overwrites a field and leaves by break after the write" {
+  assert loop_field_break(5, 2) == 307
+  assert loop_field_break(5, 9) == 611
+}
+
+test "a while loop that overwrites and leaves by break" {
+  assert while_replace(10) == 164
+  assert while_replace(1) == 21
+}
+
+test "a break in the value leaves the loop before the target is written" {
+  assert loop_break_in_value(4, 2) == 1106
+  assert loop_break_in_value(4, 9) == 1308
+}
+
+test "a continue in the index leaves the round after the value is made" {
+  assert loop_continue_in_index(5) == 101412
+}
+
+test "a variable that is moved on some rounds and written in each round" {
+  assert loop_move_and_set(5) == 1107
+}
+
+// ---------------------------------------------------------------------------------------------------- a generic place
+
+fn replace[T: ?Dup](inout slot: T, move v: T) uses {Alloc} {
+  slot = move v
+}
+
+test "a place of a generic type is overwritten" {
+  var b = mk(2)
+  replace(inout b, mk(7))
+  assert b.len() == 7
+  var h = mkh(1)
+  replace(inout h, mkh(3))
+  assert h.n == 3
+  assert h.b.len() == 3
+  var n: U32 = 4
+  replace(inout n, 9)
+  assert n == 9
+}

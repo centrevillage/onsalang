@@ -7,9 +7,11 @@
 //! whether a temporary it named is left at an exit, and whether surely, it
 //! knows of the Core it makes (decision 2, decision 1, 5). Of a consumer a
 //! value of an operand waits at (`Value`), it names the operands before it
-//! ([`Waiting`], U4-3), and an exit drops those it holds. The other kinds
-//! are not placed yet (`Overwrite`, `IterRest`, `Discard` and `Unplaced`
-//! U5; `Rest` and `TempRest` U8).
+//! ([`Waiting`], U4-3), and an exit drops those it holds. Of an assignment
+//! to a place that may hold a value (`Overwrite`), the value before it is
+//! written ([`overwrite`], U5-1). The other kinds are not placed yet
+//! (`IterRest` and `Discard` U5; `Rest` and `TempRest` U8; `Unplaced`
+//! phase 2).
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,9 +20,10 @@ use onsa_sema::body::{BodyInfo, Dropped};
 use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
-use super::build::{after, local_expr, name_once, stmt};
+use super::body::lower_expr;
+use super::build::{after, bind_indices, local_expr, name_once, stmt};
 use super::drop::drop_stmt;
-use super::{Lowerer, R};
+use super::{Lowerer, R, internal};
 use crate::ir::*;
 use crate::layout::DropKind;
 
@@ -40,6 +43,9 @@ pub(crate) struct Drops {
     /// The operands with a `Value` point, a temporary's (of a `Temp` point,
     /// [`name`] holds it) not one: a value that waits at its consumer.
     values: HashSet<ExprId>,
+    /// Of the target of an assignment with an `Overwrite` point, whether
+    /// the place surely holds a value there.
+    overwrites: HashMap<ExprId, bool>,
 }
 
 /// A temporary the lowering named ([`name`]), not dropped yet.
@@ -69,6 +75,9 @@ impl Drops {
                 }
                 Dropped::Value(e) => {
                     d.values.insert(e);
+                }
+                Dropped::Overwrite(e, _) => {
+                    d.overwrites.insert(e, p.sure);
                 }
                 _ => {}
             }
@@ -134,6 +143,71 @@ fn drop_of(lw: &mut Lowerer, cx: &FnCx, place: Place, l: LocalId, sure: bool, at
     drop_stmt(lw, place, ty, when, at)
 }
 
+/// The assignment of `value` to `target` (R-32, S-1265, W8-04 U5-1): of a
+/// place sema says may hold a value there (its `Overwrite` point), of a
+/// type with a kind of drop at the instance (decision 1, 3), the value
+/// first, named and held, so that an exit in the target drops it (U4,
+/// decision 6); then the place, each index bound once (it is written
+/// twice); the value it held dropped, `IfLive` where sema is not sure (of
+/// a whole one alone), at the target (where an index out of range panics);
+/// then the new one written: `let __new = v; drop p; p = move __new`. Else
+/// false: the assignment as written ([`super::body`]).
+pub(crate) fn overwrite(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (target, value): (ExprId, ExprId),
+    out: &mut Vec<Stmt>,
+) -> R<bool> {
+    let Some(&sure) = cx.drops.overwrites.get(&target).filter(|_| !cx.constant) else { return Ok(false) };
+    let at = cx.ast.expr(target).span;
+    let Some(&ty) = cx.info.expr_types.get(&target) else {
+        return Err(internal(at, "an assignment target with no type"));
+    };
+    let ty = lw.core_ty(ty, &cx.args, at)?;
+    lw.m.fill_facts(ty);
+    if lw.m.facts(ty).drop == DropKind::None {
+        return Ok(false);
+    }
+    let v = lower_expr(lw, cx, value)?;
+    let (t, owned, new) = let_named(lw, cx, v, "__new", out);
+    if owned {
+        let span = cx.ast.expr(operand(cx, value)).span;
+        cx.held.push(Held { local: t, at: Some(at), scope: scope(cx), span });
+    }
+    let mut p = lower_expr(lw, cx, target)?;
+    bind_indices(cx, &mut p, out, &lw.m.tys);
+    let Some(place) = p.as_place() else { return Err(internal(at, "assignment target is not a place")) };
+    cx.held.retain(|h| h.local != t);
+    let when = if sure { DropWhen::Sure } else { DropWhen::IfLive };
+    out.extend(drop_stmt(lw, place.clone(), ty, when, at)?);
+    out.push(stmt(at, StmtKind::Assign(place, new)));
+    Ok(true)
+}
+
+/// `x` named by a `let` of a local `name` pushed to `stmts`, of the kind
+/// `owns::let_kind` says: the local, whether it owns a value not Copy, and
+/// the value to take of it (its `Move` where it owns it).
+fn let_named(lw: &mut Lowerer, cx: &mut FnCx, mut x: Expr, name: &str, stmts: &mut Vec<Stmt>) -> (LocalId, bool, Expr) {
+    let (ty, span, copy) = (x.ty, x.span, lw.m.copy(x.ty));
+    let kind = crate::owns::let_kind(&mut x, copy, &mut |ty| cx.temp("__owned", ty));
+    let t = cx.temp(name, ty);
+    cx.locals[t.0 as usize].kind = kind;
+    stmts.push(stmt(span, StmtKind::Let(t, x)));
+    let named = local_expr(cx, t, span);
+    let owns = kind == LocalKind::Value;
+    (t, owns && !copy, if owns { crate::owns::taken(named, copy) } else { named })
+}
+
+/// The operand `x` of a consumer, its parentheses and its `move` let go:
+/// the expression of sema's `Value` point of it.
+fn operand(cx: &FnCx, x: ExprId) -> ExprId {
+    let mut x = cx.ast.without_parens(x);
+    while let onsa_syntax::ast::ExprKind::Move(y) = cx.ast.expr(x).kind {
+        x = cx.ast.without_parens(y);
+    }
+    x
+}
+
 /// `x`, the lowered `e`, named when sema has a `Temp` point of it and its
 /// type has a kind of drop (of an instance at a type not to drop, none,
 /// decision 1, 3), but in the initializer of a `const` (decision 8):
@@ -191,8 +265,10 @@ pub(crate) struct Waiting {
     on: bool,
     at: Span,
     stmts: Vec<Stmt>,
-    /// Those held that the consumer takes (`Move`), held no more after it.
-    moved: Vec<LocalId>,
+    /// Those held that the consumer takes (`Move`), held no more after it,
+    /// after the first `from` of `FnCx::held`.
+    moved: HashSet<LocalId>,
+    from: usize,
 }
 
 impl Waiting {
@@ -200,16 +276,19 @@ impl Waiting {
     pub(crate) fn new(lw: &mut Lowerer, cx: &FnCx, e: ExprId, xs: &[ExprId]) -> R<Waiting> {
         let mut on = false;
         for &x in xs.iter().filter(|_| !cx.constant && !cx.drops.values.is_empty()) {
-            let mut x = cx.ast.without_parens(x);
-            while let onsa_syntax::ast::ExprKind::Move(y) = cx.ast.expr(x).kind {
-                x = cx.ast.without_parens(y);
+            let x = operand(cx, x);
+            if !cx.drops.values.contains(&x) {
+                continue;
             }
-            let Some(&t) = cx.info.expr_types.get(&x).filter(|_| cx.drops.values.contains(&x)) else { continue };
-            let ty = lw.core_ty(t, &cx.args, cx.ast.expr(x).span)?;
+            let span = cx.ast.expr(x).span;
+            let Some(&t) = cx.info.expr_types.get(&x) else {
+                return Err(internal(span, "a value that waits with no type"));
+            };
+            let ty = lw.core_ty(t, &cx.args, span)?;
             lw.m.fill_facts(ty);
             on |= lw.m.facts(ty).drop != DropKind::None;
         }
-        Ok(Waiting { on, at: cx.ast.expr(e).span, stmts: Vec::new(), moved: Vec::new() })
+        Ok(Waiting { on, at: cx.ast.expr(e).span, stmts: Vec::new(), moved: HashSet::new(), from: cx.held.len() })
     }
 
     /// The lowered operand `x`, taken as `slot` says, named here unless a
@@ -224,7 +303,7 @@ impl Waiting {
         if !self.on || matches!(x.kind, ExprKind::Lit(_) | ExprKind::Const(_)) {
             return x;
         }
-        let (ty, span, copy) = (x.ty, x.span, lw.m.copy(x.ty));
+        let (ty, span) = (x.ty, x.span);
         match (slot, x.as_place()) {
             (Slot::Own, _) => {}
             (_, Some(p)) if !p.indexed() => return x,
@@ -235,26 +314,20 @@ impl Waiting {
             }
             (_, p) => return name_once(cx, (x, p), &mut self.stmts, ("__w", &mut lw.m)),
         }
-        let mut x = x;
-        let kind = crate::owns::let_kind(&mut x, copy, &mut |ty| cx.temp("__owned", ty));
-        let t = cx.temp("__w", ty);
-        cx.locals[t.0 as usize].kind = kind;
-        self.stmts.push(stmt(span, StmtKind::Let(t, x)));
-        let named = local_expr(cx, t, span);
-        if kind != LocalKind::Value || copy {
-            return named;
-        }
+        let (t, owned, taken) = let_named(lw, cx, x, "__w", &mut self.stmts);
         lw.m.fill_facts(ty);
-        if lw.m.facts(ty).drop != DropKind::None {
+        if owned && lw.m.facts(ty).drop != DropKind::None {
             cx.held.push(Held { local: t, at: Some(self.at), scope: scope(cx), span });
-            self.moved.push(t);
+            self.moved.insert(t);
         }
-        crate::owns::taken(named, copy)
+        taken
     }
 
     /// The consumer `x` after the operands named, those it takes held no more.
     pub(crate) fn finish(self, cx: &mut FnCx, x: Expr) -> Expr {
-        cx.held.retain(|h| !self.moved.contains(&h.local));
+        let mut held = cx.held.split_off(self.from.min(cx.held.len()));
+        held.retain(|h| !self.moved.contains(&h.local));
+        cx.held.extend(held);
         after(self.stmts, x)
     }
 }
@@ -264,6 +337,7 @@ impl Waiting {
 /// `__r`): those whose consumer it is, and if its value is Copy and of no
 /// view, those read where they are made (decision 4). At the root of a
 /// statement, none: its end drops them ([`stmt_end`]).
+// SPEC-GAP(S-1283): the temporaries one consumer ends are dropped in the order named.
 pub(crate) fn end(lw: &mut Lowerer, cx: &mut FnCx, from: usize, e: ExprId, x: Expr) -> R<Expr> {
     if cx.held.len() <= from || cx.root == Some(e) {
         return Ok(x);
@@ -289,6 +363,7 @@ pub(crate) fn end(lw: &mut Lowerer, cx: &mut FnCx, from: usize, e: ExprId, x: Ex
 /// The end of a statement: the temporaries held after the first `from`
 /// (of its root, [`end`]; one an operator reads in an `assert` that shows
 /// its values) dropped after it, none after one that diverges.
+// SPEC-GAP(S-1283): the temporaries left at the end of a statement are dropped in the order named.
 pub(crate) fn stmt_end(lw: &mut Lowerer, cx: &mut FnCx, from: usize, diverges: bool, out: &mut Vec<Stmt>) -> R<()> {
     let left = rest(lw, cx, from)?;
     if !diverges {
@@ -299,6 +374,7 @@ pub(crate) fn stmt_end(lw: &mut Lowerer, cx: &mut FnCx, from: usize, diverges: b
 
 /// The `Drop`s of the temporaries held after the first `from`, which are
 /// held no more.
+// SPEC-GAP(S-1283): the temporaries left are dropped in the order named.
 pub(crate) fn rest(lw: &mut Lowerer, cx: &mut FnCx, from: usize) -> R<Vec<Stmt>> {
     let left = cx.held.split_off(from);
     let mut drops = Vec::new();
@@ -341,14 +417,8 @@ fn settle_as(lw: &mut Lowerer, cx: &mut FnCx, mut b: Block, drops: Vec<Stmt>, na
     if drops.is_empty() {
         return b;
     }
-    if let Some(mut v) = b.value.take_if(|v| !unchanged(v, &drops)).map(|v| *v) {
-        let (ty, span, copy) = (v.ty, v.span, lw.m.copy(v.ty));
-        let kind = crate::owns::let_kind(&mut v, copy, &mut |ty| cx.temp("__owned", ty));
-        let t = cx.temp(name, ty);
-        cx.locals[t.0 as usize].kind = kind;
-        b.stmts.push(stmt(span, StmtKind::Let(t, v)));
-        let named = local_expr(cx, t, span);
-        b.value = Some(Box::new(if kind == LocalKind::Value { crate::owns::taken(named, copy) } else { named }));
+    if let Some(v) = b.value.take_if(|v| !unchanged(v, &drops)).map(|v| *v) {
+        b.value = Some(Box::new(let_named(lw, cx, v, name, &mut b.stmts).2));
     }
     b.stmts.extend(drops);
     b
@@ -372,25 +442,19 @@ mod check {
 
     /// At the exit `at`, each value sema's `Value` point says it leaves is
     /// held after the first `from`, which [`exit`] drops: but of a type of
-    /// no kind of drop at the instance, of an assignment's value (U5), in
-    /// the initializer of a `const` (decision 8) or in a body with a
-    /// placeholder (its operands are not lowered). Panics if one is not.
+    /// no kind of drop at the instance, in the initializer of a `const`
+    /// (decision 8) or in a body with a placeholder (its operands are not
+    /// lowered). Panics if one is not.
     pub(super) fn held_at_exit(lw: &mut Lowerer, cx: &FnCx, at: Span, from: usize) {
         if cx.constant || cx.placeholder {
             return;
         }
-        let assigned: HashSet<ExprId> = (cx.ast.stmts.iter())
-            .filter_map(|s| match &s.kind {
-                onsa_syntax::ast::StmtKind::Assign { value, .. } => Some(cx.ast.without_parens(*value)),
-                _ => None,
-            })
-            .collect();
         for p in cx.info.drops.iter().filter(|p| p.at == at) {
             let Dropped::Value(e) = p.what else { continue };
             let span = cx.ast.expr(e).span;
             let Ok(ty) = lw.core_ty(cx.info.expr_types[&e], &cx.args, span) else { panic!("no type at {span:?}") };
             lw.m.fill_facts(ty);
-            if assigned.contains(&e) || lw.m.facts(ty).drop == DropKind::None {
+            if lw.m.facts(ty).drop == DropKind::None {
                 continue;
             }
             let held = cx.held[from..].iter().any(|h| h.span == span);

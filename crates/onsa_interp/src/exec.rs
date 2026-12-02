@@ -18,8 +18,8 @@ impl<'m> Interp<'m> {
 
     /// Run a block; its value, or `()`.
     pub(super) fn exec_block(&self, f: &mut Frame, b: &Block) -> R<Value> {
-        for s in &b.stmts {
-            self.exec(f, s)?;
+        for (k, s) in b.stmts.iter().enumerate() {
+            self.exec(f, s, onsa_core::walk::overwritten(&b.stmts, k))?;
         }
         match &b.value {
             Some(e) => self.eval(f, e),
@@ -28,7 +28,8 @@ impl<'m> Interp<'m> {
     }
 
     /// A statement. Each kind with locals of its own is a function (R-05).
-    fn exec(&self, f: &mut Frame, s: &Stmt) -> R<()> {
+    /// `paired`: whether it is the `Drop` of an overwrite (`walk::overwritten`).
+    fn exec(&self, f: &mut Frame, s: &Stmt, paired: bool) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => self.exec_let(f, *l, e),
             StmtKind::Assign(p, e) => self.exec_assign(f, p, e, s.span),
@@ -44,7 +45,7 @@ impl<'m> Interp<'m> {
             StmtKind::Return(e) => self.exec_return(f, e.as_ref()),
             StmtKind::Exits(arms) => self.exec_exits(f, arms),
             StmtKind::Leave => Err(Signal::Leave),
-            StmtKind::Drop { place, when, via } => self.exec_drop(f, place, (*when, *via), s.span),
+            StmtKind::Drop { place, when, via } => self.exec_drop(f, place, (*when, *via), (s.span, paired)),
         }
     }
 
@@ -54,9 +55,13 @@ impl<'m> Interp<'m> {
     /// storage is then `Freed`, which a read of it and a second drop find
     /// (internal errors). No other leaf reaches Core in phase 1. A whole local
     /// dropped is then gone, as moved: a `Sure` drop of it again, an internal
-    /// error; of a path, its root is partly so.
+    /// error; but an `inout` parameter, the caller's place, which the
+    /// assignment that overwrites it writes. Of a path, its root is partly
+    /// so, but of the pair of an overwrite (`paired`), which leaves its state
+    /// (`design/04-core.md`, W8-04 U5).
     #[inline(never)]
-    fn exec_drop(&self, f: &mut Frame, p: &Place, (when, via): (DropWhen, Option<FnId>), span: Span) -> R<()> {
+    fn exec_drop(&self, f: &mut Frame, p: &Place, (when, via): (DropWhen, Option<FnId>), at: (Span, bool)) -> R<()> {
+        let (span, paired) = at;
         if when == DropWhen::IfLive && !f.whole(p.root()) {
             return Ok(());
         }
@@ -72,7 +77,9 @@ impl<'m> Interp<'m> {
             (None, v) => mismatch(span, "a `Buf` to drop", &v),
         }
         match p {
+            Place::Local(l) if matches!(f.locals[l.0 as usize], Some(Loc::Alias(_))) => {}
             Place::Local(l) => f.locals[l.0 as usize] = None,
+            _ if paired => {}
             _ => f.part(p.root(), true),
         }
         Ok(())
