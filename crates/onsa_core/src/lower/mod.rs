@@ -35,6 +35,7 @@ mod body;
 mod build;
 mod derived;
 mod drop;
+mod drops;
 mod eq;
 mod fixed_str;
 pub mod flow;
@@ -237,24 +238,12 @@ pub struct LowerOptions {
     /// as lowered. No command sets it.
     #[doc(hidden)]
     pub skip_normalize: bool,
-    /// Make the `__drop` of the type of each `move` parameter: the test of
-    /// the generated drops, until the lowering places a `Drop` (W8-04 U3 to
-    /// U5, which removes it). No command sets it.
-    #[doc(hidden)]
-    pub drop_params: bool,
 }
 
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        let (skip_normalize, drop_params) = (false, false);
-        LowerOptions {
-            bulk_threshold: None,
-            ptr_size: crate::layout::PTR_SIZE,
-            instance_limit,
-            skip_normalize,
-            drop_params,
-        }
+        LowerOptions { bulk_threshold: None, ptr_size: crate::layout::PTR_SIZE, instance_limit, skip_normalize: false }
     }
 }
 
@@ -303,9 +292,6 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
         let span = a.def(def).span;
         lw.lowering = Some(fid);
         lw.lower_item(span, |lw| lw.lower_fn(def, &args, fid))?;
-    }
-    if opts.drop_params {
-        drop::of_params(&mut lw).map_err(|f| LowerFailure::Internal { span: f.span, message: f.msg })?;
     }
     let mut diagnostics = std::mem::take(&mut lw.unsupported);
     // V-22 before the walks, which recurse: of a Core too deep, the E0200s

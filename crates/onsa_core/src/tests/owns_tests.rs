@@ -151,9 +151,10 @@ fn a_value_taken_is_a_move_and_a_head_stays_a_place() {
     assert!(item("tried").contains("      move payload(o, Some, 0)\n"), "{}", item("tried"));
     assert!(["__match", "__seq", "__tuple", "__try"].iter().all(|t| !h.contains(t)), "{h}");
     assert!(item("poly").contains("\n    move __arr\n  }, n: n }"), "{}", item("poly"));
-    // `b = move b` folded: a read of `b`, which stays live (V-11 passes).
+    // `b = move b` folded: a read of `b`, which stays live (V-11 passes),
+    // dropped at the end of the body after its value (U4-1).
     let f = item("self_move");
-    assert!(f.contains("\n  b\n  len(span(b))") && !f.contains("b = "), "{f}");
+    assert!(f.contains("\n  b\n  let __v: U32 = len(span(b))\n  drop b\n") && !f.contains("b = "), "{f}");
 }
 
 /// W8-04 U3-2: of an arm with a guard, an owned binding of a type not Copy

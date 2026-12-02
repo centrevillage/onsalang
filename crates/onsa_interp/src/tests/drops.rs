@@ -170,6 +170,59 @@ fn an_if_live_drop_in_a_loop_finds_the_local_of_the_turn_before_gone() {
     assert_eq!(runs(&m, 1, || vec![buf(3)]), "()");
 }
 
+/// `IfLive` drops a local whole only (W8-04 U4-1, V-11): after a path of
+/// it is moved or dropped, nothing (its `__drop` would free the `Buf` moved
+/// out again); defined whole again by a `let` or an assignment, it drops
+/// it. The `Buf` of `h1` is the one of the parameter `b`, which reads it.
+#[test]
+fn an_if_live_drop_of_a_local_taken_by_a_path_does_nothing() {
+    let m = module(|b, h| {
+        let path = || Place::Field(Box::new(local(0)), 0);
+        let moved = Expr::new(b, sp(), ExprKind::Move(path()));
+        let if_live = drop_(local(0), DropWhen::IfLive, Some(0));
+        let h1 = Expr::new(h, sp(), ExprKind::Move(local(1)));
+        let read = || Some(len(2, false, b, b));
+        vec![
+            // 1: `let c = move h.b; drop if_live h via __drop.H; len(c)`
+            func(
+                "moved",
+                &[h, h, b],
+                &[b],
+                vec![StmtKind::Let(LocalId(3), moved.clone()), if_live.clone()],
+                Some(len(3, false, b, b)),
+            ),
+            // 2: `drop h.b; drop if_live h via __drop.H; len(b)`: the `Buf` is freed once
+            func("dropped", &[h, h, b], &[], vec![drop_(path(), DropWhen::Sure, None), if_live.clone()], None),
+            // 3: `let c = move h.b; let h = move h1; drop if_live h via __drop.H; len(b)`
+            func(
+                "let_again",
+                &[h, h, b],
+                &[b],
+                vec![StmtKind::Let(LocalId(3), moved.clone()), StmtKind::Let(LocalId(0), h1.clone()), if_live.clone()],
+                read(),
+            ),
+            // 4: `let c = move h.b; h = move h1; drop if_live h via __drop.H; len(b)`
+            func(
+                "assigned_again",
+                &[h, h, b],
+                &[b],
+                vec![StmtKind::Let(LocalId(3), moved), StmtKind::Assign(local(0), h1), if_live],
+                read(),
+            ),
+        ]
+    });
+    // `h` holds a `Buf` of its own, `h1` the `Buf` `b` reads.
+    let args = || {
+        let b = buf(2);
+        vec![Value::Struct(vec![buf(5), Value::U32(7)]), Value::Struct(vec![b.clone(), Value::U32(1)]), b]
+    };
+    assert_eq!(runs(&m, 1, args), "5");
+    assert_eq!(runs(&m, 2, args), "()");
+    let freed = "the array of a `Buf` expected, found the storage of a `Buf` dropped";
+    assert_eq!(stops(&m, 3, args), freed);
+    assert_eq!(stops(&m, 4, args), freed);
+}
+
 /// A drop of parts calls its `__drop`, which frees the `Buf` of the value
 /// (shared here with the parameter `b`). A `Dup` copies the value of its
 /// place.

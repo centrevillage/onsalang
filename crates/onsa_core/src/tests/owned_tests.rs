@@ -19,7 +19,7 @@ pub fn kinds(move h: H, st: cnt.State, w: Two) -> U32 uses {Alloc} {\n  0\n}\n";
 fn module() -> &'static Module {
     use std::sync::OnceLock;
     static M: OnceLock<Module> = OnceLock::new();
-    M.get_or_init(|| super::core_opts(SRC, crate::LowerOptions { drop_params: true, ..Default::default() }))
+    M.get_or_init(|| super::core(SRC))
 }
 
 fn fn_id(m: &Module, name: &str) -> FnId {

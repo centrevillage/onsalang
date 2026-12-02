@@ -1,7 +1,7 @@
 //! W8-04 U2: the nodes `Move`, `Dup` and `Drop`, the kind of drop of each
 //! type (`TyFacts::drop`), the generated `__drop.<T>` (made of the type of
-//! each `move` parameter, `LowerOptions::drop_params`, until the lowering
-//! places a `Drop`), and V-12 broken alone in a Core made by hand.
+//! each `move` parameter, which the end of the body drops, U4-1), and V-12
+//! broken alone in a Core made by hand; V-06 of a `Drop` (U4-1).
 
 use crate::ir::*;
 use crate::layout::DropKind;
@@ -17,7 +17,7 @@ move w: W[Buf[F32]], move b: Buf[F32], move k: U32, move wu: W[U32], s: Span[F32
 fn module() -> &'static Module {
     use std::sync::OnceLock;
     static M: OnceLock<Module> = OnceLock::new();
-    M.get_or_init(|| super::core_opts(SRC, crate::LowerOptions { drop_params: true, ..Default::default() }))
+    M.get_or_init(|| super::core(SRC))
 }
 
 /// The Core of the function `name`, its lines trimmed and joined by `; `.
@@ -64,13 +64,14 @@ fn a_drop_of_parts_drops_each_part_to_drop_by_its_kind() {
     );
     assert!(body("__drop.std_core_Option__t_H").contains("Some => {; drop payload(x, Some, 0) via __drop.t_H"));
     assert_eq!(body("__drop.t_W__Buf_F32"), "drop x.0");
-    // One function of each type, taken by `move`, of `()`, made by the lowering.
+    // One function of each type, taken by `move`, of `()`, made by the
+    // lowering, no rt function (it frees, V-06).
     let m = module();
     let drops: Vec<&FnDef> = m.fns.iter().filter(|f| f.name.starts_with("__drop.")).collect();
     assert_eq!(drops.len(), 7, "{:?}", drops.iter().map(|f| &f.name).collect::<Vec<_>>());
     for f in drops {
         let one = matches!(&f.params[..], [p] if p.mode == Mode::Move && m.facts(p.ty).drop == DropKind::Parts);
-        assert!(one && f.ret == Types::UNIT && f.decl.is_none(), "{}", f.name);
+        assert!(one && f.ret == Types::UNIT && f.decl.is_none() && !f.rt, "{}", f.name);
     }
 }
 
@@ -140,6 +141,19 @@ fn a_drop_or_a_move_not_of_the_kind_of_its_type_is_rejected() {
     // A `move` is of the type of its place (V-01).
     let err = verify(&with_g(m, &params, vec![let_(4, buf, moved(0))])).expect_err("type");
     assert!(err.rule == Rule::V01 && err.message.contains("move: type mismatch"), "{err}");
+}
+
+/// V-06: an rt function has no `Drop` (it frees, §12.2); the same
+/// function not rt passes.
+#[test]
+fn an_rt_function_drops_nothing() {
+    let m = module().clone();
+    let buf = m.fn_(fn_id(&m, "t.take")).params[6].ty;
+    let mut m = with_g(m, &[buf], vec![drop_(0, None)]);
+    assert_eq!(verify(&m), Ok(()));
+    m.fns.last_mut().expect("g").rt = true;
+    let err = verify(&m).expect_err("an rt drop");
+    assert!(err.rule == Rule::V06 && err.message == "rt function drops a value", "{err}");
 }
 
 /// The dump of the nodes (`move p`, `drop p via f`, `drop if_live p`), what

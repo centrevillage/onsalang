@@ -443,9 +443,12 @@ impl Lowerer<'_> {
     /// Write the fields of the state `id` of a flow, which `type_id` made
     /// opaque (its def has none, §11.6): the one write of a type after it is
     /// made, before its facts are read. The facts of the fields are filled
-    /// for the layout of the state.
+    /// for the layout of the state. An attempt again of a flow (S-67) writes
+    /// the same fields, which a body lowered between may have read the facts
+    /// of (the drop of a local of the state, W8-04).
     fn set_state_fields(&mut self, id: TypeId, fields: Vec<(String, CTy)>, span: Span) -> R<()> {
-        if self.m.has_facts(&TyKind::Struct(id)) {
+        let same = matches!(&self.m.types[id.0 as usize].kind, TypeDefKind::Struct { fields: f } if *f == fields);
+        if self.m.has_facts(&TyKind::Struct(id)) && !same {
             return Err(internal(span, format!("the fields of `{}` after its facts", self.m.ty(id).name)));
         }
         fields.iter().for_each(|&(_, t)| self.m.fill_facts(t));

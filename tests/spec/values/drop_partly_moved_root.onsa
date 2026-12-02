@@ -1,0 +1,113 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§5.2", "§5.4", "§9.1", "§7"]
+
+// W8-04 U4-1 (§12.2): an owned binding is dropped at the end of its scope "unless it moves it on" (§5.4), on the
+// paths where it still holds its value. Each function below moves a part of an owned binding on one path only
+// (a `let` that takes a tuple apart, `?`, an owned `for`, an owned `match`, `?` in the guard of an owned arm), and
+// is run on both paths: the value is the same whichever path the drop is decided on, and the program runs to its
+// end (a value dropped twice, or read after its drop, would stop it). The `?` in a guard leaves the function with
+// the arm's binding not bound yet (§7: bound once the guard passes); it is dropped there all the same.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn ok(n: U32) -> Option[U32] {
+  if n == 0 { None } else { Some(n) }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn apart(move p: (Buf[F32], Buf[F32]), c: Bool) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  if c {
+    let (a, b) = move p
+    r = a.len() + b.len()
+  }
+  r
+}
+
+fn tried(move o: Option[Buf[F32]], c: Bool) -> Option[U32] uses {Alloc} {
+  var r: U32 = 0
+  if c {
+    let b = o?
+    r = b.len()
+  }
+  Some(r)
+}
+
+fn for_cond(move xs: [Buf[F32]; 2], c: Bool) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  if c {
+    for x in move xs {
+      s = s + x.len()
+    }
+  }
+  s
+}
+
+fn match_cond(move o: Option[Buf[F32]], c: Bool) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  if c {
+    match move o {
+      Some(b) => { s = b.len() },
+      None => { s = 7 },
+    }
+  }
+  s
+}
+
+fn exit_in_guard(move o: Option[Buf[F32]], k: U32) -> Option[U32] uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() + ok(k)? > 2 => { r = take(move b) },
+    _ => { r = 1 },
+  }
+  Some(r)
+}
+
+fn read_in_guard(move o: Option[Buf[F32]], k: U32) -> Option[U32] uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() + ok(k)? > 2 => { r = b.len() },
+    _ => { r = 1 },
+  }
+  Some(r)
+}
+
+test "a tuple taken apart on one path" {
+  assert apart((mk(1), mk(2)), true) == 3
+  assert apart((mk(1), mk(2)), false) == 0
+}
+
+test "a `?` on one path" {
+  assert tried(Some(mk(4)), true) == Some(4)
+  assert tried(Some(mk(4)), false) == Some(0)
+  assert tried(None, true) == None
+  assert tried(None, false) == Some(0)
+}
+
+test "an owned `for` on one path" {
+  assert for_cond([mk(1), mk(2)], true) == 3
+  assert for_cond([mk(1), mk(2)], false) == 0
+}
+
+test "an owned `match` on one path" {
+  assert match_cond(Some(mk(4)), true) == 4
+  assert match_cond(None, true) == 7
+  assert match_cond(Some(mk(4)), false) == 0
+}
+
+test "a `?` in the guard of an owned arm" {
+  assert exit_in_guard(Some(mk(3)), 0) == None
+  assert exit_in_guard(Some(mk(3)), 1) == Some(3)
+  assert exit_in_guard(Some(mk(1)), 1) == Some(1)
+  assert exit_in_guard(None, 1) == Some(1)
+  assert read_in_guard(Some(mk(3)), 0) == None
+  assert read_in_guard(Some(mk(3)), 1) == Some(3)
+  assert read_in_guard(Some(mk(1)), 1) == Some(1)
+}

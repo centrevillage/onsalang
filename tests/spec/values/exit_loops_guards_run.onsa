@@ -1,0 +1,346 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.2", "§9.1", "§5.2", "§5.4", "§7"]
+
+// W8-04 U4-1/t (§3.5, §12.2, §9.1, §5.2, §5.4, §7): the values of the loops and the guards that leave a scope with values that are made,
+// waiting or owned. A `let` of the body of a loop and a temporary made in the tail of an arm of a borrowed argument are alive when the body
+// is left by `break`, `continue` or `?` and when it is not; each shape is run on both ways, in the interpreter, whose drop of a value that is
+// wrong would be an internal error. §12.2: "早い出口（`?`、`return`、`break`、`continue`）で抜けるときは、抜けるときに破棄される". §5.4: the binding of an
+// arm of `match move x` is owned ("`match move x` ... の腕の束縛: 所有"); the part that the pattern does not bind is dropped at the end of the arm,
+// and the arm of a guard that fails is not entered, so what is not taken by an arm is taken by the next. §3.5: the guard is evaluated in the order
+// of the text, so a `?` in a guard exits before the body of the arm runs. Every value is worked out by hand.
+// The calls with an exit and a made value are in values/exit_pending_temps_run.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn len2(a: Buf[F32], x: U32) -> U32 {
+  a.len() * 100 + x
+}
+
+fn eat_ref(h: H) -> U32 {
+  h.n * 10 + h.b.len()
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn take_opt(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => b.len(),
+    None => 7,
+  }
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+fn ok_if(k: U32) -> Option[U32] {
+  if k == 9 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn not_at(i: U32, bad: U32) -> Option[U32] {
+  if i == bad {
+    None
+  } else {
+    Some(i)
+  }
+}
+
+// ------------------------------------------------------------------------------------------ in a loop
+
+fn let_then_break(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let b = mk(i + 1)
+    if i == stop {
+      break
+    }
+    total = total + b.len()
+  }
+  total
+}
+
+fn let_then_continue(n: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let b = mk(i + 1)
+    if i % 2 == 1 {
+      continue
+    }
+    total = total + b.len()
+  }
+  total
+}
+
+fn while_let_then_break(limit: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  var total: U32 = 0
+  while true {
+    let b = mk(i + 1)
+    if i == limit {
+      break
+    }
+    total = total + b.len()
+    i = i + 1
+  }
+  total
+}
+
+fn arm_tail_in_a_loop(h2: H, n: U32, skip: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let r = eat_ref(if i % 2 == 0 { mkh(i) } else { h2 })
+    if r == skip {
+      continue
+    }
+    total = total + r
+  }
+  total
+}
+
+fn pending_then_continue(n: U32, k: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    total = total + len2(mk(i + 1), {
+      if i == k {
+        continue
+      }
+      i
+    })
+  }
+  total
+}
+
+fn pending_then_break(n: U32, k: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    total = total + len2(mk(i + 1), {
+      if i == k {
+        break
+      }
+      i
+    })
+  }
+  total
+}
+
+fn let_then_return(n: U32, stop: U32) -> U32 uses {Alloc} {
+  for i in 0 ..< n {
+    let b = mk(i + 1)
+    if i == stop {
+      return b.len() * 100
+    }
+  }
+  0
+}
+
+fn pending_then_return(k: U32) -> U32 uses {Alloc} {
+  len2(mk(2), {
+    if k == 0 {
+      return 99
+    }
+    k
+  })
+}
+
+fn exit_from_a_loop(n: U32, bad: U32) -> Option[U32] uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let b = mk(i + 1)
+    total = total + len2(mk(i), not_at(i, bad)?) + b.len()
+  }
+  Some(total)
+}
+
+test "a binding of the body of a loop is dropped by a break and by the end of the body" {
+  assert let_then_break(5, 3) == 6
+  assert let_then_break(5, 9) == 15
+  assert let_then_break(5, 0) == 0
+}
+
+test "a binding of the body of a loop is dropped by a continue and by the end of the body" {
+  assert let_then_continue(5) == 9
+  assert let_then_continue(0) == 0
+}
+
+test "a binding of the body of a while is dropped by a break" {
+  assert while_let_then_break(3) == 6
+  assert while_let_then_break(0) == 0
+}
+
+test "the tail of an arm that is made or a place, as a borrowed argument in a loop" {
+  assert arm_tail_in_a_loop(mkh(3), 4, 999) == 88
+  assert arm_tail_in_a_loop(mkh(3), 4, 33) == 22
+  assert arm_tail_in_a_loop(mkh(3), 0, 999) == 0
+}
+
+test "a made argument waits while a later argument continues the loop" {
+  assert pending_then_continue(4, 2) == 704
+  assert pending_then_continue(4, 9) == 1006
+}
+
+test "a made argument waits while a later argument breaks the loop" {
+  assert pending_then_break(4, 2) == 301
+  assert pending_then_break(4, 9) == 1006
+}
+
+test "a binding of the body of a loop is dropped by a return" {
+  assert let_then_return(5, 3) == 400
+  assert let_then_return(5, 9) == 0
+}
+
+test "a made argument waits while a later argument returns" {
+  assert pending_then_return(0) == 99
+  assert pending_then_return(4) == 204
+}
+
+test "a loop that exits by a question mark in the middle of an operand" {
+  assert show(exit_from_a_loop(3, 9)) == 309
+  assert show(exit_from_a_loop(3, 2)) == 9999
+  assert show(exit_from_a_loop(3, 0)) == 9999
+}
+
+// ----------------------------------------------------------------------------- guards of an owned match
+
+fn next_arm_takes_the_whole(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() > k => {
+      r = b.len() * 100
+    },
+    whole => {
+      r = take_opt(move whole)
+    },
+  }
+  r
+}
+
+fn next_arm_rebinds(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() > k => {
+      r = take(move b) * 100
+    },
+    Some(b) => {
+      r = take(move b)
+    },
+    None => {
+      r = 7
+    },
+  }
+  r
+}
+
+fn guard_exits(move o: Option[Buf[F32]], k: U32) -> Option[U32] uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() + ok_if(k)? > 2 => {
+      r = b.len() * 10 + k
+    },
+    Some(b) => {
+      r = b.len()
+    },
+    None => {
+      r = 0
+    },
+  }
+  Some(r)
+}
+
+fn guard_does_not_read_the_binding(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if k > 2 => {
+      r = take(move b)
+    },
+    Some(b) => {
+      r = b.len() + 100
+    },
+    None => {
+      r = 0
+    },
+  }
+  r
+}
+
+fn guard_reads_one_of_two(a: U32, b: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match (mk_opt(a), mk_opt(b)) {
+    (Some(x), Some(y)) if x.len() > 2 => {
+      r = take(move x) * 10 + take(move y)
+    },
+    (Some(x), Some(y)) => {
+      r = x.len() + y.len() + 100
+    },
+    _ => {
+      r = 0
+    },
+  }
+  r
+}
+
+test "a guard that is true takes the arm and the binding it read" {
+  assert next_arm_takes_the_whole(mk_opt(5), 3) == 500
+}
+
+test "a guard that is false leaves the whole value to the next arm" {
+  assert next_arm_takes_the_whole(mk_opt(5), 9) == 5
+  assert next_arm_takes_the_whole(mk_opt(0), 9) == 7
+}
+
+test "a guard that is false leaves the binding to the next arm that moves it" {
+  assert next_arm_rebinds(mk_opt(5), 3) == 500
+  assert next_arm_rebinds(mk_opt(5), 9) == 5
+  assert next_arm_rebinds(mk_opt(0), 9) == 7
+}
+
+test "a question mark in a guard that does not exit" {
+  assert show(guard_exits(mk_opt(2), 1)) == 21
+  assert show(guard_exits(mk_opt(2), 0)) == 2
+  assert show(guard_exits(mk_opt(0), 1)) == 0
+}
+
+test "a question mark in a guard that exits with the binding alive" {
+  assert show(guard_exits(mk_opt(2), 9)) == 9999
+}
+
+test "a guard that does not read the binding of its arm" {
+  assert guard_does_not_read_the_binding(mk_opt(5), 3) == 5
+  assert guard_does_not_read_the_binding(mk_opt(5), 1) == 105
+  assert guard_does_not_read_the_binding(mk_opt(0), 3) == 0
+}
+
+test "a guard that reads one binding of a tuple pattern and the arm moves both" {
+  assert guard_reads_one_of_two(3, 4) == 34
+  assert guard_reads_one_of_two(2, 4) == 106
+  assert guard_reads_one_of_two(0, 4) == 0
+}

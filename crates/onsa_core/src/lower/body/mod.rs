@@ -62,6 +62,16 @@ pub(crate) struct FnCx<'b> {
     /// Copy, bound once it passes: each read of one is of an alias of its
     /// place (`pat::lower_arm`, §7).
     pub guarded: std::collections::HashMap<u32, Expr>,
+    /// The drop points of the body Core places (W8-04 U4).
+    pub drops: super::drops::Drops,
+    /// The bindings of sema bound, those of the scopes open last (the
+    /// parameters, `let`, `var`, the bindings of an arm and of a `for`):
+    /// [`super::drops::close`] takes those of the scope it closes.
+    pub bound: Vec<LocalId>,
+    /// In the guard of an arm of a `match`, the place of each owned binding
+    /// of a type not Copy, bound once it passes: an exit in the guard drops
+    /// it there ([`super::drops::exit`]).
+    pub guard_paths: std::collections::HashMap<u32, Place>,
 }
 
 /// A binding of a unit: its type, where it is converted (the limits of
@@ -165,6 +175,9 @@ impl<'b> FnCx<'b> {
             constant: false,
             placeholder: false,
             guarded: std::collections::HashMap::new(),
+            drops: super::drops::Drops::new(info),
+            bound: Vec::new(),
+            guard_paths: std::collections::HashMap::new(),
         })
     }
 
@@ -270,6 +283,7 @@ pub(crate) fn bind_params(lw: &mut Lowerer, cx: &mut FnCx, d: DefId, f: &SFnDef)
             ast::ParamName::SelfParam(_) => {
                 let l = LocalId(next_local as u32);
                 next_local += 1;
+                cx.bound.push(l);
                 let Some(local) = cx.locals.get(l.0 as usize) else { return Err(internal(span, "missing self local")) };
                 let mode = core_mode(f.self_mode.unwrap_or(ast::Mode::Borrow));
                 params.push(Param { local: l, mode, ty: local.ty });
@@ -281,6 +295,7 @@ pub(crate) fn bind_params(lw: &mut Lowerer, cx: &mut FnCx, d: DefId, f: &SFnDef)
                     None => {
                         let l = LocalId(next_local as u32);
                         next_local += 1;
+                        cx.bound.push(l);
                         l
                     }
                 };
@@ -303,7 +318,9 @@ pub(crate) fn lower_fn_body(lw: &mut Lowerer, cx: &mut FnCx, body: ExprId) -> R<
         return Err(internal(cx.expr(body).span, "function body is not a block"));
     };
     let want = cx.ret;
-    lower_block(lw, cx, b, want)
+    let block = lower_block(lw, cx, b, want)?;
+    // The parameters (`bind_params`), after the block's own.
+    super::drops::close(lw, cx, 0, block)
 }
 
 /// Lower a block of the type `want`; a type other than `()` keeps the tail
@@ -311,7 +328,7 @@ pub(crate) fn lower_fn_body(lw: &mut Lowerer, cx: &mut FnCx, body: ExprId) -> R<
 /// diverging statement that Core does not see as one ([`Block::diverges`]: a
 /// `while` of §7) has a value no path reaches, so that Core has one form.
 fn lower_block(lw: &mut Lowerer, cx: &mut FnCx, b: &ast::Block, want: CTy) -> R<Block> {
-    let want_value = want != Types::UNIT;
+    let (want_value, mark) = (want != Types::UNIT, cx.bound.len());
     let mut stmts = Vec::new();
     for &s in &b.stmts {
         lower_stmt(lw, cx, s, &mut stmts)?;
@@ -331,9 +348,9 @@ fn lower_block(lw: &mut Lowerer, cx: &mut FnCx, b: &ast::Block, want: CTy) -> R<
             let msg = lw.msg("unreachable");
             let panic = ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() };
             let value = Some(Box::new(Expr::new(want, cx.ast.stmt(s).span, panic)));
-            Ok(Block { value, ..block })
+            super::drops::close(lw, cx, mark, Block { value, ..block })
         }
-        _ => Ok(block),
+        _ => super::drops::close(lw, cx, mark, block),
     }
 }
 
@@ -385,6 +402,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
         AS::Var { name, init, .. } => {
             let v = lower_expr(lw, cx, *init)?;
             let l = cx.local_by_span(name.span)?;
+            cx.bound.push(l);
             out.push(stmt(span, StmtKind::Let(l, v)));
             Ok(())
         }
@@ -405,12 +423,9 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             out.push(stmt(span, StmtKind::While(c, b)));
             Ok(())
         }
-        AS::Break => {
-            out.push(stmt(span, StmtKind::Break(0)));
-            Ok(())
-        }
-        AS::Continue => {
-            out.push(stmt(span, StmtKind::Continue(0)));
+        AS::Break | AS::Continue => {
+            super::drops::exit(lw, cx, span, None, out)?;
+            out.push(stmt(span, if matches!(st.kind, AS::Break) { StmtKind::Break(0) } else { StmtKind::Continue(0) }));
             Ok(())
         }
         AS::Return(v) => {
@@ -424,15 +439,17 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             if cx.inline_depth > 0 {
                 return Err(unsupported(span, Feature::ReturnInFromFn, &[]));
             }
-            match e {
-                // `return e` with `e: ()` evaluates `e`, then leaves (R-07):
-                // the value is nothing, the effects are not.
+            // `return e` with `e: ()` evaluates `e`, then leaves (R-07):
+            // the value is nothing, the effects are not.
+            let e = match e {
                 Some(e) if e.ty == Types::UNIT => {
                     push_expr_stmt(e, out);
-                    out.push(stmt(span, StmtKind::Return(None)));
+                    None
                 }
-                e => out.push(stmt(span, StmtKind::Return(e))),
-            }
+                e => e,
+            };
+            let e = super::drops::exit(lw, cx, span, e, out)?;
+            out.push(stmt(span, StmtKind::Return(e)));
             Ok(())
         }
         AS::Assert(e) => {
@@ -567,14 +584,20 @@ fn lower_for(
         let r = *r;
         let lo = lower_expr(lw, cx, r.lo)?;
         let hi = lower_expr(lw, cx, r.hi)?;
+        let mark = cx.bound.len();
         let var = match &cx.ast.pat(pat).kind {
-            PatKind::Bind(_) => cx.pat_local(pat)?,
+            PatKind::Bind(_) => {
+                let l = cx.pat_local(pat)?;
+                cx.bound.push(l);
+                l
+            }
             PatKind::Wild => cx.temp("_", lo.ty),
             _ => return Err(internal(span, "range loop pattern")),
         };
         let b = lower_block_expr(lw, cx, body)?;
+        let body = super::drops::close(lw, cx, mark, drop_value(b))?;
         let inclusive = r.end == RangeEnd::Included;
-        out.push(stmt(span, StmtKind::ForRange { local: var, lo, hi, body: drop_value(b), inclusive }));
+        out.push(stmt(span, StmtKind::ForRange { local: var, lo, hi, body, inclusive }));
         return Ok(());
     }
     // Sequence: index loop over a place named once (or a temporary holding
@@ -606,12 +629,13 @@ fn lower_for(
         _ => return Err(internal(span, "iteration over a type of no array")),
     };
     let i = cx.temp("__i", Types::U32);
-    let mut stmts = Vec::new();
+    let (mut stmts, mark) = (Vec::new(), cx.bound.len());
     let elem = index(seq, local_expr(cx, i, span), &lw.m.tys)?;
     bind_irrefutable(lw, cx, pat, (elem, how), &mut stmts)?;
     let b = lower_block_expr(lw, cx, body)?;
-    let b = drop_value(b);
-    stmts.extend(b.stmts);
-    out.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, Block { stmts, value: None })));
+    stmts.extend(drop_value(b).stmts);
+    // The bindings of the pattern, at the end of each iteration.
+    let body = super::drops::close(lw, cx, mark, Block { stmts, value: None })?;
+    out.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, body)));
     Ok(())
 }

@@ -1,0 +1,246 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§12.2", "§9.1", "§7"]
+
+// W8-04 U4-1/t (§5.2, §5.4, §12.2, §9.1, §7): a value that one path of a branch moves and the other path does not, and the scope of its
+// variable ends after the branch. §5.2: "移動は制御の流れに沿って数える" (a variable that is moved on one path is not used after the
+// branch, E0704, but the end of its scope is on both paths), and "所有する値の Affine のフィールドを消費する位置に置くと ... `s` 全体を消費する。
+// 取り出したフィールド以外はその場で破棄される". §5.4: `let (a, b) = move p`, `for x in move xs` and `match move o` are owned bindings; the
+// part a pattern does not bind and the elements a `for` has not reached are dropped when the arm or the loop is left, by `break` too. §9.1:
+// the operand of `?` is consumed on the path of `Ok`/`Some` and the path of `None` alike. Every shape is run with the condition true and false
+// (the interpreter runs the drop of what the path left, and a wrong drop is an internal error), with the root a parameter (`move p`) or a
+// `let` of a block (the body of a loop, so the scope ends on each turn), as the ticket says. Every value is worked out by hand: `mk(n)` is a
+// buffer of length n. Every binding is read (an unread one is an E0309). The field that takes the whole root is in
+// values/moved_path_field_until_w8_04.onsa (this version stops it with an E0200).
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// --------------------------------------------------------------------------------- a `let` taken apart
+
+fn tuple_param(c: Bool, move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    let (a, b) = move p
+    n = a.len() * 10 + b.len()
+  }
+  n + 1
+}
+
+fn tuple_param_else_reads(c: Bool, move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    let (a, b) = move p
+    n = a.len() * 10 + b.len()
+  } else {
+    n = p.0.len()
+  }
+  n + 1
+}
+
+fn tuple_let_in_a_loop(c: Bool, x: U32, y: U32) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in 0 ..< 2 {
+    let p = (mk(x), mk(y))
+    if c {
+      let (a, b) = move p
+      n = n + a.len() * 10 + b.len()
+    }
+    n = n + 1
+  }
+  n
+}
+
+fn tuple_nested_branches(c: Bool, d: Bool, move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    if d {
+      let (a, b) = move p
+      n = a.len() * 10 + b.len()
+    }
+  }
+  n + 1
+}
+
+fn tuple_wild_part(c: Bool, move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    let (a, _) = move p
+    n = a.len()
+  }
+  n + 1
+}
+
+test "a tuple moved apart on one path, a parameter" {
+  assert tuple_param(true, (mk(2), mk(3))) == 24
+  assert tuple_param(false, (mk(2), mk(3))) == 1
+}
+
+test "a tuple moved apart on one path and read on the other, a parameter" {
+  assert tuple_param_else_reads(true, (mk(2), mk(3))) == 24
+  assert tuple_param_else_reads(false, (mk(2), mk(3))) == 3
+}
+
+test "a tuple moved apart on one path, a let in the body of a loop" {
+  assert tuple_let_in_a_loop(true, 2, 3) == 48
+  assert tuple_let_in_a_loop(false, 2, 3) == 2
+}
+
+test "a tuple moved apart in nested branches" {
+  assert tuple_nested_branches(true, true, (mk(2), mk(3))) == 24
+  assert tuple_nested_branches(true, false, (mk(2), mk(3))) == 1
+  assert tuple_nested_branches(false, true, (mk(2), mk(3))) == 1
+}
+
+test "a tuple moved apart with a part that is not bound" {
+  assert tuple_wild_part(true, (mk(2), mk(3))) == 3
+  assert tuple_wild_part(false, (mk(2), mk(3))) == 1
+}
+
+// ----------------------------------------------------------------------------------- a `for` over a move
+
+fn for_param(c: Bool, move xs: [Buf[F32]; 3], lim: U32) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    for x in move xs {
+      if x.len() > lim {
+        break
+      }
+      n = n + x.len()
+    }
+  }
+  n + 1
+}
+
+fn for_let_in_a_loop(c: Bool, lim: U32) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in 0 ..< 2 {
+    let xs = [mk(1), mk(2), mk(3)]
+    if c {
+      for x in move xs {
+        if x.len() > lim {
+          break
+        }
+        n = n + x.len()
+      }
+    }
+    n = n + 1
+  }
+  n
+}
+
+test "a for over a moved array on one path, a parameter, left by a break or not" {
+  assert for_param(true, [mk(1), mk(2), mk(3)], 2) == 4
+  assert for_param(true, [mk(1), mk(2), mk(3)], 9) == 7
+  assert for_param(false, [mk(1), mk(2), mk(3)], 2) == 1
+}
+
+test "a for over a moved array on one path, a let in the body of a loop" {
+  assert for_let_in_a_loop(true, 2) == 8
+  assert for_let_in_a_loop(true, 9) == 14
+  assert for_let_in_a_loop(false, 2) == 2
+}
+
+// -------------------------------------------------------------------------------------- a match over a move
+
+fn match_param(c: Bool, move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    match move o {
+      Some(b) => {
+        n = b.len()
+      },
+      None => {
+        n = 100
+      },
+    }
+  }
+  n + 1
+}
+
+fn match_let_in_a_loop(c: Bool, k: U32) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in 0 ..< 2 {
+    let o = mk_opt(k)
+    if c {
+      match move o {
+        Some(b) => {
+          n = n + b.len()
+        },
+        None => {
+          n = n + 100
+        },
+      }
+    }
+    n = n + 1
+  }
+  n
+}
+
+test "a match over a moved value on one path, a parameter" {
+  assert match_param(true, mk_opt(4)) == 5
+  assert match_param(true, mk_opt(0)) == 101
+  assert match_param(false, mk_opt(4)) == 1
+  assert match_param(false, mk_opt(0)) == 1
+}
+
+test "a match over a moved value on one path, a let in the body of a loop" {
+  assert match_let_in_a_loop(true, 4) == 10
+  assert match_let_in_a_loop(true, 0) == 202
+  assert match_let_in_a_loop(false, 4) == 2
+}
+
+// ------------------------------------------------------------------------------------ a `?` on a place
+
+fn try_param(c: Bool, move o: Option[Buf[F32]]) -> Option[U32] uses {Alloc} {
+  var n: U32 = 0
+  if c {
+    let b = o?
+    n = b.len()
+  }
+  Some(n + 1)
+}
+
+fn try_let_in_a_loop(c: Bool, k: U32) -> Option[U32] uses {Alloc} {
+  var n: U32 = 0
+  for _ in 0 ..< 2 {
+    let o = mk_opt(k)
+    if c {
+      let b = o?
+      n = n + b.len()
+    }
+    n = n + 1
+  }
+  Some(n)
+}
+
+test "a question mark on a moved parameter on one path" {
+  assert show(try_param(true, mk_opt(4))) == 5
+  assert show(try_param(true, mk_opt(0))) == 9999
+  assert show(try_param(false, mk_opt(4))) == 1
+  assert show(try_param(false, mk_opt(0))) == 1
+}
+
+test "a question mark on a let in the body of a loop on one path" {
+  assert show(try_let_in_a_loop(true, 4)) == 10
+  assert show(try_let_in_a_loop(true, 0)) == 9999
+  assert show(try_let_in_a_loop(false, 4)) == 2
+  assert show(try_let_in_a_loop(false, 0)) == 2
+}

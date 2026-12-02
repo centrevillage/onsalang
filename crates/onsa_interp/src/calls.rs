@@ -100,7 +100,7 @@ impl<'m> Interp<'m> {
         let cell = &self.consts[id.0 as usize];
         *cell.borrow_mut() = ConstState::InProgress;
         let _back = ConstBack(cell);
-        let mut f = Frame { locals: Vec::new() };
+        let mut f = Frame::new(Vec::new());
         let init = &self.m.const_(id).init;
         match self.eval(&mut f, init) {
             Ok(v) => {
@@ -226,7 +226,7 @@ impl<'m> Interp<'m> {
         if args.len() != f.params.len() {
             internal(f.span, format!("`{}` called with {} arguments", f.name, args.len()));
         }
-        let mut frame = Frame { locals: vec![None; f.locals.len()] };
+        let mut frame = Frame::new(vec![None; f.locals.len()]);
         for (p, a) in f.params.iter().zip(args) {
             let loc = match (p.mode, a) {
                 // Of a borrowed one, read only (R-383).

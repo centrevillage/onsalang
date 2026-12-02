@@ -48,16 +48,16 @@ impl<'m> Interp<'m> {
         }
     }
 
-    /// A drop (W8-04): of a place gone (`IfLive`, its local not defined:
-    /// moved, dropped, or of an arm not run), nothing; of a `Parts` type, a
+    /// A drop (W8-04): `IfLive`, of a local not whole (not defined: moved,
+    /// dropped, or of an arm not run; or taken by a path), nothing; of a `Parts` type, a
     /// call of its `__drop` (counted, §12.5, S-1278); of a leaf, a `Buf` whose
     /// storage is then `Freed`, which a read of it and a second drop find
     /// (internal errors). No other leaf reaches Core in phase 1. A whole local
     /// dropped is then gone, as moved: a `Sure` drop of it again, an internal
-    /// error.
+    /// error; of a path, its root is partly so.
     #[inline(never)]
     fn exec_drop(&self, f: &mut Frame, p: &Place, (when, via): (DropWhen, Option<FnId>), span: Span) -> R<()> {
-        if when == DropWhen::IfLive && f.locals[p.root().0 as usize].is_none() {
+        if when == DropWhen::IfLive && !f.whole(p.root()) {
             return Ok(());
         }
         let r = self.resolve_place(f, p, span)?;
@@ -70,8 +70,9 @@ impl<'m> Interp<'m> {
             }
             (None, v) => mismatch(span, "a `Buf` to drop", &v),
         }
-        if let Place::Local(l) = p {
-            f.locals[l.0 as usize] = None;
+        match p {
+            Place::Local(l) => f.locals[l.0 as usize] = None,
+            _ => f.part(p.root(), true),
         }
         Ok(())
     }
@@ -93,6 +94,7 @@ impl<'m> Interp<'m> {
     fn exec_let(&self, f: &mut Frame, l: LocalId, e: &Expr) -> R<()> {
         let v = self.eval(f, e)?;
         f.locals[l.0 as usize] = Some(Loc::Slot(slot(v)));
+        f.part(l, false);
         Ok(())
     }
 
@@ -121,7 +123,11 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn exec_assign(&self, f: &mut Frame, p: &Place, e: &Expr, span: Span) -> R<()> {
         let v = self.eval(f, e)?;
-        // A whole local gone (moved or dropped) is defined again, as by a `let`.
+        // A whole local gone (moved or dropped) is defined again, as by a
+        // `let`; one taken by a path is whole again.
+        if let Place::Local(l) = p {
+            f.part(*l, false);
+        }
         if let Place::Local(l) = p
             && f.locals[l.0 as usize].is_none()
         {
@@ -377,12 +383,14 @@ impl<'m> Interp<'m> {
     }
 
     /// The value at `p`; of a whole local, its slot of the frame is then
-    /// empty, and a read of it an internal error (W8-04).
+    /// empty, and a read of it an internal error; of a path, its root is
+    /// partly so (W8-04).
     #[inline(never)]
     fn eval_move(&self, f: &mut Frame, p: &Place, span: Span) -> R<Value> {
         let v = self.eval_place(f, p, span)?;
-        if let Place::Local(l) = p {
-            f.locals[l.0 as usize] = None;
+        match p {
+            Place::Local(l) => f.locals[l.0 as usize] = None,
+            _ => f.part(p.root(), true),
         }
         Ok(v)
     }

@@ -25,6 +25,34 @@ pub(super) enum Loc {
 
 pub(super) struct Frame {
     pub(super) locals: Vec<Option<Loc>>,
+    /// The locals moved or dropped by a path since their `let` or their
+    /// assignment as a whole: partly, which a drop `IfLive` leaves (V-11,
+    /// W8-04). Empty till one is.
+    pub(super) parted: Vec<bool>,
+}
+
+impl Frame {
+    pub(super) fn new(locals: Vec<Option<Loc>>) -> Frame {
+        Frame { locals, parted: Vec::new() }
+    }
+
+    /// The local `l` taken by a path (a `Move`, a `Drop`) now, or defined
+    /// whole again (`part` false).
+    pub(super) fn part(&mut self, l: LocalId, part: bool) {
+        let i = l.0 as usize;
+        if part && self.parted.len() <= i {
+            self.parted.resize(self.locals.len().max(i + 1), false);
+        }
+        if let Some(p) = self.parted.get_mut(i) {
+            *p = part;
+        }
+    }
+
+    /// Whether `l` holds its value whole: defined, and taken by no path.
+    pub(super) fn whole(&self, l: LocalId) -> bool {
+        let i = l.0 as usize;
+        self.locals[i].is_some() && !self.parted.get(i).copied().unwrap_or(false)
+    }
 }
 
 /// A leaf found by walking projections.

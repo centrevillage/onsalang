@@ -67,12 +67,14 @@ impl At {
 /// it passes (§7: the value is one till an arm is chosen, E0715): their
 /// `Let`s, and of each the guard reads (`read`, the locals it reads), the
 /// alias of its place it reads it by (an alias, as of a borrow: a payload
-/// is no expression of a place).
+/// is no expression of a place); the place of each, which an exit in the
+/// guard drops (`paths`, W8-04 U4).
 #[derive(Default)]
 struct Late {
     lets: Vec<Stmt>,
     read: std::collections::HashSet<u32>,
     reads: Vec<(u32, Expr)>,
+    paths: Vec<(u32, Place)>,
 }
 
 /// The one walk of the bindings of pattern `pat` to `at` (W8-04): of a
@@ -184,6 +186,7 @@ fn bind_local(
     let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty) else {
         return Err(internal(span, "a binding of no local"));
     };
+    cx.bound.push(l);
     let (borrowed, copy) = (borrowed(cx, l), lw.m.copy(ty));
     let (kind, s) = match at.place {
         Some(p) if borrowed && !copy => (LocalKind::Alias { write: false }, StmtKind::Alias(l, p)),
@@ -195,6 +198,7 @@ fn bind_local(
                 return Ok(());
             };
             late.lets.push(s);
+            late.paths.push((l.0, p.clone()));
             if late.read.contains(&l.0) {
                 let r = cx.alias(&cx.locals[l.0 as usize].name.clone(), ty, false);
                 out.push(stmt(span, StmtKind::Alias(r, p)));
@@ -405,15 +409,19 @@ pub(crate) fn lower_match_with(
             let mut b = Vec::new();
             match &cx.ast.pat(arm.pat).kind {
                 PatKind::Wild | PatKind::Bind(_) => {
+                    let mark = cx.bound.len();
                     pat_bind(lw, cx, arm.pat, (&place, how), &mut b)?;
                     let body = body(lw, cx, i)?;
+                    let body = super::super::drops::close(lw, cx, mark, body)?;
                     b.extend(body.stmts);
                     default = Some(Block { stmts: b, value: if want { body.value } else { None } });
                 }
                 _ => {
                     let (tag, _) = ctor_of(lw, cx, arm.pat, place.ty)?;
+                    let mark = cx.bound.len();
                     pat_bind(lw, cx, arm.pat, (&place, how), &mut b)?;
                     let body = body(lw, cx, i)?;
+                    let body = super::super::drops::close(lw, cx, mark, body)?;
                     b.extend(body.stmts);
                     let blk = Block { stmts: b, value: if want { body.value } else { None } };
                     if sw_arms.iter().any(|(t, _)| *t == tag) {
@@ -469,12 +477,14 @@ fn lower_arm(
     // no lowering, `arm_test` says so (E0200).
     let test = test.filter(|_| i + 1 < arms.len() || arm.guard.is_some());
     let mut late = Late { read: arm.guard.map(|g| guard_reads(cx, g)).unwrap_or_default(), ..Late::default() };
-    let mut inner = Vec::new();
+    let (mut inner, mark) = (Vec::new(), cx.bound.len());
     if binds {
         let at = At::of(place.clone(), how);
         bind(lw, cx, arm.pat, at, true, &mut inner, arm.guard.is_some().then_some(&mut late))?;
     }
+    // Its bindings at the end of the body, in the guard's `If` (bound there).
     let body = body(lw, cx, i)?;
+    let body = super::super::drops::close(lw, cx, mark, body)?;
     let diverges = body.diverges();
     let mut body_stmts = std::mem::take(&mut late.lets);
     body_stmts.extend(body.stmts);
@@ -492,9 +502,14 @@ fn lower_arm(
             // Of the bindings of this arm alone: a guard in it adds its own.
             let keys: Vec<u32> = late.reads.iter().map(|r| r.0).collect();
             cx.guarded.extend(late.reads);
+            let ends: Vec<u32> = late.paths.iter().map(|r| r.0).collect();
+            cx.guard_paths.extend(late.paths);
             let gc = lower_expr(lw, cx, g);
             for k in &keys {
                 cx.guarded.remove(k);
+            }
+            for k in &ends {
+                cx.guard_paths.remove(k);
             }
             inner.push(stmt(span, StmtKind::If(gc?, Block { stmts: body_stmts, value: None }, Block::default())));
         }

@@ -1,6 +1,7 @@
 //! The generated drops (W8-04, W8-01 part 1, 3.7): one `__drop.<T>` of each
 //! type whose kind of drop is `Parts`, made on the list of [`cmp_fn`], so
-//! that a backend drops the leaves of their kinds and calls it.
+//! that a backend drops the leaves of their kinds and calls it; and the one
+//! form of a `Drop` ([`drop_stmt`]).
 
 use onsa_diag::Span;
 
@@ -30,12 +31,12 @@ pub(super) fn drop_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, span
         TyKind::Struct(id) => {
             let fields: Vec<CTy> = lw.struct_fields(id).iter().map(|f| f.1).collect();
             for (i, t) in fields.into_iter().enumerate() {
-                drop_part(lw, &mut out, Place::Field(x(), i as u32), t, span)?;
+                out.extend(drop_stmt(lw, Place::Field(x(), i as u32), t, DropWhen::Sure, span)?);
             }
         }
         TyKind::Tuple(ts) => {
             for (i, &t) in ts.iter().enumerate() {
-                drop_part(lw, &mut out, Place::Field(x(), i as u32), t, span)?;
+                out.extend(drop_stmt(lw, Place::Field(x(), i as u32), t, DropWhen::Sure, span)?);
             }
         }
         TyKind::Array(elem, n) => {
@@ -43,7 +44,8 @@ pub(super) fn drop_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, span
             locals.push(Local::value("i", Types::U32));
             let index = Box::new(Expr::new(Types::U32, span, ExprKind::Local(i)));
             let mut body = Vec::new();
-            drop_part(lw, &mut body, Place::Index(x(), index, span, Bounds::Checked), elem, span)?;
+            let place = Place::Index(x(), index, span, Bounds::Checked);
+            body.extend(drop_stmt(lw, place, elem, DropWhen::Sure, span)?);
             let int = |n| Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(n)));
             let body = Block { stmts: body, value: None };
             out.push(Stmt { span, kind: StmtKind::for_excluded(i, int(0), int(n.into()), body) });
@@ -53,7 +55,8 @@ pub(super) fn drop_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, span
             for (tag, (_, fields)) in lw.enum_variants(id).into_iter().enumerate() {
                 let mut arm = Vec::new();
                 for (i, t) in fields.into_iter().enumerate() {
-                    drop_part(lw, &mut arm, Place::Payload(x(), tag as u32, i as u32), t, span)?;
+                    let place = Place::Payload(x(), tag as u32, i as u32);
+                    arm.extend(drop_stmt(lw, place, t, DropWhen::Sure, span)?);
                 }
                 arms.push((tag as u32, Block { stmts: arm, value: None }));
             }
@@ -66,26 +69,15 @@ pub(super) fn drop_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, span
     Ok(Block { stmts: out, value: None })
 }
 
-/// The `Drop` of `place`, of type `t`, pushed to `out` if `t` is to be dropped.
-fn drop_part(lw: &mut Lowerer, out: &mut Vec<Stmt>, place: Place, t: CTy, span: Span) -> R<()> {
-    lw.m.fill_facts(t);
-    if lw.m.facts(t).drop != DropKind::None {
-        let via = drop_fn(lw, t, span)?;
-        out.push(Stmt { span, kind: StmtKind::Drop { place, when: DropWhen::Sure, via } });
+/// The one form of a `Drop` (W8-04): of `place`, of the type `ty`, `when`,
+/// at `span`; none of a type of no kind of drop (of an instance of a
+/// generic at a type not to drop too, decision 1, 3), of `Parts` by its
+/// `__drop` ([`drop_fn`]).
+pub(crate) fn drop_stmt(lw: &mut Lowerer, place: Place, ty: CTy, when: DropWhen, span: Span) -> R<Option<Stmt>> {
+    lw.m.fill_facts(ty);
+    if lw.m.facts(ty).drop == DropKind::None {
+        return Ok(None);
     }
-    Ok(())
-}
-
-/// [`super::LowerOptions::drop_params`]: the `__drop` of the type of each
-/// `move` parameter of the functions lowered from a declaration.
-pub(super) fn of_params(lw: &mut Lowerer) -> R<()> {
-    for i in 0..lw.m.fns.len() {
-        let f = &lw.m.fns[i];
-        let tys: Vec<CTy> = f.params.iter().filter(|p| p.mode == Mode::Move).map(|p| p.ty).collect();
-        let (span, declared) = (f.span, f.decl.is_some());
-        for t in tys.into_iter().filter(|_| declared) {
-            drop_fn(lw, t, span)?;
-        }
-    }
-    Ok(())
+    let via = drop_fn(lw, ty, span)?;
+    Ok(Some(Stmt { span, kind: StmtKind::Drop { place, when, via } }))
 }

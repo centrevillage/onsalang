@@ -68,7 +68,8 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
         params,
         ret,
         sret: false,
-        rt: true,
+        // A drop frees what it drops, so it is no rt function (V-06).
+        rt: !matches!(made, Made::Drop),
         locals,
         body: None,
         span,

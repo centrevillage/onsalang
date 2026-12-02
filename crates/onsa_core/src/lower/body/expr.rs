@@ -414,7 +414,11 @@ fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy,
     };
     let fields = (0..n).map(|i| part(lw, exit, i)).collect::<R<Vec<_>>>()?;
     let early = Expr::new(cx.ret, span, ExprKind::Variant { ty: ret_id, tag: exit, fields });
-    let bad_block = Block { stmts: vec![stmt(span, StmtKind::Return(Some(early)))], value: None };
+    // Of the arm that leaves alone, what the exit leaves dropped first.
+    let mut bad = Vec::new();
+    let early = super::super::drops::exit(lw, cx, span, Some(early), &mut bad)?;
+    bad.push(stmt(span, StmtKind::Return(early)));
+    let bad_block = Block { stmts: bad, value: None };
     let good_block = Block { stmts: Vec::new(), value: Some(Box::new(part(lw, keep, 0)?)) };
     let mut arms = vec![(keep, good_block), (exit, bad_block)];
     arms.sort_by_key(|(t, _)| *t);

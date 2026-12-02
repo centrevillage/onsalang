@@ -1,0 +1,125 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§3.5", "§9.1", "§7"]
+
+// W8-04 U4-1/t (§5.4, §3.5, §9.1, §7): the guards of values/exit_loops_guards_run.onsa with the `match` written as the value of the function and
+// of a `let`, not as a statement that assigns a `var`. The spec allows a guard in a `match` that is a value (§7), and this version stops such a
+// body in the lowering with an E0200 ("the value of a `match` that is not a plain switch on the variants of one enum", W8-06), so the cases wait
+// for that work. The values are those of the statement form of the other file: `mk_opt(n)` is `None` for 0 and a buffer of length n otherwise,
+// `take(move b)` is its length.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk_opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(mk(n))
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn take_opt(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => b.len(),
+    None => 7,
+  }
+}
+
+fn ok_if(k: U32) -> Option[U32] {
+  if k == 9 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn next_arm_takes_the_whole(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) if b.len() > k => b.len() * 100,
+    whole => take_opt(move whole),
+  }
+}
+
+fn next_arm_rebinds(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) if b.len() > k => take(move b) * 100,
+    Some(b) => take(move b),
+    None => 7,
+  }
+}
+
+fn guard_exits(move o: Option[Buf[F32]], k: U32) -> Option[U32] uses {Alloc} {
+  let r = match move o {
+    Some(b) if b.len() + ok_if(k)? > 2 => b.len() * 10 + k,
+    Some(b) => b.len(),
+    None => 0,
+  }
+  Some(r)
+}
+
+fn guard_does_not_read_the_binding(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) if k > 2 => take(move b),
+    Some(b) => b.len() + 100,
+    None => 0,
+  }
+}
+
+fn guard_reads_one_of_two(a: U32, b: U32) -> U32 uses {Alloc} {
+  match (mk_opt(a), mk_opt(b)) {
+    (Some(x), Some(y)) if x.len() > 2 => take(move x) * 10 + take(move y),
+    (Some(x), Some(y)) => x.len() + y.len() + 100,
+    _ => 0,
+  }
+}
+
+test "a guard of a match that is a value takes the arm and the binding it read" {
+  assert next_arm_takes_the_whole(mk_opt(5), 3) == 500
+}
+
+test "a guard of a match that is a value, false, leaves the whole value to the next arm" {
+  assert next_arm_takes_the_whole(mk_opt(5), 9) == 5
+  assert next_arm_takes_the_whole(mk_opt(0), 9) == 7
+}
+
+test "a guard of a match that is a value, false, leaves the binding to the next arm that moves it" {
+  assert next_arm_rebinds(mk_opt(5), 3) == 500
+  assert next_arm_rebinds(mk_opt(5), 9) == 5
+  assert next_arm_rebinds(mk_opt(0), 9) == 7
+}
+
+test "a question mark in the guard of a match that is a value does not exit" {
+  assert show(guard_exits(mk_opt(2), 1)) == 21
+  assert show(guard_exits(mk_opt(2), 0)) == 2
+  assert show(guard_exits(mk_opt(0), 1)) == 0
+}
+
+test "a question mark in the guard of a match that is a value exits with the binding alive" {
+  assert show(guard_exits(mk_opt(2), 9)) == 9999
+}
+
+test "a guard of a match that is a value does not read the binding of its arm" {
+  assert guard_does_not_read_the_binding(mk_opt(5), 3) == 5
+  assert guard_does_not_read_the_binding(mk_opt(5), 1) == 105
+  assert guard_does_not_read_the_binding(mk_opt(0), 3) == 0
+}
+
+test "a guard of a match that is a value reads one binding of a tuple pattern and the arm moves both" {
+  assert guard_reads_one_of_two(3, 4) == 34
+  assert guard_reads_one_of_two(2, 4) == 106
+  assert guard_reads_one_of_two(0, 4) == 0
+}

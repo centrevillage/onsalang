@@ -94,7 +94,13 @@ impl<'a> V<'a> {
                 true => Ok(()),
                 false => Err(self.err(Rule::V07, "a `Leave` not at the end of an arm of an `Exits`")),
             },
-            StmtKind::Drop { place, via, .. } => self.dropped(self.place_ty(place)?, *via),
+            StmtKind::Drop { place, via, .. } => {
+                // V-06: a drop frees (`Alloc`, §12.2), which an rt function does not.
+                if self.f.is_some_and(|f| f.rt) {
+                    return Err(self.err(Rule::V06, "rt function drops a value"));
+                }
+                self.dropped(self.place_ty(place)?, *via)
+            }
             StmtKind::Return(e) => {
                 let ret = self.f.map_or(Types::UNIT, |f| f.ret);
                 match e {

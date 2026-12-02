@@ -1,0 +1,368 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.2", "§9.1", "§9.2", "§5.2"]
+
+// W8-04 U4-1/t (§3.5, §12.2, §9.1, §9.2, §5.2): the order of evaluation and the values where an early exit (`?`) leaves a call or a literal
+// whose earlier operands are already made or moved. Each shape is run on the way that exits and on the way that does not, so what is checked
+// is that the program runs to the end of its test (a drop that is wrong would be an internal error of the interpreter), and the order of the
+// effects and the values that can be seen: `bump(inout c, d)` appends the digit `d` to the log `c` (`c = c * 10 + d`) and returns `d`, so a log
+// of 12 says that the effect of 1 ran before the effect of 2. §3.5: "左から右に評価する", "代入は右辺を先に評価し、その後に代入先の場所
+// (添字の式) を評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される". §12.2: a temporary that waits is dropped
+// when the call or the operation ends, or at the early exit ("抜けるときに破棄される"); it is not seen as a value, so the file asks only that
+// the effects before the exit have run, the ones after it have not, and the variables that are seen outside (`inout`) are as §3.5 says.
+// Every value is worked out by hand. The loops and the guards of the same family are in values/exit_loops_guards_run.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn opt(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn opt_at(d: U32, k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(d * 10 + k)
+  }
+}
+
+fn two(a: Buf[F32], x: U32) -> U32 {
+  a.len() * 100 + x
+}
+
+fn two_move(move a: Buf[F32], x: U32) -> U32 uses {Alloc} {
+  a.len() * 100 + x
+}
+
+fn three(a: Buf[F32], b: Buf[F32], x: U32) -> U32 {
+  a.len() * 100 + b.len() * 10 + x
+}
+
+fn pair_xa(x: U32, a: Buf[F32]) -> U32 {
+  a.len() * 10 + x
+}
+
+// ------------------------------------------------------------------------- a made value, a move, then an exit
+
+fn made_then_exit(inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(two(mk(bump(inout c, 1)), opt_at(bump(inout c, 2), k)?))
+}
+
+fn moved_then_exit(move a: Buf[F32], inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(two_move(move a, opt_at(bump(inout c, 2), k)?))
+}
+
+test "a made argument and the effects before an exit have run when a later argument exits" {
+  var c: U32 = 0
+  let r = made_then_exit(inout c, 0)
+  assert show(r) == 9999
+  assert c == 12
+}
+
+test "a made argument and a later argument that does not exit" {
+  var c: U32 = 0
+  let r = made_then_exit(inout c, 3)
+  assert show(r) == 123
+  assert c == 12
+}
+
+test "a moved argument and a later argument that exits" {
+  var c: U32 = 0
+  let r = moved_then_exit(mk(4), inout c, 0)
+  assert show(r) == 9999
+  assert c == 2
+}
+
+test "a moved argument and a later argument that does not exit" {
+  var c: U32 = 0
+  let r = moved_then_exit(mk(4), inout c, 3)
+  assert show(r) == 423
+  assert c == 2
+}
+
+// ------------------------------------------------- a literal whose earlier element is written by a later element
+
+fn tuple_move_then_write(n: U32, inout c: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var a2 = mk(n)
+  let p = (move a2, {
+    a2 = mk(7)
+    let _ = bump(inout c, a2.len())
+    o?
+  })
+  Some(p.0.len() * 1000 + a2.len() * 10 + p.1)
+}
+
+fn struct_move_then_write(n: U32, inout c: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var a2 = mk(n)
+  let h = H {
+    b: move a2,
+    n: {
+      a2 = mk(7)
+      let _ = bump(inout c, a2.len())
+      o?
+    },
+  }
+  Some(h.b.len() * 1000 + a2.len() * 10 + h.n)
+}
+
+fn tuple_copy_then_write(inout c: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var p: (U32, U32) = (1, 2)
+  let q = (p, mk(1), {
+    p.0 = 9
+    let _ = bump(inout c, p.0)
+    o?
+  })
+  let (old, kept, v) = move q
+  Some(kept.len() * 10000 + old.0 * 1000 + old.1 * 100 + p.0 * 10 + v)
+}
+
+test "a tuple takes the value before a later element writes the moved variable" {
+  var c: U32 = 0
+  let r = tuple_move_then_write(2, inout c, Some(5))
+  assert show(r) == 2075
+  assert c == 7
+}
+
+test "a tuple that exits after a later element wrote the moved variable" {
+  var c: U32 = 0
+  let r = tuple_move_then_write(2, inout c, None)
+  assert show(r) == 9999
+  assert c == 7
+}
+
+test "a struct takes the value before a later field writes the moved variable" {
+  var c: U32 = 0
+  let r = struct_move_then_write(3, inout c, Some(5))
+  assert show(r) == 3075
+  assert c == 7
+}
+
+test "a struct that exits after a later field wrote the moved variable" {
+  var c: U32 = 0
+  let r = struct_move_then_write(3, inout c, None)
+  assert show(r) == 9999
+  assert c == 7
+}
+
+test "a tuple of a Copy variable takes the value before a later element writes it" {
+  var c: U32 = 0
+  let r = tuple_copy_then_write(inout c, Some(5))
+  assert show(r) == 11295
+  assert c == 9
+}
+
+test "a tuple of a Copy variable that exits after a later element wrote it" {
+  var c: U32 = 0
+  let r = tuple_copy_then_write(inout c, None)
+  assert show(r) == 9999
+  assert c == 9
+}
+
+// -------------------------------------------------------------- an index out of range, then a later exit
+
+fn index_then_exit(xs: [Buf[F32]; 2], i: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(three(xs[i], mk(1), o?))
+}
+
+fn exit_then_index(xs: [Buf[F32]; 2], i: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(pair_xa(o?, xs[i]))
+}
+
+fn literal_index_then_exit(ns: [U32; 2], i: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let t = (ns[i], mk(1), o?)
+  Some(t.0 * 100 + t.1.len() * 10 + t.2)
+}
+
+fn literal_exit_then_index(ns: [U32; 2], i: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let t = (o?, mk(1), ns[i])
+  Some(t.0 * 100 + t.1.len() * 10 + t.2)
+}
+
+test "an index in range and a later argument that does not exit" {
+  let xs = [mk(4), mk(5)]
+  assert show(index_then_exit(xs, 1, Some(3))) == 513
+}
+
+test "an index in range and a later argument that exits" {
+  let xs = [mk(4), mk(5)]
+  assert show(index_then_exit(xs, 1, None)) == 9999
+}
+
+test "an index out of range before a later argument that exits panics" {
+  let xs = [mk(4), mk(5)]
+  let r = index_then_exit(xs, 5, None) //~ PANIC "an index out of range before a later argument that exits panics"
+  assert show(r) == 9999
+}
+
+test "an index out of range before a later argument that does not exit panics" {
+  let xs = [mk(4), mk(5)]
+  let r = index_then_exit(xs, 5, Some(3)) //~ PANIC "an index out of range before a later argument that does not exit panics"
+  assert show(r) == 9999
+}
+
+test "an argument that exits before an index out of range returns without a panic" {
+  let xs = [mk(4), mk(5)]
+  assert show(exit_then_index(xs, 5, None)) == 9999
+}
+
+test "an argument that does not exit before an index in range" {
+  let xs = [mk(4), mk(5)]
+  assert show(exit_then_index(xs, 1, Some(3))) == 53
+}
+
+test "an argument that does not exit before an index out of range panics" {
+  let xs = [mk(4), mk(5)]
+  let r = exit_then_index(xs, 5, Some(3)) //~ PANIC "an argument that does not exit before an index out of range panics"
+  assert show(r) == 9999
+}
+
+test "a literal with an index in range and a later element that does not exit" {
+  assert show(literal_index_then_exit([7, 8], 1, Some(3))) == 813
+}
+
+test "a literal with an index in range and a later element that exits" {
+  assert show(literal_index_then_exit([7, 8], 1, None)) == 9999
+}
+
+test "a literal with an index out of range before a later element that exits panics" {
+  let r = literal_index_then_exit([7, 8], 5, None) //~ PANIC "a literal with an index out of range before a later element that exits panics"
+  assert show(r) == 9999
+}
+
+test "a literal with an element that exits before an index out of range returns without a panic" {
+  assert show(literal_exit_then_index([7, 8], 5, None)) == 9999
+}
+
+test "a literal with an element that does not exit before an index in range" {
+  assert show(literal_exit_then_index([7, 8], 1, Some(3))) == 318
+}
+
+test "a literal with an element that does not exit before an index out of range panics" {
+  let r = literal_exit_then_index([7, 8], 5, Some(3)) //~ PANIC "a literal with an element that does not exit before an index out of range panics"
+  assert show(r) == 9999
+}
+
+// ------------------------------------------------------------------------------- an assignment with an exit
+
+fn idx(inout c: U32, k: U32) -> Option[U32] {
+  let _ = bump(inout c, 2)
+  if k == 0 {
+    None
+  } else {
+    Some(k - 1)
+  }
+}
+
+fn assign_then_index(inout xs: [Buf[F32]; 2], inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  xs[idx(inout c, k)?] = mk(bump(inout c, 4))
+  Some(xs[0].len() * 10 + xs[1].len())
+}
+
+fn assign_literal_with_exit(inout h: H, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  h = H { b: mk(2), n: o? }
+  Some(h.n)
+}
+
+test "an assignment evaluates its value before an index that exits" {
+  var xs = [mk(5), mk(6)]
+  var c: U32 = 0
+  let r = assign_then_index(inout xs, inout c, 0)
+  assert show(r) == 9999
+  assert c == 42
+  assert xs[0].len() == 5
+  assert xs[1].len() == 6
+}
+
+test "an assignment to the second element after its value" {
+  var xs = [mk(5), mk(6)]
+  var c: U32 = 0
+  let r = assign_then_index(inout xs, inout c, 2)
+  assert show(r) == 54
+  assert c == 42
+  assert xs[1].len() == 4
+}
+
+test "an assignment to the first element after its value" {
+  var xs = [mk(5), mk(6)]
+  var c: U32 = 0
+  let r = assign_then_index(inout xs, inout c, 1)
+  assert show(r) == 46
+  assert c == 42
+}
+
+test "an assignment whose index is out of range panics after its value" {
+  var xs = [mk(5), mk(6)]
+  var c: U32 = 0
+  let r = assign_then_index(inout xs, inout c, 3) //~ PANIC "an assignment whose index is out of range panics after its value"
+  assert show(r) == 9999
+}
+
+test "an assignment of a literal that exits leaves the target as it was" {
+  var h = mkh(3)
+  let r = assign_literal_with_exit(inout h, None)
+  assert show(r) == 9999
+  assert h.n == 3
+  assert h.b.len() == 3
+}
+
+test "an assignment of a literal that does not exit replaces the target" {
+  var h = mkh(3)
+  let r = assign_literal_with_exit(inout h, Some(8))
+  assert show(r) == 8
+  assert h.n == 8
+  assert h.b.len() == 2
+}
+
+// ------------------------------------------------------------------ the tail of an arm, then a later exit
+
+fn arm_made_then_exit(t: Bool, xs: Buf[F32], n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(two(if t { mk(n) } else { xs }, opt(k)?))
+}
+
+test "an arm that makes a value and a later argument that does not exit" {
+  let xs = mk(4)
+  assert show(arm_made_then_exit(true, xs, 7, 3)) == 703
+}
+
+test "an arm that makes a value and a later argument that exits" {
+  let xs = mk(4)
+  assert show(arm_made_then_exit(true, xs, 7, 0)) == 9999
+}
+
+test "an arm that is a place and a later argument that does not exit" {
+  let xs = mk(4)
+  assert show(arm_made_then_exit(false, xs, 7, 3)) == 403
+}
+
+test "an arm that is a place and a later argument that exits" {
+  let xs = mk(4)
+  assert show(arm_made_then_exit(false, xs, 7, 0)) == 9999
+}
