@@ -114,9 +114,12 @@ pub fn stmt(s: &Stmt) -> Own {
         | StmtKind::ForRange { .. }
         | StmtKind::Break
         | StmtKind::Continue
+        | StmtKind::Leave
         | StmtKind::Return(_) => Own::Effect,
         StmtKind::Assign(..) => Own::Writes,
-        StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) => Own::Pure,
+        StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::Exits(_) => {
+            Own::Pure
+        }
     }
 }
 

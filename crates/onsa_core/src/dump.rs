@@ -336,6 +336,15 @@ impl<'a> Dumper<'a> {
                 self.out.push(' ');
                 self.block(b);
             }
+            // `exits { … } or { … }`: the arms in order, until one leaves.
+            StmtKind::Exits(arms) => {
+                self.out.push_str("exits");
+                for (i, b) in arms.iter().enumerate() {
+                    self.out.push_str(if i == 0 { " " } else { " or " });
+                    self.block(b);
+                }
+            }
+            StmtKind::Leave => self.out.push_str("leave"),
             StmtKind::Break => self.out.push_str("break"),
             StmtKind::Continue => self.out.push_str("continue"),
             StmtKind::Return(e) => {

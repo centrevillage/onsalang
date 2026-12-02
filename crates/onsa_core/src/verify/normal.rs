@@ -199,7 +199,7 @@ impl<'a> V<'a> {
             StmtKind::If(..) => "the condition of an `if`",
             StmtKind::While(..) => "the condition of a `while`",
             StmtKind::ForRange { .. } => "the ends of a `for`",
-            StmtKind::Break | StmtKind::Continue => "a statement",
+            StmtKind::Break | StmtKind::Continue | StmtKind::Exits(_) | StmtKind::Leave => "a statement",
         };
         let assign = matches!(s.kind, StmtKind::Assign(..)).then(|| n.begin()).map(|m| (m, m.1.writes));
         Some((n.open(unit), std::mem::replace(&mut n.assign, assign)))

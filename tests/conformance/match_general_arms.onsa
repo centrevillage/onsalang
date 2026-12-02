@@ -1,0 +1,90 @@
+// onsa.toml
+// [package]
+// name = "match_general_arms"
+// edition = "2026"
+//
+// [export]
+// prefix = "mga_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§7", "§13.4"]
+// conformance = true
+
+// The general `match` (a guard, or arms that overlap) runs its first arm that
+// matches and no other: in C, each arm runs while a flag says none left.
+
+pub enum E { A(U32), B, C(U32, U32) }
+
+// A general match in an arm of a simple one, and one before a statement that
+// follows it in its arm: each has its own flag.
+rt fn nested(e: E, k: U32) -> U32 {
+  var r: U32 = 1
+  match e {
+    E.A(v) => {
+      match k {
+        0 => { r = r + v },
+        n if n > v => { r = r + 100 },
+        _ => { r = r + 7 },
+      }
+    },
+    E.B => { r = 3 },
+    E.C(a, b) => {
+      match (a, b) {
+        (0, _) => { r = 50 },
+        (_, 0) => { r = 60 },
+        _ => { r = 70 },
+      }
+      r = r + 1
+    },
+  }
+  r
+}
+
+// Three general matches in one function; arms of one, empty, and that return.
+rt fn three(k: U32) -> U32 {
+  var r: U32 = 1
+  match k {
+    _ => {},
+  }
+  match k {
+    0 => {},
+    _ => {},
+  }
+  match k {
+    0 => { return r + 100 },
+    _ => { r = r + 5 },
+  }
+  r
+}
+
+// The arms of a general match in a loop: a `continue` and a `break` are of the loop.
+rt fn looped(k: U32) -> U32 {
+  var r: U32 = 1
+  for i in 0 ..< 3 {
+    match i + k {
+      0 => { return 10 },
+      1 => { continue },
+      2 => { break },
+      _ => { r = r + 1 },
+    }
+    r = r * 3
+  }
+  r
+}
+
+@export
+pub flow fl_nested(a: U32 at sample, b: U32 at sample) -> U32 at sample {
+  nested(if b % 3 == 0 { E.A(a % 4) } else if b % 3 == 1 { E.B } else { E.C(a % 3, b % 2) }, a % 5)
+}
+
+@export
+pub flow fl_arms(a: U32 at sample, b: U32 at sample) -> U32 at sample {
+  three(a % 4) + looped(b % 5)
+}

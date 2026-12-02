@@ -91,6 +91,12 @@ impl<'a> V<'a> {
                 }
                 Ok(())
             }
+            StmtKind::Exits(_) => Ok(()),
+            // At the end of an arm of an `Exits` (`V::end`), so in no loop of it.
+            StmtKind::Leave => match self.end {
+                true => Ok(()),
+                false => Err(self.err(Rule::V07, "a `Leave` not at the end of an arm of an `Exits`")),
+            },
             StmtKind::Return(e) => {
                 let ret = self.f.map_or(Types::UNIT, |f| f.ret);
                 match e {

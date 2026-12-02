@@ -131,6 +131,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             ends: Vec::new(),
             named: Vec::new(),
             in_loop: false,
+            end: false,
             process: false,
             known: false,
             name: c.name.clone(),
@@ -163,6 +164,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             ends: vec![0; f.locals.len()],
             named: vec![false; f.locals.len()],
             in_loop: false,
+            end: false,
             process,
             known: false,
             name: f.name.clone(),
@@ -224,6 +226,10 @@ struct V<'a> {
     named: Vec<bool>,
     /// Under the body of a loop (V-07).
     in_loop: bool,
+    /// The statement walked (in [`V::block`], the block) is at the end of an
+    /// arm of an `Exits`: its last statement, or one of a block of an `If`
+    /// that is, of a block of no value (V-07).
+    end: bool,
     /// The function is the `process` generated for a flow (`FlowFns::process`).
     process: bool,
     /// V-25 (S-196): any index `Bounds::Known` may be here, in the sample loop of a `process`.

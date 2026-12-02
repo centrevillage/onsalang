@@ -296,7 +296,7 @@ impl<'a> Walk<'a> {
             // An assignment writes its place as it was ([`Walk::stmt`]).
             _ => {}
         }
-        self.dead |= matches!(s.kind, StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue);
+        self.dead |= s.kind.way().is_some();
     }
 
     /// The tree of the value of a block is done, `rest` left of it since

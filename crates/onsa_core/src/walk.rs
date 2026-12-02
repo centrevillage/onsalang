@@ -49,8 +49,8 @@ pub enum Eval {
 /// Whether a block is a scope: its locals live to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// A block a backend opens: an arm of an `IfExpr` or a `Switch`, the
-    /// block of an `If`, a `While` or a `ForRange`.
+    /// A block a backend opens: an arm of an `IfExpr`, a `Switch` or an
+    /// `Exits`, the block of an `If`, a `While` or a `ForRange`.
     Opens,
     /// A block expression: it ends neither the life nor the name of the
     /// locals it declares (a Core promise: `span_of` places
@@ -133,7 +133,8 @@ macro_rules! lists {
                     f(read(hi));
                     f($child::Block(b, Scope::Opens, Loop));
                 }
-                StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+                StmtKind::Exits(arms) => arms.$iter().for_each(|b| f($child::Block(b, Scope::Opens, Conditional))),
+                StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) | StmtKind::Leave => {}
             }
         }
 
@@ -277,6 +278,7 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
             }
             StmtKind::If(..) | StmtKind::While(..) | StmtKind::ForRange { .. } => (Stand::Tree, false),
             StmtKind::Alias(..) | StmtKind::Break | StmtKind::Continue => (Stand::Tree, false),
+            StmtKind::Exits(_) | StmtKind::Leave => (Stand::Tree, false),
         },
         Of::Expr(e) => match shape(e) {
             Shape::Form => (Stand::Own, false),
@@ -478,6 +480,7 @@ pub fn stmt_written(s: &Stmt) -> Option<&Place> {
         StmtKind::Assign(p, _) => Some(p),
         StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::While(..) => None,
         StmtKind::ForRange { .. } | StmtKind::Break | StmtKind::Continue | StmtKind::Return(_) => None,
+        StmtKind::Exits(_) | StmtKind::Leave => None,
     }
 }
 

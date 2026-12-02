@@ -76,7 +76,7 @@ fn the_larger_half_of_a_chain_is_on_the_left() {
             alts.join(" | ")
         );
         let line = line_with(&crate::dump(&core(&src)), "||").to_string();
-        line.trim_start_matches("if ((!__done) && ").trim_end_matches(") {").to_string()
+        line.trim_start_matches("if ").trim_end_matches(" {").to_string()
     };
     assert_eq!(alts(3), "(((x == 0:I32) || (x == 1:I32)) || (x == 2:I32))");
     assert_eq!(alts(5), "((((x == 0:I32) || (x == 1:I32)) || (x == 2:I32)) || ((x == 3:I32) || (x == 4:I32)))");

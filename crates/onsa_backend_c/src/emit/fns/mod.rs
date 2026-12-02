@@ -44,6 +44,11 @@ pub(crate) struct FnEmitter<'a, 'm> {
     guarded: Option<String>,
     /// The declarations the body reads ([`Self::unread_use`]).
     read: HashSet<Bound>,
+    /// The flags of the `Exits` around the statement, the innermost last:
+    /// set where an arm leaves ([`Self::exits`]).
+    exits: Vec<String>,
+    /// The flags named: the next is looked for from it ([`Self::exits`]).
+    flags: u32,
 }
 
 /// A declaration whose reads are counted: a statement, or a parameter.
@@ -68,6 +73,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             nrvo: None,
             guarded: None,
             read: HashSet::new(),
+            exits: Vec::new(),
+            flags: 0,
         }
     }
 
@@ -125,11 +132,17 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     fn fresh_local(&mut self, l: LocalId) -> String {
         let base = ident(&self.def.locals[l.0 as usize].name);
-        // A name already used, a parameter `t_5` too, is not taken again.
-        let (mut name, mut n) = (base.clone(), 0);
+        self.fresh(&base, &|n| if n == 0 { format!("{base}_{}", l.0) } else { format!("{base}_{}_{n}", l.0) }, &mut 0)
+    }
+
+    /// `base`, or else the first of `other(n)`, `other(n + 1)`, … not used,
+    /// `n` past the one taken: a name already used, a parameter `t_5` too, is
+    /// not taken again.
+    fn fresh(&mut self, base: &str, other: &dyn Fn(u32) -> String, n: &mut u32) -> String {
+        let mut name = base.to_string();
         while self.used_names.contains(&name) {
-            name = if n == 0 { format!("{base}_{}", l.0) } else { format!("{base}_{}_{n}", l.0) };
-            n += 1;
+            name = other(*n);
+            *n += 1;
         }
         self.used_names.insert(name.clone());
         name

@@ -348,6 +348,11 @@ fn yes() -> Expr {
     Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Bool(true)))
 }
 
+/// `0 == 0`, a condition of a loop that may leave it (not the literal `true`, R-554).
+fn some() -> Expr {
+    Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(n(0)), rhs: Box::new(n(0)) })
+}
+
 const LOST: &str = "used after a place it names was written not through it";
 
 /// V-21, the second part: once a place that may overlap the place of an
@@ -547,11 +552,11 @@ fn an_alias_used_in_a_loop_that_then_writes_its_place_is_rejected() {
     let q0 = || alias(Q, at_index(Place::Local(XS), 0));
     let looped = "the alias 3 used in a loop that then writes a place it names not through it";
     let write = || st(at(), StmtKind::Assign(xs(1, 1), n(2)));
-    let m = module(Mode::Inout, |m| vec![q0(), st(sp(), StmtKind::While(yes(), block(vec![read(m, Q, 0), write()])))]);
+    let m = module(Mode::Inout, |m| vec![q0(), st(sp(), StmtKind::While(some(), block(vec![read(m, Q, 0), write()])))]);
     rejected(&m, Rule::V21, looped);
     // In an inner loop, and of a `for`.
     let m = module(Mode::Inout, |m| {
-        let inner = st(sp(), StmtKind::While(yes(), block(vec![read(m, Q, 0)])));
+        let inner = st(sp(), StmtKind::While(some(), block(vec![read(m, Q, 0)])));
         vec![q0(), st(sp(), StmtKind::for_excluded(I, n(0), n(2), block(vec![inner, write()])))]
     });
     rejected(&m, Rule::V21, looped);
@@ -560,7 +565,7 @@ fn an_alias_used_in_a_loop_that_then_writes_its_place_is_rejected() {
     });
     verify(&m).expect("written after the loop");
     let m = module(Mode::Inout, |m| {
-        vec![st(sp(), StmtKind::While(yes(), block(vec![q0(), read(m, Q, 0), set(xs(0, 0), 1)])))]
+        vec![st(sp(), StmtKind::While(some(), block(vec![q0(), read(m, Q, 0), set(xs(0, 0), 1)])))]
     });
     verify(&m).expect("defined in the body");
 }
@@ -587,7 +592,7 @@ fn an_alias_used_in_a_loop_is_used_at_the_places_of_its_uses_there() {
     };
     let whole = |m: &mut Module| st(sp(), StmtKind::Expr(Expr::new(tuple(m), at(), ExprKind::Local(U))));
     let t1 = || st(at(), StmtKind::Assign(Place::Field(Box::new(Place::Local(T)), 1), n(3)));
-    let lp = |body: Vec<Stmt>| st(sp(), StmtKind::While(yes(), block(body)));
+    let lp = |body: Vec<Stmt>| st(sp(), StmtKind::While(some(), block(body)));
     let arms = |a: Vec<Stmt>, b: Vec<Stmt>| st(sp(), StmtKind::If(yes(), block(a), block(b)));
     let with = |more: &dyn Fn(&mut Module) -> Vec<Stmt>| {
         module(Mode::Inout, |m| [vec![pair(m), alias(U, Place::Local(T))], more(m)].concat())
@@ -607,19 +612,19 @@ fn an_alias_used_in_a_loop_is_used_at_the_places_of_its_uses_there() {
     verify(&m).expect("the uses of an earlier loop");
 }
 
-/// The walk does not tell code no path reaches: a read after a `Return`
-/// and after a write is rejected, as is one past an arm that writes and
-/// returns.
+/// The walk tells code no path reaches (R-554): a read after a write and a
+/// `Return` is not checked, and past an arm that writes and returns, the
+/// write is of no path that goes on.
 #[test]
-fn a_read_no_path_reaches_after_a_write_is_rejected() {
+fn a_read_no_path_reaches_is_not_checked() {
     let q0 = || alias(Q, at_index(Place::Local(XS), 0));
     let ret = || st(sp(), StmtKind::Return(None));
     let m = module(Mode::Inout, |m| vec![q0(), set(xs(0, 0), 1), ret(), read(m, Q, 0)]);
-    rejected(&m, Rule::V21, &format!("the alias 3 {LOST}"));
+    verify(&m).expect("a read past a `Return`");
     let m = module(Mode::Inout, |m| {
         vec![q0(), st(sp(), StmtKind::If(yes(), block(vec![set(xs(0, 0), 1), ret()]), block(vec![]))), read(m, Q, 0)]
     });
-    rejected(&m, Rule::V21, &format!("the alias 3 {LOST}"));
+    verify(&m).expect("a read past an arm that writes and returns");
 }
 
 /// An alias at the root of the place of another (`alias s = r[1]`): a write
@@ -650,7 +655,7 @@ fn an_alias_is_forgotten_after_its_last_use_alone() {
     let (lost, looped) =
         (format!("the alias 3 {LOST}"), "the alias 3 used in a loop that then writes a place it names not through it");
     let arms = |a: Vec<Stmt>, b: Vec<Stmt>| st(sp(), StmtKind::If(yes(), block(a), block(b)));
-    let lp = |body: Vec<Stmt>| st(sp(), StmtKind::While(yes(), block(body)));
+    let lp = |body: Vec<Stmt>| st(sp(), StmtKind::While(some(), block(body)));
     let write = || st(at(), StmtKind::Assign(xs(1, 1), n(2)));
     // `xs[1][1]`, an expression.
     let xs11 = |m: &mut Module| {

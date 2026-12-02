@@ -1,0 +1,244 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§5.4", "§5.2"]
+// fixes = 0
+
+// R-554 (§7: "腕の本体では `x` を変更できる。変更すると、Copy でない束縛（腕の束縛と、そこから `let` などで派生した束縛）とその経路のうち、
+// 場所が変更した場所と重なるものは以後使えない（E0704）", §5.2: "移動は制御の流れに沿って数える"), the other side of
+// values/borrow_alias_exit_paths_run.onsa, values/borrow_alias_general_match_run.onsa and values/borrow_alias_condition_exit_run.onsa:
+// those are the programs where the write is on a path that leaves, or on the arm that the arm of the use excludes. Here a path from the
+// write goes on to the use, and the binding `h` of the arm `St.Run(h)` of `match m.st` (it holds a `Buf`) is unusable there (E0704, at the
+// use): a `break` after the write and a use after the loop, a `continue` after the write and a use in the next iteration (also in the
+// condition that the `continue` re-evaluates), the two arms of an `if` in a loop where one writes and the other reads, a guard of an
+// inner `match` that writes and the later arm that reads, a write in the operand of `?` (the path of `Ok` goes on), the arms of a `match`
+// that write and the code after the `match` that reads, a branch that writes and does not leave next to a branch that leaves, and a
+// flag that is set before a `break` of the inner loop (the flow does not see the value of the flag, so the outer loop goes on). A
+// `while true` whose `break` follows a write is left only through that `break`, so the use after the loop reads a written place. The
+// error is at the use (one per function, P-01) and the position is not promised (S-800), so no column is written. No candidate: the
+// remedy is a different program (read before the write, or leave).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub enum St {
+  Idle,
+  Run(H),
+  Done,
+}
+
+pub struct M {
+  st: St,
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+pub fn break_then_a_use_after_the_loop(inout m: M, n: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< n {
+        if i == 2 {
+          m.st = St.Done
+          break
+        }
+        t = t + 1
+      }
+      t + len_of(h.b) //~ E0704
+    },
+    _ => 0,
+  }
+}
+
+pub fn continue_then_a_use_in_the_next_iteration(inout m: M, n: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< n {
+        if i == 1 {
+          m.st = St.Done
+          continue
+        }
+        t = t + len_of(h.b) //~ E0704
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+pub fn continue_then_the_condition_reads(inout m: M, a: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      while t < len_of(h.b) + 5 { //~ E0704
+        t = t + 1
+        if t == a {
+          m.st = St.Done
+          continue
+        }
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+pub fn an_arm_of_an_if_in_a_loop_writes_and_the_other_reads(inout m: M, n: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< n {
+        if i == 0 {
+          m.st = St.Done
+        } else {
+          t = t + len_of(h.b) //~ E0704
+        }
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+pub fn a_guard_writes_and_a_later_arm_reads(inout m: M, k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match m.st {
+    St.Run(h) => {
+      match k {
+        n if {
+          m.st = St.Done
+          n > 5
+        } => {
+          r = 1
+        },
+        _ => {
+          r = len_of(h.b) //~ E0704
+        },
+      }
+    },
+    _ => {},
+  }
+  r
+}
+
+pub fn a_write_in_the_operand_of_a_question_mark(inout m: M, r: Result[U32, U32]) -> Result[U32, U32] uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      let v = ({
+        m.st = St.Done
+        r
+      })?
+      Ok(v + len_of(h.b)) //~ E0704
+    },
+    _ => Ok(0),
+  }
+}
+
+pub fn arms_write_and_the_code_after_the_match_reads(inout m: M, k: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      match k {
+        0 => {
+          m.st = St.Done
+        },
+        _ => {},
+      }
+      len_of(h.b) //~ E0704
+    },
+    _ => 0,
+  }
+}
+
+pub fn one_arm_leaves_and_another_writes_and_goes_on(inout m: M, k: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      match k {
+        0 => {
+          m.st = St.Done
+          return 0
+        },
+        1 => {
+          m.st = St.Idle
+        },
+        _ => {},
+      }
+      len_of(h.b) //~ E0704
+    },
+    _ => 0,
+  }
+}
+
+pub fn a_branch_leaves_and_the_other_writes_and_goes_on(inout m: M, c: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      if c {
+        m.st = St.Done
+        return 0
+      } else {
+        m.st = St.Idle
+      }
+      len_of(h.b) //~ E0704
+    },
+    _ => 0,
+  }
+}
+
+pub fn a_branch_panics_and_the_other_writes_and_goes_on(inout m: M, a: Bool, b: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      if a {
+        m.st = St.Done
+        panic("a")
+      } else if b {
+        m.st = St.Idle
+      }
+      len_of(h.b) //~ E0704
+    },
+    _ => 0,
+  }
+}
+
+pub fn a_true_loop_left_by_a_break_after_the_write(inout m: M, a: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      while true {
+        t = t + 1
+        if t == a {
+          m.st = St.Done
+          break
+        }
+      }
+      t + len_of(h.b) //~ E0704
+    },
+    _ => 0,
+  }
+}
+
+pub fn a_flag_does_not_leave_the_outer_loop(inout m: M, a: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      var stop = false
+      for i in 0 ..< 4 {
+        for j in 0 ..< 4 {
+          if i == a {
+            m.st = St.Done
+            stop = true
+            break
+          }
+          t = t + len_of(h.b) + j //~ E0704
+        }
+        if stop {
+          break
+        }
+      }
+      t
+    },
+    _ => 0,
+  }
+}

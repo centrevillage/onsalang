@@ -2,10 +2,12 @@
 //! children of a node in evaluation order, then the node where it is
 //! ([`V::stmt_here`], [`V::expr_here`]; an error in a part is found before
 //! one of its parent). The context a node is checked in, the locals seen
-//! (V-04), a loop (V-07), the sample loop of a `process` and what is known
-//! of the locals (V-25, V-28), changes in [`V::stmt`] and [`V::child`] only;
-//! the state of the aliases (V-21, `aliased.rs`) in [`V::children`] too,
-//! and the place of a use of one at the outermost `Field` or `Index`.
+//! (V-04), a loop and the end of an arm of an `Exits` (V-07), the sample
+//! loop of a `process` and what is known of the locals (V-25, V-28),
+//! changes in [`V::stmt`], [`V::block`] and [`V::child`] only. What the walk
+//! meets of the flow of control is said in one place ([`Event`]), to the
+//! rules that keep a state of it (V-21, `aliased.rs`), with the place of a
+//! use of an alias at the outermost `Field` or `Index`.
 
 use super::{R, Rule, V};
 use crate::bounds::Var;
@@ -16,16 +18,66 @@ use crate::walk::{
     stmt_written,
 };
 
+/// What the walk meets of the flow of control (R-554), in its order: of the
+/// children of a node, the arms, a loop, an `Exits`; past a node, a way out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Event {
+    /// Before the first of the arms of a node; `skip`: a path may take none
+    /// (the right operand of a `Logic`).
+    Arms {
+        skip: bool,
+    },
+    /// Before an arm, and after it.
+    Arm,
+    Armed,
+    /// Past the arms.
+    Joined,
+    /// Before the condition of a loop (of a `for`, its body); `literal`: it is
+    /// `true`, which leaves none.
+    Loop {
+        literal: bool,
+    },
+    /// Before the body of the loop.
+    Body,
+    /// Past the loop.
+    Looped,
+    /// Before the arms of an `Exits`, walked in order, and past them.
+    Exits,
+    Exited,
+    /// No path goes on: past a `Return` (its value walked) or a `Panic`.
+    Stop,
+    Jump(Jump),
+}
+
+/// A jump: no path goes on past it, but to what it leaves or goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Jump {
+    Break,
+    Continue,
+    Leave,
+}
+
 impl<'a> V<'a> {
+    /// What the walk meets of the flow of control, to the rules that keep a
+    /// state of it.
+    fn event(&mut self, e: Event) -> R<()> {
+        self.alias_event(e)
+    }
+
     /// The parts of `b`, in order: its statements, then its value, which
     /// goes where the value of `b` goes when `dest`. A block is no `inout`
-    /// argument (V-05), so its value is read.
+    /// argument (V-05), so its value is read. Its last statement is at the
+    /// end of an arm of an `Exits` when it is (`V::end`) and has no value.
     pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
-        let mut r = Ok(());
+        let (mut r, end, mut n) = (Ok(()), std::mem::take(&mut self.end), b.stmts.len());
         block_children(b, Role::Read, &mut |p| {
             if r.is_ok() {
                 r = match p {
-                    Part::Stmt(s) => self.stmt(s),
+                    Part::Stmt(s) => {
+                        n -= 1;
+                        self.end = end && n == 0 && b.value.is_none();
+                        self.stmt(s)
+                    }
                     Part::Value(v, role) => {
                         self.stand(Of::Block, dest, &Child::Expr(v, Eval::Always, role)).and_then(|t| {
                             let r = self.expr(v);
@@ -46,6 +98,13 @@ impl<'a> V<'a> {
         let (var, begun) = (self.env.variable(&s.kind), self.stmt_begin(s));
         self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var)?;
         self.stmt_here(s)?;
+        let way = s.kind.way().map(|w| match w {
+            Way::Return => Event::Stop,
+            Way::Break => Event::Jump(Jump::Break),
+            Way::Continue => Event::Jump(Jump::Continue),
+            Way::Leave => Event::Jump(Jump::Leave),
+        });
+        way.map_or(Ok(()), |e| self.event(e))?;
         self.stmt_end(s, begun)?;
         if let StmtKind::Alias(l, p) = &s.kind {
             self.define(*l, true)?;
@@ -78,6 +137,9 @@ impl<'a> V<'a> {
         }
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
         self.expr_here(e)?;
+        if let ExprKind::Panic { .. } = e.kind {
+            self.event(Event::Stop)?;
+        }
         self.expr_end(e, here, form)?;
         if let ExprKind::Local(l) = e.kind {
             self.alias_used(l)?;
@@ -102,9 +164,10 @@ impl<'a> V<'a> {
     }
 
     /// The children `list` gives, in order, each in its context
-    /// ([`V::child`]), up to the first error. Of the aliases (V-21): each
-    /// arm of a node begins with the state before the arms, and the
-    /// children of a loop are in a loop of their own. The children are of
+    /// ([`V::child`]), up to the first error, with the events of the flow
+    /// of control ([`Event`]): the children evaluated once or not at all are
+    /// arms, but those of an `Exits`, which are walked in order; the
+    /// children of a loop are in it, the last its body. The children are of
     /// `of`, whose value goes where its parent's does when `dest`.
     fn children(
         &mut self,
@@ -113,28 +176,48 @@ impl<'a> V<'a> {
         list: impl FnOnce(&mut dyn FnMut(Child<'a>)),
         var: Option<Var>,
     ) -> R<()> {
-        let (mut r, mut arms, mut looped) = (Ok(()), None, false);
-        list(&mut |c| {
-            if r.is_err() {
-                return;
-            }
+        let exits = matches!(of, Of::Stmt(Stmt { kind: StmtKind::Exits(_), .. }));
+        let literal = matches!(of, Of::Stmt(Stmt { kind: StmtKind::While(c, _), .. }) if matches!(c.kind, ExprKind::Lit(Lit::Bool(true))));
+        let skip = matches!(of, Of::Expr(Expr { kind: ExprKind::Logic { .. }, .. }));
+        let (mut r, mut arms, mut looped) = (Ok(()), false, false);
+        if exits {
+            self.event(Event::Exits)?;
+        }
+        let mut each = |c: Child<'a>| -> R<()> {
             let eval = match c {
                 Child::Expr(_, eval, _) | Child::Block(_, _, eval) => eval,
                 Child::Place(..) => Eval::Always,
             };
-            self.aliased.arm(eval, &mut arms);
-            if eval == Eval::Loop && !looped {
-                looped = true;
-                self.aliased.enter();
+            let arm = eval == Eval::Conditional && !exits;
+            if arm && !std::mem::replace(&mut arms, true) {
+                self.event(Event::Arms { skip })?;
             }
-            r = self.child(of, dest, c, var);
-            self.aliased.armed(eval, &mut arms);
+            if !arm && std::mem::take(&mut arms) {
+                self.event(Event::Joined)?;
+            }
+            if eval == Eval::Loop && !std::mem::replace(&mut looped, true) {
+                self.event(Event::Loop { literal })?;
+            }
+            match (arm, eval, c) {
+                (true, ..) => self.event(Event::Arm)?,
+                (_, Eval::Loop, Child::Block(..)) => self.event(Event::Body)?,
+                _ => {}
+            }
+            self.child(of, dest, c, var)?;
+            if arm { self.event(Event::Armed) } else { Ok(()) }
+        };
+        list(&mut |c| {
+            if r.is_ok() {
+                r = each(c);
+            }
         });
-        self.aliased.arm(Eval::Always, &mut arms);
-        if looped {
-            self.aliased.leave();
+        r?;
+        for (open, e) in [(arms, Event::Joined), (looped, Event::Looped), (exits, Event::Exited)] {
+            if open {
+                self.event(e)?;
+            }
         }
-        r
+        Ok(())
     }
 
     /// A child in its context. The names defined in a block a backend opens
@@ -146,7 +229,7 @@ impl<'a> V<'a> {
     /// variable of a `ForRange`, is defined in its body, with its interval,
     /// the sample loop of a `process` (V-25).
     fn child(&mut self, of: Of<'a>, dest: bool, c: Child<'a>, var: Option<Var>) -> R<()> {
-        let (mark, outer, stood) = (self.undo.len(), (self.in_loop, self.known), self.stand(of, dest, &c)?);
+        let (mark, outer, stood) = (self.undo.len(), (self.in_loop, self.known, self.end), self.stand(of, dest, &c)?);
         let closes = match c {
             Child::Expr(x, eval, role) => {
                 self.expr(x)?;
@@ -157,6 +240,13 @@ impl<'a> V<'a> {
             }
             Child::Block(b, scope, eval) => {
                 self.in_loop |= eval == Eval::Loop;
+                // V-07: at the end of an arm of an `Exits`, an arm, and a block of an `If` that is.
+                self.end = match of {
+                    Of::Stmt(s) => {
+                        matches!(s.kind, StmtKind::Exits(_)) || self.end && matches!(s.kind, StmtKind::If(..))
+                    }
+                    Of::Expr(_) | Of::Place | Of::Block => false,
+                };
                 let saved = match var {
                     Some(v) => {
                         self.ends(of, true)?;
@@ -184,7 +274,7 @@ impl<'a> V<'a> {
                 self.visible[l.0 as usize] = false;
             }
         }
-        (self.in_loop, self.known) = outer;
+        (self.in_loop, self.known, self.end) = outer;
         self.stood(stood);
         Ok(())
     }

@@ -416,9 +416,9 @@ pub struct Block {
 }
 
 impl Block {
-    /// The block ends in `return` / `break` / `continue`.
+    /// The block ends in a way out ([`StmtKind::way`]).
     pub fn diverges(&self) -> bool {
-        self.stmts.last().is_some_and(|s| matches!(s.kind, StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue))
+        self.stmts.last().is_some_and(|s| s.kind.way().is_some())
     }
 }
 
@@ -455,9 +455,37 @@ pub enum StmtKind {
     Break,
     Continue,
     Return(Option<Expr>),
+    /// The arms in order, until one leaves by a `Leave`: the arms after it
+    /// are not run (the general `match`, R-554: each arm `if test { binds;
+    /// [if guard] { body; Leave } }`). Each arm is a block a backend opens.
+    Exits(Vec<Block>),
+    /// Leaves the innermost `Exits` around it, from the end of one of its
+    /// arms (V-07): no loop is between.
+    Leave,
+}
+
+/// The way out of a statement past which no path goes on ([`StmtKind::way`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Return,
+    Break,
+    Continue,
+    Leave,
 }
 
 impl StmtKind {
+    /// Its way out, `None` of a statement a path goes on past (one of a
+    /// `Panic` is of the expression): the one list of them (D-15).
+    pub fn way(&self) -> Option<Way> {
+        match self {
+            StmtKind::Return(_) => Some(Way::Return),
+            StmtKind::Break => Some(Way::Break),
+            StmtKind::Continue => Some(Way::Continue),
+            StmtKind::Leave => Some(Way::Leave),
+            _ => None,
+        }
+    }
+
     /// `for local in lo..<hi`: the loops the lowering makes.
     pub fn for_excluded(local: LocalId, lo: Expr, hi: Expr, body: Block) -> StmtKind {
         StmtKind::ForRange { local, lo, hi, body, inclusive: false }

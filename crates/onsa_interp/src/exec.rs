@@ -41,7 +41,22 @@ impl<'m> Interp<'m> {
             StmtKind::Break => Err(Signal::Break),
             StmtKind::Continue => Err(Signal::Continue),
             StmtKind::Return(e) => self.exec_return(f, e.as_ref()),
+            StmtKind::Exits(arms) => self.exec_exits(f, arms),
+            StmtKind::Leave => Err(Signal::Leave),
         }
+    }
+
+    /// The arms in order, until one leaves.
+    #[inline(never)]
+    fn exec_exits(&self, f: &mut Frame, arms: &[Block]) -> R<()> {
+        for b in arms {
+            match self.exec_block(f, b) {
+                Ok(_) => {}
+                Err(Signal::Leave) => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
     }
 
     #[inline(never)]

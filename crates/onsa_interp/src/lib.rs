@@ -128,6 +128,8 @@ enum Signal {
     Return(Value),
     Break,
     Continue,
+    /// Out of the innermost `Exits`.
+    Leave,
 }
 
 type R<T> = Result<T, Signal>;

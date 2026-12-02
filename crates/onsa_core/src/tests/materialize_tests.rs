@@ -84,7 +84,7 @@ fn a_scrutinee_and_a_pattern_of_a_let_read_a_name() {
     let d = item("tr");
     assert!(in_order(&d, &["alias __try: std.core.Option__U32 = os[i]", "switch __try {"]), "{d}");
     let d = item("gs");
-    assert!(in_order(&d, &["let __match: U32 = xs[i]", "let __done", "(__match == 0:U32)"]), "{d}");
+    assert!(in_order(&d, &["let __match: U32 = xs[i]", "exits {", "(__match == 0:U32)"]), "{d}");
     let d = item("lt");
     assert!(in_order(&d, &["alias __tuple: (U32, U32) = ps[i]", "let a: U32 = __tuple.0", "= __tuple.1"]), "{d}");
 }
@@ -95,11 +95,11 @@ fn a_scrutinee_and_a_pattern_of_a_let_read_a_name() {
 #[test]
 fn a_place_kept_binds_its_indices_from_the_base() {
     let d = item("ga");
-    let want = ["let __index: U32 = k", "g[__index]", "let __index: U32 = t.bump(inout k)", "let __done"];
+    let want = ["let __index: U32 = k", "g[__index]", "let __index: U32 = t.bump(inout k)", "exits {"];
     assert!(in_order(&d, &want) && !d.contains("alias __match"), "{d}");
     // A pure index is bound with no statement of the place before it.
     let d = item("gp");
-    let want = ["let __index: U32 = k", "let __index: U32 = (k % 2:U32)", "let __done"];
+    let want = ["let __index: U32 = k", "let __index: U32 = (k % 2:U32)", "exits {"];
     assert!(in_order(&d, &want) && !d.lines().any(|l| l.trim() == "g[__index]"), "{d}");
     let d = item("fm");
     assert!(in_order(&d, &["let __index: U32 = i", "for __i in", "= g[__index][known __i]"]), "{d}");

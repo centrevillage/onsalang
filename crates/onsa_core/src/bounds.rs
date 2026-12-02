@@ -307,7 +307,9 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
                 | StmtKind::While(..)
                 | StmtKind::Break
                 | StmtKind::Continue
-                | StmtKind::Return(_) => {}
+                | StmtKind::Return(_)
+                | StmtKind::Exits(_)
+                | StmtKind::Leave => {}
             }
             stmt_children(s, &mut |c| self.child(c));
         }

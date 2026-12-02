@@ -327,8 +327,7 @@ pub(crate) fn lower_match_with(
             PatKind::Wild | PatKind::Bind(_) => i == arms.len() - 1,
             _ => false,
         });
-    // An aggregate of the general path, or a `move`, is kept a place: an
-    // arm may write it before a later one reads it (`materialize_kept`).
+    // An aggregate of the general path, or a `move`, is kept a place (`materialize_kept`).
     let moved = |x: &ExprId| matches!(cx.expr(*x).kind, AK::Move(_));
     let kept = matches!(&cx.expr(e).kind, AK::Match { scrutinee, .. } if moved(scrutinee))
         || (!simple && lw.m.tys.is_aggregate(s.ty));
@@ -370,45 +369,44 @@ pub(crate) fn lower_match_with(
             Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(sw)) }))
         });
     }
-    // General path: `if` chain with a `done` flag (guards may fall through).
-    let done = cx.temp("__done", Types::BOOL);
-    stmts.push(stmt(span, StmtKind::Let(done, bool_lit(span, false))));
+    // General path: the arms in order, each `if test { binds; [if guard] { body; leave } }`
+    // (a guard may fall through to the next), until one leaves (R-554).
     let result = if want { Some(cx.temp("__result", ty)) } else { None };
+    let mut exits = Vec::new();
     for (i, arm) in arms.iter().enumerate() {
-        let not_done = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(local_expr(cx, done, span))));
         let (test, binds) = arm_test(lw, cx, arm.pat, &place)?;
-        let cond = match test {
-            None => not_done,
-            Some(t) => Expr::new(
-                Types::BOOL,
-                span,
-                ExprKind::Logic { op: LogicOp::And, lhs: Box::new(not_done), rhs: Box::new(t) },
-            ),
-        };
         let mut inner = Vec::new();
         if binds {
             pat_bind(lw, cx, arm.pat, &place, &mut inner)?;
         }
-        let mut body_stmts = vec![stmt(span, StmtKind::Assign(Place::Local(done), bool_lit(span, true)))];
         let body = body(lw, cx, i)?;
         let diverges = body.diverges();
-        body_stmts.extend(body.stmts);
+        let mut body_stmts = body.stmts;
         match (result, body.value) {
             (Some(r), Some(v)) => body_stmts.push(stmt(span, StmtKind::Assign(Place::Local(r), *v))),
             (Some(_), None) if !diverges => return Err(internal(span, "match arm without a value")),
             (_, Some(v)) => push_expr_stmt(*v, &mut body_stmts),
             _ => {}
         }
-        let body_block = Block { stmts: body_stmts, value: None };
+        if !diverges {
+            body_stmts.push(stmt(span, StmtKind::Leave));
+        }
         match arm.guard {
             Some(g) => {
                 let gc = lower_expr(lw, cx, g)?;
-                inner.push(stmt(span, StmtKind::If(gc, body_block, Block::default())));
+                inner.push(stmt(span, StmtKind::If(gc, Block { stmts: body_stmts, value: None }, Block::default())));
             }
-            None => inner.extend(body_block.stmts),
+            None => inner.extend(body_stmts),
         }
-        stmts.push(stmt(span, StmtKind::If(cond, Block { stmts: inner, value: None }, Block::default())));
+        exits.push(Block {
+            stmts: match test {
+                Some(t) => vec![stmt(span, StmtKind::If(t, Block { stmts: inner, value: None }, Block::default()))],
+                None => inner,
+            },
+            value: None,
+        });
     }
+    stmts.push(stmt(span, StmtKind::Exits(exits)));
     // The general path gives no value yet (R-06): its result is assigned in
     // the arms but never declared. A `match` whose value is not used (a
     // statement, a `()` match) keeps this path; W8-06 lowers the value.

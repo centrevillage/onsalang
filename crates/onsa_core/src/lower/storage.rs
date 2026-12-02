@@ -90,7 +90,9 @@ impl<'a> Storage<'a> {
             | StmtKind::ForRange { .. }
             | StmtKind::Break
             | StmtKind::Continue
-            | StmtKind::Return(_) => {}
+            | StmtKind::Return(_)
+            | StmtKind::Exits(_)
+            | StmtKind::Leave => {}
         }
     }
 

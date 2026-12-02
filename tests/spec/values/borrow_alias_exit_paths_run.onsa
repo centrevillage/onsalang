@@ -1,0 +1,580 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§5.2", "§9.1", "§9.2"]
+
+// R-554 (§7: "腕の本体では `x` を変更できる。変更すると、Copy でない束縛（腕の束縛と、そこから `let` などで派生した借用束縛）と
+// その経路のうち、場所が変更した場所と重なるものは以後使えない（E0704）", §5.2: "移動は制御の流れに沿って数える"), run in the
+// interpreter. The binding `h` of the arm `St.Run(h)` of `match m.st` is a borrowed binding that is not Copy (it holds a `Buf`),
+// and a write to `m.st` makes it unusable from there on (`m.st = St.Done` drops the payload that `h` names). "From there on" is
+// the control flow after the write, so a write on a path that leaves (`return`, `panic`, a `break` or a `continue` of the loop
+// that the binding is outside of or inside of) changes nothing for the code that the other paths run: the binding is used there
+// as before. These are the programs where the write and the use are on different paths of the flow. Every value is checked
+// by calls that go through the write and calls that go through the use, so that the value says which path was run (the state
+// after the call is read back with `code`: Idle 0, Run(h) 10 + `h.n`, Done 99). The buffer of `mkh(n)` has the length n and
+// `h.n` is 10 * n, so the two reads do not look alike. The write that is followed by a use on the same path is E0704, and
+// the contrast is in negative/borrow_alias_exit_merge.onsa. The writes of the arms of a general `match` that do not leave
+// are in borrow_alias_general_match_run.onsa. Every binding is read (an unread one is an E0309).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub enum St {
+  Idle,
+  Run(H),
+  Done,
+}
+
+pub struct M {
+  st: St,
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: Buf.zeroed(n), n: n * 10 }
+}
+
+fn run(n: U32) -> M uses {Alloc} {
+  M { st: St.Run(mkh(n)) }
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+fn total(h: H) -> U32 {
+  len_of(h.b) + h.n
+}
+
+fn code(m: M) -> U32 {
+  match m.st {
+    St.Idle => 0,
+    St.Run(h) => 10 + h.n,
+    St.Done => 99,
+  }
+}
+
+fn flat(r: Result[U32, U32]) -> U32 {
+  match r {
+    Ok(v) => v,
+    Err(e) => e + 1000,
+  }
+}
+
+// ---- a write and a `return`, a `panic`, a `?` that leaves
+
+fn machine(inout m: M, stop: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      if stop {
+        m.st = St.Done
+        return 0
+      }
+      len_of(h.b) + h.n
+    },
+    _ => 1,
+  }
+}
+
+fn panics_after_the_write(inout m: M, stop: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      if stop {
+        m.st = St.Done
+        panic("stopped")
+      }
+      len_of(h.b) + h.n
+    },
+    _ => 1,
+  }
+}
+
+fn err_leaves_after_the_write(inout m: M, r: Result[U32, U32]) -> Result[U32, U32] uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      let v = match r {
+        Ok(x) => x,
+        Err(e) => {
+          m.st = St.Done
+          return Err(e)
+        },
+      }
+      Ok(v + len_of(h.b))
+    },
+    _ => Ok(1),
+  }
+}
+
+fn and_then_panic(inout m: M, c: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      if c && ({
+        m.st = St.Done
+        panic("stop")
+      }) {
+        return 7
+      }
+      len_of(h.b) + h.n
+    },
+    _ => 1,
+  }
+}
+
+fn assert_that_returns(inout m: M, stop: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      assert ({
+        if stop {
+          m.st = St.Done
+          return 0
+        }
+        true
+      })
+      len_of(h.b) + h.n
+    },
+    _ => 1,
+  }
+}
+
+fn a_destructured_arm(inout m: M, stop: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(H { b: bb, n: nn }) => {
+      if stop {
+        m.st = St.Done
+        return 0
+      }
+      len_of(bb) + nn
+    },
+    _ => 1,
+  }
+}
+
+fn a_destructuring_let(inout m: M, stop: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      let H { b: bb, n: nn } = h
+      if stop {
+        m.st = St.Done
+        return 0
+      }
+      len_of(bb) + nn
+    },
+    _ => 1,
+  }
+}
+
+fn derived_bindings_and_the_whole(inout m: M, stop: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      let g = h
+      let g2 = g
+      if stop {
+        m.st = St.Done
+        return 0
+      }
+      total(g2) + total(h) + len_of(g.b)
+    },
+    _ => 1,
+  }
+}
+
+fn arms_that_write_and_leave(inout m: M, k: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      match k {
+        0 => {
+          m.st = St.Done
+          return 100
+        },
+        1 => {
+          m.st = St.Idle
+          return 101
+        },
+        _ => {},
+      }
+      len_of(h.b) + h.n
+    },
+    _ => 1,
+  }
+}
+
+fn branches_that_write_and_leave(inout m: M, a: Bool, b: Bool) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      if a {
+        m.st = St.Done
+        return 100
+      } else if b {
+        m.st = St.Idle
+        return 101
+      }
+      len_of(h.b) + h.n
+    },
+    _ => 1,
+  }
+}
+
+fn guard_reads_and_the_arm_leaves(inout m: M, lim: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var r: U32 = 0
+      match lim {
+        k if len_of(h.b) > k => {
+          m.st = St.Done
+          return 0
+        },
+        k if h.n > k => {
+          r = 1
+        },
+        _ => {
+          r = len_of(h.b)
+        },
+      }
+      r + h.n
+    },
+    _ => 1,
+  }
+}
+
+// ---- a write and a `break` or a `return` in a loop, the binding is outside of the loop
+
+fn use_write_break(inout m: M, lim: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      var i: U32 = 0
+      while i < 6 {
+        t = t + len_of(h.b)
+        if i == lim {
+          m.st = St.Done
+          break
+        }
+        i = i + 1
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+fn for_branch_write_break(inout m: M, a: U32, b: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< 8 {
+        if i == a {
+          if i == b {
+            m.st = St.Done
+            break
+          } else {
+            t = t + 1000
+          }
+        }
+        t = t + len_of(h.b)
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+fn for_branch_write_return(inout m: M, a: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< 8 {
+        if i == a {
+          m.st = St.Done
+          return t + 500
+        }
+        t = t + len_of(h.b) + h.n
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+fn the_condition_uses(inout m: M, lim: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      while t < len_of(h.b) + h.n {
+        t = t + 4
+        if t == lim {
+          m.st = St.Done
+          break
+        }
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+fn a_true_loop_that_returns(inout m: M, limit: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      while true {
+        t = t + len_of(h.b)
+        if t > limit {
+          m.st = St.Done
+          return t
+        }
+      }
+    },
+    _ => 0,
+  }
+}
+
+fn both_loops_are_left(inout m: M, a: U32, b: U32) -> U32 uses {Alloc} {
+  match m.st {
+    St.Run(h) => {
+      var t: U32 = 0
+      for i in 0 ..< 4 {
+        for j in 0 ..< 4 {
+          t = t + len_of(h.b)
+          if i == a && j == b {
+            m.st = St.Done
+            return t
+          }
+        }
+      }
+      t
+    },
+    _ => 0,
+  }
+}
+
+// ---- a write and a `continue`, the binding is in the loop
+
+fn rebound_in_the_loop(inout m: M) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for i in 0 ..< 4 {
+    match m.st {
+      St.Run(h) => {
+        if i == 1 {
+          m.st = St.Run(mkh(5))
+          continue
+        }
+        t = t + len_of(h.b)
+      },
+      _ => {},
+    }
+  }
+  t
+}
+
+fn rebound_in_a_while(inout m: M, n: U32) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  var i: U32 = 0
+  while i < n {
+    i = i + 1
+    match m.st {
+      St.Run(h) => {
+        if h.n == 30 {
+          m.st = St.Run(mkh(i))
+          continue
+        }
+        t = t + h.n
+      },
+      _ => {},
+    }
+  }
+  t
+}
+
+fn done_in_the_loop_ends_it(inout m: M) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for i in 0 ..< 6 {
+    match m.st {
+      St.Run(h) => {
+        if i == 2 {
+          m.st = St.Done
+          continue
+        }
+        t = t + len_of(h.b)
+      },
+      _ => {
+        t = t + 100
+      },
+    }
+  }
+  t
+}
+
+// ---- the calls
+
+test "a write that returns leaves the use to the other path" {
+  var m = run(3)
+  assert machine(inout m, false) == 33
+  assert code(m) == 40
+  assert machine(inout m, true) == 0
+  assert code(m) == 99
+  assert machine(inout m, false) == 1
+  assert machine(inout m, true) == 1
+}
+
+test "a write that panics: the path that goes on reads the binding" {
+  var m = run(3)
+  assert panics_after_the_write(inout m, false) == 33
+  assert code(m) == 40
+}
+
+test "a write that panics: the path that panics" {
+  var m = run(3)
+  let r = panics_after_the_write(inout m, true) //~ PANIC "a write that panics: the path that panics"
+  assert r == 0
+}
+
+test "a write in the arm of a match on a result that returns the error" {
+  var m = run(3)
+  assert flat(err_leaves_after_the_write(inout m, Ok(4))) == 7
+  assert code(m) == 40
+  assert flat(err_leaves_after_the_write(inout m, Err(9))) == 1009
+  assert code(m) == 99
+  assert flat(err_leaves_after_the_write(inout m, Ok(4))) == 1
+}
+
+test "a write that is the right of an and that panics" {
+  var m = run(3)
+  assert and_then_panic(inout m, false) == 33
+  assert code(m) == 40
+}
+
+test "a write in the right of an and that panics: the path that panics" {
+  var m = run(3)
+  let r = and_then_panic(inout m, true) //~ PANIC "a write in the right of an and that panics: the path that panics"
+  assert r == 7
+}
+
+test "an assert whose block writes and returns" {
+  var m = run(3)
+  assert assert_that_returns(inout m, false) == 33
+  assert code(m) == 40
+  assert assert_that_returns(inout m, true) == 0
+  assert code(m) == 99
+}
+
+test "a destructured arm, a destructuring let, derived bindings and the whole binding" {
+  var m = run(3)
+  assert a_destructured_arm(inout m, false) == 33
+  assert a_destructuring_let(inout m, false) == 33
+  assert derived_bindings_and_the_whole(inout m, false) == 69
+  assert code(m) == 40
+  assert a_destructured_arm(inout m, true) == 0
+  assert code(m) == 99
+  var n = run(3)
+  assert a_destructuring_let(inout n, true) == 0
+  assert code(n) == 99
+  var p = run(3)
+  assert derived_bindings_and_the_whole(inout p, true) == 0
+  assert code(p) == 99
+}
+
+test "arms that write and leave, the rest read the binding" {
+  var m = run(3)
+  assert arms_that_write_and_leave(inout m, 7) == 33
+  assert code(m) == 40
+  assert arms_that_write_and_leave(inout m, 1) == 101
+  assert code(m) == 0
+  var n = run(3)
+  assert arms_that_write_and_leave(inout n, 0) == 100
+  assert code(n) == 99
+}
+
+test "branches of an if that write and leave" {
+  var m = run(3)
+  assert branches_that_write_and_leave(inout m, false, false) == 33
+  assert code(m) == 40
+  assert branches_that_write_and_leave(inout m, false, true) == 101
+  assert code(m) == 0
+  var n = run(3)
+  assert branches_that_write_and_leave(inout n, true, true) == 100
+  assert code(n) == 99
+}
+
+test "a guard reads the binding and its arm writes and leaves" {
+  var m = run(3)
+  assert guard_reads_and_the_arm_leaves(inout m, 1) == 0
+  assert code(m) == 99
+  var n = run(3)
+  assert guard_reads_and_the_arm_leaves(inout n, 5) == 31
+  assert guard_reads_and_the_arm_leaves(inout n, 40) == 33
+  assert code(n) == 40
+}
+
+test "a write and a break after a use in a loop" {
+  var m = run(3)
+  assert use_write_break(inout m, 2) == 9
+  assert code(m) == 99
+  var n = run(3)
+  assert use_write_break(inout n, 9) == 18
+  assert code(n) == 40
+}
+
+test "a write and a break in a branch of a branch" {
+  var m = run(3)
+  assert for_branch_write_break(inout m, 2, 2) == 6
+  assert code(m) == 99
+  var n = run(3)
+  assert for_branch_write_break(inout n, 2, 5) == 1024
+  assert for_branch_write_break(inout n, 9, 9) == 24
+  assert code(n) == 40
+}
+
+test "a write and a return in a loop" {
+  var m = run(3)
+  assert for_branch_write_return(inout m, 2) == 566
+  assert code(m) == 99
+  var n = run(3)
+  assert for_branch_write_return(inout n, 9) == 264
+  assert code(n) == 40
+}
+
+test "the condition of a while reads the binding" {
+  var m = run(3)
+  assert the_condition_uses(inout m, 12) == 12
+  assert code(m) == 99
+  var n = run(3)
+  assert the_condition_uses(inout n, 1) == 36
+  assert code(n) == 40
+}
+
+test "a true loop that returns after the write" {
+  var m = run(3)
+  assert a_true_loop_that_returns(inout m, 7) == 9
+  assert code(m) == 99
+  var n = run(3)
+  assert a_true_loop_that_returns(inout n, 0) == 3
+  assert code(n) == 99
+}
+
+test "the write returns from both loops" {
+  var m = run(3)
+  assert both_loops_are_left(inout m, 1, 2) == 21
+  assert code(m) == 99
+  var n = run(3)
+  assert both_loops_are_left(inout n, 9, 9) == 48
+  assert code(n) == 40
+}
+
+test "a write and a continue where the binding is made in the loop" {
+  var m = run(3)
+  assert rebound_in_the_loop(inout m) == 13
+  assert code(m) == 60
+}
+
+test "a write and a continue in a while where the binding is made in the loop" {
+  var m = run(3)
+  assert rebound_in_a_while(inout m, 4) == 30
+  assert code(m) == 20
+}
+
+test "a state that the loop wrote is the state of the later iterations" {
+  var m = run(3)
+  assert done_in_the_loop_ends_it(inout m) == 306
+  assert code(m) == 99
+}

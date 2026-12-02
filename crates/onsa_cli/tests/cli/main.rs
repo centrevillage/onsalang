@@ -4,6 +4,7 @@
 
 mod test_support;
 
+mod alias_flow_sweep;
 mod alias_sameness;
 mod at_stage_fields;
 mod back_c_commands;

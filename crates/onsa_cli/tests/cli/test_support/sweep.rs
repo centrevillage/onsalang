@@ -217,6 +217,28 @@ pub fn check_input_out(input: &PackageInput) -> Out {
     }
 }
 
+/// The package of `input` analyzed and lowered to Core (the lowering verifies its Core, R-82), run in this
+/// process as `check_input` runs a check, with no file written: `Ok` of a Core lowered, else the error (a
+/// diagnostic of the analysis or of the lowering, E0200, or an internal error, of a Core the verifier
+/// rejects too).
+pub fn lower_input(input: &PackageInput) -> Result<(), String> {
+    let input = input.clone();
+    let ran = onsa_diag::stack::spawn("lower", move || {
+        onsa_driver::guard(|| -> Result<(), String> {
+            let mut loaded = onsa_driver::Loaded::from_input(input)?;
+            let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| format!("internal error: {e:?}"))?;
+            if let Some(d) = analyzed.diagnostics.first() {
+                return Err(format!("a diagnostic of the analysis: {d:?}"));
+            }
+            onsa_driver::lower_core(&analyzed).map(|_| ()).map_err(|e| format!("{e:?}"))
+        })
+    })
+    .expect("spawn the thread of the lowering")
+    .join()
+    .unwrap_or_else(|_| panic!("the lowering panicked outside its guard"));
+    ran.unwrap_or_else(|e| Err(format!("internal error: {e:?}")))
+}
+
 /// `onsa check <file>` of a file named `name` outside any package that holds `text` (a package of the one
 /// file, as `onsa_driver::read_input` reads it), run in this process with no file written (`check_input`).
 pub fn check_file(name: &str, text: &str) -> Checked {

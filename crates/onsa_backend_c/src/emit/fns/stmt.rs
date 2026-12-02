@@ -109,6 +109,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.close("}");
                 Ok(())
             }
+            StmtKind::Exits(arms) => self.exits(arms),
+            StmtKind::Leave => {
+                let flag = self.exits.last().ok_or_else(|| internal("a `Leave` in no `Exits`"))?;
+                self.line(&format!("{flag} = true;"));
+                Ok(())
+            }
             StmtKind::Break => {
                 self.line("break;");
                 Ok(())
@@ -136,6 +142,49 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
         }
+    }
+
+    /// The arms of an `Exits`, each run while a flag says none left: a
+    /// `Leave` sets it, at the end of the arm (V-07), so nothing of the arm
+    /// runs after it. An arm of one `if` with no `else` has the flag in its
+    /// condition, when that puts out no statement; another is in an `if`
+    /// of the flag. A C `if` is no loop, so a `break` or a `continue` of an
+    /// arm is of the loop around (R-554).
+    fn exits(&mut self, arms: &[Block]) -> R<()> {
+        // Of no arm, no flag: C would warn of one never read.
+        if arms.is_empty() {
+            return Ok(());
+        }
+        // Looked for from the last one: once each, not again for each flag.
+        let mut n = self.flags;
+        let flag = self.fresh("onsa__done", &|n| format!("onsa__done_{}", n + 1), &mut n);
+        self.flags = n;
+        self.line(&format!("bool {flag} = false;"));
+        self.exits.push(flag.clone());
+        for b in arms {
+            if let [Stmt { kind: StmtKind::If(c, a, e), .. }] = b.stmts.as_slice()
+                && b.value.is_none()
+                && e.stmts.is_empty()
+                && e.value.is_none()
+            {
+                let mark = self.out.len();
+                let cs = whole(self.condition(c)?);
+                if self.out.len() == mark {
+                    self.open(&format!("{} {{", if_(&format!("(!{flag}) && {cs}"))));
+                    self.block_into(a, None)?;
+                    self.close("}");
+                    continue;
+                }
+                // Written again in the `if` of the flag: a condition changes
+                // nothing else but the count of the temporaries (V-09).
+                self.out.truncate(mark);
+            }
+            self.open(&format!("{} {{", if_(&format!("!{flag}"))));
+            self.block_into(b, None)?;
+            self.close("}");
+        }
+        self.exits.pop();
+        Ok(())
     }
 
     /// An end of a `for`, evaluated once before it (§3.5, S-188, R-535): in

@@ -6,6 +6,7 @@ use onsa_sema::{Module as SModule, Package};
 use crate::ir::*;
 use crate::{dump, lower, verify};
 
+mod alias_flow_tests;
 mod alias_tests;
 mod bounds_tests;
 mod chains_tests;
@@ -163,16 +164,16 @@ fn return_of_a_unit_call_keeps_the_call() {
     assert!(call < ret, "the call comes after the return: {d}");
 }
 
-/// A `match` whose value is not used, with a guard: the `if` chain with a
-/// `done` flag. The same `match` whose value is used is E0200 until W8-06
+/// A `match` whose value is not used, with a guard: the arms of an `Exits`,
+/// each that matches left by a `Leave` (R-554). The same `match` whose value is used is E0200 until W8-06
 /// (R-06): its result is never declared.
 #[test]
-fn match_with_guard_uses_if_chain() {
+fn match_with_guard_uses_exits() {
     let d = text(
         "pub fn f(inout y: I32, x: Option[I32]) {\n  match x {\n    Some(v) if v > 0 => {\n      y = v\n    },\n    \
          Some(v) => {\n      y = -v\n    },\n    None => {\n      y = 0\n    },\n  }\n}\n",
     );
-    assert!(d.contains("__done"), "{d}");
+    assert!(d.contains("exits {") && d.contains("} or {") && d.contains("leave") && !d.contains("__done"), "{d}");
     assert!(d.contains("(tag(x) == 1:U8)"), "{d}");
     assert!(!d.contains("__result"), "{d}");
     let diags = core_err(
