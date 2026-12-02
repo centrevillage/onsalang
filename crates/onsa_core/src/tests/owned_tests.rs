@@ -1273,11 +1273,20 @@ fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
             vec![l(A), l(Z), st(StmtKind::Assign(whole(A), local(Z)))],
             "the local `z` read bare where its value is taken",
         ),
-        (vec![l(A), l(Z), st(StmtKind::Assign(whole(A), arms))], "the local `z` read bare where its value is taken"),
+        (
+            vec![l(A), l(Z), st(StmtKind::Assign(whole(A), arms.clone()))],
+            "the local `z` read bare where its value is taken",
+        ),
+        // The value of a `Let` of an owned local (U3-2), and its tails.
+        (vec![l(A), st(StmtKind::Let(LocalId(Z), local(A)))], "the local `a` read bare where its value is taken"),
+        (vec![l(Z), st(StmtKind::Let(LocalId(A), arms.clone()))], "the local `z` read bare where its value is taken"),
     ];
     for (stmts, message) in cases {
         rejected(&g(stmts, &[]), message);
     }
+    // That of a `Let` of an `Unowned` is the bits of places, its tails too.
+    assert_eq!(verify(&g(vec![lt(local(H_))], &[])), Ok(()));
+    assert_eq!(verify(&g(vec![l(Z), lt(arms)], &[])), Ok(()));
     // Where no path reaches; a read, a base.
     let take = Expr::new(tys().h, sp(), ExprKind::Move(whole(A)));
     assert_eq!(verify(&g(vec![l(A), ret(), kinds(local(A))], &[])), Ok(()));
@@ -1286,8 +1295,7 @@ fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
 
 /// R13 of the Core lowered of each function of [`PROBE_R`], in both forms,
 /// its `Move`s of locals made bare reads again: rejected at each position
-/// where a value is taken; the value of a `Let` is not looked at (of an
-/// owned local, U3-2, which moves the bindings of a head).
+/// where a value is taken, the value of a `Let` of an owned local too.
 #[test]
 fn v11_rejects_a_bare_read_where_a_value_is_taken() {
     let cases = [
@@ -1297,7 +1305,7 @@ fn v11_rejects_a_bare_read_where_a_value_is_taken() {
         ("t.body", true),
         ("t.lit", true),
         ("t.arm", true),
-        ("t.let_value", false),
+        ("t.let_value", true),
     ];
     for m in [super::core(PROBE_R), super::core_unnormalized(PROBE_R)] {
         assert_eq!(crate::verify::verify_form(&m, m.form), Ok(()));

@@ -103,16 +103,15 @@ pub(super) fn index_as(base: Expr, idx: Expr, bounds: Bounds, tys: &Types) -> R<
 /// last as `tys` in [`index`].)
 pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &str, m: &mut Module) -> Expr {
     let place = e.as_place();
-    name_value(cx, (e, place), false, stmts, (name, m))
+    name_value(cx, (e, place), stmts, (name, m))
 }
 
 /// [`materialize`] of `e`, the place `place` when it is one (a payload too,
-/// `pat::At`), of a position that borrows it when `borrowed`: there a
-/// temporary of tails that read places owns nothing (`owns::let_kind`).
+/// `pat::At`): a temporary of tails that read places owns nothing
+/// (`owns::let_kind`, W8-04: a tail taken is a `Move`, no place).
 pub(super) fn name_value(
     cx: &mut FnCx,
     (mut e, place): (Expr, Option<Place>),
-    borrowed: bool,
     stmts: &mut Vec<Stmt>,
     (name, m): (&str, &mut Module),
 ) -> Expr {
@@ -128,10 +127,7 @@ pub(super) fn name_value(
             r
         }
         _ => {
-            let kind = match borrowed {
-                true => crate::owns::let_kind(&mut e, copy, &mut |ty| cx.temp("__owned", ty)),
-                false => LocalKind::Value,
-            };
+            let kind = crate::owns::let_kind(&mut e, copy, &mut |ty| cx.temp("__owned", ty));
             let t = cx.temp(name, e.ty);
             cx.locals[t.0 as usize].kind = kind;
             stmts.push(stmt(span, StmtKind::Let(t, e)));

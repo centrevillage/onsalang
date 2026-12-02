@@ -176,7 +176,7 @@ pub(super) fn choose(
             continue;
         }
         let (mut then, mut else_) = (Vec::new(), Vec::new());
-        pat_bind(lw, cx, arm.pat, &place, &mut then)?;
+        pat_bind(lw, cx, arm.pat, (&place, None), &mut then)?;
         for (b, slot) in slots {
             let ty = cx.locals[b.0 as usize].ty;
             assign(&mut then, &slot, local_expr(cx, b, span))?;
@@ -206,7 +206,7 @@ fn test_arm(
     let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
     let mut then = Vec::new();
     if binds && arm.guard.is_some() {
-        pat_bind(lw, cx, arm.pat, place, &mut then)?;
+        pat_bind(lw, cx, arm.pat, (place, None), &mut then)?;
     }
     if let (true, Some(g)) = (pick.write, arm.guard) {
         placed(lw, cx, true, [g], (s, state), &mut then)?;

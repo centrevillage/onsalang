@@ -1,0 +1,259 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§9.1"]
+
+// The owned bindings of a head (§5.4) own what they are bound to (§5.2): the parts of a destructuring `let` of a
+// place moved or of a value made, the payload of an arm of a `match move o` or of a `match` of a value made, the
+// element of a `for` over `move xs` (a pair taken apart too), and the payload of `?` (§9.1), of its exit too. An arm
+// with a guard (§7) owns the value only once it is chosen: a guard that is false leaves the value whole to the next
+// arm, which takes it apart again or moves it whole, and a guard reads the bindings of its arm. A head of several
+// tails that are places borrows them, which keep their values (`for b in if c { xs } else { ys }`).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn pair(n: U32) -> (Buf[F32], Buf[F32]) uses {Alloc} {
+  (mk(n), mk(n + 1))
+}
+
+fn opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 { None } else { Some(mk(n)) }
+}
+
+fn taken(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => take(move b),
+    None => 50,
+  }
+}
+
+fn or_zero(o: Option[U32]) -> U32 {
+  match o {
+    Some(k) => k,
+    None => 0,
+  }
+}
+
+fn a_let_of_a_place_moved(n: U32) -> U32 uses {Alloc} {
+  let p = pair(n)
+  let (a, b) = move p
+  take(move a) * 10 + take(move b)
+}
+
+fn a_let_of_a_value_made(n: U32) -> U32 uses {Alloc} {
+  let (a, b) = pair(n)
+  take(move a) * 10 + take(move b)
+}
+
+fn a_let_of_a_struct(n: U32) -> U32 uses {Alloc} {
+  let h = H { b: mk(n), n: 7 }
+  let H { b: b, n: k } = move h
+  take(move b) * 10 + k
+}
+
+fn an_arm_of_a_match_move(n: U32) -> U32 uses {Alloc} {
+  let o = opt(n)
+  var r: U32 = 100
+  match move o {
+    Some(b) => { r = take(move b) },
+    None => { r = 0 },
+  }
+  r
+}
+
+fn an_arm_of_a_value_made(n: U32) -> U32 uses {Alloc} {
+  var r: U32 = 100
+  match opt(n) {
+    Some(b) => { r = take(move b) },
+    None => { r = 0 },
+  }
+  r
+}
+
+fn the_elements_moved(n: U32) -> U32 uses {Alloc} {
+  let xs = [mk(n), mk(n + 1), mk(n + 2)]
+  var s: U32 = 0
+  for x in move xs {
+    s = s * 10 + take(move x)
+  }
+  s
+}
+
+fn the_pairs_moved(n: U32) -> U32 uses {Alloc} {
+  let xs = [pair(n), pair(n + 2)]
+  var s: U32 = 0
+  for (a, b) in move xs {
+    s = s * 100 + take(move a) * 10 + take(move b)
+  }
+  s
+}
+
+fn tried(n: U32) -> Option[U32] uses {Alloc} {
+  let o = opt(n)
+  let b = o?
+  Some(take(move b))
+}
+
+fn tried_made(n: U32) -> Option[U32] uses {Alloc} {
+  let b = opt(n)?
+  Some(take(move b) + 1)
+}
+
+fn res(n: U32) -> Result[Buf[F32], Buf[F32]] uses {Alloc} {
+  if n < 5 { Ok(mk(n)) } else { Err(mk(n * 2)) }
+}
+
+fn tried_err(n: U32) -> Result[U32, Buf[F32]] uses {Alloc} {
+  let r = res(n)
+  let b = r?
+  Ok(take(move b))
+}
+
+fn err_len(n: U32) -> U32 uses {Alloc} {
+  match tried_err(n) {
+    Ok(k) => k,
+    Err(b) => take(move b) + 100,
+  }
+}
+
+// The guard of the first arm reads `k` alone, that of the second its binding.
+fn guarded(n: U32, k: U32) -> U32 uses {Alloc} {
+  let o = opt(n)
+  var r: U32 = 0
+  match move o {
+    x if k > 3 => { r = 1000 + taken(move x) },
+    Some(b) if b.len() > 2 => { r = 100 + take(move b) },
+    y => { r = taken(move y) },
+  }
+  r
+}
+
+// A struct pattern takes the general path: each arm takes the value apart again.
+fn guarded_paths(n: U32) -> U32 uses {Alloc} {
+  let h = H { b: mk(n), n: n }
+  var r: U32 = 0
+  match move h {
+    H { b: b, n: k } if b.len() > k => { r = take(move b) + k },
+    H { b: b, n: k } if k > 2 => { r = take(move b) * 10 + k },
+    H { b: b, n: _ } => { r = take(move b) },
+  }
+  r
+}
+
+fn either_for(c: Bool, n: U32) -> U32 uses {Alloc} {
+  let xs = [mk(n), mk(n + 1)]
+  let ys = [mk(n + 5), mk(n + 6)]
+  var s: U32 = 0
+  for b in if c { xs } else { ys } {
+    s = s * 10 + b.len()
+  }
+  s + xs[0].len() * 100 + ys[1].len() * 1000
+}
+
+fn either_match(c: Bool, n: U32) -> U32 uses {Alloc} {
+  let o1 = opt(n)
+  let o2 = opt(n + 3)
+  var r: U32 = 0
+  match if c { o1 } else { o2 } {
+    Some(b) => { r = b.len() },
+    None => { r = 9 },
+  }
+  r * 100 + taken(move o1) * 10 + taken(move o2)
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k + 1
+  k - 1
+}
+
+// A head that is a place borrowed, taken apart by a pattern that moves nothing, is evaluated once (§5.4): its index
+// too, of wildcards alone, nested, of a Copy binding, and of two such lets in a row.
+fn wild_tuple(xs: [(Buf[F32], Buf[F32]); 2], inout cnt: U32) -> U32 {
+  let (_, _) = xs[bump(inout cnt)]
+  cnt
+}
+
+fn wild_struct(hs: [H; 2], inout cnt: U32) -> U32 {
+  let H { b: _, n: _ } = hs[bump(inout cnt)]
+  cnt
+}
+
+fn wild_nested(xs: [((Buf[F32], Buf[F32]), Buf[F32]); 2], inout cnt: U32) -> U32 {
+  let ((_, _), _) = xs[bump(inout cnt)]
+  cnt
+}
+
+fn copy_bound(xs: [((Buf[F32], U32), Buf[F32]); 2], inout cnt: U32) -> U32 {
+  let ((_, k), _) = xs[bump(inout cnt)]
+  k * 10 + cnt
+}
+
+fn wild_twice(xs: [(Buf[F32], Buf[F32]); 2], inout cnt: U32) -> U32 {
+  let (_, _) = xs[bump(inout cnt)]
+  let (_, _) = xs[bump(inout cnt)]
+  cnt
+}
+
+test "the owned bindings of a let take its parts" {
+  assert a_let_of_a_place_moved(3) == 34
+  assert a_let_of_a_value_made(3) == 34
+  assert a_let_of_a_struct(3) == 37
+}
+
+test "the owned bindings of an arm and of a for take the payload and the elements" {
+  assert an_arm_of_a_match_move(4) == 4
+  assert an_arm_of_a_match_move(0) == 0
+  assert an_arm_of_a_value_made(5) == 5
+  assert an_arm_of_a_value_made(0) == 0
+  assert the_elements_moved(1) == 123
+  assert the_pairs_moved(1) == 1234
+}
+
+test "? takes the payload it gives and the one it returns" {
+  assert or_zero(tried(3)) == 3
+  assert or_zero(tried(0)) == 0
+  assert or_zero(tried_made(3)) == 4
+  assert err_len(2) == 2
+  assert err_len(6) == 112
+}
+
+test "an arm with a guard owns the value once it is chosen" {
+  assert guarded(4, 5) == 1004
+  assert guarded(0, 9) == 1050
+  assert guarded(4, 0) == 104
+  assert guarded(2, 0) == 2
+  assert guarded(0, 0) == 50
+  assert guarded_paths(4) == 44
+  assert guarded_paths(2) == 2
+}
+
+test "a head of tails that are places borrows them" {
+  assert either_for(true, 1) == 7112
+  assert either_for(false, 1) == 7167
+  assert either_match(true, 2) == 225
+  assert either_match(false, 2) == 525
+}
+
+test "the index of a head borrowed and taken apart is evaluated once" {
+  var c1: U32 = 0
+  assert wild_tuple([pair(1), pair(2)], inout c1) == 1
+  var c2: U32 = 0
+  assert wild_struct([H { b: mk(1), n: 1 }, H { b: mk(2), n: 2 }], inout c2) == 1
+  var c3: U32 = 0
+  assert wild_nested([(pair(1), mk(1)), (pair(2), mk(2))], inout c3) == 1
+  var c4: U32 = 0
+  assert copy_bound([((mk(1), 3), mk(1)), ((mk(2), 4), mk(2))], inout c4) == 31
+  var c5: U32 = 0
+  assert wild_twice([pair(1), pair(2)], inout c5) == 2
+}

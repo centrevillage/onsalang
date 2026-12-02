@@ -34,15 +34,13 @@
 //!   bare nowhere a value is taken (a `move` argument, a value stored, and
 //!   the value of a block or an arm there; [`V::owned_taking`]): the
 //!   lowering moves it. The value of a `Let` of an `Unowned` and its tails
-//!   are not taken (the bits of places).
+//!   are not taken (the bits of places); that of another `Let` is.
 //!
 //! Left to later units, each at one condition here or a place to add one:
 //! R7 of a `hoisted` local (U4, which drops it: [`V::owned_let`]); the
 //! requirement of R8, an assignment of the whole to a local not live (U5,
-//! which drops it first: [`V::owned_place`]); R13 of the value of a `Let`
-//! of an owned local (U3-2, which moves the bindings of a head:
-//! [`V::owned_taking`]); the parts, the leaks, the tags and the elements
-//! (U6).
+//! which drops it first: [`V::owned_place`]); the parts, the leaks, the
+//! tags and the elements (U6).
 //!
 //! A loop (decision 1, 1, on one walk): in it, the state of a local is an
 //! effect on its head, a pair: whether a path keeps the state of the head
@@ -328,14 +326,17 @@ impl V<'_> {
 
     /// R13: before child `c` of `of`, whether its value is taken where it
     /// goes, set; the one before given back. A `move` argument and a value
-    /// stored (`Role::Dest`) are taken, but the value of a `Let` (of an
-    /// `Unowned`, the bits of places; of an owned local, U3-2, which moves
-    /// the bindings of a head); the value of a block of an expression (an
-    /// arm, a block expression) goes where the expression's does.
+    /// stored (`Role::Dest`) are taken, but the value of a `Let` of an
+    /// `Unowned` (the bits of places); the value of a block of an expression
+    /// (an arm, a block expression) goes where the expression's does.
     pub(super) fn owned_taking(&mut self, of: Of<'_>, c: &Child<'_>) -> bool {
+        let unowned = |l: LocalId| self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Unowned);
         let taking = match *c {
             Child::Expr(_, _, Role::Consume) => true,
-            Child::Expr(_, _, Role::Dest) => !matches!(of, Of::Stmt(Stmt { kind: StmtKind::Let(..), .. })),
+            Child::Expr(_, _, Role::Dest) => match of {
+                Of::Stmt(Stmt { kind: StmtKind::Let(l, _), .. }) => !unowned(*l),
+                _ => true,
+            },
             Child::Block(..) => self.owned.taking && matches!(of, Of::Expr(_)),
             Child::Expr(..) | Child::Place(..) => false,
         };

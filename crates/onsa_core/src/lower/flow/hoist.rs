@@ -172,7 +172,9 @@ fn work_of(
                 return Err(unsupported(span, Feature::ValueMatch, &[]));
             }
             let v = cond_value(lw, cx, info, *scrutinee, s, state)?;
-            let m = lower_match_with(lw, cx, e, v, arms, Types::UNIT, &mut |lw, cx, i| under(lw, cx, arms[i].body))?;
+            let m = lower_match_with(lw, cx, e, (v, None), arms, Types::UNIT, &mut |lw, cx, i| {
+                under(lw, cx, arms[i].body)
+            })?;
             push_expr_stmt(m, out);
         }
         AK::If { tilde: Some(_), .. } => tilde_if_work(lw, cx, info, e, s, state, out)?,
@@ -356,7 +358,7 @@ fn arm_write(
         let (test, binds) = arm_test(lw, cx, pat, &place)?;
         let mut inner = Vec::new();
         if binds {
-            pat_bind(lw, cx, pat, &place, &mut inner)?;
+            pat_bind(lw, cx, pat, (&place, None), &mut inner)?;
         }
         levels.push((span, before, test, inner));
     }

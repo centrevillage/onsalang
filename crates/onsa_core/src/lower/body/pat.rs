@@ -5,47 +5,74 @@ use onsa_sema::binding::Bind;
 
 // ---------------------------------------------------------------- patterns
 
-/// Bind an irrefutable pattern (`let`, `for`, switch arms) to `value`.
-pub(crate) fn bind_irrefutable(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, value: Expr, out: &mut Vec<Stmt>) -> R<()> {
-    bind(lw, cx, pat, At::of(value), false, out)
+/// Bind an irrefutable pattern (`let`, `for`, switch arms) to the head
+/// `value`, of what its consumption does (`how`, [`super::expr::lower_head`]).
+pub(crate) fn bind_irrefutable(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    pat: PatId,
+    (value, how): (Expr, Option<Outcome>),
+    out: &mut Vec<Stmt>,
+) -> R<()> {
+    bind(lw, cx, pat, At::of(value, how), false, out, None)
 }
 
 /// Bindings of a (possibly refutable) pattern once it is known to match.
-pub(crate) fn pat_bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr, out: &mut Vec<Stmt>) -> R<()> {
-    bind(lw, cx, pat, At::of(place.clone()), true, out)
+pub(crate) fn pat_bind(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    pat: PatId,
+    (place, how): (&Expr, Option<Outcome>),
+    out: &mut Vec<Stmt>,
+) -> R<()> {
+    bind(lw, cx, pat, At::of(place.clone(), how), true, out, None)
 }
 
 /// A value a pattern is bound to, and the place it is when it is one: the
 /// steps of the pattern are pushed to both, a field (`Place::Field`) and a
-/// field of a variant (`Place::Payload`, of which no expression is a place).
+/// field of a variant (`Place::Payload`, of which no expression is a place);
+/// and what the consumption of the head does (`how`, none of a value made).
 #[derive(Clone)]
 struct At {
     e: Expr,
     place: Option<Place>,
+    how: Option<Outcome>,
 }
 
 impl At {
-    fn of(e: Expr) -> At {
+    fn of(e: Expr, how: Option<Outcome>) -> At {
         let place = e.as_place();
-        At { e, place }
+        At { e, place, how }
     }
 
     fn field(self, lw: &Lowerer, i: u32) -> R<At> {
         let place = self.place.map(|p| Place::Field(Box::new(p), i));
-        Ok(At { e: field(lw, self.e, i)?, place })
+        Ok(At { e: field(lw, self.e, i)?, place, how: self.how })
     }
 
     fn named(self, lw: &Lowerer, name: &ast::Ident) -> R<At> {
         let e = field_by_name(lw, self.e, &name.name, name.span)?;
         let ExprKind::Field { index, .. } = e.kind else { return Err(internal(name.span, "a field of no field")) };
         let place = self.place.map(|p| Place::Field(Box::new(p), index));
-        Ok(At { e, place })
+        Ok(At { e, place, how: self.how })
     }
 
     fn payload(self, lw: &Lowerer, tag: u32, i: u32) -> R<At> {
         let place = self.place.map(|p| Place::Payload(Box::new(p), tag, i));
-        Ok(At { e: payload(lw, self.e, tag, i)?, place })
+        Ok(At { e: payload(lw, self.e, tag, i)?, place, how: self.how })
     }
+}
+
+/// The owned bindings of a type not Copy of an arm with a guard, bound once
+/// it passes (§7: the value is one till an arm is chosen, E0715): their
+/// `Let`s, and of each the guard reads (`read`, the locals it reads), the
+/// alias of its place it reads it by (an alias, as of a borrow: a payload
+/// is no expression of a place).
+#[derive(Default)]
+struct Late {
+    lets: Vec<Stmt>,
+    read: std::collections::HashSet<u32>,
+    reads: Vec<(u32, Expr)>,
 }
 
 /// The one walk of the bindings of pattern `pat` to `at` (W8-04): of a
@@ -53,13 +80,22 @@ impl At {
 /// named already (`lower_match_with`); else (`let`, `for`) any value, named
 /// once ([`name_value`]) where the pattern takes it apart, and evaluated
 /// where it binds nothing. Each binding is bound to the steps of the
-/// pattern from it ([`bind_local`]). (W8-06 binds the arms of a choice of
-/// many by the same walk, each arm from the place of the subject.)
-fn bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, out: &mut Vec<Stmt>) -> R<()> {
+/// pattern from it ([`bind_local`]), those of an arm with a guard to `late`.
+/// (W8-06 binds the arms of a choice of many by the same walk, each arm
+/// from the place of the subject.)
+fn bind(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    pat: PatId,
+    at: At,
+    refutable: bool,
+    out: &mut Vec<Stmt>,
+    mut late: Option<&mut Late>,
+) -> R<()> {
     let p = cx.ast.pat(pat);
     let span = p.span;
     match &p.kind {
-        PatKind::Bind(_) => bind_local(lw, cx, (cx.pat_local(pat)?, span), at, out),
+        PatKind::Bind(_) => bind_local(lw, cx, (cx.pat_local(pat)?, span), at, out, late),
         PatKind::Wild | PatKind::Path(_) => {
             if !refutable {
                 push_expr_stmt(at.e, out);
@@ -73,14 +109,14 @@ fn bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, ou
         PatKind::Tuple(elems) => {
             let base = whole(lw, cx, pat, at, refutable, "__tuple", out);
             for (i, &el) in elems.iter().enumerate() {
-                bind(lw, cx, el, base.clone().field(lw, i as u32)?, refutable, out)?;
+                bind(lw, cx, el, base.clone().field(lw, i as u32)?, refutable, out, late.as_deref_mut())?;
             }
             Ok(())
         }
         PatKind::Struct { fields, .. } => {
             let base = whole(lw, cx, pat, at, refutable, "__struct", out);
             for (name, fp) in fields {
-                bind(lw, cx, *fp, base.clone().named(lw, name)?, refutable, out)?;
+                bind(lw, cx, *fp, base.clone().named(lw, name)?, refutable, out, late.as_deref_mut())?;
             }
             Ok(())
         }
@@ -88,7 +124,7 @@ fn bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, ou
             let (tag, _) = ctor_of(lw, cx, pat, at.e.ty)?;
             let base = whole(lw, cx, pat, at, refutable, "__variant", out);
             for (i, &el) in elems.iter().enumerate() {
-                bind(lw, cx, el, base.clone().payload(lw, tag, i as u32)?, refutable, out)?;
+                bind(lw, cx, el, base.clone().payload(lw, tag, i as u32)?, refutable, out, late.as_deref_mut())?;
             }
             Ok(())
         }
@@ -96,26 +132,31 @@ fn bind(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, ou
 }
 
 /// The value pattern `pat` takes apart: of a refutable one `at`, a place;
-/// else `at` named once, by an alias of a place, of a position that
-/// borrows it when the pattern binds a borrow.
+/// a place `at` of a pattern that moves a part too, whose parts its
+/// bindings take (W8-04: the root of a `Move` is no alias, V-11): a local,
+/// or the element of a `for` at its `__i` (an element moves with its array
+/// alone, §5.2), read again of the same value; else `at` named once, by an
+/// alias of a place (its index evaluated once, §5.4).
 fn whole(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, at: At, refutable: bool, name: &str, out: &mut Vec<Stmt>) -> At {
-    if refutable {
+    if refutable || at.place.is_some() && moves(lw, cx, pat) {
         return at;
     }
-    let borrowed = borrows(cx, pat);
-    At::of(name_value(cx, (at.e, at.place), borrowed, out, (name, &mut lw.m)))
+    At::of(name_value(cx, (at.e, at.place), out, (name, &mut lw.m)), at.how)
 }
 
-/// Whether pattern `pat` binds a borrow (§5.4): the head it is of is of the
-/// row of a borrow, and so are all its bindings.
-fn borrows(cx: &FnCx, pat: PatId) -> bool {
+/// Whether pattern `pat` has a binding that takes what it is bound to (an
+/// owned one of a type not Copy, [`bind_local`]).
+fn moves(lw: &mut Lowerer, cx: &FnCx, pat: PatId) -> bool {
     match &cx.ast.pat(pat).kind {
-        PatKind::Bind(_) => cx.pat_local(pat).is_ok_and(|l| borrowed(cx, l)),
+        PatKind::Bind(_) => cx.pat_local(pat).is_ok_and(|l| {
+            let ty = cx.locals.get(l.0 as usize).map(|x| x.ty);
+            !borrowed(cx, l) && ty.is_some_and(|t| !lw.m.copy(t))
+        }),
         PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) => false,
         PatKind::Tuple(es) | PatKind::TupleStruct { elems: es, .. } | PatKind::Or(es) => {
-            es.iter().any(|&e| borrows(cx, e))
+            es.iter().any(|&e| moves(lw, cx, e))
         }
-        PatKind::Struct { fields, .. } => fields.iter().any(|(_, p)| borrows(cx, *p)),
+        PatKind::Struct { fields, .. } => fields.iter().any(|(_, p)| moves(lw, cx, *p)),
     }
 }
 
@@ -129,14 +170,38 @@ fn borrowed(cx: &FnCx, l: LocalId) -> bool {
 /// R-484), else a `let` that owns nothing of tails that read places
 /// (`owns::let_kind`, of several tails: `if c { h1.b } else { h2.b }`); of
 /// a Copy borrow, its value when it is bound (§5.4); an owned binding owns
-/// what it is bound to.
-fn bind_local(lw: &mut Lowerer, cx: &mut FnCx, (l, span): (LocalId, Span), at: At, out: &mut Vec<Stmt>) -> R<()> {
+/// what it is bound to: of a type not Copy, it takes the place it is bound
+/// to when it is one (W8-04, [`super::expr::take`]), of an arm with a guard
+/// once it passes (`late`), an alias of the place here where it reads it.
+fn bind_local(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (l, span): (LocalId, Span),
+    at: At,
+    out: &mut Vec<Stmt>,
+    late: Option<&mut Late>,
+) -> R<()> {
     let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty) else {
         return Err(internal(span, "a binding of no local"));
     };
     let (borrowed, copy) = (borrowed(cx, l), lw.m.copy(ty));
     let (kind, s) = match at.place {
         Some(p) if borrowed && !copy => (LocalKind::Alias { write: false }, StmtKind::Alias(l, p)),
+        Some(p) if !copy => {
+            let s = stmt(span, StmtKind::Let(l, super::expr::take(&mut lw.m, at.e, Some(p.clone()), at.how)));
+            cx.locals[l.0 as usize].kind = LocalKind::Value;
+            let Some(late) = late else {
+                out.push(s);
+                return Ok(());
+            };
+            late.lets.push(s);
+            if late.read.contains(&l.0) {
+                let r = cx.alias(&cx.locals[l.0 as usize].name.clone(), ty, false);
+                out.push(stmt(span, StmtKind::Alias(r, p)));
+                late.reads.push((l.0, local_expr(cx, r, span)));
+            }
+            return Ok(());
+        }
         _ => {
             let mut e = at.e;
             let kind = match borrowed {
@@ -281,8 +346,8 @@ pub(super) fn lower_match(
     arms: &[ast::MatchArm],
     ty: CTy,
 ) -> R<Expr> {
-    let s = super::expr::lower_head(lw, cx, scrutinee)?;
-    lower_match_with(lw, cx, e, s, arms, ty, &mut |lw, cx, i| lower_block_expr(lw, cx, arms[i].body))
+    let head = super::expr::lower_head(lw, cx, scrutinee)?;
+    lower_match_with(lw, cx, e, head, arms, ty, &mut |lw, cx, i| lower_block_expr(lw, cx, arms[i].body))
 }
 
 /// The test of the arm pattern `pat` against `place` (none: always), and
@@ -298,7 +363,8 @@ pub(crate) fn arm_test(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr
     Ok((Some(bool_lit(span, false)), false))
 }
 
-/// The `match` `e` of the lowered scrutinee `s`, whose arm `i` has the body
+/// The `match` `e` of the lowered scrutinee `s`, of what its consumption
+/// does (`how`, [`super::expr::lower_head`]), whose arm `i` has the body
 /// `body(i)`, lowered after the bindings of its pattern: of the flow body
 /// too, whose hoisted fields its arms write (§11.3).
 #[allow(clippy::too_many_arguments)]
@@ -306,7 +372,7 @@ pub(crate) fn lower_match_with(
     lw: &mut Lowerer,
     cx: &mut FnCx,
     e: ExprId,
-    s: Expr,
+    (s, how): (Expr, Option<Outcome>),
     arms: &[ast::MatchArm],
     ty: CTy,
     body: &mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
@@ -339,14 +405,14 @@ pub(crate) fn lower_match_with(
             let mut b = Vec::new();
             match &cx.ast.pat(arm.pat).kind {
                 PatKind::Wild | PatKind::Bind(_) => {
-                    pat_bind(lw, cx, arm.pat, &place, &mut b)?;
+                    pat_bind(lw, cx, arm.pat, (&place, how), &mut b)?;
                     let body = body(lw, cx, i)?;
                     b.extend(body.stmts);
                     default = Some(Block { stmts: b, value: if want { body.value } else { None } });
                 }
                 _ => {
                     let (tag, _) = ctor_of(lw, cx, arm.pat, place.ty)?;
-                    pat_bind(lw, cx, arm.pat, &place, &mut b)?;
+                    pat_bind(lw, cx, arm.pat, (&place, how), &mut b)?;
                     let body = body(lw, cx, i)?;
                     b.extend(body.stmts);
                     let blk = Block { stmts: b, value: if want { body.value } else { None } };
@@ -365,47 +431,11 @@ pub(crate) fn lower_match_with(
             Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(sw)) }))
         });
     }
-    // General path: the arms in order, each `if test { binds; [if guard] { body; leave } }`
-    // (a guard may fall through to the next), until one leaves (R-554).
+    // General path: the arms in order, until one leaves (R-554).
     let result = if want { Some(cx.temp("__result", ty)) } else { None };
     let mut exits = Vec::new();
-    for (i, arm) in arms.iter().enumerate() {
-        let (test, binds) = arm_test(lw, cx, arm.pat, &place)?;
-        // The last arm of no guard: a value that reaches it is of its pattern
-        // (§7, only those count to cover all), so it has no test, and no path
-        // falls through the `match`. Its test is made still: of a pattern of
-        // no lowering, `arm_test` says so (E0200).
-        let test = test.filter(|_| i + 1 < arms.len() || arm.guard.is_some());
-        let mut inner = Vec::new();
-        if binds {
-            pat_bind(lw, cx, arm.pat, &place, &mut inner)?;
-        }
-        let body = body(lw, cx, i)?;
-        let diverges = body.diverges();
-        let mut body_stmts = body.stmts;
-        match (result, body.value) {
-            (Some(r), Some(v)) => body_stmts.push(stmt(span, StmtKind::Assign(Place::Local(r), *v))),
-            (Some(_), None) if !diverges => return Err(internal(span, "match arm without a value")),
-            (_, Some(v)) => push_expr_stmt(*v, &mut body_stmts),
-            _ => {}
-        }
-        if !diverges {
-            body_stmts.push(stmt(span, StmtKind::Leave));
-        }
-        match arm.guard {
-            Some(g) => {
-                let gc = lower_expr(lw, cx, g)?;
-                inner.push(stmt(span, StmtKind::If(gc, Block { stmts: body_stmts, value: None }, Block::default())));
-            }
-            None => inner.extend(body_stmts),
-        }
-        exits.push(Block {
-            stmts: match test {
-                Some(t) => vec![stmt(span, StmtKind::If(t, Block { stmts: inner, value: None }, Block::default()))],
-                None => inner,
-            },
-            value: None,
-        });
+    for i in 0..arms.len() {
+        exits.push(lower_arm(lw, cx, (arms, i), (&place, how), (result, span), body)?);
     }
     stmts.push(stmt(span, StmtKind::Exits(exits)));
     // The general path gives no value yet (R-06): its result is assigned in
@@ -415,4 +445,76 @@ pub(crate) fn lower_match_with(
         return Err(unsupported(span, Feature::ValueMatch, &[]));
     }
     Ok(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: None })))
+}
+
+/// Of the general path of a `match` of `place` (of `how`, its head), arm
+/// `i`: `if test { binds; [if guard] { body; leave } }` (a guard may fall
+/// through to the next arm), its value assigned to `result`. The owned
+/// bindings of a type not Copy of an arm with a guard are bound once it
+/// passes (`Late`): in it, each it reads ([`guard_reads`]) is read by an
+/// alias of its place (`FnCx::guarded`).
+fn lower_arm(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (arms, i): (&[ast::MatchArm], usize),
+    (place, how): (&Expr, Option<Outcome>),
+    (result, span): (Option<LocalId>, Span),
+    body: &mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
+) -> R<Block> {
+    let arm = &arms[i];
+    let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
+    // The last arm of no guard: a value that reaches it is of its pattern
+    // (§7, only those count to cover all), so it has no test, and no path
+    // falls through the `match`. Its test is made still: of a pattern of
+    // no lowering, `arm_test` says so (E0200).
+    let test = test.filter(|_| i + 1 < arms.len() || arm.guard.is_some());
+    let mut late = Late { read: arm.guard.map(|g| guard_reads(cx, g)).unwrap_or_default(), ..Late::default() };
+    let mut inner = Vec::new();
+    if binds {
+        let at = At::of(place.clone(), how);
+        bind(lw, cx, arm.pat, at, true, &mut inner, arm.guard.is_some().then_some(&mut late))?;
+    }
+    let body = body(lw, cx, i)?;
+    let diverges = body.diverges();
+    let mut body_stmts = std::mem::take(&mut late.lets);
+    body_stmts.extend(body.stmts);
+    match (result, body.value) {
+        (Some(r), Some(v)) => body_stmts.push(stmt(span, StmtKind::Assign(Place::Local(r), *v))),
+        (Some(_), None) if !diverges => return Err(internal(span, "match arm without a value")),
+        (_, Some(v)) => push_expr_stmt(*v, &mut body_stmts),
+        _ => {}
+    }
+    if !diverges {
+        body_stmts.push(stmt(span, StmtKind::Leave));
+    }
+    match arm.guard {
+        Some(g) => {
+            // Of the bindings of this arm alone: a guard in it adds its own.
+            let keys: Vec<u32> = late.reads.iter().map(|r| r.0).collect();
+            cx.guarded.extend(late.reads);
+            let gc = lower_expr(lw, cx, g);
+            for k in &keys {
+                cx.guarded.remove(k);
+            }
+            inner.push(stmt(span, StmtKind::If(gc?, Block { stmts: body_stmts, value: None }, Block::default())));
+        }
+        None => inner.extend(body_stmts),
+    }
+    let stmts = match test {
+        Some(t) => vec![stmt(span, StmtKind::If(t, Block { stmts: inner, value: None }, Block::default()))],
+        None => inner,
+    };
+    Ok(Block { stmts, value: None })
+}
+
+/// The locals the guard `g` reads, of the walk of it once.
+fn guard_reads(cx: &FnCx, g: ExprId) -> std::collections::HashSet<u32> {
+    let (mut read, mut work) = (std::collections::HashSet::new(), vec![g]);
+    while let Some(e) = work.pop() {
+        if let Some(Target::Local(l)) = cx.info.targets.get(&e) {
+            read.insert(l.0);
+        }
+        work.extend(cx.ast.sub_exprs(e));
+    }
+    read
 }

@@ -142,13 +142,55 @@ fn a_value_taken_is_a_move_and_a_head_stays_a_place() {
     assert!(item("dupit__U32").contains("(x, x)"), "{}", item("dupit__U32"));
     let g = item("generic");
     assert!(g.contains("t.keep__U32(move n)") && g.contains("t.keep__Buf_F32(move t.mk(n))"), "{g}");
-    // The heads: no `__match`, `__seq`, `__tuple` nor `__try` of a `Move`.
+    // The heads: no `__match`, `__seq`, `__tuple` nor `__try` of a `Move`;
+    // the owned bindings of a type not Copy, and `?`, move the paths (U3-2).
     let h = format!("{}{}", item("heads"), item("tried"));
-    assert!(h.contains("switch o {") && h.contains("payload(o, Some, 0)"), "{h}");
-    assert!(h.contains("xs[known __i]") && h.contains("= t.0") && h.contains("t.take(move move b)"), "{h}");
-    assert!(!h.contains("= move o") && !h.contains("= move xs") && !h.contains("= move t"), "{h}");
+    assert!(h.contains("switch o {") && h.contains("let b: Buf[F32] = move payload(o, Some, 0)"), "{h}");
+    assert!(h.contains("let x: Buf[F32] = move xs[known __i]") && h.contains("let a: Buf[F32] = move t.0"), "{h}");
+    assert!(h.contains("let k: U32 = t.1") && h.contains("t.take(move move b)"), "{h}");
+    assert!(item("tried").contains("      move payload(o, Some, 0)\n"), "{}", item("tried"));
+    assert!(["__match", "__seq", "__tuple", "__try"].iter().all(|t| !h.contains(t)), "{h}");
     assert!(item("poly").contains("\n    move __arr\n  }, n: n }"), "{}", item("poly"));
     // `b = move b` folded: a read of `b`, which stays live (V-11 passes).
     let f = item("self_move");
     assert!(f.contains("\n  b\n  len(span(b))") && !f.contains("b = "), "{f}");
+}
+
+/// W8-04 U3-2: of an arm with a guard, an owned binding of a type not Copy
+/// is bound once the guard passes, which reads it by an alias of its place
+/// (§7, E0715); a binding of a type Copy is bound before it. `?` moves the
+/// payload it returns too. A head of tails that are places owns nothing.
+const GUARDED: &str = "pub struct H {\n  b: Buf[F32],\n  n: U32,\n}\n\
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {\n  b.len()\n}\n\
+fn eat(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {\n  0\n}\n\
+pub fn guarded(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {\n  var r: U32 = 0\n  match move o {\n    \
+x if k > 3 => {\n      r = eat(move x)\n    },\n    Some(b) if b.len() > 2 => {\n      r = take(move b)\n    },\n    \
+y => {\n      r = eat(move y)\n    },\n  }\n  r\n}\n\
+pub fn paths(move h: H) -> U32 uses {Alloc} {\n  var r: U32 = 0\n  match move h {\n    \
+H { b: b, n: k } if k > b.len() => {\n      r = take(move b)\n    },\n    H { b: b, n: _ } => {\n      r = take(move b)\n    },\n  }\n  r\n}\n\
+pub fn err(move r: Result[Buf[F32], Buf[F32]]) -> Result[U32, Buf[F32]] uses {Alloc} {\n  let b = r?\n  Ok(take(move b))\n}\n\
+pub fn tails(c: Bool, xs: [Buf[F32]; 2], ys: [Buf[F32]; 2]) -> U32 {\n  var s: U32 = 0\n  \
+for b in if c { xs } else { ys } {\n    s = s + b.len()\n  }\n  s\n}\n";
+
+#[test]
+fn the_owned_bindings_of_an_arm_with_a_guard_are_bound_once_it_passes() {
+    let m = crate::tests::core_unnormalized(GUARDED);
+    let item = |name: &str| crate::dump::dump_item(&m, &format!("t.{name}"));
+    let g = item("guarded");
+    // The whole: no `Move` before the guard, nor an alias of it, which the
+    // guard does not read.
+    let at = |s: &str| g.find(s).unwrap_or_else(|| panic!("no {s:?} in {g}"));
+    assert!(!g.contains("alias x@") && at("if (k > 3:U32) {") < at("= move o\n"), "{g}");
+    // A path: the guard reads the alias, then the payload moves.
+    assert!(g.contains("alias b@") && g.contains("if (len(span(b@"), "{g}");
+    assert!(at("if (len(span(b@") < at("= move payload(o, Some, 0)\n"), "{g}");
+    assert_eq!(g.matches("move o\n").count(), 2, "{g}");
+    let p = item("paths");
+    // Of a type Copy, before the guard; the guard reads both.
+    let pat = |s: &str| p.find(s).unwrap_or_else(|| panic!("no {s:?} in {p}"));
+    assert!(pat("let k: U32 = h.1") < pat("if (k > len(span(b@") && pat("if (k >") < pat("= move h.0\n"), "{p}");
+    let e = item("err");
+    assert!(e.contains("move payload(r, Ok, 0)") && e.contains(".Err(move payload(r, Err, 0))"), "{e}");
+    assert!(item("tails").contains("let unowned __seq: [Buf[F32]; 2] = if c {"), "{}", item("tails"));
+    assert_eq!(crate::verify::verify_form(&m, m.form), Ok(()));
 }

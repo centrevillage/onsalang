@@ -373,7 +373,7 @@ impl<'b> Gen<'b> {
         let stage = self.flow().now.stage;
         for l in info.consts_at(stage) {
             let v = lower_expr(lw, &mut self.cx, l.init)?;
-            bind_irrefutable(lw, &mut self.cx, l.pat, v, &mut self.stmts)?;
+            bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
         }
         Ok(())
     }
@@ -393,7 +393,7 @@ impl<'b> Gen<'b> {
                 continue;
             }
             let v = lower_expr(lw, &mut self.cx, l.init)?;
-            bind_irrefutable(lw, &mut self.cx, l.pat, v, &mut self.stmts)?;
+            bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
             for &loc in &l.locals {
                 if let Some(of) = info.kept_field(loc) {
                     let f = sfield(lw, info, state, of, l.span)?;

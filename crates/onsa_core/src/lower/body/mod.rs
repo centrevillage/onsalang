@@ -58,6 +58,10 @@ pub(crate) struct FnCx<'b> {
     /// Whether this body lowered a placeholder (S-67), whatever the unit
     /// that lowers it.
     pub placeholder: bool,
+    /// In the guard of an arm of a `match`, its owned bindings of a type not
+    /// Copy, bound once it passes: each read of one is of an alias of its
+    /// place (`pat::lower_arm`, §7).
+    pub guarded: std::collections::HashMap<u32, Expr>,
 }
 
 /// A binding of a unit: its type, where it is converted (the limits of
@@ -160,6 +164,7 @@ impl<'b> FnCx<'b> {
             flow: None,
             constant: false,
             placeholder: false,
+            guarded: std::collections::HashMap::new(),
         })
     }
 
@@ -372,7 +377,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
         AS::Let { pat, init, .. } => {
             // One binding takes the value; another pattern is of a head.
             let v = match cx.ast.pat(*pat).kind {
-                PatKind::Bind(_) => lower_expr(lw, cx, *init)?,
+                PatKind::Bind(_) => (lower_expr(lw, cx, *init)?, None),
                 _ => expr::lower_head(lw, cx, *init)?,
             };
             bind_irrefutable(lw, cx, *pat, v, out)
@@ -488,7 +493,7 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
     let mut bind = |cx: &mut FnCx, m: &mut Module, mut x: Expr, written: bool| {
         if !written {
             let place = x.as_place();
-            return name_value(cx, (x, place), true, out, ("__shown", m));
+            return name_value(cx, (x, place), out, ("__shown", m));
         }
         let (span, copy) = (x.span, m.copy(x.ty));
         let kind = crate::owns::let_kind(&mut x, copy, &mut |ty| cx.temp("__owned", ty));
@@ -574,7 +579,7 @@ fn lower_for(
     }
     // Sequence: index loop over a place named once (or a temporary holding
     // the value); of a `move`, the place kept ([`materialize_kept`]).
-    let seq = expr::lower_head(lw, cx, iter)?;
+    let (seq, how) = expr::lower_head(lw, cx, iter)?;
     let seq = match moved {
         true => materialize_kept(cx, seq, out, "__seq", &mut lw.m),
         false => materialize(cx, seq, out, "__seq", &mut lw.m),
@@ -603,7 +608,7 @@ fn lower_for(
     let i = cx.temp("__i", Types::U32);
     let mut stmts = Vec::new();
     let elem = index(seq, local_expr(cx, i, span), &lw.m.tys)?;
-    bind_irrefutable(lw, cx, pat, elem, &mut stmts)?;
+    bind_irrefutable(lw, cx, pat, (elem, how), &mut stmts)?;
     let b = lower_block_expr(lw, cx, body)?;
     let b = drop_value(b);
     stmts.extend(b.stmts);

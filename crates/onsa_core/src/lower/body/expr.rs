@@ -14,12 +14,32 @@ pub(crate) fn lower_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> 
 /// The head `e` of a `let` that takes a value apart, of a `match`, a `for`
 /// or a `?`, its parentheses and its `move` let go: a place stays one, not
 /// taken, whose parts the bindings and the tests read (W8-04). The head is
-/// lowered once, and these alone copy it: no `Move` is made twice.
-pub(super) fn lower_head(lw: &mut Lowerer, cx: &mut FnCx, mut e: ExprId) -> R<Expr> {
+/// lowered once, and these alone copy it: no `Move` is made twice. With
+/// it, what sema records its consumption does (none of a value made): the
+/// owned bindings move the parts they take, or copy them of a `Dup`.
+pub(super) fn lower_head(lw: &mut Lowerer, cx: &mut FnCx, mut e: ExprId) -> R<(Expr, Option<Outcome>)> {
+    let mut how = cx.info.outcomes.get(&e).copied();
     while let AK::Paren(inner) | AK::Move(inner) = cx.expr(e).kind {
         e = inner;
+        how = how.or(cx.info.outcomes.get(&e).copied());
     }
-    lower_taken(lw, cx, e, false)
+    Ok((lower_taken(lw, cx, e, false)?, how))
+}
+
+/// The value `x`, of the place `p` (none: no place), taken as its
+/// consumption `how` says (W8-04, the one map of it, D-15): of a place of a
+/// type not Copy as made (of an instance of a generic too, so a Copy one
+/// reads: decision 1, 3), a move (`Move`, `Release`, or of a head no record:
+/// a value made) is a `Move`, a copy a `Dup`; a path taken out (`TakeOut`)
+/// is read till U8, as is a value of no place: its tails are taken in it.
+pub(super) fn take(m: &mut Module, x: Expr, p: Option<Place>, how: Option<Outcome>) -> Expr {
+    let kind = match (p, how) {
+        (Some(_), Some(Outcome::TakeOut)) | (None, _) => return x,
+        (Some(_), _) if m.copy(x.ty) => return x,
+        (Some(p), Some(Outcome::Dup)) => ExprKind::Dup(p),
+        (Some(p), _) => ExprKind::Move(p),
+    };
+    Expr::new(x.ty, x.span, kind)
 }
 
 /// [`lower_expr`], its value taken when `take`.
@@ -48,27 +68,12 @@ fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<Expr
 }
 
 /// `x`, the lowered `e`, where sema records what a consumption of it does
-/// (`BodyInfo::outcomes`, W8-04): of a place of a type not Copy, as made
-/// (of an instance of a generic too, so a Copy one reads: decision 1, 3),
-/// a move (`Move`, `Release`) is a `Move`, a copy a `Dup`; a path taken out
-/// (`TakeOut`) is read till U8. Core reads no position (D-15). A value
-/// that is no place is given as it is, its tails taken in it.
+/// (`BodyInfo::outcomes`, W8-04), taken so ([`take`]). Core reads no
+/// position (D-15).
 fn consumed(lw: &mut Lowerer, cx: &FnCx, e: ExprId, x: Expr) -> Expr {
-    if cx.info.outcomes.is_empty() {
-        return x;
-    }
     let Some(&o) = cx.info.outcomes.get(&e) else { return x };
-    match o {
-        Outcome::Move | Outcome::Release => {
-            let copy = lw.m.copy(x.ty);
-            crate::owns::taken(x, copy)
-        }
-        Outcome::Dup => match x.as_place() {
-            Some(p) if !lw.m.copy(x.ty) => Expr::new(x.ty, x.span, ExprKind::Dup(p)),
-            _ => x,
-        },
-        Outcome::TakeOut => x,
-    }
+    let p = x.as_place();
+    take(&mut lw.m, x, p, Some(o))
 }
 
 fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
@@ -241,6 +246,11 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
     {
         return Ok(v.clone());
     }
+    if let Target::Local(l) = t
+        && let Some(v) = cx.guarded.get(&l.0)
+    {
+        return Ok(v.clone());
+    }
     let kind = match t {
         Target::Local(l) => ExprKind::Local(LocalId(l.0)),
         Target::ConstParam(i) => match cx.args.get(i as usize) {
@@ -379,7 +389,7 @@ pub(super) fn comparison(lw: &mut Lowerer, (op, op_span): (ABinOp, Span), l: Exp
 }
 
 fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy, span: Span) -> R<Expr> {
-    let v = lower_head(lw, cx, inner)?;
+    let (v, how) = lower_head(lw, cx, inner)?;
     // `?` leaves the innermost function (S-192), as `return` does.
     if cx.inline_depth > 0 {
         return Err(unsupported(span, Feature::TryInFromFn, &[]));
@@ -394,11 +404,18 @@ fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy,
     let mut stmts = Vec::new();
     let tmp = materialize(cx, v, &mut stmts, "__try", &mut lw.m);
     // `exit` returns itself, with its elements; `keep` gives its element.
+    // The operand is consumed (§5.2): each, of a type not Copy, is taken
+    // from its place (W8-04), copied of an operand copied.
     let n = lw.enum_variants(id)[exit as usize].1.len() as u32;
-    let fields = (0..n).map(|i| payload(lw, tmp.clone(), exit, i)).collect::<R<Vec<_>>>()?;
+    let part = |lw: &mut Lowerer, tag: u32, i: u32| {
+        let x = payload(lw, tmp.clone(), tag, i)?;
+        let p = tmp.as_place().map(|p| Place::Payload(Box::new(p), tag, i));
+        Ok(take(&mut lw.m, x, p, how))
+    };
+    let fields = (0..n).map(|i| part(lw, exit, i)).collect::<R<Vec<_>>>()?;
     let early = Expr::new(cx.ret, span, ExprKind::Variant { ty: ret_id, tag: exit, fields });
     let bad_block = Block { stmts: vec![stmt(span, StmtKind::Return(Some(early)))], value: None };
-    let good_block = Block { stmts: Vec::new(), value: Some(Box::new(payload(lw, tmp.clone(), keep, 0)?)) };
+    let good_block = Block { stmts: Vec::new(), value: Some(Box::new(part(lw, keep, 0)?)) };
     let mut arms = vec![(keep, good_block), (exit, bad_block)];
     arms.sort_by_key(|(t, _)| *t);
     let sw = Expr::new(ty, span, ExprKind::Switch { scrutinee: Box::new(tmp), arms, default: None });
