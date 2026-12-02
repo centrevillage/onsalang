@@ -19,6 +19,7 @@ use super::build::{
     after, balanced, bool_lit, field, field_by_name, float_text, index, inside, lit, local_expr, materialize,
     materialize_kept, name_value, payload, stmt, tag_of, u32_lit,
 };
+use super::drops::{Slot, Waiting};
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
 use crate::effects::{pure, repeatable, takes, writes_none};
 use crate::ir::*;
@@ -59,19 +60,14 @@ pub(crate) struct FnCx<'b> {
     /// that lowers it.
     pub placeholder: bool,
     /// In the guard of an arm of a `match`, its owned bindings of a type not
-    /// Copy, bound once it passes: each read of one is of an alias of its
-    /// place (`pat::lower_arm`, §7).
-    pub guarded: std::collections::HashMap<u32, Expr>,
+    /// Copy, bound once it passes (`pat::lower_arm`, §7), by their keys.
+    pub guarded: std::collections::HashMap<u32, Guarded>,
     /// The drop points of the body Core places (W8-04 U4).
     pub drops: super::drops::Drops,
     /// The bindings of sema bound, those of the scopes open last (the
     /// parameters, `let`, `var`, the bindings of an arm and of a `for`):
     /// [`super::drops::close`] takes those of the scope it closes.
     pub bound: Vec<LocalId>,
-    /// In the guard of an arm of a `match`, the place of each owned binding
-    /// of a type not Copy, bound once it passes: an exit in the guard drops
-    /// it there ([`super::drops::exit`]).
-    pub guard_paths: std::collections::HashMap<u32, Place>,
     /// The temporaries named and not dropped yet, in the order named
     /// (`drops::name`, W8-04 U4-2).
     pub held: Vec<super::drops::Held>,
@@ -85,6 +81,15 @@ pub(crate) struct FnCx<'b> {
     /// The root of the statement lowered, a `let`'s or a `var`'s value or
     /// an expression statement, whose temporaries its end drops.
     pub root: Option<ExprId>,
+}
+
+/// An owned binding of a type not Copy of an arm with a guard, in the
+/// guard ([`FnCx::guarded`]): the place it is bound to, which an exit in
+/// the guard drops ([`super::drops::exit`]), and the alias of it each read
+/// of it in the guard is of, if the guard reads it.
+pub(crate) struct Guarded {
+    pub place: Place,
+    pub read: Option<Expr>,
 }
 
 /// A binding of a unit: its type, where it is converted (the limits of
@@ -190,7 +195,6 @@ impl<'b> FnCx<'b> {
             guarded: std::collections::HashMap::new(),
             drops: super::drops::Drops::new(info),
             bound: Vec::new(),
-            guard_paths: std::collections::HashMap::new(),
             held: Vec::new(),
             scopes: Vec::new(),
             next_scope: 1,

@@ -5,14 +5,27 @@ use super::*;
 // ---------------------------------------------------------------- calls
 
 /// Lower call arguments against parameter types: an argument passed as a
-/// view (§5.3) is converted at its tails ([`lower_expr`]).
-fn lower_args(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], params: &[(Mode, CTy)]) -> R<Vec<Arg>> {
+/// view (§5.3) is converted at its tails ([`lower_expr`]), and named where
+/// a value waits at the call (`w`).
+fn lower_args(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    args: &[ast::Arg],
+    params: &[(Mode, CTy)],
+    w: &mut Waiting,
+) -> R<Vec<Arg>> {
     let mut out = Vec::new();
     for (a, &(pm, pt)) in args.iter().zip(params) {
-        let e = lower_expr(lw, cx, a.expr)?;
-        out.push(Arg { mode: pm, expr: of_type(e, pt, &lw.m.tys)? });
+        let e = of_type(lower_expr(lw, cx, a.expr)?, pt, &lw.m.tys)?;
+        out.push(Arg { mode: pm, expr: w.put(lw, cx, e, Slot::of(pm)) });
     }
     Ok(out)
+}
+
+/// The operands of the call `e` of `callee`: its receiver, if a method's,
+/// and its arguments.
+fn operands(cx: &FnCx, callee: ExprId, args: &[ast::Arg]) -> Vec<ExprId> {
+    onsa_sema::receiver(cx.ast, callee).into_iter().chain(args.iter().map(|a| a.expr)).collect()
 }
 
 /// `e` where a value of `want` goes and no view is recorded (an argument,
@@ -114,6 +127,7 @@ pub(super) fn lower_call(
 ) -> R<Expr> {
     let span = cx.expr(e).span;
     let Some(target) = cx.info.targets.get(&e).cloned() else { return Err(internal(span, "call without a target")) };
+    let mut w = Waiting::new(lw, cx, e, &operands(cx, callee, args))?;
     match target {
         Target::Fn { def, of, inst } => {
             // `T.default()` at a type with no declaration (§6.3): no other
@@ -127,17 +141,17 @@ pub(super) fn lower_call(
             let d = lw.a.def(def).clone();
             let DefKind::Fn(f) = &d.kind else { return Err(internal(span, "call to a non-fn")) };
             if f.target {
-                return lower_target_call(lw, cx, e, (def, f), &gargs, None, args, ty);
+                return lower_target_call(lw, cx, e, (def, f), &gargs, (None, w), args, ty);
             }
             let implicit = super::super::flow::implicit_params(lw, def, span)?;
             let params = sig_params(lw, f, &gargs, span)?;
-            let mut cargs = lower_args(lw, cx, args, &params)?;
+            let mut cargs = lower_args(lw, cx, args, &params, &mut w)?;
             for (at, _, id) in implicit {
                 let empty = Expr::new(lw.ty(TyKind::Struct(id)), span, ExprKind::Struct { ty: id, fields: Vec::new() });
                 cargs.insert(at, Arg { mode: Mode::Borrow, expr: empty });
             }
             let fid = lw.fn_id(def, gargs, span)?;
-            Ok(Expr::new(ty, span, ExprKind::Call { fn_: fid, args: cargs }))
+            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { fn_: fid, args: cargs })))
         }
         Target::Method { def, of, inst } => {
             let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
@@ -148,27 +162,26 @@ pub(super) fn lower_call(
             };
             // An array or a `Buf` receiver of a member of `Span[T]` is
             // converted as the types stage recorded it (§5.3).
-            let recv = lower_expr(lw, cx, base)?;
             let self_mode = core_mode(f.self_mode.unwrap_or(ast::Mode::Borrow));
+            let recv = lower_expr(lw, cx, base)?;
+            let recv = w.put(lw, cx, recv, Slot::of(self_mode));
             if f.target {
-                return lower_target_call(lw, cx, e, (def, f), &gargs, Some((recv, self_mode)), args, ty);
+                return lower_target_call(lw, cx, e, (def, f), &gargs, (Some((recv, self_mode)), w), args, ty);
             }
             let params = sig_params(lw, f, &gargs, span)?;
             let mut cargs = vec![Arg { mode: self_mode, expr: recv }];
-            cargs.extend(lower_args(lw, cx, args, &params)?);
+            cargs.extend(lower_args(lw, cx, args, &params, &mut w)?);
             let fid = lw.fn_id(def, gargs, span)?;
-            Ok(Expr::new(ty, span, ExprKind::Call { fn_: fid, args: cargs }))
+            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { fn_: fid, args: cargs })))
         }
         Target::Variant { index, .. } => {
             let TyKind::Enum(id) = *lw.m.tys.kind(ty) else { return Err(internal(span, "variant call type")) };
             let fields = lw.enum_variants(id)[index as usize].1.clone();
-            let params: Vec<(Mode, CTy)> = fields.into_iter().map(|t| (Mode::Borrow, t)).collect();
-            let cargs = lower_args(lw, cx, args, &params)?;
-            Ok(Expr::new(
-                ty,
-                span,
-                ExprKind::Variant { ty: id, tag: index, fields: cargs.into_iter().map(|a| a.expr).collect() },
-            ))
+            // A payload is owned by the value made.
+            let params: Vec<(Mode, CTy)> = fields.into_iter().map(|t| (Mode::Move, t)).collect();
+            let cargs = lower_args(lw, cx, args, &params, &mut w)?;
+            let fields = cargs.into_iter().map(|a| a.expr).collect();
+            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Variant { ty: id, tag: index, fields })))
         }
         Target::Panic => {
             let text = args.first().and_then(|a| cx.ast.panic_message(a));
@@ -192,7 +205,8 @@ fn sig_params(lw: &mut Lowerer, f: &SFnDef, gargs: &[GenericArg], span: Span) ->
 /// A call to a `target fn` of `std` (D-07): its row of the table, resolved
 /// by sema ([`onsa_sema::Analysis::prims`], S-69 (2)), instantiated at the
 /// type arguments of the call; `array.from_fn` is inlined. The receiver
-/// `recv` of a method is its first operand, as its `self` takes it.
+/// `recv` of a method is its first operand, as its `self` takes it; `w`
+/// names the operands where a value waits.
 #[allow(clippy::too_many_arguments)]
 fn lower_target_call(
     lw: &mut Lowerer,
@@ -200,7 +214,7 @@ fn lower_target_call(
     e: ExprId,
     (def, f): (DefId, &SFnDef),
     gargs: &[GenericArg],
-    recv: Option<(Expr, Mode)>,
+    (recv, mut w): (Option<(Expr, Mode)>, Waiting),
     args: &[ast::Arg],
     ty: CTy,
 ) -> R<Expr> {
@@ -219,8 +233,8 @@ fn lower_target_call(
         cargs.push(Arg { mode, expr: recv });
     }
     let params = sig_params(lw, f, gargs, span)?;
-    cargs.extend(lower_args(lw, cx, args, &params)?);
-    Ok(Expr::new(ty, span, ExprKind::Prim { prim, args: cargs }))
+    cargs.extend(lower_args(lw, cx, args, &params, &mut w)?);
+    Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Prim { prim, args: cargs })))
 }
 
 /// The primitive of the row of a `target` declaration at `gargs` (and the

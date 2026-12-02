@@ -5,18 +5,20 @@
 //! till it ends. Core reads sema's record by what it is found by, the
 //! binding, the exit or the expression, and reads no position again (D-15);
 //! whether a temporary it named is left at an exit, and whether surely, it
-//! knows of the Core it makes (decision 2, decision 1, 5). The other kinds
-//! are not placed yet (`Value` U4-3; `Overwrite`, `IterRest`, `Discard` and
-//! `Unplaced` U5; `Rest` and `TempRest` U8).
+//! knows of the Core it makes (decision 2, decision 1, 5). Of a consumer a
+//! value of an operand waits at (`Value`), it names the operands before it
+//! ([`Waiting`], U4-3), and an exit drops those it holds. The other kinds
+//! are not placed yet (`Overwrite`, `IterRest`, `Discard` and `Unplaced`
+//! U5; `Rest` and `TempRest` U8).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use onsa_diag::Span;
 use onsa_sema::body::{BodyInfo, Dropped};
 use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
-use super::build::{after, local_expr, stmt};
+use super::build::{after, local_expr, name_once, stmt};
 use super::drop::drop_stmt;
 use super::{Lowerer, R};
 use crate::ir::*;
@@ -35,6 +37,9 @@ pub(crate) struct Drops {
     /// Of a value made with a `Temp` point, where it is dropped: its
     /// consumer, or itself when it is read where it is made.
     temps: HashMap<ExprId, Span>,
+    /// The operands with a `Value` point, a temporary's (of a `Temp` point,
+    /// [`name`] holds it) not one: a value that waits at its consumer.
+    values: HashSet<ExprId>,
 }
 
 /// A temporary the lowering named ([`name`]), not dropped yet.
@@ -62,9 +67,13 @@ impl Drops {
                 Dropped::Temp(e) => {
                     d.temps.insert(e, p.at);
                 }
+                Dropped::Value(e) => {
+                    d.values.insert(e);
+                }
                 _ => {}
             }
         }
+        d.values.retain(|e| !d.temps.contains_key(e));
         d
     }
 }
@@ -90,7 +99,7 @@ pub(crate) fn close(lw: &mut Lowerer, cx: &mut FnCx, mark: usize, b: Block) -> R
 /// sema's order, then of each temporary held (of the innermost loop's body,
 /// `FnCx::loops`, when it leaves a loop), in the order named, pushed to `out` after
 /// `v` ([`settle`]), and the value to leave with. In a guard, a binding of
-/// its arm bound once it passes is dropped by its place (`FnCx::guard_paths`).
+/// its arm bound once it passes is dropped by its place (`FnCx::guarded`).
 // SPEC-GAP(S-1283): at an exit the locals are dropped before the temporaries.
 pub(crate) fn exit(
     lw: &mut Lowerer,
@@ -102,10 +111,12 @@ pub(crate) fn exit(
     let left = cx.drops.exits.get(&at).cloned().unwrap_or_default();
     let mut drops = Vec::new();
     for (l, sure) in left {
-        let place = cx.guard_paths.get(&l.0).cloned().unwrap_or(Place::Local(l));
+        let place = cx.guarded.get(&l.0).map_or(Place::Local(l), |g| g.place.clone());
         drops.extend(drop_of(lw, cx, place, l, sure, at)?);
     }
     let from = if looped { cx.loops.last().copied().unwrap_or_default() } else { 0 };
+    #[cfg(test)]
+    check::held_at_exit(lw, cx, at, from);
     for h in &cx.held[from..] {
         drops.extend(held_drop(lw, cx, h, at)?);
     }
@@ -137,11 +148,115 @@ pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr 
     let (ty, span) = (x.ty, x.span);
     let t = cx.temp("__tmp", ty);
     let at = (at != cx.ast.expr(e).span).then_some(at);
-    let scope = (cx.scopes.len(), cx.scopes.last().copied().unwrap_or_default());
-    cx.held.push(Held { local: t, at, scope, span });
+    cx.held.push(Held { local: t, at, scope: scope(cx), span });
     let (mut stmts, v) = parts(x);
     stmts.push(stmt(span, StmtKind::Let(t, v)));
     after(stmts, local_expr(cx, t, span))
+}
+
+/// The depth and the number of the scope the lowering is in (`FnCx::scoped`).
+fn scope(cx: &FnCx) -> (usize, u32) {
+    (cx.scopes.len(), cx.scopes.last().copied().unwrap_or_default())
+}
+
+/// How a consumer takes an operand ([`Waiting::put`]): it owns it (a `move`
+/// argument or receiver, an element of a literal, a payload), borrows it,
+/// or writes it (`inout`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Slot {
+    Own,
+    Borrow,
+    Inout,
+}
+
+impl Slot {
+    pub(crate) fn of(m: Mode) -> Slot {
+        match m {
+            Mode::Move => Slot::Own,
+            Mode::Borrow => Slot::Borrow,
+            Mode::Inout => Slot::Inout,
+        }
+    }
+}
+
+/// The operands of a consumer (a call and its receiver, a literal of a
+/// tuple, an array, a struct, a variant) one of which waits there (sema's
+/// `Value` point of it, its parentheses and its `move` let go, of a type
+/// with a kind of drop at the instance: decision 1, 3), named left to
+/// right before it (U4-3, decided 3), so that an exit in a later one drops
+/// those it owns ([`exit`]), and the order of their effects and panics is
+/// the one written (§3.5). Of another consumer, or in the initializer of a
+/// `const` (decision 8), none ([`Waiting::put`] gives the operand).
+pub(crate) struct Waiting {
+    on: bool,
+    at: Span,
+    stmts: Vec<Stmt>,
+    /// Those held that the consumer takes (`Move`), held no more after it.
+    moved: Vec<LocalId>,
+}
+
+impl Waiting {
+    /// Of the consumer `e` of the operands `xs`.
+    pub(crate) fn new(lw: &mut Lowerer, cx: &FnCx, e: ExprId, xs: &[ExprId]) -> R<Waiting> {
+        let mut on = false;
+        for &x in xs.iter().filter(|_| !cx.constant && !cx.drops.values.is_empty()) {
+            let mut x = cx.ast.without_parens(x);
+            while let onsa_syntax::ast::ExprKind::Move(y) = cx.ast.expr(x).kind {
+                x = cx.ast.without_parens(y);
+            }
+            let Some(&t) = cx.info.expr_types.get(&x).filter(|_| cx.drops.values.contains(&x)) else { continue };
+            let ty = lw.core_ty(t, &cx.args, cx.ast.expr(x).span)?;
+            lw.m.fill_facts(ty);
+            on |= lw.m.facts(ty).drop != DropKind::None;
+        }
+        Ok(Waiting { on, at: cx.ast.expr(e).span, stmts: Vec::new(), moved: Vec::new() })
+    }
+
+    /// The lowered operand `x`, taken as `slot` says, named here unless a
+    /// literal or a constant: one owned by a `let` (a `Move` of its place,
+    /// a Copy one copied: no alias of a value a later operand may write),
+    /// held when it is to drop, the consumer given its `Move`; one borrowed
+    /// or written, a place of no index as it is (E0702: no other operand
+    /// writes it), else by an alias (written through, of `inout`) or a
+    /// `let` of its value ([`name_once`]; a temporary [`name`] holds stays
+    /// its, of a `let` that owns nothing).
+    pub(crate) fn put(&mut self, lw: &mut Lowerer, cx: &mut FnCx, x: Expr, slot: Slot) -> Expr {
+        if !self.on || matches!(x.kind, ExprKind::Lit(_) | ExprKind::Const(_)) {
+            return x;
+        }
+        let (ty, span, copy) = (x.ty, x.span, lw.m.copy(x.ty));
+        match (slot, x.as_place()) {
+            (Slot::Own, _) => {}
+            (_, Some(p)) if !p.indexed() => return x,
+            (Slot::Inout, Some(p)) => {
+                let r = cx.alias("__w", ty, true);
+                self.stmts.push(stmt(span, StmtKind::Alias(r, p)));
+                return local_expr(cx, r, span);
+            }
+            (_, p) => return name_once(cx, (x, p), &mut self.stmts, ("__w", &mut lw.m)),
+        }
+        let mut x = x;
+        let kind = crate::owns::let_kind(&mut x, copy, &mut |ty| cx.temp("__owned", ty));
+        let t = cx.temp("__w", ty);
+        cx.locals[t.0 as usize].kind = kind;
+        self.stmts.push(stmt(span, StmtKind::Let(t, x)));
+        let named = local_expr(cx, t, span);
+        if kind != LocalKind::Value || copy {
+            return named;
+        }
+        lw.m.fill_facts(ty);
+        if lw.m.facts(ty).drop != DropKind::None {
+            cx.held.push(Held { local: t, at: Some(self.at), scope: scope(cx), span });
+            self.moved.push(t);
+        }
+        crate::owns::taken(named, copy)
+    }
+
+    /// The consumer `x` after the operands named, those it takes held no more.
+    pub(crate) fn finish(self, cx: &mut FnCx, x: Expr) -> Expr {
+        cx.held.retain(|h| !self.moved.contains(&h.local));
+        after(self.stmts, x)
+    }
 }
 
 /// `x`, the lowered `e`, with the temporaries held after the first `from`
@@ -247,5 +362,39 @@ fn unchanged(v: &Expr, drops: &[Stmt]) -> bool {
         ExprKind::Lit(_) | ExprKind::Const(_) => true,
         ExprKind::Variant { fields, .. } => fields.is_empty(),
         _ => matches!(v.read_place(), Some(Place::Local(l)) if !dropped(l)),
+    }
+}
+
+/// The tests' own look at the exits (W8-04 U4-3): no guard of the lowering.
+#[cfg(test)]
+mod check {
+    use super::*;
+
+    /// At the exit `at`, each value sema's `Value` point says it leaves is
+    /// held after the first `from`, which [`exit`] drops: but of a type of
+    /// no kind of drop at the instance, of an assignment's value (U5), in
+    /// the initializer of a `const` (decision 8) or in a body with a
+    /// placeholder (its operands are not lowered). Panics if one is not.
+    pub(super) fn held_at_exit(lw: &mut Lowerer, cx: &FnCx, at: Span, from: usize) {
+        if cx.constant || cx.placeholder {
+            return;
+        }
+        let assigned: HashSet<ExprId> = (cx.ast.stmts.iter())
+            .filter_map(|s| match &s.kind {
+                onsa_syntax::ast::StmtKind::Assign { value, .. } => Some(cx.ast.without_parens(*value)),
+                _ => None,
+            })
+            .collect();
+        for p in cx.info.drops.iter().filter(|p| p.at == at) {
+            let Dropped::Value(e) = p.what else { continue };
+            let span = cx.ast.expr(e).span;
+            let Ok(ty) = lw.core_ty(cx.info.expr_types[&e], &cx.args, span) else { panic!("no type at {span:?}") };
+            lw.m.fill_facts(ty);
+            if assigned.contains(&e) || lw.m.facts(ty).drop == DropKind::None {
+                continue;
+            }
+            let held = cx.held[from..].iter().any(|h| h.span == span);
+            assert!(held, "the value at {span:?} that waits is not held at the exit at {at:?}");
+        }
     }
 }

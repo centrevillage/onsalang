@@ -411,19 +411,70 @@ fn the_order_of_aggregates_is_lexicographic_and_a_nan_that_decides_is_unordered(
 /// dropped once, on the way it is consumed and on each way an exit leaves.
 #[test]
 fn temporaries_leave_no_buf() {
-    let path = onsa_tests::case::repo_root().join("tests/spec/values/temps_dropped_run.onsa");
+    assert_eq!(no_buf_left("values/temps_dropped_run.onsa", &[]), 0);
+}
+
+/// Every test of the case of the values that wait (`values/waiting_values_run.onsa`,
+/// W8-04 U4-3) passes and leaves no `Buf` it made not dropped: an operand a
+/// consumer owns that waits for a later one is dropped once, by the consumer
+/// or where the later one exits.
+#[test]
+fn waiting_values_leave_no_buf() {
+    assert_eq!(no_buf_left("values/waiting_values_run.onsa", &[]), 0);
+}
+
+/// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they
+/// made not dropped: the locals an exit leaves (`?`, `break`, `continue`,
+/// `return`) and the values that wait are dropped there. Not the tests that
+/// panic (`//~ PANIC`: the program stops), nor those of the leaks U5
+/// places (an overwrite, a `_`, an owned `match` whose guard is false into
+/// a `_` arm, the value of an assignment that waits), each named.
+#[test]
+fn the_exits_leave_no_buf() {
+    let pending = [
+        "an index out of range before a later argument that exits panics",
+        "an index out of range before a later argument that does not exit panics",
+        "an argument that does not exit before an index out of range panics",
+        "a literal with an index out of range before a later element that exits panics",
+        "a literal with an element that does not exit before an index out of range panics",
+        "an assignment whose index is out of range panics after its value",
+        // U5: the value of an assignment that waits, an overwrite.
+        "an assignment evaluates its value before an index that exits",
+        "an assignment to the second element after its value",
+        "an assignment to the first element after its value",
+        "an assignment of a literal that does not exit replaces the target",
+    ];
+    assert_eq!(no_buf_left("values/exit_pending_temps_run.onsa", &pending), pending.len());
+    // U5: the `_` arm of an owned `match`.
+    let guards = ["a guard that reads one binding of a tuple pattern and the arm moves both"];
+    assert_eq!(no_buf_left("values/exit_loops_guards_run.onsa", &guards), guards.len());
+    // U5: a guard that is false into the `_` arm of an owned `match`.
+    let root = ["a `?` in the guard of an owned arm"];
+    assert_eq!(no_buf_left("values/drop_partly_moved_root.onsa", &root), root.len());
+    // U5: a `_` of a pattern of an owned `let`.
+    let paths = ["a tuple moved apart with a part that is not bound"];
+    assert_eq!(no_buf_left("values/moved_path_both_ways_run.onsa", &paths), paths.len());
+}
+
+/// Runs each test of the case `case` (under `tests/spec/`) but those of
+/// `skip`, which passes and leaves no `Buf` it made not dropped
+/// (`Interp::bufs`); returns the number of those of `skip` found.
+fn no_buf_left(case: &str, skip: &[&str]) -> usize {
+    let path = onsa_tests::case::repo_root().join("tests/spec").join(case);
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let (loaded, analyzed) = load(&src);
     assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
     let module = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-    let tests: Vec<_> = module.fns.iter().enumerate().filter(|(_, f)| f.test.is_some()).collect();
-    assert!(tests.len() >= 10, "{} tests", tests.len());
+    let tests: Vec<_> = module.fns.iter().enumerate().filter_map(|(i, f)| Some((i, f.test.as_ref()?))).collect();
+    let run: Vec<_> = tests.iter().filter(|(_, t)| !skip.contains(&t.name.as_str())).collect();
+    assert!(run.len() >= 4, "{case}: {} tests run", run.len());
     onsa_diag::stack::run(|| {
-        for (i, f) in tests {
+        for (i, t) in &run {
             let interp = Interp::new(&module);
-            let ran = interp.call(onsa_core::FnId(i as u32), Vec::new());
-            assert!(ran.is_ok(), "{}: {:?}", f.name, ran.err());
-            assert_eq!(interp.bufs(), 0, "{}: the `Buf`s made and not dropped", f.name);
+            let ran = interp.call(onsa_core::FnId(*i as u32), Vec::new());
+            assert!(ran.is_ok(), "{case}: {}: {:?}", t.name, ran.err());
+            assert_eq!(interp.bufs(), 0, "{case}: {}: the `Buf`s made and not dropped", t.name);
         }
     });
+    tests.len() - run.len()
 }

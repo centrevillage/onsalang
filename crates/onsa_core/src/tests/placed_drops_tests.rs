@@ -27,7 +27,15 @@ fn maybe(move b: Buf[F32], c: Bool) -> U32 uses {Alloc} {\n  var s: U32 = 0\n  i
 fn guarded(move o: Option[Buf[F32]], k: U32) -> Option[U32] uses {Alloc} {\n  var r: U32 = 0\n  match move o {\n    \
 Some(b) if b.len() + ok(k)? > 2 => { r = b.len() },\n    _ => { r = 1 },\n  }\n  Some(r)\n}\n\
 fn gen[T: ?Dup](move x: T) -> U32 uses {Alloc} {\n  0\n}\n\
-fn uses_gen(n: U32) -> U32 uses {Alloc} {\n  gen(n) + gen(mk(n)) + len_of(mk(n))\n}\n";
+fn uses_gen(n: U32) -> U32 uses {Alloc} {\n  gen(n) + gen(mk(n)) + len_of(mk(n))\n}\n\
+fn pairs(move xs: [(Buf[F32], Buf[F32]); 2]) -> U32 uses {Alloc} {\n  var s: U32 = 0\n  for (a, b) in move xs {\n    \
+s = s + a.len() + b.len()\n  }\n  s\n}\n\
+fn take2(move a: Buf[F32], move b: Buf[F32], x: U32) -> U32 uses {Alloc} {\n  a.len() + b.len() + x\n}\n\
+fn waits(move a: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {\n  Some(take2(move a, mk(k), ok(k)?))\n}\n\
+fn rewritten(move a: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {\n  var a2 = move a\n  \
+let p = (move a2, { a2 = mk(7)\n    ok(k)? })\n  Some(p.0.len() + p.1 + a2.len())\n}\n\
+fn copied(k: U32) -> Option[U32] uses {Alloc} {\n  var p = (k, k)\n  let t = (p, mk(1), { p.0 = 9\n    ok(k)? })\n  \
+Some(t.0.0 + p.0 + t.2)\n}\n";
 
 fn module() -> &'static crate::ir::Module {
     use std::sync::OnceLock;
@@ -108,4 +116,50 @@ fn an_instance_at_a_type_not_to_drop_drops_nothing() {
     let uses = body("t.uses_gen");
     assert_eq!(uses.matches("drop").count(), 1, "{uses}");
     assert!(uses.contains("let __r: U32 = t.len_of(__tmp); drop __tmp;"), "{uses}");
+}
+
+/// The bindings of an owned `for` of a pattern of a pair are dropped at the
+/// end of each iteration, in the loop's body (U4-1 of W8-04: the mutant
+/// that lets go the `close` of `lower_for`'s pair is killed here).
+#[test]
+fn the_bindings_of_a_pair_of_an_owned_for_are_dropped_in_its_body() {
+    let f = body("t.pairs");
+    assert!(f.ends_with("s = (__t + len(span(b))); drop a; drop b; s"), "{f}");
+}
+
+/// A consumer an operand waits at (U4-3): its operands are named left to
+/// right before it, a literal not; an exit in a later one drops those
+/// owned, which the consumer takes (`move`); a variable a later operand
+/// writes is taken before (its new value dropped at the exit as its own);
+/// a Copy value is copied before, not read after the write.
+#[test]
+fn the_operands_of_a_consumer_a_value_waits_at_are_named_before_it() {
+    let w = body("t.waits");
+    assert!(w.starts_with("let __w@2: Buf[F32] = move a; let __w@3: Buf[F32] = t.mk(k);"), "{w}");
+    assert!(w.contains("None => {; drop __w@2; drop __w@3; return"), "{w}");
+    assert!(w.contains("t.take2(move move __w@2, move move __w@3, __w@5)"), "{w}");
+    let r = body("t.rewritten");
+    assert!(r.contains("let __w@4: Buf[F32] = move a2; a2 = t.mk(7:U32);"), "{r}");
+    assert!(r.contains("None => {; drop a2; drop __w@4; return"), "{r}");
+    let c = body("t.copied");
+    assert!(c.contains("let __w@3: (U32, U32) = p; let __w@4: Buf[F32] = t.mk(1:U32); p.0 = 9:U32;"), "{c}");
+    assert!(c.contains("None => {; drop __w@4; return"), "{c}");
+}
+
+/// Of the cases of W8-04 U4 (the values of the exits, the temporaries, the
+/// values that wait), each value sema says an exit leaves is held there
+/// (`drops::check`, run at each exit the lowering makes).
+#[test]
+fn the_values_an_exit_leaves_are_held_there() {
+    let cases = [
+        include_str!("../../../../tests/spec/values/exit_pending_temps_run.onsa"),
+        include_str!("../../../../tests/spec/values/exit_loops_guards_run.onsa"),
+        include_str!("../../../../tests/spec/values/temps_dropped_run.onsa"),
+        include_str!("../../../../tests/spec/values/waiting_values_run.onsa"),
+        include_str!("../../../../tests/spec/values/drop_partly_moved_root.onsa"),
+        include_str!("../../../../tests/spec/values/moved_path_both_ways_run.onsa"),
+    ];
+    for src in cases {
+        onsa_diag::stack::run(|| super::core(src));
+    }
 }

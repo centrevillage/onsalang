@@ -111,13 +111,24 @@ pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &
 /// (`owns::let_kind`, W8-04: a tail taken is a `Move`, no place).
 pub(super) fn name_value(
     cx: &mut FnCx,
-    (mut e, place): (Expr, Option<Place>),
+    (e, place): (Expr, Option<Place>),
     stmts: &mut Vec<Stmt>,
     (name, m): (&str, &mut Module),
 ) -> Expr {
     if bare(&e) {
         return e;
     }
+    name_once(cx, (e, place), stmts, (name, m))
+}
+
+/// [`name_value`] of `e`, whatever it is: of a place, its indices and
+/// checks evaluated here (`drops::Waiting`).
+pub(super) fn name_once(
+    cx: &mut FnCx,
+    (mut e, place): (Expr, Option<Place>),
+    stmts: &mut Vec<Stmt>,
+    (name, m): (&str, &mut Module),
+) -> Expr {
     let span = e.span;
     let copy = m.copy(e.ty);
     let t = match place {

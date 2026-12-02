@@ -1,0 +1,179 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§5.2", "§9.1"]
+
+// W8-04 U4-3/i (§12.2, §3.5, §5.2, §9.1): the values of the programs where an operand a consumer owns (a `move` argument or receiver, a value
+// made and passed by value, an element of a literal of a tuple, an array, a struct or a variant) waits for the later operands, one of which
+// leaves early (`?`). §12.2: a value that waits is dropped "抜けるときに", and §3.5: the operands are evaluated "左から右に", so an operand
+// before the exit is made (its effects run) and one after it is not. Each shape is run on the way that exits and on the way that does not, in
+// the interpreter, whose drop of a value that is wrong would be an internal error; a test of `onsa_tests` (`waiting_values_leave_no_buf`) runs
+// these tests and finds every `Buf` made dropped. Every value is worked out by hand.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+impl H {
+  pub fn eat(move self, k: U32) -> U32 uses {Alloc} {
+    self.b.len() * 10 + k
+  }
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn opt(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn take2(move a: Buf[F32], move b: Buf[F32], x: U32) -> U32 uses {Alloc} {
+  a.len() * 100 + b.len() * 10 + x
+}
+
+fn len_and(a: Buf[F32], move b: Buf[F32], x: U32) -> U32 uses {Alloc} {
+  a.len() * 100 + b.len() * 10 + x
+}
+
+// ------------------------------------------------------------------------------------------------ calls
+
+fn moved_and_made(move a: Buf[F32], inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(take2(move a, mk(bump(inout c, 1)), opt(bump(inout c, k))?))
+}
+
+fn borrowed_made_and_moved(move a: Buf[F32], inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(len_and(mk(bump(inout c, 1)), move a, opt(bump(inout c, k))?))
+}
+
+fn receiver_moved(move h: H, k: U32) -> Option[U32] uses {Alloc} {
+  Some(h.eat(opt(k)?))
+}
+
+fn receiver_made(n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(mkh(n).eat(opt(k)?))
+}
+
+test "a moved and a made argument before an argument that exits" {
+  var c: U32 = 0
+  assert show(moved_and_made(mk(3), inout c, 0)) == 9999
+  assert c == 10
+}
+
+test "a moved and a made argument before an argument that does not exit" {
+  var c: U32 = 0
+  assert show(moved_and_made(mk(3), inout c, 4)) == 314
+  assert c == 14
+}
+
+test "a borrowed made and a moved argument before an argument that exits" {
+  var c: U32 = 0
+  assert show(borrowed_made_and_moved(mk(3), inout c, 0)) == 9999
+  assert c == 10
+}
+
+test "a borrowed made and a moved argument before an argument that does not exit" {
+  var c: U32 = 0
+  assert show(borrowed_made_and_moved(mk(3), inout c, 4)) == 134
+  assert c == 14
+}
+
+test "a moved receiver and an argument that exits" {
+  assert show(receiver_moved(mkh(4), 0)) == 9999
+  assert show(receiver_moved(mkh(4), 3)) == 43
+}
+
+test "a made receiver and an argument that exits" {
+  assert show(receiver_made(4, 0)) == 9999
+  assert show(receiver_made(4, 3)) == 43
+}
+
+// --------------------------------------------------------------------------------------------- literals
+
+fn tuple_of(move a: Buf[F32], n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  let t = (move a, mk(n), opt(k)?)
+  Some(t.0.len() * 100 + t.1.len() * 10 + t.2)
+}
+
+fn array_of(move a: Buf[F32], n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  let xs = [move a, mk(n), mk(opt(k)?)]
+  Some(xs[0].len() * 100 + xs[1].len() * 10 + xs[2].len())
+}
+
+fn struct_of(n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  let h = H { b: mk(n), n: opt(k)? }
+  Some(h.b.len() * 10 + h.n)
+}
+
+fn variant_of(move a: Buf[F32], k: U32) -> Option[U32] uses {Alloc} {
+  let v = Some((move a, opt(k)?))
+  match move v {
+    Some((b, x)) => Some(b.len() * 10 + x),
+    None => None,
+  }
+}
+
+fn nested(n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  let t = (mk(n), (mk(n + 1), opt(k)?))
+  Some(t.0.len() * 100 + t.1.0.len() * 10 + t.1.1)
+}
+
+fn written_later(n: U32, k: U32) -> Option[U32] uses {Alloc} {
+  var a = mk(n)
+  let t = (move a, {
+    a = mk(7)
+    opt(k)?
+  })
+  Some(t.0.len() * 100 + a.len() * 10 + t.1)
+}
+
+test "a tuple whose last element exits" {
+  assert show(tuple_of(mk(2), 3, 0)) == 9999
+  assert show(tuple_of(mk(2), 3, 4)) == 234
+}
+
+test "an array whose last element exits" {
+  assert show(array_of(mk(2), 3, 0)) == 9999
+  assert show(array_of(mk(2), 3, 4)) == 234
+}
+
+test "a struct whose last field exits" {
+  assert show(struct_of(2, 0)) == 9999
+  assert show(struct_of(2, 3)) == 23
+}
+
+test "a variant whose payload exits" {
+  assert show(variant_of(mk(2), 0)) == 9999
+  assert show(variant_of(mk(2), 3)) == 23
+}
+
+test "a literal in a literal whose last element exits" {
+  assert show(nested(2, 0)) == 9999
+  assert show(nested(2, 4)) == 234
+}
+
+test "a tuple whose later element writes the moved variable" {
+  assert show(written_later(2, 0)) == 9999
+  assert show(written_later(2, 4)) == 274
+}

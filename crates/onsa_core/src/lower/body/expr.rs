@@ -125,23 +125,16 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         // The type arguments after a name (`None::[I32]`, `id::[U8]`, §4.5):
         // the types stage decided its type and its target, at the name.
         AK::Paren(inner) | AK::Move(inner) | AK::TypeArgs { base: inner, .. } => return lower_expr(lw, cx, *inner),
-        AK::Tuple(elems) => {
-            if elems.is_empty() {
-                ExprKind::Lit(Lit::Unit)
-            } else {
-                let mut out = Vec::new();
-                for &x in elems {
-                    out.push(lower_expr(lw, cx, x)?);
-                }
-                ExprKind::Tuple(out)
-            }
-        }
-        AK::Array(elems) => {
-            let mut out = Vec::new();
+        AK::Tuple(elems) if elems.is_empty() => ExprKind::Lit(Lit::Unit),
+        AK::Tuple(elems) | AK::Array(elems) => {
+            let (mut w, mut out) = (Waiting::new(lw, cx, e, elems)?, Vec::new());
             for &x in elems {
-                out.push(lower_expr(lw, cx, x)?);
+                let x = lower_expr(lw, cx, x)?;
+                out.push(w.put(lw, cx, x, Slot::Own));
             }
-            ExprKind::Array(out)
+            let tuple = matches!(cx.expr(e).kind, AK::Tuple(_));
+            let kind = if tuple { ExprKind::Tuple(out) } else { ExprKind::Array(out) };
+            return Ok(w.finish(cx, Expr::new(ty, span, kind)));
         }
         AK::Repeat { elem, .. } => {
             let TyKind::Array(_, n) = *lw.m.tys.kind(ty) else { return Err(internal(span, "repeat type")) };
@@ -153,17 +146,20 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
             // fills, in the order of the declaration.
             let n = lw.struct_fields(id).len();
             let (mut out, mut written) = (Vec::with_capacity(n), vec![false; n]);
+            let values: Vec<ExprId> = fields.iter().map(|f| f.1).collect();
+            let mut w = Waiting::new(lw, cx, e, &values)?;
             for (name, v) in fields {
                 let k = lw.struct_fields(id).iter().position(|(m, _)| *m == name.name);
                 let k = k.ok_or_else(|| internal(name.span, format!("no field `{}`", name.name)))?;
                 written[k] = true;
-                out.push((k as u32, lower_expr(lw, cx, *v)?));
+                let x = lower_expr(lw, cx, *v)?;
+                out.push((k as u32, w.put(lw, cx, x, Slot::Own)));
             }
             for k in (0..n).filter(|&k| !written[k]) {
                 let name = lw.struct_fields(id)[k].0.clone();
                 out.push((k as u32, crate::lower::derived::filled_field(lw, id, &name, span)?));
             }
-            ExprKind::Struct { ty: id, fields: out }
+            return Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Struct { ty: id, fields: out })));
         }
         AK::Block(b) => {
             let blk = lower_block(lw, cx, b, ty)?;
@@ -253,7 +249,7 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
         return Ok(v.clone());
     }
     if let Target::Local(l) = t
-        && let Some(v) = cx.guarded.get(&l.0)
+        && let Some(v) = cx.guarded.get(&l.0).and_then(|g| g.read.as_ref())
     {
         return Ok(v.clone());
     }

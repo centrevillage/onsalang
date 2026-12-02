@@ -65,16 +65,14 @@ impl At {
 
 /// The owned bindings of a type not Copy of an arm with a guard, bound once
 /// it passes (§7: the value is one till an arm is chosen, E0715): their
-/// `Let`s, and of each the guard reads (`read`, the locals it reads), the
-/// alias of its place it reads it by (an alias, as of a borrow: a payload
-/// is no expression of a place); the place of each, which an exit in the
-/// guard drops (`paths`, W8-04 U4).
+/// `Let`s, and of each its place and, if the guard reads it (`read`, the
+/// locals it reads), the alias of its place it reads it by (an alias, as
+/// of a borrow: a payload is no expression of a place; `Guarded`).
 #[derive(Default)]
 struct Late {
     lets: Vec<Stmt>,
     read: std::collections::HashSet<u32>,
-    reads: Vec<(u32, Expr)>,
-    paths: Vec<(u32, Place)>,
+    bound: Vec<(u32, super::Guarded)>,
 }
 
 /// The one walk of the bindings of pattern `pat` to `at` (W8-04): of a
@@ -198,12 +196,12 @@ fn bind_local(
                 return Ok(());
             };
             late.lets.push(s);
-            late.paths.push((l.0, p.clone()));
-            if late.read.contains(&l.0) {
+            let read = late.read.contains(&l.0).then(|| {
                 let r = cx.alias(&cx.locals[l.0 as usize].name.clone(), ty, false);
-                out.push(stmt(span, StmtKind::Alias(r, p)));
-                late.reads.push((l.0, local_expr(cx, r, span)));
-            }
+                out.push(stmt(span, StmtKind::Alias(r, p.clone())));
+                local_expr(cx, r, span)
+            });
+            late.bound.push((l.0, super::Guarded { place: p, read }));
             return Ok(());
         }
         _ => {
@@ -500,16 +498,11 @@ fn lower_arm(
     match arm.guard {
         Some(g) => {
             // Of the bindings of this arm alone: a guard in it adds its own.
-            let keys: Vec<u32> = late.reads.iter().map(|r| r.0).collect();
-            cx.guarded.extend(late.reads);
-            let ends: Vec<u32> = late.paths.iter().map(|r| r.0).collect();
-            cx.guard_paths.extend(late.paths);
+            let keys: Vec<u32> = late.bound.iter().map(|b| b.0).collect();
+            cx.guarded.extend(late.bound);
             let gc = lower_expr(lw, cx, g);
             for k in &keys {
                 cx.guarded.remove(k);
-            }
-            for k in &ends {
-                cx.guard_paths.remove(k);
             }
             inner.push(stmt(span, StmtKind::If(gc?, Block { stmts: body_stmts, value: None }, Block::default())));
         }
