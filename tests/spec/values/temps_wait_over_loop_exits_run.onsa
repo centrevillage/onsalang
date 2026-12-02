@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§7"]
+
+// W8-04 U4-2・U4-3/b (§12.2, §3.5, §7): a value made waits for its consumer while a later operand, a block, runs a loop that a
+// `break` or a `continue` leaves: the exit leaves the loop alone, so the value that waits is not dropped there but once, after the
+// consumer runs (a borrowed argument, `two`) or by the consumer that takes it (`move`, `tw`). Found by the break of U4-2 and U4-3
+// (a mutant that dropped the values held before the loop at its `break` survived every case). Every value is worked out by hand:
+// `mk(n)` is a `Buf` of `n % 9` elements, `s` counts the iterations not left early.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n % 9) }
+fn two(a: Buf[F32], b: Buf[F32], x: U32) -> U32 { a.len() * 100 + b.len() * 10 + x }
+fn tw(move a: Buf[F32], move b: Buf[F32], x: U32) -> U32 uses {Alloc} { a.len() * 100 + b.len() * 10 + x }
+
+fn f(k: U32) -> U32 uses {Alloc} {
+  two(mk(1), ({
+    var s: U32 = 0
+    for i in 0 ..< 4 {
+      if i == k { break }
+      s = s + 1
+    }
+    mk(s)
+  }), 3)
+}
+
+fn g(k: U32) -> U32 uses {Alloc} {
+  tw(mk(2), ({
+    var s: U32 = 0
+    for i in 0 ..< 4 {
+      if i == k { continue }
+      s = s + 1
+    }
+    mk(s)
+  }), 3)
+}
+
+test "a borrowed value waits over a loop a break leaves" { assert f(1) == 113 }
+test "a borrowed value waits over a loop not left early" { assert f(9) == 143 }
+test "a value moved waits over a loop a continue skips in" { assert g(1) == 233 }
