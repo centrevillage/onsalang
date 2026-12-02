@@ -653,6 +653,17 @@ impl Expr {
             _ => None,
         }
     }
+
+    /// The place whose value this expression is, read ([`Expr::as_place`])
+    /// or taken by a `Move` (W8-04): a backend reads both alike (C copies
+    /// its bytes), so it is the one place of the NRVO, of a place assigned
+    /// itself and of the copies counted (`lower::moves`).
+    pub fn read_place(&self) -> Option<Place> {
+        match &self.kind {
+            ExprKind::Move(p) => Some(p.clone()),
+            _ => self.as_place(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

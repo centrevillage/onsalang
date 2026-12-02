@@ -156,7 +156,7 @@ pub fn repeatable(e: &Expr, tys: &Types) -> bool {
 /// ([`pure`]): the place is gone or its value is shared (V-11, V-12).
 pub fn takes(e: &Expr) -> bool {
     let mut any = false;
-    walk_expr(e, &mut |x| any |= matches!(x.kind, ExprKind::Move(_) | ExprKind::Dup(_)));
+    walk_expr(e, &mut |x| any |= crate::paths::whole(x).is_some());
     any
 }
 

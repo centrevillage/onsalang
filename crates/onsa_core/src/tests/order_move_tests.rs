@@ -1,9 +1,9 @@
 //! W8-04 U3-0: the normalization of a `Move` (the decided form of U3, 1.1
 //! and 1.2), in a Core made by hand: a function `t.f` of a source after
 //! [`HEAD`] is lowered as it is, each read of a local of `names` at a value
-//! (no base of a link) made a `Move` of it (the lowering places none until
-//! U3-1), then normalized and verified in the normal form (V-09, V-10 and
-//! V-11 among the rules).
+//! (no base of a link) and each `Move` of it made a `Move`, a `Dup` or a
+//! read of it (the lowering places the `Move`s from U3-1), then normalized
+//! and verified in the normal form (V-09, V-10 and V-11 among the rules).
 
 use super::core_opts;
 use super::order_tests::plain;
@@ -48,12 +48,21 @@ fn fk(a: U32, b: U32) -> U32 {
 /// normalized: its Core without the numbers of the locals, or why the
 /// normalization or the verifier stops.
 fn normal(body: &str, names: &[&str]) -> Result<String, String> {
-    made(body, names, false)
+    made(body, names, Make::Move)
 }
 
-/// [`normal`], of `Dup`s when `dup`: not verified (a `Dup` of a type of no
-/// `RefCount` is V-12's, and no type of the first phase has one).
-fn made(body: &str, names: &[&str], dup: bool) -> Result<String, String> {
+/// What a value of a local of `names` is made.
+#[derive(Clone, Copy, PartialEq)]
+enum Make {
+    Move,
+    Dup,
+    Read,
+}
+
+/// [`normal`], of `Dup`s or of reads as `make` says, then not verified (a
+/// `Dup` of a type of no `RefCount` is V-12's, and no type of the first
+/// phase has one; a bare read where a value is taken is R13's).
+fn made(body: &str, names: &[&str], make: Make) -> Result<String, String> {
     let src = format!("{HEAD}{body}");
     let mut m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     m.writes = crate::writes::module(&m);
@@ -63,12 +72,12 @@ fn made(body: &str, names: &[&str], dup: bool) -> Result<String, String> {
         .iter()
         .map(|n| LocalId(def.locals.iter().position(|l| l.name == *n).unwrap_or_else(|| panic!("no {n}")) as u32))
         .collect();
-    moves(def.body.as_mut().expect("a body"), &(ls, dup));
+    moves(def.body.as_mut().expect("a body"), &(ls, make));
     let (body, locals) = super::normalized_body(&m, &def).map_err(|h| h.to_string())?;
     (m.fns[g].body, m.fns[g].locals) = (body, [def.locals.clone(), locals].concat());
     m.form = Form::Normal;
     let core = plain(&dump_item(&m, "t.f"));
-    if !dup {
+    if make == Make::Move {
         verify_form(&m, Form::Normal).map_err(|e| format!("{e:?}\n{core}"))?;
     }
     Ok(core)
@@ -85,10 +94,11 @@ fn passes(body: &str, names: &[&str], parts: &[&str]) -> String {
     core
 }
 
-/// The locals whose reads at a value are made a `Move`, a `Dup` when true.
-type Ls = (Vec<LocalId>, bool);
+/// The locals whose values are made as the second says.
+type Ls = (Vec<LocalId>, Make);
 
-/// Each read of a local of `ls` in `b` at a value made a `Move` of it.
+/// Each read of a local of `ls` in `b` at a value, and each `Move` of it,
+/// made as `ls` says.
 fn moves(b: &mut Block, ls: &Ls) {
     for s in &mut b.stmts {
         stmt_children_mut(s, &mut |c| child(c, ls));
@@ -107,11 +117,17 @@ fn child(c: ChildMut<'_>, ls: &Ls) {
 }
 
 fn expr(x: &mut Expr, role: Role, ls: &Ls) {
-    if let ExprKind::Local(l) = x.kind
-        && role != Role::Base
-        && ls.0.contains(&l)
-    {
-        x.kind = if ls.1 { ExprKind::Dup(Place::Local(l)) } else { ExprKind::Move(Place::Local(l)) };
+    let l = match &x.kind {
+        ExprKind::Local(l) if role != Role::Base => Some(*l),
+        ExprKind::Move(Place::Local(l)) => Some(*l),
+        _ => None,
+    };
+    if let Some(l) = l.filter(|l| ls.0.contains(l)) {
+        x.kind = match ls.1 {
+            Make::Move => ExprKind::Move(Place::Local(l)),
+            Make::Dup => ExprKind::Dup(Place::Local(l)),
+            Make::Read => ExprKind::Local(l),
+        };
         return;
     }
     expr_children_mut(x, &mut |c| child(c, ls));
@@ -159,7 +175,7 @@ fn the_condition_of_a_while_that_moves_is_opened() {
 fn a_move_is_named_before_a_later_write_of_its_place() {
     // The value is the buffer before the write (§3.5), not the new one.
     let body = "  var a = mk(n)\n  let t = (move a, {\n    a = mk(2)\n    3\n  })\n  t.1 + a.len()";
-    let core = passes(&f(body), &["a"], &["let __t: Buf[F32] = move a", "a = t.mk(2:U32)", "(__t, 3:U32)"]);
+    let core = passes(&f(body), &["a"], &["let __t: Buf[F32] = move a", "a = t.mk(2:U32)", "(move __t, 3:U32)"]);
     assert!(!core.contains("(move a, 3"), "{core}");
 }
 
@@ -194,7 +210,8 @@ fn a_read_of_an_aggregate_before_a_move_of_its_root_is_copied() {
 #[test]
 fn of_no_move_the_reads_stay() {
     let h = "  let h = mkh(n)\n";
-    let core = passes(&f(&format!("{h}  h.n + eatn(move h)")), &[], &["let __t: U32 = t.eatn(move h)", "(h.1 + __t)"]);
+    let core = made(&f(&format!("{h}  h.n + eatn(move h)")), &["h"], Make::Read).expect("normalized");
+    assert!(core.contains("let __t: U32 = t.eatn(move h)") && core.contains("(h.1 + __t)"), "{core}");
     assert!(!core.contains("= h.1"), "{core}");
 }
 
@@ -203,9 +220,9 @@ fn of_no_move_the_reads_stay() {
 #[test]
 fn a_dup_reads_its_place_and_leaves_it() {
     let b = "  let b = mk(n)\n";
-    let core = made(&f(&format!("{b}  b.len() +% take(move b)")), &["b"], true).expect("normalized");
+    let core = made(&f(&format!("{b}  b.len() +% take(move b)")), &["b"], Make::Dup).expect("normalized");
     assert!(core.contains("(len(span(b)) +% t.take(move dup b))") && !core.contains("__t"), "{core}");
     let body = "  var a = mk(n)\n  let t = (move a, {\n    a = mk(2)\n    3\n  })\n  t.1 + a.len()";
-    let core = made(&f(body), &["a"], true).expect("normalized");
-    assert!(core.contains("let __t: Buf[F32] = dup a") && core.contains("(__t, 3:U32)"), "{core}");
+    let core = made(&f(body), &["a"], Make::Dup).expect("normalized");
+    assert!(core.contains("let __t: Buf[F32] = dup a") && core.contains("(move __t, 3:U32)"), "{core}");
 }

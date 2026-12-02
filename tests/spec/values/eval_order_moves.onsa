@@ -1,0 +1,111 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§18.1"]
+
+// The order of evaluation (§3.5) next to a `move` (§5.2): an operand or an argument that reads a variable before a
+// later one moves it reads the value before the move; a value moved before a later operand assigns the variable
+// again is the value before the assignment; the condition of a `while` reads before it moves, on each turn; the
+// operands of an `assert` (§18.1) are evaluated once, in order, so its left reads before its right moves.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn eatn(move h: H) -> U32 uses {Alloc} {
+  h.n
+}
+
+fn half(move h: H) -> U32 uses {Alloc} {
+  h.n / 2
+}
+
+fn fk(k: U32, n: U32) -> U32 {
+  (k * 10) + n
+}
+
+fn a_field_before_a_move(n: U32) -> U32 uses {Alloc} {
+  let h = mkh(n)
+  h.n + eatn(move h)
+}
+
+fn a_length_before_a_move(n: U32) -> U32 uses {Alloc} {
+  let x = mk(n)
+  fk(x.len(), take(move x))
+}
+
+fn a_length_before_a_move_in_an_arm(c: Bool, n: U32) -> U32 uses {Alloc} {
+  let x = mk(n)
+  fk(x.len(), if c { take(move x) } else { 0 })
+}
+
+fn a_length_before_a_wrapping_move(n: U32) -> U32 uses {Alloc} {
+  let b = mk(n)
+  b.len() +% take(move b)
+}
+
+fn a_condition_that_moves(n: U32) -> U32 uses {Alloc} {
+  var h = mkh(n)
+  var t: U32 = 0
+  while h.n > half(move h) {
+    h = mkh(t)
+    t = t + 1
+  }
+  t
+}
+
+fn a_move_before_an_assignment(n: U32) -> U32 uses {Alloc} {
+  var a = mk(n)
+  let t = (move a, {
+    a = mk(2)
+    3
+  })
+  fk(t.0.len(), a.len()) + t.1
+}
+
+fn an_assert_of_a_length_and_a_move(n: U32) -> U32 uses {Alloc} {
+  let b = mk(n)
+  assert b.len() == take(move b)
+  n
+}
+
+fn an_assert_of_a_moved_literal(n: U32) -> U32 uses {Alloc} {
+  let h = mkh(n)
+  assert (move h, 3).1 == 3
+  n
+}
+
+test "a read before a move is of the value before it" {
+  assert a_field_before_a_move(4) == 8
+  assert a_length_before_a_move(3) == 33
+  assert a_length_before_a_move_in_an_arm(true, 3) == 33
+  assert a_length_before_a_move_in_an_arm(false, 3) == 30
+  assert a_length_before_a_wrapping_move(5) == 10
+}
+
+test "a condition reads before it moves, on each turn" {
+  assert a_condition_that_moves(4) == 1
+  assert a_condition_that_moves(0) == 0
+}
+
+test "a value moved is the value before a later assignment" {
+  assert a_move_before_an_assignment(5) == 55
+}
+
+test "the operands of an assert are evaluated once, in order" {
+  assert an_assert_of_a_length_and_a_move(3) == 3
+  assert an_assert_of_a_moved_literal(2) == 2
+}

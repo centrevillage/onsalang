@@ -132,7 +132,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     return Err(unsupported(e.span, Feature::BulkCopy, &[]));
                 }
                 // The place itself (`p = if c { … } else { p }`): read, not written (S-288).
-                if place.zip(e.as_place()).is_some_and(|(p, q)| p.same_path(&q)) {
+                if place.zip(e.read_place()).is_some_and(|(p, q)| p.same_path(&q)) {
                     return self.expr_stmt(e);
                 }
                 let v = self.root_value(e)?;

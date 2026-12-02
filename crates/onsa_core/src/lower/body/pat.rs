@@ -281,11 +281,7 @@ pub(super) fn lower_match(
     arms: &[ast::MatchArm],
     ty: CTy,
 ) -> R<Expr> {
-    let scrut_ast = match &cx.expr(scrutinee).kind {
-        AK::Move(inner) => *inner,
-        _ => scrutinee,
-    };
-    let s = lower_expr(lw, cx, scrut_ast)?;
+    let s = super::expr::lower_head(lw, cx, scrutinee)?;
     lower_match_with(lw, cx, e, s, arms, ty, &mut |lw, cx, i| lower_block_expr(lw, cx, arms[i].body))
 }
 

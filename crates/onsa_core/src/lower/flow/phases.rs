@@ -37,7 +37,9 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     // S-27: the last store of `init`; a panic before it leaves the instance uninitialized.
     let initialized = sfield(lw, info, &s, FieldOf::Initialized, span)?;
     assign(&mut g.stmts, &initialized, lit(Types::BOOL, span, Lit::Bool(true)))?;
-    g.finish(lw, fns.init, state_ty, false, Some(s));
+    // The state given (`owns::taken`): of a flow, it is Affine (§4.6), its
+    // facts not read before its fields are known (`set_state_fields`).
+    g.finish(lw, fns.init, state_ty, false, Some(crate::owns::taken(s, false)));
     Ok(())
 }
 

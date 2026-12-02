@@ -96,17 +96,22 @@ impl Walk<'_> {
     /// replaced by it. Of a position that borrows (a read, a base, an
     /// `inout`), the `__t` of a value not Copy that is the bits of what
     /// places own does not own it (`owns::let_kind`, W8-04); of one that
-    /// takes it, it does.
+    /// takes it, it does, and gives it there (`owns::taken`).
     pub(super) fn hold(&mut self, x: &mut Expr, role: Role) -> Stmt {
+        let copy = self.m.facts(x.ty).copy;
         let kind = match role {
             Role::Read | Role::Base | Role::Inout => {
-                let copy = self.m.facts(x.ty).copy;
                 crate::owns::let_kind(x, copy, &mut |ty| self.local(Local::value("__owned", ty)))
             }
             Role::Consume | Role::Dest => LocalKind::Value,
         };
         let l = self.local(Local { kind, ..Local::value("__t", x.ty) });
-        let e = std::mem::replace(x, Expr::new(x.ty, x.span, ExprKind::Local(l)));
+        let read = Expr::new(x.ty, x.span, ExprKind::Local(l));
+        let given = match role {
+            Role::Consume | Role::Dest => crate::owns::taken(read, copy),
+            Role::Read | Role::Base | Role::Inout => read,
+        };
+        let e = std::mem::replace(x, given);
         Stmt { span: e.span, kind: StmtKind::Let(l, e) }
     }
 }

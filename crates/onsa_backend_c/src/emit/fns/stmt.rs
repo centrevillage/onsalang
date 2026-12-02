@@ -311,8 +311,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), None)
             }
-            // A local read for nothing (a comparison Core folded, S-288) is still a use of it.
-            ExprKind::Local(_) => {
+            // A local read for nothing (a comparison Core folded, S-288) is still a use of it;
+            // so is one moved for nothing (the arm of an assignment of itself, W8-04).
+            ExprKind::Local(_) | ExprKind::Move(Place::Local(_)) => {
                 let v = self.expr(e)?;
                 self.line(&format!("(void){v};"));
                 Ok(())

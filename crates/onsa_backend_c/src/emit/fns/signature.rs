@@ -65,11 +65,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if def.sret
             && !has_return(def)
             && let Some(v) = &body.value
-            && let ExprKind::Local(l) = &v.kind
-            && body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if x == l))
+            && let Some(Place::Local(l)) = v.read_place()
+            && body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if *x == l))
         {
-            self.nrvo = Some(*l);
-            self.locals.insert(*l, LocalC { name: "out".into(), ptr: true });
+            self.nrvo = Some(l);
+            self.locals.insert(l, LocalC { name: "out".into(), ptr: true });
         }
 
         self.out.push_str(&pre);

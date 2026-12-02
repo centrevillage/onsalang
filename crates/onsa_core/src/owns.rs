@@ -2,7 +2,8 @@
 //! value whose tails are reads of places is the bits of what the places
 //! own, and the local that names it owns nothing (`LocalKind::Unowned`).
 //! The one choice of the lowering and of the normalization, where they name
-//! a value, and the tails V-11 reads of a `Let` of an `Unowned` (D-15).
+//! a value, and the tails V-11 reads of a `Let` of an `Unowned` (D-15);
+//! and the `Move` of a value taken ([`taken`]).
 
 use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, LocalKind, Stmt, StmtKind};
 
@@ -33,6 +34,18 @@ pub fn let_kind(e: &mut Expr, copy: bool, temp: &mut dyn FnMut(CTy) -> LocalId) 
         b.value = Some(Box::new(Expr::new(ty, span, ExprKind::Local(l))));
     }
     LocalKind::Unowned
+}
+
+/// `e` where its value is taken (W8-04): of a place of a type not Copy
+/// (`copy` false), a `Move` of it, which leaves the place gone; else `e`,
+/// read. The one form of the lowering and of the normalization, where they
+/// give a value of a local they made (a `__t`, the state of a flow's `init`,
+/// the array of `from_fn`), which sema records no consumption of.
+pub fn taken(e: Expr, copy: bool) -> Expr {
+    match e.as_place() {
+        Some(p) if !copy => Expr::new(e.ty, e.span, ExprKind::Move(p)),
+        _ => e,
+    }
 }
 
 /// V-11: the value `e` of a `Let` of an `Unowned` is what [`let_kind`]

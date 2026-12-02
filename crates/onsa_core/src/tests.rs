@@ -900,7 +900,7 @@ fn planar_and_struct_outputs() {
         d.contains("output[known 0:U32][known i] = v[known 0:U32]\n    output[known 1:U32][known i] = v[known 1:U32]"),
         "{d}"
     );
-    assert!(d.contains("t.pan.Rendered { l: l, r: r }"), "{d}");
+    assert!(d.contains("t.pan.Rendered { l: move l, r: move r }"), "{d}");
 }
 
 #[test]

@@ -6,7 +6,7 @@
 
 use onsa_diag::Span;
 use onsa_diag::unsupported::Feature;
-use onsa_sema::body::{BodyInfo, Dropped, InstId, Target, TryArms};
+use onsa_sema::body::{BodyInfo, Dropped, InstId, Outcome, Target, TryArms};
 use onsa_sema::def::{DefKind, FnDef as SFnDef};
 use onsa_sema::ty::TyId;
 use onsa_sema::{DefId, ModId};
@@ -20,7 +20,7 @@ use super::build::{
     name_value, payload, stmt, tag_of, u32_lit,
 };
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
-use crate::effects::{pure, repeatable, writes_none};
+use crate::effects::{pure, repeatable, takes, writes_none};
 use crate::ir::*;
 use crate::prim::{MathFn, Prim, PrimRow, Scalar, row_self};
 
@@ -370,7 +370,11 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
     let span = st.span;
     match &st.kind {
         AS::Let { pat, init, .. } => {
-            let v = lower_expr(lw, cx, *init)?;
+            // One binding takes the value; another pattern is of a head.
+            let v = match cx.ast.pat(*pat).kind {
+                PatKind::Bind(_) => lower_expr(lw, cx, *init)?,
+                _ => expr::lower_head(lw, cx, *init)?,
+            };
             bind_irrefutable(lw, cx, *pat, v, out)
         }
         AS::Var { name, init, .. } => {
@@ -465,9 +469,9 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
 /// order (§3.5). An operand not [`repeatable`] (of an effect) is put in a
 /// temporary, and so is the left before a right of one when the left may
 /// panic, or the right may write what the left reads (a node that writes,
-/// [`writes_none`]; a call writes its `inout` arguments only); an operand
-/// not put in one is read again when the `assert` fails, to the same value,
-/// as the comparison passed it without a panic.
+/// [`writes_none`]; a call writes its `inout` arguments only) or take it
+/// ([`takes`]); an operand not put in one is read again when the `assert`
+/// fails, to the same value, as the comparison passed it without a panic.
 fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec<Stmt>) -> R<(Expr, Vec<Expr>)> {
     let &AK::Binary { op, op_span, lhs, rhs } = &cx.expr(cmp).kind else {
         return Err(internal(cx.expr(cmp).span, "a shown `assert` of no comparison"));
@@ -494,8 +498,10 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
         local_expr(cx, t, span)
     };
     let tys = &lw.m.tys;
-    let written = effect.1 && !writes_none(&r, tys);
-    if shows && (effect.0 || effect.1 && !(pure(&l, tys) && writes_none(&r, tys))) {
+    // A right that takes a place (`take(move b)`) may take what the left
+    // reads: the roots are not compared.
+    let written = effect.1 && (!writes_none(&r, tys) || takes(&r));
+    if shows && (effect.0 || written || effect.1 && !pure(&l, tys)) {
         l = bind(cx, &mut lw.m, l, written);
     }
     if shows && effect.1 {
@@ -568,7 +574,7 @@ fn lower_for(
     }
     // Sequence: index loop over a place named once (or a temporary holding
     // the value); of a `move`, the place kept ([`materialize_kept`]).
-    let seq = lower_expr(lw, cx, iter)?;
+    let seq = expr::lower_head(lw, cx, iter)?;
     let seq = match moved {
         true => materialize_kept(cx, seq, out, "__seq", &mut lw.m),
         false => materialize(cx, seq, out, "__seq", &mut lw.m),

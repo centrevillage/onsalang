@@ -4,9 +4,26 @@ use super::*;
 
 // ---------------------------------------------------------------- expressions
 
-/// `e` lowered, and converted where the types stage recorded a tail at a
-/// view (§5.3, [`onsa_sema::body::View`]): the one place of the conversions.
+/// `e` lowered, its value taken where sema says so ([`consumed`]), and
+/// converted where the types stage recorded a tail at a view (§5.3,
+/// [`onsa_sema::body::View`]): the one place of the conversions.
 pub(crate) fn lower_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
+    lower_taken(lw, cx, e, true)
+}
+
+/// The head `e` of a `let` that takes a value apart, of a `match`, a `for`
+/// or a `?`, its parentheses and its `move` let go: a place stays one, not
+/// taken, whose parts the bindings and the tests read (W8-04). The head is
+/// lowered once, and these alone copy it: no `Move` is made twice.
+pub(super) fn lower_head(lw: &mut Lowerer, cx: &mut FnCx, mut e: ExprId) -> R<Expr> {
+    while let AK::Paren(inner) | AK::Move(inner) = cx.expr(e).kind {
+        e = inner;
+    }
+    lower_taken(lw, cx, e, false)
+}
+
+/// [`lower_expr`], its value taken when `take`.
+fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<Expr> {
     let hole = Hole::Expr(cx.module, e);
     let x = if lw.holes.contains(&hole) {
         // An expression that uses an unsupported feature (S-67): a fresh
@@ -20,12 +37,37 @@ pub(crate) fn lower_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> 
     } else {
         lower_expr_at(lw, cx, e).map_err(|f| at_hole(f, hole))?
     };
+    let x = if take { consumed(lw, cx, e, x) } else { x };
     match cx.info.views.get(&e) {
         Some(v) if v.tail => {
             let to = lw.core_ty(v.to, &cx.args, x.span)?;
             super::call::coerce(lw, cx, x, to, core_mode(v.mode))
         }
         _ => Ok(x),
+    }
+}
+
+/// `x`, the lowered `e`, where sema records what a consumption of it does
+/// (`BodyInfo::outcomes`, W8-04): of a place of a type not Copy, as made
+/// (of an instance of a generic too, so a Copy one reads: decision 1, 3),
+/// a move (`Move`, `Release`) is a `Move`, a copy a `Dup`; a path taken out
+/// (`TakeOut`) is read till U8. Core reads no position (D-15). A value
+/// that is no place is given as it is, its tails taken in it.
+fn consumed(lw: &mut Lowerer, cx: &FnCx, e: ExprId, x: Expr) -> Expr {
+    if cx.info.outcomes.is_empty() {
+        return x;
+    }
+    let Some(&o) = cx.info.outcomes.get(&e) else { return x };
+    match o {
+        Outcome::Move | Outcome::Release => {
+            let copy = lw.m.copy(x.ty);
+            crate::owns::taken(x, copy)
+        }
+        Outcome::Dup => match x.as_place() {
+            Some(p) if !lw.m.copy(x.ty) => Expr::new(x.ty, x.span, ExprKind::Dup(p)),
+            _ => x,
+        },
+        Outcome::TakeOut => x,
     }
 }
 
@@ -337,7 +379,7 @@ pub(super) fn comparison(lw: &mut Lowerer, (op, op_span): (ABinOp, Span), l: Exp
 }
 
 fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy, span: Span) -> R<Expr> {
-    let v = lower_expr(lw, cx, inner)?;
+    let v = lower_head(lw, cx, inner)?;
     // `?` leaves the innermost function (S-192), as `return` does.
     if cx.inline_depth > 0 {
         return Err(unsupported(span, Feature::TryInFromFn, &[]));

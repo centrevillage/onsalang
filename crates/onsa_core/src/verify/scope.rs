@@ -336,6 +336,7 @@ impl<'a> V<'a> {
     /// the sample loop of a `process` (V-25).
     fn child(&mut self, of: Of<'a>, dest: bool, c: Child<'a>, var: Option<Var>) -> R<()> {
         let (mark, outer, stood) = (self.undo.len(), (self.known, self.end), self.stand(of, dest, &c)?);
+        let taking = self.owned_taking(of, &c);
         let closes = match c {
             Child::Expr(x, eval, role) => {
                 self.expr(x)?;
@@ -383,7 +384,7 @@ impl<'a> V<'a> {
                 self.visible[l.0 as usize] = false;
             }
         }
-        (self.known, self.end) = outer;
+        (self.known, self.end, self.owned.taking) = (outer.0, outer.1, taking);
         self.stood(stood);
         Ok(())
     }

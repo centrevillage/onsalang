@@ -30,7 +30,7 @@ fn unison.saw.init(cfg: unison.saw.Config, sample_rate: F32) -> unison.saw.State
   s.1 = phase.prev_0.init
   s.3 = false
   s.4 = true
-  s
+  move s
 }
 rt fn unison.saw.reset(inout s: unison.saw.State) -> () {
   s.1 = 0.0:F32
@@ -49,7 +49,7 @@ fn unison.saw.render(cfg: unison.saw.Config, params: unison.saw.Params, frames: 
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   unison.saw.process(inout s, params, inout span(out))
-  unison.saw.Rendered { out: out }
+  unison.saw.Rendered { out: move out }
 }
 rt fn unison.wrap01(x: F32) -> F32 {
   (x - math.floor.F32(x))
@@ -79,7 +79,7 @@ fn unison.unison.init(cfg: unison.unison.Config, sample_rate: F32) -> unison.uni
   }
   s.1 = false
   s.2 = true
-  s
+  move s
 }
 rt fn unison.unison.reset(inout s: unison.unison.State) -> () {
   for i in 0:U32..4:U32 {
@@ -100,7 +100,7 @@ fn unison.unison.render(cfg: unison.unison.Config, params: unison.unison.Params,
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   unison.unison.process(inout s, params, inout span(out))
-  unison.unison.Rendered { out: out }
+  unison.unison.Rendered { out: move out }
 }
 rt fn unison.spread(i: U32, n: U32) -> F32 {
   ((round.U32.F32(i) / round.U32.F32((n - 1:U32))) - 0.5:F32)

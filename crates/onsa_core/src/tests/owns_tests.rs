@@ -110,3 +110,45 @@ fn a_place_itself_is_unowned_unless_copy() {
     assert_eq!(crate::owns::let_kind(&mut place(), false, &mut temp), LocalKind::Unowned);
     assert_eq!(crate::owns::let_kind(&mut place(), true, &mut temp), LocalKind::Value);
 }
+
+/// W8-04 U3-1: the one mouth of the lowering (`lower_expr`, the outcomes of
+/// sema): a value taken of a type not Copy, as made, is a `Move` of its
+/// place (of an instance of a generic too: a Copy one reads, a `Release`
+/// and a `Dup` too, decision 1, 3); a head stays a place, not taken; the
+/// array of `from_fn` is given; a place moved to itself is folded to a read.
+const TAKEN: &str = "use std.array\n\
+pub struct H {\n  b: Buf[F32],\n  n: U32,\n}\n\
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {\n  Buf.zeroed(n)\n}\n\
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {\n  b.len()\n}\n\
+fn keep[T: ?Dup](move x: T) -> T {\n  x\n}\n\
+fn dupit[T](move x: T) -> (T, T) {\n  (x, x)\n}\n\
+pub flow cnt() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  n\n}\n\
+pub struct Poly {\n  voices: [cnt.State; 2],\n  n: U32,\n}\n\
+pub fn generic(n: U32) -> U32 uses {Alloc} {\n  let k = keep(n)\n  let b = keep(mk(n))\n  let p = dupit(n)\n  k + b.len() + p.0\n}\n\
+pub fn heads(move o: Option[Buf[F32]], move xs: [Buf[F32]; 2], move t: (Buf[F32], U32)) -> U32 uses {Alloc} {\n  \
+var s: U32 = 0\n  match move o {\n    Some(b) => {\n      s = take(move b)\n    },\n    None => {},\n  }\n  \
+for x in move xs {\n    s = s + take(move x)\n  }\n  let (a, k) = move t\n  s + take(move a) + k\n}\n\
+pub fn tried(move o: Option[Buf[F32]]) -> Option[U32] uses {Alloc} {\n  let b = o?\n  Some(take(move b))\n}\n\
+pub fn poly(n: U32) -> U32 {\n  let p = Poly { voices: array.from_fn(fn(_) { cnt.init(48000.0) }), n: n }\n  p.n\n}\n\
+pub fn self_move(n: U32) -> U32 uses {Alloc} {\n  var b = mk(n)\n  b = move b\n  b.len()\n}\n";
+
+#[test]
+fn a_value_taken_is_a_move_and_a_head_stays_a_place() {
+    let m = crate::tests::core_unnormalized(TAKEN);
+    let item = |name: &str| crate::dump::dump_item(&m, &format!("t.{name}"));
+    // The instances: of `U32` reads, of `Buf[F32]` a `Move`.
+    assert!(item("keep__U32").contains("-> U32 {\n  x\n}"), "{}", item("keep__U32"));
+    assert!(item("keep__Buf_F32").contains("\n  move x\n}"), "{}", item("keep__Buf_F32"));
+    assert!(item("dupit__U32").contains("(x, x)"), "{}", item("dupit__U32"));
+    let g = item("generic");
+    assert!(g.contains("t.keep__U32(move n)") && g.contains("t.keep__Buf_F32(move t.mk(n))"), "{g}");
+    // The heads: no `__match`, `__seq`, `__tuple` nor `__try` of a `Move`.
+    let h = format!("{}{}", item("heads"), item("tried"));
+    assert!(h.contains("switch o {") && h.contains("payload(o, Some, 0)"), "{h}");
+    assert!(h.contains("xs[known __i]") && h.contains("= t.0") && h.contains("t.take(move move b)"), "{h}");
+    assert!(!h.contains("= move o") && !h.contains("= move xs") && !h.contains("= move t"), "{h}");
+    assert!(item("poly").contains("\n    move __arr\n  }, n: n }"), "{}", item("poly"));
+    // `b = move b` folded: a read of `b`, which stays live (V-11 passes).
+    let f = item("self_move");
+    assert!(f.contains("\n  b\n  len(span(b))") && !f.contains("b = "), "{f}");
+}

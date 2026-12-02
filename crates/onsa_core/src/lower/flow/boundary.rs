@@ -254,7 +254,8 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
             None => span_of(lw, &mut g.cx, buf.clone(), Mode::Inout)?,
         };
         views.push(view);
-        out_fields.push(buf);
+        let copy = lw.m.copy(buf.ty);
+        out_fields.push(crate::owns::taken(buf, copy));
     }
     let process = process_of(fns, span)?;
     let output = match process_types(lw, process).last().map(|&t| (t, lw.m.tys.kind(t))) {

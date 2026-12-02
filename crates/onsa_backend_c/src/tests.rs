@@ -571,6 +571,12 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     assert!(body.contains("if (c) {\n    t = y;\n"), "{body}");
     assert!(!body.contains("float t ="), "{body}");
     assert!(body.contains("(*out).a[") && !body.contains("onsa_arr_f32_4 r"), "the NRVO local is `*out`: {body}");
+    // A tail that moves the local is the same NRVO (W8-04 U3-1, `Expr::read_place`).
+    let mut moved = m.clone();
+    let tail = e(arr, ExprKind::Move(Place::Local(LocalId(2))));
+    moved.fns[1].body.as_mut().expect("g").value = Some(Box::new(tail));
+    let c = emit_fn(&moved);
+    assert!(c.contains("(*out).a[") && !c.contains("onsa_arr_f32_4 r"), "the NRVO of a `Move`: {c}");
     // A hoisted `Buf` is not supported at the head either (D-08).
     let mut m = m;
     m.fns[1].locals[3].ty = tys().1[3];

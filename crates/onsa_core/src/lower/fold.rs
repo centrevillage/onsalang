@@ -115,13 +115,18 @@ impl Folder<'_> {
     }
 
     /// The parts of `s` folded, then an assignment of a place to itself
-    /// made the place as an expression statement.
+    /// made the place as an expression statement: a read of it, of a `Move`
+    /// of a local too (`b = move b` leaves `b` as it was). A path is moved
+    /// nowhere yet (sema takes it out: `Outcome::TakeOut`, U8).
     fn stmt(&self, s: &mut Stmt) {
         stmt_children_mut(s, &mut |c| self.child(c));
         if let StmtKind::Assign(p, e) = &mut s.kind
-            && e.as_place().is_some_and(|q| p.same_path(&q))
+            && e.read_place().is_some_and(|q| p.same_path(&q))
         {
-            let e = std::mem::replace(e, Expr::new(Types::UNIT, s.span, ExprKind::Lit(Lit::Unit)));
+            let mut e = std::mem::replace(e, Expr::new(Types::UNIT, s.span, ExprKind::Lit(Lit::Unit)));
+            if let ExprKind::Move(Place::Local(l)) = e.kind {
+                e.kind = ExprKind::Local(l);
+            }
             s.kind = StmtKind::Expr(e);
         }
     }

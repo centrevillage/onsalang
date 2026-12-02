@@ -42,7 +42,7 @@ fn echo.echo.init(cfg: echo.echo.Config, sample_rate: F32) -> echo.echo.State sr
   s.4 = 0:U32
   s.5 = false
   s.6 = true
-  s
+  move s
 }
 rt fn echo.echo.reset(inout s: echo.echo.State) -> () {
   s.3 = [0.0:F32; 96001]
@@ -69,7 +69,7 @@ fn echo.echo.render(cfg: echo.echo.Config, params: echo.echo.Params, input: Span
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   echo.echo.process(inout s, params, input, inout span(out))
-  echo.echo.Rendered { out: out }
+  echo.echo.Rendered { out: move out }
 }
 fn echo.echo.params_default() -> echo.echo.Params sret {
   echo.echo.Params { time: 0.3:F32, feedback: 0.5:F32 }

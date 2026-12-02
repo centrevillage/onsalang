@@ -299,5 +299,6 @@ fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, sp
         stmt(span, StmtKind::Let(arr, Expr::new(ty, span, ExprKind::Zeroed))),
         stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), u32_lit(span, n), Block { stmts: body, value: None })),
     ];
-    Ok(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(local_expr(cx, arr, span))) })))
+    let value = crate::owns::taken(local_expr(cx, arr, span), lw.m.copy(ty));
+    Ok(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(value)) })))
 }

@@ -199,20 +199,28 @@ pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn F
             Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, views, f)),
             Part::Value(v, _) => read(t, v, false, views, f),
         }),
-        Child::Place(p, role) => {
-            // A `Move` and a `Dup` read their place whole; of the others and
-            // of the prefixes, the indices are read.
-            if matches!(role, PlaceRole::Move | PlaceRole::Dup) {
-                f(Some(Path::of_place(t, p)));
-            }
-            place_children(p, PlaceRole::Write, &mut |c| reads(t, c, views, f))
-        }
+        // Of a place, the indices of it and of its prefixes are read.
+        Child::Place(p, _) => place_children(p, PlaceRole::Write, &mut |c| reads(t, c, views, f)),
+    }
+}
+
+/// The place node `e` reads whole, and whether it is gone after: of a
+/// `Move` (gone) and of a `Dup` (W8-04). The one choice of [`reads`] and of
+/// the reads the normalization keeps (`Walk::node`, D-15).
+pub fn whole(e: &Expr) -> Option<(&Place, bool)> {
+    match &e.kind {
+        ExprKind::Move(p) => Some((p, true)),
+        ExprKind::Dup(p) => Some((p, false)),
+        _ => None,
     }
 }
 
 /// [`reads`] of `e`, a base when `base`.
 fn read(t: &Table, e: &Expr, base: bool, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     let place = outermost(t, e, base, views, f);
+    if let Some((p, _)) = whole(e) {
+        f(Some(Path::of_place(t, p)));
+    }
     let mut k = 0;
     expr_children(e, &mut |c| {
         match c {

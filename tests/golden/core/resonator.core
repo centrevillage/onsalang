@@ -34,7 +34,7 @@ fn resonator.resonator.init(cfg: resonator.resonator.Config, sample_rate: F32) -
   s.4 = y2.init
   s.6 = false
   s.7 = true
-  s
+  move s
 }
 rt fn resonator.resonator.reset(inout s: resonator.resonator.State) -> () {
   s.3 = 0.0:F32
@@ -61,5 +61,5 @@ fn resonator.resonator.render(cfg: resonator.resonator.Config, params: resonator
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   resonator.resonator.process(inout s, params, input, inout span(out))
-  resonator.resonator.Rendered { out: out }
+  resonator.resonator.Rendered { out: move out }
 }

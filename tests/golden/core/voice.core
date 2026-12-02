@@ -62,7 +62,7 @@ fn voice.resonator.init(cfg: voice.resonator.Config, sample_rate: F32) -> voice.
   s.4 = y2.init
   s.6 = false
   s.7 = true
-  s
+  move s
 }
 rt fn voice.resonator.reset(inout s: voice.resonator.State) -> () {
   s.3 = 0.0:F32
@@ -89,7 +89,7 @@ fn voice.resonator.render(cfg: voice.resonator.Config, params: voice.resonator.P
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   voice.resonator.process(inout s, params, input, inout span(out))
-  voice.resonator.Rendered { out: out }
+  voice.resonator.Rendered { out: move out }
 }
 fn test voice "resonator decays"() -> () {
   let __t@3: voice.resonator.Config = voice.resonator.Config {}
@@ -118,7 +118,7 @@ fn voice.saw.init(cfg: voice.saw.Config, sample_rate: F32) -> voice.saw.State sr
   s.1 = phase.prev_0.init
   s.3 = false
   s.4 = true
-  s
+  move s
 }
 rt fn voice.saw.reset(inout s: voice.saw.State) -> () {
   s.1 = 0.0:F32
@@ -137,7 +137,7 @@ fn voice.saw.render(cfg: voice.saw.Config, params: voice.saw.Params, frames: U32
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   voice.saw.process(inout s, params, inout span(out))
-  voice.saw.Rendered { out: out }
+  voice.saw.Rendered { out: move out }
 }
 rt fn voice.wrap01(x: F32) -> F32 {
   (x - math.floor.F32(x))
@@ -160,7 +160,7 @@ fn voice.smooth.init(cfg: voice.smooth.Config, sample_rate: F32) -> voice.smooth
   s.2 = y.prev_0.init
   s.3 = false
   s.4 = true
-  s
+  move s
 }
 rt fn voice.smooth.reset(inout s: voice.smooth.State) -> () {
   s.2 = 0.0:F32
@@ -179,7 +179,7 @@ fn voice.smooth.render(cfg: voice.smooth.Config, params: voice.smooth.Params, fr
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   voice.smooth.process(inout s, params, inout span(out))
-  voice.smooth.Rendered { out: out }
+  voice.smooth.Rendered { out: move out }
 }
 rt fn voice.voice.ctl(inout s: voice.voice.State, p: voice.voice.Params) -> () {
   let __t@9: voice.saw.Params = voice.saw.Params { f0: p.0 }
@@ -214,7 +214,7 @@ fn voice.voice.init(cfg: voice.voice.Config, sample_rate: F32) -> voice.voice.St
   s.3 = voice.smooth.init(__t@13, sample_rate)
   s.4 = false
   s.5 = true
-  s
+  move s
 }
 rt fn voice.voice.reset(inout s: voice.voice.State) -> () {
   voice.saw.reset(inout s.0)
@@ -236,7 +236,7 @@ fn voice.voice.render(cfg: voice.voice.Config, params: voice.voice.Params, frame
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   voice.voice.process(inout s, params, inout span(out))
-  voice.voice.Rendered { out: out }
+  voice.voice.Rendered { out: move out }
 }
 fn voice.voice.params_default() -> voice.voice.Params sret {
   voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }
@@ -278,7 +278,7 @@ fn voice.echo.init(cfg: voice.echo.Config, sample_rate: F32) -> voice.echo.State
   s.4 = 0:U32
   s.5 = false
   s.6 = true
-  s
+  move s
 }
 rt fn voice.echo.reset(inout s: voice.echo.State) -> () {
   s.3 = [0.0:F32; 96001]
@@ -305,7 +305,7 @@ fn voice.echo.render(cfg: voice.echo.Config, params: voice.echo.Params, input: S
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   voice.echo.process(inout s, params, input, inout span(out))
-  voice.echo.Rendered { out: out }
+  voice.echo.Rendered { out: move out }
 }
 fn voice.echo.params_default() -> voice.echo.Params sret {
   voice.echo.Params { time: 0.3:F32, feedback: 0.5:F32 }
@@ -319,7 +319,7 @@ fn voice.Poly.new(sample_rate: F32) -> voice.Poly sret {
     let __t: voice.voice.Config = voice.voice.Config {}
     __arr[known __i] = voice.voice.init(__t, sample_rate)
   }
-  voice.Poly { voices: __arr, params: [voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }; 8], notes: [std.core.Option__U8.None; 8], next: 0:U32 }
+  voice.Poly { voices: move __arr, params: [voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }; 8], notes: [std.core.Option__U8.None; 8], next: 0:U32 }
 }
 rt fn voice.Poly.note_on(inout self: voice.Poly, note: U8, velocity: F32) -> () {
   let i: U32 = self.3
@@ -393,5 +393,5 @@ fn std.dsp.test.impulse(n: U32) -> Buf[F32] {
   if (n > 0:U32) {
     b[0:U32] = 1.0:F32
   }
-  b
+  move b
 }

@@ -13,7 +13,7 @@ use super::cond::{Arm, Opened};
 use super::index::Index;
 use super::{Left, Pending, R, Slot, Term, Walk, internal};
 use crate::effects::{self, Own};
-use crate::ir::{Expr, ExprKind, Types};
+use crate::ir::{Expr, Types};
 use crate::paths::{self, Path};
 use crate::walk::{
     Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, read_as_place,
@@ -128,11 +128,7 @@ impl Walk<'_> {
         let read = start..self.reads.len();
         // A `Move` and a `Dup` read their place whole (as `paths::reads`);
         // a `Move` leaves its root gone once its place is walked (`Walk::gone`).
-        let taken = match &x.kind {
-            ExprKind::Move(p) => Some((Path::of_place(&self.alias, p), true)),
-            ExprKind::Dup(p) => Some((Path::of_place(&self.alias, p), false)),
-            _ => None,
-        };
+        let taken = paths::whole(x).map(|(p, gone)| (Path::of_place(&self.alias, p), gone));
         if let Some((p, _)) = &taken {
             self.reads.push((self.known(p.clone()), true));
         }

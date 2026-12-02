@@ -1,0 +1,46 @@
+// onsa.toml
+// [package]
+// name = "state_moves"
+// edition = "2026"
+//
+// [export]
+// prefix = "sm_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§5.2", "§12.7", "§13.4"]
+// conformance = true
+
+flow saw(f0: F32 at block) -> F32 at sample {
+  let phase = prev~(^phase) + (f0 / sample_rate())
+  (2.0 * phase) - 1.0
+}
+
+fn made(sr: F32) -> saw.State {
+  let s = saw.init(sr)
+  s
+}
+
+fn back(move s: saw.State) -> saw.State {
+  s
+}
+
+fn picked(c: Bool, sr: F32) -> F32 {
+  var s = made(sr)
+  let t = saw.init(sr * 2.0)
+  s = if c { move s } else { move t }
+  s = move s
+  s = back(move s)
+  if c { 1.0 } else { 2.0 }
+}
+
+@export
+pub flow state_moves(x: F32 at sample) -> F32 at sample {
+  x + picked(true, 48000.0) + picked(false, 44100.0)
+}

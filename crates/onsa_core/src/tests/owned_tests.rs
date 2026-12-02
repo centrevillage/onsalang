@@ -1253,3 +1253,131 @@ fn v11_is_the_reference_of_the_paths() {
     assert!(of_e.iter().all(|&n| n >= 300), "of `e`, {of_e:?} accepted and rejected");
     assert!(forms.iter().all(|&n| n >= 200), "of jumps past bodies, arms, panics: {forms:?}");
 }
+
+/// R13 (W8-04 U3-1) in a Core made by hand: a bare read of an owned local
+/// or of an `Unowned` where a value is taken (a `move` argument, a value
+/// assigned, the tail of an arm of one); none where no path reaches.
+#[test]
+fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
+    let kinds = |x: Expr| {
+        let zero = |t: CTy| Arg { mode: Mode::Borrow, expr: Expr::new(t, sp(), ExprKind::Zeroed) };
+        let args = vec![Arg { mode: Mode::Move, expr: x }, zero(tys().st), zero(tys().two)];
+        st(StmtKind::Expr(Expr::new(Types::U32, sp(), ExprKind::Call { fn_: fn_id(module(), "t.kinds"), args })))
+    };
+    let tail = |p: u32| Block { stmts: vec![], value: Some(Box::new(local(p))) };
+    let arms = Expr::new(tys().h, sp(), ExprKind::IfExpr { cond: Box::new(some()), then: tail(Z), else_: tail(H_) });
+    let cases: Vec<(Vec<Stmt>, &str)> = vec![
+        (vec![l(A), kinds(local(A))], "the local `a` read bare where its value is taken"),
+        (vec![lt(local(H_)), kinds(local(T))], "the local `t` read bare where its value is taken"),
+        (
+            vec![l(A), l(Z), st(StmtKind::Assign(whole(A), local(Z)))],
+            "the local `z` read bare where its value is taken",
+        ),
+        (vec![l(A), l(Z), st(StmtKind::Assign(whole(A), arms))], "the local `z` read bare where its value is taken"),
+    ];
+    for (stmts, message) in cases {
+        rejected(&g(stmts, &[]), message);
+    }
+    // Where no path reaches; a read, a base.
+    let take = Expr::new(tys().h, sp(), ExprKind::Move(whole(A)));
+    assert_eq!(verify(&g(vec![l(A), ret(), kinds(local(A))], &[])), Ok(()));
+    assert_eq!(verify(&g(vec![l(A), u(A), s(part(A, 1)), kinds(take)], &[])), Ok(()));
+}
+
+/// R13 of the Core lowered of each function of [`PROBE_R`], in both forms,
+/// its `Move`s of locals made bare reads again: rejected at each position
+/// where a value is taken; the value of a `Let` is not looked at (of an
+/// owned local, U3-2, which moves the bindings of a head).
+#[test]
+fn v11_rejects_a_bare_read_where_a_value_is_taken() {
+    let cases = [
+        ("t.arg", true),
+        ("t.assign", true),
+        ("t.ret", true),
+        ("t.body", true),
+        ("t.lit", true),
+        ("t.arm", true),
+        ("t.let_value", false),
+    ];
+    for m in [super::core(PROBE_R), super::core_unnormalized(PROBE_R)] {
+        assert_eq!(crate::verify::verify_form(&m, m.form), Ok(()));
+        for (name, rejects) in cases {
+            let mut m = m.clone();
+            let f = m.fns.iter_mut().find(|f| f.name == name).expect(name);
+            bare_block(f.body.as_mut().expect("a body"));
+            match crate::verify::verify_form(&m, m.form) {
+                Err(e) if rejects => {
+                    assert!(e.rule == Rule::V11 && e.message.ends_with("read bare where its value is taken"), "{e}")
+                }
+                r => assert_eq!(r.is_err(), rejects, "{name} {:?}: {r:?}", m.form),
+            }
+        }
+    }
+}
+
+/// Each position of R13, a `Move` of a local in each.
+const PROBE_R: &str = r#"pub struct H { b: Buf[F32], n: U32 }
+fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n) }
+fn mkh(n: U32) -> H uses {Alloc} { H { b: Buf.zeroed(n), n: n } }
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+pub fn arg(n: U32) -> U32 uses {Alloc} {
+  let b = mk(n)
+  take(move b)
+}
+pub fn assign(n: U32) -> U32 uses {Alloc} {
+  var b = mk(n)
+  let c = mk(1)
+  b = move c
+  b.len()
+}
+pub fn ret(c: Bool, n: U32) -> H uses {Alloc} {
+  let h = mkh(n)
+  if c {
+    return move h
+  }
+  mkh(1)
+}
+pub fn body(n: U32) -> H uses {Alloc} {
+  let h = mkh(n)
+  h
+}
+pub fn lit(n: U32) -> U32 uses {Alloc} {
+  let b = mk(n)
+  let h = H { b: move b, n: 1 }
+  h.n
+}
+pub fn arm(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var b = mk(n)
+  let a = mk(1)
+  b = if c { move a } else { mk(2) }
+  b.len()
+}
+pub fn let_value(n: U32) -> U32 uses {Alloc} {
+  let a = mk(n)
+  let b = move a
+  b.len()
+}
+"#;
+
+/// Each `Move` of a local in `b` made a bare read of it.
+fn bare_block(b: &mut Block) {
+    b.stmts.iter_mut().for_each(|s| crate::walk::stmt_children_mut(s, &mut bare_child));
+    if let Some(v) = b.value.as_deref_mut() {
+        bare_expr(v);
+    }
+}
+
+fn bare_child(c: crate::walk::ChildMut<'_>) {
+    match c {
+        crate::walk::ChildMut::Expr(x, ..) => bare_expr(x),
+        crate::walk::ChildMut::Block(b, ..) => bare_block(b),
+        crate::walk::ChildMut::Place(p, role) => crate::walk::place_children_mut(p, role, &mut bare_child),
+    }
+}
+
+fn bare_expr(x: &mut Expr) {
+    match x.kind {
+        ExprKind::Move(Place::Local(l)) => x.kind = ExprKind::Local(l),
+        _ => crate::walk::expr_children_mut(x, &mut bare_child),
+    }
+}

@@ -30,13 +30,19 @@
 //! - R12: an `Unowned` is of a type not Copy (so no variable of a `for`)
 //!   and no parameter, and the value of its `Let` is of places
 //!   (`owns::reads_places`, the tails the lowering names).
+//! - R13: where a path reaches, an owned local and an `Unowned` are read
+//!   bare nowhere a value is taken (a `move` argument, a value stored, and
+//!   the value of a block or an arm there; [`V::owned_taking`]): the
+//!   lowering moves it. The value of a `Let` of an `Unowned` and its tails
+//!   are not taken (the bits of places).
 //!
 //! Left to later units, each at one condition here or a place to add one:
 //! R7 of a `hoisted` local (U4, which drops it: [`V::owned_let`]); the
 //! requirement of R8, an assignment of the whole to a local not live (U5,
-//! which drops it first: [`V::owned_place`]); R13, a bare read of an owned
-//! local where a value is taken (U3, which moves it); the parts, the leaks,
-//! the tags and the elements (U6).
+//! which drops it first: [`V::owned_place`]); R13 of the value of a `Let`
+//! of an owned local (U3-2, which moves the bindings of a head:
+//! [`V::owned_taking`]); the parts, the leaks, the tags and the elements
+//! (U6).
 //!
 //! A loop (decision 1, 1, on one walk): in it, the state of a local is an
 //! effect on its head, a pair: whether a path keeps the state of the head
@@ -67,7 +73,7 @@ use super::scope::{Event, Jump};
 use super::{R, Rule, V};
 use crate::ir::*;
 use crate::layout::DropKind;
-use crate::walk::{Of, PlaceRole};
+use crate::walk::{Child, Of, PlaceRole, Role};
 
 const LIVE: u8 = 1;
 const GONE: u8 = 2;
@@ -226,6 +232,9 @@ pub(super) struct Owned {
     arms: Vec<(St, Option<St>, bool)>,
     loops: Vec<Frame>,
     exits: Vec<Frame>,
+    /// R13: whether the value of the node walked is taken where it goes
+    /// ([`V::owned_taking`]); of the value of the body, it is.
+    pub(super) taking: bool,
 }
 
 impl Owned {
@@ -235,7 +244,7 @@ impl Owned {
         for p in &f.params {
             mode[p.local.0 as usize] = Some(p.mode);
         }
-        let mut o = Owned::default();
+        let mut o = Owned { taking: true, ..Owned::default() };
         for (i, l) in f.locals.iter().enumerate() {
             let facts = m.facts(l.ty);
             let owned = l.kind == LocalKind::Value && !facts.copy && mode[i] != Some(Mode::Borrow);
@@ -304,9 +313,33 @@ impl V<'_> {
         Ok(())
     }
 
-    /// R1: a read of an owned local is of a live one.
+    /// R1: a read of an owned local is of a live one. R13: where a path
+    /// reaches and the value is taken ([`Owned::taking`]), no owned local
+    /// nor `Unowned` is read bare: the lowering moves it.
     pub(super) fn owned_read(&mut self, l: LocalId) -> R<()> {
-        self.owned_here(l).map_or(Ok(()), |n| self.require(n, LIVE, "read"))
+        let n = self.owned_here(l);
+        let unowned = self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Unowned) && !self.reach.dead;
+        if self.owned.taking && (n.is_some() || unowned) {
+            let name = self.f.map_or("", |f| &f.locals[l.0 as usize].name);
+            return Err(self.err(Rule::V11, format!("the local `{name}` read bare where its value is taken")));
+        }
+        n.map_or(Ok(()), |n| self.require(n, LIVE, "read"))
+    }
+
+    /// R13: before child `c` of `of`, whether its value is taken where it
+    /// goes, set; the one before given back. A `move` argument and a value
+    /// stored (`Role::Dest`) are taken, but the value of a `Let` (of an
+    /// `Unowned`, the bits of places; of an owned local, U3-2, which moves
+    /// the bindings of a head); the value of a block of an expression (an
+    /// arm, a block expression) goes where the expression's does.
+    pub(super) fn owned_taking(&mut self, of: Of<'_>, c: &Child<'_>) -> bool {
+        let taking = match *c {
+            Child::Expr(_, _, Role::Consume) => true,
+            Child::Expr(_, _, Role::Dest) => !matches!(of, Of::Stmt(Stmt { kind: StmtKind::Let(..), .. })),
+            Child::Block(..) => self.owned.taking && matches!(of, Of::Expr(_)),
+            Child::Expr(..) | Child::Place(..) => false,
+        };
+        std::mem::replace(&mut self.owned.taking, taking)
     }
 
     /// The outermost place `p`, used as `role` by `of`, walked: R5, R6; the

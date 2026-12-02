@@ -16,7 +16,7 @@
 //! §12.7 "集成体を返す式はその置き場所に直接構築される"), and the tail local of an
 //! `sret` function (NRVO).
 
-use crate::ir::{Block, Expr, ExprKind, FnId, LocalId, Mode, Module, MoveKind, MoveSite, Stmt, StmtKind};
+use crate::ir::{Block, Expr, ExprKind, FnId, LocalId, Mode, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
 use crate::layout::size_align;
 
 pub fn collect(m: &Module) -> Vec<MoveSite> {
@@ -48,9 +48,11 @@ impl Cx<'_> {
     /// a literal element, a return value). `nrvo` marks the sret tail.
     fn stored(&mut self, e: &Expr, nrvo: Option<LocalId>) {
         match &e.kind {
-            ExprKind::Local(l) if nrvo == Some(*l) => {}
-            ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } => self.record(e, MoveKind::Copy),
-            ExprKind::Payload { .. } => self.record(e, MoveKind::Payload),
+            _ if nrvo.is_some() && whole_local(e) == nrvo => {}
+            ExprKind::Payload { .. } | ExprKind::Move(Place::Payload(..)) => self.record(e, MoveKind::Payload),
+            ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Move(_) => {
+                self.record(e, MoveKind::Copy)
+            }
             ExprKind::IfExpr { then, else_, .. } => {
                 let branches = [then, else_];
                 if branches.iter().any(|b| yields_place(b)) {
@@ -86,9 +88,11 @@ impl Cx<'_> {
         }
         if let Some(v) = &b.value {
             match &v.kind {
-                ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } => {
-                    self.inner(v)
-                }
+                ExprKind::Local(_)
+                | ExprKind::Field { .. }
+                | ExprKind::Index { .. }
+                | ExprKind::Payload { .. }
+                | ExprKind::Move(_) => self.inner(v),
                 _ => self.stored(v, None),
             }
         }
@@ -100,9 +104,9 @@ impl Cx<'_> {
             self.stmt(s);
         }
         if let Some(v) = &b.value {
-            match &v.kind {
+            match whole_local(v) {
                 // A local declared in this block is built in the destination.
-                ExprKind::Local(l) if declares(b, *l) => self.inner(v),
+                Some(l) if declares(b, l) => self.inner(v),
                 _ => self.stored(v, None),
             }
         }
@@ -124,9 +128,10 @@ impl Cx<'_> {
                 for a in args {
                     if a.mode == Mode::Move && self.m.tys.is_aggregate(a.expr.ty) {
                         match &a.expr.kind {
-                            ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } => {
-                                self.record(&a.expr, MoveKind::MoveArg)
-                            }
+                            ExprKind::Local(_)
+                            | ExprKind::Field { .. }
+                            | ExprKind::Index { .. }
+                            | ExprKind::Move(_) => self.record(&a.expr, MoveKind::MoveArg),
                             _ => {}
                         }
                     }
@@ -180,14 +185,7 @@ impl Cx<'_> {
             self.stmt(s);
         }
         if let Some(v) = &b.value {
-            let nrvo = if top && self.m.fn_(self.f).sret {
-                match &v.kind {
-                    ExprKind::Local(l) if declares(b, *l) => Some(*l),
-                    _ => None,
-                }
-            } else {
-                None
-            };
+            let nrvo = if top && self.m.fn_(self.f).sret { whole_local(v).filter(|&l| declares(b, l)) } else { None };
             if top {
                 self.stored(v, nrvo);
             } else {
@@ -204,11 +202,19 @@ fn declares(b: &Block, l: LocalId) -> bool {
 /// The block's value is an existing place (not something built in place).
 fn yields_place(b: &Block) -> bool {
     match &b.value {
-        Some(v) => match &v.kind {
-            ExprKind::Local(l) => !declares(b, *l),
-            ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } => true,
+        Some(v) => match (whole_local(v), &v.kind) {
+            (Some(l), _) => !declares(b, l),
+            (_, ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::Move(_)) => true,
             _ => false,
         },
         None => false,
+    }
+}
+
+/// The local whose whole value `e` is, read or moved (`Expr::read_place`).
+fn whole_local(e: &Expr) -> Option<LocalId> {
+    match e.read_place() {
+        Some(Place::Local(l)) => Some(l),
+        _ => None,
     }
 }
