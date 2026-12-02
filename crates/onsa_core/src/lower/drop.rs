@@ -74,8 +74,7 @@ pub(super) fn drop_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, span
 /// generic at a type not to drop too, decision 1, 3), of `Parts` by its
 /// `__drop` ([`drop_fn`]).
 pub(crate) fn drop_stmt(lw: &mut Lowerer, place: Place, ty: CTy, when: DropWhen, span: Span) -> R<Option<Stmt>> {
-    lw.m.fill_facts(ty);
-    if lw.m.facts(ty).drop == DropKind::None {
+    if !lw.m.to_drop(ty) {
         return Ok(None);
     }
     let via = drop_fn(lw, ty, span)?;

@@ -447,6 +447,12 @@ fn overwrites_leave_no_buf() {
         "two exits: an index out of range after the value panics",
     ];
     assert_eq!(no_buf_left("values/overwrite_exit_loops_run.onsa", &panics), panics.len());
+    let panics = [
+        "the panic of the value is reported before two indices out of range",
+        "the outer index out of range is reported before the inner one",
+        "the inner index out of range is reported when the outer is in range",
+    ];
+    assert_eq!(no_buf_left("values/overwrite_two_indices_run.onsa", &panics), panics.len());
 }
 
 /// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they

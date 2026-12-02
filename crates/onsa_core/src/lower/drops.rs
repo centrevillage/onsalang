@@ -25,7 +25,6 @@ use super::build::{after, bind_indices, local_expr, name_once, stmt};
 use super::drop::drop_stmt;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
-use crate::layout::DropKind;
 
 /// The drop points of a body Core places, by their keys, made once
 /// ([`Drops::new`], O(the points)).
@@ -148,10 +147,13 @@ fn drop_of(lw: &mut Lowerer, cx: &FnCx, place: Place, l: LocalId, sure: bool, at
 /// type with a kind of drop at the instance (decision 1, 3), the value
 /// first, named and held, so that an exit in the target drops it (U4,
 /// decision 6); then the place, each index bound once (it is written
-/// twice); the value it held dropped, `IfLive` where sema is not sure (of
-/// a whole one alone), at the target (where an index out of range panics);
-/// then the new one written: `let __new = v; drop p; p = move __new`. Else
-/// false: the assignment as written ([`super::body`]).
+/// twice), and one of an index named once by an alias written through,
+/// so that the pair is of a local whole, of which normalization names no
+/// part between them (`walk::overwritten`); the value it held dropped,
+/// `IfLive` where sema is not sure (of a whole one alone), at the target
+/// (where an index out of range panics); then the new one written:
+/// `let __new = v; alias inout __to = p; drop __to; __to = move __new`.
+/// Else false: the assignment as written ([`super::body`]).
 pub(crate) fn overwrite(
     lw: &mut Lowerer,
     cx: &mut FnCx,
@@ -160,14 +162,7 @@ pub(crate) fn overwrite(
 ) -> R<bool> {
     let Some(&sure) = cx.drops.overwrites.get(&target).filter(|_| !cx.constant) else { return Ok(false) };
     let at = cx.ast.expr(target).span;
-    let Some(&ty) = cx.info.expr_types.get(&target) else {
-        return Err(internal(at, "an assignment target with no type"));
-    };
-    let ty = lw.core_ty(ty, &cx.args, at)?;
-    lw.m.fill_facts(ty);
-    if lw.m.facts(ty).drop == DropKind::None {
-        return Ok(false);
-    }
+    let Some(ty) = to_drop(lw, cx, target)? else { return Ok(false) };
     let v = lower_expr(lw, cx, value)?;
     let (t, owned, new) = let_named(lw, cx, v, "__new", out);
     if owned {
@@ -176,12 +171,26 @@ pub(crate) fn overwrite(
     }
     let mut p = lower_expr(lw, cx, target)?;
     bind_indices(cx, &mut p, out, &lw.m.tys);
-    let Some(place) = p.as_place() else { return Err(internal(at, "assignment target is not a place")) };
+    let Some(mut place) = p.as_place() else { return Err(internal(at, "assignment target is not a place")) };
+    if place.indexed() {
+        let to = cx.alias("__to", ty, true);
+        out.push(stmt(at, StmtKind::Alias(to, place)));
+        place = Place::Local(to);
+    }
     cx.held.retain(|h| h.local != t);
     let when = if sure { DropWhen::Sure } else { DropWhen::IfLive };
     out.extend(drop_stmt(lw, place.clone(), ty, when, at)?);
     out.push(stmt(at, StmtKind::Assign(place, new)));
     Ok(true)
+}
+
+/// The type of `e` at the instance, if it has a kind of drop (of an
+/// instance of a generic at a type not to drop, none: decision 1, 3).
+fn to_drop(lw: &mut Lowerer, cx: &FnCx, e: ExprId) -> R<Option<CTy>> {
+    let span = cx.ast.expr(e).span;
+    let Some(&t) = cx.info.expr_types.get(&e) else { return Err(internal(span, "a value to drop with no type")) };
+    let ty = lw.core_ty(t, &cx.args, span)?;
+    Ok(lw.m.to_drop(ty).then_some(ty))
 }
 
 /// `x` named by a `let` of a local `name` pushed to `stmts`, of the kind
@@ -215,8 +224,7 @@ fn operand(cx: &FnCx, x: ExprId) -> ExprId {
 /// [`exit`]). Its view, if any, is of the place (`build::inside`).
 pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr {
     let Some(&at) = cx.drops.temps.get(&e).filter(|_| !cx.constant) else { return x };
-    lw.m.fill_facts(x.ty);
-    if lw.m.facts(x.ty).drop == DropKind::None {
+    if !lw.m.to_drop(x.ty) {
         return x;
     }
     let (ty, span) = (x.ty, x.span);
@@ -277,16 +285,9 @@ impl Waiting {
         let mut on = false;
         for &x in xs.iter().filter(|_| !cx.constant && !cx.drops.values.is_empty()) {
             let x = operand(cx, x);
-            if !cx.drops.values.contains(&x) {
-                continue;
+            if cx.drops.values.contains(&x) {
+                on |= to_drop(lw, cx, x)?.is_some();
             }
-            let span = cx.ast.expr(x).span;
-            let Some(&t) = cx.info.expr_types.get(&x) else {
-                return Err(internal(span, "a value that waits with no type"));
-            };
-            let ty = lw.core_ty(t, &cx.args, span)?;
-            lw.m.fill_facts(ty);
-            on |= lw.m.facts(ty).drop != DropKind::None;
         }
         Ok(Waiting { on, at: cx.ast.expr(e).span, stmts: Vec::new(), moved: HashSet::new(), from: cx.held.len() })
     }
@@ -315,8 +316,7 @@ impl Waiting {
             (_, p) => return name_once(cx, (x, p), &mut self.stmts, ("__w", &mut lw.m)),
         }
         let (t, owned, taken) = let_named(lw, cx, x, "__w", &mut self.stmts);
-        lw.m.fill_facts(ty);
-        if owned && lw.m.facts(ty).drop != DropKind::None {
+        if owned && lw.m.to_drop(ty) {
             cx.held.push(Held { local: t, at: Some(self.at), scope: scope(cx), span });
             self.moved.insert(t);
         }
@@ -452,9 +452,8 @@ mod check {
         for p in cx.info.drops.iter().filter(|p| p.at == at) {
             let Dropped::Value(e) = p.what else { continue };
             let span = cx.ast.expr(e).span;
-            let Ok(ty) = lw.core_ty(cx.info.expr_types[&e], &cx.args, span) else { panic!("no type at {span:?}") };
-            lw.m.fill_facts(ty);
-            if lw.m.facts(ty).drop == DropKind::None {
+            let Ok(ty) = to_drop(lw, cx, e) else { panic!("no type at {span:?}") };
+            if ty.is_none() {
                 continue;
             }
             let held = cx.held[from..].iter().any(|h| h.span == span);

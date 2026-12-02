@@ -165,6 +165,21 @@ fn in_loop(n: U32) -> U32 uses {Alloc} {
   b.len()
 }
 
+fn takes(move s: S) -> U32 uses {Alloc} {
+  s.b.len() * 10 + s.n
+}
+
+// A path overwritten, then the whole moved on one path: the pair leaves the root whole, so the end drops it on the other.
+fn path_then_moved(c: Bool, n: U32) -> U32 uses {Alloc} {
+  var s = mks(1)
+  var t: U32 = 0
+  s.b = mk(n)
+  if c {
+    t = takes(move s)
+  }
+  t
+}
+
 test "a whole variable" {
   assert whole(3) == 3
 }
@@ -234,4 +249,9 @@ test "a value moved out of the place and back" {
 test "in a loop" {
   assert in_loop(3) == 2
   assert in_loop(0) == 1
+}
+
+test "a path overwritten, then the whole moved on one path" {
+  assert path_then_moved(true, 3) == 31
+  assert path_then_moved(false, 3) == 0
 }

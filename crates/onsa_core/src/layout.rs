@@ -157,6 +157,13 @@ impl Module {
         self.facts(t).copy
     }
 
+    /// Whether a value of `t` has a kind of drop ([`TyFacts::drop`]), its
+    /// facts filled first, as of [`Module::copy`].
+    pub fn to_drop(&mut self, t: CTy) -> bool {
+        self.fill_facts(t);
+        self.facts(t).drop != DropKind::None
+    }
+
     /// The facts of `t`, which [`Module::fill_facts`] filled.
     pub fn facts(&self, t: CTy) -> TyFacts {
         match self.facts.of.get(t.index()) {

@@ -58,7 +58,11 @@ fn ow_gen[T: ?Dup](move a: T, move b: T) -> T uses {Alloc} {\n  var x = move a\n
 fn uses_ow_gen(n: U32) -> U32 uses {Alloc} {\n  ow_gen(n, n) + ow_gen(mk(1), mk(n)).len()\n}\n\
 fn ow_loop(n: U32) -> U32 uses {Alloc} {\n  var b = mk(1)\n  for i in 0..<n {\n    b = mk(i)\n  }\n  b.len()\n}\n\
 fn ow_exit(n: U32, k: U32) -> Option[U32] uses {Alloc} {\n  var xs = [mk(1), mk(2)]\n  xs[ok(k)? % 2] = mk(n)\n  \
-Some(xs[0].len())\n}\n";
+Some(xs[0].len())\n}\n\
+fn ow_two(n: U32, i: U32, j: U32) -> U32 uses {Alloc} {\n  var xs = [[mk(1), mk(2)], [mk(3), mk(4)]]\n  \
+xs[i][j] = mk(n)\n  xs[0][0].len()\n}\n\
+fn ow_three(i: U32, j: U32) -> U32 uses {Alloc} {\n  var hs = [[mkh(1), mkh(2)], [mkh(3), mkh(4)]]\n  \
+hs[i][j].b = mk(i)\n  hs[0][0].n\n}\n";
 
 fn module() -> &'static crate::ir::Module {
     use std::sync::OnceLock;
@@ -217,9 +221,10 @@ fn the_temporaries_and_the_operands_are_named_where_they_drop_alone() {
 /// An overwrite (W8-04 U5-1, S-1265): of a place that may hold a value to
 /// drop, the value first, then the indices of the place once, the drop of
 /// the value it held (`IfLive` where a path moved the whole), then the
-/// write; whole, a field, an element, an `inout` parameter alike. None
-/// after a move, nor at a type not to drop (an instance too). In a loop, the
-/// value is moved each turn; an exit in the target drops it.
+/// write; whole, a field, an element (through an alias written through,
+/// once), an `inout` parameter alike. None after a move, nor at a type not
+/// to drop (an instance too). In a loop, the value is moved each turn; an
+/// exit in the target drops it.
 #[test]
 fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     assert_eq!(
@@ -231,7 +236,10 @@ fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     assert!(f.contains("let __new: Buf[F32] = t.mk(n); drop h.0; h.0 = move __new; h.1 = 4:U32;"), "{f}");
     let e = body("t.ow_elem");
     assert!(
-        e.contains("let __new: Buf[F32] = t.mk(n); let __index: U32 = i; drop xs[__index]; xs[__index] = move __new;"),
+        e.contains(
+            "let __new: Buf[F32] = t.mk(n); let __index: U32 = i; alias inout __to: Buf[F32] = xs[__index]; \
+             drop __to; __to = move __new;"
+        ),
         "{e}"
     );
     assert_eq!(
@@ -251,5 +259,57 @@ fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     let x = body("t.ow_exit");
     assert!(x.contains("let __new: Buf[F32] = t.mk(n); let __try"), "{x}");
     assert!(x.contains("None => {; drop xs via __drop.A2_Buf_F32; drop __new; return"), "{x}");
-    assert!(x.contains("drop xs[known __index]; xs[known __index] = move __new;"), "{x}");
+    assert!(x.contains("alias inout __to: Buf[F32] = xs[known __index]; drop __to; __to = move __new;"), "{x}");
+}
+
+/// An overwrite of a place of two indices not shown in range (W8-04
+/// U5-1's break, its high 1): the place is named once, an alias written
+/// through, which the normalization splits at the outer index (V-10)
+/// before the pair, so its `Drop` and its `Assign` stay next to each other,
+/// of the alias whole; the order is the value, the outer index, the inner.
+#[test]
+fn an_overwrite_of_two_indices_is_of_one_alias_named_before_the_pair() {
+    let t = body("t.ow_two");
+    let pair = "let __new: Buf[F32] = t.mk(n); let __index@5: U32 = i; let __index@6: U32 = j; \
+                alias inout __r: [Buf[F32]; 2] = xs[__index@5]; alias inout __to: Buf[F32] = __r[__index@6]; \
+                drop __to; __to = move __new;";
+    assert!(t.contains(pair), "{t}");
+    let h = body("t.ow_three");
+    assert!(
+        h.contains("alias inout __to: Buf[F32] = __r[__index@") && h.contains("].0; drop __to; __to = move __new;"),
+        "{h}"
+    );
+}
+
+/// The pairs of the overwrites ([`crate::walk::overwritten`]) are as many
+/// in the Core lowered as in the Core normalized: the normalization puts
+/// no statement between the `Drop` and the `Assign` of one (W8-04 U5-1).
+#[test]
+fn the_normalization_keeps_the_pairs_of_the_overwrites() {
+    use crate::walk::{Child, Role, block_children, expr_children, place_children, stmt_children};
+    fn child(c: Child<'_>) -> usize {
+        let mut n = 0;
+        match c {
+            Child::Block(b, ..) => n += pairs(b),
+            Child::Expr(x, ..) => expr_children(x, &mut |c| n += child(c)),
+            Child::Place(p, role) => place_children(p, role, &mut |c| n += child(c)),
+        }
+        n
+    }
+    fn pairs(b: &crate::ir::Block) -> usize {
+        let mut n = (0..b.stmts.len()).filter(|&k| crate::walk::overwritten(&b.stmts, k)).count();
+        block_children(b, Role::Read, &mut |p| match p {
+            crate::walk::Part::Stmt(s) => stmt_children(s, &mut |c| n += child(c)),
+            crate::walk::Part::Value(v, _) => n += child(Child::Expr(v, crate::walk::Eval::Always, Role::Read)),
+        });
+        n
+    }
+    let lowered = onsa_diag::stack::run(|| super::core_unnormalized(SRC));
+    let of = |m: &crate::ir::Module, name: &str| {
+        let f = m.fns.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no {name}"));
+        pairs(f.body.as_ref().expect("a body"))
+    };
+    for (name, n) in [("t.ow_elem", 1), ("t.ow_two", 1), ("t.ow_three", 1), ("t.ow_exit", 1), ("t.ow_inout", 2)] {
+        assert_eq!((of(&lowered, name), of(module(), name)), (n, n), "{name}");
+    }
 }

@@ -1,0 +1,197 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§5.2"]
+
+// W8-04 U5-1/i-fix1 (§12.2, §3.5, §5.2): the values of the programs that assign a value to drop to a place of two or more indices, none
+// shown in range: §12.2 drops the value the place held there, once, §3.5 evaluates the value first, then the place (each index once, the
+// outer before the inner) and reports the first panic of that order. The places of an element of an element, of a field of one, of a whole
+// struct, of an element of a field of an element, of three indices, through an `inout` parameter and an instance of a generic, of indices
+// with effects, an `if`, a `return` and a `?`. A test of `onsa_tests` (`overwrites_leave_no_buf`) runs these tests and finds every `Buf`
+// made dropped; every value is worked out by hand.
+
+struct S {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct W {
+  xs: [Buf[F32]; 2],
+  s: S,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mks(n: U32) -> S uses {Alloc} {
+  S { b: Buf.zeroed(n), n: n }
+}
+
+fn mkdz(z: U32) -> Buf[F32] uses {Alloc} {
+  mk(10 / z)
+}
+
+fn next(inout c: U32) -> U32 {
+  c = c + 1
+  c - 1
+}
+
+fn grid() -> [[Buf[F32]; 2]; 2] uses {Alloc} {
+  [[mk(1), mk(2)], [mk(3), mk(4)]]
+}
+
+// The lengths of the four elements, a digit each, in the order of their indices.
+fn digits(xs: [[Buf[F32]; 2]; 2]) -> U32 {
+  xs[0][0].len() * 1000 + xs[0][1].len() * 100 + xs[1][0].len() * 10 + xs[1][1].len()
+}
+
+fn two(i: U32, j: U32) -> U32 uses {Alloc} {
+  var xs = grid()
+  xs[i][j] = mk(7)
+  digits(xs)
+}
+
+test "an element of an element is overwritten" {
+  assert two(1, 0) == 1274
+  assert two(0, 1) == 1734
+}
+
+fn field(i: U32, j: U32) -> U32 uses {Alloc} {
+  var ss = [[mks(1), mks(2)], [mks(3), mks(4)]]
+  ss[i][j].b = mk(7)
+  ss[0][0].b.len() * 100 + ss[i][j].b.len() * 10 + ss[i][j].n
+}
+
+test "a field of an element of an element is overwritten" {
+  assert field(1, 1) == 174
+  assert field(0, 0) == 771
+}
+
+fn whole(i: U32, j: U32) -> U32 uses {Alloc} {
+  var ss = [[mks(1), mks(2)], [mks(3), mks(4)]]
+  ss[i][j] = mks(7)
+  ss[0][0].b.len() * 100 + ss[i][j].b.len() * 10 + ss[i][j].n
+}
+
+test "a struct that is an element of an element is overwritten whole" {
+  assert whole(1, 0) == 177
+  assert whole(0, 0) == 777
+}
+
+fn inner(i: U32, j: U32) -> U32 uses {Alloc} {
+  var ws = [W { xs: [mk(1), mk(2)], s: mks(3) }, W { xs: [mk(4), mk(5)], s: mks(6) }]
+  ws[i].xs[j] = mk(8)
+  ws[0].xs[0].len() * 1000 + ws[0].xs[1].len() * 100 + ws[1].xs[0].len() * 10 + ws[1].xs[1].len() + ws[1].s.n * 10000
+}
+
+test "an element of a field of an element is overwritten" {
+  assert inner(1, 0) == 61285
+  assert inner(0, 1) == 61845
+}
+
+fn three(i: U32, j: U32, k: U32) -> U32 uses {Alloc} {
+  var cs = [[[mk(1), mk(2)], [mk(3), mk(4)]], [[mk(5), mk(6)], [mk(7), mk(8)]]]
+  cs[i][j][k] = mk(9)
+  cs[i][j][k].len() * 100 + cs[0][0][0].len() * 10 + cs[1][1][1].len()
+}
+
+test "an element of three indices is overwritten" {
+  assert three(1, 0, 1) == 918
+  assert three(1, 1, 1) == 919
+  assert three(0, 0, 0) == 998
+}
+
+fn set(inout xs: [[Buf[F32]; 2]; 2], i: U32, j: U32, n: U32) uses {Alloc} {
+  xs[i][j] = mk(n)
+}
+
+test "an element of an element of an inout parameter is overwritten in the caller's place" {
+  var xs = grid()
+  set(inout xs, 0, 1, 9)
+  assert digits(xs) == 1934
+  set(inout xs, 0, 1, 5)
+  assert digits(xs) == 1534
+}
+
+fn put[X: ?Dup](inout xs: [[X; 2]; 2], i: U32, j: U32, move x: X) uses {Alloc} {
+  xs[i][j] = move x
+}
+
+test "an element of an element is overwritten in an instance of a generic of a type to drop and of one not" {
+  var xs = grid()
+  put(inout xs, 1, 1, mk(9))
+  assert digits(xs) == 1239
+  var us: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+  put(inout us, 0, 0, 9)
+  assert us[0][0] * 1000 + us[0][1] * 100 + us[1][0] * 10 + us[1][1] == 9234
+}
+
+fn effects(n: U32) -> U32 uses {Alloc} {
+  var xs = grid()
+  var j: U32 = 0
+  xs[next(inout j)][next(inout j) - 1] = mk(n + j)
+  digits(xs) * 10 + j
+}
+
+test "the value is made before the two indices, each of an effect, and each index once" {
+  assert effects(5) == 52342
+  assert effects(9) == 92342
+}
+
+fn branch(i: U32, c: Bool) -> U32 uses {Alloc} {
+  var xs = grid()
+  xs[i][if c { 0 } else { 1 }] = mk(9)
+  digits(xs)
+}
+
+test "an index of an if" {
+  assert branch(1, true) == 1294
+  assert branch(1, false) == 1239
+  assert branch(0, true) == 9234
+}
+
+fn ret(i: U32, c: Bool) -> Option[U32] uses {Alloc} {
+  var xs = grid()
+  xs[i][if c { return None } else { 1 }] = mk(9)
+  Some(digits(xs))
+}
+
+test "an index that returns after the value is made" {
+  assert ret(0, false) == Some(1934)
+  assert ret(0, true) == None
+  assert ret(1, true) == None
+}
+
+fn q(o: Option[U32], i: U32) -> Option[U32] uses {Alloc} {
+  var xs = grid()
+  xs[i][o?] = mk(9)
+  Some(digits(xs))
+}
+
+test "an index of a ? after the value is made" {
+  assert q(Some(1), 1) == Some(1239)
+  assert q(Some(0), 0) == Some(9234)
+  assert q(None, 1) == None
+}
+
+test "the panic of the value is reported before two indices out of range" {
+  var xs = grid()
+  let (i, j, z): (U32, U32, U32) = (9, 8, 0)
+  xs[i][j] = mkdz(z) //~ PANIC "the panic of the value is reported before two indices out of range" @14
+  assert digits(xs) == 1234
+}
+
+test "the outer index out of range is reported before the inner one" {
+  var xs = grid()
+  let (i, j): (U32, U32) = (9, 8)
+  (xs[i])[j] = mk(5) //~ PANIC "the outer index out of range is reported before the inner one" @4
+  assert digits(xs) == 1234
+}
+
+test "the inner index out of range is reported when the outer is in range" {
+  var xs = grid()
+  let (i, j): (U32, U32) = (1, 8)
+  (xs[i])[j] = mk(5) //~ PANIC "the inner index out of range is reported when the outer is in range" @3
+  assert digits(xs) == 1234
+}

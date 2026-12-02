@@ -17,8 +17,9 @@
 //! - R3, R4: a `Move` and a `Drop(_, Sure)` of the whole are of a live one,
 //!   a `Drop(_, IfLive)` of any; it is gone past them. R5: an `IfLive` is
 //!   of a local whole. R6: the root of a `Move`, a `Dup` or a `Drop` is an
-//!   owned local, not a borrowed parameter, an `Unowned` or an alias (of a
-//!   Copy one, V-12 says).
+//!   owned local, not a borrowed parameter, an `Unowned` or an alias read
+//!   through (of a Copy one, V-12 says); of an alias written through, the
+//!   place it names is (resolved, R5 too).
 //! - R7: a `Let` of a local of a type with a kind of drop is of one not
 //!   live (its value would be lost); past it, and past an assignment of the
 //!   whole (R8), the local is live. One of a type of no kind of drop (the
@@ -37,9 +38,10 @@
 //!   are not taken (the bits of places); that of another `Let` is.
 //!
 //! Left to later units, each at one condition here or a place to add one:
-//! the requirement of R8, an assignment of the whole to a local not live (U5,
-//! which drops it first: [`V::owned_place`]); the parts, the leaks, the
-//! tags and the elements (U6).
+//! the requirement of R8, an assignment of the whole to a local not live
+//! ([`V::owned_place`]), with the parts, the leaks, the tags and the
+//! elements (U6: an owned `for` or `match` leaves the root live on a path
+//! that took nothing, W8-04 U5's decision 2).
 //!
 //! A loop (decision 1, 1, on one walk): in it, the state of a local is an
 //! effect on its head, a pair: whether a path keeps the state of the head
@@ -342,11 +344,16 @@ impl V<'_> {
         std::mem::replace(&mut self.owned.taking, taking)
     }
 
-    /// The outermost place `p`, used as `role` by `of`, walked: R5, R6; the
-    /// root of a path is live (R2), which a `Move` or a `Drop` of it leaves
-    /// opaque; R3, R4 of the whole; R8, an assignment of the whole makes it
-    /// live (its requirement: U5).
+    /// The outermost place `p`, used as `role` by `of`, walked: R5, R6, of
+    /// the place an alias written through names (resolved) where it is
+    /// taken; the root of a path is live (R2), which a `Move` or a `Drop` of
+    /// it leaves opaque; R3, R4 of the whole; R8, an assignment of the whole
+    /// makes it live (its requirement: U6).
     pub(super) fn owned_place(&mut self, of: Of<'_>, p: &Place, role: PlaceRole) -> R<()> {
+        let takes = matches!(role, PlaceRole::Move | PlaceRole::Dup | PlaceRole::Drop);
+        let resolved =
+            (takes && self.alias_kind(p.root()) == Some(true)).then(|| crate::alias::resolve(&self.aliases, p));
+        let p = resolved.as_ref().unwrap_or(p);
         let (root, whole) = (p.root(), matches!(p, Place::Local(_)));
         let if_live = matches!(of, Of::Stmt(Stmt { kind: StmtKind::Drop { when: DropWhen::IfLive, .. }, .. }));
         if if_live && !whole {
@@ -362,7 +369,6 @@ impl V<'_> {
         let Some(f) = self.f else { return Ok(()) };
         let l = &f.locals[root.0 as usize];
         let copy = l.kind == LocalKind::Value && self.m.facts(l.ty).copy;
-        let takes = matches!(role, PlaceRole::Move | PlaceRole::Dup | PlaceRole::Drop);
         if takes && !copy && self.owned.slot[root.0 as usize].is_none() {
             let msg =
                 format!("the local `{}` {what} owns no value (a borrowed parameter, an `Unowned`, an alias)", l.name);

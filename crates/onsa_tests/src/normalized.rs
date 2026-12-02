@@ -39,7 +39,8 @@ pub fn sampled(case: &Case) -> bool {
 /// The other cases a test of every run compares (by name): one each of a
 /// chain, `when~`, `par~` and events of a flow, and forms the normalization
 /// changes (a base checked before a later index, `?`, blocks at operands, a
-/// `match` that panics, `==` of units, a field of the state read before an event).
+/// `match` that panics, `==` of units, a field of the state read before an
+/// event, the overwrite of a place of two indices not shown in range).
 pub const SAMPLED: &[&str] = &[
     "feedback",
     "event_when_rate_values",
@@ -51,6 +52,7 @@ pub const SAMPLED: &[&str] = &[
     "match_panic",
     "unit_equality_evaluation",
     "event_saved_values",
+    "overwrite_two_indices_run",
 ];
 
 /// What [`compare`] found of a case that differs in no record.

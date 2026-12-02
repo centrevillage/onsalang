@@ -331,6 +331,45 @@ fn v11_rejects_each_rule_broken_alone() {
     rejected(&m, "the local `k` that owns nothing is of a type Copy");
 }
 
+/// R6 of an alias (W8-04 U5-1, the overwrite of a place of an index): the
+/// root of the `Drop` of an alias written through is the place it names,
+/// so the pair of an overwrite through it passes, of a local or an `inout`
+/// parameter, and the root is opaque past it; of one read through, or one
+/// that names a part of what owns no value, it is refused, and its
+/// `IfLive` is of a path (R5).
+#[test]
+fn v11_resolves_the_alias_written_through_of_a_drop() {
+    let g_ = |stmts: Vec<Stmt>, write: bool| {
+        let mut m = g(stmts, &[]);
+        m.fns.last_mut().expect("g").locals[Y as usize].kind = LocalKind::Alias { write };
+        m
+    };
+    let dy = |when| st(StmtKind::Drop { place: whole(Y), when, via: None });
+    for stmts in [
+        vec![l(A), alias(part(A, 0)), dy(DropWhen::Sure), s(whole(Y)), u(A)],
+        vec![alias(part(X, 0)), dy(DropWhen::Sure), s(whole(Y))],
+        vec![l(A), alias(part(A, 0)), dy(DropWhen::Sure), s(whole(Y)), m(whole(A))],
+    ] {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g_(stmts, true)), Ok(()), "{text}");
+    }
+    let pair = || vec![l(A), alias(part(A, 0)), dy(DropWhen::Sure), s(whole(Y))];
+    rejected(&g_(pair(), false), "the local `y` dropped owns no value (a borrowed parameter, an `Unowned`, an alias)");
+    let past = [l(A), m(whole(A))].into_iter().chain(pair().into_iter().skip(1)).collect();
+    rejected(&g_(past, true), "the local `a` named by an alias after a move or a drop");
+    // Of a borrowed parameter, the alias itself is refused (V-05); of an `Unowned`, the `Drop` (R6).
+    let err = verify(&g_(vec![alias(part(R_, 0)), dy(DropWhen::Sure)], true)).expect_err("a borrowed root");
+    assert!(err.rule == Rule::V05, "{err}");
+    rejected(
+        &g_(vec![lt(local(H_)), alias(part(T, 0)), dy(DropWhen::Sure)], true),
+        "the local `t` dropped owns no value (a borrowed parameter, an `Unowned`, an alias)",
+    );
+    rejected(
+        &g_(vec![l(A), alias(part(A, 0)), dy(DropWhen::IfLive)], true),
+        "a `drop if_live` of a path, not of a local whole",
+    );
+}
+
 /// A `__drop` that reads a part of its value past a drop of the whole (memo 6.4).
 #[test]
 fn v11_rejects_a_drop_of_parts_that_reads_its_value_dropped() {
