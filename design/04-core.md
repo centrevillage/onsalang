@@ -18,7 +18,7 @@ pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
                 Return(Option<Expr>),
                 Exits(Vec<Block>),  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match。dump は `exits { … } or { … }`）
                 Leave,             // 囲む最も内の Exits を抜ける（dump は `leave`）
-                Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は経路が生かした所だけ。via は Parts の型の生成した `__drop`（V-12）
+                Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は根が生きている状態だけで終え、消えた・未定義・部分（経路の `Move` と、上書きでない経路の `Drop` の後。V-11）では何もしない。via は Parts の型の生成した `__drop`（V-12）
 pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unary(UnOp, Ty, Box<Expr>), Binary(BinOp, NumTy, Overflow, Box<Expr>, Box<Expr>),  // Overflow: Checked|Wrap|Sat
                 Cmp(CmpOp, Ty, ..), Cast(Ty, Ty, ..), Call(FnId, Vec<Arg>), Prim(PrimId, Vec<Expr>),
@@ -54,7 +54,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-03 | `Cast` は §3.3 の表で許される変換だけ（表は sema と共有する） | R-82 |
 | V-04 | ローカルは、スコープの中で定義してから使う。分岐の腕と `If`・`While`・`ForRange` のブロック、`Logic` の右辺と `While` の条件と `Panic` の表示する値の中で定義したものは外で使えない（ブロック式は寿命と同じく名前のスコープも閉じない）。代入では定義にならない | R-82、R-06、W8-02 |
 | V-05 | 代入先と `inout` の引数は、書き込める場所である（借用で受け取った引数には書けない。見るのは場所の根で、`inout` の引数に渡したビューの局所変数（`Span` の `Let`）は元の場所に解き（`alias::written`）、ビューの局所変数を通した代入は sema の検査に頼る） | R-82 |
-| V-06 | `rt` の関数から呼べるのは、`rt` の関数と、表で rt とされたプリミティブだけ（`rt` は std の宣言の行から引く） | R-82、R-79 |
+| V-06 | `rt` の関数から呼べるのは、`rt` の関数と、表で rt とされたプリミティブだけ（`rt` は std の宣言の行から引く）。`rt` の関数は `Drop` を持たない（生成した `__drop` は `rt` でない） | R-82、R-79 |
 | V-07 | `Break(n)` / `Continue(n)` は、囲むループの本体を内から数えて n+1 番目のループのもので、そのループがある（ループの条件と `for` の反復元は本体の外で、外のループのもの。§7。的は検証器の歩きの一か所で解く）。`Leave` は `Exits` の腕の終わりに立つ（腕のブロックの最後の文か、そう立つ `If` のブロックの最後の文。どちらも値の無いブロック）。だからループをまたがない | T3-2、R-554 |
 | V-08 | `Switch` は網羅的で、腕のタグは範囲の内で重ならない | T3-2 |
 | V-09 | 書き込みを持つ式（`effects::Own::Writes`）と文の形（`Block`・`IfExpr`・`Switch`）は、文の位置（`walk::stand` が `Root` の子: `Let`・`Assign`・`Expr`・`Return` の式とブロックの値）にだけある（正規形の R1）。`panic` の表示する値も木の位置である。だから正規形のループの条件に `Break`・`Continue` は無い（条件の中の抜けは、正規化が条件を `while true` の本体に出して `Break(n)` で書く）。定数の初期化式は見ない | R-81、W8-03、R-554 |
