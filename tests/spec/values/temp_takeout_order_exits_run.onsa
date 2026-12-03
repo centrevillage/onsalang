@@ -1,0 +1,462 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§12.2", "§9.1", "§9.2", "§7"]
+
+// W8-04 U6-2b/t (§3.5, §5.2, §12.2, §9.1, §9.2, §7): a field path of a value made, put at a consuming position, takes the field out and drops the
+// rest of the value made ("そのフィールドを取り出し、残りはそこで破棄される", §12.2), here in the programs that have an order of effects, an early
+// exit (`?`, `return`, `break`, `continue`) or a panic around it. §3.5: "左から右に評価する", "引数を全て評価してから呼び出す", "panic しうる式が複数
+// あるときは、この順で最初に panic する式が報告される". §12.2: a value that waits (the field taken is moved at its position, and the rest is
+// dropped there, so what waits for the later arguments is the field) is dropped at the early exit ("抜けるときに破棄される"), and not at a panic
+// ("panic で抜ける道では破棄されない", §9.2). The drop is not seen as a value in the first version, so the tests ask for the values and the log
+// of the effects (`bump(inout c, d)` appends the digit `d` to the log `c`: a log of 12 says that the effect of 1 ran before the effect of 2),
+// and that every program runs to the end of its test in the interpreter, whose drop of a value that is wrong is an internal error. Each shape
+// is run on the way that exits (or panics) and on the way that does not. The places of the paths are in values/temp_takeout_positions_run.onsa.
+// Every value is worked out by hand: `mk_holder(n)` is a buffer of length `n`, `m == n + 100`, `n == 5`; `take(h)` is `h.buf.len() * 1000 + h.m`
+// (`take(mk_holder(1).h)` is 1101); `opt_at(d, k)` is `None` for `k == 0` and `Some(d * 10 + k)` otherwise.
+
+pub struct Holder {
+  buf: Buf[F32],
+  m: U32,
+  n: U32,
+}
+
+pub struct Wrap {
+  h: Holder,
+  o: Option[Buf[F32]],
+  xs: [Buf[F32]; 2],
+  b: Buf[F32],
+  k: U32,
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk_holder(n: U32) -> Holder uses {Alloc} {
+  Holder { buf: Buf.zeroed(n), m: n + 100, n: 5 }
+}
+
+fn mk_wrap(n: U32) -> Wrap uses {Alloc} {
+  Wrap { h: mk_holder(n), o: Some(Buf.zeroed(n + 2)), xs: [Buf.zeroed(1), Buf.zeroed(2)], b: Buf.zeroed(n + 1), k: n + 7 }
+}
+
+fn take(move h: Holder) -> U32 uses {Alloc} {
+  h.buf.len() * 1000 + h.m
+}
+
+fn take_x(move h: Holder, x: U32) -> U32 uses {Alloc} {
+  h.buf.len() * 1000 + h.m + x
+}
+
+fn x_take(x: U32, move h: Holder) -> U32 uses {Alloc} {
+  h.buf.len() * 1000 + h.m + x
+}
+
+fn take_two(move a: Holder, move b: Holder, x: U32) -> U32 uses {Alloc} {
+  a.buf.len() * 100 + b.buf.len() * 10 + x
+}
+
+fn take_three(move h: Holder, move b: Buf[F32], x: U32) -> U32 uses {Alloc} {
+  h.buf.len() * 1000 + h.m + b.len() * 10 + x
+}
+
+fn div_by(move h: Holder, z: U32) -> U32 uses {Alloc} {
+  h.m / z
+}
+
+fn opt_at(d: U32, k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(d * 10 + k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// --------------------------------------------------------------------- the order of the effects
+
+test "the path is taken at its place in the order of the arguments" {
+  var c: U32 = 0
+  let a = take_x(mk_wrap(bump(inout c, 1)).h, bump(inout c, 2))
+  assert c == 12
+  assert a == 1103
+  var d: U32 = 0
+  let b = x_take(bump(inout d, 1), mk_wrap(bump(inout d, 2)).h)
+  assert d == 12
+  assert b == 2103
+}
+
+test "two paths of values made and a value, in the order written" {
+  var c: U32 = 0
+  let a = take_two(mk_wrap(bump(inout c, 1)).h, mk_wrap(bump(inout c, 2)).h, bump(inout c, 3))
+  assert c == 123
+  assert a == 123
+  var d: U32 = 0
+  let b = take_three(mk_wrap(bump(inout d, 1)).h, mk_wrap(bump(inout d, 2)).b, bump(inout d, 3))
+  assert d == 123
+  assert b == 1101 + 30 + 3
+}
+
+test "the effects of a statement are done before the next statement" {
+  var c: U32 = 0
+  let a = take_x(mk_wrap(bump(inout c, 1)).h, bump(inout c, 2))
+  let b = bump(inout c, 3)
+  assert c == 123
+  assert a + b == 1106
+}
+
+test "the right side of an assignment is evaluated before the index of its place" {
+  var c: U32 = 0
+  var ys: [U32; 4] = [0, 0, 0, 0]
+  ys[bump(inout c, 2)] = take(mk_wrap(bump(inout c, 1)).h)
+  assert c == 12
+  assert ys[2] == 1101
+  assert ys[1] == 0
+}
+
+test "the elements of a literal are evaluated in the order written" {
+  var c: U32 = 0
+  let t = (mk_wrap(bump(inout c, 1)).h, mk_wrap(bump(inout c, 2)).b, bump(inout c, 3))
+  assert c == 123
+  assert t.0.m == 101
+  assert t.1.len() == 3
+  assert t.2 == 3
+}
+
+// --------------------------------------------------------------------- an early exit in a later argument (`?`)
+
+fn exit_after(inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(take_x(mk_wrap(bump(inout c, 1)).h, opt_at(bump(inout c, 2), k)?))
+}
+
+fn exit_before(inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(x_take(opt_at(bump(inout c, 1), k)?, mk_wrap(bump(inout c, 2)).h))
+}
+
+fn exit_between(inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  Some(take_three(mk_wrap(bump(inout c, 1)).h, mk_wrap(bump(inout c, 2)).b, opt_at(bump(inout c, 3), k)?))
+}
+
+fn exit_in_literal(inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+  let t = (mk_wrap(bump(inout c, 1)).h, opt_at(bump(inout c, 2), k)?)
+  Some(t.0.m + t.1)
+}
+
+fn exit_in_ctor(inout c: U32, k: U32) -> Option[Option[U32]] uses {Alloc} {
+  Some(Some(take_x(mk_wrap(bump(inout c, 1)).h, opt_at(bump(inout c, 2), k)?)))
+}
+
+fn ctor_value(r: Option[Option[U32]]) -> U32 {
+  match r {
+    Some(o) => show(o),
+    None => 8888,
+  }
+}
+
+fn exit_after_let(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let h = mk_wrap(n).h
+  let x = o?
+  Some(take_x(move h, x))
+}
+
+fn exit_option_arg(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(take_x(mk_wrap(n).h, o?))
+}
+
+test "an exit after the path is taken" {
+  var c: U32 = 0
+  assert show(exit_after(inout c, 3)) == 1124
+  assert c == 12
+  var d: U32 = 0
+  assert show(exit_after(inout d, 0)) == 9999
+  assert d == 12
+}
+
+test "an exit before the path is evaluated leaves the call that makes the value alone" {
+  var c: U32 = 0
+  assert show(exit_before(inout c, 3)) == 2115
+  assert c == 12
+  var d: U32 = 0
+  assert show(exit_before(inout d, 0)) == 9999
+  assert d == 1
+}
+
+test "an exit between two paths" {
+  var c: U32 = 0
+  assert show(exit_between(inout c, 3)) == 1101 + 30 + 33
+  assert c == 123
+  var d: U32 = 0
+  assert show(exit_between(inout d, 0)) == 9999
+  assert d == 123
+}
+
+test "an exit in a tuple, a constructor and after a let" {
+  var c: U32 = 0
+  assert show(exit_in_literal(inout c, 3)) == 101 + 23
+  assert c == 12
+  var d: U32 = 0
+  assert show(exit_in_literal(inout d, 0)) == 9999
+  assert d == 12
+  var e: U32 = 0
+  assert ctor_value(exit_in_ctor(inout e, 2)) == 1123
+  assert e == 12
+  var f: U32 = 0
+  assert ctor_value(exit_in_ctor(inout f, 0)) == 8888
+  assert f == 12
+  assert show(exit_after_let(2, Some(5))) == 2107
+  assert show(exit_after_let(2, None)) == 9999
+  assert show(exit_option_arg(4, Some(5))) == 4109
+  assert show(exit_option_arg(4, None)) == 9999
+}
+
+// --------------------------------------------------------------------- `return` in a later argument and in an arm
+
+fn return_arg(n: U32, k: U32) -> U32 uses {Alloc} {
+  take_x(mk_wrap(n).h, if k == 0 { return 3 } else { k })
+}
+
+fn return_arg_first(n: U32, k: U32) -> U32 uses {Alloc} {
+  x_take(if k == 0 { return 3 } else { k }, mk_wrap(n).h)
+}
+
+fn return_in_arm(n: U32, k: U32) -> U32 uses {Alloc} {
+  take(if k == 0 { return mk_wrap(n).h.m } else { mk_wrap(n).h })
+}
+
+fn return_then(n: U32, k: U32) -> U32 uses {Alloc} {
+  let a = take(mk_wrap(n).h)
+  if k == 0 {
+    return a
+  }
+  a + take(mk_wrap(n + 1).h)
+}
+
+test "a return in a later argument, in an arm" {
+  assert return_arg(2, 5) == 2107
+  assert return_arg(2, 0) == 3
+  assert return_arg_first(2, 5) == 2107
+  assert return_arg_first(2, 0) == 3
+  assert return_in_arm(2, 5) == 2102
+  assert return_in_arm(2, 0) == 102
+  assert return_then(2, 1) == 2102 + 3103
+  assert return_then(2, 0) == 2102
+}
+
+// --------------------------------------------------------------------- loops: `break`, `continue` and `return`
+
+fn loop_break(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    s = s + take_x(mk_wrap(i).h, if i == 3 { break } else { 1 })
+  }
+  s
+}
+
+fn loop_continue(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    s = s + take_x(mk_wrap(i).h, if i % 2 == 1 { continue } else { 1 })
+  }
+  s
+}
+
+fn loop_return(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var i: U32 = 0
+  while i < n {
+    s = s + take_x(mk_wrap(i).h, if i == 2 { return s + 5000 } else { 0 })
+    i = i + 1
+  }
+  s
+}
+
+fn loop_break_after(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    if i == 3 {
+      break
+    }
+    s = s + take(mk_wrap(i).h)
+  }
+  s
+}
+
+fn loop_inner_break(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    for j in 0 ..< 4 {
+      s = s + take_x(mk_wrap(i + j).h, if j == 1 { break } else { 1 })
+    }
+    s = s + 10000
+  }
+  s
+}
+
+fn loop_try(ks: [U32; 3]) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for k in ks {
+    s = s + take_x(mk_wrap(k).h, opt_at(1, k)?)
+  }
+  Some(s)
+}
+
+test "a break in a later argument of a call in a loop" {
+  assert loop_break(6) == 3306
+  assert loop_break(2) == 101 + 1102
+}
+
+test "a continue in a later argument of a call in a loop" {
+  assert loop_continue(6) == 6309
+  assert loop_continue(1) == 101
+}
+
+test "a return in a later argument of a call in a loop" {
+  assert loop_return(6) == 1201 + 5000
+  assert loop_return(2) == 100 + 1101
+}
+
+test "an exit that follows a path taken, in a later statement of the loop" {
+  assert loop_break_after(6) == 100 + 1101 + 2102
+  assert loop_break_after(2) == 100 + 1101
+}
+
+test "a break of an inner loop and the loop that goes on" {
+  assert loop_inner_break(2) == 101 + 10000 + 1102 + 10000
+}
+
+test "a question mark in the body of a loop" {
+  assert show(loop_try([1, 2, 3])) == 1112 + 2114 + 3116
+  assert show(loop_try([1, 2, 0])) == 9999
+  assert show(loop_try([0, 2, 3])) == 9999
+}
+
+// --------------------------------------------------------------------- in the arms of a match
+
+fn arm_path(o: Option[U32]) -> U32 uses {Alloc} {
+  match o {
+    Some(n) => take(mk_wrap(n).h),
+    None => 0,
+  }
+}
+
+fn arm_return(o: Option[U32]) -> U32 uses {Alloc} {
+  match o {
+    Some(n) => take_x(mk_wrap(n).h, if n == 2 { return 77 } else { n }),
+    None => { return 5 },
+  }
+}
+
+fn arm_exit(o: Option[U32], p: Option[U32]) -> Option[U32] uses {Alloc} {
+  match o {
+    Some(n) => Some(take_x(mk_wrap(n).h, p?)),
+    None => None,
+  }
+}
+
+fn arm_let_exit(o: Option[U32], p: Option[U32]) -> Option[U32] uses {Alloc} {
+  match o {
+    Some(n) => {
+      let h = mk_wrap(n).h
+      let x = p?
+      Some(take_x(move h, x))
+    },
+    None => Some(0),
+  }
+}
+
+test "a path taken in the arm of a match" {
+  assert arm_path(Some(3)) == 3103
+  assert arm_path(None) == 0
+  assert arm_return(Some(3)) == 3106
+  assert arm_return(Some(2)) == 77
+  assert arm_return(None) == 5
+}
+
+test "an exit in the arm of a match after the path is taken" {
+  assert show(arm_exit(Some(3), Some(4))) == 3107
+  assert show(arm_exit(Some(3), None)) == 9999
+  assert show(arm_exit(None, None)) == 9999
+  assert show(arm_let_exit(Some(3), Some(4))) == 3107
+  assert show(arm_let_exit(Some(3), None)) == 9999
+  assert show(arm_let_exit(None, None)) == 0
+}
+
+// --------------------------------------------------------------------- panics
+
+fn arm_panic(n: U32, z: U32) -> U32 uses {Alloc} {
+  take_x(mk_wrap(n).h, if z == 0 { 1 / z } else { z })
+}
+
+test "the function that takes the field does not panic" {
+  let z: U32 = 2
+  assert div_by(mk_wrap(3).h, z) == 51
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 1
+  assert take_x(mk_wrap(3).h, xs[i]) == 3105
+  assert arm_panic(3, 7) == 3110
+  let k: U32 = 3
+  assert take_x(mk_wrap(1).h, xs[k - 1]) == 1104
+}
+
+test "a panic in the function that takes the field" {
+  let z: U32 = 0
+  let r = div_by(mk_wrap(3).h, z) //~ PANIC "a panic in the function that takes the field"
+  assert r == 0
+}
+
+test "a panic in a later argument after the path is taken" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 9
+  let r = take_x(mk_wrap(3).h, xs[i]) //~ PANIC "a panic in a later argument after the path is taken"
+  assert r == 0
+}
+
+test "a panic in an earlier argument before the value is made" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 9
+  let r = x_take(xs[i], mk_wrap(3).h) //~ PANIC "a panic in an earlier argument before the value is made"
+  assert r == 0
+}
+
+test "a panic in the arm of a later argument" {
+  let r = arm_panic(2, 0) //~ PANIC "a panic in the arm of a later argument"
+  assert r == 0
+}
+
+test "a panic in a call that makes the value" {
+  let z: U32 = 0
+  let r = take_x(mk_wrap(1 / z).h, 1) //~ PANIC "a panic in a call that makes the value"
+  assert r == 0
+}
+
+test "a panic in the second of two paths" {
+  let z: U32 = 0
+  let r = take_two(mk_wrap(1).h, mk_wrap(2 / z).h, 3) //~ PANIC "a panic in the second of two paths"
+  assert r == 0
+}
+
+fn loop_panic(n: U32, z: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    s = s + take_x(mk_wrap(i).h, if i == 2 { 1 / z } else { 1 })
+  }
+  s
+}
+
+test "a loop whose paths are taken does not panic" {
+  assert loop_panic(2, 0) == 101 + 1102
+  assert loop_panic(4, 1) == 101 + 1102 + 2103 + 3104
+}
+
+test "a panic in the third iteration after two paths were taken" {
+  let r = loop_panic(4, 0) //~ PANIC "a panic in the third iteration after two paths were taken"
+  assert r == 0
+}

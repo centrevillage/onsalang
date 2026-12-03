@@ -274,7 +274,6 @@ impl<'a> V<'a> {
                     self.owned_implied(&path);
                 }
             }
-            ExprKind::Field { .. } | ExprKind::Index { .. } => self.owned_taken(e),
             _ => {}
         }
         self.alias_call(e);

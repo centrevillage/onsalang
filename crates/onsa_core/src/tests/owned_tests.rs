@@ -637,13 +637,20 @@ fn pn() -> Stmt {
 /// R10, the exit; of a `return` in a loop, of the head), nor where a `let`
 /// defines it or an assignment of the whole writes it (R7, R8); none of it
 /// where no path reaches (past a `panic`, a `return`). A field of a local
-/// taken whole by a value leaves it opaque.
+/// read where a value is taken leaves it live (U6-2b: the lowering moves a
+/// path it takes out, a `Move` of the place).
 #[test]
 fn v11_requires_no_local_live_where_it_leaks() {
     let (a, ret_if) = (|| whole(A), || if_(vec![ret()], vec![]));
     let live = |what: &str| format!("the local `a` {what} while it is live");
     let may = |what: &str| format!("the local `a` {what} where a path may leave it live");
     let (closed, jump, exit) = ("out of its scope", "left by a jump", "left where the function returns");
+    let taken = |x: u32| {
+        let field = Expr::new(tys().buf, sp(), ExprKind::Field { base: Box::new(local(x)), index: 0 });
+        let ty = TypeId(module().types.iter().position(|d| d.name == "t.H").expect("H") as u32);
+        let h = ExprKind::Struct { ty, fields: vec![(0, field), (1, n(1))] };
+        st(StmtKind::Let(LocalId(Z), Expr::new(tys().h, sp(), h)))
+    };
     let cases: Vec<(Vec<Stmt>, String)> = vec![
         (vec![if_(vec![l(A)], vec![])], live(closed)),
         (vec![if_(vec![l(A), if_(vec![d(a())], vec![])], vec![])], may(closed)),
@@ -658,16 +665,11 @@ fn v11_requires_no_local_live_where_it_leaks() {
         (vec![l(A), if_(vec![d(a())], vec![])], may(exit)),
         (vec![l(A), s(a())], live("assigned whole")),
         (vec![l(A), if_(vec![d(a())], vec![]), s(a())], may("assigned whole")),
+        (vec![l(A), taken(A), d(whole(Z))], live(exit)),
     ];
     for (stmts, message) in cases {
         rejected(&g_bare(stmts, &[]), &message);
     }
-    let taken = |x: u32| {
-        let field = Expr::new(tys().buf, sp(), ExprKind::Field { base: Box::new(local(x)), index: 0 });
-        let ty = TypeId(module().types.iter().position(|d| d.name == "t.H").expect("H") as u32);
-        let h = ExprKind::Struct { ty, fields: vec![(0, field), (1, n(1))] };
-        st(StmtKind::Let(LocalId(Z), Expr::new(tys().h, sp(), h)))
-    };
     let accepted: Vec<Vec<Stmt>> = vec![
         vec![if_(vec![l(A), d(a())], vec![])],
         vec![l(A), d(a()), wh(vec![ret_if()])],
@@ -682,7 +684,6 @@ fn v11_requires_no_local_live_where_it_leaks() {
         vec![l(ST), s(whole(ST))],
         // R7, R8 of one not live.
         vec![l(A), d(a()), l(A), m(a()), s(a()), d(a())],
-        vec![l(A), taken(A), d(whole(Z))],
     ];
     for stmts in accepted {
         let text = format!("{stmts:?}");

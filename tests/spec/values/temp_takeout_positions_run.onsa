@@ -1,0 +1,309 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.2", "§5.4", "§3.5"]
+
+// W8-04 U6-2b/t (§5.2, §12.2): a field path of a value that is made (the result of a call, the value of an `if`, a block or a `match`) that is put
+// at a consuming position takes the field out, and the rest of the made value is dropped there. §12.2: "一時の値の Copy でないフィールドの経路を
+// 消費する位置に置くと、そのフィールドを取り出し、残りはそこで破棄される (`mk_g(n).s`。要素の経路と、`Drop` を実装する型を通る経路の Copy でない
+// Dup のフィールドは、複製して全体を破棄する)", and §5.2 ("所有する値の Affine のフィールドを消費する位置に置くと ... 取り出したフィールド以外は
+// その場で破棄され", "対象は struct とタプルのフィールドの経路で (`move s.inner.buf` も可)", "Copy のフィールドは複製される"). No mark is written on
+// a value that is made (`take(mk_wrap(3).h)`, §5.2: "新しく作った値と Copy の値には書かない"). The drop of the rest cannot be seen in a first-version
+// value, so the tests check the values that can be seen (the field taken, the fields of the value that is put in a literal or a variable) and
+// that every program runs to the end in the interpreter, whose drop of a value that is wrong is an internal error; a test of `onsa_tests` that
+// counts the `Buf` alive after each test takes these tests later. Positions: a `move` argument, an initialization, an assignment, the tail and
+// a `return`, the elements of literals and of a constructor, the receiver of a `move self` method, a nested path, a tuple element, a `let`
+// pattern (§5.4: "束縛の見出しは消費する位置"), and the arms of a value that is the base of the path. The headings of a `match` and a `for` are in
+// values/temp_takeout_headings_run.onsa. The order of the effects, the early exits and the panics are in
+// values/temp_takeout_order_exits_run.onsa. A Shared field (`Str`) of a value made is not here: this version stops the Shared types in the lowering (E0200).
+// Every value is worked out by hand: `mk_holder(n)` is a buffer of length `n`, `m == n + 100` and `n == 5`; `take(h)` is
+// `h.buf.len() * 1000 + h.m`.
+
+pub struct Holder {
+  buf: Buf[F32],
+  m: U32,
+  n: U32,
+}
+
+pub struct Wrap {
+  h: Holder,
+  o: Option[Buf[F32]],
+  xs: [Buf[F32]; 2],
+  b: Buf[F32],
+  k: U32,
+}
+
+pub struct Both {
+  a: Holder,
+  b: Holder,
+}
+
+pub struct Gen[T: ?Dup] {
+  a: T,
+  b: T,
+}
+
+impl Holder {
+  pub fn into_buf(move self) -> Buf[F32] uses {Alloc} {
+    let Holder { buf: b, _ } = move self
+    b
+  }
+}
+
+fn mk_holder(n: U32) -> Holder uses {Alloc} {
+  Holder { buf: Buf.zeroed(n), m: n + 100, n: 5 }
+}
+
+fn mk_wrap(n: U32) -> Wrap uses {Alloc} {
+  Wrap { h: mk_holder(n), o: Some(Buf.zeroed(n + 2)), xs: [Buf.zeroed(1), Buf.zeroed(2)], b: Buf.zeroed(n + 1), k: n + 7 }
+}
+
+fn mk_pair(n: U32) -> (Holder, Buf[F32]) uses {Alloc} {
+  (mk_holder(n), Buf.zeroed(n + 1))
+}
+
+fn mk_gen(n: U32) -> Gen[Buf[F32]] uses {Alloc} {
+  Gen { a: Buf.zeroed(n), b: Buf.zeroed(n + 1) }
+}
+
+fn take(move h: Holder) -> U32 uses {Alloc} {
+  h.buf.len() * 1000 + h.m
+}
+
+fn take_buf(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn take_opt(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+fn take_arr(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  xs[0].len() * 10 + xs[1].len()
+}
+
+fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// --------------------------------------------------------------------- the places of a path of a value made
+
+test "a field of a value made at a move argument" {
+  assert take(mk_wrap(3).h) == 3103
+  assert take_buf(mk_wrap(3).b) == 4
+  assert take_buf(mk_wrap(3).h.buf) == 3
+  assert take_opt(mk_wrap(3).o) == 5
+  assert take_arr(mk_wrap(3).xs) == 12
+}
+
+test "a field of a value made at the initialization of a binding" {
+  let h = mk_wrap(3).h
+  let b = mk_wrap(4).h.buf
+  let v = mk_wrap(2).b
+  assert h.m == 103
+  assert h.buf.len() == 3
+  assert b.len() == 4
+  assert v.len() == 3
+  assert take(move h) == 3103
+}
+
+test "a field of a value made at the right side of an assignment" {
+  var h = mk_holder(1)
+  h = mk_wrap(4).h
+  assert h.m == 104
+  var b = mk_wrap(1).b
+  b = mk_wrap(5).h.buf
+  assert b.len() == 5
+  var both = Both { a: mk_holder(1), b: mk_holder(2) }
+  both.a = mk_wrap(6).h
+  both.b = mk_wrap(7).h
+  assert both.a.m == 106
+  assert both.b.buf.len() == 7
+}
+
+fn h_of(n: U32) -> Holder uses {Alloc} {
+  mk_wrap(n).h
+}
+
+fn buf_of(n: U32) -> Buf[F32] uses {Alloc} {
+  mk_wrap(n).h.buf
+}
+
+fn h_early(n: U32, c: Bool) -> Holder uses {Alloc} {
+  if c {
+    return mk_wrap(n).h
+  }
+  mk_wrap(n + 10).h
+}
+
+fn pair_first(n: U32) -> Holder uses {Alloc} {
+  mk_pair(n).0
+}
+
+test "a field of a value made at the tail and at a return" {
+  assert h_of(3).m == 103
+  assert h_of(3).buf.len() == 3
+  assert buf_of(4).len() == 4
+  assert h_early(2, true).m == 102
+  assert h_early(2, false).m == 112
+  assert pair_first(5).buf.len() == 5
+}
+
+test "a field of a value made as an element of a literal" {
+  let both = Both { a: mk_wrap(1).h, b: mk_wrap(2).h }
+  assert both.a.m == 101
+  assert both.b.m == 102
+  let t = (mk_wrap(3).h, mk_wrap(4).b)
+  assert t.0.m == 103
+  assert t.1.len() == 5
+  let xs = [mk_wrap(1).h, mk_wrap(2).h]
+  assert xs[0].m == 101
+  assert xs[1].buf.len() == 2
+  let bs = [mk_wrap(1).b, mk_wrap(2).h.buf, mk_wrap(3).b]
+  assert bs[0].len() == 2
+  assert bs[1].len() == 2
+  assert bs[2].len() == 4
+}
+
+fn opt_h(move o: Option[Holder]) -> U32 uses {Alloc} {
+  match o {
+    Some(h) => h.m * 10 + h.buf.len(),
+    None => 0,
+  }
+}
+
+test "a field of a value made as the element of a constructor" {
+  assert opt_h(Some(mk_wrap(4).h)) == 1044
+  assert take_opt(Some(mk_wrap(2).b)) == 3
+}
+
+test "a field of a value made at the receiver of a move self method" {
+  assert mk_wrap(3).h.into_buf().len() == 3
+  assert mk_wrap(3).o.unwrap().len() == 5
+  assert take_buf(mk_wrap(2).h.into_buf()) == 2
+}
+
+fn let_heading_nested(n: U32) -> U32 uses {Alloc} {
+  let Holder { buf: b, m: mm, _ } = mk_wrap(n).h
+  b.len() * 1000 + mm
+}
+
+test "a field of a value made at the pattern of a let" {
+  assert let_heading_nested(3) == 3103
+}
+
+// --------------------------------------------------------------------- a tuple element and a nested path
+
+test "an element of a tuple made" {
+  assert take(mk_pair(3).0) == 3103
+  assert take_buf(mk_pair(3).1) == 4
+  assert take_buf(mk_pair(3).0.buf) == 3
+  let b = mk_pair(5).1
+  assert b.len() == 6
+  let h = mk_pair(5).0
+  assert h.m == 105
+}
+
+// --------------------------------------------------------------------- the value that is the base of the path
+
+fn arm_base(c: Bool) -> U32 uses {Alloc} {
+  take((if c { mk_wrap(1) } else { mk_wrap(2) }).h)
+}
+
+fn arm_base_buf(c: Bool) -> U32 uses {Alloc} {
+  take_buf((if c { mk_wrap(1) } else { mk_wrap(2) }).h.buf)
+}
+
+fn block_base(n: U32) -> U32 uses {Alloc} {
+  let k = n + 1
+  take(({
+    let j = k * 2
+    mk_wrap(j)
+  }).h)
+}
+
+fn match_base(o: Option[U32]) -> U32 uses {Alloc} {
+  take((match o {
+    Some(n) => mk_wrap(n),
+    None => mk_wrap(0),
+  }).h)
+}
+
+fn arms_hold_the_path(c: Bool) -> U32 uses {Alloc} {
+  take(if c { mk_wrap(1).h } else { mk_wrap(2).h })
+}
+
+fn arm_path_or_param(c: Bool, move hh: Holder) -> U32 uses {Alloc} {
+  take(if c { mk_wrap(1).h } else { move hh })
+}
+
+fn match_arms_hold_the_path(o: Option[U32]) -> U32 uses {Alloc} {
+  let h = match o {
+    Some(n) => mk_wrap(n).h,
+    None => mk_holder(8),
+  }
+  take(move h)
+}
+
+test "the base of the path is the value of an if, a block or a match" {
+  assert arm_base(true) == 1101
+  assert arm_base(false) == 2102
+  assert arm_base_buf(true) == 1
+  assert arm_base_buf(false) == 2
+  assert block_base(2) == 6106
+  assert match_base(Some(3)) == 3103
+  assert match_base(None) == 100
+}
+
+test "the tails of the arms are paths of values made" {
+  assert arms_hold_the_path(true) == 1101
+  assert arms_hold_the_path(false) == 2102
+  assert arm_path_or_param(true, mk_holder(7)) == 1101
+  assert arm_path_or_param(false, mk_holder(7)) == 7107
+  assert match_arms_hold_the_path(Some(4)) == 4104
+  assert match_arms_hold_the_path(None) == 8108
+}
+
+// --------------------------------------------------------------------- the paths that are read, not taken out (the whole value made is dropped)
+
+fn read_copy(n: U32) -> U32 uses {Alloc} {
+  mk_wrap(n).k + mk_wrap(n).h.m
+}
+
+fn read_borrowed(n: U32) -> U32 uses {Alloc} {
+  len_of(mk_wrap(n).h.buf) * 10 + mk_wrap(n).h.buf.len()
+}
+
+fn read_element(n: U32) -> U32 uses {Alloc} {
+  mk_wrap(n).xs[1].len() * 10 + len_of(mk_wrap(n).xs[0])
+}
+
+test "a path of a value made that is read where it is made" {
+  assert read_copy(3) == 113
+  assert read_borrowed(3) == 33
+  assert read_element(3) == 21
+}
+
+// --------------------------------------------------------------------- a generic struct
+
+fn gen_first(n: U32) -> Buf[F32] uses {Alloc} {
+  mk_gen(n).a
+}
+
+test "a field of a generic value made" {
+  assert take_buf(mk_gen(3).a) == 3
+  assert take_buf(mk_gen(3).b) == 4
+  assert gen_first(5).len() == 5
+  let g = mk_gen(2).b
+  assert g.len() == 3
+}

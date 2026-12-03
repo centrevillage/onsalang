@@ -26,6 +26,7 @@ mod owns_tests;
 mod paths_tests;
 mod placed_drops_tests;
 mod prim_tests;
+mod temp_takeout_tests;
 mod types_tests;
 mod verify_tests;
 mod walk_tests;

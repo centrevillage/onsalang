@@ -493,6 +493,59 @@ fn the_owned_matches_parts_and_loops_leave_no_buf() {
     }
 }
 
+/// A path of fields taken out of a value made (W8-04 U6-2b, §12.2): the
+/// rest of the value is dropped there, once, and the path taken; the cases
+/// of U6-2b/t (but the tests that panic, `//~ PANIC`, each named) and the
+/// forms of the leak U6-2 found (`take(mk_wrap().h)`).
+#[test]
+fn the_rests_of_paths_taken_out_leave_no_buf() {
+    assert_eq!(bufs_left("paths taken out", PATHS_TAKEN_OUT, &[]), 0);
+    assert_eq!(no_buf_left("values/temp_takeout_positions_run.onsa", &[]), 0);
+    assert_eq!(no_buf_left("values/temp_takeout_headings_run.onsa", &[]), 0);
+    let panics = [
+        "a panic in the function that takes the field",
+        "a panic in a later argument after the path is taken",
+        "a panic in an earlier argument before the value is made",
+        "a panic in the arm of a later argument",
+        "a panic in a call that makes the value",
+        "a panic in the second of two paths",
+        "a panic in the third iteration after two paths were taken",
+    ];
+    assert_eq!(no_buf_left("values/temp_takeout_order_exits_run.onsa", &panics), panics.len());
+}
+
+/// The forms of the leak U6-2 found (its input `u62_in/temp_takeout_rest.onsa`),
+/// a path two fields deep, of a tuple, and of an instance of a generic.
+const PATHS_TAKEN_OUT: &str = "\
+struct Holder { buf: Buf[F32], m: U32 }
+struct Wrap { h: Holder, b: Buf[F32] }
+struct G[T: ?Dup] { t: T, b: Buf[F32] }
+fn mk_wrap() -> Wrap uses {Alloc} { Wrap { h: Holder { buf: Buf.zeroed(3), m: 7 }, b: Buf.zeroed(2) } }
+fn mk_g[T: ?Dup](move t: T) -> G[T] uses {Alloc} { G { t: move t, b: Buf.zeroed(1) } }
+fn take(move h: Holder) -> U32 uses {Alloc} { h.m }
+fn len(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+fn one() -> U32 uses {Alloc} { take(mk_wrap().h) }
+fn two(c: Bool) -> U32 uses {Alloc} {
+  if c { return take(mk_wrap().h) }
+  let r = take(mk_wrap().h)
+  r
+}
+fn deep() -> U32 uses {Alloc} { len(mk_wrap().h.buf) }
+fn tuple() -> U32 uses {Alloc} { len((mk_wrap().b, mk_wrap()).1.h.buf) }
+fn generic[T: ?Dup](move t: T) -> T uses {Alloc} { mk_g(move t).t }
+test \"one\" { assert one() == 7 }
+test \"two\" {
+  assert two(true) == 7
+  assert two(false) == 7
+}
+test \"deep\" { assert deep() == 3 }
+test \"tuple\" { assert tuple() == 3 }
+test \"generic\" {
+  assert generic(5) == 5
+  assert len(generic(Buf.zeroed(6))) == 6
+}
+";
+
 /// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they
 /// made not dropped: the locals an exit leaves (`?`, `break`, `continue`,
 /// `return`) and the values that wait are dropped there. Not the tests that

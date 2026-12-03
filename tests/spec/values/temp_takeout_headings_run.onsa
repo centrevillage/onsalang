@@ -1,0 +1,138 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§5.2", "§12.2", "§7"]
+
+// W8-04 U6-2b/t (§5.4, §5.2, §12.2, §7): a field path of a value made at the heading of a `match` and of a `for`. §5.4: "束縛の見出し(`let`・`var` の
+// 初期化、`match` の対象、`for` の反復元)は消費する位置" and a heading that is not a place is owned ("場所でも破棄の要らない値でもない対象(`match f(...)`)
+// の腕の束縛 | 所有"), and §12.2 takes the field out and drops the rest of the value made where such a path is put at a consuming position ("そのフィールドを
+// 取り出し、残りはそこで破棄される"). So the arms of `match mk_slot(n).o` and the elements of `for b in mk_slot(n).xs` are owned, and the
+// rest of the value made (`xs` and `n` in the first, `o` and `n` in the second) is dropped when the heading is evaluated. Every shape is run
+// on the way that exits (`?`, `return`, `break`) and the way that does not. Before W8-04 U6-2b the lowering of the `match` and the `for` of a
+// path of a value made read the field and left it live where the function returns, an internal error of the verifier of Core (V-11). The `let` pattern (`let Holder { buf: b, _ } = mk_wrap(n).h`) and the
+// other places run in values/temp_takeout_positions_run.onsa. Every value is worked out by hand: `mk_slot(n)` has `o == Some(buffer of length n)` for
+// `n > 0` and `None` for `n == 0`, and `xs` is the two buffers of lengths `n + 1` and `n + 2`.
+
+pub struct Slot {
+  o: Option[Buf[F32]],
+  xs: [Buf[F32]; 2],
+  n: U32,
+}
+
+fn mk_slot(n: U32) -> Slot uses {Alloc} {
+  let o: Option[Buf[F32]] = if n > 0 { Some(Buf.zeroed(n)) } else { None }
+  Slot { o: move o, xs: [Buf.zeroed(n + 1), Buf.zeroed(n + 2)], n: n }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn match_heading(n: U32) -> U32 uses {Alloc} {
+  match mk_slot(n).o {
+    Some(b) => b.len() * 10,
+    None => 7,
+  }
+}
+
+fn match_heading_return(n: U32) -> U32 uses {Alloc} {
+  match mk_slot(n).o {
+    Some(b) => {
+      if b.len() == 2 {
+        return 99
+      }
+      b.len() * 10
+    },
+    None => 7,
+  }
+}
+
+fn match_heading_exit(n: U32, p: Option[U32]) -> Option[U32] uses {Alloc} {
+  match mk_slot(n).o {
+    Some(b) => Some(b.len() * 10 + p?),
+    None => Some(7),
+  }
+}
+
+fn for_heading(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in mk_slot(n).xs {
+    s = s * 10 + b.len()
+  }
+  s
+}
+
+fn for_heading_break(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in mk_slot(n).xs {
+    s = s * 10 + b.len()
+    if b.len() == n + 1 {
+      break
+    }
+  }
+  s
+}
+
+fn for_heading_continue(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in mk_slot(n).xs {
+    if b.len() == n + 1 {
+      continue
+    }
+    s = s * 10 + b.len()
+  }
+  s
+}
+
+fn for_heading_return(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in mk_slot(n).xs {
+    if b.len() == n + 2 {
+      return 100 + s
+    }
+    s = s + b.len()
+  }
+  s
+}
+
+fn for_heading_exit(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for b in mk_slot(n).xs {
+    s = s + b.len() + o?
+  }
+  Some(s)
+}
+
+test "the arms of a match on a field of a value made own the field" {
+  assert match_heading(3) == 30
+  assert match_heading(0) == 7
+}
+
+test "an exit in an arm of a match on a field of a value made" {
+  assert match_heading_return(2) == 99
+  assert match_heading_return(3) == 30
+  assert match_heading_return(0) == 7
+  assert show(match_heading_exit(3, Some(2))) == 32
+  assert show(match_heading_exit(3, None)) == 9999
+  assert show(match_heading_exit(0, None)) == 7
+}
+
+test "the elements of a for over a field of a value made are owned" {
+  assert for_heading(3) == 45
+  assert for_heading(0) == 12
+}
+
+test "a break, a continue and a return in a for over a field of a value made" {
+  assert for_heading_break(3) == 4
+  assert for_heading_continue(3) == 5
+  assert for_heading_return(3) == 104
+  assert for_heading_return(0) == 101
+}
+
+test "a question mark in a for over a field of a value made" {
+  assert show(for_heading_exit(3, Some(1))) == 11
+  assert show(for_heading_exit(3, None)) == 9999
+}

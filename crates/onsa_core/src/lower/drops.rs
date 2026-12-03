@@ -13,8 +13,9 @@
 //! elements an exit leaves and the container of a `Buf` ([`rest_of`],
 //! [`after_loop`], U5-2). Of what a pattern or a `move _` parameter binds
 //! to no name (`Discard`), its places the walk of the bindings records
-//! ([`discard`], U5-3). The other kinds are not placed yet (`Rest` and
-//! `TempRest` U8; `Unplaced` phase 2).
+//! ([`discard`], U5-3). Of a path taken out of a value made (`TempRest`),
+//! the rest of it ([`take_out`], U6-2b). The other kinds are not placed yet
+//! (`Rest` U8; `Unplaced` phase 2).
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,7 +25,7 @@ use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
 use super::body::lower_expr;
-use super::build::{after, bind_indices, index, local_expr, name_once, stmt, u32_lit};
+use super::build::{after, bind_indices, field, index, local_expr, name_once, stmt, u32_lit};
 use super::drop::drop_stmt;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
@@ -54,6 +55,8 @@ pub(crate) struct Drops {
     /// the end of its scope (its `at` empty, `DropPoint`): its number in
     /// sema's order and where; with one of an exit alone, none.
     parts: HashMap<Unbound, Option<(usize, Span)>>,
+    /// The paths taken out of a value made with a `TempRest` point.
+    takes: HashSet<ExprId>,
 }
 
 /// What an exit leaves ([`Drops::exits`]): an owned local, the rest of
@@ -144,6 +147,9 @@ impl Drops {
                 Dropped::Discard(u) => {
                     d.parts.entry(u).or_default();
                     d.exits.entry(p.at).or_default().push((Leaving::Part(u), p.sure));
+                }
+                Dropped::TempRest(ref t) => {
+                    d.takes.insert(t.at);
                 }
                 _ => {}
             }
@@ -435,6 +441,58 @@ pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr 
     let (mut stmts, v) = parts(x);
     stmts.push(stmt(span, StmtKind::Let(t, v)));
     after(stmts, local_expr(cx, t, span))
+}
+
+/// `x`, the lowered path `e` of fields of a value made, when sema takes it
+/// out (its `TempRest` point, S-85, §12.2) and the value has a kind of drop
+/// at the instance (decision 1, 3), but in the initializer of a `const`
+/// (decision 8): the value named, the rest of it dropped there, then the
+/// path taken (its `Move`, of a Copy one its read), with nothing between,
+/// so that no exit leaves the value named: `{ let __tmp = mk(); drop
+/// __tmp.1; move __tmp.0 }`. A value of a block [`build::inside`] put the
+/// path in stays its own (`end`'s `__r`). Else `x` as it is; and whether
+/// it is taken out.
+pub(crate) fn take_out(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> R<(Expr, bool)> {
+    let mut root = match &x.kind {
+        ExprKind::Block(Block { value: Some(v), .. }) => &**v,
+        _ => &x,
+    };
+    let mut steps = Vec::new();
+    while let ExprKind::Field { base, index } = &root.kind {
+        steps.push(*index);
+        root = base;
+    }
+    if cx.constant || !cx.drops.takes.contains(&e) || steps.is_empty() || !lw.m.to_drop(root.ty) {
+        return Ok((x, false));
+    }
+    let (mut stmts, mut root) = parts(x);
+    let (ty, span) = (root.ty, cx.ast.expr(e).span);
+    while let ExprKind::Field { base, .. } = root.kind {
+        root = *base;
+    }
+    let l = match root.as_place() {
+        Some(Place::Local(l)) => l,
+        _ => match let_named(lw, cx, root, "__tmp", &mut stmts) {
+            (t, true, _) => t,
+            _ => return Err(internal(span, "a value made a path is taken out of owns nothing")),
+        },
+    };
+    let mut v = local_expr(cx, l, span);
+    for &i in steps.iter().rev() {
+        let Some(place) = v.as_place() else { return Err(internal(span, "a path taken out of no place")) };
+        let mut rest = Vec::new();
+        crate::ir::Parts { tys: &lw.m.tys, types: &lw.m.types }.each(v.ty, &mut |s, t| match s {
+            crate::paths::Step::Field(j) if j != i => rest.push((j, t)),
+            _ => {}
+        });
+        // SPEC-GAP(S-1283): the rest of a value a path is taken out of is dropped in the order of its fields.
+        for (j, t) in rest {
+            stmts.extend(drop_stmt(lw, Place::Field(Box::new(place.clone()), j), t, DropWhen::Sure, span)?);
+        }
+        v = field(lw, v, i)?;
+    }
+    let copy = lw.m.copy(ty);
+    Ok((after(stmts, crate::owns::taken(Expr { span, ..v }, copy)), true))
 }
 
 /// The depth and the number of the scope the lowering is in (`FnCx::scoped`).

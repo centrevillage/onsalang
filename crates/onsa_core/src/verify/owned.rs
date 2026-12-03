@@ -452,19 +452,6 @@ impl V<'_> {
         n.map_or(Ok(()), |n| self.require(n, live, "read"))
     }
 
-    /// A field or an element `e` of an owned local, of a type not Copy, read
-    /// where its value is taken (a `move` argument of a field of a
-    /// temporary, `f(move __t.0)`): it is moved, and the root, read live,
-    /// is opaque as of a path moved.
-    pub(super) fn owned_taken(&mut self, e: &Expr) {
-        if self.owned.taking
-            && !self.m.facts(e.ty).copy
-            && let Some(n) = e.place_root().and_then(|l| self.owned_here(l))
-        {
-            self.owned.now.set(n, OPAQUE);
-        }
-    }
-
     /// Before the children of `e`: of an element of the variable of a `for`
     /// around (`xs[__i]`), its root read may be `EACH` (decision 1); the one
     /// before given back.

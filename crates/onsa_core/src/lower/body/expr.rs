@@ -8,7 +8,7 @@ use super::*;
 /// converted where the types stage recorded a tail at a view (§5.3,
 /// [`onsa_sema::body::View`]): the one place of the conversions.
 pub(crate) fn lower_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
-    lower_taken(lw, cx, e, true)
+    Ok(lower_taken(lw, cx, e, true)?.0)
 }
 
 /// The head `e` of a `let` that takes a value apart, of a `match`, a `for`
@@ -16,14 +16,16 @@ pub(crate) fn lower_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> 
 /// taken, whose parts the bindings and the tests read (W8-04). The head is
 /// lowered once, and these alone copy it: no `Move` is made twice. With
 /// it, what sema records its consumption does (none of a value made): the
-/// owned bindings move the parts they take, or copy them of a `Dup`.
+/// owned bindings move the parts they take, or copy them of a `Dup`; of a
+/// path taken out of a value made (`drops::take_out`), none: it is one.
 pub(super) fn lower_head(lw: &mut Lowerer, cx: &mut FnCx, mut e: ExprId) -> R<(Expr, Option<Outcome>)> {
     let mut how = cx.info.outcomes.get(&e).copied();
     while let AK::Paren(inner) | AK::Move(inner) = cx.expr(e).kind {
         e = inner;
         how = how.or(cx.info.outcomes.get(&e).copied());
     }
-    Ok((lower_taken(lw, cx, e, false)?, how))
+    let (x, made) = lower_taken(lw, cx, e, false)?;
+    Ok((x, how.filter(|_| !made)))
 }
 
 /// The head `x` of the owned `for` or `match` whose head is `head` as
@@ -58,7 +60,8 @@ pub(super) fn kept_head(
 /// type not Copy as made (of an instance of a generic too, so a Copy one
 /// reads: decision 1, 3), a move (`Move`, `Release`, or of a head no record:
 /// a value made) is a `Move`, a copy a `Dup`; a path taken out (`TakeOut`)
-/// is read till U8, as is a value of no place: its tails are taken in it.
+/// of an owned binding is read till U8 (of a value made, `drops::take_out`
+/// takes it), as is a value of no place: its tails are taken in it.
 pub(super) fn take(m: &mut Module, x: Expr, p: Option<Place>, how: Option<Outcome>) -> Expr {
     let kind = match (p, how) {
         (Some(_), Some(Outcome::TakeOut)) | (None, _) => return x,
@@ -71,8 +74,10 @@ pub(super) fn take(m: &mut Module, x: Expr, p: Option<Place>, how: Option<Outcom
 
 /// [`lower_expr`], its value taken when `take`: the temporaries it ends
 /// dropped after it, and it named when it is one (`drops::end`,
-/// `drops::name`, W8-04 U4-2), before it is converted to a view.
-fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<Expr> {
+/// `drops::name`, W8-04 U4-2), before it is converted to a view; a path
+/// taken out of a value made, its rest dropped (`drops::take_out`), and
+/// whether it is.
+fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<(Expr, bool)> {
     let (hole, held) = (Hole::Expr(cx.module, e), cx.held.len());
     let x = if lw.holes.contains(&hole) {
         // An expression that uses an unsupported feature (S-67): a fresh
@@ -86,16 +91,18 @@ fn lower_taken(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, take: bool) -> R<Expr
     } else {
         lower_expr_at(lw, cx, e).map_err(|f| at_hole(f, hole))?
     };
+    let (x, made) = super::super::drops::take_out(lw, cx, e, x)?;
     let x = if take { consumed(lw, cx, e, x) } else { x };
     let x = super::super::drops::end(lw, cx, held, e, x)?;
     let x = super::super::drops::name(lw, cx, e, x);
-    match cx.info.views.get(&e) {
+    let x = match cx.info.views.get(&e) {
         Some(v) if v.tail => {
             let to = lw.core_ty(v.to, &cx.args, x.span)?;
-            super::call::coerce(lw, cx, x, to, core_mode(v.mode))
+            super::call::coerce(lw, cx, x, to, core_mode(v.mode))?
         }
-        _ => Ok(x),
-    }
+        _ => x,
+    };
+    Ok((x, made))
 }
 
 /// `x`, the lowered `e`, where sema records what a consumption of it does
