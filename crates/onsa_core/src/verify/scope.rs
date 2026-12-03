@@ -10,7 +10,9 @@
 //! node ([`Reach`]), to the rules that keep a state of it (V-21,
 //! `aliased.rs`; V-11, `owned.rs`), with the place of a use of an alias at
 //! the outermost `Field` or `Index`; V-11 is told the reads, the outermost
-//! places, the `Let`s, the scopes that close and the ways out too.
+//! places, the `Let`s, the scopes that close and the ways out too, and the
+//! arms, the payloads read, the `inout` arguments and the `Drop` of an
+//! overwrite (the facts of the tags, W8-04 U6-1).
 
 use super::{R, Rule, V};
 use crate::bounds::Var;
@@ -176,7 +178,7 @@ impl<'a> V<'a> {
                     Part::Stmt(s) => {
                         n -= 1;
                         self.end = end && n == 0 && b.value.is_none();
-                        self.stmt(s)
+                        self.stmt(s, crate::walk::overwritten(&b.stmts, b.stmts.len() - 1 - n))
                     }
                     Part::Value(v, role) => {
                         self.stand(Of::Block, dest, &Child::Expr(v, Eval::Always, role)).and_then(|t| {
@@ -192,8 +194,8 @@ impl<'a> V<'a> {
     }
 
     /// A statement or an expression is the position of the errors in it
-    /// but in its parts.
-    pub(super) fn stmt(&mut self, s: &'a Stmt) -> R<()> {
+    /// but in its parts. `pair`: `s` is the `Drop` of an overwrite (V-11).
+    pub(super) fn stmt(&mut self, s: &'a Stmt, pair: bool) -> R<()> {
         let outer = self.at.replace(s.span);
         let (var, begun) = (self.env.variable(&s.kind), self.stmt_begin(s));
         // V-04: a `hoisted` local is dropped if live out of the scope of its
@@ -205,7 +207,9 @@ impl<'a> V<'a> {
             _ => None,
         };
         out.iter().for_each(|l| self.visible[l.0 as usize] = true);
+        let outer_pair = self.owned_pair(pair);
         let walked = self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var);
+        self.owned_pair(outer_pair);
         out.iter().for_each(|l| self.visible[l.0 as usize] = false);
         walked?;
         self.stmt_here(s)?;
@@ -257,9 +261,17 @@ impl<'a> V<'a> {
             self.event(Event::Stop)?;
         }
         self.expr_end(e, here, form)?;
-        if let ExprKind::Local(l) = e.kind {
-            self.alias_used(l)?;
-            self.owned_read(l)?;
+        match e.kind {
+            ExprKind::Local(l) => {
+                self.alias_used(l)?;
+                self.owned_read(l)?;
+            }
+            ExprKind::Payload { .. } => {
+                if let Some(path) = Path::of_expr(&self.aliases, e) {
+                    self.owned_implied(&path);
+                }
+            }
+            _ => {}
         }
         self.alias_call(e);
         self.alias_written(mark)?;
@@ -296,7 +308,7 @@ impl<'a> V<'a> {
         let exits = matches!(of, Of::Stmt(Stmt { kind: StmtKind::Exits(_), .. }));
         let literal = matches!(of, Of::Stmt(Stmt { kind: StmtKind::While(c, _), .. }) if matches!(c.kind, ExprKind::Lit(Lit::Bool(true))));
         let skip = matches!(of, Of::Expr(Expr { kind: ExprKind::Logic { .. }, .. }));
-        let (mut r, mut arms, mut looped) = (Ok(()), false, false);
+        let (mut r, mut arms, mut looped, mut k) = (Ok(()), false, false, 0);
         if exits {
             self.event(Event::Exits)?;
         }
@@ -316,7 +328,11 @@ impl<'a> V<'a> {
                 self.event(Event::Loop { literal })?;
             }
             match (arm, eval, c) {
-                (true, ..) => self.event(Event::Arm)?,
+                (true, ..) => {
+                    self.event(Event::Arm)?;
+                    self.owned_arm(of, k);
+                    k += 1;
+                }
                 (_, Eval::Loop, Child::Block(..)) => self.event(Event::Body)?,
                 _ => {}
             }
@@ -353,6 +369,7 @@ impl<'a> V<'a> {
                 self.expr(x)?;
                 if role == Role::Inout {
                     self.inout(x)?;
+                    self.owned_inout(x);
                 }
                 eval != Eval::Always
             }

@@ -1,0 +1,388 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§12.2", "§3.5"]
+
+// W8-04 U6/t (§5.4, §7, §12.2, §3.5): the paths of an owned `for` (`for x in move xs`) over an array whose elements are `Buf`, or tuples that hold one: the loop that is left on the first
+// iteration and the loop that is left on the last, the loop whose body never runs to its end (it always returns, it always breaks), the path where the body runs no iteration (the array of
+// length 0) and the code after the loop that makes the array again (`xs = mk2(…)`), a body that writes the array that it iterates (the value that the `move`
+// took is what is iterated, so the write is not seen by a later element, §5.4), a `continue`, and an owned loop in an owned loop and in a `while`. §5.4: "ループを出るとき（終わり、
+// `break`、`return`、`?`）に、まだ反復していない要素とヒープの容れ物（`Array`・`Buf`）が破棄される（§12.2）", and "`for s in move xs`: 所有。`xs` を消費する" so the array can be made again
+// after the loop. In the interpreter a drop that is wrong (twice, or of what was moved) is an internal error, and the count of the `Buf` alive after a test sees one that is left; so each path is run
+// to the end of its test with the values that the spec says. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `mk2(n)` is `[mk(n), mk(n + 1)]`, `eat(move b)` is its length.
+// The loops that the design of W8-04 U5 has are in values/owned_for_exits_run.onsa, values/owned_for_rest_run.onsa and values/owned_for_nested_run.onsa; the `?` is in values/owned_exits_parts_run.onsa.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn mkp(n: U32) -> [(Buf[F32], Buf[F32]); 2] uses {Alloc} {
+  [(mk(n), mk(n)), (mk(n + 1), mk(n + 1))]
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+// ----------------------------------------------------------------------------------------------------- a break and a return
+
+fn for_break(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    if c {
+      break
+    }
+    s = s + eat(move x)
+  }
+  s
+}
+
+// # `return` when `c`, `continue` when `s` is more than 3: the element that is skipped is dropped at the end of the iteration.
+fn for_ret(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    if c {
+      return s
+    }
+    if s > 3 {
+      continue
+    }
+    s = s + eat(move x)
+  }
+  s
+}
+
+fn for_pair(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, b) in mkp(n) {
+    if c {
+      break
+    }
+    s = s + eat(move a) + b.len()
+  }
+  s
+}
+
+// # The keys are `n`, `n + 1`, `n + 2` and the lengths are the same: the loop leaves at the first key that is more than `lim`.
+fn pair_brk(n: U32, lim: U32) -> U32 uses {Alloc} {
+  var xs = [(n, mk(n)), (n + 1, mk(n + 1)), (n + 2, mk(n + 2))]
+  var s: U32 = 0
+  for (k, b) in move xs {
+    if k > lim {
+      break
+    }
+    s = s + eat(move b)
+  }
+  s
+}
+
+fn wild_brk(n: U32, lim: U32) -> U32 uses {Alloc} {
+  var xs = [(n, mk(n)), (n + 1, mk(n + 1))]
+  var s: U32 = 0
+  for (k, _) in move xs {
+    if k > lim {
+      break
+    }
+    s = s + k
+  }
+  s
+}
+
+fn ret_in(n: U32, lim: U32) -> U32 uses {Alloc} {
+  let xs = [mk(n), mk(n + 1)]
+  for b in move xs {
+    if b.len() > lim {
+      return eat(move b)
+    }
+  }
+  0
+}
+
+test "a break on the first iteration, on the last, and no break" {
+  assert for_break(1, true) == 0
+  assert for_break(1, false) == 3
+  assert for_break(4, false) == 9
+  assert pair_brk(1, 0) == 0
+  assert pair_brk(1, 1) == 1
+  assert pair_brk(1, 2) == 3
+  assert pair_brk(1, 3) == 6
+  assert wild_brk(1, 0) == 0
+  assert wild_brk(1, 1) == 1
+  assert wild_brk(1, 2) == 3
+}
+
+test "a return, and a continue that drops the element of the iteration" {
+  assert for_ret(1, true) == 0
+  assert for_ret(1, false) == 3
+  assert for_ret(3, false) == 7
+  assert for_ret(4, false) == 4
+  assert for_ret(5, false) == 5
+  assert ret_in(1, 0) == 1
+  assert ret_in(1, 1) == 2
+  assert ret_in(1, 2) == 0
+}
+
+test "the elements that are tuples that hold a Buf each, with a break and without" {
+  assert for_pair(1, true) == 0
+  assert for_pair(1, false) == 6
+  assert for_pair(2, false) == 10
+}
+
+// ------------------------------------------------------------------------------------ the loop that runs no iteration, then the array again
+
+// # `for _ in move xs` consumes the array (two iterations), and the array is made again after it and read.
+fn wild_then(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for _ in move xs {
+    s = s + 1
+  }
+  xs = mk2(n + 1)
+  s * 100 + xs[0].len() + xs[1].len()
+}
+
+fn for_kw(n: U32) -> U32 uses {Alloc} {
+  var xs = [(n, mk(n)), (n + 1, mk(n + 1))]
+  var s: U32 = 0
+  for (k, _) in move xs {
+    s = s + k
+  }
+  xs = [(7, mk(3)), (8, mk(4))]
+  var t: U32 = 0
+  for (_, b) in xs {
+    t = t + b.len()
+  }
+  s * 100 + t
+}
+
+// # The array has no element: the body runs no iteration and the array is made again after the loop.
+fn zero(n: U32) -> U32 uses {Alloc} {
+  var xs: [Buf[F32]; 0] = []
+  var m = n
+  for x in move xs {
+    m = m + eat(move x)
+  }
+  xs = []
+  m
+}
+
+fn zero_ret(n: U32) -> U32 uses {Alloc} {
+  var xs: [Buf[F32]; 0] = []
+  for x in move xs {
+    return x.len()
+  }
+  xs = []
+  n
+}
+
+// # The body returns on its first iteration, always: the code after the loop is the path of the array that has no element.
+fn for_always_ret(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  for x in move xs {
+    return eat(move x)
+  }
+  0
+}
+
+fn for_always_brk(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var r: U32 = 0
+  for x in move xs {
+    r = eat(move x)
+    break
+  }
+  xs = mk2(r)
+  r * 10 + xs[1].len()
+}
+
+fn for_wild_ret_then(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  for _ in move xs {
+    return 1
+  }
+  xs = mk2(n)
+  0
+}
+
+// # A value that is made before the loop is used after a body that returns on one way.
+fn ret_in_for_then_use(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  let b = mk(n + 5)
+  for x in move xs {
+    if c {
+      return eat(move x)
+    }
+  }
+  eat(move b)
+}
+
+test "an owned for whose pattern leaves a part, and the array that is made again after it" {
+  assert wild_then(1) == 200 + 2 + 3
+  assert wild_then(4) == 200 + 5 + 6
+  assert for_kw(2) == 500 + 7
+}
+
+test "an array of length 0 runs no iteration, and the code after the loop runs" {
+  assert zero(3) == 3
+  assert zero(0) == 0
+  assert zero_ret(4) == 4
+}
+
+test "a loop that always returns or breaks on its first iteration" {
+  assert for_always_ret(3) == 3
+  assert for_always_ret(5) == 5
+  assert for_always_brk(3) == 34
+  assert for_always_brk(0) == 1
+  assert for_wild_ret_then(3) == 1
+}
+
+test "a return in the loop and the value that is made before it, used after it" {
+  assert ret_in_for_then_use(1, true) == 1
+  assert ret_in_for_then_use(1, false) == 6
+  assert ret_in_for_then_use(4, false) == 9
+}
+
+// -------------------------------------------------------------------------------------- the body writes the array it iterates
+
+// # The elements of the iteration are the ones that the `move` took; the array that the body writes is a new value.
+fn reassign_in(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in move xs {
+    s = s + eat(move x)
+    xs = mk2(s)
+  }
+  s
+}
+
+fn reassign_wild(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for _ in move xs {
+    s = s + 1
+    xs = mk2(s)
+  }
+  s
+}
+
+// # A borrowed `for`, then an owned one, then the array made again and a borrowed one.
+fn borrow_for_then_move(n: U32) -> U32 uses {Alloc} {
+  var xs = mk2(n)
+  var s: U32 = 0
+  for x in xs {
+    s = s + x.len()
+  }
+  for x in move xs {
+    s = s + eat(move x)
+  }
+  xs = mk2(s)
+  for x in xs {
+    s = s + x.len()
+  }
+  s
+}
+
+// # The head is a value that is made; `continue` drops both parts that the iteration owns.
+fn cont_for(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (a, b) in [(mk(n), mk(n)), (mk(n), mk(n))] {
+    if s > 0 {
+      continue
+    }
+    s = s + eat(move a) + b.len()
+  }
+  s
+}
+
+test "a write of the array in the body is not seen by a later element" {
+  assert reassign_in(1) == 3
+  assert reassign_in(2) == 5
+  assert reassign_wild(1) == 2
+  assert reassign_wild(5) == 2
+}
+
+test "a borrowed loop, an owned loop of the same array, the array made again" {
+  assert borrow_for_then_move(1) == 19
+  assert borrow_for_then_move(2) == 31
+}
+
+test "a continue in a loop over a value that is made" {
+  assert cont_for(1) == 2
+  assert cont_for(3) == 6
+  assert cont_for(0) == 0
+}
+
+// -------------------------------------------------------------------------------------------------- a loop in a loop, in a while
+
+fn nested_for(n: U32, lim: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for row in [mk2(n), mk2(n)] {
+    for x in move row {
+      if s > lim {
+        return s
+      }
+      s = s + eat(move x)
+    }
+  }
+  s
+}
+
+// # `while` inside the owned loop: the loop returns with the part that the pattern bound, and leaves the rest of the elements.
+fn for_in_loop_ret(n: U32) -> U32 uses {Alloc} {
+  var xs = [(mk(n), mk(n)), (mk(n), mk(n))]
+  var i: U32 = 0
+  for (a, _) in move xs {
+    while i < n {
+      if i == 3 {
+        return eat(move a)
+      }
+      i = i + 1
+    }
+  }
+  i
+}
+
+// # An owned loop in a `while` loop that leaves by a break of the inner loop, and again by a break of the outer loop.
+fn while_for(limit: U32) -> U32 uses {Alloc} {
+  var round: U32 = 0
+  var s: U32 = 0
+  while round < 3 {
+    let xs = [mk(1), mk(2), mk(3)]
+    for x in move xs {
+      if x.len() > round + 1 {
+        break
+      }
+      s = s + x.len()
+    }
+    round = round + 1
+    if s > limit {
+      break
+    }
+  }
+  s * 10 + round
+}
+
+test "an owned loop in an owned loop, left by a return" {
+  assert nested_for(1, 100) == 6
+  assert nested_for(1, 2) == 3
+  assert nested_for(1, 0) == 1
+}
+
+test "a while loop in an owned loop, left by a return that gives the bound part" {
+  assert for_in_loop_ret(5) == 5
+  assert for_in_loop_ret(4) == 4
+  assert for_in_loop_ret(3) == 3
+  assert for_in_loop_ret(2) == 2
+  assert for_in_loop_ret(0) == 0
+}
+
+test "an owned loop in a while loop" {
+  assert while_for(100) == 103
+  assert while_for(3) == 42
+}

@@ -118,6 +118,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     ids::table(m)?;
     // V-25 reads the intervals of the constants and the fields below a length, as the stage does.
     let (consts, below) = (crate::bounds::consts(m), crate::bounds::below(m));
+    let leaves = owned::leaves(m);
     for c in &m.consts {
         let mut v = V {
             m,
@@ -153,7 +154,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         let Some(body) = &f.body else { continue };
         let aliases = crate::alias::with_views(f, &|t| m.facts(t).views);
         let aliased = aliased::Aliased::of(f, &aliases);
-        let owned = owned::Owned::of(f, m);
+        let owned = owned::Owned::of(f, m, &leaves);
         let mut v = V {
             m,
             f: Some(f),

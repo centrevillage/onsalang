@@ -1,0 +1,379 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§9.1", "§3.5", "§12.2"]
+
+// W8-04 U6/t (§5.2, §5.4, §7, §9.1, §3.5, §12.2): the values that own a `Buf` in the places where the move of a part, a `?`, a borrow of a field and a write of a place meet. The
+// `?` whose operand is an `Option` or a `Result` that holds a `Buf` (§9.1: "`?` の被演算子は消費する位置 … 消費するかは被演算子の型の全体で決まり、`Result[U32, Buf[F32]]` の
+// 場所は `Ok` の道でも移る"), the `None` way of it from the body of an owned arm (what the arm owns is dropped at the exit); the part that a `let` takes out of a struct or a tuple and
+// the part that it leaves (§5.4 "取り出しの残りは §5.2 のとおりその場（文の終わり）で破棄される"), read after a part is taken out and a Copy field read before the whole is moved (§5.2: "Copy のフィールドは
+// 複製されるので、`s` を消費しない"); a `match` of a field and of an `if` of two places is a borrow and the places stay (§5.4: "`match x` の腕の束縛 … 借用（起点）", "`if`・`match`・ブロック式は、
+// 発散しない全ての末尾で決め"); the write of an element, a field and a whole (§5.2), and an array of `Option[Buf[F32]]` that `array.from_fn` makes. The interpreter finds a drop that is wrong
+// (twice, or of what was moved) as an internal error, and the count of the `Buf` that are alive after a test sees one that is left; so each shape is run to the end of its test with the
+// values that the spec says. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `eat(move b)` is its length, `opt(n)` is `None` for `n == 0` and `Some(mk(n))` for the others,
+// and `show(o)` is the value of a `Some` and 9999 for `None`.
+// The arms of an owned `match` are in values/owned_match_arms_run.onsa, the loops in values/owned_loops_run.onsa, the owned `for` in values/owned_for_paths_run.onsa.
+
+use std.array
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct Slot {
+  o: Option[Buf[F32]],
+  k: U32,
+}
+
+struct Cell {
+  a: Buf[F32],
+  k: U32,
+}
+
+struct Pair {
+  k: U32,
+  h: H,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(n), mk(n + 1)]
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn eath(move h: H) -> U32 uses {Alloc} {
+  h.n
+}
+
+fn eatp(move p: Pair) -> U32 uses {Alloc} {
+  p.k
+}
+
+fn opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n > 0 {
+    Some(mk(n))
+  } else {
+    None
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn opt_len(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 9999,
+  }
+}
+
+fn len_or0(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+fn res_len(r: Result[U32, Buf[F32]]) -> U32 {
+  match r {
+    Ok(v) => v,
+    Err(e) => 1000 + e.len(),
+  }
+}
+
+// ----------------------------------------------------------------------------------------------------------------- the `?`
+
+fn try_it(move o: Option[Buf[F32]]) -> Option[U32] uses {Alloc} {
+  let b = o?
+  Some(eat(move b))
+}
+
+fn tried(n: U32) -> Option[U32] uses {Alloc} {
+  let o = opt(n)
+  let b = o?
+  Some(eat(move b))
+}
+
+// # The `?` is in the body of an arm that owns `a`: on the `None` way the arm leaves with `a` and the `_` part of the value that the `match` consumed.
+fn try_in_arm(move p: (Buf[F32], Buf[F32]), o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (a, _) => {
+      let k = o?
+      r = k + eat(move a)
+    },
+  }
+  Some(r)
+}
+
+fn res(move r: Result[Buf[F32], Buf[F32]]) -> Result[U32, Buf[F32]] uses {Alloc} {
+  let b = r?
+  Ok(eat(move b))
+}
+
+test "a ? over an option that holds a Buf: the Some way moves it on, the None way leaves" {
+  assert show(try_it(Some(mk(3)))) == 3
+  assert show(try_it(None)) == 9999
+  assert show(tried(2)) == 2
+  assert show(tried(0)) == 9999
+}
+
+test "a ? in the body of an arm that owns a part, and the part that the pattern leaves" {
+  assert show(try_in_arm((mk(2), mk(5)), Some(10))) == 12
+  assert show(try_in_arm((mk(2), mk(5)), None)) == 9999
+}
+
+test "a ? over a result that holds a Buf on both of its ways" {
+  assert res_len(res(Ok(mk(3)))) == 3
+  assert res_len(res(Err(mk(4)))) == 1004
+}
+
+// ------------------------------------------------------------------------------------------------------- the part of a value
+
+fn part_let(n: U32) -> U32 uses {Alloc} {
+  let h = mkh(n)
+  let H { b: b, n: k } = move h
+  eat(move b) + k
+}
+
+// # The Copy field is read before the whole is moved.
+fn read_then_move(n: U32) -> U32 uses {Alloc} {
+  let h = mkh(n)
+  h.n + eath(move h)
+}
+
+fn tup(n: U32) -> U32 uses {Alloc} {
+  let p = (mk(n), n, mk(n))
+  let (a, k, b) = move p
+  eat(move a) + k + b.len()
+}
+
+// # The part is taken on one path; on the other the whole is dropped at the end of the function.
+fn cond_part(n: U32, c: Bool) -> U32 uses {Alloc} {
+  let p = (mk(n), mk(n))
+  var r: U32 = 0
+  if c {
+    let (a, _) = move p
+    r = eat(move a)
+  }
+  r
+}
+
+fn part_then_if(move p: (Buf[F32], Buf[F32]), c: Bool) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (a, b) => {
+      if c {
+        r = eat(move a)
+      }
+      r = r + b.len()
+    },
+  }
+  r
+}
+
+// # The Copy field of the literal that is read in the same literal as the move of the struct (the elements are evaluated in order, §3.5).
+fn same_lit(n: U32) -> U32 uses {Alloc} {
+  let h = H { b: mk(n), n: n }
+  let w = Pair { k: h.n, h: move h }
+  eatp(move w)
+}
+
+fn same_tuple(n: U32) -> U32 uses {Alloc} {
+  let h = H { b: mk(n), n: n }
+  let t = (h.n, move h)
+  let (k, g) = move t
+  k + eath(move g)
+}
+
+fn temp_drop(n: U32) -> U32 uses {Alloc} {
+  mk(n).len() + mkh(n).n
+}
+
+test "the part that a let takes out, and the part it leaves" {
+  assert part_let(2) == 4
+  assert part_let(0) == 0
+  assert tup(2) == 6
+  assert tup(5) == 15
+}
+
+test "a Copy field is read before the whole is moved" {
+  assert read_then_move(2) == 4
+  assert read_then_move(6) == 12
+  assert same_lit(2) == 2
+  assert same_tuple(3) == 6
+}
+
+test "a part that is taken on one path only" {
+  assert cond_part(2, true) == 2
+  assert cond_part(2, false) == 0
+  assert part_then_if((mk(1), mk(2)), true) == 3
+  assert part_then_if((mk(1), mk(2)), false) == 2
+}
+
+test "values that are made and not named are dropped at the end of the statement" {
+  assert temp_drop(2) == 4
+  assert temp_drop(0) == 0
+}
+
+// ---------------------------------------------------------------------------------------------------------------- the borrows
+
+fn field_match(n: U32) -> U32 uses {Alloc} {
+  let w = Slot { o: opt(n), k: n + 10 }
+  match w.o {
+    Some(b) => b.len(),
+    None => w.k,
+  }
+}
+
+fn fld_opt(move s: Slot) -> U32 uses {Alloc} {
+  var r: U32 = s.k
+  match s.o {
+    Some(b) => { r = r + b.len() },
+    None => {},
+  }
+  r
+}
+
+// # The head of the `match` is an `if` of two places: the arm borrows the one that the condition chooses, and both are moved after.
+fn borrow_tails(c: Bool, n: U32) -> U32 uses {Alloc} {
+  let h1 = mkh(n)
+  let h2 = mkh(n + 1)
+  var k: U32 = 0
+  match if c {
+    h1
+  } else {
+    h2
+  } {
+    H { b: b, n: m } => { k = m + b.len() },
+  }
+  k + eath(move h1) + eath(move h2)
+}
+
+test "a borrowed match of a field of a local" {
+  assert field_match(3) == 3
+  assert field_match(0) == 10
+  assert fld_opt(Slot { o: Some(mk(2)), k: 1 }) == 3
+  assert fld_opt(Slot { o: None, k: 5 }) == 5
+}
+
+test "a match on an if of two places borrows the one that is chosen and both stay" {
+  assert borrow_tails(true, 1) == 5
+  assert borrow_tails(false, 1) == 7
+  assert borrow_tails(true, 4) == 4 + 4 + 4 + 5
+}
+
+// ---------------------------------------------------------------------------------------------------------------- the writes
+
+fn set(inout b: Buf[F32], n: U32) uses {Alloc} {
+  b = mk(n)
+}
+
+fn idx(inout xs: [Buf[F32]; 2], i: U32, n: U32) uses {Alloc} {
+  xs[i] = mk(n)
+}
+
+fn fld(inout s: Cell, n: U32) uses {Alloc} {
+  s.a = mk(n)
+}
+
+fn nest_idx(inout xs: [[Buf[F32]; 2]; 2], i: U32, j: U32, n: U32) uses {Alloc} {
+  xs[i][j] = mk(n)
+}
+
+// # The arm of `None` writes the field that the `match` borrows (§7: the arm may change the place that it matched).
+fn fld_set(inout s: Slot, n: U32) uses {Alloc} {
+  match s.o {
+    Some(_) => {},
+    None => { s.o = Some(mk(n)) },
+  }
+}
+
+fn loop_ow(n: U32) -> U32 uses {Alloc} {
+  var xs = [mk(n), mk(n)]
+  for i in 0 ..< 2 {
+    xs[i] = mk(n + i)
+  }
+  xs[1].len()
+}
+
+test "a write of a whole, an element, a field and an element of an element" {
+  var b = mk(1)
+  set(inout b, 4)
+  assert b.len() == 4
+  var xs = mk2(1)
+  idx(inout xs, 1, 6)
+  assert xs[0].len() == 1
+  assert xs[1].len() == 6
+  idx(inout xs, 0, 3)
+  assert xs[0].len() == 3
+  var s = Cell { a: mk(1), k: 5 }
+  fld(inout s, 4)
+  assert s.a.len() == 4
+  assert s.k == 5
+  var g = [[mk(1), mk(1)], [mk(1), mk(1)]]
+  nest_idx(inout g, 1, 0, 5)
+  assert g[1][0].len() == 5
+  assert g[0][0].len() == 1
+  assert g[1][1].len() == 1
+}
+
+test "a field that a match borrows is written by the arm of the match" {
+  var s = Slot { o: None, k: 1 }
+  fld_set(inout s, 3)
+  assert opt_len(s.o) == 3
+  var t = Slot { o: Some(mk(2)), k: 1 }
+  fld_set(inout t, 7)
+  assert opt_len(t.o) == 2
+}
+
+test "an element is written in a loop over the indices" {
+  assert loop_ow(1) == 2
+  assert loop_ow(4) == 5
+}
+
+// -------------------------------------------------------------------------------------------- an array that array.from_fn makes
+
+fn ff(n: U32) -> U32 uses {Alloc} {
+  var xs: [Option[Buf[F32]]; 3] = array.from_fn(fn(_) { None })
+  xs[1] = Some(mk(n))
+  len_or0(xs[0]) + len_or0(xs[1]) * 10 + len_or0(xs[2]) * 100
+}
+
+fn ff_if(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  if c {
+    let xs: [Option[Buf[F32]]; 2] = array.from_fn(fn(_) { None })
+    s = match xs[1] {
+      Some(b) => b.len(),
+      None => n,
+    }
+  }
+  s
+}
+
+test "an array of options that is made by from_fn, written at one place and not at the others" {
+  assert ff(1) == 10
+  assert ff(4) == 40
+}
+
+test "an array of options that is made by from_fn on one path of a branch" {
+  assert ff_if(1, true) == 1
+  assert ff_if(5, true) == 5
+  assert ff_if(5, false) == 0
+}

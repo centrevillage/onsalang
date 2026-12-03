@@ -1,0 +1,435 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§3.5", "§12.2"]
+
+// W8-04 U6/t (§5.2, §5.4, §7, §3.5, §12.2): the arms of an owned `match` (`match move p`, and a value that is made, `match (opt(n), opt(n + 1))`) whose pattern is a tuple of
+// `Option`s, a tuple that has a literal or a unit variant in it, a nested enum, a variant with the guard, the variant of an enum that is a unit form (`E.C`), the `_` arm and
+// the arm that binds the whole value (`other`). §7: "`match move x` は所有する値を消費し、腕の束縛は中身を所有する"; "所有の `match` のガードでは … 腕が選ばれるまで対象の値は
+// 一つのままで、ガードが偽なら後の腕が同じ値で判定される。腕の束縛が中身を所有するのは、腕が選ばれた後である"; §5.4: what an arm does not bind (`_`, a variant that has no
+// payload bound, a unit variant) is dropped at the end of the arm, so a program that runs each arm of each shape to its end with the values that the spec says is what is asked
+// (a value that is dropped twice, or is left when the arm that is chosen did not bind it, is an internal error of the interpreter or a `Buf` that is alive after a test).
+// The arms of a `match` of this version are written as a statement that assigns a `var` (`r = …`, see values/wild_match_run.onsa). Every value is worked out by hand: `mk(n)` is a
+// `Buf` of the length `n`, `eat(move b)` is the length of `b`, and `opt(n)` is `None` for `n == 0` and `Some(mk(n))` for the others.
+// The forms that bind a part of a struct or a tuple in a `let` are in values/owned_exits_parts_run.onsa, the arms in a loop are in values/owned_loops_run.onsa.
+
+enum E {
+  A(Buf[F32]),
+  B(Buf[F32], U32),
+  C,
+}
+
+enum K {
+  X,
+  Y(U32),
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n > 0 {
+    Some(mk(n))
+  } else {
+    None
+  }
+}
+
+fn eato(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => eat(move b),
+    None => 0,
+  }
+}
+
+fn eate(move e: E) -> U32 uses {Alloc} {
+  match move e {
+    E.A(b) => eat(move b),
+    E.B(b, k) => eat(move b) + k,
+    E.C => 0,
+  }
+}
+
+// ------------------------------------------------------------------------------------------------------ a tuple of two options
+
+fn pairs(move p: (Option[Buf[F32]], Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (Some(a), Some(b)) => { r = eat(move a) + eat(move b) },
+    (Some(a), None) => { r = eat(move a) },
+    (None, Some(b)) => { r = eat(move b) },
+    (None, None) => {},
+  }
+  r
+}
+
+fn pairs_nine(move p: (Option[Buf[F32]], Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (Some(a), None) => { r = eat(move a) },
+    (None, Some(b)) => { r = eat(move b) },
+    (Some(a), Some(b)) => { r = eat(move a) + eat(move b) },
+    (None, None) => { r = 9 },
+  }
+  r
+}
+
+// # The `_` of the first arm leaves the second element of the tuple, `Some` or `None`.
+fn pairs_wild(move p: (Option[Buf[F32]], Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (Some(a), _) => { r = eat(move a) },
+    (None, Some(b)) => { r = eat(move b) },
+    _ => {},
+  }
+  r
+}
+
+// # The last arm binds the second element whole, and gives it on.
+fn pairs_rest(move p: (Option[Buf[F32]], Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (Some(a), Some(b)) => { r = eat(move a) + eat(move b) },
+    (Some(a), None) => { r = eat(move a) },
+    (None, x) => { r = eato(move x) },
+  }
+  r
+}
+
+// # The same arms as `pairs_nine`'s with the arm of `(None, None)` before `(None, Some(b))`.
+fn pairs_order(move p: (Option[Buf[F32]], Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (Some(a), Some(b)) => { r = eat(move a) + eat(move b) },
+    (Some(a), None) => { r = eat(move a) },
+    (None, None) => {},
+    (None, Some(b)) => { r = eat(move b) },
+  }
+  r
+}
+
+// # The tuple is a value that is made, in a local `let`; `opt(n + 1)` is `Some` for every `n`.
+fn pairs_made(n: U32) -> U32 uses {Alloc} {
+  let t = (opt(n), opt(n + 1))
+  var r: U32 = 0
+  match move t {
+    (Some(a), None) => { r = eat(move a) },
+    (None, Some(b)) => { r = eat(move b) },
+    (Some(a), Some(b)) => { r = eat(move a) + eat(move b) },
+    (None, None) => { r = 9 },
+  }
+  r
+}
+
+test "the four ways of a tuple of two options, each arm of each order" {
+  assert pairs((Some(mk(1)), Some(mk(2)))) == 3
+  assert pairs((Some(mk(4)), None)) == 4
+  assert pairs((None, Some(mk(5)))) == 5
+  assert pairs((None, None)) == 0
+  assert pairs_nine((Some(mk(2)), None)) == 2
+  assert pairs_nine((None, Some(mk(3)))) == 3
+  assert pairs_nine((Some(mk(2)), Some(mk(3)))) == 5
+  assert pairs_nine((None, None)) == 9
+  assert pairs_order((Some(mk(1)), Some(mk(6)))) == 7
+  assert pairs_order((Some(mk(4)), None)) == 4
+  assert pairs_order((None, None)) == 0
+  assert pairs_order((None, Some(mk(5)))) == 5
+}
+
+test "the `_` of an arm leaves the other element, and an arm that binds the rest gives it on" {
+  assert pairs_wild((Some(mk(2)), Some(mk(3)))) == 2
+  assert pairs_wild((Some(mk(2)), None)) == 2
+  assert pairs_wild((None, Some(mk(3)))) == 3
+  assert pairs_wild((None, None)) == 0
+  assert pairs_rest((Some(mk(1)), Some(mk(2)))) == 3
+  assert pairs_rest((Some(mk(3)), None)) == 3
+  assert pairs_rest((None, Some(mk(6)))) == 6
+  assert pairs_rest((None, None)) == 0
+}
+
+test "a tuple that is made in a let" {
+  assert pairs_made(0) == 1
+  assert pairs_made(1) == 3
+  assert pairs_made(4) == 9
+}
+
+// -------------------------------------------------------------------------------------- a literal and a unit variant in a tuple
+
+fn kk(move p: (K, K, Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (K.Y(3), K.Y(4), None) => { r = 1 },
+    (_, _, Some(b)) => { r = eat(move b) },
+    (_, _, None) => { r = 2 },
+  }
+  r
+}
+
+fn lit(move p: (U32, Option[Buf[F32]])) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (0, None) => { r = 1 },
+    (_, Some(b)) => { r = eat(move b) },
+    (_, None) => { r = 2 },
+  }
+  r
+}
+
+// # The guard of the first arm reads an element of an array, and the tuple is the head: the arm of `(_, None)` is tried twice for `None`.
+fn guard_tuple(move p: (F32, Option[Buf[F32]]), xs: [U32; 4], i: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move p {
+    (_, None) if xs[i] > 2 => { r = 1 },
+    (_, Some(b)) => { r = eat(move b) },
+    (_, None) => { r = 2 },
+  }
+  r
+}
+
+test "a literal inside a variant that does not match falls to the arms below, whatever the third element is" {
+  assert kk((K.Y(3), K.Y(4), None)) == 1
+  assert kk((K.Y(3), K.Y(5), None)) == 2
+  assert kk((K.X, K.Y(4), None)) == 2
+  assert kk((K.Y(3), K.Y(4), Some(mk(7)))) == 7
+  assert kk((K.X, K.X, Some(mk(2)))) == 2
+}
+
+test "a literal of a number in a tuple" {
+  assert lit((0, None)) == 1
+  assert lit((3, None)) == 2
+  assert lit((0, Some(mk(5)))) == 5
+  assert lit((7, Some(mk(2)))) == 2
+}
+
+test "a guard on a tuple arm is evaluated only when the pattern matched, and the later arms see the same value" {
+  assert guard_tuple((1.0, None), [1, 2, 3, 4], 3) == 1
+  assert guard_tuple((1.0, None), [1, 2, 3, 4], 0) == 2
+  assert guard_tuple((1.0, Some(mk(6))), [1, 2, 3, 4], 3) == 6
+  assert guard_tuple((1.0, Some(mk(6))), [1, 2, 3, 4], 0) == 6
+}
+
+// ------------------------------------------------------------------------------------------------------------ guards on options
+
+// # `Some(b) if n > 2` is false for `n == 1` and `n == 2`: the next arm takes the same value.
+fn guarded(n: U32) -> U32 uses {Alloc} {
+  let o = opt(n)
+  var r: U32 = 0
+  match move o {
+    Some(b) if n > 2 => { r = eat(move b) },
+    Some(b) => { r = eat(move b) + 1 },
+    None => {},
+  }
+  r
+}
+
+// # The guard reads the binding without consuming it.
+fn guard_reads(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(b) if b.len() > 2 => { r = eat(move b) },
+    Some(b) => { r = eat(move b) + 100 },
+    None => {},
+  }
+  r
+}
+
+fn gen_match(move e: E, k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(b) if k > 1 => { r = eat(move b) },
+    E.A(b) => { r = eat(move b) + 1 },
+    E.B(b, m) => { r = eat(move b) + m },
+    E.C => {},
+  }
+  r
+}
+
+// # A guard on a unit variant: the arm below it is the same variant without the guard.
+fn guard_unit(move e: E, k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.C if k > 1 => { r = 1 },
+    E.A(b) => { r = eat(move b) },
+    E.B(b, _) => { r = eat(move b) },
+    E.C => {},
+  }
+  r
+}
+
+test "a guard that is false gives the same value to the next arm" {
+  assert guarded(3) == 3
+  assert guarded(2) == 3
+  assert guarded(1) == 2
+  assert guarded(0) == 0
+}
+
+test "a guard that reads the binding and does not consume it" {
+  assert guard_reads(Some(mk(3))) == 3
+  assert guard_reads(Some(mk(1))) == 101
+  assert guard_reads(None) == 0
+}
+
+test "an enum with a guard on one of its variants" {
+  assert gen_match(E.A(mk(2)), 2) == 2
+  assert gen_match(E.A(mk(2)), 1) == 3
+  assert gen_match(E.B(mk(3), 5), 0) == 8
+  assert gen_match(E.C, 4) == 0
+}
+
+test "a guard on a unit variant, and the same variant below it" {
+  assert guard_unit(E.C, 2) == 1
+  assert guard_unit(E.C, 0) == 0
+  assert guard_unit(E.A(mk(3)), 5) == 3
+  assert guard_unit(E.B(mk(4), 9), 0) == 4
+}
+
+// -------------------------------------------------------------------------------------------------------------- nested patterns
+
+fn nested_opt(move o: Option[Option[Buf[F32]]]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(Some(b)) => { r = eat(move b) },
+    Some(None) => { r = 1 },
+    None => { r = 7 },
+  }
+  r
+}
+
+// # The local of a nested option that is made.
+fn nested_made(n: U32) -> U32 uses {Alloc} {
+  let o: Option[Option[Buf[F32]]] = Some(opt(n))
+  var r: U32 = 0
+  match move o {
+    Some(Some(b)) => { r = eat(move b) },
+    Some(None) => { r = 1 },
+    None => { r = 2 },
+  }
+  r
+}
+
+// # `Some(_)` leaves the payload of `E.B`, and `E.A(b)` binds it.
+fn nested_enum(move o: Option[E]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move o {
+    Some(E.A(b)) => { r = eat(move b) },
+    Some(E.C) => { r = 7 },
+    Some(_) => { r = 8 },
+    None => {},
+  }
+  r
+}
+
+test "an option in an option, each of the three ways" {
+  assert nested_opt(Some(Some(mk(2)))) == 2
+  assert nested_opt(Some(None)) == 1
+  assert nested_opt(None) == 7
+  assert nested_made(2) == 2
+  assert nested_made(0) == 1
+}
+
+test "an option of an enum, the `_` of the arm leaves the payload of a variant that no arm binds" {
+  assert nested_enum(Some(E.A(mk(2)))) == 2
+  assert nested_enum(Some(E.C)) == 7
+  assert nested_enum(Some(E.B(mk(3), 1))) == 8
+  assert nested_enum(None) == 0
+}
+
+// -------------------------------------------------------------------------------------------------- unit forms and the `_` arm
+
+// # The arm of `_` takes `E.B(…)`, `E.C` and leaves the payload of `E.B` to be dropped at the end of the arm.
+fn wild(move e: E) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(b) => { r = eat(move b) },
+    _ => {},
+  }
+  r
+}
+
+// # The arm that binds the whole value: it moves it on.
+fn bindall(move e: E) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(b) => { r = eat(move b) },
+    other => { r = eate(move other) },
+  }
+  r
+}
+
+// # The `match` is on one path of a branch: the value that is not matched is dropped at the end of the function.
+fn wild_in_if(move e: E, c: Bool) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  if c {
+    match move e {
+      E.A(b) => { r = eat(move b) },
+      _ => {},
+    }
+  }
+  r
+}
+
+// # The arm of `E.B` leaves with a `return`; the arm of `E.A` falls to the end.
+fn two_arm_ret(move e: E) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move e {
+    E.A(a) => { r = eat(move a) },
+    E.B(b, _) => { return eat(move b) },
+    E.C => {},
+  }
+  r
+}
+
+// # A `match` on the place (a borrow) and then one that consumes it.
+fn borrow_then(move e: E, c: Bool) -> U32 uses {Alloc} {
+  match e {
+    E.A(_) => {},
+    E.B(b, _) => { return b.len() },
+    E.C => { return 0 },
+  }
+  if c {
+    match move e {
+      E.A(b) => { return eat(move b) },
+      E.B(b, _) => { return eat(move b) },
+      E.C => {},
+    }
+  }
+  1
+}
+
+test "the `_` arm leaves the payload that no arm binds, for each variant" {
+  assert wild(E.A(mk(3))) == 3
+  assert wild(E.B(mk(1), 2)) == 0
+  assert wild(E.C) == 0
+}
+
+test "the arm that binds the whole value moves it on" {
+  assert bindall(E.A(mk(2))) == 2
+  assert bindall(E.B(mk(1), 2)) == 3
+  assert bindall(E.C) == 0
+}
+
+test "a match on one path of a branch" {
+  assert wild_in_if(E.A(mk(1)), false) == 0
+  assert wild_in_if(E.A(mk(4)), true) == 4
+  assert wild_in_if(E.B(mk(2), 1), true) == 0
+  assert wild_in_if(E.C, true) == 0
+}
+
+test "an arm that returns and the arms that do not" {
+  assert two_arm_ret(E.A(mk(2))) == 2
+  assert two_arm_ret(E.B(mk(3), 5)) == 3
+  assert two_arm_ret(E.C) == 0
+}
+
+test "a borrowed match and then an owned match of the same place" {
+  assert borrow_then(E.A(mk(1)), false) == 1
+  assert borrow_then(E.A(mk(4)), true) == 4
+  assert borrow_then(E.B(mk(3), 9), false) == 3
+  assert borrow_then(E.B(mk(3), 9), true) == 3
+  assert borrow_then(E.C, true) == 0
+}

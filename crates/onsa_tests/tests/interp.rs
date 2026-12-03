@@ -478,6 +478,21 @@ fn the_rests_of_owned_fors_leave_no_buf() {
     assert_eq!(no_buf_left("values/owned_for_exits_run.onsa", &skip), skip.len());
 }
 
+/// Every test of the cases of the net of W8-04 U6 (the arms of an owned
+/// `match`, the exits and the parts, the paths of an owned `for`, the
+/// loops) passes and leaves no `Buf` it made not dropped.
+#[test]
+fn the_owned_matches_parts_and_loops_leave_no_buf() {
+    for case in [
+        "values/owned_match_arms_run.onsa",
+        "values/owned_exits_parts_run.onsa",
+        "values/owned_for_paths_run.onsa",
+        "values/owned_loops_run.onsa",
+    ] {
+        assert_eq!(no_buf_left(case, &[]), 0);
+    }
+}
+
 /// The tests of the cases of the exits of W8-04 U4-1 leave no `Buf` they
 /// made not dropped: the locals an exit leaves (`?`, `break`, `continue`,
 /// `return`) and the values that wait are dropped there. Not the tests that

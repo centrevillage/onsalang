@@ -1,0 +1,237 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§3.5", "§12.2"]
+
+// W8-04 U6/t (§5.2, §5.4, §7, §3.5, §12.2): an owned `match` and the move of a part inside a `while` loop (the loop ranges over a variable that holds an `Option`, a tuple or an enum with a `Buf`):
+// the value that the `match move o` consumes in one iteration and that the body makes again before the next one (§7: "ループの後の値の状態 … は `break` の時点の状態から決まる"; the variable is moved
+// on one path of a round and kept on the other), the arm that is a unit form or `_` in a
+// loop, the arm whose body is a loop that returns with what the arm owns, the part that a `let` takes in the body of a loop and the `break` after it, a borrowed `match` of the variable after the
+// owned one, and a read of the same variable in a loop where the owned `match` is on one path only. §5.4: what the pattern does not bind is dropped at the end of the arm (the iteration), and a value
+// that is written over is dropped at the write (§12.2). In the interpreter a drop that is wrong (twice, or of what was moved) is an internal error, and the count of the `Buf` alive after a test sees
+// one that is left; so each shape is run with the values that the spec says, and the loop runs for the numbers of iterations that the test names (0, 1 and more). Every value is worked out by
+// hand: `mk(n)` is a `Buf` of the length `n`, `eat(move b)` is its length.
+// The arms alone are in values/owned_match_arms_run.onsa, the owned `for` in values/owned_for_paths_run.onsa, the exits in values/owned_exits_parts_run.onsa.
+
+enum E {
+  A(Buf[F32]),
+  B(Buf[F32], U32),
+  C,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+// ------------------------------------------------------------------------------------------ an owned match, then the value again
+
+// # The first round takes `E.A`; the value that the body makes (`E.B`) goes to the arm of `_` in the later rounds, and its payload is dropped at the end of the arm.
+fn wild_loop(n: U32) -> U32 uses {Alloc} {
+  var e = E.A(mk(1))
+  var i: U32 = 0
+  while i < n {
+    match move e {
+      E.A(b) => { i = i + eat(move b) },
+      _ => {},
+    }
+    e = E.B(mk(i), 1)
+    i = i + 1
+  }
+  i
+}
+
+// # The `match` is on one path of the branch of each round; on the other the value is written over (the old one is dropped at the write).
+fn loop_consume(n: U32, d: Bool) -> U32 uses {Alloc} {
+  var o = Some(mk(1))
+  var i: U32 = 0
+  while i < n {
+    if d {
+      match move o {
+        Some(b) => { i = i + eat(move b) },
+        None => {},
+      }
+    }
+    o = Some(mk(i))
+    i = i + 1
+  }
+  i
+}
+
+// # The arm returns with what it owns on the first round; the code that writes `o` after the `match` is the path of `None`.
+fn loop_reassign(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(n))
+  var i: U32 = 0
+  while i < n {
+    match move o {
+      Some(b) => { return eat(move b) },
+      None => {},
+    }
+    o = Some(mk(i))
+    i = i + 1
+  }
+  i
+}
+
+// # An owned `match`, the value made again as `None` once `i` is more than 3, and a borrowed `match` of it.
+fn loop_borrow_after(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(1))
+  var i: U32 = 0
+  while i < n {
+    match move o {
+      Some(b) => { i = i + eat(move b) },
+      None => {},
+    }
+    o = if i > 3 {
+      None
+    } else {
+      Some(mk(i))
+    }
+    match o {
+      Some(b) => { i = i + b.len() },
+      None => {},
+    }
+    i = i + 1
+  }
+  i
+}
+
+// # The `match` of the variable is a borrow and the variable stays: no owned `match` in the loop.
+fn while_opt(n: U32) -> U32 uses {Alloc} {
+  var o = Some(mk(1))
+  var i: U32 = 0
+  while i < n {
+    match o {
+      Some(b) => { i = i + b.len() },
+      None => {},
+    }
+    i = i + 1
+  }
+  i
+}
+
+test "the value that an owned match consumes is made again, for 0, 1 and more rounds" {
+  assert wild_loop(0) == 0
+  assert wild_loop(1) == 2
+  assert wild_loop(2) == 2
+  assert wild_loop(3) == 3
+  assert wild_loop(4) == 4
+}
+
+test "an owned match on one path of the branch of the loop, the value written over on the other" {
+  assert loop_consume(0, true) == 0
+  assert loop_consume(2, true) == 2
+  assert loop_consume(4, true) == 4
+  assert loop_consume(5, true) == 8
+  assert loop_consume(4, false) == 4
+}
+
+test "an arm of the loop that returns with what it owns" {
+  assert loop_reassign(0) == 0
+  assert loop_reassign(3) == 3
+  assert loop_reassign(5) == 5
+}
+
+test "an owned match and then a borrowed match of the variable, in a loop" {
+  assert loop_borrow_after(0) == 0
+  assert loop_borrow_after(1) == 3
+  assert loop_borrow_after(4) == 5
+  assert loop_borrow_after(8) == 8
+}
+
+test "a borrowed match of a variable that holds a Buf, in a loop" {
+  assert while_opt(0) == 0
+  assert while_opt(4) == 4
+  assert while_opt(5) == 6
+}
+
+// -------------------------------------------------------------------------------------------------------- the part of a value in a loop
+
+// # The body of the arm is a loop that returns with the part `a`; the part `_` and `a` are dropped at the end of the arm when the loop does not return.
+fn arm_loop_ret(move p: (Buf[F32], Buf[F32]), n: U32) -> U32 uses {Alloc} {
+  var i: U32 = 0
+  match move p {
+    (a, _) => {
+      while i < n {
+        if i == 3 {
+          return eat(move a)
+        }
+        i = i + 1
+      }
+    },
+  }
+  i
+}
+
+// # The part `a` is taken and the tuple is made again at the end of the body.
+fn loop_part(n: U32) -> U32 uses {Alloc} {
+  var p = (mk(1), mk(1))
+  var i: U32 = 0
+  while i < n {
+    let (a, _) = move p
+    i = i + eat(move a) + 1
+    p = (mk(i), mk(i))
+  }
+  i
+}
+
+// # The part is taken in the first round and the loop breaks: the value is never made again.
+fn loop_part_brk(n: U32) -> U32 uses {Alloc} {
+  let p = (mk(n), mk(n))
+  var i: U32 = 0
+  while i < n {
+    let (a, _) = move p
+    i = i + eat(move a)
+    break
+  }
+  i
+}
+
+// # An owned `match` of an enum that follows a borrowed one that leaves on two of its three variants.
+fn borrow_then2(move e: E, c: Bool) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match e {
+    E.A(_) => {},
+    E.B(b, _) => { return b.len() },
+    E.C => { return 0 },
+  }
+  if c {
+    match move e {
+      E.A(b) => { r = eat(move b) },
+      E.B(b, _) => { r = eat(move b) },
+      E.C => {},
+    }
+  }
+  r
+}
+
+test "an arm whose body is a loop that returns with a part" {
+  assert arm_loop_ret((mk(7), mk(2)), 5) == 7
+  assert arm_loop_ret((mk(7), mk(2)), 4) == 7
+  assert arm_loop_ret((mk(7), mk(2)), 3) == 3
+  assert arm_loop_ret((mk(7), mk(2)), 2) == 2
+  assert arm_loop_ret((mk(7), mk(2)), 0) == 0
+}
+
+test "the part that a let takes in the body of a loop, and the tuple made again" {
+  assert loop_part(0) == 0
+  assert loop_part(1) == 2
+  assert loop_part(3) == 5
+  assert loop_part(6) == 11
+}
+
+test "the part that a let takes in the body of a loop that breaks" {
+  assert loop_part_brk(0) == 0
+  assert loop_part_brk(2) == 2
+  assert loop_part_brk(3) == 3
+}
+
+test "a borrowed match and then an owned match of the same variable" {
+  assert borrow_then2(E.A(mk(1)), true) == 1
+  assert borrow_then2(E.A(mk(4)), false) == 0
+  assert borrow_then2(E.B(mk(3), 1), true) == 3
+  assert borrow_then2(E.C, true) == 0
+}

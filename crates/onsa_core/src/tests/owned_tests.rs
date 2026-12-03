@@ -14,7 +14,9 @@ const SRC: &str = "pub struct H {\n  b: Buf[F32],\n  n: U32,\n}\n\
 pub flow cnt() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  n\n}\n\
 pub fn bump(inout n: U32) {\n  n = n + 1\n}\n\
 pub enum Two {\n  P,\n  Q,\n}\n\
-pub fn kinds(move h: H, st: cnt.State, w: Two) -> U32 uses {Alloc} {\n  0\n}\n";
+pub fn kinds(move h: H, st: cnt.State, w: Two) -> U32 uses {Alloc} {\n  0\n}\n\
+pub enum E {\n  A(Buf[F32]),\n  B(U32),\n  C,\n  D(Buf[F32]),\n}\n\
+pub fn kinds2(e: E, p: (E, U32), z: [Buf[F32]; 0]) -> U32 {\n  0\n}\n";
 
 fn module() -> &'static Module {
     use std::sync::OnceLock;
@@ -334,7 +336,7 @@ fn v11_rejects_each_rule_broken_alone() {
 /// R6 of an alias (W8-04 U5-1, the overwrite of a place of an index): the
 /// root of the `Drop` of an alias written through is the place it names,
 /// so the pair of an overwrite through it passes, of a local or an `inout`
-/// parameter, and the root is opaque past it; of one read through, or one
+/// parameter, and the root is as it was past it (U6-1); of one read through, or one
 /// that names a part of what owns no value, it is refused, and its
 /// `IfLive` is of a path (R5).
 #[test]
@@ -444,11 +446,188 @@ fn v11_accepts_the_paths_that_leave_a_local_live_where_it_is_used() {
     rejected(&g(leaked, &[Z]), "the local `z` defined by a `let` where a path may leave it live");
 }
 
+/// The locals of `ge`, none a parameter: `e` of `E` (`A(Buf)`, `B(U32)`,
+/// `C`, `D(Buf)`), `p` of `(E, U32)`, `z` of `[Buf[F32]; 0]`, `k` a `U32`.
+const E_: u32 = 0;
+const P_: u32 = 1;
+const Z_: u32 = 2;
+const K_: u32 = 3;
+
+fn ty_e(l: u32) -> CTy {
+    let m = module();
+    let params = &m.fn_(fn_id(m, "t.kinds2")).params;
+    match l {
+        K_ => Types::U32,
+        l => params[l as usize].ty,
+    }
+}
+
+/// The module with `ge` of the body `stmts` (W8-04 U6-1: the leaves and
+/// the facts of the tags).
+fn ge(stmts: Vec<Stmt>) -> Module {
+    let mut m = module().clone();
+    let locals = ["e", "p", "z", "k"].iter().zip(0..);
+    let locals = locals.map(|(name, l)| Local { name: (*name).into(), ty: ty_e(l), kind: LocalKind::Value });
+    m.fns.push(FnDef {
+        name: "ge".into(),
+        params: vec![],
+        ret: Types::UNIT,
+        sret: false,
+        rt: false,
+        locals: locals.collect(),
+        body: Some(blk(stmts)),
+        span: sp(),
+        fp_relaxed: false,
+        test: None,
+        decl: None,
+        hoisted: vec![],
+    });
+    m
+}
+
+fn el(l: u32) -> Expr {
+    Expr::new(ty_e(l), sp(), ExprKind::Local(LocalId(l)))
+}
+
+/// `l = zeroed`, whole.
+fn se(l: u32) -> Stmt {
+    st(StmtKind::Assign(whole(l), Expr::new(ty_e(l), sp(), ExprKind::Zeroed)))
+}
+
+/// `p.0`, of `E`.
+fn p0() -> Expr {
+    Expr::new(ty_e(E_), sp(), ExprKind::Field { base: Box::new(el(P_)), index: 0 })
+}
+
+/// The `Let` of `l` of a value made.
+fn le(l: u32) -> Stmt {
+    st(StmtKind::Let(LocalId(l), Expr::new(ty_e(l), sp(), ExprKind::Zeroed)))
+}
+
+/// `tag(x) == t`.
+fn tag_is(x: Expr, t: i128) -> Expr {
+    let u8_ = Types::int(IntKind::U8);
+    let tag = Expr::new(u8_, sp(), ExprKind::Tag(Box::new(x)));
+    let lit = Expr::new(u8_, sp(), ExprKind::Lit(Lit::Int(t)));
+    Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(tag), rhs: Box::new(lit) })
+}
+
+/// `k == v`, of no tag.
+fn k_is(v: i128) -> Expr {
+    Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(el(K_)), rhs: Box::new(n(v)) })
+}
+
+fn and(a: Expr, b: Expr) -> Expr {
+    Expr::new(Types::BOOL, sp(), ExprKind::Logic { op: LogicOp::And, lhs: Box::new(a), rhs: Box::new(b) })
+}
+
+fn ife(c: Expr, a: Vec<Stmt>, b: Vec<Stmt>) -> Stmt {
+    st(StmtKind::If(c, blk(a), blk(b)))
+}
+
+/// `switch e { t => a, … }`, `default` its last block if given.
+fn sw(arms: Vec<(u32, Vec<Stmt>)>, default: Option<Vec<Stmt>>) -> Stmt {
+    let arms = arms.into_iter().map(|(t, b)| (t, blk(b))).collect();
+    let x = ExprKind::Switch { scrutinee: Box::new(el(E_)), arms, default: default.map(blk) };
+    st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), x)))
+}
+
+/// `k = payload(e, 1, 0)`, the `U32` of `B`.
+fn read_b() -> Stmt {
+    let x = ExprKind::Payload { base: Box::new(el(E_)), tag: 1, index: 0 };
+    st(StmtKind::Assign(whole(K_), Expr::new(Types::U32, sp(), x)))
+}
+
+/// W8-04 U6-1, decision 1 and 3: a type holds a leaf to drop but under an
+/// array of no element, and a local that holds none on the facts of its
+/// tags is opaque, which a `let` (R7) shows: of a local live, it is refused.
+#[test]
+fn v11_reads_the_leaves_on_the_facts_of_the_tags() {
+    let live = |l: u32| -> String {
+        let name = ["e", "p", "z", "k"][l as usize];
+        format!("the local `{name}` defined by a `let` while it is live")
+    };
+    let c = || vec![le(E_)];
+    let cases: Vec<(Vec<Stmt>, Option<u32>)> = vec![
+        // An array of no `Buf` holds no leaf: no R7, assigned whole.
+        (vec![le(Z_), le(Z_), se(Z_)], None),
+        // The arms of a `Switch`: of a unit or a Copy payload, of its `default`.
+        (vec![le(E_), sw(vec![(0, vec![]), (1, c()), (2, c()), (3, vec![])], None)], None),
+        (vec![le(E_), sw(vec![(0, c()), (1, vec![]), (2, vec![]), (3, vec![])], None)], Some(E_)),
+        (vec![le(E_), sw(vec![(0, vec![]), (3, vec![])], Some(c()))], None),
+        (vec![le(E_), sw(vec![(1, vec![]), (2, vec![])], Some(c()))], Some(E_)),
+        // The atoms of the `&&`s of a condition, of a literal compared too.
+        (vec![le(K_), le(P_), ife(and(tag_is(p0(), 2), k_is(0)), vec![le(P_)], vec![])], None),
+        (vec![le(K_), le(P_), ife(and(k_is(0), tag_is(p0(), 3)), vec![le(P_)], vec![])], Some(P_)),
+        // Else, of one atom, another tag; of more, not known (opaque).
+        (vec![le(E_), ife(tag_is(el(E_), 0), vec![], vec![sw(vec![(3, vec![])], Some(c()))])], None),
+        (vec![le(E_), ife(tag_is(el(E_), 3), vec![], vec![le(E_)])], Some(E_)),
+        (vec![le(E_), ife(and(tag_is(el(E_), 0), tag_is(el(E_), 3)), vec![], vec![le(E_)])], None),
+        // A payload read is of its variant.
+        (vec![le(K_), le(E_), read_b(), le(E_)], None),
+        // A write of the root clears its facts, and makes it live again.
+        (vec![le(E_), ife(tag_is(el(E_), 1), vec![se(E_), ife(tag_is(el(E_), 0), vec![], c())], vec![])], Some(E_)),
+        (vec![le(P_), ife(tag_is(p0(), 2), vec![st(StmtKind::Assign(part(P_, 1), n(1))), le(P_)], vec![])], Some(P_)),
+        // So does the head of a loop.
+        (vec![le(E_), ife(tag_is(el(E_), 1), vec![wh(vec![ife(tag_is(el(E_), 0), vec![], c())])], vec![])], Some(E_)),
+    ];
+    for (stmts, refused) in cases {
+        let text = format!("{stmts:?}");
+        match refused {
+            None => assert_eq!(verify(&ge(stmts)), Ok(()), "{text}"),
+            Some(l) => rejected(&ge(stmts), &live(l)),
+        }
+    }
+}
+
+/// W8-04 U6-1, decision 4: the `Drop` of an overwrite leaves its root as it
+/// is, live (read and moved whole past it, it is not defined again), of an
+/// alias written through too; another `Drop` of a path leaves it opaque.
+#[test]
+fn v11_leaves_the_root_of_an_overwrite_as_it_is() {
+    let pair = || vec![l(A), d(part(A, 0)), s(part(A, 0))];
+    for more in [u(A), m(whole(A))] {
+        let stmts = [pair(), vec![more]].concat();
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g(stmts, &[])), Ok(()), "{text}");
+    }
+    rejected(&g([pair(), vec![l(A)]].concat(), &[]), "the local `a` defined by a `let` while it is live");
+    let dy = st(StmtKind::Drop { place: whole(Y), when: DropWhen::Sure, via: None });
+    let mut m = g(vec![l(A), alias(part(A, 0)), dy, s(whole(Y)), l(A)], &[]);
+    m.fns.last_mut().expect("g").locals[Y as usize].kind = LocalKind::Alias { write: true };
+    rejected(&m, "the local `a` defined by a `let` while it is live");
+    assert_eq!(verify(&g(vec![l(A), d(part(A, 0)), l(A)], &[])), Ok(()));
+    // In a loop, past the pair the root keeps the state of the head (opaque
+    // here); were it opaque past the `Drop`, the write would make it live.
+    let brk = st(StmtKind::Break(0));
+    let looped = vec![l(A), d(part(A, 0)), wt([pair().split_off(1), vec![brk]].concat()), l(A)];
+    assert_eq!(verify(&g(looped, &[])), Ok(()));
+}
+
 /// The Core lowered from sources of each kind of owned local (the probes
 /// of the design of U3a and of its advisor) passes V-11 in both forms.
 #[test]
 fn v11_accepts_the_core_lowered_of_every_kind_of_owned_local() {
     for src in [PROBE_K, PROBE_B, PROBE_C, PROBE_E] {
+        for m in [super::core(src), super::core_unnormalized(src)] {
+            let form = m.form;
+            assert_eq!(crate::verify::verify_form(&m, form), Ok(()), "{form:?}");
+        }
+    }
+}
+
+/// W8-04 U6-1: the Core lowered of the general `match` (its tests of tags
+/// under `&&`s, a literal compared too, the arms that fall to the next),
+/// of `?`, of the parts of a `let` and of the overwrites, of the owned `for`
+/// and of the loops (the values of the net of U6/t), passes V-11 in both forms.
+#[test]
+fn v11_accepts_the_core_lowered_of_the_general_match_and_try() {
+    for src in [
+        include_str!("../../../../tests/spec/values/owned_match_arms_run.onsa"),
+        include_str!("../../../../tests/spec/values/owned_exits_parts_run.onsa"),
+        include_str!("../../../../tests/spec/values/owned_for_paths_run.onsa"),
+        include_str!("../../../../tests/spec/values/owned_loops_run.onsa"),
+    ] {
         for m in [super::core(src), super::core_unnormalized(src)] {
             let form = m.form;
             assert_eq!(crate::verify::verify_form(&m, form), Ok(()), "{form:?}");
