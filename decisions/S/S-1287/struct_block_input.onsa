@@ -1,0 +1,22 @@
+// S-1287: 中の flow の block の入力を struct で受ける形（`onsa test` が通る）。
+pub struct Shape {
+  attack: F32,
+  release: F32,
+}
+
+flow env(gate: F32 at sample, sh: Shape at block) -> F32 at sample {
+  let pe = prev~(^e)
+  let e = if gate > 0.0 { pe + sh.attack * (1.0 - pe) } else { pe - sh.release * pe }
+  e
+}
+
+pub flow top(gate: F32 at sample) -> F32 at sample {
+  env~(gate, Shape { attack: 0.1, release: 0.01 })
+}
+
+test "struct block input" {
+  var g: Buf[F32] = Buf.zeroed(10)
+  g.fill!(1.0)
+  let o = top.render(g, 48000.0)
+  assert o.out[9] > 0.5
+}

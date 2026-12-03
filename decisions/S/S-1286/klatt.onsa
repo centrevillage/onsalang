@@ -1,0 +1,239 @@
+//! Klatt 方式のフォルマントシンセ（簡略版）。
+//!
+//! 構成は Klatt (1980) の縦続型（cascade）の経路に倣う:
+//! 声帯音源（ウェーブテーブル）→ 6 段の 2 次共振器の縦続 → 放射特性（1 次差分）。
+//! 音源は KLGLOTT88 型の声門体積流の波形を、開放率の違う 4 つの表に焼いて持ち、
+//! `shape` で表の間を補間する（押し付けた声 → 息まじりの声）。
+
+use std.dsp.test.{energy, magnitude_at}
+use std.math.{cos, exp, floor, max, min, sin}
+
+/// 1 つの表の長さ（1 周期ぶん）。
+const TABLE_LEN: U32 = 256
+/// 表の数。
+const NUM_TABLES: U32 = 4
+/// 全ての表を並べた長さ（`TABLE_LEN * NUM_TABLES`）。
+const WT_SIZE: U32 = 1024
+
+/// 表ごとの開放率（1 周期のうち声門が開いている割合）。
+const OPEN_QUOTIENTS: [F32; 4] = [0.35, 0.5, 0.65, 0.8]
+
+/// 母音のフォルマント F1〜F3（Hz）。日本語の a i u e o（成人男性の目安）。
+const VOWELS: [[F32; 3]; 5] = [
+  [800.0, 1200.0, 2500.0],
+  [300.0, 2300.0, 3000.0],
+  [350.0, 1350.0, 2400.0],
+  [500.0, 1900.0, 2600.0],
+  [500.0, 850.0, 2500.0],
+]
+
+/// 位相を [0, 1) に折り返す。
+rt fn wrap01(x: F32) -> F32 {
+  x - floor(x)
+}
+
+/// KLGLOTT88 の声門体積流。`t` は周期内の位置 [0, 1)、`oq` は開放率。
+/// 開いている間は `27/4 · x²(1 − x)`（x = t / oq、頂点 1）、閉じている間は 0。
+rt fn klglott(t: F32, oq: F32) -> F32 {
+  if t < oq {
+    let x = t / oq
+    6.75 * x * x * (1.0 - x)
+  } else {
+    0.0
+  }
+}
+
+/// ウェーブテーブルの `i` 番目の値（表 `i / TABLE_LEN` の `i % TABLE_LEN` 番目）。
+rt fn table_entry(i: U32) -> F32 {
+  let t = F32.round_from(i % TABLE_LEN) / F32.round_from(TABLE_LEN)
+  klglott(t, OPEN_QUOTIENTS[i / TABLE_LEN])
+}
+
+/// 声帯音源。周波数 `f0`（Hz）、`shape` は 0（開放率 0.35）〜 1（0.8）。
+/// 出力は声門体積流（0〜1）。放射特性はシンセの出口で掛ける。
+pub flow glottal(f0: F32 at sample, shape: F32 at sample) -> F32 at sample {
+  // 表は init で一度だけ焼く
+  let table = par i in 0 ..< WT_SIZE { table_entry(i) }
+  let p = prev~(^phase)
+  let phase = wrap01(p + f0 / sample_rate())
+  // 位相方向の線形補間
+  let pos = p * F32.round_from(TABLE_LEN)
+  let i0 = min(U32.trunc_sat_from(pos), TABLE_LEN - 1)
+  let i1 = (i0 + 1) % TABLE_LEN
+  let fp = pos - F32.round_from(i0)
+  // 表の間の線形補間
+  let s = min(max(shape, 0.0), 1.0) * F32.round_from(NUM_TABLES - 1)
+  let k0 = min(U32.trunc_sat_from(s), NUM_TABLES - 2)
+  let fk = s - F32.round_from(k0)
+  let base0 = k0 * TABLE_LEN
+  let base1 = base0 + TABLE_LEN
+  let v0 = table[base0 + i0] + fp * (table[base0 + i1] - table[base0 + i0])
+  let v1 = table[base1 + i0] + fp * (table[base1 + i1] - table[base1 + i0])
+  v0 + fk * (v1 - v0)
+}
+
+/// Klatt の 2 次デジタル共振器。中心 `f`、帯域幅 `bw`（Hz）。DC の利得は 1。
+/// `y[n] = A x[n] + B y[n-1] + C y[n-2]`、
+/// `C = −exp(−2π bw T)`、`B = 2 exp(−π bw T) cos(2π f T)`、`A = 1 − B − C`。
+pub flow resonator(x: F32 at sample, f: F32 at sample, bw: F32 at sample) -> F32 at sample {
+  let t = 1.0 / sample_rate()
+  let fc = min(max(f, 0.0), 0.45 * sample_rate())
+  let w = max(bw, 1.0)
+  let c = -exp(-2.0 * F32.PI * w * t)
+  let b = 2.0 * exp(-F32.PI * w * t) * cos(2.0 * F32.PI * fc * t)
+  let a = 1.0 - b - c
+  let y = a * x + b * prev~(^y) + c * delay~(^y, 2)
+  y
+}
+
+/// 6 段の縦続共振器（声道）。`formants[k]` と `bands[k]` が F(k+1) と B(k+1)。
+pub flow cascade6(x: F32 at sample, formants: [F32; 6] at sample, bands: [F32; 6] at sample) -> F32 at sample {
+  let r1 = resonator~(x, formants[0], bands[0])
+  let r2 = resonator~(r1, formants[1], bands[1])
+  let r3 = resonator~(r2, formants[2], bands[2])
+  let r4 = resonator~(r3, formants[3], bands[3])
+  let r5 = resonator~(r4, formants[4], bands[4])
+  let r6 = resonator~(r5, formants[5], bands[5])
+  r6
+}
+
+/// 声 1 つ: 音源 × 包絡（Klatt の AV）→ 声道 → 放射特性。
+/// `gate` が 0 より大きい間発声する。包絡は 1 次の指数で、時間は秒。
+pub flow voice(
+  gate: F32 at sample,
+  f0: F32 at sample,
+  shape: F32 at sample,
+  formants: [F32; 6] at sample,
+  bands: [F32; 6] at sample,
+  attack: F32 at block,
+  release: F32 at block,
+) -> F32 at sample {
+  let ka = 1.0 - exp(-1.0 / (max(attack, 0.0001) * sample_rate()))
+  let kr = 1.0 - exp(-1.0 / (max(release, 0.0001) * sample_rate()))
+  let on = gate > 0.0
+  let pe = prev~(^env)
+  let env = if on { pe + ka * (1.0 - pe) } else { pe - kr * pe }
+  let src = env * glottal~(f0, shape)
+  let tract = cascade6~(src, formants, bands)
+  // 口からの放射は微分（高域 +6 dB/oct）。サンプルレートによらない大きさにそろえる
+  let rad = (tract - prev~(tract)) * sample_rate() * 0.00015
+  rad
+}
+
+/// Klatt 型フォルマントシンセ。全てのパラメータを直接指定する。
+pub flow klatt(
+  gate: F32 at sample,
+  @param(min: 40.0, max: 800.0, default: 120.0, unit: "Hz", scale: "log")
+  f0: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.4)
+  shape: F32 at block,
+  @param(min: 150.0, max: 1200.0, default: 500.0, unit: "Hz")
+  f1: F32 at block,
+  @param(min: 20.0, max: 500.0, default: 80.0, unit: "Hz")
+  b1: F32 at block,
+  @param(min: 500.0, max: 3000.0, default: 1500.0, unit: "Hz")
+  f2: F32 at block,
+  @param(min: 20.0, max: 500.0, default: 100.0, unit: "Hz")
+  b2: F32 at block,
+  @param(min: 1200.0, max: 4000.0, default: 2500.0, unit: "Hz")
+  f3: F32 at block,
+  @param(min: 20.0, max: 800.0, default: 150.0, unit: "Hz")
+  b3: F32 at block,
+  @param(min: 2500.0, max: 5000.0, default: 3300.0, unit: "Hz")
+  f4: F32 at block,
+  @param(min: 20.0, max: 800.0, default: 250.0, unit: "Hz")
+  b4: F32 at block,
+  @param(min: 3000.0, max: 6000.0, default: 3750.0, unit: "Hz")
+  f5: F32 at block,
+  @param(min: 20.0, max: 1000.0, default: 300.0, unit: "Hz")
+  b5: F32 at block,
+  @param(min: 3500.0, max: 8000.0, default: 4900.0, unit: "Hz")
+  f6: F32 at block,
+  @param(min: 20.0, max: 2000.0, default: 500.0, unit: "Hz")
+  b6: F32 at block,
+  @param(min: 0.0, max: 2.0, default: 1.0)
+  gain: F32 at block,
+  @param(min: 0.0, max: 2.0, default: 0.02, unit: "s")
+  attack: F32 at block,
+  @param(min: 0.0, max: 2.0, default: 0.1, unit: "s")
+  release: F32 at block,
+) -> F32 at sample {
+  let v = voice~(gate, f0, shape, [f1, f2, f3, f4, f5, f6], [b1, b2, b3, b4, b5, b6], attack, release)
+  gain * v
+}
+
+/// 試聴用: 「あいうえお」をなめらかに移り変わりながら歌う（0.5 秒ごと、ビブラート付き）。
+pub flow demo() -> F32 at sample {
+  let seg_len = 0.5 * sample_rate()
+  let pos = F32.round_from(sample_tick()) / seg_len
+  let seg = floor(pos)
+  let frac = pos - seg
+  let n = U32.trunc_sat_from(seg)
+  let cur = VOWELS[n % 5]
+  let next = VOWELS[(n + 1) % 5]
+  // 各区間の最後の 30% で次の母音へ移る
+  let g = min(max((frac - 0.7) / 0.3, 0.0), 1.0)
+  let m = g * g * (3.0 - 2.0 * g)
+  let fs = [
+    cur[0] + m * (next[0] - cur[0]),
+    cur[1] + m * (next[1] - cur[1]),
+    cur[2] + m * (next[2] - cur[2]),
+    3300.0,
+    3750.0,
+    4900.0,
+  ]
+  let t = F32.round_from(sample_tick()) / sample_rate()
+  let f0 = 130.0 * (1.0 + 0.015 * sin(2.0 * F32.PI * 5.5 * t))
+  0.8 * voice~(1.0, f0, 0.4, fs, [80.0, 100.0, 150.0, 250.0, 300.0, 500.0], 0.05, 0.1)
+}
+
+/// テスト用: 母音 a、ゲートは常に開。
+fn vowel_a() -> klatt.Params {
+  klatt.Params {
+    f0: 100.0,
+    shape: 0.4,
+    f1: 800.0,
+    b1: 80.0,
+    f2: 1200.0,
+    b2: 100.0,
+    f3: 2500.0,
+    b3: 150.0,
+    f4: 3300.0,
+    b4: 250.0,
+    f5: 3750.0,
+    b5: 300.0,
+    f6: 4900.0,
+    b6: 500.0,
+    gain: 1.0,
+    attack: 0.0,
+    release: 0.01,
+  }
+}
+
+test "resonator has unity gain at DC" {
+  var x: Buf[F32] = Buf.zeroed(4800)
+  x.fill!(1.0)
+  var f: Buf[F32] = Buf.zeroed(4800)
+  f.fill!(500.0)
+  var bw: Buf[F32] = Buf.zeroed(4800)
+  bw.fill!(100.0)
+  let o = resonator.render(resonator.In { x: x, f: f, bw: bw }, 48000.0)
+  assert o.out[4799] > 0.999
+  assert o.out[4799] < 1.001
+}
+
+test "silent while the gate is off" {
+  let g: Buf[F32] = Buf.zeroed(960)
+  let o = klatt.render(vowel_a(), g, 48000.0)
+  assert energy(o.out, 0, 960) == 0.0
+}
+
+test "harmonics near the formants are emphasised" {
+  var g: Buf[F32] = Buf.zeroed(9600)
+  g.fill!(1.0)
+  let o = klatt.render(vowel_a(), g, 48000.0)
+  // f0 = 100 Hz の倍音: F1 = 800 Hz 付近は強く、F1 より下や F6 より上は弱い
+  let at_f1 = magnitude_at(o.out.slice(4800, 9600), 800.0, 48000.0)
+  assert at_f1 > 4.0 * magnitude_at(o.out.slice(4800, 9600), 400.0, 48000.0)
+  assert at_f1 > 10.0 * magnitude_at(o.out.slice(4800, 9600), 7000.0, 48000.0)
+}
