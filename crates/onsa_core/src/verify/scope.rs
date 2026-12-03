@@ -38,9 +38,10 @@ pub(super) enum Event {
     /// Past the arms.
     Joined,
     /// Before the condition of a loop (of a `for`, its body); `literal`: it is
-    /// `true`, which leaves none.
+    /// `true`, which leaves none; `var`: of a `for`, its variable.
     Loop {
         literal: bool,
+        var: Option<LocalId>,
     },
     /// Before the body of the loop.
     Body,
@@ -109,7 +110,7 @@ impl Reach {
                 let (dead, skip, live) = self.arms.pop().unwrap_or_default();
                 self.dead = dead || !live && !skip;
             }
-            Event::Loop { literal } => self.loops.push(Looping { literal, ..Looping::default() }),
+            Event::Loop { literal, .. } => self.loops.push(Looping { literal, ..Looping::default() }),
             Event::Body => {
                 if let Some(l) = self.loops.last_mut() {
                     (l.body, l.cond) = (true, !self.dead && !l.literal);
@@ -255,7 +256,9 @@ impl<'a> V<'a> {
         if let Some(Some(_)) = crate::paths::link(e) {
             self.alias_chain(|t| Path::of_expr(t, e));
         }
+        let elem = self.owned_elem(e);
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
+        self.owned.elem = elem;
         self.expr_here(e)?;
         if let ExprKind::Panic { .. } = e.kind {
             self.event(Event::Stop)?;
@@ -271,6 +274,7 @@ impl<'a> V<'a> {
                     self.owned_implied(&path);
                 }
             }
+            ExprKind::Field { .. } | ExprKind::Index { .. } => self.owned_taken(e),
             _ => {}
         }
         self.alias_call(e);
@@ -325,7 +329,7 @@ impl<'a> V<'a> {
                 self.event(Event::Joined)?;
             }
             if eval == Eval::Loop && !std::mem::replace(&mut looped, true) {
-                self.event(Event::Loop { literal })?;
+                self.event(Event::Loop { literal, var: var.map(|v| v.local) })?;
             }
             match (arm, eval, c) {
                 (true, ..) => {
@@ -407,7 +411,7 @@ impl<'a> V<'a> {
             }
         };
         if closes {
-            self.owned_closed(mark);
+            self.owned_closed(mark)?;
             for l in self.undo.drain(mark..) {
                 self.visible[l.0 as usize] = false;
             }

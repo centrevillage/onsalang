@@ -16,7 +16,8 @@ pub fn bump(inout n: U32) {\n  n = n + 1\n}\n\
 pub enum Two {\n  P,\n  Q,\n}\n\
 pub fn kinds(move h: H, st: cnt.State, w: Two) -> U32 uses {Alloc} {\n  0\n}\n\
 pub enum E {\n  A(Buf[F32]),\n  B(U32),\n  C,\n  D(Buf[F32]),\n}\n\
-pub fn kinds2(e: E, p: (E, U32), z: [Buf[F32]; 0]) -> U32 {\n  0\n}\n";
+pub fn kinds2(move e: E, move p: (E, U32), z: [Buf[F32]; 0]) -> U32 uses {Alloc} {\n  0\n}\n\
+pub fn kinds3(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  0\n}\n";
 
 fn module() -> &'static Module {
     use std::sync::OnceLock;
@@ -32,8 +33,9 @@ fn sp() -> Span {
     Span::new(FileId(0), 0, 0)
 }
 
-/// The locals of `g`: `h`, `x`, `r` its parameters of `H` (`move`,
-/// `inout`, borrowed), `a` and `z` locals of `H`, `t` one that owns nothing,
+/// The locals of `g`: `h`, `x`, `r` its parameters of `H` (borrowed,
+/// `inout`, borrowed: of W8-04 U6-2, a `move` one would leak at a `return`
+/// the tests place), `a` and `z` locals of `H`, `t` one that owns nothing,
 /// `y` an alias of a `Buf`, `st` the state of a flow (not Copy, of no kind
 /// of drop), `k` a `U32`.
 const H_: u32 = 0;
@@ -183,8 +185,17 @@ fn lt(e: Expr) -> Stmt {
     st(StmtKind::Let(LocalId(T), e))
 }
 
-/// The module with `g` of the body `stmts`, of the `hoisted` locals `hoisted`.
+/// The module with `g` of the body `stmts` and, as the lowering ends a
+/// body (W8-04 U6-2, decision 2), a `drop if_live` of each local of a leaf
+/// to drop with a `let` among them, of the `hoisted` locals `hoisted`.
 fn g(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
+    let tops = [A, Z].into_iter().filter(|&x| stmts.iter().any(|s| matches!(s.kind, StmtKind::Let(l, _) if l.0 == x)));
+    let ends: Vec<Stmt> = tops.map(|x| i(whole(x))).collect();
+    g_bare([stmts, ends].concat(), hoisted)
+}
+
+/// The module with `g` of the body `stmts`, of the `hoisted` locals `hoisted`.
+fn g_bare(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
     let mut m = module().clone();
     m.messages.push("x".into());
     let names = ["h", "x", "r", "a", "t", "y", "st", "z", "k"];
@@ -196,7 +207,7 @@ fn g(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
         };
         Local { name: (*name).into(), ty: ty_of(i as u32), kind }
     });
-    let params = [(H_, Mode::Move), (X, Mode::Inout), (R_, Mode::Borrow)];
+    let params = [(H_, Mode::Borrow), (X, Mode::Inout), (R_, Mode::Borrow)];
     m.fns.push(FnDef {
         name: "g".into(),
         params: params.iter().map(|&(l, mode)| Param { local: LocalId(l), mode, ty: ty_of(l) }).collect(),
@@ -240,7 +251,7 @@ fn v04_lets_a_hoisted_local_be_dropped_if_live_out_of_its_scope() {
         assert_eq!(verify(&g(stmts, &[Z])), Ok(()), "{text}");
     }
     let refused = [
-        (vec![arm(), i(whole(Z))], &[][..], "local `z` dropped before definition"),
+        (vec![if_(vec![l(Z), d(whole(Z))], vec![]), i(whole(Z))], &[][..], "local `z` dropped before definition"),
         (vec![arm(), i(part(Z, 0))], &[Z][..], "local `z` dropped before definition"),
         (vec![arm(), d(whole(Z))], &[Z][..], "local `z` dropped before definition"),
         (vec![arm(), u(Z), i(whole(Z))], &[Z][..], "local `z` read before definition"),
@@ -407,12 +418,13 @@ fn v11_accepts_the_paths_that_leave_a_local_live_where_it_is_used() {
         // No path reaches past a `return` or a `panic`; an arm that leaves an `Exits`.
         vec![l(A), if_(vec![m(whole(A)), ret()], vec![]), u(A)],
         vec![l(A), wh(vec![m(whole(A)), ret()]), u(A)],
-        vec![l(A), ex(vec![vec![if_(vec![m(whole(A)), lv()], vec![])], vec![u(A), lv()]])],
+        vec![l(A), ex(vec![vec![if_(vec![m(whole(A)), lv()], vec![])], vec![u(A), d(whole(A)), lv()]])],
         vec![l(A), ex(vec![vec![m(whole(A)), lv()], vec![u(A), lv()]]), s(whole(A)), u(A)],
-        // A local defined in a scope is undefined past it, also out of a jump.
-        vec![if_(vec![l(A)], vec![]), l(A), d(whole(A))],
-        vec![wh(vec![l(A), if_(vec![brk()], vec![])]), l(A)],
-        vec![ex(vec![vec![l(A), lv()]]), l(A)],
+        // A local defined in a scope is undefined past it, also out of a jump
+        // (dropped there, decision 2 of W8-04 U6).
+        vec![if_(vec![l(A), d(whole(A))], vec![]), l(A), d(whole(A))],
+        vec![wh(vec![l(A), if_(vec![d(whole(A)), brk()], vec![]), d(whole(A))]), l(A)],
+        vec![ex(vec![vec![l(A), d(whole(A)), lv()]]), l(A)],
         // A move before a `break`; a `while true` leaves by its `break`s alone (decision 1, 8).
         vec![l(A), wh(vec![if_(vec![m(whole(A)), brk()], vec![])]), i(whole(A))],
         vec![l(A), m(whole(A)), wt(vec![s(whole(A)), brk()]), u(A)],
@@ -463,9 +475,16 @@ fn ty_e(l: u32) -> CTy {
 }
 
 /// The module with `ge` of the body `stmts` (W8-04 U6-1: the leaves and
-/// the facts of the tags).
+/// the facts of the tags) and, as the lowering ends a body (U6-2), a `drop
+/// if_live` of `e` and `p` where a `let` among them defines it.
 fn ge(stmts: Vec<Stmt>) -> Module {
     let mut m = module().clone();
+    let ends = [(E_, "__drop.t_E"), (P_, "__drop.T2_t_E_U32")].into_iter().filter_map(|(x, via)| {
+        let via = Some(fn_id(&m, via));
+        let top = stmts.iter().any(|s| matches!(s.kind, StmtKind::Let(l, _) if l.0 == x));
+        top.then(|| st(StmtKind::Drop { place: whole(x), when: DropWhen::IfLive, via }))
+    });
+    let stmts = [stmts.clone(), ends.collect()].concat();
     let locals = ["e", "p", "z", "k"].iter().zip(0..);
     let locals = locals.map(|(name, l)| Local { name: (*name).into(), ty: ty_e(l), kind: LocalKind::Value });
     m.fns.push(FnDef {
@@ -602,6 +621,179 @@ fn v11_leaves_the_root_of_an_overwrite_as_it_is() {
     let brk = st(StmtKind::Break(0));
     let looped = vec![l(A), d(part(A, 0)), wt([pair().split_off(1), vec![brk]].concat()), l(A)];
     assert_eq!(verify(&g(looped, &[])), Ok(()));
+}
+
+/// A `panic` (no path goes on past it).
+fn pn() -> Stmt {
+    st(StmtKind::Expr(Expr::new(
+        Types::UNIT,
+        sp(),
+        ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: Vec::new() },
+    )))
+}
+
+/// W8-04 U6-2, decision 2: where a scope closes, on a jump out of it and
+/// where the function returns, a local of a leaf to drop is not live (R9,
+/// R10, the exit; of a `return` in a loop, of the head), nor where a `let`
+/// defines it or an assignment of the whole writes it (R7, R8); none of it
+/// where no path reaches (past a `panic`, a `return`). A field of a local
+/// taken whole by a value leaves it opaque.
+#[test]
+fn v11_requires_no_local_live_where_it_leaks() {
+    let (a, ret_if) = (|| whole(A), || if_(vec![ret()], vec![]));
+    let live = |what: &str| format!("the local `a` {what} while it is live");
+    let may = |what: &str| format!("the local `a` {what} where a path may leave it live");
+    let (closed, jump, exit) = ("out of its scope", "left by a jump", "left where the function returns");
+    let cases: Vec<(Vec<Stmt>, String)> = vec![
+        (vec![if_(vec![l(A)], vec![])], live(closed)),
+        (vec![if_(vec![l(A), if_(vec![d(a())], vec![])], vec![])], may(closed)),
+        (vec![wh(vec![l(A), if_(vec![brk(0)], vec![]), d(a())])], live(jump)),
+        (vec![wh(vec![l(A), if_(vec![cont(0)], vec![]), d(a())])], live(jump)),
+        (vec![wh(vec![l(A), wh(vec![if_(vec![brk(1)], vec![])]), d(a())])], live(jump)),
+        (vec![ex(vec![vec![l(A), st(StmtKind::Leave)]])], live(jump)),
+        (vec![l(A), ret()], live(exit)),
+        (vec![l(A), wh(vec![ret_if()]), d(a())], live(exit)),
+        (vec![l(A), wh(vec![wh(vec![ret_if()]), if_(vec![i(a())], vec![])]), i(a())], may(exit)),
+        (vec![l(A)], live(exit)),
+        (vec![l(A), if_(vec![d(a())], vec![])], may(exit)),
+        (vec![l(A), s(a())], live("assigned whole")),
+        (vec![l(A), if_(vec![d(a())], vec![]), s(a())], may("assigned whole")),
+    ];
+    for (stmts, message) in cases {
+        rejected(&g_bare(stmts, &[]), &message);
+    }
+    let taken = |x: u32| {
+        let field = Expr::new(tys().buf, sp(), ExprKind::Field { base: Box::new(local(x)), index: 0 });
+        let ty = TypeId(module().types.iter().position(|d| d.name == "t.H").expect("H") as u32);
+        let h = ExprKind::Struct { ty, fields: vec![(0, field), (1, n(1))] };
+        st(StmtKind::Let(LocalId(Z), Expr::new(tys().h, sp(), h)))
+    };
+    let accepted: Vec<Vec<Stmt>> = vec![
+        vec![if_(vec![l(A), d(a())], vec![])],
+        vec![l(A), d(a()), wh(vec![ret_if()])],
+        vec![l(A), wh(vec![if_(vec![d(a()), ret()], vec![])]), d(a())],
+        vec![wh(vec![l(A), if_(vec![d(a()), brk(0)], vec![]), d(a())])],
+        // No path reaches past a `panic`; a `hoisted` local is left to its `drop if_live`.
+        vec![if_(vec![l(A), pn()], vec![])],
+        vec![l(A), pn()],
+        vec![wh(vec![l(A), if_(vec![pn()], vec![]), d(a())])],
+        // An `inout` parameter is live where it returns (R11); one of no leaf is not required.
+        vec![m(whole(X)), s(whole(X))],
+        vec![l(ST), s(whole(ST))],
+        // R7, R8 of one not live.
+        vec![l(A), d(a()), l(A), m(a()), s(a()), d(a())],
+        vec![l(A), taken(A), d(whole(Z))],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g_bare(stmts, &[])), Ok(()), "{text}");
+    }
+    let hoisted = vec![if_(vec![l(Z)], vec![]), i(whole(Z))];
+    assert_eq!(verify(&g_bare(hoisted, &[Z])), Ok(()));
+    let mut m = g_bare(vec![if_(vec![l(Z)], vec![]), ret()], &[Z]);
+    rejected(&m, "the local `z` left where the function returns where a path may leave it live");
+    m.fns.last_mut().expect("g").hoisted.clear();
+    rejected(&m, "the local `z` out of its scope while it is live");
+}
+
+/// The locals of `gx`, none a parameter: `xs` of `[Buf[F32]; 2]`, `i`, `j`
+/// and `k` of `U32` (`i` and `j` the variables of `for`s), `x` of `Buf[F32]`.
+const XS: u32 = 0;
+const I_: u32 = 1;
+const J_: u32 = 2;
+const KX: u32 = 3;
+const X_: u32 = 4;
+
+fn ty_x(l: u32) -> CTy {
+    match l {
+        XS => module().fn_(fn_id(module(), "t.kinds3")).params[0].ty,
+        X_ => tys().buf,
+        _ => Types::U32,
+    }
+}
+
+/// The module with `gx` of the body `stmts`.
+fn gx(stmts: Vec<Stmt>) -> Module {
+    let mut m = g_bare(vec![], &[]);
+    let f = m.fns.last_mut().expect("g");
+    let names = ["xs", "i", "j", "k", "x"].iter().zip(0..);
+    f.locals = names.map(|(name, l)| Local { name: (*name).into(), ty: ty_x(l), kind: LocalKind::Value }).collect();
+    (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
+    m
+}
+
+fn ex_(l: u32) -> Expr {
+    Expr::new(ty_x(l), sp(), ExprKind::Local(LocalId(l)))
+}
+
+/// `xs[v]`.
+fn xi(v: u32) -> Place {
+    Place::Index(Box::new(whole(XS)), Box::new(ex_(v)), sp(), Bounds::Checked)
+}
+
+/// `for v in 0..2 { body }`.
+fn fr(v: u32, body: Vec<Stmt>) -> Stmt {
+    st(StmtKind::for_excluded(LocalId(v), n(0), n(2), blk(body)))
+}
+
+fn lx(l: u32) -> Stmt {
+    st(StmtKind::Let(LocalId(l), Expr::new(ty_x(l), sp(), ExprKind::Zeroed)))
+}
+
+/// `let x = move xs[v]`, `drop x`, `drop xs[v]`, a read of `xs[v]`.
+fn mx(v: u32) -> Stmt {
+    st(StmtKind::Let(LocalId(X_), Expr::new(tys().buf, sp(), ExprKind::Move(xi(v)))))
+}
+
+fn dx(p: Place) -> Stmt {
+    let via = matches!(p, Place::Local(l) if l.0 == XS).then(|| fn_id(module(), "__drop.A2_Buf_F32"));
+    st(StmtKind::Drop { place: p, when: DropWhen::Sure, via })
+}
+
+fn rx(v: u32) -> Stmt {
+    let e = ExprKind::Index { base: Box::new(ex_(XS)), index: Box::new(ex_(v)), bounds: Bounds::Checked };
+    st(StmtKind::Expr(Expr::new(tys().buf, sp(), e)))
+}
+
+/// W8-04 U6-2, decision 1: an element of the variable of a `for` around
+/// moved or dropped (and the rest of a loop left by a `break`) leaves the
+/// root `EACH` on the paths that leave the loop by its condition (of no turn
+/// too), which a scope, an exit, a `let` and an assignment of the whole
+/// take as not live and a read of an element of it as live; another use of
+/// it (whole, of another index) is refused.
+#[test]
+fn v11_reads_the_elements_of_a_for() {
+    let x = || dx(whole(X_));
+    let accepted: Vec<Vec<Stmt>> = vec![
+        vec![lx(XS), fr(I_, vec![mx(I_), x()])],
+        vec![lx(XS), fr(I_, vec![dx(xi(I_))])],
+        vec![lx(XS), fr(I_, vec![mx(I_), if_(vec![x(), fr(J_, vec![dx(xi(J_))]), brk(0)], vec![]), x()])],
+        vec![lx(XS), fr(I_, vec![rx(I_), mx(I_), x()])],
+        vec![lx(XS), fr(I_, vec![fr(J_, vec![rx(J_)]), dx(xi(I_))])],
+        vec![lx(XS), fr(I_, vec![dx(xi(I_))]), lx(XS), dx(whole(XS))],
+        vec![
+            lx(XS),
+            fr(I_, vec![dx(xi(I_))]),
+            st(StmtKind::Assign(whole(XS), Expr::new(ty_x(XS), sp(), ExprKind::Zeroed))),
+            dx(whole(XS)),
+        ],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&gx(stmts)), Ok(()), "{text}");
+    }
+    let gone = |what: &str| format!("the local `xs` {what} after a move or a drop");
+    let cases: Vec<(Vec<Stmt>, String)> = vec![
+        (vec![lx(XS), fr(I_, vec![dx(xi(I_))]), dx(whole(XS))], gone("dropped")),
+        (vec![lx(XS), lx(KX), fr(I_, vec![dx(xi(I_))]), dx(xi(KX))], gone("dropped")),
+        (vec![lx(XS), lx(KX), fr(I_, vec![dx(xi(I_)), dx(xi(KX))])], gone("dropped")),
+        (vec![lx(XS), lx(KX), fr(I_, vec![dx(xi(I_))]), fr(J_, vec![rx(KX)])], gone("read")),
+        (vec![lx(XS), fr(I_, vec![mx(I_), x(), st(StmtKind::Expr(ex_(XS)))])], gone("read")),
+        (vec![lx(XS), fr(I_, vec![])], "the local `xs` left where the function returns while it is live".into()),
+    ];
+    for (stmts, message) in cases {
+        rejected(&gx(stmts), &message);
+    }
 }
 
 /// The Core lowered from sources of each kind of owned local (the probes
@@ -989,7 +1181,7 @@ fn v11_rejects_what_a_later_turn_of_a_loop_breaks() {
         // 15: moved in the body, read by the condition.
         (vec![l(A), wc(vec![u(A)], vec![i(a())])], may),
         // 16: read past a loop that may move it.
-        (vec![l(A), wh(vec![if_(vec![i(a())], vec![s(a())])]), u(A)], may),
+        (vec![l(A), wh(vec![if_(vec![i(a())], vec![i(a()), s(a())])]), u(A)], may),
         // 17: dropped before a `continue`, read at the top of the body.
         (vec![l(A), wh(vec![u(A), if_(vec![d(a()), cont(0)], vec![])])], may),
         // 18: moved before a `break 1` of an inner loop, read past the outer one.
@@ -1035,8 +1227,8 @@ fn v11_accepts_the_turns_of_a_loop_that_keep_a_local_live() {
         // No path goes on past a `return` in the loop.
         vec![l(A), wh(vec![u(A), if_(vec![m(a()), ret()], vec![])]), u(A)],
         // Defined in the body: each turn, a `continue` and a `break` leave it undefined (R9, R10).
-        vec![wh(vec![l(A), if_(vec![cont(0)], vec![]), m(a())])],
-        vec![wh(vec![l(A), wh(vec![if_(vec![cont(1)], vec![]), brk(0)]), d(a())])],
+        vec![wh(vec![l(A), if_(vec![d(a()), cont(0)], vec![]), m(a())])],
+        vec![wh(vec![l(A), wh(vec![if_(vec![d(a()), cont(1)], vec![]), brk(0)]), d(a())])],
         // A requirement of the head of an inner loop is of the head of the outer one.
         vec![l(A), wh(vec![wh(vec![wh(vec![u(A)])]), m(a()), s(a())]), d(a())],
     ];
@@ -1218,6 +1410,9 @@ impl Paths {
             (o.on, o.brk, o.cont, o.lv) = (r.on, ors(o.brk, r.brk), ors(o.cont, r.cont), or(o.lv, r.lv));
         }
         if defined && !seen {
+            // The local of the block is not live where its scope closes, nor on a jump out of it.
+            let outs = o.brk.iter().chain(&o.cont).chain([&o.on, &o.lv]);
+            self.bad |= outs.fold(0, |b, s| b | s[1]) & LIVE != 0;
             let undef = |s: S| if s == NONE { s } else { [s[0], UNDEF] };
             (o.on, o.lv) = (undef(o.on), undef(o.lv));
             for s in o.brk.iter_mut().chain(&mut o.cont) {
@@ -1244,7 +1439,7 @@ impl Paths {
                 let (need, next) = match op {
                     'm' | 'd' => (LIVE, GONE),
                     'i' => (!0, GONE),
-                    's' => (!0, LIVE),
+                    's' => (GONE | UNDEF, LIVE),
                     'l' => (GONE | UNDEF, LIVE),
                     _ => (LIVE, s[k]),
                 };
@@ -1259,7 +1454,12 @@ impl Paths {
             N::B1 => jump(true, 1),
             N::C1 => jump(false, 1),
             N::J(b, n) => jump(*b, usize::from(*n)),
-            N::R | N::P => on(NONE),
+            // Nor any where the function returns.
+            N::R => {
+                self.bad |= (s[0] | s[1]) & LIVE != 0;
+                on(NONE)
+            }
+            N::P => on(NONE),
             N::Lv => Out { lv: s, ..Out::default() },
             N::If(a, b) => {
                 let (a, b) = (self.run(a, s, seen), self.run(b, s, seen));
@@ -1321,8 +1521,62 @@ impl Paths {
 /// Whether a path of `ns` breaks a requirement, each loop run up to `turns` times.
 fn breaks(ns: &[N], turns: u32) -> bool {
     let mut p = Paths { bad: false, turns };
-    p.run(ns, [LIVE, UNDEF], false);
-    p.bad
+    let end = p.run(ns, [LIVE, UNDEF], false).on;
+    p.bad || (end[0] | end[1]) & LIVE != 0
+}
+
+/// Of `ns`, with the drops the lowering places (decision 2 of W8-04 U6),
+/// each where `keep()`: `i` of `b` before a `return` and at the end of the
+/// body, of `e` before a `return` and a jump out of the block of its `let`
+/// and at its end, and of each before an assignment of it.
+fn seal(ns: &[N], keep: &mut dyn FnMut() -> bool) -> Vec<N> {
+    let mut out = sealed(ns, None, keep);
+    out.extend(keep().then_some(N::O('i', 0)));
+    out
+}
+
+/// A block of `ns`, `e` defined around it when `e` is given: the loops and
+/// the `Exits` entered since the block of its `let`.
+fn sealed(ns: &[N], mut e: Option<(u8, u8)>, keep: &mut dyn FnMut() -> bool) -> Vec<N> {
+    let (mut out, mut own) = (Vec::new(), false);
+    for x in ns {
+        let inner = |k: &mut dyn FnMut() -> bool, ns: &[N], loops: u8, exits: u8| {
+            sealed(ns, e.map(|(l, x)| (l + loops, x + exits)), k)
+        };
+        let leaves = match *x {
+            N::R => [e.is_some(), true],
+            N::O('s', k) => [k == 1, k == 0],
+            N::B | N::C => [e.is_some_and(|(l, _)| l == 0), false],
+            N::B1 | N::C1 => [e.is_some_and(|(l, _)| l <= 1), false],
+            N::J(_, n) => [e.is_some_and(|(l, _)| l <= n), false],
+            N::Lv => [e.is_some_and(|(_, x)| x == 0), false],
+            _ => [false, false],
+        };
+        for (k, at) in [(1, leaves[0]), (0, leaves[1])] {
+            out.extend((at && keep()).then_some(N::O('i', k)));
+        }
+        out.push(match x {
+            N::If(a, b) => N::If(inner(keep, a, 0, 0), inner(keep, b, 0, 0)),
+            N::IfC(c, a, b) => N::IfC(inner(keep, c, 0, 0), inner(keep, a, 0, 0), inner(keep, b, 0, 0)),
+            N::Wh(b) => N::Wh(inner(keep, b, 1, 0)),
+            N::Wt(b) => N::Wt(inner(keep, b, 1, 0)),
+            N::Fo(b) => N::Fo(inner(keep, b, 1, 0)),
+            N::Wc(c, b) => N::Wc(inner(keep, c, 0, 0), inner(keep, b, 1, 0)),
+            N::Ex(arms) => N::Ex(arms.iter().map(|a| inner(keep, a, 0, 1)).collect()),
+            N::Lg(a) => N::Lg(inner(keep, a, 0, 0)),
+            N::O('l', 1) if e.is_none() => {
+                (e, own) = (Some((0, 0)), true);
+                N::O('l', 1)
+            }
+            _ => x.clone(),
+        });
+    }
+    // A `Leave` ends its arm: no path goes on past a jump.
+    let ends = matches!(ns.last(), Some(N::R | N::P | N::Lv | N::B | N::C | N::B1 | N::C1 | N::J(..)));
+    if own && !ends && keep() {
+        out.push(N::O('i', 1));
+    }
+    out
 }
 
 /// Bodies of `b` and `e` made from a fixed seed, `e` used where its `let`
@@ -1467,7 +1721,7 @@ fn v11_reads_the_turns_of_the_text() {
     let mut m = g(vec![], &[]);
     m.fns.pop();
     for &(text, want) in rows {
-        let ns = parse(text);
+        let ns = seal(&parse(text), &mut || true);
         assert_eq!((takes(&mut m, &ns, LAYOUTS[0]), !breaks(&ns, 2)), (want, want), "`{text}`");
     }
 }
@@ -1488,6 +1742,7 @@ fn v11_is_the_reference_of_the_paths() {
         for _ in 0..3000 {
             let mut seen = false;
             let ns: Vec<N> = (0..1 + g_.below(4)).map(|_| g_.stmt(4, 0, &mut seen)).collect();
+            let ns = seal(&ns, &mut || g_.below(8) != 0);
             let bad = breaks(&ns, 2);
             assert_eq!(takes(&mut m, &ns, layout), !bad, "{layout:?} {ns:?}");
             rejected += u32::from(bad);
@@ -1543,7 +1798,7 @@ fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
     assert_eq!(verify(&g(vec![l(Z), lt(arms)], &[])), Ok(()));
     // Where no path reaches; a read, a base.
     let take = Expr::new(tys().h, sp(), ExprKind::Move(whole(A)));
-    assert_eq!(verify(&g(vec![l(A), ret(), kinds(local(A))], &[])), Ok(()));
+    assert_eq!(verify(&g(vec![l(A), d(whole(A)), ret(), kinds(local(A))], &[])), Ok(()));
     assert_eq!(verify(&g(vec![l(A), u(A), s(part(A, 1)), kinds(take)], &[])), Ok(()));
 }
 

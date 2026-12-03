@@ -16,6 +16,7 @@ use onsa_diag::Span;
 use onsa_sema::DefId;
 pub use onsa_sema::ty::{FloatKind, IntKind};
 
+use crate::paths::Step;
 use crate::prim::Prim;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -661,6 +662,34 @@ impl<'m> Parts<'m> {
                 fields.get(i as usize).copied().ok_or(NoPart::Field)
             }
             _ => Err(NoPart::NoFields(base)),
+        }
+    }
+
+    /// The part of a value of `base` one step of a path down.
+    pub fn step(self, base: CTy, step: Step) -> Result<CTy, NoPart> {
+        match step {
+            Step::Field(i) => self.field(base, i),
+            Step::Index => self.elem(base),
+            Step::Payload(tag, i) => self.payload(base, tag, i),
+        }
+    }
+
+    /// Each part a value of `t` holds, with its step: the element of an
+    /// array of one or more, a field, a field of each variant (none of a
+    /// view, of a `Buf`, of an id out of the tables).
+    pub fn each(self, t: CTy, f: &mut dyn FnMut(Step, CTy)) {
+        let fields = |ts: &[CTy], f: &mut dyn FnMut(Step, CTy)| (0..).zip(ts).for_each(|(i, &p)| f(Step::Field(i), p));
+        match self.kind(t) {
+            Ok(TyKind::Array(e, n)) if *n > 0 => f(Step::Index, *e),
+            Ok(TyKind::Tuple(ts)) => fields(ts, f),
+            Ok(TyKind::Struct(id) | TyKind::Enum(id)) => match self.types.get(id.0 as usize).map(|d| &d.kind) {
+                Some(TypeDefKind::Struct { fields: fs }) => (0..).zip(fs).for_each(|(i, x)| f(Step::Field(i), x.1)),
+                Some(TypeDefKind::Enum { variants }) => (0..).zip(variants).for_each(|(v, (_, ts))| {
+                    (0..).zip(ts).for_each(|(i, &p)| f(Step::Payload(v, i), p));
+                }),
+                _ => {}
+            },
+            _ => {}
         }
     }
 }
