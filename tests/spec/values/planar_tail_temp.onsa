@@ -1,0 +1,182 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2"]
+
+// W8-04 U13-1, R-562's neighbour (§12.2: "一時の値（場所でない値。呼び出しの結果、所有の行のリテラルなど）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、
+// それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口（`?`、`return`、`break`、`continue`）で抜けるときは、抜けるときに破棄される"; §5.3: "ビューの位置（`Span` と `Span` の配列の引数、
+// 平面の配列リテラルの要素、…）に置いた `if`・`match`・ブロック式は、発散しない末尾ごとに、そこへ直に書いた値と同じに検査して変換する"): an argument of a function that takes an array of `Span` (the planes) is an `if`
+// or a block whose tail is a planar array literal, and an element of the literal is an element of an array made in place (`two(mk(1), mk(2))[0]`), a field of an element (`hs(1)[0].b`), or a view of one
+// (`.slice(0, 1)`). The element is borrowed (no consuming position), the array made is a temporary of the call, and it is dropped when `planes` returns, or when the `?` in an index leaves. The tail is written
+// where the literal is written directly (values/planar_tail_temp_contrast.onsa), so the value is the same as the direct form, and the interpreter leaves no `Buf` behind (§12.2). Both arms of each `if`
+// are run (`c` true and false), the tail with the made element is also the second arm, and the literal is in a nested block, an `if` in a block, a block in an `if`, a loop and a generic function. The values are worked out by hand
+// (`Buf.zeroed(n)` has `n` elements, `xb` has 5).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+pub fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [H { b: mk(n), n: n }, H { b: mk(n + 1), n: n + 1 }]
+}
+
+pub fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+pub fn planes_g[T: Copy](xs: [Span[T]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+pub fn opt(n: U32) -> Option[U32] {
+  Some(n)
+}
+
+pub fn none() -> Option[U32] {
+  None
+}
+
+// ------------------------------------------------------------------ an `if` whose tail is the planar literal
+
+pub fn if_first(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, xb] })
+}
+
+pub fn if_second(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [xb, xb] } else { [xb, two(mk(3), mk(4))[1]] })
+}
+
+pub fn if_both(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, two(mk(3), mk(4))[1]] })
+}
+
+test "the made element in the first arm" {
+  assert if_first(true, mk(5)) == 6
+  assert if_first(false, mk(5)) == 10
+}
+
+test "the made element in the second arm" {
+  assert if_second(true, mk(5)) == 10
+  assert if_second(false, mk(5)) == 9
+}
+
+test "a made element in both arms" {
+  assert if_both(true, mk(5)) == 6
+  assert if_both(false, mk(5)) == 9
+}
+
+// ------------------------------------------------------------------ a block whose tail is the planar literal
+
+pub fn block_tail(xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes({ [two(mk(1), mk(2))[1], xb] })
+}
+
+pub fn block_stmt(xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes({
+    let k = 3
+    [two(mk(k), mk(k + 1))[1], xb]
+  })
+}
+
+test "a block" {
+  assert block_tail(mk(5)) == 7
+  assert block_stmt(mk(5)) == 9
+}
+
+// ------------------------------------------------------------------ the element is a field of an element, or a view
+
+pub fn field_elem(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [hs(1)[0].b, xb] } else { [hs(2)[1].b, xb] })
+}
+
+pub fn view_elem(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [two(mk(1), mk(2))[1].slice(0, 1), xb] } else { [two(mk(1), mk(2))[1].slice(0, 2), xb] })
+}
+
+pub fn block_view(xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes({ [two(mk(1), mk(2))[1].slice(0, 1), xb] })
+}
+
+test "a field of an element" {
+  assert field_elem(true, mk(5)) == 6
+  assert field_elem(false, mk(5)) == 8
+}
+
+test "a view of an element" {
+  assert view_elem(true, mk(5)) == 6
+  assert view_elem(false, mk(5)) == 7
+  assert block_view(mk(5)) == 6
+}
+
+// ------------------------------------------------------------------ a `?` in the index: the temporary is dropped where the `?` leaves
+
+pub fn try_index(c: Bool, xb: Buf[F32]) -> Option[U32] uses {Alloc} {
+  Some(planes(if c { [two(mk(1), mk(2))[opt(1)?], xb] } else { [xb, xb] }))
+}
+
+pub fn try_leave(c: Bool, xb: Buf[F32]) -> Option[U32] uses {Alloc} {
+  Some(planes(if c { [two(mk(1), mk(2))[none()?], xb] } else { [xb, xb] }))
+}
+
+pub fn try_leave_block(xb: Buf[F32]) -> Option[U32] uses {Alloc} {
+  Some(planes({ [two(mk(1), mk(2))[none()?], xb] }))
+}
+
+test "a `?` in an index that goes on" {
+  assert try_index(true, mk(5)) == Some(7)
+  assert try_index(false, mk(5)) == Some(10)
+}
+
+test "a `?` in an index that leaves" {
+  assert try_leave(true, mk(5)) == None
+  assert try_leave(false, mk(5)) == Some(10)
+  assert try_leave_block(mk(5)) == None
+}
+
+// ------------------------------------------------------------------ nested tails, a loop, a generic function
+
+pub fn nested(c: Bool, d: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes({
+    if c {
+      if d { [two(mk(1), mk(2))[0], xb] } else { [xb, two(mk(3), mk(4))[0]] }
+    } else {
+      [xb, xb]
+    }
+  })
+}
+
+pub fn in_a_loop(xb: Buf[F32]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + planes(if i == 1 { [two(mk(i + 1), mk(i + 2))[1], xb] } else { [xb, xb] })
+  }
+  s
+}
+
+pub fn generic_planes(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes_g(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, xb] })
+}
+
+test "nested tails" {
+  assert nested(true, true, mk(5)) == 6
+  assert nested(true, false, mk(5)) == 8
+  assert nested(false, true, mk(5)) == 10
+}
+
+test "in a loop" {
+  assert in_a_loop(mk(5)) == 28
+}
+
+test "a generic function" {
+  assert generic_planes(true, mk(5)) == 6
+  assert generic_planes(false, mk(5)) == 10
+}

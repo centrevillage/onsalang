@@ -40,9 +40,10 @@ impl Walker<'_> {
     /// The call `e` of `callee` with `args`, of the form `kind`, at `pos`. Of
     /// a callee the walk does not know (§18.1: a value of the error type),
     /// the marks and the moves are not checked. A partial view where a
-    /// consumer waits (`pos`) leaves the values made in its base to wait for
-    /// that consumer, which reads the view (R-483), and drops them, an exit
-    /// in the arguments too (R-557: `Walker::temps`).
+    /// consumer waits (`pos`) keeps the values made in its base waiting over
+    /// its arguments (an exit in them drops them, R-557), then leaves them
+    /// with no point: that consumer, which reads the view, makes them wait
+    /// again (R-483: `Walker::temps`).
     pub(super) fn call(&mut self, r: &mut Run, e: ExprId, (callee, args, kind): (ExprId, &[Arg], CallKind), pos: Pos) {
         let Some((recv, takes)) = self.takes(e, callee, args.len()) else {
             self.expr(r, callee, Pos::Read);
@@ -63,7 +64,8 @@ impl Walker<'_> {
         if receiver.is_none() {
             self.expr(r, callee, Pos::Read);
         }
-        let (start, mut values) = (self.inside.changes.len(), r.items());
+        let (start, first) = (self.inside.changes.len(), r.items());
+        let (view, mut values) = (pos.row().waits && self.cx().view_base(e).is_some(), first);
         self.inside.calls += 1;
         match receiver {
             Some((base, Mode::Move)) => {
@@ -75,7 +77,7 @@ impl Walker<'_> {
             Some((base, m)) => {
                 self.expr(r, base, Pos::Arg(m));
                 self.waits(r, base, Pos::Arg(m));
-                if pos.row().waits && self.cx().view_base(e).is_some() {
+                if view {
                     values = r.items();
                 }
             }
@@ -96,6 +98,9 @@ impl Walker<'_> {
         match self.info.diverging.expr(e) {
             false => self.ran(r, values, span),
             true => r.forget(values),
+        }
+        if view {
+            r.forget(first);
         }
         self.inside.calls -= 1;
         self.changed_in_args(r, start, (&passed, &index), Window::Call);

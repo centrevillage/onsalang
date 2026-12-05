@@ -167,10 +167,11 @@ impl<'a> Walker<'a> {
                 self.repeated(r, e, *elem, element);
             }
             // The base waits for the index (§3.5), then is read; for the
-            // consumer that waits for the element, if any (R-483), which
-            // drops it, an exit in the index too (R-557: `Walker::temps`).
+            // consumer that waits for the element, if any (R-483), only over
+            // the index (an exit in it drops it, R-557), then left with no
+            // point: the consumer's `Walker::temps` makes it wait again.
             ExprKind::Index { base, index } => {
-                let mut values = r.items();
+                let (start, mut values) = (r.items(), r.items());
                 self.scoped(*base, Reader::INDEX);
                 self.expr(r, *base, Pos::Arg(Mode::Borrow));
                 self.waits(r, *base, Pos::Arg(Mode::Borrow));
@@ -179,6 +180,7 @@ impl<'a> Walker<'a> {
                 }
                 self.indexed(r, *base, *index);
                 self.ran(r, values, ast.expr(e).span);
+                r.forget(start);
             }
             // A path of a value made here (D2): consumed, the rest of it is dropped there; else the whole, after.
             // S-1281, S-1282: a path of a Copy value reads a block, an `if` or a `match` at its root, wherever it stands.
@@ -270,7 +272,7 @@ impl<'a> Walker<'a> {
 
     /// Whether the path `e` is of a Copy value and its root a block, an `if`
     /// or a `match` (S-1282 (F3')), which it reads where it is consumed.
-    fn reads_root(&mut self, e: ExprId) -> bool {
+    pub(super) fn reads_root(&mut self, e: ExprId) -> bool {
         let root = self.root_of_path(e, None);
         let copy = self.info.expr_types.get(&e).is_some_and(|&t| self.kind_of(t) == Some(Kind::Copy));
         copy && matches!(self.ast.expr(root).kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. })

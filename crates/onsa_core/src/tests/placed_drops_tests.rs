@@ -72,8 +72,13 @@ fn module() -> &'static crate::ir::Module {
 
 /// The Core of the function `name`, its lines trimmed and joined by `; `.
 fn body(name: &str) -> String {
-    let d = crate::dump::dump_item(module(), name);
-    assert!(!d.is_empty(), "no function {name}:\n{}", crate::dump::dump(module()));
+    body_of(module(), name)
+}
+
+/// [`body`] of the module `m`.
+fn body_of(m: &crate::ir::Module, name: &str) -> String {
+    let d = crate::dump::dump_item(m, name);
+    assert!(!d.is_empty(), "no function {name}:\n{}", crate::dump::dump(m));
     d.lines().skip(1).map(str::trim).filter(|l| !l.is_empty() && *l != "}").collect::<Vec<_>>().join("; ")
 }
 
@@ -314,4 +319,49 @@ fn the_normalization_keeps_the_pairs_of_the_overwrites() {
     for (name, n) in [("t.ow_elem", 1), ("t.ow_two", 1), ("t.ow_three", 1), ("t.ow_exit", 1), ("t.ow_inout", 2)] {
         assert_eq!((of(&lowered, name), of(module(), name)), (n, n), "{name}");
     }
+}
+
+/// W8-04 U13-1 (§12.2, D3, R-483): a value made at the base of an index or
+/// of a partial view (a tail of a block or an `if`, an element of a planar
+/// literal too) is dropped at the end of the consumer that borrows it, not
+/// after the operands after that consumer (`side(7)`), nor after a drop of
+/// the scope (`drop xb`): sema's `Temp` point is at the consumer.
+#[test]
+fn a_value_made_under_an_index_is_dropped_at_the_end_of_its_consumer() {
+    let src = "pub struct H {\n  b: Buf[F32],\n  n: U32,\n}\n\
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {\n  Buf.zeroed(n)\n}\n\
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {\n  [move a, move b]\n}\n\
+fn hs(n: U32) -> [H; 2] uses {Alloc} {\n  [H { b: mk(n), n: n }, H { b: mk(n + 1), n: n + 1 }]\n}\n\
+fn side(n: U32) -> U32 uses {Alloc} {\n  mk(n).len()\n}\n\
+fn g(a: U32, b: U32) -> U32 {\n  a + b\n}\n\
+fn planes(xs: [Span[F32]; 2]) -> U32 {\n  xs[0].len() + xs[1].len()\n}\n\
+fn if_tails(c: Bool) -> U32 uses {Alloc} {\n  \
+let a = (if c { two(mk(1), mk(2))[1] } else { hs(1)[0].b }).len() + side(7)\n  a\n}\n\
+fn before_scope(c: Bool, move xb: Buf[F32]) -> U32 uses {Alloc} {\n  \
+(if c { two(mk(1), mk(2))[1] } else { hs(1)[0].b }).len()\n}\n\
+fn receiver() -> U32 uses {Alloc} {\n  g(two(mk(1), mk(2))[0].len(), side(7))\n}\n\
+fn block_tail() -> U32 uses {Alloc} {\n  ({ two(mk(1), mk(2))[1] }).len() + side(7)\n}\n\
+fn if_tail(c: Bool, xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  \
+(if c { two(mk(1), mk(2))[1] } else { xb[0] }).len() + side(7)\n}\n\
+fn view_tail() -> U32 uses {Alloc} {\n  ({ two(mk(1), mk(2))[1].slice(0, 1) }).len() + side(7)\n}\n\
+fn planar_tail(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {\n  \
+planes(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, xb] }) + side(7)\n}\n";
+    let m = super::core(src);
+    // Each part is found after the one before it.
+    let in_order = |name: &str, parts: &[&str]| {
+        let b = body_of(&m, name);
+        parts.iter().fold(0, |at, p| match b[at..].find(p) {
+            Some(k) => at + k + p.len(),
+            None => panic!("{name}: no `{p}` after {at}:\n{b}"),
+        });
+    };
+    let (tmp2, tmp3) = ("drop if_live __tmp@2 via __drop.A2_Buf_F32", "drop if_live __tmp@3 via __drop.A2_t_H");
+    in_order("t.if_tails", &["= len(span(", tmp2, tmp3, "t.side(7:U32)"]);
+    in_order("t.before_scope", &["= len(span(", tmp2, tmp3, "drop xb"]);
+    let tmp = "drop __tmp via __drop.A2_Buf_F32";
+    in_order("t.receiver", &["= len(span(__tmp[known 0:U32]))", tmp, "t.side(7:U32)", "t.g("]);
+    in_order("t.block_tail", &["= len(span(", tmp, "t.side(7:U32)"]);
+    in_order("t.if_tail", &["= len(span(", "drop if_live __tmp via __drop.A2_Buf_F32", "t.side(7:U32)"]);
+    in_order("t.view_tail", &["= len(slice(span(__tmp[known 1:U32])", tmp, "t.side(7:U32)"]);
+    in_order("t.planar_tail", &["= t.planes(", "drop if_live __tmp via __drop.A2_Buf_F32", "t.side(7:U32)"]);
 }

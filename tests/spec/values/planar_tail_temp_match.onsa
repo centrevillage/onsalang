@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2"]
+
+// W8-04 U13-1, the `match` of values/planar_tail_temp.onsa (§5.3: "ビューの位置（… 平面の配列リテラルの要素 …）に置いた `if`・`match`・ブロック式は、発散しない末尾ごとに、そこへ直に書いた値と同じに検査して変換する"; §12.2): the argument of a function
+// that takes the planes is a `match` whose arm is the planar literal with an element of an array made in place, a field of an element, or a view of one. The made array is dropped when `planes` returns, and the value is the one of the
+// direct form. Every arm is run. The values are worked out by hand (`Buf.zeroed(n)` has `n` elements, `xb` has 5).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+pub fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [H { b: mk(n), n: n }, H { b: mk(n + 1), n: n + 1 }]
+}
+
+pub fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+pub enum Pick {
+  First,
+  Second,
+}
+
+pub fn match_enum(p: Pick, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(match p {
+    Pick.First => [two(mk(1), mk(2))[1], xb],
+    Pick.Second => [xb, xb],
+  })
+}
+
+pub fn match_option(o: Option[U32], xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(match o {
+    Some(n) => [hs(n)[1].b, xb],
+    None => [xb, two(mk(3), mk(4))[0].slice(0, 2)],
+  })
+}
+
+test "a match on an enum" {
+  assert match_enum(Pick.First, mk(5)) == 7
+  assert match_enum(Pick.Second, mk(5)) == 10
+}
+
+test "a match on an Option" {
+  assert match_option(Some(2), mk(5)) == 8
+  assert match_option(None, mk(5)) == 7
+}

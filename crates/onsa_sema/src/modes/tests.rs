@@ -861,6 +861,39 @@ pub fn commented(c: Bool, move x: Buf[F32]) uses {Alloc} {
     each_fix_clears(src);
 }
 
+/// R-563 (§18.1): a `move` on a path of fields of a block or an `if` takes
+/// the candidate of the tails of that root: none where a tail is a borrowed
+/// or `inout` Affine place, `move` on owned Affine tails at a consuming
+/// position; of a Copy field, whose root is read (S-1282), the `move` goes
+/// only. Each, applied, leaves no diagnostic of the stage, so it stops.
+#[test]
+fn the_candidates_of_a_move_on_a_path_of_a_branch() {
+    let src = "pub fn carr(move a: [Buf[F32]; 2]) -> U32 uses {Alloc} { a[0].len() }
+pub fn inout_tail(inout ia: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move ({ ia }).0)
+}
+pub fn borrowed_tail(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { ba } else { xb }).0)
+}
+pub fn owned_tails(c: Bool, move a: ([Buf[F32]; 2], U32), move b: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { a } else { b }).0)
+}
+pub fn copy_field(c: Bool, move a: ([Buf[F32]; 2], U32), move b: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  tk(move (if c { a } else { b }).1)
+  0
+}
+";
+    let fix = |l: usize, title: &str, line: &str| (Code::E0711, l, vec![(title.to_string(), line.to_string())]);
+    let expected = [
+        (Code::E0711, 3, Vec::new()),
+        (Code::E0711, 6, Vec::new()),
+        fix(9, "write `move` on the tails", "carr((if c { move a } else { move b }).0)"),
+        fix(12, "remove `move`", "tk((if c { a } else { b }).1)"),
+    ];
+    assert_eq!(call_fixes(src), expected);
+    each_fix_clears(src);
+}
+
 /// S-605, S-343: a `move` on a tail where no value is consumed is E0703, with
 /// the candidate that removes it: an operand, a borrowed argument.
 #[test]
@@ -3741,18 +3774,7 @@ pub fn cont(move xs: [Buf[F32]; 2], c: Bool) -> U32 uses {Alloc} { var s: U32 = 
   s }
 ",
     );
-    let ast = onsa_syntax::parse(FileId(0), &src).ast;
-    let at_of = |n: &str| {
-        let info = &a.bodies[&def(&a, n)];
-        let text = |s: onsa_diag::Span| &src[s.start as usize..s.end as usize];
-        (info.drops.iter())
-            .filter_map(|d| match d.what {
-                crate::body::Dropped::Temp(e) => Some(("end", text(ast.expr(e).span), text(d.at))),
-                crate::body::Dropped::Value(e) => Some(("exit", text(ast.expr(e).span), text(d.at))),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
+    let at_of = |n: &str| temp_points(&src, &a, def(&a, n));
     let (ida, two) = ("idb(move a)", "make_array()");
     assert_eq!(at_of("recv"), [("exit", ida, "o?"), ("end", ida, "idb(move a).slice(0, o?).len()")]);
     assert_eq!(at_of("arg"), [("exit", ida, "o?"), ("end", ida, "rd(idb(move a).slice(0, o?))")]);
@@ -3762,6 +3784,46 @@ pub fn cont(move xs: [Buf[F32]; 2], c: Bool) -> U32 uses {Alloc} { var s: U32 = 
     assert_eq!(at_of("idx2"), [("exit", "grid()", "o?"), ("end", "grid()", "len_of(grid()[o?][1])")]);
     let cont = "idb(move x).slice(0, if c { continue } else { 1 }).len()";
     assert_eq!(at_of("cont"), [("exit", "idb(move x)", "continue"), ("end", "idb(move x)", cont)]);
+}
+
+/// The points of the values made that wait of the function `d` of `src`:
+/// at the end of their consumer, at an exit; each with the text of the
+/// value and of the point's span.
+fn temp_points<'s>(src: &'s str, a: &crate::Analysis, d: crate::DefId) -> Vec<(&'static str, &'s str, &'s str)> {
+    let ast = onsa_syntax::parse(FileId(0), src).ast;
+    let text = |s: onsa_diag::Span| &src[s.start as usize..s.end as usize];
+    (a.bodies[&d].drops.iter())
+        .filter_map(|p| match p.what {
+            crate::body::Dropped::Temp(e) => Some(("end", text(ast.expr(e).span), text(p.at))),
+            crate::body::Dropped::Value(e) => Some(("exit", text(ast.expr(e).span), text(p.at))),
+            _ => None,
+        })
+        .collect()
+}
+
+/// W8-04 U13-1 (§12.2, D3, R-483): a value made at the base of an index or
+/// a partial view that is a tail of a block or an `if`, the receiver of a
+/// call that is no view, or an element of a planar literal, has one point,
+/// at the span of the consumer that borrows it (not at the end of the block).
+#[test]
+fn the_point_of_a_temp_that_waits_is_at_its_consumer() {
+    let (src, a, def) = clean(
+        "pub fn add2(a: U32, b: U32) -> U32 { a + b }
+pub fn blk() -> U32 uses {Alloc} { ({ make_array()[1] }).len() + K }
+pub fn iff(c: Bool, xb: [Buf[F32]; 2]) -> U32 uses {Alloc} { (if c { make_array()[1] } else { xb[0] }).len() + K }
+pub fn view() -> U32 uses {Alloc} { ({ make_array()[1].slice(0, 1) }).len() + K }
+pub fn recv() -> U32 uses {Alloc} { add2(make_array()[0].len(), K) }
+pub fn planar(c: Bool, xb: Buf[F32]) uses {Alloc} { planes(if c { [make_array()[0], xb] } else { [xb, xb] }) }
+",
+    );
+    let at_of = |n: &str| temp_points(&src, &a, def(&a, n));
+    let two = "make_array()";
+    assert_eq!(at_of("blk"), [("end", two, "({ make_array()[1] }).len()")]);
+    assert_eq!(at_of("iff"), [("end", two, "(if c { make_array()[1] } else { xb[0] }).len()")]);
+    assert_eq!(at_of("view"), [("end", two, "({ make_array()[1].slice(0, 1) }).len()")]);
+    assert_eq!(at_of("recv"), [("end", two, "make_array()[0].len()")]);
+    let planar = "planes(if c { [make_array()[0], xb] } else { [xb, xb] })";
+    assert_eq!(at_of("planar"), [("end", two, planar)]);
 }
 
 /// S-85 (§5.2): a field taken out is kept once (a loop's summary walks it

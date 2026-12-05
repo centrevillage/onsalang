@@ -1,0 +1,27 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.3", "§12.2", "§15.1"]
+
+// W8-04 U13-1 (§12.2, §5.3: the planar literal in the tail of an `if` or a block that is the argument of a function that takes the planes, with an element of an array made in place; values/planar_tail_temp.onsa): the
+// functions that make the array and that take the planes are in another module (`lib.onsa`), so the drop of the temporary is the same whatever module declares the function (§15.1). The values are worked out by hand
+// (`Buf.zeroed(n)` has `n` elements, `xb` has 5).
+
+use lib.{mk, two, hs, planes}
+
+pub fn mod_if(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, xb] })
+}
+
+pub fn mod_block(xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes({ [hs(1)[1].b, xb] })
+}
+
+test "an if in a module" {
+  assert mod_if(true, mk(5)) == 6
+  assert mod_if(false, mk(5)) == 10
+}
+
+test "a block in a module" {
+  assert mod_block(mk(5)) == 7
+}

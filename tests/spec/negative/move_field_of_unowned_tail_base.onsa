@@ -1,0 +1,115 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§18.1"]
+// fixes = 0
+
+// W8-04 U13-1, R-563 (§5.2: "`move` の被演算子は場所（局所の変数と、そのフィールド・添字の経路 …）で、場所でない値（… ブロック、`if`・`match`）に付けると、位置によらず E0711 である。修正候補は、ブロックと `if`・`match` なら
+// 外の `move` を消して各末尾の Affine の変数に `move` を置く形、それ以外は `move` を消す形である。… 末尾に借用か `inout` の Affine の場所があれば候補は無い"; "Affine 値は所有していなければ `move` で渡せない。借用引数、
+// 借用束縛、`inout` 引数は所有していない。その場所を `move` 引数に置くと、印の有無によらず修正候補の無い E0711 である"; "フィールドとタプルの要素の経路の基に置いたブロックは … Copy でなければ経路の位置を継ぐ"; §18.1: the
+// candidate is made only when the applied form has no error of the same stage left): the operand of a `move` is a field path whose base is a block, an `if` or a `match`, one of whose ends is a place that the function does not
+// own (an `inout` parameter, a borrowed parameter, a borrowed binding of a `match`). It is an E0711, and neither moving the mark to the ends nor removing it makes the call right (each end is consumed where the path is, and the end
+// that is not owned is an E0711 whatever the mark), so there is no candidate (`fixes = 0`), as there is none when the operand is the block or the `if` itself (negative/move_not_a_place_no_candidate.onsa). The ends that are owned or made
+// do not matter: one end that is not owned is enough. The positions are the argument of a `move` parameter, the head of a `let` and a return, and the base is a block, an `if`, a `match`, a nested block and a block in an `if`, with the
+// field of a tuple and of a struct. The form that has a candidate (the ends are owned locals only) is in negative/move_field_of_owned_tail_base.onsa. One error per function (P-01), a `fn` and an `rt fn` of the forms that can be one (S-783).
+
+pub struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+pub fn carr(move a: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  a[0].len()
+}
+
+pub rt fn pass(move a: [Buf[F32]; 2]) -> [Buf[F32]; 2] {
+  a
+}
+
+pub fn mkp() -> ([Buf[F32]; 2], U32) uses {Alloc} {
+  ([Buf.zeroed(1), Buf.zeroed(2)], 0)
+}
+
+// ------------------------------------------------------------------ the base is a block whose end is an `inout` or a borrowed parameter
+
+pub fn block_inout(inout ia: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move ({ ia }).0)   //~ E0711
+}
+
+pub rt fn rt_block_inout(inout ia: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  pass(move ({ ia }).0)   //~ E0711
+}
+
+pub fn block_borrowed(ba: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move ({ ba }).0)   //~ E0711
+}
+
+pub rt fn rt_block_borrowed(ba: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  pass(move ({ ba }).0)   //~ E0711
+}
+
+pub fn block_struct_field(inout ih: HH) -> U32 uses {Alloc} {
+  carr(move ({ ih }).bs)   //~ E0711
+}
+
+// ------------------------------------------------------------------ the base is an `if`
+
+pub fn if_borrowed(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { ba } else { xb }).0)   //~ E0711
+}
+
+pub rt fn rt_if_borrowed(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  pass(move (if c { ba } else { xb }).0)   //~ E0711
+}
+
+pub fn if_one_borrowed_one_owned(c: Bool, ba: ([Buf[F32]; 2], U32), move xo: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { ba } else { xo }).0)   //~ E0711
+}
+
+pub fn if_one_inout_one_made(c: Bool, inout ia: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { mkp() } else { ia }).0)   //~ E0711
+}
+
+pub fn if_struct_field(c: Bool, ha: HH, hb: HH) -> U32 uses {Alloc} {
+  carr(move (if c { ha } else { hb }).bs)   //~ E0711
+}
+
+pub fn if_in_a_block(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move ({ if c { ba } else { xb } }).0)   //~ E0711
+}
+
+pub fn block_in_an_if(c: Bool, ba: ([Buf[F32]; 2], U32), move xo: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { { ba } } else { { xo } }).0)   //~ E0711
+}
+
+// ------------------------------------------------------------------ the base is a `match`
+
+pub fn match_borrowed(o: Option[U32], ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (match o { Some(_) => ba, None => xb }).0)   //~ E0711
+}
+
+pub fn match_borrowed_binding(o: Option[([Buf[F32]; 2], U32)]) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => carr(move ({ b }).0),   //~ E0711
+    None => 0,
+  }
+}
+
+// ------------------------------------------------------------------ the heading of a `let`, and a return
+
+pub fn let_block_inout(inout ia: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  let y = move ({ ia }).0   //~ E0711
+  carr(move y)
+}
+
+pub fn let_if_borrowed(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  let y = move (if c { ba } else { xb }).0   //~ E0711
+  carr(move y)
+}
+
+pub fn return_block_borrowed(ba: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  move ({ ba }).0   //~ E0711
+}
+
+pub rt fn rt_return_if_borrowed(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  move (if c { ba } else { xb }).0   //~ E0711
+}

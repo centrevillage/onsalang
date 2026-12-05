@@ -1,0 +1,20 @@
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+pub fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [H { b: mk(n), n: n }, H { b: mk(n + 1), n: n + 1 }]
+}
+
+pub fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}

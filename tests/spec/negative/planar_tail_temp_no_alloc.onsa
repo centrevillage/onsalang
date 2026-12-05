@@ -1,0 +1,75 @@
+// onsa.toml
+// [test]
+// spec = ["§5.3", "§8.1", "§12.2"]
+
+// W8-04 U13-1 (§12.2: "一時の値 … を消費しない位置 … に置くと、それを使う呼び出しか演算が終わったときに破棄される。その破棄が `Alloc` を要るかは上の表で決まる"; the drop of an array that holds a `Buf` needs `Alloc`; §8.1:
+// "使用には、… 暗黙の `Alloc`（… それらを所有する値の破棄、§12.2）を含む。… 破棄の使用の位置は、破棄される値を書いた所である … 束縛の無い値（一時の値 …）はその式"; §5.3: "ビューの位置 … に置いた `if`・`match`・ブロック式は、
+// 発散しない末尾ごとに、そこへ直に書いた値と同じに検査して変換する"): the tail of an `if`, a block or a `match` that is the argument of a function that takes the planes is the planar literal with an element
+// of an array made in place (an element, a field of an element, a view of one). The made array is a temporary that is dropped when `planes` returns, or when the `?` in an index leaves, and its drop needs `Alloc`, so a
+// function whose effect row has no `Alloc` has an E0601 for it, as it has for the same literal written directly (negative/planar_tail_temp_no_alloc_direct.onsa). The forms with no error, which are the same
+// functions with `uses {Alloc}` and the tails that drop nothing, are in negative/planar_tail_temp_no_alloc_contrast.onsa. One error per function (P-01), a `fn` and an `rt fn` of each form (S-783), as one-liners so
+// that the line of the drop is the line of the function. The helpers are `rt fn` so that the `rt fn` of the forms calls only `rt fn` (§10 rule 4). This file does not count the candidates (adding `Alloc` to a `fn`, none to an `rt fn`).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub enum Pick {
+  First,
+  Second,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn planes(xs: [Span[F32]; 2]) -> U32 { xs[0].len() + xs[1].len() }
+
+pub rt fn opt(n: U32) -> Option[U32] { Some(n) }
+
+// ------------------------------------------------------------------ an `if` whose tail is the planar literal
+
+pub fn if_first(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [two(move a, move b)[0], xb] } else { [xb, xb] }) }   //~ E0601
+
+pub rt fn rt_if_first(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [two(move a, move b)[0], xb] } else { [xb, xb] }) }   //~ E0601
+
+pub fn if_second(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [xb, xb] } else { [xb, two(move a, move b)[1]] }) }   //~ E0601
+
+pub rt fn rt_if_second(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [xb, xb] } else { [xb, two(move a, move b)[1]] }) }   //~ E0601
+
+// ------------------------------------------------------------------ a block whose tail is the planar literal
+
+pub fn block_tail(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes({ [two(move a, move b)[1], xb] }) }   //~ E0601
+
+pub rt fn rt_block_tail(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes({ [two(move a, move b)[1], xb] }) }   //~ E0601
+
+pub fn block_nested(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes({ if c { [two(move a, move b)[0], xb] } else { [xb, xb] } }) }   //~ E0601
+
+pub rt fn rt_block_nested(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes({ if c { [two(move a, move b)[0], xb] } else { [xb, xb] } }) }   //~ E0601
+
+// ------------------------------------------------------------------ a `match` whose arm is the planar literal
+
+pub fn match_arm(p: Pick, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(match p { Pick.First => [two(move a, move b)[0], xb], Pick.Second => [xb, xb] }) }   //~ E0601
+
+pub rt fn rt_match_arm(p: Pick, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(match p { Pick.First => [two(move a, move b)[0], xb], Pick.Second => [xb, xb] }) }   //~ E0601
+
+// ------------------------------------------------------------------ the element is a field of an element, or a view of one
+
+pub fn field_elem(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [hs(move a, move b)[1].b, xb] } else { [xb, xb] }) }   //~ E0601
+
+pub rt fn rt_field_elem(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [hs(move a, move b)[1].b, xb] } else { [xb, xb] }) }   //~ E0601
+
+pub fn view_elem(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [two(move a, move b)[1].slice(0, 1), xb] } else { [xb, xb] }) }   //~ E0601
+
+pub rt fn rt_view_elem(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes(if c { [two(move a, move b)[1].slice(0, 1), xb] } else { [xb, xb] }) }   //~ E0601
+
+// ------------------------------------------------------------------ a `?` in the index
+
+pub fn try_index(c: Bool, o: Option[U32], move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> Option[U32] { Some(planes(if c { [two(move a, move b)[o?], xb] } else { [xb, xb] })) }   //~ E0601
+
+pub rt fn rt_try_index(c: Bool, o: Option[U32], move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> Option[U32] { Some(planes(if c { [two(move a, move b)[o?], xb] } else { [xb, xb] })) }   //~ E0601
+
+pub fn try_index_block(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> Option[U32] { Some(planes({ [two(move a, move b)[opt(1)?], xb] })) }   //~ E0601
+
+pub rt fn rt_try_index_block(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> Option[U32] { Some(planes({ [two(move a, move b)[opt(1)?], xb] })) }   //~ E0601

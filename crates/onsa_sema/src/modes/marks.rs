@@ -1,7 +1,8 @@
 //! The candidate of R-198's E0711 (§5.2, S-605, S-807; §18.1, 27): a `move`
-//! on a value that is no place. Of a block, an `if` or a `match`, the outer
-//! `move` goes and, at a consuming position, each tail that is an owned
-//! Affine place gets one; of any other value, the `move` goes.
+//! on a value that is no place. Of a block, an `if` or a `match`, or a path
+//! of fields on one (R-563), the outer `move` goes and, at a consuming
+//! position, each tail that is an owned Affine place gets one; of any other
+//! value, the `move` goes.
 //!
 //! Applied, it leaves no error of the stage (§18.1): the `move`s left are
 //! on owned Affine tails at a consuming position, which take them, and none
@@ -20,21 +21,25 @@ use crate::tails::Tail;
 
 impl Walker<'_> {
     /// The candidate of the E0711 of the `move` at `m` on `e`, no place, at
-    /// `pos`; none when a tail is an Affine place that does not move from
-    /// there (borrowed, `inout`; at a consuming position an element too), and
-    /// at a consuming position of an element of a value that is not Dup,
-    /// which removing the `move` leaves an E0711 (S-1291).
+    /// `pos`; none when a tail (of the root of a path, R-563) is an Affine
+    /// place that does not move from there (borrowed, `inout`; at a consuming
+    /// position an element too), and at a consuming position of an element
+    /// of a value that is not Dup, which removing the `move` leaves an E0711
+    /// (S-1291). The tails of the root of a path of a Copy value are read (S-1282).
     pub(super) fn unplaced(&mut self, e: ExprId, m: u32, pos: Pos) -> Option<Fix> {
         let x = self.ast.without_parens(e);
         if pos.row().consumes && self.element_of_value(x) {
             return None;
         }
         let remove = self.unmark(self.ast.expr(x).span.file, m, "move");
-        if !matches!(self.ast.expr(x).kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }) {
+        // SPEC-GAP(S-1292): a block, an `if` or a `match` at the root of a path of fields is read as the operand.
+        let root = self.root_of_path(x, None);
+        if !matches!(self.ast.expr(root).kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }) {
             return Some(remove);
         }
+        let pos = if root != x && self.reads_root(x) { Pos::Read } else { pos };
         let mut tails = Vec::new();
-        crate::tails::tails(self.ast, x, &self.info.diverging, &mut tails);
+        crate::tails::tails(self.ast, root, &self.info.diverging, &mut tails);
         let mut edits = remove.edits().to_vec();
         for tail in tails {
             let Tail::Value(v) = tail else { continue };

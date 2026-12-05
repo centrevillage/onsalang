@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§18.1"]
+// fixes = 1
+
+// W8-04 U13-1, R-563 (§5.2: "`move` の被演算子は場所 … で、場所でない値（… ブロック、`if`・`match`）に付けると、位置によらず E0711 である。… 末尾に `move` を置くのは消費する位置 … だけで、消費しない位置と返り値の位置では
+// 外の `move` を消すだけにする"; "フィールドとタプルの要素の経路の基に置いたブロックは … Copy でなければ経路の位置を継ぐ（`return (if c { a } else { b }).buf` は印を書かない）"): the operand of a `move` that is returned (the tail of
+// the function) is a field path whose base is a block or an `if` whose ends are owned locals. It is an E0711 with the one candidate that removes the `move` (the ends are at the position that is returned, where
+// a mark is not written), and after it the unit has no error. The forms that have a candidate that puts the mark on the ends are in negative/move_field_of_owned_tail_base.onsa, and those with an end that
+// is not owned, which have no candidate, in negative/move_field_of_unowned_tail_base.onsa. One diagnostic per function (P-01), a `fn` and an `rt fn`, the candidates counted (`fixes = 1`).
+
+pub struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+pub fn return_block(move s: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  move ({ s }).0   //~ E0711
+}
+
+pub rt fn rt_return_block(move s: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  move ({ s }).0   //~ E0711
+}
+
+pub fn return_if(c: Bool, move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  move (if c { sa } else { sb }).0   //~ E0711
+}
+
+pub rt fn rt_return_if(c: Bool, move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  move (if c { sa } else { sb }).0   //~ E0711
+}
+
+pub fn return_struct_field(c: Bool, move ha: HH, move hb: HH) -> [Buf[F32]; 2] {
+  move (if c { ha } else { hb }).bs   //~ E0711
+}

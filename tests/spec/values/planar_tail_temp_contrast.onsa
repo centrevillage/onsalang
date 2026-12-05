@@ -1,0 +1,75 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2"]
+
+// W8-04 U13-1, the contrast of values/planar_tail_temp.onsa (§5.3: "ビューの位置に置いた `if`・`match`・ブロック式は、発散しない末尾ごとに、そこへ直に書いた値と同じに検査して変換する"; §12.2: a temporary put at a
+// position that does not consume is dropped when the call that uses it ends): the forms next to the planar literal in the tail of an `if` or a block with a made element, which are right as they are. The planar literal written
+// directly with the made element, the tails that are only places (a borrowed parameter, two arrays), the element of the literal that is a value made (`mk(3)`, not an element of an array), and the tail that is a field of a value made (`mkhh(1).bs`, taken out of the
+// made `HH` whose rest is dropped there, §12.2). Their values are the same as the forms of the other file. The values are worked out by hand (`Buf.zeroed(n)` has `n` elements, `xb` has 5).
+
+pub struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+pub fn mkhh(n: U32) -> HH uses {Alloc} {
+  HH { bs: two(mk(n), mk(n + 1)), n: n }
+}
+
+pub fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+pub fn direct_elem(xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes([two(mk(1), mk(2))[0], xb])
+}
+
+pub fn only_places(c: Bool, xb: Buf[F32], xc: Buf[F32]) -> U32 {
+  planes(if c { [xb, xb] } else { [xb, xc] })
+}
+
+pub fn block_places(xb: Buf[F32], xc: Buf[F32]) -> U32 {
+  planes({ [xc, xb] })
+}
+
+pub fn made_element(c: Bool, xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes(if c { [mk(3), xb] } else { [xb, xb] })
+}
+
+pub fn made_field_tail(c: Bool) -> U32 uses {Alloc} {
+  planes(if c { mkhh(1).bs } else { mkhh(3).bs })
+}
+
+pub fn made_field_block() -> U32 uses {Alloc} {
+  planes({ mkhh(2).bs })
+}
+
+test "the planar literal written directly" {
+  assert direct_elem(mk(5)) == 6
+}
+
+test "tails that are places" {
+  assert only_places(true, mk(5), mk(2)) == 10
+  assert only_places(false, mk(5), mk(2)) == 7
+  assert block_places(mk(5), mk(2)) == 7
+}
+
+test "an element of the literal that is a value made" {
+  assert made_element(true, mk(5)) == 8
+  assert made_element(false, mk(5)) == 10
+}
+
+test "a tail that is a field of a value made" {
+  assert made_field_tail(true) == 3
+  assert made_field_tail(false) == 7
+  assert made_field_block() == 5
+}

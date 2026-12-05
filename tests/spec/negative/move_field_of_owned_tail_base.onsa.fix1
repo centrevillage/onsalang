@@ -1,0 +1,81 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§18.1"]
+// fixes = 1
+
+// W8-04 U13-1, R-563, the contrast of negative/move_field_of_unowned_tail_base.onsa (§5.2: "`move` の被演算子は場所 … で、場所でない値（… ブロック、`if`・`match`）に付けると、位置によらず E0711 である。修正候補は、
+// ブロックと `if`・`match` なら外の `move` を消して各末尾の Affine の変数に `move` を置く形 …。末尾に `move` を置くのは消費する位置（束縛の見出し、値を置く位置、`move` の引数）だけで、消費しない位置と返り値の位置では
+// 外の `move` を消すだけにする"; "フィールドとタプルの要素の経路の基に置いたブロックは … Copy でなければ経路の位置を継ぐ"; §18.1: a candidate leaves no error of the same stage after it is applied): the operand of a `move` is a
+// field path whose base is a block, an `if` or a `match` whose ends are all owned locals (`move` parameters and the bindings of an owned `let`). It is an E0711 with the one candidate that moves the mark to the ends
+// (`carr(({ move s }).0)`) where a value is consumed (the argument of a `move` parameter, the head of a `let`); the form that is returned (the candidate removes the mark) is in negative/move_field_of_owned_tail_base_return.onsa. The ends that are values made (`mkp()`) need no mark
+// and are not an end that is not owned, so they keep the candidate. After it the unit has no error (the contract of §18.1, which the runner checks for every candidate). One diagnostic per function (P-01), with the candidates counted
+// (`fixes = 1`); the forms that have no candidate are in negative/move_field_of_unowned_tail_base.onsa.
+
+pub struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+pub fn carr(move a: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  a[0].len()
+}
+
+pub rt fn pass(move a: [Buf[F32]; 2]) -> [Buf[F32]; 2] {
+  a
+}
+
+pub fn mkp() -> ([Buf[F32]; 2], U32) uses {Alloc} {
+  ([Buf.zeroed(1), Buf.zeroed(2)], 0)
+}
+
+// ------------------------------------------------------------------ the argument of a `move` parameter
+
+pub fn arg_block(move s: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(({ move s }).0)   //~ E0711
+}
+
+pub rt fn rt_arg_block(move s: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  pass(({ move s }).0)   //~ E0711
+}
+
+pub fn arg_if(c: Bool, move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr((if c { move sa } else { move sb }).0)   //~ E0711
+}
+
+pub rt fn rt_arg_if(c: Bool, move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> [Buf[F32]; 2] {
+  pass((if c { move sa } else { move sb }).0)   //~ E0711
+}
+
+pub fn arg_if_one_made(c: Bool, move sa: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr((if c { move sa } else { mkp() }).0)   //~ E0711
+}
+
+pub fn arg_match(o: Option[U32], move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr((match o { Some(_) => move sa, None => move sb }).0)   //~ E0711
+}
+
+pub fn arg_nested(c: Bool, move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(({ if c { move sa } else { move sb } }).0)   //~ E0711
+}
+
+pub fn arg_struct_field(c: Bool, move ha: HH, move hb: HH) -> U32 uses {Alloc} {
+  carr((if c { move ha } else { move hb }).bs)   //~ E0711
+}
+
+pub fn arg_owned_local(c: Bool) -> U32 uses {Alloc} {
+  let s = mkp()
+  let t = mkp()
+  carr((if c { move s } else { move t }).0)   //~ E0711
+}
+
+// ------------------------------------------------------------------ the heading of a `let`, and a return
+
+pub fn let_block(move s: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  let y = ({ move s }).0   //~ E0711
+  carr(move y)
+}
+
+pub fn let_if(c: Bool, move sa: ([Buf[F32]; 2], U32), move sb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  let y = (if c { move sa } else { move sb }).0   //~ E0711
+  carr(move y)
+}

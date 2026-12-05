@@ -1,0 +1,30 @@
+// onsa.toml
+// [test]
+// spec = ["§5.3", "§8.1", "§12.2"]
+
+// W8-04 U13-1, the direct form of negative/planar_tail_temp_no_alloc.onsa (§12.2, §8.1, §5.3): the planar literal written directly as the argument of a function that takes the planes, with an element of an array made in place
+// (an element, a field of an element, a view of one), drops the made array when `planes` returns, and the drop needs `Alloc`, so a function with no `Alloc` has an E0601, and the form written in the tail of an `if` or
+// a block is checked as this one is (§5.3). One error per function (P-01), a `fn` and an `rt fn` of each form (S-783), as one-liners. The helpers are `rt fn` (§10 rule 4).
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn planes(xs: [Span[F32]; 2]) -> U32 { xs[0].len() + xs[1].len() }
+
+pub fn direct_elem(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes([two(move a, move b)[0], xb]) }   //~ E0601
+
+pub rt fn rt_direct_elem(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes([two(move a, move b)[0], xb]) }   //~ E0601
+
+pub fn direct_field(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes([xb, hs(move a, move b)[1].b]) }   //~ E0601
+
+pub rt fn rt_direct_field(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes([xb, hs(move a, move b)[1].b]) }   //~ E0601
+
+pub fn direct_view(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes([two(move a, move b)[1].slice(0, 1), xb]) }   //~ E0601
+
+pub rt fn rt_direct_view(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 { planes([two(move a, move b)[1].slice(0, 1), xb]) }   //~ E0601

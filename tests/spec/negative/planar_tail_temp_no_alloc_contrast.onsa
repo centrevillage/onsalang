@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// spec = ["§5.3", "§8.1", "§12.2"]
+
+// W8-04 U13-1, the contrast of negative/planar_tail_temp_no_alloc.onsa (§12.2: "破棄の要らない値 … の複製と破棄（一時の値を含む）は要らない"; "Shared 値・`Buf` の借用、読み取り" needs no `Alloc`; the table of
+// the drops that need `Alloc`): the forms that have no E0601. The same functions with `uses {Alloc}` (the `fn` has the effect; an `rt fn` cannot have it, so none is here), the tails that are only places
+// (a borrowed parameter drops nothing), and the element that is a made array of `F32` (`[[F32; 4]; 2]`: a Copy value, dropped with no `Alloc`) in the tail of an `if`, a block and a `match`, which a function with no `Alloc`
+// and an `rt fn` can have. No diagnostic. The helpers are `rt fn`.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub enum Pick {
+  First,
+  Second,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn fs() -> [[F32; 4]; 2] { [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]] }
+
+pub rt fn planes(xs: [Span[F32]; 2]) -> U32 { xs[0].len() + xs[1].len() }
+
+pub fn alloc_if(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 uses {Alloc} { planes(if c { [two(move a, move b)[0], xb] } else { [xb, xb] }) }
+
+pub fn alloc_block(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 uses {Alloc} { planes({ [two(move a, move b)[1], xb] }) }
+
+pub fn alloc_match(p: Pick, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 uses {Alloc} { planes(match p { Pick.First => [two(move a, move b)[0], xb], Pick.Second => [xb, xb] }) }
+
+pub fn alloc_field(c: Bool, move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 uses {Alloc} { planes(if c { [hs(move a, move b)[1].b, xb] } else { [xb, xb] }) }
+
+pub fn alloc_view(move a: Buf[F32], move b: Buf[F32], xb: Buf[F32]) -> U32 uses {Alloc} { planes({ [two(move a, move b)[1].slice(0, 1), xb] }) }
+
+pub fn only_places(c: Bool, xb: Buf[F32], xc: Buf[F32]) -> U32 { planes(if c { [xb, xc] } else { [xc, xc] }) }
+
+pub rt fn rt_only_places(c: Bool, xb: Buf[F32], xc: Buf[F32]) -> U32 { planes({ if c { [xb, xc] } else { [xc, xc] } }) }
+
+pub fn copy_if(c: Bool, xa: [F32; 4]) -> U32 { planes(if c { [fs()[0], xa] } else { [xa, xa] }) }
+
+pub rt fn rt_copy_if(c: Bool, xa: [F32; 4]) -> U32 { planes(if c { [fs()[0], xa] } else { [xa, xa] }) }
+
+pub fn copy_block(xa: [F32; 4]) -> U32 { planes({ [fs()[1], xa] }) }
+
+pub rt fn rt_copy_block(xa: [F32; 4]) -> U32 { planes({ [fs()[1], xa] }) }
+
+pub fn copy_match(p: Pick, xa: [F32; 4]) -> U32 { planes(match p { Pick.First => [fs()[0], xa], Pick.Second => [xa, fs()[1]] }) }
+
+pub rt fn rt_copy_match(p: Pick, xa: [F32; 4]) -> U32 { planes(match p { Pick.First => [fs()[0], xa], Pick.Second => [xa, fs()[1]] }) }

@@ -9,7 +9,7 @@ use onsa_syntax::ast::{ExprId, ExprKind, PatId, PatKind};
 use super::check::Walker;
 use super::consume::Movable;
 use super::flow::{Item, Nameless, Run};
-use super::place::{Proj, place_of};
+use super::place::place_of;
 use super::state::Releases;
 use super::walk::Pos;
 use crate::Kind;
@@ -29,8 +29,12 @@ pub(super) enum Leave {
 
 impl Walker<'_> {
     /// The drop points at the end of `scope`, of the items after the first
-    /// `outer`: its bindings.
+    /// `outer`: its bindings. A value made waits for its consumer, which
+    /// ends in the scope ([`Walker::temps`]).
     pub(super) fn ends(&mut self, r: &Run, outer: usize, scope: Span) {
+        if r.droppable(outer).any(|i| matches!(i, Item::Nameless(Nameless::Temp(_)))) {
+            bug(Some(scope), "a value made that waits for no consumer at the end of a scope")
+        }
         self.drops(r, outer, Span::empty(scope.file, scope.end), Leave::End);
     }
 
@@ -137,15 +141,12 @@ impl Walker<'_> {
     /// The values made that `e` stands for where a call or an index borrows
     /// them (D3, R-483: [`leaves`], its tails, the bases of its paths and
     /// partial views, the elements of a literal opened, §5.2, §5.3): each
-    /// waits for the one consumer, whose end drops it; once: one reached
-    /// through an index or a partial view was made to wait by it, before
-    /// its operands (R-557: `Walker::call`, `Walker::expr`); a place is
-    /// borrowed, not dropped. Linear in `e`.
+    /// waits for the one consumer, whose end drops it (an index or a partial
+    /// view keeps it waiting only over its operands, R-557: `Walker::call`,
+    /// `Walker::expr`); a place is borrowed, not dropped. Linear in `e`.
     fn temps(&mut self, r: &mut Run, e: ExprId) {
         for leaf in leaves(self.cx(), e, Open::Arg) {
             if let What::Value(x) = leaf.what
-                && !leaf.viewed
-                && !leaf.over.contains(&Proj::Index)
                 && self.made(x, false)
             {
                 r.push(Nameless::Temp(x));
