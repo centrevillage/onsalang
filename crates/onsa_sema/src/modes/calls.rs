@@ -41,7 +41,8 @@ impl Walker<'_> {
     /// a callee the walk does not know (§18.1: a value of the error type),
     /// the marks and the moves are not checked. A partial view where a
     /// consumer waits (`pos`) leaves the values made in its base to wait for
-    /// that consumer, which reads the view (R-483: `Walker::temps`).
+    /// that consumer, which reads the view (R-483), and drops them, an exit
+    /// in the arguments too (R-557: `Walker::temps`).
     pub(super) fn call(&mut self, r: &mut Run, e: ExprId, (callee, args, kind): (ExprId, &[Arg], CallKind), pos: Pos) {
         let Some((recv, takes)) = self.takes(e, callee, args.len()) else {
             self.expr(r, callee, Pos::Read);
@@ -62,7 +63,7 @@ impl Walker<'_> {
         if receiver.is_none() {
             self.expr(r, callee, Pos::Read);
         }
-        let (start, values) = (self.inside.changes.len(), r.items());
+        let (start, mut values) = (self.inside.changes.len(), r.items());
         self.inside.calls += 1;
         match receiver {
             Some((base, Mode::Move)) => {
@@ -73,8 +74,9 @@ impl Walker<'_> {
             Some((base, Mode::Inout)) => self.write_place(r, base, How::Bang),
             Some((base, m)) => {
                 self.expr(r, base, Pos::Arg(m));
-                if !(pos.row().waits && self.cx().view_base(e).is_some()) {
-                    self.waits(r, base, Pos::Arg(m));
+                self.waits(r, base, Pos::Arg(m));
+                if pos.row().waits && self.cx().view_base(e).is_some() {
+                    values = r.items();
                 }
             }
             None => {}

@@ -167,13 +167,15 @@ impl<'a> Walker<'a> {
                 self.repeated(r, e, *elem, element);
             }
             // The base waits for the index (§3.5), then is read; for the
-            // consumer that waits for the element, if any (R-483: `Walker::temps`).
+            // consumer that waits for the element, if any (R-483), which
+            // drops it, an exit in the index too (R-557: `Walker::temps`).
             ExprKind::Index { base, index } => {
-                let values = r.items();
+                let mut values = r.items();
                 self.scoped(*base, Reader::INDEX);
                 self.expr(r, *base, Pos::Arg(Mode::Borrow));
-                if !pos.row().waits {
-                    self.waits(r, *base, Pos::Arg(Mode::Borrow));
+                self.waits(r, *base, Pos::Arg(Mode::Borrow));
+                if pos.row().waits {
+                    values = r.items();
                 }
                 self.indexed(r, *base, *index);
                 self.ran(r, values, ast.expr(e).span);

@@ -1,0 +1,94 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.3", "§9.1", "§10", "§12.2"]
+
+// W8-04 U11/t, R-557 (§12.2: a temporary value (a call result) that stands where nothing consumes it (the receiver of a method, the argument of a borrowed parameter, the base of an index) is dropped when the
+// call or the operation that uses it ends, "その前に早い出口（`?`、`return`、`break`、`continue`）で抜けるときは、抜けるときに破棄される"; §3.5: "左から右に評価する", so the operands after the
+// temporary value are evaluated while it waits; §5.3: a partial view `xs.slice(from, to)` is an argument that borrows `xs`; §9.1: a `?` that returns leaves like a `return`). The value `idb(move a)` is a `Buf[F32]` that
+// the view `slice(0, <range>)` borrows and the call that uses the view (`.len()`, `len_of(…)`) waits for, and the range (the operand after the value) has an early exit. The exit leaves the function (or the
+// loop) with the value still alive, so the value is dropped there, and its drop needs `Alloc` (§12.2): a function without `uses {Alloc}` is an E0601 and an `rt fn` too (S-77). The E0601 is
+// one error for a value (S-783 C1: a value that is dropped at several points is one use, and its notes show all the points); this file pins the code and the place, and that each form is an error
+// with an exit in the operand. The wording ("dropped by an exit before it is used") and the notes of the exits (§18.1: "文面と並びは約束にしない") are not pinned by a case file: a case file compares the code and the
+// line. Before R-557 the exit in the range was no drop point (the message said "dropped after it is used" and no note showed the exit); the code and the line were the same.
+// The functions are one-liners (S-783), and each form is a `fn` and an `rt fn`. The index forms are in negative/drop_wait_exit_index.onsa, the forms that are no error or keep the old message in
+// negative/drop_wait_exit_contrast.onsa.
+
+pub rt fn idb(move b: Buf[F32]) -> Buf[F32] { b }
+
+pub rt fn len_of(xs: Span[F32]) -> U32 { xs.len() }
+
+pub rt fn use_n(n: U32) {}
+
+pub rt fn mk(i: U32) -> Option[Buf[F32]] { None }
+
+// ------------------------------------------------------------------ the end of the range has a `?`: the view is the receiver of `.len()`, or the argument of a borrowed parameter
+
+pub fn recv_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, o?).len()) }   //~ E0601
+
+pub rt fn rt_recv_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, o?).len()) }   //~ E0601
+
+pub fn arg_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(idb(move a).slice(0, o?))) }   //~ E0601
+
+pub rt fn rt_arg_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(idb(move a).slice(0, o?))) }   //~ E0601
+
+pub fn recv_try_result(move a: Buf[F32], r: Result[U32, U32]) -> Result[U32, U32] { Ok(idb(move a).slice(0, r?).len()) }   //~ E0601
+
+pub rt fn rt_recv_try_result(move a: Buf[F32], r: Result[U32, U32]) -> Result[U32, U32] { Ok(idb(move a).slice(0, r?).len()) }   //~ E0601
+
+// ------------------------------------------------------------------ the start of the range has the exit, or both ends have one (one value: one error)
+
+pub fn start_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(o?, 1).len()) }   //~ E0601
+
+pub rt fn rt_start_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(o?, 1).len()) }   //~ E0601
+
+pub fn both_try(move a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(idb(move a).slice(o?, p?).len()) }   //~ E0601
+
+pub rt fn rt_both_try(move a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(idb(move a).slice(o?, p?).len()) }   //~ E0601
+
+pub fn both_try_arg(move a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(len_of(idb(move a).slice(o?, p?))) }   //~ E0601
+
+pub rt fn rt_both_try_arg(move a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(len_of(idb(move a).slice(o?, p?))) }   //~ E0601
+
+// ------------------------------------------------------------------ the exit is a `return` in an operand of the range (an `if`, a `match`, a block)
+
+pub fn recv_return(move a: Buf[F32], c: Bool) -> Option[U32] { Some(idb(move a).slice(0, if c { return None } else { 1 }).len()) }   //~ E0601
+
+pub rt fn rt_recv_return(move a: Buf[F32], c: Bool) -> Option[U32] { Some(idb(move a).slice(0, if c { return None } else { 1 }).len()) }   //~ E0601
+
+pub fn arg_return(move a: Buf[F32], c: Bool) -> Option[U32] { Some(len_of(idb(move a).slice(0, if c { return None } else { 1 }))) }   //~ E0601
+
+pub rt fn rt_arg_return(move a: Buf[F32], c: Bool) -> Option[U32] { Some(len_of(idb(move a).slice(0, if c { return None } else { 1 }))) }   //~ E0601
+
+pub fn recv_return_match(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, match o { Some(k) => k, None => { return None } }).len()) }   //~ E0601
+
+pub rt fn rt_recv_return_match(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, match o { Some(k) => k, None => { return None } }).len()) }   //~ E0601
+
+pub fn recv_return_block(move a: Buf[F32], c: Bool) -> Option[U32] { Some(idb(move a).slice(0, { if c { return None } else { 1 } }).len()) }   //~ E0601
+
+pub rt fn rt_recv_return_block(move a: Buf[F32], c: Bool) -> Option[U32] { Some(idb(move a).slice(0, { if c { return None } else { 1 } }).len()) }   //~ E0601
+
+// ------------------------------------------------------------------ the exit is a `continue` or a `break` that leaves the iteration or the loop the value is made in
+
+pub fn loop_continue(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { continue } else { 1 }).len()), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_continue(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { continue } else { 1 }).len()), None => {} } } }   //~ E0601
+
+pub fn loop_break(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { break } else { 1 }).len()), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_break(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { break } else { 1 }).len()), None => {} } } }   //~ E0601
+
+pub fn loop_continue_arg(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(len_of(idb(move x).slice(0, if c { continue } else { 1 }))), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_continue_arg(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(len_of(idb(move x).slice(0, if c { continue } else { 1 }))), None => {} } } }   //~ E0601
+
+pub fn loop_break_arg(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(len_of(idb(move x).slice(0, if c { break } else { 1 }))), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_break_arg(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(len_of(idb(move x).slice(0, if c { break } else { 1 }))), None => {} } } }   //~ E0601
+
+pub fn while_continue(c: Bool) {
+  var n = 0
+  while n < 2 {
+    n = n + 1
+    match mk(n) { Some(x) => use_n(idb(move x).slice(0, if c { continue } else { 1 }).len()), None => {} }   //~ E0601
+  }
+}

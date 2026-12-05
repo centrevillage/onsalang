@@ -3653,6 +3653,48 @@ pub fn generated_field(move a: Buf[F32], y: Buf[F32]) uses {Alloc} { usein(pair.
     assert_eq!(at_of("generated_field"), [("idb(move a)", "usein(pair.In { l: idb(move a), r: y })")]);
 }
 
+/// R-557 (§12.2): a value made in the base of a partial view or an index
+/// that a consumer waits for waits from before the range or the index, so
+/// an exit in them (`?`, `continue`) drops it; made to wait once (a view of
+/// a view, an index of an index), dropped once at the consumer's end.
+#[test]
+fn the_temps_that_wait_are_dropped_by_an_exit_in_the_operands_after() {
+    let (src, a, def) = clean(
+        "pub fn idb(move b: Buf[F32]) -> Buf[F32] uses {Alloc} { b }
+pub fn grid() -> [[Buf[F32]; 2]; 2] uses {Alloc} { [make_array(), make_array()] }
+pub fn recv(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(idb(move a).slice(0, o?).len()) }
+pub fn arg(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(rd(idb(move a).slice(0, o?))) }
+pub fn idx(o: Option[U32]) -> Option[U32] uses {Alloc} { Some(len_of(make_array()[o?])) }
+pub fn views(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(rd(idb(move a).slice(0, 2).slice(0, o?))) }
+pub fn idx2(o: Option[U32]) -> Option[U32] uses {Alloc} { Some(len_of(grid()[o?][1])) }
+pub fn cont(move xs: [Buf[F32]; 2], c: Bool) -> U32 uses {Alloc} { var s: U32 = 0
+  for x in move xs { s = s + idb(move x).slice(0, if c { continue } else { 1 }).len() }
+  s }
+",
+    );
+    let ast = onsa_syntax::parse(FileId(0), &src).ast;
+    let at_of = |n: &str| {
+        let info = &a.bodies[&def(&a, n)];
+        let text = |s: onsa_diag::Span| &src[s.start as usize..s.end as usize];
+        (info.drops.iter())
+            .filter_map(|d| match d.what {
+                crate::body::Dropped::Temp(e) => Some(("end", text(ast.expr(e).span), text(d.at))),
+                crate::body::Dropped::Value(e) => Some(("exit", text(ast.expr(e).span), text(d.at))),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let (ida, two) = ("idb(move a)", "make_array()");
+    assert_eq!(at_of("recv"), [("exit", ida, "o?"), ("end", ida, "idb(move a).slice(0, o?).len()")]);
+    assert_eq!(at_of("arg"), [("exit", ida, "o?"), ("end", ida, "rd(idb(move a).slice(0, o?))")]);
+    assert_eq!(at_of("idx"), [("exit", two, "o?"), ("end", two, "len_of(make_array()[o?])")]);
+    let views = "rd(idb(move a).slice(0, 2).slice(0, o?))";
+    assert_eq!(at_of("views"), [("exit", ida, "o?"), ("end", ida, views)]);
+    assert_eq!(at_of("idx2"), [("exit", "grid()", "o?"), ("end", "grid()", "len_of(grid()[o?][1])")]);
+    let cont = "idb(move x).slice(0, if c { continue } else { 1 }).len()";
+    assert_eq!(at_of("cont"), [("exit", "idb(move x)", "continue"), ("end", "idb(move x)", cont)]);
+}
+
 /// S-85 (§5.2): a field taken out is kept once (a loop's summary walks it
 /// too, and keeps it not), with its root and path, for the stages after.
 #[test]

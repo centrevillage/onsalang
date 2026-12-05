@@ -1,0 +1,100 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.3", "§9.1", "§10", "§12.2"]
+
+// W8-04 U11/t, R-557 (§12.2: a temporary value that stands where nothing consumes it (the base of an index that reads an element, the receiver of a method, the argument of a borrowed parameter) is dropped
+// when the operation that uses it ends, and "その前に早い出口（`?`、`return`、`break`、`continue`）で抜けるときは、抜けるときに破棄される"; §3.5: "添字 `xs[i]` は、`xs` の後に `i` を評価する", so the index
+// is evaluated while the base waits; §9.1: a `?` that returns leaves like a `return`). The base `idb(move a)` (a `Buf[F32]`) and `two(move a, move b)` (a `[Buf[F32]; 2]`) are call results that no place holds, and the
+// index (or the range of a view that is taken from an element) has an early exit. The base is dropped at the exit, and its drop needs `Alloc`: a function without `uses {Alloc}` is an E0601 and an `rt fn` too (S-77). The `idx_exit`
+// form (`Some(idb(move a)[o?])`) was reported with its exit already; the others were reported without the exit (R-557). This file pins the code and the place (one error per function, P-01, and one for a value
+// though it is dropped at more than one exit, S-783 C1); the wording and the notes of the exits are not pinned by a case file (it compares the code and the line, §18.1: "文面と並びは約束にしない").
+// The functions are one-liners (S-783), each form is a `fn` and an `rt fn`. The views of a range with an exit are in negative/drop_wait_exit_view.onsa, the forms that are no error or keep the old message in
+// negative/drop_wait_exit_contrast.onsa.
+
+pub rt fn idb(move b: Buf[F32]) -> Buf[F32] { b }
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn len_of(xs: Span[F32]) -> U32 { xs.len() }
+
+pub rt fn use_n(n: U32) {}
+
+pub rt fn use_f(x: F32) {}
+
+pub rt fn mk(i: U32) -> Option[Buf[F32]] { None }
+
+pub rt fn mk2(i: U32) -> Option[[Buf[F32]; 2]] { None }
+
+pub rt fn idb2(move bs: [Buf[F32]; 2]) -> [Buf[F32]; 2] { bs }
+
+// ------------------------------------------------------------------ the index of a temporary base has a `?`: the base is a `Buf` (the element is read) or an array of `Buf`s (the element is passed on)
+
+pub fn base_try(move a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(idb(move a)[o?]) }   //~ E0601
+
+pub rt fn rt_base_try(move a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(idb(move a)[o?]) }   //~ E0601
+
+pub fn array_base_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(two(move a, move b)[o?])) }   //~ E0601
+
+pub rt fn rt_array_base_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(two(move a, move b)[o?])) }   //~ E0601
+
+pub fn array_base_recv(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(two(move a, move b)[o?].len()) }   //~ E0601
+
+pub rt fn rt_array_base_recv(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(two(move a, move b)[o?].len()) }   //~ E0601
+
+pub fn array_base_try_result(move a: Buf[F32], move b: Buf[F32], r: Result[U32, U32]) -> Result[U32, U32] { Ok(len_of(two(move a, move b)[r?])) }   //~ E0601
+
+pub rt fn rt_array_base_try_result(move a: Buf[F32], move b: Buf[F32], r: Result[U32, U32]) -> Result[U32, U32] { Ok(len_of(two(move a, move b)[r?])) }   //~ E0601
+
+// ------------------------------------------------------------------ the exit is a `return` in the index (an `if`, a `match`, a block)
+
+pub fn base_return(move a: Buf[F32], c: Bool) -> Option[F32] { Some(idb(move a)[if c { return None } else { 0 }]) }   //~ E0601
+
+pub rt fn rt_base_return(move a: Buf[F32], c: Bool) -> Option[F32] { Some(idb(move a)[if c { return None } else { 0 }]) }   //~ E0601
+
+pub fn array_base_return(move a: Buf[F32], move b: Buf[F32], c: Bool) -> Option[U32] { Some(len_of(two(move a, move b)[if c { return None } else { 1 }])) }   //~ E0601
+
+pub rt fn rt_array_base_return(move a: Buf[F32], move b: Buf[F32], c: Bool) -> Option[U32] { Some(len_of(two(move a, move b)[if c { return None } else { 1 }])) }   //~ E0601
+
+pub fn base_return_match(move a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(idb(move a)[match o { Some(k) => k, None => { return None } }]) }   //~ E0601
+
+pub rt fn rt_base_return_match(move a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(idb(move a)[match o { Some(k) => k, None => { return None } }]) }   //~ E0601
+
+pub fn base_return_block(move a: Buf[F32], c: Bool) -> Option[F32] { Some(idb(move a)[{ if c { return None } else { 0 } }]) }   //~ E0601
+
+pub rt fn rt_base_return_block(move a: Buf[F32], c: Bool) -> Option[F32] { Some(idb(move a)[{ if c { return None } else { 0 } }]) }   //~ E0601
+
+// ------------------------------------------------------------------ the exit is a `continue` or a `break` that leaves the iteration or the loop the base is made in
+
+pub fn loop_continue(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_f(idb(move x)[if c { continue } else { 0 }]), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_continue(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_f(idb(move x)[if c { continue } else { 0 }]), None => {} } } }   //~ E0601
+
+pub fn loop_break(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_f(idb(move x)[if c { break } else { 0 }]), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_break(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_f(idb(move x)[if c { break } else { 0 }]), None => {} } } }   //~ E0601
+
+pub fn loop_continue_array(c: Bool) { for i in 0 ..< 2 { match mk2(i) { Some(bs) => use_n(len_of(idb2(move bs)[if c { continue } else { 0 }])), None => {} } } }   //~ E0601
+
+pub rt fn rt_loop_continue_array(c: Bool) { for i in 0 ..< 2 { match mk2(i) { Some(bs) => use_n(len_of(idb2(move bs)[if c { continue } else { 0 }])), None => {} } } }   //~ E0601
+
+// ------------------------------------------------------------------ nested: a view of an element of a temporary array, and an index of an index
+
+pub fn elem_view_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(two(move a, move b)[0].slice(0, o?).len()) }   //~ E0601
+
+pub rt fn rt_elem_view_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(two(move a, move b)[0].slice(0, o?).len()) }   //~ E0601
+
+pub fn elem_view_arg_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(two(move a, move b)[0].slice(0, o?))) }   //~ E0601
+
+pub rt fn rt_elem_view_arg_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(two(move a, move b)[0].slice(0, o?))) }   //~ E0601
+
+pub fn elem_view_both_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(two(move a, move b)[o?].slice(0, p?).len()) }   //~ E0601
+
+pub rt fn rt_elem_view_both_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(two(move a, move b)[o?].slice(0, p?).len()) }   //~ E0601
+
+pub fn index_of_index_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[F32] { Some(two(move a, move b)[o?][p?]) }   //~ E0601
+
+pub rt fn rt_index_of_index_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[F32] { Some(two(move a, move b)[o?][p?]) }   //~ E0601
+
+pub fn index_then_view_return(move a: Buf[F32], move b: Buf[F32], c: Bool) -> Option[U32] { Some(two(move a, move b)[0].slice(0, if c { return None } else { 1 }).len()) }   //~ E0601
+
+pub rt fn rt_index_then_view_return(move a: Buf[F32], move b: Buf[F32], c: Bool) -> Option[U32] { Some(two(move a, move b)[0].slice(0, if c { return None } else { 1 }).len()) }   //~ E0601

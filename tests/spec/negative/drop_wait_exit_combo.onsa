@@ -1,0 +1,88 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.3", "§6.3", "§8.1", "§9.1", "§12.2"]
+
+// W8-04 U11/t, R-557, the forms of negative/drop_wait_exit_view.onsa and negative/drop_wait_exit_index.onsa in a branch (`if`, `match`), in an anonymous function (§8.1: the body of an anonymous function is the
+// scope of its own `?` and its own E0601), with a generic element type (§6.3: the drop of a `Buf[T]` of a `T: Copy` needs `Alloc` as well, §12.2: "`Buf` の破棄: 要る") and as an earlier argument of a call
+// (§3.5: the arguments are evaluated from the left, so a temporary value that a borrowed parameter takes waits for a later argument). The temporary value waits for an early exit (a `?`, a
+// `return`) after it and is dropped there, which needs `Alloc`: a function without `uses {Alloc}` is an E0601 and an `rt fn` too (S-77); the wording and the notes of the exit are not pinned by a case file
+// (it compares the code and the line, §18.1). The functions are one-liners (S-783), the body of an anonymous function that has statements is on several lines and its E0601 is at the line of the use.
+// One error per function (P-01); the error of an anonymous function is one of its own (§8.1), and the function around has none when it only passes the anonymous function on.
+
+pub rt fn idb(move b: Buf[F32]) -> Buf[F32] { b }
+
+pub rt fn idg[T: Copy](move b: Buf[T]) -> Buf[T] { b }
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn len_of(xs: Span[F32]) -> U32 { xs.len() }
+
+pub rt fn pair_of(xs: Span[F32], n: U32) -> U32 { n }
+
+pub fn run_buf(f: fn(move Buf[F32], Option[U32]) -> Option[U32], move a: Buf[F32], o: Option[U32]) -> Option[U32] { f.(move a, o) }
+
+pub rt fn run_buf_rt(f: rt fn(move Buf[F32], Option[U32]) -> Option[U32], move a: Buf[F32], o: Option[U32]) -> Option[U32] { f.(move a, o) }
+
+pub fn run_buf2(f: fn(move Buf[F32], move Buf[F32], Option[U32]) -> Option[U32], move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { f.(move a, move b, o) }
+
+pub rt fn run_buf2_rt(f: rt fn(move Buf[F32], move Buf[F32], Option[U32]) -> Option[U32], move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { f.(move a, move b, o) }
+
+// ------------------------------------------------------------------ a branch: the value waits for the exit of its own arm
+
+pub fn branch_if(move a: Buf[F32], c: Bool, o: Option[U32]) -> Option[U32] { if c { Some(idb(move a).slice(0, o?).len()) } else { Some(idb(move a).slice(0, 1).len()) } }   //~ E0601
+
+pub rt fn rt_branch_if(move a: Buf[F32], c: Bool, o: Option[U32]) -> Option[U32] { if c { Some(idb(move a).slice(0, o?).len()) } else { Some(idb(move a).slice(0, 1).len()) } }   //~ E0601
+
+pub fn branch_match(move a: Buf[F32], n: U32, o: Option[U32]) -> Option[U32] { match n { 0 => Some(len_of(idb(move a).slice(0, o?))), _ => Some(len_of(idb(move a).slice(0, 1))) } }   //~ E0601
+
+pub rt fn rt_branch_match(move a: Buf[F32], n: U32, o: Option[U32]) -> Option[U32] { match n { 0 => Some(len_of(idb(move a).slice(0, o?))), _ => Some(len_of(idb(move a).slice(0, 1))) } }   //~ E0601
+
+pub fn branch_index(move a: Buf[F32], move b: Buf[F32], c: Bool, o: Option[U32]) -> Option[U32] { if c { Some(len_of(two(move a, move b)[o?])) } else { Some(len_of(two(move a, move b)[0])) } }   //~ E0601
+
+pub rt fn rt_branch_index(move a: Buf[F32], move b: Buf[F32], c: Bool, o: Option[U32]) -> Option[U32] { if c { Some(len_of(two(move a, move b)[o?])) } else { Some(len_of(two(move a, move b)[0])) } }   //~ E0601
+
+pub fn in_condition(move a: Buf[F32], o: Option[U32]) -> Option[U32] { if idb(move a).slice(0, o?).len() > 0 { Some(1) } else { Some(0) } }   //~ E0601
+
+pub rt fn rt_in_condition(move a: Buf[F32], o: Option[U32]) -> Option[U32] { if idb(move a).slice(0, o?).len() > 0 { Some(1) } else { Some(0) } }   //~ E0601
+
+// ------------------------------------------------------------------ an earlier argument that borrows the value: it waits for the exit in a later argument
+
+pub fn arg_earlier(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(pair_of(idb(move a), o?)) }   //~ E0601
+
+pub rt fn rt_arg_earlier(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(pair_of(idb(move a), o?)) }   //~ E0601
+
+pub fn arg_earlier_view(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(pair_of(idb(move a).slice(0, 1), o?)) }   //~ E0601
+
+pub rt fn rt_arg_earlier_view(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(pair_of(idb(move a).slice(0, 1), o?)) }   //~ E0601
+
+// ------------------------------------------------------------------ a generic element type: the value is a `Buf[T]` of a `T: Copy`
+
+pub fn generic_view[T: Copy](move a: Buf[T], o: Option[U32]) -> Option[U32] { Some(idg(move a).slice(0, o?).len()) }   //~ E0601
+
+pub rt fn rt_generic_view[T: Copy](move a: Buf[T], o: Option[U32]) -> Option[U32] { Some(idg(move a).slice(0, o?).len()) }   //~ E0601
+
+pub fn generic_index[T: Copy](move a: Buf[T], o: Option[U32]) -> Option[T] { Some(idg(move a)[o?]) }   //~ E0601
+
+pub rt fn rt_generic_index[T: Copy](move a: Buf[T], o: Option[U32]) -> Option[T] { Some(idg(move a)[o?]) }   //~ E0601
+
+pub fn generic_return[T: Copy](move a: Buf[T], c: Bool) -> Option[U32] { Some(idg(move a).slice(0, if c { return None } else { 1 }).len()) }   //~ E0601
+
+pub rt fn rt_generic_return[T: Copy](move a: Buf[T], c: Bool) -> Option[U32] { Some(idg(move a).slice(0, if c { return None } else { 1 }).len()) }   //~ E0601
+
+// ------------------------------------------------------------------ an anonymous function: the exit and the value are in its body, and the E0601 is of the body
+
+pub fn closure_view(move a: Buf[F32], o: Option[U32]) -> Option[U32] {
+  run_buf(fn(move b: Buf[F32], p: Option[U32]) -> Option[U32] { Some(idb(move b).slice(0, p?).len()) }, move a, o)   //~ E0601
+}
+
+pub rt fn rt_closure_view(move a: Buf[F32], o: Option[U32]) -> Option[U32] {
+  run_buf_rt(fn(move b: Buf[F32], p: Option[U32]) -> Option[U32] { Some(idb(move b).slice(0, p?).len()) }, move a, o)   //~ E0601
+}
+
+pub fn closure_index(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] {
+  run_buf2(fn(move x: Buf[F32], move y: Buf[F32], p: Option[U32]) -> Option[U32] { Some(len_of(two(move x, move y)[p?])) }, move a, move b, o)   //~ E0601
+}
+
+pub rt fn rt_closure_index(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] {
+  run_buf2_rt(fn(move x: Buf[F32], move y: Buf[F32], p: Option[U32]) -> Option[U32] { Some(len_of(two(move x, move y)[p?])) }, move a, move b, o)   //~ E0601
+}

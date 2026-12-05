@@ -1,0 +1,33 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.3", "§9.1", "§10", "§12.2", "§15.1"]
+
+// W8-04 U11/t, R-557 (§12.2, §15.1): the temporary values of functions of another module (`lib.onsa`) that wait for an early exit in a later operand (the range of a view, the index of a base). The drop of a
+// temporary value is decided from its type, whatever module declares the function that returns it, so a function of this module is an E0601 when the exit leaves the value alive and the function
+// has no `Alloc` (an `rt fn` too, S-77). The functions are one-liners (S-783); one error per function (P-01). A function with `uses {Alloc}` is no error. The wording and the notes of the exits are not pinned by a case file.
+
+use lib.{idb, two, len_of, use_n, mk}
+
+pub fn mod_view_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, o?).len()) }   //~ E0601
+
+pub rt fn rt_mod_view_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, o?).len()) }   //~ E0601
+
+pub fn mod_view_arg_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(idb(move a).slice(0, o?))) }   //~ E0601
+
+pub rt fn rt_mod_view_arg_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(idb(move a).slice(0, o?))) }   //~ E0601
+
+pub fn mod_index_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(two(move a, move b)[o?])) }   //~ E0601
+
+pub rt fn rt_mod_index_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(two(move a, move b)[o?])) }   //~ E0601
+
+pub fn mod_base_try(move a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(idb(move a)[o?]) }   //~ E0601
+
+pub rt fn rt_mod_base_try(move a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(idb(move a)[o?]) }   //~ E0601
+
+pub fn mod_loop_continue(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { continue } else { 1 }).len()), None => {} } } }   //~ E0601
+
+pub rt fn rt_mod_loop_break(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(len_of(idb(move x).slice(0, if c { break } else { 1 }))), None => {} } } }   //~ E0601
+
+pub fn mod_alloc_view_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(idb(move a).slice(0, o?).len()) }
+
+pub fn mod_place_view_try(a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(a.slice(0, o?).len()) }

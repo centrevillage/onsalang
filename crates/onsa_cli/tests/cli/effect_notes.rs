@@ -432,6 +432,117 @@ fn rule1_alloc_plain(n: U32) -> U32 {
   let b: Buf[F32] = Buf.zeroed(n)   //@ main let |b
   b.len()
 }
+
+//@ case r557_helpers none
+fn idb(move b: Buf[F32]) -> Buf[F32] { b }
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+fn len_of(xs: Span[F32]) -> U32 { xs.len() }
+
+fn use_n(n: U32) {}
+
+fn mko(i: U32) -> Option[Buf[F32]] { None }
+
+//@ case idx_exit fixes=1 g=wait
+fn idx_exit(move a: Buf[F32], o: Option[U32]) -> Option[F32] {
+  Some(idb(move a)[        //@ main |idb(
+    o?                     //@ note
+  ])
+}
+
+//@ case recv_exit fixes=1 g=wait
+fn recv_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(idb(move a).slice(  //@ main |idb(
+    0,
+    o?                     //@ note
+  ).len())
+}
+
+//@ case arg_slice_exit fixes=1 g=wait
+fn arg_slice_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(len_of(idb(move a).slice(   //@ main |idb(
+    0,
+    o?                     //@ note
+  )))
+}
+
+//@ case idx_wait_exit fixes=1 g=wait
+fn idx_wait_exit(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(len_of(two(move a, move b)[   //@ main |two(
+    o?                     //@ note
+  ]))
+}
+
+//@ case both_ends fixes=1 g=wait
+fn both_ends(move a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] {
+  Some(idb(move a).slice(  //@ main |idb(
+    o?,                    //@ note
+    p?                     //@ note
+  ).len())
+}
+
+//@ case return_in_range fixes=1 g=wait
+fn return_in_range(move a: Buf[F32], c: Bool) -> Option[U32] {
+  Some(idb(move a).slice(  //@ main |idb(
+    0,
+    if c {
+      return None          //@ note
+    } else {
+      1
+    }
+  ).len())
+}
+
+//@ case elem_view_exit fixes=1 g=wait
+fn elem_view_exit(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] {
+  Some(two(move a, move b)[0].slice(  //@ main |two(
+    0,
+    o?                     //@ note
+  ).len())
+}
+
+//@ case wait_loop_continue fixes=1 g=wait
+fn wait_loop_continue(c: Bool) {
+  for i in 0 ..< 2 {
+    match mko(i) {
+      Some(x) => use_n(idb(move x).slice(   //@ main |idb(
+        0,
+        if c {
+          continue         //@ note
+        } else {
+          1
+        }
+      ).len()),
+      None => {}
+    }
+  }
+}
+
+//@ case wait_loop_break fixes=1 g=wait
+fn wait_loop_break(c: Bool) {
+  for i in 0 ..< 2 {
+    match mko(i) {
+      Some(x) => use_n(idb(move x).slice(   //@ main |idb(
+        0,
+        if c {
+          break            //@ note
+        } else {
+          1
+        }
+      ).len()),
+      None => {}
+    }
+  }
+}
+
+//@ case wait_no_exit fixes=1 g=quiet
+fn wait_no_exit(move a: Buf[F32]) -> U32 {
+  idb(move a).slice(       //@ main |idb(
+    0,
+    1
+  ).len()
+}
 "####;
 
 const INNER: &str = r####"//@ case inner_helpers none
@@ -674,6 +785,20 @@ fn a_drop_point_away_from_where_the_value_is_written_is_noted_at_its_line() {
     let mut faults = Vec::new();
     for c in group(r, "points", 8) {
         assert!(!c.note.is_empty() || !c.nonote.is_empty(), "{}: a case of this group has marked lines", c.name);
+        faults.extend(lines_noted(c, the_diag(r, c), &c.note, &c.nonote));
+    }
+    none_of(faults);
+}
+
+#[test]
+fn a_value_that_waits_is_noted_at_an_exit_in_the_operands_after() {
+    // R-557, §12.2: a value made in the base of a partial view or an index waits for the consumer that reads
+    // it from before the range or the index, so an exit in them (`?`, `return`, `break`, `continue`) drops
+    // it there, and the report notes that line, where the consumer waits for the view or the element too.
+    let r = run();
+    let mut faults = Vec::new();
+    for c in group(r, "wait", 9) {
+        assert!(!c.note.is_empty(), "{}: a case of this group has marked lines", c.name);
         faults.extend(lines_noted(c, the_diag(r, c), &c.note, &c.nonote));
     }
     none_of(faults);

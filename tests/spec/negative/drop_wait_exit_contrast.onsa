@@ -1,0 +1,131 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.3", "§8.1", "§9.1", "§10", "§12.2"]
+
+// W8-04 U11/t, R-557, the contrast of negative/drop_wait_exit_view.onsa and negative/drop_wait_exit_index.onsa (§12.2: a temporary value that nothing consumes is dropped when the call or the
+// operation that uses it ends, and at an early exit that leaves before that; the drop of a `Buf` needs `Alloc`; "Shared 値・`Buf` の借用、読み取り: 要らない"; §3.5: "左から右に評価する"; §8.1: the E0601
+// of a function without `uses {Alloc}`; §10 rule 1: an `rt fn` has no `Alloc`). The forms of these two files with the same exit, but where the drop is allowed or the exit is not an exit of a waiting
+// value: (1) a `fn` with `uses {Alloc}` has no error; (2) the same form without an exit in the operand is an E0601 as before (the temporary value is dropped after it is used); (3) an exit that is
+// evaluated after the call that uses the value ended, or before the value is made, drops no waiting value, so the E0601 of the value is the one of its drop after the use (a case file does not pin the
+// wording: "dropped after it is used" and no note of an exit are the contract of the pins in the Rust test of the notes; here the code and the line); (4) a value that is a place (a borrowed
+// parameter) is not dropped, so a view or an index of it with an exit has no error. A form of (3) that was in the list of the work: `len_of2(o?, idb(move a))` has the owned parameter `a` alive at the
+// exit, which is dropped there (an E0601 of `a`, not of the temporary value), so the value that is made after the exit is made from a call that makes it (`mk_buf(n)`). The functions are one-liners (S-783)
+// except the loop, which has statements; each form is a `fn` and an `rt fn` when it has an error, and a `fn` only with `uses {Alloc}`.
+
+pub rt fn idb(move b: Buf[F32]) -> Buf[F32] { b }
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn len_of(xs: Span[F32]) -> U32 { xs.len() }
+
+pub rt fn len_of2(o: U32, xs: Span[F32]) -> U32 { o }
+
+pub rt fn add_n(x: U32, y: U32) -> U32 { x }
+
+pub rt fn use_n(n: U32) {}
+
+pub rt fn mk(i: U32) -> Option[Buf[F32]] { None }
+
+pub rt fn mk_buf(n: U32) -> Buf[F32] { Buf.zeroed(n) }   //~ E0601
+
+// ------------------------------------------------------------------ (1) `uses {Alloc}`: the drop at the exit is allowed
+
+pub fn alloc_view_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(idb(move a).slice(0, o?).len()) }
+
+pub fn alloc_view_arg_try(move a: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(len_of(idb(move a).slice(0, o?))) }
+
+pub fn alloc_view_both_try(move a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] uses {Alloc} { Some(idb(move a).slice(o?, p?).len()) }
+
+pub fn alloc_view_return(move a: Buf[F32], c: Bool) -> Option[U32] uses {Alloc} { Some(idb(move a).slice(0, if c { return None } else { 1 }).len()) }
+
+pub fn alloc_base_try(move a: Buf[F32], o: Option[U32]) -> Option[F32] uses {Alloc} { Some(idb(move a)[o?]) }
+
+pub fn alloc_array_base_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(len_of(two(move a, move b)[o?])) }
+
+pub fn alloc_elem_view_try(move a: Buf[F32], move b: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} { Some(two(move a, move b)[0].slice(0, o?).len()) }
+
+pub fn alloc_loop_continue(c: Bool) uses {Alloc} { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { continue } else { 1 }).len()), None => {} } } }
+
+pub fn alloc_loop_break(c: Bool) uses {Alloc} { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(len_of(idb(move x).slice(0, if c { break } else { 1 }))), None => {} } } }
+
+// ------------------------------------------------------------------ (2) no exit in the operand: the value is dropped after it is used (an E0601 as before)
+
+pub fn plain_view(move a: Buf[F32]) -> U32 { idb(move a).slice(0, 1).len() }   //~ E0601
+
+pub rt fn rt_plain_view(move a: Buf[F32]) -> U32 { idb(move a).slice(0, 1).len() }   //~ E0601
+
+pub fn plain_view_arg(move a: Buf[F32]) -> U32 { len_of(idb(move a).slice(0, 1)) }   //~ E0601
+
+pub rt fn rt_plain_view_arg(move a: Buf[F32]) -> U32 { len_of(idb(move a).slice(0, 1)) }   //~ E0601
+
+pub fn plain_base(move a: Buf[F32]) -> F32 { idb(move a)[0] }   //~ E0601
+
+pub rt fn rt_plain_base(move a: Buf[F32]) -> F32 { idb(move a)[0] }   //~ E0601
+
+pub fn plain_array_base(move a: Buf[F32], move b: Buf[F32]) -> U32 { len_of(two(move a, move b)[1]) }   //~ E0601
+
+pub rt fn rt_plain_array_base(move a: Buf[F32], move b: Buf[F32]) -> U32 { len_of(two(move a, move b)[1]) }   //~ E0601
+
+pub fn plain_elem_view(move a: Buf[F32], move b: Buf[F32]) -> U32 { two(move a, move b)[0].slice(0, 1).len() }   //~ E0601
+
+pub rt fn rt_plain_elem_view(move a: Buf[F32], move b: Buf[F32]) -> U32 { two(move a, move b)[0].slice(0, 1).len() }   //~ E0601
+
+pub fn plain_loop(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { 0 } else { 1 }).len()), None => {} } } }   //~ E0601
+
+pub rt fn rt_plain_loop(c: Bool) { for i in 0 ..< 2 { match mk(i) { Some(x) => use_n(idb(move x).slice(0, if c { 0 } else { 1 }).len()), None => {} } } }   //~ E0601
+
+// ------------------------------------------------------------------ (3) the exit is not an exit of a waiting value: it comes after the call that uses the value ended, or before the value is made
+
+pub fn exit_after_use(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, 1).len() + o?) }   //~ E0601
+
+pub rt fn rt_exit_after_use(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(idb(move a).slice(0, 1).len() + o?) }   //~ E0601
+
+pub fn exit_after_use_arg(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(add_n(len_of(idb(move a).slice(0, 1)), o?)) }   //~ E0601
+
+pub rt fn rt_exit_after_use_arg(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(add_n(len_of(idb(move a).slice(0, 1)), o?)) }   //~ E0601
+
+pub fn made_after_exit(n: U32, o: Option[U32]) -> Option[U32] { Some(len_of2(o?, mk_buf(n))) }   //~ E0601
+
+pub rt fn rt_made_after_exit(n: U32, o: Option[U32]) -> Option[U32] { Some(len_of2(o?, mk_buf(n))) }   //~ E0601
+
+pub fn made_after_exit_view(n: U32, o: Option[U32]) -> Option[U32] { Some(len_of2(o?, mk_buf(n).slice(0, 1))) }   //~ E0601
+
+pub rt fn rt_made_after_exit_view(n: U32, o: Option[U32]) -> Option[U32] { Some(len_of2(o?, mk_buf(n).slice(0, 1))) }   //~ E0601
+
+pub fn owned_alive_at_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of2(o?, idb(move a))) }   //~ E0601
+
+pub rt fn rt_owned_alive_at_exit(move a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of2(o?, idb(move a))) }   //~ E0601
+
+// ------------------------------------------------------------------ (4) the value is a place (a borrowed parameter): nothing is dropped, an exit in the range or the index is no error
+
+pub fn place_view_try(a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(a.slice(0, o?).len()) }
+
+pub rt fn rt_place_view_try(a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(a.slice(0, o?).len()) }
+
+pub fn place_view_arg_try(a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(a.slice(0, o?))) }
+
+pub rt fn rt_place_view_arg_try(a: Buf[F32], o: Option[U32]) -> Option[U32] { Some(len_of(a.slice(0, o?))) }
+
+pub fn place_view_both_try(a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(a.slice(o?, p?).len()) }
+
+pub rt fn rt_place_view_both_try(a: Buf[F32], o: Option[U32], p: Option[U32]) -> Option[U32] { Some(a.slice(o?, p?).len()) }
+
+pub fn place_view_return(a: Buf[F32], c: Bool) -> Option[U32] { Some(a.slice(0, if c { return None } else { 1 }).len()) }
+
+pub rt fn rt_place_view_return(a: Buf[F32], c: Bool) -> Option[U32] { Some(a.slice(0, if c { return None } else { 1 }).len()) }
+
+pub fn place_base_try(a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(a[o?]) }
+
+pub rt fn rt_place_base_try(a: Buf[F32], o: Option[U32]) -> Option[F32] { Some(a[o?]) }
+
+pub fn place_array_base_try(bs: [Buf[F32]; 2], o: Option[U32]) -> Option[U32] { Some(len_of(bs[o?])) }
+
+pub rt fn rt_place_array_base_try(bs: [Buf[F32]; 2], o: Option[U32]) -> Option[U32] { Some(len_of(bs[o?])) }
+
+pub fn place_elem_view_try(bs: [Buf[F32]; 2], o: Option[U32]) -> Option[U32] { Some(bs[0].slice(0, o?).len()) }
+
+pub rt fn rt_place_elem_view_try(bs: [Buf[F32]; 2], o: Option[U32]) -> Option[U32] { Some(bs[0].slice(0, o?).len()) }
+
+pub fn place_loop_continue(a: Buf[F32], c: Bool) { for _ in 0 ..< 2 { use_n(a.slice(0, if c { continue } else { 1 }).len()) } }
+
+pub rt fn rt_place_loop_break(a: Buf[F32], c: Bool) { for _ in 0 ..< 2 { use_n(len_of(a.slice(0, if c { break } else { 1 }))) } }

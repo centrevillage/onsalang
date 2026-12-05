@@ -1,0 +1,11 @@
+// The helpers of negative/drop_wait_exit_pkg/main.onsa (W8-04 U11/t, spec §12.2, §15.1): `rt` functions that move their argument on or read it, so none of them has an error.
+
+pub rt fn idb(move b: Buf[F32]) -> Buf[F32] { b }
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn len_of(xs: Span[F32]) -> U32 { xs.len() }
+
+pub rt fn use_n(n: U32) {}
+
+pub rt fn mk(i: U32) -> Option[Buf[F32]] { None }

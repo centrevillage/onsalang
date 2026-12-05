@@ -9,7 +9,7 @@ use onsa_syntax::ast::{ExprId, ExprKind, PatId, PatKind};
 use super::check::Walker;
 use super::consume::Movable;
 use super::flow::{Item, Nameless, Run};
-use super::place::place_of;
+use super::place::{Proj, place_of};
 use super::state::Releases;
 use super::walk::Pos;
 use crate::Kind;
@@ -137,12 +137,15 @@ impl Walker<'_> {
     /// The values made that `e` stands for where a call or an index borrows
     /// them (D3, R-483: [`leaves`], its tails, the bases of its paths and
     /// partial views, the elements of a literal opened, §5.2, §5.3): each
-    /// waits for the one consumer, whose end drops it (a partial view or an
-    /// index that waits makes none wait, `Walker::call`, `Walker::expr`); a
-    /// place is borrowed, not dropped. Linear in `e`.
+    /// waits for the one consumer, whose end drops it; once: one reached
+    /// through an index or a partial view was made to wait by it, before
+    /// its operands (R-557: `Walker::call`, `Walker::expr`); a place is
+    /// borrowed, not dropped. Linear in `e`.
     fn temps(&mut self, r: &mut Run, e: ExprId) {
         for leaf in leaves(self.cx(), e, Open::Arg) {
             if let What::Value(x) = leaf.what
+                && !leaf.viewed
+                && !leaf.over.contains(&Proj::Index)
                 && self.made(x, false)
             {
                 r.push(Nameless::Temp(x));
