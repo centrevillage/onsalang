@@ -9,3 +9,12 @@ const TT: [Option[F32]; 3] = [Some(1.5), None, Some(3.5)]
 pub fn w(i: U32) -> F32 {
   match TT[i] { _ => 1.0 }
 }
+
+// The scrutinee not named (a literal index): the interpreter panics, the C
+// evaluates it nowhere (no check) and leaves `os` unused.
+@export
+pub fn lit(x: F32) -> F32 {
+  let os: [Option[F32]; 3] = [Some(x); 3]
+  match os[9] { _ => 1.0 }
+}
+test "lit" { assert lit(1.0) == 1.0 }
