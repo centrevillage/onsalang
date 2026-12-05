@@ -1,0 +1,6 @@
+// §18.1: the candidate of the E0711 ("remove `move`") leaves another E0711 (a field path of a block whose tail is an inout place; no index).
+// onsa check: E0711 with fix `remove move`; after applying it: E0711 again (the tail `ia` is not owned). D0 and U12 alike (not a W8-04 change?)
+fn carr(move a: [Buf[F32]; 2]) -> U32 uses {Alloc} { a[0].len() }
+fn tc(inout ia: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move ({ ia }).0)
+}

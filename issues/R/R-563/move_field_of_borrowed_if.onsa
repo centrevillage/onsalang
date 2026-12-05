@@ -1,0 +1,4 @@
+fn carr(move a: [Buf[F32]; 2]) -> U32 uses {Alloc} { a[0].len() }
+fn tc(c: Bool, ba: ([Buf[F32]; 2], U32), xb: ([Buf[F32]; 2], U32)) -> U32 uses {Alloc} {
+  carr(move (if c { ba } else { xb }).0)
+}
