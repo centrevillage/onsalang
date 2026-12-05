@@ -1211,6 +1211,84 @@ fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
     }
 }
 
+/// The module with `gn` of the body `stmts`, of `count` locals `q0`, `q1`,
+/// … of `(E, Buf[F32])`, all owned, then `y`, an alias written through of `E`.
+fn gn(count: u32, stmts: Vec<Stmt>) -> Module {
+    let mut m = g_bare(vec![], &[]);
+    let ty = m.fn_(fn_id(&m, "t.kinds5")).params[0].ty;
+    let f = m.fns.last_mut().expect("g");
+    f.locals = (0..count).map(|i| Local { name: format!("q{i}"), ty, kind: LocalKind::Value }).collect();
+    f.locals.push(Local { name: "y".into(), ty: ty_e(E_), kind: LocalKind::Alias { write: true } });
+    (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
+    m
+}
+
+/// Of `gn`: the `Let` of `q<l>`, its field `i` (`.0` the `E`, `.1` the `Buf`),
+/// read and as a place, its drop whole and of `.1`, `poke(inout x)`, and the
+/// `if` of `q<l>.0` known `C` of `body`, past which `.1` is dropped (else the whole).
+fn lq_(l: u32) -> Stmt {
+    st(StmtKind::Let(
+        LocalId(l),
+        Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Zeroed),
+    ))
+}
+
+fn qf(l: u32, i: u32) -> Expr {
+    let q = Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Local(LocalId(l)));
+    let ty = if i == 0 { ty_e(E_) } else { tys().buf };
+    Expr::new(ty, sp(), ExprKind::Field { base: Box::new(q), index: i })
+}
+
+fn dq_(l: u32) -> Stmt {
+    st(StmtKind::Drop { place: whole(l), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.T2_t_E_Buf_F32")) })
+}
+
+fn poke_(x: Expr) -> Stmt {
+    let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: x }] };
+    st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
+}
+
+fn in_c_(l: u32, body: Vec<Stmt>) -> Stmt {
+    let d1 = st(StmtKind::Drop { place: Place::Field(Box::new(whole(l)), 1), when: DropWhen::Sure, via: None });
+    ife(tag_is(qf(l, 0), 2), [body, vec![d1]].concat(), vec![dq_(l)])
+}
+
+/// W8-04 U6-3 (the mend, of the break of its mend, M1): of more than 64
+/// owned locals, a root of a number past 64 is of the word of its number,
+/// at the head of a loop and in the scan of the writes: the facts of `q70`
+/// are kept past a loop that writes `q6` (70 % 64 is 6), and none past one
+/// that writes `q70` itself.
+#[test]
+fn v11_reads_the_writes_of_a_loop_of_a_root_past_64() {
+    let ok = gn(71, vec![lq_(6), lq_(70), in_c_(70, vec![wh(vec![poke_(qf(6, 0))])]), dq_(6)]);
+    assert_eq!(verify(&ok), Ok(()));
+    let ok = gn(71, vec![lq_(6), lq_(70), in_c_(6, vec![wh(vec![poke_(qf(70, 0))])]), dq_(70)]);
+    assert_eq!(verify(&ok), Ok(()));
+    let leaked = |l: u32| format!("the local `q{l}` left where the function returns where a path may leave it live");
+    rejected(&gn(71, vec![lq_(70), in_c_(70, vec![wh(vec![poke_(qf(70, 0))])])]), &leaked(70));
+    rejected(&gn(71, vec![lq_(6), lq_(70), in_c_(70, vec![wh(vec![poke_(qf(70, 0))])]), dq_(6)]), &leaked(70));
+}
+
+/// W8-04 U6-3 (the mend, of the break of its mend, M2): a write through an
+/// alias written through, of a place of no `Index` (`y` of `q0.0`), an
+/// assignment or an `inout` argument, is of the root it names: it clears
+/// its facts, in a loop (of its head) and out of one.
+#[test]
+fn v11_clears_the_facts_of_the_root_an_alias_written_through_names() {
+    let y = || Expr::new(ty_e(E_), sp(), ExprKind::Local(LocalId(1)));
+    let named = || st(StmtKind::Alias(LocalId(1), Place::Field(Box::new(whole(0)), 0)));
+    let sy = || st(StmtKind::Assign(whole(1), Expr::new(ty_e(E_), sp(), ExprKind::Zeroed)));
+    let body = |w: Vec<Stmt>| vec![lq_(0), named(), in_c_(0, w)];
+    assert_eq!(verify(&gn(1, body(vec![]))), Ok(()));
+    assert_eq!(verify(&gn(1, body(vec![wh(vec![])]))), Ok(()));
+    let leaked = "the local `q0` left where the function returns where a path may leave it live";
+    for w in [vec![sy()], vec![poke_(y())], vec![wh(vec![sy()])], vec![wh(vec![poke_(y())])]] {
+        let text = format!("{w:?}");
+        let err = verify(&gn(1, body(w))).expect_err(&text);
+        assert!(err.rule == Rule::V11 && err.message == leaked, "{text}: {err}");
+    }
+}
+
 /// The Core lowered from sources of each kind of owned local (the probes
 /// of the design of U3a and of its advisor) passes V-11 in both forms.
 #[test]
