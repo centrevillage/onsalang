@@ -258,7 +258,7 @@ impl<'a> V<'a> {
         }
         let elem = self.owned_elem(e);
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
-        self.owned.elem = elem;
+        self.owned_unelem(elem);
         self.expr_here(e)?;
         if let ExprKind::Panic { .. } = e.kind {
             self.event(Event::Stop)?;
@@ -267,7 +267,7 @@ impl<'a> V<'a> {
         match e.kind {
             ExprKind::Local(l) => {
                 self.alias_used(l)?;
-                self.owned_read(l)?;
+                self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
                 if let Some(path) = Path::of_expr(&self.aliases, e) {

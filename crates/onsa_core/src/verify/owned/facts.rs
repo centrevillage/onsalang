@@ -1,0 +1,148 @@
+//! V-11, the facts of the tags (W8-04 U6-1, decision 3): an arm of a
+//! `Switch`, of an `If` of a test of a tag, a payload read, each says what
+//! tags a place of an owned local may hold ([`Fact`]); of no leaf to drop
+//! on them ([`V::held`]), the local is opaque.
+
+use std::rc::Rc;
+
+use super::super::V;
+use crate::ir::*;
+use crate::paths::{Path, Step};
+use crate::walk::Of;
+
+/// A fact of the tags (W8-04 U6-1, decision 3): the place of the owned
+/// local `n` of the steps `steps` (no `Index`) holds one of the tags `tags`
+/// (sorted), of the `all` its enum has. A path that tests a tag or reads a
+/// payload adds one; a write of the root and the head of a loop clear
+/// those of it; a join keeps one of every path, of their tags.
+#[derive(Clone)]
+pub(super) struct Fact {
+    pub(super) n: usize,
+    pub(super) steps: Vec<Step>,
+    pub(super) tags: Vec<u32>,
+    pub(super) all: usize,
+}
+
+/// An atom of a tag, `tag(q) == k`: `q` and `k`.
+fn tag_atom(e: &Expr) -> Option<(&Expr, u32)> {
+    let ExprKind::Cmp { op: CmpOp::Eq, lhs, rhs } = &e.kind else { return None };
+    match (&lhs.kind, &rhs.kind) {
+        (ExprKind::Tag(q), ExprKind::Lit(Lit::Int(k))) | (ExprKind::Lit(Lit::Int(k)), ExprKind::Tag(q)) => {
+            u32::try_from(*k).ok().map(|k| (&**q, k))
+        }
+        _ => None,
+    }
+}
+
+impl V<'_> {
+    /// Of an arm of `of` (the `k`-th;
+    /// [`Event::Arm`](super::super::scope::Event::Arm)), the facts: of a
+    /// `Switch`, its tag, of its `default` those of no arm; of an `If` or
+    /// an `IfExpr`, of its condition ([`V::owned_cond`]).
+    pub(in crate::verify) fn owned_arm(&mut self, of: Of<'_>, k: usize) {
+        if self.owned.kept.is_empty() {
+            return;
+        }
+        match of {
+            Of::Stmt(Stmt { kind: StmtKind::If(c, ..), .. }) => self.owned_cond(c, k == 0),
+            Of::Expr(Expr { kind: ExprKind::IfExpr { cond, .. }, .. }) => self.owned_cond(cond, k == 0),
+            Of::Expr(Expr { kind: ExprKind::Switch { scrutinee: x, arms, .. }, .. }) => {
+                let mut taken: Vec<u32> = arms.iter().map(|a| a.0).collect();
+                taken.sort_unstable();
+                let keep = |t: u32| match arms.get(k) {
+                    Some(a) => a.0 == t,
+                    None => taken.binary_search(&t).is_err(),
+                };
+                if let Some(path) = Path::of_expr(&self.aliases, x) {
+                    self.owned_fact(&path, x.ty, &keep);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The facts of the condition `c` on its arm `then` or else: of each
+    /// atom `tag(q) == k` under its `&&`s, then, `q` holds `k`; else, of a
+    /// condition of one atom, `q` holds another tag, and of one of more,
+    /// each root of an atom of a tag in it is opaque (not known; the
+    /// negation of a chain is left to later, decision 3).
+    fn owned_cond(&mut self, c: &Expr, then: bool) {
+        let (mut stack, mut atoms) = (vec![c], Vec::new());
+        while let Some(e) = stack.pop() {
+            match &e.kind {
+                ExprKind::Logic { op, lhs, rhs } if !then || *op == LogicOp::And => stack.extend([&**rhs, &**lhs]),
+                _ => atoms.extend(tag_atom(e)),
+            }
+        }
+        let one = tag_atom(c).is_some();
+        for (q, k) in atoms {
+            let Some(path) = Path::of_expr(&self.aliases, q) else { continue };
+            match (then, one) {
+                (true, _) => self.owned_fact(&path, q.ty, &|t| t == k),
+                (false, true) => self.owned_fact(&path, q.ty, &|t| t != k),
+                (false, false) => {
+                    if let Some(n) = self.owned_here(path.root) {
+                        self.owned_opaque(n);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Of `path`, each payload on it a fact of its tag (`payload(q, k, _)`: `q` holds `k`).
+    pub(in crate::verify) fn owned_implied(&mut self, path: &Path) {
+        let Some(n) = self.owned_here(path.root).filter(|_| path.steps.iter().any(|s| matches!(s, Step::Payload(..))))
+        else {
+            return;
+        };
+        let mut ty = self.f.map_or(Types::UNIT, |f| f.locals[self.owned.kept[n].local.0 as usize].ty);
+        for (j, &step) in path.steps.iter().enumerate() {
+            if let Step::Payload(k, _) = step {
+                self.owned_fact(&Path { root: path.root, steps: path.steps[..j].to_vec() }, ty, &|t| t == k);
+            }
+            let Ok(next) = self.parts().step(ty, step) else { return };
+            ty = next;
+        }
+    }
+
+    /// The fact that the place `path` (of the enum `ty`) holds a tag of
+    /// `keep`, joined to the one there; where it is of the root of an owned
+    /// local and of no `Index`. Of no leaf to drop past it ([`V::held`]), the
+    /// local is opaque; of a tree, it is written to it ([`V::exclude`]).
+    pub(super) fn owned_fact(&mut self, path: &Path, ty: CTy, keep: &dyn Fn(u32) -> bool) {
+        let Some(n) = self.owned_here(path.root).filter(|_| !path.steps.contains(&Step::Index)) else { return };
+        let TyKind::Enum(id) = self.m.tys.kind(ty) else { return };
+        let TypeDefKind::Enum { variants } = &self.m.ty(*id).kind else { return };
+        let facts = Rc::make_mut(&mut self.owned.now.facts);
+        let from = facts.partition_point(|f| f.n < n);
+        let at = facts[from..].iter().take_while(|f| f.n == n).position(|f| f.steps == path.steps);
+        let fact = match at {
+            Some(i) => {
+                Rc::make_mut(&mut facts[from + i]).tags.retain(|&t| keep(t));
+                facts[from + i].clone()
+            }
+            None => {
+                let tags: Vec<u32> = (0..variants.len() as u32).filter(|&t| keep(t)).collect();
+                if tags.len() == variants.len() {
+                    return;
+                }
+                let fact = Rc::new(Fact { n, steps: path.steps.clone(), tags, all: variants.len() });
+                facts.insert(facts.partition_point(|f| f.n <= n), fact.clone());
+                fact
+            }
+        };
+        if let Some(mut t) = self.owned.now.tree(n).cloned() {
+            self.exclude(&mut t, &fact);
+            self.owned.now.put_tree(t);
+        }
+        if !self.held(n) {
+            self.owned_opaque(n);
+        }
+    }
+
+    /// Whether the owned local `n` holds a leaf to drop on its facts: of
+    /// its type, a part under a variant a fact leaves out holds none.
+    pub(super) fn held(&self, n: usize) -> bool {
+        self.live(&self.tree_of(n))
+    }
+}

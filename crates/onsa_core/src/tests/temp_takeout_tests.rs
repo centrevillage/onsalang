@@ -101,25 +101,32 @@ fn a_head_of_a_path_taken_out_is_a_value_made() {
 /// V-11 reads the `Move` of the path as a path moved: the Core lowered
 /// passes with no read of a path of a temporary made opaque (U6-2's
 /// `owned_taken`), and the form before U6-2b (the path read, no rest
-/// dropped) leaves the root live where the function returns. A path moved
-/// or dropped leaves its root opaque till U6-3 (decided 1), so either
-/// change alone is not seen here.
+/// dropped) leaves the root live where the function returns; so does each
+/// change alone, as a path moved or dropped leaves its root of a tree of
+/// its parts (U6-3, decided 1), of a leaf live.
 #[test]
 fn v11_reads_the_path_moved_and_rejects_the_form_before() {
     use crate::ir::{Expr, ExprKind, Place, StmtKind};
     let m = module();
     assert_eq!(crate::verify::verify_form(m, m.form), Ok(()));
-    let mut m = m.clone();
-    let f = m.fns.iter_mut().find(|f| f.name == "t.one").expect("t.one");
-    let root_ty = f.locals.iter().find(|l| l.name == "__tmp").expect("__tmp").ty;
-    let b = f.body.as_mut().expect("a body");
-    b.stmts.retain(|s| !matches!(s.kind, StmtKind::Drop { .. }));
-    let Some(ExprKind::Call { args, .. }) = b.value.as_deref_mut().map(|v| &mut v.kind) else { panic!("a call") };
-    let x = &mut args[0].expr;
-    let ExprKind::Move(Place::Field(root, i)) = &x.kind else { panic!("a path moved") };
-    let Place::Local(l) = **root else { panic!("of a local") };
-    let base = Box::new(Expr::new(root_ty, x.span, ExprKind::Local(l)));
-    x.kind = ExprKind::Field { base, index: *i };
-    let e = crate::verify::verify_form(&m, m.form).expect_err("rejected");
-    assert!(e.message.contains("`__tmp` left where the function returns while it is live"), "{e}");
+    for (read, dropped) in [(true, false), (true, true), (false, false)] {
+        let mut m = m.clone();
+        let f = m.fns.iter_mut().find(|f| f.name == "t.one").expect("t.one");
+        let root_ty = f.locals.iter().find(|l| l.name == "__tmp").expect("__tmp").ty;
+        let b = f.body.as_mut().expect("a body");
+        b.stmts.retain(|s| dropped || !matches!(s.kind, StmtKind::Drop { .. }));
+        let Some(ExprKind::Call { args, .. }) = b.value.as_deref_mut().map(|v| &mut v.kind) else { panic!("a call") };
+        let x = &mut args[0].expr;
+        let ExprKind::Move(Place::Field(root, i)) = &x.kind else { panic!("a path moved") };
+        let Place::Local(l) = **root else { panic!("of a local") };
+        let base = Box::new(Expr::new(root_ty, x.span, ExprKind::Local(l)));
+        if read {
+            x.kind = ExprKind::Field { base, index: *i };
+        }
+        let e = crate::verify::verify_form(&m, m.form).expect_err("rejected");
+        assert!(
+            e.message.contains("`__tmp` left where the function returns while it is live"),
+            "{read} {dropped}: {e}"
+        );
+    }
 }

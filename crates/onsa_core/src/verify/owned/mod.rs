@@ -6,12 +6,13 @@
 //! borrowed parameter (a `move` or an `inout` one is, live at the entry;
 //! another is undefined there). Where a node is, each has the set of the
 //! states it may be in: live, gone (moved or dropped), undefined (before its
-//! `Let`, out of its scope), opaque (a path of it moved or dropped: U6-3
-//! reads the parts; it holds no leaf to drop on the facts of its tags, or
-//! past a condition of more than one atom it is not known which: decision
-//! 3; it meets every requirement, which misses an error and rejects no
+//! `Let`, out of its scope), opaque (it holds no leaf to drop on the facts
+//! of its tags, or past a condition of more than one atom it is not known
+//! which: decision 3; a path of it moved or dropped in a loop, of its head;
+//! it meets every requirement, which misses an error and rejects no
 //! correct program; written, it is live again), each (its elements moved
-//! or dropped by the turns of a `for`, decision 1: not live, whole).
+//! or dropped by the turns of a `for`, decision 1: not live, whole), of a
+//! tree (a path of it moved or dropped, U6-3: its parts in a [`Tree`]).
 //! Past the arms of a node, the set is
 //! the union of those of the paths that reach; where no path reaches,
 //! nothing is required or changed. With the states go the facts of the tags
@@ -19,21 +20,26 @@
 //! payload read, each says what tags a place may hold.
 //! - R1, R2: a read of an owned local is of a live one, and so is the root
 //!   of a place: of a path written, named by an `Alias`, of a `Move`, a
-//!   `Dup` or a `Drop` (of a path, which leaves the root opaque, but the
-//!   `Drop` of an overwrite, `walk::overwritten`, which leaves it as it is).
+//!   `Dup` or a `Drop` (of a path, which leaves it of a tree, but the
+//!   `Drop` of an overwrite, `walk::overwritten`, which leaves it as it is);
+//!   of a path read or of such a place, a root of a tree is too where no
+//!   part of the path, above or under it, is gone.
 //! - R3, R4: a `Move` and a `Drop(_, Sure)` of the whole are of a live one,
-//!   a `Drop(_, IfLive)` of any; it is gone past them. R5: an `IfLive` is
-//!   of a local whole. R6: the root of a `Move`, a `Dup` or a `Drop` is an
-//!   owned local, not a borrowed parameter, an `Unowned` or an alias read
-//!   through (of a Copy one, V-12 says); of an alias written through, the
-//!   place it names is (resolved, R5 too).
+//!   a `Drop(_, IfLive)` of any; it is gone past them, but of a tree. R5:
+//!   an `IfLive` is of a local whole. R6: the root of a `Move`, a `Dup` or
+//!   a `Drop` is an owned local, not a borrowed parameter, an `Unowned` or
+//!   an alias read through (of a Copy one, V-12 says); of an alias written
+//!   through, the place it names is (resolved, R5 too), and a `Move` or a
+//!   `Drop` through it is of an overwrite.
 //! - R7, R8: a `Let` and an assignment of the whole of a local of a type
-//!   that holds a leaf to drop ([`leaves`]) are of one not live (its value
-//!   would be lost); past them, the local is live. One of a type of none
+//!   that holds a leaf to drop ([`leaves`]) are of one not live, nor of a
+//!   tree of a leaf to drop live (its value would be lost); past them, the
+//!   local is live. One of a type of none
 //!   (the state of a flow, an array of no `Buf`) is defined anew live, as
 //!   nothing drops it.
 //! - R9, R10: where a scope closes, and on a jump out of a loop or an
-//!   `Exits`, the locals defined in it of a leaf to drop are not live (where
+//!   `Exits`, the locals defined in it of a leaf to drop are not live, nor
+//!   of a tree of a leaf to drop live (where
 //!   a path reaches: decision 2), and undefined past it, but a `hoisted` one
 //!   (dropped out of its scope, U4).
 //! - R11: where the function returns, an `inout` parameter is live, and the
@@ -52,8 +58,8 @@
 //!   lowering moves it. The value of a `Let` of an `Unowned` and its tails
 //!   are not taken (the bits of places); that of another `Let` is.
 //!
-//! Left to later units: the parts of a root a path of which is moved or
-//! dropped (now opaque, U6-3), the parts in a loop (U6-4).
+//! Left to later units: the parts in a loop (U6-4; a path of a root that
+//! keeps the head is not read on its tree, nor made one).
 //!
 //! A loop (decision 1, 1, on one walk): in it, the state of a local is an
 //! effect on its head, a pair: whether a path keeps the state of the head
@@ -83,11 +89,17 @@ use std::rc::Rc;
 
 use onsa_diag::Span;
 
+mod facts;
+mod tree;
+
+use facts::Fact;
+use tree::Tree;
+
 use super::scope::{Event, Jump};
 use super::{R, Rule, V};
 use crate::ir::*;
 use crate::layout::DropKind;
-use crate::paths::{Path, Step};
+use crate::paths::Path;
 use crate::walk::{Child, Of, PlaceRole, Role};
 
 const LIVE: u8 = 1;
@@ -96,33 +108,26 @@ const UNDEF: u8 = 4;
 const OPAQUE: u8 = 8;
 /// Its elements moved or dropped, each by a turn of a `for` ([`Frame::each`]).
 const EACH: u8 = 16;
+/// A path of it moved or dropped: its parts are in its tree ([`Tree`]).
+const PART: u8 = 32;
 /// In a loop, a path keeps the state of its head: the last plane.
-const THRU: u8 = 32;
-const PLANES: usize = 6;
+const THRU: u8 = 64;
+const PLANES: usize = 7;
 /// Not live (decision 2): of a scope that closes, a jump, an exit, a `Let`,
-/// an assignment of the whole (opaque meets it too).
+/// an assignment of the whole (opaque meets it too, and a tree of no leaf
+/// to drop live, [`V::require_dead`]).
 const DEAD: u8 = GONE | UNDEF | EACH;
 
 /// The sets of states of the owned locals: plane `b` of the words holds the
-/// bits of the state `1 << b`, a bit by local; and the facts of the tags of
-/// their places ([`Fact`]), carried with them.
+/// bits of the state `1 << b`, a bit by local; and, carried with them (a
+/// copy is O(1), a join of the same ones too), the facts of the tags of
+/// their places ([`Fact`]) and the trees of those `PART` ([`Tree`]), each by
+/// local in order.
 #[derive(Clone, Default)]
 struct St {
     p: Vec<u64>,
-    facts: Vec<Fact>,
-}
-
-/// A fact of the tags (W8-04 U6-1, decision 3): the place of the owned
-/// local `n` of the steps `steps` (no `Index`) holds one of the tags `tags`
-/// (sorted), of the `all` its enum has. A path that tests a tag or reads a
-/// payload adds one; a write of the root and the head of a loop clear
-/// those of it; a join keeps one of every path, of their tags.
-#[derive(Clone)]
-struct Fact {
-    n: usize,
-    steps: Vec<Step>,
-    tags: Vec<u32>,
-    all: usize,
+    facts: Rc<Vec<Rc<Fact>>>,
+    trees: Rc<Vec<Tree>>,
 }
 
 impl St {
@@ -131,44 +136,104 @@ impl St {
         (0..PLANES).filter(|b| self.p[b * w + n / 64] >> (n % 64) & 1 == 1).fold(0, |s, b| s | 1 << b)
     }
 
+    /// The local `n` of the states `s`: not `PART`, of no tree; gone or
+    /// undefined, of no fact (W8-04 U6-3).
     fn set(&mut self, n: usize, s: u8) {
         let (w, bit) = (self.p.len() / PLANES, 1u64 << (n % 64));
         for b in 0..PLANES {
             let word = &mut self.p[b * w + n / 64];
             *word = if s >> b & 1 == 1 { *word | bit } else { *word & !bit };
         }
+        if s & PART == 0 && self.tree(n).is_some() {
+            Rc::make_mut(&mut self.trees).retain(|t| t.n != n);
+        }
+        if s & !(GONE | UNDEF) == 0 {
+            self.forget(n);
+        }
     }
 
+    /// The facts of the local `n` cleared.
+    fn forget(&mut self, n: usize) {
+        let from = self.facts.partition_point(|f| f.n < n);
+        if self.facts.get(from).is_some_and(|f| f.n == n) {
+            Rc::make_mut(&mut self.facts).retain(|f| f.n != n);
+        }
+    }
+
+    fn tree(&self, n: usize) -> Option<&Tree> {
+        self.trees.binary_search_by_key(&n, |t| t.n).ok().map(|i| &self.trees[i])
+    }
+
+    /// The tree `t` of its local, in place of the one there.
+    fn put_tree(&mut self, t: Tree) {
+        let trees = Rc::make_mut(&mut self.trees);
+        match trees.binary_search_by_key(&t.n, |x| x.n) {
+            Ok(i) => trees[i] = t,
+            Err(i) => trees.insert(i, t),
+        }
+    }
+
+    /// Of `o`, the trees joined, a tree of a local in one alone kept.
+    fn or_trees(&mut self, o: &St, of: impl Fn(&Tree) -> bool) {
+        if Rc::ptr_eq(&self.trees, &o.trees) {
+            return;
+        }
+        for t in o.trees.iter().filter(|t| of(t)) {
+            let mut t = t.clone();
+            if let Some(h) = self.tree(t.n) {
+                t.or(h);
+            }
+            self.put_tree(t);
+        }
+    }
+
+    /// `o` joined: the states, the trees; a fact of a place is kept of
+    /// those both have, of their tags (by local in order, O(F) of F facts).
     fn or(&mut self, o: &St) {
         self.p.iter_mut().zip(&o.p).for_each(|(a, b)| *a |= b);
-        self.facts.retain_mut(|f| match o.facts.iter().find(|g| g.n == f.n && g.steps == f.steps) {
-            Some(g) => {
-                f.tags.extend(&g.tags);
-                f.tags.sort_unstable();
-                f.tags.dedup();
-                f.tags.len() < f.all
+        self.or_trees(o, |_| true);
+        if Rc::ptr_eq(&self.facts, &o.facts) {
+            return;
+        }
+        let (mut kept, mut j) = (Vec::new(), 0);
+        for f in self.facts.iter() {
+            j += o.facts[j..].partition_point(|g| g.n < f.n);
+            let Some(g) = o.facts[j..].iter().take_while(|g| g.n == f.n).find(|g| g.steps == f.steps) else { continue };
+            if f.tags == g.tags {
+                kept.push(f.clone());
+                continue;
             }
-            None => false,
-        });
+            let mut f = Fact::clone(f);
+            f.tags.extend(&g.tags);
+            f.tags.sort_unstable();
+            f.tags.dedup();
+            if f.tags.len() < f.all {
+                kept.push(Rc::new(f));
+            }
+        }
+        self.facts = Rc::new(kept);
     }
 
     /// The head of a loop, of the size of `self`: each local keeps it, of no fact.
     fn head(&self) -> St {
-        let mut s = St { p: vec![0; self.p.len()], facts: Vec::new() };
+        let mut s = St { p: vec![0; self.p.len()], ..St::default() };
         let w = s.p.len() / PLANES;
         s.p[(PLANES - 1) * w..].fill(!0);
         s
     }
 
-    /// Of `o`, the states its paths left (not `THRU`), joined.
+    /// Of `o`, the states its paths left (not `THRU`), joined, and their trees.
     fn or_left(&mut self, o: &St) {
         let w = self.p.len() / PLANES;
         self.p[..(PLANES - 1) * w].iter_mut().zip(&o.p).for_each(|(a, b)| *a |= b);
+        self.or_trees(o, |_| true);
     }
 
     /// The head `h` of the loop put in: a path that keeps it has its states
-    /// (the facts, of the paths in the loop, kept).
+    /// and trees (the facts, of the paths in the loop, kept).
     fn put(&mut self, h: &St) {
+        let thru: Vec<usize> = h.trees.iter().map(|t| t.n).filter(|&n| self.get(n) & THRU != 0).collect();
+        self.or_trees(h, |t| thru.contains(&t.n));
         let w = self.p.len() / PLANES;
         for j in 0..w {
             let thru = self.p[(PLANES - 1) * w + j];
@@ -185,7 +250,7 @@ impl St {
 fn why(s: u8, allowed: u8) -> Option<&'static str> {
     let bad = s & !allowed & !OPAQUE & !THRU;
     let all = s & !bad & !OPAQUE == 0;
-    Some(match (bad & (GONE | EACH) != 0, bad & UNDEF != 0, all) {
+    Some(match (bad & (GONE | EACH | PART) != 0, bad & UNDEF != 0, all) {
         _ if bad == 0 => return None,
         (true, _, true) => "after a move or a drop",
         (true, _, false) => "where a path may have moved or dropped it",
@@ -340,6 +405,9 @@ pub(super) struct Owned {
     /// The children of an element of the variable of a `for` around are
     /// walked, of this root ([`V::owned_elem`]).
     pub(super) elem: Option<LocalId>,
+    /// The chain of a place read walked ([`V::owned_elem`]): the address of
+    /// its bottom, of a local, and the path its outermost link reads.
+    chain: Option<Rc<(usize, Path)>>,
     /// R13: whether the value of the node walked is taken where it goes
     /// ([`V::owned_taking`]); of the value of the body, it is.
     pub(super) taking: bool,
@@ -363,7 +431,7 @@ impl Owned {
                 o.kept.push(Kept { local, drops: leaves[l.ty.index()], hoisted: f.hoisted.contains(&local) });
             }
         }
-        o.now = St { p: vec![0; o.kept.len().div_ceil(64) * PLANES], facts: Vec::new() };
+        o.now = St { p: vec![0; o.kept.len().div_ceil(64) * PLANES], ..St::default() };
         let mut exit = vec![0; o.kept.len().div_ceil(64)];
         for (n, k) in o.kept.iter().enumerate() {
             o.now.set(n, if mode[k.local.0 as usize].is_some() { LIVE } else { UNDEF });
@@ -386,17 +454,6 @@ fn close(slot: &[Option<usize>], kept: &[Kept], st: &mut St, defined: &[LocalId]
     }
 }
 
-/// An atom of a tag, `tag(q) == k`: `q` and `k`.
-fn tag_atom(e: &Expr) -> Option<(&Expr, u32)> {
-    let ExprKind::Cmp { op: CmpOp::Eq, lhs, rhs } = &e.kind else { return None };
-    match (&lhs.kind, &rhs.kind) {
-        (ExprKind::Tag(q), ExprKind::Lit(Lit::Int(k))) | (ExprKind::Lit(Lit::Int(k)), ExprKind::Tag(q)) => {
-            u32::try_from(*k).ok().map(|k| (&**q, k))
-        }
-        _ => None,
-    }
-}
-
 impl V<'_> {
     /// The number of `l`, if it is owned and a path reaches the node.
     fn owned_here(&self, l: LocalId) -> Option<usize> {
@@ -407,7 +464,14 @@ impl V<'_> {
     /// of `allowed`, or opaque: of the states the paths left, here; of the
     /// head of the loop, if a path keeps it, sent to the loop.
     fn require(&mut self, n: usize, allowed: u8, what: &'static str) -> R<()> {
-        let s = self.owned.now.get(n);
+        self.require_as(n, self.owned.now.get(n), allowed, what)
+    }
+
+    /// [`V::require`] of the states `s` of `n` as the use sees them: of a
+    /// tree read ([`V::path_seen`], [`V::dead_seen`]). `PART` in `allowed`
+    /// is of the head of a loop: a path of a root that keeps it is not read
+    /// on its tree, nor (decision 6, U6-4) moved.
+    fn require_as(&mut self, n: usize, s: u8, allowed: u8, what: &'static str) -> R<()> {
         if let Some(why) = why(s, allowed) {
             return self.owned_err(n, what, why);
         }
@@ -441,7 +505,10 @@ impl V<'_> {
     /// R1: a read of an owned local is of a live one. R13: where a path
     /// reaches and the value is taken ([`Owned::taking`]), no owned local
     /// nor `Unowned` is read bare: the lowering moves it.
-    pub(super) fn owned_read(&mut self, l: LocalId) -> R<()> {
+    /// The local `l` read by `e`, the bottom of the chain of a path read
+    /// ([`Owned::chain`]) or whole: of a path, as a use of it sees it
+    /// ([`V::path_seen`]).
+    pub(super) fn owned_read(&mut self, e: &Expr, l: LocalId) -> R<()> {
         let n = self.owned_here(l);
         let unowned = self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Unowned) && !self.reach.dead;
         if self.owned.taking && (n.is_some() || unowned) {
@@ -449,13 +516,39 @@ impl V<'_> {
             return Err(self.err(Rule::V11, format!("the local `{name}` read bare where its value is taken")));
         }
         let live = if self.owned.elem == Some(l) { LIVE | EACH } else { LIVE };
-        n.map_or(Ok(()), |n| self.require(n, live, "read"))
+        let Some(n) = n else { return Ok(()) };
+        let at = std::ptr::from_ref(e) as usize;
+        match self.owned.chain.clone().filter(|c| c.0 == at && c.1.root == l && !c.1.steps.is_empty()) {
+            Some(c) => self.require_as(n, self.path_seen(n, &c.1.steps), live | PART, "read"),
+            None => self.require(n, live, "read"),
+        }
     }
 
     /// Before the children of `e`: of an element of the variable of a `for`
-    /// around (`xs[__i]`), its root read may be `EACH` (decision 1); the one
-    /// before given back.
-    pub(super) fn owned_elem(&mut self, e: &Expr) -> Option<LocalId> {
+    /// around (`xs[__i]`), its root read may be `EACH` (decision 1); of the
+    /// outermost link of a chain of a place read, its path is read
+    /// ([`Owned::chain`]); those before given back ([`V::owned_unelem`]).
+    pub(super) fn owned_elem(&mut self, e: &Expr) -> (Option<LocalId>, Option<Rc<(usize, Path)>>) {
+        let mut chain = self.owned.chain.clone();
+        if !self.owned.kept.is_empty() && crate::paths::link(e).is_some() {
+            let mut bottom = e;
+            while let Some(b) = crate::paths::base(bottom) {
+                bottom = b;
+            }
+            let at = std::ptr::from_ref(bottom) as usize;
+            if chain.as_ref().is_none_or(|c| c.0 != at) {
+                chain = Path::of_expr(&self.aliases, e).map(|p| Rc::new((at, p)));
+            }
+        }
+        (self.owned_elem_of(e), std::mem::replace(&mut self.owned.chain, chain))
+    }
+
+    /// Past the children of `e`, those of [`V::owned_elem`] before them.
+    pub(super) fn owned_unelem(&mut self, (elem, chain): (Option<LocalId>, Option<Rc<(usize, Path)>>)) {
+        (self.owned.elem, self.owned.chain) = (elem, chain);
+    }
+
+    fn owned_elem_of(&mut self, e: &Expr) -> Option<LocalId> {
         let elem = match &e.kind {
             ExprKind::Index { base, index, .. } => match (&base.kind, &index.kind) {
                 (ExprKind::Local(xs), ExprKind::Local(v)) if self.owned.loops.iter().any(|l| l.var == Some(*v)) => {
@@ -504,18 +597,24 @@ impl V<'_> {
 
     /// The outermost place `p`, used as `role` by `of`, walked: R5, R6, of
     /// the place an alias written through names (resolved) where it is
-    /// taken; the root of a path is live (R2), which a `Move` or a `Drop` of
-    /// it leaves opaque, but the `Drop` of an overwrite ([`Owned::pair`]),
-    /// which leaves it as it is; of an element of the variable of a `for`
-    /// around ([`V::owned_each`]), live or `EACH`, which a `Move` or a `Drop`
-    /// leaves `EACH`; R3, R4 of the whole; R8, an assignment of the whole is
-    /// of one not live, and makes it live. A write of the root,
-    /// through an alias too, clears its facts ([`V::owned_wrote`]); a payload
-    /// on the path is a fact of its tag ([`V::owned_implied`]).
+    /// taken, of a `Drop` of an overwrite alone moved or dropped through it
+    /// (decision 4: the interpreter parts no root through an alias); the
+    /// root of a path is live, or of a tree its part none gone above or
+    /// under it (R2, [`V::path_seen`]), which a `Move` or a `Drop` of the
+    /// path makes ([`V::owned_parted`]), but the `Drop` of an overwrite
+    /// ([`Owned::pair`]), which leaves it as it is; of an element of the
+    /// variable of a `for` around ([`V::owned_each`]), live or `EACH`, which
+    /// a `Move` or a `Drop` leaves `EACH`; R3, R4 of the whole, which a tree
+    /// is not, but to a `drop if_live`, which leaves the tree (decision 5);
+    /// R8, an assignment of the whole is of one not live ([`V::require_dead`]),
+    /// and makes it live. A write of the root, through an alias too, clears
+    /// its facts ([`V::owned_wrote`]); a payload on the path is a fact of its
+    /// tag ([`V::owned_implied`]).
     pub(super) fn owned_place(&mut self, of: Of<'_>, p: &Place, role: PlaceRole) -> R<()> {
         let takes = matches!(role, PlaceRole::Move | PlaceRole::Dup | PlaceRole::Drop);
         let resolved =
             (takes && self.alias_kind(p.root()) == Some(true)).then(|| crate::alias::resolve(&self.aliases, p));
+        let alias = p.root();
         let p = resolved.as_ref().unwrap_or(p);
         let (root, whole) = (p.root(), matches!(p, Place::Local(_)));
         let if_live = matches!(of, Of::Stmt(Stmt { kind: StmtKind::Drop { when: DropWhen::IfLive, .. }, .. }));
@@ -537,6 +636,10 @@ impl V<'_> {
                 format!("the local `{}` {what} owns no value (a borrowed parameter, an `Unowned`, an alias)", l.name);
             return Err(self.err(Rule::V11, msg));
         }
+        if resolved.is_some() && matches!(role, PlaceRole::Move | PlaceRole::Drop) && !self.owned.pair {
+            let name = &f.locals[alias.0 as usize].name;
+            return Err(self.err(Rule::V11, format!("the alias `{name}` {what} through, not of an overwrite")));
+        }
         if whole && matches!(role, PlaceRole::Write) && l.kind == LocalKind::Unowned {
             return Err(self.err(Rule::V11, format!("the local `{}` that owns nothing is assigned whole", l.name)));
         }
@@ -544,33 +647,30 @@ impl V<'_> {
             self.owned_written(root);
         }
         let Some(n) = self.owned_here(root) else { return Ok(()) };
-        let each = self.owned_each(p);
+        let (each, path) = (self.owned_each(p), Path::of_place(&self.aliases, p));
         match (whole, role) {
-            (true, PlaceRole::Write) if self.owned.kept[n].drops => self.require(n, DEAD, "assigned whole")?,
+            (true, PlaceRole::Write) if self.owned.kept[n].drops => self.require_dead(n, "assigned whole")?,
             (true, PlaceRole::Write) => {}
             (true, PlaceRole::Drop) if if_live => {}
-            _ => self.require(n, if each.is_some() { LIVE | EACH } else { LIVE }, what)?,
+            (true, _) => self.require(n, LIVE, what)?,
+            (false, _) => {
+                let allowed = if each.is_some() { LIVE | EACH | PART } else { LIVE | PART };
+                self.require_as(n, self.path_seen(n, &path.steps), allowed, what)?
+            }
         }
+        let s = self.owned.now.get(n);
         let next = match (whole, role) {
             (true, PlaceRole::Write) => LIVE,
+            (true, PlaceRole::Drop) if if_live => s & PART | if s & !PART != 0 { GONE } else { 0 },
             (true, PlaceRole::Move | PlaceRole::Drop) => GONE,
             (false, PlaceRole::Drop) if self.owned.pair => return Ok(()),
-            (false, PlaceRole::Move | PlaceRole::Drop) => match each {
-                Some(t) => {
-                    let marked = &mut self.owned.loops[t].each;
-                    if !marked.contains(&n) {
-                        marked.push(n);
-                    }
-                    EACH
-                }
-                None => OPAQUE,
-            },
-            _ => self.owned.now.get(n),
+            (false, PlaceRole::Move | PlaceRole::Drop) => self.owned_parted(n, each, &path.steps, what)?,
+            _ => s,
         };
         self.owned.now.set(n, next);
         match role {
             PlaceRole::Write => self.owned_wrote(n),
-            _ => self.owned_implied(&Path::of_place(&self.aliases, p)),
+            _ => self.owned_implied(&path),
         }
         Ok(())
     }
@@ -588,7 +688,7 @@ impl V<'_> {
         let Some(n) = self.owned_here(l) else { return Ok(()) };
         let k = self.owned.kept[n];
         if k.drops {
-            self.require(n, DEAD, "defined by a `let`")?;
+            self.require_dead(n, "defined by a `let`")?;
         }
         self.owned_wrote(n);
         self.owned.now.set(n, LIVE);
@@ -606,7 +706,7 @@ impl V<'_> {
     /// variant it holds may hold a leaf now).
     fn owned_wrote(&mut self, n: usize) {
         let now = &mut self.owned.now;
-        now.facts.retain(|f| f.n != n);
+        now.forget(n);
         let s = now.get(n);
         if s & OPAQUE != 0 {
             now.set(n, s & !OPAQUE | LIVE);
@@ -626,123 +726,6 @@ impl V<'_> {
         let mut roots = Vec::new();
         crate::alias::written(&self.aliases, x, &mut |p| roots.extend(p.place_root()));
         roots.into_iter().for_each(|l| self.owned_written(l));
-    }
-
-    /// Of an arm of `of` (the `k`-th; [`Event::Arm`]), the facts: of a
-    /// `Switch`, its tag, of its `default` those of no arm; of an `If` or
-    /// an `IfExpr`, of its condition ([`V::owned_cond`]).
-    pub(super) fn owned_arm(&mut self, of: Of<'_>, k: usize) {
-        if self.owned.kept.is_empty() {
-            return;
-        }
-        match of {
-            Of::Stmt(Stmt { kind: StmtKind::If(c, ..), .. }) => self.owned_cond(c, k == 0),
-            Of::Expr(Expr { kind: ExprKind::IfExpr { cond, .. }, .. }) => self.owned_cond(cond, k == 0),
-            Of::Expr(Expr { kind: ExprKind::Switch { scrutinee: x, arms, .. }, .. }) => {
-                let mut taken: Vec<u32> = arms.iter().map(|a| a.0).collect();
-                taken.sort_unstable();
-                let keep = |t: u32| match arms.get(k) {
-                    Some(a) => a.0 == t,
-                    None => taken.binary_search(&t).is_err(),
-                };
-                if let Some(path) = Path::of_expr(&self.aliases, x) {
-                    self.owned_fact(&path, x.ty, &keep);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The facts of the condition `c` on its arm `then` or else: of each
-    /// atom `tag(q) == k` under its `&&`s, then, `q` holds `k`; else, of a
-    /// condition of one atom, `q` holds another tag, and of one of more,
-    /// each root of an atom of a tag in it is opaque (not known; the
-    /// negation of a chain is left to later, decision 3).
-    fn owned_cond(&mut self, c: &Expr, then: bool) {
-        let (mut stack, mut atoms) = (vec![c], Vec::new());
-        while let Some(e) = stack.pop() {
-            match &e.kind {
-                ExprKind::Logic { op, lhs, rhs } if !then || *op == LogicOp::And => stack.extend([&**rhs, &**lhs]),
-                _ => atoms.extend(tag_atom(e)),
-            }
-        }
-        let one = tag_atom(c).is_some();
-        for (q, k) in atoms {
-            let Some(path) = Path::of_expr(&self.aliases, q) else { continue };
-            match (then, one) {
-                (true, _) => self.owned_fact(&path, q.ty, &|t| t == k),
-                (false, true) => self.owned_fact(&path, q.ty, &|t| t != k),
-                (false, false) => {
-                    if let Some(n) = self.owned_here(path.root) {
-                        self.owned_opaque(n);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Of `path`, each payload on it a fact of its tag (`payload(q, k, _)`: `q` holds `k`).
-    pub(super) fn owned_implied(&mut self, path: &Path) {
-        let Some(n) = self.owned_here(path.root).filter(|_| path.steps.iter().any(|s| matches!(s, Step::Payload(..))))
-        else {
-            return;
-        };
-        let mut ty = self.f.map_or(Types::UNIT, |f| f.locals[self.owned.kept[n].local.0 as usize].ty);
-        for (j, &step) in path.steps.iter().enumerate() {
-            if let Step::Payload(k, _) = step {
-                self.owned_fact(&Path { root: path.root, steps: path.steps[..j].to_vec() }, ty, &|t| t == k);
-            }
-            let Ok(next) = self.parts().step(ty, step) else { return };
-            ty = next;
-        }
-    }
-
-    /// The fact that the place `path` (of the enum `ty`) holds a tag of
-    /// `keep`, joined to the one there; where it is of the root of an owned
-    /// local and of no `Index`. Of no leaf to drop past it ([`V::held`]), the
-    /// local is opaque.
-    fn owned_fact(&mut self, path: &Path, ty: CTy, keep: &dyn Fn(u32) -> bool) {
-        let Some(n) = self.owned_here(path.root).filter(|_| !path.steps.contains(&Step::Index)) else { return };
-        let TyKind::Enum(id) = self.m.tys.kind(ty) else { return };
-        let TypeDefKind::Enum { variants } = &self.m.ty(*id).kind else { return };
-        let facts = &mut self.owned.now.facts;
-        match facts.iter_mut().find(|f| f.n == n && f.steps == path.steps) {
-            Some(f) => f.tags.retain(|&t| keep(t)),
-            None => {
-                let tags: Vec<u32> = (0..variants.len() as u32).filter(|&t| keep(t)).collect();
-                if tags.len() == variants.len() {
-                    return;
-                }
-                facts.push(Fact { n, steps: path.steps.clone(), tags, all: variants.len() });
-            }
-        }
-        if !self.held(n) {
-            self.owned_opaque(n);
-        }
-    }
-
-    /// Whether the owned local `n` holds a leaf to drop on its facts: of
-    /// its type, a part under a variant a fact leaves out holds none. On a
-    /// stack, down the paths of its facts alone.
-    fn held(&self, n: usize) -> bool {
-        let Some(f) = self.f else { return true };
-        let facts: Vec<&Fact> = self.owned.now.facts.iter().filter(|f| f.n == n).collect();
-        let mut stack = vec![(f.locals[self.owned.kept[n].local.0 as usize].ty, Vec::new())];
-        while let Some((t, path)) = stack.pop() {
-            if !self.owned.leaves[t.index()] {
-                continue;
-            }
-            if !facts.iter().any(|f| f.steps.starts_with(&path)) {
-                return true;
-            }
-            let tags = facts.iter().find(|f| f.steps == path).map(|f| &f.tags);
-            self.parts().each(t, &mut |step, p| {
-                if !matches!((step, tags), (Step::Payload(k, _), Some(tags)) if tags.binary_search(&k).is_err()) {
-                    stack.push((p, [&path[..], &[step]].concat()));
-                }
-            });
-        }
-        false
     }
 
     /// The owned local `n`, live (or of the head), is opaque: it holds no
@@ -788,9 +771,8 @@ impl V<'_> {
     /// to the plane of the loop ([`Frame::leave`]), once by word.
     fn owned_left(&mut self, mask: &[u64], what: &'static str) -> R<()> {
         let (now, w) = (&self.owned.now, self.owned.exit.len());
-        if let Some((j, live)) = mask.iter().enumerate().map(|(j, &m)| (j, now.p[j] & m)).find(|x| x.1 != 0) {
-            let n = j * 64 + live.trailing_zeros() as usize;
-            return self.owned_err(n, what, why(now.get(n), DEAD).unwrap_or_default());
+        if let Some(n) = self.leaked(now, mask) {
+            return self.owned_err(n, what, why(self.dead_seen(now, n), DEAD).unwrap_or_default());
         }
         let thru: Vec<u64> = mask.iter().enumerate().map(|(j, &m)| now.p[(PLANES - 1) * w + j] & m).collect();
         if let Some(l) = self.owned.loops.last_mut() {
@@ -917,28 +899,32 @@ impl V<'_> {
             head.or_left(back);
         }
         let w = head.p.len() / PLANES;
-        if let Some((j, live)) = f.left.iter().enumerate().map(|(j, &m)| (j, head.p[j] & m)).find(|x| x.1 != 0) {
-            let (n, (at, what)) = (j * 64 + live.trailing_zeros() as usize, f.left_at.unwrap_or_default());
+        if let Some(n) = self.leaked(&head, &f.left) {
+            let (at, what) = f.left_at.unwrap_or_default();
             self.at = at;
-            return self.owned_err(n, what, why(head.get(n) & !THRU, DEAD).unwrap_or_default());
+            return self.owned_err(n, what, why(self.dead_seen(&head, n) & !THRU, DEAD).unwrap_or_default());
         }
+        let o = &mut self.owned;
         if let (Some(l), Some(at)) = (o.loops.last_mut(), f.left_at) {
             let thru: Vec<u64> = f.left.iter().enumerate().map(|(j, &m)| head.p[(PLANES - 1) * w + j] & m).collect();
             l.leave(&thru, at);
         }
         for s in &f.sent {
-            let h = head.get(s.n);
+            // Of a requirement not live, the tree of the head read (U6-3);
+            // of a path, not (U6-4): `PART` is in `allowed`.
+            let h = if s.allowed & GONE != 0 { self.dead_seen(&head, s.n) } else { head.get(s.n) };
             let here = s.here | h & !THRU;
             if let Some(why) = why(s.here | h, s.allowed) {
                 self.at = s.at;
                 return self.owned_err(s.n, s.what, why);
             }
             if h & THRU != 0
-                && let Some(l) = o.loops.last_mut()
+                && let Some(l) = self.owned.loops.last_mut()
             {
                 l.send(Sent { here, ..*s });
             }
         }
+        let o = &mut self.owned;
         let mut out = f.out.map(|mut out| {
             out.put(&head);
             out

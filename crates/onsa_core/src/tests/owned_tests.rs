@@ -17,7 +17,8 @@ pub enum Two {\n  P,\n  Q,\n}\n\
 pub fn kinds(move h: H, st: cnt.State, w: Two) -> U32 uses {Alloc} {\n  0\n}\n\
 pub enum E {\n  A(Buf[F32]),\n  B(U32),\n  C,\n  D(Buf[F32]),\n}\n\
 pub fn kinds2(move e: E, move p: (E, U32), z: [Buf[F32]; 0]) -> U32 uses {Alloc} {\n  0\n}\n\
-pub fn kinds3(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  0\n}\n";
+pub fn kinds3(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  0\n}\n\
+pub fn kinds4(move w: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {\n  0\n}\n";
 
 fn module() -> &'static Module {
     use std::sync::OnceLock;
@@ -432,9 +433,10 @@ fn v11_accepts_the_paths_that_leave_a_local_live_where_it_is_used() {
         vec![lt(tails), u(T)],
         vec![lt(block), u(T)],
         vec![lt(switch), u(T)],
-        // The root of a path moved or dropped is opaque: assigned whole again, read (U6 reads the parts).
+        // The root of a path moved or dropped is of a tree (U6-3): assigned
+        // whole again, read; its other part read.
         vec![l(A), m(part(A, 0)), s(whole(A)), u(A)],
-        vec![l(A), d(part(A, 0)), u(A), m(whole(A))],
+        vec![l(A), d(part(A, 0)), rf(A, 1)],
         // Of no kind of drop (the state of a flow), defined again live.
         vec![l(ST), l(ST), s(whole(ST)), u(ST)],
         // An `inout` parameter assigned again past a move.
@@ -795,6 +797,175 @@ fn v11_reads_the_elements_of_a_for() {
     for (stmts, message) in cases {
         rejected(&gx(stmts), &message);
     }
+}
+
+/// A read of the field `i` of `l` (of `H`: `.0` the `Buf`, `.1` the `U32`).
+fn rf(l: u32, i: u32) -> Stmt {
+    let ty = ty_at(&part(l, i));
+    st(StmtKind::Expr(Expr::new(ty, sp(), ExprKind::Field { base: Box::new(local(l)), index: i })))
+}
+
+/// `payload(e, t, 0)`, the `Buf` of `A` (`t` 0) or of `D` (3).
+fn pe(t: u32) -> Place {
+    Place::Payload(Box::new(whole(E_)), t, 0)
+}
+
+/// `move payload(p.0, A, 0)`, and a read of `p.1`.
+fn mpp() -> Stmt {
+    let place = Place::Payload(Box::new(part(P_, 0)), 0, 0);
+    st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(place))))
+}
+
+fn p1() -> Expr {
+    Expr::new(Types::U32, sp(), ExprKind::Field { base: Box::new(el(P_)), index: 1 })
+}
+
+fn mpe(t: u32) -> Stmt {
+    st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pe(t)))))
+}
+
+fn dpe(t: u32) -> Stmt {
+    st(StmtKind::Drop { place: pe(t), when: DropWhen::Sure, via: None })
+}
+
+/// W8-04 U6-3, decision 1, 2 and 5: a root a path of which is moved or
+/// dropped is of a tree of its parts, joined part by part: a use of a path
+/// of it is of no part gone above or under it, a use of the whole is
+/// refused; where it leaks, of a scope that closes, an exit, a `let`, a
+/// leaf to drop of it is not live, a variant its facts leave out of none;
+/// a `drop if_live` leaves the tree. In a loop, a path of its head is not
+/// read on its tree (U6-4), its whole and a leak are.
+#[test]
+fn v11_reads_the_parts_of_a_tree() {
+    let accepted: Vec<Vec<Stmt>> = vec![
+        vec![l(A), m(part(A, 0)), rf(A, 1), s(part(A, 1))],
+        vec![l(A), if_(vec![m(part(A, 0))], vec![d(part(A, 0))]), rf(A, 1)],
+        vec![l(A), if_(vec![m(part(A, 0))], vec![])],
+        vec![l(A), m(part(A, 0)), l(A), d(whole(A))],
+        vec![l(A), m(part(A, 0)), wh(vec![rf(A, 1)])],
+        vec![l(A), m(part(A, 0)), wh(vec![s(whole(A)), m(part(A, 0))])],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g(stmts, &[])), Ok(()), "{text}");
+    }
+    let gone = |what: &str| format!("the local `a` {what} after a move or a drop");
+    let cases: Vec<(Vec<Stmt>, String)> = vec![
+        (vec![l(A), d(part(A, 0)), d(part(A, 0))], gone("dropped")),
+        (vec![l(A), m(part(A, 0)), rf(A, 0)], gone("read")),
+        (vec![l(A), d(part(A, 0)), d(whole(A))], gone("dropped")),
+        (vec![l(A), m(part(A, 0)), u(A)], gone("read")),
+        (vec![l(A), m(part(A, 0)), m(whole(A))], gone("moved")),
+        (vec![l(A), m(part(A, 0)), s(part(A, 0))], gone("the root of a write")),
+        (
+            vec![l(A), if_(vec![m(part(A, 0))], vec![]), rf(A, 0)],
+            "the local `a` read where a path may have moved or dropped it".into(),
+        ),
+        (vec![l(A), m(part(A, 0)), wh(vec![u(A)])], gone("read")),
+    ];
+    for (stmts, message) in cases {
+        rejected(&g(stmts, &[]), &message);
+    }
+    // Of the facts of its tags (a payload moved says its tag), a variant left out.
+    let accepted: Vec<Vec<Stmt>> = vec![
+        vec![le(E_), mpe(0)],
+        vec![if_(vec![le(E_), dpe(3)], vec![])],
+        vec![le(E_), sw(vec![(0, vec![mpe(0)]), (3, vec![dpe(3)])], Some(vec![]))],
+        vec![le(E_), ife(tag_is(el(E_), 3), vec![dpe(3)], vec![])],
+        vec![le(E_), ife(tag_is(el(E_), 0), vec![mpe(0)], vec![dpe(3)])],
+        vec![le(P_), mpp(), st(StmtKind::Expr(p1()))],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&ge(stmts)), Ok(()), "{text}");
+    }
+    // A path read of a part gone under it.
+    rejected(&ge(vec![le(P_), mpp(), st(StmtKind::Expr(p0()))]), "the local `p` read after a move or a drop");
+    // Of `w`, a pair of `Buf`s, a leaf left live.
+    let lw = || st(StmtKind::Let(LocalId(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let pw = |i: u32| Place::Field(Box::new(whole(0)), i);
+    let mw = |i: u32| st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pw(i)))));
+    let dw = |i: u32| st(StmtKind::Drop { place: pw(i), when: DropWhen::Sure, via: None });
+    let iw = || st(StmtKind::Drop { place: whole(0), when: DropWhen::IfLive, via: Some(drop_w()) });
+    let sw_ = || st(StmtKind::Assign(whole(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let accepted: Vec<Vec<Stmt>> = vec![
+        vec![if_(vec![lw(), mw(0), dw(1)], vec![])],
+        vec![lw(), dw(0), dw(1), lw(), mw(1), dw(0), sw_(), mw(0), mw(1)],
+        vec![lw(), if_(vec![mw(0)], vec![dw(0)]), dw(1)],
+        vec![lw(), if_(vec![mw(0), dw(1)], vec![]), iw()],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&gw(stmts)), Ok(()), "{text}");
+    }
+    let live = |what: &str| format!("the local `w` {what} while it is live");
+    let cases: Vec<(Vec<Stmt>, String)> = vec![
+        (vec![if_(vec![lw(), mw(0)], vec![])], live("out of its scope")),
+        (vec![lw(), dw(0)], live("left where the function returns")),
+        (vec![lw(), dw(0), iw()], live("left where the function returns")),
+        (vec![lw(), dw(0), lw()], live("defined by a `let`")),
+        (vec![lw(), dw(1), sw_()], live("assigned whole")),
+        (vec![lw(), if_(vec![mw(0)], vec![dw(1)])], live("left where the function returns")),
+        (vec![lw(), mw(0), wh(vec![if_(vec![ret()], vec![])]), dw(1)], live("left where the function returns")),
+        (vec![wh(vec![lw(), mw(0), if_(vec![brk(0)], vec![]), dw(1)])], live("left by a jump")),
+        (
+            vec![lw(), if_(vec![mw(0)], vec![]), iw()],
+            "the local `w` left where the function returns where a path may leave it live".into(),
+        ),
+    ];
+    for (stmts, message) in cases {
+        rejected(&gw(stmts), &message);
+    }
+}
+
+fn ty_w() -> CTy {
+    module().fn_(fn_id(module(), "t.kinds4")).params[0].ty
+}
+
+fn drop_w() -> FnId {
+    fn_id(module(), "__drop.T2_Buf_F32_Buf_F32")
+}
+
+/// The module with `gw` of the body `stmts`, of the local `w` of a pair of `Buf`s.
+fn gw(stmts: Vec<Stmt>) -> Module {
+    let mut m = g_bare(vec![], &[]);
+    let f = m.fns.last_mut().expect("g");
+    f.locals = vec![Local { name: "w".into(), ty: ty_w(), kind: LocalKind::Value }];
+    (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
+    m
+}
+
+/// W8-04 U6-3, decision 4 and the index of decision 1: a `Move` or a `Drop`
+/// through an alias written through but of an overwrite is refused (the
+/// interpreter parts no root through an alias), and of a path of an index
+/// not of the variable of a `for` (none is lowered, U8).
+#[test]
+fn v11_refuses_a_path_parted_through_an_alias_or_an_index() {
+    let g_ = |stmts: Vec<Stmt>| {
+        let mut m = g(stmts, &[]);
+        m.fns.last_mut().expect("g").locals[Y as usize].kind = LocalKind::Alias { write: true };
+        m
+    };
+    let dy = st(StmtKind::Drop { place: whole(Y), when: DropWhen::Sure, via: None });
+    rejected(&g_(vec![l(A), alias(part(A, 0)), dy]), "the alias `y` dropped through, not of an overwrite");
+    rejected(&g_(vec![l(A), alias(part(A, 0)), m(whole(Y))]), "the alias `y` moved through, not of an overwrite");
+    rejected(
+        &gx(vec![lx(XS), lx(KX), dx(xi(KX))]),
+        "the local `xs` dropped on an index not of the variable of a `for`",
+    );
+    let moved = st(StmtKind::Let(LocalId(X_), Expr::new(tys().buf, sp(), ExprKind::Move(xi(KX)))));
+    rejected(&gx(vec![lx(XS), lx(KX), moved]), "the local `xs` moved on an index not of the variable of a `for`");
+}
+
+/// W8-04 U6-3 (of the break of U6-1 and U6-2, M1): a fact of one path alone
+/// is gone past a join, so a later fact of another tag leaves the root
+/// live, not opaque (of a fact kept, of no tag, of no leaf).
+#[test]
+fn v11_keeps_no_fact_of_one_path_past_a_join() {
+    let stmts = vec![le(K_), le(E_), if_(vec![read_b()], vec![]), ife(tag_is(el(E_), 0), vec![le(E_)], vec![])];
+    rejected(&ge(stmts), "the local `e` defined by a `let` while it is live");
+    let both = vec![le(K_), le(E_), if_(vec![read_b()], vec![read_b()]), ife(tag_is(el(E_), 0), vec![le(E_)], vec![])];
+    assert_eq!(verify(&ge(both)), Ok(()));
 }
 
 /// The Core lowered from sources of each kind of owned local (the probes
