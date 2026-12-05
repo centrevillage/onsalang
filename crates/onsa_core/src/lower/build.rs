@@ -184,18 +184,37 @@ pub(super) fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, t
     **index = local_expr(cx, t, span);
 }
 
-/// `f` of `e`, or of a block expression whose value is a place (a
-/// temporary named, `drops::name`) `f` of its value in it: of a field, an
-/// index and a view of it, a place still (W8-04 U4-2, D3: no copy owns a
-/// part of it). The one test of such a block (`f` is not given one).
-pub(super) fn inside(e: Expr, f: impl FnOnce(Expr) -> R<Expr>) -> R<Expr> {
-    match e.kind {
-        ExprKind::Block(Block { stmts, value: Some(v) }) if v.as_place().is_some() => {
-            let v = f(*v)?;
-            Ok(Expr::new(v.ty, v.span, ExprKind::Block(Block { stmts, value: Some(Box::new(v)) })))
-        }
-        kind => f(Expr { kind, ..e }),
+/// `f` of `e`, the one place that holds the base of a path (a field, an
+/// index) and of a view (W8-04, R-562): of a block whose value is a place
+/// (a temporary named, `drops::name`), `f` of its value in it, a place
+/// still (U4-2, D3: no copy owns a part of it). Of a base not Copy whose
+/// tails are all reads of places ([`crate::owns::reads_places`]), the
+/// nested blocks are flat first (a block of Core closes no scope, V-04), and
+/// a fork at their end is named once by a `__base` ([`name_once`]), which
+/// owns nothing (`owns::let_kind`), so that `f` is of a place too. Another
+/// base, and one Copy, is as it is (the normal form names it). The one test
+/// of such a base (`f` is not given one).
+pub(super) fn inside<'a, 'b>(
+    lw: &mut Lowerer<'a>,
+    cx: &mut FnCx<'b>,
+    e: Expr,
+    f: impl FnOnce(&mut Lowerer<'a>, &mut FnCx<'b>, Expr) -> R<Expr>,
+) -> R<Expr> {
+    let held = e.as_place().is_none() && !lw.m.copy(e.ty) && crate::owns::reads_places(&e);
+    let (mut stmts, mut v) = match e.kind {
+        ExprKind::Block(Block { stmts, value: Some(v) }) if held || v.as_place().is_some() => (stmts, *v),
+        _ if held => (Vec::new(), e),
+        kind => return f(lw, cx, Expr { kind, ..e }),
+    };
+    while held && let ExprKind::Block(Block { stmts: s, value: Some(x) }) = v.kind {
+        stmts.extend(s);
+        v = *x;
     }
+    if v.as_place().is_none() {
+        v = name_once(cx, (v, None), &mut stmts, ("__base", &mut lw.m));
+    }
+    let v = f(lw, cx, v)?;
+    Ok(Expr::new(v.ty, v.span, ExprKind::Block(Block { stmts, value: Some(Box::new(v)) })))
 }
 
 /// `value` after the statements `stmts` (of [`materialize`]), a block when

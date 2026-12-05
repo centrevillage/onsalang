@@ -1,0 +1,145 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§9.1", "§5.3", "§7"]
+
+// W8-04 U13-2/t, R-562 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で、Copy でなければ経路の位置を継ぐ";
+// §12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される";
+// §3.5: the operands are evaluated left to right, an `if` or a `match` evaluates the arm it takes only): an exit leaves from inside the path: the index, the bound of a view, a tail that makes the array (`?`), a `return` in the index, and a `continue` and a `break` in the index of a loop's body (they leave the iteration or the loop alone). The value that the exit leaves behind (a made array of a tail, or of the `if` that is
+// not taken: nothing) is dropped where it leaves (§12.2), and a value the exit does not reach is not made (§3.5). Both arms are run, each on the way that exits and on the way that does not. Every value is worked out by hand (`Buf.zeroed(n)` has `n` elements, `hs(n)` as
+// in nonplace_base_path_places_run.onsa). The interpreter's count of the `Buf`s that are not dropped is 0 after each test (a test of `onsa_tests`).
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [mkh(n), mkh(n + 1)]
+}
+
+fn len_of(xs: Span[F32]) -> U32 {
+  xs.len()
+}
+
+fn ex(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn ex_index(c: Bool, ha: [H; 2], k: U32) -> Option[U32] uses {Alloc} {
+  Some((if c { ha } else { hs(4) })[ex(k)?].b.len())
+}
+
+test "an exit in the index of an if with a place and a made array" {
+  assert show(ex_index(false, hs(1), 1)) == 5
+  assert show(ex_index(true, hs(1), 1)) == 2
+  assert show(ex_index(false, hs(1), 0)) == 9999
+  assert show(ex_index(true, hs(1), 0)) == 9999
+}
+
+fn ex_slice(c: Bool, ha: [H; 2], k: U32) -> Option[U32] uses {Alloc} {
+  Some((if c { ha } else { hs(4) })[1].b.slice(ex(k)?, 2).len())
+}
+
+test "an exit in the bound of a view of a field of an element of an if with a place and a made array" {
+  assert show(ex_slice(false, hs(1), 1)) == 1
+  assert show(ex_slice(true, hs(1), 1)) == 1
+  assert show(ex_slice(false, hs(1), 0)) == 9999
+  assert show(ex_slice(true, hs(1), 0)) == 9999
+}
+
+fn ex_span_arg(c: Bool, xa: [Buf[F32]; 2], k: U32) -> Option[U32] uses {Alloc} {
+  Some(len_of((if c { xa } else { two(mk(7), mk(8)) })[ex(k)?]))
+}
+
+test "an exit in the index of an element that is passed as a Span" {
+  assert show(ex_span_arg(false, two(mk(3), mk(4)), 1)) == 8
+  assert show(ex_span_arg(true, two(mk(3), mk(4)), 1)) == 4
+  assert show(ex_span_arg(false, two(mk(3), mk(4)), 0)) == 9999
+}
+
+fn ex_tail(c: Bool, ha: [H; 2], k: U32) -> Option[U32] uses {Alloc} {
+  Some((if c { ha } else { hs(ex(k)?) })[1].n)
+}
+
+test "an exit in a tail that makes the array an index is read from" {
+  assert show(ex_tail(false, hs(1), 2)) == 3
+  assert show(ex_tail(true, hs(1), 2)) == 2
+  assert show(ex_tail(false, hs(1), 0)) == 9999
+  assert show(ex_tail(true, hs(1), 0)) == 2
+}
+
+fn ex_return(c: Bool, ha: [H; 2], k: U32) -> U32 uses {Alloc} {
+  (if c { ha } else { hs(4) })[{
+    if k == 0 {
+      return 77
+    }
+    1
+  }].n
+}
+
+test "a return in the index of an if with a place and a made array" {
+  assert ex_return(false, hs(1), 1) == 5
+  assert ex_return(true, hs(1), 1) == 2
+  assert ex_return(false, hs(1), 0) == 77
+  assert ex_return(true, hs(1), 0) == 77
+}
+
+fn ex_continue(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + (if c { ha } else { hs(i) })[{
+      if i == 1 {
+        continue
+      }
+      0
+    }].n
+  }
+  s
+}
+
+fn ex_break(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + (if c { ha } else { hs(i + 1) })[{
+      if i == 2 {
+        break
+      }
+      1
+    }].n
+  }
+  s
+}
+
+test "a continue in the index of an if with a place and a made array" {
+  assert ex_continue(false, hs(5)) == 2
+  assert ex_continue(true, hs(5)) == 10
+}
+
+test "a break in the index of an if with a place and a made array" {
+  assert ex_break(false, hs(5)) == 5
+  assert ex_break(true, hs(5)) == 12
+}

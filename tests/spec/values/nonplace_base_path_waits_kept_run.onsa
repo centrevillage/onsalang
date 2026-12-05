@@ -1,0 +1,139 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§5.2", "§9.1", "§13.4"]
+
+// W8-04 U13-2/t, R-562 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で、Copy でなければ経路の位置を継ぐ";
+// §12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される";
+// §3.5: the operands are evaluated left to right, an `if` or a `match` evaluates the arm it takes only): the shapes of nonplace_base_path_waits_run.onsa that lower right today (a borrowed argument is a path from an `if` of places, a later argument exits; a made receiver or an element of a tuple literal waits for one). They are kept apart so that a regression shows.
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [mkh(n), mkh(n + 1)]
+}
+
+fn mkhh(n: U32) -> HH uses {Alloc} {
+  HH { bs: two(mk(n), mk(n + 1)), n: n }
+}
+
+fn ex(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn rb(b: Buf[F32], k: U32) -> U32 {
+  b.len() + k
+}
+
+fn rh(h: H, k: U32) -> U32 {
+  h.b.len() + h.n + k
+}
+
+impl H {
+  fn eat(move self, k: U32) -> U32 uses {Alloc} {
+    self.b.len() * 10 + k
+  }
+}
+
+fn wt_elem(c: Bool, ha: [H; 2], hb: [H; 2], k: U32) -> Option[U32] {
+  Some(rh((if c { ha } else { hb })[0], ex(k)?))
+}
+
+test "an element of an if of places is a borrowed argument and a later argument exits" {
+  assert show(wt_elem(false, hs(1), hs(3), 2)) == 8
+  assert show(wt_elem(true, hs(1), hs(3), 2)) == 4
+  assert show(wt_elem(false, hs(1), hs(3), 0)) == 9999
+}
+
+fn wt_field(c: Bool, ha: H, hb: H, k: U32) -> Option[U32] {
+  Some(rb((if c { ha } else { hb }).b, ex(k)?))
+}
+
+test "a field of an if of places is a borrowed argument and a later argument exits" {
+  assert show(wt_field(false, mkh(1), mkh(3), 2)) == 5
+  assert show(wt_field(true, mkh(1), mkh(3), 2)) == 3
+  assert show(wt_field(false, mkh(1), mkh(3), 0)) == 9999
+}
+
+fn wt_block(xa: [Buf[F32]; 2], k: U32) -> Option[U32] {
+  Some(rb(({ { xa } })[1], ex(k)?))
+}
+
+test "an element of a block in a block is a borrowed argument and a later argument exits" {
+  assert show(wt_block(two(mk(1), mk(3)), 2)) == 5
+  assert show(wt_block(two(mk(1), mk(3)), 0)) == 9999
+}
+
+fn wt_two(c: Bool, ha: H, hb: H, k: U32, j: U32) -> Option[U32] uses {Alloc} {
+  Some(rb((if c { ha } else { hb }).b, ex(k)?) + rb(mkhh(1).bs[1], ex(j)?))
+}
+
+test "a path from an if of places and an element of a made value, two borrowed arguments, an exit in each call" {
+  assert show(wt_two(false, mkh(1), mkh(3), 2, 3)) == 10
+  assert show(wt_two(true, mkh(1), mkh(3), 2, 3)) == 8
+  assert show(wt_two(false, mkh(1), mkh(3), 0, 3)) == 9999
+  assert show(wt_two(false, mkh(1), mkh(3), 2, 0)) == 9999
+}
+
+fn wt_made_elem(c: Bool, ha: [H; 2], k: U32) -> Option[U32] uses {Alloc} {
+  Some(rh((if c { ha } else { hs(3) })[0], ex(k)?))
+}
+
+test "an element of an if with a place and a made array is a borrowed argument and a later argument exits" {
+  assert show(wt_made_elem(false, hs(1), 2)) == 8
+  assert show(wt_made_elem(true, hs(1), 2)) == 4
+  assert show(wt_made_elem(false, hs(1), 0)) == 9999
+  assert show(wt_made_elem(true, hs(1), 0)) == 9999
+}
+
+fn wt_receiver(c: Bool, ha: H, hb: H, k: U32) -> Option[U32] uses {Alloc} {
+  Some(mkh(2).eat(rb((if c { ha } else { hb }).b, ex(k)?)))
+}
+
+test "a made receiver that a call owns waits and an argument holds a field of an if of places" {
+  assert show(wt_receiver(false, mkh(1), mkh(3), 2)) == 25
+  assert show(wt_receiver(true, mkh(1), mkh(3), 2)) == 23
+  assert show(wt_receiver(false, mkh(1), mkh(3), 0)) == 9999
+}
+
+fn wt_literal(c: Bool, ha: [H; 2], hb: [H; 2], k: U32) -> Option[U32] uses {Alloc} {
+  let t = (mk(2), (if c { ha } else { hb })[0].n, ex(k)?)
+  Some(t.0.len() * 100 + t.1 * 10 + t.2)
+}
+
+test "an element of a tuple literal is made, the next a Copy field of an if of places, the last exits" {
+  assert show(wt_literal(false, hs(1), hs(3), 2)) == 232
+  assert show(wt_literal(true, hs(1), hs(3), 2)) == 212
+  assert show(wt_literal(false, hs(1), hs(3), 0)) == 9999
+}

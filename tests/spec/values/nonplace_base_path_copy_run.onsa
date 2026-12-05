@@ -1,0 +1,247 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2"]
+
+// W8-04 U13-2/t, R-562 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で、Copy でなければ経路の位置を継ぐ";
+// §12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される";
+// §3.5: the operands are evaluated left to right, an `if` or a `match` evaluates the arm it takes only): the contrast of nonplace_base_path_places_run.onsa and nonplace_base_path_made_run.onsa, where the elements are Copy (`[U32; 2]`, a struct of `U32` fields, a tuple of `U32`s, an array of arrays). A path whose end is Copy is read from the tail the condition takes in each position
+// (an index, a field, a tuple number, the length, a view, a `Span` argument, a `let`, a loop, an `assert`, two paths from one base, the elements of a planar array literal, a later argument that exits). Every value is worked out by hand.
+
+struct P {
+  x: U32,
+  y: U32,
+}
+
+fn pr(n: U32) -> [U32; 2] {
+  [n, n + 1]
+}
+
+fn nn(n: U32) -> [[U32; 2]; 2] {
+  [pr(n), pr(n + 2)]
+}
+
+fn pp(n: U32) -> [P; 2] {
+  [P { x: n, y: n + 1 }, P { x: n + 2, y: n + 3 }]
+}
+
+fn tp(n: U32) -> (U32, U32) {
+  (n, n + 10)
+}
+
+fn sp(xs: Span[U32], k: U32) -> U32 {
+  xs[0] * 10 + xs[1] + k
+}
+
+fn sum_span(xs: Span[U32]) -> U32 {
+  xs[0] + xs[1]
+}
+
+fn planesu(xs: [Span[U32]; 2]) -> U32 {
+  xs[0][0] * 10 + xs[1][1]
+}
+
+fn ex(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn cp_index(c: Bool, a: [U32; 2], b: [U32; 2]) -> U32 {
+  (if c { a } else { b })[1]
+}
+
+fn cp_index_made(c: Bool, a: [U32; 2]) -> U32 {
+  (if c { a } else { pr(5) })[1]
+}
+
+test "an element of an if of arrays of Copy values" {
+  assert cp_index(true, pr(1), pr(5)) == 2
+  assert cp_index(false, pr(1), pr(5)) == 6
+}
+
+test "an element of an if with an array of Copy values and a made one" {
+  assert cp_index_made(true, pr(1)) == 2
+  assert cp_index_made(false, pr(1)) == 6
+}
+
+fn cp_struct_field(c: Bool, a: [P; 2]) -> U32 {
+  (if c { a } else { pp(5) })[1].y
+}
+
+fn cp_struct(c: Bool, a: P) -> U32 {
+  (if c { a } else { P { x: 5, y: 6 } }).y
+}
+
+test "a field of an element of an if with an array of structs of Copy fields and a made one" {
+  assert cp_struct_field(true, pp(1)) == 4
+  assert cp_struct_field(false, pp(1)) == 8
+}
+
+test "a field of an if with a struct of Copy fields and a made one" {
+  assert cp_struct(true, P { x: 1, y: 2 }) == 2
+  assert cp_struct(false, P { x: 1, y: 2 }) == 6
+}
+
+fn cp_tuple(c: Bool, t: (U32, U32)) -> U32 {
+  (if c { t } else { tp(5) }).1
+}
+
+test "an element of an if with a tuple of Copy values and a made one" {
+  assert cp_tuple(true, tp(1)) == 11
+  assert cp_tuple(false, tp(1)) == 15
+}
+
+fn cp_block() -> U32 {
+  ({ pr(4) })[0] * 10 + ({ { pr(4) } })[1]
+}
+
+fn cp_match(o: Option[U32], a: [U32; 2]) -> U32 {
+  (match o {
+    Some(n) => pr(n),
+    None => a,
+  })[1]
+}
+
+test "an element of a block that ends in a call, a block in a block" {
+  assert cp_block() == 45
+}
+
+test "an element of a match with a made array and a place" {
+  assert cp_match(Some(3), pr(8)) == 4
+  assert cp_match(None, pr(8)) == 9
+}
+
+fn cp_len(c: Bool, a: [U32; 2]) -> U32 {
+  (if c { a } else { pr(5) }).len()
+}
+
+fn cp_slice(c: Bool, a: [U32; 2]) -> U32 {
+  (if c { a } else { pr(5) }).slice(0, 1).len()
+}
+
+fn cp_span(c: Bool, a: [U32; 2]) -> U32 {
+  sum_span(if c { a } else { pr(5) })
+}
+
+fn cp_span_elem(c: Bool, aa: [[U32; 2]; 2]) -> U32 {
+  sum_span((if c { aa } else { nn(2) })[1])
+}
+
+test "the length of an if with an array of Copy values and a made one" {
+  assert cp_len(true, pr(1)) == 2
+  assert cp_len(false, pr(1)) == 2
+}
+
+test "a view of an if with an array of Copy values and a made one" {
+  assert cp_slice(true, pr(1)) == 1
+  assert cp_slice(false, pr(1)) == 1
+}
+
+test "an if with an array of Copy values and a made one is passed as a Span" {
+  assert cp_span(true, pr(1)) == 3
+  assert cp_span(false, pr(1)) == 11
+}
+
+test "an element of an if of arrays of arrays of Copy values is passed as a Span" {
+  assert cp_span_elem(true, nn(0)) == 5
+  assert cp_span_elem(false, nn(0)) == 9
+}
+
+fn cp_let(c: Bool, a: [U32; 2]) -> U32 {
+  let y = (if c { a } else { pr(5) })[1]
+  y + 1
+}
+
+fn cp_loop(c: Bool, a: [U32; 2]) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + (if c { a } else { pr(i) })[1]
+  }
+  s
+}
+
+fn cp_assert(c: Bool, a: [U32; 2]) -> U32 {
+  assert (if c { a } else { pr(5) })[0] == 5
+  1
+}
+
+fn cp_two_paths(c: Bool, a: [U32; 2]) -> U32 {
+  (if c { a } else { pr(5) })[0] * 10 + (if c { a } else { pr(5) })[1]
+}
+
+test "an element of an if of Copy arrays, bound by a let" {
+  assert cp_let(true, pr(1)) == 3
+  assert cp_let(false, pr(1)) == 7
+}
+
+test "an element of an if of Copy arrays, in a loop" {
+  assert cp_loop(true, pr(2)) == 9
+  assert cp_loop(false, pr(2)) == 6
+}
+
+test "an assert on an element of an if of Copy arrays" {
+  assert cp_assert(true, pr(5)) == 1
+  assert cp_assert(false, pr(1)) == 1
+}
+
+test "two paths from the same if of Copy arrays" {
+  assert cp_two_paths(true, pr(1)) == 12
+  assert cp_two_paths(false, pr(1)) == 56
+}
+
+fn cp_planes(c: Bool, aa: [[U32; 2]; 2]) -> U32 {
+  planesu([(if c { aa } else { nn(2) })[0], (if c { aa } else { nn(2) })[1]])
+}
+
+fn cp_planes_blocks() -> U32 {
+  planesu([({ nn(0) })[0], ({ { nn(2) } })[1]])
+}
+
+test "the elements of a planar array literal are elements of an if of arrays of Copy values" {
+  assert cp_planes(true, nn(0)) == 3
+  assert cp_planes(false, nn(0)) == 25
+}
+
+test "the elements of a planar array literal are elements of blocks that end in a call" {
+  assert cp_planes_blocks() == 5
+}
+
+fn cp_wait(c: Bool, a: [U32; 2], k: U32) -> Option[U32] {
+  Some(sp(if c { a } else { pr(2) }, ex(k)?))
+}
+
+fn cp_wait_elem(c: Bool, aa: [[U32; 2]; 2], k: U32) -> Option[U32] {
+  Some(sp((if c { aa } else { nn(2) })[1], ex(k)?))
+}
+
+fn cp_index_exit(c: Bool, a: [U32; 2], k: U32) -> Option[U32] {
+  Some((if c { a } else { pr(5) })[ex(k)?])
+}
+
+test "an if of arrays of Copy values is passed as a Span and a later argument exits" {
+  assert show(cp_wait(false, pr(1), 2)) == 25
+  assert show(cp_wait(true, pr(1), 2)) == 14
+  assert show(cp_wait(false, pr(1), 0)) == 9999
+}
+
+test "an element of an if of arrays of arrays of Copy values is passed as a Span and a later argument exits" {
+  assert show(cp_wait_elem(false, nn(0), 2)) == 47
+  assert show(cp_wait_elem(true, nn(0), 2)) == 25
+  assert show(cp_wait_elem(false, nn(0), 0)) == 9999
+}
+
+test "an exit in the index of an if of arrays of Copy values" {
+  assert show(cp_index_exit(false, pr(1), 1)) == 6
+  assert show(cp_index_exit(true, pr(1), 1)) == 2
+  assert show(cp_index_exit(false, pr(1), 0)) == 9999
+}

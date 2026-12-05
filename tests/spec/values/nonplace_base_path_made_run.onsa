@@ -1,0 +1,299 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2", "§3.5"]
+
+// W8-04 U13-2/t, R-562 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で、Copy でなければ経路の位置を継ぐ";
+// §12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される";
+// §3.5: the operands are evaluated left to right, an `if` or a `match` evaluates the arm it takes only): the base of a path is an `if`, a `match` or a block that is no place, and a tail (one or all) is a made value (the result of a call, or a literal), of a type that is not Copy. The value made is a temporary: it is read by the path and dropped where the use ends (the call or the operation that reads it,
+// §12.2), so the value is the one of the tail the condition takes, and the interpreter leaves no `Buf` behind. The tails are a place and a made value mixed in one `if` or `match`, made in both, a block with a statement, an `if` in a block, a block in an `if`, an `if` in an `if`; the path is read
+// for a length, as a `Span` argument, as a view, as a Copy field bound by a `let`, in a loop (with a `continue`), in an `assert`, twice from the same base, and as the elements of a planar array literal. Both arms are run. Every value is worked out by hand (`Buf.zeroed(n)` has `n` elements, `hs(n)` is
+// `[H { b: n elements, n: n }, H { b: n + 1 elements, n: n + 1 }]`). The interpreter's count of the `Buf`s that are not dropped is 0 after each test (a test of `onsa_tests`). The last test is of U13-1's net (a made value of a tail that waits for a call).
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [mkh(n), mkh(n + 1)]
+}
+
+fn mkhh(n: U32) -> HH uses {Alloc} {
+  HH { bs: two(mk(n), mk(n + 1)), n: n }
+}
+
+fn len_of(xs: Span[F32]) -> U32 {
+  xs.len()
+}
+
+fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+fn side(n: U32) -> U32 {
+  n
+}
+
+fn mk_two_tails(c: Bool) -> U32 uses {Alloc} {
+  (if c { two(mk(1), mk(2)) } else { two(mk(3), mk(4)) })[0].len()
+}
+
+test "an index of an if whose tails are both made" {
+  assert mk_two_tails(true) == 1
+  assert mk_two_tails(false) == 3
+}
+
+fn mk_block_call() -> U32 uses {Alloc} {
+  ({ two(mk(1), mk(2)) })[0].len()
+}
+
+fn mk_block_stmts() -> U32 uses {Alloc} {
+  ({
+    let k = side(2)
+    two(mk(k), mk(k + 1))
+  })[1].len()
+}
+
+test "an index of a block that ends in a call" {
+  assert mk_block_call() == 1
+}
+
+test "an index of a block with a statement that ends in a call" {
+  assert mk_block_stmts() == 3
+}
+
+fn mk_mixed_if(c: Bool, xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (if c { xa } else { two(mk(2), mk(3)) })[1].len()
+}
+
+test "an index of an if with a place in one arm and a made value in the other" {
+  assert mk_mixed_if(true, two(mk(7), mk(8))) == 8
+  assert mk_mixed_if(false, two(mk(7), mk(8))) == 3
+}
+
+fn mk_mixed_match(o: Option[U32], xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (match o {
+    Some(n) => two(mk(n), mk(n + 1)),
+    None => xb,
+  })[1].len()
+}
+
+test "an index of a match with a made value in one arm and a place in the other" {
+  assert mk_mixed_match(Some(4), two(mk(6), mk(9))) == 5
+  assert mk_mixed_match(None, two(mk(6), mk(9))) == 9
+}
+
+fn mk_nested_if(c: Bool, d: Bool, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (if c {
+    if d { xa } else { two(mk(2), mk(3)) }
+  } else {
+    xb
+  })[0].len()
+}
+
+fn mk_block_in_if(c: Bool, xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (if c { { xa } } else { { two(mk(2), mk(3)) } })[0].len()
+}
+
+fn mk_if_in_block(c: Bool, xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  ({
+    if c { xa } else { two(mk(2), mk(3)) }
+  })[1].len()
+}
+
+test "an index of an if in an if, each arm a place or a made value" {
+  assert mk_nested_if(true, true, two(mk(7), mk(8)), two(mk(5), mk(6))) == 7
+  assert mk_nested_if(true, false, two(mk(7), mk(8)), two(mk(5), mk(6))) == 2
+  assert mk_nested_if(false, true, two(mk(7), mk(8)), two(mk(5), mk(6))) == 5
+  assert mk_nested_if(false, false, two(mk(7), mk(8)), two(mk(5), mk(6))) == 5
+}
+
+test "an index of an if whose arms are blocks" {
+  assert mk_block_in_if(true, two(mk(7), mk(8))) == 7
+  assert mk_block_in_if(false, two(mk(7), mk(8))) == 2
+}
+
+test "an index of a block that ends in an if" {
+  assert mk_if_in_block(true, two(mk(7), mk(8))) == 8
+  assert mk_if_in_block(false, two(mk(7), mk(8))) == 3
+}
+
+fn mk_field_len(c: Bool, ha: H) -> U32 uses {Alloc} {
+  (if c { ha } else { mkh(5) }).b.len()
+}
+
+test "a field of an if with a place and a made struct, read for the length of a Buf" {
+  assert mk_field_len(true, mkh(2)) == 2
+  assert mk_field_len(false, mkh(2)) == 5
+}
+
+fn mk_tuple_len(c: Bool, ta: (U32, Buf[F32])) -> U32 uses {Alloc} {
+  (if c { ta } else { (9, mk(6)) }).1.len()
+}
+
+test "a tuple element of an if with a place and a made tuple, read for the length of a Buf" {
+  assert mk_tuple_len(true, (7, mk(2))) == 2
+  assert mk_tuple_len(false, (7, mk(2))) == 6
+}
+
+fn mk_span_arg(c: Bool, xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  len_of((if c { xa } else { two(mk(7), mk(8)) })[0])
+}
+
+test "an element of an if with a place and a made array passed as a Span" {
+  assert mk_span_arg(true, two(mk(3), mk(4))) == 3
+  assert mk_span_arg(false, two(mk(3), mk(4))) == 7
+}
+
+fn mk_slice(c: Bool, k: U32, xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (if c { xa } else { two(mk(1), mk(5)) })[1].slice(0, k).len()
+}
+
+test "a view of an element of an if with a place and a made array, from the branch that is taken" {
+  assert mk_slice(true, 2, two(mk(1), mk(2))) == 2
+  assert mk_slice(false, 4, two(mk(1), mk(2))) == 4
+}
+
+fn mk_elem_copy(c: Bool, move ha: [H; 2]) -> U32 uses {Alloc} {
+  (if c { ha } else { hs(5) })[1].n
+}
+
+fn mk_let_copy(c: Bool, move ha: [H; 2]) -> U32 uses {Alloc} {
+  let y = (if c { ha } else { hs(5) })[1].n
+  y
+}
+
+fn mk_let_copy_borrowed(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  let y = (if c { ha } else { hs(5) })[1].n
+  y
+}
+
+test "a Copy field of an element of an if with an owned place and a made array" {
+  assert mk_elem_copy(true, hs(1)) == 2
+  assert mk_elem_copy(false, hs(1)) == 6
+}
+
+test "a Copy field of an element of an if with an owned place and a made array, bound by a let" {
+  assert mk_let_copy(true, hs(1)) == 2
+  assert mk_let_copy(false, hs(1)) == 6
+}
+
+test "a Copy field of an element of an if with a borrowed place and a made array, bound by a let" {
+  assert mk_let_copy_borrowed(true, hs(1)) == 2
+  assert mk_let_copy_borrowed(false, hs(1)) == 6
+}
+
+fn mk_loop(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 2 {
+    s = s + (if c { ha } else { hs(i) })[1].n
+  }
+  s
+}
+
+fn mk_loop_continue(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    if i == 1 {
+      continue
+    }
+    s = s + (if c { ha } else { hs(i) })[1].n
+  }
+  s
+}
+
+test "a Copy field of an element of an if with a place and a made array, in a loop" {
+  assert mk_loop(false, hs(1)) == 3
+  assert mk_loop(true, hs(4)) == 10
+}
+
+test "a Copy field of an element of an if with a place and a made array, in a loop with a continue" {
+  assert mk_loop_continue(false, hs(1)) == 4
+  assert mk_loop_continue(true, hs(4)) == 10
+}
+
+fn mk_assert(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  assert (if c { ha } else { hs(2) })[1].b.len() == 3
+  1
+}
+
+test "an assert on a path from an if with a place and a made array" {
+  assert mk_assert(true, hs(2)) == 1
+  assert mk_assert(false, hs(1)) == 1
+}
+
+test "an assert in a test on a path from an if whose tails are both made" {
+  assert (if false { hs(1) } else { hs(2) })[1].b.len() == 3
+  assert (if true { hs(1) } else { hs(2) })[1].b.len() == 2
+}
+
+fn mk_two_paths(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  (if c { ha } else { hs(4) })[1].b.len() + (if c { ha } else { hs(4) })[0].n
+}
+
+test "two paths from the same if with a place and a made array" {
+  assert mk_two_paths(true, hs(1)) == 3
+  assert mk_two_paths(false, hs(1)) == 9
+}
+
+fn mk_planes(c: Bool, ha: [H; 2]) -> U32 uses {Alloc} {
+  planes([(if c { ha } else { hs(5) })[0].b, (if c { ha } else { hs(5) })[1].b])
+}
+
+fn mk_planes_blocks() -> U32 uses {Alloc} {
+  planes([({ two(mk(1), mk(2)) })[0], ({ two(mk(3), mk(4)) })[1]])
+}
+
+fn mk_planes_mixed(c: Bool, xa: [Buf[F32]; 2], xb: Buf[F32]) -> U32 uses {Alloc} {
+  planes([xb, (if c { xa } else { two(mk(2), mk(3)) })[1]])
+}
+
+fn mk_planes_field(c: Bool, ha: HH) -> U32 uses {Alloc} {
+  planes((if c { ha } else { mkhh(3) }).bs)
+}
+
+test "the elements of a planar array literal are paths from an if with a place and a made array" {
+  assert mk_planes(true, hs(1)) == 3
+  assert mk_planes(false, hs(1)) == 11
+}
+
+test "the elements of a planar array literal are paths from blocks that end in a call" {
+  assert mk_planes_blocks() == 5
+}
+
+test "an element of a planar array literal is a Buf and another a path from an if with a made array" {
+  assert mk_planes_mixed(true, two(mk(1), mk(7)), mk(5)) == 12
+  assert mk_planes_mixed(false, two(mk(1), mk(7)), mk(5)) == 8
+}
+
+test "an array field of an if with a place and a made struct passed as the planes" {
+  assert mk_planes_field(true, mkhh(1)) == 3
+  assert mk_planes_field(false, mkhh(1)) == 7
+}
+
+fn cw_field_elem(c: Bool) -> U32 uses {Alloc} {
+  (if c { mkh(3) } else { hs(1)[0] }).b.len() + side(7)
+}
+
+test "a field of an if with a made struct in one arm and an element of a made array in the other, then a call" {
+  assert cw_field_elem(true) == 10
+  assert cw_field_elem(false) == 8
+}

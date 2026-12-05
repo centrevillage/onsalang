@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2", "§3.5"]
+
+// W8-04 U13-2/t, R-562 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で、Copy でなければ経路の位置を継ぐ";
+// §12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される";
+// §3.5: the operands are evaluated left to right, an `if` or a `match` evaluates the arm it takes only): the shapes of nonplace_base_path_made_run.onsa that lower right today (a Copy field of an `if` with a place and a made value, and an `if` whose tails are array fields of made structs passed as the planes). They are kept apart so that a regression shows.
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn mkhh(n: U32) -> HH uses {Alloc} {
+  HH { bs: two(mk(n), mk(n + 1)), n: n }
+}
+
+fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+fn mk_field_copy(c: Bool, ha: H) -> U32 uses {Alloc} {
+  (if c { ha } else { mkh(5) }).n
+}
+
+test "a Copy field of an if with a place and a made struct" {
+  assert mk_field_copy(true, mkh(2)) == 2
+  assert mk_field_copy(false, mkh(2)) == 5
+}
+
+fn mk_tuple_copy(c: Bool, ta: (U32, Buf[F32])) -> U32 uses {Alloc} {
+  (if c { ta } else { (9, mk(6)) }).0
+}
+
+test "a Copy tuple element of an if with a place and a made tuple" {
+  assert mk_tuple_copy(true, (7, mk(2))) == 7
+  assert mk_tuple_copy(false, (7, mk(2))) == 9
+}
+
+fn mk_planes_tails(c: Bool) -> U32 uses {Alloc} {
+  planes(if c { mkhh(1).bs } else { mkhh(3).bs })
+}
+
+test "an if whose tails are array fields of made structs passed as the planes" {
+  assert mk_planes_tails(true) == 3
+  assert mk_planes_tails(false) == 7
+}

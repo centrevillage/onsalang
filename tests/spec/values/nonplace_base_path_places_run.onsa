@@ -1,0 +1,196 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§12.2", "§3.5"]
+
+// W8-04 U13-2/t, R-562 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で、Copy でなければ経路の位置を継ぐ";
+// §12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される";
+// §3.5: the operands are evaluated left to right, an `if` or a `match` evaluates the arm it takes only): the base of a path (an index, a field, a tuple number) is an `if`, a `match` or a block that is no place, and each of its tails is a place (a borrowed argument, a local the function owns, a `move` argument), of a type that is not Copy
+// (`[Buf[F32]; 2]`, a struct with a `Buf` field, a tuple with a `Buf`, an array of such structs). Nothing is made, so nothing is dropped but the places' owners at the end of the function; the path is read where it stands (the length of a `Buf`, a `Span` argument, a view, a
+// Copy field, an element of a planar array literal) and the value is the one of the tail the condition takes. Both arms are run (`c` true and false). The shapes that pass today are in nonplace_base_path_places_kept_run.onsa, and the same shapes with a Copy element are in
+// nonplace_base_path_copy_run.onsa. Every value is worked out by hand (`Buf.zeroed(n)` has `n` elements, `hs(n)` is `[H { b: n elements, n: n }, H { b: n + 1 elements, n: n + 1 }]`). The interpreter's count of the `Buf`s that are not dropped is 0
+// after each test (a test of `onsa_tests`).
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [mkh(n), mkh(n + 1)]
+}
+
+fn mkhh(n: U32) -> HH uses {Alloc} {
+  HH { bs: two(mk(n), mk(n + 1)), n: n }
+}
+
+fn len_of(xs: Span[F32]) -> U32 {
+  xs.len()
+}
+
+fn planes(xs: [Span[F32]; 2]) -> U32 {
+  xs[0].len() + xs[1].len()
+}
+
+fn side(n: U32) -> U32 {
+  n
+}
+
+fn pl_index_len(c: Bool, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 {
+  (if c { xa } else { xb })[1].len()
+}
+
+test "an index of an if whose tails are borrowed arrays, read for its length" {
+  assert pl_index_len(true, two(mk(3), mk(4)), two(mk(5), mk(6))) == 4
+  assert pl_index_len(false, two(mk(3), mk(4)), two(mk(5), mk(6))) == 6
+}
+
+fn pl_owned(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (if c { xa } else { xb })[0].len()
+}
+
+test "an index of an if whose tails are arrays the function owns" {
+  assert pl_owned(true, two(mk(3), mk(4)), two(mk(5), mk(6))) == 3
+  assert pl_owned(false, two(mk(3), mk(4)), two(mk(5), mk(6))) == 5
+}
+
+fn pl_local(c: Bool) -> U32 uses {Alloc} {
+  let la = two(mk(3), mk(4))
+  let lb = two(mk(5), mk(6))
+  (if c { la } else { lb })[1].len()
+}
+
+test "an index of an if whose tails are owned locals" {
+  assert pl_local(true) == 4
+  assert pl_local(false) == 6
+}
+
+fn pl_match(o: Option[U32], xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 {
+  (match o {
+    Some(_) => xa,
+    None => xb,
+  })[0].len()
+}
+
+test "an index of a match whose arms are borrowed arrays" {
+  assert pl_match(Some(1), two(mk(3), mk(4)), two(mk(5), mk(6))) == 3
+  assert pl_match(None, two(mk(3), mk(4)), two(mk(5), mk(6))) == 5
+}
+
+fn pl_block(xa: [Buf[F32]; 2]) -> U32 {
+  ({ xa })[1].len() * 10 + ({ { xa } })[0].len()
+}
+
+fn pl_block_stmts(c: Bool, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 {
+  ({
+    assert side(2) == 2
+    if c { xa } else { xb }
+  })[1].len()
+}
+
+test "an index of a block that ends in a place, a block in a block" {
+  assert pl_block(two(mk(3), mk(4))) == 43
+}
+
+test "an index of a block with a statement before an if of places" {
+  assert pl_block_stmts(true, two(mk(3), mk(4)), two(mk(5), mk(6))) == 4
+  assert pl_block_stmts(false, two(mk(3), mk(4)), two(mk(5), mk(6))) == 6
+}
+
+fn pl_field_len(c: Bool, ha: H, hb: H) -> U32 {
+  (if c { ha } else { hb }).b.len()
+}
+
+test "a field of an if whose tails are borrowed structs, read for the length of a Buf" {
+  assert pl_field_len(true, mkh(1), mkh(3)) == 1
+  assert pl_field_len(false, mkh(1), mkh(3)) == 3
+}
+
+fn pl_tuple_len(c: Bool, ta: (U32, Buf[F32]), tb: (U32, Buf[F32])) -> U32 {
+  (if c { ta } else { tb }).1.len()
+}
+
+test "a tuple element of an if whose tails are borrowed tuples, read for the length of a Buf" {
+  assert pl_tuple_len(true, (7, mk(2)), (8, mk(4))) == 2
+  assert pl_tuple_len(false, (7, mk(2)), (8, mk(4))) == 4
+}
+
+fn pl_span_arg(c: Bool, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 {
+  len_of((if c { xa } else { xb })[0])
+}
+
+test "an element of an if of borrowed arrays passed as a Span" {
+  assert pl_span_arg(true, two(mk(3), mk(4)), two(mk(5), mk(6))) == 3
+  assert pl_span_arg(false, two(mk(3), mk(4)), two(mk(5), mk(6))) == 5
+}
+
+fn pl_slice(c: Bool, k: U32, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 {
+  (if c { xa } else { xb })[1].slice(0, k).len()
+}
+
+test "a view of an element of an if of borrowed arrays, from the branch that is taken" {
+  assert pl_slice(true, 4, two(mk(1), mk(5)), two(mk(1), mk(2))) == 4
+  assert pl_slice(false, 4, two(mk(1), mk(2)), two(mk(1), mk(5))) == 4
+}
+
+fn pl_two_paths(c: Bool, ha: [H; 2], hb: [H; 2]) -> U32 {
+  (if c { ha } else { hb })[1].b.len() + (if c { ha } else { hb })[0].n
+}
+
+test "two paths from the same if of borrowed arrays of structs" {
+  assert pl_two_paths(true, hs(1), hs(3)) == 3
+  assert pl_two_paths(false, hs(1), hs(3)) == 7
+}
+
+fn pl_assert(c: Bool, ha: [H; 2], hb: [H; 2]) -> U32 {
+  assert (if c { ha } else { hb })[0].b.len() == 3
+  1
+}
+
+test "an assert on a path from an if of borrowed arrays of structs" {
+  assert pl_assert(true, hs(3), hs(1)) == 1
+  assert pl_assert(false, hs(1), hs(3)) == 1
+}
+
+fn pl_planes(c: Bool, ha: [H; 2], hb: [H; 2]) -> U32 {
+  planes([(if c { ha } else { hb })[0].b, (if c { ha } else { hb })[1].b])
+}
+
+fn pl_planes_blocks(xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 {
+  planes([({ xa })[0], ({ { xb } })[1]])
+}
+
+fn pl_planes_field(c: Bool, ha: HH, hb: HH) -> U32 {
+  planes((if c { ha } else { hb }).bs)
+}
+
+test "the elements of a planar array literal are paths from an if of places" {
+  assert pl_planes(true, hs(1), hs(3)) == 3
+  assert pl_planes(false, hs(1), hs(3)) == 7
+}
+
+test "the elements of a planar array literal are paths from blocks of places" {
+  assert pl_planes_blocks(two(mk(1), mk(2)), two(mk(3), mk(4))) == 5
+}
+
+test "an array field of an if of borrowed structs passed as the planes" {
+  assert pl_planes_field(true, mkhh(1), mkhh(3)) == 3
+  assert pl_planes_field(false, mkhh(1), mkhh(3)) == 7
+}

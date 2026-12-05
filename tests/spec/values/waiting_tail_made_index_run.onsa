@@ -1,0 +1,156 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.2", "§3.5", "§5.2", "§9.1"]
+
+// W8-04 U13-2/t, the net of U13-1 (§12.2: "一時の値（場所でない値。呼び出しの結果、…）を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される。その前に早い出口で抜けるときは、抜けるときに破棄される"):
+// a block or an `if` whose tail is an element of a made array (`two(mk(1), mk(2))[1]`, a place's element in the other arm) is the receiver or a borrowed argument, and a call or an operand that waits follows (`side(7)`, `?`). The array made is a temporary and is dropped
+// where its use ends, in a loop too, on the way that exits too (§3.5: left to right). Every value is worked out by hand (`Buf.zeroed(n)` has `n` elements). The interpreter's count of the `Buf`s that are not dropped is 0 after each test (a test of `onsa_tests`).
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+fn mkhh(n: U32) -> HH uses {Alloc} {
+  HH { bs: two(mk(n), mk(n + 1)), n: n }
+}
+
+struct HH {
+  bs: [Buf[F32]; 2],
+  n: U32,
+}
+
+fn ex(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn side(n: U32) -> U32 {
+  n
+}
+
+fn rb(b: Buf[F32], k: U32) -> U32 {
+  b.len() + k
+}
+
+fn tri(move a: Buf[F32], b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  a.len() + b.len() + k
+}
+
+fn cw_len_side() -> U32 uses {Alloc} {
+  ({ two(mk(1), mk(2))[1] }).len() + side(7)
+}
+
+fn cw_side_len() -> U32 uses {Alloc} {
+  side(7) + ({ two(mk(1), mk(2))[1] }).len()
+}
+
+test "the receiver is a block that ends in an element of a made array, then a call" {
+  assert cw_len_side() == 9
+}
+
+test "a call, then the receiver is a block that ends in an element of a made array" {
+  assert cw_side_len() == 9
+}
+
+fn cw_if_len(c: Bool, xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (if c { two(mk(1), mk(2))[1] } else { xb[0] }).len() + side(7)
+}
+
+test "the receiver is an if with an element of a made array in one arm and an element of a place in the other, then a call" {
+  assert cw_if_len(true, two(mk(5), mk(6))) == 9
+  assert cw_if_len(false, two(mk(5), mk(6))) == 12
+}
+
+fn cw_match(o: Option[U32], xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  (match o {
+    Some(n) => two(mk(n), mk(n + 1))[1],
+    None => xb[0],
+  }).len() + side(7)
+}
+
+test "the receiver is a match with an element of a made array in one arm and of a place in the other, then a call" {
+  assert cw_match(Some(4), two(mk(8), mk(6))) == 12
+  assert cw_match(None, two(mk(8), mk(6))) == 15
+}
+
+fn cw_arg() -> U32 uses {Alloc} {
+  rb({ two(mk(1), mk(2))[1] }, side(3))
+}
+
+fn cw_arg_if(c: Bool, xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  rb(if c { two(mk(1), mk(2))[1] } else { xb[0] }, side(3))
+}
+
+test "a borrowed argument is a block that ends in an element of a made array, then a call" {
+  assert cw_arg() == 5
+}
+
+test "a borrowed argument is an if with an element of a made array in one arm and of a place in the other, then a call" {
+  assert cw_arg_if(true, two(mk(5), mk(6))) == 5
+  assert cw_arg_if(false, two(mk(5), mk(6))) == 8
+}
+
+fn cw_exit(k: U32) -> Option[U32] uses {Alloc} {
+  Some(({ two(mk(1), mk(2))[1] }).len() + ex(k)?)
+}
+
+fn cw_exit_if(c: Bool, xb: [Buf[F32]; 2], k: U32) -> Option[U32] uses {Alloc} {
+  Some((if c { two(mk(1), mk(2))[1] } else { xb[0] }).len() + ex(k)?)
+}
+
+fn cw_own(k: U32) -> Option[U32] uses {Alloc} {
+  Some(tri(mk(1), { two(mk(2), mk(3))[1] }, ex(k)?))
+}
+
+test "the receiver is a block that ends in an element of a made array, then a call that exits" {
+  assert show(cw_exit(3)) == 5
+  assert show(cw_exit(0)) == 9999
+}
+
+test "the receiver is an if with an element of a made array, then a call that exits" {
+  assert show(cw_exit_if(true, two(mk(5), mk(6)), 3)) == 5
+  assert show(cw_exit_if(false, two(mk(5), mk(6)), 3)) == 8
+  assert show(cw_exit_if(true, two(mk(5), mk(6)), 0)) == 9999
+  assert show(cw_exit_if(false, two(mk(5), mk(6)), 0)) == 9999
+}
+
+test "a made value that a call owns waits, a borrowed argument is a block that ends in an element of a made array, a call exits" {
+  assert show(cw_own(2)) == 6
+  assert show(cw_own(0)) == 9999
+}
+
+fn cw_loop(c: Bool, xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + (if c { two(mk(i), mk(2))[1] } else { xb[0] }).len() + side(1)
+  }
+  s
+}
+
+test "an if with an element of a made array in one arm and of a place in the other, then a call, in a loop" {
+  assert cw_loop(true, two(mk(5), mk(6))) == 9
+  assert cw_loop(false, two(mk(5), mk(6))) == 18
+}
+
+fn cw_field_bs() -> U32 uses {Alloc} {
+  ({ mkhh(1).bs[1] }).len() + side(7)
+}
+
+test "the receiver is a block that ends in an element of an array field of a made struct, then a call" {
+  assert cw_field_bs() == 9
+}

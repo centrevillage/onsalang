@@ -252,18 +252,18 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         AK::Call { callee, args, .. } => return lower_call(lw, cx, e, *callee, args, ty),
         AK::Field { base, name } => {
             let b = lower_expr(lw, cx, *base)?;
-            return inside(b, |b| field_by_name(lw, b, &name.name, span));
+            return inside(lw, cx, b, |lw, _, b| field_by_name(lw, b, &name.name, span));
         }
         AK::TupleIndex { base, index, .. } => {
             let b = lower_expr(lw, cx, *base)?;
-            return inside(b, |b| field(lw, b, *index));
+            return inside(lw, cx, b, |lw, _, b| field(lw, b, *index));
         }
         AK::Index { base, index: i } => {
             let b = lower_expr(lw, cx, *base)?;
             let i = lower_expr(lw, cx, *i)?;
             // The whole `xs[i]`, not its base: the position of its panic
             // (§18.1, S-233).
-            return inside(b, |b| {
+            return inside(lw, cx, b, |lw, _, b| {
                 let mut x = index(b, i, &lw.m.tys)?;
                 x.span = span;
                 Ok(x)

@@ -365,3 +365,53 @@ planes(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, xb] }) + side(7)\n}\n";
     in_order("t.view_tail", &["= len(slice(span(__tmp[known 1:U32])", tmp, "t.side(7:U32)"]);
     in_order("t.planar_tail", &["= t.planes(", "drop if_live __tmp via __drop.A2_Buf_F32", "t.side(7:U32)"]);
 }
+
+/// W8-04 U13-2 (R-562, V-11): the base of a path or a view that is no place
+/// is held by `lower::build::inside` alone. Of a type not Copy, a fork whose
+/// tails are all reads of places (an `if`, a `match`, one at the end of
+/// nested blocks) is named once by a `let unowned __base`, and the path is
+/// of that place; nested blocks are flat, their statements before the path;
+/// a base Copy is as it was (the normal form names it, no `__base`).
+#[test]
+fn a_base_that_is_no_place_is_held_as_a_place() {
+    let src = "pub struct H {\n  b: Buf[F32],\n  n: U32,\n}\n\
+fn g(n: U32) -> U32 {\n  n\n}\n\
+fn if_index(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  \
+(if c { xa } else { xb })[1].len()\n}\n\
+fn if_field(c: Bool, move ha: H, move hb: H) -> U32 uses {Alloc} {\n  (if c { ha } else { hb }).b.len()\n}\n\
+fn match_view(o: Option[U32], move xa: Buf[F32], move xb: Buf[F32]) -> U32 uses {Alloc} {\n  \
+(match o { Some(_) => xa, None => xb }).len()\n}\n\
+fn flat(move xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  ({ let _ = g(1)\n    { let _ = g(2)\n      xa } })[0].len()\n}\n\
+fn flat_fork(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  \
+({ let _ = g(1)\n    { if c { xa } else { xb } } })[0].len()\n}\n\
+fn copy_fork(c: Bool, xa: [U32; 2], xb: [U32; 2], i: U32) -> U32 {\n  (if c { xa } else { xb })[i]\n}\n";
+    let m = super::core(src);
+    let fork = |ty: &str, a: &str, b: &str| format!("let unowned __base: {ty} = if c {{; {a}; }} else {{; {b}; ");
+    let drops = "drop xa via __drop.A2_Buf_F32; drop xb via __drop.A2_Buf_F32; __v";
+    let ab = fork("[Buf[F32]; 2]", "xa", "xb");
+    for (name, want) in [
+        ("t.if_index", format!("{ab}let __v: U32 = len(span(__base[known 1:U32])); {drops}")),
+        (
+            "t.if_field",
+            format!(
+                "{}let __v: U32 = len(span(__base.0)); drop ha via __drop.t_H; drop hb via __drop.t_H; __v",
+                fork("t.H", "ha", "hb")
+            ),
+        ),
+        (
+            "t.match_view",
+            "let unowned __base: Buf[F32] = switch o {; Some => {; xa; None => {; xb; \
+             let __v: U32 = len(span(__base)); drop xa; drop xb; __v"
+                .into(),
+        ),
+        (
+            "t.flat",
+            "t.g(1:U32); t.g(2:U32); let __v: U32 = len(span(xa[known 0:U32])); drop xa via __drop.A2_Buf_F32; __v"
+                .into(),
+        ),
+        ("t.flat_fork", format!("t.g(1:U32); {ab}let __v: U32 = len(span(__base[known 0:U32])); {drops}")),
+        ("t.copy_fork", "let __t: [U32; 2] = if c {; xa; } else {; xb; __t[i]".into()),
+    ] {
+        assert_eq!(body_of(&m, name), want, "{name}");
+    }
+}

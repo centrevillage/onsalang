@@ -88,7 +88,7 @@ pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, want: CTy, mode: 
 /// The view of the sequence `e`; of a block whose value is a place (a
 /// temporary named), of its value in it ([`inside`]).
 pub(crate) fn span_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R<Expr> {
-    inside(e, |e| view_of(lw, cx, e, mode))
+    inside(lw, cx, e, |lw, cx, e| view_of(lw, cx, e, mode))
 }
 
 fn view_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R<Expr> {
