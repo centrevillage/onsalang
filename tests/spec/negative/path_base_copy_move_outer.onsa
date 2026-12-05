@@ -3,7 +3,7 @@
 // spec = ["§5.2", "§18.1"]
 // fixes = 1
 
-// S-1281 (ii), S-1282 (F3'), R-553 (§5.2: "それ以外の位置（文、条件、二項演算子の被演算子、添字、範囲の端、借用と `inout` の引数）に置いたブロックの末尾の `move` は E0703 で、末尾の `move` ごとに一件、その
+// S-1281 (ii), S-1282 (F3'), R-553 (§5.2: "それ以外の位置（文、条件、二項演算子の被演算子、添字の式とその基、フィールドを読む基、範囲の端、借用と `inout` の引数）に置いたブロックの末尾の `move` は E0703 で、末尾の `move` ごとに一件、その
 // `move` を消す修正候補を示す"; "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基"): a `move` that is written at a tail whose root is a place outside
 // (an owned local or a `move` parameter), where the tail is the base of a path whose value is `Copy`. The base reads the field and consumes nothing, so the `move` is an E0703 at its operand, in every
 // position (the head of a `let` and of a `var`, the right side of an assignment, an element of a tuple, a struct, an array and a constructor, the argument of a `move` parameter, the return value, the operand of

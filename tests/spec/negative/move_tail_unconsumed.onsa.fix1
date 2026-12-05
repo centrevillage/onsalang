@@ -9,7 +9,7 @@
 // leaves = ["74:29 E0703"]
 
 // S-605, S-343 (§5.2: "`match` と `for` の見出しに置いたブロックの末尾にも `move` を書け、そのとき腕の束縛と反復は所有になる（§5.4）。それ以外の位置
-// （文、条件、二項演算子の被演算子、添字、範囲の端、借用と `inout` の引数）に置いたブロックの末尾の `move` は E0703 で、末尾の `move` ごとに一件、その
+// （文、条件、二項演算子の被演算子、添字の式とその基、フィールドを読む基、範囲の端、借用と `inout` の引数）に置いたブロックの末尾の `move` は E0703 で、末尾の `move` ごとに一件、その
 // `move` を消す修正候補を示す"; "返り値の位置に書いた `move` … は意味を変えない余分な情報で、検査は受け付ける"): a `move` at the end of a block, an
 // `if` or a `match` that is placed where nothing is consumed is an E0703 at the operand of the `move`, and the one candidate removes it. The positions here
 // are a borrowed argument, the condition of an `if` and of a `while`, an operand of a binary operator, an index, and the two ends of the range

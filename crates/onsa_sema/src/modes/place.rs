@@ -48,6 +48,13 @@ impl Place {
         }
         p
     }
+
+    /// Whether every step is a field or a tuple element (no element, no
+    /// payload): a path a value is taken out of (§5.2, S-85, S-1034), the
+    /// whole too. The one test of it.
+    pub(super) fn fields(&self) -> bool {
+        self.proj.iter().all(|s| matches!(s, Proj::Field(_) | Proj::Elem(_)))
+    }
 }
 
 /// The place `e` is, through parentheses: a local, and its fields, tuple

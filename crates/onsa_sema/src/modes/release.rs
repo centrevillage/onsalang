@@ -14,7 +14,7 @@ use onsa_syntax::ast::ExprId;
 
 use super::check::{Changed, Walker};
 use super::flow::Run;
-use super::place::{Place, Proj, bound_by, place_of};
+use super::place::{Place, bound_by, place_of};
 use super::state::{Releases, within};
 use crate::Kind;
 use crate::binding::{Bind, Head};
@@ -55,7 +55,7 @@ impl Walker<'_> {
     /// `impl` is E0200).
     pub(super) fn release(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), kind: Kind) {
         let (l, whole) = (p.root, p.proj.is_empty());
-        let fields = p.proj.iter().all(|s| matches!(s, Proj::Field(_) | Proj::Elem(_)));
+        let fields = p.fields();
         let state = self.info.locals[l.0 as usize].state;
         if kind == Kind::Copy {
             return;

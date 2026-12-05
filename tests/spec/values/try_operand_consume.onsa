@@ -4,7 +4,7 @@
 
 // S-784, S-786, S-790 (§9.1, §5.2): "`?` の被演算子は消費する位置で、`move self` のメソッドの受け手と同じく印を書か
 // ない（§5.2）。場所の被演算子は §5.2 の消費の規則に従う: 所有の Affine の場所は移って以後使えず（E0704）、Affine
-// のフィールドの経路は根の全体を消費し、… Dup の場所は複製する。… 場所でない被演算子（`f()?`）は一時の値を消費する". The
+// のフィールドの経路は根の全体を消費し、… Dup の場所は複製する（所有する束縛とそのフィールドの経路で移せるときは移す、§5.2）。… 場所でない被演算子（`f()?`）は一時の値を消費する". The
 // operand of a postfix `?` takes no `move`: an owned Affine place (a `move` parameter, a local, a binding of an
 // owned heading) is moved by the `?`, a Dup place is copied (so it can be used again), a value that is not a
 // place (a call) is consumed. A block or an `if` that is the operand takes no mark on the tails either, as at the

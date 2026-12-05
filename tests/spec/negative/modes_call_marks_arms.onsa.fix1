@@ -4,7 +4,7 @@
 // fixes = 1
 
 // S-100, W4-07 (§5.2: "ブロックの末尾の式（`if` と `match` の腕、ブロック式の末尾）は、そのブロックが置かれた位置を継ぐ。消費する位置に
-// 置いたブロックでは、各腕を `let y = <腕の値>` と書いたときと同じに扱う。Affine の変数（フィールドの経路を含む）には `move` を書き、
+// 置いたブロックでは、各腕を `let y = <腕の値>` と書いたときと同じに扱う。"; "Affine の変数（フィールドの経路を含む）には `move` を書き（…）、
 // 新しく作った値と Copy の値には書かない"): the argument of a `move` parameter that is an `if` or a `match` takes the position of
 // the argument, so an owned Affine place at the end of an arm needs the `move` there and the error is at that arm (the place of
 // the unmarked variable), not at the `if`; the one candidate inserts the `move` in the arm, and the arm of a value that is new

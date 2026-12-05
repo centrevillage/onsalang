@@ -1,0 +1,148 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.2", "§3.5", "§4.5"]
+
+// W8-04 U8 (the mend of its break, medium 1), S-1034 (a) (§5.2: "struct とタプルのフィールドの経路（`p.0`、`self.s`、`p.a.s`）の値が Copy でない Dup の値なら、根の型によらず同じ判定で、置けるならそのフィールドを取り出し（下の段落）、置けなければ複製で、全体の破棄が残る";
+// "置けるのは、その後で使わず（ループの次の反復と、そこから派生した借用束縛の使用を含む、E0704）、同じ呼び出しの他の引数・受け手と重ならず（下の E0702 と同じ判定）... ときである。置けなければ複製し、元の値はその束縛の終わりで破棄される。どちらでも値は同じで、後で使っても誤りにならない";
+// "対象は struct とタプルのフィールドの経路で（`move s.inner.buf` も可）"; §4.5: a type parameter without a bound has `Dup` and not `Copy`; §3.5: "左から右に評価する"): a path of two or more steps (struct fields, tuple elements, and the two mixed) to a field of type
+// `T` (a type parameter with no `Copy`) in a root that also holds `Buf`s at every level, put at a consuming position. Each function is run with `T == U32`, so the value is the same whether the path is taken out (the root is consumed and the rest, every `Buf`, is dropped there) or copied
+// (the whole root is dropped at its end). Some paths are taken out (nothing reads the root after them); others are copied, because the root is read after them (in the same expression, after a branch, in the next turn of a loop) or another argument of the same call
+// is in the root. What the tests see is a rest that is dropped where the path is copied: then a `Buf` of the root is read after it is freed. The one-step paths are in values/generic_copy_takeout_run.onsa. Every value is worked out by hand: `mko(k)` holds `k` at `i.v` and at
+// `t.0.0`, and `Buf`s of the lengths `k + 1` (`i.b`), `k + 2` (`k`) and 1 (`t.0.1`), and 3 at `t.1`; `f3(x)` is 3 and `f4(x, y)` is 4. With `k == 2` the lengths are 3, 4 and 1.
+
+pub struct In[T] {
+  v: T,
+  b: Buf[F32],
+}
+
+pub struct Out[T] {
+  i: In[T],
+  k: Buf[F32],
+  t: ((T, Buf[F32]), U32),
+}
+
+fn f3[T](move x: T) -> U32 uses {Alloc} {
+  3
+}
+
+fn f4[T](move x: T, move y: T) -> U32 uses {Alloc} {
+  4
+}
+
+fn mko(k: U32) -> Out[U32] uses {Alloc} {
+  Out { i: In { v: k, b: Buf.zeroed(k + 1) }, k: Buf.zeroed(k + 2), t: ((k, Buf.zeroed(1)), 3) }
+}
+
+// ------------------------------------------------------------------ the path is taken out
+
+fn get_iv[T](move o: Out[T]) -> T uses {Alloc} {
+  o.i.v
+}
+
+fn get_t00[T](move o: Out[T]) -> T uses {Alloc} {
+  o.t.0.0
+}
+
+fn take_last[T](move o: Out[T]) -> U32 uses {Alloc} {
+  f3(o.i.v)
+}
+
+fn read_before[T](move o: Out[T]) -> (U32, T) uses {Alloc} {
+  (o.i.b.len() + o.k.len(), o.i.v)
+}
+
+fn read_before_tuple[T](move o: Out[T]) -> U32 uses {Alloc} {
+  o.t.0.1.len() + o.t.1 + f3(o.t.0.0)
+}
+
+fn let_last[T](move o: Out[T]) -> U32 uses {Alloc} {
+  let n = o.k.len()
+  let x = o.t.0.0
+  n + f3(x)
+}
+
+test "a path of two or more steps that is taken out" {
+  assert get_iv(mko(2)) == 2
+  assert get_t00(mko(5)) == 5
+  assert take_last(mko(2)) == 3
+  let r = read_before(mko(2))
+  assert r.0 == 7
+  assert r.1 == 2
+  assert read_before_tuple(mko(2)) == 7
+  assert let_last(mko(2)) == 7
+}
+
+// ------------------------------------------------------------------ the root is read after the path, so it is copied
+
+fn after_sum[T](move o: Out[T]) -> U32 uses {Alloc} {
+  f3(o.i.v) + o.k.len() + o.i.b.len()
+}
+
+fn after_let[T](move o: Out[T]) -> U32 uses {Alloc} {
+  let y = o.i.v
+  f3(y) + o.k.len()
+}
+
+fn after_tuple[T](move o: Out[T]) -> (T, U32) uses {Alloc} {
+  let v = o.t.0.0
+  (v, o.t.0.1.len() + o.i.b.len())
+}
+
+fn after_branch[T](move o: Out[T], c: Bool) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  if c {
+    s = f3(o.t.0.0)
+  }
+  s + o.t.1 + o.k.len()
+}
+
+fn after_two[T](move o: Out[T]) -> U32 uses {Alloc} {
+  let a = o.t.0.0
+  let b = o.i.v
+  f4(a, b) + o.k.len()
+}
+
+fn in_loop[T](move o: Out[T]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  while s < 6 {
+    s = s + f3(o.t.0.0)
+  }
+  s
+}
+
+fn exit_or_after[T](move o: Out[T], c: Bool) -> U32 uses {Alloc} {
+  if c {
+    return f3(o.i.v)
+  }
+  f3(o.t.0.0) + o.t.0.1.len()
+}
+
+test "a path of two or more steps that is copied, because the root is read after it" {
+  assert after_sum(mko(2)) == 10
+  assert after_let(mko(2)) == 7
+  let r = after_tuple(mko(2))
+  assert r.0 == 2
+  assert r.1 == 4
+  assert after_branch(mko(2), true) == 10
+  assert after_branch(mko(2), false) == 7
+  assert after_two(mko(2)) == 8
+  assert in_loop(mko(2)) == 6
+  assert exit_or_after(mko(2), true) == 3
+  assert exit_or_after(mko(2), false) == 4
+}
+
+// ------------------------------------------------------------------ another argument of the same call is in the root
+
+fn same_call[T](move o: Out[T]) -> U32 uses {Alloc} {
+  f4(o.t.0.0, o.i.v) + o.k.len()
+}
+
+fn same_call_last[T](move o: Out[T]) -> U32 uses {Alloc} {
+  f4(o.i.v, o.t.0.0)
+}
+
+test "two paths of two or more steps in the same call are copied" {
+  assert same_call(mko(2)) == 8
+  assert same_call_last(mko(2)) == 4
+}

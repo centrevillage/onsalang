@@ -9,7 +9,7 @@ use onsa_syntax::ast::ExprId;
 
 use super::check::Walker;
 use super::flow::Run;
-use super::place::{Place, Proj, place_of};
+use super::place::{Place, place_of};
 use super::walk::{Pos, Row};
 use super::write::Of;
 use crate::Kind;
@@ -37,7 +37,8 @@ pub(super) enum Movable {
     /// borrow: it cannot move.
     Inout,
     Borrowed,
-    /// An element of an owned array: it moves with the array only.
+    /// An element of an owned array (a path not of fields only,
+    /// [`Place::fields`]): it moves with the array only.
     Element,
     /// An owned Affine place: it moves.
     Owned,
@@ -80,7 +81,7 @@ impl Walker<'_> {
             (kind @ (Kind::Copy | Kind::Shared), _) => Movable::Copied(kind),
             (_, Bind::Inout) => Movable::Inout,
             (_, Bind::Borrow { .. }) => Movable::Borrowed,
-            (_, Bind::Owned | Bind::OwnedMut) if p.proj.contains(&Proj::Index) => Movable::Element,
+            (_, Bind::Owned | Bind::OwnedMut) if !p.fields() => Movable::Element,
             (_, Bind::Owned | Bind::OwnedMut) => Movable::Owned,
         })
     }
@@ -172,7 +173,7 @@ impl Walker<'_> {
     pub(super) fn move_place(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), of: Of) {
         if !p.proj.is_empty() {
             self.m.takes.insert(at, p.clone());
-            if p.proj.iter().any(|s| matches!(s, Proj::Index | Proj::Payload)) {
+            if !p.fields() {
                 bug(Some(at), "a field taken out through an element or a payload")
             }
             let rest = Taken { root: p.root, at: x, path: p.proj.clone() };
