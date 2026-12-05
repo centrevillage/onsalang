@@ -99,8 +99,8 @@ fn a_head_of_a_path_taken_out_is_a_value_made() {
 }
 
 /// V-11 reads the `Move` of the path as a path moved: the Core lowered
-/// passes with no read of a path of a temporary made opaque (U6-2's
-/// `owned_taken`), and the form before U6-2b (the path read, no rest
+/// passes with no read of a path of a temporary made opaque (U6-2's rule
+/// `owned_taken`, which U6-2b removed), and the form before U6-2b (the path read, no rest
 /// dropped) leaves the root live where the function returns; so does each
 /// change alone, as a path moved or dropped leaves its root of a tree of
 /// its parts (U6-3, decided 1), of a leaf live.

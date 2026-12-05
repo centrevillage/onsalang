@@ -1,0 +1,56 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.2", "§3.5", "§4.5", "§7"]
+
+// W8-04 U8/t (§5.2: "所有する値の Affine のフィールドを消費する位置に置くと ... `s` 全体を消費する。取り出したフィールド以外はその場で破棄され"; "総称の `T: ?Dup` の値は Affine でありうるので `move` を書く"; §3.5: "左から右に評価する"; §4.5: a type parameter with `?Dup` may be Affine): the shapes of
+// values/generic_copy_takeout_run.onsa with a field of type `T: ?Dup`, which is an Affine take-out whatever `T` is instantiated with (so it is the take-out of S-85, not a copy), run with `T == I32`. A field `w.x` of `T: ?Dup` that is put at a consuming position (the tail, an element of a tuple literal, the argument of a call whose earlier argument reads the rest `w.b`) takes the root `w` whole
+// and drops the rest, the `Buf`, there. So the rest has to be read before the path (`(w.b.len(), move w.x)`, `w.b.len() + take2a(0, move w.x)`, `take2a(w.b.len(), move w.x)`, a `let n = w.b.len()` before): the value is the length that was read, and a program that drops the rest too early reads a freed `Buf`, which the interpreter reports as an internal error. The index that takes the path of a root that is indexed
+// (`w.b[take2a(1, move w.x)]`) is an E0702 for an Affine value (§5.2: "Affine のフィールドの経路の `move` は根の全体を消費する ので、根のどの場所とも重なる"), so it is not here. The take-out is lowered since the work W8-04 U8.
+// Every value is worked out by hand: `mkwa(x, n)` is a struct with `x` and a buffer of length `n`; `take2a(n, x)` is `n`.
+
+pub struct WA[T: ?Dup] {
+  x: T,
+  b: Buf[F32],
+}
+
+fn mkwa[T: ?Dup](move x: T, n: U32) -> WA[T] uses {Alloc} {
+  WA { x: move x, b: Buf.zeroed(n) }
+}
+
+fn take2a[T: ?Dup](n: U32, move x: T) -> U32 uses {Alloc} {
+  n
+}
+
+fn wxa[T: ?Dup](move w: WA[T]) -> T uses {Alloc} {
+  w.x
+}
+
+fn splita[T: ?Dup](move w: WA[T]) -> (U32, T) uses {Alloc} {
+  (w.b.len(), move w.x)
+}
+
+fn plusa[T: ?Dup](move w: WA[T]) -> U32 uses {Alloc} {
+  w.b.len() + take2a(0, move w.x)
+}
+
+fn recva[T: ?Dup](move w: WA[T]) -> U32 uses {Alloc} {
+  take2a(w.b.len(), move w.x) + 1
+}
+
+fn afters[T: ?Dup](move w: WA[T]) -> (U32, T) uses {Alloc} {
+  let n = w.b.len()
+  (n, move w.x)
+}
+
+test "the shapes with a type parameter that is not Dup" {
+  assert wxa(mkwa(3, 2)) == 3
+  let s = splita(mkwa(3, 2))
+  assert s.0 == 2
+  assert s.1 == 3
+  assert plusa(mkwa(1, 6)) == 6
+  assert recva(mkwa(1, 6)) == 7
+  let t = afters(mkwa(8, 4))
+  assert t.0 == 4
+  assert t.1 == 8
+}

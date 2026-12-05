@@ -449,64 +449,66 @@ rt fn rsink_o(move o: Option[Str]) -> U32 {   //@ main move |o
 }
 
 // ---------------------------------------------------------------------------------------------- (1) paths
-// A field or an element path (`p.name`, `self.s`, `t.0`, `xs[0]`) of an owned binding that is put in a consuming
-// position is a copy, and the drop of the whole stays (s.5.2: a path of a field or an element is a copy
-// and the drop of the whole stays). The report of the drop shows the line of the copy.
+// A path of fields (`p.name`, `self.s`, `t.0`, `q.p.name`) of an owned binding that is put in a consuming position
+// where it could be moved is taken out, and the root consumed: its rest is dropped there (S-1034, s.5.2), here of
+// Copy fields only, so the function has no report (the group `taken`). A path in a branch is taken out on that
+// path alone: the drop of the root on the other stays, with no note of a copy. An element path (`xs[0]`) is a
+// copy, and the drop of the whole stays; the report of the drop shows the line of the copy.
 
-//@ case path_arg fixes=1 ctl=sink g=path
-fn path_arg(move p: P) -> W {   //@ main move |p
-  eat(p.name)                   //@ note
+//@ case path_arg none g=taken
+fn path_arg(move p: P) -> W {
+  eat(p.name)
 }
 
-//@ case rpath_arg fixes=0 ctl=rsink g=path
-rt fn rpath_arg(move p: P) -> W {   //@ main move |p
-  reat(p.name)                      //@ note
+//@ case rpath_arg none g=taken
+rt fn rpath_arg(move p: P) -> W {
+  reat(p.name)
 }
 
-//@ case path_let_move fixes=1 ctl=sink g=path
-fn path_let_move(move p: P) -> Str {   //@ main move |p
-  let s = move p.name                  //@ note
+//@ case path_let_move none g=taken
+fn path_let_move(move p: P) -> Str {
+  let s = move p.name
   s
 }
 
-//@ case rpath_let_move fixes=0 ctl=rsink g=path
-rt fn rpath_let_move(move p: P) -> Str {   //@ main move |p
-  let s = move p.name                      //@ note
+//@ case rpath_let_move none g=taken
+rt fn rpath_let_move(move p: P) -> Str {
+  let s = move p.name
   s
 }
 
-//@ case path_self fixes=1 ctl=sink g=path
+//@ case path_self none g=taken
 impl P {
-  fn path_self(move self) -> W {   //@ main move |self
-    eat(self.name)                 //@ note
+  fn path_self(move self) -> W {
+    eat(self.name)
   }
 }
 
-//@ case rpath_self fixes=0 ctl=rsink g=path
+//@ case rpath_self none g=taken
 impl P {
-  rt fn rpath_self(move self) -> W {   //@ main move |self
-    reat(self.name)                    //@ note
+  rt fn rpath_self(move self) -> W {
+    reat(self.name)
   }
 }
 
-//@ case path_deep fixes=1 ctl=sink g=path
-fn path_deep(move q: Q) -> W {   //@ main move |q
-  eat(q.p.name)                  //@ note
+//@ case path_deep none g=taken
+fn path_deep(move q: Q) -> W {
+  eat(q.p.name)
 }
 
-//@ case rpath_deep fixes=0 ctl=rsink g=path
-rt fn rpath_deep(move q: Q) -> W {   //@ main move |q
-  reat(q.p.name)                     //@ note
+//@ case rpath_deep none g=taken
+rt fn rpath_deep(move q: Q) -> W {
+  reat(q.p.name)
 }
 
-//@ case path_tuple fixes=1 ctl=sink g=path
-fn path_tuple(move t: (Str, U32)) -> Str {   //@ main move |t
-  t.0                                        //@ note
+//@ case path_tuple none g=taken
+fn path_tuple(move t: (Str, U32)) -> Str {
+  t.0
 }
 
-//@ case rpath_tuple fixes=0 ctl=rsink g=path
-rt fn rpath_tuple(move t: (Str, U32)) -> Str {   //@ main move |t
-  t.0                                            //@ note
+//@ case rpath_tuple none g=taken
+rt fn rpath_tuple(move t: (Str, U32)) -> Str {
+  t.0
 }
 
 //@ case path_elem fixes=1 ctl=sink g=path
@@ -519,26 +521,26 @@ rt fn rpath_elem(move xs: [Str; 2]) -> Str {   //@ main move |xs
   xs[0]                                        //@ note
 }
 
-//@ case path_branch fixes=1 ctl=sink g=path
+//@ case path_branch fixes=1 g=taken
 fn path_branch(move p: P, c: Bool) -> W {   //@ main move |p
   if c {
-    eat(p.name)                             //@ note
+    eat(p.name)                             //@ nonote
   } else {
     W.B
   }
 }
 
-//@ case rpath_branch fixes=0 ctl=rsink g=path
+//@ case rpath_branch fixes=0 g=taken
 rt fn rpath_branch(move p: P, c: Bool) -> W {   //@ main move |p
   if c {
-    reat(p.name)                                //@ note
+    reat(p.name)                                //@ nonote
   } else {
     W.B
   }
 }
 
-// A path whose root is a borrowed binding (the arm of `match o`, the element of `for p in ps`) is a path first:
-// the copy is noted at its line (what `match move o` would fix is not what the path needs).
+// A path whose root is a borrowed binding (the arm of `match o`, the element of `for p in ps`) is a copy: noted
+// at its line, of its heading (`match move o` would take it out, S-1289).
 
 //@ case path_borrow_head fixes=1 ctl=sink g=path
 fn path_borrow_head(move o: Option[P]) -> W {   //@ main move |o
@@ -565,23 +567,23 @@ fn path_borrow_for(move ps: [P; 2]) -> U32 {   //@ main move |ps
   t
 }
 
-// An owned arm binding (`match move o`) is dropped at the end of the arm, and its path is a copy.
+// An owned arm binding (`match move o`) is consumed where its path is taken out (S-1034).
 
-//@ case path_owned_head fixes=1 ctl=sink g=path
+//@ case path_owned_head none g=taken
 fn path_owned_head(move o: Option[P]) -> W {
   match move o {
-    Some(p) => {      //@ main Some(|p
-      eat(p.name)     //@ note
+    Some(p) => {
+      eat(p.name)
     },
     None => W.B
   }
 }
 
-//@ case rpath_owned_head fixes=0 ctl=rsink g=path
+//@ case rpath_owned_head none g=taken
 rt fn rpath_owned_head(move o: Option[P]) -> W {
   match move o {
-    Some(p) => {      //@ main Some(|p
-      reat(p.name)    //@ note
+    Some(p) => {
+      reat(p.name)
     },
     None => W.B
   }
@@ -599,18 +601,18 @@ fn path_head_scrut(move q: (Option[Str], U32)) -> W {   //@ main move |q
   }
 }
 
-// A combination: an anonymous function owns its parameter, and its drop is its own report (no candidate).
+// A combination: an anonymous function owns its parameter, and its path is taken out as a function's is.
 
-//@ case path_closure fixes=0 g=path
+//@ case path_closure none g=taken
 fn path_closure(n: U32) -> U32 {
-  let g = fn(move p: P) -> W {   //@ main move |p
-    eat(p.name)                  //@ note
+  let _ = fn(move p: P) -> W {
+    eat(p.name)
   }
   n
 }
 
-// A path is a copy even where the other consumption of the function is the last use of its whole binding (that
-// one moves, so its line has no note and the value is not dropped).
+// A path its root is used after (`p.n`) is a copy, while the other consumption of the function is the last use of
+// its whole binding (that one moves, so its line has no note and the value is not dropped).
 
 //@ case path_mixed fixes=1 g=path,moved
 fn path_mixed(move p: P, move s: Str) -> U32 {   //@ main move |p
@@ -997,9 +999,9 @@ fn destructure(move t: (Str, U32)) -> Str {
   s
 }
 
-//@ case temp_path fixes=1 same=temp_read g=temp
+//@ case temp_path none g=taken
 fn temp_path(n: U32) -> Str {
-  mk(n).name   //@ main |mk(n)
+  mk(n).name
 }
 
 //@ case temp_read fixes=1 g=temp
@@ -1405,12 +1407,16 @@ fn u12_the_report_that_joins_no_drop_has_no_report() {
 }
 
 #[test]
-fn u12_the_drop_of_a_temporary_value_has_the_notes_of_a_read_field() {
-    // `mk(n).name` has no binding as its root: no row of a copy, so the report of the drop of the temporary
-    // has the notes of `mk(n).n` (the report of the same drop, whose field is read: no copy).
+fn u8_a_path_taken_out_has_no_note_of_a_copy() {
+    // S-1034 (§5.2, §12.2): a path of fields of an owned binding or of a value made (`mk(n).name`), put where it
+    // could be moved, is taken out and its rest dropped there, here of Copy fields only: no report. Taken out on
+    // one path of a branch, the drop of the root on the other stays, and the line of the path has no note. The
+    // drop of a value made whose field is read (`mk(n).n`) stays.
     let r = run12();
-    let c = case(r, "temp_path");
-    none_of(faults_of(r, c, "temp"));
+    let taken = group(r, "taken", 16);
+    assert!(taken.iter().filter(|c| c.none).count() >= 14, "the cases with no report");
+    none_of(taken.into_iter().filter(|c| !c.none).flat_map(|c| faults_of(r, c, "taken")).collect());
+    group(r, "temp", 1).into_iter().for_each(|c| assert_eq!(code_of(the_diag(r, c)), "E0601", "{}", c.name));
 }
 
 #[test]
@@ -1423,12 +1429,10 @@ fn u12_an_if_heading_has_a_report_at_the_first_of_its_owners() {
 
 #[test]
 fn u12_a_path_consumption_is_noted_at_its_line() {
-    // R-466 (1): `eat(p.name)`, `let s = move p.name`, `self.name` of `move self`, `q.p.name`, `t.0`, `xs[0]`,
-    // a path in a branch, the path of a borrowed binding (`match o { Some(p) => eat(p.name) }`, `for p in ps`),
-    // of an owned arm binding (`match move o`), of the scrutinee `match q.0`, and of the parameter of an anonymous
-    // function, in an `fn` and an `rt fn` (§5.2: "フィールドと要素の経路（`p.0`、`self.s`）は複製で、全体の破棄が
-    // 残る"). The note is at the line of the path, and the report has at least one note more than the control.
-    none_of(group_faults("path", 20));
+    // R-466 (1), S-1034: a path that is copied (§5.2: an element path `xs[0]`, the path of a borrowed binding
+    // `match o { Some(p) => eat(p.name) }` and `for p in ps`, a path its root is used after), in an `fn` and an
+    // `rt fn`. The note is at the line of the path, and the report has at least one note more than the control.
+    none_of(group_faults("path", 7));
 }
 
 #[test]

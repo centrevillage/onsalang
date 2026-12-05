@@ -6,8 +6,7 @@
 // W8-04 U5-1/t (§5.2, §12.2, §12.7, §7): a struct whose Affine field was taken out is written whole afterwards. "所有する値の Affine のフィールドを消費する位置に置くと
 // (`let b = move s.buf`、`f(move s.buf)`、返り値の `s.buf`)、`s` 全体を消費する。取り出したフィールド以外はその場で破棄される" and "移した `var` は全体に代入すると再び使え":
 // the root is dead after the take, so the assignment to the whole has no old value to drop (on the path where the field was not taken it has, and the old value is dropped).
-// Until the lowering of S-85 (W8-04 U8) this version stops a body that takes a field out with an E0200 ("taking a field out of a value"), so the cases are on the list of
-// what waits (the same reason as values/moved_path_field_until_w8_04.onsa). Every value is worked out by hand: `mk(n)` is a buffer of length n.
+// The take-out (S-85) is lowered since W8-04 U8. Every value is worked out by hand: `mk(n)` is a buffer of length n.
 // The same overwrites with a variable that was moved whole are in values/overwrite_exit_loops_run.onsa.
 
 pub struct H {

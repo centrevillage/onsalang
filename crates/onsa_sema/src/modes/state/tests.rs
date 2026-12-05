@@ -86,6 +86,18 @@ fn released() -> Vec<Ends> {
     with_deads(&[None, rel(&[1], false), rel(&[2], false), rel(&[1, 2], false), rel(&[1], true), rel(&[1, 2], true)])
 }
 
+/// Of an Affine binding a path of fields of which is released (S-1034, W8-04
+/// U8): none, moved (two places, by the loop or not) and released (one
+/// place, two, by the loop or not).
+fn moved_or_released() -> Vec<Ends> {
+    let rel = |xs: &[u32], via_loop: bool| {
+        let via_loop = via_loop.then_some(LOOP);
+        Some(Status::Released { at: Rc::new(xs.iter().map(|&x| ExprId(x)).collect()), via_loop })
+    };
+    let moved = |n, via_loop| Some(Status::Moved { at: at(n), via_loop });
+    with_deads(&[None, moved(1, false), moved(1, true), moved(2, false), rel(&[1], false), rel(&[1, 2], true)])
+}
+
 fn with_deads(deads: &[Option<Status>]) -> Vec<Ends> {
     let mut out = Vec::new();
     for through in [false, true] {
@@ -107,7 +119,7 @@ fn join(a: &Ends, b: &Ends) -> Ends {
 #[test]
 fn the_join_of_ends_is_a_semilattice_with_the_unit_of_none_of_the_paths() {
     let none = Ends { through: false, dead: None, live: false };
-    for all in [all(), released()] {
+    for all in [all(), released(), moved_or_released()] {
         for a in &all {
             assert_eq!(join(a, a), *a, "idempotent");
             assert_eq!(join(a, &none), *a, "the unit");
@@ -123,7 +135,7 @@ fn the_join_of_ends_is_a_semilattice_with_the_unit_of_none_of_the_paths() {
 
 #[test]
 fn then_of_ends_is_associative_with_the_identity_and_distributes_over_the_join() {
-    for all in [all(), released()] {
+    for all in [all(), released(), moved_or_released()] {
         for a in &all {
             assert_eq!(Ends::SAME.then(a), *a, "the identity before");
             assert_eq!(a.then(&Ends::SAME), *a, "the identity after");
@@ -558,4 +570,31 @@ fn a_set_of_releases_used_again_is_copied_once() {
         assert!(t.now.status(l).is_none(), "arm {arm}: live");
     }
     assert_eq!(t.copies.len(), 2);
+}
+
+/// W8-04 U8 (S-1034): a move joined with a release of the same binding (a
+/// path of fields of an Affine one released on one path, the whole moved on
+/// the other) is the move, in both orders, its place and whether by the loop
+/// kept; after it the binding may hold its value on no path (`lives`), and a
+/// use after has no releases to copy (`restore`): its E0704 is the move's.
+#[test]
+fn a_move_joined_with_a_release_is_the_move() {
+    let l = LocalId(0);
+    for (first_moves, via_loop) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut t = Trail::new();
+        let (m, mut paths) = (t.mark(), Paths::none());
+        for arm in [first_moves, !first_moves] {
+            match arm {
+                true => t.change(l, |d| d.consumed(l, Status::Moved { at: at(7), via_loop })),
+                false => t.change(l, |d| d.released(l, ExprId(3))),
+            }
+            t.join_into(m, &mut paths, Joins::Falls);
+            t.back_to(m);
+        }
+        t.settle(m, &paths);
+        let what = format!("moved first: {first_moves}, by the loop: {via_loop}");
+        assert_eq!(t.now.status(l), Some(&Status::Moved { at: at(7), via_loop }), "{what}");
+        assert_eq!(t.now.lives(l), None, "{what}");
+        assert!(t.restore(l).is_none() && t.copies.is_empty(), "{what}");
+    }
 }

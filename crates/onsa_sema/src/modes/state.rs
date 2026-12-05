@@ -43,9 +43,11 @@ impl Status {
     /// A semilattice (so the order of a join does not matter): moved over
     /// stale; of two moved the earlier place, then not by the loop; of two
     /// stale the changes of both, of one place the earlier; of two released
-    /// the releases of both, by the loop if both are (in both texts). The first reason
-    /// stays: an E0704 names the first move (§5.2). A binding is Affine or Dup, owned or a borrow, so
-    /// a release meets no other.
+    /// the releases of both, by the loop if both are (in both texts); moved
+    /// over released (an Affine binding a path of fields of which is
+    /// released, S-1034: a use after is E0704 either way). The first reason
+    /// stays: an E0704 names the first move (§5.2). A binding is owned or a
+    /// borrow, so a release meets no change.
     fn join(&mut self, other: &Status) {
         match (&mut *self, other) {
             (Status::Released { at, via_loop }, Status::Released { at: more, via_loop: v }) => {
@@ -55,8 +57,10 @@ impl Status {
                 *via_loop =
                     via_loop.zip(*v).and_then(|(a, b)| [a, b].into_iter().find(|&x| within(x, a) && within(x, b)));
             }
+            (Status::Released { .. }, Status::Moved { .. }) => *self = other.clone(),
+            (Status::Moved { .. }, Status::Released { .. }) => {}
             (Status::Released { .. }, _) | (_, Status::Released { .. }) => {
-                bug(None, "a release joined with a move or a change of the same binding")
+                bug(None, "a release joined with a change of the same binding")
             }
             (Status::Moved { .. }, Status::Stale { .. }) => {}
             (Status::Stale { .. }, Status::Moved { .. }) => *self = other.clone(),

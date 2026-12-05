@@ -1,0 +1,188 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§12.2", "§9.2", "§7"]
+
+// W8-04 U8/t (§3.5: "左から右に評価する"、"引数を全て評価してから呼び出す"、"代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"、"panic しうる式が複数あるときは、この順で最初に panic する式が報告される"; §5.2: "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる";
+// §12.2 and §9.2: the rest of a root whose field was taken out is dropped there, and "panic で抜ける道では破棄されない"): the order of the effects and of the panics around a field of a named root that is taken out. The drop of the rest is not seen as a value, so the tests ask for the
+// values and for the log of the effects (`bump(inout c, d)` appends the digit `d` to the log `c`: a log of 12 says that the effect of 1 ran before the effect of 2, as in values/temp_takeout_order_exits_run.onsa for a value that is made). The take of the field does not move
+// an effect that comes before or after it in the order written. A panic is reported at the first expression of the order that panics, and a field that was taken before a panic does not change the place of it. The take-out is lowered since the work W8-04 U8. Every value is worked out by hand: `mk_holder(n)` has a buffer of length `n` and `m == n + 100`; `take_x(b, x)` is `b.len() * 1000 + x`; `x_take(x, b)` is the same.
+
+pub struct Holder {
+  buf: Buf[F32],
+  m: U32,
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk_holder(n: U32) -> Holder uses {Alloc} {
+  Holder { buf: mk(n), m: n + 100 }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn take_x(move b: Buf[F32], x: U32) -> U32 uses {Alloc} {
+  b.len() * 1000 + x
+}
+
+fn x_take(x: U32, move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len() * 1000 + x
+}
+
+fn take_two(move a: Buf[F32], move b: Buf[F32], x: U32) -> U32 uses {Alloc} {
+  a.len() * 100 + b.len() * 10 + x
+}
+
+fn div_len(move b: Buf[F32], z: U32) -> U32 uses {Alloc} {
+  b.len() / z
+}
+
+// --------------------------------------------------------------------- the order of the effects
+
+test "the field is taken at its place in the order of the arguments" {
+  var c: U32 = 0
+  let h = mk_holder(bump(inout c, 1) + 2)
+  let r = take_x(move h.buf, bump(inout c, 2))
+  assert c == 12
+  assert r == 3002
+  var d: U32 = 0
+  let g = mk_holder(bump(inout d, 1) + 2)
+  let s = x_take(bump(inout d, 2), move g.buf)
+  assert d == 12
+  assert s == 3002
+}
+
+test "two fields of two roots and a value, in the order written" {
+  var c: U32 = 0
+  let a = mk_holder(bump(inout c, 1) + 1)
+  let b = mk_holder(bump(inout c, 2) + 2)
+  let r = take_two(move a.buf, move b.buf, bump(inout c, 3))
+  assert c == 123
+  assert r == 2 * 100 + 4 * 10 + 3
+}
+
+test "the elements of a literal are evaluated in the order written" {
+  var c: U32 = 0
+  let h = mk_holder(3)
+  let t = (bump(inout c, 1), move h.buf, bump(inout c, 2))
+  assert c == 12
+  assert t.0 == 1
+  assert t.1.len() == 3
+  assert t.2 == 2
+}
+
+test "the right side of an assignment is evaluated before the index of its place" {
+  var c: U32 = 0
+  var ys: [U32; 4] = [0, 0, 0, 0]
+  let h = mk_holder(3)
+  ys[bump(inout c, 2)] = take_x(move h.buf, bump(inout c, 1))
+  assert c == 12
+  assert ys[2] == 3001
+  assert ys[1] == 0
+}
+
+test "the effects of a statement are done before the next statement" {
+  var c: U32 = 0
+  let h = mk_holder(3)
+  let a = take_x(move h.buf, bump(inout c, 1))
+  let g = mk_holder(4)
+  let b = x_take(bump(inout c, 2), move g.buf)
+  assert c == 12
+  assert a + b == 3001 + 4002
+}
+
+// --------------------------------------------------------------------- a root that is a variable of a loop, and a root that is given back
+
+fn log_in_a_loop(inout c: U32, n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    let p = mk_holder(i + 1)
+    s = s + take_x(move p.buf, bump(inout c, i + 1))
+  }
+  s
+}
+
+fn log_with_the_whole_given_back(inout c: U32) -> U32 uses {Alloc} {
+  var h = mk_holder(1)
+  let a = take_x(move h.buf, bump(inout c, 1))
+  h = mk_holder(2)
+  let b = take_x(move h.buf, bump(inout c, 2))
+  a + b
+}
+
+test "the log of the effects in a loop and of a root given back" {
+  var c: U32 = 0
+  assert log_in_a_loop(inout c, 3) == 1001 + 2002 + 3003
+  assert c == 123
+  var d: U32 = 0
+  assert log_with_the_whole_given_back(inout d) == 1001 + 2002
+  assert d == 12
+}
+
+// --------------------------------------------------------------------- panics
+
+fn loop_panic(n: U32, z: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    let p = mk_holder(i + 1)
+    s = s + take_x(move p.buf, if i == 2 { 1 / z } else { 1 })
+  }
+  s
+}
+
+test "a root whose field is taken does not make a program panic" {
+  let h = mk_holder(3)
+  let z: U32 = 2
+  assert div_len(move h.buf, z) == 1
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 1
+  let g = mk_holder(3)
+  assert take_x(move g.buf, xs[i]) == 3002
+  assert loop_panic(2, 0) == 1001 + 2001
+  assert loop_panic(4, 1) == 1001 + 2001 + 3001 + 4001
+}
+
+test "a panic in the function that takes the field" {
+  let h = mk_holder(3)
+  let z: U32 = 0
+  let r = div_len(move h.buf, z) //~ PANIC "a panic in the function that takes the field"
+  assert r == 0
+}
+
+test "a panic in a later argument after the field is taken" {
+  let h = mk_holder(3)
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 9
+  let r = take_x(move h.buf, xs[i]) //~ PANIC "a panic in a later argument after the field is taken"
+  assert r == 0
+}
+
+test "a panic in an earlier argument before the field is taken" {
+  let h = mk_holder(3)
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 9
+  let r = x_take(xs[i], move h.buf) //~ PANIC "a panic in an earlier argument before the field is taken"
+  assert r == 0
+}
+
+test "a panic in the third argument after two fields were taken" {
+  let a = mk_holder(1)
+  let b = mk_holder(2)
+  let z: U32 = 0
+  let r = take_two(move a.buf, move b.buf, 1 / z) //~ PANIC "a panic in the third argument after two fields were taken"
+  assert r == 0
+}
+
+test "a panic in the third iteration after two fields were taken" {
+  let r = loop_panic(4, 0) //~ PANIC "a panic in the third iteration after two fields were taken"
+  assert r == 0
+}

@@ -29,7 +29,7 @@ use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, Place, Stmt, StmtKind};
 use crate::paths::Path;
-use crate::walk::{Of, Role, stmt_children, stmt_children_mut};
+use crate::walk::{Of, Role, stmt_children, stmt_children_mut, stmt_written};
 use crate::writes::{Known, Seen};
 pub(crate) use node::{Head, Mark, Rest};
 use onsa_diag::Span;
@@ -203,8 +203,9 @@ impl<'a> Walk<'a> {
     }
 
     /// Statement `s`, after the statements it puts out. Of an assignment,
-    /// the node of its value and its place (memo 2.4), (DST), and what it
-    /// writes, of its place before its prefixes are named. A block of `()`
+    /// the node of its value and its place (memo 2.4), (DST); of it and of a
+    /// `Drop`, what it writes ([`stmt_written`], V-21's and V-29's reading),
+    /// of its place before its prefixes are named. A block of `()`
     /// evaluated for its effects leaves nothing. A jump leaves past the
     /// heads it is in ([`Walk::jump`]), a `while` whose head put statements
     /// out is a `while true` (`cond::looped`).
@@ -220,8 +221,8 @@ impl<'a> Walk<'a> {
             StmtKind::Alias(l, _) => {
                 (self.f.locals.get(l.0 as usize).is_some_and(|l| l.kind == LocalKind::Alias { write: true }), None)
             }
-            StmtKind::Assign(p, _) => (true, Some(Path::of_place(&self.alias, p))),
-            _ => (true, None),
+            // A `Drop` ends its place's value: a read before it is named (W8-04 U8, N1).
+            _ => (true, stmt_written(&s).map(|p| Path::of_place(&self.alias, p))),
         };
         let assign = matches!(&s.kind, StmtKind::Assign(p, _) if p.indexed());
         let (mut stands, head) = (Vec::new(), Head { write, assign, ..Head::at(s.span) });

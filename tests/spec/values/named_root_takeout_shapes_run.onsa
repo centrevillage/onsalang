@@ -1,0 +1,166 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§9.1", "§12.2", "§7"]
+
+// W8-04 U8/t (§5.2: "所有する値の Affine のフィールドを消費する位置に置くと ... `s` 全体を消費する。取り出したフィールド以外はその場で破棄され"; "対象は struct とタプルのフィールドの経路で（`move s.inner.buf` も可）"; §5.4: the roots; §9.1: `?`): the shapes of a take-out of a named root that are
+// not in values/named_root_takeout_positions_run.onsa and values/named_root_takeout_exits_run.onsa: the take is the condition of an `if` and of a `while`, an arm of a `match` on a Copy field of the same root (the heading holds the Copy value, the arm takes), the take assigns to the field of another root, the root is a tuple
+// field of an element of an owned `for` (`for p in move ps`, the path `p.t.0`), the operand of `?` is a path of the variable of a `for`, the field is taken in the arm of a `match` on a borrowed value that has a binding, two roots in one call, a root that is taken in a loop and given back at once by a function that returns the whole, and a nested block that takes. The take-out is lowered since the work W8-04 U8. Every value is worked out by hand: `mk(n)` is a buffer of length `n`; `take(b)` is the length of `b`; `big(b)` is `b.len() > 3`.
+
+pub struct Pair {
+  a: Buf[F32],
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct Inner {
+  t: (Buf[F32], U32),
+  o: Option[Buf[F32]],
+}
+
+pub struct Res {
+  r: Result[Buf[F32], U32],
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk_pair(la: U32, lb: U32) -> Pair uses {Alloc} {
+  Pair { a: mk(la), b: mk(lb), n: la + lb }
+}
+
+fn mk_inner(n: U32) -> Inner uses {Alloc} {
+  Inner { t: (mk(n), n + 1), o: Some(mk(n + 2)) }
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn big(move b: Buf[F32]) -> Bool uses {Alloc} {
+  b.len() > 3
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn in_a_condition(move p: Pair) -> U32 uses {Alloc} {
+  if big(move p.a) {
+    10
+  } else {
+    20
+  }
+}
+
+fn in_a_while_condition() -> U32 uses {Alloc} {
+  var p = mk_pair(5, 1)
+  var s: U32 = 0
+  while big(move p.a) {
+    s = s + 1
+    p = mk_pair(5 - s, 1)
+  }
+  s
+}
+
+fn in_a_match_on_a_copy_field(move p: Pair) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match p.n {
+    0 => {
+      r = take(move p.a)
+    },
+    _ => {
+      r = take(move p.b) + 100
+    },
+  }
+  r
+}
+
+fn into_another_root(move p: Pair, move q: Pair) -> U32 uses {Alloc} {
+  var r = move q
+  r.a = move p.b
+  r.a.len() * 10 + r.b.len()
+}
+
+fn tuple_field_of_a_for_variable(move ps: [Inner; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for p in move ps {
+    let b = move p.t.0
+    s = s + b.len()
+  }
+  s
+}
+
+fn try_of_a_for_variable(move rs: [Res; 3]) -> Result[U32, U32] uses {Alloc} {
+  var s: U32 = 0
+  for r in move rs {
+    let b = r.r?
+    s = s + b.len()
+  }
+  Ok(s)
+}
+
+fn arm_with_a_binding(move p: Pair, o: Option[U32]) -> U32 uses {Alloc} {
+  match o {
+    Some(k) => take(move p.a) + k,
+    None => take(move p.b),
+  }
+}
+
+fn two_roots_in_a_call(move p: Pair, move q: Pair) -> U32 uses {Alloc} {
+  take(move p.a) * 100 + take(move q.b)
+}
+
+fn a_nested_block(move p: Pair) -> U32 uses {Alloc} {
+  let x = {
+    let y = 1
+    take(move p.b) + y
+  }
+  x * 2
+}
+
+fn arm_takes_the_tuple_field(move i: Inner) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match i.t.1 {
+    0 => {
+      r = 0
+    },
+    k => {
+      r = take(move i.t.0) * 10 + k
+    },
+  }
+  r
+}
+
+test "a take in the condition of an if and of a while" {
+  assert in_a_condition(mk_pair(5, 1)) == 10
+  assert in_a_condition(mk_pair(2, 1)) == 20
+  assert in_a_while_condition() == 2
+}
+
+test "a take in an arm of a match on a Copy field" {
+  assert in_a_match_on_a_copy_field(mk_pair(2, 4)) == 104
+  assert in_a_match_on_a_copy_field(Pair { a: mk(7), b: mk(8), n: 0 }) == 7
+  assert arm_takes_the_tuple_field(mk_inner(3)) == 3 * 10 + 4
+}
+
+test "a take that is assigned to a field of another root" {
+  assert into_another_root(mk_pair(1, 6), mk_pair(2, 9)) == 6 * 10 + 9
+}
+
+test "a path of the variable of a for and of an arm with a binding" {
+  assert tuple_field_of_a_for_variable([mk_inner(1), mk_inner(4)]) == 5
+  assert try_of_a_for_variable([Res { r: Ok(mk(1)) }, Res { r: Ok(mk(2)) }, Res { r: Ok(mk(3)) }]) == Ok(6)
+  assert try_of_a_for_variable([Res { r: Ok(mk(1)) }, Res { r: Err(7) }, Res { r: Ok(mk(3)) }]) == Err(7)
+  assert arm_with_a_binding(mk_pair(2, 5), Some(10)) == 12
+  assert arm_with_a_binding(mk_pair(2, 5), None) == 5
+}
+
+test "two roots in one expression and a block that takes" {
+  assert two_roots_in_a_call(mk_pair(2, 5), mk_pair(3, 4)) == 200 + 4
+  assert a_nested_block(mk_pair(2, 5)) == 12
+}

@@ -277,12 +277,9 @@ fn copied((ast, src): (&Ast, &dyn Fn(Span) -> String), info: &BodyInfo, c: &Copi
             format!("{copied}, as another argument of the call borrows {} (§5.2)", who(b)),
             Some((u, "borrowed here".to_string())),
         ),
-        CopiedWhy::Part => (
-            format!(
-                "{copied}: a path of a field or an element is copied, and the drop of the whole `{name}` stays (§5.2)"
-            ),
-            None,
-        ),
+        CopiedWhy::Part => {
+            (format!("{copied}: a path of an element is copied, and the drop of the whole `{name}` stays (§5.2)"), None)
+        }
         CopiedWhy::Held(h) => {
             let (head, value) = (heading(h), ast.expr(h.value(ast).0).span);
             let head =

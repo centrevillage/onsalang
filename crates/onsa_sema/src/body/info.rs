@@ -305,7 +305,8 @@ pub enum Outcome {
     /// The whole of an owned Affine place moves.
     Move,
     /// A path of fields is taken out of an owned place or a value made, and
-    /// the rest of it dropped there (S-85, `Dropped::Rest`, `Dropped::TempRest`).
+    /// the rest of it dropped there (S-85, `Dropped::Rest`, `Dropped::TempRest`);
+    /// of a Dup value of a binding, not used after (S-1034, as `Release`).
     TakeOut,
     /// The whole of an owned binding of a Dup value moves: released, not used
     /// after (S-1030).
@@ -333,15 +334,17 @@ pub enum CopiedWhy {
     /// Another argument of the same call borrows a place it overlaps, at the
     /// place, of the binding (E0702's test, §5.2).
     InCall(Span, LocalId),
-    /// The value is a borrow binding derived from `root` (§5.4: `match o`,
-    /// `for s in xs`, through other borrow bindings), the head that reads
-    /// `root`, and whether its value is `root` itself (through parentheses:
-    /// a `match move`, a `for … in move` moves it).
+    /// The value is (a path of fields of) a borrow binding derived from
+    /// `root` (§5.4: `match o`, `for s in xs`, through other borrow
+    /// bindings), the head that reads `root`, and whether its value is
+    /// `root` itself (through parentheses: a `match move`, a `for … in move`
+    /// moves it).
     Head(Head, bool),
     /// A borrowed `for` or a guard of the head holds the place (E0715's
     /// test, §5.2).
     Held(Head),
-    /// A path of a field or an element of `root` (§5.2).
+    /// A path of an element of `root` (§5.2; a path of fields of it is taken
+    /// out, S-1034, unless one of the others).
     Part,
 }
 

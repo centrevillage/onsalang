@@ -23,6 +23,7 @@ mod order_tests;
 mod owned_for_tests;
 mod owned_tests;
 mod owns_tests;
+mod path_takeout_tests;
 mod paths_tests;
 mod placed_drops_tests;
 mod prim_tests;

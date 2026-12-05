@@ -7,7 +7,7 @@
 // no binding owns it) that is put where a value is consumed (the return value, a `move` argument, an element of a constructor, a tuple, an array and a struct literal). The field is taken
 // out, and the rest of the temporary value is dropped on the spot: here the rest holds a `Str` or a `Buf`, so the drop needs `Alloc` and a function without `uses {Alloc}` is an E0601 and an `rt fn` too
 // (S-77). The field is a `Buf` that is `Affine`, so the field is not copied and the whole value is not dropped twice. A rest that is Copy needs no drop (negative/drop_temp_contrast.onsa).
-// A field that is a `Str` (Shared, Dup) is in no case here: the text does not say whether the Dup field of a temporary value is copied (and the whole value dropped) or moved (and the rest dropped). The `let` form (`let x = mk_h(move b).b`) needs a statement list and is not a one-liner (S-783). The functions
+// A field that is a `Str` (Shared, Dup) is in no case here: S-1034 (a) decides that the Dup field of a temporary value is taken out and the rest dropped there (§12.2), and its cases are in negative/dup_path_rest_dropped.onsa and negative/dup_path_taken.onsa. The `let` form (`let x = mk_h(move b).b`) needs a statement list and is not a one-liner (S-783). The functions
 // are one-liners (S-783). Each mark is reported (W6-02 U5a counts the drop of the rest of a temporary value).
 
 pub struct G {

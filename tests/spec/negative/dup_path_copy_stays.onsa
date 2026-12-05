@@ -1,0 +1,220 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§7", "§12.2", "§8.1"]
+
+// W8-04 U8/t, S-1034 (a) (§5.2: the path of a Dup value that is not Copy is taken out only "置けるなら" (the place `move` could be put on, the value taken as if Affine): "その後で使わず（...、E0704）、同じ呼び出しの他の引数・受け手と重ならず（下の E0702
+// と同じ判定）、借用の `for` とガードが持つ場所でない（E0715 と同じ判定）ときである。置けなければ複製し、元の値はその束縛の終わりで破棄される ... 全体の破棄が残る"; "要素の経路と、`Drop` を実装する型を通る経路は複製である"; §8.1: the position of the E0601
+// of a binding that is dropped is its name): the forms where the path is a copy, so the whole root is dropped at the end of its scope and a function without `uses {Alloc}` (and an `rt fn`) has an E0601, at the NAME of the root (the line of the
+// signature of a parameter, the line of the `let` of a local). Each of them has a root that is used after the path (`p.1` read after `let s = p.0`: "フィールドごとの移動の状態は持たない"), a root that another argument of the same call
+// names (`keepn(p.name, p)`: the `move` of a path takes the whole root, so it overlaps every place of it; `keep2(p.name, p.n)`, `keep2r(p.n, p.name)`; `keep2(p.name, p.n + 0)` makes only a value, but it is read after the path is taken, as in `take2(move b, b.len())`
+// E0704), a root that the `for` over its field or the guard of a `match` on its field holds (E0715), a root of which a field is written after the path (§5.2: "フィールドや要素への代入は使用に数える"; the write of the whole root is not a use, negative/dup_path_taken.onsa), a root used in the next turn of a loop (E0704), an element of an array (`xs[0]`) (a path through a type that implements `Drop` is a copy too, §6.3, but this version has no `impl Drop`: E0200, so the form is not a case here). The path that is
+// a copy and a root that is moved whole after it has no drop at the end, so it has no error. The position of the E0601 of a path that is taken out is at the path (negative/dup_path_rest_position.onsa). One error per function (P-01).
+
+pub struct P {
+  name: Str,
+  n: U32,
+}
+
+pub struct R {
+  s: Str,
+  xs: [U32; 2],
+}
+
+pub struct M {
+  s: Str,
+  n: U32,
+  b: Buf[F32],
+}
+
+fn mk_p(n: U32) -> P { P { name: "a", n: n } }
+
+pub rt fn id(move s: Str) -> Str { s }
+
+pub rt fn keep2(move s: Str, n: U32) -> Str { s }
+
+pub rt fn keep2r(n: U32, move s: Str) -> Str { s }
+
+pub rt fn keepn(move s: Str, p: P) -> Str { s }
+
+pub rt fn id_p(move p: P) -> P { p }
+
+pub rt fn eat(move s: Str) {}   //~ E0601
+
+pub rt fn eat_b(move s: Str) -> Bool { true }   //~ E0601
+
+// ------------------------------------------------------------------ the root is used after the path
+
+pub fn later_root_read(move p: (Str, U32)) -> (Str, U32) {   //~ E0601
+  let s = p.0
+  (s, p.1)
+}
+
+pub rt fn rt_later_root_read(move p: (Str, U32)) -> (Str, U32) {   //~ E0601
+  let s = p.0
+  (s, p.1)
+}
+
+pub fn path_then_a_copy_field(move p: P) -> (Str, U32) {   //~ E0601
+  (p.name, p.n)
+}
+
+pub rt fn rt_path_then_a_copy_field(move p: P) -> (Str, U32) {   //~ E0601
+  (p.name, p.n)
+}
+
+pub fn path_then_a_copy_field_in_a_literal(move p: P) -> P {   //~ E0601
+  P { name: p.name, n: p.n }
+}
+
+pub rt fn rt_path_then_a_copy_field_in_a_literal(move p: P) -> P {   //~ E0601
+  P { name: p.name, n: p.n }
+}
+
+pub fn read_after_a_branch(move p: P, c: Bool) -> U32 {   //~ E0601
+  if c {
+    eat(p.name)
+  }
+  p.n
+}
+
+pub fn a_field_of_the_root_is_written_after(move p: P, k: U32) -> (Str, U32) {   //~ E0601
+  let s = p.name
+  p.n = k
+  (s, p.n)
+}
+
+pub rt fn rt_a_field_of_the_root_is_written_after(move p: P, k: U32) -> (Str, U32) {   //~ E0601
+  let s = p.name
+  p.n = k
+  (s, p.n)
+}
+
+pub fn the_root_is_a_local(n: U32) -> (Str, U32) {
+  let p = mk_p(n)   //~ E0601
+  let s = p.name
+  (s, p.n)
+}
+
+pub fn affine_root_read_after(move m: M) -> (Str, U32) {   //~ E0601
+  let s = m.s
+  (s, m.n)
+}
+
+pub rt fn rt_affine_root_read_after(move m: M) -> (Str, U32) {   //~ E0601
+  let s = m.s
+  (s, m.n)
+}
+
+// ------------------------------------------------------------------ the same call names the root
+
+pub fn root_is_a_borrowed_argument(move p: P) -> Str {   //~ E0601
+  keepn(p.name, p)
+}
+
+pub rt fn rt_root_is_a_borrowed_argument(move p: P) -> Str {   //~ E0601
+  keepn(p.name, p)
+}
+
+pub fn other_field_is_an_argument(move p: P) -> Str {   //~ E0601
+  keep2(p.name, p.n)
+}
+
+pub rt fn rt_other_field_is_an_argument(move p: P) -> Str {   //~ E0601
+  keep2(p.name, p.n)
+}
+
+pub fn other_field_is_an_earlier_argument(move p: P) -> Str {   //~ E0601
+  keep2r(p.n, p.name)
+}
+
+pub rt fn rt_other_field_is_an_earlier_argument(move p: P) -> Str {   //~ E0601
+  keep2r(p.n, p.name)
+}
+
+pub fn a_later_argument_reads_the_root(move p: P) -> Str {   //~ E0601
+  keep2(p.name, p.n + 0)
+}
+
+pub rt fn rt_a_later_argument_reads_the_root(move p: P) -> Str {   //~ E0601
+  keep2(p.name, p.n + 0)
+}
+
+// ------------------------------------------------------------------ the `for` over a field and the guard of a `match` hold the root
+
+pub fn borrowed_for_holds(move r: R) -> U32 {   //~ E0601
+  var t: U32 = 0
+  for x in r.xs {
+    t = t + x
+    eat(r.s)
+    break
+  }
+  t
+}
+
+pub rt fn rt_borrowed_for_holds(move r: R) -> U32 {   //~ E0601
+  var t: U32 = 0
+  for x in r.xs {
+    t = t + x
+    eat(r.s)
+    break
+  }
+  t
+}
+
+pub fn guard_holds(move p: P) -> U32 {   //~ E0601
+  match p.n {
+    0 if eat_b(p.name) => 1,
+    _ => 2,
+  }
+}
+
+pub rt fn rt_guard_holds(move p: P) -> U32 {   //~ E0601
+  match p.n {
+    0 if eat_b(p.name) => 1,
+    _ => 2,
+  }
+}
+
+// ------------------------------------------------------------------ the next turn of a loop uses the root
+
+pub fn in_a_for(move p: P, k: U32) {   //~ E0601
+  for _ in 0 ..< k {
+    eat(p.name)
+  }
+}
+
+pub rt fn rt_in_a_for(move p: P, k: U32) {   //~ E0601
+  for _ in 0 ..< k {
+    eat(p.name)
+  }
+}
+
+pub fn in_a_while(move p: P, k: U32) {   //~ E0601
+  var i: U32 = 0
+  while i < k {
+    eat(p.name)
+    i = i + 1
+  }
+}
+
+// ------------------------------------------------------------------ an element of an array
+
+pub fn element_of_an_array(move xs: [Str; 2]) -> Str { xs[0] }   //~ E0601
+
+pub rt fn rt_element_of_an_array(move xs: [Str; 2]) -> Str { xs[0] }   //~ E0601
+
+pub fn field_of_an_element(move xs: [P; 2]) -> Str { xs[1].name }   //~ E0601
+
+pub rt fn rt_field_of_an_element(move xs: [P; 2]) -> Str { xs[1].name }   //~ E0601
+
+// ------------------------------------------------------------------ the root is moved whole after the path is copied: nothing is dropped, no error
+
+pub fn copy_then_the_whole_moves(move p: P) -> (Str, P) {
+  let s = p.name
+  (s, p)
+}
+
+pub rt fn rt_copy_then_the_whole_moves(move p: P) -> (Str, P) {
+  let s = p.name
+  (s, p)
+}

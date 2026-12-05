@@ -8,7 +8,7 @@
 // callee returns the value (`id`), so it needs no `Alloc` either, once the return is moved (negative/dup_release_return.onsa); or it drops it (`eat`), and then its own E0601 is reported (the same as
 // negative/drop_for_one_path.onsa). The argument is the whole value (`Str`, a struct that holds a `Str`, `Option[Str]`, `Result[Str, U32]`, `(Str, U32)`), and the call is in the tail, in a `return`, in the branches
 // of an `if` and the arms of a `match` (the paths do not meet again), as the argument of another hand-off (`id(id(s))`), and with a read before the call. The `move` argument that is a field or an element
-// (`id_name(p.name)`) is a copy (S-1034) and is not written here. Every function is an error today (R-255: the original is dropped after the copy is handed over) and none is one after, except the
+// (`id_name(p.name)`) is not written here: a field path is taken out when the root is not used afterwards and is a copy when it is (S-1034 (a)), in negative/dup_path_taken.onsa, negative/dup_path_rest_dropped.onsa and negative/dup_path_copy_stays.onsa; an element is a copy. Every function is an error today (R-255: the original is dropped after the copy is handed over) and none is one after, except the
 // helpers `eat`. The functions with a statement list are on several lines (no error is expected, so the line does not matter, S-783).
 
 pub struct Param {

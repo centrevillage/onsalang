@@ -16,7 +16,7 @@
 // needs `Alloc` for any place of an `inout`, a `move` parameter or a `var`. §7: `break` and `continue` leave the body of the loop before the target is written.
 // `bump(inout c, d)` appends the digit `d` to the log `c` (`c = c * 10 + d`). Every value is worked out by hand.
 // The places that are overwritten and the order of the effects are in values/overwrite_run.onsa; the variable whose field was taken out (`let b = move h.b`, E0200 until W8-04 U8) is in
-// values/overwrite_field_taken_until_w8_04.onsa.
+// values/overwrite_field_taken_run.onsa.
 
 pub struct H {
   b: Buf[F32],

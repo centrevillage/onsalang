@@ -243,9 +243,9 @@ impl<'a> Walker<'a> {
     }
 
     /// The value `e`, a path of fields at `pos`, which consumes it: of a
-    /// value made here (D2), an Affine one is taken out and the rest of the
-    /// value dropped there (S-85, R-32); another is copied, and the whole
-    /// value dropped. Else (a path of a place), read.
+    /// value made here (D2), one not Copy is taken out and the rest of the
+    /// value dropped there (S-85, S-1034, R-32); a Copy one is read, and the
+    /// whole value dropped. Else (a path of a place), read.
     fn take_out(&mut self, r: &mut Run, e: ExprId, pos: Pos) {
         let mut path = Vec::new();
         let root = self.root_of_path(e, Some(&mut path));
@@ -257,14 +257,9 @@ impl<'a> Walker<'a> {
         let ty = self.info.expr_types.get(&e).copied();
         let at = self.ast.expr(e).span;
         let what = match ty.and_then(|t| self.kind_of(t)) {
-            Some(Kind::Affine) => {
+            Some(Kind::Affine | Kind::Shared) => {
                 self.outcome(e, Outcome::TakeOut);
                 Dropped::TempRest(Box::new(Taken { root, at: e, path }))
-            }
-            // SPEC-GAP(S-1034): a Shared field is copied (§5.2), and the whole value dropped.
-            Some(Kind::Shared) => {
-                self.outcome(e, Outcome::Dup);
-                Dropped::Temp(root)
             }
             Some(Kind::Copy) | None => Dropped::Temp(root),
         };

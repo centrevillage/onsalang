@@ -9,8 +9,7 @@
 // element, the receiver of `unwrap`, the operand of a postfix `?` on both the `Ok` and the `Err` path), a Copy field read
 // before the take-out keeps the value it had, the root assigned again as a whole after a take-out is the new value, and the
 // loop that gives the whole back before each iteration takes the field of the new value each time. The checks of the
-// uses after the take-out and of the effects are negative/take_out_use_after.onsa and negative/take_out_rest_alloc.onsa. The
-// run needs the lowering of the take-out (the work W8-04), until then the Core stage stops with an E0200.
+// uses after the take-out and of the effects are negative/take_out_use_after.onsa and negative/take_out_rest_alloc.onsa. The run needs the lowering of the take-out (the work W8-04 U8). The field path of a Dup value (`Str`) takes the root the same way when it can (S-1034 (a)): negative/dup_path_taken.onsa.
 
 pub struct Holder {
   buf: Buf[F32],

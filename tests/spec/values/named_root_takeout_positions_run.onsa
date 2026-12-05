@@ -1,0 +1,299 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§9.1", "§12.2", "§7"]
+
+// W8-04 U8/t (§5.2: "所有する値の Affine のフィールドを消費する位置に置くと（`let b = move s.buf`、`f(move s.buf)`、返り値の `s.buf`）、`s` 全体を消費する。取り出したフィールド以外はその場で破棄され、以後 `s` は使えない（E0704）";
+// "対象は struct とタプルのフィールドの経路で（`move s.inner.buf` も可）"; "Copy のフィールドは複製されるので、`s` を消費しない"; §9.1: "Affine のフィールドの経路は根の全体を消費し" (the operand of a postfix `?` and the receiver of `unwrap`); §5.4: the heading of a `let`, a `for`
+// and a `match` is a consuming position, and the roots that are owned: a `move` argument, `move self`, a `let` and a `var`, the variable of an owned `for`, the binding of an arm of an owned `match`, the binding of a pattern of a `let` that consumes): the VALUE of a field
+// that is taken out of a root that is named (a variable, not a value that is made, which is in values/temp_takeout_positions_run.onsa), run in the interpreter. The take-out is lowered since the work W8-04 U8. The rest that is dropped is not seen as a value, so the tests check that the field that comes out is the named one (not the first, not a copy of the root), that the fields of the same root that were read
+// before are the values they had (a Copy field, a field of a Copy kind in a tuple), and that every program runs to the end in the interpreter, whose drop of a value that is wrong is an internal error. The positions: the tail, a `let`, a `move` argument, the receiver of
+// `unwrap`, a pattern of a `let` (`let (a, b) = move t.p`), the heading of a `for` and of a `match`, the operand of `?`, the element of a literal and of a constructor, the right side of an assignment. The roots: a `let`, a `var`, a `move` argument, `move self`, the variable of a `for`,
+// the binding of an arm and of a pattern, and a nested path (`d.w.h.buf`, `t.p.1`). The exits, the branches and the loops are in values/named_root_takeout_exits_run.onsa, and the order of the effects in values/named_root_takeout_order_run.onsa.
+// Every value is worked out by hand: `mk(n)` is a buffer of length `n`; `mk_holder(n)` has `m == n + 100`; `take(b)` is the length of `b`.
+
+pub struct Holder {
+  buf: Buf[F32],
+  m: U32,
+}
+
+pub struct Pair {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct Slot {
+  o: Option[Buf[F32]],
+  n: U32,
+}
+
+pub struct Res {
+  r: Result[Buf[F32], U32],
+  n: U32,
+}
+
+pub struct Tup {
+  p: (Buf[F32], Buf[F32]),
+  n: U32,
+}
+
+pub struct Arr {
+  a: [Buf[F32]; 3],
+  n: U32,
+}
+
+pub struct Wrap {
+  h: Holder,
+  k: U32,
+}
+
+pub struct Deep {
+  w: Wrap,
+  z: Buf[F32],
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn mk_holder(n: U32) -> Holder uses {Alloc} {
+  Holder { buf: mk(n), m: n + 100 }
+}
+
+fn mk_pair(la: U32, lb: U32) -> Pair uses {Alloc} {
+  Pair { a: mk(la), b: mk(lb) }
+}
+
+fn mk_slot(n: U32) -> Slot uses {Alloc} {
+  Slot { o: Some(mk(n)), n: 5 }
+}
+
+fn mk_res(n: U32, ok: Bool) -> Res uses {Alloc} {
+  Res { r: if ok { Ok(mk(n)) } else { Err(n) }, n: 6 }
+}
+
+fn mk_tup(n: U32) -> Tup uses {Alloc} {
+  Tup { p: (mk(n), mk(n + 1)), n: 7 }
+}
+
+fn mk_arr(n: U32) -> Arr uses {Alloc} {
+  Arr { a: [mk(n), mk(n + 1), mk(n + 2)], n: 8 }
+}
+
+fn mk_wrap(n: U32) -> Wrap uses {Alloc} {
+  Wrap { h: mk_holder(n), k: n + 7 }
+}
+
+fn mk_deep(n: U32) -> Deep uses {Alloc} {
+  Deep { w: mk_wrap(n), z: mk(n + 9) }
+}
+
+impl Holder {
+  pub fn into_buf(move self) -> Buf[F32] uses {Alloc} {
+    self.buf
+  }
+
+  pub fn len_plus_m(move self) -> U32 uses {Alloc} {
+    let k = self.m
+    take(move self.buf) + k
+  }
+}
+
+// --------------------------------------------------------------------- the positions of the path
+
+fn at_the_tail(move p: Pair) -> Buf[F32] uses {Alloc} {
+  p.b
+}
+
+fn at_a_let(move p: Pair) -> U32 uses {Alloc} {
+  let x = move p.a
+  x.len()
+}
+
+fn at_an_argument(move p: Pair) -> U32 uses {Alloc} {
+  take(move p.b)
+}
+
+fn at_the_receiver_of_unwrap(move s: Slot) -> U32 uses {Alloc} {
+  let b = s.o.unwrap()
+  b.len()
+}
+
+fn at_a_pattern_of_a_let(move t: Tup) -> U32 uses {Alloc} {
+  let (a, b) = move t.p
+  a.len() * 10 + b.len()
+}
+
+fn at_the_heading_of_a_for(move r: Arr) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for x in move r.a {
+    s = s + x.len()
+  }
+  s
+}
+
+fn at_the_heading_of_a_match(move s: Slot) -> U32 uses {Alloc} {
+  match move s.o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+fn at_the_operand_of_a_try(move r: Res) -> Result[U32, U32] uses {Alloc} {
+  let b = r.r?
+  Ok(b.len())
+}
+
+fn in_a_struct_literal(move p: Pair) -> Holder uses {Alloc} {
+  Holder { buf: move p.b, m: 1 }
+}
+
+fn in_a_tuple_literal(move p: Pair) -> (Buf[F32], U32) uses {Alloc} {
+  (move p.a, 2)
+}
+
+fn in_a_constructor(move p: Pair) -> Option[Buf[F32]] uses {Alloc} {
+  Some(move p.b)
+}
+
+fn at_an_assignment(move p: Pair) -> U32 uses {Alloc} {
+  var x = mk(1)
+  x = move p.b
+  x.len()
+}
+
+test "the tail, a let and an argument take the named field" {
+  assert at_the_tail(mk_pair(2, 5)).len() == 5
+  assert at_a_let(mk_pair(2, 5)) == 2
+  assert at_an_argument(mk_pair(2, 5)) == 5
+}
+
+test "the receiver of unwrap, a pattern of a let, the heading of a for and of a match" {
+  assert at_the_receiver_of_unwrap(mk_slot(4)) == 4
+  assert at_a_pattern_of_a_let(mk_tup(3)) == 34
+  assert at_the_heading_of_a_for(mk_arr(1)) == 6
+  assert at_the_heading_of_a_match(mk_slot(4)) == 4
+  assert at_the_heading_of_a_match(Slot { o: None, n: 1 }) == 0
+}
+
+test "the operand of a try takes the field on the Ok path and the Err path" {
+  assert at_the_operand_of_a_try(mk_res(4, true)) == Ok(4)
+  assert at_the_operand_of_a_try(mk_res(4, false)) == Err(4)
+}
+
+test "the element of a literal and of a constructor, and the right side of an assignment" {
+  let h = in_a_struct_literal(mk_pair(2, 5))
+  assert h.buf.len() == 5
+  assert h.m == 1
+  let t = in_a_tuple_literal(mk_pair(2, 5))
+  assert t.0.len() == 2
+  assert t.1 == 2
+  assert in_a_constructor(mk_pair(2, 5)).unwrap().len() == 5
+  assert at_an_assignment(mk_pair(2, 5)) == 5
+}
+
+// --------------------------------------------------------------------- the kinds of the root
+
+fn root_is_a_let(n: U32) -> U32 uses {Alloc} {
+  let p = mk_pair(n, n + 3)
+  take(move p.b)
+}
+
+fn root_is_a_var(n: U32) -> U32 uses {Alloc} {
+  var p = mk_pair(n, n + 3)
+  p.a = mk(n + 10)
+  take(move p.a)
+}
+
+fn root_is_a_for_variable(move hs: [Holder; 2]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for h in move hs {
+    s = s + take(move h.buf)
+  }
+  s
+}
+
+fn root_is_an_arm_binding(move o: Option[Holder]) -> U32 uses {Alloc} {
+  match move o {
+    Some(h) => take(move h.buf),
+    None => 0,
+  }
+}
+
+fn root_is_a_pattern_binding(move pr: (Holder, Holder)) -> U32 uses {Alloc} {
+  let (a, b) = move pr
+  take(move a.buf) * 1000 + b.m
+}
+
+fn root_is_a_nested_path(move d: Deep) -> U32 uses {Alloc} {
+  take(move d.w.h.buf)
+}
+
+fn root_is_a_nested_tail(move d: Deep) -> Buf[F32] uses {Alloc} {
+  d.w.h.buf
+}
+
+fn root_is_a_tuple_element_of_a_field(move t: Tup) -> U32 uses {Alloc} {
+  take(move t.p.1)
+}
+
+fn root_is_a_second_nested_field(move d: Deep) -> U32 uses {Alloc} {
+  take(move d.z)
+}
+
+test "the root is a let or a var" {
+  assert root_is_a_let(2) == 5
+  assert root_is_a_var(2) == 12
+}
+
+test "the root is the variable of a for, the binding of an arm, a pattern of a let" {
+  assert root_is_a_for_variable([mk_holder(1), mk_holder(4)]) == 5
+  assert root_is_an_arm_binding(Some(mk_holder(3))) == 3
+  assert root_is_an_arm_binding(None) == 0
+  assert root_is_a_pattern_binding((mk_holder(2), mk_holder(3))) == 2103
+}
+
+test "the root is a move self" {
+  assert mk_holder(3).into_buf().len() == 3
+  assert mk_holder(3).len_plus_m() == 106
+}
+
+test "the path is nested" {
+  assert root_is_a_nested_path(mk_deep(3)) == 3
+  assert root_is_a_nested_tail(mk_deep(4)).len() == 4
+  assert root_is_a_tuple_element_of_a_field(mk_tup(3)) == 4
+  assert root_is_a_second_nested_field(mk_deep(2)) == 11
+}
+
+// --------------------------------------------------------------------- a field of Copy kind read before the take, and the field is the one named
+
+fn copy_field_first(move h: Holder) -> (Buf[F32], U32) uses {Alloc} {
+  let k = h.m
+  let b = move h.buf
+  (move b, k)
+}
+
+fn copy_field_in_the_call(move h: Holder) -> U32 uses {Alloc} {
+  add_first(h.m + 0, move h.buf)
+}
+
+fn add_first(k: U32, move b: Buf[F32]) -> U32 uses {Alloc} {
+  k * 1000 + b.len()
+}
+
+fn second_not_first(move p: Pair) -> U32 uses {Alloc} {
+  let x = move p.b
+  x.len()
+}
+
+test "a Copy field read before keeps its value and the field taken is the named one" {
+  let r = copy_field_first(mk_holder(3))
+  assert r.0.len() == 3
+  assert r.1 == 103
+  assert copy_field_in_the_call(mk_holder(3)) == 103003
+  assert second_not_first(mk_pair(2, 7)) == 7
+}

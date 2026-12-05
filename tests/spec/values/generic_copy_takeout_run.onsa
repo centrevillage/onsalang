@@ -1,0 +1,199 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.2", "§3.5", "§4.5", "§7"]
+
+// W8-04 U8/t, S-1034 (a) (§5.2: "所有する束縛 ... の全体が Copy でない Dup の値（... `Copy` の無い型パラメータの値）で、それを消費する位置に置くとき、その値が Affine であったとして、そこに `move` を置けるなら、複製せずに移す ... どちらでも値は同じで、後で使っても誤りにならない";
+// "struct とタプルのフィールドの経路（`p.0`、`self.s`、`p.a.s`）の値が Copy でない Dup の値なら、根の型によらず同じ判定で、置けるならそのフィールドを取り出し、置けなければ複製で、全体の破棄が残る"; §4.5: a type parameter without a bound has `Dup` and not `Copy`;
+// §3.5: "左から右に評価する"): a field of type `T` (a type parameter with no `Copy`) of a struct or a tuple that also holds a `Buf`, put at a consuming position. The only types that reach Core in this version are the `Copy` ones (`I32`, `U32`: a `Str` stops in the lowering, E0200), so each function is run with
+// `T == I32`: the value is the same whether the path is taken out (the root is consumed and the rest, the `Buf`, is dropped there) or copied (the whole root is dropped at its end), and only the place of the drop differs. What these tests can see is the failure of a take-out that is put where it must not be: a rest that is read
+// by an operand that comes before the path in the same expression (`(w.b.len(), w.x)`, `w.b.len() + take2(0, w.x)`, `take2(w.b.len(), w.x)`, a `Buf` indexed by an index that takes the path: `w.b[take2(1, w.x)]`), a root that a derived borrowing binding reads (`match w.o { Some(b) => take2(b.len(), w.x) }`), a root that is read
+// after the path (`let x = w.x; (x, w.b.len())`, `(p.0, p.1.len())`), a root that another argument of the same call borrows (`fb(w.b, w.x)`), a guard that holds the root, a branch that moves the root whole in the other arm. The same shapes with `T: ?Dup` (an Affine take-out, which waits for W8-04 U8) are in values/generic_affine_takeout_run.onsa.
+// The functions run today with the same values (the drop of the rest is not seen as a value); the program that drops the rest too early reads a freed `Buf`, which the interpreter reports as an internal error. Every value is worked out by hand: `mkw(x, n)` is a struct with `x` and a buffer of length `n`;
+// `take2(n, x)` is `n`.
+
+pub struct W[T] {
+  x: T,
+  b: Buf[F32],
+}
+
+pub struct WO[T] {
+  x: T,
+  o: Option[Buf[F32]],
+}
+
+pub struct P {
+  n: U32,
+  v: I32,
+}
+
+fn mkw[T](x: T, n: U32) -> W[T] uses {Alloc} {
+  W { x: x, b: Buf.zeroed(n) }
+}
+
+fn mk_b(x: I32) -> W[I32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(3)
+  b[1] = 2.5
+  W { x: x, b: move b }
+}
+
+fn take2[T](n: U32, move x: T) -> U32 uses {Alloc} {
+  n
+}
+
+fn fb[T](b: Buf[F32], move x: T) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn fx[T](move x: T) -> U32 uses {Alloc} {
+  1
+}
+
+fn fy[T](move x: T, k: U32) -> U32 uses {Alloc} {
+  k
+}
+
+fn take_w[T](move w: W[T]) -> U32 uses {Alloc} {
+  w.b.len()
+}
+
+// --------------------------------------------------------------------- the path is taken, and the path is returned
+
+fn wx[T](move w: W[T]) -> T uses {Alloc} {
+  w.x
+}
+
+fn first[T](move p: (T, Buf[F32])) -> T uses {Alloc} {
+  p.0
+}
+
+fn wtemp[T](x: T) -> T uses {Alloc} {
+  mkw(x, 2).x
+}
+
+fn wx_after[T](move w: W[T]) -> (T, U32) uses {Alloc} {
+  let x = w.x
+  (x, w.b.len())
+}
+
+fn pair_after[T](move p: (T, Buf[F32])) -> (T, U32) uses {Alloc} {
+  (p.0, p.1.len())
+}
+
+test "the path of a type parameter is the value, and a value that is made" {
+  assert wx(mkw(3, 2)) == 3
+  assert first((7, Buf.zeroed(2))) == 7
+  assert wtemp(5) == 5
+}
+
+test "a path that is returned while the rest is read after it" {
+  let r = wx_after(mkw(4, 3))
+  assert r.0 == 4
+  assert r.1 == 3
+  let q = pair_after((7, Buf.zeroed(2)))
+  assert q.0 == 7
+  assert q.1 == 2
+}
+
+// --------------------------------------------------------------------- an earlier operand reads the rest, and the path comes after
+
+fn split[T](move w: W[T]) -> (U32, T) uses {Alloc} {
+  (w.b.len(), w.x)
+}
+
+fn as_p(move w: W[I32]) -> P uses {Alloc} {
+  P { n: w.b.len(), v: w.x }
+}
+
+fn plus[T](move w: W[T]) -> U32 uses {Alloc} {
+  w.b.len() + take2(0, w.x)
+}
+
+fn recv[T](move w: W[T]) -> U32 uses {Alloc} {
+  take2(w.b.len(), w.x) + 1
+}
+
+fn f1[T](move w: W[T]) -> U32 uses {Alloc} {
+  fb_first(w.b.len(), w.x)
+}
+
+fn fb_first[T](n: U32, move x: T) -> U32 uses {Alloc} {
+  n * 10
+}
+
+test "the rest is read before the path in a tuple, a literal, an operator and a call" {
+  let s = split(mkw(3, 2))
+  assert s.0 == 2
+  assert s.1 == 3
+  let p = as_p(mkw(4, 5))
+  assert p.n == 5
+  assert p.v == 4
+  assert plus(mkw(1, 6)) == 6
+  assert recv(mkw(1, 6)) == 7
+  assert f1(mkw(1, 6)) == 60
+}
+
+// --------------------------------------------------------------------- the index that takes the path, a borrowed argument, a guard, a merge
+
+fn window[T](move w: W[T]) -> F32 uses {Alloc} {
+  w.b[take2(1, w.x)]
+}
+
+fn g_incall[T](move w: W[T]) -> U32 uses {Alloc} {
+  fb(w.b, w.x)
+}
+
+fn merge_move[T](move w: W[T], c: Bool) -> U32 uses {Alloc} {
+  if c {
+    fx(w.x)
+  } else {
+    take_w(move w)
+  }
+}
+
+fn derived[T](move w: WO[T]) -> U32 uses {Alloc} {
+  match w.o {
+    Some(b) => take2(b.len(), w.x),
+    None => 0,
+  }
+}
+
+fn guarded[T](move w: WO[T], k: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match w.o {
+    Some(_) if fy(w.x, k) > 5 => {
+      r = 1
+    },
+    Some(_) => {
+      r = 3
+    },
+    None => {
+      r = 2
+    },
+  }
+  r
+}
+
+test "a buffer is indexed by an index that takes the path" {
+  assert window(mk_b(9)) == 2.5
+}
+
+test "a call that borrows the rest and takes the path" {
+  assert g_incall(mkw(7, 3)) == 3
+}
+
+test "a branch takes the path and the other moves the root whole" {
+  assert merge_move(mkw(1, 3), true) == 1
+  assert merge_move(mkw(1, 3), false) == 3
+}
+
+test "a derived borrowing binding reads the rest before the path is taken" {
+  assert derived(WO { x: 7, o: Some(Buf.zeroed(3)) }) == 3
+  assert derived(WO { x: 7, o: None }) == 0
+}
+
+test "the guard of a match on a field holds the root" {
+  assert guarded(WO { x: 7, o: Some(Buf.zeroed(2)) }, 9) == 1
+  assert guarded(WO { x: 7, o: Some(Buf.zeroed(2)) }, 1) == 3
+  assert guarded(WO { x: 7, o: None }, 9) == 2
+}

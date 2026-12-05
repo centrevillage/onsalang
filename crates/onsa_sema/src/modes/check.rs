@@ -76,10 +76,10 @@ pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
 }
 
 /// The outcomes of a body, once its releases used after are known (S-1030):
-/// a release with a row of `copied` copies.
+/// a release or a path taken out (S-1034) with a row of `copied` copies.
 fn settled(mut outcomes: HashMap<ExprId, Outcome>, copied: &[Copied]) -> HashMap<ExprId, Outcome> {
     for c in copied {
-        if let Some(o @ Outcome::Release) = outcomes.get_mut(&c.at) {
+        if let Some(o @ (Outcome::Release | Outcome::TakeOut)) = outcomes.get_mut(&c.at) {
             *o = Outcome::Dup;
         }
     }
@@ -189,6 +189,9 @@ pub(super) struct Made {
     /// ([`BodyInfo::rewritten`]), by every walk.
     pub(super) rewritten: HashMap<ExprId, Rewritten>,
     /// The tail `move`s on a place E0716 is of (R-553): no E0703 of their own.
+    /// So, of one tail, the E0716 is found and not an E0703 whatever the
+    /// order of the walk (`scoped` before `marked` now); as a body reports
+    /// the first in its file (`first_in_file`), it is not seen now.
     pub(super) ended: HashSet<ExprId>,
     /// Of each borrow binding consumed, the owned bindings whose whole it
     /// derives from, the heads that derive them and whether their value is

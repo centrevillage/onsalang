@@ -4,6 +4,8 @@
 //! runs the whole analysis, then `check_all` once more or the walk of one
 //! body, and reads only what that adds.
 
+mod path_release_tests;
+
 use std::collections::BTreeSet;
 
 use onsa_diag::{Code, FileId, Span, Stage};
@@ -3930,7 +3932,10 @@ fn a_copy_is_by_the_loop_only_through_its_back_edge() {
 }
 
 /// R-466 (1)-(3), F4: the first of path, head and held; a use by a borrow
-/// binding names it; a chain of heads reaches the owned root, once.
+/// binding names it; a chain of heads reaches the owned root, once. A path
+/// of fields of an owned binding is taken out (no row), one of a borrow
+/// binding is copied by its head (S-1034, S-1289), one of an element is a
+/// path (W8-04 U8).
 #[test]
 fn the_reasons_of_the_copies_of_an_owned_binding() {
     let body = format!(
@@ -3953,9 +3958,13 @@ pub fn chain(move o: Option[Option[Str]]) -> U32 uses {{Alloc}} {{
 pub fn derived(move o: Option[Str]) -> U32 uses {{Alloc}} {{
   match o {{ Some(s) => sink_o(o) + look(s), None => 0 }}
 }}
+pub fn elem(move xs: [P; 2], move o: Option[[Str; 2]]) -> U32 uses {{Alloc}} {{
+  match o {{ Some(ys) => eat_s(xs[0].name) + eat_s(ys[1]), None => 0 }}
+}}
 "
     );
-    assert_eq!(copies_of(&body, "path"), [(7, "Part".to_string()), (8, "Part".to_string())]);
+    assert_eq!(copies_of(&body, "path"), [(8, "Head".to_string())]);
+    assert_eq!(copies_of(&body, "elem"), [(23, "Part".to_string()), (23, "Part".to_string())]);
     let held = copies_of(&body, "held");
     assert_eq!(held, [(12, "Held".to_string()), (13, "Held".to_string()), (13, "Head".to_string())]);
     assert_eq!(copies_of(&body, "chain"), [(17, "Head".to_string())]);

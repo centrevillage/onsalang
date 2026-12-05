@@ -205,8 +205,10 @@ fn the_temporaries_and_the_operands_are_named_where_they_drop_alone() {
     assert!(body("t.gw__Buf_F32").starts_with("let __tmp: Buf[F32] = t.gid__Buf_F32(move move a);"));
     let b = body("t.borrowed");
     assert!(b.contains("None => {; drop __tmp@1; drop __tmp@2; return"), "{b}");
+    // The `drop`s of the arm of the `?` write them, so the reads before it are named (W8-04 U8, N1).
+    assert!(b.contains("let unowned __t@6: Buf[F32] = __tmp@1; let unowned __t@7: Buf[F32] = __tmp@2;"), "{b}");
     assert!(
-        b.contains("let __r: U32 = t.two(__tmp@1, __tmp@2, __t); drop __tmp@1; drop __tmp@2;") && !b.contains("__w"),
+        b.contains("let __r: U32 = t.two(__t@6, __t@7, __t@5); drop __tmp@1; drop __tmp@2;") && !b.contains("__w"),
         "{b}"
     );
     let a = body("t.as_is");

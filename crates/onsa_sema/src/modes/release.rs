@@ -1,7 +1,9 @@
 //! The releases of the Dup values (§5.2, S-1030): the whole of an owned
-//! binding consumed moves unless it is used after; a use after makes its
-//! releases copies, and the drop points of the binding they leave stay.
-//! The consumptions that copy, and why (S-1035, R-466, `BodyInfo::copied`).
+//! binding consumed moves unless it is used after, a path of fields of it
+//! is taken out (S-1034); a use after makes its releases copies, and the
+//! drop points of the binding they leave stay, those of the rests they
+//! leave do not. The consumptions that copy, and why (S-1035, R-466,
+//! `BodyInfo::copied`).
 
 use std::rc::Rc;
 
@@ -12,15 +14,16 @@ use onsa_syntax::ast::ExprId;
 
 use super::check::{Changed, Walker};
 use super::flow::Run;
-use super::place::{Place, bound_by, place_of};
+use super::place::{Place, Proj, bound_by, place_of};
 use super::state::{Releases, within};
 use crate::Kind;
 use crate::binding::{Bind, Head};
-use crate::body::{Copied, CopiedWhy, DropPoint, LocalId, Outcome};
+use crate::body::{Copied, CopiedWhy, DropPoint, Dropped, LocalId, Outcome, Taken};
 
 /// The drop points `points` of a body that stay: a point of a binding
 /// released on every path (`unless`) is kept if one of its releases copied
-/// (one of `copied`, S-1030); a set the points share is read once.
+/// (one of `copied`, S-1030); a set the points share is read once. The
+/// rest of a path taken out that copied is not (S-1034: the whole stays).
 pub(super) fn kept(points: Vec<DropPoint>, unless: &[(usize, Releases)], copied: &[Copied]) -> Vec<DropPoint> {
     let reverted: HashSet<ExprId> = copied.iter().map(|c| c.at).collect();
     let mut moves = HashMap::default();
@@ -28,12 +31,10 @@ pub(super) fn kept(points: Vec<DropPoint>, unless: &[(usize, Releases)], copied:
     let gone = (unless.iter())
         .filter(|(_, at)| *moves.entry(Rc::as_ptr(at)).or_insert_with(|| !at.iter().any(|x| reverted.contains(x))));
     let (mut gone, mut points, mut k) = (gone.map(|p| p.0).peekable(), points, 0);
-    if gone.peek().is_some() {
-        points.retain(|_| {
-            k += 1;
-            gone.next_if_eq(&(k - 1)).is_none()
-        });
-    }
+    points.retain(|p| {
+        k += 1;
+        gone.next_if_eq(&(k - 1)).is_none() && !matches!(&p.what, Dropped::Rest(t) if reverted.contains(&t.at))
+    });
     points
 }
 
@@ -41,38 +42,49 @@ impl Walker<'_> {
     /// The place `p` of a Dup value of the kind `kind`, consumed by `x` (at
     /// any consuming position): released (§5.2, R-255, S-1030: moved unless
     /// used after, `Walker::restore`) if it is the whole of an owned
-    /// binding, not Copy, and not held by a borrowed `for` or a guard
-    /// (E0715's test); else copied. In the arguments of a call, recorded
-    /// (by every walk) for [`Walker::changed_in_args`]. The one place that
-    /// decides why a consumption of the value of an owned binding copies
-    /// where it is (S-1035, R-466), the first of: a path (of the binding,
-    /// or of a borrow binding derived from it), a borrow binding of a head,
-    /// a place held. A borrowed argument and a static value have no row.
+    /// binding or a path of fields of one (taken out, its rest dropped
+    /// there, S-1034), not Copy, and its root not held by a borrowed `for`
+    /// or a guard (E0715's test); else copied. In the arguments of a call,
+    /// recorded (by every walk, as the whole root, which a path taken out
+    /// consumes) for [`Walker::changed_in_args`]. The one place that decides
+    /// why a consumption of the value of an owned binding copies where it
+    /// is (S-1035, R-466), the first of: a path of an element (of the
+    /// binding, or of a borrow binding derived from it), a borrow binding of
+    /// a head, a place held. A borrowed argument and a static value have no
+    /// row. A path through a type that implements `Drop` is phase 2's (an
+    /// `impl` is E0200).
     pub(super) fn release(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), kind: Kind) {
         let (l, whole) = (p.root, p.proj.is_empty());
+        let fields = p.proj.iter().all(|s| matches!(s, Proj::Field(_) | Proj::Elem(_)));
         let state = self.info.locals[l.0 as usize].state;
         if kind == Kind::Copy {
             return;
         }
         // A copy; a release copies if used after (`settled`).
         self.outcome(x, Outcome::Dup);
+        let root = Place { root: l, proj: Vec::new() };
         let rows = match () {
-            _ if state.owned() && !whole => vec![(l, CopiedWhy::Part)],
-            _ if state.owned() => match self.holder(p) {
+            _ if state.owned() && !fields => vec![(l, CopiedWhy::Part)],
+            _ if state.owned() => match self.holder(&root) {
                 Some(head) => vec![(l, CopiedWhy::Held(head))],
                 None => {
-                    self.outcome(x, Outcome::Release);
+                    self.outcome(x, if whole { Outcome::Release } else { Outcome::TakeOut });
+                    if !whole {
+                        let rest = Taken { root: l, at: x, path: p.proj.clone() };
+                        self.drop_point(r, at, Dropped::Rest(rest), (true, None));
+                    }
                     r.cur.change(l, |d| d.released(l, x));
                     if self.inside.calls > 0 {
-                        let change = Changed { place: p.clone(), at, direct: None, release: true };
+                        let change = Changed { place: root, at, direct: None, release: true };
                         self.inside.changes.push(change);
                     }
                     return;
                 }
             },
             _ if state != (Bind::Borrow { no_drop: false }) => return,
+            // SPEC-GAP(S-1289): a path of fields of a borrow binding is copied by its head, as the whole is.
             _ => (self.owned_sources(l).into_iter())
-                .map(|(root, head, own)| (root, if whole { CopiedWhy::Head(head, own) } else { CopiedWhy::Part }))
+                .map(|(root, head, own)| (root, if fields { CopiedWhy::Head(head, own) } else { CopiedWhy::Part }))
                 .collect(),
         };
         for (root, why) in rows {

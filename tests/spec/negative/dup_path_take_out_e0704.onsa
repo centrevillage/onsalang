@@ -1,0 +1,129 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§7", "§12.2"]
+
+// W8-04 U8/t, S-1034 (a), S-85 (§5.2: "所有する値の Affine のフィールドを消費する位置に置くと ... `s` 全体を消費する。... 以後 `s` は使えない（E0704）"; "移した `var` は全体に代入すると再び使え、フィールドや要素への代入は使用に数える（E0704）";
+// "片方の腕でだけ消費した変数は、その後で使えない（E0704）"; "移動は制御の流れに沿って数える。ループの本体で移した変数を次の反復 ... で使うと、反復の回数によらず E0704"): a root `m` whose field is taken out is not usable afterwards. The root `M` is Affine (it has a `Buf`) and has a Dup
+// field (`s: Str`) and a Copy field. The E0704 is at the use after the take: the read of a field (`m.n`), the whole root, a write of a field of the root (`m.n = 3`), the merge of a branch that moved it on one path, the next turn of a loop. The forms that are NOT
+// an error, because the path of the Dup field `s` is a copy when the root is used after it (§5.2: "その後で使わず" is the condition of the take-out; the mark `move` of a Dup value is a copy too: "Dup 値の `move`（`let y = move s`）は複製になる"), are at the end. Every function has
+// `uses {Alloc}` (the drop of the rest is not under test here: negative/dup_path_rest_dropped.onsa). The note of the E0704 is not under test (§5.2: "取り出した位置と、先に読むか分解する書き方を note で示す"). One error per function (P-01).
+
+pub struct M {
+  s: Str,
+  n: U32,
+  b: Buf[F32],
+  xs: [Buf[F32]; 2],
+}
+
+fn eat_s(move s: Str) -> U32 uses {Alloc} { 0 }
+
+fn eat_b(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+fn take_m(move m: M) -> U32 uses {Alloc} { m.n }
+
+fn mk_m(n: U32) -> M uses {Alloc} { M { s: "a", n: n, b: Buf.zeroed(n), xs: [Buf.zeroed(1), Buf.zeroed(2)] } }
+
+// ------------------------------------------------------------------ the root is used after an Affine field is taken
+
+pub fn read_a_field_after(move m: M) -> U32 uses {Alloc} {
+  let b = move m.b
+  b.len() + m.n   //~ E0704
+}
+
+pub fn read_the_whole_after(move m: M) -> U32 uses {Alloc} {
+  let b = move m.b
+  let k = take_m(move m)   //~ E0704
+  b.len() + k
+}
+
+pub fn read_the_dup_field_after(move m: M) -> U32 uses {Alloc} {
+  let b = move m.b
+  b.len() + eat_s(m.s)   //~ E0704
+}
+
+pub fn write_a_field_after(move m: M) -> U32 uses {Alloc} {
+  let b = move m.b
+  m.n = 3   //~ E0704
+  b.len()
+}
+
+pub fn write_a_field_of_a_local_after(k: U32) -> U32 uses {Alloc} {
+  var m = mk_m(k)
+  let b = move m.b
+  m.n = 3   //~ E0704
+  b.len()
+}
+
+pub fn pass_then_read_after(move m: M) -> U32 uses {Alloc} {
+  let k = eat_b(move m.b)
+  k + m.n   //~ E0704
+}
+
+pub fn heading_then_read_after(move m: M) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for x in move m.xs {
+    t = t + x.len()
+  }
+  t + m.n   //~ E0704
+}
+
+// ------------------------------------------------------------------ a branch and a loop
+
+pub fn merge_then_read(move m: M, c: Bool) -> U32 uses {Alloc} {
+  let k = if c { eat_s(m.s) } else { take_m(move m) }
+  k + m.n   //~ E0704
+}
+
+pub fn one_arm_takes_then_read(move m: M, c: Bool) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  if c {
+    t = eat_b(move m.b)
+  }
+  t + m.n   //~ E0704
+}
+
+pub fn the_next_turn(move m: M, k: U32) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  for _ in 0 ..< k {
+    t = t + eat_b(move m.b)   //~ E0704
+  }
+  t
+}
+
+pub fn the_next_turn_of_a_while(move m: M, k: U32) -> U32 uses {Alloc} {
+  var t: U32 = 0
+  var i: U32 = 0
+  while i < k {
+    let b = move m.b   //~ E0704
+    t = t + b.len()
+    i = i + 1
+  }
+  t
+}
+
+// ------------------------------------------------------------------ not an error: the path of the Dup field is a copy when the root is used after it
+
+pub fn dup_field_then_read(move m: M) -> U32 uses {Alloc} {
+  let k = eat_s(m.s)
+  k + m.n + m.b.len()
+}
+
+pub fn dup_field_then_write(move m: M) -> U32 uses {Alloc} {
+  let k = eat_s(m.s)
+  m.n = 3
+  k + m.n
+}
+
+pub fn dup_field_marked_then_read(move m: M) -> U32 uses {Alloc} {
+  let s = move m.s
+  eat_s(s) + m.n
+}
+
+pub fn dup_field_then_the_whole_moves(move m: M) -> U32 uses {Alloc} {
+  let k = eat_s(m.s)
+  k + take_m(move m)
+}
+
+pub fn dup_field_in_a_merge(move m: M, c: Bool) -> U32 uses {Alloc} {
+  if c { eat_s(m.s) } else { take_m(move m) }
+}

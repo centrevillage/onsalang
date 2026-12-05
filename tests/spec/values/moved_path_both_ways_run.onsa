@@ -12,7 +12,7 @@
 // (the interpreter runs the drop of what the path left, and a wrong drop is an internal error), with the root a parameter (`move p`) or a
 // `let` of a block (the body of a loop, so the scope ends on each turn), as the ticket says. Every value is worked out by hand: `mk(n)` is a
 // buffer of length n. Every binding is read (an unread one is an E0309). The field that takes the whole root is in
-// values/moved_path_field_until_w8_04.onsa (this version stops it with an E0200).
+// values/moved_path_field_run.onsa (this version stops it with an E0200).
 
 fn mk(n: U32) -> Buf[F32] uses {Alloc} {
   Buf.zeroed(n)

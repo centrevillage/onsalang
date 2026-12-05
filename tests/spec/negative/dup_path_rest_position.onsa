@@ -1,0 +1,122 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2", "§8.1"]
+
+// W8-04 U8/t, S-1034 (a) (§8.1: "破棄の使用の位置は、破棄される値を書いた所である。所有の束縛（引数と `self`、`let`・`var` ...）はその名前 ... 一時の値 ... はその式 ... 取り出しの残りは取り出す式である。前に `move` を置いた取り出す式 ...
+// では、`move` の後の式である"; §5.2: a field path of a Dup value that is not Copy is taken out when it can be, and the rest is dropped there): the same forms as negative/dup_path_rest_dropped.onsa, written on several lines, so the line of
+// the E0601 tells the two apart. When the path is taken out and the rest of the root needs a drop, the E0601 is at the path (the expression that takes it out), not at the name of the root in the signature. Before S-1034 the path was
+// a copy and the whole root was dropped, so the E0601 was at the name `p`: these markers are on the line of the path, and the line of the signature has none. The path after a `move` (`move p.0`) is at the expression after the `move`
+// (the same line). A path that is read where a later use of the root keeps it a copy has the E0601 at the name: negative/dup_path_copy_stays.onsa. One error per function (P-01).
+
+pub struct Two {
+  a: Str,
+  b: Str,
+}
+
+pub struct M {
+  s: Str,
+  b: Buf[F32],
+}
+
+pub struct GG[T] {
+  x: T,
+  y: T,
+}
+
+rt fn mk_two() -> Two { Two { a: "a", b: "b" } }
+
+pub rt fn id(move s: Str) -> Str { s }
+
+pub fn tail_of_a_tuple(move p: (Str, Str)) -> Str {
+  p.0   //~ E0601
+}
+
+pub rt fn rt_tail_of_a_tuple(move p: (Str, Str)) -> Str {
+  p.0   //~ E0601
+}
+
+pub fn marked_tail(move p: (Str, Str)) -> Str {
+  move p.1   //~ E0601
+}
+
+pub rt fn rt_marked_tail(move p: (Str, Str)) -> Str {
+  move p.1   //~ E0601
+}
+
+pub fn let_of_a_path(move p: (Str, Str)) -> Str {
+  let s = p.0   //~ E0601
+  s
+}
+
+pub rt fn rt_let_of_a_path(move p: (Str, Str)) -> Str {
+  let s = p.0   //~ E0601
+  s
+}
+
+pub fn marked_let_of_a_path(move t: Two) -> Str {
+  let s = move t.b   //~ E0601
+  s
+}
+
+pub rt fn rt_marked_let_of_a_path(move t: Two) -> Str {
+  let s = move t.b   //~ E0601
+  s
+}
+
+impl Two {
+  pub fn into_a(move self) -> Str {
+    self.a   //~ E0601
+  }
+
+  pub rt fn rt_into_a(move self) -> Str {
+    self.a   //~ E0601
+  }
+}
+
+pub fn argument_of_a_path(move p: (Str, Str)) -> Str {
+  let k = 1
+  id(p.0)   //~ E0601
+}
+
+pub rt fn rt_argument_of_a_path(move p: (Str, Str)) -> Str {
+  let k = 1
+  id(p.0)   //~ E0601
+}
+
+pub fn affine_root(move m: M) -> Str {
+  let k = 1
+  m.s   //~ E0601
+}
+
+pub rt fn rt_affine_root(move m: M) -> Str {
+  let k = 1
+  m.s   //~ E0601
+}
+
+pub fn made_value() -> Str {
+  let k = 1
+  id(mk_two().a)   //~ E0601
+}
+
+pub rt fn rt_made_value() -> Str {
+  let k = 1
+  id(mk_two().a)   //~ E0601
+}
+
+pub fn made_value_in_a_let() -> Str {
+  let s = mk_two().b   //~ E0601
+  s
+}
+
+pub rt fn rt_made_value_in_a_let() -> Str {
+  let s = mk_two().b   //~ E0601
+  s
+}
+
+pub fn generic_tail[T](move g: GG[T]) -> T {
+  g.x   //~ E0601
+}
+
+pub rt fn rt_generic_tail[T](move g: GG[T]) -> T {
+  g.y   //~ E0601
+}

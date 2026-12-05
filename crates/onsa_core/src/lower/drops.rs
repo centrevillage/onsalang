@@ -13,9 +13,9 @@
 //! elements an exit leaves and the container of a `Buf` ([`rest_of`],
 //! [`after_loop`], U5-2). Of what a pattern or a `move _` parameter binds
 //! to no name (`Discard`), its places the walk of the bindings records
-//! ([`discard`], U5-3). Of a path taken out of a value made (`TempRest`),
-//! the rest of it ([`take_out`], U6-2b). The other kinds are not placed yet
-//! (`Rest` U8; `Unplaced` phase 2).
+//! ([`discard`], U5-3). Of a path taken out of a value made (`TempRest`,
+//! U6-2b) or of an owned binding (`Rest`, U8), the rest of it
+//! ([`take_out`]). `Unplaced` is not placed yet (phase 2).
 
 use std::collections::{HashMap, HashSet};
 
@@ -55,7 +55,8 @@ pub(crate) struct Drops {
     /// the end of its scope (its `at` empty, `DropPoint`): its number in
     /// sema's order and where; with one of an exit alone, none.
     parts: HashMap<Unbound, Option<(usize, Span)>>,
-    /// The paths taken out of a value made with a `TempRest` point.
+    /// The paths taken out with a `TempRest` point (of a value made) or a
+    /// `Rest` one (of an owned binding).
     takes: HashSet<ExprId>,
 }
 
@@ -149,6 +150,9 @@ impl Drops {
                     d.exits.entry(p.at).or_default().push((Leaving::Part(u), p.sure));
                 }
                 Dropped::TempRest(ref t) => {
+                    d.takes.insert(t.at);
+                }
+                Dropped::Rest(ref t) => {
                     d.takes.insert(t.at);
                 }
                 _ => {}
@@ -443,15 +447,16 @@ pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr 
     after(stmts, local_expr(cx, t, span))
 }
 
-/// `x`, the lowered path `e` of fields of a value made, when sema takes it
-/// out (its `TempRest` point, S-85, §12.2) and the value has a kind of drop
-/// at the instance (decision 1, 3), but in the initializer of a `const`
-/// (decision 8): the value named, the rest of it dropped there, then the
-/// path taken (its `Move`, of a Copy one its read), with nothing between,
-/// so that no exit leaves the value named: `{ let __tmp = mk(); drop
-/// __tmp.1; move __tmp.0 }`. A value of a block [`build::inside`] put the
-/// path in stays its own (`end`'s `__r`). Else `x` as it is; and whether
-/// it is taken out.
+/// `x`, the lowered path `e` of fields of a value made or of an owned
+/// binding, when sema takes it out (its `TempRest` or `Rest` point, S-85,
+/// S-1034, §12.2) and the value has a kind of drop at the instance
+/// (decision 1, 3), but in the initializer of a `const` (decision 8): the
+/// value made named (a binding is not), the rest of it dropped there, then
+/// the path taken (its `Move`, of a Copy one its read), with nothing
+/// between, so that no exit leaves the rest: `{ let __tmp = mk(); drop
+/// __tmp.1; move __tmp.0 }`, `{ drop w.1; move w.0 }`. A value of a block
+/// [`build::inside`] put the path in stays its own (`end`'s `__r`). Else
+/// `x` as it is; and whether it is taken out.
 pub(crate) fn take_out(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> R<(Expr, bool)> {
     let mut root = match &x.kind {
         ExprKind::Block(Block { value: Some(v), .. }) => &**v,
@@ -465,6 +470,7 @@ pub(crate) fn take_out(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> R
     if cx.constant || !cx.drops.takes.contains(&e) || steps.is_empty() || !lw.m.to_drop(root.ty) {
         return Ok((x, false));
     }
+    // SPEC-GAP(S-1284): the rest is dropped where the path is taken out, before its consumer and the operands after.
     let (mut stmts, mut root) = parts(x);
     let (ty, span) = (root.ty, cx.ast.expr(e).span);
     while let ExprKind::Field { base, .. } = root.kind {

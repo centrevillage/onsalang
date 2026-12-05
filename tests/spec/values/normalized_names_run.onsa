@@ -1,0 +1,126 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.1", "§12.2"]
+
+// W8-04 U8/t (§3.5: "左から右に評価する"、"引数を全て評価してから呼び出す"; §5.2: a borrowed argument, an `inout` argument; §9.1: `?` leaves the function when its operand is `None`; §12.2: "その前に早い出口（`?`、`return`、`break`、`continue`）で抜けるときは、抜けるときに破棄される"): the call whose
+// earlier argument is a place of a root that is owned (`h.e`, `h`, `inout h.e`, a value read from it, `h.e.len()`) and whose later argument has an early exit (`?`). The operand that the call borrows is read when the call runs, after the argument with the `?` has been evaluated; the exit leaves the root `h` to be dropped there, and the borrowed place is not
+// read at that time. These forms run today and the values do not change when the lowering names the operands that come before a drop (W8-04 U8: a change of Core only), so this file is run before and after: the value of each form with the exit and without it, the write of an `inout` argument that is made only when the call runs (a `?` that leaves before it leaves the buffer as it was), two exits in one expression, an exit in the body of a loop.
+// Every value is worked out by hand: the buffer `e` has the length 4 and `b` the length 1; `ok_unless(k)` is `None` for `k == 0` and `Some(k)` otherwise; `sum2(b, k)` is `b.len() + k`; `two(n, m)` is `n + m`; `fill(inout b, k)` writes 1.0 to every element of `b` and is `k`.
+
+pub struct HB {
+  b: Buf[F32],
+  e: Buf[F32],
+}
+
+fn mk_hb() -> HB uses {Alloc} {
+  HB { b: Buf.zeroed(1), e: Buf.zeroed(4) }
+}
+
+fn ok_unless(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+fn fill(inout b: Buf[F32], k: U32) -> U32 {
+  b.fill!(1.0)
+  k
+}
+
+fn sum2(b: Buf[F32], k: U32) -> U32 {
+  b.len() + k
+}
+
+fn sum3(h: HB, k: U32) -> U32 {
+  h.e.len() + k
+}
+
+fn two(n: U32, m: U32) -> U32 {
+  n + m
+}
+
+fn g_inout(move h: HB, k: U32) -> Option[U32] uses {Alloc} {
+  Some(fill(inout h.e, ok_unless(k)?))
+}
+
+fn g_borrow(move h: HB, k: U32) -> Option[U32] uses {Alloc} {
+  Some(sum2(h.e, ok_unless(k)?))
+}
+
+fn g_borrow_whole(move h: HB, k: U32) -> Option[U32] uses {Alloc} {
+  Some(sum3(h, ok_unless(k)?))
+}
+
+fn g_read(move h: HB, k: U32) -> Option[U32] uses {Alloc} {
+  let r = two(h.e.len(), ok_unless(k)?)
+  Some(r + h.b.len())
+}
+
+fn g_two_exits(move h: HB, k: U32, j: U32) -> Option[U32] uses {Alloc} {
+  Some(sum2(h.e, ok_unless(k)?) + two(h.b.len(), ok_unless(j)?))
+}
+
+fn g_loop(move h: HB, ks: [U32; 3]) -> Option[U32] uses {Alloc} {
+  var s: U32 = 0
+  for k in ks {
+    s = s + sum2(h.e, ok_unless(k)?)
+  }
+  Some(s)
+}
+
+fn g_inout_root(inout h: HB, k: U32) -> Option[U32] {
+  Some(fill(inout h.e, ok_unless(k)?))
+}
+
+test "an inout field and a later argument with an exit" {
+  assert g_inout(mk_hb(), 3) == Some(3)
+  assert g_inout(mk_hb(), 0) == None
+}
+
+test "a borrowed field and a later argument with an exit" {
+  assert g_borrow(mk_hb(), 3) == Some(7)
+  assert g_borrow(mk_hb(), 0) == None
+}
+
+test "a borrowed root and a later argument with an exit" {
+  assert g_borrow_whole(mk_hb(), 3) == Some(7)
+  assert g_borrow_whole(mk_hb(), 0) == None
+}
+
+test "a value read from the root and a later argument with an exit, and the root read after" {
+  assert g_read(mk_hb(), 3) == Some(8)
+  assert g_read(mk_hb(), 0) == None
+}
+
+test "two exits in one expression" {
+  assert g_two_exits(mk_hb(), 3, 2) == Some(10)
+  assert g_two_exits(mk_hb(), 0, 2) == None
+  assert g_two_exits(mk_hb(), 3, 0) == None
+}
+
+test "an exit in the body of a loop" {
+  assert show(g_loop(mk_hb(), [1, 2, 3])) == 5 + 6 + 7
+  assert show(g_loop(mk_hb(), [1, 0, 3])) == 9999
+}
+
+test "the write of an inout argument is made only when the call runs" {
+  var h = mk_hb()
+  assert g_inout_root(inout h, 3) == Some(3)
+  assert h.e[0] == 1.0
+  assert h.e[3] == 1.0
+  assert h.b[0] == 0.0
+  var g = mk_hb()
+  assert g_inout_root(inout g, 0) == None
+  assert g.e[0] == 0.0
+  assert g.e[3] == 0.0
+}

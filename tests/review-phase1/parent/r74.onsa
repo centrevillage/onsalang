@@ -7,8 +7,8 @@ pub struct Holder {
   gain: F32,
 }
 
-// 期待: E0711（部分移動）。今: 通る（S-85 から、取り出すと全体を消費し残りを破棄する。W4-09 U2）。降下は E0200「this version does not support taking a field out of a value (the rest is dropped)」（W8-04 まで）。
+// 期待: E0711（部分移動）。今: 通る（S-85 から、取り出すと全体を消費し残りを破棄する。W4-09 U2）。降下の E0200「this version does not support taking a field out of a value (the rest is dropped)」は W8-04 U8（取り出しの降下）で外れる（それまでの形）。期待値付きの事例は spec/semantics/take_out_run.onsa。
 pub fn take_field(move s: Holder) -> Buf[F32] { s.buf }
 
-// 期待: E0711。今: 通る（S-85 から、取り出すと全体を消費し残りを破棄する。W4-09 U2）。降下は E0200「this version does not support taking a field out of a value (the rest is dropped)」（W8-04 まで）。
+// 期待: E0711。今: 通る（S-85 から、取り出すと全体を消費し残りを破棄する。W4-09 U2）。降下の E0200 は W8-04 U8 で外れる（同上）。
 pub rt fn take_field_rt(move s: Holder) -> Buf[F32] { s.buf }

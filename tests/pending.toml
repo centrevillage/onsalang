@@ -570,38 +570,10 @@ note = "@latency が無い属性の E0005（W10-08）"
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/semantics/take_out_run.onsa"
-reasons = ["S-85"]
-until = "W8-04"
-note = "取り出し（S-85）の降下（取り出さなかった残りの破棄）は W8-04。それまで Core が取り出しのある本体を E0200 で止める（X-8、W4-09 U2）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/values/moved_path_field_until_w8_04.onsa"
-reasons = ["S-85"]
-until = "W8-04"
-note = "フィールドの取り出し（`move s.a`）が根の全体を消費する形を、移す道と移さない道の両方で（W8-04 U4-1/t、211 回目）。取り出しの降下（U8）まで Core が E0200 で止める。期待値は手で導き、まだ走らせていない"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/values/overwrite_field_taken_until_w8_04.onsa"
-reasons = ["S-85"]
-until = "W8-04"
-note = "フィールドを取り出した（`let b2 = move h.b`、`take(move h.b)`）構造体を全体に代入し直す形（W8-04 U5-1/t、211 回目）。取り出しの降下（U8）まで Core が E0200 で止める。期待値は手で導き、まだ走らせていない"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/values/exit_guard_value_until_w8_06.onsa"
 reasons = ["R-06"]
 until = "W8-06"
 note = "`exit_loops_guards_run.onsa` のガードの付いた所有の `match` を値の `match` に書いた形（W8-04 U4-1/t、211 回目）。値の match の一般経路は W8-06 まで降下が E0200。期待値は手で導き、まだ走らせていない"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/owned_heading_field_until_w8_04.onsa"
-reasons = ["S-85"]
-until = "W8-04"
-note = "見出しがフィールドの所有の `for`・`match`（取り出し）の降下は U8。W8-04 U5-2/t の事例、212 回目"
 
 # --- W4-20: `par~`（S-745）の事例のうち、後の作業を待つもの
 # --- W5-02 U4a/t: スカラーの関連定数と `from_bits` の事例のうち、後の作業を待つもの（2026-11-03、108 回目）

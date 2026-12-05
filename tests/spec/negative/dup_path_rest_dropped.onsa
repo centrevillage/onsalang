@@ -1,0 +1,119 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2", "§8.1", "§6.3"]
+
+// W8-04 U8/t, S-1034 (a) (§5.2: a field path of a Dup value that is not Copy is taken out when it can be, "置けるなら ... そのフィールドを取り出し（下の段落）"; §12.2: "取り出した残りはそこで破棄される" and "所有する Shared 値・`Buf` と、
+// それらを含む値の破棄は `Alloc` が要る"; §8.1: the position of an E0601 of a drop is the written place: "取り出しの残りは取り出す式"): the forms where the path is taken out and the rest of the root still has to be dropped, so the function
+// without `uses {Alloc}` (and an `rt fn`) has an E0601, in the same line as before S-1034 (each function is on one line, so the position of the root `p` and of the path `p.0` is the same line; the multi-line forms are in
+// negative/dup_path_rest_position.onsa). The rest is a second `Str` (`(Str, Str)`, `Two`), a `Str` of a nested struct, the `Buf` of a root that is Affine (`M`: the path of its Dup field `m.s`, §5.2: "根の型によらず"), and a `T` of a type
+// parameter without `Copy` (§6.3: the drop of a `T` needs `Alloc`; the existing negative/drop_generic_rest.onsa has the forms with `BothD[T]`). The root that is dropped whole on the path that does not take the path is here too (`if c { id(p.name) } else { "z" }`: §5.2: "元の値はその束縛の終わりで破棄される" on that path). A rest that is Copy leaves no error (negative/dup_path_taken.onsa). The functions that take
+// a path of a value made (`mk_two(n).a`: the rest `b` is dropped where the path is) are here too. One error per function (P-01).
+
+pub struct Two {
+  a: Str,
+  b: Str,
+}
+
+pub struct QQ {
+  p: Two,
+  k: U32,
+}
+
+pub struct M {
+  s: Str,
+  b: Buf[F32],
+}
+
+pub struct P {
+  name: Str,
+  n: U32,
+}
+
+pub struct GG[T] {
+  x: T,
+  y: T,
+}
+
+rt fn mk_two() -> Two { Two { a: "a", b: "b" } }
+
+pub rt fn id(move s: Str) -> Str { s }
+
+// ------------------------------------------------------------------ the rest is a second Dup value
+
+pub fn tuple_first(move p: (Str, Str)) -> Str { p.0 }   //~ E0601
+
+pub rt fn rt_tuple_first(move p: (Str, Str)) -> Str { p.0 }   //~ E0601
+
+pub fn tuple_second(move p: (Str, Str)) -> Str { p.1 }   //~ E0601
+
+pub rt fn rt_tuple_second(move p: (Str, Str)) -> Str { p.1 }   //~ E0601
+
+pub fn struct_field(move t: Two) -> Str { t.b }   //~ E0601
+
+pub rt fn rt_struct_field(move t: Two) -> Str { t.b }   //~ E0601
+
+impl Two {
+  pub fn into_a(move self) -> Str { self.a }   //~ E0601
+
+  pub rt fn rt_into_a(move self) -> Str { self.a }   //~ E0601
+}
+
+pub fn as_an_argument(move p: (Str, Str)) -> Str { id(p.0) }   //~ E0601
+
+pub rt fn rt_as_an_argument(move p: (Str, Str)) -> Str { id(p.0) }   //~ E0601
+
+pub fn in_a_constructor(move p: (Str, Str)) -> Option[Str] { Some(p.1) }   //~ E0601
+
+pub rt fn rt_in_a_constructor(move p: (Str, Str)) -> Option[Str] { Some(p.1) }   //~ E0601
+
+// ------------------------------------------------------------------ the rest is in a nested struct
+
+pub fn nested(move q: QQ) -> Str { q.p.a }   //~ E0601
+
+pub rt fn rt_nested(move q: QQ) -> Str { q.p.a }   //~ E0601
+
+// ------------------------------------------------------------------ the root is Affine and the path is a field that is a Dup value
+
+pub fn affine_root(move m: M) -> Str { m.s }   //~ E0601
+
+pub rt fn rt_affine_root(move m: M) -> Str { m.s }   //~ E0601
+
+pub fn affine_root_as_an_argument(move m: M) -> Str { id(m.s) }   //~ E0601
+
+pub rt fn rt_affine_root_as_an_argument(move m: M) -> Str { id(m.s) }   //~ E0601
+
+// ------------------------------------------------------------------ a value that is made
+
+pub fn made_tuple_first() -> Str { (mk_two().a, "z").0 }   //~ E0601
+
+pub fn made_first() -> Str { mk_two().a }   //~ E0601
+
+pub rt fn rt_made_first() -> Str { mk_two().a }   //~ E0601
+
+pub fn made_as_an_argument() -> Str { id(mk_two().b) }   //~ E0601
+
+pub rt fn rt_made_as_an_argument() -> Str { id(mk_two().b) }   //~ E0601
+
+// ------------------------------------------------------------------ the rest is a type parameter
+
+pub fn generic_tuple[T](move p: (T, T)) -> T { p.0 }   //~ E0601
+
+pub rt fn rt_generic_tuple[T](move p: (T, T)) -> T { p.1 }   //~ E0601
+
+pub fn generic_struct[T](move g: GG[T]) -> T { g.x }   //~ E0601
+
+pub rt fn rt_generic_struct[T](move g: GG[T]) -> T { g.y }   //~ E0601
+
+pub fn generic_with_a_bound[T: Eq](move g: GG[T]) -> T { g.x }   //~ E0601
+
+pub rt fn rt_generic_with_a_bound[T: Eq](move g: GG[T]) -> T { g.y }   //~ E0601
+
+// ------------------------------------------------------------------ the path is taken on one path and the root is dropped whole on the other
+
+pub fn taken_on_one_path(move p: P, c: Bool) -> Str { if c { id(p.name) } else { "z" } }   //~ E0601
+
+pub rt fn rt_taken_on_one_path(move p: P, c: Bool) -> Str { if c { id(p.name) } else { "z" } }   //~ E0601
+
+pub fn taken_in_an_arm(move p: P, o: Option[U32]) -> Str { match o { Some(_) => id(p.name), None => "z" } }   //~ E0601
+
+pub rt fn rt_taken_in_an_arm(move p: P, o: Option[U32]) -> Str { match o { Some(_) => id(p.name), None => "z" } }   //~ E0601

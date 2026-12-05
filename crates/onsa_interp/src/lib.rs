@@ -268,7 +268,7 @@ impl<'m> Interp<'m> {
     }
 
     /// The `Buf`s made and not dropped yet, of no initializer of a `const`,
-    /// which drops nothing (W8-04, decision 8): `onsa test` requires a test
+    /// which drops nothing (W8-04, decision 7): `onsa test` requires a test
     /// that passes to leave it as it was (`onsa_driver::testing`).
     pub fn bufs(&self) -> i64 {
         self.bufs.get()

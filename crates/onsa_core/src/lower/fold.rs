@@ -117,7 +117,8 @@ impl Folder<'_> {
     /// The parts of `s` folded, then an assignment of a place to itself
     /// made the place as an expression statement: a read of it, of a `Move`
     /// of a local too (`b = move b` leaves `b` as it was). A path is moved
-    /// nowhere yet (sema takes it out: `Outcome::TakeOut`, U8).
+    /// nowhere: one taken out is a block (`drops::take_out`), and its root
+    /// is not written after (sema's E0704).
     fn stmt(&self, s: &mut Stmt) {
         stmt_children_mut(s, &mut |c| self.child(c));
         if let StmtKind::Assign(p, e) = &mut s.kind

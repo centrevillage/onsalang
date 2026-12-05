@@ -6,8 +6,7 @@
 // W8-04 U4-1/t (§5.2, §12.2, §7): a field moved out of a value on one path takes the whole root: "所有する値の Affine のフィールドを消費する位置に置くと
 // (`let b = move s.buf`、...) `s` 全体を消費する。取り出したフィールド以外はその場で破棄される". The root is a parameter or a `let` of the body of a
 // loop (its scope ends on each turn), and the branch with the field moved is run with the condition true and false, the other path reading the root
-// (`s.a` and `s.b` are both alive there). Until the lowering of S-85 (W8-04 U8) this version stops a body that takes a field out with an E0200
-// ("taking a field out of a value"), so the cases are on the list of what waits. Every value is worked out by hand: `mk(n)` is a buffer of length n.
+// (`s.a` and `s.b` are both alive there). The take-out (S-85) is lowered since W8-04 U8. Every value is worked out by hand: `mk(n)` is a buffer of length n.
 // The other shapes of a value moved on one path are in values/moved_path_both_ways_run.onsa.
 
 pub struct HH {

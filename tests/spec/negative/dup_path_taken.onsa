@@ -1,0 +1,216 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§12.2", "§8.1"]
+
+// W8-04 U8/t, S-1034 (a) (§5.2: "struct とタプルのフィールドの経路（`p.0`、`self.s`、`p.a.s`）の値が Copy でない Dup の値なら、根の型によらず同じ判定で、置けるならそのフィールドを取り出し（下の段落）、置けなければ複製で、全体の破棄が残る";
+// §12.2: "一時の値の Copy でないフィールドの経路を消費する位置に置くと、そのフィールドを取り出し、残りはそこで破棄される（`mk_g(n).s`…）"): the field path of a `Str` (a Shared type, a Dup value that is not Copy) that is put at a consuming
+// position, with nothing after it that uses the root, is taken out: the root is consumed, the rest is dropped there, and no `Alloc` is needed when the rest is Copy or empty. So none of the functions of this file is an error
+// (a copy would leave the drop of the whole root, an E0601 in a function without `uses {Alloc}`: today every function here is one). The rest that needs a drop (`(Str, Str)`) is in negative/dup_path_rest_dropped.onsa, the forms that stay a copy
+// are in negative/dup_path_copy_stays.onsa. The positions of the path: the tail, a `let` (marked or not), a `move` argument (no mark, §5.2: "Dup 値には `move` を書かず"), the element of a constructor and of a tuple literal, the receiver
+// of a `move self` method (`self.s`), the value of a call, a nested path, a struct that is made (`mk_p(n).name`), the arms of an `if` that each take the path, the root that is written whole after the path ("移した `var` は全体に代入すると再び使え": the old value has no drop to do, as the path was taken), a read of a Copy field before the path (`p.n`, `p.n + 0`: "前の引数で読む形は通る"), and a type parameter
+// (`T` without a bound is a Dup value that is not Copy; `T: ?Dup` is an Affine take-out, the same verdict). Each function is written with and without `rt` (the drop of the whole would be an E0601 in both). The only error is the helper `eat`, which drops its argument.
+
+pub struct H {
+  s: Str,
+}
+
+pub struct P {
+  name: Str,
+  n: U32,
+}
+
+pub struct Q {
+  p: P,
+  k: U32,
+}
+
+pub struct G[T] {
+  x: T,
+  n: U32,
+}
+
+rt fn mk_t(n: U32) -> (Str, U32) { ("a", n) }
+
+rt fn mk_p(n: U32) -> P { P { name: "a", n: n } }
+
+pub rt fn id(move s: Str) -> Str { s }
+
+pub rt fn id_n(move s: Str, n: U32) -> Str { s }
+
+pub rt fn n_id(n: U32, move s: Str) -> Str { s }
+
+pub rt fn eat(move s: Str) {}   //~ E0601
+
+// ------------------------------------------------------------------ the tail, a tuple and a method
+
+pub fn tuple_first(move p: (Str, U32)) -> Str { p.0 }
+
+pub rt fn rt_tuple_first(move p: (Str, U32)) -> Str { p.0 }
+
+pub fn tuple_second(move p: (U32, Str)) -> Str { p.1 }
+
+pub rt fn rt_tuple_second(move p: (U32, Str)) -> Str { p.1 }
+
+pub fn struct_field(move p: P) -> Str { p.name }
+
+pub rt fn rt_struct_field(move p: P) -> Str { p.name }
+
+pub fn only_field(move h: H) -> Str { h.s }
+
+pub rt fn rt_only_field(move h: H) -> Str { h.s }
+
+impl H {
+  pub fn into(move self) -> Str { self.s }
+
+  pub rt fn rt_into(move self) -> Str { self.s }
+}
+
+impl P {
+  pub fn into_name(move self) -> Str { self.name }
+
+  pub rt fn rt_into_name(move self) -> Str { self.name }
+}
+
+// ------------------------------------------------------------------ a path of a value that is made
+
+pub fn from_a_tuple_made(n: U32) -> Str { mk_t(n).0 }
+
+pub rt fn rt_from_a_tuple_made(n: U32) -> Str { mk_t(n).0 }
+
+pub fn from_a_struct_made(n: U32) -> Str { mk_p(n).name }
+
+pub rt fn rt_from_a_struct_made(n: U32) -> Str { mk_p(n).name }
+
+pub fn from_a_value_made_as_an_argument(n: U32) -> Str { id(mk_p(n).name) }
+
+pub rt fn rt_from_a_value_made_as_an_argument(n: U32) -> Str { id(mk_t(n).0) }
+
+// ------------------------------------------------------------------ a nested path
+
+pub fn nested(move q: Q) -> Str { q.p.name }
+
+pub rt fn rt_nested(move q: Q) -> Str { q.p.name }
+
+pub fn nested_argument(move q: Q) -> Str { id(q.p.name) }
+
+pub rt fn rt_nested_argument(move q: Q) -> Str { id(q.p.name) }
+
+// ------------------------------------------------------------------ the element of a constructor, a literal and a `move` argument
+
+pub fn in_a_constructor(move p: P) -> Option[Str] { Some(p.name) }
+
+pub rt fn rt_in_a_constructor(move p: P) -> Option[Str] { Some(p.name) }
+
+pub fn in_a_tuple(move p: P) -> (Str, U32) { (p.name, 1) }
+
+pub rt fn rt_in_a_tuple(move p: P) -> (Str, U32) { (p.name, 1) }
+
+pub fn in_an_array(move p: P) -> [Str; 2] { [p.name, "z"] }
+
+pub rt fn rt_in_an_array(move p: P) -> [Str; 2] { [p.name, "z"] }
+
+pub fn as_an_argument(move p: P) -> Str { id(p.name) }
+
+pub rt fn rt_as_an_argument(move p: P) -> Str { id(p.name) }
+
+pub fn as_a_later_argument(move p: P) -> Str { n_id(1, p.name) }
+
+pub rt fn rt_as_a_later_argument(move p: P) -> Str { n_id(1, p.name) }
+
+// ------------------------------------------------------------------ a read of a Copy field comes before the path
+
+pub fn copy_read_in_the_call(move p: P) -> Str { n_id(p.n + 0, p.name) }
+
+pub rt fn rt_copy_read_in_the_call(move p: P) -> Str { n_id(p.n + 0, p.name) }
+
+pub fn copy_read_in_the_tuple(move p: P) -> (U32, Str) { (p.n, p.name) }
+
+pub rt fn rt_copy_read_in_the_tuple(move p: P) -> (U32, Str) { (p.n, p.name) }
+
+pub fn copy_read_in_the_literal(move p: P) -> P { P { n: p.n, name: p.name } }
+
+pub rt fn rt_copy_read_in_the_literal(move p: P) -> P { P { n: p.n, name: p.name } }
+
+// ------------------------------------------------------------------ a `let`, with and without the mark
+
+pub fn let_then_tail(move p: P) -> Str {
+  let s = p.name
+  s
+}
+
+pub rt fn rt_let_then_tail(move p: P) -> Str {
+  let s = p.name
+  s
+}
+
+pub fn marked_let_then_tail(move p: P) -> Str {
+  let s = move p.name
+  s
+}
+
+pub rt fn rt_marked_let_then_tail(move p: P) -> Str {
+  let s = move p.name
+  s
+}
+
+pub fn marked_tail(move p: P) -> Str { move p.name }
+
+pub rt fn rt_marked_tail(move p: P) -> Str { move p.name }
+
+pub fn read_copy_then_let(move p: P) -> (U32, Str) {
+  let k = p.n
+  let s = p.name
+  (k, s)
+}
+
+pub rt fn rt_read_copy_then_let(move p: P) -> (U32, Str) {
+  let k = p.n
+  let s = p.name
+  (k, s)
+}
+
+// ------------------------------------------------------------------ the root is written whole after the path (not a use: "移した `var` は全体に代入すると再び使え")
+
+pub fn whole_given_back(move p: P, move q: P) -> (Str, P) {
+  let s = p.name
+  p = q
+  (s, p)
+}
+
+pub rt fn rt_whole_given_back(move p: P, move q: P) -> (Str, P) {
+  let s = p.name
+  p = q
+  (s, p)
+}
+
+// ------------------------------------------------------------------ every arm takes the path
+
+pub fn both_arms(move p: P, c: Bool) -> Str { if c { id(p.name) } else { p.name } }
+
+pub rt fn rt_both_arms(move p: P, c: Bool) -> Str { if c { id(p.name) } else { p.name } }
+
+pub fn both_returns(move p: P, c: Bool) -> Str { if c { return p.name } else { return id(p.name) } }
+
+pub rt fn rt_both_returns(move p: P, c: Bool) -> Str { if c { return p.name } else { return id(p.name) } }
+
+// ------------------------------------------------------------------ a type parameter
+
+pub fn generic_tuple[T](move p: (T, U32)) -> T { p.0 }
+
+pub rt fn rt_generic_tuple[T](move p: (T, U32)) -> T { p.0 }
+
+pub fn generic_struct[T](move g: G[T]) -> T { g.x }
+
+pub rt fn rt_generic_struct[T](move g: G[T]) -> T { g.x }
+
+pub fn generic_argument[T](move g: G[T]) -> Option[T] { Some(g.x) }
+
+pub rt fn rt_generic_argument[T](move g: G[T]) -> Option[T] { Some(g.x) }
+
+pub fn generic_affine_tuple[T: ?Dup](move p: (T, U32)) -> T { p.0 }
+
+pub rt fn rt_generic_affine_tuple[T: ?Dup](move p: (T, U32)) -> T { p.0 }
+
+pub fn generic_with_a_bound[T: Eq](move g: G[T]) -> T { g.x }
+
+pub rt fn rt_generic_with_a_bound[T: Eq](move g: G[T]) -> T { g.x }

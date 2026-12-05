@@ -172,8 +172,6 @@ features! {
     HugeRing: Language, "a state of more elements than `U32` counts (the ring of a `vdelay~` whose `MAX` is the largest `U32`)", None;
     VariantCtorValues: Language, "variant constructors as function values", None;
     CallsThroughFnValues: Language, "calls through function values", None;
-    /// S-85, X-8: the drop of the rest where a field is taken out (W8-04).
-    TakenFields: Language, "taking a field out of a value (the rest is dropped)", None;
     FromFnValue: Language, "`array.from_fn` with a non-literal function value",
         Some("pass an anonymous function, or a function by its name");
     ConstBindings: Language, "a `const` initializer with local bindings", None;

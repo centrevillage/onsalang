@@ -60,8 +60,9 @@ pub(super) fn kept_head(
 /// type not Copy as made (of an instance of a generic too, so a Copy one
 /// reads: decision 1, 3), a move (`Move`, `Release`, or of a head no record:
 /// a value made) is a `Move`, a copy a `Dup`; a path taken out (`TakeOut`)
-/// of an owned binding is read till U8 (of a value made, `drops::take_out`
-/// takes it), as is a value of no place: its tails are taken in it.
+/// that `drops::take_out` let be (its root of no kind of drop at the
+/// instance) is read, as a `Move` of a path is refused on the base of an
+/// index by V-11; so is a value of no place: its tails are taken in it.
 pub(super) fn take(m: &mut Module, x: Expr, p: Option<Place>, how: Option<Outcome>) -> Expr {
     let kind = match (p, how) {
         (Some(_), Some(Outcome::TakeOut)) | (None, _) => return x,
