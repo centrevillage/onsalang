@@ -309,8 +309,12 @@ fn run_selected(module: &onsa_core::Module, tests: &[(onsa_core::FnId, &onsa_cor
     let interp = onsa_interp::Interp::new(module);
     let mut report = TestReport::default();
     for &(id, mark) in tests {
+        let made = interp.bufs();
         let failure = match interp.call(id, Vec::new()) {
-            Ok(_) => None,
+            Ok(_) => {
+                no_buf_left(module.fn_(id).span, mark, interp.bufs() - made);
+                None
+            }
             Err(onsa_interp::Failure::Panic(p)) => Some(failure_of(module, id, p)),
             // `run_tests` found every one before the tests ran.
             Err(onsa_interp::Failure::Unsupported(u)) => onsa_diag::internal::bug(
@@ -321,6 +325,18 @@ fn run_selected(module: &onsa_core::Module, tests: &[(onsa_core::FnId, &onsa_cor
         report.tests.push(TestOutcome { module: mark.module.clone(), name: mark.name.clone(), failure });
     }
     report
+}
+
+/// A test that passed leaves no `Buf` it made not dropped (`Interp::bufs`,
+/// W8-04): `left` made and not dropped (or dropped and not made) is an
+/// internal error, a value the lowering leaks (or drops twice). A test that
+/// panicked is not counted, as a panic drops nothing; nor is the
+/// initializer of a `const`, which the interpreter does not count.
+fn no_buf_left(at: Span, test: &onsa_core::TestMark, left: i64) {
+    if left != 0 {
+        let name = test.full_name();
+        onsa_diag::internal::bug(Some(at), format!("the test `{name}` left {left} `Buf`s not dropped"));
+    }
 }
 
 /// The failure of the test `test` from the panic `p`. Its message is the

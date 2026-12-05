@@ -11,7 +11,8 @@ use crate::alias::{self, Table};
 use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalId, Mode, Module};
 use crate::paths::{Path, Step};
 use crate::walk::{
-    Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children, stmt_written, walk_block,
+    Child, Eval, Part, Role, block_children, expr_children, expr_written, place_children, stmt_children, stmt_written,
+    walk_block,
 };
 
 /// The places a parameter may be written at, each the steps from it with
@@ -265,11 +266,15 @@ impl Seen {
 }
 
 /// The places child `c` writes, each once to `f`: of a statement
-/// ([`stmt_written`]), and the `inout` arguments of a call ([`Writes::call`]),
-/// `None` for those not all known.
+/// ([`stmt_written`]) and of an expression ([`expr_written`]), and the
+/// `inout` arguments of a call ([`Writes::call`]), `None` for those not all
+/// known.
 fn each(w: &Writes, t: &Table, c: Child<'_>, f: &mut dyn FnMut(Option<Path>)) {
     match c {
         Child::Expr(x, ..) => {
+            if let Some(p) = expr_written(x) {
+                f(Some(Path::of_place(t, p)));
+            }
             if !w.call(x, t, &mut |_, p| f(Some(p))) {
                 f(None);
             }

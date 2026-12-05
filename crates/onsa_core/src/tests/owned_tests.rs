@@ -1030,6 +1030,57 @@ fn v11_refuses_a_path_parted_through_an_alias_or_an_index() {
     rejected(&gx(vec![lx(XS), lx(KX), moved]), "the local `xs` moved on an index not of the variable of a `for`");
 }
 
+/// V-21 of a `Move` and a `Drop` (W8-04 U6-5, decision 8): each writes its
+/// place, so an alias of a place that may overlap it is not used after it;
+/// one of a place apart, a use before it, and one through the alias itself
+/// (the pair of an overwrite) pass.
+#[test]
+fn v21_a_move_or_a_drop_writes_its_place() {
+    let g_ = |stmts: Vec<Stmt>, write: bool| {
+        let mut m = g(stmts, &[]);
+        m.fns.last_mut().expect("g").locals[Y as usize].kind = LocalKind::Alias { write };
+        m
+    };
+    let lost = "the alias 5 used after a place it names was written not through it";
+    let named = || vec![l(A), l(Z), alias(part(A, 0))];
+    for end in [d(part(A, 0)), m(part(A, 0)), d(whole(A)), m(whole(A))] {
+        let text = format!("{end:?}");
+        let err = verify(&g_([named(), vec![end, u(Y)]].concat(), false)).expect_err(&text);
+        assert!(err.rule == Rule::V21 && err.message.contains(lost), "{text}: {err}");
+    }
+    let err = verify(&g_([named(), vec![if_(vec![d(part(A, 0))], vec![]), u(Y)]].concat(), false)).expect_err("arm");
+    assert!(err.rule == Rule::V21 && err.message.contains(lost), "{err}");
+    let dy = || st(StmtKind::Drop { place: whole(Y), when: DropWhen::Sure, via: None });
+    for (stmts, write) in [
+        ([named(), vec![d(part(Z, 0)), u(Y)]].concat(), false),
+        ([named(), vec![m(whole(Z)), u(Y)]].concat(), false),
+        ([named(), vec![u(Y), d(part(A, 0))]].concat(), false),
+        ([named(), vec![dy(), s(whole(Y)), u(Y)]].concat(), true),
+    ] {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&g_(stmts, write)), Ok(()), "{text}");
+    }
+}
+
+/// V-29 of a `Move` and a `Drop` (W8-04 U6-5, decision 8): each writes its
+/// place, so the table made of a body holds the path of an `inout`
+/// parameter it ends, and a table without it is broken.
+#[test]
+fn v29_a_move_or_a_drop_writes_its_place() {
+    for end in [d(part(X, 0)), m(part(X, 0))] {
+        let text = format!("{end:?}");
+        let mut m = g(vec![end], &[]);
+        let at = FnId(m.fns.len() as u32 - 1);
+        m.writes = crate::writes::module(&m);
+        assert_eq!(m.writes.of(at, 1), [vec![crate::paths::Step::Field(0)]], "{text}");
+        let t = crate::alias::table(m.fn_(at));
+        assert_eq!(crate::writes::check(&m, at, &t), Ok(()), "{text}");
+        m.writes.0[at.0 as usize][1] = Vec::new();
+        let err = crate::writes::check(&m, at, &t).expect_err(&text);
+        assert!(err.contains("the parameter 1 written at [Field(0)]"), "{text}: {err}");
+    }
+}
+
 /// W8-04 U6-3 (of the break of U6-1 and U6-2, M1): a fact of one path alone
 /// is gone past a join, so a later fact of another tag leaves the root
 /// live, not opaque (of a fact kept, of no tag, of no leaf).

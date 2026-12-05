@@ -1,6 +1,7 @@
 //! V-21, its second part: an alias `a` is not used (read, or the root of a
 //! write through it) at a place that may overlap ([`paths::disjoint`]) one
-//! written not through `a` (by an assignment or an `inout` argument) since
+//! written not through `a` (by an assignment, an `inout` argument, a `Move`
+//! or a `Drop`, which ends the value of its place) since
 //! its `Alias` on a path that reaches the use, as `a` names the place it
 //! evaluated before that write (of a call, at the places the table of its
 //! callee says, R-538). The place of a use is the outermost place it is the

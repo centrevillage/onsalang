@@ -487,18 +487,27 @@ pub fn written_kids(e: &Expr) -> usize {
 }
 
 /// The place statement `s` writes itself, apart from what its children write
-/// (the `inout` arguments of a call): of an `Assign`, its place. The one
-/// choice of the normalization, the table of what a call writes and V-21;
-/// every form is named, so a new one is a compile error here.
+/// (the `inout` arguments of a call): of an `Assign`, its place; of a
+/// `Drop`, the place whose value it ends (of a `Move`, [`expr_written`]).
+/// The one choice of the table of what a call writes and of V-21; every
+/// form is named, so a new one is a compile error here.
 pub fn stmt_written(s: &Stmt) -> Option<&Place> {
     match &s.kind {
-        StmtKind::Assign(p, _) => Some(p),
-        // W8-04 U6: a `Drop` (and a `Move`, an expression) ends the value of
-        // its place, a write to V-21 and V-29 (design memo 4.3).
-        StmtKind::Drop { .. } => None,
+        StmtKind::Assign(p, _) | StmtKind::Drop { place: p, .. } => Some(p),
         StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::While(..) => None,
         StmtKind::ForRange { .. } | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(_) => None,
         StmtKind::Exits(_) | StmtKind::Leave => None,
+    }
+}
+
+/// The place expression `e` writes itself, apart from what its children
+/// write: of a `Move`, the place whose value it takes, which ends there as
+/// a `Drop`'s does ([`stmt_written`]). The one choice of the table of what a
+/// call writes and of V-21.
+pub fn expr_written(e: &Expr) -> Option<&Place> {
+    match &e.kind {
+        ExprKind::Move(p) => Some(p),
+        _ => None,
     }
 }
 

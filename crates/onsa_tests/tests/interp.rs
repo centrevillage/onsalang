@@ -403,6 +403,56 @@ fn the_order_of_aggregates_is_lexicographic_and_a_nan_that_decides_is_unordered(
     );
 }
 
+// ---- the count of the `Buf`s of every test (W8-04 U6-5, decision 7) ----------------------------
+
+const COUNTED: &str = "pub fn mk(n: U32) -> U32 uses {Alloc} {
+  let b = Buf::[F32].zeroed(n)
+  b.len()
+}
+const N: U32 = mk(3)
+test \"a const made of a Buf is read\" {
+  assert N == 3
+}
+test \"panics holding a Buf\" {
+  let b = Buf::[F32].zeroed(4)
+  assert b.len() == 5
+}
+test \"the next makes and drops one\" {
+  assert mk(2) == 2
+}
+";
+
+/// `onsa test` counts the `Buf`s of a test that passes alone, from where it
+/// begins: the initializer of a `const` that makes and drops one is not
+/// counted, nor a test that panicked holding one, nor so the test after it.
+#[test]
+fn a_test_that_panics_or_a_const_is_not_counted() {
+    let (tests, _) = run(COUNTED);
+    let failed: Vec<_> = tests.iter().filter(|t| t.1.is_some()).map(|t| t.0.as_str()).collect();
+    assert_eq!((tests.len(), failed), (3, vec!["panics holding a Buf"]));
+}
+
+/// A test that passes and leaves a `Buf` not dropped (its `Drop` taken out
+/// of the Core by hand) stops `onsa test` with an internal error naming it.
+#[test]
+fn a_test_that_leaks_a_buf_is_an_internal_error() {
+    let (loaded, analyzed) = load(COUNTED);
+    let mut module = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let mk = module.fns.iter_mut().find(|f| f.name == "t.mk").expect("t.mk");
+    let body = mk.body.as_mut().expect("a body");
+    let before = body.stmts.len();
+    body.stmts.retain(|s| !matches!(s.kind, onsa_core::StmtKind::Drop { .. }));
+    assert_eq!(body.stmts.len() + 1, before, "the one `Drop` of `t.mk`");
+    match onsa_driver::run_tests(&loaded.sources, &module, &onsa_driver::TestOptions::default()) {
+        Err(e) => {
+            let text = e.render(&loaded.sources);
+            let named = text.contains("the next makes and drops one") && text.contains("left 1 `Buf`s not dropped");
+            assert!(named, "{text}");
+        }
+        Ok(_) => panic!("a `Buf` leaked, and no internal error"),
+    }
+}
+
 // ---- the temporaries the lowering drops (W8-04 U4-2) -------------------------------------------
 
 /// Every test of the case of the temporaries (`values/temps_dropped_run.onsa`)

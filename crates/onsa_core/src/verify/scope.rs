@@ -19,8 +19,8 @@ use crate::bounds::Var;
 use crate::ir::*;
 use crate::paths::Path;
 use crate::walk::{
-    Child, Eval, Of, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
-    stmt_written,
+    Child, Eval, Of, Part, PlaceRole, Role, Scope, block_children, expr_children, expr_written, place_children,
+    stmt_children, stmt_written,
 };
 
 /// What the walk meets of the flow of control (R-554), in its order: of the
@@ -275,6 +275,9 @@ impl<'a> V<'a> {
                 }
             }
             _ => {}
+        }
+        if let Some(p) = expr_written(e) {
+            self.alias_assigned(p)?;
         }
         self.alias_call(e);
         self.alias_written(mark)?;
