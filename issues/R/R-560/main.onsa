@@ -1,0 +1,61 @@
+// R-560: a `for` over an element of an array value made in the head (§7, §12.2). `onsa check` passes; the lowering
+// drops the array before the loop and the element's unowned `__seq` after it, which V-11 rejects (internal error).
+// The paths of fields and of tuple elements of a made value (`f_field`, `f_tuple`) and a whole made value (`f_whole`)
+// are lowered as they should be.
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] uses {Alloc} { [move a, move b] }
+
+fn tt(n: U32) -> [[Buf[F32]; 2]; 2] uses {Alloc} { [[Buf.zeroed(n), Buf.zeroed(n)], [Buf.zeroed(n), Buf.zeroed(n)]] }
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mkh(n: U32) -> H uses {Alloc} { H { b: Buf.zeroed(n), n: n } }
+
+fn tup(n: U32) -> (Buf[F32], U32) uses {Alloc} { (Buf.zeroed(n), n) }
+
+fn f_index(move a: Buf[F32], move b: Buf[F32]) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(move a, move b)[0] { s = s + x }
+  s
+}
+
+fn f_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(move a, move b)[i] { s = s + x }
+  s
+}
+
+fn f_nest(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in tt(n)[1][0] { s = s + x }
+  s
+}
+
+fn f_bufs(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in tt(n)[1] { s = s + b.len() }
+  s
+}
+
+fn f_field(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in mkh(n).b { s = s + x }
+  s
+}
+
+fn f_tuple(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in tup(n).0 { s = s + x }
+  s
+}
+
+pub fn g(n: U32) -> F32 uses {Alloc} {
+  f_index(Buf.zeroed(n), Buf.zeroed(n)) + f_field(n) + f_tuple(n)
+}
+
+test "sums" {
+  assert g(2) == 0.0
+}
