@@ -1,0 +1,97 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§3.5", "§9.2"]
+
+// W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument of a delay held by `.when~(c)` that is a field, or an element of an array field, of an element of a local array whose index is out of range
+// (`ss[9].f`, `ss[9].a[1]`, a named constant `ss[K9].f`, the array field `ss[9].a`). §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）"; §3.5: the evaluation of
+// `ss[9]` includes the check of its index, whatever is taken from it, so a stopped tick panics. The controls with the index in range (`ss[1].f`, `ss[1].a[1]`) give the values: a stopped tick stores nothing
+// and repeats the last output. `ss` is `[S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]`; x = 1 .. 6, c = 1 1 0 0 1 1: the runs are the ticks 0, 1, 4, 5, and a run outputs the `e` that the previous run stored.
+// A panic of `process` is reported at the call of `process` in the body of the test, so each mark is on the call.
+
+const K9: U32 = 9
+
+pub struct S {
+  a: [F32; 3],
+  f: F32,
+}
+
+pub flow fld_oob(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let ss = [S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]
+  prev~(ss[9].f).when~(c)
+}
+
+pub flow arr_oob(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let ss = [S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]
+  prev~(ss[9].a[1]).when~(c)
+}
+
+pub flow named_oob(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let ss = [S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]
+  prev~(ss[K9].f).when~(c)
+}
+
+pub flow agg_oob(x: F32 at sample, c: Bool at sample) -> [F32; 3] at sample {
+  let ss = [S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]
+  prev~(ss[9].a).when~(c)
+}
+
+pub flow fld_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let ss = [S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]
+  prev~(ss[1].f).when~(c)
+}
+
+pub flow arr_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let ss = [S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]
+  prev~(ss[1].a[1]).when~(c)
+}
+
+test "the head of a prev~ that is a field of an element out of range panics when the part is stopped at every tick" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = fld_oob.init(8.0)
+  fld_oob.process(inout s, fld_oob.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "the head of a prev~ that is a field of an element out of range panics when the part is stopped at every tick"
+  assert o[0] == o[0]
+}
+
+test "the head of a prev~ that is an element of an array field of an element out of range panics when the part is stopped at every tick" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = arr_oob.init(8.0)
+  arr_oob.process(inout s, arr_oob.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "the head of a prev~ that is an element of an array field of an element out of range panics when the part is stopped at every tick"
+  assert o[0] == o[0]
+}
+
+test "the head of a prev~ that is a field of an element at a named constant out of range panics when the part is stopped at every tick" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = named_oob.init(8.0)
+  named_oob.process(inout s, named_oob.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "the head of a prev~ that is a field of an element at a named constant out of range panics when the part is stopped at every tick"
+  assert o[0] == o[0]
+}
+
+test "the head of a prev~ that is an array field of an element out of range panics when the part is stopped at every tick" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [[F32; 4]; 3] = [[0.0; 4]; 3]
+  var s = agg_oob.init(8.0)
+  agg_oob.process(inout s, agg_oob.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "the head of a prev~ that is an array field of an element out of range panics when the part is stopped at every tick"
+  assert o[0] == o[0]
+}
+
+test "a field of an element in range in the head of a prev~ that stops: the stopped ticks store nothing and repeat the last output" {
+  // e = x + 5 = 6 .. 11: 0 (first run), 6, 6, 6 (stopped), 7 (e of the tick 1), 10 (e of the tick 4).
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = fld_in.init(8.0)
+  fld_in.process(inout s, fld_in.In { x: xs, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 6.0, 6.0, 6.0, 7.0, 10.0]
+}
+
+test "an element of an array field in range in the head of a prev~ that stops: the same" {
+  // e = x + 10 = 11 .. 16: 0, 11, 11, 11, 12, 15.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = arr_in.init(8.0)
+  arr_in.process(inout s, arr_in.In { x: xs, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 11.0, 11.0, 11.0, 12.0, 15.0]
+}
