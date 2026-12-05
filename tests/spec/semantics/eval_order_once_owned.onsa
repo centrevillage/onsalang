@@ -5,8 +5,8 @@
 //
 // # W8-03 U7b1t (R-548): an owned iteration (`for x in move xs`) and an owned match (`match move xs`) over a Dup place. §5.4: "Dup の値の所有の反復（`for s in move bs`。複製を反復する）" and
 // # §5.2: "Dup の値の `move` は複製で読む": the value is a copy that is made where the `move` stands, so a write of the place in the body or in a guard does not show in the elements that
-// # are iterated or in the binding of a later arm (§7: a guard that is false goes on to the next arm with the same value). These are cases of what W8-04 makes of the owned forms; until then
-// # a build reads the place again and shows the write. The values are worked out by hand from §5.2 and §5.4, never from an output; the derivation is beside each.
+// # are iterated or in the binding of a later arm (§7: a guard that is false goes on to the next arm with the same value). These are cases of the owned forms W8-04 lowers (R-548).
+// # The values are worked out by hand from §5.2 and §5.4, never from an output; the derivation is beside each.
 
 fn setz(inout xs: [U32; 2]) -> Bool {
   xs[0] = 77
