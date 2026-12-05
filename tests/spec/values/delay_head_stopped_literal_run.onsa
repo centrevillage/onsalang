@@ -1,0 +1,204 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§3.5", "§11.4", "§11.3", "§9.2"]
+
+// W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument of a delay that is held by `.when~(c)`, with an index that is a literal or a named constant, on an array that is local to the flow.
+// §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）". The argument of `prev~(…)` / `delay~(…, N)` is the head argument of the chain
+// `prev~(…).when~(c)`, so a tick where `c` is false (the part is stopped) still evaluates `xs[9]` and panics when the index is out of range (§3.5: "`xs` の評価は、中の添字の範囲の検査を含む").
+// What a stopped tick does not do is to move the delay (§11.10: "受け手の本体の `sample` は動いた刻みを指し（… `prev~` と遅延の長さはそこから数え…）"): the value that it evaluated is not stored, and the
+// output holds the last output ("止まっている間は最後の出力を保つ（一度も動いていなければ `T.default()`）"), so `prev~(e, 5.0)` that is stopped before its first run gives 0.0, not 5.0 (`init` is the output of the first run).
+// A panic of `process` is reported at the call of `process` in the body of the test, not at the expression inside the flow (the position of a panic inside a flow is not seen from a test), so each mark is on the call.
+// The array is `[x, x + 10.0, x + 20.0, x + 30.0]` (so `xs[2]` is `x + 20.0` and the indices tell each other); `x` is 1.0 .. 6.0 where a value is given. The values are worked out by hand: a run
+// of the delay outputs the `e` stored by the previous run, and a stopped tick repeats the last output.
+
+const K: U32 = 9
+const J: U32 = 2
+
+pub flow lit_prev(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[9]).when~(c)
+}
+
+pub flow lit_prev_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[2]).when~(c)
+}
+
+pub flow lit_delay(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  delay~(xs[9], 2).when~(c)
+}
+
+pub flow lit_delay_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  delay~(xs[2], 2).when~(c)
+}
+
+pub flow lit_init(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[9], 5.0).when~(c)
+}
+
+pub flow lit_init_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[2], 5.0).when~(c)
+}
+
+pub flow named_prev(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[K]).when~(c)
+}
+
+pub flow named_prev_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[J]).when~(c)
+}
+
+pub flow nest_inner(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [[x, x + 1.0, x + 2.0, x + 3.0], [x + 10.0, x + 11.0, x + 12.0, x + 13.0]]
+  prev~(xs[1][9]).when~(c)
+}
+
+pub flow nest_outer(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [[x, x + 1.0, x + 2.0, x + 3.0], [x + 10.0, x + 11.0, x + 12.0, x + 13.0]]
+  prev~(xs[3][1]).when~(c)
+}
+
+pub flow nest_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [[x, x + 1.0, x + 2.0, x + 3.0], [x + 10.0, x + 11.0, x + 12.0, x + 13.0]]
+  prev~(xs[1][2]).when~(c)
+}
+
+test "a literal index in range in the head of a prev~ that stops: the stopped ticks store nothing and repeat the last output" {
+  // e = x + 20 = 21 .. 26. c = 1 1 0 0 1 1: the runs are the ticks 0, 1, 4, 5. Outputs: 0 (first run), 21 (e of the run 0), the last output twice (21), 22 (e of the run 1: the stopped ticks stored nothing), 25 (e of the tick 4).
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = lit_prev_in.init(8.0)
+  lit_prev_in.process(inout s, lit_prev_in.In { x: xs, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 21.0, 21.0, 21.0, 22.0, 25.0]
+}
+
+test "a literal index in range in the head of a delay~(…, 2) that stops: the delay counts the runs only" {
+  // e = 21 .. 26. c = 1 1 0 1 1 1: the runs are the ticks 0, 1, 3, 4, 5 with e = 21, 22, 24, 25, 26. A run outputs the e of the run before the previous one (0 for the first two): 0, 0; the stopped tick repeats 0; then 21, 22, 24.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = lit_delay_in.init(8.0)
+  lit_delay_in.process(inout s, lit_delay_in.In { x: xs, c: [true, true, false, true, true, true] }, inout o)
+  assert o == [0.0, 0.0, 0.0, 21.0, 22.0, 24.0]
+}
+
+test "a literal index in range in the head of a prev~ with an init that stops before its first run gives the default, not the init" {
+  // e = 21 .. 26. c = 0 1 1 0 1 1: the tick 0 is stopped before any run: T.default() = 0. The tick 1 is the first run: the init, 5. The tick 2 gives 22 (e of the tick 1). The tick 3 repeats it (22). The tick 4 gives 23, the tick 5 gives 25.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = lit_init_in.init(8.0)
+  lit_init_in.process(inout s, lit_init_in.In { x: xs, c: [false, true, true, false, true, true] }, inout o)
+  assert o == [0.0, 5.0, 22.0, 22.0, 23.0, 25.0]
+}
+
+test "a named constant index in range in the head of a prev~ that stops gives the same as the literal" {
+  // J = 2: the array and the condition of the first test: 0 21 21 21 22 25.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = named_prev_in.init(8.0)
+  named_prev_in.process(inout s, named_prev_in.In { x: xs, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 21.0, 21.0, 21.0, 22.0, 25.0]
+}
+
+test "a nested index in range in the head of a prev~ that stops: xs[1][2] is x + 12" {
+  // e = x + 12 = 13 .. 18. c = 1 1 0 0 1 1: 0, 13, 13, 13, 14 (the e of the tick 1), 17 (the e of the tick 4).
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = nest_in.init(8.0)
+  nest_in.process(inout s, nest_in.In { x: xs, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 13.0, 13.0, 13.0, 14.0, 17.0]
+}
+
+test "a literal index out of range in the head of a prev~ that is stopped at every tick panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = lit_prev.init(8.0)
+  lit_prev.process(inout s, lit_prev.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a literal index out of range in the head of a prev~ that is stopped at every tick panics"
+  assert o[0] == 0.0
+}
+
+test "a literal index out of range in the head of a prev~ that runs panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = lit_prev.init(8.0)
+  lit_prev.process(inout s, lit_prev.In { x: xs, c: [true; 4] }, inout o) //~ PANIC "a literal index out of range in the head of a prev~ that runs panics"
+  assert o[0] == 0.0
+}
+
+test "a literal index out of range in the head of a delay~(…, 2) that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = lit_delay.init(8.0)
+  lit_delay.process(inout s, lit_delay.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a literal index out of range in the head of a delay~(…, 2) that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a literal index out of range in the head of a delay~(…, 2) that runs panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = lit_delay.init(8.0)
+  lit_delay.process(inout s, lit_delay.In { x: xs, c: [true; 4] }, inout o) //~ PANIC "a literal index out of range in the head of a delay~(…, 2) that runs panics"
+  assert o[0] == 0.0
+}
+
+test "a literal index out of range in the head of a prev~ with an init that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = lit_init.init(8.0)
+  lit_init.process(inout s, lit_init.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a literal index out of range in the head of a prev~ with an init that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a literal index out of range in the head of a prev~ with an init that runs panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = lit_init.init(8.0)
+  lit_init.process(inout s, lit_init.In { x: xs, c: [true; 4] }, inout o) //~ PANIC "a literal index out of range in the head of a prev~ with an init that runs panics"
+  assert o[0] == 0.0
+}
+
+test "a named constant index out of range in the head of a prev~ that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = named_prev.init(8.0)
+  named_prev.process(inout s, named_prev.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a named constant index out of range in the head of a prev~ that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a named constant index out of range in the head of a prev~ that runs panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = named_prev.init(8.0)
+  named_prev.process(inout s, named_prev.In { x: xs, c: [true; 4] }, inout o) //~ PANIC "a named constant index out of range in the head of a prev~ that runs panics"
+  assert o[0] == 0.0
+}
+
+test "a nested index whose inner index is out of range in the head of a prev~ that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = nest_inner.init(8.0)
+  nest_inner.process(inout s, nest_inner.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a nested index whose inner index is out of range in the head of a prev~ that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a nested index whose outer index is out of range in the head of a prev~ that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = nest_outer.init(8.0)
+  nest_outer.process(inout s, nest_outer.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a nested index whose outer index is out of range in the head of a prev~ that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a nested index out of range in the head of a prev~ that runs panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = nest_inner.init(8.0)
+  nest_inner.process(inout s, nest_inner.In { x: xs, c: [true; 4] }, inout o) //~ PANIC "a nested index out of range in the head of a prev~ that runs panics"
+  assert o[0] == 0.0
+}

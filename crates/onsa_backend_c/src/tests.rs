@@ -980,3 +980,25 @@ fn a_comparison_the_types_decide_evaluates_its_operands_alone() {
         assert!(body.contains(&format!("if (({add}")), "{out}");
     }
 }
+
+/// A `switch` that writes no `if` of the tag (a default alone, one arm
+/// and no default) evaluates its scrutinee once (R-559: a name of it is
+/// used, its checks are made, §3.5); one of two arms reads it in its `if`.
+#[test]
+fn a_switch_of_no_comparison_evaluates_its_scrutinee() {
+    let i32t = Types::int(IntKind::I32);
+    let ety = tys().1[0];
+    let arm = |n: i128| Block { stmts: Vec::new(), value: Some(Box::new(lit_i32(n))) };
+    let forms =
+        [(vec![], Some(arm(2)), true), (vec![(0, arm(1))], None, true), (vec![(0, arm(1))], Some(arm(2)), false)];
+    for (arms, default, void) in forms {
+        let switch = ExprKind::Switch { scrutinee: Box::new(local(2, ety)), arms, default };
+        let mut m = one_fn(i32t, e(i32t, switch), vec![enum_e()]);
+        let f = &mut m.fns[0];
+        f.locals.push(Local::value("v", ety));
+        let a = e(ety, ExprKind::Variant { ty: TypeId(0), tag: 0, fields: vec![] });
+        f.body.as_mut().unwrap().stmts = vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(2), a) }];
+        let c = emit_fn(&m);
+        assert_eq!(body_of_f(&c).contains("(void)(v);"), void, "{c}");
+    }
+}

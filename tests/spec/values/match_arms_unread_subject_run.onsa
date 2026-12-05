@@ -1,0 +1,138 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7"]
+
+// W8-04 U10/t, R-558 (2) (the cases that pass today). // W8-04 U10/t, R-558 (2) (§3.5, §7): a `match` written as a statement whose arms do not read the subject (`_`, `(_, _)`, `P { a: _, b: _ }`), on a subject that is an index of a local array. §7 lists the subject of a `match`
+// among the parts that are always evaluated, and §3.5 says that the evaluation of `xs` includes the check of the index in it ("`xs` の評価は、中の添字の範囲の検査を含む"; "panic しうる式が複数あるときは、この順で最初に panic する式が報告される"):
+// an index out of range panics whether or not an arm reads the subject, and an index in range runs the arm (`r` is set to the number of the function). The values are worked out by hand from §3.5 and §7.
+// The panics are in values/match_arms_unread_subject_until_w8_06.onsa.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+const K: U32 = 9
+
+pub fn m_var(n: U32, k: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[k] {
+    _ => { r = 1 },
+  }
+  r
+}
+
+pub fn m_tuple_var(n: U32, k: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[k] {
+    (_, _) => { r = 2 },
+  }
+  r
+}
+
+pub fn m_struct_var(n: U32, k: U32) -> U32 {
+  let xs: [P; 4] = [P { a: n, b: n }; 4]
+  var r: U32 = 0
+  match xs[k] {
+    P { a: _, b: _ } => { r = 3 },
+  }
+  r
+}
+
+pub fn m_lit_oob(n: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[9] {
+    _ => { r = 4 },
+  }
+  r
+}
+
+pub fn m_lit_in(n: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[2] {
+    _ => { r = 5 },
+  }
+  r
+}
+
+pub fn m_tuple_lit_oob(n: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[9] {
+    (_, _) => { r = 6 },
+  }
+  r
+}
+
+pub fn m_struct_lit_oob(n: U32) -> U32 {
+  let xs: [P; 4] = [P { a: n, b: n }; 4]
+  var r: U32 = 0
+  match xs[9] {
+    P { a: _, b: _ } => { r = 7 },
+  }
+  r
+}
+
+pub fn m_named_oob(n: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[K] {
+    _ => { r = 8 },
+  }
+  r
+}
+
+pub fn m_nested_var(n: U32, k: U32) -> U32 {
+  let xs: [[(U32, U32); 3]; 2] = [[(n, n); 3]; 2]
+  var r: U32 = 0
+  match xs[1][k] {
+    _ => { r = 9 },
+  }
+  r
+}
+
+pub fn m_enum_var(k: U32) -> U32 {
+  let xs: [Option[F32]; 3] = [Some(1.5); 3]
+  var r: U32 = 0
+  match xs[k] {
+    _ => { r = 10 },
+  }
+  r
+}
+
+pub fn m_enum_lit_oob(n: U32) -> U32 {
+  let xs: [Option[F32]; 3] = [Some(1.5); 3]
+  var r: U32 = 0
+  match xs[9] {
+    _ => { r = 11 },
+  }
+  r
+}
+
+test "a variable index in range in a statement match whose arm does not read the subject runs the arm" {
+  assert m_var(1, 0) == 1
+  assert m_var(1, 3) == 1
+  assert m_tuple_var(1, 3) == 2
+  assert m_struct_var(1, 3) == 3
+}
+
+test "a literal and a nested index in range in a statement match whose arm does not read the subject run the arm" {
+  assert m_lit_in(1) == 5
+  assert m_nested_var(1, 2) == 9
+  assert m_enum_var(2) == 10
+}
+
+test "a variable index out of range in a statement match with only `_` on an array of Option panics" {
+  let y = m_enum_var(3) //~ PANIC "a variable index out of range in a statement match with only `_` on an array of Option panics"
+  assert y == 10
+}
+
+test "a literal index out of range in a statement match with only `_` on an array of Option panics" {
+  let y = m_enum_lit_oob(1) //~ PANIC "a literal index out of range in a statement match with only `_` on an array of Option panics"
+  assert y == 11
+}

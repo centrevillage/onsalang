@@ -3,6 +3,7 @@
 //! driver of the slower ticks ([`drive`]).
 
 use super::*;
+use crate::effects::{bare, in_range};
 use onsa_sema::flow::EventFrom;
 
 /// `init(cfg, sample_rate) -> State`.
@@ -523,7 +524,16 @@ fn store_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
     // Evaluated while a guard stops it too (§11.10), stored of a tick it ran (its `_ran`).
     let ran = n.runs_guarded().then(|| sfield(lw, info, state, at(Part::Ran), span)).transpose()?;
     let v = lower_expr(lw, cx, arg)?;
-    let v = if ran.is_some() { materialize(cx, v, out, "__store", &mut lw.m) } else { v };
+    // A place left unnamed of an index that may panic is named too: its
+    // check here, once, the store reading the name (R-558).
+    let v = match ran {
+        Some(_) if bare(&v) && !in_range(&v, &lw.m.tys) => {
+            let place = v.as_place();
+            name_once(cx, (v, place), out, ("__store", &mut lw.m))
+        }
+        Some(_) => materialize(cx, v, out, "__store", &mut lw.m),
+        None => v,
+    };
     let mut store = Vec::new();
     match ring {
         None => assign(&mut store, &sfield(lw, info, state, at(Part::Own), span)?, v)?,

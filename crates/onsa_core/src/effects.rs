@@ -189,17 +189,23 @@ pub fn bare(e: &Expr) -> bool {
 /// another index is named, so that its check stays where it is evaluated
 /// (§3.5, S-1274), also where a position may not read it after (R-558).
 pub fn safe_const(e: &Expr, tys: &Types) -> bool {
+    e.const_chain() && in_range(e, tys)
+}
+
+/// Whether each index of the steps of `e` down to its root is a literal
+/// below the length of its array: no index of it panics ([`safe_const`],
+/// a guarded delay's [`bare`] argument, R-558).
+pub fn in_range(e: &Expr, tys: &Types) -> bool {
     match &e.kind {
-        ExprKind::Const(_) => true,
-        ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => safe_const(base, tys),
+        ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => in_range(base, tys),
         ExprKind::Index { base, index, .. } => {
             let below = match (&index.kind, tys.kind(base.ty)) {
                 (ExprKind::Lit(Lit::Int(i)), TyKind::Array(_, n)) => (0..i128::from(*n)).contains(i),
                 _ => false,
             };
-            below && safe_const(base, tys)
+            below && in_range(base, tys)
         }
-        _ => false,
+        _ => true,
     }
 }
 

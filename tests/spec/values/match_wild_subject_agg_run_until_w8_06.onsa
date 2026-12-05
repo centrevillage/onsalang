@@ -1,0 +1,93 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§13.4"]
+
+// W8-04 U10/t, R-559 (§3.5, §7): THE FORM UNTIL W8-06 (R-06). The same functions as host/match_wild_subject_agg_c_until_w8_06.onsa, run by the interpreter: a `match` whose arms match every value (`_`, `(_, _)`, `P { a: _, b: _ }`) on
+// a subject that is an index of an array of tuples or of structs evaluates the subject, so an index out of range panics though no arm reads it (§7 lists the subject among the parts that are always evaluated; §3.5: "`xs` の
+// 評価は、中の添字の範囲の検査を含む"), and the value is that of the arm. This version stops the value of a `match` that is not a plain switch on the variants of one enum in the lowering with an E0200 (the same as
+// values/exit_guard_value_until_w8_06.onsa), so the cases wait for W8-06. The values are worked out by hand from §3.5 and §7.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub fn tup_var(i: U32) -> F32 {
+  let xs: [(U32, U32); 3] = [(1, 2); 3]
+  match xs[i] { _ => 2.0 }
+}
+
+pub fn struct_var(i: U32) -> F32 {
+  let ps: [P; 3] = [P { a: 1, b: 2 }; 3]
+  match ps[i] { _ => 3.0 }
+}
+
+pub fn tup_lit_oob(x: U32) -> F32 {
+  let xs: [(U32, U32); 3] = [(x, x); 3]
+  match xs[9] { _ => 8.0 }
+}
+
+pub fn tup_lit_in(x: U32) -> F32 {
+  let xs: [(U32, U32); 3] = [(x, x); 3]
+  match xs[2] { _ => 9.0 }
+}
+
+pub fn tuple_one_arm(i: U32) -> F32 {
+  let xs: [(U32, U32); 3] = [(1, 2); 3]
+  match xs[i] { (_, _) => 12.0 }
+}
+
+pub fn struct_one_arm(i: U32) -> F32 {
+  let ps: [P; 3] = [P { a: 1, b: 2 }; 3]
+  match ps[i] { P { a: _, b: _ } => 13.0 }
+}
+
+test "a variable index in range on an array of tuples in a match with only `_` gives the value of the arm" {
+  assert tup_var(0) == 2.0
+  assert tup_var(2) == 2.0
+}
+
+test "a variable index out of range on an array of tuples in a match with only `_` panics" {
+  let y = tup_var(3) //~ PANIC "a variable index out of range on an array of tuples in a match with only `_` panics"
+  assert y == 2.0
+}
+
+test "a variable index in range on an array of structs in a match with only `_` gives the value of the arm" {
+  assert struct_var(0) == 3.0
+  assert struct_var(2) == 3.0
+}
+
+test "a variable index out of range on an array of structs in a match with only `_` panics" {
+  let y = struct_var(3) //~ PANIC "a variable index out of range on an array of structs in a match with only `_` panics"
+  assert y == 3.0
+}
+
+test "a literal index out of range on an array of tuples in a match with only `_` panics" {
+  let y = tup_lit_oob(1) //~ PANIC "a literal index out of range on an array of tuples in a match with only `_` panics"
+  assert y == 8.0
+}
+
+test "a literal index in range on an array of tuples in a match with only `_` gives the value of the arm" {
+  assert tup_lit_in(1) == 9.0
+}
+
+test "a match with one arm of tuple patterns that match every value gives the value of the arm" {
+  assert tuple_one_arm(0) == 12.0
+  assert tuple_one_arm(2) == 12.0
+}
+
+test "a match with one arm of tuple patterns that match every value panics with an index out of range" {
+  let y = tuple_one_arm(3) //~ PANIC "a match with one arm of tuple patterns that match every value panics with an index out of range"
+  assert y == 12.0
+}
+
+test "a match with one arm of struct patterns that match every value gives the value of the arm" {
+  assert struct_one_arm(1) == 13.0
+  assert struct_one_arm(2) == 13.0
+}
+
+test "a match with one arm of struct patterns that match every value panics with an index out of range" {
+  let y = struct_one_arm(3) //~ PANIC "a match with one arm of struct patterns that match every value panics with an index out of range"
+  assert y == 13.0
+}

@@ -1,0 +1,197 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§3.5", "§11.4", "§9.2"]
+
+// W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument that is evaluated while the part is stopped, in the forms that combine the modifier with another flow or modifier. §11.10: "頭の引数と `block` の段は呼び出し側のもので、
+// 止まっている間も評価する（…panic しうる）". What is the caller's is the head argument, not the body of the receiver: the body of a flow that is stopped does not run, so a panic that is in the body (an index out of range that
+// the body reads) is not evaluated while the part is stopped, and the head argument that a user flow takes (`lag~(xs[k])`) is. The array is `[x, x + 10.0, x + 20.0, x + 30.0]`, so `xs[k]` is `x + 10 * k`.
+// A stopped tick outputs the last output ("止まっている間は最後の出力を保つ"); `x.when~(a).when~(b)` runs where `a && b`; `x.when~(c).reset_if~(r)` is put back at the ticks where `r` holds, stopped or not, and its held
+// output goes back to `T.default()` ("`x.when~(c).reset_if~(r)` は止まっている刻みにも初期化し（保持した出力も `T.default()` に戻る）"). The values are worked out by hand from these rules. A panic of `process` is reported
+// at the call of `process` in the body of the test, so each mark is on the call.
+
+flow lag(v: F32 at sample) -> F32 at sample {
+  prev~(v)
+}
+
+// `prev~(xs[k])` is the body here: the head arguments of the chain in `body_stopped` are `x` and `k`, plain names.
+flow body(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[k])
+}
+
+flow guarded(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[k]).when~(c)
+}
+
+pub flow user_head(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  lag~(xs[k]).when~(c)
+}
+
+pub flow user_head_lit(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  lag~(xs[9]).when~(c)
+}
+
+pub flow body_stopped(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  body~(x, k).when~(c)
+}
+
+pub flow two_whens(x: F32 at sample, k: U32 at sample, a: Bool at sample, b: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[k]).when~(a).when~(b)
+}
+
+pub flow when_reset(x: F32 at sample, k: U32 at sample, c: Bool at sample, r: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[k]).when~(c).reset_if~(r)
+}
+
+pub flow nested_guard(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  guarded~(x, k, c) + 100.0
+}
+
+pub flow cond_lit(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let fs = [c, c, c, c]
+  lag~(x).when~(fs[9])
+}
+
+pub flow cond_var(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let fs = [c, c, c, c]
+  lag~(x).when~(fs[k])
+}
+
+test "a user flow with a head argument that is indexed, held by when~: the stopped ticks repeat the last output" {
+  // lag outputs the previous argument of its run. e = x + 10 k = 1 12 23 34 5 16, k = 0 1 2 3 0 1, c = 1 1 0 0 1 1: the runs are the ticks 0, 1, 4, 5: 0, 1, 1, 1, 12, 5.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [0, 1, 2, 3, 0, 1]
+  var o: [F32; 6] = [9.0; 6]
+  var s = user_head.init(8.0)
+  user_head.process(inout s, user_head.In { x: xs, k: ks, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 1.0, 1.0, 1.0, 12.0, 5.0]
+}
+
+test "a user flow with a head argument whose index is out of range at a tick that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [1, 2, 9, 1]
+  var o: [F32; 4] = [0.0; 4]
+  var s = user_head.init(8.0)
+  user_head.process(inout s, user_head.In { x: xs, k: ks, c: [true, true, false, true] }, inout o) //~ PANIC "a user flow with a head argument whose index is out of range at a tick that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a user flow with a head argument whose literal index is out of range panics when it is stopped at every tick" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = user_head_lit.init(8.0)
+  user_head_lit.process(inout s, user_head_lit.In { x: xs, c: [false; 4] }, inout o) //~ PANIC "a user flow with a head argument whose literal index is out of range panics when it is stopped at every tick"
+  assert o[0] == 0.0
+}
+
+test "the body of a stopped flow is not run: an index out of range that the body reads is not evaluated while it is stopped" {
+  // `body` reads xs[k] with k = 9, but the tick is stopped (c = 0) at every tick: nothing runs, the output is T.default() = 0 at every tick.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [9.0; 4]
+  var s = body_stopped.init(8.0)
+  body_stopped.process(inout s, body_stopped.In { x: xs, k: [9; 4], c: [false; 4] }, inout o)
+  assert o == [0.0, 0.0, 0.0, 0.0]
+}
+
+test "the body of a flow that runs reads its index: an index out of range at a tick that runs panics" {
+  // The same input, with the tick 2 running (c = 0 0 1 0): the body reads xs[9].
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var o: [F32; 4] = [9.0; 4]
+  var s = body_stopped.init(8.0)
+  body_stopped.process(inout s, body_stopped.In { x: xs, k: [9; 4], c: [false, false, true, false] }, inout o) //~ PANIC "the body of a flow that runs reads its index: an index out of range at a tick that runs panics"
+  assert o[0] == 9.0
+}
+
+test "two when~ in a chain run where both hold: the values, with the index in range at every tick" {
+  // e = x + 10 k = 1 12 23 34 5 16 (k = 0 1 2 3 0 1). a = 1 1 0 1 1 1, b = 1 0 1 1 1 1: it runs where a && b: the ticks 0, 3, 4, 5 (e = 1, 34, 5, 16): 0, 0, 0, 1, 34, 5.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [0, 1, 2, 3, 0, 1]
+  var o: [F32; 6] = [9.0; 6]
+  var s = two_whens.init(8.0)
+  two_whens.process(inout s, two_whens.In { x: xs, k: ks, a: [true, true, false, true, true, true], b: [true, false, true, true, true, true] }, inout o)
+  assert o == [0.0, 0.0, 0.0, 1.0, 34.0, 5.0]
+}
+
+test "two when~ in a chain: an index out of range at a tick that the outer when~ stops panics" {
+  // a = 1 1 1 1, b = 1 1 0 1: the tick 2 is stopped by the outer when~ (b), where k = 9.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 9, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = two_whens.init(8.0)
+  two_whens.process(inout s, two_whens.In { x: xs, k: ks, a: [true; 4], b: [true, true, false, true] }, inout o) //~ PANIC "two when~ in a chain: an index out of range at a tick that the outer when~ stops panics"
+  assert o[0] == 0.0
+}
+
+test "two when~ in a chain: an index out of range at a tick that the inner when~ stops panics" {
+  // a = 1 1 0 1, b = 1 1 1 1: the tick 2 is stopped by the inner when~ (a), where k = 9.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 9, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = two_whens.init(8.0)
+  two_whens.process(inout s, two_whens.In { x: xs, k: ks, a: [true, true, false, true], b: [true; 4] }, inout o) //~ PANIC "two when~ in a chain: an index out of range at a tick that the inner when~ stops panics"
+  assert o[0] == 0.0
+}
+
+test "a when~ then a reset_if~: the values, with the index in range at every tick" {
+  // e = x + 10 k = 1 12 23 34 (x = 1 .. 4, k = 0 1 2 3), c = 1 1 0 1, r = 0 0 1 0. The ticks 0, 1 run: 0, 1. The tick 2 is stopped and put back: the held output is T.default() = 0, and the delay is back to its init.
+  // The tick 3 runs: the output is the init of the delay, 0 (not the 12 of the tick 1).
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 2, 3]
+  var o: [F32; 4] = [9.0; 4]
+  var s = when_reset.init(8.0)
+  when_reset.process(inout s, when_reset.In { x: xs, k: ks, c: [true, true, false, true], r: [false, false, true, false] }, inout o)
+  assert o == [0.0, 1.0, 0.0, 0.0]
+}
+
+test "a when~ then a reset_if~: an index out of range at a tick that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 9, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = when_reset.init(8.0)
+  when_reset.process(inout s, when_reset.In { x: xs, k: ks, c: [true, true, false, true], r: [false; 4] }, inout o) //~ PANIC "a when~ then a reset_if~: an index out of range at a tick that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a flow that holds a delay with an indexed head, called by another flow: the values" {
+  // nested_guard = guarded + 100: the same values as the first test of the file + 100: e = 1 12 23 34 5 16, c = 1 1 0 0 1 1: 0, 1, 1, 1, 12, 5 + 100.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [0, 1, 2, 3, 0, 1]
+  var o: [F32; 6] = [9.0; 6]
+  var s = nested_guard.init(8.0)
+  nested_guard.process(inout s, nested_guard.In { x: xs, k: ks, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [100.0, 101.0, 101.0, 101.0, 112.0, 105.0]
+}
+
+test "a flow that holds a delay with an indexed head, called by another flow: an index out of range at a tick that is stopped panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [1, 2, 9, 1]
+  var o: [F32; 4] = [0.0; 4]
+  var s = nested_guard.init(8.0)
+  nested_guard.process(inout s, nested_guard.In { x: xs, k: ks, c: [true, true, false, true] }, inout o) //~ PANIC "a flow that holds a delay with an indexed head, called by another flow: an index out of range at a tick that is stopped panics"
+  assert o[0] == 0.0
+}
+
+test "a condition of when~ that is an index out of range (a literal) panics: the condition is read at every tick" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  var o: [F32; 2] = [0.0; 2]
+  var s = cond_lit.init(8.0)
+  cond_lit.process(inout s, cond_lit.In { x: xs, c: [true; 2] }, inout o) //~ PANIC "a condition of when~ that is an index out of range (a literal) panics: the condition is read at every tick"
+  assert o[0] == 0.0
+}
+
+test "a condition of when~ that is an index out of range (a variable) at the second tick panics, in range it gives the condition" {
+  // k = 0 3: the index 3 is the last of the array, in range: c = 1 0 (stopped at the tick 1): lag outputs 0 then holds 0. Then k = 0 4: out of range at the tick 1.
+  let xs: [F32; 2] = [1.0, 2.0]
+  var o: [F32; 2] = [9.0; 2]
+  var s = cond_var.init(8.0)
+  cond_var.process(inout s, cond_var.In { x: xs, k: [0, 3], c: [true, false] }, inout o)
+  assert o == [0.0, 0.0]
+  cond_var.process(inout s, cond_var.In { x: xs, k: [0, 4], c: [true, false] }, inout o) //~ PANIC "a condition of when~ that is an index out of range (a variable) at the second tick panics, in range it gives the condition"
+  assert o[0] == 0.0
+}

@@ -90,7 +90,7 @@ use onsa_syntax::ast::ExprId;
 use super::body::{Binding, FnCx, Ret, bind_irrefutable, bind_tys, lower_expr, of_type, span_of};
 use super::build::{
     after, assign, borrow, call, checked_binary, cmp, expr_stmt, field, float_lit, index, index_as, inout, lit,
-    local_expr, materialize, materialize_kept, payload, place_of, stmt, u32_lit,
+    local_expr, materialize, materialize_kept, name_once, payload, place_of, stmt, u32_lit,
 };
 use super::{GenericArg, Lowerer, R, Stop, core_mode, internal, stopped, unsupported};
 use crate::ir::*;

@@ -169,6 +169,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // last arm is then the `else`, so a value it assigns is assigned on every
         // path (no `-Wsometimes-uninitialized`, R-145).
         let last_is_else = default.is_none();
+        // No `if` reads the tag: the scrutinee is still evaluated, once, here
+        // (its checks, §3.5, as the interpreter; a name of it used, R-559).
+        if arms.is_empty() || (arms.len() == 1 && last_is_else) {
+            self.line(&format!("(void)({s});"));
+        }
         for (i, (tag, b)) in arms.iter().enumerate() {
             let last = i == arms.len() - 1;
             let head = if i == 0 && last && last_is_else {

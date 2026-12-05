@@ -1,0 +1,171 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.10", "§3.5", "§11.4", "§11.3", "§9.2"]
+
+// W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument of a delay that is held by `.when~(c)`, with an index that is a variable (an input `k: U32 at sample`), on an array that is local to the flow.
+// §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）": a tick where `c` is false still evaluates `xs[k]` and panics when `k` is out of range at that tick (§3.5), and
+// does not when `k` is in range. A stopped tick does not move the delay ("受け手の本体の `sample` は動いた刻みを指し（…`prev~` と遅延の長さはそこから数え…）"), so the value that it evaluated is not stored, and the output holds the last output
+// ("止まっている間は最後の出力を保つ（一度も動いていなければ `T.default()`）"). A panic of `process` is reported at the call of `process` in the body of the test, so each mark is on the call.
+// The array is `[x, x + 10.0, x + 20.0, x + 30.0]`, so `xs[k]` is `x + 10 * k`. The only index that is out of range is at a tick that is stopped in the panic tests below (the ticks that run have an index in range),
+// which tells a stopped tick that evaluates the head from a run that does. The values are worked out by hand: a run of the delay outputs the `e` that the previous run stored.
+
+pub flow var_prev(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[k]).when~(c)
+}
+
+pub flow var_delay(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  delay~(xs[k], 2).when~(c)
+}
+
+pub flow var_init(x: F32 at sample, k: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x + 10.0, x + 20.0, x + 30.0]
+  prev~(xs[k], 5.0).when~(c)
+}
+
+pub flow var_nest(x: F32 at sample, k: U32 at sample, j: U32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [[x, x + 1.0, x + 2.0, x + 3.0], [x + 10.0, x + 11.0, x + 12.0, x + 13.0]]
+  prev~(xs[k][j]).when~(c)
+}
+
+test "a variable index in range at every tick in the head of a prev~ that stops: the stopped ticks store nothing and repeat the last output" {
+  // x = 1 .. 6, k = 0 1 2 3 0 1, so e = x + 10 k = 1 12 23 34 5 16. c = 1 1 0 0 1 1: the runs are the ticks 0, 1, 4, 5. Outputs: 0 (first run), 1 (e of the run 0), 1, 1 (stopped; the indices 2 and 3 are in range, the last index of the array),
+  // 12 (e of the run 1: the stopped ticks stored nothing), 5 (e of the tick 4).
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [0, 1, 2, 3, 0, 1]
+  var o: [F32; 6] = [9.0; 6]
+  var s = var_prev.init(8.0)
+  var_prev.process(inout s, var_prev.In { x: xs, k: ks, c: [true, true, false, false, true, true] }, inout o)
+  assert o == [0.0, 1.0, 1.0, 1.0, 12.0, 5.0]
+}
+
+test "a variable index in range in the head of a delay~(…, 2) that stops: the delay counts the runs only" {
+  // e = 1 12 23 34 5 16. c = 1 1 0 1 1 1: the runs are the ticks 0, 1, 3, 4, 5 with e = 1, 12, 34, 5, 16. A run outputs the e of the run before the previous one (0 for the first two): 0, 0; the stopped tick repeats 0; then 1, 12, 34.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [0, 1, 2, 3, 0, 1]
+  var o: [F32; 6] = [9.0; 6]
+  var s = var_delay.init(8.0)
+  var_delay.process(inout s, var_delay.In { x: xs, k: ks, c: [true, true, false, true, true, true] }, inout o)
+  assert o == [0.0, 0.0, 0.0, 1.0, 12.0, 34.0]
+}
+
+test "a variable index in range in the head of a prev~ with an init that stops before its first run gives the default, not the init" {
+  // k = 3 0 1 2 3 0, so e = 31 2 13 24 35 6. c = 0 1 1 0 1 1: the tick 0 is stopped before any run: 0. The tick 1 is the first run: the init, 5. The tick 2 gives 2 (e of the tick 1). The tick 3 repeats it. The tick 4 gives 13, the tick 5 gives 35.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [3, 0, 1, 2, 3, 0]
+  var o: [F32; 6] = [9.0; 6]
+  var s = var_init.init(8.0)
+  var_init.process(inout s, var_init.In { x: xs, k: ks, c: [false, true, true, false, true, true] }, inout o)
+  assert o == [0.0, 5.0, 2.0, 2.0, 13.0, 35.0]
+}
+
+test "two variable indices in range in the head of a prev~ that stops: xs[k][j] is read at the stopped ticks and not stored" {
+  // x = 1 .. 6, k = 0 1 1 0 1 0, j = 3 0 2 1 3 2: e = x + (0, 10)[k] + j = 4 12 15 5 18 8. c = 1 0 1 0 1 1: the runs are the ticks 0, 2, 4, 5 (e = 4, 15, 18, 8). Outputs: 0, 0 (stopped), 4, 4 (stopped), 15, 18.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let ks: [U32; 6] = [0, 1, 1, 0, 1, 0]
+  let js: [U32; 6] = [3, 0, 2, 1, 3, 2]
+  var o: [F32; 6] = [9.0; 6]
+  var s = var_nest.init(8.0)
+  var_nest.process(inout s, var_nest.In { x: xs, k: ks, j: js, c: [true, false, true, false, true, true] }, inout o)
+  assert o == [0.0, 0.0, 4.0, 4.0, 15.0, 18.0]
+}
+
+test "a variable index out of range at a tick that is stopped, the other ticks in range, in the head of a prev~ panics" {
+  // The index is 9 at the tick 2, which is stopped (c = 1 1 0 1).
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [1, 2, 9, 1]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_prev.init(8.0)
+  var_prev.process(inout s, var_prev.In { x: xs, k: ks, c: [true, true, false, true] }, inout o) //~ PANIC "a variable index out of range at a tick that is stopped, the other ticks in range, in the head of a prev~ panics"
+  assert o[0] == 0.0
+}
+
+test "a variable index equal to the length at a tick that is stopped in the head of a prev~ panics" {
+  // The length of the array is 4: the index 4 is out of range, and the index 3 (the values test above) is not.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 4, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_prev.init(8.0)
+  var_prev.process(inout s, var_prev.In { x: xs, k: ks, c: [true, true, false, true] }, inout o) //~ PANIC "a variable index equal to the length at a tick that is stopped in the head of a prev~ panics"
+  assert o[0] == 0.0
+}
+
+test "a variable index out of range at a tick that runs in the head of a prev~ panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [1, 2, 9, 1]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_prev.init(8.0)
+  var_prev.process(inout s, var_prev.In { x: xs, k: ks, c: [true; 4] }, inout o) //~ PANIC "a variable index out of range at a tick that runs in the head of a prev~ panics"
+  assert o[0] == 0.0
+}
+
+test "a variable index out of range at a tick that is stopped in the head of a delay~(…, 2) panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [1, 2, 9, 1]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_delay.init(8.0)
+  var_delay.process(inout s, var_delay.In { x: xs, k: ks, c: [true, true, false, true] }, inout o) //~ PANIC "a variable index out of range at a tick that is stopped in the head of a delay~(…, 2) panics"
+  assert o[0] == 0.0
+}
+
+test "a variable index out of range at a tick that runs in the head of a delay~(…, 2) panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [1, 2, 9, 1]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_delay.init(8.0)
+  var_delay.process(inout s, var_delay.In { x: xs, k: ks, c: [true; 4] }, inout o) //~ PANIC "a variable index out of range at a tick that runs in the head of a delay~(…, 2) panics"
+  assert o[0] == 0.0
+}
+
+test "a variable index out of range at the first tick, which is stopped before any run, in the head of a prev~ with an init panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [9, 0, 0, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_init.init(8.0)
+  var_init.process(inout s, var_init.In { x: xs, k: ks, c: [false, true, true, true] }, inout o) //~ PANIC "a variable index out of range at the first tick, which is stopped before any run, in the head of a prev~ with an init panics"
+  assert o[0] == 0.0
+}
+
+test "a variable index out of range at a tick that runs in the head of a prev~ with an init panics" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 9, 0, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_init.init(8.0)
+  var_init.process(inout s, var_init.In { x: xs, k: ks, c: [false, true, true, true] }, inout o) //~ PANIC "a variable index out of range at a tick that runs in the head of a prev~ with an init panics"
+  assert o[0] == 0.0
+}
+
+test "the outer of two variable indices out of range at a tick that is stopped in the head of a prev~ panics" {
+  // The outer array has 2 elements: k = 2 is out of range at the tick 2 (stopped, c = 1 1 0 1), j is in range.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 2, 0]
+  let js: [U32; 4] = [0, 0, 0, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_nest.init(8.0)
+  var_nest.process(inout s, var_nest.In { x: xs, k: ks, j: js, c: [true, true, false, true] }, inout o) //~ PANIC "the outer of two variable indices out of range at a tick that is stopped in the head of a prev~ panics"
+  assert o[0] == 0.0
+}
+
+test "the inner of two variable indices out of range at a tick that is stopped in the head of a prev~ panics" {
+  // The inner arrays have 4 elements: j = 7 is out of range at the tick 2 (stopped), k is in range.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let ks: [U32; 4] = [0, 1, 1, 0]
+  let js: [U32; 4] = [0, 0, 7, 0]
+  var o: [F32; 4] = [0.0; 4]
+  var s = var_nest.init(8.0)
+  var_nest.process(inout s, var_nest.In { x: xs, k: ks, j: js, c: [true, true, false, true] }, inout o) //~ PANIC "the inner of two variable indices out of range at a tick that is stopped in the head of a prev~ panics"
+  assert o[0] == 0.0
+}
+
+test "a stopped first tick of the second call of process with an index out of range panics: the state is kept across the calls, the head is evaluated at every tick" {
+  // The first call runs two ticks (k = 0 1, c = 1 1) and returns. The second call starts with a tick that is stopped (c = 0) with k = 9.
+  let xs: [F32; 2] = [1.0, 2.0]
+  var o: [F32; 2] = [0.0; 2]
+  var s = var_prev.init(8.0)
+  var_prev.process(inout s, var_prev.In { x: xs, k: [0, 1], c: [true, true] }, inout o)
+  assert o == [0.0, 1.0]
+  var_prev.process(inout s, var_prev.In { x: xs, k: [9, 0], c: [false, true] }, inout o) //~ PANIC "a stopped first tick of the second call of process with an index out of range panics: the state is kept across the calls, the head is evaluated at every tick"
+  assert o[0] == 0.0
+}
