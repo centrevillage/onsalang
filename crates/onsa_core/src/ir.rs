@@ -370,20 +370,22 @@ pub struct Module {
     pub form: crate::verify::Form,
 }
 
-/// Why an aggregate is copied (§12.7).
+/// Why an aggregate is copied (§12.7), one a value put where it goes or
+/// given by `move` (`lower::moves`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveKind {
-    /// `let y = x` / `p = x` from another place (an owned local, a field, an element).
+    /// `let y = x` / `p = x` from another place or a constant (a local, a field, an element).
     Copy,
-    /// `if c { a } else { b }` / `match` arms that yield existing places (no NRVO).
+    /// A choice of two tails or more, one of them at least copied: `if c { a } else { b }`, `match` arms.
     Branch,
-    /// Extraction of a payload from `Option` / `Result` / an enum.
+    /// Extraction of a payload from `Option` / `Result` / an enum (`?`, `match`).
     Payload,
     /// An aggregate passed as a `move` argument (the callee owns a copy).
     MoveArg,
 }
 
-/// One copy of an aggregate value, with its size on the target.
+/// One copy of an aggregate value, at the value put or given (of a choice,
+/// the whole choice), with its size on the target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoveSite {
     pub fn_: FnId,

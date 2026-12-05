@@ -618,3 +618,16 @@ pub fn has_return(def: &FnDef) -> bool {
     }
     def.body.as_ref().is_some_and(block)
 }
+
+/// The local a function builds in its result (NRVO, §12.7): of an `sret`
+/// function with no `return`, the local whose `Let` is a statement of the
+/// body and whose whole value is the body's value. The one choice of the C
+/// backend, which names it `out`, and of the copies counted (`lower::moves`).
+pub fn nrvo(def: &FnDef) -> Option<LocalId> {
+    let body = def.body.as_ref()?;
+    if !def.sret || has_return(def) {
+        return None;
+    }
+    let Some(Place::Local(l)) = body.value.as_ref()?.read_place() else { return None };
+    body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if *x == l)).then_some(l)
+}

@@ -66,7 +66,7 @@ macro_rules! tails {
     ($ends:ident, $end:ident, $iter:ident, $deref:ident $(, $m:tt)?) => {
         /// The blocks whose values are the tails of `e`, of a block, an `if`
         /// and a `switch`, each its value no other of those, nor a panic (no value).
-        fn $ends<'e>(e: &'e $($m)? Expr, out: &mut Vec<&'e $($m)? Block>) {
+        pub(crate) fn $ends<'e>(e: &'e $($m)? Expr, out: &mut Vec<&'e $($m)? Block>) {
             match &$($m)? e.kind {
                 ExprKind::Block(b) => $end(b, out),
                 ExprKind::IfExpr { then, else_, .. } => {

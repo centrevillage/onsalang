@@ -1,10 +1,11 @@
 //! Copy bookkeeping (T4-9, spec §12.7): `Poly.new` builds every `voice.State`
 //! in place (no copy of 48 bytes or more), while returning one of two locals
-//! must copy.
+//! must copy; one copy a choice, at the places `walk` gives a value to
+//! (W8-04 U9-2).
 
 use std::path::Path;
 
-use onsa_core::MoveKind;
+use onsa_core::{Block, Expr, ExprKind, MoveKind, Stmt, StmtKind};
 
 fn lower(mut loaded: onsa_driver::Loaded) -> onsa_core::Module {
     let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
@@ -20,6 +21,16 @@ fn poly_new_builds_states_in_place() {
     let big: Vec<_> =
         module.moves.iter().filter(|m| module.fn_(m.fn_).name.ends_with("Poly.new") && m.bytes >= 48).collect();
     assert!(big.is_empty(), "unexpected copies in Poly.new: {big:?}");
+}
+
+fn source(text: &str) -> onsa_core::Module {
+    lower(onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", text)).unwrap())
+}
+
+/// The kinds of the copies counted in the function named `name`, in order.
+fn kinds(m: &onsa_core::Module, name: &str) -> Vec<MoveKind> {
+    assert!(m.fns.iter().any(|f| f.name == name), "no {name}");
+    m.moves.iter().filter(|s| m.fn_(s.fn_).name == name).map(|s| s.kind).collect()
 }
 
 #[test]
@@ -55,4 +66,210 @@ pub fn keep() -> v.State {
     assert!(pick[0].bytes >= 48, "{:?}", pick[0]);
     let keep: Vec<_> = module.moves.iter().filter(|m| module.fn_(m.fn_).name.ends_with("keep")).collect();
     assert!(keep.is_empty(), "NRVO: {keep:?}");
+}
+
+const TABLE_SRC: &str = r#"
+pub flow v(x: F32 at sample) -> F32 at sample {
+  delay~(x, 16)
+}
+
+pub struct P {
+  a: F32,
+  b: F32,
+  c: F32,
+  d: F32,
+}
+
+const TABLE: [F32; 32] = [0.5; 32]
+
+pub fn mk(x: F32) -> P {
+  P { a: x, b: x, c: x, d: x }
+}
+
+pub fn three(k: U32) -> v.State {
+  let a = v.init(48000.0)
+  let b = v.init(48000.0)
+  let d = v.init(48000.0)
+  if k == 0 { a } else if k == 1 { b } else { d }
+}
+
+flow m4(k: U32 at sample, x: F32 at sample) -> [F32; 8] at sample {
+  match~ k {
+    0 => [prev~(x, 0.0); 8],
+    1 => [prev~(x, 1.0); 8],
+    2 => [prev~(x, 2.0); 8],
+    _ => [prev~(x, 3.0); 8],
+  }
+}
+
+flow m5(k: U32 at sample, x: F32 at sample) -> [F32; 8] at sample {
+  match~ k {
+    0 => [prev~(x, 0.0); 8],
+    1 => [prev~(x, 1.0); 8],
+    2 => [prev~(x, 2.0); 8],
+    3 => [prev~(x, 3.0); 8],
+    _ => [prev~(x, 4.0); 8],
+  }
+}
+
+pub fn early(c: Bool) -> v.State {
+  let a = v.init(48000.0)
+  if c { return v.init(44100.0) }
+  a
+}
+
+pub fn early2(c: Bool) -> v.State {
+  let b = v.init(48000.0)
+  if c { return b }
+  b
+}
+
+pub fn copy_let(x: P) -> F32 {
+  let y = x
+  y.a
+}
+
+pub fn eat(move s: v.State) -> F32 { 0.0 }
+
+pub fn passmove() -> F32 {
+  let a = v.init(48000.0)
+  eat(move a)
+}
+
+pub fn let_table() -> F32 {
+  let t = TABLE
+  t[2]
+}
+
+pub fn take(s: Span[F32]) -> F32 { s[3] }
+
+pub fn take_table() -> F32 {
+  take(TABLE)
+}
+
+pub fn for_table() -> F32 {
+  var s: F32 = 0.0
+  for x in TABLE {
+    s = s + x
+  }
+  s
+}
+
+pub fn eat_table(move t: [F32; 32]) -> F32 { t[0] }
+
+pub fn eat_big() -> F32 {
+  eat_table(TABLE)
+}
+
+pub fn tryit(o: Option[P]) -> Option[F32] {
+  let w = o?
+  Some(w.a)
+}
+
+pub fn arm_local(c: Bool, b: P) -> P {
+  if c {
+    let t = mk(1.0)
+    t
+  } else {
+    b
+  }
+}
+
+pub fn self_arm(c: Bool) -> F32 {
+  var p = mk(0.0)
+  p = if c { mk(1.0) } else { p }
+  p.a
+}
+
+pub fn shown(x: F32) -> F32 {
+  let a = [x, x, x, x]
+  let b = [x, x, x, x]
+  assert [a, b] == [b, a]
+  x
+}
+
+pub fn mixed(c: Bool, a: P) -> P {
+  if c { a } else { mk(1.0) }
+}
+
+pub fn self_mixed(c: Bool) -> F32 {
+  let a = mk(2.0)
+  var p = mk(0.0)
+  p = if c { a } else { p }
+  p.a
+}
+
+pub fn read_first(x: F32) -> P {
+  var r = mk(x)
+  let q = r
+  r.a = q.b
+  r
+}
+"#;
+
+/// One copy a choice put where it goes, whatever its tree (`if`/`else if`,
+/// the tree of compares of `match~`), at the places `walk` gives a value to
+/// (`Dest`) or to a `move` (`Consume`); of the tails, a read of a place, a
+/// `Move`, a payload and a chain on a constant (W8-04 U9-2, §12.7).
+#[test]
+fn one_copy_a_choice_at_the_places_a_value_is_put() {
+    use MoveKind::{Branch, Copy, MoveArg, Payload};
+    let m = source(TABLE_SRC);
+    let table: &[(&str, &[MoveKind])] = &[
+        ("t.three", &[Branch]),
+        ("t.m4.tick", &[Branch]),
+        ("t.m5.tick", &[Branch]),
+        // A `return` (of a call): the tail `a` is no NRVO, copied.
+        ("t.early", &[Copy]),
+        // R-80: `return b` and the tail, as C copies twice.
+        ("t.early2", &[Copy, Copy]),
+        ("t.copy_let", &[Copy]),
+        ("t.passmove", &[MoveArg]),
+        ("t.let_table", &[Copy]),
+        // A view and the elements of a loop read the constant where it is.
+        ("t.take_table", &[]),
+        ("t.for_table", &[]),
+        ("t.eat_big", &[MoveArg]),
+        // `?`: one tail, a payload (the arm that returns gives none).
+        ("t.tryit", &[Payload]),
+        // A local declared in an arm is copied from where it is built.
+        ("t.arm_local", &[Branch]),
+        // The arm that reads the place assigned is not written (R-539).
+        ("t.self_arm", &[]),
+        // The elements of the two `__t` the compare reads; none of the values
+        // the panic shows (`Eval::Observed`).
+        ("t.shown", &[Copy, Copy, Copy, Copy]),
+        // Two tails, one of them copied.
+        ("t.mixed", &[Branch]),
+        // Without the tail that reads the place assigned, one tail.
+        ("t.self_mixed", &[Copy]),
+        // `let q = r` copies; the tail `r` is the NRVO's.
+        ("t.read_first", &[Copy]),
+    ];
+    for (name, want) in table {
+        assert_eq!(kinds(&m, name), *want, "{name}\n{}", onsa_core::dump(&m));
+    }
+}
+
+/// The value of a block of a statement (`If`, `While`, `ForRange`) goes
+/// nowhere: no copy, and the statements of the block are counted once.
+/// Lowering puts no value there (`drop_value`), so the Core is made here.
+#[test]
+fn a_block_of_a_statement_is_counted_once() {
+    let mut m = source(TABLE_SRC);
+    let f = m.fns.iter_mut().find(|f| f.name == "t.copy_let").expect("t.copy_let");
+    let body = f.body.as_mut().expect("a body");
+    let StmtKind::Let(_, ref x) = body.stmts[0].kind else { panic!("{:?}", body.stmts[0]) };
+    let (lets, span) = (body.stmts[0].clone(), body.stmts[0].span);
+    let arm = || Block { stmts: vec![lets.clone()], value: Some(Box::new(x.clone())) };
+    let flag = Expr::new(onsa_core::Types::BOOL, span, ExprKind::Lit(onsa_core::Lit::Bool(true)));
+    let zero = Expr::new(onsa_core::Types::U32, span, ExprKind::Lit(onsa_core::Lit::Int(0)));
+    let stmts = vec![
+        StmtKind::If(flag.clone(), arm(), arm()),
+        StmtKind::While(flag, arm()),
+        StmtKind::for_excluded(onsa_core::LocalId(0), zero.clone(), zero, arm()),
+    ];
+    body.stmts = stmts.into_iter().map(|kind| Stmt { span, kind }).collect();
+    m.moves = onsa_core::lower::moves::collect(&m);
+    assert_eq!(kinds(&m, "t.copy_let"), [MoveKind::Copy; 4], "the `let` of each block once");
 }

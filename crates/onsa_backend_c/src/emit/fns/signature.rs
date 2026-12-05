@@ -62,12 +62,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
 
         // NRVO (§12.7): `let s = ...; ...; s` in an sret function builds `s` in `*out`.
-        if def.sret
-            && !has_return(def)
-            && let Some(v) = &body.value
-            && let Some(Place::Local(l)) = v.read_place()
-            && body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if *x == l))
-        {
+        if let Some(l) = nrvo(def) {
             self.nrvo = Some(l);
             self.locals.insert(l, LocalC { name: "out".into(), ptr: true });
         }

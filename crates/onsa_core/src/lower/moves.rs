@@ -1,30 +1,51 @@
 //! Copies of aggregate values (spec §12.7, T4-9): the places where a struct,
-//! array, tuple or enum value is moved by copying bytes rather than built in
-//! place. `onsa audit --memory` (M9) lists the ones above a threshold.
+//! array, tuple or enum value is copied byte by byte from where it is,
+//! rather than built where it goes. `onsa audit --memory` (M9) lists the
+//! ones above a threshold.
 //!
-//! What counts (§12.7):
-//! - `let y = x` / `p = x` where `x` is an existing place (`Copy`);
-//! - `if` / `switch` arms that yield existing places — two locals of which one
-//!   is returned cannot both be built in the result slot (`Branch`);
-//! - a payload taken out of an enum (`Option` / `Result`, `?`, `match`)
-//!   (`Payload`);
-//! - an aggregate passed as a `move` argument: the callee owns a copy
-//!   (`MoveArg`).
+//! Where a copy may be is read from the roles of `walk` (D-15): a value put
+//! where it goes ([`Role::Dest`]: of a `let`, an assignment, a `return`, a
+//! body or an arm, an element of a literal, a `Repeat`) and a value given by
+//! `move` ([`Role::Consume`]). A borrowed argument, a base, a condition and
+//! an `inout` argument are read where they are, and the values a panic
+//! shows ([`Eval::Observed`]) are not evaluated by the backends: no copy.
 //!
-//! What does not count: calls, literals, `Zeroed`, `Repeat`, blocks whose
-//! value is a local declared inside them (they are built in the destination,
-//! §12.7 "集成体を返す式はその置き場所に直接構築される"), and the tail local of an
-//! `sret` function (NRVO).
+//! At such a place, the tails of the value (`owns::ends`: of a block, an
+//! `if` and a `switch`, the values of their arms, nested or not; a panic and
+//! an arm that leaves give none) are looked at once. A tail that reads the
+//! place an assignment writes is not written (C's `same_path`, R-539), and
+//! is no tail here. One copy is counted for the whole choice, however its
+//! tree is shaped, when a tail at least is copied: its bytes read from where
+//! they are, of an aggregate type (`Cx::copied`: a read of a place, a
+//! `Move`, a `Dup`, a `Payload`, a chain on a constant). Its kind:
+//! - given by `move`, `MoveArg`;
+//! - else, two tails or more, one of them at least copied, `Branch`
+//!   (`if c { a } else { b }`, `if c { a } else { mk() }`);
+//! - else, of its one tail, `Payload` (a payload, `?`, `match`) or `Copy`.
+//!
+//! A local declared in an arm is counted too: it is copied from where it is
+//! built. Not counted: calls, literals, `Zeroed` (built where they go), and
+//! the read of the local an `sret` function builds in its result as its
+//! body's value (NRVO, `walk::nrvo`); another read of it is a copy.
 
-use crate::ir::{Block, Expr, ExprKind, FnId, LocalId, Mode, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
+use crate::ir::{Block, Expr, ExprKind, FnId, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
 use crate::layout::size_align;
+use crate::owns::ends;
+use crate::walk::{
+    Child, Eval, Part, Role, Shape, block_children, expr_children, nrvo, place_children, shape, stmt_children,
+};
 
 pub fn collect(m: &Module) -> Vec<MoveSite> {
     let mut out = Vec::new();
     for (i, f) in m.fns.iter().enumerate() {
         let Some(body) = &f.body else { continue };
         let mut cx = Cx { m, f: FnId(i as u32), out: &mut out };
-        cx.block(body, true);
+        // The body's value is the NRVO's read when there is one.
+        let built = nrvo(f).is_some();
+        block_children(body, Role::Dest, &mut |p| match p {
+            Part::Stmt(s) => cx.stmt(s),
+            Part::Value(v, role) => cx.expr(v, role, None, built),
+        });
     }
     out
 }
@@ -36,185 +57,82 @@ struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    fn record(&mut self, e: &Expr, kind: MoveKind) {
-        if !self.m.tys.is_aggregate(e.ty) {
-            return;
+    /// Expression `e` of `role`; `dest`, the place an assignment of it
+    /// writes; `judged`, whether it was looked at with a choice it is a tail
+    /// of (or is the NRVO's read). The tails of a form put somewhere are
+    /// judged with it.
+    fn expr(&mut self, e: &Expr, role: Role, dest: Option<&Place>, judged: bool) {
+        let put = matches!(role, Role::Dest | Role::Consume);
+        if put && !judged {
+            self.site(e, role, dest);
         }
+        expr_children(e, &mut |c| self.child(c, role, put || judged));
+    }
+
+    /// Child `c` of a node of `role`: a block's value has its parent's role.
+    fn child(&mut self, c: Child<'_>, role: Role, judged: bool) {
+        match c {
+            Child::Expr(_, Eval::Observed, _) => {}
+            Child::Expr(x, _, r) => self.expr(x, r, None, false),
+            Child::Block(b, ..) => self.block(b, role, judged),
+            Child::Place(p, r) => place_children(p, r, &mut |c| self.child(c, Role::Read, false)),
+        }
+    }
+
+    fn block(&mut self, b: &Block, role: Role, judged: bool) {
+        block_children(b, role, &mut |p| match p {
+            Part::Stmt(s) => self.stmt(s),
+            Part::Value(v, r) => self.expr(v, r, None, judged),
+        });
+    }
+
+    /// The blocks of a statement are of no role: their values go nowhere.
+    fn stmt(&mut self, s: &Stmt) {
+        let dest = match &s.kind {
+            StmtKind::Assign(p, _) => Some(p),
+            _ => None,
+        };
+        stmt_children(s, &mut |c| match c {
+            Child::Expr(x, _, r) => self.expr(x, r, dest, false),
+            c => self.child(c, Role::Read, false),
+        });
+    }
+
+    /// The one copy of `e`, put where it goes or given by `move`, if any of
+    /// its tails is copied.
+    fn site(&mut self, e: &Expr, role: Role, dest: Option<&Place>) {
+        let mut blocks = Vec::new();
+        let tails: Vec<&Expr> = if shape(e) == Shape::Form {
+            ends(e, &mut blocks);
+            blocks.iter().filter_map(|b| b.value.as_deref()).collect()
+        } else {
+            vec![e]
+        };
+        let itself = |v: &&Expr| dest.zip(v.read_place()).is_some_and(|(p, q)| p.same_path(&q));
+        let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
+        let Some(one) = tails.iter().find_map(|v| self.copied(v)) else { return };
+        let kind = match role {
+            Role::Consume => MoveKind::MoveArg,
+            _ if tails.len() > 1 => MoveKind::Branch,
+            _ => one,
+        };
         let bytes = size_align(self.m, e.ty).0;
         self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, bytes, kind });
     }
 
-    /// An expression whose value is stored somewhere (`let`, assignment,
-    /// a literal element, a return value). `nrvo` marks the sret tail.
-    fn stored(&mut self, e: &Expr, nrvo: Option<LocalId>) {
-        match &e.kind {
-            _ if nrvo.is_some() && whole_local(e) == nrvo => {}
-            ExprKind::Payload { .. } | ExprKind::Move(Place::Payload(..)) => self.record(e, MoveKind::Payload),
-            ExprKind::Local(_) | ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Move(_) => {
-                self.record(e, MoveKind::Copy)
-            }
-            ExprKind::IfExpr { then, else_, .. } => {
-                let branches = [then, else_];
-                if branches.iter().any(|b| yields_place(b)) {
-                    self.record(e, MoveKind::Branch);
-                }
-                for b in branches {
-                    self.branch_block(b);
-                }
-            }
-            ExprKind::Switch { arms, default, .. } => {
-                let blocks: Vec<&Block> = arms.iter().map(|(_, b)| b).chain(default.iter()).collect();
-                if blocks.iter().any(|b| yields_place(b)) {
-                    self.record(e, MoveKind::Branch);
-                }
-                for b in blocks {
-                    self.branch_block(b);
-                }
-            }
-            ExprKind::Block(b) => self.block_value(b),
-            _ => {}
+    /// Whether the bytes of tail `v` are copied from where they are: an
+    /// aggregate read from a place or a constant, or a payload of one.
+    fn copied(&self, v: &Expr) -> Option<MoveKind> {
+        if !self.m.tys.is_aggregate(v.ty) {
+            return None;
         }
-        // Nested stores inside the expression (literal elements, arguments).
-        if !matches!(&e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_)) {
-            self.inner(e);
-        }
-    }
-
-    /// One arm of a branch: a place as its value was counted once on the
-    /// branch itself; anything else is a store of its own.
-    fn branch_block(&mut self, b: &Block) {
-        for s in &b.stmts {
-            self.stmt(s);
-        }
-        if let Some(v) = &b.value {
-            match &v.kind {
-                ExprKind::Local(_)
-                | ExprKind::Field { .. }
-                | ExprKind::Index { .. }
-                | ExprKind::Payload { .. }
-                | ExprKind::Move(_) => self.inner(v),
-                _ => self.stored(v, None),
+        match &v.kind {
+            ExprKind::Payload { .. } | ExprKind::Move(Place::Payload(..)) | ExprKind::Dup(Place::Payload(..)) => {
+                Some(MoveKind::Payload)
             }
+            ExprKind::Dup(_) => Some(MoveKind::Copy),
+            _ if v.read_place().is_some() || v.const_chain() => Some(MoveKind::Copy),
+            _ => None,
         }
-    }
-
-    /// A block in value position: its value is stored by the enclosing store.
-    fn block_value(&mut self, b: &Block) {
-        for s in &b.stmts {
-            self.stmt(s);
-        }
-        if let Some(v) = &b.value {
-            match whole_local(v) {
-                // A local declared in this block is built in the destination.
-                Some(l) if declares(b, l) => self.inner(v),
-                _ => self.stored(v, None),
-            }
-        }
-    }
-
-    /// Stores that happen inside an expression: literal elements and
-    /// `move` arguments. Statements inside nested blocks are visited too.
-    fn inner(&mut self, e: &Expr) {
-        match &e.kind {
-            ExprKind::Struct { fields, .. } => fields.iter().for_each(|(_, x)| self.stored(x, None)),
-            ExprKind::Variant { fields, .. } => fields.iter().for_each(|x| self.stored(x, None)),
-            ExprKind::Array(xs) | ExprKind::Tuple(xs) => {
-                for x in xs {
-                    self.stored(x, None);
-                }
-            }
-            ExprKind::Repeat { elem, .. } => self.stored(elem, None),
-            ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => {
-                for a in args {
-                    if a.mode == Mode::Move && self.m.tys.is_aggregate(a.expr.ty) {
-                        match &a.expr.kind {
-                            ExprKind::Local(_)
-                            | ExprKind::Field { .. }
-                            | ExprKind::Index { .. }
-                            | ExprKind::Move(_) => self.record(&a.expr, MoveKind::MoveArg),
-                            _ => {}
-                        }
-                    }
-                    self.inner(&a.expr);
-                }
-            }
-            // A branch or block in argument / operand position materializes a
-            // temporary: treated as a store.
-            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) => self.stored(e, None),
-            _ => {
-                // Other expressions: look for nested blocks' statements and stores.
-                crate::walk::expr_children(e, &mut |c| {
-                    if let crate::walk::Child::Expr(x, ..) = c {
-                        self.inner(x);
-                    }
-                });
-            }
-        }
-    }
-
-    fn stmt(&mut self, s: &Stmt) {
-        match &s.kind {
-            StmtKind::Let(_, e) | StmtKind::Assign(_, e) => self.stored(e, None),
-            StmtKind::Expr(e) => self.inner(e),
-            StmtKind::If(c, a, b) => {
-                self.inner(c);
-                self.block(a, false);
-                self.block(b, false);
-            }
-            StmtKind::While(c, b) => {
-                self.inner(c);
-                self.block(b, false);
-            }
-            StmtKind::ForRange { lo, hi, body: b, .. } => {
-                self.inner(lo);
-                self.inner(hi);
-                self.block(b, false);
-            }
-            StmtKind::Exits(arms) => arms.iter().for_each(|b| self.block(b, false)),
-            // An alias is no copy: its place is used where the alias is.
-            StmtKind::Alias(..) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Leave => {}
-            // U9 counts the copies of the nodes of W8-04.
-            StmtKind::Drop { .. } => {}
-            StmtKind::Return(Some(e)) => self.stored(e, None),
-            StmtKind::Return(None) => {}
-        }
-    }
-
-    fn block(&mut self, b: &Block, top: bool) {
-        for s in &b.stmts {
-            self.stmt(s);
-        }
-        if let Some(v) = &b.value {
-            let nrvo = if top && self.m.fn_(self.f).sret { whole_local(v).filter(|&l| declares(b, l)) } else { None };
-            if top {
-                self.stored(v, nrvo);
-            } else {
-                self.block_value(b);
-            }
-        }
-    }
-}
-
-fn declares(b: &Block, l: LocalId) -> bool {
-    b.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if *x == l))
-}
-
-/// The block's value is an existing place (not something built in place).
-fn yields_place(b: &Block) -> bool {
-    match &b.value {
-        Some(v) => match (whole_local(v), &v.kind) {
-            (Some(l), _) => !declares(b, l),
-            (_, ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::Move(_)) => true,
-            _ => false,
-        },
-        None => false,
-    }
-}
-
-/// The local whose whole value `e` is, read or moved (`Expr::read_place`).
-fn whole_local(e: &Expr) -> Option<LocalId> {
-    match e.read_place() {
-        Some(Place::Local(l)) => Some(l),
-        _ => None,
     }
 }
