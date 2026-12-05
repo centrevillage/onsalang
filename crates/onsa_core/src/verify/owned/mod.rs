@@ -8,8 +8,7 @@
 //! states it may be in: live, gone (moved or dropped), undefined (before its
 //! `Let`, out of its scope), opaque (it holds no leaf to drop on the facts
 //! of its tags, or past a condition of more than one atom it is not known
-//! which: decision 3; a path of it moved or dropped in a loop, of its head;
-//! it meets every requirement, which misses an error and rejects no
+//! which: decision 3; it meets every requirement, which misses an error and rejects no
 //! correct program; written, it is live again), each (its elements moved
 //! or dropped by the turns of a `for`, decision 1: not live, whole), of a
 //! tree (a path of it moved or dropped, U6-3: its parts in a [`Tree`]).
@@ -58,9 +57,6 @@
 //!   lowering moves it. The value of a `Let` of an `Unowned` and its tails
 //!   are not taken (the bits of places); that of another `Let` is.
 //!
-//! Left to later units: the parts in a loop (U6-4; a path of a root that
-//! keeps the head is not read on its tree, nor made one).
-//!
 //! A loop (decision 1, 1, on one walk): in it, the state of a local is an
 //! effect on its head, a pair: whether a path keeps the state of the head
 //! (`THRU`), and the states the other paths left. A requirement of the
@@ -74,8 +70,12 @@
 //! `break` of it, the head put in, and so are those of a jump to a loop
 //! around it. Opaque meets every requirement there too. That the locals
 //! are not live where a jump or an exit leaves is sent as one plane of bits
-//! by loop, joined by word ([`Frame::leave`]). U6-4, which reads the parts
-//! there, requires of a path of a root that keeps the head a head live.
+//! by loop, joined by word ([`Frame::leave`]). A path of a root that keeps
+//! the head is used on its base (decision 6, [`V::based`]): the entry of
+//! the first loop around that keeps none. Of a base whole, the head is
+//! required live; of one of a tree, the loops to it are to leave the root
+//! as it was ([`Frame::fix`]); a `drop if_live` of it requires of the head
+//! no tree of a leaf live.
 //!
 //! The states are planes of bits, one plane by state and one bit by owned
 //! local: a copy, a union or a head put in is O(⌈T/64⌉) of T owned locals,
@@ -321,6 +321,7 @@ pub(super) fn leaves(m: &Module) -> Rc<[bool]> {
 /// where it was). Of a `for`, its variable and the locals whose elements by
 /// it are moved or dropped, `EACH` on the paths that leave by its condition
 /// (decision 1: of no turn too; a `break` leaves past the rest dropped).
+/// The locals whose turns are to leave them as they were ([`Frame::fix`]).
 #[derive(Default)]
 struct Frame {
     mark: usize,
@@ -335,6 +336,7 @@ struct Frame {
     left_at: Option<(Option<Span>, &'static str)>,
     var: Option<LocalId>,
     each: Vec<usize>,
+    fixed: Vec<(usize, Option<Span>, &'static str)>,
 }
 
 impl Frame {
@@ -342,6 +344,16 @@ impl Frame {
     fn send(&mut self, s: Sent) {
         if self.seen.insert((s.n, s.allowed)) {
             self.sent.push(s);
+        }
+    }
+
+    /// Decision 6: the owned local `n`, a path of which is `what` at `at` on
+    /// the tree of the base (the entry of this loop or of one around), is
+    /// left by the paths back to the head as it was (of them, `THRU`),
+    /// once by local (`seen` of no requirement).
+    fn fix(&mut self, n: usize, at: Option<Span>, what: &'static str) {
+        if self.seen.insert((n, 0)) {
+            self.fixed.push((n, at, what));
         }
     }
 
@@ -468,9 +480,7 @@ impl V<'_> {
     }
 
     /// [`V::require`] of the states `s` of `n` as the use sees them: of a
-    /// tree read ([`V::path_seen`], [`V::dead_seen`]). `PART` in `allowed`
-    /// is of the head of a loop: a path of a root that keeps it is not read
-    /// on its tree, nor (decision 6, U6-4) moved.
+    /// tree read ([`V::dead_seen`]); of the head, as [`V::head_seen`].
     fn require_as(&mut self, n: usize, s: u8, allowed: u8, what: &'static str) -> R<()> {
         if let Some(why) = why(s, allowed) {
             return self.owned_err(n, what, why);
@@ -507,7 +517,7 @@ impl V<'_> {
     /// nor `Unowned` is read bare: the lowering moves it.
     /// The local `l` read by `e`, the bottom of the chain of a path read
     /// ([`Owned::chain`]) or whole: of a path, as a use of it sees it
-    /// ([`V::path_seen`]).
+    /// ([`V::owned_path`]).
     pub(super) fn owned_read(&mut self, e: &Expr, l: LocalId) -> R<()> {
         let n = self.owned_here(l);
         let unowned = self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Unowned) && !self.reach.dead;
@@ -519,7 +529,7 @@ impl V<'_> {
         let Some(n) = n else { return Ok(()) };
         let at = std::ptr::from_ref(e) as usize;
         match self.owned.chain.clone().filter(|c| c.0 == at && c.1.root == l && !c.1.steps.is_empty()) {
-            Some(c) => self.require_as(n, self.path_seen(n, &c.1.steps), live | PART, "read"),
+            Some(c) => self.owned_path(n, &c.1.steps, live, "read"),
             None => self.require(n, live, "read"),
         }
     }
@@ -600,12 +610,14 @@ impl V<'_> {
     /// taken, of a `Drop` of an overwrite alone moved or dropped through it
     /// (decision 4: the interpreter parts no root through an alias); the
     /// root of a path is live, or of a tree its part none gone above or
-    /// under it (R2, [`V::path_seen`]), which a `Move` or a `Drop` of the
+    /// under it (R2, [`V::owned_path`], of a root that keeps the head of a
+    /// loop on its base: decision 6), which a `Move` or a `Drop` of the
     /// path makes ([`V::owned_parted`]), but the `Drop` of an overwrite
     /// ([`Owned::pair`]), which leaves it as it is; of an element of the
     /// variable of a `for` around ([`V::owned_each`]), live or `EACH`, which
     /// a `Move` or a `Drop` leaves `EACH`; R3, R4 of the whole, which a tree
-    /// is not, but to a `drop if_live`, which leaves the tree (decision 5);
+    /// is not, but to a `drop if_live`, which leaves the tree (decision 5;
+    /// of the head, it requires no tree of a leaf live: decision 6);
     /// R8, an assignment of the whole is of one not live ([`V::require_dead`]),
     /// and makes it live. A write of the root, through an alias too, clears
     /// its facts ([`V::owned_wrote`]); a payload on the path is a fact of its
@@ -651,12 +663,15 @@ impl V<'_> {
         match (whole, role) {
             (true, PlaceRole::Write) if self.owned.kept[n].drops => self.require_dead(n, "assigned whole")?,
             (true, PlaceRole::Write) => {}
-            (true, PlaceRole::Drop) if if_live => {}
-            (true, _) => self.require(n, LIVE, what)?,
-            (false, _) => {
-                let allowed = if each.is_some() { LIVE | EACH | PART } else { LIVE | PART };
-                self.require_as(n, self.path_seen(n, &path.steps), allowed, what)?
+            (true, PlaceRole::Drop) if if_live => {
+                let (s, at) = (self.owned.now.get(n), self.at);
+                if let Some(l) = self.owned.loops.last_mut().filter(|_| s & THRU != 0) {
+                    let here = s & !(THRU | PART);
+                    l.send(Sent { n, allowed: LIVE | DEAD | OPAQUE, what: "dropped if live", at, here });
+                }
             }
+            (true, _) => self.require(n, LIVE, what)?,
+            (false, _) => self.owned_path(n, &path.steps, if each.is_some() { LIVE | EACH } else { LIVE }, what)?,
         }
         let s = self.owned.now.get(n);
         let next = match (whole, role) {
@@ -887,16 +902,21 @@ impl V<'_> {
     }
 
     /// Past a loop: its head is its entry joined to the states left by the
-    /// paths that end its body or `continue` it; the requirements sent to it
-    /// are checked on that, at where they were sent from, and those of a
-    /// head kept sent on to the loop around. The states past it and those of
+    /// paths that end its body or `continue` it, of which those fixed are
+    /// `THRU` ([`Frame::fix`]); the requirements sent to it are checked on
+    /// that, at where they were sent from, and those of a head kept sent on
+    /// to the loop around. The states past it and those of
     /// the jumps to a loop around are the head put in.
     fn owned_looped(&mut self) -> R<()> {
         let (o, was) = (&mut self.owned, self.reach.was);
         let Some(f) = o.loops.pop() else { return Ok(()) };
         let mut head = f.entry;
-        for back in [(!was).then_some(&o.now), f.cont.as_ref()].into_iter().flatten() {
-            head.or_left(back);
+        let backs = [(!was).then_some(&o.now), f.cont.as_ref()];
+        backs.iter().flatten().for_each(|back| head.or_left(back));
+        let fixed = f.fixed.iter().find(|x| backs.iter().flatten().any(|b| b.get(x.0) & !THRU != 0));
+        if let Some(&(n, at, what)) = fixed {
+            self.at = at;
+            return self.owned_err(n, what, "on the parts of the entry of a loop, which a turn changes");
         }
         let w = head.p.len() / PLANES;
         if let Some(n) = self.leaked(&head, &f.left) {
@@ -910,9 +930,7 @@ impl V<'_> {
             l.leave(&thru, at);
         }
         for s in &f.sent {
-            // Of a requirement not live, the tree of the head read (U6-3);
-            // of a path, not (U6-4): `PART` is in `allowed`.
-            let h = if s.allowed & GONE != 0 { self.dead_seen(&head, s.n) } else { head.get(s.n) };
+            let h = self.head_seen(&head, s.n, s.allowed);
             let here = s.here | h & !THRU;
             if let Some(why) = why(s.here | h, s.allowed) {
                 self.at = s.at;

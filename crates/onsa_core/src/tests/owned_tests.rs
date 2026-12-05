@@ -619,10 +619,16 @@ fn v11_leaves_the_root_of_an_overwrite_as_it_is() {
     rejected(&m, "the local `a` defined by a `let` while it is live");
     assert_eq!(verify(&g(vec![l(A), d(part(A, 0)), l(A)], &[])), Ok(()));
     // In a loop, past the pair the root keeps the state of the head (opaque
-    // here); were it opaque past the `Drop`, the write would make it live.
-    let brk = st(StmtKind::Break(0));
-    let looped = vec![l(A), d(part(A, 0)), wt([pair().split_off(1), vec![brk]].concat()), l(A)];
-    assert_eq!(verify(&g(looped, &[])), Ok(()));
+    // here, past a condition of two atoms); were it opaque past the `Drop`,
+    // the write would make it live. Of a path gone at its base (U6-4,
+    // decision 6), the pair drops it twice.
+    let dp0 = st(StmtKind::Drop { place: part(P_, 0), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.t_E")) });
+    let sp0 = st(StmtKind::Assign(part(P_, 0), Expr::new(ty_e(E_), sp(), ExprKind::Zeroed)));
+    let looped = vec![wt(vec![dp0, sp0, brk(0)]), le(P_)];
+    let two = and(tag_is(p0(), 0), tag_is(p0(), 3));
+    assert_eq!(verify(&ge(vec![le(P_), ife(two, vec![], looped)])), Ok(()));
+    let looped = vec![l(A), d(part(A, 0)), wt([pair().split_off(1), vec![brk(0)]].concat()), l(A)];
+    rejected(&g(looped, &[]), "the local `a` dropped after a move or a drop");
 }
 
 /// A `panic` (no path goes on past it).
@@ -833,8 +839,8 @@ fn dpe(t: u32) -> Stmt {
 /// of it is of no part gone above or under it, a use of the whole is
 /// refused; where it leaks, of a scope that closes, an exit, a `let`, a
 /// leaf to drop of it is not live, a variant its facts leave out of none;
-/// a `drop if_live` leaves the tree. In a loop, a path of its head is not
-/// read on its tree (U6-4), its whole and a leak are.
+/// a `drop if_live` leaves the tree. In a loop, its whole and a leak are
+/// read on the tree of the head (a path: U6-4, the test after this).
 #[test]
 fn v11_reads_the_parts_of_a_tree() {
     let accepted: Vec<Vec<Stmt>> = vec![
@@ -916,6 +922,73 @@ fn v11_reads_the_parts_of_a_tree() {
     for (stmts, message) in cases {
         rejected(&gw(stmts), &message);
     }
+}
+
+/// W8-04 U6-4, decision 6: a path of a root that keeps the head of a loop
+/// is used on its base, the entry of the first loop around that keeps none
+/// (its tree, the facts here written to it). Of a base whole, the head is
+/// required live, the path used of a tree of the whole live; of a base of a
+/// tree, the loops to it leave the root as it was; gone or undefined there,
+/// it is refused. A `drop if_live` of it requires of the head no tree of a
+/// leaf live (and passes of one undefined, gone: of a `hoisted` local).
+#[test]
+fn v11_reads_a_path_in_a_loop_on_its_base() {
+    let lw = || st(StmtKind::Let(LocalId(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let pw = |i: u32| Place::Field(Box::new(whole(0)), i);
+    let mw = |i: u32| st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pw(i)))));
+    let dw = |i: u32| st(StmtKind::Drop { place: pw(i), when: DropWhen::Sure, via: None });
+    let iw = || st(StmtKind::Drop { place: whole(0), when: DropWhen::IfLive, via: Some(drop_w()) });
+    let rw = |i: u32| {
+        let w = Box::new(Expr::new(ty_w(), sp(), ExprKind::Local(LocalId(0))));
+        st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Field { base: w, index: i })))
+    };
+    let ret_if = |stmts: Vec<Stmt>| if_([stmts, vec![ret()]].concat(), vec![]);
+    let accepted: Vec<Vec<Stmt>> = vec![
+        // Of a base of a tree, past the loop too, of loops nested (`arm_loop_ret`).
+        vec![lw(), mw(0), wh(vec![rw(1)]), dw(1)],
+        vec![lw(), mw(0), wh(vec![ret_if(vec![dw(1)])]), dw(1)],
+        vec![lw(), mw(0), wh(vec![wh(vec![ret_if(vec![rw(1), dw(1)])])]), dw(1)],
+        // Of a base whole, of the head live (assigned again: `loop_part`).
+        vec![lw(), wh(vec![mw(0), rw(1), dw(1), lw()]), iw()],
+        // A `drop if_live` of a head of a tree of no leaf live, or undefined.
+        vec![lw(), mw(0), dw(1), wh(vec![iw(), lw()]), iw()],
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&gw(stmts)), Ok(()), "{text}");
+    }
+    let mut hoisted = gw(vec![wh(vec![if_(vec![lw()], vec![]), iw()])]);
+    hoisted.fns.last_mut().expect("gw").hoisted = vec![LocalId(0)];
+    assert_eq!(verify(&hoisted), Ok(()));
+    let (gone, may) = (
+        |what: &str| format!("the local `w` {what} after a move or a drop"),
+        |what: &str| format!("the local `w` {what} where a path may have moved or dropped it"),
+    );
+    let turned = |what: &str| format!("the local `w` {what} on the parts of the entry of a loop, which a turn changes");
+    let cases: Vec<(Vec<Stmt>, String)> = vec![
+        // Of a base whole: a head of a tree; the path used of a tree past it.
+        (vec![lw(), wh(vec![mw(0)]), iw()], may("moved")),
+        (vec![lw(), wh(vec![mw(0), dw(0), lw()]), iw()], gone("dropped")),
+        // Of a base of a tree: a path gone there, in loops nested too.
+        (vec![lw(), dw(0), wh(vec![dw(0)])], gone("dropped")),
+        (vec![lw(), dw(0), wh(vec![wh(vec![rw(0)])]), dw(1)], gone("read")),
+        // A turn that leaves the root otherwise (a second drops `w.1` twice).
+        (vec![lw(), mw(0), wh(vec![dw(1), lw(), mw(1)]), dw(0)], turned("dropped")),
+        // Of a base gone (undefined, V-04 refuses first).
+        (vec![lw(), if_(vec![iw()], vec![]), wh(vec![rw(1)]), iw()], may("read")),
+        (vec![lw(), iw(), wh(vec![wh(vec![rw(1)])])], gone("read")),
+        // A `drop if_live` of a head of a tree of a leaf live.
+        (vec![lw(), mw(0), wh(vec![iw(), lw()]), iw()], may("dropped if live")),
+    ];
+    for (stmts, message) in cases {
+        rejected(&gw(stmts), &message);
+    }
+    // Of the facts here, a variant left out (`loop_borrow_after`: the head
+    // live or opaque past the borrowed `match`).
+    let arms = || sw(vec![(0, vec![mpe(0)]), (3, vec![dpe(3)])], Some(vec![]));
+    let borrowed = ife(tag_is(el(E_), 1), vec![read_b()], vec![]);
+    assert_eq!(verify(&ge(vec![le(K_), le(E_), wh(vec![arms(), se(E_), borrowed])])), Ok(()));
+    rejected(&ge(vec![le(E_), wh(vec![arms()])]), "the local `e` read where a path may have moved or dropped it");
 }
 
 fn ty_w() -> CTy {
