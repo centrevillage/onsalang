@@ -1,0 +1,53 @@
+const CT: [(F32, F32); 4] = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (7.0, 8.0)]
+const FL: [Bool; 4] = [true, false, true, false]
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+
+pub flow mt_loc(x: F32 at sample) -> F32 at sample {
+  let xs = [(x, x), (x, x), (x, x), (x, x)]
+  match~ xs[9] {
+    _ => acc~(1.0),
+  }
+}
+
+pub flow mt_cst(x: F32 at sample) -> F32 at sample {
+  match~ CT[9] {
+    _ => acc~(1.0),
+  }
+}
+
+pub flow wh_loc(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let fs = [c, c, c, c]
+  acc~(x).when~(fs[9])
+}
+
+pub flow wh_cst(x: F32 at sample) -> F32 at sample {
+  acc~(x).when~(FL[9])
+}
+
+test "mt_loc" {
+  var s = mt_loc.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  mt_loc.process(inout s, [1.0, 2.0], inout a)
+  assert a[0] == 1.0
+}
+test "mt_cst" {
+  var s = mt_cst.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  mt_cst.process(inout s, [1.0, 2.0], inout a)
+  assert a[0] == 1.0
+}
+test "wh_loc" {
+  var s = wh_loc.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  wh_loc.process(inout s, wh_loc.In { x: [1.0, 2.0], c: [true; 2] }, inout a)
+  assert a[0] == 1.0
+}
+test "wh_cst" {
+  var s = wh_cst.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  wh_cst.process(inout s, [1.0, 2.0], inout a)
+  assert a[0] == 1.0
+}

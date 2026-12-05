@@ -1,0 +1,38 @@
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+pub flow loc(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let xs = [x, x, x, x]
+  prev~(xs[9]).when~(c)
+}
+
+pub flow cst(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  prev~(T[9] + x).when~(c)
+}
+
+pub flow cst2(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  prev~(T[9] at sample).when~(c)
+}
+
+test "loc stopped" {
+  var s = loc.init(8.0)
+  let xs: [F32; 2] = [1.0, 2.0]
+  var a: [F32; 2] = [0.0; 2]
+  loc.process(inout s, loc.In { x: xs, c: [false; 2] }, inout a)
+  assert a[0] == 0.0
+}
+
+test "cst stopped" {
+  var s = cst.init(8.0)
+  let xs: [F32; 2] = [1.0, 2.0]
+  var a: [F32; 2] = [0.0; 2]
+  cst.process(inout s, cst.In { x: xs, c: [false; 2] }, inout a)
+  assert a[0] == 0.0
+}
+
+test "cst2 stopped" {
+  var s = cst2.init(8.0)
+  let xs: [F32; 2] = [1.0, 2.0]
+  var a: [F32; 2] = [0.0; 2]
+  cst2.process(inout s, cst2.In { x: xs, c: [false; 2] }, inout a)
+  assert a[0] == 0.0
+}

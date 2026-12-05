@@ -1,0 +1,41 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub fn m_var(n: U32, k: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[k] {
+    _ => { r = 1 }
+  }
+  r
+}
+
+pub fn m_struct(n: U32) -> U32 {
+  let xs: [P; 4] = [P { a: n, b: n }; 4]
+  var r: U32 = 0
+  match xs[9] {
+    P { a: _, b: _ } => { r = 1 }
+  }
+  r
+}
+
+pub fn m_tuple_wild(n: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  match xs[9] {
+    (_, _) => { r = 1 }
+  }
+  r
+}
+
+test "m_var" {
+  assert m_var(1, 9) == 1
+}
+test "m_struct" {
+  assert m_struct(1) == 1
+}
+test "m_tuple_wild" {
+  assert m_tuple_wild(1) == 1
+}
