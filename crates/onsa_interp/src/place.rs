@@ -1,7 +1,7 @@
 //! Places: locals, projections, and the sequences a primitive reads or
 //! writes.
 
-use onsa_core::{Arg, Bounds, Expr, LocalId, Mode, Place};
+use onsa_core::{Arg, Bounds, Expr, ExprKind, LocalId, Mode, Place};
 use onsa_diag::Span;
 
 use crate::numeric::mismatch;
@@ -103,6 +103,45 @@ impl<'m> Interp<'m> {
                 let r = self.resolve_place(f, b, span)?;
                 self.project_payload(r, *tag, *i, span)
             }
+        }
+    }
+
+    /// The place `e` reads, with nothing of it copied (W8-04 U9): of a
+    /// place, the place; of a chain on a `const` (`Expr::const_chain`), the
+    /// place in the constant's value ([`Interp::const_place`]); else none,
+    /// a value to evaluate.
+    pub(super) fn chain_place(&self, f: &mut Frame, e: &Expr, span: Span) -> R<Option<PlaceRef>> {
+        if let Some(p) = e.as_place() {
+            return self.resolve_place(f, &p, span).map(Some);
+        }
+        if e.const_chain() {
+            return self.const_place(f, e).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// The place of the chain `e` on a `const` in its value: the constant
+    /// first, then each link from the root out, an index evaluated then
+    /// checked at its element (§3.5, S-1274), as reading the value of each
+    /// link does, with the same message (`exec.rs::index_value`).
+    fn const_place(&self, f: &mut Frame, e: &Expr) -> R<PlaceRef> {
+        let span = e.span;
+        match &e.kind {
+            ExprKind::Const(c) => Ok(PlaceRef { root: self.const_slot(*c)?, projs: Vec::new() }),
+            ExprKind::Field { base, index } => {
+                let r = self.const_place(f, base)?;
+                self.project_field(r, *index, span)
+            }
+            ExprKind::Index { base, index, bounds } => {
+                let r = self.const_place(f, base)?;
+                let i = self.eval_u32(f, index)?;
+                self.project_index(r, i, *bounds, span)
+            }
+            ExprKind::Payload { base, tag, index } => {
+                let r = self.const_place(f, base)?;
+                self.project_payload(r, *tag, *index, span)
+            }
+            _ => internal(span, "a chain on a constant expected"),
         }
     }
 

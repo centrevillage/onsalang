@@ -301,7 +301,7 @@ impl<'a> V<'a> {
                 self.same(et, ty, "element")?;
             }
             ExprKind::SpanOf(x) => {
-                if x.as_place().is_none() {
+                if x.as_place().is_none() && !x.const_chain() {
                     return Err(self.err(Rule::V01, "span of a non-place"));
                 }
                 let et = match self.kind(x.ty)? {

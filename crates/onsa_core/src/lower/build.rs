@@ -5,7 +5,7 @@ use onsa_diag::Span;
 
 use super::body::FnCx;
 use super::{Lowerer, R, internal};
-use crate::effects::{bare, pure, steady};
+use crate::effects::{bare, pure, safe_const, steady};
 use crate::ir::*;
 
 pub(super) fn local_expr(cx: &FnCx, l: LocalId, span: Span) -> Expr {
@@ -93,7 +93,7 @@ pub(super) fn index_as(base: Expr, idx: Expr, bounds: Bounds, tys: &Types) -> R<
 }
 
 /// Statements that evaluate `e` once, for an expression used more than once
-/// (§3.5): one that needs no name ([`bare`]) stays as it is; a place is
+/// (§3.5): one that needs no name ([`bare`], [`safe_const`]) stays as it is; a place is
 /// named once, its indices and checks evaluated there in order (R-435,
 /// S-1274), of an aggregate or of a value not Copy by an alias (so not
 /// copied, as `__planar` in `call::coerce`; W8-04), else (a scalar, a view)
@@ -115,7 +115,7 @@ pub(super) fn name_value(
     stmts: &mut Vec<Stmt>,
     (name, m): (&str, &mut Module),
 ) -> Expr {
-    if bare(&e) {
+    if bare(&e) || safe_const(&e, &m.tys) {
         return e;
     }
     name_once(cx, (e, place), stmts, (name, m))

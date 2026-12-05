@@ -101,10 +101,13 @@ fn view_of(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, mode: Mode) -> R<Expr> {
     let view = lw.ty(TyKind::Span(elem));
     let base = if e.as_place().is_some() {
         e
+    } else if mode == Mode::Inout {
+        return Err(internal(span, "inout span of a temporary"));
+    } else if e.const_chain() {
+        // Read in the constant's storage, as C reads it (R-530): its
+        // indices evaluated and checked once, here, as a `let` of it would.
+        e
     } else {
-        if mode == Mode::Inout {
-            return Err(internal(span, "inout span of a temporary"));
-        }
         // A temporary: bind it so the span has a place to point at. A
         // value of places it reads owns nothing (`owns::let_kind`, W8-04).
         let mut e = e;

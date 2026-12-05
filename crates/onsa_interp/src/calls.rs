@@ -7,13 +7,14 @@ use onsa_core::{ConstId, FnId, Mode};
 use onsa_diag::Span;
 
 use crate::place::{ArgVal, Frame, Loc};
-use crate::value::{Value, slot};
+use crate::value::{Slot, Value, slot};
 use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, STACK_RESERVE, Signal, internal, panic};
 
 pub(super) enum ConstState {
     Unevaluated,
     InProgress,
-    Done(Value),
+    /// Its value, read in place by a chain on it ([`Interp::const_slot`]).
+    Done(Slot),
 }
 
 /// Where the safety net is checked.
@@ -75,8 +76,15 @@ impl<'m> Interp<'m> {
     /// `--filter`, `onsa test` or a build). Only a value is kept: a failed
     /// evaluation is made again at the next read, with the same result.
     pub(super) fn const_val(&self, id: ConstId) -> R<Value> {
+        Ok(self.const_slot(id)?.borrow().clone())
+    }
+
+    /// The slot of the value of `id` ([`Interp::const_val`]), which a chain
+    /// on it reads in place, its leaf copied only (W8-04 U9). Read only:
+    /// Core writes no `const` (V-05), and no place in it is given out.
+    pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
-            ConstState::Done(v) => return Ok(v.clone()),
+            ConstState::Done(s) => return Ok(s.clone()),
             ConstState::InProgress => return self.const_cycle(id),
             ConstState::Unevaluated => {}
         }
@@ -85,7 +93,7 @@ impl<'m> Interp<'m> {
 
     #[cold]
     #[inline(never)]
-    fn const_cycle(&self, id: ConstId) -> R<Value> {
+    fn const_cycle<T>(&self, id: ConstId) -> R<T> {
         let c = self.m.const_(id);
         panic(c.init.span, format!("const `{}` depends on itself", c.name))
     }
@@ -96,7 +104,7 @@ impl<'m> Interp<'m> {
     /// test that reads the `const`, and a build stops with the C backend's
     /// E0200 (`inline_consts`).
     #[inline(never)]
-    fn eval_const(&self, id: ConstId) -> R<Value> {
+    fn eval_const(&self, id: ConstId) -> R<Slot> {
         let cell = &self.consts[id.0 as usize];
         *cell.borrow_mut() = ConstState::InProgress;
         let _back = ConstBack(cell);
@@ -107,8 +115,9 @@ impl<'m> Interp<'m> {
         self.consts_running.set(self.consts_running.get() - 1);
         match v {
             Ok(v) => {
-                *cell.borrow_mut() = ConstState::Done(v.clone());
-                Ok(v)
+                let s = slot(v);
+                *cell.borrow_mut() = ConstState::Done(s.clone());
+                Ok(s)
             }
             Err(Signal::Fail(e)) => Err(Signal::Fail(e)),
             // Not out of an initializer into the evaluation that reads it.

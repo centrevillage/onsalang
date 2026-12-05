@@ -1,0 +1,54 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§11.6"]
+
+// W8-04 (U4-2 (2), U9): a borrowed argument that is an `if` whose one arm makes a new flow state (`v.init`, §11.6) and whose
+// other arm reads a state that is there, a local, a parameter or a field of one (§5.2: an `if` whose arm is an Affine
+// variable is written with `move` where it is consumed, "新しく作った値と Copy の値には書かない"; here it is only read, so no
+// arm has `move`). The callee reads the state of the arm taken, and the program runs whichever arm is taken: both arms are
+// run, each by its own call. The state of `v` is not Copy and holds nothing to drop, which is the form where the lowering
+// keeps the new state of the one arm in a temporary of that arm and reads the other (W8-04 U9, `owns::let_kind`).
+
+pub flow v(x: F32 at sample) -> F32 at sample {
+  delay~(x, 4)
+}
+
+fn peek(s: v.State) -> U32 {
+  3
+}
+
+pub struct H {
+  s: v.State,
+  n: U32,
+}
+
+fn mixed(c: Bool) -> U32 {
+  let st = v.init(44100.0)
+  let n = peek(if c { v.init(48000.0) } else { st })
+  n
+}
+
+fn of_param(c: Bool, st: v.State) -> U32 {
+  peek(if c { v.init(48000.0) } else { st })
+}
+
+fn of_field(c: Bool, h: H) -> U32 {
+  peek(if c { v.init(48000.0) } else { h.s }) + h.n
+}
+
+test "the arm that makes a new state" {
+  assert mixed(true) == 3
+  let st = v.init(44100.0)
+  assert of_param(true, st) == 3
+  let h = H { s: v.init(44100.0), n: 1 }
+  assert of_field(true, h) == 4
+}
+
+test "the arm that reads a state" {
+  assert mixed(false) == 3
+  let st = v.init(44100.0)
+  assert of_param(false, st) == 3
+  let h = H { s: v.init(44100.0), n: 1 }
+  assert of_field(false, h) == 4
+}

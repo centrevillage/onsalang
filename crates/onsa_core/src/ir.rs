@@ -705,6 +705,20 @@ impl Expr {
         }
     }
 
+    /// Whether this expression is a chain on a constant (W8-04 U9, R-530): a
+    /// `Const`, or a `Field`, an `Index` (of any index) or a `Payload` of
+    /// one. A backend reads it in the constant's storage (C as an lvalue), so
+    /// a view may point at it (V-01) and a read copies its leaf only.
+    pub fn const_chain(&self) -> bool {
+        match &self.kind {
+            ExprKind::Const(_) => true,
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } | ExprKind::Payload { base, .. } => {
+                base.const_chain()
+            }
+            _ => false,
+        }
+    }
+
     /// The place whose value this expression is, read ([`Expr::as_place`])
     /// or taken by a `Move` (W8-04): a backend reads both alike (C copies
     /// its bytes), so it is the one place of the NRVO, of a place assigned
@@ -841,7 +855,8 @@ pub enum ExprKind {
         index: Box<Expr>,
         bounds: Bounds,
     },
-    /// A `Span` over an array or `Buf` place.
+    /// A `Span` over an array or `Buf` place, or over an array a chain on a
+    /// `const` reads ([`Expr::const_chain`], V-01).
     SpanOf(Box<Expr>),
     /// Each field once (V-01): its number in the declaration and its value,
     /// in the order of evaluation, that of the source (§3.5), the fields it

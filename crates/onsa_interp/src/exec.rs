@@ -447,8 +447,7 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_field(&self, f: &mut Frame, base: &Expr, index: u32, at: &Expr) -> R<Value> {
         let span = at.span;
-        if let Some(p) = base.as_place() {
-            let r = self.resolve_place(f, &p, span)?;
+        if let Some(r) = self.chain_place(f, base, span)? {
             let r = self.project_field(r, index, span)?;
             return self.read(&r, span);
         }
@@ -463,8 +462,9 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_index(&self, f: &mut Frame, base: &Expr, index: &Expr, bounds: Bounds, at: &Expr) -> R<Value> {
         let span = at.span;
-        if let Some(p) = base.as_place() {
-            let r = self.resolve_index(f, &p, index, (span, bounds), span)?;
+        if let Some(r) = self.chain_place(f, base, span)? {
+            let i = self.eval_u32(f, index)?;
+            let r = self.project_index(r, i, bounds, span)?;
             return self.read(&r, span);
         }
         let v = self.eval(f, base)?;
@@ -520,14 +520,11 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_tag(&self, f: &mut Frame, x: &Expr, e: &Expr) -> R<Value> {
         let span = e.span;
-        let tag = match x.as_place() {
-            Some(p) => {
-                let r = self.resolve_place(f, &p, span)?;
-                self.peek(&r, span, |v| match v {
-                    Leaf::Val(Value::Enum { tag, .. }) => Some(*tag),
-                    _ => None,
-                })?
-            }
+        let tag = match self.chain_place(f, x, span)? {
+            Some(r) => self.peek(&r, span, |v| match v {
+                Leaf::Val(Value::Enum { tag, .. }) => Some(*tag),
+                _ => None,
+            })?,
             None => match self.eval(f, x)? {
                 Value::Enum { tag, .. } => Some(tag),
                 _ => None,
@@ -543,8 +540,7 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_payload(&self, f: &mut Frame, base: &Expr, tag: u32, index: u32, at: &Expr) -> R<Value> {
         let span = at.span;
-        if let Some(p) = base.as_place() {
-            let r = self.resolve_place(f, &p, span)?;
+        if let Some(r) = self.chain_place(f, base, span)? {
             let r = self.project_payload(r, tag, index, span)?;
             return self.read(&r, span);
         }

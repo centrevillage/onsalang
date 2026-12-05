@@ -10,6 +10,7 @@ mod alias_flow_tests;
 mod alias_tests;
 mod bounds_tests;
 mod chains_tests;
+mod const_chain_tests;
 mod depth_tests;
 mod discard_tests;
 mod drops_tests;

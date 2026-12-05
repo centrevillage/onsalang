@@ -171,13 +171,34 @@ pub fn steady(e: &Expr) -> bool {
 /// `materialize`, W8-03): a local, or of one a field or an element at a
 /// [`steady`] index. Read again, it is the same place, of the same value or
 /// the same panic, but for a write of its local between, which the
-/// positions that read it again do not allow (E0715). A literal or a
-/// constant is a value, which a view cannot read (`span(K.0)`).
+/// positions that read it again do not allow (E0715). A chain on a constant
+/// is [`safe_const`]'s; a literal is a value, which a view cannot read.
 pub fn bare(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Local(_) => true,
         ExprKind::Field { base, .. } => bare(base),
         ExprKind::Index { base, index, .. } => steady(index) && bare(base),
+        _ => false,
+    }
+}
+
+/// Whether `e` is a chain on a constant ([`Expr::const_chain`]) each index
+/// of which is a literal below the length of its array (W8-04 U9, R-530):
+/// read anywhere, it gives the same value, a constant being written by
+/// nothing, and panics nowhere, so it needs no name (`materialize`). One of
+/// another index is named, so that its check stays where it is evaluated
+/// (§3.5, S-1274), also where a position may not read it after (R-558).
+pub fn safe_const(e: &Expr, tys: &Types) -> bool {
+    match &e.kind {
+        ExprKind::Const(_) => true,
+        ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => safe_const(base, tys),
+        ExprKind::Index { base, index, .. } => {
+            let below = match (&index.kind, tys.kind(base.ty)) {
+                (ExprKind::Lit(Lit::Int(i)), TyKind::Array(_, n)) => (0..i128::from(*n)).contains(i),
+                _ => false,
+            };
+            below && safe_const(base, tys)
+        }
         _ => false,
     }
 }

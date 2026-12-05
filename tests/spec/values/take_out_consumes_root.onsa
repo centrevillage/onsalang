@@ -9,8 +9,8 @@
 // anywhere. The positions: the tail and the `return` (no mark is written there, §5.2), the initialization of a `let` and the
 // right side of an assignment (`move`), a `move` argument, an element of a tuple or struct literal, the receiver of a `move
 // self` method (no mark, `h.o.unwrap()`; the operand of a postfix `?` is in values/try_operand_field_path.onsa), a nested
-// path (`move o.inner.buf`) and a tuple element (`move t.0`). A Copy field and a Shared field are copied ("Copy と Shared の
-// フィールドは複製されるので、`s` を消費しない"), so the root can be used after them. A `var` that was taken from is usable
+// path (`move o.inner.buf`) and a tuple element (`move t.0`). A Copy field is copied ("Copy のフィールドは複製されるので、`s` を消費しない"),
+// and so is the Shared field of `a_shared_field_is_copied`, whose root is used after it ("置けなければ複製し"). A `var` taken from is usable
 // again after an assignment of the whole ("移した `var` は全体に代入すると再び使え", S-789), and the control flow
 // is counted as for any move: the arms of a branch, a loop that gives the whole back before the next iteration, the owned
 // binding of a `match move`, the body of an anonymous function (its type has `uses {Alloc}`: it is checked against that row, W6-03 U5), a generic type. The rest of the root is dropped on

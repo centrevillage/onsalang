@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§6.3", "§10", "§12.2"]
 
-// W6-02 U5a/t, R-32, S-610, S-613 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; §5.2: "Copy と Shared のフィールドは複製されるので、`s` を消費しない"): a Copy field (`n`,
+// W6-02 U5a/t, R-32, S-610, S-613 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; §5.2: "Copy のフィールドは複製されるので、`s` を消費しない"): a Copy field (`n`,
 // `.1`) that is read from a temporary value. The read copies the field and consumes nothing, so the whole temporary value (a struct or a tuple that holds a `Str`, a `Buf`) is dropped, and its
 // drop needs `Alloc`: a function without `uses {Alloc}` is an E0601 and an `rt fn` too (S-77). A literal that holds a borrowed `Str` or a call result is an owned value and not a literal that needs
 // no drop (§5.4), so it is dropped the same. The Affine field that is taken out of a temporary value in a position that consumes it is in negative/drop_temp_take_out.onsa. The functions are

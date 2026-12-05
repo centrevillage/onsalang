@@ -80,8 +80,9 @@ rt fn dropped_loop(c: Bool, v: F32, y: [F32; 4]) -> F32 {{\n  var acc = 0.0\n  f
 }
 
 /// S-1116: tails of other kinds at a view, each converted on its own: a planar value that is no
-/// place (a call, a `const`, a repetition) is bound to a temporary `__planar` first, which an arm
-/// declares and the views leave, so hoisted; written at the argument itself, it is not.
+/// place (a call, a repetition) is bound to a temporary `__planar` first, which an arm declares and
+/// the views leave, so hoisted; written at the argument itself, it is not. A `const` is not bound:
+/// its channels are views of it (W8-04 U9, R-530).
 #[test]
 fn a_planar_temporary_of_an_arm_is_hoisted() {
     let src = format!(
@@ -94,7 +95,7 @@ rt fn span_arms(c: Bool, v: F32, x: [F32; 4], y: [F32; 8]) -> F32 {{\n  take(if 
     );
     let m = core(&src);
     let d = crate::dump(&m);
-    assert_eq!(hoisted_in(&m, "arms"), ["__arr", "__planar", "__planar", "__arr", "__arr"], "{d}");
+    assert_eq!(hoisted_in(&m, "arms"), ["__arr", "__planar", "__arr", "__arr"], "{d}");
     assert!(hoisted_in(&m, "direct").is_empty(), "{d}");
     assert_eq!(hoisted_in(&m, "span_arms"), ["__arr"], "{d}");
 }

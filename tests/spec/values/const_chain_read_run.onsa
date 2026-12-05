@@ -1,0 +1,192 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.3", "§7", "§11.10"]
+
+// R-530 (W8-04 U9): a chain on a `const` is read where it is, with no copy of the constant made first, and the values and
+// the panics stay as they are (§3.5: "添字 `xs[i]` は、`xs` の後に `i` を評価する。`xs` の評価は、中の添字の範囲の検査を
+// 含む", "`if` / `match` は、取る分岐・腕だけを評価する"; §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている
+// 間も評価する（一度も動いていないインスタンスの `block` の式も評価され、panic しうる）"). The first tests read each kind of
+// chain and check its value: a view of a whole constant, of an element of one (at a literal and at a variable index), of a
+// field of one, a planar argument, a `for` over a constant, a `match` and a `let` of a pattern of one, and a guarded delay
+// of an element in range while it is stopped. The rest put the index at the edge: equal to the length, into an array of
+// length 0, inside a nested array, at a variable. A `match` whose arm does not read its subject, a `match~` and a guarded
+// delay that is stopped still evaluate the subject or the head argument, so each of them panics at its index.
+
+const BIG: [F32; 64] = [0.5; 64]
+const BIG2: [[F32; 64]; 2] = [[0.25; 64], [0.75; 64]]
+const PAIR: ([U32; 4], U32) = ([1, 2, 3, 4], 7)
+const TT: [(U32, U32); 4] = [(1, 2), (3, 4), (5, 6), (7, 8)]
+const NN: [[(U32, U32); 2]; 3] = [[(1, 1), (2, 2)], [(3, 3), (4, 4)], [(5, 5), (6, 6)]]
+const NONE: [(U32, U32); 0] = [(0, 0); 0]
+const OPT: Option[U32] = Some(9)
+const CT: [(F32, F32); 4] = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (7.0, 8.0)]
+const T: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+
+fn take(s: Span[F32]) -> F32 {
+  s[3]
+}
+
+fn two(xs: [Span[F32]; 2]) -> F32 {
+  xs[0][1] + xs[1][2]
+}
+
+fn sum() -> F32 {
+  var total = 0.0
+  for x in BIG {
+    total = total + x
+  }
+  total
+}
+
+fn head(s: Span[U32]) -> U32 {
+  s[3]
+}
+
+fn pick(k: U32) -> F32 {
+  take(BIG2[k])
+}
+
+fn opt() -> U32 {
+  match OPT {
+    Some(x) => x,
+    None => 0,
+  }
+}
+
+fn pair() -> U32 {
+  let (a, n) = PAIR
+  n + a[1]
+}
+
+fn tt(k: U32) -> U32 {
+  var r: U32 = 0
+  match TT[3] {
+    (a, b) => {
+      r = a + b + k
+    },
+  }
+  r
+}
+
+fn at_len() -> U32 {
+  var r: U32 = 0
+  match TT[4] {
+    _ => {
+      r = 1
+    },
+  }
+  r
+}
+
+fn in_none() -> U32 {
+  var r: U32 = 0
+  match NONE[0] {
+    _ => {
+      r = 1
+    },
+  }
+  r
+}
+
+fn nested_in() -> U32 {
+  var r: U32 = 0
+  match NN[2][1] {
+    (a, _) => {
+      r = a
+    },
+  }
+  r
+}
+
+fn nested_out() -> U32 {
+  var r: U32 = 0
+  match NN[1][2] {
+    _ => {
+      r = 1
+    },
+  }
+  r
+}
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+
+pub flow mt_in(x: F32 at sample) -> F32 at sample {
+  match~ CT[3] {
+    _ => acc~(x),
+  }
+}
+
+pub flow mt_len(x: F32 at sample) -> F32 at sample {
+  match~ CT[4] {
+    _ => acc~(x),
+  }
+}
+
+pub flow held_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  prev~(T[3] at sample).when~(c)
+}
+
+pub flow held_len(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  prev~(T[4] at sample).when~(c)
+}
+
+test "each chain on a constant reads its value" {
+  assert take(BIG) == 0.5
+  assert two(BIG2) == 1.0
+  assert sum() == 32.0
+  assert pick(1) == 0.75
+  assert take(BIG2[0]) == 0.25
+  assert head(PAIR.0) == 4
+  assert opt() == 9
+  assert pair() == 9
+  assert tt(1) == 16
+  assert nested_in() == 6
+}
+
+test "flows read an element of a constant in range" {
+  var s = mt_in.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  mt_in.process(inout s, [1.0, 2.0], inout a)
+  assert a[1] == 3.0
+  var h = held_in.init(8.0)
+  var b: [F32; 2] = [5.0; 2]
+  held_in.process(inout h, held_in.In { x: [1.0, 2.0], c: [false; 2] }, inout b)
+  assert b[0] == 0.0
+}
+
+test "a view at a variable index out of range panics" {
+  let r = pick(2) //~ PANIC "a view at a variable index out of range panics"
+  assert r == 0.0
+}
+
+test "a match at the length panics" {
+  let r = at_len() //~ PANIC "a match at the length panics"
+  assert r == 1
+}
+
+test "a match into an empty array panics" {
+  let r = in_none() //~ PANIC "a match into an empty array panics"
+  assert r == 1
+}
+
+test "a match at a nested index out of range panics" {
+  let r = nested_out() //~ PANIC "a match at a nested index out of range panics"
+  assert r == 1
+}
+
+test "a match~ at the length panics" {
+  var s = mt_len.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  mt_len.process(inout s, [1.0, 2.0], inout a) //~ PANIC "a match~ at the length panics"
+  assert a[0] == 1.0
+}
+
+test "a stopped delay at the length panics" {
+  var s = held_len.init(8.0)
+  var a: [F32; 2] = [0.0; 2]
+  held_len.process(inout s, held_len.In { x: [1.0, 2.0], c: [false; 2] }, inout a) //~ PANIC "a stopped delay at the length panics"
+  assert a[0] == 0.0
+}
