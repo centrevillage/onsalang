@@ -1,0 +1,18 @@
+fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} { [Buf.zeroed(n), Buf.zeroed(n)] }
+fn take(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+fn f1(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 uses {Alloc} { take((if c { xa } else { xb })[0]) }
+fn f5(move xa: [Buf[F32]; 2]) -> U32 uses {Alloc} { take(({ xa })[0]) }
+fn f6(move xa: [Buf[F32]; 2]) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in ({ xa })[0] { s = s + x }
+  s
+}
+fn f7(move xa: [Buf[F32]; 2]) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in xa[0] { s = s + x }
+  s
+}
+pub fn g(n: U32) -> U32 uses {Alloc} { f1(true, mk2(n), mk2(n + 1)) }
+pub fn h(n: U32) -> U32 uses {Alloc} { f5(mk2(n)) }
+test "f1" { assert g(2) == 2 }
+test "f5" { assert h(3) == 3 }
