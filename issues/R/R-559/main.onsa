@@ -1,0 +1,11 @@
+@export
+pub fn mloc(i: U32) -> F32 {
+  let xs: [Option[F32]; 3] = [Some(1.5); 3]
+  match xs[i] { _ => 1.0 }
+}
+
+const TT: [Option[F32]; 3] = [Some(1.5), None, Some(3.5)]
+@export
+pub fn w(i: U32) -> F32 {
+  match TT[i] { _ => 1.0 }
+}
