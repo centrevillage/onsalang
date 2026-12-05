@@ -66,27 +66,30 @@ impl Cx<'_> {
         if put && !judged {
             self.site(e, role, dest);
         }
-        expr_children(e, &mut |c| self.child(c, role, put || judged));
+        expr_children(e, &mut |c| self.child(c, put || judged));
     }
 
-    /// Child `c` of a node of `role`: a block's value has its parent's role.
-    fn child(&mut self, c: Child<'_>, role: Role, judged: bool) {
+    /// Child `c` of a node; `judged`, of a block, whether its value is judged
+    /// with its parent's.
+    fn child(&mut self, c: Child<'_>, judged: bool) {
         match c {
             Child::Expr(_, Eval::Observed, _) => {}
             Child::Expr(x, _, r) => self.expr(x, r, None, false),
-            Child::Block(b, ..) => self.block(b, role, judged),
-            Child::Place(p, r) => place_children(p, r, &mut |c| self.child(c, Role::Read, false)),
+            Child::Block(b, ..) => self.block(b, judged),
+            Child::Place(p, r) => place_children(p, r, &mut |c| self.child(c, false)),
         }
     }
 
-    fn block(&mut self, b: &Block, role: Role, judged: bool) {
-        block_children(b, role, &mut |p| match p {
+    /// A block's value is put only where its parent is put, which looks at it
+    /// as a tail ([`Cx::site`]): of a form put somewhere it is `judged`, of
+    /// another node or a statement it goes nowhere, so it is read here.
+    fn block(&mut self, b: &Block, judged: bool) {
+        block_children(b, Role::Read, &mut |p| match p {
             Part::Stmt(s) => self.stmt(s),
             Part::Value(v, r) => self.expr(v, r, None, judged),
         });
     }
 
-    /// The blocks of a statement are of no role: their values go nowhere.
     fn stmt(&mut self, s: &Stmt) {
         let dest = match &s.kind {
             StmtKind::Assign(p, _) => Some(p),
@@ -94,7 +97,7 @@ impl Cx<'_> {
         };
         stmt_children(s, &mut |c| match c {
             Child::Expr(x, _, r) => self.expr(x, r, dest, false),
-            c => self.child(c, Role::Read, false),
+            c => self.child(c, false),
         });
     }
 
