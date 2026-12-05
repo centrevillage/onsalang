@@ -1,0 +1,14 @@
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn ob(move a: Buf[F32]) -> [Option[Buf[F32]]; 2] { [Some(move a), None] }
+
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+pub fn len_of(b: Buf[F32]) -> U32 { b.len() }

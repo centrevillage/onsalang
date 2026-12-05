@@ -121,7 +121,7 @@ impl<'a> Walker<'a> {
         if pos.row().consumes && place_of(ast, self.names, e).is_some() {
             return self.consume(r, e, pos, None);
         }
-        if self.control(r, e, pos) || self.out_of_place(r, e, pos) {
+        if self.control(r, e, pos) || self.out_of_place(r, e, pos) || self.taken_element(r, e, pos) {
             return;
         }
         // A use of a place is of its path, at the whole of it (S-803).

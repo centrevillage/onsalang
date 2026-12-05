@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b) (§5.2: "`move` の被演算子は場所（局所の変数と、そのフィールド・添字の経路…）で、場所でない値（呼び出しの結果、リテラル、…）に付けると、位置によらず E0711である"): a `move` on an element of an array value made in place
+// (`move two(…)[0]`) is an E0711 at the operand whether the element is Affine or not; the decision (b) changes nothing in it. No candidate (S-1291, held so till the W8 boundary): removing the `move`
+// leaves `eat(two(…)[0])`, an E0711 itself (negative/temp_elem_args_receivers.onsa), which §18.1 does not let a candidate leave. One error per function (P-01),
+// a `fn` (with `uses {Alloc}`) and an `rt fn` of each form (S-783).
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+// ------------------------------------------------------------------ a `move` on an element of a value made in place
+
+pub fn move_on_made(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(move two(move a, move b)[0]) }   //~ E0711
+
+pub rt fn rt_move_on_made(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(move two(move a, move b)[0]) }   //~ E0711
+
+pub fn move_on_made_let(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = move two(move a, move b)[1]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_move_on_made_let(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = move two(move a, move b)[1]   //~ E0711
+  y.len()
+}
+
+
+// ------------------------------------------------------------------ a `move` on a block or an `if` whose tail is such an element (S-1291)
+// §5.2: the candidate of a `move` on a block or an `if` puts a `move` on each tail that is an Affine variable and drops the outer one; a tail that is
+// an element of a value made in place is not one, and dropping the outer `move` leaves the E0711 of S-1290 there, so there is no candidate.
+
+pub fn move_on_block_tail(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(move { two(move a, move b)[0] }) }   //~ E0711
+
+pub fn move_on_if_tail(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 uses {Alloc} { eat(move (if c { two(move a, move b)[0] } else { d })) }   //~ E0711

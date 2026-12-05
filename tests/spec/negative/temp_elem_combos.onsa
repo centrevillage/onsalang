@@ -1,0 +1,119 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§7", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"): the combinations. An element of an array value made in place whose value is Affine, put where it is consumed, is an E0711 in the body
+// of a loop (with the variable index of the loop), in the arm of a `match` and in a branch of an `if` that are in a loop, in a nested call (the argument of an argument), in a sum, in the body of an anonymous function that is passed on (the error is in the unit of the function that has it, §18.1), and next to a borrowed element in the same expression (`two(…)[1].len()` is not an error
+// where `eat(two(…)[0])` is: the contrast is that this function has the one error). The arrays are made by `mk` (`Buf.zeroed`, which needs `Alloc`), so these are `fn`s with `uses {Alloc}`; the `rt fn`s of the same forms are in the files
+// named temp_elem_* (an `rt fn` cannot make a `Buf`). One error per function (P-01). The package of another module is in negative/temp_elem_pkg.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+pub fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] {
+  [H { b: move a, n: 1 }, H { b: move b, n: 2 }]
+}
+
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+pub fn run2(f: fn(move Buf[F32], move Buf[F32]) -> U32, move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  f.(move a, move b)
+}
+
+// ------------------------------------------------------------------ the body of a loop, a branch and an arm in a loop
+
+pub fn in_loop(n: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let y = two(mk(1), mk(2))[i]   //~ E0711
+    total = total + y.len()
+  }
+  total
+}
+
+pub fn in_loop_arg(n: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for _ in 0 ..< n {
+    total = total + eat(two(mk(1), mk(2))[1])   //~ E0711
+  }
+  total
+}
+
+pub fn in_loop_branch(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for _ in 0 ..< n {
+    if c {
+      total = total + eat(hs(mk(1), mk(2))[0].b)   //~ E0711
+    }
+  }
+  total
+}
+
+pub fn in_loop_arm(n: U32, o: Option[U32]) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for _ in 0 ..< n {
+    match o {
+      Some(k) => { total = total + eat(two(mk(k), mk(k))[1]) },   //~ E0711
+      None => {},
+    }
+  }
+  total
+}
+
+pub fn in_loop_iterated(n: U32) -> U32 uses {Alloc} {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    for _ in two(mk(1), mk(2))[i] {   //~ E0711
+      total = total + 1
+    }
+  }
+  total
+}
+
+// ------------------------------------------------------------------ nested calls, a chain, and a borrowed element in the same expression
+
+pub fn arg_of_arg(move d: Buf[F32]) -> U32 uses {Alloc} {
+  eat(pick(two(mk(1), mk(2))[0], move d))   //~ E0711
+}
+
+pub fn pick(move x: Buf[F32], move y: Buf[F32]) -> Buf[F32] uses {Alloc} {
+  x
+}
+
+pub fn consumed_and_borrowed(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  eat(two(move a, move b)[0]) + two(mk(1), mk(2))[1].len()   //~ E0711
+}
+
+pub fn consumed_after_borrowed(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  two(mk(1), mk(2))[1].len() + eat(two(move a, move b)[0])   //~ E0711
+}
+
+pub fn consumed_in_a_sum(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  1 + eat(two(move a, move b)[0])   //~ E0711
+}
+
+// ------------------------------------------------------------------ the body of an anonymous function
+
+pub fn closure_consuming(move x: Buf[F32], move y: Buf[F32]) -> U32 uses {Alloc} {
+  run2(fn(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(two(move a, move b)[1]) }, move x, move y)   //~ E0711
+}
+
+pub fn closure_let(move x: Buf[F32], move y: Buf[F32]) -> U32 uses {Alloc} {
+  run2(fn(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+    let z = two(move a, move b)[0]   //~ E0711
+    z.len()
+  }, move x, move y)
+}

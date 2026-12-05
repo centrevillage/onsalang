@@ -1,0 +1,143 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§9.1", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; "例外は関数の返り値（`return x` と末尾の式）と、中身を取り出す形（`move self` のメソッドの受け手（下）と後置 `?` の被演算子、§9.1）で、
+// 値が関数の外へ出ることと取り出されることは書かなくても見える"; §9.1: the operand of `?` is a consuming position and a place that is an element of an array is an E0711): an element of an array value made in place whose value
+// is Affine, at the tail of a function, at a `return`, at the tail of a branch of the tail, as the operand of `?` (an `Option` and a `Result` that is the element) and as the base of an index
+// whose element is then taken out after a `?` (`oa(…)?[0]`), is an E0711 at the element. The returned value is a `Buf`, a struct or a tuple that holds a `Buf`, an `Option[Buf[F32]]`. One error per function (P-01),
+// a `fn` (with `uses {Alloc}`) and an `rt fn` of each form (S-783). The E0711 of the modes stage is the only report of the `rt fn` (§18.1). The contrasts are in values/temp_elem_borrowed.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn tb(move a: Buf[F32], move b: Buf[F32]) -> [(Buf[F32], U32); 2] { [(move a, 1), (move b, 2)] }
+
+pub rt fn ob(move a: Buf[F32]) -> [Option[Buf[F32]]; 2] { [Some(move a), None] }
+
+pub rt fn rb(move a: Buf[F32]) -> [Result[Buf[F32], U32]; 2] { [Ok(move a), Err(1)] }
+
+pub rt fn oa(move a: Buf[F32], move b: Buf[F32]) -> Option[[Buf[F32]; 2]] { Some([move a, move b]) }
+
+// ------------------------------------------------------------------ the tail of a function
+
+pub fn tail_const(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] uses {Alloc} { two(move a, move b)[0] }   //~ E0711
+
+pub rt fn rt_tail_const(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { two(move a, move b)[0] }   //~ E0711
+
+pub fn tail_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> Buf[F32] uses {Alloc} { two(move a, move b)[i] }   //~ E0711
+
+pub rt fn rt_tail_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> Buf[F32] { two(move a, move b)[i] }   //~ E0711
+
+pub fn tail_struct(move a: Buf[F32], move b: Buf[F32]) -> H uses {Alloc} { hs(move a, move b)[1] }   //~ E0711
+
+pub rt fn rt_tail_struct(move a: Buf[F32], move b: Buf[F32]) -> H { hs(move a, move b)[1] }   //~ E0711
+
+pub fn tail_tuple(move a: Buf[F32], move b: Buf[F32]) -> (Buf[F32], U32) uses {Alloc} { tb(move a, move b)[0] }   //~ E0711
+
+pub rt fn rt_tail_tuple(move a: Buf[F32], move b: Buf[F32]) -> (Buf[F32], U32) { tb(move a, move b)[0] }   //~ E0711
+
+pub fn tail_option(move a: Buf[F32]) -> Option[Buf[F32]] uses {Alloc} { ob(move a)[0] }   //~ E0711
+
+pub rt fn rt_tail_option(move a: Buf[F32]) -> Option[Buf[F32]] { ob(move a)[0] }   //~ E0711
+
+pub fn tail_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] uses {Alloc} { hs(move a, move b)[0].b }   //~ E0711
+
+pub rt fn rt_tail_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { hs(move a, move b)[0].b }   //~ E0711
+
+pub fn tail_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] uses {Alloc} { tb(move a, move b)[1].0 }   //~ E0711
+
+pub rt fn rt_tail_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { tb(move a, move b)[1].0 }   //~ E0711
+
+// ------------------------------------------------------------------ `return`, and a tail of a branch of the tail
+
+pub fn return_stmt(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> Buf[F32] uses {Alloc} {
+  if c {
+    return two(move a, move b)[0]   //~ E0711
+  }
+  move d
+}
+
+pub rt fn rt_return_stmt(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> Buf[F32] {
+  if c {
+    return two(move a, move b)[0]   //~ E0711
+  }
+  move d
+}
+
+pub fn return_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> Buf[F32] uses {Alloc} {
+  return two(move a, move b)[i]   //~ E0711
+}
+
+pub rt fn rt_return_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> Buf[F32] {
+  return two(move a, move b)[i]   //~ E0711
+}
+
+pub fn tail_if(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> Buf[F32] uses {Alloc} {
+  if c { two(move a, move b)[0] } else { move d }   //~ E0711
+}
+
+pub rt fn rt_tail_if(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> Buf[F32] {
+  if c { two(move a, move b)[0] } else { move d }   //~ E0711
+}
+
+pub fn tail_if_else(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> Buf[F32] uses {Alloc} {
+  if c { move d } else { two(move a, move b)[1] }   //~ E0711
+}
+
+pub rt fn rt_tail_if_else(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> Buf[F32] {
+  if c { move d } else { two(move a, move b)[1] }   //~ E0711
+}
+
+pub fn tail_block(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] uses {Alloc} { { two(move a, move b)[0] } }   //~ E0711
+
+pub rt fn rt_tail_block(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { { two(move a, move b)[0] } }   //~ E0711
+
+// ------------------------------------------------------------------ the operand of `?`
+
+pub fn try_option(move a: Buf[F32]) -> Option[U32] uses {Alloc} {
+  let y = ob(move a)[0]?   //~ E0711
+  Some(y.len())
+}
+
+pub rt fn rt_try_option(move a: Buf[F32]) -> Option[U32] {
+  let y = ob(move a)[0]?   //~ E0711
+  Some(y.len())
+}
+
+pub fn try_result(move a: Buf[F32]) -> Result[U32, U32] uses {Alloc} {
+  let y = rb(move a)[0]?   //~ E0711
+  Ok(y.len())
+}
+
+pub rt fn rt_try_result(move a: Buf[F32]) -> Result[U32, U32] {
+  let y = rb(move a)[0]?   //~ E0711
+  Ok(y.len())
+}
+
+pub fn try_var_index(move a: Buf[F32], i: U32) -> Option[U32] uses {Alloc} {
+  let y = ob(move a)[i]?   //~ E0711
+  Some(y.len())
+}
+
+pub rt fn rt_try_var_index(move a: Buf[F32], i: U32) -> Option[U32] {
+  let y = ob(move a)[i]?   //~ E0711
+  Some(y.len())
+}
+
+pub fn try_in_the_base(move a: Buf[F32], move b: Buf[F32]) -> Option[U32] uses {Alloc} {
+  let y = oa(move a, move b)?[0]   //~ E0711
+  Some(y.len())
+}
+
+pub rt fn rt_try_in_the_base(move a: Buf[F32], move b: Buf[F32]) -> Option[U32] {
+  let y = oa(move a, move b)?[0]   //~ E0711
+  Some(y.len())
+}

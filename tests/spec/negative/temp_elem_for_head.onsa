@@ -1,0 +1,116 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711。要素は `for x in move xs` で取り出す）"; §12.2: the path through an element of an array is not taken out of
+// a value that is made, and a value that is not Dup is an E0711; §5.4: the head of a `for` over a value that is not a place is an owned iteration that consumes it): an element of an array value made in place
+// (`two(move a, move b)[0]`, an element of an element, an element of a literal, of an `if`, of a block, of a `?` value, a field after an element, an index after a field) whose value is Affine and that
+// is put at the head of a `for` is an E0711 at the head, whatever the base is, with a constant index and with a variable one, and in the same words for the iteration over the element (`Buf`) and over
+// the elements of an inner array (`tt(…)[1]`). One error per function (P-01), a `fn` and an `rt fn` of each form (S-783). The `fn` has `uses {Alloc}` and nothing else is wrong with it; the `rt fn`
+// has none, and the E0711 of the modes stage is the only report (§18.1: a unit with an error of the modes stage has no check of the rt and effects stage). The contrasts (an element that is
+// Copy, a binding of the array, a borrowed iteration) are in values/temp_elem_borrowed.onsa, the positions other than the head of a `for` are in the files named temp_elem_*.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct V {
+  xs: [Buf[F32]; 2],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn tt(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) -> [[Buf[F32]; 2]; 2] { [[move a, move b], [move c, move d]] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn tb(move a: Buf[F32], move b: Buf[F32]) -> [(Buf[F32], U32); 2] { [(move a, 1), (move b, 2)] }
+
+pub rt fn mkv(move a: Buf[F32], move b: Buf[F32]) -> V { V { xs: [move a, move b], n: 1 } }
+
+pub rt fn oa(move a: Buf[F32], move b: Buf[F32]) -> Option[[Buf[F32]; 2]] { Some([move a, move b]) }
+
+// ------------------------------------------------------------------ the base is a call
+
+pub fn call_const(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in two(move a, move b)[0] {} }   //~ E0711
+
+pub rt fn rt_call_const(move a: Buf[F32], move b: Buf[F32]) { for _ in two(move a, move b)[0] {} }   //~ E0711
+
+pub fn call_var(move a: Buf[F32], move b: Buf[F32], i: U32) uses {Alloc} { for _ in two(move a, move b)[i] {} }   //~ E0711
+
+pub rt fn rt_call_var(move a: Buf[F32], move b: Buf[F32], i: U32) { for _ in two(move a, move b)[i] {} }   //~ E0711
+
+pub fn call_named(move a: Buf[F32], move b: Buf[F32]) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(move a, move b)[1] { s = s + x }   //~ E0711
+  s
+}
+
+pub rt fn rt_call_named(move a: Buf[F32], move b: Buf[F32]) -> F32 {
+  var s: F32 = 0.0
+  for x in two(move a, move b)[1] { s = s + x }   //~ E0711
+  s
+}
+
+pub fn call_paren(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in (two(move a, move b)[0]) {} }   //~ E0711
+
+pub rt fn rt_call_paren(move a: Buf[F32], move b: Buf[F32]) { for _ in (two(move a, move b)[0]) {} }   //~ E0711
+
+// ------------------------------------------------------------------ the elements of an inner array, an element of an element
+
+pub fn inner_array(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) uses {Alloc} { for _ in tt(move a, move b, move c, move d)[1] {} }   //~ E0711
+
+pub rt fn rt_inner_array(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) { for _ in tt(move a, move b, move c, move d)[1] {} }   //~ E0711
+
+pub fn element_of_element(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) uses {Alloc} { for _ in tt(move a, move b, move c, move d)[1][0] {} }   //~ E0711
+
+pub rt fn rt_element_of_element(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) { for _ in tt(move a, move b, move c, move d)[1][0] {} }   //~ E0711
+
+pub fn element_of_element_var(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32], i: U32, j: U32) uses {Alloc} { for _ in tt(move a, move b, move c, move d)[i][j] {} }   //~ E0711
+
+pub rt fn rt_element_of_element_var(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32], i: U32, j: U32) { for _ in tt(move a, move b, move c, move d)[i][j] {} }   //~ E0711
+
+// ------------------------------------------------------------------ the path goes on after the element, or comes before it
+
+pub fn field_after_element(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in hs(move a, move b)[1].b {} }   //~ E0711
+
+pub rt fn rt_field_after_element(move a: Buf[F32], move b: Buf[F32]) { for _ in hs(move a, move b)[1].b {} }   //~ E0711
+
+pub fn tuple_after_element(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in tb(move a, move b)[1].0 {} }   //~ E0711
+
+pub rt fn rt_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) { for _ in tb(move a, move b)[1].0 {} }   //~ E0711
+
+pub fn index_after_field(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in mkv(move a, move b).xs[0] {} }   //~ E0711
+
+pub rt fn rt_index_after_field(move a: Buf[F32], move b: Buf[F32]) { for _ in mkv(move a, move b).xs[0] {} }   //~ E0711
+
+// ------------------------------------------------------------------ the base is a literal, an `if`, a block, the value of a `?`
+
+pub fn base_array_literal(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in [move a, move b][0] {} }   //~ E0711
+
+pub rt fn rt_base_array_literal(move a: Buf[F32], move b: Buf[F32]) { for _ in [move a, move b][0] {} }   //~ E0711
+
+pub fn base_struct_literal(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in (V { xs: [move a, move b], n: 1 }).xs[1] {} }   //~ E0711
+
+pub rt fn rt_base_struct_literal(move a: Buf[F32], move b: Buf[F32]) { for _ in (V { xs: [move a, move b], n: 1 }).xs[1] {} }   //~ E0711
+
+pub fn base_if(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32], move e: Buf[F32]) uses {Alloc} { for _ in (if c { two(move a, move b) } else { two(move d, move e) })[0] {} }   //~ E0711
+
+pub rt fn rt_base_if(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32], move e: Buf[F32]) { for _ in (if c { two(move a, move b) } else { two(move d, move e) })[0] {} }   //~ E0711
+
+pub fn base_block(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in ({ two(move a, move b) })[1] {} }   //~ E0711
+
+pub rt fn rt_base_block(move a: Buf[F32], move b: Buf[F32]) { for _ in ({ two(move a, move b) })[1] {} }   //~ E0711
+
+pub fn base_try(move a: Buf[F32], move b: Buf[F32]) -> Option[U32] uses {Alloc} {
+  for _ in oa(move a, move b)?[0] {}   //~ E0711
+  Some(1)
+}
+
+pub rt fn rt_base_try(move a: Buf[F32], move b: Buf[F32]) -> Option[U32] {
+  for _ in oa(move a, move b)?[0] {}   //~ E0711
+  Some(1)
+}

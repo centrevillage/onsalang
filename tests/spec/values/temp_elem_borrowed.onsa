@@ -1,0 +1,178 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.3", "§5.4", "§12.2"]
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711。要素は `for x in move xs` で取り出す）"; the element of an array value made in place whose value is Affine and is put where it is consumed is
+// an E0711, in negative/temp_elem_*.onsa): the other side. What stays right is a borrowed position (the receiver and the borrowed argument, a borrowed `T: ?Dup` argument), an element whose value is Copy or Dup
+// (consumed by a copy; a Dup that is not Copy is in values/temp_elem_dup_check.onsa), a path whose end is Copy (`hs(n)[1].n`), a field of a made value that is not through an
+// element (`mkh(n).b` and `tup(n).0` are taken out and the rest is dropped there, §12.2), a block or an `if` at the base of an element that is Copy,
+// the binding of the array first (`let a = two(…)` and the borrowed reads of `a[i]`), and the owned `for` over the whole array and over a field of a made value (the elements of an array are taken out by the
+// `for`). The values are worked out by hand: `Buf.zeroed(n)` is `n` zeros.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] {
+  [move a, move b]
+}
+
+pub fn tt(n: U32) -> [[Buf[F32]; 2]; 2] uses {Alloc} {
+  [[mk(n), mk(n + 1)], [mk(n + 2), mk(n + 3)]]
+}
+
+pub fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: mk(n), n: n }
+}
+
+pub fn hs(n: U32) -> [H; 2] uses {Alloc} {
+  [mkh(n), mkh(n + 1)]
+}
+
+pub fn tup(n: U32) -> (Buf[F32], U32) uses {Alloc} {
+  (mk(n), n)
+}
+
+pub fn tb(n: U32) -> [(Buf[F32], U32); 2] uses {Alloc} {
+  [tup(n), tup(n + 1)]
+}
+
+pub fn fa(n: U32) -> [[F32; 2]; 2] {
+  [[1.0, 2.0], [3.0, 4.0]]
+}
+
+pub fn pair[T: ?Dup](move x: T, move y: T) -> [T; 2] {
+  [move x, move y]
+}
+
+pub fn pd[T](x: T, y: T) -> [T; 2] {
+  [x, y]
+}
+
+pub fn nth[T: ?Dup](x: T) -> U32 {
+  7
+}
+
+pub fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+pub fn sink(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+// ------------------------------------------------------------------ a borrowed position: the receiver, the borrowed argument, a borrowed `T: ?Dup`
+
+test "the receiver of an element is borrowed" {
+  assert two(mk(2), mk(3))[0].len() == 2
+  assert two(mk(2), mk(3))[1].len() == 3
+  assert tt(1)[1][0].len() == 3
+  assert tb(4)[1].0.len() == 5
+  assert hs(2)[1].b.len() == 3
+}
+
+test "the borrowed argument of an element" {
+  assert len_of(two(mk(2), mk(3))[1]) == 3
+  assert len_of(tt(1)[1][1]) == 4
+  assert len_of(hs(5)[0].b) == 5
+}
+
+test "a borrowed argument of a type parameter that may be Affine" {
+  assert nth(pair(mk(1), mk(2))[0]) == 7
+  assert nth(pair(mk(1), mk(2))[1]) == 7
+}
+
+// ------------------------------------------------------------------ an element that is Copy or Dup, and a path that ends in a Copy value
+
+test "an element that is Copy is copied at a consuming position" {
+  var s: F32 = 0.0
+  for x in fa(0)[1] {
+    s = s + x
+  }
+  assert s == 7.0
+  let r = fa(0)[0]
+  assert r[0] + r[1] == 3.0
+  assert fa(0)[1][0] == 3.0
+}
+
+test "a path that ends in a Copy field" {
+  assert hs(2)[1].n == 3
+  let n = hs(4)[0].n
+  assert n == 4
+  assert tb(6)[1].1 == 7
+}
+
+test "a block or an if at the base of an element that is Copy" {
+  let xs = fa(0)
+  var s: F32 = 0.0
+  for x in ({ xs })[1] {
+    s = s + x
+  }
+  assert s == 7.0
+  let c = true
+  var t: F32 = 0.0
+  for x in (if c { xs } else { fa(1) })[0] {
+    t = t + x
+  }
+  assert t == 3.0
+}
+
+// ------------------------------------------------------------------ a field of a made value that is not through an element is taken out, and the rest is dropped there
+
+test "a field of a made value" {
+  assert sink(mkh(3).b) == 3
+  assert sink(tup(4).0) == 4
+  var k: U32 = 0
+  for _ in mkh(3).b {
+    k = k + 1
+  }
+  assert k == 3
+}
+
+// ------------------------------------------------------------------ the array is bound first, and the elements are borrowed
+
+test "a bound array is read by the index" {
+  let a = two(mk(2), mk(3))
+  assert a[1].len() == 3
+  assert len_of(a[0]) == 2
+  var s: F32 = 0.0
+  for x in a[1] {
+    s = s + x
+  }
+  assert s == 0.0
+}
+
+test "a bound array is read by a variable index" {
+  let a = two(mk(2), mk(3))
+  var total: U32 = 0
+  for i in 0 ..< 2 {
+    total = total + a[i].len()
+  }
+  assert total == 5
+}
+
+// ------------------------------------------------------------------ the elements are taken out by a `for` over the whole array
+
+test "an owned for over the array made in place" {
+  var total: U32 = 0
+  for b in two(mk(2), mk(3)) {
+    total = total + b.len()
+  }
+  assert total == 5
+}
+
+test "an owned for over an array of arrays, and the borrowed for over each" {
+  var total: U32 = 0
+  for inner in tt(1) {
+    for b in inner {
+      total = total + b.len()
+    }
+  }
+  assert total == 10
+}

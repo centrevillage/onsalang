@@ -1,0 +1,122 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; "新しく作った値と Copy の値には `move` を書かない"; the receiver of a method that takes `move self` is a position where the
+// value is consumed and no mark is written, "中身を取り出す形"): an element of an array value made in place whose value is Affine, passed to a `move` parameter without a mark (`eat(two(…)[0])`; with a mark
+// it is the E0711 of a `move` on what is no place, §5.2, which is not a case here), as the second argument, as an argument inside an argument and in a branch, as the receiver of a method of
+// `move self` (`hs(…)[0].eat()`, `unwrap` of an `Option[Buf[F32]]`, the field after an element), is an E0711 at the element. One error per function (P-01), a `fn` (with `uses {Alloc}`) and an `rt fn` of
+// each form (S-783). The E0711 of the modes stage is the only report of the `rt fn` (§18.1). The borrowed argument and the borrowed receiver (`two(…)[0].len()`) are the contrasts in values/temp_elem_borrowed.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct V {
+  xs: [Buf[F32]; 2],
+  n: U32,
+}
+
+impl H {
+  pub fn eat(move self) -> U32 uses {Alloc} {
+    self.b.len()
+  }
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn tt(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) -> [[Buf[F32]; 2]; 2] { [[move a, move b], [move c, move d]] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn mkv(move a: Buf[F32], move b: Buf[F32]) -> V { V { xs: [move a, move b], n: 1 } }
+
+pub rt fn tb(move a: Buf[F32], move b: Buf[F32]) -> [(Buf[F32], U32); 2] { [(move a, 1), (move b, 2)] }
+
+pub rt fn ob(move a: Buf[F32]) -> [Option[Buf[F32]]; 2] { [Some(move a), None] }
+
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+pub fn eat_h(move h: H) -> U32 uses {Alloc} { h.n }
+
+pub fn eat_t(move t: (Buf[F32], U32)) -> U32 uses {Alloc} { t.1 }
+
+pub fn eat_o(move o: Option[Buf[F32]]) -> U32 uses {Alloc} { 1 }
+
+pub fn eat_after(n: U32, move b: Buf[F32]) -> U32 uses {Alloc} { n + b.len() }
+
+// ------------------------------------------------------------------ the argument of a `move` parameter
+
+pub fn arg_const(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(two(move a, move b)[0]) }   //~ E0711
+
+pub rt fn rt_arg_const(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(two(move a, move b)[0]) }   //~ E0711
+
+pub fn arg_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 uses {Alloc} { eat(two(move a, move b)[i]) }   //~ E0711
+
+pub rt fn rt_arg_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 { eat(two(move a, move b)[i]) }   //~ E0711
+
+pub fn arg_nested(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) -> U32 uses {Alloc} { eat(tt(move a, move b, move c, move d)[1][0]) }   //~ E0711
+
+pub rt fn rt_arg_nested(move a: Buf[F32], move b: Buf[F32], move c: Buf[F32], move d: Buf[F32]) -> U32 { eat(tt(move a, move b, move c, move d)[1][0]) }   //~ E0711
+
+pub fn arg_struct(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat_h(hs(move a, move b)[0]) }   //~ E0711
+
+pub rt fn rt_arg_struct(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat_h(hs(move a, move b)[0]) }   //~ E0711
+
+pub fn arg_tuple(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat_t(tb(move a, move b)[1]) }   //~ E0711
+
+pub rt fn rt_arg_tuple(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat_t(tb(move a, move b)[1]) }   //~ E0711
+
+pub fn arg_option(move a: Buf[F32]) -> U32 uses {Alloc} { eat_o(ob(move a)[0]) }   //~ E0711
+
+pub rt fn rt_arg_option(move a: Buf[F32]) -> U32 { eat_o(ob(move a)[0]) }   //~ E0711
+
+pub fn arg_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(hs(move a, move b)[1].b) }   //~ E0711
+
+pub rt fn rt_arg_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(hs(move a, move b)[1].b) }   //~ E0711
+
+pub fn arg_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(tb(move a, move b)[0].0) }   //~ E0711
+
+pub rt fn rt_arg_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(tb(move a, move b)[0].0) }   //~ E0711
+
+pub fn arg_index_after_field(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(mkv(move a, move b).xs[1]) }   //~ E0711
+
+pub rt fn rt_arg_index_after_field(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(mkv(move a, move b).xs[1]) }   //~ E0711
+
+pub fn arg_second_position(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat_after(1, two(move a, move b)[1]) }   //~ E0711
+
+pub rt fn rt_arg_second_position(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat_after(1, two(move a, move b)[1]) }   //~ E0711
+
+pub fn arg_of_arg(move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 uses {Alloc} { eat_after(eat(two(move a, move b)[0]), move d) }   //~ E0711
+
+pub rt fn rt_arg_of_arg(move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 { eat_after(eat(two(move a, move b)[0]), move d) }   //~ E0711
+
+pub fn arg_in_branch(c: Bool, move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { if c { eat(two(move a, move b)[0]) } else { 0 } }   //~ E0711
+
+pub rt fn rt_arg_in_branch(c: Bool, move a: Buf[F32], move b: Buf[F32]) -> U32 { if c { eat(two(move a, move b)[0]) } else { 0 } }   //~ E0711
+
+// ------------------------------------------------------------------ the receiver of a method of `move self`
+
+pub fn recv_struct(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { hs(move a, move b)[0].eat() }   //~ E0711
+
+pub rt fn rt_recv_struct(move a: Buf[F32], move b: Buf[F32]) -> U32 { hs(move a, move b)[0].eat() }   //~ E0711
+
+pub fn recv_struct_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 uses {Alloc} { hs(move a, move b)[i].eat() }   //~ E0711
+
+pub rt fn rt_recv_struct_var(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 { hs(move a, move b)[i].eat() }   //~ E0711
+
+pub fn recv_unwrap(move a: Buf[F32]) -> U32 uses {Alloc} { ob(move a)[0].unwrap().len() }   //~ E0711
+
+pub rt fn rt_recv_unwrap(move a: Buf[F32]) -> U32 { ob(move a)[0].unwrap().len() }   //~ E0711
+
+pub fn recv_unwrap_let(move a: Buf[F32]) -> U32 uses {Alloc} {
+  let y = ob(move a)[0].unwrap()   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_recv_unwrap_let(move a: Buf[F32]) -> U32 {
+  let y = ob(move a)[0].unwrap()   //~ E0711
+  y.len()
+}

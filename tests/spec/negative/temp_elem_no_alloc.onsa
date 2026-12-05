@@ -1,0 +1,50 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§18.1: "移動の誤りがある単位では rt と効果の検査をしない"; §12.2: the drop of a `Buf` and of an array of `Buf` needs `Alloc`; §5.2: an element of an array value made in place whose value is Affine, at a
+// consuming position, is an E0711): a `fn` with an empty effect row (and an `rt fn`) whose body has the element at a consuming position and drops what is left of the array, which needs `Alloc`, has one error, the E0711 of the
+// modes stage, and the E0601 of the drop is not reported (a unit with a modes error is not checked for effects), as it is with an element of a place (`move xs[0]`, negative/take_out_array_element.onsa). The contrasts are the same
+// array read through a borrowed element (`two(…)[0].len()`: no consuming position), whose drop is the E0601 of a function with no `Alloc` (negative/drop_wait_exit_contrast.onsa, `plain_array_base`), and the same element in a function
+// that has `Alloc` and in a binding of the array (no error: values/temp_elem_borrowed.onsa). One error per function (P-01), a `fn` and an `rt fn` of each form (S-783).
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn pass(move b: Buf[F32]) -> Buf[F32] { b }
+
+// ------------------------------------------------------------------ the E0711 is the only report
+
+pub fn no_alloc_let(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] {
+  let y = two(move a, move b)[0]   //~ E0711
+  pass(move y)
+}
+
+pub rt fn rt_no_alloc_let(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] {
+  let y = two(move a, move b)[0]   //~ E0711
+  pass(move y)
+}
+
+pub fn no_alloc_for(move a: Buf[F32], move b: Buf[F32]) { for _ in two(move a, move b)[1] {} }   //~ E0711
+
+pub rt fn rt_no_alloc_for(move a: Buf[F32], move b: Buf[F32]) { for _ in two(move a, move b)[1] {} }   //~ E0711
+
+pub fn no_alloc_arg(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { pass(two(move a, move b)[0]) }   //~ E0711
+
+pub rt fn rt_no_alloc_arg(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { pass(two(move a, move b)[0]) }   //~ E0711
+
+pub fn no_alloc_return(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { two(move a, move b)[1] }   //~ E0711
+
+pub rt fn rt_no_alloc_return(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { two(move a, move b)[1] }   //~ E0711
+
+pub fn no_alloc_wild(move a: Buf[F32], move b: Buf[F32]) { let _ = two(move a, move b)[0] }   //~ E0711
+
+pub rt fn rt_no_alloc_wild(move a: Buf[F32], move b: Buf[F32]) { let _ = two(move a, move b)[0] }   //~ E0711
+
+pub fn no_alloc_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> Buf[F32] { two(move a, move b)[i] }   //~ E0711
+
+pub rt fn rt_no_alloc_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> Buf[F32] { two(move a, move b)[i] }   //~ E0711
+
+pub fn no_alloc_place_tail(move xa: [Buf[F32]; 2]) -> Buf[F32] { ({ xa })[0] }   //~ E0711
+
+pub rt fn rt_no_alloc_place_tail(move xa: [Buf[F32]; 2]) -> Buf[F32] { ({ xa })[0] }   //~ E0711

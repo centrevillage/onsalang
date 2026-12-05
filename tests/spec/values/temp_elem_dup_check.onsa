@@ -1,0 +1,116 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2"]
+
+// S-1290 (b) (§5.2: "要素の経路と、`Drop` を実装する型を通る経路は複製である"; §12.2: "配列の要素を通る経路 … は取り出さず、値が Copy でない Dup なら複製して全体を破棄し"): the element of an array value made in place whose value is Dup and not Copy (a `Str`,
+// a struct and a tuple that hold only Dup values, an `Option[Str]`, and a type parameter with no `?Dup`) is duplicated at a consuming position and the array is dropped whole, so it is no error where an
+// Affine element is an E0711 (negative/temp_elem_*.onsa). The head of a `let` and of a `var`, the argument of a `move` parameter (the Dup value is not marked), the tail, an element of a literal, the operand of `?`, and the path that
+// goes on after the element (`ns()[1].name`) are checked. This version does not lower a `Str` (E0200 of the lowering), so the file is checked only (mode `check`, no diagnostic); the contrast of a Copy element that
+// runs is in values/temp_elem_borrowed.onsa.
+
+pub struct N {
+  name: Str,
+  v: U32,
+}
+
+pub fn strs() -> [Str; 2] {
+  ["ab", "cde"]
+}
+
+pub fn ns() -> [N; 2] {
+  [N { name: "ab", v: 1 }, N { name: "cde", v: 2 }]
+}
+
+pub fn ts() -> [(Str, U32); 2] {
+  [("ab", 1), ("cde", 2)]
+}
+
+pub fn os() -> [Option[Str]; 2] {
+  [Some("ab"), None]
+}
+
+pub fn pd[T](x: T, y: T) -> [T; 2] {
+  [x, y]
+}
+
+pub fn eat(move s: Str) -> U32 uses {Alloc} {
+  s.len()
+}
+
+pub fn let_head() -> U32 uses {Alloc} {
+  let s = strs()[1]
+  s.len()
+}
+
+pub fn let_var_index(i: U32) -> U32 uses {Alloc} {
+  let s = strs()[i]
+  s.len()
+}
+
+pub fn var_head() -> U32 uses {Alloc} {
+  var s = strs()[0]
+  s.len()
+}
+
+pub fn move_argument() -> U32 uses {Alloc} {
+  eat(strs()[1])
+}
+
+pub fn tail() -> Str uses {Alloc} {
+  strs()[0]
+}
+
+pub fn return_stmt(c: Bool) -> Str uses {Alloc} {
+  if c {
+    return strs()[1]
+  }
+  "x"
+}
+
+pub fn struct_element() -> N uses {Alloc} {
+  ns()[1]
+}
+
+pub fn path_after_element() -> U32 uses {Alloc} {
+  let s = ns()[1].name
+  s.len()
+}
+
+pub fn tuple_element() -> (Str, U32) uses {Alloc} {
+  ts()[0]
+}
+
+pub fn tuple_path_after_element() -> Str uses {Alloc} {
+  ts()[1].0
+}
+
+pub fn option_element() -> Option[Str] uses {Alloc} {
+  os()[0]
+}
+
+pub fn try_operand() -> Option[U32] uses {Alloc} {
+  let s = os()[0]?
+  Some(s.len())
+}
+
+pub fn literal_element() -> (Str, U32) uses {Alloc} {
+  (strs()[1], 1)
+}
+
+pub fn destructure() -> U32 uses {Alloc} {
+  let (s, k) = ts()[1]
+  s.len() + k
+}
+
+pub fn generic_tail[T](x: T, y: T) -> T uses {Alloc} {
+  pd(x, y)[1]
+}
+
+pub fn generic_let[T](x: T, y: T) -> T uses {Alloc} {
+  let z = pd(x, y)[0]
+  z
+}
+
+pub fn generic_with_str() -> Str uses {Alloc} {
+  pd("ab", "cde")[1]
+}

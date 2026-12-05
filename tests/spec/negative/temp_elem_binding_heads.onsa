@@ -1,0 +1,188 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; §5.4: the heading of a `let` and a `var` is where a value is consumed, an owned row
+// ("`let y = f(...)`、`let y = move x`"), and the part of the head that the pattern does not bind is dropped at the end of the statement, so `let _ = e` consumes `e` too): an element of an array value made
+// in place whose value is Affine, at the head of a `let`, a `var`, a `let` with a type, a `let _`, a destructuring `let` (a tuple, a struct) and at the tail of an `if` or a block that is the head, is
+// an E0711 at the head. The element is a `Buf`, a tuple or a struct that holds a `Buf`; the path may go on after the element (`.0`, `.b`). One error per function (P-01), a `fn` (with `uses {Alloc}`)
+// and an `rt fn` of each form (S-783). The E0711 of the modes stage is the only report of the `rt fn` (§18.1). The contrasts (binding the array first, an element that is Copy) are in
+// values/temp_elem_borrowed.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+pub rt fn tb(move a: Buf[F32], move b: Buf[F32]) -> [(Buf[F32], U32); 2] { [(move a, 1), (move b, 2)] }
+
+// ------------------------------------------------------------------ `let` and `var`
+
+pub fn let_head(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = two(move a, move b)[0]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_head(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = two(move a, move b)[0]   //~ E0711
+  y.len()
+}
+
+pub fn let_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 uses {Alloc} {
+  let y = two(move a, move b)[i]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 {
+  let y = two(move a, move b)[i]   //~ E0711
+  y.len()
+}
+
+pub fn let_typed(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y: Buf[F32] = two(move a, move b)[1]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_typed(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y: Buf[F32] = two(move a, move b)[1]   //~ E0711
+  y.len()
+}
+
+pub fn var_head(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var y = two(move a, move b)[0]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_var_head(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var y = two(move a, move b)[0]   //~ E0711
+  y.len()
+}
+
+pub fn let_wild(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} {
+  let _ = two(move a, move b)[0]   //~ E0711
+}
+
+pub rt fn rt_let_wild(move a: Buf[F32], move b: Buf[F32]) {
+  let _ = two(move a, move b)[0]   //~ E0711
+}
+
+// ------------------------------------------------------------------ an element that holds a `Buf`: a tuple and a struct, whole, and a part of it after the element
+
+pub fn let_tuple_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let t = tb(move a, move b)[1]   //~ E0711
+  t.1
+}
+
+pub rt fn rt_let_tuple_element(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let t = tb(move a, move b)[1]   //~ E0711
+  t.1
+}
+
+pub fn let_struct_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let h = hs(move a, move b)[0]   //~ E0711
+  h.n
+}
+
+pub rt fn rt_let_struct_element(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let h = hs(move a, move b)[0]   //~ E0711
+  h.n
+}
+
+pub fn let_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = hs(move a, move b)[1].b   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = hs(move a, move b)[1].b   //~ E0711
+  y.len()
+}
+
+pub fn let_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = tb(move a, move b)[0].0   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_tuple_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = tb(move a, move b)[0].0   //~ E0711
+  y.len()
+}
+
+// ------------------------------------------------------------------ a destructuring `let`
+
+pub fn destructure_tuple(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let (y, k) = tb(move a, move b)[1]   //~ E0711
+  y.len() + k
+}
+
+pub rt fn rt_destructure_tuple(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let (y, k) = tb(move a, move b)[1]   //~ E0711
+  y.len() + k
+}
+
+pub fn destructure_tuple_rest(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let (_, k) = tb(move a, move b)[0]   //~ E0711
+  k
+}
+
+pub rt fn rt_destructure_tuple_rest(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let (_, k) = tb(move a, move b)[0]   //~ E0711
+  k
+}
+
+pub fn destructure_struct(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let H { b: y, n: k } = hs(move a, move b)[0]   //~ E0711
+  y.len() + k
+}
+
+pub rt fn rt_destructure_struct(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let H { b: y, n: k } = hs(move a, move b)[0]   //~ E0711
+  y.len() + k
+}
+
+// ------------------------------------------------------------------ the tail of an `if` or a block at the head
+
+pub fn let_if_tail(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 uses {Alloc} {
+  let y = if c { two(move a, move b)[0] } else { move d }   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_if_tail(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 {
+  let y = if c { two(move a, move b)[0] } else { move d }   //~ E0711
+  y.len()
+}
+
+pub fn let_if_else_tail(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 uses {Alloc} {
+  let y = if c { move d } else { two(move a, move b)[1] }   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_if_else_tail(c: Bool, move a: Buf[F32], move b: Buf[F32], move d: Buf[F32]) -> U32 {
+  let y = if c { move d } else { two(move a, move b)[1] }   //~ E0711
+  y.len()
+}
+
+pub fn let_block_tail(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = { two(move a, move b)[0] }   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_block_tail(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = { two(move a, move b)[0] }   //~ E0711
+  y.len()
+}
+
+pub fn let_paren(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = (two(move a, move b)[0])   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_let_paren(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = (two(move a, move b)[0])   //~ E0711
+  y.len()
+}

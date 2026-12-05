@@ -3,7 +3,7 @@
 // spec = ["§5.2", "§18.1"]
 // fixes = 0
 
-// S-85, R-95 (§5.2: "対象は struct とタプルのフィールドの経路で（`move s.inner.buf` も可）、配列の要素は取り出せない（`move xs[i]` は E0711。
+// S-85, R-95 (§5.2: "対象は struct とタプルのフィールドの経路で（`move s.inner.buf` も可）、配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711。
 // 要素は `for x in move xs` で取り出す）"): the element of an array is not a path that a take-out can follow, even when the array
 // is owned: the root would have to be consumed for one element, and the others are not a rest that is dropped on the spot
 // (the elements are taken out by `for x in move xs`). So an Affine element at a consuming position is an E0711, with

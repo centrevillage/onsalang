@@ -1,0 +1,81 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.3", "§5.4", "§18.1"]
+// fixes = 0
+
+// S-1290 (b) (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711。要素は `for x in move xs` で取り出す）"): the errors that were there before the decision stay what they are, next to the new ones in
+// negative/temp_elem_*.onsa. The element of a place (an owned `move` parameter, a borrowed parameter, an `inout` parameter, an owned local) put where it is consumed, with the mark and without (E0711); the view of a part (`slice`) of an element or of a made value at the head of a binding
+// ("§5.4 の表は閉じている": the base is no borrowed origin, so it is an owned `Span` that cannot be bound, E0710, negative/tail_binding_scope_heading_base.onsa); and `get` of an array of Affine elements (E0416, §5.3,
+// negative/seq_get_affine.onsa), whatever the receiver is. One error per function (P-01), a `fn` (with `uses {Alloc}`) and an `rt fn` of each form where both can be written (S-783).
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+// ------------------------------------------------------------------ the element of a place
+
+pub fn place_owned(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(xs[0]) }   //~ E0711
+
+pub rt fn rt_place_owned(move xs: [Buf[F32]; 2]) -> U32 { eat(xs[0]) }   //~ E0711
+
+pub fn place_owned_marked(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(move xs[1]) }   //~ E0711
+
+pub rt fn rt_place_owned_marked(move xs: [Buf[F32]; 2]) -> U32 { eat(move xs[1]) }   //~ E0711
+
+pub fn place_borrowed(xs: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(xs[0]) }   //~ E0711
+
+pub rt fn rt_place_borrowed(xs: [Buf[F32]; 2]) -> U32 { eat(xs[0]) }   //~ E0711
+
+pub fn place_inout(inout xs: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(xs[0]) }   //~ E0711
+
+pub rt fn rt_place_inout(inout xs: [Buf[F32]; 2]) -> U32 { eat(xs[0]) }   //~ E0711
+
+pub fn place_local(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let xs = two(move a, move b)
+  eat(xs[1])   //~ E0711
+}
+
+pub rt fn rt_place_local(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let xs = two(move a, move b)
+  eat(xs[1])   //~ E0711
+}
+
+// ------------------------------------------------------------------ the view of a part of a value made in place, at the head
+
+pub fn view_of_made_for(move a: Buf[F32]) uses {Alloc} { for _ in pass_buf(move a).slice(0, 1) {} }   //~ E0710
+
+pub fn view_of_element_let(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let v = two(move a, move b)[0].slice(0, 1)   //~ E0710
+  v.len()
+}
+
+pub rt fn rt_view_of_element_let(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let v = two(move a, move b)[0].slice(0, 1)   //~ E0710
+  v.len()
+}
+
+pub rt fn pass_buf(move b: Buf[F32]) -> Buf[F32] { b }
+
+// ------------------------------------------------------------------ `get` of an array of Affine elements
+
+pub fn get_of_made(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  match two(move a, move b).get(0) {   //~ E0416
+    Some(_) => 1,
+    None => 0,
+  }
+}
+
+pub rt fn rt_get_of_made(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  match two(move a, move b).get(0) {   //~ E0416
+    Some(_) => 1,
+    None => 0,
+  }
+}
+
+pub fn get_of_made_let(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} {
+  let _ = two(move a, move b).get(1)   //~ E0416
+}
+
+pub rt fn rt_get_of_made_let(move a: Buf[F32], move b: Buf[F32]) {
+  let _ = two(move a, move b).get(1)   //~ E0416
+}

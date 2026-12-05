@@ -1,0 +1,168 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§4.5", "§4.6", "§11.6", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; §4.6: a flow state `f.State` is Affine, and so is a type that holds one; §4.5: the value of a type parameter `T: ?Dup` may be Affine, and
+// the body is checked at the bound; §11.6: `f.State` is fixed in size and uses no heap; §12.2 (the take-out of a made value) is by the kind of the value, not by the heap): the E0711 of an element of an array value made in
+// place does not depend on the heap. The element is a flow state (it needs no `Alloc` to be dropped, so the `fn` has none either), a struct that holds one, a value of a type parameter `T: ?Dup` (the body is checked once,
+// whatever the callers make of `T`: a `Buf`, and `U32` that is Copy: the callers have no mark), an element of an array whose length is a parameter (`N` may be 0: a length is counted whether the callers make it 1 or not,
+// §12.2), and an array of length 1 and of length 0 (the index is a variable: a constant index of a length 0 is another error). One error per function (P-01), a `fn` and an `rt fn` of each form (S-783). The E0711
+// of the modes stage is the only report of the `rt fn` (§18.1). The contrast is values/temp_elem_borrowed.onsa (an element that is Dup, a generic with no bound of `?Dup`).
+
+pub flow cnt(x: F32 at sample) -> F32 at sample {
+  delay~(x, 4)
+}
+
+pub struct S {
+  s: cnt.State,
+  n: U32,
+}
+
+pub rt fn id2(move xs: [cnt.State; 2]) -> [cnt.State; 2] { xs }
+
+pub rt fn ids(move xs: [S; 2]) -> [S; 2] { xs }
+
+pub rt fn peek(s: cnt.State) -> U32 { 3 }
+
+pub rt fn eat_st(move s: cnt.State) -> U32 { 3 }
+
+// ------------------------------------------------------------------ a flow state: the element has no heap, and no `Alloc` is in the effect row of either function
+
+pub fn state_let(move xs: [cnt.State; 2]) -> U32 {
+  let y = id2(move xs)[0]   //~ E0711
+  peek(y)
+}
+
+pub rt fn rt_state_let(move xs: [cnt.State; 2]) -> U32 {
+  let y = id2(move xs)[0]   //~ E0711
+  peek(y)
+}
+
+pub fn state_let_var_index(move xs: [cnt.State; 2], i: U32) -> U32 {
+  let y = id2(move xs)[i]   //~ E0711
+  peek(y)
+}
+
+pub rt fn rt_state_let_var_index(move xs: [cnt.State; 2], i: U32) -> U32 {
+  let y = id2(move xs)[i]   //~ E0711
+  peek(y)
+}
+
+pub fn state_arg(move xs: [cnt.State; 2]) -> U32 { eat_st(id2(move xs)[1]) }   //~ E0711
+
+pub rt fn rt_state_arg(move xs: [cnt.State; 2]) -> U32 { eat_st(id2(move xs)[1]) }   //~ E0711
+
+pub fn state_return(move xs: [cnt.State; 2]) -> cnt.State { id2(move xs)[0] }   //~ E0711
+
+pub rt fn rt_state_return(move xs: [cnt.State; 2]) -> cnt.State { id2(move xs)[0] }   //~ E0711
+
+pub fn state_wild(move xs: [cnt.State; 2]) { let _ = id2(move xs)[0] }   //~ E0711
+
+pub rt fn rt_state_wild(move xs: [cnt.State; 2]) { let _ = id2(move xs)[0] }   //~ E0711
+
+pub fn state_literal(move xs: [cnt.State; 2]) -> S { S { s: id2(move xs)[1], n: 1 } }   //~ E0711
+
+pub rt fn rt_state_literal(move xs: [cnt.State; 2]) -> S { S { s: id2(move xs)[1], n: 1 } }   //~ E0711
+
+pub fn state_in_struct_element(move xs: [S; 2]) -> U32 {
+  let y = ids(move xs)[0]   //~ E0711
+  y.n
+}
+
+pub rt fn rt_state_in_struct_element(move xs: [S; 2]) -> U32 {
+  let y = ids(move xs)[0]   //~ E0711
+  y.n
+}
+
+pub fn state_field_after_element(move xs: [S; 2]) -> cnt.State { ids(move xs)[1].s }   //~ E0711
+
+pub rt fn rt_state_field_after_element(move xs: [S; 2]) -> cnt.State { ids(move xs)[1].s }   //~ E0711
+
+// ------------------------------------------------------------------ a type parameter that may be Affine (`T: ?Dup`): the body is checked at the bound, so the callers that make `T` a `Buf` or a Copy type are the same
+
+pub rt fn pair[T: ?Dup](move x: T, move y: T) -> [T; 2] { [move x, move y] }
+
+pub fn sink[T: ?Dup](move x: T) uses {Alloc} {}
+
+pub fn gen_let[T: ?Dup](move x: T, move y: T) -> T uses {Alloc} {
+  let z = pair(move x, move y)[0]   //~ E0711
+  z
+}
+
+pub rt fn rt_gen_let[T: ?Dup](move x: T, move y: T) -> T {
+  let z = pair(move x, move y)[0]   //~ E0711
+  z
+}
+
+pub fn gen_return[T: ?Dup](move x: T, move y: T) -> T uses {Alloc} { pair(move x, move y)[1] }   //~ E0711
+
+pub rt fn rt_gen_return[T: ?Dup](move x: T, move y: T) -> T { pair(move x, move y)[1] }   //~ E0711
+
+pub fn gen_arg[T: ?Dup](move x: T, move y: T) uses {Alloc} { sink(pair(move x, move y)[0]) }   //~ E0711
+
+pub rt fn rt_gen_arg[T: ?Dup](move x: T, move y: T) { sink(pair(move x, move y)[0]) }   //~ E0711
+
+pub fn gen_var_index[T: ?Dup](move x: T, move y: T, i: U32) -> T uses {Alloc} { pair(move x, move y)[i] }   //~ E0711
+
+pub rt fn rt_gen_var_index[T: ?Dup](move x: T, move y: T, i: U32) -> T { pair(move x, move y)[i] }   //~ E0711
+
+pub fn call_gen_buf(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] uses {Alloc} { gen_return(move a, move b) }
+
+pub fn call_gen_copy(x: U32, y: U32) -> U32 uses {Alloc} { gen_return(x, y) }
+
+// ------------------------------------------------------------------ an array whose length is a parameter, of `Buf` and of `T: ?Dup`
+
+pub rt fn id_n[const N: U32](move xs: [Buf[F32]; N]) -> [Buf[F32]; N] { xs }
+
+pub rt fn id_tn[T: ?Dup, const N: U32](move xs: [T; N]) -> [T; N] { xs }
+
+pub fn len_let[const N: U32](move xs: [Buf[F32]; N]) -> U32 uses {Alloc} {
+  let y = id_n(move xs)[0]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_len_let[const N: U32](move xs: [Buf[F32]; N]) -> U32 {
+  let y = id_n(move xs)[0]   //~ E0711
+  y.len()
+}
+
+pub fn len_for[const N: U32](move xs: [Buf[F32]; N], i: U32) uses {Alloc} { for _ in id_n(move xs)[i] {} }   //~ E0711
+
+pub rt fn rt_len_for[const N: U32](move xs: [Buf[F32]; N], i: U32) { for _ in id_n(move xs)[i] {} }   //~ E0711
+
+pub fn len_generic_element[T: ?Dup, const N: U32](move xs: [T; N]) -> T uses {Alloc} { id_tn(move xs)[0] }   //~ E0711
+
+pub rt fn rt_len_generic_element[T: ?Dup, const N: U32](move xs: [T; N]) -> T { id_tn(move xs)[0] }   //~ E0711
+
+pub fn call_len_two(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { len_let([move a, move b]) }
+
+// ------------------------------------------------------------------ the length is 1, and 0
+
+pub rt fn one(move a: Buf[F32]) -> [Buf[F32]; 1] { [move a] }
+
+pub rt fn none_of_them() -> [Buf[F32]; 0] { [] }
+
+pub fn length_one(move a: Buf[F32]) -> U32 uses {Alloc} {
+  let y = one(move a)[0]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_length_one(move a: Buf[F32]) -> U32 {
+  let y = one(move a)[0]   //~ E0711
+  y.len()
+}
+
+pub fn length_zero(i: U32) -> U32 uses {Alloc} {
+  let y = none_of_them()[i]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_length_zero(i: U32) -> U32 {
+  let y = none_of_them()[i]   //~ E0711
+  y.len()
+}
+
+pub fn length_zero_arg(i: U32) -> Buf[F32] uses {Alloc} { none_of_them()[i] }   //~ E0711
+
+pub rt fn rt_length_zero_arg(i: U32) -> Buf[F32] { none_of_them()[i] }   //~ E0711

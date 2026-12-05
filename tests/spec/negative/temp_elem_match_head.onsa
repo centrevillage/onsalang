@@ -1,0 +1,155 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; §5.4: the object of a `match` that is not a place and not a value that needs no drop is an owned row
+// ("`match move x` と、場所でも破棄の要らない値でもない対象（`match f(...)`）の腕の束縛 | 所有"), and the part of the object that no arm binds is dropped at the end of the arm): an element of an array
+// value made in place whose value is Affine, at the object of a `match` in the form of a statement (the arms are blocks) and in the form of a value (the tail of a function, the head of a `let`), is an E0711 at the object, with a binding in the arm (`Some(b)`, a tuple) and with none (`_`, a
+// literal pattern that binds nothing, `None`), with a constant index and a variable one, and after a field. The object is a `Buf`, an `Option[Buf[F32]]`, or a tuple that holds a `Buf`. One error per function
+// (P-01), a `fn` (with `uses {Alloc}`) and an `rt fn` of each form (S-783). The E0711 of the modes stage is the only report of the `rt fn` (§18.1). The contrasts are in values/temp_elem_borrowed.onsa.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub rt fn ob(move a: Buf[F32]) -> [Option[Buf[F32]]; 2] { [Some(move a), None] }
+
+pub rt fn tb(move a: Buf[F32], move b: Buf[F32]) -> [(Buf[F32], U32); 2] { [(move a, 1), (move b, 2)] }
+
+pub rt fn hs(move a: Buf[F32], move b: Buf[F32]) -> [H; 2] { [H { b: move a, n: 1 }, H { b: move b, n: 2 }] }
+
+// ------------------------------------------------------------------ the arm binds nothing of the element
+
+pub fn wild(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match two(move a, move b)[0] { _ => { k = 1 } }   //~ E0711
+  k
+}
+
+pub rt fn rt_wild(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match two(move a, move b)[0] { _ => { k = 1 } }   //~ E0711
+  k
+}
+
+pub fn wild_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match two(move a, move b)[i] { _ => { k = 1 } }   //~ E0711
+  k
+}
+
+pub rt fn rt_wild_var_index(move a: Buf[F32], move b: Buf[F32], i: U32) -> U32 {
+  var k: U32 = 0
+  match two(move a, move b)[i] { _ => { k = 1 } }   //~ E0711
+  k
+}
+
+pub fn none_arm(move a: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match ob(move a)[1] { Some(_) => { k = 1 }, None => { k = 2 } }   //~ E0711
+  k
+}
+
+pub rt fn rt_none_arm(move a: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match ob(move a)[1] { Some(_) => { k = 1 }, None => { k = 2 } }   //~ E0711
+  k
+}
+
+// ------------------------------------------------------------------ the arm binds the element or a part of it
+
+pub fn bind_payload(move a: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match ob(move a)[0] { Some(y) => { k = y.len() }, None => {} }   //~ E0711
+  k
+}
+
+pub rt fn rt_bind_payload(move a: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match ob(move a)[0] { Some(y) => { k = y.len() }, None => {} }   //~ E0711
+  k
+}
+
+pub fn bind_whole(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match two(move a, move b)[1] { y => { k = y.len() } }   //~ E0711
+  k
+}
+
+pub rt fn rt_bind_whole(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match two(move a, move b)[1] { y => { k = y.len() } }   //~ E0711
+  k
+}
+
+pub fn bind_tuple(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match tb(move a, move b)[1] { (y, n) => { k = y.len() + n } }   //~ E0711
+  k
+}
+
+pub rt fn rt_bind_tuple(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match tb(move a, move b)[1] { (y, n) => { k = y.len() + n } }   //~ E0711
+  k
+}
+
+pub fn bind_tuple_rest(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match tb(move a, move b)[0] { (_, n) => { k = n } }   //~ E0711
+  k
+}
+
+pub rt fn rt_bind_tuple_rest(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match tb(move a, move b)[0] { (_, n) => { k = n } }   //~ E0711
+  k
+}
+
+pub fn bind_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match hs(move a, move b)[1].b { y => { k = y.len() } }   //~ E0711
+  k
+}
+
+pub rt fn rt_bind_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match hs(move a, move b)[1].b { y => { k = y.len() } }   //~ E0711
+  k
+}
+
+pub fn bind_struct_pattern(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match hs(move a, move b)[0] { H { b: y, n: _ } => { k = y.len() } }   //~ E0711
+  k
+}
+
+pub rt fn rt_bind_struct_pattern(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  var k: U32 = 0
+  match hs(move a, move b)[0] { H { b: y, n: _ } => { k = y.len() } }   //~ E0711
+  k
+}
+
+// ------------------------------------------------------------------ a `match` that is a value (the tail of the function, the head of a `let`)
+
+pub fn value_wild(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { match two(move a, move b)[0] { _ => 1 } }   //~ E0711
+
+pub rt fn rt_value_wild(move a: Buf[F32], move b: Buf[F32]) -> U32 { match two(move a, move b)[0] { _ => 1 } }   //~ E0711
+
+pub fn value_payload(move a: Buf[F32]) -> U32 uses {Alloc} { match ob(move a)[0] { Some(y) => y.len(), None => 0 } }   //~ E0711
+
+pub rt fn rt_value_payload(move a: Buf[F32]) -> U32 { match ob(move a)[0] { Some(y) => y.len(), None => 0 } }   //~ E0711
+
+pub fn value_let(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let k = match two(move a, move b)[1] { _ => 1 }   //~ E0711
+  k
+}
+
+pub rt fn rt_value_let(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let k = match two(move a, move b)[1] { _ => 1 }   //~ E0711
+  k
+}

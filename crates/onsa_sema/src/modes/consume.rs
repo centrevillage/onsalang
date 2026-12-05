@@ -5,7 +5,7 @@
 
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, FileId, Fix, Span, Stage};
-use onsa_syntax::ast::ExprId;
+use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::check::Walker;
 use super::flow::Run;
@@ -20,6 +20,9 @@ use crate::ty::TyId;
 /// S-784, S-785: at `?` and a `move self` receiver, how to read the value
 /// instead.
 const EXTRACT: &str = "`?` and a `move self` receiver consume their operand (§5.2, §9.1): read it with `match` instead, or own it (a `move` parameter)";
+
+/// S-1290: how to use an element of an array value instead.
+const BORROW_THE_ELEMENT: &str = "bind the array and borrow the element (`let a = f(…)`, then `a[i].len()` or `for x in a[i]`), or take the elements out with `for x in f(…)`";
 
 /// The E0711 of `move` on a value that is no place (§5.2, R-198), wherever
 /// it stands ([`Walker::needs_a_place`]).
@@ -165,6 +168,36 @@ impl Walker<'_> {
         if live {
             self.report(d);
         }
+    }
+
+    /// S-1290, R-561: whether `e`, no place (on a value made, or on a block,
+    /// an `if` or a `match` of any tails), is a path through an element whose
+    /// value is not Dup (Affine, a `T: ?Dup` too), which no consuming
+    /// position takes out.
+    pub(super) fn element_of_value(&mut self, e: ExprId) -> bool {
+        let root = self.root_of_path(e, None);
+        if !matches!(self.ast.expr(root).kind, ExprKind::Index { .. }) {
+            return false;
+        }
+        // Of the value at the end of the path: a Copy field of it is read, a Dup one copied (S-1034).
+        let ty = self.info.expr_types.get(&e).copied();
+        ty.and_then(|t| self.kind_of(t)) == Some(Kind::Affine)
+    }
+
+    /// [`Walker::element_of_value`] `e` at the consuming position `pos`:
+    /// E0711, as of an element of a place (§5.2), no candidate. Then read: an
+    /// erroneous consumption moves nothing (§18.1).
+    pub(super) fn taken_element(&mut self, r: &mut Run, e: ExprId, pos: Pos) -> bool {
+        if !pos.row().consumes || !self.element_of_value(e) {
+            return false;
+        }
+        let at = self.ast.expr(e).span;
+        let name = &self.text[at.start as usize..at.end as usize];
+        let message =
+            format!("cannot move `{name}` out of an array: an element is not taken out of an array value (§5.2)");
+        self.report(Diagnostic::new(Stage::Modes, Code::E0711, at, message).with_rule(BORROW_THE_ELEMENT));
+        self.expr(r, e, Pos::Read);
+        true
     }
 
     /// The owned Affine place `p`, the expression `x`, is moved at `at`

@@ -1,0 +1,51 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2", "§15.1", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-560 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; §15.1): the array value made in place is the result of a function of another module (`lib.onsa`), and its element is Affine. The kind of a
+// value is decided by its type, whatever module declares the function that makes it, so the element at a consuming position is an E0711 here as it is in the module that declares the function: the head of a `for`, of a `let`, the
+// argument of a `move` parameter of another module, a return and the operand of `?`. One error per function (P-01), a `fn` (with `uses {Alloc}`) and an `rt fn` of each form (S-783). The borrowed read of the element of another
+// module (`two(…)[0].len()`, `len_of(two(…)[1])`) is no error, and needs `Alloc` for the drop of the array, so it is in the function with `uses {Alloc}` at the end (negative/temp_elem_combos.onsa has the same form in one module).
+
+use lib.{two, hs, ob, eat, len_of, H}
+
+pub fn mod_for(move a: Buf[F32], move b: Buf[F32]) uses {Alloc} { for _ in two(move a, move b)[0] {} }   //~ E0711
+
+pub rt fn rt_mod_for(move a: Buf[F32], move b: Buf[F32]) { for _ in two(move a, move b)[0] {} }   //~ E0711
+
+pub fn mod_let(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let y = two(move a, move b)[1]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_mod_let(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let y = two(move a, move b)[1]   //~ E0711
+  y.len()
+}
+
+pub fn mod_arg(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat(two(move a, move b)[0]) }   //~ E0711
+
+pub rt fn rt_mod_arg(move a: Buf[F32], move b: Buf[F32]) -> U32 { eat(two(move a, move b)[0]) }   //~ E0711
+
+pub fn mod_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] uses {Alloc} { hs(move a, move b)[1].b }   //~ E0711
+
+pub rt fn rt_mod_field_after_element(move a: Buf[F32], move b: Buf[F32]) -> Buf[F32] { hs(move a, move b)[1].b }   //~ E0711
+
+pub fn mod_struct_element(move a: Buf[F32], move b: Buf[F32]) -> H uses {Alloc} { hs(move a, move b)[0] }   //~ E0711
+
+pub rt fn rt_mod_struct_element(move a: Buf[F32], move b: Buf[F32]) -> H { hs(move a, move b)[0] }   //~ E0711
+
+pub fn mod_try(move a: Buf[F32]) -> Option[U32] uses {Alloc} {
+  let y = ob(move a)[0]?   //~ E0711
+  Some(y.len())
+}
+
+pub rt fn rt_mod_try(move a: Buf[F32]) -> Option[U32] {
+  let y = ob(move a)[0]?   //~ E0711
+  Some(y.len())
+}
+
+pub fn mod_borrowed(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { two(move a, move b)[0].len() + len_of(hs(mk_a(), mk_a())[1].b) }
+
+pub fn mk_a() -> Buf[F32] uses {Alloc} { Buf.zeroed(1) }

@@ -5,7 +5,7 @@
 
 // S-794 (S-853 (C)): `get(i)` of an array is there when the element is Dup, and an Affine element (`Buf[F32]`,
 // a struct that holds one) is not: the borrowed array would give out an owned `Option[Buf[F32]]` of an element
-// that stays in the array, the same value twice (§5.2: "配列の要素は取り出せない"). The call is the E0416 of the
+// that stays in the array, the same value twice (§5.2: "配列の要素は基によらず取り出せない"). The call is the E0416 of the
 // position, whatever the place of the receiver is. The note shows the kind of the element and the forms that
 // do not copy it (borrow by the index, `for x in move xs`, `array.from_fn`), and there is no candidate
 // (`fixes = 0`). One error per function (P-01).

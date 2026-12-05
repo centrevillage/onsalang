@@ -1,0 +1,124 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§12.2", "§18.1"]
+// fixes = 0
+
+// S-1290 (b), R-561 (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"; "添字の基" is a position that does not consume, and the tails of a block, an `if` and a `match` that stand there are the places
+// they name: "Affine 値は所有していなければ `move` で渡せない。借用引数、借用束縛、`inout` 引数は所有していない。その場所を `move` 引数に置くと … 修正候補の無い E0711"): a block, an `if` or a `match` whose tail is a place
+// (an owned `move` parameter, a borrowed parameter, an `inout` parameter, an owned local) at the base of an index whose element is Affine and is put where it is consumed is an E0711 at the element, as the element of the
+// place itself is (`take(xa[0])`, negative/take_out_array_element.onsa): it is not taken out whatever the base is, and the array is not dropped with the element taken (the whole of the old reading
+// was a `Buf` dropped twice). The forms: the base `({ xa })`, `(if c { xa } else { xb })`, an `if` of which one tail is a place and the other a value made, a `match` as a value, a field after the element
+// (`({ xs })[1].b`), the heading of a `let` and of a `for`, a returned element, and the element that has no heap (a flow state, which was copied from the borrowed array: a hole of the old reading). The `move` on a tail
+// of the base is an E0703 as it was (§5.2: "添字の式とその基 … に置いたブロックの末尾の `move` は E0703") and is not in this file. One error per function (P-01), a `fn` (with `uses {Alloc}`) and an `rt fn` of each form
+// (S-783). The E0711 of the modes stage is the only report of the `rt fn` (§18.1).
+
+pub flow cnt(x: F32 at sample) -> F32 at sample {
+  delay~(x, 4)
+}
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub rt fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] { [move a, move b] }
+
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+pub rt fn eat_st(move s: cnt.State) -> U32 { 3 }
+
+// ------------------------------------------------------------------ a block whose tail is an owned parameter
+
+pub fn block_arg(move xa: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(({ xa })[0]) }   //~ E0711
+
+pub rt fn rt_block_arg(move xa: [Buf[F32]; 2]) -> U32 { eat(({ xa })[0]) }   //~ E0711
+
+pub fn block_arg_var(move xa: [Buf[F32]; 2], i: U32) -> U32 uses {Alloc} { eat(({ xa })[i]) }   //~ E0711
+
+pub rt fn rt_block_arg_var(move xa: [Buf[F32]; 2], i: U32) -> U32 { eat(({ xa })[i]) }   //~ E0711
+
+pub fn block_for(move xa: [Buf[F32]; 2]) uses {Alloc} { for _ in ({ xa })[0] {} }   //~ E0711
+
+pub rt fn rt_block_for(move xa: [Buf[F32]; 2]) { for _ in ({ xa })[0] {} }   //~ E0711
+
+pub fn block_return(move xa: [Buf[F32]; 2]) -> Buf[F32] uses {Alloc} { ({ xa })[1] }   //~ E0711
+
+pub rt fn rt_block_return(move xa: [Buf[F32]; 2]) -> Buf[F32] { ({ xa })[1] }   //~ E0711
+
+pub fn block_field_after_element(move xs: [H; 2]) -> U32 uses {Alloc} { eat(({ xs })[1].b) }   //~ E0711
+
+pub rt fn rt_block_field_after_element(move xs: [H; 2]) -> U32 { eat(({ xs })[1].b) }   //~ E0711
+
+// ------------------------------------------------------------------ an `if` and a `match` whose tails are places
+
+pub fn if_arg(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat((if c { xa } else { xb })[0]) }   //~ E0711
+
+pub rt fn rt_if_arg(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 { eat((if c { xa } else { xb })[0]) }   //~ E0711
+
+pub fn if_for(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) uses {Alloc} { for _ in (if c { xa } else { xb })[1] {} }   //~ E0711
+
+pub rt fn rt_if_for(c: Bool, move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) { for _ in (if c { xa } else { xb })[1] {} }   //~ E0711
+
+pub fn if_one_tail_a_place(c: Bool, move xa: [Buf[F32]; 2], move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat((if c { xa } else { two(move a, move b) })[0]) }   //~ E0711
+
+pub rt fn rt_if_one_tail_a_place(c: Bool, move xa: [Buf[F32]; 2], move a: Buf[F32], move b: Buf[F32]) -> U32 { eat((if c { xa } else { two(move a, move b) })[0]) }   //~ E0711
+
+pub fn if_other_tail_a_place(c: Bool, move xa: [Buf[F32]; 2], move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} { eat((if c { two(move a, move b) } else { xa })[1]) }   //~ E0711
+
+pub rt fn rt_if_other_tail_a_place(c: Bool, move xa: [Buf[F32]; 2], move a: Buf[F32], move b: Buf[F32]) -> U32 { eat((if c { two(move a, move b) } else { xa })[1]) }   //~ E0711
+
+pub fn match_arg(o: Option[U32], move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat((match o { Some(_) => xa, None => xb })[0]) }   //~ E0711
+
+pub rt fn rt_match_arg(o: Option[U32], move xa: [Buf[F32]; 2], move xb: [Buf[F32]; 2]) -> U32 { eat((match o { Some(_) => xa, None => xb })[0]) }   //~ E0711
+
+// ------------------------------------------------------------------ the tail is a borrowed parameter, an `inout` parameter or an owned local: no more owned than before
+
+pub fn borrowed_tail_let(xa: [Buf[F32]; 2]) -> U32 uses {Alloc} {
+  let y = ({ xa })[0]   //~ E0711
+  y.len()
+}
+
+pub rt fn rt_borrowed_tail_let(xa: [Buf[F32]; 2]) -> U32 {
+  let y = ({ xa })[0]   //~ E0711
+  y.len()
+}
+
+pub fn borrowed_tail_arg(xa: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(({ xa })[1]) }   //~ E0711
+
+pub rt fn rt_borrowed_tail_arg(xa: [Buf[F32]; 2]) -> U32 { eat(({ xa })[1]) }   //~ E0711
+
+pub fn borrowed_tail_if(c: Bool, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat((if c { xa } else { xb })[0]) }   //~ E0711
+
+pub rt fn rt_borrowed_tail_if(c: Bool, xa: [Buf[F32]; 2], xb: [Buf[F32]; 2]) -> U32 { eat((if c { xa } else { xb })[0]) }   //~ E0711
+
+pub fn borrowed_tail_field(xs: [H; 2]) -> U32 uses {Alloc} { eat(({ xs })[1].b) }   //~ E0711
+
+pub rt fn rt_borrowed_tail_field(xs: [H; 2]) -> U32 { eat(({ xs })[1].b) }   //~ E0711
+
+pub fn inout_tail(inout xa: [Buf[F32]; 2]) -> U32 uses {Alloc} { eat(({ xa })[0]) }   //~ E0711
+
+pub rt fn rt_inout_tail(inout xa: [Buf[F32]; 2]) -> U32 { eat(({ xa })[0]) }   //~ E0711
+
+pub fn local_tail(move a: Buf[F32], move b: Buf[F32]) -> U32 uses {Alloc} {
+  let xs = two(move a, move b)
+  eat(({ xs })[0])   //~ E0711
+}
+
+pub rt fn rt_local_tail(move a: Buf[F32], move b: Buf[F32]) -> U32 {
+  let xs = two(move a, move b)
+  eat(({ xs })[0])   //~ E0711
+}
+
+// ------------------------------------------------------------------ the element has no heap: a flow state of a borrowed array was copied before, and is an E0711 now
+
+pub fn state_borrowed_tail(sa: [cnt.State; 2]) -> U32 { eat_st(({ sa })[0]) }   //~ E0711
+
+pub rt fn rt_state_borrowed_tail(sa: [cnt.State; 2]) -> U32 { eat_st(({ sa })[0]) }   //~ E0711
+
+pub fn state_owned_tail(move sa: [cnt.State; 2]) -> U32 { eat_st(({ sa })[1]) }   //~ E0711
+
+pub rt fn rt_state_owned_tail(move sa: [cnt.State; 2]) -> U32 { eat_st(({ sa })[1]) }   //~ E0711
+
+pub fn state_if_tail(c: Bool, sa: [cnt.State; 2], sb: [cnt.State; 2]) -> U32 { eat_st((if c { sa } else { sb })[0]) }   //~ E0711
+
+pub rt fn rt_state_if_tail(c: Bool, sa: [cnt.State; 2], sb: [cnt.State; 2]) -> U32 { eat_st((if c { sa } else { sb })[0]) }   //~ E0711

@@ -597,6 +597,75 @@ pub fn copied(move h: Holder, move t: (U32, U32)) uses {Alloc} {
     assert_eq!(seen(src).1, BTreeSet::from(["h".to_string()]));
 }
 
+/// S-1290, R-561: an Affine element of an array value made in place, or of
+/// a block or an `if` whose tails are places, is not taken out where it is
+/// consumed (E0711, no candidate), at the end of a path too. Borrowed, of a
+/// Copy path, or a field of a value made (S-1034), it is as before.
+#[test]
+fn an_element_of_an_array_value() {
+    let src = "pub fn for_head() uses {Alloc} {
+  for x in make_array()[0] {}
+}
+pub fn bound() uses {Alloc} {
+  let y = make_array()[1]
+}
+pub fn argument(move xs: [Buf[F32]; 2]) uses {Alloc} {
+  take(({ xs })[0])
+}
+pub fn borrowed(xs: [Buf[F32]; 2], ys: [Buf[F32]; 2], c: Bool) -> Buf[F32] uses {Alloc} {
+  (if c { xs } else { ys })[1]
+}
+pub fn field_of_element() uses {Alloc} {
+  take([Holder { buf: mk(), n: 1 }][0].buf)
+}
+pub fn extracted() -> Option[U32] uses {Alloc} {
+  let b = [mko()][0]?
+  Some(1)
+}
+pub fn kept() -> U32 uses {Alloc} {
+  let n = [Holder { buf: mk(), n: 1 }][0].n
+  len_of(make_array()[0]) + make_array()[1].len() + n
+}
+pub fn field_taken_out() uses {Alloc} {
+  take(Holder { buf: mk(), n: 1 }.buf)
+}
+";
+    assert_eq!(fixes(src), bare(Code::E0711, &[2, 5, 8, 11, 14, 17]));
+}
+
+/// S-1291: the E0711 of a `move` on such an element (R-198) has no
+/// candidate where it is consumed; on a Copy one, or where it is borrowed,
+/// the `move` goes.
+#[test]
+fn a_move_on_an_element_of_an_array_value() {
+    let src = "pub fn affine() uses {Alloc} {
+  take(move make_array()[0])
+}
+pub fn copied() -> U32 {
+  let k = move [1, 2][0]
+  k
+}
+pub fn borrowed() -> U32 uses {Alloc} {
+  len_of(move make_array()[0])
+}
+pub fn block_tail() uses {Alloc} {
+  take(move { make_array()[0] })
+}
+pub fn if_tail(c: Bool) uses {Alloc} {
+  take(move (if c { make_array()[0] } else { mk() }))
+}
+";
+    let remove = |l: usize, line: &str| (Code::E0711, l, vec![("remove `move`".to_string(), line.to_string())]);
+    let expected = [
+        (Code::E0711, 2, Vec::new()),
+        remove(5, "let k = [1, 2][0]"),
+        remove(9, "len_of(make_array()[0])"),
+        (Code::E0711, 12, Vec::new()),
+        (Code::E0711, 15, Vec::new()),
+    ];
+    assert_eq!(fixes(src), expected);
+}
+
 /// §5.2: a whole owned Affine local is moved where it is marked and where
 /// it is returned; unmarked at a consuming position, E0711 with the
 /// candidate that writes `move` (before the parentheses, in a tail).

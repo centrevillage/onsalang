@@ -21,9 +21,14 @@ use crate::tails::Tail;
 impl Walker<'_> {
     /// The candidate of the E0711 of the `move` at `m` on `e`, no place, at
     /// `pos`; none when a tail is an Affine place that does not move from
-    /// there (borrowed, `inout`; at a consuming position an element too).
+    /// there (borrowed, `inout`; at a consuming position an element too), and
+    /// at a consuming position of an element of a value that is not Dup,
+    /// which removing the `move` leaves an E0711 (S-1291).
     pub(super) fn unplaced(&mut self, e: ExprId, m: u32, pos: Pos) -> Option<Fix> {
         let x = self.ast.without_parens(e);
+        if pos.row().consumes && self.element_of_value(x) {
+            return None;
+        }
         let remove = self.unmark(self.ast.expr(x).span.file, m, "move");
         if !matches!(self.ast.expr(x).kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }) {
             return Some(remove);
@@ -46,9 +51,12 @@ impl Walker<'_> {
     /// Where the tail `v` (without parentheses) at `pos` takes `move`
     /// (S-807: where it is written, [`Verdict::Unmarked`]): an owned Affine
     /// place with none, before its parentheses. `None` if it is an Affine
-    /// place that cannot move ([`Verdict::Stays`]).
+    /// place that cannot move ([`Verdict::Stays`]), or at a consuming
+    /// position an element of a value that is not Dup (S-1291).
     fn wants_move(&mut self, v: ExprId, pos: Pos) -> Option<Option<u32>> {
-        let Some(place) = place_of(self.ast, self.names, v) else { return Some(None) };
+        let Some(place) = place_of(self.ast, self.names, v) else {
+            return (!(pos.row().consumes && self.element_of_value(v))).then_some(None);
+        };
         let Some(&ty) = self.info.expr_types.get(&v) else { bug(Some(self.ast.expr(v).span), "a tail with no type") };
         let Some(movable) = self.movable(&place, ty) else { return Some(None) };
         match outcome(movable, pos.row(), false) {
