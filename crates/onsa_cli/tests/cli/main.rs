@@ -164,6 +164,7 @@ mod use_paths;
 mod use_reexport;
 mod use_repair_loop;
 mod use_shapes;
+mod value_base_path_sweep;
 mod visibility;
 mod when_c_commands;
 mod when_keyword_mirror;
