@@ -1,0 +1,185 @@
+// S-1290: each function puts an element of an array value made in place (an Affine value) at a position that consumes it,
+// or is a contrast (c_*, copy_elem). Its test is named after it.
+
+fn two(move a: Buf[F32], move b: Buf[F32]) -> [Buf[F32]; 2] uses {Alloc} { [move a, move b] }
+fn tt(n: U32) -> [[Buf[F32]; 2]; 2] uses {Alloc} { [[Buf.zeroed(n), Buf.zeroed(n)], [Buf.zeroed(n), Buf.zeroed(n)]] }
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+fn mkh(n: U32) -> H uses {Alloc} { H { b: Buf.zeroed(n), n: n } }
+fn hs(n: U32) -> [H; 2] uses {Alloc} { [mkh(n), mkh(n)] }
+fn tup(n: U32) -> (Buf[F32], U32) uses {Alloc} { (Buf.zeroed(n), n) }
+fn tb(n: U32) -> [(Buf[F32], U32); 2] uses {Alloc} { [tup(n), tup(n)] }
+fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n) }
+fn ob(n: U32) -> [Option[Buf[F32]]; 2] uses {Alloc} { [Some(mk(n)), None] }
+fn fa(n: U32) -> [[F32; 2]; 2] { [[1.0, 2.0], [3.0, 4.0]] }
+fn sink(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+struct W {
+  b: Buf[F32],
+}
+fn pair[T: ?Dup](move x: T, move y: T) -> [T; 2] { [move x, move y] }
+
+fn f_index(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(mk(n), mk(n))[0] { s = s + x }
+  s
+}
+test "f_index" { assert f_index(2) == 0.0 }
+fn f_var(n: U32, i: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(mk(n), mk(n))[i] { s = s + x }
+  s
+}
+test "f_var" { assert f_var(2, 1) == 0.0 }
+fn f_nest(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in tt(n)[1][0] { s = s + x }
+  s
+}
+test "f_nest" { assert f_nest(2) == 0.0 }
+fn f_bufs(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in tt(n)[1] { s = s + b.len() }
+  s
+}
+test "f_bufs" { assert f_bufs(2) == 4 }
+fn c_field(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in mkh(n).b { s = s + x }
+  s
+}
+test "c_field" { assert c_field(2) == 0.0 }
+fn c_tuple(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in tup(n).0 { s = s + x }
+  s
+}
+test "c_tuple" { assert c_tuple(2) == 0.0 }
+fn c_whole(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in mk(n) { s = s + x }
+  s
+}
+test "c_whole" { assert c_whole(2) == 0.0 }
+fn m_some(n: U32) -> U32 uses {Alloc} {
+  match ob(n)[0] { Some(b) => b.len(), None => 0 }
+}
+test "m_some" { assert m_some(2) == 2 }
+fn let_idx(n: U32) -> U32 uses {Alloc} {
+  let y = two(mk(n), mk(n))[0]
+  y.len()
+}
+test "let_idx" { assert let_idx(2) == 2 }
+fn let_destr(n: U32) -> U32 uses {Alloc} {
+  let (b, k) = tb(n)[1]
+  b.len() + k
+}
+test "let_destr" { assert let_destr(2) == 4 }
+fn arg_idx(n: U32) -> U32 uses {Alloc} {
+  sink(two(mk(n), mk(n))[0])
+}
+test "arg_idx" { assert arg_idx(2) == 2 }
+fn ret_idx(n: U32) -> Buf[F32] uses {Alloc} {
+  two(mk(n), mk(n))[0]
+}
+test "ret_idx" { assert ret_idx(2).len() == 2 }
+fn try_idx(n: U32) -> Option[U32] uses {Alloc} {
+  let b = ob(n)[0]?
+  Some(b.len())
+}
+test "try_idx" { assert try_idx(2) == Some(2) }
+fn path_field_of_index(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in hs(n)[1].b { s = s + x }
+  s
+}
+test "path_field_of_index" { assert path_field_of_index(2) == 0.0 }
+fn path_tuple_of_index(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in tb(n)[1].0 { s = s + x }
+  s
+}
+test "path_tuple_of_index" { assert path_tuple_of_index(2) == 0.0 }
+fn brk(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(mk(n), mk(n))[0] { s = s + x
+    break }
+  s
+}
+test "brk" { assert brk(2) == 0.0 }
+fn cont(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(mk(n), mk(n))[0] { if x == 0.0 { continue }
+    s = s + x }
+  s
+}
+test "cont" { assert cont(2) == 0.0 }
+fn ret_in(n: U32) -> F32 uses {Alloc} {
+  for x in two(mk(n), mk(n))[0] { return x }
+  1.0
+}
+test "ret_in" { assert ret_in(2) == 0.0 }
+fn try_index(n: U32, o: Option[U32]) -> Option[F32] uses {Alloc} {
+  var s: F32 = 0.0
+  for x in two(mk(n), mk(n))[o?] { s = s + x }
+  Some(s)
+}
+test "try_index" { assert try_index(2, None) == None }
+fn paren_head(n: U32) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in (two(mk(n), mk(n))[0]) { s = s + x }
+  s
+}
+test "paren_head" { assert paren_head(2) == 0.0 }
+fn if_head(n: U32, c: Bool) -> F32 uses {Alloc} {
+  var s: F32 = 0.0
+  for x in (if c { two(mk(n), mk(n)) } else { two(mk(n), mk(n)) })[0] { s = s + x }
+  s
+}
+test "if_head" { assert if_head(2, true) == 0.0 }
+fn copy_elem(n: U32) -> F32 {
+  var s: F32 = 0.0
+  for x in fa(n)[1] { s = s + x }
+  s
+}
+test "copy_elem" { assert copy_elem(2) == 7.0 }
+fn bufs_break(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for b in tt(n)[1] { s = s + b.len()
+    break }
+  s
+}
+test "bufs_break" { assert bufs_break(2) == 2 }
+fn match_stmt_wild(n: U32) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match two(mk(n), mk(n))[0] { _ => { k = 1 } }
+  k
+}
+test "match_stmt_wild" { assert match_stmt_wild(2) == 1 }
+fn match_stmt_some(n: U32) -> U32 uses {Alloc} {
+  var k: U32 = 0
+  match ob(n)[0] { Some(b) => { k = b.len() }, None => {} }
+  k
+}
+test "match_stmt_some" { assert match_stmt_some(2) == 2 }
+fn lit_elem(n: U32) -> U32 uses {Alloc} {
+  let w = W { b: two(mk(n), mk(n))[1] }
+  w.b.len()
+}
+test "lit_elem" { assert lit_elem(2) == 2 }
+fn assign_val(n: U32) -> U32 uses {Alloc} {
+  var y = mk(1)
+  y = two(mk(n), mk(n))[1]
+  y.len()
+}
+test "assign_val" { assert assign_val(2) == 2 }
+fn if_tail(n: U32, c: Bool) -> U32 uses {Alloc} {
+  let y = if c { two(mk(n), mk(n))[0] } else { mk(n) }
+  y.len()
+}
+test "if_tail" { assert if_tail(2, true) == 2 }
+fn arg_wait_exit(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  Some(sink(two(mk(n), mk(n))[o?]))
+}
+test "arg_wait_exit" { assert arg_wait_exit(2, None) == None }
