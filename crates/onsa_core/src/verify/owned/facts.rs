@@ -13,8 +13,9 @@ use crate::walk::Of;
 /// A fact of the tags (W8-04 U6-1, decision 3): the place of the owned
 /// local `n` of the steps `steps` (no `Index`) holds one of the tags `tags`
 /// (sorted), of the `all` its enum has. A path that tests a tag or reads a
-/// payload adds one; a write of the root and the head of a loop clear
-/// those of it; a join keeps one of every path, of their tags.
+/// payload adds one; a write of the root clears those of it, and the head
+/// of a loop those of a root written in it (`written.rs`); a join keeps
+/// one of every path, of their tags.
 #[derive(Clone)]
 pub(super) struct Fact {
     pub(super) n: usize,
@@ -95,7 +96,7 @@ impl V<'_> {
         else {
             return;
         };
-        let mut ty = self.f.map_or(Types::UNIT, |f| f.locals[self.owned.kept[n].local.0 as usize].ty);
+        let mut ty = self.kept_ty(n);
         for (j, &step) in path.steps.iter().enumerate() {
             if let Step::Payload(k, _) = step {
                 self.owned_fact(&Path { root: path.root, steps: path.steps[..j].to_vec() }, ty, &|t| t == k);

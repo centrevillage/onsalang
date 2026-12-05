@@ -75,7 +75,8 @@
 //! the first loop around that keeps none. Of a base whole, the head is
 //! required live; of one of a tree, the loops to it are to leave the root
 //! as it was ([`Frame::fix`]); a `drop if_live` of it requires of the head
-//! no tree of a leaf live.
+//! no tree of a leaf live. The head has the facts of its entry of the roots
+//! written nowhere in the loop (decision 3, [`written`]).
 //!
 //! The states are planes of bits, one plane by state and one bit by owned
 //! local: a copy, a union or a head put in is O(⌈T/64⌉) of T owned locals,
@@ -91,9 +92,11 @@ use onsa_diag::Span;
 
 mod facts;
 mod tree;
+mod written;
 
 use facts::Fact;
 use tree::Tree;
+pub(super) use written::loop_at;
 
 use super::scope::{Event, Jump};
 use super::{R, Rule, V};
@@ -149,6 +152,17 @@ impl St {
         }
         if s & !(GONE | UNDEF) == 0 {
             self.forget(n);
+        }
+    }
+
+    /// The local `n` written (whole, on a path, `inout`, through an alias,
+    /// decision 3): its facts are cleared, and opaque, it is live again (a
+    /// variant it holds may hold a leaf now).
+    fn wrote(&mut self, n: usize) {
+        self.forget(n);
+        let s = self.get(n);
+        if s & OPAQUE != 0 {
+            self.set(n, s & !OPAQUE | LIVE);
         }
     }
 
@@ -214,11 +228,18 @@ impl St {
         self.facts = Rc::new(kept);
     }
 
-    /// The head of a loop, of the size of `self`: each local keeps it, of no fact.
-    fn head(&self) -> St {
+    /// The head of a loop, of the size of `self`: each local keeps it; of
+    /// the facts of `self`, those of the locals not `written` in the loop
+    /// (a bit by local, [`written::in_loops`]; decision 3).
+    fn head(&self, written: &[u64]) -> St {
         let mut s = St { p: vec![0; self.p.len()], ..St::default() };
         let w = s.p.len() / PLANES;
         s.p[(PLANES - 1) * w..].fill(!0);
+        let kept = |f: &&Rc<Fact>| written[f.n / 64] >> (f.n % 64) & 1 == 0;
+        s.facts = match self.facts.iter().all(|f| kept(&f)) {
+            true => self.facts.clone(),
+            false => Rc::new(self.facts.iter().filter(kept).cloned().collect()),
+        };
         s
     }
 
@@ -423,6 +444,8 @@ pub(super) struct Owned {
     /// R13: whether the value of the node walked is taken where it goes
     /// ([`V::owned_taking`]); of the value of the body, it is.
     pub(super) taking: bool,
+    /// By loop, the locals written in it ([`written::in_loops`]), made at the first.
+    written: Option<Vec<(usize, Vec<u64>)>>,
 }
 
 impl Owned {
@@ -512,12 +535,11 @@ impl V<'_> {
         Ok(())
     }
 
-    /// R1: a read of an owned local is of a live one. R13: where a path
-    /// reaches and the value is taken ([`Owned::taking`]), no owned local
-    /// nor `Unowned` is read bare: the lowering moves it.
     /// The local `l` read by `e`, the bottom of the chain of a path read
-    /// ([`Owned::chain`]) or whole: of a path, as a use of it sees it
-    /// ([`V::owned_path`]).
+    /// ([`Owned::chain`]) or whole. R1: it is of a live one; of a path, as
+    /// a use of it sees it ([`V::owned_path`]). R13: where a path reaches
+    /// and the value is taken ([`Owned::taking`]), no owned local nor
+    /// `Unowned` is read bare: the lowering moves it.
     pub(super) fn owned_read(&mut self, e: &Expr, l: LocalId) -> R<()> {
         let n = self.owned_here(l);
         let unowned = self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Unowned) && !self.reach.dead;
@@ -619,9 +641,8 @@ impl V<'_> {
     /// is not, but to a `drop if_live`, which leaves the tree (decision 5;
     /// of the head, it requires no tree of a leaf live: decision 6);
     /// R8, an assignment of the whole is of one not live ([`V::require_dead`]),
-    /// and makes it live. A write of the root, through an alias too, clears
-    /// its facts ([`V::owned_wrote`]); a payload on the path is a fact of its
-    /// tag ([`V::owned_implied`]).
+    /// and makes it live (its facts cleared past it, [`V::owned_writes`]); a
+    /// payload on the path is a fact of its tag ([`V::owned_implied`]).
     pub(super) fn owned_place(&mut self, of: Of<'_>, p: &Place, role: PlaceRole) -> R<()> {
         let takes = matches!(role, PlaceRole::Move | PlaceRole::Dup | PlaceRole::Drop);
         let resolved =
@@ -655,9 +676,6 @@ impl V<'_> {
         if whole && matches!(role, PlaceRole::Write) && l.kind == LocalKind::Unowned {
             return Err(self.err(Rule::V11, format!("the local `{}` that owns nothing is assigned whole", l.name)));
         }
-        if role == PlaceRole::Write && self.alias_kind(root) == Some(true) {
-            self.owned_written(root);
-        }
         let Some(n) = self.owned_here(root) else { return Ok(()) };
         let (each, path) = (self.owned_each(p), Path::of_place(&self.aliases, p));
         match (whole, role) {
@@ -683,16 +701,15 @@ impl V<'_> {
             _ => s,
         };
         self.owned.now.set(n, next);
-        match role {
-            PlaceRole::Write => self.owned_wrote(n),
-            _ => self.owned_implied(&path),
+        if role != PlaceRole::Write {
+            self.owned_implied(&path);
         }
         Ok(())
     }
 
     /// The `Let` of `l` of the value `e`, walked: R12 of an `Unowned`; R7,
     /// of an owned local of a leaf to drop, one not live; past it, the
-    /// local is live.
+    /// local is live (its facts cleared, [`V::owned_writes`]).
     pub(super) fn owned_let(&mut self, l: LocalId, e: &Expr) -> R<()> {
         let Some(f) = self.f else { return Ok(()) };
         let local = &f.locals[l.0 as usize];
@@ -705,7 +722,6 @@ impl V<'_> {
         if k.drops {
             self.require_dead(n, "defined by a `let`")?;
         }
-        self.owned_wrote(n);
         self.owned.now.set(n, LIVE);
         Ok(())
     }
@@ -714,33 +730,6 @@ impl V<'_> {
     /// ([`Owned::pair`]), set; the one before given back.
     pub(super) fn owned_pair(&mut self, pair: bool) -> bool {
         std::mem::replace(&mut self.owned.pair, pair)
-    }
-
-    /// The owned local `n` written (whole, on a path, `inout`, through an
-    /// alias): its facts are cleared, and opaque, it is live again (a
-    /// variant it holds may hold a leaf now).
-    fn owned_wrote(&mut self, n: usize) {
-        let now = &mut self.owned.now;
-        now.forget(n);
-        let s = now.get(n);
-        if s & OPAQUE != 0 {
-            now.set(n, s & !OPAQUE | LIVE);
-        }
-    }
-
-    /// The local `l` (an alias resolved) written, where a path reaches.
-    pub(super) fn owned_written(&mut self, l: LocalId) {
-        let root = crate::alias::resolve(&self.aliases, &Place::Local(l)).root();
-        if let Some(n) = self.owned_here(root) {
-            self.owned_wrote(n);
-        }
-    }
-
-    /// The places the `inout` argument `x` writes ([`crate::alias::written`]), written.
-    pub(super) fn owned_inout(&mut self, x: &Expr) {
-        let mut roots = Vec::new();
-        crate::alias::written(&self.aliases, x, &mut |p| roots.extend(p.place_root()));
-        roots.into_iter().for_each(|l| self.owned_written(l));
     }
 
     /// The owned local `n`, live (or of the head), is opaque: it holds no
@@ -864,8 +853,17 @@ impl V<'_> {
     fn owned_loop(&mut self, e: Event) -> R<()> {
         let (o, was) = (&mut self.owned, self.reach.was);
         let (t, brk) = match e {
-            Event::Loop { var, .. } => {
-                let head = o.now.head();
+            Event::Loop { var, at, .. } => {
+                if o.written.is_none()
+                    && let Some(body) = self.f.and_then(|f| f.body.as_ref())
+                {
+                    o.written = Some(written::in_loops(body, &self.aliases, &o.slot, o.exit.len()));
+                }
+                let loops = o.written.as_deref().unwrap_or_default();
+                let Ok(i) = loops.binary_search_by_key(&at, |l| l.0) else {
+                    return Err(self.err(Rule::V11, "a loop walked that the scan of the writes did not meet"));
+                };
+                let head = o.now.head(&loops[i].1);
                 let entry = std::mem::replace(&mut o.now, head);
                 o.loops.push(Frame { mark: self.undo.len(), entry, var, ..Frame::default() });
                 return Ok(());

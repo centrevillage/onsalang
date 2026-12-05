@@ -71,7 +71,8 @@ pub(super) struct Based {
 }
 
 impl V<'_> {
-    fn kept_ty(&self, n: usize) -> CTy {
+    /// The type of the owned local `n`.
+    pub(super) fn kept_ty(&self, n: usize) -> CTy {
         self.f.map_or(Types::UNIT, |f| f.locals[self.owned.kept[n].local.0 as usize].ty)
     }
 

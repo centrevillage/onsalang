@@ -1,0 +1,250 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§9.1"]
+
+// W8-04 U6-3 (the mend, §5.2, §5.4, §7, §9.1): an owned `match` whose arm tests a variant (`None`) and leaves the other parts to `_`, with a loop in the body of the arm:
+// past the loop (`while`, `for`, `while true` and `break`), in it (a `return`, a `?`), in a loop around the `match`, with a guard and a literal in the pattern, and with the root
+// assigned again before the `match` and in the loop of the arm (§5.4: "`match move x` … 束縛しない部分は … 破棄される"; §5.2: a place assigned again holds the new value).
+// The interpreter finds a drop that is wrong (twice, or of what was moved) as an internal error, and the count of the `Buf` that are alive after a test sees one that is left; so each
+// shape is run to the end of its test on both arms. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `opt(n)` is `None` for `n == 0` and `Some(mk(n))` for the
+// others, and `need(j, n)` is `None` for `j == n` and `Some(1)` for the others.
+
+struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+struct Pr {
+  k: U32,
+  h: H,
+  c: Option[Buf[F32]],
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn opt(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 { None } else { Some(mk(n)) }
+}
+
+fn mkpr(n: U32, c: U32) -> Pr uses {Alloc} {
+  Pr { k: n, h: H { b: mk(n + 1), n: n }, c: opt(c) }
+}
+
+fn need(j: U32, n: U32) -> Option[U32] {
+  if j == n { None } else { Some(1) }
+}
+
+fn ok(s: U32) -> Bool {
+  s < 100
+}
+
+// -------------------------------------------------------------------------------------------- past the loop
+
+fn past_loop(n: U32, c: U32) -> U32 uses {Alloc} {
+  var p: Pr = mkpr(n, c)
+  var s: U32 = 0
+  match move p {
+    Pr { c: None, _ } => {
+      while s < n {
+        s = s + 1
+      }
+    },
+    Pr { c: Some(_), _ } => {
+      s = 100
+    },
+  }
+  s
+}
+
+fn in_tuple(n: U32, a: U32, b: U32) -> U32 uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(a), opt(b))
+  var s: U32 = 0
+  match move t {
+    (None, _) => {
+      while s < n {
+        s = s + 1
+      }
+    },
+    _ => {
+      s = 50
+    },
+  }
+  s
+}
+
+fn for_after(n: U32, a: U32) -> U32 uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(a), opt(1))
+  var s: U32 = 0
+  match move t {
+    (None, _) => {
+      for i in 0 ..< n {
+        s = s + i
+      }
+    },
+    _ => {},
+  }
+  s
+}
+
+fn true_break(n: U32, a: U32) -> U32 uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(a), opt(1))
+  var s: U32 = 0
+  match move t {
+    (None, _) => {
+      while true {
+        s = s + 1
+        if s >= n { break }
+      }
+    },
+    _ => {},
+  }
+  s
+}
+
+test "the parts left to `_` of a struct and a tuple, dropped past a loop in the arm" {
+  assert past_loop(3, 0) == 3
+  assert past_loop(0, 0) == 0
+  assert past_loop(3, 2) == 100
+  assert in_tuple(4, 0, 2) == 4
+  assert in_tuple(4, 0, 0) == 4
+  assert in_tuple(4, 1, 0) == 50
+}
+
+test "past a `for` and past a `while true` left by its `break`" {
+  assert for_after(4, 0) == 6
+  assert for_after(4, 1) == 0
+  assert true_break(3, 0) == 3
+  assert true_break(0, 0) == 1
+  assert true_break(3, 5) == 0
+}
+
+// -------------------------------------------------------------------------------------------- in the loop
+
+fn ret_in_loop(n: U32, a: U32) -> U32 uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(a), opt(1))
+  var s: U32 = 0
+  match move t {
+    (None, _) => {
+      while s < 10 {
+        if s == n { return s + 20 }
+        s = s + 1
+      }
+    },
+    _ => {},
+  }
+  s
+}
+
+fn try_in_loop(n: U32, a: U32) -> Option[U32] uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(a), opt(2))
+  var s: U32 = 0
+  match move t {
+    (None, _) => {
+      while s < 3 {
+        s = s + need(s, n)?
+      }
+    },
+    _ => {},
+  }
+  Some(s)
+}
+
+test "a `return` and a `?` in a loop in the arm" {
+  assert ret_in_loop(2, 0) == 22
+  assert ret_in_loop(12, 0) == 10
+  assert ret_in_loop(2, 3) == 0
+  assert try_in_loop(5, 0) == Some(3)
+  assert try_in_loop(1, 0) == None
+  assert try_in_loop(0, 0) == None
+  assert try_in_loop(1, 4) == Some(0)
+}
+
+// -------------------------------------------------------------------------------------------- a loop around, a guard, a literal, the root assigned again
+
+fn around(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var k: U32 = 0
+  while k < 3 {
+    k = k + 1
+    let t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(k % 2), opt(k))
+    match move t {
+      (None, _) => {
+        while s < n {
+          s = s + 1
+        }
+      },
+      _ => {
+        s = s + 10
+      },
+    }
+  }
+  s
+}
+
+fn guarded(n: U32, a: U32, s0: U32) -> U32 uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(a), opt(1))
+  var s: U32 = s0
+  match move t {
+    (None, _) if ok(s) => {
+      while s < n {
+        s = s + 1
+      }
+    },
+    _ => {
+      s = s + 1000
+    },
+  }
+  s
+}
+
+fn lit_tag(n: U32, a: U32) -> U32 uses {Alloc} {
+  var t: (U32, Option[Buf[F32]], Option[Buf[F32]]) = (n, opt(a), opt(1))
+  var s: U32 = 0
+  match move t {
+    (2, None, _) => {
+      while s < n {
+        s = s + 1
+      }
+    },
+    _ => {
+      s = 7
+    },
+  }
+  s
+}
+
+fn assigned(n: U32, a: U32) -> U32 uses {Alloc} {
+  var t: (Option[Buf[F32]], Option[Buf[F32]]) = (opt(2), opt(1))
+  var s: U32 = 0
+  t = (opt(a), opt(1))
+  match move t {
+    (None, _) => {
+      while s < n {
+        t = (opt(s), opt(s + 1))
+        s = s + 1
+      }
+    },
+    _ => {},
+  }
+  s
+}
+
+test "a loop around the match, a guard, a literal in the pattern" {
+  assert around(5) == 20
+  assert around(15) == 25
+  assert guarded(3, 0, 0) == 3
+  assert guarded(3, 0, 200) == 1200
+  assert guarded(3, 2, 0) == 1000
+  assert lit_tag(2, 0) == 2
+  assert lit_tag(3, 0) == 7
+  assert lit_tag(2, 1) == 7
+}
+
+test "the root assigned again before the match and in the loop of its arm" {
+  assert assigned(3, 0) == 3
+  assert assigned(0, 0) == 0
+  assert assigned(3, 4) == 0
+}

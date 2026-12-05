@@ -10,10 +10,10 @@
 //! it declares first. The value of an assignment acts the same way, across
 //! the trees of the elements made apart, and is counted once with its
 //! place. The writes are kept while a form or an assignment is walked
-//! (`writes::Seen`, the record the normalization reads too), by the one
-//! door of what a call writes (`Writes::call`, V-29) and `stmt_written`, a
-//! place through a view or an alias not named of no known place
-//! (`writes::Known`). O(nodes); an assignment compares the places written
+//! (`writes::Seen`, the record the normalization reads too): of a call, by
+//! the one door of what it writes (`Writes::call`, V-29), and the place of
+//! a `Let` and of an assignment, read here; a place through a view or an
+//! alias not named is of no known place (`writes::Known`). O(nodes); an assignment compares the places written
 //! in its value with those its indices read.
 
 use onsa_diag::Span;

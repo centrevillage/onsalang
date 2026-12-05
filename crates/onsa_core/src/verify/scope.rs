@@ -38,10 +38,12 @@ pub(super) enum Event {
     /// Past the arms.
     Joined,
     /// Before the condition of a loop (of a `for`, its body); `literal`: it is
-    /// `true`, which leaves none; `var`: of a `for`, its variable.
+    /// `true`, which leaves none; `var`: of a `for`, its variable; `at`: the
+    /// address of its statement (`owned::loop_at`).
     Loop {
         literal: bool,
         var: Option<LocalId>,
+        at: usize,
     },
     /// Before the body of the loop.
     Body,
@@ -243,6 +245,7 @@ impl<'a> V<'a> {
             self.env.define(*l, e);
             self.owned_let(*l, e)?;
         }
+        self.owned_writes(Of::Stmt(s), None);
         self.at = outer;
         Ok(())
     }
@@ -331,7 +334,11 @@ impl<'a> V<'a> {
                 self.event(Event::Joined)?;
             }
             if eval == Eval::Loop && !std::mem::replace(&mut looped, true) {
-                self.event(Event::Loop { literal, var: var.map(|v| v.local) })?;
+                let at = match of {
+                    Of::Stmt(s) => super::owned::loop_at(s),
+                    Of::Expr(_) | Of::Place | Of::Block => 0,
+                };
+                self.event(Event::Loop { literal, var: var.map(|v| v.local), at })?;
             }
             match (arm, eval, c) {
                 (true, ..) => {
@@ -375,7 +382,6 @@ impl<'a> V<'a> {
                 self.expr(x)?;
                 if role == Role::Inout {
                     self.inout(x)?;
-                    self.owned_inout(x);
                 }
                 eval != Eval::Always
             }
@@ -412,6 +418,7 @@ impl<'a> V<'a> {
                 false
             }
         };
+        self.owned_writes(of, Some(&c));
         if closes {
             self.owned_closed(mark)?;
             for l in self.undo.drain(mark..) {

@@ -17,6 +17,8 @@ pub enum Two {\n  P,\n  Q,\n}\n\
 pub fn kinds(move h: H, st: cnt.State, w: Two) -> U32 uses {Alloc} {\n  0\n}\n\
 pub enum E {\n  A(Buf[F32]),\n  B(U32),\n  C,\n  D(Buf[F32]),\n}\n\
 pub fn kinds2(move e: E, move p: (E, U32), z: [Buf[F32]; 0]) -> U32 uses {Alloc} {\n  0\n}\n\
+pub fn poke(inout e: E) {\n}\n\
+pub fn kinds5(move q: (E, Buf[F32])) -> U32 uses {Alloc} {\n  0\n}\n\
 pub fn kinds3(move xs: [Buf[F32]; 2]) -> U32 uses {Alloc} {\n  0\n}\n\
 pub fn kinds4(move w: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {\n  0\n}\n";
 
@@ -589,7 +591,7 @@ fn v11_reads_the_leaves_on_the_facts_of_the_tags() {
         // A write of the root clears its facts, and makes it live again.
         (vec![le(E_), ife(tag_is(el(E_), 1), vec![se(E_), ife(tag_is(el(E_), 0), vec![], c())], vec![])], Some(E_)),
         (vec![le(P_), ife(tag_is(p0(), 2), vec![st(StmtKind::Assign(part(P_, 1), n(1))), le(P_)], vec![])], Some(P_)),
-        // So does the head of a loop.
+        // So does the head of a loop the root is written in (a `let` of it here, decision 3).
         (vec![le(E_), ife(tag_is(el(E_), 1), vec![wh(vec![ife(tag_is(el(E_), 0), vec![], c())])], vec![])], Some(E_)),
     ];
     for (stmts, refused) in cases {
@@ -1092,6 +1094,123 @@ fn v11_keeps_no_fact_of_one_path_past_a_join() {
     assert_eq!(verify(&ge(both)), Ok(()));
 }
 
+/// W8-04 U6-3 (the mend, of the break of U6-2b, U6-3 and U6-4, M1): the
+/// trees of the paths are joined part by part, at the arms of a node and at
+/// the head of a loop: of one path a leaf gone and of the other live (an
+/// arm of a part alone, a turn back that parts the root), a leaf is left
+/// live, which the exit and a `let` see; a root defined again whole is of
+/// no tree, so the join is of the other path's.
+#[test]
+fn v11_joins_the_trees_part_by_part() {
+    let lw = || st(StmtKind::Let(LocalId(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let pw = |i: u32| Place::Field(Box::new(whole(0)), i);
+    let mw = |i: u32| st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pw(i)))));
+    let dw = |i: u32| st(StmtKind::Drop { place: pw(i), when: DropWhen::Sure, via: None });
+    let iw = || st(StmtKind::Drop { place: whole(0), when: DropWhen::IfLive, via: Some(drop_w()) });
+    let sw_ = || st(StmtKind::Assign(whole(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let may = |what: &str| format!("the local `w` {what} where a path may leave it live");
+    let exit = "the local `w` left where the function returns while it is live".to_string();
+    let cases: Vec<(Vec<Stmt>, String)> = vec![
+        // A part of both trees, gone of the first, live of the second; one of the second alone.
+        (vec![lw(), if_(vec![mw(0), dw(1)], vec![dw(1)])], exit.clone()),
+        (vec![lw(), if_(vec![dw(1)], vec![mw(0), dw(1)])], exit.clone()),
+        (vec![lw(), if_(vec![dw(0), dw(1)], vec![])], may("left where the function returns")),
+        // Defined again whole on the first path: its tree of before is gone, `w.0` live.
+        (vec![lw(), if_(vec![dw(0), dw(1), sw_()], vec![dw(1)]), dw(0)], exit),
+        // The head of a loop whose turn parts the root, gone at its entry.
+        (vec![lw(), iw(), wh(vec![lw(), dw(0)])], may("defined by a `let`")),
+    ];
+    for (stmts, message) in cases {
+        rejected(&gw(stmts), &message);
+    }
+    let accepted: Vec<Vec<Stmt>> =
+        vec![vec![lw(), if_(vec![mw(0), dw(1)], vec![dw(1), dw(0)])], vec![lw(), iw(), wh(vec![lw(), dw(0), dw(1)])]];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&gw(stmts)), Ok(()), "{text}");
+    }
+}
+
+/// The module with `gq` of the body `stmts`, of the local `q` of `(E, Buf[F32])`.
+fn gq(stmts: Vec<Stmt>) -> Module {
+    let mut m = g_bare(vec![], &[]);
+    let ty = m.fn_(fn_id(&m, "t.kinds5")).params[0].ty;
+    let f = m.fns.last_mut().expect("g");
+    f.locals = vec![
+        Local { name: "q".into(), ty, kind: LocalKind::Value },
+        Local { name: "k".into(), ty: Types::U32, kind: LocalKind::Value },
+    ];
+    (f.params, f.body) = (Vec::new(), Some(blk(stmts)));
+    m
+}
+
+/// `q.0`, of `E`.
+fn q0() -> Expr {
+    let q = Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Local(LocalId(0)));
+    Expr::new(ty_e(E_), sp(), ExprKind::Field { base: Box::new(q), index: 0 })
+}
+
+/// W8-04 U6-3 (the mend, decision 3): the head of a loop keeps the facts of
+/// its entry of a root written nowhere in it, so of `q` known `C` at `q.0`,
+/// `q.0` holds no leaf live where `q.1` is dropped in the loop and past it;
+/// of a root written in it (assigned on a path, an `inout` argument, in the
+/// condition, in a loop in it), it keeps none (a `let`: the test of the
+/// leaves above).
+#[test]
+fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
+    let lq = || {
+        st(StmtKind::Let(
+            LocalId(0),
+            Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Zeroed),
+        ))
+    };
+    let dq1 = || st(StmtKind::Drop { place: Place::Field(Box::new(whole(0)), 1), when: DropWhen::Sure, via: None });
+    let dq = || {
+        st(StmtKind::Drop {
+            place: whole(0),
+            when: DropWhen::Sure,
+            via: Some(fn_id(module(), "__drop.T2_t_E_Buf_F32")),
+        })
+    };
+    let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
+    let sq0 = || st(StmtKind::Assign(Place::Field(Box::new(whole(0)), 0), Expr::new(ty_e(E_), sp(), ExprKind::Zeroed)));
+    let poke = || {
+        let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: q0() }] };
+        st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
+    };
+    let fr_k = |body: Vec<Stmt>| st(StmtKind::for_excluded(LocalId(1), n(0), n(2), blk(body)));
+    let ret_in = || if_(vec![dq1(), ret()], vec![]);
+    let accepted: Vec<Vec<Stmt>> = vec![
+        in_c(vec![]),
+        in_c(vec![wh(vec![])]),
+        in_c(vec![wt(vec![brk(0)])]),
+        in_c(vec![fr_k(vec![])]),
+        in_c(vec![wh(vec![wh(vec![])])]),
+        in_c(vec![wh(vec![ret_in()])]),
+        in_c(vec![wh(vec![wh(vec![ret_in()])])]),
+    ];
+    for stmts in accepted {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&gq(stmts)), Ok(()), "{text}");
+    }
+    let past = "the local `q` left where the function returns where a path may leave it live";
+    let cases: Vec<(Vec<Stmt>, &str)> = vec![
+        (in_c(vec![wh(vec![sq0()])]), past),
+        (in_c(vec![wh(vec![poke()])]), past),
+        (in_c(vec![st(StmtKind::While(wc_cond(vec![poke()]), blk(vec![])))]), past),
+        (in_c(vec![wh(vec![wh(vec![poke()])])]), past),
+        (in_c(vec![fr_k(vec![poke()])]), past),
+        (in_c(vec![wh(vec![ret_in(), poke()])]), "the local `q` left where the function returns while it is live"),
+        (
+            in_c(vec![st(StmtKind::While(wc_cond(vec![ret_in(), poke()]), blk(vec![])))]),
+            "the local `q` left where the function returns while it is live",
+        ),
+    ];
+    for (stmts, message) in cases {
+        rejected(&gq(stmts), message);
+    }
+}
+
 /// The Core lowered from sources of each kind of owned local (the probes
 /// of the design of U3a and of its advisor) passes V-11 in both forms.
 #[test]
@@ -1461,8 +1580,12 @@ fn brk(n: u32) -> Stmt {
 
 /// A `while` whose condition runs `stmts` first.
 fn wc(stmts: Vec<Stmt>, b: Vec<Stmt>) -> Stmt {
-    let cond = Expr::new(Types::BOOL, sp(), ExprKind::Block(Block { stmts, value: Some(Box::new(some())) }));
-    st(StmtKind::While(cond, blk(b)))
+    st(StmtKind::While(wc_cond(stmts), blk(b)))
+}
+
+/// A condition that runs `stmts` first.
+fn wc_cond(stmts: Vec<Stmt>) -> Expr {
+    Expr::new(Types::BOOL, sp(), ExprKind::Block(Block { stmts, value: Some(Box::new(some())) }))
 }
 
 /// The turns of a loop (memo 6.1, 14 to 20, and the head required by a `let`
