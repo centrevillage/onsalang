@@ -226,6 +226,21 @@ pub enum Mode {
     Move,
 }
 
+impl Mode {
+    /// Whether an argument of type `ty` taken so is passed by its address:
+    /// an `inout` but a span (whose bits are a reference), a borrowed
+    /// aggregate. The one choice of the backends and of what a value made
+    /// in place reads while it is made (`paths::built_reads`, which counts
+    /// a value that holds a view too, however passed; D-15).
+    pub fn by_address(self, tys: &Types, ty: CTy) -> bool {
+        match self {
+            Mode::Inout => !matches!(tys.kind(ty), TyKind::Span(_)),
+            Mode::Borrow => tys.is_aggregate(ty),
+            Mode::Move => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TypeDef {
     /// `dsp.Point`, `std.core.Option__F32`, `Ring__F32__4`.

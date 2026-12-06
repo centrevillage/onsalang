@@ -89,9 +89,6 @@ pub(crate) struct Head {
 pub(super) struct Kids {
     /// What is left of them.
     pub(super) rest: Rest,
-    /// A child left its parts: of an assignment, its value is a literal at
-    /// a destination as it is walked (`Walk::expr`), which (DST) reads.
-    pub(super) literal: bool,
     /// Of a `Logic`, its right operand walked at the root of an arm to make
     /// the `IfExpr` of (R4, `cond::logic`); of a `while`, its condition
     /// walked in a head to make the `while true` of (`cond::looped`).
@@ -181,7 +178,7 @@ impl Walk<'_> {
         head: Head,
         pending: &mut Pending<'e>,
     ) -> R<Kids> {
-        let (start, mut arms, mut opened, mut literal) = (self.reads.len(), None::<Mark>, None, false);
+        let (start, mut arms, mut opened) = (self.reads.len(), None::<Mark>, None);
         for (k, (c, &(stand, dest, place))) in kids.into_iter().zip(stands).enumerate() {
             if self.dead {
                 break;
@@ -248,7 +245,6 @@ impl Walk<'_> {
                 r.reads.start = r.reads.start.min(m.reads);
                 saturate(&mut left);
             }
-            literal |= matches!(left, Left::Parts(_));
             self.take(pending, m, &r, counted)?;
             pending.push(left, (role, counted), r, &self.seen);
         }
@@ -260,7 +256,7 @@ impl Walk<'_> {
         let eff = head.own || pending.eff > 0 || arms.is_some_and(|m| self.acts(m));
         let seen = arms.map_or_else(Default::default, |m| (m.seen, self.seen.written()));
         let rest = Rest { eff, own: pending.own > 0, reads: start..self.reads.len(), place: 0..0, seen };
-        Ok(Kids { rest, literal, opened })
+        Ok(Kids { rest, opened })
     }
 
     /// The earlier children of `pending` taken before child `r`, walked

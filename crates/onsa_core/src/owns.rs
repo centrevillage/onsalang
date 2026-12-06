@@ -99,6 +99,6 @@ tails!(ends, end, iter, as_deref);
 tails!(ends_mut, end_mut, iter_mut, as_deref_mut, mut);
 
 /// Whether `e` gives the value of one of its blocks.
-fn forks(e: &Expr) -> bool {
+pub(crate) fn forks(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. })
 }

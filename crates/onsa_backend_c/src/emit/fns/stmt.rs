@@ -333,7 +333,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let callee = self.cx.m.fn_(f);
         let mut out = Vec::new();
         for (a, p) in args.iter().zip(&callee.params) {
-            out.push(if !by_ptr(&self.cx.m.tys, p.mode, p.ty) {
+            out.push(if !p.mode.by_address(&self.cx.m.tys, p.ty) {
                 self.expr(&a.expr)?
             } else if a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal {
                 // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.

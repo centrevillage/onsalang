@@ -98,12 +98,6 @@ impl<'e> Pending<'e> {
         }
     }
 
-    /// What is left of the earlier children that are expressions, the parts
-    /// of a literal: their ranges of reads.
-    pub(super) fn parts(&self) -> impl Iterator<Item = Range<usize>> + '_ {
-        self.list.iter().filter(|p| matches!(p.x, Slot::Expr(_))).map(|p| p.rest.reads.clone())
-    }
-
     /// The fold as one child: what is left of it, and whether it wrote.
     pub(super) fn fold(&self) -> (Rest, bool) {
         (Rest { eff: self.eff > 0, own: self.own > 0, ..Rest::default() }, self.wrote > 0)
@@ -233,6 +227,7 @@ impl Walk<'_> {
     /// at `at` that names place `p` by it.
     pub(super) fn named(&mut self, ty: CTy, p: Place, write: bool, at: Span) -> (LocalId, Stmt) {
         let l = self.local(Local { name: "__r".into(), ty, kind: LocalKind::Alias { write } });
+        self.alias.name(l, &p);
         (l, Stmt { span: at, kind: StmtKind::Alias(l, p) })
     }
 }

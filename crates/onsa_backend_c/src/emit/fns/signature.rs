@@ -30,7 +30,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             if matches!(self.kind(p.ty), TyKind::Buf(_)) {
                 return Err(unsupported(def.span, Feature::Buf, &[]));
             }
-            let ptr = by_ptr(&self.cx.m.tys, p.mode, p.ty);
+            let ptr = p.mode.by_address(&self.cx.m.tys, p.ty);
             let decl = match (ptr, p.mode) {
                 (true, Mode::Inout) => format!("{tn}* {cname}"),
                 (true, _) => format!("const {tn}* {cname}"),

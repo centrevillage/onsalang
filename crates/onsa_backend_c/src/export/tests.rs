@@ -18,7 +18,7 @@ fn a_signal_reads_its_samples_and_its_channels_of_its_type() {
             assert_eq!((p(span).elem(&tys), p(span).planar(&tys)), (el, None));
             assert_eq!((p(planar).elem(&tys), p(planar).planar(&tys)), (el, Some(2)));
             let mode = if output { Mode::Inout } else { Mode::Borrow };
-            assert!(!crate::emit::by_ptr(&tys, mode, span) && crate::emit::by_ptr(&tys, mode, planar));
+            assert!(!mode.by_address(&tys, span) && mode.by_address(&tys, planar));
         }
     }
     let array = tys.intern(TyKind::Array(f32t, 2));

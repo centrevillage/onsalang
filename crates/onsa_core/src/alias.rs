@@ -20,9 +20,10 @@ use crate::walk::{
 /// a view (of a type that holds one, a value of the forms of
 /// [`written_places`] but no place): its value; and of one that is a span
 /// of one place ([`written`]), the path of that place ([`Table::viewed`]).
-/// By local: the number of its uses ([`Table::uses`]).
+/// By local: the number of its uses ([`Table::uses`]). The parameters
+/// ([`Table::param`]).
 #[derive(Debug, Default)]
-pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>, HashMap<LocalId, Path>, Vec<u32>);
+pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>, HashMap<LocalId, Path>, Vec<u32>, Vec<LocalId>);
 
 impl Table {
     /// Of local `l`, a span of one place, the path of that place (C4b3,
@@ -41,6 +42,49 @@ impl Table {
     fn used(&mut self, l: LocalId) {
         if let Some(n) = self.3.get_mut(l.0 as usize) {
             *n += 1;
+        }
+    }
+
+    /// Of local `l`, a `Let` of a view of the forms of [`written_places`] but
+    /// no place, its value: the places it views ([`written`]).
+    pub fn places(&self, l: LocalId) -> Option<&Expr> {
+        self.1.get(&l)
+    }
+
+    /// Whether local `l` is a parameter of the function: a view of one is
+    /// of its own place, which no other parameter views (`writes::Known`).
+    pub fn param(&self, l: LocalId) -> bool {
+        self.4.contains(&l)
+    }
+
+    /// The `Alias` of `l` to `p`, defined: the walk of the table, and the
+    /// normalization of an `__r` it makes, read it ([`resolve`]).
+    pub fn name(&mut self, l: LocalId, p: &Place) {
+        self.0.insert(l, resolve(self, p));
+    }
+
+    /// The `Let` of `l`, of a type that holds a view, to `e`, defined: the
+    /// walk of the table, and the normalization of a `__t` it makes.
+    pub fn define(&mut self, l: LocalId, e: &Expr) {
+        let mut places = Vec::new();
+        let form = e.as_place().is_none() && written_places(e, &mut |p| places.push(p));
+        // A view of a view is of its place already, one defined before its uses (V-04):
+        // its path is taken, not walked again (no square of a chain of views).
+        let one = match places[..] {
+            [p] if form && span(e) => match &p.kind {
+                ExprKind::Local(v) if self.1.contains_key(v) => self.2.get(v).cloned(),
+                _ => Path::of_expr(self, p),
+            },
+            _ => None,
+        };
+        // A `Let` again of `l` makes it anew.
+        match one {
+            Some(p) => _ = self.2.insert(l, p),
+            None => _ = self.2.remove(&l),
+        }
+        match form {
+            true => _ = self.1.insert(l, e.clone()),
+            false => _ = self.1.remove(&l),
         }
     }
 }
@@ -79,33 +123,12 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
     fn stmt(t: &mut Table, s: &Stmt, view: &dyn Fn(LocalId) -> bool) {
         stmt_children(s, &mut |c| child(t, c, view));
         match &s.kind {
-            StmtKind::Alias(l, p) => _ = t.0.insert(*l, resolve(t, p)),
-            StmtKind::Let(l, e) if view(*l) => {
-                let mut places = Vec::new();
-                let form = e.as_place().is_none() && written_places(e, &mut |p| places.push(p));
-                // A view of a view is of its place already, one defined before its uses (V-04):
-                // its path is taken, not walked again (no square of a chain of views).
-                let one = match places[..] {
-                    [p] if form && span(e) => match &p.kind {
-                        ExprKind::Local(v) if t.1.contains_key(v) => t.2.get(v).cloned(),
-                        _ => Path::of_expr(t, p),
-                    },
-                    _ => None,
-                };
-                // A `Let` again of `l` makes it anew.
-                match one {
-                    Some(p) => _ = t.2.insert(*l, p),
-                    None => _ = t.2.remove(l),
-                }
-                match form {
-                    true => _ = t.1.insert(*l, e.clone()),
-                    false => _ = t.1.remove(l),
-                }
-            }
+            StmtKind::Alias(l, p) => t.name(*l, p),
+            StmtKind::Let(l, e) if view(*l) => t.define(*l, e),
             _ => {}
         }
     }
-    let mut t = Table::default();
+    let mut t = Table { 4: f.params.iter().map(|p| p.local).collect(), ..Table::default() };
     let view = |l: LocalId| views(f.locals[l.0 as usize].ty);
     let any = f.locals.iter().any(|l| !l.kind.holds_value() || views(l.ty));
     if let Some(b) = f.body.as_ref().filter(|_| any) {

@@ -28,7 +28,7 @@ mod tree;
 use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::{Block, ExprKind, FnDef, Lit, Local, LocalId, LocalKind, Module, Place, Stmt, StmtKind};
-use crate::paths::Path;
+use crate::paths::{self, Path};
 use crate::walk::{Of, Role, stmt_children, stmt_children_mut, stmt_written};
 use crate::writes::{Known, Seen};
 pub(crate) use node::{Head, Mark, Rest};
@@ -229,10 +229,15 @@ impl<'a> Walk<'a> {
         stmt_children(&s, &mut |c| stands.push(node::standing(Of::Stmt(&s), &c, false, &self.m.tys)));
         let (mut kids, mut pending) = (Vec::new(), Pending::default());
         stmt_children_mut(&mut s, &mut |c| kids.push(c));
-        let node::Kids { rest, literal, opened } = self.kids(kids, &stands, head, &mut pending)?;
-        // (DST): of a literal assigned, as it is walked, a part left reads its place (V-13).
-        let to = to.map(Some);
-        let whole = literal && !self.dead && self.meets(pending.parts(), to.iter());
+        let node::Kids { rest, opened } = self.kids(kids, &stands, head, &mut pending)?;
+        // (DST): a value made where it is assigned reads its place while it is made (V-13).
+        let mut whole = false;
+        if let (StmtKind::Assign(_, e), Some(to), false) = (&s.kind, &to, self.dead) {
+            let views = |t| self.m.facts(t).views;
+            paths::built_reads(&self.alias, e, &self.m.tys, &views, &mut |r| {
+                whole |= paths::meets(r.as_ref(), Some(to))
+            });
+        }
         match (opened, &mut s.kind) {
             (Some(cond::Opened::Head(arm)), StmtKind::While(c, b)) => cond::looped(c, b, arm),
             (None, _) => {}
@@ -261,7 +266,7 @@ impl<'a> Walk<'a> {
             }
         }
         self.put(s, &rest, m);
-        if let Some(Some(to)) = to {
+        if let Some(to) = to {
             let to = self.known(to);
             self.seen.write(to);
         }

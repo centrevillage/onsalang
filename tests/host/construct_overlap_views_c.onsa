@@ -1,0 +1,469 @@
+// onsa.toml
+// [package]
+// name = "construct_overlap_views_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "cov_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§12.7", "§5.2", "§5.3", "§5.4", "§11.6", "§3.5", "§13.4"]
+//
+// # W8-05 U3/t (spec §12.7: the destination that a view or an argument reads is made apart and copied; §5.2: a partial view (`xs.slice(from, to)`) overlaps its source and the same indices overlap whatever their values;
+// # §5.3 and §5.4: a view is a second-class value that is passed as an argument, or bound with a `let` of a borrowed argument; §3.5; §13.4). The called functions fill the array they return and read their view after that, so a result
+// # built directly in the destination that the view reads gives other values. The values are worked out by hand from the value semantics (the value of the right-hand side is made from the old state and then assigned), never from an
+// # output, and each `test` block runs the same calls in the interpreter against the same values. A view of a local `var` cannot be bound with a `let` (a local is not a borrow origin, §5.4), nor can a type hold a view (a field and a
+// # result are E0710, §5.3), and the only type that holds views is the generated `In` and `Out` of a flow (§11.6), which is made as a literal at an argument (a `let` of the literal is E0710), so the forms with a view that lives longer than the call are the ones in `via` and `via_all` (a `let` of the borrowed argument inside the callee, the callee's tail the call that builds in the destination).
+//
+// # `a = mk2(a.slice(0, 2))` (§12.7, §5.3: a partial view overlaps its source whatever its range, §5.2; `mk2` fills the array it returns with 9 and then reads the view). `mk2` of the view [p, q] is [q, p, q + 10, p + 10].
+// # x = 1: the view is [1, 2], a = [2, 1, 12, 11], 2000 + 100 + 120 + 11 = 2231. x = 5: [5, 6] gives [6, 5, 16, 15] = 6675. (Built in `a`, the view reads 9 and a = [9, 9, 19, 19].)
+// [[test.host]]
+// name = "c: an array assigned the call that is given a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_slice"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6675 },
+// ]
+//
+// # `a = mk2(a.slice(1, 3))`: x = 1: the view is [2, 3], a = [3, 2, 13, 12] = 3000 + 200 + 130 + 12 = 3342. x = 5: [6, 7] gives [7, 6, 17, 16] = 7000 + 600 + 170 + 16 = 7786.
+// [[test.host]]
+// name = "c: an array assigned the call that is given the middle of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_slice_high"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 3342 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 7786 },
+// ]
+//
+// # `a = via(a)`: `via` binds `let v = xs.slice(0, 2)` (a borrow of its argument, §5.4) and returns `mk2(v)`, so the result built in the place of the return reads the view of the destination. The values of `view_slice`: 2231 and 6675.
+// [[test.host]]
+// name = "c: an array assigned the call that takes a view of its argument with a `let`"
+// target = "host"
+// fn = "construct_overlap_views_c.view_let"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6675 },
+// ]
+//
+// # `a = via_all(a)`: `via_all` binds `let v = xs` and returns `mkfrom(v)` (the reversed array). x = 1: [4, 3, 2, 1] = 4321. x = 5: 8765.
+// [[test.host]]
+// name = "c: an array assigned the call that binds the whole argument with a `let`"
+// target = "host"
+// fn = "construct_overlap_views_c.view_whole"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// # `for _ in 0 ..< n { a = mk2(a.slice(0, 2)) }` with x = 1: a = [1, 2, 3, 4]. n = 0: 1234. n = 1: [2, 1, 12, 11] = 2231. n = 2: the view [2, 1] gives [1, 2, 11, 12] = 1000 + 200 + 110 + 12 = 1322. n = 3: the view [1, 2] gives [2, 1, 12, 11] = 2231.
+// # x = 5, n = 3: [5, 6, 7, 8], then [6, 5, 16, 15], then [5, 6, 15, 16], then [6, 5, 16, 15] = 6675.
+// [[test.host]]
+// name = "c: an array assigned the call that is given a part of it, in a loop"
+// target = "host"
+// fn = "construct_overlap_views_c.view_loop"
+// steps = [
+//   { call = "fn", args = { n = 0, x = 1 }, status = 0, result = 1234 },
+//   { call = "fn", args = { n = 1, x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { n = 2, x = 1 }, status = 0, result = 1322 },
+//   { call = "fn", args = { n = 3, x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { n = 3, x = 5 }, status = 0, result = 6675 },
+// ]
+//
+// # `for _ in 0 ..< n { a = via(a) }`: the values of `view_loop`: 1234, 2231, 1322, 2231.
+// [[test.host]]
+// name = "c: an array assigned the call that takes a view with a `let`, in a loop"
+// target = "host"
+// fn = "construct_overlap_views_c.view_loop_let"
+// steps = [
+//   { call = "fn", args = { n = 0, x = 1 }, status = 0, result = 1234 },
+//   { call = "fn", args = { n = 1, x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { n = 2, x = 1 }, status = 0, result = 1322 },
+//   { call = "fn", args = { n = 3, x = 1 }, status = 0, result = 2231 },
+// ]
+//
+// # `for k in 0 ..< 3 { a = mk2(a.slice(k, k + 2)) }` with x = 1: [1, 2, 3, 4]; k = 0: the view [1, 2] gives [2, 1, 12, 11]; k = 1: the view [1, 12] gives [12, 1, 22, 11]; k = 2: the view [22, 11] gives [11, 22, 21, 32]: 11000 + 2200 + 210 + 32 = 13442.
+// # x = 2: [2, 3, 4, 5]; [3, 2, 13, 12]; the view [2, 13] gives [13, 2, 23, 12]; the view [23, 12] gives [12, 23, 22, 33]: 12000 + 2300 + 220 + 33 = 14553.
+// [[test.host]]
+// name = "c: an array assigned the call that is given the part of it that moves with the loop variable"
+// target = "host"
+// fn = "construct_overlap_views_c.view_loop_rot"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 13442 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 14553 },
+// ]
+//
+// # `w.xs = mk2(w.xs.slice(0, 2))` (the view of a field of a struct): the values of `view_slice` and `w.n` = 7 untouched: 700000 + 2231 = 702231, 700000 + 6675 = 706675.
+// [[test.host]]
+// name = "c: an array that is a field assigned the call that is given a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_field_slice"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 702231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 706675 },
+// ]
+//
+// # `w.xs = mkfrom(w.xs)`: 700000 + 4321 = 704321, 700000 + 8765 = 708765.
+// [[test.host]]
+// name = "c: an array that is a field assigned the call that is given the whole of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_field_all"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 704321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 708765 },
+// ]
+//
+// # `z.ys = mk2(z.xs.slice(0, 2))` (different fields, §5.2): x = 1: z.ys = [2, 1, 12, 11], z.xs[0] = 1: 100000 + 2231 = 102231. x = 5: 500000 + 6675 = 506675.
+// [[test.host]]
+// name = "c: an array that is a field assigned the call that is given a part of another field (they do not overlap)"
+// target = "host"
+// fn = "construct_overlap_views_c.view_other_field"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 102231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 506675 },
+// ]
+//
+// # `g[i] = mkfrom(g[j])` with g = [[1, 2, 3, 4], [5, 6, 7, 8]] (§5.2: indices overlap whatever their values; `mkfrom` reverses). i = j = 0: [[4, 3, 2, 1], [5, 6, 7, 8]] = 43215678. i = 0, j = 1: g[0] = [8, 7, 6, 5]: 87655678. i = 1, j = 0: g[1] = [4, 3, 2, 1]: 12344321. i = j = 1: [[1, 2, 3, 4], [8, 7, 6, 5]] = 12348765.
+// [[test.host]]
+// name = "c: an element array assigned the call that is given an element array (the same index and another one)"
+// target = "host"
+// fn = "construct_overlap_views_c.view_elem"
+// steps = [
+//   { call = "fn", args = { i = 0, j = 0 }, status = 0, result = 43215678 },
+//   { call = "fn", args = { i = 0, j = 1 }, status = 0, result = 87655678 },
+//   { call = "fn", args = { i = 1, j = 0 }, status = 0, result = 12344321 },
+//   { call = "fn", args = { i = 1, j = 1 }, status = 0, result = 12348765 },
+// ]
+//
+// # `a = mkpl([a.slice(0, 2), a.slice(2, 4)])` (§5.3: the array literal of views is a planar argument; its elements are places of `a`). `mkpl` of [[p, q], [r, s]] is [s, r, q, p] (it fills the array it returns with 9 first).
+// # x = 1: [[1, 2], [3, 4]] gives [4, 3, 2, 1] = 4321. x = 5: [8, 7, 6, 5] = 8765.
+// [[test.host]]
+// name = "c: an array assigned the call that is given an array of two views of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_planar_lit"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// # `g[i] = mkpl(g)` (§5.3: `[[T; M]; N]` is passed as `[Span[T]; N]`; `mkpl` reads the first two elements of each). g = [[1, 2, 3, 4], [5, 6, 7, 8]]: the result is [6, 5, 2, 1]. i = 0: [[6, 5, 2, 1], [5, 6, 7, 8]] = 65215678. i = 1: [[1, 2, 3, 4], [6, 5, 2, 1]] = 12346521.
+// [[test.host]]
+// name = "c: an element array assigned the call that is given all the element arrays as views"
+// target = "host"
+// fn = "construct_overlap_views_c.view_planar_arr"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 65215678 },
+//   { call = "fn", args = { i = 1 }, status = 0, result = 12346521 },
+// ]
+//
+// # `a = mkin(pair.In { l: a.slice(0, 2), r: a.slice(2, 4) })` (§11.6: `In` holds a `Span` per input and is made as a literal at an argument; §5.3: it is a second-class view, so it is never bound; §12.7). `mkin` fills the array it returns with 9 and reads `i.r[1]`, `i.r[0]`, `i.l[1]`, `i.l[0]`.
+// # x = 1: l = [1, 2], r = [3, 4], the result [4, 3, 2, 1] = 4321. x = 5: [8, 7, 6, 5] = 8765. (Built in `a`, the views read 9 and a = [9, 9, 9, 9].)
+// [[test.host]]
+// name = "c: an array assigned the call that is given a generated `In` of two views of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_lit"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// # `a = via_in(pair.In { l: a.slice(0, 2), r: a.slice(2, 4) })`: `via_in` binds `let k = i` (a borrow of its argument, §5.4) and returns `mkin(k)`; the values of `view_in_lit`: 4321 and 8765.
+// [[test.host]]
+// name = "c: an array assigned the call that passes on a generated `In` of two views of it with a `let`"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_pass"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// # `z.ys = mkin(pair.In { l: z.xs.slice(0, 2), r: z.xs.slice(2, 4) })` (different fields, §5.2): x = 1: z.ys = [4, 3, 2, 1], z.xs[0] = 1: 104321. x = 5: 500000 + 8765 = 508765.
+// [[test.host]]
+// name = "c: an array that is a field assigned the call that is given a generated `In` of views of another field (they do not overlap)"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_sep"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 104321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 508765 },
+// ]
+
+pub struct V {
+  xs: [U32; 4],
+  n: U32,
+}
+
+pub struct Z {
+  xs: [U32; 4],
+  ys: [U32; 4],
+}
+
+// The array that is returned is 9 first, and the view is read after that.
+fn mk2(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [9; 4]
+  r[0] = xs[1]
+  r[1] = xs[0]
+  r[2] = xs[1] + 10
+  r[3] = xs[0] + 10
+  r
+}
+
+fn mkfrom(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  r[0] = xs[3]
+  r[1] = xs[2]
+  r[2] = xs[1]
+  r[3] = xs[0]
+  r
+}
+
+pub flow pair(l: U32 at sample, r: U32 at sample) -> U32 at sample {
+  l + r
+}
+
+// The generated `In` holds a `Span` per input (§11.6); `i.l` and `i.r` are views of the arrays that the literal was given.
+fn mkin(i: pair.In) -> [U32; 4] {
+  var r: [U32; 4] = [9; 4]
+  r[0] = i.r[1]
+  r[1] = i.r[0]
+  r[2] = i.l[1]
+  r[3] = i.l[0]
+  r
+}
+
+fn mkpl(xs: [Span[U32]; 2]) -> [U32; 4] {
+  var r: [U32; 4] = [9; 4]
+  r[0] = xs[1][1]
+  r[1] = xs[1][0]
+  r[2] = xs[0][1]
+  r[3] = xs[0][0]
+  r
+}
+
+// The view is a `let` of the argument, which is a borrow (§5.4), and the call that makes the result is the tail.
+fn via(xs: Span[U32]) -> [U32; 4] {
+  let v = xs.slice(0, 2)
+  mk2(v)
+}
+
+fn via_in(i: pair.In) -> [U32; 4] {
+  let k = i
+  mkin(k)
+}
+
+fn via_all(xs: Span[U32]) -> [U32; 4] {
+  let v = xs
+  mkfrom(v)
+}
+
+@export
+pub fn view_slice(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = mk2(a.slice(0, 2))
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_slice_high(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = mk2(a.slice(1, 3))
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_let(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = via(a)
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_whole(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = via_all(a)
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_loop(n: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  for _ in 0 ..< n {
+    a = mk2(a.slice(0, 2))
+  }
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_loop_let(n: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  for _ in 0 ..< n {
+    a = via(a)
+  }
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_loop_rot(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  for k in 0 ..< 3 {
+    a = mk2(a.slice(k, k + 2))
+  }
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_field_slice(x: U32) -> U32 {
+  var w = V { xs: [x, x + 1, x + 2, x + 3], n: 7 }
+  w.xs = mk2(w.xs.slice(0, 2))
+  w.xs[0] * 1000 + w.xs[1] * 100 + w.xs[2] * 10 + w.xs[3] + w.n * 100000
+}
+
+@export
+pub fn view_field_all(x: U32) -> U32 {
+  var w = V { xs: [x, x + 1, x + 2, x + 3], n: 7 }
+  w.xs = mkfrom(w.xs)
+  w.xs[0] * 1000 + w.xs[1] * 100 + w.xs[2] * 10 + w.xs[3] + w.n * 100000
+}
+
+@export
+pub fn view_other_field(x: U32) -> U32 {
+  var z = Z { xs: [x, x + 1, x + 2, x + 3], ys: [0; 4] }
+  z.ys = mk2(z.xs.slice(0, 2))
+  z.xs[0] * 100000 + z.ys[0] * 1000 + z.ys[1] * 100 + z.ys[2] * 10 + z.ys[3]
+}
+
+@export
+pub fn view_elem(i: U32, j: U32) -> U32 {
+  var g = [[1, 2, 3, 4], [5, 6, 7, 8]]
+  g[i] = mkfrom(g[j])
+  g[0][0] * 10000000 + g[0][1] * 1000000 + g[0][2] * 100000 + g[0][3] * 10000 + g[1][0] * 1000 + g[1][1] * 100 + g[1][2] * 10 + g[1][3]
+}
+
+@export
+pub fn view_planar_lit(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = mkpl([a.slice(0, 2), a.slice(2, 4)])
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_planar_arr(i: U32) -> U32 {
+  var g = [[1, 2, 3, 4], [5, 6, 7, 8]]
+  g[i] = mkpl(g)
+  g[0][0] * 10000000 + g[0][1] * 1000000 + g[0][2] * 100000 + g[0][3] * 10000 + g[1][0] * 1000 + g[1][1] * 100 + g[1][2] * 10 + g[1][3]
+}
+
+@export
+pub fn view_in_lit(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = mkin(pair.In { l: a.slice(0, 2), r: a.slice(2, 4) })
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_in_pass(x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  a = via_in(pair.In { l: a.slice(0, 2), r: a.slice(2, 4) })
+  a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+}
+
+@export
+pub fn view_in_sep(x: U32) -> U32 {
+  var z = Z { xs: [x, x + 1, x + 2, x + 3], ys: [0; 4] }
+  z.ys = mkin(pair.In { l: z.xs.slice(0, 2), r: z.xs.slice(2, 4) })
+  z.xs[0] * 100000 + z.ys[0] * 1000 + z.ys[1] * 100 + z.ys[2] * 10 + z.ys[3]
+}
+
+test "an array assigned the call that is given a part of it" {
+  assert view_slice(1) == 2231
+  assert view_slice(5) == 6675
+}
+
+test "an array assigned the call that is given the middle of it" {
+  assert view_slice_high(1) == 3342
+  assert view_slice_high(5) == 7786
+}
+
+test "an array assigned the call that takes a view of its argument with a `let`" {
+  assert view_let(1) == 2231
+  assert view_let(5) == 6675
+}
+
+test "an array assigned the call that binds the whole argument with a `let`" {
+  assert view_whole(1) == 4321
+  assert view_whole(5) == 8765
+}
+
+test "an array assigned the call that is given a part of it, in a loop" {
+  assert view_loop(0, 1) == 1234
+  assert view_loop(1, 1) == 2231
+  assert view_loop(2, 1) == 1322
+  assert view_loop(3, 1) == 2231
+  assert view_loop(3, 5) == 6675
+}
+
+test "an array assigned the call that takes a view with a `let`, in a loop" {
+  assert view_loop_let(0, 1) == 1234
+  assert view_loop_let(1, 1) == 2231
+  assert view_loop_let(2, 1) == 1322
+  assert view_loop_let(3, 1) == 2231
+}
+
+test "an array assigned the call that is given the part of it that moves with the loop variable" {
+  assert view_loop_rot(1) == 13442
+  assert view_loop_rot(2) == 14553
+}
+
+test "an array that is a field assigned the call that is given a part of it" {
+  assert view_field_slice(1) == 702231
+  assert view_field_slice(5) == 706675
+}
+
+test "an array that is a field assigned the call that is given the whole of it" {
+  assert view_field_all(1) == 704321
+  assert view_field_all(5) == 708765
+}
+
+test "an array that is a field assigned the call that is given a part of another field (they do not overlap)" {
+  assert view_other_field(1) == 102231
+  assert view_other_field(5) == 506675
+}
+
+test "an element array assigned the call that is given an element array (the same index and another one)" {
+  assert view_elem(0, 0) == 43215678
+  assert view_elem(0, 1) == 87655678
+  assert view_elem(1, 0) == 12344321
+  assert view_elem(1, 1) == 12348765
+}
+
+test "an array assigned the call that is given an array of two views of it" {
+  assert view_planar_lit(1) == 4321
+  assert view_planar_lit(5) == 8765
+}
+
+test "an element array assigned the call that is given all the element arrays as views" {
+  assert view_planar_arr(0) == 65215678
+  assert view_planar_arr(1) == 12346521
+}
+
+test "an array assigned the call that is given a generated `In` of two views of it" {
+  assert view_in_lit(1) == 4321
+  assert view_in_lit(5) == 8765
+}
+
+test "an array assigned the call that passes on a generated `In` of two views of it with a `let`" {
+  assert view_in_pass(1) == 4321
+  assert view_in_pass(5) == 8765
+}
+
+test "an array that is a field assigned the call that is given a generated `In` of views of another field (they do not overlap)" {
+  assert view_in_sep(1) == 104321
+  assert view_in_sep(5) == 508765
+}

@@ -205,6 +205,43 @@ pub fn read_first(x: F32) -> P {
   r.a = q.b
   r
 }
+
+pub struct W {
+  n: F32,
+  p: P,
+}
+
+pub fn mkw(n: F32) -> W {
+  W { n: n, p: mk(n) }
+}
+
+pub fn swap(p: P) -> P {
+  P { a: p.b, b: p.a, c: p.c, d: p.d }
+}
+
+pub fn give(move s: v.State) -> v.State {
+  s
+}
+
+pub fn by_value(x: F32) -> F32 {
+  var p = mk(x)
+  p = mk(p.a)
+  var w = mkw(x)
+  w = mkw(w.n)
+  p.a + w.n
+}
+
+pub fn by_move() -> F32 {
+  var b = v.init(48000.0)
+  b = give(move b)
+  0.0
+}
+
+pub fn swapped(x: F32) -> F32 {
+  var p = mk(x)
+  p = swap(p)
+  p.a
+}
 "#;
 
 /// One copy a choice put where it goes, whatever its tree (`if`/`else if`,
@@ -245,6 +282,11 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
         ("t.self_mixed", &[Copy]),
         // `let q = r` copies; the tail `r` is the NRVO's.
         ("t.read_first", &[Copy]),
+        // An argument passed by value is read before the call: made in the place
+        // assigned (§12.7, S-1294); one passed by its address, in a `__t` first (W8-05 U3).
+        ("t.by_value", &[]),
+        ("t.by_move", &[MoveArg]),
+        ("t.swapped", &[Copy]),
     ];
     for (name, want) in table {
         assert_eq!(kinds(&m, name), *want, "{name}\n{}", onsa_core::dump(&m));

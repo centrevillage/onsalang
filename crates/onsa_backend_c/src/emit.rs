@@ -32,8 +32,8 @@ mod types;
 mod unit;
 
 use consts::const_init;
+pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
-pub(crate) use fns::{by_ptr, internal};
 use types::type_def;
 pub(crate) use unit::{emit_unit, export_roots};
 

@@ -10,10 +10,11 @@
 use onsa_sema::overlap::{self, Meet};
 
 use crate::alias::{self, Table};
-use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place};
+use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place, Types};
+use crate::owns;
 use crate::prim::Prim;
 use crate::walk::{
-    Child, ChildMut, Part, PlaceRole, Role, block_children, expr_children, expr_children_mut, place_children,
+    Child, ChildMut, Eval, Part, PlaceRole, Role, block_children, expr_children, expr_children_mut, place_children,
     stmt_children,
 };
 
@@ -217,6 +218,44 @@ pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn F
     }
 }
 
+/// The places value `v`, of an aggregate, reads while it is made where it
+/// goes (§12.7, S-76), given to `f` (`None` of one no path knows): of each
+/// tail ([`owns::ends`]), of a call, what each argument passed by its
+/// address ([`crate::ir::Mode::by_address`]) or of a type that holds a view
+/// is ([`tails`]); of a literal, all it reads ([`reads`]); of a read of a
+/// place, nothing (C copies a place to itself too). An argument passed by
+/// value is read before the call (S-1294). The one test of (DST) and of V-13 (D-15).
+pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
+    if !tys.is_aggregate(v.ty) {
+        return;
+    }
+    let mut blocks = Vec::new();
+    owns::ends(v, &mut blocks);
+    for e in std::iter::once(v).filter(|v| !owns::forks(v)).chain(blocks.iter().filter_map(|b| b.value.as_deref())) {
+        match &e.kind {
+            ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => {
+                for a in args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty)) {
+                    match whole(&a.expr) {
+                        Some((p, _)) => f(Some(Path::of_place(t, p))),
+                        None => _ = tails(t, &a.expr, &mut Vec::new(), views, f),
+                    }
+                }
+            }
+            ExprKind::Struct { .. }
+            | ExprKind::Variant { .. }
+            | ExprKind::Array(_)
+            | ExprKind::Tuple(_)
+            | ExprKind::Repeat { .. } => reads(t, Child::Expr(e, Eval::Always, Role::Dest), views, f),
+            // A read of a place, or of no aggregate made; a tail is no form, nor a panic.
+            ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Zeroed | ExprKind::Unary(..) => {}
+            ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } | ExprKind::Cast(_) => {}
+            ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::SpanOf(_) => {}
+            ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::Panic { .. } => {}
+            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) => {}
+        }
+    }
+}
+
 /// The place node `e` reads whole, and whether it is gone after: of a
 /// `Move` (gone) and of a `Dup` (W8-04). The one choice of [`reads`] and of
 /// the reads the normalization keeps (`Walk::node`, D-15).
@@ -286,6 +325,23 @@ fn tails(
         read
     };
     let read = match &x.kind {
+        // A local of a view, no alias, reads what it views: of a span of one place,
+        // that place, of a value of the forms of places, each whole, of a
+        // parameter, its own, of another, no known place (W8-05 U3).
+        ExprKind::Local(l)
+            if views(x.ty)
+                && !t.param(*l)
+                && matches!(alias::resolve(t, &Place::Local(*l)), Place::Local(r) if r == *l) =>
+        {
+            match (t.viewed(*l), t.places(*l)) {
+                (Some(v), _) => {
+                    f(Some(Path { root: v.root, steps: v.steps.iter().chain(steps.iter().rev()).copied().collect() }))
+                }
+                (None, Some(e)) => _ = alias::written(t, e, &mut |p| f(Path::of_expr(t, p))),
+                (None, None) => f(None),
+            }
+            true
+        }
         ExprKind::Local(l) => {
             f(Some(path(t, &Place::Local(*l), steps)));
             true

@@ -112,6 +112,10 @@ impl Walk<'_> {
             Role::Read | Role::Base | Role::Inout => read,
         };
         let e = std::mem::replace(x, given);
+        // (DST) and V-13 read what a `__t` of a view views (`paths::tails`), the verifier's table.
+        if self.m.facts(e.ty).views {
+            self.alias.define(l, &e);
+        }
         Stmt { span: e.span, kind: StmtKind::Let(l, e) }
     }
 }

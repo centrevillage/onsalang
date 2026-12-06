@@ -200,7 +200,7 @@ impl IoParam {
 struct IoGroup {
     signals: std::ops::Range<usize>,
     of: Option<onsa_core::TypeId>,
-    /// Whether the parameter is passed by its address ([`crate::emit::by_ptr`]).
+    /// Whether the parameter is passed by its address ([`onsa_core::Mode::by_address`]).
     by_ptr: bool,
 }
 
@@ -294,7 +294,7 @@ fn process_io(cx: &mut Cx, e: &Export) -> R<ProcessIo> {
             let _ = write!(decls, "{c}{et}{star} {name}, ");
             params.push(IoParam { name, onsa, ty, output });
         }
-        groups.push(IoGroup { signals: start..params.len(), of, by_ptr: crate::emit::by_ptr(&m.tys, p.mode, p.ty) });
+        groups.push(IoGroup { signals: start..params.len(), of, by_ptr: p.mode.by_address(&m.tys, p.ty) });
     }
     if names.next().is_some() {
         return Err(crate::emit::internal("fewer signals than the flow has"));

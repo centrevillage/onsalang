@@ -1,5 +1,5 @@
 //! W8-03 C2: the verifier of the normal form of the order (`Form::Normal`,
-//! `verify/normal.rs`): V-09, V-10, V-30, V-31 and V-13 of the literal of
+//! `verify/normal.rs`): V-09, V-10, V-30, V-31 and V-13 of the value of
 //! an assignment; V-24 (`verify/scope.rs`). A function `t.f` of a source is lowered without the stage
 //! of the normal form (a Core whose trees hold what the stage takes out),
 //! or with it; each rule broken is rejected with the tree it is in and the
@@ -319,9 +319,15 @@ fn a_literal_assigned_does_not_read_its_place() {
     passes(&fun(ps, "U32", "  var r = p\n  r = P { a: q.b, b: q.a }\n  r.a"));
     passes(&fun(ps, "U32", "  var v = w\n  v.0 = P { a: v.1, b: 1 }\n  v.1"));
     passes(&fun(ps, "U32", "  var ys = xs\n  ys[i] = P { a: 1, b: 2 }\n  ys[0].a"));
-    // The value is a form: not yet (W8-05).
-    passes(&fun(ps, "U32", "  var r = p\n  r = if c { P { a: r.b, b: r.a } } else { r }\n  r.a"));
     let at = "r";
+    // The value is a form: of its tails (W8-05 U3).
+    rejected(
+        &fun(ps, "U32", "  var r = p\n  r = if c { P { a: r.b, b: r.a } } else { r }\n  r.a"),
+        Rule::V13,
+        "an assignment",
+        false,
+        at,
+    );
     rejected(&fun(ps, "U32", "  var r = p\n  r = P { a: r.b, b: r.a }\n  r.a"), Rule::V13, "an assignment", false, at);
     rejected(
         &fun(ps, "U32", "  var ys = xs\n  ys[0] = P { a: ys[1].b, b: 1 }\n  ys[0].a"),
@@ -338,6 +344,61 @@ fn a_literal_assigned_does_not_read_its_place() {
         at,
     );
     passes_normalized(&fun(ps, "U32", "  var r = p\n  r = P { a: r.b, b: r.a }\n  r.a"));
+}
+
+/// The functions [`a_value_made_where_it_is_assigned_does_not_read_its_place`] calls.
+const MADE: &str = "fn swap(p: P) -> P {
+  P { a: p.b, b: p.a }
+}
+fn swpi(inout p: P) -> P {
+  p.a = p.a + 1
+  P { a: p.b, b: p.a }
+}
+fn mk2(xs: Span[U32]) -> [U32; 2] {
+  [xs.len(), 1]
+}
+";
+
+/// W8-05 U3: V-13 of a value made where it is assigned, of each tail
+/// (`paths::built_reads`): a call reads the places of the arguments passed
+/// by their address (an `inout`, a borrowed aggregate) or of a view, a
+/// local of a span of one place what it views; a literal all it reads.
+/// An argument passed by value (`mkp(r.a)`), another field, and a tail that
+/// reads the place assigned are none; the normal form makes each in a `let` first.
+#[test]
+fn a_value_made_where_it_is_assigned_does_not_read_its_place() {
+    let ps = "p: P, w: (P, P), xs: [U32; 2], c: Bool";
+    let src = |body: &str| format!("{MADE}{}", fun(ps, "U32", body));
+    for (body, at) in [
+        ("  var r = p\n  r = swap(r)\n  r.a", "r"),
+        ("  var v = w\n  v.0 = swpi(inout v.0)\n  v.1.a", "v.0"),
+        ("  var v = w\n  v.1 = swap(v.1)\n  v.1.a", "v.1"),
+        ("  var a = xs\n  a = mk2(a)\n  a[0]", "a"),
+        ("  var r = p\n  r = if c { swap(r) } else { mkp(1) }\n  r.a", "r"),
+        ("  var r = p\n  r = if c { mkp(1) } else { P { a: 1, b: r.a } }\n  r.a", "r"),
+    ] {
+        rejected(&src(body), Rule::V13, "an assignment", false, at);
+        passes_normalized(&src(body));
+    }
+    for body in [
+        "  var r = p\n  r = mkp(r.a)\n  r.a",
+        "  var v = w\n  v.0 = swap(v.1)\n  v.0.a",
+        "  var v = w\n  v.0 = swpi(inout v.1)\n  v.0.a",
+        "  var r = p\n  r = if c { r } else { mkp(1) }\n  r.a",
+    ] {
+        passes(&src(body));
+    }
+    // `let v = span(a)` (made by hand: a source binds no view of a local, §5.4), `a = mk2(v)`;
+    // of the parameter `s`, its own place.
+    let ps = "s: Span[U32], xs: [U32; 2]";
+    let body = format!("{MADE}{}", fun(ps, "U32", "  var a = xs\n  a = mk2(s)\n  a[0]"));
+    assert!(rules(&body).is_empty());
+    let found = rules_with(&body, |f| {
+        let v = view(f, 0, LocalId(2), 1);
+        let ExprKind::Call { args, .. } = &mut assign(&mut stmts(f)[2]).1.kind else { panic!("a call") };
+        args[0].expr.kind = ExprKind::Local(v);
+    });
+    assert_eq!(found, [Rule::V13]);
 }
 
 /// The errors in order: of a node, V-09 before V-10; every error of the

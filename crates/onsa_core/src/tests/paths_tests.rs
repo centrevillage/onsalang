@@ -307,7 +307,8 @@ fn a_let_of_a_span_of_one_place_views_it() {
 #[test]
 fn a_chain_of_a_view_of_no_place_reads_no_known_place() {
     use crate::walk::{Child, Eval, Role};
-    let call = x(ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    // Of a type of a view, the call; the index `b` is of none.
+    let call = Expr::new(Types::BOOL, sp(), ExprKind::Call { fn_: FnId(0), args: Vec::new() });
     let e = field(index(call, local(B)), 0);
     let reads = |views: &dyn Fn(CTy) -> bool| {
         let mut got = Vec::new();
@@ -315,7 +316,7 @@ fn a_chain_of_a_view_of_no_place_reads_no_known_place() {
         got
     };
     let b = Some(Path { root: B, steps: Vec::new() });
-    assert_eq!(reads(&|_| true), [None, b.clone()]);
+    assert_eq!(reads(&|t| t == Types::BOOL), [None, b.clone()]);
     assert_eq!(reads(&|_| false), [b]);
 }
 

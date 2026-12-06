@@ -1,0 +1,68 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§12.7", "§12.2", "§3.5"]
+
+// W8-05 U3/t (spec §12.7: the destination that the argument is read from is made apart and copied; §5.2: `move` of a value that is not Copy; §3.5; §13.4). `B` owns a `Buf`, so it is Affine and `b = eat_b(move b)` is the
+// form with a `move` that is not a copy (a Copy struct takes no `move` at the call, E0703, and is in `tests/host/construct_overlap_calls_c.onsa`). `B` is dropped, which needs `Alloc` (§12.2). The C backend does not support `Buf` (E0200), so there is no C case of these forms yet (`tests/host/construct_overlap_calls_c.onsa` has the Copy forms). The values are worked out by hand
+// from §5.2 and §12.7 (`eat_b` of { xs: [p, q], n: m } is { xs: [m, p], n: q }), never from an output, and each `test` block runs the same calls in the interpreter against the same values.
+
+pub struct B {
+  xs: Buf[U32],
+  n: U32,
+}
+
+// The result is made in steps: the `Buf` and the field that is returned are written first, then the argument is read.
+fn eat_b(move b: B) -> B uses {Alloc} {
+  var r = B { xs: Buf.zeroed(2), n: b.xs[1] }
+  r.xs[0] = b.n
+  r.xs[1] = b.xs[0]
+  r
+}
+
+// `b = eat_b(move b)` (§5.2: `move` of a value that owns a `Buf`, which is not Copy; §12.7: the destination is read by the argument, and the callee writes the local it returns before it reads `b`). b = { xs: [2, x + 5], n: x }; the result is { xs: [x, 2], n: x + 5 }.
+// x = 3: xs = [3, 2], n = 8: 300 + 20 + 8 = 328. x = 1: [1, 2], n = 6: 126.
+fn val_affine(x: U32) -> U32 uses {Alloc} {
+  var b = B { xs: Buf.zeroed(2), n: x }
+  b.xs[0] = 2
+  b.xs[1] = x + 5
+  b = eat_b(move b)
+  b.xs[0] * 100 + b.xs[1] * 10 + b.n
+}
+
+// `for _ in 0 ..< n { b = eat_b(move b) }` with x = 3: b = { xs: [2, 8], n: 3 } = 283 for n = 0. Each step gives { xs: [n, xs[0]], n: xs[1] }: n = 1: { [3, 2], 8 } = 328; n = 2: { [8, 3], 2 } = 832; n = 3: { [2, 8], 3 } = 283.
+fn val_affine_loop(n: U32, x: U32) -> U32 uses {Alloc} {
+  var b = B { xs: Buf.zeroed(2), n: x }
+  b.xs[0] = 2
+  b.xs[1] = x + 5
+  for _ in 0 ..< n {
+    b = eat_b(move b)
+  }
+  b.xs[0] * 100 + b.xs[1] * 10 + b.n
+}
+
+// `b = if c { eat_b(move b) } else { move b }` (§5.2: an Affine variable in the tail of an arm is written with `move`; §12.7). x = 3: c true { xs: [3, 2], n: 8 } = 328; c false leaves { xs: [2, 8], n: 3 } = 283.
+fn val_affine_arm(c: Bool, x: U32) -> U32 uses {Alloc} {
+  var b = B { xs: Buf.zeroed(2), n: x }
+  b.xs[0] = 2
+  b.xs[1] = x + 5
+  b = if c { eat_b(move b) } else { move b }
+  b.xs[0] * 100 + b.xs[1] * 10 + b.n
+}
+
+test "an owning struct assigned the call that takes it with `move`" {
+  assert val_affine(3) == 328
+  assert val_affine(1) == 126
+}
+
+test "an owning struct assigned the call that takes it with `move`, in a loop" {
+  assert val_affine_loop(0, 3) == 283
+  assert val_affine_loop(1, 3) == 328
+  assert val_affine_loop(2, 3) == 832
+  assert val_affine_loop(3, 3) == 283
+}
+
+test "an owning struct assigned an `if` whose arms are the call that takes it with `move` and itself" {
+  assert val_affine_arm(true, 3) == 328
+  assert val_affine_arm(false, 3) == 283
+}

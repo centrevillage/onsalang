@@ -200,17 +200,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 }
 
-/// Whether a parameter of type `ty` taken as `mode` is passed by its
-/// address: an `inout` but a span, a borrowed aggregate. The signature, a
-/// call and the wrapper of `process` read it.
-pub(crate) fn by_ptr(tys: &Types, mode: Mode, ty: CTy) -> bool {
-    match mode {
-        Mode::Inout => !matches!(tys.kind(ty), TyKind::Span(_)),
-        Mode::Borrow => tys.is_aggregate(ty),
-        Mode::Move => false,
-    }
-}
-
 /// The suffix of the guarded twin of a function: what a `panic = "poison"`
 /// wrapper calls after its `setjmp` (R-167). The twin is never inlined, so the
 /// body's variables live in the twin's frame and not in the frame that

@@ -1,5 +1,5 @@
 //! The normal form of the order (W8-03, `Form::Normal`) on the one walk of
-//! `scope.rs`: V-09, V-10, V-30, V-31 and V-13 of the literal of an assignment.
+//! `scope.rs`: V-09, V-10, V-30, V-31 and V-13 of the value of an assignment.
 //! Where each child stands is [`stand`]: a statement, the value of a block
 //! and a child that stands `Own` begin a tree, whose nodes of effects are
 //! counted together (V-10): a node `effects::own` does not call `Pure`, a
@@ -22,8 +22,8 @@ use super::{Broken, R, Rule, V, VerifyError};
 use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::*;
-use crate::paths::{self, Path, disjoint};
-use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, Stand, chain, read_as_place, shape, stand};
+use crate::paths::{self, Path};
+use crate::walk::{Child, Eval, Of, PlaceRole, Shape, Stand, chain, read_as_place, shape, stand};
 use crate::writes::{Known, Seen, SeenMark};
 
 #[derive(Default)]
@@ -236,7 +236,8 @@ impl<'a> V<'a> {
     /// V-30: no place the value of `p = e` writes (since `m`, before `end`)
     /// is read by an index of `p`, but of a local defined in it, which `p`
     /// is not of and does not read (a block of the value does not close its
-    /// names, V-04). V-13: a literal, made in `p`, does not read `p`.
+    /// names, V-04). V-13: `e`, made in `p`, reads no place that meets `p`
+    /// while it is made (`paths::built_reads`, the reading of (DST)).
     fn assigned(&mut self, p: &Place, e: &Expr, m: Mark, end: usize) -> R<()> {
         let (n, place, views) = (&self.normal, Child::Place(p, PlaceRole::Write), |t| self.m.facts(t).views);
         let (seen, m) = (&n.seen, m.1);
@@ -258,13 +259,12 @@ impl<'a> V<'a> {
                 self.fail(Rule::V30, None, msg)?;
             }
         }
-        if shape(e) == Shape::Literal {
-            let (to, mut meets) = (Path::of_place(&self.aliases, p), false);
-            let e = Child::Expr(e, Eval::Always, Role::Dest);
-            paths::reads(&self.aliases, e, &views, &mut |r| meets |= r.is_none_or(|r| !disjoint(&r, &to)));
-            if meets {
-                self.fail(Rule::V13, None, "a literal assigned where it is made reads its place".to_string())?;
-            }
+        let (to, mut meets) = (Path::of_place(&self.aliases, p), false);
+        paths::built_reads(&self.aliases, e, &self.m.tys, &views, &mut |r| {
+            meets |= paths::meets(r.as_ref(), Some(&to))
+        });
+        if meets {
+            self.fail(Rule::V13, None, "a value made where it is assigned reads its place as it is made".to_string())?;
         }
         Ok(())
     }
