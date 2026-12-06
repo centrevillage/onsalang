@@ -13,7 +13,8 @@ use std::collections::BTreeSet;
 use onsa_syntax::ast::{ExprId, PatId};
 
 use super::check::Walker;
-use super::place::{Deps, Place, path_text, place_of};
+use super::deps::Deps;
+use super::place::{Place, path_text, place_of};
 use crate::binding::Head;
 use crate::body::LocalId;
 
@@ -29,7 +30,7 @@ enum Holds {
 
 /// The places a frame holds, and the text of each (S-604: of each tail; a
 /// view's base, S-217; of an arm, where each binding is), with the roots of
-/// each ([`super::place::Deps::origins`]); the head of the frame.
+/// each ([`super::deps::Deps::origins`]); the head of the frame.
 pub(super) struct Frozen {
     holds: Holds,
     head: Head,
@@ -48,7 +49,7 @@ pub(super) struct OwnedHead {
 
 impl Walker<'_> {
     /// The frame of `head`, borrowed from `places`, if it makes one
-    /// ([`super::place::Deps::holds`]: a `for` and a `match` with a guard,
+    /// ([`super::deps::Deps::holds`]: a `for` and a `match` with a guard,
     /// never a `let`): of a `for` while its loop is walked, of a `match`
     /// while a guard of it is ([`Walker::holding`]).
     pub(super) fn frame(&self, head: Head, places: Vec<(Place, Span)>) -> Option<Frozen> {

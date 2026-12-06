@@ -8,6 +8,7 @@ mod calls;
 mod capture;
 mod check;
 mod consume;
+mod deps;
 mod drops;
 mod exclusive;
 mod flow;

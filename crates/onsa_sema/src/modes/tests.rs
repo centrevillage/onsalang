@@ -975,7 +975,8 @@ fn where_a_move_is_written() {
 /// The places of the walk and their overlap (§5.2).
 #[test]
 fn places_overlap() {
-    use super::place::{Deps, Place, Proj};
+    use super::deps::Deps;
+    use super::place::{Place, Proj};
     let overlaps = |a: &Place, b: &Place| Deps::default().meets(a, b);
     let p = |root, proj: Vec<Proj>| Place { root: LocalId(root), proj };
     let f = |n: &str| Proj::Field(n.to_string());
@@ -3094,7 +3095,7 @@ fn chain(depth: usize, mut kinds: u64) -> String {
 
 /// The places the binding `l` stands for, made by the expansion U4a made
 /// (the copy of its `resolve`, which grows as the product of the sources).
-fn expanded(deps: &super::place::Deps, l: LocalId) -> Vec<super::place::Place> {
+fn expanded(deps: &super::deps::Deps, l: LocalId) -> Vec<super::place::Place> {
     let mut out = Vec::new();
     for s in deps.sources(l) {
         let from = match deps.indexed(s.place.root) {
@@ -3118,7 +3119,8 @@ fn expanded(deps: &super::place::Deps, l: LocalId) -> Vec<super::place::Place> {
 /// (rules 3.4: a `match` in a `match`).
 #[test]
 fn the_index_answers_as_the_expansion() {
-    use super::place::{Deps, Place, Proj};
+    use super::deps::Deps;
+    use super::place::{Place, Proj};
     let overlaps = |a: &Place, b: &Place| a.root == b.root && a.proj.iter().zip(&b.proj).all(|(p, q)| p == q);
     let run = move || {
         let mut checked = 0;

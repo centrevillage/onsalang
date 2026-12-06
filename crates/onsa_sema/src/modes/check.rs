@@ -9,9 +9,10 @@ use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_syntax::ast::{Ast, ExprId, StmtId};
 
 use super::capture::Frame;
+use super::deps::{Change, Deps};
 use super::flow::Run;
 use super::frozen::{Frozen, OwnedHead};
-use super::place::{Change, Deps, Place, Proj, path_text};
+use super::place::{Place, Proj, path_text};
 use super::release::kept;
 use super::state::{LoopSum, Releases, Status};
 use super::walk::Pos;
