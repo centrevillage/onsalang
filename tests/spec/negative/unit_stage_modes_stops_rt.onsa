@@ -16,7 +16,7 @@ pub struct Holder {
   gain: F32,
 }
 
-// The element of an owned array cannot be taken out (§5.2: "配列の要素は取り出せない（`move xs[i]` は E0711）"): E0711 only. (A field of an
+// The element of an owned array cannot be taken out (§5.2: "配列の要素は基によらず取り出せない（`move xs[i]`・`take(f()[i])` は E0711）"): E0711 only. (A field of an
 // owned struct can be taken out since S-85, and the rest of the struct is then dropped: values/take_out_consumes_root.onsa.)
 pub fn take_elem(move xs: [Buf[F32]; 2]) -> Buf[F32] { xs[0] }   //~ E0711
 

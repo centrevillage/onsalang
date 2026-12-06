@@ -9,7 +9,7 @@
 // the body or a guard writes to the place of the heading is not seen by a later element or a later arm: the elements and the bindings are the ones of the value that the heading consumed. What is written stays in the place
 // (a later write of the body reads it: `xs = mk2(10)` and then `xs[1].len()` is the new value), the elements that the loop has not iterated are dropped when it leaves, whatever the place holds then (§5.4, §12.2).
 // A value that is moved by the heading cannot be read after the loop or the `match` (E0704: the body may not have run), so the new value is read in the body, after the write.
-// Every form here has a value that differs when a heading reads its place again, as the lowering does today (R-548), so the file is listed in tests/pending.toml until W8-04 U5-2. The forms of the same kind whose value does not
+// Every form here has a value that differs when a heading reads its place again, as the lowering did before W8-04 U5-2 (R-548), which made the heading take its place once. The forms of the same kind whose value does not
 // depend on it (a break in the first round, a write of another field, an arm that writes the place after it bound the value) are in semantics/owned_heading_written_run.onsa, the guards that read the binding after they write
 // the place are in semantics/owned_heading_guard_reads_r548.onsa, the heading that is the field of a value is in semantics/owned_heading_field_run.onsa, and the first four forms of Dup places are in
 // semantics/eval_order_once_owned.onsa. Every value is worked out by hand: `mk(n)` is a `Buf` of the length `n`, `mk2(n)` is `[mk(n), mk(n + 1)]`, `ramp(n)` holds `1.0`, ... `n`.

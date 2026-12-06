@@ -5,8 +5,8 @@
 
 // W8-04 U6-2b/t (§5.2, §12.2): a field path of a value that is made (the result of a call, the value of an `if`, a block or a `match`) that is put
 // at a consuming position takes the field out, and the rest of the made value is dropped there. §12.2: "一時の値の Copy でないフィールドの経路を
-// 消費する位置に置くと、そのフィールドを取り出し、残りはそこで破棄される (`mk_g(n).s`。要素の経路と、`Drop` を実装する型を通る経路の Copy でない
-// Dup のフィールドは、複製して全体を破棄する)", and §5.2 ("所有する値の Affine のフィールドを消費する位置に置くと ... 取り出したフィールド以外は
+// 消費する位置に置くと、そのフィールドを取り出し、残りはそこで破棄される (`mk_g(n).s`。配列の要素を通る経路と、`Drop` を実装する型を通る経路は取り出さず、値が Copy
+// でない Dup なら複製して全体を破棄し、Dup でなければ E0711 (§5.2、§6.3))", and §5.2 ("所有する値の Affine のフィールドを消費する位置に置くと ... 取り出したフィールド以外は
 // その場で破棄され", "対象は struct とタプルのフィールドの経路で (`move s.inner.buf` も可)", "Copy のフィールドは複製される"). No mark is written on
 // a value that is made (`take(mk_wrap(3).h)`, §5.2: "新しく作った値と Copy の値には書かない"). The drop of the rest cannot be seen in a first-version
 // value, so the tests check the values that can be seen (the field taken, the fields of the value that is put in a literal or a variable) and
