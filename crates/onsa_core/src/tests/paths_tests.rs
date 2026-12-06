@@ -8,7 +8,9 @@ use onsa_diag::{FileId, Span};
 
 use crate::alias::{Table, table};
 use crate::ir::*;
-use crate::paths::{Path, Step, disjoint};
+use onsa_sema::overlap::Meet;
+
+use crate::paths::{Path, Step, disjoint, meet};
 
 fn sp() -> Span {
     Span::new(FileId(0), 0, 0)
@@ -201,6 +203,25 @@ fn fields_of_one_variant_are_disjoint_and_two_variants_overlap() {
     };
     assert!(apart(&past(1, 0), &past(1, 1)), "two fields of one payload");
     assert!(!apart(&past(1, 0), &past(2, 0)), "a field of two variants");
+}
+
+/// W8-05 U2: `disjoint` reads the relation of two steps (`paths::meet`)
+/// alone, of every pair of steps: places of one step each are disjoint when
+/// the steps are apart, and then with two different fields always (no step
+/// of Core is over).
+#[test]
+fn disjoint_reads_the_relation_of_steps() {
+    let steps =
+        [Step::Field(0), Step::Field(1), Step::Index, Step::Payload(0, 0), Step::Payload(0, 1), Step::Payload(1, 0)];
+    let p = |s: &[Step]| Path { root: S, steps: s.to_vec() };
+    for x in steps {
+        for y in steps {
+            let m = meet(x, y);
+            assert_ne!(m, Meet::Over, "{x:?} {y:?}");
+            assert_eq!(disjoint(&p(&[x]), &p(&[y])), m == Meet::Apart, "{x:?} {y:?}");
+            assert!(disjoint(&p(&[x, Step::Field(0)]), &p(&[y, Step::Field(1)])), "{x:?} {y:?} then two fields");
+        }
+    }
 }
 
 /// `r` names `xs[1]` and `q` names `s.0`: a place through one is the place

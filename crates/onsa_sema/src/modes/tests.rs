@@ -4,6 +4,7 @@
 //! runs the whole analysis, then `check_all` once more or the walk of one
 //! body, and reads only what that adds.
 
+mod meet_tests;
 mod path_release_tests;
 
 use std::collections::BTreeSet;
@@ -3116,7 +3117,9 @@ fn expanded(deps: &super::deps::Deps, l: LocalId) -> Vec<super::place::Place> {
 /// places meet (E0702), which bindings a change leaves unusable, whether a
 /// path of one overlaps the change and ends before it (E0704 and its
 /// note), on chains of depth 1 to 10 of each kind of step. On a large stack
-/// (rules 3.4: a `match` in a `match`).
+/// (rules 3.4: a `match` in a `match`). No place of `t0` steps past an `o`
+/// (an `Option`): a payload and a field at one step, of no typed place,
+/// overlap ([`crate::overlap::meet`], W8-05 U2), as `==` does not say.
 #[test]
 fn the_index_answers_as_the_expansion() {
     use super::deps::Deps;
@@ -3139,11 +3142,11 @@ fn the_index_answers_as_the_expansion() {
                 let s = LocalId(1); // `t0` (after `c`)
                 assert!(!deps.indexed(s) && info.locals[1].name == "t0");
                 let f = |n: &str| Proj::Field(n.to_string());
-                // The places of `t0`: all of up to three steps of `a`, `b`, `o`, and longer ones.
+                // The places of `t0`: all of up to three steps of `a`, `b`, `o` (none past an `o`), and longer ones.
                 let mut paths: Vec<Vec<Proj>> = vec![vec![]];
                 for _ in 0..3 {
                     let next: Vec<_> = (paths.iter())
-                        .filter(|p| p.len() == paths.last().map_or(0, |l| l.len()))
+                        .filter(|p| p.len() == paths.last().map_or(0, |l| l.len()) && p.last() != Some(&f("o")))
                         .flat_map(|p| ["a", "b", "o"].map(|n| [p.clone(), vec![f(n)]].concat()))
                         .collect();
                     paths.extend(next);

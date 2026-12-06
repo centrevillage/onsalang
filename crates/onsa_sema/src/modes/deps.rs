@@ -14,6 +14,7 @@ use super::place::{Place, Proj, head_places, pattern_places};
 use crate::binding::Head;
 use crate::body::{BodyInfo, LocalId};
 use crate::names::body::BodyNames;
+use crate::overlap::{Meet, meet};
 use crate::ty::TyId;
 
 /// A place a binding of the index derives from directly: that of a source
@@ -272,14 +273,17 @@ fn close(ways: &[Way], mut todo: Vec<Cur>) -> Along {
     out
 }
 
-/// The cursors `at` after the steps `proj`: on where the way reads the same
-/// step, over after a payload both read.
+/// The cursors `at` after the steps `proj`, by the relation of the step of
+/// the way and of `proj` ([`meet`]): left where apart, on, or over.
 fn advance(ways: &[Way], mut at: Along, proj: &[Proj]) -> Along {
     for step in proj {
         let next = at.iter().filter_map(|&c| match c {
-            Cur::At(k, i) if ways[k].steps[i] != *step => None,
-            Cur::At(k, i) if *step != Proj::Payload => Some(Cur::At(k, i + 1)),
-            _ => Some(Cur::Over),
+            Cur::At(k, i) => match meet(ways[k].steps[i].step(), step.step()) {
+                Meet::Apart => None,
+                Meet::Next => Some(Cur::At(k, i + 1)),
+                Meet::Over => Some(Cur::Over),
+            },
+            Cur::Over => Some(Cur::Over),
         });
         at = close(ways, next.collect());
     }

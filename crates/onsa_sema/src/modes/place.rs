@@ -13,6 +13,7 @@ use super::deps::Deps;
 use crate::binding::{Head, HeadRow};
 use crate::body::{BodyInfo, LocalId};
 use crate::names::body::{BodyNames, Origin, PathRes};
+use crate::overlap::{Key, Step};
 
 /// A place (§5.1): a local and its projections, outermost last.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -31,6 +32,29 @@ pub(crate) enum Proj {
     Elem(u32),
     Index,
     Payload,
+}
+
+impl Proj {
+    /// The shared step of this one ([`crate::overlap`]): of a field and a
+    /// tuple element by itself, of a payload the whole of the enum value.
+    pub(super) fn step(&self) -> Step<&Proj> {
+        match self {
+            Proj::Field(_) | Proj::Elem(_) => Step::Field(self),
+            Proj::Index => Step::Index,
+            Proj::Payload => Step::Payload(None),
+        }
+    }
+}
+
+/// Two fields of one kind apart when different; a name and a number not.
+impl Key for &Proj {
+    fn apart(self, other: Self) -> bool {
+        match (self, other) {
+            (Proj::Field(a), Proj::Field(b)) => a != b,
+            (Proj::Elem(a), Proj::Elem(b)) => a != b,
+            _ => false,
+        }
+    }
 }
 
 impl Place {

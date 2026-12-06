@@ -8,14 +8,16 @@
 
 use std::collections::HashMap;
 
-use crate::paths::{Path, Step};
+use onsa_sema::overlap::Meet;
+
+use crate::paths::{Path, Step, meet};
 
 /// What the tree holds of a read: of [`Pending`](super::Pending), the child
 /// and the index of the read in `Walk::reads`.
 pub(crate) type Entry = (u32, u32);
 
 /// The key of a child of [`Index::by`]: under node 0, a root by its local;
-/// else its step (an index any, as `paths::disjoint` parts none).
+/// else its step (an index any, as [`meet`] parts none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Root(u32),
@@ -23,11 +25,13 @@ enum Key {
 }
 
 /// A node of the tree: the reads whose paths end at it, and its children
-/// with the keys of their steps.
+/// with the keys of their steps, those of a field apart from the others
+/// (a write of a field step meets of them its own alone, found by its key).
 #[derive(Debug, Default)]
 struct Node {
     at: Vec<Entry>,
-    kids: Vec<(Key, u32)>,
+    fields: Vec<(Key, u32)>,
+    others: Vec<(Key, u32)>,
 }
 
 /// The reads put in, by place; a read of no known place apart (`None`, it
@@ -61,7 +65,11 @@ impl Index {
         let c = *self.by.entry((n, k)).or_insert(next);
         if c == next {
             self.nodes.push(Node::default());
-            self.nodes[n as usize].kids.push((k, c));
+            let node = &mut self.nodes[n as usize];
+            match k {
+                Key::Step(Step::Field(_)) => node.fields.push((k, c)),
+                _ => node.others.push((k, c)),
+            }
         }
         c
     }
@@ -82,32 +90,28 @@ impl Index {
         }
     }
 
-    /// [`Index::met`] from node `n`, where `steps` are left of the write: a
-    /// step `Field` goes to the child of that field and to one of an index
-    /// (of a type that does not match, which no typed place makes, memo
-    /// X2), a step `Index` to every child, a step `Payload` to every child
-    /// but those of other fields of its variant (`paths::disjoint`).
+    /// [`Index::met`] from node `n`, where `steps` are left of the write: to
+    /// each child its step does not part ([`meet`]), with the rest of the
+    /// steps, or none past an over. Of the children by a field, a step of a
+    /// field tries its own alone, by its key: the others are apart.
     fn down(&mut self, n: u32, steps: &[Step], out: &mut Vec<Entry>) {
         out.append(&mut self.nodes[n as usize].at);
         let Some((&s, rest)) = steps.split_first() else { return self.cut(n, out) };
-        match s {
-            Step::Field(i) => {
-                for k in [Step::Field(i), Step::Index] {
-                    if let Some(&c) = self.by.get(&(n, Key::Step(k))) {
-                        self.down(c, rest, out);
-                    }
-                }
-            }
-            // The children of `n` are not cut while it is: those of a child are.
-            Step::Index | Step::Payload(..) => {
-                for i in 0..self.nodes[n as usize].kids.len() {
-                    let (k, c) = self.nodes[n as usize].kids[i];
-                    let apart =
-                        matches!((s, k), (Step::Payload(t, x), Key::Step(Step::Payload(u, y))) if t == u && x != y);
-                    if !apart {
-                        self.down(c, rest, out);
-                    }
-                }
+        let field = matches!(s, Step::Field(_));
+        if field && let Some(&c) = self.by.get(&(n, Key::Step(s))) {
+            self.down(c, rest, out);
+        }
+        let fields = if field { 0 } else { self.nodes[n as usize].fields.len() };
+        // The children of `n` are not cut while it is: those of a child are.
+        for i in 0..fields + self.nodes[n as usize].others.len() {
+            let node = &self.nodes[n as usize];
+            let (Key::Step(k), c) = (if i < fields { node.fields[i] } else { node.others[i - fields] }) else {
+                continue;
+            };
+            match meet(s, k) {
+                Meet::Apart => {}
+                Meet::Next => self.down(c, rest, out),
+                Meet::Over => self.down(c, &[], out),
             }
         }
     }
@@ -115,12 +119,14 @@ impl Index {
     /// The reads below node `n` (its own taken out already) taken out to
     /// `out`, its children cut off.
     fn cut(&mut self, n: u32, out: &mut Vec<Entry>) {
-        if self.nodes[n as usize].kids.is_empty() {
+        if self.nodes[n as usize].fields.is_empty() && self.nodes[n as usize].others.is_empty() {
             return;
         }
         let mut stack = vec![n];
         while let Some(n) = stack.pop() {
-            for (k, c) in std::mem::take(&mut self.nodes[n as usize].kids) {
+            let node = &mut self.nodes[n as usize];
+            let kids = std::mem::take(&mut node.fields).into_iter().chain(std::mem::take(&mut node.others));
+            for (k, c) in kids {
                 self.by.remove(&(n, k));
                 out.append(&mut self.nodes[c as usize].at);
                 stack.push(c);

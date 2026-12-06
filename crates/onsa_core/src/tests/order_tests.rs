@@ -1246,12 +1246,41 @@ fn a_write_takes_by_place_the_reads_it_meets() {
 /// reads left that `paths::meets` says the write meets, and no other; the
 /// reads taken out put in again are taken out again. W8-04 U1: of steps
 /// of payloads too (two fields of one variant, another variant, an index),
-/// up to two.
+/// up to two. W8-05 U2: of all the kinds mixed, which no typed place does.
 #[test]
 fn the_index_takes_out_what_a_write_meets() {
     use crate::paths::Step;
     takes_out_what_a_write_meets(&[Step::Field(0), Step::Field(1), Step::Index], 3);
     takes_out_what_a_write_meets(&[Step::Payload(0, 0), Step::Payload(0, 1), Step::Payload(1, 0), Step::Index], 2);
+    takes_out_what_a_write_meets(&[Step::Field(0), Step::Index, Step::Payload(0, 0), Step::Payload(0, 1)], 2);
+}
+
+/// W8-05 U2: a write goes down to the children its step does not part
+/// (`paths::meet`), and on with its next step, of every pair of steps: of
+/// reads of a step and then a field, it takes out those of a step not
+/// apart and of its own next field.
+#[test]
+fn the_index_goes_down_by_the_relation_of_steps() {
+    use crate::order::index::Index;
+    use crate::paths::{Path, Step, meet};
+    use onsa_sema::overlap::Meet;
+    let steps =
+        [Step::Field(0), Step::Field(1), Step::Index, Step::Payload(0, 0), Step::Payload(0, 1), Step::Payload(1, 0)];
+    let path = |s: &[Step]| Path { root: LocalId(0), steps: s.to_vec() };
+    let reads: Vec<Path> =
+        steps.iter().flat_map(|&t| [path(&[t]), path(&[t, Step::Field(0)]), path(&[t, Step::Field(1)])]).collect();
+    for s in steps {
+        let mut x = Index::default();
+        (0..).zip(&reads).for_each(|(k, p)| x.insert(Some(p), (0, k)));
+        let mut out = Vec::new();
+        x.met(Some(&path(&[s, Step::Field(0)])), &mut out);
+        let mut got: Vec<usize> = out.into_iter().map(|e| e.1 as usize).collect();
+        got.sort_unstable();
+        let want: Vec<usize> = (0..reads.len())
+            .filter(|&k| meet(s, reads[k].steps[0]) != Meet::Apart && reads[k].steps.get(1) != Some(&Step::Field(1)))
+            .collect();
+        assert_eq!(got, want, "{s:?}");
+    }
 }
 
 /// [`the_index_takes_out_what_a_write_meets`] of the paths of two roots and

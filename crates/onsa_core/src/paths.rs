@@ -7,6 +7,8 @@
 //! ([`alias::resolve`]), and a local of a span of one place, under a step,
 //! for that place ([`Table::viewed`]).
 
+use onsa_sema::overlap::{self, Meet};
+
 use crate::alias::{self, Table};
 use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place};
 use crate::prim::Prim;
@@ -168,18 +170,29 @@ fn bottom<'e>(mut e: &'e Expr, steps: &mut Vec<Step>) -> &'e Expr {
 }
 
 /// Whether places `a` and `b` share no storage: their roots differ, or at a
-/// step both have they are different fields, or different fields of one
-/// variant. Otherwise they may overlap: one a prefix of the other, apart
-/// only by indices, or by variants (their payloads share storage, as the
-/// members of a C union). Past two variants, a later step of different
-/// fields still parts them: no harm, as no place of a payload is written.
+/// step both have they are apart ([`meet`]: different fields, or different
+/// fields of one variant) before any over. Otherwise they may overlap: one
+/// a prefix of the other, apart only by indices, or by variants (their
+/// payloads share storage, as the members of a C union).
 pub fn disjoint(a: &Path, b: &Path) -> bool {
     a.root != b.root
-        || a.steps.iter().zip(&b.steps).any(|s| match s {
-            (Step::Field(x), Step::Field(y)) => x != y,
-            (Step::Payload(t, x), Step::Payload(u, y)) => t == u && x != y,
-            _ => false,
-        })
+        || (a.steps.iter().zip(&b.steps)).map(|(&x, &y)| meet(x, y)).find(|&m| m != Meet::Next) == Some(Meet::Apart)
+}
+
+/// The relation of steps `a` and `b` ([`overlap::meet`], D-15).
+pub fn meet(a: Step, b: Step) -> Meet {
+    overlap::meet(a.shared(), b.shared())
+}
+
+impl Step {
+    /// The shared step of this one: a payload of its tag and field.
+    fn shared(self) -> overlap::Step<u32> {
+        match self {
+            Step::Field(i) => overlap::Step::Field(i),
+            Step::Index => overlap::Step::Index,
+            Step::Payload(t, i) => overlap::Step::Payload(Some((t, i))),
+        }
+    }
 }
 
 /// Whether two places of which `None` is of no known place may share
