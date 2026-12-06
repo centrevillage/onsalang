@@ -17,8 +17,11 @@
 | 組込み | std の `impl` / `target` 宣言。Rust に残すのは `Prim`、§6.3 の暫定の表、`as`、lang item（`onsa_sema/src/lang.rs`）、`from_fn` の展開だけ | R-79、S-71 |
 | `Prim` の表（std の `target` 宣言ごとの行と、後端が実装する演算の分類） | `onsa_sema::prim`。署名の段の後に一度、宣言ごとの行を `Analysis.prims` に記録し、降下はそれを具体化する（後端は `onsa_core::prim` の再輸出で読む）。シグネチャ、rt と効果は std の宣言が正で、行の引数の数と rt は単体テストで突き合わせる写し。後端が与えるかは後端ごとの `supports` | R-79、R-81、S-69 |
 | `as` の表 | sema と検証器で共有する | R-81 |
-| 場所の重なり | 一つの関数 | R-81 (3)、E0702、E0715 |
-| 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定は今 `walk::nrvo`（C の後端と `lower/moves.rs` が呼ぶ。§12.7 どおりの判定と記録は W8-05） | R-80 (2)、R-81 |
+| 場所の重なり | 一つの関数（段の関係は `onsa_sema::overlap::meet`。sema の `advance`、Core の `paths::disjoint`・`order::Index::down` が読む） | R-81 (3)、E0702、E0715 |
+| 集成体の値を作る間に読む場所 | `paths::built_reads`（正規化の (DST) と V-13） | R-81 (3)、S-76、W8-05 |
+| ビューの局所変数が見る場所 | `alias::Table::record`（正規化と検証器が同じ文から作る）、読みは `paths::resolved` | S-76、W8-05 |
+| 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
+| 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
 | 到達と `walk` | Core の `reach` | R-80 (3) |
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |

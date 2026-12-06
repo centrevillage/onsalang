@@ -9,6 +9,7 @@ pub struct FnDef {
     rt: bool, locals: Vec<Local>, body: Block,
     decl: Option<DefId>,                  // 元の宣言。`__eq`・`__ord`・`__drop` と flow の生成する関数は None（S-911）
     hoisted: Vec<LocalId>,                // 記憶域を関数の高さに置く局所変数（R-481。下の注）
+    ret_local: Option<LocalId>,           // 本体を持つ sret の関数の返り値の置き場所の局所変数（V-14、`lower::result`）
 }
 pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
                 If(Expr, Block, Block), While(Expr, Block), ForRange { local: LocalId, lo: Expr, hi: Expr, body: Block, inclusive: bool },
