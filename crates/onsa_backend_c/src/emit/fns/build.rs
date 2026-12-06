@@ -9,6 +9,11 @@ use onsa_core::walk::made_apart;
 /// ([`FnEmitter::apart`]).
 pub(super) type Apart = HashSet<*const Expr>;
 
+/// The length above which a `Repeat` is a loop built in its place
+/// ([`FnEmitter::fill`]), not an initializer ([`FnEmitter::expr`]): the one
+/// value both read (another in one only recurses without end).
+pub(super) const REPEAT_INIT_MAX: u32 = 8;
+
 impl<'a, 'm> FnEmitter<'a, 'm> {
     /// Of the literal `e` at a destination, the literals in it (itself too)
     /// built element by element, when it holds, through literals, (i) an
@@ -33,7 +38,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Tuple(xs) | ExprKind::Array(xs) => any(&mut xs.iter()),
             ExprKind::Variant { ty, tag, fields } => any(&mut fields.iter()) | self.cx.short.contains(&(*ty, *tag)),
-            ExprKind::Repeat { n, .. } => *n > 8,
+            ExprKind::Repeat { n, .. } => *n > REPEAT_INIT_MAX,
             _ => return made_apart(e, &self.cx.m.tys),
         };
         if apart {
@@ -81,6 +86,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// order written, which is Core's (V-10): one of `set` built apart again,
     /// another assigned ([`Self::assign_value`]). A `Repeat` is a loop of
     /// its element, evaluated once (§3.5).
+    // SPEC-GAP(S-1266): an element that panics leaves the parts before it
+    // written: the value of the place after a panic is not promised.
     fn fill(&mut self, target: &str, e: &Expr, set: &Apart) -> R<()> {
         let base = (target.to_string(), false);
         let parts: Vec<(String, &Expr)> = match &e.kind {

@@ -7,6 +7,7 @@ use crate::emit::{c_string, f32_lit, f64_lit, int_lit};
 use crate::names::{ident, qualified};
 use crate::{EmitOptions, emit};
 
+mod build_tests;
 mod names_tests;
 
 /// The types of these modules, in one table each of them starts from: `E`

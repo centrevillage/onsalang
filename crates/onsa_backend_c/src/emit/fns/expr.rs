@@ -152,8 +152,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let vs = self.operands(&refs)?;
                 Ok(format!("(({tn}){})", consts::array_init(self.cx, e.ty, &vs)))
             }
-            // Of more than 8, a loop in a temporary (`build`).
-            ExprKind::Repeat { n, .. } if *n > 8 => self.named(e),
+            // Of more than `REPEAT_INIT_MAX` (8), a loop in a temporary (`build`).
+            ExprKind::Repeat { n, .. } if *n > super::build::REPEAT_INIT_MAX => self.named(e),
             ExprKind::Repeat { elem, n } => {
                 let tn = self.cx.names.name(e.ty);
                 let v = self.once(elem)?;
