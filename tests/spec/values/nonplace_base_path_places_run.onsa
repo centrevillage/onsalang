@@ -194,3 +194,21 @@ test "an array field of an if of borrowed structs passed as the planes" {
   assert pl_planes_field(true, mkhh(1), mkhh(3)) == 3
   assert pl_planes_field(false, mkhh(1), mkhh(3)) == 7
 }
+
+// W8-04 U13/b (a hole of the net): a tail that does not end (`panic`, §9.2) gives no value, so the base's tails
+// that do are places still and the path is read where it stands (§5.2). Only the arm that is a place is run.
+fn pl_if_panic(c: Bool, ba: [Buf[F32]; 2]) -> U32 {
+  (if c { ba } else { panic("no") })[1].len()
+}
+
+fn pl_match_panic(o: Option[U32], ha: H) -> U32 {
+  (match o { Some(_) => ha, None => panic("no") }).b.len()
+}
+
+test "a path from an if whose other arm panics" {
+  assert pl_if_panic(true, two(mk(3), mk(4))) == 4
+}
+
+test "a field from a match whose other arm panics" {
+  assert pl_match_panic(Some(1), mkh(5)) == 5
+}
