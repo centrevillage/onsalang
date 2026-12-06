@@ -475,7 +475,7 @@ pub fn run_target(target: &str, seqs: &[&Seq], out: &BuildOutput) -> TargetRun {
     }
     let dir = c::scratch_dir("onsa_host", "");
     let program = driver::program(out, &plans);
-    let built = c::compile_driver(&tool, out, &dir, "host_driver.c", &program.source, driver::PANIC_HANDLER, &[]);
+    let built = c::compile_driver(&tool, out, &dir, "host_driver.c", &program.source, driver::PANIC_HANDLER, &[], None);
     if let Ok(exe) = &built {
         for (i, p) in plans.iter().enumerate() {
             let outcome = match run_seq(exe, i, p, tool.runner, program.seqs[i].as_ref()) {

@@ -83,6 +83,8 @@ pub struct CaseResult {
     /// Flows conformance did not compare: `(flow, reason)`.
     pub skipped: Vec<(String, String)>,
     pub compared: usize,
+    /// The warnings sorted as R-564's ([`c::sort`]), each a line of `notes`.
+    pub sorted: usize,
 }
 
 /// What an item found, before the list is applied.
@@ -254,6 +256,10 @@ pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
     });
     out.notes.extend(c::keep_or_remove(&scratch, "the files"));
     out.results = results.into_iter().flatten().collect();
+    if let Check::Unit(Toolchain { sorts: true, .. }) = item.check {
+        let n: usize = out.results.iter().map(|r| r.sorted).sum();
+        out.notes.push(format!("gcc maybe-uninitialized on a payload: {n} (R-564)"));
+    }
     out
 }
 
@@ -268,15 +274,19 @@ fn unit(id: &str, b: &Built, t: &Toolchain, dir: &Path) -> CaseResult {
         return r;
     }
     let source = out.files.last().map(|(n, _)| n.clone()).unwrap_or_default();
-    if let Err(e) =
-        c::write_files(dir, &out.files).and_then(|()| c::compile_object(t, &out.settings.platform.cflags, dir, &source))
+    let mut sorted = match c::write_files(dir, &out.files)
+        .and_then(|()| c::compile_object(t, &out.settings.platform.cflags, dir, &source))
     {
-        r.problems.push(e);
-        return r;
-    }
+        Ok(s) => s,
+        Err(e) => {
+            r.problems.push(e);
+            return r;
+        }
+    };
     if b.conformance {
         let o = crate::conformance::run(out, t, &dir.join("conformance"));
         r.notes = o.report;
+        sorted.extend(o.sorted);
         r.problems.extend(o.problems);
         r.skipped = o.skipped;
         r.compared = o.compared;
@@ -284,6 +294,8 @@ fn unit(id: &str, b: &Built, t: &Toolchain, dir: &Path) -> CaseResult {
             r.problems.push("conformance compared no flow (every exported flow was skipped)".into());
         }
     }
+    r.sorted = sorted.len();
+    r.notes.extend(sorted.into_iter().map(|w| format!("gcc maybe-uninitialized on a payload (R-564): {w}")));
     r
 }
 
@@ -569,6 +581,7 @@ mod tests {
                 off: &[],
                 levels: &[],
                 runner: c::Runner::Native,
+                sorts: false,
             }),
         };
         let r = check(&item, &[]);

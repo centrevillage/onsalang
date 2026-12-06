@@ -532,11 +532,11 @@ fn c_build(
     meta: &FlowMeta,
     shape: &Shape,
     t: &Toolchain,
-    dir: &Path,
+    (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<std::path::PathBuf, String> {
     let dir = dir.join(&api.symbol);
     let driver = c_driver(api, shape, meta.layout.bulk_size, out.settings.panic);
-    c::compile_driver(t, out, &dir, "driver.c", &driver, "onsa_conformance_panic", &[])
+    c::compile_driver(t, out, &dir, "driver.c", &driver, "onsa_conformance_panic", &[], Some(sorted))
 }
 
 /// Run the program with `input` on stdin, within [`c::RUN_TIMEOUT`].
@@ -585,6 +585,8 @@ pub struct Outcome {
     pub compared: usize,
     /// The flows not compared, with the reason: counted, never dropped (R-113 3).
     pub skipped: Vec<(String, String)>,
+    /// The warnings of the compiles sorted ([`c::sort`], R-564).
+    pub sorted: Vec<String>,
 }
 
 /// Run every flow the build exported in both, with the C of toolchain `t`.
@@ -618,7 +620,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 continue;
             }
         };
-        match compare_flow(out, api, meta, &shape, t, dir) {
+        match compare_flow(out, api, meta, &shape, t, (dir, &mut outcome.sorted)) {
             Ok(line) => {
                 outcome.compared += 1;
                 outcome.report.push(format!("{}: {line}", meta.name));
@@ -638,10 +640,10 @@ fn compare_flow(
     meta: &FlowMeta,
     shape: &Shape,
     t: &Toolchain,
-    dir: &Path,
+    (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<String, String> {
     let exact = !reaches_transcendental(&out.module, meta);
-    let exe = c_build(out, api, meta, shape, t, dir)?;
+    let exe = c_build(out, api, meta, shape, t, (dir, sorted))?;
     let labels: Vec<String> = shape
         .outputs
         .iter()
@@ -773,7 +775,14 @@ mod tests {
         assert!(Shape::of(&out.module, &odd).unwrap_err().contains("1 `block` inputs but 0 fields"));
         // Through `run`: counted in `skipped`, nothing compiled.
         out.module.flows[0].outputs[0].1 = Types::UNIT;
-        let t = Toolchain { cc: "onsa-no-such-cc", flags: &[], off: &[], levels: &[], runner: Runner::Native };
+        let t = Toolchain {
+            cc: "onsa-no-such-cc",
+            flags: &[],
+            off: &[],
+            levels: &[],
+            runner: Runner::Native,
+            sorts: false,
+        };
         let o = run(&out, &t, Path::new("/nonexistent"));
         assert_eq!(o.compared, 0);
         assert!(o.problems.is_empty(), "{:?}", o.problems);

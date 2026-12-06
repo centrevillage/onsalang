@@ -23,6 +23,11 @@
 //! with it, `c-gcc-strict`, which had become the same check as `c-gcc`.
 //! (`c-header-strict` is not such a pair: it checks other standards.)
 //!
+//! One warning is sorted, not switched off: gcc's `-Wmaybe-uninitialized`
+//! is left a warning (a toolchain that [`Toolchain::sorts`]) and each is
+//! judged ([`sort`]): the known false positive on a read of a payload
+//! (R-564) is counted, any other fails.
+//!
 //! A compiler that is not on the PATH fails the item: nothing is skipped
 //! silently (R-113 3).
 //!
@@ -129,6 +134,8 @@ pub fn driver_preamble(headers: &[&str]) -> String {
 /// panic handler as `ONSA_PANIC_HANDLER`, and [`SANITIZED_DEFINE`] when the
 /// toolchain runs under the sanitizers (they take the signals). The one
 /// compile of the conformance harness, the host steps and the vectors.
+/// With `sorted`, the warnings [`sort`] sorts go there; without, none is.
+#[allow(clippy::too_many_arguments)]
 pub fn compile_driver(
     t: &Toolchain,
     out: &onsa_driver::BuildOutput,
@@ -137,6 +144,7 @@ pub fn compile_driver(
     driver: &str,
     panic_handler: &str,
     extra: &[&str],
+    sorted: Option<&mut Vec<String>>,
 ) -> Result<std::path::PathBuf, String> {
     write_files(dir, &out.files)?;
     let source = &out.files.last().ok_or("the build wrote no file")?.0;
@@ -149,7 +157,14 @@ pub fn compile_driver(
         cmd.arg(format!("-D{SANITIZED_DEFINE}"));
     }
     cmd.arg(dir.join(source)).arg(&d).arg("-o").arg(&exe).arg("-lm");
-    compile(&mut cmd, &format!("{} ({driver_file})", t.cc))?;
+    let what = format!("{} ({driver_file})", t.cc);
+    match sorted {
+        Some(s) if t.sorts => {
+            let report = run(cmd.arg(SORT_FLAG), &what)?;
+            s.extend(sort(&report).map_err(|e| format!("{what}: {e}"))?.into_iter().map(|at| format!("{what}: {at}")))
+        }
+        _ => compile(&mut cmd, &what)?,
+    }
     Ok(exe)
 }
 
@@ -385,6 +400,8 @@ pub struct Toolchain {
     /// (§13.4: no warning at any level).
     pub levels: &'static [&'static str],
     pub runner: Runner,
+    /// gcc's `-Wmaybe-uninitialized` is left a warning and sorted ([`sort`], R-564).
+    pub sorts: bool,
 }
 
 /// One compiler of the header check.
@@ -468,7 +485,7 @@ const fn unit(
     levels: &'static [&'static str],
     runner: Runner,
 ) -> Check {
-    Check::Unit(Toolchain { cc, flags, off, levels, runner })
+    Check::Unit(Toolchain { cc, flags, off, levels, runner, sorts: false })
 }
 
 const fn header(
@@ -484,7 +501,17 @@ const fn header(
 /// The C checks, one gate item each (Q-07).
 pub const ITEMS: &[Item] = &[
     Item { name: "c-clang", check: unit("clang", &[], &[], &[], Runner::Native) },
-    Item { name: "c-gcc", check: unit("gcc-15", &[], &[], &["-O0"], Runner::Native) },
+    Item {
+        name: "c-gcc",
+        check: Check::Unit(Toolchain {
+            cc: "gcc-15",
+            flags: &[],
+            off: &[],
+            levels: &["-O0"],
+            runner: Runner::Native,
+            sorts: true,
+        }),
+    },
     Item { name: "c-sanitize", check: unit("clang", SANITIZE, &[], &[], Runner::Sanitized) },
     Item { name: "c-x86", check: unit("clang", &["-arch", "x86_64"], &[], &[], Runner::Rosetta) },
     Item {
@@ -536,11 +563,78 @@ pub fn write_files(dir: &Path, files: &[(String, String)]) -> Result<(), String>
 
 /// Run a compiler; its diagnostics when it fails.
 pub fn compile(cmd: &mut Command, what: &str) -> Result<(), String> {
+    run(cmd, what).map(drop)
+}
+
+/// Run a compiler; its report when it passes, its diagnostics when it fails.
+fn run(cmd: &mut Command, what: &str) -> Result<String, String> {
     let out = cmd.output().map_err(|e| format!("cannot run the compiler for {what}: {e}"))?;
+    let report = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() {
-        return Err(format!("{what} failed ({}):\n{}", out.status, head(&String::from_utf8_lossy(&out.stderr))));
+        return Err(format!("{what} failed ({}):\n{}", out.status, head(&report)));
     }
-    Ok(())
+    Ok(report)
+}
+
+/// Leaves gcc's `-Wmaybe-uninitialized` a warning under `-Werror`, for [`sort`].
+const SORT_FLAG: &str = "-Wno-error=maybe-uninitialized";
+
+/// The warnings of `report`, of a compile that passed with [`SORT_FLAG`]
+/// (`-Werror` left those of it alone), each of the known false positive of
+/// gcc (R-564) as `<file>:<line>:<col>`; another warning fails.
+///
+/// The known one: gcc's `-Wmaybe-uninitialized` at the variable that the
+/// statement at its position writes, `<name> = <base>.u.v_<V>.f<n>;` (of
+/// `T <name> = …;` too), whose value is one read of a payload as the C
+/// backend writes it (`payload_access`; the C of an enum is its `tag` and
+/// its union `u`), in a C file that declares no other `u` (`T u;`: a field
+/// `u` of a struct would read the same). gcc does not tie the union to the
+/// tag, and warns of a path where the variant read was not made. None is
+/// read: the backend reads a payload only where Core does, and lowering
+/// reads one only under a test of its tag (the arm of a `Switch` on it, or
+/// right of `tag(q) == k` under `&&`): the patterns (`lower/body/pat.rs`),
+/// `?` (`lower_try`), the derived `==` and order (`lower/eq.rs`,
+/// `lower/ord.rs`), `__drop` (`lower/drop.rs`) and the events of a flow
+/// (`lower/flow/chain.rs`); no rule of the verifier checks it (V-11 takes
+/// a read as a fact of its tag), the interpreter stops with an internal
+/// error on a read of another variant (`eval_payload`). A variant made
+/// writes every field of its payload (V-01: one value a field; the
+/// initializer and `fill` write each).
+pub fn sort(report: &str) -> Result<Vec<String>, String> {
+    let mut known = Vec::new();
+    for w in report.lines().filter(|l| l.contains(": warning: ")) {
+        match known_false(w) {
+            Some(at) => known.push(at),
+            None => return Err(format!("a warning that is not R-564's:\n{}", head(report))),
+        }
+    }
+    Ok(known)
+}
+
+/// Of the warning line `w`, its position when it is of R-564 ([`sort`]).
+fn known_false(w: &str) -> Option<String> {
+    let (at, msg) = w.split_once(": warning: ")?;
+    msg.ends_with("[-Wmaybe-uninitialized]").then_some(())?;
+    let mut parts = at.rsplitn(3, ':');
+    let (col, line, file) = (parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<usize>().ok()?, parts.next()?);
+    let text = std::fs::read_to_string(file).ok()?;
+    let other_u = text.match_indices(" u;").any(|(i, _)| !text[..i].ends_with('}'));
+    let stmt = text.lines().nth(line.checked_sub(1)?)?.get(col.checked_sub(1)?..)?;
+    let (name, value) = stmt.trim_end().strip_suffix(';')?.split_once(" = ")?;
+    let (rest, n) = value.rsplit_once(".f")?;
+    let (base, v) = rest.rsplit_once(".u.v_")?;
+    let mut depth = 0usize;
+    let lvalue = base.replace("->", ".").chars().all(|c| {
+        depth = match c {
+            '[' => depth + 1,
+            ']' => depth.saturating_sub(1),
+            _ => depth,
+        };
+        depth > 0 || c == ']' || c.is_ascii_alphanumeric() || "_.*()".contains(c)
+    });
+    let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let digits = !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
+    (!other_u && ident(name) && ident(v) && digits && !base.is_empty() && lvalue).then(|| at.to_string())
 }
 
 /// The lines of a compiler's report that the summary shows.
@@ -569,12 +663,20 @@ pub fn command(t: &Toolchain, target_flags: &[String], dir: &Path) -> Command {
 
 /// Compile the C source of a build to an object in `dir` (the files must be
 /// written there), at the target's level and then at each of the
-/// toolchain's [`Toolchain::levels`]; the first failure.
-pub fn compile_object(t: &Toolchain, target_flags: &[String], dir: &Path, source_name: &str) -> Result<(), String> {
+/// toolchain's [`Toolchain::levels`]; the first failure, or the warnings
+/// sorted ([`sort`]), each with its compile.
+pub fn compile_object(
+    t: &Toolchain,
+    target_flags: &[String],
+    dir: &Path,
+    source_name: &str,
+) -> Result<Vec<String>, String> {
+    let mut sorted = Vec::new();
     for (mut c, what) in object_compiles(t, target_flags, dir, source_name) {
-        compile(&mut c, &what)?;
+        let report = run(c.args(t.sorts.then_some(SORT_FLAG)), &what)?;
+        sorted.extend(sort(&report).map_err(|e| format!("{what}: {e}"))?.into_iter().map(|at| format!("{what}: {at}")));
     }
-    Ok(())
+    Ok(sorted)
 }
 
 /// The commands of [`compile_object`], each with its name in a failure
@@ -701,6 +803,53 @@ mod tests {
         for name in ["c-clang", "c-sanitize", "c-x86"] {
             assert_eq!(of(name).len(), 1, "{name}");
         }
+    }
+
+    /// R-564: of gcc's warnings, `-Wmaybe-uninitialized` at the variable a
+    /// read of a payload is written to is sorted; another warning, one of no
+    /// position, at another place, or in a C file that declares a `u` of its
+    /// own (a field), fails.
+    #[test]
+    fn gcc_on_a_read_of_a_payload_is_sorted() {
+        let dir = scratch_dir("onsa_test", "sort");
+        let c = "typedef struct E { uint8_t tag; union { struct { int32_t f0; int32_t f1; } v_Ok; } u; } E;\n\
+                 \x20 E x = o.u.v_Ok.f0;\n\
+                 \x20 uint32_t k = (*v).u.v_T.f1;\n\
+                 \x20 k = xs.a[onsa_idx(i, UINT32_C(3), \"m.onsa\", 4)].u.v_A.f2;\n\
+                 \x20 uint32_t y = z;\n\
+                 \x20 uint32_t s = a + o.u.v_Ok.f0;\n";
+        let plain = dir.join("s.c");
+        let with_u = dir.join("u.c");
+        write_files(&dir, &[("s.c".into(), c.into()), ("u.c".into(), format!("struct S {{ uint32_t u; }};\n{c}"))])
+            .unwrap();
+        let warn = |file: &Path, at: &str, w: &str| {
+            format!("{}:{at}: warning: 'o' may be used uninitialized [{w}]", file.display())
+        };
+        let m = "-Wmaybe-uninitialized";
+        let known = [warn(&plain, "2:5", m), warn(&plain, "3:12", m), warn(&plain, "4:3", m)];
+        let report = format!(
+            "In function 'f':\n{}\n  2 |   E x = o.u.v_Ok.f0;\n{}\nnote: 'o' declared here\n{}\n",
+            known[0], known[1], known[2]
+        );
+        let sorted = sort(&report).unwrap();
+        assert_eq!(sorted.len(), 3, "{sorted:?}");
+        assert!(sorted[0].ends_with("s.c:2:5"), "{sorted:?}");
+        assert_eq!(sort("").unwrap(), Vec::<String>::new());
+        let others = [
+            warn(&plain, "5:12", m),                // a local that is no payload
+            warn(&plain, "6:12", m),                // a payload in a sum
+            warn(&plain, "2:3", m),                 // not at the variable
+            warn(&plain, "2:5", "-Wuninitialized"), // another warning
+            warn(&plain, "2:5", "-Wunused-variable"),
+            warn(&with_u, "3:5", m),                                      // `.u` may be a field
+            warn(&dir.join("none.c"), "2:5", m),                          // no file
+            format!("cc1: warning: 'o' may be used uninitialized [{m}]"), // no position
+        ];
+        for w in others {
+            let e = sort(&format!("{}\n{w}\n", known[0])).unwrap_err();
+            assert!(e.contains("not R-564's") && e.contains(&w), "{w}: {e}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// No item switches a warning off since W2-09 (R-67, S-54): every C check

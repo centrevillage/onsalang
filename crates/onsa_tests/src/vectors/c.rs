@@ -228,8 +228,16 @@ pub fn run_with(root: &Path, data: &Data, list: &Pending, tools: &[&'static Item
                     let (source, inputs, ops, records, build) = (&source, &inputs, &ops, &records, &build);
                     s.spawn(move || {
                         let Check::Unit(t) = item.check else { unreachable!("toolchains() keeps the units") };
-                        let exe =
-                            c::compile_driver(&t, build, &dir, "vectors_driver.c", source, PANIC_HANDLER, &["-w"])?;
+                        let exe = c::compile_driver(
+                            &t,
+                            build,
+                            &dir,
+                            "vectors_driver.c",
+                            source,
+                            PANIC_HANDLER,
+                            &["-w"],
+                            None,
+                        )?;
                         run_rows(&exe, t.runner, inputs, ops, records)
                     })
                 })
