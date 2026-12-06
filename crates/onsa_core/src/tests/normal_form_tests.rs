@@ -571,14 +571,15 @@ fn a_literal_assigned_that_reads_its_place_through_a_view_is_rejected() {
 }
 
 /// W8-03 C4b3: a read of a chain whose bottom is a view of no place a path
-/// knows (`[s][0]`, made by hand: no source makes one, E0710) meets every
+/// knows (`[s; 1][0]`, made by hand: no source makes one, E0710; of an array
+/// literal `paths::tails` reads each element, W8-05 U3f) meets every
 /// place (`paths::reads` gives `None`): V-30 of an index of the place read
 /// where the value writes, and where it defines a local, and V-13 of a
 /// literal assigned.
 #[test]
 fn a_read_of_a_view_of_no_known_place_meets_every_place() {
     let ps = "s: Span[U32], xs: [U32; 3], k: U32";
-    // `s` (the local 0) in the index or the value of the assignment `at` read through `[s][0]`.
+    // `s` (the local 0) in the index or the value of the assignment `at` read through `[s; 1][0]`.
     let found = |body: &str, at: usize, decl: bool| {
         let body = fun(ps, "U32", body);
         assert!(rules(&body).is_empty(), "{body}");
@@ -594,7 +595,8 @@ fn a_read_of_a_view_of_no_known_place_meets_every_place() {
                 *e = Expr::new(d.ty, sp(), ExprKind::Block(Block { stmts: vec![decl], value: Some(Box::new(d)) }));
             }
             let zero = Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(0)));
-            let unknown = Expr::new(spans, sp(), ExprKind::Array(vec![local(LocalId(0), span)]));
+            let unknown = ExprKind::Repeat { elem: Box::new(local(LocalId(0), span)), n: 1 };
+            let unknown = Expr::new(spans, sp(), unknown);
             let unknown = ExprKind::Index { base: Box::new(unknown), index: Box::new(zero), bounds: Bounds::Known };
             let mut swap = |e: &mut Expr| {
                 if matches!(e.kind, ExprKind::Local(LocalId(0))) {
@@ -610,7 +612,7 @@ fn a_read_of_a_view_of_no_known_place_meets_every_place() {
         });
         found.iter().map(|b| b.error.rule).collect::<Vec<_>>()
     };
-    // The base `[s]` is no chain, V-31 too (N6).
+    // The base `[s; 1]` is no chain, V-31 too (N6).
     let v30 = "  var k2 = k\n  var ys = xs\n  ys[s.len() % 3] = bump(inout k2)\n  ys[0] +% k2";
     assert_eq!(found(v30, 2, false), [Rule::V31, Rule::V30]);
     let defined = "  var ys = xs\n  let d = k\n  ys[s.len() % 3] = d\n  ys[0]";

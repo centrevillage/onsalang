@@ -227,7 +227,6 @@ impl Walk<'_> {
     /// at `at` that names place `p` by it.
     pub(super) fn named(&mut self, ty: CTy, p: Place, write: bool, at: Span) -> (LocalId, Stmt) {
         let l = self.local(Local { name: "__r".into(), ty, kind: LocalKind::Alias { write } });
-        self.alias.name(l, &p);
         (l, Stmt { span: at, kind: StmtKind::Alias(l, p) })
     }
 }

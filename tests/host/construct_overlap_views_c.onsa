@@ -194,6 +194,177 @@
 //   { call = "fn", args = { x = 1 }, status = 0, result = 104321 },
 //   { call = "fn", args = { x = 5 }, status = 0, result = 508765 },
 // ]
+//
+// # W8-05 U3f: a view the value reads is an `if` or a `match` of views, at a field of a generated `In` or an element of a planar literal, or a view of one (an element, a slice), beside a call that writes (`bump`): it may view the
+// # destination, so the value is made apart (§12.7; §5.2: the arm that is taken decides). `a = [x, x + 1, x + 2, x + 3]` and `b = [x + 4, x + 5, x + 6, x + 7]`; the result is a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3].
+// # `a = mkin(pair.In { l: if c == 1 { b.slice(1, 3) } else { a.slice(2, 4) }, r: b.slice(1, 3) })`: x = 1, c = 0: l = [3, 4], r = [6, 7], a = [7, 6, 4, 3] = 7643. c = 1: l = [6, 7], a = [7, 6, 7, 6] = 7676.
+// # x = 5, c = 0: l = [7, 8], r = [10, 11], a = [11, 10, 8, 7] = 11000 + 1000 + 80 + 7 = 12087. (Built in `a`, l reads 9 and a = [7, 6, 9, 9] = 7699.)
+// [[test.host]]
+// name = "c: an array assigned the call that is given a generated `In` whose view is an `if` of a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_if_l"
+// steps = [
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 7643 },
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 7676 },
+//   { call = "fn", args = { c = 0, x = 5 }, status = 0, result = 12087 },
+// ]
+//
+// # `a = mkin(pair.In { l: b.slice(1, 3), r: if c == 1 { b.slice(1, 3) } else { a.slice(2, 4) } })`: x = 1, c = 0: l = [6, 7], r = [3, 4], a = [4, 3, 7, 6] = 4376. c = 1: r = [6, 7], a = [7, 6, 7, 6] = 7676. (Built in `a`: [9, 9, 7, 6] = 9976.)
+// [[test.host]]
+// name = "c: an array assigned the call that is given a generated `In` whose other view is an `if` of a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_if_r"
+// steps = [
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 4376 },
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 7676 },
+// ]
+//
+// # `a = mkpl([if c == 1 { b.slice(0, 2) } else { a.slice(0, 2) }, b.slice(2, 4)])`: x = 1, c = 0: [[1, 2], [7, 8]] gives [8, 7, 2, 1] = 8721. c = 1: [[5, 6], [7, 8]] gives [8, 7, 6, 5] = 8765. (Built in `a`: [8, 7, 9, 9] = 8799.)
+// [[test.host]]
+// name = "c: an array assigned the call that is given an array of views whose element is an `if` of a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_planar_if"
+// steps = [
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 8721 },
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 8765 },
+// ]
+//
+// # `a = mkin(pair.In { l: match sel(c) { Sel.A => a.slice(0, 2), Sel.B => b.slice(0, 2), Sel.C => b.slice(2, 4) }, r: b.slice(2, 4) })` (`sel(0)` is `Sel.A`, `sel(1)` `Sel.B`, else `Sel.C`): x = 1, r = [7, 8].
+// # c = 0: l = [1, 2], a = [8, 7, 2, 1] = 8721. c = 1: l = [5, 6], 8765. c = 2: l = [7, 8], a = [8, 7, 8, 7] = 8787.
+// [[test.host]]
+// name = "c: an array assigned the call that is given a generated `In` whose view is a `match` of a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_match"
+// steps = [
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 8721 },
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 8765 },
+//   { call = "fn", args = { c = 2, x = 1 }, status = 0, result = 8787 },
+// ]
+//
+// # `a = mkin(pair.In { l: if c == 1 { b.slice(0, 2) } else { b.slice(2, 4) }, r: if c == 2 { a.slice(0, 2) } else { b.slice(0, 2) } })`: x = 1. c = 0: l = [7, 8], r = [5, 6], a = [6, 5, 8, 7] = 6587.
+// # c = 1: l = [5, 6], a = [6, 5, 6, 5] = 6565. c = 2: l = [7, 8], r = [1, 2], a = [2, 1, 8, 7] = 2187. (Built in `a`, c = 2: [9, 9, 8, 7] = 9987.)
+// [[test.host]]
+// name = "c: an array assigned the call that is given a generated `In` of two `if`s, one of a part of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_in_two_ifs"
+// steps = [
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 6587 },
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 6565 },
+//   { call = "fn", args = { c = 2, x = 1 }, status = 0, result = 2187 },
+// ]
+//
+// # `a[0] = mk2p((if c == 1 { a.slice(0, 1) } else { b.slice(0, 1) })[0], bump(inout n))` (§3.5: the arguments in order, `bump` makes n = 1 and gives 1; `mk2p` fills the array it returns with 9 and then reads `p`, borrowed: [p[1] + k, p[0] + k]).
+// # a = [[x, x + 1], [x + 2, x + 3]], b = [[x + 4, x + 5], [x + 6, x + 7]], the result a[0][0] * 1000 + a[0][1] * 100 + a[1][0] * 10 + a[1][1] + n. x = 1, c = 1: p = [1, 2], a[0] = [3, 2]: 3000 + 200 + 30 + 4 + 1 = 3235.
+// # c = 0: p = [5, 6], a[0] = [7, 6]: 7635. (Built in `a[0]`, c = 1: [10, 11]: 11135.)
+// [[test.host]]
+// name = "c: an element array assigned the call that is given an element of an `if` of views of it, beside a call that writes"
+// target = "host"
+// fn = "construct_overlap_views_c.view_if_elem"
+// steps = [
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 3235 },
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 7635 },
+// ]
+//
+// # `a[0] = mk2p((if c == 1 { a.slice(0, 1) } else { b.slice(0, 1) })[0], 0)`: x = 1, c = 1: a[0] = [2, 1]: 2000 + 100 + 34 = 2134. c = 0: a[0] = [6, 5]: 6534. (Built in `a[0]`, c = 1: [9, 9]: 9934.)
+// [[test.host]]
+// name = "c: an element array assigned the call that is given an element of an `if` of views of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_if_elem0"
+// steps = [
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 2134 },
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 6534 },
+// ]
+//
+// # `a = mk3((if c == 1 { a.slice(0, 4) } else { b.slice(0, 4) }).slice(1, 3), bump(inout n))` (`mk3` fills the array it returns with 9 and then reads the view: [xs[1] + k, xs[0] + k, xs[1] + 10, xs[0] + 10]); the result a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3] + n.
+// # x = 1, c = 1: xs = [2, 3], k = 1, a = [4, 3, 13, 12]: 4000 + 300 + 130 + 12 + 1 = 4443. c = 0: xs = [6, 7], a = [8, 7, 17, 16]: 8000 + 700 + 170 + 16 + 1 = 8887. (Built in `a`, c = 1: [10, 10, 19, 20]: 11211.)
+// [[test.host]]
+// name = "c: an array assigned the call that is given a slice of an `if` of views of it, beside a call that writes"
+// target = "host"
+// fn = "construct_overlap_views_c.view_if_slice"
+// steps = [
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 4443 },
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 8887 },
+// ]
+//
+// # `a = mk3((if c == 1 { a.slice(0, 4) } else { b.slice(0, 4) }).slice(1, 3), 0)`: x = 1, c = 1: a = [3, 2, 13, 12] = 3342. c = 0: a = [7, 6, 17, 16] = 7786.
+// [[test.host]]
+// name = "c: an array assigned the call that is given a slice of an `if` of views of it"
+// target = "host"
+// fn = "construct_overlap_views_c.view_if_slice0"
+// steps = [
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 3342 },
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 7786 },
+// ]
+//
+// # W8-05 U3f: a `let` of a view of a borrowed argument in a block (§5.4), whose destination is a local `r` the view does not view; the callee is given a = [x, x + 1, x + 2, x + 3] and its result read as above.
+// # `for _ in 0 ..< 2 { let w = { xs }; r = mk2(w) }`, `let w = { { xs } }` and `let v = { xs }; let w = { v }` before `r = mk2(w)`: [x + 1, x, x + 11, x + 10], x = 1: 2231, x = 5: 6675.
+// # `let k = { i }; r = mkin(k)` of `pair.In { l: a.slice(0, 2), r: a.slice(2, 4) }` and `let q = { ps }; r = mkpl(q)` of `[a.slice(0, 2), a.slice(2, 4)]`: [x + 3, x + 2, x + 1, x], x = 1: 4321, x = 5: 8765.
+// [[test.host]]
+// name = "c: a call that binds a view of its argument in a block, in a loop"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_loop"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6675 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call that binds a view of its argument in two blocks"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_nested"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6675 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call that binds a view of a view of its argument in blocks"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_chain"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2231 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6675 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call that binds its generated `In` in a block"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_in"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call that binds its array of views in a block"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_planar"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// # `let w = { xs }; r = [w[1], w[0], 7, 8]` gives [x + 1, x, 7, 8], and `let w = if c == 1 { xs } else { xs.slice(1, 3) }` before it [x + 1, x, 7, 8] (c = 1) or [x + 2, x + 1, 7, 8]; the result o * 10000 + p of the two.
+// # x = 1, c = 0: 2178 * 10000 + 3278 = 21783278. c = 1: 21782178.
+// [[test.host]]
+// name = "c: a literal that reads a view bound in a block or an `if`"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_lit"
+// steps = [
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 21783278 },
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 21782178 },
+// ]
+//
+// # `let w = { xs }; r[w.len() % 4] = step(inout k)` of a view of 5 elements (`step` makes k = 1 and gives 1): r[1] = 1, r[0] + r[1] * 10 + k * 100 = 110. And `r[xs.len() % 4] = if c == 1 { let t = c + 1; t * 2 } else { 0 }`: r[1] = 4 (c = 1) or 0, r[0] + r[1] * 10;
+// # the result the first * 1000 + the second: c = 1: 110040. c = 0: 110000.
+// [[test.host]]
+// name = "c: an element assigned at an index that reads a view, of a value that writes or that defines a local"
+// target = "host"
+// fn = "construct_overlap_views_c.view_block_index"
+// steps = [
+//   { call = "fn", args = { c = 1, x = 1 }, status = 0, result = 110040 },
+//   { call = "fn", args = { c = 0, x = 1 }, status = 0, result = 110000 },
+// ]
 
 pub struct V {
   xs: [U32; 4],
@@ -261,6 +432,123 @@ fn via_in(i: pair.In) -> [U32; 4] {
 fn via_all(xs: Span[U32]) -> [U32; 4] {
   let v = xs
   mkfrom(v)
+}
+
+pub enum Sel {
+  A,
+  B,
+  C,
+}
+
+fn sel(t: U32) -> Sel {
+  if t == 0 {
+    Sel.A
+  } else if t == 1 {
+    Sel.B
+  } else {
+    Sel.C
+  }
+}
+
+fn mk2p(p: [U32; 2], k: U32) -> [U32; 2] {
+  var r: [U32; 2] = [9, 9]
+  r[0] = p[1] + k
+  r[1] = p[0] + k
+  r
+}
+
+fn mk3(xs: Span[U32], k: U32) -> [U32; 4] {
+  var r: [U32; 4] = [9; 4]
+  r[0] = xs[1] + k
+  r[1] = xs[0] + k
+  r[2] = xs[1] + 10
+  r[3] = xs[0] + 10
+  r
+}
+
+fn bump(inout n: U32) -> U32 {
+  n = n + 1
+  n
+}
+
+fn step(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn in_loop(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  for _ in 0 ..< 2 {
+    let w = { xs }
+    r = mk2(w)
+  }
+  r
+}
+
+fn in_nested(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  let w = { { xs } }
+  r = mk2(w)
+  r
+}
+
+fn in_chain(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  let v = { xs }
+  let w = { v }
+  r = mk2(w)
+  r
+}
+
+fn in_in(i: pair.In) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  let k = { i }
+  r = mkin(k)
+  r
+}
+
+fn in_planar(ps: [Span[U32]; 2]) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  let q = { ps }
+  r = mkpl(q)
+  r
+}
+
+fn in_lit(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  let w = { xs }
+  r = [w[1], w[0], 7, 8]
+  r
+}
+
+fn in_lit_if(xs: Span[U32], c: U32) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  let w = if c == 1 { xs } else { xs.slice(1, 3) }
+  r = [w[1], w[0], 7, 8]
+  r
+}
+
+fn in_index(xs: Span[U32]) -> U32 {
+  var r: [U32; 4] = [0; 4]
+  var k: U32 = 0
+  let w = { xs }
+  r[w.len() % 4] = step(inout k)
+  r[0] + r[1] * 10 + k * 100
+}
+
+fn in_index_let(xs: Span[U32], c: U32) -> U32 {
+  var r: [U32; 4] = [0; 4]
+  r[xs.len() % 4] = if c == 1 {
+    let t = c + 1
+    t * 2
+  } else {
+    0
+  }
+  r[0] + r[1] * 10
+}
+
+fn digits(r: [U32; 4]) -> U32 {
+  r[0] * 1000 + r[1] * 100 + r[2] * 10 + r[3]
 }
 
 @export
@@ -381,6 +669,122 @@ pub fn view_in_sep(x: U32) -> U32 {
   z.xs[0] * 100000 + z.ys[0] * 1000 + z.ys[1] * 100 + z.ys[2] * 10 + z.ys[3]
 }
 
+@export
+pub fn view_in_if_l(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  a = mkin(pair.In { l: if c == 1 { b.slice(1, 3) } else { a.slice(2, 4) }, r: b.slice(1, 3) })
+  digits(a)
+}
+
+@export
+pub fn view_in_if_r(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  a = mkin(pair.In { l: b.slice(1, 3), r: if c == 1 { b.slice(1, 3) } else { a.slice(2, 4) } })
+  digits(a)
+}
+
+@export
+pub fn view_planar_if(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  a = mkpl([if c == 1 { b.slice(0, 2) } else { a.slice(0, 2) }, b.slice(2, 4)])
+  digits(a)
+}
+
+@export
+pub fn view_in_match(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  a = mkin(pair.In { l: match sel(c) { Sel.A => a.slice(0, 2), Sel.B => b.slice(0, 2), Sel.C => b.slice(2, 4) }, r: b.slice(2, 4) })
+  digits(a)
+}
+
+@export
+pub fn view_in_two_ifs(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  a = mkin(pair.In { l: if c == 1 { b.slice(0, 2) } else { b.slice(2, 4) }, r: if c == 2 { a.slice(0, 2) } else { b.slice(0, 2) } })
+  digits(a)
+}
+
+@export
+pub fn view_if_elem(c: U32, x: U32) -> U32 {
+  var a = [[x, x + 1], [x + 2, x + 3]]
+  let b = [[x + 4, x + 5], [x + 6, x + 7]]
+  var n: U32 = 0
+  a[0] = mk2p((if c == 1 { a.slice(0, 1) } else { b.slice(0, 1) })[0], bump(inout n))
+  a[0][0] * 1000 + a[0][1] * 100 + a[1][0] * 10 + a[1][1] + n
+}
+
+@export
+pub fn view_if_elem0(c: U32, x: U32) -> U32 {
+  var a = [[x, x + 1], [x + 2, x + 3]]
+  let b = [[x + 4, x + 5], [x + 6, x + 7]]
+  a[0] = mk2p((if c == 1 { a.slice(0, 1) } else { b.slice(0, 1) })[0], 0)
+  a[0][0] * 1000 + a[0][1] * 100 + a[1][0] * 10 + a[1][1]
+}
+
+@export
+pub fn view_if_slice(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  var n: U32 = 0
+  a = mk3((if c == 1 { a.slice(0, 4) } else { b.slice(0, 4) }).slice(1, 3), bump(inout n))
+  digits(a) + n
+}
+
+@export
+pub fn view_if_slice0(c: U32, x: U32) -> U32 {
+  var a = [x, x + 1, x + 2, x + 3]
+  let b = [x + 4, x + 5, x + 6, x + 7]
+  a = mk3((if c == 1 { a.slice(0, 4) } else { b.slice(0, 4) }).slice(1, 3), 0)
+  digits(a)
+}
+
+@export
+pub fn view_block_loop(x: U32) -> U32 {
+  let a = [x, x + 1, x + 2, x + 3]
+  digits(in_loop(a))
+}
+
+@export
+pub fn view_block_nested(x: U32) -> U32 {
+  let a = [x, x + 1, x + 2, x + 3]
+  digits(in_nested(a))
+}
+
+@export
+pub fn view_block_chain(x: U32) -> U32 {
+  let a = [x, x + 1, x + 2, x + 3]
+  digits(in_chain(a))
+}
+
+@export
+pub fn view_block_in(x: U32) -> U32 {
+  let a = [x, x + 1, x + 2, x + 3]
+  digits(in_in(pair.In { l: a.slice(0, 2), r: a.slice(2, 4) }))
+}
+
+@export
+pub fn view_block_planar(x: U32) -> U32 {
+  let a = [x, x + 1, x + 2, x + 3]
+  digits(in_planar([a.slice(0, 2), a.slice(2, 4)]))
+}
+
+@export
+pub fn view_block_lit(c: U32, x: U32) -> U32 {
+  let a = [x, x + 1, x + 2, x + 3]
+  digits(in_lit(a)) * 10000 + digits(in_lit_if(a, c))
+}
+
+@export
+pub fn view_block_index(c: U32, x: U32) -> U32 {
+  let a = [x, x, x, x, x]
+  in_index(a) * 1000 + in_index_let(a, c)
+}
+
 test "an array assigned the call that is given a part of it" {
   assert view_slice(1) == 2231
   assert view_slice(5) == 6675
@@ -466,4 +870,87 @@ test "an array assigned the call that passes on a generated `In` of two views of
 test "an array that is a field assigned the call that is given a generated `In` of views of another field (they do not overlap)" {
   assert view_in_sep(1) == 104321
   assert view_in_sep(5) == 508765
+}
+
+test "an array assigned the call that is given a generated `In` whose view is an `if` of a part of it" {
+  assert view_in_if_l(0, 1) == 7643
+  assert view_in_if_l(1, 1) == 7676
+  assert view_in_if_l(0, 5) == 12087
+}
+
+test "an array assigned the call that is given a generated `In` whose other view is an `if` of a part of it" {
+  assert view_in_if_r(0, 1) == 4376
+  assert view_in_if_r(1, 1) == 7676
+}
+
+test "an array assigned the call that is given an array of views whose element is an `if` of a part of it" {
+  assert view_planar_if(0, 1) == 8721
+  assert view_planar_if(1, 1) == 8765
+}
+
+test "an array assigned the call that is given a generated `In` whose view is a `match` of a part of it" {
+  assert view_in_match(0, 1) == 8721
+  assert view_in_match(1, 1) == 8765
+  assert view_in_match(2, 1) == 8787
+}
+
+test "an array assigned the call that is given a generated `In` of two `if`s, one of a part of it" {
+  assert view_in_two_ifs(0, 1) == 6587
+  assert view_in_two_ifs(1, 1) == 6565
+  assert view_in_two_ifs(2, 1) == 2187
+}
+
+test "an element array assigned the call that is given an element of an `if` of views of it, beside a call that writes" {
+  assert view_if_elem(1, 1) == 3235
+  assert view_if_elem(0, 1) == 7635
+}
+
+test "an element array assigned the call that is given an element of an `if` of views of it" {
+  assert view_if_elem0(1, 1) == 2134
+  assert view_if_elem0(0, 1) == 6534
+}
+
+test "an array assigned the call that is given a slice of an `if` of views of it, beside a call that writes" {
+  assert view_if_slice(1, 1) == 4443
+  assert view_if_slice(0, 1) == 8887
+}
+
+test "an array assigned the call that is given a slice of an `if` of views of it" {
+  assert view_if_slice0(1, 1) == 3342
+  assert view_if_slice0(0, 1) == 7786
+}
+
+test "a call that binds a view of its argument in a block, in a loop" {
+  assert view_block_loop(1) == 2231
+  assert view_block_loop(5) == 6675
+}
+
+test "a call that binds a view of its argument in two blocks" {
+  assert view_block_nested(1) == 2231
+  assert view_block_nested(5) == 6675
+}
+
+test "a call that binds a view of a view of its argument in blocks" {
+  assert view_block_chain(1) == 2231
+  assert view_block_chain(5) == 6675
+}
+
+test "a call that binds its generated `In` in a block" {
+  assert view_block_in(1) == 4321
+  assert view_block_in(5) == 8765
+}
+
+test "a call that binds its array of views in a block" {
+  assert view_block_planar(1) == 4321
+  assert view_block_planar(5) == 8765
+}
+
+test "a literal that reads a view bound in a block or an `if`" {
+  assert view_block_lit(0, 1) == 21783278
+  assert view_block_lit(1, 1) == 21782178
+}
+
+test "an element assigned at an index that reads a view, of a value that writes or that defines a local" {
+  assert view_block_index(1, 1) == 110040
+  assert view_block_index(0, 1) == 110000
 }

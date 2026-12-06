@@ -326,7 +326,7 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
         for i in 0..module.fns.len() {
-            let alias = crate::alias::with_views(&module.fns[i], &|t| module.facts(t).views);
+            let alias = crate::alias::table(&module.fns[i]);
             if let Some(mut body) = module.fns[i].body.take() {
                 let fixed = std::mem::take(&mut fixed[i]);
                 let locals = crate::order::normalize(&module, &module.fns[i], (alias, fixed), &mut body)

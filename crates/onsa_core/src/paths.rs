@@ -5,7 +5,8 @@
 //! so only two different fields at the same step part two places.
 //! A local of `LocalKind::Alias` stands for the place it names
 //! ([`alias::resolve`]), and a local of a span of one place, under a step,
-//! for that place ([`Table::viewed`]).
+//! for that place ([`Table::viewed`]); one of a view the table defines, read,
+//! for what it views ([`Table::views`]).
 
 use onsa_sema::overlap::{self, Meet};
 
@@ -236,7 +237,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => {
                 for a in args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty)) {
                     match whole(&a.expr) {
-                        Some((p, _)) => f(Some(Path::of_place(t, p))),
+                        Some((p, _)) => resolved(t, Path::of_place(t, p), f),
                         None => _ = tails(t, &a.expr, &mut Vec::new(), views, f),
                     }
                 }
@@ -271,7 +272,7 @@ pub fn whole(e: &Expr) -> Option<(&Place, bool)> {
 fn read(t: &Table, e: &Expr, base: bool, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     let place = outermost(t, e, base, views, f);
     if let Some((p, _)) = whole(e) {
-        f(Some(Path::of_place(t, p)));
+        resolved(t, Path::of_place(t, p), f);
     }
     let mut k = 0;
     expr_children(e, &mut |c| {
@@ -309,8 +310,9 @@ pub fn outermost(
 }
 
 /// What [`outermost`] reads of the chain of `e`, `steps` below it, and
-/// whether it reads.
-fn tails(
+/// whether it reads: of a literal of views, each of its views whole. The
+/// one walk of what a local of a view views too (`Table::record`).
+pub(crate) fn tails(
     t: &Table,
     e: &Expr,
     steps: &mut Vec<Step>,
@@ -325,31 +327,22 @@ fn tails(
         read
     };
     let read = match &x.kind {
-        // A local of a view, no alias, reads what it views: of a span of one place,
-        // that place, of a value of the forms of places, each whole, of a
-        // parameter, its own, of another, no known place (W8-05 U3).
-        ExprKind::Local(l)
-            if views(x.ty)
-                && !t.param(*l)
-                && matches!(alias::resolve(t, &Place::Local(*l)), Place::Local(r) if r == *l) =>
-        {
-            match (t.viewed(*l), t.places(*l)) {
-                (Some(v), _) => {
-                    f(Some(Path { root: v.root, steps: v.steps.iter().chain(steps.iter().rev()).copied().collect() }))
-                }
-                (None, Some(e)) => _ = alias::written(t, e, &mut |p| f(Path::of_expr(t, p))),
-                (None, None) => f(None),
-            }
-            true
-        }
         ExprKind::Local(l) => {
-            f(Some(path(t, &Place::Local(*l), steps)));
+            resolved(t, path(t, &Place::Local(*l), steps), f);
             true
         }
         _ if !views(x.ty) => false,
         ExprKind::Block(b) => arms(&mut std::iter::once(b)),
         ExprKind::IfExpr { then, else_, .. } => arms(&mut [then, else_].into_iter()),
         ExprKind::Switch { arms: a, default, .. } => arms(&mut a.iter().map(|a| &a.1).chain(default)),
+        ExprKind::Struct { .. } | ExprKind::Array(_) => {
+            let mut read = false;
+            expr_children(x, &mut |c| match c {
+                Child::Expr(v, ..) if views(v.ty) => read |= tails(t, v, &mut Vec::new(), views, f),
+                _ => {}
+            });
+            read
+        }
         _ => {
             f(None);
             true
@@ -357,4 +350,15 @@ fn tails(
     };
     steps.truncate(n);
     read
+}
+
+/// Path `p` given to `f`, of a root a local of a view of `t` (no parameter,
+/// [`Table::views`]) each place it views whole: the one reading of a view
+/// of [`reads`] and [`built_reads`] (W8-05 U3f). Of a local of a view `t`
+/// does not define (an empty table), `p` itself.
+fn resolved(t: &Table, p: Path, f: &mut dyn FnMut(Option<Path>)) {
+    match t.views(p.root) {
+        Some(places) => places.iter().cloned().for_each(f),
+        None => f(Some(p)),
+    }
 }

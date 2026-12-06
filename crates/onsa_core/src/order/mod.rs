@@ -125,10 +125,13 @@ fn internal<T>(at: Span, what: &'static str) -> R<T> {
 }
 
 /// `body` of `f` of `m`, taken out of it (no copy, W8-03 C4c2), in the
-/// normal form of the order, of `alias`, the table of `f` and its views
-/// ([`crate::alias::with_views`], made before the body is taken), and of
-/// `fixed`, its locals nothing writes (`bounds::fixed`): the locals it
-/// adds, or why there are none.
+/// normal form of the order, of `alias`, the table of the aliases of `f`
+/// ([`crate::alias::table`], made before the body is taken: the head of a
+/// node reads one before a block of its children is flattened, `{ alias
+/// __planar = h[i]; [span(__planar[0]), …] }`), and of `fixed`, its locals
+/// nothing writes (`bounds::fixed`): the locals it adds, or why there are
+/// none. What a local of a view views is of the statements it puts out, as
+/// the verifier's (`Walk::record`).
 #[doc(hidden)]
 pub fn normalize(m: &Module, f: &FnDef, (alias, fixed): (Table, Vec<bool>), body: &mut Block) -> R<Vec<Local>> {
     let mut w = Walk::new(m, f, alias);
@@ -282,10 +285,13 @@ impl<'a> Walk<'a> {
     }
 
     /// Statement `s`, of a tree that leaves `rest`, put out: what it does is
-    /// counted, what it writes and declares kept. Every statement put out
-    /// goes through here (B-M1): at the end ([`Walk::put`]) or before a
-    /// child (`Walk::settle`).
+    /// counted, what it writes and declares kept, what it names and views
+    /// defined (`Table::record`, of what the verifier reads too). Every
+    /// statement put out goes through here (B-M1): at the end
+    /// ([`Walk::put`]) or before a child (`Walk::settle`).
     fn record(&mut self, s: &Stmt, rest: &Rest) {
+        let m = self.m;
+        self.alias.record(s, &|t| m.facts(t).views);
         self.events += u32::from(effects::stmt(s) == Own::Effect) + u32::from(rest.eff || rest.own);
         let first = |l: &LocalId, v: &[bool]| v.get(l.0 as usize) == Some(&false);
         match &s.kind {

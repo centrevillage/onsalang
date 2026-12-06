@@ -32,6 +32,7 @@ mod prim_tests;
 mod temp_takeout_tests;
 mod types_tests;
 mod verify_tests;
+mod views_tests;
 mod walk_tests;
 mod writes_tests;
 
@@ -72,7 +73,7 @@ pub(crate) fn core_unnormalized(src: &str) -> Module {
 /// [`crate::order::normalize`] of `f` of `m`, of a copy of its body (as
 /// `lower::finish` does of the body itself): its body and the locals it adds.
 pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, Vec<Local>), crate::order::Halt> {
-    let alias = crate::alias::with_views(f, &|t| m.facts(t).views);
+    let alias = crate::alias::table(f);
     let Some(mut body) = f.body.clone() else { return Ok((None, Vec::new())) };
     let fixed = crate::bounds::fixed(&body, &f.locals);
     let locals = crate::order::normalize(m, f, (alias, fixed), &mut body)?;
