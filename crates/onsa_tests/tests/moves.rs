@@ -258,8 +258,9 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
         ("t.m5.tick", &[Branch]),
         // A `return` (of a call): the tail `a` is no NRVO, copied.
         ("t.early", &[Copy]),
-        // R-80: `return b` and the tail, as C copies twice.
-        ("t.early2", &[Copy, Copy]),
+        // R-80 (`tests/review-phase1/parent/r80/`): `return b` and the tail
+        // `b` are the NRVO's, built in the result (W8-05 U4).
+        ("t.early2", &[]),
         ("t.copy_let", &[Copy]),
         ("t.passmove", &[MoveArg]),
         ("t.let_table", &[Copy]),

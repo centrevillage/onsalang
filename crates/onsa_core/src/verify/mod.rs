@@ -16,6 +16,7 @@ mod ids;
 mod normal;
 mod owned;
 mod prims;
+mod result;
 mod scope;
 mod types;
 
@@ -180,9 +181,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             v.define(p.local, false)?;
         }
         v.owned_start()?;
-        if f.sret != v.tys_of(f.ret)?.is_aggregate(f.ret) {
-            return Err(v.err(Rule::V14, "sret flag does not match the return type"));
-        }
+        v.result(f, body)?;
         // `onsa test` calls a test with nothing and keeps no value (§11.8).
         if f.test.is_some() && (!f.params.is_empty() || f.ret != Types::UNIT) {
             return Err(v.err(Rule::V01, "a test function with parameters or a value"));

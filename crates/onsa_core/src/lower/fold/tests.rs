@@ -57,6 +57,7 @@ fn module(tys: Types, locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>, v
             test: None,
             decl: None,
             hoisted: Vec::new(),
+            ret_local: None,
         }],
         ..Module::default()
     }

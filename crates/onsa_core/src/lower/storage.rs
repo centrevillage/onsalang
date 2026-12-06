@@ -18,7 +18,8 @@ use crate::walk::{Child, Part, Role, Scope, block_children, expr_children, place
 /// not declare (a root with no `let`, a parameter or `__result`, is at the
 /// function's level). Of the locals the value views ([`Storage::roots`]),
 /// the ones the scope declares, at any depth. Linear in the body, times the
-/// depth of the scopes.
+/// depth of the scopes. Not the local of the result, stored by the caller
+/// (`FnDef::ret_local`, V-14).
 pub(crate) fn hoisted(m: &Module, f: &FnDef) -> Vec<LocalId> {
     let Some(body) = &f.body else { return Vec::new() };
     let n = f.locals.len();
@@ -43,7 +44,7 @@ pub(crate) fn hoisted(m: &Module, f: &FnDef) -> Vec<LocalId> {
         s.roots(v, &mut roots);
         out.extend(roots.into_iter().filter(|r| s.declared[r.0 as usize] >= inside));
     }
-    out.into_iter().collect()
+    out.into_iter().filter(|&l| Some(l) != f.ret_local).collect()
 }
 
 struct Storage<'a> {

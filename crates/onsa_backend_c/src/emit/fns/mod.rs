@@ -9,6 +9,8 @@ mod signature;
 mod stmt;
 mod text;
 
+use std::cell::Cell;
+
 use super::*;
 use text::TEMP;
 
@@ -38,8 +40,9 @@ pub(crate) struct FnEmitter<'a, 'm> {
     locals: HashMap<LocalId, LocalC>,
     used_names: HashSet<String>,
     temps: u32,
-    /// The local returned through `out` without a copy (§12.7 NRVO).
-    nrvo: Option<LocalId>,
+    /// Whether the C names `out`, the local of the result (§12.7): else
+    /// the body says `(void)out;`.
+    out_named: Cell<bool>,
     /// The definition of the guarded twin, once the signature is known.
     guarded: Option<String>,
     /// The declarations the body reads ([`Self::unread_use`]).
@@ -85,7 +88,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             locals: HashMap::new(),
             used_names: HashSet::new(),
             temps: 0,
-            nrvo: None,
+            out_named: Cell::new(false),
             guarded: None,
             read: HashSet::new(),
             exits: Vec::new(),
@@ -196,7 +199,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     fn local(&self, l: LocalId) -> R<&LocalC> {
+        self.out_named.set(self.out_named.get() || Some(l) == self.def.ret_local);
         self.locals.get(&l).ok_or_else(|| internal("unknown local"))
+    }
+
+    /// Store `e` in local `l` of a storage of its own already: hoisted
+    /// (R-481) or the result's (§12.7), as a value assigned to it.
+    fn store_in(&mut self, l: LocalId, e: &Expr) -> R<()> {
+        let target = self.locals.get(&l).ok_or_else(|| internal("unknown local"))?.lvalue();
+        self.assign_to((&target, self.local_ty(l), Some(&Place::Local(l))), e)
     }
 }
 

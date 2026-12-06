@@ -319,6 +319,10 @@ pub struct FnDef {
     pub ret: CTy,
     /// The result is an aggregate built in the caller's slot (§12.7).
     pub sret: bool,
+    /// Of an `sret` function with a body, the local of the caller's slot
+    /// (V-14, `lower::result`): the local every value returned is a whole
+    /// read of (NRVO), else one the body does not name.
+    pub ret_local: Option<LocalId>,
     pub rt: bool,
     pub locals: Vec<Local>,
     /// `None`: declared only (`target` functions the backend provides).

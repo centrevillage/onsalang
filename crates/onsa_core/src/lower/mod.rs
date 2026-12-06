@@ -43,6 +43,7 @@ pub mod fold;
 mod limits;
 pub mod moves;
 mod ord;
+pub(crate) mod result;
 mod storage;
 mod types;
 
@@ -339,7 +340,9 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         fold::fold_normal(&mut module);
         module.form = Form::Normal;
     }
-    // After the fold, which may drop a loop that never runs with its `let`s.
+    // After the fold, which may drop a loop that never runs with its `let`s;
+    // the local of the result is stored by the caller, none of `hoisted`.
+    result::place(&mut module);
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(&module, &module.fns[i]);
     }
@@ -702,6 +705,7 @@ impl<'a> Lowerer<'a> {
             test: None,
             decl: Some(d),
             hoisted: Vec::new(),
+            ret_local: None,
         });
         self.fn_ids.insert((d, args.clone()), id);
         self.made_by.insert(id, (call, self.lowering));

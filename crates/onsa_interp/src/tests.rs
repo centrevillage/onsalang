@@ -81,6 +81,7 @@ fn eval(e: Expr) -> Result<Value, Panic> {
             test: None,
             decl: None,
             hoisted: Vec::new(),
+            ret_local: None,
         }],
         ..Default::default()
     };
@@ -363,6 +364,7 @@ fn recursive_fn(name: &str, zero: Expr, deeper: Expr, extra: Vec<CTy>) -> FnDef 
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     }
 }
 
@@ -982,6 +984,7 @@ fn values_of_the_wrong_type_are_internal_errors() {
                 test: None,
                 decl: None,
                 hoisted: Vec::new(),
+                ret_local: None,
             }],
             ..Default::default()
         };
@@ -1013,6 +1016,7 @@ fn an_internal_failure_is_not_a_panic() {
                 test: None,
                 decl: None,
                 hoisted: Vec::new(),
+                ret_local: None,
             }],
             ..Default::default()
         };
@@ -1052,6 +1056,7 @@ fn index_out_of_range(bounds: Bounds, of_local: bool) -> Module {
             test: None,
             decl: None,
             hoisted: Vec::new(),
+            ret_local: None,
         }],
         ..Default::default()
     }
@@ -1114,6 +1119,7 @@ fn a_call_of_a_function_without_a_body_is_an_internal_error() {
                 test: None,
                 decl: None,
                 hoisted: Vec::new(),
+                ret_local: None,
             }],
             ..Default::default()
         };
@@ -1150,6 +1156,7 @@ fn an_unimplemented_std_function_is_unsupported() {
             test: None,
             decl: None,
             hoisted: Vec::new(),
+            ret_local: None,
         };
         let m = Module {
             tys: tys(),
@@ -1298,6 +1305,7 @@ fn a_panic_carries_its_origin() {
                 test: None,
                 decl: None,
                 hoisted: Vec::new(),
+                ret_local: None,
             });
             let p = panic_of(Interp::new(&m).call(FnId(0), Vec::new()).unwrap_err());
             assert_eq!((p.message.as_str(), p.origin), ("boom", origin));
@@ -1396,6 +1404,7 @@ fn jumps(jump: StmtKind, in_head: bool, outer: bool) -> u32 {
             test: None,
             decl: None,
             hoisted: Vec::new(),
+            ret_local: None,
         }],
         ..Default::default()
     };

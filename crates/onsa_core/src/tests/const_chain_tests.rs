@@ -117,8 +117,10 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
             test,
             decl,
             hoisted,
+            ret_local: None,
         });
     }
+    crate::lower::result::place(&mut m);
     m.fill_all_facts();
     m
 }

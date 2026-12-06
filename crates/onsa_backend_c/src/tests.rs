@@ -70,6 +70,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
             test: None,
             decl: None,
             hoisted: Vec::new(),
+            ret_local: None,
         }],
         messages: Vec::new(),
         flows: Vec::new(),
@@ -231,6 +232,7 @@ fn array_wrappers_are_shared_and_enums_switch() {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     });
     let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.g".into()], ..Default::default() };
     let c = emit(&m2, &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
@@ -474,6 +476,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
                 test: None,
                 decl: None,
                 hoisted: Vec::new(),
+                ret_local: None,
             }],
             messages: Vec::new(),
             flows: Vec::new(),
@@ -539,6 +542,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
         test: None,
         decl: None,
         hoisted: vec![LocalId(3)],
+        ret_local: Some(LocalId(2)),
     };
     // f(c, y) -> F32 { let a = g(c, y); a[0] }
     let call = ExprKind::Call {
@@ -556,7 +560,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     let mut f = g.clone();
     f.name = "m.f".into();
     f.ret = f32t;
-    f.sret = false;
+    (f.sret, f.ret_local) = (false, None);
     f.locals.truncate(2);
     f.locals.push(Local::value("a", arr));
     f.body =

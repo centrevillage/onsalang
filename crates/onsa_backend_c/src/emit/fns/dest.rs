@@ -66,6 +66,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     /// Store the value of `e` into `d`; of a form, into `d` at each value of it.
     pub(super) fn assign_to(&mut self, d @ (target, ty, place): Dest<'_>, e: &Expr) -> R<()> {
+        // The place itself (`p = if c { … } else { p }`): read, not written
+        // (S-288); of the result, the local built in it (NRVO), nothing.
+        let itself = place.zip(e.read_place()).is_some_and(|(p, q)| p.same_path(&q));
+        let result = matches!(place, Some(Place::Local(l)) if Some(*l) == self.def.ret_local);
+        if result && itself {
+            return Ok(());
+        }
+        let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_));
+        self.out_named.set(self.out_named.get() || result && !form && !matches!(e.kind, ExprKind::Panic { .. }));
         match &e.kind {
             ExprKind::Zeroed if self.cx.m.tys.is_aggregate(ty) => {
                 let bulk = match self.kind(ty) {
@@ -73,7 +82,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     _ => None,
                 };
                 match bulk {
-                    Some(b) if target == "(*out)" => {
+                    Some(b) if result => {
                         // The bulk pointer is set by the caller; zero both regions.
                         self.open("{");
                         self.line(&format!("void* onsa_b = {target}.bulk;"));
@@ -131,8 +140,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 {
                     return Err(unsupported(e.span, Feature::BulkCopy, &[]));
                 }
-                // The place itself (`p = if c { … } else { p }`): read, not written (S-288).
-                if place.zip(e.read_place()).is_some_and(|(p, q)| p.same_path(&q)) {
+                if itself {
                     return self.expr_stmt(e);
                 }
                 let v = self.root_value(e)?;

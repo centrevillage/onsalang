@@ -69,6 +69,7 @@ fn aliases() -> Table {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     };
     table(&f)
 }
@@ -263,6 +264,7 @@ fn with_lets(lets: Vec<(&str, Expr)>) -> FnDef {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     }
 }
 

@@ -175,6 +175,7 @@ fn module(locals: &[(&str, CTy)], body: Block) -> Module {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     };
     Module { tys: tys().0, types: vec![e], fns: vec![f], ..Module::default() }
 }

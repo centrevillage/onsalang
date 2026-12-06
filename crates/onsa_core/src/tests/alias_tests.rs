@@ -96,6 +96,7 @@ fn module(mode: Mode, stmts: impl FnOnce(&mut Module) -> Vec<Stmt>) -> Module {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     };
     let y = Param { local: LocalId(0), mode: Mode::Inout, ty: Types::U32 };
     m.fns.push(fn_of("callee", vec![y], vec![Local::value("y", Types::U32)], vec![]));

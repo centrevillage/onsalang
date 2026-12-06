@@ -17,16 +17,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn stmt_of(&mut self, s: &Stmt) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => {
-                if Some(*l) == self.nrvo {
-                    let ty = self.local_ty(*l);
-                    return self.assign_into("(*out)", ty, e);
+                if self.def.hoisted.contains(l) || Some(*l) == self.def.ret_local {
+                    return self.store_in(*l, e);
                 }
                 let ty = self.local_ty(*l);
-                if self.def.hoisted.contains(l) {
-                    let name = self.local(*l)?.lvalue();
-                    self.assign_into(&name, ty, e)?;
-                    return Ok(());
-                }
                 let name = self.fresh_local(*l);
                 self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
                 self.declare(&name, ty, e)?;
@@ -132,9 +126,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             StmtKind::Return(Some(e)) => {
-                if self.def.sret {
-                    let ret = self.def.ret;
-                    self.assign_into("(*out)", ret, e)?;
+                if let Some(r) = self.def.ret_local {
+                    self.store_in(r, e)?;
                     self.line("return;");
                 } else if self.def.ret == Types::UNIT {
                     self.expr_stmt(e)?;

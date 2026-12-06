@@ -95,12 +95,5 @@ pub(super) fn whole((s, wrapped): (String, bool)) -> String {
     if wrapped { format!("({s})") } else { s }
 }
 
-/// Whether the C `body` names the result `(*out)` outside its string literals
-/// (a message may read so, [`c_string`](super::c_string)).
-pub(super) fn names_result(body: &str) -> bool {
-    let unquoted = body.replace("\\\\", "").replace("\\\"", "");
-    unquoted.split('"').step_by(2).any(|code| code.contains("(*out)"))
-}
-
 /// The head of the name of a temporary ([`FnEmitter::temp`]), before its number.
 pub(super) const TEMP: &str = "onsa_t";

@@ -29,6 +29,7 @@ mod path_takeout_tests;
 mod paths_tests;
 mod placed_drops_tests;
 mod prim_tests;
+mod result_tests;
 mod temp_takeout_tests;
 mod types_tests;
 mod verify_tests;
@@ -337,7 +338,7 @@ fn flow_members_are_lowered_when_referenced() {
         "pub flow one(x: F32 at sample) -> F32 at sample {\n  x\n}\n\npub fn mk(sr: F32) -> one.State {\n  one.init(sr)\n}\n",
     );
     assert!(d.contains("type t.one.State = struct { _poisoned: Bool, _initialized: Bool }"), "{d}");
-    assert!(d.contains("fn t.one.init(cfg: t.one.Config, sample_rate: F32) -> t.one.State sret {"), "{d}");
+    assert!(d.contains("fn t.one.init(cfg: t.one.Config, sample_rate: F32) -> t.one.State sret s {"), "{d}");
     assert!(d.contains("rt fn t.one.tick(inout s: t.one.State, x: F32) -> F32 {"), "{d}");
 }
 
@@ -484,6 +485,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     };
     let mut m = Module { fns: vec![generated], ..Module::default() };
     assert!(crate::rt_cycles::rt_cycles(&m, &a, &flat).is_empty());
@@ -515,6 +517,7 @@ fn verifier_rejects_bad_modules() {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     });
     let err = verify(&m).unwrap_err();
     assert!(err.message.contains("read before definition"), "{err}");
@@ -574,6 +577,7 @@ fn the_verifier_rejects_an_index_known_in_range_outside_the_sample_loop() {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     });
     let err = verify(&m).unwrap_err();
     assert!(err.message.contains("outside the sample loop") && err.fn_name == "other", "{err}");
@@ -701,7 +705,7 @@ fn resonator_lowers_to_the_five_functions() {
     assert!(read_y1 < read_y2 && read_y2 < out && out < store_y1 && store_y1 < store_y2, "{d}");
     // init / reset / process / process_inplace / render exist with the §11.6 shapes.
     assert!(
-        d.contains("fn t.resonator.init(cfg: t.resonator.Config, sample_rate: F32) -> t.resonator.State sret {"),
+        d.contains("fn t.resonator.init(cfg: t.resonator.Config, sample_rate: F32) -> t.resonator.State sret s {"),
         "{d}"
     );
     assert!(d.contains("rt fn t.resonator.reset(inout s: t.resonator.State) -> () {\n  s.3 = 0.0:F32\n  s.4 = 0.0:F32\n  s.6 = false\n}"), "{d}");
@@ -1242,46 +1246,6 @@ fn a_fixed_str_literal_is_of_the_size_of_its_text() {
     let t = text(src);
     assert!(t.len() < 2000, "{t}");
     assert!(t.contains("[0:U8; 1000000]") && t.contains("= 98:U8"), "{t}");
-}
-
-/// `has_return` walks each node once (R-439): a value block nested 64 deep,
-/// each in the `let` of the one around it, is answered at once, with no
-/// `return`, with one at the bottom, and with one in the index of an assigned
-/// place at the bottom.
-#[test]
-fn has_return_walks_a_deep_nesting_once() {
-    let sp = onsa_diag::Span::new(FileId(0), 0, 0);
-    let int = Types::int(IntKind::I32);
-    let zero = || Expr::new(Types::int(IntKind::I32), sp, ExprKind::Lit(Lit::Int(0)));
-    let local = |l: u32| Expr::new(Types::int(IntKind::I32), sp, ExprKind::Local(LocalId(l)));
-    let st = |kind: StmtKind| Stmt { span: sp, kind };
-    let nested = |bottom: Stmt| {
-        let mut e = Expr::new(int, sp, ExprKind::Block(Block { stmts: vec![bottom], value: Some(Box::new(zero())) }));
-        for _ in 0..64 {
-            let b = Block { stmts: vec![st(StmtKind::Let(LocalId(0), e))], value: Some(Box::new(local(0))) };
-            e = Expr::new(int, sp, ExprKind::Block(b));
-        }
-        FnDef {
-            name: "f".into(),
-            params: Vec::new(),
-            ret: int,
-            sret: false,
-            rt: false,
-            locals: vec![Local::value("v", int)],
-            body: Some(Block { stmts: Vec::new(), value: Some(Box::new(e)) }),
-            span: sp,
-            fp_relaxed: false,
-            test: None,
-            decl: None,
-            hoisted: Vec::new(),
-        }
-    };
-    let ret = || st(StmtKind::Return(Some(zero())));
-    let in_index = Expr::new(int, sp, ExprKind::Block(Block { stmts: vec![ret()], value: Some(Box::new(zero())) }));
-    let place = Place::Index(Box::new(Place::Local(LocalId(0))), Box::new(in_index), sp, Bounds::Checked);
-    assert!(!crate::walk::has_return(&nested(st(StmtKind::Expr(zero())))));
-    assert!(crate::walk::has_return(&nested(ret())));
-    assert!(crate::walk::has_return(&nested(st(StmtKind::Assign(place, zero())))));
 }
 
 /// A flow with a port of a derived clock runs as an instance only (§11.9,

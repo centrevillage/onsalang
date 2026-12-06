@@ -245,6 +245,13 @@ impl<'a> Dumper<'a> {
         if f.sret {
             self.out.push_str(" sret");
         }
+        // The local built in the result, of the body (NRVO, §12.7, V-14).
+        if let Some((l, b)) = f.ret_local.zip(f.body.as_ref())
+            && crate::lower::result::returned(b, Some(l)).let_
+        {
+            self.out.push(' ');
+            self.local(l);
+        }
         let Some(body) = &f.body else {
             self.out.push_str(" = extern\n");
             return;

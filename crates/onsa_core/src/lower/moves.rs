@@ -24,27 +24,26 @@
 //! - else, of its one tail, `Payload` (a payload, `?`, `match`) or `Copy`.
 //!
 //! A local declared in an arm is counted too: it is copied from where it is
-//! built. Not counted: calls, literals, `Zeroed` (built where they go), and
-//! the read of the local an `sret` function builds in its result as its
-//! body's value (NRVO, `walk::nrvo`); another read of it is a copy.
+//! built. Not counted: calls, literals, `Zeroed` (built where they go). A
+//! value returned goes to the local of the result (`FnDef::ret_local`): a
+//! tail that reads it (NRVO) is none, as of an assignment.
 
 use crate::ir::{Block, Expr, ExprKind, FnId, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
 use crate::layout::size_align;
 use crate::owns::ends;
 use crate::walk::{
-    Child, Eval, Part, Role, Shape, block_children, expr_children, nrvo, place_children, shape, stmt_children,
+    Child, Eval, Part, Role, Shape, block_children, expr_children, place_children, shape, stmt_children,
 };
 
 pub fn collect(m: &Module) -> Vec<MoveSite> {
     let mut out = Vec::new();
     for (i, f) in m.fns.iter().enumerate() {
         let Some(body) = &f.body else { continue };
-        let mut cx = Cx { m, f: FnId(i as u32), out: &mut out };
-        // The body's value is the NRVO's read when there is one.
-        let built = nrvo(f).is_some();
+        let ret = f.ret_local.map(Place::Local);
+        let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref() };
         block_children(body, Role::Dest, &mut |p| match p {
             Part::Stmt(s) => cx.stmt(s),
-            Part::Value(v, role) => cx.expr(v, role, None, built),
+            Part::Value(v, role) => cx.expr(v, role, ret.as_ref(), false),
         });
     }
     out
@@ -54,12 +53,14 @@ struct Cx<'a> {
     m: &'a Module,
     f: FnId,
     out: &'a mut Vec<MoveSite>,
+    /// The place a value returned is put in.
+    ret: Option<&'a Place>,
 }
 
 impl Cx<'_> {
     /// Expression `e` of `role`; `dest`, the place an assignment of it
-    /// writes; `judged`, whether it was looked at with a choice it is a tail
-    /// of (or is the NRVO's read). The tails of a form put somewhere are
+    /// writes or a value returned is put in; `judged`, whether it was looked
+    /// at with a choice it is a tail of. The tails of a form put somewhere are
     /// judged with it.
     fn expr(&mut self, e: &Expr, role: Role, dest: Option<&Place>, judged: bool) {
         let put = matches!(role, Role::Dest | Role::Consume);
@@ -93,6 +94,7 @@ impl Cx<'_> {
     fn stmt(&mut self, s: &Stmt) {
         let dest = match &s.kind {
             StmtKind::Assign(p, _) => Some(p),
+            StmtKind::Return(_) => self.ret,
             _ => None,
         };
         stmt_children(s, &mut |c| match c {

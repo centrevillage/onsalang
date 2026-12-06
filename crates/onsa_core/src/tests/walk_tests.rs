@@ -12,8 +12,8 @@ use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::{
     Child, ChildMut, Met, Part, PartMut, Role, block_children, block_children_mut, expr_children, expr_children_mut,
-    has_return, nrvo, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_block, walk_decls,
-    walk_stmt, written_places,
+    place_children, place_children_mut, stmt_children, stmt_children_mut, walk_block, walk_decls, walk_stmt,
+    written_places,
 };
 
 fn sp() -> Span {
@@ -267,69 +267,6 @@ fn the_places_an_inout_argument_writes() {
     assert_eq!(places(&mixed), (false, vec![Some(1), Some(2)]), "the places after one that is not are given too");
     let call = e(ExprKind::Call { fn_: FnId(0), args: vec![] });
     assert!(!places(&e(ExprKind::Field { base: bx(call), index: 0 })).0);
-}
-
-/// `has_return` sees a `return` in each part a list gives: a block of a
-/// statement, a block expression, an arm, the index of an assigned place.
-#[test]
-fn has_return_sees_each_part() {
-    let ret = || Block { stmts: vec![st(StmtKind::Return(None))], value: Some(bx(n(0))) };
-    let body = |s: Stmt| FnDef {
-        name: "f".into(),
-        params: Vec::new(),
-        ret: Types::UNIT,
-        sret: false,
-        rt: false,
-        locals: vec![Local::value("v", Types::U32)],
-        body: Some(Block { stmts: vec![s], value: None }),
-        span: sp(),
-        fp_relaxed: false,
-        test: None,
-        decl: None,
-        hoisted: Vec::new(),
-    };
-    assert!(!has_return(&body(st(StmtKind::While(n(1), blk(2))))));
-    assert!(has_return(&body(st(StmtKind::While(n(1), ret())))));
-    assert!(has_return(&body(st(StmtKind::Expr(e(ExprKind::Block(ret())))))));
-    let arm = ExprKind::IfExpr { cond: bx(n(1)), then: blk(2), else_: ret() };
-    assert!(has_return(&body(st(StmtKind::Let(LocalId(0), e(arm))))));
-    let index = Place::Index(Box::new(Place::Local(LocalId(0))), bx(e(ExprKind::Block(ret()))), sp(), Bounds::Checked);
-    assert!(has_return(&body(st(StmtKind::Assign(index, n(1))))));
-    assert!(!has_return(&body(st(StmtKind::Assign(indexed(1), n(1))))));
-}
-
-/// `nrvo` (§12.7): the local of a `Let` of the body whose whole value, read
-/// or moved, is the body's value, of an `sret` function with no `return`.
-#[test]
-fn nrvo_is_the_tail_local_of_an_sret_body_without_return() {
-    let l = LocalId(0);
-    let local = || e(ExprKind::Local(l));
-    let def = |sret: bool, stmts: Vec<Stmt>, value: Expr| FnDef {
-        name: "f".into(),
-        params: Vec::new(),
-        ret: Types::U32,
-        sret,
-        rt: false,
-        locals: vec![Local::value("v", Types::U32)],
-        body: Some(Block { stmts, value: Some(bx(value)) }),
-        span: sp(),
-        fp_relaxed: false,
-        test: None,
-        decl: None,
-        hoisted: Vec::new(),
-    };
-    let lets = || vec![st(StmtKind::Let(l, n(1)))];
-    assert_eq!(nrvo(&def(true, lets(), local())), Some(l));
-    assert_eq!(nrvo(&def(true, lets(), e(ExprKind::Move(Place::Local(l))))), Some(l), "a `Move` is read alike");
-    assert_eq!(nrvo(&def(false, lets(), local())), None, "not sret");
-    let ret = Block { stmts: vec![st(StmtKind::Return(None))], value: None };
-    let early = vec![st(StmtKind::Let(l, n(1))), st(StmtKind::If(n(2), ret, Block::default()))];
-    assert_eq!(nrvo(&def(true, early, local())), None, "a `return`");
-    let nested = Block { stmts: lets(), value: None };
-    let inner = vec![st(StmtKind::Expr(e(ExprKind::Block(nested))))];
-    assert_eq!(nrvo(&def(true, inner, local())), None, "declared in a nested block");
-    assert_eq!(nrvo(&def(true, lets(), e(ExprKind::Field { base: bx(local()), index: 0 }))), None, "a field");
-    assert_eq!(nrvo(&def(true, Vec::new(), e(ExprKind::Local(LocalId(1))))), None, "no `Let`: a parameter");
 }
 
 /// The declarations [`walk_decls`] tells among the expressions: a `for`

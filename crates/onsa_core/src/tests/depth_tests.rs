@@ -42,6 +42,7 @@ fn module(value: Expr, init: Expr) -> Module {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     });
     m.consts.push(ConstDef { name: "K".into(), ty: Types::BOOL, init });
     m.fill_all_facts();

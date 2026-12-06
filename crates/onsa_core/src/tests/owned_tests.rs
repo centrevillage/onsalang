@@ -224,6 +224,7 @@ fn g_bare(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
         test: None,
         decl: None,
         hoisted: hoisted.iter().map(|&h| LocalId(h)).collect(),
+        ret_local: None,
     });
     m
 }
@@ -504,6 +505,7 @@ fn ge(stmts: Vec<Stmt>) -> Module {
         test: None,
         decl: None,
         hoisted: vec![],
+        ret_local: None,
     });
     m
 }
@@ -1853,6 +1855,7 @@ fn takes(m: &mut Module, ns: &[N], (ids, count): ([u32; 2], usize)) -> bool {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     });
     let r = verify(m);
     m.fns.pop();

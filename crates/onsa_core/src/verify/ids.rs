@@ -48,7 +48,8 @@ pub(super) fn table(m: &Module) -> R<()> {
         let local = |l: LocalId| l.0 as usize >= f.locals.len();
         let params = f.params.iter().any(|p| local(p.local)).then(|| "parameter local out of range".to_string());
         let hoisted = f.hoisted.iter().find(|&&h| local(h)).map(|h| format!("hoisted local {} out of range", h.0));
-        if let Some(e) = out(n, tys).or(params).or(hoisted) {
+        let ret = f.ret_local.filter(|&r| local(r)).map(|r| format!("result local {} out of range", r.0));
+        if let Some(e) = out(n, tys).or(params).or(hoisted).or(ret) {
             return fail(&f.name, Some(f.span), e);
         }
     }

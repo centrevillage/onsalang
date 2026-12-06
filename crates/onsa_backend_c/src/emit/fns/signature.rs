@@ -1,6 +1,5 @@
 //! The signature of a function and its body put together, with the result built in `out` (NRVO, §12.7).
 
-use super::text::names_result;
 use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
@@ -61,17 +60,16 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             self.line("ONSA_FP_RELAXED_BODY");
         }
 
-        // NRVO (§12.7): `let s = ...; ...; s` in an sret function builds `s` in `*out`.
-        if let Some(l) = nrvo(def) {
-            self.nrvo = Some(l);
+        // The local of the result is `*out` (§12.7, NRVO or not): its `let`
+        // and the values returned are written there.
+        if let Some(l) = def.ret_local {
             self.locals.insert(l, LocalC { name: "out".into(), ptr: true });
         }
 
         self.out.push_str(&pre);
         // A local whose storage a view out of its scope reads (R-481): declared
         // here, and its `let` assigns it.
-        let nrvo = self.nrvo;
-        for &l in def.hoisted.iter().filter(|&&l| Some(l) != nrvo) {
+        for &l in &def.hoisted {
             let ty = self.local_ty(l);
             if matches!(self.kind(ty), TyKind::Buf(_)) {
                 return Err(unsupported(def.span, Feature::Buf, &[]));
@@ -86,10 +84,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             self.stmt(s)?;
         }
         if let Some(v) = &body.value {
-            if def.sret {
-                if self.nrvo.is_none() {
-                    self.assign_into("(*out)", def.ret, v)?;
-                }
+            if let Some(r) = def.ret_local {
+                self.store_in(r, v)?;
             } else if def.ret == Types::UNIT {
                 self.expr_stmt(v)?;
             } else {
@@ -99,7 +95,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
         // A body that diverges on every path never writes the result, and a
         // `#pragma` of `@fp(relaxed)` must stay first.
-        if def.sret && !names_result(&self.out) {
+        if def.sret && !self.out_named.get() {
             self.out.insert_str(first_stmt, "  (void)out;\n");
         }
         let mut body_text = String::new();

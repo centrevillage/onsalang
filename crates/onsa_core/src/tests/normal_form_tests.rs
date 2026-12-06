@@ -441,7 +441,21 @@ fn a_core_of_the_depth_limit_is_verified_in_the_normal_form() {
         let body = Some(Block { stmts: Vec::new(), value: Some(Box::new(e)) });
         let (name, params, ret, locals, hoisted) = ("g".into(), Vec::new(), Types::BOOL, Vec::new(), Vec::new());
         let (sret, rt, fp_relaxed, test, decl) = (false, false, false, None, None);
-        m.fns.push(FnDef { name, params, ret, sret, rt, locals, body, span: at, fp_relaxed, test, decl, hoisted });
+        m.fns.push(FnDef {
+            name,
+            params,
+            ret,
+            sret,
+            rt,
+            locals,
+            body,
+            span: at,
+            fp_relaxed,
+            test,
+            decl,
+            hoisted,
+            ret_local: None,
+        });
         m.fill_all_facts();
         let r = (verify(&m), verify_form(&m, Form::Normal), normal_errors(&m).len());
         drop(m);
@@ -468,7 +482,21 @@ fn shows(shown: Vec<Expr>) -> Module {
     let body = Some(Block { stmts, value: Some(Box::new(Expr::new(Types::UNIT, sp(), ExprKind::Lit(Lit::Unit)))) });
     let (name, ret, hoisted, span) = ("g".into(), Types::UNIT, Vec::new(), sp());
     let (sret, rt, fp_relaxed, test, decl) = (false, false, false, None, None);
-    m.fns.push(FnDef { name, params, ret, sret, rt, locals, body, span, fp_relaxed, test, decl, hoisted });
+    m.fns.push(FnDef {
+        name,
+        params,
+        ret,
+        sret,
+        rt,
+        locals,
+        body,
+        span,
+        fp_relaxed,
+        test,
+        decl,
+        hoisted,
+        ret_local: None,
+    });
     m.fill_all_facts();
     m
 }
@@ -864,6 +892,7 @@ fn a_deep_index_and_deep_forms_are_verified_in_the_normal_form() {
             test,
             decl,
             hoisted,
+            ret_local: None,
         });
         forms.fill_all_facts();
         let forms_r = (verify(&forms), normal_errors(&forms).len());

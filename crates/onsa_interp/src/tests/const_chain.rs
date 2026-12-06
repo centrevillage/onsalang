@@ -57,6 +57,7 @@ fn module(body: impl Fn(CTy, CTy) -> Expr) -> Module {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     };
     Module { tys, consts, fns: vec![f], ..Default::default() }
 }
@@ -148,6 +149,7 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
                 test: None,
                 decl: None,
                 hoisted: Vec::new(),
+                ret_local: None,
             };
             let m = Module {
                 tys,

@@ -237,6 +237,7 @@ fn module(ns: &[N]) -> Module {
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     });
     m.fill_all_facts();
     m

@@ -13,7 +13,7 @@
 //! ([`ChildMut`], [`PartMut`]) for the passes that rewrite Core in place;
 //! one text makes both (`lists!`), so they cannot differ.
 
-use crate::ir::{Block, Expr, ExprKind, FnDef, LocalId, Mode, Place, Stmt, StmtKind, Types};
+use crate::ir::{Block, Expr, ExprKind, LocalId, Mode, Place, Stmt, StmtKind, Types};
 use crate::prim::Prim;
 
 /// A direct part of a node, with how it is evaluated.
@@ -578,56 +578,4 @@ fn decls_child<'a>(c: Child<'a>, f: &mut dyn FnMut(Met<'a>)) {
         Child::Block(b, ..) => walk_decls(b, f),
         Child::Place(p, role) => place_children(p, role, &mut |c| decls_child(c, f)),
     }
-}
-
-/// Whether a function body contains a `Return` statement anywhere: each
-/// node once (R-439), the index of an assigned place too.
-pub fn has_return(def: &FnDef) -> bool {
-    fn block(b: &Block) -> bool {
-        let mut found = false;
-        block_children(b, Role::Read, &mut |p| {
-            found = found
-                || match p {
-                    Part::Stmt(s) => stmt(s),
-                    Part::Value(v, _) => expr(v),
-                }
-        });
-        found
-    }
-    fn stmt(s: &Stmt) -> bool {
-        let mut found = matches!(s.kind, StmtKind::Return(_));
-        stmt_children(s, &mut |c| found = found || child(c));
-        found
-    }
-    fn expr(e: &Expr) -> bool {
-        let mut found = false;
-        expr_children(e, &mut |c| found = found || child(c));
-        found
-    }
-    /// Past the first `Return` found, no child is looked into.
-    fn child(c: Child<'_>) -> bool {
-        match c {
-            Child::Expr(x, ..) => expr(x),
-            Child::Block(b, ..) => block(b),
-            Child::Place(p, role) => {
-                let mut found = false;
-                place_children(p, role, &mut |c| found = found || child(c));
-                found
-            }
-        }
-    }
-    def.body.as_ref().is_some_and(block)
-}
-
-/// The local a function builds in its result (NRVO, §12.7): of an `sret`
-/// function with no `return`, the local whose `Let` is a statement of the
-/// body and whose whole value is the body's value. The one choice of the C
-/// backend, which names it `out`, and of the copies counted (`lower::moves`).
-pub fn nrvo(def: &FnDef) -> Option<LocalId> {
-    let body = def.body.as_ref()?;
-    if !def.sret || has_return(def) {
-        return None;
-    }
-    let Some(Place::Local(l)) = body.value.as_ref()?.read_place() else { return None };
-    body.stmts.iter().any(|s| matches!(&s.kind, StmtKind::Let(x, _) if *x == l)).then_some(l)
 }

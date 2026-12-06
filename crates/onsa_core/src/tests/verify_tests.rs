@@ -46,6 +46,7 @@ fn f(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<St
         test: None,
         decl: None,
         hoisted: Vec::new(),
+        ret_local: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn with_g(mut m: Module, value: Expr) -> Module {
     let sret = m.tys.is_aggregate(value.ty);
     m.fns.push(f("g", vec![], value.ty, vec![], vec![], value));
     m.fns.last_mut().expect("g").sret = sret;
+    crate::lower::result::place(&mut m);
     m
 }
 
@@ -235,6 +237,62 @@ fn each_rule_of_a_form_is_rejected_with_its_number() {
     let mut m = with_g(base(), one());
     m.fns[0].sret = true;
     rejected(&m, Rule::V14, "sret flag does not match the return type");
+}
+
+/// V-14 (W8-05 U4): the local of the result of an `sret` function with a
+/// body is one, of a value of its own of the type returned, not hoisted;
+/// of its `let`, every tail is a whole read of it (NRVO), else the body
+/// does not name it. Each broken alone.
+#[test]
+fn the_local_of_the_result_is_one_of_the_type_returned() {
+    let mut m = base();
+    let s = m.tys.intern(TyKind::Struct(TypeId(0)));
+    let lit_s = || Expr::new(s, sp(), ExprKind::Struct { ty: TypeId(0), fields: vec![(0, one())] });
+    let st = |kind| Stmt { span: sp(), kind };
+    let c = Param { local: LocalId(0), mode: Mode::Borrow, ty: Types::BOOL };
+    let locals = vec![Local::value("c", Types::BOOL), Local::value("b", s)];
+    let b = Expr::new(s, sp(), ExprKind::Local(LocalId(1)));
+    // g(c) -> S sret b { let b = S { a: 1 }; b }
+    m.fns.push(f("g", vec![c], s, locals, vec![st(StmtKind::Let(LocalId(1), lit_s()))], b));
+    m.fns[0].sret = true;
+    crate::lower::result::place(&mut m);
+    assert_eq!(m.fns[0].ret_local, Some(LocalId(1)));
+    let mut ok = m.clone();
+    ok.fill_all_facts();
+    verify(&ok).expect("the NRVO");
+    let broken = |change: &dyn Fn(&mut FnDef), message: &str| {
+        let mut m = m.clone();
+        change(&mut m.fns[0]);
+        rejected(&m, Rule::V14, message);
+    };
+    broken(&|f| f.ret_local = None, "an sret function with no local of its result");
+    broken(&|f| f.sret = false, "sret flag does not match");
+    broken(&|f| f.ret_local = Some(LocalId(0)), "the local 0 of the result is of no value of its own");
+    broken(&|f| f.locals[1].kind = LocalKind::Alias { write: false }, "is of no value of its own");
+    broken(&|f| f.hoisted = vec![LocalId(1)], "the local 1 of the result is hoisted");
+    // `if c { return S { a: 1 } }` before the tail `b`.
+    let early = |f: &mut FnDef| {
+        let back = Block { stmts: vec![st(StmtKind::Return(Some(lit_s())))], value: None };
+        let c = lit(Types::BOOL, Lit::Bool(true));
+        f.body.as_mut().unwrap().stmts.push(st(StmtKind::If(c, back, Block::default())));
+    };
+    broken(&early, "is built (NRVO), and a value returned is another");
+    // g(c) -> S sret { S { a: 1 } }: of a new local of another type, or named by the body.
+    let mut m = base();
+    m.tys.intern(TyKind::Struct(TypeId(0)));
+    let mut m = with_g(m, lit_s());
+    assert_eq!(m.fns[0].ret_local, Some(LocalId(0)));
+    m.fns[0].locals[0].ty = Types::U32;
+    rejected(&m, Rule::V14, "the local 0 of the result is of another type than the result");
+    m.fns[0].locals[0].ty = s;
+    let named = Expr::new(s, sp(), ExprKind::Local(LocalId(0)));
+    m.fns[0].body.as_mut().unwrap().stmts.push(st(StmtKind::Expr(named)));
+    rejected(&m, Rule::V14, "the local 0 of the result is named by the body with no `let`");
+    // On a function of a scalar.
+    let mut m = with_g(base(), one());
+    m.fns[0].locals.push(Local::value("r", Types::U32));
+    m.fns[0].ret_local = Some(LocalId(0));
+    rejected(&m, Rule::V14, "the local 0 of the result is of a function of no sret");
 }
 
 /// V-20 in a function: each id out of range, and a struct literal or a
@@ -805,6 +863,7 @@ fn calls(prim: &Prim, how: Break, rt: bool) -> Module {
     m.fns.push(f("g", params, ret, locals, vec![], value));
     let g = m.fns.last_mut().expect("g");
     (g.sret, g.rt) = (m.tys.is_aggregate(ret), rt);
+    crate::lower::result::place(&mut m);
     m
 }
 
