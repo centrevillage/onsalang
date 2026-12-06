@@ -1048,7 +1048,7 @@ fn the_value_of_an_assignment_is_counted_again_when_it_is_a_form() {
     has(&normal, "  let __t: U32 = t.bump(inout j)\n  xs[known (__t % 30:U32)] = (a +% 1:U32)\n");
 }
 
-/// C4d (DST, `Pending::parts`): of the literal assigned, the reads of its
+/// C4d (DST, now `paths::built_reads`, W8-05 U3): of the literal assigned, the reads of its
 /// parts not let go are read, not those of its place: an index of the place
 /// that reads it, and a read a part copied before, hold no literal whole.
 #[test]

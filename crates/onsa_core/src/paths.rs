@@ -226,6 +226,9 @@ pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn F
 /// is ([`tails`]); of a literal, all it reads ([`reads`]); of a read of a
 /// place, nothing (C copies a place to itself too). An argument passed by
 /// value is read before the call (S-1294). The one test of (DST) and of V-13 (D-15).
+// SPEC-GAP(S-1294): §12.7's "an argument" the destination is read from is
+// read as one passed by reference alone (by address, or of a type that holds
+// a view): a value passed by value is read before the call.
 pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     if !tys.is_aggregate(v.ty) {
         return;
