@@ -1,0 +1,1928 @@
+// onsa.toml
+// [package]
+// name = "enum_payload_places_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "epp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§7", "§12.7", "§3.5", "§13.4"]
+//
+// # W8-05 U6/t, A (spec §7: a `match` takes the arm of the variant that the subject is, and the arms of the other variants are not reached; §12.7: a value of an aggregate (an enum too) is built in the place it is put, whether the place is a new
+// # local, an existing local, a field, an element, a return value, an `inout` argument or a payload; §3.5: the order of evaluation; §13.4: the C and the interpreter give the same values).
+// # Each enum has variants whose payloads differ in kind (an integer of 8 to 64 bits, a `Bool`, a float, a signed one, a struct, an array, a tuple, a nested tuple, an enum) and in size (some variants share a size and some do not; `EOdd` and
+// # `EOdd2` are as large as their largest payload, 6 and 3 bytes, which is not a multiple of the alignment, 4 and 2). Each exported function puts the literal of one variant (its letter A.. is in the name of the case) in a place and reads
+// # it with `use_<enum>`, a `match` with an arm for every variant, so that the arms of the other variants read fields the value does not have and are not reached. The value of a variant (index v from 0, fields f0 f1 ..) is
+// # (v + 1) + sum of conv(f_k) * (k + 3), where conv of a `U8`/`U16`/`U32` is the value; of a `U64` made as s * 2^32 + s it is s * 1000 + s; of a `Bool` it is 7 for true and 3 for false; of an `F32` made from s % 100 it is
+// # trunc(2.5 * (s % 100)); of an `F64` made as (s % 100) / 2 it is 2 * (s % 100); of an `I64` made as s - 30 it is s + 70; of an `I8` made as (s % 50) - 25 it is s % 50 + 175; of the structs, arrays and tuples it is a fixed sum of their
+// # parts written in the kinds' `conv` (see the kind table of the generator; the seed of field k is the seed of the variant + k; the seed of the literal is `x`, of the overwritten one `y`). The expected values are worked out by hand from the spec, never from an output.
+//
+// [[test.host]]
+// name = "c: a new local gets EU8.B"
+// target = "host"
+// fn = "enum_payload_places_c.new_eu8"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 11 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 23 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 2 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets EU8.A"
+// target = "host"
+// fn = "enum_payload_places_c.ret_eu8"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 1 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local (overwritten) gets EU16.C"
+// target = "host"
+// fn = "enum_payload_places_c.over_eu16"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 75157 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 159157 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 12157 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets EU16.B"
+// target = "host"
+// fn = "enum_payload_places_c.opt_eu16"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9023 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 21023 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 23 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a struct (read by a `match` on the field) gets EOdd.A"
+// target = "host"
+// fn = "enum_payload_places_c.fieldm_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 70185 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 118185 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 34185 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field in a struct literal gets EOdd.B"
+// target = "host"
+// fn = "enum_payload_places_c.strlit_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 18 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 32 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array (a constant index) gets EOdd2.B"
+// target = "host"
+// fn = "enum_payload_places_c.arrc_eodd2"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 27087 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 63087 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 87 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets EOdd2.A"
+// target = "host"
+// fn = "enum_payload_places_c.arrlit_eodd2"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 57527 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 51407 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 57587 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array (a checked variable index) gets EU32.B"
+// target = "host"
+// fn = "enum_payload_places_c.arrv_eu32"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 123 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 160 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 91 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local (overwritten) gets EU32.C"
+// target = "host"
+// fn = "enum_payload_places_c.over_eu32"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 37 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 73 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets EU64.C"
+// target = "host"
+// fn = "enum_payload_places_c.ret_eu64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 16028 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 32056 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 4007 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array (a checked variable index) gets EU64.A"
+// target = "host"
+// fn = "enum_payload_places_c.arrv_eu64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 72087 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 33046 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 69082 },
+// ]
+//
+// [[test.host]]
+// name = "c: the local variable that a function returns gets EBool.B"
+// target = "host"
+// fn = "enum_payload_places_c.retvar_ebool"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 140 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 176 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 88 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `inout` argument gets EBool.C"
+// target = "host"
+// fn = "enum_payload_places_c.inout_ebool"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 55 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 55 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 71 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `inout` argument gets EF32.C"
+// target = "host"
+// fn = "enum_payload_places_c.inout_ef32"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 40 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 86 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Ok` made by an `if` gets EF32.B"
+// target = "host"
+// fn = "enum_payload_places_c.resif_ef32"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 23 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 53 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 2 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets EF64.A"
+// target = "host"
+// fn = "enum_payload_places_c.opt_ef64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 19 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 43 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local in a loop body gets EF64.B"
+// target = "host"
+// fn = "enum_payload_places_c.loop_ef64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 144 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 417 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 123 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Ok` gets EI8.B"
+// target = "host"
+// fn = "enum_payload_places_c.res_ei8"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1252 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 1280 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1231 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets EI8.A"
+// target = "host"
+// fn = "enum_payload_places_c.new_ei8"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 535 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 547 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 526 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Ok` made by an `if` gets EI64.A"
+// target = "host"
+// fn = "enum_payload_places_c.resif_ei64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 220 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 232 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 211 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array (a constant index) gets EI64.B"
+// target = "host"
+// fn = "enum_payload_places_c.arrc_ei64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 2085 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2175 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1968 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field in a struct literal gets ESm.C"
+// target = "host"
+// fn = "enum_payload_places_c.strlit_esm"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 135 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 277 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 28 },
+// ]
+//
+// [[test.host]]
+// name = "c: the local variable that a function returns gets ESm.B"
+// target = "host"
+// fn = "enum_payload_places_c.retvar_esm"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 349 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 911 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 429 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets EA3.A"
+// target = "host"
+// fn = "enum_payload_places_c.tup_ea3"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 356 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 402 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 308 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Ok` gets EA3.B"
+// target = "host"
+// fn = "enum_payload_places_c.res_ea3"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 62 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 98 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 35 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local in a loop body gets EA3b.C"
+// target = "host"
+// fn = "enum_payload_places_c.loop_ea3b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 188 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 231 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 201 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets EA3b.B"
+// target = "host"
+// fn = "enum_payload_places_c.tup_ea3b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 420 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 442 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 384 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets ET.B"
+// target = "host"
+// fn = "enum_payload_places_c.arrlit_et"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 2536 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2184 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 2656 },
+// ]
+//
+// [[test.host]]
+// name = "c: beside an array of nine values (a repeat of 9) gets ET.C"
+// target = "host"
+// fn = "enum_payload_places_c.rep9_et"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 466 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 818 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 202 },
+// ]
+//
+// [[test.host]]
+// name = "c: beside an array of nine values (a repeat of 9) gets ETN.C"
+// target = "host"
+// fn = "enum_payload_places_c.rep9_etn"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 255 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 392 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 105 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a struct (read by a `match` on the field) gets ETN.A"
+// target = "host"
+// fn = "enum_payload_places_c.fieldm_etn"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 20101 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 20101 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 20101 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets EWd.A"
+// target = "host"
+// fn = "enum_payload_places_c.new_ewd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 34 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 58 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 16 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets EWd.B"
+// target = "host"
+// fn = "enum_payload_places_c.ret_ewd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 11 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 23 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 2 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local (overwritten) gets EMix.C"
+// target = "host"
+// fn = "enum_payload_places_c.over_emix"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 28006 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 64054 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1030 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets EMix.B"
+// target = "host"
+// fn = "enum_payload_places_c.opt_emix"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 43 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 87 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a struct (read by a `match` on the field) gets EBig.B"
+// target = "host"
+// fn = "enum_payload_places_c.fieldm_ebig"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 20348 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 20540 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 20204 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field in a struct literal gets EBig.C"
+// target = "host"
+// fn = "enum_payload_places_c.strlit_ebig"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 411 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 681 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 208 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array (a constant index) gets ENest.B"
+// target = "host"
+// fn = "enum_payload_places_c.arrc_enest"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1027761 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 1837809 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 409725 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets ENest.A"
+// target = "host"
+// fn = "enum_payload_places_c.arrlit_enest"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1543905 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 1261897 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1648905 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local (overwritten) gets EOdd.A"
+// target = "host"
+// fn = "enum_payload_places_c.over_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 150269 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 294263 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 42272 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `inout` argument gets EOdd.A"
+// target = "host"
+// fn = "enum_payload_places_c.inout_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 50085 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 98085 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 14085 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array (a checked variable index) gets EOdd.A"
+// target = "host"
+// fn = "enum_payload_places_c.arrv_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 150339 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 490466 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 70502 },
+// ]
+//
+// [[test.host]]
+// name = "c: the local variable that a function returns gets EOdd.A"
+// target = "host"
+// fn = "enum_payload_places_c.retvar_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 186269 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 98154 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 222272 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local in a loop body gets EOdd.B"
+// target = "host"
+// fn = "enum_payload_places_c.loop_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 128368 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 66342 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 66279 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets EOdd2.A"
+// target = "host"
+// fn = "enum_payload_places_c.new_eodd2"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 51 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 99 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 15 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets EOdd2.A"
+// target = "host"
+// fn = "enum_payload_places_c.tup_eodd2"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 36202 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 18314 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 45118 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `inout` argument gets EOdd2.A"
+// target = "host"
+// fn = "enum_payload_places_c.inout_eodd2"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 51 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 99 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 15 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array made by a repeat of 9 of another variant gets EOdd.A"
+// target = "host"
+// fn = "enum_payload_places_c.rep9e_eodd"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 150339 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 72 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 153 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array made by a repeat of 9 of another variant gets EBig.D"
+// target = "host"
+// fn = "enum_payload_places_c.rep9e_ebig"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1932 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array made by a repeat of 9 of another variant gets EU64.C"
+// target = "host"
+// fn = "enum_payload_places_c.rep9e_eu64"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 48090 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array made by a repeat of 9 of another variant gets ETN.B"
+// target = "host"
+// fn = "enum_payload_places_c.rep9e_etn"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 816 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 648 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1134 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array made by a repeat of 9 of another variant gets EMix.C"
+// target = "host"
+// fn = "enum_payload_places_c.rep9e_emix"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 28011 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array made by a repeat of 9 of another variant gets EBool.C"
+// target = "host"
+// fn = "enum_payload_places_c.rep9e_ebool"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 171 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 9 },
+// ]
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+pub struct Sm {
+  a: U8,
+  b: U16,
+}
+
+pub struct Wd {
+  a: U64,
+  b: U8,
+}
+
+fn n8(x: U32) -> U8 {
+  match U8.narrow_from(x) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn n16(x: U32) -> U16 {
+  match U16.narrow_from(x) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn n32(x: U64) -> U32 {
+  match U32.narrow_from(x) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn ni64(x: I64) -> U32 {
+  match U32.narrow_from(x + 100) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn ni8(x: U32) -> I8 {
+  match I8.narrow_from(x) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn ci8(x: I8) -> U32 {
+  match U32.narrow_from((x as I32) + 200) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+fn bg(v: U32) -> Big {
+  Big { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+fn sb(b: Big) -> U32 {
+  b.xs[0] + b.xs[1] * 3 + b.xs[2] * 5 + b.xs[3] * 7
+}
+
+pub enum EU8 {
+  A,
+  B(U8),
+  C(U8),
+}
+
+pub enum EU16 {
+  A,
+  B(U16),
+  C(U16, U16),
+}
+
+pub enum EOdd {
+  A(U16, U16, U16),
+  B(U32),
+}
+
+pub enum EOdd2 {
+  A(U8, U8, U8),
+  B(U16),
+  C,
+}
+
+pub enum EU32 {
+  A,
+  B(U32),
+  C(U32),
+}
+
+pub enum EU64 {
+  A,
+  B(U64),
+  C(U8, U64),
+}
+
+pub enum EBool {
+  A,
+  B(Bool),
+  C(Bool, Bool, Bool),
+}
+
+pub enum EF32 {
+  A,
+  B(F32),
+  C(F32, U8),
+}
+
+pub enum EF64 {
+  A(F64),
+  B(F64, F64),
+  C,
+}
+
+pub enum EI8 {
+  A(I8),
+  B(I8, I8),
+  C,
+}
+
+pub enum EI64 {
+  A(I64),
+  B(I64, Bool),
+}
+
+pub enum ESm {
+  A,
+  B(Sm),
+  C(Sm, Sm),
+}
+
+pub enum EA3 {
+  A([U8; 3]),
+  B([U8; 3]),
+}
+
+pub enum EA3b {
+  A,
+  B([U8; 3]),
+  C([U8; 3], U32),
+}
+
+pub enum ET {
+  A,
+  B((U8, U32)),
+  C((U8, U32), (U8, U32)),
+}
+
+pub enum ETN {
+  A,
+  B(((U8, U16), (Bool, U64))),
+  C([(U8, U32); 2]),
+}
+
+pub enum EWd {
+  A(Wd),
+  B(U8),
+}
+
+pub enum EMix {
+  A,
+  B(U8, F64),
+  C(U16, I64, Bool),
+}
+
+pub enum EBig {
+  A,
+  B(Big),
+  C(U32, Big),
+  D(Big, Big),
+}
+
+pub enum ENest {
+  A(EU16),
+  B(EOdd, U8),
+}
+
+pub struct Hd0 {
+  k: U32,
+  e: EU8,
+  m: U32,
+}
+
+pub struct Hd90 {
+  bs: [Big; 9],
+  e: EU8,
+  z: U32,
+}
+
+pub struct Hd1 {
+  k: U32,
+  e: EU16,
+  m: U32,
+}
+
+pub struct Hd91 {
+  bs: [Big; 9],
+  e: EU16,
+  z: U32,
+}
+
+pub struct Hd2 {
+  k: U32,
+  e: EOdd,
+  m: U32,
+}
+
+pub struct Hd92 {
+  bs: [Big; 9],
+  e: EOdd,
+  z: U32,
+}
+
+pub struct Hd3 {
+  k: U32,
+  e: EOdd2,
+  m: U32,
+}
+
+pub struct Hd93 {
+  bs: [Big; 9],
+  e: EOdd2,
+  z: U32,
+}
+
+pub struct Hd4 {
+  k: U32,
+  e: EU32,
+  m: U32,
+}
+
+pub struct Hd94 {
+  bs: [Big; 9],
+  e: EU32,
+  z: U32,
+}
+
+pub struct Hd5 {
+  k: U32,
+  e: EU64,
+  m: U32,
+}
+
+pub struct Hd95 {
+  bs: [Big; 9],
+  e: EU64,
+  z: U32,
+}
+
+pub struct Hd6 {
+  k: U32,
+  e: EBool,
+  m: U32,
+}
+
+pub struct Hd96 {
+  bs: [Big; 9],
+  e: EBool,
+  z: U32,
+}
+
+pub struct Hd7 {
+  k: U32,
+  e: EF32,
+  m: U32,
+}
+
+pub struct Hd97 {
+  bs: [Big; 9],
+  e: EF32,
+  z: U32,
+}
+
+pub struct Hd8 {
+  k: U32,
+  e: EF64,
+  m: U32,
+}
+
+pub struct Hd98 {
+  bs: [Big; 9],
+  e: EF64,
+  z: U32,
+}
+
+pub struct Hd9 {
+  k: U32,
+  e: EI8,
+  m: U32,
+}
+
+pub struct Hd99 {
+  bs: [Big; 9],
+  e: EI8,
+  z: U32,
+}
+
+pub struct Hd10 {
+  k: U32,
+  e: EI64,
+  m: U32,
+}
+
+pub struct Hd910 {
+  bs: [Big; 9],
+  e: EI64,
+  z: U32,
+}
+
+pub struct Hd11 {
+  k: U32,
+  e: ESm,
+  m: U32,
+}
+
+pub struct Hd911 {
+  bs: [Big; 9],
+  e: ESm,
+  z: U32,
+}
+
+pub struct Hd12 {
+  k: U32,
+  e: EA3,
+  m: U32,
+}
+
+pub struct Hd912 {
+  bs: [Big; 9],
+  e: EA3,
+  z: U32,
+}
+
+pub struct Hd13 {
+  k: U32,
+  e: EA3b,
+  m: U32,
+}
+
+pub struct Hd913 {
+  bs: [Big; 9],
+  e: EA3b,
+  z: U32,
+}
+
+pub struct Hd14 {
+  k: U32,
+  e: ET,
+  m: U32,
+}
+
+pub struct Hd914 {
+  bs: [Big; 9],
+  e: ET,
+  z: U32,
+}
+
+pub struct Hd15 {
+  k: U32,
+  e: ETN,
+  m: U32,
+}
+
+pub struct Hd915 {
+  bs: [Big; 9],
+  e: ETN,
+  z: U32,
+}
+
+pub struct Hd16 {
+  k: U32,
+  e: EWd,
+  m: U32,
+}
+
+pub struct Hd916 {
+  bs: [Big; 9],
+  e: EWd,
+  z: U32,
+}
+
+pub struct Hd17 {
+  k: U32,
+  e: EMix,
+  m: U32,
+}
+
+pub struct Hd917 {
+  bs: [Big; 9],
+  e: EMix,
+  z: U32,
+}
+
+pub struct Hd18 {
+  k: U32,
+  e: EBig,
+  m: U32,
+}
+
+pub struct Hd918 {
+  bs: [Big; 9],
+  e: EBig,
+  z: U32,
+}
+
+pub struct Hd19 {
+  k: U32,
+  e: ENest,
+  m: U32,
+}
+
+pub struct Hd919 {
+  bs: [Big; 9],
+  e: ENest,
+  z: U32,
+}
+
+fn use_eu8(e: EU8) -> U32 {
+  match e {
+    EU8.A => 1,
+    EU8.B(x0) => 2 + ((x0 as U32)) * 3,
+    EU8.C(x0) => 3 + ((x0 as U32)) * 3,
+  }
+}
+
+fn use_eu16(e: EU16) -> U32 {
+  match e {
+    EU16.A => 1,
+    EU16.B(x0) => 2 + ((x0 as U32)) * 3,
+    EU16.C(x0, x1) => 3 + ((x0 as U32)) * 3 + ((x1 as U32)) * 4,
+  }
+}
+
+fn use_eodd(e: EOdd) -> U32 {
+  match e {
+    EOdd.A(x0, x1, x2) => 1 + ((x0 as U32)) * 3 + ((x1 as U32)) * 4 + ((x2 as U32)) * 5,
+    EOdd.B(x0) => 2 + (x0) * 3,
+  }
+}
+
+fn use_eodd2(e: EOdd2) -> U32 {
+  match e {
+    EOdd2.A(x0, x1, x2) => 1 + ((x0 as U32)) * 3 + ((x1 as U32)) * 4 + ((x2 as U32)) * 5,
+    EOdd2.B(x0) => 2 + ((x0 as U32)) * 3,
+    EOdd2.C => 3,
+  }
+}
+
+fn use_eu32(e: EU32) -> U32 {
+  match e {
+    EU32.A => 1,
+    EU32.B(x0) => 2 + (x0) * 3,
+    EU32.C(x0) => 3 + (x0) * 3,
+  }
+}
+
+fn use_eu64(e: EU64) -> U32 {
+  match e {
+    EU64.A => 1,
+    EU64.B(x0) => 2 + (n32((x0 / 4294967296) * 1000 + (x0 % 4294967296))) * 3,
+    EU64.C(x0, x1) => 3 + ((x0 as U32)) * 3 + (n32((x1 / 4294967296) * 1000 + (x1 % 4294967296))) * 4,
+  }
+}
+
+fn use_ebool(e: EBool) -> U32 {
+  match e {
+    EBool.A => 1,
+    EBool.B(x0) => 2 + ((if x0 { 7 } else { 3 })) * 3,
+    EBool.C(x0, x1, x2) => 3 + ((if x0 { 7 } else { 3 })) * 3 + ((if x1 { 7 } else { 3 })) * 4 + ((if x2 { 7 } else { 3 })) * 5,
+  }
+}
+
+fn use_ef32(e: EF32) -> U32 {
+  match e {
+    EF32.A => 1,
+    EF32.B(x0) => 2 + (U32.trunc_from(x0 * 2.5)) * 3,
+    EF32.C(x0, x1) => 3 + (U32.trunc_from(x0 * 2.5)) * 3 + ((x1 as U32)) * 4,
+  }
+}
+
+fn use_ef64(e: EF64) -> U32 {
+  match e {
+    EF64.A(x0) => 1 + (U32.trunc_from(x0 * 4.0)) * 3,
+    EF64.B(x0, x1) => 2 + (U32.trunc_from(x0 * 4.0)) * 3 + (U32.trunc_from(x1 * 4.0)) * 4,
+    EF64.C => 3,
+  }
+}
+
+fn use_ei8(e: EI8) -> U32 {
+  match e {
+    EI8.A(x0) => 1 + (ci8(x0)) * 3,
+    EI8.B(x0, x1) => 2 + (ci8(x0)) * 3 + (ci8(x1)) * 4,
+    EI8.C => 3,
+  }
+}
+
+fn use_ei64(e: EI64) -> U32 {
+  match e {
+    EI64.A(x0) => 1 + (ni64(x0)) * 3,
+    EI64.B(x0, x1) => 2 + (ni64(x0)) * 3 + ((if x1 { 7 } else { 3 })) * 4,
+  }
+}
+
+fn use_esm(e: ESm) -> U32 {
+  match e {
+    ESm.A => 1,
+    ESm.B(x0) => 2 + ((x0.a as U32) * 2 + (x0.b as U32)) * 3,
+    ESm.C(x0, x1) => 3 + ((x0.a as U32) * 2 + (x0.b as U32)) * 3 + ((x1.a as U32) * 2 + (x1.b as U32)) * 4,
+  }
+}
+
+fn use_ea3(e: EA3) -> U32 {
+  match e {
+    EA3.A(x0) => 1 + ((x0[0] as U32) * 3 + (x0[1] as U32) + (x0[2] as U32) * 5) * 3,
+    EA3.B(x0) => 2 + ((x0[0] as U32) * 3 + (x0[1] as U32) + (x0[2] as U32) * 5) * 3,
+  }
+}
+
+fn use_ea3b(e: EA3b) -> U32 {
+  match e {
+    EA3b.A => 1,
+    EA3b.B(x0) => 2 + ((x0[0] as U32) * 3 + (x0[1] as U32) + (x0[2] as U32) * 5) * 3,
+    EA3b.C(x0, x1) => 3 + ((x0[0] as U32) * 3 + (x0[1] as U32) + (x0[2] as U32) * 5) * 3 + (x1) * 4,
+  }
+}
+
+fn use_et(e: ET) -> U32 {
+  match e {
+    ET.A => 1,
+    ET.B(x0) => 2 + ((x0.0 as U32) + x0.1 * 7) * 3,
+    ET.C(x0, x1) => 3 + ((x0.0 as U32) + x0.1 * 7) * 3 + ((x1.0 as U32) + x1.1 * 7) * 4,
+  }
+}
+
+fn use_etn(e: ETN) -> U32 {
+  match e {
+    ETN.A => 1,
+    ETN.B(x0) => 2 + ((x0.0.0 as U32) + (x0.0.1 as U32) * 2 + (if x0.1.0 { 7 } else { 3 }) + n32(x0.1.1 % 1000)) * 3,
+    ETN.C(x0) => 3 + ((x0[0].0 as U32) + x0[0].1 * 2 + (x0[1].0 as U32) * 3 + x0[1].1) * 3,
+  }
+}
+
+fn use_ewd(e: EWd) -> U32 {
+  match e {
+    EWd.A(x0) => 1 + (n32(x0.a % 10000) + (x0.b as U32)) * 3,
+    EWd.B(x0) => 2 + ((x0 as U32)) * 3,
+  }
+}
+
+fn use_emix(e: EMix) -> U32 {
+  match e {
+    EMix.A => 1,
+    EMix.B(x0, x1) => 2 + ((x0 as U32)) * 3 + (U32.trunc_from(x1 * 4.0)) * 4,
+    EMix.C(x0, x1, x2) => 3 + ((x0 as U32)) * 3 + (ni64(x1)) * 4 + ((if x2 { 7 } else { 3 })) * 5,
+  }
+}
+
+fn use_ebig(e: EBig) -> U32 {
+  match e {
+    EBig.A => 1,
+    EBig.B(x0) => 2 + (sb(x0)) * 3,
+    EBig.C(x0, x1) => 3 + (x0) * 3 + (sb(x1)) * 4,
+    EBig.D(x0, x1) => 4 + (sb(x0)) * 3 + (sb(x1)) * 4,
+  }
+}
+
+fn use_enest(e: ENest) -> U32 {
+  match e {
+    ENest.A(x0) => 1 + (use_eu16(x0)) * 3,
+    ENest.B(x0, x1) => 2 + (use_eodd(x0)) * 3 + ((x1 as U32)) * 4,
+  }
+}
+
+@export
+pub fn new_eu8(x: U32, y: U32) -> U32 {
+  let e = EU8.B(n8((x + 0) % 200))
+  use_eu8(e)
+}
+
+fn mk_ret_eu8(x: U32, y: U32) -> EU8 {
+  EU8.A
+}
+
+@export
+pub fn ret_eu8(x: U32, y: U32) -> U32 {
+  use_eu8(mk_ret_eu8(x, y))
+}
+
+@export
+pub fn over_eu16(x: U32, y: U32) -> U32 {
+  var e = EU16.A
+  let w = use_eu16(e)
+  e = EU16.C(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7))
+  use_eu16(e) * 3 + w
+}
+
+@export
+pub fn opt_eu16(x: U32, y: U32) -> U32 {
+  let o: Option[EU16] = Some(EU16.B(n16((x + 0) * 1000 + 7)))
+  match o {
+    Some(e) => use_eu16(e),
+    None => 9,
+  }
+}
+
+@export
+pub fn fieldm_eodd(x: U32, y: U32) -> U32 {
+  var h = Hd2 { k: 1, e: EOdd.B((y + 0)), m: 2 }
+  h.e = EOdd.A(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7), n16((x + 2) * 1000 + 7))
+  let r = match h.e {
+    EOdd.A(x0, x1, x2) => 1 + ((x0 as U32)) * 3 + ((x1 as U32)) * 4 + ((x2 as U32)) * 5,
+    EOdd.B(x0) => 2 + (x0) * 3,
+  }
+  r + h.k * 100 + h.m * 10000
+}
+
+@export
+pub fn strlit_eodd(x: U32, y: U32) -> U32 {
+  let h = Hd2 { k: x, e: EOdd.B((x + 0)), m: y }
+  use_eodd(h.e) + h.k + h.m
+}
+
+@export
+pub fn arrc_eodd2(x: U32, y: U32) -> U32 {
+  var es = [EOdd2.C, EOdd2.C, EOdd2.C]
+  es[1] = EOdd2.B(n16((x + 0) * 1000 + 7))
+  use_eodd2(es[0]) + use_eodd2(es[1]) * 3 + use_eodd2(es[2]) * 5
+}
+
+@export
+pub fn arrlit_eodd2(x: U32, y: U32) -> U32 {
+  var es = [EOdd2.A(n8((x + 0) % 200), n8((x + 1) % 200), n8((x + 2) % 200)), EOdd2.B(n16((y + 0) * 1000 + 7)), EOdd2.A(n8((y + 2 + 0) % 200), n8((y + 2 + 1) % 200), n8((y + 2 + 2) % 200))]
+  es[0] = EOdd2.B(n16((x + 4 + 0) * 1000 + 7))
+  use_eodd2(es[0]) + use_eodd2(es[1]) * 3 + use_eodd2(es[2]) * 5
+}
+
+@export
+pub fn arrv_eu32(x: U32, y: U32) -> U32 {
+  var es = [EU32.C((y + 0)), EU32.C((y + 1 + 0)), EU32.C((x + 1 + 0))]
+  es[y % 3] = EU32.B((x + 0))
+  use_eu32(es[0]) + use_eu32(es[1]) * 3 + use_eu32(es[2]) * 5
+}
+
+@export
+pub fn over_eu32(x: U32, y: U32) -> U32 {
+  var e = EU32.A
+  let w = use_eu32(e)
+  e = EU32.C((x + 0))
+  use_eu32(e) * 3 + w
+}
+
+fn mk_ret_eu64(x: U32, y: U32) -> EU64 {
+  EU64.C(n8((x + 0) % 200), ((x + 1) as U64) * 4294967296 + ((x + 1) as U64))
+}
+
+@export
+pub fn ret_eu64(x: U32, y: U32) -> U32 {
+  use_eu64(mk_ret_eu64(x, y))
+}
+
+@export
+pub fn arrv_eu64(x: U32, y: U32) -> U32 {
+  var es = [EU64.B(((y + 0) as U64) * 4294967296 + ((y + 0) as U64)), EU64.B(((y + 1 + 0) as U64) * 4294967296 + ((y + 1 + 0) as U64)), EU64.B(((x + 1 + 0) as U64) * 4294967296 + ((x + 1 + 0) as U64))]
+  es[y % 3] = EU64.A
+  use_eu64(es[0]) + use_eu64(es[1]) * 3 + use_eu64(es[2]) * 5
+}
+
+fn mk_retvar_ebool(x: U32, y: U32) -> EBool {
+  var e = EBool.C(((y + 0) % 2 == 0), ((y + 1) % 2 == 0), ((y + 2) % 2 == 0))
+  if x > y {
+    e = EBool.B(((x + 0) % 2 == 0))
+  }
+  e
+}
+
+@export
+pub fn retvar_ebool(x: U32, y: U32) -> U32 {
+  use_ebool(mk_retvar_ebool(x, y)) + use_ebool(mk_retvar_ebool(y, x)) * 3
+}
+
+fn set_inout_ebool(inout e: EBool, x: U32, y: U32) {
+  e = EBool.C(((x + 0) % 2 == 0), ((x + 1) % 2 == 0), ((x + 2) % 2 == 0))
+}
+
+@export
+pub fn inout_ebool(x: U32, y: U32) -> U32 {
+  var e = EBool.A
+  set_inout_ebool(inout e, x, y)
+  use_ebool(e)
+}
+
+fn set_inout_ef32(inout e: EF32, x: U32, y: U32) {
+  e = EF32.C(F32.round_from((x + 0) % 100), n8((x + 1) % 200))
+}
+
+@export
+pub fn inout_ef32(x: U32, y: U32) -> U32 {
+  var e = EF32.A
+  set_inout_ef32(inout e, x, y)
+  use_ef32(e)
+}
+
+@export
+pub fn resif_ef32(x: U32, y: U32) -> U32 {
+  let o: Result[EF32, U32] = if y > 20 { Err(y) } else { Ok(EF32.B(F32.round_from((x + 0) % 100))) }
+  match o {
+    Ok(e) => use_ef32(e),
+    Err(k) => k,
+  }
+}
+
+@export
+pub fn opt_ef64(x: U32, y: U32) -> U32 {
+  let o: Option[EF64] = Some(EF64.A((((x + 0) % 100) as F64) * 0.5))
+  match o {
+    Some(e) => use_ef64(e),
+    None => 9,
+  }
+}
+
+@export
+pub fn loop_ef64(x: U32, y: U32) -> U32 {
+  var acc = 0
+  for i in 0 ..< 3 {
+    var e = EF64.C
+    if i == y % 3 {
+      e = EF64.B((((i + x + 0) % 100) as F64) * 0.5, (((i + x + 1) % 100) as F64) * 0.5)
+    }
+    acc = acc + use_ef64(e) * (i + 1)
+  }
+  acc
+}
+
+@export
+pub fn res_ei8(x: U32, y: U32) -> U32 {
+  let o: Result[EI8, U32] = Ok(EI8.B(ni8((x + 0) % 50) - 25, ni8((x + 1) % 50) - 25))
+  match o {
+    Ok(e) => use_ei8(e),
+    Err(k) => k,
+  }
+}
+
+@export
+pub fn new_ei8(x: U32, y: U32) -> U32 {
+  let e = EI8.A(ni8((x + 0) % 50) - 25)
+  use_ei8(e)
+}
+
+@export
+pub fn resif_ei64(x: U32, y: U32) -> U32 {
+  let o: Result[EI64, U32] = if y > 20 { Err(y) } else { Ok(EI64.A(((x + 0) as I64) - 30)) }
+  match o {
+    Ok(e) => use_ei64(e),
+    Err(k) => k,
+  }
+}
+
+@export
+pub fn arrc_ei64(x: U32, y: U32) -> U32 {
+  var es = [EI64.A(((y + 0) as I64) - 30), EI64.A(((y + 1 + 0) as I64) - 30), EI64.A(((x + 1 + 0) as I64) - 30)]
+  es[1] = EI64.B(((x + 0) as I64) - 30, ((x + 1) % 2 == 0))
+  use_ei64(es[0]) + use_ei64(es[1]) * 3 + use_ei64(es[2]) * 5
+}
+
+@export
+pub fn strlit_esm(x: U32, y: U32) -> U32 {
+  let h = Hd11 { k: x, e: ESm.C(Sm { a: n8((x + 0) % 50), b: n16((x + 0) * 3) }, Sm { a: n8((x + 1) % 50), b: n16((x + 1) * 3) }), m: y }
+  use_esm(h.e) + h.k + h.m
+}
+
+fn mk_retvar_esm(x: U32, y: U32) -> ESm {
+  var e = ESm.C(Sm { a: n8((y + 0) % 50), b: n16((y + 0) * 3) }, Sm { a: n8((y + 1) % 50), b: n16((y + 1) * 3) })
+  if x > y {
+    e = ESm.B(Sm { a: n8((x + 0) % 50), b: n16((x + 0) * 3) })
+  }
+  e
+}
+
+@export
+pub fn retvar_esm(x: U32, y: U32) -> U32 {
+  use_esm(mk_retvar_esm(x, y)) + use_esm(mk_retvar_esm(y, x)) * 3
+}
+
+@export
+pub fn tup_ea3(x: U32, y: U32) -> U32 {
+  let t = (EA3.A([n8((x + 0) % 9), 1, 2]), bg(x), EA3.B([n8((y + 0) % 9), 1, 2]))
+  use_ea3(t.0) + sb(t.1) + use_ea3(t.2) * 3
+}
+
+@export
+pub fn res_ea3(x: U32, y: U32) -> U32 {
+  let o: Result[EA3, U32] = Ok(EA3.B([n8((x + 0) % 9), 1, 2]))
+  match o {
+    Ok(e) => use_ea3(e),
+    Err(k) => k,
+  }
+}
+
+@export
+pub fn loop_ea3b(x: U32, y: U32) -> U32 {
+  var acc = 0
+  for i in 0 ..< 3 {
+    var e = EA3b.A
+    if i == y % 3 {
+      e = EA3b.C([n8((i + x + 0) % 9), 1, 2], (i + x + 1))
+    }
+    acc = acc + use_ea3b(e) * (i + 1)
+  }
+  acc
+}
+
+@export
+pub fn tup_ea3b(x: U32, y: U32) -> U32 {
+  let t = (EA3b.B([n8((x + 0) % 9), 1, 2]), bg(x), EA3b.C([n8((y + 0) % 9), 1, 2], (y + 1)))
+  use_ea3b(t.0) + sb(t.1) + use_ea3b(t.2) * 3
+}
+
+@export
+pub fn arrlit_et(x: U32, y: U32) -> U32 {
+  var es = [ET.B((n8((x + 0) % 50), (x + 0) + 2)), ET.C((n8((y + 0) % 50), (y + 0) + 2), (n8((y + 1) % 50), (y + 1) + 2)), ET.B((n8((y + 2 + 0) % 50), (y + 2 + 0) + 2))]
+  es[0] = ET.C((n8((x + 4 + 0) % 50), (x + 4 + 0) + 2), (n8((x + 4 + 1) % 50), (x + 4 + 1) + 2))
+  use_et(es[0]) + use_et(es[1]) * 3 + use_et(es[2]) * 5
+}
+
+@export
+pub fn rep9_et(x: U32, y: U32) -> U32 {
+  var h = Hd914 { bs: [bg(x); 9], e: ET.A, z: 1 }
+  h.e = ET.C((n8((x + 0) % 50), (x + 0) + 2), (n8((x + 1) % 50), (x + 1) + 2))
+  h.bs[y % 9] = bg(x + y)
+  use_et(h.e) + sb(h.bs[0]) + sb(h.bs[8]) + h.z
+}
+
+@export
+pub fn rep9_etn(x: U32, y: U32) -> U32 {
+  var h = Hd915 { bs: [bg(x); 9], e: ETN.A, z: 1 }
+  h.e = ETN.C([(n8((x + 0) % 50), (x + 0) + 1), (n8((x + 0) % 7), 9)])
+  h.bs[y % 9] = bg(x + y)
+  use_etn(h.e) + sb(h.bs[0]) + sb(h.bs[8]) + h.z
+}
+
+@export
+pub fn fieldm_etn(x: U32, y: U32) -> U32 {
+  var h = Hd15 { k: 1, e: ETN.B(((n8((y + 0) % 50), n16((y + 0) + 1)), (((y + 0) % 2 == 0), ((y + 0) as U64) + 1))), m: 2 }
+  h.e = ETN.A
+  let r = match h.e {
+    ETN.A => 1,
+    ETN.B(x0) => 2 + ((x0.0.0 as U32) + (x0.0.1 as U32) * 2 + (if x0.1.0 { 7 } else { 3 }) + n32(x0.1.1 % 1000)) * 3,
+    ETN.C(x0) => 3 + ((x0[0].0 as U32) + x0[0].1 * 2 + (x0[1].0 as U32) * 3 + x0[1].1) * 3,
+  }
+  r + h.k * 100 + h.m * 10000
+}
+
+@export
+pub fn new_ewd(x: U32, y: U32) -> U32 {
+  let e = EWd.A(Wd { a: ((x + 0) as U64) + 5, b: n8((x + 0) % 30) })
+  use_ewd(e)
+}
+
+fn mk_ret_ewd(x: U32, y: U32) -> EWd {
+  EWd.B(n8((x + 0) % 200))
+}
+
+@export
+pub fn ret_ewd(x: U32, y: U32) -> U32 {
+  use_ewd(mk_ret_ewd(x, y))
+}
+
+@export
+pub fn over_emix(x: U32, y: U32) -> U32 {
+  var e = EMix.A
+  let w = use_emix(e)
+  e = EMix.C(n16((x + 0) * 1000 + 7), ((x + 1) as I64) - 30, ((x + 2) % 2 == 0))
+  use_emix(e) * 3 + w
+}
+
+@export
+pub fn opt_emix(x: U32, y: U32) -> U32 {
+  let o: Option[EMix] = Some(EMix.B(n8((x + 0) % 200), (((x + 1) % 100) as F64) * 0.5))
+  match o {
+    Some(e) => use_emix(e),
+    None => 9,
+  }
+}
+
+@export
+pub fn fieldm_ebig(x: U32, y: U32) -> U32 {
+  var h = Hd18 { k: 1, e: EBig.C((y + 0), bg(y + 1)), m: 2 }
+  h.e = EBig.B(bg(x + 0))
+  let r = match h.e {
+    EBig.A => 1,
+    EBig.B(x0) => 2 + (sb(x0)) * 3,
+    EBig.C(x0, x1) => 3 + (x0) * 3 + (sb(x1)) * 4,
+    EBig.D(x0, x1) => 4 + (sb(x0)) * 3 + (sb(x1)) * 4,
+  }
+  r + h.k * 100 + h.m * 10000
+}
+
+@export
+pub fn strlit_ebig(x: U32, y: U32) -> U32 {
+  let h = Hd18 { k: x, e: EBig.C((x + 0), bg(x + 1)), m: y }
+  use_ebig(h.e) + h.k + h.m
+}
+
+@export
+pub fn arrc_enest(x: U32, y: U32) -> U32 {
+  var es = [ENest.A(EU16.C(n16((y + 0 + 0) * 1000 + 7), n16((y + 0 + 1) * 1000 + 7))), ENest.A(EU16.C(n16((y + 1 + 0 + 0) * 1000 + 7), n16((y + 1 + 0 + 1) * 1000 + 7))), ENest.A(EU16.C(n16((x + 1 + 0 + 0) * 1000 + 7), n16((x + 1 + 0 + 1) * 1000 + 7)))]
+  es[1] = ENest.B(EOdd.A(n16((x + 0 + 0) * 1000 + 7), n16((x + 0 + 1) * 1000 + 7), n16((x + 0 + 2) * 1000 + 7)), n8((x + 1) % 200))
+  use_enest(es[0]) + use_enest(es[1]) * 3 + use_enest(es[2]) * 5
+}
+
+@export
+pub fn arrlit_enest(x: U32, y: U32) -> U32 {
+  var es = [ENest.A(EU16.C(n16((x + 0 + 0) * 1000 + 7), n16((x + 0 + 1) * 1000 + 7))), ENest.B(EOdd.A(n16((y + 0 + 0) * 1000 + 7), n16((y + 0 + 1) * 1000 + 7), n16((y + 0 + 2) * 1000 + 7)), n8((y + 1) % 200)), ENest.A(EU16.C(n16((y + 2 + 0 + 0) * 1000 + 7), n16((y + 2 + 0 + 1) * 1000 + 7)))]
+  es[0] = ENest.B(EOdd.A(n16((x + 4 + 0 + 0) * 1000 + 7), n16((x + 4 + 0 + 1) * 1000 + 7), n16((x + 4 + 0 + 2) * 1000 + 7)), n8((x + 4 + 1) % 200))
+  use_enest(es[0]) + use_enest(es[1]) * 3 + use_enest(es[2]) * 5
+}
+
+@export
+pub fn over_eodd(x: U32, y: U32) -> U32 {
+  var e = EOdd.B((y + 0))
+  let w = use_eodd(e)
+  e = EOdd.A(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7), n16((x + 2) * 1000 + 7))
+  use_eodd(e) * 3 + w
+}
+
+fn set_inout_eodd(inout e: EOdd, x: U32, y: U32) {
+  e = EOdd.A(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7), n16((x + 2) * 1000 + 7))
+}
+
+@export
+pub fn inout_eodd(x: U32, y: U32) -> U32 {
+  var e = EOdd.B((y + 0))
+  set_inout_eodd(inout e, x, y)
+  use_eodd(e)
+}
+
+@export
+pub fn arrv_eodd(x: U32, y: U32) -> U32 {
+  var es = [EOdd.B((y + 0)), EOdd.B((y + 1 + 0)), EOdd.B((x + 1 + 0))]
+  es[y % 3] = EOdd.A(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7), n16((x + 2) * 1000 + 7))
+  use_eodd(es[0]) + use_eodd(es[1]) * 3 + use_eodd(es[2]) * 5
+}
+
+fn mk_retvar_eodd(x: U32, y: U32) -> EOdd {
+  var e = EOdd.B((y + 0))
+  if x > y {
+    e = EOdd.A(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7), n16((x + 2) * 1000 + 7))
+  }
+  e
+}
+
+@export
+pub fn retvar_eodd(x: U32, y: U32) -> U32 {
+  use_eodd(mk_retvar_eodd(x, y)) + use_eodd(mk_retvar_eodd(y, x)) * 3
+}
+
+@export
+pub fn loop_eodd(x: U32, y: U32) -> U32 {
+  var acc = 0
+  for i in 0 ..< 3 {
+    var e = EOdd.A(n16((i + 0) * 1000 + 7), n16((i + 1) * 1000 + 7), n16((i + 2) * 1000 + 7))
+    if i == y % 3 {
+      e = EOdd.B((i + x + 0))
+    }
+    acc = acc + use_eodd(e) * (i + 1)
+  }
+  acc
+}
+
+@export
+pub fn new_eodd2(x: U32, y: U32) -> U32 {
+  let e = EOdd2.A(n8((x + 0) % 200), n8((x + 1) % 200), n8((x + 2) % 200))
+  use_eodd2(e)
+}
+
+@export
+pub fn tup_eodd2(x: U32, y: U32) -> U32 {
+  let t = (EOdd2.A(n8((x + 0) % 200), n8((x + 1) % 200), n8((x + 2) % 200)), bg(x), EOdd2.B(n16((y + 0) * 1000 + 7)))
+  use_eodd2(t.0) + sb(t.1) + use_eodd2(t.2) * 3
+}
+
+fn set_inout_eodd2(inout e: EOdd2, x: U32, y: U32) {
+  e = EOdd2.A(n8((x + 0) % 200), n8((x + 1) % 200), n8((x + 2) % 200))
+}
+
+@export
+pub fn inout_eodd2(x: U32, y: U32) -> U32 {
+  var e = EOdd2.B(n16((y + 0) * 1000 + 7))
+  set_inout_eodd2(inout e, x, y)
+  use_eodd2(e)
+}
+
+@export
+pub fn rep9e_eodd(x: U32, y: U32) -> U32 {
+  var es = [EOdd.B((y + 0)); 9]
+  es[y % 9] = EOdd.A(n16((x + 0) * 1000 + 7), n16((x + 1) * 1000 + 7), n16((x + 2) * 1000 + 7))
+  use_eodd(es[0]) + use_eodd(es[4]) * 3 + use_eodd(es[8]) * 5
+}
+
+@export
+pub fn rep9e_ebig(x: U32, y: U32) -> U32 {
+  var es = [EBig.A; 9]
+  es[y % 9] = EBig.D(bg(x + 0), bg(x + 1))
+  use_ebig(es[0]) + use_ebig(es[4]) * 3 + use_ebig(es[8]) * 5
+}
+
+@export
+pub fn rep9e_eu64(x: U32, y: U32) -> U32 {
+  var es = [EU64.A; 9]
+  es[y % 9] = EU64.C(n8((x + 0) % 200), ((x + 1) as U64) * 4294967296 + ((x + 1) as U64))
+  use_eu64(es[0]) + use_eu64(es[4]) * 3 + use_eu64(es[8]) * 5
+}
+
+@export
+pub fn rep9e_etn(x: U32, y: U32) -> U32 {
+  var es = [ETN.C([(n8((y + 0) % 50), (y + 0) + 1), (n8((y + 0) % 7), 9)]); 9]
+  es[y % 9] = ETN.B(((n8((x + 0) % 50), n16((x + 0) + 1)), (((x + 0) % 2 == 0), ((x + 0) as U64) + 1)))
+  use_etn(es[0]) + use_etn(es[4]) * 3 + use_etn(es[8]) * 5
+}
+
+@export
+pub fn rep9e_emix(x: U32, y: U32) -> U32 {
+  var es = [EMix.A; 9]
+  es[y % 9] = EMix.C(n16((x + 0) * 1000 + 7), ((x + 1) as I64) - 30, ((x + 2) % 2 == 0))
+  use_emix(es[0]) + use_emix(es[4]) * 3 + use_emix(es[8]) * 5
+}
+
+@export
+pub fn rep9e_ebool(x: U32, y: U32) -> U32 {
+  var es = [EBool.A; 9]
+  es[y % 9] = EBool.C(((x + 0) % 2 == 0), ((x + 1) % 2 == 0), ((x + 2) % 2 == 0))
+  use_ebool(es[0]) + use_ebool(es[4]) * 3 + use_ebool(es[8]) * 5
+}
+
+test "new_eu8" {
+  assert new_eu8(3, 4) == 11
+  assert new_eu8(7, 2) == 23
+  assert new_eu8(0, 5) == 2
+}
+
+test "ret_eu8" {
+  assert ret_eu8(3, 4) == 1
+  assert ret_eu8(7, 2) == 1
+  assert ret_eu8(0, 5) == 1
+}
+
+test "over_eu16" {
+  assert over_eu16(3, 4) == 75157
+  assert over_eu16(7, 2) == 159157
+  assert over_eu16(0, 5) == 12157
+}
+
+test "opt_eu16" {
+  assert opt_eu16(3, 4) == 9023
+  assert opt_eu16(7, 2) == 21023
+  assert opt_eu16(0, 5) == 23
+}
+
+test "fieldm_eodd" {
+  assert fieldm_eodd(3, 4) == 70185
+  assert fieldm_eodd(7, 2) == 118185
+  assert fieldm_eodd(0, 5) == 34185
+}
+
+test "strlit_eodd" {
+  assert strlit_eodd(3, 4) == 18
+  assert strlit_eodd(7, 2) == 32
+  assert strlit_eodd(0, 5) == 7
+}
+
+test "arrc_eodd2" {
+  assert arrc_eodd2(3, 4) == 27087
+  assert arrc_eodd2(7, 2) == 63087
+  assert arrc_eodd2(0, 5) == 87
+}
+
+test "arrlit_eodd2" {
+  assert arrlit_eodd2(3, 4) == 57527
+  assert arrlit_eodd2(7, 2) == 51407
+  assert arrlit_eodd2(0, 5) == 57587
+}
+
+test "arrv_eu32" {
+  assert arrv_eu32(3, 4) == 123
+  assert arrv_eu32(7, 2) == 160
+  assert arrv_eu32(0, 5) == 91
+}
+
+test "over_eu32" {
+  assert over_eu32(3, 4) == 37
+  assert over_eu32(7, 2) == 73
+  assert over_eu32(0, 5) == 10
+}
+
+test "ret_eu64" {
+  assert ret_eu64(3, 4) == 16028
+  assert ret_eu64(7, 2) == 32056
+  assert ret_eu64(0, 5) == 4007
+}
+
+test "arrv_eu64" {
+  assert arrv_eu64(3, 4) == 72087
+  assert arrv_eu64(7, 2) == 33046
+  assert arrv_eu64(0, 5) == 69082
+}
+
+test "retvar_ebool" {
+  assert retvar_ebool(3, 4) == 140
+  assert retvar_ebool(7, 2) == 176
+  assert retvar_ebool(0, 5) == 88
+}
+
+test "inout_ebool" {
+  assert inout_ebool(3, 4) == 55
+  assert inout_ebool(7, 2) == 55
+  assert inout_ebool(0, 5) == 71
+}
+
+test "inout_ef32" {
+  assert inout_ef32(3, 4) == 40
+  assert inout_ef32(7, 2) == 86
+  assert inout_ef32(0, 5) == 7
+}
+
+test "resif_ef32" {
+  assert resif_ef32(3, 4) == 23
+  assert resif_ef32(7, 2) == 53
+  assert resif_ef32(0, 5) == 2
+}
+
+test "opt_ef64" {
+  assert opt_ef64(3, 4) == 19
+  assert opt_ef64(7, 2) == 43
+  assert opt_ef64(0, 5) == 1
+}
+
+test "loop_ef64" {
+  assert loop_ef64(3, 4) == 144
+  assert loop_ef64(7, 2) == 417
+  assert loop_ef64(0, 5) == 123
+}
+
+test "res_ei8" {
+  assert res_ei8(3, 4) == 1252
+  assert res_ei8(7, 2) == 1280
+  assert res_ei8(0, 5) == 1231
+}
+
+test "new_ei8" {
+  assert new_ei8(3, 4) == 535
+  assert new_ei8(7, 2) == 547
+  assert new_ei8(0, 5) == 526
+}
+
+test "resif_ei64" {
+  assert resif_ei64(3, 4) == 220
+  assert resif_ei64(7, 2) == 232
+  assert resif_ei64(0, 5) == 211
+}
+
+test "arrc_ei64" {
+  assert arrc_ei64(3, 4) == 2085
+  assert arrc_ei64(7, 2) == 2175
+  assert arrc_ei64(0, 5) == 1968
+}
+
+test "strlit_esm" {
+  assert strlit_esm(3, 4) == 135
+  assert strlit_esm(7, 2) == 277
+  assert strlit_esm(0, 5) == 28
+}
+
+test "retvar_esm" {
+  assert retvar_esm(3, 4) == 349
+  assert retvar_esm(7, 2) == 911
+  assert retvar_esm(0, 5) == 429
+}
+
+test "tup_ea3" {
+  assert tup_ea3(3, 4) == 356
+  assert tup_ea3(7, 2) == 402
+  assert tup_ea3(0, 5) == 308
+}
+
+test "res_ea3" {
+  assert res_ea3(3, 4) == 62
+  assert res_ea3(7, 2) == 98
+  assert res_ea3(0, 5) == 35
+}
+
+test "loop_ea3b" {
+  assert loop_ea3b(3, 4) == 188
+  assert loop_ea3b(7, 2) == 231
+  assert loop_ea3b(0, 5) == 201
+}
+
+test "tup_ea3b" {
+  assert tup_ea3b(3, 4) == 420
+  assert tup_ea3b(7, 2) == 442
+  assert tup_ea3b(0, 5) == 384
+}
+
+test "arrlit_et" {
+  assert arrlit_et(3, 4) == 2536
+  assert arrlit_et(7, 2) == 2184
+  assert arrlit_et(0, 5) == 2656
+}
+
+test "rep9_et" {
+  assert rep9_et(3, 4) == 466
+  assert rep9_et(7, 2) == 818
+  assert rep9_et(0, 5) == 202
+}
+
+test "rep9_etn" {
+  assert rep9_etn(3, 4) == 255
+  assert rep9_etn(7, 2) == 392
+  assert rep9_etn(0, 5) == 105
+}
+
+test "fieldm_etn" {
+  assert fieldm_etn(3, 4) == 20101
+  assert fieldm_etn(7, 2) == 20101
+  assert fieldm_etn(0, 5) == 20101
+}
+
+test "new_ewd" {
+  assert new_ewd(3, 4) == 34
+  assert new_ewd(7, 2) == 58
+  assert new_ewd(0, 5) == 16
+}
+
+test "ret_ewd" {
+  assert ret_ewd(3, 4) == 11
+  assert ret_ewd(7, 2) == 23
+  assert ret_ewd(0, 5) == 2
+}
+
+test "over_emix" {
+  assert over_emix(3, 4) == 28006
+  assert over_emix(7, 2) == 64054
+  assert over_emix(0, 5) == 1030
+}
+
+test "opt_emix" {
+  assert opt_emix(3, 4) == 43
+  assert opt_emix(7, 2) == 87
+  assert opt_emix(0, 5) == 10
+}
+
+test "fieldm_ebig" {
+  assert fieldm_ebig(3, 4) == 20348
+  assert fieldm_ebig(7, 2) == 20540
+  assert fieldm_ebig(0, 5) == 20204
+}
+
+test "strlit_ebig" {
+  assert strlit_ebig(3, 4) == 411
+  assert strlit_ebig(7, 2) == 681
+  assert strlit_ebig(0, 5) == 208
+}
+
+test "arrc_enest" {
+  assert arrc_enest(3, 4) == 1027761
+  assert arrc_enest(7, 2) == 1837809
+  assert arrc_enest(0, 5) == 409725
+}
+
+test "arrlit_enest" {
+  assert arrlit_enest(3, 4) == 1543905
+  assert arrlit_enest(7, 2) == 1261897
+  assert arrlit_enest(0, 5) == 1648905
+}
+
+test "over_eodd" {
+  assert over_eodd(3, 4) == 150269
+  assert over_eodd(7, 2) == 294263
+  assert over_eodd(0, 5) == 42272
+}
+
+test "inout_eodd" {
+  assert inout_eodd(3, 4) == 50085
+  assert inout_eodd(7, 2) == 98085
+  assert inout_eodd(0, 5) == 14085
+}
+
+test "arrv_eodd" {
+  assert arrv_eodd(3, 4) == 150339
+  assert arrv_eodd(7, 2) == 490466
+  assert arrv_eodd(0, 5) == 70502
+}
+
+test "retvar_eodd" {
+  assert retvar_eodd(3, 4) == 186269
+  assert retvar_eodd(7, 2) == 98154
+  assert retvar_eodd(0, 5) == 222272
+}
+
+test "loop_eodd" {
+  assert loop_eodd(3, 4) == 128368
+  assert loop_eodd(7, 2) == 66342
+  assert loop_eodd(0, 5) == 66279
+}
+
+test "new_eodd2" {
+  assert new_eodd2(3, 4) == 51
+  assert new_eodd2(7, 2) == 99
+  assert new_eodd2(0, 5) == 15
+}
+
+test "tup_eodd2" {
+  assert tup_eodd2(3, 4) == 36202
+  assert tup_eodd2(7, 2) == 18314
+  assert tup_eodd2(0, 5) == 45118
+}
+
+test "inout_eodd2" {
+  assert inout_eodd2(3, 4) == 51
+  assert inout_eodd2(7, 2) == 99
+  assert inout_eodd2(0, 5) == 15
+}
+
+test "rep9e_eodd" {
+  assert rep9e_eodd(3, 4) == 150339
+  assert rep9e_eodd(7, 2) == 72
+  assert rep9e_eodd(0, 5) == 153
+}
+
+test "rep9e_ebig" {
+  assert rep9e_ebig(3, 4) == 1932
+  assert rep9e_ebig(7, 2) == 9
+  assert rep9e_ebig(0, 5) == 9
+}
+
+test "rep9e_eu64" {
+  assert rep9e_eu64(3, 4) == 48090
+  assert rep9e_eu64(7, 2) == 9
+  assert rep9e_eu64(0, 5) == 9
+}
+
+test "rep9e_etn" {
+  assert rep9e_etn(3, 4) == 816
+  assert rep9e_etn(7, 2) == 648
+  assert rep9e_etn(0, 5) == 1134
+}
+
+test "rep9e_emix" {
+  assert rep9e_emix(3, 4) == 28011
+  assert rep9e_emix(7, 2) == 9
+  assert rep9e_emix(0, 5) == 9
+}
+
+test "rep9e_ebool" {
+  assert rep9e_ebool(3, 4) == 171
+  assert rep9e_ebool(7, 2) == 9
+  assert rep9e_ebool(0, 5) == 9
+}

@@ -1,0 +1,701 @@
+// onsa.toml
+// [package]
+// name = "nrvo_positions_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "nvp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§12.7", "§7", "§3.5", "§13.4"]
+//
+// # W8-05 U6/t, B (spec §12.7: a local that is returned is the value returned, wherever the function leaves, and it is put in the place of the return value when it is the only one returned; the value is the same when two locals are returned
+// # on different paths; §7: `return` leaves the function at once, `for` and `while` run the body until the condition ends them, a `match` takes the arm of the variant; §3.5: order of evaluation; §13.4: the C and the interpreter give the same values).
+// # The shapes are the places where the local that a function returns stands: in a loop that assigns the result of the recursion to it (`rec_*`), in the block of an `if` expression, or of a loop, that is left by an early `return` while another
+// # value is returned at the end (`hoist_*`), and beside a `return` that is never reached (`dead_*`: `DBG` is the constant `false`, and the values are those of the paths that are reached, §7). The values are worked out by hand, the recursion
+// # unfolded: `g1(x, c)` is `S(P(x + c, x + c))` for c < 3 (the loop returns the variable at i == c, and the variable holds the result of `g1(x + 1, c - 1)`), `g2(x, c)` is `T(P(x + c, 0), x + c + 10)`, `g3(x, 0)` is `Z([x, 1, 2, 3, x + 9])`
+// # and `g3(x, 1)` is `Z([x + 1, 1, 2, 3, x + 10])`, `g4(x, c)` is `R(P(x, 1), P(2, c))` for c < 2 and `R(P(x + 1, 1), P(2, 1))` for c = 2, `g5` is `S(P(x, 1))` for c = 0, `T(P(2, x), 1)` for c = 1 and `g5(x + 1, c - 2)` above;
+// # the value of an enum is `tg` / `tq` (the `match` at the top of the file); the rest of the arithmetic is in the comments of the functions.
+//
+// [[test.host]]
+// name = "c: a recursive function that returns the variable of a loop that was assigned its own result"
+// target = "host"
+// fn = "nrvo_positions_c.rec_loop"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 16 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 28 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 8 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 16 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 4 },
+// ]
+//
+// [[test.host]]
+// name = "c: a recursive function that returns the variable of a loop, the other branch builds another variant"
+// target = "host"
+// fn = "nrvo_positions_c.rec_else"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 34 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 52 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 22 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 34 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 16 },
+// ]
+//
+// [[test.host]]
+// name = "c: a recursive function in a `while`, the variants with different payload sizes"
+// target = "host"
+// fn = "nrvo_positions_c.rec_while"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 30 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 45 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 24 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 27 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 27 },
+// ]
+//
+// [[test.host]]
+// name = "c: a recursive function in two nested loops"
+// target = "host"
+// fn = "nrvo_positions_c.rec_nest"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 15 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 15 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 13 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 15 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "c: a recursive function that returns one of two locals (not NRVO)"
+// target = "host"
+// fn = "nrvo_positions_c.rec_two"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 16 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 19 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 14 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 13 },
+// ]
+//
+// [[test.host]]
+// name = "c: an array declared in the block of an `if` expression and returned early, another returned at the end"
+// target = "host"
+// fn = "nrvo_positions_c.hoist_arr"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 7777 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 16665 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1111 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 7777 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 1234 },
+// ]
+//
+// [[test.host]]
+// name = "c: an array declared in a block and returned early, the function ends in `panic`"
+// target = "host"
+// fn = "nrvo_positions_c.hoist_panic"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1234 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 1234 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1234 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 1234 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 1234 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum declared in the block of an `if` expression and returned early, a literal returned at the end"
+// target = "host"
+// fn = "nrvo_positions_c.hoist_enum1"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 80 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 356 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 104 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 60 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum declared in a block and returned early, another local returned at the end"
+// target = "host"
+// fn = "nrvo_positions_c.hoist_enum2"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 2168 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 77 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 14 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 4998 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 13 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum declared in a loop body and returned early, another local returned after the loop"
+// target = "host"
+// fn = "nrvo_positions_c.hoist_loop"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 15 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 13 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 10 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: the returns that cannot be reached: `if DBG`, `if 1 > 2`, `while false` and `if x < 0` over a U32"
+// target = "host"
+// fn = "nrvo_positions_c.dead_const"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 44444 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 48888 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 41111 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 43333 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 42222 },
+// ]
+//
+// [[test.host]]
+// name = "c: a return that is always reached (`if LIVE`) and the code after it"
+// target = "host"
+// fn = "nrvo_positions_c.dead_live"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 2031 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 2071 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 2001 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 2021 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 2011 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum local with a return that cannot be reached"
+// target = "host"
+// fn = "nrvo_positions_c.dead_enum"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 19 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 31 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 16 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 13 },
+// ]
+//
+// [[test.host]]
+// name = "c: a return that cannot be reached in a loop that assigns the returned local"
+// target = "host"
+// fn = "nrvo_positions_c.dead_loop"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 14 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 18 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 11 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 13 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 12 },
+// ]
+//
+// [[test.host]]
+// name = "c: a return that cannot be reached beside a return that can"
+// target = "host"
+// fn = "nrvo_positions_c.dead_other"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 233 },
+//   { call = "fn", args = { x = 7, y = 3 }, status = 0, result = 242 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 42 },
+//   { call = "fn", args = { x = 2, y = 8 }, status = 0, result = 195 },
+//   { call = "fn", args = { x = 1, y = 3 }, status = 0, result = 62 },
+// ]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub enum EP {
+  N,
+  S(P),
+  T(P, U32),
+}
+
+pub enum EQ {
+  N,
+  W(U32),
+  Z([U32; 5]),
+  R(P, P),
+}
+
+const DBG: Bool = false
+const LIVE: Bool = true
+
+fn tg(v: EP) -> U32 {
+  match v {
+    EP.N => 1,
+    EP.S(p) => p.a * 3 + p.b,
+    EP.T(p, k) => p.a * 5 + p.b + k,
+  }
+}
+
+fn tq(v: EQ) -> U32 {
+  match v {
+    EQ.N => 2,
+    EQ.W(w) => w * 7,
+    EQ.Z(z) => z[0] + z[4] * 2 + 3,
+    EQ.R(p, q) => p.a + p.b * 2 + q.a * 3 + q.b * 4,
+  }
+}
+
+fn spsum(v: Span[U32]) -> U32 {
+  v[0] + v[1]
+}
+
+fn f4(r: [U32; 4]) -> U32 {
+  r[0] * 1000 + r[1] * 100 + r[2] * 10 + r[3]
+}
+
+// A recursive function returns the variable of the loop that was assigned its own result, at `i == c`.
+fn g1(x: U32, c: U32) -> EP {
+  for i in 0 ..< 3 {
+    var b: EP = EP.S(P { a: x, b: x })
+    if c > 0 {
+      b = g1(x + 1, c - 1)
+    }
+    if i == c {
+      return b
+    }
+  }
+  panic("none")
+}
+
+fn g2(x: U32, c: U32) -> EP {
+  for i in 0 ..< 3 {
+    var b: EP = EP.N
+    if c > 0 {
+      b = g2(x + 1, c - 1)
+    } else {
+      b = EP.T(P { a: x, b: i }, x + 10)
+    }
+    if i == c {
+      return b
+    }
+  }
+  panic("none")
+}
+
+fn g3(x: U32, c: U32) -> EQ {
+  var i = 0
+  while i < 4 {
+    var b: EQ = EQ.W(x)
+    if c > 0 {
+      b = g3(x + 1, c - 1)
+    } else if i == 2 {
+      b = EQ.Z([x, 1, 2, 3, x + 9])
+    }
+    if i == c + 2 {
+      return b
+    }
+    i = i + 1
+  }
+  panic("none")
+}
+
+fn g4(x: U32, c: U32) -> EQ {
+  for i in 0 ..< 2 {
+    for j in 0 ..< 3 {
+      var b: EQ = EQ.R(P { a: x, b: i }, P { a: j, b: c })
+      if c > 0 {
+        if i == 1 && j == c {
+          b = g4(x + 1, c - 1)
+        }
+      }
+      if i == 1 && j == 2 {
+        return b
+      }
+    }
+  }
+  panic("none")
+}
+
+// Two locals, one of which is returned on each path, and the recursion assigns the result to one of them.
+fn g5(x: U32, c: U32) -> EP {
+  var a: EP = EP.S(P { a: x, b: 1 })
+  var b: EP = EP.T(P { a: 2, b: x }, c)
+  if c == 0 {
+    return a
+  }
+  if c == 1 {
+    return b
+  }
+  a = g5(x + 1, c - 2)
+  a
+}
+
+// The local of the block of the `if` expression is returned early, and is put in the same place as the local returned at the end.
+fn h1(c: U32, x: U32) -> [U32; 4] {
+  let o: [U32; 4] = [x, 2, 3, 4]
+  let w = if c == 1 {
+    let b: [U32; 4] = [x, x + 1, x + 2, x + 3]
+    if x == 1 {
+      return b
+    }
+    b.slice(0, 2)
+  } else {
+    o.slice(2, 4)
+  }
+  let k = spsum(w)
+  if k > 100 {
+    panic("big")
+  }
+  var z: [U32; 4] = [k, k, k, k]
+  z
+}
+
+fn hp(c: U32, x: U32) -> [U32; 4] {
+  let o2: [U32; 4] = [x, 5, 6, 7]
+  let w = if c == 1 {
+    let b: [U32; 4] = [x, x + 1, x + 2, x + 3]
+    if x == 1 {
+      return b
+    }
+    b.slice(0, 2)
+  } else {
+    o2.slice(2, 4)
+  }
+  if spsum(w) > 1000 {
+    panic("big")
+  }
+  panic("none")
+}
+
+fn h2(c: U32, x: U32) -> EP {
+  let o: EP = EP.T(P { a: x, b: 2 }, 3)
+  let w = if c == 1 {
+    let b: EP = EP.S(P { a: x, b: x + 1 })
+    if x == 1 {
+      return b
+    }
+    EP.T(P { a: x + 5, b: 0 }, tg(b))
+  } else {
+    o
+  }
+  let k = tg(w)
+  if k > 1000 {
+    panic("big")
+  }
+  EP.S(P { a: k, b: k })
+}
+
+fn h3(c: U32, x: U32) -> EQ {
+  let o: EQ = EQ.W(x + 100)
+  let w = if c == 1 {
+    let b: EQ = EQ.R(P { a: x, b: 1 }, P { a: 2, b: x })
+    if x == 1 {
+      return b
+    }
+    EQ.Z([x, x, x, x, x])
+  } else {
+    o
+  }
+  let k = tq(w)
+  var z: EQ = EQ.Z([k, 1, 2, 3, k + 1])
+  if x == 2 {
+    z = EQ.W(k)
+  }
+  z
+}
+
+fn h5(x: U32, c: U32) -> EP {
+  var keep: EP = EP.N
+  for i in 0 ..< 3 {
+    let b: EP = EP.T(P { a: x + i, b: i }, c)
+    if i == c {
+      return b
+    }
+    keep = EP.S(P { a: i, b: x })
+  }
+  keep
+}
+
+// Returns that cannot be reached: the condition is a constant, a comparison of literals, `while false` or a comparison that a U32 never meets.
+fn d1(x: U32) -> P {
+  var b = P { a: x, b: 1 }
+  var d = P { a: 2, b: x }
+  if DBG {
+    return d
+  }
+  b.a = d.b + 1
+  b
+}
+
+fn d2(x: U32) -> P {
+  var b = P { a: x, b: 1 }
+  var d = P { a: 2, b: x }
+  if 1 > 2 {
+    return d
+  }
+  b.a = d.b + 1
+  b
+}
+
+fn d3(x: U32) -> P {
+  var b = P { a: x, b: 1 }
+  var d = P { a: 2, b: x }
+  while false {
+    return d
+  }
+  b.a = d.b + 1
+  b
+}
+
+fn d4(x: U32) -> P {
+  var b = P { a: x, b: 1 }
+  var d = P { a: 2, b: x }
+  if x < 0 {
+    return d
+  }
+  b.a = d.b + 1
+  b
+}
+
+fn d5(x: U32) -> P {
+  var b = P { a: x, b: 1 }
+  var d = P { a: 2, b: x }
+  if LIVE {
+    return d
+  }
+  b.a = d.b + 1
+  b
+}
+
+fn e1(x: U32) -> EP {
+  var b: EP = EP.S(P { a: x, b: 1 })
+  var d: EP = EP.T(P { a: 2, b: x }, 5)
+  if DBG {
+    return d
+  }
+  b = EP.S(P { a: x + 3, b: 1 })
+  b
+}
+
+fn e2(x: U32) -> EQ {
+  var b: EQ = EQ.W(x)
+  var d: EQ = EQ.R(P { a: x, b: 1 }, P { a: 2, b: x })
+  for i in 0 ..< 3 {
+    if DBG {
+      return d
+    }
+    b = EQ.Z([x, i, 2, 3, 4])
+  }
+  b
+}
+
+fn e3(x: U32, c: U32) -> EP {
+  var b: EP = EP.S(P { a: x, b: 1 })
+  var d: EP = EP.T(P { a: 2, b: x }, 7)
+  if DBG {
+    return d
+  }
+  if c == 1 {
+    return b
+  }
+  b = EP.T(P { a: x, b: 2 }, 5)
+  b
+}
+
+@export
+pub fn rec_loop(x: U32, y: U32) -> U32 {
+  tg(g1(x, y % 3))
+}
+
+@export
+pub fn rec_else(x: U32, y: U32) -> U32 {
+  tg(g2(x, y % 3))
+}
+
+@export
+pub fn rec_while(x: U32, y: U32) -> U32 {
+  tq(g3(x, y % 2))
+}
+
+@export
+pub fn rec_nest(x: U32, y: U32) -> U32 {
+  tq(g4(x, y % 3))
+}
+
+@export
+pub fn rec_two(x: U32, y: U32) -> U32 {
+  tg(g5(x, y % 5))
+}
+
+@export
+pub fn hoist_arr(x: U32, y: U32) -> U32 {
+  f4(h1(y % 2, x))
+}
+
+@export
+pub fn hoist_panic(x: U32, y: U32) -> U32 {
+  f4(hp(1, 1))
+}
+
+@export
+pub fn hoist_enum1(x: U32, y: U32) -> U32 {
+  tg(h2(y % 2, x))
+}
+
+@export
+pub fn hoist_enum2(x: U32, y: U32) -> U32 {
+  tq(h3(y % 2, x))
+}
+
+@export
+pub fn hoist_loop(x: U32, y: U32) -> U32 {
+  tg(h5(x, y % 4))
+}
+
+@export
+pub fn dead_const(x: U32, y: U32) -> U32 {
+  let a1 = d1(x)
+  let a2 = d2(x)
+  let a3 = d3(x)
+  let a4 = d4(x)
+  a1.a + a2.a * 10 + a3.a * 100 + a4.a * 1000 + (a1.b + a2.b + a3.b + a4.b) * 10000
+}
+
+@export
+pub fn dead_live(x: U32, y: U32) -> U32 {
+  let r = d5(x)
+  r.a * 1000 + r.b * 10 + 1
+}
+
+@export
+pub fn dead_enum(x: U32, y: U32) -> U32 {
+  tg(e1(x))
+}
+
+@export
+pub fn dead_loop(x: U32, y: U32) -> U32 {
+  tq(e2(x))
+}
+
+@export
+pub fn dead_other(x: U32, y: U32) -> U32 {
+  tg(e3(x, y % 2)) * 10 + tg(e3(y, (y + 1) % 2))
+}
+
+test "rec_loop" {
+  assert rec_loop(3, 4) == 16
+  assert rec_loop(7, 3) == 28
+  assert rec_loop(0, 5) == 8
+  assert rec_loop(2, 8) == 16
+  assert rec_loop(1, 3) == 4
+}
+
+test "rec_else" {
+  assert rec_else(3, 4) == 34
+  assert rec_else(7, 3) == 52
+  assert rec_else(0, 5) == 22
+  assert rec_else(2, 8) == 34
+  assert rec_else(1, 3) == 16
+}
+
+test "rec_while" {
+  assert rec_while(3, 4) == 30
+  assert rec_while(7, 3) == 45
+  assert rec_while(0, 5) == 24
+  assert rec_while(2, 8) == 27
+  assert rec_while(1, 3) == 27
+}
+
+test "rec_nest" {
+  assert rec_nest(3, 4) == 15
+  assert rec_nest(7, 3) == 15
+  assert rec_nest(0, 5) == 13
+  assert rec_nest(2, 8) == 15
+  assert rec_nest(1, 3) == 9
+}
+
+test "rec_two" {
+  assert rec_two(3, 4) == 16
+  assert rec_two(7, 3) == 19
+  assert rec_two(0, 5) == 1
+  assert rec_two(2, 8) == 14
+  assert rec_two(1, 3) == 13
+}
+
+test "hoist_arr" {
+  assert hoist_arr(3, 4) == 7777
+  assert hoist_arr(7, 3) == 16665
+  assert hoist_arr(0, 5) == 1111
+  assert hoist_arr(2, 8) == 7777
+  assert hoist_arr(1, 3) == 1234
+}
+
+test "hoist_panic" {
+  assert hoist_panic(3, 4) == 1234
+  assert hoist_panic(7, 3) == 1234
+  assert hoist_panic(0, 5) == 1234
+  assert hoist_panic(2, 8) == 1234
+  assert hoist_panic(1, 3) == 1234
+}
+
+test "hoist_enum1" {
+  assert hoist_enum1(3, 4) == 80
+  assert hoist_enum1(7, 3) == 356
+  assert hoist_enum1(0, 5) == 104
+  assert hoist_enum1(2, 8) == 60
+  assert hoist_enum1(1, 3) == 5
+}
+
+test "hoist_enum2" {
+  assert hoist_enum2(3, 4) == 2168
+  assert hoist_enum2(7, 3) == 77
+  assert hoist_enum2(0, 5) == 14
+  assert hoist_enum2(2, 8) == 4998
+  assert hoist_enum2(1, 3) == 13
+}
+
+test "hoist_loop" {
+  assert hoist_loop(3, 4) == 15
+  assert hoist_loop(7, 3) == 13
+  assert hoist_loop(0, 5) == 7
+  assert hoist_loop(2, 8) == 10
+  assert hoist_loop(1, 3) == 7
+}
+
+test "dead_const" {
+  assert dead_const(3, 4) == 44444
+  assert dead_const(7, 3) == 48888
+  assert dead_const(0, 5) == 41111
+  assert dead_const(2, 8) == 43333
+  assert dead_const(1, 3) == 42222
+}
+
+test "dead_live" {
+  assert dead_live(3, 4) == 2031
+  assert dead_live(7, 3) == 2071
+  assert dead_live(0, 5) == 2001
+  assert dead_live(2, 8) == 2021
+  assert dead_live(1, 3) == 2011
+}
+
+test "dead_enum" {
+  assert dead_enum(3, 4) == 19
+  assert dead_enum(7, 3) == 31
+  assert dead_enum(0, 5) == 10
+  assert dead_enum(2, 8) == 16
+  assert dead_enum(1, 3) == 13
+}
+
+test "dead_loop" {
+  assert dead_loop(3, 4) == 14
+  assert dead_loop(7, 3) == 18
+  assert dead_loop(0, 5) == 11
+  assert dead_loop(2, 8) == 13
+  assert dead_loop(1, 3) == 12
+}
+
+test "dead_other" {
+  assert dead_other(3, 4) == 233
+  assert dead_other(7, 3) == 242
+  assert dead_other(0, 5) == 42
+  assert dead_other(2, 8) == 195
+  assert dead_other(1, 3) == 62
+}
