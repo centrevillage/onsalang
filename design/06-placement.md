@@ -24,6 +24,7 @@
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |
 | Core の値の破棄の種類（`TyFacts.drop`） | `layout.rs` が葉の型の形から決め、集成体は部品で畳む（破棄する部品があれば `Parts`）。`Parts` の型の `__drop` は降下の `lower/drop.rs` が型ごとに一度作る | W8-04 |
 | `Let` が値を所有しないか（`LocalKind::Unowned`） | Core の `owns::let_kind`。降下（借用の束縛・名付け）と正規化（`order::tree::hold`）が呼ぶ | W8-04 |
+| 経路（`Field`・`TupleIndex`・`Index`）とビュー（`span_of`）の基が場所でないときの持ち方 | 降下の `lower/build.rs::inside` 一か所。Copy でなく末尾が全て場所の読み（`owns::reads_places`）の基は、入れ子のブロックを平らにし、末尾の分岐を `let unowned __base` に一度名付けて、経路をその場所に当てる。ほかの基は正規化が名付ける | R-562、W8-04 |
 | `for` の端に残す局所（書かれない局所、V-24） | Core の区間の段の `bounds::fixed`（関数の全体で字面の根: 二つ目の `let`、代入、`inout` の引数、`for`、`write: true` の別名）を、区間の段と正規化が読む（`bounds::module` が関数ごとの表を返す）。端の形は `effects::end`。検証器の V-24・V-28 は本体の書き込みを `verify/scope.rs::unwritten` で見る（`fixed` の方が広く「書かれる」と数えるので、食い違いは余分な一時になる側） | W8-03 U7b2 |
 | 場所として読む位置（C が左辺値で読む子: 射影の基、`Switch` の対象、集成体の借用の引数） | Core の `walk::read_as_place`（位置）と `walk::chain`（形）を、正規化（`order/node.rs`）・検証器の V-31・C の後端の `lvalue` が読む | W8-03 |
 | 定数の評価 | Core の一つの評価器。型の位置の定数は、型の段が依存の順に要るときに評価させ、値は一度だけ記録する。Core の定数の評価の段は記録を読む | R-89 (2)、K-05 |
