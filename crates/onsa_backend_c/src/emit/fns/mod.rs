@@ -1,6 +1,7 @@
 //! The functions of the unit: the body of each, one [`FnEmitter`] for each,
 //! and the helpers of the C text they write.
 
+mod build;
 mod dest;
 mod expr;
 mod place;

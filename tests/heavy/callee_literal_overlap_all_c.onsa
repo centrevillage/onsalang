@@ -1,0 +1,2250 @@
+// onsa.toml
+// [package]
+// name = "callee_literal_overlap_all_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "clo_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§12.7", "§5.2", "§3.5", "§13.4"]
+//
+// # W8-05 U5/t2: every case of the U5/t files below, put together in one package (the C is built once). The groups, rows and `test` blocks are the ones of the files; a top-level name that two files share is renamed with a number.
+// # (from callee_literal_overlap_a_c.onsa)
+// # W8-05 U5/t, group B (spec §12.7: "構築先が、構築に使う値から読まれる場合。構築先が、構築に使う値（引数、フィールドの値、要素）から読まれうるとき（`x = f(x)`、`p = P { x: p.y, y: p.x }`）は、一時的な場所に作ってから構築先へコピーする。
+// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the right-hand side before the place).
+// # The callee builds a literal whose later elements read the argument after an earlier element is made, and the caller assigns the result to the place that is the argument: the value is the one of the elements read from the old
+// # argument, whatever the place and the form of the literal are. `W { n, p: P { a, b } }` is the argument of every callee; `tail` rotates the three numbers (n, a, b) to (a, b, n) with a tail literal, `nrvo` and `assign` give
+// # the same through a local variable that is returned (`let r = <literal>; r`) and an existing local that is assigned and returned, `call` is the form of the task's example `W { n: p.p.a, p: mk(p.n) }` (a, n + 1, n + 2),
+// # `branch` has two literals in the arms of an `if` ((a, b, n) when n > 5, else (b, n, a)), `match` three in the arms of a `match` of n % 3 ((a, b, n), (b, n, a), (n, a, b)), and `panic` divides in an element ((a, 100 / n, b);
+// # a panic leaves the place as it is built so far and is not looked at, S-1266, the panic is "division by zero" at the line of the division, whatever the place is). The callers: the argument is a local (`whole`), a field (`field`,
+// # the neighbours `pre` and `post` stay), an element with a constant index (`cidx`) and a variable one (`vidx`: the array is (n, a, b), (n + 1, a + 1, b + 1), (n + 2, a + 2, b + 2), the index i is of the place and of the argument),
+// # an element assigned from another element (`two`, indices i and j, which may be equal: §5.2, indices overlap whatever their values), an `inout` parameter (`inout`: `go(inout w)` assigns the result of the callee to it) and a
+// # loop (`loop`, r times). The fold is `mix(h, x) = (31 h + x) % 1000003` from 7 over n, a, b of each `W` in the order of the array (a field's `pre` is mixed first and `post` last). Worked out by hand from §12.7 and §3.5, never from an output.
+// # This file: the callees that make the literal in the tail (`tail`), in a local variable that is returned (`nrvo`) and in an existing local (`assign`).
+// # (from callee_literal_overlap_b_c.onsa)
+// # W8-05 U5/t, group B (spec §12.7: "構築先が、構築に使う値から読まれる場合。構築先が、構築に使う値（引数、フィールドの値、要素）から読まれうるとき（`x = f(x)`、`p = P { x: p.y, y: p.x }`）は、一時的な場所に作ってから構築先へコピーする。
+// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the right-hand side before the place).
+// # The callee builds a literal whose later elements read the argument after an earlier element is made, and the caller assigns the result to the place that is the argument: the value is the one of the elements read from the old
+// # argument, whatever the place and the form of the literal are. `W { n, p: P { a, b } }` is the argument of every callee; `tail` rotates the three numbers (n, a, b) to (a, b, n) with a tail literal, `nrvo` and `assign` give
+// # the same through a local variable that is returned (`let r = <literal>; r`) and an existing local that is assigned and returned, `call` is the form of the task's example `W { n: p.p.a, p: mk(p.n) }` (a, n + 1, n + 2),
+// # `branch` has two literals in the arms of an `if` ((a, b, n) when n > 5, else (b, n, a)), `match` three in the arms of a `match` of n % 3 ((a, b, n), (b, n, a), (n, a, b)), and `panic` divides in an element ((a, 100 / n, b);
+// # a panic leaves the place as it is built so far and is not looked at, S-1266, the panic is "division by zero" at the line of the division, whatever the place is). The callers: the argument is a local (`whole`), a field (`field`,
+// # the neighbours `pre` and `post` stay), an element with a constant index (`cidx`) and a variable one (`vidx`: the array is (n, a, b), (n + 1, a + 1, b + 1), (n + 2, a + 2, b + 2), the index i is of the place and of the argument),
+// # an element assigned from another element (`two`, indices i and j, which may be equal: §5.2, indices overlap whatever their values), an `inout` parameter (`inout`: `go(inout w)` assigns the result of the callee to it) and a
+// # loop (`loop`, r times). The fold is `mix(h, x) = (31 h + x) % 1000003` from 7 over n, a, b of each `W` in the order of the array (a field's `pre` is mixed first and `post` last). Worked out by hand from §12.7 and §3.5, never from an output.
+// # This file: the callees whose literal has a call as an element (`call`) and the callee whose literals are the arms of an `if` (`branch`).
+// # (from callee_literal_overlap_c_c.onsa)
+// # W8-05 U5/t, group B (spec §12.7: "構築先が、構築に使う値から読まれる場合。構築先が、構築に使う値（引数、フィールドの値、要素）から読まれうるとき（`x = f(x)`、`p = P { x: p.y, y: p.x }`）は、一時的な場所に作ってから構築先へコピーする。
+// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the right-hand side before the place).
+// # The callee builds a literal whose later elements read the argument after an earlier element is made, and the caller assigns the result to the place that is the argument: the value is the one of the elements read from the old
+// # argument, whatever the place and the form of the literal are. `W { n, p: P { a, b } }` is the argument of every callee; `tail` rotates the three numbers (n, a, b) to (a, b, n) with a tail literal, `nrvo` and `assign` give
+// # the same through a local variable that is returned (`let r = <literal>; r`) and an existing local that is assigned and returned, `call` is the form of the task's example `W { n: p.p.a, p: mk(p.n) }` (a, n + 1, n + 2),
+// # `branch` has two literals in the arms of an `if` ((a, b, n) when n > 5, else (b, n, a)), `match` three in the arms of a `match` of n % 3 ((a, b, n), (b, n, a), (n, a, b)), and `panic` divides in an element ((a, 100 / n, b);
+// # a panic leaves the place as it is built so far and is not looked at, S-1266, the panic is "division by zero" at the line of the division, whatever the place is). The callers: the argument is a local (`whole`), a field (`field`,
+// # the neighbours `pre` and `post` stay), an element with a constant index (`cidx`) and a variable one (`vidx`: the array is (n, a, b), (n + 1, a + 1, b + 1), (n + 2, a + 2, b + 2), the index i is of the place and of the argument),
+// # an element assigned from another element (`two`, indices i and j, which may be equal: §5.2, indices overlap whatever their values), an `inout` parameter (`inout`: `go(inout w)` assigns the result of the callee to it) and a
+// # loop (`loop`, r times). The fold is `mix(h, x) = (31 h + x) % 1000003` from 7 over n, a, b of each `W` in the order of the array (a field's `pre` is mixed first and `post` last). Worked out by hand from §12.7 and §3.5, never from an output.
+// # This file: the callee whose literals are the arms of a `match` (`match`) and the callee whose element divides (`panic`).
+// # (from callee_literal_overlap_types_c.onsa)
+// # W8-05 U5/t, group B (the type of the result varies; spec §12.7 "構築先が、構築に使う値から読まれる場合": the result is made apart and copied when the place that it is built in is read by the elements, and §3.5: the elements in the order written).
+// # The callee makes a literal whose later elements read the argument after an earlier element of it is made, and the caller assigns the result to the place that is the argument: an array of ten repeated elements and a field that is read
+// # after them (`g_rep`: xs = [k; 10], k = xs[3]), an enum whose variants have payloads of different sizes made in the arms of a `match` with the payload read in another order (`flip`: One(x) is Two(x, x + 1), Two(a, b) is Three(b, a, a + b),
+// # Three(a, b, c) is Three(c, b, a)), a tuple in another order (`(t.1, t.2, t.0)`), a tuple that holds a struct (`tw`: (P { a: t.1, b: t.0.a }, t.0.b)) and a generic struct (`Tr[T]`: (a, b, c) to (b, c, a), of numbers and of `P`s).
+// # The places are a local, a field (the neighbours `pre` and `post` stay), an element with a variable index (the other two elements stay), an element assigned from another element and an `inout` parameter. `mka(s)` has xs = s, s + 1, ..., s + 9 and k = 100 + s;
+// # `mksh(t, x, y, z)` is the variant t % 4 (Nil, One(x), Two(x, y), Three(x, y, z)); the elements of the arrays are the same with s + 20, s + 40 or t + 1, x + 1 ... . The fold is `mix(h, x) = (31 h + x) % 1000003` from 7 over the numbers of the value in order
+// # (an enum folds its tag 90 + the variant first); worked out by hand from §12.7 and §3.5, never from an output.
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214556 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 686232 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 594100 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 748759 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 686139 },
+// ]
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 166505 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 627920 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 254772 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 77132 },
+// ]
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 287918 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 772609 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 280596 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 55095 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 905 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 0, result = 894786 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 244025 },
+// ]
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 799287 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 772609 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 278610 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 637471 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 921028 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 955087 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 0, result = 661652 },
+// ]
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214556 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: tail literal that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tail_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 213439 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 211549 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 210677 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 213536 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 0, result = 213346 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214556 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 686232 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 594100 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 748759 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 686139 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 166505 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 627920 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 254772 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 77132 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 287918 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 772609 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 280596 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 55095 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 905 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 0, result = 894786 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 244025 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 799287 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 772609 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 278610 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 637471 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 921028 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 955087 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 0, result = 661652 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214556 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local that is returned that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.nrvo_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 213439 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 211549 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 210677 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 213536 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 0, result = 213346 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214556 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 686232 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 594100 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 748759 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 686139 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 166505 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 627920 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 254772 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 77132 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 287918 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 772609 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 280596 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 55095 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 905 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 0, result = 894786 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 244025 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 799287 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 772609 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 278610 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 637471 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 921028 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 955087 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 0, result = 661652 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214556 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.assign_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 213439 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 211549 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 210677 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 213536 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 0, result = 213346 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212510 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209755 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214496 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212414 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 685333 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 599928 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 746899 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 682357 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 302569 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 228610 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 467318 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 442642 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 758383 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 908673 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 280567 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 655788 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 845 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 0, result = 770529 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 609535 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 269749 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 908673 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 278581 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 238161 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 112503 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 954965 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 0, result = 27159 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212510 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209755 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214496 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212414 },
+// ]
+//
+// [[test.host]]
+// name = "c: a call as an element that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.call_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 212510 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 212542 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 213503 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 216290 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 215489 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 0, result = 209659 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 213439 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 216386 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 213346 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 714132 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 594100 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 805489 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 711249 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 978327 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 627920 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 772140 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 207770 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 204565 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 584428 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 281496 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 55095 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 905 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 0, result = 719768 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 374663 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 715934 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 584428 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 279510 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 637471 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 921028 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 955897 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 0, result = 792290 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 213439 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209567 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 216386 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 213346 },
+// ]
+//
+// [[test.host]]
+// name = "c: an `if` of two literals that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.branch_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 213439 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 211549 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 215297 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 216386 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 210677 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 213536 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 686232 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 628510 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 717139 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 686139 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 166505 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 695831 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 868045 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 77132 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 287918 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 584428 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 279606 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 757015 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 2735 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 0, result = 894786 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 374663 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 715934 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 584428 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 278610 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 637471 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 51557 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 955087 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 0, result = 661652 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 210677 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 213536 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 0, result = 212536 },
+// ]
+//
+// [[test.host]]
+// name = "c: a `match` of three literals that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.match_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 211549 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 212539 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 210677 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 213536 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 0, result = 208666 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_whole"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 213409 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209934 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214931 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_field"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 713202 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 605477 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 760384 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to an element with a constant index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_cidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 84597 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 561184 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 426364 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_vidx"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0 }, status = 0, result = 174010 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1 }, status = 0, result = 379036 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2 }, status = 0, result = 281001 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1 }, status = 0, result = 217805 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, i = 2 }, status = 0, result = 1032 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 0 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1 }, status = 0, result = 203693 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to an element with a variable index, the argument is an element with another variable index"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_two"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 0, j = 1 }, status = 0, result = 901219 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 1, j = 1 }, status = 0, result = 379036 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, i = 2, j = 0 }, status = 0, result = 279480 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 1, j = 2 }, status = 0, result = 953145 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, i = 0, j = 0 }, status = 0, result = 794816 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 2, j = 0 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, i = 1, j = 0 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_inout"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5 }, status = 0, result = 213409 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2 }, status = 0, result = 209934 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8 }, status = 0, result = 214931 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+// ]
+//
+// [[test.host]]
+// name = "c: a division in an element that is built from its argument is assigned to a local that is the argument, in a loop"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.panic_loop"
+// steps = [
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 1 }, status = 0, result = 213409 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 2 }, status = 0, result = 241030 },
+//   { call = "fn", args = { n = 3, a = 4, b = 5, r = 3 }, status = 0, result = 232660 },
+//   { call = "fn", args = { n = 7, a = 1, b = 2, r = 2 }, status = 0, result = 225093 },
+//   { call = "fn", args = { n = 5, a = 6, b = 8, r = 3 }, status = 0, result = 224076 },
+//   { call = "fn", args = { n = 0, a = 4, b = 5, r = 2 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+// ]
+//
+// [[test.host]]
+// name = "c: ten repeated elements and a field that is read after them, assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.rep_whole"
+// steps = [
+//   { call = "fn", args = { s = 1 }, status = 0, result = 469108 },
+//   { call = "fn", args = { s = 5 }, status = 0, result = 629484 },
+// ]
+//
+// [[test.host]]
+// name = "c: ten repeated elements and a field read after them, assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.rep_field"
+// steps = [
+//   { call = "fn", args = { s = 1 }, status = 0, result = 170865 },
+//   { call = "fn", args = { s = 5 }, status = 0, result = 142506 },
+// ]
+//
+// [[test.host]]
+// name = "c: ten repeated elements and a field read after them, assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.rep_vidx"
+// steps = [
+//   { call = "fn", args = { s = 1, i = 0 }, status = 0, result = 653306 },
+//   { call = "fn", args = { s = 1, i = 1 }, status = 0, result = 734064 },
+//   { call = "fn", args = { s = 1, i = 2 }, status = 0, result = 703426 },
+//   { call = "fn", args = { s = 5, i = 1 }, status = 0, result = 630245 },
+// ]
+//
+// [[test.host]]
+// name = "c: ten repeated elements and a field read after them, assigned to an element from another element"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.rep_two"
+// steps = [
+//   { call = "fn", args = { s = 1, i = 0, j = 1 }, status = 0, result = 122399 },
+//   { call = "fn", args = { s = 1, i = 1, j = 1 }, status = 0, result = 734064 },
+//   { call = "fn", args = { s = 1, i = 2, j = 0 }, status = 0, result = 99669 },
+//   { call = "fn", args = { s = 5, i = 1, j = 2 }, status = 0, result = 840180 },
+// ]
+//
+// [[test.host]]
+// name = "c: ten repeated elements and a field read after them, assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.rep_inout"
+// steps = [
+//   { call = "fn", args = { s = 1 }, status = 0, result = 469108 },
+//   { call = "fn", args = { s = 5 }, status = 0, result = 629484 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum that is built in the arms of a match from its payload, assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.en_whole"
+// steps = [
+//   { call = "fn", args = { t = 0, x = 1, y = 2, z = 3 }, status = 0, result = 307 },
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6 }, status = 0, result = 297078 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6 }, status = 0, result = 240121 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6 }, status = 0, result = 241108 },
+//   { call = "fn", args = { t = 2, x = 7, y = 3, z = 1 }, status = 0, result = 238293 },
+//   { call = "fn", args = { t = 3, x = 1, y = 2, z = 3 }, status = 0, result = 238129 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum built in the arms of a match from its payload, assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.en_field"
+// steps = [
+//   { call = "fn", args = { t = 0, x = 1, y = 2, z = 3 }, status = 0, result = 212290 },
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6 }, status = 0, result = 71739 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6 }, status = 0, result = 176470 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6 }, status = 0, result = 207067 },
+//   { call = "fn", args = { t = 2, x = 7, y = 3, z = 1 }, status = 0, result = 119802 },
+//   { call = "fn", args = { t = 3, x = 1, y = 2, z = 3 }, status = 0, result = 114718 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum built in the arms of a match from its payload, assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.en_vidx"
+// steps = [
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6, i = 0 }, status = 0, result = 320777 },
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6, i = 1 }, status = 0, result = 787196 },
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6, i = 2 }, status = 0, result = 147770 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6, i = 0 }, status = 0, result = 786177 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6, i = 1 }, status = 0, result = 507326 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6, i = 2 }, status = 0, result = 447806 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6, i = 0 }, status = 0, result = 916199 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6, i = 1 }, status = 0, result = 717650 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6, i = 2 }, status = 0, result = 248052 },
+//   { call = "fn", args = { t = 2, x = 7, y = 3, z = 1, i = 0 }, status = 0, result = 942447 },
+//   { call = "fn", args = { t = 2, x = 7, y = 3, z = 1, i = 1 }, status = 0, result = 601468 },
+//   { call = "fn", args = { t = 2, x = 7, y = 3, z = 1, i = 2 }, status = 0, result = 780028 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum built in the arms of a match from its payload, assigned to an element from another element"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.en_two"
+// steps = [
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6, i = 0, j = 1 }, status = 0, result = 335099 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6, i = 1, j = 1 }, status = 0, result = 507326 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6, i = 2, j = 0 }, status = 0, result = 719324 },
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6, i = 1, j = 2 }, status = 0, result = 429771 },
+//   { call = "fn", args = { t = 3, x = 7, y = 8, z = 9, i = 0, j = 0 }, status = 0, result = 663324 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum built in the arms of a match from its payload, assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.en_inout"
+// steps = [
+//   { call = "fn", args = { t = 0, x = 1, y = 2, z = 3 }, status = 0, result = 307 },
+//   { call = "fn", args = { t = 1, x = 4, y = 5, z = 6 }, status = 0, result = 297078 },
+//   { call = "fn", args = { t = 2, x = 4, y = 5, z = 6 }, status = 0, result = 240121 },
+//   { call = "fn", args = { t = 3, x = 4, y = 5, z = 6 }, status = 0, result = 241108 },
+//   { call = "fn", args = { t = 2, x = 7, y = 3, z = 1 }, status = 0, result = 238293 },
+//   { call = "fn", args = { t = 3, x = 1, y = 2, z = 3 }, status = 0, result = 238129 },
+// ]
+//
+// [[test.host]]
+// name = "c: a tuple of its elements in another order, assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tp_whole"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 210553 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 212664 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 208699 },
+// ]
+//
+// [[test.host]]
+// name = "c: a tuple of its elements in another order, assigned to a field that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tp_field"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 389473 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 454914 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 331999 },
+// ]
+//
+// [[test.host]]
+// name = "c: a tuple of its elements in another order, assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tp_inout"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 210553 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 212664 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 208699 },
+// ]
+//
+// [[test.host]]
+// name = "c: a tuple that holds a struct and is made of the parts of its argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.tp_nested"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 211453 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 217314 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 213559 },
+// ]
+//
+// [[test.host]]
+// name = "c: a generic literal of the elements of its argument in another order, assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.gn_whole"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 210553 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 212664 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 208699 },
+// ]
+//
+// [[test.host]]
+// name = "c: a generic literal of struct elements in another order, assigned to a local that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.gn_agg"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 629066 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 918841 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 585595 },
+// ]
+//
+// [[test.host]]
+// name = "c: a generic literal of the elements of its argument in another order, assigned to an element with a variable index that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.gn_vidx"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3, i = 0 }, status = 0, result = 98448 },
+//   { call = "fn", args = { x = 1, y = 2, z = 3, i = 1 }, status = 0, result = 583139 },
+//   { call = "fn", args = { x = 1, y = 2, z = 3, i = 2 }, status = 0, result = 91126 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9, i = 0 }, status = 0, result = 664425 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9, i = 1 }, status = 0, result = 980288 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9, i = 2 }, status = 0, result = 511800 },
+// ]
+//
+// [[test.host]]
+// name = "c: a generic literal of the elements of its argument in another order, assigned to an inout parameter that is the argument"
+// target = "host"
+// fn = "callee_literal_overlap_all_c.gn_inout"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, z = 3 }, status = 0, result = 210553 },
+//   { call = "fn", args = { x = 4, y = 4, z = 9 }, status = 0, result = 212664 },
+//   { call = "fn", args = { x = 7, y = 0, z = 5 }, status = 0, result = 208699 },
+// ]
+//
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct W {
+  n: U32,
+  p: P,
+}
+
+pub struct H {
+  pre: U32,
+  w: W,
+  post: U32,
+}
+
+enum Sel {
+  A,
+  B,
+  C,
+}
+
+fn sel(t: U32) -> Sel {
+  if t == 0 { Sel.A } else if t == 1 { Sel.B } else { Sel.C }
+}
+
+fn mix(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn fw(h: U32, w: W) -> U32 {
+  mix(mix(mix(h, w.n), w.p.a), w.p.b)
+}
+
+fn mk(k: U32) -> P {
+  P { a: k + 1, b: k + 2 }
+}
+
+fn f_tail(p: W) -> W {
+  W {
+    n: p.p.a,
+    p: P { a: p.p.b, b: p.n },
+  }
+}
+
+fn f_nrvo(p: W) -> W {
+  let r = W {
+    n: p.p.a,
+    p: P { a: p.p.b, b: p.n },
+  }
+  r
+}
+
+fn f_assign(p: W) -> W {
+  var r = W { n: 0, p: P { a: 0, b: 0 } }
+  r = W {
+    n: p.p.a,
+    p: P { a: p.p.b, b: p.n },
+  }
+  r
+}
+
+fn go_tail(inout w: W) {
+  w = f_tail(w)
+}
+
+fn go_nrvo(inout w: W) {
+  w = f_nrvo(w)
+}
+
+fn go_assign(inout w: W) {
+  w = f_assign(w)
+}
+@export
+pub fn tail_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  w = f_tail(w)
+  fw(7, w)
+}
+
+@export
+pub fn tail_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H { pre: 11, w: W { n: n, p: P { a: a, b: b } }, post: 12 }
+  h.w = f_tail(h.w)
+  mix(fw(mix(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn tail_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W { n: 1, p: P { a: 2, b: 3 } }, W { n: n, p: P { a: a, b: b } }, W { n: 4, p: P { a: 5, b: 6 } }]
+  ws[1] = f_tail(ws[1])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn tail_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W { n: n, p: P { a: a, b: b } }, W { n: n + 1, p: P { a: a + 1, b: b + 1 } }, W { n: n + 2, p: P { a: a + 2, b: b + 2 } }]
+  ws[i] = f_tail(ws[i])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn tail_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W { n: n, p: P { a: a, b: b } }, W { n: n + 1, p: P { a: a + 1, b: b + 1 } }, W { n: n + 2, p: P { a: a + 2, b: b + 2 } }]
+  ws[i] = f_tail(ws[j])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn tail_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  go_tail(inout w)
+  fw(7, w)
+}
+
+@export
+pub fn tail_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_tail(w)
+  }
+  fw(7, w)
+}
+
+@export
+pub fn nrvo_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  w = f_nrvo(w)
+  fw(7, w)
+}
+
+@export
+pub fn nrvo_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H { pre: 11, w: W { n: n, p: P { a: a, b: b } }, post: 12 }
+  h.w = f_nrvo(h.w)
+  mix(fw(mix(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn nrvo_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W { n: 1, p: P { a: 2, b: 3 } }, W { n: n, p: P { a: a, b: b } }, W { n: 4, p: P { a: 5, b: 6 } }]
+  ws[1] = f_nrvo(ws[1])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn nrvo_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W { n: n, p: P { a: a, b: b } }, W { n: n + 1, p: P { a: a + 1, b: b + 1 } }, W { n: n + 2, p: P { a: a + 2, b: b + 2 } }]
+  ws[i] = f_nrvo(ws[i])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn nrvo_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W { n: n, p: P { a: a, b: b } }, W { n: n + 1, p: P { a: a + 1, b: b + 1 } }, W { n: n + 2, p: P { a: a + 2, b: b + 2 } }]
+  ws[i] = f_nrvo(ws[j])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn nrvo_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  go_nrvo(inout w)
+  fw(7, w)
+}
+
+@export
+pub fn nrvo_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_nrvo(w)
+  }
+  fw(7, w)
+}
+
+@export
+pub fn assign_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  w = f_assign(w)
+  fw(7, w)
+}
+
+@export
+pub fn assign_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H { pre: 11, w: W { n: n, p: P { a: a, b: b } }, post: 12 }
+  h.w = f_assign(h.w)
+  mix(fw(mix(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn assign_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W { n: 1, p: P { a: 2, b: 3 } }, W { n: n, p: P { a: a, b: b } }, W { n: 4, p: P { a: 5, b: 6 } }]
+  ws[1] = f_assign(ws[1])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn assign_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W { n: n, p: P { a: a, b: b } }, W { n: n + 1, p: P { a: a + 1, b: b + 1 } }, W { n: n + 2, p: P { a: a + 2, b: b + 2 } }]
+  ws[i] = f_assign(ws[i])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn assign_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W { n: n, p: P { a: a, b: b } }, W { n: n + 1, p: P { a: a + 1, b: b + 1 } }, W { n: n + 2, p: P { a: a + 2, b: b + 2 } }]
+  ws[i] = f_assign(ws[j])
+  fw(fw(fw(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn assign_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  go_assign(inout w)
+  fw(7, w)
+}
+
+@export
+pub fn assign_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W { n: n, p: P { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_assign(w)
+  }
+  fw(7, w)
+}
+
+pub struct P1 {
+  a: U32,
+  b: U32,
+}
+
+pub struct W1 {
+  n: U32,
+  p: P1,
+}
+
+pub struct H1 {
+  pre: U32,
+  w: W1,
+  post: U32,
+}
+
+enum Sel1 {
+  A,
+  B,
+  C,
+}
+
+fn sel_1(t: U32) -> Sel1 {
+  if t == 0 { Sel1.A } else if t == 1 { Sel1.B } else { Sel1.C }
+}
+
+fn mix_1(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn fw_1(h: U32, w: W1) -> U32 {
+  mix_1(mix_1(mix_1(h, w.n), w.p.a), w.p.b)
+}
+
+fn mk_1(k: U32) -> P1 {
+  P1 { a: k + 1, b: k + 2 }
+}
+
+fn f_call(p: W1) -> W1 {
+  W1 {
+    n: p.p.a,
+    p: mk_1(p.n),
+  }
+}
+
+fn f_branch(p: W1) -> W1 {
+  if p.n > 5 {
+    W1 {
+      n: p.p.a,
+      p: P1 { a: p.p.b, b: p.n },
+    }
+  } else {
+    W1 {
+      n: p.p.b,
+      p: P1 { a: p.n, b: p.p.a },
+    }
+  }
+}
+
+fn go_call(inout w: W1) {
+  w = f_call(w)
+}
+
+fn go_branch(inout w: W1) {
+  w = f_branch(w)
+}
+@export
+pub fn call_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W1 { n: n, p: P1 { a: a, b: b } }
+  w = f_call(w)
+  fw_1(7, w)
+}
+
+@export
+pub fn call_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H1 { pre: 11, w: W1 { n: n, p: P1 { a: a, b: b } }, post: 12 }
+  h.w = f_call(h.w)
+  mix_1(fw_1(mix_1(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn call_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W1 { n: 1, p: P1 { a: 2, b: 3 } }, W1 { n: n, p: P1 { a: a, b: b } }, W1 { n: 4, p: P1 { a: 5, b: 6 } }]
+  ws[1] = f_call(ws[1])
+  fw_1(fw_1(fw_1(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn call_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W1 { n: n, p: P1 { a: a, b: b } }, W1 { n: n + 1, p: P1 { a: a + 1, b: b + 1 } }, W1 { n: n + 2, p: P1 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_call(ws[i])
+  fw_1(fw_1(fw_1(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn call_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W1 { n: n, p: P1 { a: a, b: b } }, W1 { n: n + 1, p: P1 { a: a + 1, b: b + 1 } }, W1 { n: n + 2, p: P1 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_call(ws[j])
+  fw_1(fw_1(fw_1(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn call_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W1 { n: n, p: P1 { a: a, b: b } }
+  go_call(inout w)
+  fw_1(7, w)
+}
+
+@export
+pub fn call_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W1 { n: n, p: P1 { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_call(w)
+  }
+  fw_1(7, w)
+}
+
+@export
+pub fn branch_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W1 { n: n, p: P1 { a: a, b: b } }
+  w = f_branch(w)
+  fw_1(7, w)
+}
+
+@export
+pub fn branch_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H1 { pre: 11, w: W1 { n: n, p: P1 { a: a, b: b } }, post: 12 }
+  h.w = f_branch(h.w)
+  mix_1(fw_1(mix_1(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn branch_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W1 { n: 1, p: P1 { a: 2, b: 3 } }, W1 { n: n, p: P1 { a: a, b: b } }, W1 { n: 4, p: P1 { a: 5, b: 6 } }]
+  ws[1] = f_branch(ws[1])
+  fw_1(fw_1(fw_1(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn branch_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W1 { n: n, p: P1 { a: a, b: b } }, W1 { n: n + 1, p: P1 { a: a + 1, b: b + 1 } }, W1 { n: n + 2, p: P1 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_branch(ws[i])
+  fw_1(fw_1(fw_1(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn branch_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W1 { n: n, p: P1 { a: a, b: b } }, W1 { n: n + 1, p: P1 { a: a + 1, b: b + 1 } }, W1 { n: n + 2, p: P1 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_branch(ws[j])
+  fw_1(fw_1(fw_1(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn branch_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W1 { n: n, p: P1 { a: a, b: b } }
+  go_branch(inout w)
+  fw_1(7, w)
+}
+
+@export
+pub fn branch_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W1 { n: n, p: P1 { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_branch(w)
+  }
+  fw_1(7, w)
+}
+
+pub struct P2 {
+  a: U32,
+  b: U32,
+}
+
+pub struct W2 {
+  n: U32,
+  p: P2,
+}
+
+pub struct H2 {
+  pre: U32,
+  w: W2,
+  post: U32,
+}
+
+enum Sel2 {
+  A,
+  B,
+  C,
+}
+
+fn sel_2(t: U32) -> Sel2 {
+  if t == 0 { Sel2.A } else if t == 1 { Sel2.B } else { Sel2.C }
+}
+
+fn mix_2(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn fw_2(h: U32, w: W2) -> U32 {
+  mix_2(mix_2(mix_2(h, w.n), w.p.a), w.p.b)
+}
+
+fn mk_2(k: U32) -> P2 {
+  P2 { a: k + 1, b: k + 2 }
+}
+
+fn f_match(p: W2) -> W2 {
+  match sel_2(p.n % 3) {
+    Sel2.A => W2 {
+      n: p.p.a,
+      p: P2 { a: p.p.b, b: p.n },
+    },
+    Sel2.B => W2 {
+      n: p.p.b,
+      p: P2 { a: p.n, b: p.p.a },
+    },
+    Sel2.C => W2 {
+      n: p.n,
+      p: P2 { a: p.p.a, b: p.p.b },
+    },
+  }
+}
+
+// Panics (division by zero) when `p.n` is 0.
+fn f_panic(p: W2) -> W2 {
+  W2 {
+    n: p.p.a,
+    p: P2 {
+      a: 100 / p.n,
+      b: p.p.b,
+    },
+  }
+}
+
+fn go_match(inout w: W2) {
+  w = f_match(w)
+}
+
+fn go_panic(inout w: W2) {
+  w = f_panic(w)
+}
+
+@export
+pub fn match_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W2 { n: n, p: P2 { a: a, b: b } }
+  w = f_match(w)
+  fw_2(7, w)
+}
+
+@export
+pub fn match_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H2 { pre: 11, w: W2 { n: n, p: P2 { a: a, b: b } }, post: 12 }
+  h.w = f_match(h.w)
+  mix_2(fw_2(mix_2(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn match_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W2 { n: 1, p: P2 { a: 2, b: 3 } }, W2 { n: n, p: P2 { a: a, b: b } }, W2 { n: 4, p: P2 { a: 5, b: 6 } }]
+  ws[1] = f_match(ws[1])
+  fw_2(fw_2(fw_2(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn match_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W2 { n: n, p: P2 { a: a, b: b } }, W2 { n: n + 1, p: P2 { a: a + 1, b: b + 1 } }, W2 { n: n + 2, p: P2 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_match(ws[i])
+  fw_2(fw_2(fw_2(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn match_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W2 { n: n, p: P2 { a: a, b: b } }, W2 { n: n + 1, p: P2 { a: a + 1, b: b + 1 } }, W2 { n: n + 2, p: P2 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_match(ws[j])
+  fw_2(fw_2(fw_2(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn match_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W2 { n: n, p: P2 { a: a, b: b } }
+  go_match(inout w)
+  fw_2(7, w)
+}
+
+@export
+pub fn match_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W2 { n: n, p: P2 { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_match(w)
+  }
+  fw_2(7, w)
+}
+
+@export
+pub fn panic_whole(n: U32, a: U32, b: U32) -> U32 {
+  var w = W2 { n: n, p: P2 { a: a, b: b } }
+  w = f_panic(w)
+  fw_2(7, w)
+}
+
+@export
+pub fn panic_field(n: U32, a: U32, b: U32) -> U32 {
+  var h = H2 { pre: 11, w: W2 { n: n, p: P2 { a: a, b: b } }, post: 12 }
+  h.w = f_panic(h.w)
+  mix_2(fw_2(mix_2(7, h.pre), h.w), h.post)
+}
+
+@export
+pub fn panic_cidx(n: U32, a: U32, b: U32) -> U32 {
+  var ws = [W2 { n: 1, p: P2 { a: 2, b: 3 } }, W2 { n: n, p: P2 { a: a, b: b } }, W2 { n: 4, p: P2 { a: 5, b: 6 } }]
+  ws[1] = f_panic(ws[1])
+  fw_2(fw_2(fw_2(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn panic_vidx(n: U32, a: U32, b: U32, i: U32) -> U32 {
+  var ws = [W2 { n: n, p: P2 { a: a, b: b } }, W2 { n: n + 1, p: P2 { a: a + 1, b: b + 1 } }, W2 { n: n + 2, p: P2 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_panic(ws[i])
+  fw_2(fw_2(fw_2(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn panic_two(n: U32, a: U32, b: U32, i: U32, j: U32) -> U32 {
+  var ws = [W2 { n: n, p: P2 { a: a, b: b } }, W2 { n: n + 1, p: P2 { a: a + 1, b: b + 1 } }, W2 { n: n + 2, p: P2 { a: a + 2, b: b + 2 } }]
+  ws[i] = f_panic(ws[j])
+  fw_2(fw_2(fw_2(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn panic_inout(n: U32, a: U32, b: U32) -> U32 {
+  var w = W2 { n: n, p: P2 { a: a, b: b } }
+  go_panic(inout w)
+  fw_2(7, w)
+}
+
+@export
+pub fn panic_loop(n: U32, a: U32, b: U32, r: U32) -> U32 {
+  var w = W2 { n: n, p: P2 { a: a, b: b } }
+  for _ in 0 ..< r {
+    w = f_panic(w)
+  }
+  fw_2(7, w)
+}
+
+pub struct P3 {
+  a: U32,
+  b: U32,
+}
+
+// Ten repeated elements, and a field that is read after them.
+pub struct A10 {
+  xs: [U32; 10],
+  k: U32,
+}
+
+pub struct HA {
+  pre: U32,
+  a: A10,
+  post: U32,
+}
+
+pub enum Sh {
+  Nil,
+  One(U32),
+  Two(U32, U32),
+  Three(U32, U32, U32),
+}
+
+pub struct HS {
+  pre: U32,
+  s: Sh,
+  post: U32,
+}
+
+pub struct HT {
+  pre: U32,
+  t: (U32, U32, U32),
+  post: U32,
+}
+
+pub struct Tr[T] {
+  a: T,
+  b: T,
+  c: T,
+}
+
+fn mix_3(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn fa(h0: U32, w: A10) -> U32 {
+  var h = h0
+  for j in 0 ..< 10 {
+    h = mix_3(h, w.xs[j])
+  }
+  mix_3(h, w.k)
+}
+
+// `xs` is s, s + 1, ..., s + 9 and `k` is 100 + s.
+fn mka(s: U32) -> A10 {
+  A10 { xs: [s, s + 1, s + 2, s + 3, s + 4, s + 5, s + 6, s + 7, s + 8, s + 9], k: 100 + s }
+}
+
+fn g_rep(p: A10) -> A10 {
+  A10 {
+    xs: [p.k; 10],
+    k: p.xs[3],
+  }
+}
+
+fn go_rep(inout w: A10) {
+  w = g_rep(w)
+}
+
+// The variant is t % 4 with the payload x, y, z.
+fn mksh(t: U32, x: U32, y: U32, z: U32) -> Sh {
+  let v = t % 4
+  if v == 0 {
+    Sh.Nil
+  } else if v == 1 {
+    Sh.One(x)
+  } else if v == 2 {
+    Sh.Two(x, y)
+  } else {
+    Sh.Three(x, y, z)
+  }
+}
+
+fn fsh(h: U32, s: Sh) -> U32 {
+  match s {
+    Sh.Nil => mix_3(h, 90),
+    Sh.One(x) => mix_3(mix_3(h, 91), x),
+    Sh.Two(x, y) => mix_3(mix_3(mix_3(h, 92), x), y),
+    Sh.Three(x, y, z) => mix_3(mix_3(mix_3(mix_3(h, 93), x), y), z),
+  }
+}
+
+// The payload is read after the place of an earlier element of it is written.
+fn flip(e: Sh) -> Sh {
+  match e {
+    Sh.Nil => Sh.Nil,
+    Sh.One(x) => Sh.Two(x, x + 1),
+    Sh.Two(a, b) => Sh.Three(b, a, a + b),
+    Sh.Three(a, b, c) => Sh.Three(c, b, a),
+  }
+}
+
+fn go_flip(inout e: Sh) {
+  e = flip(e)
+}
+
+fn rot3(t: (U32, U32, U32)) -> (U32, U32, U32) {
+  (t.1, t.2, t.0)
+}
+
+fn go_rot3(inout t: (U32, U32, U32)) {
+  t = rot3(t)
+}
+
+fn tw(t: (P3, U32)) -> (P3, U32) {
+  (P3 { a: t.1, b: t.0.a }, t.0.b)
+}
+
+fn rotg[T: Copy](t: Tr[T]) -> Tr[T] {
+  Tr {
+    a: t.b,
+    b: t.c,
+    c: t.a,
+  }
+}
+
+fn go_rotg(inout t: Tr[U32]) {
+  t = rotg(t)
+}
+
+fn ftr(h: U32, t: Tr[U32]) -> U32 {
+  mix_3(mix_3(mix_3(h, t.a), t.b), t.c)
+}
+
+fn fp(h: U32, p: P3) -> U32 {
+  mix_3(mix_3(h, p.a), p.b)
+}
+
+@export
+pub fn rep_whole(s: U32) -> U32 {
+  var w = mka(s)
+  w = g_rep(w)
+  fa(7, w)
+}
+
+@export
+pub fn rep_field(s: U32) -> U32 {
+  var h = HA { pre: 1, a: mka(s), post: 2 }
+  h.a = g_rep(h.a)
+  mix_3(fa(mix_3(7, h.pre), h.a), h.post)
+}
+
+@export
+pub fn rep_vidx(s: U32, i: U32) -> U32 {
+  var ws = [mka(s), mka(s + 20), mka(s + 40)]
+  ws[i] = g_rep(ws[i])
+  fa(fa(fa(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn rep_two(s: U32, i: U32, j: U32) -> U32 {
+  var ws = [mka(s), mka(s + 20), mka(s + 40)]
+  ws[i] = g_rep(ws[j])
+  fa(fa(fa(7, ws[0]), ws[1]), ws[2])
+}
+
+@export
+pub fn rep_inout(s: U32) -> U32 {
+  var w = mka(s)
+  go_rep(inout w)
+  fa(7, w)
+}
+
+@export
+pub fn en_whole(t: U32, x: U32, y: U32, z: U32) -> U32 {
+  var e = mksh(t, x, y, z)
+  e = flip(e)
+  fsh(7, e)
+}
+
+@export
+pub fn en_field(t: U32, x: U32, y: U32, z: U32) -> U32 {
+  var h = HS { pre: 1, s: mksh(t, x, y, z), post: 2 }
+  h.s = flip(h.s)
+  mix_3(fsh(mix_3(7, h.pre), h.s), h.post)
+}
+
+@export
+pub fn en_vidx(t: U32, x: U32, y: U32, z: U32, i: U32) -> U32 {
+  var es = [mksh(t, x, y, z), mksh(t + 1, x + 1, y + 1, z + 1), mksh(t + 2, x + 2, y + 2, z + 2)]
+  es[i] = flip(es[i])
+  fsh(fsh(fsh(7, es[0]), es[1]), es[2])
+}
+
+@export
+pub fn en_two(t: U32, x: U32, y: U32, z: U32, i: U32, j: U32) -> U32 {
+  var es = [mksh(t, x, y, z), mksh(t + 1, x + 1, y + 1, z + 1), mksh(t + 2, x + 2, y + 2, z + 2)]
+  es[i] = flip(es[j])
+  fsh(fsh(fsh(7, es[0]), es[1]), es[2])
+}
+
+@export
+pub fn en_inout(t: U32, x: U32, y: U32, z: U32) -> U32 {
+  var e = mksh(t, x, y, z)
+  go_flip(inout e)
+  fsh(7, e)
+}
+
+@export
+pub fn tp_whole(x: U32, y: U32, z: U32) -> U32 {
+  var t = (x, y, z)
+  t = rot3(t)
+  mix_3(mix_3(mix_3(7, t.0), t.1), t.2)
+}
+
+@export
+pub fn tp_field(x: U32, y: U32, z: U32) -> U32 {
+  var h = HT { pre: 1, t: (x, y, z), post: 2 }
+  h.t = rot3(h.t)
+  mix_3(mix_3(mix_3(mix_3(mix_3(7, h.pre), h.t.0), h.t.1), h.t.2), h.post)
+}
+
+@export
+pub fn tp_inout(x: U32, y: U32, z: U32) -> U32 {
+  var t = (x, y, z)
+  go_rot3(inout t)
+  mix_3(mix_3(mix_3(7, t.0), t.1), t.2)
+}
+
+@export
+pub fn tp_nested(x: U32, y: U32, z: U32) -> U32 {
+  var t = (P3 { a: x, b: y }, z)
+  t = tw(t)
+  mix_3(fp(7, t.0), t.1)
+}
+
+@export
+pub fn gn_whole(x: U32, y: U32, z: U32) -> U32 {
+  var t = Tr { a: x, b: y, c: z }
+  t = rotg(t)
+  ftr(7, t)
+}
+
+@export
+pub fn gn_agg(x: U32, y: U32, z: U32) -> U32 {
+  var t = Tr { a: P3 { a: x, b: x + 1 }, b: P3 { a: y, b: y + 1 }, c: P3 { a: z, b: z + 1 } }
+  t = rotg(t)
+  fp(fp(fp(7, t.a), t.b), t.c)
+}
+
+@export
+pub fn gn_vidx(x: U32, y: U32, z: U32, i: U32) -> U32 {
+  var ts = [Tr { a: x, b: y, c: z }, Tr { a: x + 1, b: y + 1, c: z + 1 }, Tr { a: x + 2, b: y + 2, c: z + 2 }]
+  ts[i] = rotg(ts[i])
+  ftr(ftr(ftr(7, ts[0]), ts[1]), ts[2])
+}
+
+@export
+pub fn gn_inout(x: U32, y: U32, z: U32) -> U32 {
+  var t = Tr { a: x, b: y, c: z }
+  go_rotg(inout t)
+  ftr(7, t)
+}
+
+test "tail_whole: no panic" {
+  assert tail_whole(3, 4, 5) == 212539
+  assert tail_whole(7, 1, 2) == 209567
+  assert tail_whole(5, 6, 8) == 214556
+  assert tail_whole(0, 4, 5) == 212536
+}
+
+test "tail_field: no panic" {
+  assert tail_field(3, 4, 5) == 686232
+  assert tail_field(7, 1, 2) == 594100
+  assert tail_field(5, 6, 8) == 748759
+  assert tail_field(0, 4, 5) == 686139
+}
+
+test "tail_cidx: no panic" {
+  assert tail_cidx(3, 4, 5) == 166505
+  assert tail_cidx(7, 1, 2) == 627920
+  assert tail_cidx(5, 6, 8) == 254772
+  assert tail_cidx(0, 4, 5) == 77132
+}
+
+test "tail_vidx: no panic" {
+  assert tail_vidx(3, 4, 5, 0) == 287918
+  assert tail_vidx(3, 4, 5, 1) == 772609
+  assert tail_vidx(3, 4, 5, 2) == 280596
+  assert tail_vidx(7, 1, 2, 1) == 55095
+  assert tail_vidx(5, 6, 8, 2) == 905
+  assert tail_vidx(0, 4, 5, 0) == 894786
+  assert tail_vidx(0, 4, 5, 1) == 244025
+}
+
+test "tail_two: no panic" {
+  assert tail_two(3, 4, 5, 0, 1) == 799287
+  assert tail_two(3, 4, 5, 1, 1) == 772609
+  assert tail_two(3, 4, 5, 2, 0) == 278610
+  assert tail_two(7, 1, 2, 1, 2) == 637471
+  assert tail_two(7, 1, 2, 0, 0) == 921028
+  assert tail_two(0, 4, 5, 2, 0) == 955087
+  assert tail_two(0, 4, 5, 1, 0) == 661652
+}
+
+test "tail_inout: no panic" {
+  assert tail_inout(3, 4, 5) == 212539
+  assert tail_inout(7, 1, 2) == 209567
+  assert tail_inout(5, 6, 8) == 214556
+  assert tail_inout(0, 4, 5) == 212536
+}
+
+test "tail_loop: no panic" {
+  assert tail_loop(3, 4, 5, 1) == 212539
+  assert tail_loop(3, 4, 5, 2) == 213439
+  assert tail_loop(3, 4, 5, 3) == 211549
+  assert tail_loop(7, 1, 2, 2) == 210677
+  assert tail_loop(5, 6, 8, 3) == 213536
+  assert tail_loop(0, 4, 5, 2) == 213346
+}
+
+test "nrvo_whole: no panic" {
+  assert nrvo_whole(3, 4, 5) == 212539
+  assert nrvo_whole(7, 1, 2) == 209567
+  assert nrvo_whole(5, 6, 8) == 214556
+  assert nrvo_whole(0, 4, 5) == 212536
+}
+
+test "nrvo_field: no panic" {
+  assert nrvo_field(3, 4, 5) == 686232
+  assert nrvo_field(7, 1, 2) == 594100
+  assert nrvo_field(5, 6, 8) == 748759
+  assert nrvo_field(0, 4, 5) == 686139
+}
+
+test "nrvo_cidx: no panic" {
+  assert nrvo_cidx(3, 4, 5) == 166505
+  assert nrvo_cidx(7, 1, 2) == 627920
+  assert nrvo_cidx(5, 6, 8) == 254772
+  assert nrvo_cidx(0, 4, 5) == 77132
+}
+
+test "nrvo_vidx: no panic" {
+  assert nrvo_vidx(3, 4, 5, 0) == 287918
+  assert nrvo_vidx(3, 4, 5, 1) == 772609
+  assert nrvo_vidx(3, 4, 5, 2) == 280596
+  assert nrvo_vidx(7, 1, 2, 1) == 55095
+  assert nrvo_vidx(5, 6, 8, 2) == 905
+  assert nrvo_vidx(0, 4, 5, 0) == 894786
+  assert nrvo_vidx(0, 4, 5, 1) == 244025
+}
+
+test "nrvo_two: no panic" {
+  assert nrvo_two(3, 4, 5, 0, 1) == 799287
+  assert nrvo_two(3, 4, 5, 1, 1) == 772609
+  assert nrvo_two(3, 4, 5, 2, 0) == 278610
+  assert nrvo_two(7, 1, 2, 1, 2) == 637471
+  assert nrvo_two(7, 1, 2, 0, 0) == 921028
+  assert nrvo_two(0, 4, 5, 2, 0) == 955087
+  assert nrvo_two(0, 4, 5, 1, 0) == 661652
+}
+
+test "nrvo_inout: no panic" {
+  assert nrvo_inout(3, 4, 5) == 212539
+  assert nrvo_inout(7, 1, 2) == 209567
+  assert nrvo_inout(5, 6, 8) == 214556
+  assert nrvo_inout(0, 4, 5) == 212536
+}
+
+test "nrvo_loop: no panic" {
+  assert nrvo_loop(3, 4, 5, 1) == 212539
+  assert nrvo_loop(3, 4, 5, 2) == 213439
+  assert nrvo_loop(3, 4, 5, 3) == 211549
+  assert nrvo_loop(7, 1, 2, 2) == 210677
+  assert nrvo_loop(5, 6, 8, 3) == 213536
+  assert nrvo_loop(0, 4, 5, 2) == 213346
+}
+
+test "assign_whole: no panic" {
+  assert assign_whole(3, 4, 5) == 212539
+  assert assign_whole(7, 1, 2) == 209567
+  assert assign_whole(5, 6, 8) == 214556
+  assert assign_whole(0, 4, 5) == 212536
+}
+
+test "assign_field: no panic" {
+  assert assign_field(3, 4, 5) == 686232
+  assert assign_field(7, 1, 2) == 594100
+  assert assign_field(5, 6, 8) == 748759
+  assert assign_field(0, 4, 5) == 686139
+}
+
+test "assign_cidx: no panic" {
+  assert assign_cidx(3, 4, 5) == 166505
+  assert assign_cidx(7, 1, 2) == 627920
+  assert assign_cidx(5, 6, 8) == 254772
+  assert assign_cidx(0, 4, 5) == 77132
+}
+
+test "assign_vidx: no panic" {
+  assert assign_vidx(3, 4, 5, 0) == 287918
+  assert assign_vidx(3, 4, 5, 1) == 772609
+  assert assign_vidx(3, 4, 5, 2) == 280596
+  assert assign_vidx(7, 1, 2, 1) == 55095
+  assert assign_vidx(5, 6, 8, 2) == 905
+  assert assign_vidx(0, 4, 5, 0) == 894786
+  assert assign_vidx(0, 4, 5, 1) == 244025
+}
+
+test "assign_two: no panic" {
+  assert assign_two(3, 4, 5, 0, 1) == 799287
+  assert assign_two(3, 4, 5, 1, 1) == 772609
+  assert assign_two(3, 4, 5, 2, 0) == 278610
+  assert assign_two(7, 1, 2, 1, 2) == 637471
+  assert assign_two(7, 1, 2, 0, 0) == 921028
+  assert assign_two(0, 4, 5, 2, 0) == 955087
+  assert assign_two(0, 4, 5, 1, 0) == 661652
+}
+
+test "assign_inout: no panic" {
+  assert assign_inout(3, 4, 5) == 212539
+  assert assign_inout(7, 1, 2) == 209567
+  assert assign_inout(5, 6, 8) == 214556
+  assert assign_inout(0, 4, 5) == 212536
+}
+
+test "assign_loop: no panic" {
+  assert assign_loop(3, 4, 5, 1) == 212539
+  assert assign_loop(3, 4, 5, 2) == 213439
+  assert assign_loop(3, 4, 5, 3) == 211549
+  assert assign_loop(7, 1, 2, 2) == 210677
+  assert assign_loop(5, 6, 8, 3) == 213536
+  assert assign_loop(0, 4, 5, 2) == 213346
+}
+
+test "call_whole: no panic" {
+  assert call_whole(3, 4, 5) == 212510
+  assert call_whole(7, 1, 2) == 209755
+  assert call_whole(5, 6, 8) == 214496
+  assert call_whole(0, 4, 5) == 212414
+}
+
+test "call_field: no panic" {
+  assert call_field(3, 4, 5) == 685333
+  assert call_field(7, 1, 2) == 599928
+  assert call_field(5, 6, 8) == 746899
+  assert call_field(0, 4, 5) == 682357
+}
+
+test "call_cidx: no panic" {
+  assert call_cidx(3, 4, 5) == 302569
+  assert call_cidx(7, 1, 2) == 228610
+  assert call_cidx(5, 6, 8) == 467318
+  assert call_cidx(0, 4, 5) == 442642
+}
+
+test "call_vidx: no panic" {
+  assert call_vidx(3, 4, 5, 0) == 758383
+  assert call_vidx(3, 4, 5, 1) == 908673
+  assert call_vidx(3, 4, 5, 2) == 280567
+  assert call_vidx(7, 1, 2, 1) == 655788
+  assert call_vidx(5, 6, 8, 2) == 845
+  assert call_vidx(0, 4, 5, 0) == 770529
+  assert call_vidx(0, 4, 5, 1) == 609535
+}
+
+test "call_two: no panic" {
+  assert call_two(3, 4, 5, 0, 1) == 269749
+  assert call_two(3, 4, 5, 1, 1) == 908673
+  assert call_two(3, 4, 5, 2, 0) == 278581
+  assert call_two(7, 1, 2, 1, 2) == 238161
+  assert call_two(7, 1, 2, 0, 0) == 112503
+  assert call_two(0, 4, 5, 2, 0) == 954965
+  assert call_two(0, 4, 5, 1, 0) == 27159
+}
+
+test "call_inout: no panic" {
+  assert call_inout(3, 4, 5) == 212510
+  assert call_inout(7, 1, 2) == 209755
+  assert call_inout(5, 6, 8) == 214496
+  assert call_inout(0, 4, 5) == 212414
+}
+
+test "call_loop: no panic" {
+  assert call_loop(3, 4, 5, 1) == 212510
+  assert call_loop(3, 4, 5, 2) == 212542
+  assert call_loop(3, 4, 5, 3) == 213503
+  assert call_loop(7, 1, 2, 2) == 216290
+  assert call_loop(5, 6, 8, 3) == 215489
+  assert call_loop(0, 4, 5, 2) == 209659
+}
+
+test "branch_whole: no panic" {
+  assert branch_whole(3, 4, 5) == 213439
+  assert branch_whole(7, 1, 2) == 209567
+  assert branch_whole(5, 6, 8) == 216386
+  assert branch_whole(0, 4, 5) == 213346
+}
+
+test "branch_field: no panic" {
+  assert branch_field(3, 4, 5) == 714132
+  assert branch_field(7, 1, 2) == 594100
+  assert branch_field(5, 6, 8) == 805489
+  assert branch_field(0, 4, 5) == 711249
+}
+
+test "branch_cidx: no panic" {
+  assert branch_cidx(3, 4, 5) == 978327
+  assert branch_cidx(7, 1, 2) == 627920
+  assert branch_cidx(5, 6, 8) == 772140
+  assert branch_cidx(0, 4, 5) == 207770
+}
+
+test "branch_vidx: no panic" {
+  assert branch_vidx(3, 4, 5, 0) == 204565
+  assert branch_vidx(3, 4, 5, 1) == 584428
+  assert branch_vidx(3, 4, 5, 2) == 281496
+  assert branch_vidx(7, 1, 2, 1) == 55095
+  assert branch_vidx(5, 6, 8, 2) == 905
+  assert branch_vidx(0, 4, 5, 0) == 719768
+  assert branch_vidx(0, 4, 5, 1) == 374663
+}
+
+test "branch_two: no panic" {
+  assert branch_two(3, 4, 5, 0, 1) == 715934
+  assert branch_two(3, 4, 5, 1, 1) == 584428
+  assert branch_two(3, 4, 5, 2, 0) == 279510
+  assert branch_two(7, 1, 2, 1, 2) == 637471
+  assert branch_two(7, 1, 2, 0, 0) == 921028
+  assert branch_two(0, 4, 5, 2, 0) == 955897
+  assert branch_two(0, 4, 5, 1, 0) == 792290
+}
+
+test "branch_inout: no panic" {
+  assert branch_inout(3, 4, 5) == 213439
+  assert branch_inout(7, 1, 2) == 209567
+  assert branch_inout(5, 6, 8) == 216386
+  assert branch_inout(0, 4, 5) == 213346
+}
+
+test "branch_loop: no panic" {
+  assert branch_loop(3, 4, 5, 1) == 213439
+  assert branch_loop(3, 4, 5, 2) == 212539
+  assert branch_loop(3, 4, 5, 3) == 211549
+  assert branch_loop(7, 1, 2, 2) == 215297
+  assert branch_loop(5, 6, 8, 3) == 216386
+  assert branch_loop(0, 4, 5, 2) == 212536
+}
+
+test "match_whole: no panic" {
+  assert match_whole(3, 4, 5) == 212539
+  assert match_whole(7, 1, 2) == 210677
+  assert match_whole(5, 6, 8) == 213536
+  assert match_whole(0, 4, 5) == 212536
+}
+
+test "match_field: no panic" {
+  assert match_field(3, 4, 5) == 686232
+  assert match_field(7, 1, 2) == 628510
+  assert match_field(5, 6, 8) == 717139
+  assert match_field(0, 4, 5) == 686139
+}
+
+test "match_cidx: no panic" {
+  assert match_cidx(3, 4, 5) == 166505
+  assert match_cidx(7, 1, 2) == 695831
+  assert match_cidx(5, 6, 8) == 868045
+  assert match_cidx(0, 4, 5) == 77132
+}
+
+test "match_vidx: no panic" {
+  assert match_vidx(3, 4, 5, 0) == 287918
+  assert match_vidx(3, 4, 5, 1) == 584428
+  assert match_vidx(3, 4, 5, 2) == 279606
+  assert match_vidx(7, 1, 2, 1) == 757015
+  assert match_vidx(5, 6, 8, 2) == 2735
+  assert match_vidx(0, 4, 5, 0) == 894786
+  assert match_vidx(0, 4, 5, 1) == 374663
+}
+
+test "match_two: no panic" {
+  assert match_two(3, 4, 5, 0, 1) == 715934
+  assert match_two(3, 4, 5, 1, 1) == 584428
+  assert match_two(3, 4, 5, 2, 0) == 278610
+  assert match_two(7, 1, 2, 1, 2) == 637471
+  assert match_two(7, 1, 2, 0, 0) == 51557
+  assert match_two(0, 4, 5, 2, 0) == 955087
+  assert match_two(0, 4, 5, 1, 0) == 661652
+}
+
+test "match_inout: no panic" {
+  assert match_inout(3, 4, 5) == 212539
+  assert match_inout(7, 1, 2) == 210677
+  assert match_inout(5, 6, 8) == 213536
+  assert match_inout(0, 4, 5) == 212536
+}
+
+test "match_loop: no panic" {
+  assert match_loop(3, 4, 5, 1) == 212539
+  assert match_loop(3, 4, 5, 2) == 211549
+  assert match_loop(3, 4, 5, 3) == 212539
+  assert match_loop(7, 1, 2, 2) == 210677
+  assert match_loop(5, 6, 8, 3) == 213536
+  assert match_loop(0, 4, 5, 2) == 208666
+}
+
+test "panic_whole: no panic" {
+  assert panic_whole(3, 4, 5) == 213409
+  assert panic_whole(7, 1, 2) == 209934
+  assert panic_whole(5, 6, 8) == 214931
+}
+
+test "panic_whole: panic 0,4,5" {
+  let _ = panic_whole(0, 4, 5)   //~ PANIC "panic_whole: panic 0,4,5"
+}
+
+test "panic_field: no panic" {
+  assert panic_field(3, 4, 5) == 713202
+  assert panic_field(7, 1, 2) == 605477
+  assert panic_field(5, 6, 8) == 760384
+}
+
+test "panic_field: panic 0,4,5" {
+  let _ = panic_field(0, 4, 5)   //~ PANIC "panic_field: panic 0,4,5"
+}
+
+test "panic_cidx: no panic" {
+  assert panic_cidx(3, 4, 5) == 84597
+  assert panic_cidx(7, 1, 2) == 561184
+  assert panic_cidx(5, 6, 8) == 426364
+}
+
+test "panic_cidx: panic 0,4,5" {
+  let _ = panic_cidx(0, 4, 5)   //~ PANIC "panic_cidx: panic 0,4,5"
+}
+
+test "panic_vidx: no panic" {
+  assert panic_vidx(3, 4, 5, 0) == 174010
+  assert panic_vidx(3, 4, 5, 1) == 379036
+  assert panic_vidx(3, 4, 5, 2) == 281001
+  assert panic_vidx(7, 1, 2, 1) == 217805
+  assert panic_vidx(5, 6, 8, 2) == 1032
+  assert panic_vidx(0, 4, 5, 1) == 203693
+}
+
+test "panic_vidx: panic 0,4,5,0" {
+  let _ = panic_vidx(0, 4, 5, 0)   //~ PANIC "panic_vidx: panic 0,4,5,0"
+}
+
+test "panic_two: no panic" {
+  assert panic_two(3, 4, 5, 0, 1) == 901219
+  assert panic_two(3, 4, 5, 1, 1) == 379036
+  assert panic_two(3, 4, 5, 2, 0) == 279480
+  assert panic_two(7, 1, 2, 1, 2) == 953145
+  assert panic_two(7, 1, 2, 0, 0) == 794816
+}
+
+test "panic_two: panic 0,4,5,2,0" {
+  let _ = panic_two(0, 4, 5, 2, 0)   //~ PANIC "panic_two: panic 0,4,5,2,0"
+}
+
+test "panic_two: panic 0,4,5,1,0" {
+  let _ = panic_two(0, 4, 5, 1, 0)   //~ PANIC "panic_two: panic 0,4,5,1,0"
+}
+
+test "panic_inout: no panic" {
+  assert panic_inout(3, 4, 5) == 213409
+  assert panic_inout(7, 1, 2) == 209934
+  assert panic_inout(5, 6, 8) == 214931
+}
+
+test "panic_inout: panic 0,4,5" {
+  let _ = panic_inout(0, 4, 5)   //~ PANIC "panic_inout: panic 0,4,5"
+}
+
+test "panic_loop: no panic" {
+  assert panic_loop(3, 4, 5, 1) == 213409
+  assert panic_loop(3, 4, 5, 2) == 241030
+  assert panic_loop(3, 4, 5, 3) == 232660
+  assert panic_loop(7, 1, 2, 2) == 225093
+  assert panic_loop(5, 6, 8, 3) == 224076
+}
+
+test "panic_loop: panic 0,4,5,2" {
+  let _ = panic_loop(0, 4, 5, 2)   //~ PANIC "panic_loop: panic 0,4,5,2"
+}
+
+test "rep_whole: no panic" {
+  assert rep_whole(1) == 469108
+  assert rep_whole(5) == 629484
+}
+
+test "rep_field: no panic" {
+  assert rep_field(1) == 170865
+  assert rep_field(5) == 142506
+}
+
+test "rep_vidx: no panic" {
+  assert rep_vidx(1, 0) == 653306
+  assert rep_vidx(1, 1) == 734064
+  assert rep_vidx(1, 2) == 703426
+  assert rep_vidx(5, 1) == 630245
+}
+
+test "rep_two: no panic" {
+  assert rep_two(1, 0, 1) == 122399
+  assert rep_two(1, 1, 1) == 734064
+  assert rep_two(1, 2, 0) == 99669
+  assert rep_two(5, 1, 2) == 840180
+}
+
+test "rep_inout: no panic" {
+  assert rep_inout(1) == 469108
+  assert rep_inout(5) == 629484
+}
+
+test "en_whole: no panic" {
+  assert en_whole(0, 1, 2, 3) == 307
+  assert en_whole(1, 4, 5, 6) == 297078
+  assert en_whole(2, 4, 5, 6) == 240121
+  assert en_whole(3, 4, 5, 6) == 241108
+  assert en_whole(2, 7, 3, 1) == 238293
+  assert en_whole(3, 1, 2, 3) == 238129
+}
+
+test "en_field: no panic" {
+  assert en_field(0, 1, 2, 3) == 212290
+  assert en_field(1, 4, 5, 6) == 71739
+  assert en_field(2, 4, 5, 6) == 176470
+  assert en_field(3, 4, 5, 6) == 207067
+  assert en_field(2, 7, 3, 1) == 119802
+  assert en_field(3, 1, 2, 3) == 114718
+}
+
+test "en_vidx: no panic" {
+  assert en_vidx(1, 4, 5, 6, 0) == 320777
+  assert en_vidx(1, 4, 5, 6, 1) == 787196
+  assert en_vidx(1, 4, 5, 6, 2) == 147770
+  assert en_vidx(2, 4, 5, 6, 0) == 786177
+  assert en_vidx(2, 4, 5, 6, 1) == 507326
+  assert en_vidx(2, 4, 5, 6, 2) == 447806
+  assert en_vidx(3, 4, 5, 6, 0) == 916199
+  assert en_vidx(3, 4, 5, 6, 1) == 717650
+  assert en_vidx(3, 4, 5, 6, 2) == 248052
+  assert en_vidx(2, 7, 3, 1, 0) == 942447
+  assert en_vidx(2, 7, 3, 1, 1) == 601468
+  assert en_vidx(2, 7, 3, 1, 2) == 780028
+}
+
+test "en_two: no panic" {
+  assert en_two(2, 4, 5, 6, 0, 1) == 335099
+  assert en_two(2, 4, 5, 6, 1, 1) == 507326
+  assert en_two(3, 4, 5, 6, 2, 0) == 719324
+  assert en_two(1, 4, 5, 6, 1, 2) == 429771
+  assert en_two(3, 7, 8, 9, 0, 0) == 663324
+}
+
+test "en_inout: no panic" {
+  assert en_inout(0, 1, 2, 3) == 307
+  assert en_inout(1, 4, 5, 6) == 297078
+  assert en_inout(2, 4, 5, 6) == 240121
+  assert en_inout(3, 4, 5, 6) == 241108
+  assert en_inout(2, 7, 3, 1) == 238293
+  assert en_inout(3, 1, 2, 3) == 238129
+}
+
+test "tp_whole: no panic" {
+  assert tp_whole(1, 2, 3) == 210553
+  assert tp_whole(4, 4, 9) == 212664
+  assert tp_whole(7, 0, 5) == 208699
+}
+
+test "tp_field: no panic" {
+  assert tp_field(1, 2, 3) == 389473
+  assert tp_field(4, 4, 9) == 454914
+  assert tp_field(7, 0, 5) == 331999
+}
+
+test "tp_inout: no panic" {
+  assert tp_inout(1, 2, 3) == 210553
+  assert tp_inout(4, 4, 9) == 212664
+  assert tp_inout(7, 0, 5) == 208699
+}
+
+test "tp_nested: no panic" {
+  assert tp_nested(1, 2, 3) == 211453
+  assert tp_nested(4, 4, 9) == 217314
+  assert tp_nested(7, 0, 5) == 213559
+}
+
+test "gn_whole: no panic" {
+  assert gn_whole(1, 2, 3) == 210553
+  assert gn_whole(4, 4, 9) == 212664
+  assert gn_whole(7, 0, 5) == 208699
+}
+
+test "gn_agg: no panic" {
+  assert gn_agg(1, 2, 3) == 629066
+  assert gn_agg(4, 4, 9) == 918841
+  assert gn_agg(7, 0, 5) == 585595
+}
+
+test "gn_vidx: no panic" {
+  assert gn_vidx(1, 2, 3, 0) == 98448
+  assert gn_vidx(1, 2, 3, 1) == 583139
+  assert gn_vidx(1, 2, 3, 2) == 91126
+  assert gn_vidx(4, 4, 9, 0) == 664425
+  assert gn_vidx(4, 4, 9, 1) == 980288
+  assert gn_vidx(4, 4, 9, 2) == 511800
+}
+
+test "gn_inout: no panic" {
+  assert gn_inout(1, 2, 3) == 210553
+  assert gn_inout(4, 4, 9) == 212664
+  assert gn_inout(7, 0, 5) == 208699
+}

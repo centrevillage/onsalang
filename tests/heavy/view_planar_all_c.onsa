@@ -1,0 +1,1832 @@
+// onsa.toml
+// [package]
+// name = "view_planar_all_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "vp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§12.7", "§5.2", "§5.3", "§3.5", "§13.4"]
+//
+// # W8-05 U5/t2: every case of the U5/t files below, put together in one package (the C is built once). The groups, rows and `test` blocks are the ones of the files; a top-level name that two files share is renamed with a number.
+// # (from view_arms_a_c.onsa)
+// # W8-05 U5/t, group D(1) (the number of places that a view may be of; spec §12.7: "構築先が、構築に使う値から読まれうるとき ... は、一時的な場所に作ってから構築先へコピーする。重なりの判定は `inout` の重複（§5.2）と同じ", §5.2: a view of a part of an array
+// # overlaps the array whatever the range, an `if` that is an argument is the places of its arms (every arm, also an arm that is not taken); §5.3: a view `xs.slice(from, to)`). `s.f<d> = mk(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else ... { s.f<n-1>.slice(..) })`
+// # with n arms (7 to 10: the numbers on either side of 8 and 9 places) and the place assigned an arm (the first, the last, the middle one) or a field that no arm views (`out`, the field f11 of the twelve): the value is the one of `mk` applied to
+// # the view of the arm taken (`xs` = the two elements of the arm's field, `[xs[1], xs[0], xs[1] + 10, xs[0] + 10]`), assigned to the field. `mk_step` makes the result in steps (the array that is returned is written first and the view is read after that) and `mk_lit`
+// # makes it as a literal whose elements read the view. `q` runs over the arms, the struct is made again each time (`initb`: f<k> = [x + k, k + 1, k + 2, k + 3]), and the digest of all twelve fields is folded each time (mix(h, x) = (31 h + x) % 1000003
+// # from 5 for the loop and from 7 for a digest). In `_m` the windows are (0, 2) and (1, 3) in turn. Worked out by hand from §12.7 and §5.2, never from an output.
+// # This file: 7 and 8 arms.
+// # (from view_arms_b_c.onsa)
+// # W8-05 U5/t, group D(1) (the number of places that a view may be of; spec §12.7: "構築先が、構築に使う値から読まれうるとき ... は、一時的な場所に作ってから構築先へコピーする。重なりの判定は `inout` の重複（§5.2）と同じ", §5.2: a view of a part of an array
+// # overlaps the array whatever the range, an `if` that is an argument is the places of its arms (every arm, also an arm that is not taken); §5.3: a view `xs.slice(from, to)`). `s.f<d> = mk(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else ... { s.f<n-1>.slice(..) })`
+// # with n arms (7 to 10: the numbers on either side of 8 and 9 places) and the place assigned an arm (the first, the last, the middle one) or a field that no arm views (`out`, the field f11 of the twelve): the value is the one of `mk` applied to
+// # the view of the arm taken (`xs` = the two elements of the arm's field, `[xs[1], xs[0], xs[1] + 10, xs[0] + 10]`), assigned to the field. `mk_step` makes the result in steps (the array that is returned is written first and the view is read after that) and `mk_lit`
+// # makes it as a literal whose elements read the view. `q` runs over the arms, the struct is made again each time (`initb`: f<k> = [x + k, k + 1, k + 2, k + 3]), and the digest of all twelve fields is folded each time (mix(h, x) = (31 h + x) % 1000003
+// # from 5 for the loop and from 7 for a digest). In `_m` the windows are (0, 2) and (1, 3) in turn. Worked out by hand from §12.7 and §5.2, never from an output.
+// # This file: 9 and 10 arms.
+// # (from planar_literal_args_c.onsa)
+// # W8-05 U5/t, group D(2) (a plane of an array of arrays that is passed as channels; spec §5.3: "`[[T; M]; N]` ... の値をそのまま渡せる（要素ごとに `Span` へ変換）", and `[a, b]` as an array literal of views in an argument; §12.7 and §5.2: the place that is
+// # assigned overlaps the argument that views it, wherever the index is, so the result is made apart and copied; §3.5). `ws` is `mkw(x, y)`, three planes of two channels of two numbers ([[x, y], [x + 1, y + 1]], [[y, x + 2], [x + 3, y + 3]],
+// # [[x + 4, y + 5], [y, x]]); `pl_step` and `pl_lit` give the plane with its two channels exchanged (the channel 1 first), the one in steps (the array that is returned is written first and the channels are read after that) and the other as
+// # a literal whose elements read the channels; `pl_*_k` add `k` to the first number of the first channel and to the last of the second. The forms: `ws[1] = f(ws[i])` (p0), `ws[i] = f(ws[j])` (p1), `ws[i] = f(ws[i])` (p2),
+// # `ws[0] = f(if c == 1 { ws[0] } else { ws[1] })` (p3), `ws[i] = fk(if c == 1 { ws[0] } else { ws[j] }, x)` (p4) and `ws[1] = f([ws[i][0].slice(0, 2), ws[2][1].slice(0, 2)])` (p5: the channels are two views of different planes).
+// # The digest `dg(ws)` of the three planes is `mix(h, x) = (31 h + x) % 1000003` from 7 over the twelve numbers in order. Worked out by hand from §5.3 and §12.7, never from an output.
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is first (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_first_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 471104 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 282299 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is first (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v7_first_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 937980 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 301835 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is first (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_first_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 471104 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 282299 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is last (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_last_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 384703 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 765934 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is last (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v7_last_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 644001 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 153062 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is last (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_last_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 384703 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 765934 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_mid_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 720439 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 702232 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v7_mid_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 184238 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 590058 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is mid (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_mid_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 720439 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 702232 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_out_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 576100 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 118440 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v7_out_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 904911 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 49984 },
+// ]
+//
+// [[test.host]]
+// name = "c: 7 views of different places are the argument of a call that makes an array, and the place assigned is none of them (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v7_out_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 576100 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 118440 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is first (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_first_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 962765 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 209733 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is first (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v8_first_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 769893 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 299813 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is first (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_first_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 962765 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 209733 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is last (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_last_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 88973 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 76143 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is last (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v8_last_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 195638 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 814208 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is last (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_last_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 88973 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 76143 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_mid_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 474553 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 124290 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v8_mid_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 503706 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 85165 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is mid (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_mid_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 474553 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 124290 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_out_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 420470 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 413788 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v8_out_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 643403 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 317632 },
+// ]
+//
+// [[test.host]]
+// name = "c: 8 views of different places are the argument of a call that makes an array, and the place assigned is none of them (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v8_out_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 420470 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 413788 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is first (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_first_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 611 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 756599 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is first (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v9_first_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 21597 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 549070 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is first (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_first_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 611 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 756599 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is last (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_last_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 451957 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 481482 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is last (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v9_last_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 109440 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 634775 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is last (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_last_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 451957 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 481482 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_mid_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 594755 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 314147 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v9_mid_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 498495 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 101275 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is mid (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_mid_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 594755 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 314147 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_out_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 626739 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 600333 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v9_out_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 537641 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 619506 },
+// ]
+//
+// [[test.host]]
+// name = "c: 9 views of different places are the argument of a call that makes an array, and the place assigned is none of them (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v9_out_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 626739 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 600333 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is first (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_first_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 970333 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 505797 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is first (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v10_first_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 954913 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 556883 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is first (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_first_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 970333 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 505797 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is last (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_last_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 581876 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 763987 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is last (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v10_last_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 326398 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 960830 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is last (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_last_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 581876 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 763987 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_mid_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 220356 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 327528 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is mid (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v10_mid_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 764981 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 640588 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is mid (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_mid_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 220356 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 327528 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_out_step_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 51841 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 413994 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is none of them (step, two windows)"
+// target = "host"
+// fn = "view_planar_all_c.v10_out_step_m"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 319634 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 34328 },
+// ]
+//
+// [[test.host]]
+// name = "c: 10 views of different places are the argument of a call that makes an array, and the place assigned is none of them (lit, the same window)"
+// target = "host"
+// fn = "view_planar_all_c.v10_out_lit_w"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 51841 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 413994 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: the element 1 gets the exchange of ws[i] (step)"
+// target = "host"
+// fn = "view_planar_all_c.p0_step"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0 }, status = 0, result = 739287 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 0, result = 357053 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2 }, status = 0, result = 871102 },
+//   { call = "fn", args = { x = 4, y = 5, i = 1 }, status = 0, result = 85786 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: the element 1 gets the exchange of ws[i] (lit)"
+// target = "host"
+// fn = "view_planar_all_c.p0_lit"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0 }, status = 0, result = 739287 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 0, result = 357053 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2 }, status = 0, result = 871102 },
+//   { call = "fn", args = { x = 4, y = 5, i = 1 }, status = 0, result = 85786 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[i] gets the exchange of ws[j] (step)"
+// target = "host"
+// fn = "view_planar_all_c.p1_step"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0, j = 1 }, status = 0, result = 315438 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1, j = 1 }, status = 0, result = 357053 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2, j = 0 }, status = 0, result = 303789 },
+//   { call = "fn", args = { x = 4, y = 5, i = 1, j = 2 }, status = 0, result = 599835 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[i] gets the exchange of ws[j] (lit)"
+// target = "host"
+// fn = "view_planar_all_c.p1_lit"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0, j = 1 }, status = 0, result = 315438 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1, j = 1 }, status = 0, result = 357053 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2, j = 0 }, status = 0, result = 303789 },
+//   { call = "fn", args = { x = 4, y = 5, i = 1, j = 2 }, status = 0, result = 599835 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[i] gets the exchange of ws[i] (step)"
+// target = "host"
+// fn = "view_planar_all_c.p2_step"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0 }, status = 0, result = 382352 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 0, result = 357053 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2 }, status = 0, result = 301996 },
+//   { call = "fn", args = { x = 4, y = 5, i = 2 }, status = 0, result = 30729 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[i] gets the exchange of ws[i] (lit)"
+// target = "host"
+// fn = "view_planar_all_c.p2_lit"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0 }, status = 0, result = 382352 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 0, result = 357053 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2 }, status = 0, result = 301996 },
+//   { call = "fn", args = { x = 4, y = 5, i = 2 }, status = 0, result = 30729 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[0] gets the exchange of an arm of an `if` that is ws[0] or ws[1] (step)"
+// target = "host"
+// fn = "view_planar_all_c.p3_step"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, c = 1 }, status = 0, result = 382352 },
+//   { call = "fn", args = { x = 1, y = 2, c = 0 }, status = 0, result = 315438 },
+//   { call = "fn", args = { x = 4, y = 5, c = 1 }, status = 0, result = 111085 },
+//   { call = "fn", args = { x = 4, y = 5, c = 2 }, status = 0, result = 44171 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[0] gets the exchange of an arm of an `if` that is ws[0] or ws[1] (lit)"
+// target = "host"
+// fn = "view_planar_all_c.p3_lit"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, c = 1 }, status = 0, result = 382352 },
+//   { call = "fn", args = { x = 1, y = 2, c = 0 }, status = 0, result = 315438 },
+//   { call = "fn", args = { x = 4, y = 5, c = 1 }, status = 0, result = 111085 },
+//   { call = "fn", args = { x = 4, y = 5, c = 2 }, status = 0, result = 44171 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[i] gets the exchange of an arm of an `if` with an added number (step)"
+// target = "host"
+// fn = "view_planar_all_c.p4_step"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0, j = 1, c = 1 }, status = 0, result = 63944 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1, j = 1, c = 0 }, status = 0, result = 812146 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2, j = 0, c = 0 }, status = 0, result = 333581 },
+//   { call = "fn", args = { x = 4, y = 5, i = 0, j = 2, c = 0 }, status = 0, result = 392872 },
+//   { call = "fn", args = { x = 4, y = 5, i = 2, j = 2, c = 1 }, status = 0, result = 151690 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: ws[i] gets the exchange of an arm of an `if` with an added number (lit)"
+// target = "host"
+// fn = "view_planar_all_c.p4_lit"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0, j = 1, c = 1 }, status = 0, result = 63944 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1, j = 1, c = 0 }, status = 0, result = 812146 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2, j = 0, c = 0 }, status = 0, result = 333581 },
+//   { call = "fn", args = { x = 4, y = 5, i = 0, j = 2, c = 0 }, status = 0, result = 392872 },
+//   { call = "fn", args = { x = 4, y = 5, i = 2, j = 2, c = 1 }, status = 0, result = 151690 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: the element 1 gets the exchange of an array literal of two views (step)"
+// target = "host"
+// fn = "view_planar_all_c.p5_step"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0 }, status = 0, result = 737250 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 0, result = 289832 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2 }, status = 0, result = 871102 },
+//   { call = "fn", args = { x = 4, y = 5, i = 1 }, status = 0, result = 18565 },
+// ]
+//
+// [[test.host]]
+// name = "c: a plane of a three-dimensional array is passed as channels and the result is assigned to one: the element 1 gets the exchange of an array literal of two views (lit)"
+// target = "host"
+// fn = "view_planar_all_c.p5_lit"
+// steps = [
+//   { call = "fn", args = { x = 1, y = 2, i = 0 }, status = 0, result = 737250 },
+//   { call = "fn", args = { x = 1, y = 2, i = 1 }, status = 0, result = 289832 },
+//   { call = "fn", args = { x = 1, y = 2, i = 2 }, status = 0, result = 871102 },
+//   { call = "fn", args = { x = 4, y = 5, i = 1 }, status = 0, result = 18565 },
+// ]
+//
+
+pub struct B12 {
+  f0: [U32; 4],
+  f1: [U32; 4],
+  f2: [U32; 4],
+  f3: [U32; 4],
+  f4: [U32; 4],
+  f5: [U32; 4],
+  f6: [U32; 4],
+  f7: [U32; 4],
+  f8: [U32; 4],
+  f9: [U32; 4],
+  f10: [U32; 4],
+  f11: [U32; 4],
+}
+
+fn mix(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn initb(x: U32) -> B12 {
+  B12 {
+    f0: [x + 0, 1, 2, 3],
+    f1: [x + 1, 2, 3, 4],
+    f2: [x + 2, 3, 4, 5],
+    f3: [x + 3, 4, 5, 6],
+    f4: [x + 4, 5, 6, 7],
+    f5: [x + 5, 6, 7, 8],
+    f6: [x + 6, 7, 8, 9],
+    f7: [x + 7, 8, 9, 10],
+    f8: [x + 8, 9, 10, 11],
+    f9: [x + 9, 10, 11, 12],
+    f10: [x + 10, 11, 12, 13],
+    f11: [x + 11, 12, 13, 14],
+  }
+}
+
+fn fa(h: U32, a: [U32; 4]) -> U32 {
+  mix(mix(mix(mix(h, a[0]), a[1]), a[2]), a[3])
+}
+
+fn digest(s: B12) -> U32 {
+  var h = 7
+  h = fa(h, s.f0)
+  h = fa(h, s.f1)
+  h = fa(h, s.f2)
+  h = fa(h, s.f3)
+  h = fa(h, s.f4)
+  h = fa(h, s.f5)
+  h = fa(h, s.f6)
+  h = fa(h, s.f7)
+  h = fa(h, s.f8)
+  h = fa(h, s.f9)
+  h = fa(h, s.f10)
+  h = fa(h, s.f11)
+  h
+}
+
+// The result is made in steps: the array that is returned is written first, and the view is read after that.
+fn mk_step(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [9; 4]
+  r[0] = xs[1]
+  r[1] = xs[0]
+  r[2] = xs[1] + 10
+  r[3] = xs[0] + 10
+  r
+}
+
+// The result is a literal whose elements read the view.
+fn mk_lit(xs: Span[U32]) -> [U32; 4] {
+  [xs[1], xs[0], xs[1] + 10, xs[0] + 10]
+}
+
+@export
+pub fn v7_first_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f0 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_first_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f0 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_first_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f0 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_last_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f6 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_last_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f6 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_last_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f6 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_mid_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f3 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_mid_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f3 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_mid_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f3 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_out_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f11 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_out_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f11 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v7_out_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 7 {
+    var s = initb(x)
+    s.f11 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else { s.f6.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_first_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f0 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_first_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f0 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(1, 3) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_first_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f0 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_last_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f7 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_last_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f7 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(1, 3) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_last_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f7 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_mid_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f4 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_mid_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f4 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(1, 3) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_mid_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f4 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_out_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f11 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_out_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f11 = mk_step(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(1, 3) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v8_out_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 8 {
+    var s = initb(x)
+    s.f11 = mk_lit(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else { s.f7.slice(0, 2) })
+    h = mix(h, digest(s))
+    q = q + 1
+  }
+  h
+}
+
+pub struct B121 {
+  f0: [U32; 4],
+  f1: [U32; 4],
+  f2: [U32; 4],
+  f3: [U32; 4],
+  f4: [U32; 4],
+  f5: [U32; 4],
+  f6: [U32; 4],
+  f7: [U32; 4],
+  f8: [U32; 4],
+  f9: [U32; 4],
+  f10: [U32; 4],
+  f11: [U32; 4],
+}
+
+fn mix_1(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn initb_1(x: U32) -> B121 {
+  B121 {
+    f0: [x + 0, 1, 2, 3],
+    f1: [x + 1, 2, 3, 4],
+    f2: [x + 2, 3, 4, 5],
+    f3: [x + 3, 4, 5, 6],
+    f4: [x + 4, 5, 6, 7],
+    f5: [x + 5, 6, 7, 8],
+    f6: [x + 6, 7, 8, 9],
+    f7: [x + 7, 8, 9, 10],
+    f8: [x + 8, 9, 10, 11],
+    f9: [x + 9, 10, 11, 12],
+    f10: [x + 10, 11, 12, 13],
+    f11: [x + 11, 12, 13, 14],
+  }
+}
+
+fn fa_1(h: U32, a: [U32; 4]) -> U32 {
+  mix_1(mix_1(mix_1(mix_1(h, a[0]), a[1]), a[2]), a[3])
+}
+
+fn digest_1(s: B121) -> U32 {
+  var h = 7
+  h = fa_1(h, s.f0)
+  h = fa_1(h, s.f1)
+  h = fa_1(h, s.f2)
+  h = fa_1(h, s.f3)
+  h = fa_1(h, s.f4)
+  h = fa_1(h, s.f5)
+  h = fa_1(h, s.f6)
+  h = fa_1(h, s.f7)
+  h = fa_1(h, s.f8)
+  h = fa_1(h, s.f9)
+  h = fa_1(h, s.f10)
+  h = fa_1(h, s.f11)
+  h
+}
+
+// The result is made in steps: the array that is returned is written first, and the view is read after that.
+fn mk_step_1(xs: Span[U32]) -> [U32; 4] {
+  var r: [U32; 4] = [9; 4]
+  r[0] = xs[1]
+  r[1] = xs[0]
+  r[2] = xs[1] + 10
+  r[3] = xs[0] + 10
+  r
+}
+
+// The result is a literal whose elements read the view.
+fn mk_lit_1(xs: Span[U32]) -> [U32; 4] {
+  [xs[1], xs[0], xs[1] + 10, xs[0] + 10]
+}
+
+@export
+pub fn v9_first_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f0 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_first_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f0 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_first_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f0 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_last_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f8 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_last_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f8 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_last_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f8 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_mid_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f4 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_mid_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f4 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_mid_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f4 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_out_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f11 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_out_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f11 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v9_out_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 9 {
+    var s = initb_1(x)
+    s.f11 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else { s.f8.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_first_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f0 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_first_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f0 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(1, 3) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_first_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f0 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_last_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f9 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_last_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f9 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(1, 3) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_last_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f9 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_mid_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f5 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_mid_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f5 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(1, 3) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_mid_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f5 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_out_step_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f11 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_out_step_m(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f11 = mk_step_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(1, 3) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(1, 3) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(1, 3) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(1, 3) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(1, 3) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+@export
+pub fn v10_out_lit_w(x: U32) -> U32 {
+  var h: U32 = 5
+  var q: U32 = 0
+  while q < 10 {
+    var s = initb_1(x)
+    s.f11 = mk_lit_1(if q == 0 { s.f0.slice(0, 2) } else if q == 1 { s.f1.slice(0, 2) } else if q == 2 { s.f2.slice(0, 2) } else if q == 3 { s.f3.slice(0, 2) } else if q == 4 { s.f4.slice(0, 2) } else if q == 5 { s.f5.slice(0, 2) } else if q == 6 { s.f6.slice(0, 2) } else if q == 7 { s.f7.slice(0, 2) } else if q == 8 { s.f8.slice(0, 2) } else { s.f9.slice(0, 2) })
+    h = mix_1(h, digest_1(s))
+    q = q + 1
+  }
+  h
+}
+
+fn mix_2(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn dg(w: [[[U32; 2]; 2]; 3]) -> U32 {
+  var h: U32 = 7
+  for k in 0 ..< 3 {
+    h = mix_2(mix_2(mix_2(mix_2(h, w[k][0][0]), w[k][0][1]), w[k][1][0]), w[k][1][1])
+  }
+  h
+}
+
+fn mkw(x: U32, y: U32) -> [[[U32; 2]; 2]; 3] {
+  [[[x, y], [x + 1, y + 1]], [[y, x + 2], [x + 3, y + 3]], [[x + 4, y + 5], [y, x]]]
+}
+
+// The two channels are exchanged. The result is made in steps (the array that is returned is written first, the channels are read after that).
+fn pl_step(xs: [Span[U32]; 2]) -> [[U32; 2]; 2] {
+  var r: [[U32; 2]; 2] = [[9; 2]; 2]
+  r[0][0] = xs[1][0]
+  r[0][1] = xs[1][1]
+  r[1][0] = xs[0][0]
+  r[1][1] = xs[0][1]
+  r
+}
+
+// The same as a literal whose elements read the channels.
+fn pl_lit(xs: [Span[U32]; 2]) -> [[U32; 2]; 2] {
+  [[xs[1][0], xs[1][1]], [xs[0][0], xs[0][1]]]
+}
+
+fn pl_step_k(xs: [Span[U32]; 2], k: U32) -> [[U32; 2]; 2] {
+  var r: [[U32; 2]; 2] = [[k; 2]; 2]
+  r[0][0] = xs[1][0] + k
+  r[0][1] = xs[1][1]
+  r[1][0] = xs[0][0]
+  r[1][1] = xs[0][1] + k
+  r
+}
+
+fn pl_lit_k(xs: [Span[U32]; 2], k: U32) -> [[U32; 2]; 2] {
+  [[xs[1][0] + k, xs[1][1]], [xs[0][0], xs[0][1] + k]]
+}
+
+@export
+pub fn p0_step(x: U32, y: U32, i: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[1] = pl_step(ws[i])
+  dg(ws)
+}
+
+@export
+pub fn p0_lit(x: U32, y: U32, i: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[1] = pl_lit(ws[i])
+  dg(ws)
+}
+
+@export
+pub fn p1_step(x: U32, y: U32, i: U32, j: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[i] = pl_step(ws[j])
+  dg(ws)
+}
+
+@export
+pub fn p1_lit(x: U32, y: U32, i: U32, j: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[i] = pl_lit(ws[j])
+  dg(ws)
+}
+
+@export
+pub fn p2_step(x: U32, y: U32, i: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[i] = pl_step(ws[i])
+  dg(ws)
+}
+
+@export
+pub fn p2_lit(x: U32, y: U32, i: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[i] = pl_lit(ws[i])
+  dg(ws)
+}
+
+@export
+pub fn p3_step(x: U32, y: U32, c: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[0] = pl_step(if c == 1 { ws[0] } else { ws[1] })
+  dg(ws)
+}
+
+@export
+pub fn p3_lit(x: U32, y: U32, c: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[0] = pl_lit(if c == 1 { ws[0] } else { ws[1] })
+  dg(ws)
+}
+
+@export
+pub fn p4_step(x: U32, y: U32, i: U32, j: U32, c: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[i] = pl_step_k(if c == 1 { ws[0] } else { ws[j] }, x)
+  dg(ws)
+}
+
+@export
+pub fn p4_lit(x: U32, y: U32, i: U32, j: U32, c: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[i] = pl_lit_k(if c == 1 { ws[0] } else { ws[j] }, x)
+  dg(ws)
+}
+
+@export
+pub fn p5_step(x: U32, y: U32, i: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[1] = pl_step([ws[i][0].slice(0, 2), ws[2][1].slice(0, 2)])
+  dg(ws)
+}
+
+@export
+pub fn p5_lit(x: U32, y: U32, i: U32) -> U32 {
+  var ws = mkw(x, y)
+  ws[1] = pl_lit([ws[i][0].slice(0, 2), ws[2][1].slice(0, 2)])
+  dg(ws)
+}
+
+test "v7_first_step_w: no panic" {
+  assert v7_first_step_w(1) == 471104
+  assert v7_first_step_w(5) == 282299
+}
+
+test "v7_first_step_m: no panic" {
+  assert v7_first_step_m(1) == 937980
+  assert v7_first_step_m(5) == 301835
+}
+
+test "v7_first_lit_w: no panic" {
+  assert v7_first_lit_w(1) == 471104
+  assert v7_first_lit_w(5) == 282299
+}
+
+test "v7_last_step_w: no panic" {
+  assert v7_last_step_w(1) == 384703
+  assert v7_last_step_w(5) == 765934
+}
+
+test "v7_last_step_m: no panic" {
+  assert v7_last_step_m(1) == 644001
+  assert v7_last_step_m(5) == 153062
+}
+
+test "v7_last_lit_w: no panic" {
+  assert v7_last_lit_w(1) == 384703
+  assert v7_last_lit_w(5) == 765934
+}
+
+test "v7_mid_step_w: no panic" {
+  assert v7_mid_step_w(1) == 720439
+  assert v7_mid_step_w(5) == 702232
+}
+
+test "v7_mid_step_m: no panic" {
+  assert v7_mid_step_m(1) == 184238
+  assert v7_mid_step_m(5) == 590058
+}
+
+test "v7_mid_lit_w: no panic" {
+  assert v7_mid_lit_w(1) == 720439
+  assert v7_mid_lit_w(5) == 702232
+}
+
+test "v7_out_step_w: no panic" {
+  assert v7_out_step_w(1) == 576100
+  assert v7_out_step_w(5) == 118440
+}
+
+test "v7_out_step_m: no panic" {
+  assert v7_out_step_m(1) == 904911
+  assert v7_out_step_m(5) == 49984
+}
+
+test "v7_out_lit_w: no panic" {
+  assert v7_out_lit_w(1) == 576100
+  assert v7_out_lit_w(5) == 118440
+}
+
+test "v8_first_step_w: no panic" {
+  assert v8_first_step_w(1) == 962765
+  assert v8_first_step_w(5) == 209733
+}
+
+test "v8_first_step_m: no panic" {
+  assert v8_first_step_m(1) == 769893
+  assert v8_first_step_m(5) == 299813
+}
+
+test "v8_first_lit_w: no panic" {
+  assert v8_first_lit_w(1) == 962765
+  assert v8_first_lit_w(5) == 209733
+}
+
+test "v8_last_step_w: no panic" {
+  assert v8_last_step_w(1) == 88973
+  assert v8_last_step_w(5) == 76143
+}
+
+test "v8_last_step_m: no panic" {
+  assert v8_last_step_m(1) == 195638
+  assert v8_last_step_m(5) == 814208
+}
+
+test "v8_last_lit_w: no panic" {
+  assert v8_last_lit_w(1) == 88973
+  assert v8_last_lit_w(5) == 76143
+}
+
+test "v8_mid_step_w: no panic" {
+  assert v8_mid_step_w(1) == 474553
+  assert v8_mid_step_w(5) == 124290
+}
+
+test "v8_mid_step_m: no panic" {
+  assert v8_mid_step_m(1) == 503706
+  assert v8_mid_step_m(5) == 85165
+}
+
+test "v8_mid_lit_w: no panic" {
+  assert v8_mid_lit_w(1) == 474553
+  assert v8_mid_lit_w(5) == 124290
+}
+
+test "v8_out_step_w: no panic" {
+  assert v8_out_step_w(1) == 420470
+  assert v8_out_step_w(5) == 413788
+}
+
+test "v8_out_step_m: no panic" {
+  assert v8_out_step_m(1) == 643403
+  assert v8_out_step_m(5) == 317632
+}
+
+test "v8_out_lit_w: no panic" {
+  assert v8_out_lit_w(1) == 420470
+  assert v8_out_lit_w(5) == 413788
+}
+
+test "v9_first_step_w: no panic" {
+  assert v9_first_step_w(1) == 611
+  assert v9_first_step_w(5) == 756599
+}
+
+test "v9_first_step_m: no panic" {
+  assert v9_first_step_m(1) == 21597
+  assert v9_first_step_m(5) == 549070
+}
+
+test "v9_first_lit_w: no panic" {
+  assert v9_first_lit_w(1) == 611
+  assert v9_first_lit_w(5) == 756599
+}
+
+test "v9_last_step_w: no panic" {
+  assert v9_last_step_w(1) == 451957
+  assert v9_last_step_w(5) == 481482
+}
+
+test "v9_last_step_m: no panic" {
+  assert v9_last_step_m(1) == 109440
+  assert v9_last_step_m(5) == 634775
+}
+
+test "v9_last_lit_w: no panic" {
+  assert v9_last_lit_w(1) == 451957
+  assert v9_last_lit_w(5) == 481482
+}
+
+test "v9_mid_step_w: no panic" {
+  assert v9_mid_step_w(1) == 594755
+  assert v9_mid_step_w(5) == 314147
+}
+
+test "v9_mid_step_m: no panic" {
+  assert v9_mid_step_m(1) == 498495
+  assert v9_mid_step_m(5) == 101275
+}
+
+test "v9_mid_lit_w: no panic" {
+  assert v9_mid_lit_w(1) == 594755
+  assert v9_mid_lit_w(5) == 314147
+}
+
+test "v9_out_step_w: no panic" {
+  assert v9_out_step_w(1) == 626739
+  assert v9_out_step_w(5) == 600333
+}
+
+test "v9_out_step_m: no panic" {
+  assert v9_out_step_m(1) == 537641
+  assert v9_out_step_m(5) == 619506
+}
+
+test "v9_out_lit_w: no panic" {
+  assert v9_out_lit_w(1) == 626739
+  assert v9_out_lit_w(5) == 600333
+}
+
+test "v10_first_step_w: no panic" {
+  assert v10_first_step_w(1) == 970333
+  assert v10_first_step_w(5) == 505797
+}
+
+test "v10_first_step_m: no panic" {
+  assert v10_first_step_m(1) == 954913
+  assert v10_first_step_m(5) == 556883
+}
+
+test "v10_first_lit_w: no panic" {
+  assert v10_first_lit_w(1) == 970333
+  assert v10_first_lit_w(5) == 505797
+}
+
+test "v10_last_step_w: no panic" {
+  assert v10_last_step_w(1) == 581876
+  assert v10_last_step_w(5) == 763987
+}
+
+test "v10_last_step_m: no panic" {
+  assert v10_last_step_m(1) == 326398
+  assert v10_last_step_m(5) == 960830
+}
+
+test "v10_last_lit_w: no panic" {
+  assert v10_last_lit_w(1) == 581876
+  assert v10_last_lit_w(5) == 763987
+}
+
+test "v10_mid_step_w: no panic" {
+  assert v10_mid_step_w(1) == 220356
+  assert v10_mid_step_w(5) == 327528
+}
+
+test "v10_mid_step_m: no panic" {
+  assert v10_mid_step_m(1) == 764981
+  assert v10_mid_step_m(5) == 640588
+}
+
+test "v10_mid_lit_w: no panic" {
+  assert v10_mid_lit_w(1) == 220356
+  assert v10_mid_lit_w(5) == 327528
+}
+
+test "v10_out_step_w: no panic" {
+  assert v10_out_step_w(1) == 51841
+  assert v10_out_step_w(5) == 413994
+}
+
+test "v10_out_step_m: no panic" {
+  assert v10_out_step_m(1) == 319634
+  assert v10_out_step_m(5) == 34328
+}
+
+test "v10_out_lit_w: no panic" {
+  assert v10_out_lit_w(1) == 51841
+  assert v10_out_lit_w(5) == 413994
+}
+
+test "p0_step: no panic" {
+  assert p0_step(1, 2, 0) == 739287
+  assert p0_step(1, 2, 1) == 357053
+  assert p0_step(1, 2, 2) == 871102
+  assert p0_step(4, 5, 1) == 85786
+}
+
+test "p0_lit: no panic" {
+  assert p0_lit(1, 2, 0) == 739287
+  assert p0_lit(1, 2, 1) == 357053
+  assert p0_lit(1, 2, 2) == 871102
+  assert p0_lit(4, 5, 1) == 85786
+}
+
+test "p1_step: no panic" {
+  assert p1_step(1, 2, 0, 1) == 315438
+  assert p1_step(1, 2, 1, 1) == 357053
+  assert p1_step(1, 2, 2, 0) == 303789
+  assert p1_step(4, 5, 1, 2) == 599835
+}
+
+test "p1_lit: no panic" {
+  assert p1_lit(1, 2, 0, 1) == 315438
+  assert p1_lit(1, 2, 1, 1) == 357053
+  assert p1_lit(1, 2, 2, 0) == 303789
+  assert p1_lit(4, 5, 1, 2) == 599835
+}
+
+test "p2_step: no panic" {
+  assert p2_step(1, 2, 0) == 382352
+  assert p2_step(1, 2, 1) == 357053
+  assert p2_step(1, 2, 2) == 301996
+  assert p2_step(4, 5, 2) == 30729
+}
+
+test "p2_lit: no panic" {
+  assert p2_lit(1, 2, 0) == 382352
+  assert p2_lit(1, 2, 1) == 357053
+  assert p2_lit(1, 2, 2) == 301996
+  assert p2_lit(4, 5, 2) == 30729
+}
+
+test "p3_step: no panic" {
+  assert p3_step(1, 2, 1) == 382352
+  assert p3_step(1, 2, 0) == 315438
+  assert p3_step(4, 5, 1) == 111085
+  assert p3_step(4, 5, 2) == 44171
+}
+
+test "p3_lit: no panic" {
+  assert p3_lit(1, 2, 1) == 382352
+  assert p3_lit(1, 2, 0) == 315438
+  assert p3_lit(4, 5, 1) == 111085
+  assert p3_lit(4, 5, 2) == 44171
+}
+
+test "p4_step: no panic" {
+  assert p4_step(1, 2, 0, 1, 1) == 63944
+  assert p4_step(1, 2, 1, 1, 0) == 812146
+  assert p4_step(1, 2, 2, 0, 0) == 333581
+  assert p4_step(4, 5, 0, 2, 0) == 392872
+  assert p4_step(4, 5, 2, 2, 1) == 151690
+}
+
+test "p4_lit: no panic" {
+  assert p4_lit(1, 2, 0, 1, 1) == 63944
+  assert p4_lit(1, 2, 1, 1, 0) == 812146
+  assert p4_lit(1, 2, 2, 0, 0) == 333581
+  assert p4_lit(4, 5, 0, 2, 0) == 392872
+  assert p4_lit(4, 5, 2, 2, 1) == 151690
+}
+
+test "p5_step: no panic" {
+  assert p5_step(1, 2, 0) == 737250
+  assert p5_step(1, 2, 1) == 289832
+  assert p5_step(1, 2, 2) == 871102
+  assert p5_step(4, 5, 1) == 18565
+}
+
+test "p5_lit: no panic" {
+  assert p5_lit(1, 2, 0) == 737250
+  assert p5_lit(1, 2, 1) == 289832
+  assert p5_lit(1, 2, 2) == 871102
+  assert p5_lit(4, 5, 1) == 18565
+}

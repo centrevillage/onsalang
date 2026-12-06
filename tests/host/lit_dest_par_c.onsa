@@ -1,0 +1,241 @@
+// onsa.toml
+// [package]
+// name = "lit_dest_par_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "ldp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
+//
+// # W8-05 U5/t, group A (`par` makes the elements; spec §12.7: "対象の式は、関数呼び出し、struct / 配列 / タプルのリテラル、`par`・`par~`、`if` / `match` の各腕"; §7: `par i in a ..< b { e }` is the array of the values of `e` for each i;
+// # §3.5: the elements of a literal in the order written, the first panic in that order, the right-hand side before the place of an assignment). `Z` has nine `Big`s that `par i in 0 ..< 9 { bg(100 / (i + a)) }` or `array.from_fn(fn(i: U32) -> Big { ... })`
+// # makes, and a field `z = 100 / c` after them: with a = 0 the division of the body is the first panic ("division by zero" at the line of the body: the element 0 is the first to panic, and a body that panics at the same line for every i is the
+// # same line), then the division of `z`; the line tells which. `par_idx` has a place with a variable index (j = 9 is out of range, after the right-hand side). The fold is the one of `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003
+// # from 7; the nine `Big`s, then `z`). Worked out by hand from §3.5 and §12.7, never from an output.
+//
+// [[test.host]]
+// name = "c: a new local gets nine elements that `par` makes"
+// target = "host"
+// fn = "lit_dest_par_c.par_new"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 801872 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 635735 },
+//   { call = "fn", args = { a = 0 }, status = 1, panic_message = "division by zero", panic_line = 129 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets a literal with nine elements that `par` makes and a division after them"
+// target = "host"
+// fn = "lit_dest_par_c.par_lit"
+// steps = [
+//   { call = "fn", args = { a = 1, c = 2 }, status = 0, result = 858010 },
+//   { call = "fn", args = { a = 3, c = 5 }, status = 0, result = 707748 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 138 },
+//   { call = "fn", args = { a = 2, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 140 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 138 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field gets a literal with nine elements that `par` makes and a division after them"
+// target = "host"
+// fn = "lit_dest_par_c.par_fld"
+// steps = [
+//   { call = "fn", args = { a = 1, c = 2 }, status = 0, result = 258504 },
+//   { call = "fn", args = { a = 3, c = 5 }, status = 0, result = 600397 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 150 },
+//   { call = "fn", args = { a = 2, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 152 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 150 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a variable index gets a literal with nine elements that `par` makes and a division after them"
+// target = "host"
+// fn = "lit_dest_par_c.par_idx"
+// steps = [
+//   { call = "fn", args = { a = 1, c = 2, j = 1 }, status = 0, result = 152759 },
+//   { call = "fn", args = { a = 3, c = 5, j = 1 }, status = 0, result = 345598 },
+//   { call = "fn", args = { a = 0, c = 2, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 162 },
+//   { call = "fn", args = { a = 2, c = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 164 },
+//   { call = "fn", args = { a = 0, c = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 162 },
+//   { call = "fn", args = { a = 3, c = 5, j = 0 }, status = 0, result = 771539 },
+//   { call = "fn", args = { a = 2, c = 4, j = 2 }, status = 0, result = 356939 },
+//   { call = "fn", args = { a = 3, c = 5, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 160 },
+//   { call = "fn", args = { a = 0, c = 5, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 162 },
+//   { call = "fn", args = { a = 3, c = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 164 },
+// ]
+//
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+// Nine elements that `par` or a closure makes, and a field that is read after them.
+pub struct Z {
+  ys: [Big; 9],
+  z: U32,
+}
+
+pub struct HZ {
+  pre: U32,
+  t: Z,
+  post: U32,
+}
+
+fn mix(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn bg(v: U32) -> Big {
+  Big { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+fn fbig(h: U32, b: Big) -> U32 {
+  mix(mix(mix(mix(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn fz(h0: U32, t: Z) -> U32 {
+  var h = h0
+  for k in 0 ..< 9 {
+    h = fbig(h, t.ys[k])
+  }
+  mix(h, t.z)
+}
+
+fn fys(h0: U32, ys: [Big; 9]) -> U32 {
+  var h = h0
+  for k in 0 ..< 9 {
+    h = fbig(h, ys[k])
+  }
+  h
+}
+
+fn zz() -> Z {
+  Z { ys: [bg(70); 9], z: 5 }
+}
+
+@export
+pub fn par_new(a: U32) -> U32 {
+  let w = par i in 0 ..< 9 {
+    bg(100 / (i + a))
+  }
+  fys(7, w)
+}
+
+@export
+pub fn par_lit(a: U32, c: U32) -> U32 {
+  let w = Z {
+    ys: par i in 0 ..< 9 {
+      bg(100 / (i + a))
+    },
+    z: 100 / c,
+  }
+  fz(7, w)
+}
+
+@export
+pub fn par_fld(a: U32, c: U32) -> U32 {
+  var h = HZ { pre: 1, t: zz(), post: 2 }
+  h.t = Z {
+    ys: par i in 0 ..< 9 {
+      bg(100 / (i + a))
+    },
+    z: 100 / c,
+  }
+  mix(fz(mix(7, h.pre), h.t), h.post)
+}
+
+@export
+pub fn par_idx(a: U32, c: U32, j: U32) -> U32 {
+  var zs = [zz(), zz(), zz()]
+  zs[j] = Z {
+    ys: par i in 0 ..< 9 {
+      bg(100 / (i + a))
+    },
+    z: 100 / c,
+  }
+  fz(fz(fz(7, zs[0]), zs[1]), zs[2])
+}
+
+test "par_new: no panic" {
+  assert par_new(1) == 801872
+  assert par_new(3) == 635735
+}
+
+test "par_new: panic 0" {
+  let _ = par_new(0)   //~ PANIC "par_new: panic 0"
+}
+
+test "par_lit: no panic" {
+  assert par_lit(1, 2) == 858010
+  assert par_lit(3, 5) == 707748
+}
+
+test "par_lit: panic a0,c2" {
+  let _ = par_lit(0, 2)   //~ PANIC "par_lit: panic a0,c2"
+}
+
+test "par_lit: panic a2,c0" {
+  let _ = par_lit(2, 0)   //~ PANIC "par_lit: panic a2,c0"
+}
+
+test "par_lit: panic a0,c0" {
+  let _ = par_lit(0, 0)   //~ PANIC "par_lit: panic a0,c0"
+}
+
+test "par_fld: no panic" {
+  assert par_fld(1, 2) == 258504
+  assert par_fld(3, 5) == 600397
+}
+
+test "par_fld: panic a0,c2" {
+  let _ = par_fld(0, 2)   //~ PANIC "par_fld: panic a0,c2"
+}
+
+test "par_fld: panic a2,c0" {
+  let _ = par_fld(2, 0)   //~ PANIC "par_fld: panic a2,c0"
+}
+
+test "par_fld: panic a0,c0" {
+  let _ = par_fld(0, 0)   //~ PANIC "par_fld: panic a0,c0"
+}
+
+test "par_idx: no panic" {
+  assert par_idx(1, 2, 1) == 152759
+  assert par_idx(3, 5, 1) == 345598
+  assert par_idx(3, 5, 0) == 771539
+  assert par_idx(2, 4, 2) == 356939
+}
+
+test "par_idx: panic a0,c2,j1" {
+  let _ = par_idx(0, 2, 1)   //~ PANIC "par_idx: panic a0,c2,j1"
+}
+
+test "par_idx: panic a2,c0,j1" {
+  let _ = par_idx(2, 0, 1)   //~ PANIC "par_idx: panic a2,c0,j1"
+}
+
+test "par_idx: panic a0,c0,j1" {
+  let _ = par_idx(0, 0, 1)   //~ PANIC "par_idx: panic a0,c0,j1"
+}
+
+test "par_idx: panic j9" {
+  let _ = par_idx(3, 5, 9)   //~ PANIC "par_idx: panic j9"
+}
+
+test "par_idx: panic j9_a" {
+  let _ = par_idx(0, 5, 9)   //~ PANIC "par_idx: panic j9_a"
+}
+
+test "par_idx: panic j9_c" {
+  let _ = par_idx(3, 0, 9)   //~ PANIC "par_idx: panic j9_c"
+}

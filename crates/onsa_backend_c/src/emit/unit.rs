@@ -17,6 +17,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         opts,
         names: TypeNames::new(m),
         bulk: HashMap::new(),
+        short: short_variants(m),
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
         exports: Vec::new(),

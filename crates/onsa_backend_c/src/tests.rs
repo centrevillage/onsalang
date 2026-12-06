@@ -679,18 +679,33 @@ fn an_arm_that_is_the_place_assigned_is_read_only() {
     assert!(!c.contains("x = x;"), "{c}");
 }
 
-/// A block at the value of an assignment gives the place to its value, as
-/// the arms of a form do: `x = { y; x }` reads `x`, and writes nothing (R-539).
+/// A block of a value at a root (the value of a `let`, of an assignment, of
+/// a statement) is an internal error at its span: the normal form has none
+/// (V-09), and the backend has no arm of it.
 #[test]
-fn a_block_whose_value_is_the_place_assigned_is_read_only() {
+fn a_block_at_a_root_is_an_internal_error() {
     let i32t = Types::int(IntKind::I32);
     let st = |kind: StmtKind| Stmt { span: sp(), kind };
-    let block = Block { stmts: vec![st(StmtKind::Expr(local(1, i32t)))], value: Some(Box::new(local(0, i32t))) };
-    let mut m = one_fn(i32t, local(0, i32t), Vec::new());
-    let assign = StmtKind::Assign(Place::Local(LocalId(0)), e(i32t, ExprKind::Block(block)));
-    m.fns[0].body.as_mut().unwrap().stmts = vec![st(assign)];
-    let c = emit_fn(&m);
-    assert!(!c.contains("x = x;") && c.contains("(void)x;"), "{c}");
+    let at = Span::new(FileId(0), 7, 9);
+    let block = || {
+        let b = Block { stmts: vec![st(StmtKind::Expr(local(1, i32t)))], value: Some(Box::new(local(0, i32t))) };
+        Expr::new(i32t, at, ExprKind::Block(b))
+    };
+    let roots = [
+        StmtKind::Assign(Place::Local(LocalId(0)), block()),
+        StmtKind::Let(LocalId(2), block()),
+        StmtKind::Expr(block()),
+    ];
+    for root in roots {
+        let mut m = one_fn(i32t, local(0, i32t), Vec::new());
+        let f = &mut m.fns[0];
+        f.locals.push(Local::value("z", i32t));
+        f.body.as_mut().unwrap().stmts = vec![st(root)];
+        let payload = std::panic::catch_unwind(|| emit_fn(&m)).expect_err("an internal error");
+        let bug =
+            payload.downcast::<onsa_diag::internal::InternalBug>().unwrap_or_else(|p| std::panic::resume_unwind(p));
+        assert_eq!(bug.span, Some(at));
+    }
 }
 
 /// An end of a `for` that is a local is written as it is (V-24: the body

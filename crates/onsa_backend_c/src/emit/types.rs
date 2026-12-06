@@ -113,3 +113,30 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
     }
     Ok(s)
 }
+
+/// The variants whose payload covers less than the union `u` of their
+/// enum, of an enum with two payloads or more (R-550): a literal of one
+/// leaves bytes of `u` that gcc's `-O0` warns of when another variant is
+/// read (`-Wmaybe-uninitialized`), so it is built by its tag first
+/// (`FnEmitter::apart`). A variant of no payload is not one: its
+/// initializer names the tag only already.
+pub(super) fn short_variants(m: &Module) -> HashSet<(TypeId, u32)> {
+    let mut short = HashSet::new();
+    for (i, t) in m.types.iter().enumerate() {
+        let TypeDefKind::Enum { variants } = &t.kind else { continue };
+        if variants.iter().filter(|(_, ts)| !ts.is_empty()).count() < 2 {
+            continue;
+        }
+        let ext: Vec<(u32, u32)> = variants.iter().map(|(_, ts)| onsa_core::record_extent(m, ts)).collect();
+        let (size, align) = ext.iter().fold((0, 1), |(s, a), &(es, ea)| (s.max(es), a.max(ea)));
+        let union = size.div_ceil(align) * align;
+        let id = TypeId(i as u32);
+        short.extend(
+            (0..)
+                .zip(variants)
+                .filter(|(k, (_, ts))| !ts.is_empty() && ext[*k as usize].0 < union)
+                .map(|(k, _)| (id, k)),
+        );
+    }
+    short
+}

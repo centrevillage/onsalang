@@ -34,7 +34,7 @@ mod unit;
 use consts::const_init;
 pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
-use types::type_def;
+use types::{short_variants, type_def};
 pub(crate) use unit::{emit_unit, export_roots};
 
 pub(crate) type R<T> = Result<T, Diagnostic>;
@@ -64,6 +64,8 @@ pub(crate) struct Cx<'m> {
     pub opts: &'m EmitOptions,
     pub names: TypeNames<'m>,
     pub bulk: HashMap<TypeId, BulkInfo>,
+    /// The variants a literal of is built by its tag first ([`types::short_variants`]).
+    pub short: HashSet<(TypeId, u32)>,
     pub fn_names: HashMap<FnId, String>,
     pub const_names: HashMap<ConstId, String>,
     pub exports: Vec<Export>,

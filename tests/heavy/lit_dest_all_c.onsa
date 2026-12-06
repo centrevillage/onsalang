@@ -1,0 +1,3616 @@
+// onsa.toml
+// [package]
+// name = "lit_dest_all_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "ld_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.7", "§9.2", "§13.4", "§7", "§2.4", "§9.1", "§5.3"]
+//
+// # W8-05 U5/t2: every case of the U5/t files below, put together in one package (the C is built once). The groups, rows and `test` blocks are the ones of the files; a top-level name that two files share is renamed with a number.
+// # (from lit_dest_new_fld_c.onsa)
+// # W8-05 U5/t, group A (spec §3.5: "struct / 配列 / タプルのリテラルは書いた順に評価する", "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される";
+// # §12.7: an aggregate that an expression makes is built in the place it is put, and the compiler may build it elsewhere and copy it only where §12.7 allows; §9.2, §14.2: a panic of an exported function is its status 1 and the harness
+// # reports its message and line: `panic_message`, `panic_line`). A literal that is put in a place has the order of its elements, and of the panic among them, of §3.5, whatever the place is. The literals here have
+// # elements that return an aggregate, repeated elements `[v; n]` of nine or more, variants of an enum of payloads of different sizes, and literals nested in literals, and an element or two of each may panic.
+// # Each exported function takes `a`, `b`, `c` (and `i` where the place has a variable index): `a`, `b` and `c` are the operands of the first, the second and the third element that can panic, in the order that the literal has them
+// # (a division by `a`, a checked index by `b` (4 or more is out of range), a division by `c`; a division has the message "division by zero" and an index "index out of range", so the two are told apart by the message, and the two divisions
+// # by the line, which is the line that holds the expression: each element is on a line of its own). Rows: no panic (two), the first only, the second only, the third only, the first and the second, the second and the third (the second
+// # is the first to panic: the one that is reported is the first in the order written, never the last). A panic leaves the place as it is built so far, and nothing here reads it (S-1266).
+// # The values are folded into one `U32` by `mix(h, x) = (31 * h + x) % 1000003` from h = 7 over the integers of the value in the order of its fields (a `Big` is four consecutive integers `v, v + 1, v + 2, v + 3`; an enum is its tag
+// # 99 for `Nil`, 1 for `One`, 2 for `Wide`, 3 for `Mix`, and then its payload), and with the neighbours of the place that are not assigned (the `zero_*` values, which are the literal of a = 9, b = 0, c = 9; the `Big`s 1 and 2 around a field)
+// # where the place has them. The expected values are worked out by hand from §3.5 and are not an output: for `tri_new` (a, b, c) = (3, 1, 2) the value is `Tri { x: bg(60 / 3), y: bg(t[1]), z: bg(600 / 2) }` with t = [7, 8, 9, 10],
+// # that is the integers 20..23, 8..11, 300..303, folded. Each `test` block runs the same calls in the interpreter against the same values, and the panics at the line of the call (the interpreter reports the position that the body
+// # wrote, which is the call of the exported function). The content `seq` (calls that write the variable `n`) uses `c` as the first value of `n` and has no `b`: its rows are two with no panic, `c` = 0 (no panic), and `a` = 0 (the division in `da`, after the calls).
+// # This file: the place is a new local (`let w = <literal>`) and a field of an existing local (`h.t = <literal>`, the neighbours `pre` and `post` keep their values).
+// # (from lit_dest_idx_c.onsa)
+// # W8-05 U5/t, group A (spec §3.5: "struct / 配列 / タプルのリテラルは書いた順に評価する", "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される";
+// # §12.7: an aggregate that an expression makes is built in the place it is put, and the compiler may build it elsewhere and copy it only where §12.7 allows; §9.2, §14.2: a panic of an exported function is its status 1 and the harness
+// # reports its message and line: `panic_message`, `panic_line`). A literal that is put in a place has the order of its elements, and of the panic among them, of §3.5, whatever the place is. The literals here have
+// # elements that return an aggregate, repeated elements `[v; n]` of nine or more, variants of an enum of payloads of different sizes, and literals nested in literals, and an element or two of each may panic.
+// # Each exported function takes `a`, `b`, `c` (and `i` where the place has a variable index): `a`, `b` and `c` are the operands of the first, the second and the third element that can panic, in the order that the literal has them
+// # (a division by `a`, a checked index by `b` (4 or more is out of range), a division by `c`; a division has the message "division by zero" and an index "index out of range", so the two are told apart by the message, and the two divisions
+// # by the line, which is the line that holds the expression: each element is on a line of its own). Rows: no panic (two), the first only, the second only, the third only, the first and the second, the second and the third (the second
+// # is the first to panic: the one that is reported is the first in the order written, never the last). A panic leaves the place as it is built so far, and nothing here reads it (S-1266).
+// # The values are folded into one `U32` by `mix(h, x) = (31 * h + x) % 1000003` from h = 7 over the integers of the value in the order of its fields (a `Big` is four consecutive integers `v, v + 1, v + 2, v + 3`; an enum is its tag
+// # 99 for `Nil`, 1 for `One`, 2 for `Wide`, 3 for `Mix`, and then its payload), and with the neighbours of the place that are not assigned (the `zero_*` values, which are the literal of a = 9, b = 0, c = 9; the `Big`s 1 and 2 around a field)
+// # where the place has them. The expected values are worked out by hand from §3.5 and are not an output: for `tri_new` (a, b, c) = (3, 1, 2) the value is `Tri { x: bg(60 / 3), y: bg(t[1]), z: bg(600 / 2) }` with t = [7, 8, 9, 10],
+// # that is the integers 20..23, 8..11, 300..303, folded. Each `test` block runs the same calls in the interpreter against the same values, and the panics at the line of the call (the interpreter reports the position that the body
+// # wrote, which is the call of the exported function). The content `seq` (calls that write the variable `n`) uses `c` as the first value of `n` and has no `b`: its rows are two with no panic, `c` = 0 (no panic), and `a` = 0 (the division in `da`, after the calls).
+// # This file: the place is an element with a constant index (`ps[1] = <literal>`, the other two elements keep their values) and with a variable index (`ps[i] = <literal>`; `i` = 9 is out of range, and the range check of the
+// # index is after the right-hand side: the panic of the right-hand side is the one reported, and where it does not panic the index is "index out of range" at the line of the statement).
+// # (from lit_dest_ret_c.onsa)
+// # W8-05 U5/t, group A (spec §3.5: "struct / 配列 / タプルのリテラルは書いた順に評価する", "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される";
+// # §12.7: an aggregate that an expression makes is built in the place it is put, and the compiler may build it elsewhere and copy it only where §12.7 allows; §9.2, §14.2: a panic of an exported function is its status 1 and the harness
+// # reports its message and line: `panic_message`, `panic_line`). A literal that is put in a place has the order of its elements, and of the panic among them, of §3.5, whatever the place is. The literals here have
+// # elements that return an aggregate, repeated elements `[v; n]` of nine or more, variants of an enum of payloads of different sizes, and literals nested in literals, and an element or two of each may panic.
+// # Each exported function takes `a`, `b`, `c` (and `i` where the place has a variable index): `a`, `b` and `c` are the operands of the first, the second and the third element that can panic, in the order that the literal has them
+// # (a division by `a`, a checked index by `b` (4 or more is out of range), a division by `c`; a division has the message "division by zero" and an index "index out of range", so the two are told apart by the message, and the two divisions
+// # by the line, which is the line that holds the expression: each element is on a line of its own). Rows: no panic (two), the first only, the second only, the third only, the first and the second, the second and the third (the second
+// # is the first to panic: the one that is reported is the first in the order written, never the last). A panic leaves the place as it is built so far, and nothing here reads it (S-1266).
+// # The values are folded into one `U32` by `mix(h, x) = (31 * h + x) % 1000003` from h = 7 over the integers of the value in the order of its fields (a `Big` is four consecutive integers `v, v + 1, v + 2, v + 3`; an enum is its tag
+// # 99 for `Nil`, 1 for `One`, 2 for `Wide`, 3 for `Mix`, and then its payload), and with the neighbours of the place that are not assigned (the `zero_*` values, which are the literal of a = 9, b = 0, c = 9; the `Big`s 1 and 2 around a field)
+// # where the place has them. The expected values are worked out by hand from §3.5 and are not an output: for `tri_new` (a, b, c) = (3, 1, 2) the value is `Tri { x: bg(60 / 3), y: bg(t[1]), z: bg(600 / 2) }` with t = [7, 8, 9, 10],
+// # that is the integers 20..23, 8..11, 300..303, folded. Each `test` block runs the same calls in the interpreter against the same values, and the panics at the line of the call (the interpreter reports the position that the body
+// # wrote, which is the call of the exported function). The content `seq` (calls that write the variable `n`) uses `c` as the first value of `n` and has no `b`: its rows are two with no panic, `c` = 0 (no panic), and `a` = 0 (the division in `da`, after the calls).
+// # This file: the place is the return value of the callee whose tail is the literal (`call`), a local variable that is returned (`let r = <literal>; r`, the case of NRVO, §12.7) and an existing local that is assigned and returned
+// # (`var r = zero; r = <literal>; r`). The line of a panic is a line of the callee.
+// # (from lit_dest_arms_c.onsa)
+// # W8-05 U5/t, group A (the arms of `if` and `match`; spec §12.7: the arms of an `if` and a `match` are built in the place they are put; §3.5: "`if` / `match` は、取る分岐・腕だけを評価する", the elements of a literal in the order written, the first panic in
+// # that order). Every arm is a literal of two elements that panic (`da(a)` divides by `a`, `ib(b)` is out of range for b >= 4; "division by zero" and "index out of range" at the lines of `da` and `ib`), the arms have them in another order, and the arm that
+// # is taken is the one that counts: with a = 0 and b = 5 the first of the arm is reported, the division in the arm with `da` first and the index in the arm with `ib` first (the third arm of the `match` has a `Big` before the division). The places: a
+// # new local, a field (the neighbours stay), an element with a variable index (`ps[c % 3]`, the arm is taken by `c < 3`) and a field that a `match` gives. The fold is the one of `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003 from 7).
+// # Worked out by hand from §3.5, never from an output.
+// # (from lit_dest_effects_c.onsa)
+// # W8-05 U5/t, group A (the place has an effect). §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する" and the elements of a literal in the order written. §12.7: the compiler may
+// # build the literal in a temporary and copy it when the place has an index ("代入で保証しない場合"); it may not change what the elements read or what the index reads. The index of the place is evaluated after the whole literal, so the elements
+// # read (`eff_read`) or write (`eff_write`, `eff_nine`, `eff_field`, `eff_after`) the variable that the index reads or writes, and the value that is seen is the value of the order of §3.5: the right-hand side of `ps[next(inout k)] = Two { l: bg(k), r: bg(k + 10) }`
+// # is made from the old `k`, then `k` goes up and the index is the new `k`. `eff_nine` has nine repeated elements `[nb(inout k); 9]` (`nb` is called once, §2.4: `[e; N]` evaluates `e` once), and a later element that reads `k`.
+// # `k0` = 3 of `eff_read` is an index of 4 in an array of 4: the index is out of range, after the elements are made (the line of the statement). `eff_index_panic`: the elements first (`da` at its line, `ib` at its line), then the index expression (`dv`),
+// # then the range check of the index (the statement). The values are folded as in `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003 from 7, a `Big` is `v, v + 1, v + 2, v + 3`, a `Two` is its `l` and its `r`); `zt()` is the `Two` of `bg(50)` and `bg(60)`
+// # that the elements hold before, `zn()` the `Nine` of nine `bg(70)` and `zt()`; the final value of the variable is folded last. The values are worked out by hand from §3.5, never from an output.
+// # (from lit_dest_exit_c.onsa)
+// # W8-05 U5/t, group A (an early exit in the elements). §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する", the elements of a literal in the order written, and the first panic in that order;
+// # §12.7: "要素を作った後に早い出口（§12.2）で抜けうる右辺（`w.p = P { a: mk(k), b: r? }`）では、コンパイラは一時的な場所に作ってから代入先へコピーしてよい". An assignment whose right-hand side is left by `?` before it is
+// # finished is not made: the place keeps the value it had (the right-hand side is evaluated first and the place is stored after, §3.5), so the `inout` parameter that the callee assigns (the only way to see the place after the
+// # callee has returned its `Err`) is as it was. An exit before the panic of a later element does not panic (`exit_first`: `Pr { l: bg(chk(c)?), r: da(a) }` with c = 0 and a = 0 is `Err`), and an exit in the right-hand side comes before the
+// # range check of the index (`exit_idx`, i = 9, c = 0 is `Err`, and i = 9 with c = 2 is "index out of range" at the statement). The panic leaves the place as it is built so far and is not looked at (S-1266). The fold is the one of
+// # `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003 from 7); the result code (1 for `Ok`, 107 for `Err(7)`) is folded last. Worked out by hand from §3.5, never from an output.
+// # (from lit_dest_clo_c.onsa)
+// # W8-05 U5/t, group A (a closure makes the elements; spec §12.7: "対象の式は、関数呼び出し、struct / 配列 / タプルのリテラル、`par`・`par~`、`if` / `match` の各腕"; §7: `par i in a ..< b { e }` is the array of the values of `e` for each i;
+// # §3.5: the elements of a literal in the order written, the first panic in that order, the right-hand side before the place of an assignment). `Z` has nine `Big`s that `par i in 0 ..< 9 { bg(100 / (i + a)) }` or `array.from_fn(fn(i: U32) -> Big { ... })`
+// # makes, and a field `z = 100 / c` after them: with a = 0 the division of the body is the first panic ("division by zero" at the line of the body: the element 0 is the first to panic, and a body that panics at the same line for every i is the
+// # same line), then the division of `z`; the line tells which. `par_idx` has a place with a variable index (j = 9 is out of range, after the right-hand side). The fold is the one of `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003
+// # from 7; the nine `Big`s, then `z`). Worked out by hand from §3.5 and §12.7, never from an output.
+//
+// [[test.host]]
+// name = "c: a new local gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_new"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 221449 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 173421 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 922 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_new"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 606592 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 576177 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1035 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1037 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1035 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_new"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 838319 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 331679 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1045 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1047 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1045 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_new"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 438520 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 456489 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1056 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1059 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1056 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_new"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 495164 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 687350 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 0, result = 56706 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing local gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_fld"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 980741 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 247215 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 922 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing local gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_fld"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 23852 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 216904 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1094 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1096 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1094 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing local gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_fld"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 193404 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 917640 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1105 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1107 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1105 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing local gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_fld"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 848612 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 547676 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1117 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1120 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1117 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 917 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing local gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_fld"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 662239 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 936684 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 0, result = 706393 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5 }, status = 1, panic_message = "division by zero", panic_line = 911 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a constant index gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_cidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 359654 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 35534 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1218 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a constant index gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_cidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 785840 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 841130 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1333 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1335 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1333 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a constant index gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_cidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 130980 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 497435 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1344 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1346 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1344 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a constant index gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_cidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 863994 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 361596 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1356 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1359 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1356 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a constant index gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_cidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 388913 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 209241 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 0, result = 817626 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a variable index gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_vidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 1 }, status = 0, result = 359654 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4, i = 2 }, status = 0, result = 878478 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1218 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1383 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 9 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a variable index gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_vidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 1 }, status = 0, result = 785840 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4, i = 2 }, status = 0, result = 404997 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1395 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1397 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1395 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1394 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 9 }, status = 1, panic_message = "division by zero", panic_line = 1395 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a variable index gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_vidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 1 }, status = 0, result = 130980 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4, i = 2 }, status = 0, result = 201378 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1406 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1408 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1406 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1405 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 9 }, status = 1, panic_message = "division by zero", panic_line = 1406 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a variable index gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_vidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 1 }, status = 0, result = 863994 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4, i = 2 }, status = 0, result = 491904 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1418 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1421 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1418 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0, i = 1 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1417 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 9 }, status = 1, panic_message = "division by zero", panic_line = 1418 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1213 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element with a variable index gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_vidx"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 1 }, status = 0, result = 388913 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4, i = 2 }, status = 0, result = 662805 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0, i = 1 }, status = 0, result = 817626 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5, i = 1 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+//   { call = "fn", args = { a = 3, b = 1, c = 2, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 1432 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2, i = 9 }, status = 1, panic_message = "division by zero", panic_line = 1207 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a callee (the tail literal) gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_call"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 221449 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 173421 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1519 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a callee (the tail literal) gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_call"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 606592 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 576177 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1635 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1637 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1635 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a callee (the tail literal) gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_call"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 838319 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 331679 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1649 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1651 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1649 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a callee (the tail literal) gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_call"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 438520 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 456489 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1664 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1667 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1664 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a callee (the tail literal) gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_call"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 495164 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 687350 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 0, result = 56706 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local variable that is returned gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_nrvo"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 221449 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 173421 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1519 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local variable that is returned gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_nrvo"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 606592 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 576177 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1713 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1715 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1713 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local variable that is returned gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_nrvo"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 838319 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 331679 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1728 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1730 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1728 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local variable that is returned gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_nrvo"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 438520 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 456489 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1744 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1747 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1744 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: a local variable that is returned gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_nrvo"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 495164 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 687350 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 0, result = 56706 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned gets a literal of calls that return an aggregate"
+// target = "host"
+// fn = "lit_dest_all_c.tri_nrvoa"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 221449 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 173421 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1519 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned gets a literal of a repeated element of an aggregate that a call returns (`[v; 9]`) and a scalar one (`[v; 10]`)"
+// target = "host"
+// fn = "lit_dest_all_c.rep_nrvoa"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 606592 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 576177 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1797 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1799 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1797 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned gets a literal of enum literals of payloads of different sizes"
+// target = "host"
+// fn = "lit_dest_all_c.eg_nrvoa"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 838319 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 331679 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1813 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1815 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1813 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned gets a literal of nested literals"
+// target = "host"
+// fn = "lit_dest_all_c.mid_nrvoa"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 438520 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 456489 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1830 },
+//   { call = "fn", args = { a = 3, b = 5, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 1833 },
+//   { call = "fn", args = { a = 0, b = 5, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1830 },
+//   { call = "fn", args = { a = 3, b = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1514 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that is assigned and returned gets a literal of calls that write a variable, a repeated one and reads of the variable"
+// target = "host"
+// fn = "lit_dest_all_c.seq_nrvoa"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, c = 2 }, status = 0, result = 495164 },
+//   { call = "fn", args = { a = 5, b = 2, c = 4 }, status = 0, result = 687350 },
+//   { call = "fn", args = { a = 3, b = 1, c = 0 }, status = 0, result = 56706 },
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+//   { call = "fn", args = { a = 0, b = 1, c = 5 }, status = 1, panic_message = "division by zero", panic_line = 1508 },
+// ]
+//
+// [[test.host]]
+// name = "c: the arms of an `if` are literals whose elements panic in another order; a new local gets the arm taken"
+// target = "host"
+// fn = "lit_dest_all_c.arm_new"
+// steps = [
+//   { call = "fn", args = { c = 0, a = 3, b = 1 }, status = 0, result = 831937 },
+//   { call = "fn", args = { c = 0, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 0, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 0, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 1 }, status = 0, result = 179239 },
+//   { call = "fn", args = { c = 1, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 1, a = 0, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+// ]
+//
+// [[test.host]]
+// name = "c: the arms of an `if` are literals whose elements panic in another order; a field gets the arm taken"
+// target = "host"
+// fn = "lit_dest_all_c.arm_fld"
+// steps = [
+//   { call = "fn", args = { c = 0, a = 3, b = 1 }, status = 0, result = 390792 },
+//   { call = "fn", args = { c = 0, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 0, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 0, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 1 }, status = 0, result = 889471 },
+//   { call = "fn", args = { c = 1, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 1, a = 0, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+// ]
+//
+// [[test.host]]
+// name = "c: the arms of an `if` are literals whose elements panic in another order; an element with a variable index gets the arm taken"
+// target = "host"
+// fn = "lit_dest_all_c.arm_vidx"
+// steps = [
+//   { call = "fn", args = { c = 0, a = 3, b = 1 }, status = 0, result = 436236 },
+//   { call = "fn", args = { c = 0, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 0, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 0, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 1 }, status = 0, result = 298314 },
+//   { call = "fn", args = { c = 1, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 1, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 2, a = 3, b = 1 }, status = 0, result = 184513 },
+//   { call = "fn", args = { c = 2, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 2, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 2, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 3, a = 3, b = 1 }, status = 0, result = 430226 },
+//   { call = "fn", args = { c = 3, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 3, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 3, a = 0, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 4, a = 3, b = 1 }, status = 0, result = 445456 },
+//   { call = "fn", args = { c = 4, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 4, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 4, a = 0, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+// ]
+//
+// [[test.host]]
+// name = "c: the arms of a `match` are literals whose elements panic in another order; a field gets the arm taken"
+// target = "host"
+// fn = "lit_dest_all_c.arm_match"
+// steps = [
+//   { call = "fn", args = { c = 0, a = 3, b = 1 }, status = 0, result = 390792 },
+//   { call = "fn", args = { c = 0, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 0, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 0, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 1 }, status = 0, result = 889471 },
+//   { call = "fn", args = { c = 1, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 1, a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 1, a = 0, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 1906 },
+//   { call = "fn", args = { c = 2, a = 3, b = 1 }, status = 0, result = 500805 },
+//   { call = "fn", args = { c = 2, a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+//   { call = "fn", args = { c = 2, a = 3, b = 5 }, status = 0, result = 500805 },
+//   { call = "fn", args = { c = 2, a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 1900 },
+// ]
+//
+// [[test.host]]
+// name = "c: an index that writes a variable that the literal reads is evaluated after the elements"
+// target = "host"
+// fn = "lit_dest_all_c.eff_read"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 998057 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 935909 },
+//   { call = "fn", args = { k0 = 2 }, status = 0, result = 276892 },
+//   { call = "fn", args = { k0 = 3 }, status = 1, panic_message = "index out of range", panic_line = 2081 },
+// ]
+//
+// [[test.host]]
+// name = "c: an index that reads a variable that the elements write is evaluated after them"
+// target = "host"
+// fn = "lit_dest_all_c.eff_write"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 16265 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 688183 },
+//   { call = "fn", args = { k0 = 2 }, status = 0, result = 157500 },
+//   { call = "fn", args = { k0 = 3 }, status = 0, result = 829666 },
+// ]
+//
+// [[test.host]]
+// name = "c: nine repeated elements, a call and a read of the variable that the index reads"
+// target = "host"
+// fn = "lit_dest_all_c.eff_nine"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 866591 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 246954 },
+//   { call = "fn", args = { k0 = 2 }, status = 0, result = 271860 },
+// ]
+//
+// [[test.host]]
+// name = "c: an index of an array in a field that the elements write"
+// target = "host"
+// fn = "lit_dest_all_c.eff_field"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 101818 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 880158 },
+//   { call = "fn", args = { k0 = 2 }, status = 0, result = 312641 },
+// ]
+//
+// [[test.host]]
+// name = "c: an index that is followed by a field that the elements write"
+// target = "host"
+// fn = "lit_dest_all_c.eff_after"
+// steps = [
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 972719 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 987321 },
+//   { call = "fn", args = { k0 = 3 }, status = 0, result = 139217 },
+// ]
+//
+// [[test.host]]
+// name = "c: the elements panic before the index of the place does"
+// target = "host"
+// fn = "lit_dest_all_c.eff_index_panic"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1, z = 2 }, status = 0, result = 838308 },
+//   { call = "fn", args = { a = 5, b = 2, z = 6 }, status = 0, result = 969460 },
+//   { call = "fn", args = { a = 0, b = 1, z = 2 }, status = 1, panic_message = "division by zero", panic_line = 2038 },
+//   { call = "fn", args = { a = 3, b = 5, z = 2 }, status = 1, panic_message = "index out of range", panic_line = 2044 },
+//   { call = "fn", args = { a = 3, b = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 2049 },
+//   { call = "fn", args = { a = 0, b = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 2038 },
+//   { call = "fn", args = { a = 3, b = 5, z = 0 }, status = 1, panic_message = "index out of range", panic_line = 2044 },
+//   { call = "fn", args = { a = 3, b = 1, z = 1 }, status = 1, panic_message = "index out of range", panic_line = 2138 },
+//   { call = "fn", args = { a = 0, b = 1, z = 1 }, status = 1, panic_message = "division by zero", panic_line = 2038 },
+// ]
+//
+// [[test.host]]
+// name = "c: an inout parameter gets a literal whose elements may panic"
+// target = "host"
+// fn = "lit_dest_all_c.eff_inout"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1 }, status = 0, result = 831937 },
+//   { call = "fn", args = { a = 5, b = 3 }, status = 0, result = 212101 },
+//   { call = "fn", args = { a = 0, b = 1 }, status = 1, panic_message = "division by zero", panic_line = 2038 },
+//   { call = "fn", args = { a = 3, b = 5 }, status = 1, panic_message = "index out of range", panic_line = 2044 },
+//   { call = "fn", args = { a = 0, b = 5 }, status = 1, panic_message = "division by zero", panic_line = 2038 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exit in the second element of a literal that is assigned to an inout parameter leaves the parameter as it was"
+// target = "host"
+// fn = "lit_dest_all_c.exit_whole"
+// steps = [
+//   { call = "fn", args = { a = 3, c = 2 }, status = 0, result = 64164 },
+//   { call = "fn", args = { a = 5, c = 4 }, status = 0, result = 849308 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+//   { call = "fn", args = { a = 3, c = 0 }, status = 0, result = 396052 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exit in the first element comes before the panic of the second"
+// target = "host"
+// fn = "lit_dest_all_c.exit_first"
+// steps = [
+//   { call = "fn", args = { a = 3, c = 2 }, status = 0, result = 713800 },
+//   { call = "fn", args = { a = 5, c = 4 }, status = 0, result = 360255 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+//   { call = "fn", args = { a = 3, c = 0 }, status = 0, result = 396052 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 0, result = 396052 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exit in a literal that is assigned to a field leaves the field and its neighbour as they were"
+// target = "host"
+// fn = "lit_dest_all_c.exit_field"
+// steps = [
+//   { call = "fn", args = { a = 3, c = 2 }, status = 0, result = 594868 },
+//   { call = "fn", args = { a = 5, c = 4 }, status = 0, result = 391607 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+//   { call = "fn", args = { a = 3, c = 0 }, status = 0, result = 320175 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exit in a literal that is assigned to an element leaves the array as it was, and comes before the range check of the index"
+// target = "host"
+// fn = "lit_dest_all_c.exit_idx"
+// steps = [
+//   { call = "fn", args = { i = 1, a = 3, c = 2 }, status = 0, result = 858877 },
+//   { call = "fn", args = { i = 1, a = 5, c = 4 }, status = 0, result = 620041 },
+//   { call = "fn", args = { i = 1, a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+//   { call = "fn", args = { i = 1, a = 3, c = 0 }, status = 0, result = 621547 },
+//   { call = "fn", args = { i = 1, a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+//   { call = "fn", args = { i = 2, a = 3, c = 2 }, status = 0, result = 910726 },
+//   { call = "fn", args = { i = 9, a = 3, c = 2 }, status = 1, panic_message = "index out of range", panic_line = 2250 },
+//   { call = "fn", args = { i = 9, a = 3, c = 0 }, status = 0, result = 621547 },
+//   { call = "fn", args = { i = 9, a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exit in the repeated element comes before the later field"
+// target = "host"
+// fn = "lit_dest_all_c.exit_rep"
+// steps = [
+//   { call = "fn", args = { a = 3, c = 2 }, status = 0, result = 213187 },
+//   { call = "fn", args = { a = 5, c = 4 }, status = 0, result = 165851 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2260 },
+//   { call = "fn", args = { a = 3, c = 0 }, status = 0, result = 735986 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 0, result = 735986 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exit in the payload of an enum literal that is assigned to an inout parameter leaves it as it was"
+// target = "host"
+// fn = "lit_dest_all_c.exit_enum"
+// steps = [
+//   { call = "fn", args = { a = 3, c = 2 }, status = 0, result = 793838 },
+//   { call = "fn", args = { a = 5, c = 4 }, status = 0, result = 578979 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+//   { call = "fn", args = { a = 3, c = 0 }, status = 0, result = 568680 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2194 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets a literal with nine elements that a closure makes and a division after them"
+// target = "host"
+// fn = "lit_dest_all_c.clo_lit"
+// steps = [
+//   { call = "fn", args = { a = 1, c = 2 }, status = 0, result = 858010 },
+//   { call = "fn", args = { a = 3, c = 5 }, status = 0, result = 707748 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2373 },
+//   { call = "fn", args = { a = 2, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2375 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2373 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field gets a literal with nine elements that a closure makes and a division after them"
+// target = "host"
+// fn = "lit_dest_all_c.clo_fld"
+// steps = [
+//   { call = "fn", args = { a = 1, c = 2 }, status = 0, result = 258504 },
+//   { call = "fn", args = { a = 3, c = 5 }, status = 0, result = 600397 },
+//   { call = "fn", args = { a = 0, c = 2 }, status = 1, panic_message = "division by zero", panic_line = 2385 },
+//   { call = "fn", args = { a = 2, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2387 },
+//   { call = "fn", args = { a = 0, c = 0 }, status = 1, panic_message = "division by zero", panic_line = 2385 },
+// ]
+//
+
+use std.array
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+pub struct Two {
+  l: Big,
+  r: Big,
+}
+
+pub struct Tri {
+  x: Big,
+  y: Big,
+  z: Big,
+}
+
+pub struct Rep {
+  pre: U32,
+  arr: [Big; 9],
+  ys: [U32; 10],
+}
+
+// Payloads of different sizes: none, one word, a `Big` and a `Two` with a word.
+pub enum Sh {
+  Nil,
+  One(U32),
+  Wide(Big),
+  Mix(U32, Two),
+}
+
+pub struct Eg {
+  p: Sh,
+  q: Sh,
+  r: Sh,
+  s: Sh,
+}
+
+pub struct Mid {
+  n: U32,
+  t: Two,
+  k: U32,
+}
+
+pub struct Seq {
+  w: U32,
+  x: Big,
+  y: [Big; 9],
+  m: U32,
+  z: Big,
+}
+
+pub struct HTri { pre: Big, t: Tri, post: Big }
+pub struct HRep { pre: Big, t: Rep, post: Big }
+pub struct HEg { pre: Big, t: Eg, post: Big }
+pub struct HMid { pre: Big, t: Mid, post: Big }
+pub struct HSeq { pre: Big, t: Seq, post: Big }
+
+fn mix(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+// A `Big` of four consecutive values.
+fn bg(v: U32) -> Big {
+  Big { xs: [v, v + 1, v + 2, v + 3] }
+}
+// Panics (division by zero) when `k` is 0.
+fn da(k: U32) -> Big {
+  bg(60 / k)
+}
+
+// Panics (index out of range) when `k` is 4 or more.
+fn ib(k: U32) -> Big {
+  let t = [7, 8, 9, 10]
+  bg(t[k])
+}
+
+// Panics (division by zero) when `k` is 0.
+fn dc(k: U32) -> Big {
+  bg(600 / k)
+}
+
+// `n` goes up by one and a `Big` of the new value is returned.
+fn nb(inout n: U32) -> Big {
+  n = n + 1
+  bg(n)
+}
+
+fn fbig(h: U32, b: Big) -> U32 {
+  mix(mix(mix(mix(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn fsh(h: U32, s: Sh) -> U32 {
+  match s {
+    Sh.Nil => mix(h, 99),
+    Sh.One(x) => mix(mix(h, 1), x),
+    Sh.Wide(b) => fbig(mix(h, 2), b),
+    Sh.Mix(k, t) => fbig(fbig(mix(mix(h, 3), k), t.l), t.r),
+  }
+}
+
+fn fold_tri(h: U32, t: Tri) -> U32 {
+  fbig(fbig(fbig(h, t.x), t.y), t.z)
+}
+
+fn fold_rep(h0: U32, t: Rep) -> U32 {
+  var h = mix(h0, t.pre)
+  for k in 0 ..< 9 {
+    h = fbig(h, t.arr[k])
+  }
+  for k in 0 ..< 10 {
+    h = mix(h, t.ys[k])
+  }
+  h
+}
+
+fn fold_eg(h: U32, t: Eg) -> U32 {
+  fsh(fsh(fsh(fsh(h, t.p), t.q), t.r), t.s)
+}
+
+fn fold_mid(h: U32, t: Mid) -> U32 {
+  mix(fbig(fbig(mix(h, t.n), t.t.l), t.t.r), t.k)
+}
+
+fn fold_seq(h0: U32, t: Seq) -> U32 {
+  var h = fbig(mix(h0, t.w), t.x)
+  for k in 0 ..< 9 {
+    h = fbig(h, t.y[k])
+  }
+  fbig(mix(h, t.m), t.z)
+}
+
+fn zero_tri() -> Tri {
+  Tri {
+    x: da(9),
+    y: ib(0),
+    z: dc(9),
+  }
+}
+
+fn zero_rep() -> Rep {
+  Rep {
+    pre: 100 / 9,
+    arr: [ib(0); 9],
+    ys: [200 / 9; 10],
+  }
+}
+
+fn zero_eg() -> Eg {
+  Eg {
+    p: Sh.One(100 / 9),
+    q: Sh.Wide(ib(0)),
+    r: Sh.Mix(7, Two { l: bg(2), r: bg(300 / 9) }),
+    s: Sh.Nil,
+  }
+}
+
+fn zero_mid() -> Mid {
+  Mid {
+    n: 100 / 9,
+    t: Two {
+      l: ib(0),
+      r: Big { xs: [200 / 9, 1, 2, 3] },
+    },
+    k: 5,
+  }
+}
+
+fn zero_seq() -> Seq {
+  var n: U32 = 9
+  Seq {
+    w: n,
+    x: nb(inout n),
+    y: [nb(inout n); 9],
+    m: n,
+    z: da(9),
+  }
+}
+
+@export
+pub fn tri_new(a: U32, b: U32, c: U32) -> U32 {
+  let w = Tri {
+    x: da(a),
+    y: ib(b),
+    z: dc(c),
+  }
+  fold_tri(7, w)
+}
+
+@export
+pub fn rep_new(a: U32, b: U32, c: U32) -> U32 {
+  let w = Rep {
+    pre: 100 / a,
+    arr: [ib(b); 9],
+    ys: [200 / c; 10],
+  }
+  fold_rep(7, w)
+}
+
+@export
+pub fn eg_new(a: U32, b: U32, c: U32) -> U32 {
+  let w = Eg {
+    p: Sh.One(100 / a),
+    q: Sh.Wide(ib(b)),
+    r: Sh.Mix(7, Two { l: bg(2), r: bg(300 / c) }),
+    s: Sh.Nil,
+  }
+  fold_eg(7, w)
+}
+
+@export
+pub fn mid_new(a: U32, b: U32, c: U32) -> U32 {
+  let w = Mid {
+    n: 100 / a,
+    t: Two {
+      l: ib(b),
+      r: Big { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+  fold_mid(7, w)
+}
+
+@export
+pub fn seq_new(a: U32, b: U32, c: U32) -> U32 {
+  var n: U32 = c
+  let w = Seq {
+    w: n,
+    x: nb(inout n),
+    y: [nb(inout n); 9],
+    m: n,
+    z: da(a),
+  }
+  fold_seq(7, w)
+}
+
+@export
+pub fn tri_fld(a: U32, b: U32, c: U32) -> U32 {
+  var h = HTri { pre: bg(1), t: zero_tri(), post: bg(2) }
+  h.t = Tri {
+    x: da(a),
+    y: ib(b),
+    z: dc(c),
+  }
+  fbig(fold_tri(fbig(7, h.pre), h.t), h.post)
+}
+
+@export
+pub fn rep_fld(a: U32, b: U32, c: U32) -> U32 {
+  var h = HRep { pre: bg(1), t: zero_rep(), post: bg(2) }
+  h.t = Rep {
+    pre: 100 / a,
+    arr: [ib(b); 9],
+    ys: [200 / c; 10],
+  }
+  fbig(fold_rep(fbig(7, h.pre), h.t), h.post)
+}
+
+@export
+pub fn eg_fld(a: U32, b: U32, c: U32) -> U32 {
+  var h = HEg { pre: bg(1), t: zero_eg(), post: bg(2) }
+  h.t = Eg {
+    p: Sh.One(100 / a),
+    q: Sh.Wide(ib(b)),
+    r: Sh.Mix(7, Two { l: bg(2), r: bg(300 / c) }),
+    s: Sh.Nil,
+  }
+  fbig(fold_eg(fbig(7, h.pre), h.t), h.post)
+}
+
+@export
+pub fn mid_fld(a: U32, b: U32, c: U32) -> U32 {
+  var h = HMid { pre: bg(1), t: zero_mid(), post: bg(2) }
+  h.t = Mid {
+    n: 100 / a,
+    t: Two {
+      l: ib(b),
+      r: Big { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+  fbig(fold_mid(fbig(7, h.pre), h.t), h.post)
+}
+
+@export
+pub fn seq_fld(a: U32, b: U32, c: U32) -> U32 {
+  var n: U32 = c
+  var h = HSeq { pre: bg(1), t: zero_seq(), post: bg(2) }
+  h.t = Seq {
+    w: n,
+    x: nb(inout n),
+    y: [nb(inout n); 9],
+    m: n,
+    z: da(a),
+  }
+  fbig(fold_seq(fbig(7, h.pre), h.t), h.post)
+}
+
+pub struct Big1 {
+  xs: [U32; 4],
+}
+
+pub struct Two1 {
+  l: Big1,
+  r: Big1,
+}
+
+pub struct Tri1 {
+  x: Big1,
+  y: Big1,
+  z: Big1,
+}
+
+pub struct Rep1 {
+  pre: U32,
+  arr: [Big1; 9],
+  ys: [U32; 10],
+}
+
+// Payloads of different sizes: none, one word, a `Big` and a `Two` with a word.
+pub enum Sh1 {
+  Nil,
+  One(U32),
+  Wide(Big1),
+  Mix(U32, Two1),
+}
+
+pub struct Eg1 {
+  p: Sh1,
+  q: Sh1,
+  r: Sh1,
+  s: Sh1,
+}
+
+pub struct Mid1 {
+  n: U32,
+  t: Two1,
+  k: U32,
+}
+
+pub struct Seq1 {
+  w: U32,
+  x: Big1,
+  y: [Big1; 9],
+  m: U32,
+  z: Big1,
+}
+
+pub struct HTri1 { pre: Big1, t: Tri1, post: Big1 }
+pub struct HRep1 { pre: Big1, t: Rep1, post: Big1 }
+pub struct HEg1 { pre: Big1, t: Eg1, post: Big1 }
+pub struct HMid1 { pre: Big1, t: Mid1, post: Big1 }
+pub struct HSeq1 { pre: Big1, t: Seq1, post: Big1 }
+
+fn mix_1(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+// A `Big` of four consecutive values.
+fn bg_1(v: U32) -> Big1 {
+  Big1 { xs: [v, v + 1, v + 2, v + 3] }
+}
+// Panics (division by zero) when `k` is 0.
+fn da_1(k: U32) -> Big1 {
+  bg_1(60 / k)
+}
+
+// Panics (index out of range) when `k` is 4 or more.
+fn ib_1(k: U32) -> Big1 {
+  let t = [7, 8, 9, 10]
+  bg_1(t[k])
+}
+
+// Panics (division by zero) when `k` is 0.
+fn dc_1(k: U32) -> Big1 {
+  bg_1(600 / k)
+}
+
+// `n` goes up by one and a `Big` of the new value is returned.
+fn nb_1(inout n: U32) -> Big1 {
+  n = n + 1
+  bg_1(n)
+}
+
+fn fbig_1(h: U32, b: Big1) -> U32 {
+  mix_1(mix_1(mix_1(mix_1(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn fsh_1(h: U32, s: Sh1) -> U32 {
+  match s {
+    Sh1.Nil => mix_1(h, 99),
+    Sh1.One(x) => mix_1(mix_1(h, 1), x),
+    Sh1.Wide(b) => fbig_1(mix_1(h, 2), b),
+    Sh1.Mix(k, t) => fbig_1(fbig_1(mix_1(mix_1(h, 3), k), t.l), t.r),
+  }
+}
+
+fn fold_tri_1(h: U32, t: Tri1) -> U32 {
+  fbig_1(fbig_1(fbig_1(h, t.x), t.y), t.z)
+}
+
+fn fold_rep_1(h0: U32, t: Rep1) -> U32 {
+  var h = mix_1(h0, t.pre)
+  for k in 0 ..< 9 {
+    h = fbig_1(h, t.arr[k])
+  }
+  for k in 0 ..< 10 {
+    h = mix_1(h, t.ys[k])
+  }
+  h
+}
+
+fn fold_eg_1(h: U32, t: Eg1) -> U32 {
+  fsh_1(fsh_1(fsh_1(fsh_1(h, t.p), t.q), t.r), t.s)
+}
+
+fn fold_mid_1(h: U32, t: Mid1) -> U32 {
+  mix_1(fbig_1(fbig_1(mix_1(h, t.n), t.t.l), t.t.r), t.k)
+}
+
+fn fold_seq_1(h0: U32, t: Seq1) -> U32 {
+  var h = fbig_1(mix_1(h0, t.w), t.x)
+  for k in 0 ..< 9 {
+    h = fbig_1(h, t.y[k])
+  }
+  fbig_1(mix_1(h, t.m), t.z)
+}
+
+fn zero_tri_1() -> Tri1 {
+  Tri1 {
+    x: da_1(9),
+    y: ib_1(0),
+    z: dc_1(9),
+  }
+}
+
+fn zero_rep_1() -> Rep1 {
+  Rep1 {
+    pre: 100 / 9,
+    arr: [ib_1(0); 9],
+    ys: [200 / 9; 10],
+  }
+}
+
+fn zero_eg_1() -> Eg1 {
+  Eg1 {
+    p: Sh1.One(100 / 9),
+    q: Sh1.Wide(ib_1(0)),
+    r: Sh1.Mix(7, Two1 { l: bg_1(2), r: bg_1(300 / 9) }),
+    s: Sh1.Nil,
+  }
+}
+
+fn zero_mid_1() -> Mid1 {
+  Mid1 {
+    n: 100 / 9,
+    t: Two1 {
+      l: ib_1(0),
+      r: Big1 { xs: [200 / 9, 1, 2, 3] },
+    },
+    k: 5,
+  }
+}
+
+fn zero_seq_1() -> Seq1 {
+  var n: U32 = 9
+  Seq1 {
+    w: n,
+    x: nb_1(inout n),
+    y: [nb_1(inout n); 9],
+    m: n,
+    z: da_1(9),
+  }
+}
+
+@export
+pub fn tri_cidx(a: U32, b: U32, c: U32) -> U32 {
+  var ps = [zero_tri_1(), zero_tri_1(), zero_tri_1()]
+  ps[1] = Tri1 {
+    x: da_1(a),
+    y: ib_1(b),
+    z: dc_1(c),
+  }
+  fold_tri_1(fold_tri_1(fold_tri_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn rep_cidx(a: U32, b: U32, c: U32) -> U32 {
+  var ps = [zero_rep_1(), zero_rep_1(), zero_rep_1()]
+  ps[1] = Rep1 {
+    pre: 100 / a,
+    arr: [ib_1(b); 9],
+    ys: [200 / c; 10],
+  }
+  fold_rep_1(fold_rep_1(fold_rep_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn eg_cidx(a: U32, b: U32, c: U32) -> U32 {
+  var ps = [zero_eg_1(), zero_eg_1(), zero_eg_1()]
+  ps[1] = Eg1 {
+    p: Sh1.One(100 / a),
+    q: Sh1.Wide(ib_1(b)),
+    r: Sh1.Mix(7, Two1 { l: bg_1(2), r: bg_1(300 / c) }),
+    s: Sh1.Nil,
+  }
+  fold_eg_1(fold_eg_1(fold_eg_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn mid_cidx(a: U32, b: U32, c: U32) -> U32 {
+  var ps = [zero_mid_1(), zero_mid_1(), zero_mid_1()]
+  ps[1] = Mid1 {
+    n: 100 / a,
+    t: Two1 {
+      l: ib_1(b),
+      r: Big1 { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+  fold_mid_1(fold_mid_1(fold_mid_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn seq_cidx(a: U32, b: U32, c: U32) -> U32 {
+  var n: U32 = c
+  var ps = [zero_seq_1(), zero_seq_1(), zero_seq_1()]
+  ps[1] = Seq1 {
+    w: n,
+    x: nb_1(inout n),
+    y: [nb_1(inout n); 9],
+    m: n,
+    z: da_1(a),
+  }
+  fold_seq_1(fold_seq_1(fold_seq_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn tri_vidx(a: U32, b: U32, c: U32, i: U32) -> U32 {
+  var ps = [zero_tri_1(), zero_tri_1(), zero_tri_1()]
+  ps[i] = Tri1 {
+    x: da_1(a),
+    y: ib_1(b),
+    z: dc_1(c),
+  }
+  fold_tri_1(fold_tri_1(fold_tri_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn rep_vidx(a: U32, b: U32, c: U32, i: U32) -> U32 {
+  var ps = [zero_rep_1(), zero_rep_1(), zero_rep_1()]
+  ps[i] = Rep1 {
+    pre: 100 / a,
+    arr: [ib_1(b); 9],
+    ys: [200 / c; 10],
+  }
+  fold_rep_1(fold_rep_1(fold_rep_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn eg_vidx(a: U32, b: U32, c: U32, i: U32) -> U32 {
+  var ps = [zero_eg_1(), zero_eg_1(), zero_eg_1()]
+  ps[i] = Eg1 {
+    p: Sh1.One(100 / a),
+    q: Sh1.Wide(ib_1(b)),
+    r: Sh1.Mix(7, Two1 { l: bg_1(2), r: bg_1(300 / c) }),
+    s: Sh1.Nil,
+  }
+  fold_eg_1(fold_eg_1(fold_eg_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn mid_vidx(a: U32, b: U32, c: U32, i: U32) -> U32 {
+  var ps = [zero_mid_1(), zero_mid_1(), zero_mid_1()]
+  ps[i] = Mid1 {
+    n: 100 / a,
+    t: Two1 {
+      l: ib_1(b),
+      r: Big1 { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+  fold_mid_1(fold_mid_1(fold_mid_1(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn seq_vidx(a: U32, b: U32, c: U32, i: U32) -> U32 {
+  var n: U32 = c
+  var ps = [zero_seq_1(), zero_seq_1(), zero_seq_1()]
+  ps[i] = Seq1 {
+    w: n,
+    x: nb_1(inout n),
+    y: [nb_1(inout n); 9],
+    m: n,
+    z: da_1(a),
+  }
+  fold_seq_1(fold_seq_1(fold_seq_1(7, ps[0]), ps[1]), ps[2])
+}
+
+pub struct Big2 {
+  xs: [U32; 4],
+}
+
+pub struct Two2 {
+  l: Big2,
+  r: Big2,
+}
+
+pub struct Tri2 {
+  x: Big2,
+  y: Big2,
+  z: Big2,
+}
+
+pub struct Rep2 {
+  pre: U32,
+  arr: [Big2; 9],
+  ys: [U32; 10],
+}
+
+// Payloads of different sizes: none, one word, a `Big` and a `Two` with a word.
+pub enum Sh2 {
+  Nil,
+  One(U32),
+  Wide(Big2),
+  Mix(U32, Two2),
+}
+
+pub struct Eg2 {
+  p: Sh2,
+  q: Sh2,
+  r: Sh2,
+  s: Sh2,
+}
+
+pub struct Mid2 {
+  n: U32,
+  t: Two2,
+  k: U32,
+}
+
+pub struct Seq2 {
+  w: U32,
+  x: Big2,
+  y: [Big2; 9],
+  m: U32,
+  z: Big2,
+}
+
+pub struct HTri2 { pre: Big2, t: Tri2, post: Big2 }
+pub struct HRep2 { pre: Big2, t: Rep2, post: Big2 }
+pub struct HEg2 { pre: Big2, t: Eg2, post: Big2 }
+pub struct HMid2 { pre: Big2, t: Mid2, post: Big2 }
+pub struct HSeq2 { pre: Big2, t: Seq2, post: Big2 }
+
+fn mix_2(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+// A `Big` of four consecutive values.
+fn bg_2(v: U32) -> Big2 {
+  Big2 { xs: [v, v + 1, v + 2, v + 3] }
+}
+// Panics (division by zero) when `k` is 0.
+fn da_2(k: U32) -> Big2 {
+  bg_2(60 / k)
+}
+
+// Panics (index out of range) when `k` is 4 or more.
+fn ib_2(k: U32) -> Big2 {
+  let t = [7, 8, 9, 10]
+  bg_2(t[k])
+}
+
+// Panics (division by zero) when `k` is 0.
+fn dc_2(k: U32) -> Big2 {
+  bg_2(600 / k)
+}
+
+// `n` goes up by one and a `Big` of the new value is returned.
+fn nb_2(inout n: U32) -> Big2 {
+  n = n + 1
+  bg_2(n)
+}
+
+fn fbig_2(h: U32, b: Big2) -> U32 {
+  mix_2(mix_2(mix_2(mix_2(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn fsh_2(h: U32, s: Sh2) -> U32 {
+  match s {
+    Sh2.Nil => mix_2(h, 99),
+    Sh2.One(x) => mix_2(mix_2(h, 1), x),
+    Sh2.Wide(b) => fbig_2(mix_2(h, 2), b),
+    Sh2.Mix(k, t) => fbig_2(fbig_2(mix_2(mix_2(h, 3), k), t.l), t.r),
+  }
+}
+
+fn fold_tri_2(h: U32, t: Tri2) -> U32 {
+  fbig_2(fbig_2(fbig_2(h, t.x), t.y), t.z)
+}
+
+fn fold_rep_2(h0: U32, t: Rep2) -> U32 {
+  var h = mix_2(h0, t.pre)
+  for k in 0 ..< 9 {
+    h = fbig_2(h, t.arr[k])
+  }
+  for k in 0 ..< 10 {
+    h = mix_2(h, t.ys[k])
+  }
+  h
+}
+
+fn fold_eg_2(h: U32, t: Eg2) -> U32 {
+  fsh_2(fsh_2(fsh_2(fsh_2(h, t.p), t.q), t.r), t.s)
+}
+
+fn fold_mid_2(h: U32, t: Mid2) -> U32 {
+  mix_2(fbig_2(fbig_2(mix_2(h, t.n), t.t.l), t.t.r), t.k)
+}
+
+fn fold_seq_2(h0: U32, t: Seq2) -> U32 {
+  var h = fbig_2(mix_2(h0, t.w), t.x)
+  for k in 0 ..< 9 {
+    h = fbig_2(h, t.y[k])
+  }
+  fbig_2(mix_2(h, t.m), t.z)
+}
+
+fn zero_tri_2() -> Tri2 {
+  Tri2 {
+    x: da_2(9),
+    y: ib_2(0),
+    z: dc_2(9),
+  }
+}
+
+fn zero_rep_2() -> Rep2 {
+  Rep2 {
+    pre: 100 / 9,
+    arr: [ib_2(0); 9],
+    ys: [200 / 9; 10],
+  }
+}
+
+fn zero_eg_2() -> Eg2 {
+  Eg2 {
+    p: Sh2.One(100 / 9),
+    q: Sh2.Wide(ib_2(0)),
+    r: Sh2.Mix(7, Two2 { l: bg_2(2), r: bg_2(300 / 9) }),
+    s: Sh2.Nil,
+  }
+}
+
+fn zero_mid_2() -> Mid2 {
+  Mid2 {
+    n: 100 / 9,
+    t: Two2 {
+      l: ib_2(0),
+      r: Big2 { xs: [200 / 9, 1, 2, 3] },
+    },
+    k: 5,
+  }
+}
+
+fn zero_seq_2() -> Seq2 {
+  var n: U32 = 9
+  Seq2 {
+    w: n,
+    x: nb_2(inout n),
+    y: [nb_2(inout n); 9],
+    m: n,
+    z: da_2(9),
+  }
+}
+
+fn build_tri_call(a: U32, b: U32, c: U32) -> Tri2 {
+  Tri2 {
+    x: da_2(a),
+    y: ib_2(b),
+    z: dc_2(c),
+  }
+}
+
+@export
+pub fn tri_call(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_tri_call(a, b, c)
+  fold_tri_2(7, w)
+}
+
+fn build_rep_call(a: U32, b: U32, c: U32) -> Rep2 {
+  Rep2 {
+    pre: 100 / a,
+    arr: [ib_2(b); 9],
+    ys: [200 / c; 10],
+  }
+}
+
+@export
+pub fn rep_call(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_rep_call(a, b, c)
+  fold_rep_2(7, w)
+}
+
+fn build_eg_call(a: U32, b: U32, c: U32) -> Eg2 {
+  Eg2 {
+    p: Sh2.One(100 / a),
+    q: Sh2.Wide(ib_2(b)),
+    r: Sh2.Mix(7, Two2 { l: bg_2(2), r: bg_2(300 / c) }),
+    s: Sh2.Nil,
+  }
+}
+
+@export
+pub fn eg_call(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_eg_call(a, b, c)
+  fold_eg_2(7, w)
+}
+
+fn build_mid_call(a: U32, b: U32, c: U32) -> Mid2 {
+  Mid2 {
+    n: 100 / a,
+    t: Two2 {
+      l: ib_2(b),
+      r: Big2 { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+}
+
+@export
+pub fn mid_call(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_mid_call(a, b, c)
+  fold_mid_2(7, w)
+}
+
+fn build_seq_call(a: U32, b: U32, c: U32) -> Seq2 {
+  var n: U32 = c
+  Seq2 {
+    w: n,
+    x: nb_2(inout n),
+    y: [nb_2(inout n); 9],
+    m: n,
+    z: da_2(a),
+  }
+}
+
+@export
+pub fn seq_call(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_seq_call(a, b, c)
+  fold_seq_2(7, w)
+}
+
+fn build_tri_nrvo(a: U32, b: U32, c: U32) -> Tri2 {
+  let r = Tri2 {
+    x: da_2(a),
+    y: ib_2(b),
+    z: dc_2(c),
+  }
+  r
+}
+
+@export
+pub fn tri_nrvo(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_tri_nrvo(a, b, c)
+  fold_tri_2(7, w)
+}
+
+fn build_rep_nrvo(a: U32, b: U32, c: U32) -> Rep2 {
+  let r = Rep2 {
+    pre: 100 / a,
+    arr: [ib_2(b); 9],
+    ys: [200 / c; 10],
+  }
+  r
+}
+
+@export
+pub fn rep_nrvo(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_rep_nrvo(a, b, c)
+  fold_rep_2(7, w)
+}
+
+fn build_eg_nrvo(a: U32, b: U32, c: U32) -> Eg2 {
+  let r = Eg2 {
+    p: Sh2.One(100 / a),
+    q: Sh2.Wide(ib_2(b)),
+    r: Sh2.Mix(7, Two2 { l: bg_2(2), r: bg_2(300 / c) }),
+    s: Sh2.Nil,
+  }
+  r
+}
+
+@export
+pub fn eg_nrvo(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_eg_nrvo(a, b, c)
+  fold_eg_2(7, w)
+}
+
+fn build_mid_nrvo(a: U32, b: U32, c: U32) -> Mid2 {
+  let r = Mid2 {
+    n: 100 / a,
+    t: Two2 {
+      l: ib_2(b),
+      r: Big2 { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+  r
+}
+
+@export
+pub fn mid_nrvo(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_mid_nrvo(a, b, c)
+  fold_mid_2(7, w)
+}
+
+fn build_seq_nrvo(a: U32, b: U32, c: U32) -> Seq2 {
+  var n: U32 = c
+  let r = Seq2 {
+    w: n,
+    x: nb_2(inout n),
+    y: [nb_2(inout n); 9],
+    m: n,
+    z: da_2(a),
+  }
+  r
+}
+
+@export
+pub fn seq_nrvo(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_seq_nrvo(a, b, c)
+  fold_seq_2(7, w)
+}
+
+fn build_tri_nrvoa(a: U32, b: U32, c: U32) -> Tri2 {
+  var r = zero_tri_2()
+  r = Tri2 {
+    x: da_2(a),
+    y: ib_2(b),
+    z: dc_2(c),
+  }
+  r
+}
+
+@export
+pub fn tri_nrvoa(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_tri_nrvoa(a, b, c)
+  fold_tri_2(7, w)
+}
+
+fn build_rep_nrvoa(a: U32, b: U32, c: U32) -> Rep2 {
+  var r = zero_rep_2()
+  r = Rep2 {
+    pre: 100 / a,
+    arr: [ib_2(b); 9],
+    ys: [200 / c; 10],
+  }
+  r
+}
+
+@export
+pub fn rep_nrvoa(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_rep_nrvoa(a, b, c)
+  fold_rep_2(7, w)
+}
+
+fn build_eg_nrvoa(a: U32, b: U32, c: U32) -> Eg2 {
+  var r = zero_eg_2()
+  r = Eg2 {
+    p: Sh2.One(100 / a),
+    q: Sh2.Wide(ib_2(b)),
+    r: Sh2.Mix(7, Two2 { l: bg_2(2), r: bg_2(300 / c) }),
+    s: Sh2.Nil,
+  }
+  r
+}
+
+@export
+pub fn eg_nrvoa(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_eg_nrvoa(a, b, c)
+  fold_eg_2(7, w)
+}
+
+fn build_mid_nrvoa(a: U32, b: U32, c: U32) -> Mid2 {
+  var r = zero_mid_2()
+  r = Mid2 {
+    n: 100 / a,
+    t: Two2 {
+      l: ib_2(b),
+      r: Big2 { xs: [200 / c, 1, 2, 3] },
+    },
+    k: 5,
+  }
+  r
+}
+
+@export
+pub fn mid_nrvoa(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_mid_nrvoa(a, b, c)
+  fold_mid_2(7, w)
+}
+
+fn build_seq_nrvoa(a: U32, b: U32, c: U32) -> Seq2 {
+  var n: U32 = c
+  var r = zero_seq_2()
+  r = Seq2 {
+    w: n,
+    x: nb_2(inout n),
+    y: [nb_2(inout n); 9],
+    m: n,
+    z: da_2(a),
+  }
+  r
+}
+
+@export
+pub fn seq_nrvoa(a: U32, b: U32, c: U32) -> U32 {
+  let w = build_seq_nrvoa(a, b, c)
+  fold_seq_2(7, w)
+}
+
+pub struct Big3 {
+  xs: [U32; 4],
+}
+
+pub struct Two3 {
+  l: Big3,
+  r: Big3,
+}
+
+pub struct H {
+  pre: Big3,
+  t: Two3,
+  post: Big3,
+}
+
+enum Sel {
+  A,
+  B,
+  C,
+}
+
+fn sel(c: U32) -> Sel {
+  if c == 0 { Sel.A } else if c == 1 { Sel.B } else { Sel.C }
+}
+
+fn mix_3(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn bg_3(v: U32) -> Big3 {
+  Big3 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// Panics (division by zero) when `k` is 0.
+fn da_3(k: U32) -> Big3 {
+  bg_3(60 / k)
+}
+
+// Panics (index out of range) when `k` is 4 or more.
+fn ib_3(k: U32) -> Big3 {
+  let t = [7, 8, 9, 10]
+  bg_3(t[k])
+}
+
+fn fbig_3(h: U32, b: Big3) -> U32 {
+  mix_3(mix_3(mix_3(mix_3(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn ftwo(h: U32, t: Two3) -> U32 {
+  fbig_3(fbig_3(h, t.l), t.r)
+}
+
+fn zt() -> Two3 {
+  Two3 { l: bg_3(50), r: bg_3(60) }
+}
+
+@export
+pub fn arm_new(c: U32, a: U32, b: U32) -> U32 {
+  let w = if c == 0 {
+    Two3 {
+      l: da_3(a),
+      r: ib_3(b),
+    }
+  } else {
+    Two3 {
+      l: ib_3(b),
+      r: da_3(a),
+    }
+  }
+  ftwo(7, w)
+}
+
+@export
+pub fn arm_fld(c: U32, a: U32, b: U32) -> U32 {
+  var h = H { pre: bg_3(1), t: zt(), post: bg_3(2) }
+  h.t = if c == 0 {
+    Two3 {
+      l: da_3(a),
+      r: ib_3(b),
+    }
+  } else {
+    Two3 {
+      l: ib_3(b),
+      r: da_3(a),
+    }
+  }
+  fbig_3(ftwo(fbig_3(7, h.pre), h.t), h.post)
+}
+
+@export
+pub fn arm_vidx(c: U32, a: U32, b: U32) -> U32 {
+  var ps = [zt(), zt(), zt()]
+  ps[c % 3] = if c < 3 {
+    Two3 {
+      l: da_3(a),
+      r: ib_3(b),
+    }
+  } else {
+    Two3 {
+      l: ib_3(b),
+      r: da_3(a),
+    }
+  }
+  ftwo(ftwo(ftwo(7, ps[0]), ps[1]), ps[2])
+}
+
+@export
+pub fn arm_match(c: U32, a: U32, b: U32) -> U32 {
+  var h = H { pre: bg_3(1), t: zt(), post: bg_3(2) }
+  h.t = match sel(c) {
+    Sel.A => Two3 {
+      l: da_3(a),
+      r: ib_3(b),
+    },
+    Sel.B => Two3 {
+      l: ib_3(b),
+      r: da_3(a),
+    },
+    Sel.C => Two3 {
+      l: bg_3(1),
+      r: da_3(a),
+    },
+  }
+  fbig_3(ftwo(fbig_3(7, h.pre), h.t), h.post)
+}
+
+pub struct Big4 {
+  xs: [U32; 4],
+}
+
+pub struct Two4 {
+  l: Big4,
+  r: Big4,
+}
+
+pub struct Nine {
+  xs: [Big4; 9],
+  t: Two4,
+}
+
+pub struct W {
+  ps: [Two4; 3],
+  n: U32,
+}
+
+pub struct H4 {
+  t: Two4,
+  u: Big4,
+}
+
+fn mix_4(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+// A `Big` of four consecutive values.
+fn bg_4(v: U32) -> Big4 {
+  Big4 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// `k` goes up by one and the new value is returned.
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+// `n` goes up by one and a `Big` of the new value is returned.
+fn nb_4(inout n: U32) -> Big4 {
+  n = n + 1
+  bg_4(n)
+}
+
+// Panics (division by zero) when `k` is 0.
+fn da_4(k: U32) -> Big4 {
+  bg_4(60 / k)
+}
+
+// Panics (index out of range) when `k` is 4 or more.
+fn ib_4(k: U32) -> Big4 {
+  let t = [7, 8, 9, 10]
+  bg_4(t[k])
+}
+
+// Panics (division by zero) when `z` is 0; the index 6 / z.
+fn dv(z: U32) -> U32 {
+  6 / z
+}
+
+fn fbig_4(h: U32, b: Big4) -> U32 {
+  mix_4(mix_4(mix_4(mix_4(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn ftwo_4(h: U32, t: Two4) -> U32 {
+  fbig_4(fbig_4(h, t.l), t.r)
+}
+
+fn fnine(h0: U32, n: Nine) -> U32 {
+  var h = h0
+  for k in 0 ..< 9 {
+    h = fbig_4(h, n.xs[k])
+  }
+  ftwo_4(h, n.t)
+}
+
+// The elements that the places hold before they are assigned: `Two` of 50 and 60, `Nine` of 70 and the `Two`.
+fn zt_4() -> Two4 {
+  Two4 { l: bg_4(50), r: bg_4(60) }
+}
+
+fn zn() -> Nine {
+  Nine { xs: [bg_4(70); 9], t: zt_4() }
+}
+
+@export
+pub fn eff_read(k0: U32) -> U32 {
+  var k = k0
+  var ps = [zt_4(), zt_4(), zt_4(), zt_4()]
+  ps[next(inout k)] = Two4 {
+    l: bg_4(k),
+    r: bg_4(k + 10),
+  }
+  mix_4(ftwo_4(ftwo_4(ftwo_4(ftwo_4(7, ps[0]), ps[1]), ps[2]), ps[3]) % 1000003, k)
+}
+
+@export
+pub fn eff_write(k0: U32) -> U32 {
+  var k = k0
+  var ps = [zt_4(), zt_4(), zt_4(), zt_4()]
+  ps[k % 4] = Two4 {
+    l: nb_4(inout k),
+    r: nb_4(inout k),
+  }
+  mix_4(ftwo_4(ftwo_4(ftwo_4(ftwo_4(7, ps[0]), ps[1]), ps[2]), ps[3]) % 1000003, k)
+}
+
+@export
+pub fn eff_nine(k0: U32) -> U32 {
+  var k = k0
+  var ns = [zn(), zn(), zn()]
+  ns[k % 3] = Nine {
+    xs: [nb_4(inout k); 9],
+    t: Two4 {
+      l: nb_4(inout k),
+      r: bg_4(k),
+    },
+  }
+  mix_4(fnine(fnine(fnine(7, ns[0]), ns[1]), ns[2]), k)
+}
+
+@export
+pub fn eff_field(k0: U32) -> U32 {
+  var k = k0
+  var w = W { ps: [zt_4(), zt_4(), zt_4()], n: 5 }
+  w.ps[k % 3] = Two4 {
+    l: nb_4(inout k),
+    r: nb_4(inout k),
+  }
+  mix_4(mix_4(ftwo_4(ftwo_4(ftwo_4(7, w.ps[0]), w.ps[1]), w.ps[2]), w.n), k)
+}
+
+@export
+pub fn eff_after(k0: U32) -> U32 {
+  var k = k0
+  var hs = [H4 { t: zt_4(), u: bg_4(80) }, H4 { t: zt_4(), u: bg_4(90) }]
+  hs[k % 2].t = Two4 {
+    l: nb_4(inout k),
+    r: nb_4(inout k),
+  }
+  mix_4(fbig_4(ftwo_4(fbig_4(ftwo_4(7, hs[0].t), hs[0].u), hs[1].t), hs[1].u), k)
+}
+
+@export
+pub fn eff_index_panic(a: U32, b: U32, z: U32) -> U32 {
+  var ps = [zt_4(), zt_4(), zt_4(), zt_4()]
+  ps[dv(z)] = Two4 {
+    l: da_4(a),
+    r: ib_4(b),
+  }
+  ftwo_4(ftwo_4(ftwo_4(ftwo_4(7, ps[0]), ps[1]), ps[2]), ps[3])
+}
+
+fn set_two(inout t: Two4, a: U32, b: U32) {
+  t = Two4 {
+    l: da_4(a),
+    r: ib_4(b),
+  }
+}
+
+@export
+pub fn eff_inout(a: U32, b: U32) -> U32 {
+  var t = zt_4()
+  set_two(inout t, a, b)
+  ftwo_4(7, t)
+}
+
+pub struct Big5 {
+  xs: [U32; 4],
+}
+
+pub struct Pr {
+  l: Big5,
+  r: Big5,
+}
+
+pub struct G {
+  t: Pr,
+  u: Big5,
+}
+
+pub struct Nn {
+  xs: [Big5; 9],
+  k: U32,
+}
+
+pub enum Sh5 {
+  Nil,
+  Wide(Big5),
+  Mix(U32, Pr),
+}
+
+fn mix_5(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn bg_5(v: U32) -> Big5 {
+  Big5 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// Panics (division by zero) when `k` is 0.
+fn da_5(k: U32) -> Big5 {
+  bg_5(60 / k)
+}
+
+// `Err(7)` when `c` is 0.
+fn chk(c: U32) -> Result[U32, U32] {
+  if c == 0 { Err(7) } else { Ok(c) }
+}
+
+fn code(r: Result[U32, U32]) -> U32 {
+  match r {
+    Ok(v) => v,
+    Err(e) => e + 100,
+  }
+}
+
+fn fbig_5(h: U32, b: Big5) -> U32 {
+  mix_5(mix_5(mix_5(mix_5(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn fpr(h: U32, t: Pr) -> U32 {
+  fbig_5(fbig_5(h, t.l), t.r)
+}
+
+fn fsh_5(h: U32, s: Sh5) -> U32 {
+  match s {
+    Sh5.Nil => mix_5(h, 99),
+    Sh5.Wide(b) => fbig_5(mix_5(h, 2), b),
+    Sh5.Mix(k, t) => fpr(mix_5(mix_5(h, 3), k), t),
+  }
+}
+
+fn upd_whole(inout w: Pr, a: U32, c: U32) -> Result[U32, U32] {
+  w = Pr {
+    l: da_5(a),
+    r: bg_5(chk(c)?),
+  }
+  Ok(1)
+}
+
+fn upd_first(inout w: Pr, a: U32, c: U32) -> Result[U32, U32] {
+  w = Pr {
+    l: bg_5(chk(c)?),
+    r: da_5(a),
+  }
+  Ok(1)
+}
+
+fn upd_field(inout g: G, a: U32, c: U32) -> Result[U32, U32] {
+  g.t = Pr {
+    l: da_5(a),
+    r: bg_5(chk(c)?),
+  }
+  Ok(1)
+}
+
+fn upd_idx(inout hs: [Pr; 3], i: U32, a: U32, c: U32) -> Result[U32, U32] {
+  hs[i] = Pr {
+    l: da_5(a),
+    r: bg_5(chk(c)?),
+  }
+  Ok(1)
+}
+
+fn upd_rep(inout n: Nn, a: U32, c: U32) -> Result[U32, U32] {
+  n = Nn {
+    xs: [bg_5(chk(c)?); 9],
+    k: 100 / a,
+  }
+  Ok(1)
+}
+
+fn upd_enum(inout e: Sh5, a: U32, c: U32) -> Result[U32, U32] {
+  e = Sh5.Mix(7, Pr {
+    l: da_5(a),
+    r: bg_5(chk(c)?),
+  })
+  Ok(1)
+}
+
+@export
+pub fn exit_whole(a: U32, c: U32) -> U32 {
+  var w = Pr { l: bg_5(1), r: bg_5(2) }
+  let r = upd_whole(inout w, a, c)
+  mix_5(fpr(7, w), code(r))
+}
+
+@export
+pub fn exit_first(a: U32, c: U32) -> U32 {
+  var w = Pr { l: bg_5(1), r: bg_5(2) }
+  let r = upd_first(inout w, a, c)
+  mix_5(fpr(7, w), code(r))
+}
+
+@export
+pub fn exit_field(a: U32, c: U32) -> U32 {
+  var g = G { t: Pr { l: bg_5(1), r: bg_5(2) }, u: bg_5(3) }
+  let r = upd_field(inout g, a, c)
+  mix_5(fbig_5(fpr(7, g.t), g.u), code(r))
+}
+
+@export
+pub fn exit_idx(i: U32, a: U32, c: U32) -> U32 {
+  var hs = [Pr { l: bg_5(1), r: bg_5(2) }, Pr { l: bg_5(3), r: bg_5(4) }, Pr { l: bg_5(5), r: bg_5(6) }]
+  let r = upd_idx(inout hs, i, a, c)
+  mix_5(fpr(fpr(fpr(7, hs[0]), hs[1]), hs[2]), code(r))
+}
+
+@export
+pub fn exit_rep(a: U32, c: U32) -> U32 {
+  var n = Nn { xs: [bg_5(1); 9], k: 8 }
+  let r = upd_rep(inout n, a, c)
+  var h = 7
+  for j in 0 ..< 9 {
+    h = fbig_5(h, n.xs[j])
+  }
+  mix_5(mix_5(h, n.k), code(r))
+}
+
+@export
+pub fn exit_enum(a: U32, c: U32) -> U32 {
+  var e = Sh5.Wide(bg_5(5))
+  let r = upd_enum(inout e, a, c)
+  mix_5(fsh_5(7, e), code(r))
+}
+
+
+
+pub struct Big6 {
+  xs: [U32; 4],
+}
+
+// Nine elements that `par` or a closure makes, and a field that is read after them.
+pub struct Z {
+  ys: [Big6; 9],
+  z: U32,
+}
+
+pub struct HZ {
+  pre: U32,
+  t: Z,
+  post: U32,
+}
+
+fn mix_6(h: U32, x: U32) -> U32 {
+  (h * 31 + x) % 1000003
+}
+
+fn bg_6(v: U32) -> Big6 {
+  Big6 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+fn fbig_6(h: U32, b: Big6) -> U32 {
+  mix_6(mix_6(mix_6(mix_6(h, b.xs[0]), b.xs[1]), b.xs[2]), b.xs[3])
+}
+
+fn fz(h0: U32, t: Z) -> U32 {
+  var h = h0
+  for k in 0 ..< 9 {
+    h = fbig_6(h, t.ys[k])
+  }
+  mix_6(h, t.z)
+}
+
+fn fys(h0: U32, ys: [Big6; 9]) -> U32 {
+  var h = h0
+  for k in 0 ..< 9 {
+    h = fbig_6(h, ys[k])
+  }
+  h
+}
+
+fn zz() -> Z {
+  Z { ys: [bg_6(70); 9], z: 5 }
+}
+
+@export
+pub fn clo_lit(a: U32, c: U32) -> U32 {
+  let w = Z {
+    ys: array.from_fn(fn(i: U32) -> Big6 {
+      bg_6(100 / (i + a))
+    }),
+    z: 100 / c,
+  }
+  fz(7, w)
+}
+
+@export
+pub fn clo_fld(a: U32, c: U32) -> U32 {
+  var h = HZ { pre: 1, t: zz(), post: 2 }
+  h.t = Z {
+    ys: array.from_fn(fn(i: U32) -> Big6 {
+      bg_6(100 / (i + a))
+    }),
+    z: 100 / c,
+  }
+  mix_6(fz(mix_6(7, h.pre), h.t), h.post)
+}
+
+test "tri_new: no panic" {
+  assert tri_new(3, 1, 2) == 221449
+  assert tri_new(5, 2, 4) == 173421
+}
+
+test "tri_new: panic a" {
+  let _ = tri_new(0, 1, 2)   //~ PANIC "tri_new: panic a"
+}
+
+test "tri_new: panic b" {
+  let _ = tri_new(3, 5, 2)   //~ PANIC "tri_new: panic b"
+}
+
+test "tri_new: panic c" {
+  let _ = tri_new(3, 1, 0)   //~ PANIC "tri_new: panic c"
+}
+
+test "tri_new: panic ab" {
+  let _ = tri_new(0, 5, 2)   //~ PANIC "tri_new: panic ab"
+}
+
+test "tri_new: panic bc" {
+  let _ = tri_new(3, 5, 0)   //~ PANIC "tri_new: panic bc"
+}
+
+test "rep_new: no panic" {
+  assert rep_new(3, 1, 2) == 606592
+  assert rep_new(5, 2, 4) == 576177
+}
+
+test "rep_new: panic a" {
+  let _ = rep_new(0, 1, 2)   //~ PANIC "rep_new: panic a"
+}
+
+test "rep_new: panic b" {
+  let _ = rep_new(3, 5, 2)   //~ PANIC "rep_new: panic b"
+}
+
+test "rep_new: panic c" {
+  let _ = rep_new(3, 1, 0)   //~ PANIC "rep_new: panic c"
+}
+
+test "rep_new: panic ab" {
+  let _ = rep_new(0, 5, 2)   //~ PANIC "rep_new: panic ab"
+}
+
+test "rep_new: panic bc" {
+  let _ = rep_new(3, 5, 0)   //~ PANIC "rep_new: panic bc"
+}
+
+test "eg_new: no panic" {
+  assert eg_new(3, 1, 2) == 838319
+  assert eg_new(5, 2, 4) == 331679
+}
+
+test "eg_new: panic a" {
+  let _ = eg_new(0, 1, 2)   //~ PANIC "eg_new: panic a"
+}
+
+test "eg_new: panic b" {
+  let _ = eg_new(3, 5, 2)   //~ PANIC "eg_new: panic b"
+}
+
+test "eg_new: panic c" {
+  let _ = eg_new(3, 1, 0)   //~ PANIC "eg_new: panic c"
+}
+
+test "eg_new: panic ab" {
+  let _ = eg_new(0, 5, 2)   //~ PANIC "eg_new: panic ab"
+}
+
+test "eg_new: panic bc" {
+  let _ = eg_new(3, 5, 0)   //~ PANIC "eg_new: panic bc"
+}
+
+test "mid_new: no panic" {
+  assert mid_new(3, 1, 2) == 438520
+  assert mid_new(5, 2, 4) == 456489
+}
+
+test "mid_new: panic a" {
+  let _ = mid_new(0, 1, 2)   //~ PANIC "mid_new: panic a"
+}
+
+test "mid_new: panic b" {
+  let _ = mid_new(3, 5, 2)   //~ PANIC "mid_new: panic b"
+}
+
+test "mid_new: panic c" {
+  let _ = mid_new(3, 1, 0)   //~ PANIC "mid_new: panic c"
+}
+
+test "mid_new: panic ab" {
+  let _ = mid_new(0, 5, 2)   //~ PANIC "mid_new: panic ab"
+}
+
+test "mid_new: panic bc" {
+  let _ = mid_new(3, 5, 0)   //~ PANIC "mid_new: panic bc"
+}
+
+test "seq_new: no panic" {
+  assert seq_new(3, 1, 2) == 495164
+  assert seq_new(5, 2, 4) == 687350
+  assert seq_new(3, 1, 0) == 56706
+}
+
+test "seq_new: panic a" {
+  let _ = seq_new(0, 1, 2)   //~ PANIC "seq_new: panic a"
+}
+
+test "seq_new: panic a2" {
+  let _ = seq_new(0, 1, 5)   //~ PANIC "seq_new: panic a2"
+}
+
+test "tri_fld: no panic" {
+  assert tri_fld(3, 1, 2) == 980741
+  assert tri_fld(5, 2, 4) == 247215
+}
+
+test "tri_fld: panic a" {
+  let _ = tri_fld(0, 1, 2)   //~ PANIC "tri_fld: panic a"
+}
+
+test "tri_fld: panic b" {
+  let _ = tri_fld(3, 5, 2)   //~ PANIC "tri_fld: panic b"
+}
+
+test "tri_fld: panic c" {
+  let _ = tri_fld(3, 1, 0)   //~ PANIC "tri_fld: panic c"
+}
+
+test "tri_fld: panic ab" {
+  let _ = tri_fld(0, 5, 2)   //~ PANIC "tri_fld: panic ab"
+}
+
+test "tri_fld: panic bc" {
+  let _ = tri_fld(3, 5, 0)   //~ PANIC "tri_fld: panic bc"
+}
+
+test "rep_fld: no panic" {
+  assert rep_fld(3, 1, 2) == 23852
+  assert rep_fld(5, 2, 4) == 216904
+}
+
+test "rep_fld: panic a" {
+  let _ = rep_fld(0, 1, 2)   //~ PANIC "rep_fld: panic a"
+}
+
+test "rep_fld: panic b" {
+  let _ = rep_fld(3, 5, 2)   //~ PANIC "rep_fld: panic b"
+}
+
+test "rep_fld: panic c" {
+  let _ = rep_fld(3, 1, 0)   //~ PANIC "rep_fld: panic c"
+}
+
+test "rep_fld: panic ab" {
+  let _ = rep_fld(0, 5, 2)   //~ PANIC "rep_fld: panic ab"
+}
+
+test "rep_fld: panic bc" {
+  let _ = rep_fld(3, 5, 0)   //~ PANIC "rep_fld: panic bc"
+}
+
+test "eg_fld: no panic" {
+  assert eg_fld(3, 1, 2) == 193404
+  assert eg_fld(5, 2, 4) == 917640
+}
+
+test "eg_fld: panic a" {
+  let _ = eg_fld(0, 1, 2)   //~ PANIC "eg_fld: panic a"
+}
+
+test "eg_fld: panic b" {
+  let _ = eg_fld(3, 5, 2)   //~ PANIC "eg_fld: panic b"
+}
+
+test "eg_fld: panic c" {
+  let _ = eg_fld(3, 1, 0)   //~ PANIC "eg_fld: panic c"
+}
+
+test "eg_fld: panic ab" {
+  let _ = eg_fld(0, 5, 2)   //~ PANIC "eg_fld: panic ab"
+}
+
+test "eg_fld: panic bc" {
+  let _ = eg_fld(3, 5, 0)   //~ PANIC "eg_fld: panic bc"
+}
+
+test "mid_fld: no panic" {
+  assert mid_fld(3, 1, 2) == 848612
+  assert mid_fld(5, 2, 4) == 547676
+}
+
+test "mid_fld: panic a" {
+  let _ = mid_fld(0, 1, 2)   //~ PANIC "mid_fld: panic a"
+}
+
+test "mid_fld: panic b" {
+  let _ = mid_fld(3, 5, 2)   //~ PANIC "mid_fld: panic b"
+}
+
+test "mid_fld: panic c" {
+  let _ = mid_fld(3, 1, 0)   //~ PANIC "mid_fld: panic c"
+}
+
+test "mid_fld: panic ab" {
+  let _ = mid_fld(0, 5, 2)   //~ PANIC "mid_fld: panic ab"
+}
+
+test "mid_fld: panic bc" {
+  let _ = mid_fld(3, 5, 0)   //~ PANIC "mid_fld: panic bc"
+}
+
+test "seq_fld: no panic" {
+  assert seq_fld(3, 1, 2) == 662239
+  assert seq_fld(5, 2, 4) == 936684
+  assert seq_fld(3, 1, 0) == 706393
+}
+
+test "seq_fld: panic a" {
+  let _ = seq_fld(0, 1, 2)   //~ PANIC "seq_fld: panic a"
+}
+
+test "seq_fld: panic a2" {
+  let _ = seq_fld(0, 1, 5)   //~ PANIC "seq_fld: panic a2"
+}
+
+test "tri_cidx: no panic" {
+  assert tri_cidx(3, 1, 2) == 359654
+  assert tri_cidx(5, 2, 4) == 35534
+}
+
+test "tri_cidx: panic a" {
+  let _ = tri_cidx(0, 1, 2)   //~ PANIC "tri_cidx: panic a"
+}
+
+test "tri_cidx: panic b" {
+  let _ = tri_cidx(3, 5, 2)   //~ PANIC "tri_cidx: panic b"
+}
+
+test "tri_cidx: panic c" {
+  let _ = tri_cidx(3, 1, 0)   //~ PANIC "tri_cidx: panic c"
+}
+
+test "tri_cidx: panic ab" {
+  let _ = tri_cidx(0, 5, 2)   //~ PANIC "tri_cidx: panic ab"
+}
+
+test "tri_cidx: panic bc" {
+  let _ = tri_cidx(3, 5, 0)   //~ PANIC "tri_cidx: panic bc"
+}
+
+test "rep_cidx: no panic" {
+  assert rep_cidx(3, 1, 2) == 785840
+  assert rep_cidx(5, 2, 4) == 841130
+}
+
+test "rep_cidx: panic a" {
+  let _ = rep_cidx(0, 1, 2)   //~ PANIC "rep_cidx: panic a"
+}
+
+test "rep_cidx: panic b" {
+  let _ = rep_cidx(3, 5, 2)   //~ PANIC "rep_cidx: panic b"
+}
+
+test "rep_cidx: panic c" {
+  let _ = rep_cidx(3, 1, 0)   //~ PANIC "rep_cidx: panic c"
+}
+
+test "rep_cidx: panic ab" {
+  let _ = rep_cidx(0, 5, 2)   //~ PANIC "rep_cidx: panic ab"
+}
+
+test "rep_cidx: panic bc" {
+  let _ = rep_cidx(3, 5, 0)   //~ PANIC "rep_cidx: panic bc"
+}
+
+test "eg_cidx: no panic" {
+  assert eg_cidx(3, 1, 2) == 130980
+  assert eg_cidx(5, 2, 4) == 497435
+}
+
+test "eg_cidx: panic a" {
+  let _ = eg_cidx(0, 1, 2)   //~ PANIC "eg_cidx: panic a"
+}
+
+test "eg_cidx: panic b" {
+  let _ = eg_cidx(3, 5, 2)   //~ PANIC "eg_cidx: panic b"
+}
+
+test "eg_cidx: panic c" {
+  let _ = eg_cidx(3, 1, 0)   //~ PANIC "eg_cidx: panic c"
+}
+
+test "eg_cidx: panic ab" {
+  let _ = eg_cidx(0, 5, 2)   //~ PANIC "eg_cidx: panic ab"
+}
+
+test "eg_cidx: panic bc" {
+  let _ = eg_cidx(3, 5, 0)   //~ PANIC "eg_cidx: panic bc"
+}
+
+test "mid_cidx: no panic" {
+  assert mid_cidx(3, 1, 2) == 863994
+  assert mid_cidx(5, 2, 4) == 361596
+}
+
+test "mid_cidx: panic a" {
+  let _ = mid_cidx(0, 1, 2)   //~ PANIC "mid_cidx: panic a"
+}
+
+test "mid_cidx: panic b" {
+  let _ = mid_cidx(3, 5, 2)   //~ PANIC "mid_cidx: panic b"
+}
+
+test "mid_cidx: panic c" {
+  let _ = mid_cidx(3, 1, 0)   //~ PANIC "mid_cidx: panic c"
+}
+
+test "mid_cidx: panic ab" {
+  let _ = mid_cidx(0, 5, 2)   //~ PANIC "mid_cidx: panic ab"
+}
+
+test "mid_cidx: panic bc" {
+  let _ = mid_cidx(3, 5, 0)   //~ PANIC "mid_cidx: panic bc"
+}
+
+test "seq_cidx: no panic" {
+  assert seq_cidx(3, 1, 2) == 388913
+  assert seq_cidx(5, 2, 4) == 209241
+  assert seq_cidx(3, 1, 0) == 817626
+}
+
+test "seq_cidx: panic a" {
+  let _ = seq_cidx(0, 1, 2)   //~ PANIC "seq_cidx: panic a"
+}
+
+test "seq_cidx: panic a2" {
+  let _ = seq_cidx(0, 1, 5)   //~ PANIC "seq_cidx: panic a2"
+}
+
+test "tri_vidx: no panic" {
+  assert tri_vidx(3, 1, 2, 1) == 359654
+  assert tri_vidx(5, 2, 4, 2) == 878478
+}
+
+test "tri_vidx: panic a" {
+  let _ = tri_vidx(0, 1, 2, 1)   //~ PANIC "tri_vidx: panic a"
+}
+
+test "tri_vidx: panic b" {
+  let _ = tri_vidx(3, 5, 2, 1)   //~ PANIC "tri_vidx: panic b"
+}
+
+test "tri_vidx: panic c" {
+  let _ = tri_vidx(3, 1, 0, 1)   //~ PANIC "tri_vidx: panic c"
+}
+
+test "tri_vidx: panic ab" {
+  let _ = tri_vidx(0, 5, 2, 1)   //~ PANIC "tri_vidx: panic ab"
+}
+
+test "tri_vidx: panic bc" {
+  let _ = tri_vidx(3, 5, 0, 1)   //~ PANIC "tri_vidx: panic bc"
+}
+
+test "tri_vidx: panic i9" {
+  let _ = tri_vidx(3, 1, 2, 9)   //~ PANIC "tri_vidx: panic i9"
+}
+
+test "tri_vidx: panic a_i9" {
+  let _ = tri_vidx(0, 1, 2, 9)   //~ PANIC "tri_vidx: panic a_i9"
+}
+
+test "tri_vidx: panic b_i9" {
+  let _ = tri_vidx(3, 5, 2, 9)   //~ PANIC "tri_vidx: panic b_i9"
+}
+
+test "rep_vidx: no panic" {
+  assert rep_vidx(3, 1, 2, 1) == 785840
+  assert rep_vidx(5, 2, 4, 2) == 404997
+}
+
+test "rep_vidx: panic a" {
+  let _ = rep_vidx(0, 1, 2, 1)   //~ PANIC "rep_vidx: panic a"
+}
+
+test "rep_vidx: panic b" {
+  let _ = rep_vidx(3, 5, 2, 1)   //~ PANIC "rep_vidx: panic b"
+}
+
+test "rep_vidx: panic c" {
+  let _ = rep_vidx(3, 1, 0, 1)   //~ PANIC "rep_vidx: panic c"
+}
+
+test "rep_vidx: panic ab" {
+  let _ = rep_vidx(0, 5, 2, 1)   //~ PANIC "rep_vidx: panic ab"
+}
+
+test "rep_vidx: panic bc" {
+  let _ = rep_vidx(3, 5, 0, 1)   //~ PANIC "rep_vidx: panic bc"
+}
+
+test "rep_vidx: panic i9" {
+  let _ = rep_vidx(3, 1, 2, 9)   //~ PANIC "rep_vidx: panic i9"
+}
+
+test "rep_vidx: panic a_i9" {
+  let _ = rep_vidx(0, 1, 2, 9)   //~ PANIC "rep_vidx: panic a_i9"
+}
+
+test "rep_vidx: panic b_i9" {
+  let _ = rep_vidx(3, 5, 2, 9)   //~ PANIC "rep_vidx: panic b_i9"
+}
+
+test "eg_vidx: no panic" {
+  assert eg_vidx(3, 1, 2, 1) == 130980
+  assert eg_vidx(5, 2, 4, 2) == 201378
+}
+
+test "eg_vidx: panic a" {
+  let _ = eg_vidx(0, 1, 2, 1)   //~ PANIC "eg_vidx: panic a"
+}
+
+test "eg_vidx: panic b" {
+  let _ = eg_vidx(3, 5, 2, 1)   //~ PANIC "eg_vidx: panic b"
+}
+
+test "eg_vidx: panic c" {
+  let _ = eg_vidx(3, 1, 0, 1)   //~ PANIC "eg_vidx: panic c"
+}
+
+test "eg_vidx: panic ab" {
+  let _ = eg_vidx(0, 5, 2, 1)   //~ PANIC "eg_vidx: panic ab"
+}
+
+test "eg_vidx: panic bc" {
+  let _ = eg_vidx(3, 5, 0, 1)   //~ PANIC "eg_vidx: panic bc"
+}
+
+test "eg_vidx: panic i9" {
+  let _ = eg_vidx(3, 1, 2, 9)   //~ PANIC "eg_vidx: panic i9"
+}
+
+test "eg_vidx: panic a_i9" {
+  let _ = eg_vidx(0, 1, 2, 9)   //~ PANIC "eg_vidx: panic a_i9"
+}
+
+test "eg_vidx: panic b_i9" {
+  let _ = eg_vidx(3, 5, 2, 9)   //~ PANIC "eg_vidx: panic b_i9"
+}
+
+test "mid_vidx: no panic" {
+  assert mid_vidx(3, 1, 2, 1) == 863994
+  assert mid_vidx(5, 2, 4, 2) == 491904
+}
+
+test "mid_vidx: panic a" {
+  let _ = mid_vidx(0, 1, 2, 1)   //~ PANIC "mid_vidx: panic a"
+}
+
+test "mid_vidx: panic b" {
+  let _ = mid_vidx(3, 5, 2, 1)   //~ PANIC "mid_vidx: panic b"
+}
+
+test "mid_vidx: panic c" {
+  let _ = mid_vidx(3, 1, 0, 1)   //~ PANIC "mid_vidx: panic c"
+}
+
+test "mid_vidx: panic ab" {
+  let _ = mid_vidx(0, 5, 2, 1)   //~ PANIC "mid_vidx: panic ab"
+}
+
+test "mid_vidx: panic bc" {
+  let _ = mid_vidx(3, 5, 0, 1)   //~ PANIC "mid_vidx: panic bc"
+}
+
+test "mid_vidx: panic i9" {
+  let _ = mid_vidx(3, 1, 2, 9)   //~ PANIC "mid_vidx: panic i9"
+}
+
+test "mid_vidx: panic a_i9" {
+  let _ = mid_vidx(0, 1, 2, 9)   //~ PANIC "mid_vidx: panic a_i9"
+}
+
+test "mid_vidx: panic b_i9" {
+  let _ = mid_vidx(3, 5, 2, 9)   //~ PANIC "mid_vidx: panic b_i9"
+}
+
+test "seq_vidx: no panic" {
+  assert seq_vidx(3, 1, 2, 1) == 388913
+  assert seq_vidx(5, 2, 4, 2) == 662805
+  assert seq_vidx(3, 1, 0, 1) == 817626
+}
+
+test "seq_vidx: panic a" {
+  let _ = seq_vidx(0, 1, 2, 1)   //~ PANIC "seq_vidx: panic a"
+}
+
+test "seq_vidx: panic a2" {
+  let _ = seq_vidx(0, 1, 5, 1)   //~ PANIC "seq_vidx: panic a2"
+}
+
+test "seq_vidx: panic i9" {
+  let _ = seq_vidx(3, 1, 2, 9)   //~ PANIC "seq_vidx: panic i9"
+}
+
+test "seq_vidx: panic a_i9" {
+  let _ = seq_vidx(0, 1, 2, 9)   //~ PANIC "seq_vidx: panic a_i9"
+}
+
+test "tri_call: no panic" {
+  assert tri_call(3, 1, 2) == 221449
+  assert tri_call(5, 2, 4) == 173421
+}
+
+test "tri_call: panic a" {
+  let _ = tri_call(0, 1, 2)   //~ PANIC "tri_call: panic a"
+}
+
+test "tri_call: panic b" {
+  let _ = tri_call(3, 5, 2)   //~ PANIC "tri_call: panic b"
+}
+
+test "tri_call: panic c" {
+  let _ = tri_call(3, 1, 0)   //~ PANIC "tri_call: panic c"
+}
+
+test "tri_call: panic ab" {
+  let _ = tri_call(0, 5, 2)   //~ PANIC "tri_call: panic ab"
+}
+
+test "tri_call: panic bc" {
+  let _ = tri_call(3, 5, 0)   //~ PANIC "tri_call: panic bc"
+}
+
+test "rep_call: no panic" {
+  assert rep_call(3, 1, 2) == 606592
+  assert rep_call(5, 2, 4) == 576177
+}
+
+test "rep_call: panic a" {
+  let _ = rep_call(0, 1, 2)   //~ PANIC "rep_call: panic a"
+}
+
+test "rep_call: panic b" {
+  let _ = rep_call(3, 5, 2)   //~ PANIC "rep_call: panic b"
+}
+
+test "rep_call: panic c" {
+  let _ = rep_call(3, 1, 0)   //~ PANIC "rep_call: panic c"
+}
+
+test "rep_call: panic ab" {
+  let _ = rep_call(0, 5, 2)   //~ PANIC "rep_call: panic ab"
+}
+
+test "rep_call: panic bc" {
+  let _ = rep_call(3, 5, 0)   //~ PANIC "rep_call: panic bc"
+}
+
+test "eg_call: no panic" {
+  assert eg_call(3, 1, 2) == 838319
+  assert eg_call(5, 2, 4) == 331679
+}
+
+test "eg_call: panic a" {
+  let _ = eg_call(0, 1, 2)   //~ PANIC "eg_call: panic a"
+}
+
+test "eg_call: panic b" {
+  let _ = eg_call(3, 5, 2)   //~ PANIC "eg_call: panic b"
+}
+
+test "eg_call: panic c" {
+  let _ = eg_call(3, 1, 0)   //~ PANIC "eg_call: panic c"
+}
+
+test "eg_call: panic ab" {
+  let _ = eg_call(0, 5, 2)   //~ PANIC "eg_call: panic ab"
+}
+
+test "eg_call: panic bc" {
+  let _ = eg_call(3, 5, 0)   //~ PANIC "eg_call: panic bc"
+}
+
+test "mid_call: no panic" {
+  assert mid_call(3, 1, 2) == 438520
+  assert mid_call(5, 2, 4) == 456489
+}
+
+test "mid_call: panic a" {
+  let _ = mid_call(0, 1, 2)   //~ PANIC "mid_call: panic a"
+}
+
+test "mid_call: panic b" {
+  let _ = mid_call(3, 5, 2)   //~ PANIC "mid_call: panic b"
+}
+
+test "mid_call: panic c" {
+  let _ = mid_call(3, 1, 0)   //~ PANIC "mid_call: panic c"
+}
+
+test "mid_call: panic ab" {
+  let _ = mid_call(0, 5, 2)   //~ PANIC "mid_call: panic ab"
+}
+
+test "mid_call: panic bc" {
+  let _ = mid_call(3, 5, 0)   //~ PANIC "mid_call: panic bc"
+}
+
+test "seq_call: no panic" {
+  assert seq_call(3, 1, 2) == 495164
+  assert seq_call(5, 2, 4) == 687350
+  assert seq_call(3, 1, 0) == 56706
+}
+
+test "seq_call: panic a" {
+  let _ = seq_call(0, 1, 2)   //~ PANIC "seq_call: panic a"
+}
+
+test "seq_call: panic a2" {
+  let _ = seq_call(0, 1, 5)   //~ PANIC "seq_call: panic a2"
+}
+
+test "tri_nrvo: no panic" {
+  assert tri_nrvo(3, 1, 2) == 221449
+  assert tri_nrvo(5, 2, 4) == 173421
+}
+
+test "tri_nrvo: panic a" {
+  let _ = tri_nrvo(0, 1, 2)   //~ PANIC "tri_nrvo: panic a"
+}
+
+test "tri_nrvo: panic b" {
+  let _ = tri_nrvo(3, 5, 2)   //~ PANIC "tri_nrvo: panic b"
+}
+
+test "tri_nrvo: panic c" {
+  let _ = tri_nrvo(3, 1, 0)   //~ PANIC "tri_nrvo: panic c"
+}
+
+test "tri_nrvo: panic ab" {
+  let _ = tri_nrvo(0, 5, 2)   //~ PANIC "tri_nrvo: panic ab"
+}
+
+test "tri_nrvo: panic bc" {
+  let _ = tri_nrvo(3, 5, 0)   //~ PANIC "tri_nrvo: panic bc"
+}
+
+test "rep_nrvo: no panic" {
+  assert rep_nrvo(3, 1, 2) == 606592
+  assert rep_nrvo(5, 2, 4) == 576177
+}
+
+test "rep_nrvo: panic a" {
+  let _ = rep_nrvo(0, 1, 2)   //~ PANIC "rep_nrvo: panic a"
+}
+
+test "rep_nrvo: panic b" {
+  let _ = rep_nrvo(3, 5, 2)   //~ PANIC "rep_nrvo: panic b"
+}
+
+test "rep_nrvo: panic c" {
+  let _ = rep_nrvo(3, 1, 0)   //~ PANIC "rep_nrvo: panic c"
+}
+
+test "rep_nrvo: panic ab" {
+  let _ = rep_nrvo(0, 5, 2)   //~ PANIC "rep_nrvo: panic ab"
+}
+
+test "rep_nrvo: panic bc" {
+  let _ = rep_nrvo(3, 5, 0)   //~ PANIC "rep_nrvo: panic bc"
+}
+
+test "eg_nrvo: no panic" {
+  assert eg_nrvo(3, 1, 2) == 838319
+  assert eg_nrvo(5, 2, 4) == 331679
+}
+
+test "eg_nrvo: panic a" {
+  let _ = eg_nrvo(0, 1, 2)   //~ PANIC "eg_nrvo: panic a"
+}
+
+test "eg_nrvo: panic b" {
+  let _ = eg_nrvo(3, 5, 2)   //~ PANIC "eg_nrvo: panic b"
+}
+
+test "eg_nrvo: panic c" {
+  let _ = eg_nrvo(3, 1, 0)   //~ PANIC "eg_nrvo: panic c"
+}
+
+test "eg_nrvo: panic ab" {
+  let _ = eg_nrvo(0, 5, 2)   //~ PANIC "eg_nrvo: panic ab"
+}
+
+test "eg_nrvo: panic bc" {
+  let _ = eg_nrvo(3, 5, 0)   //~ PANIC "eg_nrvo: panic bc"
+}
+
+test "mid_nrvo: no panic" {
+  assert mid_nrvo(3, 1, 2) == 438520
+  assert mid_nrvo(5, 2, 4) == 456489
+}
+
+test "mid_nrvo: panic a" {
+  let _ = mid_nrvo(0, 1, 2)   //~ PANIC "mid_nrvo: panic a"
+}
+
+test "mid_nrvo: panic b" {
+  let _ = mid_nrvo(3, 5, 2)   //~ PANIC "mid_nrvo: panic b"
+}
+
+test "mid_nrvo: panic c" {
+  let _ = mid_nrvo(3, 1, 0)   //~ PANIC "mid_nrvo: panic c"
+}
+
+test "mid_nrvo: panic ab" {
+  let _ = mid_nrvo(0, 5, 2)   //~ PANIC "mid_nrvo: panic ab"
+}
+
+test "mid_nrvo: panic bc" {
+  let _ = mid_nrvo(3, 5, 0)   //~ PANIC "mid_nrvo: panic bc"
+}
+
+test "seq_nrvo: no panic" {
+  assert seq_nrvo(3, 1, 2) == 495164
+  assert seq_nrvo(5, 2, 4) == 687350
+  assert seq_nrvo(3, 1, 0) == 56706
+}
+
+test "seq_nrvo: panic a" {
+  let _ = seq_nrvo(0, 1, 2)   //~ PANIC "seq_nrvo: panic a"
+}
+
+test "seq_nrvo: panic a2" {
+  let _ = seq_nrvo(0, 1, 5)   //~ PANIC "seq_nrvo: panic a2"
+}
+
+test "tri_nrvoa: no panic" {
+  assert tri_nrvoa(3, 1, 2) == 221449
+  assert tri_nrvoa(5, 2, 4) == 173421
+}
+
+test "tri_nrvoa: panic a" {
+  let _ = tri_nrvoa(0, 1, 2)   //~ PANIC "tri_nrvoa: panic a"
+}
+
+test "tri_nrvoa: panic b" {
+  let _ = tri_nrvoa(3, 5, 2)   //~ PANIC "tri_nrvoa: panic b"
+}
+
+test "tri_nrvoa: panic c" {
+  let _ = tri_nrvoa(3, 1, 0)   //~ PANIC "tri_nrvoa: panic c"
+}
+
+test "tri_nrvoa: panic ab" {
+  let _ = tri_nrvoa(0, 5, 2)   //~ PANIC "tri_nrvoa: panic ab"
+}
+
+test "tri_nrvoa: panic bc" {
+  let _ = tri_nrvoa(3, 5, 0)   //~ PANIC "tri_nrvoa: panic bc"
+}
+
+test "rep_nrvoa: no panic" {
+  assert rep_nrvoa(3, 1, 2) == 606592
+  assert rep_nrvoa(5, 2, 4) == 576177
+}
+
+test "rep_nrvoa: panic a" {
+  let _ = rep_nrvoa(0, 1, 2)   //~ PANIC "rep_nrvoa: panic a"
+}
+
+test "rep_nrvoa: panic b" {
+  let _ = rep_nrvoa(3, 5, 2)   //~ PANIC "rep_nrvoa: panic b"
+}
+
+test "rep_nrvoa: panic c" {
+  let _ = rep_nrvoa(3, 1, 0)   //~ PANIC "rep_nrvoa: panic c"
+}
+
+test "rep_nrvoa: panic ab" {
+  let _ = rep_nrvoa(0, 5, 2)   //~ PANIC "rep_nrvoa: panic ab"
+}
+
+test "rep_nrvoa: panic bc" {
+  let _ = rep_nrvoa(3, 5, 0)   //~ PANIC "rep_nrvoa: panic bc"
+}
+
+test "eg_nrvoa: no panic" {
+  assert eg_nrvoa(3, 1, 2) == 838319
+  assert eg_nrvoa(5, 2, 4) == 331679
+}
+
+test "eg_nrvoa: panic a" {
+  let _ = eg_nrvoa(0, 1, 2)   //~ PANIC "eg_nrvoa: panic a"
+}
+
+test "eg_nrvoa: panic b" {
+  let _ = eg_nrvoa(3, 5, 2)   //~ PANIC "eg_nrvoa: panic b"
+}
+
+test "eg_nrvoa: panic c" {
+  let _ = eg_nrvoa(3, 1, 0)   //~ PANIC "eg_nrvoa: panic c"
+}
+
+test "eg_nrvoa: panic ab" {
+  let _ = eg_nrvoa(0, 5, 2)   //~ PANIC "eg_nrvoa: panic ab"
+}
+
+test "eg_nrvoa: panic bc" {
+  let _ = eg_nrvoa(3, 5, 0)   //~ PANIC "eg_nrvoa: panic bc"
+}
+
+test "mid_nrvoa: no panic" {
+  assert mid_nrvoa(3, 1, 2) == 438520
+  assert mid_nrvoa(5, 2, 4) == 456489
+}
+
+test "mid_nrvoa: panic a" {
+  let _ = mid_nrvoa(0, 1, 2)   //~ PANIC "mid_nrvoa: panic a"
+}
+
+test "mid_nrvoa: panic b" {
+  let _ = mid_nrvoa(3, 5, 2)   //~ PANIC "mid_nrvoa: panic b"
+}
+
+test "mid_nrvoa: panic c" {
+  let _ = mid_nrvoa(3, 1, 0)   //~ PANIC "mid_nrvoa: panic c"
+}
+
+test "mid_nrvoa: panic ab" {
+  let _ = mid_nrvoa(0, 5, 2)   //~ PANIC "mid_nrvoa: panic ab"
+}
+
+test "mid_nrvoa: panic bc" {
+  let _ = mid_nrvoa(3, 5, 0)   //~ PANIC "mid_nrvoa: panic bc"
+}
+
+test "seq_nrvoa: no panic" {
+  assert seq_nrvoa(3, 1, 2) == 495164
+  assert seq_nrvoa(5, 2, 4) == 687350
+  assert seq_nrvoa(3, 1, 0) == 56706
+}
+
+test "seq_nrvoa: panic a" {
+  let _ = seq_nrvoa(0, 1, 2)   //~ PANIC "seq_nrvoa: panic a"
+}
+
+test "seq_nrvoa: panic a2" {
+  let _ = seq_nrvoa(0, 1, 5)   //~ PANIC "seq_nrvoa: panic a2"
+}
+
+test "arm_new: no panic" {
+  assert arm_new(0, 3, 1) == 831937
+  assert arm_new(1, 3, 1) == 179239
+}
+
+test "arm_new: panic c0,a0,b1" {
+  let _ = arm_new(0, 0, 1)   //~ PANIC "arm_new: panic c0,a0,b1"
+}
+
+test "arm_new: panic c0,a3,b5" {
+  let _ = arm_new(0, 3, 5)   //~ PANIC "arm_new: panic c0,a3,b5"
+}
+
+test "arm_new: panic c0,a0,b5" {
+  let _ = arm_new(0, 0, 5)   //~ PANIC "arm_new: panic c0,a0,b5"
+}
+
+test "arm_new: panic c1,a0,b1" {
+  let _ = arm_new(1, 0, 1)   //~ PANIC "arm_new: panic c1,a0,b1"
+}
+
+test "arm_new: panic c1,a3,b5" {
+  let _ = arm_new(1, 3, 5)   //~ PANIC "arm_new: panic c1,a3,b5"
+}
+
+test "arm_new: panic c1,a0,b5" {
+  let _ = arm_new(1, 0, 5)   //~ PANIC "arm_new: panic c1,a0,b5"
+}
+
+test "arm_fld: no panic" {
+  assert arm_fld(0, 3, 1) == 390792
+  assert arm_fld(1, 3, 1) == 889471
+}
+
+test "arm_fld: panic c0,a0,b1" {
+  let _ = arm_fld(0, 0, 1)   //~ PANIC "arm_fld: panic c0,a0,b1"
+}
+
+test "arm_fld: panic c0,a3,b5" {
+  let _ = arm_fld(0, 3, 5)   //~ PANIC "arm_fld: panic c0,a3,b5"
+}
+
+test "arm_fld: panic c0,a0,b5" {
+  let _ = arm_fld(0, 0, 5)   //~ PANIC "arm_fld: panic c0,a0,b5"
+}
+
+test "arm_fld: panic c1,a0,b1" {
+  let _ = arm_fld(1, 0, 1)   //~ PANIC "arm_fld: panic c1,a0,b1"
+}
+
+test "arm_fld: panic c1,a3,b5" {
+  let _ = arm_fld(1, 3, 5)   //~ PANIC "arm_fld: panic c1,a3,b5"
+}
+
+test "arm_fld: panic c1,a0,b5" {
+  let _ = arm_fld(1, 0, 5)   //~ PANIC "arm_fld: panic c1,a0,b5"
+}
+
+test "arm_vidx: no panic" {
+  assert arm_vidx(0, 3, 1) == 436236
+  assert arm_vidx(1, 3, 1) == 298314
+  assert arm_vidx(2, 3, 1) == 184513
+  assert arm_vidx(3, 3, 1) == 430226
+  assert arm_vidx(4, 3, 1) == 445456
+}
+
+test "arm_vidx: panic c0,a0,b1" {
+  let _ = arm_vidx(0, 0, 1)   //~ PANIC "arm_vidx: panic c0,a0,b1"
+}
+
+test "arm_vidx: panic c0,a3,b5" {
+  let _ = arm_vidx(0, 3, 5)   //~ PANIC "arm_vidx: panic c0,a3,b5"
+}
+
+test "arm_vidx: panic c0,a0,b5" {
+  let _ = arm_vidx(0, 0, 5)   //~ PANIC "arm_vidx: panic c0,a0,b5"
+}
+
+test "arm_vidx: panic c1,a0,b1" {
+  let _ = arm_vidx(1, 0, 1)   //~ PANIC "arm_vidx: panic c1,a0,b1"
+}
+
+test "arm_vidx: panic c1,a3,b5" {
+  let _ = arm_vidx(1, 3, 5)   //~ PANIC "arm_vidx: panic c1,a3,b5"
+}
+
+test "arm_vidx: panic c1,a0,b5" {
+  let _ = arm_vidx(1, 0, 5)   //~ PANIC "arm_vidx: panic c1,a0,b5"
+}
+
+test "arm_vidx: panic c2,a0,b1" {
+  let _ = arm_vidx(2, 0, 1)   //~ PANIC "arm_vidx: panic c2,a0,b1"
+}
+
+test "arm_vidx: panic c2,a3,b5" {
+  let _ = arm_vidx(2, 3, 5)   //~ PANIC "arm_vidx: panic c2,a3,b5"
+}
+
+test "arm_vidx: panic c2,a0,b5" {
+  let _ = arm_vidx(2, 0, 5)   //~ PANIC "arm_vidx: panic c2,a0,b5"
+}
+
+test "arm_vidx: panic c3,a0,b1" {
+  let _ = arm_vidx(3, 0, 1)   //~ PANIC "arm_vidx: panic c3,a0,b1"
+}
+
+test "arm_vidx: panic c3,a3,b5" {
+  let _ = arm_vidx(3, 3, 5)   //~ PANIC "arm_vidx: panic c3,a3,b5"
+}
+
+test "arm_vidx: panic c3,a0,b5" {
+  let _ = arm_vidx(3, 0, 5)   //~ PANIC "arm_vidx: panic c3,a0,b5"
+}
+
+test "arm_vidx: panic c4,a0,b1" {
+  let _ = arm_vidx(4, 0, 1)   //~ PANIC "arm_vidx: panic c4,a0,b1"
+}
+
+test "arm_vidx: panic c4,a3,b5" {
+  let _ = arm_vidx(4, 3, 5)   //~ PANIC "arm_vidx: panic c4,a3,b5"
+}
+
+test "arm_vidx: panic c4,a0,b5" {
+  let _ = arm_vidx(4, 0, 5)   //~ PANIC "arm_vidx: panic c4,a0,b5"
+}
+
+test "arm_match: no panic" {
+  assert arm_match(0, 3, 1) == 390792
+  assert arm_match(1, 3, 1) == 889471
+  assert arm_match(2, 3, 1) == 500805
+  assert arm_match(2, 3, 5) == 500805
+}
+
+test "arm_match: panic c0,a0,b1" {
+  let _ = arm_match(0, 0, 1)   //~ PANIC "arm_match: panic c0,a0,b1"
+}
+
+test "arm_match: panic c0,a3,b5" {
+  let _ = arm_match(0, 3, 5)   //~ PANIC "arm_match: panic c0,a3,b5"
+}
+
+test "arm_match: panic c0,a0,b5" {
+  let _ = arm_match(0, 0, 5)   //~ PANIC "arm_match: panic c0,a0,b5"
+}
+
+test "arm_match: panic c1,a0,b1" {
+  let _ = arm_match(1, 0, 1)   //~ PANIC "arm_match: panic c1,a0,b1"
+}
+
+test "arm_match: panic c1,a3,b5" {
+  let _ = arm_match(1, 3, 5)   //~ PANIC "arm_match: panic c1,a3,b5"
+}
+
+test "arm_match: panic c1,a0,b5" {
+  let _ = arm_match(1, 0, 5)   //~ PANIC "arm_match: panic c1,a0,b5"
+}
+
+test "arm_match: panic c2,a0,b1" {
+  let _ = arm_match(2, 0, 1)   //~ PANIC "arm_match: panic c2,a0,b1"
+}
+
+test "arm_match: panic c2,a0,b5" {
+  let _ = arm_match(2, 0, 5)   //~ PANIC "arm_match: panic c2,a0,b5"
+}
+
+test "eff_read: no panic" {
+  assert eff_read(0) == 998057
+  assert eff_read(1) == 935909
+  assert eff_read(2) == 276892
+}
+
+test "eff_read: panic k0 = 3" {
+  let _ = eff_read(3)   //~ PANIC "eff_read: panic k0 = 3"
+}
+
+test "eff_write: no panic" {
+  assert eff_write(0) == 16265
+  assert eff_write(1) == 688183
+  assert eff_write(2) == 157500
+  assert eff_write(3) == 829666
+}
+
+test "eff_nine: no panic" {
+  assert eff_nine(0) == 866591
+  assert eff_nine(1) == 246954
+  assert eff_nine(2) == 271860
+}
+
+test "eff_field: no panic" {
+  assert eff_field(0) == 101818
+  assert eff_field(1) == 880158
+  assert eff_field(2) == 312641
+}
+
+test "eff_after: no panic" {
+  assert eff_after(0) == 972719
+  assert eff_after(1) == 987321
+  assert eff_after(3) == 139217
+}
+
+test "eff_index_panic: no panic" {
+  assert eff_index_panic(3, 1, 2) == 838308
+  assert eff_index_panic(5, 2, 6) == 969460
+}
+
+test "eff_index_panic: panic a" {
+  let _ = eff_index_panic(0, 1, 2)   //~ PANIC "eff_index_panic: panic a"
+}
+
+test "eff_index_panic: panic b" {
+  let _ = eff_index_panic(3, 5, 2)   //~ PANIC "eff_index_panic: panic b"
+}
+
+test "eff_index_panic: panic z" {
+  let _ = eff_index_panic(3, 1, 0)   //~ PANIC "eff_index_panic: panic z"
+}
+
+test "eff_index_panic: panic az" {
+  let _ = eff_index_panic(0, 1, 0)   //~ PANIC "eff_index_panic: panic az"
+}
+
+test "eff_index_panic: panic bz" {
+  let _ = eff_index_panic(3, 5, 0)   //~ PANIC "eff_index_panic: panic bz"
+}
+
+test "eff_index_panic: panic i6" {
+  let _ = eff_index_panic(3, 1, 1)   //~ PANIC "eff_index_panic: panic i6"
+}
+
+test "eff_index_panic: panic a_i6" {
+  let _ = eff_index_panic(0, 1, 1)   //~ PANIC "eff_index_panic: panic a_i6"
+}
+
+test "eff_inout: no panic" {
+  assert eff_inout(3, 1) == 831937
+  assert eff_inout(5, 3) == 212101
+}
+
+test "eff_inout: panic a" {
+  let _ = eff_inout(0, 1)   //~ PANIC "eff_inout: panic a"
+}
+
+test "eff_inout: panic b" {
+  let _ = eff_inout(3, 5)   //~ PANIC "eff_inout: panic b"
+}
+
+test "eff_inout: panic ab" {
+  let _ = eff_inout(0, 5)   //~ PANIC "eff_inout: panic ab"
+}
+
+test "exit_whole: no panic" {
+  assert exit_whole(3, 2) == 64164
+  assert exit_whole(5, 4) == 849308
+  assert exit_whole(3, 0) == 396052
+}
+
+test "exit_whole: panic a" {
+  let _ = exit_whole(0, 2)   //~ PANIC "exit_whole: panic a"
+}
+
+test "exit_whole: panic ac" {
+  let _ = exit_whole(0, 0)   //~ PANIC "exit_whole: panic ac"
+}
+
+test "exit_first: no panic" {
+  assert exit_first(3, 2) == 713800
+  assert exit_first(5, 4) == 360255
+  assert exit_first(3, 0) == 396052
+  assert exit_first(0, 0) == 396052
+}
+
+test "exit_first: panic a" {
+  let _ = exit_first(0, 2)   //~ PANIC "exit_first: panic a"
+}
+
+test "exit_field: no panic" {
+  assert exit_field(3, 2) == 594868
+  assert exit_field(5, 4) == 391607
+  assert exit_field(3, 0) == 320175
+}
+
+test "exit_field: panic a" {
+  let _ = exit_field(0, 2)   //~ PANIC "exit_field: panic a"
+}
+
+test "exit_field: panic ac" {
+  let _ = exit_field(0, 0)   //~ PANIC "exit_field: panic ac"
+}
+
+test "exit_idx: no panic" {
+  assert exit_idx(1, 3, 2) == 858877
+  assert exit_idx(1, 5, 4) == 620041
+  assert exit_idx(1, 3, 0) == 621547
+  assert exit_idx(2, 3, 2) == 910726
+  assert exit_idx(9, 3, 0) == 621547
+}
+
+test "exit_idx: panic a" {
+  let _ = exit_idx(1, 0, 2)   //~ PANIC "exit_idx: panic a"
+}
+
+test "exit_idx: panic ac" {
+  let _ = exit_idx(1, 0, 0)   //~ PANIC "exit_idx: panic ac"
+}
+
+test "exit_idx: panic i9" {
+  let _ = exit_idx(9, 3, 2)   //~ PANIC "exit_idx: panic i9"
+}
+
+test "exit_idx: panic i9_a" {
+  let _ = exit_idx(9, 0, 2)   //~ PANIC "exit_idx: panic i9_a"
+}
+
+test "exit_rep: no panic" {
+  assert exit_rep(3, 2) == 213187
+  assert exit_rep(5, 4) == 165851
+  assert exit_rep(3, 0) == 735986
+  assert exit_rep(0, 0) == 735986
+}
+
+test "exit_rep: panic a" {
+  let _ = exit_rep(0, 2)   //~ PANIC "exit_rep: panic a"
+}
+
+test "exit_enum: no panic" {
+  assert exit_enum(3, 2) == 793838
+  assert exit_enum(5, 4) == 578979
+  assert exit_enum(3, 0) == 568680
+}
+
+test "exit_enum: panic a" {
+  let _ = exit_enum(0, 2)   //~ PANIC "exit_enum: panic a"
+}
+
+test "exit_enum: panic ac" {
+  let _ = exit_enum(0, 0)   //~ PANIC "exit_enum: panic ac"
+}
+
+test "clo_lit: no panic" {
+  assert clo_lit(1, 2) == 858010
+  assert clo_lit(3, 5) == 707748
+}
+
+test "clo_lit: panic a0,c2" {
+  let _ = clo_lit(0, 2)   //~ PANIC "clo_lit: panic a0,c2"
+}
+
+test "clo_lit: panic a2,c0" {
+  let _ = clo_lit(2, 0)   //~ PANIC "clo_lit: panic a2,c0"
+}
+
+test "clo_lit: panic a0,c0" {
+  let _ = clo_lit(0, 0)   //~ PANIC "clo_lit: panic a0,c0"
+}
+
+test "clo_fld: no panic" {
+  assert clo_fld(1, 2) == 258504
+  assert clo_fld(3, 5) == 600397
+}
+
+test "clo_fld: panic a0,c2" {
+  let _ = clo_fld(0, 2)   //~ PANIC "clo_fld: panic a0,c2"
+}
+
+test "clo_fld: panic a2,c0" {
+  let _ = clo_fld(2, 0)   //~ PANIC "clo_fld: panic a2,c0"
+}
+
+test "clo_fld: panic a0,c0" {
+  let _ = clo_fld(0, 0)   //~ PANIC "clo_fld: panic a0,c0"
+}

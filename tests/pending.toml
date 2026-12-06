@@ -177,6 +177,13 @@ note = "値の match の一般経路（リテラル・ガード・タプル・�
 
 [[pending]]
 kind = "test-case"
+target = "tests/host/lit_dest_par_c.onsa"
+reasons = ["S-1177"]
+until = "W8-12"
+note = "fn の本体の `par`（複製）が今は E0821（S-1177 の決定 4、W8-12 で fn の側を実装）。リテラルの要素を par が作る形の、要素の順と panic の網（W8-05 U5/t）"
+
+[[pending]]
+kind = "test-case"
 target = "tests/spec/semantics/fn_values.onsa"
 reasons = ["R-08"]
 until = "W8-09"
@@ -886,10 +893,3 @@ target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
 until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
-
-[[pending]]
-kind = "gate"
-target = "c-gcc/tests/host/match_enum_literal_c.onsa[host]"
-reasons = ["R-550"]
-until = "W8-05"
-note = "欄を持つ列挙子のリテラル（直に、let、構造体の欄）を対象にした match の届かない腕が、共用体の初期化していない欄を読み、gcc-15 の -O0 が -Wmaybe-uninitialized で落ちる（-O2 と clang は通る、値は正しい）。宛先を要素ごとの文で作る W8-05 で直す"

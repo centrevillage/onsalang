@@ -1,0 +1,2198 @@
+// onsa.toml
+// [package]
+// name = "enum_literal_places_all_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "elp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§7", "§12.7", "§3.5", "§13.4"]
+//
+// # W8-05 U5/t2: every case of the U5/t files below, put together in one package (the C is built once). The groups, rows and `test` blocks are the ones of the files; a top-level name that two files share is renamed with a number.
+// # (from enum_literal_places_a_c.onsa)
+// # W8-05 U5/t, group C (R-550's kind; spec §7: a `match` takes the arm of the variant that the subject is, and the arms of the other variants are not reached; §12.7: an enum literal is built in the place it is put, and the place may be
+// # a new local, an existing local, a field, an element, a return value, a payload; §13.4: the C and the interpreter give the same values). `E` has five variants whose payloads differ in size: `A` (none), `B(U32)`, `C(U32, U32)`,
+// # `D(Big)` and `F(U32, Two)`. Each exported function puts the literal of one variant (named in the function: `new_c` is the variant `C`) in a place and reads it with a `match` that has an arm for every variant, so an arm of another
+// # variant reads fields that the value does not have and is not reached. The value of the arms: A is 5, B(v) is v, C(v, w) is 100 v + w, D(b) is b[0] + b[3] (of `bg(x)` = x, x + 1, x + 2, x + 3: 2 x + 3), F(k, t) is 1000 k + t.l[1] + t.r[2]
+// # (of `Two { l: bg(x), r: bg(y) }`: (x + 1) + (y + 2)). The literals: A is `E.A`, B is `E.B(x)`, C is `E.C(x, y)`, D is `E.D(bg(x))` and F is `E.F(y, Two { l: bg(x), r: bg(y) })`; the neighbours of the place are read with the same
+// # `val` (a field adds `r * 10 + n`; a tuple `r * 10 + 3`; an array of three folds (the element before) * 100 + r, then * 100 + the element after). Worked out by hand from §7, never from an output.
+// # (from enum_literal_places_b_c.onsa: the same text as above)
+// # (from enum_literal_places_c_c.onsa: the same text as above)
+// # (from enum_literal_places_d_c.onsa: the same text as above)
+//
+// [[test.host]]
+// name = "c: a new local gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.new_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.new_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.new_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.new_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: a new local gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.new_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.var_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.var_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.var_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.var_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.var_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that holds a variant with two words gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.varc_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that holds a variant with two words gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.varc_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that holds a variant with two words gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.varc_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that holds a variant with two words gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.varc_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: an existing local that holds a variant with two words gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.varc_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a new struct gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.fldn_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 51 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 51 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 51 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a new struct gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.fldn_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 31 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 71 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a new struct gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.fldn_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3041 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7021 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 51 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a new struct gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.fldn_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 91 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 171 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 31 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of a new struct gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.fldn_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 40101 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 20121 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50081 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing struct gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.flda_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 51 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 51 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 51 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing struct gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.flda_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 31 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 71 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 1 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing struct gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.flda_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3041 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7021 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 51 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing struct gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.flda_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 91 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 171 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 31 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field of an existing struct gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.flda_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 40101 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 20121 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50081 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.tup_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 53 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 53 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 53 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.tup_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 33 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 73 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.tup_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3043 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7023 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 53 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.tup_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 93 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 173 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 33 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of a tuple gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.tup_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 40103 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 20123 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50083 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrl_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 71506 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 71506 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 71506 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrl_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 71306 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 71706 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 71006 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrl_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 101406 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 141206 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 71506 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrl_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 71906 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 72706 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 71306 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array literal gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrl_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 472006 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 272206 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 571806 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a constant index gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrc_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 50602 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 50602 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50602 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a constant index gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrc_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 50402 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 50802 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50102 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a constant index gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrc_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 80502 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 120302 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50602 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a constant index gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrc_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 51002 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 51802 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 50402 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a constant index gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrc_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 451102 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 251302 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 550902 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a variable index gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrv_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4, i = 0 }, status = 0, result = 368005 },
+//   { call = "fn", args = { x = 3, y = 4, i = 1 }, status = 0, result = 382005 },
+//   { call = "fn", args = { x = 3, y = 4, i = 2 }, status = 0, result = 271005 },
+//   { call = "fn", args = { x = 7, y = 2, i = 1 }, status = 0, result = 382005 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a variable index gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrv_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4, i = 0 }, status = 0, result = 270003 },
+//   { call = "fn", args = { x = 3, y = 4, i = 1 }, status = 0, result = 368003 },
+//   { call = "fn", args = { x = 3, y = 4, i = 2 }, status = 0, result = 269003 },
+//   { call = "fn", args = { x = 7, y = 2, i = 1 }, status = 0, result = 396007 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a variable index gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrv_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4, i = 0 }, status = 0, result = 15019304 },
+//   { call = "fn", args = { x = 3, y = 4, i = 1 }, status = 0, result = 2475304 },
+//   { call = "fn", args = { x = 3, y = 4, i = 2 }, status = 0, result = 570304 },
+//   { call = "fn", args = { x = 7, y = 2, i = 1 }, status = 0, result = 5261702 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a variable index gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrv_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4, i = 0 }, status = 0, result = 564009 },
+//   { call = "fn", args = { x = 3, y = 4, i = 1 }, status = 0, result = 410009 },
+//   { call = "fn", args = { x = 3, y = 4, i = 2 }, status = 0, result = 275009 },
+//   { call = "fn", args = { x = 7, y = 2, i = 1 }, status = 0, result = 466017 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element of an array with a variable index gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.arrv_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4, i = 0 }, status = 0, result = 196617010 },
+//   { call = "fn", args = { x = 3, y = 4, i = 1 }, status = 0, result = 28421010 },
+//   { call = "fn", args = { x = 3, y = 4, i = 2 }, status = 0, result = 4280010 },
+//   { call = "fn", args = { x = 7, y = 2, i = 1 }, status = 0, result = 14433012 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.ret_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.ret_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.ret_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.ret_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (the tail) gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.ret_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (an arm of an `if`) gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.retb_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (an arm of an `if`) gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.retb_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (an arm of an `if`) gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.retb_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (an arm of an `if`) gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.retb_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: the return value of a function (an arm of an `if`) gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.retb_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.opt_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.opt_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.opt_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.opt_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of `Some` gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.opt_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of a variant of another enum gets A and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.inen_a"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of a variant of another enum gets B and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.inen_b"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of a variant of another enum gets C and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.inen_c"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 304 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 702 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of a variant of another enum gets D and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.inen_d"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 3 },
+// ]
+//
+// [[test.host]]
+// name = "c: the payload of a variant of another enum gets F and is read by a `match`"
+// target = "host"
+// fn = "enum_literal_places_all_c.inen_f"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 4010 },
+//   { call = "fn", args = { x = 7, y = 2 }, status = 0, result = 2012 },
+//   { call = "fn", args = { x = 0, y = 5 }, status = 0, result = 5008 },
+// ]
+//
+
+pub struct Big {
+  xs: [U32; 4],
+}
+
+pub struct Two {
+  l: Big,
+  r: Big,
+}
+
+// Payloads of different sizes: none, one word, two words, a `Big`, a word and a `Two`.
+pub enum E {
+  A,
+  B(U32),
+  C(U32, U32),
+  D(Big),
+  F(U32, Two),
+}
+
+pub enum G {
+  W(E),
+  Z,
+}
+
+pub struct H {
+  m: E,
+  n: U32,
+}
+
+fn bg(v: U32) -> Big {
+  Big { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// The value of an enum, with an arm for every variant.
+fn val(e: E) -> U32 {
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn new_a(x: U32, y: U32) -> U32 {
+  let e = E.A
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn new_b(x: U32, y: U32) -> U32 {
+  let e = E.B(x)
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn new_c(x: U32, y: U32) -> U32 {
+  let e = E.C(x, y)
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn new_d(x: U32, y: U32) -> U32 {
+  let e = E.D(bg(x))
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn new_f(x: U32, y: U32) -> U32 {
+  let e = E.F(y, Two { l: bg(x), r: bg(y) })
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn var_a(x: U32, y: U32) -> U32 {
+  var e = E.B(99)
+  e = E.A
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn var_b(x: U32, y: U32) -> U32 {
+  var e = E.B(99)
+  e = E.B(x)
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn var_c(x: U32, y: U32) -> U32 {
+  var e = E.B(99)
+  e = E.C(x, y)
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn var_d(x: U32, y: U32) -> U32 {
+  var e = E.B(99)
+  e = E.D(bg(x))
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn var_f(x: U32, y: U32) -> U32 {
+  var e = E.B(99)
+  e = E.F(y, Two { l: bg(x), r: bg(y) })
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn varc_a(x: U32, y: U32) -> U32 {
+  var e = E.C(98, 99)
+  e = E.A
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn varc_b(x: U32, y: U32) -> U32 {
+  var e = E.C(98, 99)
+  e = E.B(x)
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn varc_c(x: U32, y: U32) -> U32 {
+  var e = E.C(98, 99)
+  e = E.C(x, y)
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn varc_d(x: U32, y: U32) -> U32 {
+  var e = E.C(98, 99)
+  e = E.D(bg(x))
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn varc_f(x: U32, y: U32) -> U32 {
+  var e = E.C(98, 99)
+  e = E.F(y, Two { l: bg(x), r: bg(y) })
+  match e {
+    E.A => 5,
+    E.B(v) => v,
+    E.C(v, w) => v * 100 + w,
+    E.D(b) => b.xs[0] + b.xs[3],
+    E.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+pub struct Big1 {
+  xs: [U32; 4],
+}
+
+pub struct Two1 {
+  l: Big1,
+  r: Big1,
+}
+
+// Payloads of different sizes: none, one word, two words, a `Big`, a word and a `Two`.
+pub enum E1 {
+  A,
+  B(U32),
+  C(U32, U32),
+  D(Big1),
+  F(U32, Two1),
+}
+
+pub enum G1 {
+  W(E1),
+  Z,
+}
+
+pub struct H1 {
+  m: E1,
+  n: U32,
+}
+
+fn bg_1(v: U32) -> Big1 {
+  Big1 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// The value of an enum, with an arm for every variant.
+fn val_1(e: E1) -> U32 {
+  match e {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn fldn_a(x: U32, y: U32) -> U32 {
+  let p = H1 { m: E1.A, n: 1 }
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn fldn_b(x: U32, y: U32) -> U32 {
+  let p = H1 { m: E1.B(x), n: 1 }
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn fldn_c(x: U32, y: U32) -> U32 {
+  let p = H1 { m: E1.C(x, y), n: 1 }
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn fldn_d(x: U32, y: U32) -> U32 {
+  let p = H1 { m: E1.D(bg_1(x)), n: 1 }
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn fldn_f(x: U32, y: U32) -> U32 {
+  let p = H1 { m: E1.F(y, Two1 { l: bg_1(x), r: bg_1(y) }), n: 1 }
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn flda_a(x: U32, y: U32) -> U32 {
+  var p = H1 { m: E1.D(bg_1(9)), n: 1 }
+  p.m = E1.A
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn flda_b(x: U32, y: U32) -> U32 {
+  var p = H1 { m: E1.D(bg_1(9)), n: 1 }
+  p.m = E1.B(x)
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn flda_c(x: U32, y: U32) -> U32 {
+  var p = H1 { m: E1.D(bg_1(9)), n: 1 }
+  p.m = E1.C(x, y)
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn flda_d(x: U32, y: U32) -> U32 {
+  var p = H1 { m: E1.D(bg_1(9)), n: 1 }
+  p.m = E1.D(bg_1(x))
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn flda_f(x: U32, y: U32) -> U32 {
+  var p = H1 { m: E1.D(bg_1(9)), n: 1 }
+  p.m = E1.F(y, Two1 { l: bg_1(x), r: bg_1(y) })
+  let r = match p.m {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + p.n
+}
+
+@export
+pub fn tup_a(x: U32, y: U32) -> U32 {
+  let t = (E1.A, 3)
+  let r = match t.0 {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + t.1
+}
+
+@export
+pub fn tup_b(x: U32, y: U32) -> U32 {
+  let t = (E1.B(x), 3)
+  let r = match t.0 {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + t.1
+}
+
+@export
+pub fn tup_c(x: U32, y: U32) -> U32 {
+  let t = (E1.C(x, y), 3)
+  let r = match t.0 {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + t.1
+}
+
+@export
+pub fn tup_d(x: U32, y: U32) -> U32 {
+  let t = (E1.D(bg_1(x)), 3)
+  let r = match t.0 {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + t.1
+}
+
+@export
+pub fn tup_f(x: U32, y: U32) -> U32 {
+  let t = (E1.F(y, Two1 { l: bg_1(x), r: bg_1(y) }), 3)
+  let r = match t.0 {
+    E1.A => 5,
+    E1.B(v) => v,
+    E1.C(v, w) => v * 100 + w,
+    E1.D(b) => b.xs[0] + b.xs[3],
+    E1.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  r * 10 + t.1
+}
+
+pub struct Big2 {
+  xs: [U32; 4],
+}
+
+pub struct Two2 {
+  l: Big2,
+  r: Big2,
+}
+
+// Payloads of different sizes: none, one word, two words, a `Big`, a word and a `Two`.
+pub enum E2 {
+  A,
+  B(U32),
+  C(U32, U32),
+  D(Big2),
+  F(U32, Two2),
+}
+
+pub enum G2 {
+  W(E2),
+  Z,
+}
+
+pub struct H2 {
+  m: E2,
+  n: U32,
+}
+
+fn bg_2(v: U32) -> Big2 {
+  Big2 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// The value of an enum, with an arm for every variant.
+fn val_2(e: E2) -> U32 {
+  match e {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn arrl_a(x: U32, y: U32) -> U32 {
+  let es = [E2.B(7), E2.A, E2.F(1, Two2 { l: bg_2(1), r: bg_2(2) })]
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrl_b(x: U32, y: U32) -> U32 {
+  let es = [E2.B(7), E2.B(x), E2.F(1, Two2 { l: bg_2(1), r: bg_2(2) })]
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrl_c(x: U32, y: U32) -> U32 {
+  let es = [E2.B(7), E2.C(x, y), E2.F(1, Two2 { l: bg_2(1), r: bg_2(2) })]
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrl_d(x: U32, y: U32) -> U32 {
+  let es = [E2.B(7), E2.D(bg_2(x)), E2.F(1, Two2 { l: bg_2(1), r: bg_2(2) })]
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrl_f(x: U32, y: U32) -> U32 {
+  let es = [E2.B(7), E2.F(y, Two2 { l: bg_2(x), r: bg_2(y) }), E2.F(1, Two2 { l: bg_2(1), r: bg_2(2) })]
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrc_a(x: U32, y: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[1] = E2.A
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrc_b(x: U32, y: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[1] = E2.B(x)
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrc_c(x: U32, y: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[1] = E2.C(x, y)
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrc_d(x: U32, y: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[1] = E2.D(bg_2(x))
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrc_f(x: U32, y: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[1] = E2.F(y, Two2 { l: bg_2(x), r: bg_2(y) })
+  let r = match es[1] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  (val_2(es[0]) * 100 + r) * 100 + val_2(es[2])
+}
+
+@export
+pub fn arrv_a(x: U32, y: U32, i: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[i] = E2.A
+  let r = match es[i] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  var h = 0
+  for k in 0 ..< 3 {
+    h = h * 7 + val_2(es[k])
+  }
+  h * 1000 + r
+}
+
+@export
+pub fn arrv_b(x: U32, y: U32, i: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[i] = E2.B(x)
+  let r = match es[i] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  var h = 0
+  for k in 0 ..< 3 {
+    h = h * 7 + val_2(es[k])
+  }
+  h * 1000 + r
+}
+
+@export
+pub fn arrv_c(x: U32, y: U32, i: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[i] = E2.C(x, y)
+  let r = match es[i] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  var h = 0
+  for k in 0 ..< 3 {
+    h = h * 7 + val_2(es[k])
+  }
+  h * 1000 + r
+}
+
+@export
+pub fn arrv_d(x: U32, y: U32, i: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[i] = E2.D(bg_2(x))
+  let r = match es[i] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  var h = 0
+  for k in 0 ..< 3 {
+    h = h * 7 + val_2(es[k])
+  }
+  h * 1000 + r
+}
+
+@export
+pub fn arrv_f(x: U32, y: U32, i: U32) -> U32 {
+  var es = [E2.A, E2.B(3), E2.C(1, 2)]
+  es[i] = E2.F(y, Two2 { l: bg_2(x), r: bg_2(y) })
+  let r = match es[i] {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+  var h = 0
+  for k in 0 ..< 3 {
+    h = h * 7 + val_2(es[k])
+  }
+  h * 1000 + r
+}
+
+fn mk_ret_a(x: U32, y: U32) -> E2 {
+  E2.A
+}
+
+@export
+pub fn ret_a(x: U32, y: U32) -> U32 {
+  let e = mk_ret_a(x, y)
+  match e {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_ret_b(x: U32, y: U32) -> E2 {
+  E2.B(x)
+}
+
+@export
+pub fn ret_b(x: U32, y: U32) -> U32 {
+  let e = mk_ret_b(x, y)
+  match e {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_ret_c(x: U32, y: U32) -> E2 {
+  E2.C(x, y)
+}
+
+@export
+pub fn ret_c(x: U32, y: U32) -> U32 {
+  let e = mk_ret_c(x, y)
+  match e {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_ret_d(x: U32, y: U32) -> E2 {
+  E2.D(bg_2(x))
+}
+
+@export
+pub fn ret_d(x: U32, y: U32) -> U32 {
+  let e = mk_ret_d(x, y)
+  match e {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_ret_f(x: U32, y: U32) -> E2 {
+  E2.F(y, Two2 { l: bg_2(x), r: bg_2(y) })
+}
+
+@export
+pub fn ret_f(x: U32, y: U32) -> U32 {
+  let e = mk_ret_f(x, y)
+  match e {
+    E2.A => 5,
+    E2.B(v) => v,
+    E2.C(v, w) => v * 100 + w,
+    E2.D(b) => b.xs[0] + b.xs[3],
+    E2.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+pub struct Big3 {
+  xs: [U32; 4],
+}
+
+pub struct Two3 {
+  l: Big3,
+  r: Big3,
+}
+
+// Payloads of different sizes: none, one word, two words, a `Big`, a word and a `Two`.
+pub enum E3 {
+  A,
+  B(U32),
+  C(U32, U32),
+  D(Big3),
+  F(U32, Two3),
+}
+
+pub enum G3 {
+  W(E3),
+  Z,
+}
+
+pub struct H3 {
+  m: E3,
+  n: U32,
+}
+
+fn bg_3(v: U32) -> Big3 {
+  Big3 { xs: [v, v + 1, v + 2, v + 3] }
+}
+
+// The value of an enum, with an arm for every variant.
+fn val_3(e: E3) -> U32 {
+  match e {
+    E3.A => 5,
+    E3.B(v) => v,
+    E3.C(v, w) => v * 100 + w,
+    E3.D(b) => b.xs[0] + b.xs[3],
+    E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_retb_a(c: U32, x: U32, y: U32) -> E3 {
+  if c == 0 {
+    E3.B(c)
+  } else {
+    E3.A
+  }
+}
+
+@export
+pub fn retb_a(x: U32, y: U32) -> U32 {
+  let e = mk_retb_a(x + 1, x, y)
+  match e {
+    E3.A => 5,
+    E3.B(v) => v,
+    E3.C(v, w) => v * 100 + w,
+    E3.D(b) => b.xs[0] + b.xs[3],
+    E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_retb_b(c: U32, x: U32, y: U32) -> E3 {
+  if c == 0 {
+    E3.B(c)
+  } else {
+    E3.B(x)
+  }
+}
+
+@export
+pub fn retb_b(x: U32, y: U32) -> U32 {
+  let e = mk_retb_b(x + 1, x, y)
+  match e {
+    E3.A => 5,
+    E3.B(v) => v,
+    E3.C(v, w) => v * 100 + w,
+    E3.D(b) => b.xs[0] + b.xs[3],
+    E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_retb_c(c: U32, x: U32, y: U32) -> E3 {
+  if c == 0 {
+    E3.B(c)
+  } else {
+    E3.C(x, y)
+  }
+}
+
+@export
+pub fn retb_c(x: U32, y: U32) -> U32 {
+  let e = mk_retb_c(x + 1, x, y)
+  match e {
+    E3.A => 5,
+    E3.B(v) => v,
+    E3.C(v, w) => v * 100 + w,
+    E3.D(b) => b.xs[0] + b.xs[3],
+    E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_retb_d(c: U32, x: U32, y: U32) -> E3 {
+  if c == 0 {
+    E3.B(c)
+  } else {
+    E3.D(bg_3(x))
+  }
+}
+
+@export
+pub fn retb_d(x: U32, y: U32) -> U32 {
+  let e = mk_retb_d(x + 1, x, y)
+  match e {
+    E3.A => 5,
+    E3.B(v) => v,
+    E3.C(v, w) => v * 100 + w,
+    E3.D(b) => b.xs[0] + b.xs[3],
+    E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+fn mk_retb_f(c: U32, x: U32, y: U32) -> E3 {
+  if c == 0 {
+    E3.B(c)
+  } else {
+    E3.F(y, Two3 { l: bg_3(x), r: bg_3(y) })
+  }
+}
+
+@export
+pub fn retb_f(x: U32, y: U32) -> U32 {
+  let e = mk_retb_f(x + 1, x, y)
+  match e {
+    E3.A => 5,
+    E3.B(v) => v,
+    E3.C(v, w) => v * 100 + w,
+    E3.D(b) => b.xs[0] + b.xs[3],
+    E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+  }
+}
+
+@export
+pub fn opt_a(x: U32, y: U32) -> U32 {
+  let o = Some(E3.A)
+  match o {
+    Some(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    None => 0,
+  }
+}
+
+@export
+pub fn opt_b(x: U32, y: U32) -> U32 {
+  let o = Some(E3.B(x))
+  match o {
+    Some(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    None => 0,
+  }
+}
+
+@export
+pub fn opt_c(x: U32, y: U32) -> U32 {
+  let o = Some(E3.C(x, y))
+  match o {
+    Some(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    None => 0,
+  }
+}
+
+@export
+pub fn opt_d(x: U32, y: U32) -> U32 {
+  let o = Some(E3.D(bg_3(x)))
+  match o {
+    Some(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    None => 0,
+  }
+}
+
+@export
+pub fn opt_f(x: U32, y: U32) -> U32 {
+  let o = Some(E3.F(y, Two3 { l: bg_3(x), r: bg_3(y) }))
+  match o {
+    Some(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    None => 0,
+  }
+}
+
+@export
+pub fn inen_a(x: U32, y: U32) -> U32 {
+  let q = G3.W(E3.A)
+  match q {
+    G3.W(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    G3.Z => 1,
+  }
+}
+
+@export
+pub fn inen_b(x: U32, y: U32) -> U32 {
+  let q = G3.W(E3.B(x))
+  match q {
+    G3.W(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    G3.Z => 1,
+  }
+}
+
+@export
+pub fn inen_c(x: U32, y: U32) -> U32 {
+  let q = G3.W(E3.C(x, y))
+  match q {
+    G3.W(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    G3.Z => 1,
+  }
+}
+
+@export
+pub fn inen_d(x: U32, y: U32) -> U32 {
+  let q = G3.W(E3.D(bg_3(x)))
+  match q {
+    G3.W(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    G3.Z => 1,
+  }
+}
+
+@export
+pub fn inen_f(x: U32, y: U32) -> U32 {
+  let q = G3.W(E3.F(y, Two3 { l: bg_3(x), r: bg_3(y) }))
+  match q {
+    G3.W(e) => match e {
+      E3.A => 5,
+      E3.B(v) => v,
+      E3.C(v, w) => v * 100 + w,
+      E3.D(b) => b.xs[0] + b.xs[3],
+      E3.F(k, tw) => k * 1000 + tw.l.xs[1] + tw.r.xs[2],
+    },
+    G3.Z => 1,
+  }
+}
+
+test "new_a: no panic" {
+  assert new_a(3, 4) == 5
+  assert new_a(7, 2) == 5
+  assert new_a(0, 5) == 5
+}
+
+test "new_b: no panic" {
+  assert new_b(3, 4) == 3
+  assert new_b(7, 2) == 7
+  assert new_b(0, 5) == 0
+}
+
+test "new_c: no panic" {
+  assert new_c(3, 4) == 304
+  assert new_c(7, 2) == 702
+  assert new_c(0, 5) == 5
+}
+
+test "new_d: no panic" {
+  assert new_d(3, 4) == 9
+  assert new_d(7, 2) == 17
+  assert new_d(0, 5) == 3
+}
+
+test "new_f: no panic" {
+  assert new_f(3, 4) == 4010
+  assert new_f(7, 2) == 2012
+  assert new_f(0, 5) == 5008
+}
+
+test "var_a: no panic" {
+  assert var_a(3, 4) == 5
+  assert var_a(7, 2) == 5
+  assert var_a(0, 5) == 5
+}
+
+test "var_b: no panic" {
+  assert var_b(3, 4) == 3
+  assert var_b(7, 2) == 7
+  assert var_b(0, 5) == 0
+}
+
+test "var_c: no panic" {
+  assert var_c(3, 4) == 304
+  assert var_c(7, 2) == 702
+  assert var_c(0, 5) == 5
+}
+
+test "var_d: no panic" {
+  assert var_d(3, 4) == 9
+  assert var_d(7, 2) == 17
+  assert var_d(0, 5) == 3
+}
+
+test "var_f: no panic" {
+  assert var_f(3, 4) == 4010
+  assert var_f(7, 2) == 2012
+  assert var_f(0, 5) == 5008
+}
+
+test "varc_a: no panic" {
+  assert varc_a(3, 4) == 5
+  assert varc_a(7, 2) == 5
+  assert varc_a(0, 5) == 5
+}
+
+test "varc_b: no panic" {
+  assert varc_b(3, 4) == 3
+  assert varc_b(7, 2) == 7
+  assert varc_b(0, 5) == 0
+}
+
+test "varc_c: no panic" {
+  assert varc_c(3, 4) == 304
+  assert varc_c(7, 2) == 702
+  assert varc_c(0, 5) == 5
+}
+
+test "varc_d: no panic" {
+  assert varc_d(3, 4) == 9
+  assert varc_d(7, 2) == 17
+  assert varc_d(0, 5) == 3
+}
+
+test "varc_f: no panic" {
+  assert varc_f(3, 4) == 4010
+  assert varc_f(7, 2) == 2012
+  assert varc_f(0, 5) == 5008
+}
+
+test "fldn_a: no panic" {
+  assert fldn_a(3, 4) == 51
+  assert fldn_a(7, 2) == 51
+  assert fldn_a(0, 5) == 51
+}
+
+test "fldn_b: no panic" {
+  assert fldn_b(3, 4) == 31
+  assert fldn_b(7, 2) == 71
+  assert fldn_b(0, 5) == 1
+}
+
+test "fldn_c: no panic" {
+  assert fldn_c(3, 4) == 3041
+  assert fldn_c(7, 2) == 7021
+  assert fldn_c(0, 5) == 51
+}
+
+test "fldn_d: no panic" {
+  assert fldn_d(3, 4) == 91
+  assert fldn_d(7, 2) == 171
+  assert fldn_d(0, 5) == 31
+}
+
+test "fldn_f: no panic" {
+  assert fldn_f(3, 4) == 40101
+  assert fldn_f(7, 2) == 20121
+  assert fldn_f(0, 5) == 50081
+}
+
+test "flda_a: no panic" {
+  assert flda_a(3, 4) == 51
+  assert flda_a(7, 2) == 51
+  assert flda_a(0, 5) == 51
+}
+
+test "flda_b: no panic" {
+  assert flda_b(3, 4) == 31
+  assert flda_b(7, 2) == 71
+  assert flda_b(0, 5) == 1
+}
+
+test "flda_c: no panic" {
+  assert flda_c(3, 4) == 3041
+  assert flda_c(7, 2) == 7021
+  assert flda_c(0, 5) == 51
+}
+
+test "flda_d: no panic" {
+  assert flda_d(3, 4) == 91
+  assert flda_d(7, 2) == 171
+  assert flda_d(0, 5) == 31
+}
+
+test "flda_f: no panic" {
+  assert flda_f(3, 4) == 40101
+  assert flda_f(7, 2) == 20121
+  assert flda_f(0, 5) == 50081
+}
+
+test "tup_a: no panic" {
+  assert tup_a(3, 4) == 53
+  assert tup_a(7, 2) == 53
+  assert tup_a(0, 5) == 53
+}
+
+test "tup_b: no panic" {
+  assert tup_b(3, 4) == 33
+  assert tup_b(7, 2) == 73
+  assert tup_b(0, 5) == 3
+}
+
+test "tup_c: no panic" {
+  assert tup_c(3, 4) == 3043
+  assert tup_c(7, 2) == 7023
+  assert tup_c(0, 5) == 53
+}
+
+test "tup_d: no panic" {
+  assert tup_d(3, 4) == 93
+  assert tup_d(7, 2) == 173
+  assert tup_d(0, 5) == 33
+}
+
+test "tup_f: no panic" {
+  assert tup_f(3, 4) == 40103
+  assert tup_f(7, 2) == 20123
+  assert tup_f(0, 5) == 50083
+}
+
+test "arrl_a: no panic" {
+  assert arrl_a(3, 4) == 71506
+  assert arrl_a(7, 2) == 71506
+  assert arrl_a(0, 5) == 71506
+}
+
+test "arrl_b: no panic" {
+  assert arrl_b(3, 4) == 71306
+  assert arrl_b(7, 2) == 71706
+  assert arrl_b(0, 5) == 71006
+}
+
+test "arrl_c: no panic" {
+  assert arrl_c(3, 4) == 101406
+  assert arrl_c(7, 2) == 141206
+  assert arrl_c(0, 5) == 71506
+}
+
+test "arrl_d: no panic" {
+  assert arrl_d(3, 4) == 71906
+  assert arrl_d(7, 2) == 72706
+  assert arrl_d(0, 5) == 71306
+}
+
+test "arrl_f: no panic" {
+  assert arrl_f(3, 4) == 472006
+  assert arrl_f(7, 2) == 272206
+  assert arrl_f(0, 5) == 571806
+}
+
+test "arrc_a: no panic" {
+  assert arrc_a(3, 4) == 50602
+  assert arrc_a(7, 2) == 50602
+  assert arrc_a(0, 5) == 50602
+}
+
+test "arrc_b: no panic" {
+  assert arrc_b(3, 4) == 50402
+  assert arrc_b(7, 2) == 50802
+  assert arrc_b(0, 5) == 50102
+}
+
+test "arrc_c: no panic" {
+  assert arrc_c(3, 4) == 80502
+  assert arrc_c(7, 2) == 120302
+  assert arrc_c(0, 5) == 50602
+}
+
+test "arrc_d: no panic" {
+  assert arrc_d(3, 4) == 51002
+  assert arrc_d(7, 2) == 51802
+  assert arrc_d(0, 5) == 50402
+}
+
+test "arrc_f: no panic" {
+  assert arrc_f(3, 4) == 451102
+  assert arrc_f(7, 2) == 251302
+  assert arrc_f(0, 5) == 550902
+}
+
+test "arrv_a: no panic" {
+  assert arrv_a(3, 4, 0) == 368005
+  assert arrv_a(3, 4, 1) == 382005
+  assert arrv_a(3, 4, 2) == 271005
+  assert arrv_a(7, 2, 1) == 382005
+}
+
+test "arrv_b: no panic" {
+  assert arrv_b(3, 4, 0) == 270003
+  assert arrv_b(3, 4, 1) == 368003
+  assert arrv_b(3, 4, 2) == 269003
+  assert arrv_b(7, 2, 1) == 396007
+}
+
+test "arrv_c: no panic" {
+  assert arrv_c(3, 4, 0) == 15019304
+  assert arrv_c(3, 4, 1) == 2475304
+  assert arrv_c(3, 4, 2) == 570304
+  assert arrv_c(7, 2, 1) == 5261702
+}
+
+test "arrv_d: no panic" {
+  assert arrv_d(3, 4, 0) == 564009
+  assert arrv_d(3, 4, 1) == 410009
+  assert arrv_d(3, 4, 2) == 275009
+  assert arrv_d(7, 2, 1) == 466017
+}
+
+test "arrv_f: no panic" {
+  assert arrv_f(3, 4, 0) == 196617010
+  assert arrv_f(3, 4, 1) == 28421010
+  assert arrv_f(3, 4, 2) == 4280010
+  assert arrv_f(7, 2, 1) == 14433012
+}
+
+test "ret_a: no panic" {
+  assert ret_a(3, 4) == 5
+  assert ret_a(7, 2) == 5
+  assert ret_a(0, 5) == 5
+}
+
+test "ret_b: no panic" {
+  assert ret_b(3, 4) == 3
+  assert ret_b(7, 2) == 7
+  assert ret_b(0, 5) == 0
+}
+
+test "ret_c: no panic" {
+  assert ret_c(3, 4) == 304
+  assert ret_c(7, 2) == 702
+  assert ret_c(0, 5) == 5
+}
+
+test "ret_d: no panic" {
+  assert ret_d(3, 4) == 9
+  assert ret_d(7, 2) == 17
+  assert ret_d(0, 5) == 3
+}
+
+test "ret_f: no panic" {
+  assert ret_f(3, 4) == 4010
+  assert ret_f(7, 2) == 2012
+  assert ret_f(0, 5) == 5008
+}
+
+test "retb_a: no panic" {
+  assert retb_a(3, 4) == 5
+  assert retb_a(7, 2) == 5
+  assert retb_a(0, 5) == 5
+}
+
+test "retb_b: no panic" {
+  assert retb_b(3, 4) == 3
+  assert retb_b(7, 2) == 7
+  assert retb_b(0, 5) == 0
+}
+
+test "retb_c: no panic" {
+  assert retb_c(3, 4) == 304
+  assert retb_c(7, 2) == 702
+  assert retb_c(0, 5) == 5
+}
+
+test "retb_d: no panic" {
+  assert retb_d(3, 4) == 9
+  assert retb_d(7, 2) == 17
+  assert retb_d(0, 5) == 3
+}
+
+test "retb_f: no panic" {
+  assert retb_f(3, 4) == 4010
+  assert retb_f(7, 2) == 2012
+  assert retb_f(0, 5) == 5008
+}
+
+test "opt_a: no panic" {
+  assert opt_a(3, 4) == 5
+  assert opt_a(7, 2) == 5
+  assert opt_a(0, 5) == 5
+}
+
+test "opt_b: no panic" {
+  assert opt_b(3, 4) == 3
+  assert opt_b(7, 2) == 7
+  assert opt_b(0, 5) == 0
+}
+
+test "opt_c: no panic" {
+  assert opt_c(3, 4) == 304
+  assert opt_c(7, 2) == 702
+  assert opt_c(0, 5) == 5
+}
+
+test "opt_d: no panic" {
+  assert opt_d(3, 4) == 9
+  assert opt_d(7, 2) == 17
+  assert opt_d(0, 5) == 3
+}
+
+test "opt_f: no panic" {
+  assert opt_f(3, 4) == 4010
+  assert opt_f(7, 2) == 2012
+  assert opt_f(0, 5) == 5008
+}
+
+test "inen_a: no panic" {
+  assert inen_a(3, 4) == 5
+  assert inen_a(7, 2) == 5
+  assert inen_a(0, 5) == 5
+}
+
+test "inen_b: no panic" {
+  assert inen_b(3, 4) == 3
+  assert inen_b(7, 2) == 7
+  assert inen_b(0, 5) == 0
+}
+
+test "inen_c: no panic" {
+  assert inen_c(3, 4) == 304
+  assert inen_c(7, 2) == 702
+  assert inen_c(0, 5) == 5
+}
+
+test "inen_d: no panic" {
+  assert inen_d(3, 4) == 9
+  assert inen_d(7, 2) == 17
+  assert inen_d(0, 5) == 3
+}
+
+test "inen_f: no panic" {
+  assert inen_f(3, 4) == 4010
+  assert inen_f(7, 2) == 2012
+  assert inen_f(0, 5) == 5008
+}

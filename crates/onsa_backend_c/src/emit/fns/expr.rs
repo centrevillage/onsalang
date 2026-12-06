@@ -152,6 +152,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let vs = self.operands(&refs)?;
                 Ok(format!("(({tn}){})", consts::array_init(self.cx, e.ty, &vs)))
             }
+            // Of more than 8, a loop in a temporary (`build`).
+            ExprKind::Repeat { n, .. } if *n > 8 => self.named(e),
             ExprKind::Repeat { elem, n } => {
                 let tn = self.cx.names.name(e.ty);
                 let v = self.once(elem)?;
@@ -160,16 +162,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 if *n == 0 {
                     self.line(&format!("(void){v};"));
                 }
-                if *n <= 8 {
-                    return Ok(format!("(({tn}){})", consts::array_init(self.cx, e.ty, &vec![v; *n as usize])));
-                }
-                let (t, _) = self.temp(e.ty);
-                self.line(&format!("{tn} {t};"));
-                self.open("{");
-                self.line("uint32_t onsa_i;");
-                self.line(&format!("for (onsa_i = 0; onsa_i < {n}; onsa_i++) {t}.a[onsa_i] = {v};"));
-                self.close("}");
-                Ok(t)
+                Ok(format!("(({tn}){})", consts::array_init(self.cx, e.ty, &vec![v; *n as usize])))
             }
             ExprKind::Tuple(xs) => {
                 let tn = self.cx.names.name(e.ty);
@@ -185,7 +178,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let xs = self.lvalue(x)?;
                 Ok(format!("{xs}.tag"))
             }
-            // A form, or a block, only stands at a root (V-09): `root_value`, `assign_to`, `expr_stmt`.
+            // A form only stands at a root (V-09): `root_value`, `assign_to`,
+            // `expr_stmt`; a block of a value is in no normal form, at a root neither.
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) => {
                 onsa_diag::internal::bug(Some(e.span), "internal C backend error: a form in a tree (V-09)")
             }

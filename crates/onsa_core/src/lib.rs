@@ -27,7 +27,7 @@ mod tests;
 
 pub use dump::{dump, dump_item};
 pub use ir::*;
-pub use layout::{FieldLayout, FlowLayout, RecordLayout, TyFacts, flow_layout, size_align};
+pub use layout::{FieldLayout, FlowLayout, RecordLayout, TyFacts, flow_layout, record_extent, size_align};
 pub use lower::flow::{FlowFns, FlowMeta};
 pub use lower::{GenericArg, LowerFailure, LowerOptions, lower, lower_with};
 pub use onsa_sema::def::{ParamInfo, ParamKey, ParamKind, ParamNumber};

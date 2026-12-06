@@ -282,6 +282,12 @@ pub fn size_align(m: &Module, ty: CTy) -> (u32, u32) {
     (f.size, f.align)
 }
 
+/// `(size, align)` of a record of the types `ts` in order, as a payload of
+/// a variant is laid out ([`combine`]).
+pub fn record_extent(m: &Module, ts: &[CTy]) -> (u32, u32) {
+    extent(ts.iter().map(|&t| size_align(m, t)), |_| {})
+}
+
 /// One field placed in a region.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldLayout {

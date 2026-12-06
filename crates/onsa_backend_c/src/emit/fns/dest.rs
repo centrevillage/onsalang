@@ -1,4 +1,4 @@
-//! The values written into a C lvalue: a declaration, an assignment, a block, an `if` and a `switch`.
+//! The values written into a C lvalue: a declaration, an assignment, an `if` and a `switch`.
 
 use super::text::if_;
 use super::*;
@@ -14,6 +14,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if matches!(self.kind(ty), TyKind::Buf(_)) {
             return Err(unsupported(e.span, Feature::Buf, &[]));
         }
+        if let Some(set) = self.apart(e) {
+            return self.build_new(name, ty, e, &set);
+        }
         if self.direct_call(e).is_none() && needs_construction(e, &self.cx.m.tys) {
             self.line(&format!("{tn} {name};"));
             self.assign_into(name, ty, e)
@@ -28,24 +31,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// assignment, of a `return` and of the body). A call there is written as
     /// it is (`T x = f(…);`, `x = f(…);`, `return f(…);`): C does not order it
     /// with the place written, which then has no checked index (V-10) and
-    /// reads no value the call writes (V-30). A form is built in a temporary,
-    /// and a block gives its value.
+    /// reads no value the call writes (V-30). A form is built in a temporary;
+    /// the normal form has no block of a value (V-09).
     pub(super) fn root_value(&mut self, e: &Expr) -> R<String> {
         if let Some((f, args)) = self.direct_call(e) {
             return self.call_value(f, args);
         }
         match &e.kind {
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => self.named(e),
-            ExprKind::Block(b) => {
-                for s in &b.stmts {
-                    self.stmt(s)?;
-                }
-                match &b.value {
-                    Some(v) if !b.diverges() => self.root_value(v),
-                    // `{ return e }` in value position (R-365).
-                    _ => Ok(self.never_read(e.ty)),
-                }
-            }
             _ => self.expr(e),
         }
     }
@@ -64,8 +57,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         self.assign_to((target, ty, None), e)
     }
 
-    /// Store the value of `e` into `d`; of a form, into `d` at each value of it.
-    pub(super) fn assign_to(&mut self, d @ (target, ty, place): Dest<'_>, e: &Expr) -> R<()> {
+    /// Store the value of `e` into `d`; of a form, into `d` at each value of
+    /// it; of a literal built apart, element by element ([`Self::build`]).
+    pub(super) fn assign_to(&mut self, d @ (_, _, place): Dest<'_>, e: &Expr) -> R<()> {
         // The place itself (`p = if c { … } else { p }`): read, not written
         // (S-288); of the result, the local built in it (NRVO), nothing.
         let itself = place.zip(e.read_place()).is_some_and(|(p, q)| p.same_path(&q));
@@ -73,8 +67,23 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if result && itself {
             return Ok(());
         }
-        let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_));
+        let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. });
         self.out_named.set(self.out_named.get() || result && !form && !matches!(e.kind, ExprKind::Panic { .. }));
+        if let Some(set) = self.apart(e) {
+            return self.build(d, e, &set);
+        }
+        self.assign_value(d, e, result, itself)
+    }
+
+    /// [`Self::assign_to`] of a value not built apart: `result` when `d` is
+    /// the local of the result, `itself` when `e` reads the place `d` is.
+    pub(super) fn assign_value(
+        &mut self,
+        d @ (target, ty, _): Dest<'_>,
+        e: &Expr,
+        result: bool,
+        itself: bool,
+    ) -> R<()> {
         match &e.kind {
             ExprKind::Zeroed if self.cx.m.tys.is_aggregate(ty) => {
                 let bulk = match self.kind(ty) {
@@ -120,15 +129,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Switch { scrutinee, arms, default } => {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), Some(d))
-            }
-            ExprKind::Block(b) => self.block_into(b, Some(d)),
-            ExprKind::Repeat { elem, n } if *n > 8 => {
-                let v = self.once(elem)?;
-                self.open("{");
-                self.line("uint32_t onsa_i;");
-                self.line(&format!("for (onsa_i = 0; onsa_i < {n}; onsa_i++) {target}.a[onsa_i] = {v};"));
-                self.close("}");
-                Ok(())
             }
             ExprKind::Panic { msg: m, .. } => {
                 self.panic_stmt(*m, e.span);
@@ -221,12 +221,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 fn needs_construction(e: &Expr, tys: &Types) -> bool {
     match &e.kind {
         ExprKind::Zeroed => tys.is_aggregate(e.ty),
-        ExprKind::Call { .. }
-        | ExprKind::IfExpr { .. }
-        | ExprKind::Switch { .. }
-        | ExprKind::Block(_)
-        | ExprKind::Panic { .. } => true,
-        ExprKind::Repeat { n, .. } => *n > 8,
+        ExprKind::Call { .. } | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Panic { .. } => true,
         _ => false,
     }
 }

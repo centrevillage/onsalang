@@ -3,7 +3,7 @@
 //! their own (R-319), the tags of the synthetic types, the type of the tag
 //! of an enum, and the type of an element of a tuple place.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use onsa_core::*;
 
@@ -22,6 +22,7 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {
         opts,
         names: TypeNames::new(m),
         bulk: HashMap::new(),
+        short: HashSet::new(),
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
         exports: Vec::new(),

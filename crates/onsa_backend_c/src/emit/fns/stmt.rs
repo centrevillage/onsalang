@@ -288,7 +288,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.panic_stmt(*m, e.span);
                 Ok(())
             }
-            ExprKind::Block(b) => self.block_into(b, None),
             ExprKind::IfExpr { cond, then, else_ } => {
                 let cs = self.condition(cond)?.0;
                 self.open(&format!("{} {{", if_(&cs)));
