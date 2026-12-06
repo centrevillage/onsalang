@@ -1,0 +1,13 @@
+[package]
+name = "p9"
+edition = "2026"
+
+[export]
+prefix = "p9_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+provides = []

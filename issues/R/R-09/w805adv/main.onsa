@@ -1,0 +1,54 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+// builds its result in steps (NRVO): writes `out` before it reads `p`
+fn swap(p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  r.b = p.a
+  r
+}
+
+fn bump(inout p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  p.a = p.a + 10
+  r.b = p.a
+  r
+}
+
+fn early(c: Bool, p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  r.b = p.a
+  if c {
+    return r
+  }
+  r
+}
+
+@export
+pub fn via_inout() -> U32 {
+  var p = P { a: 1, b: 2 }
+  p = bump(inout p)
+  p.a * 100 + p.b
+}
+
+@export
+pub fn via_arm(c: Bool) -> U32 {
+  var p = P { a: 1, b: 2 }
+  p = if c { swap(p) } else { P { a: 7, b: 7 } }
+  p.a * 100 + p.b
+}
+
+@export
+pub fn via_early() -> U32 {
+  var p = P { a: 1, b: 2 }
+  p = early(true, p)
+  p.a * 100 + p.b
+}
+
+test "values" {
+  assert via_inout() == 211
+  assert via_arm(true) == 201
+  assert via_early() == 201
+}

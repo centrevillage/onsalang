@@ -1,0 +1,95 @@
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  x: P,
+  y: P,
+}
+
+fn swapio(inout p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  r.b = p.a
+  p.a = 9
+  r
+}
+
+fn swap(p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  r.b = p.a
+  r
+}
+
+fn fromq(q: Q) -> P {
+  var r = P { a: q.x.b, b: 0 }
+  r.b = q.y.a
+  r
+}
+
+fn sum(xs: Span[U32]) -> U32 {
+  var s: U32 = 0
+  for x in xs {
+    s = s + x
+  }
+  s
+}
+
+fn arr2(v: U32) -> [U32; 2] {
+  var r = [v, 0]
+  r[1] = v
+  r
+}
+
+fn mkfrom(xs: Span[U32]) -> [U32; 2] {
+  var r = [0, 0]
+  r[0] = xs[1]
+  r[1] = xs[0]
+  r
+}
+
+@export
+pub fn inout_dest() -> U32 {
+  var p = P { a: 1, b: 2 }
+  var q = P { a: 5, b: 6 }
+  q = swapio(inout p)
+  p.a + q.a
+}
+
+@export
+pub fn field_dest() -> U32 {
+  var q = Q { x: P { a: 1, b: 2 }, y: P { a: 3, b: 4 } }
+  q.x = fromq(q)
+  q.y = swap(q.x)
+  q.x.a + q.y.b
+}
+
+@export
+pub fn view_dest() -> U32 {
+  var a = [1, 2]
+  a = mkfrom(a.slice(0, 2))
+  a[0] * 10 + a[1]
+}
+
+@export
+pub fn view_whole() -> U32 {
+  var a = [1, 2]
+  a = mkfrom(a)
+  a[0] * 10 + a[1]
+}
+
+@export
+pub fn arm_dest(c: Bool) -> U32 {
+  var p = P { a: 1, b: 2 }
+  p = if c { swap(p) } else { P { a: 7, b: p.a } }
+  p.a * 10 + p.b
+}
+
+test "values" {
+  assert inout_dest() == 11
+  assert field_dest() == 4
+  assert view_dest() == 21
+  assert view_whole() == 21
+  assert arm_dest(true) == 21
+  assert arm_dest(false) == 71
+}
