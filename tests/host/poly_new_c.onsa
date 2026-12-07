@@ -1,0 +1,406 @@
+// onsa.toml
+// [package]
+// name = "poly_new_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "poly_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§17.6", "§12.7", "§7", "§11.6", "§13.4"]
+//
+// # W8-07 U3/t (spec §17.6 `Poly.new`: `voices: array.from_fn(fn(_) { voice.init(sample_rate) })`, the `params`, `notes` and `next` of the struct, and the methods of §17.6; §12.7: the `init` result is built in the place it is put (the element of the array, the field, the return value of `Poly.new`, the `var` of the caller), and
+// # the values do not change; §11.6: `init` makes a state of the flow, `process` runs a call with a state, `reset` puts the state back to `init`; §13.4: the C gives the values of the interpreter). `tests/spec/examples/voice.onsa` holds the text of §17.6 and its golden Core, interface and C, but no test of a value of `Poly`, so the values are here.
+// # The flow is a small one in place of `voice` (`tone`: p[n] = p[n - 1] + f0 / sample_rate, the output p gain), so the values are easy to work out: with the sample rate 4.0 and the default of `Poly.new` (f0 = 8.0, gain = 0.5) a voice that is run for 3 frames from its start gives 1, 2, 3 (p = 2, 4, 6, halved).
+// # The methods are the text of §17.6 (a call of a method that takes `inout self` is written with `!`, §5.2). The expected values are worked out by hand, never from an output.
+//
+// # f0 = 8.0 and gain = 0.5 of every voice: params[0].f0 + 100 params[7].f0 + params[3].gain = 8 + 800 + 0.5.
+// [[test.host]]
+// name = "c: Poly.new gives the default params of each voice"
+// target = "host"
+// fn = "poly_new_c.new_params"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 808.5 },
+// ]
+//
+// # The 8 notes are `None` and `next` is 0: 8 * 10 + 0.
+// [[test.host]]
+// name = "c: Poly.new gives 8 empty notes and the next index 0"
+// target = "host"
+// fn = "poly_new_c.new_notes"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 80 },
+// ]
+//
+// # `tone.process` of voice 0 for 3 frames with f0 = 8.0, gain = 0.5, sample rate 4.0: 1, 2, 3, folded as a0 + 10 a1 + 100 a2 = 321.
+// [[test.host]]
+// name = "c: a voice that init made runs from the start"
+// target = "host"
+// fn = "poly_new_c.voice_first"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 321.0 },
+// ]
+//
+// # The second call goes on from the state: p = 8, 10, 12, halved: 4, 5, 6: 4 + 50 + 600 = 654.
+// [[test.host]]
+// name = "c: the same voice goes on at the next call"
+// target = "host"
+// fn = "poly_new_c.voice_again"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 654.0 },
+// ]
+//
+// # Voice 0 is run for 3 frames, then voice k for 3 frames: voice k starts from its own `init`, 321 (a shared state would give 654).
+// [[test.host]]
+// name = "c: the voices have a state each: running voice 0 does not move the others"
+// target = "host"
+// fn = "poly_new_c.voice_independent"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 321.0 },
+//   { call = "fn", args = { k = 7 }, status = 0, result = 321.0 },
+// ]
+//
+// # `note_on!(69, 0.25)` and `note_on!(60, 0.5)`: next = 2, notes[0] = 69, notes[1] = 60: 2 * 10000 + 69 * 100 + 60 = 26960.
+// [[test.host]]
+// name = "c: note_on takes the voices one after the other"
+// target = "host"
+// fn = "poly_new_c.after_two"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 26960 },
+// ]
+//
+// # After the two note_on, `note_off!(69)`: notes[0] is None, notes[1] stays 60 and next stays 2: 20060.
+// [[test.host]]
+// name = "c: note_off frees the notes of the pitch"
+// target = "host"
+// fn = "poly_new_c.after_off"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 20060 },
+// ]
+//
+// # gain of voice 0 is 0.0, voice 1 has its 0.5 of the velocity, voice 2 keeps the default 0.5: 0 + 5 + 50 = 55.
+// [[test.host]]
+// name = "c: note_off mutes the voice and no other one"
+// target = "host"
+// fn = "poly_new_c.after_off_gain"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 55.0 },
+// ]
+//
+// # Nine note_on with the notes 1..9 take the voices 0..7 and then 0: next = 1, notes[0] = 9, notes[1] = 2: 10000 + 900 + 2 = 10902.
+// [[test.host]]
+// name = "c: the 9th note_on takes the first voice again"
+// target = "host"
+// fn = "poly_new_c.wrap"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 10902 },
+// ]
+//
+// # f0 = 440 * 2^((note - 69) / 12): 69 is 440.0, 81 (one octave up) is 880.0 and 57 is 220.0.
+// [[test.host]]
+// name = "c: midi_to_hz of the note"
+// target = "host"
+// fn = "poly_new_c.hz"
+// steps = [
+//   { call = "fn", args = { note = 69 }, status = 0, result = 440.0 },
+//   { call = "fn", args = { note = 81 }, status = 0, result = 880.0 },
+//   { call = "fn", args = { note = 57 }, status = 0, result = 220.0 },
+// ]
+//
+// # Voice 0 is run for 3 frames (its state has moved), then `note_on!(69, 1.0)` takes voice 0 (f0 = 440, step 440 / 4 = 110) and resets it: the next 2 frames are 110 and 220, not a continuation: 110 + 1000 * 220 = 220110.
+// [[test.host]]
+// name = "c: note_on resets the state of its voice"
+// target = "host"
+// fn = "poly_new_c.reset_on_note"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 220110.0 },
+// ]
+//
+// # Without a note every voice gives 1, 2, 3 (8 voices: 8, 16, 24); with `note_on!(69, 1.0)` voice 0 gives 110, 220, 330 and the other 7 give 7, 14, 21: 117, 234, 351.
+// [[test.host]]
+// name = "c: process mixes the voices"
+// target = "host"
+// fn = "poly_new_c.mix"
+// steps = [
+//   { call = "fn", args = { k = 0, on = false }, status = 0, result = 8.0 },
+//   { call = "fn", args = { k = 2, on = false }, status = 0, result = 24.0 },
+//   { call = "fn", args = { k = 0, on = true }, status = 0, result = 117.0 },
+//   { call = "fn", args = { k = 1, on = true }, status = 0, result = 234.0 },
+//   { call = "fn", args = { k = 2, on = true }, status = 0, result = 351.0 },
+// ]
+//
+// # The second call has p = 8, 10, 12 for the 8 default voices, halved 4, 5, 6 (8 voices: 32, 40, 48); with a note voice 0 has p = 440, 550, 660 and the other 7 give 28, 35, 42: 468, 585, 702.
+// [[test.host]]
+// name = "c: process goes on from the states of the voices"
+// target = "host"
+// fn = "poly_new_c.mix_twice"
+// steps = [
+//   { call = "fn", args = { k = 0, on = false }, status = 0, result = 32.0 },
+//   { call = "fn", args = { k = 1, on = true }, status = 0, result = 585.0 },
+// ]
+//
+
+use std.array
+use std.math.exp2
+
+pub flow tone(
+  @param(min: 0.0, max: 1000.0, default: 8.0)
+  f0: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  gain: F32 at block,
+) -> F32 at sample {
+  let p = prev~(^p) + f0 / sample_rate()
+  p * gain
+}
+
+const MAX_VOICES: U32 = 8
+
+pub struct Poly {
+  voices: [tone.State; MAX_VOICES],
+  params: [tone.Params; MAX_VOICES],
+  notes: [Option[U8]; MAX_VOICES],
+  next: U32,
+}
+
+pub rt fn midi_to_hz(note: U8) -> F32 {
+  440.0 * exp2(((note as F32) - 69.0) / 12.0)
+}
+
+impl Poly {
+  pub fn new(sample_rate: F32) -> Poly {
+    Poly {
+      voices: array.from_fn(fn(_) { tone.init(sample_rate) }),
+      params: [tone.Params { f0: 8.0, gain: 0.5 }; MAX_VOICES],
+      notes: [None; MAX_VOICES],
+      next: 0,
+    }
+  }
+
+  pub rt fn note_on(inout self, note: U8, velocity: F32) {
+    let i = self.next
+    self.notes[i] = Some(note)
+    self.params[i].f0 = midi_to_hz(note)
+    self.params[i].gain = velocity
+    tone.reset(inout self.voices[i])
+    self.next = (i + 1) % MAX_VOICES
+  }
+
+  pub rt fn note_off(inout self, note: U8) {
+    for i in 0 ..< MAX_VOICES {
+      if self.notes[i] == Some(note) {
+        self.notes[i] = None
+        self.params[i].gain = 0.0
+      }
+    }
+  }
+
+  pub rt fn process(inout self, inout out: Span[F32], inout scratch: Span[F32]) {
+    out.fill!(0.0)
+    for i in 0 ..< MAX_VOICES {
+      tone.process(inout self.voices[i], self.params[i], inout scratch)
+      out.add_from!(scratch)
+    }
+  }
+}
+
+fn note_of(o: Option[U8]) -> U32 {
+  match o {
+    Some(n) => n as U32,
+    None => 0,
+  }
+}
+
+fn none_count(p: Poly) -> U32 {
+  var n = 0
+  for i in 0 ..< MAX_VOICES {
+    if p.notes[i] == None {
+      n = n + 1
+    }
+  }
+  n
+}
+
+@export
+pub fn new_params() -> F32 {
+  let p = Poly.new(4.0)
+  p.params[0].f0 + p.params[7].f0 * 100.0 + p.params[3].gain
+}
+
+@export
+pub fn new_notes() -> U32 {
+  let p = Poly.new(4.0)
+  none_count(p) * 10 + p.next
+}
+
+@export
+pub fn voice_first() -> F32 {
+  var p = Poly.new(4.0)
+  var a: [F32; 3] = [0.0; 3]
+  tone.process(inout p.voices[0], p.params[0], inout a)
+  a[0] + a[1] * 10.0 + a[2] * 100.0
+}
+
+@export
+pub fn voice_again() -> F32 {
+  var p = Poly.new(4.0)
+  var a: [F32; 3] = [0.0; 3]
+  tone.process(inout p.voices[0], p.params[0], inout a)
+  tone.process(inout p.voices[0], p.params[0], inout a)
+  a[0] + a[1] * 10.0 + a[2] * 100.0
+}
+
+@export
+pub fn voice_independent(k: U32) -> F32 {
+  var p = Poly.new(4.0)
+  var a: [F32; 3] = [0.0; 3]
+  tone.process(inout p.voices[0], p.params[0], inout a)
+  tone.process(inout p.voices[k], p.params[k], inout a)
+  a[0] + a[1] * 10.0 + a[2] * 100.0
+}
+
+@export
+pub fn after_two() -> U32 {
+  var p = Poly.new(4.0)
+  p.note_on!(69, 0.25)
+  p.note_on!(60, 0.5)
+  p.next * 10000 + note_of(p.notes[0]) * 100 + note_of(p.notes[1])
+}
+
+@export
+pub fn after_off() -> U32 {
+  var p = Poly.new(4.0)
+  p.note_on!(69, 0.25)
+  p.note_on!(60, 0.5)
+  p.note_off!(69)
+  p.next * 10000 + note_of(p.notes[0]) * 100 + note_of(p.notes[1])
+}
+
+@export
+pub fn after_off_gain() -> F32 {
+  var p = Poly.new(4.0)
+  p.note_on!(69, 0.25)
+  p.note_on!(60, 0.5)
+  p.note_off!(69)
+  p.params[0].gain + p.params[1].gain * 10.0 + p.params[2].gain * 100.0
+}
+
+@export
+pub fn wrap() -> U32 {
+  var p = Poly.new(4.0)
+  let notes: [U8; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  for n in 0 ..< 9 {
+    p.note_on!(notes[n], 1.0)
+  }
+  p.next * 10000 + note_of(p.notes[0]) * 100 + note_of(p.notes[1])
+}
+
+@export
+pub fn hz(note: U8) -> F32 {
+  var p = Poly.new(4.0)
+  p.note_on!(note, 1.0)
+  p.params[0].f0
+}
+
+@export
+pub fn reset_on_note() -> F32 {
+  var p = Poly.new(4.0)
+  var a: [F32; 3] = [0.0; 3]
+  tone.process(inout p.voices[0], p.params[0], inout a)
+  p.note_on!(69, 1.0)
+  var b: [F32; 2] = [0.0; 2]
+  tone.process(inout p.voices[0], p.params[0], inout b)
+  b[0] + b[1] * 1000.0
+}
+
+@export
+pub fn mix(k: U32, on: Bool) -> F32 {
+  var p = Poly.new(4.0)
+  if on {
+    p.note_on!(69, 1.0)
+  }
+  var out: [F32; 3] = [0.0; 3]
+  var scratch: [F32; 3] = [0.0; 3]
+  p.process!(inout out, inout scratch)
+  out[k]
+}
+
+@export
+pub fn mix_twice(k: U32, on: Bool) -> F32 {
+  var p = Poly.new(4.0)
+  if on {
+    p.note_on!(69, 1.0)
+  }
+  var out: [F32; 3] = [0.0; 3]
+  var scratch: [F32; 3] = [0.0; 3]
+  p.process!(inout out, inout scratch)
+  p.process!(inout out, inout scratch)
+  out[k]
+}
+
+test "new_params: Poly.new gives the default params of each voice" {
+  assert new_params() == 808.5
+}
+
+test "new_notes: Poly.new gives 8 empty notes and the next index 0" {
+  assert new_notes() == 80
+}
+
+test "voice_first: a voice that init made runs from the start" {
+  assert voice_first() == 321.0
+}
+
+test "voice_again: the same voice goes on at the next call" {
+  assert voice_again() == 654.0
+}
+
+test "voice_independent: the voices have a state each: running voice 0 does not move the others" {
+  assert voice_independent(1) == 321.0
+  assert voice_independent(7) == 321.0
+}
+
+test "after_two: note_on takes the voices one after the other" {
+  assert after_two() == 26960
+}
+
+test "after_off: note_off frees the notes of the pitch" {
+  assert after_off() == 20060
+}
+
+test "after_off_gain: note_off mutes the voice and no other one" {
+  assert after_off_gain() == 55.0
+}
+
+test "wrap: the 9th note_on takes the first voice again" {
+  assert wrap() == 10902
+}
+
+test "hz: midi_to_hz of the note" {
+  assert hz(69) == 440.0
+  assert hz(81) == 880.0
+  assert hz(57) == 220.0
+}
+
+test "reset_on_note: note_on resets the state of its voice" {
+  assert reset_on_note() == 220110.0
+}
+
+test "mix: process mixes the voices" {
+  assert mix(0, false) == 8.0
+  assert mix(2, false) == 24.0
+  assert mix(0, true) == 117.0
+  assert mix(1, true) == 234.0
+  assert mix(2, true) == 351.0
+}
+
+test "mix_twice: process goes on from the states of the voices" {
+  assert mix_twice(0, false) == 32.0
+  assert mix_twice(1, true) == 585.0
+}

@@ -1,0 +1,174 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§12.7", "§15.1", "§13.4"]
+//
+// # W8-07 U3/t (spec §7: `array.from_fn(f)` is `[f(0), ..., f(N - 1)]`; §15.1: a function of another module is called as it is written there; §12.7: the array that the callee returns is built in the place of the caller, whatever it is, and the values do not change; §13.4: the C gives the values of the interpreter).
+// # `table.onsa` has the functions that make the arrays with `array.from_fn` (a closure body, a generic length, a struct element, a body that divides); this module puts the results in a new local, a `var`, a field, an element and an argument.
+// # `ramp4(k)` is [k, k + 1, k + 2, k + 3]. The values are worked out by hand, never from an output.
+//
+// # `let xs = ramp4(k)`: k = 1 gives 1234, k = 5 gives 5678.
+// [[test.host]]
+// name = "c: a new local gets the array that a function of another module makes with from_fn"
+// target = "host"
+// fn = "check.cross_new"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1234 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 5678 },
+// ]
+//
+// # `var xs = ramp4(0); xs = ramp4(k)`: k = 2 gives [2, 3, 4, 5], k = 7 gives [7, 8, 9, 10] (the sum is 1000 * 7 + 100 * 8 + 10 * 9 + 10 = 7900).
+// [[test.host]]
+// name = "c: a var that is overwritten gets the array"
+// target = "host"
+// fn = "check.cross_var"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2345 },
+//   { call = "fn", args = { k = 7 }, status = 0, result = 7900 },
+// ]
+//
+// # `r.a = ramp4(k)` with pre = 1 and post = 9 kept: k = 2 gives 1 2 3 4 5 9 (123459), k = 4 gives 1 4 5 6 7 9 (145679).
+// [[test.host]]
+// name = "c: a field gets the array and its neighbours stay"
+// target = "host"
+// fn = "check.cross_field"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 123459 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 145679 },
+// ]
+//
+// # `ps[i] = ramp4(k)` over three rows [0, 1, 2, 3]: ps[0][3] * 100 + ps[1][3] * 10 + ps[2][3] + ps[1][0] * 1000. i = 1, k = 2: ps[1] = [2, 3, 4, 5]: 300 + 50 + 3 + 2000 = 2353. i = 2, k = 4: ps[2] = [4, 5, 6, 7]: 300 + 30 + 7 + 0 = 337.
+// # i = 3 is out of range: the function is called first and then the index is checked ("index out of range" at the statement).
+// [[test.host]]
+// name = "c: an element with a variable index gets the array"
+// target = "host"
+// fn = "check.cross_elem"
+// steps = [
+//   { call = "fn", args = { i = 1, k = 2 }, status = 0, result = 2353 },
+//   { call = "fn", args = { i = 2, k = 4 }, status = 0, result = 337 },
+//   { call = "fn", args = { i = 3, k = 1 }, status = 1, panic_message = "index out of range", panic_line = 113 },
+// ]
+//
+// # `pts_digits(pts(k))`: the struct elements of a from_fn of another module as the argument of a function of it: 203244 for k = 2 and 102132 for k = 1 (the digits of x and y of the three points, as `struct_elems` of `from_fn_places_c.onsa`).
+// [[test.host]]
+// name = "c: the structs that from_fn makes are an argument of a function of the module"
+// target = "host"
+// fn = "check.cross_pts"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 203244 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 102132 },
+// ]
+//
+// # `let a: [U32; 3] = ramp(k)` (the length from the type of the local): k = 2 gives 234, k = 5 gives 567.
+// [[test.host]]
+// name = "c: a generic function of another module gets its length from the type of the place"
+// target = "host"
+// fn = "check.cross_gen"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 234 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 567 },
+// ]
+//
+// # `inv(c)` is [100 / c, 100 / (c + 1)]: c = 1 gives [100, 50] (150), c = 0 divides by zero in the body (the line of `table.onsa`).
+// [[test.host]]
+// name = "c: a body that divides panics in the module that has it"
+// target = "host"
+// fn = "check.cross_inv"
+// steps = [
+//   { call = "fn", args = { c = 1 }, status = 0, result = 150 },
+//   { call = "fn", args = { c = 0 }, status = 1, panic_message = "division by zero", panic_line = 25 },
+// ]
+
+use table.{ramp4, ramp, pts, pts_digits, inv}
+
+pub struct Box {
+  pre: U32,
+  a: [U32; 4],
+  post: U32,
+}
+
+@export
+pub fn cross_new(k: U32) -> U32 {
+  let xs = ramp4(k)
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn cross_var(k: U32) -> U32 {
+  var xs = ramp4(0)
+  xs = ramp4(k)
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn cross_field(k: U32) -> U32 {
+  var r = Box { pre: 1, a: ramp4(0), post: 9 }
+  r.a = ramp4(k)
+  r.pre * 100000 + r.a[0] * 10000 + r.a[1] * 1000 + r.a[2] * 100 + r.a[3] * 10 + r.post
+}
+
+@export
+pub fn cross_elem(i: U32, k: U32) -> U32 {
+  var ps = [ramp4(0), ramp4(0), ramp4(0)]
+  ps[i] = ramp4(k)
+  ps[0][3] * 100 + ps[1][3] * 10 + ps[2][3] + ps[1][0] * 1000
+}
+
+@export
+pub fn cross_pts(k: U32) -> U32 {
+  pts_digits(pts(k))
+}
+
+@export
+pub fn cross_gen(k: U32) -> U32 {
+  let a: [U32; 3] = ramp(k)
+  a[0] * 100 + a[1] * 10 + a[2]
+}
+
+@export
+pub fn cross_inv(c: U32) -> U32 {
+  let a = inv(c)
+  a[0] + a[1]
+}
+
+test "cross_new: a new local" {
+  assert cross_new(1) == 1234
+  assert cross_new(5) == 5678
+}
+
+test "cross_var: a var that is overwritten" {
+  assert cross_var(2) == 2345
+  assert cross_var(7) == 7900
+}
+
+test "cross_field: a field" {
+  assert cross_field(2) == 123459
+  assert cross_field(4) == 145679
+}
+
+test "cross_elem: an element with a variable index" {
+  assert cross_elem(1, 2) == 2353
+  assert cross_elem(2, 4) == 337
+}
+
+test "cross_elem(3, 1) panics: index out of range" {
+  let _ = cross_elem(3, 1) //~ PANIC "cross_elem(3, 1) panics: index out of range"
+}
+
+test "cross_pts: structs as an argument" {
+  assert cross_pts(2) == 203244
+  assert cross_pts(1) == 102132
+}
+
+test "cross_gen: a generic function" {
+  assert cross_gen(2) == 234
+  assert cross_gen(5) == 567
+}
+
+test "cross_inv: a body that divides" {
+  assert cross_inv(1) == 150
+}
+
+test "cross_inv(0) panics: division by zero" {
+  let _ = cross_inv(0) //~ PANIC "cross_inv(0) panics: division by zero"
+}

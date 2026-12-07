@@ -1,0 +1,260 @@
+// onsa.toml
+// [package]
+// name = "par_flow_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "pfv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§7", "§11.3", "§12.7", "§13.4"]
+//
+// # W8-07 U3/t (spec §11.5: `par~ i in a ..< b { e }` and `par i in a ..< b { e }` have `N = b - a` replicas of `e`, the index `i` of the replica c is `a + c` (`U32`, a value of the clock `init`), the value is the array `[T; N]`, the replicas of a `par~` have a state each,
+// # the replicas of a `par~` are independent instances; §7: `par` is the array of the values of `e` for each `i`; §11.3: the stages of the clocks (an expression of the clock `init` is evaluated once, of `block` at each call, of `sample` at each sample); §11.6: the output `[F32; N]` is a buffer per channel, `render` and `process`
+// # give the same values (splitting a call at k frames gives the output of the whole call, with the same state); §12.7: the value of a `par` is built in the place it is put, whatever it is, and the values do not change; §13.4: the C gives the values of the interpreter).
+// # The values are worked out by hand from the definitions of the flows below, never from an output. `acc` is the running sum y[n] = x[n] + y[n - 1] (y[-1] = 0) and `ramp(step)` is p[n] = p[n - 1] + step = (n + 1) step. Each `test` block renders the whole input at once, and each host sequence of a flow
+// # calls `process` for a part of it and then for the rest (the state goes on), and `reset` (the state is as it is at `init`).
+//
+// # `par i in 0 ..< 4 { x * F32.round_from(i) }`: the channel c is c x: the input [1, 2, 3] gives [0, 0, 0], [1, 2, 3], [2, 4, 6], [3, 6, 9]; the call is split after 2 frames.
+// [[test.host]]
+// name = "c: a stateless par makes one channel for each index"
+// target = "host"
+// flow = "par_flow_values_c.stateless"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [[0.0, 0.0], [1.0, 2.0], [2.0, 4.0], [3.0, 6.0]] },
+//   { call = "process", params = {}, frames = 1, input = [3.0], status = 0, output = [[0.0], [3.0], [6.0], [9.0]] },
+// ]
+//
+// # `par i in 2 ..< 6 { x + F32.round_from(i) }`: the replica c has i = 2 + c, so the channel c is x + 2 + c: the input [0.5, 1.5] gives [2.5, 3.5], [3.5, 4.5], [4.5, 5.5], [5.5, 6.5].
+// [[test.host]]
+// name = "c: a par over a range that does not start at 0"
+// target = "host"
+// flow = "par_flow_values_c.shifted"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.5, 1.5], status = 0, output = [[2.5, 3.5], [3.5, 4.5], [4.5, 5.5], [5.5, 6.5]] },
+// ]
+//
+// # `sum(par i in 0 ..< 4 { x * F32.round_from(i) })` is x (0 + 1 + 2 + 3) = 6 x: the input [1, 2] gives [6, 12].
+// [[test.host]]
+// name = "c: the value of a par is read as an argument"
+// target = "host"
+// flow = "par_flow_values_c.summed"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [6.0, 12.0] },
+// ]
+//
+// # `par~ i in 0 ..< 2 { sum(par~ j in 0 ..< 3 { acc~(x + F32.round_from(3 * i + j)) }) }`: the replica (i, j) is the running sum of x + c with c = 3 i + j, the value at n is X[n] + c (n + 1) with X the running sum of x. For x = 1, 2, 3, 4, 5 (X = 1, 3, 6, 10, 15) the sum over j is 3 X[n] + (9 i + 3)(n + 1): i = 0 is 6, 15, 27, 42, 60 and i = 1 is 15, 33, 54, 78, 105. The call is split after 3 frames (the states go on) and a `reset` makes the first three frames again.
+// [[test.host]]
+// name = "c: a par~ in a par~: each replica has a state"
+// target = "host"
+// flow = "par_flow_values_c.grid"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [1.0, 2.0, 3.0], status = 0, output = [[6.0, 15.0, 27.0], [15.0, 33.0, 54.0]] },
+//   { call = "process", params = {}, frames = 2, input = [4.0, 5.0], status = 0, output = [[42.0, 60.0], [78.0, 105.0]] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [1.0, 2.0, 3.0], status = 0, output = [[6.0, 15.0, 27.0], [15.0, 33.0, 54.0]] },
+// ]
+//
+// # `let vs = par~ i in 0 ..< 3 { ramp~(F32.round_from(i + 1)) }` and `[vs[0] + vs[2], vs[1]]`: vs[i][n] = (i + 1)(n + 1), so the channel 0 is 4 (n + 1) and the channel 1 is 2 (n + 1): 4, 8, 12, 16, 20 and 2, 4, 6, 8, 10; the call is split after 3 frames and a `reset` starts again.
+// [[test.host]]
+// name = "c: the value of a par~ of a flow that has a state is read by its elements"
+// target = "host"
+// flow = "par_flow_values_c.chorus"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, status = 0, output = [[4.0, 8.0, 12.0], [2.0, 4.0, 6.0]] },
+//   { call = "process", params = {}, frames = 2, status = 0, output = [[16.0, 20.0], [8.0, 10.0]] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, status = 0, output = [[4.0, 8.0], [2.0, 4.0]] },
+// ]
+//
+// # `let t = par i in 0 ..< 4 { scale * F32.round_from(i + 1) }` with `scale: F32 at init` and `par j in 0 ..< 4 { x * t[j] }`: scale = 2.0 makes t = [2, 4, 6, 8]: the input [1, 3] gives [2, 6], [4, 12], [6, 18], [8, 24]. A new `init` with scale = 0.5 makes t = [0.5, 1, 1.5, 2]: [0.5, 1.5], [1, 3], [1.5, 4.5], [2, 6].
+// [[test.host]]
+// name = "c: a par of the stage init is made once and read at each sample"
+// target = "host"
+// flow = "par_flow_values_c.tab"
+// steps = [
+//   { call = "init", config = { scale = 2.0 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 3.0], status = 0, output = [[2.0, 6.0], [4.0, 12.0], [6.0, 18.0], [8.0, 24.0]] },
+//   { call = "init", config = { scale = 0.5 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 3.0], status = 0, output = [[0.5, 1.5], [1.0, 3.0], [1.5, 4.5], [2.0, 6.0]] },
+// ]
+//
+// # `par i in 0 ..< 3 { g * F32.round_from(i) }` with `g: F32 at block`: g = 2.0 gives the channels 0, 2, 4 (each frame); the next call has g = -1.0: -1.0 * 0.0 is -0.0 (IEEE 754, §3.4: the sign of a product is the xor of the signs, and the host compares the bits), then -1, -2.
+// [[test.host]]
+// name = "c: a par of the stage block is made at each call"
+// target = "host"
+// flow = "par_flow_values_c.spread"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 2.0 }, frames = 2, status = 0, output = [[0.0, 0.0], [2.0, 2.0], [4.0, 4.0]] },
+//   { call = "process", params = { g = -1.0 }, frames = 3, status = 0, output = [[-0.0, -0.0, -0.0], [-1.0, -1.0, -1.0], [-2.0, -2.0, -2.0]] },
+// ]
+//
+
+use std.math.sum
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow ramp(step: F32 at block) -> F32 at sample {
+  let p = prev~(^p) + step
+  p
+}
+
+@export
+pub flow stateless(x: F32 at sample) -> [F32; 4] at sample {
+  par i in 0 ..< 4 {
+    x * F32.round_from(i)
+  }
+}
+
+@export
+pub flow shifted(x: F32 at sample) -> [F32; 4] at sample {
+  par i in 2 ..< 6 {
+    x + F32.round_from(i)
+  }
+}
+
+@export
+pub flow summed(x: F32 at sample) -> F32 at sample {
+  sum(par i in 0 ..< 4 {
+    x * F32.round_from(i)
+  })
+}
+
+@export
+pub flow grid(x: F32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    sum(par~ j in 0 ..< 3 {
+      acc~(x + F32.round_from(3 * i + j))
+    })
+  }
+}
+
+@export
+pub flow chorus() -> [F32; 2] at sample {
+  let vs = par~ i in 0 ..< 3 {
+    ramp~(F32.round_from(i + 1))
+  }
+  [vs[0] + vs[2], vs[1]]
+}
+
+@export
+pub flow tab(x: F32 at sample, scale: F32 at init) -> [F32; 4] at sample {
+  let t = par i in 0 ..< 4 {
+    scale * F32.round_from(i + 1)
+  }
+  par j in 0 ..< 4 {
+    x * t[j]
+  }
+}
+
+@export
+pub flow spread(
+  @param(min: -4.0, max: 4.0, default: 1.0)
+  g: F32 at block,
+) -> [F32; 3] at sample {
+  par i in 0 ..< 3 {
+    g * F32.round_from(i)
+  }
+}
+
+test "stateless: one channel for each index" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let want = [[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [3.0, 6.0, 9.0]]
+  let o = stateless.render(xs, 8.0)
+  for c in 0 ..< 4 {
+    for n in 0 ..< 3 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+}
+
+test "shifted: a range that does not start at 0" {
+  let xs: [F32; 2] = [0.5, 1.5]
+  let want = [[2.5, 3.5], [3.5, 4.5], [4.5, 5.5], [5.5, 6.5]]
+  let o = shifted.render(xs, 8.0)
+  for c in 0 ..< 4 {
+    for n in 0 ..< 2 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+}
+
+test "summed: the value of a par as an argument" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = summed.render(xs, 8.0)
+  assert o.out[0] == 6.0
+  assert o.out[1] == 12.0
+}
+
+test "grid: a par~ in a par~, a state for each replica" {
+  let xs: [F32; 5] = [1.0, 2.0, 3.0, 4.0, 5.0]
+  let want = [[6.0, 15.0, 27.0, 42.0, 60.0], [15.0, 33.0, 54.0, 78.0, 105.0]]
+  let o = grid.render(xs, 8.0)
+  for c in 0 ..< 2 {
+    for n in 0 ..< 5 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+}
+
+test "chorus: the value of a par~ of flows that have a state" {
+  let want = [[4.0, 8.0, 12.0, 16.0, 20.0], [2.0, 4.0, 6.0, 8.0, 10.0]]
+  let o = chorus.render(5, 8.0)
+  for c in 0 ..< 2 {
+    for n in 0 ..< 5 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+}
+
+test "tab: a par of the stage init, scale 2.0 and then 0.5" {
+  let xs: [F32; 2] = [1.0, 3.0]
+  let want = [[2.0, 6.0], [4.0, 12.0], [6.0, 18.0], [8.0, 24.0]]
+  let o = tab.render(tab.Config { scale: 2.0 }, xs, 8.0)
+  for c in 0 ..< 4 {
+    for n in 0 ..< 2 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+  let want2 = [[0.5, 1.5], [1.0, 3.0], [1.5, 4.5], [2.0, 6.0]]
+  let o2 = tab.render(tab.Config { scale: 0.5 }, xs, 8.0)
+  for c in 0 ..< 4 {
+    for n in 0 ..< 2 {
+      assert o2.out[c][n] == want2[c][n]
+    }
+  }
+}
+
+test "spread: a par of the stage block" {
+  let want = [[0.0, 0.0], [2.0, 2.0], [4.0, 4.0]]
+  let o = spread.render(spread.Params { g: 2.0 }, 2, 8.0)
+  for c in 0 ..< 3 {
+    for n in 0 ..< 2 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+  let want2 = [[0.0, 0.0, 0.0], [-1.0, -1.0, -1.0], [-2.0, -2.0, -2.0]]
+  let o2 = spread.render(spread.Params { g: -1.0 }, 3, 8.0)
+  for c in 0 ..< 3 {
+    for n in 0 ..< 3 {
+      assert o2.out[c][n] == want2[c][n]
+    }
+  }
+}

@@ -1,0 +1,837 @@
+// onsa.toml
+// [package]
+// name = "from_fn_places_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "ffp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§7", "§12.7", "§3.5", "§4.7", "§5.3", "§13.4"]
+//
+// # W8-07 U3/t (spec §7 and std `array.from_fn`: `array.from_fn(f)` is the array `[f(0), f(1), ..., f(N - 1)]`, `N` from the expected type; §12.7: an aggregate that an expression makes is built in the place it is put, whatever the place is,
+// # and a place that the elements read is built apart and copied; §3.5: the elements of a literal in the order written, the right-hand side of an assignment before the place; §5.3: a closure captures the outer values by copy; §13.4: the C gives the values of the interpreter).
+// # The value of `array.from_fn` does not depend on the place that it is put in: the places here are a new local, a `var` that is overwritten, a field, an element with a constant index and with a checked variable index, the return value, a local variable that is returned (NRVO),
+// # a discarded `let _`, an argument, and the elements of a struct, a tuple and an array literal; the element types are numbers (`U32`, `F32`), a small struct, `Option` and an array (a nested `from_fn`); the body is a closure and a named function; the length is 0; the destination is read by the body
+// # (the closure holds a copy of it, so the elements are made from the old value). Each exported function folds what it made into one `U32` (digits, with the weights written in the body) or returns an `F32`. The expected values are worked out by hand from the definition above, never from an output; each `test` block runs the same calls in the interpreter.
+//
+// # `let xs: [U32; 4] = array.from_fn(fn(i) { i + k })` is [k, k + 1, k + 2, k + 3]: k = 1 gives 1234 and k = 5 gives 5678.
+// [[test.host]]
+// name = "c: a new local gets the elements of a closure"
+// target = "host"
+// fn = "from_fn_places_c.new_local"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1234 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 5678 },
+// ]
+//
+// # `array.from_fn(odd)` with `odd(i) = 2 i + 1` is [1, 3, 5, 7].
+// [[test.host]]
+// name = "c: the body is a named function"
+// target = "host"
+// fn = "from_fn_places_c.named_body"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1357 },
+// ]
+//
+// # `xs = array.from_fn(fn(i) { 2 * i + k })` replaces [9, 9, 9, 9]: k = 0 gives [0, 2, 4, 6], k = 3 gives [3, 5, 7, 9].
+// [[test.host]]
+// name = "c: a var that is overwritten gets all the elements"
+// target = "host"
+// fn = "from_fn_places_c.var_over"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 246 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 3579 },
+// ]
+//
+// # `r.a = array.from_fn(fn(i) { i + k })`, pre = 1 and post = 9 stay: k = 2 gives 1 2 3 4 9, k = 5 gives 1 5 6 7 9.
+// [[test.host]]
+// name = "c: a field gets the elements and its neighbours stay"
+// target = "host"
+// fn = "from_fn_places_c.fld_assign"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 12349 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 15679 },
+// ]
+//
+// # `ps[1] = array.from_fn(fn(i) { k * (i + 1) })` of the grid 123 456 789: k = 2 makes the middle row [2, 4, 6], k = 3 makes [3, 6, 9]; folded in nine digits.
+// [[test.host]]
+// name = "c: an element with a constant index gets the elements"
+// target = "host"
+// fn = "from_fn_places_c.const_idx"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 123246789 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 123369789 },
+// ]
+//
+// # `ps[i] = array.from_fn(fn(j) { k * (j + 1) })`: i = 0, k = 2 makes row 0 [2, 4, 6]; i = 2, k = 1 makes row 2 [1, 2, 3]; i = 3 is out of range (the check of the index is after the right-hand side, §3.5): "index out of range" at the statement.
+// [[test.host]]
+// name = "c: an element with a variable index gets the elements; an index out of range panics after the elements are made"
+// target = "host"
+// fn = "from_fn_places_c.var_idx"
+// steps = [
+//   { call = "fn", args = { i = 0, k = 2 }, status = 0, result = 246456789 },
+//   { call = "fn", args = { i = 2, k = 1 }, status = 0, result = 123456123 },
+//   { call = "fn", args = { i = 3, k = 1 }, status = 1, panic_message = "index out of range", panic_line = 468 },
+// ]
+//
+// # `mk_ret(k)` is `array.from_fn(fn(i) { i * k })`: k = 1 gives [0, 1, 2, 3], k = 3 gives [0, 3, 6, 9].
+// [[test.host]]
+// name = "c: the return value gets the elements"
+// target = "host"
+// fn = "from_fn_places_c.ret"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 123 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 369 },
+// ]
+//
+// # `let r = array.from_fn(fn(i) { i + k }); r`: k = 1 gives 1234, k = 4 gives 4567.
+// [[test.host]]
+// name = "c: a local variable that is returned gets the elements (NRVO)"
+// target = "host"
+// fn = "from_fn_places_c.nrvo"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1234 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 4567 },
+// ]
+//
+// # `var r = [9; 4]; r = array.from_fn(fn(i) { 2 * i + k }); r`: k = 1 gives [1, 3, 5, 7], k = 2 gives [2, 4, 6, 8].
+// [[test.host]]
+// name = "c: a var that is assigned and returned gets the elements"
+// target = "host"
+// fn = "from_fn_places_c.nrvo_var"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1357 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2468 },
+// ]
+//
+// # `let _: [U32; 3] = array.from_fn(fn(i) { 100 / (c + i) })`: the elements are made (§3.5 and §9.2: the panic of an expression is not dropped with its value): c = 1 gives 7, c = 0 divides by zero at the line of the body (the element 0).
+// [[test.host]]
+// name = "c: a discarded value is made and the body panics"
+// target = "host"
+// fn = "from_fn_places_c.discard"
+// steps = [
+//   { call = "fn", args = { c = 1 }, status = 0, result = 7 },
+//   { call = "fn", args = { c = 0 }, status = 1, panic_message = "division by zero", panic_line = 492 },
+// ]
+//
+// # `tot(array.from_fn(fn(i) { i * k }))` is the sum of [0, k, 2k, 3k] = 6k: 12 and 30; `sum(array.from_fn::[U32, 4](...))` is the sum of [k, k + 1, k + 2, k + 3] = 4k + 6: 10 and 14.
+// [[test.host]]
+// name = "c: an argument is made by the call that is the argument"
+// target = "host"
+// fn = "from_fn_places_c.arg_tot"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 30 },
+// ]
+//
+// # `sum(array.from_fn::[U32, 4](fn(i) { i + k }))` is the sum of [k, k + 1, k + 2, k + 3] = 4k + 6: k = 1 gives 10, k = 2 gives 14.
+// [[test.host]]
+// name = "c: an argument that is made with the type arguments written"
+// target = "host"
+// fn = "from_fn_places_c.arg_sum"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 14 },
+// ]
+//
+// # `from_fn(fn(r) { from_fn(fn(c) { 10 r + c + k }) })` of 2 rows of 3 is [[k, k + 1, k + 2], [10 + k, 11 + k, 12 + k]]; the sum m00 + 10 m01 + 100 m02 + 1000 m10 + 100000 m11 + 10000000 m12: k = 1 is 131211321, k = 2 is 141312432.
+// [[test.host]]
+// name = "c: an array of arrays is made by a nested from_fn"
+// target = "host"
+// fn = "from_fn_places_c.nested"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 131211321 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 141312432 },
+// ]
+//
+// # `Rec { pre: 1, a: array.from_fn(fn(i) { i * k + 1 }), post: 9 }`: k = 2 gives a = [1, 3, 5], k = 3 gives [1, 4, 7].
+// [[test.host]]
+// name = "c: the field of a struct literal is made by from_fn"
+// target = "host"
+// fn = "from_fn_places_c.lit_struct"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 11359 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 11479 },
+// ]
+//
+// # `(array.from_fn(fn(i) { i + k }), 5)`: k = 1 gives ([1, 2, 3], 5), k = 4 gives ([4, 5, 6], 5).
+// [[test.host]]
+// name = "c: the element of a tuple literal is made by from_fn"
+// target = "host"
+// fn = "from_fn_places_c.lit_tuple"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1235 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 4565 },
+// ]
+//
+// # `[array.from_fn(fn(i) { i + k }), array.from_fn(fn(i) { i * k })]`: k = 3 gives [[3, 4], [0, 3]], k = 2 gives [[2, 3], [0, 2]].
+// [[test.host]]
+// name = "c: the elements of an array literal are made by from_fn"
+// target = "host"
+// fn = "from_fn_places_c.lit_array"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 3403 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2302 },
+// ]
+//
+// # `F32.round_from(i) * 0.5` for i = 0..3 is [0.0, 0.5, 1.0, 1.5] (exact); 0 + 2 * 0.5 + 4 * 1.0 + 8 * 1.5 = 17.0.
+// [[test.host]]
+// name = "c: the elements are F32"
+// target = "host"
+// fn = "from_fn_places_c.f32_elems"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 17.0 },
+// ]
+//
+// # `Pt { x: i + k, y: i * k }` for i = 0..2: k = 2 gives x = 2, 3, 4 and y = 0, 2, 4 (digits 2 0 3 2 4 4); k = 1 gives x = 1, 2, 3 and y = 0, 1, 2 (1 0 2 1 3 2).
+// [[test.host]]
+// name = "c: the elements are structs"
+// target = "host"
+// fn = "from_fn_places_c.struct_elems"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 203244 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 102132 },
+// ]
+//
+// # `if i % 2 == 0 { Some(i + k) } else { None }` for i = 0..3: k = 1 gives [Some(1), None, Some(3), None] (digits 1 0 3 0), k = 4 gives [Some(4), None, Some(6), None] (4 0 6 0).
+// [[test.host]]
+// name = "c: the elements are Options"
+// target = "host"
+// fn = "from_fn_places_c.option_elems"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1030 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 4060 },
+// ]
+//
+// # `let xs: [U32; 0] = array.from_fn(fn(_) { 100 / c })`: the body is never called, so c = 0 does not panic; the result is 0 + 7 + c: 7 and 10.
+// [[test.host]]
+// name = "c: a length of 0 evaluates no body"
+// target = "host"
+// fn = "from_fn_places_c.zero_len"
+// steps = [
+//   { call = "fn", args = { c = 0 }, status = 0, result = 7 },
+//   { call = "fn", args = { c = 3 }, status = 0, result = 10 },
+// ]
+//
+// # `[U32; 3]` with the body `100 / c`: c = 1 gives [100, 100, 100], 3 + 1 + 1 = 5; c = 4 gives [25, 25, 25], 3 + 0 + 4 = 7; c = 0 divides by zero at the body.
+// [[test.host]]
+// name = "c: the same body with a length of 3 is evaluated"
+// target = "host"
+// fn = "from_fn_places_c.full_len"
+// steps = [
+//   { call = "fn", args = { c = 1 }, status = 0, result = 5 },
+//   { call = "fn", args = { c = 4 }, status = 0, result = 7 },
+//   { call = "fn", args = { c = 0 }, status = 1, panic_message = "division by zero", panic_line = 564 },
+// ]
+//
+// # `xs = array.from_fn(fn(i) { xs[3 - i] })` is the old array reversed (§12.7: a destination that the elements read is built apart): x = 1 gives [4, 3, 2, 1], x = 5 gives [8, 7, 6, 5].
+// [[test.host]]
+// name = "c: the array that is assigned is read by the body (the closure holds a copy)"
+// target = "host"
+// fn = "from_fn_places_c.ov_whole"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 4321 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 8765 },
+// ]
+//
+// # `p.a = array.from_fn(fn(i) { p.a[1 - i] })` with p.a = [x, x + 1], p.b = 3: x = 1 gives a = [2, 1], b = 3 (2103); x = 3 gives 4303.
+// [[test.host]]
+// name = "c: a field that is assigned is read by the body"
+// target = "host"
+// fn = "from_fn_places_c.ov_field"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2103 },
+//   { call = "fn", args = { x = 3 }, status = 0, result = 4303 },
+// ]
+//
+// # `p = Two { a: array.from_fn(fn(i) { p.a[1 - i] }), b: p.a[0] + 10 }`: the right-hand side is made from the old p (§3.5, §12.7), so b = x + 10 and not the new a[0] + 10: x = 1 gives a = [2, 1], b = 11 (2111); x = 3 gives a = [4, 3], b = 13 (4313).
+// [[test.host]]
+// name = "c: a literal whose later element reads the field that an earlier element makes"
+// target = "host"
+// fn = "from_fn_places_c.ov_lit"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 2111 },
+//   { call = "fn", args = { x = 3 }, status = 0, result = 4313 },
+// ]
+//
+// # `p = Two { a: array.from_fn(fn(i) { i + 5 }), b: p.a[0] + p.a[1] }`: b is the sum of the old a = [x, x + 1] (2x + 1), a = [5, 6]: x = 1 gives 5603, x = 3 gives 5607.
+// [[test.host]]
+// name = "c: a literal whose later element reads both elements of the field that from_fn makes"
+// target = "host"
+// fn = "from_fn_places_c.ov_lit_sum"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 5603 },
+//   { call = "fn", args = { x = 3 }, status = 0, result = 5607 },
+// ]
+//
+// # `ps[1] = array.from_fn(fn(i) { ps[1][2 - i] })` with ps[1] = [x, x + 1, x + 2]: x = 4 makes [6, 5, 4] (123 654 789), x = 1 makes [3, 2, 1] (123 321 789).
+// [[test.host]]
+// name = "c: an element that is assigned is read by the body"
+// target = "host"
+// fn = "from_fn_places_c.ov_elem"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 123654789 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 123321789 },
+// ]
+//
+// # `ps[i] = array.from_fn(fn(t) { ps[j][2 - t] })` over the grid 123 456 789: (1, 1) reverses row 1 (123 654 789); (0, 2) makes row 0 [9, 8, 7] (987 456 789); (2, 0) makes row 2 [3, 2, 1] (123 456 321); i = 3 is out of range after the elements ("index out of range" at the statement).
+// [[test.host]]
+// name = "c: an element with a variable index is assigned the reversed element of a variable index"
+// target = "host"
+// fn = "from_fn_places_c.ov_var_idx"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 1 }, status = 0, result = 123654789 },
+//   { call = "fn", args = { i = 0, j = 2 }, status = 0, result = 987456789 },
+//   { call = "fn", args = { i = 2, j = 0 }, status = 0, result = 123456321 },
+//   { call = "fn", args = { i = 3, j = 0 }, status = 1, panic_message = "index out of range", panic_line = 606 },
+// ]
+//
+// # `ps = array.from_fn(fn(r) { array.from_fn(fn(c) { ps[2 - r][c] }) })` over 123 456 789 is 789 456 123.
+// [[test.host]]
+// name = "c: the whole array of arrays is assigned the rows reversed by a nested from_fn"
+// target = "host"
+// fn = "from_fn_places_c.ov_rows"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 789456123 },
+// ]
+//
+// # `let xs = if c { from_fn(fn(i) { i + 1 }) } else { from_fn(fn(i) { 3 - i }) }`: true gives [1, 2, 3] (123), false gives [3, 2, 1] (321).
+// [[test.host]]
+// name = "c: the arms of an if are made in the place that the if is put"
+// target = "host"
+// fn = "from_fn_places_c.pick"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 123 },
+//   { call = "fn", args = { c = false }, status = 0, result = 321 },
+// ]
+//
+// # n = 0 gives [1, 2, 3] (123), n = 1 gives [3, 2, 1] (321), another n gives [0, 2, 4] (24).
+// [[test.host]]
+// name = "c: the arms of a match are made in the place that the match is put"
+// target = "host"
+// fn = "from_fn_places_c.pick_match"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 123 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 321 },
+//   { call = "fn", args = { n = 5 }, status = 0, result = 24 },
+// ]
+//
+// # rows [0, 1], [10, 11], [20, 21] have the sums 1, 21 and 41: 63.
+// [[test.host]]
+// name = "c: a from_fn in a loop is made at each turn"
+// target = "host"
+// fn = "from_fn_places_c.in_loop"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 63 },
+// ]
+//
+// # `fn ramp[const N: U32](k: U32) -> [U32; N] { array.from_fn(fn(i) { i + k }) }`: N = 3 with k = 2 gives [2, 3, 4] (234), k = 5 gives 567; N = 0 gives no element.
+// [[test.host]]
+// name = "c: the length comes from a generic function"
+// target = "host"
+// fn = "from_fn_places_c.generic_len"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 234 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 567 },
+// ]
+//
+// # `fn rep[T: Copy, const N: U32](v: T) -> [T; N] { array.from_fn(fn(_) { v }) }`: v = 4 gives [4, 4, 4] (12) and two `Pt { x: 4, y: 1 }` (4 + 4 + 1): 21; v = 2 gives 6 + 5 = 11.
+// [[test.host]]
+// name = "c: the element type comes from a generic function and the closure captures a value of it"
+// target = "host"
+// fn = "from_fn_places_c.generic_val"
+// steps = [
+//   { call = "fn", args = { v = 4 }, status = 0, result = 21 },
+//   { call = "fn", args = { v = 2 }, status = 0, result = 11 },
+// ]
+//
+
+use std.array
+use std.math.sum
+
+pub struct Pt {
+  x: U32,
+  y: U32,
+}
+
+pub struct Rec {
+  pre: U32,
+  a: [U32; 3],
+  post: U32,
+}
+
+pub enum Sel {
+  A,
+  B,
+  C,
+}
+
+pub struct Two {
+  a: [U32; 2],
+  b: U32,
+}
+
+fn sel(t: U32) -> Sel {
+  if t == 0 { Sel.A } else if t == 1 { Sel.B } else { Sel.C }
+}
+
+fn odd(i: U32) -> U32 {
+  2 * i + 1
+}
+
+fn tot(xs: [U32; 4]) -> U32 {
+  xs[0] + xs[1] + xs[2] + xs[3]
+}
+
+fn mk_ret(k: U32) -> [U32; 4] {
+  array.from_fn(fn(i) { i * k })
+}
+
+fn mk_nrvo(k: U32) -> [U32; 4] {
+  let r = array.from_fn(fn(i) { i + k })
+  r
+}
+
+fn mk_var(k: U32) -> [U32; 4] {
+  var r = [9; 4]
+  r = array.from_fn(fn(i) { 2 * i + k })
+  r
+}
+
+fn ramp[const N: U32](k: U32) -> [U32; N] {
+  array.from_fn(fn(i) { i + k })
+}
+
+fn rep[T: Copy, const N: U32](v: T) -> [T; N] {
+  array.from_fn(fn(_) { v })
+}
+
+fn grid() -> [[U32; 3]; 3] {
+  [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+}
+
+fn fold9(ps: [[U32; 3]; 3]) -> U32 {
+  var h = 0
+  for r in 0 ..< 3 {
+    for c in 0 ..< 3 {
+      h = h * 10 + ps[r][c]
+    }
+  }
+  h
+}
+
+@export
+pub fn new_local(k: U32) -> U32 {
+  let xs: [U32; 4] = array.from_fn(fn(i) { i + k })
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn named_body() -> U32 {
+  let xs: [U32; 4] = array.from_fn(odd)
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn var_over(k: U32) -> U32 {
+  var xs = [9; 4]
+  xs = array.from_fn(fn(i) { 2 * i + k })
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn fld_assign(k: U32) -> U32 {
+  var r = Rec { pre: 1, a: [0; 3], post: 9 }
+  r.a = array.from_fn(fn(i) { i + k })
+  r.pre * 10000 + r.a[0] * 1000 + r.a[1] * 100 + r.a[2] * 10 + r.post
+}
+
+@export
+pub fn const_idx(k: U32) -> U32 {
+  var ps = grid()
+  ps[1] = array.from_fn(fn(i) { k * (i + 1) })
+  fold9(ps)
+}
+
+@export
+pub fn var_idx(i: U32, k: U32) -> U32 {
+  var ps = grid()
+  ps[i] = array.from_fn(fn(j) { k * (j + 1) }) // L:idx_stmt
+  fold9(ps)
+}
+
+@export
+pub fn ret(k: U32) -> U32 {
+  let xs = mk_ret(k)
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn nrvo(k: U32) -> U32 {
+  let xs = mk_nrvo(k)
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn nrvo_var(k: U32) -> U32 {
+  let xs = mk_var(k)
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn discard(c: U32) -> U32 {
+  let _: [U32; 3] = array.from_fn(fn(i) { 100 / (c + i) }) // L:discard_body
+  7
+}
+
+@export
+pub fn arg_tot(k: U32) -> U32 {
+  tot(array.from_fn(fn(i) { i * k }))
+}
+
+@export
+pub fn arg_sum(k: U32) -> U32 {
+  sum(array.from_fn::[U32, 4](fn(i) { i + k }))
+}
+
+@export
+pub fn nested(k: U32) -> U32 {
+  let m: [[U32; 3]; 2] = array.from_fn(fn(r) { array.from_fn(fn(c) { 10 * r + c + k }) })
+  m[0][0] + m[0][1] * 10 + m[0][2] * 100 + m[1][0] * 1000 + m[1][1] * 100000 + m[1][2] * 10000000
+}
+
+@export
+pub fn lit_struct(k: U32) -> U32 {
+  let r = Rec { pre: 1, a: array.from_fn(fn(i) { i * k + 1 }), post: 9 }
+  r.pre * 10000 + r.a[0] * 1000 + r.a[1] * 100 + r.a[2] * 10 + r.post
+}
+
+@export
+pub fn lit_tuple(k: U32) -> U32 {
+  let t: ([U32; 3], U32) = (array.from_fn(fn(i) { i + k }), 5)
+  t.0[0] * 1000 + t.0[1] * 100 + t.0[2] * 10 + t.1
+}
+
+@export
+pub fn lit_array(k: U32) -> U32 {
+  let m: [[U32; 2]; 2] = [array.from_fn(fn(i) { i + k }), array.from_fn(fn(i) { i * k })]
+  m[0][0] * 1000 + m[0][1] * 100 + m[1][0] * 10 + m[1][1]
+}
+
+@export
+pub fn f32_elems() -> F32 {
+  let fs: [F32; 4] = array.from_fn(fn(i) { F32.round_from(i) * 0.5 })
+  fs[0] + 2.0 * fs[1] + 4.0 * fs[2] + 8.0 * fs[3]
+}
+
+@export
+pub fn struct_elems(k: U32) -> U32 {
+  let ps: [Pt; 3] = array.from_fn(fn(i) { Pt { x: i + k, y: i * k } })
+  ps[0].x * 100000 + ps[0].y * 10000 + ps[1].x * 1000 + ps[1].y * 100 + ps[2].x * 10 + ps[2].y
+}
+
+@export
+pub fn option_elems(k: U32) -> U32 {
+  let os: [Option[U32]; 4] = array.from_fn(fn(i) { if i % 2 == 0 { Some(i + k) } else { None } })
+  var h = 0
+  for j in 0 ..< 4 {
+    let d = match os[j] {
+      Some(v) => v,
+      None => 0,
+    }
+    h = h * 10 + d
+  }
+  h
+}
+
+@export
+pub fn zero_len(c: U32) -> U32 {
+  let xs: [U32; 0] = array.from_fn(fn(_) { 100 / c })
+  xs.len() + 7 + c
+}
+
+@export
+pub fn full_len(c: U32) -> U32 {
+  let xs: [U32; 3] = array.from_fn(fn(_) { 100 / c }) // L:full_body
+  xs.len() + xs[0] / 100 + c
+}
+
+@export
+pub fn ov_whole(x: U32) -> U32 {
+  var xs = [x, x + 1, x + 2, x + 3]
+  xs = array.from_fn(fn(i) { xs[3 - i] })
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn ov_field(x: U32) -> U32 {
+  var p = Two { a: [x, x + 1], b: 3 }
+  p.a = array.from_fn(fn(i) { p.a[1 - i] })
+  p.a[0] * 1000 + p.a[1] * 100 + p.b
+}
+
+@export
+pub fn ov_lit(x: U32) -> U32 {
+  var p = Two { a: [x, x + 1], b: 3 }
+  p = Two { a: array.from_fn(fn(i) { p.a[1 - i] }), b: p.a[0] + 10 }
+  p.a[0] * 1000 + p.a[1] * 100 + p.b
+}
+
+@export
+pub fn ov_lit_sum(x: U32) -> U32 {
+  var p = Two { a: [x, x + 1], b: 3 }
+  p = Two { a: array.from_fn(fn(i) { i + 5 }), b: p.a[0] + p.a[1] }
+  p.a[0] * 1000 + p.a[1] * 100 + p.b
+}
+
+@export
+pub fn ov_elem(x: U32) -> U32 {
+  var ps = [[1, 2, 3], [x, x + 1, x + 2], [7, 8, 9]]
+  ps[1] = array.from_fn(fn(i) { ps[1][2 - i] })
+  fold9(ps)
+}
+
+@export
+pub fn ov_var_idx(i: U32, j: U32) -> U32 {
+  var ps = grid()
+  ps[i] = array.from_fn(fn(t) { ps[j][2 - t] }) // L:ov_stmt
+  fold9(ps)
+}
+
+@export
+pub fn ov_rows() -> U32 {
+  var ps = grid()
+  ps = array.from_fn(fn(r) { array.from_fn(fn(c) { ps[2 - r][c] }) })
+  fold9(ps)
+}
+
+@export
+pub fn pick(c: Bool) -> U32 {
+  let xs: [U32; 3] = if c {
+    array.from_fn(fn(i) { i + 1 })
+  } else {
+    array.from_fn(fn(i) { 3 - i })
+  }
+  xs[0] * 100 + xs[1] * 10 + xs[2]
+}
+
+@export
+pub fn pick_match(n: U32) -> U32 {
+  let xs: [U32; 3] = match sel(n) {
+    Sel.A => array.from_fn(fn(i) { i + 1 }),
+    Sel.B => array.from_fn(fn(i) { 3 - i }),
+    Sel.C => array.from_fn(fn(i) { 2 * i }),
+  }
+  xs[0] * 100 + xs[1] * 10 + xs[2]
+}
+
+@export
+pub fn in_loop() -> U32 {
+  var h = 0
+  for r in 0 ..< 3 {
+    let row: [U32; 2] = array.from_fn(fn(i) { r * 10 + i })
+    h = h + row[0] + row[1]
+  }
+  h
+}
+
+@export
+pub fn generic_len(k: U32) -> U32 {
+  let a: [U32; 3] = ramp(k)
+  let z: [U32; 0] = ramp(k)
+  a[0] * 100 + a[1] * 10 + a[2] + z.len() * 1000
+}
+
+@export
+pub fn generic_val(v: U32) -> U32 {
+  let a: [U32; 3] = rep(v)
+  let ps: [Pt; 2] = rep(Pt { x: v, y: 1 })
+  a[0] + a[1] + a[2] + ps[0].x + ps[1].x + ps[1].y
+}
+
+test "new_local: a new local gets the elements of a closure" {
+  assert new_local(1) == 1234
+  assert new_local(5) == 5678
+}
+
+test "named_body: the body is a named function" {
+  assert named_body() == 1357
+}
+
+test "var_over: a var that is overwritten gets all the elements" {
+  assert var_over(0) == 246
+  assert var_over(3) == 3579
+}
+
+test "fld_assign: a field gets the elements and its neighbours stay" {
+  assert fld_assign(2) == 12349
+  assert fld_assign(5) == 15679
+}
+
+test "const_idx: an element with a constant index gets the elements" {
+  assert const_idx(2) == 123246789
+  assert const_idx(3) == 123369789
+}
+
+test "var_idx: an element with a variable index gets the elements; an index out of range panics after the elements are made" {
+  assert var_idx(0, 2) == 246456789
+  assert var_idx(2, 1) == 123456123
+}
+
+test "var_idx(3, 1) panics: index out of range" {
+  let _ = var_idx(3, 1) //~ PANIC "var_idx(3, 1) panics: index out of range"
+}
+
+test "ret: the return value gets the elements" {
+  assert ret(1) == 123
+  assert ret(3) == 369
+}
+
+test "nrvo: a local variable that is returned gets the elements (NRVO)" {
+  assert nrvo(1) == 1234
+  assert nrvo(4) == 4567
+}
+
+test "nrvo_var: a var that is assigned and returned gets the elements" {
+  assert nrvo_var(1) == 1357
+  assert nrvo_var(2) == 2468
+}
+
+test "discard: a discarded value is made and the body panics" {
+  assert discard(1) == 7
+}
+
+test "discard(0) panics: division by zero" {
+  let _ = discard(0) //~ PANIC "discard(0) panics: division by zero"
+}
+
+test "arg_tot: an argument is made by the call that is the argument" {
+  assert arg_tot(2) == 12
+  assert arg_tot(5) == 30
+}
+
+test "arg_sum: an argument that is made with the type arguments written" {
+  assert arg_sum(1) == 10
+  assert arg_sum(2) == 14
+}
+
+test "nested: an array of arrays is made by a nested from_fn" {
+  assert nested(1) == 131211321
+  assert nested(2) == 141312432
+}
+
+test "lit_struct: the field of a struct literal is made by from_fn" {
+  assert lit_struct(2) == 11359
+  assert lit_struct(3) == 11479
+}
+
+test "lit_tuple: the element of a tuple literal is made by from_fn" {
+  assert lit_tuple(1) == 1235
+  assert lit_tuple(4) == 4565
+}
+
+test "lit_array: the elements of an array literal are made by from_fn" {
+  assert lit_array(3) == 3403
+  assert lit_array(2) == 2302
+}
+
+test "f32_elems: the elements are F32" {
+  assert f32_elems() == 17.0
+}
+
+test "struct_elems: the elements are structs" {
+  assert struct_elems(2) == 203244
+  assert struct_elems(1) == 102132
+}
+
+test "option_elems: the elements are Options" {
+  assert option_elems(1) == 1030
+  assert option_elems(4) == 4060
+}
+
+test "zero_len: a length of 0 evaluates no body" {
+  assert zero_len(0) == 7
+  assert zero_len(3) == 10
+}
+
+test "full_len: the same body with a length of 3 is evaluated" {
+  assert full_len(1) == 5
+  assert full_len(4) == 7
+}
+
+test "full_len(0) panics: division by zero" {
+  let _ = full_len(0) //~ PANIC "full_len(0) panics: division by zero"
+}
+
+test "ov_whole: the array that is assigned is read by the body (the closure holds a copy)" {
+  assert ov_whole(1) == 4321
+  assert ov_whole(5) == 8765
+}
+
+test "ov_field: a field that is assigned is read by the body" {
+  assert ov_field(1) == 2103
+  assert ov_field(3) == 4303
+}
+
+test "ov_lit: a literal whose later element reads the field that an earlier element makes" {
+  assert ov_lit(1) == 2111
+  assert ov_lit(3) == 4313
+}
+
+test "ov_lit_sum: a literal whose later element reads both elements of the field that from_fn makes" {
+  assert ov_lit_sum(1) == 5603
+  assert ov_lit_sum(3) == 5607
+}
+
+test "ov_elem: an element that is assigned is read by the body" {
+  assert ov_elem(4) == 123654789
+  assert ov_elem(1) == 123321789
+}
+
+test "ov_var_idx: an element with a variable index is assigned the reversed element of a variable index" {
+  assert ov_var_idx(1, 1) == 123654789
+  assert ov_var_idx(0, 2) == 987456789
+  assert ov_var_idx(2, 0) == 123456321
+}
+
+test "ov_var_idx(3, 0) panics: index out of range" {
+  let _ = ov_var_idx(3, 0) //~ PANIC "ov_var_idx(3, 0) panics: index out of range"
+}
+
+test "ov_rows: the whole array of arrays is assigned the rows reversed by a nested from_fn" {
+  assert ov_rows() == 789456123
+}
+
+test "pick: the arms of an if are made in the place that the if is put" {
+  assert pick(true) == 123
+  assert pick(false) == 321
+}
+
+test "pick_match: the arms of a match are made in the place that the match is put" {
+  assert pick_match(0) == 123
+  assert pick_match(1) == 321
+  assert pick_match(5) == 24
+}
+
+test "in_loop: a from_fn in a loop is made at each turn" {
+  assert in_loop() == 63
+}
+
+test "generic_len: the length comes from a generic function" {
+  assert generic_len(2) == 234
+  assert generic_len(5) == 567
+}
+
+test "generic_val: the element type comes from a generic function and the closure captures a value of it" {
+  assert generic_val(4) == 21
+  assert generic_val(2) == 11
+}

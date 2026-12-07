@@ -1,0 +1,26 @@
+use std.array
+
+pub struct Pt {
+  x: U32,
+  y: U32,
+}
+
+pub fn ramp4(k: U32) -> [U32; 4] {
+  array.from_fn(fn(i) { i + k })
+}
+
+pub fn ramp[const N: U32](k: U32) -> [U32; N] {
+  array.from_fn(fn(i) { i + k })
+}
+
+pub fn pts(k: U32) -> [Pt; 3] {
+  array.from_fn(fn(i) { Pt { x: i + k, y: i * k } })
+}
+
+pub fn pts_digits(ps: [Pt; 3]) -> U32 {
+  ps[0].x * 100000 + ps[0].y * 10000 + ps[1].x * 1000 + ps[1].y * 100 + ps[2].x * 10 + ps[2].y
+}
+
+pub fn inv(c: U32) -> [U32; 2] {
+  array.from_fn(fn(i) { 100 / (c + i) })
+}
