@@ -66,10 +66,9 @@ ONSA_INLINE void echo__echo__init(echo__echo__State* out, const echo__echo__Conf
   (void)cfg;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_sample_rate = sample_rate;
-  float y__vdelay_0__init = 0.0f;
   {
     uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = y__vdelay_0__init;
+    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = 0.0f;
   }
   out->y__vdelay_0__w = UINT32_C(0);
   out->onsa_poisoned = false;

@@ -136,12 +136,12 @@ mod reads;
 mod tests;
 
 pub use branching::{Chain, Link, Pos, Positions, chain, positions};
-pub use hoist::{Cond, Hoist, HoistId};
+pub use hoist::{Cond, Hoist, HoistId, Written};
 pub use plan::{
     CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, Op, Out, Owner, Part, PlanBound,
     PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, Vertex,
 };
-pub use plan::{Counter, Words};
+pub use plan::{Counter, FieldInit, Words};
 
 pub(crate) use clocks::finish_flow;
 pub(crate) use plan::entries::walk as walk_entries;

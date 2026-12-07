@@ -5,7 +5,7 @@
 //! written under its conditions (S-1157). The plan chose and ordered them;
 //! the lowering finds them by `FlowInfo::hoist_of` and judges nothing (D-15).
 
-use onsa_sema::flow::{Hoist, HoistId, Pos, positions};
+use onsa_sema::flow::{Hoist, HoistId, Pos, Written, positions};
 use onsa_syntax::ast::{BinOp, ExprKind as AK};
 
 use super::super::body::{arm_test, lower_match_with, pat_bind, push_expr_stmt};
@@ -104,7 +104,9 @@ fn work_of(
     let flow = &cx.flow.as_ref().expect("flow context").now;
     let (saving, guards) = (flow.saving, flow.guards);
     let now = info.late.contains(&e) == saving;
-    let mine = |h: &Hoist| h.stage == s && guards.is_none_or(|g| g == h.guarded) && h.arms.is_empty();
+    // Of the walk now by its guards; one of arms is of `arm_writes`.
+    let pass = |w: Written| w != Written::Arm && guards.is_none_or(|g| g == (w == Written::Guarded));
+    let mine = |h: &Hoist| h.stage == s && pass(h.written());
     if let Some(h) = info.hoist_of(e).filter(|&h| now && mine(info.hoist(h))) {
         let v = lower_expr(lw, cx, e)?;
         let f = sfield(lw, info, state, FieldOf::Hoist(h), info.hoist(h).span)?;

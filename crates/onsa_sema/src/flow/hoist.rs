@@ -98,9 +98,9 @@ pub struct Hoist {
     /// every stage that reads it.
     pub stage: ClockStage,
     /// Written only when the conditions on its path hold (S-1157): under
-    /// a conditional position, but of [`Place::Field`]. W8-07 makes of it
-    /// what `init` sets (V-17). Of one of `arms`, whether the scrutinee of its
-    /// first `match` is a guarded field of its stage, whose writes it follows.
+    /// a conditional position, but of [`Place::Field`] ([`Hoist::written`]).
+    /// Of one of `arms`, whether the scrutinee of its first `match` is a
+    /// guarded field of its stage, whose writes it follows.
     pub guarded: bool,
     /// Of a read of a binding of an arm ([`Place::Arm`]), the `match`es /
     /// `match~`s and the arms its root is bound by, the outermost first (`r.w`
@@ -119,6 +119,31 @@ pub struct Hoist {
     /// Of a part of a tick of [`FlowInfo::late`], what it reads of events
     /// where it is written (`plan`'s `events::saved`, S-1249).
     pub saved: Vec<ExprId>,
+}
+
+/// How a hoisted field is written at its stage ([`Hoist::written`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    /// At each run of its stage, whatever the conditions on its path.
+    Always,
+    /// Under the conditions on its path (S-1157), of no arm.
+    Guarded,
+    /// When the patterns of its arms match their scrutinees (S-1247).
+    Arm,
+}
+
+impl Hoist {
+    /// How it is written at its stage: of `arms` not empty by them, else by
+    /// `guarded`. The one test of it (D-15), which the writes under
+    /// conditions ([`FlowInfo::writes_under`]), the record of `init`
+    /// ([`FlowInfo::init_by`]) and the Core's walk of the work read.
+    pub fn written(&self) -> Written {
+        match (self.arms.is_empty(), self.guarded) {
+            (false, _) => Written::Arm,
+            (true, true) => Written::Guarded,
+            (true, false) => Written::Always,
+        }
+    }
 }
 
 /// Where the marking evaluates an expression.
@@ -419,6 +444,6 @@ fn writes(info: &FlowInfo, ast: &Ast) -> HashSet<(ExprId, ClockStage, bool)> {
 /// (S-1157) its stage, else of a check (S-888 (c′)); and whether it is of
 /// [`FlowInfo::late`].
 fn write(info: &FlowInfo, e: ExprId) -> Option<(ClockStage, bool)> {
-    let guarded = info.hoist_of(e).map(|h| info.hoist(h)).filter(|h| h.guarded && h.arms.is_empty());
+    let guarded = info.hoist_of(e).map(|h| info.hoist(h)).filter(|h| h.written() == Written::Guarded);
     guarded.map(|h| h.stage).or(info.check_of(e)).map(|s| (s, info.late.contains(&e)))
 }

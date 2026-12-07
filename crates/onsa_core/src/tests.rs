@@ -17,6 +17,7 @@ mod discard_tests;
 mod drops_tests;
 mod effects_tests;
 mod guarded_store_tests;
+mod init_tests;
 mod materialize_tests;
 mod normal_form_tests;
 mod ord_tests;

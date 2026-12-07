@@ -21,6 +21,7 @@ mod steps;
 
 pub use events::{EventFrom, EventPlan};
 pub use fields::{Field, FieldOf, Part};
+pub use stage::FieldInit;
 
 /// The index of a node in [`FlowInfo::nodes`]: the one index of a node
 /// outside the walk of the clocks.

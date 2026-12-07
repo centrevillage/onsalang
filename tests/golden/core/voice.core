@@ -56,10 +56,8 @@ rt fn voice.resonator.tick(inout s: voice.resonator.State, x: F32) -> F32 {
 fn voice.resonator.init(cfg: voice.resonator.Config, sample_rate: F32) -> voice.resonator.State sret s {
   let s: voice.resonator.State = zeroed:voice.resonator.State
   s.0 = sample_rate
-  let y1.init: F32 = 0.0:F32
-  s.3 = y1.init
-  let y2.init: F32 = 0.0:F32
-  s.4 = y2.init
+  s.3 = 0.0:F32
+  s.4 = 0.0:F32
   s.6 = false
   s.7 = true
   move s
@@ -116,8 +114,7 @@ rt fn voice.saw.tick(inout s: voice.saw.State) -> F32 {
 fn voice.saw.init(cfg: voice.saw.Config, sample_rate: F32) -> voice.saw.State sret s {
   let s: voice.saw.State = zeroed:voice.saw.State
   s.0 = sample_rate
-  let phase.prev_0.init: F32 = 0.0:F32
-  s.1 = phase.prev_0.init
+  s.1 = 0.0:F32
   s.3 = false
   s.4 = true
   move s
@@ -158,8 +155,7 @@ fn voice.smooth.init(cfg: voice.smooth.Config, sample_rate: F32) -> voice.smooth
   let s: voice.smooth.State = zeroed:voice.smooth.State
   let a: F32 = math.exp.F32((-1.0:F32 / (cfg.0 * sample_rate)))
   s.1 = a
-  let y.prev_0.init: F32 = 0.0:F32
-  s.2 = y.prev_0.init
+  s.2 = 0.0:F32
   s.3 = false
   s.4 = true
   move s
@@ -275,8 +271,7 @@ rt fn voice.echo.tick(inout s: voice.echo.State, x: F32) -> F32 {
 fn voice.echo.init(cfg: voice.echo.Config, sample_rate: F32) -> voice.echo.State sret s {
   let s: voice.echo.State = zeroed:voice.echo.State
   s.0 = sample_rate
-  let y.vdelay_0.init: F32 = 0.0:F32
-  s.3 = [y.vdelay_0.init; 96001]
+  s.3 = [0.0:F32; 96001]
   s.4 = 0:U32
   s.5 = false
   s.6 = true

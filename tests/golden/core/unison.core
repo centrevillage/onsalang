@@ -26,8 +26,7 @@ rt fn unison.saw.tick(inout s: unison.saw.State) -> F32 {
 fn unison.saw.init(cfg: unison.saw.Config, sample_rate: F32) -> unison.saw.State sret s {
   let s: unison.saw.State = zeroed:unison.saw.State
   s.0 = sample_rate
-  let phase.prev_0.init: F32 = 0.0:F32
-  s.1 = phase.prev_0.init
+  s.1 = 0.0:F32
   s.3 = false
   s.4 = true
   move s

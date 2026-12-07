@@ -3,7 +3,7 @@
 //! driver of the slower ticks ([`drive`]).
 
 use super::*;
-use crate::effects::{bare, in_range};
+use crate::effects::{bare, in_range, steady};
 use onsa_sema::flow::EventFrom;
 
 /// `init(cfg, sample_rate) -> State`.
@@ -28,6 +28,8 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
         assign(&mut g.stmts, &f, sr.clone())?;
     }
     restart(lw, &mut g.cx, &mut g.stmts, &s)?;
+    let nodes: Vec<NodeId> = info.top().collect();
+    each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, &mut node_flags)?;
     g.inputs_from(lw, shape, info, &cfg, &s)?;
     g.state_overrides(lw, info, &s)?;
     g.const_lets(lw, info)?;
@@ -97,7 +99,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
         PlanKind::Prev { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
             let v = init_value(lw, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
-            let v = materialize(cx, v, out, &format!("{name}.init"), &mut lw.m);
+            let v = init_named(cx, v, out, name, &mut lw.m);
             if info.field(at(Part::Init)).is_some() {
                 assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
             }
@@ -107,7 +109,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
             let t = lw.core_ty(*ty, &[], span)?;
             let len = ring_len(&n.kind, span)?;
             let v = init_value(lw, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
-            let v = materialize(cx, v, out, &format!("{name}.init"), &mut lw.m);
+            let v = init_named(cx, v, out, name, &mut lw.m);
             if info.field(at(Part::Init)).is_some() {
                 assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
             }
@@ -119,6 +121,13 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
         PlanKind::Instance { .. } | PlanKind::Par { .. } => return Err(internal(span, "the `init` of no delay")),
     }
     Ok(())
+}
+
+/// The value `v` of the `init` of the delay `name`, read more than once:
+/// named ([`materialize`]), but a literal or a constant (`steady`), which
+/// each read gives the same.
+fn init_named(cx: &mut FnCx, v: Expr, out: &mut Vec<Stmt>, name: &str, m: &mut Module) -> Expr {
+    if steady(&v) { v } else { materialize(cx, v, out, &format!("{name}.init"), m) }
 }
 
 /// The `init` or the `ctl` of the instance `id` in the function of that
@@ -278,8 +287,21 @@ pub(super) fn reset_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
         }
         PlanKind::Par { .. } => {}
     }
-    // The condition and the count of each guard of its chain (§11.9: `reset`, not `reset_if~`).
-    for g in (0..n.guards.len() as u32).filter(|_| k == Keep::Hard) {
+    match k {
+        Keep::Hard => node_flags(lw, cx, out, id, s),
+        Keep::Kept => Ok(()),
+    }
+}
+
+/// The flags of the node `id` in the state `s` at their start, which `init`
+/// and `reset` write (§11.9, not `reset_if~`): the condition and the count of
+/// each guard of its chain, and its flags of a late reset. Not `_ran`, which
+/// the entry of each tick writes first (`FlowInfo::init_by`).
+fn node_flags(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, s: &Expr) -> R<()> {
+    let info = plan(cx);
+    let n = info.node(id);
+    let (span, at) = (cx.ast.expr(n.expr).span, |p| FieldOf::Node(id, p));
+    for g in 0..n.guards.len() as u32 {
         for (part, v) in [(Part::On(g), lit(Types::BOOL, span, Lit::Bool(false))), (Part::Count(g), u32_lit(span, 0))] {
             if info.field_at(at(part)).is_some() {
                 assign(out, &sfield(lw, info, s, at(part), span)?, v)?;
@@ -287,7 +309,7 @@ pub(super) fn reset_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
         }
     }
     // Up after a panic between its place and its store (S-1250).
-    for part in n.late_flags().into_iter().filter(|_| k == Keep::Hard) {
+    for part in n.late_flags() {
         assign(out, &sfield(lw, info, s, at(part), span)?, lit(Types::BOOL, span, Lit::Bool(false)))?;
     }
     Ok(())

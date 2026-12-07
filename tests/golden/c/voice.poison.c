@@ -106,10 +106,8 @@ ONSA_INLINE void voice__resonator__init(voice__resonator__State* out, const voic
   (void)cfg;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_sample_rate = sample_rate;
-  float y1__init = 0.0f;
-  out->y1 = y1__init;
-  float y2__init = 0.0f;
-  out->y2 = y2__init;
+  out->y1 = 0.0f;
+  out->y2 = 0.0f;
   out->onsa_poisoned = false;
   out->onsa_initialized = true;
 }
@@ -137,8 +135,7 @@ ONSA_INLINE void voice__saw__init(voice__saw__State* out, const voice__saw__Conf
   (void)cfg;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_sample_rate = sample_rate;
-  float phase__prev_0__init = 0.0f;
-  out->phase__prev_0 = phase__prev_0__init;
+  out->phase__prev_0 = 0.0f;
   out->onsa_poisoned = false;
   out->onsa_initialized = true;
 }
@@ -170,8 +167,7 @@ ONSA_INLINE void voice__smooth__init(voice__smooth__State* out, const voice__smo
   memset(&(*out), 0, sizeof (*out));
   float a = expf((float)(-1.0f / (float)(cfg->time * sample_rate)));
   out->a = a;
-  float y__prev_0__init = 0.0f;
-  out->y__prev_0 = y__prev_0__init;
+  out->y__prev_0 = 0.0f;
   out->onsa_poisoned = false;
   out->onsa_initialized = true;
 }
@@ -277,10 +273,9 @@ ONSA_INLINE void voice__echo__init(voice__echo__State* out, const voice__echo__C
   (void)cfg;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_sample_rate = sample_rate;
-  float y__vdelay_0__init = 0.0f;
   {
     uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = y__vdelay_0__init;
+    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = 0.0f;
   }
   out->y__vdelay_0__w = UINT32_C(0);
   out->onsa_poisoned = false;

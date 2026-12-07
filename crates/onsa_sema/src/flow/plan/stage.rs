@@ -64,6 +64,36 @@ impl FlowInfo {
             }
     }
 
+    /// What `init` writes of the field `of` (R-92, V-17): `Set`, but
+    /// `Later` of one first written before it is read at a later stage, or
+    /// at `init` under conditions: of `block` an input, a `let` and a
+    /// hoisted field; a field hoisted to `init` and written under the
+    /// conditions on its path or by arms ([`Hoist::written`]); `_ran`,
+    /// which the entry of each tick writes first. That of a write position
+    /// of a delay ([`Part::W`]) is `Set`.
+    pub fn init_by(&self, of: FieldOf) -> FieldInit {
+        let block =
+            |s: Option<ClockStage>| if s == Some(ClockStage::Block) { FieldInit::Later } else { FieldInit::Set };
+        match of {
+            FieldOf::Input(l) | FieldOf::Let(l) => block(self.own_stage(l)),
+            FieldOf::Hoist(h) => match (self.hoist(h).stage, self.hoist(h).written()) {
+                (ClockStage::Init, Written::Always) => FieldInit::Set,
+                (ClockStage::Init, Written::Guarded | Written::Arm) | (ClockStage::Block, _) => FieldInit::Later,
+                (ClockStage::Event(_) | ClockStage::Tick(_), _) => FieldInit::Set,
+            },
+            FieldOf::Node(_, Part::Ran) => FieldInit::Later,
+            FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W | Part::Gather { .. } | Part::Deal(_)) => {
+                FieldInit::Set
+            }
+            FieldOf::Node(_, Part::Held(_) | Part::On(_) | Part::Count(_) | Part::Open | Part::Back(_)) => {
+                FieldInit::Set
+            }
+            FieldOf::SampleRate | FieldOf::Tick | FieldOf::TickHi | FieldOf::Poisoned | FieldOf::Initialized => {
+                FieldInit::Set
+            }
+        }
+    }
+
     /// Whether the replica of the `par~` `par` holds a field that starts at
     /// `T.default()` ([`FlowInfo::starts_default`]), in a replica inside it
     /// too: the Core writes them in a loop of its replicas at `init` and
@@ -251,6 +281,15 @@ pub(super) fn slow_stages(info: &FlowInfo) -> Vec<ClockStage> {
     let all = inputs.chain(info.eval_at.iter().copied());
     let slow: BTreeSet<ClockStage> = all.filter(|s| s.slow_tick()).collect();
     slow.into_iter().collect()
+}
+
+/// What `init` writes of a field of the state ([`FlowInfo::init_by`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldInit {
+    /// Its value, before it returns (at the top of its body, V-17).
+    Set,
+    /// Nothing it need write: the field is written before it is read.
+    Later,
 }
 
 #[cfg(test)]

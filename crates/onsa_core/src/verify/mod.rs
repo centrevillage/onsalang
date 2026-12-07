@@ -14,6 +14,7 @@ mod aliased;
 mod build;
 pub(crate) mod depth;
 mod ids;
+mod init;
 mod normal;
 mod owned;
 mod prims;
@@ -148,9 +149,14 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     }
     // The generated `process` of each flow, marked once (V-25).
     let mut process = vec![false; m.fns.len()];
+    // The flow of each `init`, by function (V-17).
+    let mut inits = vec![None; m.fns.len()];
     for fl in &m.flows {
         if let Some(p) = fl.fns.process.and_then(|f| process.get_mut(f.0 as usize)) {
             *p = true;
+        }
+        if let Some(i) = inits.get_mut(fl.fns.init.0 as usize) {
+            *i = Some(fl);
         }
     }
     for (i, (f, &process)) in m.fns.iter().zip(&process).enumerate() {
@@ -194,6 +200,9 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         found.as_deref_mut().into_iter().for_each(|all| all.append(v.normal.found.as_mut().expect("collected")));
         walked?;
         v.owned_exit()?;
+        if let Some(fl) = inits[i] {
+            v.init_sets(fl, f, body)?;
+        }
         crate::writes::check(m, FnId(i as u32), &v.aliases).map_err(|msg| v.err(Rule::V29, msg))?;
         // V-18 (R-481): stored at the function's level, a local with a `let` below the top of the body.
         for &h in &f.hoisted {

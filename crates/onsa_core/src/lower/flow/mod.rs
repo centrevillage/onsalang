@@ -80,7 +80,7 @@ use onsa_diag::unsupported::Feature;
 use onsa_sema::DefId;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy, ParamInfo, ParamKey, ParamNumber};
-use onsa_sema::flow::Counter;
+use onsa_sema::flow::{Counter, FieldInit};
 use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
 };
@@ -217,6 +217,8 @@ pub struct StateField {
     /// Of the write position of a delay, the length `N` of its ring: every
     /// value of the field is below it (the stage of the bounds reads it, V-26).
     pub below: Option<u32>,
+    /// What `init` writes of it, as the plan records (`FlowInfo::init_by`, V-17).
+    pub init: FieldInit,
 }
 
 /// An input of the flow as its functions read it (§11.2, §11.6): its local,

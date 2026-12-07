@@ -47,7 +47,7 @@ pub(super) fn state_fields(
             FieldOf::Node(id, Part::W) => Some(ring_len(&info.node(id).kind, ast_span(lw, flow, info.node(id).expr)?)?),
             _ => None,
         };
-        Ok((f.name.clone(), ty, StateField { below }))
+        Ok((f.name.clone(), ty, StateField { below, init: info.init_by(f.of) }))
     };
     fs.iter().map(&mut one).collect()
 }
