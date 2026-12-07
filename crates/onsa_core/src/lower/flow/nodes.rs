@@ -90,9 +90,11 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
 }
 
 /// The value `v` of `init` a `let` of `pat` binds, of a `par` lowered here
-/// (`{ …; let t = build …; t }`, [`lower_flow_expr`]): of a binding `l`
-/// that no other place stands for, its `Build` made in `l` (§12.7, R-565),
-/// which later references read, not in `t` copied to `l`.
+/// (`{ …; let t = build …; t }`, [`lower_flow_expr`]): of a binding `l`,
+/// its `Build` made in `l` (§12.7, R-565), which later references read, not
+/// in `t` copied to `l`. No other place stands for `l` there: a `let` of
+/// the flow is lowered at its own stage, which reads it from no field
+/// (`FlowInfo::from_state`).
 pub(crate) fn made_in(cx: &mut FnCx, (pat, init): (onsa_syntax::ast::PatId, ExprId), v: &mut Expr) {
     let bind = matches!(cx.ast.pat(pat).kind, onsa_syntax::ast::PatKind::Bind(_));
     let (Some(f), Some(&l), true) = (cx.flow.as_mut(), cx.info.pat_locals.get(&pat), bind) else { return };
@@ -103,7 +105,7 @@ pub(crate) fn made_in(cx: &mut FnCx, (pat, init): (onsa_syntax::ast::PatId, Expr
         return;
     };
     let memo = f.now.expr_override.get(&init).is_some_and(|m| matches!(m.kind, ExprKind::Local(m) if m == *t));
-    if !memo || u != t || !matches!(x.kind, ExprKind::Build { .. }) || f.now.local_override.contains_key(&l.0) {
+    if !memo || u != t || !matches!(x.kind, ExprKind::Build { .. }) {
         return;
     }
     f.now.expr_override.insert(init, Expr::new(*ty, *span, ExprKind::Local(LocalId(l.0))));

@@ -1,0 +1,1618 @@
+// onsa.toml
+// [package]
+// name = "from_fn_place_gen_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fpg_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
+//
+// # W8-07 U3f: the functions of the generator of W8-07 U1-U3/b `gen_place.py` of the seeds 1, 2 and 3 (20 functions each, the names with `_s<seed>`), kept as they are made. Each assigns `array.from_fn` to an element of an array,
+// # of a struct or of an `inout` parameter, whose index may read the place itself (§3.5: the right-hand side is evaluated before the place, its index too; §12.7: built in place without changing the value; §13.4).
+// # The expected values are those of the compiler before W8-07 (its C), which builds the value apart and copies it: not worked out by hand. Each `test` block runs the same calls in the interpreter.
+//
+// [[test.host]]
+// name = "c: f0_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f0_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222655 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222655 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222766 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222766 },
+// ]
+//
+// [[test.host]]
+// name = "c: f1_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f1_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3332985 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3334689 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333096 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3335466 },
+// ]
+//
+// [[test.host]]
+// name = "c: f2_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f2_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3336242 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 6356442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3337712 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 7826442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f3_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f3_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3332985 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3334689 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3974441 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 6272442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f4_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f4_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223099 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223099 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223309 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223309 },
+// ]
+//
+// [[test.host]]
+// name = "c: f5_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f5_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333096 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3333096 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3336935 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3336936 },
+// ]
+//
+// [[test.host]]
+// name = "c: f6_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f6_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222777 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222777 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222777 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222777 },
+// ]
+//
+// [[test.host]]
+// name = "c: f7_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f7_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333219 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3333219 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3998441 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3998442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f8_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f8_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 1197110 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1197111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f9_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f9_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 6356441 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 6356442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 7826441 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 7826442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f10_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f10_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333540 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 8687442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333750 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 10157442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f11_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f11_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223098 },
+// ]
+//
+// [[test.host]]
+// name = "c: f12_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f12_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 1209110 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 1209111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223419 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223419 },
+// ]
+//
+// [[test.host]]
+// name = "c: f13_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f13_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 975110 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 975111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f14_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f14_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223111 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223111 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f15_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f15_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333540 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3338574 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333750 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3340044 },
+// ]
+//
+// [[test.host]]
+// name = "c: f16_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f16_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222654 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222654 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222765 },
+// ]
+//
+// [[test.host]]
+// name = "c: f17_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f17_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222999 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222999 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222999 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222999 },
+// ]
+//
+// [[test.host]]
+// name = "c: f18_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f18_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333318 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 7133442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333528 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 8603442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f19_s1"
+// target = "host"
+// fn = "from_fn_place_gen_c.f19_s1"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223111 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 1110112 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223111 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1110112 },
+// ]
+//
+// [[test.host]]
+// name = "c: f0_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f0_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223086 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1086111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f1_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f1_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3337796 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3337797 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3339266 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3339267 },
+// ]
+//
+// [[test.host]]
+// name = "c: f2_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f2_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333329 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 7217442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333329 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 7217442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f3_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f3_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333318 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 4097442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333429 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 4208442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f4_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f4_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 765111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 876111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f5_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f5_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3337796 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3337797 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3339266 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3339267 },
+// ]
+//
+// [[test.host]]
+// name = "c: f6_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f6_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223197 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223197 },
+// ]
+//
+// [[test.host]]
+// name = "c: f7_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f7_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223197 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223197 },
+// ]
+//
+// [[test.host]]
+// name = "c: f8_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f8_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 6356441 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 6356442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 7133441 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 7133442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f9_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f9_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333207 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3333207 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333417 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3333417 },
+// ]
+//
+// [[test.host]]
+// name = "c: f10_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f10_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3336242 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3336243 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3337712 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3337713 },
+// ]
+//
+// [[test.host]]
+// name = "c: f11_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f11_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 8687441 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 8687442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 10157441 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 10157442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f12_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f12_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223419 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223419 },
+// ]
+//
+// [[test.host]]
+// name = "c: f13_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f13_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 876111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 987111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f14_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f14_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 1086110 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1086111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f15_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f15_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 765111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222975 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 975111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f16_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f16_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333107 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 5663442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3333107 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 5663442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f17_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f17_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222654 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 654111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 765111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f18_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f18_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 765110 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 765111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222975 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222975 },
+// ]
+//
+// [[test.host]]
+// name = "c: f19_s2"
+// target = "host"
+// fn = "from_fn_place_gen_c.f19_s2"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 1098111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1209111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f0_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f0_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223099 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 1098112 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223210 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1209112 },
+// ]
+//
+// [[test.host]]
+// name = "c: f1_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f1_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 876111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223086 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1086111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f2_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f2_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 987111 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 987112 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 1197111 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1197112 },
+// ]
+//
+// [[test.host]]
+// name = "c: f3_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f3_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 1209111 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 1209112 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 1320111 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1320112 },
+// ]
+//
+// [[test.host]]
+// name = "c: f4_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f4_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222666 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222666 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222666 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222666 },
+// ]
+//
+// [[test.host]]
+// name = "c: f5_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f5_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223197 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223197 },
+// ]
+//
+// [[test.host]]
+// name = "c: f6_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f6_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222655 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222655 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222865 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222865 },
+// ]
+//
+// [[test.host]]
+// name = "c: f7_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f7_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223222 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223222 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223222 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223222 },
+// ]
+//
+// [[test.host]]
+// name = "c: f8_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f8_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223308 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223308 },
+// ]
+//
+// [[test.host]]
+// name = "c: f9_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f9_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223320 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223320 },
+// ]
+//
+// [[test.host]]
+// name = "c: f10_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f10_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 1308110 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1308111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f11_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f11_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 222987 },
+// ]
+//
+// [[test.host]]
+// name = "c: f12_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f12_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333207 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3986442 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3337019 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 7133442 },
+// ]
+//
+// [[test.host]]
+// name = "c: f13_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f13_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222987 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 987111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223098 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 1098111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f14_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f14_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223419 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223419 },
+// ]
+//
+// [[test.host]]
+// name = "c: f15_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f15_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222666 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 666111 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222666 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 666111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f16_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f16_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 222876 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 876111 },
+// ]
+//
+// [[test.host]]
+// name = "c: f17_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f17_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 223209 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 223320 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 223320 },
+// ]
+//
+// [[test.host]]
+// name = "c: f18_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f18_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3337019 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3337020 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3337796 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3337797 },
+// ]
+//
+// [[test.host]]
+// name = "c: f19_s3"
+// target = "host"
+// fn = "from_fn_place_gen_c.f19_s3"
+// steps = [
+//   { call = "fn", args = { ss = 0, kk = 0 }, status = 0, result = 3333318 },
+//   { call = "fn", args = { ss = 1, kk = 0 }, status = 0, result = 3333318 },
+//   { call = "fn", args = { ss = 0, kk = 1 }, status = 0, result = 3338489 },
+//   { call = "fn", args = { ss = 1, kk = 1 }, status = 0, result = 3338490 },
+// ]
+
+use std.array
+
+struct W { rows: [[U32; 3]; 2], n: U32 }
+struct V { a: [[U32; 3]; 2], m: U32 }
+
+fn dig(xs: [[U32; 3]; 2]) -> U32 {
+  xs[0][0] +% xs[0][1] *% 10 +% xs[0][2] *% 100 +% xs[1][0] *% 1000 +% xs[1][1] *% 10000 +% xs[1][2] *% 100000
+}
+fn tbl(j: U32) -> U32 {
+  let t = [1, 0, 1, 0]
+  t[j % 4]
+}
+
+@export
+pub fn f0_s1(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[(w.rows[0][2] + w.n) % 2] = array.from_fn(fn(j) { j + 4 + kk })
+  dig(w.rows) +% w.n
+}
+
+@export
+pub fn f1_s1(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[0][0][0] % 2][qs[0][1][1] % 2] = array.from_fn(fn(j) { j + 4 + kk })
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f2_s1(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[1][0][1] % 2][qs[0][0][0] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f3_s1(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].a[0][0] % 2].a[kk % 2] = if kk == 0 { array.from_fn(fn(j) { j + 4 + kk }) } else { array.from_fn(fn(j) { j * 2 + 4 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+@export
+pub fn f4_s1(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[(w.rows[0][2] + w.n) % 2] = if kk == 0 { array.from_fn(fn(j) { j + 8 + kk }) } else { array.from_fn(fn(j) { j * 2 + 8 }) }
+  dig(w.rows) +% w.n
+}
+
+@export
+pub fn f5_s1(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[kk % 2][qs[0][1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 5 + kk }) } else { array.from_fn(fn(j) { j * 2 + 5 }) }
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f6_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[1][2] % 2] = array.from_fn(fn(j) { ps[1][j] + 5 })
+  dig(ps)
+}
+
+@export
+pub fn f7_s1(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].m % 2].a[kk % 2] = array.from_fn(fn(j) { vs[0].a[1][j] + 6 })
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+fn io8_s1(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[kk % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+}
+
+@export
+pub fn f8_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io8_s1(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f9_s1(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[1][0][1] % 2][1] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f10_s1(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].a[0][0] % 2].a[vs[0].a[0][0] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 9 + kk }) } else { array.from_fn(fn(j) { j * 2 + 9 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+fn io11_s1(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = array.from_fn(fn(j) { j + 7 + kk })
+}
+
+@export
+pub fn f11_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io11_s1(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f12_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[(ps[0][1] + kk) % 2] = if kk == 0 { array.from_fn(fn(j) { j + 9 + kk }) } else { array.from_fn(fn(j) { j * 2 + 9 }) }
+  dig(ps)
+}
+
+fn io13_s1(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[kk % 2] = if kk == 0 { array.from_fn(fn(j) { j + 5 + kk }) } else { array.from_fn(fn(j) { j * 2 + 5 }) }
+}
+
+@export
+pub fn f13_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io13_s1(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f14_s1(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[(w.rows[0][2] + w.n) % 2] = array.from_fn(fn(j) { w.rows[1][j] + 8 })
+  dig(w.rows) +% w.n
+}
+
+@export
+pub fn f15_s1(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].a[0][0] % 2].a[vs[0].a[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 9 + kk }) } else { array.from_fn(fn(j) { j * 2 + 9 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+fn io16_s1(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = array.from_fn(fn(j) { j + 4 + kk })
+}
+
+@export
+pub fn f16_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io16_s1(inout ps, kk)
+  dig(ps)
+}
+
+fn io17_s1(inout ps: [[U32; 3]; 2], kk: U32) {
+  let c0 = ps[1]
+  ps[ps[1][1] % 2] = array.from_fn(fn(j) { c0[j] + 7 })
+}
+
+@export
+pub fn f17_s1(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io17_s1(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f18_s1(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].a[0][0] % 2].a[vs[0].a[0][0] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+@export
+pub fn f19_s1(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[w.rows[0][0] % 2] = array.from_fn(fn(j) { w.rows[1][j] + 8 })
+  dig(w.rows) +% w.n
+}
+
+@export
+pub fn f0_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[tbl(kk) % 2][0] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+  dig(ps)
+}
+
+@export
+pub fn f1_s2(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[1].m % 2].a[vs[0].a[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 8 + kk }) } else { array.from_fn(fn(j) { j * 2 + 8 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+@export
+pub fn f2_s2(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[0][0][0] % 2][qs[0][0][0] % 2] = array.from_fn(fn(j) { qs[0][0][j] + 8 })
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f3_s2(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].m % 2].a[vs[0].a[0][0] % 2] = array.from_fn(fn(j) { j + 7 + kk })
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+fn io4_s2(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 + kk })
+}
+
+@export
+pub fn f4_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io4_s2(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f5_s2(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[1].m % 2].a[vs[0].a[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 8 + kk }) } else { array.from_fn(fn(j) { j * 2 + 8 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+fn io6_s2(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+}
+
+@export
+pub fn f6_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io6_s2(inout ps, kk)
+  dig(ps)
+}
+
+fn io7_s2(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+}
+
+@export
+pub fn f7_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io7_s2(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f8_s2(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[1][0][1] % 2][1] = array.from_fn(fn(j) { j + 6 + kk })
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f9_s2(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[0].m % 2].a[vs[0].a[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+@export
+pub fn f10_s2(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[1][0][1] % 2][qs[0][1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f11_s2(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[1][0][1] % 2][1] = if kk == 0 { array.from_fn(fn(j) { j + 9 + kk }) } else { array.from_fn(fn(j) { j * 2 + 9 }) }
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+fn io12_s2(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 9 + kk }) } else { array.from_fn(fn(j) { j * 2 + 9 }) }
+}
+
+@export
+pub fn f12_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io12_s2(inout ps, kk)
+  dig(ps)
+}
+
+fn io13_s2(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 6 + kk })
+}
+
+@export
+pub fn f13_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io13_s2(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f14_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[kk % 2] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+  dig(ps)
+}
+
+@export
+pub fn f15_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[0][0] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 5 + kk }) } else { array.from_fn(fn(j) { j * 2 + 5 }) }
+  dig(ps)
+}
+
+@export
+pub fn f16_s2(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[qs[0][0][0] % 2][qs[0][0][0] % 2] = array.from_fn(fn(j) { qs[0][0][j] + 6 })
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f17_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 4 + kk })
+  dig(ps)
+}
+
+@export
+pub fn f18_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[(ps[0][1] + kk) % 2] = if kk == 0 { array.from_fn(fn(j) { j + 5 + kk }) } else { array.from_fn(fn(j) { j * 2 + 5 }) }
+  dig(ps)
+}
+
+fn io19_s2(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 8 + kk })
+}
+
+@export
+pub fn f19_s2(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io19_s2(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f0_s3(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[w.rows[0][0] % 2] = array.from_fn(fn(j) { j + 8 + kk })
+  dig(w.rows) +% w.n
+}
+
+fn io1_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[0][0] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 6 + kk }) } else { array.from_fn(fn(j) { j * 2 + 6 }) }
+}
+
+@export
+pub fn f1_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io1_s3(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f2_s3(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[w.n % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+  dig(w.rows) +% w.n
+}
+
+@export
+pub fn f3_s3(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[w.n % 2] = array.from_fn(fn(j) { j + 9 + kk })
+  dig(w.rows) +% w.n
+}
+
+fn io4_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  let c0 = ps[1]
+  ps[ps[1][1] % 2] = array.from_fn(fn(j) { c0[j] + 4 })
+}
+
+@export
+pub fn f4_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io4_s3(inout ps, kk)
+  dig(ps)
+}
+
+fn io5_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+}
+
+@export
+pub fn f5_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io5_s3(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f6_s3(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[(w.rows[0][2] + w.n) % 2] = if kk == 0 { array.from_fn(fn(j) { j + 4 + kk }) } else { array.from_fn(fn(j) { j * 2 + 4 }) }
+  dig(w.rows) +% w.n
+}
+
+@export
+pub fn f7_s3(ss: U32, kk: U32) -> U32 {
+  var w = W { rows: [[ss, 1, 1], [2, 2, 2]], n: 1 }
+  w.rows[(w.rows[0][2] + w.n) % 2] = array.from_fn(fn(j) { w.rows[1][j] + 9 })
+  dig(w.rows) +% w.n
+}
+
+fn io8_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 8 + kk }) } else { array.from_fn(fn(j) { j * 2 + 8 }) }
+}
+
+@export
+pub fn f8_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io8_s3(inout ps, kk)
+  dig(ps)
+}
+
+fn io9_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = array.from_fn(fn(j) { j + 9 + kk })
+}
+
+@export
+pub fn f9_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io9_s3(inout ps, kk)
+  dig(ps)
+}
+
+fn io10_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[kk % 2] = if kk == 0 { array.from_fn(fn(j) { j + 8 + kk }) } else { array.from_fn(fn(j) { j * 2 + 8 }) }
+}
+
+@export
+pub fn f10_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io10_s3(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f11_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[1][2] % 2] = array.from_fn(fn(j) { j + 6 + kk })
+  dig(ps)
+}
+
+@export
+pub fn f12_s3(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[kk % 2][qs[0][0][0] % 2] = array.from_fn(fn(j) { j + 6 + kk })
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+@export
+pub fn f13_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 7 + kk })
+  dig(ps)
+}
+
+fn io14_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 9 + kk }) } else { array.from_fn(fn(j) { j * 2 + 9 }) }
+}
+
+@export
+pub fn f14_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io14_s3(inout ps, kk)
+  dig(ps)
+}
+
+fn io15_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  let c0 = ps[1]
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { c0[j] + 4 })
+}
+
+@export
+pub fn f15_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io15_s3(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f16_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  ps[ps[tbl(kk) % 2][0] % 2] = array.from_fn(fn(j) { j + 5 + kk })
+  dig(ps)
+}
+
+fn io17_s3(inout ps: [[U32; 3]; 2], kk: U32) {
+  ps[ps[1][1] % 2] = array.from_fn(fn(j) { j + 9 + kk })
+}
+
+@export
+pub fn f17_s3(ss: U32, kk: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[ss, 1, 1], [2, 2, 2]]
+  io17_s3(inout ps, kk)
+  dig(ps)
+}
+
+@export
+pub fn f18_s3(ss: U32, kk: U32) -> U32 {
+  var vs: [V; 2] = [V { a: [[ss, 1, 1], [2, 2, 2]], m: 0 }, V { a: [[3, 3, 3], [4, 4, 4]], m: 1 }]
+  vs[vs[1].m % 2].a[vs[0].a[1][1] % 2] = array.from_fn(fn(j) { j + 7 + kk })
+  dig(vs[0].a) +% dig(vs[1].a) *% 7
+}
+
+@export
+pub fn f19_s3(ss: U32, kk: U32) -> U32 {
+  var qs: [[[U32; 3]; 2]; 2] = [[[ss, 1, 1], [2, 2, 2]], [[3, 3, 3], [4, 4, 4]]]
+  qs[kk % 2][qs[0][1][1] % 2] = if kk == 0 { array.from_fn(fn(j) { j + 7 + kk }) } else { array.from_fn(fn(j) { j * 2 + 7 }) }
+  dig(qs[0]) +% dig(qs[1]) *% 7
+}
+
+test "f0_s1" {
+  assert f0_s1(0, 0) == 222655
+  assert f0_s1(1, 0) == 222655
+  assert f0_s1(0, 1) == 222766
+  assert f0_s1(1, 1) == 222766
+}
+
+test "f1_s1" {
+  assert f1_s1(0, 0) == 3332985
+  assert f1_s1(1, 0) == 3334689
+  assert f1_s1(0, 1) == 3333096
+  assert f1_s1(1, 1) == 3335466
+}
+
+test "f2_s1" {
+  assert f2_s1(0, 0) == 3336242
+  assert f2_s1(1, 0) == 6356442
+  assert f2_s1(0, 1) == 3337712
+  assert f2_s1(1, 1) == 7826442
+}
+
+test "f3_s1" {
+  assert f3_s1(0, 0) == 3332985
+  assert f3_s1(1, 0) == 3334689
+  assert f3_s1(0, 1) == 3974441
+  assert f3_s1(1, 1) == 6272442
+}
+
+test "f4_s1" {
+  assert f4_s1(0, 0) == 223099
+  assert f4_s1(1, 0) == 223099
+  assert f4_s1(0, 1) == 223309
+  assert f4_s1(1, 1) == 223309
+}
+
+test "f5_s1" {
+  assert f5_s1(0, 0) == 3333096
+  assert f5_s1(1, 0) == 3333096
+  assert f5_s1(0, 1) == 3336935
+  assert f5_s1(1, 1) == 3336936
+}
+
+test "f6_s1" {
+  assert f6_s1(0, 0) == 222777
+  assert f6_s1(1, 0) == 222777
+  assert f6_s1(0, 1) == 222777
+  assert f6_s1(1, 1) == 222777
+}
+
+test "f7_s1" {
+  assert f7_s1(0, 0) == 3333219
+  assert f7_s1(1, 0) == 3333219
+  assert f7_s1(0, 1) == 3998441
+  assert f7_s1(1, 1) == 3998442
+}
+
+test "f8_s1" {
+  assert f8_s1(0, 0) == 222987
+  assert f8_s1(1, 0) == 222987
+  assert f8_s1(0, 1) == 1197110
+  assert f8_s1(1, 1) == 1197111
+}
+
+test "f9_s1" {
+  assert f9_s1(0, 0) == 6356441
+  assert f9_s1(1, 0) == 6356442
+  assert f9_s1(0, 1) == 7826441
+  assert f9_s1(1, 1) == 7826442
+}
+
+test "f10_s1" {
+  assert f10_s1(0, 0) == 3333540
+  assert f10_s1(1, 0) == 8687442
+  assert f10_s1(0, 1) == 3333750
+  assert f10_s1(1, 1) == 10157442
+}
+
+test "f11_s1" {
+  assert f11_s1(0, 0) == 222987
+  assert f11_s1(1, 0) == 222987
+  assert f11_s1(0, 1) == 223098
+  assert f11_s1(1, 1) == 223098
+}
+
+test "f12_s1" {
+  assert f12_s1(0, 0) == 1209110
+  assert f12_s1(1, 0) == 1209111
+  assert f12_s1(0, 1) == 223419
+  assert f12_s1(1, 1) == 223419
+}
+
+test "f13_s1" {
+  assert f13_s1(0, 0) == 222765
+  assert f13_s1(1, 0) == 222765
+  assert f13_s1(0, 1) == 975110
+  assert f13_s1(1, 1) == 975111
+}
+
+test "f14_s1" {
+  assert f14_s1(0, 0) == 223111
+  assert f14_s1(1, 0) == 223111
+  assert f14_s1(0, 1) == 223111
+  assert f14_s1(1, 1) == 223111
+}
+
+test "f15_s1" {
+  assert f15_s1(0, 0) == 3333540
+  assert f15_s1(1, 0) == 3338574
+  assert f15_s1(0, 1) == 3333750
+  assert f15_s1(1, 1) == 3340044
+}
+
+test "f16_s1" {
+  assert f16_s1(0, 0) == 222654
+  assert f16_s1(1, 0) == 222654
+  assert f16_s1(0, 1) == 222765
+  assert f16_s1(1, 1) == 222765
+}
+
+test "f17_s1" {
+  assert f17_s1(0, 0) == 222999
+  assert f17_s1(1, 0) == 222999
+  assert f17_s1(0, 1) == 222999
+  assert f17_s1(1, 1) == 222999
+}
+
+test "f18_s1" {
+  assert f18_s1(0, 0) == 3333318
+  assert f18_s1(1, 0) == 7133442
+  assert f18_s1(0, 1) == 3333528
+  assert f18_s1(1, 1) == 8603442
+}
+
+test "f19_s1" {
+  assert f19_s1(0, 0) == 223111
+  assert f19_s1(1, 0) == 1110112
+  assert f19_s1(0, 1) == 223111
+  assert f19_s1(1, 1) == 1110112
+}
+
+test "f0_s2" {
+  assert f0_s2(0, 0) == 222876
+  assert f0_s2(1, 0) == 222876
+  assert f0_s2(0, 1) == 223086
+  assert f0_s2(1, 1) == 1086111
+}
+
+test "f1_s2" {
+  assert f1_s2(0, 0) == 3337796
+  assert f1_s2(1, 0) == 3337797
+  assert f1_s2(0, 1) == 3339266
+  assert f1_s2(1, 1) == 3339267
+}
+
+test "f2_s2" {
+  assert f2_s2(0, 0) == 3333329
+  assert f2_s2(1, 0) == 7217442
+  assert f2_s2(0, 1) == 3333329
+  assert f2_s2(1, 1) == 7217442
+}
+
+test "f3_s2" {
+  assert f3_s2(0, 0) == 3333318
+  assert f3_s2(1, 0) == 4097442
+  assert f3_s2(0, 1) == 3333429
+  assert f3_s2(1, 1) == 4208442
+}
+
+test "f4_s2" {
+  assert f4_s2(0, 0) == 222765
+  assert f4_s2(1, 0) == 765111
+  assert f4_s2(0, 1) == 222876
+  assert f4_s2(1, 1) == 876111
+}
+
+test "f5_s2" {
+  assert f5_s2(0, 0) == 3337796
+  assert f5_s2(1, 0) == 3337797
+  assert f5_s2(0, 1) == 3339266
+  assert f5_s2(1, 1) == 3339267
+}
+
+test "f6_s2" {
+  assert f6_s2(0, 0) == 222987
+  assert f6_s2(1, 0) == 222987
+  assert f6_s2(0, 1) == 223197
+  assert f6_s2(1, 1) == 223197
+}
+
+test "f7_s2" {
+  assert f7_s2(0, 0) == 222987
+  assert f7_s2(1, 0) == 222987
+  assert f7_s2(0, 1) == 223197
+  assert f7_s2(1, 1) == 223197
+}
+
+test "f8_s2" {
+  assert f8_s2(0, 0) == 6356441
+  assert f8_s2(1, 0) == 6356442
+  assert f8_s2(0, 1) == 7133441
+  assert f8_s2(1, 1) == 7133442
+}
+
+test "f9_s2" {
+  assert f9_s2(0, 0) == 3333207
+  assert f9_s2(1, 0) == 3333207
+  assert f9_s2(0, 1) == 3333417
+  assert f9_s2(1, 1) == 3333417
+}
+
+test "f10_s2" {
+  assert f10_s2(0, 0) == 3336242
+  assert f10_s2(1, 0) == 3336243
+  assert f10_s2(0, 1) == 3337712
+  assert f10_s2(1, 1) == 3337713
+}
+
+test "f11_s2" {
+  assert f11_s2(0, 0) == 8687441
+  assert f11_s2(1, 0) == 8687442
+  assert f11_s2(0, 1) == 10157441
+  assert f11_s2(1, 1) == 10157442
+}
+
+test "f12_s2" {
+  assert f12_s2(0, 0) == 223209
+  assert f12_s2(1, 0) == 223209
+  assert f12_s2(0, 1) == 223419
+  assert f12_s2(1, 1) == 223419
+}
+
+test "f13_s2" {
+  assert f13_s2(0, 0) == 222876
+  assert f13_s2(1, 0) == 876111
+  assert f13_s2(0, 1) == 222987
+  assert f13_s2(1, 1) == 987111
+}
+
+test "f14_s2" {
+  assert f14_s2(0, 0) == 222876
+  assert f14_s2(1, 0) == 222876
+  assert f14_s2(0, 1) == 1086110
+  assert f14_s2(1, 1) == 1086111
+}
+
+test "f15_s2" {
+  assert f15_s2(0, 0) == 222765
+  assert f15_s2(1, 0) == 765111
+  assert f15_s2(0, 1) == 222975
+  assert f15_s2(1, 1) == 975111
+}
+
+test "f16_s2" {
+  assert f16_s2(0, 0) == 3333107
+  assert f16_s2(1, 0) == 5663442
+  assert f16_s2(0, 1) == 3333107
+  assert f16_s2(1, 1) == 5663442
+}
+
+test "f17_s2" {
+  assert f17_s2(0, 0) == 222654
+  assert f17_s2(1, 0) == 654111
+  assert f17_s2(0, 1) == 222765
+  assert f17_s2(1, 1) == 765111
+}
+
+test "f18_s2" {
+  assert f18_s2(0, 0) == 765110
+  assert f18_s2(1, 0) == 765111
+  assert f18_s2(0, 1) == 222975
+  assert f18_s2(1, 1) == 222975
+}
+
+test "f19_s2" {
+  assert f19_s2(0, 0) == 223098
+  assert f19_s2(1, 0) == 1098111
+  assert f19_s2(0, 1) == 223209
+  assert f19_s2(1, 1) == 1209111
+}
+
+test "f0_s3" {
+  assert f0_s3(0, 0) == 223099
+  assert f0_s3(1, 0) == 1098112
+  assert f0_s3(0, 1) == 223210
+  assert f0_s3(1, 1) == 1209112
+}
+
+test "f1_s3" {
+  assert f1_s3(0, 0) == 222876
+  assert f1_s3(1, 0) == 876111
+  assert f1_s3(0, 1) == 223086
+  assert f1_s3(1, 1) == 1086111
+}
+
+test "f2_s3" {
+  assert f2_s3(0, 0) == 987111
+  assert f2_s3(1, 0) == 987112
+  assert f2_s3(0, 1) == 1197111
+  assert f2_s3(1, 1) == 1197112
+}
+
+test "f3_s3" {
+  assert f3_s3(0, 0) == 1209111
+  assert f3_s3(1, 0) == 1209112
+  assert f3_s3(0, 1) == 1320111
+  assert f3_s3(1, 1) == 1320112
+}
+
+test "f4_s3" {
+  assert f4_s3(0, 0) == 222666
+  assert f4_s3(1, 0) == 222666
+  assert f4_s3(0, 1) == 222666
+  assert f4_s3(1, 1) == 222666
+}
+
+test "f5_s3" {
+  assert f5_s3(0, 0) == 222987
+  assert f5_s3(1, 0) == 222987
+  assert f5_s3(0, 1) == 223197
+  assert f5_s3(1, 1) == 223197
+}
+
+test "f6_s3" {
+  assert f6_s3(0, 0) == 222655
+  assert f6_s3(1, 0) == 222655
+  assert f6_s3(0, 1) == 222865
+  assert f6_s3(1, 1) == 222865
+}
+
+test "f7_s3" {
+  assert f7_s3(0, 0) == 223222
+  assert f7_s3(1, 0) == 223222
+  assert f7_s3(0, 1) == 223222
+  assert f7_s3(1, 1) == 223222
+}
+
+test "f8_s3" {
+  assert f8_s3(0, 0) == 223098
+  assert f8_s3(1, 0) == 223098
+  assert f8_s3(0, 1) == 223308
+  assert f8_s3(1, 1) == 223308
+}
+
+test "f9_s3" {
+  assert f9_s3(0, 0) == 223209
+  assert f9_s3(1, 0) == 223209
+  assert f9_s3(0, 1) == 223320
+  assert f9_s3(1, 1) == 223320
+}
+
+test "f10_s3" {
+  assert f10_s3(0, 0) == 223098
+  assert f10_s3(1, 0) == 223098
+  assert f10_s3(0, 1) == 1308110
+  assert f10_s3(1, 1) == 1308111
+}
+
+test "f11_s3" {
+  assert f11_s3(0, 0) == 222876
+  assert f11_s3(1, 0) == 222876
+  assert f11_s3(0, 1) == 222987
+  assert f11_s3(1, 1) == 222987
+}
+
+test "f12_s3" {
+  assert f12_s3(0, 0) == 3333207
+  assert f12_s3(1, 0) == 3986442
+  assert f12_s3(0, 1) == 3337019
+  assert f12_s3(1, 1) == 7133442
+}
+
+test "f13_s3" {
+  assert f13_s3(0, 0) == 222987
+  assert f13_s3(1, 0) == 987111
+  assert f13_s3(0, 1) == 223098
+  assert f13_s3(1, 1) == 1098111
+}
+
+test "f14_s3" {
+  assert f14_s3(0, 0) == 223209
+  assert f14_s3(1, 0) == 223209
+  assert f14_s3(0, 1) == 223419
+  assert f14_s3(1, 1) == 223419
+}
+
+test "f15_s3" {
+  assert f15_s3(0, 0) == 222666
+  assert f15_s3(1, 0) == 666111
+  assert f15_s3(0, 1) == 222666
+  assert f15_s3(1, 1) == 666111
+}
+
+test "f16_s3" {
+  assert f16_s3(0, 0) == 222765
+  assert f16_s3(1, 0) == 222765
+  assert f16_s3(0, 1) == 222876
+  assert f16_s3(1, 1) == 876111
+}
+
+test "f17_s3" {
+  assert f17_s3(0, 0) == 223209
+  assert f17_s3(1, 0) == 223209
+  assert f17_s3(0, 1) == 223320
+  assert f17_s3(1, 1) == 223320
+}
+
+test "f18_s3" {
+  assert f18_s3(0, 0) == 3337019
+  assert f18_s3(1, 0) == 3337020
+  assert f18_s3(0, 1) == 3337796
+  assert f18_s3(1, 1) == 3337797
+}
+
+test "f19_s3" {
+  assert f19_s3(0, 0) == 3333318
+  assert f19_s3(1, 0) == 3333318
+  assert f19_s3(0, 1) == 3338489
+  assert f19_s3(1, 1) == 3338490
+}

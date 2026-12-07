@@ -1,0 +1,347 @@
+// onsa.toml
+// [package]
+// name = "from_fn_dest_index_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fdi_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
+//
+// # W8-07 U3f (spec §3.5: the right-hand side of an assignment is evaluated before the place, its index too; §12.7: an aggregate is built in the place it is put, and built apart and copied only where §12.7 allows, which changes no value;
+// # §7 and std `array.from_fn`: `array.from_fn(f)` is `[f(0), ..., f(N - 1)]`; §9.2: a panic is the status 1 with its message and the line of the expression; §13.4: the C gives the values of the interpreter).
+// # The place of a `from_fn` (rows r1 to r9) has an index that reads the place itself: `ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 })` with ps = [[s, 1, 1], [2, 2, 2]]. The value [5, 6, 7] is made first and the index is
+// # read after it, of the old ps: s = 0 writes ps[0] and s = 1 writes ps[1] (an index read again after an element is written would read 5 and write ps[1] too). `dig` folds the six elements into the digits 1, 10, ..., 100000.
+// # The places are a local, an `inout` parameter, an element of a struct literal, a field of an element, the same in a loop, an index read before into a local, and the value an `if`, a `match` and a `from_fn` of `from_fn`s.
+// # `fit`, `shrt` and `tail` read a table t = [1, 2, 3] of three elements in the body: of four elements, the last reads t[3], which is out of range ("index out of range" at the line of the body).
+// # `units` makes arrays of `()`: its value is 3 * 10 + 4 = 34, and a body that panics at the element m panics with its message at its line.
+// # The expected values are worked out by hand from the definitions above, never from an output; each `test` block runs the same calls in the interpreter.
+//
+// # ps[0] = [5, 6, 7] for s = 0: 5 + 60 + 700 + 222000 = 222765; ps[1] for s = 1: 111 + 765000 = 765111.
+// [[test.host]]
+// name = "c: the index of the place reads the place: a local"
+// target = "host"
+// fn = "from_fn_dest_index_c.r1"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 765111 },
+// ]
+//
+// # As r1.
+// [[test.host]]
+// name = "c: the same through an inout parameter"
+// target = "host"
+// fn = "from_fn_dest_index_c.r2"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 765111 },
+// ]
+//
+// # rs[s % 2] = R { n: 9, b: [5, 6, 7] }, plus rs[0].n * 1000000: s = 0 is 222765 + 9000000; s = 1 is 765111 + 1000000.
+// [[test.host]]
+// name = "c: the from_fn is an element of a struct literal"
+// target = "host"
+// fn = "from_fn_dest_index_c.r3"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 9222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 1765111 },
+// ]
+//
+// # As r1, of rs[s % 2].b.
+// [[test.host]]
+// name = "c: the place is a field of an element whose index reads the field"
+// target = "host"
+// fn = "from_fn_dest_index_c.r4"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 765111 },
+// ]
+//
+// # k = 0 writes [5, 6, 7] at s % 2; k = 1 writes [6, 7, 8] at ps[0][0] % 2: s = 0: ps[0] = [5, 6, 7] then ps[1] = [6, 7, 8], 876765; s = 1: ps[1] twice, 876111.
+// [[test.host]]
+// name = "c: the same in a loop: the index of the second reads what the first wrote"
+// target = "host"
+// fn = "from_fn_dest_index_c.r5"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 876765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 876111 },
+// ]
+//
+// # As r1.
+// [[test.host]]
+// name = "c: the index is read into a local before"
+// target = "host"
+// fn = "from_fn_dest_index_c.r6"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 765111 },
+// ]
+//
+// # s = 0: [5, 6, 7] at ps[0], 222765; s = 1: [6, 7, 8] at ps[1], 111 + 876000 = 876111.
+// [[test.host]]
+// name = "c: the value is an if whose arms are from_fns"
+// target = "host"
+// fn = "from_fn_dest_index_c.r7"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 876111 },
+// ]
+//
+// # As r7.
+// [[test.host]]
+// name = "c: the value is a match whose arms are from_fns"
+// target = "host"
+// fn = "from_fn_dest_index_c.r8"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 222765 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 876111 },
+// ]
+//
+// # The value [[5, 6], [7, 8], [9, 10]] at qs[s % 2]: s = 0: 5 + 7 * 10 + 10 * 100 + 2 * 1000 + 2 * 10000 + 2 * 100000 = 223075; s = 1: 1 + 10 + 100 + 5 * 1000 + 8 * 10000 + 9 * 100000 = 985111.
+// [[test.host]]
+// name = "c: a from_fn of from_fns"
+// target = "host"
+// fn = "from_fn_dest_index_c.r9"
+// steps = [
+//   { call = "fn", args = { s = 0 }, status = 0, result = 223075 },
+//   { call = "fn", args = { s = 1 }, status = 0, result = 985111 },
+// ]
+//
+// # [1 + k, 2 + k, 3 + k] read as digits: 123, 234.
+// [[test.host]]
+// name = "c: a body that reads a table of as many elements"
+// target = "host"
+// fn = "from_fn_dest_index_c.fit"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 123 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 234 },
+// ]
+//
+// # The element 3 reads t[3].
+// [[test.host]]
+// name = "c: a body that reads a table shorter by one panics at the last element"
+// target = "host"
+// fn = "from_fn_dest_index_c.shrt"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 1, panic_message = "index out of range", panic_line = 253 },
+//   { call = "fn", args = { k = 1 }, status = 1, panic_message = "index out of range", panic_line = 253 },
+// ]
+//
+// # m = 3: [1, 2, 3, 0], 1230; m = 4: the element 3 reads t[3].
+// [[test.host]]
+// name = "c: a body that reads the table under a condition"
+// target = "host"
+// fn = "from_fn_dest_index_c.tail"
+// steps = [
+//   { call = "fn", args = { m = 3 }, status = 0, result = 1230 },
+//   { call = "fn", args = { m = 4 }, status = 1, panic_message = "index out of range", panic_line = 260 },
+// ]
+//
+// # m = 9: no element panics, 34; m = 2: the element 2 panics with "at m".
+// [[test.host]]
+// name = "c: an array of () made by from_fn"
+// target = "host"
+// fn = "from_fn_dest_index_c.units"
+// steps = [
+//   { call = "fn", args = { m = 9 }, status = 0, result = 34 },
+//   { call = "fn", args = { m = 2 }, status = 1, panic_message = "at m", panic_line = 269 },
+// ]
+
+use std.array
+
+struct R { n: U32, b: [U32; 3] }
+
+enum Sel { A, B }
+
+fn dig(xs: [[U32; 3]; 2]) -> U32 {
+  xs[0][0] + xs[0][1] * 10 + xs[0][2] * 100 + xs[1][0] * 1000 + xs[1][1] * 10000 + xs[1][2] * 100000
+}
+
+fn inplace(inout ps: [[U32; 3]; 2]) {
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 })
+}
+
+@export
+pub fn r1(s: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[s, 1, 1], [2, 2, 2]]
+  ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 })
+  dig(ps)
+}
+
+@export
+pub fn r2(s: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[s, 1, 1], [2, 2, 2]]
+  inplace(inout ps)
+  dig(ps)
+}
+
+@export
+pub fn r3(s: U32) -> U32 {
+  var rs: [R; 2] = [R { n: s, b: [1, 1, 1] }, R { n: 2, b: [2, 2, 2] }]
+  rs[rs[0].n % 2] = R { n: 9, b: array.from_fn(fn(j) { j + 5 }) }
+  rs[0].b[0] + rs[0].b[1] * 10 + rs[0].b[2] * 100 + rs[1].b[0] * 1000 + rs[1].b[1] * 10000 + rs[1].b[2] * 100000 + rs[0].n * 1000000
+}
+
+@export
+pub fn r4(s: U32) -> U32 {
+  var rs: [R; 2] = [R { n: 0, b: [s, 1, 1] }, R { n: 0, b: [2, 2, 2] }]
+  rs[rs[0].b[0] % 2].b = array.from_fn(fn(j) { j + 5 })
+  rs[0].b[0] + rs[0].b[1] * 10 + rs[0].b[2] * 100 + rs[1].b[0] * 1000 + rs[1].b[1] * 10000 + rs[1].b[2] * 100000
+}
+
+@export
+pub fn r5(s: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[s, 1, 1], [2, 2, 2]]
+  for k in 0 ..< 2 {
+    ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 + k })
+  }
+  dig(ps)
+}
+
+@export
+pub fn r6(s: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[s, 1, 1], [2, 2, 2]]
+  let q = ps[0][0] % 2
+  ps[q] = array.from_fn(fn(j) { j + 5 })
+  dig(ps)
+}
+
+@export
+pub fn r7(s: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[s, 1, 1], [2, 2, 2]]
+  ps[ps[0][0] % 2] = if s == 0 { array.from_fn(fn(j) { j + 5 }) } else { array.from_fn(fn(j) { j + 6 }) }
+  dig(ps)
+}
+
+@export
+pub fn r8(s: U32) -> U32 {
+  var ps: [[U32; 3]; 2] = [[s, 1, 1], [2, 2, 2]]
+  let sel = if s == 0 { Sel.A } else { Sel.B }
+  ps[ps[0][0] % 2] = match sel {
+    Sel.A => array.from_fn(fn(j) { j + 5 }),
+    Sel.B => array.from_fn(fn(j) { j + 6 }),
+  }
+  dig(ps)
+}
+
+@export
+pub fn r9(s: U32) -> U32 {
+  var qs: [[[U32; 2]; 3]; 2] = [[[s, 1], [1, 1], [1, 1]], [[2, 2], [2, 2], [2, 2]]]
+  qs[qs[0][0][0] % 2] = array.from_fn(fn(i) { array.from_fn(fn(j) { i * 2 + j + 5 }) })
+  qs[0][0][0] + qs[0][1][0] * 10 + qs[0][2][1] * 100 + qs[1][0][0] * 1000 + qs[1][1][1] * 10000 + qs[1][2][0] * 100000
+}
+
+@export
+pub fn fit(k: U32) -> U32 {
+  let t = [1, 2, 3]
+  let xs: [U32; 3] = array.from_fn(fn(i) { t[i] + k })
+  xs[0] * 100 + xs[1] * 10 + xs[2]
+}
+
+@export
+pub fn shrt(k: U32) -> U32 {
+  let t = [1, 2, 3]
+  let xs: [U32; 4] = array.from_fn(fn(i) { t[i] + k }) // L:shrt
+  xs[0] + k
+}
+
+@export
+pub fn tail(m: U32) -> U32 {
+  let t = [1, 2, 3]
+  let xs: [U32; 4] = array.from_fn(fn(i) { if i < m { t[i] } else { 0 } }) // L:tail
+  xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3]
+}
+
+@export
+pub fn units(m: U32) -> U32 {
+  let xs: [(); 3] = array.from_fn(fn(_) { () })
+  let ys: [(); 4] = array.from_fn(fn(i) {
+    if i == m {
+      panic("at m") // L:units
+    }
+  })
+  xs.len() * 10 + ys.len()
+}
+
+test "r1: the index of the place reads the place: a local" {
+  assert r1(0) == 222765
+  assert r1(1) == 765111
+}
+
+test "r2: the same through an inout parameter" {
+  assert r2(0) == 222765
+  assert r2(1) == 765111
+}
+
+test "r3: the from_fn is an element of a struct literal" {
+  assert r3(0) == 9222765
+  assert r3(1) == 1765111
+}
+
+test "r4: the place is a field of an element whose index reads the field" {
+  assert r4(0) == 222765
+  assert r4(1) == 765111
+}
+
+test "r5: the same in a loop: the index of the second reads what the first wrote" {
+  assert r5(0) == 876765
+  assert r5(1) == 876111
+}
+
+test "r6: the index is read into a local before" {
+  assert r6(0) == 222765
+  assert r6(1) == 765111
+}
+
+test "r7: the value is an if whose arms are from_fns" {
+  assert r7(0) == 222765
+  assert r7(1) == 876111
+}
+
+test "r8: the value is a match whose arms are from_fns" {
+  assert r8(0) == 222765
+  assert r8(1) == 876111
+}
+
+test "r9: a from_fn of from_fns" {
+  assert r9(0) == 223075
+  assert r9(1) == 985111
+}
+
+test "fit: a body that reads a table of as many elements" {
+  assert fit(0) == 123
+  assert fit(1) == 234
+}
+
+test "shrt(0) panics: index out of range" {
+  let _ = shrt(0) //~ PANIC "shrt(0) panics: index out of range"
+}
+
+test "shrt(1) panics: index out of range" {
+  let _ = shrt(1) //~ PANIC "shrt(1) panics: index out of range"
+}
+
+test "tail: a body that reads the table under a condition" {
+  assert tail(3) == 1230
+}
+
+test "tail(4) panics: index out of range" {
+  let _ = tail(4) //~ PANIC "tail(4) panics: index out of range"
+}
+
+test "units: an array of () made by from_fn" {
+  assert units(9) == 34
+}
+
+test "units(2) panics: at m" {
+  let _ = units(2) //~ PANIC "units(2) panics: at m"
+}

@@ -1,0 +1,2485 @@
+// onsa.toml
+// [package]
+// name = "from_fn_order_gen_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fog_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
+//
+// # W8-07 U3f: the functions of the generator of W8-07 U1-U3/b `gen_order.py` of the seeds 1 and 2 (40 functions each, the names with `_s<seed>`), kept as they are made. Each puts `array.from_fn` and other elements (pure, an `inout` effect,
+// # a division that may panic, a checked index, a call that returns an aggregate) in a literal or an argument at a place: a `let`, an assignment, a field, a return value, an argument, a tuple, an array of arrays, an element (§3.5: in the order written,
+// # the first panic reported; §12.7; §9.2: the status 1, the message and the line; §13.4). The expected values are those of the compiler before W8-07 (its C): not worked out by hand. Each `test` block runs the same calls in the interpreter.
+//
+// [[test.host]]
+// name = "c: f0_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f0_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 64519 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 96264 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 64519 },
+// ]
+//
+// [[test.host]]
+// name = "c: f1_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f1_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 14575 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 24815 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f2_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f2_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 319022 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 627814 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f3_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f3_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 134118 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 144048 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 134118 },
+// ]
+//
+// [[test.host]]
+// name = "c: f4_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f4_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 124280 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 216660 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f5_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f5_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 318816 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 636576 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 318816 },
+// ]
+//
+// [[test.host]]
+// name = "c: f6_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f6_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 311746 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 621508 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f7_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f7_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3032178 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 615635 },
+// ]
+//
+// [[test.host]]
+// name = "c: f8_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f8_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 276901 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 279814 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f9_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f9_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 100912 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 21966 },
+// ]
+//
+// [[test.host]]
+// name = "c: f10_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f10_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3032998 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f11_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f11_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 125123 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 126084 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 125123 },
+// ]
+//
+// [[test.host]]
+// name = "c: f12_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f12_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1004 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 129489 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 51536 },
+// ]
+//
+// [[test.host]]
+// name = "c: f13_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f13_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 32832 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 63615 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 32832 },
+// ]
+//
+// [[test.host]]
+// name = "c: f14_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f14_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 282646 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 288422 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f15_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f15_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 721997 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f16_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f16_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 319113 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 636873 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f17_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f17_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 127048 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 128980 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f18_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f18_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1077 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3031185 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 613649 },
+// ]
+//
+// [[test.host]]
+// name = "c: f19_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f19_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 13305 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 24228 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f20_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f20_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1102 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 129489 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 51536 },
+// ]
+//
+// [[test.host]]
+// name = "c: f21_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f21_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 16284 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 27207 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f22_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f22_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 957073 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 1883449 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f23_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f23_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1142 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 9093488 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f24_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f24_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3031076 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f25_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f25_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 15291 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 27207 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f26_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f26_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 311746 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 621508 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f27_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f27_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 562341 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f28_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f28_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 72206 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 112599 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f29_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f29_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 121878 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f30_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f30_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 126174 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 127167 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 126174 },
+// ]
+//
+// [[test.host]]
+// name = "c: f31_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f31_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 69326 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 100119 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f32_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f32_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 150312 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 271385 },
+// ]
+//
+// [[test.host]]
+// name = "c: f33_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f33_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1249 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3125856 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 631360 },
+// ]
+//
+// [[test.host]]
+// name = "c: f34_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f34_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 315584 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 623416 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 315584 },
+// ]
+//
+// [[test.host]]
+// name = "c: f35_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f35_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 319023 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 627816 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f36_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f36_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 64513 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 96258 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 64513 },
+// ]
+//
+// [[test.host]]
+// name = "c: f37_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f37_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 54648 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 60804 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 54648 },
+// ]
+//
+// [[test.host]]
+// name = "c: f38_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f38_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1308 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3030098 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 612593 },
+// ]
+//
+// [[test.host]]
+// name = "c: f39_s1"
+// target = "host"
+// fn = "from_fn_order_gen_c.f39_s1"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1318 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3034905 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 618360 },
+// ]
+//
+// [[test.host]]
+// name = "c: f0_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f0_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 33828 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 32787 },
+// ]
+//
+// [[test.host]]
+// name = "c: f1_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f1_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 38548 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 69341 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f2_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f2_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1351 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 150312 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 271385 },
+// ]
+//
+// [[test.host]]
+// name = "c: f3_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f3_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 126174 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 127167 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 126174 },
+// ]
+//
+// [[test.host]]
+// name = "c: f4_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f4_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 21249 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 42102 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f5_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f5_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 722090 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f6_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f6_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1395 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 221838 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 143885 },
+// ]
+//
+// [[test.host]]
+// name = "c: f7_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f7_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1404 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 293049 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 59190 },
+// ]
+//
+// [[test.host]]
+// name = "c: f8_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f8_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 95298 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 127043 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 95298 },
+// ]
+//
+// [[test.host]]
+// name = "c: f9_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f9_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 96236 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 94234 },
+// ]
+//
+// [[test.host]]
+// name = "c: f10_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f10_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 5341 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 7637 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f11_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f11_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1450 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 723573 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f12_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f12_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 723573 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f13_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f13_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 26302 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f14_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f14_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 328320 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 646080 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f15_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f15_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 328320 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 646080 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f16_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f16_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3031185 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 613649 },
+// ]
+//
+// [[test.host]]
+// name = "c: f17_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f17_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 568447 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 245458 },
+// ]
+//
+// [[test.host]]
+// name = "c: f18_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f18_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 220355 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 143395 },
+// ]
+//
+// [[test.host]]
+// name = "c: f19_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f19_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 983021 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 1935348 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f20_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f20_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 714366 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 328583 },
+// ]
+//
+// [[test.host]]
+// name = "c: f21_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f21_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 1855828 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 2782204 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 1855828 },
+// ]
+//
+// [[test.host]]
+// name = "c: f22_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f22_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 28233 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 53655 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 28233 },
+// ]
+//
+// [[test.host]]
+// name = "c: f23_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f23_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1586 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 197385 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 40486 },
+// ]
+//
+// [[test.host]]
+// name = "c: f24_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f24_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 125119 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 126082 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 125119 },
+// ]
+//
+// [[test.host]]
+// name = "c: f25_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f25_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 95394 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 63570 },
+// ]
+//
+// [[test.host]]
+// name = "c: f26_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f26_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 318470 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 635911 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f27_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f27_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 618609 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 927402 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 618609 },
+// ]
+//
+// [[test.host]]
+// name = "c: f28_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f28_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 286003 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 190691 },
+// ]
+//
+// [[test.host]]
+// name = "c: f29_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f29_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 187433 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 110552 },
+// ]
+//
+// [[test.host]]
+// name = "c: f30_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f30_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 842 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 714366 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 328583 },
+// ]
+//
+// [[test.host]]
+// name = "c: f31_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f31_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 309822 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 618615 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 309822 },
+// ]
+//
+// [[test.host]]
+// name = "c: f32_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f32_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 46902 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 28233 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f33_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f33_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 721992 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f34_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f34_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 835 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 636003 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f35_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f35_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1725 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3048363 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f36_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f36_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 63552 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 95297 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 63552 },
+// ]
+//
+// [[test.host]]
+// name = "c: f37_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f37_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1750 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 3047400 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f38_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f38_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 111540 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 277365 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 1, panic_message = "index out of range", panic_line = 839 },
+// ]
+//
+// [[test.host]]
+// name = "c: f39_s2"
+// target = "host"
+// fn = "from_fn_order_gen_c.f39_s2"
+// steps = [
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 1771 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 104700 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 24761 },
+// ]
+
+use std.array
+
+struct R { a: U32, b: [U32; 3], c: U32 }
+struct Q { x: [U32; 3], y: [U32; 3] }
+struct W { r: R, n: U32 }
+
+fn bump(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+fn dv(x: U32) -> U32 {
+  100 / x
+}
+fn tbl(j: U32) -> U32 {
+  let t = [10, 20, 30, 40]
+  t[j]
+}
+fn mk_pan(d: U32) -> [U32; 3] {
+  array.from_fn(fn(i) { 100 / (i + d) })
+}
+fn mk_k(a: U32) -> [U32; 3] {
+  array.from_fn(fn(i) { a + i })
+}
+fn h_3(a: [U32; 3]) -> U32 {
+  ((a[0] *% 31 +% a[1]) *% 31) +% a[2]
+}
+fn h_r(r: R) -> U32 {
+  (((r.a *% 31 +% h_3(r.b)) *% 31) +% r.c)
+}
+fn h_q(q: Q) -> U32 {
+  h_3(q.x) *% 31 +% h_3(q.y)
+}
+@export
+pub fn f0_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var w = W { r: R { a: 3, b: [1, 2, 3], c: 9 }, n: 5 }
+  w.r = R { a: bump(inout k),
+ b: [k, k + 1, k + 2],
+ c: bump(inout k) }
+  h_r(w.r) +% w.n
+}
+
+@export
+pub fn f1_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let t: (U32, [U32; 3], [U32; 3]) = (tbl(z),
+ array.from_fn(fn(i) { tbl(i + z) }),
+ ar)
+  t.0 *% 31 +% h_3(t.1) +% h_3(t.2)
+}
+
+fn ret_r2_s1(k0: U32, z: U32) -> R {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  R { a: k,
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: k }
+}
+
+@export
+pub fn f2_s1(k0: U32, z: U32) -> U32 {
+  h_r(ret_r2_s1(k0, z))
+}
+
+@export
+pub fn f3_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: ar,
+ y: array.from_fn(fn(i) { k * 10 + i }) }
+  h_q(q)
+}
+
+@export
+pub fn f4_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: w.r.c + 1,
+ b: [k, k + 1, k + 2],
+ c: tbl(z) }, n: bump(inout k) }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f5_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let q = Q { x: array.from_fn(fn(i) { k * 10 + i }),
+ y: array.from_fn(fn(i) { k * 10 + i }) }
+  h_q(q)
+}
+
+@export
+pub fn f6_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: k * 2 + 1,
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: tbl(z) }
+  h_r(r)
+}
+
+fn ret_q7_s1(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: mk_pan(z),
+ y: ar }
+}
+
+@export
+pub fn f7_s1(k0: U32, z: U32) -> U32 {
+  h_q(ret_q7_s1(k0, z))
+}
+
+@export
+pub fn f8_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: k,
+ b: array.from_fn(fn(i) { w.r.b[2 - i] }),
+ c: tbl(z) }, n: w.r.c + 1 }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f9_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let t: (U32, [U32; 3], [U32; 3]) = (7,
+ mk_pan(z),
+ mk_k(bump(inout k)))
+  t.0 *% 31 +% h_3(t.1) +% h_3(t.2)
+}
+
+fn ret_r10_s1(k0: U32, z: U32) -> R {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  R { a: k * 2 + 1,
+ b: mk_pan(z),
+ c: tbl(z) }
+}
+
+@export
+pub fn f10_s1(k0: U32, z: U32) -> U32 {
+  h_r(ret_r10_s1(k0, z))
+}
+
+@export
+pub fn f11_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: k,
+ b: ar,
+ c: 7 })
+}
+
+fn ret_q12_s1(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: array.from_fn(fn(i) { i + 1 }),
+ y: array.from_fn(fn(i) { 100 / (i + z) }) }
+}
+
+@export
+pub fn f12_s1(k0: U32, z: U32) -> U32 {
+  h_q(ret_q12_s1(k0, z))
+}
+
+fn ret_q13_s1(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: [k, k + 1, k + 2],
+ y: array.from_fn(fn(i) { i + 1 }) }
+}
+
+@export
+pub fn f13_s1(k0: U32, z: U32) -> U32 {
+  h_q(ret_q13_s1(k0, z))
+}
+
+@export
+pub fn f14_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: k * 2 + 1,
+ b: array.from_fn(fn(i) { w.r.b[2 - i] }),
+ c: w.r.a }, n: tbl(z) }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f15_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: dv(z),
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: 7 })
+}
+
+@export
+pub fn f16_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: array.from_fn(fn(i) { k * 10 + i }),
+ y: array.from_fn(fn(i) { tbl(i + z) }) }
+  h_q(q)
+}
+
+fn ret_r17_s1(k0: U32, z: U32) -> R {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  R { a: k * 2 + 1,
+ b: ar,
+ c: tbl(z) }
+}
+
+@export
+pub fn f17_s1(k0: U32, z: U32) -> U32 {
+  h_r(ret_r17_s1(k0, z))
+}
+
+fn ret_q18_s1(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: array.from_fn(fn(i) { 100 / (i + z) }),
+ y: mk_k(bump(inout k)) }
+}
+
+@export
+pub fn f18_s1(k0: U32, z: U32) -> U32 {
+  h_q(ret_q18_s1(k0, z))
+}
+
+@export
+pub fn f19_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [mk_k(bump(inout k)),
+ array.from_fn(fn(i) { i + 1 }),
+ array.from_fn(fn(i) { tbl(i + z) })]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+fn ret_q20_s1(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: array.from_fn(fn(i) { i + 1 }),
+ y: array.from_fn(fn(i) { 100 / (i + z) }) }
+}
+
+@export
+pub fn f20_s1(k0: U32, z: U32) -> U32 {
+  h_q(ret_q20_s1(k0, z))
+}
+
+@export
+pub fn f21_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [ar,
+ mk_k(bump(inout k)),
+ array.from_fn(fn(i) { tbl(i + z) })]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+@export
+pub fn f22_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: k,
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: k }, n: 7 }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f23_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: w.r.a,
+ b: array.from_fn(fn(i) { 100 / (i + z) }),
+ c: dv(z) }, n: tbl(z) }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f24_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: bump(inout k),
+ b: mk_pan(z),
+ c: tbl(z) }
+  h_r(r)
+}
+
+@export
+pub fn f25_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [mk_k(bump(inout k)),
+ mk_k(bump(inout k)),
+ array.from_fn(fn(i) { tbl(i + z) })]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+@export
+pub fn f26_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: k * 2 + 1,
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: tbl(z) })
+}
+
+@export
+pub fn f27_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: dv(z),
+ b: array.from_fn(fn(i) { w.r.b[2 - i] }),
+ c: tbl(z) }, n: w.r.a }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f28_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: tbl(z),
+ b: mk_k(bump(inout k)),
+ c: 7 }
+  h_r(r)
+}
+
+@export
+pub fn f29_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [mk_pan(z),
+ ar,
+ array.from_fn(fn(i) { tbl(i + z) })]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+@export
+pub fn f30_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let q = Q { x: ar,
+ y: mk_k(bump(inout k)) }
+  h_q(q)
+}
+
+@export
+pub fn f31_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: 7,
+ b: mk_k(bump(inout k)),
+ c: tbl(z) }
+  h_r(r)
+}
+
+@export
+pub fn f32_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var aa: [[U32; 3]; 3] = [[1, 1, 1], [2, 2, 2], [3, 3, 3]]
+  aa[bump(inout k) % 3] = mk_pan(z)
+  h_3(aa[0]) +% h_3(aa[1]) *% 7 +% h_3(aa[2]) *% 13
+}
+
+fn ret_q33_s1(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: array.from_fn(fn(i) { 100 / (i + z) }),
+ y: array.from_fn(fn(i) { 100 / (i + z) }) }
+}
+
+@export
+pub fn f33_s1(k0: U32, z: U32) -> U32 {
+  h_q(ret_q33_s1(k0, z))
+}
+
+@export
+pub fn f34_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  r = R { a: 7,
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: bump(inout k) }
+  h_r(r) +% k
+}
+
+@export
+pub fn f35_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  r = R { a: k,
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: k }
+  h_r(r) +% k
+}
+
+@export
+pub fn f36_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: bump(inout k),
+ b: [k, k + 1, k + 2],
+ c: k })
+}
+
+@export
+pub fn f37_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var aa: [[U32; 3]; 3] = [[1, 1, 1], [2, 2, 2], [3, 3, 3]]
+  aa[bump(inout k) % 3] = mk_k(bump(inout k))
+  h_3(aa[0]) +% h_3(aa[1]) *% 7 +% h_3(aa[2]) *% 13
+}
+
+@export
+pub fn f38_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: k,
+ b: array.from_fn(fn(i) { 100 / (i + z) }),
+ c: bump(inout k) })
+}
+
+@export
+pub fn f39_s1(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: 7,
+ b: array.from_fn(fn(i) { 100 / (i + z) }),
+ c: k * 2 + 1 })
+}
+
+@export
+pub fn f0_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: k,
+ b: array.from_fn(fn(i) { i + 1 }),
+ c: dv(z) }
+  h_r(r)
+}
+
+@export
+pub fn f1_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var w = W { r: R { a: 3, b: [1, 2, 3], c: 9 }, n: 5 }
+  w.r = R { a: 7,
+ b: [k, k + 1, k + 2],
+ c: tbl(z) }
+  h_r(w.r) +% w.n
+}
+
+@export
+pub fn f2_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var aa: [[U32; 3]; 3] = [[1, 1, 1], [2, 2, 2], [3, 3, 3]]
+  aa[bump(inout k) % 3] = array.from_fn(fn(i) { 100 / (i + z) })
+  h_3(aa[0]) +% h_3(aa[1]) *% 7 +% h_3(aa[2]) *% 13
+}
+
+@export
+pub fn f3_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: ar,
+ y: mk_k(bump(inout k)) }
+  h_q(q)
+}
+
+@export
+pub fn f4_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [array.from_fn(fn(i) { tbl(i + z) }),
+ [k, k + 1, k + 2],
+ array.from_fn(fn(i) { k * 10 + i })]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+@export
+pub fn f5_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: dv(z),
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: dv(z) }
+  h_r(r)
+}
+
+@export
+pub fn f6_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: ar,
+ y: array.from_fn(fn(i) { 100 / (i + z) }) }
+  h_q(q)
+}
+
+@export
+pub fn f7_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [array.from_fn(fn(i) { 100 / (i + z) }),
+ mk_pan(z),
+ mk_pan(z)]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+@export
+pub fn f8_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: bump(inout k),
+ b: mk_k(bump(inout k)),
+ c: bump(inout k) }
+  h_r(r)
+}
+
+@export
+pub fn f9_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var w = W { r: R { a: 3, b: [1, 2, 3], c: 9 }, n: 5 }
+  w.r = R { a: k * 2 + 1,
+ b: array.from_fn(fn(i) { w.r.b[2 - i] }),
+ c: dv(z) }
+  h_r(w.r) +% w.n
+}
+
+@export
+pub fn f10_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let t: (U32, [U32; 3], [U32; 3]) = (tbl(z),
+ mk_k(bump(inout k)),
+ mk_k(bump(inout k)))
+  t.0 *% 31 +% h_3(t.1) +% h_3(t.2)
+}
+
+@export
+pub fn f11_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let q = Q { x: array.from_fn(fn(i) { tbl(i + z) }),
+ y: array.from_fn(fn(i) { 100 / (i + z) }) }
+  h_q(q)
+}
+
+@export
+pub fn f12_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: array.from_fn(fn(i) { tbl(i + z) }),
+ y: mk_pan(z) }
+  h_q(q)
+}
+
+@export
+pub fn f13_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let t: (U32, [U32; 3], [U32; 3]) = (dv(z),
+ array.from_fn(fn(i) { tbl(i + z) }),
+ mk_k(bump(inout k)))
+  t.0 *% 31 +% h_3(t.1) +% h_3(t.2)
+}
+
+fn ret_q14_s2(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: array.from_fn(fn(i) { tbl(i + z) }),
+ y: array.from_fn(fn(i) { tbl(i + z) }) }
+}
+
+@export
+pub fn f14_s2(k0: U32, z: U32) -> U32 {
+  h_q(ret_q14_s2(k0, z))
+}
+
+@export
+pub fn f15_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let q = Q { x: array.from_fn(fn(i) { tbl(i + z) }),
+ y: array.from_fn(fn(i) { tbl(i + z) }) }
+  h_q(q)
+}
+
+fn ret_q16_s2(k0: U32, z: U32) -> Q {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  Q { x: mk_pan(z),
+ y: mk_k(bump(inout k)) }
+}
+
+@export
+pub fn f16_s2(k0: U32, z: U32) -> U32 {
+  h_q(ret_q16_s2(k0, z))
+}
+
+@export
+pub fn f17_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: dv(z),
+ b: array.from_fn(fn(i) { w.r.b[i] + k }),
+ c: 7 }, n: w.r.c + 1 }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f18_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: dv(z),
+ b: ar,
+ c: dv(z) })
+}
+
+@export
+pub fn f19_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: tbl(z),
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: k * 2 + 1 }, n: bump(inout k) }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f20_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let q = Q { x: array.from_fn(fn(i) { k * 10 + i }),
+ y: mk_pan(z) }
+  h_q(q)
+}
+
+@export
+pub fn f21_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: bump(inout k),
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: k }, n: 7 }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f22_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var aa: [[U32; 3]; 3] = [[1, 1, 1], [2, 2, 2], [3, 3, 3]]
+  aa[bump(inout k) % 3] = array.from_fn(fn(i) { i + 1 })
+  h_3(aa[0]) +% h_3(aa[1]) *% 7 +% h_3(aa[2]) *% 13
+}
+
+@export
+pub fn f23_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [array.from_fn(fn(i) { 100 / (i + z) }),
+ [k, k + 1, k + 2],
+ mk_pan(z)]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+fn ret_r24_s2(k0: U32, z: U32) -> R {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  R { a: k,
+ b: ar,
+ c: k * 2 + 1 }
+}
+
+@export
+pub fn f24_s2(k0: U32, z: U32) -> U32 {
+  h_r(ret_r24_s2(k0, z))
+}
+
+@export
+pub fn f25_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: k,
+ b: mk_k(bump(inout k)),
+ c: dv(z) }
+  h_r(r)
+}
+
+@export
+pub fn f26_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var w = W { r: R { a: 3, b: [1, 2, 3], c: 9 }, n: 5 }
+  w.r = R { a: tbl(z),
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: bump(inout k) }
+  h_r(w.r) +% w.n
+}
+
+@export
+pub fn f27_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  r = R { a: bump(inout k),
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: k }
+  h_r(r) +% k
+}
+
+@export
+pub fn f28_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var r = R { a: 3, b: [1, 2, 3], c: 9 }
+  var w = W { r: r, n: 5 }
+  w = W { r: R { a: k,
+ b: mk_k(bump(inout k)),
+ c: 7 }, n: dv(z) }
+  h_r(w.r) *% 3 +% w.n
+}
+
+@export
+pub fn f29_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var w = W { r: R { a: 3, b: [1, 2, 3], c: 9 }, n: 5 }
+  w.r = R { a: dv(z),
+ b: array.from_fn(fn(i) { w.r.b[2 - i] }),
+ c: k }
+  h_r(w.r) +% w.n
+}
+
+@export
+pub fn f30_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: array.from_fn(fn(i) { k * 10 + i }),
+ y: mk_pan(z) }
+  h_q(q)
+}
+
+@export
+pub fn f31_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var w = W { r: R { a: 3, b: [1, 2, 3], c: 9 }, n: 5 }
+  w.r = R { a: k,
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: k * 2 + 1 }
+  h_r(w.r) +% w.n
+}
+
+@export
+pub fn f32_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var aa: [[U32; 3]; 3] = [[1, 1, 1], [2, 2, 2], [3, 3, 3]]
+  aa[tbl(z) % 3] = array.from_fn(fn(i) { i + 1 })
+  h_3(aa[0]) +% h_3(aa[1]) *% 7 +% h_3(aa[2]) *% 13
+}
+
+@export
+pub fn f33_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: dv(z),
+ b: array.from_fn(fn(i) { tbl(i + z) }),
+ c: k })
+}
+
+@export
+pub fn f34_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  h_r(R { a: tbl(z),
+ b: array.from_fn(fn(i) { k * 10 + i }),
+ c: dv(z) })
+}
+
+@export
+pub fn f35_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var q = Q { x: [1, 2, 3], y: [4, 5, 6] }
+  q = Q { x: array.from_fn(fn(i) { 100 / (i + z) }),
+ y: array.from_fn(fn(i) { tbl(i + z) }) }
+  h_q(q)
+}
+
+fn ret_r36_s2(k0: U32, z: U32) -> R {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  R { a: k,
+ b: mk_k(bump(inout k)),
+ c: k }
+}
+
+@export
+pub fn f36_s2(k0: U32, z: U32) -> U32 {
+  h_r(ret_r36_s2(k0, z))
+}
+
+@export
+pub fn f37_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let r = R { a: tbl(z),
+ b: array.from_fn(fn(i) { 100 / (i + z) }),
+ c: 7 }
+  h_r(r)
+}
+
+@export
+pub fn f38_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  var aa: [[U32; 3]; 3] = [[1, 1, 1], [2, 2, 2], [3, 3, 3]]
+  aa[k % 3] = array.from_fn(fn(i) { tbl(i + z) })
+  h_3(aa[0]) +% h_3(aa[1]) *% 7 +% h_3(aa[2]) *% 13
+}
+
+@export
+pub fn f39_s2(k0: U32, z: U32) -> U32 {
+  var k = k0
+  let ar: [U32; 3] = [4, 5, 6]
+  let _ = k + ar[0]
+  let aa: [[U32; 3]; 3] = [mk_k(bump(inout k)),
+ array.from_fn(fn(i) { 100 / (i + z) }),
+ mk_k(bump(inout k))]
+  h_3(aa[0]) +% h_3(aa[1]) +% h_3(aa[2])
+}
+
+test "f0_s1" {
+  assert f0_s1(1, 0) == 64519
+  assert f0_s1(2, 1) == 96264
+  assert f0_s1(1, 5) == 64519
+}
+
+test "f1_s1" {
+  assert f1_s1(1, 0) == 14575
+  assert f1_s1(2, 1) == 24815
+}
+
+test "f1_s1(1, 5) panics" {
+  let _ = f1_s1(1, 5) //~ PANIC "f1_s1(1, 5) panics"
+}
+
+test "f2_s1" {
+  assert f2_s1(1, 0) == 319022
+  assert f2_s1(2, 1) == 627814
+}
+
+test "f2_s1(1, 5) panics" {
+  let _ = f2_s1(1, 5) //~ PANIC "f2_s1(1, 5) panics"
+}
+
+test "f3_s1" {
+  assert f3_s1(1, 0) == 134118
+  assert f3_s1(2, 1) == 144048
+  assert f3_s1(1, 5) == 134118
+}
+
+test "f4_s1" {
+  assert f4_s1(1, 0) == 124280
+  assert f4_s1(2, 1) == 216660
+}
+
+test "f4_s1(1, 5) panics" {
+  let _ = f4_s1(1, 5) //~ PANIC "f4_s1(1, 5) panics"
+}
+
+test "f5_s1" {
+  assert f5_s1(1, 0) == 318816
+  assert f5_s1(2, 1) == 636576
+  assert f5_s1(1, 5) == 318816
+}
+
+test "f6_s1" {
+  assert f6_s1(1, 0) == 311746
+  assert f6_s1(2, 1) == 621508
+}
+
+test "f6_s1(1, 5) panics" {
+  let _ = f6_s1(1, 5) //~ PANIC "f6_s1(1, 5) panics"
+}
+
+test "f7_s1" {
+  assert f7_s1(2, 1) == 3032178
+  assert f7_s1(1, 5) == 615635
+}
+
+test "f7_s1(1, 0) panics" {
+  let _ = f7_s1(1, 0) //~ PANIC "f7_s1(1, 0) panics"
+}
+
+test "f8_s1" {
+  assert f8_s1(1, 0) == 276901
+  assert f8_s1(2, 1) == 279814
+}
+
+test "f8_s1(1, 5) panics" {
+  let _ = f8_s1(1, 5) //~ PANIC "f8_s1(1, 5) panics"
+}
+
+test "f9_s1" {
+  assert f9_s1(2, 1) == 100912
+  assert f9_s1(1, 5) == 21966
+}
+
+test "f9_s1(1, 0) panics" {
+  let _ = f9_s1(1, 0) //~ PANIC "f9_s1(1, 0) panics"
+}
+
+test "f10_s1" {
+  assert f10_s1(2, 1) == 3032998
+}
+
+test "f10_s1(1, 0) panics" {
+  let _ = f10_s1(1, 0) //~ PANIC "f10_s1(1, 0) panics"
+}
+
+test "f10_s1(1, 5) panics" {
+  let _ = f10_s1(1, 5) //~ PANIC "f10_s1(1, 5) panics"
+}
+
+test "f11_s1" {
+  assert f11_s1(1, 0) == 125123
+  assert f11_s1(2, 1) == 126084
+  assert f11_s1(1, 5) == 125123
+}
+
+test "f12_s1" {
+  assert f12_s1(2, 1) == 129489
+  assert f12_s1(1, 5) == 51536
+}
+
+test "f12_s1(1, 0) panics" {
+  let _ = f12_s1(1, 0) //~ PANIC "f12_s1(1, 0) panics"
+}
+
+test "f13_s1" {
+  assert f13_s1(1, 0) == 32832
+  assert f13_s1(2, 1) == 63615
+  assert f13_s1(1, 5) == 32832
+}
+
+test "f14_s1" {
+  assert f14_s1(1, 0) == 282646
+  assert f14_s1(2, 1) == 288422
+}
+
+test "f14_s1(1, 5) panics" {
+  let _ = f14_s1(1, 5) //~ PANIC "f14_s1(1, 5) panics"
+}
+
+test "f15_s1" {
+  assert f15_s1(2, 1) == 721997
+}
+
+test "f15_s1(1, 0) panics" {
+  let _ = f15_s1(1, 0) //~ PANIC "f15_s1(1, 0) panics"
+}
+
+test "f15_s1(1, 5) panics" {
+  let _ = f15_s1(1, 5) //~ PANIC "f15_s1(1, 5) panics"
+}
+
+test "f16_s1" {
+  assert f16_s1(1, 0) == 319113
+  assert f16_s1(2, 1) == 636873
+}
+
+test "f16_s1(1, 5) panics" {
+  let _ = f16_s1(1, 5) //~ PANIC "f16_s1(1, 5) panics"
+}
+
+test "f17_s1" {
+  assert f17_s1(1, 0) == 127048
+  assert f17_s1(2, 1) == 128980
+}
+
+test "f17_s1(1, 5) panics" {
+  let _ = f17_s1(1, 5) //~ PANIC "f17_s1(1, 5) panics"
+}
+
+test "f18_s1" {
+  assert f18_s1(2, 1) == 3031185
+  assert f18_s1(1, 5) == 613649
+}
+
+test "f18_s1(1, 0) panics" {
+  let _ = f18_s1(1, 0) //~ PANIC "f18_s1(1, 0) panics"
+}
+
+test "f19_s1" {
+  assert f19_s1(1, 0) == 13305
+  assert f19_s1(2, 1) == 24228
+}
+
+test "f19_s1(1, 5) panics" {
+  let _ = f19_s1(1, 5) //~ PANIC "f19_s1(1, 5) panics"
+}
+
+test "f20_s1" {
+  assert f20_s1(2, 1) == 129489
+  assert f20_s1(1, 5) == 51536
+}
+
+test "f20_s1(1, 0) panics" {
+  let _ = f20_s1(1, 0) //~ PANIC "f20_s1(1, 0) panics"
+}
+
+test "f21_s1" {
+  assert f21_s1(1, 0) == 16284
+  assert f21_s1(2, 1) == 27207
+}
+
+test "f21_s1(1, 5) panics" {
+  let _ = f21_s1(1, 5) //~ PANIC "f21_s1(1, 5) panics"
+}
+
+test "f22_s1" {
+  assert f22_s1(1, 0) == 957073
+  assert f22_s1(2, 1) == 1883449
+}
+
+test "f22_s1(1, 5) panics" {
+  let _ = f22_s1(1, 5) //~ PANIC "f22_s1(1, 5) panics"
+}
+
+test "f23_s1" {
+  assert f23_s1(2, 1) == 9093488
+}
+
+test "f23_s1(1, 0) panics" {
+  let _ = f23_s1(1, 0) //~ PANIC "f23_s1(1, 0) panics"
+}
+
+test "f23_s1(1, 5) panics" {
+  let _ = f23_s1(1, 5) //~ PANIC "f23_s1(1, 5) panics"
+}
+
+test "f24_s1" {
+  assert f24_s1(2, 1) == 3031076
+}
+
+test "f24_s1(1, 0) panics" {
+  let _ = f24_s1(1, 0) //~ PANIC "f24_s1(1, 0) panics"
+}
+
+test "f24_s1(1, 5) panics" {
+  let _ = f24_s1(1, 5) //~ PANIC "f24_s1(1, 5) panics"
+}
+
+test "f25_s1" {
+  assert f25_s1(1, 0) == 15291
+  assert f25_s1(2, 1) == 27207
+}
+
+test "f25_s1(1, 5) panics" {
+  let _ = f25_s1(1, 5) //~ PANIC "f25_s1(1, 5) panics"
+}
+
+test "f26_s1" {
+  assert f26_s1(1, 0) == 311746
+  assert f26_s1(2, 1) == 621508
+}
+
+test "f26_s1(1, 5) panics" {
+  let _ = f26_s1(1, 5) //~ PANIC "f26_s1(1, 5) panics"
+}
+
+test "f27_s1" {
+  assert f27_s1(2, 1) == 562341
+}
+
+test "f27_s1(1, 0) panics" {
+  let _ = f27_s1(1, 0) //~ PANIC "f27_s1(1, 0) panics"
+}
+
+test "f27_s1(1, 5) panics" {
+  let _ = f27_s1(1, 5) //~ PANIC "f27_s1(1, 5) panics"
+}
+
+test "f28_s1" {
+  assert f28_s1(1, 0) == 72206
+  assert f28_s1(2, 1) == 112599
+}
+
+test "f28_s1(1, 5) panics" {
+  let _ = f28_s1(1, 5) //~ PANIC "f28_s1(1, 5) panics"
+}
+
+test "f29_s1" {
+  assert f29_s1(2, 1) == 121878
+}
+
+test "f29_s1(1, 0) panics" {
+  let _ = f29_s1(1, 0) //~ PANIC "f29_s1(1, 0) panics"
+}
+
+test "f29_s1(1, 5) panics" {
+  let _ = f29_s1(1, 5) //~ PANIC "f29_s1(1, 5) panics"
+}
+
+test "f30_s1" {
+  assert f30_s1(1, 0) == 126174
+  assert f30_s1(2, 1) == 127167
+  assert f30_s1(1, 5) == 126174
+}
+
+test "f31_s1" {
+  assert f31_s1(1, 0) == 69326
+  assert f31_s1(2, 1) == 100119
+}
+
+test "f31_s1(1, 5) panics" {
+  let _ = f31_s1(1, 5) //~ PANIC "f31_s1(1, 5) panics"
+}
+
+test "f32_s1" {
+  assert f32_s1(2, 1) == 150312
+  assert f32_s1(1, 5) == 271385
+}
+
+test "f32_s1(1, 0) panics" {
+  let _ = f32_s1(1, 0) //~ PANIC "f32_s1(1, 0) panics"
+}
+
+test "f33_s1" {
+  assert f33_s1(2, 1) == 3125856
+  assert f33_s1(1, 5) == 631360
+}
+
+test "f33_s1(1, 0) panics" {
+  let _ = f33_s1(1, 0) //~ PANIC "f33_s1(1, 0) panics"
+}
+
+test "f34_s1" {
+  assert f34_s1(1, 0) == 315584
+  assert f34_s1(2, 1) == 623416
+  assert f34_s1(1, 5) == 315584
+}
+
+test "f35_s1" {
+  assert f35_s1(1, 0) == 319023
+  assert f35_s1(2, 1) == 627816
+}
+
+test "f35_s1(1, 5) panics" {
+  let _ = f35_s1(1, 5) //~ PANIC "f35_s1(1, 5) panics"
+}
+
+test "f36_s1" {
+  assert f36_s1(1, 0) == 64513
+  assert f36_s1(2, 1) == 96258
+  assert f36_s1(1, 5) == 64513
+}
+
+test "f37_s1" {
+  assert f37_s1(1, 0) == 54648
+  assert f37_s1(2, 1) == 60804
+  assert f37_s1(1, 5) == 54648
+}
+
+test "f38_s1" {
+  assert f38_s1(2, 1) == 3030098
+  assert f38_s1(1, 5) == 612593
+}
+
+test "f38_s1(1, 0) panics" {
+  let _ = f38_s1(1, 0) //~ PANIC "f38_s1(1, 0) panics"
+}
+
+test "f39_s1" {
+  assert f39_s1(2, 1) == 3034905
+  assert f39_s1(1, 5) == 618360
+}
+
+test "f39_s1(1, 0) panics" {
+  let _ = f39_s1(1, 0) //~ PANIC "f39_s1(1, 0) panics"
+}
+
+test "f0_s2" {
+  assert f0_s2(2, 1) == 33828
+  assert f0_s2(1, 5) == 32787
+}
+
+test "f0_s2(1, 0) panics" {
+  let _ = f0_s2(1, 0) //~ PANIC "f0_s2(1, 0) panics"
+}
+
+test "f1_s2" {
+  assert f1_s2(1, 0) == 38548
+  assert f1_s2(2, 1) == 69341
+}
+
+test "f1_s2(1, 5) panics" {
+  let _ = f1_s2(1, 5) //~ PANIC "f1_s2(1, 5) panics"
+}
+
+test "f2_s2" {
+  assert f2_s2(2, 1) == 150312
+  assert f2_s2(1, 5) == 271385
+}
+
+test "f2_s2(1, 0) panics" {
+  let _ = f2_s2(1, 0) //~ PANIC "f2_s2(1, 0) panics"
+}
+
+test "f3_s2" {
+  assert f3_s2(1, 0) == 126174
+  assert f3_s2(2, 1) == 127167
+  assert f3_s2(1, 5) == 126174
+}
+
+test "f4_s2" {
+  assert f4_s2(1, 0) == 21249
+  assert f4_s2(2, 1) == 42102
+}
+
+test "f4_s2(1, 5) panics" {
+  let _ = f4_s2(1, 5) //~ PANIC "f4_s2(1, 5) panics"
+}
+
+test "f5_s2" {
+  assert f5_s2(2, 1) == 722090
+}
+
+test "f5_s2(1, 0) panics" {
+  let _ = f5_s2(1, 0) //~ PANIC "f5_s2(1, 0) panics"
+}
+
+test "f5_s2(1, 5) panics" {
+  let _ = f5_s2(1, 5) //~ PANIC "f5_s2(1, 5) panics"
+}
+
+test "f6_s2" {
+  assert f6_s2(2, 1) == 221838
+  assert f6_s2(1, 5) == 143885
+}
+
+test "f6_s2(1, 0) panics" {
+  let _ = f6_s2(1, 0) //~ PANIC "f6_s2(1, 0) panics"
+}
+
+test "f7_s2" {
+  assert f7_s2(2, 1) == 293049
+  assert f7_s2(1, 5) == 59190
+}
+
+test "f7_s2(1, 0) panics" {
+  let _ = f7_s2(1, 0) //~ PANIC "f7_s2(1, 0) panics"
+}
+
+test "f8_s2" {
+  assert f8_s2(1, 0) == 95298
+  assert f8_s2(2, 1) == 127043
+  assert f8_s2(1, 5) == 95298
+}
+
+test "f9_s2" {
+  assert f9_s2(2, 1) == 96236
+  assert f9_s2(1, 5) == 94234
+}
+
+test "f9_s2(1, 0) panics" {
+  let _ = f9_s2(1, 0) //~ PANIC "f9_s2(1, 0) panics"
+}
+
+test "f10_s2" {
+  assert f10_s2(1, 0) == 5341
+  assert f10_s2(2, 1) == 7637
+}
+
+test "f10_s2(1, 5) panics" {
+  let _ = f10_s2(1, 5) //~ PANIC "f10_s2(1, 5) panics"
+}
+
+test "f11_s2" {
+  assert f11_s2(2, 1) == 723573
+}
+
+test "f11_s2(1, 0) panics" {
+  let _ = f11_s2(1, 0) //~ PANIC "f11_s2(1, 0) panics"
+}
+
+test "f11_s2(1, 5) panics" {
+  let _ = f11_s2(1, 5) //~ PANIC "f11_s2(1, 5) panics"
+}
+
+test "f12_s2" {
+  assert f12_s2(2, 1) == 723573
+}
+
+test "f12_s2(1, 0) panics" {
+  let _ = f12_s2(1, 0) //~ PANIC "f12_s2(1, 0) panics"
+}
+
+test "f12_s2(1, 5) panics" {
+  let _ = f12_s2(1, 5) //~ PANIC "f12_s2(1, 5) panics"
+}
+
+test "f13_s2" {
+  assert f13_s2(2, 1) == 26302
+}
+
+test "f13_s2(1, 0) panics" {
+  let _ = f13_s2(1, 0) //~ PANIC "f13_s2(1, 0) panics"
+}
+
+test "f13_s2(1, 5) panics" {
+  let _ = f13_s2(1, 5) //~ PANIC "f13_s2(1, 5) panics"
+}
+
+test "f14_s2" {
+  assert f14_s2(1, 0) == 328320
+  assert f14_s2(2, 1) == 646080
+}
+
+test "f14_s2(1, 5) panics" {
+  let _ = f14_s2(1, 5) //~ PANIC "f14_s2(1, 5) panics"
+}
+
+test "f15_s2" {
+  assert f15_s2(1, 0) == 328320
+  assert f15_s2(2, 1) == 646080
+}
+
+test "f15_s2(1, 5) panics" {
+  let _ = f15_s2(1, 5) //~ PANIC "f15_s2(1, 5) panics"
+}
+
+test "f16_s2" {
+  assert f16_s2(2, 1) == 3031185
+  assert f16_s2(1, 5) == 613649
+}
+
+test "f16_s2(1, 0) panics" {
+  let _ = f16_s2(1, 0) //~ PANIC "f16_s2(1, 0) panics"
+}
+
+test "f17_s2" {
+  assert f17_s2(2, 1) == 568447
+  assert f17_s2(1, 5) == 245458
+}
+
+test "f17_s2(1, 0) panics" {
+  let _ = f17_s2(1, 0) //~ PANIC "f17_s2(1, 0) panics"
+}
+
+test "f18_s2" {
+  assert f18_s2(2, 1) == 220355
+  assert f18_s2(1, 5) == 143395
+}
+
+test "f18_s2(1, 0) panics" {
+  let _ = f18_s2(1, 0) //~ PANIC "f18_s2(1, 0) panics"
+}
+
+test "f19_s2" {
+  assert f19_s2(1, 0) == 983021
+  assert f19_s2(2, 1) == 1935348
+}
+
+test "f19_s2(1, 5) panics" {
+  let _ = f19_s2(1, 5) //~ PANIC "f19_s2(1, 5) panics"
+}
+
+test "f20_s2" {
+  assert f20_s2(2, 1) == 714366
+  assert f20_s2(1, 5) == 328583
+}
+
+test "f20_s2(1, 0) panics" {
+  let _ = f20_s2(1, 0) //~ PANIC "f20_s2(1, 0) panics"
+}
+
+test "f21_s2" {
+  assert f21_s2(1, 0) == 1855828
+  assert f21_s2(2, 1) == 2782204
+  assert f21_s2(1, 5) == 1855828
+}
+
+test "f22_s2" {
+  assert f22_s2(1, 0) == 28233
+  assert f22_s2(2, 1) == 53655
+  assert f22_s2(1, 5) == 28233
+}
+
+test "f23_s2" {
+  assert f23_s2(2, 1) == 197385
+  assert f23_s2(1, 5) == 40486
+}
+
+test "f23_s2(1, 0) panics" {
+  let _ = f23_s2(1, 0) //~ PANIC "f23_s2(1, 0) panics"
+}
+
+test "f24_s2" {
+  assert f24_s2(1, 0) == 125119
+  assert f24_s2(2, 1) == 126082
+  assert f24_s2(1, 5) == 125119
+}
+
+test "f25_s2" {
+  assert f25_s2(2, 1) == 95394
+  assert f25_s2(1, 5) == 63570
+}
+
+test "f25_s2(1, 0) panics" {
+  let _ = f25_s2(1, 0) //~ PANIC "f25_s2(1, 0) panics"
+}
+
+test "f26_s2" {
+  assert f26_s2(1, 0) == 318470
+  assert f26_s2(2, 1) == 635911
+}
+
+test "f26_s2(1, 5) panics" {
+  let _ = f26_s2(1, 5) //~ PANIC "f26_s2(1, 5) panics"
+}
+
+test "f27_s2" {
+  assert f27_s2(1, 0) == 618609
+  assert f27_s2(2, 1) == 927402
+  assert f27_s2(1, 5) == 618609
+}
+
+test "f28_s2" {
+  assert f28_s2(2, 1) == 286003
+  assert f28_s2(1, 5) == 190691
+}
+
+test "f28_s2(1, 0) panics" {
+  let _ = f28_s2(1, 0) //~ PANIC "f28_s2(1, 0) panics"
+}
+
+test "f29_s2" {
+  assert f29_s2(2, 1) == 187433
+  assert f29_s2(1, 5) == 110552
+}
+
+test "f29_s2(1, 0) panics" {
+  let _ = f29_s2(1, 0) //~ PANIC "f29_s2(1, 0) panics"
+}
+
+test "f30_s2" {
+  assert f30_s2(2, 1) == 714366
+  assert f30_s2(1, 5) == 328583
+}
+
+test "f30_s2(1, 0) panics" {
+  let _ = f30_s2(1, 0) //~ PANIC "f30_s2(1, 0) panics"
+}
+
+test "f31_s2" {
+  assert f31_s2(1, 0) == 309822
+  assert f31_s2(2, 1) == 618615
+  assert f31_s2(1, 5) == 309822
+}
+
+test "f32_s2" {
+  assert f32_s2(1, 0) == 46902
+  assert f32_s2(2, 1) == 28233
+}
+
+test "f32_s2(1, 5) panics" {
+  let _ = f32_s2(1, 5) //~ PANIC "f32_s2(1, 5) panics"
+}
+
+test "f33_s2" {
+  assert f33_s2(2, 1) == 721992
+}
+
+test "f33_s2(1, 0) panics" {
+  let _ = f33_s2(1, 0) //~ PANIC "f33_s2(1, 0) panics"
+}
+
+test "f33_s2(1, 5) panics" {
+  let _ = f33_s2(1, 5) //~ PANIC "f33_s2(1, 5) panics"
+}
+
+test "f34_s2" {
+  assert f34_s2(2, 1) == 636003
+}
+
+test "f34_s2(1, 0) panics" {
+  let _ = f34_s2(1, 0) //~ PANIC "f34_s2(1, 0) panics"
+}
+
+test "f34_s2(1, 5) panics" {
+  let _ = f34_s2(1, 5) //~ PANIC "f34_s2(1, 5) panics"
+}
+
+test "f35_s2" {
+  assert f35_s2(2, 1) == 3048363
+}
+
+test "f35_s2(1, 0) panics" {
+  let _ = f35_s2(1, 0) //~ PANIC "f35_s2(1, 0) panics"
+}
+
+test "f35_s2(1, 5) panics" {
+  let _ = f35_s2(1, 5) //~ PANIC "f35_s2(1, 5) panics"
+}
+
+test "f36_s2" {
+  assert f36_s2(1, 0) == 63552
+  assert f36_s2(2, 1) == 95297
+  assert f36_s2(1, 5) == 63552
+}
+
+test "f37_s2" {
+  assert f37_s2(2, 1) == 3047400
+}
+
+test "f37_s2(1, 0) panics" {
+  let _ = f37_s2(1, 0) //~ PANIC "f37_s2(1, 0) panics"
+}
+
+test "f37_s2(1, 5) panics" {
+  let _ = f37_s2(1, 5) //~ PANIC "f37_s2(1, 5) panics"
+}
+
+test "f38_s2" {
+  assert f38_s2(1, 0) == 111540
+  assert f38_s2(2, 1) == 277365
+}
+
+test "f38_s2(1, 5) panics" {
+  let _ = f38_s2(1, 5) //~ PANIC "f38_s2(1, 5) panics"
+}
+
+test "f39_s2" {
+  assert f39_s2(2, 1) == 104700
+  assert f39_s2(1, 5) == 24761
+}
+
+test "f39_s2(1, 0) panics" {
+  let _ = f39_s2(1, 0) //~ PANIC "f39_s2(1, 0) panics"
+}

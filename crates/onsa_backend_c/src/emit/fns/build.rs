@@ -47,27 +47,34 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         apart
     }
 
-    /// Build the literal `e` of `set` into `d`: of a variant, its tag first
-    /// (`(E){ .tag = N }`, which initializes the union, R-550), then its
-    /// elements ([`Self::fill`]). A place whose text checks or computes an
-    /// index is named once (`T* p = &…;`, W8-03's B5): it is written more
-    /// than once, and its check runs once.
-    pub(super) fn build(&mut self, (target, ty, place): Dest<'_>, e: &Expr, set: &Apart) -> R<()> {
-        let named;
-        let target = match place {
-            Some(p) if !simple(p) => {
-                let (p, tn) = self.temp(ty);
-                self.line(&format!("{tn}* {p} = &{target};"));
-                named = format!("(*{p})");
-                &named
-            }
-            _ => target,
-        };
+    /// Build the literal `e` of `set` into `d`, [`Self::written_apart`]: of
+    /// a variant, its tag first (`(E){ .tag = N }`, which initializes the
+    /// union, R-550), then its elements ([`Self::fill`]).
+    pub(super) fn build(&mut self, d @ (_, ty, _): Dest<'_>, e: &Expr, set: &Apart) -> R<()> {
+        let target = self.written_apart(d);
         if let ExprKind::Variant { tag, .. } = e.kind {
             let tn = self.cx.names.name(ty);
             self.line(&format!("{target} = (({tn}){{ .tag = {tag} }});"));
         }
-        self.fill(target, e, set)
+        self.fill(&target, e, set)
+    }
+
+    /// The C lvalue of `d`, written in its parts ([`Self::build`],
+    /// `build_into`): a place whose text checks or computes an index named
+    /// once (`T* p = &…;`, W8-03's B5), its check run once and its index
+    /// read before a part is written. Named before the value is made, as
+    /// §3.5 has it after: the value writes no place an index reads (V-30),
+    /// has no effect when the place has one (V-10), and writes `d` only
+    /// once it is named.
+    pub(super) fn written_apart(&mut self, (target, ty, place): Dest<'_>) -> String {
+        match place {
+            Some(p) if !simple(p) => {
+                let (p, tn) = self.temp(ty);
+                self.line(&format!("{tn}* {p} = &{target};"));
+                format!("(*{p})")
+            }
+            _ => target.to_string(),
+        }
     }
 
     /// `T name;` and the literal `e` of `set` built into it; of a variant,

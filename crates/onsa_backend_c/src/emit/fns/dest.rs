@@ -156,16 +156,18 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
     }
 
-    /// A `Build` (V-36) in `target`: a C loop of its variable below `n`,
-    /// each value made in its element, which needs no check; of `n == 0`,
-    /// the initializer of an array of none (R-432). No jump leaves its body.
-    fn build_into(&mut self, (target, ty, _): Dest<'_>, (var, n): (LocalId, u32), body: &Block) -> R<()> {
+    /// A `Build` (V-36) in `d`: a C loop of its variable below `n`, each
+    /// value made in its element of the place named once
+    /// ([`Self::written_apart`]), which needs no check; of `n == 0`, the
+    /// initializer of an array of none (R-432). No jump leaves its body.
+    fn build_into(&mut self, d @ (target, ty, _): Dest<'_>, (var, n): (LocalId, u32), body: &Block) -> R<()> {
         let TyKind::Array(et, _) = *self.kind(ty) else { return Err(internal("a `Build` of a type not an array")) };
         if n == 0 {
             let (init, tn) = (crate::emit::consts::array_init(self.cx, ty, &[]), self.cx.names.name(ty));
             self.line(&format!("{target} = ({tn}){init};"));
             return Ok(());
         }
+        let target = self.written_apart(d);
         let i = self.fresh_local(var);
         self.locals.insert(var, LocalC { name: i.clone(), ptr: false });
         self.looped(|me| {

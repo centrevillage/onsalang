@@ -441,6 +441,13 @@ pub fn made_apart(x: &Expr, tys: &Types) -> bool {
     matches!(x.kind, ExprKind::Build { .. }) || tys.is_aggregate(x.ty) && matches!(x.kind, ExprKind::Call { .. })
 }
 
+/// Whether `x`, standing `here` ([`stand`]), is a `Build` made apart: made
+/// in its part of a literal at a destination (V-09), where it stands, and
+/// one element made apart whatever its body does, as a call is.
+pub fn built_apart(x: &Expr, here: (Stand, bool)) -> bool {
+    here == (Stand::Own, true) && matches!(x.kind, ExprKind::Build { .. })
+}
+
 /// The places an `inout` argument `e` writes, given to `f`, each an
 /// expression that is a place ([`Expr::as_place`]); whether `e` is of the
 /// forms that write places: a place, a span over a place, a slice of one (a

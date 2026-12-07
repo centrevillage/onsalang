@@ -295,8 +295,10 @@ fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, sp
             cx.inline_depth -= 1;
             let blk = r?;
             body.extend(blk.stmts);
+            // A body of `()` has none (`scope_block`): its value is `()`.
             match blk.value {
                 Some(v) => *v,
+                None if elem == Types::UNIT => Expr::new(elem, span, ExprKind::Lit(Lit::Unit)),
                 None => return Err(internal(span, "from_fn closure without a value")),
             }
         }
