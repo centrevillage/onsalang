@@ -206,7 +206,8 @@ impl<'a> V<'a> {
                 let ct = self.const_(*c)?.ty;
                 self.same(ct, ty, "const")?;
             }
-            ExprKind::Zeroed => {}
+            // Checked before its children (V-36, `build.rs`).
+            ExprKind::Zeroed | ExprKind::Build { .. } => {}
             ExprKind::Unary(op, x) => {
                 self.same(x.ty, ty, "unary operand")?;
                 match op {

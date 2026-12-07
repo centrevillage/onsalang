@@ -415,6 +415,24 @@ pub struct MoveSite {
 }
 
 impl Module {
+    /// For the Core a test makes by hand: a leaf of a value of `ty` of no
+    /// effect, the same node of any type (of a value not Copy, a `Buf`, a
+    /// base of a `Tag`), a read of a constant of `ty` it adds, whose
+    /// initializer is a `panic`: no stage reads it but the interpreter and
+    /// the C backend, which a test of a value does not use. Of a type not of
+    /// the module, none is added: a reader stops at the type (V-20).
+    #[doc(hidden)]
+    pub fn leaf(&mut self, ty: CTy, span: Span) -> Expr {
+        let c = ConstId(self.consts.len() as u32);
+        if ty.index() < self.tys.kinds().len() {
+            let msg = MsgId(self.messages.len() as u32);
+            self.messages.push("a leaf of a test".into());
+            let init = Expr::new(ty, span, ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() });
+            self.consts.push(ConstDef { name: format!("__leaf{}", c.0), ty, init });
+        }
+        Expr::new(ty, span, ExprKind::Const(c))
+    }
+
     pub fn ty(&self, id: TypeId) -> &TypeDef {
         &self.types[id.0 as usize]
     }
@@ -917,6 +935,17 @@ pub enum ExprKind {
         default: Option<Block>,
     },
     Block(Block),
+    /// An array of type `[T; n]` built in place, element by element (V-36):
+    /// for `var` in `0..n`, increasing, `body` is evaluated and its value
+    /// (of type `T`) made in element `var` of where the value goes; with
+    /// `n == 0`, never. `var` is a `U32` local of the body only, which no
+    /// statement of the body writes (V-28) nor leaves by (a loop of
+    /// expressions, `walk::Eval::Loop`); element `var` needs no check.
+    Build {
+        var: LocalId,
+        n: u32,
+        body: Block,
+    },
     /// The value of a place, which is gone after (W8-04): of a type not Copy
     /// (V-12). A backend reads the place (C copies its bytes).
     Move(Place),

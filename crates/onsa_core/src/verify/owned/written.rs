@@ -29,12 +29,17 @@ pub(super) fn wrote(aliases: &Table, of: Of<'_>, c: Option<&Child<'_>>, each: &m
     }
 }
 
-/// The address of the statement of a loop, by which the walk finds it among [`in_loops`].
-pub(in crate::verify) fn loop_at(s: &Stmt) -> usize {
-    std::ptr::from_ref(s) as usize
+/// The address of the node of a loop, a statement or a `Build` (its low
+/// bit set: a node is aligned), by which the walk finds it among [`in_loops`].
+pub(in crate::verify) fn loop_at(of: Of<'_>) -> usize {
+    match of {
+        Of::Stmt(s) => std::ptr::from_ref(s) as usize,
+        Of::Expr(e) => std::ptr::from_ref(e) as usize | 1,
+        Of::Place | Of::Block => 0,
+    }
 }
 
-/// By loop ([`loop_at`], in order), the owned locals (`slot`) written in it
+/// By loop ([`loop_at`], in order; a `Build` is one), the owned locals (`slot`) written in it
 /// ([`wrote`]), a bit by local: once by function, the set of a loop joined
 /// to the one around past it, O(N + L·⌈T/64⌉) of N nodes, L loops, T owned
 /// locals.
@@ -82,9 +87,9 @@ impl Scan<'_> {
             }
         });
         self.wrote(of, None, set);
-        if let (Of::Stmt(s), Some(inner)) = (of, inner) {
+        if let Some(inner) = inner {
             set.iter_mut().zip(&inner).for_each(|(a, b)| *a |= b);
-            self.loops.push((loop_at(s), inner));
+            self.loops.push((loop_at(of), inner));
         }
     }
 

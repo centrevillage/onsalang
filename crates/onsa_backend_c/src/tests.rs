@@ -1022,3 +1022,56 @@ fn a_switch_of_no_comparison_evaluates_its_scrutinee() {
         assert_eq!(body_of_f(&c).contains("(void)(v);"), void, "{c}");
     }
 }
+
+/// W8-07 U2: a `Build` (V-36), of no lowering yet, made by hand in the body
+/// of `m.f` of `()`: a C loop of its variable whose element is assigned with
+/// no check; of none, the initializer of an array of none; at a statement,
+/// in a temporary; of an element of an aggregate by a call of `sret`, the
+/// call writes it through its address.
+#[test]
+fn a_build_is_a_loop_that_makes_each_element_in_place() {
+    let (_, [_, tup, arr4, _]) = tys();
+    let f32t = Types::float(FloatKind::F32);
+    let i32t = Types::int(IntKind::I32);
+    let (mut m, _) = with_g(i32t, lit_i32(0));
+    let (arr0, tups) = (m.tys.intern(TyKind::Array(f32t, 0)), m.tys.intern(TyKind::Array(tup, 2)));
+    let pair = e(tup, ExprKind::Tuple(vec![e(Types::BOOL, ExprKind::Lit(Lit::Bool(true))), local(0, i32t)]));
+    let g = &mut m.fns[1];
+    (g.ret, g.sret, g.ret_local) = (tup, true, Some(LocalId(1)));
+    g.locals.push(Local::value("__ret", tup));
+    g.body = Some(Block {
+        stmts: vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(1), pair) }],
+        value: Some(Box::new(local(1, tup))),
+    });
+    let call = |a| e(tup, ExprKind::Call { fn_: FnId(1), args: vec![Arg { mode: Mode::Borrow, expr: a }] });
+    let build = |ty, var: u32, n, value| {
+        e(ty, ExprKind::Build { var: LocalId(var), n, body: Block { stmts: vec![], value: Some(Box::new(value)) } })
+    };
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let f = &mut m.fns[0];
+    f.ret = Types::UNIT;
+    f.locals.extend((2..6).map(|i| Local::value(format!("v{i}"), Types::U32)));
+    f.locals.extend([Local::value("xs", arr4), Local::value("zs", arr0), Local::value("ps", tups)]);
+    f.body = Some(Block {
+        stmts: vec![
+            st(StmtKind::Let(LocalId(6), build(arr4, 2, 4, lit_f32(1.5)))),
+            st(StmtKind::Let(LocalId(7), build(arr0, 3, 0, lit_f32(2.5)))),
+            st(StmtKind::Expr(build(arr4, 4, 4, lit_f32(3.5)))),
+            st(StmtKind::Let(LocalId(8), build(tups, 5, 2, call(local(0, i32t))))),
+        ],
+        value: Some(Box::new(e(Types::UNIT, ExprKind::Lit(Lit::Unit)))),
+    });
+    let c = emit_normal(m);
+    let f = body_of_f(&c);
+    for line in [
+        "for (uint32_t v2 = UINT32_C(0); v2 < UINT32_C(4); v2++) {",
+        "xs.a[v2] = 1.5f;",
+        "zs = (onsa_arr_f32_0){ { 0 } };",
+        "onsa_t1.a[v4] = 3.5f;",
+        "(void)onsa_t1;",
+        "m__g(&ps.a[v5], x);",
+    ] {
+        assert!(f.contains(line), "{line}\n{c}");
+    }
+    assert!(!f.contains("2.5f") && !f.contains("onsa_idx("), "{c}");
+}

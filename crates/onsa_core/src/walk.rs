@@ -208,6 +208,7 @@ macro_rules! lists {
                     blocks.for_each(|b| f($child::Block(b, Scope::Opens, Conditional)));
                 }
                 ExprKind::Block(b) => f($child::Block(b, Scope::Inline, Always)),
+                ExprKind::Build { body, .. } => f($child::Block(body, Scope::Opens, Eval::Loop)),
                 ExprKind::Move(p) => f($child::Place(p, PlaceRole::Move)),
                 ExprKind::Dup(p) => f($child::Place(p, PlaceRole::Dup)),
                 ExprKind::Panic { shown, .. } => {
@@ -300,7 +301,7 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
 /// What a node is to the normal form (W8-03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// A form of statements: `Block`, `IfExpr`, `Switch`.
+    /// A form of statements: `Block`, `IfExpr`, `Switch`, `Build`.
     Form,
     /// A literal of an aggregate, made where its value goes.
     Literal,
@@ -313,7 +314,7 @@ pub enum Shape {
 /// What `e` is to the normal form; without a `_`, so that a new node must say.
 pub fn shape(e: &Expr) -> Shape {
     match e.kind {
-        ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => Shape::Form,
+        ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Build { .. } => Shape::Form,
         ExprKind::Struct { .. }
         | ExprKind::Variant { .. }
         | ExprKind::Array(_)
@@ -376,6 +377,7 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::Tuple(_)
         | ExprKind::IfExpr { .. }
         | ExprKind::Block(_)
+        | ExprKind::Build { .. }
         | ExprKind::Move(_)
         | ExprKind::Dup(_)
         | ExprKind::Panic { .. } => false,
@@ -411,6 +413,7 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::IfExpr { .. }
         | ExprKind::Switch { .. }
         | ExprKind::Block(_)
+        | ExprKind::Build { .. }
         | ExprKind::Move(_)
         | ExprKind::Dup(_)
         | ExprKind::Panic { .. } => false,

@@ -1213,6 +1213,58 @@ fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
     }
 }
 
+/// W8-07 U2 (V-36, the decision's 3): the body of a `Build` is a loop of
+/// expressions, met by the scan of the writes as one of statements: of `q`
+/// known `C`, a `Build` that writes it nowhere keeps the fact, one whose
+/// body writes it keeps none, and one in a `for` puts its writes in those
+/// of the `for` (`verify/owned/written.rs`).
+#[test]
+fn v11_scans_the_body_of_a_build_as_a_loop() {
+    let gb = |stmts: Vec<Stmt>| {
+        let mut m = gq(stmts);
+        m.tys.intern(TyKind::Array(Types::U32, 2));
+        m.fns.last_mut().expect("g").locals.extend([Local::value("v", Types::U32), Local::value("w", Types::U32)]);
+        m.fill_all_facts();
+        m
+    };
+    let arr = gb(vec![]).tys.intern(TyKind::Array(Types::U32, 2));
+    let build_of = |var: u32, stmts: Vec<Stmt>| {
+        let body = Block { stmts, value: Some(Box::new(n(0))) };
+        st(StmtKind::Expr(Expr::new(arr, sp(), ExprKind::Build { var: LocalId(var), n: 2, body })))
+    };
+    let build = |stmts| build_of(2, stmts);
+    let lq = || {
+        st(StmtKind::Let(
+            LocalId(0),
+            Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Zeroed),
+        ))
+    };
+    let dq1 = || st(StmtKind::Drop { place: Place::Field(Box::new(whole(0)), 1), when: DropWhen::Sure, via: None });
+    let dq = || {
+        st(StmtKind::Drop {
+            place: whole(0),
+            when: DropWhen::Sure,
+            via: Some(fn_id(module(), "__drop.T2_t_E_Buf_F32")),
+        })
+    };
+    let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
+    let poke = || {
+        let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: q0() }] };
+        st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
+    };
+    let fr_k = |body: Vec<Stmt>| st(StmtKind::for_excluded(LocalId(1), n(0), n(2), blk(body)));
+    for stmts in [in_c(vec![build(vec![])]), in_c(vec![fr_k(vec![build(vec![])])])] {
+        let text = format!("{stmts:?}");
+        assert_eq!(verify(&gb(stmts)), Ok(()), "{text}");
+    }
+    let past = "the local `q` left where the function returns where a path may leave it live";
+    rejected(&gb(in_c(vec![build(vec![poke()])])), past);
+    // Each `Build` is found by its own address.
+    rejected(&gb(in_c(vec![build(vec![]), build_of(3, vec![poke()])])), past);
+    rejected(&gb(in_c(vec![build(vec![poke()]), build_of(3, vec![])])), past);
+    rejected(&gb(in_c(vec![fr_k(vec![build(vec![poke()])])])), past);
+}
+
 /// The module with `gn` of the body `stmts`, of `count` locals `q0`, `q1`,
 /// … of `(E, Buf[F32])`, all owned, then `y`, an alias written through of `E`.
 fn gn(count: u32, stmts: Vec<Stmt>) -> Module {

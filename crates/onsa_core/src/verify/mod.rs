@@ -11,6 +11,7 @@ use crate::bounds::Env;
 use crate::ir::*;
 
 mod aliased;
+mod build;
 pub(crate) mod depth;
 mod ids;
 mod normal;
@@ -28,7 +29,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V28 = 28, V29, V30, V31,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V28 = 28, V29, V30, V31, V36 = 36,
 }
 
 impl fmt::Display for Rule {
@@ -135,6 +136,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             ends: Vec::new(),
             named: Vec::new(),
             reach: scope::Reach::default(),
+            built: build::Built::default(),
             end: false,
             process: false,
             known: false,
@@ -170,6 +172,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             ends: vec![0; f.locals.len()],
             named: vec![false; f.locals.len()],
             reach: scope::Reach::default(),
+            built: build::Built::new(f.locals.len()),
             end: false,
             process,
             known: false,
@@ -234,6 +237,8 @@ struct V<'a> {
     named: Vec<bool>,
     /// Whether a path reaches the node, and the loops around it (V-07, V-11, V-21).
     reach: scope::Reach,
+    /// The locals defined, and the `Build`s around the node (V-36).
+    built: build::Built,
     /// The statement walked (in [`V::block`], the block) is at the end of an
     /// arm of an `Exits`: its last statement, or one of a block of an `If`
     /// that is, of a block of no value (V-07).

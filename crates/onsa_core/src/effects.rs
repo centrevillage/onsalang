@@ -18,7 +18,7 @@ pub enum Own {
     /// It may panic, and has no other effect.
     Panics,
     /// An effect: a call, a primitive that writes or allocates, a panic; and
-    /// the forms of statements (`Block`, `IfExpr`, `Switch`), which only a
+    /// the forms of statements (`Block`, `IfExpr`, `Switch`, `Build`), which only a
     /// statement position holds once the tree is normal.
     Effect,
     /// It writes a place: a call or a primitive with an `inout` argument.
@@ -71,7 +71,11 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
                 PrimEffect::Effect => Own::Effect,
             },
         ),
-        ExprKind::Panic { .. } | ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => Own::Effect,
+        ExprKind::Panic { .. }
+        | ExprKind::Block(_)
+        | ExprKind::IfExpr { .. }
+        | ExprKind::Switch { .. }
+        | ExprKind::Build { .. } => Own::Effect,
     }
 }
 
@@ -95,7 +99,7 @@ fn binary(op: BinOp, overflow: Overflow, (bits, signed): (u32, bool), rhs: &Expr
     if safe { Own::Pure } else { Own::Panics }
 }
 
-/// Whether `e` is a form of statements (`Block`, `IfExpr`, `Switch`), which
+/// Whether `e` is a form of statements (`Block`, `IfExpr`, `Switch`, `Build`), which
 /// [`own`] counts [`Own::Effect`].
 pub fn form(e: &Expr) -> bool {
     shape(e) == Shape::Form

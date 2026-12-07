@@ -1,4 +1,4 @@
-//! The values written into a C lvalue: a declaration, an assignment, an `if` and a `switch`.
+//! The values written into a C lvalue: a declaration, an assignment, an `if`, a `switch` and a `Build`.
 
 use super::text::if_;
 use super::*;
@@ -38,7 +38,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             return self.call_value(f, args);
         }
         match &e.kind {
-            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => self.named(e),
+            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Build { .. } => self.named(e),
             _ => self.expr(e),
         }
     }
@@ -130,6 +130,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), Some(d))
             }
+            ExprKind::Build { var, n, body } => self.build_into(d, (*var, *n), body),
             ExprKind::Panic { msg: m, .. } => {
                 self.panic_stmt(*m, e.span);
                 Ok(())
@@ -148,6 +149,26 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
         }
+    }
+
+    /// A `Build` (V-36) in `target`: a C loop of its variable below `n`,
+    /// each value made in its element, which needs no check; of `n == 0`,
+    /// the initializer of an array of none (R-432). No jump leaves its body.
+    fn build_into(&mut self, (target, ty, _): Dest<'_>, (var, n): (LocalId, u32), body: &Block) -> R<()> {
+        let TyKind::Array(et, _) = *self.kind(ty) else { return Err(internal("a `Build` of a type not an array")) };
+        if n == 0 {
+            let (init, tn) = (crate::emit::consts::array_init(self.cx, ty, &[]), self.cx.names.name(ty));
+            self.line(&format!("{target} = ({tn}){init};"));
+            return Ok(());
+        }
+        let i = self.fresh_local(var);
+        self.locals.insert(var, LocalC { name: i.clone(), ptr: false });
+        self.looped(|me| {
+            me.open(&format!("for (uint32_t {i} = UINT32_C(0); {i} < UINT32_C({n}); {i}++) {{"));
+            me.block_into(body, Some((&format!("{target}.a[{i}]"), et, None)))?;
+            me.close("}");
+            Ok(())
+        })
     }
 
     /// Emit a block's statements; its value goes to `target` (or is dropped).
@@ -222,6 +243,7 @@ fn needs_construction(e: &Expr, tys: &Types) -> bool {
     match &e.kind {
         ExprKind::Zeroed => tys.is_aggregate(e.ty),
         ExprKind::Call { .. } | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Panic { .. } => true,
+        ExprKind::Build { .. } => true,
         _ => false,
     }
 }

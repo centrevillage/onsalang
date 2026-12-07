@@ -676,6 +676,13 @@ impl<'a> Dumper<'a> {
                 self.out.push('}');
             }
             ExprKind::Block(b) => self.block(b),
+            // `build __i < 8 { … }`: of each `__i` below `n`, an element.
+            ExprKind::Build { var, n, body } => {
+                self.out.push_str("build ");
+                self.local(*var);
+                let _ = write!(self.out, " < {n} ");
+                self.block(body);
+            }
             ExprKind::Move(p) => {
                 self.out.push_str("move ");
                 self.place(p);

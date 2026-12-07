@@ -269,7 +269,7 @@ impl Seen {
 /// ([`stmt_written`]) and of an expression ([`expr_written`]), and the
 /// `inout` arguments of a call ([`Writes::call`]), `None` for those not all
 /// known.
-fn each(w: &Writes, t: &Table, c: Child<'_>, f: &mut dyn FnMut(Option<Path>)) {
+pub(crate) fn each(w: &Writes, t: &Table, c: Child<'_>, f: &mut dyn FnMut(Option<Path>)) {
     match c {
         Child::Expr(x, ..) => {
             if let Some(p) = expr_written(x) {

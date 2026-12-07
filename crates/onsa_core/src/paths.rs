@@ -15,8 +15,8 @@ use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place, Types};
 use crate::owns;
 use crate::prim::Prim;
 use crate::walk::{
-    Child, ChildMut, Eval, Part, PlaceRole, Role, block_children, expr_children, expr_children_mut, place_children,
-    stmt_children,
+    Child, ChildMut, Eval, Part, PlaceRole, Role, Scope, block_children, expr_children, expr_children_mut,
+    place_children, stmt_children,
 };
 
 /// A place without its indices: the local and the steps from it, outermost
@@ -109,7 +109,7 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } | ExprKind::Cast(_) => None,
         ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
         ExprKind::Array(_) | ExprKind::Repeat { .. } | ExprKind::Tuple(_) | ExprKind::IfExpr { .. } => None,
-        ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Panic { .. } => None,
+        ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Build { .. } | ExprKind::Panic { .. } => None,
         // Its place is a child of a place ([`reads`]).
         ExprKind::Move(_) | ExprKind::Dup(_) => None,
     }
@@ -223,7 +223,8 @@ pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn F
 /// goes (§12.7, S-76), given to `f` (`None` of one no path knows): of each
 /// tail ([`owns::ends`]), of a call, what each argument passed by its
 /// address ([`crate::ir::Mode::by_address`]) or of a type that holds a view
-/// is ([`tails`]); of a literal, all it reads ([`reads`]); of a read of a
+/// is ([`tails`]); of a literal, all it reads ([`reads`]); of a `Build`,
+/// all its body reads and the places it writes ([`crate::writes`]); of a read of a
 /// place, nothing (C copies a place to itself too). An argument passed by
 /// value is read before the call (S-1294). The one test of (DST) and of V-13 (D-15).
 // SPEC-GAP(S-1294): §12.7's "an argument" the destination is read from is
@@ -250,6 +251,13 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             | ExprKind::Array(_)
             | ExprKind::Tuple(_)
             | ExprKind::Repeat { .. } => reads(t, Child::Expr(e, Eval::Always, Role::Dest), views, f),
+            // Made in place too: all its body reads, and what it writes out of
+            // itself, whole through an `inout` argument (no table of callees).
+            ExprKind::Build { body, .. } => {
+                let c = Child::Block(body, Scope::Opens, Eval::Loop);
+                reads(t, c, views, f);
+                crate::writes::each(&crate::writes::Writes::default(), t, c, f);
+            }
             // A read of a place, or of no aggregate made; a tail is no form, nor a panic.
             ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Zeroed | ExprKind::Unary(..) => {}
             ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } | ExprKind::Cast(_) => {}

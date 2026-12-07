@@ -144,7 +144,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// The C loop `write` writes, the flags of the jumps past it before it,
     /// each tried after it (those of `break`s first), as a jump past one
     /// body of a loop fewer ([`Self::jump`]).
-    fn looped(&mut self, write: impl FnOnce(&mut Self) -> R<()>) -> R<()> {
+    pub(super) fn looped(&mut self, write: impl FnOnce(&mut Self) -> R<()>) -> R<()> {
         let mark = self.out.len();
         self.loops.push(Vec::new());
         write(self)?;
@@ -302,6 +302,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Switch { scrutinee, arms, default } => {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), None)
+            }
+            // Built in a temporary, which nothing reads.
+            ExprKind::Build { .. } => {
+                let t = self.named(e)?;
+                self.line(&format!("(void){t};"));
+                Ok(())
             }
             // A local read for nothing (a comparison Core folded, S-288) is still a use of it;
             // so is one moved for nothing (the arm of an assignment of itself, W8-04).

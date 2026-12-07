@@ -8,9 +8,10 @@
 //! `hi`. Only a node of `U8`, `U16` or `U32` has one, of the closed list of
 //! rules of [`Env::interval`]: a node it does not list has none. What is
 //! known where a node is ([`Env`]): the variable of a `for` in its body, from
-//! the intervals of its ends, from 0 of a start of none (the body does not
-//! write it, V-28); a local of one `let` that nothing writes, from its value
-//! where it is defined; a constant, from its initializer ([`consts`]); a
+//! the intervals of its ends, from 0 of a start of none, and that of a
+//! `Build` of `n` elements, from 0 to `n - 1` (a body does not write it,
+//! V-28); a local of one `let` that nothing writes, from its value where it
+//! is defined; a constant, from its initializer ([`consts`]); a
 //! field of a state below the length of a ring, below it ([`below`], V-26). The
 //! base of an index of a `Span` or a `Buf` has its length at run time: no
 //! index of one is proved.
@@ -27,8 +28,9 @@ use std::collections::HashMap;
 use crate::effects::pure;
 use crate::ir::*;
 use crate::walk::{
-    Child, ChildMut, Eval, Part, PartMut, PlaceRole, Role, Scope, block_children, block_children_mut, expr_children,
-    expr_children_mut, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_expr, written_places,
+    Child, ChildMut, Eval, Of, Part, PartMut, PlaceRole, Role, Scope, block_children, block_children_mut,
+    expr_children, expr_children_mut, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_expr,
+    written_places,
 };
 
 /// The values a node can have: from `lo` to `hi`, `lo <= hi <=` the greatest
@@ -55,7 +57,7 @@ impl Iv {
     }
 }
 
-/// The variable of a `for` and its interval in the body ([`Env::variable`]).
+/// The variable of a `for` or a `Build` and its interval in the body ([`Env::variable`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Var {
     pub local: LocalId,
@@ -77,7 +79,7 @@ pub struct Env<'m> {
     vars: Vec<Option<Iv>>,
     /// By `LocalId`: a local nothing writes, of one `let` at most ([`fixed`]).
     fixed: Vec<bool>,
-    /// By `LocalId`: the variable of a `for` around the node (V-28).
+    /// By `LocalId`: the variable of a `for` or a `Build` around the node (V-28).
     looped: Vec<bool>,
 }
 
@@ -103,12 +105,23 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// Of `for l in lo..<hi` (`lo..=hi` when `inclusive`), `l` and its values
-    /// in the body: from the least of `lo` (0 when not known: `hi` of an
-    /// interval is unsigned) to the greatest of `hi` (one less of `..<`),
-    /// none when no value is (the loop does not run).
-    pub fn variable(&self, s: &StmtKind) -> Option<Var> {
-        let StmtKind::ForRange { local, lo, hi, inclusive, .. } = s else { return None };
+    /// The variable of the loop `of` and its values in its body, the one
+    /// choice of this stage and of the verifier (D-15): of `for l in
+    /// lo..<hi` (`lo..=hi` when `inclusive`), from the least of `lo` (0 when
+    /// not known: `hi` of an interval is unsigned) to the greatest of `hi`
+    /// (one less of `..<`); of a `Build` of `n` elements, from 0 to `n - 1`;
+    /// none when no value is (the body does not run).
+    pub fn variable(&self, of: Of<'_>) -> Option<Var> {
+        let (local, lo, hi, inclusive) = match of {
+            Of::Stmt(Stmt { kind: StmtKind::ForRange { local, lo, hi, inclusive, .. }, .. }) => {
+                (local, lo, hi, inclusive)
+            }
+            Of::Expr(Expr { kind: ExprKind::Build { var, n, .. }, .. }) => {
+                let iv = n.checked_sub(1).map(|hi| Iv { lo: 0, hi: u64::from(hi) });
+                return Some(Var { local: *var, iv });
+            }
+            _ => return None,
+        };
         let last = self.interval(hi).and_then(|h| if *inclusive { Some(h.hi) } else { h.hi.checked_sub(1) });
         let lo = self.interval(lo).map_or(0, |a| a.lo);
         let iv = last.filter(|&last| lo <= last).map(|hi| Iv { lo, hi });
@@ -129,7 +142,7 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// Whether `l` is the variable of a `for` around the node (V-28: not written there).
+    /// Whether `l` is the variable of a `for` or a `Build` around the node (V-28: not written there).
     pub fn looped(&self, l: LocalId) -> bool {
         self.looped.get(l.0 as usize) == Some(&true)
     }
@@ -172,6 +185,7 @@ impl<'m> Env<'m> {
             | ExprKind::IfExpr { .. }
             | ExprKind::Switch { .. }
             | ExprKind::Block(_)
+            | ExprKind::Build { .. }
             | ExprKind::Move(_)
             | ExprKind::Dup(_)
             | ExprKind::Panic { .. } => None,
@@ -385,7 +399,7 @@ impl Mark<'_> {
     /// (a checked index is not pure, so it was not).
     fn stmt(&mut self, s: &mut Stmt) -> bool {
         self.marked = false;
-        let var = self.env.variable(&s.kind);
+        let var = self.env.variable(Of::Stmt(s));
         stmt_children_mut(s, &mut |c| match c {
             ChildMut::Block(b, ..) => {
                 let saved = var.and_then(|v| self.env.enter(v));
@@ -409,8 +423,11 @@ impl Mark<'_> {
         }
     }
 
+    /// The body of a `Build`, its only child, has its variable.
     fn expr(&mut self, e: &mut Expr) {
+        let saved = self.env.variable(Of::Expr(e)).and_then(|v| self.env.enter(v));
         expr_children_mut(e, &mut |c| self.child(c));
+        self.env.leave(saved);
         if let ExprKind::Index { base, index, bounds } = &mut e.kind {
             self.mark(bounds, index, base.ty);
         }

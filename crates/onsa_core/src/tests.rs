@@ -9,6 +9,7 @@ use crate::{dump, lower, verify};
 mod alias_flow_tests;
 mod alias_tests;
 mod bounds_tests;
+mod build_expr_tests;
 mod chains_tests;
 mod const_chain_tests;
 mod depth_tests;

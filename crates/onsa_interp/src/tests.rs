@@ -1430,3 +1430,101 @@ fn a_jump_past_a_body_is_of_the_loop_around() {
 
 mod const_chain;
 mod drops;
+
+/// Run `e` as the value of a function of the locals `locals` (W8-07 U2: a
+/// `Build`, of no lowering yet), its statements `stmts` before.
+fn eval_with(locals: Vec<Local>, stmts: Vec<Stmt>, e: Expr) -> Result<Value, Panic> {
+    let (tys, _) = build_tys();
+    let body = Some(Block { stmts, value: Some(Box::new(e)) });
+    let (span, name, ret) = (sp(), "f".into(), e_ty(&body));
+    let f = FnDef {
+        name,
+        params: vec![],
+        ret,
+        sret: false,
+        rt: false,
+        locals,
+        body,
+        span,
+        fp_relaxed: false,
+        test: None,
+        decl: None,
+        hoisted: vec![],
+        ret_local: None,
+    };
+    let m = Module { tys, fns: vec![f], ..Default::default() };
+    Interp::new(&m).call(FnId(0), Vec::new()).map_err(panic_of)
+}
+
+fn e_ty(b: &Option<Block>) -> CTy {
+    b.as_ref().and_then(|b| b.value.as_ref()).map_or(Types::UNIT, |v| v.ty)
+}
+
+/// The types of [`tys`] and `[U32; 3]`, `[U32; 0]`, `[F32; 3]`, `(U32, U32)`, `[(U32, U32); 2]`.
+fn build_tys() -> (Types, [CTy; 5]) {
+    let mut t = tys();
+    let pair = t.intern(TyKind::Tuple(Box::new([u32_(), u32_()])));
+    let kinds = [
+        TyKind::Array(u32_(), 3),
+        TyKind::Array(u32_(), 0),
+        TyKind::Array(Types::float(FloatKind::F32), 3),
+        TyKind::Tuple(Box::new([u32_(), u32_()])),
+        TyKind::Array(pair, 2),
+    ];
+    let ids = kinds.map(|k| t.intern(k));
+    (t, ids)
+}
+
+/// `build v < n { stmts; value }` of `ty`, of the variable `LocalId(0)`.
+fn build(ty: CTy, n: u32, stmts: Vec<Stmt>, value: Expr) -> Expr {
+    Expr::new(ty, sp(), ExprKind::Build { var: LocalId(0), n, body: value_block(stmts, value) })
+}
+
+/// W8-07 U2: a `Build` evaluates its body for each value of its variable
+/// below its length, increasing (`c = c * 10 + v` of each, `12` of 0, 1,
+/// 2); of none, never (its body panics); of `F32`, the array of that kind;
+/// of a tuple, each element its own value.
+#[test]
+fn a_build_runs_its_body_for_each_element_in_order() {
+    on_stack(|| {
+        let [u32s, u32s0, f32a, pair, pairs] = build_tys().1;
+        let locals = || vec![Local::value("v", u32_()), Local::value("c", u32_()), Local::value("xs", u32s)];
+        let st = |kind| Stmt { span: sp(), kind };
+        let step = bin(
+            BinOp::Add,
+            Overflow::Checked,
+            bin(BinOp::Mul, Overflow::Checked, u32_local(1), int(IntKind::U32, 10)),
+            u32_local(0),
+        );
+        let stmts = vec![
+            st(StmtKind::Let(LocalId(1), int(IntKind::U32, 0))),
+            st(StmtKind::Let(
+                LocalId(2),
+                build(u32s, 3, vec![st(StmtKind::Assign(Place::Local(LocalId(1)), step))], u32_local(0)),
+            )),
+        ];
+        assert_eq!(as_i128(eval_with(locals(), stmts, u32_local(1)).unwrap()), 12);
+        let xs = eval_with(locals(), vec![], build(u32s, 3, vec![], u32_local(0))).unwrap();
+        assert!(
+            matches!(&xs, Value::Array(crate::value::ArrayData::Any(v)) if v.iter().map(|x| x.to_i128()).eq([0, 1, 2].map(Some))),
+            "{xs:?}"
+        );
+        let boom =
+            Expr::new(u32_(), sp(), ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: vec![] });
+        let none = eval_with(locals(), vec![], build(u32s0, 0, vec![], boom)).unwrap();
+        assert!(matches!(&none, Value::Array(a) if a.is_empty()), "{none:?}");
+        let f = eval_with(locals(), vec![], build(f32a, 3, vec![], f32_(1.5))).unwrap();
+        assert!(matches!(&f, Value::Array(crate::value::ArrayData::F32(v)) if v == &[1.5; 3]), "{f:?}");
+        let tuple = Expr::new(pair, sp(), ExprKind::Tuple(vec![u32_local(0), int(IntKind::U32, 7)]));
+        let ps = eval_with(locals(), vec![], build(pairs, 2, vec![], tuple)).unwrap();
+        let Value::Array(crate::value::ArrayData::Any(ps)) = ps else { panic!("{ps:?}") };
+        let firsts: Vec<_> = ps
+            .iter()
+            .map(|p| match p {
+                Value::Tuple(v) => v.iter().map(|x| x.to_i128()).collect::<Vec<_>>(),
+                p => panic!("{p:?}"),
+            })
+            .collect();
+        assert_eq!(firsts, [[Some(0), Some(7)], [Some(1), Some(7)]]);
+    })
+}

@@ -142,6 +142,11 @@ impl Reach {
     pub(super) fn leaves(&self) -> bool {
         self.loops.last().is_some_and(|l| l.cond)
     }
+
+    /// The loops around the node, how many.
+    pub(super) fn depth(&self) -> usize {
+        self.loops.len()
+    }
 }
 
 impl<'a> V<'a> {
@@ -158,6 +163,22 @@ impl<'a> V<'a> {
         self.reach.step(e);
         self.alias_event(e)?;
         self.owned_event(e)
+    }
+
+    /// V-36: no way out of the body of the innermost `Build` around
+    /// ([`super::build::Built::wall`]): no `Return`, no jump to it or a loop
+    /// around it (a `Leave` of an `Exits` around it is no end of an arm, V-07).
+    fn build_way(&self, w: Way) -> R<()> {
+        let Some(loops) = self.built.wall else { return Ok(()) };
+        let out = match w {
+            Way::Return => true,
+            Way::Break(n) | Way::Continue(n) => self.target(n)? <= loops,
+            Way::Leave => false,
+        };
+        if out {
+            return Err(self.err(Rule::V36, format!("{w:?} out of the body of a `Build`")));
+        }
+        Ok(())
     }
 
     /// V-07: the loop a `break` or a `continue` past `n` bodies of loops
@@ -200,7 +221,7 @@ impl<'a> V<'a> {
     /// but in its parts. `pair`: `s` is the `Drop` of an overwrite (V-11).
     pub(super) fn stmt(&mut self, s: &'a Stmt, pair: bool) -> R<()> {
         let outer = self.at.replace(s.span);
-        let (var, begun) = (self.env.variable(&s.kind), self.stmt_begin(s));
+        let (var, begun) = (self.env.variable(Of::Stmt(s)), self.stmt_begin(s));
         // V-04: a `hoisted` local is dropped if live out of the scope of its
         // `let` too (W8-04 U4-2, a temporary of an arm), nor read nor written there.
         let out = match &s.kind {
@@ -216,6 +237,7 @@ impl<'a> V<'a> {
         out.iter().for_each(|l| self.visible[l.0 as usize] = false);
         walked?;
         self.stmt_here(s)?;
+        s.kind.way().map_or(Ok(()), |w| self.build_way(w))?;
         let way = match s.kind.way() {
             None => None,
             Some(Way::Return) => {
@@ -259,8 +281,9 @@ impl<'a> V<'a> {
         if let Some(Some(_)) = crate::paths::link(e) {
             self.alias_chain(|t| Path::of_expr(t, e));
         }
-        let elem = self.owned_elem(e);
+        let (elem, built) = (self.owned_elem(e), self.build_enter(e)?);
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
+        self.build_leave(built);
         self.owned_unelem(elem);
         self.expr_here(e)?;
         if let ExprKind::Panic { .. } = e.kind {
@@ -334,10 +357,7 @@ impl<'a> V<'a> {
                 self.event(Event::Joined)?;
             }
             if eval == Eval::Loop && !std::mem::replace(&mut looped, true) {
-                let at = match of {
-                    Of::Stmt(s) => super::owned::loop_at(s),
-                    Of::Expr(_) | Of::Place | Of::Block => 0,
-                };
+                let at = super::owned::loop_at(of);
                 self.event(Event::Loop { literal, var: var.map(|v| v.local), at })?;
             }
             match (arm, eval, c) {
@@ -446,6 +466,7 @@ impl<'a> V<'a> {
     /// alone, and other locals by the others (V-21).
     pub(super) fn define(&mut self, l: LocalId, by_alias: bool) -> R<()> {
         self.local_ty(l)?;
+        self.build_defined(l)?;
         if self.alias_kind(l).is_some() != by_alias {
             return Err(self.err(Rule::V21, format!("local {} of an alias and its definition differ", l.0)));
         }
@@ -517,9 +538,9 @@ impl<'a> V<'a> {
         }
     }
 
-    /// V-28 and V-24: the variable of a `for`, and a local an end of one
-    /// in the normal form, are not written in its body: no assignment,
-    /// `inout` argument, `let` or `for` has it as its root.
+    /// V-28 and V-24: the variable of a `for` or a `Build`, and a local an
+    /// end of a `for` in the normal form, are not written in its body: no
+    /// assignment, `inout` argument, `let` or `for` has it as its root.
     fn unwritten(&self, l: LocalId) -> R<()> {
         if self.env.looped(l) {
             return Err(self.err(Rule::V28, format!("the variable {} of a `for` written in its body", l.0)));
