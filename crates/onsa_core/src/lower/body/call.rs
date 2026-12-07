@@ -273,12 +273,14 @@ fn scalar(g: &GenericArg, tys: &Types) -> Scalar {
     }
 }
 
-/// `array.from_fn(f)`: an array local filled by a loop; a closure argument is
-/// inlined with its parameter bound to the index, a function item is called.
+/// `array.from_fn(f)`: a `Build` (V-36) of each element where the array
+/// goes, of the index `__i`; a closure argument is inlined with its
+/// parameter bound to the index, a function item is called.
+// SPEC-GAP(S-1267): `f` is called of the indices in increasing order (std's
+// note), which is seen only of which of two panics is reported.
 fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, span: Span) -> R<Expr> {
     let TyKind::Array(elem, n) = *lw.m.tys.kind(ty) else { return Err(internal(span, "from_fn type")) };
     let [farg] = args else { return Err(internal(span, "from_fn arity")) };
-    let arr = cx.temp("__arr", ty);
     let i = cx.temp("__i", Types::U32);
     let mut body = Vec::new();
     let value = match &cx.expr(farg.expr).kind {
@@ -312,17 +314,6 @@ fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, sp
             Expr::new(elem, span, kind)
         }
     };
-    body.push(stmt(
-        span,
-        StmtKind::Assign(
-            Place::Index(Box::new(Place::Local(arr)), Box::new(local_expr(cx, i, span)), span, Bounds::Checked),
-            value,
-        ),
-    ));
-    let stmts = vec![
-        stmt(span, StmtKind::Let(arr, Expr::new(ty, span, ExprKind::Zeroed))),
-        stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), u32_lit(span, n), Block { stmts: body, value: None })),
-    ];
-    let value = crate::owns::taken(local_expr(cx, arr, span), lw.m.copy(ty));
-    Ok(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(value)) })))
+    let body = Block { stmts: body, value: Some(Box::new(value)) };
+    Ok(Expr::new(ty, span, ExprKind::Build { var: i, n, body }))
 }

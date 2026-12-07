@@ -280,7 +280,9 @@ impl<'a> V<'a> {
             return Ok(());
         }
         let own = effects::own(e, &self.m.tys);
-        if here.0 != Stand::Root && (form.is_some() || own == Own::Writes) {
+        // A `Build` made apart is made in its part of the literal (`walk::made_apart`).
+        let apart = here == (Stand::Own, true) && matches!(e.kind, ExprKind::Build { .. });
+        if here.0 != Stand::Root && !apart && (form.is_some() || own == Own::Writes) {
             let what = if form.is_some() { "a form of statements" } else { "a node that writes" };
             self.fail(Rule::V09, None, format!("{what} in {}, not at a statement", self.unit()))?;
         }

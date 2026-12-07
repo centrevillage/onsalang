@@ -263,10 +263,9 @@ fn from_fn_closure_is_inlined() {
     let d = text(
         "use std.array\n\npub fn squares(k: F32) -> [F32; 3] {\n  array.from_fn(fn(i) { (F32.round_from(i)) * k })\n}\n",
     );
-    assert!(d.contains("let __arr: [F32; 3] = zeroed:[F32; 3]"), "{d}");
-    assert!(d.contains("for __i in 0:U32..3:U32 {"), "{d}");
-    assert!(d.contains("let i: U32 = __i"), "{d}");
-    assert!(d.contains("__arr[known __i] = (round.U32.F32(i) * k)"), "{d}");
+    // A `Build` (V-36) where the value goes, the result: no array copied.
+    let build = "  build __i < 3 {\n    let i: U32 = __i\n    (round.U32.F32(i) * k)\n  }\n";
+    assert!(d.contains(build) && !d.contains("__arr") && !d.contains("zeroed"), "{d}");
     assert!(d.contains("sret"), "{d}");
 }
 
@@ -886,7 +885,7 @@ fn par_replicates_state_and_loops() {
     let params =
         "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * s.0[known i].1) }\n    t.saw.ctl(inout s.0[known i].0, __t)";
     assert!(d.contains(params), "{d}");
-    assert!(d.contains("= t.saw.tick(inout s.0[known i].0)"), "{d}");
+    assert!(d.contains("= t.saw.tick(inout s.0[known __i].0)"), "{d}");
     assert!(d.contains("t.saw.reset(inout s.0[known i].0)"), "{d}");
     assert!(d.contains("std.math.sum__F32__4("), "{d}");
 }

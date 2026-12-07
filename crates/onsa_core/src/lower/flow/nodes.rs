@@ -71,24 +71,12 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
             return Ok(Some(after(stmts, v)));
         }
         PlanKind::Par { body, .. } => {
-            // The array of the values, made before the loop that writes its elements.
-            let mut each = Vec::new();
-            let (made, arr) = Replicas::scoped(lw, cx, (id, &state, span), &mut each, |lw, cx, r, _, out| {
-                let ty = lw.core_ty(cx.info.expr_types[&e], &[], span)?;
-                let arr = cx.temp(name, ty);
-                let made = stmt(span, StmtKind::Let(arr, Expr::new(ty, span, ExprKind::Zeroed)));
-                let (arr, idx) = (local_expr(cx, arr, span), r.index(cx, span));
-                let v = lower_expr(lw, cx, *body)?;
-                assign(out, &index(arr.clone(), idx, &lw.m.tys)?, v)?;
-                Ok((made, arr))
-            })?;
-            stmts.push(made);
-            stmts.append(&mut each);
-            arr
+            let ty = lw.core_ty(cx.info.expr_types[&e], &[], span)?;
+            Replicas::build(lw, cx, (id, &state, span, ty), |lw, cx| lower_expr(lw, cx, *body))?
         }
     };
     // Memoise in a temporary: later references (end-of-tick stores) read the
-    // same value. A `par` result is already a temporary.
+    // same value.
     let result = if matches!(value.kind, ExprKind::Local(_)) {
         value
     } else {
@@ -99,6 +87,29 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
     cx.flow.as_mut().unwrap().now.expr_override.insert(e, result.clone());
     let ty = result.ty;
     Ok(Some(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(result)) }))))
+}
+
+/// The value `v` of `init` a `let` of `pat` binds, of a `par` lowered here
+/// (`{ …; let t = build …; t }`, [`lower_flow_expr`]): of a binding `l`
+/// that no other place stands for, its `Build` made in `l` (§12.7, R-565),
+/// which later references read, not in `t` copied to `l`.
+pub(crate) fn made_in(cx: &mut FnCx, (pat, init): (onsa_syntax::ast::PatId, ExprId), v: &mut Expr) {
+    let bind = matches!(cx.ast.pat(pat).kind, onsa_syntax::ast::PatKind::Bind(_));
+    let (Some(f), Some(&l), true) = (cx.flow.as_mut(), cx.info.pat_locals.get(&pat), bind) else { return };
+    let ExprKind::Block(b) = &mut v.kind else { return };
+    let (Some(Expr { kind: ExprKind::Local(t), span, ty }), Some(Stmt { kind: StmtKind::Let(u, x), .. })) =
+        (b.value.as_deref(), b.stmts.last())
+    else {
+        return;
+    };
+    let memo = f.now.expr_override.get(&init).is_some_and(|m| matches!(m.kind, ExprKind::Local(m) if m == *t));
+    if !memo || u != t || !matches!(x.kind, ExprKind::Build { .. }) || f.now.local_override.contains_key(&l.0) {
+        return;
+    }
+    f.now.expr_override.insert(init, Expr::new(*ty, *span, ExprKind::Local(LocalId(l.0))));
+    if let Some(Stmt { kind: StmtKind::Let(_, x), .. }) = b.stmts.pop() {
+        b.value = Some(Box::new(x));
+    }
 }
 
 /// The work of the instance `id` in the function of the stage (§11.3,

@@ -152,7 +152,9 @@ fn a_value_taken_is_a_move_and_a_head_stays_a_place() {
     assert!(h.contains("let k: U32 = t.1") && h.contains("t.take(move move b)"), "{h}");
     assert!(item("tried").contains("      move payload(o, Some, 0)\n"), "{}", item("tried"));
     assert!(["__match", "__seq", "__tuple", "__try"].iter().all(|t| !h.contains(t)), "{h}");
-    assert!(item("poly").contains("\n    move __arr\n  }, n: n }"), "{}", item("poly"));
+    // `from_fn` builds where its value goes, of no local taken (W8-07).
+    let poly = item("poly");
+    assert!(poly.contains("t.Poly { voices: build __i < 2 {") && !poly.contains("move"), "{poly}");
     // `b = move b` folded: a read of `b`, which stays live (V-11 passes),
     // dropped at the end of the body after its value (U4-1).
     let f = item("self_move");

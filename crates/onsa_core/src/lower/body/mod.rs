@@ -457,7 +457,11 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
         AS::Let { pat, init, .. } => {
             // One binding takes the value; another pattern is of a head.
             let v = match cx.ast.pat(*pat).kind {
-                PatKind::Bind(_) => (lower_expr(lw, cx, *init)?, None),
+                PatKind::Bind(_) => {
+                    let mut v = lower_expr(lw, cx, *init)?;
+                    super::flow::made_in(cx, (*pat, *init), &mut v);
+                    (v, None)
+                }
                 _ => expr::lower_head(lw, cx, *init)?,
             };
             let mark = cx.bound.len();

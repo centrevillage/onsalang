@@ -113,7 +113,7 @@ pub(crate) use branches::{tilde_if, tilde_match};
 pub(crate) use generated::burst_ty;
 use generated::{Gen, Replicas, init_value, range, replicas_place, ring_len, sfield, spread};
 pub(crate) use hoist::HoistUses;
-pub(crate) use nodes::lower_flow_expr;
+pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
 use state::state_fields;
 

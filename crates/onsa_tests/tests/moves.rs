@@ -14,7 +14,6 @@ fn lower(mut loaded: onsa_driver::Loaded) -> onsa_core::Module {
 }
 
 #[test]
-#[ignore = "W8-07: the normal form (W8-03 U7a1) flattens the block of `array.from_fn` into a local that the struct literal copies, as the C of before and after does; W8-07 makes `from_fn` a `Build` in place of the destination (W8-05 left it there, the user's choice of 217)"]
 fn poly_new_builds_states_in_place() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let module = lower(onsa_driver::load(Some(&root.join("tests/spec/examples/voice.onsa"))).unwrap());
@@ -315,4 +314,38 @@ fn a_block_of_a_statement_is_counted_once() {
     body.stmts = stmts.into_iter().map(|kind| Stmt { span, kind }).collect();
     m.moves = onsa_core::lower::moves::collect(&m);
     assert_eq!(kinds(&m, "t.copy_let"), [MoveKind::Copy; 4], "the `let` of each block once");
+}
+
+/// W8-07: the array of `array.from_fn` is made where it goes (a `Build`),
+/// none copied; the value of its body is put in each element, a tail of
+/// it copied there once, as of an assignment of it (§12.7), an element made
+/// (a literal, an `if` of literals) none.
+#[test]
+fn the_body_of_a_from_fn_is_put_in_each_element() {
+    let m = source(
+        r#"use std.array
+pub fn rows(xs: [[F32; 4]; 2]) -> [[F32; 4]; 2] {
+  array.from_fn(fn(i: U32) -> [F32; 4] { xs[1 - i] })
+}
+pub fn either(c: Bool, xs: [F32; 4], ys: [F32; 4]) -> [[F32; 4]; 3] {
+  array.from_fn(fn(i: U32) -> [F32; 4] { if c { xs } else { ys } })
+}
+pub fn made(k: F32) -> [[F32; 4]; 2] {
+  array.from_fn(fn(i: U32) -> [F32; 4] { if i == 0 { [k; 4] } else { [0.0; 4] } })
+}
+pub struct H { rs: [[F32; 4]; 2], n: U32 }
+pub fn held(xs: [[F32; 4]; 2], n: U32) -> H {
+  H { rs: array.from_fn(fn(i: U32) -> [F32; 4] { xs[i] }), n: n }
+}
+"#,
+    );
+    let table: &[(&str, &[MoveKind])] = &[
+        ("t.rows", &[MoveKind::Copy]),
+        ("t.either", &[MoveKind::Branch]),
+        ("t.made", &[]),
+        ("t.held", &[MoveKind::Copy]),
+    ];
+    for (name, want) in table {
+        assert_eq!(kinds(&m, name), *want, "{name}\n{}", onsa_core::dump(&m));
+    }
 }

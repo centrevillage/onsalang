@@ -27,8 +27,8 @@ fn a_delay_inside_a_delay_is_read_in_the_outer_store_before_its_own_store() {
 }
 
 /// R-03: a replica of a `par~` stores in a loop of its own after the output,
-/// so the `^y` its stored value reads is the `y` of this tick; the loop that
-/// computes the replicas stores nothing.
+/// so the `^y` its stored value reads is the `y` of this tick; the `Build`
+/// that computes the replicas stores nothing.
 #[test]
 fn the_replicas_of_a_par_store_in_a_loop_after_the_output() {
     let src = "pub flow f(x: F32 at sample) -> F32 at sample {
@@ -39,11 +39,37 @@ fn the_replicas_of_a_par_store_in_a_loop_after_the_output() {
     let t = tick(src, "f");
     let (out, store) = (at(&t, "let __out"), at(&t, "s.0[known i].0 = "));
     assert!(out < store && t[out..store].contains("for i in"), "{t}");
-    assert_eq!(t.matches("for i in").count(), 2, "{t}");
+    assert_eq!((t.matches("for i in").count(), t.matches("build __i < 2").count()), (1, 1), "{t}");
+}
+
+/// §11.5, §12.7 (W8-07): the value of a `par` is a `Build` of an element
+/// of each replica, its variable read in it as a local `__i` of its own
+/// (`Replicas::build`): of a first of 0, the variable of the `Build`; else
+/// that `+% from`, the index of the replica that less the first. A `let`
+/// of it is the place it is made in, not a copy of a temporary (R-565).
+#[test]
+fn the_value_of_a_par_is_built_in_its_place() {
+    let src = "flow ramp(step: F32 at block) -> F32 at sample {
+  let p = prev~(^p) + step
+  p
+}
+pub flow f(x: F32 at sample) -> [F32; 4] at sample { par i in 0 ..< 4 { x * F32.round_from(i) } }
+pub flow g(x: F32 at sample) -> [F32; 4] at sample { par i in 2 ..< 6 { x + F32.round_from(i) } }
+pub flow h() -> [F32; 2] at sample {
+  let vs = par~ i in 0 ..< 3 { ramp~(F32.round_from(i + 1)) }
+  [vs[0] + vs[2], vs[1]]
+}";
+    let first = "  let _out.par_0: [F32; 4] = build __i < 4 {\n    (x * s.0[known __i].0)\n  }\n";
+    assert!(tick(src, "f").contains(first), "{}", tick(src, "f"));
+    let from = "build __k < 4 {\n    let __i: U32 = (__k +% 2:U32)\n    (x + s.0[known (__i -% 2:U32)].0)\n  }\n";
+    assert!(tick(src, "g").contains(from), "{}", tick(src, "g"));
+    let t = tick(src, "h");
+    let made = "  let vs@0: [F32; 3] = build __i < 3 {\n    let vs.ramp_0: F32 = t.ramp.tick(inout s.0[known __i].0)\n";
+    assert!(t.contains(made) && t.matches(": [F32; 3] = ").count() == 1, "{t}");
 }
 
 /// A `par~` whose replicas are instances alone stores nothing in `tick` (an
-/// instance stores in its own), so no loop is made for it.
+/// instance stores in its own), so no loop is made for it: its value is a `Build`.
 #[test]
 fn a_par_of_instances_alone_has_no_loop_of_stores() {
     let src = "pub flow lp(x: F32 at sample) -> F32 at sample { x + prev~(x) }
@@ -52,7 +78,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
   a[0] + a[1]
 }";
     let t = tick(src, "f");
-    assert_eq!(t.matches("for i in").count(), 1, "{t}");
+    assert_eq!((t.matches("for i in").count(), t.matches("build __i < 2").count()), (0, 1), "{t}");
     assert!(at(&t, "lp.tick") < at(&t, "let __out"), "{t}");
 }
 
@@ -195,7 +221,7 @@ fn a_binding_a_delay_stores_in_a_par_has_a_place_of_each_replica() {
     let t = tick(src, "f");
     let (place, write, store) = (
         at(&t, "let __bind.n: [U32; 2] = zeroed:[U32; 2]"),
-        at(&t, "__bind.n[known i] = n"),
+        at(&t, "__bind.n[known __i] = n"),
         at(&t, "s.0[known i].1 = round.U32.F32(__bind.n[known i])"),
     );
     // The store is in the loop of the stores after the output.
@@ -440,7 +466,8 @@ pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).res
 /// §11.11: the stage of a call in a `par~` is of the replica that gave the
 /// event. It takes the variables of the `par~`s around the call alone, the
 /// outermost first, after the time, and makes no loop of them; of those inside
-/// it, in its work and in its stores, one; a replica past `U32` is at the
+/// it, in its work and in its stores, one (in `tick`, the `Build` of their
+/// values, of a variable of its own); a replica past `U32` is at the
 /// variable less the first.
 #[test]
 fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
@@ -449,7 +476,8 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
   r[0][1] + r[1][2]
 }";
     let t = event_fn(f, "f.tick");
-    in_order(&t, &["for i in 0:U32..2:U32", "for j in 1:U32..4:U32", "t.f.ev_0(inout s, t, i, j, payload("]);
+    let build = ["build __i < 2", "build __k < 3", "let __j: U32 = (__k +% 1:U32)"];
+    in_order(&t, &[build[0], build[1], build[2], "t.f.ev_0(inout s, t, __i, __j, payload("]);
     assert!(!t.contains("ev_1"), "{t}");
     let e = event_fn(f, "f.ev_0");
     // The place of the replica, its checks taken apart before the call
@@ -484,12 +512,13 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
         &[
             "(inout s: t.f.State, i: U32, ev: U32) -> ()",
             "let __bind.v: [U32; 3] = zeroed",
-            "__bind.v[known j] = v\n",
+            "build __j < 3",
+            "__bind.v[known __j] = v\n",
             "].1[known j].0 = __bind.v[known j]",
         ],
     );
     at(&e, "let __bind.n: U32 = zeroed");
-    assert_eq!((e.matches("for ").count(), e.matches("for j in 0:U32..3:U32").count()), (2, 2), "{e}");
+    assert_eq!((e.matches("for ").count(), e.matches("for j in 0:U32..3:U32").count()), (1, 1), "{e}");
 }
 
 /// S-1240: a part a delay stores in a `par` is read where the delay is
@@ -508,10 +537,10 @@ fn what_a_delay_stores_of_events_in_a_par_is_read_of_each_replica() {
     let parts = [
         "let __early",
         "let o@",
-        "for i in",
+        "build __i < 2",
         "for j in",
         "for l in",
-        "__early.o.prev_0[known i][known j][known (l -% 1:U32)] = s.1[known i].",
+        "__early.o.prev_0[known __i][known j][known (l -% 1:U32)] = s.1[known __i].",
     ];
     let all: Vec<usize> = parts.iter().map(|p| t.find(p).unwrap_or_else(|| panic!("{p}: {t}"))).collect();
     assert!(all.is_sorted(), "{t}");
@@ -520,7 +549,7 @@ fn what_a_delay_stores_of_events_in_a_par_is_read_of_each_replica() {
         &[
             "let __early.o.prev_0: [[[U32; 4]; 3]; 2] = zeroed",
             "t.gen.tick(",
-            "(x + __early.o.prev_0[known i][known j][known (l -% 1:U32)])",
+            "(x + __early.o.prev_0[known i][known __j][known (__l -% 1:U32)])",
         ],
     );
 }

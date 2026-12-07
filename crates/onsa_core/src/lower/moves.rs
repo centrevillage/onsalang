@@ -24,7 +24,8 @@
 //! - else, of its one tail, `Payload` (a payload, `?`, `match`) or `Copy`.
 //!
 //! A local declared in an arm is counted too: it is copied from where it is
-//! built. Not counted: calls, literals, `Zeroed` (built where they go). A
+//! built. Not counted: calls, literals, `Zeroed`, a `Build` (built where
+//! they go; the value of the body of a `Build` is put in its element). A
 //! value returned goes to the local of the result (`FnDef::ret_local`): a
 //! tail that reads it (NRVO) is none, as of an assignment.
 
@@ -67,6 +68,10 @@ impl Cx<'_> {
         if put && !judged {
             self.site(e, role, dest);
         }
+        // The value of its body is put in an element: judged there, not with it.
+        if let ExprKind::Build { body, .. } = &e.kind {
+            return self.block(body, Role::Dest, false);
+        }
         expr_children(e, &mut |c| self.child(c, put || judged));
     }
 
@@ -76,16 +81,17 @@ impl Cx<'_> {
         match c {
             Child::Expr(_, Eval::Observed, _) => {}
             Child::Expr(x, _, r) => self.expr(x, r, None, false),
-            Child::Block(b, ..) => self.block(b, judged),
+            Child::Block(b, ..) => self.block(b, Role::Read, judged),
             Child::Place(p, r) => place_children(p, r, &mut |c| self.child(c, false)),
         }
     }
 
     /// A block's value is put only where its parent is put, which looks at it
     /// as a tail ([`Cx::site`]): of a form put somewhere it is `judged`, of
-    /// another node or a statement it goes nowhere, so it is read here.
-    fn block(&mut self, b: &Block, judged: bool) {
-        block_children(b, Role::Read, &mut |p| match p {
+    /// another node or a statement it goes nowhere, so it is read here (of
+    /// `role` `Read`); of a `Build`, it is put in an element (`Dest`).
+    fn block(&mut self, b: &Block, role: Role, judged: bool) {
+        block_children(b, role, &mut |p| match p {
             Part::Stmt(s) => self.stmt(s),
             Part::Value(v, r) => self.expr(v, r, None, judged),
         });

@@ -2,6 +2,9 @@
 //! one generated function ([`Gen`]).
 
 use super::*;
+use crate::walk::{
+    ChildMut, Eval, PartMut, Role, Scope, block_children_mut, expr_children_mut, place_children_mut, stmt_children_mut,
+};
 
 // ---------------------------------------------------------------- small helpers
 
@@ -158,12 +161,38 @@ fn var_index(cx: &FnCx, var: onsa_sema::LocalId, from: u32, pinned: bool, span: 
     Expr::new(ty, span, ExprKind::Binary { op: BinOp::Sub, overflow, lhs, rhs })
 }
 
+/// Each read of `from` in `c` a read of `to`: the variable of a `par` in
+/// the body of the `Build` of its value, which writes it nowhere (V-28),
+/// nor has a loop of its replicas (each of the iteration of one).
+fn read_as(c: ChildMut<'_>, (from, to): (LocalId, LocalId)) {
+    let each = &mut |c| read_as(c, (from, to));
+    match c {
+        ChildMut::Expr(x, ..) => {
+            if let ExprKind::Local(l) = &mut x.kind {
+                *l = if *l == from { to } else { *l };
+            }
+            expr_children_mut(x, each);
+        }
+        ChildMut::Block(b, ..) => block_children_mut(b, Role::Read, &mut |p| match p {
+            PartMut::Stmt(s) => stmt_children_mut(s, each),
+            PartMut::Value(v, _) => each(ChildMut::Expr(v, Eval::Always, Role::Read)),
+        }),
+        ChildMut::Place(p, role) => {
+            if let Place::Local(l) = p {
+                *l = if *l == from { to } else { *l };
+            }
+            place_children_mut(p, role, each);
+        }
+    }
+}
+
 impl Replicas {
     /// The one way the work of the body of the `par~` `id` is lowered of each
     /// of its replicas, in the scope of `state` (§11.5, S-1140): `body` of
     /// the element of the replica of the iteration, in its scope, into the
     /// statements of a loop over them ([`Replicas::each`]), none when it
-    /// makes none. The scope is popped whether `body` fails or not.
+    /// makes none (the value of a `par`, [`Replicas::build`]). The scope is
+    /// popped whether `body` fails or not.
     pub(super) fn scoped<T>(
         lw: &mut Lowerer,
         cx: &mut FnCx,
@@ -181,6 +210,40 @@ impl Replicas {
             r.each(out, span, stmts);
         }
         Ok(v)
+    }
+
+    /// The value of type `ty` of the `par` `id` in the scope of `state`
+    /// (§11.5, §12.7): a `Build` (V-36) of an element of each replica, the
+    /// value `body` gives in the scope of the replica of the element, its
+    /// work before it. The variable `i` of the `par` is read there as a
+    /// local `__i` of its own ([`read_as`]), which the loops of its replicas
+    /// out of it define not: the variable of the `Build`, of a `from` of 0,
+    /// else that `+% from`. The index of the replica is [`var_index`] of it
+    /// still. Of a replica pinned no value of a `par` is read (E0815).
+    pub(super) fn build(
+        lw: &mut Lowerer,
+        cx: &mut FnCx,
+        (id, state, span, ty): (NodeId, &Expr, Span, CTy),
+        body: impl FnOnce(&mut Lowerer, &mut FnCx) -> R<Expr>,
+    ) -> R<Expr> {
+        let (r, elem) = replicas(lw, cx, id, state, span)?;
+        if r.pinned {
+            return Err(internal(span, "the value of a `par` of a replica pinned (E0815)"));
+        }
+        let i = LocalId(r.var.0);
+        let own = cx.temp(&format!("__{}", cx.locals[i.0 as usize].name), Types::U32);
+        let (var, mut stmts) = (if r.from == 0 { own } else { cx.temp("__k", Types::U32) }, Vec::new());
+        if var != own {
+            let (lhs, rhs) = (Box::new(local_expr(cx, var, span)), Box::new(u32_lit(span, r.from)));
+            let k = ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs, rhs };
+            stmts.push(stmt(span, StmtKind::Let(own, Expr::new(Types::U32, span, k))));
+        }
+        cx.flow.as_mut().expect("flow context").push_scope(elem);
+        let v = body(lw, cx);
+        cx.flow.as_mut().expect("flow context").now.scopes.pop();
+        let mut body = Block { stmts, value: Some(Box::new(v?)) };
+        read_as(ChildMut::Block(&mut body, Scope::Opens, Eval::Loop), (i, own));
+        Ok(Expr::new(ty, span, ExprKind::Build { var, n: r.count, body }))
     }
 
     /// The index of the replica of the iteration ([`var_index`]).
@@ -392,7 +455,8 @@ impl<'b> Gen<'b> {
                 }
                 continue;
             }
-            let v = lower_expr(lw, &mut self.cx, l.init)?;
+            let mut v = lower_expr(lw, &mut self.cx, l.init)?;
+            super::nodes::made_in(&mut self.cx, (l.pat, l.init), &mut v);
             bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
             for &loc in &l.locals {
                 if let Some(of) = info.kept_field(loc) {

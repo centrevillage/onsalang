@@ -267,12 +267,12 @@ pub enum Stand {
 /// of an assignment are one tree (S-1264's P1), so are the two ends of a
 /// `for` (the lowering takes `lo` before `hi`), and a condition is in the
 /// tree of its statement. Of the elements of a literal at a destination,
-/// a call of an aggregate is `Own` ([`made_apart`], D2), the others in
-/// the tree of the literal. Of a block and of a place, how it stands is read
-/// by no one: the parts of a block begin their trees, and a place is in
-/// the tree of its statement. Read on a shared borrow of the parent: the
-/// normalization of C3 reads it at the stage of the summaries, before it
-/// rewrites.
+/// a call of an aggregate and a `Build` are `Own` ([`made_apart`], D2;
+/// a `Build` of a `Repeat` is not), the others in the tree of the literal.
+/// Of a block and of a place, how it stands is read by no one: the parts
+/// of a block begin their trees, and a place is in the tree of its
+/// statement. Read on a shared borrow of the parent: the normalization of
+/// C3 reads it at the stage of the summaries, before it rewrites.
 pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool) {
     let (x, role) = match *c {
         Child::Block(..) => return (Stand::Own, matches!(of, Of::Expr(_)) && dest),
@@ -292,7 +292,11 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
         },
         Of::Expr(e) => match shape(e) {
             Shape::Form => (Stand::Own, false),
-            Shape::Literal => (if dest && made_apart(x, tys) { Stand::Own } else { Stand::Tree }, dest),
+            // The element of a `Repeat` is made once and copied: a `Build` there is named.
+            Shape::Literal => {
+                let repeated = matches!((&e.kind, &x.kind), (ExprKind::Repeat { .. }, ExprKind::Build { .. }));
+                (if dest && made_apart(x, tys) && !repeated { Stand::Own } else { Stand::Tree }, dest)
+            }
             Shape::Logic | Shape::Other => (Stand::Tree, false),
         },
     }
@@ -423,13 +427,15 @@ pub fn chain(e: &Expr) -> bool {
 /// Of an element of a literal at a destination, whether it is made apart
 /// from the other elements, so that its tree is its own: a call of an
 /// aggregate type (D2), which the C backend puts in a statement before the
-/// initializer, in the order written. The other elements are of the tree
+/// initializer, in the order written, and a `Build`, made in its part (but
+/// of a `Repeat`, [`stand`]). The other elements are of the tree
 /// of the literal: the order of an initializer is not relied on (C leaves
 /// it open; clang and gcc evaluate a struct in the order its fields are
 /// declared). A node of effects in that tree before such a call is V-10
-/// (`normal.rs`), as the call would be evaluated first.
+/// (`normal.rs`), as the call would be evaluated first. A `Build` so is a
+/// form not at a root, which the normalization leaves there (V-09).
 pub fn made_apart(x: &Expr, tys: &Types) -> bool {
-    tys.is_aggregate(x.ty) && matches!(x.kind, ExprKind::Call { .. })
+    matches!(x.kind, ExprKind::Build { .. }) || tys.is_aggregate(x.ty) && matches!(x.kind, ExprKind::Call { .. })
 }
 
 /// The places an `inout` argument `e` writes, given to `f`, each an

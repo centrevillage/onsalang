@@ -123,7 +123,9 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
     assert!(ctl.contains("for i@6 in 0:U32..2:U32 {\n    s.1[known i@6].0 = (p.0 * s.1[known i@6].1)\n"), "{ctl}");
     assert_eq!(ctl.matches("for ").count(), 1, "{ctl}");
     let tick = phase(src, "tick");
-    assert!(tick.contains("(x * s.0[known i@4].0[known j].0)") && tick.contains("(x * s.1[known i@6].0)"), "{tick}");
+    // The values of the `par`s are `Build`s, each of a variable of its own (`Replicas::build`).
+    let (a, b) = ("(x * s.0[known __i@8].0[known __j].0)", "(x * s.1[known __i@12].0)");
+    assert!(tick.contains(a) && tick.contains(b), "{tick}");
     assert!(!tick.contains("make") && !tick.contains("round"), "{tick}");
     assert!(!phase(src, "reset").contains("for "), "the replicas have no node");
 }
@@ -179,7 +181,8 @@ flow g4(a: U32 at (sample * 4)) -> U32 at sample { a[0] + a[1] + a[2] + a[3] }
         let m = crate::tests::core(&src);
         let tick = crate::dump::dump_item(&m, "t.f.tick");
         let ring = tick.lines().find(|l| l.contains(")] = ")).unwrap_or_default();
-        let read = ring.rsplit(" = ").next().unwrap_or_default();
+        // Of a replica, in `tick` its value is a `Build` of the variable `__i` (`Replicas::build`).
+        let read = ring.rsplit(" = ").next().unwrap_or_default().replace("[known __i]", "[known i]");
         assert!(read.starts_with("s."), "{body}: no ring written of a field in:\n{tick}");
         let slow = crate::dump::dump_item(&m, "t.f.tick_2");
         let write = at(&slow, &format!("{read} = (h + 1:U32)\n"));

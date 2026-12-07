@@ -1,7 +1,7 @@
 //! The normalization after lowering (S-288): the comparisons whose result the
 //! types or the identity of the operands decide become constants, a `for`
-//! over a range that the types make empty is dropped, and an assignment of a
-//! place to itself is dropped.
+//! over a range that the types make empty is dropped, a `Build` of no element
+//! is an array literal of none, and an assignment of a place to itself is dropped.
 //!
 //! The source is valid and its meaning is plain (§3.4): an integer, `Bool` or
 //! `Char` compared with itself; a value compared with a constant outside or
@@ -132,9 +132,13 @@ impl Folder<'_> {
         }
     }
 
-    /// The parts of `e` folded, then `e` if it is a comparison decided.
+    /// The parts of `e` folded, then `e` if it is a comparison decided or a
+    /// `Build` of no element, whose body C would not read (`-Wunused-parameter`).
     fn expr(&self, e: &mut Expr) {
         expr_children_mut(e, &mut |c| self.child(c));
+        if let ExprKind::Build { n: 0, .. } = e.kind {
+            e.kind = ExprKind::Array(Vec::new());
+        }
         if let ExprKind::Cmp { op, lhs, rhs } = &e.kind
             && let Some(value) = self.decided(*op, lhs, rhs)
             && (!self.normal || pure(lhs, self.tys) && pure(rhs, self.tys))

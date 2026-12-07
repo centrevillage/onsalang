@@ -3,7 +3,8 @@
 //! positions it may stand at in the normal form (V-09); the interval of its
 //! variable (`bounds.rs`, V-25); what it reads while it is made
 //! (`paths::built_reads`, (DST)); its name at a position of a tree; the
-//! leaf of a value of the tests (`Module::leaf`).
+//! leaf of a value of the tests (`Module::leaf`). W8-07 U3: the `Build`
+//! of `array.from_fn` at the places the normal form gives it.
 
 use onsa_diag::{FileId, Span};
 
@@ -298,4 +299,44 @@ fn the_leaf_of_a_test_is_a_value_of_any_type() {
     m.fns[0].body.as_mut().unwrap().stmts.insert(0, st(StmtKind::Expr(leaf)));
     let err = rejected(&m, Rule::V20, "out of range");
     assert_eq!(err.fn_name, "g", "{err}");
+}
+
+/// W8-07 U3: the `Build` of `from_fn`, an element of a literal at a
+/// destination, is made apart (`walk::made_apart`) and stays in its part:
+/// not taken out to a `let` (`order/node.rs`), accepted there by V-09, and
+/// one whatever its body (a pure one too), so a node of effects before it is
+/// taken out first (V-10); a node of effects after it takes it out not (§12.7).
+/// As a statement it stays (`Expr`); of a `Repeat`, made once and copied, it
+/// is named; of none, it is folded (`fold.rs`). Each function is verified as it is lowered.
+#[test]
+fn a_build_of_from_fn_stays_where_its_value_goes() {
+    let src = "use std.array
+pub struct P { a: I32, xs: [U32; 4] }
+pub struct Z { ys: [U32; 4], z: U32 }
+pub fn pure_after(x: I32, y: I32) -> P { P { a: x / y, xs: array.from_fn(fn(i) { i }) } }
+pub fn panics_after(c: U32) -> Z { Z { ys: array.from_fn(fn(i) { i * 2 }), z: 100 / c } }
+pub fn discarded() -> U32 {
+  let _: [U32; 4] = array.from_fn(fn(i: U32) -> U32 { i * 3 })
+  7
+}
+pub fn repeated() -> [[U32; 2]; 3] { [array.from_fn(fn(i: U32) -> U32 { i + 1 }); 3] }
+pub fn none(k: U32) -> [U32; 0] { array.from_fn(fn(i: U32) -> U32 { i + k }) }
+";
+    let m = crate::tests::core(src);
+    let item = |name: &str| crate::dump::dump_item(&m, &format!("t.{name}"));
+    let body = "build __i < 4 {\n    let i: U32 = __i\n    i\n  } }";
+    let f = item("pure_after");
+    assert!(f.contains(&format!("  let __t: I32 = (x / y)\n  t.P {{ a: __t, xs: {body}")), "{f}");
+    let f = item("panics_after");
+    assert!(
+        f.contains("  t.Z { ys: build __i < 4 {") && f.contains("}, z: (100:U32 / c) }") && !f.contains("__t"),
+        "{f}"
+    );
+    let f = item("discarded");
+    assert!(f.contains("{\n  build __i < 4 {\n    let i: U32 = __i\n    (i * 3:U32)\n  }\n  7:U32\n}"), "{f}");
+    let f = item("repeated");
+    assert!(f.contains("  let __t: [U32; 2] = build __i < 2 {") && f.contains("  [__t; 3]\n"), "{f}");
+    // Of none, its body is never evaluated: folded to a literal of none (C reads no `k`).
+    let f = item("none");
+    assert!(f.contains("[U32; 0] sret {\n  []\n}"), "{f}");
 }

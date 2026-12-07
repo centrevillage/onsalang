@@ -13,7 +13,7 @@ use super::cond::{Arm, Opened};
 use super::index::Index;
 use super::{Left, Pending, R, Slot, Term, Walk, internal};
 use crate::effects::{self, Own};
-use crate::ir::{Expr, Types};
+use crate::ir::{Expr, ExprKind, Types};
 use crate::paths::{self, Path};
 use crate::walk::{
     Child, ChildMut, Eval, Of, Role, Scope, Shape, Stand, expr_children, expr_children_mut, made_apart, read_as_place,
@@ -194,7 +194,9 @@ impl Walk<'_> {
                     }
                     // A right operand at the root of an arm, a condition of a `while` in a head (`cond.rs`).
                     let open = self.open(eval);
-                    let tree = stand != Stand::Root && eval != Eval::Conditional;
+                    // A `Build` made apart is made in its part, where it stands (V-09).
+                    let built = stand == Stand::Own && matches!(x.kind, ExprKind::Build { .. });
+                    let tree = stand != Stand::Root && eval != Eval::Conditional && !built;
                     // Under a value a panic shows nothing is taken out (`Walk::observed`).
                     let observed = u32::from(eval == Eval::Observed);
                     self.observed += observed;
@@ -214,11 +216,12 @@ impl Walk<'_> {
                         }
                     }
                     // Read once it is walked, a block flattened to one too (B-L1).
+                    // A `Build` is one whatever its body does, as a call is.
                     if let Left::One(Slot::Expr(x)) = &left
                         && head.literal
                         && made_apart(x, &self.m.tys)
                     {
-                        r.own |= std::mem::take(&mut r.eff);
+                        r.own |= std::mem::take(&mut r.eff) | matches!(x.kind, ExprKind::Build { .. });
                     }
                     // A value a panic shows is not counted (memo 2.1).
                     (r, left, role, eval != Eval::Observed)
