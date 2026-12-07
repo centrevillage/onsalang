@@ -1,0 +1,14 @@
+// onsa.toml
+// [test]
+// mode = "test"
+
+enum E {
+  A,
+  B,
+}
+
+test "zeroed of an enum" {
+  let b = Buf::[Option[U8]].zeroed(2)
+  let v = b[0]
+  assert v == None
+}
