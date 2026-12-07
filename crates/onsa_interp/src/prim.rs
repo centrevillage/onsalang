@@ -101,7 +101,7 @@ impl<'m> Interp<'m> {
                     _ => internal(span, "Buf.zeroed type"),
                 };
                 self.count_buf(1);
-                Ok(Value::Buf(slot(Value::Array(zero_array(self.m, elem, n)))))
+                Ok(Value::Buf(slot(Value::Array(zero_array(self.m, elem, n, Some(span))))))
             }
             _ => internal(span, "not a sequence primitive"),
         }

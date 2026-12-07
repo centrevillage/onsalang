@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use onsa_core::{CTy, FloatKind, FnId, IntKind, Module, TyKind, TypeDefKind, Types};
+use onsa_diag::Span;
 
 /// A storage cell: one per local binding and one per `Buf`.
 pub type Slot = Rc<RefCell<Value>>;
@@ -63,28 +64,30 @@ impl ArrayData {
         }
     }
 
-    pub fn set(&mut self, i: u32, v: Value) {
+    /// The element `i` written `v`, of the node at `at` (of a tool, none).
+    pub fn set(&mut self, i: u32, v: Value, at: Option<Span>) {
         match self {
-            ArrayData::F32(xs) => xs[i as usize] = f32_element(&v),
+            ArrayData::F32(xs) => xs[i as usize] = f32_element(&v, at),
             ArrayData::Any(xs) => xs[i as usize] = v,
         }
     }
 
-    pub fn from_values(elem: CTy, vs: Vec<Value>) -> ArrayData {
+    /// The array of `vs`, elements of `elem`, made by the node at `at` (of a tool, none).
+    pub fn from_values(elem: CTy, vs: Vec<Value>, at: Option<Span>) -> ArrayData {
         if elem == Types::float(FloatKind::F32) {
-            ArrayData::F32(vs.iter().map(f32_element).collect())
+            ArrayData::F32(vs.iter().map(|v| f32_element(v, at)).collect())
         } else {
             ArrayData::Any(vs)
         }
     }
 }
 
-/// An element of an `F32` array: an `F32`, or an internal error (R-92 (1)).
+/// An element of an `F32` array: an `F32`, or an internal error at `at` (R-92 (1)).
 #[track_caller]
-fn f32_element(v: &Value) -> f32 {
+fn f32_element(v: &Value, at: Option<Span>) -> f32 {
     match v {
         Value::F32(x) => *x,
-        _ => onsa_diag::internal::bug(None, format!("a value that is not an `F32` in an `F32` array: {v:?}")),
+        _ => onsa_diag::internal::bug(at, format!("a value that is not an `F32` in an `F32` array: {v:?}")),
     }
 }
 
@@ -116,6 +119,10 @@ pub enum Value {
     Fn(FnId),
     /// What the slot of a `Buf` dropped holds (W8-04): no read finds an array.
     Freed,
+    /// A part of a value not yet written ([`unset`]), which a read of it, of
+    /// a part of it or a write into a part of it find (internal errors); a
+    /// copy of a whole value carries it.
+    Unset,
 }
 
 impl Value {
@@ -227,44 +234,101 @@ pub fn int_value(k: IntKind, v: i128) -> Value {
     }
 }
 
-/// The zero value of a type (`ExprKind::Zeroed`): numbers 0, `false`,
-/// `'\0'`, zeroed aggregates, enums at tag 0 with a zeroed payload, empty
-/// buffers and spans.
-pub fn zero(m: &Module, ty: CTy) -> Value {
-    match m.tys.kind(ty) {
-        TyKind::Int(k) => int_value(*k, 0),
-        TyKind::Float(FloatKind::F32) => Value::F32(0.0),
-        TyKind::Float(FloatKind::F64) => Value::F64(0.0),
-        TyKind::Bool => Value::Bool(false),
-        TyKind::Char => Value::Char('\0'),
-        TyKind::Unit => Value::Unit,
-        TyKind::Array(e, n) => Value::Array(zero_array(m, *e, *n)),
-        TyKind::Tuple(ts) => Value::Tuple(ts.iter().map(|t| zero(m, *t)).collect()),
-        TyKind::Struct(id) => match &m.ty(*id).kind {
-            TypeDefKind::Struct { fields } => Value::Struct(fields.iter().map(|(_, t)| zero(m, *t)).collect()),
-            _ => onsa_diag::internal::bug(None, "the zero value of a struct type whose definition is not a struct"),
-        },
-        TyKind::Enum(id) => match &m.ty(*id).kind {
-            TypeDefKind::Enum { variants } => Value::Enum {
-                tag: 0,
-                fields: variants.first().map(|(_, ts)| ts.iter().map(|t| zero(m, *t)).collect()).unwrap_or_default(),
-            },
-            _ => onsa_diag::internal::bug(None, "the zero value of an enum type whose definition is not an enum"),
-        },
-        TyKind::Span(e) => {
-            Value::Span(SpanRef { root: slot(Value::Array(zero_array(m, *e, 0))), projs: Vec::new(), start: 0, len: 0 })
+/// What [`build`] makes of a type: a value, or one of its parts, of the
+/// types given in order, by the function given.
+enum Open {
+    Leaf(Value),
+    Parts(fn(Vec<Value>) -> Value, Vec<CTy>),
+}
+
+/// The value `open` makes of `ty`, the parts of each type made in a loop,
+/// with no recursion on the depth of the types (R-319): O(the value made).
+fn build(ty: CTy, open: &mut dyn FnMut(CTy) -> Open) -> Value {
+    let (mut made, mut parts, mut next) = (None, Vec::new(), Some(ty));
+    loop {
+        match next.take().map(&mut *open) {
+            Some(Open::Leaf(v)) => made = Some(v),
+            Some(Open::Parts(make, ts)) => parts.push((make, ts.into_iter(), Vec::new())),
+            None => {}
         }
-        TyKind::Buf(e) => Value::Buf(slot(Value::Array(zero_array(m, *e, 0)))),
-        TyKind::FnPtr(_) => Value::Fn(FnId(u32::MAX)),
+        let Some((make, ts, vs)) = parts.last_mut() else { return made.unwrap_or(Value::Unit) };
+        vs.extend(made.take());
+        next = ts.next();
+        if next.is_none() {
+            made = Some(make(std::mem::take(vs)));
+            parts.pop();
+        }
     }
 }
 
-pub fn zero_array(m: &Module, elem: CTy, n: u32) -> ArrayData {
-    if elem == Types::float(FloatKind::F32) {
-        ArrayData::F32(vec![0.0; n as usize])
-    } else {
-        ArrayData::Any((0..n).map(|_| zero(m, elem)).collect())
+fn any_array(vs: Vec<Value>) -> Value {
+    Value::Array(ArrayData::Any(vs))
+}
+
+/// The zero value of a type (`ExprKind::Zeroed`, the elements of
+/// `Buf.zeroed`, of the node at `at`; of a tool, none): numbers 0, `false`,
+/// `'\0'`, zeroed aggregates, enums at tag 0 with a zeroed payload, empty
+/// buffers and spans.
+pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
+    let empty = |e: &CTy| slot(Value::Array(zero_array(m, *e, 0, at)));
+    build(ty, &mut |t| {
+        Open::Leaf(match m.tys.kind(t) {
+            TyKind::Int(k) => int_value(*k, 0),
+            TyKind::Float(FloatKind::F32) => Value::F32(0.0),
+            TyKind::Float(FloatKind::F64) => Value::F64(0.0),
+            TyKind::Bool => Value::Bool(false),
+            TyKind::Char => Value::Char('\0'),
+            TyKind::Unit => Value::Unit,
+            TyKind::Array(e, n) if *e == Types::float(FloatKind::F32) => Value::Array(zero_array(m, *e, *n, at)),
+            TyKind::Array(e, n) => return Open::Parts(any_array, vec![*e; *n as usize]),
+            TyKind::Tuple(ts) => return Open::Parts(Value::Tuple, ts.to_vec()),
+            TyKind::Struct(id) => match &m.ty(*id).kind {
+                TypeDefKind::Struct { fields } => {
+                    return Open::Parts(Value::Struct, fields.iter().map(|f| f.1).collect());
+                }
+                _ => onsa_diag::internal::bug(at, "the zero value of a struct type whose definition is not a struct"),
+            },
+            TyKind::Enum(id) => match &m.ty(*id).kind {
+                TypeDefKind::Enum { variants } => {
+                    let fields = variants.first().map(|v| v.1.clone()).unwrap_or_default();
+                    return Open::Parts(|vs| Value::Enum { tag: 0, fields: vs }, fields);
+                }
+                _ => onsa_diag::internal::bug(at, "the zero value of an enum type whose definition is not an enum"),
+            },
+            TyKind::Span(e) => Value::Span(SpanRef { root: empty(e), projs: Vec::new(), start: 0, len: 0 }),
+            TyKind::Buf(e) => Value::Buf(empty(e)),
+            TyKind::FnPtr(_) => Value::Fn(FnId(u32::MAX)),
+        })
+    })
+}
+
+/// `n` elements of `elem`, each its [`zero`] (of the node at `at`).
+pub fn zero_array(m: &Module, elem: CTy, n: u32, at: Option<Span>) -> ArrayData {
+    match elem == Types::float(FloatKind::F32) {
+        true => ArrayData::F32(vec![0.0; n as usize]),
+        false => ArrayData::Any((0..n).map(|_| zero(m, elem, at)).collect()),
     }
+}
+
+/// A value of `ty` not yet written (`ExprKind::Unset`, V-27): of an array,
+/// each element (of an `F32` one too); of a type of the state of a flow
+/// (`FlowMeta::states`), each field; of another type, one [`Value::Unset`],
+/// which is written whole (no recursion into the types of the program, R-319).
+pub fn unset(m: &Module, ty: CTy) -> Value {
+    let states = || m.flows.iter().flat_map(|f| &f.states);
+    let state = |t: CTy| match m.tys.kind(t) {
+        TyKind::Struct(id) if states().any(|s| s.0 == *id) => match &m.ty(*id).kind {
+            TypeDefKind::Struct { fields } => Some(fields.iter().map(|f| f.1).collect::<Vec<_>>()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let opened = |t: CTy| matches!(m.tys.kind(t), TyKind::Array(..)) || state(t).is_some();
+    build(ty, &mut |t| match m.tys.kind(t) {
+        TyKind::Array(e, n) if opened(*e) => Open::Parts(any_array, vec![*e; *n as usize]),
+        TyKind::Array(_, n) => Open::Leaf(Value::Array(ArrayData::Any(vec![Value::Unset; *n as usize]))),
+        _ => state(t).map_or(Open::Leaf(Value::Unset), |fs| Open::Parts(Value::Struct, fs)),
+    })
 }
 
 /// The `Show` string of a float (spec §6.3): the shortest decimal that reads
@@ -340,6 +404,7 @@ pub fn show(v: &Value) -> String {
         Value::Buf(b) => format!("Buf[{}]", b.borrow().f32_samples().map(|v| v.len()).unwrap_or(0)),
         Value::Fn(f) => format!("fn#{}", f.0),
         Value::Freed => "<freed>".into(),
+        Value::Unset => "<unset>".into(),
     }
 }
 

@@ -495,6 +495,10 @@ impl<'a> Dumper<'a> {
                 self.out.push_str("zeroed:");
                 self.ty(e.ty);
             }
+            ExprKind::Unset => {
+                self.out.push_str("unset:");
+                self.ty(e.ty);
+            }
             ExprKind::Unary(op, x) => {
                 self.out.push('(');
                 self.out.push_str(match op {

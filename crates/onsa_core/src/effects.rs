@@ -36,6 +36,7 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Local(_)
         | ExprKind::Const(_)
         | ExprKind::Zeroed
+        | ExprKind::Unset
         | ExprKind::Cast(_)
         | ExprKind::Field { .. }
         | ExprKind::Tag(_)

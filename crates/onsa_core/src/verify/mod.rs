@@ -30,7 +30,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V28 = 28, V29, V30, V31, V36 = 36,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V36 = 36,
 }
 
 impl fmt::Display for Rule {
@@ -139,6 +139,8 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             reach: scope::Reach::default(),
             built: build::Built::default(),
             end: false,
+            init: false,
+            made: false,
             process: false,
             known: false,
             name: c.name.clone(),
@@ -149,9 +151,10 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     }
     // The generated `process` of each flow, marked once (V-25).
     let mut process = vec![false; m.fns.len()];
-    // The flow of each `init`, by function (V-17).
-    let mut inits = vec![None; m.fns.len()];
+    // The flow of each `init`, by function (V-17); the functions a flow generates (V-27).
+    let (mut inits, mut made) = (vec![None; m.fns.len()], vec![false; m.fns.len()]);
     for fl in &m.flows {
+        fl.fns.generated().for_each(|f| made.get_mut(f.0 as usize).into_iter().for_each(|x| *x = true));
         if let Some(p) = fl.fns.process.and_then(|f| process.get_mut(f.0 as usize)) {
             *p = true;
         }
@@ -180,6 +183,8 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             reach: scope::Reach::default(),
             built: build::Built::new(f.locals.len()),
             end: false,
+            init: false,
+            made: f.decl.is_none() || made[i],
             process,
             known: false,
             name: f.name.clone(),
@@ -252,6 +257,11 @@ struct V<'a> {
     /// arm of an `Exits`: its last statement, or one of a block of an `If`
     /// that is, of a block of no value (V-07).
     end: bool,
+    /// The node walked is the initializer of a `Let` (V-27).
+    init: bool,
+    /// The function is one lowering makes: of no declaration, or one a
+    /// flow generates the body of (`FlowFns::generated`, V-27).
+    made: bool,
     /// The function is the `process` generated for a flow (`FlowFns::process`).
     process: bool,
     /// V-25 (S-196): any index `Bounds::Known` may be here, in the sample loop of a `process`.

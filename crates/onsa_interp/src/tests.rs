@@ -1344,9 +1344,9 @@ fn the_zero_of_an_enum_and_a_span_and_the_show_of_a_tuple() {
     let e = m.tys.intern(TyKind::Enum(TypeId(0)));
     let span = m.tys.intern(TyKind::Span(Types::U32));
     let pair = m.tys.intern(TyKind::Tuple(Box::new([Types::U32, Types::BOOL])));
-    let Value::Enum { tag, fields } = zero(&m, e) else { panic!("the zero of an enum") };
+    let Value::Enum { tag, fields } = zero(&m, e, None) else { panic!("the zero of an enum") };
     assert_eq!((tag, fields.iter().map(show).collect::<Vec<_>>()), (0, vec!["0".to_string(), "false".into()]));
-    let Value::Span(s) = zero(&m, span) else { panic!("the zero of a span") };
+    let Value::Span(s) = zero(&m, span, None) else { panic!("the zero of a span") };
     let Value::Array(root) = &*s.root.borrow() else { panic!("the root of a span") };
     assert_eq!((root.len(), s.start, s.len), (0, 0, 0));
     assert_eq!(show_as(&m, pair, &Value::Tuple(vec![Value::U32(1), Value::Bool(true)])), "(1, true)");
@@ -1430,6 +1430,7 @@ fn a_jump_past_a_body_is_of_the_loop_around() {
 
 mod const_chain;
 mod drops;
+mod unset;
 
 /// Run `e` as the value of a function of the locals `locals` (W8-07 U2: a
 /// `Build`, of no lowering yet), its statements `stmts` before.

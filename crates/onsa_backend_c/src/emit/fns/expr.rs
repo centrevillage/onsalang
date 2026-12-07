@@ -23,6 +23,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("memset(&{t}, 0, sizeof {t});"));
                 Ok(t)
             }
+            // V-27: of a `Let`, which declares its local alone (`Self::declare`).
+            ExprKind::Unset => Err(internal("an `Unset` not the initializer of a `Let`")),
             ExprKind::Unary(op, x) => {
                 let v = self.expr(x)?;
                 Ok(match (op, self.kind(e.ty)) {

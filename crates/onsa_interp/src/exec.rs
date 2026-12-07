@@ -3,14 +3,14 @@
 use onsa_core::effects::{Own, own};
 use onsa_core::verify::Form;
 use onsa_core::{
-    Arg, BinOp, Block, Bounds, CTy, CmpOp, DropWhen, Expr, ExprKind, FnId, IntKind, Lit, LocalId, LogicOp, Mode, MsgId,
+    Arg, BinOp, Block, Bounds, CmpOp, DropWhen, Expr, ExprKind, FnId, IntKind, Lit, LocalId, LogicOp, Mode, MsgId,
     Overflow, PanicOrigin, Place, Stmt, StmtKind, TyKind, UnOp,
 };
 use onsa_diag::Span;
 
 use crate::numeric::{bool_of, int_kind_of, int_of, mismatch};
-use crate::place::{ArgVal, Frame, Leaf, Loc};
-use crate::value::{ArrayData, SpanRef, Value, int_value, show_as, slot, zero};
+use crate::place::{ArgVal, Frame, Leaf, Loc, written};
+use crate::value::{ArrayData, SpanRef, Value, int_value, show_as, slot, unset, zero};
 use crate::{Failure, Interp, Panic, R, Signal, internal, out_of_range};
 
 impl<'m> Interp<'m> {
@@ -250,7 +250,8 @@ impl<'m> Interp<'m> {
             ExprKind::Lit(l) => self.eval_lit(l, e),
             ExprKind::Local(l) => self.eval_local(f, *l, span),
             ExprKind::Const(c) => self.const_val(*c),
-            ExprKind::Zeroed => self.eval_zeroed(e.ty),
+            ExprKind::Zeroed => self.eval_zeroed(e),
+            ExprKind::Unset => Ok(unset(self.m, e.ty)),
             ExprKind::Unary(op, x) => self.eval_unary(f, *op, x, e),
             ExprKind::Binary { op, overflow, lhs, rhs } => self.eval_binary(f, (*op, *overflow), lhs, rhs, e),
             ExprKind::Cmp { op, lhs, rhs } => self.eval_cmp(f, *op, lhs, rhs, e),
@@ -294,8 +295,8 @@ impl<'m> Interp<'m> {
     }
 
     #[inline(never)]
-    fn eval_zeroed(&self, ty: CTy) -> R<Value> {
-        Ok(zero(self.m, ty))
+    fn eval_zeroed(&self, e: &Expr) -> R<Value> {
+        Ok(zero(self.m, e.ty, Some(e.span)))
     }
 
     #[inline(never)]
@@ -453,9 +454,10 @@ impl<'m> Interp<'m> {
             return self.read(&r, span);
         }
         match self.eval(f, base)? {
-            Value::Struct(fs) | Value::Tuple(fs) | Value::Enum { fields: fs, .. } => {
-                fs.into_iter().nth(index as usize).map_or_else(|| internal(span, "field out of range"), Ok)
-            }
+            Value::Struct(fs) | Value::Tuple(fs) | Value::Enum { fields: fs, .. } => fs
+                .into_iter()
+                .nth(index as usize)
+                .map_or_else(|| internal(span, "field out of range"), |v| Ok(written(v, span))),
             _ => internal(span, "field on a non-aggregate"),
         }
     }
@@ -506,7 +508,7 @@ impl<'m> Interp<'m> {
             TyKind::Array(el, _) => *el,
             _ => internal(e.span, "array literal type"),
         };
-        Ok(Value::Array(ArrayData::from_values(elem, out)))
+        Ok(Value::Array(ArrayData::from_values(elem, out, Some(e.span))))
     }
 
     /// A `Build` (V-36): its body for each `var` below `n`, increasing, its
@@ -525,7 +527,7 @@ impl<'m> Interp<'m> {
                 Err(_) => internal(e.span, "a way out of the body of a `Build`"),
             }
         }
-        Ok(Value::Array(ArrayData::from_values(*elem, out)))
+        Ok(Value::Array(ArrayData::from_values(*elem, out, Some(e.span))))
     }
 
     #[inline(never)]

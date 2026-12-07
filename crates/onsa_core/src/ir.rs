@@ -338,7 +338,7 @@ pub struct FnDef {
     pub test: Option<TestMark>,
     /// The declaration this function is an instance of, which a diagnostic
     /// names (§18.1). `None`: only lowering makes it (`__eq`, what a flow
-    /// generates). No later stage reads it.
+    /// generates but its members, §11.6); V-27 reads it.
     pub decl: Option<DefId>,
     /// The locals declared in a scope whose storage a view out of it reads,
     /// stored at the function's level (R-481, `lower::storage`), ascending.
@@ -852,6 +852,10 @@ pub enum ExprKind {
     Const(ConstId),
     /// A zero-initialized value of the expression's type (array construction).
     Zeroed,
+    /// A value not yet written, of a Copy type (V-27): the initializer of a
+    /// `Let` of a function flow lowering makes, whose elements it writes
+    /// before it reads them (D-03, a place of the work of a tick).
+    Unset,
     Unary(UnOp, Box<Expr>),
     /// Both operands have the expression's numeric type (shifts: rhs is `U32`).
     Binary {

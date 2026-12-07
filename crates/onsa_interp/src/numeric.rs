@@ -245,6 +245,7 @@ fn value_kind(v: &Value) -> String {
         Value::Buf(_) => "a `Buf`".into(),
         Value::Fn(_) => "a function".into(),
         Value::Freed => "the storage of a `Buf` dropped".into(),
+        Value::Unset => "a value not yet written".into(),
         v => match v.int_kind() {
             Some(k) => format!("an integer of `{}`", k.name()),
             None => "a value".into(),

@@ -271,18 +271,24 @@ impl<'m> Interp<'m> {
         Some(LeafMut::Val(cur))
     }
 
+    /// The value at `r`, of which a part is read or written: one not yet
+    /// written, an internal error at `span` (of no part, V-27).
     pub(super) fn peek<T>(&self, r: &PlaceRef, span: Span, f: impl FnOnce(Leaf<'_>) -> T) -> R<T> {
         let v = r.root.borrow();
         match Self::walk(&v, &r.projs) {
+            Some(Leaf::Val(Value::Unset)) => internal(span, "a part of a place not yet written"),
             Some(leaf) => Ok(f(leaf)),
             None => internal(span, "dangling place"),
         }
     }
 
+    /// The value at `r`, read by the node at `span`: one not yet written
+    /// ([`Value::Unset`]), an internal error there; a whole value with a part
+    /// not yet written is copied as it is (V-27).
     pub(super) fn read(&self, r: &PlaceRef, span: Span) -> R<Value> {
         let v = r.root.borrow();
         match Self::walk(&v, &r.projs) {
-            Some(Leaf::Val(x)) => Ok(x.clone()),
+            Some(Leaf::Val(x)) => Ok(written(x.clone(), span)),
             Some(Leaf::F32(x)) => Ok(Value::F32(x)),
             None => internal(span, "dangling place"),
         }
@@ -365,7 +371,7 @@ impl<'m> Interp<'m> {
         let r = PlaceRef { root: s.root.clone(), projs };
         let v = r.root.borrow();
         match Self::walk(&v, &r.projs) {
-            Some(Leaf::Val(x)) => Ok(x.clone()),
+            Some(Leaf::Val(x)) => Ok(written(x.clone(), span)),
             Some(Leaf::F32(x)) => Ok(Value::F32(x)),
             None => internal(span, "dangling sequence"),
         }
@@ -387,6 +393,15 @@ impl<'m> Interp<'m> {
             }
             _ => None,
         }
+    }
+}
+
+/// `v`, read by the node at `span` ([`Interp::read`]).
+#[inline]
+pub(super) fn written(v: Value, span: Span) -> Value {
+    match v {
+        Value::Unset => internal(span, "a read of a place not yet written"),
+        v => v,
     }
 }
 

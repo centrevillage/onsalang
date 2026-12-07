@@ -813,6 +813,34 @@ fn a_call_at_a_root_is_written_as_it_is() {
     assert!(!f.contains("onsa_t1"), "{c}");
 }
 
+/// A `Let` of an `Unset` (V-27) declares its local with no initializer and
+/// no `memset`, a scalar and an array alike.
+#[test]
+fn a_let_of_an_unset_declares_its_local_alone() {
+    let i32t = Types::int(IntKind::I32);
+    let (mut m, _) = with_g(i32t, lit_i32(0));
+    let arr = m.tys.intern(TyKind::Array(i32t, 4));
+    let st = |kind: StmtKind| Stmt { span: sp(), kind };
+    let f = &mut m.fns[0];
+    f.locals.extend([Local::value("a", i32t), Local::value("xs", arr)]);
+    let two = || Box::new(e(Types::U32, ExprKind::Lit(Lit::Int(2))));
+    let xs2 = Place::Index(Box::new(Place::Local(LocalId(3))), two(), sp(), Bounds::Known);
+    let body = f.body.as_mut().unwrap();
+    body.stmts = vec![
+        st(StmtKind::Let(LocalId(2), e(i32t, ExprKind::Unset))),
+        st(StmtKind::Assign(Place::Local(LocalId(2)), local(0, i32t))),
+        st(StmtKind::Let(LocalId(3), e(arr, ExprKind::Unset))),
+        st(StmtKind::Assign(xs2, local(2, i32t))),
+    ];
+    body.value =
+        Some(Box::new(e(i32t, ExprKind::Index { base: Box::new(local(3, arr)), index: two(), bounds: Bounds::Known })));
+    let c = emit_normal(m);
+    let f = body_of_f(&c);
+    let decls: Vec<_> = f.lines().map(str::trim).filter(|l| ["int32_t a;", "onsa_arr_i32_4 xs;"].contains(l)).collect();
+    assert_eq!(decls.len(), 2, "{c}");
+    assert!(!f.contains("memset") && !f.contains("a = 0") && f.contains("a = x;"), "{c}");
+}
+
 /// The element of a `Repeat` is evaluated once (§3.5): a local is written
 /// as it is for each element, a call once into a temporary the elements read.
 #[test]

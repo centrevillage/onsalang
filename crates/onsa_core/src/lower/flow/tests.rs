@@ -179,7 +179,7 @@ pub flow f(x: F32 at sample, o: Option[F32] at block, n: I32 at block) -> F32 at
 }";
     let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.ctl");
     let (v, w, first) =
-        (at(&ctl, "let __bind.v: F32 = zeroed"), at(&ctl, "let __bind.w: F32 = zeroed"), at(&ctl, "s.0 = p.0"));
+        (at(&ctl, "let __bind.v: F32 = unset"), at(&ctl, "let __bind.w: F32 = unset"), at(&ctl, "s.0 = p.0"));
     assert!(v < first && w < first, "{ctl}");
     // One choice of all the arms, with the field of the guard (S-1233: the
     // walk of the `match~` at its place chooses before the work of its arms).
@@ -220,7 +220,7 @@ fn a_binding_a_delay_stores_in_a_par_has_a_place_of_each_replica() {
 }";
     let t = tick(src, "f");
     let (place, write, store) = (
-        at(&t, "let __bind.n: [U32; 2] = zeroed:[U32; 2]"),
+        at(&t, "let __bind.n: [U32; 2] = unset:[U32; 2]"),
         at(&t, "__bind.n[known __i] = n"),
         at(&t, "s.0[known i].1 = round.U32.F32(__bind.n[known i])"),
     );
@@ -511,13 +511,13 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
         &e,
         &[
             "(inout s: t.f.State, i: U32, ev: U32) -> ()",
-            "let __bind.v: [U32; 3] = zeroed",
+            "let __bind.v: [U32; 3] = unset",
             "build __j < 3",
             "__bind.v[known __j] = v\n",
             "].1[known j].0 = __bind.v[known j]",
         ],
     );
-    at(&e, "let __bind.n: U32 = zeroed");
+    at(&e, "let __bind.n: U32 = unset");
     assert_eq!((e.matches("for ").count(), e.matches("for j in 0:U32..3:U32").count()), (1, 1), "{e}");
 }
 
@@ -547,7 +547,7 @@ fn what_a_delay_stores_of_events_in_a_par_is_read_of_each_replica() {
     in_order(
         &t,
         &[
-            "let __early.o.prev_0: [[[U32; 4]; 3]; 2] = zeroed",
+            "let __early.o.prev_0: [[[U32; 4]; 3]; 2] = unset",
             "t.gen.tick(",
             "(x + __early.o.prev_0[known i][known __j][known (__l -% 1:U32)])",
         ],
@@ -752,4 +752,19 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     let f = m.fns.iter().find(|f| f.name == "t.f.init").expect("`init`");
     assert!(f.locals.iter().all(|l| l.name != "k"), "{init}");
     assert!(loops[1].contains("in 4294967294:U32..=4294967295:U32"), "{init}");
+}
+
+/// W8-07 U5 (V-27): the value an `.up~(N)` makes in the loop of its runs is
+/// a local of the tick, `Unset` (each element is written before it is read).
+#[test]
+fn the_value_of_an_up_is_an_unset_local_of_the_tick() {
+    let src = "flow cnt() -> F32 at sample {
+  let y = 1.0 + prev~(^y)
+  y
+}
+rt fn fold(x: [F32; 4]) -> F32 { x[0] + x[3] }
+flow fold4(x: F32 at (sample * 4)) -> F32 at sample { fold(x) }
+pub flow ch() -> F32 at sample { fold4~(cnt~().up~(4)) }
+";
+    at(&tick(src, "ch"), "let __value: [F32; 4] = unset:[F32; 4]");
 }

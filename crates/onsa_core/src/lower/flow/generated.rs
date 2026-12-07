@@ -124,8 +124,9 @@ fn replicas(lw: &Lowerer, cx: &FnCx, id: NodeId, state: &Expr, span: Span) -> R<
 }
 
 /// The place of a replica in a local `name` at the head of the function,
-/// `Zeroed` in `out`, of an element `ty` for each of the replicas of `pars`
-/// (the outermost first) that is not pinned.
+/// `Unset` in `out` (V-27: each replica writes its element before it reads
+/// it), of an element `ty` for each of the replicas of `pars` (the outermost
+/// first) that is not pinned.
 pub(super) fn replicas_place(
     cx: &mut FnCx,
     out: &mut Vec<Stmt>,
@@ -139,7 +140,7 @@ pub(super) fn replicas_place(
     let each = pars.map(|&p| range(f.info, p, span)).collect::<R<Vec<_>>>()?;
     let ty = each.iter().rev().fold(ty, |t, &(_, _, n)| tys.intern(TyKind::Array(t, n)));
     let l = cx.temp(name, ty);
-    out.push(stmt(span, StmtKind::Let(l, Expr::new(ty, span, ExprKind::Zeroed))));
+    out.push(stmt(span, StmtKind::Let(l, Expr::new(ty, span, ExprKind::Unset))));
     let mut place = local_expr(cx, l, span);
     for (var, from, _) in each {
         place = index(place, var_index(cx, var, from, false, span), tys)?;

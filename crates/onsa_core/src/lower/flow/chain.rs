@@ -246,7 +246,7 @@ pub(super) fn len(n: &PlanNode, part: Part, span: Span) -> R<u32> {
 /// if it has one, in their order (§11.9, [`Entry`]), in the scope of `state` (the
 /// rings, the runs, the copies and the loops of [`ops`]), and the value
 /// they make: of a run out of a loop the value of the run, else, made in
-/// the loop of an `.up~`, a local made at the head, `Zeroed` (every element
+/// the loop of an `.up~`, a local made at the head, `Unset` (every element
 /// written, the memo of U6b 2.5).
 pub(super) fn entry(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, state: &Expr) -> R<Option<Expr>> {
     let (f, n) = (cx.flow.as_ref().expect("flow context"), cx.flow.as_ref().expect("flow context").info.node(id));
@@ -260,7 +260,7 @@ pub(super) fn entry(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: No
     if looped {
         let t = cx.info.expr_types.get(&w.n.expr).ok_or_else(|| internal(w.span, "an instance of no type"))?;
         let ty = burst_ty(Some(w.n.clock), lw.core_ty(*t, &[], w.span)?, &mut lw.m.tys);
-        w.value = Some(zeroed(cx, out, "__value", ty, w.span));
+        w.value = Some(unset(cx, out, "__value", ty, w.span));
     }
     // A delay that a guard stops has not run until its run says so (§11.10, its store).
     let mut runs = false;
@@ -766,17 +766,17 @@ fn copy(
     Ok(())
 }
 
-/// A local `name` of the type `ty` made `Zeroed`, whose elements are all
+/// A local `name` of the type `ty`, `Unset` (V-27): its elements are all
 /// written before it is read (the memo of U6b 3.3).
-fn zeroed(cx: &mut FnCx, out: &mut Vec<Stmt>, name: &str, ty: CTy, span: Span) -> Expr {
+fn unset(cx: &mut FnCx, out: &mut Vec<Stmt>, name: &str, ty: CTy, span: Span) -> Expr {
     let l = cx.temp(name, ty);
-    out.push(stmt(span, StmtKind::Let(l, Expr::new(ty, span, ExprKind::Zeroed))));
+    out.push(stmt(span, StmtKind::Let(l, Expr::new(ty, span, ExprKind::Unset))));
     local_expr(cx, l, span)
 }
 
 /// The 2^max(k, 0) elements of `src`, a window of 2^e (§11.9), at the
 /// place `at` gives: `src` itself of its whole (and of a value, e ≤ 0),
-/// one element, or a copy into an array of its own `name` ([`zeroed`]).
+/// one element, or a copy into an array of its own `name` ([`unset`]).
 /// The one read of a part of a window: of a value from the array of a
 /// boundary ([`dealt`]) and of an input of a head ([`run`]).
 fn window(
@@ -796,7 +796,7 @@ fn window(
         _ if count == 1 => index(src, at, &lw.m.tys),
         &TyKind::Array(t, _) => {
             let ty = lw.ty(TyKind::Array(t, count));
-            let l = zeroed(cx, out, name, ty, span);
+            let l = unset(cx, out, name, ty, span);
             copy(cx, out, (l.clone(), k), u32_lit(span, 0), Src::At(src, at, e), (k, span), &mut lw.m)?;
             Ok(l)
         }

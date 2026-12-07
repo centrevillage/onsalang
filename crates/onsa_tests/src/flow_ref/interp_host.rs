@@ -136,7 +136,7 @@ fn to_interp(m: &Module, ty: CTy, v: &Value) -> Result<IValue, Fault> {
         (TyKind::Unit, Value::Unit) => IValue::Unit,
         (TyKind::Array(e, n), Value::Array(vs)) if *n as usize == vs.len() => {
             let es = each(m, std::iter::repeat_n(*e, vs.len()), vs)?;
-            IValue::Array(ArrayData::from_values(*e, es))
+            IValue::Array(ArrayData::from_values(*e, es, None))
         }
         (TyKind::Tuple(ts), Value::Tuple(vs, _)) => IValue::Tuple(each(m, ts.iter().copied(), vs)?),
         (TyKind::Struct(id), Value::Struct(vs)) => match kind(m, *id) {

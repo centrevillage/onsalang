@@ -335,7 +335,8 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
         .map(|s| {
             (0..s.channels())
                 .map(|_| {
-                    let data = ArrayData::from_values(s.scalar.ty(), inputs.next().expect("a stimulus per channel"));
+                    let data =
+                        ArrayData::from_values(s.scalar.ty(), inputs.next().expect("a stimulus per channel"), None);
                     slot(Value::Array(data))
                 })
                 .collect()
@@ -344,7 +345,9 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
     let outs: Vec<Vec<onsa_interp::Slot>> = shape
         .outputs
         .iter()
-        .map(|s| (0..s.channels()).map(|_| slot(Value::Array(zero_array(module, s.scalar.ty(), FRAMES)))).collect())
+        .map(|s| {
+            (0..s.channels()).map(|_| slot(Value::Array(zero_array(module, s.scalar.ty(), FRAMES, None)))).collect()
+        })
         .collect();
     // The number of the signals of each `In` or `Out` the Core `process` takes.
     let groups: Vec<Option<usize>> = (module.fn_(process).params.iter().skip(2))

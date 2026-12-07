@@ -487,3 +487,37 @@ fn the_zero_of_an_empty_array_of_a_chain_of_ten_thousand_declarations_is_made() 
     println!("the C backend: {short} bytes of stack at 1000, {long} at 10000");
     assert!(long <= short, "{short} bytes of stack at 1000, {long} at 10000");
 }
+
+/// The stack the interpreter's zero of an element of `Buf.zeroed`
+/// (`value::zero`) uses on a chain of `n` declarations, its value dropped
+/// after it is measured, and the value checked down to the `U32`.
+fn stack_of_the_interpreters_zero_of_a_chain(n: usize) -> usize {
+    let mut src = String::from("pub struct S0 {\n  x: U32,\n}\n");
+    for i in 1..n {
+        src.push_str(&format!("pub struct S{i} {{\n  a: S{},\n}}\n", i - 1));
+    }
+    src.push_str(&format!("pub fn f(s: U32) -> U32 {{\n  let v: [S{}; 0] = []\n  v.len() + s\n}}\n", n - 1));
+    let module = lower_here(&src);
+    let last = format!("t.S{}", n - 1);
+    let id = module.types.iter().position(|t| t.name == last).unwrap_or_else(|| panic!("no `{last}`"));
+    let ty = module.tys.ids().find(|&t| *module.tys.kind(t) == onsa_core::TyKind::Struct(onsa_core::TypeId(id as u32)));
+    let (v, used) = painted(|| onsa_interp::zero(&module, ty.expect("the type of the last"), None));
+    let mut at = &v;
+    for _ in 1..n {
+        at = &at.struct_fields().expect("a struct")[0];
+    }
+    assert!(matches!(at.struct_fields(), Some([Value::U32(0)])), "{n}: {at:?}");
+    used
+}
+
+/// R-319: the interpreter's zero of a chain of 10000 declarations (of an
+/// element of `Buf.zeroed`) is made in a loop: it uses no more stack than
+/// of a chain of 1000.
+#[test]
+fn the_interpreters_zero_of_a_chain_of_ten_thousand_declarations_is_made_in_a_loop() {
+    let (short, long) = onsa_diag::stack::run(|| {
+        (stack_of_the_interpreters_zero_of_a_chain(1000), stack_of_the_interpreters_zero_of_a_chain(10000))
+    });
+    println!("the interpreter: {short} bytes of stack at 1000, {long} at 10000");
+    assert!(long <= short, "{short} bytes of stack at 1000, {long} at 10000");
+}

@@ -168,6 +168,7 @@ impl<'m> Env<'m> {
             }
             ExprKind::Lit(_)
             | ExprKind::Zeroed
+            | ExprKind::Unset
             | ExprKind::Unary(..)
             | ExprKind::Cmp { .. }
             | ExprKind::Logic { .. }

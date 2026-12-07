@@ -8,11 +8,16 @@ use super::*;
 pub(super) type Dest<'d> = (&'d str, CTy, Option<&'d Place>);
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
-    /// `T name = e;` or `T name;` followed by construction in place.
+    /// `T name = e;` or `T name;` followed by construction in place, or of
+    /// an `Unset`, alone (V-27: it is written before it is read).
     pub(super) fn declare(&mut self, name: &str, ty: CTy, e: &Expr) -> R<()> {
         let tn = self.cx.names.name(ty);
         if matches!(self.kind(ty), TyKind::Buf(_)) {
             return Err(unsupported(e.span, Feature::Buf, &[]));
+        }
+        if let ExprKind::Unset = e.kind {
+            self.line(&format!("{tn} {name};"));
+            return Ok(());
         }
         if let Some(set) = self.apart(e) {
             return self.build_new(name, ty, e, &set);

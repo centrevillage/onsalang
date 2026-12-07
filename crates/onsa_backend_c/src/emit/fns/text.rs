@@ -53,6 +53,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Lit(_)
             | ExprKind::Zeroed
+            | ExprKind::Unset
             | ExprKind::Unary(..)
             | ExprKind::Cast(_)
             | ExprKind::Binary { .. }

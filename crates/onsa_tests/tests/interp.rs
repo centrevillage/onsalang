@@ -285,6 +285,72 @@ fn interp_api_calls_functions_directly() {
     });
 }
 
+/// W8-07 U5: an `Unset` of the type of the state of a flow is unset by
+/// field (`FlowMeta::states`): a read of a field not written, of the place
+/// or of the value moved out of it, is an internal error at the node that
+/// reads it; of one written, its value.
+#[test]
+fn an_unset_state_is_unset_by_field() {
+    use onsa_core::*;
+    let (_, analyzed) = load("pub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n");
+    let mut module = onsa_driver::lower_core(&analyzed).unwrap();
+    let state = module.flows[0].fns.state;
+    let TypeDefKind::Struct { fields } = &module.ty(state).kind else { panic!("a state of fields") };
+    let st = module.tys.ids().find(|&t| *module.tys.kind(t) == TyKind::Struct(state)).expect("the type of the state");
+    let (f0, at) = (fields[0].1, onsa_diag::Span::new(onsa_diag::FileId(0), 7, 9));
+    let unset = onsa_interp::value::unset(&module, st);
+    let parts = unset.struct_fields().expect("unset by field");
+    assert!(parts.len() == fields.len() && parts.iter().all(|v| !matches!(v, Value::Struct(_))), "{unset:?}");
+    // `s.0`, or of `moved`, `(move s).0` (a field of a value, not of a place).
+    let read = |moved: bool| {
+        let s = match moved {
+            true => ExprKind::Move(Place::Local(LocalId(0))),
+            false => ExprKind::Local(LocalId(0)),
+        };
+        Expr::new(f0, at, ExprKind::Field { base: Box::new(Expr::new(st, at, s)), index: 0 })
+    };
+    let let_s = Stmt { span: at, kind: StmtKind::Let(LocalId(0), Expr::new(st, at, ExprKind::Unset)) };
+    let zero = module.fns.iter().find_map(|f| {
+        f.body.as_ref()?.stmts.iter().find_map(|x| match &x.kind {
+            StmtKind::Assign(Place::Field(_, 0), v) if v.ty == f0 && matches!(v.kind, ExprKind::Lit(_)) => {
+                Some(v.clone())
+            }
+            _ => None,
+        })
+    });
+    let write = Stmt {
+        span: at,
+        kind: StmtKind::Assign(
+            Place::Field(Box::new(Place::Local(LocalId(0))), 0),
+            zero.expect("a literal of the first field"),
+        ),
+    };
+    for (stmts, moved) in [(vec![let_s.clone()], false), (vec![let_s.clone()], true), (vec![let_s, write], true)] {
+        let written = stmts.len() == 2;
+        let mut g = module.fns[module.flows[0].fns.tick.0 as usize].clone();
+        (g.name, g.params, g.ret, g.locals, g.hoisted, g.ret_local) =
+            ("g".into(), vec![], f0, vec![Local::value("s", st)], vec![], None);
+        g.body = Some(Block { stmts, value: Some(Box::new(read(moved))) });
+        module.fns.push(g);
+        let id = FnId(module.fns.len() as u32 - 1);
+        onsa_diag::stack::run(|| {
+            let run = || Interp::new(&module).call(id, Vec::new());
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+                Ok(v) => assert!(written, "{v:?}"),
+                Err(p) => {
+                    let b = p
+                        .downcast::<onsa_diag::internal::InternalBug>()
+                        .unwrap_or_else(|p| std::panic::resume_unwind(p));
+                    assert_eq!(
+                        (written, b.span, b.message.as_str()),
+                        (false, Some(at), "a read of a place not yet written")
+                    );
+                }
+            }
+        });
+    }
+}
+
 /// The default of a number and of `Bool` is a literal of Core (§6.3, the
 /// one place of it, W8-07 5c), and the `default()` of std gives the same
 /// value, bit for bit: `T.default()` of a type parameter lowers to the

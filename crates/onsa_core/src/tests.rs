@@ -34,6 +34,7 @@ mod prim_tests;
 mod result_tests;
 mod temp_takeout_tests;
 mod types_tests;
+mod unset_tests;
 mod verify_tests;
 mod views_tests;
 mod walk_tests;

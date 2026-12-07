@@ -232,7 +232,9 @@ impl<'a> V<'a> {
         };
         out.iter().for_each(|l| self.visible[l.0 as usize] = true);
         let outer_pair = self.owned_pair(pair);
+        let init = std::mem::replace(&mut self.init, matches!(s.kind, StmtKind::Let(..)));
         let walked = self.children(Of::Stmt(s), false, |each| stmt_children(s, each), var);
+        self.init = init;
         self.owned_pair(outer_pair);
         out.iter().for_each(|l| self.visible[l.0 as usize] = false);
         walked?;
@@ -281,10 +283,11 @@ impl<'a> V<'a> {
         if let Some(Some(_)) = crate::paths::link(e) {
             self.alias_chain(|t| Path::of_expr(t, e));
         }
-        let (elem, built) = (self.owned_elem(e), self.build_enter(e)?);
+        let (elem, built, init) = (self.owned_elem(e), self.build_enter(e)?, std::mem::take(&mut self.init));
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
         self.build_leave(built);
         self.owned_unelem(elem);
+        self.init = init;
         self.expr_here(e)?;
         if let ExprKind::Panic { .. } = e.kind {
             self.event(Event::Stop)?;

@@ -58,6 +58,9 @@ impl<'a> V<'a> {
         match &s.kind {
             StmtKind::Let(l, e) => {
                 let lt = self.local_ty(*l)?;
+                if let ExprKind::Unset = e.kind {
+                    self.unset(*l, lt)?;
+                }
                 self.same(e.ty, lt, "let")
             }
             StmtKind::Assign(p, e) => {
@@ -108,6 +111,20 @@ impl<'a> V<'a> {
                     None => self.same(Types::UNIT, ret, "return without a value"),
                 }
             }
+        }
+    }
+
+    /// V-27: an `Unset` defines a local of a value of a Copy type (so of
+    /// no field below a length: no state is Copy, V-26) in a function
+    /// lowering makes (`V::made`).
+    fn unset(&self, l: LocalId, t: CTy) -> R<()> {
+        let value = self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Value);
+        match self.made && value && self.m.facts(t).copy {
+            true => Ok(()),
+            false => Err(self.err(
+                Rule::V27,
+                format!("an `Unset` of the local {}, not of a value of a Copy type of a function lowering makes", l.0),
+            )),
         }
     }
 
@@ -208,6 +225,8 @@ impl<'a> V<'a> {
             }
             // Checked before its children (V-36, `build.rs`).
             ExprKind::Zeroed | ExprKind::Build { .. } => {}
+            ExprKind::Unset if self.init => {}
+            ExprKind::Unset => return Err(self.err(Rule::V27, "an `Unset` not the initializer of a `Let`")),
             ExprKind::Unary(op, x) => {
                 self.same(x.ty, ty, "unary operand")?;
                 match op {
