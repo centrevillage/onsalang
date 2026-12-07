@@ -104,9 +104,9 @@ fn resonator_rates_and_state() {
     assert_eq!(let_rate(f, "y1"), (Clock::SAMPLE, false));
     assert_eq!(let_rate(f, "y2"), (Clock::SAMPLE, false));
     assert_eq!(let_rate(f, "y"), (Clock::SAMPLE, false));
-    // Two `prev` nodes named by their `let`s, constant inits.
+    // Two `prev` nodes named by their `let`s, of the omitted inits (§11.4).
     assert_eq!(top_names(f), vec!["y1", "y2"]);
-    assert!(matches!(top_kind(f, 0), PlanKind::Prev { init: InitArg::Const(_), .. }));
+    assert!(matches!(top_kind(f, 0), PlanKind::Prev { init: InitArg::Default, .. }));
     // `sample_rate()` is read at Ctl rate: stored in the state (S-05).
     assert_eq!(f.sample_rate_at, Some(ClockStage::Block));
     assert_eq!(f.sample_rate_calls.len(), 2);
@@ -160,7 +160,7 @@ fn echo_vdelay_from_const() {
     let f = flow(&a, "echo");
     assert_eq!(let_rate(f, "d"), (Clock::Block, true));
     assert_eq!(top_names(f)[0], "y.vdelay_0");
-    assert!(matches!(top_kind(f, 0), PlanKind::Vdelay { max: 96000, init: InitArg::Const(_), .. }));
+    assert!(matches!(top_kind(f, 0), PlanKind::Vdelay { max: 96000, init: InitArg::Default, .. }));
 }
 
 #[test]
@@ -510,10 +510,12 @@ fn e0813_e0815_delay_argument_rates() {
     let a =
         ok("pub flow f(x: F32 at sample, t: F32 at init) -> F32 at sample {\n  let y = prev~(x, t * 2.0)\n  y\n}\n");
     assert!(matches!(top_kind(flow(&a, "f"), 0), PlanKind::Prev { init: InitArg::Init(_), .. }));
+    let a = ok("pub flow f(x: F32 at sample) -> F32 at sample {\n  prev~(x, 0.5)\n}\n");
+    assert!(matches!(top_kind(flow(&a, "f"), 0), PlanKind::Prev { init: InitArg::Const(_), .. }));
 }
 
-/// The omitted `init` (§11.4, S-29): a literal of a number, `Default` of
-/// another type that satisfies the bound, E0816 of one that does not; of a
+/// The omitted `init` (§11.4, S-29): `Default` of a type that satisfies the
+/// bound (Core gives the literal of a number), E0816 of one that does not; of a
 /// value type that is not Copy, E0810 alone (S-1155, provisional).
 #[test]
 fn the_omitted_init_is_the_default_of_the_value_type() {
@@ -522,11 +524,14 @@ fn the_omitted_init_is_the_default_of_the_value_type() {
             "pub rt fn k(v: {t}) -> F32 {{ 1.0 }}\npub flow f(x: F32 at sample) -> F32 at sample {{\n  x * k(prev~({e}))\n}}\n"
         )
     };
-    let a = ok(&flow_of("F32", "x"));
-    assert!(matches!(top_kind(flow(&a, "f"), 0), PlanKind::Prev { init: InitArg::Const(_), .. }));
     let char = "if x > 0.0 { 'a' } else { 'b' }";
-    for (t, e) in [("Bool", "x > 0.0"), ("[F32; 2]", "[x, x]"), ("(F32, Bool)", "(x, x > 0.0)"), ("[F32; 0]", "[x; 0]")]
-    {
+    for (t, e) in [
+        ("F32", "x"),
+        ("Bool", "x > 0.0"),
+        ("[F32; 2]", "[x, x]"),
+        ("(F32, Bool)", "(x, x > 0.0)"),
+        ("[F32; 0]", "[x; 0]"),
+    ] {
         let a = ok(&flow_of(t, e));
         assert!(matches!(top_kind(flow(&a, "f"), 0), PlanKind::Prev { init: InitArg::Default, .. }), "{t}");
     }

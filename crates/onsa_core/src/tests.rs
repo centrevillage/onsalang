@@ -1173,8 +1173,8 @@ fn what_is_generated_and_a_constant_of_a_module_are_not_counted() {
         (eq, "the function, not its `__eq`", 1),
         // `one` has no `Config` and no `Params` (§11.6, S-112).
         (flow, "the two structs of a flow, not its functions", 2),
-        // `I32.default` is a function `std` writes by hand, which the derive calls.
-        (derived, "`D`, `d`, `m` and `I32.default`, not the `default` of the derive", 4),
+        // The default of the field of `I32` is a literal of Core, no call (§6.3).
+        (derived, "`D`, `d` and `m`, not the `default` of the derive", 3),
     ] {
         assert_eq!(instances_of(&format!("{ID}{more}")), 2 + added, "{what}");
     }

@@ -13,11 +13,16 @@ use super::build::{cmp, stmt, tag_of, u32_lit};
 use super::{GenericArg, Lowerer, R, core_mode, internal};
 use crate::ir::*;
 
-/// The default of `ty` when it comes of its structure, with no declaration to
-/// call (§6.3), the one judgment of that: the element of an array is one
-/// value, evaluated once and copied.
+/// The default of `ty` when it is a literal or comes of its structure, with
+/// no declaration to call (§6.3), the one judgment of that: the literal of a
+/// number and of `Bool` (the `default()` of std is held equal to it by a
+/// test), and the element of an array is one value, evaluated once and copied.
 pub(super) fn structural_default(lw: &mut Lowerer, ty: CTy, span: Span) -> Option<R<Expr>> {
     let kind = match lw.m.tys.kind(ty).clone() {
+        TyKind::Int(_) => Ok(ExprKind::Lit(Lit::Int(0))),
+        TyKind::Float(FloatKind::F32) => Ok(ExprKind::Lit(Lit::F32(0.0))),
+        TyKind::Float(FloatKind::F64) => Ok(ExprKind::Lit(Lit::F64(0.0))),
+        TyKind::Bool => Ok(ExprKind::Lit(Lit::Bool(false))),
         TyKind::Unit => Ok(ExprKind::Lit(Lit::Unit)),
         TyKind::Tuple(ts) => ts.iter().map(|&t| default_value(lw, t, span)).collect::<R<_>>().map(ExprKind::Tuple),
         TyKind::Array(elem, n) => default_value(lw, elem, span).map(|e| ExprKind::Repeat { elem: Box::new(e), n }),

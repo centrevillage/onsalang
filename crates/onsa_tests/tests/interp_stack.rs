@@ -457,3 +457,33 @@ fn heavy_measure_the_stack_of_check_lowering_and_c() {
         assert!(deep_in_core > 0, "no form is deep in the Core");
     })
 }
+
+/// The stack the C backend uses on a chain of `n` declarations, and the
+/// zero a C initializer of an empty array of the last (`[S{n-1}; 0]`) is
+/// braced to (`consts::zero`, the first field of each struct down to a
+/// `U32`), checked.
+fn stack_of_the_zero_of_a_chain(n: usize) -> usize {
+    let mut src = String::from("pub struct S0 {\n  x: U32,\n}\n");
+    for i in 1..n {
+        src.push_str(&format!("pub struct S{i} {{\n  a: S{},\n}}\n", i - 1));
+    }
+    src.push_str(&format!("pub fn f(s: U32) -> U32 {{\n  let v: [S{}; 0] = []\n  v.len() + s\n}}\n", n - 1));
+    let module = lower_here(&src);
+    let opts =
+        onsa_backend_c::EmitOptions { prefix: Some("t_".into()), export_fns: vec!["t.f".into()], ..Default::default() };
+    let (unit, used) = painted(|| onsa_backend_c::emit(&module, &opts).unwrap_or_else(|d| panic!("{d:?}")));
+    let zero = format!("{{ {{ {}{{ .x = 0 }}{} }} }}", "{ .a = ".repeat(n - 1), " }".repeat(n - 1));
+    assert!(unit.source.contains(&zero), "{n}: no zero of the chain in the C");
+    used
+}
+
+/// R-319: the zero of a chain of 10000 declarations is made in a loop, on
+/// the stack of a command, from check through lowering to the C backend:
+/// the C backend uses no more stack on it than on a chain of 1000.
+#[test]
+fn the_zero_of_an_empty_array_of_a_chain_of_ten_thousand_declarations_is_made() {
+    let (short, long) =
+        onsa_diag::stack::run(|| (stack_of_the_zero_of_a_chain(1000), stack_of_the_zero_of_a_chain(10000)));
+    println!("the C backend: {short} bytes of stack at 1000, {long} at 10000");
+    assert!(long <= short, "{short} bytes of stack at 1000, {long} at 10000");
+}

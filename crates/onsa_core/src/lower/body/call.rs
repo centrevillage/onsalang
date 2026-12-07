@@ -136,9 +136,10 @@ pub(super) fn lower_call(
     let mut w = Waiting::new(lw, cx, e, &operands(cx, callee, args))?;
     match target {
         Target::Fn { def, of, inst } => {
-            // `T.default()` at a type with no declaration (§6.3): no other
-            // bound with members holds of it.
+            // `T.default()` at a number, `Bool` or a type with no
+            // declaration: the default of Core, the one place of it (§6.3).
             if let Some(of) = of.map(|t| lw.core_ty(t, &cx.args, span)).transpose()?
+                && lw.a.def(def).name == onsa_sema::def::DerivedFn::Default.name()
                 && let Some(value) = derived::structural_default(lw, of, span)
             {
                 return value;

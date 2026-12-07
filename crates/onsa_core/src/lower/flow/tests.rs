@@ -712,11 +712,12 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 }";
     let m = crate::tests::core(src);
     let init = crate::dump::dump_item(&m, "t.f.init");
-    assert_eq!(init.matches(".default()").count(), 2, "{init}");
+    // The default of `F32` is its literal (§6.3), no call.
+    assert_eq!(init.matches(".default()").count(), 0, "{init}");
     let loops: Vec<&str> = init.lines().filter(|l| l.trim_start().starts_with("for ")).collect();
     assert_eq!(loops.len(), 3, "{init}");
     // The defaults are of the replicas of `zs` alone, in the first loop.
-    let (first, second) = (at(&init, "[std.core.num.F32.default(); 4]"), at(&init, "4294967294:U32..="));
+    let (first, second) = (at(&init, "[0.0:F32; 4]"), at(&init, "4294967294:U32..="));
     assert!(loops[0].contains("for i@") && first < second, "{init}");
     // A loop over them makes no local of its own (its variable is of the `par~`).
     let f = m.fns.iter().find(|f| f.name == "t.f.init").expect("`init`");

@@ -190,9 +190,9 @@ pub enum InitArg {
     Const(ConstValue),
     /// An `Init`-rate expression: stored in the state as `<name>.init` (S-06).
     Init(ExprId),
-    /// The omitted `init` of a value type other than a number that satisfies
-    /// `Default`: `T.default()` (§11.4, S-29), a constant made at `init` and
-    /// at `reset` with no storage.
+    /// The omitted `init` of a value type that satisfies `Default`:
+    /// `T.default()` (§11.4, S-29), a constant made at `init` and at `reset`
+    /// with no storage. Core gives its value, the one place of it.
     Default,
 }
 

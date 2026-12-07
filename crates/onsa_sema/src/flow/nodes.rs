@@ -252,24 +252,15 @@ pub(in crate::flow) fn holds_state_but(ast: &Ast, e: ExprId, but: Option<ExprId>
     false
 }
 
-/// The omitted `init` of the delay `of` (§11.4, S-29): `T.default()`, a
-/// literal for a number (`0`, `+0.0`), else made of the type in Core, and
-/// the E0816 of a type that does not satisfy `Default`
-/// ([`crate::signal::no_default_signal`]). A value of the error type is not
-/// known, so no diagnostic (§18.1, R-271).
+/// The omitted `init` of the delay `of` (§11.4, S-29): `T.default()`, made
+/// of the type in Core (a literal of a number and of `Bool`, Core's
+/// `structural_default`), and the E0816 of a type that does not satisfy
+/// `Default` ([`crate::signal::no_default_signal`]). A value of the error
+/// type is not known, so no diagnostic (§18.1, R-271): it satisfies the bound.
 pub(super) fn default_init(a: &Analysis, ty: TyId, span: Span, of: Delay) -> Result<InitArg, Diagnostic> {
-    match a.types.get(ty) {
-        Ty::Int(_) | Ty::Error => Ok(InitArg::Const(ConstValue::Int(0))),
-        Ty::Float(_) => Ok(InitArg::Const(ConstValue::Float(0.0))),
-        _ => match crate::signal::no_default_signal(
-            a,
-            ty,
-            span,
-            &format!("the omitted `init` of `{}~`", of.name()),
-            "§11.4",
-        ) {
-            Some(d) => Err(d),
-            None => Ok(InitArg::Default),
-        },
+    let what = format!("the omitted `init` of `{}~`", of.name());
+    match crate::signal::no_default_signal(a, ty, span, &what, "§11.4") {
+        Some(d) => Err(d),
+        None => Ok(InitArg::Default),
     }
 }

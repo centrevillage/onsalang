@@ -74,20 +74,30 @@ pub(super) fn array_init(cx: &Cx, ty: CTy, parts: &[String]) -> String {
     }
 }
 
-/// A zero of the type `ty` as a C initializer, braced to its first scalar.
-fn zero(cx: &Cx, ty: CTy) -> String {
-    match cx.kind(ty) {
-        TyKind::Array(..) => array_init(cx, ty, &[]),
-        TyKind::Struct(id) => match cx.fields(*id).first() {
-            Some((n, t)) => format!("{{ .{} = {} }}", ident(n), zero(cx, *t)),
-            None => "{ 0 }".into(),
-        },
-        TyKind::Tuple(ts) => match ts.first() {
-            Some(t) => format!("{{ .f0 = {} }}", zero(cx, *t)),
-            None => "{ 0 }".into(),
-        },
-        // A tag, a pointer or a unit first.
-        TyKind::Enum(_) | TyKind::Unit | TyKind::Span(_) | TyKind::Buf(_) => "{ 0 }".into(),
-        _ => "0".into(),
-    }
+/// A zero of the type `ty` as a C initializer, braced to its first scalar:
+/// down the first parts in a loop, so a chain of declarations takes no stack
+/// of Rust (R-319).
+fn zero(cx: &Cx, mut ty: CTy) -> String {
+    let (mut open, mut closes) = (String::new(), 0);
+    let last = loop {
+        let (head, braces, next) = match cx.kind(ty) {
+            // The braces of `array_init` of none.
+            TyKind::Array(el, _) => ("{ { ".to_string(), 2, *el),
+            TyKind::Struct(id) => match cx.fields(*id).first() {
+                Some((n, t)) => (format!("{{ .{} = ", ident(n)), 1, *t),
+                None => break "{ 0 }",
+            },
+            TyKind::Tuple(ts) => match ts.first() {
+                Some(t) => ("{ .f0 = ".to_string(), 1, *t),
+                None => break "{ 0 }",
+            },
+            // A tag, a pointer or a unit first.
+            TyKind::Enum(_) | TyKind::Unit | TyKind::Span(_) | TyKind::Buf(_) => break "{ 0 }",
+            _ => break "0",
+        };
+        open.push_str(&head);
+        closes += braces;
+        ty = next;
+    };
+    format!("{open}{last}{}", " }".repeat(closes))
 }

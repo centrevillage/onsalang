@@ -285,6 +285,43 @@ fn interp_api_calls_functions_directly() {
     });
 }
 
+/// The default of a number and of `Bool` is a literal of Core (§6.3, the
+/// one place of it, W8-07 5c), and the `default()` of std gives the same
+/// value, bit for bit: `T.default()` of a type parameter lowers to the
+/// literal, `F32.default()` to the call of std, and the tests compare them.
+#[test]
+fn the_literal_defaults_of_core_are_the_defaults_of_std() {
+    use onsa_core::{ExprKind, Lit};
+    let floats = onsa_sema::prim::FLOATS.map(|k| (k.name(), ".to_bits()"));
+    let types: Vec<_> =
+        onsa_sema::prim::INTS.iter().map(|k| (k.name(), "")).chain(floats).chain([("Bool", "")]).collect();
+    let mut src = String::from("fn d[T: Default]() -> T {\n  T.default()\n}\n");
+    for (t, bits) in &types {
+        src.push_str(&format!("test \"{t}\" {{\n  assert d::[{t}](){bits} == {t}.default(){bits}\n}}\n"));
+    }
+    let (tests, _) = run(&src);
+    assert_eq!(tests.len(), types.len());
+    for (name, msg) in tests {
+        assert!(msg.is_none(), "test {name:?} failed: {}", msg.unwrap());
+    }
+    let (_, analyzed) = load(&src);
+    let module = onsa_driver::lower_core(&analyzed).unwrap();
+    let literal = |f: &onsa_core::FnDef| {
+        let value = f.body.as_ref().and_then(|b| b.value.as_deref()).map(|v| &v.kind);
+        match value {
+            Some(ExprKind::Lit(Lit::Int(0) | Lit::Bool(false))) => true,
+            Some(ExprKind::Lit(Lit::F32(v))) => v.to_bits() == 0,
+            Some(ExprKind::Lit(Lit::F64(v))) => v.to_bits() == 0,
+            _ => false,
+        }
+    };
+    let std_calls = module.fns.iter().filter(|f| f.name.starts_with("std.") && f.name.ends_with(".default")).count();
+    assert_eq!(std_calls, types.len());
+    let instances: Vec<_> = module.fns.iter().filter(|f| f.name.starts_with("t.d")).collect();
+    assert_eq!(instances.len(), types.len(), "{:?}", instances.iter().map(|f| &f.name).collect::<Vec<_>>());
+    assert!(instances.iter().all(|f| literal(f)), "{:?}", instances.iter().map(|f| &f.body).collect::<Vec<_>>());
+}
+
 // ---- the normalization keeps what the tests record (W8-03, part 1 2.8, C1) ----------------------
 
 /// The records of the tests of `src` (of the file `path`) normalized and
