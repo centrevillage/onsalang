@@ -210,7 +210,6 @@ features! {
     /// `{}`, `{}`: the flow's state type and the type that holds it.
     BulkInType: CBackend, "a flow with a bulk region (`{}`) used inside another type (`{}`)",
         Some("export the flow on its own");
-    BulkBuild: CBackend, "building a flow state with a bulk region anywhere but in its `init`", None;
     BulkCopy: CBackend, "copying a flow state with a bulk region", None;
     /// `{}`: the type's name.
     OpaqueType: CBackend, "the opaque type `{}`", None;

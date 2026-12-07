@@ -1,7 +1,8 @@
 //! The local of the caller's slot of an `sret` function (§12.7, W8-05,
 //! `FnDef::ret_local`): judged once of each function, after the normal
 //! form, before `storage::hoisted`. The one choice of the NRVO: what the
-//! copies counted (`lower::moves`), the C backend (`out`) and V-14 read.
+//! copies counted (`lower::moves`), the C backend (`out`) and V-14 read;
+//! and how the body makes it (`ResultBy`).
 
 use crate::ir::*;
 use crate::owns::ends;
@@ -91,12 +92,18 @@ pub(crate) fn whole(e: &Expr) -> Option<LocalId> {
     }
 }
 
-/// `FnDef::ret_local` of each function (`finish`).
+/// `FnDef::ret_local` of each function (`finish`): of the NRVO's local,
+/// made by its `let`, or field by field when the body has none (V-14);
+/// else a new local, not named.
 pub(crate) fn place(m: &mut Module) {
     for f in m.fns.iter_mut().filter(|f| f.sret && f.body.is_some()) {
-        f.ret_local = Some(nrvo(f).unwrap_or_else(|| {
-            f.locals.push(Local::value("__ret", f.ret));
-            LocalId(f.locals.len() as u32 - 1)
-        }));
+        f.ret_local = Some(match (nrvo(f), f.body.as_ref()) {
+            (Some(local), Some(b)) if returned(b, Some(local)).let_ => ResultLocal { local, by: ResultBy::Let },
+            (Some(local), _) => ResultLocal { local, by: ResultBy::Fields },
+            (None, _) => {
+                f.locals.push(Local::value("__ret", f.ret));
+                ResultLocal { local: LocalId(f.locals.len() as u32 - 1), by: ResultBy::Unnamed }
+            }
+        });
     }
 }

@@ -129,7 +129,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             if set.contains(&(x as *const Expr)) {
                 self.build(d, x, set)?;
             } else {
-                self.assign_value(d, x, false, false)?;
+                self.assign_value(d, x, false)?;
             }
         }
         Ok(())

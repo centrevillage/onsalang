@@ -200,7 +200,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     fn local(&self, l: LocalId) -> R<&LocalC> {
-        self.out_named.set(self.out_named.get() || Some(l) == self.def.ret_local);
+        self.out_named.set(self.out_named.get() || Some(l) == self.def.result_local());
         self.locals.get(&l).ok_or_else(|| internal("unknown local"))
     }
 

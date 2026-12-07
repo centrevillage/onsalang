@@ -456,6 +456,9 @@ impl Owned {
         for p in &f.params {
             mode[p.local.0 as usize] = Some(p.mode);
         }
+        // Live at the entry, as a parameter: the local of the result made field by field.
+        let fields = f.ret_local.filter(|r| r.by == ResultBy::Fields).map(|r| r.local);
+        let entry = |l: LocalId| mode[l.0 as usize].is_some() || fields == Some(l);
         let mut o = Owned { taking: true, leaves: leaves.clone(), ..Owned::default() };
         for (i, l) in f.locals.iter().enumerate() {
             let facts = m.facts(l.ty);
@@ -469,7 +472,7 @@ impl Owned {
         o.now = St { p: vec![0; o.kept.len().div_ceil(64) * PLANES], ..St::default() };
         let mut exit = vec![0; o.kept.len().div_ceil(64)];
         for (n, k) in o.kept.iter().enumerate() {
-            o.now.set(n, if mode[k.local.0 as usize].is_some() { LIVE } else { UNDEF });
+            o.now.set(n, if entry(k.local) { LIVE } else { UNDEF });
             if k.drops && mode[k.local.0 as usize] != Some(Mode::Inout) {
                 exit[n / 64] |= 1 << (n % 64);
             }

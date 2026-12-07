@@ -285,6 +285,65 @@ fn interp_api_calls_functions_directly() {
     });
 }
 
+/// W8-07 U6: the local of the result made field by field
+/// (`ResultBy::Fields`) is, at the entry, a state of fields not written: a
+/// read of a field not written is an internal error at the node that reads
+/// it; of one written, its value; the `init` of a flow is made so.
+#[test]
+fn the_result_made_by_field_is_unset_at_the_entry() {
+    use onsa_core::*;
+    let (_, analyzed) = load("pub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n");
+    let mut module = onsa_driver::lower_core(&analyzed).unwrap();
+    let init = module.fns[module.flows[0].fns.init.0 as usize].clone();
+    assert_eq!(init.ret_local.map(|r| r.by), Some(ResultBy::Fields));
+    let state = module.flows[0].fns.state;
+    let TypeDefKind::Struct { fields } = &module.ty(state).kind else { panic!("a state of fields") };
+    let st = module.tys.ids().find(|&t| *module.tys.kind(t) == TyKind::Struct(state)).expect("the type of the state");
+    let (f0, at) = (fields[0].1, onsa_diag::Span::new(onsa_diag::FileId(0), 7, 9));
+    let s0 = || Place::Field(Box::new(Place::Local(LocalId(0))), 0);
+    let read =
+        Expr::new(f0, at, ExprKind::Field { base: Box::new(Expr::new(st, at, ExprKind::Local(LocalId(0)))), index: 0 });
+    let zero = module.fns.iter().find_map(|f| {
+        f.body.as_ref()?.stmts.iter().find_map(|x| match &x.kind {
+            StmtKind::Assign(Place::Field(_, 0), v) if v.ty == f0 && matches!(v.kind, ExprKind::Lit(_)) => {
+                Some(v.clone())
+            }
+            _ => None,
+        })
+    });
+    let zero = zero.expect("a literal of the first field");
+    let (write, let_y) = (
+        Stmt { span: at, kind: StmtKind::Assign(s0(), zero) },
+        Stmt { span: at, kind: StmtKind::Let(LocalId(1), read) },
+    );
+    for stmts in [vec![let_y.clone()], vec![write, let_y]] {
+        let written = stmts.len() == 2;
+        let mut g = init.clone();
+        (g.name, g.params, g.ret, g.sret, g.locals, g.hoisted) =
+            ("g".into(), vec![], st, true, vec![Local::value("s", st), Local::value("y", f0)], vec![]);
+        g.ret_local = Some(ResultLocal { local: LocalId(0), by: ResultBy::Fields });
+        g.body =
+            Some(Block { stmts, value: Some(Box::new(Expr::new(st, at, ExprKind::Move(Place::Local(LocalId(0)))))) });
+        module.fns.push(g);
+        let id = FnId(module.fns.len() as u32 - 1);
+        onsa_diag::stack::run(|| {
+            let run = || Interp::new(&module).call(id, Vec::new());
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+                Ok(v) => assert!(written && v.is_ok(), "{v:?}"),
+                Err(p) => {
+                    let b = p
+                        .downcast::<onsa_diag::internal::InternalBug>()
+                        .unwrap_or_else(|p| std::panic::resume_unwind(p));
+                    assert_eq!(
+                        (written, b.span, b.message.as_str()),
+                        (false, Some(at), "a read of a place not yet written")
+                    );
+                }
+            }
+        });
+    }
+}
+
 /// W8-07 U5: an `Unset` of the type of the state of a flow is unset by
 /// field (`FlowMeta::states`): a read of a field not written, of the place
 /// or of the value moved out of it, is an internal error at the node that

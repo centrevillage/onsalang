@@ -57,6 +57,27 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
     }
 
+    /// The local `l` of the result made field by field (`ResultBy::Fields`), at
+    /// the head: all its bytes 0, of a bulk region too, its pointer kept (K13).
+    pub(super) fn zero_result(&mut self, l: LocalId) -> R<()> {
+        let target = self.local(l)?.lvalue();
+        let bulk = match self.kind(self.local_ty(l)) {
+            TyKind::Struct(id) => self.cx.bulk.get(id).cloned(),
+            _ => None,
+        };
+        let Some(b) = bulk else {
+            self.line(&format!("memset(&{target}, 0, sizeof {target});"));
+            return Ok(());
+        };
+        self.open("{");
+        self.line(&format!("void* onsa_b = {target}.bulk;"));
+        self.line(&format!("memset(&{target}, 0, sizeof {target});"));
+        self.line(&format!("{target}.bulk = onsa_b;"));
+        self.line(&format!("{} memset(onsa_b, 0, sizeof({}));", if_("onsa_b"), b.struct_name));
+        self.close("}");
+        Ok(())
+    }
+
     /// Store the value of `e` into the C lvalue `target` of type `ty`.
     pub(super) fn assign_into(&mut self, target: &str, ty: CTy, e: &Expr) -> R<()> {
         self.assign_to((target, ty, None), e)
@@ -68,7 +89,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // The place itself (`p = if c { … } else { p }`): read, not written
         // (S-288); of the result, the local built in it (NRVO), nothing.
         let itself = place.zip(e.read_place()).is_some_and(|(p, q)| p.same_path(&q));
-        let result = matches!(place, Some(Place::Local(l)) if Some(*l) == self.def.ret_local);
+        let result = matches!(place, Some(Place::Local(l)) if Some(*l) == self.def.result_local());
         if result && itself {
             return Ok(());
         }
@@ -77,39 +98,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if let Some(set) = self.apart(e) {
             return self.build(d, e, &set);
         }
-        self.assign_value(d, e, result, itself)
+        self.assign_value(d, e, itself)
     }
 
-    /// [`Self::assign_to`] of a value not built apart: `result` when `d` is
-    /// the local of the result, `itself` when `e` reads the place `d` is.
-    pub(super) fn assign_value(
-        &mut self,
-        d @ (target, ty, _): Dest<'_>,
-        e: &Expr,
-        result: bool,
-        itself: bool,
-    ) -> R<()> {
+    /// [`Self::assign_to`] of a value not built apart: `itself` when `e`
+    /// reads the place `d` is.
+    pub(super) fn assign_value(&mut self, d @ (target, ty, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
             ExprKind::Zeroed if self.cx.m.tys.is_aggregate(ty) => {
-                let bulk = match self.kind(ty) {
-                    TyKind::Struct(id) => self.cx.bulk.get(id).cloned(),
-                    _ => None,
-                };
-                match bulk {
-                    Some(b) if result => {
-                        // The bulk pointer is set by the caller; zero both regions.
-                        self.open("{");
-                        self.line(&format!("void* onsa_b = {target}.bulk;"));
-                        self.line(&format!("memset(&{target}, 0, sizeof {target});"));
-                        self.line(&format!("{target}.bulk = onsa_b;"));
-                        self.line(&format!("{} memset(onsa_b, 0, sizeof({}));", if_("onsa_b"), b.struct_name));
-                        self.close("}");
-                    }
-                    Some(_) => {
-                        return Err(unsupported(e.span, Feature::BulkBuild, &[]));
-                    }
-                    None => self.line(&format!("memset(&{target}, 0, sizeof {target});")),
-                }
+                self.line(&format!("memset(&{target}, 0, sizeof {target});"));
                 Ok(())
             }
             ExprKind::Call { fn_, args } if self.cx.m.fn_(*fn_).sret => {

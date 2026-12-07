@@ -44,7 +44,7 @@ pub(crate) fn hoisted(m: &Module, f: &FnDef) -> Vec<LocalId> {
         s.roots(v, &mut roots);
         out.extend(roots.into_iter().filter(|r| s.declared[r.0 as usize] >= inside));
     }
-    out.into_iter().filter(|&l| Some(l) != f.ret_local).collect()
+    out.into_iter().filter(|&l| Some(l) != f.result_local()).collect()
 }
 
 struct Storage<'a> {

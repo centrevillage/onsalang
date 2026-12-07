@@ -24,7 +24,8 @@ fn body(variants: &[&[CTy]], make: impl FnOnce(&mut Types) -> (Vec<Local>, Vec<S
     let variants = variants.iter().zip(["A", "B"]).map(|(ts, n)| (n.to_string(), ts.to_vec())).collect();
     m.types[0] = TypeDef { name: "m.E".into(), kind: TypeDefKind::Enum { variants } };
     let g = &mut m.fns[1];
-    (g.params[0].ty, g.ret, g.sret, g.ret_local) = (pair, pair, true, Some(LocalId(1)));
+    (g.params[0].ty, g.ret, g.sret, g.ret_local) =
+        (pair, pair, true, Some(ResultLocal { local: LocalId(1), by: ResultBy::Unnamed }));
     g.locals = vec![Local::value("x", pair), Local::value("r", pair)];
     g.body = Some(Block { stmts: Vec::new(), value: Some(Box::new(local(0, pair))) });
     let (locals, stmts) = make(&mut m.tys);

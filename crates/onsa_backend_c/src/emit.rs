@@ -18,7 +18,7 @@ use onsa_core::prim::{MathFn, Prim};
 use onsa_core::walk::{Met, Shape, shape, walk_block, walk_decls};
 use onsa_core::{
     BinOp, Block, Bounds, CTy, CmpOp, ConstId, Expr, ExprKind, FloatKind, FnDef, FnId, IntKind, Lit, LocalId, LogicOp,
-    Mode, Module, Overflow, Place, Stmt, StmtKind, TyKind, TypeDefKind, TypeId, Types, UnOp,
+    Mode, Module, Overflow, Place, ResultBy, ResultLocal, Stmt, StmtKind, TyKind, TypeDefKind, TypeId, Types, UnOp,
 };
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Span, Stage};

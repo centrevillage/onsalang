@@ -62,7 +62,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
         // The local of the result is `*out` (§12.7, NRVO or not): its `let`
         // and the values returned are written there.
-        if let Some(l) = def.ret_local {
+        if let Some(l) = def.result_local() {
             self.locals.insert(l, LocalC { name: "out".into(), ptr: true });
         }
 
@@ -80,11 +80,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             self.locals.insert(l, LocalC { name, ptr: false });
         }
         let first_stmt = self.out.len();
+        if let Some(ResultLocal { local, by: ResultBy::Fields }) = def.ret_local {
+            self.zero_result(local)?;
+        }
         for s in &body.stmts {
             self.stmt(s)?;
         }
         if let Some(v) = &body.value {
-            if let Some(r) = def.ret_local {
+            if let Some(r) = def.result_local() {
                 self.store_in(r, v)?;
             } else if def.ret == Types::UNIT {
                 self.expr_stmt(v)?;

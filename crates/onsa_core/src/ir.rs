@@ -321,8 +321,8 @@ pub struct FnDef {
     pub sret: bool,
     /// Of an `sret` function with a body, the local of the caller's slot
     /// (V-14, `lower::result`): the local every value returned is a whole
-    /// read of (NRVO), else one the body does not name.
-    pub ret_local: Option<LocalId>,
+    /// read of (NRVO), else one the body does not name; and how it is made.
+    pub ret_local: Option<ResultLocal>,
     pub rt: bool,
     pub locals: Vec<Local>,
     /// `None`: declared only (`target` functions the backend provides).
@@ -338,11 +338,38 @@ pub struct FnDef {
     pub test: Option<TestMark>,
     /// The declaration this function is an instance of, which a diagnostic
     /// names (§18.1). `None`: only lowering makes it (`__eq`, what a flow
-    /// generates but its members, §11.6); V-27 reads it.
+    /// generates but its members, §11.6); V-14 and V-27 read it.
     pub decl: Option<DefId>,
     /// The locals declared in a scope whose storage a view out of it reads,
     /// stored at the function's level (R-481, `lower::storage`), ascending.
     pub hoisted: Vec<LocalId>,
+}
+
+/// The local of the result of an `sret` function with a body (`FnDef::ret_local`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResultLocal {
+    pub local: LocalId,
+    pub by: ResultBy,
+}
+
+/// How the body makes the local of its result, recorded once
+/// (`lower::result`): what V-04, V-11, V-14, the interpreter and C read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultBy {
+    /// By a `let` (NRVO, §12.7).
+    Let,
+    /// Field by field, with no `let`, in a function lowering makes (`init`,
+    /// D-03): defined and live at the entry, no part written (of C, all 0).
+    Fields,
+    /// Not named by the body.
+    Unnamed,
+}
+
+impl FnDef {
+    /// The local of the result ([`FnDef::ret_local`]).
+    pub fn result_local(&self) -> Option<LocalId> {
+        self.ret_local.map(|r| r.local)
+    }
 }
 
 /// The mark of the function of a `test` block (spec §11.8, S-55): a test is

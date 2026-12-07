@@ -434,6 +434,27 @@ mod tests {
         }
     }
 
+    /// W8-07 U6 (K13): the `init` of a flow of a bulk region makes its state
+    /// field by field (`ResultBy::Fields`) after all its bytes are 0 at the
+    /// head, the region's too, the pointer the caller set kept.
+    #[test]
+    fn the_init_of_a_bulk_state_zeroes_both_regions_at_its_head() {
+        let text = "pub flow d(x: F32 at sample) -> F32 at sample {\n  delay~(x, 4096)\n}\n";
+        let files = vec![crate::SourceFile { path: "a.onsa".into(), text: text.into() }];
+        let mut loaded = Loaded::from_input(PackageInput { files, ..Default::default() }).unwrap();
+        let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        let bulk_threshold = Some(1024);
+        let module = crate::lower_core_with(&analyzed, &LowerOptions { bulk_threshold, ..Default::default() });
+        let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        let exports = vec![ExportFlow { flow: "d".into() }];
+        let opts = EmitOptions { prefix: Some("p_".into()), exports, bulk_threshold, ..Default::default() };
+        let c = onsa_backend_c::emit(&module, &opts).unwrap_or_else(|e| panic!("{e:?}")).source;
+        let head = "float sample_rate) {\n  (void)cfg;\n  (void)sample_rate;\n  {\n    void* onsa_b = (*out).bulk;\n    \
+                    memset(&(*out), 0, sizeof (*out));\n    (*out).bulk = onsa_b;\n    \
+                    if (onsa_b) memset(onsa_b, 0, sizeof(a__d__State__Bulk));\n  }\n";
+        assert!(c.contains(head), "{c}");
+    }
+
     /// S-154, S-827, §18.1: the build of a target reports the manifest's
     /// diagnostics and the E0200 of that target's values together, before
     /// the sources; another target's values are not its; a name not in the

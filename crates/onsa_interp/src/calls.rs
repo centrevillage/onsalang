@@ -3,11 +3,11 @@
 
 use std::cell::{Cell, RefCell};
 
-use onsa_core::{ConstId, FnId, Mode};
+use onsa_core::{ConstId, FnId, Mode, ResultBy, ResultLocal};
 use onsa_diag::Span;
 
 use crate::place::{ArgVal, Frame, Loc};
-use crate::value::{Slot, Value, slot};
+use crate::value::{Slot, Value, slot, unset};
 use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, STACK_RESERVE, Signal, internal, panic};
 
 pub(super) enum ConstState {
@@ -231,7 +231,8 @@ impl<'m> Interp<'m> {
         internal(f.span, format!("a call of `{}`, which has no body", f.name))
     }
 
-    /// The frame of a call of `fn_`, with the parameters bound to `args`.
+    /// The frame of a call of `fn_`, with the parameters bound to `args`, and
+    /// the local of the result made field by field with no part written.
     #[inline(never)]
     fn bind_params(&self, fn_: FnId, args: Vec<ArgVal>) -> R<Frame> {
         let f = self.m.fn_(fn_);
@@ -247,6 +248,9 @@ impl<'m> Interp<'m> {
                 (_, ArgVal::Place(pr)) => Loc::Slot(slot(self.read(&pr, f.span)?)),
             };
             frame.locals[p.local.0 as usize] = Some(loc);
+        }
+        if let Some(ResultLocal { local, by: ResultBy::Fields }) = f.ret_local {
+            frame.locals[local.0 as usize] = Some(Loc::Slot(slot(unset(self.m, f.locals[local.0 as usize].ty))));
         }
         Ok(frame)
     }

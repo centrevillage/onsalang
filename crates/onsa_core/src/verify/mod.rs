@@ -194,6 +194,10 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             v.same(v.local_ty(p.local)?, p.ty, "parameter")?;
             v.define(p.local, false)?;
         }
+        // V-04: the local of the result made field by field is at the entry.
+        if let Some(ResultLocal { local, by: ResultBy::Fields }) = f.ret_local {
+            v.define(local, false)?;
+        }
         v.owned_start()?;
         v.result(f, body)?;
         // `onsa test` calls a test with nothing and keeps no value (§11.8).

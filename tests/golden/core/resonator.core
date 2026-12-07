@@ -26,7 +26,6 @@ rt fn resonator.resonator.tick(inout s: resonator.resonator.State, x: F32) -> F3
   __out
 }
 fn resonator.resonator.init(cfg: resonator.resonator.Config, sample_rate: F32) -> resonator.resonator.State sret s {
-  let s: resonator.resonator.State = zeroed:resonator.resonator.State
   s.0 = sample_rate
   s.3 = 0.0:F32
   s.4 = 0.0:F32

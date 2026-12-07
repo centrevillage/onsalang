@@ -17,7 +17,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn stmt_of(&mut self, s: &Stmt) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => {
-                if self.def.hoisted.contains(l) || Some(*l) == self.def.ret_local {
+                if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
                     return self.store_in(*l, e);
                 }
                 let ty = self.local_ty(*l);
@@ -126,7 +126,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             StmtKind::Return(Some(e)) => {
-                if let Some(r) = self.def.ret_local {
+                if let Some(r) = self.def.result_local() {
                     self.store_in(r, e)?;
                     self.line("return;");
                 } else if self.def.ret == Types::UNIT {

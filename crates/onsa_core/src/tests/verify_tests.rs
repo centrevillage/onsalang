@@ -256,7 +256,7 @@ fn the_local_of_the_result_is_one_of_the_type_returned() {
     m.fns.push(f("g", vec![c], s, locals, vec![st(StmtKind::Let(LocalId(1), lit_s()))], b));
     m.fns[0].sret = true;
     crate::lower::result::place(&mut m);
-    assert_eq!(m.fns[0].ret_local, Some(LocalId(1)));
+    assert_eq!(m.fns[0].ret_local, Some(ResultLocal { local: LocalId(1), by: ResultBy::Let }));
     let mut ok = m.clone();
     ok.fill_all_facts();
     verify(&ok).expect("the NRVO");
@@ -267,7 +267,10 @@ fn the_local_of_the_result_is_one_of_the_type_returned() {
     };
     broken(&|f| f.ret_local = None, "an sret function with no local of its result");
     broken(&|f| f.sret = false, "sret flag does not match");
-    broken(&|f| f.ret_local = Some(LocalId(0)), "the local 0 of the result is of no value of its own");
+    broken(
+        &|f| f.ret_local.as_mut().unwrap().local = LocalId(0),
+        "the local 0 of the result is of no value of its own",
+    );
     broken(&|f| f.locals[1].kind = LocalKind::Alias { write: false }, "is of no value of its own");
     broken(&|f| f.hoisted = vec![LocalId(1)], "the local 1 of the result is hoisted");
     // `if c { return S { a: 1 } }` before the tail `b`.
@@ -281,17 +284,17 @@ fn the_local_of_the_result_is_one_of_the_type_returned() {
     let mut m = base();
     m.tys.intern(TyKind::Struct(TypeId(0)));
     let mut m = with_g(m, lit_s());
-    assert_eq!(m.fns[0].ret_local, Some(LocalId(0)));
+    assert_eq!(m.fns[0].ret_local, Some(ResultLocal { local: LocalId(0), by: ResultBy::Unnamed }));
     m.fns[0].locals[0].ty = Types::U32;
     rejected(&m, Rule::V14, "the local 0 of the result is of another type than the result");
     m.fns[0].locals[0].ty = s;
     let named = Expr::new(s, sp(), ExprKind::Local(LocalId(0)));
     m.fns[0].body.as_mut().unwrap().stmts.push(st(StmtKind::Expr(named)));
-    rejected(&m, Rule::V14, "the local 0 of the result is named by the body with no `let`");
+    rejected(&m, Rule::V14, "the local 0 of the result is named by the body, and made by none");
     // On a function of a scalar.
     let mut m = with_g(base(), one());
     m.fns[0].locals.push(Local::value("r", Types::U32));
-    m.fns[0].ret_local = Some(LocalId(0));
+    m.fns[0].ret_local = Some(ResultLocal { local: LocalId(0), by: ResultBy::Let });
     rejected(&m, Rule::V14, "the local 0 of the result is of a function of no sret");
 }
 

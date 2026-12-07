@@ -14,12 +14,10 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
         return Err(internal(g.span, "`init` with another number of parameters"));
     };
     let (cfg, sr) = (cfg.clone(), sr.clone());
+    // The local of the result, written field by field, with no `let`
+    // (`ResultBy::Fields`, D-03): of the fields `Later`, not at all.
     let s = g.temp("s", state_ty);
     let span = g.span;
-    g.stmts.push(stmt(
-        span,
-        StmtKind::Let(LocalId(s.as_place().map(|p| p.root()).unwrap().0), Expr::new(state_ty, span, ExprKind::Zeroed)),
-    ));
     g.flow().now.sample_rate = sr.clone();
     g.flow().push_scope(s.clone());
     g.slots(info, &mut lw.m.tys)?;

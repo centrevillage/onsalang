@@ -35,7 +35,6 @@ rt fn echo.echo.tick(inout s: echo.echo.State, x: F32) -> F32 {
   __out
 }
 fn echo.echo.init(cfg: echo.echo.Config, sample_rate: F32) -> echo.echo.State sret s {
-  let s: echo.echo.State = zeroed:echo.echo.State
   s.0 = sample_rate
   s.3 = [0.0:F32; 96001]
   s.4 = 0:U32

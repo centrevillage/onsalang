@@ -40,7 +40,7 @@ pub fn collect(m: &Module) -> Vec<MoveSite> {
     let mut out = Vec::new();
     for (i, f) in m.fns.iter().enumerate() {
         let Some(body) = &f.body else { continue };
-        let ret = f.ret_local.map(Place::Local);
+        let ret = f.result_local().map(Place::Local);
         let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref() };
         block_children(body, Role::Dest, &mut |p| match p {
             Part::Stmt(s) => cx.stmt(s),

@@ -42,7 +42,7 @@ fn each(i: &Expr, loops: &[Loop], used: &mut Vec<LocalId>) -> Option<i128> {
 
 /// The local of the place `init` writes and returns, the one place of it.
 fn place(f: &FnDef) -> Option<LocalId> {
-    f.ret_local
+    f.result_local()
 }
 
 impl<'a> V<'a> {

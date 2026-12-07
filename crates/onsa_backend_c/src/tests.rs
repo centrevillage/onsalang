@@ -543,7 +543,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
         test: None,
         decl: None,
         hoisted: vec![LocalId(3)],
-        ret_local: Some(LocalId(2)),
+        ret_local: Some(ResultLocal { local: LocalId(2), by: ResultBy::Let }),
     };
     // f(c, y) -> F32 { let a = g(c, y); a[0] }
     let call = ExprKind::Call {
@@ -1065,7 +1065,7 @@ fn a_build_is_a_loop_that_makes_each_element_in_place() {
     let (arr0, tups) = (m.tys.intern(TyKind::Array(f32t, 0)), m.tys.intern(TyKind::Array(tup, 2)));
     let pair = e(tup, ExprKind::Tuple(vec![e(Types::BOOL, ExprKind::Lit(Lit::Bool(true))), local(0, i32t)]));
     let g = &mut m.fns[1];
-    (g.ret, g.sret, g.ret_local) = (tup, true, Some(LocalId(1)));
+    (g.ret, g.sret, g.ret_local) = (tup, true, Some(ResultLocal { local: LocalId(1), by: ResultBy::Let }));
     g.locals.push(Local::value("__ret", tup));
     g.body = Some(Block {
         stmts: vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(1), pair) }],

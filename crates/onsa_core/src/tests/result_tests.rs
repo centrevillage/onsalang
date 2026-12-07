@@ -142,7 +142,7 @@ fn each_sret_function_with_a_body_has_a_local_of_its_result() {
     m.fns.push(FnDef { sret: false, ..def(Vec::new(), Some(n(1))) });
     m.fns.push(FnDef { body: None, ..def(Vec::new(), None) });
     place(&mut m);
-    let got: Vec<_> = m.fns.iter().map(|f| f.ret_local).collect();
-    assert_eq!(got, [Some(LocalId(1)), Some(LocalId(3)), None, None]);
+    let got: Vec<_> = m.fns.iter().map(|f| f.ret_local.map(|r| (r.local, r.by))).collect();
+    assert_eq!(got, [Some((LocalId(1), ResultBy::Let)), Some((LocalId(3), ResultBy::Unnamed)), None, None]);
     assert_eq!((m.fns[1].locals[3].name.as_str(), m.fns[1].locals[3].kind), ("__ret", LocalKind::Value));
 }

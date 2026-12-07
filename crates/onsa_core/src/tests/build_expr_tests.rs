@@ -291,6 +291,7 @@ fn the_leaf_of_a_test_is_a_value_of_any_type() {
     let drop = st(StmtKind::Drop { place: Place::Local(LocalId(5)), when: DropWhen::Sure, via: None });
     let body = g.body.as_mut().unwrap();
     body.stmts = vec![st(StmtKind::Let(LocalId(5), b)), st(StmtKind::Expr(tag)), drop, let_ys(iota(I))];
+    crate::lower::result::place(&mut m);
     let text = format!("{:?}", m.fns[0].body);
     assert_eq!(verify_form(&m, Form::Normal), Ok(()), "{text}");
     let mut other = Types::default();
