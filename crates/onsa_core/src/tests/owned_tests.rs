@@ -25,7 +25,22 @@ pub fn kinds4(move w: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {\n  0\n}\n";
 fn module() -> &'static Module {
     use std::sync::OnceLock;
     static M: OnceLock<Module> = OnceLock::new();
-    M.get_or_init(|| super::core(SRC))
+    M.get_or_init(|| {
+        let mut m = super::core(SRC);
+        for k in m.tys.kinds().to_vec() {
+            let t = m.tys.intern(k);
+            m.leaf(t, sp());
+        }
+        m
+    })
+}
+
+/// A value of `ty` of no effect: the leaf of it [`module`] adds
+/// (`Module::leaf`, of each type).
+fn leaf(ty: CTy) -> Expr {
+    let c =
+        module().consts.iter().position(|c| c.ty == ty && c.name.starts_with("__leaf")).expect("a leaf of the type");
+    Expr::new(ty, sp(), ExprKind::Const(ConstId(c as u32)))
 }
 
 fn fn_id(m: &Module, name: &str) -> FnId {
@@ -131,7 +146,7 @@ fn i(p: Place) -> Stmt {
 }
 
 fn made(l: u32) -> Expr {
-    Expr::new(ty_of(l), sp(), ExprKind::Zeroed)
+    leaf(ty_of(l))
 }
 
 fn l(x: u32) -> Stmt {
@@ -140,7 +155,7 @@ fn l(x: u32) -> Stmt {
 
 fn s(p: Place) -> Stmt {
     let ty = ty_at(&p);
-    st(StmtKind::Assign(p, Expr::new(ty, sp(), ExprKind::Zeroed)))
+    st(StmtKind::Assign(p, leaf(ty)))
 }
 
 fn n(v: i128) -> Expr {
@@ -411,7 +426,7 @@ fn v11_accepts_the_paths_that_leave_a_local_live_where_it_is_used() {
     let tail = |p: u32| Block { stmts: vec![], value: Some(Box::new(local(p))) };
     let tails = Expr::new(tys().h, sp(), ExprKind::IfExpr { cond: Box::new(some()), then: tail(H_), else_: tail(R_) });
     let block = Expr::new(tys().h, sp(), ExprKind::Block(tail(X)));
-    let tag = Box::new(Expr::new(tys().two, sp(), ExprKind::Zeroed));
+    let tag = Box::new(leaf(tys().two));
     let arms = vec![(0, tail(H_)), (1, tail(R_))];
     let switch = Expr::new(tys().h, sp(), ExprKind::Switch { scrutinee: tag, arms, default: None });
     let accepted: Vec<Vec<Stmt>> = vec![
@@ -516,7 +531,7 @@ fn el(l: u32) -> Expr {
 
 /// `l = zeroed`, whole.
 fn se(l: u32) -> Stmt {
-    st(StmtKind::Assign(whole(l), Expr::new(ty_e(l), sp(), ExprKind::Zeroed)))
+    st(StmtKind::Assign(whole(l), leaf(ty_e(l))))
 }
 
 /// `p.0`, of `E`.
@@ -526,7 +541,7 @@ fn p0() -> Expr {
 
 /// The `Let` of `l` of a value made.
 fn le(l: u32) -> Stmt {
-    st(StmtKind::Let(LocalId(l), Expr::new(ty_e(l), sp(), ExprKind::Zeroed)))
+    st(StmtKind::Let(LocalId(l), leaf(ty_e(l))))
 }
 
 /// `tag(x) == t`.
@@ -627,7 +642,7 @@ fn v11_leaves_the_root_of_an_overwrite_as_it_is() {
     // the write would make it live. Of a path gone at its base (U6-4,
     // decision 6), the pair drops it twice.
     let dp0 = st(StmtKind::Drop { place: part(P_, 0), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.t_E")) });
-    let sp0 = st(StmtKind::Assign(part(P_, 0), Expr::new(ty_e(E_), sp(), ExprKind::Zeroed)));
+    let sp0 = st(StmtKind::Assign(part(P_, 0), leaf(ty_e(E_))));
     let looped = vec![wt(vec![dp0, sp0, brk(0)]), le(P_)];
     let two = and(tag_is(p0(), 0), tag_is(p0(), 3));
     assert_eq!(verify(&ge(vec![le(P_), ife(two, vec![], looped)])), Ok(()));
@@ -750,7 +765,7 @@ fn fr(v: u32, body: Vec<Stmt>) -> Stmt {
 }
 
 fn lx(l: u32) -> Stmt {
-    st(StmtKind::Let(LocalId(l), Expr::new(ty_x(l), sp(), ExprKind::Zeroed)))
+    st(StmtKind::Let(LocalId(l), leaf(ty_x(l))))
 }
 
 /// `let x = move xs[v]`, `drop x`, `drop xs[v]`, a read of `xs[v]`.
@@ -784,12 +799,7 @@ fn v11_reads_the_elements_of_a_for() {
         vec![lx(XS), fr(I_, vec![rx(I_), mx(I_), x()])],
         vec![lx(XS), fr(I_, vec![fr(J_, vec![rx(J_)]), dx(xi(I_))])],
         vec![lx(XS), fr(I_, vec![dx(xi(I_))]), lx(XS), dx(whole(XS))],
-        vec![
-            lx(XS),
-            fr(I_, vec![dx(xi(I_))]),
-            st(StmtKind::Assign(whole(XS), Expr::new(ty_x(XS), sp(), ExprKind::Zeroed))),
-            dx(whole(XS)),
-        ],
+        vec![lx(XS), fr(I_, vec![dx(xi(I_))]), st(StmtKind::Assign(whole(XS), leaf(ty_x(XS)))), dx(whole(XS))],
     ];
     for stmts in accepted {
         let text = format!("{stmts:?}");
@@ -892,12 +902,12 @@ fn v11_reads_the_parts_of_a_tree() {
     // A path read of a part gone under it.
     rejected(&ge(vec![le(P_), mpp(), st(StmtKind::Expr(p0()))]), "the local `p` read after a move or a drop");
     // Of `w`, a pair of `Buf`s, a leaf left live.
-    let lw = || st(StmtKind::Let(LocalId(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let lw = || st(StmtKind::Let(LocalId(0), leaf(ty_w())));
     let pw = |i: u32| Place::Field(Box::new(whole(0)), i);
     let mw = |i: u32| st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pw(i)))));
     let dw = |i: u32| st(StmtKind::Drop { place: pw(i), when: DropWhen::Sure, via: None });
     let iw = || st(StmtKind::Drop { place: whole(0), when: DropWhen::IfLive, via: Some(drop_w()) });
-    let sw_ = || st(StmtKind::Assign(whole(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let sw_ = || st(StmtKind::Assign(whole(0), leaf(ty_w())));
     let accepted: Vec<Vec<Stmt>> = vec![
         vec![if_(vec![lw(), mw(0), dw(1)], vec![])],
         vec![lw(), dw(0), dw(1), lw(), mw(1), dw(0), sw_(), mw(0), mw(1)],
@@ -937,7 +947,7 @@ fn v11_reads_the_parts_of_a_tree() {
 /// leaf live (and passes of one undefined, gone: of a `hoisted` local).
 #[test]
 fn v11_reads_a_path_in_a_loop_on_its_base() {
-    let lw = || st(StmtKind::Let(LocalId(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let lw = || st(StmtKind::Let(LocalId(0), leaf(ty_w())));
     let pw = |i: u32| Place::Field(Box::new(whole(0)), i);
     let mw = |i: u32| st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pw(i)))));
     let dw = |i: u32| st(StmtKind::Drop { place: pw(i), when: DropWhen::Sure, via: None });
@@ -1104,12 +1114,12 @@ fn v11_keeps_no_fact_of_one_path_past_a_join() {
 /// no tree, so the join is of the other path's.
 #[test]
 fn v11_joins_the_trees_part_by_part() {
-    let lw = || st(StmtKind::Let(LocalId(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let lw = || st(StmtKind::Let(LocalId(0), leaf(ty_w())));
     let pw = |i: u32| Place::Field(Box::new(whole(0)), i);
     let mw = |i: u32| st(StmtKind::Expr(Expr::new(tys().buf, sp(), ExprKind::Move(pw(i)))));
     let dw = |i: u32| st(StmtKind::Drop { place: pw(i), when: DropWhen::Sure, via: None });
     let iw = || st(StmtKind::Drop { place: whole(0), when: DropWhen::IfLive, via: Some(drop_w()) });
-    let sw_ = || st(StmtKind::Assign(whole(0), Expr::new(ty_w(), sp(), ExprKind::Zeroed)));
+    let sw_ = || st(StmtKind::Assign(whole(0), leaf(ty_w())));
     let may = |what: &str| format!("the local `w` {what} where a path may leave it live");
     let exit = "the local `w` left where the function returns while it is live".to_string();
     let cases: Vec<(Vec<Stmt>, String)> = vec![
@@ -1160,12 +1170,7 @@ fn q0() -> Expr {
 /// leaves above).
 #[test]
 fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
-    let lq = || {
-        st(StmtKind::Let(
-            LocalId(0),
-            Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Zeroed),
-        ))
-    };
+    let lq = || st(StmtKind::Let(LocalId(0), leaf(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty)));
     let dq1 = || st(StmtKind::Drop { place: Place::Field(Box::new(whole(0)), 1), when: DropWhen::Sure, via: None });
     let dq = || {
         st(StmtKind::Drop {
@@ -1175,7 +1180,7 @@ fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
         })
     };
     let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
-    let sq0 = || st(StmtKind::Assign(Place::Field(Box::new(whole(0)), 0), Expr::new(ty_e(E_), sp(), ExprKind::Zeroed)));
+    let sq0 = || st(StmtKind::Assign(Place::Field(Box::new(whole(0)), 0), leaf(ty_e(E_))));
     let poke = || {
         let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: q0() }] };
         st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
@@ -1233,12 +1238,7 @@ fn v11_scans_the_body_of_a_build_as_a_loop() {
         st(StmtKind::Expr(Expr::new(arr, sp(), ExprKind::Build { var: LocalId(var), n: 2, body })))
     };
     let build = |stmts| build_of(2, stmts);
-    let lq = || {
-        st(StmtKind::Let(
-            LocalId(0),
-            Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Zeroed),
-        ))
-    };
+    let lq = || st(StmtKind::Let(LocalId(0), leaf(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty)));
     let dq1 = || st(StmtKind::Drop { place: Place::Field(Box::new(whole(0)), 1), when: DropWhen::Sure, via: None });
     let dq = || {
         st(StmtKind::Drop {
@@ -1281,10 +1281,7 @@ fn gn(count: u32, stmts: Vec<Stmt>) -> Module {
 /// read and as a place, its drop whole and of `.1`, `poke(inout x)`, and the
 /// `if` of `q<l>.0` known `C` of `body`, past which `.1` is dropped (else the whole).
 fn lq_(l: u32) -> Stmt {
-    st(StmtKind::Let(
-        LocalId(l),
-        Expr::new(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty, sp(), ExprKind::Zeroed),
-    ))
+    st(StmtKind::Let(LocalId(l), leaf(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty)))
 }
 
 fn qf(l: u32, i: u32) -> Expr {
@@ -1331,7 +1328,7 @@ fn v11_reads_the_writes_of_a_loop_of_a_root_past_64() {
 fn v11_clears_the_facts_of_the_root_an_alias_written_through_names() {
     let y = || Expr::new(ty_e(E_), sp(), ExprKind::Local(LocalId(1)));
     let named = || st(StmtKind::Alias(LocalId(1), Place::Field(Box::new(whole(0)), 0)));
-    let sy = || st(StmtKind::Assign(whole(1), Expr::new(ty_e(E_), sp(), ExprKind::Zeroed)));
+    let sy = || st(StmtKind::Assign(whole(1), leaf(ty_e(E_))));
     let body = |w: Vec<Stmt>| vec![lq_(0), named(), in_c_(0, w)];
     assert_eq!(verify(&gn(1, body(vec![]))), Ok(()));
     assert_eq!(verify(&gn(1, body(vec![wh(vec![])]))), Ok(()));
@@ -1850,7 +1847,7 @@ impl Text {
             N::U => st(StmtKind::Expr(read(self, 0))),
             N::O(op, k) => {
                 let (k, id) = (usize::from(*k), self.ids[usize::from(*k)]);
-                let at = || Expr::new(tys().h, sp(), ExprKind::Zeroed);
+                let at = || leaf(tys().h);
                 match op {
                     'm' => st(StmtKind::Expr(Expr::new(self.h, sp(), ExprKind::Move(whole(id))))),
                     'd' => d(whole(id)),
@@ -2321,7 +2318,7 @@ fn v11_is_the_reference_of_the_paths() {
 #[test]
 fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
     let kinds = |x: Expr| {
-        let zero = |t: CTy| Arg { mode: Mode::Borrow, expr: Expr::new(t, sp(), ExprKind::Zeroed) };
+        let zero = |t: CTy| Arg { mode: Mode::Borrow, expr: leaf(t) };
         let args = vec![Arg { mode: Mode::Move, expr: x }, zero(tys().st), zero(tys().two)];
         st(StmtKind::Expr(Expr::new(Types::U32, sp(), ExprKind::Call { fn_: fn_id(module(), "t.kinds"), args })))
     };

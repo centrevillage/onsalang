@@ -224,7 +224,7 @@ impl<'a> V<'a> {
                 self.same(ct, ty, "const")?;
             }
             // Checked before its children (V-36, `build.rs`).
-            ExprKind::Zeroed | ExprKind::Build { .. } => {}
+            ExprKind::Build { .. } => {}
             ExprKind::Unset if self.init => {}
             ExprKind::Unset => return Err(self.err(Rule::V27, "an `Unset` not the initializer of a `Let`")),
             ExprKind::Unary(op, x) => {

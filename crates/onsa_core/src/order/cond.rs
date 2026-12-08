@@ -100,7 +100,7 @@ fn bool_at(b: bool, at: Span) -> Expr {
 /// The arm of the constant is made, not walked. Of no `Logic`, an internal
 /// error, never reached ([`Opened`]).
 pub(super) fn logic(x: &mut Expr, arm: Arm) -> R<()> {
-    let ExprKind::Logic { op, lhs, rhs } = std::mem::replace(&mut x.kind, ExprKind::Zeroed) else {
+    let ExprKind::Logic { op, lhs, rhs } = std::mem::replace(&mut x.kind, ExprKind::Lit(Lit::Unit)) else {
         return internal(x.span, "an arm of no `Logic`");
     };
     let value = Expr::new(x.ty, x.span, ExprKind::Lit(Lit::Bool(op == LogicOp::Or)));

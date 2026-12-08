@@ -316,7 +316,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("(void){v};"));
                 Ok(())
             }
-            ExprKind::Lit(_) | ExprKind::Const(_) | ExprKind::Zeroed => Ok(()),
+            ExprKind::Lit(_) | ExprKind::Const(_) => Ok(()),
             _ => {
                 let v = self.expr(e)?;
                 self.line(&format!("(void)({v});"));

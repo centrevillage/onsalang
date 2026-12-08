@@ -163,9 +163,8 @@ fn the_dump_marks_ids_out_of_range() {
         unit(ExprKind::Const(ConstId(999))),
         unit(ExprKind::Struct { ty: TypeId(999), fields: Vec::new() }),
         unit(ExprKind::Variant { ty: TypeId(997), tag: 0, fields: Vec::new() }),
-        unit(ExprKind::Zeroed),
         // A type of another table, out of this one.
-        Stmt { span, kind: StmtKind::Expr(Expr::new(far, span, ExprKind::Zeroed)) },
+        Stmt { span, kind: StmtKind::Expr(Expr::new(far, span, ExprKind::Unset)) },
     ];
     let value = Expr::new(
         m.tys.intern(TyKind::Struct(TypeId(996))),
@@ -181,7 +180,7 @@ fn the_dump_marks_ids_out_of_range() {
         "<bad type 999> {}",
         "<bad type 997>.0",
         "panic(<bad message 999>)",
-        &format!("zeroed:<bad ty {}>", far.index()),
+        &format!("unset:<bad ty {}>", far.index()),
     ] {
         assert!(text.contains(part), "`{part}` missing from:\n{text}");
     }

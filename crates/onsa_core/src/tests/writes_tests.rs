@@ -212,8 +212,9 @@ fn by_hand(at: u32) -> Module {
     let (k, v) = (Param { local: LocalId(1), mode: Mode::Inout, ty: Types::U32 }, LocalId(2));
     let elem = Place::Index(Box::new(Place::Local(v)), Box::new(one()), sp(), Bounds::Checked);
     let y = LocalId(3);
+    let view = m.leaf(span, sp());
     let h = vec![
-        st(StmtKind::Let(v, Expr::new(span, sp(), ExprKind::Zeroed))),
+        st(StmtKind::Let(v, view)),
         st(StmtKind::Assign(elem, one())),
         st(StmtKind::Assign(field(0), one())),
         st(StmtKind::Let(y, one())),
@@ -239,12 +240,13 @@ fn an_alias_a_call_and_a_view_of_a_core_made_by_hand() {
     assert_eq!(m.writes.of(FnId(0), 0), [vec![Field(1)]]);
     assert_eq!(m.writes.of(FnId(1), 0), [vec![Field(1)]]);
     let mut odd = m.clone();
+    let leaf = odd.leaf(odd.fns[1].params[0].ty, sp());
     let Some(StmtKind::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })) =
         odd.fns[1].body.as_mut().map(|b| &mut b.stmts[0].kind)
     else {
         panic!("the call of `c`")
     };
-    args[0].expr.kind = ExprKind::Zeroed;
+    args[0].expr = leaf;
     assert_eq!(module(&odd).of(FnId(1), 0), [WHOLE.to_vec()]);
     assert_eq!(
         (m.writes.of(FnId(4), 0), m.writes.of(FnId(4), 1)),
@@ -290,7 +292,7 @@ fn v29_does_not_fold_the_places_it_compares() {
     let x = m.tys.intern(TyKind::Tuple(vec![nine, Types::U32].into_boxed_slice()));
     let one = || Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(1)));
     let mut body: Vec<_> = (0..9).map(|i| st(StmtKind::Assign(Place::Field(Box::new(field(0)), i), one()))).collect();
-    body.push(st(StmtKind::Assign(field(0), Expr::new(nine, sp(), ExprKind::Zeroed))));
+    body.push(st(StmtKind::Assign(field(0), m.leaf(nine, sp()))));
     let param = Param { local: LocalId(0), mode: Mode::Inout, ty: x };
     m.fns.push(def("g", vec![param], vec![Local::value("x", x)], body));
     m.fill_all_facts();

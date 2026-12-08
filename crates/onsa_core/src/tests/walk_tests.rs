@@ -148,7 +148,7 @@ fn the_base_of_a_place_has_its_role_and_an_index_is_read() {
 #[test]
 fn the_children_of_each_expression() {
     let none = Vec::<String>::new();
-    for kind in [ExprKind::Lit(Lit::Unit), ExprKind::Local(LocalId(0)), ExprKind::Const(ConstId(0)), ExprKind::Zeroed] {
+    for kind in [ExprKind::Lit(Lit::Unit), ExprKind::Local(LocalId(0)), ExprKind::Const(ConstId(0)), ExprKind::Unset] {
         assert_eq!(of_expr(kind), none);
     }
     for kind in [ExprKind::Unary(UnOp::Neg, bx(n(1))), ExprKind::Cast(bx(n(1)))] {

@@ -224,10 +224,11 @@ fn unset_opens_the_arrays() {
     m.types.push(TypeDef { name: "St".into(), kind: TypeDefKind::Struct { fields } });
     let st = m.tys.intern(TyKind::Struct(TypeId(1)));
     let (sts, fas) = (m.tys.intern(TyKind::Array(st, 2)), m.tys.intern(TyKind::Array(fa, 2)));
-    let shown = |t: CTy| crate::show(&unset(&m, t));
+    let states = crate::value::state_types(&m);
+    let shown = |t: CTy| crate::show(&unset(&m, &states, t));
     assert_eq!(shown(st), "<unset>");
     assert_eq!(shown(sts), "[<unset>, <unset>]");
     assert_eq!(shown(fas), "[[<unset>, <unset>], [<unset>, <unset>]]");
-    assert!(matches!(unset(&m, fa), Value::Array(ArrayData::Any(xs)) if xs.len() == 2));
+    assert!(matches!(unset(&m, &states, fa), Value::Array(ArrayData::Any(xs)) if xs.len() == 2));
     assert_eq!(crate::show(&zero(&m, st, None)), "{ { 0 }, [F32; 2] }");
 }

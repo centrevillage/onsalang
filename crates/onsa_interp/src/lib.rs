@@ -243,6 +243,9 @@ pub struct Interp<'m> {
     /// The kinds of the types of `m` ([`Interp::kind`]).
     kinds: &'m [TyKind],
     consts: Vec<RefCell<ConstState>>,
+    /// Of each type of `m`, whether it is of the state of a flow
+    /// ([`value::state_types`]).
+    states: Vec<bool>,
     /// The calls nested in the current evaluation (see [`MAX_CALL_DEPTH`]).
     depth: Cell<u32>,
     /// The evaluations running: more than one when a `const` is evaluated
@@ -260,6 +263,7 @@ impl<'m> Interp<'m> {
             m,
             kinds: m.tys.kinds(),
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
+            states: value::state_types(m),
             depth: Cell::new(0),
             evals: Cell::new(0),
             bufs: Cell::new(0),

@@ -264,11 +264,10 @@ fn the_least_value_of_each_operation_bounds_a_difference() {
 /// `let a` (local 1) of a value not known, then `stmts(xs, a)`, of `[U32; n]`
 /// and a local 2 of `U32`.
 fn unknown(n: u32, stmts: impl FnOnce(CTy, Expr) -> Vec<Stmt>) -> bool {
-    proved(&module(TyKind::Array(Types::U32, n), &[Types::U32, Types::U32], |xs| {
-        let mut body = vec![stmt(StmtKind::Let(LocalId(1), Expr::new(Types::U32, sp(), ExprKind::Zeroed)))];
-        body.extend(stmts(xs, local(Types::U32, 1)));
-        body
-    }))
+    let mut m = module(TyKind::Array(Types::U32, n), &[Types::U32, Types::U32], |xs| stmts(xs, local(Types::U32, 1)));
+    let a = stmt(StmtKind::Let(LocalId(1), m.leaf(Types::U32, sp())));
+    m.fns[0].body.as_mut().expect("a body").stmts.insert(0, a);
+    proved(&m)
 }
 
 /// The variable of a `for` of a `U32` from a value not known is at least 0.
@@ -298,11 +297,11 @@ fn the_forms_a_bound_reads_through() {
         let mut m = module(TyKind::Array(Types::U32, 4), &[Types::U32], |_| Vec::new());
         let t = m.tys.intern(TyKind::Tuple([m.fns[0].params[0].ty, Types::U32].into()));
         m.fill_all_facts();
+        let zero = stmt(StmtKind::Let(LocalId(2), m.leaf(t, sp())));
         let f = &mut m.fns[0];
         f.locals.push(Local::value("t", t));
         let field = Place::Field(Box::new(Place::Local(LocalId(2))), 0);
         let write = Place::Index(Box::new(field), Box::new(local(Types::U32, 1)), sp(), Bounds::Checked);
-        let zero = stmt(StmtKind::Let(LocalId(2), Expr::new(t, sp(), ExprKind::Zeroed)));
         let body = vec![zero, for_(1, u32_(0), u32_(n), false, vec![stmt(StmtKind::Assign(write, u32_(0)))])];
         f.body = Some(Block { stmts: body, value: None });
         proved(&m)
@@ -472,8 +471,7 @@ fn a_write_of_the_write_position_is_proved_below_its_length() {
     }
     v26(tick_with(ring(), assign(next)));
     assert!(tick_with(ring(), assign(|s| bin(BinOp::Rem, Overflow::Checked, next(s), u32_(5)))).is_ok());
-    // Until W8-07, `Zeroed` is 0; a value not known is not below 5.
-    assert!(tick_with(ring(), assign(|_| Expr::new(Types::U32, sp(), ExprKind::Zeroed))).is_ok());
+    // A value not known is not below 5.
     v26(tick_with(ring(), assign(|s| field(s, 0))));
     // The field of the `prev~` is below no length.
     let prev = |s: &Expr| vec![stmt(StmtKind::Assign(field(s, 0).as_place().unwrap(), u32_(9)))];
@@ -485,13 +483,12 @@ fn a_write_of_the_write_position_is_proved_below_its_length() {
 #[test]
 fn a_struct_literal_and_an_inout_argument_of_the_write_position() {
     let literal = |w: i128| {
-        let m = ring();
+        let mut m = ring();
         let (id, ty, _) = state(&m);
         let TypeDefKind::Struct { fields } = &m.types[id.0 as usize].kind else { panic!("a struct") };
-        let value = |(i, &(_, t)): (u32, &(String, CTy))| {
-            (i, if i == 2 { u32_(w) } else { Expr::new(t, sp(), ExprKind::Zeroed) })
-        };
-        let lit = Expr::new(ty, sp(), ExprKind::Struct { ty: id, fields: (0..).zip(fields).map(value).collect() });
+        let tys: Vec<CTy> = fields.iter().map(|f| f.1).collect();
+        let value = |(i, t): (u32, CTy)| (i, if i == 2 { u32_(w) } else { m.leaf(t, sp()) });
+        let lit = Expr::new(ty, sp(), ExprKind::Struct { ty: id, fields: (0..).zip(tys).map(value).collect() });
         tick_with(m, |s| vec![stmt(StmtKind::Assign(s.as_place().unwrap(), lit))])
     };
     v26(literal(5));

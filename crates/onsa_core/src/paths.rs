@@ -105,7 +105,7 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         &ExprKind::Payload { tag, index, .. } => Some(Some(Step::Payload(tag, index))),
         ExprKind::SpanOf(_) | ExprKind::Tag(_) => Some(None),
         ExprKind::Prim { prim: Prim::Slice, .. } => Some(None),
-        ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Zeroed | ExprKind::Unset => None,
+        ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset => None,
         ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => None,
         ExprKind::Cast(_) => None,
         ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
@@ -260,7 +260,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
                 crate::writes::each(&crate::writes::Writes::default(), t, c, f);
             }
             // A read of a place, or of no aggregate made; a tail is no form, nor a panic.
-            ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Zeroed | ExprKind::Unset => {}
+            ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset => {}
             ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => {}
             ExprKind::Cast(_) => {}
             ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::SpanOf(_) => {}

@@ -265,8 +265,8 @@ fn any_array(vs: Vec<Value>) -> Value {
     Value::Array(ArrayData::Any(vs))
 }
 
-/// The zero value of a type (`ExprKind::Zeroed`, the elements of
-/// `Buf.zeroed`, of the node at `at`; of a tool, none): numbers 0, `false`,
+/// The zero value of a type (the elements of `Buf.zeroed`, of the node at
+/// `at`; of a tool, none): numbers 0, `false`,
 /// `'\0'`, zeroed aggregates, enums at tag 0 with a zeroed payload, empty
 /// buffers and spans.
 pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
@@ -310,14 +310,24 @@ pub fn zero_array(m: &Module, elem: CTy, n: u32, at: Option<Span>) -> ArrayData 
     }
 }
 
+/// Of each type of `m`, by its id, whether it is the type of the state of
+/// a flow (`FlowMeta::states`): the struct types [`unset`] opens.
+pub fn state_types(m: &Module) -> Vec<bool> {
+    let mut of = vec![false; m.types.len()];
+    for (id, _) in m.flows.iter().flat_map(|f| &f.states) {
+        of[id.0 as usize] = true;
+    }
+    of
+}
+
 /// A value of `ty` not yet written (`ExprKind::Unset`, V-27): of an array,
 /// each element (of an `F32` one too); of a type of the state of a flow
-/// (`FlowMeta::states`), each field; of another type, one [`Value::Unset`],
-/// which is written whole (no recursion into the types of the program, R-319).
-pub fn unset(m: &Module, ty: CTy) -> Value {
-    let states = || m.flows.iter().flat_map(|f| &f.states);
+/// (`states`, of [`state_types`]), each field; of another type, one
+/// [`Value::Unset`], which is written whole (no recursion into the types of
+/// the program, R-319).
+pub fn unset(m: &Module, states: &[bool], ty: CTy) -> Value {
     let state = |t: CTy| match m.tys.kind(t) {
-        TyKind::Struct(id) if states().any(|s| s.0 == *id) => match &m.ty(*id).kind {
+        TyKind::Struct(id) if states[id.0 as usize] => match &m.ty(*id).kind {
             TypeDefKind::Struct { fields } => Some(fields.iter().map(|f| f.1).collect::<Vec<_>>()),
             _ => None,
         },

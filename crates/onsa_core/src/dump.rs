@@ -489,10 +489,6 @@ impl<'a> Dumper<'a> {
                     let _ = write!(self.out, "<bad const {}>", c.0);
                 }
             },
-            ExprKind::Zeroed => {
-                self.out.push_str("zeroed:");
-                self.ty(e.ty);
-            }
             ExprKind::Unset => {
                 self.out.push_str("unset:");
                 self.ty(e.ty);

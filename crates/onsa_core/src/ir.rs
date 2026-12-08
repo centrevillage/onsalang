@@ -877,8 +877,6 @@ pub enum ExprKind {
     Lit(Lit),
     Local(LocalId),
     Const(ConstId),
-    /// A zero-initialized value of the expression's type (array construction).
-    Zeroed,
     /// A value not yet written, of a Copy type (V-27): the initializer of a
     /// `Let` of a function flow lowering makes, whose elements it writes
     /// before it reads them (D-03, a place of the work of a tick).

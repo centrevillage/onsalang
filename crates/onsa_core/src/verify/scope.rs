@@ -516,18 +516,13 @@ impl<'a> V<'a> {
     }
 
     /// V-26: a value `v` written to the field `i` of a value of `base`
-    /// below a length is proved below it; `Zeroed` is 0 (W8-07 proves that
-    /// a field is written before it is read). So every value of the type
+    /// below a length is proved below it. So every value of the type
     /// has it below its length, which its reads assume (V-25): of a struct
     /// literal or a write of the field, here; of a copy of another value, of
     /// that one; of a callee given it `inout`, of the writes of the callee.
     pub(super) fn below(&self, base: CTy, i: u32, v: &Expr) -> R<()> {
         let Some(n) = self.env.below(base, i) else { return Ok(()) };
-        let hi = match v.kind {
-            ExprKind::Zeroed => Some(0),
-            _ => self.env.interval(v).map(|iv| iv.hi),
-        };
-        if hi.is_some_and(|hi| hi < u64::from(n)) {
+        if self.env.interval(v).is_some_and(|iv| iv.hi < u64::from(n)) {
             return Ok(());
         }
         Err(self.err(Rule::V26, format!("a value not proved below {n} written to the field {i} below it")))

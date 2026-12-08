@@ -14,15 +14,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
             ExprKind::Const(c) => Ok(self.cx.const_names.get(c).cloned().ok_or_else(|| internal("unknown const"))?),
-            ExprKind::Zeroed => {
-                if let Some(z) = zero_scalar(self.kind(e.ty)) {
-                    return Ok(z);
-                }
-                let (t, tn) = self.temp(e.ty);
-                self.line(&format!("{tn} {t};"));
-                self.line(&format!("memset(&{t}, 0, sizeof {t});"));
-                Ok(t)
-            }
             // V-27: of a `Let`, which declares its local alone (`Self::declare`).
             ExprKind::Unset => Err(internal("an `Unset` not the initializer of a `Let`")),
             ExprKind::Unary(op, x) => {

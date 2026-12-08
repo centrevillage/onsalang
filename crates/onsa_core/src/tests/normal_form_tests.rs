@@ -913,7 +913,7 @@ fn a_parameter_of_a_view_is_of_known_places() {
 /// V-31 (N6): a child C reads as an lvalue (`walk::read_as_place`) is a
 /// chain of a local or a constant: not a call at the base of a projection,
 /// a literal borrowed, a slice at the base of an index, a call at the
-/// scrutinee of a `switch` or a `Zeroed` at a base (made by hand). A chain
+/// scrutinee of a `switch` or a block at a base (made by hand). A chain
 /// through a payload or of a constant, a literal of places given `inout`
 /// (§5.3) and the values a panic shows pass.
 #[test]
@@ -925,13 +925,13 @@ fn a_child_read_as_a_place_is_a_chain() {
     v31("k: U32", "  mkp(k).a", "mkp(k)");
     v31("x: U32", "  first(P { a: x, b: 1 }, 2)", "P { a: x");
     v31("xs: [U32; 4], a: U32", "  xs.slice(a, 2)[1]", "xs.slice");
-    // The scrutinee `h` made the call of its `let`, and the base `o` a `Zeroed`.
+    // The scrutinee `h` made the call of its `let`, and the base `o` the block `{ o }`.
     let half = "fn half(x: U32) -> Option[U32] {\n  if x % 2 == 0 { Some(x / 2) } else { None }\n}\n";
     let src = "  let o = mkp(x)\n  let h = half(x)\n  match h {\n    Some(_) => o.a,\n    None => 0,\n  }";
     let src = format!("{half}{}", fun("x: U32", "U32", src));
     let made = |edit: fn(&mut FnDef)| rules_with(&src, edit);
     assert!(rules(&src).is_empty());
-    let zeroed = made(|f| {
+    let block = made(|f| {
         let Some(Expr { kind: ExprKind::Switch { arms, .. }, .. }) =
             f.body.as_mut().and_then(|b| b.value.as_deref_mut())
         else {
@@ -942,9 +942,11 @@ fn a_child_read_as_a_place_is_a_chain() {
             _ => None,
         });
         let base = base.expect("`o.a`");
-        base.kind = ExprKind::Zeroed;
+        let o = Block { stmts: Vec::new(), value: Some(base.clone()) };
+        base.kind = ExprKind::Block(o);
     });
-    assert_eq!(zeroed, [Rule::V31]);
+    // V-09 finds the block too, after it.
+    assert_eq!(block, [Rule::V31, Rule::V09]);
     let edit = |f: &mut FnDef| {
         let call = match &stmts(f)[1].kind {
             StmtKind::Let(_, e) => e.clone(),

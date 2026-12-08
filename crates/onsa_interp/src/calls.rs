@@ -250,7 +250,8 @@ impl<'m> Interp<'m> {
             frame.locals[p.local.0 as usize] = Some(loc);
         }
         if let Some(ResultLocal { local, by: ResultBy::Fields }) = f.ret_local {
-            frame.locals[local.0 as usize] = Some(Loc::Slot(slot(unset(self.m, f.locals[local.0 as usize].ty))));
+            frame.locals[local.0 as usize] =
+                Some(Loc::Slot(slot(unset(self.m, &self.states, f.locals[local.0 as usize].ty))));
         }
         Ok(frame)
     }

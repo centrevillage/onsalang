@@ -24,7 +24,7 @@
 //! - else, of its one tail, `Payload` (a payload, `?`, `match`) or `Copy`.
 //!
 //! A local declared in an arm is counted too: it is copied from where it is
-//! built. Not counted: calls, literals, `Zeroed`, a `Build` (built where
+//! built. Not counted: calls, literals, a `Build` (built where
 //! they go; the value of the body of a `Build` is put in its element). A
 //! value returned goes to the local of the result (`FnDef::ret_local`): a
 //! tail that reads it (NRVO) is none, as of an assignment.

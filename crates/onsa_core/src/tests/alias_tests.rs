@@ -131,7 +131,10 @@ fn rejected(m: &Module, rule: Rule, message: &str) -> VerifyError {
 #[test]
 fn an_alias_is_defined_by_its_one_alias_statement_alone() {
     let differ = "of an alias and its definition differ";
-    let m = module(Mode::Inout, |m| vec![st(at(), StmtKind::Let(R, Expr::new(row(m), sp(), ExprKind::Zeroed)))]);
+    let m = module(Mode::Inout, |m| {
+        let r = row(m);
+        vec![st(at(), StmtKind::Let(R, m.leaf(r, sp())))]
+    });
     rejected(&m, Rule::V21, &format!("local 2 {differ}"));
     let m = module(Mode::Inout, |_| vec![alias(I, at_index(at_index(Place::Local(XS), 0), 1))]);
     rejected(&m, Rule::V21, &format!("local 1 {differ}"));
@@ -373,7 +376,7 @@ fn an_alias_is_not_used_once_its_place_is_written_not_through_it() {
     let whole = |m: &mut Module| {
         let r = row(m);
         let grid = m.tys.intern(TyKind::Array(r, 2));
-        st(sp(), StmtKind::Assign(Place::Local(XS), Expr::new(grid, sp(), ExprKind::Zeroed)))
+        st(sp(), StmtKind::Assign(Place::Local(XS), m.leaf(grid, sp())))
     };
     let m = module(Mode::Inout, |m| vec![q0(), whole(m), read(m, Q, 1)]);
     rejected(&m, Rule::V21, &format!("the alias 3 {LOST}"));
@@ -402,7 +405,7 @@ fn an_alias_is_not_used_once_its_place_is_written_not_through_it() {
 fn a_write_of_another_field_keeps_an_alias() {
     let pair = |m: &mut Module| {
         let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
-        st(sp(), StmtKind::Let(T, Expr::new(t, sp(), ExprKind::Zeroed)))
+        st(sp(), StmtKind::Let(T, m.leaf(t, sp())))
     };
     let field = |i| Place::Field(Box::new(Place::Local(T)), i);
     let m = module(Mode::Inout, |m| vec![pair(m), alias(P, field(0)), set(field(1), 3), read_one(P)]);
@@ -421,7 +424,7 @@ fn a_write_of_another_field_keeps_an_alias() {
 fn an_alias_is_used_at_the_outermost_place_it_is_the_root_of() {
     let pair = |m: &mut Module| {
         let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
-        st(sp(), StmtKind::Let(T, Expr::new(t, sp(), ExprKind::Zeroed)))
+        st(sp(), StmtKind::Let(T, m.leaf(t, sp())))
     };
     let field = |l, i| Place::Field(Box::new(Place::Local(l)), i);
     let of_u = |m: &mut Module, i| {
@@ -585,7 +588,7 @@ fn an_alias_used_in_a_loop_is_used_at_the_places_of_its_uses_there() {
     let tuple = |m: &mut Module| m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
     let pair = |m: &mut Module| {
         let t = tuple(m);
-        st(sp(), StmtKind::Let(T, Expr::new(t, sp(), ExprKind::Zeroed)))
+        st(sp(), StmtKind::Let(T, m.leaf(t, sp())))
     };
     let read_u = |m: &mut Module, i| {
         let u = Box::new(Expr::new(tuple(m), at(), ExprKind::Local(U)));

@@ -145,9 +145,9 @@ fn a_checked_place_built_in_its_parts_checks_once() {
         let at =
             Place::Index(Box::new(Place::Local(LocalId(2))), Box::new(local(3, Types::U32)), sp(), Bounds::Checked);
         let locals = vec![Local::value("es", arr), Local::value("i", Types::U32)];
-        let zero = st(StmtKind::Let(LocalId(2), e(arr, ExprKind::Zeroed)));
+        let es = st(StmtKind::Let(LocalId(2), e(arr, ExprKind::Unset)));
         let i = st(StmtKind::Let(LocalId(3), int(IntKind::U32, 2)));
-        (locals, vec![zero, i, st(StmtKind::Assign(at, v))])
+        (locals, vec![es, i, st(StmtKind::Assign(at, v))])
     });
     assert_eq!(c.matches("onsa_idx(").count(), 1, "{c}");
     assert!(c.contains("(*onsa_t1).u.v_A.f2 = ((uint16_t)3);"), "{c}");

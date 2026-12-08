@@ -167,7 +167,6 @@ impl<'m> Env<'m> {
                 Iv { lo: 0, hi: u64::from(self.below(base.ty, *index)?).checked_sub(1)? }.within(max)
             }
             ExprKind::Lit(_)
-            | ExprKind::Zeroed
             | ExprKind::Unset
             | ExprKind::Unary(..)
             | ExprKind::Cmp { .. }

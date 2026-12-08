@@ -10,7 +10,7 @@ use onsa_diag::Span;
 
 use crate::numeric::{bool_of, int_kind_of, int_of, mismatch};
 use crate::place::{ArgVal, Frame, Leaf, Loc, written};
-use crate::value::{ArrayData, SpanRef, Value, int_value, show_as, slot, unset, zero};
+use crate::value::{ArrayData, SpanRef, Value, int_value, show_as, slot, unset};
 use crate::{Failure, Interp, Panic, R, Signal, internal, out_of_range};
 
 impl<'m> Interp<'m> {
@@ -250,8 +250,7 @@ impl<'m> Interp<'m> {
             ExprKind::Lit(l) => self.eval_lit(l, e),
             ExprKind::Local(l) => self.eval_local(f, *l, span),
             ExprKind::Const(c) => self.const_val(*c),
-            ExprKind::Zeroed => self.eval_zeroed(e),
-            ExprKind::Unset => Ok(unset(self.m, e.ty)),
+            ExprKind::Unset => Ok(unset(self.m, &self.states, e.ty)),
             ExprKind::Unary(op, x) => self.eval_unary(f, *op, x, e),
             ExprKind::Binary { op, overflow, lhs, rhs } => self.eval_binary(f, (*op, *overflow), lhs, rhs, e),
             ExprKind::Cmp { op, lhs, rhs } => self.eval_cmp(f, *op, lhs, rhs, e),
@@ -292,11 +291,6 @@ impl<'m> Interp<'m> {
             internal(p.span, format!("{}, of a node classified pure", p.message));
         }
         Err(s)
-    }
-
-    #[inline(never)]
-    fn eval_zeroed(&self, e: &Expr) -> R<Value> {
-        Ok(zero(self.m, e.ty, Some(e.span)))
     }
 
     #[inline(never)]

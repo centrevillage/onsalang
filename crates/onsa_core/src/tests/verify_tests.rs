@@ -303,7 +303,9 @@ fn the_local_of_the_result_is_one_of_the_type_returned() {
 #[test]
 fn an_id_out_of_range_in_an_item_is_rejected() {
     let unit = |kind| Expr::new(Types::UNIT, at(), kind);
-    let err = rejected(&with_stmt(base(), Expr::new(foreign(500), at(), ExprKind::Zeroed)), Rule::V20, "ty 500 out of");
+    let mut m = base();
+    let far = m.leaf(foreign(500), at());
+    let err = rejected(&with_stmt(m, far), Rule::V20, "ty 500 out of");
     assert_eq!((err.span, err.fn_name.as_str()), (Some(at()), "g"), "{err}");
     let local = Expr::new(Types::U32, at(), ExprKind::Local(LocalId(9)));
     rejected(&with_stmt(base(), local.clone()), Rule::V20, "local out of range");
@@ -323,14 +325,15 @@ fn an_id_out_of_range_in_an_item_is_rejected() {
     let mut m = base();
     let (s, e) = (m.tys.intern(TyKind::Struct(TypeId(0))), m.tys.intern(TyKind::Enum(TypeId(1))));
     let pair = m.tys.intern(TyKind::Tuple(Box::new([Types::U32])));
-    let of = |ty, kind| Box::new(Expr::new(ty, sp(), kind));
+    let mut of = |ty| Box::new(m.leaf(ty, sp()));
+    let (s, pair, e_) = (of(s), of(pair), of(e));
     let field = |base, index| Expr::new(Types::U32, at(), ExprKind::Field { base, index });
-    rejected(&with_g(m.clone(), field(of(s, ExprKind::Zeroed), 3)), Rule::V20, "field index out of range");
-    rejected(&with_g(m.clone(), field(of(pair, ExprKind::Zeroed), 2)), Rule::V20, "tuple index out of range");
+    rejected(&with_g(m.clone(), field(s, 3)), Rule::V20, "field index out of range");
+    rejected(&with_g(m.clone(), field(pair, 2)), Rule::V20, "tuple index out of range");
     let v = Expr::new(e, at(), ExprKind::Variant { ty: TypeId(1), tag: 5, fields: vec![] });
     rejected(&with_g(m.clone(), v), Rule::V20, "variant tag out of range");
     for (tag, index, message) in [(5, 0, "payload tag out of range"), (0, 3, "payload index out of range")] {
-        let p = ExprKind::Payload { base: of(e, ExprKind::Zeroed), tag, index };
+        let p = ExprKind::Payload { base: e_.clone(), tag, index };
         rejected(&with_g(m.clone(), Expr::new(Types::U32, at(), p)), Rule::V20, message);
     }
     // An opaque type: neither a literal nor a field read of it.
@@ -338,7 +341,8 @@ fn an_id_out_of_range_in_an_item_is_rejected() {
     let o = m.tys.intern(TyKind::Struct(TypeId(2)));
     let lit_o = Expr::new(o, at(), ExprKind::Struct { ty: TypeId(2), fields: vec![] });
     rejected(&with_stmt(m.clone(), lit_o), Rule::V20, "struct literal of an opaque type");
-    rejected(&with_g(m, field(of(o, ExprKind::Zeroed), 0)), Rule::V20, "field access on an opaque type");
+    let o = Box::new(m.leaf(o, sp()));
+    rejected(&with_g(m, field(o, 0)), Rule::V20, "field access on an opaque type");
 }
 
 /// V-20 in the tables, before any item: the parts of a type before it, the
@@ -439,11 +443,12 @@ fn an_error_of_a_statement_or_a_const_has_its_position() {
 /// A tag of a non-enum and a field read of an enum are of the types (V-01).
 #[test]
 fn a_tag_or_a_field_of_the_wrong_kind_is_rejected() {
-    let tag = ExprKind::Tag(Box::new(Expr::new(Types::U32, sp(), ExprKind::Zeroed)));
-    rejected(&with_g(base(), Expr::new(Types::U32, at(), tag)), Rule::V01, "tag of a non-enum");
+    let mut m = base();
+    let tag = ExprKind::Tag(Box::new(m.leaf(Types::U32, sp())));
+    rejected(&with_g(m, Expr::new(Types::U32, at(), tag)), Rule::V01, "tag of a non-enum");
     let mut m = base();
     let e = m.tys.intern(TyKind::Enum(TypeId(1)));
-    let field = ExprKind::Field { base: Box::new(Expr::new(e, sp(), ExprKind::Zeroed)), index: 0 };
+    let field = ExprKind::Field { base: Box::new(m.leaf(e, sp())), index: 0 };
     rejected(&with_g(m, Expr::new(Types::U32, at(), field)), Rule::V01, "field access on `E`");
 }
 

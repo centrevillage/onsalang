@@ -357,7 +357,7 @@ fn an_unset_state_is_unset_by_field() {
     let TypeDefKind::Struct { fields } = &module.ty(state).kind else { panic!("a state of fields") };
     let st = module.tys.ids().find(|&t| *module.tys.kind(t) == TyKind::Struct(state)).expect("the type of the state");
     let (f0, at) = (fields[0].1, onsa_diag::Span::new(onsa_diag::FileId(0), 7, 9));
-    let unset = onsa_interp::value::unset(&module, st);
+    let unset = onsa_interp::value::unset(&module, &onsa_interp::value::state_types(&module), st);
     let parts = unset.struct_fields().expect("unset by field");
     assert!(parts.len() == fields.len() && parts.iter().all(|v| !matches!(v, Value::Struct(_))), "{unset:?}");
     // `s.0`, or of `moved`, `(move s).0` (a field of a value, not of a place).

@@ -22,7 +22,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if let Some(set) = self.apart(e) {
             return self.build_new(name, ty, e, &set);
         }
-        if self.direct_call(e).is_none() && needs_construction(e, &self.cx.m.tys) {
+        if self.direct_call(e).is_none() && needs_construction(e) {
             self.line(&format!("{tn} {name};"));
             self.assign_into(name, ty, e)
         } else {
@@ -105,10 +105,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// reads the place `d` is.
     pub(super) fn assign_value(&mut self, d @ (target, ty, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
-            ExprKind::Zeroed if self.cx.m.tys.is_aggregate(ty) => {
-                self.line(&format!("memset(&{target}, 0, sizeof {target});"));
-                Ok(())
-            }
             ExprKind::Call { fn_, args } if self.cx.m.fn_(*fn_).sret => {
                 let call = self.call_args(*fn_, args)?;
                 let name = self.cx.fn_name(*fn_).to_string();
@@ -243,11 +239,13 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 }
 
 /// Expressions that are built in place rather than assigned from a C expression.
-fn needs_construction(e: &Expr, tys: &Types) -> bool {
-    match &e.kind {
-        ExprKind::Zeroed => tys.is_aggregate(e.ty),
-        ExprKind::Call { .. } | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Panic { .. } => true,
-        ExprKind::Build { .. } => true,
-        _ => false,
-    }
+fn needs_construction(e: &Expr) -> bool {
+    matches!(
+        e.kind,
+        ExprKind::Call { .. }
+            | ExprKind::IfExpr { .. }
+            | ExprKind::Switch { .. }
+            | ExprKind::Panic { .. }
+            | ExprKind::Build { .. }
+    )
 }

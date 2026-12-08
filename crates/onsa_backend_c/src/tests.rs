@@ -794,12 +794,15 @@ fn a_call_at_a_root_is_written_as_it_is() {
     body.stmts = vec![
         st(StmtKind::Let(LocalId(2), call(local(0, i32t)))),
         st(StmtKind::Assign(Place::Local(LocalId(2)), call(local(1, i32t)))),
-        st(StmtKind::Let(LocalId(3), e(arr, ExprKind::Zeroed))),
+        st(StmtKind::Let(LocalId(3), e(arr, ExprKind::Repeat { elem: Box::new(lit_i32(0)), n: 4 }))),
         st(StmtKind::Assign(
             Place::Index(at(3), Box::new(e(Types::U32, ExprKind::Lit(Lit::Int(2)))), sp(), Bounds::Known),
             call(local(2, i32t)),
         )),
-        st(StmtKind::Let(LocalId(4), e(tup, ExprKind::Zeroed))),
+        st(StmtKind::Let(
+            LocalId(4),
+            e(tup, ExprKind::Tuple(vec![e(Types::BOOL, ExprKind::Lit(Lit::Bool(false))), lit_i32(0)])),
+        )),
         st(StmtKind::Assign(Place::Field(at(4), 1), call(local(2, i32t)))),
         st(StmtKind::If(lt, back, Block { stmts: Vec::new(), value: None })),
     ];

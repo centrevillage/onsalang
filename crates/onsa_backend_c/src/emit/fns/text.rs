@@ -52,7 +52,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.payload_access(&bs, base.ty, *tag, *index)
             }
             ExprKind::Lit(_)
-            | ExprKind::Zeroed
             | ExprKind::Unset
             | ExprKind::Unary(..)
             | ExprKind::Cast(_)

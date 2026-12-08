@@ -63,7 +63,7 @@ fn inline_consts(module: &Module, reached: &BTreeSet<ConstId>) -> Vec<(usize, Ex
 
 fn is_static_init(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Lit(_) | ExprKind::Const(_) | ExprKind::Zeroed => true,
+        ExprKind::Lit(_) | ExprKind::Const(_) => true,
         // As the C backend writes it (`const_init`): `-` of a literal only;
         // `-F64.INFINITY` (a `const` of `1.0 / 0.0`) is evaluated here.
         ExprKind::Unary(UnOp::Neg, x) => matches!(x.kind, ExprKind::Lit(_)),
