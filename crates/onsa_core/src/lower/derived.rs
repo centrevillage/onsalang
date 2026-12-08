@@ -40,7 +40,7 @@ pub(super) fn default_value(lw: &mut Lowerer, ty: CTy, span: Span) -> R<Expr> {
         return value;
     }
     let (member, args) = lw.member_of(ty, DerivedFn::Default.name(), span)?;
-    Ok(Expr::new(ty, span, ExprKind::Call { fn_: lw.fn_id(member, args, span)?, args: Vec::new() }))
+    Ok(Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(lw.fn_id(member, args, span)?), args: Vec::new() }))
 }
 
 /// The read of the default `d` of a field of the type `ty` of a struct at

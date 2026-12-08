@@ -158,7 +158,7 @@ pub(super) fn lower_call(
                 cargs.insert(at, Arg { mode: Mode::Borrow, expr: empty });
             }
             let fid = lw.fn_id(def, gargs, span)?;
-            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { fn_: fid, args: cargs })))
+            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(fid), args: cargs })))
         }
         Target::Method { def, of, inst } => {
             let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
@@ -179,7 +179,7 @@ pub(super) fn lower_call(
             let mut cargs = vec![Arg { mode: self_mode, expr: recv }];
             cargs.extend(lower_args(lw, cx, args, &params, &mut w)?);
             let fid = lw.fn_id(def, gargs, span)?;
-            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { fn_: fid, args: cargs })))
+            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(fid), args: cargs })))
         }
         Target::Variant { index, .. } => {
             let TyKind::Enum(id) = *lw.m.tys.kind(ty) else { return Err(internal(span, "variant call type")) };
@@ -311,7 +311,7 @@ fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, sp
             // A `target` declaration has no body to call (`F32.round_from`).
             let kind = match lw.a.prims.get(&def).copied() {
                 Some(row) => ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args },
-                None => ExprKind::Call { fn_: lw.fn_id(def, gargs, span)?, args },
+                None => ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args },
             };
             Expr::new(elem, span, kind)
         }

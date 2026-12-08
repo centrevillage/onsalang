@@ -431,7 +431,7 @@ impl Tables {
     /// call of the rules and of the order of [`consts`] (D-15).
     fn atom(&self, e: &Expr) -> Option<Atom> {
         match &e.kind {
-            ExprKind::Call { fn_, .. } => *self.rets.get(fn_.0 as usize)?,
+            ExprKind::Call { callee: Callee::Fn(g), .. } => *self.rets.get(g.0 as usize)?,
             _ => Atom::of(e),
         }
     }

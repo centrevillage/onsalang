@@ -264,7 +264,7 @@ fn a_build_meets_the_place_it_is_assigned_to_by_its_body() {
 #[test]
 fn a_build_at_an_argument_is_named_by_the_normalization() {
     let arg = Arg { mode: Mode::Borrow, expr: iota(I) };
-    let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(1), args: vec![arg] });
+    let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![arg] });
     let m = module(vec![st(StmtKind::Expr(call))]);
     let (body, _) = super::normalized_body(&m, &m.fns[0]).expect("normalized");
     let stmts = &body.expect("a body").stmts;

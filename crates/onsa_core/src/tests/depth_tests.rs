@@ -126,7 +126,7 @@ fn wraps() -> Vec<Wrap> {
         ("cast", |e| ex(ExprKind::Cast(bx(e)))),
         ("call_arg2", |e| {
             ex(ExprKind::Call {
-                fn_: FnId(0),
+                callee: Callee::Fn(FnId(0)),
                 args: vec![Arg { mode: Mode::Borrow, expr: lit() }, Arg { mode: Mode::Borrow, expr: e }],
             })
         }),

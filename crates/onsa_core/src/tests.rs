@@ -10,6 +10,7 @@ mod alias_flow_tests;
 mod alias_tests;
 mod bounds_tests;
 mod build_expr_tests;
+mod callee_value_tests;
 mod chains_tests;
 mod const_chain_tests;
 mod depth_tests;
@@ -474,7 +475,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
     let a = onsa_sema::analyze(&pkg);
     let flat = onsa_sema::flatten(&pkg);
     let span = onsa_diag::Span::new(FileId(0), 0, 0);
-    let call = |to: u32| Expr::new(Types::U32, span, ExprKind::Call { fn_: FnId(to), args: Vec::new() });
+    let call = |to: u32| Expr::new(Types::U32, span, ExprKind::Call { callee: Callee::Fn(FnId(to)), args: Vec::new() });
     let generated = FnDef {
         name: "__eq.L".into(),
         params: Vec::new(),
@@ -1321,8 +1322,8 @@ fn the_counter_advances_in_tick_alone_and_sample_tick_reads_the_time_passed() {
     let passed = |e: &Expr| matches!(e.kind, ExprKind::Local(l) if l == top.params[1].local);
     let (mut calls, tk) = (Vec::new(), tick_id(&m, ".tk.tick"));
     crate::walk::walk_block(top.body.as_ref().expect("a body"), &mut |e: &Expr| {
-        if let ExprKind::Call { fn_, args } = &e.kind
-            && *fn_ == tk
+        if let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
+            && *g == tk
         {
             calls.push(args.get(1).is_some_and(|a| passed(&a.expr)));
         }

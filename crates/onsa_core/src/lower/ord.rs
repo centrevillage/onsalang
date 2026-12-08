@@ -89,7 +89,10 @@ pub(super) fn ord_expr(lw: &mut Lowerer, a: Expr, b: Expr, span: Span, at: Span)
     Ok(Expr::new(
         u8_ty(),
         span,
-        ExprKind::Call { fn_: f, args: vec![Arg { mode: Mode::Borrow, expr: a }, Arg { mode: Mode::Borrow, expr: b }] },
+        ExprKind::Call {
+            callee: Callee::Fn(f),
+            args: vec![Arg { mode: Mode::Borrow, expr: a }, Arg { mode: Mode::Borrow, expr: b }],
+        },
     ))
 }
 

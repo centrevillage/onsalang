@@ -52,7 +52,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// aggregate through `out` nor `()`.
     fn direct_call<'e>(&self, e: &'e Expr) -> Option<(FnId, &'e [onsa_core::Arg])> {
         match &e.kind {
-            ExprKind::Call { fn_, args } if !self.cx.m.fn_(*fn_).sret && e.ty != Types::UNIT => Some((*fn_, args)),
+            ExprKind::Call { callee: Callee::Fn(g), args } if !self.cx.m.fn_(*g).sret && e.ty != Types::UNIT => {
+                Some((*g, args))
+            }
             _ => None,
         }
     }
@@ -105,7 +107,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// reads the place `d` is.
     pub(super) fn assign_value(&mut self, d @ (target, ty, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
-            ExprKind::Call { fn_, args } if self.cx.m.fn_(*fn_).sret => {
+            ExprKind::Call { callee: Callee::Fn(fn_), args } if self.cx.m.fn_(*fn_).sret => {
                 let call = self.call_args(*fn_, args)?;
                 let name = self.cx.fn_name(*fn_).to_string();
                 let mut all = vec![format!("&{target}")];

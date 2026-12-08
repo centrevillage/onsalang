@@ -264,7 +264,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// An expression evaluated for its effects only.
     pub(super) fn expr_stmt(&mut self, e: &Expr) -> R<()> {
         match &e.kind {
-            ExprKind::Call { fn_, args } => {
+            ExprKind::Call { callee: Callee::Value(_), .. } => Err(unsupported(e.span, Feature::FnValues, &[])),
+            ExprKind::Call { callee: Callee::Fn(fn_), args } => {
                 let def = self.cx.m.fn_(*fn_);
                 if def.sret {
                     let ret = def.ret;

@@ -3,8 +3,8 @@
 use onsa_core::effects::{Own, own};
 use onsa_core::verify::Form;
 use onsa_core::{
-    Arg, BinOp, Block, Bounds, CmpOp, DropWhen, Expr, ExprKind, FnId, IntKind, Lit, LocalId, LogicOp, Mode, MsgId,
-    Overflow, PanicOrigin, Place, Stmt, StmtKind, TyKind, UnOp,
+    Arg, BinOp, Block, Bounds, Callee, CmpOp, DropWhen, Expr, ExprKind, FnId, IntKind, Lit, LocalId, LogicOp, Mode,
+    MsgId, Overflow, PanicOrigin, Place, Stmt, StmtKind, TyKind, UnOp,
 };
 use onsa_diag::Span;
 
@@ -256,7 +256,9 @@ impl<'m> Interp<'m> {
             ExprKind::Cmp { op, lhs, rhs } => self.eval_cmp(f, *op, lhs, rhs, e),
             ExprKind::Logic { op, lhs, rhs } => self.eval_logic(f, *op, lhs, rhs),
             ExprKind::Cast(x) => self.eval_cast(f, x, e),
-            ExprKind::Call { fn_, args } => self.eval_call(f, *fn_, args, e),
+            ExprKind::Call { callee: Callee::Fn(g), args } => self.eval_call(f, *g, args, e),
+            // U1b-2 of W8-09 evaluates it; no lowering makes it before.
+            ExprKind::Call { callee: Callee::Value(_), .. } => internal(e.span, "a call of a function value"),
             ExprKind::Prim { prim, args } => self.prim(f, prim, args, e),
             ExprKind::Field { base, index } => self.eval_field(f, base, *index, e),
             ExprKind::Index { base, index, bounds } => self.eval_index(f, base, index, *bounds, e),

@@ -865,6 +865,33 @@ pub struct Arg {
     pub expr: Expr,
 }
 
+/// What a [`ExprKind::Call`] calls, evaluated before its arguments (§3.5).
+#[derive(Debug, Clone)]
+pub enum Callee {
+    /// A function by its name.
+    Fn(FnId),
+    /// A value of a function type (§10 rule 5: no call by name).
+    Value(Box<Expr>),
+}
+
+impl Callee {
+    /// The function called by its name.
+    pub fn fn_id(&self) -> Option<FnId> {
+        match self {
+            Callee::Fn(g) => Some(*g),
+            Callee::Value(_) => None,
+        }
+    }
+
+    /// The value called.
+    pub fn value(&self) -> Option<&Expr> {
+        match self {
+            Callee::Fn(_) => None,
+            Callee::Value(x) => Some(x),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Expr {
     pub ty: CTy,
@@ -904,7 +931,7 @@ pub enum ExprKind {
     /// Lossless widening `as` to the expression's type (§3.3).
     Cast(Box<Expr>),
     Call {
-        fn_: FnId,
+        callee: Callee,
         args: Vec<Arg>,
     },
     /// A primitive the backend provides (`prim.rs`).

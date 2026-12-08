@@ -169,7 +169,7 @@ fn a_move_is_a_read_of_no_effect_and_a_drop_acts() {
     let (h, buf) = (m.fn_(fn_id(&m, "__drop.t_H")).params[0].ty, m.fn_(fn_id(&m, "t.take")).params[6].ty);
     let via_h = fn_id(&m, "__drop.t_H");
     let moved = Expr::new(h, sp(), ExprKind::Move(Place::Local(LocalId(0))));
-    let call = ExprKind::Call { fn_: via_h, args: vec![Arg { mode: Mode::Move, expr: moved.clone() }] };
+    let call = ExprKind::Call { callee: Callee::Fn(via_h), args: vec![Arg { mode: Mode::Move, expr: moved.clone() }] };
     let if_live = StmtKind::Drop { place: Place::Local(LocalId(1)), when: DropWhen::IfLive, via: None };
     let stmts = vec![
         Stmt { span: sp(), kind: StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)) },

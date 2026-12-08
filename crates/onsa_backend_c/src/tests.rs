@@ -220,7 +220,7 @@ fn array_wrappers_are_shared_and_enums_switch() {
                 (
                     0,
                     ExprKind::Call {
-                        fn_: FnId(0),
+                        callee: Callee::Fn(FnId(0)),
                         args: [1, 2].map(|l| Arg { mode: Mode::Borrow, expr: local(l, tys().1[0]) }).to_vec(),
                     },
                 ),
@@ -548,7 +548,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     };
     // f(c, y) -> F32 { let a = g(c, y); a[0] }
     let call = ExprKind::Call {
-        fn_: FnId(1),
+        callee: Callee::Fn(FnId(1)),
         args: vec![
             Arg { mode: Mode::Borrow, expr: local(0, Types::BOOL) },
             Arg { mode: Mode::Borrow, expr: local(1, f32t) },
@@ -752,7 +752,9 @@ fn with_g(ty: CTy, body: Expr) -> (Module, impl Fn(Expr) -> Expr) {
     g.locals.truncate(1);
     g.body = Some(Block { stmts: Vec::new(), value: Some(Box::new(local(0, ty))) });
     m.fns.push(g);
-    let call = move |a: Expr| e(ty, ExprKind::Call { fn_: FnId(1), args: vec![Arg { mode: Mode::Borrow, expr: a }] });
+    let call = move |a: Expr| {
+        e(ty, ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![Arg { mode: Mode::Borrow, expr: a }] })
+    };
     (m, call)
 }
 
@@ -999,8 +1001,10 @@ fn a_field_through_the_pointer_of_a_local_is_an_arrow() {
     f.locals.push(Local::value("t", tup));
     let body = f.body.as_mut().unwrap();
     body.stmts = vec![st(StmtKind::Let(LocalId(2), pair))];
-    body.value =
-        Some(Box::new(e(i32t, ExprKind::Call { fn_: FnId(1), args: vec![arg(Mode::Inout), arg(Mode::Move)] })));
+    body.value = Some(Box::new(e(
+        i32t,
+        ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![arg(Mode::Inout), arg(Mode::Move)] },
+    )));
     let c = emit_fn(&m);
     assert!(c.contains("p->f1 = INT32_C(3);"), "{c}");
     assert!(c.contains("onsa_wadd_i32(p->f1, q.f1)"), "{c}");
@@ -1075,7 +1079,8 @@ fn a_build_is_a_loop_that_makes_each_element_in_place() {
         stmts: vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(1), pair) }],
         value: Some(Box::new(local(1, tup))),
     });
-    let call = |a| e(tup, ExprKind::Call { fn_: FnId(1), args: vec![Arg { mode: Mode::Borrow, expr: a }] });
+    let call =
+        |a| e(tup, ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![Arg { mode: Mode::Borrow, expr: a }] });
     let build = |ty, var: u32, n, value| {
         e(ty, ExprKind::Build { var: LocalId(var), n, body: Block { stmts: vec![], value: Some(Box::new(value)) } })
     };

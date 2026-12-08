@@ -708,7 +708,7 @@ fn a_struct_literal_and_an_inout_argument_of_the_write_position() {
         });
         tick_with(m, |s| {
             let args = vec![Arg { mode: Mode::Inout, expr: arg(s) }];
-            vec![stmt(StmtKind::Expr(Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: h, args })))]
+            vec![stmt(StmtKind::Expr(Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(h), args })))]
         })
     };
     v26(call(|s| field(s, 2)));
@@ -980,7 +980,7 @@ fn a_table_and_a_function_of_a_literal_made_by_hand() {
         m.fns.push(FnDef { body: Some(value(u32_(k))), ..f });
         let t = Box::new(Expr::new(row, sp(), ExprKind::Const(ConstId(0))));
         let index = match call {
-            true => Expr::new(Types::U32, sp(), ExprKind::Call { fn_: FnId(1), args: Vec::new() }),
+            true => Expr::new(Types::U32, sp(), ExprKind::Call { callee: Callee::Fn(FnId(1)), args: Vec::new() }),
             false => Expr::new(
                 Types::U32,
                 sp(),

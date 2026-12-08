@@ -291,7 +291,7 @@ fn what_a_view_views_is_bounded_and_a_let_again_takes_it_once() {
     let t = by_hand(vec![(10, span_of(0)), (11, slice_of(10)), (10, slice_of(11)), (10, slice_of(10))]);
     assert_eq!((t.views(LocalId(10)), t.viewed(LocalId(10))), (Some(&[root(0)][..]), root(0).as_ref()));
     // Of a view of no known place, none.
-    let call = view(ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let call = view(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
     let t = by_hand(vec![(10, call), (11, slice_of(10))]);
     assert_eq!((t.views(LocalId(11)), t.viewed(LocalId(11))), (Some(&[None][..]), None));
 }

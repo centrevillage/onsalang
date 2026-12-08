@@ -292,7 +292,7 @@ pub(super) fn expr_stmt(out: &mut Vec<Stmt>, e: Expr) {
 }
 
 pub(super) fn call(fid: FnId, ret: CTy, span: Span, args: Vec<Arg>) -> Expr {
-    Expr::new(ret, span, ExprKind::Call { fn_: fid, args })
+    Expr::new(ret, span, ExprKind::Call { callee: Callee::Fn(fid), args })
 }
 
 pub(super) fn borrow(e: Expr) -> Arg {

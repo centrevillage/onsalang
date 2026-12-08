@@ -197,7 +197,11 @@ fn by_hand(at: u32) -> Module {
     let one = || Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(1)));
     let pass = |g: u32| {
         let arg = Arg { mode: Mode::Inout, expr: Expr::new(pair, sp(), ExprKind::Local(LocalId(0))) };
-        st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(g), args: vec![arg] })))
+        st(StmtKind::Expr(Expr::new(
+            Types::UNIT,
+            sp(),
+            ExprKind::Call { callee: Callee::Fn(FnId(g)), args: vec![arg] },
+        )))
     };
     let (u, tl) = (LocalId(1), Local::value("t", pair));
     let g = vec![st(StmtKind::Alias(u, field(1))), st(StmtKind::Assign(Place::Local(u), one()))];

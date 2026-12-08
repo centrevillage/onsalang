@@ -8,7 +8,7 @@
 //! normal form and of the normalization (W8-03).
 
 use crate::alias::{self, Table};
-use crate::ir::{CTy, Expr, ExprKind, FnDef, FnId, LocalId, Mode, Module};
+use crate::ir::{CTy, Callee, Expr, ExprKind, FnDef, FnId, LocalId, Mode, Module};
 use crate::paths::{Path, Step};
 use crate::walk::{
     Child, Eval, Part, Role, block_children, expr_children, expr_written, place_children, stmt_children, stmt_written,
@@ -44,7 +44,7 @@ impl Writes {
     /// the forms that write places and given: else the table takes all.
     pub fn call<'a>(&self, e: &'a Expr, t: &'a Table, f: &mut dyn FnMut(&'a Expr, Path)) -> bool {
         let (g, args) = match &e.kind {
-            ExprKind::Call { fn_, args } => (Some(*fn_), args),
+            ExprKind::Call { callee, args } => (callee.fn_id(), args),
             ExprKind::Prim { args, .. } => (None, args),
             _ => return true,
         };
@@ -301,10 +301,11 @@ fn order(m: &Module) -> Vec<usize> {
         let mut out = Vec::new();
         if let Some(b) = f.body.as_ref().filter(|_| inout(f)) {
             walk_block(b, &mut |e| {
-                if let ExprKind::Call { fn_, args } = &e.kind
+                // A value called has no table: the order is not of it.
+                if let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
                     && args.iter().any(|a| a.mode == Mode::Inout)
                 {
-                    out.push(fn_.0 as usize);
+                    out.push(g.0 as usize);
                 }
             });
         }

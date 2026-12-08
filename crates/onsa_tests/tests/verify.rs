@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use onsa_core::{
-    BinOp, Block, Bounds, ConstId, Expr, ExprKind, FnId, Lit, LocalId, MsgId, Overflow, PanicOrigin, Place, Rule, Stmt,
-    StmtKind, TyKind, TypeId, Types, VerifyError,
+    BinOp, Block, Bounds, Callee, ConstId, Expr, ExprKind, FnId, Lit, LocalId, MsgId, Overflow, PanicOrigin, Place,
+    Rule, Stmt, StmtKind, TyKind, TypeId, Types, VerifyError,
 };
 use onsa_driver::{BuildError, CoreStage, LowerError, VerifyFailure};
 use onsa_tests::case::{Case, CaseKind, Setup};
@@ -159,7 +159,7 @@ fn the_dump_marks_ids_out_of_range() {
     let far = (0..).map(|i| other.intern(TyKind::Array(Types::U32, i))).find(|t| t.index() > n).expect("a type");
     let stmts = vec![
         Stmt { span, kind: StmtKind::Let(LocalId(998), Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(true)))) },
-        unit(ExprKind::Call { fn_: FnId(999), args: Vec::new() }),
+        unit(ExprKind::Call { callee: Callee::Fn(FnId(999)), args: Vec::new() }),
         unit(ExprKind::Const(ConstId(999))),
         unit(ExprKind::Struct { ty: TypeId(999), fields: Vec::new() }),
         unit(ExprKind::Variant { ty: TypeId(997), tag: 0, fields: Vec::new() }),

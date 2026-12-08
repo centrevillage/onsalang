@@ -324,7 +324,10 @@ fn call(f: u32, args: Vec<Expr>) -> Expr {
     Expr::new(
         u32_(),
         sp(),
-        ExprKind::Call { fn_: FnId(f), args: args.into_iter().map(|e| Arg { mode: Mode::Borrow, expr: e }).collect() },
+        ExprKind::Call {
+            callee: Callee::Fn(FnId(f)),
+            args: args.into_iter().map(|e| Arg { mode: Mode::Borrow, expr: e }).collect(),
+        },
     )
 }
 
@@ -1142,7 +1145,8 @@ fn an_unimplemented_std_function_is_unsupported() {
             || prim(Prim::Pending(onsa_core::prim::PendingPrim::GenF32), Types::UNIT, vec![f32_(0.0), f32_(1.0)]);
         let near = prim(Prim::AssertNear, Types::UNIT, vec![f64_(1.0), f64_(1.0), f64_(0.0)]);
         let read_g = Expr::new(Types::UNIT, sp(), ExprKind::Const(ConstId(0)));
-        let call = |f: u32| Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(f), args: Vec::new() });
+        let call =
+            |f: u32| Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(f)), args: Vec::new() });
         let fn_ = |name: &str, value: Expr| FnDef {
             name: name.into(),
             params: Vec::new(),

@@ -210,7 +210,7 @@ fn a_copy_of_a_whole_value_carries_what_is_not_written() {
             );
             let g = func(t, vec![assign(elem(place(0), 1), u32_(7), sp())], sum, Some(mode));
             let arg = Arg { mode, expr: local(A, t.a) };
-            let call = Expr::new(Types::U32, sp(), ExprKind::Call { fn_: FnId(1), args: vec![arg] });
+            let call = Expr::new(Types::U32, sp(), ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![arg] });
             let stmts = vec![let_unset(A, t.a), assign(elem(place(A), 0), u32_(5), sp())];
             vec![func(t, stmts, call, None), g]
         });

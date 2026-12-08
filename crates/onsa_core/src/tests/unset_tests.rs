@@ -118,7 +118,7 @@ fn v27_rejects_each_rule_broken_alone() {
     let assigned = st(StmtKind::Assign(Place::Local(N), unset(Types::U32)));
     rejected(&module(vec![st(StmtKind::Let(N, u32_(0))), assigned], false), not_let);
     let arg = Arg { mode: Mode::Move, expr: unset(Types::U32) };
-    let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(1), args: vec![arg] });
+    let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![arg] });
     rejected(&module(vec![let_n(), st(StmtKind::Expr(call))], false), not_let);
     let literal = Expr::new(types().0, sp(), ExprKind::Array(vec![u32_(0), unset(Types::U32), u32_(2)]));
     rejected(&module(vec![let_n(), st(StmtKind::Let(A, literal))], false), not_let);

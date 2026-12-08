@@ -249,7 +249,7 @@ fn the_pair_of_an_overwrite_leaves_the_root_whole_and_an_inout_the_place_of_the_
             Arg { mode: Mode::Inout, expr: Expr::new(b, sp(), ExprKind::Local(LocalId(0))) },
             Arg { mode: Mode::Move, expr: moved(1) },
         ];
-        let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(3), args });
+        let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(3)), args });
         vec![
             // 1: `drop h.b; h.b = move c; drop if_live h via __drop.H; len(b)`, `c` the `Buf` of `b`
             func(
@@ -354,7 +354,7 @@ fn an_aggregate_borrowed_in_the_normal_form_is_the_place_of_the_caller() {
             let mut g = func("g", &[h, u], &[], vec![StmtKind::Assign(local(1), five)], Some(n_of(h0())));
             (g.params[0].mode, g.params[1].mode) = (Mode::Borrow, Mode::Inout);
             let args = vec![Arg { mode: Mode::Borrow, expr: h0() }, Arg { mode: Mode::Inout, expr: n_of(h0()) }];
-            let call = Expr::new(u, sp(), ExprKind::Call { fn_: FnId(1), args });
+            let call = Expr::new(u, sp(), ExprKind::Call { callee: Callee::Fn(FnId(1)), args });
             vec![g, func("t", &[h], &[], Vec::new(), Some(call))]
         });
         m.form = form;

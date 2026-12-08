@@ -101,7 +101,7 @@ fn the_path_of_a_place_is_its_root_and_its_steps_outermost_last() {
 #[test]
 fn an_expression_that_is_no_place_has_no_path() {
     let t = aliases();
-    let call = x(ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let call = x(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
     for e in [n(1), field(call.clone(), 0), index(call, n(0))] {
         assert_eq!(Path::of_expr(&t, &e), None, "{e:?}");
     }
@@ -137,7 +137,12 @@ fn the_base_of_a_link_is_its_first_child() {
     let slice = call(crate::prim::Prim::Slice);
     let ExprKind::Prim { args, .. } = &slice.kind else { unreachable!() };
     assert!(std::ptr::eq(base(&slice).expect("a link"), &args[0].expr));
-    for e in [local(XS), n(1), call(crate::prim::Prim::Fill), x(ExprKind::Call { fn_: FnId(0), args: Vec::new() })] {
+    for e in [
+        local(XS),
+        n(1),
+        call(crate::prim::Prim::Fill),
+        x(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() }),
+    ] {
         assert!(base(&e).is_none(), "{e:?}");
     }
 }
@@ -310,7 +315,7 @@ fn a_let_of_a_span_of_one_place_views_it() {
 fn a_chain_of_a_view_of_no_place_reads_no_known_place() {
     use crate::walk::{Child, Eval, Role};
     // Of a type of a view, the call; the index `b` is of none.
-    let call = Expr::new(Types::BOOL, sp(), ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let call = Expr::new(Types::BOOL, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
     let e = field(index(call, local(B)), 0);
     let reads = |views: &dyn Fn(CTy) -> bool| {
         let mut got = Vec::new();

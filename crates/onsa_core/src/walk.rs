@@ -13,7 +13,7 @@
 //! ([`ChildMut`], [`PartMut`]) for the passes that rewrite Core in place;
 //! one text makes both (`lists!`), so they cannot differ.
 
-use crate::ir::{Block, Expr, ExprKind, LocalId, Mode, Place, Stmt, StmtKind, Types};
+use crate::ir::{Block, Callee, Expr, ExprKind, LocalId, Mode, Place, Stmt, StmtKind, Types};
 use crate::prim::Prim;
 
 /// A direct part of a node, with how it is evaluated.
@@ -184,14 +184,16 @@ macro_rules! lists {
                     f($child::Expr(lhs, Always, Role::Read));
                     f($child::Expr(rhs, Conditional, Role::Read));
                 }
-                ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => args.$iter().for_each(|a| {
-                    let role = match a.mode {
-                        Mode::Borrow => Role::Read,
-                        Mode::Inout => Role::Inout,
-                        Mode::Move => Role::Consume,
-                    };
-                    f($child::Expr(&$($m)? a.expr, Always, role))
-                }),
+                // The callee first, then the arguments (§3.5).
+                ExprKind::Call { callee, args } => {
+                    if let Callee::Value(x) = callee {
+                        f($child::Expr(x, Always, Role::Read));
+                    }
+                    args.$iter().for_each(|a| f($child::Expr(&$($m)? a.expr, Always, arg_role(a.mode))))
+                }
+                ExprKind::Prim { args, .. } => {
+                    args.$iter().for_each(|a| f($child::Expr(&$($m)? a.expr, Always, arg_role(a.mode))))
+                }
                 ExprKind::Struct { fields, .. } => each(&mut fields.$iter().map(|(_, x)| x), Role::Dest),
                 ExprKind::Variant { fields: xs, .. } | ExprKind::Array(xs) | ExprKind::Tuple(xs) => {
                     each(&mut xs.$iter(), Role::Dest)
@@ -228,6 +230,15 @@ macro_rules! lists {
             }
         }
     };
+}
+
+/// The role of an argument given by `mode`.
+fn arg_role(mode: Mode) -> Role {
+    match mode {
+        Mode::Borrow => Role::Read,
+        Mode::Inout => Role::Inout,
+        Mode::Move => Role::Consume,
+    }
 }
 
 lists!(Child, Part, iter, stmt_children, place_children, expr_children, block_children);
@@ -349,8 +360,9 @@ pub fn shape(e: &Expr) -> Shape {
 /// Whether child `c` of `of` is read as a place (N6, V-31): C reads it as
 /// an lvalue, so in the normal form it is a [`chain`]. It is the base of a
 /// projection (`Field`, `Index`, `Payload`, `Tag`, `SpanOf`, of
-/// [`Role::Base`]), the scrutinee of a `Switch`, and a borrowed argument
-/// of a call of an aggregate type. Not a destination, an `inout` argument
+/// [`Role::Base`]), the scrutinee of a `Switch`, the value a call calls
+/// (C may read it twice), and a borrowed argument of a call of an aggregate
+/// type. Not a destination, an `inout` argument
 /// (a literal of places, §5.3 and §11.6, is of the places it writes) nor a
 /// value given by `move`. Without a `_`, so that a new node must say.
 pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
@@ -363,7 +375,9 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::SpanOf(_) => *role == Role::Base,
         // Its one child of an expression; its arms are blocks.
         ExprKind::Switch { .. } => true,
-        ExprKind::Call { .. } => *role == Role::Read && tys.is_aggregate(x.ty),
+        ExprKind::Call { ref callee, .. } => {
+            callee.value().is_some_and(|v| std::ptr::eq(v, *x)) || *role == Role::Read && tys.is_aggregate(x.ty)
+        }
         ExprKind::Lit(_)
         | ExprKind::Local(_)
         | ExprKind::Const(_)

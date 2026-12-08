@@ -177,6 +177,24 @@ impl<'a> V<'a> {
         }
     }
 
+    /// The call of `g` by its name, of type `ty` (V-01, V-06, V-37).
+    fn call(&self, g: FnId, args: &[Arg], ty: CTy) -> R<()> {
+        let callee = self.callee(g)?;
+        if self.f.is_some_and(|f| f.rt) && !callee.rt {
+            return Err(self.err(Rule::V06, format!("rt function calls non-rt `{}`", callee.name)));
+        }
+        let params: Vec<(Mode, CTy)> = callee.params.iter().map(|p| (p.mode, p.ty)).collect();
+        self.args(args, &params)?;
+        self.same(callee.ret, ty, "call result")?;
+        // V-37: of a parameter of a record, the argument is proved of it.
+        if let Some((_, p)) = args.iter().zip(&callee.params).find(|(a, p)| !self.env.given(g, p.local, &a.expr)) {
+            let msg =
+                format!("an argument of the parameter {} of `{}` not proved of its record", p.local.0, callee.name);
+            return Err(self.err(Rule::V37, msg));
+        }
+        Ok(())
+    }
+
     fn args(&self, args: &[Arg], params: &[(Mode, CTy)]) -> R<()> {
         if args.len() != params.len() {
             return Err(self.err(Rule::V01, format!("call with {} argument(s), expected {}", args.len(), params.len())));
@@ -286,24 +304,14 @@ impl<'a> V<'a> {
                     return Err(self.err(Rule::V03, format!("`{}` as `{}` is no widening", name(x.ty), name(ty))));
                 }
             }
-            ExprKind::Call { fn_, args } => {
-                let callee = self.callee(*fn_)?;
-                if self.f.is_some_and(|f| f.rt) && !callee.rt {
-                    return Err(self.err(Rule::V06, format!("rt function calls non-rt `{}`", callee.name)));
-                }
-                let params: Vec<(Mode, CTy)> = callee.params.iter().map(|p| (p.mode, p.ty)).collect();
-                self.args(args, &params)?;
-                self.same(callee.ret, ty, "call result")?;
-                // V-37: of a parameter of a record, the argument is proved of it.
-                if let Some((_, p)) =
-                    args.iter().zip(&callee.params).find(|(a, p)| !self.env.given(*fn_, p.local, &a.expr))
-                {
-                    let msg = format!(
-                        "an argument of the parameter {} of `{}` not proved of its record",
-                        p.local.0, callee.name
-                    );
-                    return Err(self.err(Rule::V37, msg));
-                }
+            ExprKind::Call { callee: Callee::Fn(g), args } => self.call(*g, args, ty)?,
+            // V-01: of the signature of the type of the value; V-06 and V-37 do not look.
+            ExprKind::Call { callee: Callee::Value(x), args } => {
+                let TyKind::FnPtr(s) = self.kind(x.ty)? else {
+                    return Err(self.err(Rule::V01, "a call of a value not of a function type"));
+                };
+                self.args(args, &s.params)?;
+                self.same(s.ret, ty, "call result")?;
             }
             ExprKind::Prim { prim, args } => {
                 for a in args {

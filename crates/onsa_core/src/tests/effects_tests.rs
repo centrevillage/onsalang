@@ -61,8 +61,14 @@ fn each_row_of_the_table_of_own() {
     assert_eq!(of(index(Bounds::Checked)), Panics);
     assert_eq!(of(index(Bounds::Known)), Pure);
     let arg = |mode| Arg { mode, expr: local(Types::U32) };
-    assert_eq!(of(ExprKind::Call { fn_: FnId(0), args: vec![arg(Mode::Borrow), arg(Mode::Move)] }), Effect);
-    assert_eq!(of(ExprKind::Call { fn_: FnId(0), args: vec![arg(Mode::Borrow), arg(Mode::Inout)] }), Writes);
+    assert_eq!(
+        of(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![arg(Mode::Borrow), arg(Mode::Move)] }),
+        Effect
+    );
+    assert_eq!(
+        of(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![arg(Mode::Borrow), arg(Mode::Inout)] }),
+        Writes
+    );
     let prim = |prim: Prim, mode| ExprKind::Prim { prim, args: vec![arg(mode)] };
     assert_eq!(of(prim(Prim::IntMin(IntKind::I32), Mode::Inout)), Writes);
     // Each row of `Prim::effect`.
@@ -104,7 +110,7 @@ fn each_row_of_the_table_of_own() {
     // A tree: a panic of an operand may be repeated, a call not.
     let div = bin(BinOp::Div, Overflow::Checked, x(), x());
     assert!(repeatable(&div, &tys));
-    let call = Expr::new(i32_, sp(), ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let call = Expr::new(i32_, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
     assert!(!repeatable(&bin(BinOp::Add, Overflow::Wrap, x(), call), &tys));
 }
 

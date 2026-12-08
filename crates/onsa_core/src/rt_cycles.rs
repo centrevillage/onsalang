@@ -15,7 +15,7 @@ use onsa_diag::{Code, Diagnostic, Stage};
 use onsa_sema::def::DefKind;
 use onsa_sema::{Analysis, CycleCall, DefId, Package, RtCall, cycle_calls, file_key};
 
-use crate::ir::{ExprKind, FnDef, Module};
+use crate::ir::{Callee, ExprKind, FnDef, Module};
 use crate::walk::walk_block;
 
 /// The E0903 of each cycle of `rt` functions of `m` that has a function
@@ -33,10 +33,11 @@ fn rt_calls(m: &Module, f: &FnDef) -> Vec<RtCall> {
     let mut calls = Vec::new();
     if let (true, Some(body)) = (f.rt, &f.body) {
         walk_block(body, &mut |e| {
-            if let ExprKind::Call { fn_, .. } = &e.kind
-                && m.fn_(*fn_).rt
+            // §10 rule 5: a call through a function value is not counted.
+            if let ExprKind::Call { callee: Callee::Fn(g), .. } = &e.kind
+                && m.fn_(*g).rt
             {
-                calls.push((fn_.0 as usize, e.span));
+                calls.push((g.0 as usize, e.span));
             }
         });
     }

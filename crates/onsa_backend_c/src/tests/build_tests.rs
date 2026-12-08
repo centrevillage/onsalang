@@ -79,7 +79,7 @@ fn let_tuple(lit: impl FnOnce(&mut Types, &dyn Fn(u32) -> Expr) -> Expr) -> Stri
     body(&[&[Types::U32], &[Types::int(IntKind::U8)]], |tys| {
         let call = |l: u32| {
             let args = vec![Arg { mode: Mode::Borrow, expr: local(l, pair) }];
-            e(pair, ExprKind::Call { fn_: FnId(1), args })
+            e(pair, ExprKind::Call { callee: Callee::Fn(FnId(1)), args })
         };
         let two = |b: bool, v: i128| {
             e(pair, ExprKind::Tuple(vec![e(Types::BOOL, ExprKind::Lit(Lit::Bool(b))), int(IntKind::I32, v)]))

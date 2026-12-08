@@ -94,7 +94,8 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
     let unit = || Expr::new(Types::UNIT, sp(), ExprKind::Lit(Lit::Unit));
     let callee_body = Some(Block { stmts: vec![], value: Some(Box::new(unit())) });
     let expr = arg(&mut m);
-    let call = Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(0), args: vec![Arg { mode, expr }] });
+    let call =
+        Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![Arg { mode, expr }] });
     let g_body = Some(Block { stmts: vec![], value: Some(Box::new(call)) });
     let mk_body = Some(Block { stmts: vec![], value: Some(Box::new(m.consts[0].init.clone())) });
     for (name, params, locals, body, ret) in [
@@ -155,7 +156,7 @@ fn a_view_is_of_a_place_or_of_a_chain_on_a_constant() {
     });
     let called = calls(Mode::Borrow, |m| {
         let arr = m.tys.intern(TyKind::Array(Types::U32, 2));
-        let x = Expr::new(arr, sp(), ExprKind::Call { fn_: FnId(2), args: vec![] });
+        let x = Expr::new(arr, sp(), ExprKind::Call { callee: Callee::Fn(FnId(2)), args: vec![] });
         span_of(m, x)
     });
     for m in [literal, called] {

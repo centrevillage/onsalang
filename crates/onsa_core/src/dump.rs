@@ -558,8 +558,14 @@ impl<'a> Dumper<'a> {
                 self.ty(e.ty);
                 self.out.push(')');
             }
-            ExprKind::Call { fn_, args } => {
-                self.fn_name(*fn_);
+            ExprKind::Call { callee: Callee::Fn(g), args } => {
+                self.fn_name(*g);
+                self.args(args);
+            }
+            ExprKind::Call { callee: Callee::Value(x), args } => {
+                self.out.push('(');
+                self.expr(x);
+                self.out.push_str(").");
                 self.args(args);
             }
             ExprKind::Prim { prim, args } => {

@@ -175,7 +175,7 @@ fn the_children_of_each_expression() {
     assert_eq!(of_expr(logic), ["1 Always Read", "2 Conditional Read"]);
     let args = || vec![arg(Mode::Borrow, n(1)), arg(Mode::Inout, n(2)), arg(Mode::Move, n(3))];
     let roles = ["1 Always Read", "2 Always Inout", "3 Always Consume"];
-    assert_eq!(of_expr(ExprKind::Call { fn_: FnId(0), args: args() }), roles);
+    assert_eq!(of_expr(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: args() }), roles);
     assert_eq!(of_expr(ExprKind::Prim { prim: Prim::Fill, args: args() }), roles);
     let dests = ["1 Always Dest", "2 Always Dest"];
     assert_eq!(of_expr(ExprKind::Struct { ty: TypeId(0), fields: vec![(1, n(1)), (0, n(2))] }), dests);
@@ -265,7 +265,7 @@ fn the_places_an_inout_argument_writes() {
     assert!(!places(&e(ExprKind::Array(vec![span(local(1)), n(1)]))).0, "every element is of the forms");
     let mixed = e(ExprKind::Array(vec![local(1), n(1), local(2)]));
     assert_eq!(places(&mixed), (false, vec![Some(1), Some(2)]), "the places after one that is not are given too");
-    let call = e(ExprKind::Call { fn_: FnId(0), args: vec![] });
+    let call = e(ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![] });
     assert!(!places(&e(ExprKind::Field { base: bx(call), index: 0 })).0);
 }
 

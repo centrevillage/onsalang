@@ -252,7 +252,7 @@ fn a_loop_up_to_a_bound_above_the_smallest_value_stays() {
 #[test]
 fn an_operand_with_an_effect_is_kept_in_order() {
     let u8t = Types::int(IntKind::U8);
-    let call = e(u8t, ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let call = e(u8t, ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
     let f = folded(&[], Vec::new(), Vec::new(), cmp(CmpOp::Ge, call, int(IntKind::U8, 0)));
     let (v, stmts) = folded_to(value(&f)).expect("folded");
     assert!(v);
@@ -337,7 +337,7 @@ fn after_the_normalization_only_operands_with_no_effect_fold() {
     let widened = e(i32t, ExprKind::Cast(Box::new(local(0, u8t))));
     let f = normal(cmp(CmpOp::Lt, widened, int(IntKind::I32, 256)));
     assert!(matches!(value(&f).kind, ExprKind::Lit(Lit::Bool(true))), "{:?}", value(&f));
-    let call = e(u8t, ExprKind::Call { fn_: FnId(0), args: Vec::new() });
+    let call = e(u8t, ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
     let index = Box::new(local(2, Types::U32));
     let elem = e(u8t, ExprKind::Index { base: Box::new(local(1, arr)), index, bounds: Bounds::Checked });
     for x in [call, elem] {

@@ -167,7 +167,7 @@ fn a_field_a_view_or_an_argument_of_another_type_is_rejected() {
     m.fns.push(f("callee", vec![x], Types::U32, vec![Local::value("x", Types::U32)], vec![], read));
     let args = vec![Arg { mode: Mode::Borrow, expr: lit(Types::BOOL, Lit::Bool(true)) }];
     rejected(
-        &with_g(m, Expr::new(Types::U32, sp(), ExprKind::Call { fn_: FnId(0), args })),
+        &with_g(m, Expr::new(Types::U32, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args })),
         Rule::V01,
         "argument: type mismatch `Bool` vs `U32`",
     );
@@ -206,7 +206,7 @@ fn each_rule_of_a_form_is_rejected_with_its_number() {
     let mut m = base();
     m.fns.push(f("callee", vec![x()], Types::UNIT, xs(), vec![], unit()));
     let args = || vec![Arg { mode: Mode::Inout, expr: one() }];
-    let call = ExprKind::Call { fn_: FnId(0), args: args() };
+    let call = ExprKind::Call { callee: Callee::Fn(FnId(0)), args: args() };
     rejected(&with_stmt(m.clone(), Expr::new(Types::UNIT, sp(), call)), Rule::V05, "inout argument is not a place");
     let prim = ExprKind::Prim { prim: Prim::BufZeroed, args: args() };
     rejected(&with_stmt(base(), Expr::new(Types::UNIT, sp(), prim)), Rule::V05, "inout primitive argument");
@@ -218,7 +218,7 @@ fn each_rule_of_a_form_is_rejected_with_its_number() {
     let mut m = base();
     let b = Param { local: LocalId(0), mode: Mode::Borrow, ty: Types::U32 };
     m.fns.push(f("callee", vec![b], Types::UNIT, xs(), vec![], unit()));
-    let call = ExprKind::Call { fn_: FnId(0), args: vec![Arg { mode: Mode::Borrow, expr: one() }] };
+    let call = ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![Arg { mode: Mode::Borrow, expr: one() }] };
     rejected(&rt(with_stmt(m, Expr::new(Types::UNIT, sp(), call))), Rule::V06, "rt function calls non-rt `callee`");
     let zeroed = ExprKind::Prim { prim: Prim::BufZeroed, args: vec![Arg { mode: Mode::Borrow, expr: one() }] };
     rejected(&rt(with_stmt(base(), Expr::new(Types::UNIT, sp(), zeroed))), Rule::V06, "non-rt primitive `buf.zeroed`");
@@ -314,7 +314,7 @@ fn an_id_out_of_range_in_an_item_is_rejected() {
     m.consts.push(ConstDef { name: "K".into(), ty: Types::U32, init: local });
     rejected(&m, Rule::V20, "local used outside a function");
     rejected(&with_stmt(base(), unit(ExprKind::Const(ConstId(9)))), Rule::V20, "const 9 out of range");
-    let call = ExprKind::Call { fn_: FnId(9), args: vec![] };
+    let call = ExprKind::Call { callee: Callee::Fn(FnId(9)), args: vec![] };
     rejected(&with_stmt(base(), unit(call)), Rule::V20, "call to an unknown fn");
     let panic = ExprKind::Panic { msg: MsgId(9), origin: PanicOrigin::Panic, shown: vec![] };
     rejected(&with_stmt(base(), unit(panic)), Rule::V20, "panic message out of range");
@@ -643,7 +643,7 @@ fn a_panic_shows_none_or_the_two_repeatable_values_of_an_assert() {
     let err = rejected(&of(Assert, vec![read(0)]), Rule::V23, "a panic of `assert` that shows 1 values");
     assert_eq!(err.span, Some(at()));
     rejected(&of(Panic, vec![read(0), one()]), Rule::V23, "a panic of `panic` that shows 2 values");
-    let call = ExprKind::Call { fn_: FnId(1), args: vec![Arg { mode: Mode::Inout, expr: read(0) }] };
+    let call = ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![Arg { mode: Mode::Inout, expr: read(0) }] };
     let bumped = inline(vec![st(sp(), StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))], read(0));
     let not_again = "a value shown that may not be evaluated again";
     rejected(&of(Assert, vec![read(0), bumped]), Rule::V23, not_again);
@@ -675,7 +675,7 @@ fn a_borrowed_parameter_is_not_written() {
         m.fns.push(f("callee", vec![y], Types::UNIT, vec![Local::value("y", Types::U32)], vec![], unit));
     };
     let pass = |x: Expr| {
-        let call = ExprKind::Call { fn_: FnId(0), args: vec![Arg { mode: Mode::Inout, expr: x }] };
+        let call = ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![Arg { mode: Mode::Inout, expr: x }] };
         vec![st(sp(), StmtKind::Expr(Expr::new(Types::UNIT, at(), call)))]
     };
     let mut m = base();
@@ -792,7 +792,7 @@ fn a_field_of_a_borrowed_parameter_is_not_written() {
     let x = Param { local: LocalId(0), mode: Mode::Borrow, ty: s };
     let base_x = Box::new(Expr::new(s, sp(), ExprKind::Local(LocalId(0))));
     let field = Expr::new(Types::U32, sp(), ExprKind::Field { base: base_x, index: 0 });
-    let call = ExprKind::Call { fn_: FnId(0), args: vec![Arg { mode: Mode::Inout, expr: field }] };
+    let call = ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![Arg { mode: Mode::Inout, expr: field }] };
     let stmts = vec![st(sp(), StmtKind::Expr(Expr::new(Types::UNIT, at(), call)))];
     m.fns.push(f("g", vec![x], Types::UNIT, vec![Local::value("x", s)], stmts, unit()));
     rejected(&m, Rule::V05, "write to the borrowed parameter `x`");
@@ -1094,7 +1094,7 @@ fn calls_ev_1(mut m: Module, args: impl FnOnce(&[Param]) -> (Expr, Expr)) -> Res
     let (i, j) = args(&ps);
     let args = [(Mode::Inout, s), (Mode::Borrow, i), (Mode::Borrow, j), (Mode::Borrow, lit(Types::U32, Lit::Int(0)))];
     let args = args.into_iter().map(|(mode, expr)| Arg { mode, expr }).collect();
-    let call = Expr::new(Types::UNIT, at(), ExprKind::Call { fn_: ev_1, args });
+    let call = Expr::new(Types::UNIT, at(), ExprKind::Call { callee: Callee::Fn(ev_1), args });
     let body = m.fns[tick.0 as usize].body.as_mut().expect("a body");
     body.stmts.push(Stmt { span: at(), kind: StmtKind::Expr(call) });
     // The table of what a call writes is of the bodies before (V-29).
@@ -1298,7 +1298,7 @@ fn an_index_of_a_call_of_a_body_not_an_atom_is_not_proved() {
         let locals = ["x", "y", "z"].map(|n| Local::value(n, Types::U32)).into();
         m.fns.push(f("g", params, Types::U32, locals, stmts, value));
         let args = [2, 0, 0].map(|l| Arg { mode: Mode::Borrow, expr: local_at(Types::U32, l) }).into();
-        let call = Expr::new(Types::U32, sp(), ExprKind::Call { fn_: FnId(0), args });
+        let call = Expr::new(Types::U32, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args });
         let k = st(sp(), StmtKind::Let(LocalId(2), int(1)));
         let read = known_at(Types::U32, y3, call);
         let m = with_f(m, vec![Local::value("k", Types::U32)], vec![k], read);

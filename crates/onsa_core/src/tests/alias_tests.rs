@@ -64,7 +64,7 @@ fn alias(l: LocalId, p: Place) -> Stmt {
 
 /// `callee(inout x)`, of `callee(inout y: U32)`.
 fn pass(x: Expr) -> Stmt {
-    let call = ExprKind::Call { fn_: FnId(0), args: vec![Arg { mode: Mode::Inout, expr: x }] };
+    let call = ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![Arg { mode: Mode::Inout, expr: x }] };
     st(at(), StmtKind::Expr(Expr::new(Types::UNIT, at(), call)))
 }
 
@@ -501,7 +501,7 @@ fn an_inout_argument_writes_after_all_the_arguments() {
     let both = |m: &mut Module| {
         let StmtKind::Expr(q) = read(m, Q, 1).kind else { unreachable!() };
         let args = vec![Arg { mode: Mode::Inout, expr: xs00(m) }, Arg { mode: Mode::Borrow, expr: q }];
-        st(sp(), StmtKind::Expr(Expr::new(Types::UNIT, sp(), ExprKind::Call { fn_: FnId(2), args })))
+        st(sp(), StmtKind::Expr(Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(2)), args })))
     };
     verify(&module(Mode::Inout, |m| vec![q0(), both(m)])).expect("read by a later argument");
     let m = module(Mode::Inout, |m| vec![q0(), both(m), read(m, Q, 0)]);

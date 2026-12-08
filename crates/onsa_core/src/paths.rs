@@ -11,7 +11,7 @@
 use onsa_sema::overlap::{self, Meet};
 
 use crate::alias::{self, Table};
-use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, Place, Types};
+use crate::ir::{Block, CTy, Callee, Expr, ExprKind, LocalId, Place, Types};
 use crate::owns;
 use crate::prim::Prim;
 use crate::walk::{
@@ -224,7 +224,7 @@ pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn F
 /// goes (§12.7, S-76), given to `f` (`None` of one no path knows): of each
 /// tail ([`owns::ends`]), of a call, what each argument passed by its
 /// address ([`crate::ir::Mode::by_address`]) or of a type that holds a view
-/// is ([`tails`]); of a literal, all it reads ([`reads`]); of a `Build`,
+/// is, and the value it calls of such a type ([`tails`]); of a literal, all it reads ([`reads`]); of a `Build`,
 /// all its body reads and the places it writes ([`crate::writes`]); of a read of a
 /// place, nothing (C copies a place to itself too). An argument passed by
 /// value is read before the call (S-1294). The one test of (DST) and of V-13 (D-15).
@@ -240,10 +240,15 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
     for e in std::iter::once(v).filter(|v| !owns::forks(v)).chain(blocks.iter().filter_map(|b| b.value.as_deref())) {
         match &e.kind {
             ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => {
-                for a in args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty)) {
-                    match whole(&a.expr) {
+                let callee = match &e.kind {
+                    ExprKind::Call { callee: Callee::Value(x), .. } if views(x.ty) => Some(&**x),
+                    _ => None,
+                };
+                let by_ref = args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty));
+                for x in callee.into_iter().chain(by_ref.map(|a| &a.expr)) {
+                    match whole(x) {
                         Some((p, _)) => resolved(t, Path::of_place(t, p), f),
-                        None => _ = tails(t, &a.expr, &mut Vec::new(), views, f),
+                        None => _ = tails(t, x, &mut Vec::new(), views, f),
                     }
                 }
             }

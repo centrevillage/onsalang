@@ -17,7 +17,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::ir::{ConstId, Expr, ExprKind, FnId, Module};
+use crate::ir::{Callee, ConstId, Expr, ExprKind, FnId, Module};
 use crate::walk::{walk_block, walk_expr};
 
 /// What the roots reach, each in the order of its ids.
@@ -58,7 +58,8 @@ pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
     let mut stack: Vec<Item> = roots.iter().rev().map(|f| Item::Fn(*f)).collect();
     while let Some(item) = stack.pop() {
         let mut visit = |e: &Expr| match &e.kind {
-            ExprKind::Call { fn_, .. } => stack.push(Item::Fn(*fn_)),
+            // A value called adds none: the functions of its value do.
+            ExprKind::Call { callee: Callee::Fn(g), .. } => stack.push(Item::Fn(*g)),
             ExprKind::Const(c) => stack.push(Item::Const(*c)),
             _ => {}
         };

@@ -351,7 +351,7 @@ fn v11_rejects_each_rule_broken_alone() {
     // 11: an `inout` argument is read.
     let bump = fn_id(module(), "t.bump");
     let field = Expr::new(Types::U32, sp(), ExprKind::Field { base: Box::new(local(A)), index: 1 });
-    let call = ExprKind::Call { fn_: bump, args: vec![Arg { mode: Mode::Inout, expr: field }] };
+    let call = ExprKind::Call { callee: Callee::Fn(bump), args: vec![Arg { mode: Mode::Inout, expr: field }] };
     let stmts = vec![l(A), m(whole(A)), st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))];
     rejected(&g(stmts, &[]), "the local `a` read after a move or a drop");
     // 13: what owns nothing is no parameter and of a type not Copy.
@@ -1182,7 +1182,10 @@ fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
     let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
     let sq0 = || st(StmtKind::Assign(Place::Field(Box::new(whole(0)), 0), leaf(ty_e(E_))));
     let poke = || {
-        let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: q0() }] };
+        let call = ExprKind::Call {
+            callee: Callee::Fn(fn_id(module(), "t.poke")),
+            args: vec![Arg { mode: Mode::Inout, expr: q0() }],
+        };
         st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
     };
     let fr_k = |body: Vec<Stmt>| st(StmtKind::for_excluded(LocalId(1), n(0), n(2), blk(body)));
@@ -1249,7 +1252,10 @@ fn v11_scans_the_body_of_a_build_as_a_loop() {
     };
     let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
     let poke = || {
-        let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: q0() }] };
+        let call = ExprKind::Call {
+            callee: Callee::Fn(fn_id(module(), "t.poke")),
+            args: vec![Arg { mode: Mode::Inout, expr: q0() }],
+        };
         st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
     };
     let fr_k = |body: Vec<Stmt>| st(StmtKind::for_excluded(LocalId(1), n(0), n(2), blk(body)));
@@ -1295,7 +1301,10 @@ fn dq_(l: u32) -> Stmt {
 }
 
 fn poke_(x: Expr) -> Stmt {
-    let call = ExprKind::Call { fn_: fn_id(module(), "t.poke"), args: vec![Arg { mode: Mode::Inout, expr: x }] };
+    let call = ExprKind::Call {
+        callee: Callee::Fn(fn_id(module(), "t.poke")),
+        args: vec![Arg { mode: Mode::Inout, expr: x }],
+    };
     st(StmtKind::Expr(Expr::new(Types::UNIT, sp(), call)))
 }
 
@@ -2320,7 +2329,11 @@ fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
     let kinds = |x: Expr| {
         let zero = |t: CTy| Arg { mode: Mode::Borrow, expr: leaf(t) };
         let args = vec![Arg { mode: Mode::Move, expr: x }, zero(tys().st), zero(tys().two)];
-        st(StmtKind::Expr(Expr::new(Types::U32, sp(), ExprKind::Call { fn_: fn_id(module(), "t.kinds"), args })))
+        st(StmtKind::Expr(Expr::new(
+            Types::U32,
+            sp(),
+            ExprKind::Call { callee: Callee::Fn(fn_id(module(), "t.kinds")), args },
+        )))
     };
     let tail = |p: u32| Block { stmts: vec![], value: Some(Box::new(local(p))) };
     let arms = Expr::new(tys().h, sp(), ExprKind::IfExpr { cond: Box::new(some()), then: tail(Z), else_: tail(H_) });
