@@ -6,7 +6,7 @@
 // W4-12 U3, S-267, S-815, R-139: the syntax that only the body of a flow can have is E0821 where a flow is
 // not: the body of an `fn` (an `rt fn`, a method, a generic function, a closure in them), a `test` and the
 // initializer of a `const` (§11.1: "flow の外（fn の本体、`test`、`const` の初期化式）に、インスタンス
-// の呼び出し `f~(...)`（組込みの遅延を含む）、`~` 無しの flow の呼び出し、帰還の参照 `^名前`、`par`、
+// の呼び出し `f~(...)`（組込みの遅延を含む）、`~` 無しの flow の呼び出し、帰還の参照 `^名前`、`par~`、
 // `if~` / `match~`、レートの `at` … を書くと E0821 で、修正候補は付けない"). The names stage reports it
 // (§18.1: "flow の外の flow だけの構文（E0821）" is of the names stage), so a type error in the same unit
 // is not reached, and the first one by position is the only error of the unit. The `~` without a flow
@@ -14,7 +14,7 @@
 // e0821_callee_not_looked_up.onsa, the rate `at` in fixes/e0821_at_expression.onsa (the only form with
 // a candidate: `fixes = 0` checks that no error of this file has one), and the order of the errors of a
 // unit in e0821_position_order.onsa. The forms are the ones of tests/review-phase1/parent/t5.onsa
-// (`with_par`, `with_instance`, `with_prev`, `with_feedback`), moved here. Each form is in the body of a
+// (`with_par`, `with_instance`, `with_prev`, `with_feedback`), moved here (`with_par` is a `par~`: the plain `par` is no error outside a flow, par_in_fn_flow_syntax.onsa). Each form is in the body of a
 // function, in a `test` and in a `const` at least, and the other places give the same error. The right
 // forms in a flow body are in the last unit (the right `if~` is in flow_semantics/if_tilde_all_branches.onsa, the
 // right `match~` in flow_semantics/match_tilde_forms_check.onsa). One error per unit (P-01).

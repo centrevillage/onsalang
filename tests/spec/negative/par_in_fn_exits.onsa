@@ -1,0 +1,155 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§6.1", "§9.1", "§18.1"]
+
+// W8-12 U1/t, S-1177 (§7: "本体から外へ出る `return`・`break`・`continue`・`?` は、この版では E0200 である（本体の中で閉じる `for` の `break` と、本体の中の無名関数の `return` は書ける）";
+// the initializer of a `const` is also E0200 in this version, `const` の初期化式の `par` は fn の側の実装（W8-12）より後の W9-03 で評価する). The `par` is written on one line with the exit
+// (and the const on one line), because the spec does not fix the position of the E0200 (the exit, or the `par`): the line is the same for both. The exits are the four forms of the spec, in
+// an `fn`, in a branch, in a loop of the function (a `break` and a `continue` of a `for` and a `while` that are outside the `par`), in an `Option` and a `Result` function (the `?`), in a
+// `test` (a loop of the test) and in a nested `par` (the exit of an inner body leaves both bodies). The body of a `par` is not a function, so the `return` of the enclosing function is an exit of the body. One error per
+// item (P-01). The `break`, `continue` and `return` that are closed in the body (the controls) are fine: a `for` or a `while` the body holds with its own `break` and `continue`; a `return`
+// of an anonymous function of the body is in semantics/par_in_fn_closure_return_values.onsa (it waits for W8-09).
+
+fn half(n: U32) -> Option[U32] {
+  if n < 100 {
+    Some(n / 2)
+  } else {
+    None
+  }
+}
+
+fn parse(n: U32) -> Result[U32, U32] {
+  if n < 100 {
+    Ok(n)
+  } else {
+    Err(n)
+  }
+}
+
+// ---- the exit of the function: `return` ----
+
+pub fn returns(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 { if i == a { return 7 } else { i } } //~ E0200
+  ys[0]
+}
+
+pub fn returns_in_a_branch(a: U32, c: Bool) -> U32 {
+  if c {
+    let ys: [U32; 3] = par i in 0 ..< 3 { if i == a { return 7 } else { i } } //~ E0200
+    ys[0]
+  } else {
+    a
+  }
+}
+
+pub fn returns_in_the_tail(a: U32) -> [U32; 3] {
+  par i in 0 ..< 3 { if i == a { return [0, 0, 0] } else { i } } //~ E0200
+}
+
+// ---- the exit of a loop of the function: `break` and `continue` ----
+
+pub fn breaks_the_for(a: U32) -> U32 {
+  var acc: U32 = 0
+  for k in 0 ..< 4 {
+    let ys: [U32; 3] = par i in 0 ..< 3 { if i == a { break } else { i + k } } //~ E0200
+    acc = acc + ys[0]
+  }
+  acc
+}
+
+pub fn continues_the_for(a: U32) -> U32 {
+  var acc: U32 = 0
+  for k in 0 ..< 4 {
+    let ys: [U32; 3] = par i in 0 ..< 3 { if i == a { continue } else { i + k } } //~ E0200
+    acc = acc + ys[0]
+  }
+  acc
+}
+
+pub fn breaks_the_while(a: U32) -> U32 {
+  var acc: U32 = 0
+  while acc < 10 {
+    let ys: [U32; 3] = par i in 0 ..< 3 { if i == a { break } else { i } } //~ E0200
+    acc = acc + ys[0] + 1
+  }
+  acc
+}
+
+pub fn continues_the_while(a: U32) -> U32 {
+  var acc: U32 = 0
+  while acc < 10 {
+    acc = acc + 1
+    let ys: [U32; 3] = par i in 0 ..< 3 { if i == a { continue } else { i } } //~ E0200
+    acc = acc + ys[0]
+  }
+  acc
+}
+
+// ---- the exit of the function: `?` ----
+
+pub fn tries_an_option(a: U32) -> Option[U32] {
+  let ys: [U32; 3] = par i in 0 ..< 3 { half(i + a)? } //~ E0200
+  Some(ys[0])
+}
+
+pub fn tries_a_result(a: U32) -> Result[U32, U32] {
+  let ys: [U32; 3] = par i in 0 ..< 3 { parse(i + a)? } //~ E0200
+  Ok(ys[0])
+}
+
+// ---- a test, a nested par ----
+
+test "breaks a loop of a test" {
+  for k in 0 ..< 2 {
+    let ys: [U32; 2] = par i in 0 ..< 2 { if i == 1 { break } else { i + k } } //~ E0200
+    assert ys[0] == k
+  }
+}
+
+pub fn returns_from_an_inner_par(a: U32) -> U32 {
+  let rows: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { if i + j == a { return 7 } else { j } } } //~ E0200
+  rows[0][0]
+}
+
+// ---- the initializer of a const ----
+
+pub const SQUARES: [U32; 4] = par i in 0 ..< 4 { i * i } //~ E0200
+
+pub const WITH_A_CONSTANT_END: [U32; 3] = par i in 0 ..= 2 { i + 1 } //~ E0200
+
+pub const NESTED: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { i * 2 + j } } //~ E0200
+
+// ---- Not errors: an exit that is closed in the body ----
+
+pub fn closed_for_and_while(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    var s: U32 = 0
+    for k in 0 ..< 10 {
+      if k == 2 {
+        continue
+      }
+      if k > i + a {
+        break
+      }
+      s = s + k
+    }
+    var w: U32 = 0
+    while true {
+      w = w + 1
+      if w > i {
+        break
+      }
+    }
+    s + w
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub fn the_exits_outside_of_the_par(a: U32) -> Option[U32] {
+  let ys: [U32; 3] = par i in 0 ..< 3 { i + a }
+  let h = half(ys[0])?
+  if h > 50 {
+    return None
+  }
+  Some(h)
+}

@@ -141,6 +141,7 @@ impl<'a> Checker<'a> {
     /// keeps and leaves by in [`BodyInfo::tries`].
     fn check_try(&mut self, e: ExprId, inner: ExprId, span: Span) -> R<TyId> {
         let it = self.check_expr(inner, None)?;
+        self.within_par(span, false)?;
         let it = self.known_shape(it, self.expr(inner).span, "operand of `?`")?;
         let ret = self.frames.last().unwrap().ret;
         let (d, a, lang) = match self.ty(it) {
@@ -306,13 +307,14 @@ impl<'a> Checker<'a> {
             // What only a flow body holds is the names stage's E0821 outside
             // one (§11.1). In a flow body, `if~` and `match~` are typed as
             // `if` and `match`, and the walk of the clocks reads the `~`
-            // (`flow/clocks.rs`, W7-06); `at`, `^` and `par` are theirs.
+            // (`flow/clocks.rs`, W7-06); `at`, `^` and `par` are theirs. A
+            // `par` with no `~` is a value outside one (§7, `body/par.rs`).
             ExprKind::If { tilde: Some(_), .. } | ExprKind::Match { tilde: Some(_), .. } if self.flow.is_none() => {
                 Err(self.flow_syntax(span))
             }
-            ExprKind::Closure { ret_clock: Some(_), .. } | ExprKind::Feedback(_) | ExprKind::Par { .. } => {
-                Err(self.flow_syntax(span))
-            }
+            ExprKind::Closure { ret_clock: Some(_), .. } | ExprKind::Feedback(_) => Err(self.flow_syntax(span)),
+            ExprKind::Par { tilde: None, .. } => self.check_value_par(e, expected),
+            ExprKind::Par { .. } => Err(self.flow_syntax(span)),
             // The names stage reads the operand of `at` before its clock
             // (§18.1), and may stop in it with no error (S-675).
             ExprKind::At { expr, .. } => {
@@ -761,7 +763,7 @@ impl<'a> Checker<'a> {
         };
         // The body runs in its own frame: `return` targets the closure (its
         // captures are the record's, §5.3).
-        self.frames.push(Frame { ret: ret_ty, loop_depth: 0 });
+        self.frames.push(Frame { ret: ret_ty, loop_depth: 0, par: false });
         let r = (|| -> R<()> {
             for (k, (p, (_, t))) in (0..).zip(params.iter().zip(&ptys)) {
                 match &p.name {

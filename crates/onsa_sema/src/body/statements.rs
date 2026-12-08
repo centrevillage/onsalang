@@ -82,6 +82,7 @@ impl<'a> Checker<'a> {
                 r.map(|_| ())
             }
             StmtKind::Break | StmtKind::Continue => {
+                self.within_par(stmt.span, true)?;
                 if self.frames.last().unwrap().loop_depth == 0 {
                     let what = if matches!(stmt.kind, StmtKind::Break) { "break" } else { "continue" };
                     return Err(self.err(Code::E0002, stmt.span, format!("`{what}` outside a loop")));
@@ -89,6 +90,7 @@ impl<'a> Checker<'a> {
                 Ok(())
             }
             StmtKind::Return(value) => {
+                self.within_par(stmt.span, false)?;
                 let ret = self.frames.last().unwrap().ret;
                 match value.or(self.joined_value(s)) {
                     Some(v) => {

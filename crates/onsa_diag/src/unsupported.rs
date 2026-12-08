@@ -147,6 +147,18 @@ features! {
     /// R-08, S-192: `return` leaves the anonymous function (W8-09).
     ReturnInFromFn: Language, "`return` inside an anonymous function passed to `array.from_fn`",
         Some("write the body as a named function `fn(i: U32) -> T` and pass it to `array.from_fn` by its name (`?` and `return` work there; it cannot read the caller's locals), or give the element as the anonymous function's last expression, with `if` / `else` for the early case");
+    /// §7, S-1177 (4): the copies of a `par` have no order; this version
+    /// has no way out of its body.
+    ParExit: Language, "`return`, `break`, `continue` or `?` that leaves the body of a `par`",
+        Some("give the element as the body's last expression, with `if` / `else` for the early case");
+    /// S-1299 (provisional): a bound of a `par` outside a flow body that
+    /// names a const parameter, whose range may be empty (§7, §4.5).
+    ParConstParam: Language, "a bound of a `par` that is a const parameter", None;
+    /// §6.6, §4.4: the evaluator of the initializers (W9-03).
+    ConstPar: Language, "`par` in the initializer of a `const` or the default of a field",
+        Some("write the array as a literal, or call a function that makes it with `par`");
+    /// W8-12 U1 (provisional, until its U2): the lowering of a `par` outside a flow body.
+    ParLowering: Language, "`par` outside a flow body when the program is run or built (`onsa check` checks it)", None;
     /// `{}`: the type's name.
     SharedTypes: Language, "the Shared type `{}`", None;
     /// S-610, R-85, W4-05 table 5: `{}`: the type of the `const`, holding a Shared

@@ -759,11 +759,12 @@ fn a_held_name_before_a_mark_stops_both_stages_at_it() {
     }
 }
 
-/// Outside a flow body `par` and `par~` are the E0821 up to the `~`, with no
-/// candidate (§11.1); in a flow body their `~` is the flow stage's (§18.1,
-/// S-1177), so the names stage reports nothing of it.
+/// Outside a flow body `par~` is the E0821 up to the `~`, with no candidate
+/// and the note of `par` (§11.1), and `par` is a value with no error (§7,
+/// S-1177); in a flow body their `~` is the flow stage's (§18.1), so the
+/// names stage reports nothing of it.
 #[test]
-fn a_par_outside_a_flow_is_e0821_and_its_tilde_in_a_flow_no_error_of_the_names() {
+fn a_par_tilde_outside_a_flow_is_e0821_and_a_par_no_error() {
     use onsa_diag::Code::E0821;
     for body in ["par i in 0 ..< 2 { lp~(x) }", "par~ i in 0 ..< 2 { x }"] {
         let pre = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x\n}\n";
@@ -771,13 +772,16 @@ fn a_par_outside_a_flow_is_e0821_and_its_tilde_in_a_flow_no_error_of_the_names()
         let (a, _) = analysis(&src);
         assert!(a.diagnostics.iter().all(|d| d.stage != onsa_diag::Stage::Names), "{body}: {:?}", a.diagnostics);
     }
-    for (par, shown) in [("par", "par"), ("par~", "par~")] {
-        let src = format!("pub fn u(x: F32) -> [F32; 2] {{\n  {par} i in 0 ..< 2 {{ x }}\n}}\n");
-        let (a, _) = analysis(&src);
-        assert_eq!(stages(&a), [(E0821, onsa_diag::Stage::Names)], "{par}");
-        let d = &a.diagnostics[0];
-        assert_eq!((&src[d.span.start as usize..d.span.end as usize], d.fixes.len()), (shown, 0), "{par}");
-    }
+    let fun = |par: &str| format!("pub fn u(x: F32) -> [F32; 2] {{\n  {par} i in 0 ..< 2 {{ x }}\n}}\n");
+    let (a, _) = analysis(&fun("par"));
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let src = fun("par~");
+    let (a, _) = analysis(&src);
+    assert_eq!(stages(&a), [(E0821, onsa_diag::Stage::Names)]);
+    let d = &a.diagnostics[0];
+    assert_eq!((&src[d.span.start as usize..d.span.end as usize], d.fixes.len()), ("par~", 0));
+    let notes: Vec<&str> = d.notes.iter().map(|n| n.message.as_str()).collect();
+    assert_eq!(notes, ["outside a flow body, `N` values are made with `par` without the `~` (§7) or `[e; N]`"]);
 }
 
 /// The assignment of a flow body (E0806, §18.1, R-59, S-1105): the

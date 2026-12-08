@@ -78,8 +78,9 @@ impl Walker<'_> {
             ExprKind::If { tilde: Some(t), .. } | ExprKind::Match { tilde: Some(t), .. } if !self.flow => {
                 Err(self.outside(Outside::Branches, Span { end: t.end, ..ast.expr(e).span }))
             }
-            // `par` and `par~` alike (S-745), up to the `~`.
-            ExprKind::Par { tilde, .. } if !self.flow => {
+            // `par~` up to its `~`; a `par` without it is a value of any
+            // body (§7, S-1177) and falls to the arm below.
+            ExprKind::Par { tilde: tilde @ Some(_), .. } if !self.flow => {
                 Err(self.outside(Outside::Par, par_head(ast.expr(e).span, *tilde)))
             }
             ExprKind::Feedback(name) => self.feedback(e, name),

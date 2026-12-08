@@ -68,7 +68,9 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
     let (what, note) = match form {
         Outside::Flow => ("a call of a flow", flow),
         Outside::Past => ("a past value", "outside a flow body, a past value is state kept in an `inout` argument"),
-        Outside::Par => ("`par~`", "outside a flow body, `N` values are made with `array.from_fn` or `[e; N]`"),
+        Outside::Par => {
+            ("`par~`", "outside a flow body, `N` values are made with `par` without the `~` (§7) or `[e; N]`")
+        }
         Outside::Branches => ("`if~` / `match~`", "outside a flow body, a branch is written with `if` / `match`"),
         Outside::Clock(_) => ("a clock", "a function, a test and a constant have no clocks (§11.3)"),
     };

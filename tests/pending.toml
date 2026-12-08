@@ -184,6 +184,34 @@ note = "fn の本体の `par`（複製）が今は E0821（S-1177 の決定 4、
 
 [[pending]]
 kind = "test-case"
+target = "tests/host/fn_par_values_c.onsa"
+reasons = ["S-1177"]
+until = "W8-12"
+note = "fn の `par` の値（解釈器と C）。W8-12 U2 の降下（`Build`）まで、降下が E0200 で止まる（U1 の仮）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/fn_par_panic_c.onsa"
+reasons = ["S-1177"]
+until = "W8-12"
+note = "fn の `par` の本体の panic（解釈器と C、どの複製かは見ない）。W8-12 U2 の降下まで"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/par_in_fn_body_checks.onsa"
+reasons = ["S-1177"]
+until = "W8-12"
+note = "fn の `par` の本体の E0701・E0712・E0601（外の値は読むだけ、効果行は空）。W8-12 U2 の捕捉の記録・モードの段・効果の段まで"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/par_in_fn_closure_return_values.onsa"
+reasons = ["S-1177"]
+until = "W8-09"
+note = "fn の `par` の本体の中の無名関数の `return`。W8-12 U2 の降下と、無名関数の降下（W8-09、それまで E0200）の両方を待つ"
+
+[[pending]]
+kind = "test-case"
 target = "tests/spec/semantics/fn_values.onsa"
 reasons = ["R-08"]
 until = "W8-09"

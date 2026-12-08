@@ -1,0 +1,270 @@
+// onsa.toml
+// [package]
+// name = "fn_par_panic_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fpp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§7", "§9.2", "§3.4", "§13.4"]
+//
+// # W8-12 U1/t, S-1177: a `par i in a ..< b { e }` in an `fn` whose body panics for some replicas. §7: "複製は反復ではなく、評価する順を決めない（展開と並列の実行を
+// # 妨げないため）。複数の複製が panic しうるとき、どの複製の panic を報告するかも決めない". So the case checks that the call panics (a `PANIC` mark for the interpreter, which
+// # checks the line of the call in the test; `status = 1` for C, with no message and no line), and nothing of which replica it is, what the message says, or what is
+// # computed before. Each function has a call that does not panic, whose value is worked out by hand from the replicas. The cases of two or more replicas that panic (div_some
+// # with a = 0, below_zero with a = 0) and of one (the others) are both here. The panic of a par of the body of a `test` is marked on the line of the `let`.
+//
+// # `100 / ((i % 2) + a)`: a = 1 is [100, 50, 100, 50], sum 300; a = 2 is [50, 33, 50, 33], sum 166 (integer division); a = 0 divides by zero for i = 0 and i = 2: status 1 (§9.2; which replica is reported is not fixed, so the row has the status only).
+// [[test.host]]
+// name = "c: a replica that divides by zero"
+// target = "host"
+// fn = "fn_par_panic_c.div_some"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 300 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 166 },
+//   { call = "fn", args = { a = 0 }, status = 1 },
+// ]
+//
+// # `TBL[i + n]` with TBL = [10, 20, 30, 40]: n = 0 sums to 100; n = 1 reads TBL[4] for i = 3 and n = 9 reads past the end for every i: status 1.
+// [[test.host]]
+// name = "c: a replica that reads past the end of a table"
+// target = "host"
+// fn = "fn_par_panic_c.index_past"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { n = 1 }, status = 1 },
+//   { call = "fn", args = { n = 9 }, status = 1 },
+// ]
+//
+// # `assert i != a` then `i + 1`: a = 7 holds for every i, [1, 2, 3], sum 6; a = 1 fails for i = 1: status 1.
+// [[test.host]]
+// name = "c: an assert that fails in a replica"
+// target = "host"
+// fn = "fn_par_panic_c.assert_in"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+//
+// # `(a - i) * 2`: a = 3 is [6, 4, 2, 0], sum 12; a = 2 goes below 0 for i = 3; a = 0 for i = 1, 2, 3: status 1 (§3.4: an unsigned subtraction that goes below 0 panics).
+// [[test.host]]
+// name = "c: a subtraction of unsigned values that goes below zero"
+// target = "host"
+// fn = "fn_par_panic_c.below_zero"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 2 }, status = 1 },
+//   { call = "fn", args = { a = 0 }, status = 1 },
+// ]
+//
+// # `a + i`: a = 10 is [10, 11, 12], sum 33; a = 4294967294 overflows for i = 2: status 1 (§3.4).
+// [[test.host]]
+// name = "c: an addition that overflows U32"
+// target = "host"
+// fn = "fn_par_panic_c.overflow"
+// steps = [
+//   { call = "fn", args = { a = 10 }, status = 0, result = 33 },
+//   { call = "fn", args = { a = 4294967294 }, status = 1 },
+// ]
+//
+// # `par i in 0 ..< 2 { sum(par j in 0 ..< 2 { 10 / (i + j + a) }) }`: a = 1 is [10 + 5, 5 + 3] = [15, 8], sum 23; a = 0 divides by zero for (0, 0): status 1.
+// [[test.host]]
+// name = "c: a replica of an inner par that divides by zero"
+// target = "host"
+// fn = "fn_par_panic_c.nested"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 23 },
+//   { call = "fn", args = { a = 0 }, status = 1 },
+// ]
+//
+// # `1 + sum2(par i in 0 ..< 2 { 100 / (i + a) })`: a = 1 is 1 + 100 + 50 = 151; a = 0 divides by zero for i = 0: status 1.
+// [[test.host]]
+// name = "c: a par that is an argument of a call"
+// target = "host"
+// fn = "fn_par_panic_c.in_argument"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 151 },
+//   { call = "fn", args = { a = 0 }, status = 1 },
+// ]
+//
+// # c: [100 / a, 100 / (1 + a)] and else [a, 1 + a]: (true, 1) is 100 + 50 = 150; (false, 0) is 0 + 1 = 1; (true, 0) divides by zero: status 1.
+// [[test.host]]
+// name = "c: a par that is the value of a branch"
+// target = "host"
+// fn = "fn_par_panic_c.in_branch"
+// steps = [
+//   { call = "fn", args = { c = true, a = 1 }, status = 0, result = 150 },
+//   { call = "fn", args = { c = false, a = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { c = true, a = 0 }, status = 1 },
+// ]
+
+const TBL: [U32; 4] = [10, 20, 30, 40]
+
+// Sum of the elements.
+rt fn h_sum(xs: Span[U32]) -> U32 {
+  var acc: U32 = 0
+  for x in xs {
+    acc = acc + x
+  }
+  acc
+}
+
+rt fn h_sum2(xs: [U32; 2]) -> U32 {
+  xs[0] + xs[1]
+}
+
+// Some replicas divide by zero (the even i when a = 0).
+@export
+pub fn div_some(a: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { 100 / ((i % 2) + a) }
+  h_sum(ys)
+}
+
+// One replica reads past the end of the table (i + n = 4 for i = 3, n = 1), or all of them (n = 9).
+@export
+pub fn index_past(n: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { TBL[i + n] }
+  h_sum(ys)
+}
+
+// One replica fails the assert (the one with i = a).
+@export
+pub fn assert_in(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    assert i != a
+    i + 1
+  }
+  h_sum(ys)
+}
+
+// The replicas with i > a take more than a from it: they go below 0 (the unsigned subtraction).
+@export
+pub fn below_zero(a: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { (a - i) * 2 }
+  h_sum(ys)
+}
+
+// The sum a + i overflows U32 for the replicas with i > 4294967295 - a.
+@export
+pub fn overflow(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 { a + i }
+  h_sum(ys)
+}
+
+// The panic is in a par that is inside the body of another par.
+@export
+pub fn nested(a: U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 {
+    let zs: [U32; 2] = par j in 0 ..< 2 { 10 / (i + j + a) }
+    h_sum2(zs)
+  }
+  h_sum(ys)
+}
+
+// The panic is in a par that is an argument of a call, and the call is inside an expression.
+@export
+pub fn in_argument(a: U32) -> U32 {
+  1 + h_sum2(par i in 0 ..< 2 { 100 / (i + a) })
+}
+
+// The panic is in a par that is the value of a branch.
+@export
+pub fn in_branch(c: Bool, a: U32) -> U32 {
+  let ys: [U32; 2] = if c {
+    par i in 0 ..< 2 { 100 / (i + a) }
+  } else {
+    par i in 0 ..< 2 { i + a }
+  }
+  h_sum2(ys)
+}
+
+test "div_some: no replica divides by zero" {
+  assert div_some(1) == 300
+  assert div_some(2) == 166
+}
+
+test "div_some: two replicas divide by zero" {
+  let _ = div_some(0)   //~ PANIC "div_some: two replicas divide by zero"
+}
+
+test "index_past: every index is in the table" {
+  assert index_past(0) == 100
+}
+
+test "index_past: the last replica reads past the end" {
+  let _ = index_past(1)   //~ PANIC "index_past: the last replica reads past the end"
+}
+
+test "index_past: every replica reads past the end" {
+  let _ = index_past(9)   //~ PANIC "index_past: every replica reads past the end"
+}
+
+test "assert_in: the assert holds for every replica" {
+  assert assert_in(7) == 6
+}
+
+test "assert_in: the assert fails for one replica" {
+  let _ = assert_in(1)   //~ PANIC "assert_in: the assert fails for one replica"
+}
+
+test "below_zero: no replica goes below zero" {
+  assert below_zero(3) == 12
+}
+
+test "below_zero: one replica goes below zero" {
+  let _ = below_zero(2)   //~ PANIC "below_zero: one replica goes below zero"
+}
+
+test "below_zero: three replicas go below zero" {
+  let _ = below_zero(0)   //~ PANIC "below_zero: three replicas go below zero"
+}
+
+test "overflow: no replica overflows" {
+  assert overflow(10) == 33
+}
+
+test "overflow: one replica overflows" {
+  let _ = overflow(4294967294)   //~ PANIC "overflow: one replica overflows"
+}
+
+test "nested: no replica divides by zero" {
+  assert nested(1) == 23
+}
+
+test "nested: the first replica of the inner par divides by zero" {
+  let _ = nested(0)   //~ PANIC "nested: the first replica of the inner par divides by zero"
+}
+
+test "in_argument: no replica divides by zero" {
+  assert in_argument(1) == 151
+}
+
+test "in_argument: the first replica divides by zero" {
+  let _ = in_argument(0)   //~ PANIC "in_argument: the first replica divides by zero"
+}
+
+test "in_branch: the branch that has the division, with no zero, and the other one" {
+  assert in_branch(true, 1) == 150
+  assert in_branch(false, 0) == 1
+}
+
+test "in_branch: the branch that has the division panics" {
+  let _ = in_branch(true, 0)   //~ PANIC "in_branch: the branch that has the division panics"
+}
+
+test "a par in the body of a test: one replica divides by zero" {
+  let _ = par i in 0 ..< 4 { 10 / (i - 2) }   //~ PANIC "a par in the body of a test: one replica divides by zero"
+}
+
+test "a par in the body of a test: every replica reads past the end" {
+  let _ = par i in 0 ..< 4 { TBL[i + 4] }   //~ PANIC "a par in the body of a test: every replica reads past the end"
+}

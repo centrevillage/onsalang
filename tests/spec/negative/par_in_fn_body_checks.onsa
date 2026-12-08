@@ -1,0 +1,239 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§5.3", "§5.1", "§5.2", "§8.1", "§12.2", "§18.1"]
+
+// W8-12 U1/t, S-1177 (§7: "本体は、順に頼る形を書けない。外の値は無名関数が捕捉する値と同じく読むだけで（§5.3。代入と `!` の呼び出しは E0701、`inout` 引数と Affine 値は E0712）"). The body
+// of a `par` in an `fn`, a `test` or an anonymous function reads what is outside as an anonymous function reads what it captures (§5.3: "捕捉した値は読み取り専用で、代入すると E0701。
+// `inout` 引数と Affine 値は捕捉できない（E0712）"). E0701: an assignment to a `var` of the function (a whole value, a field), a call of a `!` method on it, and the pass of it as an
+// `inout` argument (the same three forms as negative/closure_capture_write.onsa, with the same code: a captured value is read-only), also when the `var` is one the body of an outer `par`
+// declares (it is outside the inner `par`) and in a `test`. E0712: an `inout` parameter, and a value of an Affine type (a `Buf`, a struct that holds one) whatever its binding, read in the body.
+// The error of an Affine value or an `inout` parameter comes first, so an `inout` parameter that is also assigned is E0712 and not E0701 (§5.3; negative/closure_capture_inout_affine.onsa
+// has the order for an anonymous function): not checked here, only one cause for each. The position is the line of the assignment, the call, the pass, or (for E0712, where which value is
+// named is not a promise) the line of the `par`, which is written on one line. A `var` that the body itself declares may be written and passed as `inout` (the controls). One error per item
+// (P-01).
+
+// W8-12 U1/t, S-1177 (§7: "本体は効果行が空の範囲として検査する（効果の使用は暗黙の `Alloc` も含めて E0601、§8）"; §8.1: "診断は範囲（関数の本体、各無名関数と、flow の外の `par` の本体、§7）と
+// 効果ごとに、最初の使用の位置に置く"). The body of a `par` is a range of its own with an empty effect row: a use of `Alloc` in it is E0601 whatever the row of the function is (a function that
+// declares `uses {Alloc}` too, as the body of an anonymous function is checked against its own row, §8.1), and whether the function is `rt` or not. The uses are the ones of
+// fixes/e0601_alloc_row.onsa: the call of a function that has `uses {Alloc}`, `Buf.zeroed`, and an interpolation with a hole (§8.1: "補間などで Shared 値や `Buf` を作ること"), written on the
+// line of the `par` (or, for the buffer, the line of its `let`) so that the position is the line whichever of the use and its drop is named. The first use of the range is the position, and the later uses of the same effect in the
+// range are not reported (one error for the range and the effect, §8.1: "同じ範囲の同じ効果の他の使用は note に並べる"), so the second use is on a line without a mark. A `par` in a
+// `par`: the inner body is the range of the use. What the function does outside of the `par` is not the range: the controls use `Alloc` before the `par`. One error per item (P-01). Whether
+// there is a candidate for the E0601 of a body of a `par` (a signature that has `uses {Alloc}` does not make the body's row non-empty) is not written in the spec, so `fixes` is not given.
+
+pub struct C {
+  n: U32,
+}
+
+impl C {
+  pub fn inc(inout self) {
+    self.n = self.n + 1
+  }
+}
+
+pub struct Holder {
+  buf: Buf[F32],
+  gain: F32,
+}
+
+fn bump(inout z: U32) {
+  z = z + 1
+}
+
+// ---- E0701 ----
+
+pub fn assigns_a_var(a: U32) -> U32 {
+  var acc = a
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    acc = acc + i                                   //~ E0701
+    i
+  }
+  ys[0] + acc
+}
+
+pub fn assigns_a_field(a: U32) -> U32 {
+  var c = C { n: a }
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    c.n = i                                         //~ E0701
+    i
+  }
+  ys[0] + c.n
+}
+
+pub fn calls_a_bang_method(a: U32) -> U32 {
+  var c = C { n: a }
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    c.inc!()                                        //~ E0701
+    i
+  }
+  ys[0] + c.n
+}
+
+pub fn passes_a_var_as_inout(a: U32) -> U32 {
+  var x = a
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    bump(inout x)                                   //~ E0701
+    i
+  }
+  ys[0] + x
+}
+
+pub fn assigns_a_var_of_the_outer_par(a: U32) -> U32 {
+  let rows: [U32; 2] = par i in 0 ..< 2 {
+    var t = a + i
+    let zs: [U32; 2] = par j in 0 ..< 2 {
+      t = t + j                                     //~ E0701
+      j
+    }
+    t + zs[0]
+  }
+  rows[0]
+}
+
+test "assigns a var of the test in a par" {
+  var n: U32 = 0
+  let ys: [U32; 2] = par i in 0 ..< 2 {
+    n = n + 1                                       //~ E0701
+    i
+  }
+  assert ys[0] == 0
+  assert n == 0
+}
+
+// ---- E0712 ----
+
+pub fn reads_an_inout_parameter(inout k: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 { k + i } //~ E0712
+  ys[0]
+}
+
+pub fn reads_a_borrowed_buffer(b: Buf[F32]) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 { i + b.len() } //~ E0712
+  ys[0]
+}
+
+pub fn reads_a_local_buffer() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(4)
+  let ys: [U32; 3] = par i in 0 ..< 3 { i + b.len() } //~ E0712
+  ys[0]
+}
+
+pub fn reads_the_buffer_field_of_a_struct(h: Holder) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 { i + h.buf.len() } //~ E0712
+  ys[0]
+}
+
+pub fn reads_an_inout_struct(inout h: Holder) -> F32 {
+  let ys: [F32; 3] = par i in 0 ..< 3 { h.gain } //~ E0712
+  ys[0]
+}
+
+pub fn reads_an_inout_in_an_inner_par(inout k: U32) -> U32 {
+  let rows: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { k + i + j } } //~ E0712
+  rows[0][0]
+}
+
+test "reads a buffer of the test in a par" {
+  let b: Buf[F32] = Buf.zeroed(2)
+  let ys: [U32; 2] = par i in 0 ..< 2 { i + b.len() } //~ E0712
+  assert ys[0] == 2
+}
+
+// ---- Not errors: what is read, what the body declares ----
+
+pub fn reads_copy_values(a: U32, c: C) -> U32 {
+  var v = a + 1
+  v = v + 1
+  let n = c.n
+  let ys: [U32; 3] = par i in 0 ..< 3 { a + v + n + i }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub fn reads_a_length_read_before(b: Buf[F32]) -> U32 {
+  let len = b.len()
+  let ys: [U32; 3] = par i in 0 ..< 3 { i + len }
+  ys[0]
+}
+
+pub fn writes_the_var_of_the_body(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    var c = C { n: a + i }
+    c.inc!()
+    c.n = c.n + 1
+    bump(inout c.n)
+    c.n
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+// ================================================================ the effects ====
+
+pub fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+// ---- E0601 ----
+
+pub fn interpolates(n: U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 { "{i}".len() + n } //~ E0601
+  ys[0]
+}
+
+pub fn interpolates_in_a_function_that_has_alloc(n: U32) -> U32 uses {Alloc} {
+  let ys: [U32; 2] = par i in 0 ..< 2 { "{i}".len() + n } //~ E0601
+  ys[0]
+}
+
+pub fn calls_a_function_that_has_alloc(n: U32) -> U32 uses {Alloc} {
+  let ys: [U32; 2] = par i in 0 ..< 2 { mk(n + i).len() } //~ E0601
+  ys[0]
+}
+
+pub fn makes_a_buffer(n: U32) -> U32 uses {Alloc} {
+  let ys: [U32; 2] = par i in 0 ..< 2 {
+    let b: Buf[F32] = Buf.zeroed(n + i) //~ E0601
+    b.len()
+  }
+  ys[0]
+}
+
+pub rt fn in_an_rt_fn(n: U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 { "{i}".len() + n } //~ E0601
+  ys[0]
+}
+
+pub fn in_an_inner_par(n: U32) -> U32 uses {Alloc} {
+  let rows: [U32; 2] = par i in 0 ..< 2 {
+    let zs: [U32; 2] = par j in 0 ..< 2 { "{j}".len() + i + n } //~ E0601
+    zs[0] + zs[1]
+  }
+  rows[0]
+}
+
+pub fn the_first_use_is_the_position(n: U32) -> U32 uses {Alloc} {
+  let ys: [U32; 2] = par i in 0 ..< 2 {
+    let a = "{i}".len() //~ E0601
+    let b = "{n}".len()
+    a + b
+  }
+  ys[0]
+}
+
+test "uses Alloc in a par in the body of a test" {
+  let ys: [U32; 2] = par i in 0 ..< 2 { "{i}".len() } //~ E0601
+  assert ys[0] == 1
+}
+
+// ---- Not errors: Alloc outside the par, and a par that uses none ----
+
+pub fn alloc_before_the_par(n: U32) -> U32 uses {Alloc} {
+  let b = mk(n)
+  let len = b.len()
+  let ys: [U32; 2] = par i in 0 ..< 2 { len + i }
+  ys[0] + ys[1]
+}
+
+pub fn pure_calls_and_arithmetic(n: U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 { (n + i) * 2 }
+  ys[0] + ys[1]
+}

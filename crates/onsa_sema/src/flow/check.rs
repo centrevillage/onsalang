@@ -43,7 +43,7 @@ impl<'a> Checker<'a> {
     /// Entry point: declare the inputs, pre-declare the `let`s, check the body.
     pub(crate) fn check_flow_body(&mut self, body: ExprId, out: TyId) {
         self.flow = Some(FlowCx { diags_before: self.a.diagnostics.len(), ..FlowCx::default() });
-        self.frames.push(Frame { ret: out, loop_depth: 0 });
+        self.frames.push(Frame { ret: out, loop_depth: 0, par: false });
         let r = (|| -> R<()> {
             self.declare_flow_inputs()?;
             self.prescan_lets(body)?;
@@ -297,7 +297,13 @@ impl<'a> Checker<'a> {
         // (held), the body is checked and the `par~` is of the error type, so
         // that no later use of it is an error (§18.1).
         let count = match (lo, hi) {
-            (Some(lo), Some(hi)) => self.par_count(span, range.end, lo, hi),
+            (Some(lo), Some(hi)) => match crate::body::par::par_count(range.end, lo, hi) {
+                Ok(n) => Some(n),
+                Err(msg) => {
+                    self.flow_hold_at(Code::E0808, span, msg);
+                    None
+                }
+            },
             _ => None,
         };
         let exp_elem = expected.and_then(|t| match self.ty(self.shallow(t)) {
@@ -318,30 +324,6 @@ impl<'a> Checker<'a> {
             Some(n) => self.a.types.intern(Ty::Array(t, Len::Const(n))),
             None => self.a.types.error(),
         })
-    }
-
-    /// The number of the instances of `par~` over `lo` and `hi` with `end`
-    /// (§11.5), in a width with no overflow; none (an E0808, held) when the
-    /// range is empty or the number does not fit in `U32`.
-    fn par_count(&mut self, span: Span, end: RangeEnd, lo: u32, hi: u32) -> Option<u32> {
-        let (n, count) = match end {
-            RangeEnd::Excluded => (i64::from(hi) - i64::from(lo), "`b - a`"),
-            RangeEnd::Included => (i64::from(hi) - i64::from(lo) + 1, "`b - a + 1`"),
-        };
-        let gives = if n <= 0 {
-            "none".to_string()
-        } else if let Ok(n) = u32::try_from(n) {
-            return Some(n);
-        } else {
-            // S-1147: a count past `U32` is E0808, as an N past its limit is.
-            format!("{n}, more than the size `N` of `[T; N]`, a `U32`, holds")
-        };
-        let msg = format!(
-            "`par` / `par~` replicates {count} instances; the bounds `{lo}{}{hi}` give {gives} (§11.5)",
-            end.symbol()
-        );
-        self.flow_hold_at(Code::E0808, span, msg);
-        None
     }
 
     /// Calls in flow mode (§11.5): flow instances `f~(...)`, the delays

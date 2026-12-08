@@ -54,6 +54,7 @@ mod info;
 mod mode_note;
 mod named;
 mod operator_fix;
+pub(crate) mod par;
 mod patterns;
 mod reach;
 mod receivers;
@@ -77,10 +78,12 @@ pub use info::{
 pub(crate) struct Stop;
 pub(crate) type R<T> = Result<T, Stop>;
 
-/// A function or closure body being checked.
+/// A function or closure body being checked, or the body of a `par`
+/// outside a flow, which nothing leaves (§7: E0200, `body/par.rs`).
 pub(crate) struct Frame {
     pub(crate) ret: TyId,
     pub(crate) loop_depth: u32,
+    pub(crate) par: bool,
 }
 
 pub(crate) struct Checker<'a> {

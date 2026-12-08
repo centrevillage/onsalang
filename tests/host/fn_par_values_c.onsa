@@ -1,0 +1,899 @@
+// onsa.toml
+// [package]
+// name = "fn_par_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fpv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§7", "§11.5", "§5.3", "§12.7", "§13.4"]
+//
+// # W8-12 U1/t, S-1177: the values of `par i in a ..< b { e }` written in an `fn`, an `rt fn`, a method, a generic function, a branch, an anonymous
+// # function and a `test` (spec §7: "`e` を添字 `i`（`U32`）ごとに評価した N 個の値の配列 `[T; N]` で、`array.from_fn` と同じ値"; §11.5: "`a ..< b` は
+// # N = b - a 個、`a ..= b` は N = b - a + 1 個", `i` goes from a to the last value, the ends are constant expressions (§4.5; here literals and constant names: a computed end, `HI - 2`, is E0200 for a flow's `par` in this version, W9-03, and no case of a computed end is written here); §7: the body reads what is outside
+// # as an anonymous function does (§5.3) and writes only what it declares; §12.7: the value is built in the place it is put; §13.4: the interpreter (`test`
+// # blocks) and C (the `[[test.host]]` steps) give the same values). The values do not depend on the order of the replicas (§7 does not fix it): each is worked out
+// # from the value of one replica, by hand, never from an output. A fold of the elements gives one number for the host steps (acc * 100 + x unless the case says
+// # its own), and the `test` blocks compare the arrays themselves and the same calls. The panics are in fn_par_panic_c.onsa, the `return` of an anonymous function
+// # of the body in semantics/par_in_fn_closure_return_values.onsa, the errors in negative/par_in_fn_*.onsa.
+//
+// # `par i in 0 ..< 4 { i * i }` is [0, 1, 4, 9]; folded by acc * 100 + x: 10409.
+// [[test.host]]
+// name = "c: a par from 0 makes i * i"
+// target = "host"
+// fn = "fn_par_values_c.squares"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 10409 },
+// ]
+//
+// # `par i in 0 ..< 4 { a * i + 1 }`: a = 2 gives [1, 3, 5, 7] (1030507), a = 0 gives [1, 1, 1, 1] (1010101), a = 3 gives [1, 4, 7, 10] (1040710).
+// [[test.host]]
+// name = "c: the body reads an argument of the function"
+// target = "host"
+// fn = "fn_par_values_c.scaled"
+// steps = [
+//   { call = "fn", args = { a = 2 }, status = 0, result = 1030507 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 1010101 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 1040710 },
+// ]
+//
+// # `par i in 3 ..< 7 { i * 2 }` has i = 3 .. 6: [6, 8, 10, 12], 6081012.
+// [[test.host]]
+// name = "c: a range that does not start at 0"
+// target = "host"
+// fn = "fn_par_values_c.shifted"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 6081012 },
+// ]
+//
+// # `par i in 2 ..= 5 { i + 10 }` has N = 5 - 2 + 1 = 4 and i = 2 .. 5: [12, 13, 14, 15], 12131415.
+// [[test.host]]
+// name = "c: a closed range"
+// target = "host"
+// fn = "fn_par_values_c.closed"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 12131415 },
+// ]
+//
+// # `par i in 3 ..= 3 { i * 7 }` has N = 1: [21], 21.
+// [[test.host]]
+// name = "c: a closed range of one element"
+// target = "host"
+// fn = "fn_par_values_c.single"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 21 },
+// ]
+//
+// # LO = 2, HI = 6: `par i in LO ..< HI { i }` is [2, 3, 4, 5] (2030405) and `par i in LO ..= HI { i + 1 }` has N = 5 and i = 2 .. 6: [3, 4, 5, 6, 7] (304050607); the sum is 306081012.
+// [[test.host]]
+// name = "c: the ends are constant names"
+// target = "host"
+// fn = "fn_par_values_c.const_ends"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 306081012 },
+// ]
+//
+// # `par i in 4294967293 ..= 4294967295 { i - 4294967293 }` has N = 3 and the last i is the largest U32 (§11.5: N = b - a + 1, and i goes from a to b): [0, 1, 2], 102.
+// [[test.host]]
+// name = "c: a closed range that ends at the largest U32"
+// target = "host"
+// fn = "fn_par_values_c.max_end"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 102 },
+// ]
+//
+// # `par i in 0 ..< 3 { d - 4 }`: d = 1 gives [-3, -3, -3], sum -9; d = 6 gives [2, 2, 2], sum 6.
+// [[test.host]]
+// name = "c: elements of I32"
+// target = "host"
+// fn = "fn_par_values_c.i32s"
+// steps = [
+//   { call = "fn", args = { d = 1 }, status = 0, result = -9 },
+//   { call = "fn", args = { d = 6 }, status = 0, result = 6 },
+// ]
+//
+// # `par i in 0 ..< 3 { (i as I64) * d - 4 }`: d = 3 gives [-4, -1, 2], sum -3; d = 0 gives [-4, -4, -4], sum -12.
+// [[test.host]]
+// name = "c: elements of I64 from the index"
+// target = "host"
+// fn = "fn_par_values_c.i64s"
+// steps = [
+//   { call = "fn", args = { d = 3 }, status = 0, result = -3 },
+//   { call = "fn", args = { d = 0 }, status = 0, result = -12 },
+// ]
+//
+// # `par i in 0 ..< 4 { F32.round_from(i) * a }`: a = 0.5 gives [0.0, 0.5, 1.0, 1.5], sum 3.0; a = 2.0 gives [0.0, 2.0, 4.0, 6.0], sum 12.0 (all exact in F32).
+// [[test.host]]
+// name = "c: elements of F32"
+// target = "host"
+// fn = "fn_par_values_c.floats"
+// steps = [
+//   { call = "fn", args = { a = 0.5 }, status = 0, result = 3.0 },
+//   { call = "fn", args = { a = 2.0 }, status = 0, result = 12.0 },
+// ]
+//
+// # `par i in 0 ..< 5 { i < a }` has a true for each i < a: the count is 2 for a = 2, 0 for a = 0, 5 for a = 9.
+// [[test.host]]
+// name = "c: elements of Bool"
+// target = "host"
+// fn = "fn_par_values_c.bools"
+// steps = [
+//   { call = "fn", args = { a = 2 }, status = 0, result = 2 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 5 },
+// ]
+//
+// # `par i in 0 ..< 3 { P { a: i + a, b: i * 10 } }`, summed as a * 1000 + b: a = 1 is 1000 + 2010 + 3020 = 6030; a = 0 is 0 + 1010 + 2020 = 3030.
+// [[test.host]]
+// name = "c: elements that are a Copy struct"
+// target = "host"
+// fn = "fn_par_values_c.structs"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 6030 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 3030 },
+// ]
+//
+// # `par i in 0 ..< 3 { (i, i * i) }` is [(0, 0), (1, 1), (2, 4)]; the sum of t.0 * 10 + t.1 is 0 + 11 + 24 = 35.
+// [[test.host]]
+// name = "c: elements that are a tuple"
+// target = "host"
+// fn = "fn_par_values_c.tuples"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 35 },
+// ]
+//
+// # `par i in 0 ..< 3 { par j in 0 ..< 2 { i * 2 + j + a } }`: a = 0 is [[0, 1], [2, 3], [4, 5]], digits 12345; a = 1 is [[1, 2], [3, 4], [5, 6]], digits 123456.
+// [[test.host]]
+// name = "c: elements that are arrays (a par in a par)"
+// target = "host"
+// fn = "fn_par_values_c.grid"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 12345 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 123456 },
+// ]
+//
+// # `a + i` for i in 0 ..< 4: a = 5 gives [5, 6, 7, 8], 5060708.
+// [[test.host]]
+// name = "c: a par is the value a function returns"
+// target = "host"
+// fn = "fn_par_values_c.via_return"
+// steps = [
+//   { call = "fn", args = { a = 5 }, status = 0, result = 5060708 },
+// ]
+//
+// # `h_fold4(par i in 0 ..< 4 { a + i + 1 })`: a = 0 gives [1, 2, 3, 4] (1020304), a = 5 gives [6, 7, 8, 9] (6070809).
+// [[test.host]]
+// name = "c: a par is an argument"
+// target = "host"
+// fn = "fn_par_values_c.as_arg"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 1020304 },
+//   { call = "fn", args = { a = 5 }, status = 0, result = 6070809 },
+// ]
+//
+// # `[par i in 0 ..< 2 { a + i }, par i in 0 ..< 2 { a + i + 5 }]`: a = 1 is [[1, 2], [6, 7]], digits 1267; a = 0 is [[0, 1], [5, 6]], digits 156.
+// [[test.host]]
+// name = "c: a par is an element of an array literal"
+// target = "host"
+// fn = "fn_par_values_c.in_literal"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 1267 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 156 },
+// ]
+//
+// # `Cfg { gains: par i in 0 ..< 3 { a + i }, n: 7 }`: a = 1 has gains [1, 2, 3], digits of gains then n: 1237; a = 0 has [0, 1, 2], 127.
+// [[test.host]]
+// name = "c: a par is a field of a struct"
+// target = "host"
+// fn = "fn_par_values_c.in_field"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 1237 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 127 },
+// ]
+//
+// # `array.from_fn(fn(k) { par i in 0 ..< 2 { k * 10 + i + a } })`: a = 0 is [[0, 1], [10, 11], [20, 21]] and the sum of v * place (1 ..) is 0 + 2 + 30 + 44 + 100 + 126 = 302; a = 1 is [[1, 2], [11, 12], [21, 22]], 1 + 4 + 33 + 48 + 105 + 132 = 323.
+// [[test.host]]
+// name = "c: a par is the body of an anonymous function"
+// target = "host"
+// fn = "fn_par_values_c.in_closure"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 302 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 323 },
+// ]
+//
+// # `(par i in 0 ..< 4 { i * i + a })[2]` is 4 + a.
+// [[test.host]]
+// name = "c: a par whose element is read"
+// target = "host"
+// fn = "fn_par_values_c.index_read"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 4 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 5 },
+// ]
+//
+// # `for x in (par i in 0 ..< 4 { i * i + a })` sums to 14 + 4 a.
+// [[test.host]]
+// name = "c: a par is what a for reads"
+// target = "host"
+// fn = "fn_par_values_c.for_over"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 14 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 18 },
+// ]
+//
+// # true: `par i in 0 ..< 3 { i + 1 }` is [1, 2, 3] (10203); false: `par i in 1 ..< 4 { i * 10 }` is [10, 20, 30] (102030).
+// [[test.host]]
+// name = "c: a par is the value of each branch of an if"
+// target = "host"
+// fn = "fn_par_values_c.in_branches"
+// steps = [
+//   { call = "fn", args = { c = true }, status = 0, result = 10203 },
+//   { call = "fn", args = { c = false }, status = 0, result = 102030 },
+// ]
+//
+// # k = 0 (Kind.A): [7, 8] (708); k = 1 (Kind.B): [8, 9] (809); another k (Kind.C): `par i in 1 ..< 3 { i + 8 }` is [9, 10] (910).
+// [[test.host]]
+// name = "c: a par is the value of each arm of a match"
+// target = "host"
+// fn = "fn_par_values_c.in_match"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 708 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 809 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 910 },
+// ]
+//
+// # `par i in 0 ..< 3 { x }` is [x, x, x]: 7 gives 70707.
+// [[test.host]]
+// name = "c: a par in a generic function"
+// target = "host"
+// fn = "fn_par_values_c.in_generic"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 70707 },
+// ]
+//
+// # `self.a * (i + 1) + self.b` with b = 1: a = 2 gives [3, 5, 7] (30507); a = 0 gives [1, 1, 1] (10101).
+// [[test.host]]
+// name = "c: a par in a method"
+// target = "host"
+// fn = "fn_par_values_c.in_method"
+// steps = [
+//   { call = "fn", args = { a = 2 }, status = 0, result = 30507 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 10101 },
+// ]
+//
+// # `a + i * 3`: a = 1 gives [1, 4, 7, 10] (1040710); a = 0 gives [0, 3, 6, 9] (30609).
+// [[test.host]]
+// name = "c: a par in an rt fn"
+// target = "host"
+// fn = "fn_par_values_c.via_rt"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 1040710 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 30609 },
+// ]
+//
+// # `let t = i + 1; t * t` is [1, 4, 9, 16], 1040916.
+// [[test.host]]
+// name = "c: a let in the body"
+// target = "host"
+// fn = "fn_par_values_c.body_let"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 1040916 },
+// ]
+//
+// # even i gives i + a, odd i gives 10 + i: a = 0 is [0, 11, 2, 13, 4] (11021304); a = 1 is [1, 11, 3, 13, 5] (111031305).
+// [[test.host]]
+// name = "c: an if in the body"
+// target = "host"
+// fn = "fn_par_values_c.body_if"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 11021304 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 111031305 },
+// ]
+//
+// # `match h_kind(i + a) { Kind.A => 5, Kind.B => 6, Kind.C => (i + a) * 10 }` (h_kind: 0 is A, 1 is B, else C): a = 0 is [5, 6, 20, 30] (5062030); a = 1 is [6, 20, 30, 40] (6203040).
+// [[test.host]]
+// name = "c: a match in the body"
+// target = "host"
+// fn = "fn_par_values_c.body_match"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 5062030 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 6203040 },
+// ]
+//
+// # s is the sum of 0 ..= i (the loop stops at the first k > i): [0, 1, 3, 6], 10306.
+// [[test.host]]
+// name = "c: a for with a break that is closed in the body"
+// target = "host"
+// fn = "fn_par_values_c.body_for_break"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 10306 },
+// ]
+//
+// # c = a + i, then two bumps: a = 0 is [2, 3, 4] (20304); a = 5 is [7, 8, 9] (70809).
+// [[test.host]]
+// name = "c: a var of the body written and passed as inout"
+// target = "host"
+// fn = "fn_par_values_c.body_local_inout"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 20304 },
+//   { call = "fn", args = { a = 5 }, status = 0, result = 70809 },
+// ]
+//
+// # `h_sq(i + a)`: a = 2 is [4, 9, 16, 25] (4091625); a = 0 is [0, 1, 4, 9] (10409).
+// [[test.host]]
+// name = "c: a call of a function in the body"
+// target = "host"
+// fn = "fn_par_values_c.body_calls"
+// steps = [
+//   { call = "fn", args = { a = 2 }, status = 0, result = 4091625 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 10409 },
+// ]
+//
+// # base = a + 1: a = 2 gives [3, 6, 9], 30609.
+// [[test.host]]
+// name = "c: the body reads a let of the function"
+// target = "host"
+// fn = "fn_par_values_c.body_outer_let"
+// steps = [
+//   { call = "fn", args = { a = 2 }, status = 0, result = 30609 },
+// ]
+//
+// # `TBL[i] + a` with TBL = [10, 20, 30, 40]: a = 1 is [11, 21, 31], 112131.
+// [[test.host]]
+// name = "c: the body reads a table of constants by the index"
+// target = "host"
+// fn = "fn_par_values_c.body_table"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 112131 },
+// ]
+//
+// # `array.from_fn(fn(j) { i * 10 + j + a })` has two elements whose sum is 20 i + 2 a + 1: a = 0 is [1, 21, 41] (12141); a = 1 is [3, 23, 43] (32343).
+// [[test.host]]
+// name = "c: an anonymous function in the body that reads the index and an outer value"
+// target = "host"
+// fn = "fn_par_values_c.body_closure"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 12141 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 32343 },
+// ]
+
+use std.array
+
+const LO: U32 = 2
+const HI: U32 = 6
+const TBL: [U32; 4] = [10, 20, 30, 40]
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Cfg {
+  gains: [U32; 3],
+  n: U32,
+}
+
+// A match on the variants of one enum is a form the C of this version writes (the value of a match on a literal is not yet).
+pub enum Kind {
+  A,
+  B,
+  C,
+}
+
+// ---- helpers (all `rt`, so that an `rt fn` can call them) ----
+
+// Folds the elements in the order: acc = acc * 100 + x, from 0.
+rt fn h_fold(xs: Span[U32]) -> U32 {
+  var acc: U32 = 0
+  for x in xs {
+    acc = acc * 100 + x
+  }
+  acc
+}
+
+rt fn h_fold4(xs: [U32; 4]) -> U32 {
+  var acc: U32 = 0
+  for x in xs {
+    acc = acc * 100 + x
+  }
+  acc
+}
+
+// Folds the rows in the order: acc = acc * 10 + v, from 0 (one digit for each value).
+rt fn h_digits(rows: [[U32; 2]; 3]) -> U32 {
+  var acc: U32 = 0
+  for r in rows {
+    for v in r {
+      acc = acc * 10 + v
+    }
+  }
+  acc
+}
+
+// Sum of v * (the place of v in the rows, counted from 1).
+rt fn h_weighted(rows: [[U32; 2]; 3]) -> U32 {
+  var n: U32 = 0
+  var acc: U32 = 0
+  for r in rows {
+    for v in r {
+      n = n + 1
+      acc = acc + v * n
+    }
+  }
+  acc
+}
+
+rt fn h_kind(n: U32) -> Kind {
+  if n == 0 {
+    Kind.A
+  } else if n == 1 {
+    Kind.B
+  } else {
+    Kind.C
+  }
+}
+
+rt fn h_sq(x: U32) -> U32 {
+  x * x
+}
+
+fn h_bump(inout z: U32) {
+  z = z + 1
+}
+
+// ---- the range ----
+
+@export
+pub fn squares() -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { i * i }
+  h_fold(ys)
+}
+
+@export
+pub fn scaled(a: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { a * i + 1 }
+  h_fold(ys)
+}
+
+@export
+pub fn shifted() -> U32 {
+  let ys: [U32; 4] = par i in 3 ..< 7 { i * 2 }
+  h_fold(ys)
+}
+
+@export
+pub fn closed() -> U32 {
+  let ys: [U32; 4] = par i in 2 ..= 5 { i + 10 }
+  h_fold(ys)
+}
+
+@export
+pub fn single() -> U32 {
+  let ys: [U32; 1] = par i in 3 ..= 3 { i * 7 }
+  h_fold(ys)
+}
+
+@export
+pub fn const_ends() -> U32 {
+  let a: [U32; 4] = par i in LO ..< HI { i }
+  let b: [U32; 5] = par i in LO ..= HI { i + 1 }
+  h_fold(a) + h_fold(b)
+}
+
+@export
+pub fn max_end() -> U32 {
+  let ys: [U32; 3] = par i in 4294967293 ..= 4294967295 { i - 4294967293 }
+  h_fold(ys)
+}
+
+// ---- the element types ----
+
+@export
+pub fn i32s(d: I32) -> I32 {
+  let ys: [I32; 3] = par i in 0 ..< 3 { d - 4 }
+  var acc: I32 = 0
+  for y in ys {
+    acc = acc + y
+  }
+  acc
+}
+
+@export
+pub fn i64s(d: I64) -> I64 {
+  let ys: [I64; 3] = par i in 0 ..< 3 { (i as I64) * d - 4 }
+  var acc: I64 = 0
+  for y in ys {
+    acc = acc + y
+  }
+  acc
+}
+
+@export
+pub fn floats(a: F32) -> F32 {
+  let ys: [F32; 4] = par i in 0 ..< 4 { F32.round_from(i) * a }
+  var acc: F32 = 0.0
+  for y in ys {
+    acc = acc + y
+  }
+  acc
+}
+
+@export
+pub fn bools(a: U32) -> U32 {
+  let bs: [Bool; 5] = par i in 0 ..< 5 { i < a }
+  var n: U32 = 0
+  for b in bs {
+    if b {
+      n = n + 1
+    }
+  }
+  n
+}
+
+@export
+pub fn structs(a: U32) -> U32 {
+  let ps: [P; 3] = par i in 0 ..< 3 { P { a: i + a, b: i * 10 } }
+  var acc: U32 = 0
+  for p in ps {
+    acc = acc + p.a * 1000 + p.b
+  }
+  acc
+}
+
+@export
+pub fn tuples() -> U32 {
+  let ts: [(U32, U32); 3] = par i in 0 ..< 3 { (i, i * i) }
+  var acc: U32 = 0
+  for t in ts {
+    acc = acc + t.0 * 10 + t.1
+  }
+  acc
+}
+
+@export
+pub fn grid(a: U32) -> U32 {
+  let g: [[U32; 2]; 3] = par i in 0 ..< 3 {
+    par j in 0 ..< 2 { i * 2 + j + a }
+  }
+  h_digits(g)
+}
+
+// ---- the places ----
+
+fn mk_tail(a: U32) -> [U32; 4] {
+  par i in 0 ..< 4 { a + i }
+}
+
+@export
+pub fn via_return(a: U32) -> U32 {
+  let ys = mk_tail(a)
+  h_fold(ys)
+}
+
+@export
+pub fn as_arg(a: U32) -> U32 {
+  h_fold4(par i in 0 ..< 4 { a + i + 1 })
+}
+
+@export
+pub fn in_literal(a: U32) -> U32 {
+  let rows: [[U32; 2]; 2] = [par i in 0 ..< 2 { a + i }, par i in 0 ..< 2 { a + i + 5 }]
+  var acc: U32 = 0
+  for r in rows {
+    for v in r {
+      acc = acc * 10 + v
+    }
+  }
+  acc
+}
+
+@export
+pub fn in_field(a: U32) -> U32 {
+  let c = Cfg { gains: par i in 0 ..< 3 { a + i }, n: 7 }
+  var acc: U32 = 0
+  for g in c.gains {
+    acc = acc * 10 + g
+  }
+  acc * 10 + c.n
+}
+
+@export
+pub fn in_closure(a: U32) -> U32 {
+  let rows: [[U32; 2]; 3] = array.from_fn(fn(k: U32) -> [U32; 2] {
+    par i in 0 ..< 2 { k * 10 + i + a }
+  })
+  h_weighted(rows)
+}
+
+@export
+pub fn index_read(a: U32) -> U32 {
+  (par i in 0 ..< 4 { i * i + a })[2]
+}
+
+@export
+pub fn for_over(a: U32) -> U32 {
+  var acc: U32 = 0
+  for x in (par i in 0 ..< 4 { i * i + a }) {
+    acc = acc + x
+  }
+  acc
+}
+
+@export
+pub fn in_branches(c: Bool) -> U32 {
+  let ys: [U32; 3] = if c {
+    par i in 0 ..< 3 { i + 1 }
+  } else {
+    par i in 1 ..< 4 { i * 10 }
+  }
+  h_fold(ys)
+}
+
+@export
+pub fn in_match(k: U32) -> U32 {
+  let ys: [U32; 2] = match h_kind(k) {
+    Kind.A => par i in 0 ..< 2 { i + 7 },
+    Kind.B => par i in 0 ..< 2 { i + 8 },
+    Kind.C => par i in 1 ..< 3 { i + 8 },
+  }
+  h_fold(ys)
+}
+
+fn rep3[T: Copy](x: T) -> [T; 3] {
+  par i in 0 ..< 3 { x }
+}
+
+@export
+pub fn in_generic(a: U32) -> U32 {
+  let ys = rep3(a)
+  h_fold(ys)
+}
+
+impl P {
+  pub fn mul_row(self) -> [U32; 3] {
+    par i in 0 ..< 3 { self.a * (i + 1) + self.b }
+  }
+}
+
+@export
+pub fn in_method(a: U32) -> U32 {
+  let p = P { a: a, b: 1 }
+  let ys = p.mul_row()
+  h_fold(ys)
+}
+
+pub rt fn rt_par(a: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { a + i * 3 }
+  h_fold(ys)
+}
+
+@export
+pub fn via_rt(a: U32) -> U32 {
+  rt_par(a)
+}
+
+// ---- the body ----
+
+@export
+pub fn body_let() -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 {
+    let t = i + 1
+    t * t
+  }
+  h_fold(ys)
+}
+
+@export
+pub fn body_if(a: U32) -> U32 {
+  let ys: [U32; 5] = par i in 0 ..< 5 {
+    if i % 2 == 0 { i + a } else { 10 + i }
+  }
+  h_fold(ys)
+}
+
+@export
+pub fn body_match(a: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 {
+    match h_kind(i + a) {
+      Kind.A => 5,
+      Kind.B => 6,
+      Kind.C => (i + a) * 10,
+    }
+  }
+  h_fold(ys)
+}
+
+@export
+pub fn body_for_break() -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 {
+    var s: U32 = 0
+    for k in 0 ..< 10 {
+      if k > i {
+        break
+      }
+      s = s + k
+    }
+    s
+  }
+  h_fold(ys)
+}
+
+@export
+pub fn body_local_inout(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    var c = a + i
+    h_bump(inout c)
+    h_bump(inout c)
+    c
+  }
+  h_fold(ys)
+}
+
+@export
+pub fn body_calls(a: U32) -> U32 {
+  let ys: [U32; 4] = par i in 0 ..< 4 { h_sq(i + a) }
+  h_fold(ys)
+}
+
+@export
+pub fn body_outer_let(a: U32) -> U32 {
+  let base = a + 1
+  let ys: [U32; 3] = par i in 0 ..< 3 { base * (i + 1) }
+  h_fold(ys)
+}
+
+@export
+pub fn body_table(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 { TBL[i] + a }
+  h_fold(ys)
+}
+
+@export
+pub fn body_closure(a: U32) -> U32 {
+  let ys: [U32; 3] = par i in 0 ..< 3 {
+    let r: [U32; 2] = array.from_fn(fn(j: U32) -> U32 { i * 10 + j + a })
+    r[0] + r[1]
+  }
+  h_fold(ys)
+}
+
+// ---- the tests: the values of the arrays themselves, as the interpreter has them ----
+
+test "a par has the values of array.from_fn" {
+  let ys: [U32; 4] = par i in 0 ..< 4 { i * i }
+  assert ys == [0, 1, 4, 9]
+  assert ys == array.from_fn(fn(k: U32) -> U32 { k * k })
+  let zs: [U32; 4] = par i in 3 ..< 7 { i * 2 }
+  assert zs == array.from_fn(fn(k: U32) -> U32 { (k + 3) * 2 })
+}
+
+test "the range: from 0, from a start, closed, one element, constant names as ends, the end of the type" {
+  let a: [U32; 4] = par i in 0 ..< 4 { i }
+  assert a == [0, 1, 2, 3]
+  let b: [U32; 4] = par i in 3 ..< 7 { i }
+  assert b == [3, 4, 5, 6]
+  let c: [U32; 4] = par i in 2 ..= 5 { i }
+  assert c == [2, 3, 4, 5]
+  let d: [U32; 1] = par i in 3 ..= 3 { i }
+  assert d == [3]
+  let e: [U32; 4] = par i in LO ..< HI { i }
+  assert e == [2, 3, 4, 5]
+  let f: [U32; 5] = par i in LO ..= HI { i }
+  assert f == [2, 3, 4, 5, 6]
+  let g: [U32; 3] = par i in 4294967293 ..= 4294967295 { i }
+  assert g == [4294967293, 4294967294, 4294967295]
+  assert squares() == 10409
+  assert scaled(2) == 1030507
+  assert scaled(0) == 1010101
+  assert scaled(3) == 1040710
+  assert shifted() == 6081012
+  assert closed() == 12131415
+  assert single() == 21
+  assert const_ends() == 306081012
+  assert max_end() == 102
+}
+
+test "the element types" {
+  let a: [I32; 3] = par i in 0 ..< 3 { 7 - 10 }
+  assert a == [-3, -3, -3]
+  let b: [I64; 3] = par i in 0 ..< 3 { (i as I64) * 3 - 4 }
+  assert b == [-4, -1, 2]
+  let c: [F32; 4] = par i in 0 ..< 4 { F32.round_from(i) * 0.5 }
+  assert c == [0.0, 0.5, 1.0, 1.5]
+  let d: [Bool; 5] = par i in 0 ..< 5 { i < 2 }
+  assert d == [true, true, false, false, false]
+  let e: [(U32, U32); 3] = par i in 0 ..< 3 { (i, i * i) }
+  assert e == [(0, 0), (1, 1), (2, 4)]
+  let f: [P; 3] = par i in 0 ..< 3 { P { a: i + 1, b: i * 10 } }
+  assert f[0].a == 1
+  assert f[0].b == 0
+  assert f[1].a == 2
+  assert f[1].b == 10
+  assert f[2].a == 3
+  assert f[2].b == 20
+  let g: [[U32; 2]; 3] = par i in 0 ..< 3 {
+    par j in 0 ..< 2 { i * 2 + j }
+  }
+  assert g == [[0, 1], [2, 3], [4, 5]]
+  assert i32s(1) == -9
+  assert i32s(6) == 6
+  assert i64s(3) == -3
+  assert i64s(0) == -12
+  assert floats(0.5) == 3.0
+  assert floats(2.0) == 12.0
+  assert bools(2) == 2
+  assert bools(0) == 0
+  assert bools(9) == 5
+  assert structs(1) == 6030
+  assert structs(0) == 3030
+  assert tuples() == 35
+  assert grid(0) == 12345
+  assert grid(1) == 123456
+}
+
+test "the places of a par" {
+  assert via_return(5) == 5060708
+  assert as_arg(0) == 1020304
+  assert as_arg(5) == 6070809
+  assert in_literal(1) == 1267
+  assert in_literal(0) == 156
+  assert in_field(1) == 1237
+  assert in_field(0) == 127
+  assert in_closure(0) == 302
+  assert in_closure(1) == 323
+  assert index_read(0) == 4
+  assert index_read(1) == 5
+  assert for_over(0) == 14
+  assert for_over(1) == 18
+  assert in_branches(true) == 10203
+  assert in_branches(false) == 102030
+  assert in_match(0) == 708
+  assert in_match(1) == 809
+  assert in_match(5) == 910
+  assert in_generic(7) == 70707
+  assert in_method(2) == 30507
+  assert in_method(0) == 10101
+  assert via_rt(1) == 1040710
+  assert via_rt(0) == 30609
+}
+
+test "a par in the body of a test, in a par, in a closure" {
+  let ys: [U32; 3] = par i in 0 ..< 3 { i + 1 }
+  assert ys == [1, 2, 3]
+  let rows: [[U32; 2]; 2] = [par i in 0 ..< 2 { i + 1 }, par i in 0 ..< 2 { i + 5 }]
+  assert rows == [[1, 2], [5, 6]]
+  let zs: [[U32; 2]; 3] = array.from_fn(fn(k: U32) -> [U32; 2] {
+    par i in 0 ..< 2 { k * 10 + i }
+  })
+  assert zs == [[0, 1], [10, 11], [20, 21]]
+  assert (par i in 0 ..< 4 { i * i })[2] == 4
+}
+
+test "the body: a let, an if, a match, a closed for with break, a local passed as inout" {
+  assert body_let() == 1040916
+  assert body_if(0) == 11021304
+  assert body_if(1) == 111031305
+  assert body_match(0) == 5062030
+  assert body_match(1) == 6203040
+  assert body_for_break() == 10306
+  assert body_local_inout(0) == 20304
+  assert body_local_inout(5) == 70809
+}
+
+test "the body: calls, an outer let, a table, a closure" {
+  assert body_calls(2) == 4091625
+  assert body_calls(0) == 10409
+  assert body_outer_let(2) == 30609
+  assert body_table(1) == 112131
+  assert body_closure(0) == 12141
+  assert body_closure(1) == 32343
+}

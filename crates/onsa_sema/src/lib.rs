@@ -52,6 +52,8 @@ mod overlap_tests;
 /// The files of a package tree (§15.1): the driver reads packages with it, and
 /// `build.rs` includes the same file to generate the std table.
 pub mod package_tree;
+#[cfg(test)]
+mod par_tests;
 mod pat;
 pub mod prim;
 #[cfg(test)]

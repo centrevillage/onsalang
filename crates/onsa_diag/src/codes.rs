@@ -407,7 +407,7 @@ codes! {
         "this form is not allowed in a flow body, nor a thing with state on the right of `&&` / `||`";
     E0807 = 807, Flow, [Flow], Optional, Optional,
         "`delay~` with length 1; write `prev~` instead";
-    E0808 = 808, Flow, [Flow], Optional, Optional,
+    E0808 = 808, Flow, [Types, Flow], Optional, Optional,
         "delay length or `par` / `par~` range out of its allowed values (a non-constant one is E0417)";
     E0809 = 809, Flow, [Flow, Build], Optional, Optional,
         "`@param` is missing, misplaced, or malformed";

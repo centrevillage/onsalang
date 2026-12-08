@@ -1,0 +1,60 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§6.1", "§5.3", "§11.5"]
+
+// W8-12 U1/t, S-1177 (§7: "本体から外へ出る `return`・`break`・`continue`・`?` は、この版では E0200 である（本体の中で閉じる `for` の `break` と、本体の中の無名関数の
+// `return` は書ける）"). A `return` in an anonymous function that is written in the body of a `par` leaves that anonymous function (§6.1: "`return` は最も内側の関数を抜ける"),
+// whose value it gives (§7: the body of the par does not exit: the exit is closed in the anonymous function); it does not leave the body of the par, and not the function the
+// par is written in. The anonymous function is passed to `array.from_fn` (called by `.(` is W8-09, like the `return` in an anonymous function today, semantics/closure_exit_from_fn.onsa),
+// so this file waits for W8-09 also: a `return` in an anonymous function is E0200 until then (negative/lower_closure_exit.onsa). The values are worked out by hand: the
+// anonymous function `fn(j) { if j > i { return 100 + j }  j }` has, for j = 0, 1, 2, the value j when j <= i and 100 + j when j > i.
+//
+// The replica i = 0 has [0, 101, 102] (sum 203), i = 1 has [0, 1, 102] (sum 103), i = 2 has [0, 1, 2] (sum 3). The function that holds the par goes on after it (the value of
+// `after`), which a `return` that left it would not.
+
+use std.array
+
+rt fn h_sum3(xs: [U32; 3]) -> U32 {
+  xs[0] + xs[1] + xs[2]
+}
+
+fn row_sums() -> [U32; 3] {
+  par i in 0 ..< 3 {
+    let r: [U32; 3] = array.from_fn(fn(j: U32) -> U32 {
+      if j > i {
+        return 100 + j
+      }
+      j
+    })
+    h_sum3(r)
+  }
+}
+
+fn after(a: U32) -> U32 {
+  let sums = row_sums()
+  let once: [U32; 2] = par i in 0 ..< 2 {
+    let r: [U32; 2] = array.from_fn(fn(j: U32) -> U32 {
+      if j == a {
+        return 7
+      }
+      j + 10
+    })
+    r[0] * 100 + r[1]
+  }
+  sums[0] + sums[1] + sums[2] + once[0] + once[1] + 1
+}
+
+test "a return in an anonymous function of the body of a par leaves the anonymous function" {
+  let sums = row_sums()
+  assert sums == [203, 103, 3]
+}
+
+test "the function that has the par goes on after it" {
+  // a = 0: j = 0 gives 7, j = 1 gives 11: r = [7, 11], 711 for both replicas: 203 + 103 + 3 + 711 + 711 + 1 = 1732.
+  assert after(0) == 1732
+  // a = 1: j = 0 gives 10, j = 1 gives 7: r = [10, 7], 1007 for both replicas: 309 + 1007 + 1007 + 1 = 2324.
+  assert after(1) == 2324
+  // a = 5: no j equals a: r = [10, 11], 1011 for both replicas: 309 + 1011 + 1011 + 1 = 2332.
+  assert after(5) == 2332
+}

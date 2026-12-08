@@ -223,8 +223,8 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         AK::Feedback(_) => return Err(internal(span, "a feedback reference without its local")),
         // The checks stop them (E0200 `EffectHandlers`, `Unsafe`).
         AK::Handle { .. } | AK::Unsafe(_) => return Err(internal(span, "a handler or an `unsafe` block checked")),
-        // Sema rejects `par` outside a flow body: lowering never sees one.
-        AK::Par { .. } => return Err(internal(span, "`par~` outside a flow")),
+        // A `par` outside a flow body (§7), until its lowering (W8-12 U2).
+        AK::Par { .. } => return Err(unsupported(span, Feature::ParLowering, &[])),
         &AK::Binary { op, op_span, lhs, rhs } => return lower_binary(lw, cx, e, (op, op_span), lhs, rhs, ty),
         AK::Cast { expr: inner, .. } => {
             let x = lower_expr(lw, cx, *inner)?;

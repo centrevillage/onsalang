@@ -341,3 +341,14 @@ pub fn none(k: U32) -> [U32; 0] { array.from_fn(fn(i: U32) -> U32 { i + k }) }
     let f = item("none");
     assert!(f.contains("[U32; 0] sret {\n  []\n}"), "{f}");
 }
+
+/// W8-12 U1: a `par` outside a flow body passes the checks, and its
+/// lowering is an E0200 at it until W8-12 U2 (no internal error).
+#[test]
+fn a_par_outside_a_flow_body_is_an_e0200_of_the_lowering_for_now() {
+    let src = "pub fn f(k: U32) -> U32 {\n  let xs = par i in 0 ..< 4 { i * k }\n  xs[1]\n}\n";
+    let d = super::core_err(src);
+    let got: Vec<_> = d.iter().map(|d| (d.code, &src[d.span.start as usize..d.span.end as usize])).collect();
+    assert_eq!(got, [(onsa_diag::Code::E0200, "par i in 0 ..< 4 { i * k }")]);
+    assert!(d[0].message.contains("`par` outside a flow body when the program is run or built"), "{}", d[0].message);
+}

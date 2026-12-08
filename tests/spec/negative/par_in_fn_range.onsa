@@ -1,0 +1,161 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§11.5", "§4.5", "§18.1"]
+
+// W8-12 U1/t, S-1177 (§7: "範囲と N の規則（端は定数式、空の範囲は E0808）は flow の `par` と同じである（§11.5）"; §11.5: "`a` と `b` は定数式（§4.5。でなければ E0417）で、範囲は空であって
+// はならない（`a ..< b` は `a < b`、`a ..= b` は `a <= b` を要し、空の範囲は E0808）"). The range of a `par` in an `fn`, a `test` and an anonymous function: an empty range (an end that
+// equals the start for `..<`, an end that is below the start for either, an end that is a constant name that makes the range empty) is E0808, and an end that is
+// not a constant expression (a parameter, a `let` of the function, a call, an expression that holds one) is E0417; an end that is negative or not an integer is E0401 as for the length of an array (§4.5:
+// "`par`・`par~` の端"). The ends here are literals, constant names and the locals; an end that is computed from constants (`FOUR - FOUR`, `HI - 2`) is E0200 for a flow's `par` in this
+// version (the values of the constant expressions are W9-03), so none is written here. A `for` has no such rule and an empty range is no error there (§7: "端が定数で
+// 分かっても誤りにしない"), and a closed range of one element (`3 ..= 3`) is not empty (the controls). The `par` is on one line with its range, so the position is the line of the `par` whether
+// the diagnostic is at the range or the `par`. One error per item (P-01). What an empty range of a generic function's constant parameter is (`0 ..< N` for N = 0) is not in the spec and is not here.
+
+use std.array
+
+const ZERO: U32 = 0
+const FOUR: U32 = 4
+
+fn width(n: U32) -> U32 {
+  n + 1
+}
+
+// ---- E0808 ----
+
+pub fn empty_from_zero() -> U32 {
+  let ys = par i in 0 ..< 0 { i } //~ E0808
+  ys.len()
+}
+
+pub fn empty_from_three() -> U32 {
+  let ys = par i in 3 ..< 3 { i } //~ E0808
+  ys.len()
+}
+
+pub fn reversed() -> U32 {
+  let ys = par i in 5 ..< 2 { i } //~ E0808
+  ys.len()
+}
+
+pub fn closed_below_the_start() -> U32 {
+  let ys = par i in 4 ..= 3 { i } //~ E0808
+  ys.len()
+}
+
+pub fn constant_names_that_are_equal() -> U32 {
+  let ys = par i in FOUR ..< FOUR { i } //~ E0808
+  ys.len()
+}
+
+pub fn constant_name_zero() -> U32 {
+  let ys = par i in 0 ..< ZERO { i } //~ E0808
+  ys.len()
+}
+
+pub fn empty_in_an_inner_par() -> U32 {
+  let rows: [U32; 2] = par i in 0 ..< 2 {
+    let zs = par j in 1 ..< 1 { j + i } //~ E0808
+    zs.len()
+  }
+  rows[0]
+}
+
+pub fn empty_in_a_closure() -> U32 {
+  let g: [U32; 2] = array.from_fn(fn(k: U32) -> U32 {
+    let ys = par i in 2 ..< 2 { i + k } //~ E0808
+    ys.len()
+  })
+  g[0]
+}
+
+test "an empty range in a test" {
+  let ys = par i in 1 ..< 1 { i } //~ E0808
+  assert ys.len() == 0
+}
+
+// ---- E0417 ----
+
+pub fn end_is_a_parameter(n: U32) -> U32 {
+  let ys = par i in 0 ..< n { i } //~ E0417
+  ys[0]
+}
+
+pub fn end_holds_a_parameter(n: U32) -> U32 {
+  let ys = par i in 0 ..< n + 1 { i } //~ E0417
+  ys[0]
+}
+
+pub fn start_is_a_parameter(n: U32) -> U32 {
+  let ys = par i in n ..< 4 { i } //~ E0417
+  ys[0]
+}
+
+pub fn end_is_a_let(n: U32) -> U32 {
+  let k = 4
+  let ys = par i in 0 ..< k { i + n } //~ E0417
+  ys[0]
+}
+
+pub fn end_is_a_call(n: U32) -> U32 {
+  let ys = par i in 0 ..< width(n) { i } //~ E0417
+  ys[0]
+}
+
+pub fn closed_end_is_a_parameter(n: U32) -> U32 {
+  let ys = par i in 0 ..= n { i } //~ E0417
+  ys[0]
+}
+
+pub fn end_is_the_index_of_the_outer_par(n: U32) -> U32 {
+  let rows: [U32; 2] = par i in 0 ..< 2 {
+    let zs = par j in 0 ..< i + 1 { j + n } //~ E0417
+    zs[0]
+  }
+  rows[0]
+}
+
+test "an end that is a let in a test" {
+  let k: U32 = 2
+  let ys = par i in 0 ..< k { i } //~ E0417
+  assert ys[0] == 0
+}
+
+// ---- E0401: the end is negative or not an integer ----
+
+pub fn end_is_negative() -> U32 {
+  let ys = par i in 0 ..< -1 { i } //~ E0401
+  ys[0]
+}
+
+pub fn start_is_a_negative_constant() -> U32 {
+  let ys = par i in -FOUR ..< 4 { i } //~ E0401
+  ys[0]
+}
+
+pub fn end_is_a_float() -> U32 {
+  let ys = par i in 0 ..< 4.5 { i } //~ E0401
+  ys[0]
+}
+
+// ---- Not errors: a closed range of one element, constant ends, a for that is empty ----
+
+pub fn one_element_closed() -> U32 {
+  let ys: [U32; 1] = par i in 3 ..= 3 { i }
+  ys[0]
+}
+
+pub fn one_element_open() -> U32 {
+  let ys: [U32; 1] = par i in 3 ..< 4 { i }
+  ys[0]
+}
+
+pub fn a_for_whose_range_is_empty(n: U32) -> U32 {
+  var acc: U32 = n
+  for i in 3 ..< 3 {
+    acc = acc + i
+  }
+  for i in 5 ..< 2 {
+    acc = acc + i
+  }
+  acc
+}

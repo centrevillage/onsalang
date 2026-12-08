@@ -3,17 +3,15 @@
 // spec = ["§2.6", "§11.1", "§11.5", "§18.1"]
 // fixes = 0
 
-// W4-20 U1/t, S-745: the `par~` outside a flow is E0821 (§11.1: "flow の外（fn の本体、`test`、`const` の
-// 初期化式、…）に … `par~`（`~` の無い `par` も）… を書くと E0821 で、修正候補は付けない"; §2.6). The body
-// of an `fn` (an `rt fn`, a method, a generic function, a branch, a closure in them), a `test` and the
-// initializer of a `const` give the same error, with state in the body (`lp~(x)`) or without. It is an
-// error of the names stage ("flow の外の flow だけの構文（E0821）"), so a type error of the same unit is
-// not reached; the `par` is the first thing by position in a unit that has an instance in its body
-// (the instance is not reported next to it). `fixes = 0`: no error of this file has a candidate (the
-// `~` is no help, the `par~` is not a form of a function; the note shows `array.from_fn` and `[e; N]`,
-// which this file does not check). The same spelling without the `~` is E0821, not E0811
-// (e0821_par_plain_outside_flow.onsa), the flow body it is right in is the last unit. One error per unit
-// (P-01).
+// W4-20 U1/t, S-745; W8-12 U1/t, S-1177: the `par~` outside a flow is E0821 (§11.1: "flow の外（fn の本体、`test`、`const` の
+// 初期化式）に、… `par~`、… を書くと E0821 で、修正候補は付けない"; §2.6). The plain `par` (no `~`) is not an error there any more: it is a
+// `par` that makes `N` values (§7, S-1177), and what it holds of flow-only syntax is the error (par_in_fn_flow_syntax.onsa). The body of
+// an `fn` (an `rt fn`, a method, a generic function, a branch, a closure in them), a `test` and the initializer of a `const` give the same
+// error, with state in the body (`lp~(x)`) or without. It is an error of the names stage ("flow の外の flow だけの構文（E0821）"), so a type
+// error of the same unit is not reached; the `par~` is the first thing by position in a unit that has an instance in its body (the
+// instance is not reported next to it). `fixes = 0`: no error of this file has a candidate (the `~` is no help, the `par~` is not a form
+// of a function; the note shows `array.from_fn`, `[e; N]` and the `par` without the `~`, which this file does not check). The flow body
+// it is right in is the last unit. One error per unit (P-01).
 
 pub flow lp(x: F32 at sample) -> F32 at sample {
   x
