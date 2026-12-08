@@ -159,3 +159,16 @@ pub fn a_for_whose_range_is_empty(n: U32) -> U32 {
   }
   acc
 }
+
+// ---- An end that is a const parameter (S-1299, the parent from §7) ----
+
+// §7: "端が囲む総称の項目の const パラメータの形（`0 ..< N`）は、この版では E0200 である". The `par` is written on one line, so only the line is the position.
+
+pub fn a_const_parameter_end[const N: U32](x: U32) -> [U32; N] {
+  par i in 0 ..< N { x + i } //~ E0200
+}
+
+pub fn a_const_parameter_end_included[const N: U32](x: U32) -> U32 {
+  let ys = par i in 0 ..= N { x + i } //~ E0200
+  x + ys[0]
+}

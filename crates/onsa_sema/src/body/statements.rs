@@ -90,6 +90,7 @@ impl<'a> Checker<'a> {
                 Ok(())
             }
             StmtKind::Return(value) => {
+                // SPEC-GAP(S-1302): (b) before an error of the types of its value.
                 self.within_par(stmt.span, false)?;
                 let ret = self.frames.last().unwrap().ret;
                 match value.or(self.joined_value(s)) {

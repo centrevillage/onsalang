@@ -21,9 +21,9 @@ pub(super) struct Scopes {
     /// (a name declared again while visible, the E0304 of a `let` of a flow
     /// body declared ahead of it), to give back when it closes.
     open: Vec<(ScopeId, Vec<Hidden>)>,
-    /// The open anonymous functions, innermost last, with the number of the
-    /// bindings declared before each (those are outside it) and the bindings
-    /// it captures so far.
+    /// The open anonymous functions (and `par`s outside a flow body, §7),
+    /// innermost last, with the number of the bindings declared before each
+    /// (those are outside it) and the bindings it captures so far.
     closures: Vec<(ExprId, u32, HashSet<BindingId>)>,
 }
 

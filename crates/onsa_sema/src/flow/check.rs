@@ -306,14 +306,8 @@ impl<'a> Checker<'a> {
             },
             _ => None,
         };
-        let exp_elem = expected.and_then(|t| match self.ty(self.shallow(t)) {
-            Ty::Array(el, _) => Some(el),
-            _ => None,
-        });
         let r = (|| -> R<TyId> {
-            let u32 = self.u32();
-            let lid = self.local_of(Origin::Par(e))?;
-            self.bind_local(lid, u32, var.span)?;
+            let (lid, exp_elem) = self.par_index(e, var.span, expected)?;
             // The plan reads the first and the count, and a flow with an error has none.
             let (from, n) = lo.zip(count).unwrap_or_default();
             self.fcx().pars.insert(e, (lid, from, n, range.end));

@@ -110,10 +110,18 @@ impl Walker<'_> {
                 self.ahead(declare)?;
                 self.const_expr(range.lo)?;
                 self.const_expr(range.hi)?;
+                // Outside a flow body, its body reads what is outside as an
+                // anonymous function captures it (§7); its index is inside.
+                if !self.flow {
+                    self.open_closure(e);
+                }
                 self.open_scope();
                 declare(self)?;
                 self.expr(*body)?;
                 self.close_scope();
+                if !self.flow {
+                    self.close_closure();
+                }
                 Ok(())
             }
             _ => self.exprs(ast.sub_exprs(e)),

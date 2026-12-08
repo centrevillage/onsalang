@@ -105,8 +105,8 @@ features! {
     /// S-43: the placing of a delay line in the bulk storage, with E0818 to
     /// E0820 (W9-06).
     MemStorage: Language, "the storage attribute `@mem` of a `let`", None;
-    ArrayLengthExprs: Language, "expressions as array lengths",
-        Some("write the length as a literal or as the name of a constant");
+    ArrayLengthExprs: Language, "operators in constant expressions (lengths, const arguments, bounds of `par`)",
+        Some("write the value as a literal or as the name of a constant");
     ComputedArrayLengths: Language, "constants computed by expressions as array lengths",
         Some("give the constant a literal value, or write the length as a literal");
     /// `{}`: the clock. R-17, S-33: hoisting computes it at `init`, but not
@@ -157,8 +157,6 @@ features! {
     /// §6.6, §4.4: the evaluator of the initializers (W9-03).
     ConstPar: Language, "`par` in the initializer of a `const` or the default of a field",
         Some("write the array as a literal, or call a function that makes it with `par`");
-    /// W8-12 U1 (provisional, until its U2): the lowering of a `par` outside a flow body.
-    ParLowering: Language, "`par` outside a flow body when the program is run or built (`onsa check` checks it)", None;
     /// `{}`: the type's name.
     SharedTypes: Language, "the Shared type `{}`", None;
     /// S-610, R-85, W4-05 table 5: `{}`: the type of the `const`, holding a Shared
@@ -169,6 +167,8 @@ features! {
     ParamValues: Language, "the value of the `@param` key `{}` other than a literal", Some("write the value as a literal");
     /// R-85 (5), S-80: whether the capture copies or borrows is phase 2's (§5.4).
     CapturedShared: Language, "the capture of a Shared value by an anonymous function (phase 2)", None;
+    /// S-1301, §7: read as an anonymous function captures it.
+    ParShared: Language, "the read of a Shared value from outside in the body of a `par` (phase 2)", None;
     OrPatternBindings: Language, "or-patterns with bindings", Some("write one arm for each alternative");
     Closures: Language, "anonymous functions anywhere but as the argument of `array.from_fn`", None;
     FnValues: Language, "function values", None;

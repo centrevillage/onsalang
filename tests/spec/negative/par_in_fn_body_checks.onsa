@@ -282,3 +282,12 @@ pub fn a_literal_in_the_body() -> U32 {
   let ys: [U32; 2] = par i in 0 ..< 2 { "gain".len() + i }
   ys[0] + ys[1]
 }
+
+// ---- A capturing anonymous function as the element (found by U1's breaking side; the parent, from §5.3 and §7) ----
+
+// §5.3: an anonymous function that captures is second-class and stands at an argument only (E0710); §7 and S-1300: the elements of a `par` are as those of `array.from_fn`. An element
+// is stored in the array, so a capturing anonymous function as the body's value is E0710, as `let g = fn … ; g` is. The `par` is on one line.
+
+pub fn makes_capturing_closures(q: U32) -> [fn(U32) -> U32; 2] {
+  par i in 0 ..< 2 { fn(x: U32) -> U32 { x + q } } //~ E0710
+}

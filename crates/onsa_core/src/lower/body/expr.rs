@@ -223,8 +223,8 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         AK::Feedback(_) => return Err(internal(span, "a feedback reference without its local")),
         // The checks stop them (E0200 `EffectHandlers`, `Unsafe`).
         AK::Handle { .. } | AK::Unsafe(_) => return Err(internal(span, "a handler or an `unsafe` block checked")),
-        // A `par` outside a flow body (§7), until its lowering (W8-12 U2).
-        AK::Par { .. } => return Err(unsupported(span, Feature::ParLowering, &[])),
+        // A `par` outside a flow body (§7).
+        AK::Par { var, body, .. } => return lower_par(lw, cx, e, (var.span, *body), ty),
         &AK::Binary { op, op_span, lhs, rhs } => return lower_binary(lw, cx, e, (op, op_span), lhs, rhs, ty),
         AK::Cast { expr: inner, .. } => {
             let x = lower_expr(lw, cx, *inner)?;
@@ -427,6 +427,33 @@ pub(super) fn comparison(lw: &mut Lowerer, (op, op_span): (ABinOp, Span), l: Exp
         let o = super::ord::ord_expr(lw, l, r, sp, op_span)?;
         super::ord::ordering(cop, o, sp)
     }
+}
+
+/// The `par` `e` outside a flow body (§7), of the type `ty` and the index
+/// declared at `var`: `build __i < N { let i = __i +% a; body }`, as
+/// `array.from_fn` (no `+%` of an `a` of 0; it does not overflow, as the
+/// check counts `a + N - 1` in `U32`). `N` is of the instance's type; `a` of
+/// the check (`BodyInfo::pars`). Its copies are made in order.
+fn lower_par(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, (var, body): (Span, ExprId), ty: CTy) -> R<Expr> {
+    let span = cx.expr(e).span;
+    let (&TyKind::Array(elem, n), Some(&from)) = (lw.m.tys.kind(ty), cx.info.pars.get(&e)) else {
+        return Err(internal(span, "a `par` the check did not record"));
+    };
+    let (i, l) = (cx.temp("__i", Types::U32), cx.local_by_span(var)?);
+    let mut index = local_expr(cx, i, span);
+    if from != 0 {
+        let (lhs, rhs) = (Box::new(index), Box::new(u32_lit(span, from)));
+        index = Expr::new(Types::U32, span, ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs, rhs });
+    }
+    let blk = lower_block_expr(lw, cx, body)?;
+    let stmts = std::iter::once(stmt(span, StmtKind::Let(l, index))).chain(blk.stmts).collect();
+    // A body of `()` has none (`scope_block`): its value is `()`.
+    let value = match blk.value {
+        Some(v) => *v,
+        None if elem == Types::UNIT => Expr::new(elem, span, ExprKind::Lit(Lit::Unit)),
+        None => return Err(internal(span, "a `par` without a value")),
+    };
+    Ok(Expr::new(ty, span, ExprKind::Build { var: i, n, body: Block { stmts, value: Some(Box::new(value)) } }))
 }
 
 fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy, span: Span) -> R<Expr> {

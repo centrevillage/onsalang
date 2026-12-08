@@ -342,13 +342,38 @@ pub fn none(k: U32) -> [U32; 0] { array.from_fn(fn(i: U32) -> U32 { i + k }) }
     assert!(f.contains("[U32; 0] sret {\n  []\n}"), "{f}");
 }
 
-/// W8-12 U1: a `par` outside a flow body passes the checks, and its
-/// lowering is an E0200 at it until W8-12 U2 (no internal error).
+/// W8-12 U2 (§7): a `par` outside a flow body is the `Build` of the
+/// `array.from_fn` of the same value, at the places the normal form gives
+/// it (a value, an element of a literal, nested, of `()`): `let i = __i`,
+/// whose first `a` not 0 is `__i +% a` (no overflow: the check counts
+/// `a + N - 1` in `U32`); `N` is of the type of the instance. Each function
+/// is verified as it is lowered (V-36, V-28, V-25).
 #[test]
-fn a_par_outside_a_flow_body_is_an_e0200_of_the_lowering_for_now() {
-    let src = "pub fn f(k: U32) -> U32 {\n  let xs = par i in 0 ..< 4 { i * k }\n  xs[1]\n}\n";
-    let d = super::core_err(src);
-    let got: Vec<_> = d.iter().map(|d| (d.code, &src[d.span.start as usize..d.span.end as usize])).collect();
-    assert_eq!(got, [(onsa_diag::Code::E0200, "par i in 0 ..< 4 { i * k }")]);
-    assert!(d[0].message.contains("`par` outside a flow body when the program is run or built"), "{}", d[0].message);
+fn a_par_outside_a_flow_body_is_the_build_of_from_fn() {
+    let par = "pub fn st(k: U32) -> [U32; 3] { par i in 0 ..< 3 { 100 / (i + k) } }
+pub fn ys() -> [[U32; 3]; 2] { par j in 0 ..< 2 { par i in 0 ..< 3 { i + j } } }
+pub fn lit(k: U32) -> U32 {
+  let xs: [[U32; 2]; 2] = [par i in 0 ..< 2 { i * k }, par i in 0 ..< 2 { i }]
+  xs[1][1]
+}
+pub fn units() -> [(); 2] { par i in 0 ..< 2 { } }
+";
+    let from_fn = "use std.array
+pub fn st(k: U32) -> [U32; 3] { array.from_fn(fn(i: U32) -> U32 { 100 / (i + k) }) }
+pub fn ys() -> [[U32; 3]; 2] { array.from_fn(fn(j: U32) -> [U32; 3] { array.from_fn(fn(i: U32) -> U32 { i + j }) }) }
+pub fn lit(k: U32) -> U32 {
+  let xs: [[U32; 2]; 2] = [array.from_fn(fn(i: U32) -> U32 { i * k }), array.from_fn(fn(i: U32) -> U32 { i })]
+  xs[1][1]
+}
+pub fn units() -> [(); 2] { array.from_fn(fn(i: U32) { }) }
+";
+    let (p, f) = (crate::tests::core(par), crate::tests::core(from_fn));
+    for name in ["t.st", "t.ys", "t.lit", "t.units"] {
+        let (a, b) = (crate::dump::dump_item(&p, name), crate::dump::dump_item(&f, name));
+        assert!(a.contains("build __i"), "{a}");
+        assert_eq!(a, b);
+    }
+    let m = crate::tests::core("pub fn off() -> [U32; 3] {\n  par i in 2 ..= 4 { i * 2 }\n}\n");
+    let f = crate::dump::dump_item(&m, "t.off");
+    assert!(f.contains("build __i < 3 {\n    let i: U32 = (__i +% 2:U32)\n    (i * 2:U32)\n  }"), "{f}");
 }

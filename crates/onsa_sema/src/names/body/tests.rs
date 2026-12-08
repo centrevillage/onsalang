@@ -105,6 +105,23 @@ fn anonymous_functions_capture_what_they_and_those_inside_them_read() {
     assert_eq!(n.bindings[k.0 as usize].reads, 1);
 }
 
+/// §7 (W8-12 U2): a `par` outside a flow body captures what its body reads
+/// outside it, as an anonymous function does: not its index nor what its
+/// body declares; an outer one through an inner one. One in a flow body
+/// records none.
+#[test]
+fn a_par_outside_a_flow_captures_what_its_body_reads_outside() {
+    let src = "pub fn g(k: U32, m: U32) -> [U32; 2] {\n  par i in 0 ..< 2 {\n    let t = i + k\n    let zs = par j in 0 ..< 2 { j + t + m }\n    zs[0]\n  }\n}\npub flow h(x: F32 at sample) -> F32 at sample {\n  let ys = par i in 0 ..< 2 { x }\n  ys[0]\n}\n";
+    let (a, _) = analysis(src);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let n = names(&a, "g");
+    let (k, m, t) = (binding(n, "k"), binding(n, "m"), binding(n, "t"));
+    let mut caps: Vec<&Vec<BindingId>> = n.captures.values().collect();
+    caps.sort();
+    assert_eq!(caps, [&vec![k, m], &vec![t, m]]);
+    assert!(names(&a, "h").captures.is_empty());
+}
+
 #[test]
 fn the_branches_of_a_choice_bind_one_binding_with_a_site_each() {
     let src = "pub fn n(q: ((I32, I32), I32)) -> I32 {\n  match q {\n    ((x, 0) | (0, x), 1) | ((x, 1) | (1, x), 2) => x,\n    (y, _) => 0,\n  }\n}\npub fn s() -> I32 {\n  var t = 0\n  for i in 0..<4 {\n    t = t + i\n  }\n  t\n}\n";

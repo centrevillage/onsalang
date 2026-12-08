@@ -32,7 +32,8 @@ impl<'a> Checker<'a> {
     /// The `par` at `e` of a body that is no flow's (§7). Its ends are
     /// read as the length of `[e; N]` is; one whose value is not known (a
     /// constant whose unit failed, §18.1) makes it the error type with no
-    /// diagnostic. The first and the count go to [`BodyInfo::pars`].
+    /// diagnostic. The first goes to [`BodyInfo::pars`] (the count is the
+    /// length of its type).
     pub(super) fn check_value_par(&mut self, e: ExprId, expected: Option<TyId>) -> R<TyId> {
         let ast = self.ast;
         let ExprKind::Par { var, range, body, .. } = &ast.expr(e).kind else {
@@ -40,21 +41,19 @@ impl<'a> Checker<'a> {
         };
         let span = ast.expr(e).span;
         // The evaluator of the initializers has no `par` yet (W9-03).
+        // SPEC-GAP(S-1302): (c) before the E0808 of its range.
         if matches!(self.a.body_kind(self.def), Some(BodyKind::Initializer(_))) {
             let head = crate::names::body::par_head(span, None);
             return Err(self.unsupported(head, Feature::ConstPar, &[]));
         }
         let (lo, hi) = (self.par_end(range.lo)?, self.par_end(range.hi)?);
+        // SPEC-GAP(S-1302): (a) the E0808 of the types stage, which stops
+        // the statement (a flow's is held).
         let count = match lo.zip(hi) {
             Some((lo, hi)) => Some(par_count(range.end, lo, hi).map_err(|msg| self.err(Code::E0808, span, msg))?),
             None => None,
         };
-        let exp_elem = expected.and_then(|t| match self.ty(self.shallow(t)) {
-            Ty::Array(el, _) => Some(el),
-            _ => None,
-        });
-        let (lid, u32) = (self.local_of(Origin::Par(e))?, self.u32());
-        self.bind_local(lid, u32, var.span)?;
+        let exp_elem = self.par_index(e, var.span, expected)?.1;
         let ret = self.frames.last().unwrap().ret;
         self.frames.push(Frame { ret, loop_depth: 0, par: true });
         let t = self.check_expr(*body, exp_elem);
@@ -66,8 +65,20 @@ impl<'a> Checker<'a> {
             self.unify_at(span, t, error)?;
             return Ok(error);
         };
-        self.info.pars.insert(e, (from, n));
+        self.info.pars.insert(e, from);
         Ok(self.a.types.intern(Ty::Array(t, Len::Const(n))))
+    }
+
+    /// The index of the `par` or `par~` `e` (§7, §11.5), declared at `var`,
+    /// bound as a `U32`, and the element type `expected` gives its body.
+    pub(crate) fn par_index(&mut self, e: ExprId, var: Span, expected: Option<TyId>) -> R<(LocalId, Option<TyId>)> {
+        let elem = expected.and_then(|t| match self.ty(self.shallow(t)) {
+            Ty::Array(el, _) => Some(el),
+            _ => None,
+        });
+        let (lid, u32) = (self.local_of(Origin::Par(e))?, self.u32());
+        self.bind_local(lid, u32, var)?;
+        Ok((lid, elem))
     }
 
     /// The value of the end `end` of a `par` outside a flow body, a
@@ -75,8 +86,8 @@ impl<'a> Checker<'a> {
     fn par_end(&mut self, end: ExprId) -> R<Option<u32>> {
         match self.const_len(end)? {
             Some(Len::Const(v)) => Ok(Some(v)),
-            // SPEC-GAP(S-1299): the range may be empty in an instance; this
-            // version does not read it (E0200).
+            // S-1299: the range may be empty in an instance; this version
+            // does not read it (E0200, §7). It opens with S-1303.
             Some(Len::Param(_)) => Err(self.unsupported(self.expr(end).span, Feature::ParConstParam, &[])),
             Some(Len::Var(_)) | None => Ok(None),
         }
@@ -85,12 +96,18 @@ impl<'a> Checker<'a> {
     /// E0200 at `span` of a `return`, a `?` or, `in_loop`, a `break` or a
     /// `continue` that would leave the body of a `par` (§7, S-1177 (4)):
     /// the innermost frame is a `par`'s, and no loop of it closes the
-    /// `break`.
+    /// `break`, which a loop around it would (none: E0002 after).
     pub(crate) fn within_par(&mut self, span: Span, in_loop: bool) -> R<()> {
         let f = self.frames.last().unwrap();
-        if f.par && !(in_loop && f.loop_depth > 0) {
-            return Err(self.unsupported(span, Feature::ParExit, &[]));
+        if !f.par || in_loop && f.loop_depth > 0 {
+            return Ok(());
         }
-        Ok(())
+        // SPEC-GAP(S-1302): (d) a `break` or a `continue` no loop holds is
+        // the E0002 it is outside a `par`.
+        let mut out = self.frames.iter().rev().skip_while(|f| f.par && f.loop_depth == 0);
+        if in_loop && out.next().is_none_or(|f| f.loop_depth == 0) {
+            return Ok(());
+        }
+        Err(self.unsupported(span, Feature::ParExit, &[]))
     }
 }

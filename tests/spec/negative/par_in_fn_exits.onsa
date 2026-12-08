@@ -153,3 +153,31 @@ pub fn the_exits_outside_of_the_par(a: U32) -> Option[U32] {
   }
   Some(h)
 }
+
+// ---- Found by U1's breaking side (the parent, from §7 and S-1302) ----
+
+// §7: "本体から外へ出る `return`・`break`・`continue`・`?` は、この版では E0200 である（本体の中で閉じる `for` の `break` …は書ける）". A `return` in a loop in the body
+// leaves the body as well (E0200 on the `return`). A `break` that no loop encloses leaves to nothing: it is the E0002 of a `break` out of a loop, as outside a `par` (S-1302 (d),
+// provisional). One error per item (P-01).
+
+pub fn returns_from_a_loop_in_the_body(a: U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 {
+    for k in 0 ..< 3 {
+      if k == i {
+        return k //~ E0200
+      }
+    }
+    i
+  }
+  ys[0] + a
+}
+
+pub fn breaks_with_no_loop(a: U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 {
+    if i > a {
+      break //~ E0002
+    }
+    i
+  }
+  ys[0]
+}

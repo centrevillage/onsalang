@@ -108,7 +108,9 @@ pub(crate) struct BodyNames {
     pub scopes: Vec<ScopeInfo>,
     /// An anonymous function to the bindings outside it that it reads (it
     /// captures them by copy, §5.3), in the order of their first read: those
-    /// that the anonymous functions inside it read too.
+    /// that the anonymous functions inside it read too. A `par` outside a
+    /// flow body is one too (§7: its body reads as one captures); a reader
+    /// tells them by the kind of the expression.
     pub captures: HashMap<ExprId, Vec<BindingId>>,
     /// A typed hole `_` (E0421, §18.1) to the bindings visible at it, from
     /// the outermost scope, each in the order of the walk.

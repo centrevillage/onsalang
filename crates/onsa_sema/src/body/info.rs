@@ -176,7 +176,8 @@ pub struct BodyInfo {
     /// a [`Target::Const`]: the lowering compares with them (§7, S-185).
     pub pat_consts: HashMap<PatId, Target>,
     pub instances: Vec<Instance>,
-    /// Closure expression → outer locals it captures (by copy, §5.3).
+    /// Closure expression → outer locals it captures (by copy, §5.3); a
+    /// `par` outside a flow body → those its body reads (§7).
     pub captures: HashMap<ExprId, Vec<LocalId>>,
     /// A hole of a string literal (§2.4), by the literal and the index of the
     /// hole in its segments → what the name its path ends at refers to.
@@ -201,9 +202,9 @@ pub struct BodyInfo {
     /// lowering reads them (S-71, D-15).
     pub tries: HashMap<ExprId, TryArms>,
     /// The `par` expressions outside a flow body that passed the check →
-    /// their first index and their number of copies (§7): the lowering
-    /// reads them (D-15).
-    pub pars: HashMap<ExprId, (u32, u32)>,
+    /// their first index (§7; their number of copies is the length of their
+    /// type, read of the instance): the lowering reads them (D-15).
+    pub pars: HashMap<ExprId, u32>,
     /// The expression of an `assert` whose failure shows the values of the
     /// two sides (§18.1, S-1261) → the comparison it is without its outer
     /// parentheses: both operands of a type that satisfies `Show`, a type

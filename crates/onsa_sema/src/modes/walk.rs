@@ -161,6 +161,9 @@ impl<'a> Walker<'a> {
                 self.expr(r, *x, Pos::Extract);
                 self.drops(r, 0, ast.expr(e).span, Leave::Exit);
             }
+            // Outside a flow body, which the names stage records as it does
+            // an anonymous function (§7; its ends are constants).
+            ExprKind::Par { body, .. } if self.info.captures.contains_key(&e) => self.par(r, e, *body),
             ExprKind::Repeat { elem, len } => {
                 self.expr(r, *elem, element);
                 self.expr(r, *len, Pos::Read);
@@ -218,7 +221,7 @@ impl<'a> Walker<'a> {
     }
 
     /// Whether `e` makes a new value that needs a drop where nothing
-    /// consumes it (R-32, §12.2): a call, a `?`, a literal, the name of a
+    /// consumes it (R-32, §12.2): a call, a `?`, a literal, a `par`, the name of a
     /// variant (§5.4: `None`, no place), owned ([`Walker::owned`]: not one
     /// that is static or needs no drop, S-610, S-613, nor Copy); with
     /// `joins` (the root of a path taken out), a block, an `if` or a
@@ -231,7 +234,8 @@ impl<'a> Walker<'a> {
             | ExprKind::Tuple(_)
             | ExprKind::Array(_)
             | ExprKind::Struct { .. }
-            | ExprKind::Repeat { .. } => true,
+            | ExprKind::Repeat { .. }
+            | ExprKind::Par { .. } => true,
             ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. } => joins,
             // The name before the type arguments (`None::[Buf[F32]]`, §4.5).
             ExprKind::Path(_) | ExprKind::Field { .. } | ExprKind::TypeArgs { .. } => {

@@ -49,7 +49,8 @@ fn lets_of(a: &Analysis, ast: &Ast, id: DefId) -> Vec<Span> {
 /// `effect`, which its row lacks: at the use (S-82, S-783), with the notes
 /// of [`notes`]. Where the function is not `rt`, the fix inserts the effect
 /// into the signature; an `rt` one cannot have `Alloc` (§10 rule 1), an
-/// anonymous function, a `test` and an initializer have no fix (§8.1, S-1041),
+/// anonymous function, the body of a `par` (§7), a `test` and an initializer
+/// have no fix (§8.1, S-1041),
 /// nor an effect no row of the module can have (S-97, S-1054).
 fn first_use(
     a: &Analysis,
@@ -62,7 +63,11 @@ fn first_use(
     let def = a.def(r.id);
     let src = |span: Span| span.text_in(text).to_string();
     let name = &a.def(effect).name;
-    let of = scope.closure.map_or_else(|| format!("`{}`", def.name), |_| "the anonymous function".into());
+    let of = match (scope.closure, scope.par) {
+        (Some(_), _) => "the anonymous function".into(),
+        (_, Some(_)) => "the body of `par`".into(),
+        (None, None) => format!("`{}`", def.name),
+    };
     let message = format!(
         "{}: that needs `{name}`, which is not in the effect row of {of} (§8.1)",
         u.describe(a, (ast, r.id), &src)
@@ -72,7 +77,7 @@ fn first_use(
         notes(a, (ast, &src), (r, lets), (scope, effect), u).into_iter().fold(d, |d, (at, why)| d.with_note(at, why));
     let d = rules(a, r, scope, effect).into_iter().fold(d, |d, why| d.with_rule(why));
     let fixed = match a.body_kind(r.id) {
-        Some(BodyKind::Fn(_)) => scope.closure.is_none() && !scope.rt && a.effect_written(effect, def.module),
+        Some(BodyKind::Fn(_)) => scope.is_body() && !scope.rt && a.effect_written(effect, def.module),
         Some(BodyKind::Test(_) | BodyKind::Initializer(_)) => false,
         // `records` reads no other (`root_of`).
         Some(BodyKind::Flow(_)) | None => bug(Some(def.span), "an E0601 of no body the effects stage reads"),
@@ -173,6 +178,9 @@ fn notes(
             );
             notes.push((fn_at, why));
         }
+    } else if let Some(p) = scope.par {
+        let head = crate::names::body::par_head(ast.expr(p).span, None);
+        notes.push((head, "the body of `par` is checked with an empty effect row (§7)".into()));
     } else if scope.rt && alloc {
         let def = a.def(r.id);
         notes.push((
@@ -328,7 +336,7 @@ fn rules(a: &Analysis, r: &Record, scope: &Scope, effect: DefId) -> Vec<String> 
     let def = a.def(r.id);
     let mut rules = Vec::new();
     match a.body_kind(r.id) {
-        Some(BodyKind::Initializer(_)) if scope.closure.is_none() => {
+        Some(BodyKind::Initializer(_)) if scope.is_body() => {
             rules.push("an initializer has the effect row `{Alloc}` alone, which the compiler gives (§6.6)".into());
         }
         Some(BodyKind::Fn(_) | BodyKind::Test(_) | BodyKind::Initializer(_)) => {}

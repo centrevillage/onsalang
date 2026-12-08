@@ -1,5 +1,5 @@
 //! The record of the uses of a body (§8.1, §10, R-83, D-15): its scopes (the
-//! body, each anonymous function in it) and every use of an effect, with its
+//! body, each anonymous function and body of a `par` in it) and every use of an effect, with its
 //! place and its scope, in a fixed order. The effects stage (E0601) and the
 //! rt stage (E0901) read it, not the tables of the body. The one list of
 //! what needs what (M12): a call needs the row of the function or the function value it
@@ -23,24 +23,35 @@ use crate::{Analysis, DefId, Package, module_of_def};
 /// the order of the drops (R-459: not by the order of a table).
 pub(crate) struct Record<'a> {
     pub id: DefId,
-    /// The body (`[0]`), then each anonymous function in it by its start.
+    /// The body (`[0]`), then each anonymous function and body of a `par` in it by its start.
     pub scopes: Vec<Scope>,
     pub uses: Vec<Use<'a>>,
     /// The uses of each scope, by their indices in `uses` ([`Record::of_scope`]).
     in_scope: Vec<Vec<u32>>,
 }
 
-/// What the uses in it are checked against (§8.1, §10): the body, or an
-/// anonymous function, whose uses are its own and not of one around it.
+/// What the uses in it are checked against (§8.1, §10): the body, an
+/// anonymous function or the body of a `par` outside a flow body (§7), whose
+/// uses are its own and not of one around it.
 pub(crate) struct Scope {
-    /// The anonymous function; none for the body.
+    /// The anonymous function; none for the others.
     pub closure: Option<ExprId>,
+    /// The `par` of a body of one, whose row is empty and which is `rt`
+    /// where the scope around it is (§7).
+    pub par: Option<ExprId>,
     /// The row of the function, the one given to a `test` (§8.5) and to an
     /// initializer (§6.6), or of the type of the anonymous function (S-1032).
     pub row: EffectSet,
     pub rt: bool,
-    /// Where the row of the anonymous function comes from; none for the body.
+    /// Where the row of the anonymous function comes from; none for the others.
     pub from: Option<RowFrom>,
+}
+
+impl Scope {
+    /// The scope is the body's: neither an anonymous function nor a `par`.
+    pub(crate) fn is_body(&self) -> bool {
+        self.closure.is_none() && self.par.is_none()
+    }
 }
 
 /// A use of an effect (§8.1).
@@ -192,14 +203,19 @@ fn record<'a>(pkg: &Package, a: &'a Analysis, id: DefId) -> Option<Record<'a>> {
     let body = &a.bodies[&id];
     let closures = Closures::of(ast, body);
     let (row, rt) = body_row(a, id);
-    let mut scopes = vec![Scope { closure: None, row, rt, from: None }];
-    for &(at, e, _) in &closures.0 {
+    let mut scopes = vec![Scope { closure: None, par: None, row, rt, from: None }];
+    for &(at, e, par, around) in &closures.0 {
+        if par {
+            let rt = scopes[around.map_or(0, |i| i + 1)].rt;
+            scopes.push(Scope { closure: None, par: Some(e), row: EffectSet::default(), rt, from: None });
+            continue;
+        }
         let (Some(Ty::Fn(f)), Some(&from)) =
             (body.expr_types.get(&e).map(|&t| a.types.get(t)), body.closure_rows.get(&e))
         else {
             bug(Some(at), "an anonymous function with no function type or row in a body checked to its end")
         };
-        scopes.push(Scope { closure: Some(e), row: f.effects.clone(), rt: f.rt, from: Some(from) });
+        scopes.push(Scope { closure: Some(e), par: None, row: f.effects.clone(), rt: f.rt, from: Some(from) });
     }
     let mut keyed = Vec::new();
     let made = body.targets.keys().filter_map(|&e| call_use(a, ast, body, e).map(|u| (e, u)));
@@ -221,25 +237,34 @@ fn record<'a>(pkg: &Package, a: &'a Analysis, id: DefId) -> Option<Record<'a>> {
     Some(Record { id, scopes, uses, in_scope })
 }
 
-/// The anonymous functions of a body (the names stage makes an entry of
-/// `captures` for each), by their start, each with its span and the index of
-/// the innermost one around it: the one place that tells the scope of a
-/// place (§8.1, §10 rule 5).
-pub(crate) struct Closures(Vec<(Span, ExprId, Around)>);
+/// The anonymous functions and the `par`s outside a flow body of a body (the
+/// names stage makes an entry of `captures` for each), by their start, each
+/// with its span (of a `par` its body's: the value it makes is of the scope
+/// around it), whether it is a `par` and the index of the innermost one
+/// around it: the one place that tells the scope of a place (§8.1, §10 rule 5).
+pub(crate) struct Closures(Vec<Scoped>);
+
+/// An entry of [`Closures`]: its span, its expression, whether it is a `par`
+/// and the innermost one around it.
+type Scoped = (Span, ExprId, bool, Around);
 
 /// The index of the innermost anonymous function around one, in [`Closures`].
 type Around = Option<usize>;
 
 impl Closures {
     pub(crate) fn of(ast: &Ast, body: &BodyInfo) -> Closures {
-        let mut by_start: Vec<(Span, ExprId)> = body.captures.keys().map(|&e| (ast.expr(e).span, e)).collect();
-        by_start.sort_unstable_by_key(|(s, e)| (s.start, std::cmp::Reverse(s.end), e.0));
-        let (mut list, mut open): (Vec<(Span, ExprId, Around)>, Vec<usize>) = (Vec::new(), Vec::new());
-        for (at, e) in by_start {
+        let entry = |e: ExprId| match &ast.expr(e).kind {
+            ExprKind::Par { body, .. } => (ast.expr(*body).span, e, true),
+            _ => (ast.expr(e).span, e, false),
+        };
+        let mut by_start: Vec<(Span, ExprId, bool)> = body.captures.keys().map(|&e| entry(e)).collect();
+        by_start.sort_unstable_by_key(|(s, e, _)| (s.start, std::cmp::Reverse(s.end), e.0));
+        let (mut list, mut open): (Vec<Scoped>, Vec<usize>) = (Vec::new(), Vec::new());
+        for (at, e, par) in by_start {
             while open.last().is_some_and(|&p| !holds(list[p].0, at)) {
                 open.pop();
             }
-            list.push((at, e, open.last().copied()));
+            list.push((at, e, par, open.last().copied()));
             open.push(list.len() - 1);
         }
         Closures(list)
@@ -251,9 +276,22 @@ impl Closures {
     pub(crate) fn around(&self, at: Span) -> Option<usize> {
         let mut i = self.0.partition_point(|(s, ..)| s.start <= at.start).checked_sub(1)?;
         while !holds(self.0[i].0, at) {
-            i = self.0[i].2?;
+            i = self.0[i].3?;
         }
         Some(i)
+    }
+
+    /// Whether an anonymous function holds `at`: through the `par`s around
+    /// it, whose bodies are of the function they are in (§10 rule 5).
+    fn in_closure(&self, at: Span) -> bool {
+        let mut around = self.around(at);
+        while let Some(i) = around {
+            if !self.0[i].2 {
+                return true;
+            }
+            around = self.0[i].3;
+        }
+        false
     }
 }
 
@@ -263,12 +301,13 @@ pub(crate) fn holds(outer: Span, inner: Span) -> bool {
 
 /// The calls the body itself makes by name of the `rt` functions with a body,
 /// by their place: the edges of the rt recursion (§10 rule 5). A call in an
-/// anonymous function, `rt` or not, is its own (S-1057). The one collection of
+/// anonymous function, `rt` or not, is its own (S-1057); one in the body of a
+/// `par` is the body's. The one collection of
 /// them (`crate::rt`, `Analysis::rt_held`).
 pub(crate) fn rt_edges(a: &Analysis, ast: &Ast, body: &BodyInfo) -> Vec<(Span, DefId)> {
     let closures = Closures::of(ast, body);
     let edge = |e: ExprId| match call_use(a, ast, body, e)? {
-        Use { at, what: What::Call { callee }, .. } if a.rt_with_body(callee) && closures.around(at).is_none() => {
+        Use { at, what: What::Call { callee }, .. } if a.rt_with_body(callee) && !closures.in_closure(at) => {
             Some(((at.start, at.end, e.0), (at, callee)))
         }
         _ => None,
