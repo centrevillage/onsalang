@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
             StmtKind::Return(value) => {
                 // SPEC-GAP(S-1302): (b) before an error of the types of its value.
                 self.within_par(stmt.span, false)?;
-                let ret = self.frames.last().unwrap().ret;
+                let ret = self.exit();
                 match value.or(self.joined_value(s)) {
                     Some(v) => {
                         self.with_why("the result of the function".to_string(), ret, |ck| ck.check_expr(v, Some(ret)))?;

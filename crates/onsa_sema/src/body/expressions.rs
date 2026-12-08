@@ -144,7 +144,7 @@ impl<'a> Checker<'a> {
         let it = self.check_expr(inner, None)?;
         self.within_par(span, false)?;
         let it = self.known_shape(it, self.expr(inner).span, "operand of `?`")?;
-        let ret = self.frames.last().unwrap().ret;
+        let ret = self.exit();
         let (d, a, lang) = match self.ty(it) {
             Ty::Error => return Ok(it),
             Ty::Named(d, a) => match self.a.modules.lang.of(d) {
@@ -767,7 +767,7 @@ impl<'a> Checker<'a> {
         };
         // The body runs in its own frame: `return` targets the closure (its
         // captures are the record's, §5.3).
-        self.frames.push(Frame { ret: ret_ty, loop_depth: 0, par: false });
+        self.frames.push(Frame { ret: ret_ty, loop_depth: 0, par: false, exits: false });
         let r = (|| -> R<()> {
             for (k, (p, (_, t))) in (0..).zip(params.iter().zip(&ptys)) {
                 match &p.name {
@@ -787,7 +787,9 @@ impl<'a> Checker<'a> {
             self.check_expr(body, Some(ret_ty))?;
             Ok(())
         })();
-        self.frames.pop();
+        if self.frames.pop().is_some_and(|f| f.exits) {
+            self.info.exits.insert(e);
+        }
         r?;
         let t = self.a.types.intern(Ty::Fn(FnTy { rt, may_capture, params: ptys, ret: ret_ty, effects }));
         // Written as an argument, it may have the candidate of S-872 ([`Self::modes_help`]).

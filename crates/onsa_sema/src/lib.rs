@@ -29,6 +29,8 @@ mod effects_tests;
 mod exhaust;
 #[cfg(test)]
 mod exhaust_tests;
+#[cfg(test)]
+mod exits_tests;
 pub mod flow;
 pub mod flow_names;
 #[cfg(test)]

@@ -43,7 +43,7 @@ impl<'a> Checker<'a> {
     /// Entry point: declare the inputs, pre-declare the `let`s, check the body.
     pub(crate) fn check_flow_body(&mut self, body: ExprId, out: TyId) {
         self.flow = Some(FlowCx { diags_before: self.a.diagnostics.len(), ..FlowCx::default() });
-        self.frames.push(Frame { ret: out, loop_depth: 0, par: false });
+        self.frames.push(Frame { ret: out, loop_depth: 0, par: false, exits: false });
         let r = (|| -> R<()> {
             self.declare_flow_inputs()?;
             self.prescan_lets(body)?;

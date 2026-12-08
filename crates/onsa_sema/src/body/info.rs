@@ -4,7 +4,7 @@
 
 use onsa_diag::Span;
 use onsa_diag::hash::{HashMap, HashSet};
-use onsa_syntax::ast::{Ast, ExprId, Mode, PatId};
+use onsa_syntax::ast::{Ast, ExprId, ExprKind, Mode, PatId};
 use serde::{Deserialize, Serialize};
 
 use crate::DefId;
@@ -170,6 +170,10 @@ pub struct BodyInfo {
     /// Closure expression → outer locals it captures (read-only, §5.3); a
     /// `par` outside a flow body → those its body reads (§7).
     pub captures: HashMap<ExprId, Vec<LocalId>>,
+    /// The anonymous functions a `return` or a `?` of their body leaves
+    /// (S-192: not one in an anonymous function in it; none in the body of a
+    /// `par`, E0200, §7): the lowering of `from_fn` reads them (W8-09).
+    pub exits: HashSet<ExprId>,
     /// A hole of a string literal (§2.4), by the literal and the index of the
     /// hole in its segments → what the name its path ends at refers to.
     pub hole_targets: HashMap<(ExprId, u32), Target>,
@@ -258,7 +262,30 @@ pub struct BodyInfo {
     pub closure_rows: HashMap<ExprId, RowFrom>,
 }
 
+/// What an entry of [`BodyInfo::captures`] is ([`BodyInfo::capturer`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capturer {
+    Closure,
+    /// A `par` outside a flow body, with its body (§7).
+    Par {
+        body: ExprId,
+    },
+}
+
 impl BodyInfo {
+    /// What `e` is when it has an entry of [`Self::captures`] (the names
+    /// stage makes one for each anonymous function and each `par` outside a
+    /// flow body, §5.3, §7); none for any other expression. The one judgment
+    /// of the stages that read the captures (D-15).
+    pub fn capturer(&self, ast: &Ast, e: ExprId) -> Option<Capturer> {
+        let c = match &ast.expr(e).kind {
+            ExprKind::Closure { .. } => Capturer::Closure,
+            ExprKind::Par { body, .. } => Capturer::Par { body: *body },
+            _ => return None,
+        };
+        self.captures.contains_key(&e).then_some(c)
+    }
+
     /// The first tail of a value passed as a view (a node of [`Self::views`])
     /// that is no converted tail there, no planar literal and does not
     /// diverge ([`crate::tails::tails`]): the self-test of the types

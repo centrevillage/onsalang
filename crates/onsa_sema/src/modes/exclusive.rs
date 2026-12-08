@@ -9,7 +9,7 @@ use std::rc::Rc;
 use onsa_diag::hash::HashMap;
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
-use onsa_syntax::ast::{Arg, ExprId, ExprKind, Mode};
+use onsa_syntax::ast::{Arg, ExprId, Mode};
 
 use super::calls::Takes;
 use super::check::{Changed, Walker};
@@ -18,7 +18,7 @@ use super::place::{ByRoot, Place, place_of};
 use super::scoped::Reader;
 use super::walk::Pos;
 use crate::Kind;
-use crate::body::LocalId;
+use crate::body::{Capturer, LocalId};
 use crate::names::body::PathRes;
 use crate::sources::{Cx, Leaf, Open, What, leaves};
 
@@ -159,7 +159,7 @@ impl Walker<'_> {
     /// borrowed argument of the call; the one judgment of both walks (D-15).
     fn pass_captures(&self, leaf: &Leaf, (outer, opened): (ExprId, &Rc<[ExprId]>), passed: &mut Vec<Passed>) {
         let What::Value(v) = leaf.what else { return };
-        if !matches!(self.ast.expr(v).kind, ExprKind::Closure { .. }) {
+        if self.info.capturer(self.ast, v) != Some(Capturer::Closure) {
             return;
         }
         for &root in self.info.captures.get(&v).into_iter().flatten() {

@@ -55,7 +55,7 @@ impl<'a> Checker<'a> {
         };
         let exp_elem = self.par_index(e, var.span, expected)?.1;
         let ret = self.frames.last().unwrap().ret;
-        self.frames.push(Frame { ret, loop_depth: 0, par: true });
+        self.frames.push(Frame { ret, loop_depth: 0, par: true, exits: false });
         let t = self.check_expr(*body, exp_elem);
         self.frames.pop();
         let t = t?;
@@ -109,5 +109,14 @@ impl<'a> Checker<'a> {
             return Ok(());
         }
         Err(self.unsupported(span, Feature::ParExit, &[]))
+    }
+
+    /// The result type of the frame a `return` or a `?` leaves, after
+    /// [`Self::within_par`]: the innermost, a function's or an anonymous
+    /// function's (S-192), marked as left ([`BodyInfo::exits`]).
+    pub(crate) fn exit(&mut self) -> TyId {
+        let f = self.frames.last_mut().unwrap();
+        f.exits = true;
+        f.ret
     }
 }

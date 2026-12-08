@@ -12,7 +12,7 @@ use std::mem::replace;
 use onsa_diag::internal::bug;
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
-use onsa_syntax::ast::{ExprId, ExprKind};
+use onsa_syntax::ast::{Ast, ExprId, ExprKind};
 
 use super::check::Walker;
 use super::flow::Run;
@@ -20,7 +20,7 @@ use super::walk::Pos;
 use super::write::How;
 use crate::Kind;
 use crate::binding::Bind;
-use crate::body::LocalId;
+use crate::body::{BodyInfo, Capturer, LocalId};
 use crate::names::body::{Origin, par_head};
 
 /// An anonymous function or a `par` the walk is in, and the values it
@@ -82,7 +82,7 @@ impl Walker<'_> {
     }
 
     fn is_par(&self, e: ExprId) -> bool {
-        matches!(self.ast.expr(e).kind, ExprKind::Par { .. })
+        is_par(self.info, self.ast, e)
     }
 
     /// `l` is a value an anonymous function or a `par` the walk is in captures.
@@ -140,7 +140,7 @@ impl Walker<'_> {
         for f in &mut self.inside.frames {
             if info.captures.get(&f.of).is_some_and(|c| c.contains(&l)) && !f.read.contains(&l) {
                 f.read.push(l);
-                first = Some(matches!(ast.expr(f.of).kind, ExprKind::Par { .. }));
+                first = Some(is_par(info, ast, f.of));
             }
         }
         let ty = info.locals[l.0 as usize].ty;
@@ -175,4 +175,9 @@ impl Walker<'_> {
         let d = Diagnostic::new(Stage::Modes, Code::E0701, at, message);
         self.report(d.with_note(local.span, note));
     }
+}
+
+/// The frame `e` is a `par`'s, not an anonymous function's (D-15).
+fn is_par(info: &BodyInfo, ast: &Ast, e: ExprId) -> bool {
+    matches!(info.capturer(ast, e), Some(Capturer::Par { .. }))
 }

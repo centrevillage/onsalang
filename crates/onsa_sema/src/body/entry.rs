@@ -9,7 +9,7 @@ impl<'a> Checker<'a> {
     // ------------------------------------------------------------ entry points
 
     pub(super) fn check_fn_body(&mut self, body: ExprId, ret: TyId) {
-        self.frames.push(Frame { ret, loop_depth: 0, par: false });
+        self.frames.push(Frame { ret, loop_depth: 0, par: false, exits: false });
         let r = (|| -> R<()> {
             self.bind_params()?;
             self.with_why("the result of the function".to_string(), ret, |ck| ck.check_expr(body, Some(ret)))?;
@@ -72,7 +72,7 @@ impl<'a> Checker<'a> {
         if let Some(crate::def::AttrValue::Param(_)) = of_attr {
             self.literal_fix = crate::sig::param::candidate(self.ast, value, self.a.types.get(ty));
         }
-        self.frames.push(Frame { ret: ty, loop_depth: 0, par: false });
+        self.frames.push(Frame { ret: ty, loop_depth: 0, par: false, exits: false });
         let _ = self.check_expr(value, Some(ty));
         self.frames.pop();
         // The literals first (E0408, E0401 of `-` on an unsigned type): the evaluation

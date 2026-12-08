@@ -12,7 +12,7 @@ use onsa_diag::internal::bug;
 use onsa_diag::{Span, Stage};
 use onsa_syntax::ast::{Ast, ExprId, ExprKind, Lit, StrSeg};
 
-use crate::body::{BodyInfo, RowFrom, Target, root_of};
+use crate::body::{BodyInfo, Capturer, RowFrom, Target, root_of};
 use crate::def::{BodyKind, DefKind};
 use crate::drop_alloc::{Drop, alloc_drops};
 use crate::ty::{EffectSet, Ty};
@@ -39,6 +39,9 @@ pub(crate) struct Scope {
     /// The `par` of a body of one, whose row is empty and which is `rt`
     /// where the scope around it is (§7).
     pub par: Option<ExprId>,
+    /// Of a `par`, the anonymous function it is in, whose `rt` it has
+    /// (none: the body's, §7).
+    pub within: Option<ExprId>,
     /// The row of the function, the one given to a `test` (§8.5) and to an
     /// initializer (§6.6), or of the type of the anonymous function (S-1032).
     pub row: EffectSet,
@@ -203,11 +206,12 @@ fn record<'a>(pkg: &Package, a: &'a Analysis, id: DefId) -> Option<Record<'a>> {
     let body = &a.bodies[&id];
     let closures = Closures::of(ast, body);
     let (row, rt) = body_row(a, id);
-    let mut scopes = vec![Scope { closure: None, par: None, row, rt, from: None }];
+    let mut scopes = vec![Scope { closure: None, par: None, within: None, row, rt, from: None }];
     for &(at, e, par, around) in &closures.0 {
         if par {
-            let rt = scopes[around.map_or(0, |i| i + 1)].rt;
-            scopes.push(Scope { closure: None, par: Some(e), row: EffectSet::default(), rt, from: None });
+            let outer = &scopes[around.map_or(0, |i| i + 1)];
+            let (rt, within) = (outer.rt, outer.closure.or(outer.within));
+            scopes.push(Scope { closure: None, par: Some(e), within, row: EffectSet::default(), rt, from: None });
             continue;
         }
         let (Some(Ty::Fn(f)), Some(&from)) =
@@ -215,7 +219,8 @@ fn record<'a>(pkg: &Package, a: &'a Analysis, id: DefId) -> Option<Record<'a>> {
         else {
             bug(Some(at), "an anonymous function with no function type or row in a body checked to its end")
         };
-        scopes.push(Scope { closure: Some(e), par: None, row: f.effects.clone(), rt: f.rt, from: Some(from) });
+        let (row, rt) = (f.effects.clone(), f.rt);
+        scopes.push(Scope { closure: Some(e), par: None, within: None, row, rt, from: Some(from) });
     }
     let mut keyed = Vec::new();
     let made = body.targets.keys().filter_map(|&e| call_use(a, ast, body, e).map(|u| (e, u)));
@@ -253,8 +258,8 @@ type Around = Option<usize>;
 
 impl Closures {
     pub(crate) fn of(ast: &Ast, body: &BodyInfo) -> Closures {
-        let entry = |e: ExprId| match &ast.expr(e).kind {
-            ExprKind::Par { body, .. } => (ast.expr(*body).span, e, true),
+        let entry = |e: ExprId| match body.capturer(ast, e) {
+            Some(Capturer::Par { body }) => (ast.expr(body).span, e, true),
             _ => (ast.expr(e).span, e, false),
         };
         let mut by_start: Vec<(Span, ExprId, bool)> = body.captures.keys().map(|&e| entry(e)).collect();

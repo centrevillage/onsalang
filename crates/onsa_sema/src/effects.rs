@@ -172,21 +172,12 @@ fn notes(
             }
         };
         notes.push((fn_at, why));
-        if scope.rt && alloc {
-            let why = format!(
-                "{fun} is `rt` by the type expected, which cannot have `{name}` in its effect row (§10 rule 1)"
-            );
-            notes.push((fn_at, why));
-        }
     } else if let Some(p) = scope.par {
         let head = crate::names::body::par_head(ast.expr(p).span, None);
         notes.push((head, "the body of `par` is checked with an empty effect row (§7)".into()));
-    } else if scope.rt && alloc {
-        let def = a.def(r.id);
-        notes.push((
-            def.name_span,
-            format!("`{}` is `rt`, which cannot have `{name}` in its effect row (§10 rule 1)", def.name),
-        ));
+    }
+    if scope.rt && alloc {
+        notes.push(rt_note(a, ast, r.id, scope.closure.or(scope.within), name));
     }
     if let What::Drop { drop, points } = &u.what {
         // Not where it is written: in or around its place (a temporary's,
@@ -231,6 +222,19 @@ fn notes(
         }
     }
     notes
+}
+
+/// The note of `Alloc` (`name`) in an `rt` scope: what is `rt`, the
+/// anonymous function `closure` (that a `par` is in too) or else the function
+/// `id` (§10 rule 1, R-567).
+fn rt_note(a: &Analysis, ast: &Ast, id: DefId, closure: Option<ExprId>, name: &str) -> (Span, String) {
+    let (at, what) = match closure.map(|c| ast.expr(c).span) {
+        Some(s) => {
+            (Span::new(s.file, s.start, s.start + 2), "the anonymous function is `rt` by the type expected".into())
+        }
+        None => (a.def(id).name_span, format!("`{}` is `rt`", a.def(id).name)),
+    };
+    (at, format!("{what}, which cannot have `{name}` in its effect row (§10 rule 1)"))
 }
 
 /// The notes of each consumption in the body of `id` that copied the value

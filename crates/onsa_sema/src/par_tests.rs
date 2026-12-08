@@ -394,3 +394,47 @@ pub rt fn h(n: U32) -> U32 {
     assert!(got[1].0.starts_with("ap(fn(y") && got.len() == 2, "{got:?}");
     assert!(a.diagnostics.iter().any(|d| d.code == Code::E0903), "{:?}", diags(&a, src));
 }
+
+/// R-567: the words of two diagnostics of a `par` (§18.1: not a promise).
+/// An assignment to its index is E0701 with no `var` to declare it with
+/// (§7), and the E0601 of `Alloc` in its body has the note of the empty row
+/// and then the one of what is `rt` (§10 rule 1): the function, or the
+/// anonymous function it is in, as outside a `par`; none where what it is
+/// in is not `rt`.
+#[test]
+fn the_words_of_an_index_written_and_of_alloc_in_an_rt_par() {
+    let (code, at, message, notes, fixes) =
+        one_of("pub fn f() -> [U32; 3] {\n  par i in 0 ..< 3 {\n    i = 2\n    i\n  }\n}\n");
+    assert_eq!((code, at.as_str(), fixes), (Code::E0701, "i", 0));
+    assert!(message.ends_with("`i` is the index of `par`, read-only (§5.2)"), "{message}");
+    assert_eq!(notes, ["declared here"]);
+    let par = "the body of `par` is checked with an empty effect row (§7)";
+    let rt = |who: &str| format!("{who}, which cannot have `Alloc` in its effect row (§10 rule 1)");
+    let (w, anon) = (rt("`w` is `rt`"), rt("the anonymous function is `rt` by the type expected"));
+    let s = "\"{i}\".len()";
+    let rows: [(String, Vec<&str>); 5] = [
+        (format!("pub rt fn w() -> U32 {{\n  let i = 1\n  {s}\n}}\n"), vec![&w]),
+        (format!("pub rt fn w() -> [U32; 2] {{\n  par i in 0 ..< 2 {{ {s} }}\n}}\n"), vec![par, &w]),
+        (
+            format!("pub rt fn w() -> [[U32; 1]; 2] {{\n  par j in 0 ..< 2 {{ par i in 0 ..< 1 {{ {s} }} }}\n}}\n"),
+            vec![par, &w],
+        ),
+        (
+            format!(
+                "pub fn w() -> U32 {{\n  let h: rt fn() -> [U32; 2] = fn() {{ par i in 0 ..< 2 {{ {s} }} }}\n  h.()[0]\n}}\n"
+            ),
+            vec![par, &anon],
+        ),
+        (
+            format!(
+                "pub fn w() -> [U32; 2] {{\n  let h = fn() -> [U32; 2] {{ par i in 0 ..< 2 {{ {s} }} }}\n  h.()\n}}\n"
+            ),
+            vec![par],
+        ),
+    ];
+    for (body, want) in rows {
+        let (code, at, _, notes, _) = one_of(&body);
+        assert_eq!((code, at.as_str()), (Code::E0601, "\"{i}\""), "{body}");
+        assert_eq!(notes, want, "{body}");
+    }
+}

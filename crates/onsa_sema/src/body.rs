@@ -69,8 +69,8 @@ pub(crate) use operator_fix::UNSIGNED_NEGATION;
 // ---------------------------------------------------------------- tables
 
 pub use info::{
-    BodyInfo, Copied, CopiedWhy, Discard, DropPoint, Dropped, InstId, Instance, LocalId, LocalInfo, LocalKind, Outcome,
-    Rewritten, RowFrom, Taken, Target, TryArms, Unbound, View,
+    BodyInfo, Capturer, Copied, CopiedWhy, Discard, DropPoint, Dropped, InstId, Instance, LocalId, LocalInfo,
+    LocalKind, Outcome, Rewritten, RowFrom, Taken, Target, TryArms, Unbound, View,
 };
 
 // ---------------------------------------------------------------- checker
@@ -84,6 +84,8 @@ pub(crate) struct Frame {
     pub(crate) ret: TyId,
     pub(crate) loop_depth: u32,
     pub(crate) par: bool,
+    /// A `return` or a `?` leaves it ([`BodyInfo::exits`]).
+    pub(crate) exits: bool,
 }
 
 /// Where an expected type comes from ([`Checker::with_why`]): its words,

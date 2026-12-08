@@ -155,7 +155,7 @@ impl<'a> Walker<'a> {
             }
             // Outside a flow body, which the names stage records as it does
             // an anonymous function (§7; its ends are constants).
-            ExprKind::Par { body, .. } if self.info.captures.contains_key(&e) => self.par(r, e, *body),
+            ExprKind::Par { body, .. } if self.info.capturer(ast, e).is_some() => self.par(r, e, *body),
             ExprKind::Repeat { elem, len } => {
                 self.expr(r, *elem, element);
                 self.expr(r, *len, Pos::Read);

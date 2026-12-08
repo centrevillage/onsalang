@@ -159,6 +159,10 @@ impl Walker<'_> {
             (LocalKind::Param(_) | LocalKind::ClosureParam(_), _) => {
                 format!("`{n}` is a borrowed parameter; declare it `inout {n}`")
             }
+            // No `var` for it to be (R-567).
+            _ if self.names.bindings[l.0 as usize].kind == BindingKind::ParVar => {
+                format!("`{n}` is the index of `par`, read-only")
+            }
             (LocalKind::Let, Bind::Owned | Bind::Borrow { no_drop: true }) => {
                 format!("`{n}` is immutable (`let`); declare it with `var`")
             }
