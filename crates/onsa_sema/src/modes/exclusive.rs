@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use onsa_diag::hash::HashMap;
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_syntax::ast::{Arg, ExprId, ExprKind, Mode};
@@ -124,7 +125,8 @@ impl Walker<'_> {
             // The tails of one unit are not passed at once (S-1113).
             let mut earlier = earlier.filter(|a| !a.unit_of(b) && !b.unit_of(a) && (excl(b) || excl(a)));
             if let Some(a) = earlier.find(|a| self.deps.meets(&a.place, &b.place)) {
-                later.push((self.spot(b), b.place.root));
+                // Its expression (of a capture, the anonymous function) is in the argument its spot is in.
+                later.push((self.ast.expr(b.at).span, b.place.root));
                 let d = self.overlapping(a, b);
                 self.report(d);
             }
@@ -169,13 +171,25 @@ impl Walker<'_> {
 
     /// Where `p` is: of a capture, the first name of its variable in the
     /// body of the anonymous function (in one inside it too), or the
-    /// anonymous function when there is none (a hole of a string).
+    /// anonymous function when there is none (a hole of a string). Looked
+    /// up in the names of the body by where (`named`, made once: a search
+    /// each, not a walk of the body, L-1).
     fn spot(&self, p: &Passed) -> Span {
         let Some(f) = p.by else { return self.ast.expr(p.at).span };
         let within = self.ast.expr(f).span;
-        let names = self.names.paths.iter().filter(|(_, r)| matches!(r, PathRes::Local(b) if b.0 == p.place.root.0));
-        let spans = names.map(|(&e, _)| self.ast.expr(e).span).filter(|s| within.contains(s.start));
-        spans.min_by_key(|s| (s.start, s.end)).unwrap_or(within)
+        let named = self.named.get_or_init(|| {
+            let mut named: HashMap<u32, Vec<Span>> = HashMap::default();
+            for (&e, r) in &self.names.paths {
+                if let PathRes::Local(b) = r {
+                    named.entry(b.0).or_default().push(self.ast.expr(e).span);
+                }
+            }
+            named.values_mut().for_each(|v| v.sort_unstable_by_key(|s| (s.start, s.end)));
+            named
+        });
+        let spans = named.get(&p.place.root.0).map_or(&[][..], Vec::as_slice);
+        let first = spans.get(spans.partition_point(|s| s.start < within.start));
+        first.copied().filter(|s| within.contains(s.start)).unwrap_or(within)
     }
 
     /// The index `index` of `base` (§3.5, §5.2, S-1275), walked as an

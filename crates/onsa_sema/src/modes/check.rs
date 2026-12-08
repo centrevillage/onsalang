@@ -110,6 +110,9 @@ pub(super) struct Walker<'a> {
     pub(super) deps: Deps,
     pub(super) inside: Inside,
     pub(super) m: Made,
+    /// Where each local is named in the body, in order, made when first
+    /// asked (`Walker::spot`: of a capture, in its anonymous function).
+    pub(super) named: std::cell::OnceCell<HashMap<u32, Vec<Span>>>,
 }
 
 /// What the walk is in: the anonymous functions (`capture.rs`), the
@@ -213,8 +216,8 @@ impl<'a> Walker<'a> {
         generics: Vec<GenericDef>,
     ) -> Self {
         let (origins, deps, inside) = (crate::body::origins(names), Deps::default(), Inside::default());
-        let mut w =
-            Walker { a, ast, text, names, info, generics, origins, reports: true, deps, inside, m: Made::default() };
+        let (m, named) = (Made::default(), Default::default());
+        let mut w = Walker { a, ast, text, names, info, generics, origins, reports: true, deps, inside, m, named };
         w.deps = Deps::of_body((ast, names, info), root, |t| w.kind_of(t) == Some(Kind::Copy));
         w
     }

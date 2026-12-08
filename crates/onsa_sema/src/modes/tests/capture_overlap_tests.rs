@@ -272,3 +272,19 @@ pub fn changed() -> F32 {
     );
     assert!(messages[2].contains("while `xs` is captured by an anonymous function"), "{}", messages[2]);
 }
+
+/// Where the capture is noted (`Walker::spot`): the first name of the
+/// variable in the body, not a name of another local before it (`i`), nor a
+/// later one of the variable (`xs[0]`), nor one outside the function.
+#[test]
+fn the_capture_is_noted_at_the_first_name_of_its_variable() {
+    let src = "pub fn first_name() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  xs[1] = 2.0
+  app(fn(i: U32) -> F32 { F32.round_from(i) + xs[i] + xs[0] }, inout xs)
+}
+";
+    let found = seen(src);
+    let at: Vec<_> = found.iter().map(|(c, at, notes, ..)| (*c, *at, notes[1..].to_vec())).collect();
+    assert_eq!(at, [(Code::E0702, (4, 70), vec![(4, 47, "captured here".to_string())])]);
+}

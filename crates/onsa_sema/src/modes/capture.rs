@@ -1,8 +1,9 @@
 //! The captures (§5.3, §5.4): an anonymous function is
 //! walked once, in a frame of its own from a new state: it changes no state
 //! outside, and what it captures is read-only, read from no state (no
-//! E0704; its variables do not change during the call it is in, S-1305). The body of a `par` outside a flow body reads what is outside
-//! as an anonymous function captures it (§7), in a frame of the same kind.
+//! E0704; its variables do not change during the call it is in, S-1305).
+//! The body of a `par` outside a flow body reads what is outside as an
+//! anonymous function captures it (§7), in a frame of the same kind.
 //! What a frame captures is the record of the names stage
 //! (`BodyInfo::captures`, in the order of the first reads; D-15).
 
