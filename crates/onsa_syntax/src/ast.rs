@@ -737,8 +737,9 @@ pub enum TypeKind {
     Unit,
     /// `(A, B)`
     Tuple(Vec<TypeId>),
-    /// `rt fn(inout A, B) -> R uses {E}`
-    Fn { rt: bool, params: Vec<(Mode, TypeId)>, ret: Option<TypeId>, effects: Option<EffectRow> },
+    /// `rt fn(inout A, B) -> R uses {E}`; `bang`, the mark of one that
+    /// may capture, `fn!(A) -> R` (§4.1)
+    Fn { rt: bool, bang: bool, params: Vec<(Mode, TypeId)>, ret: Option<TypeId>, effects: Option<EffectRow> },
     /// A const generic argument written as a constant expression that is not
     /// a type (`Ring[F32, 4]`, `Ring[F32, N * 2]`, §4.5, S-24, R-192); only
     /// valid inside a `Path` type's `args`. A constant's name

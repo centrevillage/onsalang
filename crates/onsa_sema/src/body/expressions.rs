@@ -785,7 +785,7 @@ impl<'a> Checker<'a> {
         })();
         self.frames.pop();
         r?;
-        let t = self.a.types.intern(Ty::Fn(FnTy { rt, params: ptys, ret: ret_ty, effects }));
+        let t = self.a.types.intern(Ty::Fn(FnTy { rt, may_capture: false, params: ptys, ret: ret_ty, effects }));
         // Written as an argument, it may have the candidate of S-872 ([`Self::modes_help`]).
         if is_arg
             && exp_fn.is_some()
@@ -843,7 +843,7 @@ impl<'a> Checker<'a> {
             ptys.push((p.mode, t));
         }
         let ret = ret.map_or(Ok(f.ret), |t| self.lower_type_expr(t))?;
-        let t = self.a.types.intern(Ty::Fn(FnTy { rt: f.rt, params: ptys, ret, effects }));
+        let t = self.a.types.intern(Ty::Fn(FnTy { params: ptys, ret, effects, ..f.clone() }));
         self.unify_at(span, t, exp)?;
         Ok(t)
     }

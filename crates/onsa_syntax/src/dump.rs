@@ -484,11 +484,11 @@ impl<'a> Dumper<'a> {
                 self.comma(elems, |d, t| d.ty(*t));
                 self.out.push(')');
             }
-            TypeKind::Fn { rt, params, ret, effects } => {
+            TypeKind::Fn { rt, bang, params, ret, effects } => {
                 if *rt {
                     self.out.push_str("rt ");
                 }
-                self.out.push_str("fn(");
+                self.out.push_str(if *bang { "fn!(" } else { "fn(" });
                 self.comma(params, |d, (m, t)| {
                     d.mode(*m);
                     d.ty(*t);

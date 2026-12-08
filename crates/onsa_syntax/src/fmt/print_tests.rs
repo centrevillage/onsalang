@@ -311,6 +311,16 @@ fn the_else_of_a_target_fn_has_a_space_on_each_side() {
     assert_eq!(printed(src), super::table_tests::EXTRA[3].1);
 }
 
+/// The mark `!` of a function type touches its `fn`, and its `(` the `!` (§3.2, S-1029): the
+/// printer takes out the blanks, and printing again gives the same text.
+#[test]
+fn the_mark_of_a_function_type_touches_its_fn() {
+    let src = "pub fn ap(f: fn!(  U32 )->U32,g: rt   fn!() uses {Alloc}) -> U32 {\nf.(1)\n}\n";
+    let want = super::table_tests::EXTRA[4].1;
+    assert_eq!(printed(src), want);
+    assert_eq!(printed(want), want);
+}
+
 /// The blank lines (S-122, S-499, S-502), the line after an attribute and the comments (§3.4).
 #[test]
 fn blank_lines_separate_parts_and_comments_stay_on_their_lines() {

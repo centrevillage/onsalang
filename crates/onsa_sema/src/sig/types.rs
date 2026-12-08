@@ -53,14 +53,14 @@ impl<'p> Sema<'p> {
                     None => self.a.types.error(),
                 }
             }
-            TypeKind::Fn { rt, params, ret, effects } => {
+            TypeKind::Fn { rt, bang, params, ret, effects } => {
                 let ps: Vec<(Mode, TyId)> = params.iter().map(|(m, x)| (*m, self.lower_type(cx, *x))).collect();
                 let r = match ret {
                     Some(x) => self.lower_type(cx, *x),
                     None => self.a.types.unit(),
                 };
                 let eff = self.lower_effects(cx, effects.as_ref(), *rt);
-                self.a.types.intern(Ty::Fn(FnTy { rt: *rt, params: ps, ret: r, effects: eff }))
+                self.a.types.intern(Ty::Fn(FnTy { rt: *rt, may_capture: *bang, params: ps, ret: r, effects: eff }))
             }
             TypeKind::Path { path, args } => {
                 let args_ast = args.clone();

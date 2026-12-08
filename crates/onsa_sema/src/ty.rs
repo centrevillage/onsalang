@@ -161,10 +161,12 @@ pub enum Len {
     Var(u32),
 }
 
-/// Function type (§4.1). Captures are not part of the type.
+/// Function type (§4.1). What it captures is not part of the type; whether
+/// it may capture is, `may_capture`, the mark of `fn!(…)` (S-1029).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FnTy {
     pub rt: bool,
+    pub may_capture: bool,
     pub params: Vec<(Mode, TyId)>,
     pub ret: TyId,
     pub effects: EffectSet,
@@ -530,7 +532,7 @@ impl Types {
             Ty::Fn(f) => {
                 let params: Vec<(Mode, TyId)> = f.params.iter().map(|(m, t)| (*m, self.subst(*t, args))).collect();
                 let ret = self.subst(f.ret, args);
-                self.intern(Ty::Fn(FnTy { rt: f.rt, params, ret, effects: f.effects }))
+                self.intern(Ty::Fn(FnTy { params, ret, ..f }))
             }
             _ => ty,
         }
@@ -550,7 +552,8 @@ impl Types {
             Ty::Builtin(b, ts) => Ty::Builtin(b, ts.iter().map(|&t| self.replace(t, from, to)).collect()),
             Ty::Fn(f) => {
                 let params = f.params.iter().map(|&(m, t)| (m, self.replace(t, from, to))).collect();
-                Ty::Fn(FnTy { rt: f.rt, params, ret: self.replace(f.ret, from, to), effects: f.effects })
+                let ret = self.replace(f.ret, from, to);
+                Ty::Fn(FnTy { params, ret, ..f })
             }
             _ => return ty,
         };
@@ -746,7 +749,8 @@ impl Types {
                 } else {
                     format!(" uses {{{}}}", f.effects.names(name_of, generic_name).join(", "))
                 };
-                format!("{rt}fn({ps}){ret}{eff}")
+                let bang = if f.may_capture { "!" } else { "" };
+                format!("{rt}fn{bang}({ps}){ret}{eff}")
             }
             Ty::Param(i) => generic_name(*i),
             Ty::ConstVal(n) => n.to_string(),

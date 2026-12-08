@@ -1,0 +1,275 @@
+// onsa.toml
+// [test]
+// spec = ["§4.7", "§5.3", "§6.1", "§8.1"]
+// fixes = 0
+
+// W8-21 U3/t, S-1029 (§8.1 rule 4 at the positions where the expected type is a `fn`: "期待型（§4.7）が関数型 G である位置（引数、注釈付きの `let`、
+// 返り値、struct のフィールドとその既定値、定数の初期化式、代入の右辺、期待型のある配列・タプルの要素と合流の枝）"). The argument is in
+// fn_bang_rule4_args.onsa; here are the other positions, all with a `fn` as the expected type (a `fn!` cannot be written at these positions, §5.3): an
+// annotated `let`, a returned value, the field of a struct literal, an assignment, an element of an array and of a tuple with an expected type, the
+// payload of `Some` and of a variant of the expected type, and the branches of an `if` and a `match` that has an expected type. A value that may capture
+// (an anonymous function that captures, a parameter of the type `fn!`) there is E0710 (§5.3), and a value that captures nothing (a named function, a
+// parameter of the type `fn`) is accepted. A field with a default and a `const` can only hold a value that captures nothing: they are accepted. One
+// error per function (§18.1); the functions without a mark take every value that fits. The functions that return a value of the type `fn` are the
+// positive of the modes stage (U4): a parameter of the type `fn` is a first-class value (§5.2).
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub fn dec(x: U32) -> U32 {
+  x - 1
+}
+
+pub struct Op {
+  f: fn(U32) -> U32,
+}
+
+pub struct Defaulted {
+  f: fn(U32) -> U32 = inc,
+  n: U32 = 0,
+}
+
+pub enum Holder {
+  Of(fn(U32) -> U32),
+  Empty,
+}
+
+pub const KEPT: fn(U32) -> U32 = inc
+
+pub const KEPT_ALL: [fn(U32) -> U32; 2] = [inc, dec]
+
+pub fn default_field_is_fine() -> Defaulted {
+  Defaulted { n: 1, ... }
+}
+
+// ------------------------------------------------------------------- an annotated `let`
+
+pub fn let_capturing(k: U32) -> U32 {
+  let f: fn(U32) -> U32 = fn(x: U32) -> U32 { x + k } //~ E0710
+  f.(1)
+}
+
+pub fn let_bang_value(g: fn!(U32) -> U32) -> U32 {
+  let f: fn(U32) -> U32 = g //~ E0710
+  f.(1)
+}
+
+pub fn let_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  let a: fn(U32) -> U32 = inc
+  let b: fn(U32) -> U32 = h
+  let c: fn(U32) -> U32 = fn(x: U32) -> U32 { x + 1 }
+  a.(1) + b.(1) + c.(1)
+}
+
+// -------------------------------------------------------------------- a returned value
+
+pub fn return_capturing(k: U32) -> fn(U32) -> U32 {
+  fn(x: U32) -> U32 { x + k } //~ E0710
+}
+
+pub fn return_capturing_rt(k: U32) -> rt fn(U32) -> U32 {
+  fn(x: U32) -> U32 { x + k } //~ E0710
+}
+
+pub fn return_bang_value(g: fn!(U32) -> U32) -> fn(U32) -> U32 {
+  g //~ E0710
+}
+
+pub fn return_by_the_keyword(g: fn!(U32) -> U32, c: Bool) -> fn(U32) -> U32 {
+  if c {
+    return g //~ E0710
+  }
+  inc
+}
+
+pub fn return_in_an_if(c: Bool, k: U32) -> fn(U32) -> U32 {
+  if c {
+    inc
+  } else {
+    fn(x: U32) -> U32 { x + k } //~ E0710
+  }
+}
+
+pub fn return_values_that_capture_nothing(c: Bool, h: fn(U32) -> U32) -> fn(U32) -> U32 {
+  if c {
+    h
+  } else {
+    inc
+  }
+}
+
+pub fn return_without_a_capture() -> fn(U32) -> U32 {
+  fn(x: U32) -> U32 { x + 1 }
+}
+
+// ---------------------------------------------------------- the field of a struct literal
+
+pub fn field_capturing(k: U32) -> Op {
+  Op { f: fn(x: U32) -> U32 { x + k } } //~ E0710
+}
+
+pub fn field_bang_value(g: fn!(U32) -> U32) -> Op {
+  Op { f: g } //~ E0710
+}
+
+pub fn field_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  let a = Op { f: inc }
+  let b = Op { f: h }
+  let c = Op { f: fn(x: U32) -> U32 { x + 1 } }
+  a.f.(1) + b.f.(1) + c.f.(1)
+}
+
+// ------------------------------------------------------------------------ an assignment
+
+pub fn assign_capturing(k: U32) -> U32 {
+  var s: fn(U32) -> U32 = inc
+  s = fn(x: U32) -> U32 { x + k } //~ E0710
+  s.(1)
+}
+
+pub fn assign_bang_value(g: fn!(U32) -> U32) -> U32 {
+  var s: fn(U32) -> U32 = inc
+  s = g //~ E0710
+  s.(1)
+}
+
+pub fn assign_to_a_field_capturing(k: U32) -> U32 {
+  var o = Op { f: inc }
+  o.f = fn(x: U32) -> U32 { x + k } //~ E0710
+  o.f.(1)
+}
+
+pub fn assign_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  var s: fn(U32) -> U32 = inc
+  s = h
+  s = dec
+  s = fn(x: U32) -> U32 { x + 1 }
+  s.(1)
+}
+
+// ----------------------------------------------------- an element of an array and a tuple
+
+pub fn array_capturing(k: U32) -> U32 {
+  let fs: [fn(U32) -> U32; 2] = [inc, fn(x: U32) -> U32 { x + k }] //~ E0710
+  fs[0].(1)
+}
+
+pub fn array_bang_value(g: fn!(U32) -> U32) -> U32 {
+  let fs: [fn(U32) -> U32; 2] = [g, inc] //~ E0710
+  fs[0].(1)
+}
+
+pub fn array_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  let fs: [fn(U32) -> U32; 3] = [inc, h, fn(x: U32) -> U32 { x + 1 }]
+  fs[0].(1)
+}
+
+pub fn tuple_capturing(k: U32) -> U32 {
+  let t: (fn(U32) -> U32, U32) = (fn(x: U32) -> U32 { x + k }, 1) //~ E0710
+  t.0.(t.1)
+}
+
+pub fn tuple_bang_value(g: fn!(U32) -> U32) -> U32 {
+  let t: (fn(U32) -> U32, U32) = (g, 1) //~ E0710
+  t.0.(t.1)
+}
+
+pub fn tuple_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  let t: (fn(U32) -> U32, U32) = (h, 1)
+  t.0.(t.1)
+}
+
+// ------------------------------------------------------ the payload of `Some` and a variant
+
+pub fn some_capturing(k: U32) -> U32 {
+  let o: Option[fn(U32) -> U32] = Some(fn(x: U32) -> U32 { x + k }) //~ E0710
+  match o {
+    Some(f) => f.(1),
+    None => 0,
+  }
+}
+
+pub fn some_bang_value(g: fn!(U32) -> U32) -> U32 {
+  let o: Option[fn(U32) -> U32] = Some(g) //~ E0710
+  match o {
+    Some(f) => f.(1),
+    None => 0,
+  }
+}
+
+pub fn some_value_that_captures_nothing(h: fn(U32) -> U32) -> U32 {
+  let o: Option[fn(U32) -> U32] = Some(h)
+  match o {
+    Some(f) => f.(1),
+    None => 0,
+  }
+}
+
+pub fn variant_capturing(k: U32) -> Holder {
+  Holder.Of(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn variant_bang_value(g: fn!(U32) -> U32) -> Holder {
+  Holder.Of(g) //~ E0710
+}
+
+pub fn variant_values_that_capture_nothing(h: fn(U32) -> U32) -> Holder {
+  if h.(0) == 0 {
+    Holder.Of(inc)
+  } else {
+    Holder.Of(h)
+  }
+}
+
+// ----------------------------------------------- a branch of an `if` and a `match` with a type
+
+pub fn if_capturing_second(c: Bool, k: U32) -> U32 {
+  let f: fn(U32) -> U32 = if c { inc } else { fn(x: U32) -> U32 { x + k } } //~ E0710
+  f.(1)
+}
+
+pub fn if_capturing_first(c: Bool, k: U32) -> U32 {
+  let f: fn(U32) -> U32 = if c { fn(x: U32) -> U32 { x + k } } else { inc } //~ E0710
+  f.(1)
+}
+
+pub fn if_bang_value_second(c: Bool, g: fn!(U32) -> U32) -> U32 {
+  let f: fn(U32) -> U32 = if c { inc } else { g } //~ E0710
+  f.(1)
+}
+
+pub fn if_bang_value_first(c: Bool, g: fn!(U32) -> U32) -> U32 {
+  let f: fn(U32) -> U32 = if c { g } else { inc } //~ E0710
+  f.(1)
+}
+
+pub fn match_capturing_second(n: U32, k: U32) -> U32 {
+  let f: fn(U32) -> U32 = match n {
+    0 => inc,
+    _ => fn(x: U32) -> U32 { x + k }, //~ E0710
+  }
+  f.(1)
+}
+
+pub fn match_capturing_first(n: U32, k: U32) -> U32 {
+  let f: fn(U32) -> U32 = match n {
+    0 => fn(x: U32) -> U32 { x + k }, //~ E0710
+    _ => inc,
+  }
+  f.(1)
+}
+
+pub fn else_if_chain_capturing_last(n: U32, k: U32) -> U32 {
+  let f: fn(U32) -> U32 = if n == 0 { inc } else if n == 1 { dec } else { fn(x: U32) -> U32 { x + k } } //~ E0710
+  f.(1)
+}
+
+pub fn branches_that_capture_nothing(c: Bool, n: U32, h: fn(U32) -> U32) -> U32 {
+  let a: fn(U32) -> U32 = if c { inc } else { h }
+  let b: fn(U32) -> U32 = match n {
+    0 => dec,
+    _ => fn(x: U32) -> U32 { x + 1 },
+  }
+  a.(1) + b.(1)
+}

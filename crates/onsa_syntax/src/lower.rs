@@ -249,6 +249,7 @@ impl<'a> Lower<'a> {
             }
             NodeKind::FnType => {
                 let rt = self.has(n, TokenKind::KwRt);
+                let bang = self.has(n, TokenKind::Bang);
                 let list = self.need(n, NodeKind::FnTypeParams);
                 let mut params = Vec::new();
                 let mut mode = Mode::Borrow;
@@ -269,7 +270,7 @@ impl<'a> Lower<'a> {
                 }
                 let ret = self.first_type(n);
                 let effects = self.child(n, NodeKind::EffectRow).map(|e| self.effect_row(e));
-                TypeKind::Fn { rt, params, ret, effects }
+                TypeKind::Fn { rt, bang, params, ret, effects }
             }
             _ => self.bug(n, "the kind of a type"),
         };

@@ -143,7 +143,13 @@ fn a_kind_constraint_is_the_kind_of_a_builtin_type() {
     let array = t.intern(Ty::Builtin(BuiltinTy::Array, vec![buf]));
     let map = t.intern(Ty::Builtin(BuiltinTy::Map, vec![str_, buf]));
     let set = t.intern(Ty::Builtin(BuiltinTy::Set, vec![str_]));
-    let func = t.intern(Ty::Fn(FnTy { rt: false, params: vec![], ret: i32_, effects: EffectSet::default() }));
+    let func = t.intern(Ty::Fn(FnTy {
+        rt: false,
+        may_capture: false,
+        params: vec![],
+        ret: i32_,
+        effects: EffectSet::default(),
+    }));
     let pair = t.intern(Ty::Tuple(vec![i32_, f32_]));
     let shared_pair = t.intern(Ty::Tuple(vec![i32_, str_]));
     let affine_pair = t.intern(Ty::Tuple(vec![i32_, buf]));

@@ -1,0 +1,56 @@
+// onsa.toml
+// [test]
+// spec = ["§2.5", "§4.1", "§18.1"]
+
+// W8-21 U1/t (S-1029): E0002 for the pieces of a function type that `fn!` and `rt fn!` are made of, written in
+// another order or with something missing (§4.1: the forms are `fn!(A) -> R` and `rt fn!(A) -> R uses {E}`; a form that
+// is not on the list of §18.1 is the general E0002 of the syntax stage). `rt` stands before `fn`, the `!` stands
+// directly after `fn` and before the `(`, and the `(` of the parameters is there. The break between `fn` and the `!`
+// is E0002 (§2.5: "関数型の `fn` と `!` の間の改行は、後置の `(` と同じく前のトークンに付かない（上記、E0002）"); the
+// main position is the `!` that does not attach, on its own line, as for the `!(` of a name (e0002_comma_marks.onsa).
+// The forms are in the parameter list of a function (inside parentheses, where a break is a space for the rest of the
+// language). One error per declaration unit (P-01). No candidate is promised: the spec does not say which of the forms
+// has one.
+
+pub fn rt_then_a_bang(f: rt! fn(U32) -> U32, x: U32) -> U32 {       //~ E0002
+  f.(x)
+}
+
+pub fn a_bang_before_fn(f: !fn(U32) -> U32, x: U32) -> U32 {        //~ E0002
+  f.(x)
+}
+
+pub fn a_bang_before_rt_fn(f: !rt fn(U32) -> U32, x: U32) -> U32 {  //~ E0002
+  f.(x)
+}
+
+pub fn rt_after_fn(f: fn rt(U32) -> U32, x: U32) -> U32 {           //~ E0002
+  f.(x)
+}
+
+pub fn a_bang_without_parentheses(f: fn! U32 -> U32, x: U32) -> U32 {  //~ E0002
+  f.(x)
+}
+
+pub fn a_bang_after_the_parameters(f: fn(U32)! -> U32, x: U32) -> U32 {  //~ E0002
+  f.(x)
+}
+
+pub fn a_newline_before_the_bang(f: fn
+  !(U32) -> U32, x: U32) -> U32 {                                   //~ E0002
+  f.(x)
+}
+
+pub fn a_newline_before_the_bang_of_rt_fn(f: rt fn
+  !(U32) -> U32, x: U32) -> U32 {                                   //~ E0002
+  f.(x)
+}
+
+pub fn a_function_type_in_a_function_type(f: fn(fn
+  !(U32) -> U32) -> U32, x: U32) -> U32 {                           //~ E0002
+  x
+}
+
+pub fn fine(f: fn!(U32) -> U32, g: rt fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}

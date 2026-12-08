@@ -1,0 +1,160 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.1", "§5.3", "§8.1", "§6.1", "§4.7"]
+
+// W8-21 U1/t (S-1029): the calls of fn_bang_forms.onsa, run in the interpreter, with the values worked out
+// by hand. A callee whose parameter has the type `fn!(A) -> R` calls the value it is given with `.(`
+// (§5.3, §6.1), and the value is a function (§8.1 rule 4), an anonymous function that captures (the type
+// is `fn!` because the expected type says so, §6.1), or one that captures nothing. This version lowers no
+// function value and no call through one (E0200, W8-09), so the file waits for W8-09 and is a case of its
+// own (the check of the same forms, which runs now, is fn_bang_forms.onsa). The last block is the example of §5.3
+// verbatim (tools/check_spec_examples.py reads it): it also waits for the unit that lets a plain `fn` parameter be
+// stored (`keep`), so it is here and not in the check file.
+
+type G = fn!(U32) -> U32
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn take_one(g: fn!(U32) -> U32) -> U32 {
+  g.(1)
+}
+
+pub rt fn half(x: F32) -> F32 {
+  x * 0.5
+}
+
+pub struct Meter {
+  n: U32,
+}
+
+impl Meter {
+  pub fn run(self, f: fn!(U32) -> U32) -> U32 {
+    f.(self.n)
+  }
+}
+
+fn call_one(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn call_none(f: fn!() -> U32) -> U32 {
+  f.()
+}
+
+fn call_two(f: fn!(U32, U32) -> U32, a: U32, b: U32) -> U32 {
+  f.(a, b)
+}
+
+pub rt fn call_rt(f: rt fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn call_effect(f: fn!(U32) -> U32 uses {Alloc}, x: U32) -> U32 uses {Alloc} {
+  f.(x)
+}
+
+fn call_nested(f: fn(fn!(U32) -> U32) -> U32, n: U32) -> U32 {
+  f.(fn(y) { y + n })
+}
+
+fn call_alias(g: G, x: U32) -> U32 {
+  g.(x)
+}
+
+fn pass_on(f: fn!(U32) -> U32, x: U32) -> U32 {
+  call_one(f, call_one(f, x))
+}
+
+fn call_generic[T](f: fn!(T) -> T, x: T) -> T {
+  f.(x)
+}
+
+test "a function, a closure that captures and one that captures nothing" {
+  let k: U32 = 3
+  assert call_one(inc, 1) == 2
+  assert call_one(fn(y) { y * 2 }, 2) == 4
+  assert call_one(fn(y) { y + k }, 3) == 6
+}
+
+test "no parameters and two parameters" {
+  let k: U32 = 7
+  assert call_none(fn() { k }) == 7
+  assert call_two(fn(u, v) { u + v + k }, 4, 5) == 16
+}
+
+test "a fn! parameter is passed on to another fn! parameter" {
+  let k: U32 = 2
+  assert pass_on(fn(y) { y + k }, 10) == 14
+  assert pass_on(inc, 10) == 12
+}
+
+test "a function type whose parameter is fn!" {
+  assert call_nested(take_one, 7) == 8
+  assert call_nested(fn(w) { w.(2) }, 8) == 10
+  let t = fn(w: fn!(U32) -> U32) -> U32 { w.(1) }
+  assert call_nested(t, 15) == 16
+}
+
+test "a type alias of fn!" {
+  let k: U32 = 4
+  assert call_alias(fn(y) { y + k }, 9) == 13
+  assert call_alias(inc, 9) == 10
+}
+
+test "a generic function with fn! over its type parameter" {
+  let k: U32 = 5
+  assert call_generic::[U32](fn(y) { y + k }, 11) == 16
+  assert call_generic::[U32](inc, 11) == 12
+}
+
+test "a branch that joins a closure and a function" {
+  let k: U32 = 3
+  let yes: Bool = true
+  let no: Bool = false
+  assert call_one(if yes { fn(y) { y + k } } else { inc }, 12) == 15
+  assert call_one(if no { fn(y) { y + k } } else { inc }, 12) == 13
+}
+
+test "a closure in a closure reads the variable of the outside" {
+  let k: U32 = 2
+  assert call_one(fn(y) { call_one(fn(z) { z + k }, y) }, 13) == 15
+}
+
+test "a method with an fn! parameter" {
+  let k: U32 = 1
+  let mt = Meter { n: 14 }
+  assert mt.run(fn(y) { y + k }) == 15
+}
+
+test "a type with an effect row" {
+  let k: U32 = 1
+  assert call_effect(fn(y) { y + k }, 6) == 7
+  assert call_effect(inc, 6) == 7
+}
+
+test "an rt function type" {
+  let g: F32 = 0.5
+  assert call_rt(half, 2.0) == 1.0
+  assert call_rt(fn(y) { y * g }, 4.0) == 2.0
+}
+
+// The example of §5.3.
+
+fn apply(f: fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x) // fn! の値は呼ぶか、fn! の引数へ渡す
+}
+
+struct Curve {
+  f: fn(F32) -> F32, // 保存する関数値は印の無い fn
+}
+
+fn keep(f: fn(F32) -> F32) -> Curve {
+  Curve { f: f } // fn の引数は保存できる
+}
+
+fn scaled(g: F32, x: F32) -> F32 {
+  apply(fn(y) { y * g }, x) // g を捕捉する無名関数の型は fn!
+}

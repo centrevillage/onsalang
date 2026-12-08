@@ -1,0 +1,77 @@
+// onsa.toml
+// [test]
+// spec = ["§5.3", "§6.1", "§9.1", "§11.8"]
+
+// W8-21 U3/t, S-1029 (§5.3: the three functions of `std` that take a function value, `array.from_fn`, `Result.map_err` and `std.test.check`, take it as an argument of the
+// type `fn!`, so an anonymous function that captures is passed to each; §6.1: "`std` の最初の版で関数値（無名関数を含む）を受け取るのは `array.from_fn`、`std.test.check`、
+// `Result` の `map_err`（§9.1）だけである。どれも `fn!` の引数で受けるので、捕捉する無名関数も渡せる（§5.3）"). The values that capture nothing and a named function
+// are passed to each too (§4.1: a `fn` value is used where a `fn!` is expected). `from_fn` gets the values that it calls (`i + k`), `map_err` the
+// conversion that reads a captured variable, `check` a property that reads one. This case passes before the work too: it keeps the std declarations
+// (they become `fn!` in the work) from refusing what they took. The case is `check` (calls through a function value are W8-09).
+
+use std.array
+use std.test.{check, gen}
+
+pub enum Low {
+  Bad,
+  Worse(U32),
+}
+
+pub fn read_low() -> Result[U32, Low] {
+  Ok(1)
+}
+
+pub fn code(move e: Low) -> U32 {
+  match e {
+    Low.Bad => 0,
+    Low.Worse(n) => n,
+  }
+}
+
+pub fn double(i: U32) -> U32 {
+  i * 2
+}
+
+pub fn from_fn_capturing(k: U32) -> [U32; 3] {
+  array.from_fn(fn(i) { i + k })
+}
+
+pub fn from_fn_capturing_two_variables(k: U32, m: U32) -> [U32; 3] {
+  array.from_fn(fn(i: U32) -> U32 { i * m + k })
+}
+
+pub fn from_fn_capturing_nothing() -> [U32; 3] {
+  array.from_fn(fn(i) { i + 1 })
+}
+
+pub fn from_fn_with_a_named_function() -> [U32; 3] {
+  array.from_fn(double)
+}
+
+pub fn from_fn_nested(k: U32) -> [[U32; 2]; 3] {
+  array.from_fn(fn(i) {
+    let row: [U32; 2] = array.from_fn(fn(j) { i + j + k })
+    row
+  })
+}
+
+pub fn map_err_capturing(base: U32) -> Result[U32, U32] {
+  read_low().map_err(fn(move e: Low) -> U32 { code(e) + base })
+}
+
+pub fn map_err_capturing_nothing() -> Result[U32, U32] {
+  read_low().map_err(fn(move e: Low) -> U32 { code(e) })
+}
+
+pub fn map_err_with_a_named_function() -> Result[U32, U32] {
+  read_low().map_err(code)
+}
+
+test "a property that reads a captured variable" {
+  let bound: U32 = 100
+  check(10, gen.u32(0, 10), fn(x: U32) -> Bool { x < bound })
+}
+
+test "a property that captures nothing" {
+  check(10, gen.u32(0, 10), fn(x: U32) -> Bool { x < 100 })
+}

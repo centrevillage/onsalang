@@ -546,8 +546,12 @@ fn the_recovery_does_not_start_a_unit_at_fn_and_a_parenthesis() {
     // S-947: `fn(` and `rt fn(` (a function type, an anonymous function) have
     // no name and start no item, on a line that goes on with the one before
     // or not, `fn (` too: the skip of the unit with the error ends at `fn g`.
+    // So do `fn!(` and `rt fn!(`, a function type with its mark (S-1029).
     for src in [
         "type Op = ? =\nfn(I32) -> I32\nfn g() {}\n",
+        "type Op = ? =\nfn!(I32) -> I32\nfn g() {}\n",
+        "type Op = ?\nrt fn!(I32) -> I32\nfn g() {}\n",
+        "type G U32 =\n    fn!(U32) -> U32\n\nfn g() {}\n",
         "type Op = ?\nfn(I32) -> I32\nfn g() {}\n",
         "type Op = ? =\nfn (I32) -> I32\nfn g() {}\n",
         "type Op = ?\nrt fn /* c */ (I32) -> I32\nfn g() {}\n",
@@ -1233,4 +1237,71 @@ fn a_derived_clock_holds_its_base_operator_n_and_parenthesis() {
         _ => None,
     });
     assert!(at.is_some_and(|c| c.ratio.is_none() && c.name.name == "sample"), "{body:?}");
+}
+
+/// S-1029: the mark `!` that touches the `fn` of a function type (§4.1, §2.5)
+/// is a token of the `FnType`, and the type has `bang`, at every place a
+/// function type is written; the dump writes it as `fn!(`.
+#[test]
+fn the_mark_of_a_function_type_is_read_where_it_touches_the_fn() {
+    use crate::cst::NodeKind;
+    let src = "type G = fn!(move U32) -> U32\n\
+               fn f(a: fn!(U32) -> U32, b: rt fn!(U32) uses {Alloc}, c: fn!(), d: fn(fn!(U32) -> U32) -> U32) {}\n";
+    let p = parse(src);
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
+    let bangs: Vec<_> =
+        p.cst.leaves().into_iter().filter(|&t| p.cst.token(t).kind == crate::token::TokenKind::Bang).collect();
+    assert_eq!(bangs.len(), 5);
+    assert!(bangs.iter().all(|&t| p.cst.kind(p.cst.token_parent(t)) == NodeKind::FnType));
+    let marks: Vec<bool> = p
+        .ast
+        .types
+        .iter()
+        .filter_map(|t| match t.kind {
+            crate::ast::TypeKind::Fn { bang, .. } => Some(bang),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks.iter().filter(|&&b| b).count(), 5, "{marks:?}");
+    assert_eq!(marks.len(), 6, "{marks:?}");
+    let d = dump(&p.ast);
+    for want in
+        ["fn!(move U32) -> U32", "fn!(U32) -> U32", "rt fn!(U32) uses {Alloc}", "fn!()", "fn(fn!(U32) -> U32) -> U32"]
+    {
+        assert!(d.contains(want), "{want}: {d}");
+    }
+    // A blank or a line break between them is no mark: the error is at the `!`.
+    for gap in ["fn f(g: fn !(U32)) {}\n", "fn f(g: fn\n!(U32)) {}\n"] {
+        assert_eq!(codes(gap), [Code::E0002], "{gap}");
+    }
+}
+
+/// S-1029: an anonymous function takes no `!` (§6.1): with its body read,
+/// E0002 at the `!`, whose one candidate takes it out with the blank before
+/// it, and the code it gives reads; with no body, the E0002 of a function
+/// type (S-330); after a line break, the general E0002.
+#[test]
+fn an_anonymous_function_with_the_mark_is_an_e0002_whose_candidate_takes_it_out() {
+    let body = |e: &str| format!("fn f() -> U32 {{\n  let g = {e}\n  g.(1)\n}}\n");
+    for (written, want) in
+        [("fn!(x: U32) -> U32 { x }", "fn(x: U32) -> U32 { x }"), ("fn !(x: U32) { x }", "fn(x: U32) { x }")]
+    {
+        let src = body(written);
+        let p = parse(&src);
+        assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
+        let d = &p.diagnostics[0];
+        assert_eq!((d.code, d.fixes.len(), &src[d.span.start as usize..d.span.end as usize]), (Code::E0002, 1, "!"));
+        let after = fixed(&src);
+        assert_eq!(after, body(want));
+        assert!(parse(&after).diagnostics.is_empty(), "{:?}", parse(&after).diagnostics);
+    }
+    // A line break between them is no `!` of the `fn`: the general E0002 at the `!`.
+    let p = parse("fn f() -> U32 {\n  h(fn\n!(x: U32) -> U32 { x })\n}\n");
+    assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
+    assert!(p.diagnostics[0].fixes.is_empty() && p.diagnostics[0].message.contains("expected `(`"));
+    for no_body in ["fn!(x: U32) -> U32", "fn!"] {
+        let p = parse(&body(no_body));
+        assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
+        assert!(p.diagnostics[0].code == Code::E0002 && p.diagnostics[0].fixes.is_empty(), "{:?}", p.diagnostics);
+    }
 }

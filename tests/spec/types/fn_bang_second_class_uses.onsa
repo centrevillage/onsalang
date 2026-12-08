@@ -1,0 +1,111 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§5.3", "§5.4", "§7", "§19.1"]
+// fixes = 0
+
+// W8-21 U4/t, S-1029 (§5.3: "`fn!` … その値は借用の束縛（§5.4）にも `match` の見出し（腕によらない）にも置けない（E0710）"; §5.4: "`fn!` の値（§5.3）は、`let` と `match` の腕に束縛できず、
+// 返り値や `move` の引数にして複製することもできない（E0710）"; §19.1: "`fn!` の値を、引数の位置の無名関数が捕捉する形 … は … 今は E0710"; §5.3: "配列とタプルの要素 …
+// にも書けず"). A parameter `g` of the type `fn!` is second-class in the function, and every use that keeps it past the call is E0710: an unannotated `let`
+// and `var`, `let` with `move`, the heading of a `match` (with a binding and with `_`), a destructuring `let`, a capture by an anonymous function (the one
+// that is passed to a `fn!` argument and the body of a `par`, which is the body of an anonymous function passed to `array.from_fn`, §7), an element of a tuple, an
+// array (also repeated) and `Some`. What stays accepted is to call it, to pass it to a `fn!` argument and to a function that it is an argument of. The forms that put
+// it at a `fn` position are rule 4 (fn_bang_rule4_args.onsa and fn_bang_rule4_places.onsa). One error per function (§18.1).
+
+use std.array
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub fn take_bang(f: fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn calls_it(g: fn!(U32) -> U32) -> U32 {
+  g.(g.(1)) + g.(2)
+}
+
+pub fn passes_it_on(g: fn!(U32) -> U32) -> U32 {
+  take_bang(g) + take_bang(inc)
+}
+
+pub fn passes_it_on_through_a_branch(g: fn!(U32) -> U32, c: Bool) -> U32 {
+  take_bang(if c { g } else { inc })
+}
+
+pub fn let_binding(g: fn!(U32) -> U32) -> U32 {
+  let h = g //~ E0710
+  h.(1)
+}
+
+pub fn var_binding(g: fn!(U32) -> U32) -> U32 {
+  var h = g //~ E0710
+  h.(1)
+}
+
+pub fn let_binding_with_the_keyword(g: fn!(U32) -> U32) -> U32 {
+  let h = move g //~ E0710
+  h.(1)
+}
+
+pub fn let_binding_in_parentheses(g: fn!(U32) -> U32) -> U32 {
+  let h = (g) //~ E0710
+  h.(1)
+}
+
+pub fn destructuring_binding(g: fn!(U32) -> U32) -> U32 {
+  let (h, n) = (g, 1) //~ E0710
+  h.(n)
+}
+
+pub fn match_heading_with_a_binding(g: fn!(U32) -> U32) -> U32 {
+  match g { //~ E0710
+    h => h.(1),
+  }
+}
+
+pub fn match_heading_with_a_wild_card(g: fn!(U32) -> U32, n: U32) -> U32 {
+  match g { //~ E0710
+    _ => n,
+  }
+}
+
+pub fn captured_by_an_anonymous_function(g: fn!(U32) -> U32) -> U32 {
+  take_bang(fn(x: U32) -> U32 { g.(x) }) //~ E0710
+}
+
+pub fn captured_by_an_unannotated_anonymous_function(g: fn!(U32) -> U32) -> U32 {
+  take_bang(fn(x) { g.(x) }) //~ E0710
+}
+
+pub fn captured_by_an_anonymous_function_of_from_fn(g: fn!(U32) -> U32) -> [U32; 2] {
+  array.from_fn(fn(i) { g.(i) }) //~ E0710
+}
+
+pub fn read_in_a_par(g: fn!(U32) -> U32) -> U32 {
+  let r = par i in 0 ..< 2 { g.(i) } //~ E0710
+  r[0]
+}
+
+pub fn element_of_a_tuple(g: fn!(U32) -> U32) -> U32 {
+  let t = (g, 1) //~ E0710
+  t.1
+}
+
+pub fn element_of_an_array(g: fn!(U32) -> U32) -> U32 {
+  let fs = [g, inc] //~ E0710
+  fs[0].(1)
+}
+
+pub fn element_of_a_repeated_array(g: fn!(U32) -> U32) -> U32 {
+  let fs = [g; 2] //~ E0710
+  fs[0].(1)
+}
+
+pub fn argument_of_some(g: fn!(U32) -> U32) -> U32 {
+  let o = Some(g) //~ E0710
+  match o {
+    Some(h) => h.(1),
+    None => 0,
+  }
+}

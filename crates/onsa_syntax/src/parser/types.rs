@@ -228,6 +228,11 @@ impl<'a> Parser<'a> {
                 let m = self.start(NodeKind::FnType)?;
                 self.eat(TokenKind::KwRt);
                 self.expect(TokenKind::KwFn)?;
+                // The mark of a function that may capture, `fn!(…)`, touches
+                // the `fn` (§2.5, §4.1, S-1029).
+                if self.at(TokenKind::Bang) && !self.gap(self.peek_index()).is_some() {
+                    self.bump();
+                }
                 let l = self.start(NodeKind::FnTypeParams)?;
                 // S-412: the `(` after `fn` in a function type follows the
                 // rule of the postfix `(` (a blank before it is E0020).

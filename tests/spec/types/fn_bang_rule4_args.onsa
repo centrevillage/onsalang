@@ -1,0 +1,157 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§5.3", "§6.1", "§8.1", "§10"]
+// fixes = 0
+
+// W8-21 U3/t, S-1029 (§8.1 rule 4: "G が印の無い `fn` なら F も `fn` である（`fn` の値は `fn!` の位置で使える、§4.1）"; §5.3: "`fn!` の値と捕捉する無名関数を、
+// 印の無い `fn` を期待する位置（§8.1）に置くことも E0710 である"): the values that may capture (an anonymous function that captures, a parameter
+// of the type `fn!`) are accepted where an argument of the type `fn!` is expected and are E0710 where an argument of the type `fn` is expected; the
+// values that capture nothing (a named function, an anonymous function that captures nothing, a parameter of the type `fn`) are accepted at both.
+// The positions are the arguments of `fn`, `fn!`, `rt fn`, `rt fn!` and `move` of a `fn`, and the argument of a function value that is called
+// with `.(` (§6.1) whose type has an argument of the type `fn`, of the type `fn!`, and a `fn` in a `fn!`. The anonymous function takes the expected
+// type (§6.1: "期待する関数型（§8.1）があればその `fn`・`fn!` に従い"), so under `fn` it is a function that captures and is rule 4; under `rt fn!` it
+// is an `rt` anonymous function that may capture (§8.1: "期待する関数型が `rt` のときだけ `rt`"). A value that is not `rt` at an `rt` position is
+// rule 3 and E0401 (§10). A `fn!` value at an `rt fn` position breaks rules 3 and 4 together and is left out (S-1307). One error per function (§18.1);
+// the functions without a mark take every value that fits.
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub rt fn rt_inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub fn take_fn(f: fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn take_bang(f: fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn take_move(move f: fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub rt fn take_rt_fn(f: rt fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub rt fn take_rt_bang(f: rt fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+// ------------------------------------------------------------------ an argument of `fn`
+
+pub fn fn_arg_capturing(k: U32) -> U32 {
+  take_fn(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn fn_arg_capturing_unannotated(k: U32) -> U32 {
+  take_fn(fn(x) { x + k }) //~ E0710
+}
+
+pub fn fn_arg_bang_value(g: fn!(U32) -> U32) -> U32 {
+  take_fn(g) //~ E0710
+}
+
+pub fn fn_arg_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  take_fn(inc) + take_fn(fn(x: U32) -> U32 { x + 1 }) + take_fn(fn(x) { x + 2 }) + take_fn(h)
+}
+
+// ----------------------------------------------------------------- an argument of `fn!`
+
+pub fn bang_arg_every_value(k: U32, g: fn!(U32) -> U32, h: fn(U32) -> U32) -> U32 {
+  take_bang(fn(x: U32) -> U32 { x + k }) + take_bang(fn(x) { x + k }) + take_bang(fn(x: U32) -> U32 { x + 1 }) + take_bang(g) + take_bang(h) + take_bang(inc)
+}
+
+// ------------------------------------------------------------ an argument of `move` of `fn`
+
+pub fn move_arg_capturing(k: U32) -> U32 {
+  take_move(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn move_arg_bang_value(g: fn!(U32) -> U32) -> U32 {
+  take_move(g) //~ E0710
+}
+
+pub fn move_arg_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  take_move(inc) + take_move(fn(x: U32) -> U32 { x + 1 }) + take_move(h)
+}
+
+// ------------------------------------------------------------------ an argument of `rt fn`
+
+pub fn rt_fn_arg_capturing(k: U32) -> U32 {
+  take_rt_fn(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn rt_fn_arg_not_rt_named() -> U32 {
+  take_rt_fn(inc) //~ E0401
+}
+
+pub fn rt_fn_arg_not_rt_value(h: fn(U32) -> U32) -> U32 {
+  take_rt_fn(h) //~ E0401
+}
+
+pub fn rt_fn_arg_values_that_fit(r: rt fn(U32) -> U32) -> U32 {
+  take_rt_fn(rt_inc) + take_rt_fn(fn(x: U32) -> U32 { x + 1 }) + take_rt_fn(r)
+}
+
+// ----------------------------------------------------------------- an argument of `rt fn!`
+
+pub fn rt_bang_arg_every_value_that_fits(k: U32, r: rt fn(U32) -> U32) -> U32 {
+  take_rt_bang(fn(x: U32) -> U32 { x + k }) + take_rt_bang(fn(x: U32) -> U32 { x + 1 }) + take_rt_bang(rt_inc) + take_rt_bang(r)
+}
+
+pub fn rt_bang_arg_not_rt_bang_value(g: fn!(U32) -> U32) -> U32 {
+  take_rt_bang(g) //~ E0401
+}
+
+pub fn rt_bang_arg_not_rt_fn_value(h: fn(U32) -> U32) -> U32 {
+  take_rt_bang(h) //~ E0401
+}
+
+pub fn rt_bang_arg_not_rt_named() -> U32 {
+  take_rt_bang(inc) //~ E0401
+}
+
+// the same arguments inside an `rt` function
+
+pub rt fn in_rt_capturing_to_bang(k: U32) -> U32 {
+  take_rt_bang(fn(x: U32) -> U32 { x + k })
+}
+
+pub rt fn in_rt_capturing_to_fn(k: U32) -> U32 {
+  take_rt_fn(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+// ------------------------------------------------- the argument of a function value (`.(`)
+
+pub fn call_of_fn_arg_capturing(h2: fn(fn(U32) -> U32) -> U32, k: U32) -> U32 {
+  h2.(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn call_of_fn_arg_bang_value(h2: fn(fn(U32) -> U32) -> U32, g: fn!(U32) -> U32) -> U32 {
+  h2.(g) //~ E0710
+}
+
+pub fn call_of_fn_arg_values_that_capture_nothing(h2: fn(fn(U32) -> U32) -> U32, h: fn(U32) -> U32) -> U32 {
+  h2.(inc) + h2.(fn(x: U32) -> U32 { x + 1 }) + h2.(h)
+}
+
+pub fn call_of_bang_arg_every_value(h3: fn(fn!(U32) -> U32) -> U32, k: U32, g: fn!(U32) -> U32, h: fn(U32) -> U32) -> U32 {
+  h3.(fn(x: U32) -> U32 { x + k }) + h3.(fn(x: U32) -> U32 { x + 1 }) + h3.(g) + h3.(h) + h3.(inc)
+}
+
+pub fn call_of_bang_fn_arg_capturing(h4: fn!(fn(U32) -> U32) -> U32, k: U32) -> U32 {
+  h4.(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn call_of_bang_fn_arg_bang_value(h4: fn!(fn(U32) -> U32) -> U32, g: fn!(U32) -> U32) -> U32 {
+  h4.(g) //~ E0710
+}
+
+pub fn call_of_bang_fn_arg_values_that_capture_nothing(h4: fn!(fn(U32) -> U32) -> U32, h: fn(U32) -> U32) -> U32 {
+  h4.(inc) + h4.(h)
+}

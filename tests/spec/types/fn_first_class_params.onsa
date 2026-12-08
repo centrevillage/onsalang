@@ -1,0 +1,175 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§5.2", "§5.3", "§5.4", "§7"]
+
+// W8-21 U4/t, S-1029 (§4.1: "印の無い `fn(A) -> R` は、どの位置でも捕捉の無い関数値の型である"; §5.2: "関数型の引数もモードに従い、モードは所有だけを表す。…
+// 印の無い `f: fn(I32) -> I32` は捕捉の無い関数値だけを受け、関数の中でも第一級の値である"; §5.3: "印の無い `fn` の型の値（名前付きの関数、捕捉しない無名関数）は Copy の第一級の
+// 値で、保存も返却もできる"). A parameter of the type `fn` is a value that captures nothing, so in the function it is returned, stored in a field, an
+// element of an array, a tuple and a variant, an argument of `Some`, a binding (`let`, `var`, a `match` heading with a binding and with `_`, a destructuring), assigned
+// to a `var` and an `inout` argument, passed as an argument of `move`, read by `par` (§7: the body of a `par` is the body of an anonymous function
+// passed to `array.from_fn`, which captures it) and by an anonymous function passed to `array.from_fn`, with `move` written at the binding
+// (§5.2: a Dup value). It was E0710 in every one of these when the argument of the default mode was a second-class value (S-809). The case is `check`
+// (the lowering of a call through a function value is W8-09). `fn!` is not written here: the forms that need it are in fn_bang_second_class_uses.onsa.
+
+use std.array
+
+pub struct Op {
+  f: fn(U32) -> U32,
+}
+
+pub enum Holder {
+  Of(fn(U32) -> U32),
+  Empty,
+}
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub fn id[T](x: T) -> T {
+  x
+}
+
+pub fn take_move(move f: fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn set(inout slot: fn(U32) -> U32, f: fn(U32) -> U32) {
+  slot = f
+}
+
+pub fn returned(f: fn(U32) -> U32) -> fn(U32) -> U32 {
+  f
+}
+
+pub fn returned_by_the_keyword(f: fn(U32) -> U32, c: Bool) -> fn(U32) -> U32 {
+  if c {
+    return f
+  }
+  inc
+}
+
+pub fn returned_in_an_if(f: fn(U32) -> U32, c: Bool) -> fn(U32) -> U32 {
+  if c {
+    f
+  } else {
+    inc
+  }
+}
+
+pub fn returned_rt(f: rt fn(U32) -> U32) -> rt fn(U32) -> U32 {
+  f
+}
+
+pub fn stored_in_a_struct(f: fn(U32) -> U32) -> Op {
+  Op { f: f }
+}
+
+pub fn stored_by_an_assignment_to_a_field(f: fn(U32) -> U32) -> U32 {
+  var o = Op { f: inc }
+  o.f = f
+  o.f.(1)
+}
+
+pub fn stored_in_a_variant(f: fn(U32) -> U32) -> Holder {
+  Holder.Of(f)
+}
+
+pub fn stored_in_some(f: fn(U32) -> U32) -> Option[fn(U32) -> U32] {
+  Some(f)
+}
+
+pub fn stored_in_an_array(f: fn(U32) -> U32) -> U32 {
+  let fs = [f, inc]
+  fs[0].(1)
+}
+
+pub fn stored_in_a_repeated_array(f: fn(U32) -> U32) -> U32 {
+  let fs = [f; 2]
+  fs[1].(1)
+}
+
+pub fn stored_in_a_tuple(f: fn(U32) -> U32) -> U32 {
+  let t = (f, 1)
+  t.0.(t.1)
+}
+
+pub fn bound_by_let(f: fn(U32) -> U32) -> U32 {
+  let g = f
+  g.(1)
+}
+
+pub fn bound_by_let_with_a_type(f: fn(U32) -> U32) -> U32 {
+  let g: fn(U32) -> U32 = f
+  g.(1)
+}
+
+pub fn bound_by_var(f: fn(U32) -> U32) -> U32 {
+  var g = f
+  g = inc
+  g.(1)
+}
+
+pub fn bound_by_let_with_the_keyword(f: fn(U32) -> U32) -> U32 {
+  let g = move f
+  g.(1)
+}
+
+pub fn bound_by_a_destructuring(f: fn(U32) -> U32) -> U32 {
+  let (g, n) = (f, 1)
+  g.(n)
+}
+
+pub fn bound_by_a_match_heading(f: fn(U32) -> U32) -> U32 {
+  match f {
+    g => g.(1),
+  }
+}
+
+pub fn the_heading_of_a_match_with_a_wild_card(f: fn(U32) -> U32, n: U32) -> U32 {
+  match f {
+    _ => n,
+  }
+}
+
+pub fn bound_by_a_match_of_a_payload(o: Option[fn(U32) -> U32]) -> U32 {
+  match o {
+    Some(g) => g.(1),
+    None => 0,
+  }
+}
+
+pub fn passed_to_a_move_argument(f: fn(U32) -> U32) -> U32 {
+  take_move(f)
+}
+
+pub fn passed_to_an_inout_slot(f: fn(U32) -> U32) -> U32 {
+  var slot: fn(U32) -> U32 = inc
+  set(inout slot, f)
+  slot.(1)
+}
+
+pub fn passed_through_a_type_variable(f: fn(U32) -> U32) -> U32 {
+  let g = id(f)
+  g.(1)
+}
+
+pub fn read_in_a_par(f: fn(U32) -> U32) -> U32 {
+  let r = par i in 0 ..< 2 {
+    f.(i)
+  }
+  r[0] + r[1]
+}
+
+pub fn read_by_an_anonymous_function_of_from_fn(f: fn(U32) -> U32) -> [U32; 2] {
+  array.from_fn(fn(i) { f.(i) })
+}
+
+pub fn read_in_a_par_in_an_anonymous_function(f: fn(U32) -> U32) -> [U32; 3] {
+  array.from_fn(fn(i) {
+    let r = par j in 0 ..< 2 {
+      f.(j)
+    }
+    r[0] + i
+  })
+}

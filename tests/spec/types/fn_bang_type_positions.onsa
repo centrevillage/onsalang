@@ -1,0 +1,231 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§4.4", "§4.5", "§5.3"]
+// fixes = 0
+
+// W8-21 U3/t, S-1029 (§4.1: "`fn!(A) -> R` … は、捕捉しうる関数値（捕捉する無名関数を含む）の型で、第二級である"; §5.3: "捕捉しうる関数値の型 `fn!` は、`Span` と違い、
+// `inout` の引数、配列とタプルの要素、`?Escape` の型パラメータの型引数にも書けず"): the type `fn!` is second-class, so it is written only as the type of
+// an argument (a default-mode one, also `rt fn!` and with an effect row) and inside the argument list of a function type, and it is E0710 at the
+// return type, the field of a struct, the payload of a variant, the annotation of a `let`, the type of a `const`, a `move` and an `inout`
+// argument, an element of a tuple and of an array, the type argument of a type (`Option[…]`, a generic struct), of an item that is called with its type
+// arguments written (`::[…]`) and of the type parameter that has `?Escape` (§4.5: "`fn!` の型（§4.1）も E0710 である"), and the return type of a
+// function type. A type alias is the type that it stands for, and where it may be written is decided by the place of its use (§4.4: "第二級の型
+// （§5.3）を書ける位置かは、別名を使う位置で決まる"), so a use of `type Cb = fn!(U32) -> U32` is accepted at an argument and E0710 at a return type. The
+// error is at the type that is written (the line of the type), and an inferred type argument that is a `fn!` is E0710 at the expression that made
+// it (§4.5: "その型引数を作った式"). One error per item (§18.1); the items without a mark are the positions where it may be written. A `fn` is
+// accepted at every one of these positions (fn_first_class_params.onsa).
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub rt fn rt_inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub struct Wrap[T] {
+  v: T,
+}
+
+pub fn id[T](x: T) -> T {
+  x
+}
+
+pub fn esc[T: ?Escape](x: T) -> U32 {
+  1
+}
+
+pub type Cb = fn!(U32) -> U32
+
+// ------------------------------------------------------------------ where it may be written
+
+pub fn ok_argument(f: fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn ok_argument_rt(f: rt fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn ok_argument_with_an_effect_row(f: fn!(U32) -> U32 uses {Alloc}) -> U32 uses {Alloc} {
+  f.(1)
+}
+
+pub fn ok_argument_without_an_argument(f: fn!() -> U32) -> U32 {
+  f.()
+}
+
+pub fn ok_argument_of_an_argument(h: fn(fn!(U32) -> U32) -> U32) -> U32 {
+  h.(inc)
+}
+
+pub fn ok_argument_of_a_bang_argument(h: fn!(fn!(U32) -> U32) -> U32) -> U32 {
+  h.(inc)
+}
+
+pub fn ok_argument_of_an_rt_argument(h: rt fn(fn!(U32) -> U32) -> U32) -> U32 {
+  h.(inc)
+}
+
+pub fn ok_alias_at_an_argument(f: Cb) -> U32 {
+  f.(1)
+}
+
+pub fn ok_bang_in_a_type_argument_list_of_a_function_type(o: Option[fn(fn!(U32) -> U32) -> U32]) -> U32 {
+  match o {
+    Some(h) => h.(inc),
+    None => 0,
+  }
+}
+
+// ---------------------------------------------------------------------- the return type
+
+pub fn return_type() -> fn!(U32) -> U32 { //~ E0710
+  inc
+}
+
+pub fn return_type_rt() -> rt fn!(U32) -> U32 { //~ E0710
+  rt_inc
+}
+
+pub fn return_type_through_an_alias() -> Cb { //~ E0710
+  inc
+}
+
+pub fn return_type_of_a_function_type(h: fn(U32) -> fn!(U32) -> U32) -> U32 { //~ E0710
+  1
+}
+
+// --------------------------------------------------------- the field and the variant payload
+
+pub struct HoldsBang {
+  f: fn!(U32) -> U32, //~ E0710
+}
+
+pub struct HoldsBangWithADefault {
+  f: fn!(U32) -> U32 = inc, //~ E0710
+}
+
+pub struct HoldsAlias {
+  f: Cb, //~ E0710
+}
+
+pub enum PayloadBang {
+  Of(fn!(U32) -> U32), //~ E0710
+  Empty,
+}
+
+// ----------------------------------------------------- the annotation of a `let`, a `const`
+
+pub fn let_annotation() -> U32 {
+  let _: fn!(U32) -> U32 = inc //~ E0710
+  1
+}
+
+pub fn let_annotation_through_an_alias() -> U32 {
+  let _: Cb = inc //~ E0710
+  1
+}
+
+pub const KEPT_BANG: fn!(U32) -> U32 = inc //~ E0710
+
+// -------------------------------------------------------------- `move` and `inout` arguments
+
+pub fn move_argument(move f: fn!(U32) -> U32) -> U32 { //~ E0710
+  1
+}
+
+pub fn move_argument_through_an_alias(move f: Cb) -> U32 { //~ E0710
+  1
+}
+
+pub fn inout_argument(inout f: fn!(U32) -> U32) -> U32 { //~ E0710
+  1
+}
+
+pub fn inout_argument_of_a_fn(inout f: fn(U32) -> U32) -> U32 {
+  f = inc
+  1
+}
+
+// ---------------------------------------------------------- an element of a tuple and an array
+
+pub fn tuple_element(t: (fn!(U32) -> U32, U32)) -> U32 { //~ E0710
+  1
+}
+
+pub fn array_element(fs: [fn!(U32) -> U32; 2]) -> U32 { //~ E0710
+  1
+}
+
+pub fn let_tuple_element() -> U32 {
+  let _: (fn!(U32) -> U32, U32) = (inc, 1) //~ E0710
+  1
+}
+
+// ----------------------------------------------------------------------- a type argument
+
+pub fn option_argument(o: Option[fn!(U32) -> U32]) -> U32 { //~ E0710
+  1
+}
+
+pub fn result_argument(r: Result[fn!(U32) -> U32, U32]) -> U32 { //~ E0710
+  1
+}
+
+pub fn user_generic_argument(w: Wrap[fn!(U32) -> U32]) -> U32 { //~ E0710
+  1
+}
+
+pub fn alias_in_a_type_argument(o: Option[Cb]) -> U32 { //~ E0710
+  1
+}
+
+pub fn let_option_annotation() -> U32 {
+  let _: Option[fn!(U32) -> U32] = None //~ E0710
+  1
+}
+
+pub fn written_type_argument_of_a_function() -> U32 {
+  let _ = id::[fn!(U32) -> U32](inc) //~ E0710
+  1
+}
+
+pub fn written_type_argument_of_a_value() -> U32 {
+  let _ = id::[fn!(U32) -> U32] //~ E0710
+  1
+}
+
+pub fn written_type_argument_of_a_maybe_escape() -> U32 {
+  esc::[fn!(U32) -> U32](inc) //~ E0710
+}
+
+pub fn written_type_argument_of_a_none() -> U32 {
+  let _ = None::[fn!(U32) -> U32] //~ E0710
+  1
+}
+
+pub fn inferred_type_argument_of_a_function(g: fn!(U32) -> U32) -> U32 {
+  let _ = id(g) //~ E0710
+  1
+}
+
+pub fn inferred_type_argument_of_a_constructor(g: fn!(U32) -> U32) -> U32 {
+  let _ = Some(g) //~ E0710
+  1
+}
+
+pub fn inferred_type_argument_of_a_maybe_escape(g: fn!(U32) -> U32) -> U32 {
+  esc(g) //~ E0710
+}
+
+pub fn inferred_type_argument_of_a_struct_literal(g: fn!(U32) -> U32) -> U32 {
+  let _ = Wrap { v: g } //~ E0710
+  1
+}
+
+pub fn the_types_that_may_be_type_arguments() -> U32 {
+  let _ = id::[fn(U32) -> U32](inc)
+  let _ = Wrap { v: inc }
+  esc::[fn(U32) -> U32](inc)
+}

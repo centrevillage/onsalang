@@ -1,0 +1,88 @@
+// onsa.toml
+// [test]
+// spec = ["§6.1", "§2.5", "§4.1", "§18.1"]
+// fixes = 1
+
+// W8-21 U1/t (S-1029): E0002 for a `!` written on an anonymous function (§6.1: "無名関数には `!` を書かず、
+// `fn!(x: F32) -> F32 { … }` は E0002 で、修正候補は `!` を除く形である"). The `!` marks a type (§4.1), and the type of
+// an anonymous function is not written: it is the expected type's `fn` or `fn!`, or `fn!` when the body captures and
+// there is no expected type (§5.3). The one candidate is the removal of the `!` (`fn(x: F32) -> F32 { x }`), so every
+// error has one candidate (`fixes = 1`). The forms are the places an anonymous function stands in: a `let`, an
+// argument whose parameter is `fn!` and one of `array.from_fn`, with and without the parameter types, with and
+// without a return type or an effect row, with no parameters, in a `test`, in a method and in the body of another
+// anonymous function. The bodies capture nothing where the literal is bound by `let` (a `fn!` value cannot be kept,
+// §5.3), so the code that the candidate leaves has no other error. One error per declaration unit (P-01).
+// Not written here, because the spec does not say the error: a literal with an `rt` (§8.1 says it cannot be written)
+// and a literal with the space of E0020 (`fn !(x: F32) -> F32 { x }`, two errors of one form).
+
+use std.array
+
+fn call_one(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+pub struct Meter {
+  n: U32,
+}
+
+pub fn a_typed_literal(k: F32) -> F32 {
+  let g = fn(x: F32) -> F32 { x }                  //~ E0002
+  g.(k)
+}
+
+pub fn a_literal_without_a_return_type(k: F32) -> F32 {
+  let g = fn(x: F32) { x + 1.0 }                   //~ E0002
+  g.(k)
+}
+
+pub fn a_literal_without_parameters() -> U32 {
+  let g = fn() -> U32 { 1 }                        //~ E0002
+  g.()
+}
+
+pub fn a_literal_with_an_effect_row() -> U32 uses {Alloc} {
+  let g = fn(x: U32) -> U32 uses {Alloc} { x + 1 } //~ E0002
+  g.(1)
+}
+
+pub fn a_literal_with_an_empty_effect_row() -> U32 {
+  let g = fn(x: U32) -> U32 uses {} { x + 1 }      //~ E0002
+  g.(1)
+}
+
+pub fn an_untyped_literal_for_from_fn(k: U32) -> U32 {
+  let xs: [U32; 2] = array.from_fn(fn(i) { i + k })  //~ E0002
+  xs[0]
+}
+
+pub fn a_literal_for_an_fn_bang_parameter(k: U32) -> U32 {
+  call_one(fn(y: U32) -> U32 { y + k }, 1)         //~ E0002
+}
+
+pub fn an_untyped_literal_for_an_fn_bang_parameter(k: U32) -> U32 {
+  call_one(fn(y) { y + k }, 1)                     //~ E0002
+}
+
+pub fn a_literal_in_a_closure(k: U32) -> U32 {
+  call_one(fn(y) {
+    let g = fn(z: U32) -> U32 { z }                //~ E0002
+    g.(y + k)
+  }, 1)
+}
+
+impl Meter {
+  pub fn a_literal_in_a_method(self) -> U32 {
+    let g = fn(x: U32) -> U32 { x }                //~ E0002
+    g.(self.n)
+  }
+}
+
+test "a literal with a bang in a test" {
+  let g = fn(x: U32) -> U32 { x }                  //~ E0002
+  assert g.(2) == 2
+}
+
+pub fn fine(k: F32) -> F32 {
+  let g = fn(x: F32) -> F32 { x }
+  g.(k)
+}

@@ -40,7 +40,8 @@ use crate::token::TokenKind;
 /// block form (S-500; the syntax stage reads the `..`, a later stage reports
 /// it, S-366); a block as the value of a `const`, the right side of an
 /// assignment and an index (R-287, [`EXPRESSION_BLOCK_HOLDERS`]); the `else`
-/// body of a `target fn` (no file of `std` has one yet, S-669, `spec/tools.md` §3.2).
+/// body of a `target fn` (no file of `std` has one yet, S-669, `spec/tools.md` §3.2); the mark of
+/// a function type that may capture, `fn!(` (S-1029, before the files are moved to it).
 pub(super) const EXTRA: &[(&str, &str)] = &[
     (
         "EXTRA[0]",
@@ -57,6 +58,7 @@ pub(super) const EXTRA: &[(&str, &str)] = &[
         "pub target rt fn abs[T: Num](x: T) -> T else { x }\n\nimpl A {\n  target fn f(self) -> I32 uses {Log} else {\n    \
          1\n  }\n}\n",
     ),
+    ("EXTRA[4]", "pub fn ap(f: fn!(U32) -> U32, g: rt fn!() uses {Alloc}) -> U32 {\n  f.(1)\n}\n"),
 ];
 
 /// The kinds of the parents of the blocks that are block expressions (a form of their own,

@@ -156,7 +156,8 @@ impl<'a> Checker<'a> {
                 }
                 let inst = self.instance(d, targs, span, (self.buf_element(d), None))?;
                 self.info.targets.insert(e, Target::Fn { def: d, of, inst });
-                let fty = self.a.types.intern(Ty::Fn(FnTy { rt: f.rt, params, ret, effects: f.effects.clone() }));
+                let (rt, effects) = (f.rt, f.effects.clone());
+                let fty = self.a.types.intern(Ty::Fn(FnTy { rt, may_capture: false, params, ret, effects }));
                 self.record(callee, fty);
                 Ok(ret)
             }

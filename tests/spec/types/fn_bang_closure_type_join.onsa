@@ -1,0 +1,305 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§4.7", "§5.3", "§6.1", "§8.1", "§10"]
+// fixes = 0
+
+// W8-21 U3/t, S-1029 (§6.1: "無名関数の型は、期待する関数型（§8.1）があればその `fn`・`fn!` に従い、無ければ本体が捕捉するとき `fn!`、捕捉しないとき `fn` である"; §4.7:
+// "関数型の合わせ … `!` は `fn!` の枝が一つでもあれば付く … 書く順によらない"; §4.5: "推論で決まった型引数 … 第二級の型 … に決まれば、その型引数を作った式 … の位置に E0710"):
+// (1) the type of an anonymous function that has an expected type is that type, so one that captures is E0710 where a `fn` is expected, in a nested
+// anonymous function too (the capture of a variable of the outer one counts); (2) one that has no expected type (an unannotated `let`, a type
+// variable that is not decided: `id(…)`, `Some(…)`, the first argument of `pick`) is `fn!` if it captures and `fn` if not, and a `fn!` is E0710 at the
+// `let` (a borrowed binding, §5.4) and at the expression that made the type argument; a later argument that has a type that the earlier arguments decided
+// takes it as its expected type (`pick(inc, cap)`: `fn`; `pick(cap, inc)`: the type variable is a `fn!`); (3) a join of the branches of an `if` and a
+// `match` without an expected type is the `fn!` when one branch is, in both orders (§4.7), at an argument of `fn` it is E0710, at an argument of `fn!`
+// it is accepted, at a type variable (`id(…)`) and an unannotated `let` it is a `fn!` and E0710; (4) a join with an expected type pushes the
+// type into the branches, so an `rt` expected makes `rt` branches (an anonymous function in it is `rt` and may capture at `rt fn!`), a branch that is
+// not `rt` is rule 3 and E0401 (§10), and a join without an expected type is `rt` only when every branch is. One error per function (§18.1).
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub fn dec(x: U32) -> U32 {
+  x - 1
+}
+
+pub rt fn rt_inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub rt fn rt_dec(x: U32) -> U32 {
+  x - 1
+}
+
+pub fn id[T](x: T) -> T {
+  x
+}
+
+pub fn pick[T](a: T, b: T) -> T {
+  a
+}
+
+pub fn take_fn(f: fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn take_bang(f: fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn take_opt(o: Option[fn(U32) -> U32]) -> U32 {
+  match o {
+    Some(f) => f.(1),
+    None => 0,
+  }
+}
+
+pub rt fn take_rt_fn(f: rt fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub rt fn take_rt_bang(f: rt fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+// ------------------------------------------------------ (1) an anonymous function in a nest
+
+pub fn nested_inner_captures_a_parameter_of_the_outer() -> U32 {
+  take_bang(fn(x: U32) -> U32 { take_fn(fn(y: U32) -> U32 { y + x }) }) //~ E0710
+}
+
+pub fn nested_inner_captures_a_variable_of_the_function(k: U32) -> U32 {
+  take_bang(fn(x: U32) -> U32 { take_fn(fn(y: U32) -> U32 { y + k }) }) //~ E0710
+}
+
+pub fn nested_outer_captures_through_the_inner(k: U32) -> U32 {
+  take_fn(fn(x: U32) -> U32 { take_bang(fn(y: U32) -> U32 { y + k }) }) //~ E0710
+}
+
+pub fn nested_that_capture_nothing_or_go_to_bang(k: U32) -> U32 {
+  let a = take_bang(fn(x: U32) -> U32 { take_fn(fn(y: U32) -> U32 { y + 1 }) + x })
+  let b = take_bang(fn(x: U32) -> U32 { take_bang(fn(y: U32) -> U32 { y + x + k }) })
+  a + b
+}
+
+// -------------------------------------------- (2) an anonymous function without an expected type
+
+pub fn let_capturing(k: U32) -> U32 {
+  let f = fn(x: U32) -> U32 { x + k } //~ E0710
+  f.(1)
+}
+
+pub fn var_capturing(k: U32) -> U32 {
+  var f = fn(x: U32) -> U32 { x + k } //~ E0710
+  f.(1)
+}
+
+pub fn let_capturing_nothing() -> U32 {
+  let f = fn(x: U32) -> U32 { x + 1 }
+  take_fn(f) + take_bang(f) + f.(1)
+}
+
+pub fn let_capturing_nothing_is_returned() -> fn(U32) -> U32 {
+  let f = fn(x: U32) -> U32 { x + 1 }
+  f
+}
+
+pub fn type_variable_with_a_capture(k: U32) -> U32 {
+  let _ = id(fn(x: U32) -> U32 { x + k }) //~ E0710
+  1
+}
+
+pub fn type_variable_with_nothing_captured() -> U32 {
+  let f = id(fn(x: U32) -> U32 { x + 1 })
+  take_fn(f)
+}
+
+pub fn constructor_with_a_capture(k: U32) -> U32 {
+  let _ = Some(fn(x: U32) -> U32 { x + k }) //~ E0710
+  1
+}
+
+pub fn constructor_with_nothing_captured() -> U32 {
+  let o = Some(fn(x: U32) -> U32 { x + 1 })
+  take_opt(o)
+}
+
+pub fn constructor_in_an_argument_that_has_a_type(k: U32) -> U32 {
+  take_opt(Some(fn(x: U32) -> U32 { x + k })) //~ E0710
+}
+
+pub fn constructor_in_an_argument_that_has_a_type_nothing_captured() -> U32 {
+  take_opt(Some(fn(x: U32) -> U32 { x + 1 })) + take_opt(Some(inc)) + take_opt(None)
+}
+
+pub fn pick_decided_by_a_fn_then_a_capture(k: U32) -> U32 {
+  let _ = pick(inc, fn(x: U32) -> U32 { x + k }) //~ E0710
+  1
+}
+
+pub fn pick_decided_by_a_capture_then_a_fn(k: U32) -> U32 {
+  let _ = pick(fn(x: U32) -> U32 { x + k }, inc) //~ E0710
+  1
+}
+
+pub fn pick_decided_by_a_fn_then_a_bang_value(g: fn!(U32) -> U32) -> U32 {
+  let _ = pick(inc, g) //~ E0710
+  1
+}
+
+pub fn pick_decided_by_a_bang_value_then_a_fn(g: fn!(U32) -> U32) -> U32 {
+  let _ = pick(g, inc) //~ E0710
+  1
+}
+
+pub fn pick_of_values_that_capture_nothing(h: fn(U32) -> U32) -> U32 {
+  take_fn(pick(inc, h)) + take_fn(pick(h, fn(x: U32) -> U32 { x + 1 })) + take_fn(pick(fn(x: U32) -> U32 { x + 1 }, inc))
+}
+
+// ----------------------------------------------------------- (3) a join without an expected type
+
+pub fn join_at_fn_if_capturing_second(c: Bool, k: U32) -> U32 {
+  take_fn(if c { inc } else { fn(x: U32) -> U32 { x + k } }) //~ E0710
+}
+
+pub fn join_at_fn_if_capturing_first(c: Bool, k: U32) -> U32 {
+  take_fn(if c { fn(x: U32) -> U32 { x + k } } else { inc }) //~ E0710
+}
+
+pub fn join_at_fn_if_capturing_second_unannotated(c: Bool, k: U32) -> U32 {
+  take_fn(if c { inc } else { fn(x) { x + k } }) //~ E0710
+}
+
+pub fn join_at_fn_match_capturing_second(n: U32, k: U32) -> U32 {
+  take_fn(match n {
+    0 => inc,
+    _ => fn(x: U32) -> U32 { x + k }, //~ E0710
+  })
+}
+
+pub fn join_at_fn_match_capturing_first(n: U32, k: U32) -> U32 {
+  take_fn(match n {
+    0 => fn(x: U32) -> U32 { x + k }, //~ E0710
+    _ => inc,
+  })
+}
+
+pub fn join_at_fn_bang_value_second(c: Bool, g: fn!(U32) -> U32) -> U32 {
+  take_fn(if c { inc } else { g }) //~ E0710
+}
+
+pub fn join_at_fn_bang_value_first(c: Bool, g: fn!(U32) -> U32) -> U32 {
+  take_fn(if c { g } else { inc }) //~ E0710
+}
+
+pub fn join_at_fn_else_if_chain(n: U32, k: U32) -> U32 {
+  take_fn(if n == 0 { inc } else if n == 1 { dec } else { fn(x: U32) -> U32 { x + k } }) //~ E0710
+}
+
+pub fn join_at_fn_that_capture_nothing(c: Bool, n: U32, h: fn(U32) -> U32) -> U32 {
+  take_fn(if c { inc } else { h }) + take_fn(match n {
+    0 => dec,
+    _ => fn(x: U32) -> U32 { x + 1 },
+  })
+}
+
+pub fn join_at_bang_every_order(c: Bool, n: U32, k: U32, g: fn!(U32) -> U32) -> U32 {
+  take_bang(if c { inc } else { fn(x: U32) -> U32 { x + k } }) + take_bang(if c { fn(x: U32) -> U32 { x + k } } else { inc }) + take_bang(if c { inc } else { g }) + take_bang(if c { g } else { inc }) + take_bang(match n {
+    0 => inc,
+    _ => fn(x: U32) -> U32 { x + k },
+  }) + take_bang(match n {
+    0 => fn(x: U32) -> U32 { x + k },
+    _ => g,
+  })
+}
+
+pub fn join_at_a_type_variable_capturing_second(c: Bool, k: U32) -> U32 {
+  let _ = id(if c { inc } else { fn(x: U32) -> U32 { x + k } }) //~ E0710
+  1
+}
+
+pub fn join_at_a_type_variable_capturing_first(c: Bool, k: U32) -> U32 {
+  let _ = id(if c { fn(x: U32) -> U32 { x + k } } else { inc }) //~ E0710
+  1
+}
+
+pub fn join_at_a_type_variable_capturing_second_unannotated(c: Bool, k: U32) -> U32 {
+  let _ = id(if c { inc } else { fn(x) { x + k } }) //~ E0710
+  1
+}
+
+pub fn join_at_a_type_variable_match(n: U32, k: U32) -> U32 {
+  let _ = id(match n {
+    0 => inc,
+    _ => fn(x: U32) -> U32 { x + k }, //~ E0710
+  })
+  1
+}
+
+pub fn join_at_a_type_variable_bang_value(c: Bool, g: fn!(U32) -> U32) -> U32 {
+  let _ = id(if c { inc } else { g }) //~ E0710
+  1
+}
+
+pub fn join_at_a_type_variable_that_capture_nothing(c: Bool, h: fn(U32) -> U32) -> U32 {
+  take_fn(id(if c { inc } else { dec })) + take_fn(id(if c { inc } else { fn(x) { x + 1 } })) + take_fn(id(if c { h } else { inc }))
+}
+
+pub fn join_let_capturing_second(c: Bool, k: U32) -> U32 {
+  let f = if c { inc } else { fn(x: U32) -> U32 { x + k } } //~ E0710
+  f.(1)
+}
+
+pub fn join_let_capturing_first(c: Bool, k: U32) -> U32 {
+  let f = if c { fn(x: U32) -> U32 { x + k } } else { inc } //~ E0710
+  f.(1)
+}
+
+pub fn join_let_bang_value(c: Bool, g: fn!(U32) -> U32) -> U32 {
+  let f = if c { inc } else { g } //~ E0710
+  f.(1)
+}
+
+pub fn join_let_that_capture_nothing(c: Bool, h: fn(U32) -> U32) -> U32 {
+  let f = if c { inc } else { fn(x) { x + 1 } }
+  let e = if c { h } else { inc }
+  take_fn(f) + take_bang(f) + take_fn(e)
+}
+
+// -------------------------------------------------------------------------- (4) `rt` joins
+
+pub fn rt_join_every_branch_rt(c: Bool, k: U32) -> U32 {
+  take_rt_fn(if c { rt_inc } else { rt_dec }) + take_rt_bang(if c { rt_inc } else { fn(x: U32) -> U32 { x + k } }) + take_rt_bang(if c { fn(x: U32) -> U32 { x + k } } else { rt_inc })
+}
+
+pub fn rt_join_capturing_at_rt_fn(c: Bool, k: U32) -> U32 {
+  take_rt_fn(if c { rt_inc } else { fn(x: U32) -> U32 { x + k } }) //~ E0710
+}
+
+pub fn rt_join_branch_not_rt_second(c: Bool) -> U32 {
+  take_rt_fn(if c { rt_inc } else { inc }) //~ E0401
+}
+
+pub fn rt_join_branch_not_rt_first(c: Bool) -> U32 {
+  take_rt_fn(if c { inc } else { rt_inc }) //~ E0401
+}
+
+pub fn rt_join_without_a_type_is_rt_when_every_branch_is(c: Bool) -> U32 {
+  let f = if c { rt_inc } else { rt_dec }
+  take_rt_fn(f)
+}
+
+pub fn rt_join_without_a_type_has_a_branch_not_rt_second(c: Bool) -> U32 {
+  let f = if c { rt_inc } else { inc }
+  take_rt_fn(f) //~ E0401
+}
+
+pub fn rt_join_without_a_type_has_a_branch_not_rt_first(c: Bool) -> U32 {
+  let f = if c { inc } else { rt_inc }
+  take_rt_fn(f) //~ E0401
+}
+
+pub fn rt_join_without_a_type_has_an_anonymous_function(c: Bool) -> U32 {
+  let f = if c { rt_inc } else { fn(x) { x + 1 } }
+  take_rt_fn(f) //~ E0401
+}

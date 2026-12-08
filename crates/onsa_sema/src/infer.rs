@@ -353,7 +353,8 @@ impl Infer {
 
     /// The join of `a` and `b`, the types of two branches of a merge that
     /// were fit with [`Fit::Join`] (§4.7, S-1031): of two function types, the
-    /// union of the effect rows, `rt` when both are; a function type, of it
+    /// union of the effect rows, `rt` when both are, `fn!` when either is
+    /// (S-1029); a function type, of it
     /// and an undecided variable (a branch the join decides); `a` of any
     /// other pair, which unified.
     pub fn join(&mut self, types: &mut Types, a: TyId, b: TyId) -> TyId {
@@ -364,8 +365,12 @@ impl Infer {
             (Ty::Fn(f), Ty::Fn(g)) => {
                 let mut effects = f.effects.clone();
                 effects.union(&g.effects);
-                let rt = f.rt && g.rt;
-                if rt == f.rt && effects == f.effects { a } else { types.intern(Ty::Fn(FnTy { rt, effects, ..f })) }
+                let (rt, may_capture) = (f.rt && g.rt, f.may_capture || g.may_capture);
+                if (rt, may_capture) == (f.rt, f.may_capture) && effects == f.effects {
+                    a
+                } else {
+                    types.intern(Ty::Fn(FnTy { rt, may_capture, effects, ..f }))
+                }
             }
             _ => a,
         }
@@ -469,7 +474,7 @@ impl Infer {
                 if params == f.params && ret == f.ret {
                     ty
                 } else {
-                    types.intern(Ty::Fn(crate::ty::FnTy { rt: f.rt, params, ret, effects: f.effects }))
+                    types.intern(Ty::Fn(crate::ty::FnTy { params, ret, ..f }))
                 }
             }
             _ => ty,

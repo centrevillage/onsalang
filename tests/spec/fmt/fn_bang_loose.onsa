@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// mode = "parse"
+// canonical = false
+// spec = ["§2.5", "§4.1", "§18.2"]
+
+// W8-21 U1/t (S-1029): the forms of fn_bang_forms.onsa with extra spaces where the language lets a writer put them
+// (spec/tools.md §3.2): inside the parentheses of the parameters of `fn!(` and `rt fn!(`, before `,` and none or
+// several after it, round `->`, and inside the braces of an effect row. The space between `fn` and `!` is E0020 and
+// is not here (the syntax stage refuses the file, so `onsa fmt` does not rewrite it). `onsa fmt` writes `fn!(`
+// with no space, `rt fn!(`, `fn(fn!(U32) -> U32) -> U32` and `uses {Alloc}`; the file is not canonical on purpose
+// (`canonical = false`), and the result of `onsa fmt` has to be readable and a fixed point of it.
+
+type G = fn!( U32 ) -> U32
+
+pub fn one(f: fn!( U32 ) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+pub fn several(f: fn!(U32 ,U32,  U32)->U32, a: U32) -> U32 {
+  f.(a, a, a)
+}
+
+pub fn none(f: fn!( ) -> U32) -> U32 {
+  f.()
+}
+
+pub rt fn an_rt(f: rt fn!( F32 ) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+pub fn an_effect_row(f: fn!(U32) -> U32 uses { Alloc }, x: U32) -> U32 uses { Alloc } {
+  f.(x)
+}
+
+pub fn nested(f: fn( fn!( U32 ) -> U32 ) -> U32, n: U32) -> U32 {
+  f.(fn(y) { y + n })
+}
+
+pub fn an_alias(g: G, x: U32) -> U32 {
+  g.(x)
+}

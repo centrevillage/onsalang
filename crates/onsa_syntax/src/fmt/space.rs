@@ -25,9 +25,9 @@
 //! (S-496): one space before and after a keyword and a contextual word, and
 //! every other pair of tokens on a line that §3.2 does not name. Its
 //! exceptions are rows that say none: inside an opening bracket, after a
-//! member `.`, the `(`, `[` and `~` that §2.5 and §2.6 write right after a
-//! keyword (`fn(`, `impl[`, `if~`, `match~`), and the symbols next to a value
-//! word (`self.x`, `!true`).
+//! member `.`, the `(`, `[`, `!` and `~` that §2.5 and §2.6 write right
+//! after a keyword (`fn(`, `fn!(`, `impl[`, `if~`, `match~`), and the symbols
+//! next to a value word (`self.x`, `!true`).
 
 use std::sync::OnceLock;
 
@@ -128,6 +128,8 @@ const ROWS: &[Row] = &[
     row(k_in(&[T::Caret], &[N::FeedbackExpr]), ANY, NO),
     row(k_in(&[T::Question], &[N::Bound]), ANY, NO),
     row(k_in(&[T::At], &[N::Attr]), ANY, NO),
+    // §3.2, §2.5: the mark `!` of a function type touches its `fn` (`fn!(`).
+    row(ANY, k_in(&[T::Bang], &[N::FnType]), NO),
     // §3.2, §2.5, §2.6: none before the marks of a name (`f~(x)`, `f!(x)`) and the `~` of `if~`,
     // `match~` and `par~` (after a mark of a name, the `(` of the arguments has none before it, below).
     row(ANY, k_in(&[T::Tilde, T::Bang], &[N::CallExpr]), NO),

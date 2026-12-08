@@ -366,7 +366,8 @@ impl<'a> Checker<'a> {
                 } else {
                     let params: Vec<(Mode, TyId)> =
                         variant.fields.iter().map(|&f| (Mode::Move, self.a.types.subst(f, &args))).collect();
-                    self.a.types.intern(Ty::Fn(FnTy { rt: true, params, ret: enum_ty, effects: Default::default() }))
+                    let effects = Default::default();
+                    self.a.types.intern(Ty::Fn(FnTy { rt: true, may_capture: false, params, ret: enum_ty, effects }))
                 };
                 if let Some(exp) = expected {
                     self.fit_at(name.span, t, exp, Found::Ctor(self.written(e)))?;
@@ -400,7 +401,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn fn_type(&mut self, f: &FnDef, args: &[TyId]) -> TyId {
         let params: Vec<(Mode, TyId)> = f.params.iter().map(|p| (p.mode, self.a.types.subst(p.ty, args))).collect();
         let ret = self.a.types.subst(f.ret, args);
-        self.a.types.intern(Ty::Fn(FnTy { rt: f.rt, params, ret, effects: f.effects.clone() }))
+        self.a.types.intern(Ty::Fn(FnTy { rt: f.rt, may_capture: false, params, ret, effects: f.effects.clone() }))
     }
 
     /// Type of field `name` of a resolved base type.

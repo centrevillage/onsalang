@@ -20,6 +20,7 @@ const IF_TILDE_ELSE_RULE: &str =
     "`if~` evaluates every branch and takes one, so its chain ends with an `else` block (§11.5)";
 
 /// The note of a function type where an expression goes (S-330).
+const CLOSURE_BANG_RULE: &str = "the mark `!` is written in a function type, `fn!(F32) -> F32`, which may capture (§4.1); an anonymous function takes no mark, and has the type expected of it or `fn!` when it captures (§6.1)";
 const FN_TYPE_RULE: &str = "`fn(…)` with no body is a function type, which is not written where an expression goes; an anonymous function has a body (`fn(x: I32) -> I32 { x }`, §6.1)";
 
 /// The note of a handler written in place with no body (§8.3, S-421).
@@ -573,23 +574,7 @@ impl<'a> Parser<'a> {
             TokenKind::KwFn if declares_a_function(t.kind, self.peek2().kind) => {
                 return Err(self.unexpected_fn("an expression"));
             }
-            TokenKind::KwFn => {
-                let m = self.start(NodeKind::ClosureExpr)?;
-                self.bump();
-                self.parse_params(false, NodeKind::ClosureExpr)?;
-                if self.at_line_end(TokenKind::Arrow) {
-                    self.bump();
-                    self.parse_type()?;
-                }
-                self.parse_effect_row_opt()?;
-                // With no body, a function type, no expression (S-330).
-                if !self.e0003_unless_on_the_line(TokenKind::LBrace) {
-                    let found = self.peek();
-                    return Err(self.fail_noting(Want::Other, TokenKind::LBrace.describe(), found, FN_TYPE_RULE));
-                }
-                self.parse_block_expr()?;
-                return Ok(self.complete(m, NodeKind::ClosureExpr));
-            }
+            TokenKind::KwFn => return self.parse_closure(),
             TokenKind::KwHandle => {
                 let m = self.start(NodeKind::HandleExpr)?;
                 self.bump();
@@ -671,6 +656,40 @@ impl<'a> Parser<'a> {
     /// The holes of the string literal `t`, the innermost open node (spec
     /// §2.5): a hole `{a.b.c}` counts as the path `a.b.c` written as an
     /// expression, one level per `.`. E0006 at the `.` over the limit.
+    /// An anonymous function (§6.1). A `!` after its `fn` on the line (a
+    /// function type's mark, §4.1) is read on: with the body read, the E0002
+    /// whose candidate takes the `!` out, with the blank before it (S-1029);
+    /// with no body, the function type's E0002 (S-330).
+    fn parse_closure(&mut self) -> PResult<Completed> {
+        let m = self.start(NodeKind::ClosureExpr)?;
+        let fn_ = self.bump().span;
+        let bang = (self.at(TokenKind::Bang) && self.gap(self.peek_index()) != Gap::Newline).then(|| self.bump().span);
+        self.parse_params(false, NodeKind::ClosureExpr)?;
+        if self.at_line_end(TokenKind::Arrow) {
+            self.bump();
+            self.parse_type()?;
+        }
+        self.parse_effect_row_opt()?;
+        // With no body, a function type, no expression (S-330).
+        if !self.e0003_unless_on_the_line(TokenKind::LBrace) {
+            let found = self.peek();
+            return Err(self.fail_noting(Want::Other, TokenKind::LBrace.describe(), found, FN_TYPE_RULE));
+        }
+        self.parse_block_expr()?;
+        if let Some(bang) = bang {
+            // The blank before it too (a comment stays).
+            let blank = self.text[fn_.end as usize..bang.start as usize].trim().is_empty();
+            let gone = Span::new(self.file, if blank { fn_.end } else { bang.start }, bang.end);
+            let d = Diagnostic::new(Stage::Syntax, Code::E0002, bang, "an anonymous function takes no `!`")
+                .with_found("!".to_string())
+                .with_rule(CLOSURE_BANG_RULE)
+                .with_fix(Fix::delete("remove the `!`", gone));
+            self.report(d);
+            return Err(ParseError);
+        }
+        Ok(self.complete(m, NodeKind::ClosureExpr))
+    }
+
     fn interpolation_levels(&mut self, t: Token) -> PResult<()> {
         let level = self.level();
         let mut height = 0;

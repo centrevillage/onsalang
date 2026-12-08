@@ -1,6 +1,6 @@
 ### 3.3 型と種（`onsa_sema`）
 
-- `Ty` はインターン（`TyId(u32)`）: `Int`・`Float`・`Bool`・`Char`・`Unit`・`Array(TyId, Len)`・`Tuple`・`Named(DefId, Vec<TyId>)`・`Builtin(BuiltinTy, Vec<TyId>)`（`Str`・`Bytes`・`Array`・`Map`・`Set`・`Buf`・`Span`・`Ptr`）・`Fn(FnTy)`・`Param`・`ConstVal`・`Var`（推論中）・`Error`。
+- `Ty` はインターン（`TyId(u32)`）: `Int`・`Float`・`Bool`・`Char`・`Unit`・`Array(TyId, Len)`・`Tuple`・`Named(DefId, Vec<TyId>)`・`Builtin(BuiltinTy, Vec<TyId>)`（`Str`・`Bytes`・`Array`・`Map`・`Set`・`Buf`・`Span`・`Ptr`）・`Fn(FnTy)`（`FnTy` は引数の型とモード、返り値、効果行、`rt` と捕捉の印 `may_capture` を持つ。印の付いた `fn!` は第二級で、種を持たない、S-1029）・`Param`・`ConstVal`・`Var`（推論中）・`Error`。
   intern は深さと大きさと「open か」を一度だけ計算して持つ（上限は `TYPE_DEPTH_LIMIT` 256・`TYPE_SIZE_LIMIT` 4096、§4.4、S-264）。型引数の代入は `Types::subst` の一つ（R-30）。
   クロックは型ではなく、flow の計画（§3.5）の属性である（S-102 で `Rate(Rate, TyId)` を取り除いた）。
 - 種（`Kind::{Copy, Shared, Affine}`）と `rt` の破棄の要否は、`summary.rs` が宣言ごとの要約（`Facts { kind, drops, held }`）から答える（S-782）。配置は `walk.rs` の宣言を辿る歩きが読み、宣言と閉じた引数の組ごとに一度だけ答える（`Known`、R-30）。歩数の上限は配置の歩きだけに残る（S-939）。

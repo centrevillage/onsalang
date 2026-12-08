@@ -104,3 +104,47 @@ fn the_rate_types_are_the_clocks_in_their_order() {
         assert_eq!(ClockName::of_type_name(name), Some(clock));
     }
 }
+
+/// S-1029: the mark of `fn!(…)` is part of a function type, `may_capture`:
+/// written, it is lowered; `fn` and `fn!` of one shape are two types; the
+/// display writes it after `rt`; the substitution, the replacement, the
+/// resolution of variables keep it, and the join of `fn` and `fn!` is `fn!`.
+#[test]
+fn the_mark_of_a_function_that_may_capture_is_part_of_its_type() {
+    use crate::infer::{Cause, Infer};
+    use crate::ty::FnTy;
+    let src = "pub fn f(a: fn!(U32) -> U32, b: fn(U32) -> U32, c: fn!(U32) -> U32, d: rt fn!(move U32)) {}\n";
+    let mut a = check(src);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    let params: Vec<_> = a.def(crate::tests::def(&a, "f")).as_fn().unwrap().params.iter().map(|p| p.ty).collect();
+    let t = &mut a.types;
+    let show = |t: &crate::ty::Types, id| t.display(id, &|_| String::new(), &|_| String::new());
+    assert!(params[0] != params[1] && params[0] == params[2], "fn and fn! differ, fn! and fn! are one");
+    let shown: Vec<String> = params.iter().map(|&p| show(t, p)).collect();
+    assert_eq!(shown, ["fn!(U32) -> U32", "fn(U32) -> U32", "fn!(U32) -> U32", "rt fn!(move U32)"]);
+    let marked = |t: &crate::ty::Types, id| matches!(t.get(id), Ty::Fn(f) if f.may_capture);
+    let (bang, plain) = (params[0], params[1]);
+    // Over a parameter: `fn!(T) -> T` with `T := fn(U32) -> U32`.
+    let p0 = t.intern(Ty::Param(0));
+    let Ty::Fn(f) = t.get(bang).clone() else { unreachable!() };
+    let generic = t.intern(Ty::Fn(FnTy { params: vec![(f.params[0].0, p0)], ret: p0, ..f }));
+    let substituted = t.subst(generic, &[plain]);
+    assert!(marked(t, substituted) && show(t, substituted) == "fn!(fn(U32) -> U32) -> fn(U32) -> U32");
+    let replaced = t.replace(generic, p0, plain);
+    assert_eq!(replaced, substituted);
+    let mut inf = Infer::default();
+    let v = inf.fresh(t, None);
+    let Ty::Fn(f) = t.get(bang).clone() else { unreachable!() };
+    let open = t.intern(Ty::Fn(FnTy { params: vec![(f.params[0].0, v)], ..f }));
+    let cause = Cause::At { span: onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0), why: None };
+    let u32_ = match t.get(plain) {
+        Ty::Fn(g) => g.ret,
+        _ => unreachable!(),
+    };
+    inf.unify(t, v, u32_, &cause).unwrap();
+    assert_eq!(inf.resolve(t, open), bang);
+    for (x, y) in [(plain, bang), (bang, plain), (bang, bang)] {
+        assert_eq!(inf.join(t, x, y), bang, "the join of a fn! is fn!");
+    }
+    assert_eq!(inf.join(t, plain, plain), plain);
+}

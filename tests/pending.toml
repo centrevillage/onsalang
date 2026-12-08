@@ -18,20 +18,6 @@
 
 [[pending]]
 kind = "spec-example"
-target = "§5.3 7f66894e: fn apply(f: fn!(F32) -> F32, x: F32) -> F32 {"
-reasons = ["S-1029"]
-until = "W8-21"
-note = "S-1029 の決定で §5.3 に足した `fn!` の例。`fn!` の構文と型は W8-21 で入る。写しは W8-21 が tests/spec に足す"
-
-[[pending]]
-kind = "spec-example"
-target = "§8.1 f691bb84: pub fn map[T, U, e](xs: Array[T], f: fn!(T) -> U uses {e}) -> Array[U] uses {Alloc, e} { ... }"
-reasons = ["S-1029"]
-until = "W8-21"
-note = "S-1029 の決定で §8.1 の第 2 期の `map` の例の `f` を `fn!` に揃えた。写し tests/spec/effects/map.onsa を W8-21 が直す（`fn!` の構文の後）"
-
-[[pending]]
-kind = "spec-example"
 target = "§17.4 b074d26b: const MAX_ECHO: U32 = 96000 // 48 kHz で 2 秒、96 kHz で 1 秒"
 reasons = ["S-102", "S-44", "S-29", "S-45", "S-43"]
 until = "W9-06"
@@ -907,3 +893,61 @@ target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
 until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
+
+# --- W8-21（S-1029、`fn!`）
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/fixes/e0020_fn_bang_space.onsa"
+reasons = ["S-1029", "S-1309"]
+until = "W8-21"
+note = "`fn !(` の E0020 と空白を除く候補（§2.5）。U2"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_bang_forms_run.onsa"
+reasons = ["S-1029", "S-191"]
+until = "W8-09"
+note = "`fn!` の引数の呼び出しの値と §5.3 の例の写し。関数値の降下（`.(`、無名関数の値）は W8-09"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_bang_rule4_args.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "規則 4 の格子の引数の位置（§8.1、§5.3）。U3"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_bang_rule4_places.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "規則 4 の引数以外の位置（§8.1、§4.7）。U3（`fn` の引数を第一級に使う正例は U4）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_bang_type_positions.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "`fn!` の型を書ける位置と書けない位置の E0710（§5.3、§4.5）。U3"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_bang_closure_type_join.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "無名関数の型（§6.1）、合流（§4.7）、`rt` の合流。U3（一部 U4）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_bang_exact_generic.onsa"
+reasons = ["S-1029", "R-450"]
+until = "W8-21"
+note = "型の中の完全一致、規則 1 と 4 の同時（E0401）、R-450 の族。U3（一部 U4）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/types/fn_first_class_params.onsa"
+reasons = ["S-1029", "S-809"]
+until = "W8-21"
+note = "印の無い `fn` の引数は第一級（§5.3）。U4"

@@ -1,0 +1,281 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§4.7", "§5.3", "§6.1", "§8.1"]
+// fixes = 0
+
+// W8-21 U3/t, S-1029, R-450. Two parts.
+// (1) §8.1: "向きを持つのは期待型そのものが関数型である位置だけで、型引数の中の関数型 … は `rt`・効果行・`!` を含めて完全に一致する"; rule 1: "引数の型とモード、
+// 返り値の型が等しい（… 引数の型の中の関数型も完全に一致する）". A `fn!` can be written only at an argument, so the `fn` and the `fn!` that must match
+// are in the argument list of a function type (`fn(fn(U32) -> U32) -> U32` and `fn(fn!(U32) -> U32) -> U32` are two types) and the function types in a
+// type argument, an array and a tuple that has such an argument. A mismatch in either direction is E0401, with a value of a named function, of
+// a parameter, of an element made at the place (`Some(f)`, `W { v: f }`: §8.1 "その場で作る値 … は、期待型が要素の型を先に決め、要素がその位置で比べられる")
+// and of an anonymous function that is written with the other type. A form that breaks rule 1 and rule 4 together is E0401 only (S-1029: "規則 1 と規則 4 の両方に
+// 反する形は E0401 だけ（段の順）"; §8.1 says only "規則 4 に反するもの（E0710、§5.3）を除いて全て E0401"): a `fn!` value at the `fn(I32)`
+// position, and an anonymous function that captures where an argument count does not fit ("期待する関数型と引数の数が違う無名関数も同じ").
+// (2) R-450 (S-1029): a generic function that is made a value with a function type as its type argument (`keep_t::[fn(U32) -> U32]`) has a parameter
+// of the type `fn(U32) -> U32` that is first-class, so a value that captures at that parameter is E0710 and there is no hole: where the parameter is
+// declared as `T` (`x: T`, `d: T`, the field of a generic struct, the payload of `Some`, an `inout` and the argument beside it, a higher-order
+// function `ap(f: fn(T) -> U32, x: T)`) the value that captures is E0710 at the position of the value, or at the call when the type argument that
+// is inferred is a `fn!` (§4.5). `fn!` as the type argument is E0710 (also of `?Escape`). One error per function (§18.1).
+
+pub fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+pub fn hof_fn(f: fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn hof_bang(f: fn!(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+pub fn want_hof_fn(h: fn(fn(U32) -> U32) -> U32) -> U32 {
+  h.(inc)
+}
+
+pub fn want_hof_bang(h: fn(fn!(U32) -> U32) -> U32) -> U32 {
+  h.(inc)
+}
+
+pub fn take_opt_fn(o: Option[fn(fn(U32) -> U32) -> U32]) -> U32 {
+  match o {
+    Some(h) => h.(inc),
+    None => 0,
+  }
+}
+
+pub fn take_opt_bang(o: Option[fn(fn!(U32) -> U32) -> U32]) -> U32 {
+  match o {
+    Some(h) => h.(inc),
+    None => 0,
+  }
+}
+
+pub struct Wrap[T] {
+  v: T,
+}
+
+pub fn take_i32(f: fn(I32) -> I32) -> I32 {
+  f.(1)
+}
+
+pub fn take_bang_i32(f: fn!(I32) -> I32) -> I32 {
+  f.(1)
+}
+
+pub fn take_fn(f: fn(U32) -> U32) -> U32 {
+  f.(1)
+}
+
+// ---------------------------------------------------- (1) the match inside a type is exact
+
+pub fn argument_list_fn_to_bang() -> U32 {
+  want_hof_bang(hof_fn) //~ E0401
+}
+
+pub fn argument_list_bang_to_fn() -> U32 {
+  want_hof_fn(hof_bang) //~ E0401
+}
+
+pub fn argument_list_fn_to_bang_value(h: fn(fn(U32) -> U32) -> U32) -> U32 {
+  want_hof_bang(h) //~ E0401
+}
+
+pub fn argument_list_bang_to_fn_value(h: fn(fn!(U32) -> U32) -> U32) -> U32 {
+  want_hof_fn(h) //~ E0401
+}
+
+pub fn argument_list_anonymous_function_with_fn() -> U32 {
+  want_hof_bang(fn(f: fn(U32) -> U32) -> U32 { f.(1) }) //~ E0401
+}
+
+pub fn argument_list_anonymous_function_with_bang() -> U32 {
+  want_hof_fn(fn(f: fn!(U32) -> U32) -> U32 { f.(1) }) //~ E0401
+}
+
+pub fn argument_list_that_match(h: fn(fn(U32) -> U32) -> U32, b: fn(fn!(U32) -> U32) -> U32) -> U32 {
+  want_hof_fn(hof_fn) + want_hof_bang(hof_bang) + want_hof_fn(h) + want_hof_bang(b) + want_hof_fn(fn(f: fn(U32) -> U32) -> U32 { f.(1) }) + want_hof_bang(fn(f: fn!(U32) -> U32) -> U32 { f.(1) })
+}
+
+pub fn type_argument_fn_to_bang(o: Option[fn(fn(U32) -> U32) -> U32]) -> U32 {
+  take_opt_bang(o) //~ E0401
+}
+
+pub fn type_argument_bang_to_fn(o: Option[fn(fn!(U32) -> U32) -> U32]) -> U32 {
+  take_opt_fn(o) //~ E0401
+}
+
+pub fn type_argument_of_a_value_made_at_the_place_fn_to_bang() -> U32 {
+  take_opt_bang(Some(hof_fn)) //~ E0401
+}
+
+pub fn type_argument_of_a_value_made_at_the_place_bang_to_fn() -> U32 {
+  take_opt_fn(Some(hof_bang)) //~ E0401
+}
+
+pub fn type_argument_that_match(o: Option[fn(fn!(U32) -> U32) -> U32]) -> U32 {
+  take_opt_bang(o) + take_opt_bang(Some(hof_bang)) + take_opt_fn(Some(hof_fn)) + take_opt_bang(None)
+}
+
+pub fn generic_struct_field_fn_to_bang() -> U32 {
+  let w: Wrap[fn(fn!(U32) -> U32) -> U32] = Wrap { v: hof_fn } //~ E0401
+  w.v.(inc)
+}
+
+pub fn array_element_fn_to_bang() -> U32 {
+  let fs: [fn(fn!(U32) -> U32) -> U32; 1] = [hof_fn] //~ E0401
+  fs[0].(inc)
+}
+
+pub fn tuple_element_bang_to_fn() -> U32 {
+  let t: (fn(fn(U32) -> U32) -> U32, U32) = (hof_bang, 1) //~ E0401
+  t.0.(inc)
+}
+
+pub fn array_and_tuple_that_match() -> U32 {
+  let fs: [fn(fn!(U32) -> U32) -> U32; 1] = [hof_bang]
+  let t: (fn(fn(U32) -> U32) -> U32, U32) = (hof_fn, 1)
+  fs[0].(inc) + t.0.(inc)
+}
+
+pub fn both_rules_bang_value_at_another_type(g: fn!(U32) -> U32) -> I32 {
+  take_i32(g) //~ E0401
+}
+
+pub fn rule_one_only_bang_value_at_a_bang_of_another_type(g: fn!(U32) -> U32) -> I32 {
+  take_bang_i32(g) //~ E0401
+}
+
+pub fn both_rules_capturing_with_another_count(k: U32) -> U32 {
+  take_fn(fn(a: U32, b: U32) -> U32 { a + b + k }) //~ E0401
+}
+
+pub fn rule_one_only_with_another_count() -> U32 {
+  take_fn(fn(a: U32, b: U32) -> U32 { a + b }) //~ E0401
+}
+
+// ------------------------------------------------------------------- (2) R-450: the family
+
+pub fn keep_t[T](x: T) -> T {
+  x
+}
+
+pub fn or_t[T](o: Option[T], d: T) -> T {
+  match o {
+    Some(v) => v,
+    None => d,
+  }
+}
+
+pub fn set_t[T](inout x: T, y: T) uses {Alloc} {
+  x = y
+}
+
+pub fn ap[T](f: fn(T) -> U32, x: T) -> U32 {
+  f.(x)
+}
+
+pub fn esc[T: ?Escape](x: T) -> U32 {
+  1
+}
+
+pub fn by_value(k: U32) -> fn(U32) -> U32 {
+  let r = keep_t::[fn(U32) -> U32]
+  r.(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn by_annotation(k: U32) -> fn(U32) -> U32 {
+  let r: fn(fn(U32) -> U32) -> fn(U32) -> U32 = keep_t
+  r.(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn run(f: fn(fn(U32) -> U32) -> fn(U32) -> U32, k: U32) -> fn(U32) -> U32 {
+  f.(fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn by_a_higher_order_function(k: U32) -> fn(U32) -> U32 {
+  run(keep_t, k)
+}
+
+pub fn by_value_that_captures_nothing() -> fn(U32) -> U32 {
+  let r = keep_t::[fn(U32) -> U32]
+  r.(inc)
+}
+
+pub fn by_inferred_type_argument_with_a_bang_value(g: fn!(U32) -> U32) -> U32 {
+  let _ = keep_t(g) //~ E0710
+  1
+}
+
+pub fn by_written_type_argument_that_is_a_bang() -> U32 {
+  let _ = keep_t::[fn!(U32) -> U32] //~ E0710
+  1
+}
+
+pub fn parameter_t_written_type_argument_capturing(k: U32) -> U32 {
+  let f = or_t::[fn(U32) -> U32](None, fn(x: U32) -> U32 { x + k }) //~ E0710
+  f.(1)
+}
+
+pub fn parameter_t_inferred_type_argument_capturing(k: U32) -> U32 {
+  or_t(None, fn(x: U32) -> U32 { x + k }).(1) //~ E0710
+}
+
+pub fn parameter_t_written_type_argument_that_captures_nothing() -> U32 {
+  let f = or_t::[fn(U32) -> U32](None, inc)
+  f.(1) + or_t::[fn(U32) -> U32](None, fn(x: U32) -> U32 { x + 1 }).(1)
+}
+
+pub fn inout_beside_a_parameter_t_capturing(k: U32) -> U32 uses {Alloc} {
+  var slot: fn(U32) -> U32 = inc
+  set_t(inout slot, fn(x: U32) -> U32 { x + k }) //~ E0710
+  slot.(1)
+}
+
+pub fn inout_beside_a_parameter_t_written_type_argument_capturing(k: U32) -> U32 uses {Alloc} {
+  var slot: fn(U32) -> U32 = inc
+  set_t::[fn(U32) -> U32](inout slot, fn(x: U32) -> U32 { x + k }) //~ E0710
+  slot.(1)
+}
+
+pub fn inout_beside_a_parameter_t_that_captures_nothing(h: fn(U32) -> U32) -> U32 uses {Alloc} {
+  var slot: fn(U32) -> U32 = inc
+  set_t(inout slot, h)
+  set_t(inout slot, fn(x: U32) -> U32 { x + 1 })
+  slot.(1)
+}
+
+pub fn field_t_capturing(k: U32) -> U32 {
+  let w: Wrap[fn(U32) -> U32] = Wrap { v: fn(x: U32) -> U32 { x + k } } //~ E0710
+  w.v.(1)
+}
+
+pub fn field_t_that_captures_nothing(h: fn(U32) -> U32) -> U32 {
+  let w: Wrap[fn(U32) -> U32] = Wrap { v: h }
+  w.v.(1)
+}
+
+pub fn higher_order_parameter_t_capturing(k: U32) -> U32 {
+  ap(hof_fn, fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn higher_order_parameter_t_written_type_argument_capturing(k: U32) -> U32 {
+  ap::[fn(U32) -> U32](hof_fn, fn(x: U32) -> U32 { x + k }) //~ E0710
+}
+
+pub fn higher_order_parameter_t_that_captures_nothing(h: fn(U32) -> U32) -> U32 {
+  ap(hof_fn, inc) + ap(hof_fn, h) + ap(hof_fn, fn(x: U32) -> U32 { x + 1 })
+}
+
+pub fn maybe_escape_written_bang() -> U32 {
+  esc::[fn!(U32) -> U32](inc) //~ E0710
+}
+
+pub fn maybe_escape_inferred_bang(g: fn!(U32) -> U32) -> U32 {
+  esc(g) //~ E0710
+}
+
+pub fn maybe_escape_with_a_fn(h: fn(U32) -> U32) -> U32 {
+  esc(h) + esc::[fn(U32) -> U32](inc)
+}

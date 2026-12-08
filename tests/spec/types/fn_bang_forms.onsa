@@ -1,0 +1,111 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§5.3", "§8.1", "§2.5", "§6.1", "§4.7", "§4.5"]
+
+// W8-21 U1/t (S-1029): the type of a function value that may capture, `fn!(A) -> R`, in the places that
+// spec §5.3 lets it stand: the type of a parameter that takes the default mode, and the argument list of
+// a function type (`fn(fn!(U32) -> U32) -> U32`). Written in the final syntax. Each form parses and
+// checks with no diagnostic, and the file is a fixed point of `onsa fmt` (the spelling is `fn!(` with no
+// space, `rt fn!(` and `uses {…}` as they are for `fn`, spec/tools.md §3.2).
+//
+// What each callee takes: a function (§8.1 rule 4: a function value with no `!` is used where `fn!` is
+// expected), an anonymous function that captures (its type is `fn!` because the expected type says so,
+// §6.1), and an anonymous function that captures nothing. The cases are written so that they stay valid
+// after the semantic units of W8-21 (the places where `fn!` is an error, E0710, are not here: they are
+// in the cases of those units). The values of the same calls are in fn_bang_forms_run.onsa.
+
+use std.array
+
+type G = fn!(U32) -> U32
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn take_one(g: fn!(U32) -> U32) -> U32 {
+  g.(1)
+}
+
+pub rt fn half(x: F32) -> F32 {
+  x * 0.5
+}
+
+pub struct Meter {
+  n: U32,
+}
+
+impl Meter {
+  pub fn run(self, f: fn!(U32) -> U32) -> U32 {
+    f.(self.n)
+  }
+}
+
+fn call_one(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn call_none(f: fn!() -> U32) -> U32 {
+  f.()
+}
+
+fn call_two(f: fn!(U32, U32) -> U32, a: U32, b: U32) -> U32 {
+  f.(a, b)
+}
+
+pub rt fn call_rt(f: rt fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn call_effect(f: fn!(U32) -> U32 uses {Alloc}, x: U32) -> U32 uses {Alloc} {
+  f.(x)
+}
+
+fn call_nested(f: fn(fn!(U32) -> U32) -> U32, n: U32) -> U32 {
+  f.(fn(y) { y + n })
+}
+
+fn call_alias(g: G, x: U32) -> U32 {
+  g.(x)
+}
+
+fn pass_on(f: fn!(U32) -> U32, x: U32) -> U32 {
+  call_one(f, call_one(f, x))
+}
+
+fn call_generic[T](f: fn!(T) -> T, x: T) -> T {
+  f.(x)
+}
+
+fn callers(k: U32, c: Bool) -> U32 {
+  let a = call_one(inc, 1)
+  let b = call_one(fn(y) { y * 2 }, 2)
+  let d = call_one(fn(y) { y + k }, 3)
+  let e = call_none(fn() { k })
+  let f = call_two(fn(u, v) { u + v + k }, 4, 5)
+  let g = call_nested(take_one, 7)
+  let h = call_nested(fn(w) { w.(2) }, 8)
+  let i = call_alias(fn(y) { y + k }, 9)
+  let j = call_alias(inc, 9)
+  let l = pass_on(fn(y) { y + k }, 10)
+  let m = call_generic::[U32](fn(y) { y + k }, 11)
+  let n = call_generic::[U32](inc, 11)
+  let o = call_one(if c { fn(y) { y + k } } else { inc }, 12)
+  let p = call_one(fn(y) { call_one(fn(z) { z + k }, y) }, 13)
+  let mt = Meter { n: 14 }
+  let q = mt.run(fn(y) { y + k })
+  let t = fn(w: fn!(U32) -> U32) -> U32 { w.(1) }
+  let r = call_nested(t, 15)
+  let xs: [U32; 3] = array.from_fn(fn(idx) { idx + k })
+  a + b + d + e + f + g + h + i + j + l + m + n + o + p + q + r + xs[0]
+}
+
+fn alloc_callers(k: U32) -> U32 uses {Alloc} {
+  call_effect(fn(y) { y + k }, 6) + call_effect(inc, 6)
+}
+
+fn rt_callers(g: F32) -> F32 {
+  let a = call_rt(half, 2.0)
+  let b = call_rt(fn(y) { y * 0.5 }, 2.0)
+  let d = call_rt(fn(y) { y * g }, 2.0)
+  a + b + d
+}
