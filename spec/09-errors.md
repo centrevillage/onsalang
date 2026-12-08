@@ -19,7 +19,7 @@ pub fn line_count(path: Path) -> Result[U64, ConfigError] uses {Fs, Alloc} {
 
 `Option` と `Result` のメソッドは、両方の `pub rt fn unwrap(move self) -> T`（`None` / `Err` なら panic する、§9.2）と、`Result` の `map_err` だけである。どちらも受け手を消費し、受け手の扱いは `?` の被演算子と同じ（§5.2）。
 `unwrap` は std の Onsa の本体で、その panic の位置は本体の `panic` の式である（呼び出しの位置は `calls` に入る、§18.1）。
-`map_err` は `pub fn map_err[F: ?Dup](move self, f: fn(move E) -> F) -> Result[T, F]` で（`f` の効果行は空。変換の先は Affine の型でもよい）、`?` の前でエラーの型を関数の返り値の型へ変換するのに使う（`Fs.read(path).map_err(ConfigError.Io)?`）。
+`map_err` は `pub fn map_err[F: ?Dup](move self, f: fn!(move E) -> F) -> Result[T, F]` で（`f` の効果行は空。変換の先は Affine の型でもよい）、`?` の前でエラーの型を関数の返り値の型へ変換するのに使う（`Fs.read(path).map_err(ConfigError.Io)?`）。
 `map_err` は `rt` でないので、`rt` の関数のエラーの変換は `match` で書く（§10）。
 値の取り出しや有無の判定は `match`、`?`、`==` で書く（P2）。組込みの API の候補は、仕様に入れる前に必要性を議論する（[`decisions/A/`](../decisions/A/README.md)）。
 

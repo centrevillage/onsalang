@@ -1,0 +1,3 @@
+pub fn ap(f: dyn, Fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
