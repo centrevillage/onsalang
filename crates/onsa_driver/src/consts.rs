@@ -96,6 +96,8 @@ pub fn value_to_expr(m: &Module, v: &Value, ty: CTy, span: onsa_diag::Span) -> O
             let xs: Vec<Expr> = match data {
                 ArrayData::F32(xs) => xs.iter().map(|x| Expr::new(elem, span, ExprKind::Lit(Lit::F32(*x)))).collect(),
                 ArrayData::Any(vs) => vs.iter().map(|x| value_to_expr(m, x, elem, span)).collect::<Option<Vec<_>>>()?,
+                ArrayData::Unset(0) => Vec::new(),
+                ArrayData::Unset(_) => return None,
             };
             Some(Expr::new(ty, span, ExprKind::Array(xs)))
         }

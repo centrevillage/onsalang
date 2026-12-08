@@ -410,6 +410,36 @@ fn an_unset_state_is_unset_by_field() {
     }
 }
 
+/// W8-07 U6f: the state of a flow not yet written, its delay lines long,
+/// is opened by field and by replica of a `par~` (V-27), each ring of no
+/// element written held by its length alone (`ArrayData::Unset`): a value
+/// of a few parts, not of a part by element.
+#[test]
+fn an_unset_state_holds_its_rings_by_their_length() {
+    use onsa_core::{TyKind, TypeId};
+    use onsa_interp::ArrayData;
+    let src = "use std.math.sum\npub flow d(x: F32 at sample) -> F32 at sample {\n  sum(par~ i in 0 ..< 2 { delay~(x + F32.round_from(i), 500000) }) + delay~(x, 1000000)\n}\n";
+    let (_, analyzed) = load(src);
+    let module = onsa_driver::lower_core(&analyzed).unwrap();
+    let state = module.flows[0].fns.state;
+    let st = module.tys.ids().find(|&t| *module.tys.kind(t) == TyKind::Struct(state)).expect("the type of the state");
+    let states = onsa_interp::value::state_types(&module);
+    assert!(module.flows[0].states.iter().all(|(TypeId(id), _)| states[*id as usize]), "{states:?}");
+    let unset = onsa_interp::value::unset(&module, &states, st);
+    // The parts of `unset` and the lengths of its rings.
+    let (mut parts, mut rings, mut todo) = (0, Vec::new(), vec![&unset]);
+    while let Some(v) = todo.pop() {
+        parts += 1;
+        match v {
+            Value::Struct(vs) | Value::Array(ArrayData::Any(vs)) => todo.extend(vs),
+            Value::Array(ArrayData::Unset(n)) if *n >= 500_000 => rings.push(*n),
+            _ => {}
+        }
+    }
+    rings.sort();
+    assert!(parts < 100 && rings.len() == 3 && rings[0] >= 500_000 && rings[2] >= 1_000_000, "{parts} {rings:?}");
+}
+
 /// The default of a number and of `Bool` is a literal of Core (§6.3, the
 /// one place of it, W8-07 5c), and the `default()` of std gives the same
 /// value, bit for bit: `T.default()` of a type parameter lowers to the

@@ -101,11 +101,16 @@ fn func(t: &Tys, stmts: Vec<Stmt>, value: Expr, param: Option<Mode>) -> FnDef {
 
 /// The module of the types of [`Tys`] and the functions `fns` makes.
 fn module(fns: impl FnOnce(&Tys) -> Vec<FnDef>) -> Module {
+    module_fa(2, fns)
+}
+
+/// [`module`], of `fa: [F32; n]`.
+fn module_fa(n: u32, fns: impl FnOnce(&Tys) -> Vec<FnDef>) -> Module {
     let mut m = Module::default();
     m.types.push(TypeDef { name: "S".into(), kind: TypeDefKind::Struct { fields: vec![("x".into(), Types::U32)] } });
     let t = Tys {
         a: m.tys.intern(TyKind::Array(Types::U32, 2)),
-        fa: m.tys.intern(TyKind::Array(F32, 2)),
+        fa: m.tys.intern(TyKind::Array(F32, n)),
         s: m.tys.intern(TyKind::Struct(TypeId(0))),
     };
     m.fns = fns(&t);
@@ -229,6 +234,51 @@ fn unset_opens_the_arrays() {
     assert_eq!(shown(st), "<unset>");
     assert_eq!(shown(sts), "[<unset>, <unset>]");
     assert_eq!(shown(fas), "[[<unset>, <unset>], [<unset>, <unset>]]");
-    assert!(matches!(unset(&m, &states, fa), Value::Array(ArrayData::Any(xs)) if xs.len() == 2));
+    assert!(matches!(unset(&m, &states, fa), Value::Array(ArrayData::Unset(2))));
     assert_eq!(crate::show(&zero(&m, st, None)), "{ { 0 }, [F32; 2] }");
+}
+
+/// W8-07 U6f: an array of no element written is held by the number of its
+/// elements (`ArrayData::Unset`; of arrays, each one of them), however
+/// long; a read of an element of it is an internal error where it is read;
+/// an element written, it is read and another is not yet; written whole
+/// (`Repeat`, a literal), each element is read.
+#[test]
+fn an_unset_array_is_held_by_the_number_of_its_elements() {
+    const BIG: u32 = 1_000_000;
+    let mut m = module(|_| Vec::new());
+    let (big, fa3) = (m.tys.intern(TyKind::Array(F32, BIG)), m.tys.intern(TyKind::Array(F32, 3)));
+    let fas = m.tys.intern(TyKind::Array(fa3, 2));
+    let states = crate::value::state_types(&m);
+    assert!(matches!(unset(&m, &states, big), Value::Array(ArrayData::Unset(BIG))));
+    let nested = unset(&m, &states, fas);
+    assert!(
+        matches!(&nested, Value::Array(ArrayData::Any(xs)) if xs.len() == 2
+        && xs.iter().all(|x| matches!(x, Value::Array(ArrayData::Unset(3))))),
+        "{nested:?}"
+    );
+    let last =
+        module_fa(BIG, |t| vec![func(t, vec![let_unset(FA, t.fa)], read_elem(FA, t.fa, F32, BIG as i128 - 1), None)]);
+    assert_eq!(stops(&last), (Some(at()), READ.into()));
+    // `fa[1] = 1.5`, then `fa[i]`.
+    let one = |i| {
+        module_fa(4, |t| {
+            let stmts = vec![let_unset(FA, t.fa), assign(elem(place(FA), 1), f32_(1.5), sp())];
+            vec![func(t, stmts, read_elem(FA, t.fa, F32, i), None)]
+        })
+    };
+    assert_eq!(runs(&one(1), Vec::new), "1.5");
+    assert_eq!(stops(&one(0)), (Some(at()), READ.into()));
+    assert_eq!(stops(&one(3)), (Some(at()), READ.into()));
+    // `fa = whole`, then `fa[i]`.
+    let whole = |n: u32, e: &dyn Fn(CTy) -> Expr, i| {
+        module_fa(n, |t| {
+            let stmts = vec![let_unset(FA, t.fa), assign(place(FA), e(t.fa), sp())];
+            vec![func(t, stmts, read_elem(FA, t.fa, F32, i), None)]
+        })
+    };
+    let repeat = |ty| Expr::new(ty, sp(), ExprKind::Repeat { elem: Box::new(f32_(0.5)), n: BIG });
+    assert_eq!(runs(&whole(BIG, &repeat, BIG as i128 - 1), Vec::new), "0.5");
+    let literal = |ty| Expr::new(ty, sp(), ExprKind::Array(vec![f32_(1.0), f32_(2.0)]));
+    assert_eq!(runs(&whole(2, &literal, 1), Vec::new), "2.0");
 }

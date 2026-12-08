@@ -43,6 +43,9 @@ pub struct SpanRef {
 pub enum ArrayData {
     F32(Vec<f32>),
     Any(Vec<Value>),
+    /// `n` elements, none written yet ([`unset`]): each a [`Value::Unset`],
+    /// held by their number alone till one is written ([`ArrayData::widen`]).
+    Unset(u32),
 }
 
 impl ArrayData {
@@ -50,6 +53,7 @@ impl ArrayData {
         match self {
             ArrayData::F32(v) => v.len() as u32,
             ArrayData::Any(v) => v.len() as u32,
+            ArrayData::Unset(n) => *n,
         }
     }
 
@@ -61,6 +65,14 @@ impl ArrayData {
         match self {
             ArrayData::F32(v) => Value::F32(v[i as usize]),
             ArrayData::Any(v) => v[i as usize].clone(),
+            ArrayData::Unset(_) => Value::Unset,
+        }
+    }
+
+    /// Of one with no element written, the same with each element a [`Value::Unset`], to write one.
+    pub fn widen(&mut self) {
+        if let ArrayData::Unset(n) = *self {
+            *self = ArrayData::Any(vec![Value::Unset; n as usize]);
         }
     }
 
@@ -69,6 +81,12 @@ impl ArrayData {
         match self {
             ArrayData::F32(xs) => xs[i as usize] = f32_element(&v, at),
             ArrayData::Any(xs) => xs[i as usize] = v,
+            ArrayData::Unset(_) => {
+                self.widen();
+                if let ArrayData::Any(xs) = self {
+                    xs[i as usize] = v;
+                }
+            }
         }
     }
 
@@ -186,8 +204,11 @@ impl Value {
     /// The `f32` samples of a `Buf[F32]` or `[F32; N]` (tests and tools).
     pub fn f32_samples(&self) -> Option<Vec<f32>> {
         match self {
-            Value::Array(ArrayData::F32(v)) => Some(v.clone()),
-            Value::Array(ArrayData::Any(v)) => v.iter().map(|x| x.as_f32()).collect(),
+            Value::Array(a) => match a {
+                ArrayData::F32(v) => Some(v.clone()),
+                ArrayData::Any(v) => v.iter().map(|x| x.as_f32()).collect(),
+                ArrayData::Unset(n) => (*n == 0).then(Vec::new),
+            },
             Value::Buf(s) => s.borrow().f32_samples(),
             _ => None,
         }
@@ -321,7 +342,8 @@ pub fn state_types(m: &Module) -> Vec<bool> {
 }
 
 /// A value of `ty` not yet written (`ExprKind::Unset`, V-27): of an array,
-/// each element (of an `F32` one too); of a type of the state of a flow
+/// each element (of an `F32` one too; of elements not opened, an
+/// [`ArrayData::Unset`] of their number); of a type of the state of a flow
 /// (`states`, of [`state_types`]), each field; of another type, one
 /// [`Value::Unset`], which is written whole (no recursion into the types of
 /// the program, R-319).
@@ -336,7 +358,7 @@ pub fn unset(m: &Module, states: &[bool], ty: CTy) -> Value {
     let opened = |t: CTy| matches!(m.tys.kind(t), TyKind::Array(..)) || state(t).is_some();
     build(ty, &mut |t| match m.tys.kind(t) {
         TyKind::Array(e, n) if opened(*e) => Open::Parts(any_array, vec![*e; *n as usize]),
-        TyKind::Array(_, n) => Open::Leaf(Value::Array(ArrayData::Any(vec![Value::Unset; *n as usize]))),
+        TyKind::Array(_, n) => Open::Leaf(Value::Array(ArrayData::Unset(*n))),
         _ => state(t).map_or(Open::Leaf(Value::Unset), |fs| Open::Parts(Value::Struct, fs)),
     })
 }
@@ -405,6 +427,7 @@ pub fn show(v: &Value) -> String {
         Value::Unit => "()".into(),
         Value::Array(ArrayData::F32(xs)) => format!("[F32; {}]", xs.len()),
         Value::Array(ArrayData::Any(xs)) => format!("[{}]", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
+        Value::Array(ArrayData::Unset(n)) => format!("[{}]", vec![show(&Value::Unset); *n as usize].join(", ")),
         Value::Tuple(xs) => format!("({})", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
         Value::Struct(xs) => format!("{{ {} }}", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
         Value::Enum { tag, fields } => {

@@ -244,16 +244,21 @@ impl<'m> Interp<'m> {
                 (Value::Struct(fs) | Value::Tuple(fs) | Value::Enum { fields: fs, .. }, Proj::Field(i)) => {
                     cur = fs.get(*i as usize)?;
                 }
-                (Value::Array(ArrayData::Any(xs)), Proj::Index(i)) => cur = xs.get(*i as usize)?,
-                (Value::Array(ArrayData::F32(xs)), Proj::Index(i)) => {
-                    return if k + 1 == projs.len() { xs.get(*i as usize).map(|x| Leaf::F32(*x)) } else { None };
-                }
+                (Value::Array(a), Proj::Index(i)) => match a {
+                    ArrayData::Any(xs) => cur = xs.get(*i as usize)?,
+                    ArrayData::F32(xs) => {
+                        return if k + 1 == projs.len() { xs.get(*i as usize).map(|x| Leaf::F32(*x)) } else { None };
+                    }
+                    ArrayData::Unset(n) => cur = if i < n { UNSET } else { return None },
+                },
                 _ => return None,
             }
         }
         Some(Leaf::Val(cur))
     }
 
+    /// The leaf at `projs` in `v`, to write: an array of no element written
+    /// on the way is widened ([`ArrayData::widen`]) to write one.
     fn walk_mut<'a>(v: &'a mut Value, projs: &[Proj]) -> Option<LeafMut<'a>> {
         let mut cur = v;
         for (k, p) in projs.iter().enumerate() {
@@ -261,9 +266,16 @@ impl<'m> Interp<'m> {
                 (Value::Struct(fs) | Value::Tuple(fs) | Value::Enum { fields: fs, .. }, Proj::Field(i)) => {
                     cur = fs.get_mut(*i as usize)?;
                 }
-                (Value::Array(ArrayData::Any(xs)), Proj::Index(i)) => cur = xs.get_mut(*i as usize)?,
-                (Value::Array(ArrayData::F32(xs)), Proj::Index(i)) => {
-                    return if k + 1 == projs.len() { xs.get_mut(*i as usize).map(LeafMut::F32) } else { None };
+                (Value::Array(a), Proj::Index(i)) => {
+                    a.widen();
+                    match a {
+                        ArrayData::Any(xs) => cur = xs.get_mut(*i as usize)?,
+                        ArrayData::F32(xs) => {
+                            return if k + 1 == projs.len() { xs.get_mut(*i as usize).map(LeafMut::F32) } else { None };
+                        }
+                        // Widened above.
+                        ArrayData::Unset(_) => return None,
+                    }
                 }
                 _ => return None,
             }
@@ -387,14 +399,20 @@ impl<'m> Interp<'m> {
     pub(super) fn with_f32_slice<T>(&self, s: &SeqRef, f: impl FnOnce(&mut [f32]) -> T) -> Option<T> {
         let mut v = s.root.borrow_mut();
         match Self::walk_mut(&mut v, &s.projs) {
-            Some(LeafMut::Val(Value::Array(ArrayData::F32(xs)))) => {
-                let (a, b) = (s.start as usize, (s.start + s.len) as usize);
-                Some(f(&mut xs[a..b]))
-            }
+            Some(LeafMut::Val(Value::Array(data))) => match data {
+                ArrayData::F32(xs) => {
+                    let (a, b) = (s.start as usize, (s.start + s.len) as usize);
+                    Some(f(&mut xs[a..b]))
+                }
+                ArrayData::Any(_) | ArrayData::Unset(_) => None,
+            },
             _ => None,
         }
     }
 }
+
+/// An element of an [`ArrayData::Unset`], which [`Interp::walk`] finds.
+const UNSET: &Value = &Value::Unset;
 
 /// `v`, read by the node at `span` ([`Interp::read`]).
 #[inline]
