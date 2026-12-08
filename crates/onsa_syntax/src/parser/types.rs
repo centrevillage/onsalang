@@ -229,8 +229,10 @@ impl<'a> Parser<'a> {
                 self.eat(TokenKind::KwRt);
                 self.expect(TokenKind::KwFn)?;
                 // The mark of a function that may capture, `fn!(…)`, touches
-                // the `fn` (§2.5, §4.1, S-1029).
-                if self.at(TokenKind::Bang) && !self.gap(self.peek_index()).is_some() {
+                // the `fn` (§2.5, §4.1, S-1029): one after a blank is the
+                // table's `space_in_fn_bang`; one after a line break is no
+                // mark (the general E0002).
+                if self.peek_gap() != Gap::Newline && self.touches(TokenKind::Bang, true, false) {
                     self.bump();
                 }
                 let l = self.start(NodeKind::FnTypeParams)?;

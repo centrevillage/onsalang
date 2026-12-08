@@ -179,7 +179,14 @@ impl<'a> Parser<'a> {
         let m = self.start(NodeKind::ParamList)?;
         // S-412: the `(` after `fn` of an anonymous function follows
         // the rule of the parameters of a declaration (a blank before it is E0020).
-        self.opens(TokenKind::LParen)?;
+        // After its `!`, whose E0002 takes the blank out too (§2.5, S-1309), a
+        // blank is no error of its own.
+        let after_bang = self.tokens[self.peek_index() - 1].kind == TokenKind::Bang;
+        if around == NodeKind::ClosureExpr && after_bang && self.peek_gap() == Gap::Space {
+            self.expect(TokenKind::LParen)?;
+        } else {
+            self.opens(TokenKind::LParen)?;
+        }
         self.with_nl(false, |p| {
             while !p.at(TokenKind::RParen) {
                 let docs = if docs_taken { p.element_docs() } else { None };

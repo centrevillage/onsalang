@@ -1268,3 +1268,67 @@ fn an_unclosed_bracket_in_a_message_ends_the_form() {
     let d = &parse(&src).diagnostics[0];
     assert_eq!(&src[d.span.start as usize..d.span.end as usize], "assert c, g(", "{d:?}");
 }
+
+/// The row `space_in_fn_bang` (S-1029, W8-21 U2): a blank between `fn` and
+/// the `!` of a function type, or between the `!` and its `(`, is its E0020
+/// (not the `!` of a call, `space_before_bang`), whose one candidate takes
+/// every blank out, after which nothing is reported (the form is gone). A
+/// line break before the `!` is the general E0002 with no candidate.
+#[test]
+fn a_blank_in_the_mark_of_a_function_type_is_its_own_row() {
+    let row = crate::foreign::row(RowId::SpaceInFnBang).message;
+    let param = |t: &str| format!("fn f(g: {t}, x: U32) {{}}\n");
+    for (written, want) in [
+        ("fn !(U32) -> U32", "fn!(U32) -> U32"),
+        ("fn   !(U32) -> U32", "fn!(U32) -> U32"),
+        ("fn! (U32) -> U32", "fn!(U32) -> U32"),
+        ("fn ! (U32) -> U32", "fn!(U32) -> U32"),
+        ("fn !\n  (U32) -> U32", "fn!(U32) -> U32"),
+        ("fn!\n  (U32) -> U32", "fn!(U32) -> U32"),
+        ("rt fn ! (F32) -> F32", "rt fn!(F32) -> F32"),
+        ("fn(fn ! (U32) -> U32) -> U32", "fn(fn!(U32) -> U32) -> U32"),
+        ("[fn !(U32) -> U32; 2]", "[fn!(U32) -> U32; 2]"),
+    ] {
+        e0020(&param(written), &param(want));
+        assert_eq!(messages(&param(written)), [row], "{written}");
+    }
+    e0020("type G = fn !(U32) -> U32\n", "type G = fn!(U32) -> U32\n");
+    let p = parse(&param("fn\n!(U32) -> U32"));
+    assert!(codes(&param("fn\n!(U32) -> U32")) == [Code::E0002] && p.diagnostics[0].fixes.is_empty(), "{p:?}");
+    // The `!` of a call and the `(` after a name keep their rows.
+    let bang = crate::foreign::row(RowId::SpaceBeforeBang).message;
+    assert_eq!(messages(&body("  p.scale !(2)")), [bang]);
+    assert_eq!(messages("fn f (x: U32) {}\n"), [crate::foreign::row(RowId::SpaceBeforeParen).message]);
+}
+
+/// The row `ref_dyn_fn` (R-569, S-1029, W8-21 U2): `&dyn Fn(` and `dyn Fn(`
+/// of Rust as the type of a parameter are its E0020, found before `ref_type`
+/// (one diagnostic), whose one candidate writes `fn!(`, which leaves no
+/// `dyn`. `&dyn FnMut`, `&mut dyn Fn`, a `&dyn Fn` out of a parameter and
+/// `Box<dyn Fn>` keep the rows they had.
+#[test]
+fn dyn_fn_of_rust_in_a_parameter_is_the_function_type_with_the_mark() {
+    let row = crate::foreign::row(RowId::RefDynFn).message;
+    let param = |t: &str| format!("fn f({t}, x: U32) {{}}\n");
+    for (written, want) in [
+        ("g: &dyn Fn(U32) -> U32", "g: fn!(U32) -> U32"),
+        ("g: dyn Fn(U32) -> U32", "g: fn!(U32) -> U32"),
+        ("g: & dyn Fn (U32) -> U32", "g: fn!(U32) -> U32"),
+        ("inout g: dyn Fn(U32)", "inout g: fn!(U32)"),
+        ("g: &dyn Fn()", "g: fn!()"),
+    ] {
+        assert_eq!(messages(&param(written)), [row], "{written}");
+        e0020(&param(written), &param(want));
+    }
+    let closure = "fn f() {\n  let h = fn(g: &dyn Fn(U32) -> U32) -> U32 { g.(1) }\n}\n";
+    e0020(closure, "fn f() {\n  let h = fn(g: fn!(U32) -> U32) -> U32 { g.(1) }\n}\n");
+    let reference = crate::foreign::row(RowId::RefType).message;
+    for other in ["g: &dyn FnMut(U32)", "g: &dyn /* c */ Fn(U32)"] {
+        assert_eq!(messages(&param(other)), [reference], "{other}");
+    }
+    assert_eq!(messages("fn f(x: U32) -> &dyn Fn(U32) {}\n"), [reference]);
+    for other in ["g: &mut dyn Fn(U32)", "g: Box<dyn Fn(U32)>", "g: dyn FnMut(U32)"] {
+        assert!(!messages(&param(other)).iter().any(|m| m == row), "{other}");
+    }
+    assert!(!messages("struct S {\n  g: dyn Fn(U32),\n}\n").iter().any(|m| m == row));
+}

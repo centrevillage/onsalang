@@ -11,8 +11,13 @@ use crate::literal::Literals;
 use crate::token::{Gap, TokenKind};
 
 /// The rows [`space_before_open`] names ([`super::Matcher::many`]).
-pub(super) const SPACE_BEFORE_OPEN_ROWS: &[RowId] =
-    &[RowId::SpaceBeforeParen, RowId::SpaceBeforeBracket, RowId::SpaceBeforeBang, RowId::SpaceBeforeTilde];
+pub(super) const SPACE_BEFORE_OPEN_ROWS: &[RowId] = &[
+    RowId::SpaceBeforeParen,
+    RowId::SpaceBeforeBracket,
+    RowId::SpaceBeforeBang,
+    RowId::SpaceInFnBang,
+    RowId::SpaceBeforeTilde,
+];
 
 /// A blank before a postfix opener that the parser did not read on
 /// (`square (x)`, `xs [0]`, `fn f (x: I32)`, `p.scale !(2)`, `lp ~(x)`;
@@ -26,7 +31,9 @@ pub(super) const SPACE_BEFORE_OPEN_ROWS: &[RowId] =
 /// array type is no list of type arguments), the form is the missing `,`
 /// too (S-387, S-236). A line break before the opener is the missing `,`
 /// in a list, and elsewhere the general E0002 with the line break taken out
-/// (S-89; the parser's `fail_with`).
+/// (S-89; the parser's `fail_with`). The mark `!` of a function type and
+/// the `(` after it are of the row of their own (`fn !(U32)`, `fn! (U32)`,
+/// S-1029); the parser reads no `!` after a line break there (§2.5).
 pub(super) fn space_before_open(c: &Cursor) -> Option<(RowId, Hit)> {
     let d = c.detached.filter(|d| d.at == c.at)?;
     // A line break before a required list is the blank of it (S-412: the
@@ -35,9 +42,14 @@ pub(super) fn space_before_open(c: &Cursor) -> Option<(RowId, Hit)> {
     if newline && !d.required {
         return None;
     }
+    let fn_type = c.top() == Some(NodeKind::FnTypeParams);
     let row = match c.kind(c.at) {
+        TokenKind::LParen if fn_type && c.sig_before(c.at).is_some_and(|b| c.kind(b) == TokenKind::Bang) => {
+            RowId::SpaceInFnBang
+        }
         TokenKind::LParen => RowId::SpaceBeforeParen,
         TokenKind::LBracket => RowId::SpaceBeforeBracket,
+        TokenKind::Bang if fn_type => RowId::SpaceInFnBang,
         TokenKind::Bang => RowId::SpaceBeforeBang,
         TokenKind::Tilde => RowId::SpaceBeforeTilde,
         _ => return None,
@@ -47,7 +59,7 @@ pub(super) fn space_before_open(c: &Cursor) -> Option<(RowId, Hit)> {
         return None;
     }
     let mut fixes = Vec::new();
-    let mark = matches!(row, RowId::SpaceBeforeBang | RowId::SpaceBeforeTilde);
+    let mark = matches!(c.kind(c.at), TokenKind::Bang | TokenKind::Tilde);
     if mark && c.gap_after(c.at).is_some() {
         // A gap between the mark and its `(` (S-412): the one candidate takes
         // both gaps out (`saw ~ (f0)` is one form), after a path of names

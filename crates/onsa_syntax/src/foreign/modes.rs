@@ -8,6 +8,7 @@ pub(super) const REFERENCE_ROWS: &[RowId] = &[
     RowId::RefMutParam,
     RowId::RefMutSelf,
     RowId::RefSelf,
+    RowId::RefDynFn,
     RowId::RefType,
     RowId::RefExpr,
     RowId::RefMutArg,
@@ -53,6 +54,10 @@ pub(super) fn reference(c: &Cursor) -> Option<(RowId, Hit)> {
         }
         Want::Type => {
             let in_param = c.top() == Some(NodeKind::Param);
+            // `&dyn Fn(A) -> R` before `&T` (R-569).
+            if in_param && let Some(hit) = dyn_fn(c, amp, amp + 1) {
+                return Some((RowId::RefDynFn, hit));
+            }
             let in_fn_type = c.top() == Some(NodeKind::FnTypeParams);
             if !is_mut {
                 return found(RowId::RefType, mark, vec![edited.delete("remove the `&`")]);
@@ -100,6 +105,32 @@ pub(super) fn reference(c: &Cursor) -> Option<(RowId, Hit)> {
         }
         _ => None,
     }
+}
+
+/// `dyn Fn(A) -> R` of Rust as the whole type of a parameter (R-569): the
+/// parser read the `dyn` as the type and fails at the `Fn` after it.
+pub(super) fn dyn_fn_after_its_dyn(c: &Cursor) -> Option<Hit> {
+    let d = c.before(c.at)?;
+    let colon = c.sig_before(d).is_some_and(|k| c.kind(k) == TokenKind::Colon);
+    if c.want != Want::Separator(NodeKind::ParamList) || !colon {
+        return None;
+    }
+    dyn_fn(c, d, d)
+}
+
+/// The `dyn Fn(` of Rust whose `dyn` is token `d`, in the type of a
+/// parameter, from token `from` (its `&` or its `dyn`; R-569, S-1029): the
+/// type of a function value that may capture, `fn!(`, the one candidate,
+/// which leaves no `dyn` and takes a blank before the `(` out. Only when the
+/// `dyn`, the `Fn` and the `(` follow one another with no comment or line
+/// break (`dyn FnMut` is no such form).
+fn dyn_fn(c: &Cursor, from: usize, d: usize) -> Option<Hit> {
+    if !c.is_ident(d, "dyn") || !c.is_ident(d + 1, "Fn") || c.kind(d + 2) != TokenKind::LParen {
+        return None;
+    }
+    let start = c.span(from).start;
+    let edit = c.file_span(start, c.span(d + 2).start);
+    hit(c.file_span(start, c.span(d + 1).end), vec![Fix::replace("write `fn!`", edit, "fn!")])
 }
 
 /// The candidates for a reference mark (`&mut `, `mut `, with its blanks:

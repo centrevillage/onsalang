@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// spec = ["§2.5", "§4.1", "§18.1"]
+// fixes = 1
+
+// W8-21 U2/t (S-1029): E0020 for a space between `fn` and `!` of a function type (§2.5, the rule for the marks that
+// stand next to what they belong to: "関数型の `fn` と `!` … 空白を空けると E0020 で、修正候補は空白を除いた形である").
+// The one candidate removes the spaces, as for a name and its mark (`saw ~(f0)`, `p.scale !(2)`). A space after the `!`
+// is the same error (`fn! (U32)`, the mark and its `(`), and a space on both sides is one form whose one candidate
+// removes both (`saw ~ (f0)`, an analogy: §2.5 says it of a name and its mark). The main position is the `!`. The forms
+// are the places a function type stands in (a line break between the `!` and the `(` is the same error with the
+// candidate that removes the break, §2.5: the `(` that opens the list follows the mark directly; the main position is
+// the `(`, on the second line): a parameter, `rt fn`, a function type with an effect row, a parameter of a
+// function type, an alias, and a method.
+// One error per declaration unit (P-01). The type is a parameter type (the place `fn!` stands in), so that the code
+// the candidate leaves has no error of a later stage.
+
+type G = fn!(U32) -> U32                           //~ E0020
+
+pub struct Meter {
+  n: U32,
+}
+
+impl Meter {
+  pub fn run(self, f: fn!(U32) -> U32) -> U32 {    //~ E0020
+    f.(self.n)
+  }
+}
+
+pub fn a_space_before_the_bang(f: fn!(U32) -> U32, x: U32) -> U32 {     //~ E0020
+  f.(x)
+}
+
+pub fn several_spaces_before_the_bang(f: fn!(U32) -> U32, x: U32) -> U32 {  //~ E0020
+  f.(x)
+}
+
+pub fn a_space_after_the_bang(f: fn!(U32) -> U32, x: U32) -> U32 {      //~ E0020
+  f.(x)
+}
+
+pub fn a_space_on_both_sides(f: fn!(U32) -> U32, x: U32) -> U32 { //~ E0020
+  f.(x)
+}
+
+pub rt fn an_rt_function_type(f: rt fn!(F32) -> F32, x: F32) -> F32 {  //~ E0020
+  f.(x)
+}
+
+pub fn a_newline_after_the_bang(f: fn!(U32) -> U32, x: U32) -> U32 {
+  //~ E0020
+  f.(x)
+}
+
+pub fn with_an_effect_row(f: fn!(U32) -> U32 uses {Alloc}, x: U32) -> U32 uses {Alloc} {  //~ E0020
+  f.(x)
+}
+
+pub fn in_the_parameter_of_a_function_type(f: fn(fn!(U32) -> U32) -> U32, n: U32) -> U32 {  //~ E0020
+  f.(fn(y) { y + n })
+}
+
+pub fn fine(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}

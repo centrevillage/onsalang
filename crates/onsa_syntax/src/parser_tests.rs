@@ -1270,11 +1270,21 @@ fn the_mark_of_a_function_type_is_read_where_it_touches_the_fn() {
     {
         assert!(d.contains(want), "{want}: {d}");
     }
-    // A blank or a line break between them is no mark: the error is at the `!`.
-    for gap in ["fn f(g: fn !(U32)) {}\n", "fn f(g: fn\n!(U32)) {}\n"] {
-        assert_eq!(codes(gap), [Code::E0002], "{gap}");
+    // A blank or a line break between them is no mark: the error is at the
+    // `!`, the blank's E0020 (`space_in_fn_bang`, U2) and the general E0002
+    // after a line break.
+    for (gap, code) in [("fn f(g: fn !(U32)) {}\n", Code::E0020), ("fn f(g: fn\n!(U32)) {}\n", Code::E0002)] {
+        assert_eq!(codes(gap), [code], "{gap}");
     }
 }
+
+/// The `!` of an anonymous function with a blank after it (S-1309, W8-21
+/// U2): its E0002 alone, whose candidate takes the blanks out too (§2.5).
+const BLANK_AFTER_THE_BANG: [(&str, &str); 3] = [
+    ("fn ! (x: U32) { x }", "fn(x: U32) { x }"),
+    ("fn! (x: U32) -> U32 { x }", "fn(x: U32) -> U32 { x }"),
+    ("fn  !  (x: U32) { x }", "fn(x: U32) { x }"),
+];
 
 /// S-1029: an anonymous function takes no `!` (§6.1): with its body read,
 /// E0002 at the `!`, whose one candidate takes it out with the blank before
@@ -1285,6 +1295,8 @@ fn an_anonymous_function_with_the_mark_is_an_e0002_whose_candidate_takes_it_out(
     let body = |e: &str| format!("fn f() -> U32 {{\n  let g = {e}\n  g.(1)\n}}\n");
     for (written, want) in
         [("fn!(x: U32) -> U32 { x }", "fn(x: U32) -> U32 { x }"), ("fn !(x: U32) { x }", "fn(x: U32) { x }")]
+            .into_iter()
+            .chain(BLANK_AFTER_THE_BANG)
     {
         let src = body(written);
         let p = parse(&src);

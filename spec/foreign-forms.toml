@@ -769,6 +769,44 @@ impl C {
 }
 ''']
 
+# Rust の `&dyn Fn(A) -> R` と `dyn Fn(A) -> R`（R-569、S-1029）。引数の型に書いた捕捉しうる関数値を、`fn!(A) -> R` にする。
+# 一般の「`,` の無い二つの要素」の E0002 の候補（`dyn, Fn(…)`）は、書き手の意図に当たらない。`ref_type` より先に当たる。
+# `&dyn FnMut(…)` と `impl Fn(…)` は、この行の外（今の扱いのまま）。
+[[form]]
+id = "ref_dyn_fn"
+kind = "foreign"
+origin = "Rust"
+stage = "syntax"
+code = "E0020"
+spec = ["4.1", "18.1"]
+rule = "捕捉しうる関数値を受ける引数の型は `fn!(A) -> R` と書く（`&dyn Fn(A) -> R` や `dyn Fn(A) -> R` は書かない）"
+
+[[form.example]]
+source = '''
+pub fn ap(f: &dyn Fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+'''
+at = "1:14"
+fixed = ['''
+pub fn ap(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn ap(f: dyn Fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+'''
+at = "1:14"
+fixed = ['''
+pub fn ap(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+''']
+
 [[form]]
 id = "ref_type"
 kind = "foreign"
@@ -3340,6 +3378,78 @@ impl Pt {
 pub fn f(inout p: Pt) {
   p.scale!(2)
 }
+''']
+
+# 関数型の `fn` と `!` の間の空白（S-1029、§2.5）。名前と印の空白（`space_before_bang`、`space_before_tilde`）と同じ規則で、
+# 候補は空白を除く形。`!` の後の `(` との間の空白（`fn! (U32)`）と両側の空白（`fn ! (U32)`）も同じ形で、候補は両方を除く一つ。
+# 型の位置に書くので、無名関数のリテラルの `fn !(x: F32) -> F32 { x }` は別の誤りが重なる形（仕様は先の誤りを決めない）で、ここに例を置かない。
+[[form]]
+id = "space_in_fn_bang"
+kind = "foreign"
+origin = "Ruby と Julia"
+stage = "syntax"
+code = "E0020"
+spec = ["2.5", "4.1", "18.1"]
+rule = "関数型の `fn` と `!` は空白を空けずに書く（`fn!(U32) -> U32`）。`!` と `(` の間にも空白を置かない"
+
+[[form.example]]
+source = '''
+pub fn ap(f: fn !(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+'''
+at = "1:17"
+fixed = ['''
+pub fn ap(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn ap(f: fn! (U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+'''
+fixed = ['''
+pub fn ap(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+''']
+
+[[form.example]]
+source = '''
+pub fn ap(f: fn ! (U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+'''
+at = "1:17"
+fixed = ['''
+pub fn ap(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+''']
+
+[[form.example]]
+source = '''
+pub rt fn ap(f: rt fn !(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+'''
+at = "1:23"
+fixed = ['''
+pub rt fn ap(f: rt fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+''']
+
+[[form.example]]
+source = '''
+type G = fn !(U32) -> U32
+'''
+at = "1:13"
+fixed = ['''
+type G = fn!(U32) -> U32
 ''']
 
 [[form]]

@@ -664,6 +664,8 @@ impl<'a> Parser<'a> {
         let m = self.start(NodeKind::ClosureExpr)?;
         let fn_ = self.bump().span;
         let bang = (self.at(TokenKind::Bang) && self.gap(self.peek_index()) != Gap::Newline).then(|| self.bump().span);
+        // The `!` and where a blank after it ends, which goes with it ([`Parser::parse_params`]).
+        let bang = bang.map(|b| (b, if self.peek_gap() == Gap::Space { self.peek().span.start } else { b.end }));
         self.parse_params(false, NodeKind::ClosureExpr)?;
         if self.at_line_end(TokenKind::Arrow) {
             self.bump();
@@ -676,10 +678,10 @@ impl<'a> Parser<'a> {
             return Err(self.fail_noting(Want::Other, TokenKind::LBrace.describe(), found, FN_TYPE_RULE));
         }
         self.parse_block_expr()?;
-        if let Some(bang) = bang {
+        if let Some((bang, after)) = bang {
             // The blank before it too (a comment stays).
             let blank = self.text[fn_.end as usize..bang.start as usize].trim().is_empty();
-            let gone = Span::new(self.file, if blank { fn_.end } else { bang.start }, bang.end);
+            let gone = Span::new(self.file, if blank { fn_.end } else { bang.start }, after);
             let d = Diagnostic::new(Stage::Syntax, Code::E0002, bang, "an anonymous function takes no `!`")
                 .with_found("!".to_string())
                 .with_rule(CLOSURE_BANG_RULE)

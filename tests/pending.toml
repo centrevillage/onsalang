@@ -898,13 +898,6 @@ note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/fixes/e0020_fn_bang_space.onsa"
-reasons = ["S-1029", "S-1309"]
-until = "W8-21"
-note = "`fn !(` の E0020 と空白を除く候補（§2.5）。U2"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/types/fn_bang_forms_run.onsa"
 reasons = ["S-1029", "S-191"]
 until = "W8-09"
