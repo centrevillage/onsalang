@@ -1309,3 +1309,29 @@ fn an_index_of_a_call_of_a_body_not_an_atom_is_not_proved() {
         assert_eq!(of(kind), Err(Rule::V25), "{kind}");
     }
 }
+
+/// V-25 past a `for` that does not run (W8-19 U4/b M-1): of `for i in 5
+/// ..< b % 3 { Y3[i]; Y3[7] }` (`Y3` of 3 elements), the body takes its
+/// indexes `Known` (all is proved there), and past the loop the verifier
+/// proves as before it: `Y3[a % 3]` and not `Y3[a]`.
+#[test]
+fn past_a_for_that_does_not_run_an_index_is_proved_as_before_it() {
+    let of = |past: Option<Expr>| {
+        let mut m = Module::default();
+        let y3 = ints(&mut m, &[5, 6, 7]);
+        let y3 = konst(&mut m, "Y3", y3);
+        let (a, b, i) = (local_at(Types::U32, 0), local_at(Types::U32, 1), local_at(Types::U32, 2));
+        let body = [i, int(7)].map(|x| st(sp(), StmtKind::Expr(known_at(Types::U32, y3.clone(), x)))).into();
+        let hi = binary(BinOp::Rem, b, int(3));
+        let body = Block { stmts: body, value: None };
+        let stmts = vec![st(sp(), StmtKind::ForRange { local: LocalId(2), lo: int(5), hi, body, inclusive: false })];
+        let mut value = known_at(Types::U32, y3.clone(), binary(BinOp::Rem, a, int(3)));
+        if let Some(x) = past {
+            value = binary(BinOp::Add, value, known_at(Types::U32, y3, x));
+        }
+        verify(&with_f(m, vec![Local::value("i", Types::U32)], stmts, value)).map_err(|e| e.rule)
+    };
+    assert_eq!(of(None), Ok(()));
+    assert_eq!(of(Some(local_at(Types::U32, 0))), Err(Rule::V25));
+    assert_eq!(of(Some(int(3))), Err(Rule::V25));
+}

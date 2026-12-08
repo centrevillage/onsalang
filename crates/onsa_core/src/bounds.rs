@@ -20,8 +20,9 @@
 //! write, from the record of the lowering (V-37; the [`Tables`]). The base
 //! of an index of a `Span` or a `Buf` has its length at run time: no index
 //! of one is proved. In the body of a `for` that does not run, all is
-//! proved ([`Env::within`]). A name has the facts of what it names and the
-//! rules are monotone, which the verifier needs (`design/04-core.md`).
+//! proved ([`Env::within`]), and the stage marks none ([`Env::runs`]). A
+//! name has the facts of what it names and the rules are monotone, which
+//! the verifier needs (`design/04-core.md`).
 //!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
@@ -61,7 +62,7 @@ impl Iv {
     }
 
     /// The interval if its values are of a type of the greatest `max`.
-    fn within(self, max: u64) -> Option<Iv> {
+    fn fits(self, max: u64) -> Option<Iv> {
         (self.hi <= max).then_some(self)
     }
 
@@ -232,6 +233,13 @@ impl<'m> Env<'m> {
         self.within(index, Iv::below(n))
     }
 
+    /// Whether the node runs: it is in the body of no `for` that does not
+    /// run. Only the stage asks: it keeps the checks there, which a C
+    /// compiler that cannot see the loop does not run may warn of.
+    pub fn runs(&self) -> bool {
+        self.never == 0
+    }
+
     /// Whether every value of `e` here is of `r` (of none, none is), the
     /// one question of V-25, V-26 and V-37: always in the body of a `for`
     /// that does not run, where nothing runs.
@@ -251,20 +259,20 @@ impl<'m> Env<'m> {
     fn rule(&self, e: &Expr, max: u64) -> Option<Iv> {
         match &e.kind {
             ExprKind::Lit(Lit::Int(_)) | ExprKind::Const(_) | ExprKind::Call { .. } => match self.tables.atom(e)? {
-                Atom::Int(n) => Iv::point(n).within(max),
+                Atom::Int(n) => Iv::point(n).fits(max),
                 Atom::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
             },
             ExprKind::Local(l) => self.local(*l),
             // Of the elements of a table of constants (an index out of it panics).
-            ExprKind::Index { base, .. } => self.leaves(base)?.within(max),
+            ExprKind::Index { base, .. } => self.leaves(base)?.fits(max),
             ExprKind::Block(b) => self.values([b]),
             ExprKind::IfExpr { then, else_, .. } => self.values([then, else_]),
             ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default)),
             ExprKind::Binary { op, lhs, rhs, .. } => self.binary(*op, lhs, rhs, max),
             // A widening keeps the value (§3.3); of a signed or wider type, none.
-            ExprKind::Cast(x) => self.interval(x)?.within(max),
+            ExprKind::Cast(x) => self.interval(x)?.fits(max),
             ExprKind::Field { base, index } => {
-                Iv { lo: 0, hi: u64::from(self.below(base.ty, *index)?).checked_sub(1)? }.within(max)
+                Iv { lo: 0, hi: u64::from(self.below(base.ty, *index)?).checked_sub(1)? }.fits(max)
             }
             ExprKind::Prim { prim: prim @ (Prim::IntMin(_) | Prim::IntMax(_)), args } => {
                 let [a, b] = &args[..] else { return None };
@@ -361,10 +369,10 @@ impl<'m> Env<'m> {
             // `<<` drops the bits it shifts out (§3.4): a value that may lose one wraps below.
             BinOp::Shl => {
                 let k = by()?;
-                Iv { lo: x.lo.checked_shl(k)?, hi: x.hi.checked_shl(k)? }.within(max)
+                Iv { lo: x.lo.checked_shl(k)?, hi: x.hi.checked_shl(k)? }.fits(max)
             }
-            BinOp::Add => Iv { lo: x.lo.checked_add(y.lo)?, hi: x.hi.checked_add(y.hi)? }.within(max),
-            BinOp::Mul => Iv { lo: x.lo.checked_mul(y.lo)?, hi: x.hi.checked_mul(y.hi)? }.within(max),
+            BinOp::Add => Iv { lo: x.lo.checked_add(y.lo)?, hi: x.hi.checked_add(y.hi)? }.fits(max),
+            BinOp::Mul => Iv { lo: x.lo.checked_mul(y.lo)?, hi: x.hi.checked_mul(y.hi)? }.fits(max),
             // Not below 0: the least of `a` is at least the greatest of `b`.
             BinOp::Sub => Some(Iv { lo: x.lo.checked_sub(y.hi)?, hi: x.hi.checked_sub(y.lo)? }),
             BinOp::Div => Some(Iv { lo: x.lo / d.hi, hi: x.hi / d.lo }),
@@ -658,7 +666,7 @@ impl Mark<'_> {
     }
 
     fn mark(&mut self, bounds: &mut Bounds, index: &Expr, base: CTy) {
-        if *bounds == Bounds::Checked && self.env.proved(index, base) {
+        if *bounds == Bounds::Checked && self.env.runs() && self.env.proved(index, base) {
             *bounds = Bounds::Known;
             self.marked = true;
         }

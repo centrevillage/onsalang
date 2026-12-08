@@ -141,6 +141,19 @@ fn all_proved(m: &Module, marked: &Module, n: usize) -> bool {
     known == n
 }
 
+/// Of `m` whose indexes are all in the body of a `for` that does not run:
+/// the verifier takes them all `Known` (all is proved there, V-25), and the
+/// stage leaves them all `Checked` ([`crate::bounds::Env::runs`]).
+fn kept(m: &Module) {
+    let (mut marked, mut all) = (m.clone(), m.clone());
+    crate::bounds::module(&mut marked);
+    let (mut known, mut n) = (0, 0);
+    each_index(&mut marked, &mut |b| known += usize::from(*b == Bounds::Known));
+    each_index(&mut all, &mut |b| (*b, n) = (Bounds::Known, n + 1));
+    assert!(known == 0 && n > 0, "the stage marks none in a body that does not run: {known} of {n}");
+    verify(&all).unwrap_or_else(|e| panic!("{e}"));
+}
+
 /// Of a source of `n` indexes all but one proved at most: whether the stage
 /// proved all ([`all_proved`]). The lowering verifies what it made: the
 /// verifier proves again, on the normal form, what the stage proved before it.
@@ -165,11 +178,19 @@ fn the_variable_of_a_for_is_below_its_end() {
     // `..=` reaches its end.
     assert!(looped(3, 0, 2, true, |i| i));
     assert!(!looped(3, 0, 3, true, |i| i));
-    // A loop that never runs proves all its body reads (nothing there runs): `5..<3`, `i - 3`.
-    assert!(looped(4, 5, 3, false, |i| bin(BinOp::Sub, Overflow::Checked, i, u32_(3))));
-    assert!(looped(4, 5, 3, false, |i| i));
-    assert!(looped(4, 0, 0, false, |i| i) && looped(1, 3, 2, true, |_| u32_(7)));
-    // Past it, nothing more is proved than before.
+    // A loop that never runs proves all its body reads (nothing there runs): `5..<3`, `i - 3`; the
+    // stage keeps their checks (W8-19 U4f: a C compiler that cannot see the loop does not run warns).
+    let unrun = |n, lo, hi, inclusive, index: fn(Expr) -> Expr| {
+        let i = local(Types::U32, 1);
+        kept(&module(TyKind::Array(Types::U32, n), &[Types::U32], |xs| {
+            vec![for_(1, u32_(lo), u32_(hi), inclusive, vec![read(xs, index(i))])]
+        }))
+    };
+    unrun(4, 5, 3, false, |i| bin(BinOp::Sub, Overflow::Checked, i, u32_(3)));
+    unrun(4, 5, 3, false, |i| i);
+    unrun(4, 0, 0, false, |i| i);
+    unrun(1, 3, 2, true, |_| u32_(7));
+    // Past it, nothing more is proved than before, and nothing less (the stage marks again).
     let past = |n| {
         proved(&module(TyKind::Array(Types::U32, 4), &[Types::U32], |xs| {
             vec![for_(1, u32_(5), u32_(3), false, Vec::new()), read(xs, u32_(n))]
@@ -531,6 +552,36 @@ fn the_stage_proves_the_indexes_of_a_source() {
     // `i` up to 4 of `0 ..= 4`, and a local written.
     assert!(d.contains("+ xs[i@4])") && d.contains("+ xs[s])"), "{d}");
     assert_eq!(d.matches("[known ").count(), 7, "{d}");
+}
+
+/// W8-19 U4f: the stage keeps the checks of the body of a `for` that does
+/// not run, of constant ends (`4 ..= 3`) and of an end of an element of a
+/// table (`5 ..< T[a % 3]`, `T` below 3), where a C compiler that cannot
+/// see the loop does not run warns of `xs[7]`; past the loop, it proves
+/// again (U4/b M-1: the body that does not run ends there), `Y3[a % 3]`
+/// and not `Y3[a]`. The verifier takes the body `Known` (all is proved there).
+#[test]
+fn the_stage_keeps_the_checks_of_a_for_that_does_not_run() {
+    let src = "const Y3: [U32; 3] = [5, 6, 7]\nconst T: [U32; 3] = [0, 1, 2]\n\
+               pub fn f(a: U32) -> U32 {\n  var xs = [1, 2, 3]\n  var s = a\n  \
+               for i in 5 ..< T[a % 3] {\n    s = s + xs[i] + Y3[i] + xs[7]\n  }\n  \
+               for i in 4 ..= 3 {\n    s = s + xs[i]\n  }\n  s + Y3[a % 3] + Y3[a]\n}\n";
+    let m = crate::tests::core_unnormalized(src);
+    let d = crate::dump::dump_item(&m, "t.f");
+    for k in ["xs[i@3]", "const t.Y3[i@3]", "xs[7:U32]", "xs[i@4]", "const t.Y3[a]"] {
+        assert!(d.contains(k), "{k}: {d}");
+    }
+    // The element of `T` at the end of the loop, and `Y3[a % 3]` past both loops.
+    assert!(d.contains("T[known (a % 3:U32)]") && d.contains("Y3[known (a % 3:U32)]"), "{d}");
+    assert_eq!(d.matches("[known ").count(), 2, "{d}");
+    // All `Known` but the last index (`Y3[a]`, the last a walk after the children reaches), and all.
+    let known = |but: usize| {
+        let (mut m, mut n) = (m.clone(), 0);
+        each_index(&mut m, &mut |b| (*b, n) = (if n + 1 < but { Bounds::Known } else { *b }, n + 1));
+        assert_eq!(n, 7, "the indexes of `f`");
+        verify(&m).map_err(|e| e.rule)
+    };
+    assert_eq!((known(7), known(8)), (Ok(()), Err(Rule::V25)));
 }
 
 /// R-319: a chain of constants is read once each, on no deep recursion:
@@ -1198,7 +1249,7 @@ fn the_rules_are_monotone() {
         let of = |x, y| {
             in_loops(x, y, |env| {
                 let saved = env.variable(crate::walk::Of::Stmt(&s)).and_then(|v| env.enter(v));
-                let never = env.within(&u32_(0), None);
+                let never = !env.runs();
                 let v = env.interval(&local(U8_, 2)).expect("a value of U8");
                 env.leave(saved);
                 (!never).then_some(v)

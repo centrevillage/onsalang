@@ -31,8 +31,8 @@ use crate::test_support::sweep::Rng;
 use crate::test_support::{diagnostics, doc_of, str_of, tests_of};
 
 /// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 469 before the rules of W8-19, 995 after W8-19 U1a, 1303 after U1b; each
-/// later unit of W8-19 raises it to the number it measures.
-const KNOWN_FLOOR: usize = 1538;
+/// later unit of W8-19 sets it to the number it measures (U4f: one fewer of a body that does not run, eight more of `Pos::PastDead`).
+const KNOWN_FLOOR: usize = 1545;
 /// The least number of forms and tuples of the gate set (the sweep is not empty).
 const FORMS_FLOOR: usize = 1000;
 const TUPLES_FLOOR: usize = 20000;
@@ -453,6 +453,9 @@ enum Pos {
     ForEnd,
     /// `for j in 0 ..= I { s = s + xs[j] }`
     ForEndIncl,
+    /// `for _ in 5 ..< k % 3 { s = s + 1 }`, a loop that runs no turn, then `s = s + xs[I]`: past it, the compiler takes away the
+    /// checks it takes away before it (W8-19 U4/b M-1, a body that does not run ends with it).
+    PastDead,
 }
 
 /// One operand of a form and the values it takes: `lo ..= hi` (written `lo ..< hi + 1` when `incl` is false).
@@ -518,7 +521,7 @@ impl Form {
             Ok(())
         };
         match &self.pos {
-            Pos::Read | Pos::LetRead | Pos::IfCond | Pos::Dest | Pos::FieldDest => once(e, sm),
+            Pos::Read | Pos::LetRead | Pos::IfCond | Pos::Dest | Pos::FieldDest | Pos::PastDead => once(e, sm),
             Pos::AndRhs(lim) => {
                 if e.v[0] < *lim {
                     once(e, sm)?;
@@ -678,6 +681,9 @@ impl Form {
             }
             Pos::ForEndIncl => {
                 let _ = writeln!(t, "for j in 0 ..= {i} {{\ns = s + xs[j]\n}}");
+            }
+            Pos::PastDead => {
+                let _ = writeln!(t, "for _ in 5 ..< k % 3 {{\ns = s + 1\n}}\ns = s + xs[{i}]");
             }
         }
         if self.guard.is_some() {
@@ -1169,14 +1175,11 @@ fn fixed_case(form: Form) -> Case {
 /// The positions the forms written by hand are put in too (each form of `fixed()` once in each place that reads it).
 fn fixed_in_places() -> Vec<Case> {
     let mut out = Vec::new();
+    let places = [Pos::LetRead, Pos::IfCond, Pos::WhileCond, Pos::Dest, Pos::DestBump, Pos::FieldDest, Pos::ForEnd];
     for (i, c) in fixed().into_iter().enumerate() {
         let used: BTreeSet<usize> = c.form.doms.iter().map(|d| d.var).collect();
-        for (j, pos) in
-            [Pos::LetRead, Pos::IfCond, Pos::WhileCond, Pos::Dest, Pos::DestBump, Pos::FieldDest, Pos::ForEnd]
-                .into_iter()
-                .enumerate()
-        {
-            // a form is put in the places that are (form number + place number) divisible by 7: each place gets a seventh of the forms
+        for (j, pos) in places.iter().chain([&Pos::PastDead]).cloned().enumerate() {
+            // a form is put in the places that are (form number + place number) divisible by 7: each place gets a seventh of the forms (`PastDead`, the eighth, those of `LetRead`)
             if (i + j) % 7 != 0 || c.form.guard.is_some() {
                 continue;
             }
