@@ -20,8 +20,8 @@
 // # W8-19 U0/t, spec §9.2, §3.4 (the operators of `U8` and `U16`: the wrapping `+%` `-%` `*%`, the saturating `+|` `*|`, `!`, `^`, `&`, `<<` and `>>` that keep the width of the type), §3.3 (`as U32` widens, `U8.trunc_sat_from(x)`
 // # is the float cut towards zero and cut to 0 ..= 255, NaN is 0), §13.4. The table is `tbl()`: 256 elements, the element at `i` is `i * 3`; so the value of a read is three times the index, and an index of 256 is one past the end.
 // # The C of a build computes a narrow type in a wider one (an `int`): a rule of the compiler that takes the range check away for a `U8` or `U16` index must see the wrapping where the C computes `b + 1` as 256. The functions here
-// # are the forms at the edge: `b = 255` for `b +% 1`, `!b` of 0, a float above 255, `b *| c` that saturates, `w >> 8` of the largest `U16`. Every step of status 0 reads an element of the table (the C check that runs the generated
-// # code under ASan and UBSan reads outside the table where the compiler is wrong); the steps of status 1 are a panic in C and in the interpreter. The values are worked out by hand and are not an output.
+// # are the forms at the edge: `b = 255` for `b +% 1`, `!b` of 0, a float above 255, `b *| c` that saturates, `w >> 8` of the largest `U16`. Every step of status 0 reads an element of the table (the steps run the C of a build with no sanitizer and see
+// # its value and its status alone: a read of C outside the table where the compiler is wrong shows only when it changes one of them); the steps of status 1 are a panic in C and in the interpreter. The values are worked out by hand and are not an output.
 // # `(b +% 1) as U32`: 255 wraps to 0, 254 gives 255 (the last element), 0 gives 1.
 // [[test.host]]
 // name = "c: (b +% 1) as U32 wraps at 255"
