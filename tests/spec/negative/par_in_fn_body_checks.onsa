@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§7", "§5.3", "§5.1", "§5.2", "§8.1", "§12.2", "§18.1"]
 
-// W8-12 U1/t, S-1177 (§7: "本体は、順に頼る形を書けない。外の値は無名関数が捕捉する値と同じく読むだけで（§5.3。代入と `!` の呼び出しは E0701、`inout` 引数と Affine 値は E0712）"). The body
+// W8-12 U1/t, S-1177 (§7: "本体は、順に頼る形を書けない。外の値は無名関数が捕捉する値と同じく読むだけで（§5.3。代入と `!` の呼び出しは E0701、`inout` 引数と Affine 値は E0712、第二級の値は E0710、Shared の値は §5.4 の捕捉と同じ）"). The body
 // of a `par` in an `fn`, a `test` or an anonymous function reads what is outside as an anonymous function reads what it captures (§5.3: "捕捉した値は読み取り専用で、代入すると E0701。
 // `inout` 引数と Affine 値は捕捉できない（E0712）"). E0701: an assignment to a `var` of the function (a whole value, a field), a call of a `!` method on it, and the pass of it as an
 // `inout` argument (the same three forms as negative/closure_capture_write.onsa, with the same code: a captured value is read-only), also when the `var` is one the body of an outer `par`
@@ -235,5 +235,50 @@ pub fn alloc_before_the_par(n: U32) -> U32 uses {Alloc} {
 
 pub fn pure_calls_and_arithmetic(n: U32) -> U32 {
   let ys: [U32; 2] = par i in 0 ..< 2 { (n + i) * 2 }
+  ys[0] + ys[1]
+}
+
+// ---- Second-class and Shared values outside (S-1301, the parent from §7) ----
+
+// S-1301 (§7: "外の値は無名関数が捕捉する値と同じく読むだけで（…第二級の値は E0710、Shared の値は §5.4 の捕捉と同じ）"). The body of a `par` reads what is outside as an anonymous
+// function captures it (§5.3: a second-class value, a `Span` or a function-type parameter of the default mode, cannot be captured, E0710; §5.4 leaves the capture of a Shared value to phase 2,
+// and this version gives an anonymous function that reads one E0200, as negative/closure_capture_shared.onsa and closure_capture_span.onsa show). The `par` is written on one line, so only
+// the line is the position. One error per item (P-01); in the inner `par`, the first read is the one error. A Shared value the body makes itself (a string literal) is no capture (the control).
+
+pub fn reads_a_span(xs: Span[F32], g: F32) -> F32 {
+  let ys: [F32; 4] = par i in 0 ..< 4 { xs[i] * g } //~ E0710
+  ys[0]
+}
+
+pub fn calls_a_function_parameter(f: fn(U32) -> U32) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 { f.(i) } //~ E0710
+  ys[0]
+}
+
+pub fn reads_a_span_in_an_inner_par(xs: Span[F32]) -> F32 {
+  let ys: [[F32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { xs[i * 2 + j] } } //~ E0710
+  ys[0][0]
+}
+
+pub fn reads_a_str(s: Str) -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 { s.len() + i } //~ E0200
+  ys[0]
+}
+
+pub fn reads_a_str_binding() -> U32 {
+  let nm = "gain"
+  let ys: [U32; 2] = par i in 0 ..< 2 { nm.len() + i } //~ E0200
+  ys[0]
+}
+
+pub fn copies_a_str(s: Str) -> U32 {
+  let ys: [Str; 2] = par i in 0 ..< 2 { s } //~ E0200
+  ys[0].len()
+}
+
+// ---- Not an error: a literal the body writes itself ----
+
+pub fn a_literal_in_the_body() -> U32 {
+  let ys: [U32; 2] = par i in 0 ..< 2 { "gain".len() + i }
   ys[0] + ys[1]
 }
