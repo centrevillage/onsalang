@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§5.3", "§5.4", "§4.6", "§5.2"]
 
-// §5.3 (the row of a capturing closure): "外側の値をコピーで捕捉する無名関数。捕捉した値は読み取り専用で、...
-// 既定のモードの関数型の引数（§5.2）に渡せる". A value of a Copy type is captured by copy and read in the
+// §5.3 (the row of a capturing closure): "無名関数は外側の変数を捕捉する（型は §6.1、重なりは §5.2）。
+// 捕捉した変数は読み取り専用で、代入すると E0701". A value of a Copy type is captured and read in the
 // anonymous function, whatever its binding: a scalar, a Copy struct, tuple, array and enum, a function value
 // without a capture (Copy, §4.6), a `T: Copy` value, a `var`, a borrowed parameter, a `move` parameter of a Copy
 // type, `self` of a Copy type, the value read out of an Affine or Shared one before the closure, the parameter

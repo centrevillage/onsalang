@@ -1,7 +1,7 @@
 //! The captures (§5.3, §5.4): an anonymous function is
 //! walked once, in a frame of its own from a new state: it changes no state
-//! outside, and what it captures is a copy made with it, read from no state
-//! (no E0704). The body of a `par` outside a flow body reads what is outside
+//! outside, and what it captures is read-only, read from no state (no
+//! E0704; its variables do not change during the call it is in, S-1305). The body of a `par` outside a flow body reads what is outside
 //! as an anonymous function captures it (§7), in a frame of the same kind.
 //! What a frame captures is the record of the names stage
 //! (`BodyInfo::captures`, in the order of the first reads; D-15).
@@ -98,7 +98,7 @@ impl Walker<'_> {
             let local = &info.locals[l.0 as usize];
             let why = match local.state {
                 Bind::Inout => "is an `inout` parameter",
-                _ if self.kind_of(local.ty) == Some(Kind::Affine) => "is Affine and cannot be copied",
+                _ if self.kind_of(local.ty) == Some(Kind::Affine) => "is Affine",
                 _ => continue,
             };
             let (at, message, note) = match self.is_par(e) {
@@ -112,7 +112,10 @@ impl Walker<'_> {
                 ),
                 false => (
                     self.ast.expr(e).span,
-                    format!("a closure captures outer values by copy; `{}` {why} (§5.3)", local.name),
+                    format!(
+                        "a closure cannot capture an `inout` parameter or an Affine value; `{}` {why} (§5.3)",
+                        local.name
+                    ),
                     "captured value declared here",
                 ),
             };

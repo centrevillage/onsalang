@@ -1,0 +1,152 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§3.5", "§5.3", "§6.1", "§7", "§15.1"]
+// fixes = 0
+
+// S-1305 (§5.2, the last sentence of the E0702 paragraph): "引数か呼び先の式に置いた無名関数（`if`・`match`・ブロック式の
+// 末尾に置いたものも）が捕捉する変数は、... 重なりではその呼び出しの借用の引数と同じに数える". The decision S-1305 adds the
+// callee: "呼び先の式に置いた形（`(fn(b: Bool) -> F32 { if b { xs[0] } else { 0.0 } }).(bump(inout xs))`、無名関数の `inout` の
+// 引数に捕捉した変数を渡す `(fn(inout y: [F32; 4]) -> F32 { … xs[0] }).(inout xs)`）も E0702 である". A closure that stands as
+// the callee of `.(` is a borrowed argument of the call it is called by for the overlap, so the `inout` of its own
+// call and the changes inside its arguments overlap the variable it captures (the changes of §3.5 and §5.2: an `inout`
+// argument, a `!` call, an assignment in a block argument; the order of the closure and the change does not matter).
+// Also the closures that the body of an `rt fn`, a `par`, a closure, a loop and a branch hold, with the callee, the
+// function that takes the closure from another module (`util`, §15.1) and a generic function (§4.5). The closures are one
+// line, so the line of the error is the line of the call (the block assignment: the line of the change). There is no
+// repair candidate (`fixes = 0`). The calls that do not overlap are in values/overlap_capture_ok.onsa. One error per
+// function (P-01).
+
+use util.{S, Bx, Holder, app, app_g, app_io, app_rt, run, bump, bumpk}
+
+// --------------------------------------------------------------- the closure stands as the callee
+
+pub fn callee_and_a_nested_inout() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (fn(b: Bool) -> F32 { if b { xs[0] } else { 0.0 } }).(bump(inout xs)) //~ E0702
+}
+
+pub fn callee_and_its_inout_parameter() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (fn(inout y: [F32; 4]) -> F32 { xs[0] }).(inout xs) //~ E0702
+}
+
+pub fn callee_and_a_scalar() -> U32 {
+  var k: U32 = 1
+  (fn(b: Bool) -> U32 { k }).(bumpk(inout k)) //~ E0702
+}
+
+pub fn callee_and_a_bang_call() -> F32 {
+  var b = Bx { v: [1.0, 2.0, 3.0, 4.0] }
+  (fn(ok: Bool) -> F32 { b.v[0] }).(b.bump!()) //~ E0702
+}
+
+pub fn callee_and_another_field() -> F32 {
+  var s = S { a: [1.0, 2.0, 3.0, 4.0], b: [5.0, 6.0, 7.0, 8.0] }
+  (fn(b: Bool) -> F32 { s.a[0] }).(bump(inout s.b)) //~ E0702
+}
+
+pub fn callee_and_a_block_assignment() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (fn(b: Bool) -> F32 { xs[0] }).({
+    xs[0] = 5.0 //~ E0702
+    true
+  })
+}
+
+pub fn callee_and_an_inner_call_that_writes() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (fn(v: F32) -> F32 { v + xs[0] }).(app(fn(i: U32) -> F32 { 0.0 }, inout xs)) //~ E0702
+}
+
+pub fn callee_that_holds_a_closure_that_captures() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (fn(b: Bool) -> F32 { run(fn(i: U32) -> F32 { xs[i] }, 1) }).(bump(inout xs)) //~ E0702
+}
+
+pub fn callee_is_the_tail_of_an_if_arm(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (if c { fn(b: Bool) -> F32 { xs[0] } } else { fn(b: Bool) -> F32 { 0.0 } }).(bump(inout xs)) //~ E0702
+}
+
+pub fn callee_is_the_tail_of_the_else_arm(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (if c { fn(b: Bool) -> F32 { 0.0 } } else { fn(b: Bool) -> F32 { xs[0] } }).(bump(inout xs)) //~ E0702
+}
+
+pub fn callee_is_the_tail_of_a_match_arm(o: Option[U32]) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  (match o { Some(_) => fn(b: Bool) -> F32 { xs[0] }, None => fn(b: Bool) -> F32 { 0.0 } }).(bump(inout xs)) //~ E0702
+}
+
+pub fn callee_is_the_tail_of_a_block() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  ({ fn(b: Bool) -> F32 { xs[0] } }).(bump(inout xs)) //~ E0702
+}
+
+// -------------------------------------------- an argument closure, in the places a body can stand
+
+pub fn an_inout_parameter_of_the_closure() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_io(fn(inout y: [F32; 4]) -> F32 { xs[0] }, inout xs) //~ E0702
+}
+
+pub rt fn in_an_rt_fn(g: F32) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_rt(fn(i: U32) -> F32 { xs[i] * g }, inout xs) //~ E0702
+}
+
+pub fn a_move_parameter_is_captured(move xs: [F32; 4]) -> F32 {
+  app(fn(i: U32) -> F32 { xs[i] }, inout xs) //~ E0702
+}
+
+pub fn in_the_body_of_a_par() -> [F32; 4] {
+  par i in 0 ..< 4 {
+    var t = [1.0, 2.0, 3.0, 4.0]
+    app(fn(j: U32) -> F32 { t[j] }, inout t) //~ E0702
+  }
+}
+
+pub fn in_the_body_of_a_closure() -> F32 {
+  run(fn(n: U32) -> F32 {
+    var t = [1.0, 2.0, 3.0, 4.0]
+    app(fn(j: U32) -> F32 { t[j] }, inout t) //~ E0702
+  }, 1)
+}
+
+pub fn in_a_branch(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  if c {
+    app(fn(i: U32) -> F32 { xs[i] }, inout xs) //~ E0702
+  } else {
+    0.0
+  }
+}
+
+pub fn in_a_loop(n: U32) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  var t = 0.0
+  for _ in 0 ..< n {
+    t = t + app(fn(i: U32) -> F32 { xs[i] }, inout xs) //~ E0702
+  }
+  t
+}
+
+pub fn a_generic_function_takes_the_closure() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_g(fn(i: U32) -> F32 { xs[i] }, inout xs) //~ E0702
+}
+
+pub fn the_call_goes_through_a_function_value(g: fn(fn!(U32) -> F32, inout [F32; 4]) -> F32) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  g.(fn(i: U32) -> F32 { xs[i] }, inout xs) //~ E0702
+}
+
+pub fn the_call_through_a_function_value_and_the_inout_first(g: fn(inout [F32; 4], fn!(U32) -> F32) -> F32) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  g.(inout xs, fn(i: U32) -> F32 { xs[i] }) //~ E0702
+}
+
+pub fn the_call_through_a_function_field(h: Holder) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  h.g.(fn(i: U32) -> F32 { xs[i] }, bump(inout xs)) //~ E0702
+}

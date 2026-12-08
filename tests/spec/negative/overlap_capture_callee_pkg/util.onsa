@@ -1,0 +1,52 @@
+pub struct S {
+  a: [F32; 4],
+  b: [F32; 4],
+}
+
+pub struct Holder {
+  g: fn(fn!(U32) -> F32, Bool) -> F32,
+}
+
+pub struct Bx {
+  v: [F32; 4],
+}
+
+impl Bx {
+  pub fn bump(inout self) -> Bool {
+    self.v[0] = 5.0
+    true
+  }
+}
+
+pub fn app(f: fn!(U32) -> F32, inout b: [F32; 4]) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn app_g[T: Copy](f: fn!(U32) -> T, inout b: [T; 4]) -> T {
+  f.(0)
+}
+
+pub fn app_io(f: fn!(inout [F32; 4]) -> F32, inout b: [F32; 4]) -> F32 {
+  var t = [0.0; 4]
+  f.(inout t)
+}
+
+pub rt fn app_rt(f: rt fn!(U32) -> F32, inout b: [F32; 4]) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn run(f: fn!(U32) -> F32, n: U32) -> F32 {
+  f.(n)
+}
+
+pub fn bump(inout xs: [F32; 4]) -> Bool {
+  xs[0] = 5.0
+  true
+}
+
+pub fn bumpk(inout k: U32) -> Bool {
+  k = 5
+  true
+}

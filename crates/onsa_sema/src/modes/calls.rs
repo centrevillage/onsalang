@@ -57,7 +57,7 @@ impl Walker<'_> {
             (Some(_), None) => bug(Some(self.ast.expr(callee).span), "a method call with no receiver"),
             (None, _) => None,
         };
-        let (later, passed, index) = self.exclusive(receiver, args, &takes);
+        let (later, passed, index) = self.exclusive((receiver.is_none().then_some(callee), receiver), args, &takes);
         let outer = std::mem::take(&mut self.inside.after_call);
         // The callee is evaluated before the arguments, out of the window of the call (§3.5, S-799).
         if receiver.is_none() {

@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§5.3", "§4.6"]
 
-// §5.3 (the row of a capturing closure): "外側の値をコピーで捕捉する無名関数" (`array.from_fn(fn(i) { k * i })`),
-// run in the interpreter: the closure reads the value that it captured, the copy at the time of the call (the
+// §5.3 (the row of a capturing closure): "無名関数は外側の変数を捕捉する" (`array.from_fn(fn(i) { k * i })`),
+// run in the interpreter: the closure reads the value that it captured, the value at the time of the call (the
 // `var` changed after the call does not change what was built), and a closure inside a closure reads the
 // parameter of the outer one. The check of the same shapes with more kinds of Copy values is
 // values/closure_capture_copy.onsa (this version runs an anonymous function only as the argument of

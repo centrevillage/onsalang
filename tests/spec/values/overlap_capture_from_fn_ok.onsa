@@ -1,0 +1,138 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§3.5", "§5.3"]
+
+// S-1305 (§5.2 the last sentence of the E0702 paragraph, §3.5), the values of the calls that stay valid, where the
+// closure is written in the argument of `array.from_fn` (the only place an anonymous function runs in this version, so the
+// calls through function values of values/overlap_capture_ok.onsa are only checked there). "数えるのは、その無名関数を
+// 渡すか呼ぶ呼び出しだけである": the call that holds the closure is the `array.from_fn`, so an outer call that writes the
+// variable in another argument (`take_rev(array.from_fn(fn(i) { k + i }), bump(inout k))`) is no overlap. The arguments
+// are evaluated from left to right (§3.5): the closure reads the variable when `from_fn` is called, the value the variable
+// has there, before or after a change written to its left or right in the same list. The values are worked out from §3.5
+// by hand. An assignment evaluates its right side first, so a closure on the right that reads the destination reads the
+// old value (`xs = array.from_fn(fn(i) { xs[3 - i] })`). The elements of a struct literal are values taken in the written
+// order and are no arguments of a call (§3.5), as in tests/host/from_fn_order_c.onsa.
+
+use std.array
+
+pub struct R3 {
+  a: U32,
+  b: [U32; 3],
+  c: U32,
+}
+
+pub fn bump(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+pub fn take(a: U32, b: [U32; 3]) -> U32 {
+  b[0] * 100 + b[1] * 10 + b[2] + a * 1000
+}
+
+pub fn take_rev(b: [U32; 3], a: U32) -> U32 {
+  b[0] * 100 + b[1] * 10 + b[2] + a * 1000
+}
+
+pub fn outer2(inout b: [U32; 4], v: U32) {
+  b[0] = v
+}
+
+pub fn total(a: [U32; 4]) -> U32 {
+  a[0] + a[1] + a[2] + a[3]
+}
+
+pub fn both(a: [U32; 4], b: [U32; 4]) -> U32 {
+  a[0] * 100 + b[1]
+}
+
+test "the closure is built before the change that stands to its right" {
+  var k: U32 = 1
+  let r = take_rev(array.from_fn(fn(i) { k + i }), bump(inout k))
+  // from_fn first: [1, 2, 3]; then bump: k = 2, a = 2: 123 + 2000
+  assert r == 2123
+  assert k == 2
+}
+
+test "the closure is built after the change that stands to its left" {
+  var k: U32 = 1
+  let r = take(bump(inout k), array.from_fn(fn(i) { k + i }))
+  // bump first: k = 2, a = 2; then from_fn: [2, 3, 4]: 234 + 2000
+  assert r == 2234
+  assert k == 2
+}
+
+test "an inner call finishes before the outer inout is written" {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  outer2(inout xs, total(array.from_fn(fn(i) { xs[i] })))
+  // total of the old xs is 100, then xs[0] = 100
+  assert xs[0] == 100
+  assert xs[1] == 20
+  assert xs[3] == 40
+}
+
+test "the receiver of a bang call is written after the closure is built" {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  xs.fill!(total(array.from_fn(fn(i) { xs[i] })))
+  // total of the old xs is 100 and every element becomes 100
+  assert xs[0] == 100
+  assert xs[3] == 100
+}
+
+test "two reads of the variable in one call" {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  let r = both(array.from_fn(fn(i) { xs[i] }), array.from_fn(fn(i) { xs[3 - i] }))
+  // a[0] = 10, b[1] = xs[2] = 30
+  assert r == 1030
+}
+
+test "a closure and the variable itself read in one call" {
+  let xs: [U32; 4] = [10, 20, 30, 40]
+  let r = both(array.from_fn(fn(i) { xs[i] + 1 }), xs)
+  // a[0] = 11, b[1] = 20
+  assert r == 1120
+}
+
+test "a change in the same argument before the closure is built" {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  let r = total({
+    xs[0] = 5
+    array.from_fn(fn(i) { xs[i] })
+  })
+  // xs[0] is 5 when the closure is built: 5 + 20 + 30 + 40
+  assert r == 95
+  assert xs[0] == 5
+}
+
+test "the destination of an assignment is read by the closure on the right" {
+  var xs: [U32; 4] = [10, 20, 30, 40]
+  xs = array.from_fn(fn(i) { xs[3 - i] })
+  // the right side is evaluated first, with the old xs: reversed
+  assert xs[0] == 40
+  assert xs[1] == 30
+  assert xs[2] == 20
+  assert xs[3] == 10
+}
+
+test "a struct literal takes its elements in the written order" {
+  var k: U32 = 1
+  let r = R3 { a: bump(inout k), b: array.from_fn(fn(i) { k * 10 + i }), c: bump(inout k) }
+  // a = 2 (k = 2), b = [20, 21, 22], c = 3 (k = 3)
+  assert r.a == 2
+  assert r.b[0] == 20
+  assert r.b[2] == 22
+  assert r.c == 3
+}
+
+test "a closure built after a call in a row sees the changed variable" {
+  var k: U32 = 1
+  let a: [U32; 3] = array.from_fn(fn(i) { k + i })
+  let n = bump(inout k)
+  let b: [U32; 3] = array.from_fn(fn(i) { k + i })
+  // a = [1, 2, 3] with k = 1; b = [2, 3, 4] with k = 2
+  assert n == 2
+  assert a[0] == 1
+  assert b[0] == 2
+  assert b[2] == 4
+}

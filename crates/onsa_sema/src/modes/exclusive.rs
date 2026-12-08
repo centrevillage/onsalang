@@ -1,5 +1,6 @@
 //! The exclusivity of the places of one call (§5.2, §3.5; S-193, S-799):
-//! its arguments that are places, which overlap one another
+//! its arguments that are places and the variables the anonymous functions
+//! in its arguments and callee capture (S-1305), which overlap one another
 //! or a change made in another argument (E0702); and of the base of an
 //! index, with a change made in its index (S-1275).
 
@@ -7,7 +8,7 @@ use std::rc::Rc;
 
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
-use onsa_syntax::ast::{Arg, ExprId, Mode};
+use onsa_syntax::ast::{Arg, ExprId, ExprKind, Mode};
 
 use super::calls::Takes;
 use super::check::{Changed, Walker};
@@ -17,6 +18,7 @@ use super::scoped::Reader;
 use super::walk::Pos;
 use crate::Kind;
 use crate::body::LocalId;
+use crate::names::body::PathRes;
 use crate::sources::{Cx, Leaf, Open, What, leaves};
 
 /// A place an argument of a call passes (E0702, [`crate::sources::leaves`]):
@@ -25,7 +27,8 @@ use crate::sources::{Cx, Leaf, Open, What, leaves};
 /// elements opened in it, at every depth (`opened`),
 /// the expression that gives the place (`at`: the argument, an element, a tail),
 /// how it is passed, its place, its root if a binding of the index (S-796),
-/// and why it is read at a `move` parameter or receiver ([`Read`]).
+/// why it is read at a `move` parameter or receiver ([`Read`]), and the
+/// anonymous function that captures it, whose expression `at` is (S-1305).
 pub(super) struct Passed {
     arg: ExprId,
     up: ExprId,
@@ -36,6 +39,7 @@ pub(super) struct Passed {
     place: Place,
     via: Option<LocalId>,
     read: Option<Read>,
+    by: Option<ExprId>,
 }
 
 impl Passed {
@@ -89,9 +93,11 @@ impl Walker<'_> {
     /// ([`Walker::ends_inside`]). And the places passed, by their roots too
     /// (looked up there: linear in the places of no root in common), for
     /// the changes made in the other arguments ([`Walker::changed_in_args`]).
+    /// What the anonymous functions at the tails of the `callee` capture
+    /// counts as borrowed too (S-1305), its other values not (S-806).
     pub(super) fn exclusive(
         &mut self,
-        receiver: Option<(ExprId, Mode)>,
+        (callee, receiver): (Option<ExprId>, Option<(ExprId, Mode)>),
         args: &[Arg],
         takes: &[Takes],
     ) -> (Vec<(Span, LocalId)>, Vec<Passed>, ByRoot) {
@@ -100,6 +106,10 @@ impl Walker<'_> {
             Takes::Element => None,
         });
         let mut passed = Vec::new();
+        if let Some(x) = callee {
+            let opened: Rc<[ExprId]> = Rc::new([]);
+            leaves(self.cx(), x, Open::No).iter().for_each(|l| self.pass_captures(l, (x, &opened), &mut passed));
+        }
         for (x, m) in receiver.into_iter().chain(params) {
             let leaves = leaves(self.cx(), x, Open::Arg);
             if m == Mode::Borrow {
@@ -114,7 +124,7 @@ impl Walker<'_> {
             // The tails of one unit are not passed at once (S-1113).
             let mut earlier = earlier.filter(|a| !a.unit_of(b) && !b.unit_of(a) && (excl(b) || excl(a)));
             if let Some(a) = earlier.find(|a| self.deps.meets(&a.place, &b.place)) {
-                later.push((self.ast.expr(b.at).span, b.place.root));
+                later.push((self.spot(b), b.place.root));
                 let d = self.overlapping(a, b);
                 self.report(d);
             }
@@ -123,19 +133,49 @@ impl Walker<'_> {
     }
 
     /// The places the argument `x` passes as `m`, of its leaves `leaves`,
-    /// pushed on `passed`.
+    /// and those its anonymous functions capture ([`Walker::pass_captures`]), pushed on `passed`.
     fn pass(&mut self, leaves: Vec<Leaf>, x: ExprId, m: Mode, passed: &mut Vec<Passed>) {
         let mut opened: Vec<_> = leaves.iter().flat_map(|l| [l.up, l.arg]).filter(|&a| a != x).collect();
         opened.sort_unstable();
         opened.dedup();
         let opened: Rc<[ExprId]> = opened.into();
         for leaf in leaves {
-            let What::Place(b) = leaf.what else { continue };
+            let What::Place(b) = leaf.what else {
+                self.pass_captures(&leaf, (x, &opened), passed);
+                continue;
+            };
             let Some(place) = place_of(self.ast, self.names, b) else {
                 bug(Some(self.ast.expr(b).span), "a place leaf with no place")
             };
             passed.push(self.passed(&leaf, (x, &opened), m, place.then(&leaf.over)));
         }
+    }
+
+    /// S-1305 (§5.2): the leaf `leaf` of `x` (an argument or a callee),
+    /// when an anonymous function, passes each variable it captures (the
+    /// names stage's record, those of the ones inside it too) whole, as a
+    /// borrowed argument of the call; the one judgment of both walks (D-15).
+    fn pass_captures(&self, leaf: &Leaf, (outer, opened): (ExprId, &Rc<[ExprId]>), passed: &mut Vec<Passed>) {
+        let What::Value(v) = leaf.what else { return };
+        if !matches!(self.ast.expr(v).kind, ExprKind::Closure { .. }) {
+            return;
+        }
+        for &root in self.info.captures.get(&v).into_iter().flatten() {
+            let (place, via, by) = (Place { root, proj: Vec::new() }, self.deps.indexed(root).then_some(root), Some(v));
+            let (arg, up, opened) = (leaf.arg, leaf.up, opened.clone());
+            passed.push(Passed { arg, up, outer, opened, at: v, mode: Mode::Borrow, place, via, read: None, by });
+        }
+    }
+
+    /// Where `p` is: of a capture, the first name of its variable in the
+    /// body of the anonymous function (in one inside it too), or the
+    /// anonymous function when there is none (a hole of a string).
+    fn spot(&self, p: &Passed) -> Span {
+        let Some(f) = p.by else { return self.ast.expr(p.at).span };
+        let within = self.ast.expr(f).span;
+        let names = self.names.paths.iter().filter(|(_, r)| matches!(r, PathRes::Local(b) if b.0 == p.place.root.0));
+        let spans = names.map(|(&e, _)| self.ast.expr(e).span).filter(|s| within.contains(s.start));
+        spans.min_by_key(|s| (s.start, s.end)).unwrap_or(within)
     }
 
     /// The index `index` of `base` (§3.5, §5.2, S-1275), walked as an
@@ -188,15 +228,28 @@ impl Walker<'_> {
             None if mode == Mode::Move => place.proj.clear(),
             _ => {}
         }
-        let via = self.deps.indexed(place.root).then_some(place.root);
-        Passed { arg: leaf.arg, up: leaf.up, outer, opened: opened.clone(), at: leaf.at, mode, place, via, read }
+        let (via, opened) = (self.deps.indexed(place.root).then_some(place.root), opened.clone());
+        Passed { arg: leaf.arg, up: leaf.up, outer, opened, at: leaf.at, mode, place, via, read, by: None }
     }
 
     /// The E0702 of `b`, which overlaps the earlier `a`: "twice" of two of
     /// one mode, else "and" (§5.2's two forms), of their root, or of the
     /// arguments as written when one is a binding of the index (S-796), noted
-    /// at it; noted at `a`.
+    /// at it; noted at `a`. Of a capture, [`Walker::with_capture`].
     fn overlapping(&self, a: &Passed, b: &Passed) -> Diagnostic {
+        if let Some((c, p)) = [(a, b), (b, a)].into_iter().find(|(c, _)| c.by.is_some()) {
+            let (c_text, p_text, how) = (self.passed_text(c), self.passed_text(p), how(p.mode));
+            let c_text = if c_text == p_text { String::new() } else { format!("`{c_text}` is ") };
+            let message = format!(
+                "`{p_text}` is passed {how} and {c_text}captured by an anonymous function of the same call; the places may overlap (§5.2)"
+            );
+            let note = |q: &Passed| match q.by {
+                Some(_) => "captured here".to_string(),
+                None => format!("{} here", how.trim_start_matches("as ")),
+            };
+            let d = self.at_later(message, (self.spot(a), note(a)), (self.spot(b), note(b)), &[a, b]);
+            return self.with_capture(d, c);
+        }
         let n = &self.info.locals[a.place.root.0 as usize].name;
         let text = |p: &Passed| self.passed_text(p);
         let derived = a.via.is_some() || b.via.is_some();
@@ -230,8 +283,18 @@ impl Walker<'_> {
             };
             (message, format!("{} here", how(a.mode).trim_start_matches("as ")))
         };
-        let (x, y) = (self.ast.expr(a.at).span, self.ast.expr(b.at).span);
-        self.at_later(message, (x, note.clone()), (y, note), &[a, b])
+        self.at_later(message, (self.spot(a), note.clone()), (self.spot(b), note), &[a, b])
+    }
+
+    /// The E0702 `d` of `c`, when a capture (S-1305), with no candidate (one
+    /// may mean the value before the call or after the change): a note of
+    /// how to read the value from before the call.
+    fn with_capture(&self, d: Diagnostic, c: &Passed) -> Diagnostic {
+        let Some(_) = c.by else { return d };
+        let n = &self.info.locals[c.place.root.0 as usize].name;
+        d.with_rule(format!(
+            "to read the value from before the call, copy it first (`let old = {n}`) and capture `old`"
+        ))
     }
 
     /// The E0702 of two places of one call, at `a` or `b`, whichever is
@@ -242,7 +305,7 @@ impl Walker<'_> {
         let ((first, note), last) = if b.0.start < a.0.start { (b, a.0) } else { (a, b.0) };
         let d = Diagnostic::new(Stage::Modes, Code::E0702, last, message).with_note(first, note);
         let d = [(Read::Copied, COPIED), (Read::Unknown, UNKNOWN)].into_iter().fold(d, |d, (read, note)| {
-            (of.iter().filter(|p| p.read == Some(read))).fold(d, |d, p| d.with_note(self.ast.expr(p.at).span, note))
+            (of.iter().filter(|p| p.read == Some(read))).fold(d, |d, p| d.with_note(self.spot(p), note))
         });
         of.iter().filter_map(|p| p.via).fold(d, |d, l| {
             let (at, note) = self.bound_note(l);
@@ -250,9 +313,13 @@ impl Walker<'_> {
         })
     }
 
-    /// The argument `p` as written (on more than one line, its name and path).
+    /// The argument `p` as written (on more than one line, its name and
+    /// path); a capture, its variable.
     fn passed_text(&self, p: &Passed) -> String {
-        self.place_text(self.ast.expr(p.at).span, &[], &p.place)
+        match p.by {
+            Some(_) => self.info.locals[p.place.root.0 as usize].name.clone(),
+            None => self.place_text(self.ast.expr(p.at).span, &[], &p.place),
+        }
     }
 
     /// The E0702 of the changes (§7) made while the arguments of a call were
@@ -284,7 +351,7 @@ impl Walker<'_> {
         let all: Vec<ExprId> =
             passed.iter().enumerate().filter(fresh).flat_map(|(_, p)| p.opened.iter().copied()).collect();
         for Changed { place: w, at, release, .. } in window {
-            let span = |p: &Passed| self.ast.expr(p.at).span;
+            let span = |p: &Passed| self.spot(p);
             let within = |e: ExprId| self.ast.expr(e).span.start <= at.start && at.end <= self.ast.expr(e).span.end;
             // In the unit `u` and in none opened in it (of those the change is in, as many as the nesting).
             let inside: Vec<ExprId> = all.iter().copied().filter(|&e| within(e)).collect();
@@ -300,6 +367,12 @@ impl Walker<'_> {
             }
             let (changed, arg) = (self.place_text(*at, &[], w), self.passed_text(q));
             let (message, note) = match of {
+                Window::Call if q.by.is_some() => (
+                    format!(
+                        "`{changed}` is changed in another argument while `{arg}` is captured by an anonymous function of the same call; the places may overlap (§3.5, §5.2)"
+                    ),
+                    "captured here".to_string(),
+                ),
                 Window::Call => (
                     format!(
                         "`{changed}` is changed in another argument while `{arg}` is passed {} in the same call; the places may overlap (§3.5, §5.2)",
@@ -315,7 +388,7 @@ impl Walker<'_> {
                 ),
             };
             let d = self.at_later(message, (span(q), note), (*at, "changed here".to_string()), &[q]);
-            self.m.found.push(d);
+            self.m.found.push(self.with_capture(d, q));
             found = true;
         }
         copies.into_iter().for_each(|(l, by, b)| self.restore(r, l, (by, Some(b))));

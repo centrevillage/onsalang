@@ -1,0 +1,330 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.3", "§3.5", "§5.4"]
+
+// S-1305 (§5.2, the last sentence of the E0702 paragraph), the calls that stay valid next to the errors of
+// negative/overlap_capture_args.onsa and negative/overlap_capture_callee_pkg. "引数か呼び先の式に置いた無名関数 ... が捕捉する
+// 変数は ... 重なりではその呼び出しの借用の引数と同じに数える": a closure counts only in the call it is passed to or called by,
+// as a read of the whole variable. So no overlap is made by: a call that finishes inside an argument of an outer call that
+// writes (`outer2(inout xs, apply2(fn … xs … , true))`, as `outer2(inout xs, first(xs))`, §3.5 "値を作るだけの引数"); two
+// reads (`two(fn … xs …, fn … xs …)`, `both(fn … xs …, xs)`); a borrowed parameter or `self` that is captured; the
+// captured variable that is another variable than the one written (another array, a binding of the closure, a variable that
+// the block of the argument declares); a Copy binding of a match arm, "束縛した時点の値で、重ならない" (§5.2); a change
+// written inside the same argument before the closure ("他の引数の中でない"); the destination of an assignment, which is
+// not an argument (§3.5 "代入は右辺を先に評価"); a change in the expression of the callee ("呼び先の式 ... その中の変更は
+// 窓の外", §3.5); a function value that is a parameter, which is called with an argument that writes (the closure it holds
+// belongs to the caller, where the call is the one to check); a closure that captures nothing; a closure that captures
+// the variable by a copy `let old = xs` written before (the way the decision S-1305 gives to write it). The values that
+// can be seen (`array.from_fn` written in the argument) are in values/overlap_capture_from_fn_ok.onsa. No error is expected.
+
+pub struct S {
+  a: [F32; 4],
+  b: [F32; 4],
+}
+
+pub struct Tbl {
+  table: [F32; 4],
+  g: F32,
+}
+
+impl Tbl {
+  pub fn sum_with(self, f: fn!(U32) -> F32) -> F32 {
+    f.(0) + f.(1)
+  }
+
+  pub fn upd(inout self, f: fn!(U32) -> F32) -> F32 {
+    self.g = 2.0
+    f.(0)
+  }
+
+  pub fn scaled(self, inout out: [F32; 4]) -> F32 {
+    app(fn(i: U32) -> F32 { self.table[i] * self.g }, inout out)
+  }
+}
+
+pub fn app(f: fn!(U32) -> F32, inout b: [F32; 4]) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn app_g[T: Copy](f: fn!(U32) -> T, inout b: [T; 4]) -> T {
+  f.(0)
+}
+
+pub rt fn app_rt(f: rt fn!(U32) -> F32, inout b: [F32; 4]) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn apply2(f: fn!(U32) -> F32, ok: Bool) -> F32 {
+  if ok { f.(0) } else { 0.0 }
+}
+
+pub fn outer2(inout b: [F32; 4], v: F32) {
+  b[0] = v
+}
+
+pub fn mk(f: fn!(U32) -> F32) -> [F32; 4] {
+  [f.(0), f.(1), f.(2), f.(3)]
+}
+
+pub fn both_move(f: fn!(U32) -> F32, move a: [F32; 4]) -> F32 {
+  f.(0) + a[1]
+}
+
+pub fn two(f: fn!(U32) -> F32, g: fn!(U32) -> F32) -> F32 {
+  f.(0) + g.(1)
+}
+
+pub fn both(f: fn!(U32) -> F32, a: [F32; 4]) -> F32 {
+  f.(0) + a[1]
+}
+
+pub fn bump(inout xs: [F32; 4]) -> Bool {
+  xs[0] = 5.0
+  true
+}
+
+pub fn reset(inout o: Option[[F32; 4]]) -> Bool {
+  o = None
+  true
+}
+
+pub fn param_callee(f: fn!(Bool) -> F32, inout b: [F32; 4]) -> F32 {
+  f.(bump(inout b))
+}
+
+// ------------------------------------------------------ the call that holds the closure finishes first
+
+pub fn an_inner_call_finishes_before_the_outer_inout() {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  outer2(inout xs, apply2(fn(i: U32) -> F32 { xs[i] }, true))
+}
+
+pub fn an_inner_call_finishes_before_the_receiver_is_written() {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  xs.fill!(apply2(fn(i: U32) -> F32 { xs[i] }, true))
+}
+
+pub fn an_inner_call_in_a_nested_call() {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  outer2(inout xs, apply2(fn(i: U32) -> F32 { xs[i] }, true) + 1.0)
+}
+
+pub fn a_callee_closure_finishes_before_the_outer_inout() {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  outer2(inout xs, (fn(b: Bool) -> F32 { xs[0] }).(true))
+}
+
+// ------------------------------------------------------------------------------ the reads
+
+pub fn two_closures_read_the_same_variable() -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  two(fn(i: U32) -> F32 { xs[i] }, fn(i: U32) -> F32 { xs[3 - i] })
+}
+
+pub fn a_closure_and_the_variable_read() -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  both(fn(i: U32) -> F32 { xs[i] }, xs)
+}
+
+pub fn a_closure_of_a_var_and_the_variable_read() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  xs[0] = 7.0
+  both(fn(i: U32) -> F32 { xs[i] }, xs)
+}
+
+pub fn a_copy_value_is_passed_to_a_move_parameter_without_the_mark() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  xs[0] = 7.0
+  both_move(fn(i: U32) -> F32 { xs[i] }, xs)
+}
+
+pub fn a_function_value_is_called_with_a_closure_and_another_array(g: fn(fn!(U32) -> F32, inout [F32; 4]) -> F32) -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  var ys = [1.0, 2.0, 3.0, 4.0]
+  g.(fn(i: U32) -> F32 { xs[i] }, inout ys)
+}
+
+pub fn a_borrowed_parameter_is_captured(xs: [F32; 4]) -> F32 {
+  var ys = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 { xs[i] }, inout ys)
+}
+
+pub fn self_is_captured_while_another_variable_is_written(t: Tbl) -> F32 {
+  var out = [1.0, 2.0, 3.0, 4.0]
+  t.scaled(inout out)
+}
+
+pub fn the_table_is_captured_and_the_receiver_is_another_variable() -> F32 {
+  var a = Tbl { table: [1.0, 2.0, 3.0, 4.0], g: 1.0 }
+  let b = Tbl { table: [1.0, 2.0, 3.0, 4.0], g: 1.0 }
+  a.upd!(fn(i: U32) -> F32 { b.table[i] })
+}
+
+// ------------------------------------------------------- another variable than the one written
+
+pub fn another_array_is_written() -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  var ys = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 { xs[i] }, inout ys)
+}
+
+pub fn another_array_is_changed_by_a_nested_call() -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  var ys = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, bump(inout ys))
+}
+
+pub fn a_binding_of_the_closure_is_not_captured() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 {
+    let t = [1.0; 4]
+    t[i]
+  }, inout xs)
+}
+
+pub fn the_block_of_the_argument_writes_its_own_variable() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, {
+    var ys: [F32; 4] = [5.0, 6.0, 7.0, 8.0]
+    ys[0] = 5.0
+    ys[1] > 1.0
+  })
+}
+
+pub fn a_generic_function_and_another_array() -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  var ys = [1.0, 2.0, 3.0, 4.0]
+  app_g(fn(i: U32) -> F32 { xs[i] }, inout ys)
+}
+
+pub fn a_loop_variable_is_captured(n: U32) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  var t = 0.0
+  for k in 0 ..< n {
+    t = t + app(fn(i: U32) -> F32 { F32.round_from(k + i) }, inout xs)
+  }
+  t
+}
+
+pub fn a_par_captures_what_the_body_does_not_write() -> [F32; 4] {
+  let ys = [1.0, 2.0, 3.0, 4.0]
+  par i in 0 ..< 4 {
+    var t = [1.0, 2.0, 3.0, 4.0]
+    app(fn(j: U32) -> F32 { ys[j] + F32.round_from(i) }, inout t)
+  }
+}
+
+pub rt fn an_rt_fn_captures_another_array(g: F32) -> F32 {
+  let xs = [1.0, 2.0, 3.0, 4.0]
+  var ys = [1.0, 2.0, 3.0, 4.0]
+  app_rt(fn(i: U32) -> F32 { xs[i] * g }, inout ys)
+}
+
+// -------------------------------------------------------- a Copy binding holds the value it had
+
+pub fn a_copy_binding_of_an_arm_is_captured() -> F32 {
+  var o = Some([1.0, 2.0, 3.0, 4.0])
+  match o {
+    Some(b) => apply2(fn(i: U32) -> F32 { b[i] }, reset(inout o)),
+    None => 0.0,
+  }
+}
+
+pub fn a_copy_binding_of_an_arm_and_an_inout_of_the_target() -> F32 {
+  var o = Some([1.0, 2.0, 3.0, 4.0])
+  match o {
+    Some(b) => app_o(fn(i: U32) -> F32 { b[i] }, inout o),
+    None => 0.0,
+  }
+}
+
+pub fn app_o(f: fn!(U32) -> F32, inout o: Option[[F32; 4]]) -> F32 {
+  o = None
+  f.(0)
+}
+
+pub fn the_copy_made_before_the_call_is_captured() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  let old = xs
+  app(fn(i: U32) -> F32 { old[i] }, inout xs)
+}
+
+// ----------------------------------------------------------------------- where the change stands
+
+pub fn a_change_in_the_same_argument_before_the_closure() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2({
+    xs[0] = 5.0
+    fn(i: U32) -> F32 { xs[i] }
+  }, true)
+}
+
+pub fn a_change_in_the_same_argument_before_the_closure_of_an_arm(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(if c {
+    xs[0] = 5.0
+    fn(i: U32) -> F32 { xs[i] }
+  } else {
+    fn(i: U32) -> F32 { 0.0 }
+  }, true)
+}
+
+pub fn the_destination_of_an_assignment() {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  xs = mk(fn(i: U32) -> F32 { xs[3 - i] })
+}
+
+pub fn the_destination_is_a_field() {
+  var s = S { a: [1.0, 2.0, 3.0, 4.0], b: [1.0, 2.0, 3.0, 4.0] }
+  s.a = mk(fn(i: U32) -> F32 { s.a[3 - i] })
+}
+
+pub fn the_destination_is_another_field() {
+  var s = S { a: [1.0, 2.0, 3.0, 4.0], b: [1.0, 2.0, 3.0, 4.0] }
+  s.b = mk(fn(i: U32) -> F32 { s.a[3 - i] })
+}
+
+pub fn a_change_in_the_expression_of_the_callee() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  ({
+    xs[0] = 5.0
+    fn(b: Bool) -> F32 { xs[0] }
+  }).(true)
+}
+
+pub fn a_parameter_called_with_an_argument_that_writes(f: fn!(Bool) -> F32) -> F32 {
+  var b = [1.0, 2.0, 3.0, 4.0]
+  param_callee(f, inout b)
+}
+
+pub fn a_closure_that_captures_nothing() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 { F32.round_from(i) }, inout xs)
+}
+
+pub fn a_closure_that_captures_nothing_next_to_a_nested_inout() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { 0.5 }, bump(inout xs))
+}
+
+pub fn the_tail_of_an_arm_binds_a_local_that_the_closure_captures(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  let r = apply2(if c {
+    var t = [1.0, 2.0, 3.0, 4.0]
+    t[0] = 2.0
+    fn(i: U32) -> F32 { t[i] }
+  } else {
+    fn(i: U32) -> F32 { 0.0 }
+  }, true)
+  r + app(fn(i: U32) -> F32 { 0.0 }, inout xs)
+}
+
+pub fn calls_in_a_row() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  let a = apply2(fn(i: U32) -> F32 { xs[i] }, true)
+  let ok = bump(inout xs)
+  let b = apply2(fn(i: U32) -> F32 { xs[i] }, ok)
+  a + b
+}

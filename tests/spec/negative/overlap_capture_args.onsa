@@ -1,0 +1,243 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.3", "§3.5"]
+// fixes = 0
+
+// S-1305 (§5.2, the last sentence of the E0702 paragraph): "引数か呼び先の式に置いた無名関数（`if`・`match`・ブロック式の
+// 末尾に置いたものも）が捕捉する変数は、本体が読むフィールドや添字によらず変数の全体を、重なりではその呼び出しの借用の
+// 引数と同じに数える（`app(fn(i: U32) -> F32 { xs[i] }, inout xs)`、`app(fn(i: U32) -> F32 { s.a[i] }, inout s.b)` は
+// E0702）". A variable an anonymous function in an argument captures overlaps the `inout` places of the same call and
+// the changes inside the other arguments exactly as a borrowed argument of the variable does ("`inout` と借用の両方に渡すと",
+// "他の引数の中で `inout` に渡すか `!` を呼ぶと重なる", "引数に置いたブロック式や腕の中の代入 ... 引数の順によらず", §5.2;
+// the evaluation of the arguments is §3.5). The whole variable counts, whatever field or index the body reads. The order of
+// the arguments does not matter. The captured variable is a `var` of the function (an `inout` parameter cannot be captured, E0712,
+// §5.3). The closures are one line, so the line of the error is the line of the call (the later written of the capture and the
+// change is on it; for a block that holds the change on its own lines, the closure is written first and the mark stands on the
+// line of the change, or the closure is written last and the mark stands on its line). There is no repair candidate (`fixes = 0`).
+// The calls that do not overlap are in values/overlap_capture_ok.onsa; the callee, the bodies and the modules are in
+// negative/overlap_capture_callee_pkg. One error per function (P-01).
+
+pub struct S {
+  a: [F32; 4],
+  b: [F32; 4],
+}
+
+pub struct Bx {
+  v: [F32; 4],
+}
+
+impl Bx {
+  pub fn upd(inout self, f: fn!(U32) -> F32) -> F32 {
+    self.v[0] = 9.0
+    f.(0)
+  }
+
+  pub fn bump(inout self) -> Bool {
+    self.v[0] = 5.0
+    true
+  }
+}
+
+pub fn app(f: fn!(U32) -> F32, inout b: [F32; 4]) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn app_r(inout b: [F32; 4], f: fn!(U32) -> F32) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn app_s(f: fn!(U32) -> F32, inout b: Span[F32]) -> F32 {
+  b[0] = 9.0
+  f.(0)
+}
+
+pub fn app_k(f: fn!(U32) -> U32, inout k: U32) -> U32 {
+  k = 5
+  f.(0)
+}
+
+pub fn apply2(f: fn!(U32) -> F32, ok: Bool) -> F32 {
+  if ok { f.(0) } else { 0.0 }
+}
+
+pub fn apply2r(ok: Bool, f: fn!(U32) -> F32) -> F32 {
+  if ok { f.(0) } else { 0.0 }
+}
+
+pub fn apply2k(f: fn!(U32) -> U32, ok: Bool) -> U32 {
+  if ok { f.(0) } else { 0 }
+}
+
+pub fn bump(inout xs: [F32; 4]) -> Bool {
+  xs[0] = 5.0
+  true
+}
+
+pub fn bumpk(inout k: U32) -> Bool {
+  k = 5
+  true
+}
+
+pub fn reset(inout o: Option[[F32; 4]]) -> Bool {
+  o = None
+  true
+}
+
+// ------------------------------------------------- the variable passed as `inout` of the same call
+
+pub fn capture_then_inout() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 { xs[i] }, inout xs) //~ E0702
+}
+
+pub fn inout_then_capture() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_r(inout xs, fn(i: U32) -> F32 { xs[i] }) //~ E0702
+}
+
+pub fn a_scalar_capture_then_inout() -> U32 {
+  var k: U32 = 1
+  app_k(fn(i: U32) -> U32 { k + i }, inout k) //~ E0702
+}
+
+pub fn the_receiver_of_an_inout_self_method() -> F32 {
+  var b = Bx { v: [1.0, 2.0, 3.0, 4.0] }
+  b.upd!(fn(i: U32) -> F32 { b.v[i] }) //~ E0702
+}
+
+// ------------------------------------------------ a change inside the other argument of the call
+
+pub fn capture_then_nested_inout() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, bump(inout xs)) //~ E0702
+}
+
+pub fn nested_inout_then_capture() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2r(bump(inout xs), fn(i: U32) -> F32 { xs[i] }) //~ E0702
+}
+
+pub fn a_scalar_capture_then_nested_inout() -> U32 {
+  var k: U32 = 1
+  apply2k(fn(i: U32) -> U32 { k + i }, bumpk(inout k)) //~ E0702
+}
+
+pub fn capture_then_bang_call() -> F32 {
+  var b = Bx { v: [1.0, 2.0, 3.0, 4.0] }
+  apply2(fn(i: U32) -> F32 { b.v[i] }, b.bump!()) //~ E0702
+}
+
+pub fn bang_call_then_capture() -> F32 {
+  var b = Bx { v: [1.0, 2.0, 3.0, 4.0] }
+  apply2r(b.bump!(), fn(i: U32) -> F32 { b.v[i] }) //~ E0702
+}
+
+pub fn capture_then_block_assignment() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, {
+    xs[0] = 5.0 //~ E0702
+    true
+  })
+}
+
+pub fn block_assignment_then_capture() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2r({
+    xs[0] = 5.0
+    true
+  }, fn(i: U32) -> F32 { xs[i] }) //~ E0702
+}
+
+pub fn capture_then_block_bang_call() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, {
+    xs.fill!(0.0) //~ E0702
+    true
+  })
+}
+
+pub fn capture_then_change_in_a_nested_call() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, if bump(inout xs) { true } else { false }) //~ E0702
+}
+
+pub fn capture_then_change_in_an_untaken_arm(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, c && bump(inout xs)) //~ E0702
+}
+
+pub fn capture_then_reset_of_a_matched_option() -> F32 {
+  var o = Some([1.0, 2.0, 3.0, 4.0])
+  apply2(fn(i: U32) -> F32 { match o { Some(a) => a[i], None => 0.0 } }, reset(inout o)) //~ E0702
+}
+
+// ------------------------------------------------------ the whole variable, not the field or index
+
+pub fn a_field_captured_another_field_inout() -> F32 {
+  var s = S { a: [1.0, 2.0, 3.0, 4.0], b: [5.0, 6.0, 7.0, 8.0] }
+  app(fn(i: U32) -> F32 { s.a[i] }, inout s.b) //~ E0702
+}
+
+pub fn another_field_inout_then_a_field_captured() -> F32 {
+  var s = S { a: [1.0, 2.0, 3.0, 4.0], b: [5.0, 6.0, 7.0, 8.0] }
+  app_r(inout s.b, fn(i: U32) -> F32 { s.a[i] }) //~ E0702
+}
+
+pub fn a_field_captured_another_field_changed_in_a_nested_call() -> F32 {
+  var s = S { a: [1.0, 2.0, 3.0, 4.0], b: [5.0, 6.0, 7.0, 8.0] }
+  apply2(fn(i: U32) -> F32 { s.a[i] }, bump(inout s.b)) //~ E0702
+}
+
+pub fn an_element_captured_another_element_inout() -> F32 {
+  var m = [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]
+  app(fn(i: U32) -> F32 { m[0][i] }, inout m[1]) //~ E0702
+}
+
+pub fn a_view_inout_of_the_captured() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_s(fn(i: U32) -> F32 { xs[i] }, inout xs.slice(0, 2)) //~ E0702
+}
+
+pub fn a_view_inout_of_the_other_half() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_s(fn(i: U32) -> F32 { xs[3 - i] }, inout xs.slice(2, 4)) //~ E0702
+}
+
+// ------------------------------------------------------------------ where the closure stands
+
+pub fn a_nested_closure_captures() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 { apply2(fn(j: U32) -> F32 { xs[j] + F32.round_from(i) }, true) }, inout xs) //~ E0702
+}
+
+pub fn the_closure_is_the_tail_of_an_if_arm(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(if c { fn(i: U32) -> F32 { xs[i] } } else { fn(i: U32) -> F32 { 0.0 } }, inout xs) //~ E0702
+}
+
+pub fn the_closure_is_the_tail_of_the_else_arm(c: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(if c { fn(i: U32) -> F32 { 0.0 } } else { fn(i: U32) -> F32 { xs[i] } }, inout xs) //~ E0702
+}
+
+pub fn the_closure_is_the_tail_of_a_match_arm(o: Option[U32]) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(match o { Some(_) => fn(i: U32) -> F32 { xs[i] }, None => fn(i: U32) -> F32 { 0.0 } }, inout xs) //~ E0702
+}
+
+pub fn the_closure_is_the_tail_of_a_block() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app({ fn(i: U32) -> F32 { xs[i] } }, inout xs) //~ E0702
+}
+
+pub fn the_closure_is_the_tail_of_a_nested_arm_before_the_inout(c: Bool, d: Bool) -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app_r(inout xs, if c { if d { fn(i: U32) -> F32 { xs[i] } } else { fn(i: U32) -> F32 { 1.0 } } } else { fn(i: U32) -> F32 { 0.0 } }) //~ E0702
+}
+
+pub fn the_closure_in_a_parenthesis() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app((fn(i: U32) -> F32 { xs[i] }), inout xs) //~ E0702
+}

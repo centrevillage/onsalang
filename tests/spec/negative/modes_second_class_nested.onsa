@@ -3,7 +3,7 @@
 // spec = ["§5.3"]
 
 // R-283: an anonymous function that holds an anonymous function capturing an outer value is a
-// capturing closure itself (§5.3: "外側の値をコピーで捕捉する無名関数"; the outer one needs the
+// capturing closure itself (§5.3: "無名関数は外側の変数を捕捉する"; the outer one needs the
 // value to build the inner one), so it is second class: it cannot be bound by `let`, returned or
 // stored (E0710). The innermost closure alone was counted before. The position is the
 // closure that is bound, returned or stored. One error per function. W4-04 U3b gives the capture

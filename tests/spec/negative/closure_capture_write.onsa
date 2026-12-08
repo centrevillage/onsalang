@@ -3,7 +3,7 @@
 // spec = ["§5.3", "§5.2", "§5.1"]
 // fixes = 0
 
-// §5.3 (the row of a capturing closure): "外側の値をコピーで捕捉する無名関数。捕捉した値は読み取り専用で、
+// §5.3 (the row of a capturing closure): "無名関数は外側の変数を捕捉する（型は §6.1、重なりは §5.2）。捕捉した変数は読み取り専用で、
 // 代入すると E0701". A value an anonymous function captures is read-only in it whatever its binding:
 // a `move` parameter, `move self` and a `var`, which are written outside the function (§5.2, R-191),
 // are read-only when captured, for an assignment, a pass as `inout` and a call of a `!` method alike.

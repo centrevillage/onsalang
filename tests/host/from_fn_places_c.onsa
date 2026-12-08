@@ -18,10 +18,10 @@
 // spec = ["§7", "§12.7", "§3.5", "§4.7", "§5.3", "§13.4"]
 //
 // # W8-07 U3/t (spec §7 and std `array.from_fn`: `array.from_fn(f)` is the array `[f(0), f(1), ..., f(N - 1)]`, `N` from the expected type; §12.7: an aggregate that an expression makes is built in the place it is put, whatever the place is,
-// # and a place that the elements read is built apart and copied; §3.5: the elements of a literal in the order written, the right-hand side of an assignment before the place; §5.3: a closure captures the outer values by copy; §13.4: the C gives the values of the interpreter).
+// # and a place that the elements read is built apart and copied; §3.5: the elements of a literal in the order written, the right-hand side of an assignment before the place; §5.2, §5.3: a closure reads the outer variables it captures, which do not change during the call it is passed to; §13.4: the C gives the values of the interpreter).
 // # The value of `array.from_fn` does not depend on the place that it is put in: the places here are a new local, a `var` that is overwritten, a field, an element with a constant index and with a checked variable index, the return value, a local variable that is returned (NRVO),
 // # a discarded `let _`, an argument, and the elements of a struct, a tuple and an array literal; the element types are numbers (`U32`, `F32`), a small struct, `Option` and an array (a nested `from_fn`); the body is a closure and a named function; the length is 0; the destination is read by the body
-// # (the closure holds a copy of it, so the elements are made from the old value). Each exported function folds what it made into one `U32` (digits, with the weights written in the body) or returns an `F32`. The expected values are worked out by hand from the definition above, never from an output; each `test` block runs the same calls in the interpreter.
+// # (the right-hand side is evaluated before the assignment, so the elements are made from the old value). Each exported function folds what it made into one `U32` (digits, with the weights written in the body) or returns an `F32`. The expected values are worked out by hand from the definition above, never from an output; each `test` block runs the same calls in the interpreter.
 //
 // # `let xs: [U32; 4] = array.from_fn(fn(i) { i + k })` is [k, k + 1, k + 2, k + 3]: k = 1 gives 1234 and k = 5 gives 5678.
 // [[test.host]]

@@ -167,7 +167,7 @@ pub struct BodyInfo {
     /// a [`Target::Const`]: the lowering compares with them (§7, S-185).
     pub pat_consts: HashMap<PatId, Target>,
     pub instances: Vec<Instance>,
-    /// Closure expression → outer locals it captures (by copy, §5.3); a
+    /// Closure expression → outer locals it captures (read-only, §5.3); a
     /// `par` outside a flow body → those its body reads (§7).
     pub captures: HashMap<ExprId, Vec<LocalId>>,
     /// A hole of a string literal (§2.4), by the literal and the index of the

@@ -8,7 +8,7 @@
 // Covered: `?` on `Result` and `Option` (the Ok / Some value, early exit with
 // the first Err / None, the payload carried unchanged, evaluation order inside
 // one expression, exit from inside a loop), and anonymous functions passed to
-// `array.from_fn` (capture by copy, several captures, a parameter of the
+// `array.from_fn` (a capture, several captures, a parameter of the
 // enclosing function, a loop variable, a closure nested in a closure).
 //
 // `?` inside an anonymous function is in try_in_closure.onsa; function values
