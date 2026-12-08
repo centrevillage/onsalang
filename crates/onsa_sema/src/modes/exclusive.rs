@@ -96,7 +96,7 @@ impl Walker<'_> {
         takes: &[Takes],
     ) -> (Vec<(Span, LocalId)>, Vec<Passed>, ByRoot) {
         let params = args.iter().zip(takes).filter_map(|(a, t)| match t {
-            Takes::Param(m, _) => Some((a.expr, *m)),
+            Takes::Param(m) => Some((a.expr, *m)),
             Takes::Element => None,
         });
         let mut passed = Vec::new();

@@ -5,14 +5,13 @@
 //! The table is the spec's: a value that may capture (the anonymous function that captures, the `fn!` parameter) is
 //! E0710 where a `fn` is expected (§5.3: "`fn!` の値と捕捉する無名関数を、印の無い `fn` を期待する位置（§8.1）に置くことも
 //! E0710 である"), and so is the type argument it makes (`id(…)`, §4.5); every value is taken where a `fn!` is
-//! expected (rule 4, "`fn` の値は `fn!` の位置で使える"). A plain `fn` parameter is first-class (§5.2), but until W8-21
-//! U4 the modes stage still takes it as second-class out of a default-mode argument of a function type: those cells
-//! are listed in `INTERIM` and asked to be that E0710 of the modes stage, so that U4 turns them to the spec's.
+//! expected (rule 4, "`fn` の値は `fn!` の位置で使える"). A plain `fn` parameter is first-class (§5.2) at every
+//! position (W8-21 U4).
 //!
 //! The package is checked in this process, nothing is written to the disk.
 
 use crate::test_support::sweep::check_input_out;
-use crate::test_support::{code_of, diagnostics, doc_of, span_of, str_of};
+use crate::test_support::{code_of, diagnostics, doc_of, span_of};
 use onsa_driver::PackageInput;
 
 const HEAD: &str = "pub fn inc(x: U32) -> U32 {\n  x + 1\n}\n\
@@ -48,10 +47,6 @@ const PLACES: [(&str, &str, bool); 13] = [
     ("U32", "let _ = id(V)\n  1", false),
 ];
 
-/// The positions where the `fn` parameter `h` is still the E0710 of the modes stage (W8-21 U4 removes them): all
-/// but a default-mode argument of a function type.
-const INTERIM: [usize; 9] = [2, 5, 6, 7, 8, 9, 10, 11, 12];
-
 #[test]
 fn rule_four_at_every_place_a_function_type_is_expected() {
     let mut text = HEAD.to_string();
@@ -71,15 +66,12 @@ fn rule_four_at_every_place_a_function_type_is_expected() {
     for d in diagnostics(&doc) {
         let line = span_of(&d["span"]).line as usize;
         let k = starts.iter().rposition(|s| s.0 <= line).unwrap_or_else(|| panic!("a diagnostic in the head: {d}"));
-        got[k].push((code_of(d).to_string(), str_of(d, "message").to_string()));
+        got[k].push(code_of(d));
     }
     let mut problems = Vec::new();
     for (k, &(_, place, value)) in starts.iter().enumerate() {
-        let interim = value == 3 && INTERIM.contains(&place);
-        let error = VALUES[value].1 && !PLACES[place].2 || interim;
-        let codes: Vec<&str> = got[k].iter().map(|(c, _)| c.as_str()).collect();
-        let modes = got[k].iter().any(|(_, m)| m.contains("function-type parameter of the default mode"));
-        if codes != if error { vec!["E0710"] } else { vec![] } || interim != modes {
+        let error = VALUES[value].1 && !PLACES[place].2;
+        if got[k] != if error { vec!["E0710"] } else { vec![] } {
             problems.push(format!("{} at {}: {:?}", VALUES[value].0, PLACES[place].1, got[k]));
         }
     }

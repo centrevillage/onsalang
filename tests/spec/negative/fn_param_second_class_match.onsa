@@ -6,7 +6,8 @@
 // S-810 (§5.2: "… `match` の見出しに置く（腕によらない）… と E0710"; §5.3: "`Span` … は、§5.4 の規則で `let` と `for` と
 // `match` の腕に束縛できる" says the `Span` binds in an arm and the function value does not): the default-mode parameter of a function
 // type at the head of a `match` is an E0710 whatever the arms are, at the expression of the head, the same as `let _ = f`
-// (negative/fn_param_second_class_store.onsa). The arm may bind the value and use it (`g => g.(1)`) or return it (`g => g`),
+// (negative/fn_param_second_class_store.onsa). The arm may bind the value and use it (`g => g.(1)`) or give it as the value of
+// the `match` (`g => g`, passed to a `fn!` parameter: returned as a `fn` it is the E0710 of rule 4 of the types stage, S-1029),
 // bind nothing (`_ => 1`), have a guard, or the head may be the tail of an `if`, a block or a parenthesis, or have the keyword
 // `move` (a binding head accepts the mark). The error is one per function (§18.1), at the head and not at the arms.
 // No candidate (`fixes = 0`). The head that is a call of the parameter, a field of a parameter and a parameter that is first class
@@ -16,10 +17,14 @@ pub fn inc(x: I32) -> I32 {
   x + 1
 }
 
-pub fn head_of_a_binding_arm(f: fn!(I32) -> I32) -> fn(I32) -> I32 {
-  match f { //~ E0710
+pub fn apply(f: fn!(I32) -> I32) -> I32 {
+  f.(1)
+}
+
+pub fn head_of_a_binding_arm(f: fn!(I32) -> I32) -> I32 {
+  apply(match f { //~ E0710
     g => g,
-  }
+  })
 }
 
 pub fn head_of_an_arm_that_calls(f: fn!(I32) -> I32) -> I32 {

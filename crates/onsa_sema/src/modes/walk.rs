@@ -15,7 +15,6 @@ use super::scoped::Reader;
 use crate::Kind;
 use crate::body::{Dropped, Outcome, Taken, Target};
 use crate::sources::planar_parts;
-use crate::ty::{Ty, TyId};
 
 /// Where a value stands (§5.2, §5.3): what the walk checks at it. Passed down
 /// to the tails of a block, an `if` and a `match` (§5.2) and through
@@ -27,10 +26,6 @@ pub(super) enum Pos {
     /// A borrowed or `inout` argument, a receiver, an index base, a borrowed
     /// `for` head.
     Arg(Mode),
-    /// A borrowed argument of a parameter whose declared type is not a
-    /// function type (a `T`, of a method of the std too): its callee may
-    /// keep a copy (S-809).
-    Kept,
     /// The argument of a `move` parameter (S-609).
     MoveArg,
     /// The value of a `let` or `match` head whose row is a borrow (§5.4;
@@ -92,9 +87,6 @@ impl Pos {
             Pos::Read => cells(false, false, false, None, Pos::Read),
             Pos::Arg(Mode::Borrow) => cells(false, false, true, None, self),
             Pos::Arg(Mode::Inout | Mode::Move) => cells(false, false, false, None, Pos::Read),
-            Pos::Kept => {
-                cells(false, false, true, Some("passed to a parameter whose type is not a function type"), self)
-            }
             Pos::MoveArg => Row {
                 marked: Some("a `move` parameter takes it with no `move`"),
                 ..cells(true, true, false, MOVED, self)
@@ -360,23 +352,13 @@ impl<'a> Walker<'a> {
         self.inside.indexed = outer;
     }
 
-    /// The borrowed argument `e` of a parameter of the type `param`, if
-    /// read: a planar literal passes its elements on as arguments (§5.3:
-    /// `planes([a, b])`). An `inout` one is a write (`write.rs`).
-    pub(super) fn argument(&mut self, r: &mut Run, e: ExprId, param: TyId) {
+    /// The borrowed argument `e`, if read: a planar literal passes its
+    /// elements on as arguments (§5.3: `planes([a, b])`). An `inout` one is
+    /// a write (`write.rs`).
+    pub(super) fn argument(&mut self, r: &mut Run, e: ExprId) {
         match planar_parts(self.ast, self.info, e) {
             Some(parts) => parts.into_iter().for_each(|y| self.expr(r, y, Pos::Arg(Mode::Borrow))),
-            None => self.expr(r, e, self.borrowed_at(param)),
-        }
-    }
-
-    /// The position of a borrowed argument of a parameter of the declared
-    /// type `param` (S-809): `Kept` unless a function type (an alias
-    /// resolved) or the error type.
-    pub(super) fn borrowed_at(&self, param: TyId) -> Pos {
-        match self.a.types.get(param) {
-            Ty::Fn(_) | Ty::Error => Pos::Arg(Mode::Borrow),
-            _ => Pos::Kept,
+            None => self.expr(r, e, Pos::Arg(Mode::Borrow)),
         }
     }
 }

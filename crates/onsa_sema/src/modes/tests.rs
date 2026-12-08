@@ -4,6 +4,7 @@
 //! runs the whole analysis, then `check_all` once more or the walk of one
 //! body, and reads only what that adds.
 
+mod fn_bang_tests;
 mod meet_tests;
 mod path_release_tests;
 
@@ -959,7 +960,7 @@ pub fn unbounded[T](move v: T) {
 #[test]
 fn where_a_move_is_written() {
     use onsa_syntax::ast::Mode;
-    let all = [Pos::Read, Pos::Arg(Mode::Borrow), Pos::Arg(Mode::Inout), Pos::Kept, Pos::MoveArg, Pos::Bind];
+    let all = [Pos::Read, Pos::Arg(Mode::Borrow), Pos::Arg(Mode::Inout), Pos::MoveArg, Pos::Bind];
     let all = all.into_iter().chain([Pos::Own, Pos::Value, Pos::Return, Pos::Extract, Pos::Unknown]);
     let (consumes, takes): (Vec<_>, Vec<_>) =
         all.clone().map(|p| (p.row().consumes.then_some(p), p.row().takes_move.then_some(p))).unzip();
@@ -1085,13 +1086,12 @@ pub fn var_(k: U32) {
     assert_eq!(fixes(src), bare(Code::E0710, &[2, 12]));
 }
 
-/// S-190 (§5.2): a function-type parameter is second-class by its binding,
-/// of the default mode only: an `inout` or `move` one and a `T` a function
-/// type fills are first-class, and a function value of the first class
-/// passes to a `T` (S-809); one of the default mode of a function or an
-/// anonymous function is E0710.
+/// S-1029 (§5.2, §5.3): a parameter of a function type is first-class
+/// whatever its mode, as the value that may capture is of the type `fn!`
+/// (S-190's and S-809's second-class `fn` parameter is gone): returned,
+/// bound, passed to a `T`.
 #[test]
-fn a_function_parameter_of_the_default_mode_is_second_class() {
+fn a_function_parameter_is_first_class() {
     let src = "pub fn by_inout(inout f: fn(U32) -> U32) -> fn(U32) -> U32 {
   let g = f
   g
@@ -1116,27 +1116,28 @@ pub fn of_a_closure() -> U32 {
   c.(same)
 }
 ";
-    assert_eq!(fixes(src), bare(Code::E0710, &[17, 20]));
+    assert_eq!(fixes(src), []);
 }
 
-/// §5.3, S-190: the tail of an anonymous
-/// function that returns a function parameter it captures is one E0710.
+/// §5.3, S-1029: the tail of an anonymous function that returns a `fn`
+/// parameter it captures passes, a first-class value (S-190 had one E0710;
+/// of a `fn!` it is rule 4's of the types stage, `fn_bang_tests.rs`).
 #[test]
-fn a_captured_function_parameter_returned_is_one_e0710() {
+fn a_captured_function_parameter_returned_passes() {
     let src = "pub fn twice(h: fn!() -> fn(U32) -> U32) -> U32 { h.().(1) }
 pub fn tail(f: fn(U32) -> U32) -> U32 {
   twice(fn() -> fn(U32) -> U32 { f })
 }
 ";
-    assert_eq!(fixes(src), bare(Code::E0710, &[3]));
+    assert_eq!(fixes(src), []);
 }
 
-/// R-337 (§18.1): `inout` on a second-class value taken by value is E0703
-/// with no candidate, as removing it leaves an E0710; on a first-class one
-/// it is removed. (An anonymous function that captures, a `fn!`, given to
-/// `keep` is the E0710 of its type argument, of the types stage, S-1029.)
+/// R-337 (§18.1): `inout` on a first-class value taken by value is E0703
+/// whose candidate removes it, a `fn` parameter's too (S-1029). (A second-class
+/// one, an anonymous function that captures or a `fn!`, given to `keep` is
+/// the E0710 of its type argument, of the types stage, S-1029.)
 #[test]
-fn inout_on_a_second_class_value_by_value_has_no_candidate() {
+fn inout_on_a_value_taken_by_value_is_removed() {
     let src = "pub fn param(f: fn(U32) -> U32) {
   keep(inout f)
 }
@@ -1147,10 +1148,9 @@ pub fn plain() {
   keep(inout fn(i: U32) -> U32 { i })
 }
 ";
-    let removed = vec![("remove `inout`".to_string(), "keep(fn(i: U32) -> U32 { i })".to_string())];
-    let mut want = bare(Code::E0703, &[2, 5]);
-    want.push((Code::E0703, 8, removed));
-    assert_eq!(fixes(src), want);
+    let removed = |s: &str| vec![("remove `inout`".to_string(), s.to_string())];
+    let want = [(2, "keep(f)"), (5, "let o = Some(f)"), (8, "keep(fn(i: U32) -> U32 { i })")];
+    assert_eq!(fixes(src), want.map(|(line, s)| (Code::E0703, line, removed(s))));
 }
 
 /// Review of U2a, finding 1 (§5.3): the elements of a planar literal at a

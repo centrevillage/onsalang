@@ -146,8 +146,9 @@ impl<'a> Parser<'a> {
         if self.at(kind) { Some(self.bump()) } else { None }
     }
 
-    /// Whether the next token is the postfix opener `open` (`(`, `[`, or the
-    /// mark `!` / `~` of a call) written right after the token before it
+    /// Whether the next token is the postfix opener `open` (`(`, `[`, the
+    /// mark `!` / `~` of a call, or the `!` of a function type `fn!`, S-1029)
+    /// written right after the token before it
     /// (§2.5, S-89: the arguments of a call, an index, type arguments, the
     /// parameters of a declaration and of an anonymous function, a function
     /// type, a pattern, an attribute, the fields of a variant, the arguments

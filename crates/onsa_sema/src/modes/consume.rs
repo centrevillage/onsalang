@@ -101,15 +101,17 @@ impl Walker<'_> {
         };
         let x = self.ast.without_parens(e);
         let at = self.ast.expr(x).span;
+        let place = place_of(self.ast, self.names, x);
+        // A mark on a node whose tail is a `fn!` is the E0710 of its tails.
+        if place.is_none() && mark.is_some() && self.marked_tail(x, pos) {
+            return self.expr(r, x, pos);
+        }
         // The second-class values come first, before the table (R-325).
         if self.out_of_place(r, x, pos) {
             return;
         }
-        let Some(place) = place_of(self.ast, self.names, x) else {
+        let Some(place) = place else {
             let Some(m) = mark else { return self.expr(r, x, pos) };
-            if self.marked_tail(x, pos) {
-                return self.expr(r, x, pos);
-            }
             self.needs_a_place(x, m, pos);
             return self.expr(r, x, Pos::Read);
         };

@@ -1,13 +1,14 @@
 // onsa.toml
 // [test]
-// spec = ["§5.2", "§18.1"]
-// fixes = 0
+// spec = ["§5.2", "§8.1", "§18.1"]
+// fixes = 1
 
 // R-337, S-792 (§5.2: "構築子 … の要素は … 値で受ける。`inout` の印は E0703 である"; the parameter that is a `move` parameter of a
 // function type takes the value, not `inout`): the mark `inout` on the value that a `move` parameter or a constructor takes is an
-// E0703. When the operand is second class (the default-mode parameter of a function type, an anonymous function that captures),
-// the candidate that removes the `inout` would leave the E0710 of the same function (§18.1: "この約束を満たす候補を作れなければ、候補を出さない"), so
-// the E0703 has no candidate (`fixes = 0`) and the file has no other error. One error per function (§18.1).
+// E0703, whose candidate removes the `inout`. Since S-1029 a parameter of a plain `fn` type is first class (§5.3), so the value
+// passes once the mark is gone, also as the tail of an `if`. A second-class operand (a `fn!` value, an anonymous function that
+// captures, a `Span`) no longer reaches this check: the types stage stops it first (rule 4 of §8.1, the E0710 of an inferred type
+// argument, §4.5), so the E0703 with no candidate of R-337 has no form left. One error per function (§18.1).
 
 use std.array
 
@@ -46,6 +47,14 @@ pub fn inout_to_an_associated_function(f: fn(I32) -> I32) -> Op {
   Op.make(inout f) //~ E0703
 }
 
-pub fn inout_on_a_closure_that_captures(k: I32) -> I32 {
-  keep(inout fn(x: I32) -> I32 { x + k }).f.(1) //~ E0703
+pub fn inout_on_an_if_to_a_move_parameter(f: fn(I32) -> I32, c: Bool) -> I32 {
+  keep(inout if c { //~ E0703
+    f
+  } else {
+    inc
+  }).f.(1)
+}
+
+fn inc(x: I32) -> I32 {
+  x + 1
 }

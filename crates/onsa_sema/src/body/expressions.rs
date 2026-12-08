@@ -64,8 +64,9 @@ impl<'a> Checker<'a> {
         };
         let Some(exp) = expected else { return self.record_within(e, t) };
         // A path and an anonymous function in parentheses were fit inside.
-        let found = match self.expr(e).kind {
-            ExprKind::Closure { .. } => Found::Closure(None),
+        let found = match (&self.expr(e).kind, self.info.targets.get(&e)) {
+            (ExprKind::Closure { .. }, _) => Found::Closure(None),
+            (ExprKind::Path(_), Some(&Target::Local(l))) => Found::Local(l, span),
             _ => Found::Other,
         };
         let fns = self.fit_at(span, t, exp, found)?;

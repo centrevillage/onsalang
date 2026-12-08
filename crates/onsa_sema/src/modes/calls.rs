@@ -19,14 +19,13 @@ use super::write::How;
 use crate::body::{BANG_ON_NO_INOUT_SELF, Target};
 use crate::def::{DefKind, FnDef};
 use crate::sources::planar_parts;
-use crate::ty::{Ty, TyId};
+use crate::ty::Ty;
 
 /// What a parameter takes (§5.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Takes {
-    /// A parameter of the mode, and its declared type (a literal of a
-    /// second-class type, [`Walker::argument`]).
-    Param(Mode, TyId),
+    /// A parameter of the mode.
+    Param(Mode),
     /// An element of a variant or of `Some`, `Ok`, `Err`: consumed as an
     /// element of a literal is (§5.2).
     Element,
@@ -119,10 +118,10 @@ impl Walker<'_> {
                 let DefKind::Fn(f) = &self.a.def(*def).kind else {
                     bug(Some(self.ast.expr(e).span), "a call of a function that is no function")
                 };
-                (f.self_mode, f.params.iter().map(|p| Takes::Param(p.mode, p.ty)).collect())
+                (f.self_mode, f.params.iter().map(|p| Takes::Param(p.mode)).collect())
             }
             Target::Value => match self.a.types.get(*self.info.expr_types.get(&callee)?) {
-                Ty::Fn(f) => (None, f.params.iter().map(|&(m, t)| Takes::Param(m, t)).collect()),
+                Ty::Fn(f) => (None, f.params.iter().map(|&(m, _)| Takes::Param(m)).collect()),
                 _ => return None,
             },
             Target::Variant { .. } | Target::Panic => (None, vec![Takes::Element; n]),
@@ -163,12 +162,12 @@ impl Walker<'_> {
         let (e, mark) = (a.expr, (a.mode != Mode::Borrow).then_some(a.span.start));
         match (t, a.mode) {
             // `inout` on an element of a constructor (`Some(inout x)`): taken by value, E0703 (§5.2, S-792).
-            (Takes::Param(Mode::Move, _) | Takes::Element, Mode::Inout) => {
+            (Takes::Param(Mode::Move) | Takes::Element, Mode::Inout) => {
                 self.by_value(a, t);
                 self.expr(r, e, Pos::Read);
                 Pos::Read
             }
-            (Takes::Param(Mode::Move, _), _) => {
+            (Takes::Param(Mode::Move), _) => {
                 self.inside.direct = true;
                 self.consume(r, e, Pos::MoveArg, mark);
                 Pos::MoveArg
@@ -182,9 +181,8 @@ impl Walker<'_> {
                 self.consume(r, e, Pos::Value, mark);
                 Pos::Value
             }
-            (Takes::Param(m, ty), _) => {
-                // S-809: a mark on a second-class function value there is its E0710 only (removed, it stays: §18.1).
-                if a.mode != m && !(m == Mode::Borrow && self.marked_tail(e, self.borrowed_at(ty))) {
+            (Takes::Param(m), _) => {
+                if a.mode != m {
                     self.mismatch(a, m);
                 }
                 match m {
@@ -193,7 +191,7 @@ impl Walker<'_> {
                         Some(parts) => parts.into_iter().for_each(|x| self.write_place(r, x, How::Inout)),
                         None => self.write_place(r, e, How::Inout),
                     },
-                    _ => self.argument(r, e, ty),
+                    _ => self.argument(r, e),
                 }
                 Pos::Arg(m)
             }

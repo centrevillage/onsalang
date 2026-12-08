@@ -29,15 +29,15 @@ type UnaryMark = fn!(I32) -> I32 // fn! — S-1029: the alias of the parameters 
 type SameMark = UnaryMark
 
 impl Holder {
-  pub fn pick(self, f: fn(I32) -> I32) -> fn(I32) -> I32 {
+  pub fn pick(self, f: fn!(I32) -> I32) -> fn(I32) -> I32 {
     f //~ E0710
   }
 
-  pub fn store(self, f: fn(I32) -> I32) -> Op {
+  pub fn store(self, f: fn!(I32) -> I32) -> Op {
     Op { f: f } //~ E0710
   }
 
-  pub fn make(f: fn(I32) -> I32) -> fn(I32) -> I32 {
+  pub fn make(f: fn!(I32) -> I32) -> fn(I32) -> I32 {
     f //~ E0710
   }
 }
@@ -91,35 +91,35 @@ pub fn alias_stored_in_a_field(f: UnaryMark) -> Op {
   Op { f: f } //~ E0710
 }
 
-pub fn generic_returned[T](f: fn(T) -> T) -> fn(T) -> T {
+pub fn generic_returned[T](f: fn!(T) -> T) -> fn(T) -> T {
   f //~ E0710
 }
 
-pub fn generic_stored[T](f: fn(T) -> T, x: T) -> T {
+pub fn generic_stored[T](f: fn!(T) -> T, x: T) -> T {
   let g = f //~ E0710
   g.(x)
 }
 
 // ------------------------------------------------------ the modes of the function type
 
-pub fn inout_function_returned(f: fn(inout F32)) -> fn(inout F32) {
+pub fn inout_function_returned(f: fn!(inout F32)) -> fn(inout F32) {
   f //~ E0710
 }
 
-pub fn inout_function_stored(f: fn(inout F32), inout v: F32) {
+pub fn inout_function_stored(f: fn!(inout F32), inout v: F32) {
   let g = f //~ E0710
   g.(inout v)
 }
 
-pub fn move_function_returned(f: fn(move Buf[F32]) -> U32) -> fn(move Buf[F32]) -> U32 {
+pub fn move_function_returned(f: fn!(move Buf[F32]) -> U32) -> fn(move Buf[F32]) -> U32 {
   f //~ E0710
 }
 
-pub fn function_of_functions_returned(f: fn(fn(I32) -> I32) -> I32) -> fn(fn(I32) -> I32) -> I32 {
+pub fn function_of_functions_returned(f: fn!(fn(I32) -> I32) -> I32) -> fn(fn(I32) -> I32) -> I32 {
   f //~ E0710
 }
 
-pub fn function_returning_a_function_stored(f: fn(I32) -> fn(I32) -> I32) -> I32 {
+pub fn function_returning_a_function_stored(f: fn!(I32) -> fn(I32) -> I32) -> I32 {
   let g = f //~ E0710
   g.(1).(2)
 }

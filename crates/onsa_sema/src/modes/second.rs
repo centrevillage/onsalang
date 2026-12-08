@@ -1,6 +1,6 @@
 //! Second-class values (§5.3, §5.4): which values are (a `Span` or an
-//! array of them, an anonymous function that captures, a function-type
-//! parameter of the default mode) and the E0710 of one out of its place.
+//! array of them, a function value that may capture, `fn!`) and the E0710
+//! of one out of its place.
 
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_syntax::ast::{ExprId, ExprKind, PatId};
@@ -10,14 +10,11 @@ use super::flow::Run;
 use super::place::Place;
 use super::walk::Pos;
 use crate::binding::Bind;
-use crate::body::{LocalId, Target};
 use crate::bounds::Bounds;
+use crate::requirement::KEEP_AS_FN;
 use crate::sig::second_class;
 use crate::tails::Tail;
 use crate::ty::{BuiltinTy, Ty, TyId};
-
-/// S-190: what keeps a function value instead.
-const KEEP_FN: &str = "to keep a function value, declare the parameter `move f: fn(...)`; it then takes function values with no captures (§5.2)";
 
 /// A second-class value (§5.3), by why it is: a borrow row binds
 /// a view only (§5.4).
@@ -31,48 +28,32 @@ pub(super) enum SecondClass {
     /// A value of a `?Escape` type parameter or an array of them (§4.5),
     /// which may be a `Span`: it is read as a [`Self::View`] is (S-928).
     Lifted,
-    /// An anonymous function that captures.
-    Closure,
-    /// A function-type parameter of the default mode (S-190).
-    FnParam,
+    /// A function value that may capture, of a `fn!` type (§5.3, S-1029):
+    /// an anonymous function that captures, a `fn!` parameter.
+    Capturing,
 }
 
 impl SecondClass {
     /// A view, which a borrow row binds (§5.4): not a function value.
     fn is_view(self) -> bool {
-        !matches!(self, SecondClass::Closure | SecondClass::FnParam)
+        self != SecondClass::Capturing
     }
 }
 
 impl Walker<'_> {
     /// The one predicate of the second-class values (§5.3; the head is
-    /// the types stage's, D-15): a `Span` or an array of them, and an
-    /// anonymous function that captures, a function-type parameter of the
-    /// default mode.
+    /// the types stage's, D-15), by the type of `e`: a `Span` or an array of
+    /// them, a `fn!` (an anonymous function that captures too, S-1029).
     pub(super) fn second_class(&self, e: ExprId) -> Option<SecondClass> {
-        let x = self.ast.without_parens(e);
-        if let ExprKind::Closure { .. } = self.ast.expr(x).kind {
-            return self.info.captures.get(&x).is_some_and(|c| !c.is_empty()).then_some(SecondClass::Closure);
-        }
-        let ty = *self.info.expr_types.get(&x)?;
-        match self.info.targets.get(&x) {
-            Some(&Target::Local(l)) => self.class_of_local(l, ty),
-            _ => self.class_of(ty),
-        }
-    }
-
-    /// The second-class values of the local `l` of the type `ty`: a
-    /// function-type parameter of the default mode by its binding
-    /// ([`crate::body::LocalInfo::fn_param`]), else by its type.
-    pub(super) fn class_of_local(&self, l: LocalId, ty: TyId) -> Option<SecondClass> {
-        let fn_param = self.info.locals[l.0 as usize].fn_param(&self.a.types);
-        if fn_param { Some(SecondClass::FnParam) } else { self.class_of(ty) }
+        self.class_of(*self.info.expr_types.get(&self.ast.without_parens(e))?)
     }
 
     /// The second-class values of the type `ty` (an array of them too), by
-    /// the head of [`second_class`]: a `Span`, or a `?Escape` type parameter
-    /// (§4.5), which may be one, or a generated `In` or `Out` (S-218, R-325).
-    pub(super) fn class_of(&self, mut ty: TyId) -> Option<SecondClass> {
+    /// the head of [`second_class`]: a `Span`, a `fn!` (S-1029), or a
+    /// `?Escape` type parameter (§4.5), which may be a `Span`, or a generated
+    /// `In` or `Out` (S-218, R-325).
+    pub(super) fn class_of(&self, of: TyId) -> Option<SecondClass> {
+        let mut ty = of;
         while let Ty::Array(t, _) = self.a.types.get(ty) {
             ty = *t;
         }
@@ -80,9 +61,9 @@ impl Walker<'_> {
             return None;
         }
         match self.a.types.get(ty) {
-            // A value that may capture is classed by what it is
-            // ([`Self::second_class`]: `Closure`, `FnParam`), not its type.
-            Ty::Fn(_) => None,
+            // `second_class` takes a function type that may capture alone; an
+            // array of them is none, its elements are E0710 where they stand (§5.3).
+            Ty::Fn(_) => (ty == of).then_some(SecondClass::Capturing),
             Ty::Builtin(BuiltinTy::Span, _) => Some(SecondClass::View),
             Ty::Param(_) => Some(SecondClass::Lifted),
             _ => Some(SecondClass::Generated),
@@ -90,19 +71,18 @@ impl Walker<'_> {
     }
 
     /// The E0710 of a second-class `e` out of its place at `pos` (§5.3):
-    /// at a consuming position any, at a borrow row's value and at a
-    /// parameter not of a function type (S-809) any but a `Span` (S-217,
-    /// S-788: the name it binds stays second-class). `true` if reported; `e`
-    /// is then walked as read.
+    /// at a consuming position any, at a borrow row's value any but a view
+    /// (S-217, S-788: the name it binds stays second-class). `true` if
+    /// reported; `e` is then walked as read.
     pub(super) fn out_of_place(&mut self, r: &mut Run, e: ExprId, pos: Pos) -> bool {
         let Some(how) = pos.row().out else { return false };
         let class = match self.second_class(e) {
             None => return false,
-            Some(class) if class.is_view() && matches!(pos, Pos::Bind | Pos::Kept) => return false,
+            Some(class) if class.is_view() && pos == Pos::Bind => return false,
             Some(class) => class,
         };
         let at = self.ast.expr(e).span;
-        let d = self.second_class_error(class, how, at);
+        let d = self.second_class_error(class, how, (at, self.is_closure(e)));
         // A view is bound by a borrow row (R-476); a function value by none.
         let d = match self.owned_by(e, pos).filter(|_| class.is_view()) {
             Some(t) => d.with_note(t, "this tail is not borrowed, so the row of the binding is owned (§5.4)"),
@@ -140,23 +120,30 @@ impl Walker<'_> {
     /// error of its own when a tail is a function value that is E0710 there,
     /// which removing the mark would leave; `e` is walked at `pos`.
     pub(super) fn marked_tail(&self, e: ExprId, pos: Pos) -> bool {
-        pos.row().out.is_some() && matches!(self.tail_class(e), Some(SecondClass::FnParam | SecondClass::Closure))
+        pos.row().out.is_some() && self.tail_class(e) == Some(SecondClass::Capturing)
+    }
+
+    /// Whether `e` is an anonymous function written (in parentheses too).
+    fn is_closure(&self, e: ExprId) -> bool {
+        matches!(self.ast.expr(self.ast.without_parens(e)).kind, ExprKind::Closure { .. })
     }
 
     /// The E0710 of the second-class value at `at` of `class`, which cannot
-    /// be `how` (stored, returned, moved, captured, passed: §5.3).
-    pub(super) fn second_class_error(&self, class: SecondClass, how: &str, at: Span) -> Diagnostic {
+    /// be `how` (stored, returned, moved, captured, passed: §5.3); `closure`
+    /// if it is an anonymous function written. A `fn!` value has the note of
+    /// what keeps one (S-1029), an anonymous function none.
+    pub(super) fn second_class_error(&self, class: SecondClass, how: &str, (at, closure): (Span, bool)) -> Diagnostic {
         let what = match class {
             SecondClass::View => "a `Span` (or an array of them)",
             SecondClass::Generated => "a type a flow generates (`In`, `Out`)",
             SecondClass::Lifted => "a value of a `?Escape` type parameter (or an array of them)",
-            SecondClass::Closure => "an anonymous function that captures",
-            SecondClass::FnParam => "a function-type parameter of the default mode (it may capture)",
+            SecondClass::Capturing if closure => "an anonymous function that captures",
+            SecondClass::Capturing => "a function value that may capture (`fn!`)",
         };
         let message =
             format!("this value is second-class, {what}: it stands at an argument only and cannot be {how} (§5.3)");
         let d = Diagnostic::new(Stage::Modes, Code::E0710, at, message);
-        if class == SecondClass::FnParam { d.with_rule(KEEP_FN) } else { d }
+        if class == SecondClass::Capturing && !closure { d.with_rule(KEEP_AS_FN) } else { d }
     }
 
     /// S-217, R-475: a `for` or `match` head of a borrow row with a source

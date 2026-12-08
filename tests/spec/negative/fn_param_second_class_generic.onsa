@@ -9,9 +9,10 @@
 // captures, go only to a parameter whose declared type is a function type. A parameter of a type parameter `x: T` does not take
 // them, whatever the bounds of `T` are (`T`, `T: Copy`, `T: ?Dup`; the body of a generic function copies the value out, and the
 // function value is Copy, §4.1), and the parameter of a method of the std does not either (`fs.fill!(f)` of an array;
-// the std declares it `v: T`, a parameter of a type parameter as above, not of a function type). The error is at the value
-// that is passed (the tail of an `if`, a `match` and a block and a parenthesis keep the
-// position of the tail). The function item and the anonymous function without a capture are first class and pass
+// the std declares it `v: T`, a parameter of a type parameter as above, not of a function type). The error is the E0710 of
+// the type argument the value makes, at the expression that makes it (§4.5: "その型引数を作った式（呼び出し、メソッドの呼び出し、…）
+// の位置に E0710"), also when the value is the tail of an `if`, a `match`, a block or a parenthesis (S-1029). The function item and
+// the anonymous function without a capture are first class and pass
 // (values/fn_param_ok.onsa). One error per function (§18.1); no candidate (`fixes = 0`).
 
 pub fn inc(x: I32) -> I32 {

@@ -123,7 +123,7 @@ impl Walker<'_> {
 
     /// `l` is read at `at`: at its first read in an anonymous function or a
     /// `par` that captures it (after the E0712 of the frame), a
-    /// second-class value is E0710 (R-331, S-217, S-190) and a Shared one E0200
+    /// second-class value is E0710 (R-331, S-217, S-1029) and a Shared one E0200
     /// (R-85 (5), S-80: by its type, so a static value and a `T` with no
     /// bound too; S-1301 of a `par`); a Copy one is copied. The words are
     /// those of the innermost such frame.
@@ -141,9 +141,9 @@ impl Walker<'_> {
         }
         let ty = info.locals[l.0 as usize].ty;
         let Some(par) = first.filter(|_| info.locals[l.0 as usize].state != Bind::Inout) else { return };
-        let d = match (self.class_of_local(l, ty), self.kind_of(ty), par) {
-            (Some(class), _, false) => self.second_class_error(class, "captured", at),
-            (Some(class), _, true) => self.second_class_error(class, "read in the body of `par`", at),
+        let d = match (self.class_of(ty), self.kind_of(ty), par) {
+            (Some(class), _, false) => self.second_class_error(class, "captured", (at, false)),
+            (Some(class), _, true) => self.second_class_error(class, "read in the body of `par`", (at, false)),
             (None, Some(Kind::Shared), false) => Feature::CapturedShared.diagnostic(Stage::Modes, at, &[]),
             (None, Some(Kind::Shared), true) => Feature::ParShared.diagnostic(Stage::Modes, at, &[]),
             _ => return,

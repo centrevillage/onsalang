@@ -229,9 +229,9 @@ pub fn join_at_a_type_variable_capturing_second_unannotated(c: Bool, k: U32) -> 
 }
 
 pub fn join_at_a_type_variable_match(n: U32, k: U32) -> U32 {
-  let _ = id(match n {
+  let _ = id(match n { //~ E0710
     0 => inc,
-    _ => fn(x: U32) -> U32 { x + k }, //~ E0710
+    _ => fn(x: U32) -> U32 { x + k },
   })
   1
 }

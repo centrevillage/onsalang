@@ -196,3 +196,36 @@ fn a_bang_has_no_kind_and_its_own_words() {
     let rule = d.notes.last().map_or("", |n| &n.message[..]);
     assert!(d.code == Code::E0710 && rule.contains("`fn!`") && rule.contains("`?Escape` or not"), "{rule}");
 }
+
+/// J4 of W8-21 (S-874, §8.1): where a `fn!` that differs in a mode alone is
+/// expected, a variable of a plain `fn` is wrapped with `.(` (the wrapping
+/// function captures it); one of a `fn!` or an `inout` parameter (which
+/// cannot be captured, §5.3) and one where a `fn` is expected are named
+/// alone, with no wrapping function.
+#[test]
+fn the_note_of_the_modes_wraps_a_variable_of_a_fn_where_a_bang_is_expected() {
+    let head = "pub fn bang(f: fn!(move U32) -> U32) -> U32 {\n  f.(1)\n}\n\
+                pub fn plain(f: fn(move U32) -> U32) -> U32 {\n  f.(1)\n}\n";
+    let rows = [
+        ("g: fn(U32) -> U32", "bang(g)", Some("fn(move x) { g.(x) }")),
+        ("g: fn(U32) -> U32", "{\n  let l = g\n  bang(l)\n}", Some("fn(move x) { l.(x) }")),
+        ("g: fn!(U32) -> U32", "bang(g)", None),
+        ("inout g: fn(U32) -> U32", "bang(g)", None),
+        ("g: fn(U32) -> U32", "plain(g)", None),
+    ];
+    for (param, call, wrap) in rows {
+        let src = format!("{head}pub fn subject({param}) -> U32 {{\n  {call}\n}}\n");
+        let a = check(&src);
+        let [d] = &a.diagnostics[..] else { panic!("one diagnostic of {call}: {:?}", a.diagnostics) };
+        assert_eq!(d.code, Code::E0401, "{call}");
+        let note = d.notes.last().map_or("", |n| &n.message[..]);
+        assert!(note.contains("the mode of the parameter 1 differs"), "{call}: {note}");
+        match wrap {
+            Some(w) => assert!(note.ends_with(&format!("; wrap it: `{w}`")), "{call}: {note}"),
+            None => assert!(!note.contains("wrap"), "{call}: {note}"),
+        }
+    }
+    // The wrapping function shown is taken where the `fn!` is expected.
+    let fine = format!("{head}pub fn subject(g: fn(U32) -> U32) -> U32 {{\n  bang(fn(move x) {{ g.(x) }})\n}}\n");
+    assert!(check(&fine).diagnostics.is_empty(), "{:?}", check(&fine).diagnostics);
+}

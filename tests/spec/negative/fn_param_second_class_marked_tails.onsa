@@ -7,9 +7,10 @@
 // pass only to a parameter declared with a function type, and are not stored, moved or passed to a type parameter: E0710;
 // §18.1: a candidate leaves no error of its stage or an earlier one, and a diagnostic with no such candidate gives none): a mark
 // `move` or `inout` on an `if`, a `match` or a block whose tail is such a value, at a position where the tail is an E0710, is
-// that E0710 at the tail and only that. The E0711 of a `move` on no place and the E0703 of a mark, whose candidates remove the
-// mark, are not given: the E0710 would stay (the W4-11 U1 break side's M-1). A mark `inout` to a `move` parameter or an element
-// keeps its E0703 with no candidate (R-337). The marks written on the tail itself are in the last function. One error per
+// that E0710 only: at the tail, and at a type parameter at the expression that makes the type argument (§4.5: "その型引数を作った式
+// （呼び出し、…）の位置に E0710", S-1029). The E0711 of a `move` on no place and the E0703 of a mark, whose candidates remove the
+// mark, are not given: the E0710 would stay (the W4-11 U1 break side's M-1). A mark `inout` to a `move` parameter
+// of a plain `fn` value is first class since S-1029 (fn_param_second_class_inout_mark.onsa). The marks written on the tail itself are in the last function. One error per
 // function (§18.1).
 
 pub struct Op {
@@ -93,15 +94,6 @@ pub fn inout_on_an_if_to_a_type_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
     inc
   }).(1)
 }
-
-pub fn inout_on_an_if_to_a_move_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  keep(inout if c { //~ E0703
-    f
-  } else {
-    inc
-  }).f.(1)
-}
-
 pub fn move_on_the_tail_to_a_type_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
   id(if c { //~ E0710
     move f

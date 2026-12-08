@@ -29,7 +29,9 @@ pub(crate) enum Found<'p> {
     /// An anonymous function, with its parameters when it is written
     /// directly as an argument (the candidate of S-872).
     Closure(Option<&'p [Param]>),
-    /// Anything else (a variable, a parameter, a call, a field).
+    /// A variable or a parameter, written at the span.
+    Local(LocalId, Span),
+    /// Anything else (a call, a field).
     Other,
 }
 
@@ -44,8 +46,12 @@ impl Checker<'_> {
     /// (S-874): a wrapping function for a constructor whose elements are
     /// Dup, the declaration or a wrapping function for an item whose
     /// parameters `ps` are Copy (none a function type), the modes to write
-    /// for an anonymous function. A wrapping function of anything else would
-    /// capture it or take what cannot be copied (§5.2).
+    /// for an anonymous function; where a `fn!` is expected, a wrapping
+    /// function for a variable of a `fn` whose parameters `ps` are Copy too,
+    /// which captures it (J4 of W8-21: one of a `fn!` or an `inout` parameter
+    /// cannot be captured, §5.3). A wrapping function of anything else would
+    /// capture it where a `fn` is expected or take what cannot be copied
+    /// (§5.2).
     pub(crate) fn modes_help(
         &mut self,
         d: Diagnostic,
@@ -82,11 +88,19 @@ impl Checker<'_> {
         let every: Vec<usize> = (0..f.params.len()).collect();
         let mend = match found {
             Found::Ctor(at) if kinds(self, &every, Bound::Dup) => {
-                format!("; wrap the constructor: `{}`", self.wrap(at, &g))
+                format!("; wrap the constructor: `{}`", self.wrap(&self.src(at), &g))
             }
             Found::Item(named, at) if kinds(self, ps, Bound::Copy) => {
                 let name = self.src(named);
-                format!("; change the modes in the declaration of `{name}`, or wrap it: `{}`", self.wrap(at, &g))
+                format!(
+                    "; change the modes in the declaration of `{name}`, or wrap it: `{}`",
+                    self.wrap(&self.src(at), &g)
+                )
+            }
+            Found::Local(l, at)
+                if g.may_capture && !f.may_capture && self.capturable(l) && kinds(self, ps, Bound::Copy) =>
+            {
+                format!("; wrap it: `{}`", self.wrap(&format!("{}.", self.src(at)), &g))
             }
             Found::Closure(_) => "; write each in the mode expected (`move x` takes the value, `x` borrows it)".into(),
             _ => String::new(),
@@ -108,10 +122,20 @@ impl Checker<'_> {
         }
     }
 
-    /// An anonymous function of the type `g` that calls what is written at
-    /// `at` with its parameters (`fn(x) { Mode.Gain(x) }`), named as no word
-    /// of the source is, so as to hide no name (§5.1).
-    fn wrap(&self, at: Span, g: &FnTy) -> String {
+    /// Whether the local `l` can be captured: not an `inout` parameter
+    /// (E0712, §5.3).
+    fn capturable(&self, l: LocalId) -> bool {
+        !matches!(
+            self.info.locals[l.0 as usize].kind,
+            LocalKind::Param(Mode::Inout) | LocalKind::ClosureParam(Mode::Inout)
+        )
+    }
+
+    /// An anonymous function of the type `g` that calls `callee` (what is
+    /// written, with the mark `.` of a function value, §6.1) with its
+    /// parameters (`fn(x) { Mode.Gain(x) }`, `fn(x) { f.(x) }`), named as no
+    /// word of the source is, so as to hide no name (§5.1).
+    fn wrap(&self, callee: &str, g: &FnTy) -> String {
         let one = g.params.len() == 1;
         let split = || self.text.split(|c: char| !c.is_alphanumeric() && c != '_').map(String::from).collect();
         let words = self.module.words.get_or_init(split);
@@ -129,6 +153,6 @@ impl Checker<'_> {
                 }
             })
             .unzip();
-        format!("fn({}) {{ {}({}) }}", params.join(", "), self.src(at), args.join(", "))
+        format!("fn({}) {{ {callee}({}) }}", params.join(", "), args.join(", "))
     }
 }

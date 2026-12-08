@@ -277,7 +277,7 @@ fn the_body_of_a_par_reads_what_is_outside_as_a_capture() {
             "cannot be read in the body of `par`",
         ),
         (
-            "pub fn f(g: fn(U32) -> U32) -> [U32; 2] {\n  par i in 0 ..< 2 { g.(i) }\n}\n",
+            "pub fn f(g: fn!(U32) -> U32) -> [U32; 2] {\n  par i in 0 ..< 2 { g.(i) }\n}\n",
             Code::E0710,
             "g",
             "cannot be read in the body of `par`",
