@@ -8,6 +8,7 @@
 use onsa_diag::{FileId, Span};
 
 use crate::ir::*;
+use crate::prim::Prim;
 use crate::walk::{
     ChildMut, PartMut, Role, block_children_mut, expr_children_mut, place_children_mut, stmt_children_mut,
 };
@@ -178,7 +179,6 @@ fn the_rules_of_and_or_shift_and_remainder() {
     // `i | 1` of `i` below 5 has at most the bits of 4: below 8.
     assert!(looped(8, 0, 5, false, op(BinOp::BitOr, 1)));
     assert!(!looped(7, 0, 5, false, op(BinOp::BitOr, 1)));
-    assert!(!looped(64, 0, 4, false, op(BinOp::Mul, 2)));
 }
 
 /// `for a in 0..=last` of `ty` reading `xs[(f(a)) as U32]` of `[U32; n]`.
@@ -193,19 +193,133 @@ fn bytes(n: u32, last: i128, f: impl FnOnce(Expr) -> Expr) -> bool {
     small(U8_, n, last, f)
 }
 
+/// Of a value that may overflow, an operation gives no interval of its
+/// own: the value has every value of its type, of a `U8` below 256.
 #[test]
 fn a_value_that_may_overflow_its_type_has_no_interval() {
     let shl = |a| bin(BinOp::Shl, Overflow::Checked, a, u32_(4));
     // `a << 4` of `a` up to 15 is at most 240; of `a` up to 31 it drops a bit.
     assert!(bytes(241, 15, shl));
-    assert!(!bytes(497, 31, shl));
+    assert!(!bytes(255, 31, shl));
+    assert!(bytes(256, 31, shl));
     let wrap = |a| bin(BinOp::Add, Overflow::Wrap, a, int(U8_, 1));
-    assert!(bytes(256, 254, wrap));
-    assert!(!bytes(257, 255, wrap));
+    assert!(bytes(255, 253, wrap));
+    assert!(!bytes(254, 253, wrap));
+    assert!(!bytes(255, 255, wrap));
+    assert!(bytes(256, 255, wrap));
     let sat = |a| bin(BinOp::Add, Overflow::Sat, a, int(U8_, 1));
-    assert!(!bytes(257, 255, sat));
+    assert!(!bytes(255, 255, sat));
     // A shift by the width panics: no interval.
-    assert!(!bytes(256, 0, |a| bin(BinOp::Shl, Overflow::Checked, a, u32_(8))));
+    assert!(!bytes(255, 0, |a| bin(BinOp::Shl, Overflow::Checked, a, u32_(8))));
+}
+
+/// A node of no rule has every value of its type: of a `U8`, below 256; of
+/// a `U16`, below 65536; a `>>` of a value not known is below the values
+/// of the bits left.
+#[test]
+fn a_value_of_no_rule_has_the_values_of_its_type() {
+    let not = |a: Expr| Expr::new(a.ty, sp(), ExprKind::Unary(UnOp::Not, Box::new(a)));
+    assert!(bytes(256, 3, not));
+    assert!(!bytes(255, 3, not));
+    let wrap16 = |a| bin(BinOp::Add, Overflow::Wrap, a, int(U16_, 1));
+    assert!(small(U16_, 65536, 65535, wrap16));
+    assert!(!small(U16_, 65535, 65535, wrap16));
+    let shr = |k| move |xs, a| vec![read(xs, bin(BinOp::Shr, Overflow::Checked, a, u32_(k)))];
+    assert!(unknown(256, shr(24)));
+    assert!(!unknown(255, shr(24)));
+    assert!(!unknown(256, shr(23)));
+}
+
+/// `min(a, b)` of `U32` (`Prim::IntMin`, `IntMax` when `max`).
+fn min_max(max: bool, a: Expr, b: Expr) -> Expr {
+    let prim = if max { Prim::IntMax(IntKind::U32) } else { Prim::IntMin(IntKind::U32) };
+    let args = [a, b].map(|expr| Arg { mode: Mode::Borrow, expr }).into();
+    Expr::new(Types::U32, sp(), ExprKind::Prim { prim, args })
+}
+
+/// `min` is from the least of the least to the least of the greatest; `max`
+/// from the greatest of the least to the greatest of the greatest.
+#[test]
+fn the_rules_of_min_and_max() {
+    let min = |k| move |i| min_max(false, i, u32_(k));
+    let max = |k| move |i| min_max(true, i, u32_(k));
+    assert!(looped(8, 0, 100, false, min(7)));
+    assert!(!looped(8, 0, 100, false, min(8)));
+    // `min(i, 7) - 2` of `i` from 2.
+    assert!(looped(6, 2, 100, false, |i| wrap_sub(min(7)(i), u32_(2))));
+    assert!(!looped(6, 1, 100, false, |i| wrap_sub(min(7)(i), u32_(2))));
+    assert!(looped(4, 0, 4, false, max(2)));
+    assert!(!looped(3, 0, 4, false, max(2)));
+    assert!(!looped(4, 0, 5, false, max(2)));
+    // `max(i, 5) - 5` is at least 0.
+    assert!(looped(3, 0, 8, false, |i| wrap_sub(max(5)(i), u32_(5))));
+    assert!(!looped(3, 0, 8, false, |i| wrap_sub(max(4)(i), u32_(5))));
+    // `min(max(i, 2), 7)` of `i` not known: 2 to 7.
+    let clamp = |xs, a| vec![read(xs, wrap_sub(min(7)(max(2)(a)), u32_(2)))];
+    assert!(unknown(6, clamp));
+    assert!(!unknown(5, clamp));
+}
+
+/// `a * b` from the product of the least to that of the greatest, when it
+/// fits; `a / b` of a divisor of 1 or more, of none when it is 0.
+#[test]
+fn the_rules_of_a_product_and_a_quotient() {
+    let op = |op, k| move |i| bin(op, Overflow::Checked, i, u32_(k));
+    assert!(looped(7, 0, 4, false, op(BinOp::Mul, 2)));
+    assert!(!looped(6, 0, 4, false, op(BinOp::Mul, 2)));
+    let mul = |i, j| bin(BinOp::Mul, Overflow::Checked, i, j);
+    // `i * j - 4` of `i` from 2 and `j` from 2.
+    assert!(twice(6, (2, 4), (2, 4), |i, j| wrap_sub(mul(i, j), u32_(4))));
+    assert!(!twice(6, (1, 4), (2, 4), |i, j| wrap_sub(mul(i, j), u32_(4))));
+    assert!(!twice(6, (2, 4), (2, 4), |i, j| wrap_sub(mul(i, j), u32_(5))));
+    let double = |a| bin(BinOp::Mul, Overflow::Wrap, a, int(U8_, 2));
+    assert!(bytes(255, 127, double));
+    assert!(!bytes(254, 127, double));
+    assert!(!bytes(255, 128, double));
+    // `(a *% 2) >> 1` of `a` up to 128: `128 *% 2` wraps, the value of its type, at most 127.
+    assert!(bytes(128, 128, |a| bin(BinOp::Shr, Overflow::Checked, double(a), u32_(1))));
+    assert!(looped(4, 0, 8, false, op(BinOp::Div, 2)));
+    assert!(!looped(3, 0, 8, false, op(BinOp::Div, 2)));
+    let div = |i, j| bin(BinOp::Div, Overflow::Checked, i, j);
+    // `i / j` of `i` from 8 to 9 and `j` from 1 to 2: 4 to 9.
+    assert!(twice(10, (8, 10), (1, 3), div));
+    assert!(!twice(9, (8, 10), (1, 3), div));
+    assert!(twice(6, (8, 10), (1, 3), |i, j| wrap_sub(div(i, j), u32_(4))));
+    assert!(!twice(6, (8, 10), (1, 3), |i, j| wrap_sub(div(i, j), u32_(5))));
+    // A divisor that may be 0: of the others, at least 1. `8 / j`.
+    let eight = |_, j| div(u32_(8), j);
+    assert!(twice(9, (0, 1), (0, 4), eight));
+    assert!(!twice(8, (0, 1), (0, 4), eight));
+    // A divisor that is 0: no value.
+    assert!(!twice(64, (0, 1), (0, 1), eight));
+}
+
+/// `&` of two values not one is at most the least greatest; `^` has at
+/// most the bits of the wider and is at least 0; `%` by a divisor from 1
+/// is below the greatest, the value itself below the least.
+#[test]
+fn the_rules_of_and_xor_and_a_remainder_of_an_interval() {
+    let (and, xor, rem) = (
+        |i, j| bin(BinOp::BitAnd, Overflow::Checked, i, j),
+        |i, j| bin(BinOp::BitXor, Overflow::Checked, i, j),
+        |i, j| bin(BinOp::Rem, Overflow::Checked, i, j),
+    );
+    assert!(twice(4, (0, 6), (0, 4), and));
+    assert!(!twice(3, (0, 6), (0, 4), and));
+    assert!(!twice(5, (0, 6), (2, 6), and));
+    assert!(twice(8, (0, 5), (1, 2), xor));
+    assert!(!twice(7, (0, 5), (1, 2), xor));
+    // `(i ^ 4) - 1` of `i` from 4: `4 ^ 4` is 0.
+    assert!(!twice(8, (4, 8), (4, 5), |i, j| wrap_sub(xor(i, j), u32_(1))));
+    assert!(twice(3, (0, 100), (1, 4), rem));
+    assert!(!twice(2, (0, 100), (1, 4), rem));
+    assert!(twice(3, (0, 3), (1, 10), rem));
+    assert!(!twice(2, (0, 3), (1, 10), rem));
+    // Below the least divisor, `i % j` is `i`: `(i % j) - 2` of `i` from 2.
+    assert!(twice(2, (2, 4), (5, 8), |i, j| wrap_sub(rem(i, j), u32_(2))));
+    assert!(!twice(2, (2, 4), (3, 8), |i, j| wrap_sub(rem(i, j), u32_(2))));
+    // A divisor that is 0: no value.
+    assert!(!twice(64, (0, 4), (0, 1), rem));
 }
 
 #[test]
@@ -440,7 +554,7 @@ fn v26(r: Result<(), crate::VerifyError>) {
 }
 
 /// The write position of a delay is below the length of its ring, and the
-/// field of a `prev~` of `U32` has no interval: the index `s.1[s.2]` of the
+/// field of a `prev~` of `U32` has every value of its type: the index `s.1[s.2]` of the
 /// lowering is proved (V-25), into a ring of 5 and not of 4.
 #[test]
 fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
@@ -451,7 +565,8 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     assert_eq!(below.iter().collect::<Vec<_>>(), [(&(id, 2), &5)]);
     let env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, (&consts, &below), None);
     assert_eq!(env.interval(&field(&s, 2)), Some(crate::bounds::Iv { lo: 0, hi: 4 }));
-    assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (None, Some(5)));
+    let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
+    assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(every), Some(5)));
     assert!(env.proved(&field(&s, 2), five) && !env.proved(&field(&s, 2), four));
     // The stage proved the read and the write of the ring: the dump of `tick`.
     let d = crate::dump::dump_item(&m, "t.f.tick");

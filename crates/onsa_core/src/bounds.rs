@@ -6,7 +6,8 @@
 //!
 //! An interval says the value of a node is at least its `lo` and at most its
 //! `hi`. Only a node of `U8`, `U16` or `U32` has one, of the closed list of
-//! rules of [`Env::interval`]: a node it does not list has none. What is
+//! rules of `Env::rule`: of a node it does not list, every value of its
+//! type ([`Env::interval`]). What is
 //! known where a node is ([`Env`]): the variable of a `for` in its body, from
 //! the intervals of its ends, from 0 of a start of none, and that of a
 //! `Build` of `n` elements, from 0 to `n - 1` (a body does not write it,
@@ -27,6 +28,7 @@ use std::collections::HashMap;
 
 use crate::effects::pure;
 use crate::ir::*;
+use crate::prim::Prim;
 use crate::walk::{
     Child, ChildMut, Eval, Of, Part, PartMut, PlaceRole, Role, Scope, block_children, block_children_mut,
     expr_children, expr_children_mut, place_children, place_children_mut, stmt_children, stmt_children_mut, walk_expr,
@@ -52,8 +54,8 @@ impl Iv {
     }
 
     /// The one value of an interval of one value.
-    fn value(iv: Option<Iv>) -> Option<u64> {
-        iv.filter(|iv| iv.lo == iv.hi).map(|iv| iv.lo)
+    fn value(self) -> Option<u64> {
+        (self.lo == self.hi).then_some(self.lo)
     }
 }
 
@@ -153,9 +155,16 @@ impl<'m> Env<'m> {
         self.interval(index).is_some_and(|iv| iv.hi < u64::from(n))
     }
 
-    /// The values `e` can have here, of the rules of its node and of its children.
+    /// The values `e` can have here: of the rules of its node and of its
+    /// children (`Env::rule`), else every value of its type (a backend
+    /// keeps a value of a narrow type in its width, `design/04-core.md`).
     pub fn interval(&self, e: &Expr) -> Option<Iv> {
         let max = self.max(e.ty)?;
+        Some(self.rule(e, max).unwrap_or(Iv { lo: 0, hi: max }))
+    }
+
+    /// The closed list of the rules of the node `e` of a type of the greatest `max`.
+    fn rule(&self, e: &Expr, max: u64) -> Option<Iv> {
         match &e.kind {
             ExprKind::Lit(Lit::Int(n)) => Iv::point(u64::try_from(*n).ok()?).within(max),
             ExprKind::Local(l) => self.vars.get(l.0 as usize).copied().flatten(),
@@ -165,6 +174,14 @@ impl<'m> Env<'m> {
             ExprKind::Cast(x) => self.interval(x)?.within(max),
             ExprKind::Field { base, index } => {
                 Iv { lo: 0, hi: u64::from(self.below(base.ty, *index)?).checked_sub(1)? }.within(max)
+            }
+            ExprKind::Prim { prim: prim @ (Prim::IntMin(_) | Prim::IntMax(_)), args } => {
+                let [a, b] = &args[..] else { return None };
+                let (x, y) = (self.interval(&a.expr)?, self.interval(&b.expr)?);
+                Some(match prim {
+                    Prim::IntMin(_) => Iv { lo: x.lo.min(y.lo), hi: x.hi.min(y.hi) },
+                    _ => Iv { lo: x.lo.max(y.lo), hi: x.hi.max(y.hi) },
+                })
             }
             ExprKind::Lit(_)
             | ExprKind::Unset
@@ -192,50 +209,40 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// `a op b` of a type of the greatest `max`: of `&` and `%` by an
-    /// operand of one value, whatever the other; of the others, from the
-    /// intervals of both, and of `+` and `<<` only when the result fits. What
-    /// does not overflow is the value of mathematics, whatever the
-    /// `Overflow` of the node.
+    /// `a op b` of a type of the greatest `max`, from the intervals of both;
+    /// of `+`, `*` and `<<` only when the result fits. What does not
+    /// overflow is the value of mathematics, whatever the `Overflow` of the
+    /// node. A divisor of 0 panics, and nothing after a panic runs: of `/`
+    /// and `%`, the value is that of a divisor of 1 or more.
     fn binary(&self, op: BinOp, a: &Expr, b: &Expr, max: u64) -> Option<Iv> {
-        let (x, y) = (self.interval(a), self.interval(b));
+        let (x, y) = (self.interval(a)?, self.interval(b)?);
         // A shift by one value below the width, which does not panic (`max` has its bits).
-        let by = || Iv::value(y).filter(|&k| k < u64::from(max.count_ones())).map(|k| k as u32);
+        let by = || y.value().filter(|&k| k < u64::from(max.count_ones())).map(|k| k as u32);
+        // No more bits than the wider operand.
+        let bits = (x.hi.max(y.hi) + 1).next_power_of_two() - 1;
         match op {
-            BinOp::BitAnd => match (Iv::value(x), Iv::value(y)) {
-                (Some(m), Some(n)) => Some(Iv::point(m & n)),
-                (Some(m), None) => Some(Iv { lo: 0, hi: y.map_or(m, |y| y.hi.min(m)) }),
-                (None, Some(m)) => Some(Iv { lo: 0, hi: x.map_or(m, |x| x.hi.min(m)) }),
-                (None, None) => None,
-            },
-            // No more bits than the wider operand.
-            BinOp::BitOr => {
-                let (x, y) = (x?, y?);
-                Some(Iv { lo: x.lo.max(y.lo), hi: (x.hi.max(y.hi) + 1).next_power_of_two() - 1 })
-            }
+            BinOp::BitAnd => Some(match (x.value(), y.value()) {
+                (Some(m), Some(n)) => Iv::point(m & n),
+                _ => Iv { lo: 0, hi: x.hi.min(y.hi) },
+            }),
+            BinOp::BitOr => Some(Iv { lo: x.lo.max(y.lo), hi: bits }),
+            BinOp::BitXor => Some(Iv { lo: 0, hi: bits }),
             BinOp::Shr => {
-                let (x, k) = (x?, by()?);
+                let k = by()?;
                 Some(Iv { lo: x.lo >> k, hi: x.hi >> k })
             }
             // `<<` drops the bits it shifts out (§3.4): a value that may lose one wraps below.
             BinOp::Shl => {
-                let (x, k) = (x?, by()?);
+                let k = by()?;
                 Iv { lo: x.lo.checked_shl(k)?, hi: x.hi.checked_shl(k)? }.within(max)
             }
-            BinOp::Add => {
-                let (x, y) = (x?, y?);
-                Iv { lo: x.lo.checked_add(y.lo)?, hi: x.hi.checked_add(y.hi)? }.within(max)
-            }
+            BinOp::Add => Iv { lo: x.lo.checked_add(y.lo)?, hi: x.hi.checked_add(y.hi)? }.within(max),
+            BinOp::Mul => Iv { lo: x.lo.checked_mul(y.lo)?, hi: x.hi.checked_mul(y.hi)? }.within(max),
             // Not below 0: the least of `a` is at least the greatest of `b`.
-            BinOp::Sub => {
-                let (x, y) = (x?, y?);
-                Some(Iv { lo: x.lo.checked_sub(y.hi)?, hi: x.hi.checked_sub(y.lo)? })
-            }
-            BinOp::Rem => {
-                let l = Iv::value(y).filter(|&l| l != 0)?;
-                Some(x.filter(|x| x.hi < l).unwrap_or(Iv { lo: 0, hi: l - 1 }))
-            }
-            BinOp::Mul | BinOp::Div | BinOp::BitXor => None,
+            BinOp::Sub => Some(Iv { lo: x.lo.checked_sub(y.hi)?, hi: x.hi.checked_sub(y.lo)? }),
+            BinOp::Div => (y.hi > 0).then(|| Iv { lo: x.lo / y.hi, hi: x.hi / y.lo.max(1) }),
+            // Below the least divisor, the remainder is the value.
+            BinOp::Rem => (y.hi > 0).then(|| if x.hi < y.lo { x } else { Iv { lo: 0, hi: x.hi.min(y.hi - 1) } }),
         }
     }
 

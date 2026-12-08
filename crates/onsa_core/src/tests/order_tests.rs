@@ -526,31 +526,31 @@ const GRID: &str = "fn pl(s: [Span[U32]; 2]) -> U32 {\n  1\n}\nfn plw(inout s: [
 
 #[test]
 fn a_prefix_is_named_before_the_effect_of_its_index() {
-    // S-1274: of `grid[i][1 / z]`, the prefix `grid[i]` (its check) before
-    // `1 / z`, named written through as the place assigned.
+    // S-1274: of `grid[i][4 / z]`, the prefix `grid[i]` (its check) before
+    // `4 / z` (up to 4: checked), named written through as the place assigned.
     let body =
-        "pub fn f(g: [[U32; 4]; 4], i: U32, z: U32) -> U32 {\n  var grid = g\n  grid[i][1 / z] = 3\n  grid[0][0]\n}\n";
-    let parts = ["alias inout __r: [U32; 4] = grid[i]", "let __t: U32 = (1:U32 / z)", "__r[__t] = 3:U32"];
+        "pub fn f(g: [[U32; 4]; 4], i: U32, z: U32) -> U32 {\n  var grid = g\n  grid[i][4 / z] = 3\n  grid[0][0]\n}\n";
+    let parts = ["alias inout __r: [U32; 4] = grid[i]", "let __t: U32 = (4:U32 / z)", "__r[__t] = 3:U32"];
     written(body, &parts);
 }
 
 #[test]
 fn a_prefix_of_an_alias_is_named_as_its_local() {
     // The place of the `alias` of a planar argument: its prefix named
-    // written through when the local is.
+    // written through when the local is (`4 / z` of a row of 3: checked).
     let g = "[[[[U32; 4]; 2]; 3]; 2]";
-    let read = format!("{GRID}pub fn f(g: {g}, i: U32, z: U32) -> U32 {{\n  pl(g[i][1 / z])\n}}\n");
+    let read = format!("{GRID}pub fn f(g: {g}, i: U32, z: U32) -> U32 {{\n  pl(g[i][4 / z])\n}}\n");
     let parts = [
         "alias __r: [[[U32; 4]; 2]; 3] = g[i]",
-        "let __t: U32 = (1:U32 / z)",
+        "let __t: U32 = (4:U32 / z)",
         "alias __planar: [[U32; 4]; 2] = __r[__t]",
     ];
     written(&read, &parts);
     let write =
-        format!("{GRID}pub fn f(g0: {g}, i: U32, z: U32) -> U32 {{\n  var g = g0\n  plw(inout g[i][1 / z])\n}}\n");
+        format!("{GRID}pub fn f(g0: {g}, i: U32, z: U32) -> U32 {{\n  var g = g0\n  plw(inout g[i][4 / z])\n}}\n");
     let parts = [
         "alias inout __r: [[[U32; 4]; 2]; 3] = g[i]",
-        "= (1:U32 / z)",
+        "= (4:U32 / z)",
         "alias inout __planar: [[U32; 4]; 2] = __r[__t]",
     ];
     written(&write, &parts);

@@ -29,8 +29,9 @@ use crate::slow_written_forms::run_texts;
 use crate::test_support::sweep::Rng;
 use crate::test_support::{diagnostics, doc_of, str_of, tests_of};
 
-/// The number of `[known` that the Core of the sources of the gate set has when only the rules before W8-19 U1 are in (a lower bound; W8-19 U1 raises it).
-const KNOWN_FLOOR: usize = 469;
+/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 469 before the rules of W8-19, 995 after W8-19 U1a; each
+/// later unit of W8-19 raises it to the number it measures.
+const KNOWN_FLOOR: usize = 995;
 /// The least number of forms and tuples of the gate set (the sweep is not empty).
 const FORMS_FLOOR: usize = 1000;
 const TUPLES_FLOOR: usize = 20000;
