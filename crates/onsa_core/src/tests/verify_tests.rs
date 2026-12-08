@@ -414,10 +414,10 @@ fn a_rule_is_shown_by_its_number() {
     use Rule::*;
     let all = [
         V01, V02, V03, V04, V05, V06, V07, V08, V09, V10, V11, V12, V13, V14, V15, V16, V17, V18, V20, V21, V22, V23,
-        V24, V25, V26, V28, V29, V30,
+        V24, V25, V26, V28, V29, V30, V37,
     ];
     let shown: Vec<String> = all.iter().map(|r| r.to_string()).collect();
-    let numbers = (1..=18).chain([20, 21, 22, 23, 24, 25, 26, 28, 29, 30]);
+    let numbers = (1..=18).chain([20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 37]);
     assert_eq!(shown, numbers.map(|i| format!("V-{i:02}")).collect::<Vec<_>>());
 }
 
@@ -1060,4 +1060,97 @@ fn lowering_gives_back_a_verified_core_or_the_failure() {
     };
     assert_eq!((error.rule, error.span, error.fn_name.as_str()), (Rule::V01, Some(span), "t.f"), "{error}");
     assert!(item_core.starts_with("fn t.f(") && !item_core.contains("const t.K"), "{item_core}");
+}
+
+/// The flow `t.f` of a `par~` of 3 replicas from 2, of 2 from 0 inside it,
+/// around a call that gives events, lowered: its `ev_0(inout s, t, i, j,
+/// ev)` calls `ev_1(inout s, i, j, ev)`, both of the records of `i` (2 to 4)
+/// and `j` (0 to 1) (V-37), and `tick` calls `ev_0` in the `Build`s of them.
+pub(super) fn replicas() -> Module {
+    crate::tests::core(
+        "flow gen(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(x) } else { None } }
+flow cnt(m: U32 at event) -> U32 at sample { let n = prev~(^n) + m\n  n }
+flow stamp(m: U32 at event) -> U32 at event { Some(m + sample_tick()) }
+pub flow f(x: U32 at sample) -> U32 at sample {
+  let r = par~ i in 2..<5 { par~ j in 0..<2 { cnt~(stamp~(gen~(x * i + j))) } }
+  r[0][1] + r[1][1]
+}
+",
+    )
+}
+
+/// The id of the function `t.<name>` of `m`.
+pub(super) fn fn_id(m: &Module, name: &str) -> FnId {
+    FnId(m.fns.iter().position(|f| f.name == format!("t.{name}")).expect("the function") as u32)
+}
+
+/// `m` with a call of `ev_1(inout s, i, j, 0)` of the arguments `i` and `j`
+/// (given the parameters of `tick`) at the end of `tick`, verified.
+fn calls_ev_1(mut m: Module, args: impl FnOnce(&[Param]) -> (Expr, Expr)) -> Result<(), VerifyError> {
+    let (tick, ev_1) = (fn_id(&m, "f.tick"), fn_id(&m, "f.ev_1"));
+    let ps = m.fns[tick.0 as usize].params.clone();
+    let s = Expr::new(ps[0].ty, sp(), ExprKind::Local(ps[0].local));
+    let (i, j) = args(&ps);
+    let args = [(Mode::Inout, s), (Mode::Borrow, i), (Mode::Borrow, j), (Mode::Borrow, lit(Types::U32, Lit::Int(0)))];
+    let args = args.into_iter().map(|(mode, expr)| Arg { mode, expr }).collect();
+    let call = Expr::new(Types::UNIT, at(), ExprKind::Call { fn_: ev_1, args });
+    let body = m.fns[tick.0 as usize].body.as_mut().expect("a body");
+    body.stmts.push(Stmt { span: at(), kind: StmtKind::Expr(call) });
+    // The table of what a call writes is of the bodies before (V-29).
+    m.writes = Default::default();
+    verify(&m)
+}
+
+/// V-37: the lowering records the values of the parameters of the variables
+/// of the `par~`s, and every argument of one is proved of its record.
+#[test]
+fn an_argument_of_a_parameter_of_a_record_is_proved_of_it() {
+    let m = replicas();
+    let (ev_0, ev_1) = (fn_id(&m, "f.ev_0"), fn_id(&m, "f.ev_1"));
+    let local = |f: FnId, name: &str| {
+        let f = &m.fns[f.0 as usize];
+        f.params.iter().map(|p| p.local).find(|l| f.locals[l.0 as usize].name == name).expect("a parameter")
+    };
+    let records = [(ev_0, local(ev_0, "i"), 2, 3), (ev_0, local(ev_0, "j"), 0, 2)];
+    let records = records.into_iter().chain([(ev_1, local(ev_1, "i"), 2, 3), (ev_1, local(ev_1, "j"), 0, 2)]);
+    assert_eq!(m.flows.last().expect("f").fns.ranges, records.collect::<Vec<_>>());
+    let u32_ = |n| lit(Types::U32, Lit::Int(n));
+    calls_ev_1(m.clone(), |_| (u32_(4), u32_(1))).expect("in the records");
+    // A literal past the last of the record, or before its first; a value not known.
+    let past = [(u32_(5), u32_(1)), (u32_(4), u32_(2)), (u32_(1), u32_(0))];
+    for (i, j) in past {
+        let err = calls_ev_1(m.clone(), |_| (i, j)).expect_err("V-37");
+        assert!(err.rule == Rule::V37 && err.span == Some(at()), "{err}");
+    }
+    let x = |ps: &[Param]| Expr::new(Types::U32, sp(), ExprKind::Local(ps.last().expect("x").local));
+    let err = calls_ev_1(m, |ps| (x(ps), u32_(0))).expect_err("V-37");
+    assert!(err.rule == Rule::V37 && err.message.contains("not proved of its record"), "{err}");
+}
+
+/// V-37: a record is of a parameter of a value of `U32` of a function of
+/// a stage of an event that no host calls; of another, rejected.
+#[test]
+fn a_record_is_of_a_parameter_of_a_value_of_a_stage_of_an_event() {
+    let m = replicas();
+    let (tick, ev_0) = (fn_id(&m, "f.tick"), fn_id(&m, "f.ev_0"));
+    let f = |id: FnId| m.fns[id.0 as usize].clone();
+    let (x, s) = (f(tick).params.last().expect("x").local, f(ev_0).params[0].local);
+    let local = f(ev_0).locals.iter().position(|l| l.name == "__event").expect("a local of a let");
+    // Of `tick`, among the stages of the events too (an entry still).
+    let cases = [
+        ("of a function of no event", (tick, x), false),
+        ("of a stage a host calls", (tick, x), true),
+        ("of a parameter not of a value", (ev_0, s), false),
+        ("of a local not a parameter", (ev_0, LocalId(local as u32)), false),
+    ];
+    for (name, (fn_, l), host) in cases {
+        let mut m = m.clone();
+        let fl = m.flows.last_mut().expect("f");
+        if host {
+            fl.fns.events.push((fl.fns.events[0].0, fn_));
+        }
+        fl.fns.ranges.push((fn_, l, 0, 1));
+        let err = verify(&m).expect_err(name);
+        assert!(err.rule == Rule::V37 && err.message.contains("a record of the values"), "{name}: {err}");
+    }
 }

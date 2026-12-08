@@ -511,9 +511,8 @@ fn give(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, v: Expr)
     };
     let some = super::event_option(lw.a, span)?.keep;
     let event = payload(lw, v.clone(), some, 0)?;
-    let vars = w.info.around(w.n.owner).into_iter().map(|p| range(w.info, p, span));
-    let vars = vars.map(|r| Ok(local_expr(cx, LocalId(r?.0.0), span)));
-    let inputs = vars.chain([Ok(event)]).collect::<R<Vec<_>>>()?;
+    let vars = around(w.info, w.n.owner, span)?.into_iter().map(|(_, (var, ..))| local_expr(cx, LocalId(var.0), span));
+    let inputs = vars.chain([event]).collect();
     let gave = gave.map(|g| Ok((g.place(&lw.m.tys)?, g.next))).transpose()?;
     let ret = gave.as_ref().map_or(Types::UNIT, |g| g.0.ty);
     let stage = StageRun { g: w.info, f: f_id, ret, x, state, time, lets: Vec::new(), inputs };

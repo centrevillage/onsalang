@@ -30,7 +30,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V36 = 36,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V36 = 36, V37,
 }
 
 impl fmt::Display for Rule {
@@ -154,6 +154,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     // The flow of each `init`, by function (V-17); the functions a flow generates (V-27).
     let (mut inits, mut made) = (vec![None; m.fns.len()], vec![false; m.fns.len()]);
     for fl in &m.flows {
+        ranges(m, fl)?;
         fl.fns.generated().for_each(|f| made.get_mut(f.0 as usize).into_iter().for_each(|x| *x = true));
         if let Some(p) = fl.fns.process.and_then(|f| process.get_mut(f.0 as usize)) {
             *p = true;
@@ -170,7 +171,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         let mut v = V {
             m,
             f: Some(f),
-            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some(f)),
+            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(i as u32), f))),
             visible: vec![false; f.locals.len()],
             aliases,
             aliased,
@@ -225,6 +226,24 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
                 Some(t) => v.same(t.ty, f.ret, "body value")?,
                 None => v.same(Types::UNIT, f.ret, "body without a value")?,
             }
+        }
+    }
+    Ok(())
+}
+
+/// V-37: a record of the values a parameter is given (`FlowFns::ranges`) is
+/// of a function of a stage of an event of the flow, which no host calls
+/// (not among `FlowFns::entries`), and of a parameter of a value of `U32`.
+fn ranges(m: &Module, fl: &crate::lower::flow::FlowMeta) -> R<()> {
+    for &(f, l, ..) in &fl.fns.ranges {
+        let event = fl.fns.events.iter().any(|e| e.1 == f) && !fl.fns.entries().any(|e| e == f);
+        let params = m.fns.get(f.0 as usize).filter(|_| event).map_or(&[][..], |d| &d.params[..]);
+        if !params.iter().any(|p| p.local == l && p.mode == Mode::Borrow && p.ty == Types::U32) {
+            let message = format!(
+                "a record of the values of the local {} of fn {}, of no parameter of a value of `U32` of the stage of an event",
+                l.0, f.0
+            );
+            return Err(VerifyError { rule: Rule::V37, fn_name: fl.name.clone(), span: None, message });
         }
     }
     Ok(())

@@ -114,13 +114,14 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
   - 段ごとの歩き: `let`（と出力）がその段の `let` でなくても段の仕事（呼び出しの仕事、遅延の保存）を持つかは `FlowInfo::work`（`work_in`）が持ち、段の関数はその `let` を書いた位置で歩く（S-1233）。
   - 複製と腕（W7-17 U6a）: `if~`・`match~` の腕・条件・対象・ガードと、外のイベントを読む `par~`・`par` は、周期の段と同じ歩き（`tilde_if_work`・`tilde_match_work`・複製の輪）で、専用の枝は無い。
     `par~` の中の呼び出しの源の段は、出した複製の本体だけを歩く（§11.11）。`ev_<k>` は、源のノードの `owner` の鎖の `par~` の添字（外から）を `ev` の前の引数で受け、`StageCx::pinned` に持つ。渡すのは `chain::give`（輪の中か、固定した関数の中で、どちらも添字は局所）である。
-    複製の輪を作る口は `generated::replicas` の一つで、固定した `par~` は輪を作らず本体を一度だけ置き（`Replicas::each`。添字は `var - from`）、関数の頭の置き場所（`replicas_place`）もその次元を持たない。
+    引数を作る所（`gen_stage`）、渡す所（`give`）と、その値の区間の記録（`FlowFns::ranges`、V-37）は、同じ `generated::around` から導く。
+    複製の輪を作る口は `generated::replicas` の一つで、固定した `par~` は輪を作らず本体を一度だけ置き（`Replicas::each`。添字は輪の中と同じ `var -% from`）、関数の頭の置き場所（`replicas_place`）もその次元を持たない。
     固定するのは `owner` の鎖だけで、内側の `par~`（`match~` の束縛を読む形）は輪のままである。入力の源の署名と計画の表は変わらない（複製の値がそのイベントのクロックになる形は E0815 なので、源の段の仕事はその複製の本体の外に無い）。
     遅延（か段の終わりに回る巻き上げ）が保存する式の中の `par` の計算した部分式は、`nodes::saved_reads` が、`Hoist::owner` から遅延の `owner` までの `par` の輪を書いた位置で開き、複製ごとの値を関数の頭の配列に取る（S-1240）。
   - 比・`when~` と組むイベントと、一回に複数出す段（W7-17 U4）: イベントの刻みは境界にも守りにも止められないので、`events::entries` の `Entry` は連鎖によらず同じで、周期の段だけを `steps` が境界と守りで包む。イベントの `reset_if~` は配列を取らない（`steps::taker`）。
     - `.up~` の中のイベントの段は `Each` の中に無く、走り j を持たない。時間は 0 歩目として渡す（`chain::child_time`、§11.4）。
     - 周期の段の `Each` の中から出すイベントを自分の出力にする flow は、出す段 `FlowInfo::emit` の一回の走りで `FlowInfo::burst` 個までを出す（`events::most`: 比 N の段 y の作り手は `N >> |y|` 回、`once` は 1 回、`when~` は動いたとして数える。途中の作り手の積。`.up~` の N の積の上限 2^24（S-1089）を超えない）。イベントの段は一つ（`Run` が `Each` の外にある）。
-    - `burst` が 1 なら `Option` のまま。多ければその周期の段の関数だけが `[Option[E]; burst]` を返す: `__out` と次の場所 `__n`（`mod.rs` の `Gave`）に、中の源の段が返した順に入れる（`None` を返した所は穴で、`None` の作り手は場所を使わない）。呼ぶ側の `give` は、呼び先の仕事の全体（保存まで）の後に、順に一つずつ刻む（S-1251）。
+    - `burst` が 1 なら `Option` のまま。多ければその周期の段の関数だけが `[Option[E]; burst]` を返す: `__out` と次の場所 `__n`（`mod.rs` の `Gave`。長さが 2 のべき乗なら添字は `__n & (N − 1)`、S-1298）に、中の源の段が返した順に入れる（`None` を返した所は穴で、`None` の作り手は場所を使わない）。呼ぶ側の `give` は、呼び先の仕事の全体（保存まで）の後に、順に一つずつ刻む（S-1251）。
   - 自分の出力だけで刻む呼び出しの輪（S-1237）は、計画の段で `events::table` が輪を返し、`entries::close` が check の E0815 を出して表を作らない（`FlowInfo::unticked`、`planned()` が偽）。
   - 一か所にした判断（W7-17 L1、D-15）: 「連鎖を持つ遅延」は `PlanNode::chained_delay`（sema と Core）、イベントを出す呼び出しの出力を刻む入力は `events::giving`、呼び出しを囲む `par~` の鎖は `FlowInfo::around`。
     降下と `graph` は check の誤りで止まるので、この形に来ない。`late` と `emit` の歩きは輪の無い `parent` に頼るので、輪の検査の後に置く。

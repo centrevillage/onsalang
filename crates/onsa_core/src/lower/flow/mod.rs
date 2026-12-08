@@ -80,7 +80,7 @@ use onsa_diag::unsupported::Feature;
 use onsa_sema::DefId;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy, ParamInfo, ParamKey, ParamNumber};
-use onsa_sema::flow::{Counter, FieldInit};
+use onsa_sema::flow::{Counter, EventFrom, FieldInit};
 use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
 };
@@ -111,7 +111,7 @@ mod tests;
 use boundary::{gen_params_default, gen_process, gen_process_inplace, gen_render};
 pub(crate) use branches::{tilde_if, tilde_match};
 pub(crate) use generated::burst_ty;
-use generated::{Gen, Replicas, init_value, range, replicas_place, ring_len, sfield, spread};
+use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfield, spread};
 pub(crate) use hoist::HoistUses;
 pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
@@ -135,6 +135,11 @@ pub struct FlowFns {
     /// The function of the stage of each source of an event clock of the
     /// body (§11.11, `FlowInfo::events`), in their order.
     pub events: Vec<(ClockStage, FnId)>,
+    /// Of the function of each stage of an event of a call in a `par~`:
+    /// the parameter of the variable of each `par~` around the call, the
+    /// first value and the number (not 0) of its replicas (`generated::around`),
+    /// the values its callers give it (V-37).
+    pub ranges: Vec<(FnId, LocalId, u32, u32)>,
     /// `process`, `process_inplace` and `render`: none of a flow with a
     /// port of a derived clock (`FlowInfo::derived_port`), which runs as an
     /// instance only (§11.9), or at `event` ([`FlowDef::awaits_events`]).
@@ -353,9 +358,19 @@ struct Gave {
 }
 
 impl Gave {
-    /// Where the next is put: past the array of no run, as it has one of each ([`FlowInfo::burst`]).
+    /// Where the next is put: past the array of no run, as it has one of
+    /// each ([`FlowInfo::burst`]). Of an array of 2^k, at `next & (2^k − 1)`,
+    /// the same (the lowering counts below the length), which the stage of the
+    /// bounds proves in range (§9.2, S-1298); of another length, checked.
     fn place(&self, tys: &Types) -> R<Expr> {
-        self.next.as_ref().map_or(Ok(self.out.clone()), |n| index(self.out.clone(), n.clone(), tys))
+        let Some(n) = &self.next else { return Ok(self.out.clone()) };
+        let at = match *tys.kind(self.out.ty) {
+            TyKind::Array(_, len) if len.is_power_of_two() => {
+                checked_binary(BinOp::BitAnd, n.clone(), u32_lit(n.span, len - 1))
+            }
+            _ => n.clone(),
+        };
+        index(self.out.clone(), at, tys)
     }
 }
 
@@ -619,7 +634,13 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
     }
     let events = info.events.iter().enumerate();
     let events = events.map(|(k, p)| (ClockStage::Event(p.src), push_fn(lw, format!("{base}.ev_{k}"), true, span)));
-    let events = events.collect();
+    let events: Vec<_> = events.collect();
+    let mut ranges = Vec::new();
+    for (p, &(_, f)) in info.events.iter().zip(&events) {
+        let EventFrom::Call(id) = p.from else { continue };
+        let vars = around(info, info.node(id).owner, span)?.into_iter().filter(|(_, (.., count))| *count > 0);
+        ranges.extend(vars.map(|(_, (var, from, count))| (f, LocalId(var.0), from, count)));
+    }
     let init = lw.fn_id(need(FlowFn::Init)?, Vec::new(), span)?;
     let reset = lw.fn_id(need(FlowFn::Reset)?, Vec::new(), span)?;
     // None of a flow with a port of a derived clock: their uses are an E0200 (E0810 from W10-01),
@@ -644,6 +665,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
         tick,
         stages,
         events,
+        ranges,
         process,
         process_inplace,
         render,

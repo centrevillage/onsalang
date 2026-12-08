@@ -955,3 +955,66 @@ fn a_named_row_of_a_table_of_constants_has_the_values_of_the_table() {
     assert!(source(&src(10, named), 5) && !source(&src(9, named), 5));
     assert!(source(&src(10, "r[w % 3]"), 4) && !source(&src(9, "r[w % 3]"), 4));
 }
+
+/// The indexes of the function `t.<name>` of `m`: those known in range and all.
+fn known_of(m: &Module, name: &str) -> (usize, usize) {
+    let (mut known, mut all) = (0, 0);
+    let mut one = m.clone();
+    one.fns.retain(|f| f.name == format!("t.{name}"));
+    each_index(&mut one, &mut |b| (known, all) = (known + usize::from(*b == Bounds::Known), all + 1));
+    (known, all)
+}
+
+/// V-37: the parameter of the variable of a `par~` of the stage of an event
+/// has the values its callers give it, of the record of the lowering: from
+/// a first not 0 (`i -% 2`), in a stage another calls (`ev_0` → `ev_1`), to
+/// the last of `U32`. Every index of the replica there is proved.
+#[test]
+fn the_parameter_of_a_replica_has_the_values_of_its_par() {
+    let m = super::verify_tests::replicas();
+    for name in ["f.ev_0", "f.ev_1"] {
+        let (known, all) = known_of(&m, name);
+        assert!(all >= 2 && known == all, "{name}: {known} of {all}");
+    }
+    let d = crate::dump::dump_item(&m, "t.f.ev_1");
+    assert!(d.contains("s.1[known (i -% 2:U32)].0[known j].0") && !d.contains("(i - 2:U32)"), "{d}");
+    let top = "flow gen(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(x) } else { None } }
+flow fwd(m: U32 at event) -> U32 at event { Some(m) }
+pub flow f(x: U32 at sample) -> U32 at sample {
+  let d = gen~(x)
+  let r = par~ i in 4294967294..=4294967295 { (match~ fwd~(d + i) { 0 => 9, n => prev~(n) }) at sample }
+  r[0] + r[1]
+}
+";
+    let m = crate::tests::core(top);
+    let ev_1 = super::verify_tests::fn_id(&m, "f.ev_1");
+    let ranges = &m.flows.last().expect("f").fns.ranges;
+    assert!(matches!(ranges[..], [(f, _, 4294967294, 2)] if f == ev_1), "{ranges:?}");
+    let (known, all) = known_of(&m, "f.ev_1");
+    assert!(all >= 1 && known == all, "{known} of {all}");
+}
+
+/// V-37 and V-25 of a record not of the values the callers give: of one
+/// value more, the index of the replica is not proved below its number (V-25);
+/// of one less, nor a call of a value past it (V-37). A parameter of a record
+/// the body writes has not its values: its index is not proved (V-25).
+#[test]
+fn a_record_of_other_values_is_rejected() {
+    let changed = |count: u32, first: u32| {
+        let mut m = super::verify_tests::replicas();
+        let fl = m.flows.last_mut().expect("f");
+        fl.fns.ranges.iter_mut().filter(|r| r.3 == 3).for_each(|r| (r.2, r.3) = (first, count));
+        verify(&m).map_err(|e| e.rule)
+    };
+    assert_eq!(changed(3, 2), Ok(()));
+    assert_eq!(changed(4, 2), Err(Rule::V25));
+    assert_eq!(changed(2, 2), Err(Rule::V37));
+    assert_eq!(changed(3, 3), Err(Rule::V37));
+    let mut m = super::verify_tests::replicas();
+    let ev_1 = super::verify_tests::fn_id(&m, "f.ev_1");
+    let f = &mut m.fns[ev_1.0 as usize];
+    let i = f.params.iter().map(|p| p.local).find(|l| f.locals[l.0 as usize].name == "i").expect("i");
+    f.body.as_mut().expect("a body").stmts.push(stmt(StmtKind::Assign(Place::Local(i), u32_(0))));
+    m.writes = Default::default();
+    assert_eq!(verify(&m).expect_err("V-25").rule, Rule::V25);
+}

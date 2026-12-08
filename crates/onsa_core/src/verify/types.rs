@@ -294,6 +294,16 @@ impl<'a> V<'a> {
                 let params: Vec<(Mode, CTy)> = callee.params.iter().map(|p| (p.mode, p.ty)).collect();
                 self.args(args, &params)?;
                 self.same(callee.ret, ty, "call result")?;
+                // V-37: of a parameter of a record, the argument is proved of it.
+                if let Some((_, p)) =
+                    args.iter().zip(&callee.params).find(|(a, p)| !self.env.given(*fn_, p.local, &a.expr))
+                {
+                    let msg = format!(
+                        "an argument of the parameter {} of `{}` not proved of its record",
+                        p.local.0, callee.name
+                    );
+                    return Err(self.err(Rule::V37, msg));
+                }
             }
             ExprKind::Prim { prim, args } => {
                 for a in args {

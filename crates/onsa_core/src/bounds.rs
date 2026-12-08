@@ -15,8 +15,10 @@
 //! is defined; a constant, from its initializer, and an element of a table
 //! of constants, from those of the table; a call of a function of a
 //! literal or a constant, from it; a field of a state below the length of a
-//! ring, below it (the [`Tables`]). The base of an index of a `Span` or a
-//! `Buf` has its length at run time: no index of one is proved.
+//! ring, below it; a parameter of the stage of an event the body does not
+//! write, from the record of the lowering (V-37; the [`Tables`]). The base
+//! of an index of a `Span` or a `Buf` has its length at run time: no index
+//! of one is proved.
 //!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
@@ -91,12 +93,27 @@ pub struct Env<'m> {
 }
 
 impl<'m> Env<'m> {
-    /// The locals of the body of `f`; of none (a `const`), no local.
-    pub fn new(parts: Parts<'m>, tables: &'m Tables, f: Option<&FnDef>) -> Env<'m> {
-        let n = f.map_or(0, |f| f.locals.len());
+    /// The locals of the body of the function `f`; of none (a `const`), no
+    /// local. A parameter the body does not write has the values of its
+    /// record from its entry ([`Tables::params`], V-37).
+    pub fn new(parts: Parts<'m>, tables: &'m Tables, f: Option<(FnId, &FnDef)>) -> Env<'m> {
+        let n = f.map_or(0, |f| f.1.locals.len());
         let fixed =
-            f.and_then(|f| Some((f.body.as_ref()?, &f.locals[..]))).map_or_else(Vec::new, |(b, ls)| fixed(b, ls));
-        Env { parts, tables, vars: vec![None; n], fixed, looped: vec![false; n] }
+            f.and_then(|(_, f)| Some((f.body.as_ref()?, &f.locals[..]))).map_or_else(Vec::new, |(b, ls)| fixed(b, ls));
+        let mut env = Env { parts, tables, vars: vec![None; n], fixed, looped: vec![false; n] };
+        for (id, p) in f.iter().flat_map(|(id, f)| f.params.iter().map(move |p| (*id, p.local))) {
+            if env.fixed.get(p.0 as usize) == Some(&true) {
+                env.vars[p.0 as usize] = tables.params.get(&(id, p)).copied();
+            }
+        }
+        env
+    }
+
+    /// V-37: whether `arg`, given here to the parameter `p` of `f`, has the
+    /// values of its record, of one that has a record.
+    pub fn given(&self, f: FnId, p: LocalId, arg: &Expr) -> bool {
+        let Some(r) = self.tables.params.get(&(f, p)) else { return true };
+        self.interval(arg).is_some_and(|x| r.lo <= x.lo && x.hi <= r.hi)
     }
 
     /// The length the values of the field `i` of a value of `base` are below ([`below`]).
@@ -314,13 +331,21 @@ pub struct Tables {
     /// one and one return a constant.
     rets: Vec<Option<Expr>>,
     pub(crate) below: Below,
+    /// By (function, parameter): the values its callers give it, of the
+    /// record of the lowering (`FlowFns::ranges`: of the variable of a
+    /// `par~`, from its first value to its last), proved of each call (V-37).
+    params: HashMap<(FnId, LocalId), Iv>,
 }
 
 pub fn tables(m: &Module) -> Tables {
     let atom = |v: &&Expr| matches!(v.kind, ExprKind::Lit(Lit::Int(_)) | ExprKind::Const(_));
     let ret = |b: &Block| b.value.as_deref().filter(|v| b.stmts.is_empty() && atom(v)).cloned();
     let rets = m.fns.iter().map(|f| f.body.as_ref().and_then(ret)).collect();
-    let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below: below(m) };
+    let ranges = m.flows.iter().flat_map(|fl| &fl.fns.ranges);
+    let params = ranges.filter_map(|&(f, p, from, count)| {
+        Some(((f, p), Iv { lo: u64::from(from), hi: u64::from(from) + u64::from(count.checked_sub(1)?) }))
+    });
+    let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below: below(m), params: params.collect() };
     consts(m, &mut tables);
     tables
 }
@@ -455,8 +480,8 @@ pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
     let tables = tables(m);
     let Module { tys, types, fns, .. } = m;
     let mut fixed = Vec::with_capacity(fns.len());
-    for f in fns.iter_mut() {
-        let env = Env::new(Parts { tys, types }, &tables, Some(f));
+    for (i, f) in fns.iter_mut().enumerate() {
+        let env = Env::new(Parts { tys, types }, &tables, Some((FnId(i as u32), f)));
         let mut mark = Mark { env, locals: &f.locals, marked: false };
         if let Some(b) = &mut f.body {
             mark.block(b);

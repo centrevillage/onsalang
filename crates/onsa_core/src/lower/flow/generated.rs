@@ -100,12 +100,22 @@ pub(super) struct Replicas {
     pinned: bool,
 }
 
-/// The variable of the `par~` `id`, its first value and the number of its replicas.
-pub(super) fn range(info: &FlowInfo, id: NodeId, span: Span) -> R<(onsa_sema::LocalId, u32, u32)> {
+/// The variable of a `par~`, its first value and the number of its replicas.
+type Range = (onsa_sema::LocalId, u32, u32);
+
+/// The [`Range`] of the `par~` `id`.
+fn range(info: &FlowInfo, id: NodeId, span: Span) -> R<Range> {
     match info.node(id).kind {
         PlanKind::Par { var, from, count, .. } => Ok((var, from, count)),
         _ => Err(internal(span, "the replicas of no `par~`")),
     }
+}
+
+/// The `par~`s around `owner` (§11.11), the outermost first, each with its
+/// [`range`]: the variables the stage of an event of a call there takes,
+/// which its caller gives it, and their values (`FlowFns::ranges`, V-37).
+pub(super) fn around(info: &FlowInfo, owner: Owner, span: Span) -> R<Vec<(NodeId, Range)>> {
+    info.around(owner).into_iter().map(|p| Ok((p, range(info, p, span)?))).collect()
 }
 
 /// The replicas of the `par~` `id`, and the state of the one of the
@@ -143,23 +153,23 @@ pub(super) fn replicas_place(
     out.push(stmt(span, StmtKind::Let(l, Expr::new(ty, span, ExprKind::Unset))));
     let mut place = local_expr(cx, l, span);
     for (var, from, _) in each {
-        place = index(place, var_index(cx, var, from, false, span), tys)?;
+        place = index(place, var_index(cx, var, from, span), tys)?;
     }
     Ok(place)
 }
 
 /// The index of the replica of the variable `var` of a `par~` from `from`:
-/// the variable, of a `from` of 0; in a loop over them ([`Replicas::each`]),
-/// `var -% from`, which does not wrap (the variable is at least `from`) and
-/// the stage of the bounds proves below their number (§9.2); pinned, `var - from`.
-fn var_index(cx: &FnCx, var: onsa_sema::LocalId, from: u32, pinned: bool, span: Span) -> Expr {
+/// the variable, of a `from` of 0, else `var -% from`, which does not wrap
+/// and the stage of the bounds proves below their number (§9.2): the
+/// variable is at least `from` in a loop over them ([`Replicas::each`]), and
+/// pinned, a parameter of the values its callers give (V-37).
+fn var_index(cx: &FnCx, var: onsa_sema::LocalId, from: u32, span: Span) -> Expr {
     let v = local_expr(cx, LocalId(var.0), span);
     if from == 0 {
         return v;
     }
-    let overflow = if pinned { Overflow::Checked } else { Overflow::Wrap };
     let (ty, lhs, rhs) = (v.ty, Box::new(v), Box::new(u32_lit(span, from)));
-    Expr::new(ty, span, ExprKind::Binary { op: BinOp::Sub, overflow, lhs, rhs })
+    Expr::new(ty, span, ExprKind::Binary { op: BinOp::Sub, overflow: Overflow::Wrap, lhs, rhs })
 }
 
 /// Each read of `from` in `c` a read of `to`: the variable of a `par` in
@@ -249,7 +259,7 @@ impl Replicas {
 
     /// The index of the replica of the iteration ([`var_index`]).
     pub(super) fn index(&self, cx: &FnCx, span: Span) -> Expr {
-        var_index(cx, self.var, self.from, self.pinned, span)
+        var_index(cx, self.var, self.from, span)
     }
 
     /// The range of the loop over them, the one place of it: `from..<from +

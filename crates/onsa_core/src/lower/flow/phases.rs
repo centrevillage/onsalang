@@ -376,8 +376,8 @@ pub(super) fn gen_stage<'b>(
         let t = g.cx.info.expr_types.get(&info.node(id).expr).copied();
         let t = t.ok_or_else(|| internal(span, "an event of no type"))?;
         let t = lw.core_ty(t, &[], span)?;
-        for p in info.around(info.node(id).owner) {
-            g.param_local(LocalId(range(info, p, span)?.0.0), Mode::Borrow);
+        for (p, (var, ..)) in around(info, info.node(id).owner, span)? {
+            g.param_local(LocalId(var.0), Mode::Borrow);
             g.flow().now.pinned.push(p);
         }
         let v = g.param("ev", Mode::Borrow, t);
