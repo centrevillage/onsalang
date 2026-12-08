@@ -1,0 +1,22 @@
+fn apply2(f: fn(U32) -> F32, ok: Bool) -> F32 {
+  f.(0)
+}
+
+fn bump(inout xs: [F32; 4]) -> Bool {
+  xs[0] = 5.0
+  true
+}
+
+fn later_write() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  apply2(fn(i: U32) -> F32 { xs[i] }, bump(inout xs))
+}
+
+fn sum_with(f: fn(U32) -> F32) -> F32 {
+  f.(0) + f.(1)
+}
+
+fn plain(g: F32) -> F32 {
+  let buf = [1.0, 2.0, 3.0, 4.0]
+  sum_with(fn(i: U32) -> F32 { buf[i] * g })
+}

@@ -1,0 +1,7 @@
+enum Sh { Circle(F32), Dot }
+fn inc(x: U32) -> U32 { x + 1 }
+
+fn z() -> U32 uses {Alloc} {
+  let b: Buf[fn(U32) -> U32] = Buf.zeroed(2)
+  b[0].(1)
+}

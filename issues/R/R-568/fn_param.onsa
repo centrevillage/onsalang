@@ -1,0 +1,4 @@
+@export
+pub fn drive(cb: fn(F32) -> F32, x: F32) -> F32 {
+  cb.(x)
+}

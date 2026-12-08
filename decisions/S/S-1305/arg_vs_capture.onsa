@@ -1,0 +1,17 @@
+fn h(a: [F32; 4], inout b: [F32; 4]) -> F32 {
+  a[0]
+}
+
+fn arg_and_inout() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  h(xs, inout xs)
+}
+
+fn app(f: fn(U32) -> F32, inout b: [F32; 4]) -> F32 {
+  f.(0)
+}
+
+fn capture_and_inout() -> F32 {
+  var xs = [1.0, 2.0, 3.0, 4.0]
+  app(fn(i: U32) -> F32 { xs[i] }, inout xs)
+}
