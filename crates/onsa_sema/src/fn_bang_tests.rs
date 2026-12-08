@@ -148,7 +148,7 @@ fn one_error(more: &str, call: &str) -> (String, Diagnostic) {
 #[test]
 fn the_note_of_rule_four_names_a_parameter_declared_a_function_type() {
     let pick = "pub fn inc(x: U32) -> U32 {\n  x + 1\n}\npub fn pick[T](a: T, b: T) -> T {\n  a\n}\n";
-    let declare = declare_capturing(Some("f"));
+    let declare = declare_capturing(Some("f"), false);
     let declared_at = |src: &str| src.find("f: fn(U32)").unwrap() as u32;
     let tail = "take_fn(if c { g } else { fn(x: U32) -> U32 { x + 1 } })";
     for call in ["take_fn(fn(x: U32) -> U32 { x + k })", "take_fn(g)", tail] {
@@ -157,7 +157,7 @@ fn the_note_of_rule_four_names_a_parameter_declared_a_function_type() {
             d.notes.iter().map(|n| (n.span.map(|s| s.start), &n.message[..])).collect();
         assert_eq!(notes, [(Some(declared_at(&src)), &declare[..])], "{call}");
     }
-    let of_value = declare_capturing(None);
+    let of_value = declare_capturing(None, false);
     let twice = "pub fn twice(h: fn() -> fn(U32) -> U32) -> U32 {\n  h.().(1)\n}\n";
     let rows: [(&str, &str, &[&str]); 7] = [
         ("", "h2.(fn(x: U32) -> U32 { x + k })", &[of_value.as_str()]),
@@ -175,6 +175,21 @@ fn the_note_of_rule_four_names_a_parameter_declared_a_function_type() {
         assert_eq!(notes, want, "{call}");
         assert!(d.notes.iter().all(|n| n.span.is_none()), "{call}: a note with no place");
     }
+}
+
+/// The note of rule 4 writes the type the parameter is declared, `rt fn!(…)`
+/// of an `rt fn` (§10), of an item and of a function value.
+#[test]
+fn the_note_of_rule_four_keeps_rt() {
+    let take_rt = "pub fn take_rt(f: rt fn(U32) -> U32) -> U32 {\n  f.(1)\n}\n";
+    let (src, d) = one_error(take_rt, "take_rt(fn(x: U32) -> U32 { x + k })");
+    let at = src.find("f: rt fn").unwrap() as u32;
+    let notes: Vec<(Option<u32>, &str)> = d.notes.iter().map(|n| (n.span.map(|s| s.start), &n.message[..])).collect();
+    assert_eq!(notes, [(Some(at), &declare_capturing(Some("f"), true)[..])]);
+    assert!(notes[0].1.contains("`rt fn!(…)`"), "{}", notes[0].1);
+    let value = "{\n  let h: fn(rt fn(U32) -> U32) -> U32 = take_rt\n  h.(fn(x: U32) -> U32 { x + k })\n}";
+    let (_, d) = one_error(take_rt, value);
+    assert_eq!(d.notes.iter().map(|n| &n.message[..]).collect::<Vec<_>>(), [declare_capturing(None, true)]);
 }
 
 /// §4.1, §5.3: a `fn!` has no kind (as a `Span`), a `fn` is Copy; the

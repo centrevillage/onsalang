@@ -241,9 +241,6 @@ impl Walker<'_> {
         if pos.row().consumes {
             return self.consume(r, e, pos, Some(span.start));
         }
-        if self.marked_tail(e, pos) {
-            return self.expr(r, e, pos);
-        }
         if place_of(self.ast, self.names, e).is_none() {
             self.needs_a_place(e, span.start, pos);
         } else if pos != Pos::Unknown && !self.m.ended.contains(&m) {

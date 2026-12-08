@@ -166,11 +166,13 @@ pub(crate) fn capturing_error(span: Span, found: &str, wanted: &str) -> Diagnost
 }
 
 /// The note of that E0710 at an argument whose declared type is a function
-/// type: of the parameter `param` (none of a function value's).
-pub(crate) fn declare_capturing(param: Option<&str>) -> String {
+/// type: of the parameter `param` (none of a function value's), `rt` when
+/// it is declared so (the type the note writes keeps it, §10).
+pub(crate) fn declare_capturing(param: Option<&str>, rt: bool) -> String {
+    let ty = if rt { "rt fn!(…)" } else { "fn!(…)" };
     match param {
-        Some(p) => format!("declare the parameter `{p}` as `fn!(…)` to take it (that parameter cannot be kept)"),
-        None => "a parameter of the function type declared `fn!(…)` takes it".to_string(),
+        Some(p) => format!("declare the parameter `{p}` as `{ty}` to take it (that parameter cannot be kept)"),
+        None => format!("a parameter of the function type declared `{ty}` takes it"),
     }
 }
 

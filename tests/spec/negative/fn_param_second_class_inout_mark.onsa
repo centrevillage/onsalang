@@ -8,7 +8,8 @@
 // E0703, whose candidate removes the `inout`. Since S-1029 a parameter of a plain `fn` type is first class (§5.3), so the value
 // passes once the mark is gone, also as the tail of an `if`. A second-class operand (a `fn!` value, an anonymous function that
 // captures, a `Span`) no longer reaches this check: the types stage stops it first (rule 4 of §8.1, the E0710 of an inferred type
-// argument, §4.5), so the E0703 with no candidate of R-337 has no form left. One error per function (§18.1).
+// argument, §4.5), so the E0703 with no candidate of R-337 is left only where the declaration is itself an error
+// (fn_param_second_class_inout_mark_no_fix.onsa). One error per function (§18.1).
 
 use std.array
 

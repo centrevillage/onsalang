@@ -678,9 +678,10 @@ impl<'a> Checker<'a> {
     fn capturing(&self, span: Span, (actual, wanted): (&str, &str), expected: TyId, found: Found) -> Diagnostic {
         use crate::requirement::{KEEP_AS_FN, capturing_error, declare_capturing};
         let d = capturing_error(span, actual, wanted).with_found(self.src(span));
+        let rt = matches!(self.ty(self.shallow(expected)), Ty::Fn(f) if f.rt);
         match self.why.as_ref().filter(|w| w.1 == expected).and_then(|w| w.0.param.as_ref()) {
-            Some(ArgOf::Param(name, at)) => d.with_note(*at, declare_capturing(Some(name))),
-            Some(ArgOf::Value) => d.with_rule(declare_capturing(None)),
+            Some(ArgOf::Param(name, at)) => d.with_note(*at, declare_capturing(Some(name), rt)),
+            Some(ArgOf::Value) => d.with_rule(declare_capturing(None, rt)),
             None if matches!(found, Found::Closure(_)) => d,
             None => d.with_rule(KEEP_AS_FN),
         }
