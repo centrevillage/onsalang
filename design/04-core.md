@@ -102,7 +102,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 正規形の R3（評価順に並べる）と R4（条件の内側に出す）の順は、Core から元の順序が分からないので検証器では確かめない（V-30 は R3 のうち代入の値と場所の重なりだけを見る）。評価順の期待値付きテスト（§3.5 の oracle の生成器 `tools/evalorder.py` の事例と、C の `[[test.host]]` の `panic_message`・`panic_line`）と、正規化の前後の Core を解釈器で走らせて記録を比べる差分テスト（`onsa_tests` の `normalized.rs` と `tests/interp.rs`。インタプリタと C の差分テストは同じ正規化の後の Core を読むので、正規化の誤りを見ない）で押さえる（R-81）。
 - テキスト形式 `onsa dump --core`（隠しコマンド）を持ち、golden テストにも使う。
 - 追記（2026-10-05、レビュー R-92。W8-07 で済み）: Core は「任意の型の、全てのビットが 0 の値」を持たない。役割ごとに明示の形にする。
-  (1) 後で全てを書く配列（`array.from_fn`、flow の `par` の値）は `Build`（V-36）で、各要素を宛先に一度だけ作る。
+  (1) 後で全てを書く配列（`array.from_fn`、`par` の値（flow の本体と、flow の外の `lower_par`、W8-12））は `Build`（V-36）で、各要素を宛先に一度だけ作る。
   (2) flow の `init` は、状態の欄ごとの記録（`FlowMeta.states` の `Set`・`Later`）を読み、`Set` の欄を欄ごとに書く（V-17）。返り値の置き場所は `ResultBy::Fields`（V-14）。数と `Bool` の既定値はリテラル。
   (3) 段の後で全ての要素を書く作業の置き場所は `Unset`（V-27）。解釈器は書く前の読みを内部エラーにする。
   「既定値が全て 0 のビットか」の型の情報は、読み手と一緒に入れる（`tasks/phase2.md`）。

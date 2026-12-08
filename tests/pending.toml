@@ -180,7 +180,7 @@ kind = "test-case"
 target = "tests/spec/semantics/par_in_fn_closure_return_values.onsa"
 reasons = ["S-1177"]
 until = "W8-09"
-note = "fn の `par` の本体の中の無名関数の `return`。W8-12 U2 の降下と、無名関数の降下（W8-09、それまで E0200）の両方を待つ"
+note = "fn の `par` の本体の中の無名関数の `return`。無名関数の降下（W8-09、それまで E0200）を待つ（`par` の降下は W8-12 U2 で入った）"
 
 [[pending]]
 kind = "test-case"
