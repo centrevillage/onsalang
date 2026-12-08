@@ -1,0 +1,12 @@
+// S-1300: the elements of a fn `par` that are not Copy (the elements of `array.from_fn` may be).
+fn f(s: Str) -> [Str; 2] {
+  par i in 0 ..< 2 { s }
+}
+
+fn twice(i: U32) -> U32 {
+  i * 2
+}
+
+fn g() -> [fn(U32) -> U32; 2] {
+  par i in 0 ..< 2 { twice }
+}

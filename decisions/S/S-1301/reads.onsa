@@ -1,0 +1,12 @@
+// S-1301: the body of a fn `par` reads a `Span` argument, a function-typed argument of the default mode, and a Shared value.
+fn scaled(xs: Span[F32], g: F32) -> [F32; 4] {
+  par i in 0 ..< 4 { xs[i] * g }
+}
+
+fn applied(f: fn(U32) -> U32) -> [U32; 4] {
+  par i in 0 ..< 4 { f.(i) }
+}
+
+fn lens(s: Str) -> [U32; 2] {
+  par i in 0 ..< 2 { s.len() + i }
+}

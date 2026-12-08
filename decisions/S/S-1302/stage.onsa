@@ -1,0 +1,5 @@
+// S-1302: two errors in one fn: the empty range of a `par` (E0808) and a type error after it. Which stage reports first decides which is shown.
+fn f(x: U32) -> U32 {
+  let a = par i in 3 ..< 3 { i }
+  x + true
+}
