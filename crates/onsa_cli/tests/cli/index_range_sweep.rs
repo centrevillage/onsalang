@@ -11,7 +11,8 @@
 //! The families (`Fam`): `min`/`max`, `*`, `/` and `%` (a divisor that is 0 for some tuple is guarded by `if d != 0`, as the model skips that tuple), the bit operators and the shifts, `+` and `-`, the wrapping and
 //! the saturating operators, the narrow types (`U8`, `U16`: `(b +% 1) as U32`, `(!b) as U32`, `U8.trunc_sat_from(x) as U32`, `(b *| c) as U32`, `(w >> 8) as U32`), the shapes (an `if` value with an arm that
 //! returns or panics, a `match` value over the variants of an enum, a block value that writes a variable, `xs.len()`, `ys.len()`, a function that returns a constant, the elements of the tables of constants of
-//! different makes) and a mix. A form puts the index in a place (`Pos`): the right-hand side of an assignment, a `let`, the condition of an `if`, the right operand of `&&`, the condition of a `while`, the place
+//! different makes) and a mix; and by hand, the bases the normal form names (`naming`: a table of tables or its copy, each level an index
+//! of no effect, one that may panic, a call, a call that writes) and the calls at the index of functions that are not a constant (`calls`). A form puts the index in a place (`Pos`): the right-hand side of an assignment, a `let`, the condition of an `if`, the right operand of `&&`, the condition of a `while`, the place
 //! written by an assignment (also with a right-hand side that writes a variable, and a field of an element), an arm of a `match`, and the end of a `for`. The forms of a seed are drawn by a generator with a fixed seed and
 //! kept when the model says they do not panic by themselves; `fixed()` lists by hand the forms of the narrow types and the edges the C of a build is run on (`tests/host/index_range_narrow_c.onsa`).
 //!
@@ -31,7 +32,7 @@ use crate::test_support::{diagnostics, doc_of, str_of, tests_of};
 
 /// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 469 before the rules of W8-19, 995 after W8-19 U1a, 1303 after U1b; each
 /// later unit of W8-19 raises it to the number it measures.
-const KNOWN_FLOOR: usize = 1303;
+const KNOWN_FLOOR: usize = 1538;
 /// The least number of forms and tuples of the gate set (the sweep is not empty).
 const FORMS_FLOOR: usize = 1000;
 const TUPLES_FLOOR: usize = 20000;
@@ -87,6 +88,8 @@ const TABS: [Tab; 7] = [
     Tab { name: "BYTES", ty: Ty::U8, vals: &[3, 250, 7, 1] },
 ];
 const GRID: [[u64; 3]; 2] = [[1, 5, 2], [9, 0, 4]];
+/// `CUBE`, row by row (its lengths are `[2, 3, 2]`).
+const CUBE: [u64; 12] = [1, 0, 2, 3, 0, 0, 3, 1, 0, 2, 1, 1];
 
 /// The head of every source: the enum and the function `kind` of a `match` value, the constants and their tables, the function of a constant, the function that writes its argument and gives it back,
 /// and the struct of an element with a field.
@@ -111,6 +114,14 @@ fn bump(inout k: U32) -> U32 {
   k
 }
 struct W { f: U32 }
+const CUBE: [[[U32; 2]; 3]; 2] = [[[1, 0], [2, 3], [0, 0]], [[3, 1], [0, 2], [1, 1]]]
+fn id32(x: U32) -> U32 { x }
+fn early(x: U32) -> U32 {
+  if x > 3 {
+    return 99
+  }
+  1
+}
 ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +168,16 @@ enum Ex {
     Block(bool, Vec<(usize, Ex)>, Box<Ex>),
     Tab(usize, Box<Ex>),
     Tab2(Box<Ex>, Box<Ex>),
+    /// An element of `GRID` or of `CUBE` (`cube`), or of its copy `let g = GRID` or `let u = CUBE` (`copy`): one index for each of its lengths.
+    Nest {
+        cube: bool,
+        copy: bool,
+        at: Vec<Ex>,
+    },
+    /// A call of a function of the head of one argument: `id32` (the value), `twice` (the double), `early` (99 above 3, else 1, after a statement).
+    Fn1(&'static str, Box<Ex>),
+    /// `bump(inout k)`: `k + 1`, written to `k` too.
+    Bump,
     Len(Len),
     Ret,
     Boom,
@@ -223,7 +244,7 @@ impl Ex {
             }
             Ex::Call(_, l, r) => l.ty().or_else(|| r.ty()),
             Ex::Not(x) => x.ty(),
-            Ex::AsU32(_) | Ex::Tab2(..) | Ex::Len(_) => Some(Ty::U32),
+            Ex::AsU32(_) | Ex::Tab2(..) | Ex::Nest { .. } | Ex::Fn1(..) | Ex::Bump | Ex::Len(_) => Some(Ty::U32),
             Ex::If(_, a, b) => a.ty().or_else(|| b.ty()),
             Ex::Match(_, arms, _) => arms.iter().find_map(Ex::ty),
             Ex::Block(_, _, r) => r.ty(),
@@ -291,6 +312,28 @@ impl Ex {
                 let j = j.eval(e)?;
                 row.get(j as usize).copied().ok_or(Exit::Panic)
             }
+            Ex::Nest { cube, at, .. } => {
+                let (lens, vals): (&[u64], &[u64]) =
+                    if *cube { (&[2, 3, 2], &CUBE) } else { (&[2, 3], GRID.as_flattened()) };
+                let mut flat = 0;
+                for (x, n) in at.iter().zip(lens) {
+                    let i = x.eval(e)?;
+                    flat = flat * n + if i < *n { i } else { return Err(Exit::Panic) };
+                }
+                Ok(vals[flat as usize])
+            }
+            Ex::Fn1(f, x) => {
+                let x = x.eval(e)?;
+                match *f {
+                    "id32" => Ok(x),
+                    "twice" => bin("*", Ty::U32, x, 2),
+                    _ => Ok(if x > 3 { 99 } else { 1 }),
+                }
+            }
+            Ex::Bump => {
+                e.k += 1;
+                Ok(e.k)
+            }
             Ex::Len(Len::Own(_)) => Ok(e.own),
             Ex::Len(_) => Ok(8),
             Ex::Ret => Err(Exit::Return),
@@ -301,7 +344,8 @@ impl Ex {
     fn kids(&self) -> Vec<&Ex> {
         match self {
             Ex::Bin(_, l, r) | Ex::Call(_, l, r) | Ex::Tab2(l, r) => vec![&**l, &**r],
-            Ex::Not(x) | Ex::AsU32(x) | Ex::Trunc(_, x, ..) | Ex::Tab(_, x) => vec![&**x],
+            Ex::Not(x) | Ex::AsU32(x) | Ex::Trunc(_, x, ..) | Ex::Tab(_, x) | Ex::Fn1(_, x) => vec![&**x],
+            Ex::Nest { at, .. } => at.iter().collect(),
             Ex::If(c, a, b) => vec![&c.1, &c.2, &**a, &**b],
             Ex::Match(s, arms, _) => std::iter::once(&**s).chain(arms.iter()).collect(),
             Ex::Block(_, lets, r) => lets.iter().map(|(_, x)| x).chain(std::iter::once(&**r)).collect(),
@@ -363,6 +407,17 @@ impl Ex {
             }
             Ex::Tab(t, i) => format!("{}[{}]", TABS[*t].name, i.p(true, own)),
             Ex::Tab2(i, j) => format!("GRID[{}][{}]", i.p(true, own), j.p(true, own)),
+            Ex::Nest { cube, copy, at } => {
+                let name = match (cube, copy) {
+                    (false, false) => "GRID",
+                    (true, false) => "CUBE",
+                    (false, true) => "g",
+                    (true, true) => "u",
+                };
+                at.iter().fold(name.to_string(), |s, x| format!("{s}[{}]", x.p(true, own)))
+            }
+            Ex::Fn1(f, x) => format!("{f}({})", x.p(true, own)),
+            Ex::Bump => "bump(inout k)".to_string(),
             Ex::Len(Len::Own(true)) => "n".to_string(),
             Ex::Len(Len::Own(false)) => format!("{own}.len()"),
             Ex::Len(Len::Ys) => "ys.len()".to_string(),
@@ -565,6 +620,11 @@ impl Form {
         }
         if self.uses_len(|l| matches!(l, Len::Own(true))) {
             let _ = writeln!(t, "let n = {own}.len()");
+        }
+        for (cube, line) in [(false, "let g = GRID"), (true, "let u = CUBE")] {
+            if self.idx.any(&|x| matches!(x, Ex::Nest { cube: c, copy: true, .. } if *c == cube)) {
+                let _ = writeln!(t, "{line}");
+            }
         }
         t.push_str("var k: U32 = 0\nvar s: U32 = 0\n");
         for d in &self.doms {
@@ -1139,6 +1199,75 @@ fn fixed_in_places() -> Vec<Case> {
     out
 }
 
+/// An index of a level of length `n` of a table of tables ([`naming`]) of the kind `kind`: of no effect, an arithmetic that may panic, a call, a
+/// call that writes a variable.
+fn level(kind: usize, n: u64) -> Ex {
+    let x = match kind {
+        0 => v(0),
+        1 => b("*", v(0), l(3)),
+        2 => Ex::Fn1("id32", Box::new(v(1))),
+        _ => Ex::Bump,
+    };
+    b("%", x, l(n))
+}
+
+/// The forms of the bases the normal form names (W8-19 U4: a row of a table of tables named by a `let` or by a read alias has the facts of the
+/// table, before and after the normalization): of the root `GRID` or `CUBE` or of a copy of it, each level an index of one of the kinds of
+/// [`level`], the kind of level `d` the digit `d` of `k` in base 4. `pick(cube, copy, k)` chooses the forms (all 160 of them, or a part).
+fn naming(pick: &mut dyn FnMut(bool, bool, usize) -> bool) -> Vec<Case> {
+    let mut out = Vec::new();
+    for (cube, copy) in [(false, false), (false, true), (true, false), (true, true)] {
+        let lens: &[u64] = if cube { &[2, 3, 2] } else { &[2, 3] };
+        for k in (0..4usize.pow(lens.len() as u32)).filter(|&k| pick(cube, copy, k)) {
+            let at = (0..).zip(lens).map(|(d, &n)| level(k / 4usize.pow(d) % 4, n)).collect();
+            let idx = Ex::Nest { cube, copy, at };
+            let mut used = BTreeSet::new();
+            idx.vars(&mut used);
+            let form = Form { doms: used.iter().map(|&i| dom(i, 0, 5)).collect(), guard: None, idx, pos: Pos::Read };
+            out.extend(form.runs(300).map(|runs| Case { form, runs }));
+        }
+    }
+    out
+}
+
+/// The forms of [`naming`] where the normal form names a row the stage read through (advisor of W8-19 H-1, 1.5): of a copy of `GRID`, a first
+/// index that may panic or calls and a second of an effect; of `CUBE` or its copy, three levels of calls and effects.
+const NAMING_HAND: [(bool, bool, usize); 8] = [
+    (false, true, 13),
+    (false, true, 14),
+    (false, true, 9),
+    (false, true, 10),
+    (true, false, 42),
+    (true, false, 9),
+    (true, false, 27),
+    (true, true, 30),
+];
+
+/// The forms of [`naming`] of the gate: those of [`NAMING_HAND`] and about a fifth of the others, drawn from `seed`.
+fn naming_gate(seed: u64) -> Vec<Case> {
+    let mut rng = Rng::new(seed);
+    naming(&mut |cube, copy, k| NAMING_HAND.contains(&(cube, copy, k)) || rng.chance(20))
+}
+
+/// The forms of a call of a function that is not a constant at the index: `twice` (an operation), `early` (a statement before its value), `id32`.
+fn calls() -> Vec<Case> {
+    let f = |name, x| Ex::Fn1(name, Box::new(x));
+    let row = |i, j| Ex::Nest { cube: false, copy: true, at: vec![i, j] };
+    let forms = vec![
+        form(vec![dom(0, 0, 5)], f("twice", v(0))),
+        form(vec![dom(0, 0, 9)], b("%", f("twice", v(0)), l(7))),
+        form(vec![dom(0, 0, 3)], f("early", v(0))),
+        form(vec![dom(0, 0, 9)], f("early", v(0))),
+        form(vec![dom(0, 2, 6)], call("min", f("early", v(0)), l(50))),
+        form(vec![dom(0, 0, 9)], b("%", f("early", v(0)), l(7))),
+        form(vec![dom(0, 0, 5), dom(1, 0, 5)], b("+", f("twice", v(0)), f("early", v(1)))),
+        form(vec![dom(0, 0, 9)], Ex::Tab(0, Box::new(b("%", f("twice", v(0)), l(8))))),
+        form(vec![dom(0, 0, 5), dom(1, 0, 5)], row(b("%", f("early", v(0)), l(2)), b("%", f("twice", v(1)), l(3)))),
+        form(vec![dom(0, 0, 3)], f("id32", v(0))),
+    ];
+    forms.into_iter().map(fixed_case).collect()
+}
+
 // ---- running a set of forms
 
 /// The sources of the cases of a family: for each case and length a function and a test of its name.
@@ -1280,6 +1409,8 @@ fn sets(seed: u64, per_family: usize) -> Vec<(String, Vec<Case>)> {
         .collect();
     v.push(("fixed".into(), fixed()));
     v.push(("fixed_places".into(), fixed_in_places()));
+    v.push(("naming".into(), naming_gate(seed)));
+    v.push(("calls".into(), calls()));
     v
 }
 
@@ -1313,9 +1444,11 @@ fn the_sweep_runs_forms_and_the_compiler_takes_checks_away_in_them() {
     let runs: usize = sets.iter().flat_map(|(_, c)| c).map(|c| c.runs.len()).sum();
     let tuples: usize = sets.iter().flat_map(|(_, c)| c).map(|c| c.form.tuples() * c.runs.len()).sum();
     let counts: Vec<String> = sets.iter().map(|(n, c)| format!("{n} {}", c.len())).collect();
-    for (name, cases) in &sets {
+    for (name, cases) in &sets[..FAMS.len()] {
         assert!(cases.len() >= GATE_PER_FAMILY / 2, "family {name} has {} forms: {counts:?}", cases.len());
     }
+    let naming = sets.iter().find(|(n, _)| n == "naming").map_or(0, |(_, c)| c.len());
+    assert!((30..=48).contains(&naming), "{naming} forms of the names: {counts:?}");
     let panics =
         sets.iter().flat_map(|(_, c)| c).flat_map(|c| &c.runs).filter(|(_, o)| !matches!(o, Out::Pass(_))).count();
     assert!(forms >= FORMS_FLOOR && tuples >= TUPLES_FLOOR, "{forms} forms, {runs} runs, {tuples} tuples");
@@ -1345,6 +1478,10 @@ fn heavy_an_index_is_in_range_or_a_panic_for_many_drawn_forms() {
         let bad = run_sets(&sets);
         assert!(bad.is_empty(), "seed {seed}: {}", report(&bad));
     }
+    let all = naming(&mut |_, _, _| true);
+    assert_eq!(all.len(), 160, "every form of the names runs");
+    let bad = run_sets(&[("naming_all".into(), all)]);
+    assert!(bad.is_empty(), "{}", report(&bad));
 }
 
 /// The harness is not blind: a form run with the wrong expectation is a problem (a value that is not the model's, a panic where the model returns, a return where the model panics).

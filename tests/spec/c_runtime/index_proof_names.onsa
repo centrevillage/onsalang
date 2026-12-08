@@ -1,0 +1,146 @@
+// onsa.toml
+// [package]
+// name = "index_proof_names"
+// edition = "2026"
+//
+// [export]
+// prefix = "ipn_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.5", "§6.6", "§7"]
+//
+// # W8-19 U4 (S-1298, §9.2: a compiler may remove a check that it can prove, and "意味は変わらない"): the forms whose checks the compiler of W8-19 U1b and U2 proved before
+// # the normalization and could not prove again after it (an internal error), and those it could not prove again after the build-time evaluation of the `const`s (§6.6).
+// # `row`: a row of a copy of a table of tables, read through an index that may panic. `cube`: a table of three levels, each index a call. `pad` and `late`: a `for`
+// # whose ends are constants that make it run no turn (`PAD` is `8 % 4`, 0; `L` is 5, past the end 3). `rem`: a remainder by the constant `PAD`, 0, which panics (§3.4).
+// # The same bodies run in the interpreter (the tests below) and in the C of the target (`[[test.host]]`: an exported function that panics is status 1, §9.2).
+// # Expected values are derived by hand from §3.4, §3.5, §7 and §9.2: `Y4` is `[5, 6, 7, 8]`, so a read gives 5 plus the element of the table read.
+//
+// # `row(a, b)`: the row `(b * 3) % 2` of `X2`, its element `(a / (b | 1)) % 3`. (1, 1): row 1 `[0, 3, 1]`, element 1, 3: 8. (0, 0): row 0 `[1, 3, 2]`, element 0, 1: 6.
+// # (2, 0): row 0, element 2, 2: 7. (5, 2): row 0, 5 / 3 is 1, element 1, 3: 8.
+// [[test.host]]
+// name = "c: a row of a copy of a table of tables"
+// target = "host"
+// fn = "index_proof_names.row"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 1 }, status = 0, result = 8 },
+//   { call = "fn", args = { a = 0, b = 0 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 2, b = 0 }, status = 0, result = 7 },
+//   { call = "fn", args = { a = 5, b = 2 }, status = 0, result = 8 },
+// ]
+//
+// # `cube(a, b)`: `X3[a % 2][b % 3][a % 2]`. (0, 0): 1, so 6. (1, 1): 2, so 7. (0, 2): 0, so 5. (1, 0): 1, so 6.
+// [[test.host]]
+// name = "c: a table of three levels, each index a call"
+// target = "host"
+// fn = "index_proof_names.cube"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 0 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 1, b = 1 }, status = 0, result = 7 },
+//   { call = "fn", args = { a = 0, b = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { a = 1, b = 0 }, status = 0, result = 6 },
+// ]
+//
+// # `pad(a)` and `late(a)`: the loop runs no turn, the value is `a`. `rem(a)`: `a % 0` panics whatever `a` is.
+// [[test.host]]
+// name = "c: a for whose constant end is 0"
+// target = "host"
+// fn = "index_proof_names.pad"
+// steps = [
+//   { call = "fn", args = { a = 4 }, status = 0, result = 4 },
+// ]
+//
+// [[test.host]]
+// name = "c: a for whose constant start is past its end"
+// target = "host"
+// fn = "index_proof_names.late"
+// steps = [
+//   { call = "fn", args = { a = 9 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "c: a remainder by a constant of 0 panics"
+// target = "host"
+// fn = "index_proof_names.rem"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 1 },
+// ]
+
+const X2: [[U32; 3]; 2] = [[1, 3, 2], [0, 3, 1]]
+const X3: [[[U32; 2]; 3]; 2] = [[[1, 0], [2, 3], [0, 0]], [[3, 1], [0, 2], [1, 1]]]
+const Y4: [U32; 4] = [5, 6, 7, 8]
+const Y3: [U32; 3] = [5, 6, 7]
+const LEN: U32 = 8
+const PAD: U32 = LEN % 4
+const KK: U32 = 7
+const L: U32 = if KK > 4 { 5 } else { 0 }
+
+fn id32(x: U32) -> U32 {
+  x
+}
+
+@export
+pub fn row(a: U32, b: U32) -> U32 {
+  let t = X2
+  Y4[t[(b * 3) % 2][(a / (b | 1)) % 3]]
+}
+
+@export
+pub fn cube(a: U32, b: U32) -> U32 {
+  Y4[X3[id32(a) % 2][id32(b) % 3][id32(a) % 2]]
+}
+
+@export
+pub fn pad(a: U32) -> U32 {
+  var s = a
+  for i in 0 ..< PAD {
+    s = s + Y3[i]
+  }
+  s
+}
+
+@export
+pub fn late(a: U32) -> U32 {
+  var s = a
+  for i in L ..< 3 {
+    s = s + Y3[i]
+  }
+  s
+}
+
+@export
+pub fn rem(a: U32) -> U32 {
+  Y3[a % PAD]
+}
+
+test "row: a row of a copy of a table of tables" {
+  assert row(1, 1) == 8
+  assert row(0, 0) == 6
+  assert row(2, 0) == 7
+  assert row(5, 2) == 8
+}
+
+test "cube: a table of three levels, each index a call" {
+  assert cube(0, 0) == 6
+  assert cube(1, 1) == 7
+  assert cube(0, 2) == 5
+  assert cube(1, 0) == 6
+}
+
+test "pad and late: a for of constant ends that runs no turn" {
+  assert pad(4) == 4
+  assert late(9) == 9
+}
+
+test "rem: a remainder by a constant of 0 panics" {
+  let r = rem(3) //~ PANIC "rem: a remainder by a constant of 0 panics"
+  assert r == 0
+}

@@ -117,6 +117,16 @@ pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
 use state::state_fields;
 
+/// A record of [`FlowFns::ranges`]: the parameter `param` of `fn_` is
+/// given from `from`, `count` values (not 0), those of the replicas of a `par~`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Given {
+    pub fn_: FnId,
+    pub param: LocalId,
+    pub from: u32,
+    pub count: u32,
+}
+
 /// The Core items generated for one flow.
 #[derive(Debug, Clone)]
 pub struct FlowFns {
@@ -136,10 +146,9 @@ pub struct FlowFns {
     /// body (§11.11, `FlowInfo::events`), in their order.
     pub events: Vec<(ClockStage, FnId)>,
     /// Of the function of each stage of an event of a call in a `par~`:
-    /// the parameter of the variable of each `par~` around the call, the
-    /// first value and the number (not 0) of its replicas (`generated::around`),
-    /// the values its callers give it (V-37).
-    pub ranges: Vec<(FnId, LocalId, u32, u32)>,
+    /// the parameter of the variable of each `par~` around the call
+    /// (`generated::around`), the values its callers give it (V-37).
+    pub ranges: Vec<Given>,
     /// `process`, `process_inplace` and `render`: none of a flow with a
     /// port of a derived clock (`FlowInfo::derived_port`), which runs as an
     /// instance only (§11.9), or at `event` ([`FlowDef::awaits_events`]).
@@ -639,7 +648,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
     for (p, &(_, f)) in info.events.iter().zip(&events) {
         let EventFrom::Call(id) = p.from else { continue };
         let vars = around(info, info.node(id).owner, span)?.into_iter().filter(|(_, (.., count))| *count > 0);
-        ranges.extend(vars.map(|(_, (var, from, count))| (f, LocalId(var.0), from, count)));
+        ranges.extend(vars.map(|(_, (var, from, count))| Given { fn_: f, param: LocalId(var.0), from, count }));
     }
     let init = lw.fn_id(need(FlowFn::Init)?, Vec::new(), span)?;
     let reset = lw.fn_id(need(FlowFn::Reset)?, Vec::new(), span)?;

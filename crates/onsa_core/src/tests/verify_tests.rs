@@ -10,6 +10,7 @@
 use onsa_diag::{FileId, Span};
 
 use crate::ir::*;
+use crate::lower::flow::Given;
 use crate::prim::{MathFn, Prim, Shape, sig};
 use crate::{Rule, VerifyError, verify};
 
@@ -1111,9 +1112,9 @@ fn an_argument_of_a_parameter_of_a_record_is_proved_of_it() {
         let f = &m.fns[f.0 as usize];
         f.params.iter().map(|p| p.local).find(|l| f.locals[l.0 as usize].name == name).expect("a parameter")
     };
-    let records = [(ev_0, local(ev_0, "i"), 2, 3), (ev_0, local(ev_0, "j"), 0, 2)];
-    let records = records.into_iter().chain([(ev_1, local(ev_1, "i"), 2, 3), (ev_1, local(ev_1, "j"), 0, 2)]);
-    assert_eq!(m.flows.last().expect("f").fns.ranges, records.collect::<Vec<_>>());
+    let given = |fn_, name, from, count| Given { fn_, param: local(fn_, name), from, count };
+    let records = [given(ev_0, "i", 2, 3), given(ev_0, "j", 0, 2), given(ev_1, "i", 2, 3), given(ev_1, "j", 0, 2)];
+    assert_eq!(m.flows.last().expect("f").fns.ranges, records);
     let u32_ = |n| lit(Types::U32, Lit::Int(n));
     calls_ev_1(m.clone(), |_| (u32_(4), u32_(1))).expect("in the records");
     // A literal past the last of the record, or before its first; a value not known.
@@ -1149,8 +1150,162 @@ fn a_record_is_of_a_parameter_of_a_value_of_a_stage_of_an_event() {
         if host {
             fl.fns.events.push((fl.fns.events[0].0, fn_));
         }
-        fl.fns.ranges.push((fn_, l, 0, 1));
+        fl.fns.ranges.push(Given { fn_, param: l, from: 0, count: 1 });
         let err = verify(&m).expect_err(name);
         assert!(err.rule == Rule::V37 && err.message.contains("a record of the values"), "{name}: {err}");
+    }
+}
+
+/// `base[index]` of a value of `ty`, known in range (V-25).
+fn known_at(ty: CTy, base: Expr, index: Expr) -> Expr {
+    Expr::new(ty, sp(), ExprKind::Index { base: Box::new(base), index: Box::new(index), bounds: Bounds::Known })
+}
+
+/// `base[index]` of a place, known in range.
+fn known_place(base: Place, index: Expr) -> Place {
+    Place::Index(Box::new(base), Box::new(index), sp(), Bounds::Known)
+}
+
+fn binary(op: BinOp, a: Expr, b: Expr) -> Expr {
+    Expr::new(a.ty, sp(), ExprKind::Binary { op, overflow: Overflow::Checked, lhs: Box::new(a), rhs: Box::new(b) })
+}
+
+fn int(n: i128) -> Expr {
+    lit(Types::U32, Lit::Int(n))
+}
+
+fn local_at(ty: CTy, l: u32) -> Expr {
+    Expr::new(ty, sp(), ExprKind::Local(LocalId(l)))
+}
+
+/// An array literal of the elements `xs`.
+fn array(m: &mut Module, xs: Vec<Expr>) -> Expr {
+    let ty = m.tys.intern(TyKind::Array(xs[0].ty, xs.len() as u32));
+    Expr::new(ty, sp(), ExprKind::Array(xs))
+}
+
+fn ints(m: &mut Module, xs: &[i128]) -> Expr {
+    array(m, xs.iter().map(|&n| int(n)).collect())
+}
+
+/// The constant `name` of `init` pushed to `m`, and a read of it.
+fn konst(m: &mut Module, name: &str, init: Expr) -> Expr {
+    let read = Expr::new(init.ty, sp(), ExprKind::Const(ConstId(m.consts.len() as u32)));
+    m.consts.push(ConstDef { name: name.into(), ty: init.ty, init });
+    read
+}
+
+/// `m` with `pub fn f(a: U32, b: U32) -> U32` of the other locals `locals`
+/// (from 2), the statements `stmts` and the value `value`, its facts filled.
+fn with_f(mut m: Module, locals: Vec<Local>, stmts: Vec<Stmt>, value: Expr) -> Module {
+    let params: Vec<Param> = [0, 1].map(|l| Param { local: LocalId(l), mode: Mode::Borrow, ty: Types::U32 }).into();
+    let ls = [Local::value("a", Types::U32), Local::value("b", Types::U32)].into_iter().chain(locals).collect();
+    m.fns.push(f("f", params, Types::U32, ls, stmts, value));
+    m.fill_all_facts();
+    m
+}
+
+/// V-25 of the normal form of a row of a table of constants named by a
+/// read alias (W8-19 U4, `Env::define`): `let t = X2`, `alias __r = t[(b *
+/// 3) % 2]`, then `Y4[__r[(a / (b | 1)) % 3]]` of `X2 = [[1, 3, 2], [0, 3,
+/// 1]]`; and of `X3` of three levels, `let __t = X3[a % 2]`, `alias __r =
+/// __t[b % 3]`, `Y4[__r[a % 2]]`: the alias has the facts of the table. Of
+/// its root written (named by an alias written through, assigned), none.
+#[test]
+fn a_read_alias_of_a_row_of_a_table_has_its_facts() {
+    let (a, b) = (local_at(Types::U32, 0), local_at(Types::U32, 1));
+    let read = |name, ty| Local { kind: LocalKind::Alias { write: false }, ..Local::value(name, ty) };
+    let x2 = |write: u8| {
+        let mut m = Module::default();
+        let y4 = ints(&mut m, &[5, 6, 7, 8]);
+        let y4 = konst(&mut m, "Y4", y4);
+        let rows = vec![ints(&mut m, &[1, 3, 2]), ints(&mut m, &[0, 3, 1])];
+        let row = rows[0].ty;
+        let x2 = array(&mut m, rows);
+        let grid = x2.ty;
+        let x2 = konst(&mut m, "X2", x2);
+        let w = Local { kind: LocalKind::Alias { write: true }, ..Local::value("__w", grid) };
+        let locals = vec![Local::value("t", grid), read("__r", row), w];
+        let t = Place::Local(LocalId(2));
+        let mut stmts = vec![st(sp(), StmtKind::Let(LocalId(2), x2))];
+        match write {
+            1 => stmts.push(st(sp(), StmtKind::Alias(LocalId(4), t.clone()))),
+            2 => stmts.push(st(sp(), StmtKind::Assign(known_place(known_place(t.clone(), int(0)), int(0)), int(9)))),
+            _ => {}
+        }
+        let i = binary(BinOp::Rem, binary(BinOp::Mul, b.clone(), int(3)), int(2));
+        stmts.push(st(sp(), StmtKind::Alias(LocalId(3), known_place(t, i))));
+        let j = binary(BinOp::Rem, binary(BinOp::Div, a.clone(), binary(BinOp::BitOr, b.clone(), int(1))), int(3));
+        with_f(m, locals, stmts, known_at(Types::U32, y4, known_at(Types::U32, local_at(row, 3), j)))
+    };
+    verify(&x2(0)).unwrap_or_else(|e| panic!("{e}"));
+    for write in [1, 2] {
+        assert_eq!(verify(&x2(write)).map_err(|e| e.rule), Err(Rule::V25), "{write}");
+    }
+    let mut m = Module::default();
+    let y4 = ints(&mut m, &[5, 6, 7, 8]);
+    let y4 = konst(&mut m, "Y4", y4);
+    let planes = [[[1, 0], [2, 3], [0, 0]], [[3, 1], [0, 2], [1, 1]]];
+    let planes: Vec<Expr> = planes
+        .iter()
+        .map(|p| {
+            let xs = p.iter().map(|r| ints(&mut m, r)).collect();
+            array(&mut m, xs)
+        })
+        .collect();
+    let (plane, pair) = (planes[0].ty, m.tys.intern(TyKind::Array(Types::U32, 2)));
+    let x3 = array(&mut m, planes);
+    let x3 = konst(&mut m, "X3", x3);
+    let rem = |x: &Expr, n| binary(BinOp::Rem, x.clone(), int(n));
+    let stmts = vec![
+        st(sp(), StmtKind::Let(LocalId(2), known_at(plane, x3, rem(&a, 2)))),
+        st(sp(), StmtKind::Alias(LocalId(3), known_place(Place::Local(LocalId(2)), rem(&b, 3)))),
+    ];
+    let value = known_at(Types::U32, y4, known_at(Types::U32, local_at(pair, 3), rem(&a, 2)));
+    let m = with_f(m, vec![Local::value("__t", plane), read("__r", pair)], stmts, value);
+    verify(&m).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// V-25 of an index of a call (`Y3[g(k, a, a)]` of `let k = 1`, of `g(x,
+/// y, z)`): of a body of no statement and a literal, proved; of a body of
+/// its parameter `z` (whose number is that of `k` in the caller), of a
+/// statement before its literal (`if x > 1 { return 99 }`), or of an
+/// operation (`z * 2`), not (W8-19 U1b/b M-1: a rule that read them in the
+/// caller would prove them).
+#[test]
+fn an_index_of_a_call_of_a_body_not_an_atom_is_not_proved() {
+    let of = |kind: u8| {
+        let mut m = Module::default();
+        let y3 = ints(&mut m, &[5, 6, 7]);
+        let y3 = konst(&mut m, "Y3", y3);
+        let (x, z) = (local_at(Types::U32, 0), local_at(Types::U32, 2));
+        let (stmts, value) = match kind {
+            0 => (Vec::new(), int(1)),
+            1 => (Vec::new(), z),
+            2 => {
+                let gt = Expr::new(
+                    Types::BOOL,
+                    sp(),
+                    ExprKind::Cmp { op: CmpOp::Gt, lhs: Box::new(x), rhs: Box::new(int(1)) },
+                );
+                let ret = Block { stmts: vec![st(sp(), StmtKind::Return(Some(int(99))))], value: None };
+                (vec![st(sp(), StmtKind::If(gt, ret, Block::default()))], int(1))
+            }
+            _ => (Vec::new(), binary(BinOp::Mul, z, int(2))),
+        };
+        let params: Vec<Param> =
+            [0, 1, 2].map(|l| Param { local: LocalId(l), mode: Mode::Borrow, ty: Types::U32 }).into();
+        let locals = ["x", "y", "z"].map(|n| Local::value(n, Types::U32)).into();
+        m.fns.push(f("g", params, Types::U32, locals, stmts, value));
+        let args = [2, 0, 0].map(|l| Arg { mode: Mode::Borrow, expr: local_at(Types::U32, l) }).into();
+        let call = Expr::new(Types::U32, sp(), ExprKind::Call { fn_: FnId(0), args });
+        let k = st(sp(), StmtKind::Let(LocalId(2), int(1)));
+        let read = known_at(Types::U32, y3, call);
+        let m = with_f(m, vec![Local::value("k", Types::U32)], vec![k], read);
+        verify(&m).map_err(|e| e.rule)
+    };
+    assert_eq!(of(0), Ok(()));
+    for kind in 1..=3 {
+        assert_eq!(of(kind), Err(Rule::V25), "{kind}");
     }
 }

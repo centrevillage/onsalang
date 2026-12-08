@@ -8,6 +8,7 @@
 use onsa_diag::{FileId, Span};
 
 use crate::ir::*;
+use crate::lower::flow::Given;
 use crate::prim::Prim;
 use crate::walk::{
     ChildMut, PartMut, Role, block_children_mut, expr_children_mut, place_children_mut, stmt_children_mut,
@@ -164,10 +165,17 @@ fn the_variable_of_a_for_is_below_its_end() {
     // `..=` reaches its end.
     assert!(looped(3, 0, 2, true, |i| i));
     assert!(!looped(3, 0, 3, true, |i| i));
-    // A loop that never runs gives its variable no interval: `5..<3`, `i - 3`.
-    assert!(!looped(4, 5, 3, false, |i| bin(BinOp::Sub, Overflow::Checked, i, u32_(3))));
-    assert!(!looped(4, 5, 3, false, |i| i));
-    assert!(!looped(4, 0, 0, false, |i| i));
+    // A loop that never runs proves all its body reads (nothing there runs): `5..<3`, `i - 3`.
+    assert!(looped(4, 5, 3, false, |i| bin(BinOp::Sub, Overflow::Checked, i, u32_(3))));
+    assert!(looped(4, 5, 3, false, |i| i));
+    assert!(looped(4, 0, 0, false, |i| i) && looped(1, 3, 2, true, |_| u32_(7)));
+    // Past it, nothing more is proved than before.
+    let past = |n| {
+        proved(&module(TyKind::Array(Types::U32, 4), &[Types::U32], |xs| {
+            vec![for_(1, u32_(5), u32_(3), false, Vec::new()), read(xs, u32_(n))]
+        }))
+    };
+    assert!(past(3) && !past(4));
 }
 
 #[test]
@@ -275,7 +283,7 @@ fn the_rules_of_min_and_max() {
 }
 
 /// `a * b` from the product of the least to that of the greatest, when it
-/// fits; `a / b` of a divisor of 1 or more, of none when it is 0.
+/// fits; `a / b` of a divisor of 1 or more, of 1 when it is 0.
 #[test]
 fn the_rules_of_a_product_and_a_quotient() {
     let op = |op, k| move |i| bin(op, Overflow::Checked, i, u32_(k));
@@ -307,8 +315,8 @@ fn the_rules_of_a_product_and_a_quotient() {
     let eight = |_, j| div(u32_(8), j);
     assert!(twice(9, (0, 1), (0, 4), eight));
     assert!(!twice(8, (0, 1), (0, 4), eight));
-    // A divisor that is 0: no value.
-    assert!(!twice(64, (0, 1), (0, 1), eight));
+    // A divisor that is 0: no value, that of a divisor of 1 (no wider than of 0 to 1).
+    assert!(twice(9, (0, 1), (0, 1), eight) && !twice(8, (0, 1), (0, 1), eight));
 }
 
 /// `&` of two values not one is at most the least greatest; `^` has at
@@ -335,8 +343,8 @@ fn the_rules_of_and_xor_and_a_remainder_of_an_interval() {
     // Below the least divisor, `i % j` is `i`: `(i % j) - 2` of `i` from 2.
     assert!(twice(2, (2, 4), (5, 8), |i, j| wrap_sub(rem(i, j), u32_(2))));
     assert!(!twice(2, (2, 4), (3, 8), |i, j| wrap_sub(rem(i, j), u32_(2))));
-    // A divisor that is 0: no value.
-    assert!(!twice(64, (0, 4), (0, 1), rem));
+    // A divisor that is 0: no value, that of a divisor of 1 (no wider than of 0 to 1).
+    assert!(twice(1, (0, 4), (0, 1), rem));
 }
 
 #[test]
@@ -579,8 +587,11 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     let (id, ty, s) = state(&m);
     let (five, four) = (m.tys.intern(TyKind::Array(Types::U32, 5)), m.tys.intern(TyKind::Array(Types::U32, 4)));
     let tables = crate::bounds::tables(&m);
-    assert_eq!(tables.below.iter().collect::<Vec<_>>(), [(&(id, 2), &5)]);
     let env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None);
+    // Of the fields of the state, the write position only.
+    let TyKind::Struct(t) = m.tys.kind(ty) else { panic!("a state") };
+    assert_eq!(*t, id);
+    assert_eq!((0..4).map(|i| env.below(ty, i)).collect::<Vec<_>>(), [None, None, Some(5), None]);
     assert_eq!(env.interval(&field(&s, 2)), Some(crate::bounds::Iv { lo: 0, hi: 4 }));
     let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
     assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(every), Some(5)));
@@ -989,7 +1000,7 @@ pub flow f(x: U32 at sample) -> U32 at sample {
     let m = crate::tests::core(top);
     let ev_1 = super::verify_tests::fn_id(&m, "f.ev_1");
     let ranges = &m.flows.last().expect("f").fns.ranges;
-    assert!(matches!(ranges[..], [(f, _, 4294967294, 2)] if f == ev_1), "{ranges:?}");
+    assert!(matches!(ranges[..], [Given { fn_, from: 4294967294, count: 2, .. }] if fn_ == ev_1), "{ranges:?}");
     let (known, all) = known_of(&m, "f.ev_1");
     assert!(all >= 1 && known == all, "{known} of {all}");
 }
@@ -1003,7 +1014,7 @@ fn a_record_of_other_values_is_rejected() {
     let changed = |count: u32, first: u32| {
         let mut m = super::verify_tests::replicas();
         let fl = m.flows.last_mut().expect("f");
-        fl.fns.ranges.iter_mut().filter(|r| r.3 == 3).for_each(|r| (r.2, r.3) = (first, count));
+        fl.fns.ranges.iter_mut().filter(|r| r.count == 3).for_each(|r| (r.from, r.count) = (first, count));
         verify(&m).map_err(|e| e.rule)
     };
     assert_eq!(changed(3, 2), Ok(()));
@@ -1017,4 +1028,203 @@ fn a_record_of_other_values_is_rejected() {
     f.body.as_mut().expect("a body").stmts.push(stmt(StmtKind::Assign(Place::Local(i), u32_(0))));
     m.writes = Default::default();
     assert_eq!(verify(&m).expect_err("V-25").rule, Rule::V25);
+}
+
+/// The facts of an integer (its interval) or of an array of them (that of
+/// its elements, read at `[0]` and `[0][0]`) of `e` in `env`.
+fn fact(env: &crate::bounds::Env<'_>, e: &Expr, m: &Module) -> Option<crate::bounds::Iv> {
+    let mut e = e.clone();
+    while let TyKind::Array(elem, _) = m.tys.kind(e.ty) {
+        e = at(*elem, e, u32_(0));
+    }
+    env.interval(&e)
+}
+
+/// `base[i]` of a value of `ty`, checked.
+fn at(ty: CTy, base: Expr, i: Expr) -> Expr {
+    Expr::new(ty, sp(), ExprKind::Index { base: Box::new(base), index: Box::new(i), bounds: Bounds::Checked })
+}
+
+/// What a form of a fact of [`names`] reads: `t` (a `let` of `X2`) and
+/// `i` (the variable of a `for`), and the types of `X2` and of its rows.
+struct Named {
+    t: Expr,
+    i: Expr,
+    grid: CTy,
+    row: CTy,
+}
+
+impl Named {
+    fn x2(&self) -> Expr {
+        Expr::new(self.grid, sp(), ExprKind::Const(ConstId(1)))
+    }
+}
+
+/// Of `g(a: U32, b: U32)` and the constants `K = 5` and `X2 = [[1, 3, 2],
+/// [0, 3, 1]]`, in `let t = X2` and `for i in 0 ..< 2 { … }`: the facts of
+/// the form `make` gives, and those of each name of it there: `let x = e`,
+/// the read aliases `alias r = x` (a name of a `__t`) and `alias rr = r`
+/// (of an alias), and of a place, `alias p = e`.
+fn names(make: impl Fn(&Named) -> Expr) -> Vec<Option<crate::bounds::Iv>> {
+    let mut m = Module::default();
+    let row = m.tys.intern(TyKind::Array(Types::U32, 3));
+    let grid = m.tys.intern(TyKind::Array(row, 2));
+    let n = Named { t: local(grid, 3), i: local(Types::U32, 2), grid, row };
+    let (e, x2) = (make(&n), n.x2());
+    let rows = [[1, 3, 2], [0, 3, 1]].map(|r| Expr::new(row, sp(), ExprKind::Array(r.map(u32_).into())));
+    m.consts.push(ConstDef { name: "K".into(), ty: Types::U32, init: u32_(5) });
+    m.consts.push(ConstDef { name: "X2".into(), ty: grid, init: Expr::new(grid, sp(), ExprKind::Array(rows.into())) });
+    let read = LocalKind::Alias { write: false };
+    let mut locals = ["a", "b", "i"].map(|n| Local::value(n, Types::U32)).to_vec();
+    locals.extend([Local::value("t", grid), Local::value("x", e.ty)]);
+    locals.extend(["r", "rr", "p"].map(|n| Local { kind: read, ..Local::value(n, e.ty) }));
+    let mut body = vec![stmt(StmtKind::Let(LocalId(4), e.clone()))];
+    body.push(stmt(StmtKind::Alias(LocalId(5), Place::Local(LocalId(4)))));
+    body.push(stmt(StmtKind::Alias(LocalId(6), Place::Local(LocalId(5)))));
+    body.extend(e.as_place().map(|p| stmt(StmtKind::Alias(LocalId(7), p))));
+    let stmts = vec![stmt(StmtKind::Let(LocalId(3), x2)), for_(2, u32_(0), u32_(2), false, body)];
+    let params = [0, 1].map(|l| Param { local: LocalId(l), mode: Mode::Borrow, ty: Types::U32 }).into();
+    let f = module(TyKind::Unit, &[], |_| Vec::new()).fns.remove(0);
+    m.fns.push(FnDef { params, locals, body: Some(Block { stmts, value: None }), ..f });
+    m.fill_all_facts();
+    let tables = crate::bounds::tables(&m);
+    let mut env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])));
+    let stmts = &m.fns[0].body.as_ref().expect("a body").stmts;
+    env.define(&stmts[0]);
+    let StmtKind::ForRange { body, .. } = &stmts[1].kind else { unreachable!("a for") };
+    let saved = env.variable(crate::walk::Of::Stmt(&stmts[1])).and_then(|v| env.enter(v));
+    body.stmts.iter().for_each(|s| env.define(s));
+    let named: Vec<Expr> = (4..4 + body.stmts.len() as u32).map(|l| local(e.ty, l)).collect();
+    let facts = std::iter::once(&e).chain(&named).map(|x| fact(&env, x, &m)).collect();
+    env.leave(saved);
+    facts
+}
+
+/// A name has the facts of what it names (`Env::define`, which the verifier
+/// needs of the normal form, `design/04-core.md`): of each form of a fact,
+/// a `let`, a read alias of it (a `__t` named), an alias of that alias and,
+/// of a place, an alias of the place.
+#[test]
+fn a_name_has_the_facts_of_what_it_names() {
+    let iv = |lo, hi| Some(crate::bounds::Iv { lo, hi });
+    // `a % n`, `b % n` of the parameters.
+    fn rem(l: u32, n: i128) -> Expr {
+        bin(BinOp::Rem, Overflow::Checked, local(Types::U32, l), u32_(n))
+    }
+    type Make = fn(&Named) -> Expr;
+    let forms: [(&str, Make, _); 13] = [
+        ("a literal", |_| u32_(7), iv(7, 7)),
+        ("a % 4", |_| rem(0, 4), iv(0, 3)),
+        ("the variable of a for", |n| n.i.clone(), iv(0, 1)),
+        ("a constant", |_| Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(0))), iv(5, 5)),
+        ("X2[i][b % 3]", |n| at(Types::U32, at(n.row, n.x2(), n.i.clone()), rem(1, 3)), iv(0, 3)),
+        ("t[i][b % 3]", |n| at(Types::U32, at(n.row, n.t.clone(), n.i.clone()), rem(1, 3)), iv(0, 3)),
+        ("min", |_| min_max(false, rem(0, 4), u32_(2)), iv(0, 2)),
+        ("an if", |_| if_(&local(Types::U32, 0), value(u32_(2)), value(u32_(9))), iv(2, 9)),
+        ("a block", |_| Expr::new(Types::U32, sp(), ExprKind::Block(value(u32_(6)))), iv(6, 6)),
+        ("X2", |n| n.x2(), iv(0, 3)),
+        ("X2[i]", |n| at(n.row, n.x2(), n.i.clone()), iv(0, 3)),
+        ("t", |n| n.t.clone(), iv(0, 3)),
+        ("t[i]", |n| at(n.row, n.t.clone(), n.i.clone()), iv(0, 3)),
+    ];
+    for (name, make, want) in forms {
+        let facts = names(make);
+        assert!(facts.len() >= 4 && facts.iter().all(|f| *f == want), "{name}: {facts:?}");
+    }
+}
+
+/// The ends of the intervals of [`the_rules_are_monotone`].
+const ENDS: [u64; 7] = [0, 1, 2, 3, 7, 8, 255];
+
+/// Of `g(a: U8, b: U8)` of no body: its [`Env`](crate::bounds::Env), in
+/// the bodies of `for a in x` and `for b in y` (`..=`) as `look` sees it.
+fn in_loops<T>(x: crate::bounds::Iv, y: crate::bounds::Iv, look: impl FnOnce(&mut crate::bounds::Env<'_>) -> T) -> T {
+    let mut m = module(TyKind::Unit, &[U8_, U8_, U8_], |_| Vec::new());
+    m.fns[0].locals.remove(0);
+    m.fns[0].params.clear();
+    let tables = crate::bounds::tables(&m);
+    let mut env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])));
+    let mut saved = Vec::new();
+    for (l, iv) in [(0, x), (1, y)] {
+        let ends = (int(U8_, iv.lo as i128), int(U8_, iv.hi as i128));
+        let s = for_(l, ends.0, ends.1, true, Vec::new());
+        saved.push(env.variable(crate::walk::Of::Stmt(&s)).and_then(|v| env.enter(v)));
+    }
+    let r = look(&mut env);
+    saved.into_iter().rev().for_each(|s| env.leave(s));
+    r
+}
+
+/// The rules are monotone (`design/04-core.md`): of children of fewer
+/// values, a result of the same or fewer, so that the verifier proves again
+/// on the Core the normalization and the evaluation of the `const`s made
+/// narrower. Of each binary operation of `U8` over two intervals of the
+/// ends [`ENDS`] (of no rule, every value of the type), and of the values
+/// of the variable of a `for` of those ends (of no value, its body does not
+/// run: the least, as all is proved there).
+#[test]
+fn the_rules_are_monotone() {
+    use crate::bounds::Iv;
+    let ivs: Vec<Iv> =
+        ENDS.iter().flat_map(|&lo| ENDS.iter().filter(move |&&hi| lo <= hi).map(move |&hi| Iv { lo, hi })).collect();
+    let within = |a: Iv, b: Iv| b.lo <= a.lo && a.hi <= b.hi;
+    // Of the results `table` by the indexes of `ivs`: of every pair of operands, and every narrower pair.
+    let check = |what: &str, table: &[Vec<Option<Iv>>]| {
+        let n = ivs.len();
+        for (i, j, k, l) in (0..n * n * n * n).map(|q| (q / (n * n * n), q / (n * n) % n, q / n % n, q % n)) {
+            if !within(ivs[k], ivs[i]) || !within(ivs[l], ivs[j]) {
+                continue;
+            }
+            let (narrow, wide) = (table[k][l], table[i][j]);
+            let ok = match (narrow, wide) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(n), Some(w)) => within(n, w),
+            };
+            assert!(ok, "{what}: {narrow:?} of {:?} not in {wide:?} of {:?}", (ivs[k], ivs[l]), (ivs[i], ivs[j]));
+        }
+    };
+    let (a, b) = (local(U8_, 0), local(U8_, 1));
+    let ops = [BinOp::BitAnd, BinOp::BitOr, BinOp::BitXor, BinOp::Shr, BinOp::Shl, BinOp::Add, BinOp::Mul];
+    for op in ops.into_iter().chain([BinOp::Sub, BinOp::Div, BinOp::Rem]) {
+        let e = bin(op, Overflow::Checked, a.clone(), b.clone());
+        let of = |x, y| in_loops(x, y, |env| Some(env.interval(&e).expect("a value of U8")));
+        let table: Vec<Vec<Option<Iv>>> = ivs.iter().map(|&x| ivs.iter().map(|&y| of(x, y)).collect()).collect();
+        check(&format!("{op:?}"), &table);
+    }
+    // The ends of a `for`: `for v in a ..< b` (`..=`) of `a` in `x` and `b` in `y`; `None`: the body does not run.
+    for inclusive in [false, true] {
+        let s = for_(2, a.clone(), b.clone(), inclusive, Vec::new());
+        let of = |x, y| {
+            in_loops(x, y, |env| {
+                let saved = env.variable(crate::walk::Of::Stmt(&s)).and_then(|v| env.enter(v));
+                let never = env.within(&u32_(0), None);
+                let v = env.interval(&local(U8_, 2)).expect("a value of U8");
+                env.leave(saved);
+                (!never).then_some(v)
+            })
+        };
+        let table: Vec<Vec<Option<Iv>>> = ivs.iter().map(|&x| ivs.iter().map(|&y| of(x, y)).collect()).collect();
+        assert!(table.iter().flatten().any(Option::is_none) && table.iter().flatten().any(Option::is_some));
+        check(&format!("for, inclusive {inclusive}"), &table);
+    }
+}
+
+/// The stage reads no call of a function whose body is not of a literal or
+/// a constant alone (W8-19 U1b/b M-1), of `Y3[g(k, b, a)]` of `let k = 1`
+/// (of the number of `z` in `f`): of its parameter `z`, of a statement
+/// before its literal (`return 99`), of an operation (`z * 2`). Of a
+/// literal, it does.
+#[test]
+fn a_call_of_a_body_not_an_atom_is_not_read() {
+    let src = |body: &str| {
+        format!(
+            "fn g(x: U32, y: U32, z: U32) -> U32 {{\n{body}\n}}\nconst Y3: [U32; 3] = [5, 6, 7]\n\
+             pub fn f(a: U32, b: U32) -> U32 {{\n  let k = 1\n  Y3[g(k, b, a)] + k\n}}\n"
+        )
+    };
+    assert!(source(&src("  1"), 1));
+    assert!(!source(&src("  z"), 1));
+    assert!(!source(&src("  if x > 1 {\n    return 99\n  }\n  1"), 1));
+    assert!(!source(&src("  z * 2"), 1));
 }

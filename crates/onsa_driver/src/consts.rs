@@ -144,4 +144,40 @@ mod tests {
         assert!(matches!(init("READ"), ExprKind::Lit(Lit::Int(3))), "{:?}", init("READ"));
         assert!(matches!(init("UNREAD"), ExprKind::Call { .. }), "{:?}", init("UNREAD"));
     }
+
+    /// W8-19 U4: a rule of the intervals gives the same or fewer values of
+    /// constants of fewer (it is monotone), so the verifier at the boundary
+    /// of the evaluation proves again the indexes the stage proved before
+    /// it: of a `for` that does not run once its end is evaluated (to 0, or
+    /// below its start), of a divisor evaluated to 0.
+    #[test]
+    fn the_const_stage_proves_again_what_the_stage_proved_of_constants_evaluated() {
+        let head = "const LEN: U32 = 8\nconst KK: U32 = 7\nconst Y3: [U32; 3] = [5, 6, 7]\n";
+        let looped = |c: &str, lo: &str, hi: &str| {
+            format!(
+                "{c}\npub fn f(a: U32) -> U32 {{\n  var s = a\n  for i in {lo} ..< {hi} {{\n    s = s + Y3[i]\n  }}\n  s\n}}\n"
+            )
+        };
+        let read = |c: &str, i: &str| format!("{c}\npub fn f(a: U32) -> U32 {{\n  Y3[{i}]\n}}\n");
+        let sources = [
+            looped("const N: U32 = if KK > 4 { 0 } else { 3 }", "0", "N"),
+            looped("const PAD: U32 = LEN % 4", "0", "PAD"),
+            looped("const L: U32 = if KK > 4 { 5 } else { 0 }", "L", "3"),
+            read("const D: U32 = LEN % 4", "a % D"),
+            read("const D: U32 = LEN % 4", "(a & 1) / D"),
+        ];
+        for body in sources {
+            let src = format!("{head}{body}");
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+            let analyzed =
+                crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            let module = crate::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            let f = module.fns.iter().position(|f| f.name == "t.f").map(|i| onsa_core::FnId(i as u32)).unwrap();
+            let d = onsa_core::dump_item(&module, "t.f");
+            assert!(d.contains("[known"), "the stage proves the index:\n{d}");
+            if let Err(e) = consts_stage(module, &[f]) {
+                panic!("{}\n{src}", e.render(&loaded.sources));
+            }
+        }
+    }
 }

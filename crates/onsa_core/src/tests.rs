@@ -564,9 +564,9 @@ fn the_verifier_rejects_an_index_known_in_range_outside_the_sample_loop() {
     body(&mut m, process).remove(0);
     verify(&m).unwrap_or_else(|e| panic!("{e}"));
     let i = LocalId(0);
-    let lit0 = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(0)));
-    let looped =
-        StmtKind::for_excluded(i, lit0.clone(), lit0, Block { stmts: vec![index(Bounds::Known)], value: None });
+    let lit = |n| Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(n)));
+    // A loop that runs: in the body of one that does not, all is proved.
+    let looped = StmtKind::for_excluded(i, lit(0), lit(1), Block { stmts: vec![index(Bounds::Known)], value: None });
     m.fns.push(FnDef {
         name: "other".into(),
         params: Vec::new(),

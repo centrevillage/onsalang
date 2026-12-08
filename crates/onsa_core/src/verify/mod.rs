@@ -235,7 +235,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
 /// of a function of a stage of an event of the flow, which no host calls
 /// (not among `FlowFns::entries`), and of a parameter of a value of `U32`.
 fn ranges(m: &Module, fl: &crate::lower::flow::FlowMeta) -> R<()> {
-    for &(f, l, ..) in &fl.fns.ranges {
+    for &crate::lower::flow::Given { fn_: f, param: l, .. } in &fl.fns.ranges {
         let event = fl.fns.events.iter().any(|e| e.1 == f) && !fl.fns.entries().any(|e| e == f);
         let params = m.fns.get(f.0 as usize).filter(|_| event).map_or(&[][..], |d| &d.params[..]);
         if !params.iter().any(|p| p.local == l && p.mode == Mode::Borrow && p.ty == Types::U32) {
@@ -243,7 +243,9 @@ fn ranges(m: &Module, fl: &crate::lower::flow::FlowMeta) -> R<()> {
                 "a record of the values of the local {} of fn {}, of no parameter of a value of `U32` of the stage of an event",
                 l.0, f.0
             );
-            return Err(VerifyError { rule: Rule::V37, fn_name: fl.name.clone(), span: None, message });
+            // At the function of the record, where there is one.
+            let span = m.fns.get(f.0 as usize).map(|d| d.span);
+            return Err(VerifyError { rule: Rule::V37, fn_name: fl.name.clone(), span, message });
         }
     }
     Ok(())

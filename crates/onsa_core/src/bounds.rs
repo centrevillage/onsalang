@@ -12,13 +12,16 @@
 //! the intervals of its ends, from 0 of a start of none, and that of a
 //! `Build` of `n` elements, from 0 to `n - 1` (a body does not write it,
 //! V-28); a local of one `let` that nothing writes, from its value where it
-//! is defined; a constant, from its initializer, and an element of a table
+//! is defined, and a read alias, from the root of its place where it is
+//! read ([`Env::define`]); a constant, from its initializer, and an element of a table
 //! of constants, from those of the table; a call of a function of a
 //! literal or a constant, from it; a field of a state below the length of a
 //! ring, below it; a parameter of the stage of an event the body does not
 //! write, from the record of the lowering (V-37; the [`Tables`]). The base
 //! of an index of a `Span` or a `Buf` has its length at run time: no index
-//! of one is proved.
+//! of one is proved. In the body of a `for` that does not run, all is
+//! proved ([`Env::within`]). A name has the facts of what it names and the
+//! rules are monotone, which the verifier needs (`design/04-core.md`).
 //!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
@@ -52,6 +55,11 @@ impl Iv {
         Iv { lo: n, hi: n }
     }
 
+    /// The values below `n`, of none of `n` 0.
+    pub fn below(n: u32) -> Option<Iv> {
+        n.checked_sub(1).map(|hi| Iv { lo: 0, hi: u64::from(hi) })
+    }
+
     /// The interval if its values are of a type of the greatest `max`.
     fn within(self, max: u64) -> Option<Iv> {
         (self.hi <= max).then_some(self)
@@ -68,24 +76,32 @@ impl Iv {
     }
 }
 
-/// The variable of a `for` or a `Build` and its interval in the body ([`Env::variable`]).
+/// The variable of a `for` or a `Build` and its interval in the body
+/// ([`Env::variable`]); `never`: the body does not run.
 #[derive(Debug, Clone, Copy)]
 pub struct Var {
     pub local: LocalId,
     iv: Option<Iv>,
+    never: bool,
 }
 
 /// What [`Env::enter`] changed, which [`Env::leave`] puts back.
-pub struct Saved(LocalId, Option<Iv>, bool);
+pub struct Saved(Var, Option<Iv>, bool);
 
 /// What is known of the locals of a function where a node is: the walk that
-/// reads it tells it where a `let` defines a local ([`Env::define`]) and
+/// reads it tells it where a statement names a local ([`Env::define`]) and
 /// where the body of a `for` begins and ends ([`Env::enter`], [`Env::leave`]).
 pub struct Env<'m> {
     parts: Parts<'m>,
     tables: &'m Tables,
     /// By `LocalId`: the interval of the local, where it has one.
     vars: Vec<Option<Iv>>,
+    /// By `LocalId`: the local whose interval a name has ([`Env::define`]):
+    /// itself, or of a read alias, the root of its place of indexes (none
+    /// before its `Alias`, and of a place of another step).
+    roots: Vec<Option<LocalId>>,
+    /// The bodies of a `for` that does not run around the node.
+    never: u32,
     /// By `LocalId`: a local nothing writes, of one `let` at most ([`fixed`]).
     fixed: Vec<bool>,
     /// By `LocalId`: the variable of a `for` or a `Build` around the node (V-28).
@@ -100,7 +116,9 @@ impl<'m> Env<'m> {
         let n = f.map_or(0, |f| f.1.locals.len());
         let fixed =
             f.and_then(|(_, f)| Some((f.body.as_ref()?, &f.locals[..]))).map_or_else(Vec::new, |(b, ls)| fixed(b, ls));
-        let mut env = Env { parts, tables, vars: vec![None; n], fixed, looped: vec![false; n] };
+        let read = |(i, l): (usize, &Local)| (l.kind != LocalKind::Alias { write: false }).then_some(LocalId(i as u32));
+        let roots = f.map_or_else(Vec::new, |f| f.1.locals.iter().enumerate().map(read).collect());
+        let mut env = Env { parts, tables, vars: vec![None; n], roots, never: 0, fixed, looped: vec![false; n] };
         for (id, p) in f.iter().flat_map(|(id, f)| f.params.iter().map(move |p| (*id, p.local))) {
             if env.fixed.get(p.0 as usize) == Some(&true) {
                 env.vars[p.0 as usize] = tables.params.get(&(id, p)).copied();
@@ -113,7 +131,7 @@ impl<'m> Env<'m> {
     /// values of its record, of one that has a record.
     pub fn given(&self, f: FnId, p: LocalId, arg: &Expr) -> bool {
         let Some(r) = self.tables.params.get(&(f, p)) else { return true };
-        self.interval(arg).is_some_and(|x| r.lo <= x.lo && x.hi <= r.hi)
+        self.within(arg, Some(*r))
     }
 
     /// The length the values of the field `i` of a value of `base` are below ([`below`]).
@@ -122,49 +140,84 @@ impl<'m> Env<'m> {
         self.tables.below.get(&(t, i)).copied()
     }
 
-    /// Past `let l = e`: a local of one `let` that nothing writes has the
-    /// interval of `e` here; of an array, the values of its elements when
-    /// `e` is of a table of constants (the normal form names a row of one).
-    pub fn define(&mut self, l: LocalId, e: &Expr) {
-        if self.fixed.get(l.0 as usize) == Some(&true) {
-            self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e));
+    /// Past `s`, which may name a local, the one place of the stage and of
+    /// the verifier (D-15): a name has the facts of what it names. A local
+    /// of one `let l = e` that nothing writes has the interval of `e` here,
+    /// a copy; of an array, the values of its elements when `e` is of a
+    /// table of constants (the normal form names a row of one). A read
+    /// alias of a local or of a chain of indexes of one reads the interval
+    /// of its root where it is read. An alias written through has none: its
+    /// root is written ([`fixed`]).
+    pub fn define(&mut self, s: &Stmt) {
+        match &s.kind {
+            StmtKind::Let(l, e) => {
+                if self.fixed.get(l.0 as usize) == Some(&true) {
+                    self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e));
+                }
+            }
+            StmtKind::Alias(l, p) => {
+                let root = indexed(p).and_then(|r| *self.roots.get(r.0 as usize)?);
+                if let Some(r @ None) = self.roots.get_mut(l.0 as usize) {
+                    *r = root;
+                }
+            }
+            StmtKind::Expr(_)
+            | StmtKind::Assign(..)
+            | StmtKind::If(..)
+            | StmtKind::While(..)
+            | StmtKind::ForRange { .. }
+            | StmtKind::Break(_)
+            | StmtKind::Continue(_)
+            | StmtKind::Return(_)
+            | StmtKind::Exits(_)
+            | StmtKind::Leave
+            | StmtKind::Drop { .. } => {}
         }
+    }
+
+    /// The interval the local `l` has here, of itself or of its root.
+    fn local(&self, l: LocalId) -> Option<Iv> {
+        let r = (*self.roots.get(l.0 as usize)?)?;
+        self.vars.get(r.0 as usize).copied().flatten()
     }
 
     /// The variable of the loop `of` and its values in its body, the one
     /// choice of this stage and of the verifier (D-15): of `for l in
     /// lo..<hi` (`lo..=hi` when `inclusive`), from the least of `lo` (0 when
     /// not known: `hi` of an interval is unsigned) to the greatest of `hi`
-    /// (one less of `..<`); of a `Build` of `n` elements, from 0 to `n - 1`;
-    /// none when no value is (the body does not run).
+    /// (one less of `..<`); of a `Build` of `n` elements, from 0 to `n - 1`.
+    /// Of a `for` of no value of its interval, the body does not run
+    /// (`never`): of narrower ends, it does not either (monotone).
     pub fn variable(&self, of: Of<'_>) -> Option<Var> {
         let (local, lo, hi, inclusive) = match of {
             Of::Stmt(Stmt { kind: StmtKind::ForRange { local, lo, hi, inclusive, .. }, .. }) => {
                 (local, lo, hi, inclusive)
             }
+            // Of `n` 0, none: `fold` made an array literal of it before.
             Of::Expr(Expr { kind: ExprKind::Build { var, n, .. }, .. }) => {
-                let iv = n.checked_sub(1).map(|hi| Iv { lo: 0, hi: u64::from(hi) });
-                return Some(Var { local: *var, iv });
+                return Some(Var { local: *var, iv: Iv::below(*n), never: false });
             }
             _ => return None,
         };
-        let last = self.interval(hi).and_then(|h| if *inclusive { Some(h.hi) } else { h.hi.checked_sub(1) });
+        let last = self.interval(hi).map(|h| if *inclusive { Some(h.hi) } else { h.hi.checked_sub(1) });
         let lo = self.interval(lo).map_or(0, |a| a.lo);
-        let iv = last.filter(|&last| lo <= last).map(|hi| Iv { lo, hi });
-        Some(Var { local: *local, iv })
+        let iv = last.map(|last| last.filter(|&last| lo <= last).map(|hi| Iv { lo, hi }));
+        Some(Var { local: *local, iv: iv.flatten(), never: iv == Some(None) })
     }
 
     /// The body of the `for` of `v` begins.
     pub fn enter(&mut self, v: Var) -> Option<Saved> {
         let i = v.local.0 as usize;
         let was = std::mem::replace(self.vars.get_mut(i)?, v.iv);
-        Some(Saved(v.local, was, std::mem::replace(&mut self.looped[i], true)))
+        self.never += u32::from(v.never);
+        Some(Saved(v, was, std::mem::replace(&mut self.looped[i], true)))
     }
 
     /// The body of the `for` [`Env::enter`] began ends.
     pub fn leave(&mut self, saved: Option<Saved>) {
-        if let Some(Saved(l, iv, looped)) = saved {
-            (self.vars[l.0 as usize], self.looped[l.0 as usize]) = (iv, looped);
+        if let Some(Saved(v, iv, looped)) = saved {
+            (self.vars[v.local.0 as usize], self.looped[v.local.0 as usize]) = (iv, looped);
+            self.never -= u32::from(v.never);
         }
     }
 
@@ -176,7 +229,14 @@ impl<'m> Env<'m> {
     /// Whether the value of `index`, of an element of `base`, is below its length here.
     pub fn proved(&self, index: &Expr, base: CTy) -> bool {
         let Ok(&TyKind::Array(_, n)) = self.parts.kind(base) else { return false };
-        self.interval(index).is_some_and(|iv| iv.hi < u64::from(n))
+        self.within(index, Iv::below(n))
+    }
+
+    /// Whether every value of `e` here is of `r` (of none, none is), the
+    /// one question of V-25, V-26 and V-37: always in the body of a `for`
+    /// that does not run, where nothing runs.
+    pub fn within(&self, e: &Expr, r: Option<Iv>) -> bool {
+        self.never > 0 || r.zip(self.interval(e)).is_some_and(|(r, x)| r.lo <= x.lo && x.hi <= r.hi)
     }
 
     /// The values `e` can have here: of the rules of its node and of its
@@ -190,12 +250,13 @@ impl<'m> Env<'m> {
     /// The closed list of the rules of the node `e` of a type of the greatest `max`.
     fn rule(&self, e: &Expr, max: u64) -> Option<Iv> {
         match &e.kind {
-            ExprKind::Lit(Lit::Int(n)) => Iv::point(u64::try_from(*n).ok()?).within(max),
-            ExprKind::Local(l) => self.vars.get(l.0 as usize).copied().flatten(),
-            ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
+            ExprKind::Lit(Lit::Int(_)) | ExprKind::Const(_) | ExprKind::Call { .. } => match self.tables.atom(e)? {
+                Atom::Int(n) => Iv::point(n).within(max),
+                Atom::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
+            },
+            ExprKind::Local(l) => self.local(*l),
             // Of the elements of a table of constants (an index out of it panics).
             ExprKind::Index { base, .. } => self.leaves(base)?.within(max),
-            ExprKind::Call { fn_, .. } => self.rule(self.tables.rets.get(fn_.0 as usize)?.as_ref()?, max),
             ExprKind::Block(b) => self.values([b]),
             ExprKind::IfExpr { then, else_, .. } => self.values([then, else_]),
             ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default)),
@@ -253,7 +314,7 @@ impl<'m> Env<'m> {
         match &e.kind {
             ExprKind::Index { base, .. } => self.leaves(base),
             ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
-            ExprKind::Local(l) => self.vars.get(l.0 as usize).copied().flatten(),
+            ExprKind::Local(l) => self.local(*l),
             _ => None,
         }
     }
@@ -277,9 +338,11 @@ impl<'m> Env<'m> {
     /// of `+`, `*` and `<<` only when the result fits. What does not
     /// overflow is the value of mathematics, whatever the `Overflow` of the
     /// node. A divisor of 0 panics, and nothing after a panic runs: of `/`
-    /// and `%`, the value is that of a divisor of 1 or more.
+    /// and `%`, the value is that of a divisor of 1 or more (`d`; of one
+    /// always 0, that of 1: no value is, and it is no wider of a narrower).
     fn binary(&self, op: BinOp, a: &Expr, b: &Expr, max: u64) -> Option<Iv> {
         let (x, y) = (self.interval(a)?, self.interval(b)?);
+        let d = Iv { lo: y.lo.max(1), hi: y.hi.max(1) };
         // A shift by one value below the width, which does not panic (`max` has its bits).
         let by = || y.value().filter(|&k| k < u64::from(max.count_ones())).map(|k| k as u32);
         // No more bits than the wider operand.
@@ -304,9 +367,9 @@ impl<'m> Env<'m> {
             BinOp::Mul => Iv { lo: x.lo.checked_mul(y.lo)?, hi: x.hi.checked_mul(y.hi)? }.within(max),
             // Not below 0: the least of `a` is at least the greatest of `b`.
             BinOp::Sub => Some(Iv { lo: x.lo.checked_sub(y.hi)?, hi: x.hi.checked_sub(y.lo)? }),
-            BinOp::Div => (y.hi > 0).then(|| Iv { lo: x.lo / y.hi, hi: x.hi / y.lo.max(1) }),
+            BinOp::Div => Some(Iv { lo: x.lo / d.hi, hi: x.hi / d.lo }),
             // Below the least divisor, the remainder is the value.
-            BinOp::Rem => (y.hi > 0).then(|| if x.hi < y.lo { x } else { Iv { lo: 0, hi: x.hi.min(y.hi - 1) } }),
+            BinOp::Rem => Some(if x.hi < d.lo { x } else { Iv { lo: 0, hi: x.hi.min(d.hi - 1) } }),
         }
     }
 
@@ -327,23 +390,52 @@ pub struct Tables {
     /// where no local is known.
     consts: Vec<Option<Iv>>,
     /// By `FnId`: the value of a body of no statement, of a literal or a
-    /// constant (`len` of an array); a node, so that a constant may call
-    /// one and one return a constant.
-    rets: Vec<Option<Expr>>,
-    pub(crate) below: Below,
+    /// constant (`len` of an array); a constant read when asked, so that a
+    /// constant may call one and one return a constant.
+    rets: Vec<Option<Atom>>,
+    below: Below,
     /// By (function, parameter): the values its callers give it, of the
     /// record of the lowering (`FlowFns::ranges`: of the variable of a
     /// `par~`, from its first value to its last), proved of each call (V-37).
     params: HashMap<(FnId, LocalId), Iv>,
 }
 
+/// A literal of an integer not below 0 or a constant: the value of a body
+/// of [`Tables::rets`], and what a node of one is ([`Tables::atom`]).
+#[derive(Debug, Clone, Copy)]
+enum Atom {
+    Int(u64),
+    Const(ConstId),
+}
+
+impl Atom {
+    fn of(e: &Expr) -> Option<Atom> {
+        match e.kind {
+            ExprKind::Lit(Lit::Int(n)) => u64::try_from(n).ok().map(Atom::Int),
+            ExprKind::Const(c) => Some(Atom::Const(c)),
+            _ => None,
+        }
+    }
+}
+
+impl Tables {
+    /// The atom `e` is, or a call of `e` returns: the one reading of a
+    /// call of the rules and of the order of [`consts`] (D-15).
+    fn atom(&self, e: &Expr) -> Option<Atom> {
+        match &e.kind {
+            ExprKind::Call { fn_, .. } => *self.rets.get(fn_.0 as usize)?,
+            _ => Atom::of(e),
+        }
+    }
+}
+
 pub fn tables(m: &Module) -> Tables {
-    let atom = |v: &&Expr| matches!(v.kind, ExprKind::Lit(Lit::Int(_)) | ExprKind::Const(_));
-    let ret = |b: &Block| b.value.as_deref().filter(|v| b.stmts.is_empty() && atom(v)).cloned();
+    let ret = |b: &Block| b.value.as_deref().filter(|_| b.stmts.is_empty()).and_then(Atom::of);
     let rets = m.fns.iter().map(|f| f.body.as_ref().and_then(ret)).collect();
     let ranges = m.flows.iter().flat_map(|fl| &fl.fns.ranges);
-    let params = ranges.filter_map(|&(f, p, from, count)| {
-        Some(((f, p), Iv { lo: u64::from(from), hi: u64::from(from) + u64::from(count.checked_sub(1)?) }))
+    let params = ranges.filter_map(|r| {
+        let hi = u64::from(r.from) + u64::from(r.count.checked_sub(1)?);
+        Some(((r.fn_, r.param), Iv { lo: u64::from(r.from), hi }))
     });
     let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below: below(m), params: params.collect() };
     consts(m, &mut tables);
@@ -360,13 +452,9 @@ fn consts(m: &Module, t: &mut Tables) {
     let n = m.consts.len();
     let parts = Parts { tys: &m.tys, types: &m.types };
     let mut seen = vec![false; n];
-    let read = |e: &Expr| match &e.kind {
-        ExprKind::Const(d) => Some(*d),
-        ExprKind::Call { fn_, .. } => match t.rets.get(fn_.0 as usize) {
-            Some(Some(Expr { kind: ExprKind::Const(d), .. })) => Some(*d),
-            _ => None,
-        },
-        _ => None,
+    let read = |e: &Expr| match t.atom(e) {
+        Some(Atom::Const(d)) => Some(d),
+        Some(Atom::Int(_)) | None => None,
     };
     let (mut reads, env) = (vec![Vec::new(); n], Env::new(parts, t, None));
     for (c, k) in m.consts.iter().enumerate() {
@@ -391,6 +479,15 @@ fn consts(m: &Module, t: &mut Tables) {
                 stack.extend(unseen.map(|d| (d.0 as usize, false)));
             }
         }
+    }
+}
+
+/// The root of `p` when it is a local or a chain of indexes of one.
+fn indexed(p: &Place) -> Option<LocalId> {
+    match p {
+        Place::Local(l) => Some(*l),
+        Place::Index(b, ..) => indexed(b),
+        Place::Field(..) | Place::Payload(..) => None,
     }
 }
 
@@ -512,7 +609,7 @@ impl Mark<'_> {
         b.stmts.retain(|_| !drop.next().unwrap_or(false));
     }
 
-    /// The body of a `for` has its variable; a `let` defines past it.
+    /// The body of a `for` has its variable; a `let` or an `Alias` names past it.
     /// Whether `s` is to be dropped: an expression an index marked made pure
     /// (a checked index is not pure, so it was not).
     fn stmt(&mut self, s: &mut Stmt) -> bool {
@@ -526,9 +623,7 @@ impl Mark<'_> {
             }
             c @ (ChildMut::Expr(..) | ChildMut::Place(..)) => self.child(c),
         });
-        if let StmtKind::Let(l, e) = &s.kind {
-            self.env.define(*l, e);
-        }
+        self.env.define(s);
         // A statement inside clears the mark: an expression of a block is not pure.
         self.marked && matches!(&s.kind, StmtKind::Expr(e) if pure(e, self.env.parts.tys))
     }

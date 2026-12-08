@@ -266,9 +266,9 @@ impl<'a> V<'a> {
             self.unwritten(*l)?;
             self.define(*l, false)?;
             self.lets[l.0 as usize] = true;
-            self.env.define(*l, e);
             self.owned_let(*l, e)?;
         }
+        self.env.define(s);
         self.owned_writes(Of::Stmt(s), None);
         self.at = outer;
         Ok(())
@@ -522,7 +522,7 @@ impl<'a> V<'a> {
     /// that one; of a callee given it `inout`, of the writes of the callee.
     pub(super) fn below(&self, base: CTy, i: u32, v: &Expr) -> R<()> {
         let Some(n) = self.env.below(base, i) else { return Ok(()) };
-        if self.env.interval(v).is_some_and(|iv| iv.hi < u64::from(n)) {
+        if self.env.within(v, crate::bounds::Iv::below(n)) {
             return Ok(());
         }
         Err(self.err(Rule::V26, format!("a value not proved below {n} written to the field {i} below it")))
