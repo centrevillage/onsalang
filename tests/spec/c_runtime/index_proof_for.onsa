@@ -17,7 +17,7 @@
 // mode = "test"
 // spec = ["§9.2", "§7", "§3.5"]
 //
-// # W8-03 U5/t, S-1264 P2 (§9.2: "コンパイラは、成り立つことを証明できる検査（`for i in 0 ..< N` の中の `xs[i]`、`% N` の添字など）を取り除いてよい。意味は変わらない"): a compiler that removes
+// # W8-03 U5/t, S-1264 P2 (§9.2: "コンパイラは、成り立つことを証明できる検査を取り除いてよい。意味は変わらない"): a compiler that removes
 // # a check it can prove leaves the meaning as it is, so an index that is out of range still panics and one that is in range reads the same element. Each form is a pair: the end of the loop that is
 // # one too far (a panic) and the end that fits exactly. The array `ramp` holds k + 1 at k, so a read of the wrong element is a wrong value. The same bodies run in the interpreter (the tests below)
 // # and in the C of the target (the `[[test.host]]` groups: the call of an exported function that panics is status 1, §9.2). The expected values are derived by hand from §7 and §3.5, never from an output.

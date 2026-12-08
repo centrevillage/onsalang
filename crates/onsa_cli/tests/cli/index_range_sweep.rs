@@ -1,5 +1,5 @@
-//! The array indexes that the interpreter runs are in range, or panic, whatever rule the compiler uses to take a range check away (W8-19 U0/t; spec §9.2 "コンパイラは、成り立つことを証明できる検査 (`for i in 0 ..< N` の中の
-//! `xs[i]`、`% N` の添字など) を取り除いてよい。意味は変わらない", §3.4 the integers and their overflow, §3.5 the order of evaluation and "the first panic is the one reported", §13.4).
+//! The array indexes that the interpreter runs are in range, or panic, whatever rule the compiler uses to take a range check away (W8-19 U0/t; spec §9.2 "コンパイラは、成り立つことを証明できる検査を取り除いてよい。
+//! 意味は変わらない。どの検査を取り除くかは約束しない", §3.4 the integers and their overflow, §3.5 the order of evaluation and "the first panic is the one reported", §13.4).
 //!
 //! What a rule of the compiler may not do is call an index in range when it is not: the check goes, and the interpreter (which compares an index whose check is gone with the length too) ends with an internal error
 //! (exit code 101), where the spec says a panic. So a form is a function that loops over the operands of an index expression, each over a range of values at the edges (`0`, `1`, `2`, `15`, `16`, `127`, `128`, `254`, `255`,
