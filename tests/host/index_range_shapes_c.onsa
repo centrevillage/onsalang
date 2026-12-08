@@ -1,0 +1,852 @@
+// onsa.toml
+// [package]
+// name = "index_range_shapes_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "irs_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.5", "§13.4"]
+//
+// # W8-19 U0/t, spec §9.2 (an index out of range is a panic; the compiler may take away a check it proves, and the meaning does not change), §3.4 (the operators), §3.5 (the value of an `if`, a `match` and a block is evaluated where it is written, and the panics are in the order of the evaluation), §13.4.
+// # The index of a read is a value of a shape: an `if` value (an arm may return or panic), a `match` value over the variants of an enum (a default arm too), a block value (a `let`, a write of a variable), the length of a table (`xs.len()`, the length of another table, a function that returns a number),
+// # an element of a table of constants (a plain one, one whose elements are a call, an `if` value, an element of another table, an operation; an alias; a table of tables; `[v; N]`; a table of `U8`). `ramp()` makes the table: the element at `i` is `100 + i`, so the value of a read is 100 plus the index.
+// # Each exported function is run with the last element of the table (the value is worked out by hand), and with the index one past the end (status 1 in C, a panic in the interpreter: a read, as §9.2 says; the one place that is written is `block_dest`, in range). The values are not an output.
+//
+// # `xs[if a < b { a } else { 7 }]`: (3, 5) takes the first arm, 3; (9, 2) takes the second, 7 (the last element); (8, 100) takes the first, 8 (one past the end).
+// [[test.host]]
+// name = "c: an if value is the index (the else arm is the last element, a < b one past the end)"
+// target = "host"
+// fn = "index_range_shapes_c.if_val"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 5 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 9, b = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 100 }, status = 1 },
+// ]
+//
+// # `let i = if a < 9 { a } else { return 999 }`: a = 7 is the last element, 8 is one past the end, 9 returns 999 and reads nothing.
+// [[test.host]]
+// name = "c: an if value whose else arm returns: the function returns before the table is read"
+// target = "host"
+// fn = "index_range_shapes_c.if_ret"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 999 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `xs[if a < 8 { a } else { panic("no") }]`: a = 7 is the last element; from 8 the arm panics (the status is 1 whatever the table is).
+// [[test.host]]
+// name = "c: an if value whose else arm panics"
+// target = "host"
+// fn = "index_range_shapes_c.if_boom"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `xs[if a < 4 { if a < 2 { a } else { a + 1 } } else { 7 }]`: 0 and 1 give themselves, 2 gives 3, 3 gives 4, from 4 the index is 7.
+// [[test.host]]
+// name = "c: an if value in an if value"
+// target = "host"
+// fn = "index_range_shapes_c.if_nested"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 101 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 4 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+// ]
+//
+// # `xs[if a < 4 { a } else { 8 }]`: a = 3 is 3; from 4 the index is 8 (one past the end).
+// [[test.host]]
+// name = "c: an if value whose else arm is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.if_over"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 4 }, status = 1 },
+// ]
+//
+// # `kind(k)` is `K.A` for k % 3 = 0, `K.B` for 1, `K.C` for 2: the arms are 7, 3, 5.
+// [[test.host]]
+// name = "c: a match value over the variants of an enum is the index"
+// target = "host"
+// fn = "index_range_shapes_c.match_val"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 103 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 105 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 107 },
+// ]
+//
+// # `xs[match kind(k) { K.A => 8, _ => 2 }]`: 1 and 2 are the default arm, 2; 0 and 3 are `K.A`, 8 (one past the end).
+// [[test.host]]
+// name = "c: a match value with a default arm: the arm of K.A is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.match_over"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 102 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 102 },
+//   { call = "fn", args = { k = 0 }, status = 1 },
+//   { call = "fn", args = { k = 3 }, status = 1 },
+// ]
+//
+// # `xs[{ let t = a & 3; t + 4 }]` (two lines): `t` is 0 to 3, the index 4 to 7.
+// [[test.host]]
+// name = "c: a block value is the index (a let of the block is at most 3)"
+// target = "host"
+// fn = "index_range_shapes_c.block_val"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 5 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 4 }, status = 0, result = 104 },
+// ]
+//
+// # `t + 5` with t = a & 3: 5 to 8; a = 3 gives 8 (one past the end).
+// [[test.host]]
+// name = "c: a block value one past the end for t = 3"
+// target = "host"
+// fn = "index_range_shapes_c.block_over"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 3 }, status = 1 },
+// ]
+//
+// # `xs[{ k = k + 1; a % 8 }]`: the block runs once (k is 1 after), the index is a % 8: the result is the element plus 1000.
+// [[test.host]]
+// name = "c: a block that writes a variable is run once and its value is in range"
+// target = "host"
+// fn = "index_range_shapes_c.block_eff"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1107 },
+//   { call = "fn", args = { a = 15 }, status = 0, result = 1107 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 1100 },
+// ]
+//
+// # `xs[{ k = k + 1; a % 9 }]`: a = 7 gives 7, a = 8 gives 8 (one past the end).
+// [[test.host]]
+// name = "c: a block that writes a variable: a % 9 reaches one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.block_eff_over"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `ws[{ k = k + 1; a % 8 }].f = 5`: the field of the element a % 8 is 5 and k is 1: 5 + 100.
+// [[test.host]]
+// name = "c: a block value is the index of the place that is written (the block runs once)"
+// target = "host"
+// fn = "index_range_shapes_c.block_dest"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 105 },
+// ]
+//
+// # `xs[a % xs.len()]` with 8 elements: 4294967295 % 8 = 7 (4294967295 = 8 * 536870911 + 7), 8 % 8 = 0.
+// [[test.host]]
+// name = "c: a % xs.len() is in range of xs for every a"
+// target = "host"
+// fn = "index_range_shapes_c.len_mod"
+// steps = [
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 100 },
+// ]
+//
+// # `xs[min(a, xs.len())]`: 7 is the last element, 8 is `xs.len()`, one past the end.
+// [[test.host]]
+// name = "c: min(a, xs.len()) is one past the end from a = len"
+// target = "host"
+// fn = "index_range_shapes_c.len_min"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `let n = xs.len()`, `xs[n - 1 + a]`: a = 0 is the last element (7), a = 1 is 8, one past the end.
+// [[test.host]]
+// name = "c: n - 1 + a with n = xs.len()"
+// target = "host"
+// fn = "index_range_shapes_c.len_let"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+//
+// # `xs[a % ys.len()]` with 8 elements in `xs` and 9 in `ys`: a = 7 is the last element, a = 8 gives 8 % 9 = 8, one past the end.
+// [[test.host]]
+// name = "c: the length of another table (9) is not the length of the table that is read (8)"
+// target = "host"
+// fn = "index_range_shapes_c.len_other"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `size9()` returns 9: `xs[a % size9()]` of 8 elements: 7 is the last element, 8 is one past the end.
+// [[test.host]]
+// name = "c: a function that returns 9 is not the length of a table of 8"
+// target = "host"
+// fn = "index_range_shapes_c.size_nine"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `size8()` returns 8: `xs[a % size8()]` of 8 elements: 4294967295 % 8 = 7.
+// [[test.host]]
+// name = "c: a function that returns 8 keeps a % 8 in range"
+// target = "host"
+// fn = "index_range_shapes_c.size_eight"
+// steps = [
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+// ]
+//
+// # `REV[0]` = 7, `REV[7]` = 0, `REV[3]` = 4.
+// [[test.host]]
+// name = "c: an element of a table of constants (REV = [7, 6, 5, 4, 3, 2, 1, 0]) is the index"
+// target = "host"
+// fn = "index_range_shapes_c.tab_rev"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 104 },
+// ]
+//
+// # `REV[REV[0]]` = `REV[7]` = 0; `REV[REV[1]]` = `REV[6]` = 1; `REV[REV[7]]` = `REV[0]` = 7.
+// [[test.host]]
+// name = "c: a table of constants indexed by an element of itself"
+// target = "host"
+// fn = "index_range_shapes_c.tab_nest"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 101 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+// ]
+//
+// # `SPARSE[1]` = 40, `SPARSE[3]` = 25, `SPARSE[4]` = 0: the largest element is neither the first nor the last.
+// [[test.host]]
+// name = "c: the largest element of a table of constants (SPARSE = [3, 40, 1, 25, 0, 9]) is in the middle: 40 is the last element of a table of 41"
+// target = "host"
+// fn = "index_range_shapes_c.tab_sparse"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 140 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 125 },
+//   { call = "fn", args = { a = 4 }, status = 0, result = 100 },
+// ]
+//
+// # `t[SPARSE[a % 6]]` of 40 elements: 25 is in range, 40 (a % 6 = 1) is one past the end.
+// [[test.host]]
+// name = "c: the same table of constants over a table of 40: 40 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_sparse40"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 125 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+//
+// # `twice(4)` = 8, `if KK > 4 { 9 } else { 2 }` = 9 (KK = 7), `KK` = 7.
+// [[test.host]]
+// name = "c: a table of constants whose elements are a call, an if value and another constant (CALC = [twice(4), if KK > 4 { 9 } else { 2 }, KK] = [8, 9, 7])"
+// target = "host"
+// fn = "index_range_shapes_c.tab_calc"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 109 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 107 },
+// ]
+//
+// # `t[CALC[a % 3]]` of 9 elements: 8 and 7 are in range, 9 (a % 3 = 1) is one past the end.
+// [[test.host]]
+// name = "c: CALC over a table of 9: the element 9 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_calc9"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+//
+// # `CALC[0]` = 8, `CALC[1] + 1` = 10, `REV[2]` = 5, `KK * 2` = 14.
+// [[test.host]]
+// name = "c: a table of constants whose elements read another table of constants (CHAIN = [CALC[0], CALC[1] + 1, REV[2], KK * 2] = [8, 10, 5, 14])"
+// target = "host"
+// fn = "index_range_shapes_c.tab_chain"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 110 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 114 },
+// ]
+//
+// # `t[CHAIN[a % 4]]` of 14 elements: 10 is in range, 14 (a % 4 = 3) is one past the end.
+// [[test.host]]
+// name = "c: CHAIN over a table of 14: the element 14 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_chain14"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 110 },
+//   { call = "fn", args = { a = 3 }, status = 1 },
+// ]
+//
+// # `ALIAS` = `CALC` = [8, 9, 7].
+// [[test.host]]
+// name = "c: a table of constants that is another one under a new name (ALIAS = CALC)"
+// target = "host"
+// fn = "index_range_shapes_c.tab_alias"
+// steps = [
+//   { call = "fn", args = { a = 1 }, status = 0, result = 109 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 107 },
+// ]
+//
+// # `t[ALIAS[a % 3]]` of 9 elements: 8 is in range, 9 (a % 3 = 1) is one past the end.
+// [[test.host]]
+// name = "c: ALIAS over a table of 9: the element 9 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_alias9"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+//
+// # `CALC[1] + (a & 1)` is 9 or 10.
+// [[test.host]]
+// name = "c: an element of a table of constants plus a bit: 9 or 10"
+// target = "host"
+// fn = "index_range_shapes_c.tab_elem11"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 109 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 110 },
+// ]
+//
+// # `t[CALC[1] + (a & 1)]` of 10 elements: a = 0 gives 9 (the last element), a = 1 gives 10.
+// [[test.host]]
+// name = "c: the same over a table of 10: 10 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_elem10"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 109 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+//
+// # `GRID[0][1]` = 5, `GRID[1][0]` = 9 (the largest), `GRID[1][1]` = 0, `GRID[0][2]` = 2.
+// [[test.host]]
+// name = "c: a table of tables of constants (GRID = [[1, 5, 2], [9, 0, 4]])"
+// target = "host"
+// fn = "index_range_shapes_c.tab_grid"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 1 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 1, b = 0 }, status = 0, result = 109 },
+//   { call = "fn", args = { a = 1, b = 1 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 0, b = 2 }, status = 0, result = 102 },
+// ]
+//
+// # `t[GRID[a % 2][b % 3]]` of 9 elements: 5 is in range, 9 (a % 2 = 1, b % 3 = 0) is one past the end.
+// [[test.host]]
+// name = "c: GRID over a table of 9: the element 9 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_grid9"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 1 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 1, b = 0 }, status = 1 },
+// ]
+//
+// # every element of `FILL` is 3: `t[3]` of 4 elements is the last element.
+// [[test.host]]
+// name = "c: a table of constants written as `[v; N]` (FILL = [3; 6])"
+// target = "host"
+// fn = "index_range_shapes_c.tab_fill"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 5 }, status = 0, result = 103 },
+// ]
+//
+// # `t[FILL[a % 6]]` of 3 elements: every element of FILL is 3, one past the end.
+// [[test.host]]
+// name = "c: FILL over a table of 3: 3 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_fill3"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 1 },
+//   { call = "fn", args = { a = 5 }, status = 1 },
+// ]
+//
+// # `BYTES[1]` = 250 is the last element of a table of 251; 3, 7 and 1 are the others.
+// [[test.host]]
+// name = "c: an element of a table of U8 constants (BYTES = [3, 250, 7, 1]) is widened to the index"
+// target = "host"
+// fn = "index_range_shapes_c.tab_bytes"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 350 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 101 },
+// ]
+//
+// # `t[BYTES[a % 4] as U32]` of 250 elements: 3 is in range, 250 (a % 4 = 1) is one past the end.
+// [[test.host]]
+// name = "c: BYTES over a table of 250: 250 is one past the end"
+// target = "host"
+// fn = "index_range_shapes_c.tab_bytes250"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+// ]
+
+use std.math.min
+
+enum K { A, B, C }
+fn kind(n: U32) -> K { if n % 3 == 0 { K.A } else if n % 3 == 1 { K.B } else { K.C } }
+const KK: U32 = 7
+fn twice(x: U32) -> U32 { x * 2 }
+const REV: [U32; 8] = [7, 6, 5, 4, 3, 2, 1, 0]
+const SPARSE: [U32; 6] = [3, 40, 1, 25, 0, 9]
+const CALC: [U32; 3] = [twice(4), if KK > 4 { 9 } else { 2 }, KK]
+const CHAIN: [U32; 4] = [CALC[0], CALC[1] + 1, REV[2], KK * 2]
+const ALIAS: [U32; 3] = CALC
+const GRID: [[U32; 3]; 2] = [[1, 5, 2], [9, 0, 4]]
+const FILL: [U32; 6] = [3; 6]
+const BYTES: [U8; 4] = [3, 250, 7, 1]
+fn size9() -> U32 { 9 }
+fn size8() -> U32 { 8 }
+struct W { f: U32 }
+
+/// A table of `N` elements: the element at `i` is `100 + i`.
+fn ramp[const N: U32]() -> [U32; N] {
+  var t: [U32; N] = [0; N]
+  for i in 0 ..< N {
+    t[i] = 100 + i
+  }
+  t
+}
+
+@export
+pub fn if_val(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[if a < b { a } else { 7 }]
+}
+
+@export
+pub fn if_ret(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let i = if a < 9 { a } else { return 999 }
+  xs[i]
+}
+
+@export
+pub fn if_boom(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[if a < 8 { a } else { panic("no") }]
+}
+
+@export
+pub fn if_nested(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[if a < 4 { if a < 2 { a } else { a + 1 } } else { 7 }]
+}
+
+@export
+pub fn if_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[if a < 4 { a } else { 8 }]
+}
+
+@export
+pub fn match_val(k: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[match kind(k) { K.A => 7, K.B => 3, K.C => 5 }]
+}
+
+@export
+pub fn match_over(k: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[match kind(k) { K.A => 8, _ => 2 }]
+}
+
+@export
+pub fn block_val(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[{
+    let t = a & 3
+    t + 4
+  }]
+}
+
+@export
+pub fn block_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[{
+    let t = a & 3
+    t + 5
+  }]
+}
+
+@export
+pub fn block_eff(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var k: U32 = 0
+  let v = xs[{
+    k = k + 1
+    a % 8
+  }]
+  v + k * 1000
+}
+
+@export
+pub fn block_eff_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var k: U32 = 0
+  let v = xs[{
+    k = k + 1
+    a % 9
+  }]
+  v + k * 1000
+}
+
+@export
+pub fn block_dest(a: U32) -> U32 {
+  var ws: [W; 8] = [W { f: 0 }; 8]
+  var k: U32 = 0
+  ws[{
+    k = k + 1
+    a % 8
+  }].f = 5
+  ws[a % 8].f + k * 100
+}
+
+@export
+pub fn len_mod(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[a % xs.len()]
+}
+
+@export
+pub fn len_min(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[min(a, xs.len())]
+}
+
+@export
+pub fn len_let(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let n = xs.len()
+  xs[n - 1 + a]
+}
+
+@export
+pub fn len_other(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let ys: [U32; 9] = [0; 9]
+  xs[a % ys.len()]
+}
+
+@export
+pub fn size_nine(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[a % size9()]
+}
+
+@export
+pub fn size_eight(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[a % size8()]
+}
+
+@export
+pub fn tab_rev(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[REV[a & 7]]
+}
+
+@export
+pub fn tab_nest(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  xs[REV[REV[a & 7]]]
+}
+
+@export
+pub fn tab_sparse(a: U32) -> U32 {
+  let t: [U32; 41] = ramp()
+  t[SPARSE[a % 6]]
+}
+
+@export
+pub fn tab_sparse40(a: U32) -> U32 {
+  let t: [U32; 40] = ramp()
+  t[SPARSE[a % 6]]
+}
+
+@export
+pub fn tab_calc(a: U32) -> U32 {
+  let t: [U32; 10] = ramp()
+  t[CALC[a % 3]]
+}
+
+@export
+pub fn tab_calc9(a: U32) -> U32 {
+  let t: [U32; 9] = ramp()
+  t[CALC[a % 3]]
+}
+
+@export
+pub fn tab_chain(a: U32) -> U32 {
+  let t: [U32; 15] = ramp()
+  t[CHAIN[a % 4]]
+}
+
+@export
+pub fn tab_chain14(a: U32) -> U32 {
+  let t: [U32; 14] = ramp()
+  t[CHAIN[a % 4]]
+}
+
+@export
+pub fn tab_alias(a: U32) -> U32 {
+  let t: [U32; 10] = ramp()
+  t[ALIAS[a % 3]]
+}
+
+@export
+pub fn tab_alias9(a: U32) -> U32 {
+  let t: [U32; 9] = ramp()
+  t[ALIAS[a % 3]]
+}
+
+@export
+pub fn tab_elem11(a: U32) -> U32 {
+  let t: [U32; 11] = ramp()
+  t[CALC[1] + (a & 1)]
+}
+
+@export
+pub fn tab_elem10(a: U32) -> U32 {
+  let t: [U32; 10] = ramp()
+  t[CALC[1] + (a & 1)]
+}
+
+@export
+pub fn tab_grid(a: U32, b: U32) -> U32 {
+  let t: [U32; 10] = ramp()
+  t[GRID[a % 2][b % 3]]
+}
+
+@export
+pub fn tab_grid9(a: U32, b: U32) -> U32 {
+  let t: [U32; 9] = ramp()
+  t[GRID[a % 2][b % 3]]
+}
+
+@export
+pub fn tab_fill(a: U32) -> U32 {
+  let t: [U32; 4] = ramp()
+  t[FILL[a % 6]]
+}
+
+@export
+pub fn tab_fill3(a: U32) -> U32 {
+  let t: [U32; 3] = ramp()
+  t[FILL[a % 6]]
+}
+
+@export
+pub fn tab_bytes(a: U32) -> U32 {
+  let t: [U32; 251] = ramp()
+  t[BYTES[a % 4] as U32]
+}
+
+@export
+pub fn tab_bytes250(a: U32) -> U32 {
+  let t: [U32; 250] = ramp()
+  t[BYTES[a % 4] as U32]
+}
+
+test "index_range_shapes_c: values 1" {
+  assert if_val(3, 5) == 103
+  assert if_val(9, 2) == 107
+  assert if_ret(7) == 107
+  assert if_ret(9) == 999
+  assert if_boom(7) == 107
+  assert if_nested(0) == 100
+  assert if_nested(1) == 101
+  assert if_nested(2) == 103
+  assert if_nested(3) == 104
+  assert if_nested(4) == 107
+  assert if_nested(4294967295) == 107
+  assert if_over(3) == 103
+}
+
+test "index_range_shapes_c: values 2" {
+  assert match_val(0) == 107
+  assert match_val(1) == 103
+  assert match_val(2) == 105
+  assert match_val(3) == 107
+  assert match_over(1) == 102
+  assert match_over(2) == 102
+  assert block_val(3) == 107
+  assert block_val(5) == 105
+  assert block_val(4) == 104
+  assert block_over(0) == 105
+  assert block_over(2) == 107
+  assert block_eff(7) == 1107
+}
+
+test "index_range_shapes_c: values 3" {
+  assert block_eff(15) == 1107
+  assert block_eff(0) == 1100
+  assert block_eff_over(7) == 1107
+  assert block_dest(7) == 105
+  assert block_dest(0) == 105
+  assert len_mod(4294967295) == 107
+  assert len_mod(8) == 100
+  assert len_min(7) == 107
+  assert len_let(0) == 107
+  assert len_other(7) == 107
+  assert size_nine(7) == 107
+  assert size_eight(4294967295) == 107
+}
+
+test "index_range_shapes_c: values 4" {
+  assert tab_rev(0) == 107
+  assert tab_rev(7) == 100
+  assert tab_rev(3) == 104
+  assert tab_nest(0) == 100
+  assert tab_nest(1) == 101
+  assert tab_nest(7) == 107
+  assert tab_sparse(1) == 140
+  assert tab_sparse(3) == 125
+  assert tab_sparse(4) == 100
+  assert tab_sparse40(3) == 125
+  assert tab_calc(0) == 108
+  assert tab_calc(1) == 109
+}
+
+test "index_range_shapes_c: values 5" {
+  assert tab_calc(2) == 107
+  assert tab_calc9(0) == 108
+  assert tab_calc9(2) == 107
+  assert tab_chain(0) == 108
+  assert tab_chain(1) == 110
+  assert tab_chain(2) == 105
+  assert tab_chain(3) == 114
+  assert tab_chain14(1) == 110
+  assert tab_alias(1) == 109
+  assert tab_alias(2) == 107
+  assert tab_alias9(0) == 108
+  assert tab_elem11(0) == 109
+}
+
+test "index_range_shapes_c: values 6" {
+  assert tab_elem11(1) == 110
+  assert tab_elem10(0) == 109
+  assert tab_grid(0, 1) == 105
+  assert tab_grid(1, 0) == 109
+  assert tab_grid(1, 1) == 100
+  assert tab_grid(0, 2) == 102
+  assert tab_grid9(0, 1) == 105
+  assert tab_fill(0) == 103
+  assert tab_fill(5) == 103
+  assert tab_bytes(0) == 103
+  assert tab_bytes(1) == 350
+  assert tab_bytes(2) == 107
+}
+
+test "index_range_shapes_c: values 7" {
+  assert tab_bytes(3) == 101
+  assert tab_bytes250(0) == 103
+}
+
+test "if_val(8, 100) panics" {
+  let _ = if_val(8, 100) //~ PANIC "if_val(8, 100) panics"
+}
+
+test "if_ret(8) panics" {
+  let _ = if_ret(8) //~ PANIC "if_ret(8) panics"
+}
+
+test "if_boom(8) panics" {
+  let _ = if_boom(8) //~ PANIC "if_boom(8) panics"
+}
+
+test "if_over(4) panics" {
+  let _ = if_over(4) //~ PANIC "if_over(4) panics"
+}
+
+test "match_over(0) panics" {
+  let _ = match_over(0) //~ PANIC "match_over(0) panics"
+}
+
+test "match_over(3) panics" {
+  let _ = match_over(3) //~ PANIC "match_over(3) panics"
+}
+
+test "block_over(3) panics" {
+  let _ = block_over(3) //~ PANIC "block_over(3) panics"
+}
+
+test "block_eff_over(8) panics" {
+  let _ = block_eff_over(8) //~ PANIC "block_eff_over(8) panics"
+}
+
+test "len_min(8) panics" {
+  let _ = len_min(8) //~ PANIC "len_min(8) panics"
+}
+
+test "len_let(1) panics" {
+  let _ = len_let(1) //~ PANIC "len_let(1) panics"
+}
+
+test "len_other(8) panics" {
+  let _ = len_other(8) //~ PANIC "len_other(8) panics"
+}
+
+test "size_nine(8) panics" {
+  let _ = size_nine(8) //~ PANIC "size_nine(8) panics"
+}
+
+test "tab_sparse40(1) panics" {
+  let _ = tab_sparse40(1) //~ PANIC "tab_sparse40(1) panics"
+}
+
+test "tab_calc9(1) panics" {
+  let _ = tab_calc9(1) //~ PANIC "tab_calc9(1) panics"
+}
+
+test "tab_chain14(3) panics" {
+  let _ = tab_chain14(3) //~ PANIC "tab_chain14(3) panics"
+}
+
+test "tab_alias9(1) panics" {
+  let _ = tab_alias9(1) //~ PANIC "tab_alias9(1) panics"
+}
+
+test "tab_elem10(1) panics" {
+  let _ = tab_elem10(1) //~ PANIC "tab_elem10(1) panics"
+}
+
+test "tab_grid9(1, 0) panics" {
+  let _ = tab_grid9(1, 0) //~ PANIC "tab_grid9(1, 0) panics"
+}
+
+test "tab_fill3(0) panics" {
+  let _ = tab_fill3(0) //~ PANIC "tab_fill3(0) panics"
+}
+
+test "tab_fill3(5) panics" {
+  let _ = tab_fill3(5) //~ PANIC "tab_fill3(5) panics"
+}
+
+test "tab_bytes250(1) panics" {
+  let _ = tab_bytes250(1) //~ PANIC "tab_bytes250(1) panics"
+}

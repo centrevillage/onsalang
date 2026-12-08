@@ -1,0 +1,556 @@
+// onsa.toml
+// [package]
+// name = "index_range_places_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "irp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.5", "§7", "§13.4"]
+//
+// # W8-19 U0/t, spec §9.2, §3.5 (`&&` reads its right operand only when the left one does not decide; an assignment evaluates its right-hand side and then the place; a range is evaluated once), §7 (`for`, `while`, `match`), §13.4.
+// # The same table (`ramp()`: the element at `i` is `100 + i`) is read in the places where an index is written: the end of a `for` (`0 ..< min(a, 8)`, `0 ..= min(a, 7)`, a start that is an expression), two nested loops, a branch of a loop, the right operand of `&&`, the condition of a `while`,
+// # the place of an assignment whose right-hand side writes a variable, an arm of a `match`, a generic function (`xs[i % N]`, `xs[min(i, N)]`), a closure of `array.from_fn`. Each function is run with the last element read and with the index one past the end (a panic, status 1 in C).
+// # A read that the control flow does not reach is no panic (`a < 8 && xs[a] > 0` for a = 8). The values are worked out by hand from the spec and are not an output.
+//
+// # `for j in 0 ..< min(a, 8)`: the sum of 100 ... 107 is 828 (8 * 100 + 28); 3 elements give 303; 0 give 0.
+// [[test.host]]
+// name = "c: the end of a for is min(a, 8): the loop reads up to the last element"
+// target = "host"
+// fn = "index_range_places_c.for_end"
+// steps = [
+//   { call = "fn", args = { a = 100 }, status = 0, result = 828 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 303 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `for j in 0 ..< min(a, 9)`: a = 8 is 828; from 9 the loop reaches j = 8, one past the end.
+// [[test.host]]
+// name = "c: the end of a for is min(a, 9): the last turn is one past the end"
+// target = "host"
+// fn = "index_range_places_c.for_end_over"
+// steps = [
+//   { call = "fn", args = { a = 8 }, status = 0, result = 828 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+//
+// # `for j in 0 ..= min(a, 7)`: a = 100 gives 0 ... 7 (828), a = 0 gives 100.
+// [[test.host]]
+// name = "c: a for over an inclusive range up to min(a, 7)"
+// target = "host"
+// fn = "index_range_places_c.for_incl"
+// steps = [
+//   { call = "fn", args = { a = 100 }, status = 0, result = 828 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+// ]
+//
+// # `for j in 0 ..= min(a, 8)`: a = 7 is 828; from 8 the loop reaches j = 8.
+// [[test.host]]
+// name = "c: a for over an inclusive range up to min(a, 8): the last turn is one past the end"
+// target = "host"
+// fn = "index_range_places_c.for_incl_over"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 828 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `for j in (a & 3) ..< 8`: a = 4 starts at 0 (828), a = 3 starts at 3 (103 + 104 + 105 + 106 + 107 = 525).
+// [[test.host]]
+// name = "c: a for whose start is a & 3: the loop variable is from 0 to 7"
+// target = "host"
+// fn = "index_range_places_c.for_start"
+// steps = [
+//   { call = "fn", args = { a = 4 }, status = 0, result = 828 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 525 },
+// ]
+//
+// # `xs[p * 3 + q]` for p, q in 0 ..< 3: the indexes are 0 to 8 and the sum of 100 ... 108 is 936.
+// [[test.host]]
+// name = "c: two loops: p * 3 + q reaches 8, the last element of 9"
+// target = "host"
+// fn = "index_range_places_c.nested9"
+// steps = [
+//   { call = "fn", args = {  }, status = 0, result = 936 },
+// ]
+//
+// # `xs[p * 3 + q]` of 8 elements: the turn (2, 2) reads the index 8.
+// [[test.host]]
+// name = "c: the same two loops over a table of 8: p = 2, q = 2 is one past the end"
+// target = "host"
+// fn = "index_range_places_c.nested8"
+// steps = [
+//   { call = "fn", args = {  }, status = 1 },
+// ]
+//
+// # `xs[i * 4 + 3]` for i = 0 and 1: the elements 3 and 7: 103 + 107 = 210 (i = 2 does not take the branch, which would read 11).
+// [[test.host]]
+// name = "c: a read in a branch of a loop: i * 4 + 3 for i < 2 is 3 or 7"
+// target = "host"
+// fn = "index_range_places_c.branch_loop"
+// steps = [
+//   { call = "fn", args = {  }, status = 0, result = 210 },
+// ]
+//
+// # `xs[i * 4 + 4]` for i = 0 and 1: 4, then 8 (one past the end).
+// [[test.host]]
+// name = "c: a read in a branch of a loop: i * 4 + 4 reaches 8 at i = 1"
+// target = "host"
+// fn = "index_range_places_c.branch_loop_over"
+// steps = [
+//   { call = "fn", args = {  }, status = 1 },
+// ]
+//
+// # `a < 8 && xs[a] > 0`: a = 7 reads the last element (107 > 0): 1; a = 8 and above do not read: 2 (§3.5).
+// [[test.host]]
+// name = "c: the right operand of && is read only when the left one is true"
+// target = "host"
+// fn = "index_range_places_c.and_rhs"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 2 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 2 },
+// ]
+//
+// # `a < 9 && xs[a] > 0`: a = 7 gives 1, a = 8 reads xs[8], a = 9 does not read: 2.
+// [[test.host]]
+// name = "c: a < 9 && xs[a] of 8 elements: a = 8 reads one past the end"
+// target = "host"
+// fn = "index_range_places_c.and_rhs_over"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 2 },
+// ]
+//
+// # `while i < a && xs[i] > 0`: every element is more than 0, so the loop stops at i = a; a = 8 gives 8 and the last read is xs[7]; a = 9 reads xs[8], one past the end.
+// [[test.host]]
+// name = "c: the condition of a while: i < a && xs[i] > 0"
+// target = "host"
+// fn = "index_range_places_c.while_cond"
+// steps = [
+//   { call = "fn", args = { a = 8 }, status = 0, result = 8 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+//
+// # `xs[a] = next(inout k)`: `next` gives 1 and k is 1: the element a is 1: 1 + 100 (a in range).
+// [[test.host]]
+// name = "c: the place written by an assignment whose right-hand side writes a variable (the right-hand side is evaluated first, §3.5)"
+// target = "host"
+// fn = "index_range_places_c.dest_eff"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 101 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 101 },
+// ]
+//
+// # `xs[a] = 5`, then `xs[a + 1]`: a = 6 reads the element 7 (107); a = 7 reads the index 8.
+// [[test.host]]
+// name = "c: a write in range, then a read of the next element: a = 7 reads one past the end"
+// target = "host"
+// fn = "index_range_places_c.dest_read_over"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+// ]
+//
+// # `kind(a)`: a % 3 = 0 is `K.A` (reads a % 8), 1 is `K.B` (reads nothing: 1), 2 is `K.C` (reads 7 - a % 8): a = 0 gives 100, 1 gives 1, 2 gives xs[5], 5 gives xs[2], 8 gives xs[7], 3 gives xs[3].
+// [[test.host]]
+// name = "c: a read in the arms of a match statement"
+// target = "host"
+// fn = "index_range_places_c.match_arm"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 105 },
+//   { call = "fn", args = { a = 5 }, status = 0, result = 102 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1 },
+// ]
+//
+// # `K.C` reads 8 - a % 8: a = 2 reads 6, a = 5 reads 3, a = 8 (kind 2, a % 8 = 0) reads 8, one past the end.
+// [[test.host]]
+// name = "c: a read in the arms of a match statement: the arm of K.C is one past the end for a % 8 = 0"
+// target = "host"
+// fn = "index_range_places_c.match_arm_over"
+// steps = [
+//   { call = "fn", args = { a = 2 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 5 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `pick` is `xs[i % N]` for `xs: [U32; N]`: 4294967295 % 8 = 7, 9 % 8 = 1.
+// [[test.host]]
+// name = "c: a generic function indexes with % N (N = 8 here)"
+// target = "host"
+// fn = "index_range_places_c.generic_ok"
+// steps = [
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 101 },
+// ]
+//
+// # `pick_end` is `xs[min(i, N)]`: 7 is the last element, from 8 the index is N = 8.
+// [[test.host]]
+// name = "c: a generic function indexes with min(i, N): N is one past the end"
+// target = "host"
+// fn = "index_range_places_c.generic_end"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+//
+// # `ys[0]` is `xs[(0 +% a) % 8]`: a = 7 gives 107, 4294967295 gives 7 (107), 0 gives 100; the other elements of `ys` read in range too.
+// [[test.host]]
+// name = "c: a closure that reads a table of the function (array.from_fn)"
+// target = "host"
+// fn = "index_range_places_c.closure_ok"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+// ]
+//
+// # `xs[(j +% a) % 9]` for j = 0 ... 7: a = 0 and 9 give j % 9 = j, in range (ys[0] is 100); a = 1 reads 8 at j = 7, a = 2 at j = 6 (one past the end).
+// [[test.host]]
+// name = "c: a closure that reads a table of the function: (j + a) % 9 reaches 8 for some j unless a % 9 = 0"
+// target = "host"
+// fn = "index_range_places_c.closure_over"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 1 }, status = 1 },
+//   { call = "fn", args = { a = 2 }, status = 1 },
+// ]
+
+use std.array
+use std.math.min
+
+enum K { A, B, C }
+fn kind(n: U32) -> K { if n % 3 == 0 { K.A } else if n % 3 == 1 { K.B } else { K.C } }
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+fn pick[const N: U32](xs: [U32; N], i: U32) -> U32 { xs[i % N] }
+fn pick_end[const N: U32](xs: [U32; N], i: U32) -> U32 { xs[min(i, N)] }
+
+/// A table of `N` elements: the element at `i` is `100 + i`.
+fn ramp[const N: U32]() -> [U32; N] {
+  var t: [U32; N] = [0; N]
+  for i in 0 ..< N {
+    t[i] = 100 + i
+  }
+  t
+}
+
+@export
+pub fn for_end(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for j in 0 ..< min(a, 8) {
+    s = s + xs[j]
+  }
+  s
+}
+
+@export
+pub fn for_end_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for j in 0 ..< min(a, 9) {
+    s = s + xs[j]
+  }
+  s
+}
+
+@export
+pub fn for_incl(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for j in 0 ..= min(a, 7) {
+    s = s + xs[j]
+  }
+  s
+}
+
+@export
+pub fn for_incl_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for j in 0 ..= min(a, 8) {
+    s = s + xs[j]
+  }
+  s
+}
+
+@export
+pub fn for_start(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for j in (a & 3) ..< 8 {
+    s = s + xs[j]
+  }
+  s
+}
+
+@export
+pub fn nested9() -> U32 {
+  let xs: [U32; 9] = ramp()
+  var s: U32 = 0
+  for p in 0 ..< 3 {
+    for q in 0 ..< 3 {
+      s = s + xs[p * 3 + q]
+    }
+  }
+  s
+}
+
+@export
+pub fn nested8() -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for p in 0 ..< 3 {
+    for q in 0 ..< 3 {
+      s = s + xs[p * 3 + q]
+    }
+  }
+  s
+}
+
+@export
+pub fn branch_loop() -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    if i < 2 {
+      s = s + xs[i * 4 + 3]
+    }
+  }
+  s
+}
+
+@export
+pub fn branch_loop_over() -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    if i < 2 {
+      s = s + xs[i * 4 + 4]
+    }
+  }
+  s
+}
+
+@export
+pub fn and_rhs(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var r: U32 = 0
+  if a < 8 && xs[a] > 0 {
+    r = 1
+  } else {
+    r = 2
+  }
+  r
+}
+
+@export
+pub fn and_rhs_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var r: U32 = 0
+  if a < 9 && xs[a] > 0 {
+    r = 1
+  } else {
+    r = 2
+  }
+  r
+}
+
+@export
+pub fn while_cond(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i: U32 = 0
+  while i < a && xs[i] > 0 {
+    i = i + 1
+  }
+  i
+}
+
+@export
+pub fn dest_eff(a: U32) -> U32 {
+  var xs: [U32; 8] = [1; 8]
+  var k: U32 = 0
+  xs[a] = next(inout k)
+  xs[a] + k * 100
+}
+
+@export
+pub fn dest_read_over(a: U32) -> U32 {
+  var xs: [U32; 8] = ramp()
+  xs[a] = 5
+  xs[a + 1]
+}
+
+@export
+pub fn match_arm(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var r: U32 = 0
+  match kind(a) {
+    K.A => { r = xs[a % 8] },
+    K.B => { r = 1 },
+    K.C => { r = xs[7 - (a % 8)] },
+  }
+  r
+}
+
+@export
+pub fn match_arm_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var r: U32 = 0
+  match kind(a) {
+    K.A => { r = xs[a % 8] },
+    K.B => { r = 1 },
+    K.C => { r = xs[8 - (a % 8)] },
+  }
+  r
+}
+
+@export
+pub fn generic_ok(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  pick(xs, a)
+}
+
+@export
+pub fn generic_end(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  pick_end(xs, a)
+}
+
+@export
+pub fn closure_ok(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let ys: [U32; 8] = array.from_fn(fn(j) { xs[(j +% a) % 8] })
+  ys[0]
+}
+
+@export
+pub fn closure_over(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let ys: [U32; 8] = array.from_fn(fn(j) { xs[(j +% a) % 9] })
+  ys[0]
+}
+
+test "index_range_places_c: values 1" {
+  assert for_end(100) == 828
+  assert for_end(3) == 303
+  assert for_end(0) == 0
+  assert for_end_over(8) == 828
+  assert for_incl(100) == 828
+  assert for_incl(0) == 100
+  assert for_incl_over(7) == 828
+  assert for_start(4) == 828
+  assert for_start(3) == 525
+  assert nested9() == 936
+  assert branch_loop() == 210
+  assert and_rhs(7) == 1
+}
+
+test "index_range_places_c: values 2" {
+  assert and_rhs(8) == 2
+  assert and_rhs(4294967295) == 2
+  assert and_rhs_over(7) == 1
+  assert and_rhs_over(9) == 2
+  assert while_cond(8) == 8
+  assert while_cond(3) == 3
+  assert while_cond(0) == 0
+  assert dest_eff(7) == 101
+  assert dest_eff(0) == 101
+  assert dest_read_over(6) == 107
+  assert match_arm(0) == 100
+  assert match_arm(1) == 1
+}
+
+test "index_range_places_c: values 3" {
+  assert match_arm(2) == 105
+  assert match_arm(5) == 102
+  assert match_arm(8) == 107
+  assert match_arm(3) == 103
+  assert match_arm(7) == 1
+  assert match_arm_over(2) == 106
+  assert match_arm_over(5) == 103
+  assert generic_ok(4294967295) == 107
+  assert generic_ok(9) == 101
+  assert generic_end(7) == 107
+  assert closure_ok(7) == 107
+  assert closure_ok(4294967295) == 107
+}
+
+test "index_range_places_c: values 4" {
+  assert closure_ok(0) == 100
+  assert closure_over(0) == 100
+  assert closure_over(9) == 100
+}
+
+test "for_end_over(9) panics" {
+  let _ = for_end_over(9) //~ PANIC "for_end_over(9) panics"
+}
+
+test "for_end_over(4294967295) panics" {
+  let _ = for_end_over(4294967295) //~ PANIC "for_end_over(4294967295) panics"
+}
+
+test "for_incl_over(8) panics" {
+  let _ = for_incl_over(8) //~ PANIC "for_incl_over(8) panics"
+}
+
+test "nested8() panics" {
+  let _ = nested8() //~ PANIC "nested8() panics"
+}
+
+test "branch_loop_over() panics" {
+  let _ = branch_loop_over() //~ PANIC "branch_loop_over() panics"
+}
+
+test "and_rhs_over(8) panics" {
+  let _ = and_rhs_over(8) //~ PANIC "and_rhs_over(8) panics"
+}
+
+test "while_cond(9) panics" {
+  let _ = while_cond(9) //~ PANIC "while_cond(9) panics"
+}
+
+test "while_cond(4294967295) panics" {
+  let _ = while_cond(4294967295) //~ PANIC "while_cond(4294967295) panics"
+}
+
+test "dest_read_over(7) panics" {
+  let _ = dest_read_over(7) //~ PANIC "dest_read_over(7) panics"
+}
+
+test "match_arm_over(8) panics" {
+  let _ = match_arm_over(8) //~ PANIC "match_arm_over(8) panics"
+}
+
+test "generic_end(8) panics" {
+  let _ = generic_end(8) //~ PANIC "generic_end(8) panics"
+}
+
+test "closure_over(1) panics" {
+  let _ = closure_over(1) //~ PANIC "closure_over(1) panics"
+}
+
+test "closure_over(2) panics" {
+  let _ = closure_over(2) //~ PANIC "closure_over(2) panics"
+}

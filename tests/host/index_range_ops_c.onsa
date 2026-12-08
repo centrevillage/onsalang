@@ -1,0 +1,516 @@
+// onsa.toml
+// [package]
+// name = "index_range_ops_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "iro_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.5", "§13.4"]
+//
+// # W8-19 U0/t, spec §9.2 ("範囲外の添字アクセス `xs[i]` は panic。コンパイラは、成り立つことを証明できる検査を取り除いてよい。意味は変わらない"), §3.4 (the operators and their panics), §13.4 (the C gives the values of the interpreter).
+// # Each exported function reads a table (`xs8()` is [100, ..., 107], `xs16()` is [100, ..., 115], `xs4()` is [200, ..., 203]: the element at the index `i` is the base + `i`) at an index that an operator makes of its arguments.
+// # The last element of the table is read (the value is the base plus the last index) and then the index one past it (status 1 in C, a panic in the interpreter). The values are worked out by hand from §3.4 and are not an output.
+// # A step that panics for another reason (a division by zero, an overflow, a shift by the width) is in the same function: it is a panic as well and the table is not read.
+// # The `test` blocks run the same calls in the interpreter; an index out of range is the panic of the line of the call.
+//
+// # `min(a, 8)`: 7 at most when a < 8, the index 8 (one past the end) from a = 8.
+// [[test.host]]
+// name = "c: min(a, 8) reads the last element and then one past the end"
+// target = "host"
+// fn = "index_range_ops_c.min_last"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # `max(min(a, 9), 2)`: from 2 to 9; the table has 8 elements, so a = 8 and a = 9 are one past the end and past it.
+// [[test.host]]
+// name = "c: max(min(a, 9), 2) is 2 at the least and 8 or 9 from a = 8"
+// target = "host"
+// fn = "index_range_ops_c.max_min"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 102 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+// ]
+// # `a * b` of a table of 16: 3 * 5 = 15 is the last element, 4 * 4 = 16 is one past the end, 65536 * 65536 overflows (a panic of §3.4 before the table is read), 0 * the largest is 0.
+// [[test.host]]
+// name = "c: a * b reads the last element, one past the end, and overflows"
+// target = "host"
+// fn = "index_range_ops_c.prod"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 5 }, status = 0, result = 115 },
+//   { call = "fn", args = { a = 0, b = 4294967295 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 4, b = 4 }, status = 1 },
+//   { call = "fn", args = { a = 65536, b = 65536 }, status = 1 },
+// ]
+// # `a / 4` of a table of 4: 15 / 4 = 3 is the last element (the quotient is cut towards zero), 16 / 4 = 4 is one past the end.
+// [[test.host]]
+// name = "c: a / 4 reads the last element and one past the end"
+// target = "host"
+// fn = "index_range_ops_c.quot"
+// steps = [
+//   { call = "fn", args = { a = 15 }, status = 0, result = 203 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 200 },
+//   { call = "fn", args = { a = 16 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # `a / b` of a table of 8: 15 / 2 = 7, 16 / 2 = 8 (one past the end), 1 / 0 is a division by zero (a panic, §3.4).
+// [[test.host]]
+// name = "c: a / b reads the last element, one past the end, and divides by zero"
+// target = "host"
+// fn = "index_range_ops_c.quot_by"
+// steps = [
+//   { call = "fn", args = { a = 15, b = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 16, b = 2 }, status = 1 },
+//   { call = "fn", args = { a = 1, b = 0 }, status = 1 },
+// ]
+// # `a % b` of a table of 8: the remainder of the largest value by 8 is 7 (4294967295 = 8 * 536870911 + 7), 15 % 8 = 7, 8 % 9 = 8 is one past the end, a remainder by 0 is a panic.
+// [[test.host]]
+// name = "c: a % b reads the last element, one past the end, and divides by zero"
+// target = "host"
+// fn = "index_range_ops_c.rem"
+// steps = [
+//   { call = "fn", args = { a = 4294967295, b = 8 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 15, b = 8 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 9 }, status = 1 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 1 },
+// ]
+// # `a & 7` is 7 at most, whatever a is: 4294967295 gives 7 and 8 gives 0.
+// [[test.host]]
+// name = "c: a & 7 is in range and a & 15 is not from 8"
+// target = "host"
+// fn = "index_range_ops_c.mask"
+// steps = [
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 100 },
+// ]
+// [[test.host]]
+// name = "c: a & 15 reads the last element and then one past the end"
+// target = "host"
+// fn = "index_range_ops_c.mask_over"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # `a >> 28` (logical for an unsigned value): 1879048192 = 7 * 2^28 gives 7, 2147483648 = 8 * 2^28 gives 8 (one past the end), 4294967295 gives 15.
+// [[test.host]]
+// name = "c: a >> 28 reads the last element and then one past the end"
+// target = "host"
+// fn = "index_range_ops_c.shr"
+// steps = [
+//   { call = "fn", args = { a = 1879048192 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 268435455 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 2147483648 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # `a << 1`: 3 << 1 = 6, 4 << 1 = 8 is one past the end, 2147483648 << 1 drops the bit that does not fit and is 0 (§3.4: a shift panics only when the amount is the width or more).
+// [[test.host]]
+// name = "c: a << 1 reads the last element, one past the end, and drops the bit that does not fit"
+// target = "host"
+// fn = "index_range_ops_c.shl"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 2147483648 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 4 }, status = 1 },
+// ]
+// # `a << n`: 1 << 2 = 4, 1 << 3 = 8 is one past the end, a shift by 32 (the width) is a panic.
+// [[test.host]]
+// name = "c: a << n reads one past the end and shifts by the width"
+// target = "host"
+// fn = "index_range_ops_c.shl_by"
+// steps = [
+//   { call = "fn", args = { a = 1, n = 2 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 1, n = 3 }, status = 1 },
+//   { call = "fn", args = { a = 1, n = 32 }, status = 1 },
+// ]
+// # `a ^ b` and `a | b`: 5 ^ 2 = 7 and 3 | 4 = 7 are the last element; 8 ^ 0 = 8 and 8 | 1 = 9 are past the end.
+// [[test.host]]
+// name = "c: a ^ b reads the last element and one past the end"
+// target = "host"
+// fn = "index_range_ops_c.xor"
+// steps = [
+//   { call = "fn", args = { a = 5, b = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 0 }, status = 1 },
+//   { call = "fn", args = { a = 12, b = 5 }, status = 1 },
+// ]
+// [[test.host]]
+// name = "c: a | b reads the last element and one past the end"
+// target = "host"
+// fn = "index_range_ops_c.or"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 4 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+// ]
+// # `a + b`: 3 + 4 = 7, 4 + 4 = 8 is one past the end, 4294967295 + 1 overflows (a panic, §3.4).
+// [[test.host]]
+// name = "c: a + b reads the last element, one past the end, and overflows"
+// target = "host"
+// fn = "index_range_ops_c.sum"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 4 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4, b = 4 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295, b = 1 }, status = 1 },
+// ]
+// # `a - b`: 9 - 2 = 7, 10 - 2 = 8 is one past the end, 1 - 2 goes below 0 (a panic for an unsigned value, §3.4).
+// [[test.host]]
+// name = "c: a - b reads the last element, one past the end, and goes below zero"
+// target = "host"
+// fn = "index_range_ops_c.diff"
+// steps = [
+//   { call = "fn", args = { a = 9, b = 2 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 10, b = 2 }, status = 1 },
+//   { call = "fn", args = { a = 1, b = 2 }, status = 1 },
+// ]
+// # `a +% 8` wraps at 2^32: 4294967295 + 8 is 7, 4294967288 + 8 is 0, 4294967289 + 8 is 1; 0 + 8 is 8, one past the end.
+// [[test.host]]
+// name = "c: a +% 8 wraps to the last element and to the first, and is one past the end for 0"
+// target = "host"
+// fn = "index_range_ops_c.wrap_add"
+// steps = [
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4294967288 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 4294967289 }, status = 0, result = 101 },
+//   { call = "fn", args = { a = 0 }, status = 1 },
+// ]
+// # `a -% 1`: 8 - 1 = 7 is the last element, 9 - 1 = 8 is one past the end, 0 - 1 wraps to 4294967295.
+// [[test.host]]
+// name = "c: a -% 1 reads the last element, one past the end, and wraps below zero"
+// target = "host"
+// fn = "index_range_ops_c.wrap_sub"
+// steps = [
+//   { call = "fn", args = { a = 8 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+//   { call = "fn", args = { a = 0 }, status = 1 },
+// ]
+// # `a -| 8` saturates at 0: 3 - 8 is 0, 15 - 8 is 7 (the last element), 16 - 8 is 8 (one past the end).
+// [[test.host]]
+// name = "c: a -| 8 saturates at zero and then reaches the last element and one past it"
+// target = "host"
+// fn = "index_range_ops_c.sat_sub"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 15 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 16 }, status = 1 },
+// ]
+// # `(a *| 65536) >> 29` saturates at 4294967295 = 2^32 - 1 and is at most 7: 32768 * 65536 = 2^31 gives 4, 65535 * 65536 = 4294901760 gives 7, 65536 * 65536 saturates and gives 7.
+// [[test.host]]
+// name = "c: (a *| 65536) >> 29 saturates and stays in range"
+// target = "host"
+// fn = "index_range_ops_c.sat_mul"
+// steps = [
+//   { call = "fn", args = { a = 32768 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 65535 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+// ]
+// # The same with `>> 28`: the saturated value gives 15, one past the end; 16384 * 65536 = 2^30 gives 4.
+// [[test.host]]
+// name = "c: (a *| 65536) >> 28 saturates to one past the end"
+// target = "host"
+// fn = "index_range_ops_c.sat_mul_over"
+// steps = [
+//   { call = "fn", args = { a = 16384 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # `min(a +| 10, 7)`: the sum saturates and the minimum keeps the index in range for every a.
+// [[test.host]]
+// name = "c: min(a +| 10, 7) is always in range"
+// target = "host"
+// fn = "index_range_ops_c.sat_add"
+// steps = [
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 107 },
+// ]
+
+use std.math.{min, max}
+
+fn xs8() -> [U32; 8] { [100, 101, 102, 103, 104, 105, 106, 107] }
+fn xs16() -> [U32; 16] { [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115] }
+fn xs4() -> [U32; 4] { [200, 201, 202, 203] }
+
+@export
+pub fn min_last(a: U32) -> U32 {
+  let xs = xs8()
+  xs[min(a, 8)]
+}
+
+@export
+pub fn max_min(a: U32) -> U32 {
+  let xs = xs8()
+  xs[max(min(a, 9), 2)]
+}
+
+@export
+pub fn prod(a: U32, b: U32) -> U32 {
+  let xs = xs16()
+  xs[a * b]
+}
+
+@export
+pub fn quot(a: U32) -> U32 {
+  let xs = xs4()
+  xs[a / 4]
+}
+
+@export
+pub fn quot_by(a: U32, b: U32) -> U32 {
+  let xs = xs8()
+  xs[a / b]
+}
+
+@export
+pub fn rem(a: U32, b: U32) -> U32 {
+  let xs = xs8()
+  xs[a % b]
+}
+
+@export
+pub fn mask(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a & 7]
+}
+
+@export
+pub fn mask_over(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a & 15]
+}
+
+@export
+pub fn shr(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a >> 28]
+}
+
+@export
+pub fn shl(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a << 1]
+}
+
+@export
+pub fn shl_by(a: U32, n: U32) -> U32 {
+  let xs = xs8()
+  xs[a << n]
+}
+
+@export
+pub fn xor(a: U32, b: U32) -> U32 {
+  let xs = xs8()
+  xs[a ^ b]
+}
+
+@export
+pub fn or(a: U32, b: U32) -> U32 {
+  let xs = xs8()
+  xs[a | b]
+}
+
+@export
+pub fn sum(a: U32, b: U32) -> U32 {
+  let xs = xs8()
+  xs[a + b]
+}
+
+@export
+pub fn diff(a: U32, b: U32) -> U32 {
+  let xs = xs8()
+  xs[a - b]
+}
+
+@export
+pub fn wrap_add(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a +% 8]
+}
+
+@export
+pub fn wrap_sub(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a -% 1]
+}
+
+@export
+pub fn sat_sub(a: U32) -> U32 {
+  let xs = xs8()
+  xs[a -| 8]
+}
+
+@export
+pub fn sat_mul(a: U32) -> U32 {
+  let xs = xs8()
+  xs[(a *| 65536) >> 29]
+}
+
+@export
+pub fn sat_mul_over(a: U32) -> U32 {
+  let xs = xs8()
+  xs[(a *| 65536) >> 28]
+}
+
+@export
+pub fn sat_add(a: U32) -> U32 {
+  let xs = xs8()
+  xs[min(a +| 10, 7)]
+}
+
+test "ops: the last element" {
+  assert min_last(7) == 107
+  assert min_last(0) == 100
+  assert max_min(7) == 107
+  assert max_min(0) == 102
+  assert prod(3, 5) == 115
+  assert prod(0, 4294967295) == 100
+  assert quot(15) == 203
+  assert quot(3) == 200
+  assert quot_by(15, 2) == 107
+  assert rem(4294967295, 8) == 107
+  assert rem(15, 8) == 107
+  assert mask(4294967295) == 107
+  assert mask(8) == 100
+  assert mask_over(7) == 107
+  assert shr(1879048192) == 107
+  assert shr(268435455) == 100
+  assert shl(3) == 106
+  assert shl(2147483648) == 100
+  assert shl_by(1, 2) == 104
+  assert xor(5, 2) == 107
+  assert xor(7, 0) == 107
+  assert or(3, 4) == 107
+  assert sum(3, 4) == 107
+  assert diff(9, 2) == 107
+  assert wrap_add(4294967295) == 107
+  assert wrap_add(4294967288) == 100
+  assert wrap_add(4294967289) == 101
+  assert wrap_sub(8) == 107
+  assert sat_sub(3) == 100
+  assert sat_sub(15) == 107
+  assert sat_mul(32768) == 104
+  assert sat_mul(65535) == 107
+  assert sat_mul(4294967295) == 107
+  assert sat_mul_over(16384) == 104
+  assert sat_add(4294967295) == 107
+  assert sat_add(0) == 107
+}
+
+test "min_last: 8 is one past the end" {
+  let _ = min_last(8) //~ PANIC "min_last: 8 is one past the end"
+}
+
+test "min_last: the largest value is past the end" {
+  let _ = min_last(4294967295) //~ PANIC "min_last: the largest value is past the end"
+}
+
+test "max_min: 8 is one past the end" {
+  let _ = max_min(8) //~ PANIC "max_min: 8 is one past the end"
+}
+
+test "max_min: 9 is past the end" {
+  let _ = max_min(9) //~ PANIC "max_min: 9 is past the end"
+}
+
+test "prod: 4 * 4 is one past the end" {
+  let _ = prod(4, 4) //~ PANIC "prod: 4 * 4 is one past the end"
+}
+
+test "prod: 65536 * 65536 overflows" {
+  let _ = prod(65536, 65536) //~ PANIC "prod: 65536 * 65536 overflows"
+}
+
+test "quot: 16 / 4 is one past the end" {
+  let _ = quot(16) //~ PANIC "quot: 16 / 4 is one past the end"
+}
+
+test "quot_by: 16 / 2 is one past the end" {
+  let _ = quot_by(16, 2) //~ PANIC "quot_by: 16 / 2 is one past the end"
+}
+
+test "quot_by: a division by zero" {
+  let _ = quot_by(1, 0) //~ PANIC "quot_by: a division by zero"
+}
+
+test "rem: 8 % 9 is one past the end" {
+  let _ = rem(8, 9) //~ PANIC "rem: 8 % 9 is one past the end"
+}
+
+test "rem: a remainder by zero" {
+  let _ = rem(3, 0) //~ PANIC "rem: a remainder by zero"
+}
+
+test "mask_over: 8 & 15 is one past the end" {
+  let _ = mask_over(8) //~ PANIC "mask_over: 8 & 15 is one past the end"
+}
+
+test "shr: 8 * 2^28 shifted is one past the end" {
+  let _ = shr(2147483648) //~ PANIC "shr: 8 * 2^28 shifted is one past the end"
+}
+
+test "shl: 4 << 1 is one past the end" {
+  let _ = shl(4) //~ PANIC "shl: 4 << 1 is one past the end"
+}
+
+test "shl_by: 1 << 3 is one past the end" {
+  let _ = shl_by(1, 3) //~ PANIC "shl_by: 1 << 3 is one past the end"
+}
+
+test "shl_by: a shift by the width" {
+  let _ = shl_by(1, 32) //~ PANIC "shl_by: a shift by the width"
+}
+
+test "xor: 8 ^ 0 is one past the end" {
+  let _ = xor(8, 0) //~ PANIC "xor: 8 ^ 0 is one past the end"
+}
+
+test "or: 8 | 1 is past the end" {
+  let _ = or(8, 1) //~ PANIC "or: 8 | 1 is past the end"
+}
+
+test "sum: 4 + 4 is one past the end" {
+  let _ = sum(4, 4) //~ PANIC "sum: 4 + 4 is one past the end"
+}
+
+test "sum: an overflow" {
+  let _ = sum(4294967295, 1) //~ PANIC "sum: an overflow"
+}
+
+test "diff: 10 - 2 is one past the end" {
+  let _ = diff(10, 2) //~ PANIC "diff: 10 - 2 is one past the end"
+}
+
+test "diff: below zero" {
+  let _ = diff(1, 2) //~ PANIC "diff: below zero"
+}
+
+test "wrap_add: 0 +% 8 is one past the end" {
+  let _ = wrap_add(0) //~ PANIC "wrap_add: 0 +% 8 is one past the end"
+}
+
+test "wrap_sub: 9 -% 1 is one past the end" {
+  let _ = wrap_sub(9) //~ PANIC "wrap_sub: 9 -% 1 is one past the end"
+}
+
+test "wrap_sub: 0 -% 1 wraps to the largest value" {
+  let _ = wrap_sub(0) //~ PANIC "wrap_sub: 0 -% 1 wraps to the largest value"
+}
+
+test "sat_sub: 16 -| 8 is one past the end" {
+  let _ = sat_sub(16) //~ PANIC "sat_sub: 16 -| 8 is one past the end"
+}
+
+test "sat_mul_over: the saturated value is past the end" {
+  let _ = sat_mul_over(4294967295) //~ PANIC "sat_mul_over: the saturated value is past the end"
+}

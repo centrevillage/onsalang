@@ -1,0 +1,389 @@
+// onsa.toml
+// [package]
+// name = "index_range_narrow_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "irn_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.3", "§13.4"]
+//
+// # W8-19 U0/t, spec §9.2, §3.4 (the operators of `U8` and `U16`: the wrapping `+%` `-%` `*%`, the saturating `+|` `*|`, `!`, `^`, `&`, `<<` and `>>` that keep the width of the type), §3.3 (`as U32` widens, `U8.trunc_sat_from(x)`
+// # is the float cut towards zero and cut to 0 ..= 255, NaN is 0), §13.4. The table is `tbl()`: 256 elements, the element at `i` is `i * 3`; so the value of a read is three times the index, and an index of 256 is one past the end.
+// # The C of a build computes a narrow type in a wider one (an `int`): a rule of the compiler that takes the range check away for a `U8` or `U16` index must see the wrapping where the C computes `b + 1` as 256. The functions here
+// # are the forms at the edge: `b = 255` for `b +% 1`, `!b` of 0, a float above 255, `b *| c` that saturates, `w >> 8` of the largest `U16`. Every step of status 0 reads an element of the table (the C check that runs the generated
+// # code under ASan and UBSan reads outside the table where the compiler is wrong); the steps of status 1 are a panic in C and in the interpreter. The values are worked out by hand and are not an output.
+// # `(b +% 1) as U32`: 255 wraps to 0, 254 gives 255 (the last element), 0 gives 1.
+// [[test.host]]
+// name = "c: (b +% 1) as U32 wraps at 255"
+// target = "host"
+// fn = "index_range_narrow_c.add_wrap"
+// steps = [
+//   { call = "fn", args = { b = 255 }, status = 0, result = 0 },
+//   { call = "fn", args = { b = 254 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 0 }, status = 0, result = 3 },
+// ]
+// # The same with a table of 255 elements (`tbl255()`): 254 + 1 = 255 is one past the end, 253 + 1 = 254 is the last element, 255 wraps to 0.
+// [[test.host]]
+// name = "c: (b +% 1) as U32 of a table of 255 is past the end at 254"
+// target = "host"
+// fn = "index_range_narrow_c.add_wrap255"
+// steps = [
+//   { call = "fn", args = { b = 253 }, status = 0, result = 762 },
+//   { call = "fn", args = { b = 255 }, status = 0, result = 0 },
+//   { call = "fn", args = { b = 254 }, status = 1 },
+// ]
+// # `(!b) as U32`: the bits of b flipped in 8 bits: 0 gives 255, 255 gives 0, 15 gives 240.
+// [[test.host]]
+// name = "c: (!b) as U32 flips the 8 bits"
+// target = "host"
+// fn = "index_range_narrow_c.not_u8"
+// steps = [
+//   { call = "fn", args = { b = 0 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 255 }, status = 0, result = 0 },
+//   { call = "fn", args = { b = 15 }, status = 0, result = 720 },
+// ]
+// # `U8.trunc_sat_from(x) as U32`: 300.0 gives 255, -5.0 gives 0, 254.5 is cut to 254, 0.5 is cut to 0.
+// [[test.host]]
+// name = "c: U8.trunc_sat_from(x) as U32 saturates at both ends"
+// target = "host"
+// fn = "index_range_narrow_c.trunc_u8"
+// steps = [
+//   { call = "fn", args = { x = 300.0 }, status = 0, result = 765 },
+//   { call = "fn", args = { x = -5.0 }, status = 0, result = 0 },
+//   { call = "fn", args = { x = 254.5 }, status = 0, result = 762 },
+//   { call = "fn", args = { x = 0.5 }, status = 0, result = 0 },
+// ]
+// # `(U16.trunc_sat_from(x) >> 8) as U32`: 70000.0 saturates to 65535 and gives 255, 300.0 gives 1, -1.0 gives 0.
+// [[test.host]]
+// name = "c: (U16.trunc_sat_from(x) >> 8) as U32 is at most 255"
+// target = "host"
+// fn = "index_range_narrow_c.trunc_u16"
+// steps = [
+//   { call = "fn", args = { x = 70000.0 }, status = 0, result = 765 },
+//   { call = "fn", args = { x = 300.0 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = -1.0 }, status = 0, result = 0 },
+// ]
+// # `(b *| c) as U32`: 16 * 16 = 256 saturates to 255, 15 * 17 = 255, 15 * 16 = 240, 0 * 255 = 0.
+// [[test.host]]
+// name = "c: (b *| c) as U32 saturates at 255"
+// target = "host"
+// fn = "index_range_narrow_c.sat_mul_u8"
+// steps = [
+//   { call = "fn", args = { b = 16, c = 16 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 15, c = 17 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 15, c = 16 }, status = 0, result = 720 },
+//   { call = "fn", args = { b = 0, c = 255 }, status = 0, result = 0 },
+// ]
+// # `(w >> 8) as U32` of a `U16`: 65535 gives 255, 256 gives 1, 255 gives 0.
+// [[test.host]]
+// name = "c: (w >> 8) as U32 of a U16 is at most 255"
+// target = "host"
+// fn = "index_range_narrow_c.shr_u16"
+// steps = [
+//   { call = "fn", args = { w = 65535 }, status = 0, result = 765 },
+//   { call = "fn", args = { w = 256 }, status = 0, result = 3 },
+//   { call = "fn", args = { w = 255 }, status = 0, result = 0 },
+// ]
+// # `(b -% 1) as U32`: 0 wraps to 255, 1 gives 0, 255 gives 254.
+// [[test.host]]
+// name = "c: (b -% 1) as U32 wraps below 0"
+// target = "host"
+// fn = "index_range_narrow_c.sub_wrap_u8"
+// steps = [
+//   { call = "fn", args = { b = 0 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 1 }, status = 0, result = 0 },
+//   { call = "fn", args = { b = 255 }, status = 0, result = 762 },
+// ]
+// # `(b *% 2) as U32`: 128 * 2 = 256 wraps to 0, 255 * 2 = 510 wraps to 254, 127 * 2 = 254.
+// [[test.host]]
+// name = "c: (b *% 2) as U32 wraps at 255"
+// target = "host"
+// fn = "index_range_narrow_c.mul_wrap_u8"
+// steps = [
+//   { call = "fn", args = { b = 128 }, status = 0, result = 0 },
+//   { call = "fn", args = { b = 255 }, status = 0, result = 762 },
+//   { call = "fn", args = { b = 127 }, status = 0, result = 762 },
+// ]
+// # `(b +| 10) as U32`: 250 + 10 saturates to 255, 100 + 10 = 110.
+// [[test.host]]
+// name = "c: (b +| 10) as U32 saturates at 255"
+// target = "host"
+// fn = "index_range_narrow_c.add_sat_u8"
+// steps = [
+//   { call = "fn", args = { b = 250 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 100 }, status = 0, result = 330 },
+// ]
+// # `(w & 255) as U32`: 65535 gives 255, 256 gives 0, 258 gives 2.
+// [[test.host]]
+// name = "c: (w & 255) as U32 is the low byte"
+// target = "host"
+// fn = "index_range_narrow_c.low_u16"
+// steps = [
+//   { call = "fn", args = { w = 65535 }, status = 0, result = 765 },
+//   { call = "fn", args = { w = 256 }, status = 0, result = 0 },
+//   { call = "fn", args = { w = 258 }, status = 0, result = 6 },
+// ]
+// # `((w +% 1) >> 8) as U32`: 65535 wraps to 0 and gives 0, 65534 + 1 = 65535 gives 255, 255 + 1 = 256 gives 1.
+// [[test.host]]
+// name = "c: ((w +% 1) >> 8) as U32 wraps at 65535"
+// target = "host"
+// fn = "index_range_narrow_c.inc_u16"
+// steps = [
+//   { call = "fn", args = { w = 65535 }, status = 0, result = 0 },
+//   { call = "fn", args = { w = 65534 }, status = 0, result = 765 },
+//   { call = "fn", args = { w = 255 }, status = 0, result = 3 },
+// ]
+// # `(b << 1) as U32`: the bit that does not fit is dropped (no panic: the amount 1 is less than the width): 127 gives 254, 128 gives 0, 255 gives 254.
+// [[test.host]]
+// name = "c: (b << 1) as U32 drops the bit that does not fit"
+// target = "host"
+// fn = "index_range_narrow_c.shl_u8"
+// steps = [
+//   { call = "fn", args = { b = 127 }, status = 0, result = 762 },
+//   { call = "fn", args = { b = 128 }, status = 0, result = 0 },
+//   { call = "fn", args = { b = 255 }, status = 0, result = 762 },
+// ]
+// # `(b as U32) + (c as U32)`: 200 + 55 = 255 is the last element, 200 + 56 = 256 and 255 + 255 are past the end.
+// [[test.host]]
+// name = "c: (b as U32) + (c as U32) reads the last element and then past the end"
+// target = "host"
+// fn = "index_range_narrow_c.sum_u8"
+// steps = [
+//   { call = "fn", args = { b = 200, c = 55 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 200, c = 56 }, status = 1 },
+//   { call = "fn", args = { b = 255, c = 255 }, status = 1 },
+// ]
+// # `w as U32` of a `U16`: 255 is the last element, 256 and 65535 are past the end.
+// [[test.host]]
+// name = "c: w as U32 of a U16 reads the last element and then past the end"
+// target = "host"
+// fn = "index_range_narrow_c.u16_index"
+// steps = [
+//   { call = "fn", args = { w = 255 }, status = 0, result = 765 },
+//   { call = "fn", args = { w = 256 }, status = 1 },
+//   { call = "fn", args = { w = 65535 }, status = 1 },
+// ]
+// # `(b ^ c) as U32`: 255 ^ 0 = 255, 170 ^ 85 = 255, 255 ^ 255 = 0.
+// [[test.host]]
+// name = "c: (b ^ c) as U32 is at most 255"
+// target = "host"
+// fn = "index_range_narrow_c.xor_u8"
+// steps = [
+//   { call = "fn", args = { b = 255, c = 0 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 170, c = 85 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 255, c = 255 }, status = 0, result = 0 },
+// ]
+// # `((b & 15) | 240) as U32`: 0 gives 240, 255 gives 255, 17 gives 241.
+// [[test.host]]
+// name = "c: ((b & 15) | 240) as U32 is 240 to 255"
+// target = "host"
+// fn = "index_range_narrow_c.or_mask_u8"
+// steps = [
+//   { call = "fn", args = { b = 0 }, status = 0, result = 720 },
+//   { call = "fn", args = { b = 255 }, status = 0, result = 765 },
+//   { call = "fn", args = { b = 17 }, status = 0, result = 723 },
+// ]
+
+fn tbl() -> [U32; 256] {
+  var t: [U32; 256] = [0; 256]
+  for i in 0 ..< 256 {
+    t[i] = i * 3
+  }
+  t
+}
+
+fn tbl255() -> [U32; 255] {
+  var t: [U32; 255] = [0; 255]
+  for i in 0 ..< 255 {
+    t[i] = i * 3
+  }
+  t
+}
+
+@export
+pub fn add_wrap(b: U8) -> U32 {
+  let t = tbl()
+  t[(b +% 1) as U32]
+}
+
+@export
+pub fn add_wrap255(b: U8) -> U32 {
+  let t = tbl255()
+  t[(b +% 1) as U32]
+}
+
+@export
+pub fn not_u8(b: U8) -> U32 {
+  let t = tbl()
+  t[(!b) as U32]
+}
+
+@export
+pub fn trunc_u8(x: F32) -> U32 {
+  let t = tbl()
+  t[U8.trunc_sat_from(x) as U32]
+}
+
+@export
+pub fn trunc_u16(x: F32) -> U32 {
+  let t = tbl()
+  t[(U16.trunc_sat_from(x) >> 8) as U32]
+}
+
+@export
+pub fn sat_mul_u8(b: U8, c: U8) -> U32 {
+  let t = tbl()
+  t[(b *| c) as U32]
+}
+
+@export
+pub fn shr_u16(w: U16) -> U32 {
+  let t = tbl()
+  t[(w >> 8) as U32]
+}
+
+@export
+pub fn sub_wrap_u8(b: U8) -> U32 {
+  let t = tbl()
+  t[(b -% 1) as U32]
+}
+
+@export
+pub fn mul_wrap_u8(b: U8) -> U32 {
+  let t = tbl()
+  t[(b *% 2) as U32]
+}
+
+@export
+pub fn add_sat_u8(b: U8) -> U32 {
+  let t = tbl()
+  t[(b +| 10) as U32]
+}
+
+@export
+pub fn low_u16(w: U16) -> U32 {
+  let t = tbl()
+  t[(w & 255) as U32]
+}
+
+@export
+pub fn inc_u16(w: U16) -> U32 {
+  let t = tbl()
+  t[((w +% 1) >> 8) as U32]
+}
+
+@export
+pub fn shl_u8(b: U8) -> U32 {
+  let t = tbl()
+  t[(b << 1) as U32]
+}
+
+@export
+pub fn sum_u8(b: U8, c: U8) -> U32 {
+  let t = tbl()
+  t[(b as U32) + (c as U32)]
+}
+
+@export
+pub fn u16_index(w: U16) -> U32 {
+  let t = tbl()
+  t[w as U32]
+}
+
+@export
+pub fn xor_u8(b: U8, c: U8) -> U32 {
+  let t = tbl()
+  t[(b ^ c) as U32]
+}
+
+@export
+pub fn or_mask_u8(b: U8) -> U32 {
+  let t = tbl()
+  t[((b & 15) | 240) as U32]
+}
+
+test "narrow: the edges that wrap" {
+  assert add_wrap(255) == 0
+  assert add_wrap(254) == 765
+  assert add_wrap(0) == 3
+  assert add_wrap255(253) == 762
+  assert add_wrap255(255) == 0
+  assert not_u8(0) == 765
+  assert not_u8(255) == 0
+  assert not_u8(15) == 720
+  assert sub_wrap_u8(0) == 765
+  assert sub_wrap_u8(1) == 0
+  assert sub_wrap_u8(255) == 762
+  assert mul_wrap_u8(128) == 0
+  assert mul_wrap_u8(255) == 762
+  assert mul_wrap_u8(127) == 762
+  assert inc_u16(65535) == 0
+  assert inc_u16(65534) == 765
+  assert inc_u16(255) == 3
+  assert shl_u8(127) == 762
+  assert shl_u8(128) == 0
+  assert shl_u8(255) == 762
+}
+
+test "narrow: the edges that saturate and truncate" {
+  assert trunc_u8(300.0) == 765
+  assert trunc_u8(-5.0) == 0
+  assert trunc_u8(254.5) == 762
+  assert trunc_u8(0.5) == 0
+  assert trunc_u16(70000.0) == 765
+  assert trunc_u16(300.0) == 3
+  assert trunc_u16(-1.0) == 0
+  assert sat_mul_u8(16, 16) == 765
+  assert sat_mul_u8(15, 17) == 765
+  assert sat_mul_u8(15, 16) == 720
+  assert sat_mul_u8(0, 255) == 0
+  assert add_sat_u8(250) == 765
+  assert add_sat_u8(100) == 330
+}
+
+test "narrow: the bits" {
+  assert shr_u16(65535) == 765
+  assert shr_u16(256) == 3
+  assert shr_u16(255) == 0
+  assert low_u16(65535) == 765
+  assert low_u16(256) == 0
+  assert low_u16(258) == 6
+  assert xor_u8(255, 0) == 765
+  assert xor_u8(170, 85) == 765
+  assert xor_u8(255, 255) == 0
+  assert or_mask_u8(0) == 720
+  assert or_mask_u8(255) == 765
+  assert or_mask_u8(17) == 723
+  assert sum_u8(200, 55) == 765
+  assert u16_index(255) == 765
+}
+
+test "add_wrap255: 254 + 1 is one past the end" {
+  let _ = add_wrap255(254) //~ PANIC "add_wrap255: 254 + 1 is one past the end"
+}
+
+test "sum_u8: 200 + 56 is one past the end" {
+  let _ = sum_u8(200, 56) //~ PANIC "sum_u8: 200 + 56 is one past the end"
+}
+
+test "sum_u8: 255 + 255 is past the end" {
+  let _ = sum_u8(255, 255) //~ PANIC "sum_u8: 255 + 255 is past the end"
+}
+
+test "u16_index: 256 is one past the end" {
+  let _ = u16_index(256) //~ PANIC "u16_index: 256 is one past the end"
+}
+
+test "u16_index: 65535 is past the end" {
+  let _ = u16_index(65535) //~ PANIC "u16_index: 65535 is past the end"
+}
