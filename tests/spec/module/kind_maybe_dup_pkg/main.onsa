@@ -10,7 +10,7 @@
 
 use lib.{Holder, Pair, keep, measure, sink}
 
-pub fn run(f: fn(U32) -> U32) -> U32 {
+pub fn run(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

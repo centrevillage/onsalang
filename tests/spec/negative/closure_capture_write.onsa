@@ -11,7 +11,7 @@
 // (pass the value as an argument, write it outside) is not one. The function's own parameters and
 // bindings are not captured. One error per item (P-01).
 
-pub fn apply(f: fn(I32) -> I32) -> I32 {
+pub fn apply(f: fn!(I32) -> I32) -> I32 {
   f.(1)
 }
 

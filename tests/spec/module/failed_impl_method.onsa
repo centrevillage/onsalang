@@ -85,7 +85,7 @@ fn method_in_loop(s: S) -> I32 {
   total
 }
 
-fn apply_one(h: fn(I32) -> I32) -> I32 {
+fn apply_one(h: fn!(I32) -> I32) -> I32 {
   h.(1)
 }
 

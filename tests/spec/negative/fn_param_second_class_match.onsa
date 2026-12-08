@@ -16,51 +16,51 @@ pub fn inc(x: I32) -> I32 {
   x + 1
 }
 
-pub fn head_of_a_binding_arm(f: fn(I32) -> I32) -> fn(I32) -> I32 {
+pub fn head_of_a_binding_arm(f: fn!(I32) -> I32) -> fn(I32) -> I32 {
   match f { //~ E0710
     g => g,
   }
 }
 
-pub fn head_of_an_arm_that_calls(f: fn(I32) -> I32) -> I32 {
+pub fn head_of_an_arm_that_calls(f: fn!(I32) -> I32) -> I32 {
   match f { //~ E0710
     g => g.(1),
   }
 }
 
-pub fn head_of_a_wildcard_arm(f: fn(I32) -> I32) -> I32 {
+pub fn head_of_a_wildcard_arm(f: fn!(I32) -> I32) -> I32 {
   match f { //~ E0710
     _ => 1,
   }
 }
 
-pub fn head_of_a_guarded_arm(f: fn(I32) -> I32, c: Bool) -> I32 {
+pub fn head_of_a_guarded_arm(f: fn!(I32) -> I32, c: Bool) -> I32 {
   match f { //~ E0710
     g if c => g.(1),
     _ => 2,
   }
 }
 
-pub fn head_of_a_guard_that_calls(f: fn(I32) -> I32) -> I32 {
+pub fn head_of_a_guard_that_calls(f: fn!(I32) -> I32) -> I32 {
   match f { //~ E0710
     _ if f.(1) > 0 => 1,
     _ => 2,
   }
 }
 
-pub fn head_in_parentheses(f: fn(I32) -> I32) -> I32 {
+pub fn head_in_parentheses(f: fn!(I32) -> I32) -> I32 {
   match (f) { //~ E0710
     g => g.(1),
   }
 }
 
-pub fn head_with_the_keyword(f: fn(I32) -> I32) -> I32 {
+pub fn head_with_the_keyword(f: fn!(I32) -> I32) -> I32 {
   match move f { //~ E0710
     g => g.(1),
   }
 }
 
-pub fn head_that_is_the_tail_of_an_if(f: fn(I32) -> I32, c: Bool) -> I32 {
+pub fn head_that_is_the_tail_of_an_if(f: fn!(I32) -> I32, c: Bool) -> I32 {
   match (if c {
     f //~ E0710
   } else {
@@ -70,7 +70,7 @@ pub fn head_that_is_the_tail_of_an_if(f: fn(I32) -> I32, c: Bool) -> I32 {
   }
 }
 
-pub fn head_that_is_the_tail_of_an_if_without_parentheses(f: fn(I32) -> I32, c: Bool) -> I32 {
+pub fn head_that_is_the_tail_of_an_if_without_parentheses(f: fn!(I32) -> I32, c: Bool) -> I32 {
   match if c {
     f //~ E0710
   } else {
@@ -80,7 +80,7 @@ pub fn head_that_is_the_tail_of_an_if_without_parentheses(f: fn(I32) -> I32, c: 
   }
 }
 
-pub fn head_that_is_the_tail_of_a_block(f: fn(I32) -> I32) -> I32 {
+pub fn head_that_is_the_tail_of_a_block(f: fn!(I32) -> I32) -> I32 {
   match ({
     f //~ E0710
   }) {
@@ -94,10 +94,10 @@ pub fn head_of_a_parameter_of_an_alias(f: Unary) -> I32 {
   }
 }
 
-type Unary = fn(I32) -> I32
+type Unary = fn!(I32) -> I32
 
 pub fn head_of_a_closure_parameter() -> I32 {
-  let h = fn(g: fn(I32) -> I32) -> I32 {
+  let h = fn(g: fn!(I32) -> I32) -> I32 {
     match g { //~ E0710
       k => k.(1),
     }
@@ -105,7 +105,7 @@ pub fn head_of_a_closure_parameter() -> I32 {
   h.(inc)
 }
 
-pub fn head_inside_an_arm(f: fn(I32) -> I32, n: I32) -> I32 {
+pub fn head_inside_an_arm(f: fn!(I32) -> I32, n: I32) -> I32 {
   match n {
     0 => 1,
     _ => match f { //~ E0710

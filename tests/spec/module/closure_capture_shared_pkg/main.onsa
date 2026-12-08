@@ -8,7 +8,7 @@
 
 use lib.{Label, Boxed, Plain, label_n, boxed_k, plain_n}
 
-pub fn apply(f: fn(U32) -> U32) -> U32 {
+pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

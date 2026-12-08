@@ -37,7 +37,7 @@ pub fn bump(inout s: Span[F32]) {
   s[0] = s[0] + 1.0
 }
 
-pub fn apply(g: fn(Bool) -> F32) -> F32 {
+pub fn apply(g: fn!(Bool) -> F32) -> F32 {
   g.(true)
 }
 

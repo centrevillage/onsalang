@@ -422,7 +422,7 @@ pub fn field_block_in_a_call_with_an_inout_of_another_variable(v: F32, y: [F32; 
 
 // -------------------------------------------------------------------------------------- combinations
 
-pub fn apply(g: fn(Bool) -> F32) -> F32 {
+pub fn apply(g: fn!(Bool) -> F32) -> F32 {
   g.(true)
 }
 

@@ -16,7 +16,7 @@ fn touch[T: ?Escape](x: T) -> U32 {
   1
 }
 
-fn run(f: fn() -> U32) -> U32 {
+fn run(f: fn!() -> U32) -> U32 {
   f.()
 }
 

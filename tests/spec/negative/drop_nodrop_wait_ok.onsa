@@ -336,9 +336,9 @@ pub rt fn rt_copy_generic[T: Copy](t: T, r: Option[U32]) -> Option[((Str, T), U3
 
 // ------------------------------------------------------------------ an anonymous function: its own body is the scope of the `?` (§8.1: a body of an anonymous function is checked on its own)
 
-pub fn run_try(f: fn(Result[U32, U32]) -> Result[(Str, U32), U32], r: Result[U32, U32]) -> Result[(Str, U32), U32] { f.(r) }
+pub fn run_try(f: fn!(Result[U32, U32]) -> Result[(Str, U32), U32], r: Result[U32, U32]) -> Result[(Str, U32), U32] { f.(r) }
 
-pub rt fn run_try_rt(f: rt fn(Result[U32, U32]) -> Result[(Str, U32), U32], r: Result[U32, U32]) -> Result[(Str, U32), U32] { f.(r) }
+pub rt fn run_try_rt(f: rt fn!(Result[U32, U32]) -> Result[(Str, U32), U32], r: Result[U32, U32]) -> Result[(Str, U32), U32] { f.(r) }
 
 pub fn closure_static(r: Result[U32, U32]) -> Result[(Str, U32), U32] {
   run_try(fn(x: Result[U32, U32]) -> Result[(Str, U32), U32] {

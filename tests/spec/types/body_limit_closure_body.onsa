@@ -7,7 +7,7 @@
 // argument only, §5.3) is a body of the check: the type that passes the limit inside it is E0422 at the expression
 // that made it. The captured `t11` is outside (4095, right).
 
-fn apply(f: fn() -> U32) -> U32 {
+fn apply(f: fn!() -> U32) -> U32 {
   f.()
 }
 

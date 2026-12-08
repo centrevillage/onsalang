@@ -40,7 +40,7 @@ pub fn closure() -> U32 {
   1
 }
 
-pub fn call(f: fn(U32) -> U32) -> U32 {
+pub fn call(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

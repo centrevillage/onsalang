@@ -19,11 +19,11 @@ pub rt fn tlen(p: (Str, F32), n: U32) -> U32 {
   p.0.len() + n
 }
 
-pub fn ap(g: fn(U32) -> U32, x: U32) -> U32 {
+pub fn ap(g: fn!(U32) -> U32, x: U32) -> U32 {
   g.(x)
 }
 
-pub rt fn ap_rt(g: rt fn(U32) -> U32, x: U32) -> U32 {
+pub rt fn ap_rt(g: rt fn!(U32) -> U32, x: U32) -> U32 {
   g.(x)
 }
 

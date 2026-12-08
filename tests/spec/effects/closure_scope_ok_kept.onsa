@@ -25,7 +25,7 @@ impl Pt {
 
 pub fn mk(n: U32) -> U32 uses {Alloc} { n }
 
-pub fn ap(f: fn(U32) -> U32, x: U32) -> U32 { f.(x) }
+pub fn ap(f: fn!(U32) -> U32, x: U32) -> U32 { f.(x) }
 
 pub fn ap_a(f: fn(U32) -> U32 uses {Alloc}, x: U32) -> U32 uses {Alloc} { f.(x) }
 

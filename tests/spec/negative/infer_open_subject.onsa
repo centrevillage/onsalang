@@ -80,7 +80,7 @@ pub fn in_a_closure() -> [F32; 2] {
   array_of(fn(i) { v.x })       //~ E0420
 }
 
-fn array_of(f: fn(U32) -> F32) -> [F32; 2] {
+fn array_of(f: fn!(U32) -> F32) -> [F32; 2] {
   [0.0; 2]
 }
 

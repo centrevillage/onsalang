@@ -85,6 +85,6 @@ pub fn in_an_anonymous_function(a: I32, b: I32) -> I32 {
   })
 }
 
-pub fn apply(f: fn(I32) -> I32) -> I32 {
+pub fn apply(f: fn!(I32) -> I32) -> I32 {
   f.(1)
 }

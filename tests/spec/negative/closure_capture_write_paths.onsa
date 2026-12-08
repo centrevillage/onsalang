@@ -10,7 +10,7 @@
 // repair candidate (`fixes = 0`): declaring it with `var` leaves the E0701 of the capture, so the candidate
 // would not make the program right (§18.1). One error per item (P-01).
 
-pub fn apply(f: fn(I32) -> I32) -> I32 {
+pub fn apply(f: fn!(I32) -> I32) -> I32 {
   f.(1)
 }
 

@@ -30,7 +30,7 @@ pub fn read_low() -> Result[U32, Low] {
   Ok(1)
 }
 
-pub fn apply(f: fn(move U32) -> U32, x: U32) -> U32 {
+pub fn apply(f: fn!(move U32) -> U32, x: U32) -> U32 {
   f.(x)
 }
 

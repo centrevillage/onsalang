@@ -225,7 +225,7 @@ pub fn span_arm_change_and_an_earlier_borrowed_argument(c: Bool, v: F32, y: [F32
 
 // -------------------------------------------------------------------------------------- combinations
 
-pub fn apply(g: fn(Bool) -> F32) -> F32 {
+pub fn apply(g: fn!(Bool) -> F32) -> F32 {
   g.(true)
 }
 

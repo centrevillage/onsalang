@@ -35,25 +35,25 @@ pub fn id[T](x: T) -> T {
   x
 }
 
-pub fn mark_to_a_move_parameter(f: fn(I32) -> I32) -> I32 {
+pub fn mark_to_a_move_parameter(f: fn!(I32) -> I32) -> I32 {
   keep(move f).f.(1) //~ E0710
 }
 
-pub fn mark_to_a_move_parameter_in_a_let(f: fn(I32) -> I32) -> I32 {
+pub fn mark_to_a_move_parameter_in_a_let(f: fn!(I32) -> I32) -> I32 {
   let o = keep(move f) //~ E0710
   o.f.(1)
 }
 
-pub fn mark_to_a_type_parameter(f: fn(I32) -> I32) -> I32 {
+pub fn mark_to_a_type_parameter(f: fn!(I32) -> I32) -> I32 {
   id(move f).(1) //~ E0710
 }
 
-pub fn mark_to_a_method(f: fn(I32) -> I32, o: Op) -> I32 {
+pub fn mark_to_a_method(f: fn!(I32) -> I32, o: Op) -> I32 {
   o.hold(move f).f.(1) //~ E0710
 }
 
 pub fn mark_on_a_closure_parameter() -> I32 {
-  let h = fn(g: fn(I32) -> I32) -> I32 {
+  let h = fn(g: fn!(I32) -> I32) -> I32 {
     keep(move g).f.(1) //~ E0710
   }
   h.(inc)
@@ -63,10 +63,10 @@ pub fn mark_on_a_parameter_of_an_alias(f: Unary) -> I32 {
   id(move f).(1) //~ E0710
 }
 
-type Unary = fn(I32) -> I32
+type Unary = fn!(I32) -> I32
 
 // The mark `inout` on it to a type parameter is the same (W4-11 U1): the E0703 whose candidate removes the `inout` would leave
 // this E0710.
-pub fn inout_mark_to_a_type_parameter(f: fn(I32) -> I32) -> I32 {
+pub fn inout_mark_to_a_type_parameter(f: fn!(I32) -> I32) -> I32 {
   id(inout f).(1) //~ E0710
 }

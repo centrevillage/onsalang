@@ -14,7 +14,7 @@ pub fn reset(inout xs: [U32; 2]) {
   xs[0] = 0
 }
 
-pub fn ap(f: fn() -> U32) -> U32 {
+pub fn ap(f: fn!() -> U32) -> U32 {
   f.()
 }
 

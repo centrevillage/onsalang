@@ -8,7 +8,7 @@
 // of the nest needs a value from outside the closure that holds it (§5.3, "捕捉の無い関数値は
 // Copy の第一級の値"), and when the outer closure is only passed as an argument.
 
-pub fn apply(f: fn(U32) -> U32) -> U32 { f.(1) }
+pub fn apply(f: fn!(U32) -> U32) -> U32 { f.(1) }
 
 pub struct Callback {
   f: fn(U32) -> U32,

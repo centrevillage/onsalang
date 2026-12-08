@@ -164,7 +164,7 @@ pub fn part_of_a_binding_in_a_match(k: U32, v: F32, y: [F32; 4]) -> F32 {
   })
 }
 
-pub fn apply(g: fn(U32) -> F32) -> F32 {
+pub fn apply(g: fn!(U32) -> F32) -> F32 {
   g.(0)
 }
 

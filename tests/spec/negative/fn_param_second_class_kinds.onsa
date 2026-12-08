@@ -24,6 +24,10 @@ type Unary = fn(I32) -> I32
 
 type Same = Unary
 
+type UnaryMark = fn!(I32) -> I32 // fn! — S-1029: the alias of the parameters that are second class
+
+type SameMark = UnaryMark
+
 impl Holder {
   pub fn pick(self, f: fn(I32) -> I32) -> fn(I32) -> I32 {
     f //~ E0710
@@ -45,14 +49,14 @@ pub fn inc(x: I32) -> I32 {
 // ----------------------------------------------------- an anonymous function
 
 pub fn closure_returns_its_parameter() -> I32 {
-  let h = fn(g: fn(I32) -> I32) -> fn(I32) -> I32 {
+  let h = fn(g: fn!(I32) -> I32) -> fn(I32) -> I32 {
     g //~ E0710
   }
   h.(inc).(1)
 }
 
 pub fn closure_stores_its_parameter() -> I32 {
-  let h = fn(g: fn(I32) -> I32) -> I32 {
+  let h = fn(g: fn!(I32) -> I32) -> I32 {
     let k = g //~ E0710
     k.(1)
   }
@@ -60,30 +64,30 @@ pub fn closure_stores_its_parameter() -> I32 {
 }
 
 pub fn closure_in_a_field_returns_its_parameter() -> I32 {
-  let o = Wrapper { make: fn(g: fn(I32) -> I32) -> fn(I32) -> I32 { g } } //~ E0710
+  let o = Wrapper { make: fn(g: fn!(I32) -> I32) -> fn(I32) -> I32 { g } } //~ E0710
   o.make.(inc).(1)
 }
 
 pub struct Wrapper {
-  make: fn(fn(I32) -> I32) -> fn(I32) -> I32,
+  make: fn(fn!(I32) -> I32) -> fn(I32) -> I32,
 }
 
 // -------------------------------------------------------------- an alias and a generic
 
-pub fn alias_returned(f: Unary) -> Unary {
+pub fn alias_returned(f: UnaryMark) -> Unary {
   f //~ E0710
 }
 
-pub fn alias_stored(f: Unary) -> I32 {
+pub fn alias_stored(f: UnaryMark) -> I32 {
   let g = f //~ E0710
   g.(1)
 }
 
-pub fn alias_of_an_alias_returned(f: Same) -> Unary {
+pub fn alias_of_an_alias_returned(f: SameMark) -> Unary {
   f //~ E0710
 }
 
-pub fn alias_stored_in_a_field(f: Unary) -> Op {
+pub fn alias_stored_in_a_field(f: UnaryMark) -> Op {
   Op { f: f } //~ E0710
 }
 

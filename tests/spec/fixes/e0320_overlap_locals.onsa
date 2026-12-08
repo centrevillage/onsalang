@@ -94,7 +94,7 @@ pub fn closure_parameter_and_outer(n: I32) -> I32 {
   apply(fn(_n: I32) -> I32 { _n + n }, n) //~ E0320
 }
 
-fn apply(f: fn(I32) -> I32, v: I32) -> I32 {
+fn apply(f: fn!(I32) -> I32, v: I32) -> I32 {
   f.(v)
 }
 

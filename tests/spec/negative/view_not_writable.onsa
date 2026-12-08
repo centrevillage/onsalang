@@ -27,7 +27,7 @@ fn fill2(inout xs: [Span[F32]; 2]) {
   xs[0].fill!(1.0)
 }
 
-fn apply(f: fn(U32) -> U32) -> U32 {
+fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

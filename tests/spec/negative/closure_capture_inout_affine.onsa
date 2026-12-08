@@ -11,11 +11,11 @@
 // reads are on one line so the mark does not depend on which is named). The error is at the line of the first
 // read of an uncapturable value. The closures are on one line (P-01, one error per item).
 
-pub fn apply(f: fn(U32) -> U32) -> U32 {
+pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 
-pub fn apply_f(f: fn(U32) -> F32) -> F32 {
+pub fn apply_f(f: fn!(U32) -> F32) -> F32 {
   f.(1)
 }
 

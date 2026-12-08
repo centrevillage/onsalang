@@ -93,7 +93,7 @@ pub fn move_twice(move g: M11[Buf[F32]]) -> (M11[Buf[F32]], M11[Buf[F32]]) {
   (a, b)
 }
 
-pub fn run_fn(f: fn(U32) -> U32) -> U32 { f.(1) }
+pub fn run_fn(f: fn!(U32) -> U32) -> U32 { f.(1) }
 
 pub fn peek(a: M11[Buf[F32]]) -> U32 { 0 }
 

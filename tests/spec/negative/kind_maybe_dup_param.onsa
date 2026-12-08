@@ -25,7 +25,7 @@ pub fn measure[T: ?Dup](x: T) -> U32 {
   0
 }
 
-pub fn run(f: fn(U32) -> U32) -> U32 {
+pub fn run(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

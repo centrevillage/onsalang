@@ -9,7 +9,7 @@
 // The unit is the declaration that has the type, and the unit of an anonymous function is the function that has it. Two rows in one unit that are both wrong are one error,
 // on the first of them. The bodies are right, so the row is the only error of each unit. One error in each unit (P-01).
 
-pub fn call(f: fn(U32) -> U32 uses {Alloc}) -> U32 uses {Alloc} {
+pub fn call(f: fn!(U32) -> U32 uses {Alloc}) -> U32 uses {Alloc} {
   f.(1)
 }
 

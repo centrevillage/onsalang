@@ -10,7 +10,7 @@
 // (`T` is Dup, not Copy: it can be a Shared type). A `T: Copy` value is Copy and captured. The error is at the
 // first read of the value in the closure; the closures are on one line (P-01, one error per item).
 
-pub fn apply(f: fn(U32) -> U32) -> U32 {
+pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 
@@ -31,7 +31,7 @@ pub fn set_size(s: Set[U32]) -> U32 {
   1
 }
 
-pub fn apply_f(f: fn(U32) -> F32) -> F32 {
+pub fn apply_f(f: fn!(U32) -> F32) -> F32 {
   f.(1)
 }
 

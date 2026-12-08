@@ -9,7 +9,7 @@
 // closure that is bound, returned or stored. One error per function. W4-04 U3b gives the capture
 // of an inner closure to the closures around it (tests/pending.toml).
 
-pub fn apply(f: fn(U32) -> U32) -> U32 { f.(1) }
+pub fn apply(f: fn!(U32) -> U32) -> U32 { f.(1) }
 
 pub struct Callback {
   f: fn(U32) -> U32,

@@ -32,7 +32,7 @@ pub fn spread_in(i: spread.In, inout s: Span[F32]) {}
 
 pub fn touch(s: Span[F32]) {}
 
-pub fn apply(g: fn(U32) -> F32) -> F32 {
+pub fn apply(g: fn!(U32) -> F32) -> F32 {
   g.(0)
 }
 

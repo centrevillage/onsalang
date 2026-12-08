@@ -27,7 +27,7 @@ pub fn planes_both(xs: [Span[F32]; 2], ys: [Span[F32]; 2]) -> F32 {
 
 pub fn gen_planes[T: Copy](xs: [Span[T]; 2], t: Span[T]) {}
 
-pub fn apply(g: fn(U32) -> F32) -> F32 {
+pub fn apply(g: fn!(U32) -> F32) -> F32 {
   g.(0)
 }
 

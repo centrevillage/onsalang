@@ -11,11 +11,11 @@
 // read in the outer closure, in the inner one, or one in each, and the error is on that line whichever is
 // named. One error per function (P-01).
 
-pub fn apply(f: fn(U32) -> U32) -> U32 {
+pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 
-pub fn apply2(f: fn(U32) -> U32, n: U32) -> U32 {
+pub fn apply2(f: fn!(U32) -> U32, n: U32) -> U32 {
   f.(n)
 }
 

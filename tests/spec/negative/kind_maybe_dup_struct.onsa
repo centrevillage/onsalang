@@ -62,7 +62,7 @@ pub fn measure_tuple[T: ?Dup](t: (Holder[T], U32)) -> U32 {
   0
 }
 
-pub fn run(f: fn(U32) -> U32) -> U32 {
+pub fn run(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

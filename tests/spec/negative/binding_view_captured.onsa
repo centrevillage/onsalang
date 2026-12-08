@@ -11,7 +11,7 @@
 // 第二級は W4-07"); this file is the one that waits for it. The capture of a `Span` argument that is not
 // bound (R-331) is not written here. One error per item (P-01).
 
-pub fn apply(f: fn(U32) -> U32) -> U32 {
+pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

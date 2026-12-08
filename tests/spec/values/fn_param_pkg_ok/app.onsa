@@ -10,21 +10,21 @@
 // the type parameter of the other module.
 
 use ops
-use ops.{Op, Unary, call, id, inc, keep}
+use ops.{Op, Unary, UnaryMark, call, id, inc, keep}
 
-pub fn call_the_parameter(f: Unary, x: I32) -> I32 {
+pub fn call_the_parameter(f: UnaryMark, x: I32) -> I32 {
   f.(x) + f.(1)
 }
 
-pub fn pass_to_an_imported_function(f: Unary, x: I32) -> I32 {
+pub fn pass_to_an_imported_function(f: UnaryMark, x: I32) -> I32 {
   call(f, x)
 }
 
-pub fn pass_to_a_qualified_function(f: ops.Unary, x: I32) -> I32 {
+pub fn pass_to_a_qualified_function(f: ops.UnaryMark, x: I32) -> I32 {
   ops.call(f, x)
 }
 
-pub fn pass_the_tail_of_an_if(f: Unary, c: Bool, x: I32) -> I32 {
+pub fn pass_the_tail_of_an_if(f: UnaryMark, c: Bool, x: I32) -> I32 {
   call(if c {
     f
   } else {

@@ -36,27 +36,27 @@ pub fn first[T](x: T, y: T) -> T {
 
 // ---------------------------------------------------- the parameter of a function type
 
-pub fn parameter_to_a_type_parameter(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_to_a_type_parameter(f: fn!(I32) -> I32) -> I32 {
   id(f).(1) //~ E0710
 }
 
-pub fn parameter_to_a_copy_type_parameter(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_to_a_copy_type_parameter(f: fn!(I32) -> I32) -> I32 {
   id_copy(f).(1) //~ E0710
 }
 
-pub fn parameter_to_a_maybe_dup_type_parameter(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_to_a_maybe_dup_type_parameter(f: fn!(I32) -> I32) -> I32 {
   touch(f) //~ E0710
 }
 
-pub fn parameter_as_the_second_argument(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_as_the_second_argument(f: fn!(I32) -> I32) -> I32 {
   first(inc, f).(1) //~ E0710
 }
 
-pub fn parameter_in_parentheses(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_in_parentheses(f: fn!(I32) -> I32) -> I32 {
   id((f)).(1) //~ E0710
 }
 
-pub fn parameter_as_the_tail_of_an_if(f: fn(I32) -> I32, c: Bool) -> I32 {
+pub fn parameter_as_the_tail_of_an_if(f: fn!(I32) -> I32, c: Bool) -> I32 {
   id(if c {
     f //~ E0710
   } else {
@@ -64,13 +64,13 @@ pub fn parameter_as_the_tail_of_an_if(f: fn(I32) -> I32, c: Bool) -> I32 {
   }).(1)
 }
 
-pub fn parameter_as_the_tail_of_a_block(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_as_the_tail_of_a_block(f: fn!(I32) -> I32) -> I32 {
   id({
     f //~ E0710
   }).(1)
 }
 
-pub fn parameter_as_the_arm_of_a_match(f: fn(I32) -> I32, n: I32) -> I32 {
+pub fn parameter_as_the_arm_of_a_match(f: fn!(I32) -> I32, n: I32) -> I32 {
   id(match n {
     0 => f, //~ E0710
     _ => inc,
@@ -81,7 +81,7 @@ pub fn parameter_of_an_alias(f: Unary) -> I32 {
   id(f).(1) //~ E0710
 }
 
-type Unary = fn(I32) -> I32
+type Unary = fn!(I32) -> I32
 
 // ---------------------------------------------------- an anonymous function that captures
 
@@ -111,19 +111,19 @@ pub fn closure_as_the_tail_of_an_if(k: I32, c: Bool) -> I32 {
 
 // ------------------------------------------------------------- a method of the std
 
-pub fn parameter_to_fill(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_to_fill(f: fn!(I32) -> I32) -> I32 {
   var fs = [inc, inc]
   fs.fill!(f) //~ E0710
   fs[0].(1)
 }
 
-pub fn parameter_to_fill_in_parentheses(f: fn(I32) -> I32) -> I32 {
+pub fn parameter_to_fill_in_parentheses(f: fn!(I32) -> I32) -> I32 {
   var fs = [inc, inc]
   fs.fill!((f)) //~ E0710
   fs[0].(1)
 }
 
-pub fn tail_of_an_if_to_fill(f: fn(I32) -> I32, c: Bool) -> I32 {
+pub fn tail_of_an_if_to_fill(f: fn!(I32) -> I32, c: Bool) -> I32 {
   var fs = [inc, inc]
   fs.fill!(if c {
     f //~ E0710

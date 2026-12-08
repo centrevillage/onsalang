@@ -61,7 +61,7 @@ impl Holder {
   }
 }
 
-pub fn call(f: fn(U32) -> U32 uses {Alloc}) -> U32 uses {Alloc} {
+pub fn call(f: fn!(U32) -> U32 uses {Alloc}) -> U32 uses {Alloc} {
   f.(1)
 }
 

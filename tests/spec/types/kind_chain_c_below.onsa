@@ -154,7 +154,7 @@ pub fn call_open(g: G15[F32]) -> (G15[F32], G15[F32]) { dup_open_copy(g) }
 
 // ---- a capture of a Copy value ----
 
-pub fn apply(f: fn(U32) -> U32) -> U32 { f.(1) }
+pub fn apply(f: fn!(U32) -> U32) -> U32 { f.(1) }
 
 pub fn pick(a: G15[F32], b: G15[F32]) -> U32 { 0 }
 
@@ -262,7 +262,7 @@ pub fn move_twice(move g: M15[Buf[F32]]) -> (M15[Buf[F32]], M15[Buf[F32]]) {
   (a, b)
 }
 
-pub fn run_fn(f: fn(U32) -> U32) -> U32 { f.(1) }
+pub fn run_fn(f: fn!(U32) -> U32) -> U32 { f.(1) }
 
 pub fn peek(a: M15[Buf[F32]]) -> U32 { 0 }
 

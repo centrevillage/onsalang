@@ -10,7 +10,7 @@
 // `as` form, in parentheses where it is the operand of an operator), and the runner applies it and checks that
 // nothing is left. The later branches and arms are not here (S-880). One error in each function (P-01).
 
-pub fn apply(f: fn(F32) -> F64) -> F64 {
+pub fn apply(f: fn!(F32) -> F64) -> F64 {
   f.(1.0)
 }
 

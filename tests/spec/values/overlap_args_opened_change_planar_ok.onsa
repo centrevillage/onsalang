@@ -243,7 +243,7 @@ pub fn nested_element_changes_another_variable(v: F32, y: [F32; 2]) {
 
 // -------------------------------------------------------------------------------------- combinations
 
-pub fn apply(g: fn(Bool) -> F32) -> F32 {
+pub fn apply(g: fn!(Bool) -> F32) -> F32 {
   g.(true)
 }
 

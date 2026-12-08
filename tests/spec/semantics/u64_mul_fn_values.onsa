@@ -18,7 +18,7 @@ fn wsquare(x: U64) -> U64 {
   x *% x
 }
 
-fn apply(f: fn(U64) -> U64, x: U64) -> U64 {
+fn apply(f: fn!(U64) -> U64, x: U64) -> U64 {
   f.(x)
 }
 

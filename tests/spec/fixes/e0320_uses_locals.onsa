@@ -17,7 +17,7 @@ pub struct Pt {
   x: I32,
 }
 
-fn apply(f: fn(I32) -> I32, v: I32) -> I32 {
+fn apply(f: fn!(I32) -> I32, v: I32) -> I32 {
   f.(v)
 }
 

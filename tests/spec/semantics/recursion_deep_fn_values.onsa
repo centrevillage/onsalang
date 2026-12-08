@@ -21,7 +21,7 @@ fn apply_n(f: fn(U32) -> U32, n: U32, x: U32) -> U32 {
   }
 }
 
-fn call_with(k: U32, f: fn(U32) -> U32) -> U32 {
+fn call_with(k: U32, f: fn!(U32) -> U32) -> U32 {
   f.(k)
 }
 

@@ -9,7 +9,7 @@
 use lib
 use lib.{Pos, Tape, swap, two, pos_x, tape_len}
 
-pub fn apply(f: fn(U32) -> U32) -> U32 {
+pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)
 }
 

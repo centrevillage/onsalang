@@ -24,27 +24,27 @@ pub fn keep[T](x: T) -> T {
   x
 }
 
-pub fn capture_in_the_conversion(f: fn(U32) -> U32) -> Result[U32, U32] {
+pub fn capture_in_the_conversion(f: fn!(U32) -> U32) -> Result[U32, U32] {
   read_low().map_err(fn(move e: Low) -> U32 { f.(1) })           //~ E0710
 }
 
-pub fn capture_in_a_block(f: fn(U32) -> U32) -> Result[U32, U32] {
+pub fn capture_in_a_block(f: fn!(U32) -> U32) -> Result[U32, U32] {
   read_low().map_err(fn(move e: Low) -> U32 {
     let k = 2
     f.(k)                                                        //~ E0710
   })
 }
 
-pub fn capture_in_the_conversion_before_the_question_mark(f: fn(U32) -> U32) -> Result[U32, U32] {
+pub fn capture_in_the_conversion_before_the_question_mark(f: fn!(U32) -> U32) -> Result[U32, U32] {
   let n = read_low().map_err(fn(move e: Low) -> U32 { f.(2) })?  //~ E0710
   Ok(n)
 }
 
-pub fn pass_to_a_generic_argument(f: fn(U32) -> U32) -> U32 {
+pub fn pass_to_a_generic_argument(f: fn!(U32) -> U32) -> U32 {
   let g = keep(f)                                                //~ E0710
   g.(1)
 }
 
-pub fn fine_the_value_is_passed_on(f: fn(move Low) -> U32) -> Result[U32, U32] {
+pub fn fine_the_value_is_passed_on(f: fn!(move Low) -> U32) -> Result[U32, U32] {
   read_low().map_err(f)
 }

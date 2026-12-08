@@ -250,7 +250,7 @@ pub fn reads_a_span(xs: Span[F32], g: F32) -> F32 {
   ys[0]
 }
 
-pub fn calls_a_function_parameter(f: fn(U32) -> U32) -> U32 {
+pub fn calls_a_function_parameter(f: fn!(U32) -> U32) -> U32 {
   let ys: [U32; 2] = par i in 0 ..< 2 { f.(i) } //~ E0710
   ys[0]
 }

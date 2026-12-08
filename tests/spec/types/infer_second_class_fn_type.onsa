@@ -20,7 +20,7 @@ pub fn ap_argument[T](g: fn(T) -> U32) -> U32 {
   0
 }
 
-pub fn ap_with[T](x: T, g: fn(T) -> U32) -> U32 {
+pub fn ap_with[T](x: T, g: fn!(T) -> U32) -> U32 {
   g.(x)
 }
 
