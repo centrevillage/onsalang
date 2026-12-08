@@ -146,7 +146,7 @@ impl<'a> Checker<'a> {
         let fits = self.flow.is_none()
             && place
             && expected.is_none_or(|t| self.may_fit(t, ret))
-            && self.quietly(|ck| ck.check_args(args, &f.params, e)).is_some();
+            && self.quietly(|ck| ck.check_args(args, (&f.params, super::calls::Decl::None), e)).is_some();
         fits.then(|| Fix::insert(foreign::CALL_WITH_DOT, span.file, span.end, ".")).into_iter().collect()
     }
 

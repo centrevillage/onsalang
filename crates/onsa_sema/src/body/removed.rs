@@ -219,7 +219,7 @@ impl<'a> Checker<'a> {
     /// receiver's type `recv` (`max(a, 1)` of an `F32` is an E0401).
     fn args_fit(&mut self, args: &[Arg], params: &[ParamSig], recv: TyId, e: ExprId) -> bool {
         let params: Vec<(Mode, TyId)> = params.iter().map(|p| (p.mode, recv)).collect();
-        self.quietly(|ck| ck.check_args(args, &params, e)).is_some()
+        self.quietly(|ck| ck.check_args(args, (&params, super::calls::Decl::None), e)).is_some()
     }
 
     /// Whether `recv` has the method `name`, declared or builtin.

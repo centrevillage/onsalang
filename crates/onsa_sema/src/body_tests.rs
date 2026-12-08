@@ -215,7 +215,7 @@ fn const_generics_and_arrays() {
 #[test]
 fn closures_take_types_from_the_expected_function_type() {
     let a = ok(
-        "pub fn apply(f: fn(U32) -> U32) -> U32 { f.(1) }\npub fn g(k: U32) -> U32 {\n  apply(fn(i) { i + k })\n}\n",
+        "pub fn apply(f: fn!(U32) -> U32) -> U32 { f.(1) }\npub fn g(k: U32) -> U32 {\n  apply(fn(i) { i + k })\n}\n",
     );
     let body = &a.bodies[&def(&a, "g")];
     let (closure, captures) = body.captures.iter().next().unwrap();

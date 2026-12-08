@@ -10,4 +10,4 @@ pub struct Gen[T] {
 
 /// Generate `cases` values from `g` and check `p` on each; the first
 /// counterexample is shown with `Show` and the test panics.
-pub target fn check[T: Show](cases: U32, g: Gen[T], p: fn(T) -> Bool) uses {Random}
+pub target fn check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}

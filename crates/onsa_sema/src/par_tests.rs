@@ -198,7 +198,7 @@ impl C {
   pub fn inc(inout self) {}
 }
 pub fn bump(inout z: U32) {}
-pub fn apply(g: fn(U32) -> U32) -> U32 { g.(1) }
+pub fn apply(g: fn!(U32) -> U32) -> U32 { g.(1) }
 pub fn mk_s(n: U32) -> Str uses {Alloc} { \"{n}\" }
 pub fn ts(move s: Str) uses {Alloc} {}
 pub fn plain(n: U32) -> U32 { n }
@@ -220,7 +220,8 @@ fn one_of(body: &str) -> (Code, String, String, Vec<String>, usize) {
 /// `par`: a write of it (an assignment, `!`, `inout`) is E0701 at the
 /// write, an `inout` parameter and an Affine value E0712 at the `par`, a
 /// second-class value E0710 and a Shared one E0200 at the read; a function
-/// that captures, its element, E0710 as a value returned. The words are of
+/// that captures, its element, E0710 of rule 4 where a `fn` is expected
+/// (the types stage, S-1029). The words are of
 /// the innermost frame that holds the value outside (an anonymous function
 /// in the body has its own). What the body declares it writes.
 #[test]
@@ -291,7 +292,7 @@ fn the_body_of_a_par_reads_what_is_outside_as_a_capture() {
             "pub fn f(q: U32) -> [fn(U32) -> U32; 2] {\n  par i in 0 ..< 2 { fn(x: U32) -> U32 { x + q } }\n}\n",
             Code::E0710,
             "fn(x: U32) -> U32 { x + q }",
-            "cannot be returned",
+            "may capture",
         ),
     ];
     for (body, code, at, says) in rows {

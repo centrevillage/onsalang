@@ -720,12 +720,15 @@ impl<'a> Checker<'a> {
             Ty::Fn(f) => Some(f),
             _ => None,
         });
-        let (from, effects, rt) = self.closure_row(e, effects.is_some(), exp_fn.as_ref(), expected)?;
+        let (from, effects, (rt, bang)) = self.closure_row(e, effects.is_some(), exp_fn.as_ref(), expected)?;
         self.info.closure_rows.insert(e, from);
+        // `fn!` as expected, or when it captures (§6.1); one that captures
+        // where a `fn` is expected is rule 4 where it is fit (§8.1, S-1029).
+        let may_capture = bang || self.info.captures.get(&e).is_some_and(|c| !c.is_empty());
         if let (Some(f), Some(exp)) = (&exp_fn, expected)
             && f.params.len() != params.len()
         {
-            return self.closure_of_other_arity(span, params, ret, effects, f, exp);
+            return self.closure_of_other_arity(span, params, ret, (effects, may_capture), f, exp);
         }
         let mut ptys = Vec::new();
         for (i, p) in params.iter().enumerate() {
@@ -785,7 +788,7 @@ impl<'a> Checker<'a> {
         })();
         self.frames.pop();
         r?;
-        let t = self.a.types.intern(Ty::Fn(FnTy { rt, may_capture: false, params: ptys, ret: ret_ty, effects }));
+        let t = self.a.types.intern(Ty::Fn(FnTy { rt, may_capture, params: ptys, ret: ret_ty, effects }));
         // Written as an argument, it may have the candidate of S-872 ([`Self::modes_help`]).
         if is_arg
             && exp_fn.is_some()
@@ -799,7 +802,8 @@ impl<'a> Checker<'a> {
     /// The row of the anonymous function `e` (`written` or not) with the
     /// type `expected` (`exp_fn` when a function type), and where it comes
     /// from, kept for the notes of an E0601 (S-1041); and whether it is
-    /// `rt`. A later branch of a merge takes neither (§4.7, S-1032 (ii-3)),
+    /// `rt` and `fn!` as expected (S-1029). A later branch of a merge takes
+    /// none of them (§4.7, S-1032 (ii-3)),
     /// in a branch of it too (an `else if`, an `if` or a `match` in a
     /// branch, S-1061); the first has no type before it (none expected).
     fn closure_row(
@@ -808,7 +812,7 @@ impl<'a> Checker<'a> {
         written: bool,
         exp_fn: Option<&FnTy>,
         expected: Option<TyId>,
-    ) -> R<(RowFrom, crate::ty::EffectSet, bool)> {
+    ) -> R<(RowFrom, crate::ty::EffectSet, (bool, bool))> {
         let later = self.joining.is_some() && !self.undecided(expected);
         let none = crate::ty::EffectSet::default();
         let (from, row) = match (exp_fn, expected) {
@@ -819,7 +823,8 @@ impl<'a> Checker<'a> {
             (None, Some(t)) if matches!(self.ty(self.shallow(t)), Ty::Error) => (RowFrom::Unread, none),
             _ => (RowFrom::NoneExpected, none),
         };
-        Ok((from, row, !later && exp_fn.is_some_and(|f| f.rt)))
+        let marks = exp_fn.filter(|_| !later).map_or((false, false), |f| (f.rt, f.may_capture));
+        Ok((from, row, marks))
     }
 
     /// The E0401 of an anonymous function with another number of parameters
@@ -830,7 +835,7 @@ impl<'a> Checker<'a> {
         span: Span,
         params: &[Param],
         ret: Option<onsa_syntax::ast::TypeId>,
-        effects: crate::ty::EffectSet,
+        (effects, may_capture): (crate::ty::EffectSet, bool),
         f: &FnTy,
         exp: TyId,
     ) -> R<TyId> {
@@ -843,7 +848,7 @@ impl<'a> Checker<'a> {
             ptys.push((p.mode, t));
         }
         let ret = ret.map_or(Ok(f.ret), |t| self.lower_type_expr(t))?;
-        let t = self.a.types.intern(Ty::Fn(FnTy { params: ptys, ret, effects, ..f.clone() }));
+        let t = self.a.types.intern(Ty::Fn(FnTy { params: ptys, ret, effects, may_capture, ..f.clone() }));
         self.unify_at(span, t, exp)?;
         Ok(t)
     }

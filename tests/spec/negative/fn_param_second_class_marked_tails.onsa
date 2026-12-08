@@ -29,22 +29,22 @@ pub fn id[T](x: T) -> T {
 }
 
 pub fn move_on_an_if_to_a_type_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  id(move if c {
-    f //~ E0710
+  id(move if c { //~ E0710
+    f
   } else {
     inc
   }).(1)
 }
 
 pub fn move_on_a_block_to_a_type_parameter(f: fn!(I32) -> I32) -> I32 {
-  id(move {
-    f //~ E0710
+  id(move { //~ E0710
+    f
   }).(1)
 }
 
 pub fn move_on_a_match_to_a_type_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  id(move match c {
-    true => f, //~ E0710
+  id(move match c { //~ E0710
+    true => f,
     false => inc,
   }).(1)
 }
@@ -58,8 +58,8 @@ pub fn move_on_an_if_to_a_move_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
 }
 
 pub fn move_on_an_if_in_an_element(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  let o = Some(move if c {
-    f //~ E0710
+  let o = Some(move if c { //~ E0710
+    f
   } else {
     inc
   })
@@ -79,16 +79,16 @@ pub fn move_on_an_if_in_a_let(f: fn!(I32) -> I32, c: Bool) -> I32 {
 }
 
 pub fn move_on_an_if_of_a_closure(k: I32, c: Bool) -> I32 {
-  id(move if c {
-    fn(x: I32) -> I32 { x + k } //~ E0710
+  id(move if c { //~ E0710
+    fn(x: I32) -> I32 { x + k }
   } else {
     inc
   }).(1)
 }
 
 pub fn inout_on_an_if_to_a_type_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  id(inout if c {
-    f //~ E0710
+  id(inout if c { //~ E0710
+    f
   } else {
     inc
   }).(1)
@@ -103,8 +103,8 @@ pub fn inout_on_an_if_to_a_move_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
 }
 
 pub fn move_on_the_tail_to_a_type_parameter(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  id(if c {
-    move f //~ E0710
+  id(if c { //~ E0710
+    move f
   } else {
     inc
   }).(1)

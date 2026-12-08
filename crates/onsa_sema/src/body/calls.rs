@@ -6,6 +6,16 @@ use super::*;
 use crate::names::body::{PathRes, receiver};
 use crate::sources::{Cx, written};
 
+/// What declares the parameters of a call: an item, by their declarations,
+/// a function value (`h.(…)`), or neither (a constructor, a check of a
+/// form that reports nothing). For the note of rule 4 (§8.1, S-1029).
+#[derive(Clone, Copy)]
+pub(crate) enum Decl<'p> {
+    Item(&'p [crate::def::ParamSig]),
+    Value,
+    None,
+}
+
 impl<'a> Checker<'a> {
     // ------------------------------------------------------------ calls
 
@@ -75,7 +85,7 @@ impl<'a> Checker<'a> {
             return Err(self.bang_on_value(e, callee));
         }
         self.info.targets.insert(e, Target::Value);
-        self.check_args(args, &f.params, e)?;
+        self.check_args(args, (&f.params, Decl::Value), e)?;
         Ok(f.ret)
     }
 
@@ -145,7 +155,7 @@ impl<'a> Checker<'a> {
                 if let (Some(exp), None) = (expected, conversion) {
                     self.fit_at(span, ret, exp, Found::Other)?;
                 }
-                self.check_args(args, &params, e)?;
+                self.check_args(args, (&params, Decl::Item(&f.params)), e)?;
                 if let Some(to) = conversion {
                     self.literal_source(args, of);
                     let call = ConversionCall { e, expected };
@@ -173,7 +183,7 @@ impl<'a> Checker<'a> {
                 if let Some(exp) = expected {
                     self.fit_at(span, ret, exp, Found::Other)?;
                 }
-                self.check_args(args, &params, e)?;
+                self.check_args(args, (&params, Decl::None), e)?;
                 self.finish_instance(d, targs, span)?;
                 self.info.targets.insert(e, Target::Variant { def: d, index: i });
                 Ok(ret)
@@ -263,7 +273,7 @@ impl<'a> Checker<'a> {
                 if let Some(exp) = expected {
                     self.fit_at(span, ret, exp, Found::Other)?;
                 }
-                self.check_args(args, &params, e)?;
+                self.check_args(args, (&params, Decl::Item(&f.params)), e)?;
                 let inst = self.instance(md, targs, span, (element, None))?;
                 self.a.note_use(self.a.def(md).name_span, name.span);
                 self.info.targets.insert(e, Target::Method { def: md, of, inst });
@@ -459,8 +469,9 @@ impl<'a> Checker<'a> {
         format!("an argument of `{name}`")
     }
 
-    /// The arguments `args` of the call `e` at the parameters `params`.
-    pub(crate) fn check_args(&mut self, args: &[Arg], params: &[(Mode, TyId)], e: ExprId) -> R<()> {
+    /// The arguments `args` of the call `e` at the parameters `params`,
+    /// declared by `decl`.
+    pub(crate) fn check_args(&mut self, args: &[Arg], (params, decl): (&[(Mode, TyId)], Decl), e: ExprId) -> R<()> {
         if args.len() != params.len() {
             return Err(self.err(
                 Code::E0412,
@@ -469,7 +480,7 @@ impl<'a> Checker<'a> {
             ));
         }
         let why = self.argument_why(e);
-        for (arg, &(mode, pt)) in args.iter().zip(params) {
+        for (k, (arg, &(mode, pt))) in args.iter().zip(params).enumerate() {
             let view = self.view_param(pt);
             match view {
                 None => {
@@ -477,7 +488,8 @@ impl<'a> Checker<'a> {
                     let kind = &self.expr(arg.expr).kind;
                     self.arg_closure = matches!(kind, ExprKind::Closure { .. }).then_some(arg.expr);
                     self.arg_literal = Some((x, mode));
-                    self.with_why(why.clone(), pt, |ck| ck.check_expr(arg.expr, Some(pt)))?;
+                    let param = self.arg_of(decl, k, (mode, pt));
+                    self.with_why(Why { text: why.clone(), param }, pt, |ck| ck.check_expr(arg.expr, Some(pt)))?;
                     // An `inout` argument has no direction: its place has
                     // the type of the parameter, which the callee writes
                     // back (§8.1).
@@ -496,6 +508,19 @@ impl<'a> Checker<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The parameter `k` of `decl` of the mode `mode` at the type `pt`, when
+    /// it is declared a function type of the default mode, which `fn!` may
+    /// be (the note of rule 4, §8.1, S-1029).
+    fn arg_of(&self, decl: Decl, k: usize, (mode, pt): (Mode, TyId)) -> Option<ArgOf> {
+        let declared = |t: TyId| matches!(self.ty(t), Ty::Fn(_));
+        match decl {
+            _ if mode != Mode::Borrow => None,
+            Decl::Item(ps) => ps.get(k).filter(|p| declared(p.ty)).map(|p| ArgOf::Param(p.name.clone(), p.span)),
+            Decl::Value => declared(self.shallow(pt)).then_some(ArgOf::Value),
+            Decl::None => None,
+        }
     }
 
     /// How a value is passed at the parameter type `pt` (§5.3): as a

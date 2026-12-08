@@ -33,6 +33,8 @@ pub mod flow;
 pub mod flow_names;
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod fn_bang_tests;
 pub mod infer;
 pub mod kind;
 #[cfg(test)]

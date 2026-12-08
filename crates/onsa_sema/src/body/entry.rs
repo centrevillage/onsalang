@@ -12,7 +12,7 @@ impl<'a> Checker<'a> {
         self.frames.push(Frame { ret, loop_depth: 0, par: false });
         let r = (|| -> R<()> {
             self.bind_params()?;
-            self.with_why("the result of the function".into(), ret, |ck| ck.check_expr(body, Some(ret)))?;
+            self.with_why("the result of the function".to_string(), ret, |ck| ck.check_expr(body, Some(ret)))?;
             Ok(())
         })();
         let _ = r;

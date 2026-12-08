@@ -99,6 +99,10 @@ pub enum Mismatch {
     /// modes of these parameters alone, each the default on one side and
     /// `move` on the other (the note of §8.1, S-874).
     Modes(Vec<usize>),
+    /// Of the function type fit to an expected one, a value that may
+    /// capture (`fn!`) where a `fn` is expected, all else fits (§8.1
+    /// rule 4): an E0710 (§5.3, S-1029).
+    Captures,
 }
 
 /// How a function type meets another (§8.1, §4.7): `Equal` inside other
@@ -379,7 +383,9 @@ impl Infer {
     /// The function types `found` and `wanted`, with the same parameter
     /// types, modes and result (§8.1 rule 1; modes are part of the type,
     /// §4.1); `Directed`, rules 2 and 3, `Equal`, the same effect row (a
-    /// set) and the same `rt` (§10), `Join`, any of either (§4.7). A row with an effect row variable, on
+    /// set) and the same `rt` (§10), `Join`, any of either (§4.7); of `fn!`
+    /// (rule 4), `Directed`, a `fn` where a `fn!` is expected, `Equal`, the
+    /// same mark, `Join`, either (S-1029). A row with an effect row variable, on
     /// either side, is not compared (R-27 (3), §8.1). The parts come
     /// first: the text of a mismatch of the modes, the effects or `rt`
     /// shows the types they decide (§18.1).
@@ -403,11 +409,20 @@ impl Infer {
         let open = row.is_open() || other.is_open();
         let effects = open || how == Fit::Join || row.within(other) && (how == Fit::Directed || other.within(row));
         let rt = found.rt == wanted.rt || how == Fit::Join || how == Fit::Directed && found.rt;
+        let bang = match how {
+            Fit::Equal => found.may_capture == wanted.may_capture,
+            Fit::Directed => !found.may_capture || wanted.may_capture,
+            Fit::Join => true,
+        };
         // Of a pair that differs with no `inout`, one is the default and the other `move`.
         let alone = how != Fit::Equal && differ.iter().all(|(_, m)| !m.contains(&Mode::Inout));
-        match (effects && rt, differ.is_empty()) {
-            (true, true) => Ok(()),
-            (true, false) if alone => Err(Mismatch::Modes(differ.into_iter().map(|(k, _)| k).collect())),
+        // Rule 4 is judged last: a value that breaks it and another rule
+        // too is the E0401 alone.
+        // SPEC-GAP(S-1307): of rules 2 or 3 with rule 4, the E0401 alone.
+        match (effects && rt, differ.is_empty(), bang) {
+            (true, true, true) => Ok(()),
+            (true, false, _) if alone => Err(Mismatch::Modes(differ.into_iter().map(|(k, _)| k).collect())),
+            (true, true, false) if how == Fit::Directed => Err(Mismatch::Captures),
             _ => Err(Mismatch::Types),
         }
     }

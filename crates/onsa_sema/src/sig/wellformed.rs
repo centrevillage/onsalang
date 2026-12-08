@@ -89,11 +89,12 @@ pub(super) fn payloads(item: &ItemKind, def: &DefKind) -> Vec<(TypeId, TyId, Slo
 }
 
 /// Whether the head of `t` is second-class (§5.3): `Span`, a generated `In`
-/// or `Out` (§11.6), a `?Escape` type parameter in scope (§4.5). The one
-/// place of the question.
+/// or `Out` (§11.6), a `?Escape` type parameter in scope (§4.5), a function
+/// type that may capture (`fn!`, §4.1, S-1029). The one place of the question.
 pub(crate) fn second_class(under: &Bounds, t: TyId) -> bool {
     match under.a.types.get(t) {
         Ty::Builtin(BuiltinTy::Span, _) => true,
+        Ty::Fn(f) => f.may_capture,
         Ty::Param(i) => under.generics.get(*i as usize).is_some_and(GenericDef::lifts_escape),
         Ty::Named(d, _) => {
             matches!(&under.a.def(*d).kind, DefKind::Struct(s) if s.flow_ty.is_some_and(FlowTy::views))
@@ -105,11 +106,13 @@ pub(crate) fn second_class(under: &Bounds, t: TyId) -> bool {
 /// Whether the second-class `ty` stands in its place `at` (§5.3, §5.4):
 /// an argument not `move` (S-758), the element of a planar one, a borrow
 /// binding of a body (a generated `In` or `Out` too, S-218). A `?Escape`
-/// type parameter stands where a `Span` does (S-928).
+/// type parameter stands where a `Span` does (S-928). A `fn!` stands at a
+/// default-mode argument alone (§5.3, S-1029).
 fn fits(a: &Analysis, ty: TyId, at: (Pos, u8)) -> bool {
     let span = matches!(a.types.get(ty), Ty::Builtin(BuiltinTy::Span, _) | Ty::Param(_));
     match at {
         (Pos::Alias, _) => true,
+        _ if matches!(a.types.get(ty), Ty::Fn(_)) => at == (Pos::Arg(Mode::Borrow), ROOT),
         (Pos::Arg(m), ROOT) => m != Mode::Move,
         (Pos::Bind, ROOT) => true,
         // S-770: a planar array is of `Span` elements only, as
@@ -608,9 +611,13 @@ impl<'p> Sema<'p> {
 
     /// The E0710 of the second-class `ty` out of its place `at`: a generated
     /// type at a type argument of a `?Escape` parameter has the rule of the
-    /// one inferred (R-477).
+    /// one inferred (R-477); a `fn!` has its own words (S-1029).
     fn misplaced(&self, cx: &Cx<'p>, ty: TyId, at: (Pos, u8), span: Span) -> Diagnostic {
         let shown = self.shown(cx, ty);
+        if matches!(self.a.types.get(ty), Ty::Fn(_)) {
+            let d = crate::requirement::capturing_misplaced(span, &shown);
+            return d.with_found(src(cx, span)).with_rule(crate::requirement::KEEP_AS_FN);
+        }
         let moved = matches!(at.0, Pos::Arg(Mode::Move)) && fits(self.a, ty, (Pos::Arg(Mode::Borrow), at.1));
         let d = if moved {
             let msg =
@@ -698,3 +705,6 @@ impl<'p> Sema<'p> {
         self.a.types.display(ty, &|d| self.a.shown_name(d), &Analysis::param_names(&cx.generics))
     }
 }
+
+#[cfg(test)]
+mod tests;

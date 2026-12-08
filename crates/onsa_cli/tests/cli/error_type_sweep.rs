@@ -186,7 +186,7 @@ fn put2(inout v: {T}, move w: {T}) { }
 fn eat[U](move v: U) -> U { v }
 fn lo(a: I32, b: I32) -> I32 { a }
 fn same(a: I32, b: I32) { }
-fn apply(f: fn(I32) -> I32) -> I32 { f.(1) }
+fn apply(f: fn!(I32) -> I32) -> I32 { f.(1) }
 fn gid[U](v: U) -> U { v }
 fn gadd[U: Num](p: U, q: U) -> U { p + q }
 fn gnum[U: Num](p: U) -> U { p }

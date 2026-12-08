@@ -80,6 +80,9 @@ impl Walker<'_> {
             return None;
         }
         match self.a.types.get(ty) {
+            // A value that may capture is classed by what it is
+            // ([`Self::second_class`]: `Closure`, `FnParam`), not its type.
+            Ty::Fn(_) => None,
             Ty::Builtin(BuiltinTy::Span, _) => Some(SecondClass::View),
             Ty::Param(_) => Some(SecondClass::Lifted),
             _ => Some(SecondClass::Generated),

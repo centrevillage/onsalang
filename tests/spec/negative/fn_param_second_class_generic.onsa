@@ -57,22 +57,22 @@ pub fn parameter_in_parentheses(f: fn!(I32) -> I32) -> I32 {
 }
 
 pub fn parameter_as_the_tail_of_an_if(f: fn!(I32) -> I32, c: Bool) -> I32 {
-  id(if c {
-    f //~ E0710
+  id(if c { //~ E0710
+    f
   } else {
     inc
   }).(1)
 }
 
 pub fn parameter_as_the_tail_of_a_block(f: fn!(I32) -> I32) -> I32 {
-  id({
-    f //~ E0710
+  id({ //~ E0710
+    f
   }).(1)
 }
 
 pub fn parameter_as_the_arm_of_a_match(f: fn!(I32) -> I32, n: I32) -> I32 {
-  id(match n {
-    0 => f, //~ E0710
+  id(match n { //~ E0710
+    0 => f,
     _ => inc,
   }).(1)
 }
@@ -102,8 +102,8 @@ pub fn closure_in_parentheses(k: I32) -> I32 {
 }
 
 pub fn closure_as_the_tail_of_an_if(k: I32, c: Bool) -> I32 {
-  id(if c {
-    fn(x: I32) -> I32 { x + k } //~ E0710
+  id(if c { //~ E0710
+    fn(x: I32) -> I32 { x + k }
   } else {
     inc
   }).(1)

@@ -32,7 +32,7 @@ pub fn len_of(b: Buf[F32]) -> U32 { b.len() }
 pub const K: U32 = 1
 pub fn rd(xs: Span[F32]) -> U32 { xs.len() }
 pub fn planes(xs: [Span[F32]; 2]) {}
-pub fn apply(g: fn(U32) -> U32) -> U32 { g.(1) }
+pub fn apply(g: fn!(U32) -> U32) -> U32 { g.(1) }
 pub struct Stereo { l: F32, r: F32 }
 pub flow pair(l: F32 at sample, r: F32 at sample) -> Stereo at sample { Stereo { l: l, r: r } }
 pub fn mkr() -> Result[Buf[F32], U32] uses {Alloc} { Ok(Buf.zeroed(1)) }
@@ -1064,7 +1064,8 @@ pub fn rendered() -> F32 uses {Alloc} {
 }
 
 /// §5.3: an anonymous function that captures stands at an argument only;
-/// one with no capture is a first-class value.
+/// one with no capture is a first-class value. Returned where a `fn` is
+/// expected, it is rule 4 of the types stage (S-1029, `fn_bang_tests`).
 #[test]
 fn a_closure_that_captures_stands_at_an_argument() {
     let src = "pub fn bound(k: U32) {
@@ -1080,11 +1081,8 @@ pub fn plain() -> U32 {
 pub fn var_(k: U32) {
   var g = fn(i: U32) -> U32 { k * i }
 }
-pub fn returned(k: U32) -> fn(U32) -> U32 {
-  fn(i: U32) -> U32 { k * i }
-}
 ";
-    assert_eq!(fixes(src), bare(Code::E0710, &[2, 12, 15]));
+    assert_eq!(fixes(src), bare(Code::E0710, &[2, 12]));
 }
 
 /// S-190 (§5.2): a function-type parameter is second-class by its binding,
@@ -1125,7 +1123,7 @@ pub fn of_a_closure() -> U32 {
 /// function that returns a function parameter it captures is one E0710.
 #[test]
 fn a_captured_function_parameter_returned_is_one_e0710() {
-    let src = "pub fn twice(h: fn() -> fn(U32) -> U32) -> U32 { h.().(1) }
+    let src = "pub fn twice(h: fn!() -> fn(U32) -> U32) -> U32 { h.().(1) }
 pub fn tail(f: fn(U32) -> U32) -> U32 {
   twice(fn() -> fn(U32) -> U32 { f })
 }
@@ -1135,7 +1133,8 @@ pub fn tail(f: fn(U32) -> U32) -> U32 {
 
 /// R-337 (§18.1): `inout` on a second-class value taken by value is E0703
 /// with no candidate, as removing it leaves an E0710; on a first-class one
-/// it is removed.
+/// it is removed. (An anonymous function that captures, a `fn!`, given to
+/// `keep` is the E0710 of its type argument, of the types stage, S-1029.)
 #[test]
 fn inout_on_a_second_class_value_by_value_has_no_candidate() {
     let src = "pub fn param(f: fn(U32) -> U32) {
@@ -1144,16 +1143,13 @@ fn inout_on_a_second_class_value_by_value_has_no_candidate() {
 pub fn element(f: fn(U32) -> U32) {
   let o = Some(inout f)
 }
-pub fn closure(k: U32) {
-  keep(inout fn(i: U32) -> U32 { i + k })
-}
 pub fn plain() {
   keep(inout fn(i: U32) -> U32 { i })
 }
 ";
     let removed = vec![("remove `inout`".to_string(), "keep(fn(i: U32) -> U32 { i })".to_string())];
-    let mut want = bare(Code::E0703, &[2, 5, 8]);
-    want.push((Code::E0703, 11, removed));
+    let mut want = bare(Code::E0703, &[2, 5]);
+    want.push((Code::E0703, 8, removed));
     assert_eq!(fixes(src), want);
 }
 
@@ -3603,7 +3599,7 @@ fn clean(body: &str) -> (String, crate::Analysis, impl Fn(&crate::Analysis, &str
 #[test]
 fn the_drop_points_of_a_body() {
     let (src, a, def) = clean(
-        "pub fn run(f: fn(move Buf[F32]) -> U32 uses {Alloc}) -> U32 uses {Alloc} { f.(mk()) }
+        "pub fn run(f: fn!(move Buf[F32]) -> U32 uses {Alloc}) -> U32 uses {Alloc} { f.(mk()) }
 pub fn points(c: Bool, move a: Buf[F32], move b: Buf[F32], n: U32) -> U32 uses {Alloc} {
   if c { take(move a) }
   let k: U32 = n

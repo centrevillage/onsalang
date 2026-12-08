@@ -86,6 +86,28 @@ pub(crate) struct Frame {
     pub(crate) par: bool,
 }
 
+/// Where an expected type comes from ([`Checker::with_why`]): its words,
+/// and of an argument whose parameter is declared a function type, that
+/// parameter (the note of rule 4, §8.1, S-1029).
+pub(crate) struct Why {
+    pub(crate) text: String,
+    pub(crate) param: Option<ArgOf>,
+}
+
+/// The parameter an argument is passed to, declared a function type: of an
+/// item, by its name and declaration, or of a function value (`h.(…)`).
+#[derive(Clone)]
+pub(crate) enum ArgOf {
+    Param(String, Span),
+    Value,
+}
+
+impl From<String> for Why {
+    fn from(text: String) -> Why {
+        Why { text, param: None }
+    }
+}
+
 pub(crate) struct Checker<'a> {
     pub(crate) a: &'a mut Analysis,
     pub(crate) ast: &'a Ast,
@@ -129,7 +151,7 @@ pub(crate) struct Checker<'a> {
     /// E0416 (§4.5): it names a binding only when that very expected type is the
     /// one unified (an argument, an annotation, the result, a field); every other
     /// binding gets a note with its position alone.
-    why: Option<(String, TyId)>,
+    why: Option<(Why, TyId)>,
     /// The anonymous function written directly as the argument being checked
     /// (the one whose E0401 has a candidate, §8.1; not one in parentheses).
     pub(crate) arg_closure: Option<ExprId>,
@@ -621,6 +643,9 @@ impl<'a> Checker<'a> {
         {
             d = d.with_fix(fix.clone());
         }
+        if let (Some(found), Mismatch::Captures) = (fit, &mismatch) {
+            return Err(self.capturing(span, (&a, &e), expected, found));
+        }
         if let (Some(fit), Mismatch::Modes(ps)) = (fit, &mismatch)
             && !self.mentions_error(actual)
             && !self.mentions_error(expected)
@@ -645,18 +670,39 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// The E0710 at `span` of `found`, a value of the type `actual` that may
+    /// capture, where `expected`, a `fn`, is expected (§8.1 rule 4): with the
+    /// note of the parameter when `expected` is that of an argument declared
+    /// a function type, else, of a `fn!` value, that a value kept is a `fn`
+    /// (S-1029). The anonymous function kept has none (§18.1).
+    fn capturing(&self, span: Span, (actual, wanted): (&str, &str), expected: TyId, found: Found) -> Diagnostic {
+        use crate::requirement::{KEEP_AS_FN, capturing_error, declare_capturing};
+        let d = capturing_error(span, actual, wanted).with_found(self.src(span));
+        match self.why.as_ref().filter(|w| w.1 == expected).and_then(|w| w.0.param.as_ref()) {
+            Some(ArgOf::Param(name, at)) => d.with_note(*at, declare_capturing(Some(name))),
+            Some(ArgOf::Value) => d.with_rule(declare_capturing(None)),
+            None if matches!(found, Found::Closure(_)) => d,
+            None => d.with_rule(KEEP_AS_FN),
+        }
+    }
+
     /// The cause of a binding made while unifying at `span` with `expected`.
     pub(crate) fn cause(&self, span: Span, expected: Option<TyId>) -> Cause {
         let why = match (&self.why, expected) {
-            (Some((w, t)), Some(e)) if *t == e => Some(w.clone()),
+            (Some((w, t)), Some(e)) if *t == e => Some(w.text.clone()),
             _ => None,
         };
         Cause::At { span, why }
     }
 
     /// Check with `why` naming where the expected type `expected` comes from.
-    pub(crate) fn with_why<T>(&mut self, why: String, expected: TyId, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let outer = self.why.replace((why, expected));
+    pub(crate) fn with_why<T>(
+        &mut self,
+        why: impl Into<Why>,
+        expected: TyId,
+        f: impl FnOnce(&mut Self) -> R<T>,
+    ) -> R<T> {
+        let outer = self.why.replace((why.into(), expected));
         let r = f(self);
         self.why = outer;
         r

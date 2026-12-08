@@ -926,13 +926,6 @@ note = "規則 4 の引数以外の位置（§8.1、§4.7）。U3（`fn` の引�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/types/fn_bang_type_positions.onsa"
-reasons = ["S-1029"]
-until = "W8-21"
-note = "`fn!` の型を書ける位置と書けない位置の E0710（§5.3、§4.5）。U3"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/types/fn_bang_closure_type_join.onsa"
 reasons = ["S-1029"]
 until = "W8-21"
@@ -951,3 +944,24 @@ target = "tests/spec/types/fn_first_class_params.onsa"
 reasons = ["S-1029", "S-809"]
 until = "W8-21"
 note = "印の無い `fn` の引数は第一級（§5.3）。U4"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/fn_param_second_class_inout_mark.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "W8-21 U3 の段の移り（§18.1 の段の順）: 50 行の `keep(inout 閉包)` は E0703 の前に型の段の規則 4（E0710）が止める。U4 で入力を直して意図の誤りに届かせる"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/fn_param_second_class_marked_tails.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "W8-21 U3 の段の移り（§18.1 の段の順）: 98 行の `keep(inout if c { f } else { inc })` は E0703 の前に 99 行の規則 4（E0710）が止める。U4 で入力を直して意図の誤りに届かせる"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/fn_param_second_class_match.onsa"
+reasons = ["S-1029"]
+until = "W8-21"
+note = "W8-21 U3 の段の移り（§18.1 の段の順）: 20 行の `match f { g => g }` は見出しの E0710（S-810）の前に 21 行の腕の規則 4（E0710）が止める。U4 で入力を直して意図の誤りに届かせる"

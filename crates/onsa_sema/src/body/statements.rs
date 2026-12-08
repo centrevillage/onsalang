@@ -95,7 +95,7 @@ impl<'a> Checker<'a> {
                 let ret = self.frames.last().unwrap().ret;
                 match value.or(self.joined_value(s)) {
                     Some(v) => {
-                        self.with_why("the result of the function".into(), ret, |ck| ck.check_expr(v, Some(ret)))?;
+                        self.with_why("the result of the function".to_string(), ret, |ck| ck.check_expr(v, Some(ret)))?;
                     }
                     None => self.bare_return(stmt.span, ret)?,
                 }

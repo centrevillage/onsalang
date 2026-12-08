@@ -133,11 +133,57 @@ pub(crate) const LIFTED_VIEW: &str =
 /// the other rules show no way out.
 const GENERATED_VIEW: &str = "a generated type (`In`, `Out`) is passed as an argument or bound by a borrow only: no type parameter takes it, `?Escape` or not (§4.5, §5.3)";
 
+/// The rule of that E0710 of a function type that may capture (`fn!`):
+/// `?Escape` takes none (S-1029).
+const CAPTURING_VIEW: &str = "a function value that may capture (`fn!`) is passed as a borrowed argument only: no type parameter takes it, `?Escape` or not (§4.5, §5.3)";
+
 /// The rule of the E0710 of the type argument `arg` of a requirement whose
 /// rule is `rule` ([`Requirement::Escape`]): of a generated `In` or `Out`
-/// (or an array of them) its own.
+/// (or an array of them) and of one that holds a `fn!` its own.
 pub(crate) fn escape_rule(a: &Analysis, rule: &'static str, arg: TyId) -> &'static str {
-    generated_rule(a, arg).unwrap_or(rule)
+    generated_rule(a, arg).unwrap_or(if holds_capturing(a, arg) { CAPTURING_VIEW } else { rule })
+}
+
+/// Whether `t` holds a `fn!` out of the arguments of a function type (its
+/// head, an element, a type argument).
+fn holds_capturing(a: &Analysis, t: TyId) -> bool {
+    match a.types.get(t) {
+        Ty::Fn(f) => f.may_capture,
+        Ty::Array(e, _) => holds_capturing(a, *e),
+        Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => ts.iter().any(|&t| holds_capturing(a, t)),
+        _ => false,
+    }
+}
+
+/// The E0710 at `span` of a value of `found`, that may capture, where
+/// `wanted`, a `fn`, is expected (§8.1 rule 4, §5.3, S-1029). The caller
+/// adds the note of [`declare_capturing`] or [`KEEP_AS_FN`].
+pub(crate) fn capturing_error(span: Span, found: &str, wanted: &str) -> Diagnostic {
+    let msg = format!(
+        "expected `{wanted}`, found `{found}`: a function value that may capture is second-class, and a `fn` takes none (§5.3, §8.1)"
+    );
+    Diagnostic::new(Stage::Types, Code::E0710, span, msg)
+}
+
+/// The note of that E0710 at an argument whose declared type is a function
+/// type: of the parameter `param` (none of a function value's).
+pub(crate) fn declare_capturing(param: Option<&str>) -> String {
+    match param {
+        Some(p) => format!("declare the parameter `{p}` as `fn!(…)` to take it (that parameter cannot be kept)"),
+        None => "a parameter of the function type declared `fn!(…)` takes it".to_string(),
+    }
+}
+
+/// The note of an E0710 of a `fn!` kept: what a value kept is (S-1029).
+pub(crate) const KEEP_AS_FN: &str = "to keep a function value, take it as `fn(…)`: a function value with no captures";
+
+/// The E0710 of the type `shown`, a `fn!`, written out of a default-mode
+/// argument (§5.3, S-1029).
+pub(crate) fn capturing_misplaced(span: Span, shown: &str) -> Diagnostic {
+    let msg = format!(
+        "`{shown}` is second-class, a function value that may capture: it is only the type of an argument of the default mode (§5.3)"
+    );
+    Diagnostic::new(Stage::Types, Code::E0710, span, msg)
 }
 
 /// The rule of the E0710 of a generated `In` or `Out` (or an array of them) `arg`.

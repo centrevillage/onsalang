@@ -76,6 +76,7 @@ mod fmt_spaces_lists;
 mod fmt_spellings_columns_ranges;
 mod fmt_syntax_failures;
 mod fmt_write;
+mod fn_bang_rule4_grid;
 mod foreign_candidates;
 mod gap_forms;
 mod generated_order;
