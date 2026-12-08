@@ -120,18 +120,32 @@ fn each_index(m: &mut Module, f: &mut dyn FnMut(&mut Bounds)) {
 fn proved(m: &Module) -> bool {
     let mut marked = m.clone();
     crate::bounds::module(&mut marked);
-    let mut known = 0;
-    each_index(&mut marked, &mut |b| known += usize::from(*b == Bounds::Known));
     verify(&marked).unwrap_or_else(|e| panic!("{e}"));
-    let mut all = m.clone();
+    all_proved(m, &marked, 1)
+}
+
+/// Whether the stage proved all the indexes of `marked` (from `m`), of which
+/// all but one at most are proved (`n` in all): exactly when the verifier
+/// takes all of `m` `Known` (else it rejects them by V-25).
+fn all_proved(m: &Module, marked: &Module, n: usize) -> bool {
+    let (mut known, mut all) = (0, m.clone());
+    each_index(&mut marked.clone(), &mut |b| known += usize::from(*b == Bounds::Known));
     each_index(&mut all, &mut |b| *b = Bounds::Known);
     let taken = verify(&all);
     if let Err(e) = &taken {
         assert_eq!(e.rule, Rule::V25, "{e}");
     }
-    assert!(known <= 1, "one index");
-    assert_eq!(known == 1, taken.is_ok(), "the stage and the verifier: {taken:?}");
-    known == 1
+    assert!(known + 1 >= n && known <= n, "{known} of {n} indexes");
+    assert_eq!(known == n, taken.is_ok(), "the stage and the verifier: {taken:?}");
+    known == n
+}
+
+/// Of a source of `n` indexes all but one proved at most: whether the stage
+/// proved all ([`all_proved`]). The lowering verifies what it made: the
+/// verifier proves again, on the normal form, what the stage proved before it.
+fn source(src: &str, n: usize) -> bool {
+    let m = crate::tests::core(src);
+    all_proved(&m, &m, n)
 }
 
 /// `for i in lo..<hi` (`..=` when `inclusive`) of `[U32; n]` reading `xs[index(i)]`.
@@ -268,6 +282,9 @@ fn the_rules_of_a_product_and_a_quotient() {
     assert!(looped(7, 0, 4, false, op(BinOp::Mul, 2)));
     assert!(!looped(6, 0, 4, false, op(BinOp::Mul, 2)));
     let mul = |i, j| bin(BinOp::Mul, Overflow::Checked, i, j);
+    // Up to the product of the greatest: `i * j` of `i` to 3 and `j` from 1 to 3, at most 9.
+    assert!(twice(10, (0, 4), (1, 4), mul));
+    assert!(!twice(9, (0, 4), (1, 4), mul));
     // `i * j - 4` of `i` from 2 and `j` from 2.
     assert!(twice(6, (2, 4), (2, 4), |i, j| wrap_sub(mul(i, j), u32_(4))));
     assert!(!twice(6, (1, 4), (2, 4), |i, j| wrap_sub(mul(i, j), u32_(4))));
@@ -561,9 +578,9 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     let mut m = ring();
     let (id, ty, s) = state(&m);
     let (five, four) = (m.tys.intern(TyKind::Array(Types::U32, 5)), m.tys.intern(TyKind::Array(Types::U32, 4)));
-    let (consts, below) = (crate::bounds::consts(&m), crate::bounds::below(&m));
-    assert_eq!(below.iter().collect::<Vec<_>>(), [(&(id, 2), &5)]);
-    let env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, (&consts, &below), None);
+    let tables = crate::bounds::tables(&m);
+    assert_eq!(tables.below.iter().collect::<Vec<_>>(), [(&(id, 2), &5)]);
+    let env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None);
     assert_eq!(env.interval(&field(&s, 2)), Some(crate::bounds::Iv { lo: 0, hi: 4 }));
     let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
     assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(every), Some(5)));
@@ -696,4 +713,245 @@ fn a_local_written_through_an_alias_is_written() {
     });
     m.fns[0].locals[1].kind = LocalKind::Alias { write: false };
     assert!(proved(&m));
+}
+
+/// `a == 0` of the local `a`: a condition of a value not known.
+fn cond(a: &Expr) -> Expr {
+    let (lhs, rhs) = (Box::new(a.clone()), Box::new(u32_(0)));
+    Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs, rhs })
+}
+
+fn value(e: Expr) -> Block {
+    Block { stmts: Vec::new(), value: Some(Box::new(e)) }
+}
+
+fn if_(a: &Expr, then: Block, else_: Block) -> Expr {
+    Expr::new(Types::U32, sp(), ExprKind::IfExpr { cond: Box::new(cond(a)), then, else_ })
+}
+
+/// `panic` of the message of the leaf of [`unknown`].
+fn panic_() -> Expr {
+    Expr::new(Types::U32, sp(), ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: Vec::new() })
+}
+
+type Arm = fn(&Expr) -> Block;
+
+/// `xs[if a == 0 { then } else { else_ }]` of `[U32; n]`, of `a` not known.
+fn arms(n: u32, then: Arm, else_: Arm) -> bool {
+    unknown(n, |xs, a| vec![read(xs, if_(&a, then(&a), else_(&a)))])
+}
+
+/// An `if` has the values of those of its arms that give one: not of an
+/// arm whose value panics, that ends in a way out (of a value or not) or
+/// has no value; of none that gives one, every value of its type.
+#[test]
+fn an_if_has_the_values_of_its_arms() {
+    let one: Arm = |_| value(u32_(1));
+    let low: Arm = |a| value(bin(BinOp::BitAnd, Overflow::Checked, a.clone(), u32_(3)));
+    let four: Arm = |_| value(u32_(4));
+    assert!(arms(4, one, low) && arms(4, low, one));
+    assert!(!arms(3, one, low) && !arms(3, low, one));
+    assert!(arms(5, one, four) && arms(5, four, one));
+    assert!(!arms(4, one, four) && !arms(4, four, one));
+    let panics: Arm = |_| value(panic_());
+    let returns: Arm = |_| Block { stmts: vec![stmt(StmtKind::Return(None))], value: None };
+    let past: Arm = |_| Block { stmts: vec![stmt(StmtKind::Return(None))], value: Some(Box::new(u32_(9))) };
+    for none in [panics, returns, past] {
+        assert!(arms(2, one, none) && arms(2, none, one));
+        assert!(!arms(1, one, none) && !arms(1, none, one));
+    }
+    assert!(!arms(1, panics, returns));
+    // From the least of the arms: `(if a == 0 { k } else { 4 }) -% 1`.
+    let less = |k| move |xs, a: Expr| vec![read(xs, wrap_sub(if_(&a, value(u32_(k)), value(u32_(4))), u32_(1)))];
+    assert!(unknown(4, less(1)) && !unknown(3, less(1)));
+    assert!(!unknown(4, less(0)));
+    // Nested: `if a == 0 { if a == 0 { 1 } else { 2 } } else { 1 }`.
+    let inner: Arm = |a| value(if_(a, value(u32_(1)), value(u32_(2))));
+    assert!(arms(3, inner, one) && arms(3, one, inner));
+    assert!(!arms(2, inner, one) && !arms(2, one, inner));
+}
+
+/// A block has the values of its value: `xs[{ let t = a & k; t }]` (a
+/// local of a `let` in it is defined there) and `xs[{ b = b + 1; v }]` (a
+/// statement that writes).
+#[test]
+fn a_block_has_the_values_of_its_value() {
+    let block = |stmts, v| Expr::new(Types::U32, sp(), ExprKind::Block(Block { stmts, value: Some(Box::new(v)) }));
+    let t = |k| {
+        move |xs, a| {
+            let t = stmt(StmtKind::Let(LocalId(2), bin(BinOp::BitAnd, Overflow::Checked, a, u32_(k))));
+            vec![read(xs, block(vec![t], local(Types::U32, 2)))]
+        }
+    };
+    assert!(unknown(4, t(3)));
+    assert!(!unknown(3, t(3)));
+    let bump = |v| {
+        move |xs, a| {
+            let b = || local(Types::U32, 2);
+            let add = stmt(StmtKind::Assign(Place::Local(LocalId(2)), bin(BinOp::Add, Overflow::Wrap, b(), u32_(1))));
+            vec![stmt(StmtKind::Let(LocalId(2), a)), read(xs, block(vec![add], u32_(v)))]
+        }
+    };
+    assert!(unknown(1, bump(0)));
+    assert!(!unknown(1, bump(1)));
+    // Of a value that panics, none.
+    assert!(!unknown(1, |xs, _| vec![read(xs, block(Vec::new(), panic_()))]));
+}
+
+/// The forms of the carry-over of S-1298 (W8-19): an index of a block that
+/// writes a variable before its value, which the normal form takes out of
+/// the index (the stage proves it before, the verifier after).
+#[test]
+fn an_index_of_a_block_is_proved() {
+    let w = |v| {
+        format!(
+            "pub struct W {{ a: U32, b: U32 }}\npub fn f(w0: [W; 3], k0: U32) -> U32 {{\n  var ws = w0\n  var k = k0\n  \
+             ws[{{ k = k + 1\n    {v} }}].b = 7\n  ws[0].a + k\n}}\n"
+        )
+    };
+    assert!(source(&w(0), 2) && source(&w(2), 2));
+    assert!(!source(&w(3), 2));
+    let t = |n| format!("pub fn f(xs: [U32; {n}], i: U32) -> U32 {{\n  xs[{{ let t = i & 3\n    t }}]\n}}\n");
+    assert!(source(&t(4), 1));
+    assert!(!source(&t(3), 1));
+}
+
+/// A `match` has the values of its arms that give one, its default arm
+/// too; of an arm that returns, none.
+#[test]
+fn a_match_has_the_values_of_its_arms() {
+    let src = |n, last| {
+        format!(
+            "pub enum K {{ A, B, C }}\npub fn f(xs: [U32; {n}], k: K, i: U32) -> U32 {{\n  \
+             xs[match k {{\n    K.A => 1,\n    K.B => {{\n      return 0\n    }},\n    _ => {last},\n  }}]\n}}\n"
+        )
+    };
+    assert!(source(&src(4, "i & 3"), 1));
+    assert!(!source(&src(3, "i & 3"), 1));
+    assert!(source(&src(2, "1"), 1));
+    assert!(!source(&src(1, "1"), 1));
+    let every = "pub enum K { A, B, C }\npub fn f(xs: [U32; 3], k: K) -> U32 {\n  \
+                 xs[match k {\n    K.A => 0,\n    K.B => 2,\n    K.C => 1,\n  }]\n}\n";
+    assert!(source(every, 1));
+    assert!(!source(&every.replace("K.B => 2", "K.B => 3"), 1));
+}
+
+/// `for i in 0 ..< end { xs[i] }` of `xs: [U32; 4]`, of the functions `fns`.
+fn ended(fns: &str, end: &str) -> bool {
+    let src = format!(
+        "const K: U32 = 4\n{fns}\npub fn f(xs: [U32; 4]) -> U32 {{\n  var s: U32 = 0\n  \
+         for i in 0 ..< {end} {{\n    s = s + xs[i]\n  }}\n  s\n}}\n"
+    );
+    source(&src, 1)
+}
+
+/// A call of a function of a body of a literal or a constant has its
+/// value (`len` of an array); of a body of a statement or an operation, or
+/// a function that calls one, every value of its type.
+#[test]
+fn a_call_of_a_function_of_a_literal_or_a_constant_has_its_value() {
+    assert!(ended("", "xs.len()"));
+    assert!(ended("fn size() -> U32 { 4 }", "size()"));
+    assert!(!ended("fn size() -> U32 { 5 }", "size()"));
+    assert!(ended("fn size() -> U32 { K }", "size()"));
+    assert!(!ended("const L: U32 = 5\nfn size() -> U32 { L }", "size()"));
+    assert!(!ended("fn size() -> U32 {\n  let n = 4\n  n\n}", "size()"));
+    assert!(!ended("fn size() -> U32 { 2 + 2 }", "size()"));
+    assert!(!ended("fn size() -> U32 {\n  assert(K > 0)\n  4\n}", "size()"));
+    assert!(!ended("fn size(xs: [U32; 4]) -> U32 { xs.len() }", "size(xs)"));
+}
+
+/// `xs[T[i & 7]]` of `xs: [U32; n]`, of the constants `consts` (and `REV`,
+/// `K` and `twice`): of `T` an array of `U32` at any depth, the index has
+/// the values of its elements; of an element of a form not known, every
+/// value of its type.
+fn table(consts: &str, index: &str, n: u32) -> bool {
+    let src = format!(
+        "const K: U32 = 8\nconst REV: [U32; 8] = [7, 6, 5, 4, 3, 2, 1, 0]\nfn twice(x: U32) -> U32 {{ x * 2 }}\n\
+         {consts}\npub fn f(xs: [U32; {n}], i: U32) -> U32 {{\n  xs[{index}]\n}}\n"
+    );
+    let inner = index.matches('[').count();
+    source(&src, inner + 1)
+}
+
+#[test]
+fn an_element_of_a_table_of_constants_has_the_values_of_the_table() {
+    let t = |init: &str, n| table(&format!("const T: [U32; 2] = {init}"), "T[i & 1]", n);
+    assert!(table("", "REV[i & 7]", 8) && !table("", "REV[i & 7]", 7));
+    // A table of an element as long as the array is out of it.
+    assert!(t("[3, 8]", 9) && !t("[3, 8]", 8));
+    // Of another table: a name of it, its rows, an element of it.
+    assert!(table("const T: [U32; 8] = REV", "T[i & 7]", 8) && !table("const T: [U32; 8] = REV", "T[i & 7]", 7));
+    let grid = "const T: [[U32; 8]; 2] = [REV, REV]";
+    assert!(table(grid, "T[i & 1][i & 7]", 8) && !table(grid, "T[i & 1][i & 7]", 7));
+    assert!(t("[REV[K - 1], REV[1]]", 8) && !t("[REV[K - 1], REV[1]]", 7));
+    let rows = "const G: [[U32; 3]; 2] = [[1, 5, 2], [9, 0, 4]]\nconst T: [[U32; 3]; 2] = [G[1], G[0]]";
+    assert!(table(rows, "T[i & 1][i % 3]", 10) && !table(rows, "T[i & 1][i % 3]", 9));
+    let s1 = "const S: U32 = REV[2]";
+    assert!(table(s1, "S", 8) && !table(s1, "S", 7));
+    // A repeat, and a narrow element widened.
+    assert!(t("[K; 2]", 9) && !t("[K; 2]", 8));
+    let narrow = "const B: U8 = 200\nconst T: [U32; 2] = [B as U32, 1]";
+    assert!(table(narrow, "T[i & 1]", 201) && !table(narrow, "T[i & 1]", 200));
+    // A call of a function of a constant declared after.
+    let later = "const T: [U32; 2] = [size(), 1]\nfn size() -> U32 { L }\nconst L: U32 = 5";
+    assert!(table(later, "T[i & 1]", 6) && !table(later, "T[i & 1]", 5));
+    // An `if`, of its arms.
+    assert!(t("[if K > 4 { 9 } else { 2 }, 1]", 10) && !t("[if K > 4 { 9 } else { 2 }, 1]", 9));
+    // A call: every value of its type, never in range (its value is 200).
+    assert!(!t("[twice(100), 1]", 4) && !t("[twice(100), 1]", 256) && !t("[twice(4), 1]", 9));
+}
+
+/// Of a Core made by hand, of `xs: [U32; 3]`: `xs[T[0]]` of `const T = [1,
+/// k]`, or of `const T = U` and `const U = [1, k]` when `alias` (when not
+/// `call`), and `xs[f()]` of `fn f() -> U32 { k }`.
+#[test]
+fn a_table_and_a_function_of_a_literal_made_by_hand() {
+    let of = |k, call: bool, alias: bool| {
+        let mut m = module(TyKind::Array(Types::U32, 3), &[], |_| Vec::new());
+        let (xs, row) = (m.fns[0].params[0].ty, m.tys.intern(TyKind::Array(Types::U32, 2)));
+        let init = Expr::new(row, sp(), ExprKind::Array(vec![u32_(1), u32_(k)]));
+        let u = Expr::new(row, sp(), ExprKind::Const(ConstId(1)));
+        m.consts.push(ConstDef { name: "T".into(), ty: row, init: if alias { u } else { init.clone() } });
+        m.consts.push(ConstDef { name: "U".into(), ty: row, init });
+        let f = FnDef { name: "f".into(), params: Vec::new(), ret: Types::U32, locals: Vec::new(), ..m.fns[0].clone() };
+        m.fns.push(FnDef { body: Some(value(u32_(k))), ..f });
+        let t = Box::new(Expr::new(row, sp(), ExprKind::Const(ConstId(0))));
+        let index = match call {
+            true => Expr::new(Types::U32, sp(), ExprKind::Call { fn_: FnId(1), args: Vec::new() }),
+            false => Expr::new(
+                Types::U32,
+                sp(),
+                ExprKind::Index { base: t, index: Box::new(u32_(0)), bounds: Bounds::Checked },
+            ),
+        };
+        m.fns[0].body = Some(Block { stmts: vec![read(xs, index)], value: None });
+        m.fill_all_facts();
+        let mut marked = m.clone();
+        crate::bounds::module(&mut marked);
+        verify(&marked).unwrap_or_else(|e| panic!("{e}"));
+        all_proved(&m, &marked, if call { 1 } else { 2 })
+    };
+    assert!(of(2, false, false) && !of(3, false, false));
+    assert!(of(2, false, true) && !of(3, false, true));
+    assert!(of(2, true, false) && !of(3, true, false));
+}
+
+/// A row of a table of constants that the normal form names before an `if`
+/// that may panic (`let __t = GRID[…]`), or a local of a row: its elements
+/// have the values of the table, for the stage before and the verifier
+/// after the normal form.
+#[test]
+fn a_named_row_of_a_table_of_constants_has_the_values_of_the_table() {
+    let src = |n, index: &str| {
+        format!(
+            "const GRID: [[U32; 3]; 2] = [[1, 5, 2], [9, 0, 4]]\npub fn f(xs: [U32; {n}], a: U32, c: U32, w: U32) -> U32 {{\n  \
+             let r = GRID[a & 1]\n  xs[{index}] + r[0]\n}}\n"
+        )
+    };
+    let named = "GRID[(a * c) % 2][(if a == c { panic(\"no\") } else { w }) % 3]";
+    let d = crate::dump::dump_item(&crate::tests::core(&src(10, named)), "t.f");
+    assert!(d.contains("let __t@") && d.contains("xs[known __t@"), "{d}");
+    assert!(source(&src(10, named), 5) && !source(&src(9, named), 5));
+    assert!(source(&src(10, "r[w % 3]"), 4) && !source(&src(9, "r[w % 3]"), 4));
 }

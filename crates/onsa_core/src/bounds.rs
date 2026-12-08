@@ -12,15 +12,17 @@
 //! the intervals of its ends, from 0 of a start of none, and that of a
 //! `Build` of `n` elements, from 0 to `n - 1` (a body does not write it,
 //! V-28); a local of one `let` that nothing writes, from its value where it
-//! is defined; a constant, from its initializer ([`consts`]); a
-//! field of a state below the length of a ring, below it ([`below`], V-26). The
-//! base of an index of a `Span` or a `Buf` has its length at run time: no
-//! index of one is proved.
+//! is defined; a constant, from its initializer, and an element of a table
+//! of constants, from those of the table; a call of a function of a
+//! literal or a constant, from it; a field of a state below the length of a
+//! ring, below it (the [`Tables`]). The base of an index of a `Span` or a
+//! `Buf` has its length at run time: no index of one is proved.
 //!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
-//! ([`fixed`]), one marks. An interval stops at an `Index` and at a
-//! `Const`, so each node is in the interval of one index, one `let` or one
+//! ([`fixed`]), one marks. An interval stops at an `Index`, at a `Const`
+//! and at a `Call`, and of a block, an `if` or a `match` reads the values
+//! only, so each node is in the interval of one index, one `let` or one
 //! end of a `for`. The walks recurse: they run after V-22, on a Core of at
 //! most `CORE_DEPTH_LIMIT` levels, on the stack of a command.
 
@@ -57,6 +59,11 @@ impl Iv {
     fn value(self) -> Option<u64> {
         (self.lo == self.hi).then_some(self.lo)
     }
+
+    /// The values of either.
+    fn join(self, o: Iv) -> Iv {
+        Iv { lo: self.lo.min(o.lo), hi: self.hi.max(o.hi) }
+    }
 }
 
 /// The variable of a `for` or a `Build` and its interval in the body ([`Env::variable`]).
@@ -74,9 +81,7 @@ pub struct Saved(LocalId, Option<Iv>, bool);
 /// where the body of a `for` begins and ends ([`Env::enter`], [`Env::leave`]).
 pub struct Env<'m> {
     parts: Parts<'m>,
-    /// By `ConstId`: the interval of each constant ([`consts`]).
-    consts: &'m [Option<Iv>],
-    below: &'m Below,
+    tables: &'m Tables,
     /// By `LocalId`: the interval of the local, where it has one.
     vars: Vec<Option<Iv>>,
     /// By `LocalId`: a local nothing writes, of one `let` at most ([`fixed`]).
@@ -87,23 +92,25 @@ pub struct Env<'m> {
 
 impl<'m> Env<'m> {
     /// The locals of the body of `f`; of none (a `const`), no local.
-    pub fn new(parts: Parts<'m>, (consts, below): (&'m [Option<Iv>], &'m Below), f: Option<&FnDef>) -> Env<'m> {
+    pub fn new(parts: Parts<'m>, tables: &'m Tables, f: Option<&FnDef>) -> Env<'m> {
         let n = f.map_or(0, |f| f.locals.len());
         let fixed =
             f.and_then(|f| Some((f.body.as_ref()?, &f.locals[..]))).map_or_else(Vec::new, |(b, ls)| fixed(b, ls));
-        Env { parts, consts, below, vars: vec![None; n], fixed, looped: vec![false; n] }
+        Env { parts, tables, vars: vec![None; n], fixed, looped: vec![false; n] }
     }
 
     /// The length the values of the field `i` of a value of `base` are below ([`below`]).
     pub fn below(&self, base: CTy, i: u32) -> Option<u32> {
         let Ok(&TyKind::Struct(t)) = self.parts.kind(base) else { return None };
-        self.below.get(&(t, i)).copied()
+        self.tables.below.get(&(t, i)).copied()
     }
 
-    /// Past `let l = e`: a local of one `let` that nothing writes has the interval of `e` here.
+    /// Past `let l = e`: a local of one `let` that nothing writes has the
+    /// interval of `e` here; of an array, the values of its elements when
+    /// `e` is of a table of constants (the normal form names a row of one).
     pub fn define(&mut self, l: LocalId, e: &Expr) {
         if self.fixed.get(l.0 as usize) == Some(&true) {
-            self.vars[l.0 as usize] = self.interval(e);
+            self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e));
         }
     }
 
@@ -168,7 +175,13 @@ impl<'m> Env<'m> {
         match &e.kind {
             ExprKind::Lit(Lit::Int(n)) => Iv::point(u64::try_from(*n).ok()?).within(max),
             ExprKind::Local(l) => self.vars.get(l.0 as usize).copied().flatten(),
-            ExprKind::Const(c) => self.consts.get(c.0 as usize).copied().flatten(),
+            ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
+            // Of the elements of a table of constants (an index out of it panics).
+            ExprKind::Index { base, .. } => self.leaves(base)?.within(max),
+            ExprKind::Call { fn_, .. } => self.rule(self.tables.rets.get(fn_.0 as usize)?.as_ref()?, max),
+            ExprKind::Block(b) => self.values([b]),
+            ExprKind::IfExpr { then, else_, .. } => self.values([then, else_]),
+            ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default)),
             ExprKind::Binary { op, lhs, rhs, .. } => self.binary(*op, lhs, rhs, max),
             // A widening keeps the value (§3.3); of a signed or wider type, none.
             ExprKind::Cast(x) => self.interval(x)?.within(max),
@@ -188,9 +201,7 @@ impl<'m> Env<'m> {
             | ExprKind::Unary(..)
             | ExprKind::Cmp { .. }
             | ExprKind::Logic { .. }
-            | ExprKind::Call { .. }
             | ExprKind::Prim { .. }
-            | ExprKind::Index { .. }
             | ExprKind::SpanOf(_)
             | ExprKind::Struct { .. }
             | ExprKind::Variant { .. }
@@ -199,13 +210,49 @@ impl<'m> Env<'m> {
             | ExprKind::Tuple(_)
             | ExprKind::Tag(_)
             | ExprKind::Payload { .. }
-            | ExprKind::IfExpr { .. }
-            | ExprKind::Switch { .. }
-            | ExprKind::Block(_)
             | ExprKind::Build { .. }
             | ExprKind::Move(_)
             | ExprKind::Dup(_)
             | ExprKind::Panic { .. } => None,
+        }
+    }
+
+    /// The values the blocks `bs` give, of those that give one: not of a
+    /// block that ends in a way out, of no value or of a value that panics
+    /// (nothing after runs). Of their values only: a local of a `let` in a
+    /// block is defined before (the walks ask after the children).
+    fn values<'b>(&self, bs: impl IntoIterator<Item = &'b Block>) -> Option<Iv> {
+        let gives = |b: &&'b Block| {
+            !b.diverges() && b.value.as_ref().is_some_and(|v| !matches!(v.kind, ExprKind::Panic { .. }))
+        };
+        let mut ivs = bs.into_iter().filter(gives).map(|b| self.interval(b.value.as_ref()?));
+        let first = ivs.next()??;
+        ivs.try_fold(first, |a, b| Some(a.join(b?)))
+    }
+
+    /// The values of the elements of `e`, an array a chain of indexes reads
+    /// of a constant or of a local defined so: those of its table.
+    fn leaves(&self, e: &Expr) -> Option<Iv> {
+        match &e.kind {
+            ExprKind::Index { base, .. } => self.leaves(base),
+            ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
+            ExprKind::Local(l) => self.vars.get(l.0 as usize).copied().flatten(),
+            _ => None,
+        }
+    }
+
+    /// The value of the initializer `e` of a constant, or of the elements of
+    /// an array of them at every depth: of an integer, its interval; of
+    /// an array, of those of its elements; of a node of another form, none.
+    fn table(&self, e: &Expr) -> Option<Iv> {
+        if self.max(e.ty).is_some() {
+            return self.interval(e);
+        }
+        match &e.kind {
+            ExprKind::Array(xs) => xs.iter().map(|x| self.table(x)).reduce(|a, b| Some(a?.join(b?)))?,
+            ExprKind::Repeat { elem, n } => (*n > 0).then(|| self.table(elem))?,
+            ExprKind::Const(_) | ExprKind::Index { .. } => self.leaves(e),
+            _ => None,
         }
     }
 
@@ -249,38 +296,77 @@ impl<'m> Env<'m> {
     /// The greatest value of `t` when it is `U8`, `U16` or `U32`.
     fn max(&self, t: CTy) -> Option<u64> {
         match self.parts.kind(t) {
-            Ok(TyKind::Int(k @ (IntKind::U8 | IntKind::U16 | IntKind::U32))) => Some((1 << k.bits()) - 1),
+            Ok(TyKind::Int(k @ (IntKind::U8 | IntKind::U16 | IntKind::U32))) => u64::try_from(k.range().1).ok(),
             _ => None,
         }
     }
 }
 
-/// By `ConstId`: the interval of each constant of `m`, of its initializer
-/// where no local is known. An initializer is read once, after the
-/// constants it reads, in a walk on a stack of its own: a chain of
-/// constants is no recursion (R-319), and the answer is the same in any
-/// order it is asked. A constant of a cycle (which the analysis rejects)
-/// reads none of the cycle.
-pub fn consts(m: &Module) -> Vec<Option<Iv>> {
+/// What an interval reads of a module, which the stage and the verifier
+/// make each once with [`tables`] (D-15, V-25).
+pub struct Tables {
+    /// By `ConstId`: of a constant of `U8`, `U16` or `U32`, or of an array
+    /// of them at any depth, the values of its initializer (`Env::table`),
+    /// where no local is known.
+    consts: Vec<Option<Iv>>,
+    /// By `FnId`: the value of a body of no statement, of a literal or a
+    /// constant (`len` of an array); a node, so that a constant may call
+    /// one and one return a constant.
+    rets: Vec<Option<Expr>>,
+    pub(crate) below: Below,
+}
+
+pub fn tables(m: &Module) -> Tables {
+    let atom = |v: &&Expr| matches!(v.kind, ExprKind::Lit(Lit::Int(_)) | ExprKind::Const(_));
+    let ret = |b: &Block| b.value.as_deref().filter(|v| b.stmts.is_empty() && atom(v)).cloned();
+    let rets = m.fns.iter().map(|f| f.body.as_ref().and_then(ret)).collect();
+    let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below: below(m) };
+    consts(m, &mut tables);
+    tables
+}
+
+/// [`Tables::consts`] of `m`. An initializer is read once, after the
+/// constants it reads (through a call of [`Tables::rets`] too), in a walk on
+/// a stack of its own: a chain of constants is no recursion (R-319), and the
+/// answer is the same in any order it is asked. A constant of a cycle (which
+/// the analysis rejects) reads none of the cycle; one of another type is
+/// not read.
+fn consts(m: &Module, t: &mut Tables) {
     let n = m.consts.len();
-    let (mut table, mut seen) = (vec![None; n], vec![false; n]);
-    // A constant reads no field of a state.
-    let (parts, none) = (Parts { tys: &m.tys, types: &m.types }, Below::new());
+    let parts = Parts { tys: &m.tys, types: &m.types };
+    let mut seen = vec![false; n];
+    let read = |e: &Expr| match &e.kind {
+        ExprKind::Const(d) => Some(*d),
+        ExprKind::Call { fn_, .. } => match t.rets.get(fn_.0 as usize) {
+            Some(Some(Expr { kind: ExprKind::Const(d), .. })) => Some(*d),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (mut reads, env) = (vec![Vec::new(); n], Env::new(parts, t, None));
+    for (c, k) in m.consts.iter().enumerate() {
+        let mut leaf = k.ty;
+        while let Ok(&TyKind::Array(e, _)) = parts.kind(leaf) {
+            leaf = e;
+        }
+        seen[c] = env.max(leaf).is_none();
+        if !seen[c] {
+            walk_expr(&k.init, &mut |e| reads[c].extend(read(e)));
+        }
+    }
     for root in 0..n {
         let mut stack = vec![(root, false)];
-        while let Some((c, read)) = stack.pop() {
-            if read {
-                table[c] = Env::new(parts, (&table, &none), None).interval(&m.consts[c].init);
+        while let Some((c, done)) = stack.pop() {
+            if done {
+                let iv = Env::new(parts, t, None).table(&m.consts[c].init);
+                t.consts[c] = iv;
             } else if !std::mem::replace(&mut seen[c], true) {
                 stack.push((c, true));
-                walk_expr(&m.consts[c].init, &mut |e| match e.kind {
-                    ExprKind::Const(d) if seen.get(d.0 as usize) == Some(&false) => stack.push((d.0 as usize, false)),
-                    _ => {}
-                });
+                let unseen = reads[c].iter().filter(|d| seen.get(d.0 as usize) == Some(&false));
+                stack.extend(unseen.map(|d| (d.0 as usize, false)));
             }
         }
     }
-    table
 }
 
 /// By (type, field number): the length `N` every value of the field is
@@ -288,7 +374,7 @@ pub fn consts(m: &Module) -> Vec<Option<Iv>> {
 /// (`StateField::below`). The verifier proves it of every write (V-26).
 pub type Below = HashMap<(TypeId, u32), u32>;
 
-pub fn below(m: &Module) -> Below {
+fn below(m: &Module) -> Below {
     let fields = m.flows.iter().flat_map(|f| &f.states).flat_map(|(t, fs)| (0..).zip(fs).map(move |(i, f)| (*t, i, f)));
     fields.filter_map(|(t, i, f)| Some(((t, i), f.below?))).collect()
 }
@@ -366,11 +452,11 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
 /// By function, the locals nothing writes ([`fixed`]), which the
 /// normalization reads (what is dropped writes nothing).
 pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
-    let (consts, below) = (consts(m), below(m));
+    let tables = tables(m);
     let Module { tys, types, fns, .. } = m;
     let mut fixed = Vec::with_capacity(fns.len());
     for f in fns.iter_mut() {
-        let env = Env::new(Parts { tys, types }, (&consts, &below), Some(f));
+        let env = Env::new(Parts { tys, types }, &tables, Some(f));
         let mut mark = Mark { env, locals: &f.locals, marked: false };
         if let Some(b) = &mut f.body {
             mark.block(b);

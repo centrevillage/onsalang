@@ -612,7 +612,8 @@ fn a_form_at_the_value_reads_what_its_arms_read() {
     // its arm reads `a` before the place writes it.
     let body =
         "  var ys = xs\n  var a: U32 = 1\n  ys[({\n    a = 5\n    0\n  })] = if c { a } else { 0 }\n  ys[0] +% a";
-    written(&f(body), &["let __t: U32 = if c {\n    a\n", "a = 5:U32", "ys[0:U32] = __t"]);
+    // The index of the block is proved in range (W8-19): `known`.
+    written(&f(body), &["let __t: U32 = if c {\n    a\n", "a = 5:U32", "ys[known 0:U32] = __t"]);
 }
 
 #[test]

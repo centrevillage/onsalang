@@ -119,14 +119,14 @@ pub fn normal_errors(m: &Module) -> Vec<Broken> {
 fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     depth::module(m)?;
     ids::table(m)?;
-    // V-25 reads the intervals of the constants and the fields below a length, as the stage does.
-    let (consts, below) = (crate::bounds::consts(m), crate::bounds::below(m));
+    // V-25 reads the tables of the intervals the stage reads.
+    let tables = crate::bounds::tables(m);
     let leaves = owned::leaves(m);
     for c in &m.consts {
         let mut v = V {
             m,
             f: None,
-            env: Env::new(Parts { tys: &m.tys, types: &m.types }, (&consts, &below), None),
+            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None),
             visible: Vec::new(),
             aliases: crate::alias::Table::default(),
             aliased: aliased::Aliased::default(),
@@ -170,7 +170,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         let mut v = V {
             m,
             f: Some(f),
-            env: Env::new(Parts { tys: &m.tys, types: &m.types }, (&consts, &below), Some(f)),
+            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some(f)),
             visible: vec![false; f.locals.len()],
             aliases,
             aliased,
