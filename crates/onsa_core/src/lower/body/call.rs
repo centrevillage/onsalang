@@ -45,10 +45,11 @@ pub(crate) fn of_type(e: Expr, want: CTy, tys: &Types) -> R<Expr> {
     }
 }
 
-/// The block `b` of a merge of the type `want` (the tail of a block, an
-/// arm of a `match` of no block): of a `fn!`, its value converted
-/// ([`of_type`]: sema records the tail of its own type), else as it is. An
-/// arm of an `if` is a block, whose type sema records the merge's.
+/// The block `b` of a merge of the type `want` (an arm of an `if` or a
+/// `match`, the tail of a block): of a `fn!`, its value converted
+/// ([`of_type`]), else as it is. Every merge calls it of its own type, as
+/// sema records an arm of the type of the merge where one is expected and
+/// of its own where none is (a callee), so a value is converted once.
 pub(super) fn fit_value(mut b: Block, want: CTy, tys: &Types) -> R<Block> {
     if matches!(tys.kind(want), TyKind::Closure(_))
         && let Some(v) = b.value.take()

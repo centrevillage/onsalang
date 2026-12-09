@@ -1,0 +1,73 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§6.1", "§8.1", "§9.1"]
+
+// W8-09 b2f: an anonymous function with two `move _` arguments drops each of them on every way out of its body
+// (§8.1: "`move _` の引数は引数の全体"; §5.4: `_` binds no name, so the value it owns is dropped; §6.1: `return` leaves
+// the innermost function; §9.1: a `?` leaves where `return` does). The ways out are the end of the body, a `return`
+// and a `?`, in a closure that captures and in one that captures nothing. The drops are not values; the values of the
+// calls are worked out by hand. The closures of one `move _` are in closure_exits_run.onsa and closure_capture_run.onsa.
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn call2(f: fn!(move Buf[F32], move Buf[F32], U32) -> U32 uses {Alloc}, n: U32) -> U32 uses {Alloc} {
+  f.(mk(n), mk(n + 1), n)
+}
+
+fn call2_opt(f: fn!(move Buf[F32], move Buf[F32], Option[U32]) -> Option[U32] uses {Alloc}, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  f.(mk(2), mk(3), o)
+}
+
+test "two move _ arguments of a closure that captures, at a return and at the end" {
+  let base: U32 = 10
+  // n = 2 returns base = 10; n = 3 is 3 + 10
+  let r = call2(fn(move _: Buf[F32], move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+    if n == 2 {
+      return base
+    }
+    n + base
+  }, 2)
+  assert r == 10
+  let s = call2(fn(move _: Buf[F32], move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+    if n == 2 {
+      return base
+    }
+    n + base
+  }, 3)
+  assert s == 13
+}
+
+test "two move _ arguments of a closure that captures nothing, at a return and at the end" {
+  let f = fn(move _: Buf[F32], move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+    if n == 2 {
+      return 7
+    }
+    n * 2
+  }
+  assert call2(f, 2) == 7
+  assert call2(f, 4) == 8
+}
+
+test "two move _ arguments at a ?" {
+  let base: U32 = 10
+  // None leaves at the ?; Some(1) is Some(1 + 10)
+  let a = call2_opt(fn(move _: Buf[F32], move _: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+    let v = o?
+    Some(v + base)
+  }, None)
+  assert a == None
+  let b = call2_opt(fn(move _: Buf[F32], move _: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+    let v = o?
+    Some(v + base)
+  }, Some(1))
+  assert b == Some(11)
+  let g = fn(move _: Buf[F32], move _: Buf[F32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+    let v = o?
+    Some(v * 3)
+  }
+  assert call2_opt(g, None) == None
+  assert call2_opt(g, Some(4)) == Some(12)
+}

@@ -227,13 +227,11 @@ impl<'m> Interp<'m> {
     }
 
     /// `e` given `mode`, as [`Interp::eval_args`] gives an argument (and a
-    /// closure a capture, borrowed).
+    /// closure a capture, borrowed): by its place where the backends pass it
+    /// by address ([`Mode::by_address`]), in the normal form, and an `inout`
+    /// always (written through, a span too).
     fn eval_arg(&self, f: &mut Frame, mode: Mode, e: &Expr) -> R<ArgVal> {
-        let by_place = match mode {
-            Mode::Inout => true,
-            Mode::Borrow => self.m.form == Form::Normal && self.m.tys.is_aggregate(e.ty),
-            Mode::Move => false,
-        };
+        let by_place = mode == Mode::Inout || (self.m.form == Form::Normal && mode.by_address(&self.m.tys, e.ty));
         match e.as_place().filter(|_| by_place) {
             Some(p) => Ok(ArgVal::Place(self.resolve_place(f, &p, e.span)?)),
             None => Ok(ArgVal::Val(self.eval(f, e)?)),

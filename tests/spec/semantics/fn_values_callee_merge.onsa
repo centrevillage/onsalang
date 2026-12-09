@@ -1,0 +1,145 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.7", "§8.1", "§6.1", "§3.5"]
+
+// W8-09 b2f: a merge of a `fn!` value and a `fn` value that is called where it is (spec §4.7 "関数型の合わせ": the type of
+// an `if`, a `match` or a block of no expected type whose arms are function types is their merge, with `!` when one arm is
+// a `fn!` one, an `if` in an arm and an `else if` chain count in the same merge; §8.1 rule 4: a `fn` value goes where a
+// `fn!` is expected; §6.1: a closure that captures is a `fn!`; §3.5: the callee is evaluated, then the arguments). The
+// callee of `.(` has no expected type, so the merge is the `fn!` one and the taken arm is called. In every test `f` is the
+// `fn!` (`inc` passed to a `fn!` parameter, or a closure that adds `k`) and `h` is `dbl`; the value of each call is the
+// same call written by name, worked out in the comment.
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn takeb(f: fn!(U32) -> U32) -> U32 {
+  f.(3)
+}
+
+fn callee_if(c: Bool, f: fn!(U32) -> U32, h: fn(U32) -> U32, x: U32) -> U32 {
+  (if c { f } else { h }).(x)
+}
+
+fn callee_paren_if(c: Bool, f: fn!(U32) -> U32, h: fn(U32) -> U32, x: U32) -> U32 {
+  ((if c { f } else { h })).(x)
+}
+
+fn callee_block(c: Bool, f: fn!(U32) -> U32, h: fn(U32) -> U32, x: U32) -> U32 {
+  ({
+    let _ = 1
+    if c { h } else { f }
+  }).(x)
+}
+
+fn callee_if_else_if(c: Bool, d: Bool, f: fn!(U32) -> U32, h: fn(U32) -> U32, x: U32) -> U32 {
+  (if c { f } else if d { h } else { f }).(x)
+}
+
+fn callee_if_nested(c: Bool, d: Bool, f: fn!(U32) -> U32, h: fn(U32) -> U32, x: U32) -> U32 {
+  (if c { if d { h } else { f } } else { h }).(x)
+}
+
+fn callee_if_lit(c: Bool, f: fn!(U32) -> U32, x: U32) -> U32 {
+  (if c { f } else { fn(y: U32) -> U32 { y } }).(x)
+}
+
+fn callee_if_cap_cap(c: Bool, n: U32, x: U32) -> U32 {
+  (if c { fn(y: U32) -> U32 { y + 1 } } else { fn(y: U32) -> U32 { y + n } }).(x)
+}
+
+fn callee_if_in_cap_closure(c: Bool, n: U32, h: fn(U32) -> U32) -> U32 {
+  takeb(fn(x: U32) -> U32 { (if c { fn(y: U32) -> U32 { y + n } } else { h }).(x) })
+}
+
+fn merges(c: Bool) -> U32 {
+  let k: U32 = 5
+  let a = callee_if(c, inc, dbl, 3)
+  let b = callee_paren_if(!c, inc, dbl, 4)
+  let d = callee_block(c, fn(y: U32) -> U32 { y + k }, dbl, 2)
+  let e = callee_if_else_if(false, c, inc, dbl, if c { 4 } else { 5 })
+  let g = callee_if_nested(true, c, inc, dbl, if c { 2 } else { 3 })
+  let m = callee_if_lit(!c, inc, if c { 4 } else { 6 })
+  let p = callee_if_cap_cap(c, k, if c { 3 } else { 1 })
+  let q = callee_if_in_cap_closure(!c, 3, dbl)
+  a + b + d + e + g + m + p + q
+}
+
+test "the callee is an if of a fn! value and a fn value" {
+  let k: U32 = 10
+  // inc(3) = 4, dbl(3) = 6
+  assert callee_if(true, inc, dbl, 3) == inc(3)
+  assert callee_if(true, inc, dbl, 3) == 4
+  assert callee_if(false, inc, dbl, 3) == dbl(3)
+  assert callee_if(false, inc, dbl, 3) == 6
+  // the closure adds k: 3 + 10 = 13
+  assert callee_if(true, fn(y: U32) -> U32 { y + k }, dbl, 3) == 13
+  assert callee_if(false, fn(y: U32) -> U32 { y + k }, dbl, 3) == 6
+}
+
+test "the callee is an if in parentheses" {
+  assert callee_paren_if(true, inc, dbl, 7) == inc(7)
+  assert callee_paren_if(true, inc, dbl, 7) == 8
+  assert callee_paren_if(false, inc, dbl, 7) == dbl(7)
+  assert callee_paren_if(false, inc, dbl, 7) == 14
+}
+
+test "the callee is a block whose tail is the if" {
+  let k: U32 = 10
+  // the arms are the other way round: c takes h
+  assert callee_block(true, inc, dbl, 5) == dbl(5)
+  assert callee_block(true, inc, dbl, 5) == 10
+  assert callee_block(false, inc, dbl, 5) == inc(5)
+  assert callee_block(false, inc, dbl, 5) == 6
+  assert callee_block(false, fn(y: U32) -> U32 { y + k }, dbl, 5) == 15
+}
+
+test "an else if chain is the same merge" {
+  assert callee_if_else_if(true, true, inc, dbl, 4) == inc(4)
+  assert callee_if_else_if(true, true, inc, dbl, 4) == 5
+  assert callee_if_else_if(false, true, inc, dbl, 4) == dbl(4)
+  assert callee_if_else_if(false, true, inc, dbl, 4) == 8
+  assert callee_if_else_if(false, false, inc, dbl, 4) == inc(4)
+  assert callee_if_else_if(false, false, inc, dbl, 4) == 5
+}
+
+test "an if in an arm is the same merge" {
+  assert callee_if_nested(true, true, inc, dbl, 6) == dbl(6)
+  assert callee_if_nested(true, true, inc, dbl, 6) == 12
+  assert callee_if_nested(true, false, inc, dbl, 6) == inc(6)
+  assert callee_if_nested(true, false, inc, dbl, 6) == 7
+  assert callee_if_nested(false, false, inc, dbl, 6) == dbl(6)
+  assert callee_if_nested(false, false, inc, dbl, 6) == 12
+}
+
+test "an arm is an anonymous function that captures nothing" {
+  // the literal is the identity
+  assert callee_if_lit(true, inc, 9) == inc(9)
+  assert callee_if_lit(true, inc, 9) == 10
+  assert callee_if_lit(false, inc, 9) == 9
+}
+
+test "the arms are a closure that captures nothing and one that captures" {
+  // y + 1, and y + n with n = 20
+  assert callee_if_cap_cap(true, 20, 3) == 4
+  assert callee_if_cap_cap(false, 20, 3) == 23
+}
+
+test "the merge is called in a closure that captures" {
+  // takeb calls its argument with 3: 3 + n with n = 4, or dbl(3) = 6
+  assert callee_if_in_cap_closure(true, 4, dbl) == 7
+  assert callee_if_in_cap_closure(false, 4, dbl) == dbl(3)
+  assert callee_if_in_cap_closure(false, 4, dbl) == 6
+}
+
+test "the merges of one function add up" {
+  // a to q in the order of the lets: 4 + 8 + 4 + 8 + 4 + 4 + 4 + 6 = 42, and 6 + 5 + 7 + 6 + 4 + 7 + 6 + 6 = 47
+  assert merges(true) == 42
+  assert merges(false) == 47
+}
