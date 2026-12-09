@@ -203,8 +203,9 @@ impl Mixed<'_> {
     /// another place (§18.1).
     fn outside(&self, w: &Walk) -> Option<Fix> {
         let Place::Delay(Delay::Prev, call) = self.place else { return None };
+        let inner = w.ast.without_parens(self.root);
         let ExprKind::Binary { op: op @ (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div), lhs, rhs, .. } =
-            w.ast.expr(self.root).kind
+            w.ast.expr(inner).kind
         else {
             return None;
         };
@@ -218,10 +219,14 @@ impl Mixed<'_> {
         if Mix::new(w, Some(call.expr)).mixed().iter().any(mixes) {
             return None;
         }
-        let [call_at, l, r, e_at] = [call.expr, lhs, rhs, e].map(|y| w.ast.expr(y).span);
+        // `arg_at` is the argument, `in_at` the operation in its parentheses (§3.1), which the candidate takes off.
+        let [call_at, arg_at, in_at, e_at] = [call.expr, self.root, inner, e].map(|y| w.ast.expr(y).span);
         let text = |start, end| Span { start, end, ..call_at }.text_in(w.text);
-        let (open, close) = (text(call_at.start, l.start), text(r.end, call_at.end));
-        if open.contains("//") || close.trim() != ")" {
+        let (open, close) = (text(call_at.start, arg_at.start), text(arg_at.end, call_at.end));
+        if text(call_at.start, in_at.start).contains("//")
+            || text(in_at.end, arg_at.end).contains("//")
+            || close.trim() != ")"
+        {
             return None;
         }
         let root = w.cx.pending.iter().map(|p| p.init).chain(w.cx.output);
@@ -229,16 +234,19 @@ impl Mixed<'_> {
         let wrap = place.slot.wraps(Form::Binary(op));
         let at = |offset, s: &str| Edit::insert(call_at.file, offset, s);
         let cut = |start, end, s: &str| Edit::replace(Span { start, end, ..call_at }, s);
-        let edits = match (e == lhs, wrap) {
+        let mut edits = match (e == lhs, wrap) {
             (true, true) => vec![at(call_at.start, "("), at(e_at.end, ")")],
             (true, false) => vec![at(e_at.end, ")"), cut(call_at.end - 1, call_at.end, "")],
             // The `(` of the call stays (§18.1, the least edit).
             (false, true) => {
-                let paren = open.find('(').map_or(l.start, |i| call_at.start + i as u32);
+                let paren = open.find('(').map_or(arg_at.start, |i| call_at.start + i as u32);
                 vec![cut(call_at.start, paren, ""), at(e_at.start, open.trim_end()), at(call_at.end, ")")]
             }
-            (false, false) => vec![cut(call_at.start, l.start, ""), at(e_at.start, open.trim_end())],
+            (false, false) => vec![cut(call_at.start, arg_at.start, ""), at(e_at.start, open.trim_end())],
         };
+        if arg_at != in_at {
+            edits.extend([cut(arg_at.start, in_at.start, ""), cut(in_at.end, arg_at.end, "")]);
+        }
         Some(Fix::new("delay the event value alone, per event", edits))
     }
 

@@ -98,10 +98,6 @@ pub fn another_parameter_type_given_to_a_function() -> U32 {
 
 // ---------------------------------------------------------------- not written directly at the argument, or more than the modes differ
 
-pub fn in_parentheses() -> U32 {
-  apply((fn(k: U32) -> U32 { k + 1 }), 2)                        //~ E0401
-}
-
 pub fn another_result_type() -> U32 {
   apply(fn(k: U32) -> Bool { true }, 2)                          //~ E0401
 }

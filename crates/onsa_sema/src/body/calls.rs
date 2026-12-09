@@ -485,8 +485,7 @@ impl<'a> Checker<'a> {
             match view {
                 None => {
                     let x = self.ast.without_parens(arg.expr);
-                    let kind = &self.expr(arg.expr).kind;
-                    self.arg_closure = matches!(kind, ExprKind::Closure { .. }).then_some(arg.expr);
+                    self.arg_closure = matches!(self.expr(x).kind, ExprKind::Closure { .. }).then_some(x);
                     self.arg_literal = Some((x, mode));
                     let param = self.arg_of(decl, k, (mode, pt));
                     self.with_why(Why { text: why.clone(), param }, pt, |ck| ck.check_expr(arg.expr, Some(pt)))?;

@@ -8,7 +8,7 @@
 // `fn(e) { … }` の `e` は既定のモード）"): the anonymous function is written directly as an argument, the expected type has `move` where the written one has the
 // default mode, and the number and the types of the parameters are the same, so each of these has one candidate, which adds `move` to the parameter. The argument is of `map_err`
 // (with the types written, and left out: the mode is the default either way), before `?`, in a chain, and of a function of the program (also with two parameters, of
-// which only the first is `move`, and in the body of another anonymous function). All parameters are Copy values, so the candidate is the whole change (§5.2: a `move`
+// which only the first is `move`, and in the body of another anonymous function, and in redundant parentheses). All parameters are Copy values, so the candidate is the whole change (§5.2: a `move`
 // parameter of a Copy value is not marked at the call; the cases with a candidate that leaves another error are not written). The one case with `clean` is
 // fixes/e0401_lambda_move_mark.onsa. One error per function (P-01); the last function is fine.
 
@@ -81,6 +81,11 @@ pub fn of_two_parameters_that_are_both_move() -> U32 {
 
 pub fn at_a_generic_function_type() -> Result[U32, High] {
   lift_gen(read_low(), fn(e: Low) -> High { High.Wrapped(e) })   //~ E0401
+}
+
+// Redundant parentheses around the anonymous function (§3.1, R-570): it is written directly as the argument all the same.
+pub fn in_parentheses() -> U32 {
+  apply((fn(k: U32) -> U32 { k + 1 }), 2)                        //~ E0401
 }
 
 pub fn fine() -> Result[U32, High] {

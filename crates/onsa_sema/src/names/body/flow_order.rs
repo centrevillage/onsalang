@@ -97,10 +97,16 @@ impl Walker<'_> {
     /// callee, where it would leave the error of the call (S-1108). The one
     /// place of that judgment.
     fn candidate_reach(&self, nodes: &[ExprId]) -> Option<Reach> {
-        let callee = self
-            .order
-            .callee
-            .is_some_and(|(c, marked)| nodes.first() == Some(&c) || (marked && nodes.last() == Some(&c)));
+        let ast = self.ast;
+        let callee = self.order.callee.is_some_and(|(c, marked)| {
+            // Through parentheses (§3.1): `(b).m!(x)` is `b.m!(x)`, `(g).(x)` is `g.(x)`.
+            let c = ast.without_parens(c);
+            let head = match ast.expr(c).kind {
+                ExprKind::Field { base, .. } => ast.without_parens(base),
+                _ => c,
+            };
+            nodes.first() == Some(&c) || (marked && (nodes.last() == Some(&c) || nodes.last() == Some(&head)))
+        });
         (!nodes.is_empty() && !callee).then_some(self.order.reach)
     }
 

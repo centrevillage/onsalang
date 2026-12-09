@@ -89,14 +89,15 @@ pub(crate) fn literal(ast: &Ast, e: ExprId) -> Option<Literal> {
 
 /// The candidate of the E0401 at the value `e` of `@param` on an input of
 /// the type `ty` (§11.7, S-200): when the whole of `e` is a number literal
-/// (under a prefix `-` too, under no parentheses) of the other kind, the
+/// (under a prefix `-` and parentheses too, §3.1) of the other kind, the
 /// literal of the kind of `ty` with the same value (`1` → `1.0`, `0x10` →
 /// `16.0`, `2.00` → `2`), and none for a fraction, a value out of the
 /// type, `-` on an unsigned type or `-0` on a float type. It replaces the
 /// literal, keeping `-`.
 pub(crate) fn candidate(ast: &Ast, e: ExprId, ty: &Ty) -> Option<(Span, Fix)> {
+    let e = ast.without_parens(e);
     let (lit, negative) = match &ast.expr(e).kind {
-        ExprKind::Unary { op: UnOp::Neg, expr } => (*expr, true),
+        ExprKind::Unary { op: UnOp::Neg, expr } => (ast.without_parens(*expr), true),
         _ => (e, false),
     };
     let text = match (&ast.expr(lit).kind, ty) {

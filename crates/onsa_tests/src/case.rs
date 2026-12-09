@@ -86,7 +86,7 @@ pub fn target_names(loaded: &Loaded) -> Vec<String> {
 /// cannot be read. `tests/` itself is never a package, even with an `onsa.toml`.
 pub fn collect(root: &Path) -> (Vec<Case>, Vec<String>) {
     let top = root.join(TESTS);
-    let (cases, mut errors) = scan(root, &top);
+    let (cases, mut errors) = scan(root, &top, None);
     if top.join("onsa.toml").exists() {
         errors
             .push(format!("{TESTS}/onsa.toml: the root of the cases is not a package; move it into a case directory"));
@@ -96,11 +96,17 @@ pub fn collect(root: &Path) -> (Vec<Case>, Vec<String>) {
 
 /// Every case under `root/tests/heavy`, as [`collect`].
 pub fn collect_heavy(root: &Path) -> (Vec<Case>, Vec<String>) {
-    scan(root, &root.join(HEAVY))
+    scan(root, &root.join(HEAVY), None)
 }
 
-/// The cases under `top`, sorted by path: [`EXCLUDED`] holds none, but when it is `top` itself.
-fn scan(root: &Path, top: &Path) -> (Vec<Case>, Vec<String>) {
+/// The single-file cases of [`collect`] whose paths `keep` takes, read alone (no package is read).
+pub fn collect_files(root: &Path, keep: &dyn Fn(&str) -> bool) -> (Vec<Case>, Vec<String>) {
+    scan(root, &root.join(TESTS), Some(keep))
+}
+
+/// The cases under `top`, sorted by path: [`EXCLUDED`] holds none, but when it is `top` itself. With `files`,
+/// only the single files whose paths it takes.
+fn scan(root: &Path, top: &Path, files: Option<&dyn Fn(&str) -> bool>) -> (Vec<Case>, Vec<String>) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
     let mut stack = vec![top.to_path_buf()];
@@ -110,7 +116,7 @@ fn scan(root: &Path, top: &Path) -> (Vec<Case>, Vec<String>) {
             continue;
         }
         if d != top && d.join("onsa.toml").exists() {
-            out.push(read_package(root, &d));
+            out.extend(files.is_none().then(|| read_package(root, &d)));
             continue;
         }
         let entries = match std::fs::read_dir(&d) {
@@ -130,7 +136,7 @@ fn scan(root: &Path, top: &Path) -> (Vec<Case>, Vec<String>) {
             };
             if p.is_dir() {
                 stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "onsa") {
+            } else if p.extension().is_some_and(|x| x == "onsa") && files.is_none_or(|keep| keep(&rel_path(root, &p))) {
                 out.push(read_file(root, &p));
             }
         }

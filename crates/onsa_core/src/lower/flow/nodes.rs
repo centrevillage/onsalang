@@ -94,8 +94,9 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
 /// its `Build` made in `l` (§12.7, R-565), which later references read, not
 /// in `t` copied to `l`. No other place stands for `l` there: a `let` of
 /// the flow is lowered at its own stage, which reads it from no field
-/// (`FlowInfo::from_state`).
+/// (`FlowInfo::from_state`). The `par` may be in parentheses (§3.1).
 pub(crate) fn made_in(cx: &mut FnCx, (pat, init): (onsa_syntax::ast::PatId, ExprId), v: &mut Expr) {
+    let init = cx.ast.without_parens(init);
     let bind = matches!(cx.ast.pat(pat).kind, onsa_syntax::ast::PatKind::Bind(_));
     let (Some(f), Some(&l), true) = (cx.flow.as_mut(), cx.info.pat_locals.get(&pat), bind) else { return };
     let ExprKind::Block(b) = &mut v.kind else { return };

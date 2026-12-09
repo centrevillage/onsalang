@@ -335,7 +335,7 @@ fn the_order_of_the_declarations_reports_each_cycle_once() {
 /// The candidate of the E0401 of a value of `@param` (§11.7, S-200) is the
 /// literal with the same value, read exactly from the digits: a whole number
 /// in any spelling, never a fraction a rounding would hide, nothing out of
-/// the type, nothing under parentheses.
+/// the type; under parentheses too (§3.1, R-570).
 #[test]
 fn param_value_candidates_keep_the_value() {
     let cases = [
@@ -352,8 +352,8 @@ fn param_value_candidates_keep_the_value() {
         ("I8", "128.0", None),
         ("U8", "-0.0", None),
         ("U32", "4294967296.0", None),
-        ("I32", "(2.0)", None),
-        ("F32", "-(3)", None),
+        ("I32", "(2.0)", Some("2")),
+        ("F32", "-(3)", Some("3.0")),
         ("F32", "-0", None),
         ("I8", "-0.0", Some("0")),
     ];

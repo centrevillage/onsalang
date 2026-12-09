@@ -167,10 +167,11 @@ impl Walk<'_> {
     /// §12.2, S-1043 C2): a string with an interpolation, the result of a
     /// call of a function, or a literal whose own type is not Dup (an
     /// aggregate, a unit variant; a value in a literal that is Dup is made by
-    /// an expression in it). A value that needs no drop (§5.4, S-1076) is
-    /// none of these.
+    /// an expression in it), in parentheses too (§3.1). A value that needs no
+    /// drop (§5.4, S-1076) is none of these.
     fn made(&mut self, e: ExprId, ty: TyId) -> Option<&'static str> {
         let (ast, body) = (self.ast, self.body);
+        let e = ast.without_parens(e);
         // `literal`: a literal, whose own type is to be Dup.
         let (what, literal) = match &ast.expr(e).kind {
             ExprKind::Lit(Lit::Str(s)) if s.value().is_none() => ("a string with an interpolation", false),

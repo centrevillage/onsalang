@@ -439,7 +439,7 @@ pub(super) fn lower_block_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<
 
 fn scope_block(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Block> {
     let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, cx.expr(e).span)?;
-    match &cx.expr(e).kind {
+    match &cx.expr(cx.ast.without_parens(e)).kind {
         AK::Block(b) => lower_block(lw, cx, b, ty),
         _ => {
             let v = lower_expr(lw, cx, e)?;
@@ -661,11 +661,10 @@ fn lower_expr_stmt(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stm
 }
 
 /// The root of the statement `s` (`FnCx::root`): the value of a `let` or a
-/// `var`, the expression of an expression statement.
+/// `var`, the expression of an expression statement, without its parentheses.
 fn root_of(ast: &Ast, s: StmtId) -> Option<ExprId> {
     match &ast.stmt(s).kind {
-        AS::Let { init, .. } | AS::Var { init, .. } => Some(*init),
-        AS::Expr(e) => Some(ast.without_parens(*e)),
+        AS::Let { init: e, .. } | AS::Var { init: e, .. } | AS::Expr(e) => Some(ast.without_parens(*e)),
         _ => None,
     }
 }

@@ -67,7 +67,8 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
         ExprKind::Array(elems) => elems.iter().map(|&x| eval(ck, x)).collect::<Option<Vec<_>>>().map(ConstValue::Array),
         ExprKind::Repeat { elem, len } => {
             let v = eval(ck, *elem)?;
-            let n = match ck.body_type(*len).and_then(|_| match &ck.expr(*len).kind {
+            // The type and the constant are recorded at the whole length (`const_len`), its literal in parentheses too.
+            let n = match ck.body_type(*len).and_then(|_| match &ck.expr(ck.ast.without_parens(*len)).kind {
                 ExprKind::Lit(Lit::Int { value, .. }) => Some(*value as usize),
                 _ => None,
             }) {
