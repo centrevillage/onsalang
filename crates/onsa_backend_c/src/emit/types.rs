@@ -41,7 +41,23 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
                     _ => {}
                 }
             }
-            TyKind::FnPtr(_) | TyKind::Closure(_) => return Err(unsupported(no_span(), Feature::FnValues, &[])),
+            // `typedef R (*name)(params);`, the parameters as a function has them.
+            TyKind::FnPtr(sig) => {
+                // Its types are declared first: they are defined after it (`TypeNames::registered`).
+                let types = sig.params.iter().map(|p| p.1).chain([sig.ret]);
+                s.extend(types.filter_map(|t| forward(cx, t)).map(|d| d + "\n"));
+                let sret = cx.m.tys.sret(sig.ret);
+                let ret = result_c(cx, sig.ret, sret);
+                let out = sret.then(|| format!("{}*", cx.names.name(sig.ret)));
+                let ps: Vec<String> =
+                    out.into_iter().chain(sig.params.iter().map(|&(m, t)| param_c(cx, m, t).0)).collect();
+                let plist = if ps.is_empty() { "void".to_string() } else { ps.join(", ") };
+                let _ = writeln!(s, "typedef {ret} (*{name})({plist});");
+            }
+            // None until U5b of W8-09: a function that holds a value of it stops
+            // with the E0200 of function values where it does (a `Closure`, an
+            // `AsClosure`, a parameter of it), so no C names it.
+            TyKind::Closure(_) => {}
             TyKind::Buf(_) => return Err(unsupported(no_span(), Feature::Buf, &[])),
             _ => {}
         },
@@ -112,6 +128,25 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
         }
     }
     Ok(s)
+}
+
+/// The declaration of the C type `t` before its definition, as [`type_def`]
+/// names it; `None` of a scalar, `()` and a function type (defined before).
+fn forward(cx: &mut Cx, t: CTy) -> Option<String> {
+    Some(match cx.kind(t) {
+        TyKind::Struct(id) | TyKind::Enum(id) => {
+            let name = cx.names.def(*id);
+            match cx.header_params.get(id) {
+                Some(hdr) => format!("typedef {hdr} {name};"),
+                None => format!("typedef struct {} {name};", cx.names.tags.get(id).unwrap_or(&name)),
+            }
+        }
+        TyKind::Array(..) | TyKind::Tuple(_) | TyKind::Span(_) | TyKind::Buf(_) => {
+            let name = cx.names.name(t);
+            format!("typedef struct {name} {name};")
+        }
+        _ => return None,
+    })
 }
 
 /// The variants whose payload covers less than the union `u` of their

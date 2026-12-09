@@ -264,16 +264,13 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// An expression evaluated for its effects only.
     pub(super) fn expr_stmt(&mut self, e: &Expr) -> R<()> {
         match &e.kind {
-            ExprKind::Call { callee: Callee::Value(_), .. } => Err(unsupported(e.span, Feature::FnValues, &[])),
-            ExprKind::Call { callee: Callee::Fn(fn_), args } => {
-                let def = self.cx.m.fn_(*fn_);
-                if def.sret {
-                    let ret = def.ret;
-                    let (t, tn) = self.temp(ret);
+            ExprKind::Call { callee, args } => {
+                if self.sret(callee) {
+                    let (t, tn) = self.temp(e.ty);
                     self.line(&format!("{tn} {t};"));
-                    return self.assign_into(&t, ret, e);
+                    return self.assign_into(&t, e.ty, e);
                 }
-                let call = self.call_value(*fn_, args)?;
+                let call = self.call_value(callee, args, e.span)?;
                 self.line(&format!("{call};"));
                 Ok(())
             }
@@ -326,13 +323,34 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
     }
 
-    /// The arguments of a call, left to right: a value as it is, and a place
-    /// the callee reads or writes through a pointer, `&` its lvalue.
-    pub(super) fn call_args(&mut self, f: FnId, args: &[onsa_core::Arg]) -> R<Vec<String>> {
-        let callee = self.cx.m.fn_(f);
+    /// The C function a call names, evaluated first (Core's order), and its
+    /// arguments, left to right: a value as it is, and a place the callee
+    /// reads or writes through a pointer, `&` its lvalue. A value of a `fn`
+    /// type is called through its C pointer.
+    pub(super) fn call_parts(
+        &mut self,
+        callee: &Callee,
+        args: &[onsa_core::Arg],
+        span: Span,
+    ) -> R<(String, Vec<String>)> {
+        let m = self.cx.m;
+        let (f, params): (String, Vec<(Mode, CTy)>) = match callee {
+            Callee::Fn(g) => {
+                (self.cx.fn_name(*g).to_string(), m.fn_(*g).params.iter().map(|p| (p.mode, p.ty)).collect())
+            }
+            Callee::Value(x) => {
+                // U5b of W8-09 calls the pair of a `fn!` value.
+                let TyKind::FnPtr(sig) = self.kind(x.ty) else {
+                    return Err(unsupported(span, Feature::FnValues, &[]));
+                };
+                let v = self.expr(x)?;
+                let plain = v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                (if plain { v } else { format!("({v})") }, sig.params.clone())
+            }
+        };
         let mut out = Vec::new();
-        for (a, p) in args.iter().zip(&callee.params) {
-            out.push(if !p.mode.by_address(&self.cx.m.tys, p.ty) {
+        for (a, (mode, ty)) in args.iter().zip(params) {
+            out.push(if !mode.by_address(&m.tys, ty) {
                 self.expr(&a.expr)?
             } else if a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal {
                 // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.
@@ -341,12 +359,20 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 format!("&{}", self.lvalue(&a.expr)?)
             });
         }
-        Ok(out)
+        Ok((f, out))
     }
 
     /// The C call of a function that returns no aggregate through `out`: `f(args)`.
-    pub(super) fn call_value(&mut self, f: FnId, args: &[onsa_core::Arg]) -> R<String> {
-        let call = self.call_args(f, args)?;
-        Ok(format!("{}({})", self.cx.fn_name(f), call.join(", ")))
+    pub(super) fn call_value(&mut self, callee: &Callee, args: &[onsa_core::Arg], span: Span) -> R<String> {
+        let (f, call) = self.call_parts(callee, args, span)?;
+        Ok(format!("{f}({})", call.join(", ")))
+    }
+
+    /// Whether a call of `callee` writes its result through `out` (§12.7).
+    pub(super) fn sret(&self, callee: &Callee) -> bool {
+        match callee {
+            Callee::Fn(g) => self.cx.m.fn_(*g).sret,
+            Callee::Value(x) => matches!(self.kind(x.ty), TyKind::FnPtr(s) if self.cx.m.tys.sret(s.ret)),
+        }
     }
 }

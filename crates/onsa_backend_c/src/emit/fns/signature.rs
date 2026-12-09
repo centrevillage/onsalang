@@ -25,23 +25,21 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let mut pre = String::new();
         for p in &def.params {
             let cname = self.fresh_local(p.local);
-            let tn = self.cx.names.name(p.ty);
-            if matches!(self.kind(p.ty), TyKind::Buf(_)) {
-                return Err(unsupported(def.span, Feature::Buf, &[]));
+            match self.kind(p.ty) {
+                TyKind::Buf(_) => return Err(unsupported(def.span, Feature::Buf, &[])),
+                // U5b of W8-09 lowers the pair of a `fn!` value.
+                TyKind::Closure(_) => return Err(unsupported(def.span, Feature::FnValues, &[])),
+                _ => {}
             }
-            let ptr = p.mode.by_address(&self.cx.m.tys, p.ty);
-            let decl = match (ptr, p.mode) {
-                (true, Mode::Inout) => format!("{tn}* {cname}"),
-                (true, _) => format!("const {tn}* {cname}"),
-                (false, _) => format!("{tn} {cname}"),
-            };
+            let (ct, ptr) = crate::emit::param_c(self.cx, p.mode, p.ty);
+            let decl = format!("{ct} {cname}");
             if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
                 let _ = writeln!(pre, "  {void}");
             }
             params.push((decl, cname.clone()));
             self.locals.insert(p.local, LocalC { name: cname, ptr });
         }
-        let ret = if def.sret || def.ret == Types::UNIT { "void".to_string() } else { self.cx.names.name(def.ret) };
+        let ret = crate::emit::result_c(self.cx, def.ret, def.sret);
         let decls: Vec<&str> = params.iter().map(|p| p.0.as_str()).collect();
         let plist = if params.is_empty() { "void".to_string() } else { decls.join(", ") };
         // `@fp(relaxed)` (spec §15.5, §13.4, S-54, S-287): the function is relaxed

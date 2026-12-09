@@ -39,8 +39,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// reads no value the call writes (V-30). A form is built in a temporary;
     /// the normal form has no block of a value (V-09).
     pub(super) fn root_value(&mut self, e: &Expr) -> R<String> {
-        if let Some((f, args)) = self.direct_call(e) {
-            return self.call_value(f, args);
+        if let Some((callee, args)) = self.direct_call(e) {
+            return self.call_value(callee, args, e.span);
         }
         match &e.kind {
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Build { .. } => self.named(e),
@@ -50,11 +50,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     /// A call a root writes as it is: of a function that returns neither an
     /// aggregate through `out` nor `()`.
-    fn direct_call<'e>(&self, e: &'e Expr) -> Option<(FnId, &'e [onsa_core::Arg])> {
+    fn direct_call<'e>(&self, e: &'e Expr) -> Option<(&'e Callee, &'e [onsa_core::Arg])> {
         match &e.kind {
-            ExprKind::Call { callee: Callee::Fn(g), args } if !self.cx.m.fn_(*g).sret && e.ty != Types::UNIT => {
-                Some((*g, args))
-            }
+            ExprKind::Call { callee, args } if !self.sret(callee) && e.ty != Types::UNIT => Some((callee, args)),
             _ => None,
         }
     }
@@ -107,12 +105,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// reads the place `d` is.
     pub(super) fn assign_value(&mut self, d @ (target, ty, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
-            ExprKind::Call { callee: Callee::Fn(fn_), args } if self.cx.m.fn_(*fn_).sret => {
-                let call = self.call_args(*fn_, args)?;
-                let name = self.cx.fn_name(*fn_).to_string();
+            ExprKind::Call { callee, args } if self.sret(callee) => {
+                let (f, call) = self.call_parts(callee, args, e.span)?;
                 let mut all = vec![format!("&{target}")];
                 all.extend(call);
-                self.line(&format!("{name}({});", all.join(", ")));
+                self.line(&format!("{f}({});", all.join(", ")));
                 Ok(())
             }
             ExprKind::IfExpr { cond, then, else_ } => {

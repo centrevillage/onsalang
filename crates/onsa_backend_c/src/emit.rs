@@ -135,6 +135,20 @@ impl<'m> Cx<'m> {
     }
 }
 
+/// The C type of a parameter of `ty` taken by `mode`, and whether it is a
+/// pointer: of a function and of a `fn` type alike (D-15).
+pub(crate) fn param_c(cx: &mut Cx, mode: Mode, ty: CTy) -> (String, bool) {
+    let tn = cx.names.name(ty);
+    let ptr = mode.by_address(&cx.m.tys, ty);
+    let konst = if mode == Mode::Inout { "" } else { "const " };
+    (if ptr { format!("{konst}{tn}*") } else { tn }, ptr)
+}
+
+/// The C result of a function of `ret`: `void` of one written through `out` (`sret`) and of `()`.
+pub(crate) fn result_c(cx: &mut Cx, ret: CTy, sret: bool) -> String {
+    if sret || ret == Types::UNIT { "void".to_string() } else { cx.names.name(ret) }
+}
+
 /// `s` as a C string literal. The second of two `?` in a row is escaped:
 /// `-std=c11` reads `??/` as a trigraph (R-366).
 pub fn c_string(s: &str) -> String {

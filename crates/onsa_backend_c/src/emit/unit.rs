@@ -291,21 +291,10 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         out.push('\n');
     }
 
-    // Constants.
-    if !consts.is_empty() {
-        let _ = writeln!(out, "/* ---- constants ---- */");
-        for c in &consts {
-            let def = m.const_(*c);
-            let ty = cx.names.name(def.ty);
-            match const_init(&mut cx, &def.init) {
-                Ok(init) => {
-                    let _ = writeln!(out, "static const {ty} {} = {init};", cx.const_names[c]);
-                }
-                Err(d) => diags.push(d),
-            }
-        }
-        out.push('\n');
-    }
+    // Constants; of those that name a function, after the prototypes.
+    let (late, early): (Vec<ConstId>, Vec<ConstId>) =
+        consts.iter().partition(|c| consts::names_fn(m, &m.const_(**c).init));
+    out.push_str(&constants(&mut cx, &early, &mut diags));
 
     // Functions: prototypes, then definitions.
     let _ = writeln!(out, "/* ---- functions ---- */");
@@ -335,6 +324,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     }
     out.push_str(&protos);
     out.push('\n');
+    out.push_str(&constants(&mut cx, &late, &mut diags));
     out.push_str(&bodies);
     if !twins.is_empty() {
         let _ = writeln!(out, "/* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */");
@@ -374,6 +364,27 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         fns,
         take_panic,
     })
+}
+
+/// The C definitions of the `const`s `cs`, under their head.
+fn constants(cx: &mut Cx, cs: &[ConstId], diags: &mut Vec<Diagnostic>) -> String {
+    let mut out = String::new();
+    if cs.is_empty() {
+        return out;
+    }
+    let _ = writeln!(out, "/* ---- constants ---- */");
+    for c in cs {
+        let def = cx.m.const_(*c);
+        let ty = cx.names.name(def.ty);
+        match const_init(cx, &def.init) {
+            Ok(init) => {
+                let _ = writeln!(out, "static const {ty} {} = {init};", cx.const_names[c]);
+            }
+            Err(d) => diags.push(d),
+        }
+    }
+    out.push('\n');
+    out
 }
 
 /// The `const`s the unit names: those the reached functions read (the one

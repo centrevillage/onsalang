@@ -78,22 +78,20 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let tn = self.cx.names.name(e.ty);
                 Ok(format!("(({tn}){v})"))
             }
-            // U5 of W8-09 calls a function value.
-            ExprKind::Call { callee: Callee::Value(_), .. } => Err(unsupported(e.span, Feature::FnValues, &[])),
-            ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {
-                Err(unsupported(e.span, Feature::FnValues, &[]))
-            }
-            ExprKind::Call { callee: Callee::Fn(fn_), args } => {
-                let def = self.cx.m.fn_(*fn_);
-                let ret = def.ret;
-                if def.sret {
+            // A function of the unit, its address.
+            ExprKind::FnRef(g) => Ok(self.cx.fn_name(*g).to_string()),
+            // U5b of W8-09 lowers the pair of a `fn!` value.
+            ExprKind::Closure { .. } | ExprKind::AsClosure(_) => Err(unsupported(e.span, Feature::FnValues, &[])),
+            ExprKind::Call { callee, args } => {
+                let ret = e.ty;
+                if self.sret(callee) {
                     let (t, tn) = self.temp(ret);
                     self.line(&format!("{tn} {t};"));
                     self.assign_into(&t, ret, e)?;
                     return Ok(t);
                 }
                 // In a tree, a call is a statement before it (A1).
-                let call = self.call_value(*fn_, args)?;
+                let call = self.call_value(callee, args, e.span)?;
                 if ret == Types::UNIT {
                     self.line(&format!("{call};"));
                     return Ok("((onsa_unit){0})".into());

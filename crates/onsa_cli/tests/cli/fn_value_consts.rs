@@ -1,8 +1,7 @@
 //! The `const`s of a named function value (W8-09 U2b, spec §6.6, §5.3): a `const` whose
 //! initializer is one, one evaluated to one at build time, and the default of a field of a function
-//! type, read and called. `check` and `test` take them; `build` stops at the C backend's E0200 of
-//! function values (until W8-09 U5a), each at the initializer the user wrote (one evaluated, of
-//! the value it was evaluated to) and none an internal error or one of a `const` initializer.
+//! type, read and called. `check`, `test` and `build` take them (the C backend lowers them since
+//! W8-09 U5a: the C of the `const`s follows the prototypes of the functions they name).
 
 use crate::test_support::{Dir, run};
 
@@ -37,7 +36,7 @@ test \"the values of the consts are called\" {
 ";
 
 #[test]
-fn consts_of_function_values_are_checked_run_and_stopped_by_the_c_backend() {
+fn consts_of_function_values_are_checked_run_and_built() {
     let d = Dir::bare("fn_value_consts");
     d.write("onsa.toml", MANIFEST);
     d.write("m.onsa", SRC);
@@ -47,12 +46,8 @@ fn consts_of_function_values_are_checked_run_and_stopped_by_the_c_backend() {
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
     assert!(out.stdout.contains("1 passed, 0 failed"), "{}", out.stdout);
     let out = run(d.root(), &["build", "--target", "host", "."]);
-    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
-    let text = format!("{}{}", out.stdout, out.stderr);
-    let heads: Vec<&str> = text.lines().filter(|l| l.contains(": error[")).collect();
-    let fn_values = "error[E0200]: this version does not support function values";
-    assert!(heads.iter().all(|l| l.contains(fn_values)), "{text}");
-    for at in ["m.onsa:3:23:", "m.onsa:10:31:", "m.onsa:16:27:", "m.onsa:21:3:"] {
-        assert!(heads.iter().any(|l| l.starts_with(at)), "{at}: {text}");
-    }
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let c = std::fs::read_to_string(d.root().join("target/host/onsa_demo.c")).expect("the C source");
+    let (protos, consts) = (c.find("ONSA_INLINE uint32_t m__inc(uint32_t x);"), c.find("static const onsa_P1_U32_U32"));
+    assert!(protos.is_some() && protos < consts, "{c}");
 }

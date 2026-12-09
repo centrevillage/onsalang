@@ -205,9 +205,8 @@ impl<'m> TypeNames<'m> {
                 format!("tup_{}", parts.join("_"))
             }
             TyKind::Span(e) => format!("span_{}", self.tag_in(*e)?),
-            TyKind::FnPtr(_) => "fnptr".into(),
-            // Not one to one (W8-11).
-            TyKind::Closure(_) => "closure".into(),
+            // The code of Core, one to one (W8-11, D-15): `P1_F32_F32`.
+            TyKind::FnPtr(_) | TyKind::Closure(_) => qualified(&onsa_core::mangle(m, ty)),
             TyKind::Buf(e) => format!("buf_{}", self.tag_in(*e)?),
         })
     }
@@ -222,6 +221,15 @@ impl<'m> TypeNames<'m> {
             TyKind::Tuple(ts) => {
                 for t in ts {
                     self.name_in(*t)?;
+                }
+            }
+            // Its function types alone: the typedef declares the others, which
+            // a value of one registers, after the definition being made (it may hold this type).
+            TyKind::FnPtr(s) | TyKind::Closure(s) => {
+                for t in s.params.iter().map(|p| p.1).chain([s.ret]) {
+                    if let TyKind::FnPtr(_) | TyKind::Closure(_) = m.tys.kind(t) {
+                        self.name_in(t)?;
+                    }
                 }
             }
             _ => {}

@@ -58,10 +58,23 @@ pub(super) fn const_init(cx: &mut Cx, e: &Expr) -> R<String> {
                 .collect::<R<_>>()?;
             Ok(format!("{{ .tag = {tag}, .u = {{ .v_{vname} = {{ {} }} }} }}", parts.join(", ")))
         }
-        ExprKind::FnRef(_) => Err(unsupported(e.span, Feature::FnValues, &[])),
+        // The address of a function, after the prototypes (`emit_unit`).
+        ExprKind::FnRef(g) => Ok(cx.fn_name(*g).to_string()),
         // The driver inlines the value of a `const` evaluated at build time (T4-5).
         _ => Err(unsupported(e.span, Feature::ConstInitializer, &[])),
     }
+}
+
+/// Whether the initializer `e` names a function, through the `const`s it reads too
+/// ([`const_init`] writes them in it): such a `const` follows the prototypes (`emit_unit`).
+pub(super) fn names_fn(m: &Module, e: &Expr) -> bool {
+    let mut named = false;
+    onsa_core::walk::walk_expr(e, &mut |x| match &x.kind {
+        ExprKind::FnRef(_) => named = true,
+        ExprKind::Const(c) => named = named || names_fn(m, &m.const_(*c).init),
+        _ => {}
+    });
+    named
 }
 
 /// The braces of an array of the type `ty` of the elements `parts`. The C

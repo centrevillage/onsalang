@@ -369,13 +369,6 @@ note = "整数のリテラルの腕が 300 個の match の実行。リテラル
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/module/target_std_c_fn_value.onsa"
-reasons = ["S-242", "S-191", "S-190"]
-until = "W8-09"
-note = "C のビルドで、値として使う関数を経由して届く使用。関数値の降下（W8-09）の前の E0200 が先に出る（W5-02 U3a）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/module/target_std_c_buf_zeroed.onsa"
 reasons = ["R-138"]
 until = "W10-01"
@@ -734,17 +727,3 @@ target = "tests/pipeline/view_tail_holes.onsa"
 reasons = ["S-1113"]
 until = "W8-09"
 note = "W8-09 U4 lowers from_fn of a function value: the holes of this case are now the E0200 of the C back end (function values, one at 1:1); U5a lowers them in C and decides the form that keeps the intent (one report for each use at a view position)"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/fn_value_places_c.onsa"
-reasons = ["S-191"]
-until = "W8-09"
-note = "W8-09 U5a: the C back end lowers the values of a fn type (FnPtr); until then its build stops with the E0200 of function values"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/fn_value_flow_c.onsa"
-reasons = ["S-191"]
-until = "W8-09"
-note = "W8-09 U5a: the C back end lowers the values of a fn type (FnPtr); until then its build stops with the E0200 of function values"
