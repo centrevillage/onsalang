@@ -57,6 +57,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         types: extra_types,
         consts: Vec::new(),
         fns: vec![FnDef {
+            env: 0,
             name: "m.f".into(),
             params: vec![
                 Param { local: LocalId(0), mode: Mode::Borrow, ty },
@@ -206,6 +207,7 @@ fn array_wrappers_are_shared_and_enums_switch() {
     // Reach it via an export of a scalar function that calls it.
     let mut m2 = m.clone();
     m2.fns.push(FnDef {
+        env: 0,
         name: "m.g".into(),
         params: vec![],
         ret: Types::int(IntKind::I32),
@@ -460,6 +462,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             types: Vec::new(),
             consts: Vec::new(),
             fns: vec![FnDef {
+                env: 0,
                 name: "m.f".into(),
                 params: vec![Param { local: LocalId(0), mode: Mode::Borrow, ty: Types::int(from) }],
                 ret: Types::int(IntKind::I32),
@@ -518,6 +521,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
         value: None,
     };
     let g = FnDef {
+        env: 0,
         name: "m.g".into(),
         params: vec![
             Param { local: LocalId(0), mode: Mode::Borrow, ty: Types::BOOL },

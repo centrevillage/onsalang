@@ -11,7 +11,7 @@
 use onsa_sema::overlap::{self, Meet};
 
 use crate::alias::{self, Table};
-use crate::ir::{Block, CTy, Callee, Expr, ExprKind, LocalId, Place, Types};
+use crate::ir::{Block, CTy, Callee, Expr, ExprKind, LocalId, Mode, Place, Types};
 use crate::owns;
 use crate::prim::Prim;
 use crate::walk::{
@@ -107,7 +107,7 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Prim { prim: Prim::Slice, .. } => Some(None),
         ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset => None,
         ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => None,
-        ExprKind::Cast(_) => None,
+        ExprKind::Cast(_) | ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => None,
         ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
         ExprKind::Array(_) | ExprKind::Repeat { .. } | ExprKind::Tuple(_) | ExprKind::IfExpr { .. } => None,
         ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Build { .. } | ExprKind::Panic { .. } => None,
@@ -208,15 +208,15 @@ pub fn meets(a: Option<&Path>, b: Option<&Path>) -> bool {
 /// path knows): of each chain in it, what its outermost link reads
 /// ([`outermost`]), and those in its indices. A block is looked into, its
 /// statements too. `views` says of a type whether it holds a view.
-pub fn reads(t: &Table, c: Child<'_>, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
+pub fn reads(t: &Table, c: Child<'_>, tys: &Types, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     match c {
-        Child::Expr(x, ..) => read(t, x, false, views, f),
+        Child::Expr(x, ..) => read(t, x, false, tys, views, f),
         Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
-            Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, views, f)),
-            Part::Value(v, _) => read(t, v, false, views, f),
+            Part::Stmt(s) => stmt_children(s, &mut |c| reads(t, c, tys, views, f)),
+            Part::Value(v, _) => read(t, v, false, tys, views, f),
         }),
         // Of a place, the indices of it and of its prefixes are read.
-        Child::Place(p, _) => place_children(p, PlaceRole::Write, &mut |c| reads(t, c, views, f)),
+        Child::Place(p, _) => place_children(p, PlaceRole::Write, &mut |c| reads(t, c, tys, views, f)),
     }
 }
 
@@ -248,7 +248,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
                 for x in callee.into_iter().chain(by_ref.map(|a| &a.expr)) {
                     match whole(x) {
                         Some((p, _)) => resolved(t, Path::of_place(t, p), f),
-                        None => _ = tails(t, x, &mut Vec::new(), views, f),
+                        None => _ = tails(t, x, &mut Vec::new(), tys, views, f),
                     }
                 }
             }
@@ -256,18 +256,18 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_)
-            | ExprKind::Repeat { .. } => reads(t, Child::Expr(e, Eval::Always, Role::Dest), views, f),
+            | ExprKind::Repeat { .. } => reads(t, Child::Expr(e, Eval::Always, Role::Dest), tys, views, f),
             // Made in place too: all its body reads, and what it writes out of
             // itself, whole through an `inout` argument (no table of callees).
             ExprKind::Build { body, .. } => {
                 let c = Child::Block(body, Scope::Opens, Eval::Loop);
-                reads(t, c, views, f);
+                reads(t, c, tys, views, f);
                 crate::writes::each(&crate::writes::Writes::default(), t, c, f);
             }
             // A read of a place, or of no aggregate made; a tail is no form, nor a panic.
             ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset => {}
             ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => {}
-            ExprKind::Cast(_) => {}
+            ExprKind::Cast(_) | ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {}
             ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::SpanOf(_) => {}
             ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::Panic { .. } => {}
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) => {}
@@ -287,16 +287,16 @@ pub fn whole(e: &Expr) -> Option<(&Place, bool)> {
 }
 
 /// [`reads`] of `e`, a base when `base`.
-fn read(t: &Table, e: &Expr, base: bool, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
-    let place = outermost(t, e, base, views, f);
+fn read(t: &Table, e: &Expr, base: bool, tys: &Types, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
+    let place = outermost(t, e, base, tys, views, f);
     if let Some((p, _)) = whole(e) {
         resolved(t, Path::of_place(t, p), f);
     }
     let mut k = 0;
     expr_children(e, &mut |c| {
         match c {
-            Child::Expr(x, ..) => read(t, x, place && is_base(k, &c), views, f),
-            c => reads(t, c, views, f),
+            Child::Expr(x, ..) => read(t, x, place && is_base(k, &c), tys, views, f),
+            c => reads(t, c, tys, views, f),
         }
         k += 1;
     });
@@ -316,6 +316,7 @@ pub fn outermost(
     t: &Table,
     e: &Expr,
     base: bool,
+    tys: &Types,
     views: &dyn Fn(CTy) -> bool,
     f: &mut dyn FnMut(Option<Path>),
 ) -> bool {
@@ -323,17 +324,20 @@ pub fn outermost(
     if base || !link && !matches!(e.kind, ExprKind::Local(_)) {
         return base && link;
     }
-    tails(t, e, &mut Vec::new(), views, f);
+    tails(t, e, &mut Vec::new(), tys, views, f);
     link
 }
 
 /// What [`outermost`] reads of the chain of `e`, `steps` below it, and
-/// whether it reads: of a literal of views, each of its views whole. The
-/// one walk of what a local of a view views too (`Table::record`).
+/// whether it reads: of a literal of views, each of its views whole; of a
+/// closure, each place it captures by its address whole; of a function
+/// pointer as a closure, what the pointer reads. The one walk of what a
+/// local of a view views too (`Table::record`).
 pub(crate) fn tails(
     t: &Table,
     e: &Expr,
     steps: &mut Vec<Step>,
+    tys: &Types,
     views: &dyn Fn(CTy) -> bool,
     f: &mut dyn FnMut(Option<Path>),
 ) -> bool {
@@ -341,7 +345,7 @@ pub(crate) fn tails(
     let x = bottom(e, steps);
     let mut arms = |blocks: &mut dyn Iterator<Item = &Block>| {
         let mut read = false;
-        blocks.filter_map(|b| b.value.as_deref()).for_each(|v| read |= tails(t, v, steps, views, f));
+        blocks.filter_map(|b| b.value.as_deref()).for_each(|v| read |= tails(t, v, steps, tys, views, f));
         read
     };
     let read = match &x.kind {
@@ -356,11 +360,16 @@ pub(crate) fn tails(
         ExprKind::Struct { .. } | ExprKind::Array(_) => {
             let mut read = false;
             expr_children(x, &mut |c| match c {
-                Child::Expr(v, ..) if views(v.ty) => read |= tails(t, v, &mut Vec::new(), views, f),
+                Child::Expr(v, ..) if views(v.ty) => read |= tails(t, v, &mut Vec::new(), tys, views, f),
                 _ => {}
             });
             read
         }
+        ExprKind::Closure { caps, .. } => {
+            let by_address = caps.iter().filter(|c| Mode::Borrow.by_address(tys, c.ty));
+            by_address.fold(false, |read, c| tails(t, c, &mut Vec::new(), tys, views, f) | read)
+        }
+        ExprKind::AsClosure(p) => tails(t, p, &mut Vec::new(), tys, views, f),
         _ => {
             f(None);
             true

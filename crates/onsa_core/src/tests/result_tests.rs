@@ -34,6 +34,7 @@ fn local(l: u32) -> Expr {
 /// `f(p) -> U32` of locals `p` (the parameter), `b`, `c`, of `stmts` and `value`.
 fn def(stmts: Vec<Stmt>, value: Option<Expr>) -> FnDef {
     FnDef {
+        env: 0,
         name: "f".into(),
         params: vec![Param { local: LocalId(0), mode: Mode::Borrow, ty: Types::U32 }],
         ret: Types::U32,

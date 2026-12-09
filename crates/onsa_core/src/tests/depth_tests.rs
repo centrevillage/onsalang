@@ -30,6 +30,7 @@ fn module(value: Expr, init: Expr) -> Module {
     let mut m = Module::default();
     let body = Some(Block { stmts: Vec::new(), value: Some(Box::new(value)) });
     m.fns.push(FnDef {
+        env: 0,
         name: "g".into(),
         params: Vec::new(),
         ret: Types::BOOL,

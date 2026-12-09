@@ -84,6 +84,7 @@ fn module(mode: Mode, stmts: impl FnOnce(&mut Module) -> Vec<Stmt>) -> Module {
     let pair = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
     let stmts = stmts(&mut m);
     let fn_of = |name: &str, params: Vec<Param>, locals: Vec<Local>, stmts: Vec<Stmt>| FnDef {
+        env: 0,
         name: name.into(),
         params,
         ret: Types::UNIT,
@@ -222,7 +223,7 @@ fn resolve_replaces_an_alias_by_the_place_it_names() {
         vec![st(sp(), StmtKind::Let(I, n(1))), alias(R, xs_i()), st(sp(), StmtKind::Expr(inner))]
     });
     verify(&m).expect("aliases");
-    let t = table(&m.fns[1]);
+    let t = table(&m.fns[1], &m.tys);
     let same = |p: &Place, want: Place| assert_eq!(format!("{:?}", resolve(&t, p)), format!("{want:?}"));
     same(&Place::Local(R), xs_i());
     same(&at_index(Place::Local(R), 0), at_index(xs_i(), 0));
@@ -232,7 +233,7 @@ fn resolve_replaces_an_alias_by_the_place_it_names() {
     same(&at_index(Place::Local(XS), 1), at_index(Place::Local(XS), 1));
     let mut values = m.fns[1].clone();
     values.locals.iter_mut().for_each(|l| l.kind = LocalKind::Value);
-    assert_eq!(format!("{:?}", resolve(&table(&values), &Place::Local(S))), format!("{:?}", Place::Local(S)));
+    assert_eq!(format!("{:?}", resolve(&table(&values, &m.tys), &Place::Local(S))), format!("{:?}", Place::Local(S)));
 }
 
 /// The first user (R-433, §3.5): a planar `inout` argument of a place with

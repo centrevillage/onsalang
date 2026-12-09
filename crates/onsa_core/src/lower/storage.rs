@@ -12,8 +12,10 @@ use crate::ir::*;
 use crate::walk::{Child, Part, Role, Scope, block_children, expr_children, place_children, stmt_children};
 
 /// The locals of `f` stored at the function's level, ascending: those a
-/// view out of a scope reads, and those dropped out of the scope of their
-/// `let` (a temporary named in an arm, W8-04 U4-2). A value leaves a scope as
+/// view out of a scope reads, those dropped out of the scope of their
+/// `let` (a temporary named in an arm, W8-04 U4-2), and those declared in a
+/// scope that a closure captures by address (H4, whether it leaves the
+/// scope or not: V-32 checks it of each capture alone). A value leaves a scope as
 /// the value of an arm, or assigned to a place whose root the scope does
 /// not declare (a root with no `let`, a parameter or `__result`, is at the
 /// function's level). Of the locals the value views ([`Storage::roots`]),
@@ -31,7 +33,7 @@ pub(crate) fn hoisted(m: &Module, f: &FnDef) -> Vec<LocalId> {
         depth: 0,
         declared: vec![0; n],
         exits: Vec::new(),
-        aliases: crate::alias::table(f),
+        aliases: crate::alias::table(f, &m.tys),
         open: Vec::new(),
         next: 0,
         scope: vec![0; n],
@@ -65,7 +67,8 @@ struct Storage<'a> {
     open: Vec<u32>,
     next: u32,
     scope: Vec<u32>,
-    /// The locals dropped out of the scope of their `let`.
+    /// The locals dropped out of the scope of their `let`, and those of a
+    /// scope a closure captures by address.
     out: BTreeSet<LocalId>,
 }
 
@@ -135,6 +138,12 @@ impl<'a> Storage<'a> {
 
     fn expr(&mut self, e: &'a Expr) {
         expr_children(e, &mut |c| self.child(c));
+        if let ExprKind::Closure { caps, .. } = &e.kind {
+            for c in caps.iter().filter(|c| Mode::Borrow.by_address(&self.m.tys, c.ty)) {
+                let root = c.place_root().map(|l| self.root(l));
+                self.out.extend(root.filter(|r| self.declared[r.0 as usize] > 0));
+            }
+        }
     }
 
     /// The locals whose storage the value of `e` may view: none when its type

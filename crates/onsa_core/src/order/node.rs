@@ -119,7 +119,7 @@ impl Walk<'_> {
         let own = effects::own(x, tys);
         let (start, reads, known) = (self.reads.len(), &mut self.reads, &self.known);
         let views = |t| m.facts(t).views;
-        let place = paths::outermost(&self.alias, x, base, &views, &mut |p| {
+        let place = paths::outermost(&self.alias, x, base, tys, &views, &mut |p| {
             reads.push((p.and_then(|p| known.path(p)), true));
         });
         let read = start..self.reads.len();

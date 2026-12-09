@@ -244,9 +244,11 @@ impl<'a> V<'a> {
         let (writes, defined) = (seen.writes(m, end), seen.declared(m));
         if !writes.is_empty() || defined {
             let (mut reads, mut inner) = (Vec::new(), defined && seen.since(m, p.root()));
-            paths::reads(&self.aliases, place, &views, &mut |r| reads.push(r.and_then(|r| n.known.path(r))));
+            paths::reads(&self.aliases, place, &self.m.tys, &views, &mut |r| {
+                reads.push(r.and_then(|r| n.known.path(r)))
+            });
             if defined {
-                paths::reads(&Table::default(), place, &views, &mut |r| {
+                paths::reads(&Table::default(), place, &self.m.tys, &views, &mut |r| {
                     inner |= r.is_none_or(|r| seen.since(m, r.root))
                 });
             }

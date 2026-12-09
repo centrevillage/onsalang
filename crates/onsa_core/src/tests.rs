@@ -12,6 +12,7 @@ mod bounds_tests;
 mod build_expr_tests;
 mod callee_value_tests;
 mod chains_tests;
+mod closure_value_tests;
 mod const_chain_tests;
 mod depth_tests;
 mod discard_tests;
@@ -79,7 +80,7 @@ pub(crate) fn core_unnormalized(src: &str) -> Module {
 /// [`crate::order::normalize`] of `f` of `m`, of a copy of its body (as
 /// `lower::finish` does of the body itself): its body and the locals it adds.
 pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, Vec<Local>), crate::order::Halt> {
-    let alias = crate::alias::table(f);
+    let alias = crate::alias::table(f, &m.tys);
     let Some(mut body) = f.body.clone() else { return Ok((None, Vec::new())) };
     let fixed = crate::bounds::fixed(&body, &f.locals);
     let locals = crate::order::normalize(m, f, (alias, fixed), &mut body)?;
@@ -477,6 +478,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
     let span = onsa_diag::Span::new(FileId(0), 0, 0);
     let call = |to: u32| Expr::new(Types::U32, span, ExprKind::Call { callee: Callee::Fn(FnId(to)), args: Vec::new() });
     let generated = FnDef {
+        env: 0,
         name: "__eq.L".into(),
         params: Vec::new(),
         ret: Types::U32,
@@ -506,6 +508,7 @@ fn verifier_rejects_bad_modules() {
     let mut m = Module::default();
     m.fill_all_facts();
     m.fns.push(FnDef {
+        env: 0,
         name: "bad".into(),
         params: Vec::new(),
         ret: Types::int(IntKind::I32),
@@ -569,6 +572,7 @@ fn the_verifier_rejects_an_index_known_in_range_outside_the_sample_loop() {
     // A loop that runs: in the body of one that does not, all is proved.
     let looped = StmtKind::for_excluded(i, lit(0), lit(1), Block { stmts: vec![index(Bounds::Known)], value: None });
     m.fns.push(FnDef {
+        env: 0,
         name: "other".into(),
         params: Vec::new(),
         ret: Types::UNIT,

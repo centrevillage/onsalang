@@ -227,6 +227,7 @@ fn g_bare(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
     });
     let params = [(H_, Mode::Borrow), (X, Mode::Inout), (R_, Mode::Borrow)];
     m.fns.push(FnDef {
+        env: 0,
         name: "g".into(),
         params: params.iter().map(|&(l, mode)| Param { local: LocalId(l), mode, ty: ty_of(l) }).collect(),
         ret: Types::UNIT,
@@ -508,6 +509,7 @@ fn ge(stmts: Vec<Stmt>) -> Module {
     let locals = ["e", "p", "z", "k"].iter().zip(0..);
     let locals = locals.map(|(name, l)| Local { name: (*name).into(), ty: ty_e(l), kind: LocalKind::Value });
     m.fns.push(FnDef {
+        env: 0,
         name: "ge".into(),
         params: vec![],
         ret: Types::UNIT,
@@ -1087,7 +1089,7 @@ fn v29_a_move_or_a_drop_writes_its_place() {
         let at = FnId(m.fns.len() as u32 - 1);
         m.writes = crate::writes::module(&m);
         assert_eq!(m.writes.of(at, 1), [vec![crate::paths::Step::Field(0)]], "{text}");
-        let t = crate::alias::table(m.fn_(at));
+        let t = crate::alias::table(m.fn_(at), &m.tys);
         assert_eq!(crate::writes::check(&m, at, &t), Ok(()), "{text}");
         m.writes.0[at.0 as usize][1] = Vec::new();
         let err = crate::writes::check(&m, at, &t).expect_err(&text);
@@ -1901,6 +1903,7 @@ fn takes(m: &mut Module, ns: &[N], (ids, count): ([u32; 2], usize)) -> bool {
     (t.locals[ids[0] as usize].name, t.locals[ids[1] as usize].name) = ("b".into(), "e".into());
     let body = t.stmts(ns);
     m.fns.push(FnDef {
+        env: 0,
         name: "g".into(),
         params: vec![Param { local: LocalId(ids[0]), mode: Mode::Move, ty: h }],
         ret: Types::UNIT,

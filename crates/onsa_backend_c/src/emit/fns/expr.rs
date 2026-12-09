@@ -80,6 +80,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             // U5 of W8-09 calls a function value.
             ExprKind::Call { callee: Callee::Value(_), .. } => Err(unsupported(e.span, Feature::FnValues, &[])),
+            ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {
+                Err(unsupported(e.span, Feature::FnValues, &[]))
+            }
             ExprKind::Call { callee: Callee::Fn(fn_), args } => {
                 let def = self.cx.m.fn_(*fn_);
                 let ret = def.ret;

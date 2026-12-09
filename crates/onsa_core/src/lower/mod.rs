@@ -327,7 +327,7 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         let _normalize = onsa_diag::timing::phase(onsa_diag::timing::Phase::Normalize);
         module.writes = crate::writes::module(&module);
         for i in 0..module.fns.len() {
-            let alias = crate::alias::table(&module.fns[i]);
+            let alias = crate::alias::table(&module.fns[i], &module.tys);
             if let Some(mut body) = module.fns[i].body.take() {
                 let fixed = std::mem::take(&mut fixed[i]);
                 let locals = crate::order::normalize(&module, &module.fns[i], (alias, fixed), &mut body)
@@ -556,6 +556,8 @@ impl<'a> Lowerer<'a> {
             TyKind::Span(e) => format!("Span_{}", self.mangle(*e)),
             TyKind::Buf(e) => format!("Buf_{}", self.mangle(*e)),
             TyKind::FnPtr(_) => "Fn".into(),
+            // Not one to one (W8-11).
+            TyKind::Closure(_) => "Closure".into(),
         }
     }
 
@@ -705,6 +707,7 @@ impl<'a> Lowerer<'a> {
             test: None,
             decl: Some(d),
             hoisted: Vec::new(),
+            env: 0,
             ret_local: None,
         });
         self.fn_ids.insert((d, args.clone()), id);

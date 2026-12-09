@@ -41,7 +41,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
                     _ => {}
                 }
             }
-            TyKind::FnPtr(_) => return Err(unsupported(no_span(), Feature::FnValues, &[])),
+            TyKind::FnPtr(_) | TyKind::Closure(_) => return Err(unsupported(no_span(), Feature::FnValues, &[])),
             TyKind::Buf(_) => return Err(unsupported(no_span(), Feature::Buf, &[])),
             _ => {}
         },

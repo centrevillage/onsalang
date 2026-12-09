@@ -162,6 +162,7 @@ fn st(kind: StmtKind) -> Stmt {
 
 fn def(name: &str, params: Vec<Param>, locals: Vec<Local>, stmts: Vec<Stmt>) -> FnDef {
     FnDef {
+        env: 0,
         name: name.into(),
         params,
         ret: Types::UNIT,
@@ -301,7 +302,7 @@ fn v29_does_not_fold_the_places_it_compares() {
     m.fns.push(def("g", vec![param], vec![Local::value("x", x)], body));
     m.fill_all_facts();
     m.writes = crate::writes::Writes(vec![vec![vec![vec![Field(0)]]]]);
-    assert_eq!(check(&m, FnId(0), &alias::table(&m.fns[0])), Ok(()));
+    assert_eq!(check(&m, FnId(0), &alias::table(&m.fns[0], &m.tys)), Ok(()));
     m.writes = module(&m);
     assert_eq!(m.writes.of(FnId(0), 0), [WHOLE.to_vec()], "more than eight places made");
 }
@@ -312,14 +313,14 @@ fn v29_does_not_fold_the_places_it_compares() {
 fn v29_a_body_of_a_core_made_by_hand_keeps_to_its_table() {
     let mut m = by_hand(0);
     m.writes = module(&m);
-    let views = |f: &FnDef| alias::with_views(f, &|t| m.facts(t).views);
+    let views = |f: &FnDef| alias::with_views(f, &m.tys, &|t| m.facts(t).views);
     for g in 0..m.fns.len() {
         assert_eq!(check(&m, FnId(g as u32), &views(&m.fns[g])), Ok(()), "{}", m.fns[g].name);
     }
     let narrow = |m: &mut Module, g: usize, table: Vec<Vec<Vec<Step>>>| {
         let mut m2 = m.clone();
         m2.writes.0[g] = table;
-        let t = alias::with_views(&m2.fns[g], &|t| m2.facts(t).views);
+        let t = alias::with_views(&m2.fns[g], &m2.tys, &|t| m2.facts(t).views);
         check(&m2, FnId(g as u32), &t).expect_err("a body out of its table")
     };
     assert!(narrow(&mut m, 0, vec![vec![]]).contains("the parameter 0 written at [Field(1)]"));

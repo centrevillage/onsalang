@@ -41,6 +41,9 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Tag(_)
         | ExprKind::Payload { .. }
         | ExprKind::SpanOf(_)
+        | ExprKind::FnRef(_)
+        | ExprKind::Closure { .. }
+        | ExprKind::AsClosure(_)
         | ExprKind::Struct { .. }
         | ExprKind::Variant { .. }
         | ExprKind::Array(_)

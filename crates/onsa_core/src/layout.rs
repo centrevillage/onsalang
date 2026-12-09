@@ -270,7 +270,10 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                 _ => opaque,
             },
         ),
-        TyKind::Span(_) => TyFacts { size: 2 * ptr, align: ptr, views: true, copy: true, drop: DropKind::None },
+        // A closure is a function and the address of its environment (H2: a view).
+        TyKind::Span(_) | TyKind::Closure(_) => {
+            TyFacts { size: 2 * ptr, align: ptr, views: true, copy: true, drop: DropKind::None }
+        }
         TyKind::FnPtr(_) => leaf(ptr),
         TyKind::Buf(_) => TyFacts { copy: false, drop: DropKind::Free, ..leaf(ptr) },
     }

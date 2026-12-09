@@ -9,6 +9,7 @@ pub struct FnDef {
     rt: bool, locals: Vec<Local>, body: Block,
     decl: Option<DefId>,                  // 元の宣言。`__eq`・`__ord`・`__drop` と flow の生成する関数は None（S-911）
     hoisted: Vec<LocalId>,                // 記憶域を関数の高さに置く局所変数（R-481。下の注）
+    env: u32,                             // 組（`Closure`）の環境から受ける最後の引数の数（捕捉ごとに借用の引数一つ）。0 は組で呼ばない関数
     ret_local: Option<ResultLocal>,       // 本体を持つ sret の関数の返り値の置き場所の局所変数と作られ方 Let|Fields|Unnamed（V-14、`lower::result`）
 }
 pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
@@ -29,6 +30,9 @@ pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Build(LocalId, u32, Block),  // 添字で配列を作る式: 変数の 0..n の増える順に本体の値を宛先の要素に作る（V-36）
                 Unset,  // 書く前の値（Copy の型）: 降下の作る関数の Let の初期化式だけ。要素を書いてから読む（V-27）
                 IfExpr(..), Switch(Box<Expr>, Vec<(Tag, Block)>),  // enum のタグで分岐。束縛は Field で取り出す
+                FnRef(FnId),  // 関数の値（型 FnPtr）
+                Closure { fn_: FnId, caps: Vec<Expr> },  // 無名関数の値（型 Closure: 関数と環境の組。2 語、Copy、集成体でない、ビュー）。捕捉は fn_ の最後の env 個の引数で、集成体は番地（場所の読み）、他は値（`Mode::Borrow.by_address`）。dump は `closure g [a, k]`
+                AsClosure(Box<Expr>),  // FnPtr の値を環境の無い組に（dump は `as_closure(x)`）
                 Move(Place), Dup(Place),  // 場所の値。Move は Copy でない型で、場所はその後に消える。Dup は Copy でない Dup の型（V-12）
                 Panic(MsgId) }
 pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr, Bounds),
@@ -41,7 +45,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   降下は降ろせない型（この版の `Str`・Shared を含む型など）の代わりの型を作らない: そういう型を束縛か式の型に持つ単位は降下せず、E0200 を出す（束縛の段 `lower/body/mod.rs::bind_tys`、S-67 の判断、W8-16 B1）。
 
 - 全ての式に型が付く。ジェネリクスは無い（単相化済み）。レートは無い（flow は降下済み）。
-- `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。スコープ（`IfExpr`・`Switch` の腕と、`If`・`While`・`ForRange` のブロック）の外へ出る値（腕の値と、外の場所への代入）が届くビューの根のうち、そのスコープが宣言した局所変数と、`Let` のスコープの外の `Drop` の根（腕の一時、W8-04）を、`LocalId` の昇順で並べる。
+- `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。スコープ（`IfExpr`・`Switch` の腕と、`If`・`While`・`ForRange` のブロック）の外へ出る値（腕の値と、外の場所への代入）が届くビューの根のうち、そのスコープが宣言した局所変数と、`Let` のスコープの外の `Drop` の根（腕の一時、W8-04）と、`Closure` が番地で捕捉する局所変数のうちスコープの中で `Let` したもの（組が外へ出るかを見ない。W8-09）を、`LocalId` の昇順で並べる。
   ブロック式は中の局所変数の寿命を閉じない。`Let` は腕の中のままで、バックエンドは記憶域を関数の頭に置き、`Let` を代入にする。判定は `lower/storage.rs` の一か所で、降下の `fold` の後に関数ごとに一度行う。
 - 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds.rs`）の一か所で、`fold` の直後に関数ごとに一度行う（§9.2、S-1264）。降下は `process` のサンプルループのほかに `Known` を作らない。
   段は、規則の無い `U8`・`U16`・`U32` の節点を型の全ての値（`U8` なら 0〜255）とみなす。後端が狭い型の演算の結果を型の幅に収めることは、ここでメモリの安全の条件になる。
@@ -95,7 +99,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-28 | `ForRange` の変数と `Build` の変数は、本体の中で代入・`inout` の引数・`let`・内側の `ForRange` の根にならない（V-25 の区間の前提） | S-1264、W8-07 |
 | V-29 | 関数ごと・`inout` の引数ごとの、本体が書きうる場所の表（`Module::writes`。引数からの段の並びか全体。正規化の前に一度作る）は本体の書き込みを覆う: 本体の各書き込み（`Assign`・`Move`・`Drop` の場所と、呼び出しの `inout` の引数の書く場所。引数が場所そのもので呼び先が関数なら呼び先の表を継ぐ。別名と視点は解く）は、根が `inout` の引数ならその引数の表のある行の下にある。根が `inout` の引数でない局所変数で、型が視点を含むか場所の分からないものへの書き込みがあれば、全ての `inout` の引数の表が全体である。正規化と V-21 はこの表を同じ口（`writes::Writes::call`）で読む | R-538、W8-03 |
 | V-30 | 代入の値の中の外へ見える書き込み（値の中で宣言した局所変数を除く。呼び出しの書く場所は V-29 の表）は、場所の添字が読む場所と重ならない（`paths::disjoint`）。場所の分からない根（`writes::unknown`）の書き込みと読みは全てと重なる | W8-03 |
-| V-31 | 場所として読む子（射影 `Field`・`Index`・`Payload`・`Tag`・`SpanOf` の基、`Switch` の対象、呼び出しの借用の引数で集成体の型のもの、値の呼び出しの呼び先）は、局所変数か定数を底とする `Field`・`Index`・`Payload` の鎖（C はこれらを左辺値で読む。他の式は正規化がその前の `let __t` に名付ける、N6）。宛先と `inout` の引数、`panic` の表示する値と定数の初期化式は見ない | W8-03 |
+| V-31 | 場所として読む子（射影 `Field`・`Index`・`Payload`・`Tag`・`SpanOf` の基、`Switch` の対象、呼び出しの借用の引数と組の捕捉で集成体の型のもの、値の呼び出しの呼び先）は、局所変数か定数を底とする `Field`・`Index`・`Payload` の鎖（C はこれらを左辺値で読む。他の式は正規化がその前の `let __t` に名付ける、N6）。宛先と `inout` の引数、`panic` の表示する値と定数の初期化式は見ない | W8-03 |
 | V-36 | `Build { var, n, body }` の型は `[T; n]`（`n` は配列の長さ）で本体の値の型は `T`。`var` は `U32` の `LocalKind::Value` の局所変数で、引数でなく、`hoisted` に無く、この `Build` だけが定め（`Let`・他の `Build`・`ForRange` の変数でない）、本体の中でだけ使う（V-04）。本体は値を持つか全ての道が発散する。本体から外へ出る文が無い（`Return`、`Build` かその外の輪を的にする `Break`・`Continue`、外の `Exits` への `Leave`）。宛先の位置にだけある（V-09）。オーダーは本体の歩きに相乗り | R-92、W8-07 |
 | V-37 | 引数の区間の記録（`FlowFns::ranges`: flow のイベントの段の関数の、囲む `par~` の変数の引数ごとの最初の値と複製の数）を持つのは、その flow の events の関数でホストが呼ばない（`FlowFns::entries` に無い）ものの、`U32` の値の引数だけ。その関数の全ての呼び出しで、その引数の実引数は区間の段と同じ関数（`Env::interval`）で記録の区間の内と示せる。区間の段は、本体が書かないその引数を入口で記録の区間とみなす。オーダーは呼び出しごとに O(引数) | S-1298、W8-19 |
 

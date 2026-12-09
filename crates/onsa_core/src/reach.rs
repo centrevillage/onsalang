@@ -6,7 +6,8 @@
 //!
 //! An entry reaches, statically and in turn, the functions it calls, the
 //! `const`s it reads and the initializers of those `const`s (the calls and the
-//! `const`s in them, however long the chain). Whether a run passes the
+//! `const`s in them, however long the chain), and the functions it takes as
+//! values (`FnRef`, `Closure`). Whether a run passes the
 //! expression is not looked at: a branch that is not taken, a loop that runs
 //! zero times and the code after an early `return` are reached. A flow whose
 //! instance the code makes is a call of its generated functions in Core (its
@@ -59,7 +60,8 @@ pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
     while let Some(item) = stack.pop() {
         let mut visit = |e: &Expr| match &e.kind {
             // A value called adds none: the functions of its value do.
-            ExprKind::Call { callee: Callee::Fn(g), .. } => stack.push(Item::Fn(*g)),
+            ExprKind::Call { callee: Callee::Fn(g), .. } | ExprKind::FnRef(g) => stack.push(Item::Fn(*g)),
+            ExprKind::Closure { fn_, .. } => stack.push(Item::Fn(*fn_)),
             ExprKind::Const(c) => stack.push(Item::Const(*c)),
             _ => {}
         };

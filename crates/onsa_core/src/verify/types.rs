@@ -338,6 +338,10 @@ impl<'a> V<'a> {
                 let et = self.of(self.parts().elem(base.ty))?;
                 self.same(et, ty, "element")?;
             }
+            // V-32 is W8-09 U1b-2's.
+            ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {
+                return Err(self.err(Rule::V01, "a function value, not checked before W8-09 U1b-2"));
+            }
             ExprKind::SpanOf(x) => {
                 if x.as_place().is_none() && !x.const_chain() {
                     return Err(self.err(Rule::V01, "span of a non-place"));

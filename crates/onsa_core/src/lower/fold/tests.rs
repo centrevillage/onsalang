@@ -45,6 +45,7 @@ fn module(tys: Types, locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>, v
         tys,
         consts,
         fns: vec![FnDef {
+            env: 0,
             name: "m.f".into(),
             params: Vec::new(),
             ret: value.ty,

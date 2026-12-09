@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, Place, Stmt, StmtKind};
+use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, Place, Stmt, StmtKind, Types};
 use crate::paths::{self, Path};
 use crate::prim::Prim;
 use crate::walk::{
@@ -67,12 +67,12 @@ impl Table {
     /// that holds a view, its value walked once (`paths::tails`, a `Let`
     /// again makes it anew). The walk of the table and the normalization, of
     /// each statement it puts out, record so (D-15).
-    pub fn record(&mut self, s: &Stmt, views: &dyn Fn(CTy) -> bool) {
+    pub fn record(&mut self, s: &Stmt, tys: &Types, views: &dyn Fn(CTy) -> bool) {
         match &s.kind {
             StmtKind::Alias(l, p) => _ = self.0.insert(*l, resolve(self, p)),
             StmtKind::Let(l, e) if views(e.ty) => {
                 let mut places = Vec::new();
-                paths::tails(self, e, &mut Vec::new(), views, &mut |p| {
+                paths::tails(self, e, &mut Vec::new(), tys, views, &mut |p| {
                     if places.len() <= MOST && !places.contains(&p) {
                         places.push(p)
                     }
@@ -94,14 +94,15 @@ impl Table {
 /// The table of `f`, of its `Alias` statements in the order of the walk
 /// (one defines an alias before its uses, V-04): a function with no local
 /// of `LocalKind::Alias` is not walked.
-pub fn table(f: &FnDef) -> Table {
-    with_views(f, &|_| false)
+pub fn table(f: &FnDef, tys: &Types) -> Table {
+    with_views(f, tys, &|_| false)
 }
 
 /// The table of `f` and its views, of the locals of a type `views` says
 /// holds a view; a function with neither is not walked.
-pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
-    fn child(t: &mut Table, c: Child<'_>, view: &dyn Fn(CTy) -> bool) {
+pub fn with_views(f: &FnDef, tys: &Types, views: &dyn Fn(CTy) -> bool) -> Table {
+    type View<'a> = (&'a Types, &'a dyn Fn(CTy) -> bool);
+    fn child(t: &mut Table, c: Child<'_>, view: View<'_>) {
         match c {
             Child::Expr(x, ..) => expr(t, x, view),
             Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
@@ -116,21 +117,21 @@ pub fn with_views(f: &FnDef, views: &dyn Fn(CTy) -> bool) -> Table {
             }
         }
     }
-    fn expr(t: &mut Table, x: &Expr, view: &dyn Fn(CTy) -> bool) {
+    fn expr(t: &mut Table, x: &Expr, view: View<'_>) {
         if let ExprKind::Local(l) = x.kind {
             t.used(l);
         }
         expr_children(x, &mut |c| child(t, c, view))
     }
-    fn stmt(t: &mut Table, s: &Stmt, view: &dyn Fn(CTy) -> bool) {
+    fn stmt(t: &mut Table, s: &Stmt, view: View<'_>) {
         stmt_children(s, &mut |c| child(t, c, view));
-        t.record(s, view);
+        t.record(s, view.0, view.1);
     }
     let mut t = Table::default();
     let any = f.locals.iter().any(|l| !l.kind.holds_value() || views(l.ty));
     if let Some(b) = f.body.as_ref().filter(|_| any) {
         t.3 = vec![0; f.locals.len()];
-        child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), views);
+        child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), (tys, views));
     }
     t
 }

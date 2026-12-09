@@ -46,6 +46,7 @@ fn module(stmts: Vec<Stmt>, decl: bool) -> Module {
     let (a, b) = types();
     assert_eq!((m.tys.intern(TyKind::Array(Types::U32, 3)), m.tys.intern(TyKind::Buf(Types::U32))), (a, b));
     let f = |name: &str, params: Vec<Param>, ret, locals, body| FnDef {
+        env: 0,
         name: name.into(),
         params,
         ret,

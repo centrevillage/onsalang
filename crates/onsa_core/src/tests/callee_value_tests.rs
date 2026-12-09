@@ -29,6 +29,7 @@ fn lit(ty: CTy, l: Lit) -> Expr {
 
 fn def(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<Stmt>, value: Expr) -> FnDef {
     FnDef {
+        env: 0,
         name: name.into(),
         params,
         ret,

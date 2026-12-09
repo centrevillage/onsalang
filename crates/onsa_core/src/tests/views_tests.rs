@@ -165,7 +165,7 @@ fn records(body: &str) -> (Vec<(String, LocalId, CTy)>, Table) {
     ));
     let f = m.fns.iter().find(|f| f.name == "t.rec").expect("t.rec");
     let locals = f.locals.iter().enumerate().map(|(k, l)| (l.name.clone(), LocalId(k as u32), l.ty)).collect();
-    (locals, with_views(f, &|t| m.facts(t).views))
+    (locals, with_views(f, &m.tys, &|t| m.facts(t).views))
 }
 
 /// What each local of a view views, as a `Let` of it records (W8-05 U3f,
@@ -233,7 +233,9 @@ fn a_view_no_table_defines_reads_itself() {
     let w = locals.iter().find(|l| l.0 == "w").expect("w");
     let read = |t: &Table| {
         let (e, mut got) = (Expr::new(w.2, sp(), ExprKind::Local(w.1)), Vec::new());
-        paths::reads(t, Child::Expr(&e, Eval::Always, Role::Read), &|ty| ty == w.2, &mut |p| got.push(p));
+        paths::reads(t, Child::Expr(&e, Eval::Always, Role::Read), &Types::default(), &|ty| ty == w.2, &mut |p| {
+            got.push(p)
+        });
         got
     };
     let xs = locals.iter().find(|l| l.0 == "xs").expect("xs").1;
@@ -250,7 +252,7 @@ fn by_hand(values: Vec<(u32, Expr)>) -> Table {
     let mut t = Table::default();
     let views = |ty| ty == Types::BOOL;
     for (l, e) in values {
-        t.record(&Stmt { span: sp(), kind: StmtKind::Let(LocalId(l), e) }, &views);
+        t.record(&Stmt { span: sp(), kind: StmtKind::Let(LocalId(l), e) }, &Types::default(), &views);
     }
     t
 }
@@ -331,7 +333,7 @@ fn what_a_value_made_in_place_reads_is_of_no_local_of_a_view() {
         let m = super::core(src);
         let views = |t| m.facts(t).views;
         for f in m.fns.iter().filter(|f| f.body.is_some()) {
-            let t = with_views(f, &views);
+            let t = with_views(f, &m.tys, &views);
             let param = |l: LocalId| f.params.iter().any(|p| p.local == l);
             let body = f.body.as_ref().expect("a body");
             assigns(Child::Block(body, crate::walk::Scope::Opens, Eval::Always), &mut |_, e| {

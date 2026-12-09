@@ -165,7 +165,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     }
     for (i, (f, &process)) in m.fns.iter().zip(&process).enumerate() {
         let Some(body) = &f.body else { continue };
-        let aliases = crate::alias::with_views(f, &|t| m.facts(t).views);
+        let aliases = crate::alias::with_views(f, &m.tys, &|t| m.facts(t).views);
         let aliased = aliased::Aliased::of(f, &aliases);
         let owned = owned::Owned::of(f, m, &leaves);
         let mut v = V {

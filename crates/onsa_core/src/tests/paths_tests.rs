@@ -57,6 +57,7 @@ fn aliases() -> Table {
     let row = Place::Index(Box::new(Place::Local(XS)), Box::new(n(1)), sp(), Bounds::Checked);
     let stmts = [StmtKind::Alias(R, row), StmtKind::Alias(Q, Place::Field(Box::new(Place::Local(S)), 0))];
     let f = FnDef {
+        env: 0,
         name: "g".into(),
         params: Vec::new(),
         ret: Types::UNIT,
@@ -71,7 +72,7 @@ fn aliases() -> Table {
         hoisted: Vec::new(),
         ret_local: None,
     };
-    table(&f)
+    table(&f, &Types::default())
 }
 
 /// The path of the place expression `e`, the same as of its place.
@@ -257,6 +258,7 @@ fn with_lets(lets: Vec<(&str, Expr)>) -> FnDef {
         stmts.push(Stmt { span: sp(), kind: StmtKind::Let(LocalId(l as u32), e) });
     }
     FnDef {
+        env: 0,
         name: "g".into(),
         params: Vec::new(),
         ret: Types::UNIT,
@@ -291,17 +293,17 @@ fn a_let_of_a_span_of_one_place_views_it() {
     let v = of(span, ExprKind::Local(LocalId(3)));
     let slice = of(span, ExprKind::Prim { prim: crate::prim::Prim::Slice, args: vec![arg(v), arg(n(0)), arg(n(1))] });
     let lets = vec![("v", span_of(XS)), ("u", slice), ("w", of(spans, ExprKind::Array(vec![span_of(B)])))];
-    let t = with_views(&with_lets(lets.clone()), &views);
+    let t = with_views(&with_lets(lets.clone()), &tys, &views);
     let of_xs = Path { root: XS, steps: Vec::new() };
     assert_eq!((t.viewed(LocalId(3)), t.viewed(LocalId(4))), (Some(&of_xs), Some(&of_xs)));
     assert_eq!(t.viewed(LocalId(5)), None);
     let value = |l| Block { stmts: Vec::new(), value: Some(Box::new(span_of(l))) };
     let either = ExprKind::IfExpr { cond: Box::new(n(1)), then: value(XS), else_: value(B) };
-    let t = with_views(&with_lets([lets.clone(), vec![("v", of(span, either))]].concat()), &views);
+    let t = with_views(&with_lets([lets.clone(), vec![("v", of(span, either))]].concat()), &tys, &views);
     assert_eq!((t.viewed(LocalId(3)), t.viewed(LocalId(4))), (None, Some(&of_xs)));
     // W8-03 C4d: of a `Let` again of no form, the value before is none (what
     // an `inout` of it writes is its own place).
-    let t = with_views(&with_lets([lets, vec![("v", of(span, ExprKind::Local(LocalId(4))))]].concat()), &views);
+    let t = with_views(&with_lets([lets, vec![("v", of(span, ExprKind::Local(LocalId(4))))]].concat()), &tys, &views);
     let (v, mut written) = (of(span, ExprKind::Local(LocalId(3))), Vec::new());
     crate::alias::written(&t, &v, &mut |p| written.push(matches!(p.kind, ExprKind::Local(LocalId(3)))));
     assert_eq!(written, [true]);
@@ -319,7 +321,13 @@ fn a_chain_of_a_view_of_no_place_reads_no_known_place() {
     let e = field(index(call, local(B)), 0);
     let reads = |views: &dyn Fn(CTy) -> bool| {
         let mut got = Vec::new();
-        crate::paths::reads(&aliases(), Child::Expr(&e, Eval::Always, Role::Read), views, &mut |p| got.push(p));
+        crate::paths::reads(
+            &aliases(),
+            Child::Expr(&e, Eval::Always, Role::Read),
+            &Types::default(),
+            views,
+            &mut |p| got.push(p),
+        );
         got
     };
     let b = Some(Path { root: B, steps: Vec::new() });
@@ -334,7 +342,13 @@ fn a_move_and_a_dup_read_their_place() {
     use crate::walk::{Child, Eval, Role};
     let reads = |kind: ExprKind| {
         let (e, mut got) = (x(kind), Vec::new());
-        crate::paths::reads(&aliases(), Child::Expr(&e, Eval::Always, Role::Read), &|_| false, &mut |p| got.push(p));
+        crate::paths::reads(
+            &aliases(),
+            Child::Expr(&e, Eval::Always, Role::Read),
+            &Types::default(),
+            &|_| false,
+            &mut |p| got.push(p),
+        );
         got
     };
     let place = |e: &Expr| e.as_place().expect("a place");

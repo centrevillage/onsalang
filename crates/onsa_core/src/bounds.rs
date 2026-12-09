@@ -289,6 +289,9 @@ impl<'m> Env<'m> {
             | ExprKind::Logic { .. }
             | ExprKind::Prim { .. }
             | ExprKind::SpanOf(_)
+            | ExprKind::FnRef(_)
+            | ExprKind::Closure { .. }
+            | ExprKind::AsClosure(_)
             | ExprKind::Struct { .. }
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)

@@ -442,7 +442,7 @@ fn rule(put: bool, shown: usize, made: impl FnOnce(&mut Walk<'_>) -> (Vec<Rest>,
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let (list, r) = made(&mut w);
     let unit = Expr::new(Types::UNIT, onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0), ExprKind::Lit(Lit::Unit));
     let mut xs = vec![unit.clone(); list.len()];
@@ -733,7 +733,7 @@ fn what_the_walk_cannot_hold_is_an_internal_error() {
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let value = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Unit));
     let mut x = Expr::new(Types::U32, span, ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(value)) }));
@@ -777,7 +777,7 @@ fn parts_moved_up_are_folded_again() {
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let mut xs = vec![Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit)); 2];
     let path = |l| Some(crate::paths::Path { root: LocalId(l), steps: Vec::new() });
@@ -808,7 +808,7 @@ fn a_value_a_panic_shows_is_taken_before_a_write_of_what_it_reads() {
     let src = format!("{HEAD}{}", f("  0"));
     let m = core_opts(&src, LowerOptions { skip_normalize: true, ..Default::default() });
     let g = m.fns.iter().find(|f| f.name == "t.f").expect("t.f");
-    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &|t| m.facts(t).views));
+    let mut w = Walk::new(&m, g, crate::alias::with_views(g, &m.tys, &|t| m.facts(t).views));
     let span = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let mut x = Expr::new(Types::UNIT, span, ExprKind::Lit(Lit::Unit));
     let path = Some(crate::paths::Path { root: LocalId(1), steps: Vec::new() });

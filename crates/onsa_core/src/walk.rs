@@ -167,8 +167,8 @@ macro_rules! lists {
             };
             let pair = |a: &'a $($m)? Expr, b: &'a $($m)? Expr| [a, b].into_iter();
             match &$($m)? e.kind {
-                ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset => {}
-                ExprKind::Unary(_, x) | ExprKind::Cast(x) => f($child::Expr(x, Always, Role::Read)),
+                ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset | ExprKind::FnRef(_) => {}
+                ExprKind::Unary(_, x) | ExprKind::Cast(x) | ExprKind::AsClosure(x) => f($child::Expr(x, Always, Role::Read)),
                 ExprKind::SpanOf(x)
                 | ExprKind::Tag(x)
                 | ExprKind::Field { base: x, .. }
@@ -194,6 +194,8 @@ macro_rules! lists {
                 ExprKind::Prim { args, .. } => {
                     args.$iter().for_each(|a| f($child::Expr(&$($m)? a.expr, Always, arg_role(a.mode))))
                 }
+                // Each as a borrowed argument (`FnDef::env`).
+                ExprKind::Closure { caps, .. } => each(&mut caps.$iter(), Role::Read),
                 ExprKind::Struct { fields, .. } => each(&mut fields.$iter().map(|(_, x)| x), Role::Dest),
                 ExprKind::Variant { fields: xs, .. } | ExprKind::Array(xs) | ExprKind::Tuple(xs) => {
                     each(&mut xs.$iter(), Role::Dest)
@@ -352,7 +354,10 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::Payload { .. }
         | ExprKind::Move(_)
         | ExprKind::Dup(_)
-        | ExprKind::Panic { .. } => Shape::Other,
+        | ExprKind::Panic { .. }
+        | ExprKind::FnRef(_)
+        | ExprKind::Closure { .. }
+        | ExprKind::AsClosure(_) => Shape::Other,
         ExprKind::Logic { .. } => Shape::Logic,
     }
 }
@@ -361,8 +366,8 @@ pub fn shape(e: &Expr) -> Shape {
 /// an lvalue, so in the normal form it is a [`chain`]. It is the base of a
 /// projection (`Field`, `Index`, `Payload`, `Tag`, `SpanOf`, of
 /// [`Role::Base`]), the scrutinee of a `Switch`, the value a call calls
-/// (C may read it twice), and a borrowed argument of a call of an aggregate
-/// type. Not a destination, an `inout` argument
+/// (C may read it twice), and a borrowed argument of a call or a capture
+/// of a closure of an aggregate type. Not a destination, an `inout` argument
 /// (a literal of places, §5.3 and §11.6, is of the places it writes) nor a
 /// value given by `move`. Without a `_`, so that a new node must say.
 pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
@@ -378,6 +383,8 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         ExprKind::Call { ref callee, .. } => {
             callee.value().is_some_and(|v| std::ptr::eq(v, *x)) || *role == Role::Read && tys.is_aggregate(x.ty)
         }
+        // A capture passed by its address, as a borrowed argument.
+        ExprKind::Closure { .. } => Mode::Borrow.by_address(tys, x.ty),
         ExprKind::Lit(_)
         | ExprKind::Local(_)
         | ExprKind::Const(_)
@@ -398,7 +405,9 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::Build { .. }
         | ExprKind::Move(_)
         | ExprKind::Dup(_)
-        | ExprKind::Panic { .. } => false,
+        | ExprKind::Panic { .. }
+        | ExprKind::FnRef(_)
+        | ExprKind::AsClosure(_) => false,
     }
 }
 
@@ -434,7 +443,10 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::Build { .. }
         | ExprKind::Move(_)
         | ExprKind::Dup(_)
-        | ExprKind::Panic { .. } => false,
+        | ExprKind::Panic { .. }
+        | ExprKind::FnRef(_)
+        | ExprKind::Closure { .. }
+        | ExprKind::AsClosure(_) => false,
     }
 }
 

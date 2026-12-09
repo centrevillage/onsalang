@@ -291,7 +291,7 @@ impl<'a> Walk<'a> {
     /// ([`Walk::put`]) or before a child (`Walk::settle`).
     fn record(&mut self, s: &Stmt, rest: &Rest) {
         let m = self.m;
-        self.alias.record(s, &|t| m.facts(t).views);
+        self.alias.record(s, &m.tys, &|t| m.facts(t).views);
         self.events += u32::from(effects::stmt(s) == Own::Effect) + u32::from(rest.eff || rest.own);
         let first = |l: &LocalId, v: &[bool]| v.get(l.0 as usize) == Some(&false);
         match &s.kind {

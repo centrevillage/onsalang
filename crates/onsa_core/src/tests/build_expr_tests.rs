@@ -70,6 +70,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
     let a = arr(3);
     let ret = |stmts, value: Expr| Some(Block { stmts, value: Some(Box::new(value)) });
     let f = |name: &str, params: Vec<Param>, ret_ty, locals, body| FnDef {
+        env: 0,
         name: name.into(),
         params,
         ret: ret_ty,
@@ -246,7 +247,7 @@ fn a_build_meets_the_place_it_is_assigned_to_by_its_body() {
     for (e, meets) in [(reads, true), (writes, true), (neither, false)] {
         let mut m = module(vec![st(StmtKind::Assign(Place::Local(XS), e.clone()))]);
         m.fns[0].params[0].mode = Mode::Inout;
-        let t = crate::alias::table(&m.fns[0]);
+        let t = crate::alias::table(&m.fns[0], &m.tys);
         let mut met = false;
         crate::paths::built_reads(&t, &e, &m.tys, &|_| false, &mut |r| {
             met |= crate::paths::meets(r.as_ref(), Some(&crate::paths::Path::of_place(&t, &Place::Local(XS))))

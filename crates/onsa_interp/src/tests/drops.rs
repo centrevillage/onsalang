@@ -21,6 +21,7 @@ fn func(name: &str, params: &[CTy], locals: &[CTy], stmts: Vec<StmtKind>, value:
     let stmts = stmts.into_iter().map(|kind| Stmt { span: sp(), kind }).collect();
     let ret = value.as_ref().map_or(Types::UNIT, |v| v.ty);
     FnDef {
+        env: 0,
         name: name.into(),
         params: params.collect(),
         ret,

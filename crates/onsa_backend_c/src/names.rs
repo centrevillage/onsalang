@@ -171,7 +171,12 @@ impl<'m> TypeNames<'m> {
         Ok(match self.m.tys.kind(ty) {
             TyKind::Unit => "onsa_unit".into(),
             TyKind::Struct(id) | TyKind::Enum(id) => self.def_in(*id)?,
-            TyKind::Array(..) | TyKind::Tuple(_) | TyKind::Span(_) | TyKind::FnPtr(_) | TyKind::Buf(_) => {
+            TyKind::Array(..)
+            | TyKind::Tuple(_)
+            | TyKind::Span(_)
+            | TyKind::FnPtr(_)
+            | TyKind::Closure(_)
+            | TyKind::Buf(_) => {
                 if let Some(n) = self.synthetic.get(&ty) {
                     return Ok(n.clone());
                 }
@@ -201,6 +206,8 @@ impl<'m> TypeNames<'m> {
             }
             TyKind::Span(e) => format!("span_{}", self.tag_in(*e)?),
             TyKind::FnPtr(_) => "fnptr".into(),
+            // Not one to one (W8-11).
+            TyKind::Closure(_) => "closure".into(),
             TyKind::Buf(e) => format!("buf_{}", self.tag_in(*e)?),
         })
     }

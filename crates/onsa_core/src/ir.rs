@@ -80,6 +80,10 @@ pub enum TyKind {
     Span(CTy),
     /// Function pointer (captureless function value, §5.3).
     FnPtr(Box<FnSig>),
+    /// A function and its environment, a value of a `fn!` type (§5.3): two
+    /// words, Copy, nothing dropped, no aggregate (passed by value), a view
+    /// of the places it captures by address ([`ExprKind::Closure`]).
+    Closure(Box<FnSig>),
     /// Heap buffer; interpreter only in phase 1 (D-08).
     Buf(CTy),
 }
@@ -90,7 +94,7 @@ impl TyKind {
         let (one, many, params, ret): (_, &[CTy], &[(Mode, CTy)], _) = match self {
             TyKind::Array(e, _) | TyKind::Span(e) | TyKind::Buf(e) => (Some(*e), &[], &[], None),
             TyKind::Tuple(ts) => (None, ts, &[], None),
-            TyKind::FnPtr(f) => (None, &[], &f.params, Some(f.ret)),
+            TyKind::FnPtr(f) | TyKind::Closure(f) => (None, &[], &f.params, Some(f.ret)),
             _ => (None, &[], &[], None),
         };
         one.into_iter().chain(many.iter().copied()).chain(params.iter().map(|&(_, t)| t)).chain(ret)
@@ -343,6 +347,10 @@ pub struct FnDef {
     /// The locals declared in a scope whose storage a view out of it reads,
     /// stored at the function's level (R-481, `lower::storage`), ascending.
     pub hoisted: Vec<LocalId>,
+    /// The number of its last parameters the environment of a closure
+    /// gives (`ExprKind::Closure`, one borrowed parameter each capture);
+    /// 0 of a function no closure calls.
+    pub env: u32,
 }
 
 /// The local of the result of an `sret` function with a body (`FnDef::ret_local`).
@@ -953,6 +961,19 @@ pub enum ExprKind {
     /// A `Span` over an array or `Buf` place, or over an array a chain on a
     /// `const` reads ([`Expr::const_chain`], V-01).
     SpanOf(Box<Expr>),
+    /// A function as a value, of type `FnPtr` (§5.3).
+    FnRef(FnId),
+    /// An anonymous function as a value of type `Closure` (of a `fn!`
+    /// type, its captures maybe none): `fn_` takes its captures last (`FnDef::env`), each the value of a
+    /// child here, read as a place when it is passed by its address
+    /// (`Mode::Borrow.by_address`), else as a value.
+    Closure {
+        fn_: FnId,
+        caps: Vec<Expr>,
+    },
+    /// A value of an `FnPtr` type as one of the `Closure` type of its
+    /// signature, of no environment.
+    AsClosure(Box<Expr>),
     /// Each field once (V-01): its number in the declaration and its value,
     /// in the order of evaluation, that of the source (§3.5), the fields it
     /// does not write after.

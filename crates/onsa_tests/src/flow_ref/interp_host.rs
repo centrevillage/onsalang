@@ -150,7 +150,7 @@ fn to_interp(m: &Module, ty: CTy, v: &Value) -> Result<IValue, Fault> {
             }
             _ => return Err(bad),
         },
-        (TyKind::Span(_) | TyKind::Buf(_) | TyKind::FnPtr(_), _) => {
+        (TyKind::Span(_) | TyKind::Buf(_) | TyKind::FnPtr(_) | TyKind::Closure(_), _) => {
             return Err(Fault::Unavailable("a view, a buffer or a function value"));
         }
         _ => return Err(bad),

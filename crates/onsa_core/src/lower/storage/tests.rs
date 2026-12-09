@@ -163,6 +163,7 @@ fn module(locals: &[(&str, CTy)], body: Block) -> Module {
     let params = [("c", Types::BOOL), ("y", arr()), ("o", tys().1[3])];
     let all: Vec<Local> = params.iter().chain(locals).map(|&(n, ty)| Local::value(n, ty)).collect();
     let f = FnDef {
+        env: 0,
         name: "f".into(),
         params: (0..3).map(|i| Param { local: LocalId(i), mode: Mode::Borrow, ty: all[i as usize].ty }).collect(),
         ret: Types::UNIT,
@@ -331,4 +332,39 @@ fn looped(n: U32) -> U32 uses {Alloc} {\n  var s: U32 = 0\n  for i in 0 ..< n {\
     assert_eq!(hoisted_in(&m, "arms"), ["__tmp", "__tmp"], "{d}");
     assert_eq!(hoisted_in(&m, "left"), ["__tmp"], "{d}");
     assert!(hoisted_in(&m, "inner").is_empty() && hoisted_in(&m, "looped").is_empty(), "{d}");
+}
+
+/// H4 (W8-09): of the locals a closure captures by address, those declared
+/// in a scope are stored at the function's level, used in their arm or not
+/// (V-32 checks each capture alone); through an alias, the root of its
+/// place. A scalar captured is a copy, and a local of the function's level
+/// (a parameter, a `let` at the top) is there already.
+#[test]
+fn a_closure_hoists_the_aggregates_of_a_scope_it_captures_by_address() {
+    let mut t = tys().0;
+    let sig = FnSig { rt: false, params: vec![(Mode::Borrow, f32t())], ret: f32t() };
+    let clo = t.intern(TyKind::Closure(Box::new(sig.clone())));
+    // fn f(c, y, o) { let a = [1.0; 4]; if c { let t = [1.0; 4]; let k = 1.0;
+    //   alias r = t2; closure f [t, k, a, y, r] } else {} }
+    let caps = [(4, arr()), (5, f32t()), (3, arr()), (1, arr()), (7, arr())];
+    let closure = x(clo, ExprKind::Closure { fn_: FnId(0), caps: caps.iter().map(|&(l, ty)| local(l, ty)).collect() });
+    let arm = vec![
+        st(StmtKind::Let(LocalId(4), ones())),
+        st(StmtKind::Let(LocalId(5), x(f32t(), ExprKind::Lit(Lit::F32(1.0))))),
+        st(StmtKind::Let(LocalId(6), ones())),
+        st(StmtKind::Alias(LocalId(7), Place::Local(LocalId(6)))),
+        st(StmtKind::Expr(closure)),
+    ];
+    let stmts = vec![
+        st(StmtKind::Let(LocalId(3), ones())),
+        st(StmtKind::If(local(0, Types::BOOL), block(arm, None), block(Vec::new(), None))),
+    ];
+    let locals = [("a", arr()), ("t", arr()), ("k", f32t()), ("t2", arr()), ("r", arr())];
+    let mut m = module(&locals, block(stmts, None));
+    m.fns[0].locals[7].kind = LocalKind::Alias { write: false };
+    assert_eq!(m.tys.intern(TyKind::Closure(Box::new(sig))), clo);
+    m.fill_all_facts();
+    let hoisted = super::hoisted(&m, &m.fns[0]);
+    let names: Vec<_> = hoisted.iter().map(|l| m.fns[0].locals[l.0 as usize].name.as_str()).collect();
+    assert_eq!(names, ["t", "t2"]);
 }

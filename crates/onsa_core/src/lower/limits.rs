@@ -45,7 +45,7 @@ pub(super) fn shape(k: &TyKind) -> Option<Shape> {
         TyKind::Tuple(_) => Some(Shape::Tuple),
         TyKind::Array(..) => Some(Shape::Array),
         TyKind::Span(_) | TyKind::Buf(_) => Some(Shape::Applied),
-        TyKind::FnPtr(_) => Some(Shape::Fn),
+        TyKind::FnPtr(_) | TyKind::Closure(_) => Some(Shape::Fn),
         TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Char | TyKind::Struct(_) | TyKind::Enum(_) => None,
     }
 }
@@ -56,7 +56,7 @@ pub(super) fn part_mut(k: &mut TyKind, i: usize) -> Option<&mut CTy> {
     match k {
         TyKind::Array(e, _) | TyKind::Span(e) | TyKind::Buf(e) => (i == 0).then_some(e),
         TyKind::Tuple(ts) => ts.get_mut(i),
-        TyKind::FnPtr(f) => {
+        TyKind::FnPtr(f) | TyKind::Closure(f) => {
             let FnSig { params, ret, .. } = &mut **f;
             if i < params.len() { Some(&mut params[i].1) } else { (i == params.len()).then_some(ret) }
         }

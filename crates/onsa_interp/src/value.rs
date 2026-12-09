@@ -318,7 +318,7 @@ pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
             },
             TyKind::Span(e) => Value::Span(SpanRef { root: empty(e), projs: Vec::new(), start: 0, len: 0 }),
             TyKind::Buf(e) => Value::Buf(empty(e)),
-            TyKind::FnPtr(_) => Value::Fn(FnId(u32::MAX)),
+            TyKind::FnPtr(_) | TyKind::Closure(_) => Value::Fn(FnId(u32::MAX)),
         })
     })
 }

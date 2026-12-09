@@ -119,8 +119,9 @@ impl<'a> Dumper<'a> {
                 self.ty(*e);
                 self.out.push(']');
             }
-            TyKind::FnPtr(sig) => {
-                self.out.push_str(if sig.rt { "rt fn(" } else { "fn(" });
+            TyKind::FnPtr(sig) | TyKind::Closure(sig) => {
+                self.out.push_str(if sig.rt { "rt fn" } else { "fn" });
+                self.out.push_str(if matches!(k, TyKind::Closure(_)) { "!(" } else { "(" });
                 for (i, (m, t)) in sig.params.iter().enumerate() {
                     if i > 0 {
                         self.out.push_str(", ");
@@ -249,6 +250,9 @@ impl<'a> Dumper<'a> {
         if let Some(r) = f.ret_local.filter(|r| r.by != ResultBy::Unnamed) {
             self.out.push(' ');
             self.local(r.local);
+        }
+        if f.env > 0 {
+            let _ = write!(self.out, " env {}", f.env);
         }
         let Some(body) = &f.body else {
             self.out.push_str(" = extern\n");
@@ -582,6 +586,22 @@ impl<'a> Dumper<'a> {
             }
             ExprKind::SpanOf(x) => {
                 self.out.push_str("span(");
+                self.expr(x);
+                self.out.push(')');
+            }
+            ExprKind::FnRef(g) => {
+                self.out.push_str("fn ");
+                self.fn_name(*g);
+            }
+            ExprKind::Closure { fn_, caps } => {
+                self.out.push_str("closure ");
+                self.fn_name(*fn_);
+                self.out.push_str(" [");
+                self.exprs(caps);
+                self.out.push(']');
+            }
+            ExprKind::AsClosure(x) => {
+                self.out.push_str("as_closure(");
                 self.expr(x);
                 self.out.push(')');
             }

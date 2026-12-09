@@ -35,6 +35,7 @@ fn f(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<St
     let body = Some(Block { stmts, value: Some(Box::new(value)) });
     let (span, sret) = (sp(), false);
     FnDef {
+        env: 0,
         name: name.into(),
         params,
         ret,

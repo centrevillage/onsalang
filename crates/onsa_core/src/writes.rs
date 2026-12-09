@@ -77,7 +77,7 @@ pub fn module(m: &Module) -> Writes {
     for g in order(m) {
         let f = &m.fns[g];
         let (mut ps, mut by) = (vec![WHOLE.to_vec(); f.params.len()], vec![Places::new(); f.params.len()]);
-        if inout(f) && found(&w, f, &alias::table(f), &views, &mut |k, s| put(&mut by[k], s)) {
+        if inout(f) && found(&w, f, &alias::table(f, &m.tys), &views, &mut |k, s| put(&mut by[k], s)) {
             let kept = |(k, _): &(usize, Places)| f.params[*k].mode == Mode::Inout;
             by.into_iter().enumerate().filter(kept).for_each(|(k, p)| ps[k] = p);
         }

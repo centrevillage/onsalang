@@ -40,6 +40,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
     let s = m.tys.intern(TyKind::Struct(TypeId(0)));
     let value = Expr::new(s, sp(), ExprKind::Move(Place::Local(S)));
     m.fns.push(FnDef {
+        env: 0,
         name: "g".into(),
         params: Vec::new(),
         ret: s,

@@ -259,6 +259,9 @@ impl<'m> Interp<'m> {
             ExprKind::Call { callee: Callee::Fn(g), args } => self.eval_call(f, *g, args, e),
             // U1b-2 of W8-09 evaluates it; no lowering makes it before.
             ExprKind::Call { callee: Callee::Value(_), .. } => internal(e.span, "a call of a function value"),
+            ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {
+                internal(e.span, "a function value")
+            }
             ExprKind::Prim { prim, args } => self.prim(f, prim, args, e),
             ExprKind::Field { base, index } => self.eval_field(f, base, *index, e),
             ExprKind::Index { base, index, bounds } => self.eval_index(f, base, index, *bounds, e),
