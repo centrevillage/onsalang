@@ -1,0 +1,82 @@
+// onsa.toml
+// [test]
+// spec = ["§8.1", "§5.3", "§4.7", "§10"]
+
+// The directions of the compatibility of function types (spec §8.1 rules 1 to 4, §5.3, §4.7; W8-09 U2a), the other
+// side of semantics/fn_values_named.onsa and fn_values_merge.onsa: a named function is a value at a position that
+// expects a function type only when the types are equal in the arguments, the modes and the result, the effect row is
+// inside the position's, an `rt` position gets an `rt` value, and a `fn!` value does not go to a plain `fn`. A
+// merge is checked arm by arm against the position (§4.7). The first five are E0401 and the last three E0710 (rule 4).
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+rt fn rinc(x: U32) -> U32 {
+  x + 1
+}
+
+fn neg(x: I32) -> I32 {
+  x
+}
+
+fn grow(x: U32) -> U32 uses {Alloc} {
+  x + 1
+}
+
+fn bump(inout x: U32) {
+  x = x + 1
+}
+
+fn run(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+rt fn run_rt(f: rt fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+// Rule 3: a plain function is not an `rt` function.
+fn plain_for_rt() -> U32 {
+  run_rt(inc, 1) //~ E0401
+}
+
+// Rule 3, through a merge: one plain arm is enough.
+fn merge_for_rt(n: U32) -> U32 {
+  run_rt(if n > 2 { rinc } else { inc }, 1) //~ E0401
+}
+
+// Rule 1: the argument type.
+fn wrong_arg() -> U32 {
+  run(neg, 1) //~ E0401
+}
+
+// Rule 2: the effect row of the value is larger than the position's.
+fn effect_row() -> U32 {
+  run(grow, 1) //~ E0401
+}
+
+// Rule 1: the mode is part of the type.
+fn wrong_mode() -> U32 {
+  run(bump, 1) //~ E0401
+}
+
+// Rule 4: a `fn!` value does not go where a plain `fn` is expected.
+fn bang_to_plain(f: fn!(U32) -> U32) -> U32 {
+  run(f, 1) //~ E0710
+}
+
+// Rule 4: nor does an anonymous function that captures.
+fn capture_to_plain(k: U32) -> U32 {
+  run(fn(x: U32) -> U32 { x + k }, 1) //~ E0710
+}
+
+// A `fn!` value is second-class: no `let` holds it.
+fn bang_in_let(f: fn!(U32) -> U32) -> U32 {
+  let g = f //~ E0710
+  takeb(g, 1)
+}

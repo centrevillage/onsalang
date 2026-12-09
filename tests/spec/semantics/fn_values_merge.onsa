@@ -1,0 +1,262 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§4.1", "§4.7", "§5.3", "§8.1", "§10"]
+
+// Function values that meet (spec §4.7 "関数型の合わせ", §8.1, §3.5; W8-09 U2a): the arms of an `if`, a `match` and
+// the tail of a block, all of them named functions, make one function value; a merge goes to a `fn!` parameter
+// as it is (§8.1 rule 4); an arm that diverges (`panic`) does not count. An `rt fn` value goes where a plain `fn`
+// is expected (§8.1 rule 3: the direction is `rt` to plain), through an argument, a `let` and a merge, and a merge
+// of `rt` values only is `rt`. The order of a call through a value is the callee, then the arguments from left
+// to right (§3.5); the callee of a merge runs the taken branch only.
+
+pub enum Mode {
+  Up,
+  Down,
+  Square,
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn sq(x: U32) -> U32 {
+  x * x
+}
+
+rt fn rinc(x: U32) -> U32 {
+  x + 1
+}
+
+rt fn rdbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn run(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+rt fn run_rt(f: rt fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn by_mode(m: Mode) -> fn(U32) -> U32 {
+  match m {
+    Mode.Up => inc,
+    Mode.Down => dbl,
+    Mode.Square => sq,
+  }
+}
+
+fn nested(c: Bool, m: Mode) -> fn(U32) -> U32 {
+  if c {
+    match m {
+      Mode.Up => inc,
+      Mode.Down => dbl,
+      Mode.Square => sq,
+    }
+  } else {
+    sq
+  }
+}
+
+fn mode_bang(m: Mode, x: U32) -> U32 {
+  takeb(
+    match m {
+      Mode.Up => inc,
+      Mode.Down => dbl,
+      Mode.Square => sq,
+    },
+    x,
+  )
+}
+
+fn merge_params(c: Bool, f: fn(U32) -> U32, g: fn(U32) -> U32, x: U32) -> U32 {
+  let h = if c { f } else { g }
+  h.(x)
+}
+
+fn merge_params_bang(c: Bool, f: fn(U32) -> U32, g: fn(U32) -> U32, x: U32) -> U32 {
+  takeb(if c { f } else { g }, x)
+}
+
+fn merge_mixed(c: Bool, g: fn(U32) -> U32, x: U32) -> U32 {
+  takeb(if c { inc } else { g }, x)
+}
+
+fn merge_calls(c: Bool, x: U32) -> U32 {
+  takeb(if c { by_mode(Mode.Up) } else { by_mode(Mode.Square) }, x)
+}
+
+fn must_up(m: Mode) -> fn(U32) -> U32 {
+  match m {
+    Mode.Up => inc,
+    Mode.Down => panic("not up"),
+    Mode.Square => panic("not up"),
+  }
+}
+
+fn mark(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+fn callee_mark(inout log: U32, d: U32) -> fn(U32) -> U32 {
+  log = log * 10 + d
+  inc
+}
+
+fn sub(a: U32, b: U32) -> U32 {
+  a - b
+}
+
+test "if merges named functions into one function value" {
+  let n: U32 = 3
+  let f = if n > 2 { dbl } else { inc }
+  assert f.(5) == 10
+  let g = if n > 5 { dbl } else { inc }
+  assert g.(5) == 6
+  let h = if n > 5 { inc } else if n > 2 { sq } else { dbl }
+  assert h.(5) == 25
+  let k: fn(U32) -> U32 = if n > 2 { inc } else { dbl }
+  assert k.(5) == 6
+}
+
+test "match merges named functions into one function value" {
+  assert by_mode(Mode.Up).(1) == 2
+  assert by_mode(Mode.Down).(8) == 16
+  assert by_mode(Mode.Square).(9) == 81
+  let f = match Mode.Down {
+    Mode.Up => inc,
+    Mode.Down => dbl,
+    Mode.Square => sq,
+  }
+  assert f.(4) == 8
+}
+
+test "the tail of a block merges named functions" {
+  let f = {
+    let k: U32 = 3
+    if k > 2 {
+      sq
+    } else {
+      inc
+    }
+  }
+  assert f.(6) == 36
+  let g = {
+    let m = Mode.Square
+    match m {
+      Mode.Up => inc,
+      Mode.Down => dbl,
+      Mode.Square => sq,
+    }
+  }
+  assert g.(7) == 49
+}
+
+test "a match inside an if arm is part of the same merge" {
+  assert nested(true, Mode.Up).(1) == 2
+  assert nested(true, Mode.Down).(5) == 10
+  assert nested(true, Mode.Square).(4) == 16
+  assert nested(false, Mode.Up).(3) == 9
+}
+
+test "a merge goes to a fn! parameter" {
+  let n: U32 = 3
+  assert takeb(if n > 2 { inc } else { dbl }, 5) == 6
+  assert takeb(if n > 5 { inc } else { dbl }, 5) == 10
+  assert mode_bang(Mode.Up, 1) == 2
+  assert mode_bang(Mode.Down, 5) == 10
+  assert mode_bang(Mode.Square, 6) == 36
+  let f = if n > 2 { dbl } else { sq }
+  assert takeb(f, 7) == 14
+}
+
+test "the arms of a merge are fn values of any form" {
+  assert merge_params(true, inc, dbl, 5) == 6
+  assert merge_params(false, inc, dbl, 5) == 10
+  assert merge_params_bang(true, sq, dbl, 5) == 25
+  assert merge_params_bang(false, sq, dbl, 5) == 10
+  assert merge_mixed(true, sq, 4) == 5
+  assert merge_mixed(false, sq, 4) == 16
+  assert merge_calls(true, 4) == 5
+  assert merge_calls(false, 4) == 16
+}
+
+test "an arm that diverges does not count in a merge" {
+  let n: U32 = 3
+  let f = if n > 2 { inc } else { panic("small") }
+  assert f.(1) == 2
+  let g = if n < 2 { panic("small") } else { dbl }
+  assert g.(4) == 8
+  assert must_up(Mode.Up).(1) == 2
+  assert takeb(if n > 2 { sq } else { panic("small") }, 3) == 9
+}
+
+test "an rt fn value goes where a fn is expected" {
+  assert run(rinc, 5) == 6
+  let g: fn(U32) -> U32 = rdbl
+  assert g.(5) == 10
+  assert run_rt(rinc, 1) == 2
+  assert takeb(rdbl, 6) == 12
+  let h = rinc
+  assert run(h, 9) == 10
+  assert run_rt(h, 9) == 10
+}
+
+test "a merge of rt fn values is rt and a merge with a plain function is not" {
+  let n: U32 = 3
+  let f = if n > 2 { rinc } else { rdbl }
+  assert run_rt(f, 5) == 6
+  assert run(f, 5) == 6
+  assert run(if n > 5 { rinc } else { rdbl }, 5) == 10
+  let m = if n > 2 { rinc } else { inc }
+  assert run(m, 5) == 6
+}
+
+test "the callee is evaluated before the arguments" {
+  var log: U32 = 0
+  let r = callee_mark(inout log, 1).(mark(inout log, 2))
+  assert r == 3
+  assert log == 12
+}
+
+test "the arguments of a call through a value are evaluated from left to right" {
+  var log: U32 = 0
+  let s = sub
+  let r = s.(mark(inout log, 9), mark(inout log, 4))
+  assert r == 5
+  assert log == 94
+}
+
+test "the index of an element that is called comes before the arguments" {
+  var log: U32 = 0
+  let ops: [fn(U32) -> U32; 2] = [inc, dbl]
+  let r = ops[mark(inout log, 1)].(mark(inout log, 0))
+  assert r == 0
+  assert log == 10
+}
+
+test "only the taken branch of a callee that is a merge is evaluated" {
+  var log: U32 = 0
+  let n: U32 = 3
+  let r = (if n > 2 { callee_mark(inout log, 1) } else { callee_mark(inout log, 2) }).(mark(inout log, 5))
+  assert r == 6
+  assert log == 15
+}
+
+test "a function value that is an argument is evaluated before the arguments after it" {
+  var log: U32 = 0
+  let r = run(callee_mark(inout log, 1), mark(inout log, 2))
+  assert r == 3
+  assert log == 12
+}

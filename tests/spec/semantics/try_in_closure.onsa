@@ -187,6 +187,12 @@ test "the code after the call runs after a return inside the anonymous function"
 
 // ----------------------------------------------------------------- nested
 
+// `outer` captures `inner`, so it is a `fn!` value (§5.3): it is written in the argument of a `fn!` parameter,
+// not bound with `let` (E0710).
+fn apply_opt_bang(f: fn!(I32) -> Option[I32], n: I32) -> Option[I32] {
+  f.(n)
+}
+
 fn nested(n: I32) -> Option[I32] {
   let inner = fn(m: I32) -> Option[I32] {
     if m < 0 {
@@ -194,11 +200,10 @@ fn nested(n: I32) -> Option[I32] {
     }
     Some(m)
   }
-  let outer = fn(k: I32) -> Option[I32] {
+  apply_opt_bang(fn(k: I32) -> Option[I32] {
     let a = inner.(k)?
     Some(a + 1)
-  }
-  outer.(n)
+  }, n)
 }
 
 test "return in an inner anonymous function and ? in the outer one" {

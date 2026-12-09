@@ -1,0 +1,105 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.1", "§9.2", "§18.1", "§5.3"]
+
+// A panic in a function that is called through a function value (spec §18.1, §6.1, §9.2; W8-09 U2a): the call
+// `f.(x)` is a call site like a call by name, so it is in the `calls` of the failure, from the panic outward to the
+// body of the test. The marker is on the line of the outermost call, which is in the body (the position the failure is
+// reported at), and the inner positions of `calls` are in the comment above each test, from the inside out. A call
+// through a value that has returned is not in the `calls` of a later panic.
+
+fn guard(x: U32) -> U32 {
+  if x > 2 {
+    panic("too big")
+  }
+  x
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn id[T](x: T) -> T {
+  x
+}
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn apply_bang(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn via_two(f: fn(U32) -> U32, x: U32) -> U32 {
+  apply(f, x)
+}
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+fn through_field(h: Holder, x: U32) -> U32 {
+  h.f.(x)
+}
+
+// calls: the `f.(9)` of the body.
+test "a call through a binding" {
+  let f = guard
+  let r = f.(9) //~ PANIC "a call through a binding"
+  assert r == 0
+}
+
+// calls: the `f.(x)` of `apply`, the `apply(guard, 9)` of the body.
+test "a call through a parameter" {
+  let r = apply(guard, 9) //~ PANIC "a call through a parameter"
+  assert r == 0
+}
+
+// calls: the `f.(x)` of `apply_bang`, the `apply_bang(guard, 9)` of the body.
+test "a call through a fn! parameter" {
+  let r = apply_bang(guard, 9) //~ PANIC "a call through a fn! parameter"
+  assert r == 0
+}
+
+// calls: the `f.(x)` of `apply`, the `apply(f, x)` of `via_two`, the `via_two(guard, 9)` of the body.
+test "a call through two calls" {
+  let r = via_two(guard, 9) //~ PANIC "a call through two calls"
+  assert r == 0
+}
+
+// calls: the `h.f.(x)` of `through_field`, the `through_field(...)` of the body.
+test "a call through a field" {
+  let r = through_field(Holder { f: guard }, 9) //~ PANIC "a call through a field"
+  assert r == 0
+}
+
+// calls: the `ops[1].(9)` of the body.
+test "a call through an array element" {
+  let ops: [fn(U32) -> U32; 2] = [inc, guard]
+  let r = ops[1].(9) //~ PANIC "a call through an array element"
+  assert r == 0
+}
+
+// calls: the `f.(9)` of the body, where `f` is the merge of two named functions.
+test "a call through a merge" {
+  let n: U32 = 3
+  let f = if n > 2 { guard } else { inc }
+  let r = f.(9) //~ PANIC "a call through a merge"
+  assert r == 0
+}
+
+// calls: the `id(guard).(9)` of the body (the call of `id` has returned).
+test "a call through the result of a generic call" {
+  let r = id(guard).(9) //~ PANIC "a call through the result of a generic call"
+  assert r == 0
+}
+
+// calls: the `guard(9)` of the body only: the `f.(1)` before it has returned.
+test "an earlier call through a value is not in the calls" {
+  let f = inc
+  let a = f.(1)
+  let r = guard(9) //~ PANIC "an earlier call through a value is not in the calls"
+  assert r + a == 0
+}

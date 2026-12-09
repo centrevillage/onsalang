@@ -21,11 +21,6 @@
 
 pub struct Mm { name: Str, n: U32 }
 
-fn id(x: U32) -> U32 { x }
-
-// Takes a function value and does not call it: its use in an argument is a form this version does not lower.
-fn pick(h: fn(U32) -> U32, x: U32) -> U32 { x }
-
 pub fn mk() -> Mm {   //~ E0200 @16
   Mm { name: "a", n: 1 }
 }
@@ -56,13 +51,6 @@ pub fn same_type_often() -> U32 {
   let b = "b".len()
   let c = "c".len()
   a + b + c
-}
-
-// The unit stops at the expression type, and the E0200 of an earlier expression of a form this version does not lower
-// (a function value, as the argument of `pick`) is not reported either: only the first line below has a diagnostic.
-pub fn earlier_form_is_not_reported() -> U32 {
-  let n = pick(id, 1)
-  if n == 1 { "x".len() } else { 0 }   //~ E0200
 }
 
 // A binding's type wins: only the parameter is reported, not the expression of the body.

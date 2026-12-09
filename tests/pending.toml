@@ -902,3 +902,24 @@ target = "tests/spec/types/fn_bang_forms_run.onsa"
 reasons = ["S-1029", "S-191"]
 until = "W8-09"
 note = "`fn!` の引数の呼び出しの値と §5.3 の例の写し。関数値の降下（`.(`、無名関数の値）は W8-09"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/fn_values_named.onsa"
+reasons = ["S-191", "S-190"]
+until = "W8-09"
+note = "W8-09 U2a lowers the function values by name (FnRef), the value calls .( and the fn to fn! conversion"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/fn_values_merge.onsa"
+reasons = ["S-191", "S-190"]
+until = "W8-09"
+note = "W8-09 U2a lowers the function values by name (FnRef), the value calls .( and the fn to fn! conversion"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/fn_values_panic_calls.onsa"
+reasons = ["S-191", "S-190"]
+until = "W8-09"
+note = "W8-09 U2a lowers the function values by name (FnRef), the value calls .( and the fn to fn! conversion"

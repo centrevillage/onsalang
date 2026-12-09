@@ -1,0 +1,164 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.1", "§4.5", "§5.3", "§6.1", "§8.1"]
+
+// Named functions as values (spec §4.1, §5.3, §6.1, §8.1, §4.5; W8-09 U2a): a function by its name is a Copy value of a
+// plain `fn` type that a `let` binds, a call returns, a struct field and an array or tuple element hold, and an
+// argument carries; a value is called with `.(` (§6.1). A generic function is a value by its instantiation: with
+// the type arguments written (`id::[U32]`), or decided by a later use (`id(inc)`), and a type parameter can be a
+// function type. A plain `fn` value goes where a `fn!` is expected (§8.1 rule 4), as an argument, a local
+// variable, a field, an element and the result of a call. No anonymous function, no variant constructor and no
+// `target` function is a value here: those are other tests.
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn sq(x: U32) -> U32 {
+  x * x
+}
+
+fn bump(inout x: U32) {
+  x = x + 1
+}
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn apply_twice(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(f.(x))
+}
+
+fn bump_twice(f: fn(inout U32), inout v: U32) {
+  f.(inout v)
+  f.(inout v)
+}
+
+fn pick(up: Bool) -> fn(U32) -> U32 {
+  if up {
+    inc
+  } else {
+    dbl
+  }
+}
+
+pub struct Op {
+  tag: U32,
+  f: fn(U32) -> U32,
+}
+
+fn run_op(o: Op, x: U32) -> U32 {
+  o.f.(x)
+}
+
+fn id[T](x: T) -> T {
+  x
+}
+
+fn ap[T](f: fn(T) -> U32, x: T) -> U32 {
+  f.(x)
+}
+
+fn call10(f: fn(U32) -> U32) -> U32 {
+  f.(10)
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn twice_bang(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(f.(x))
+}
+
+fn forward(g: fn(U32) -> U32, x: U32) -> U32 {
+  takeb(g, x)
+}
+
+fn forward_bang(f: fn!(U32) -> U32, x: U32) -> U32 {
+  takeb(f, x)
+}
+
+test "a named function is a value that a let binds" {
+  let f = inc
+  assert f.(1) == 2
+  let g: fn(U32) -> U32 = dbl
+  assert g.(4) == 8
+  assert inc(1) == 2
+  assert f.(g.(3)) == 7
+}
+
+test "a function value is passed, called twice and returned" {
+  assert apply(inc, 5) == 6
+  assert apply(dbl, 5) == 10
+  assert apply_twice(dbl, 3) == 12
+  assert apply_twice(inc, 3) == 5
+  assert pick(true).(7) == 8
+  assert pick(false).(7) == 14
+  let h = pick(false)
+  assert h.(h.(3)) == 12
+}
+
+test "a function value is a field, an array element and a tuple element" {
+  let o = Op { tag: 7, f: sq }
+  assert o.f.(5) == 25
+  assert run_op(o, 6) == 36
+  assert o.tag == 7
+  let ops: [fn(U32) -> U32; 3] = [inc, dbl, sq]
+  assert ops[0].(10) == 11
+  assert ops[1].(10) == 20
+  assert ops[2].(10) == 100
+  var acc: U32 = 3
+  for g in ops {
+    acc = g.(acc)
+  }
+  assert acc == 64
+  let t: (fn(U32) -> U32, U32) = (dbl, 9)
+  assert t.0.(t.1) == 18
+}
+
+test "the argument mode is part of the function type of a named function" {
+  var v: U32 = 5
+  bump_twice(bump, inout v)
+  assert v == 7
+  let b = bump
+  b.(inout v)
+  assert v == 8
+}
+
+test "a generic function is a value by its instantiation" {
+  assert id(inc).(3) == 4
+  assert id(dbl).(3) == 6
+  let g = id::[U32]
+  assert g.(250) == 250
+  let n: U32 = 7
+  let h = id
+  assert h.(n) == 7
+}
+
+test "a type parameter can be a function type" {
+  assert ap(call10, inc) == 11
+  assert ap(call10, dbl) == 20
+  assert id(call10).(sq) == 100
+}
+
+test "a fn value is passed where a fn! is expected" {
+  assert takeb(inc, 1) == 2
+  assert forward(dbl, 8) == 16
+  assert twice_bang(sq, 3) == 81
+  assert forward_bang(sq, 5) == 25
+  let f = inc
+  assert takeb(f, 9) == 10
+  let o = Op { tag: 1, f: dbl }
+  assert takeb(o.f, 21) == 42
+  assert takeb(pick(true), 4) == 5
+  assert takeb(pick(false), 4) == 8
+  let ops: [fn(U32) -> U32; 2] = [inc, sq]
+  assert takeb(ops[1], 7) == 49
+}
