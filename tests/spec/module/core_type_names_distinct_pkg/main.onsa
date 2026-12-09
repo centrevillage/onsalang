@@ -1,13 +1,15 @@
 // onsa.toml
 // [test]
 // mode = "test"
-// spec = ["§15.1", "§4.5", "§6.1", "§11.6"]
+// spec = ["§15.1", "§4.1", "§4.5", "§5.3", "§6.1", "§11.6"]
 
 // W8-11 U1/t (R-48): types that a Core name written from the written names alone would make the same.
 // The module `a_b` (the file `a_b.onsa`) and the module `a.b` (the file `a/b.onsa`) are two modules (§15.1), so
 // `a_b.P` and `a.b.P` are two types, and so are `Option[a_b.P]` and `Option[a.b.P]`; the same for the state of the
 // flow `f` (`f.State`, §11.6) and the struct `State` of the module `main_f`, and for `Option` of function types that
 // differ in an argument type or an argument mode (§6.1). Each of them is read through its own variants below.
+// W8-11 b/t (M1): also the function types that differ only in the mode of a struct argument (`fn(P)` and `fn(move P)`, §4.1), `Result` and a user `Pair` in two orders, a user
+// `Rg[T, const N: U32]`, the std instances of an array and a `Span`, and an instance with a const argument beside a function whose name reads alike.
 
 use a_b
 use a
@@ -271,4 +273,262 @@ test "Some of the three function-type Option types" {
   var v = 3.0
   assert call_e(Some(double_in_place), inout v) == 6.0
   assert v == 6.0
+}
+
+// ---------------------------------------------------------------- Option and Pair of function types that differ only in the mode of a struct argument (§4.1, §6.1)
+// `fn(P) -> U8` and `fn(move P) -> U8` are two types (the mode is a part of the type, even when `P` is Copy), so the `Option`s and the
+// `Pair`s of them are two types each, and the instances of the generic functions that read them are two.
+
+struct P { x: U8 }
+
+fn keep(p: P) -> U8 {
+  p.x
+}
+
+rt fn take(move p: P) -> U8 {
+  p.x + 100
+}
+
+fn call_b(o: Option[fn(P) -> U8], p: P) -> U8 {
+  match o {
+    Some(g) => g.(p),
+    None => 0,
+  }
+}
+
+fn call_m(o: Option[fn(move P) -> U8], move p: P) -> U8 {
+  match o {
+    Some(g) => g.(p),
+    None => 1,
+  }
+}
+
+struct Pair[T, U] {
+  a: T,
+  b: U,
+}
+
+fn pair_bm(q: Pair[fn(P) -> U8, fn(move P) -> U8], p: P) -> U8 {
+  q.a.(P { x: p.x }) + q.b.(P { x: p.x })
+}
+
+fn pair_mb(q: Pair[fn(move P) -> U8, fn(P) -> U8], p: P) -> U8 {
+  q.a.(P { x: p.x }) + q.b.(P { x: p.x }) + 1
+}
+
+fn pick_or[T](o: Option[T], d: T) -> T {
+  match o {
+    Some(v) => v,
+    None => d,
+  }
+}
+
+test "Option of a borrowing and of a moving function type" {
+  assert call_b(Some(keep), P { x: 3 }) == 3
+  assert call_m(Some(take), P { x: 4 }) == 104
+  assert call_b(None, P { x: 3 }) == 0
+  assert call_m(None, P { x: 4 }) == 1
+}
+
+test "Pair of the two function types in the two orders" {
+  assert pair_bm(Pair { a: keep, b: take }, P { x: 5 }) == 5 + 105
+  assert pair_mb(Pair { a: take, b: keep }, P { x: 6 }) == 106 + 6 + 1
+}
+
+test "a generic function with the two function types in two instances" {
+  let f1 = pick_or(Some(keep), keep)
+  let f2 = pick_or(None, take)
+  assert f1.(P { x: 7 }) == 7
+  assert f2.(P { x: 8 }) == 108
+}
+
+// ---------------------------------------------------------------- the same of function types of the structs of two modules
+
+fn call_ab(o: Option[fn(move a_b.P) -> I32], move p: a_b.P) -> I32 {
+  match o {
+    Some(g) => g.(p),
+    None => 0 - 1,
+  }
+}
+
+fn call_dot(o: Option[fn(move a.b.P) -> F32], move p: a.b.P) -> F32 {
+  match o {
+    Some(g) => g.(p),
+    None => 0.0 - 1.0,
+  }
+}
+
+fn call_ab_borrow(o: Option[fn(a_b.P) -> I32], p: a_b.P) -> I32 {
+  match o {
+    Some(g) => g.(p),
+    None => 0 - 2,
+  }
+}
+
+rt fn take_ab(move p: a_b.P) -> I32 {
+  p.x + 1000
+}
+
+rt fn take_dot(move p: a.b.P) -> F32 {
+  p.y + p.z
+}
+
+fn keep_ab(p: a_b.P) -> I32 {
+  p.x
+}
+
+test "Option of moving and borrowing function types of the structs of two modules" {
+  assert call_ab(Some(take_ab), a_b.make(1)) == 1001
+  assert call_dot(Some(take_dot), a.b.make(2.0)) == 5.0
+  assert call_ab_borrow(Some(keep_ab), a_b.make(3)) == 3
+  assert call_ab(None, a_b.make(1)) == 0 - 1
+  assert call_dot(None, a.b.make(2.0)) == 0.0 - 1.0
+  assert call_ab_borrow(None, a_b.make(3)) == 0 - 2
+}
+
+// ---------------------------------------------------------------- two type arguments in the two orders: Result and a user Pair (§4.5)
+
+fn res1(r: Result[a_b.P, a.b.P]) -> F32 {
+  match r {
+    Ok(p) => F32.round_from(p.x),
+    Err(q) => q.y + 100.0,
+  }
+}
+
+fn res2(r: Result[a.b.P, a_b.P]) -> F32 {
+  match r {
+    Ok(q) => q.z,
+    Err(p) => F32.round_from(p.x) + 200.0,
+  }
+}
+
+fn pr1(q: Pair[a_b.P, a.b.P]) -> F32 {
+  F32.round_from(q.a.x) + q.b.y
+}
+
+fn pr2(q: Pair[a.b.P, a_b.P]) -> F32 {
+  q.a.z + F32.round_from(q.b.x)
+}
+
+fn pair_of_pairs(q: Pair[Pair[a_b.P, a.b.P], Pair[a.b.P, a_b.P]]) -> F32 {
+  pr1(q.a) + pr2(q.b)
+}
+
+test "Result in the two orders of the two struct types" {
+  assert res1(Ok(a_b.make(4))) == 4.0
+  assert res1(Err(a.b.make(2.0))) == 102.0
+  assert res2(Ok(a.b.make(2.0))) == 3.0
+  assert res2(Err(a_b.make(5))) == 205.0
+}
+
+test "Pair in the two orders of the two struct types" {
+  assert pr1(Pair { a: a_b.make(1), b: a.b.make(2.0) }) == 3.0
+  assert pr2(Pair { a: a.b.make(2.0), b: a_b.make(4) }) == 7.0
+  let pp = Pair { a: Pair { a: a_b.make(1), b: a.b.make(2.0) }, b: Pair { a: a.b.make(5.0), b: a_b.make(7) } }
+  assert pair_of_pairs(pp) == 3.0 + 13.0
+}
+
+test "a generic function with Pair in two instances" {
+  let u = pick_or(Some(Pair { a: a_b.make(1), b: a.b.make(2.0) }), Pair { a: a_b.make(0), b: a.b.make(0.0) })
+  let v = pick_or(None, Pair { a: a.b.make(9.0), b: a_b.make(8) })
+  assert pr1(u) == 3.0
+  assert pr2(v) == 18.0
+}
+
+// ---------------------------------------------------------------- a user generic struct with a const argument (§4.5)
+
+struct Rg[T, const N: U32] {
+  items: [T; N],
+  head: U32,
+}
+
+fn rg_ab(r: Rg[a_b.P, 2]) -> I32 {
+  r.items[0].x + r.items[1].x
+}
+
+fn rg_dot(r: Rg[a.b.P, 2]) -> F32 {
+  r.items[0].y + r.items[1].z
+}
+
+fn rg_ab3(r: Rg[a_b.P, 3]) -> I32 {
+  r.items[0].x + r.items[1].x + r.items[2].x
+}
+
+fn rg_first[T, const N: U32](r: Rg[T, N]) -> T {
+  r.items[0]
+}
+
+fn rg_len[T, const N: U32](r: Rg[T, N]) -> U32 {
+  N + r.head
+}
+
+test "Rg of the two struct types and of two lengths" {
+  let a2 = Rg { items: [a_b.make(1), a_b.make(2)], head: 0 }
+  let b2 = Rg { items: [a.b.make(1.0), a.b.make(2.0)], head: 0 }
+  let a3 = Rg { items: [a_b.make(1), a_b.make(2), a_b.make(3)], head: 1 }
+  assert rg_ab(a2) == 3
+  assert rg_dot(b2) == 1.0 + 3.0
+  assert rg_ab3(a3) == 6
+  assert rg_first(a2).x == 1
+  assert rg_first(b2).y == 1.0
+  assert rg_first(a3).x == 1
+  assert rg_len(a2) == 2
+  assert rg_len(b2) == 2
+  assert rg_len(a3) == 4
+}
+
+// ---------------------------------------------------------------- an array and a Span of the struct types of two modules (std instances)
+
+fn len1(xs: Span[a_b.P]) -> U32 {
+  xs.len()
+}
+
+fn len2(xs: Span[a.b.P]) -> U32 {
+  xs.len()
+}
+
+fn g1(xs: [a_b.P; 3], i: U32) -> Option[a_b.P] {
+  xs.get(i)
+}
+
+fn g2(xs: [a.b.P; 3], i: U32) -> Option[a.b.P] {
+  xs.get(i)
+}
+
+test "get of arrays and len of Spans of two modules" {
+  let xs: [a_b.P; 3] = [a_b.make(1), a_b.make(2), a_b.make(3)]
+  let ys: [a.b.P; 3] = [a.b.make(1.0), a.b.make(2.0), a.b.make(3.0)]
+  assert len1(xs) == 3
+  assert len2(ys) == 3
+  assert match g1(xs, 1) { Some(p) => p.x == 2, None => false }
+  assert match g1(xs, 3) { Some(_) => false, None => true }
+  assert match g2(ys, 2) { Some(p) => p.y == 3.0, None => false }
+  assert match g2(ys, 5) { Some(_) => false, None => true }
+}
+
+// ---------------------------------------------------------------- an instance with a const argument and a function whose name reads alike (§4.5, §6.1)
+
+fn cf[const N: U32]() -> U32 {
+  N
+}
+
+fn cf_3() -> U32 {
+  7
+}
+
+fn cg[const N: U32, const M: U32]() -> U32 {
+  N * 10 + M
+}
+
+fn cg_1_2() -> U32 {
+  99
+}
+
+test "an instance of a const argument and a function of a name that reads alike" {
+  assert cf::[3]() == 3
+  assert cf_3() == 7
+  assert cf::[4]() == 4
+  assert cg::[1, 2]() == 12
+  assert cg_1_2() == 99
+  assert cg::[3, 4]() == 34
 }

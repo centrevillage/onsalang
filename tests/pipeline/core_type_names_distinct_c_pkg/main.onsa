@@ -1,7 +1,7 @@
 // onsa.toml
 // [test]
 // mode = "test"
-// spec = ["§15.1", "§14.2", "§4.5"]
+// spec = ["§15.1", "§14.2", "§4.5", "§5.3"]
 
 // W8-11 U1/t (R-48): the C of two types whose written Core names would be the same. `a_b.P` (the file `a_b.onsa`) and `a.b.P` (the file `a/b.onsa`) are two types
 // (§15.1), so `Option[a_b.P]` and `Option[a.b.P]` are two instantiations of `Option` and two C types, and so are the ones in a nested `Option`, a tuple, an array and a generic
@@ -9,6 +9,8 @@
 // (`c-clang` etc.) that compiles it, and a C with two definitions of one type name is a compile error (`redefinition of 'std__core__Option__a_b_P'`).
 // The values below are the ones of `spec/module/core_type_names_distinct_pkg` (`mode = "test"` runs them in the interpreter). Function values are E0200 in the C
 // back end in this version, so no function type and no closure is in this case.
+// W8-11 b/t (M1): also `Result` and a user `Pair` in two orders of the two types, a user `Rg[T, const N: U32]` of the two types, the std instances of an array and a `Span` of them, and
+// an instance with a const argument (`cf::[3]`) beside a function whose name reads alike (`cf_3`); the values are the ones of the same forms in the value case.
 
 use a_b
 use a
@@ -163,6 +165,150 @@ pub fn states(k: I32) -> I32 {
   state_is_none(None) + module_state(Some(main_f.State { k: k })) + module_state(None)
 }
 
+// ---------------------------------------------------------------- two type arguments in the two orders: Result and a user Pair (§4.5)
+
+struct Pair[T, U] {
+  a: T,
+  b: U,
+}
+
+fn res1(r: Result[a_b.P, a.b.P]) -> F32 {
+  match r {
+    Ok(p) => F32.round_from(p.x),
+    Err(q) => q.y + 100.0,
+  }
+}
+
+fn res2(r: Result[a.b.P, a_b.P]) -> F32 {
+  match r {
+    Ok(q) => q.z,
+    Err(p) => F32.round_from(p.x) + 200.0,
+  }
+}
+
+fn pr1(q: Pair[a_b.P, a.b.P]) -> F32 {
+  F32.round_from(q.a.x) + q.b.y
+}
+
+fn pr2(q: Pair[a.b.P, a_b.P]) -> F32 {
+  q.a.z + F32.round_from(q.b.x)
+}
+
+fn pair_of_pairs(q: Pair[Pair[a_b.P, a.b.P], Pair[a.b.P, a_b.P]]) -> F32 {
+  pr1(q.a) + pr2(q.b)
+}
+
+@export
+pub fn results(k: I32) -> F32 {
+  let ok1: Result[a_b.P, a.b.P] = Ok(a_b.make(k))
+  let er1: Result[a_b.P, a.b.P] = Err(a.b.make(2.0))
+  let ok2: Result[a.b.P, a_b.P] = Ok(a.b.make(2.0))
+  let er2: Result[a.b.P, a_b.P] = Err(a_b.make(k))
+  res1(ok1) + res1(er1) + res2(ok2) + res2(er2)
+}
+
+@export
+pub fn pairs(k: I32) -> F32 {
+  let u = Pair { a: a_b.make(k), b: a.b.make(2.0) }
+  let v = Pair { a: a.b.make(2.0), b: a_b.make(k) }
+  let w = Pair { a: Pair { a: a_b.make(1), b: a.b.make(2.0) }, b: Pair { a: a.b.make(5.0), b: a_b.make(7) } }
+  pr1(u) + pr2(v) + pair_of_pairs(w)
+}
+
+// ---------------------------------------------------------------- a user generic struct with a const argument (§4.5)
+
+struct Rg[T, const N: U32] {
+  items: [T; N],
+  head: U32,
+}
+
+fn rg_ab(r: Rg[a_b.P, 2]) -> I32 {
+  r.items[0].x + r.items[1].x
+}
+
+fn rg_dot(r: Rg[a.b.P, 2]) -> F32 {
+  r.items[0].y + r.items[1].z
+}
+
+fn rg_ab3(r: Rg[a_b.P, 3]) -> I32 {
+  r.items[0].x + r.items[1].x + r.items[2].x
+}
+
+fn rg_first[T, const N: U32](r: Rg[T, N]) -> T {
+  r.items[0]
+}
+
+fn rg_len[T, const N: U32](r: Rg[T, N]) -> U32 {
+  N + r.head
+}
+
+@export
+pub fn rgs(k: I32) -> F32 {
+  let a2 = Rg { items: [a_b.make(k), a_b.make(2)], head: 0 }
+  let b2 = Rg { items: [a.b.make(1.0), a.b.make(2.0)], head: 0 }
+  let a3 = Rg { items: [a_b.make(1), a_b.make(2), a_b.make(3)], head: 1 }
+  F32.round_from(rg_ab(a2) + rg_ab3(a3) + rg_first(a2).x + rg_first(a3).x) + rg_dot(b2) + rg_first(b2).y
+}
+
+@export
+pub fn rg_lens(k: U32) -> U32 {
+  let a2 = Rg { items: [a_b.make(1), a_b.make(2)], head: k }
+  let b2 = Rg { items: [a.b.make(1.0), a.b.make(2.0)], head: 0 }
+  let a3 = Rg { items: [a_b.make(1), a_b.make(2), a_b.make(3)], head: 1 }
+  rg_len(a2) + rg_len(b2) * 10 + rg_len(a3) * 100
+}
+
+// ---------------------------------------------------------------- an array and a Span of the struct types of two modules (std instances)
+
+fn len1(xs: Span[a_b.P]) -> U32 {
+  xs.len()
+}
+
+fn len2(xs: Span[a.b.P]) -> U32 {
+  xs.len()
+}
+
+fn g1(xs: [a_b.P; 3], i: U32) -> Option[a_b.P] {
+  xs.get(i)
+}
+
+fn g2(xs: [a.b.P; 3], i: U32) -> Option[a.b.P] {
+  xs.get(i)
+}
+
+@export
+pub fn arrays_and_spans(k: U32) -> F32 {
+  let xs: [a_b.P; 3] = [a_b.make(1), a_b.make(2), a_b.make(3)]
+  let ys: [a.b.P; 3] = [a.b.make(1.0), a.b.make(2.0), a.b.make(3.0)]
+  let n = len1(xs) + len2(ys) * 10
+  let p = match g1(xs, k) { Some(p) => p.x, None => 0 - 1 }
+  let q = match g2(ys, k) { Some(q) => q.y, None => 0.0 - 1.0 }
+  F32.round_from(n) + F32.round_from(p) + q
+}
+
+// ---------------------------------------------------------------- an instance with a const argument and a function whose name reads alike (§4.5)
+
+fn cf[const N: U32]() -> U32 {
+  N
+}
+
+fn cf_3() -> U32 {
+  7
+}
+
+fn cg[const N: U32, const M: U32]() -> U32 {
+  N * 10 + M
+}
+
+fn cg_1_2() -> U32 {
+  99
+}
+
+@export
+pub fn const_args(k: U32) -> U32 {
+  cf::[3]() + cf_3() * 10 + cf::[4]() * 100 + cg::[1, 2]() * 1000 + cg_1_2() * 10000 + cg::[3, 4]() * 100000 + k
+}
+
 test "values of the exported functions" {
   assert two_options(7) == 7.0 + 15.0
   assert none_options(3) == 2.0 - 1.0
@@ -172,4 +318,11 @@ test "values of the exported functions" {
   assert module_paths(7) == 7 + 300 + 1 + 2
   assert generic_instances(9) == 9.0 + 5.0
   assert states(6) == 0 + 6 - 1
+  assert results(4) == 4.0 + 102.0 + 3.0 + 204.0
+  assert pairs(3) == 5.0 + 6.0 + 3.0 + 13.0
+  assert rgs(1) == 3.0 + 6.0 + 1.0 + 1.0 + (1.0 + 3.0) + 1.0
+  assert rg_lens(5) == 7 + 20 + 400
+  assert arrays_and_spans(1) == 33.0 + 2.0 + 2.0
+  assert arrays_and_spans(7) == 33.0 - 1.0 - 1.0
+  assert const_args(0) == 3 + 70 + 400 + 12000 + 990000 + 3400000
 }
