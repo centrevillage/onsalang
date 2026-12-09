@@ -734,3 +734,17 @@ target = "tests/pipeline/view_tail_holes.onsa"
 reasons = ["S-1113"]
 until = "W8-09"
 note = "W8-09 U4 lowers from_fn of a function value: the holes of this case are now the E0200 of the C back end (function values, one at 1:1); U5a lowers them in C and decides the form that keeps the intent (one report for each use at a view position)"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/fn_value_places_c.onsa"
+reasons = ["S-191"]
+until = "W8-09"
+note = "W8-09 U5a: the C back end lowers the values of a fn type (FnPtr); until then its build stops with the E0200 of function values"
+
+[[pending]]
+kind = "test-case"
+target = "tests/host/fn_value_flow_c.onsa"
+reasons = ["S-191"]
+until = "W8-09"
+note = "W8-09 U5a: the C back end lowers the values of a fn type (FnPtr); until then its build stops with the E0200 of function values"

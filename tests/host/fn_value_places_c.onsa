@@ -1,0 +1,909 @@
+// onsa.toml
+// [package]
+// name = "fn_value_places_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fvp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§4.1", "§4.4", "§4.5", "§5.3", "§6.1", "§6.6", "§8.1", "§13.4", "§13.5"]
+//
+// # W8-09 U5a/t (spec §4.1: `fn(A) -> R` is the type of a function value that captures nothing, Copy; §5.3: a `fn` value is first class, it can be stored and returned; §6.1: a value is called with `.(`, an associated function, a function of a namespace, a generic
+// # function (with the type arguments written or decided by the expected type) and a constructor are values like an item; §4.4: the constructor of a tuple-form variant is an `rt fn(move ...) -> Enum`; §6.6: a constant holds a function value (Copy, placed statically);
+// # §8.1: the forms of the types of the two sides of a use are equal; §13.4, §13.5: the C gives the values of the interpreter, a `fn` value is a function only).
+// # This case puts the function values of the names in every place a value can be (a `let`, a `var` that is assigned, an argument, a result, a field, a tuple, an array element, an `Option`, a constant), passes the functions of the standard library, the constructors and the instantiations of
+// # generic functions as values, and calls them with `.(`. No anonymous function and no `fn!` is written here (U5b). Each exported function returns a `U32` (or an `F32`); the expected values are worked out by hand from the definitions, never from an output; each `test` block runs the same calls in the interpreter.
+// # The helpers: `sel(k)` is `inc` for 0, `dbl` for 1 and `sq` otherwise (`inc(x) = x + 1`, `dbl(x) = x * 2`, `sq(x) = x * x`); `maybe(k)` is `None` for 0 and `Some(sel(k))` otherwise.
+//
+// # `f = inc`, `g: fn(U32) -> U32 = dbl`: `f.(g.(x))` is `2 x + 1`: 3 gives 7, 0 gives 1, 100 gives 201.
+// [[test.host]]
+// name = "c: names in a let, with and without an annotation"
+// target = "host"
+// fn = "fn_value_places_c.local_names"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { x = 100 }, status = 0, result = 201 },
+// ]
+//
+// # `var h = inc`, `h = dbl` when x > 5, `a = h.(x)`, then `h = sq`: `a * 1000 + h.(x)`: x = 3: a = 4, sq(3) = 9: 4009; x = 7: a = 14, sq(7) = 49: 14049; x = 5: a = 6, 25: 6025.
+// [[test.host]]
+// name = "c: a var of a function type that is assigned again"
+// target = "host"
+// fn = "fn_value_places_c.rebound_var"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 4009 },
+//   { call = "fn", args = { x = 7 }, status = 0, result = 14049 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6025 },
+// ]
+//
+// # `sel(k).(x)` with x = 5: k = 0 gives 6, k = 1 gives 10, k = 2 gives 25, k = 7 gives 25.
+// [[test.host]]
+// name = "c: the result of a function that returns a function value is called"
+// target = "host"
+// fn = "fn_value_places_c.ret_sel"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25 },
+//   { call = "fn", args = { k = 7, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # `twice(f, x) = f.(f.(x))`, `apply(f, x) = f.(x)` with `f = sel(k)`; the result is `twice * 100 + apply`: k = 1, x = 3: dbl dbl 3 = 12 and 6: 1206; k = 2: 81 and 9: 8109; k = 0: 5 and 4: 504.
+// [[test.host]]
+// name = "c: a function value is an argument of a function that calls it"
+// target = "host"
+// fn = "fn_value_places_c.high_order"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 3 }, status = 0, result = 1206 },
+//   { call = "fn", args = { k = 2, x = 3 }, status = 0, result = 8109 },
+//   { call = "fn", args = { k = 0, x = 3 }, status = 0, result = 504 },
+// ]
+//
+// # `Op { tag: k, f: sel(k) }`: `o.f.(x) + o.tag * 1000`: k = 1, x = 4: 8 + 1000 = 1008; k = 2: 16 + 2000 = 2016; k = 0: 5 + 0 = 5.
+// [[test.host]]
+// name = "c: a function value in a field of a struct"
+// target = "host"
+// fn = "fn_value_places_c.field_call"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 1008 },
+//   { call = "fn", args = { k = 2, x = 4 }, status = 0, result = 2016 },
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 5 },
+// ]
+//
+// # `var o = Op { tag: 1, f: inc }`, then `o.f = sel(k)`; the tag stays 1: x = 4: inc 5, dbl 8, sq 16, each plus 1000.
+// [[test.host]]
+// name = "c: a field of a function type is assigned"
+// target = "host"
+// fn = "fn_value_places_c.field_set"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 1005 },
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 1008 },
+//   { call = "fn", args = { k = 2, x = 4 }, status = 0, result = 1016 },
+// ]
+//
+// # `run_op(o, x) = o.f.(x) + o.tag` with `o = Op { tag: k, f: sel(k) }` passed by value: (1, 4): 8 + 1 = 9; (2, 3): 9 + 2 = 11; (0, 3): 4 + 0 = 4.
+// [[test.host]]
+// name = "c: a struct that holds a function value is an argument"
+// target = "host"
+// fn = "fn_value_places_c.struct_arg"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { k = 2, x = 3 }, status = 0, result = 11 },
+//   { call = "fn", args = { k = 0, x = 3 }, status = 0, result = 4 },
+// ]
+//
+// # `p = Pair { a: sel(k), b: sel(k + 1) }`, `p.a.(p.b.(x))` at x = 4: k = 0: inc(dbl(4)) = 9; k = 1: dbl(sq(4)) = 32; k = 2: sq(sq(4)) = 256 (`sel(3)` is `sq`).
+// [[test.host]]
+// name = "c: two function values of one struct, one called with the result of the other"
+// target = "host"
+// fn = "fn_value_places_c.nested_fields"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 9 },
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 32 },
+//   { call = "fn", args = { k = 2, x = 4 }, status = 0, result = 256 },
+// ]
+//
+// # `[inc, dbl, sq][k].(x)` with x = 6: k = 0 gives 7, k = 1 gives 12, k = 2 gives 36.
+// [[test.host]]
+// name = "c: an element of an array of function values, the index a variable"
+// target = "host"
+// fn = "fn_value_places_c.array_el"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 6 }, status = 0, result = 7 },
+//   { call = "fn", args = { k = 1, x = 6 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 2, x = 6 }, status = 0, result = 36 },
+// ]
+//
+// # `for g in [inc, dbl, sq]`, `acc = g.(acc)` from x: 3: 4, 8, 64; 1: 2, 4, 16.
+// [[test.host]]
+// name = "c: the elements of an array of function values called in a for"
+// target = "host"
+// fn = "fn_value_places_c.array_fold"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 64 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 16 },
+// ]
+//
+// # [inc, dbl, sq] after `fs[0] = sq`, `fs[2] = inc`, `fs[k] = dbl`, folded from x = 3: k = 1: [sq, dbl, inc]: 9, 18, 19; k = 0: [dbl, dbl, inc]: 6, 12, 13; k = 2: [sq, dbl, dbl]: 9, 18, 36.
+// [[test.host]]
+// name = "c: elements of an array of function values are assigned"
+// target = "host"
+// fn = "fn_value_places_c.array_set"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 3 }, status = 0, result = 19 },
+//   { call = "fn", args = { k = 0, x = 3 }, status = 0, result = 13 },
+//   { call = "fn", args = { k = 2, x = 3 }, status = 0, result = 36 },
+// ]
+//
+// # `t = (sel(k), x)`, `t.0.(t.1)` at x = 9: k = 1 gives 18, k = 2 gives 81, k = 0 gives 10.
+// [[test.host]]
+// name = "c: a function value in a tuple"
+// target = "host"
+// fn = "fn_value_places_c.tuple_el"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 9 }, status = 0, result = 18 },
+//   { call = "fn", args = { k = 2, x = 9 }, status = 0, result = 81 },
+//   { call = "fn", args = { k = 0, x = 9 }, status = 0, result = 10 },
+// ]
+//
+// # `match maybe(k) { Some(f) => f.(x), None => 7 }`: k = 0 gives 7; x = 5: k = 1 gives 10 and k = 2 gives 25.
+// [[test.host]]
+// name = "c: a function value in an Option, read by a match"
+// target = "host"
+// fn = "fn_value_places_c.option_match"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 7 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # `maybe(k).unwrap().(x)` at x = 5: k = 1 gives 10, k = 2 gives 25; k = 0 is `None` and `unwrap` panics (§9.2: status 1; the message and the line are not fixed by the spec, so the row has the status only).
+// [[test.host]]
+// name = "c: the result of unwrap is called"
+// target = "host"
+// fn = "fn_value_places_c.option_unwrap"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25 },
+//   { call = "fn", args = { k = 0, x = 5 }, status = 1 },
+// ]
+//
+// # `const F: fn(U32) -> U32 = inc`: `F.(9)` is 10.
+// [[test.host]]
+// name = "c: a constant of a function type"
+// target = "host"
+// fn = "fn_value_places_c.const_fn"
+// steps = [
+//   { call = "fn", args = { x = 9 }, status = 0, result = 10 },
+// ]
+//
+// # `const TABLE = [dbl, sq]`, `TABLE[k].(x)` at x = 6: k = 0 gives 12, k = 1 gives 36; k = 2 is past the end: status 1.
+// [[test.host]]
+// name = "c: a constant array of function values, the index a variable"
+// target = "host"
+// fn = "fn_value_places_c.const_table"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 6 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 1, x = 6 }, status = 0, result = 36 },
+//   { call = "fn", args = { k = 2, x = 6 }, status = 1 },
+// ]
+//
+// # `const OP = Op { tag: 5, f: dbl }`: `OP.f.(x) + OP.tag`: x = 6: 12 + 5 = 17; x = 0: 0 + 5 = 5.
+// [[test.host]]
+// name = "c: a constant struct with a function value"
+// target = "host"
+// fn = "fn_value_places_c.const_struct"
+// steps = [
+//   { call = "fn", args = { x = 6 }, status = 0, result = 17 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 5 },
+// ]
+//
+// # `const FOLDED: U32 = TABLE[1].(7)` is `sq(7)` = 49: a call through a function value in the initializer of a constant (§6.6: the functions of an empty effect row can be called).
+// [[test.host]]
+// name = "c: a call through a function value in a constant"
+// target = "host"
+// fn = "fn_value_places_c.const_folded"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 49 },
+// ]
+//
+// # `id::[U32]` is the identity: 7 gives 7, 0 gives 0.
+// [[test.host]]
+// name = "c: a generic function with its type argument written, as a value"
+// target = "host"
+// fn = "fn_value_places_c.gen_inst"
+// steps = [
+//   { call = "fn", args = { x = 7 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `let h: fn(U32) -> U32 = id`, `h.(x + 1)`: 7 gives 8, 0 gives 1.
+// [[test.host]]
+// name = "c: a generic function whose type parameter is decided by the expected type"
+// target = "host"
+// fn = "fn_value_places_c.gen_expected"
+// steps = [
+//   { call = "fn", args = { x = 7 }, status = 0, result = 8 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 1 },
+// ]
+//
+// # `a: fn(F32) -> F32 = id` and `b: fn(U32) -> U32 = id` are two values of two instantiations: `a.(x) + F32.round_from(b.(7))`: x = 1.5 gives 1.5 + 7.0 = 8.5; x = 0.25 gives 7.25.
+// [[test.host]]
+// name = "c: one generic function put at two types"
+// target = "host"
+// fn = "fn_value_places_c.gen_two"
+// steps = [
+//   { call = "fn", args = { x = 1.5 }, status = 0, result = 8.5 },
+//   { call = "fn", args = { x = 0.25 }, status = 0, result = 7.25 },
+// ]
+//
+// # `ap(call10, sel(k))` with `T` the function type `fn(U32) -> U32` and `call10(f) = f.(10)`: k = 0 gives inc(10) = 11, k = 1 gives 20, k = 2 gives 100.
+// [[test.host]]
+// name = "c: a type parameter that is a function type"
+// target = "host"
+// fn = "fn_value_places_c.gen_fn_arg"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 11 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 20 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 100 },
+// ]
+//
+// # `id(sel).(k).(x)`: `id` applied to a function that returns a function, the result called twice: x = 6: k = 1 gives dbl 12, k = 2 gives sq 36, k = 0 gives inc 7.
+// [[test.host]]
+// name = "c: a call through a function value that returns a function value"
+// target = "host"
+// fn = "fn_value_places_c.gen_fn_ret"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 6 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 2, x = 6 }, status = 0, result = 36 },
+//   { call = "fn", args = { k = 0, x = 6 }, status = 0, result = 7 },
+// ]
+//
+// # `let mk = Acc.make`, `mk.(x).n` with `make(n) = Acc { n: n * 2 }`: 21 gives 42, 0 gives 0.
+// [[test.host]]
+// name = "c: an associated function as a value that returns a struct"
+// target = "host"
+// fn = "fn_value_places_c.assoc_let"
+// steps = [
+//   { call = "fn", args = { x = 21 }, status = 0, result = 42 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `build_acc(Acc.make, x) = f.(x).n + 1`: x = 5: 10 + 1 = 11; x = 0: 1.
+// [[test.host]]
+// name = "c: an associated function passed as an argument"
+// target = "host"
+// fn = "fn_value_places_c.assoc_arg"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 11 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 1 },
+// ]
+//
+// # `hi = max`, `lo = min` at `U32` (§13.4: `std.math`): `hi.(a, b) * 1000 + lo.(a, b)`: (3, 9) and (9, 3): 9 * 1000 + 3 = 9003; (5, 5): 5005.
+// [[test.host]]
+// name = "c: functions of std.math with two arguments as values"
+// target = "host"
+// fn = "fn_value_places_c.std_minmax"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 9 }, status = 0, result = 9003 },
+//   { call = "fn", args = { a = 9, b = 3 }, status = 0, result = 9003 },
+//   { call = "fn", args = { a = 5, b = 5 }, status = 0, result = 5005 },
+// ]
+//
+// # `r: fn(U32) -> F32 = F32.round_from` (§3.3: the nearest, ties to even): 5 gives 5.0; 16777217 is half way between 16777216 and 16777218 (spacing 2 above 2^24), the even mantissa is 16777216; 16777219 is half way between 16777218 and 16777220 (an odd and an even mantissa): 16777220.
+// [[test.host]]
+// name = "c: F32.round_from as a value"
+// target = "host"
+// fn = "fn_value_places_c.std_round"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 5.0 },
+//   { call = "fn", args = { x = 16777217 }, status = 0, result = 16777216.0 },
+//   { call = "fn", args = { x = 16777219 }, status = 0, result = 16777220.0 },
+// ]
+//
+// # `conv(F32.round_from, x)` passes the function of the standard library to a parameter of a function type: the same values as above.
+// [[test.host]]
+// name = "c: F32.round_from passed as an argument"
+// target = "host"
+// fn = "fn_value_places_c.std_round_arg"
+// steps = [
+//   { call = "fn", args = { x = 7 }, status = 0, result = 7.0 },
+//   { call = "fn", args = { x = 16777217 }, status = 0, result = 16777216.0 },
+//   { call = "fn", args = { x = 16777219 }, status = 0, result = 16777220.0 },
+// ]
+//
+// # `s: fn(F32) -> F32 = sqrt` (§13.4: `sqrt` is computed exactly): 16.0 gives 4.0, 2.25 gives 1.5, 0.0 gives 0.0.
+// [[test.host]]
+// name = "c: sqrt as a value"
+// target = "host"
+// fn = "fn_value_places_c.std_sqrt"
+// steps = [
+//   { call = "fn", args = { x = 16.0 }, status = 0, result = 4.0 },
+//   { call = "fn", args = { x = 2.25 }, status = 0, result = 1.5 },
+//   { call = "fn", args = { x = 0.0 }, status = 0, result = 0.0 },
+// ]
+//
+// # `mk: fn(move U32) -> Shape = Shape.Circle`, `area(mk.(x))` with `area(Circle(r)) = r * 3`: 5 gives 15, 0 gives 0.
+// [[test.host]]
+// name = "c: the constructor of a variant as a value"
+// target = "host"
+// fn = "fn_value_places_c.ctor_let"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 15 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `mk: fn(move U32, move U32) -> Shape = Shape.Rect`, `area(mk.(x, x + 1))` with `area(Rect(w, h)) = w * h`: x = 4 gives 4 * 5 = 20, x = 0 gives 0.
+// [[test.host]]
+// name = "c: the constructor of a variant with two fields as a value"
+// target = "host"
+// fn = "fn_value_places_c.ctor_two"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 20 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `area(build_shape(Shape.Circle, x)) * 100 + area(build_shape(big_circle, x)) + area(Shape.Unit)` with `big_circle(r) = Circle(r * 10)`, `area(Unit) = 1`: x = 2: 6 * 100 + 60 + 1 = 661; x = 0: 1.
+// [[test.host]]
+// name = "c: a constructor and a function that makes the same enum passed as arguments"
+// target = "host"
+// fn = "fn_value_places_c.ctor_arg"
+// steps = [
+//   { call = "fn", args = { x = 2 }, status = 0, result = 661 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 1 },
+// ]
+//
+// # `s: fn(move U32) -> Option[U32] = Some`: `Some(v) => v + 100`: 7 gives 107, 0 gives 100.
+// [[test.host]]
+// name = "c: Some as a value"
+// target = "host"
+// fn = "fn_value_places_c.ctor_some"
+// steps = [
+//   { call = "fn", args = { x = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 100 },
+// ]
+//
+// # `mk: fn(move U32) -> Shape = if k == 0 { Shape.Circle } else { big_circle }`, `area(mk.(x))` at x = 2: k = 0 gives 6, k = 1 gives area(Circle(20)) = 60.
+// [[test.host]]
+// name = "c: a merge of a constructor and a function"
+// target = "host"
+// fn = "fn_value_places_c.ctor_merge"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 2 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 2 }, status = 0, result = 60 },
+// ]
+
+use std.math.{max, min, sqrt}
+
+struct Op {
+  tag: U32,
+  f: fn(U32) -> U32,
+}
+
+struct Pair {
+  a: fn(U32) -> U32,
+  b: fn(U32) -> U32,
+}
+
+struct Acc {
+  n: U32,
+}
+
+enum Shape {
+  Circle(U32),
+  Rect(U32, U32),
+  Unit,
+}
+
+impl Acc {
+  fn make(n: U32) -> Acc {
+    Acc { n: n * 2 }
+  }
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn sq(x: U32) -> U32 {
+  x * x
+}
+
+fn sel(k: U32) -> fn(U32) -> U32 {
+  if k == 0 {
+    inc
+  } else if k == 1 {
+    dbl
+  } else {
+    sq
+  }
+}
+
+fn maybe(k: U32) -> Option[fn(U32) -> U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(sel(k))
+  }
+}
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn twice(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(f.(x))
+}
+
+fn run_op(o: Op, x: U32) -> U32 {
+  o.f.(x) + o.tag
+}
+
+fn id[T](x: T) -> T {
+  x
+}
+
+fn ap[T](f: fn(T) -> U32, x: T) -> U32 {
+  f.(x)
+}
+
+fn call10(f: fn(U32) -> U32) -> U32 {
+  f.(10)
+}
+
+fn build_acc(f: fn(U32) -> Acc, x: U32) -> U32 {
+  f.(x).n + 1
+}
+
+fn conv(f: fn(U32) -> F32, x: U32) -> F32 {
+  f.(x)
+}
+
+fn area(s: Shape) -> U32 {
+  match s {
+    Shape.Circle(r) => r * 3,
+    Shape.Rect(w, h) => w * h,
+    Shape.Unit => 1,
+  }
+}
+
+fn build_shape(f: fn(move U32) -> Shape, x: U32) -> Shape {
+  f.(x)
+}
+
+fn big_circle(move r: U32) -> Shape {
+  Shape.Circle(r * 10)
+}
+
+const F: fn(U32) -> U32 = inc
+
+const TABLE: [fn(U32) -> U32; 2] = [dbl, sq]
+
+const OP: Op = Op { tag: 5, f: dbl }
+
+const FOLDED: U32 = TABLE[1].(7)
+
+@export
+pub fn local_names(x: U32) -> U32 {
+  let f = inc
+  let g: fn(U32) -> U32 = dbl
+  f.(g.(x))
+}
+
+@export
+pub fn rebound_var(x: U32) -> U32 {
+  var h: fn(U32) -> U32 = inc
+  if x > 5 {
+    h = dbl
+  }
+  let a = h.(x)
+  h = sq
+  a * 1000 + h.(x)
+}
+
+@export
+pub fn ret_sel(k: U32, x: U32) -> U32 {
+  sel(k).(x)
+}
+
+@export
+pub fn high_order(k: U32, x: U32) -> U32 {
+  twice(sel(k), x) * 100 + apply(sel(k), x)
+}
+
+@export
+pub fn field_call(k: U32, x: U32) -> U32 {
+  let o = Op { tag: k, f: sel(k) }
+  o.f.(x) + o.tag * 1000
+}
+
+@export
+pub fn field_set(k: U32, x: U32) -> U32 {
+  var o = Op { tag: 1, f: inc }
+  o.f = sel(k)
+  o.f.(x) + o.tag * 1000
+}
+
+@export
+pub fn struct_arg(k: U32, x: U32) -> U32 {
+  run_op(Op { tag: k, f: sel(k) }, x)
+}
+
+@export
+pub fn nested_fields(k: U32, x: U32) -> U32 {
+  let p = Pair { a: sel(k), b: sel(k + 1) }
+  p.a.(p.b.(x))
+}
+
+@export
+pub fn array_el(k: U32, x: U32) -> U32 {
+  let fs: [fn(U32) -> U32; 3] = [inc, dbl, sq]
+  fs[k].(x)
+}
+
+@export
+pub fn array_fold(x: U32) -> U32 {
+  let fs: [fn(U32) -> U32; 3] = [inc, dbl, sq]
+  var acc = x
+  for g in fs {
+    acc = g.(acc)
+  }
+  acc
+}
+
+@export
+pub fn array_set(k: U32, x: U32) -> U32 {
+  var fs: [fn(U32) -> U32; 3] = [inc, dbl, sq]
+  fs[0] = sq
+  fs[2] = inc
+  fs[k] = dbl
+  var acc = x
+  for g in fs {
+    acc = g.(acc)
+  }
+  acc
+}
+
+@export
+pub fn tuple_el(k: U32, x: U32) -> U32 {
+  let t: (fn(U32) -> U32, U32) = (sel(k), x)
+  t.0.(t.1)
+}
+
+@export
+pub fn option_match(k: U32, x: U32) -> U32 {
+  match maybe(k) {
+    Some(f) => f.(x),
+    None => 7,
+  }
+}
+
+@export
+pub fn option_unwrap(k: U32, x: U32) -> U32 {
+  maybe(k).unwrap().(x)
+}
+
+@export
+pub fn const_fn(x: U32) -> U32 {
+  F.(x)
+}
+
+@export
+pub fn const_table(k: U32, x: U32) -> U32 {
+  TABLE[k].(x)
+}
+
+@export
+pub fn const_struct(x: U32) -> U32 {
+  OP.f.(x) + OP.tag
+}
+
+@export
+pub fn const_folded() -> U32 {
+  FOLDED
+}
+
+@export
+pub fn gen_inst(x: U32) -> U32 {
+  let a = id::[U32]
+  a.(x)
+}
+
+@export
+pub fn gen_expected(x: U32) -> U32 {
+  let h: fn(U32) -> U32 = id
+  h.(x + 1)
+}
+
+@export
+pub fn gen_two(x: F32) -> F32 {
+  let a: fn(F32) -> F32 = id
+  let b: fn(U32) -> U32 = id
+  a.(x) + F32.round_from(b.(7))
+}
+
+@export
+pub fn gen_fn_arg(k: U32) -> U32 {
+  ap(call10, sel(k))
+}
+
+@export
+pub fn gen_fn_ret(k: U32, x: U32) -> U32 {
+  id(sel).(k).(x)
+}
+
+@export
+pub fn assoc_let(x: U32) -> U32 {
+  let mk = Acc.make
+  mk.(x).n
+}
+
+@export
+pub fn assoc_arg(x: U32) -> U32 {
+  build_acc(Acc.make, x)
+}
+
+@export
+pub fn std_minmax(a: U32, b: U32) -> U32 {
+  let hi: fn(U32, U32) -> U32 = max
+  let lo: fn(U32, U32) -> U32 = min
+  hi.(a, b) * 1000 + lo.(a, b)
+}
+
+@export
+pub fn std_round(x: U32) -> F32 {
+  let r: fn(U32) -> F32 = F32.round_from
+  r.(x)
+}
+
+@export
+pub fn std_round_arg(x: U32) -> F32 {
+  conv(F32.round_from, x)
+}
+
+@export
+pub fn std_sqrt(x: F32) -> F32 {
+  let s: fn(F32) -> F32 = sqrt
+  s.(x)
+}
+
+@export
+pub fn ctor_let(x: U32) -> U32 {
+  let mk: fn(move U32) -> Shape = Shape.Circle
+  area(mk.(x))
+}
+
+@export
+pub fn ctor_two(x: U32) -> U32 {
+  let mk: fn(move U32, move U32) -> Shape = Shape.Rect
+  area(mk.(x, x + 1))
+}
+
+@export
+pub fn ctor_arg(x: U32) -> U32 {
+  area(build_shape(Shape.Circle, x)) * 100 + area(build_shape(big_circle, x)) + area(Shape.Unit)
+}
+
+@export
+pub fn ctor_some(x: U32) -> U32 {
+  let s: fn(move U32) -> Option[U32] = Some
+  match s.(x) {
+    Some(v) => v + 100,
+    None => 0,
+  }
+}
+
+@export
+pub fn ctor_merge(k: U32, x: U32) -> U32 {
+  let mk: fn(move U32) -> Shape = if k == 0 { Shape.Circle } else { big_circle }
+  area(mk.(x))
+}
+
+test "local_names: names in a let" {
+  assert local_names(3) == 7
+  assert local_names(0) == 1
+  assert local_names(100) == 201
+}
+
+test "rebound_var: a var of a function type that is assigned again" {
+  assert rebound_var(3) == 4009
+  assert rebound_var(7) == 14049
+  assert rebound_var(5) == 6025
+}
+
+test "ret_sel: the result of a function that returns a function value" {
+  assert ret_sel(0, 5) == 6
+  assert ret_sel(1, 5) == 10
+  assert ret_sel(2, 5) == 25
+  assert ret_sel(7, 5) == 25
+}
+
+test "high_order: a function value is an argument" {
+  assert high_order(1, 3) == 1206
+  assert high_order(2, 3) == 8109
+  assert high_order(0, 3) == 504
+}
+
+test "field_call: a function value in a field" {
+  assert field_call(1, 4) == 1008
+  assert field_call(2, 4) == 2016
+  assert field_call(0, 4) == 5
+}
+
+test "field_set: a field of a function type is assigned" {
+  assert field_set(0, 4) == 1005
+  assert field_set(1, 4) == 1008
+  assert field_set(2, 4) == 1016
+}
+
+test "struct_arg: a struct that holds a function value is an argument" {
+  assert struct_arg(1, 4) == 9
+  assert struct_arg(2, 3) == 11
+  assert struct_arg(0, 3) == 4
+}
+
+test "nested_fields: two function values of one struct" {
+  assert nested_fields(0, 4) == 9
+  assert nested_fields(1, 4) == 32
+  assert nested_fields(2, 4) == 256
+}
+
+test "array_el: an element of an array of function values" {
+  assert array_el(0, 6) == 7
+  assert array_el(1, 6) == 12
+  assert array_el(2, 6) == 36
+}
+
+test "array_fold: the elements called in a for" {
+  assert array_fold(3) == 64
+  assert array_fold(1) == 16
+}
+
+test "array_set: elements of an array of function values are assigned" {
+  assert array_set(1, 3) == 19
+  assert array_set(0, 3) == 13
+  assert array_set(2, 3) == 36
+}
+
+test "tuple_el: a function value in a tuple" {
+  assert tuple_el(1, 9) == 18
+  assert tuple_el(2, 9) == 81
+  assert tuple_el(0, 9) == 10
+}
+
+test "option_match: a function value in an Option" {
+  assert option_match(0, 5) == 7
+  assert option_match(1, 5) == 10
+  assert option_match(2, 5) == 25
+}
+
+test "option_unwrap: the result of unwrap is called" {
+  assert option_unwrap(1, 5) == 10
+  assert option_unwrap(2, 5) == 25
+}
+
+test "option_unwrap(0) panics: unwrap of None" {
+  let _ = option_unwrap(0, 5) //~ PANIC "option_unwrap(0) panics: unwrap of None"
+}
+
+test "const_fn: a constant of a function type" {
+  assert const_fn(9) == 10
+}
+
+test "const_table: a constant array of function values" {
+  assert const_table(0, 6) == 12
+  assert const_table(1, 6) == 36
+}
+
+test "const_table(2) panics: index out of range" {
+  let _ = const_table(2, 6) //~ PANIC "const_table(2) panics: index out of range"
+}
+
+test "const_struct: a constant struct with a function value" {
+  assert const_struct(6) == 17
+  assert const_struct(0) == 5
+}
+
+test "const_folded: a call through a function value in a constant" {
+  assert const_folded() == 49
+}
+
+test "gen_inst: a generic function with its type argument written" {
+  assert gen_inst(7) == 7
+  assert gen_inst(0) == 0
+}
+
+test "gen_expected: the type parameter is decided by the expected type" {
+  assert gen_expected(7) == 8
+  assert gen_expected(0) == 1
+}
+
+test "gen_two: one generic function put at two types" {
+  assert gen_two(1.5) == 8.5
+  assert gen_two(0.25) == 7.25
+}
+
+test "gen_fn_arg: a type parameter that is a function type" {
+  assert gen_fn_arg(0) == 11
+  assert gen_fn_arg(1) == 20
+  assert gen_fn_arg(2) == 100
+}
+
+test "gen_fn_ret: a call through a function value that returns a function value" {
+  assert gen_fn_ret(1, 6) == 12
+  assert gen_fn_ret(2, 6) == 36
+  assert gen_fn_ret(0, 6) == 7
+}
+
+test "assoc_let: an associated function as a value" {
+  assert assoc_let(21) == 42
+  assert assoc_let(0) == 0
+}
+
+test "assoc_arg: an associated function passed as an argument" {
+  assert assoc_arg(5) == 11
+  assert assoc_arg(0) == 1
+}
+
+test "std_minmax: functions of std.math with two arguments as values" {
+  assert std_minmax(3, 9) == 9003
+  assert std_minmax(9, 3) == 9003
+  assert std_minmax(5, 5) == 5005
+}
+
+test "std_round: F32.round_from as a value" {
+  assert std_round(5) == 5.0
+  assert std_round(16777217) == 16777216.0
+  assert std_round(16777219) == 16777220.0
+}
+
+test "std_round_arg: F32.round_from passed as an argument" {
+  assert std_round_arg(7) == 7.0
+  assert std_round_arg(16777217) == 16777216.0
+  assert std_round_arg(16777219) == 16777220.0
+}
+
+test "std_sqrt: sqrt as a value" {
+  assert std_sqrt(16.0) == 4.0
+  assert std_sqrt(2.25) == 1.5
+  assert std_sqrt(0.0) == 0.0
+}
+
+test "ctor_let: the constructor of a variant as a value" {
+  assert ctor_let(5) == 15
+  assert ctor_let(0) == 0
+}
+
+test "ctor_two: the constructor of a variant with two fields as a value" {
+  assert ctor_two(4) == 20
+  assert ctor_two(0) == 0
+}
+
+test "ctor_arg: a constructor and a function that makes the same enum" {
+  assert ctor_arg(2) == 661
+  assert ctor_arg(0) == 1
+}
+
+test "ctor_some: Some as a value" {
+  assert ctor_some(7) == 107
+  assert ctor_some(0) == 100
+}
+
+test "ctor_merge: a merge of a constructor and a function" {
+  assert ctor_merge(0, 2) == 6
+  assert ctor_merge(1, 2) == 60
+}

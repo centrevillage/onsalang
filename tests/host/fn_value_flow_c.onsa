@@ -1,0 +1,1276 @@
+// onsa.toml
+// [package]
+// name = "fn_value_flow_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fvf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§4.7", "§5.2", "§6.1", "§7", "§8.1", "§9.2", "§12.5", "§12.7", "§13.4"]
+//
+// # W8-09 U5a/t (spec §4.7: the type of an `if`, a `match` or a block of no expected type whose arms are function types is their merge; §8.1: the types of the two sides of a use are equal, the mode of an argument is a part of the type; §6.1: a value is called with `.(`, a call through a value
+// # gives the value of the call by name; §3.5: the callee is evaluated first, then the arguments from left to right, only the taken branch of a merge is evaluated; §5.2: `inout` and `move` arguments; §12.7: an aggregate that a call returns is built in the place it is put in;
+// # §12.5: a recursion through a function value; §9.2: a panic in a function that was called through a value is the status 1 with its message and the line of the expression; §13.4: the C gives the values of the interpreter).
+// # This case joins and calls the function values of the names (the merges of `if`, `match`, a block, an `else if` chain, a callee that is a merge), calls through values the functions whose results are aggregates (struct, array, tuple, `Option`, written to a field, an element, a variable that the call
+// # reads), `()`, `inout` and `move` arguments, recursion, a `par` and a loop, and the panics. No anonymous function and no `fn!` is written here (U5b). Each exported function returns a `U32`; the expected values are worked out by hand, never from an output; each `test` block runs the same calls in the interpreter.
+// # The helpers: `inc(x) = x + 1`, `dbl(x) = x * 2`, `sq(x) = x * x`; `sel(k)` is `inc` for 0, `dbl` for 1, `sq` otherwise; `mark(inout log, d)` appends the digit `d` to `log` (`log * 10 + d`) and returns `d`.
+//
+// # `if k == 0 { inc } else if k == 1 { dbl } else { sq }` at x = 5: 6, 10, 25.
+// [[test.host]]
+// name = "c: an if chain of names is one function value"
+// target = "host"
+// fn = "fn_value_flow_c.merge_if"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # `match mode_of(k) { Up => inc, Down => dbl, Square => sq }` with `mode_of(k)` being `Up` for 0, `Down` for 1 and `Square` otherwise (a `match` of the variants of one enum), at x = 5: 6, 10, 25 (k = 9 is `Square`).
+// [[test.host]]
+// name = "c: a match of names is one function value"
+// target = "host"
+// fn = "fn_value_flow_c.merge_match"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 9, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # a block whose tail is the `if`: `t = k + 1`, `sq` when t > 2 and `dbl` otherwise; x = 6: k = 0 and k = 1 give dbl 12, k = 2 gives sq 36.
+// [[test.host]]
+// name = "c: the tail of a block is a merge"
+// target = "host"
+// fn = "fn_value_flow_c.merge_block"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 6 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 1, x = 6 }, status = 0, result = 12 },
+//   { call = "fn", args = { k = 2, x = 6 }, status = 0, result = 36 },
+// ]
+//
+// # an `if` in an arm is the same merge: `a == 1`: (`inc` when b == 1, else `dbl`); otherwise `sq`; x = 5: (1, 1) 6, (1, 0) 10, (0, 1) 25, (0, 0) 25.
+// [[test.host]]
+// name = "c: an if in an arm of a merge"
+// target = "host"
+// fn = "fn_value_flow_c.merge_nested"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 1, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 1, b = 0, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { a = 0, b = 1, x = 5 }, status = 0, result = 25 },
+//   { call = "fn", args = { a = 0, b = 0, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # the arms are parameters of function types: `pick_pair(k == 0, sq, dbl, x)` takes `sq` for k = 0 and `dbl` otherwise; x = 5: 25 and 10.
+// [[test.host]]
+// name = "c: the arms of a merge are parameters"
+// target = "host"
+// fn = "fn_value_flow_c.merge_params"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 25 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+// ]
+//
+// # `apply(if k == 0 { inc } else { dbl }, x)` at x = 5: 6 and 10.
+// [[test.host]]
+// name = "c: a merge is an argument"
+// target = "host"
+// fn = "fn_value_flow_c.merge_arg"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+// ]
+//
+// # `if k < 3 { dbl } else { panic("k too big") }`: an arm that diverges does not count, the value is `dbl`; x = 4: k = 2 gives 8; k = 3 takes the panic arm (§9.2: status 1, the message and the line of the `panic`).
+// [[test.host]]
+// name = "c: a merge whose other arm panics"
+// target = "host"
+// fn = "fn_value_flow_c.merge_diverge"
+// steps = [
+//   { call = "fn", args = { k = 2, x = 4 }, status = 0, result = 8 },
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 8 },
+//   { call = "fn", args = { k = 3, x = 4 }, status = 1, panic_message = "k too big", panic_line = 759 },
+// ]
+//
+// # `(if k == 0 { inc } else { dbl }).(x)` at x = 5: 6 and 10.
+// [[test.host]]
+// name = "c: the callee is an if"
+// target = "host"
+// fn = "fn_value_flow_c.callee_if"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+// ]
+//
+// # `(if c { f } else { g }).(x)` with the parameters `f`, `g`: `callee_params(k == 0, sq, inc, x)` at x = 5: 25 for k = 0, 6 for k = 1.
+// [[test.host]]
+// name = "c: the callee is an if of two parameters"
+// target = "host"
+// fn = "fn_value_flow_c.callee_via_params"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 25 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 6 },
+// ]
+//
+// # `(match mode_of(k) { Up => inc, Down => dbl, Square => sq }).(x)` at x = 5: 6, 10, 25.
+// [[test.host]]
+// name = "c: the callee is a match"
+// target = "host"
+// fn = "fn_value_flow_c.callee_match"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # the callee is a block with a `let` and an `if` tail: `t = k * 2`, `inc` when t == 0, else `sq`; x = 6: k = 0 gives 7, k = 1 gives 36.
+// [[test.host]]
+// name = "c: the callee is a block whose tail is an if"
+// target = "host"
+// fn = "fn_value_flow_c.callee_block"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 6 }, status = 0, result = 7 },
+//   { call = "fn", args = { k = 1, x = 6 }, status = 0, result = 36 },
+// ]
+//
+// # `(if k == 0 { inc } else if k == 1 { dbl } else { sq }).(x)` at x = 5: 6, 10, 25.
+// [[test.host]]
+// name = "c: the callee is an else if chain"
+// target = "host"
+// fn = "fn_value_flow_c.callee_chain"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25 },
+// ]
+//
+// # `(if k > 2 { cmark(inout log, 1) } else { cmark(inout log, 2) }).(mark(inout log, 5))` with `cmark(inout log, d)`: appends d to the log, returns `inc` for d == 1 and `dbl` otherwise. §3.5: the callee first (only the taken branch), then the argument; the result is `r * 1000 + log`.
+// # k = 3: log 1, then 15; `inc(5)` = 6: 6015. k = 1: log 2, then 25; `dbl(5)` = 10: 10025.
+// [[test.host]]
+// name = "c: the callee is evaluated before the arguments, only the taken branch"
+// target = "host"
+// fn = "fn_value_flow_c.order_callee"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 6015 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 10025 },
+// ]
+//
+// # `f.(mark(inout log, k), mark(inout log, k + 1), mark(inout log, k + 2))` with `f(a, b, c) = a * 100 + b * 10 + c`: the arguments from left to right, so the log is the digits k, k + 1, k + 2; the result is `log * 1000 + r`.
+// # k = 1: log 123, r = 123: 123123. k = 4: log 456, r = 456: 456456. k = 0: log 0, 1, 12, r = 12: 12012.
+// [[test.host]]
+// name = "c: the arguments of a call through a value are evaluated left to right"
+// target = "host"
+// fn = "fn_value_flow_c.order_args"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 123123 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 456456 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 12012 },
+// ]
+//
+// # `[inc, dbl][mark(inout log, 1)].(mark(inout log, k))`: the index of the callee (digit 1), then the argument (digit k); the callee is `dbl`; the result is `log * 100 + r`. k = 3: log 13, dbl(3) = 6: 1306. k = 5: log 15, 10: 1510.
+// [[test.host]]
+// name = "c: the index of an element that is called comes before the arguments"
+// target = "host"
+// fn = "fn_value_flow_c.order_index"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 1306 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 1510 },
+// ]
+//
+// # `g = mkpt` with `mkpt(x) = Pt { a: x, b: 2 x }`, `p = g.(x)`, `p.a * 100 + p.b`: x = 4: Pt { 4, 8 }: 408; x = 0: 0.
+// [[test.host]]
+// name = "c: a call through a value returns a struct into a new local"
+// target = "host"
+// fn = "fn_value_flow_c.res_new"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 408 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `g.(x).b` is the field `b` of the result of the call: `2 x`: 4 gives 8, 21 gives 42.
+// [[test.host]]
+// name = "c: a field of the result of a call through a value"
+// target = "host"
+// fn = "fn_value_flow_c.res_proj"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 8 },
+//   { call = "fn", args = { x = 21 }, status = 0, result = 42 },
+// ]
+//
+// # `s = Holder { pre: 1, p: Pt { 0, 0 }, post: 9 }`, `s.p = g.(x)`: the neighbours stay; `s.pre * 1000000 + s.p.a * 10000 + s.p.b * 100 + s.post`: x = 3: 1000000 + 30000 + 600 + 9 = 1030609; x = 40: p = { 40, 80 }: 1000000 + 400000 + 8000 + 9 = 1408009.
+// [[test.host]]
+// name = "c: the result of a call through a value is written to a field"
+// target = "host"
+// fn = "fn_value_flow_c.res_field"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 1030609 },
+//   { call = "fn", args = { x = 40 }, status = 0, result = 1408009 },
+// ]
+//
+// # `ps = [Pt { 1, 1 }, Pt { 2, 2 }, Pt { 3, 3 }]`, `ps[k] = g.(x)`, the result `ps[0].a + ps[1].a * 10 + ps[2].a * 100 + ps[k].b * 1000`.
+// # k = 1, x = 5: ps[1] = { 5, 10 }: 1 + 50 + 300 + 10000 = 10351. k = 2, x = 4: ps[2] = { 4, 8 }: 1 + 20 + 400 + 8000 = 8421. k = 0, x = 7: ps[0] = { 7, 14 }: 7 + 20 + 300 + 14000 = 14327.
+// [[test.host]]
+// name = "c: the result of a call through a value is written to an element"
+// target = "host"
+// fn = "fn_value_flow_c.res_elem"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10351 },
+//   { call = "fn", args = { k = 2, x = 4 }, status = 0, result = 8421 },
+//   { call = "fn", args = { k = 0, x = 7 }, status = 0, result = 14327 },
+// ]
+//
+// # `p = Pt { x, x + 1 }`, then three times `p = swap.(p)` (the call reads the `p` it is written to; `swap(p) = Pt { p.b, p.a }`): three swaps are one swap: x = 4: { 5, 4 }: 504; x = 0: { 1, 0 }: 100.
+// [[test.host]]
+// name = "c: a struct that a call through a value reads is overwritten by its result"
+// target = "host"
+// fn = "fn_value_flow_c.res_alias"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 504 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 100 },
+// ]
+//
+// # `ys = [x, x + 1, x + 2]`, `ys = rev3.(ys)` (the reversed array; the call reads the `ys` it is written to): x = 4: [6, 5, 4]: `ys[0] * 100 + ys[1] * 10 + ys[2]` = 654; x = 0: [2, 1, 0]: 210.
+// [[test.host]]
+// name = "c: an array that a call through a value reads is overwritten by its result"
+// target = "host"
+// fn = "fn_value_flow_c.res_array_alias"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 654 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 210 },
+// ]
+//
+// # `t = g.(x)` with `g(x) = (x, 3 x)`: `t.0 * 100 + t.1`: x = 4: (4, 12): 412; x = 1: (1, 3): 103.
+// [[test.host]]
+// name = "c: a call through a value returns a tuple"
+// target = "host"
+// fn = "fn_value_flow_c.res_tuple"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 412 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 103 },
+// ]
+//
+// # `t = (x, x + 1)`, `t = s.(t)` with `s(t) = (t.1, t.0)`: `t.0 * 100 + t.1`: x = 4: (5, 4): 504; x = 9: (10, 9): 1009.
+// [[test.host]]
+// name = "c: a tuple that a call through a value reads is overwritten by its result"
+// target = "host"
+// fn = "fn_value_flow_c.res_tuple_alias"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 504 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 1009 },
+// ]
+//
+// # `g(x)` is `Some(Pt { x, 1 })` for x > 5 and `None` otherwise; `Some(p) => p.a * 10 + p.b`, `None => 7`: x = 6: 61; x = 9: 91; x = 5: 7.
+// [[test.host]]
+// name = "c: a call through a value returns an Option of a struct"
+// target = "host"
+// fn = "fn_value_flow_c.res_opt"
+// steps = [
+//   { call = "fn", args = { x = 6 }, status = 0, result = 61 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 91 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 7 },
+// ]
+//
+// # `v.(g.(x))` with `pt_val(p) = p.a + p.b * 10` and `g(x) = Pt { x, 2 x }`: the result of one call through a value is the argument of another: x = 4: { 4, 8 }: 4 + 80 = 84; x = 1: 1 + 20 = 21.
+// [[test.host]]
+// name = "c: the result of a call through a value is the argument of another"
+// target = "host"
+// fn = "fn_value_flow_c.res_arg_agg"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 84 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 21 },
+// ]
+//
+// # `c: fn(U32) = check` (a function that returns `()`, with `assert x < 10`), `twice_unit(bump, inout v)` and `b.(inout v)` with `bump(inout v) = v = v + 1`: the result is x + 3 when x < 10: 3 gives 6, 9 gives 12; x = 10 fails the assert (status 1, the message `assert x < 10` and the line of the assert).
+// [[test.host]]
+// name = "c: functions that return () and an inout argument"
+// target = "host"
+// fn = "fn_value_flow_c.unit_forms"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 6 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 12 },
+//   { call = "fn", args = { x = 10 }, status = 1, panic_message = "assert x < 10", panic_line = 597 },
+// ]
+//
+// # `f = add_to` with `add_to(n, inout acc) = acc = acc + n`: `s = Pt { 1, 2 }`, `xs = [10, 20, 30]`, `f.(k, inout s.a)`, `f.(k, inout xs[k])`, `f.(k + 1, inout xs[2 - k])`; the result `s.a + xs[0] * 100 + xs[1] * 10000 + xs[2] * 1000000`.
+// # k = 1: s.a = 2; xs[1] = 21, then 23: 2 + 1000 + 230000 + 30000000 = 30231002. k = 2: s.a = 3; xs[2] = 32, then xs[0] = 13: 3 + 1300 + 200000 + 32000000 = 32201303. k = 0: s.a = 1; xs[0] = 10; then xs[2] = 31: 1 + 1000 + 200000 + 31000000 = 31201001.
+// [[test.host]]
+// name = "c: inout arguments that are a field and an element with a variable index"
+// target = "host"
+// fn = "fn_value_flow_c.inout_forms"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 30231002 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 32201303 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 31201001 },
+// ]
+//
+// # `f = take_add` with `take_add(n, inout acc) -> U32 { acc = acc + n; acc * 2 }`: `s = 10`, `r = f.(k, inout s)`, the result `r * 1000 + s`: k = 3: s = 13, r = 26: 26013; k = 0: s = 10, r = 20: 20010; k = 7: s = 17, r = 34: 34017.
+// [[test.host]]
+// name = "c: a value and an inout argument written by one call"
+// target = "host"
+// fn = "fn_value_flow_c.mixed_modes"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 26013 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 20010 },
+//   { call = "fn", args = { k = 7 }, status = 0, result = 34017 },
+// ]
+//
+// # `d: fn(move U32) -> U32 = dup` (`dup(move v) = v + v`) and `m: fn(move Pt) -> Pt = mvpt` (`mvpt(move p) = Pt { p.b, p.a }`): a `move` argument of a Copy type is copied, the source is unchanged. With `a = x`, `r = d.(a)`, `pp = Pt { x, x + 7 }`, `q = m.(pp)`:
+// # the result `r * 1000000 + q.a * 10000 + q.b * 100 + pp.a * 10 + a`. x = 2: r = 4, pp = { 2, 9 }, q = { 9, 2 }: 4000000 + 90000 + 200 + 20 + 2 = 4090222. x = 5: r = 10, pp = { 5, 12 }, q = { 12, 5 }: 10000000 + 120000 + 500 + 50 + 5 = 10120555.
+// [[test.host]]
+// name = "c: a move argument of a Copy type"
+// target = "host"
+// fn = "fn_value_flow_c.move_forms"
+// steps = [
+//   { call = "fn", args = { x = 2 }, status = 0, result = 4090222 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 10120555 },
+// ]
+//
+// # `w = weigh` with `weigh(a, p, n) = a[0] + a[1] * 10 + a[2] * 100 + p.a * 1000 + p.b * 10000 + n * 100000`; `w.([k, k + 1, k + 2], Pt { 1, 2 }, 3)`: the array and the struct are arguments passed by borrow, the digits show each place.
+// # k = 1: a = [1, 2, 3]: 1 + 20 + 300 + 1000 + 20000 + 300000 = 321321. k = 2: a = [2, 3, 4]: 2 + 30 + 400 + 1000 + 20000 + 300000 = 321432.
+// [[test.host]]
+// name = "c: aggregate arguments of a call through a value, literals"
+// target = "host"
+// fn = "fn_value_flow_c.agg_args"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 321321 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 321432 },
+// ]
+//
+// # the same `w` with variables: `xs = [k + 2, k + 1, k]`, `p = Pt { k, 9 }`, `n = k`: (k + 2) + (k + 1) * 10 + k * 100 + k * 1000 + 9 * 10000 + k * 100000.
+// # k = 1: 3 + 20 + 100 + 1000 + 90000 + 100000 = 191123. k = 2: 4 + 30 + 200 + 2000 + 90000 + 200000 = 292234.
+// [[test.host]]
+// name = "c: aggregate arguments of a call through a value, variables"
+// target = "host"
+// fn = "fn_value_flow_c.agg_args_vars"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 191123 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 292234 },
+// ]
+//
+// # `apply_n(f, n, x)` calls `f.(x)` and recurses with the result, `n` times, with `f = inc` for k = 0 and `dbl` otherwise, from x = 1: (k = 0, n = 30): 31; (k = 1, n = 10): 2^10 = 1024; (k = 1, n = 0): 1.
+// [[test.host]]
+// name = "c: a recursion that passes a function value on"
+// target = "host"
+// fn = "fn_value_flow_c.rec_apply"
+// steps = [
+//   { call = "fn", args = { k = 0, n = 30 }, status = 0, result = 31 },
+//   { call = "fn", args = { k = 1, n = 10 }, status = 0, result = 1024 },
+//   { call = "fn", args = { k = 1, n = 0 }, status = 0, result = 1 },
+// ]
+//
+// # `walk(n)` is `1 + g.(n - 1)` with `g = walk`, `walk(0) = 0`: it is `n`: 40 gives 40, 0 gives 0 (the depth 40 is within §12.5).
+// [[test.host]]
+// name = "c: a function that calls itself through a value"
+// target = "host"
+// fn = "fn_value_flow_c.rec_walk"
+// steps = [
+//   { call = "fn", args = { n = 40 }, status = 0, result = 40 },
+//   { call = "fn", args = { n = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `fib_via(n)` is `f.(n - 1) + f.(n - 2)` with `f = fib_via` for n >= 2, `n` below: the Fibonacci numbers fib(0) = 0, fib(1) = 1, fib(10) = 55, fib(15) = 610.
+// [[test.host]]
+// name = "c: two calls through a value in one expression, a tree recursion"
+// target = "host"
+// fn = "fn_value_flow_c.rec_fib"
+// steps = [
+//   { call = "fn", args = { n = 10 }, status = 0, result = 55 },
+//   { call = "fn", args = { n = 15 }, status = 0, result = 610 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { n = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `left(n)` is `right.(n - 1)` and `right(n)` is `1 + left(n - 1)`, both 0 at 0: left(1) = right(0) = 0, left(2) = right(1) = 1 + left(0) = 1, left(3) = right(2) = 1 + left(1) = 1, so left(2 m) = m and left(2 m + 1) = m: 40 gives 20, 41 gives 20, 7 gives 3, 0 gives 0.
+// [[test.host]]
+// name = "c: mutual recursion with one call through a value"
+// target = "host"
+// fn = "fn_value_flow_c.rec_mutual"
+// steps = [
+//   { call = "fn", args = { n = 40 }, status = 0, result = 20 },
+//   { call = "fn", args = { n = 41 }, status = 0, result = 20 },
+//   { call = "fn", args = { n = 7 }, status = 0, result = 3 },
+//   { call = "fn", args = { n = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `f = sel(k)`, `ys = par j in 0 ..< 3 { f.(j + 1) }`, `ys[0] + ys[1] * 100 + ys[2] * 10000`: k = 1 (dbl): [2, 4, 6]: 60402; k = 2 (sq): [1, 4, 9]: 90401; k = 0 (inc): [2, 3, 4]: 40302.
+// [[test.host]]
+// name = "c: a call through a value in the replicas of a par"
+// target = "host"
+// fn = "fn_value_flow_c.in_par"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 60402 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 90401 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 40302 },
+// ]
+//
+// # `acc = sel((k + j) % 3).(acc)` for j in 0 ..< 4 from x = 3: k = 0: inc 4, dbl 8, sq 64, inc 65; k = 1: dbl 6, sq 36, inc 37, dbl 74; k = 2: sq 9, inc 10, dbl 20, sq 400.
+// [[test.host]]
+// name = "c: a different function value is called in each turn of a loop"
+// target = "host"
+// fn = "fn_value_flow_c.in_loop"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 3 }, status = 0, result = 65 },
+//   { call = "fn", args = { k = 1, x = 3 }, status = 0, result = 74 },
+//   { call = "fn", args = { k = 2, x = 3 }, status = 0, result = 400 },
+// ]
+//
+// # `rinc(x) = x + 1` and `rdbl(x) = x * 2` are `rt fn` (§8.1 rule 3: an `rt` function goes where a plain `fn` is expected, not the other way round; a merge of `rt` values only is `rt`, with a plain function it is not): `a = apply(rinc, x)`, `g: fn(U32) -> U32 = rdbl`, `m = if k == 0 { rinc } else { sq }`,
+// # `n = if k == 0 { rinc } else { rdbl }` called by `run_rt(n, x)` (a parameter of the type `rt fn(U32) -> U32`); the result `a * 1000000 + g.(x) * 10000 + m.(x) * 100 + run_rt(n, x)`.
+// # x = 5, k = 0: a = 6, g = 10, m = rinc 6, n = rinc 6: 6000000 + 100000 + 600 + 6 = 6100606. x = 5, k = 1: m = sq 25, n = rdbl 10: 6000000 + 100000 + 2500 + 10 = 6102510.
+// [[test.host]]
+// name = "c: rt fn values go where a fn is expected, and merge"
+// target = "host"
+// fn = "fn_value_flow_c.rt_forms"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6100606 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 6102510 },
+// ]
+//
+// # `limit(x)` is `x` for x <= 5 and `panic("too big")` otherwise, called through a value: 3 gives 3; 9 panics (§9.2: status 1, the message and the line of the `panic`).
+// [[test.host]]
+// name = "c: a panic in a function that is called through a value"
+// target = "host"
+// fn = "fn_value_flow_c.panic_via"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 3 },
+//   { call = "fn", args = { x = 9 }, status = 1, panic_message = "too big", panic_line = 687 },
+// ]
+//
+// # `read_at(i)` is `TBL[i]` with `TBL = [10, 20, 30]`, called through a value: 1 gives 20; 3 is out of range (status 1, "index out of range", the line of `TBL[i]`).
+// [[test.host]]
+// name = "c: an index out of range in a function that is called through a value"
+// target = "host"
+// fn = "fn_value_flow_c.index_via"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 20 },
+//   { call = "fn", args = { i = 3 }, status = 1, panic_message = "index out of range", panic_line = 694 },
+// ]
+//
+// # `inv(d)` is `100 / d`, called through a value: 4 gives 25; 0 divides by zero (status 1, "division by zero", the line of the division).
+// [[test.host]]
+// name = "c: a division by zero in a function that is called through a value"
+// target = "host"
+// fn = "fn_value_flow_c.div_via"
+// steps = [
+//   { call = "fn", args = { d = 4 }, status = 0, result = 25 },
+//   { call = "fn", args = { d = 0 }, status = 1, panic_message = "division by zero", panic_line = 698 },
+// ]
+//
+// # `[inc, dbl][k].(x)` at x = 5: k = 0 gives 6, k = 1 gives 10; k = 2 is past the end of the array of function values (status 1, "index out of range", the line of the expression).
+// [[test.host]]
+// name = "c: an index out of range of an array of function values"
+// target = "host"
+// fn = "fn_value_flow_c.oob_array"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 1, panic_message = "index out of range", panic_line = 1025 },
+// ]
+
+struct Pt {
+  a: U32,
+  b: U32,
+}
+
+struct Holder {
+  pre: U32,
+  p: Pt,
+  post: U32,
+}
+
+enum Mode {
+  Up,
+  Down,
+  Square,
+}
+
+const TBL: [U32; 3] = [10, 20, 30]
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn sq(x: U32) -> U32 {
+  x * x
+}
+
+fn mode_of(k: U32) -> Mode {
+  if k == 0 {
+    Mode.Up
+  } else if k == 1 {
+    Mode.Down
+  } else {
+    Mode.Square
+  }
+}
+
+fn sel(k: U32) -> fn(U32) -> U32 {
+  if k == 0 {
+    inc
+  } else if k == 1 {
+    dbl
+  } else {
+    sq
+  }
+}
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn mark(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+fn cmark(inout log: U32, d: U32) -> fn(U32) -> U32 {
+  log = log * 10 + d
+  if d == 1 {
+    inc
+  } else {
+    dbl
+  }
+}
+
+fn mix(a: U32, b: U32, c: U32) -> U32 {
+  a * 100 + b * 10 + c
+}
+
+fn pick_pair(c: Bool, f: fn(U32) -> U32, g: fn(U32) -> U32, x: U32) -> U32 {
+  let h = if c { f } else { g }
+  h.(x)
+}
+
+fn callee_params(c: Bool, f: fn(U32) -> U32, g: fn(U32) -> U32, x: U32) -> U32 {
+  (if c { f } else { g }).(x)
+}
+
+fn mkpt(x: U32) -> Pt {
+  Pt { a: x, b: x * 2 }
+}
+
+fn swap(p: Pt) -> Pt {
+  Pt { a: p.b, b: p.a }
+}
+
+fn mkarr(x: U32) -> [U32; 3] {
+  [x, x + 1, x + 2]
+}
+
+fn rev3(a: [U32; 3]) -> [U32; 3] {
+  [a[2], a[1], a[0]]
+}
+
+fn mktup(x: U32) -> (U32, U32) {
+  (x, x * 3)
+}
+
+fn swap_t(t: (U32, U32)) -> (U32, U32) {
+  (t.1, t.0)
+}
+
+fn mkopt(x: U32) -> Option[Pt] {
+  if x > 5 {
+    Some(Pt { a: x, b: 1 })
+  } else {
+    None
+  }
+}
+
+fn pt_val(p: Pt) -> U32 {
+  p.a + p.b * 10
+}
+
+fn check(x: U32) {
+  assert x < 10
+}
+
+fn bump(inout v: U32) {
+  v = v + 1
+}
+
+fn twice_unit(f: fn(inout U32), inout v: U32) {
+  f.(inout v)
+  f.(inout v)
+}
+
+fn add_to(n: U32, inout acc: U32) {
+  acc = acc + n
+}
+
+fn take_add(n: U32, inout acc: U32) -> U32 {
+  acc = acc + n
+  acc * 2
+}
+
+fn dup(move v: U32) -> U32 {
+  v + v
+}
+
+fn mvpt(move p: Pt) -> Pt {
+  Pt { a: p.b, b: p.a }
+}
+
+fn weigh(a: [U32; 3], p: Pt, n: U32) -> U32 {
+  a[0] + a[1] * 10 + a[2] * 100 + p.a * 1000 + p.b * 10000 + n * 100000
+}
+
+fn apply_n(f: fn(U32) -> U32, n: U32, x: U32) -> U32 {
+  if n == 0 {
+    x
+  } else {
+    apply_n(f, n - 1, f.(x))
+  }
+}
+
+fn walk(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    let g: fn(U32) -> U32 = walk
+    1 + g.(n - 1)
+  }
+}
+
+fn fib_via(n: U32) -> U32 {
+  if n < 2 {
+    n
+  } else {
+    let f = fib_via
+    f.(n - 1) + f.(n - 2)
+  }
+}
+
+fn left(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    let g = right
+    g.(n - 1)
+  }
+}
+
+fn right(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    1 + left(n - 1)
+  }
+}
+
+rt fn rinc(x: U32) -> U32 {
+  x + 1
+}
+
+rt fn rdbl(x: U32) -> U32 {
+  x * 2
+}
+
+rt fn run_rt(f: rt fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn limit(x: U32) -> U32 {
+  if x > 5 {
+    panic("too big")
+  } else {
+    x
+  }
+}
+
+fn read_at(i: U32) -> U32 {
+  TBL[i]
+}
+
+fn inv(d: U32) -> U32 {
+  100 / d
+}
+
+@export
+pub fn merge_if(k: U32, x: U32) -> U32 {
+  let f = if k == 0 { inc } else if k == 1 { dbl } else { sq }
+  f.(x)
+}
+
+@export
+pub fn merge_match(k: U32, x: U32) -> U32 {
+  let f = match mode_of(k) {
+    Mode.Up => inc,
+    Mode.Down => dbl,
+    Mode.Square => sq,
+  }
+  f.(x)
+}
+
+@export
+pub fn merge_block(k: U32, x: U32) -> U32 {
+  let f = {
+    let t = k + 1
+    if t > 2 {
+      sq
+    } else {
+      dbl
+    }
+  }
+  f.(x)
+}
+
+@export
+pub fn merge_nested(a: U32, b: U32, x: U32) -> U32 {
+  let f = if a == 1 {
+    if b == 1 {
+      inc
+    } else {
+      dbl
+    }
+  } else {
+    sq
+  }
+  f.(x)
+}
+
+@export
+pub fn merge_params(k: U32, x: U32) -> U32 {
+  pick_pair(k == 0, sq, dbl, x)
+}
+
+@export
+pub fn merge_arg(k: U32, x: U32) -> U32 {
+  apply(if k == 0 { inc } else { dbl }, x)
+}
+
+@export
+pub fn merge_diverge(k: U32, x: U32) -> U32 {
+  let f = if k < 3 {
+    dbl
+  } else {
+    panic("k too big")
+  }
+  f.(x)
+}
+
+@export
+pub fn callee_if(k: U32, x: U32) -> U32 {
+  (if k == 0 { inc } else { dbl }).(x)
+}
+
+@export
+pub fn callee_via_params(k: U32, x: U32) -> U32 {
+  callee_params(k == 0, sq, inc, x)
+}
+
+@export
+pub fn callee_match(k: U32, x: U32) -> U32 {
+  (match mode_of(k) {
+    Mode.Up => inc,
+    Mode.Down => dbl,
+    Mode.Square => sq,
+  }).(x)
+}
+
+@export
+pub fn callee_block(k: U32, x: U32) -> U32 {
+  ({
+    let t = k * 2
+    if t == 0 {
+      inc
+    } else {
+      sq
+    }
+  }).(x)
+}
+
+@export
+pub fn callee_chain(k: U32, x: U32) -> U32 {
+  (if k == 0 { inc } else if k == 1 { dbl } else { sq }).(x)
+}
+
+@export
+pub fn order_callee(k: U32) -> U32 {
+  var log: U32 = 0
+  let r = (if k > 2 { cmark(inout log, 1) } else { cmark(inout log, 2) }).(mark(inout log, 5))
+  r * 1000 + log
+}
+
+@export
+pub fn order_args(k: U32) -> U32 {
+  var log: U32 = 0
+  let f = mix
+  let r = f.(mark(inout log, k), mark(inout log, k + 1), mark(inout log, k + 2))
+  log * 1000 + r
+}
+
+@export
+pub fn order_index(k: U32) -> U32 {
+  var log: U32 = 0
+  let ops: [fn(U32) -> U32; 2] = [inc, dbl]
+  let r = ops[mark(inout log, 1)].(mark(inout log, k))
+  log * 100 + r
+}
+
+@export
+pub fn res_new(x: U32) -> U32 {
+  let g = mkpt
+  let p = g.(x)
+  p.a * 100 + p.b
+}
+
+@export
+pub fn res_proj(x: U32) -> U32 {
+  let g = mkpt
+  g.(x).b
+}
+
+@export
+pub fn res_field(x: U32) -> U32 {
+  var s = Holder { pre: 1, p: Pt { a: 0, b: 0 }, post: 9 }
+  let g = mkpt
+  s.p = g.(x)
+  s.pre * 1000000 + s.p.a * 10000 + s.p.b * 100 + s.post
+}
+
+@export
+pub fn res_elem(k: U32, x: U32) -> U32 {
+  var ps: [Pt; 3] = [Pt { a: 1, b: 1 }, Pt { a: 2, b: 2 }, Pt { a: 3, b: 3 }]
+  let g = mkpt
+  ps[k] = g.(x)
+  ps[0].a + ps[1].a * 10 + ps[2].a * 100 + ps[k].b * 1000
+}
+
+@export
+pub fn res_alias(x: U32) -> U32 {
+  var p = Pt { a: x, b: x + 1 }
+  let sw = swap
+  p = sw.(p)
+  p = sw.(p)
+  p = sw.(p)
+  p.a * 100 + p.b
+}
+
+@export
+pub fn res_array_alias(x: U32) -> U32 {
+  let g = mkarr
+  var ys = g.(x)
+  let r = rev3
+  ys = r.(ys)
+  ys[0] * 100 + ys[1] * 10 + ys[2]
+}
+
+@export
+pub fn res_tuple(x: U32) -> U32 {
+  let g = mktup
+  let t = g.(x)
+  t.0 * 100 + t.1
+}
+
+@export
+pub fn res_tuple_alias(x: U32) -> U32 {
+  var t: (U32, U32) = (x, x + 1)
+  let s = swap_t
+  t = s.(t)
+  t.0 * 100 + t.1
+}
+
+@export
+pub fn res_opt(x: U32) -> U32 {
+  let g = mkopt
+  match g.(x) {
+    Some(p) => p.a * 10 + p.b,
+    None => 7,
+  }
+}
+
+@export
+pub fn res_arg_agg(x: U32) -> U32 {
+  let g = mkpt
+  let v = pt_val
+  v.(g.(x))
+}
+
+@export
+pub fn unit_forms(x: U32) -> U32 {
+  let c: fn(U32) = check
+  c.(x)
+  var v = x
+  let b = bump
+  twice_unit(b, inout v)
+  b.(inout v)
+  v
+}
+
+@export
+pub fn inout_forms(k: U32) -> U32 {
+  var s = Pt { a: 1, b: 2 }
+  var xs: [U32; 3] = [10, 20, 30]
+  let f = add_to
+  f.(k, inout s.a)
+  f.(k, inout xs[k])
+  f.(k + 1, inout xs[2 - k])
+  s.a + xs[0] * 100 + xs[1] * 10000 + xs[2] * 1000000
+}
+
+@export
+pub fn mixed_modes(k: U32) -> U32 {
+  let f = take_add
+  var s: U32 = 10
+  let r = f.(k, inout s)
+  r * 1000 + s
+}
+
+@export
+pub fn move_forms(x: U32) -> U32 {
+  let d = dup
+  let a = x
+  let r = d.(a)
+  let m: fn(move Pt) -> Pt = mvpt
+  let pp = Pt { a: x, b: x + 7 }
+  let q = m.(pp)
+  r * 1000000 + q.a * 10000 + q.b * 100 + pp.a * 10 + a
+}
+
+@export
+pub fn agg_args(k: U32) -> U32 {
+  let w = weigh
+  w.([k, k + 1, k + 2], Pt { a: 1, b: 2 }, 3)
+}
+
+@export
+pub fn agg_args_vars(k: U32) -> U32 {
+  let w = weigh
+  let xs: [U32; 3] = [k + 2, k + 1, k]
+  let p = Pt { a: k, b: 9 }
+  w.(xs, p, k)
+}
+
+@export
+pub fn rec_apply(k: U32, n: U32) -> U32 {
+  apply_n(if k == 0 { inc } else { dbl }, n, 1)
+}
+
+@export
+pub fn rec_walk(n: U32) -> U32 {
+  walk(n)
+}
+
+@export
+pub fn rec_fib(n: U32) -> U32 {
+  fib_via(n)
+}
+
+@export
+pub fn rec_mutual(n: U32) -> U32 {
+  left(n)
+}
+
+@export
+pub fn in_par(k: U32) -> U32 {
+  let f = sel(k)
+  let ys: [U32; 3] = par j in 0 ..< 3 {
+    f.(j + 1)
+  }
+  ys[0] + ys[1] * 100 + ys[2] * 10000
+}
+
+@export
+pub fn in_loop(k: U32, x: U32) -> U32 {
+  var acc = x
+  for j in 0 ..< 4 {
+    acc = sel((k + j) % 3).(acc)
+  }
+  acc
+}
+
+@export
+pub fn rt_forms(k: U32, x: U32) -> U32 {
+  let a = apply(rinc, x)
+  let g: fn(U32) -> U32 = rdbl
+  let m = if k == 0 { rinc } else { sq }
+  let n = if k == 0 { rinc } else { rdbl }
+  a * 1000000 + g.(x) * 10000 + m.(x) * 100 + run_rt(n, x)
+}
+
+@export
+pub fn panic_via(x: U32) -> U32 {
+  let f = limit
+  f.(x)
+}
+
+@export
+pub fn index_via(i: U32) -> U32 {
+  let f = read_at
+  f.(i)
+}
+
+@export
+pub fn div_via(d: U32) -> U32 {
+  let f: fn(U32) -> U32 = inv
+  f.(d)
+}
+
+@export
+pub fn oob_array(k: U32, x: U32) -> U32 {
+  let fs: [fn(U32) -> U32; 2] = [inc, dbl]
+  fs[k].(x)
+}
+
+test "merge_if: an if chain of names" {
+  assert merge_if(0, 5) == 6
+  assert merge_if(1, 5) == 10
+  assert merge_if(2, 5) == 25
+}
+
+test "merge_match: a match of names" {
+  assert merge_match(0, 5) == 6
+  assert merge_match(1, 5) == 10
+  assert merge_match(9, 5) == 25
+}
+
+test "merge_block: the tail of a block is a merge" {
+  assert merge_block(0, 6) == 12
+  assert merge_block(1, 6) == 12
+  assert merge_block(2, 6) == 36
+}
+
+test "merge_nested: an if in an arm of a merge" {
+  assert merge_nested(1, 1, 5) == 6
+  assert merge_nested(1, 0, 5) == 10
+  assert merge_nested(0, 1, 5) == 25
+  assert merge_nested(0, 0, 5) == 25
+}
+
+test "merge_params: the arms of a merge are parameters" {
+  assert merge_params(0, 5) == 25
+  assert merge_params(1, 5) == 10
+}
+
+test "merge_arg: a merge is an argument" {
+  assert merge_arg(0, 5) == 6
+  assert merge_arg(1, 5) == 10
+}
+
+test "merge_diverge: a merge whose other arm panics" {
+  assert merge_diverge(2, 4) == 8
+  assert merge_diverge(0, 4) == 8
+}
+
+test "merge_diverge(3) panics: k too big" {
+  let _ = merge_diverge(3, 4) //~ PANIC "merge_diverge(3) panics: k too big"
+}
+
+test "callee_if: the callee is an if" {
+  assert callee_if(0, 5) == 6
+  assert callee_if(1, 5) == 10
+}
+
+test "callee_via_params: the callee is an if of two parameters" {
+  assert callee_via_params(0, 5) == 25
+  assert callee_via_params(1, 5) == 6
+}
+
+test "callee_match: the callee is a match" {
+  assert callee_match(0, 5) == 6
+  assert callee_match(1, 5) == 10
+  assert callee_match(2, 5) == 25
+}
+
+test "callee_block: the callee is a block whose tail is an if" {
+  assert callee_block(0, 6) == 7
+  assert callee_block(1, 6) == 36
+}
+
+test "callee_chain: the callee is an else if chain" {
+  assert callee_chain(0, 5) == 6
+  assert callee_chain(1, 5) == 10
+  assert callee_chain(2, 5) == 25
+}
+
+test "order_callee: the callee is evaluated before the arguments" {
+  assert order_callee(3) == 6015
+  assert order_callee(1) == 10025
+}
+
+test "order_args: the arguments are evaluated left to right" {
+  assert order_args(1) == 123123
+  assert order_args(4) == 456456
+  assert order_args(0) == 12012
+}
+
+test "order_index: the index of the callee comes before the arguments" {
+  assert order_index(3) == 1306
+  assert order_index(5) == 1510
+}
+
+test "res_new: a struct into a new local" {
+  assert res_new(4) == 408
+  assert res_new(0) == 0
+}
+
+test "res_proj: a field of the result" {
+  assert res_proj(4) == 8
+  assert res_proj(21) == 42
+}
+
+test "res_field: the result is written to a field" {
+  assert res_field(3) == 1030609
+  assert res_field(40) == 1408009
+}
+
+test "res_elem: the result is written to an element" {
+  assert res_elem(1, 5) == 10351
+  assert res_elem(2, 4) == 8421
+  assert res_elem(0, 7) == 14327
+}
+
+test "res_alias: a struct that the call reads is overwritten" {
+  assert res_alias(4) == 504
+  assert res_alias(0) == 100
+}
+
+test "res_array_alias: an array that the call reads is overwritten" {
+  assert res_array_alias(4) == 654
+  assert res_array_alias(0) == 210
+}
+
+test "res_tuple: a tuple" {
+  assert res_tuple(4) == 412
+  assert res_tuple(1) == 103
+}
+
+test "res_tuple_alias: a tuple that the call reads is overwritten" {
+  assert res_tuple_alias(4) == 504
+  assert res_tuple_alias(9) == 1009
+}
+
+test "res_opt: an Option of a struct" {
+  assert res_opt(6) == 61
+  assert res_opt(9) == 91
+  assert res_opt(5) == 7
+}
+
+test "res_arg_agg: the result of a call is the argument of another" {
+  assert res_arg_agg(4) == 84
+  assert res_arg_agg(1) == 21
+}
+
+test "unit_forms: functions that return () and an inout argument" {
+  assert unit_forms(3) == 6
+  assert unit_forms(9) == 12
+}
+
+test "unit_forms(10) panics: the assert of a function called through a value" {
+  let _ = unit_forms(10) //~ PANIC "unit_forms(10) panics: the assert of a function called through a value"
+}
+
+test "inout_forms: inout arguments that are a field and an element" {
+  assert inout_forms(1) == 30231002
+  assert inout_forms(2) == 32201303
+  assert inout_forms(0) == 31201001
+}
+
+test "mixed_modes: a value and an inout argument written by one call" {
+  assert mixed_modes(3) == 26013
+  assert mixed_modes(0) == 20010
+  assert mixed_modes(7) == 34017
+}
+
+test "move_forms: a move argument of a Copy type" {
+  assert move_forms(2) == 4090222
+  assert move_forms(5) == 10120555
+}
+
+test "agg_args: aggregate arguments, literals" {
+  assert agg_args(1) == 321321
+  assert agg_args(2) == 321432
+}
+
+test "agg_args_vars: aggregate arguments, variables" {
+  assert agg_args_vars(1) == 191123
+  assert agg_args_vars(2) == 292234
+}
+
+test "rec_apply: a recursion that passes a function value on" {
+  assert rec_apply(0, 30) == 31
+  assert rec_apply(1, 10) == 1024
+  assert rec_apply(1, 0) == 1
+}
+
+test "rec_walk: a function that calls itself through a value" {
+  assert rec_walk(40) == 40
+  assert rec_walk(0) == 0
+}
+
+test "rec_fib: a tree recursion through a value" {
+  assert rec_fib(10) == 55
+  assert rec_fib(15) == 610
+  assert rec_fib(1) == 1
+  assert rec_fib(0) == 0
+}
+
+test "rec_mutual: mutual recursion with one call through a value" {
+  assert rec_mutual(40) == 20
+  assert rec_mutual(41) == 20
+  assert rec_mutual(7) == 3
+  assert rec_mutual(0) == 0
+}
+
+test "in_par: a call through a value in the replicas of a par" {
+  assert in_par(1) == 60402
+  assert in_par(2) == 90401
+  assert in_par(0) == 40302
+}
+
+test "in_loop: a different function value in each turn of a loop" {
+  assert in_loop(0, 3) == 65
+  assert in_loop(1, 3) == 74
+  assert in_loop(2, 3) == 400
+}
+
+test "rt_forms: rt fn values go where a fn is expected, and merge" {
+  assert rt_forms(0, 5) == 6100606
+  assert rt_forms(1, 5) == 6102510
+}
+
+test "panic_via: a panic in a function called through a value" {
+  assert panic_via(3) == 3
+}
+
+test "panic_via(9) panics: too big" {
+  let _ = panic_via(9) //~ PANIC "panic_via(9) panics: too big"
+}
+
+test "index_via: an index out of range in a function called through a value" {
+  assert index_via(1) == 20
+}
+
+test "index_via(3) panics: index out of range" {
+  let _ = index_via(3) //~ PANIC "index_via(3) panics: index out of range"
+}
+
+test "div_via: a division by zero in a function called through a value" {
+  assert div_via(4) == 25
+}
+
+test "div_via(0) panics: division by zero" {
+  let _ = div_via(0) //~ PANIC "div_via(0) panics: division by zero"
+}
+
+test "oob_array: an index out of range of an array of function values" {
+  assert oob_array(0, 5) == 6
+  assert oob_array(1, 5) == 10
+}
+
+test "oob_array(2) panics: index out of range" {
+  let _ = oob_array(2, 5) //~ PANIC "oob_array(2) panics: index out of range"
+}
