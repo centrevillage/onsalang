@@ -7,7 +7,7 @@ use crate::lower::result::{returned, whole};
 impl V<'_> {
     /// V-14 of `f`, of body `body`.
     pub(super) fn result(&mut self, f: &FnDef, body: &Block) -> R<()> {
-        if f.sret != self.tys_of(f.ret)?.is_aggregate(f.ret) {
+        if f.sret != self.tys_of(f.ret)?.sret(f.ret) {
             return Err(self.err(Rule::V14, "sret flag does not match the return type"));
         }
         if f.sret && f.ret_local.is_none() {

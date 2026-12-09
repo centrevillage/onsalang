@@ -342,7 +342,7 @@ fn looped(n: U32) -> U32 uses {Alloc} {\n  var s: U32 = 0\n  for i in 0 ..< n {\
 #[test]
 fn a_closure_hoists_the_aggregates_of_a_scope_it_captures_by_address() {
     let mut t = tys().0;
-    let sig = FnSig { rt: false, params: vec![(Mode::Borrow, f32t())], ret: f32t() };
+    let sig = FnSig { params: vec![(Mode::Borrow, f32t())], ret: f32t() };
     let clo = t.intern(TyKind::Closure(Box::new(sig.clone())));
     // fn f(c, y, o) { let a = [1.0; 4]; if c { let t = [1.0; 4]; let k = 1.0;
     //   alias r = t2; closure f [t, k, a, y, r] } else {} }

@@ -60,8 +60,7 @@ struct Hand {
 fn hand(call: impl FnOnce(&Hand) -> Expr) -> Hand {
     let mut m = Module::default();
     let pair = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into_boxed_slice()));
-    let ptr =
-        m.tys.intern(TyKind::FnPtr(Box::new(FnSig { rt: false, params: vec![(Mode::Inout, pair)], ret: Types::U32 })));
+    let ptr = m.tys.intern(TyKind::FnPtr(Box::new(FnSig { params: vec![(Mode::Inout, pair)], ret: Types::U32 })));
     let t = |l: u32| Param { local: LocalId(l), mode: Mode::Inout, ty: pair };
     let t_local = || Local::value("t", pair);
     let field1 = Place::Field(Box::new(Place::Local(LocalId(0))), 1);

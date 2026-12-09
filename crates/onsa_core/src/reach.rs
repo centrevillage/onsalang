@@ -13,8 +13,9 @@
 //! instance the code makes is a call of its generated functions in Core (its
 //! `render`, `process`, ...), and the generated functions call those of the
 //! flows they instantiate, so following calls follows flows. A function used
-//! as a value is not lowered by this version (E0200 at lowering, W8-09), and
-//! an anonymous function given to `array.from_fn` is expanded in place.
+//! as a value is reached where the value is made, whether or not it is
+//! called (of one wrapped, its wrapper, which calls it), and an anonymous
+//! function given to `array.from_fn` is expanded in place.
 
 use std::collections::BTreeSet;
 

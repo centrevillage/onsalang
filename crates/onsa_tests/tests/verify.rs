@@ -400,7 +400,7 @@ fn a_const_too_deep_stops_lowering_before_the_walks() {
 /// placeholders is dropped anyway).
 #[test]
 fn of_a_core_too_deep_the_e0200s_come_first() {
-    let unsupported = "fn take(f: fn(U32) -> U32) -> U32 {\n  1\n}\npub rt fn mk(n: U32) -> U32 {\n  n\n}\npub fn go() -> U32 {\n  let f = mk\n  take(f)\n}\n";
+    let unsupported = "pub fn go() -> Str {\n  \"abc\"\n}\n";
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
     let (rendered, _) = lowered(format!("{}{unsupported}", const_chain(n, true)), false);
     assert!(rendered.contains("error[E0200]") && !rendered.contains("V-22"), "{rendered}");

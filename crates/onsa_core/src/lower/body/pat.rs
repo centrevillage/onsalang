@@ -444,7 +444,10 @@ pub(super) fn lower_match(
     ty: CTy,
 ) -> R<Expr> {
     let head = super::expr::lower_head(lw, cx, scrutinee)?;
-    lower_match_with(lw, cx, e, head, arms, ty, &mut |lw, cx, i| lower_block_expr(lw, cx, arms[i].body))
+    let arm = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| {
+        fit_value(lower_block_expr(lw, cx, arms[i].body)?, ty, &lw.m.tys)
+    };
+    lower_match_with(lw, cx, e, head, arms, ty, arm)
 }
 
 /// The test of the arm pattern `pat` against `place` (none: always), and

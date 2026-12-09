@@ -103,7 +103,6 @@ impl TyKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FnSig {
-    pub rt: bool,
     pub params: Vec<(Mode, CTy)>,
     pub ret: CTy,
 }
@@ -202,6 +201,13 @@ impl Types {
 
     pub fn is_aggregate(&self, t: CTy) -> bool {
         matches!(self.kind(t), TyKind::Array(..) | TyKind::Tuple(_) | TyKind::Struct(_) | TyKind::Enum(_))
+    }
+
+    /// Whether a call of a result of `t` writes it to the caller's slot
+    /// (`FnDef::sret`, §12.7): an aggregate. The one rule of a call by name
+    /// and of a call through a value, which has its type alone.
+    pub fn sret(&self, t: CTy) -> bool {
+        self.is_aggregate(t)
     }
 
     pub fn is_int(&self, t: CTy) -> bool {

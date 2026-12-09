@@ -183,7 +183,8 @@ features! {
     /// size of a state (E0409, S-88 (3), W9-04).
     HugeRing: Language, "a state of more elements than `U32` counts (the ring of a `vdelay~` whose `MAX` is the largest `U32`)", None;
     VariantCtorValues: Language, "variant constructors as function values", None;
-    CallsThroughFnValues: Language, "calls through function values", None;
+    /// S-1296 (OPEN): a function value has no zero, and one is called.
+    ZeroedFnValues: Language, "`Buf.zeroed` of elements that are or hold function values", None;
     FromFnValue: Language, "`array.from_fn` with a non-literal function value",
         Some("pass an anonymous function, or a function by its name");
     ConstBindings: Language, "a `const` initializer with local bindings", None;

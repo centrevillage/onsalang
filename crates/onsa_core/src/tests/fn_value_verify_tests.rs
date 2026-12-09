@@ -103,7 +103,7 @@ const U: (Mode, CTy) = (Mode::Borrow, Types::U32);
 fn module(body: impl FnOnce(Tys) -> (Vec<Stmt>, Expr)) -> Module {
     let mut m = Module::default();
     let arr = m.tys.intern(TyKind::Array(Types::U32, 4));
-    let sig = |ret| Box::new(FnSig { rt: false, params: vec![U], ret });
+    let sig = |ret| Box::new(FnSig { params: vec![U], ret });
     let (ptr, clo) = (m.tys.intern(TyKind::FnPtr(sig(Types::U32))), m.tys.intern(TyKind::Closure(sig(Types::U32))));
     let clo_bool = m.tys.intern(TyKind::Closure(sig(Types::BOOL)));
     let t = Tys { arr, ptr, clo, clo_bool };
@@ -216,12 +216,19 @@ fn a_function_value_of_a_wrong_form_is_rejected() {
     let fn_ref = |g| module(|t| (vec![let_(Q, x(t.ptr, ExprKind::FnRef(g)))], lit(0)));
     rejected(fn_ref(TWO), Rule::V32, "the signature of `two` is not the one of its value");
     rejected(fn_ref(G), Rule::V32, "the value of `g`, of an environment, as a pointer");
-    // `inc` of another result, then `rt`, as the function 4.
-    for other in [FnDef { ret: Types::BOOL, ..inc() }, FnDef { rt: true, ..inc() }] {
+    // `inc` of another result as the function 4; an `rt` one is of the
+    // signature of a plain one (no `rt` in Core's, W8-09 U2a).
+    let other = |f: FnDef| {
         let mut m = fn_ref(FnId(4));
-        m.fns.push(FnDef { name: "other".into(), body: Some(block(Vec::new(), lit(0))), ..other });
-        rejected(m, Rule::V32, "the signature of `other` is not the one of its value");
-    }
+        m.fns.push(FnDef { name: "other".into(), body: Some(block(Vec::new(), lit(0))), ..f });
+        m
+    };
+    rejected(
+        other(FnDef { ret: Types::BOOL, ..inc() }),
+        Rule::V32,
+        "the signature of `other` is not the one of its value",
+    );
+    passes(other(FnDef { rt: true, ..inc() }));
     let none = module(|t| (vec![let_(C, x(t.clo, ExprKind::Closure { fn_: INC, caps: Vec::new() }))], lit(0)));
     rejected(none, Rule::V32, "a closure of `inc` of 0 capture(s), of an environment of 0");
     rejected(closure_of(|t| vec![ys(t)]), Rule::V32, "a closure of `g` of 1 capture(s), of an environment of 2");
@@ -281,10 +288,10 @@ fn a_closure_type_where_it_may_not_be_is_rejected() {
     array.tys.intern(TyKind::Array(c, 2));
     rejected(array, Rule::V32, part);
     let mut sig = base();
-    sig.tys.intern(TyKind::FnPtr(Box::new(FnSig { rt: false, params: vec![(Mode::Inout, c)], ret: Types::U32 })));
+    sig.tys.intern(TyKind::FnPtr(Box::new(FnSig { params: vec![(Mode::Inout, c)], ret: Types::U32 })));
     rejected(sig, Rule::V32, part);
     let mut returned = base();
-    returned.tys.intern(TyKind::FnPtr(Box::new(FnSig { rt: false, params: Vec::new(), ret: c })));
+    returned.tys.intern(TyKind::FnPtr(Box::new(FnSig { params: Vec::new(), ret: c })));
     rejected(returned, Rule::V32, part);
     let mut field = base();
     field.types.push(TypeDef { name: "S".into(), kind: TypeDefKind::Struct { fields: vec![("c".into(), c)] } });

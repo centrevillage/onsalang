@@ -46,6 +46,7 @@ mod ord;
 pub(crate) mod result;
 mod storage;
 mod types;
+mod wrap;
 
 use std::collections::{HashMap, HashSet};
 
@@ -199,6 +200,8 @@ pub(crate) struct Lowerer<'a> {
     stopped: HashSet<Stop>,
     /// The functions that compare the values of a type (`eq`, `ord`).
     cmp_fns: eq::CmpFns,
+    /// The functions that wrap a function value of another Core signature.
+    wrappers: HashMap<wrap::Wrapped, FnId>,
     messages: HashMap<String, MsgId>,
     pub(crate) flow_fns: HashMap<DefId, flow::FlowFns>,
     /// The empty `Config` and `Params` of the flows with none ([`Lowerer::flow_ty`]).
@@ -388,6 +391,7 @@ impl<'a> Lowerer<'a> {
             bad_types: HashMap::new(),
             stopped: HashSet::new(),
             cmp_fns: eq::CmpFns::default(),
+            wrappers: HashMap::new(),
             messages: HashMap::new(),
             flow_fns: HashMap::new(),
             implicit_tys: HashMap::new(),
@@ -623,10 +627,13 @@ impl<'a> Lowerer<'a> {
                     return Err(self.bad_type(span, Feature::SharedTypes, Some(b.name())));
                 }
             },
+            // A `fn!` (one that may capture) is a closure, a `fn` a pointer
+            // (§5.3): the one place of the two (decided 1).
             STy::Fn(f) => {
                 fn_parts = f.params.iter().map(|&(_, t)| t).chain([f.ret]).collect();
                 let params = f.params.iter().map(|(mode, _)| (core_mode(*mode), Types::UNIT)).collect();
-                (TyKind::FnPtr(Box::new(FnSig { rt: f.rt, params, ret: Types::UNIT })), &fn_parts)
+                let sig = Box::new(FnSig { params, ret: Types::UNIT });
+                (if f.may_capture { TyKind::Closure(sig) } else { TyKind::FnPtr(sig) }, &fn_parts)
             }
             STy::Param(i) => match args.get(*i as usize) {
                 Some(&GenericArg::Ty(t)) => return Ok((t, self.measure(t))),
@@ -727,7 +734,7 @@ impl<'a> Lowerer<'a> {
         locals: Vec<Local>,
         body: Option<Block>,
     ) -> &mut FnDef {
-        let sret = self.m.tys.is_aggregate(ret);
+        let sret = self.m.tys.sret(ret);
         let fd = &mut self.m.fns[fid.0 as usize];
         fd.params = params;
         fd.sret = sret;

@@ -57,7 +57,7 @@ pub(super) fn part_mut(k: &mut TyKind, i: usize) -> Option<&mut CTy> {
         TyKind::Array(e, _) | TyKind::Span(e) | TyKind::Buf(e) => (i == 0).then_some(e),
         TyKind::Tuple(ts) => ts.get_mut(i),
         TyKind::FnPtr(f) | TyKind::Closure(f) => {
-            let FnSig { params, ret, .. } = &mut **f;
+            let FnSig { params, ret } = &mut **f;
             if i < params.len() { Some(&mut params[i].1) } else { (i == params.len()).then_some(ret) }
         }
         _ => None,

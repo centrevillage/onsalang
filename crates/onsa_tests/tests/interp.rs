@@ -6,6 +6,9 @@ use onsa_diag::SourceMap;
 use onsa_interp::{Interp, Value};
 use onsa_tests::normalized::Compared;
 
+#[path = "interp/fn_values.rs"]
+mod fn_values;
+
 /// A one-module package `t` (no manifest, spec §15.1), as the CLI loads one.
 fn load(src: &str) -> (onsa_driver::Loaded, onsa_driver::Analyzed) {
     let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", src)).unwrap();

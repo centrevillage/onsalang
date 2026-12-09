@@ -202,9 +202,9 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         }
         AK::If { cond, then, else_, .. } => {
             let c = lower_expr(lw, cx, *cond)?;
-            let t = lower_block_expr(lw, cx, *then)?;
+            let t = fit_value(lower_block_expr(lw, cx, *then)?, ty, &lw.m.tys)?;
             let el = match else_ {
-                Some(el) => lower_block_expr(lw, cx, *el)?,
+                Some(el) => fit_value(lower_block_expr(lw, cx, *el)?, ty, &lw.m.tys)?,
                 None => Block::default(),
             };
             if ty == Types::UNIT {
@@ -304,7 +304,8 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
             };
             ExprKind::Variant { ty: id, tag: index, fields: Vec::new() }
         }
-        Target::Fn { .. } | Target::Panic => return Err(unsupported(span, Feature::FnValues, &[])),
+        Target::Fn { def, of, inst } => return super::call::fn_value(lw, cx, (def, of, inst), ty, span),
+        Target::Panic => return Err(unsupported(span, Feature::FnValues, &[])),
         Target::Method { .. } | Target::Value => {
             return Err(internal(span, "call target on a non-call"));
         }

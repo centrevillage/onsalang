@@ -290,6 +290,34 @@ test \"generic\" {
     assert_call_starts(f, &[("m.onsa", 7, 11)]);
 }
 
+/// Spec §18.1 and §6.1 (W8-09 U2a): a call through a function value is a call site as a call by
+/// name is, its position the whole call expression from the value called (`f.(x)`, `h.f.(x)`,
+/// `id(guard).(9)`), innermost first; one that has returned is in no `calls`. The case of
+/// `tests/` checks the outermost line only; here each position of each test, as its comment says.
+#[test]
+fn calls_through_function_values_are_call_sites() {
+    let src = include_str!("../../../../tests/spec/semantics/fn_values_panic_calls.onsa");
+    let (_d, _out, doc) = pkg_run("fn_value_calls", &[("m.onsa", src)]);
+    let s = |line, col, end| span("m.onsa", line, col, line, end);
+    let (apply, apply_bang, via_two, field) = (s(28, 3, 8), s(32, 3, 8), s(36, 3, 14), s(44, 3, 10));
+    let want: [(&str, Vec<Span>); 9] = [
+        ("a call through a binding", vec![s(50, 11, 16)]),
+        ("a call through a parameter", vec![apply.clone(), s(56, 11, 26)]),
+        ("a call through a fn! parameter", vec![apply_bang, s(62, 11, 31)]),
+        ("a call through two calls", vec![apply, via_two, s(68, 11, 28)]),
+        ("a call through a field", vec![field, s(74, 11, 48)]),
+        ("a call through an array element", vec![s(81, 11, 21)]),
+        ("a call through a merge", vec![s(89, 11, 16)]),
+        ("a call through the result of a generic call", vec![s(95, 11, 24)]),
+        ("an earlier call through a value is not in the calls", vec![s(103, 11, 19)]),
+    ];
+    for (name, calls) in want {
+        let f = failure_of(record(&doc, "m", name));
+        assert_eq!(span_of(&f["span"]), s(14, 5, 21), "{name}: the panic of `guard`");
+        assert_eq!(call_spans(f), calls, "{name}: {f}");
+    }
+}
+
 /// Spec §18.1 with a branch and a loop in the called function: the position of the panic is the
 /// multiplication in the branch, and the one call is in the test.
 #[test]

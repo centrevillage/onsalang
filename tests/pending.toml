@@ -191,13 +191,6 @@ note = "関数値と関数値の呼び出しが E0200（§4.1、§5.3、§6.1）
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/semantics/callee_tuple_index_calls.onsa"
-reasons = ["R-08"]
-until = "W8-09"
-note = "タプルの要素の関数値の .( の呼び出しが E0200（§4.1、§6.1）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/semantics/checked_closure.onsa"
 reasons = ["S-98", "R-126", "R-08"]
 until = "W8-09"
@@ -457,13 +450,6 @@ note = "整数のリテラルの腕が 300 個の match の実行。リテラル
 # --- W2-09/i: 新しい種（tests/spec/c_runtime/ の W2-09/t の事例）で変異が変わり、ファズが見つけた修正候補の型（2026-10-08。親が R を登録して付け替える）
 
 # --- W2-13/t: テストが届く範囲の E0200（S-242）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/test/reach_fn_value.onsa"
-reasons = ["S-242", "S-191", "S-190"]
-until = "W8-09"
-note = "値として使う関数を経由して届く使用。関数値の呼び出し .(（W3-20）と関数値の降下（W8-09）を今の実装が扱えない"
 
 [[pending]]
 kind = "test-case"
@@ -789,13 +775,6 @@ note = "関数自身の型引数の const 引数の、溢れとゼロ除算の E
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/types/type_args_fn_value_run.onsa"
-reasons = ["S-239", "R-08"]
-until = "W8-09"
-note = "型引数を書いた関数を値に置いて呼ぶ形を onsa test で走らせる。関数値の降下は今 E0200（check は types/type_args_fn_value.onsa が見る）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/types/type_args_prelude_value_run.onsa"
 reasons = ["S-239", "R-08"]
 until = "W8-09"
@@ -902,24 +881,3 @@ target = "tests/spec/types/fn_bang_forms_run.onsa"
 reasons = ["S-1029", "S-191"]
 until = "W8-09"
 note = "`fn!` の引数の呼び出しの値と §5.3 の例の写し。関数値の降下（`.(`、無名関数の値）は W8-09"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/fn_values_named.onsa"
-reasons = ["S-191", "S-190"]
-until = "W8-09"
-note = "W8-09 U2a lowers the function values by name (FnRef), the value calls .( and the fn to fn! conversion"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/fn_values_merge.onsa"
-reasons = ["S-191", "S-190"]
-until = "W8-09"
-note = "W8-09 U2a lowers the function values by name (FnRef), the value calls .( and the fn to fn! conversion"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/fn_values_panic_calls.onsa"
-reasons = ["S-191", "S-190"]
-until = "W8-09"
-note = "W8-09 U2a lowers the function values by name (FnRef), the value calls .( and the fn to fn! conversion"

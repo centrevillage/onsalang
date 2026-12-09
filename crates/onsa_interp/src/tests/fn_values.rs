@@ -70,7 +70,7 @@ fn fn_def(name: &str, params: usize, locals: Vec<Local>, env: u32, body: Block) 
 fn module(form: Form) -> Module {
     let mut m = Module { tys: tys(), form, ..Module::default() };
     let arr = m.tys.intern(TyKind::Array(u32_(), 1));
-    let sig = || Box::new(FnSig { rt: false, params: vec![(Mode::Borrow, u32_())], ret: u32_() });
+    let sig = || Box::new(FnSig { params: vec![(Mode::Borrow, u32_())], ret: u32_() });
     let (ptr, clo) = (m.tys.intern(TyKind::FnPtr(sig())), m.tys.intern(TyKind::Closure(sig())));
     let add = |a, b| bin(BinOp::Add, Overflow::Checked, a, b);
     m.fns.push(recursive_fn("f", int(IntKind::U32, 0), call(0, vec![super::n_minus_1()]), Vec::new()));

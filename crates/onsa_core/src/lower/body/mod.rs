@@ -30,6 +30,7 @@ mod expr;
 mod pat;
 
 use super::{derived, eq, flow, ord};
+use call::fit_value;
 use call::lower_call;
 pub(super) use call::{of_type, span_of};
 pub(super) use expr::lower_expr;
@@ -399,7 +400,7 @@ fn lower_block(lw: &mut Lowerer, cx: &mut FnCx, b: &ast::Block, want: CTy) -> R<
         }
         None => None,
     };
-    let block = Block { stmts, value };
+    let block = call::fit_value(Block { stmts, value }, want, &lw.m.tys)?;
     let last = b.stmts.last().filter(|&&s| want_value && cx.info.diverging.stmt(cx.ast, s));
     match last {
         Some(&s) if b.tail.is_none() && !block.diverges() => {

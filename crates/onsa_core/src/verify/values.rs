@@ -132,7 +132,7 @@ impl<'a> V<'a> {
         let own = &f.params[..f.params.len() - env];
         let params =
             own.len() == s.params.len() && own.iter().zip(&s.params).all(|(p, &(m, t))| (p.mode, p.ty) == (m, t));
-        match params && f.ret == s.ret && f.rt == s.rt {
+        match params && f.ret == s.ret {
             true => Ok(()),
             false => Err(self.err(Rule::V32, format!("the signature of `{}` is not the one of its value", f.name))),
         }

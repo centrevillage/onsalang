@@ -1,6 +1,7 @@
 //! Lowering of function bodies: calls and the `target fn`s of std (T3-3).
 
 use super::*;
+use crate::lower::wrap::Wrapped;
 
 // ---------------------------------------------------------------- calls
 
@@ -23,21 +24,40 @@ fn lower_args(
 }
 
 /// The operands of the call `e` of `callee`: its receiver, if a method's,
-/// and its arguments.
+/// and its arguments (a value called is of no kind of drop).
 fn operands(cx: &FnCx, callee: ExprId, args: &[ast::Arg]) -> Vec<ExprId> {
     onsa_sema::receiver(cx.ast, callee).into_iter().chain(args.iter().map(|a| a.expr)).collect()
 }
 
 /// `e` where a value of `want` goes and no view is recorded (an argument,
-/// the input of an instance, the output of a flow): of that type, as the
-/// types stage checked it, with no conversion.
-pub(crate) fn of_type(e: Expr, want: CTy, tys: &Types) -> R<Expr> {
+/// the input of an instance, the output of a flow, the value of an arm of a
+/// `fn!`, [`fit_value`]): of that type, as the types stage checked it, but
+/// a `fn` value where a `fn!` goes (§8.1 rule 4), a closure of no
+/// environment, the one conversion of it; a `panic` is of any type (F11).
+pub(crate) fn of_type(mut e: Expr, want: CTy, tys: &Types) -> R<Expr> {
     match (tys.kind(want), tys.kind(e.ty)) {
         _ if e.ty == want => Ok(e),
-        // An `rt fn` value where a `fn` is wanted (§8.1): W8-09 lowers function values.
-        (TyKind::FnPtr(_), TyKind::FnPtr(_)) => Err(unsupported(e.span, Feature::FnValues, &[])),
+        (TyKind::Closure(a), TyKind::FnPtr(b)) if a == b => {
+            Ok(Expr::new(want, e.span, ExprKind::AsClosure(Box::new(e))))
+        }
+        (TyKind::Closure(_), _) if matches!(e.kind, ExprKind::Panic { .. }) => {
+            e.ty = want;
+            Ok(e)
+        }
         _ => Err(internal(e.span, "a value of another type than where it goes, with no view recorded")),
     }
+}
+
+/// The block `b` of a merge of the type `want` (an arm of an `if` or a
+/// `match`, the tail of a block): of a `fn!`, its value converted
+/// ([`of_type`]: sema records each arm of its own type), else as it is.
+pub(super) fn fit_value(mut b: Block, want: CTy, tys: &Types) -> R<Block> {
+    if matches!(tys.kind(want), TyKind::Closure(_))
+        && let Some(v) = b.value.take()
+    {
+        b.value = Some(Box::new(of_type(*v, want, tys)?));
+    }
+    Ok(b)
 }
 
 pub(super) fn coerce(lw: &mut Lowerer, cx: &mut FnCx, e: Expr, want: CTy, mode: Mode) -> R<Expr> {
@@ -136,12 +156,7 @@ pub(super) fn lower_call(
     let mut w = Waiting::new(lw, cx, e, &operands(cx, callee, args))?;
     match target {
         Target::Fn { def, of, inst } => {
-            // `T.default()` at a number, `Bool` or a type with no
-            // declaration: the default of Core, the one place of it (§6.3).
-            if let Some(of) = of.map(|t| lw.core_ty(t, &cx.args, span)).transpose()?
-                && lw.a.def(def).name == onsa_sema::def::DerivedFn::Default.name()
-                && let Some(value) = derived::structural_default(lw, of, span)
-            {
+            if let Some(value) = no_decl_default(lw, cx, def, of, span)? {
                 return value;
             }
             let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
@@ -153,10 +168,7 @@ pub(super) fn lower_call(
             let implicit = super::super::flow::implicit_params(lw, def, span)?;
             let params = sig_params(lw, f, &gargs, span)?;
             let mut cargs = lower_args(lw, cx, args, &params, &mut w)?;
-            for (at, _, id) in implicit {
-                let empty = Expr::new(lw.ty(TyKind::Struct(id)), span, ExprKind::Struct { ty: id, fields: Vec::new() });
-                cargs.insert(at, Arg { mode: Mode::Borrow, expr: empty });
-            }
+            with_implicit(lw, &mut cargs, &implicit, span);
             let fid = lw.fn_id(def, gargs, span)?;
             Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(fid), args: cargs })))
         }
@@ -196,9 +208,82 @@ pub(super) fn lower_call(
             let msg = lw.msg(&text);
             Ok(Expr::new(ty, span, ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() }))
         }
-        Target::Value => Err(unsupported(span, Feature::CallsThroughFnValues, &[])),
+        Target::Value => lower_value_call(lw, cx, (callee, args), w, ty, span),
         _ => Err(internal(span, "call target")),
     }
+}
+
+/// `T.default` at a number, `Bool` or a type with no declaration (`of`):
+/// the default of Core, the one place of it (§6.3), of a call and of a
+/// value ([`fn_value`]).
+fn no_decl_default(lw: &mut Lowerer, cx: &FnCx, def: DefId, of: Option<TyId>, span: Span) -> R<Option<R<Expr>>> {
+    let Some(of) = of.map(|t| lw.core_ty(t, &cx.args, span)).transpose()? else { return Ok(None) };
+    match lw.a.def(def).name == onsa_sema::def::DerivedFn::Default.name() {
+        true => Ok(derived::structural_default(lw, of, span)),
+        false => Ok(None),
+    }
+}
+
+/// The arguments `args` of a member a flow generates with the empty values
+/// of its parameters in Core alone (`implicit_params`), at their places.
+fn with_implicit(lw: &mut Lowerer, args: &mut Vec<Arg>, implicit: &[(usize, &str, TypeId)], span: Span) {
+    for &(at, _, id) in implicit {
+        let empty = Expr::new(lw.ty(TyKind::Struct(id)), span, ExprKind::Struct { ty: id, fields: Vec::new() });
+        args.insert(at, Arg { mode: Mode::Borrow, expr: empty });
+    }
+}
+
+/// The value of the function a name `(def, of, inst)` resolves to (§5.3),
+/// of the type `ty`: its instance (`FnRef`), or the wrapper of one whose
+/// Core signature is not the type ([`Wrapped`]). A `target` declaration
+/// is no value yet (W8-09 U2b).
+pub(super) fn fn_value(
+    lw: &mut Lowerer,
+    cx: &FnCx,
+    (def, of, inst): (DefId, Option<TyId>, Option<InstId>),
+    ty: CTy,
+    span: Span,
+) -> R<Expr> {
+    let value = |g| Expr::new(ty, span, ExprKind::FnRef(g));
+    if let Some(v) = no_decl_default(lw, cx, def, of, span)? {
+        let v = v?;
+        return Ok(value(lw.wrapper(Wrapped::Default(v.ty), ty, span, |_, _, _| Ok(v))?));
+    }
+    let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
+    if matches!(&lw.a.def(def).kind, DefKind::Fn(f) if f.target) {
+        return Err(unsupported(span, Feature::FnValues, &[]));
+    }
+    let implicit = super::super::flow::implicit_params(lw, def, span)?;
+    let g = lw.fn_id(def, gargs, span)?;
+    if implicit.is_empty() {
+        return Ok(value(g));
+    }
+    let w = lw.wrapper(Wrapped::Implicit(g), ty, span, |lw, mut args, ret| {
+        with_implicit(lw, &mut args, &implicit, span);
+        Ok(Expr::new(ret, span, ExprKind::Call { callee: Callee::Fn(g), args }))
+    })?;
+    Ok(value(w))
+}
+
+/// `f.(args)` (§6.1): the callee, then the arguments (§3.5), each named as
+/// an argument is where a value waits ([`Waiting`]), against the parameters
+/// of the signature of the callee's type.
+fn lower_value_call(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (callee, args): (ExprId, &[ast::Arg]),
+    mut w: Waiting,
+    ty: CTy,
+    span: Span,
+) -> R<Expr> {
+    let f = lower_expr(lw, cx, callee)?;
+    let params = match lw.m.tys.kind(f.ty) {
+        TyKind::FnPtr(s) | TyKind::Closure(s) => s.params.clone(),
+        _ => return Err(internal(span, "a call of a value of no function type")),
+    };
+    let f = w.put(lw, cx, f, Slot::Borrow);
+    let args = lower_args(lw, cx, args, &params, &mut w)?;
+    Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Value(Box::new(f)), args })))
 }
 
 fn sig_params(lw: &mut Lowerer, f: &SFnDef, gargs: &[GenericArg], span: Span) -> R<Vec<(Mode, CTy)>> {
@@ -235,6 +320,12 @@ fn lower_target_call(
         return lower_from_fn(lw, cx, args, ty, span);
     }
     let prim = row_prim(lw, def, row, gargs, span)?;
+    // SPEC-GAP(S-1296): the zero of a function value, which a call through it reads.
+    if let (PrimRow::BufZeroed, &TyKind::Buf(elem)) = (row, lw.m.tys.kind(ty))
+        && lw.m.holds_fn(elem)
+    {
+        return Err(unsupported(span, Feature::ZeroedFnValues, &[]));
+    }
     let mut cargs = Vec::new();
     if let Some((recv, mode)) = recv {
         cargs.push(Arg { mode, expr: recv });

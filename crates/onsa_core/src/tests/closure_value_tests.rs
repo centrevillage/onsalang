@@ -88,7 +88,7 @@ const E: u32 = 6;
 fn hand() -> (Module, Tys) {
     let mut m = Module::default();
     let arr = m.tys.intern(TyKind::Array(Types::U32, 4));
-    let sig = |ret| Box::new(FnSig { rt: false, params: vec![(Mode::Borrow, Types::U32)], ret });
+    let sig = |ret| Box::new(FnSig { params: vec![(Mode::Borrow, Types::U32)], ret });
     let ptr = m.tys.intern(TyKind::FnPtr(sig(Types::U32)));
     let clo = m.tys.intern(TyKind::Closure(sig(Types::U32)));
     let made = m.tys.intern(TyKind::Closure(sig(arr)));

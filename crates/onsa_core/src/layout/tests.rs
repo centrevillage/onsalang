@@ -90,7 +90,7 @@ fn of_width(ptr: u32) -> (Module, std::collections::HashMap<&'static str, CTy>) 
     m.types.push(def("t.S", TypeDefKind::Struct { fields: vec![("v".into(), span), ("k".into(), u8t)] }));
     m.types.push(def("t.E", TypeDefKind::Enum { variants: vec![("A".into(), vec![]), ("B".into(), vec![span])] }));
     m.types.push(def("t.O", TypeDefKind::Opaque));
-    let fn_ = TyKind::FnPtr(Box::new(FnSig { rt: false, params: vec![(Mode::Borrow, span)], ret: span }));
+    let fn_ = TyKind::FnPtr(Box::new(FnSig { params: vec![(Mode::Borrow, span)], ret: span }));
     let kinds = [
         ("span", TyKind::Span(F32)),
         ("buf", TyKind::Buf(span)),

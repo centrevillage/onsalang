@@ -194,7 +194,7 @@ fn a_stopped_constant_or_flow_is_reported_once() {
 #[test]
 fn the_e0200_of_a_constant_read_by_a_stopped_unit_is_kept() {
     let src = "pub struct W[T] {\n  v: T,\n}\nfn id(x: U32) -> U32 {\n  x\n}\nfn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\
-               impl[T] W[T] {\n  const K: (Bool, U32) = (pick(id, 1) == 1, 2)\n}\n\
+               impl[T] W[T] {\n  const K: (Bool, U32) = (pick(fn(v: U32) -> U32 { v }, 1) == 1, 2)\n}\n\
                pub fn reader(x: U32) -> U32 {\n  let k = W::[U32].K.1\n  k + x + \"q\".len()\n}\n";
     assert_eq!(lines(src), [(11, onsa_diag::Code::E0200), (15, onsa_diag::Code::E0200)]);
 }

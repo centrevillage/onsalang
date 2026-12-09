@@ -183,6 +183,19 @@ impl Module {
         self.tys.find(k).is_some_and(|t| matches!(self.facts.of.get(t.index()), Some(Slot::Done(_))))
     }
 
+    /// Whether a value of `t` is or holds a function value (of a part, not
+    /// through a view or a `Buf`), each type looked at once.
+    pub(crate) fn holds_fn(&self, t: CTy) -> bool {
+        let (mut seen, mut stack) = (std::collections::HashSet::new(), vec![t]);
+        while let Some(t) = stack.pop() {
+            if matches!(self.tys.kind(t), TyKind::FnPtr(_) | TyKind::Closure(_)) {
+                return true;
+            }
+            stack.extend(self.value_parts(t).into_iter().filter(|&p| seen.insert(p)));
+        }
+        false
+    }
+
     /// The values a value of `t` holds, the last first.
     fn value_parts(&self, t: CTy) -> Vec<CTy> {
         let mut out: Vec<CTy> = match self.tys.kind(t) {

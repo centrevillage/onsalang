@@ -18,6 +18,7 @@ mod depth_tests;
 mod discard_tests;
 mod drops_tests;
 mod effects_tests;
+mod fn_value_lower_tests;
 mod fn_value_verify_tests;
 mod guarded_store_tests;
 mod init_tests;
@@ -100,19 +101,15 @@ fn core_err(src: &str) -> Vec<onsa_diag::Diagnostic> {
     }
 }
 
-/// An `rt fn` value where a `fn` is wanted is checked (§8.1) and not lowered
-/// until W8-09: E0200 (Q-09), not an internal error.
+/// A variant constructor as a value is checked and not lowered until W8-09
+/// U2b: E0200 (Q-09), not an internal error (an `rt fn` value where a `fn`
+/// goes is lowered: `fn_value_lower_tests`).
 #[test]
-fn an_rt_function_value_at_a_function_type_is_not_supported_yet() {
+fn a_variant_constructor_value_is_not_supported_yet() {
     let enums = "pub enum Low {\n  Bad,\n}\npub enum High {\n  Wrapped(Low),\n  Other,\n}\n";
     let held = "fn read() -> Result[U32, Low] {\n  Ok(1)\n}\npub fn go() -> Result[U32, High] {\n  let conv = High.Wrapped\n  read().map_err(conv)\n}\n";
-    let take = "fn take(f: fn(U32) -> U32) -> U32 {\n  1\n}\n";
-    let param = "pub fn go(g: rt fn(U32) -> U32) -> U32 {\n  take(g)\n}\n";
-    let item = "pub rt fn mk(n: U32) -> U32 {\n  n\n}\npub fn go() -> U32 {\n  let f = mk\n  take(f)\n}\n";
-    for src in [format!("{enums}{held}"), format!("{take}{param}"), format!("{take}{item}")] {
-        let diags = core_err(&src);
-        assert_eq!(diags[0].code, onsa_diag::Code::E0200, "{src}");
-    }
+    let diags = core_err(&format!("{enums}{held}"));
+    assert_eq!(diags[0].code, onsa_diag::Code::E0200);
 }
 
 pub(crate) fn failure_text(sources: &onsa_diag::SourceMap, f: &crate::LowerFailure) -> String {
@@ -352,19 +349,18 @@ fn flow_members_are_lowered_when_referenced() {
 /// function; the driver removes the duplicates (`onsa_driver::reduce`).
 #[test]
 fn every_unsupported_feature_of_a_function_is_reported() {
-    let src = "fn id(x: U32) -> U32 {\n  x\n}\n\nfn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\n\
-               pub fn two() -> Bool {\n  (pick(id, 1) == 1) && (pick(id, 2) == 2)\n}\n\n\
-               pub fn lt[T: PartialOrd](a: T, b: T) -> Bool {\n  pick(id, 3) == 3\n}\n\n\
+    let src = "fn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\n\
+               pub fn two() -> Bool {\n  (pick(fn(v: U32) -> U32 { v }, 1) == 1) && (pick(fn(v: U32) -> U32 { v }, 2) == 2)\n}\n\n\
+               pub fn lt[T: PartialOrd](a: T, b: T) -> Bool {\n  pick(fn(v: U32) -> U32 { v }, 3) == 3\n}\n\n\
                pub fn use_lt(a: [I32; 2], p: (I32, I32)) -> Bool {\n  lt(a, a) && lt(p, p)\n}\n";
     let diags = core_err(src);
     let mut at: Vec<u32> = diags.iter().map(|d| d.span.start).collect();
     at.sort();
     assert!(diags.iter().all(|d| d.code == onsa_diag::Code::E0200), "{diags:?}");
-    // The two function values of `two`, and that of `lt` once: the second
-    // instance finds the expression already a placeholder
-    let first = src.find("id, 1").unwrap() as u32;
-    let second = src.find("id, 2").unwrap() as u32;
-    let generic = src.find("id, 3").unwrap() as u32;
+    // The two anonymous functions of `two`, and that of `lt` once: the
+    // second instance finds the expression already a placeholder
+    let at_arg = |n: &str| src.find(&format!("fn(v: U32) -> U32 {{ v }}, {n}")).unwrap() as u32;
+    let (first, second, generic) = (at_arg("1"), at_arg("2"), at_arg("3"));
     assert_eq!(at, [first, second, generic], "{diags:?}");
 }
 
@@ -393,13 +389,13 @@ fn a_type_stops_the_unit_and_patterns_do_not_stop_the_item() {
     let arms = "pub enum E {\n  A(I32),\n  B(I32),\n  C,\n}\n\nfn id(x: U32) -> U32 {\n  x\n}\n\
                 fn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\
                 pub fn m(e: E) -> I32 {\n  match e {\n    \
-                E.A(n) | E.B(n) => n,\n    E.C => if pick(id, 1) == 1 { 1 } else { 2 },\n  }\n}\n";
+                E.A(n) | E.B(n) => n,\n    E.C => if pick(fn(v: U32) -> U32 { v }, 1) == 1 { 1 } else { 2 },\n  }\n}\n";
     // the arms are lowered before the value of the `match` is found
     // unsupported (R-06): all three are reported
     let got = lines(arms);
     assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [14, 15, 16], "{got:?}");
     assert!(got[0].1.contains("the value of a `match`"), "{got:?}");
-    assert!(got[1].1.contains("or-patterns") && got[2].1.contains("function values"), "{got:?}");
+    assert!(got[1].1.contains("or-patterns") && got[2].1.contains("anonymous functions"), "{got:?}");
 }
 
 #[test]
@@ -463,8 +459,9 @@ fn a_placeholder_is_no_edge_and_the_e0200_goes_with_the_e0903() {
     let hole = "pub fn f() -> Str {\n  \"abc\"\n}\n";
     let codes: Vec<_> = core_err(&format!("{q}{CYCLE_MK}{hole}")).iter().map(|d| d.code).collect();
     assert_eq!(codes, [onsa_diag::Code::E0200, onsa_diag::Code::E0903]);
+    // A call through a value is not counted (§10 rule 5): no E0903.
     let app = "rt fn app(f: rt fn() -> Q) -> Q {\n  f.()\n}\npub struct Q {\n  n: I32,\n}\nimpl Default for Q {\n  rt fn default() -> Q {\n    app(Q.default)\n  }\n}\n";
-    assert!(core_err(app).iter().all(|d| d.code == onsa_diag::Code::E0200), "the value is no call");
+    core(app);
 }
 
 /// What lowering alone makes may recur on a recursive type (S-914): a cycle

@@ -120,8 +120,7 @@ impl<'a> Dumper<'a> {
                 self.out.push(']');
             }
             TyKind::FnPtr(sig) | TyKind::Closure(sig) => {
-                self.out.push_str(if sig.rt { "rt fn" } else { "fn" });
-                self.out.push_str(if matches!(k, TyKind::Closure(_)) { "!(" } else { "(" });
+                self.out.push_str(if matches!(k, TyKind::Closure(_)) { "fn!(" } else { "fn(" });
                 for (i, (m, t)) in sig.params.iter().enumerate() {
                     if i > 0 {
                         self.out.push_str(", ");
