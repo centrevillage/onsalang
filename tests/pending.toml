@@ -720,10 +720,3 @@ until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 
 # --- W8-21（S-1029、`fn!`）
-
-[[pending]]
-kind = "test-case"
-target = "tests/pipeline/view_tail_holes.onsa"
-reasons = ["S-1113"]
-until = "W8-09"
-note = "W8-09 U4 lowers from_fn of a function value: the holes of this case are now the E0200 of the C back end (function values, one at 1:1); U5a lowers them in C and decides the form that keeps the intent (one report for each use at a view position)"
