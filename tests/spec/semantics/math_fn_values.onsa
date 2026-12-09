@@ -1,0 +1,44 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.1", "§4.7", "§13.4"]
+
+// W8-09 U2b (spec §6.1: "関連関数と名前空間の関数は、項目の関数と同じく値として使える"; "型引数を書かずに値に置いたとき
+// （`let g = id`）は、型パラメータは呼び出しと同じく期待型と後の文で決まり（§4.7）、一つの値は一つの具体化を指す"): the
+// functions of `std.math` (`target` declarations, §13.4) are values like the functions of items. A value is the
+// function its name is, so a call through it gives what the call by name gives, at each type it is put at.
+
+use std.math.{sin, pow, abs}
+
+fn ap(f: fn(F64) -> F64, x: F64) -> F64 {
+  f.(x)
+}
+
+fn ap2(f: fn(F32, F32) -> F32, x: F32, y: F32) -> F32 {
+  f.(x, y)
+}
+
+test "sin as a value is sin" {
+  let f = sin
+  let x: F64 = 0.5
+  assert f.(x) == sin(x)
+  let y: F64 = 1.25
+  assert ap(sin, y) == sin(y)
+}
+
+test "sin put at two types is two values" {
+  let g: fn(F32) -> F32 = sin
+  let h: fn(F64) -> F64 = sin
+  let x: F32 = 0.75
+  let y: F64 = 0.75
+  assert g.(x) == sin(x)
+  assert h.(y) == sin(y)
+}
+
+test "a function of two arguments and one of the exact set" {
+  let a: F32 = 1.5
+  let b: F32 = 2.0
+  assert ap2(pow, a, b) == pow(a, b)
+  let m: fn(F64) -> F64 = abs
+  assert m.(-2.5) == 2.5
+}

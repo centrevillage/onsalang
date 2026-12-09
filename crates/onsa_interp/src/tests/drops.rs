@@ -22,6 +22,7 @@ fn func(name: &str, params: &[CTy], locals: &[CTy], stmts: Vec<StmtKind>, value:
     let ret = value.as_ref().map_or(Types::UNIT, |v| v.ty);
     FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params: params.collect(),
         ret,

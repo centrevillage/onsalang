@@ -78,6 +78,7 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
         decl: None,
         hoisted: Vec::new(),
         env: 0,
+        wrapper: false,
         ret_local: None,
     });
     if let Some(todo) = &mut lw.cmp_fns.todo {

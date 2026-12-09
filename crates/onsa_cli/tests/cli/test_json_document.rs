@@ -318,6 +318,68 @@ fn calls_through_function_values_are_call_sites() {
     }
 }
 
+/// Spec §18.1, S-1304 (W8-09 U2b): a panic in the value of a `target` declaration of std called
+/// through `.(` (`T.trunc_from` out of its range) is at the declaration in std, and `calls` has
+/// the call through the value and the call in the test, no call of the wrapper the value is.
+#[test]
+fn a_panic_in_a_target_value_is_at_its_declaration() {
+    let src = include_str!("../../../../tests/spec/num_traits/tp_conv_value_form.onsa");
+    let (_d, _out, doc) = pkg_run("target_value", &[("m.onsa", src)]);
+    let f = failure_of(record(&doc, "m", "the value form of T.trunc_from panics out of the range"));
+    let at = span_of(&f["span"]);
+    let std = include_str!("../../../../std/core/num.onsa");
+    assert_eq!(at.file, "std/core/num.onsa", "{f}");
+    let line = std.lines().nth(at.line as usize - 1).unwrap();
+    assert!(line.contains("target rt fn trunc_from"), "{line}: {f}");
+    let s = |line, col, end| span("m.onsa", line, col, line, end);
+    assert_eq!(call_spans(f), [s(24, 3, 8), s(63, 11, 33)], "{f}");
+}
+
+/// Spec §18.1, §12.5, S-1312 (W8-09 U2b): a call through the value of a member a flow generates
+/// is one call, as a call by name is: `calls` has the call through the value, not a call of the
+/// wrapper the value is (whose place would be where the lowering first made it, in `second`), and
+/// the depth it reaches is the depth of the call by name (`vianame`, of the shape of `viaparam`).
+#[test]
+fn a_call_through_a_wrapped_value_is_one_call() {
+    let flow = "pub flow dif(a: U32 at sample) -> U32 at sample {\n  a - 1\n}\n\n";
+    let via = "fn viaparam(f: fn(inout dif.State, Span[U32], inout Span[U32]), inout st: dif.State, xa: [U32; 1], inout oa: [U32; 1]) {\n  f.(inout st, xa, inout oa)\n}\n\n\
+fn vianame(inout st: dif.State, xa: [U32; 1], inout oa: [U32; 1]) {\n  dif.process(inout st, xa, inout oa)\n}\n\n";
+    let run = |x: u32, how: &str| {
+        let call = match how {
+            "value" => "viaparam(dif.process, inout st, xa, inout oa)",
+            _ => "vianame(inout st, xa, inout oa)",
+        };
+        format!("var st = dif.init(8.0)\n  let xa: [U32; 1] = [{x}]\n  var oa: [U32; 1] = [0]\n  {call}\n  oa[0]")
+    };
+    let nest = |how: &str| {
+        let body = run(1, how);
+        format!(
+            "fn nest_{how}(n: U32) -> U32 {{\n  if n == 0 {{\n    return viaparam_{how}()\n  }}\n  nest_{how}(n - 1)\n}}\n\nfn viaparam_{how}() -> U32 {{\n  {body}\n}}\n\n"
+        )
+    };
+    let src = format!(
+        "{flow}{via}fn first() -> U32 {{\n  {}\n}}\n\nfn second() -> U32 {{\n  {}\n}}\n\n{}{}\
+test \"a\" {{\n  assert second() == 4\n  assert first() == 0\n}}\n\n\
+test \"value 123\" {{\n  assert nest_value(123) == 0\n}}\n\ntest \"value 124\" {{\n  assert nest_value(124) == 0\n}}\n\n\
+test \"name 123\" {{\n  assert nest_name(123) == 0\n}}\n\ntest \"name 124\" {{\n  assert nest_name(124) == 0\n}}\n",
+        run(0, "value"),
+        run(5, "value"),
+        nest("value"),
+        nest("name")
+    );
+    let (_d, _out, doc) = pkg_run("wrapped_call", &[("m.onsa", &src)]);
+    let f = failure_of(record(&doc, "m", "a"));
+    assert_eq!(span_of(&f["span"]), span("m.onsa", 2, 3, 2, 8), "{f}");
+    let s = |line, col, end| span("m.onsa", line, col, line, end);
+    let first = src.lines().position(|l| l == "fn first() -> U32 {").unwrap() as u64 + 5;
+    let test = src.lines().position(|l| l == "  assert first() == 0").unwrap() as u64 + 1;
+    assert_eq!(call_spans(f), [s(6, 3, 29), s(first, 3, 48), s(test, 10, 17)], "{f}");
+    let status = |name| record(&doc, "m", name)["status"].as_str().unwrap().to_string();
+    let by_name = (status("name 123"), status("name 124"));
+    assert_eq!(by_name, ("ok".to_string(), "failed".to_string()), "the limit of §12.5 falls between them");
+    assert_eq!((status("value 123"), status("value 124")), by_name, "{doc}");
+}
+
 /// Spec §18.1 with a branch and a loop in the called function: the position of the panic is the
 /// multiplication in the branch, and the one call is in the test.
 #[test]

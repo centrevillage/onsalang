@@ -172,6 +172,9 @@ features! {
     OrPatternBindings: Language, "or-patterns with bindings", Some("write one arm for each alternative");
     Closures: Language, "anonymous functions anywhere but as the argument of `array.from_fn`", None;
     FnValues: Language, "function values", None;
+    /// `{}`: the function's path. S-1304, §11.8: a value of one whose
+    /// primitive panics at its call, or that has none (`std.test`, M5).
+    TargetFnValues: Language, "the `std` function `{}` as a function value", None;
     /// R-294: `{}`: a name the spec gives a builtin type (`Str.from_utf8`),
     /// of the table `MISSING` of `onsa_sema`'s `builtin.rs`.
     BuiltinName: Language, "the builtin name `{}`", None;
@@ -182,7 +185,6 @@ features! {
     /// R-501, §11.4: the ring of `MAX + 1` elements, until the check of the
     /// size of a state (E0409, S-88 (3), W9-04).
     HugeRing: Language, "a state of more elements than `U32` counts (the ring of a `vdelay~` whose `MAX` is the largest `U32`)", None;
-    VariantCtorValues: Language, "variant constructors as function values", None;
     /// S-1296 (OPEN): a function value has no zero, and one is called.
     ZeroedFnValues: Language, "`Buf.zeroed` of elements that are or hold function values", None;
     FromFnValue: Language, "`array.from_fn` with a non-literal function value",

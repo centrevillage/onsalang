@@ -85,6 +85,7 @@ fn module(mode: Mode, stmts: impl FnOnce(&mut Module) -> Vec<Stmt>) -> Module {
     let stmts = stmts(&mut m);
     let fn_of = |name: &str, params: Vec<Param>, locals: Vec<Local>, stmts: Vec<Stmt>| FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params,
         ret: Types::UNIT,

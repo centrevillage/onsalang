@@ -357,6 +357,9 @@ pub struct FnDef {
     /// gives (`ExprKind::Closure`, one borrowed parameter each capture);
     /// 0 of a function no closure calls.
     pub env: u32,
+    /// A wrapper lowering made of a function value (`lower::wrap`): no
+    /// call of its own, its call the one a call of the value is (S-1312).
+    pub wrapper: bool,
 }
 
 /// The local of the result of an `sret` function with a body (`FnDef::ret_local`).

@@ -715,6 +715,7 @@ impl<'a> Lowerer<'a> {
             decl: Some(d),
             hoisted: Vec::new(),
             env: 0,
+            wrapper: false,
             ret_local: None,
         });
         self.fn_ids.insert((d, args.clone()), id);

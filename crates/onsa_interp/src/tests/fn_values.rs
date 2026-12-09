@@ -47,6 +47,7 @@ fn fn_def(name: &str, params: usize, locals: Vec<Local>, env: u32, body: Block) 
     let ps = locals.iter().take(params).enumerate();
     FnDef {
         env,
+        wrapper: false,
         name: name.into(),
         params: ps.map(|(i, l)| Param { local: LocalId(i as u32), mode: Mode::Borrow, ty: l.ty }).collect(),
         ret: u32_(),

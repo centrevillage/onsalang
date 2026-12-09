@@ -52,6 +52,7 @@ fn def(name: &str, params: &[(Mode, CTy)], locals: Vec<Local>, ret: CTy, body: B
     all.extend(locals);
     FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params: ps.collect(),
         ret,
@@ -108,7 +109,7 @@ fn module(body: impl FnOnce(Tys) -> (Vec<Stmt>, Expr)) -> Module {
     let clo_bool = m.tys.intern(TyKind::Closure(sig(Types::BOOL)));
     let t = Tys { arr, ptr, clo, clo_bool };
     let i = || block(Vec::new(), local(Types::U32, 0));
-    m.fns.push(FnDef { env: 2, ..def("g", &[U, (Mode::Borrow, arr), U], Vec::new(), Types::U32, i()) });
+    m.fns.push(FnDef { env: 2, wrapper: false, ..def("g", &[U, (Mode::Borrow, arr), U], Vec::new(), Types::U32, i()) });
     m.fns.push(inc());
     m.fns.push(def("two", &[U, U], Vec::new(), Types::U32, i()));
     let locals = vec![

@@ -226,6 +226,7 @@ fn module(ns: &[N]) -> Module {
     m.messages.push("x".into());
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: vec![Param { local: T, mode: Mode::Inout, ty: pair }],
         ret: Types::UNIT,

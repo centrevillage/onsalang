@@ -228,6 +228,7 @@ fn g_bare(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
     let params = [(H_, Mode::Borrow), (X, Mode::Inout), (R_, Mode::Borrow)];
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: params.iter().map(|&(l, mode)| Param { local: LocalId(l), mode, ty: ty_of(l) }).collect(),
         ret: Types::UNIT,
@@ -510,6 +511,7 @@ fn ge(stmts: Vec<Stmt>) -> Module {
     let locals = locals.map(|(name, l)| Local { name: (*name).into(), ty: ty_e(l), kind: LocalKind::Value });
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "ge".into(),
         params: vec![],
         ret: Types::UNIT,
@@ -1904,6 +1906,7 @@ fn takes(m: &mut Module, ns: &[N], (ids, count): ([u32; 2], usize)) -> bool {
     let body = t.stmts(ns);
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: vec![Param { local: LocalId(ids[0]), mode: Mode::Move, ty: h }],
         ret: Types::UNIT,

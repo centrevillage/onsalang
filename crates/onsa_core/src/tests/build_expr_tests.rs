@@ -71,6 +71,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
     let ret = |stmts, value: Expr| Some(Block { stmts, value: Some(Box::new(value)) });
     let f = |name: &str, params: Vec<Param>, ret_ty, locals, body| FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params,
         ret: ret_ty,

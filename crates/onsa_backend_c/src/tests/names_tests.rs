@@ -130,6 +130,7 @@ fn the_place_of_an_element_of_a_tuple_has_its_type() {
     let first = e(i32t, ExprKind::Field { base: Box::new(local(0, pair)), index: 0 });
     let f = FnDef {
         env: 0,
+        wrapper: false,
         name: "m.f".into(),
         params: Vec::new(),
         ret: i32t,

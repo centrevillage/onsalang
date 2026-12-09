@@ -83,6 +83,7 @@ fn with_g(mut m: Module, params: &[CTy], stmts: Vec<Stmt>) -> Module {
     let params = params.iter().enumerate().map(|(i, &ty)| Param { local: LocalId(i as u32), mode: Mode::Move, ty });
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: params.collect(),
         ret: Types::UNIT,

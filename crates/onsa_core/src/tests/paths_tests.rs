@@ -58,6 +58,7 @@ fn aliases() -> Table {
     let stmts = [StmtKind::Alias(R, row), StmtKind::Alias(Q, Place::Field(Box::new(Place::Local(S)), 0))];
     let f = FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: Vec::new(),
         ret: Types::UNIT,
@@ -259,6 +260,7 @@ fn with_lets(lets: Vec<(&str, Expr)>) -> FnDef {
     }
     FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: Vec::new(),
         ret: Types::UNIT,

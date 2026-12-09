@@ -58,6 +58,7 @@ pub(super) fn const_init(cx: &mut Cx, e: &Expr) -> R<String> {
                 .collect::<R<_>>()?;
             Ok(format!("{{ .tag = {tag}, .u = {{ .v_{vname} = {{ {} }} }} }}", parts.join(", ")))
         }
+        ExprKind::FnRef(_) => Err(unsupported(e.span, Feature::FnValues, &[])),
         // The driver inlines the value of a `const` evaluated at build time (T4-5).
         _ => Err(unsupported(e.span, Feature::ConstInitializer, &[])),
     }

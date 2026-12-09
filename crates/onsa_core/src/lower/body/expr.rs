@@ -298,12 +298,11 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
             let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
             ExprKind::Const(lw.const_id(def, gargs, span)?)
         }
-        Target::Variant { index, .. } => {
-            let TyKind::Enum(id) = *lw.m.tys.kind(ty) else {
-                return Err(unsupported(span, Feature::VariantCtorValues, &[]));
-            };
-            ExprKind::Variant { ty: id, tag: index, fields: Vec::new() }
-        }
+        Target::Variant { index, .. } => match *lw.m.tys.kind(ty) {
+            TyKind::Enum(id) => ExprKind::Variant { ty: id, tag: index, fields: Vec::new() },
+            // Of a payload, a function value (§4.4).
+            _ => return super::call::ctor_value(lw, index, ty, span),
+        },
         Target::Fn { def, of, inst } => return super::call::fn_value(lw, cx, (def, of, inst), ty, span),
         Target::Panic => return Err(unsupported(span, Feature::FnValues, &[])),
         Target::Method { .. } | Target::Value => {

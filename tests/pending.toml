@@ -210,13 +210,6 @@ reasons = ["R-08", "S-192", "S-191"]
 until = "W8-09"
 note = "無名関数の中の ? と return の脱出（§6.1、§9.1、S-192）。W2-07 で E0200 にし、正式な実装は W8-09（Core の関数値）。関数値の呼び出し .( は W3-20"
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/try_map_err.onsa"
-reasons = ["S-191"]
-until = "W8-09"
-note = "map_err の本体の関数値の呼び出しの降下（E0200、W8-09）"
-
 # --- W1-09 の意味のテスト（flow の世界）。最終の構文で書いたので、ほとんどが実装待ち（2026-10-07）
 
 # --- W1-09: 意味のテスト（flow の世界、tests/spec/flow_semantics/）の実装待ち（2026-10-07）
@@ -237,13 +230,6 @@ target = "tests/spec/flow_semantics/enum_construct_match.onsa"
 reasons = ["S-102", "R-06"]
 until = "W8-06"
 note = "at の後も、入れ子の列挙子のパターンとガードの値の match が W2-07 の E0200 で止まる（正式な実装は W8-06）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/enum_variant_values.onsa"
-reasons = ["S-191"]
-until = "W8-09"
-note = "関数値の降下（E0200、W8-09）"
 
 # --- W3-02/t: 修正候補の期待値（tests/spec/fixes/、断片の fixes = N と事例の隣の .fixK。2026-10-08）。
 # 候補を当てた結果と .fixK は、空白の幅を無視し、空白以外の各トークン（改行とコメントを含む）の種類と字面と、
@@ -601,13 +587,6 @@ note = "上の値の事例と同じ関数の C（`[[test.host]]`）。値の mat
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/semantics/scalar_from_bits_value.onsa"
-reasons = ["R-295"]
-until = "W8-09"
-note = "let g = F32.from_bits の後の g.(u)。check は通り、onsa test が関数値の降下の E0200（function values・calls through function values）で止まる"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_semantics/scalar_assoc_const_param.onsa"
 reasons = ["R-216"]
 until = "W9-03"
@@ -688,13 +667,6 @@ note = "値の match の降下の E0200（ValueMatch。W8-06）。他の形は s
 # --- W5-05 U3: 型パラメータの関連の名前の外の形で止まる部分を分けた事例（2026-11-05）。`*_check` が本体の検査を押さえる。
 [[pending]]
 kind = "test-case"
-target = "tests/spec/num_traits/tp_conv_value_form.onsa"
-reasons = ["S-231", "S-239"]
-until = "W8-09"
-note = "関数値 `g.(k)` の降下が E0200（W8-09、具体的な型も同じ）。呼ぶ側の `via_binding::[F32](…)` は W5-10 U2a で通る"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/num_traits/tp_positions_match_guard.onsa"
 reasons = ["R-06", "S-46"]
 until = "W8-06"
@@ -736,13 +708,6 @@ reasons = ["S-713", "S-239"]
 until = "W9-03"
 note = "式の中の型引数の const 引数の、溢れとゼロ除算の E0419。演算を含む定数式は今 E0200"
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/types/type_args_owner_value_run.onsa"
-reasons = ["S-239", "R-08"]
-until = "W8-09"
-note = "型引数を書いた関連関数を値に置いて呼ぶ形を onsa test で走らせる。関数値の降下は今 E0200（check は types/type_args_owner_value.onsa が見る）"
-
 # --- W5-10 U1b: 定数式の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 [[pending]]
 kind = "test-case"
@@ -772,13 +737,6 @@ target = "tests/spec/types/type_args_fn_const_arith_neg.onsa"
 reasons = ["S-713", "S-239"]
 until = "W9-03"
 note = "関数自身の型引数の const 引数の、溢れとゼロ除算の E0419。演算を含む定数式は今 E0200"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/types/type_args_prelude_value_run.onsa"
-reasons = ["S-239", "R-08"]
-until = "W8-09"
-note = "型引数を書いた prelude の列挙子を値に置いて呼ぶ形を onsa test で走らせる。関数値の降下は今 E0200（check は types/type_args_prelude_value.onsa が見る）"
 
 [[pending]]
 kind = "test-case"

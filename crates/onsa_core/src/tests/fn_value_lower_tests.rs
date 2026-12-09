@@ -102,3 +102,84 @@ fn buf_zeroed_of_function_values_is_not_supported() {
         "{held}pub fn go() -> U32 uses {{Alloc}} {{\n  let b = Buf::[(U32, Bool)].zeroed(2)\n  b.len()\n}}\n"
     ));
 }
+
+/// The wrapper of `name` in `m`, which there is one of.
+fn one<'a>(m: &'a Module, name: &str) -> &'a FnDef {
+    let found: Vec<_> = m.fns.iter().filter(|f| f.name == name).collect();
+    assert_eq!(found.len(), 1, "one `{name}` in\n{}", dump(m));
+    found[0]
+}
+
+/// W8-09 U2b, §4.4: a variant of a payload as a value is a wrapper of its
+/// type and tag, one whatever the uses, one of each type an enum is made
+/// at; its body makes the variant of its `move` parameters, a payload not
+/// Copy taken (`move a0`), a Copy one read.
+#[test]
+fn a_variant_value_is_one_wrapper_of_each_type_and_tag() {
+    let src = "pub enum Sh {\n  Circle(F32),\n  Many(Buf[F32]),\n}\n\n\
+fn mk(f: fn(move Buf[F32]) -> Sh) -> Sh uses {Alloc} {\n  f.(Buf::[F32].zeroed(2))\n}\n\n\
+pub fn go() -> Bool uses {Alloc} {\n  let c = Sh.Circle\n  let d = Sh.Circle\n  let _ = mk(Sh.Many)\n  let _ = c.(1.0)\n  let _ = d.(2.0)\n  let a = Some::[U8]\n  let b = Some::[F32]\n  let _ = Some::[U8]\n  let _ = b.(2.0)\n  a.(1) == Some(1)\n}\n";
+    let m = core(src);
+    let d = dump(&m);
+    for (name, body) in [
+        ("__ctor.t_Sh.0", "t.Sh.Circle(a0)"),
+        ("__ctor.t_Sh.1", "t.Sh.Many(move a0)"),
+        ("__ctor.std_core_Option__U8.1", "Option__U8.Some(a0)"),
+        ("__ctor.std_core_Option__F32.1", "Option__F32.Some(a0)"),
+    ] {
+        let at = d.find(&format!("fn {name}(move a0: ")).unwrap_or_else(|| panic!("{name}: {d}"));
+        assert!(d[at..at + d[at..].find("\n}\n").unwrap()].contains(body), "{name}: {d}");
+        assert_eq!(one(&m, name).params[0].mode, Mode::Move, "{d}");
+    }
+    let go = fn_text(&d, "go");
+    assert_eq!(go.matches("fn __ctor.t_Sh.0").count(), 2, "{go}");
+    assert!(go.contains("t.mk(fn __ctor.t_Sh.1)"), "{go}");
+}
+
+/// W8-09 U2b, §6.1: a `target` declaration of std as a value is a wrapper
+/// whose body is its primitive, one of each primitive and type (two of
+/// `T.round_from` at two types, two of `Buf.zeroed` of one primitive), at
+/// the declaration in std (S-1304).
+#[test]
+fn a_target_value_is_one_wrapper_of_each_primitive_and_type() {
+    let src = "fn via[T: Float](k: U32) -> T {\n  let g: fn(U32) -> T = T.round_from\n  g.(k)\n}\n\n\
+pub fn go(b: U32) -> F32 uses {Alloc} {\n  let g = F32.from_bits\n  let h = F32.from_bits\n  let z = Buf::[U32].zeroed\n  let _ = z.(2)\n  let y = Buf::[F32].zeroed\n  let _ = y.(2)\n  let _ = via::[F64](b)\n  g.(b) + h.(b) + via::[F32](b)\n}\n";
+    let m = core(src);
+    let d = dump(&m);
+    let user = m.fns.iter().find(|f| f.name == "t.go").unwrap().span.file;
+    for (name, body) in [
+        ("__prim.from_bits.F32.U32_F32", "from_bits.F32(a0)"),
+        ("__prim.round.U32.F32.U32_F32", "round.U32.F32(a0)"),
+        ("__prim.round.U32.F64.U32_F64", "round.U32.F64(a0)"),
+        ("__prim.buf.zeroed.U32_Buf_U32", "buf.zeroed(a0)"),
+        ("__prim.buf.zeroed.U32_Buf_F32", "buf.zeroed(a0)"),
+    ] {
+        let w = one(&m, name);
+        assert_ne!(w.span.file, user, "{name}: at its declaration in std");
+        let value = w.body.as_ref().and_then(|b| b.value.as_deref()).unwrap();
+        assert!(matches!(value.kind, ExprKind::Prim { .. }) && value.span == w.span, "{name}: {d}");
+        assert!(d.contains(&format!("fn {name}(a0: ")) && d.contains(body), "{name}: {d}");
+    }
+    assert_eq!(fn_text(&d, "go").matches("fn __prim.from_bits.F32.U32_F32").count(), 2, "{d}");
+}
+
+/// §11.8, S-1304: `assert_near` panics at its call, which a wrapper is not;
+/// `array.from_fn` is expanded where it is called; the `std.test` ones have
+/// no primitive to run (M5): each as a value is an E0200 naming it. So is
+/// `Buf.zeroed` of function values as a value (S-1296), as its call is.
+#[test]
+fn target_values_of_no_wrapper_are_not_supported() {
+    let forms = [
+        ("use std.dsp.test.assert_near\n", "assert_near", "`std.dsp.test.assert_near` as a function value"),
+        ("use std.array\n", "array.from_fn::[U32, 3]", "`std.array.from_fn` as a function value"),
+        ("use std.test.check\n", "check::[U32]", "`std.test.check` as a function value"),
+        ("", "Buf::[fn(U32) -> U32].zeroed", "`Buf.zeroed` of elements that are or hold function values"),
+    ];
+    for (head, value, says) in forms {
+        let src = format!("{head}\npub fn go() -> U32 {{\n  let _ = {value}\n  1\n}}\n");
+        let diags = core_err(&src);
+        assert_eq!(diags.len(), 1, "{src}");
+        assert_eq!(diags[0].code, onsa_diag::Code::E0200, "{src}");
+        assert!(diags[0].message.contains(says), "{src}: {}", diags[0].message);
+    }
+}

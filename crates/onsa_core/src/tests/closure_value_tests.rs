@@ -55,6 +55,7 @@ fn def(name: &str, params: &[(&str, CTy)], locals: &[(&str, CTy)], ret: CTy, bod
         decl: None,
         hoisted: Vec::new(),
         env: 0,
+        wrapper: false,
     }
 }
 
@@ -94,7 +95,7 @@ fn hand() -> (Module, Tys) {
     let made = m.tys.intern(TyKind::Closure(sig(arr)));
     let i = || Some(Block { stmts: Vec::new(), value: Some(Box::new(local(Types::U32, 0))) });
     let g = def("g", &[("i", Types::U32), ("xs", arr), ("k", Types::U32)], &[], Types::U32, i());
-    m.fns.push(FnDef { env: 2, ..g });
+    m.fns.push(FnDef { env: 2, wrapper: false, ..g });
     m.fns.push(def("inc", &[("i", Types::U32)], &[], Types::U32, i()));
     let stmts = vec![
         let_(C, closure(clo, &[(arr, YS), (Types::U32, K)])),

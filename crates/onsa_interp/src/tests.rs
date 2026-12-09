@@ -70,6 +70,7 @@ fn eval(e: Expr) -> Result<Value, Panic> {
         tys: tys(),
         fns: vec![FnDef {
             env: 0,
+            wrapper: false,
             name: "f".into(),
             params: Vec::new(),
             ret: e.ty,
@@ -357,6 +358,7 @@ fn recursive_fn(name: &str, zero: Expr, deeper: Expr, extra: Vec<CTy>) -> FnDef 
     locals.extend(extra.into_iter().enumerate().map(|(i, ty)| Local::value(format!("k{i}"), ty)));
     FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params: vec![Param { local: LocalId(0), mode: Mode::Borrow, ty: u32_() }],
         ret: u32_(),
@@ -978,6 +980,7 @@ fn values_of_the_wrong_type_are_internal_errors() {
             tys: tys(),
             fns: vec![FnDef {
                 env: 0,
+                wrapper: false,
                 name: "f".into(),
                 params: Vec::new(),
                 ret: Types::UNIT,
@@ -1011,6 +1014,7 @@ fn an_internal_failure_is_not_a_panic() {
             tys: tys(),
             fns: vec![FnDef {
                 env: 0,
+                wrapper: false,
                 name: "f".into(),
                 params: Vec::new(),
                 ret: Types::int(IntKind::I32),
@@ -1052,6 +1056,7 @@ fn index_out_of_range(bounds: Bounds, of_local: bool) -> Module {
         tys: tys(),
         fns: vec![FnDef {
             env: 0,
+            wrapper: false,
             name: "f".into(),
             params: Vec::new(),
             ret: i32t,
@@ -1116,6 +1121,7 @@ fn a_call_of_a_function_without_a_body_is_an_internal_error() {
             tys: tys(),
             fns: vec![FnDef {
                 env: 0,
+                wrapper: false,
                 name: "t".into(),
                 params: Vec::new(),
                 ret: Types::UNIT,
@@ -1155,6 +1161,7 @@ fn an_unimplemented_std_function_is_unsupported() {
             |f: u32| Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(f)), args: Vec::new() });
         let fn_ = |name: &str, value: Expr| FnDef {
             env: 0,
+            wrapper: false,
             name: name.into(),
             params: Vec::new(),
             ret: Types::UNIT,
@@ -1298,6 +1305,7 @@ fn a_panic_carries_its_origin() {
             let mut m = Module { tys: tys(), messages: vec!["boom".into()], ..Default::default() };
             m.fns.push(FnDef {
                 env: 0,
+                wrapper: false,
                 name: "f".into(),
                 params: Vec::new(),
                 ret: Types::UNIT,
@@ -1405,6 +1413,7 @@ fn jumps(jump: StmtKind, in_head: bool, outer: bool) -> u32 {
         tys: tys(),
         fns: vec![FnDef {
             env: 0,
+            wrapper: false,
             name: "f".into(),
             params: Vec::new(),
             ret: u32_(),
@@ -1454,6 +1463,7 @@ fn eval_with(locals: Vec<Local>, stmts: Vec<Stmt>, e: Expr) -> Result<Value, Pan
     let (span, name, ret) = (sp(), "f".into(), e_ty(&body));
     let f = FnDef {
         env: 0,
+        wrapper: false,
         name,
         params: vec![],
         ret,

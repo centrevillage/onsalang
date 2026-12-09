@@ -46,6 +46,7 @@ fn module(body: impl Fn(CTy, CTy) -> Expr) -> Module {
     let value = body(row, grid);
     let f = FnDef {
         env: 0,
+        wrapper: false,
         name: "f".into(),
         params: Vec::new(),
         ret: value.ty,
@@ -139,6 +140,7 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
             let i = Expr::new(U32, sp(), ExprKind::Local(LocalId(0)));
             let f = FnDef {
                 env: 0,
+                wrapper: false,
                 name: "f".into(),
                 params: vec![Param { local: LocalId(0), mode: Mode::Borrow, ty: U32 }],
                 ret: f32t,

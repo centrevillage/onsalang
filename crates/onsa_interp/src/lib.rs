@@ -251,6 +251,11 @@ pub struct Interp<'m> {
     /// The evaluations running: more than one when a `const` is evaluated
     /// inside another evaluation (only for the message of the safety net).
     evals: Cell<u32>,
+    /// In the body of a wrapper (`FnDef::wrapper`), out of any call it makes;
+    /// the function the last of those calls called, the callee of the call
+    /// of the wrapper (S-1312).
+    in_wrapper: Cell<bool>,
+    wrapped: Cell<Option<FnId>>,
     /// The `Buf`s made (`Buf.zeroed`) and not dropped, and the initializers
     /// of `const`s running, whose own are not counted ([`Interp::bufs`]).
     bufs: Cell<i64>,
@@ -266,6 +271,8 @@ impl<'m> Interp<'m> {
             states: value::state_types(m),
             depth: Cell::new(0),
             evals: Cell::new(0),
+            in_wrapper: Cell::new(false),
+            wrapped: Cell::new(None),
             bufs: Cell::new(0),
             consts_running: Cell::new(0),
         }

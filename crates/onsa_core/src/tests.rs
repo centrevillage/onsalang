@@ -101,15 +101,14 @@ fn core_err(src: &str) -> Vec<onsa_diag::Diagnostic> {
     }
 }
 
-/// A variant constructor as a value is checked and not lowered until W8-09
-/// U2b: E0200 (Q-09), not an internal error (an `rt fn` value where a `fn`
-/// goes is lowered: `fn_value_lower_tests`).
+/// A variant constructor as a value is the wrapper that makes it (W8-09
+/// U2b, `fn_value_lower_tests`), here given to `map_err` by a binding.
 #[test]
-fn a_variant_constructor_value_is_not_supported_yet() {
+fn a_variant_constructor_value_is_lowered() {
     let enums = "pub enum Low {\n  Bad,\n}\npub enum High {\n  Wrapped(Low),\n  Other,\n}\n";
     let held = "fn read() -> Result[U32, Low] {\n  Ok(1)\n}\npub fn go() -> Result[U32, High] {\n  let conv = High.Wrapped\n  read().map_err(conv)\n}\n";
-    let diags = core_err(&format!("{enums}{held}"));
-    assert_eq!(diags[0].code, onsa_diag::Code::E0200);
+    let d = text(&format!("{enums}{held}"));
+    assert!(d.contains("fn __ctor.t_High.0(move a0: t.Low)") && d.contains("= fn __ctor.t_High.0"), "{d}");
 }
 
 pub(crate) fn failure_text(sources: &onsa_diag::SourceMap, f: &crate::LowerFailure) -> String {
@@ -477,6 +476,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
     let call = |to: u32| Expr::new(Types::U32, span, ExprKind::Call { callee: Callee::Fn(FnId(to)), args: Vec::new() });
     let generated = FnDef {
         env: 0,
+        wrapper: false,
         name: "__eq.L".into(),
         params: Vec::new(),
         ret: Types::U32,
@@ -507,6 +507,7 @@ fn verifier_rejects_bad_modules() {
     m.fill_all_facts();
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "bad".into(),
         params: Vec::new(),
         ret: Types::int(IntKind::I32),
@@ -571,6 +572,7 @@ fn the_verifier_rejects_an_index_known_in_range_outside_the_sample_loop() {
     let looped = StmtKind::for_excluded(i, lit(0), lit(1), Block { stmts: vec![index(Bounds::Known)], value: None });
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "other".into(),
         params: Vec::new(),
         ret: Types::UNIT,

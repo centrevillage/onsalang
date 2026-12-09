@@ -70,6 +70,7 @@ fn module(base: TyKind, tys: &[CTy], make: impl FnOnce(CTy) -> Vec<Stmt>) -> Mod
     let locals = std::iter::once(Local::value("xs", base)).chain(tys.iter().map(ty)).collect();
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: vec![Param { local: LocalId(0), mode: Mode::Borrow, ty: base }],
         ret: Types::UNIT,
@@ -694,6 +695,7 @@ fn a_struct_literal_and_an_inout_argument_of_the_write_position() {
         let (h, ty) = (FnId(m.fns.len() as u32), arg(&state(&m).2).ty);
         m.fns.push(FnDef {
             env: 0,
+            wrapper: false,
             name: "h".into(),
             params: vec![Param { local: LocalId(0), mode: Mode::Inout, ty }],
             ret: Types::UNIT,

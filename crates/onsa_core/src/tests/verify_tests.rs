@@ -36,6 +36,7 @@ fn f(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<St
     let (span, sret) = (sp(), false);
     FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params,
         ret,

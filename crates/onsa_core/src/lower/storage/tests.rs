@@ -164,6 +164,7 @@ fn module(locals: &[(&str, CTy)], body: Block) -> Module {
     let all: Vec<Local> = params.iter().chain(locals).map(|&(n, ty)| Local::value(n, ty)).collect();
     let f = FnDef {
         env: 0,
+        wrapper: false,
         name: "f".into(),
         params: (0..3).map(|i| Param { local: LocalId(i), mode: Mode::Borrow, ty: all[i as usize].ty }).collect(),
         ret: Types::UNIT,

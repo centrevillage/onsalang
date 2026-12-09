@@ -84,6 +84,7 @@ fn func(t: &Tys, stmts: Vec<Stmt>, value: Expr, param: Option<Mode>) -> FnDef {
     });
     FnDef {
         env: 0,
+        wrapper: false,
         name: "f".into(),
         params: params.into_iter().collect(),
         ret: value.ty,

@@ -191,6 +191,14 @@ impl<'m> Interp<'m> {
     /// call) is kept small: an arm with more locals, or a message to format, is
     /// a function of its own, off the way down (R-05).
     pub(super) fn call_with(&self, fn_: FnId, args: Vec<ArgVal>, site: Span) -> R<Value> {
+        // SPEC-GAP(S-1312): a call a wrapper's body makes is the call of the
+        // wrapper, counted and placed there.
+        if self.in_wrapper.replace(false) {
+            let r = self.run_body(fn_, args);
+            self.in_wrapper.set(true);
+            self.wrapped.set(Some(fn_));
+            return r;
+        }
         // The limit comes before the safety net, so a right limit is reached
         // first.
         if self.depth.get() >= MAX_CALL_DEPTH {
@@ -198,10 +206,15 @@ impl<'m> Interp<'m> {
         }
         self.check_stack(site, Check::Call);
         self.depth.set(self.depth.get() + 1);
+        self.in_wrapper.set(self.m.fn_(fn_).wrapper);
+        self.wrapped.set(None);
         let r = self.run_body(fn_, args);
+        self.in_wrapper.set(false);
         self.depth.set(self.depth.get() - 1);
+        // Of a wrapper, the function it called, as a call by name records it.
+        let callee = self.wrapped.take().filter(|_| self.m.fn_(fn_).wrapper).unwrap_or(fn_);
         match r {
-            Err(Signal::Fail(e)) => Err(out_of_call(e, site, fn_)),
+            Err(Signal::Fail(e)) => Err(out_of_call(e, site, callee)),
             r => r,
         }
     }

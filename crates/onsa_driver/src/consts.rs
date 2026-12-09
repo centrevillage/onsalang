@@ -63,7 +63,7 @@ fn inline_consts(module: &Module, reached: &BTreeSet<ConstId>) -> Vec<(usize, Ex
 
 fn is_static_init(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Lit(_) | ExprKind::Const(_) => true,
+        ExprKind::Lit(_) | ExprKind::Const(_) | ExprKind::FnRef(_) => true,
         // As the C backend writes it (`const_init`): `-` of a literal only;
         // `-F64.INFINITY` (a `const` of `1.0 / 0.0`) is evaluated here.
         ExprKind::Unary(UnOp::Neg, x) => matches!(x.kind, ExprKind::Lit(_)),
@@ -92,6 +92,7 @@ pub fn value_to_expr(m: &Module, v: &Value, ty: CTy, span: onsa_diag::Span) -> O
         (Value::Bool(x), _) => lit(Lit::Bool(*x)),
         (Value::Char(x), _) => lit(Lit::Char(*x)),
         (Value::Unit, _) => lit(Lit::Unit),
+        (Value::Fn(g), TyKind::FnPtr(_)) => Some(Expr::new(ty, span, ExprKind::FnRef(*g))),
         (Value::Array(data), &TyKind::Array(elem, _)) => {
             let xs: Vec<Expr> = match data {
                 ArrayData::F32(xs) => xs.iter().map(|x| Expr::new(elem, span, ExprKind::Lit(Lit::F32(*x)))).collect(),

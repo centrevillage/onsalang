@@ -1,13 +1,14 @@
 //! The functions that wrap a function value whose Core signature is not its
-//! type (W8-09, decided 9): a function of the signature of the type, whose
-//! body is the one call (or value) it stands for, made once of what it
-//! wraps ([`Wrapped`], the one table of them).
+//! type, or that has no function of its own (W8-09, decided 9): a function
+//! of the signature of the type, whose body is the one call (or value) it
+//! stands for, made once of what it wraps ([`Wrapped`], the one table of them).
 
 use onsa_diag::Span;
 
 use super::build::stmt;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
+use crate::prim::Prim;
 
 /// What a wrapper stands for, the key of its table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -16,6 +17,10 @@ pub(crate) enum Wrapped {
     Default(CTy),
     /// A member a flow generates, of parameters in Core alone (§11.6, F2).
     Implicit(FnId),
+    /// A variant of a payload (§4.4): of the type of the value and its tag.
+    Ctor(CTy, u32),
+    /// A `target` declaration of std (§6.1): of its primitive and the type.
+    Prim(Prim, CTy),
 }
 
 impl Lowerer<'_> {
@@ -42,9 +47,15 @@ impl Lowerer<'_> {
             .enumerate()
             .map(|(i, &(mode, ty))| Param { local: LocalId(i as u32), mode, ty })
             .collect();
-        // No member wrapped takes one `move` (a payload of U2b will).
-        let read = |p: &Param| Arg { mode: p.mode, expr: Expr::new(p.ty, span, ExprKind::Local(p.local)) };
-        let args = params.iter().map(read).collect();
+        let mut args = Vec::new();
+        for p in &params {
+            // A `move` parameter of a type not Copy is taken (V-12): a payload.
+            let read = match p.mode == Mode::Move && !self.m.copy(p.ty) {
+                true => ExprKind::Move(Place::Local(p.local)),
+                false => ExprKind::Local(p.local),
+            };
+            args.push(Arg { mode: p.mode, expr: Expr::new(p.ty, span, read) });
+        }
         let value = body(self, args, sig.ret)?;
         // A body of `()` has none, as one lowered (`lower_block`).
         let body = match sig.ret == Types::UNIT {
@@ -54,6 +65,11 @@ impl Lowerer<'_> {
         let name = match &key {
             Wrapped::Default(t) => format!("__default.{}", self.mangle(*t)),
             Wrapped::Implicit(g) => format!("__value.{}", self.m.fn_(*g).name),
+            Wrapped::Ctor(_, tag) => format!("__ctor.{}.{tag}", self.mangle(sig.ret)),
+            Wrapped::Prim(p, _) => {
+                let tys = sig.params.iter().map(|&(_, t)| t).chain([sig.ret]);
+                format!("__prim.{}.{}", p.name(), tys.map(|t| self.mangle(t)).collect::<Vec<_>>().join("_"))
+            }
         };
         let id = FnId(self.m.fns.len() as u32);
         self.m.fns.push(FnDef {
@@ -70,6 +86,7 @@ impl Lowerer<'_> {
             decl: None,
             hoisted: Vec::new(),
             env: 0,
+            wrapper: true,
             ret_local: None,
         });
         self.wrappers.insert(key, id);

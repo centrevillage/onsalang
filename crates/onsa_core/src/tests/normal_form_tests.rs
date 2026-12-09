@@ -443,6 +443,7 @@ fn a_core_of_the_depth_limit_is_verified_in_the_normal_form() {
         let (sret, rt, fp_relaxed, test, decl) = (false, false, false, None, None);
         m.fns.push(FnDef {
             env: 0,
+            wrapper: false,
             name,
             params,
             ret,
@@ -485,6 +486,7 @@ fn shows(shown: Vec<Expr>) -> Module {
     let (sret, rt, fp_relaxed, test, decl) = (false, false, false, None, None);
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name,
         params,
         ret,
@@ -883,6 +885,7 @@ fn a_deep_index_and_deep_forms_are_verified_in_the_normal_form() {
         let (sret, rt, fp_relaxed, test, decl) = (false, false, false, None, None);
         forms.fns.push(FnDef {
             env: 0,
+            wrapper: false,
             name,
             params,
             ret,

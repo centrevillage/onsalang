@@ -107,6 +107,7 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
             (sp(), ret == arr, false, false, None, None, Vec::new());
         m.fns.push(FnDef {
             env: 0,
+            wrapper: false,
             name: name.into(),
             params,
             ret,

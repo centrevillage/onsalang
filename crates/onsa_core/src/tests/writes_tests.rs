@@ -163,6 +163,7 @@ fn st(kind: StmtKind) -> Stmt {
 fn def(name: &str, params: Vec<Param>, locals: Vec<Local>, stmts: Vec<Stmt>) -> FnDef {
     FnDef {
         env: 0,
+        wrapper: false,
         name: name.into(),
         params,
         ret: Types::UNIT,

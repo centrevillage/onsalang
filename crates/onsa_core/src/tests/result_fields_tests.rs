@@ -41,6 +41,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
     let value = Expr::new(s, sp(), ExprKind::Move(Place::Local(S)));
     m.fns.push(FnDef {
         env: 0,
+        wrapper: false,
         name: "g".into(),
         params: Vec::new(),
         ret: s,
