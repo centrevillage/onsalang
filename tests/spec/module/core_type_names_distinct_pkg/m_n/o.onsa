@@ -1,0 +1,1 @@
+pub struct Q { n: U8, flag: Bool }

@@ -11,6 +11,7 @@ pub mod effects;
 pub mod ir;
 pub mod layout;
 pub mod lower;
+mod names;
 #[doc(hidden)]
 pub mod order;
 pub mod owns;
@@ -30,6 +31,7 @@ pub use ir::*;
 pub use layout::{FieldLayout, FlowLayout, RecordLayout, TyFacts, flow_layout, record_extent, size_align};
 pub use lower::flow::{FlowFns, FlowMeta};
 pub use lower::{GenericArg, LowerFailure, LowerOptions, lower, lower_with};
+pub use names::mangle;
 pub use onsa_sema::def::{ParamInfo, ParamKey, ParamKind, ParamNumber};
 pub use onsa_sema::flow_names::FixedField;
 pub use reach::{Reach, reach};

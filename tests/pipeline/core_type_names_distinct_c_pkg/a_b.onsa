@@ -1,0 +1,5 @@
+pub struct P { x: I32 }
+
+pub fn make(k: I32) -> P {
+  P { x: k }
+}

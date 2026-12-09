@@ -97,7 +97,7 @@ fn the_drops_of_a_scope_are_at_its_end_in_the_order_of_sema() {
                 let __v: U32 = (len(span(b)) + len(span(c))); drop c; drop b; __v";
     assert!(arm.contains(want), "{arm}");
     // A drop of parts by its `__drop`.
-    assert_eq!(body("t.field_of"), "let h: t.H = t.mkh(n); let __v: U32 = h.1; drop h via __drop.t_H; __v");
+    assert_eq!(body("t.field_of"), "let h: t.H = t.mkh(n); let __v: U32 = h.1; drop h via __drop.N3_t.H; __v");
 }
 
 /// The value of a scope is named before the drops (`__v`), unless no drop
@@ -220,8 +220,8 @@ fn the_temporaries_and_the_operands_are_named_where_they_drop_alone() {
     assert!(a.contains("t.own1(move move __w@2, pa, __w@4)") && !a.contains("unowned"), "{a}");
     assert_eq!(
         body("t.not_copy"),
-        "let __tmp@1: t.A = t.mka(n); let __r@2: U32 = __tmp@1.0.1; drop __tmp@1 via __drop.t_A; \
-         let __tmp@3: t.A = t.mka(n); let __r@4: U32 = __tmp@3.1; drop __tmp@3 via __drop.t_A; (__r@2 + __r@4)"
+        "let __tmp@1: t.A = t.mka(n); let __r@2: U32 = __tmp@1.0.1; drop __tmp@1 via __drop.N3_t.A; \
+         let __tmp@3: t.A = t.mka(n); let __r@4: U32 = __tmp@3.1; drop __tmp@3 via __drop.N3_t.A; (__r@2 + __r@4)"
     );
 }
 
@@ -251,7 +251,7 @@ fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     );
     assert_eq!(
         body("t.ow_inout"),
-        "let __new@2: t.H = t.mkh(n); drop h via __drop.t_H; h = move __new@2; \
+        "let __new@2: t.H = t.mkh(n); drop h via __drop.N3_t.H; h = move __new@2; \
          let __new@3: Buf[F32] = t.mk(n); drop h.0; h.0 = move __new@3"
     );
     let m = body("t.ow_moved");
@@ -355,7 +355,7 @@ planes(if c { [two(mk(1), mk(2))[0], xb] } else { [xb, xb] }) + side(7)\n}\n";
             None => panic!("{name}: no `{p}` after {at}:\n{b}"),
         });
     };
-    let (tmp2, tmp3) = ("drop if_live __tmp@2 via __drop.A2_Buf_F32", "drop if_live __tmp@3 via __drop.A2_t_H");
+    let (tmp2, tmp3) = ("drop if_live __tmp@2 via __drop.A2_Buf_F32", "drop if_live __tmp@3 via __drop.A2_N3_t.H");
     in_order("t.if_tails", &["= len(span(", tmp2, tmp3, "t.side(7:U32)"]);
     in_order("t.before_scope", &["= len(span(", tmp2, tmp3, "drop xb"]);
     let tmp = "drop __tmp via __drop.A2_Buf_F32";
@@ -394,7 +394,7 @@ fn copy_fork(c: Bool, xa: [U32; 2], xb: [U32; 2], i: U32) -> U32 {\n  (if c { xa
         (
             "t.if_field",
             format!(
-                "{}let __v: U32 = len(span(__base.0)); drop ha via __drop.t_H; drop hb via __drop.t_H; __v",
+                "{}let __v: U32 = len(span(__base.0)); drop ha via __drop.N3_t.H; drop hb via __drop.N3_t.H; __v",
                 fork("t.H", "ha", "hb")
             ),
         ),

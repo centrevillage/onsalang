@@ -503,9 +503,9 @@ fn constants(k: i128, of_k: bool) -> bool {
         let c = Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(u32::from(!of_k))));
         vec![read(xs, c)]
     });
-    let konst = |init| ConstDef { name: "K".into(), ty: Types::U32, init };
+    let konst = |name: &str, init| ConstDef { name: name.into(), ty: Types::U32, init };
     let k_ = Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(0)));
-    m.consts = vec![konst(u32_(k)), konst(bin(BinOp::Sub, Overflow::Checked, k_, u32_(1)))];
+    m.consts = vec![konst("K", u32_(k)), konst("L", bin(BinOp::Sub, Overflow::Checked, k_, u32_(1)))];
     proved(&m)
 }
 

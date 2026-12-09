@@ -122,18 +122,18 @@ pub fn go() -> Bool uses {Alloc} {\n  let c = Sh.Circle\n  let d = Sh.Circle\n  
     let m = core(src);
     let d = dump(&m);
     for (name, body) in [
-        ("__ctor.t_Sh.0", "t.Sh.Circle(a0)"),
-        ("__ctor.t_Sh.1", "t.Sh.Many(move a0)"),
-        ("__ctor.std_core_Option__U8.1", "Option__U8.Some(a0)"),
-        ("__ctor.std_core_Option__F32.1", "Option__F32.Some(a0)"),
+        ("__ctor.N4_t.Sh.0", "t.Sh.Circle(a0)"),
+        ("__ctor.N4_t.Sh.1", "t.Sh.Many(move a0)"),
+        ("__ctor.N19_std.core.Option__U8.1", "Option__U8.Some(a0)"),
+        ("__ctor.N20_std.core.Option__F32.1", "Option__F32.Some(a0)"),
     ] {
         let at = d.find(&format!("fn {name}(move a0: ")).unwrap_or_else(|| panic!("{name}: {d}"));
         assert!(d[at..at + d[at..].find("\n}\n").unwrap()].contains(body), "{name}: {d}");
         assert_eq!(one(&m, name).params[0].mode, Mode::Move, "{d}");
     }
     let go = fn_text(&d, "go");
-    assert_eq!(go.matches("fn __ctor.t_Sh.0").count(), 2, "{go}");
-    assert!(go.contains("t.mk(fn __ctor.t_Sh.1)"), "{go}");
+    assert_eq!(go.matches("fn __ctor.N4_t.Sh.0").count(), 2, "{go}");
+    assert!(go.contains("t.mk(fn __ctor.N4_t.Sh.1)"), "{go}");
 }
 
 /// W8-09 U2b, §6.1: a `target` declaration of std as a value is a wrapper

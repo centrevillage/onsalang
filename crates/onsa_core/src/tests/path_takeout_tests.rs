@@ -122,13 +122,13 @@ fn a_head_of_a_path_of_a_binding_is_a_value_made() {
 fn a_root_taken_out_on_one_path_is_dropped_if_live() {
     let o = body("t.one_side");
     assert!(o.contains("if c {; drop h.1; t.take(move move h.0); } else {"), "{o}");
-    assert!(o.ends_with("drop if_live h via __drop.t_H; __v"), "{o}");
+    assert!(o.ends_with("drop if_live h via __drop.N3_t.H; __v"), "{o}");
     let b = body("t.brk");
     assert!(b.contains("drop h.1; let __t: U32 = t.take(move move h.0); t = (t + __t); break"), "{b}");
-    assert!(b.ends_with("drop if_live h via __drop.t_H; t"), "{b}");
+    assert!(b.ends_with("drop if_live h via __drop.N3_t.H; t"), "{b}");
     let a = body("t.again");
     assert!(a.contains("drop h.1; let __t: U32 = t.take(move move h.0); t = (t + __t); h = t.mkh(i)"), "{a}");
-    assert!(a.ends_with("drop h via __drop.t_H; t"), "{a}");
+    assert!(a.ends_with("drop h via __drop.N3_t.H; t"), "{a}");
 }
 
 /// An instance of a generic at a Copy type (the one Dup value taken out of
@@ -139,7 +139,7 @@ fn a_root_taken_out_on_one_path_is_dropped_if_live() {
 #[test]
 fn an_instance_takes_a_path_of_a_binding_by_its_type() {
     assert_eq!(body("t.g__U32"), "drop w.1; w.0");
-    assert_eq!(body("t.gr__U32"), "let __v: (U32, U32) = (w.0, len(span(w.1))); drop w via __drop.t_W__U32; __v");
+    assert_eq!(body("t.gr__U32"), "let __v: (U32, U32) = (w.0, len(span(w.1))); drop w via __drop.N8_t.W__U32; __v");
     assert_eq!(body("t.pre__I32"), "let __t: U32 = len(span(w.1)); drop w.1; t.f1__I32(__t, move w.0)");
 }
 

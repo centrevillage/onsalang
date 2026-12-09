@@ -26,6 +26,7 @@ mod from_fn_lift_tests;
 mod guarded_store_tests;
 mod init_tests;
 mod materialize_tests;
+mod names_tests;
 mod normal_form_tests;
 mod ord_tests;
 mod order_move_tests;
@@ -111,7 +112,7 @@ fn a_variant_constructor_value_is_lowered() {
     let enums = "pub enum Low {\n  Bad,\n}\npub enum High {\n  Wrapped(Low),\n  Other,\n}\n";
     let held = "fn read() -> Result[U32, Low] {\n  Ok(1)\n}\npub fn go() -> Result[U32, High] {\n  let conv = High.Wrapped\n  read().map_err(conv)\n}\n";
     let d = text(&format!("{enums}{held}"));
-    assert!(d.contains("fn __ctor.t_High.0(move a0: t.Low)") && d.contains("= fn __ctor.t_High.0"), "{d}");
+    assert!(d.contains("fn __ctor.N6_t.High.0(move a0: t.Low)") && d.contains("= fn __ctor.N6_t.High.0"), "{d}");
 }
 
 pub(crate) fn failure_text(sources: &onsa_diag::SourceMap, f: &crate::LowerFailure) -> String {
@@ -238,11 +239,13 @@ fn option_equality_uses_generated_eq() {
     let d = text("pub fn f(a: Option[U8], b: U8) -> Bool {\n  a == Some(b)\n}\n");
     // The borrowed literal goes to a `let` (N6).
     assert!(
-        d.contains("let __t: std.core.Option__U8 = std.core.Option__U8.Some(b)\n  __eq.std_core_Option__U8(a, __t)"),
+        d.contains(
+            "let __t: std.core.Option__U8 = std.core.Option__U8.Some(b)\n  __eq.N19_std.core.Option__U8(a, __t)"
+        ),
         "{d}"
     );
     assert!(
-        d.contains("rt fn __eq.std_core_Option__U8(a: std.core.Option__U8, b: std.core.Option__U8) -> Bool"),
+        d.contains("rt fn __eq.N19_std.core.Option__U8(a: std.core.Option__U8, b: std.core.Option__U8) -> Bool"),
         "{d}"
     );
     assert!(d.contains("if (tag(a) != tag(b)) {"), "{d}");

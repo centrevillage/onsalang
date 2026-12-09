@@ -54,16 +54,18 @@ fn the_kind_of_drop_of_a_type_is_of_its_parts() {
 /// `for`; of an enum, the payloads to drop in the arm of their variant.
 #[test]
 fn a_drop_of_parts_drops_each_part_to_drop_by_its_kind() {
-    assert_eq!(body("__drop.t_H"), "drop x.0");
-    assert_eq!(body("__drop.t_Two"), "drop x.1 via __drop.t_H; drop x.2");
+    assert_eq!(body("__drop.N3_t.H"), "drop x.0");
+    assert_eq!(body("__drop.N5_t.Two"), "drop x.1 via __drop.N3_t.H; drop x.2");
     assert_eq!(body("__drop.T2_U32_Buf_F32"), "drop x.1");
-    assert_eq!(body("__drop.A2_t_H"), "for i in 0:U32..2:U32 {; drop x[known i] via __drop.t_H");
+    assert_eq!(body("__drop.A2_N3_t.H"), "for i in 0:U32..2:U32 {; drop x[known i] via __drop.N3_t.H");
     assert_eq!(
-        body("__drop.t_E"),
-        "switch x {; Nil => {; One => {; drop payload(x, One, 1) via __drop.t_H; Raw => {; drop payload(x, Raw, 0)"
+        body("__drop.N3_t.E"),
+        "switch x {; Nil => {; One => {; drop payload(x, One, 1) via __drop.N3_t.H; Raw => {; drop payload(x, Raw, 0)"
     );
-    assert!(body("__drop.std_core_Option__t_H").contains("Some => {; drop payload(x, Some, 0) via __drop.t_H"));
-    assert_eq!(body("__drop.t_W__Buf_F32"), "drop x.0");
+    assert!(
+        body("__drop.N23_std.core.Option__N3_t.H").contains("Some => {; drop payload(x, Some, 0) via __drop.N3_t.H")
+    );
+    assert_eq!(body("__drop.N12_t.W__Buf_F32"), "drop x.0");
     // One function of each type, taken by `move`, of `()`, made by the
     // lowering, no rt function (it frees, V-06).
     let m = module();
@@ -120,8 +122,8 @@ fn a_drop_or_a_move_not_of_the_kind_of_its_type_is_rejected() {
     let m = module().clone();
     let take = m.fn_(fn_id(&m, "t.take"));
     let ty = |i: usize| take.params[i].ty;
-    let (h, buf, k) = (m.fn_(fn_id(&m, "__drop.t_H")).params[0].ty, ty(6), ty(7));
-    let (via_h, via_two) = (Some(fn_id(&m, "__drop.t_H")), Some(fn_id(&m, "__drop.t_Two")));
+    let (h, buf, k) = (m.fn_(fn_id(&m, "__drop.N3_t.H")).params[0].ty, ty(6), ty(7));
+    let (via_h, via_two) = (Some(fn_id(&m, "__drop.N3_t.H")), Some(fn_id(&m, "__drop.N5_t.Two")));
     let moved = |l: u32| ExprKind::Move(Place::Local(LocalId(l)));
     let duped = |l: u32| ExprKind::Dup(Place::Local(LocalId(l)));
     let params = [h, buf, k, h, buf, k];
@@ -168,8 +170,8 @@ fn an_rt_function_drops_nothing() {
 #[test]
 fn a_move_is_a_read_of_no_effect_and_a_drop_acts() {
     let m = module().clone();
-    let (h, buf) = (m.fn_(fn_id(&m, "__drop.t_H")).params[0].ty, m.fn_(fn_id(&m, "t.take")).params[6].ty);
-    let via_h = fn_id(&m, "__drop.t_H");
+    let (h, buf) = (m.fn_(fn_id(&m, "__drop.N3_t.H")).params[0].ty, m.fn_(fn_id(&m, "t.take")).params[6].ty);
+    let via_h = fn_id(&m, "__drop.N3_t.H");
     let moved = Expr::new(h, sp(), ExprKind::Move(Place::Local(LocalId(0))));
     let call = ExprKind::Call { callee: Callee::Fn(via_h), args: vec![Arg { mode: Mode::Move, expr: moved.clone() }] };
     let if_live = StmtKind::Drop { place: Place::Local(LocalId(1)), when: DropWhen::IfLive, via: None };
@@ -188,7 +190,7 @@ fn a_move_is_a_read_of_no_effect_and_a_drop_acts() {
     assert_eq!(crate::verify::with_item(&normal).map_err(|e| e.0), Ok(()));
     let text = crate::dump::dump_item(&normal, "g");
     // The mode of the argument, then the node.
-    let want = "  __drop.t_H(move move p0)\n  drop if_live p1\n  drop p2 via __drop.t_H\n";
+    let want = "  __drop.N3_t.H(move move p0)\n  drop if_live p1\n  drop p2 via __drop.N3_t.H\n";
     assert!(text.contains(want), "{text}");
     assert_eq!(crate::effects::own(&moved, &m.tys), crate::effects::Own::Pure);
     // Not to be dropped nor evaluated twice (`effects::takes`, W8-04 U3-0).

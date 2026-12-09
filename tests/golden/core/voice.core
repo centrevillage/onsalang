@@ -98,7 +98,7 @@ fn test voice "resonator decays"() -> () {
   if (!(__shown < 1e-12:F64)) {
     panic("assert energy(o.out, 47000, 48000) < 1.0e-12"; __shown, 1e-12:F64)
   }
-  drop o via __drop.voice_resonator_Rendered
+  drop o via __drop.N24_voice.resonator.Rendered
 }
 rt fn voice.saw.ctl(inout s: voice.saw.State, p: voice.saw.Params) -> () {
   s.2 = (p.0 / s.0)
@@ -325,7 +325,7 @@ rt fn voice.Poly.note_on(inout self: voice.Poly, note: U8, velocity: F32) -> () 
 rt fn voice.Poly.note_off(inout self: voice.Poly, note: U8) -> () {
   for i in 0:U32..const voice.MAX_VOICES {
     let __t: std.core.Option__U8 = std.core.Option__U8.Some(note)
-    if __eq.std_core_Option__U8(self.2[known i], __t) {
+    if __eq.N19_std.core.Option__U8(self.2[known i], __t) {
       self.2[known i] = std.core.Option__U8.None
       self.1[known i].3 = 0.0:F32
     }
@@ -350,7 +350,7 @@ fn test voice "voice renders a second of sound"() -> () {
   if (!(__shown@2 < 48000.0:F64)) {
     panic("assert energy(o.out, 0, 48000) < 48000.0"; __shown@2, 48000.0:F64)
   }
-  drop o via __drop.voice_voice_Rendered
+  drop o via __drop.N20_voice.voice.Rendered
 }
 fn std.dsp.test.energy(xs: Span[F32], from: U32, to: U32) -> F64 {
   if (!(from <= to)) {
@@ -366,10 +366,10 @@ fn std.dsp.test.energy(xs: Span[F32], from: U32, to: U32) -> F64 {
   }
   acc
 }
-fn __drop.voice_voice_Rendered(move x: voice.voice.Rendered) -> () {
+fn __drop.N20_voice.voice.Rendered(move x: voice.voice.Rendered) -> () {
   drop x.0
 }
-rt fn __eq.std_core_Option__U8(a: std.core.Option__U8, b: std.core.Option__U8) -> Bool {
+rt fn __eq.N19_std.core.Option__U8(a: std.core.Option__U8, b: std.core.Option__U8) -> Bool {
   if (tag(a) != tag(b)) {
     return false
   }
@@ -389,6 +389,6 @@ fn std.dsp.test.impulse(n: U32) -> Buf[F32] {
   }
   move b
 }
-fn __drop.voice_resonator_Rendered(move x: voice.resonator.Rendered) -> () {
+fn __drop.N24_voice.resonator.Rendered(move x: voice.resonator.Rendered) -> () {
   drop x.0
 }

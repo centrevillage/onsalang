@@ -179,7 +179,7 @@ fn what_is_taken_is_named_or_copied_by_its_role() {
     // The literal read as a place goes to a `let` after the call it holds (N6).
     has(
         &normal,
-        "  let __t: t.P = q\n  let __t: U32 = t.touch(inout q)\n  let __t: t.P = t.P { a: __t, b: q.1 }\n  __eq.t_P(__t, __t)\n}",
+        "  let __t: t.P = q\n  let __t: U32 = t.touch(inout q)\n  let __t: t.P = t.P { a: __t, b: q.1 }\n  __eq.N3_t.P(__t, __t)\n}",
     );
 }
 

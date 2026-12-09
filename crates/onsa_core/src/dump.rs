@@ -361,7 +361,7 @@ impl<'a> Dumper<'a> {
                 }
             }
             StmtKind::Leave => self.out.push_str("leave"),
-            // `drop x`, `drop if_live x`, `drop x via __drop.t_P` of a `Parts` type.
+            // `drop x`, `drop if_live x`, `drop x via __drop.N3_t.P` of a `Parts` type.
             StmtKind::Drop { place, when, via } => {
                 self.out.push_str(match when {
                     DropWhen::Sure => "drop ",

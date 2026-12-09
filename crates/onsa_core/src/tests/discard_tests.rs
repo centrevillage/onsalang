@@ -151,10 +151,10 @@ fn an_arm_drops_what_it_binds_to_no_name_at_its_end() {
     let f = body("t.some_arm");
     assert!(f.contains("Some => {; drop payload(o, Some, 0); 1:U32"), "{f}");
     let f = body("t.wild_arm");
-    assert!(f.contains("} or {; r = 1:U32; drop o via __drop.std_core_Option__Buf_F32; leave"), "{f}");
+    assert!(f.contains("} or {; r = 1:U32; drop o via __drop.N24_std.core.Option__Buf_F32; leave"), "{f}");
     assert_eq!(f.matches("drop o").count(), 1, "{f}");
     let f = body("t.choice");
-    assert!(f.contains("r = 1:U32; drop e via __drop.t_E; leave"), "{f}");
+    assert!(f.contains("r = 1:U32; drop e via __drop.N3_t.E; leave"), "{f}");
     assert_eq!(f.matches("drop e").count(), 1, "{f}");
 }
 

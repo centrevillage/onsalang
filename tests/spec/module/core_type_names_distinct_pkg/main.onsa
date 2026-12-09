@@ -1,0 +1,274 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§15.1", "§4.5", "§6.1", "§11.6"]
+
+// W8-11 U1/t (R-48): types that a Core name written from the written names alone would make the same.
+// The module `a_b` (the file `a_b.onsa`) and the module `a.b` (the file `a/b.onsa`) are two modules (§15.1), so
+// `a_b.P` and `a.b.P` are two types, and so are `Option[a_b.P]` and `Option[a.b.P]`; the same for the state of the
+// flow `f` (`f.State`, §11.6) and the struct `State` of the module `main_f`, and for `Option` of function types that
+// differ in an argument type or an argument mode (§6.1). Each of them is read through its own variants below.
+
+use a_b
+use a
+use main_f
+use m
+use m_n
+
+// ---------------------------------------------------------------- the structs of two modules in `Option`
+
+fn first(o: Option[a_b.P]) -> I32 {
+  match o {
+    Some(p) => p.x,
+    None => 0 - 1,
+  }
+}
+
+fn second(o: Option[a.b.P]) -> F32 {
+  match o {
+    Some(p) => p.y + p.z,
+    None => 0.0 - 1.0,
+  }
+}
+
+test "Some of the two Option types" {
+  let o1: Option[a_b.P] = Some(a_b.make(7))
+  let o2: Option[a.b.P] = Some(a.b.make(2.0))
+  assert first(o1) == 7
+  assert second(o2) == 5.0
+}
+
+test "None of the two Option types" {
+  let n1: Option[a_b.P] = None
+  let n2: Option[a.b.P] = None
+  assert first(n1) == 0 - 1
+  assert second(n2) == 0.0 - 1.0
+}
+
+struct Both {
+  u: Option[a_b.P],
+  v: Option[a.b.P],
+}
+
+test "one struct holds both" {
+  let b = Both { u: Some(a_b.P { x: 3 }), v: None }
+  assert first(b.u) == 3
+  assert second(b.v) == 0.0 - 1.0
+  let c = Both { u: None, v: Some(a.b.P { y: 1.5, z: 0.5 }) }
+  assert first(c.u) == 0 - 1
+  assert second(c.v) == 2.0
+}
+
+test "arrays of the two Option types" {
+  let xs: [Option[a_b.P]; 2] = [Some(a_b.P { x: 4 }), None]
+  let ys: [Option[a.b.P]; 2] = [None, Some(a.b.P { y: 1.0, z: 1.0 })]
+  assert first(xs[0]) == 4
+  assert first(xs[1]) == 0 - 1
+  assert second(ys[0]) == 0.0 - 1.0
+  assert second(ys[1]) == 2.0
+}
+
+// ---------------------------------------------------------------- the same type arguments in a nested or compound type
+
+fn deep1(o: Option[Option[a_b.P]]) -> I32 {
+  match o {
+    Some(i) => match i {
+      Some(p) => p.x,
+      None => 0 - 2,
+    },
+    None => 0 - 1,
+  }
+}
+
+fn deep2(o: Option[Option[a.b.P]]) -> F32 {
+  match o {
+    Some(i) => match i {
+      Some(p) => p.y,
+      None => 0.0 - 2.0,
+    },
+    None => 0.0 - 1.0,
+  }
+}
+
+fn pair1(o: Option[(a_b.P, F32)]) -> F32 {
+  match o {
+    Some(t) => F32.round_from(t.0.x) + t.1,
+    None => 0.0,
+  }
+}
+
+fn pair2(o: Option[(a.b.P, F32)]) -> F32 {
+  match o {
+    Some(t) => t.0.y + t.1,
+    None => 0.0,
+  }
+}
+
+fn arr1(o: Option[[a_b.P; 2]]) -> I32 {
+  match o {
+    Some(xs) => xs[0].x + xs[1].x,
+    None => 0,
+  }
+}
+
+fn arr2(o: Option[[a.b.P; 2]]) -> F32 {
+  match o {
+    Some(xs) => xs[0].y + xs[1].z,
+    None => 0.0,
+  }
+}
+
+test "Option of Option, of a tuple and of an array in two instances" {
+  assert deep1(Some(Some(a_b.make(5)))) == 5
+  assert deep1(Some(None)) == 0 - 2
+  assert deep1(None) == 0 - 1
+  assert deep2(Some(Some(a.b.make(1.5)))) == 1.5
+  assert deep2(Some(None)) == 0.0 - 2.0
+  assert deep2(None) == 0.0 - 1.0
+  assert pair1(Some((a_b.make(2), 0.5))) == 2.5
+  assert pair1(None) == 0.0
+  assert pair2(Some((a.b.make(2.0), 0.5))) == 2.5
+  assert pair2(None) == 0.0
+  assert arr1(Some([a_b.make(1), a_b.make(2)])) == 3
+  assert arr1(None) == 0
+  assert arr2(Some([a.b.make(1.0), a.b.make(2.0)])) == 4.0
+  assert arr2(None) == 0.0
+}
+
+// ---------------------------------------------------------------- the modules `m_n.o` and `m.n_o`, and a user module path of two parts
+
+fn xq1(o: Option[m_n.o.Q]) -> U8 {
+  match o {
+    Some(q) => if q.flag { q.n } else { 0 },
+    None => 1,
+  }
+}
+
+fn xq2(o: Option[m.n_o.Q]) -> U16 {
+  match o {
+    Some(q) => q.m,
+    None => 2,
+  }
+}
+
+test "the modules m_n.o and m.n_o" {
+  assert xq1(Some(m_n.o.Q { n: 7, flag: true })) == 7
+  assert xq1(Some(m_n.o.Q { n: 7, flag: false })) == 0
+  assert xq1(None) == 1
+  assert xq2(Some(m.n_o.Q { m: 300 })) == 300
+  assert xq2(None) == 2
+}
+
+// ---------------------------------------------------------------- a generic function in two instances, with a closure in its body
+
+fn twice[T](x: T) -> T {
+  let g: fn(T) -> T = fn(y: T) -> T { y }
+  g.(x)
+}
+
+fn unwrap_or[T](o: Option[T], d: T) -> T {
+  let pick: fn(Option[T], T) -> T = fn(p: Option[T], e: T) -> T {
+    match p {
+      Some(v) => v,
+      None => e,
+    }
+  }
+  pick.(o, d)
+}
+
+test "a closure in two instances of one generic function" {
+  let p = twice(a_b.P { x: 1 })
+  let q = twice(a.b.P { y: 2.0, z: 3.0 })
+  assert p.x == 1
+  assert q.y == 2.0
+  assert q.z == 3.0
+}
+
+test "a generic function with Option in two instances" {
+  let p = unwrap_or(Some(a_b.P { x: 9 }), a_b.P { x: 1 })
+  let q = unwrap_or(None, a.b.P { y: 4.0, z: 5.0 })
+  let r = unwrap_or(None, a_b.P { x: 2 })
+  let s = unwrap_or(Some(a.b.P { y: 6.0, z: 7.0 }), a.b.P { y: 0.0, z: 0.0 })
+  assert p.x == 9
+  assert q.y == 4.0
+  assert r.x == 2
+  assert s.z == 7.0
+}
+
+// ---------------------------------------------------------------- the state of a flow and a struct of a module whose path reads the same
+
+pub flow f(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+fn state_none(o: Option[f.State]) -> Bool {
+  match o {
+    Some(_) => false,
+    None => true,
+  }
+}
+
+fn other_state(o: Option[main_f.State]) -> I32 {
+  match o {
+    Some(s) => s.k,
+    None => 0 - 1,
+  }
+}
+
+test "Option of the state of a flow and of a struct State of a module" {
+  assert state_none(None)
+  assert other_state(None) == 0 - 1
+  assert other_state(Some(main_f.State { k: 5 })) == 5
+  assert state_none(Some(f.init(8.0))) == false
+}
+
+// ---------------------------------------------------------------- function types that differ in an argument type or a mode
+
+fn inc_f(x: F32) -> F32 {
+  x + 1.0
+}
+
+fn inc_i(x: I32) -> I32 {
+  x + 1
+}
+
+fn double_in_place(inout x: F32) -> F32 {
+  x = x * 2.0
+  x
+}
+
+fn call_f(o: Option[fn(F32) -> F32], x: F32) -> F32 {
+  match o {
+    Some(g) => g.(x),
+    None => 0.0,
+  }
+}
+
+fn call_i(o: Option[fn(I32) -> I32], x: I32) -> I32 {
+  match o {
+    Some(g) => g.(x),
+    None => 0,
+  }
+}
+
+fn call_e(o: Option[fn(inout F32) -> F32], inout x: F32) -> F32 {
+  match o {
+    Some(g) => g.(inout x),
+    None => 0.0,
+  }
+}
+
+test "None of the three function-type Option types" {
+  assert call_f(None, 1.0) == 0.0
+  assert call_i(None, 1) == 0
+  var v = 3.0
+  assert call_e(None, inout v) == 0.0
+}
+
+test "Some of the three function-type Option types" {
+  assert call_f(Some(inc_f), 1.0) == 2.0
+  assert call_i(Some(inc_i), 4) == 5
+  var v = 3.0
+  assert call_e(Some(double_in_place), inout v) == 6.0
+  assert v == 6.0
+}

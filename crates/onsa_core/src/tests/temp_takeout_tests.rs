@@ -47,7 +47,7 @@ fn body(name: &str) -> String {
 fn the_rest_is_dropped_where_the_path_is_moved() {
     assert_eq!(
         body("t.one"),
-        "let __tmp: t.W = t.mkw(n); drop __tmp.1 via __drop.std_core_Option__Buf_F32; \
+        "let __tmp: t.W = t.mkw(n); drop __tmp.1 via __drop.N24_std.core.Option__Buf_F32; \
          drop __tmp.2 via __drop.A2_Buf_F32; drop __tmp.3; t.take(move move __tmp.0)"
     );
     let deep = body("t.deep");
@@ -73,10 +73,10 @@ fn an_instance_takes_the_path_by_its_type() {
 #[test]
 fn an_exit_after_the_path_drops_the_field_taken() {
     let e = body("t.exits");
-    let made = "let __tmp: t.W = t.mkw(n); drop __tmp.1 via __drop.std_core_Option__Buf_F32; \
+    let made = "let __tmp: t.W = t.mkw(n); drop __tmp.1 via __drop.N24_std.core.Option__Buf_F32; \
                 drop __tmp.2 via __drop.A2_Buf_F32; drop __tmp.3; let __w@3: t.H = move __tmp.0";
     assert!(e.starts_with(made), "{e}");
-    assert!(e.contains("None => {; drop __w@3 via __drop.t_H; return std.core.Option__U32.None"), "{e}");
+    assert!(e.contains("None => {; drop __w@3 via __drop.N3_t.H; return std.core.Option__U32.None"), "{e}");
     assert!(e.ends_with("t.take_x(move move __w@3, __w@5))"), "{e}");
     assert_eq!(e.matches("drop __tmp").count(), 3, "{e}");
 }

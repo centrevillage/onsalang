@@ -1,0 +1,175 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§15.1", "§14.2", "§4.5"]
+
+// W8-11 U1/t (R-48): the C of two types whose written Core names would be the same. `a_b.P` (the file `a_b.onsa`) and `a.b.P` (the file `a/b.onsa`) are two types
+// (§15.1), so `Option[a_b.P]` and `Option[a.b.P]` are two instantiations of `Option` and two C types, and so are the ones in a nested `Option`, a tuple, an array and a generic
+// function, and the ones of the modules `m_n.o` and `m.n_o`. The build of the target (`[host]`) writes a C that the C compiler of the host accepts: it is the C check of the gate
+// (`c-clang` etc.) that compiles it, and a C with two definitions of one type name is a compile error (`redefinition of 'std__core__Option__a_b_P'`).
+// The values below are the ones of `spec/module/core_type_names_distinct_pkg` (`mode = "test"` runs them in the interpreter). Function values are E0200 in the C
+// back end in this version, so no function type and no closure is in this case.
+
+use a_b
+use a
+use m
+use m_n
+use main_f
+
+fn first(o: Option[a_b.P]) -> I32 {
+  match o {
+    Some(p) => p.x,
+    None => 0 - 1,
+  }
+}
+
+fn second(o: Option[a.b.P]) -> F32 {
+  match o {
+    Some(p) => p.y + p.z,
+    None => 0.0 - 1.0,
+  }
+}
+
+fn deep1(o: Option[Option[a_b.P]]) -> I32 {
+  match o {
+    Some(i) => match i {
+      Some(p) => p.x,
+      None => 0 - 2,
+    },
+    None => 0 - 1,
+  }
+}
+
+fn deep2(o: Option[Option[a.b.P]]) -> F32 {
+  match o {
+    Some(i) => match i {
+      Some(p) => p.y,
+      None => 0.0 - 2.0,
+    },
+    None => 0.0 - 1.0,
+  }
+}
+
+fn pair1(o: Option[(a_b.P, F32)]) -> F32 {
+  match o {
+    Some(t) => F32.round_from(t.0.x) + t.1,
+    None => 0.0,
+  }
+}
+
+fn pair2(o: Option[(a.b.P, F32)]) -> F32 {
+  match o {
+    Some(t) => t.0.y + t.1,
+    None => 0.0,
+  }
+}
+
+fn arr1(o: Option[[a_b.P; 2]]) -> I32 {
+  match o {
+    Some(xs) => xs[0].x + xs[1].x,
+    None => 0,
+  }
+}
+
+fn arr2(o: Option[[a.b.P; 2]]) -> F32 {
+  match o {
+    Some(xs) => xs[0].y + xs[1].z,
+    None => 0.0,
+  }
+}
+
+fn qn(o: Option[m_n.o.Q]) -> I32 {
+  match o {
+    Some(q) => if q.flag { (q.n as I32) } else { 0 },
+    None => 1,
+  }
+}
+
+fn qm(o: Option[m.n_o.Q]) -> I32 {
+  match o {
+    Some(q) => (q.m as I32),
+    None => 2,
+  }
+}
+
+fn unwrap_or[T](o: Option[T], d: T) -> T {
+  match o {
+    Some(v) => v,
+    None => d,
+  }
+}
+
+@export
+pub fn two_options(k: I32) -> F32 {
+  F32.round_from(first(Some(a_b.make(k)))) + second(Some(a.b.make(F32.round_from(k))))
+}
+
+@export
+pub fn none_options(k: I32) -> F32 {
+  F32.round_from(first(None) + k) + second(None)
+}
+
+@export
+pub fn nested_options(k: I32) -> F32 {
+  let n = F32.round_from(deep1(Some(Some(a_b.make(k))))) + deep2(Some(Some(a.b.make(1.5))))
+  n + F32.round_from(deep1(Some(None))) + deep2(None)
+}
+
+@export
+pub fn tuple_options(k: I32) -> F32 {
+  pair1(Some((a_b.make(k), 0.5))) + pair2(Some((a.b.make(2.0), 0.5)))
+}
+
+@export
+pub fn array_options(k: I32) -> F32 {
+  F32.round_from(arr1(Some([a_b.make(k), a_b.make(2)]))) + arr2(Some([a.b.make(1.0), a.b.make(2.0)]))
+}
+
+@export
+pub fn module_paths(k: U8) -> I32 {
+  qn(Some(m_n.o.Q { n: k, flag: true })) + qm(Some(m.n_o.Q { m: 300 })) + qn(None) + qm(None)
+}
+
+@export
+pub fn generic_instances(k: I32) -> F32 {
+  let p = unwrap_or(Some(a_b.make(k)), a_b.make(1))
+  let q = unwrap_or(None, a.b.make(4.0))
+  F32.round_from(p.x) + q.z
+}
+
+// The state of the flow `f` (`f.State`, §11.6) and the struct `State` of the module `main_f` (the path `main_f.State` reads like
+// `main.f.State` where the dots are written as `_`).
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+fn state_is_none(o: Option[f.State]) -> I32 {
+  match o {
+    Some(_) => 1,
+    None => 0,
+  }
+}
+
+fn module_state(o: Option[main_f.State]) -> I32 {
+  match o {
+    Some(s) => s.k,
+    None => 0 - 1,
+  }
+}
+
+@export
+pub fn states(k: I32) -> I32 {
+  state_is_none(None) + module_state(Some(main_f.State { k: k })) + module_state(None)
+}
+
+test "values of the exported functions" {
+  assert two_options(7) == 7.0 + 15.0
+  assert none_options(3) == 2.0 - 1.0
+  assert nested_options(5) == 5.0 + 1.5 - 2.0 - 1.0
+  assert tuple_options(2) == 2.5 + 2.5
+  assert array_options(3) == 5.0 + 4.0
+  assert module_paths(7) == 7 + 300 + 1 + 2
+  assert generic_instances(9) == 9.0 + 5.0
+  assert states(6) == 0 + 6 - 1
+}

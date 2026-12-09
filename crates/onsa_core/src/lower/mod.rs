@@ -553,24 +553,9 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The code of `t` in a name ([`crate::mangle`]).
     pub(crate) fn mangle(&self, t: CTy) -> String {
-        match self.m.tys.kind(t) {
-            TyKind::Int(k) => k.name().to_string(),
-            TyKind::Float(k) => k.name().to_string(),
-            TyKind::Bool => "Bool".into(),
-            TyKind::Char => "Char".into(),
-            TyKind::Unit => "Unit".into(),
-            TyKind::Array(e, n) => format!("A{n}_{}", self.mangle(*e)),
-            TyKind::Tuple(ts) => {
-                format!("T{}_{}", ts.len(), ts.iter().map(|&t| self.mangle(t)).collect::<Vec<_>>().join("_"))
-            }
-            TyKind::Struct(id) | TyKind::Enum(id) => self.m.ty(*id).name.replace('.', "_"),
-            TyKind::Span(e) => format!("Span_{}", self.mangle(*e)),
-            TyKind::Buf(e) => format!("Buf_{}", self.mangle(*e)),
-            TyKind::FnPtr(_) => "Fn".into(),
-            // Not one to one (W8-11).
-            TyKind::Closure(_) => "Closure".into(),
-        }
+        crate::mangle(&self.m, t)
     }
 
     fn mangle_args(&self, args: &[GenericArg]) -> String {

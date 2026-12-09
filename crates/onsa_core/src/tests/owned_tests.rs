@@ -82,7 +82,7 @@ fn tys() -> Tys {
     let TypeDefKind::Struct { fields } = &m.types[m.types.iter().position(|d| d.name == "t.H").expect("H")].kind else {
         panic!("H")
     };
-    Tys { h, buf: fields[0].1, st: kinds.params[1].ty, drop_h: fn_id(m, "__drop.t_H"), two: kinds.params[2].ty }
+    Tys { h, buf: fields[0].1, st: kinds.params[1].ty, drop_h: fn_id(m, "__drop.N3_t.H"), two: kinds.params[2].ty }
 }
 
 fn ty_of(l: u32) -> CTy {
@@ -408,7 +408,7 @@ fn v11_resolves_the_alias_written_through_of_a_drop() {
 #[test]
 fn v11_rejects_a_drop_of_parts_that_reads_its_value_dropped() {
     let mut m = module().clone();
-    let id = fn_id(&m, "__drop.t_H");
+    let id = fn_id(&m, "__drop.N3_t.H");
     let h = m.fn_(id).params[0].ty;
     let x = Expr::new(h, sp(), ExprKind::Local(LocalId(0)));
     let read = Expr::new(tys().buf, sp(), ExprKind::Field { base: Box::new(x), index: 0 });
@@ -501,7 +501,7 @@ fn ty_e(l: u32) -> CTy {
 /// if_live` of `e` and `p` where a `let` among them defines it.
 fn ge(stmts: Vec<Stmt>) -> Module {
     let mut m = module().clone();
-    let ends = [(E_, "__drop.t_E"), (P_, "__drop.T2_t_E_U32")].into_iter().filter_map(|(x, via)| {
+    let ends = [(E_, "__drop.N3_t.E"), (P_, "__drop.T2_N3_t.E_U32")].into_iter().filter_map(|(x, via)| {
         let via = Some(fn_id(&m, via));
         let top = stmts.iter().any(|s| matches!(s.kind, StmtKind::Let(l, _) if l.0 == x));
         top.then(|| st(StmtKind::Drop { place: whole(x), when: DropWhen::IfLive, via }))
@@ -645,7 +645,8 @@ fn v11_leaves_the_root_of_an_overwrite_as_it_is() {
     // here, past a condition of two atoms); were it opaque past the `Drop`,
     // the write would make it live. Of a path gone at its base (U6-4,
     // decision 6), the pair drops it twice.
-    let dp0 = st(StmtKind::Drop { place: part(P_, 0), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.t_E")) });
+    let dp0 =
+        st(StmtKind::Drop { place: part(P_, 0), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.N3_t.E")) });
     let sp0 = st(StmtKind::Assign(part(P_, 0), leaf(ty_e(E_))));
     let looped = vec![wt(vec![dp0, sp0, brk(0)]), le(P_)];
     let two = and(tag_is(p0(), 0), tag_is(p0(), 3));
@@ -1180,7 +1181,7 @@ fn v11_keeps_at_the_head_of_a_loop_the_facts_of_a_root_written_nowhere_in_it() {
         st(StmtKind::Drop {
             place: whole(0),
             when: DropWhen::Sure,
-            via: Some(fn_id(module(), "__drop.T2_t_E_Buf_F32")),
+            via: Some(fn_id(module(), "__drop.T2_N3_t.E_Buf_F32")),
         })
     };
     let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
@@ -1251,7 +1252,7 @@ fn v11_scans_the_body_of_a_build_as_a_loop() {
         st(StmtKind::Drop {
             place: whole(0),
             when: DropWhen::Sure,
-            via: Some(fn_id(module(), "__drop.T2_t_E_Buf_F32")),
+            via: Some(fn_id(module(), "__drop.T2_N3_t.E_Buf_F32")),
         })
     };
     let in_c = |body: Vec<Stmt>| vec![lq(), ife(tag_is(q0(), 2), [body, vec![dq1()]].concat(), vec![dq()])];
@@ -1301,7 +1302,7 @@ fn qf(l: u32, i: u32) -> Expr {
 }
 
 fn dq_(l: u32) -> Stmt {
-    st(StmtKind::Drop { place: whole(l), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.T2_t_E_Buf_F32")) })
+    st(StmtKind::Drop { place: whole(l), when: DropWhen::Sure, via: Some(fn_id(module(), "__drop.T2_N3_t.E_Buf_F32")) })
 }
 
 fn poke_(x: Expr) -> Stmt {

@@ -32,7 +32,7 @@ fn the_ids_of_the_types_are_in_the_order_of_their_fields() {
     let src = "pub struct Env {\n  a: F32,\n}\npub struct Voice {\n  env: Env,\n  g: F32,\n}\n\
                pub struct Outer {\n  v: Option[Voice],\n  w: (Pair, Last),\n}\npub struct Pair {\n  x: Inner,\n}\n\
                pub struct Inner {\n  k: U32,\n}\npub struct Last {\n  z: U32,\n}\npub fn f(o: Outer) -> U32 {\n  3\n}\n";
-    let want = ["t.Outer", "t.Voice", "t.Env", "std.core.Option__t_Voice", "t.Pair", "t.Inner", "t.Last"];
+    let want = ["t.Outer", "t.Voice", "t.Env", "std.core.Option__N7_t.Voice", "t.Pair", "t.Inner", "t.Last"];
     assert_eq!(type_names(src), want);
 }
 

@@ -26,9 +26,9 @@ fn assert_in_order(text: &str, parts: &[&str]) {
 #[test]
 fn a_struct_is_compared_field_by_field_with_early_returns() {
     let d = text("pub struct P: PartialOrd {\n  b: F32,\n  a: I8,\n}\npub fn f(p: P, q: P) -> Bool {\n  p < q\n}\n");
-    assert!(d.contains("(__ord.t_P(p, q) == 0:U8)"), "{d}");
-    let body = fn_text(&d, "__ord.t_P");
-    assert!(body.starts_with("rt fn __ord.t_P(a: t.P, b: t.P) -> U8 {"), "{body}");
+    assert!(d.contains("(__ord.N3_t.P(p, q) == 0:U8)"), "{d}");
+    let body = fn_text(&d, "__ord.N3_t.P");
+    assert!(body.starts_with("rt fn __ord.N3_t.P(a: t.P, b: t.P) -> U8 {"), "{body}");
     // The first field declared first: less, greater, equal, else unordered.
     assert_in_order(
         body,
@@ -67,8 +67,8 @@ fn an_array_is_compared_in_a_for_and_a_nested_type_calls_its_own() {
 #[test]
 fn an_enum_is_compared_by_its_tags_then_its_fields() {
     let d = text("pub enum E: Ord {\n  X(U8, I32),\n  Y,\n}\npub fn f(e: E, g: E) -> Bool {\n  e <= g\n}\n");
-    assert!(d.contains("(__ord.t_E(e, g) <= 1:U8)"), "{d}");
-    let body = fn_text(&d, "__ord.t_E");
+    assert!(d.contains("(__ord.N3_t.E(e, g) <= 1:U8)"), "{d}");
+    let body = fn_text(&d, "__ord.N3_t.E");
     assert_in_order(
         body,
         &[
@@ -117,7 +117,7 @@ fn the_eq_and_ord_of_a_chain_of_ten_thousand_declarations_are_made() {
     let m = onsa_diag::stack::spawn("chain", move || core(&src)).unwrap().join().unwrap();
     let names: Vec<&str> = m.fns.iter().map(|f| f.name.as_str()).filter(|n| n.starts_with("__")).collect();
     assert_eq!(names.len(), 20000);
-    assert_eq!(names[..3], ["__eq.t_S9999", "__eq.t_S9998", "__eq.t_S9997"]);
-    assert_eq!(names[10000..10002], ["__ord.t_S9999", "__ord.t_S9998"]);
+    assert_eq!(names[..3], ["__eq.N7_t.S9999", "__eq.N7_t.S9998", "__eq.N7_t.S9997"]);
+    assert_eq!(names[10000..10002], ["__ord.N7_t.S9999", "__ord.N7_t.S9998"]);
     assert!(m.fns.iter().all(|f| f.body.is_some()));
 }

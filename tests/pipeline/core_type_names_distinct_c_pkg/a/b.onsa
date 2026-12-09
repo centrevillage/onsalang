@@ -1,0 +1,5 @@
+pub struct P { y: F32, z: F32 }
+
+pub fn make(k: F32) -> P {
+  P { y: k, z: k + 1.0 }
+}

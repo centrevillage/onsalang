@@ -74,6 +74,26 @@ pub(super) fn table(m: &Module) -> R<()> {
     Ok(())
 }
 
+/// V-33: in the table of the types, of the functions and of the constants,
+/// each name is of one entry. Lowering makes the names one to one (a type
+/// in a name is of a prefix code, `crate::mangle`); this is its net, as a
+/// backend names an item by its name.
+pub(super) fn names(m: &Module) -> R<()> {
+    let tables: [(&str, Vec<&str>); 3] = [
+        ("type", m.types.iter().map(|d| d.name.as_str()).collect()),
+        ("function", m.fns.iter().map(|f| f.name.as_str()).collect()),
+        ("constant", m.consts.iter().map(|c| c.name.as_str()).collect()),
+    ];
+    for (what, names) in tables {
+        let mut seen = std::collections::HashSet::with_capacity(names.len());
+        if let Some(name) = names.into_iter().find(|&n| !seen.insert(n)) {
+            let message = format!("two of the {what}s are named `{name}`");
+            return Err(VerifyError { rule: Rule::V33, fn_name: name.into(), span: None, message });
+        }
+    }
+    Ok(())
+}
+
 /// The first of `tys` out of a table of `n` types.
 fn out(n: usize, tys: impl IntoIterator<Item = CTy>) -> Option<String> {
     tys.into_iter().find(|t| t.index() >= n).map(|t| format!("ty {} out of range", t.index()))
