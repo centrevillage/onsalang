@@ -5,7 +5,7 @@
 //! |---|---|
 //! | `init(cfg, sample_rate) -> State` | `_tick = 0` and the fields of a tick read faster at `T.default()`, `Init`-rate `let`s in order (state ones stored) and the `Init` hoisted fields (below), node initialisation, sub `init`s, `_poisoned = false`, `_initialized = true` last |
 //! | `reset(inout s)` | `_tick = 0` and the fields of a tick read faster at `T.default()`, `prev` / `delay` / `vdelay` back to their `init` values, `w = 0`, sub `reset`s, `_poisoned = false` |
-//! | `_reset_kept(inout s)` | of a flow a `.reset_if~` resets (§11.10): `reset` with no counter, no `_poisoned` and no condition or count of a `.when~`, sub `_reset_kept`s |
+//! | `reset_kept(inout s)` | of a flow a `.reset_if~` resets (§11.10): `reset` with no counter, no `_poisoned` and no condition or count of a `.when~`, sub `reset_kept`s |
 //! | `ctl(inout s, p: Params)` | `Ctl`-rate `let`s in order (those read at `Sig` stored) and the `Ctl` hoisted fields, sub `ctl`s with the sub's `Params` |
 //! | `tick(inout s, [t], <Sig inputs>) -> out` | `Sig`-rate `let`s in order, the output, the stages of the callees run there ([`chain::entry`], [`phases::call_stage`]), then the stores of §11.4 in node order, the counter of a grid advanced last; the time `t` (and `t_hi`) of a stage that takes it (`FlowInfo::time_words`) |
 //! | `tick_<N>(inout s, [t], <its inputs>)` | of each tick `sample / N` of the body (`FlowInfo::stages`, those of its callees too): as `tick`, the output of an output at `sample / N` (§11.9) |
@@ -15,6 +15,7 @@
 //! | `render` | `init`, `Buf.zeroed` outputs, one `process`, `Rendered` (interpreter only, D-08) |
 //! | `params_default() -> Params` | the `@param` defaults, of the C API alone (§11.6, S-625) |
 //!
+//! The functions not of §11.6 are named `<flow>.__<name>` ([`generated_name`]).
 //! The functions keep `cfg` and `params` of a flow with no `Config` or
 //! `Params` (§11.6, S-112), as empty structs ([`implicit_params`]), as the C
 //! API does (W10-02 changes it).
@@ -156,7 +157,7 @@ pub struct FlowFns {
     pub process_inplace: Option<FnId>,
     pub render: Option<FnId>,
     pub params_default: Option<FnId>,
-    /// `<flow>._reset_kept(inout s)`, the reset of a `.reset_if~` (§11.10):
+    /// `<flow>.__reset_kept(inout s)`, the reset of a `.reset_if~` (§11.10):
     /// made when a caller first lowers one of an instance of the flow
     /// ([`phases::ensure_reset_kept`]), not an entry.
     pub reset_kept: Option<FnId>,
@@ -583,7 +584,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
     let defaults: Option<Vec<(CTy, ParamNumber)>> =
         params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.number(ParamKey::Default)?))).collect();
-    fns.params_default = defaults.is_some().then(|| push_fn(lw, format!("{base}.params_default"), false, span));
+    fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     generate(lw, &shape, info, &fns, defaults)?;
     let layout = layout_consts(lw, &fd, state_ty, span);
     lw.m.flows.push(FlowMeta {
@@ -626,12 +627,12 @@ fn rendered_outputs(lw: &mut Lowerer, out_def: DefId, span: Span) -> R<Vec<(Stri
 /// they are made, the order of the Core and of the C (`ctl`, `tick`, those
 /// of the slower ticks and of the events, then those of the members), in its
 /// [`FlowFns`], of the names after `base`: `params_default` made after
-/// the values of [`param_values`], no `_reset_kept` yet.
+/// the values of [`param_values`], no `reset_kept` yet.
 fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: TypeId, base: &str) -> R<FlowFns> {
     let (a, fd, span) = (lw.a, &shape.flow, shape.span);
     let need = |f: FlowFn| generated_fn(a, fd, f).ok_or_else(|| internal(span, format!("flow without {f:?}")));
-    let ctl = push_fn(lw, format!("{base}.ctl"), true, span);
-    let tick = push_fn(lw, format!("{base}.tick"), true, span);
+    let ctl = push_fn(lw, generated_name(base, "ctl"), true, span);
+    let tick = push_fn(lw, generated_name(base, "tick"), true, span);
     let mut stages = Vec::new();
     for &s in &info.stages {
         let n = match s {
@@ -639,10 +640,11 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
             ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => None,
         };
         let n = n.ok_or_else(|| internal(span, format!("a slower tick of the stage {s:?}")))?;
-        stages.push((s, push_fn(lw, format!("{base}.tick_{n}"), true, span)));
+        stages.push((s, push_fn(lw, generated_name(base, &format!("tick_{n}")), true, span)));
     }
     let events = info.events.iter().enumerate();
-    let events = events.map(|(k, p)| (ClockStage::Event(p.src), push_fn(lw, format!("{base}.ev_{k}"), true, span)));
+    let events = events
+        .map(|(k, p)| (ClockStage::Event(p.src), push_fn(lw, generated_name(base, &format!("ev_{k}")), true, span)));
     let events: Vec<_> = events.collect();
     let mut ranges = Vec::new();
     for (p, &(_, f)) in info.events.iter().zip(&events) {
@@ -752,6 +754,14 @@ fn layout_consts(lw: &mut Lowerer, fd: &FlowDef, state_ty: TypeId, span: Span) -
 fn event_option(a: &onsa_sema::Analysis, span: Span) -> R<onsa_sema::lang::LangEnum> {
     let l = &a.modules.lang;
     l.option().and_then(|d| l.of(d)).ok_or_else(|| internal(span, "an event with no `Option`"))
+}
+
+/// The name of an item the lowering of the flow `base` makes that is no
+/// name of §11.6 (`ctl`, `tick`, `tick_<n>`, `ev_<k>`, `params_default`,
+/// `reset_kept`, the `State` of the replicas of a `par~`): `<base>.__<part>`,
+/// of a part no name written has (§2.3: no `_` first, no `__`).
+pub(super) fn generated_name(base: &str, part: &str) -> String {
+    format!("{base}.__{part}")
 }
 
 fn push_fn(lw: &mut Lowerer, name: String, rt: bool, span: Span) -> FnId {

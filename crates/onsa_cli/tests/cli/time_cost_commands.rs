@@ -134,15 +134,15 @@ fn only_the_function_of_the_stage_that_reads_the_time_takes_it() {
     let flows = "flow so() -> U32 at (sample / 4) {\n  sample_tick()\n}\n\nflow mid() -> U32 at sample {\n  so~() at sample\n}\n\npub flow top() -> U32 at sample {\n  mid~()\n}\n";
     let fns = core_fns(&core_of("time_cost_stage", flows));
     for flow in ["so", "mid", "top"] {
-        let slow = find(&fns, &format!("main.{flow}.tick_4"));
+        let slow = find(&fns, &format!("main.{flow}.__tick_4"));
         assert!(
             slow.takes("t") && slow.uses("t"),
-            "{flow}.tick_4 takes the time and uses it: {:?}\n{}",
+            "{flow}.__tick_4 takes the time and uses it: {:?}\n{}",
             slow.params,
             slow.body
         );
-        let fast = find(&fns, &format!("main.{flow}.tick"));
-        assert!(!fast.takes("t"), "{flow}.tick reads no time and runs no part that does: {:?}", fast.params);
+        let fast = find(&fns, &format!("main.{flow}.__tick"));
+        assert!(!fast.takes("t"), "{flow}.__tick reads no time and runs no part that does: {:?}", fast.params);
     }
     for flow in ["mid", "top"] {
         let process = find(&fns, &format!("main.{flow}.process"));
@@ -174,7 +174,7 @@ fn a_flow_that_reads_no_time_has_nothing_of_the_time() {
 fn a_call_of_a_flow_that_reads_no_time_carries_no_time() {
     let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\nflow plain(x: F32 at sample) -> F32 at sample {\n  x * 0.5\n}\n\npub flow mixed(x: F32 at sample) -> F32 at sample {\n  plain~(x) * F32.round_from(tk~())\n}\n";
     let fns = core_fns(&core_of("time_cost_calls", flows));
-    let mixed = find(&fns, "main.mixed.tick");
+    let mixed = find(&fns, "main.mixed.__tick");
     let call = |callee: &str| -> &str {
         mixed
             .body
@@ -183,11 +183,11 @@ fn a_call_of_a_flow_that_reads_no_time_carries_no_time() {
             .unwrap_or_else(|| panic!("a call of {callee}:\n{}", mixed.body))
     };
     assert!(
-        !has_token(call("main.plain.tick"), "t"),
+        !has_token(call("main.plain.__tick"), "t"),
         "the call of `plain` carries no time: {}",
-        call("main.plain.tick")
+        call("main.plain.__tick")
     );
-    assert!(has_token(call("main.tk.tick"), "t"), "the call of `tk` carries the time: {}", call("main.tk.tick"));
+    assert!(has_token(call("main.tk.__tick"), "t"), "the call of `tk` carries the time: {}", call("main.tk.__tick"));
     assert_takes_only_what_it_uses(&fns, "a reader beside a flow that reads no time");
 }
 
@@ -200,12 +200,12 @@ fn the_counter_of_a_flow_that_only_reads_the_time_is_advanced_once_by_process_an
     let text = core_of("time_cost_advance", flows);
     let fns = core_fns(&text);
     for flow in ["tk", "two"] {
-        let tick = find(&fns, &format!("main.{flow}.tick"));
-        assert!(tick.takes("t") && tick.uses("t"), "{flow}.tick reads or passes the time: {:?}", tick.params);
+        let tick = find(&fns, &format!("main.{flow}.__tick"));
+        assert!(tick.takes("t") && tick.uses("t"), "{flow}.__tick reads or passes the time: {:?}", tick.params);
         assert_eq!(
             tick.advances(),
             0,
-            "{flow}.tick does not count: it is run again for each embedding:\n{}",
+            "{flow}.__tick does not count: it is run again for each embedding:\n{}",
             tick.body
         );
         let process = find(&fns, &format!("main.{flow}.process"));
@@ -228,7 +228,7 @@ fn the_counter_of_a_flow_that_only_reads_the_time_is_advanced_once_by_process_an
 fn a_flow_with_a_stage_that_also_reads_the_time_counts_each_frame_once() {
     let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\npub flow grid_and_time(p: U32 at block) -> U32 at sample {\n  let a = prev~(p at (sample / 4))\n  tk~() + (a at sample)\n}\n";
     let fns = core_fns(&core_of("time_cost_grid", flows));
-    let both = find(&fns, "main.grid_and_time.tick").advances() + find(&fns, "main.grid_and_time.process").advances();
+    let both = find(&fns, "main.grid_and_time.__tick").advances() + find(&fns, "main.grid_and_time.process").advances();
     assert_eq!(both, 1, "one count for each frame in all");
 }
 
@@ -240,13 +240,13 @@ fn a_down_before_a_read_gives_the_upper_word_to_the_functions_that_fold_the_time
     let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\npub flow over() -> U32 at sample {\n  tk~().down~(2) at sample\n}\n";
     let text = core_of("time_cost_wide", flows);
     let fns = core_fns(&text);
-    let stages: Vec<&CoreFn> = fns.iter().filter(|f| f.name.starts_with("main.over.tick_")).collect();
+    let stages: Vec<&CoreFn> = fns.iter().filter(|f| f.name.starts_with("main.over.__tick_")).collect();
     assert!(
         stages.iter().any(|f| f.takes("t") && f.takes("t_hi")),
         "a stage of `over` takes the two words: {:?}",
         fns.iter().filter(|f| f.name.starts_with("main.over.")).map(|f| (&f.name, &f.params)).collect::<Vec<_>>()
     );
-    let sample = find(&fns, "main.over.tick");
+    let sample = find(&fns, "main.over.__tick");
     assert!(
         !sample.takes("t") && !sample.takes("t_hi"),
         "the stage that reads the held output takes no time: {:?}",
@@ -258,7 +258,7 @@ fn a_down_before_a_read_gives_the_upper_word_to_the_functions_that_fold_the_time
         "`over.process` reads the upper word:\n{}",
         find(&fns, "main.over.process").body
     );
-    let part = find(&fns, "main.tk.tick");
+    let part = find(&fns, "main.tk.__tick");
     assert!(part.takes("t") && part.uses("t"), "{:?}", part.params);
     assert_takes_only_what_it_uses(&fns, "a read under `.down~`");
 }

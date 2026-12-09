@@ -347,7 +347,7 @@ fn flow_members_are_lowered_when_referenced() {
     );
     assert!(d.contains("type t.one.State = struct { _poisoned: Bool, _initialized: Bool }"), "{d}");
     assert!(d.contains("fn t.one.init(cfg: t.one.Config, sample_rate: F32) -> t.one.State sret s {"), "{d}");
-    assert!(d.contains("rt fn t.one.tick(inout s: t.one.State, x: F32) -> F32 {"), "{d}");
+    assert!(d.contains("rt fn t.one.__tick(inout s: t.one.State, x: F32) -> F32 {"), "{d}");
 }
 
 /// S-67: lowering does not stop at the first unsupported feature of a
@@ -684,7 +684,7 @@ fn a_constant_let_is_defined_in_each_phase_that_reads_it() {
         "const K: I32 = 2\npub flow f(x: I32 at sample, p: I32 at block, c: I32 at init) -> I32 at sample {\n  let l0 = K\n  let l1 = l0\n  let b = l1 * l1\n  let t = c * l0\n  let q = p * l0\n  x + b + t + q\n}\n",
     );
     let d = dump(&m);
-    let (init, ctl, tick) = (pos(&d, "fn t.f.init("), pos(&d, "rt fn t.f.ctl("), pos(&d, "rt fn t.f.tick("));
+    let (init, ctl, tick) = (pos(&d, "fn t.f.init("), pos(&d, "rt fn t.f.__ctl("), pos(&d, "rt fn t.f.__tick("));
     let end = |at: usize| at + d[at..].find("\n}\n").unwrap();
     let defines = |at: usize, name: &str| d[at..end(at)].contains(&format!("let {name}: I32 ="));
     assert!(defines(init, "l0") && defines(ctl, "l0") && defines(tick, "l0"), "{d}");
@@ -704,8 +704,8 @@ fn resonator_lowers_to_the_five_functions() {
     );
     // ctl: Ctl lets in order, state ones stored; `r` and `w` are plain
     // locals; the hoisted field last (S-1159).
-    let ctl = pos(&d, "rt fn t.resonator.ctl(");
-    let tick = pos(&d, "rt fn t.resonator.tick(inout s: t.resonator.State, x: F32) -> F32 {");
+    let ctl = pos(&d, "rt fn t.resonator.__ctl(");
+    let tick = pos(&d, "rt fn t.resonator.__tick(inout s: t.resonator.State, x: F32) -> F32 {");
     assert!(ctl < tick);
     assert!(d[ctl..tick].contains("s.1 = b1\n"), "{d}");
     assert!(d[ctl..tick].contains("let w: F32 ="), "{d}");
@@ -746,9 +746,9 @@ fn process_reads_all_inputs_then_writes_all_outputs() {
     let p = &d[process..];
     let len = pos(p, "let len: U32 = len(input");
     let check = pos(p, "if (len(output) != len) {\n    panic(\"span lengths differ\")");
-    let ctl = pos(p, "t.resonator.ctl(inout s, params)");
+    let ctl = pos(p, "t.resonator.__ctl(inout s, params)");
     let read = pos(p, "[known i]\n");
-    let tick = pos(p, "t.resonator.tick(inout s, x");
+    let tick = pos(p, "t.resonator.__tick(inout s, x");
     let write = pos(p, "output[known i] = v");
     assert!(len < check && check < ctl && ctl < read && read < tick && tick < write, "{p}");
 }
@@ -783,7 +783,7 @@ fn vdelay_formula_order() {
         "pub flow ec(x: F32 at sample, fb: F32 at block, t: F32 at block) -> F32 at sample {\n  let d = t * 100.0\n  let y = x + (fb * vdelay~(^y, d, 8))\n  y\n}\n",
     );
     assert!(d.contains("y.vdelay_0.buf: [F32; 9], y.vdelay_0.w: U32"), "{d}");
-    let tick = pos(&d, "rt fn t.ec.tick(");
+    let tick = pos(&d, "rt fn t.ec.__tick(");
     let t = &d[tick..];
     let mut last = 0;
     for name in [
@@ -860,10 +860,10 @@ fn sub_instances_are_wired_per_phase() {
     assert!(d.contains("t.saw.Config = t.saw.Config {}\n  s.0 = t.saw.init(__t@6, sample_rate)"), "{d}");
     let config = "t.smooth.Config = t.smooth.Config { time: 0.01:F32 }\n  s.1 = t.smooth.init(__t@7, sample_rate)";
     assert!(d.contains(config), "{d}");
-    assert!(d.contains("t.saw.Params = t.saw.Params { f0: p.0 }\n  t.saw.ctl(inout s.0, __t@5)"), "{d}");
-    assert!(d.contains("t.smooth.Params = t.smooth.Params { x: p.1 }\n  t.smooth.ctl(inout s.1, __t@6)"), "{d}");
-    assert!(d.contains("= t.saw.tick(inout s.0)"), "{d}");
-    assert!(d.contains("= t.smooth.tick(inout s.1)"), "{d}");
+    assert!(d.contains("t.saw.Params = t.saw.Params { f0: p.0 }\n  t.saw.__ctl(inout s.0, __t@5)"), "{d}");
+    assert!(d.contains("t.smooth.Params = t.smooth.Params { x: p.1 }\n  t.smooth.__ctl(inout s.1, __t@6)"), "{d}");
+    assert!(d.contains("= t.saw.__tick(inout s.0)"), "{d}");
+    assert!(d.contains("= t.smooth.__tick(inout s.1)"), "{d}");
     assert!(d.contains("t.saw.reset(inout s.0)\n  t.smooth.reset(inout s.1)"), "{d}");
     // The sub states store the inputs they read at Sig, the Init let and
     // the hoisted `f0 / sample_rate()` (§11.3: `f0` is read at Ctl only).
@@ -889,20 +889,19 @@ fn par_replicates_state_and_loops() {
     let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at block) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at block) -> F32 at sample {\n  let saws = par~ i in 0..<N {\n    saw~(f0 * (1.0 + (F32.round_from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
     let d = text(src);
     assert!(
-        d.contains("type t.uni.State = struct { saws: [t.uni.saws.State; 4], _poisoned: Bool, _initialized: Bool }"),
+        d.contains("type t.uni.State = struct { saws: [t.uni.saws.__State; 4], _poisoned: Bool, _initialized: Bool }"),
         "{d}"
     );
     // The part at `init` of the argument is hoisted in each replica (S-1140),
     // in the one loop of the body, before the `init` of the call (S-1233).
-    assert!(d.contains("type t.uni.saws.State = struct { saw_0: t.saw.State, _hoist_0: F32 }"), "{d}");
+    assert!(d.contains("type t.uni.saws.__State = struct { saw_0: t.saw.State, _hoist_0: F32 }"), "{d}");
     let field = "for i in 0:U32..4:U32 {\n    s.0[known i].1 = (1.0:F32 + (round.U32.F32(i) * 0.01:F32))\n";
     // The borrowed `Config` and `Params` go to a `let` each (N6).
     let init = "    let __t: t.saw.Config = t.saw.Config {}\n    s.0[known i].0 = t.saw.init(__t, sample_rate)";
     assert!(d.contains(&format!("{field}{init}")), "{d}");
-    let params =
-        "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * s.0[known i].1) }\n    t.saw.ctl(inout s.0[known i].0, __t)";
+    let params = "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * s.0[known i].1) }\n    t.saw.__ctl(inout s.0[known i].0, __t)";
     assert!(d.contains(params), "{d}");
-    assert!(d.contains("= t.saw.tick(inout s.0[known __i].0)"), "{d}");
+    assert!(d.contains("= t.saw.__tick(inout s.0[known __i].0)"), "{d}");
     assert!(d.contains("t.saw.reset(inout s.0[known i].0)"), "{d}");
     assert!(d.contains("std.math.sum__F32__4("), "{d}");
 }
@@ -920,7 +919,7 @@ fn planar_and_struct_outputs() {
         "{d}"
     );
     assert!(
-        d.contains("if (len(output[known 1:U32]) != len) {\n    panic(\"span lengths differ\")\n  }\n  t.dup.ctl("),
+        d.contains("if (len(output[known 1:U32]) != len) {\n    panic(\"span lengths differ\")\n  }\n  t.dup.__ctl("),
         "{d}"
     );
     assert!(d.contains("[known 0:U32][known i], input"), "{d}");
@@ -936,7 +935,7 @@ fn planar_and_struct_outputs() {
 fn params_default_from_param_attributes() {
     let src = "pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample {\n  x * k\n}\n";
     let d = text(src);
-    assert!(d.contains("fn t.g.params_default() -> t.g.Params sret {\n  t.g.Params { k: 0.5:F32 }\n}"), "{d}");
+    assert!(d.contains("fn t.g.__params_default() -> t.g.Params sret {\n  t.g.Params { k: 0.5:F32 }\n}"), "{d}");
 }
 
 // ------------------------------------------------- W2-13: reachability
@@ -1325,15 +1324,15 @@ fn the_counter_advances_in_tick_alone_and_sample_tick_reads_the_time_passed() {
         let f = m.fns.iter().find(|f| f.name.ends_with(end)).unwrap_or_else(|| panic!("no {end}\n{}", dump(&m)));
         crate::dump::dump_item(&m, &f.name)
     };
-    assert!(text(".so.tick").contains("+% 1:U32"), "{}", text(".so.tick"));
-    assert!(!text(".so.tick_4").contains("+% 1:U32"), "{}", text(".so.tick_4"));
-    let tick = m.fns.iter().find(|f| f.name.ends_with(".tk.tick")).expect("tk.tick");
+    assert!(text(".so.__tick").contains("+% 1:U32"), "{}", text(".so.__tick"));
+    assert!(!text(".so.__tick_4").contains("+% 1:U32"), "{}", text(".so.__tick_4"));
+    let tick = m.fns.iter().find(|f| f.name.ends_with(".tk.__tick")).expect("tk.__tick");
     let t = tick.params[1].local;
     let reads_t = |s: &Stmt| matches!(&s.kind, StmtKind::Let(_, e) if matches!(e.kind, ExprKind::Local(l) if l == t));
-    assert!(tick.body.as_ref().expect("a body").stmts.iter().any(reads_t), "{}", text(".tk.tick"));
-    let top = m.fns.iter().find(|f| f.name.ends_with(".top.tick")).expect("top.tick");
+    assert!(tick.body.as_ref().expect("a body").stmts.iter().any(reads_t), "{}", text(".tk.__tick"));
+    let top = m.fns.iter().find(|f| f.name.ends_with(".top.__tick")).expect("top.__tick");
     let passed = |e: &Expr| matches!(e.kind, ExprKind::Local(l) if l == top.params[1].local);
-    let (mut calls, tk) = (Vec::new(), tick_id(&m, ".tk.tick"));
+    let (mut calls, tk) = (Vec::new(), tick_id(&m, ".tk.__tick"));
     crate::walk::walk_block(top.body.as_ref().expect("a body"), &mut |e: &Expr| {
         if let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
             && *g == tk
@@ -1341,7 +1340,7 @@ fn the_counter_advances_in_tick_alone_and_sample_tick_reads_the_time_passed() {
             calls.push(args.get(1).is_some_and(|a| passed(&a.expr)));
         }
     });
-    assert_eq!(calls, [true], "{}", text(".top.tick"));
+    assert_eq!(calls, [true], "{}", text(".top.__tick"));
 }
 
 fn tick_id(m: &Module, end: &str) -> FnId {

@@ -219,9 +219,9 @@ pub flow f(y: U32 at sample) -> U32 at sample {
   g2~(stamp~(pulse~(y)).up~(2))
 }
 ";
-    let (normal, _) = both(src, "f.tick");
+    let (normal, _) = both(src, "f.__tick");
     assert!(!normal.contains("alias"), "{normal}");
-    has(&normal, "t.g2.tick(inout s.1, __value)");
+    has(&normal, "t.g2.__tick(inout s.1, __value)");
 }
 
 /// A write to a local a child declares is not seen by its siblings: it takes
@@ -817,9 +817,9 @@ fn a_sibling_is_taken_by_what_the_callee_writes() {
 #[test]
 fn a_state_read_before_an_event_that_writes_another_is_not_copied() {
     let src = "pub struct M: Default {\n  vel: U32,\n  q: U32,\n}\nrt fn mk(v: U32) -> M {\n  M { vel: v, q: 0 }\n}\nrt fn pick(a: M, b: U32) -> U32 {\n  a.vel + b\n}\nflow gen(x: U32 at sample) -> U32 at event {\n  if x % 3 != 0 { Some(x) } else { None }\n}\nflow cnt(m: U32 at event) -> U32 at sample {\n  let c = prev~(^c) + m\n  c at sample\n}\npub flow struct_below(x: U32 at sample) -> U32 at sample {\n  let p = prev~(^d)\n  let w = mk(p)\n  let y = pick(w at sample, cnt~(gen~(x)))\n  let d = gen~(x)\n  y\n}\n";
-    let (normal, before) = both(src, "struct_below.tick");
+    let (normal, before) = both(src, "struct_below.__tick");
     has(&before, "  let y: U32 = t.pick(s.1, {\n");
-    has(&normal, "      t.struct_below.ev_0(inout s, payload(__event, Some, 0))\n");
+    has(&normal, "      t.struct_below.__ev_0(inout s, payload(__event, Some, 0))\n");
     has(&normal, "  let y: U32 = t.pick(s.1, y.cnt_0)\n");
     assert!(!normal.contains(": t.M = s.1"), "{normal}");
 }

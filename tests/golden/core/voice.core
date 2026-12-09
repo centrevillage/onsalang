@@ -33,7 +33,7 @@ const voice.MAX_ECHO: U32 = 96000:U32
 const voice.echo.SIZE: U32 = 384024:U32
 const voice.echo.BULK_SIZE: U32 = 0:U32
 const voice.MAX_VOICES: U32 = 8:U32
-rt fn voice.resonator.ctl(inout s: voice.resonator.State, p: voice.resonator.Params) -> () {
+rt fn voice.resonator.__ctl(inout s: voice.resonator.State, p: voice.resonator.Params) -> () {
   let r: F32 = math.exp.F32(((-(const std.core.num.F32.PI * p.1)) / s.0))
   let w: F32 = (((2.0:F32 * const std.core.num.F32.PI) * p.0) / s.0)
   let b1: F32 = ((2.0:F32 * r) * math.cos.F32(w))
@@ -42,7 +42,7 @@ rt fn voice.resonator.ctl(inout s: voice.resonator.State, p: voice.resonator.Par
   s.2 = b2
   s.5 = (1.0:F32 - r)
 }
-rt fn voice.resonator.tick(inout s: voice.resonator.State, x: F32) -> F32 {
+rt fn voice.resonator.__tick(inout s: voice.resonator.State, x: F32) -> F32 {
   let y1@11: F32 = s.3
   let y1@7: F32 = y1@11
   let y2@12: F32 = s.4
@@ -71,10 +71,10 @@ rt fn voice.resonator.process(inout s: voice.resonator.State, params: voice.reso
   if (len(output) != len) {
     panic("span lengths differ")
   }
-  voice.resonator.ctl(inout s, params)
+  voice.resonator.__ctl(inout s, params)
   for i in 0:U32..len {
     let x@16: F32 = input[known i]
-    let v: F32 = voice.resonator.tick(inout s, x@16)
+    let v: F32 = voice.resonator.__tick(inout s, x@16)
     output[known i] = v
   }
 }
@@ -100,10 +100,10 @@ fn test voice "resonator decays"() -> () {
   }
   drop o via __drop.N24_voice.resonator.Rendered
 }
-rt fn voice.saw.ctl(inout s: voice.saw.State, p: voice.saw.Params) -> () {
+rt fn voice.saw.__ctl(inout s: voice.saw.State, p: voice.saw.Params) -> () {
   s.2 = (p.0 / s.0)
 }
-rt fn voice.saw.tick(inout s: voice.saw.State) -> F32 {
+rt fn voice.saw.__tick(inout s: voice.saw.State) -> F32 {
   let phase.prev_0: F32 = s.1
   let phase: F32 = voice.wrap01((phase.prev_0 + s.2))
   let __out: F32 = ((2.0:F32 * phase) - 1.0:F32)
@@ -123,9 +123,9 @@ rt fn voice.saw.reset(inout s: voice.saw.State) -> () {
 }
 rt fn voice.saw.process(inout s: voice.saw.State, params: voice.saw.Params, inout output: Span[F32]) -> () {
   let len: U32 = len(output)
-  voice.saw.ctl(inout s, params)
+  voice.saw.__ctl(inout s, params)
   for i in 0:U32..len {
-    let v: F32 = voice.saw.tick(inout s)
+    let v: F32 = voice.saw.__tick(inout s)
     output[known i] = v
   }
 }
@@ -139,10 +139,10 @@ fn voice.saw.render(cfg: voice.saw.Config, params: voice.saw.Params, frames: U32
 rt fn voice.wrap01(x: F32) -> F32 {
   (x - math.floor.F32(x))
 }
-rt fn voice.smooth.ctl(inout s: voice.smooth.State, p: voice.smooth.Params) -> () {
+rt fn voice.smooth.__ctl(inout s: voice.smooth.State, p: voice.smooth.Params) -> () {
   s.0 = p.0
 }
-rt fn voice.smooth.tick(inout s: voice.smooth.State) -> F32 {
+rt fn voice.smooth.__tick(inout s: voice.smooth.State) -> F32 {
   let y.prev_0: F32 = s.2
   let y: F32 = (s.0 + (s.1 * (y.prev_0 - s.0)))
   let __out: F32 = y
@@ -163,9 +163,9 @@ rt fn voice.smooth.reset(inout s: voice.smooth.State) -> () {
 }
 rt fn voice.smooth.process(inout s: voice.smooth.State, params: voice.smooth.Params, inout output: Span[F32]) -> () {
   let len: U32 = len(output)
-  voice.smooth.ctl(inout s, params)
+  voice.smooth.__ctl(inout s, params)
   for i in 0:U32..len {
-    let v: F32 = voice.smooth.tick(inout s)
+    let v: F32 = voice.smooth.__tick(inout s)
     output[known i] = v
   }
 }
@@ -176,24 +176,24 @@ fn voice.smooth.render(cfg: voice.smooth.Config, params: voice.smooth.Params, fr
   voice.smooth.process(inout s, params, inout span(out))
   voice.smooth.Rendered { out: move out }
 }
-rt fn voice.voice.ctl(inout s: voice.voice.State, p: voice.voice.Params) -> () {
+rt fn voice.voice.__ctl(inout s: voice.voice.State, p: voice.voice.Params) -> () {
   let __t@9: voice.saw.Params = voice.saw.Params { f0: p.0 }
-  voice.saw.ctl(inout s.0, __t@9)
+  voice.saw.__ctl(inout s.0, __t@9)
   let __t@10: voice.resonator.Params = voice.resonator.Params { fc: p.1, bw: 80.0:F32 }
-  voice.resonator.ctl(inout s.1, __t@10)
+  voice.resonator.__ctl(inout s.1, __t@10)
   let __t@11: voice.resonator.Params = voice.resonator.Params { fc: p.2, bw: 120.0:F32 }
-  voice.resonator.ctl(inout s.2, __t@11)
+  voice.resonator.__ctl(inout s.2, __t@11)
   let __t@12: voice.smooth.Params = voice.smooth.Params { x: p.3 }
-  voice.smooth.ctl(inout s.3, __t@12)
+  voice.smooth.__ctl(inout s.3, __t@12)
 }
-rt fn voice.voice.tick(inout s: voice.voice.State) -> F32 {
-  let src@8: F32 = voice.saw.tick(inout s.0)
+rt fn voice.voice.__tick(inout s: voice.voice.State) -> F32 {
+  let src@8: F32 = voice.saw.__tick(inout s.0)
   let src@4: F32 = src@8
-  let f1@9: F32 = voice.resonator.tick(inout s.1, src@4)
+  let f1@9: F32 = voice.resonator.__tick(inout s.1, src@4)
   let f1@5: F32 = f1@9
-  let f2@10: F32 = voice.resonator.tick(inout s.2, src@4)
+  let f2@10: F32 = voice.resonator.__tick(inout s.2, src@4)
   let f2@6: F32 = f2@10
-  let _out.smooth_0: F32 = voice.smooth.tick(inout s.3)
+  let _out.smooth_0: F32 = voice.smooth.__tick(inout s.3)
   let __out: F32 = ((f1@5 + f2@6) * _out.smooth_0)
   __out
 }
@@ -219,9 +219,9 @@ rt fn voice.voice.reset(inout s: voice.voice.State) -> () {
 }
 rt fn voice.voice.process(inout s: voice.voice.State, params: voice.voice.Params, inout output: Span[F32]) -> () {
   let len: U32 = len(output)
-  voice.voice.ctl(inout s, params)
+  voice.voice.__ctl(inout s, params)
   for i in 0:U32..len {
-    let v: F32 = voice.voice.tick(inout s)
+    let v: F32 = voice.voice.__tick(inout s)
     output[known i] = v
   }
 }
@@ -232,15 +232,15 @@ fn voice.voice.render(cfg: voice.voice.Config, params: voice.voice.Params, frame
   voice.voice.process(inout s, params, inout span(out))
   voice.voice.Rendered { out: move out }
 }
-fn voice.voice.params_default() -> voice.voice.Params sret {
+fn voice.voice.__params_default() -> voice.voice.Params sret {
   voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }
 }
-rt fn voice.echo.ctl(inout s: voice.echo.State, p: voice.echo.Params) -> () {
+rt fn voice.echo.__ctl(inout s: voice.echo.State, p: voice.echo.Params) -> () {
   s.1 = p.1
   let d: F32 = (p.0 * s.0)
   s.2 = d
 }
-rt fn voice.echo.tick(inout s: voice.echo.State, x: F32) -> F32 {
+rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
   let y.vdelay_0.d: F32 = s.2
   let y.vdelay_0.dc: F32 = if (y.vdelay_0.d >= 1.0:F32) {
     if (y.vdelay_0.d <= 96000.0:F32) {
@@ -282,10 +282,10 @@ rt fn voice.echo.process(inout s: voice.echo.State, params: voice.echo.Params, i
   if (len(output) != len) {
     panic("span lengths differ")
   }
-  voice.echo.ctl(inout s, params)
+  voice.echo.__ctl(inout s, params)
   for i in 0:U32..len {
     let x@11: F32 = input[known i]
-    let v: F32 = voice.echo.tick(inout s, x@11)
+    let v: F32 = voice.echo.__tick(inout s, x@11)
     output[known i] = v
   }
 }
@@ -299,7 +299,7 @@ fn voice.echo.render(cfg: voice.echo.Config, params: voice.echo.Params, input: S
   voice.echo.process(inout s, params, input, inout span(out))
   voice.echo.Rendered { out: move out }
 }
-fn voice.echo.params_default() -> voice.echo.Params sret {
+fn voice.echo.__params_default() -> voice.echo.Params sret {
   voice.echo.Params { time: 0.3:F32, feedback: 0.5:F32 }
 }
 rt fn voice.midi_to_hz(note: U8) -> F32 {

@@ -23,20 +23,20 @@ ONSA_STATIC_ASSERT(offsetof(echo__echo__State, onsa_poisoned) == 384020, "ECHO_E
 ONSA_STATIC_ASSERT(offsetof(echo__echo__State, onsa_initialized) == 384021, "ECHO_ECHO layout prefix (spec §12.4)");
 
 /* ---- functions ---- */
-ONSA_INLINE void echo__echo__ctl(echo__echo__State* s, const echo__echo__Params* p);
-ONSA_INLINE float echo__echo__tick(echo__echo__State* s, float x);
+ONSA_INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p);
+ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x);
 ONSA_INLINE void echo__echo__init(echo__echo__State* out, const echo__echo__Config* cfg, float sample_rate);
 ONSA_INLINE void echo__echo__reset(echo__echo__State* s);
 ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output);
-ONSA_INLINE void echo__echo__params_default(echo__echo__Params* out);
+ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out);
 
-ONSA_INLINE void echo__echo__ctl(echo__echo__State* s, const echo__echo__Params* p) {
+ONSA_INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p) {
   s->feedback = p->feedback;
   float d = (float)(p->time * s->onsa_sample_rate);
   s->d = d;
 }
 
-ONSA_INLINE float echo__echo__tick(echo__echo__State* s, float x) {
+ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   float y__vdelay_0__d = s->d;
   float y__vdelay_0__dc;
   if (y__vdelay_0__d >= 1.0f) {
@@ -90,15 +90,15 @@ ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Par
   if (output.len != len) {
     onsa_panic("span lengths differ", "echo.onsa", 30);
   }
-  echo__echo__ctl(&(*s), &(*params));
+  echo__echo____ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
-    float v = echo__echo__tick(&(*s), x);
+    float v = echo__echo____tick(&(*s), x);
     output.ptr[i] = v;
   }
 }
 
-ONSA_INLINE void echo__echo__params_default(echo__echo__Params* out) {
+ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out) {
   (*out) = ((echo__echo__Params){ .time = 0.3f, .feedback = 0.5f });
 }
 
@@ -113,7 +113,7 @@ int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
 
 void echo_echo_reset(echo_echo* s) { if (!s->onsa_initialized) return; echo__echo__reset(s); }
 
-void echo_echo_params_default(echo_echo_params* p) { echo__echo__params_default(p); }
+void echo_echo_params_default(echo_echo_params* p) { echo__echo____params_default(p); }
 
 int echo_echo_process(echo_echo* s, const echo_echo_params* p, const float* x, float* out, uint32_t frames) {
   echo__echo__Params q;

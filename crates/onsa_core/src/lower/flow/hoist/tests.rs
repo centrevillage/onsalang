@@ -34,10 +34,10 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block) -> F32 at samp
     );
     let init = phase(src, "init");
     assert!(init.contains("s.3 = t.make(cfg.0)\n"), "{init}");
-    let ctl = phase(src, "ctl");
+    let ctl = phase(src, "__ctl");
     let (h, k, out) = (at(&ctl, "s.1 = (p.0 + 1.0:F32)\n"), at(&ctl, "s.0 = k\n"), at(&ctl, "s.2 = (s.3 * p.0)\n"));
     assert!(h < k && k < out, "{ctl}");
-    let tick = phase(src, "tick");
+    let tick = phase(src, "__tick");
     assert!(tick.contains("let h: F32 = (x * s.1)\n"), "{tick}");
     assert!(tick.contains("((h + (x * s.2)) + (s.0 * x))"), "{tick}");
     assert!(!tick.contains("make") && !tick.contains("s.3"), "{tick}");
@@ -53,10 +53,10 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
   let k = prev~((level * 2.0) at sample)
   k + lp~(x, level + 1.0) * x
 }";
-    let ctl = phase(src, "ctl");
+    let ctl = phase(src, "__ctl");
     assert!(ctl.contains("s.2 = (p.0 * 2.0:F32)\n"), "{ctl}");
     assert!(ctl.contains("t.lp.Params { g: (p.0 + 1.0:F32) }"), "{ctl}");
-    let tick = phase(src, "tick");
+    let tick = phase(src, "__tick");
     assert!(tick.contains("s.0 = s.2\n"), "{tick}");
     assert!(!tick.contains("2.0:F32"), "{tick}");
 }
@@ -77,7 +77,7 @@ fn a_guarded_field_is_written_under_its_condition() {
   let t = if n == 0 { panic(\"bad n\") } else { x }
   p + m + t + (if q || r { 1.0 } else { 0.0 })
 }";
-    let ctl = phase(src, "ctl");
+    let ctl = phase(src, "__ctl");
     let want = [
         "  s.1 = (p@11.0 != 0:I32)\n  if s.1 {\n    s.2 = round.I32.F32((100:I32 / p@11.0))\n  }\n",
         "  s.3 = (p@11.0 > 2:I32)\n  if s.3 {\n    s.4 = round.I32.F32((10:I32 / p@11.0))\n  }\n",
@@ -88,7 +88,7 @@ fn a_guarded_field_is_written_under_its_condition() {
     for w in want {
         assert!(ctl.contains(w), "{w}\nin\n{ctl}");
     }
-    let tick = phase(src, "tick");
+    let tick = phase(src, "__tick");
     assert!(tick.contains("(x * s.2)") && tick.contains("(s.7 + x)"), "{tick}");
     assert!(!tick.contains("100:I32"), "{tick}");
 }
@@ -109,9 +109,9 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
 }";
     let d = crate::dump::dump(&crate::tests::core(src));
     // S-1175: a `par~` whose body holds no node is named as one with no name.
-    assert!(d.contains("type t.f.a.par_0.par_0.State = struct { _hoist_0: F32 }"), "{d}");
-    assert!(d.contains("type t.f.a.par_0.State = struct { par_0: [t.f.a.par_0.par_0.State; 2] }"), "{d}");
-    assert!(d.contains("type t.f.b.par_0.State = struct { _hoist_0: F32, _hoist_1: F32 }"), "{d}");
+    assert!(d.contains("type t.f.a.par_0.par_0.__State = struct { _hoist_0: F32 }"), "{d}");
+    assert!(d.contains("type t.f.a.par_0.__State = struct { par_0: [t.f.a.par_0.par_0.__State; 2] }"), "{d}");
+    assert!(d.contains("type t.f.b.par_0.__State = struct { _hoist_0: F32, _hoist_1: F32 }"), "{d}");
     let init = phase(src, "init");
     // The argument of `make` with the check of `i + j` is taken before the
     // call (the normal form, R2).
@@ -119,10 +119,10 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
     assert!(init.contains(nested), "{init}");
     assert!(init.contains("for i@6 in 0:U32..2:U32 {\n    s.1[known i@6].1 = round.U32.F32(i@6)\n"), "{init}");
     assert_eq!(init.matches("for ").count(), 3, "{init}");
-    let ctl = phase(src, "ctl");
+    let ctl = phase(src, "__ctl");
     assert!(ctl.contains("for i@6 in 0:U32..2:U32 {\n    s.1[known i@6].0 = (p.0 * s.1[known i@6].1)\n"), "{ctl}");
     assert_eq!(ctl.matches("for ").count(), 1, "{ctl}");
-    let tick = phase(src, "tick");
+    let tick = phase(src, "__tick");
     // The values of the `par`s are `Build`s, each of a variable of its own (`Replicas::build`).
     let (a, b) = ("(x * s.0[known __i@8].0[known __j].0)", "(x * s.1[known __i@12].0)");
     assert!(tick.contains(a) && tick.contains(b), "{tick}");
@@ -144,7 +144,7 @@ pub flow f(x: F32 at sample, o: Option[I32] at block, n: I32 at block) -> F32 at
     None => x,
   }
 }";
-    let ctl = phase(src, "ctl");
+    let ctl = phase(src, "__ctl");
     let open = "if ((__arm == 4:U32) && (tag(p.0) == 1:U8)) {\n";
     let first = at(&ctl, &format!("{open}    s.4 = (p.1 > 7:I32)\n"));
     let second = at(&ctl, &format!("{open}    let v: I32 = payload(p.0, Some, 0)\n    s.5 = (v > (100:I32 / p.1))\n"));
@@ -179,14 +179,14 @@ flow g4(a: U32 at (sample * 4)) -> U32 at sample { a[0] + a[1] + a[2] + a[3] }
         let src =
             format!("{head}pub flow f(p: U32 at block) -> U32 at sample {{\n  let h = cnt~(p).down~(2)\n  {body}\n}}");
         let m = crate::tests::core(&src);
-        let tick = crate::dump::dump_item(&m, "t.f.tick");
+        let tick = crate::dump::dump_item(&m, "t.f.__tick");
         let ring = tick.lines().find(|l| l.contains(")] = ")).unwrap_or_default();
         // Of a replica, in `tick` its value is a `Build` of the variable `__i` (`Replicas::build`).
         let read = ring.rsplit(" = ").next().unwrap_or_default().replace("[known __i]", "[known i]");
         assert!(read.starts_with("s."), "{body}: no ring written of a field in:\n{tick}");
-        let slow = crate::dump::dump_item(&m, "t.f.tick_2");
+        let slow = crate::dump::dump_item(&m, "t.f.__tick_2");
         let write = at(&slow, &format!("{read} = (h + 1:U32)\n"));
-        let call = slow.find("t.g2.tick(").or(slow.find("t.g4.tick(")).unwrap_or(usize::MAX);
+        let call = slow.find("t.g2.__tick(").or(slow.find("t.g4.__tick(")).unwrap_or(usize::MAX);
         assert!(write < call, "{body}: the field written after the call:\n{slow}");
     }
 }
@@ -207,7 +207,7 @@ pub flow f(x: F32 at sample, g: Bool at sample, i: I32 at init) -> F32 at sample
   let d = match~ g { true if (s.on at sample) => lp~(x), _ => x }
   a + b[0] + c + d
 }";
-    let slow = phase(src, "tick_4");
+    let slow = phase(src, "__tick_4");
     let free = "  s@11.7 = s@4.0\n";
     let held = "  if s@11.6 {\n    s@11.8 = (s@4.0 * 3.0:F32)\n  }\n";
     let each = "  for j@9 in 0:U32..3:U32 {\n    s@11.2[known j@9].0 = s@4.0\n  }\n";
@@ -227,6 +227,6 @@ pub flow f(x: F32 at sample) -> F32 at sample {
   let r = sample_rate()
   match~ r > 2.0 { true if ((s.q * 2.0) at sample) > 3.0 && (s.vel at sample) > 12.0 => lp~(x), _ => lp~(x + 1.0) }
 }";
-    let slow = phase(src, "tick_4");
+    let slow = phase(src, "__tick_4");
     assert_eq!((slow.matches(" = s@2.0\n").count(), slow.matches("* 2.0:F32)\n").count()), (1, 1), "{slow}");
 }

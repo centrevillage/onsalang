@@ -198,7 +198,7 @@ fn assert_through_the_pointer(form: &Form) {
 }
 
 fn assert_tick_is_checked(form: &Form) {
-    let tick = definition(generated_c(), &format!("{}__tick", form.flow));
+    let tick = definition(generated_c(), &format!("{}____tick", form.flow));
     assert!(
         tick.contains("onsa_idx("),
         "`tick` of the form `{}` must keep the checked indices of the sample stage (§11.6, §9.2):\n{tick}",
@@ -281,7 +281,7 @@ fn a_user_rt_fn_that_a_flow_calls_keeps_its_checked_index() {
     assert!(pick.contains("onsa_idx("), "the checked index of the user's `rt fn` is gone:\n{pick}");
     // And `process` of each form reaches it only through `tick`, which calls it (the flow is not changed).
     for form in [&ONE_SPAN, &PLANAR, &STRUCT_IO] {
-        let tick = definition(generated_c(), &format!("{}__tick", form.flow));
+        let tick = definition(generated_c(), &format!("{}____tick", form.flow));
         assert!(tick.contains("m__pick("), "`tick` of the form `{}` does not call `pick`:\n{tick}", form.what);
     }
 }

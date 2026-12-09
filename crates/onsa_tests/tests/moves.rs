@@ -253,8 +253,8 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
     let m = source(TABLE_SRC);
     let table: &[(&str, &[MoveKind])] = &[
         ("t.three", &[Branch]),
-        ("t.m4.tick", &[Branch]),
-        ("t.m5.tick", &[Branch]),
+        ("t.m4.__tick", &[Branch]),
+        ("t.m5.__tick", &[Branch]),
         // A `return` (of a call): the tail `a` is no NRVO, copied.
         ("t.early", &[Copy]),
         // R-80 (`tests/review-phase1/parent/r80/`): `return b` and the tail

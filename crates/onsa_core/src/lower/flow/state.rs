@@ -131,7 +131,7 @@ fn node_field_ty(
         (PlanKind::Par { fields, count, .. }, Part::Own) => {
             let inner = state_fields(lw, (flow, &mut *states), decls, info, fields)?;
             let (inner, known) = inner.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
-            let tname = format!("{}.{}.State", lw.qual_name(flow), n.path);
+            let tname = super::generated_name(&format!("{}.{}", lw.qual_name(flow), n.path), FlowTy::State.name());
             // The state of a replica is a flow's state (§4.6).
             let tid = lw.new_type(tname, TypeDefKind::Struct { fields: inner }, false);
             states.push((tid, known));

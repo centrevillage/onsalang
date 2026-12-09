@@ -1090,7 +1090,7 @@ pub(super) fn fn_id(m: &Module, name: &str) -> FnId {
 /// `m` with a call of `ev_1(inout s, i, j, 0)` of the arguments `i` and `j`
 /// (given the parameters of `tick`) at the end of `tick`, verified.
 fn calls_ev_1(mut m: Module, args: impl FnOnce(&[Param]) -> (Expr, Expr)) -> Result<(), VerifyError> {
-    let (tick, ev_1) = (fn_id(&m, "f.tick"), fn_id(&m, "f.ev_1"));
+    let (tick, ev_1) = (fn_id(&m, "f.__tick"), fn_id(&m, "f.__ev_1"));
     let ps = m.fns[tick.0 as usize].params.clone();
     let s = Expr::new(ps[0].ty, sp(), ExprKind::Local(ps[0].local));
     let (i, j) = args(&ps);
@@ -1109,7 +1109,7 @@ fn calls_ev_1(mut m: Module, args: impl FnOnce(&[Param]) -> (Expr, Expr)) -> Res
 #[test]
 fn an_argument_of_a_parameter_of_a_record_is_proved_of_it() {
     let m = replicas();
-    let (ev_0, ev_1) = (fn_id(&m, "f.ev_0"), fn_id(&m, "f.ev_1"));
+    let (ev_0, ev_1) = (fn_id(&m, "f.__ev_0"), fn_id(&m, "f.__ev_1"));
     let local = |f: FnId, name: &str| {
         let f = &m.fns[f.0 as usize];
         f.params.iter().map(|p| p.local).find(|l| f.locals[l.0 as usize].name == name).expect("a parameter")
@@ -1135,7 +1135,7 @@ fn an_argument_of_a_parameter_of_a_record_is_proved_of_it() {
 #[test]
 fn a_record_is_of_a_parameter_of_a_value_of_a_stage_of_an_event() {
     let m = replicas();
-    let (tick, ev_0) = (fn_id(&m, "f.tick"), fn_id(&m, "f.ev_0"));
+    let (tick, ev_0) = (fn_id(&m, "f.__tick"), fn_id(&m, "f.__ev_0"));
     let f = |id: FnId| m.fns[id.0 as usize].clone();
     let (x, s) = (f(tick).params.last().expect("x").local, f(ev_0).params[0].local);
     let local = f(ev_0).locals.iter().position(|l| l.name == "__event").expect("a local of a let");

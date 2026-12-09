@@ -14,7 +14,7 @@ pub flow open(x: F32 at sample) -> F32 at sample {\n  let xs = [x, x, x, x]\n  p
 /// The Core of the tick of the flow `t.<name>` of [`SRC`].
 fn tick(name: &str) -> String {
     thread_local!(static M: crate::ir::Module = crate::tests::core(SRC));
-    M.with(|m| crate::dump::dump_item(m, &format!("t.{name}.tick")))
+    M.with(|m| crate::dump::dump_item(m, &format!("t.{name}.__tick")))
 }
 
 /// An index at the length, past it in a nested array, and a named constant

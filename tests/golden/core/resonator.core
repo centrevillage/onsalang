@@ -5,7 +5,7 @@ type resonator.resonator.Rendered = struct { out: Buf[F32] }
 const std.core.num.F32.PI: F32 = 3.1415927:F32
 const resonator.resonator.SIZE: U32 = 28:U32
 const resonator.resonator.BULK_SIZE: U32 = 0:U32
-rt fn resonator.resonator.ctl(inout s: resonator.resonator.State, p: resonator.resonator.Params) -> () {
+rt fn resonator.resonator.__ctl(inout s: resonator.resonator.State, p: resonator.resonator.Params) -> () {
   let r: F32 = math.exp.F32(((-(const std.core.num.F32.PI * p.1)) / s.0))
   let w: F32 = (((2.0:F32 * const std.core.num.F32.PI) * p.0) / s.0)
   let b1: F32 = ((2.0:F32 * r) * math.cos.F32(w))
@@ -14,7 +14,7 @@ rt fn resonator.resonator.ctl(inout s: resonator.resonator.State, p: resonator.r
   s.2 = b2
   s.5 = (1.0:F32 - r)
 }
-rt fn resonator.resonator.tick(inout s: resonator.resonator.State, x: F32) -> F32 {
+rt fn resonator.resonator.__tick(inout s: resonator.resonator.State, x: F32) -> F32 {
   let y1@11: F32 = s.3
   let y1@7: F32 = y1@11
   let y2@12: F32 = s.4
@@ -43,10 +43,10 @@ rt fn resonator.resonator.process(inout s: resonator.resonator.State, params: re
   if (len(output) != len) {
     panic("span lengths differ")
   }
-  resonator.resonator.ctl(inout s, params)
+  resonator.resonator.__ctl(inout s, params)
   for i in 0:U32..len {
     let x@16: F32 = input[known i]
-    let v: F32 = resonator.resonator.tick(inout s, x@16)
+    let v: F32 = resonator.resonator.__tick(inout s, x@16)
     output[known i] = v
   }
 }

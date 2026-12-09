@@ -224,7 +224,7 @@ pub(super) enum Keep {
     Kept,
 }
 
-/// `<flow>._reset_kept(inout s)` of the flow `flow` (§11.10), made once when
+/// `<flow>.__reset_kept(inout s)` of the flow `flow` (§11.10), made once when
 /// a `.reset_if~` of an instance of it is first lowered: the fields of a
 /// tick read faster at `T.default()` ([`defaults`]) and each node back to
 /// its start ([`reset_node`] that keeps), of an instance its own (made
@@ -237,7 +237,7 @@ pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: DefId, span: Span) -> R<
     let a: &onsa_sema::Analysis = lw.a;
     let info = a.flows.get(&flow).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
     let at = a.def(flow).span;
-    let f = super::push_fn(lw, format!("{}._reset_kept", lw.qual_name(flow)), true, at);
+    let f = super::push_fn(lw, super::generated_name(&lw.qual_name(flow), "reset_kept"), true, at);
     lw.flow_fns.get_mut(&flow).into_iter().for_each(|x| x.reset_kept = Some(f));
     lw.m.flows.iter_mut().filter(|m| m.fns.flow == flow).for_each(|m| m.fns.reset_kept = Some(f));
     let mut g = Gen::of(lw, (flow, at), info, ClockStage::Init, Types::UNIT)?;

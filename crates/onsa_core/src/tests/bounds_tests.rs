@@ -608,7 +608,7 @@ fn ring() -> Module {
 
 /// The state of the flow of `m`, its type and the expression `s` of the parameter of `tick`.
 fn state(m: &Module) -> (TypeId, CTy, Expr) {
-    let (id, tick) = (m.flows[0].fns.state, m.fns.iter().find(|f| f.name == "t.f.tick").expect("tick"));
+    let (id, tick) = (m.flows[0].fns.state, m.fns.iter().find(|f| f.name == "t.f.__tick").expect("tick"));
     let p = &tick.params[0];
     (id, p.ty, Expr::new(p.ty, sp(), ExprKind::Local(p.local)))
 }
@@ -620,7 +620,7 @@ fn field(s: &Expr, i: u32) -> Expr {
 /// The module `m` with `stmts` (given `s`) at the end of the statements of `tick`, verified.
 fn tick_with(mut m: Module, stmts: impl FnOnce(&Expr) -> Vec<Stmt>) -> Result<(), crate::VerifyError> {
     let s = state(&m).2;
-    let tick = m.fns.iter_mut().find(|f| f.name == "t.f.tick").expect("tick");
+    let tick = m.fns.iter_mut().find(|f| f.name == "t.f.__tick").expect("tick");
     tick.body.as_mut().expect("a body").stmts.extend(stmts(&s));
     // The table of what a call writes is of the body before (V-29).
     m.writes = Default::default();
@@ -650,7 +650,7 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(every), Some(5)));
     assert!(env.proved(&field(&s, 2), five) && !env.proved(&field(&s, 2), four));
     // The stage proved the read and the write of the ring: the dump of `tick`.
-    let d = crate::dump::dump_item(&m, "t.f.tick");
+    let d = crate::dump::dump_item(&m, "t.f.__tick");
     assert_eq!(d.matches("s.1[known s.2]").count(), 2, "{d}");
 }
 
@@ -741,7 +741,7 @@ fn the_variable_of_the_replicas_of_a_par_is_that_of_a_for() {
     let src = "const T: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]\n\
                pub flow f(x: U32 at sample) -> [U32; 3] at sample {\n  par~ i in 2 ..< 5 { delay~(T[i + (x % 3)], 3) }\n}\n";
     let m = crate::tests::core(src);
-    let d = crate::dump::dump_item(&m, "t.f.tick");
+    let d = crate::dump::dump_item(&m, "t.f.__tick");
     assert!(d.contains("for i in 2:U32..5:U32 {") && !d.contains("let i"), "{d}");
     assert!(d.contains("const t.T[known (i + (x % 3:U32))]") && d.contains("s.0[known (i -% 2:U32)].1 ="), "{d}");
     // The index of the replicas is of no check.
@@ -1038,11 +1038,11 @@ fn known_of(m: &Module, name: &str) -> (usize, usize) {
 #[test]
 fn the_parameter_of_a_replica_has_the_values_of_its_par() {
     let m = super::verify_tests::replicas();
-    for name in ["f.ev_0", "f.ev_1"] {
+    for name in ["f.__ev_0", "f.__ev_1"] {
         let (known, all) = known_of(&m, name);
         assert!(all >= 2 && known == all, "{name}: {known} of {all}");
     }
-    let d = crate::dump::dump_item(&m, "t.f.ev_1");
+    let d = crate::dump::dump_item(&m, "t.f.__ev_1");
     assert!(d.contains("s.1[known (i -% 2:U32)].0[known j].0") && !d.contains("(i - 2:U32)"), "{d}");
     let top = "flow gen(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(x) } else { None } }
 flow fwd(m: U32 at event) -> U32 at event { Some(m) }
@@ -1053,10 +1053,10 @@ pub flow f(x: U32 at sample) -> U32 at sample {
 }
 ";
     let m = crate::tests::core(top);
-    let ev_1 = super::verify_tests::fn_id(&m, "f.ev_1");
+    let ev_1 = super::verify_tests::fn_id(&m, "f.__ev_1");
     let ranges = &m.flows.last().expect("f").fns.ranges;
     assert!(matches!(ranges[..], [Given { fn_, from: 4294967294, count: 2, .. }] if fn_ == ev_1), "{ranges:?}");
-    let (known, all) = known_of(&m, "f.ev_1");
+    let (known, all) = known_of(&m, "f.__ev_1");
     assert!(all >= 1 && known == all, "{known} of {all}");
 }
 
@@ -1077,7 +1077,7 @@ fn a_record_of_other_values_is_rejected() {
     assert_eq!(changed(2, 2), Err(Rule::V37));
     assert_eq!(changed(3, 3), Err(Rule::V37));
     let mut m = super::verify_tests::replicas();
-    let ev_1 = super::verify_tests::fn_id(&m, "f.ev_1");
+    let ev_1 = super::verify_tests::fn_id(&m, "f.__ev_1");
     let f = &mut m.fns[ev_1.0 as usize];
     let i = f.params.iter().map(|p| p.local).find(|l| f.locals[l.0 as usize].name == "i").expect("i");
     f.body.as_mut().expect("a body").stmts.push(stmt(StmtKind::Assign(Place::Local(i), u32_(0))));

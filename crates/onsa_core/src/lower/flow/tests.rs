@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 /// The `tick` of the flow `name` of `src`, as in the dump of the Core.
 fn tick(src: &str, name: &str) -> String {
-    crate::dump::dump_item(&crate::tests::core(src), &format!("t.{name}.tick"))
+    crate::dump::dump_item(&crate::tests::core(src), &format!("t.{name}.__tick"))
 }
 
 /// The place of `what` in `text`, which holds it once.
@@ -64,7 +64,8 @@ pub flow h() -> [F32; 2] at sample {
     let from = "build __k < 4 {\n    let __i: U32 = (__k +% 2:U32)\n    (x + s.0[known (__i -% 2:U32)].0)\n  }\n";
     assert!(tick(src, "g").contains(from), "{}", tick(src, "g"));
     let t = tick(src, "h");
-    let made = "  let vs@0: [F32; 3] = build __i < 3 {\n    let vs.ramp_0: F32 = t.ramp.tick(inout s.0[known __i].0)\n";
+    let made =
+        "  let vs@0: [F32; 3] = build __i < 3 {\n    let vs.ramp_0: F32 = t.ramp.__tick(inout s.0[known __i].0)\n";
     assert!(t.contains(made) && t.matches(": [F32; 3] = ").count() == 1, "{t}");
 }
 
@@ -79,7 +80,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 }";
     let t = tick(src, "f");
     assert_eq!((t.matches("for i in").count(), t.matches("build __i < 2").count()), (0, 1), "{t}");
-    assert!(at(&t, "lp.tick") < at(&t, "let __out"), "{t}");
+    assert!(at(&t, "lp.__tick") < at(&t, "let __out"), "{t}");
 }
 
 /// A flow of `n` pairs of `let`s, each pair a `let` the state keeps and a
@@ -134,10 +135,14 @@ pub flow f(x: F32 at sample, p: F32 at block, q: F32 at block) -> F32 at sample 
   if~ p > 1.0 { acc~(x) } else if q * 2.0 > 1.0 { acc~(x * (q + 1.0)) } else { x }
 }";
     let t = tick(src, "f");
-    let (taken, first, second, choice) =
-        (at(&t, "let __taken"), at(&t, "acc.tick(inout s.0"), at(&t, "acc.tick(inout s.1"), at(&t, "(__taken == 0"));
+    let (taken, first, second, choice) = (
+        at(&t, "let __taken"),
+        at(&t, "acc.__tick(inout s.0"),
+        at(&t, "acc.__tick(inout s.1"),
+        at(&t, "(__taken == 0"),
+    );
     assert!(taken < first && first < second && second < choice, "{t}");
-    let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.ctl");
+    let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.__ctl");
     let (c1, guard, c2, body) = (at(&ctl, "p@4.0 > 1.0"), at(&ctl, "if (!s."), at(&ctl, "* 2.0"), at(&ctl, "+ 1.0"));
     assert!(c1 < guard && guard < c2 && c2 < body, "{ctl}");
 }
@@ -157,8 +162,8 @@ pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
         at(&t, "let __arm: U32 = 3:U32"),
         at(&t, "if ((__arm == 3:U32) && (k == 0:U32))"),
         at(&t, "if (n > 5:U32)"),
-        at(&t, "acc.tick(inout s.0"),
-        at(&t, "acc.tick(inout s.1"),
+        at(&t, "acc.__tick(inout s.0"),
+        at(&t, "acc.__tick(inout s.1"),
         at(&t, "if (__arm == 0:U32)"),
     );
     assert!(arm < first && first < second && second < body0 && body0 < body1 && body1 < choice, "{t}");
@@ -177,7 +182,7 @@ pub flow f(x: F32 at sample, o: Option[F32] at block, n: I32 at block) -> F32 at
     None => x,
   }
 }";
-    let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.ctl");
+    let ctl = crate::dump::dump_item(&crate::tests::core(src), "t.f.__ctl");
     let (v, w, first) =
         (at(&ctl, "let __bind.v: F32 = unset"), at(&ctl, "let __bind.w: F32 = unset"), at(&ctl, "s.0 = p.0"));
     assert!(v < first && w < first, "{ctl}");
@@ -203,9 +208,9 @@ pub flow f(x: F32 at sample, o: Option[F32] at block) -> F32 at sample {
 }";
     let t = tick(src, "f");
     let (call0, call1, read, choice) =
-        (at(&t, "acc.tick(inout s.2"), at(&t, "acc.tick(inout s.4"), at(&t, "= s.1\n"), at(&t, "let __arm: U32"));
+        (at(&t, "acc.__tick(inout s.2"), at(&t, "acc.__tick(inout s.4"), at(&t, "= s.1\n"), at(&t, "let __arm: U32"));
     assert!(call0 < call1 && call1 < read && read < choice, "{t}");
-    let slow = crate::dump::dump_item(&crate::tests::core(src), "t.f.tick_4");
+    let slow = crate::dump::dump_item(&crate::tests::core(src), "t.f.__tick_4");
     let (bound, store) = (at(&slow, "__bind.b = b\n"), at(&slow, "= __bind.b\n"));
     assert!(bound < store, "{slow}");
 }
@@ -248,8 +253,8 @@ pub flow f() -> F32 at sample {
         init.contains("let __t@4: t.rate.Config = t.rate.Config {}\n  s.2 = t.rate.init(__t@4, sample_rate)"),
         "{init}"
     );
-    let slow = crate::dump::dump_item(&m, "t.f.tick_8");
-    assert!(slow.contains("t.rate.tick(inout s.1)"), "{slow}");
+    let slow = crate::dump::dump_item(&m, "t.f.__tick_8");
+    assert!(slow.contains("t.rate.__tick(inout s.1)"), "{slow}");
 }
 
 /// The flows of the tests of events, and `body` the rest of the module.
@@ -285,13 +290,20 @@ fn the_stage_of_an_event_runs_after_the_run_of_the_call_that_gives_it() {
   let d = gen~(x)
   h + (d at sample)
 }";
-    let t = event_fn(f, "f.tick");
+    let t = event_fn(f, "f.__tick");
     in_order(
         &t,
-        &["t.cnt.tick(inout", "let __event", "t.gen.tick(inout", "Some =>", "t.f.ev_0(inout s, payload(", "let __out"],
+        &[
+            "t.cnt.__tick(inout",
+            "let __event",
+            "t.gen.__tick(inout",
+            "Some =>",
+            "t.f.__ev_0(inout s, payload(",
+            "let __out",
+        ],
     );
-    let e = event_fn(f, "f.ev_0");
-    in_order(&e, &["ev: U32) -> ()", "t.cnt.ev_0(inout", "let d: U32 = ev\n", "= d\n}"]);
+    let e = event_fn(f, "f.__ev_0");
+    in_order(&e, &["ev: U32) -> ()", "t.cnt.__ev_0(inout", "let d: U32 = ev\n", "= d\n}"]);
     assert!(!e.contains("t.gen."), "{e}");
 }
 
@@ -304,10 +316,10 @@ fn a_call_that_takes_its_own_event_ticks_before_it_is_read() {
   let d = part~(x, prev~(^d))
   d at sample
 }";
-    let t = event_fn(f, "f.tick");
-    in_order(&t, &["t.part.tick(inout", "t.f.ev_0("]);
-    assert!(!t.contains("t.part.ev_0"), "{t}");
-    in_order(&event_fn(f, "f.ev_0"), &["d.prev_0: U32 = s.", "t.part.ev_0(inout", "let d: U32 = ev\n", "= d\n}"]);
+    let t = event_fn(f, "f.__tick");
+    in_order(&t, &["t.part.__tick(inout", "t.f.__ev_0("]);
+    assert!(!t.contains("t.part.__ev_0"), "{t}");
+    in_order(&event_fn(f, "f.__ev_0"), &["d.prev_0: U32 = s.", "t.part.__ev_0(inout", "let d: U32 = ev\n", "= d\n}"]);
 }
 
 /// S-1236: one event of two inputs is a tick of each, in their order, and
@@ -319,7 +331,7 @@ fn the_events_of_the_first_tick_are_before_the_second() {
   let e = both~(m, m)
   e at sample
 }";
-    in_order(&event_fn(f, "f.ev_0"), &["t.both.ev_0(inout", "t.f.ev_1(inout s, payload(", "t.both.ev_1(inout"]);
+    in_order(&event_fn(f, "f.__ev_0"), &["t.both.__ev_0(inout", "t.f.__ev_1(inout s, payload(", "t.both.__ev_1(inout"]);
 }
 
 /// An output that is the event of a call goes through the functions from the
@@ -334,12 +346,12 @@ fn the_functions_on_the_way_give_the_event_of_the_output() {
 }
 pub flow f(x: U32 at sample) -> U32 at sample { cnt~(line~(x)) }";
     let option = "std.core.Option__U32";
-    let (t, a, b) = (event_fn(f, "line.tick"), event_fn(f, "line.ev_0"), event_fn(f, "line.ev_1"));
+    let (t, a, b) = (event_fn(f, "line.__tick"), event_fn(f, "line.__ev_0"), event_fn(f, "line.__ev_1"));
     in_order(
         &t,
-        &[&format!("let __out: {option} = {option}.None"), "__out = t.line.ev_0(", "t.fwd.tick(", "  __out\n}"],
+        &[&format!("let __out: {option} = {option}.None"), "__out = t.line.__ev_0(", "t.fwd.__tick(", "  __out\n}"],
     );
-    in_order(&a, &[&format!("let __out: {option} = {option}.None"), "__out = t.line.ev_1(", "= n\n", "  __out\n}"]);
+    in_order(&a, &[&format!("let __out: {option} = {option}.None"), "__out = t.line.__ev_1(", "= n\n", "  __out\n}"]);
     in_order(&b, &[&format!("let __out: {option} = {option}.Some(b)"), "  __out\n}"]);
     // No function of the boundary of a flow with an event (W10-07).
     let m = crate::tests::core(&events(f));
@@ -358,7 +370,10 @@ fn a_condition_of_an_event_is_kept_before_the_stage_of_the_event() {
   let z = gen~(x)
   y
 }";
-    in_order(&event_fn(f, "f.tick"), &["let y.prev_0@5: Bool = s.0\n", "t.gen.tick(", "t.f.ev_0(", "if y.prev_0@5 {"]);
+    in_order(
+        &event_fn(f, "f.__tick"),
+        &["let y.prev_0@5: Bool = s.0\n", "t.gen.__tick(", "t.f.__ev_0(", "if y.prev_0@5 {"],
+    );
 }
 
 /// §3.5: a field read as a condition is kept in a local only in a function
@@ -396,8 +411,8 @@ fn what_a_delay_stores_of_events_is_read_where_it_is_written() {
   let d = gen~(x)
   q
 }";
-    let t = event_fn(f, "f.tick");
-    let (inner, outer) = (at(&t, "t.gen.tick(inout s.3, __t"), at(&t, "let k: U32"));
+    let t = event_fn(f, "f.__tick");
+    let (inner, outer) = (at(&t, "t.gen.__tick(inout s.3, __t"), at(&t, "let k: U32"));
     // The reads of the state (the `let q@` of the `prev~` is after them).
     let state = |r: usize| t[r..].lines().next().is_some_and(|l| l.contains(": U32 = s."));
     let reads: Vec<usize> = t.match_indices("let q@").map(|x| x.0).filter(|&r| state(r)).collect();
@@ -414,18 +429,18 @@ fn what_a_delay_stores_of_events_is_read_where_it_is_written() {
   q
 }
 flow gen4(x: U32 at (sample / 4)) -> U32 at event { Some(x) }";
-    let t = event_fn(f, "f.tick_4");
+    let t = event_fn(f, "f.__tick_4");
     in_order(
         &t,
         &[
             "let q._hoist_0: U32 = s.",
             "let k: U32",
-            "t.gen4.tick_4(",
-            "t.f.ev_0(",
+            "t.gen4.__tick_4(",
+            "t.f.__ev_0(",
             "= (q._hoist_0 * 2:U32)\n  s.5 = (__t + k)",
         ],
     );
-    assert!(!event_fn(f, "f.tick").contains("_hoist"), "{t}");
+    assert!(!event_fn(f, "f.__tick").contains("_hoist"), "{t}");
 }
 
 /// S-1250: a reset that an event ticks between the place a delay is written
@@ -441,13 +456,13 @@ fn the_reset_of_an_event_in_the_stage_of_a_delay_is_after_its_store() {
   y
 }
 pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).reset_if~(c) }";
-    let t = event_fn(f, "inner.tick");
+    let t = event_fn(f, "inner.__tick");
     in_order(
         &t,
         &[
             "s.3 = true",
-            "t.gen.tick(",
-            "t.inner.ev_0(",
+            "t.gen.__tick(",
+            "t.inner.__ev_0(",
             "let y.prev_0: U32 = s.2",
             "s.2 = x\n",
             "s.3 = false",
@@ -456,10 +471,10 @@ pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).res
             "s.2 = 9:U32",
         ],
     );
-    let ev = event_fn(f, "inner.ev_0");
+    let ev = event_fn(f, "inner.__ev_0");
     in_order(&ev, &["if (e > 5:U32) {", "if s.3 {", "s.4 = true", "} else {", "s.2 = 9:U32"]);
     in_order(&event_fn(f, "inner.reset"), &["s.2 = 9:U32", "s.3 = false", "s.4 = false"]);
-    let kept = event_fn(f, "inner._reset_kept");
+    let kept = event_fn(f, "inner.__reset_kept");
     assert!(kept.contains("s.2 = 9:U32") && !kept.contains("s.3") && !kept.contains("s.4"), "{kept}");
 }
 
@@ -475,20 +490,20 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
   let r = par~ i in 0..<2 { par~ j in 1..<4 { cnt~(stamp~(gen~(x * i + j))) } }
   r[0][1] + r[1][2]
 }";
-    let t = event_fn(f, "f.tick");
+    let t = event_fn(f, "f.__tick");
     let build = ["build __i < 2", "build __k < 3", "let __j: U32 = (__k +% 1:U32)"];
-    in_order(&t, &[build[0], build[1], build[2], "t.f.ev_0(inout s, t, __i, __j, payload("]);
+    in_order(&t, &[build[0], build[1], build[2], "t.f.__ev_0(inout s, t, __i, __j, payload("]);
     assert!(!t.contains("ev_1"), "{t}");
-    let e = event_fn(f, "f.ev_0");
+    let e = event_fn(f, "f.__ev_0");
     // The place of the replica, the variable less the first (`-%`), proved
     // in range of the values the callers give the parameters (V-37): no check.
     let place = "s.1[known i].0[known (j -% 1:U32)]";
-    let call = format!("t.stamp.ev_0(inout {place}.1, t, ev)");
+    let call = format!("t.stamp.__ev_0(inout {place}.1, t, ev)");
     in_order(&e, &["inout s: t.f.State, t: U32, i: U32, j: U32, ev: U32) -> ()", &call]);
-    in_order(&e, &[&call, "t.f.ev_1(inout s, i, j, payload("]);
-    let e1 = event_fn(f, "f.ev_1");
+    in_order(&e, &[&call, "t.f.__ev_1(inout s, i, j, payload("]);
+    let e1 = event_fn(f, "f.__ev_1");
     let header = "inout s: t.f.State, i: U32, j: U32, ev: U32) -> ()";
-    in_order(&e1, &[header, &format!("t.cnt.ev_0(inout {place}.0, ev)")]);
+    in_order(&e1, &[header, &format!("t.cnt.__ev_0(inout {place}.0, ev)")]);
     assert!(!e.contains("for ") && !e1.contains("for "), "{e}{e1}");
     let f = "pub flow f(x: U32 at sample) -> U32 at sample {
   let d = gen~(x)
@@ -497,16 +512,16 @@ fn the_stage_of_a_call_in_a_par_is_of_the_replica_that_gave_the_event() {
   }
   r[0] + r[1]
 }";
-    let e = event_fn(f, "f.ev_0");
+    let e = event_fn(f, "f.__ev_0");
     in_order(
         &e,
         &[
             "(inout s: t.f.State, ev: U32) -> ()",
             "for i in 4294967294:U32..=4294967295:U32",
-            "t.f.ev_1(inout s, i, payload(",
+            "t.f.__ev_1(inout s, i, payload(",
         ],
     );
-    let e = event_fn(f, "f.ev_1");
+    let e = event_fn(f, "f.__ev_1");
     in_order(
         &e,
         &[
@@ -533,7 +548,7 @@ fn what_a_delay_stores_of_events_in_a_par_is_read_of_each_replica() {
   let d: U32 = gen~(x)
   o[0] + o[1]
 }";
-    let t = event_fn(f, "f.tick");
+    let t = event_fn(f, "f.__tick");
     let parts = [
         "let __early",
         "let o@",
@@ -548,7 +563,7 @@ fn what_a_delay_stores_of_events_in_a_par_is_read_of_each_replica() {
         &t,
         &[
             "let __early.o.prev_0: [[[U32; 4]; 3]; 2] = unset",
-            "t.gen.tick(",
+            "t.gen.__tick(",
             "(x + __early.o.prev_0[known i][known __j][known (__l -% 1:U32)])",
         ],
     );
@@ -562,10 +577,10 @@ fn the_stage_of_an_event_takes_the_time_of_its_position() {
   let b = stamp~(a)
   b at sample
 }";
-    at(&event_fn(f, "f.tick"), "t.f.ev_0(inout s, t, payload(");
+    at(&event_fn(f, "f.__tick"), "t.f.__ev_0(inout s, t, payload(");
     in_order(
-        &event_fn(f, "f.ev_0"),
-        &["(inout s: t.f.State, t: U32, ev: U32)", "t.stamp.ev_0(inout s.", "t.f.ev_1(inout s, payload("],
+        &event_fn(f, "f.__ev_0"),
+        &["(inout s: t.f.State, t: U32, ev: U32)", "t.stamp.__ev_0(inout s.", "t.f.__ev_1(inout s, payload("],
     );
 }
 
@@ -580,7 +595,7 @@ fn a_tick_gives_several_events_in_an_array_in_their_order() {
     let f = "flow two() -> U32 at event { let d = gen~(1).up~(2)\n  let b = fwd~(d)\n  Some(b) }
 flow four() -> U32 at event { let d = two~().up~(2)\n  Some(d) }
 pub flow f() -> U32 at sample { cnt~(four~()) }";
-    let t = event_fn(f, "two.tick");
+    let t = event_fn(f, "two.__tick");
     // The event is made in its place (S-1264's P2): no temporary.
     assert!(!t.contains("let __t"), "{t}");
     in_order(
@@ -592,15 +607,15 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             "for __j",
             "Some => {",
             "alias inout __gave: std.core.Option__U32 = __out[known (__n & 1:U32)]",
-            "__gave = t.two.ev_0(inout s, payload(__event, Some, 0))\n",
+            "__gave = t.two.__ev_0(inout s, payload(__event, Some, 0))\n",
             "__n = (__n + 1:U32)",
             "_ => {",
         ],
     );
-    let e = event_fn(f, "two.ev_0");
-    in_order(&e, &["-> std.core.Option__U32", "__out = t.two.ev_1(inout s, payload(__event, Some, 0))"]);
-    let t = event_fn(f, "four.tick");
-    let events = "let __events: [std.core.Option__U32; 2] = t.two.tick(inout s.0)";
+    let e = event_fn(f, "two.__ev_0");
+    in_order(&e, &["-> std.core.Option__U32", "__out = t.two.__ev_1(inout s, payload(__event, Some, 0))"]);
+    let t = event_fn(f, "four.__tick");
+    let events = "let __events: [std.core.Option__U32; 2] = t.two.__tick(inout s.0)";
     in_order(
         &t,
         &[
@@ -610,13 +625,20 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             "for __i",
             "= __events[known __i]",
             "alias inout __gave: std.core.Option__U32 = __out[known (__n & 3:U32)]",
-            "__gave = t.four.ev_0(",
+            "__gave = t.four.__ev_0(",
         ],
     );
-    let t = event_fn(f, "f.tick");
+    let t = event_fn(f, "f.__tick");
     in_order(
         &t,
-        &["-> U32", "t.four.tick(inout s.", "for __i", "= __events[known __i]", "t.f.ev_0(inout s, ", "t.cnt.tick("],
+        &[
+            "-> U32",
+            "t.four.__tick(inout s.",
+            "for __i",
+            "= __events[known __i]",
+            "t.f.__ev_0(inout s, ",
+            "t.cnt.__tick(",
+        ],
     );
     assert!(!t.contains("__n"), "{t}");
 }
@@ -630,7 +652,7 @@ fn the_place_of_the_next_event_is_masked_in_an_array_of_a_power_of_two() {
     let f = "flow jv() -> U32 at event { Some(sample_tick()) }
 flow w3() -> U32 at event { Some(jv~().up~(8).when~(sample_tick() % 3 == 0)) }
 pub flow f() -> U32 at sample { cnt~(w3~()) }";
-    let t = event_fn(f, "w3.tick");
+    let t = event_fn(f, "w3.__tick");
     let at = "alias inout __gave: std.core.Option__U32 = __out[known (__n & 7:U32)]";
     in_order(&t, &["-> [std.core.Option__U32; 8]", "let __n: U32 = 0:U32", at, "__n = (__n + 1:U32)"]);
     use crate::ir::*;
@@ -657,11 +679,11 @@ fn the_time_of_an_event_in_an_up_is_of_its_run_0() {
   let b = stamp~(d).up~(4).down~(2)
   (a at sample) + (b at sample)
 }";
-    let e = event_fn(f, "f.ev_0");
+    let e = event_fn(f, "f.__ev_0");
     let parts = [
         "((t << 1:U32) | 0:U32)",
-        "t.stamp.ev_0(inout s.",
-        "t.f.ev_1(",
+        "t.stamp.__ev_0(inout s.",
+        "t.f.__ev_1(",
         "((t >> 1:U32) | (t_hi << 31:U32))",
         " << 2:U32) | 0:U32)",
     ];

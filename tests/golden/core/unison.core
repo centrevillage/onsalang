@@ -1,4 +1,4 @@
-type unison.unison.State = struct { saws: [unison.unison.saws.State; 4], _poisoned: Bool, _initialized: Bool }
+type unison.unison.State = struct { saws: [unison.unison.saws.__State; 4], _poisoned: Bool, _initialized: Bool }
 type unison.unison.Config = struct {}
 type unison.unison.Params = struct { f0: F32, detune: F32 }
 type unison.unison.Rendered = struct { out: Buf[F32] }
@@ -6,17 +6,17 @@ type unison.saw.State = struct { _sample_rate: F32, phase.prev_0: F32, phase._ho
 type unison.saw.Config = struct {}
 type unison.saw.Params = struct { f0: F32 }
 type unison.saw.Rendered = struct { out: Buf[F32] }
-type unison.unison.saws.State = struct { saw_0: unison.saw.State, _hoist_0: F32 }
+type unison.unison.saws.__State = struct { saw_0: unison.saw.State, _hoist_0: F32 }
 const unison.UNISON: U32 = 4:U32
 const unison.saw.SIZE: U32 = 16:U32
 const unison.saw.BULK_SIZE: U32 = 0:U32
 const unison.unison.SIZE: U32 = 84:U32
 const unison.unison.BULK_SIZE: U32 = 0:U32
 const std.core.num.F32.ZERO: F32 = 0.0:F32
-rt fn unison.saw.ctl(inout s: unison.saw.State, p: unison.saw.Params) -> () {
+rt fn unison.saw.__ctl(inout s: unison.saw.State, p: unison.saw.Params) -> () {
   s.2 = (p.0 / s.0)
 }
-rt fn unison.saw.tick(inout s: unison.saw.State) -> F32 {
+rt fn unison.saw.__tick(inout s: unison.saw.State) -> F32 {
   let phase.prev_0: F32 = s.1
   let phase: F32 = unison.wrap01((phase.prev_0 + s.2))
   let __out: F32 = ((2.0:F32 * phase) - 1.0:F32)
@@ -36,9 +36,9 @@ rt fn unison.saw.reset(inout s: unison.saw.State) -> () {
 }
 rt fn unison.saw.process(inout s: unison.saw.State, params: unison.saw.Params, inout output: Span[F32]) -> () {
   let len: U32 = len(output)
-  unison.saw.ctl(inout s, params)
+  unison.saw.__ctl(inout s, params)
   for i in 0:U32..len {
-    let v: F32 = unison.saw.tick(inout s)
+    let v: F32 = unison.saw.__tick(inout s)
     output[known i] = v
   }
 }
@@ -52,15 +52,15 @@ fn unison.saw.render(cfg: unison.saw.Config, params: unison.saw.Params, frames: 
 rt fn unison.wrap01(x: F32) -> F32 {
   (x - math.floor.F32(x))
 }
-rt fn unison.unison.ctl(inout s: unison.unison.State, p: unison.unison.Params) -> () {
+rt fn unison.unison.__ctl(inout s: unison.unison.State, p: unison.unison.Params) -> () {
   for i in 0:U32..4:U32 {
     let __t: unison.saw.Params = unison.saw.Params { f0: (p.0 * (1.0:F32 + (p.1 * s.0[known i].1))) }
-    unison.saw.ctl(inout s.0[known i].0, __t)
+    unison.saw.__ctl(inout s.0[known i].0, __t)
   }
 }
-rt fn unison.unison.tick(inout s: unison.unison.State) -> F32 {
+rt fn unison.unison.__tick(inout s: unison.unison.State) -> F32 {
   let saws@2: [F32; 4] = build __i < 4 {
-    let saws.saw_0: F32 = unison.saw.tick(inout s.0[known __i].0)
+    let saws.saw_0: F32 = unison.saw.__tick(inout s.0[known __i].0)
     saws.saw_0
   }
   let __out: F32 = (std.math.sum__F32__4(saws@2) * 0.25:F32)
@@ -84,9 +84,9 @@ rt fn unison.unison.reset(inout s: unison.unison.State) -> () {
 }
 rt fn unison.unison.process(inout s: unison.unison.State, params: unison.unison.Params, inout output: Span[F32]) -> () {
   let len: U32 = len(output)
-  unison.unison.ctl(inout s, params)
+  unison.unison.__ctl(inout s, params)
   for i@8 in 0:U32..len {
-    let v: F32 = unison.unison.tick(inout s)
+    let v: F32 = unison.unison.__tick(inout s)
     output[known i@8] = v
   }
 }

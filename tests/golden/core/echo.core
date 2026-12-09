@@ -5,12 +5,12 @@ type echo.echo.Rendered = struct { out: Buf[F32] }
 const echo.MAX_ECHO: U32 = 96000:U32
 const echo.echo.SIZE: U32 = 384024:U32
 const echo.echo.BULK_SIZE: U32 = 0:U32
-rt fn echo.echo.ctl(inout s: echo.echo.State, p: echo.echo.Params) -> () {
+rt fn echo.echo.__ctl(inout s: echo.echo.State, p: echo.echo.Params) -> () {
   s.1 = p.1
   let d: F32 = (p.0 * s.0)
   s.2 = d
 }
-rt fn echo.echo.tick(inout s: echo.echo.State, x: F32) -> F32 {
+rt fn echo.echo.__tick(inout s: echo.echo.State, x: F32) -> F32 {
   let y.vdelay_0.d: F32 = s.2
   let y.vdelay_0.dc: F32 = if (y.vdelay_0.d >= 1.0:F32) {
     if (y.vdelay_0.d <= 96000.0:F32) {
@@ -52,10 +52,10 @@ rt fn echo.echo.process(inout s: echo.echo.State, params: echo.echo.Params, inpu
   if (len(output) != len) {
     panic("span lengths differ")
   }
-  echo.echo.ctl(inout s, params)
+  echo.echo.__ctl(inout s, params)
   for i in 0:U32..len {
     let x@11: F32 = input[known i]
-    let v: F32 = echo.echo.tick(inout s, x@11)
+    let v: F32 = echo.echo.__tick(inout s, x@11)
     output[known i] = v
   }
 }
@@ -69,6 +69,6 @@ fn echo.echo.render(cfg: echo.echo.Config, params: echo.echo.Params, input: Span
   echo.echo.process(inout s, params, input, inout span(out))
   echo.echo.Rendered { out: move out }
 }
-fn echo.echo.params_default() -> echo.echo.Params sret {
+fn echo.echo.__params_default() -> echo.echo.Params sret {
   echo.echo.Params { time: 0.3:F32, feedback: 0.5:F32 }
 }
