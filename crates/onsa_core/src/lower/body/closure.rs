@@ -1,8 +1,8 @@
-//! Lowering of the anonymous functions (W8-09): the literal of one of no
-//! capture is the value of a function of its own (decided 1), made once of
-//! the function it is in and its expression, whose body is lowered after
-//! that function's, of its unit (§18.1), in a context of its own, so that a
-//! `return` or a `?` in it leaves it (S-192).
+//! Lowering of the anonymous functions (W8-09): the literal of one is the
+//! value of a function of its own (decided 1), made once of the function it
+//! is in and its expression, whose body is lowered after that function's,
+//! of its unit (§18.1), in a context of its own, so that a `return` or a
+//! `?` in it leaves it (S-192); what it captures, its last parameters.
 
 use onsa_sema::ty::Ty as STy;
 
@@ -20,14 +20,13 @@ pub(crate) struct Literal {
 
 /// The value of the anonymous function `e` of the type `ty` (§6.1): its
 /// function, converted where a `fn!` goes as a named one's is ([`of_type`]:
-/// an argument, a merge). One that captures is an E0200 (U3b); one in the
-/// initializer of a `const` is in no function (W9-03).
+/// an argument, a merge); of one that captures, a `Closure` of it and of
+/// the read of each local it captures here (decided 3, E2: by its address
+/// when an aggregate, as `Mode::Borrow` passes it). One in the initializer
+/// of a `const` is in no function (W9-03).
 pub(super) fn closure_value(lw: &mut Lowerer, cx: &FnCx, e: ExprId, ty: CTy, span: Span) -> R<Expr> {
     if cx.constant {
         return Err(unsupported(span, Feature::ConstBindings, &[]));
-    }
-    if cx.info.captures.get(&e).is_some_and(|c| !c.is_empty()) {
-        return Err(unsupported(span, Feature::Closures, &[]));
     }
     let Some(outer) = cx.fid else { return Err(internal(span, "an anonymous function in no function")) };
     let Some(decl) = lw.m.fn_(outer).decl else {
@@ -38,7 +37,20 @@ pub(super) fn closure_value(lw: &mut Lowerer, cx: &FnCx, e: ExprId, ty: CTy, spa
     };
     let lit = Literal { decl, args: cx.args.clone(), expr: e, outer, span };
     let g = lw.closure_fn(lit, || before(cx, span));
-    Ok(Expr::new(lw.ty(TyKind::FnPtr(sig)), span, ExprKind::FnRef(g)))
+    let caps: Vec<Expr> =
+        captures(cx, e).map(|l| Expr::new(cx.locals[l.0 as usize].ty, span, ExprKind::Local(l))).collect();
+    match (caps.is_empty(), lw.m.tys.kind(ty)) {
+        (true, _) => Ok(Expr::new(lw.ty(TyKind::FnPtr(sig)), span, ExprKind::FnRef(g))),
+        (false, TyKind::Closure(_)) => Ok(Expr::new(ty, span, ExprKind::Closure { fn_: g, caps })),
+        (false, _) => Err(internal(span, "an anonymous function that captures, of no `fn!` type")),
+    }
+}
+
+/// The locals the anonymous function `e` captures (§5.3), in the order of
+/// their first reads (`BodyInfo::captures`): of the function it is made in
+/// and its parameters last in its own, of the numbers of sema in both.
+fn captures<'c>(cx: &'c FnCx, e: ExprId) -> impl Iterator<Item = LocalId> + 'c {
+    cx.info.captures.get(&e).into_iter().flatten().map(|l| LocalId(l.0))
 }
 
 /// The anonymous functions of the body of `cx` that start before `at`.
@@ -68,9 +80,13 @@ pub(crate) fn lower_closure(lw: &mut Lowerer, lit: &Literal, g: FnId) -> R<()> {
     let ret = Binding { ty: f.ret, at: span, decl: span };
     let mut cx = FnCx::of(lw, (lit.decl, lit.args.clone()), info, Ret::Of(ret), wild.collect())?;
     cx.fid = Some(g);
-    let cparams = bind_closure_params(&mut cx, lit.expr, params, &f.params)?;
+    let mut cparams = bind_closure_params(&mut cx, lit.expr, params, &f.params)?;
+    // Its captures are borrowed parameters after those written (decided 4),
+    // which its scope does not own (`FnCx::bound`).
+    let caps: Vec<LocalId> = captures(&cx, lit.expr).collect();
+    cparams.extend(caps.iter().map(|&l| Param { local: l, mode: Mode::Borrow, ty: cx.locals[l.0 as usize].ty }));
     let block = lower_fn_body(lw, &mut cx, *body)?;
-    lw.fill_fn(g, cparams, cx.ret, f.rt, cx.locals, Some(block));
+    lw.fill_fn(g, cparams, cx.ret, f.rt, cx.locals, Some(block)).env = caps.len() as u32;
     Ok(())
 }
 

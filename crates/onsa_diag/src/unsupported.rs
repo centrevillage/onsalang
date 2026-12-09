@@ -170,8 +170,6 @@ features! {
     /// S-1301, §7: read as an anonymous function captures it.
     ParShared: Language, "the read of a Shared value from outside in the body of a `par` (phase 2)", None;
     OrPatternBindings: Language, "or-patterns with bindings", Some("write one arm for each alternative");
-    /// W8-09 U3b: the environment of a closure.
-    Closures: Language, "anonymous functions that capture a local, anywhere but as the argument of `array.from_fn`", None;
     FnValues: Language, "function values", None;
     /// `{}`: the function's path. S-1304, §11.8: a value of one whose
     /// primitive panics at its call, or that has none (`std.test`, M5).

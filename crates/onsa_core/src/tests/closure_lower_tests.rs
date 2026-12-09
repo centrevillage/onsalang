@@ -4,8 +4,7 @@
 //! before it), lowered in a context of its own: its `return` and `?` leave
 //! it (S-192), its `move _` parameter is dropped at the end and at its
 //! exits. Its value is the function (`fn`), or a closure of no environment
-//! where a `fn!` goes. One that captures, and one in the initializer of a
-//! `const`, are an E0200.
+//! where a `fn!` goes. One in the initializer of a `const` is an E0200.
 
 use super::{core, core_err, text};
 use crate::dump::dump;
@@ -124,16 +123,11 @@ Some(w + 1)\n  }, n)\n}\n";
     assert!(g.contains("drop _\n      return std.core.Option__U32.None") && g.ends_with("drop _\n  __v"), "{g}");
 }
 
-/// One that captures is an E0200 until the environments (U3b); one in the
-/// initializer of a `const` has no function to be in (W9-03): its E0200 is
-/// of a `const` of bindings, at the literal.
+/// One in the initializer of a `const` has no function to be in (W9-03):
+/// its E0200 is of a `const` of bindings, at the literal. (One that
+/// captures is lowered since U3b, `closure_capture_tests`.)
 #[test]
-fn a_capturing_literal_and_one_in_a_const_are_e0200() {
-    let src = format!("{TAKES}pub fn h(n: U32) -> U32 {{\n  apb(fn(v: U32) -> U32 {{ v + n }}, 1)\n}}\n");
-    let diags = core_err(&src);
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert!(diags[0].message.contains("anonymous functions that capture a local"), "{diags:?}");
-    assert!(src[diags[0].span.start as usize..].starts_with("fn(v: U32) -> U32 { v + n }"), "{diags:?}");
+fn a_literal_in_a_const_is_an_e0200() {
     let src = format!("{TAKES}const K: U32 = ap(fn(v: U32) -> U32 {{ v }}, 1)\n\npub fn h() -> U32 {{\n  K\n}}\n");
     let diags = core_err(&src);
     assert_eq!(diags.len(), 1, "{diags:?}");

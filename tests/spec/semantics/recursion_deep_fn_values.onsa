@@ -98,7 +98,8 @@ test "the controls at a small depth pass" {
 }
 
 test "the test after the failed ones runs" {
-  assert via_closure(50) == 0
+  // Three calls a level (via_closure, call_with, the anonymous function, §12.5): 40 levels are 121 deep.
+  assert via_closure(40) == 0
 }
 
 // ------------------------------------------- the boundary, with a function value

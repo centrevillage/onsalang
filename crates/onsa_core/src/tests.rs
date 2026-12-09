@@ -12,6 +12,7 @@ mod bounds_tests;
 mod build_expr_tests;
 mod callee_value_tests;
 mod chains_tests;
+mod closure_capture_tests;
 mod closure_lower_tests;
 mod closure_value_tests;
 mod const_chain_tests;
