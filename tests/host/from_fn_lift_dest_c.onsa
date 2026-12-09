@@ -1,0 +1,350 @@
+// onsa.toml
+// [package]
+// name = "from_fn_lift_dest_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "ffd_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.3", "§6.1", "§9.1", "§12.7", "§13.4"]
+//
+// # W8-09 b3/t (spec §12.7: an aggregate that is built where it is read, `x = f(x)`, is built apart and copied, so the body reads the value before the assignment; §3.5: the right-hand side of an assignment is evaluated before the place;
+// # §5.3: a closure reads what it captures, a captured variable is read only; §6.1: `return` leaves the anonymous function; §9.1: `?` leaves the innermost function; std `array.from_fn(f)` is `[f(0), ..., f(N - 1)]`; §13.4: the C gives the values of the interpreter).
+// # An anonymous function written in the call of `array.from_fn` whose body has a `return` or a `?` is a body with an exit (the C back end makes it a function of its own). Here the destination of the assignment is captured by the body:
+// # `ys = array.from_fn(fn(i) { ... ys[...] ... })`. The body reads the old `ys` for every element, also the elements after the first that is written (the new value is put into `ys` after the last element). The rows: `dest_local` a local; `dest_expanded` the same without an exit;
+// # `dest_opt` a `?` that reads the destination; `dest_field` and `dest_nested` a field and a field of a field; `dest_elem` an element of an array of arrays; `dest_rs` a field of an element of an array of structs; `dest_swap` two destinations read by each other in turn;
+// # `dest_deep` a `from_fn` with an exit inside a `from_fn` with an exit, the inner one reads the destination of the outer one; `dest_loop` the destination read again at each turn of a loop.
+// # Each fold is written in the row (`dig3` is e[0] + e[1] * 1000 + e[2] * 1000000, `ov` is v + 1 for `Some(v)` and 0 for `None`).
+// # The expected values are worked out by hand from the definitions, never from an output; each `test` block runs the same calls in the interpreter.
+//
+// # dest_local: ys = [10, 20, 30]; ys = from_fn: element i is 7 by a `return` when i == k, else ys[2 - i] + k, from the old ys; result dig3(ys).
+// # k = 1: [30 + 1, 7, 10 + 1] = 31 + 7000 + 11000000 = 11007031; k = 5 (no exit): [35, 25, 15] = 35 + 25000 + 15000000 = 15025035; k = 2: [32, 22, 7] = 32 + 22000 + 7000000 = 7022032.
+// [[test.host]]
+// name = "c: a local array read by the body that builds it"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_local"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 11007031 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 15025035 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 7022032 },
+// ]
+//
+// # dest_expanded: ys = [10, 20, 30]; ys = from_fn(ys[2 - i] + k); result dig3(ys). k = 1: [31, 21, 11] = 31 + 21000 + 11000000 = 11021031; k = 0: [30, 20, 10] = 30 + 20000 + 10000000 = 10020030.
+// [[test.host]]
+// name = "c: the same without an exit"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_expanded"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 11021031 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 10020030 },
+// ]
+//
+// # dest_opt: os = [Some(2), None, Some(8)]; os = from_fn: element i is `Some(os[2 - i]? + k)` from the old os; result ov(os[0]) + ov(os[1]) * 100 + ov(os[2]) * 10000.
+// # k = 1: Some(9), None, Some(3): ov 10, 0, 4 = 10 + 40000 = 40010; k = 10: Some(18), None, Some(12): ov 19, 0, 13 = 19 + 130000 = 130019.
+// [[test.host]]
+// name = "c: a ? that reads the destination"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_opt"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 40010 },
+//   { call = "fn", args = { k = 10 }, status = 0, result = 130019 },
+// ]
+//
+// # dest_field: s = S2 { xs: [1, 2, 3], n: k }; s.xs = from_fn: element i is 70 + s.n by a `return` when i == 1, else s.xs[2 - i] + s.n; result dig3(s.xs) + s.n * 100000000 (the field n is kept).
+// # k = 4: [3 + 4, 74, 1 + 4] = 7 + 74000 + 5000000 = 5074007, plus 400000000 = 405074007; k = 0: [3, 70, 1] = 3 + 70000 + 1000000 = 1070003; k = 9: [12, 79, 10] = 12 + 79000 + 10000000 = 10079012, plus 900000000 = 910079012.
+// [[test.host]]
+// name = "c: a field of a struct read by the body that builds it"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_field"
+// steps = [
+//   { call = "fn", args = { k = 4 }, status = 0, result = 405074007 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 1070003 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 910079012 },
+// ]
+//
+// # dest_nested: s = S3 { xs: [1, 2, 3], p: P { a: k, b: [4, 5] } }; s.p.b = from_fn: element i is 1 by a `return` when i == k, else s.p.b[1 - i] + s.p.a; result s.xs[2] * 10000 + s.p.b[0] * 100 + s.p.b[1] + s.p.a * 1000000.
+// # k = 3: [5 + 3, 4 + 3] = [8, 7]: 30000 + 800 + 7 + 3000000 = 3030807; k = 0: [1, 4 + 0] = [1, 4]: 30000 + 100 + 4 = 30104; k = 1: [5 + 1, 1] = [6, 1]: 30000 + 600 + 1 + 1000000 = 1030601.
+// [[test.host]]
+// name = "c: a field of a field read by the body that builds it"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_nested"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 3030807 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 30104 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1030601 },
+// ]
+//
+// # dest_elem: ys = [[1, 2], [3, 4 + k]]; ys[1] = from_fn: element i is 60 by a `return` when i == k, else ys[1][1 - i] + ys[0][i]; result ys[1][0] * 100 + ys[1][1] + ys[0][0] * 10000 + ys[0][1] * 1000000 (the row 0 is kept: 10000 + 2000000).
+// # k = 0: [60, 3 + 2] = [60, 5]: 6000 + 5 + 2010000 = 2016005; k = 1: [5 + 1, 60] = [6, 60]: 600 + 60 + 2010000 = 2010660; k = 2: [6 + 1, 3 + 2] = [7, 5]: 700 + 5 + 2010000 = 2010705.
+// [[test.host]]
+// name = "c: an element of an array of arrays read by the body that builds it"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_elem"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 2016005 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 2010660 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2010705 },
+// ]
+//
+// # dest_rs: rs = [S2 { xs: [1, 2, 3], n: 1 }, S2 { xs: [4, 5, 6], n: k }]; rs[1].xs = from_fn: element i is 80 by a `return` when i == k, else rs[1].xs[2 - i] + rs[0].xs[i]; result dig3(rs[1].xs) + (rs[1].n + 6) * 100000000 (the sum of rs[0].xs is 6 and rs[0] is kept).
+// # k = 1: [6 + 1, 80, 4 + 3] = 7 + 80000 + 7000000 = 7080007, plus 700000000 = 707080007; k = 0: [80, 5 + 2, 4 + 3] = 80 + 7000 + 7000000 = 7007080, plus 600000000 = 607007080; k = 5: [7, 7, 7] = 7007007, plus 1100000000 = 1107007007.
+// [[test.host]]
+// name = "c: a field of an element of an array of structs read by the body that builds it"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_rs"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 707080007 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 607007080 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 1107007007 },
+// ]
+//
+// # dest_swap: ys = [k + 1, k + 2, k + 3], zs = [0, 0, 0]; zs = from_fn(ys[2 - i]) (with a `return` that is not taken) = [k + 3, k + 2, k + 1]; then ys = from_fn: element i is 50 by a `return` when i == k, else zs[2 - i] + ys[i] (the old ys); result dig3(ys).
+// # k = 1: ys = [2, 3, 4], zs = [4, 3, 2]: [2 + 2, 50, 4 + 4] = 4 + 50000 + 8000000 = 8050004; k = 0: ys = [1, 2, 3], zs = [3, 2, 1]: [50, 2 + 2, 3 + 3] = 50 + 4000 + 6000000 = 6004050; k = 5: ys = [6, 7, 8], zs = [8, 7, 6]: [12, 14, 16] = 12 + 14000 + 16000000 = 16014012.
+// [[test.host]]
+// name = "c: two destinations read by each other in turn"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_swap"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 8050004 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 6004050 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 16014012 },
+// ]
+//
+// # dest_deep: ys = [k + 1, k + 2, k + 3]; ys = from_fn: element i is 0 by a `return` when i == k + 1, else the sum of the inner from_fn (j = 0, 1, 2): `100` by a `return` when j == 2, else ys[j] + i; result dig3(ys).
+// # The inner sum is (k + 1 + i) + (k + 2 + i) + 100 = 2k + 103 + 2i. k = 0: [103, 0, 107] = 103 + 107000000 = 107000103; k = 1: [105, 107, 0] = 105 + 107000 = 107105; k = 5 (no exit): [113, 115, 117] = 113 + 115000 + 117000000 = 117115113.
+// [[test.host]]
+// name = "c: a from_fn with an exit inside one that reads the destination"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_deep"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 107000103 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 107105 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 117115113 },
+// ]
+//
+// # dest_loop: ys = [k + 1, k + 5, k + 9] = [a, b, c]; for r in 0 ..< 3: ys = from_fn: element i is ys[2] + r by a `return` when i == 0, else ys[i - 1] (a rotation to the right, the first one raised by r); result dig3(ys).
+// # r = 0: [c, a, b]; r = 1: [b + 1, c, a]; r = 2: [a + 2, b + 1, c] = [k + 3, k + 6, k + 9]. k = 0: [3, 6, 9] = 3 + 6000 + 9000000 = 9006003; k = 2: [5, 8, 11] = 5 + 8000 + 11000000 = 11008005.
+// [[test.host]]
+// name = "c: the destination read again at each turn of a loop"
+// target = "host"
+// fn = "from_fn_lift_dest_c.dest_loop"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 9006003 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 11008005 },
+// ]
+
+use std.array
+
+struct S2 { xs: [U32; 3], n: U32 }
+
+struct P { a: U32, b: [U32; 2] }
+
+struct S3 { xs: [U32; 3], p: P }
+
+fn ov(x: Option[U32]) -> U32 {
+  match x {
+    Some(v) => v + 1,
+    None => 0,
+  }
+}
+
+fn sum3(a: [U32; 3]) -> U32 {
+  a[0] + a[1] + a[2]
+}
+
+fn dig3(a: [U32; 3]) -> U32 {
+  a[0] + a[1] * 1000 + a[2] * 1000000
+}
+
+@export
+pub fn dest_local(k: U32) -> U32 {
+  var ys: [U32; 3] = [10, 20, 30]
+  ys = array.from_fn(fn(i: U32) -> U32 {
+    if i == k {
+      return 7
+    }
+    ys[2 - i] + k
+  })
+  dig3(ys)
+}
+
+@export
+pub fn dest_expanded(k: U32) -> U32 {
+  var ys: [U32; 3] = [10, 20, 30]
+  ys = array.from_fn(fn(i: U32) -> U32 { ys[2 - i] + k })
+  dig3(ys)
+}
+
+@export
+pub fn dest_opt(k: U32) -> U32 {
+  var os: [Option[U32]; 3] = [Some(2), None, Some(8)]
+  os = array.from_fn(fn(i: U32) -> Option[U32] {
+    let v = os[2 - i]?
+    Some(v + k)
+  })
+  ov(os[0]) + ov(os[1]) * 100 + ov(os[2]) * 10000
+}
+
+@export
+pub fn dest_field(k: U32) -> U32 {
+  var s = S2 { xs: [1, 2, 3], n: k }
+  s.xs = array.from_fn(fn(i: U32) -> U32 {
+    if i == 1 {
+      return 70 + s.n
+    }
+    s.xs[2 - i] + s.n
+  })
+  dig3(s.xs) + s.n * 100000000
+}
+
+@export
+pub fn dest_nested(k: U32) -> U32 {
+  var s = S3 { xs: [1, 2, 3], p: P { a: k, b: [4, 5] } }
+  s.p.b = array.from_fn(fn(i: U32) -> U32 {
+    if i == k {
+      return 1
+    }
+    s.p.b[1 - i] + s.p.a
+  })
+  s.xs[2] * 10000 + s.p.b[0] * 100 + s.p.b[1] + s.p.a * 1000000
+}
+
+@export
+pub fn dest_elem(k: U32) -> U32 {
+  var ys: [[U32; 2]; 2] = [[1, 2], [3, 4 + k]]
+  ys[1] = array.from_fn(fn(i: U32) -> U32 {
+    if i == k {
+      return 60
+    }
+    ys[1][1 - i] + ys[0][i]
+  })
+  ys[1][0] * 100 + ys[1][1] + ys[0][0] * 10000 + ys[0][1] * 1000000
+}
+
+@export
+pub fn dest_rs(k: U32) -> U32 {
+  var rs: [S2; 2] = [S2 { xs: [1, 2, 3], n: 1 }, S2 { xs: [4, 5, 6], n: k }]
+  rs[1].xs = array.from_fn(fn(i: U32) -> U32 {
+    if i == k {
+      return 80
+    }
+    rs[1].xs[2 - i] + rs[0].xs[i]
+  })
+  dig3(rs[1].xs) + (rs[1].n + sum3(rs[0].xs)) * 100000000
+}
+
+@export
+pub fn dest_swap(k: U32) -> U32 {
+  var ys: [U32; 3] = [k + 1, k + 2, k + 3]
+  var zs: [U32; 3] = [0, 0, 0]
+  zs = array.from_fn(fn(i: U32) -> U32 {
+    if i == 7 {
+      return 0
+    }
+    ys[2 - i]
+  })
+  ys = array.from_fn(fn(i: U32) -> U32 {
+    if i == k {
+      return 50
+    }
+    zs[2 - i] + ys[i]
+  })
+  dig3(ys)
+}
+
+@export
+pub fn dest_deep(k: U32) -> U32 {
+  var ys: [U32; 3] = [k + 1, k + 2, k + 3]
+  ys = array.from_fn(fn(i: U32) -> U32 {
+    if i == k + 1 {
+      return 0
+    }
+    sum3(array.from_fn(fn(j: U32) -> U32 {
+      if j == 2 {
+        return 100
+      }
+      ys[j] + i
+    }))
+  })
+  dig3(ys)
+}
+
+@export
+pub fn dest_loop(k: U32) -> U32 {
+  var ys: [U32; 3] = [k + 1, k + 5, k + 9]
+  for r in 0 ..< 3 {
+    ys = array.from_fn(fn(i: U32) -> U32 {
+      if i == 0 {
+        return ys[2] + r
+      }
+      ys[i - 1]
+    })
+  }
+  dig3(ys)
+}
+
+test "dest_local: a local array read by the body that builds it" {
+  assert dest_local(1) == 11007031
+  assert dest_local(5) == 15025035
+  assert dest_local(2) == 7022032
+}
+
+test "dest_expanded: the same without an exit" {
+  assert dest_expanded(1) == 11021031
+  assert dest_expanded(0) == 10020030
+}
+
+test "dest_opt: a ? that reads the destination" {
+  assert dest_opt(1) == 40010
+  assert dest_opt(10) == 130019
+}
+
+test "dest_field: a field of a struct read by the body that builds it" {
+  assert dest_field(4) == 405074007
+  assert dest_field(0) == 1070003
+  assert dest_field(9) == 910079012
+}
+
+test "dest_nested: a field of a field read by the body that builds it" {
+  assert dest_nested(3) == 3030807
+  assert dest_nested(0) == 30104
+  assert dest_nested(1) == 1030601
+}
+
+test "dest_elem: an element of an array of arrays read by the body that builds it" {
+  assert dest_elem(0) == 2016005
+  assert dest_elem(1) == 2010660
+  assert dest_elem(2) == 2010705
+}
+
+test "dest_rs: a field of an element of an array of structs read by the body that builds it" {
+  assert dest_rs(1) == 707080007
+  assert dest_rs(0) == 607007080
+  assert dest_rs(5) == 1107007007
+}
+
+test "dest_swap: two destinations read by each other in turn" {
+  assert dest_swap(1) == 8050004
+  assert dest_swap(0) == 6004050
+  assert dest_swap(5) == 16014012
+}
+
+test "dest_deep: a from_fn with an exit inside one that reads the destination" {
+  assert dest_deep(0) == 107000103
+  assert dest_deep(1) == 107105
+  assert dest_deep(5) == 117115113
+}
+
+test "dest_loop: the destination read again at each turn of a loop" {
+  assert dest_loop(0) == 9006003
+  assert dest_loop(2) == 11008005
+}
