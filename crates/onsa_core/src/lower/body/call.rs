@@ -406,13 +406,15 @@ fn scalar(g: &GenericArg, tys: &Types) -> Scalar {
 /// expanded, its parameter bound to the index (the `Build` of the `call`,
 /// R-363), but one an exit of its body leaves (N1, `BodyInfo::exits`),
 /// which is a function of its own the body calls (S-192); a function item
-/// is called, another value evaluated once before and called through.
+/// is called, another value evaluated once before and called through. The
+/// form is read through the parentheses around it (§0.5.1: they mean
+/// nothing); a value is lowered as written.
 // SPEC-GAP(S-1267): `f` is called of the indices in increasing order (std's
 // note), which is seen only of which of two panics is reported.
 fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, span: Span) -> R<Expr> {
     let TyKind::Array(elem, n) = *lw.m.tys.kind(ty) else { return Err(internal(span, "from_fn type")) };
     let [farg] = args else { return Err(internal(span, "from_fn arity")) };
-    let (i, f) = (cx.temp("__i", Types::U32), farg.expr);
+    let (i, f) = (cx.temp("__i", Types::U32), cx.ast.without_parens(farg.expr));
     let mut pre = Vec::new();
     let (body, call) = match &cx.expr(f).kind {
         AK::Closure { .. } if cx.info.exits.contains(&f) => {
@@ -422,7 +424,7 @@ fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, sp
             (value_block(Expr::new(elem, span, ExprKind::Call { callee: Callee::Fn(g), args })), false)
         }
         AK::Closure { params, body, .. } => (expand_from_fn(lw, cx, (params, *body), (i, elem), span)?, true),
-        _ => (value_block(call_from_fn(lw, cx, f, (i, elem), &mut pre, span)?), false),
+        _ => (value_block(call_from_fn(lw, cx, (f, farg.expr), (i, elem), &mut pre, span)?), false),
     };
     Ok(after(pre, Expr::new(ty, span, ExprKind::Build { var: i, n, body, call })))
 }
@@ -460,13 +462,13 @@ fn expand_from_fn(
     Ok(Block { stmts, value: Some(Box::new(value)) })
 }
 
-/// The call of the element `i` of the function value `f`: a function item
-/// by its function, another value named in `pre` once and called through
-/// (not of each element).
+/// The call of the element `i` of the function value `f` (`written` with
+/// its parentheses): a function item by its function, another value named
+/// in `pre` once and called through (not of each element).
 fn call_from_fn(
     lw: &mut Lowerer,
     cx: &mut FnCx,
-    f: ExprId,
+    (f, written): (ExprId, ExprId),
     (i, elem): (LocalId, CTy),
     pre: &mut Vec<Stmt>,
     span: Span,
@@ -475,7 +477,7 @@ fn call_from_fn(
     // Of a call, its target is the function it calls, not its value.
     let named = cx.info.targets.get(&f).filter(|_| !matches!(cx.expr(f).kind, AK::Call { .. }));
     let Some(Target::Fn { def, of, inst }) = named.cloned() else {
-        let v = lower_expr(lw, cx, f)?;
+        let v = lower_expr(lw, cx, written)?;
         let callee = Callee::Value(Box::new(materialize(cx, v, pre, "__f", &mut lw.m)));
         return Ok(Expr::new(elem, span, ExprKind::Call { callee, args }));
     };

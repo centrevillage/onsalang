@@ -149,3 +149,32 @@ fn a_lifted_function_of_a_wild_parameter_exits() {
     assert_eq!((g.params.len(), g.env), (2, 0), "{}", dump(&m));
     assert!(text(&src).contains("t.f.__fn_0(__i, k)"));
 }
+
+/// The parentheses around the argument mean nothing (§0.5.1): the form is
+/// read through them, so an anonymous function in them is expanded or
+/// lifted and a function item called by name, as without them. A block
+/// around it is a value (not a parenthesis): called through, as before.
+#[test]
+fn the_form_is_read_through_parentheses() {
+    let src = format!(
+        "{HEAD}pub fn plain(k: U32) -> [U32; 2] {{\n  array.from_fn(((fn(i: U32) -> U32 {{ i + k }})))\n}}\n\n\
+pub fn ret(k: U32) -> [U32; 2] {{\n  array.from_fn((fn(i: U32) -> U32 {{\n    if i == 1 {{\n      return k\n    }}\n    i\n  }}))\n}}\n\n\
+pub fn named() -> [U32; 2] {{\n  array.from_fn((inc))\n}}\n\n\
+pub fn block(k: U32) -> [U32; 2] {{\n  array.from_fn({{\n    fn(i: U32) -> U32 {{\n      if i == 1 {{\n        return k\n      }}\n      i\n    }}\n  }})\n}}\n"
+    );
+    let m = core(&src);
+    let d = dump(&m);
+    assert!(matches!(&builds(fn_named(&m, "t.plain"))[..], [(true, _)]), "{d}");
+    let callee = |name: &str| {
+        let [(false, v)] = &builds(fn_named(&m, name))[..] else { panic!("{name}: {d}") };
+        match &v.kind {
+            ExprKind::Call { callee: Callee::Fn(g), .. } => Some(m.fn_(*g).name.clone()),
+            ExprKind::Call { callee: Callee::Value(_), .. } => None,
+            k => panic!("{name}: {k:?}"),
+        }
+    };
+    assert_eq!(callee("t.ret").as_deref(), Some("t.ret.__fn_0"), "{d}");
+    assert_eq!(fn_named(&m, "t.ret.__fn_0").env, 0, "{d}");
+    assert_eq!(callee("t.named").as_deref(), Some("t.inc"), "{d}");
+    assert_eq!(callee("t.block"), None, "{d}");
+}
