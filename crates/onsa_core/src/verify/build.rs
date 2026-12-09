@@ -36,7 +36,7 @@ impl V<'_> {
     /// Of a `Build`, its rules but those of its ways out, and its variable
     /// defined in its body.
     pub(super) fn build_enter(&mut self, e: &Expr) -> R<Entered> {
-        let ExprKind::Build { var, n, body } = &e.kind else { return Ok(Entered(None)) };
+        let ExprKind::Build { var, n, body, .. } = &e.kind else { return Ok(Entered(None)) };
         let (&TyKind::Array(et, len), l) = (self.kind(e.ty)?, var.0 as usize) else {
             return Err(self.err(Rule::V36, "a `Build` of a type not an array"));
         };

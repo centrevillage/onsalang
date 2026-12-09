@@ -175,13 +175,6 @@ reasons = ["R-06"]
 until = "W8-06"
 note = "値の match の一般経路（リテラル・ガード・タプル・入れ子・スカラの対象）（§7）。W2-07 で E0200、正式な実装は W8-06"
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/par_in_fn_closure_return_values.onsa"
-reasons = ["S-1177"]
-until = "W8-09"
-note = "fn の `par` の本体の中の無名関数の `return`。無名関数の降下（W8-09、それまで E0200）を待つ（`par` の降下は W8-12 U2 で入った）"
-
 # --- W1-09 の意味のテスト（flow の世界）。最終の構文で書いたので、ほとんどが実装待ち（2026-10-07）
 
 # --- W1-09: 意味のテスト（flow の世界、tests/spec/flow_semantics/）の実装待ち（2026-10-07）
@@ -253,13 +246,6 @@ target = "tests/spec/semantics/match_guard_values.onsa"
 reasons = ["R-06"]
 until = "W8-06"
 note = "ガードの中で対象を変えない match の値（§7、W4-10）。ガード付きの値の match は解釈器で E0200、正式な実装は W8-06"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/closure_exit_from_fn.onsa"
-reasons = ["R-08", "S-192"]
-until = "W8-09"
-note = "from_fn の無名関数の中の ? と return の脱出（§6.1、§9.1）。W2-07 で E0200、正式な実装は W8-09"
 
 # --- W2-03/t: インタプリタの数の事例（2026-10-08）
 
@@ -741,3 +727,10 @@ until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 
 # --- W8-21（S-1029、`fn!`）
+
+[[pending]]
+kind = "test-case"
+target = "tests/pipeline/view_tail_holes.onsa"
+reasons = ["S-1113"]
+until = "W8-09"
+note = "W8-09 U4 lowers from_fn of a function value: the holes of this case are now the E0200 of the C back end (function values, one at 1:1); U5a lowers them in C and decides the form that keeps the intent (one report for each use at a view position)"

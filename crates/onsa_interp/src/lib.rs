@@ -68,8 +68,9 @@ pub struct CallSite {
     /// or the flow's own position for a call a flow's generated function
     /// makes to another of the same flow).
     pub span: Span,
-    /// The function called.
-    pub callee: FnId,
+    /// The function called: none of the body of an anonymous function
+    /// written in the call and expanded (`ExprKind::Build::call`, R-363).
+    pub callee: Option<FnId>,
 }
 
 /// A form this version of the interpreter cannot run: E0200 (spec §18.1,

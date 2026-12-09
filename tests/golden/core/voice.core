@@ -306,7 +306,7 @@ rt fn voice.midi_to_hz(note: U8) -> F32 {
   (440.0:F32 * math.exp2.F32((((note as F32) - 69.0:F32) / 12.0:F32)))
 }
 fn voice.Poly.new(sample_rate: F32) -> voice.Poly sret {
-  voice.Poly { voices: build __i < 8 {
+  voice.Poly { voices: build __i < 8 call {
     let __t: voice.voice.Config = voice.voice.Config {}
     voice.voice.init(__t, sample_rate)
   }, params: [voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }; 8], notes: [std.core.Option__U8.None; 8], next: 0:U32 }

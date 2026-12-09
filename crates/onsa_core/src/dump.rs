@@ -699,11 +699,12 @@ impl<'a> Dumper<'a> {
                 self.out.push('}');
             }
             ExprKind::Block(b) => self.block(b),
-            // `build __i < 8 { … }`: of each `__i` below `n`, an element.
-            ExprKind::Build { var, n, body } => {
+            // `build __i < 8 { … }`: of each `__i` below `n`, an element;
+            // `build __i < 8 call { … }` of an expanded call (R-363).
+            ExprKind::Build { var, n, body, call } => {
                 self.out.push_str("build ");
                 self.local(*var);
-                let _ = write!(self.out, " < {n} ");
+                let _ = write!(self.out, " < {n} {}", if *call { "call " } else { "" });
                 self.block(body);
             }
             ExprKind::Move(p) => {

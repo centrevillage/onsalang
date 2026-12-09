@@ -283,7 +283,7 @@ impl<'m> Interp<'m> {
             ExprKind::IfExpr { cond, then, else_ } => self.eval_if(f, cond, then, else_),
             ExprKind::Switch { scrutinee, arms, default } => self.eval_switch(f, scrutinee, arms, default, e),
             ExprKind::Block(b) => self.exec_block(f, b),
-            ExprKind::Build { var, n, body } => self.eval_build(f, (*var, *n), body, e),
+            ExprKind::Build { var, n, body, call } => self.eval_build(f, (*var, *n, *call), body, e),
             ExprKind::Move(p) => self.eval_move(f, p, span),
             ExprKind::Dup(p) => self.eval_place(f, p, span),
             ExprKind::Panic { msg, origin, shown } => self.eval_panic(f, (*msg, *origin), shown, span),
@@ -550,9 +550,10 @@ impl<'m> Interp<'m> {
     }
 
     /// A `Build` (V-36): its body for each `var` below `n`, increasing, its
-    /// values the elements. A way out of its body is an internal error.
+    /// values the elements; a panic in that of a `call` is out of the call
+    /// at its span (R-363). A way out of its body is an internal error.
     #[inline(never)]
-    fn eval_build(&self, f: &mut Frame, (var, n): (LocalId, u32), body: &Block, e: &Expr) -> R<Value> {
+    fn eval_build(&self, f: &mut Frame, (var, n, call): (LocalId, u32, bool), body: &Block, e: &Expr) -> R<Value> {
         let TyKind::Array(elem, _) = self.kind(e.ty) else { internal(e.span, "a `Build` of a type not an array") };
         let i = slot(int_value(IntKind::U32, 0));
         f.locals[var.0 as usize] = Some(Loc::Slot(i.clone()));
@@ -561,6 +562,7 @@ impl<'m> Interp<'m> {
             *i.borrow_mut() = int_value(IntKind::U32, k.into());
             match self.exec_block(f, body) {
                 Ok(v) => out.push(v),
+                Err(Signal::Fail(s)) if call => return Err(crate::calls::out_of_call(s, e.span, None)),
                 Err(s @ Signal::Fail(_)) => return Err(s),
                 Err(_) => internal(e.span, "a way out of the body of a `Build`"),
             }

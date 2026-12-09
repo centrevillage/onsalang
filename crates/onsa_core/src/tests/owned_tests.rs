@@ -1242,7 +1242,7 @@ fn v11_scans_the_body_of_a_build_as_a_loop() {
     let arr = gb(vec![]).tys.intern(TyKind::Array(Types::U32, 2));
     let build_of = |var: u32, stmts: Vec<Stmt>| {
         let body = Block { stmts, value: Some(Box::new(n(0))) };
-        st(StmtKind::Expr(Expr::new(arr, sp(), ExprKind::Build { var: LocalId(var), n: 2, body })))
+        st(StmtKind::Expr(Expr::new(arr, sp(), ExprKind::Build { var: LocalId(var), n: 2, body, call: false })))
     };
     let build = |stmts| build_of(2, stmts);
     let lq = || st(StmtKind::Let(LocalId(0), leaf(module().fn_(fn_id(module(), "t.kinds5")).params[0].ty)));

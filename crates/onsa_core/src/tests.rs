@@ -22,6 +22,7 @@ mod drops_tests;
 mod effects_tests;
 mod fn_value_lower_tests;
 mod fn_value_verify_tests;
+mod from_fn_lift_tests;
 mod guarded_store_tests;
 mod init_tests;
 mod materialize_tests;
@@ -268,7 +269,7 @@ fn from_fn_closure_is_inlined() {
         "use std.array\n\npub fn squares(k: F32) -> [F32; 3] {\n  array.from_fn(fn(i) { (F32.round_from(i)) * k })\n}\n",
     );
     // A `Build` (V-36) where the value goes, the result: no array copied.
-    let build = "  build __i < 3 {\n    let i: U32 = __i\n    (round.U32.F32(i) * k)\n  }\n";
+    let build = "  build __i < 3 call {\n    let i: U32 = __i\n    (round.U32.F32(i) * k)\n  }\n";
     assert!(d.contains(build) && !d.contains("__arr") && !d.contains("zeroed"), "{d}");
     assert!(d.contains("sret"), "{d}");
 }

@@ -1028,10 +1028,14 @@ pub enum ExprKind {
     /// `n == 0`, never. `var` is a `U32` local of the body only, which no
     /// statement of the body writes (V-28) nor leaves by (a loop of
     /// expressions, `walk::Eval::Loop`); element `var` needs no check.
+    /// `call`: the body is that of an anonymous function written in the call
+    /// of the source at its span (`array.from_fn`), expanded: a panic in it
+    /// is out of that call (§18.1, R-363), which is not counted (§12.5).
     Build {
         var: LocalId,
         n: u32,
         body: Block,
+        call: bool,
     },
     /// The value of a place, which is gone after (W8-04): of a type not Copy
     /// (V-12). A backend reads the place (C copies its bytes).

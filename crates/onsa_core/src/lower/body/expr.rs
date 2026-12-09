@@ -453,14 +453,16 @@ fn lower_par(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, (var, body): (Span, Exp
         None if elem == Types::UNIT => Expr::new(elem, span, ExprKind::Lit(Lit::Unit)),
         None => return Err(internal(span, "a `par` without a value")),
     };
-    Ok(Expr::new(ty, span, ExprKind::Build { var: i, n, body: Block { stmts, value: Some(Box::new(value)) } }))
+    let body = Block { stmts, value: Some(Box::new(value)) };
+    Ok(Expr::new(ty, span, ExprKind::Build { var: i, n, body, call: false }))
 }
 
 fn lower_try(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, inner: ExprId, ty: CTy, span: Span) -> R<Expr> {
     let (v, how) = lower_head(lw, cx, inner)?;
-    // `?` leaves the innermost function (S-192), as `return` does.
+    // `?` leaves the innermost function (S-192), as `return` does: not one
+    // `from_fn` expands (N1, `BodyInfo::exits`).
     if cx.inline_depth > 0 {
-        return Err(unsupported(span, Feature::TryInFromFn, &[]));
+        return Err(internal(span, "a `?` in an anonymous function `array.from_fn` expands"));
     }
     let TyKind::Enum(id) = *lw.m.tys.kind(v.ty) else { return Err(internal(span, "`?` on a non-enum")) };
     let Some(&TryArms { keep, exit }) = cx.info.tries.get(&e) else {

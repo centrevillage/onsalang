@@ -130,7 +130,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), Some(d))
             }
-            ExprKind::Build { var, n, body } => self.build_into(d, (*var, *n), body),
+            ExprKind::Build { var, n, body, .. } => self.build_into(d, (*var, *n), body),
             ExprKind::Panic { msg: m, .. } => {
                 self.panic_stmt(*m, e.span);
                 Ok(())

@@ -1090,7 +1090,15 @@ fn a_build_is_a_loop_that_makes_each_element_in_place() {
     let call =
         |a| e(tup, ExprKind::Call { callee: Callee::Fn(FnId(1)), args: vec![Arg { mode: Mode::Borrow, expr: a }] });
     let build = |ty, var: u32, n, value| {
-        e(ty, ExprKind::Build { var: LocalId(var), n, body: Block { stmts: vec![], value: Some(Box::new(value)) } })
+        e(
+            ty,
+            ExprKind::Build {
+                var: LocalId(var),
+                n,
+                body: Block { stmts: vec![], value: Some(Box::new(value)) },
+                call: false,
+            },
+        )
     };
     let st = |kind: StmtKind| Stmt { span: sp(), kind };
     let f = &mut m.fns[0];

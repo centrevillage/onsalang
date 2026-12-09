@@ -401,48 +401,88 @@ fn scalar(g: &GenericArg, tys: &Types) -> Scalar {
 }
 
 /// `array.from_fn(f)`: a `Build` (V-36) of each element where the array
-/// goes, of the index `__i`; a closure argument is inlined with its
-/// parameter bound to the index, a function item is called.
+/// goes, of the index `__i`. An anonymous function written in it is
+/// expanded, its parameter bound to the index (the `Build` of the `call`,
+/// R-363), but one an exit of its body leaves (N1, `BodyInfo::exits`),
+/// which is a function of its own the body calls (S-192); a function item
+/// is called, another value evaluated once before and called through.
 // SPEC-GAP(S-1267): `f` is called of the indices in increasing order (std's
 // note), which is seen only of which of two panics is reported.
 fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, span: Span) -> R<Expr> {
     let TyKind::Array(elem, n) = *lw.m.tys.kind(ty) else { return Err(internal(span, "from_fn type")) };
     let [farg] = args else { return Err(internal(span, "from_fn arity")) };
-    let i = cx.temp("__i", Types::U32);
-    let mut body = Vec::new();
-    let value = match &cx.expr(farg.expr).kind {
-        AK::Closure { params, body: cbody, .. } => {
-            let [p] = params.as_slice() else { return Err(internal(span, "from_fn closure arity")) };
-            if let ast::ParamName::Ident(id) = &p.name {
-                let l = cx.local_by_span(id.span)?;
-                body.push(stmt(span, StmtKind::Let(l, local_expr(cx, i, span))));
-            }
-            cx.inline_depth += 1;
-            let r = lower_block_expr(lw, cx, *cbody);
-            cx.inline_depth -= 1;
-            let blk = r?;
-            body.extend(blk.stmts);
-            // A body of `()` has none (`scope_block`): its value is `()`.
-            match blk.value {
-                Some(v) => *v,
-                None if elem == Types::UNIT => Expr::new(elem, span, ExprKind::Lit(Lit::Unit)),
-                None => return Err(internal(span, "from_fn closure without a value")),
-            }
+    let (i, f) = (cx.temp("__i", Types::U32), farg.expr);
+    let mut pre = Vec::new();
+    let (body, call) = match &cx.expr(f).kind {
+        AK::Closure { .. } if cx.info.exits.contains(&f) => {
+            let (g, caps) = super::closure::literal_fn(lw, cx, (f, span), true)?;
+            let args = std::iter::once(local_expr(cx, i, span)).chain(caps);
+            let args = args.map(|expr| Arg { mode: Mode::Borrow, expr }).collect();
+            (value_block(Expr::new(elem, span, ExprKind::Call { callee: Callee::Fn(g), args })), false)
         }
-        _ => {
-            let Some(Target::Fn { def, of, inst }) = cx.info.targets.get(&farg.expr).cloned() else {
-                return Err(unsupported(span, Feature::FromFnValue, &[]));
-            };
-            let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
-            let args = vec![Arg { mode: Mode::Borrow, expr: local_expr(cx, i, span) }];
-            // A `target` declaration has no body to call (`F32.round_from`).
-            let kind = match lw.a.prims.get(&def).copied() {
-                Some(row) => ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args },
-                None => ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args },
-            };
-            Expr::new(elem, span, kind)
-        }
+        AK::Closure { params, body, .. } => (expand_from_fn(lw, cx, (params, *body), (i, elem), span)?, true),
+        _ => (value_block(call_from_fn(lw, cx, f, (i, elem), &mut pre, span)?), false),
     };
-    let body = Block { stmts: body, value: Some(Box::new(value)) };
-    Ok(Expr::new(ty, span, ExprKind::Build { var: i, n, body }))
+    Ok(after(pre, Expr::new(ty, span, ExprKind::Build { var: i, n, body, call })))
+}
+
+fn value_block(value: Expr) -> Block {
+    Block { stmts: Vec::new(), value: Some(Box::new(value)) }
+}
+
+/// The body of the anonymous function of `params` and `body` in place, its
+/// parameter bound to the index `i`, of the element `elem`.
+fn expand_from_fn(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (params, body): (&[ast::Param], ExprId),
+    (i, elem): (LocalId, CTy),
+    span: Span,
+) -> R<Block> {
+    let [p] = params else { return Err(internal(span, "from_fn closure arity")) };
+    let mut stmts = Vec::new();
+    if let ast::ParamName::Ident(id) = &p.name {
+        let l = cx.local_by_span(id.span)?;
+        stmts.push(stmt(span, StmtKind::Let(l, local_expr(cx, i, span))));
+    }
+    cx.inline_depth += 1;
+    let r = lower_block_expr(lw, cx, body);
+    cx.inline_depth -= 1;
+    let blk = r?;
+    stmts.extend(blk.stmts);
+    // A body of `()` has none (`scope_block`): its value is `()`.
+    let value = match blk.value {
+        Some(v) => *v,
+        None if elem == Types::UNIT => Expr::new(elem, span, ExprKind::Lit(Lit::Unit)),
+        None => return Err(internal(span, "from_fn closure without a value")),
+    };
+    Ok(Block { stmts, value: Some(Box::new(value)) })
+}
+
+/// The call of the element `i` of the function value `f`: a function item
+/// by its function, another value named in `pre` once and called through
+/// (not of each element).
+fn call_from_fn(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    f: ExprId,
+    (i, elem): (LocalId, CTy),
+    pre: &mut Vec<Stmt>,
+    span: Span,
+) -> R<Expr> {
+    let args = vec![Arg { mode: Mode::Borrow, expr: local_expr(cx, i, span) }];
+    // Of a call, its target is the function it calls, not its value.
+    let named = cx.info.targets.get(&f).filter(|_| !matches!(cx.expr(f).kind, AK::Call { .. }));
+    let Some(Target::Fn { def, of, inst }) = named.cloned() else {
+        let v = lower_expr(lw, cx, f)?;
+        let callee = Callee::Value(Box::new(materialize(cx, v, pre, "__f", &mut lw.m)));
+        return Ok(Expr::new(elem, span, ExprKind::Call { callee, args }));
+    };
+    let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
+    // A `target` declaration has no body to call (`F32.round_from`).
+    let kind = match lw.a.prims.get(&def).copied() {
+        Some(row) => ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args },
+        None => ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args },
+    };
+    Ok(Expr::new(elem, span, kind))
 }

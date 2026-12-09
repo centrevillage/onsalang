@@ -318,6 +318,70 @@ fn calls_through_function_values_are_call_sites() {
     }
 }
 
+/// Spec §18.1 (S-554 4, R-363, W8-09 U4): the call of `array.from_fn` is in the `calls` of a
+/// panic in the function value it calls, an anonymous function written in it too: expanded in
+/// place (no exit), lifted (a `return` of its own), a value, a function by its name, and below
+/// a call its body makes. Of each, the `calls` from the panic: the `from_fn` (lines 12, 17, 27,
+/// 32, 37) last, in the body of the test.
+#[test]
+fn a_panic_in_the_function_of_from_fn_is_out_of_its_call() {
+    let src = "use std.array
+
+fn bad(i: U32) -> U32 {
+  10 / (i - i)
+}
+
+fn pick() -> fn(U32) -> U32 {
+  bad
+}
+
+test \"expanded\" {
+  let xs: [U32; 2] = array.from_fn(fn(i: U32) -> U32 { 10 / (i - i) })
+  assert xs[0] == 0
+}
+
+test \"lifted\" {
+  let xs: [U32; 2] = array.from_fn(fn(i: U32) -> U32 {
+    if i > 5 {
+      return 0
+    }
+    10 / (i - i)
+  })
+  assert xs[0] == 0
+}
+
+test \"value\" {
+  let xs: [U32; 2] = array.from_fn(pick())
+  assert xs[0] == 0
+}
+
+test \"named\" {
+  let xs: [U32; 2] = array.from_fn(bad)
+  assert xs[0] == 0
+}
+
+test \"below\" {
+  let xs: [U32; 2] = array.from_fn(fn(i: U32) -> U32 { bad(i) + 1 })
+  assert xs[0] == 0
+}
+";
+    let (_d, _out, doc) = pkg_run("from_fn_calls", &[("m.onsa", src)]);
+    let s = |line, col, end| span("m.onsa", line, col, line, end);
+    let in_bad = s(4, 3, 15);
+    let want = [
+        ("expanded", s(12, 56, 68), vec![s(12, 22, 71)]),
+        ("lifted", s(21, 5, 17), vec![span("m.onsa", 17, 22, 22, 5)]),
+        ("value", in_bad.clone(), vec![s(27, 22, 43)]),
+        ("named", in_bad.clone(), vec![s(32, 22, 40)]),
+        ("below", in_bad, vec![s(37, 56, 62), s(37, 22, 69)]),
+    ];
+    for (name, at, calls) in want {
+        let f = failure_of(record(&doc, "m", name));
+        assert_eq!(span_of(&f["span"]), at, "{name}: {f}");
+        assert_eq!(call_spans(f), calls, "{name}: {f}");
+    }
+}
+
 /// Spec §18.1, S-1304 (W8-09 U2b): a panic in the value of a `target` declaration of std called
 /// through `.(` (`T.trunc_from` out of its range) is at the declaration in std, and `calls` has
 /// the call through the value and the call in the test, no call of the wrapper the value is.

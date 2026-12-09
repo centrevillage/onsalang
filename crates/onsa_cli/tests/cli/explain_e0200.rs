@@ -19,8 +19,7 @@ fn explain_e0200_lists_every_unsupported_feature() {
         let line = list_line(f);
         assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{line}\n---\n{text}");
     }
-    for want in ["the value of a `match`", "`?` inside an anonymous function", "`return` inside an anonymous function"]
-    {
+    for want in ["the value of a `match`", "`return`, `break`, `continue` or `?` that leaves the body of a `par`"] {
         assert!(text.contains(want), "{want}\n---\n{text}");
     }
 }

@@ -254,7 +254,7 @@ impl Replicas {
         cx.flow.as_mut().expect("flow context").now.scopes.pop();
         let mut body = Block { stmts, value: Some(Box::new(v?)) };
         read_as(ChildMut::Block(&mut body, Scope::Opens, Eval::Loop), (i, own));
-        Ok(Expr::new(ty, span, ExprKind::Build { var, n: r.count, body }))
+        Ok(Expr::new(ty, span, ExprKind::Build { var, n: r.count, body, call: false }))
     }
 
     /// The index of the replica of the iteration ([`var_index`]).

@@ -156,3 +156,137 @@ test "captures by place and by value, nested, of an arm, of a destination" {
 "#,
     );
 }
+
+/// W8-09 U4 (N1, stage B's F6): a function value passed to `array.from_fn`
+/// that is not a literal is evaluated once, not of each element; one that
+/// exits by `return` or `?` (lifted) leaves itself, its element its value;
+/// the destination it captures is read from before the assignment (H1).
+#[test]
+fn from_fn_evaluates_its_value_once_and_a_lifted_one_returns_its_element() {
+    all_pass(
+        r#"
+use std.array
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn pick(inout log: U32) -> fn(U32) -> U32 {
+  log = log + 1
+  inc
+}
+
+fn half(n: U32) -> Option[U32] {
+  if n < 2 {
+    Some(n)
+  } else {
+    None
+  }
+}
+
+test "the value once, the lifted one of each element" {
+  var log: U32 = 0
+  let xs: [U32; 4] = array.from_fn(pick(inout log))
+  assert log == 1
+  assert xs == [1, 2, 3, 4]
+  var ys: [U32; 3] = [10, 20, 30]
+  ys = array.from_fn(fn(i: U32) -> U32 {
+    if i == 1 {
+      return 7
+    }
+    ys[2 - i] + log
+  })
+  assert ys == [31, 7, 11]
+  let os: [Option[U32]; 3] = array.from_fn(fn(i: U32) -> Option[U32] {
+    let h = half(i)?
+    Some(h + 5)
+  })
+  assert os == [Some(5), Some(6), None]
+}
+"#,
+    );
+}
+
+/// W8-09 U4, spec §12.5 (S-229): the body of an anonymous function
+/// `from_fn` expands is no call; the one it lifts is called of each element,
+/// and so is a function value: one call each. The limit is 128 calls: the
+/// last depth that passes and the first that panics, of each.
+#[test]
+fn from_fn_counts_a_call_of_a_lifted_function_and_of_a_value() {
+    let src = r#"
+use std.array
+
+fn expand(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    let xs: [U32; 1] = array.from_fn(fn(i: U32) -> U32 { expand(n - 1) + i })
+    xs[0]
+  }
+}
+
+fn lift(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    let xs: [U32; 1] = array.from_fn(fn(i: U32) -> U32 {
+      if i > 5 {
+        return 0
+      }
+      lift(n - 1)
+    })
+    xs[0]
+  }
+}
+
+fn through(f: fn!(U32) -> U32) -> U32 {
+  let xs: [U32; 1] = array.from_fn(f)
+  xs[0]
+}
+
+fn value(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    through(fn(i: U32) -> U32 { value(n - 1) + i })
+  }
+}
+
+test "expand 127" {
+  assert expand(127) == 0
+}
+
+test "expand 128" {
+  assert expand(128) == 0
+}
+
+test "lift 63" {
+  assert lift(63) == 0
+}
+
+test "lift 64" {
+  assert lift(64) == 0
+}
+
+test "value 42" {
+  assert value(42) == 0
+}
+
+test "value 43" {
+  assert value(43) == 0
+}
+"#;
+    let (tests, _) = super::run(src);
+    let depth = |m: &Option<String>| m.as_deref().is_some_and(|m| m.contains("call depth reached its limit of 128"));
+    let got: Vec<(String, bool, bool)> = tests.iter().map(|(n, m)| (n.clone(), m.is_none(), depth(m))).collect();
+    let want = |n: &str, ok: bool| (n.to_string(), ok, !ok);
+    let want = [
+        want("expand 127", true),
+        want("expand 128", false),
+        want("lift 63", true),
+        want("lift 64", false),
+        want("value 42", true),
+        want("value 43", false),
+    ];
+    assert_eq!(got, want);
+}

@@ -214,7 +214,7 @@ impl<'m> Interp<'m> {
         // Of a wrapper, the function it called, as a call by name records it.
         let callee = self.wrapped.take().filter(|_| self.m.fn_(fn_).wrapper).unwrap_or(fn_);
         match r {
-            Err(Signal::Fail(e)) => Err(out_of_call(e, site, callee)),
+            Err(Signal::Fail(e)) => Err(out_of_call(e, site, Some(callee))),
             r => r,
         }
     }
@@ -274,7 +274,7 @@ impl<'m> Interp<'m> {
 /// records it ([`crate::Panic::calls`]).
 #[cold]
 #[inline(never)]
-fn out_of_call(mut e: Box<Failure>, site: Span, callee: FnId) -> Signal {
+pub(super) fn out_of_call(mut e: Box<Failure>, site: Span, callee: Option<FnId>) -> Signal {
     if let Failure::Panic(p) = &mut *e {
         p.calls.push(CallSite { span: site, callee });
     }

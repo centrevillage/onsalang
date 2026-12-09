@@ -53,8 +53,8 @@ pub(crate) struct FnCx<'b> {
     /// Of each parameter but `self`, in order, the Core type of a `_` (no
     /// local), from the binding stage: [`bind_params`] reads it.
     pub wild: Vec<Option<CTy>>,
-    /// Depth of inlined closure bodies (`return` and `?` inside them are
-    /// unsupported until W8-09: they leave the closure, S-192).
+    /// Depth of the anonymous functions `array.from_fn` expands, whose body
+    /// has no `return` nor `?` (N1, S-192).
     pub inline_depth: u32,
     /// Set while lowering a flow body (T3-5): overrides for state-resident
     /// locals and for the stateful node expressions.
@@ -512,11 +512,10 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
                 Some(v) => Some(lower_expr(lw, cx, *v)?),
                 None => None,
             };
-            // `return` leaves the innermost function (S-192): in an anonymous
-            // function that `from_fn` expands in place, that is not the
-            // function being lowered (R-08, W8-09).
+            // `return` leaves the innermost function (S-192): not one that
+            // `from_fn` expands in place (N1, `BodyInfo::exits`).
             if cx.inline_depth > 0 {
-                return Err(unsupported(span, Feature::ReturnInFromFn, &[]));
+                return Err(internal(span, "a `return` in an anonymous function `array.from_fn` expands"));
             }
             // `return e` with `e: ()` evaluates `e`, then leaves (R-07):
             // the value is nothing, the effects are not.

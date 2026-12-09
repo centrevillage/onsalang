@@ -141,12 +141,6 @@ features! {
     ValueMatch: Language,
         "the value of a `match` that is not a plain switch on the variants of one enum (a guard, or a literal, tuple, struct, nested or alternative pattern)",
         Some("compute the value in a function of its own, where a `match` written as a statement assigns a `var` in each arm and the function returns it; or nest plain switches on one enum each");
-    /// R-08, S-192: `?` leaves the anonymous function (W8-09).
-    TryInFromFn: Language, "`?` inside an anonymous function passed to `array.from_fn`",
-        Some("write the body as a named function `fn(i: U32) -> T` and pass it to `array.from_fn` by its name (`?` and `return` work there; it cannot read the caller's locals), or `match` on the `Option` or `Result` so that the anonymous function's last expression is the element");
-    /// R-08, S-192: `return` leaves the anonymous function (W8-09).
-    ReturnInFromFn: Language, "`return` inside an anonymous function passed to `array.from_fn`",
-        Some("write the body as a named function `fn(i: U32) -> T` and pass it to `array.from_fn` by its name (`?` and `return` work there; it cannot read the caller's locals), or give the element as the anonymous function's last expression, with `if` / `else` for the early case");
     /// §7, S-1177 (4): the copies of a `par` have no order; this version
     /// has no way out of its body.
     ParExit: Language, "`return`, `break`, `continue` or `?` that leaves the body of a `par`",
@@ -186,8 +180,6 @@ features! {
     HugeRing: Language, "a state of more elements than `U32` counts (the ring of a `vdelay~` whose `MAX` is the largest `U32`)", None;
     /// S-1296 (OPEN): a function value has no zero, and one is called.
     ZeroedFnValues: Language, "`Buf.zeroed` of elements that are or hold function values", None;
-    FromFnValue: Language, "`array.from_fn` with a non-literal function value",
-        Some("pass an anonymous function, or a function by its name");
     ConstBindings: Language, "a `const` initializer with local bindings", None;
     /// `{}`: the function's path (`std.test.gen.f32`). W2-03: `onsa test`
     /// finds them before it runs the tests.

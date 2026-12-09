@@ -198,7 +198,7 @@ fn a_value_made_in_place_reads_what_a_closure_captures_by_address() {
         ExprKind::Index { base: Box::new(mk(&[(t.arr, YS)])), index: Box::new(lit(0)), bounds: Bounds::Checked },
     );
     let body = Block { stmts: Vec::new(), value: Some(Box::new(elem)) };
-    let build = x(t.arr, ExprKind::Build { var: LocalId(K), n: 4, body });
+    let build = x(t.arr, ExprKind::Build { var: LocalId(K), n: 4, body, call: false });
     assert!(reads(&build).contains(&ys[0]), "{:?}", reads(&build));
 }
 

@@ -9,22 +9,38 @@ use onsa_sema::ty::Ty as STy;
 use super::*;
 
 /// An anonymous function to lower: the literal `expr` at `span` of the body
-/// of the declaration `decl` at `args`, in the function `outer`.
+/// of the declaration `decl` at `args`, in the function `outer`; `direct`
+/// when it is called by its function, not through a value (`env` 0).
 pub(crate) struct Literal {
     pub decl: DefId,
     pub args: Vec<GenericArg>,
     pub expr: ExprId,
     pub outer: FnId,
     pub span: Span,
+    pub direct: bool,
 }
 
 /// The value of the anonymous function `e` of the type `ty` (§6.1): its
 /// function, converted where a `fn!` goes as a named one's is ([`of_type`]:
 /// an argument, a merge); of one that captures, a `Closure` of it and of
 /// the read of each local it captures here (decided 3, E2: by its address
-/// when an aggregate, as `Mode::Borrow` passes it). One in the initializer
-/// of a `const` is in no function (W9-03).
+/// when an aggregate, as `Mode::Borrow` passes it).
 pub(super) fn closure_value(lw: &mut Lowerer, cx: &FnCx, e: ExprId, ty: CTy, span: Span) -> R<Expr> {
+    let (TyKind::FnPtr(sig) | TyKind::Closure(sig)) = lw.m.tys.kind(ty).clone() else {
+        return Err(internal(span, "an anonymous function of no function type"));
+    };
+    let (g, caps) = literal_fn(lw, cx, (e, span), false)?;
+    match (caps.is_empty(), lw.m.tys.kind(ty)) {
+        (true, _) => Ok(Expr::new(lw.ty(TyKind::FnPtr(sig)), span, ExprKind::FnRef(g))),
+        (false, TyKind::Closure(_)) => Ok(Expr::new(ty, span, ExprKind::Closure { fn_: g, caps })),
+        (false, _) => Err(internal(span, "an anonymous function that captures, of no `fn!` type")),
+    }
+}
+
+/// The function of the anonymous function `e` at `span`, called through
+/// its value or `direct`, and the read here of each local it captures. One
+/// in the initializer of a `const` is in no function (W9-03).
+pub(super) fn literal_fn(lw: &mut Lowerer, cx: &FnCx, (e, span): (ExprId, Span), direct: bool) -> R<(FnId, Vec<Expr>)> {
     if cx.constant {
         return Err(unsupported(span, Feature::ConstBindings, &[]));
     }
@@ -32,18 +48,10 @@ pub(super) fn closure_value(lw: &mut Lowerer, cx: &FnCx, e: ExprId, ty: CTy, spa
     let Some(decl) = lw.m.fn_(outer).decl else {
         return Err(internal(span, "an anonymous function of no declaration"));
     };
-    let (TyKind::FnPtr(sig) | TyKind::Closure(sig)) = lw.m.tys.kind(ty).clone() else {
-        return Err(internal(span, "an anonymous function of no function type"));
-    };
-    let lit = Literal { decl, args: cx.args.clone(), expr: e, outer, span };
+    let lit = Literal { decl, args: cx.args.clone(), expr: e, outer, span, direct };
     let g = lw.closure_fn(lit, || before(cx, span));
-    let caps: Vec<Expr> =
-        captures(cx, e).map(|l| Expr::new(cx.locals[l.0 as usize].ty, span, ExprKind::Local(l))).collect();
-    match (caps.is_empty(), lw.m.tys.kind(ty)) {
-        (true, _) => Ok(Expr::new(lw.ty(TyKind::FnPtr(sig)), span, ExprKind::FnRef(g))),
-        (false, TyKind::Closure(_)) => Ok(Expr::new(ty, span, ExprKind::Closure { fn_: g, caps })),
-        (false, _) => Err(internal(span, "an anonymous function that captures, of no `fn!` type")),
-    }
+    let caps = captures(cx, e).map(|l| Expr::new(cx.locals[l.0 as usize].ty, span, ExprKind::Local(l))).collect();
+    Ok((g, caps))
 }
 
 /// The locals the anonymous function `e` captures (§5.3), in the order of
@@ -86,7 +94,8 @@ pub(crate) fn lower_closure(lw: &mut Lowerer, lit: &Literal, g: FnId) -> R<()> {
     let caps: Vec<LocalId> = captures(&cx, lit.expr).collect();
     cparams.extend(caps.iter().map(|&l| Param { local: l, mode: Mode::Borrow, ty: cx.locals[l.0 as usize].ty }));
     let block = lower_fn_body(lw, &mut cx, *body)?;
-    lw.fill_fn(g, cparams, cx.ret, f.rt, cx.locals, Some(block)).env = caps.len() as u32;
+    let env = if lit.direct { 0 } else { caps.len() as u32 };
+    lw.fill_fn(g, cparams, cx.ret, f.rt, cx.locals, Some(block)).env = env;
     Ok(())
 }
 

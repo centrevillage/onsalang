@@ -1344,7 +1344,7 @@ fn a_panic_lists_the_calls_it_went_out_of() {
         let interp = Interp::new(&m);
         let e = panic_of(interp.call(FnId(0), vec![Value::U32(10_000)]).unwrap_err());
         assert_eq!(e.calls.len(), crate::MAX_CALL_DEPTH as usize);
-        assert!(e.calls.iter().all(|c| c.callee == FnId(0)), "{:?}", e.calls);
+        assert!(e.calls.iter().all(|c| c.callee == Some(FnId(0))), "{:?}", e.calls);
         // A panic in the entry itself went out of no call.
         let e =
             eval(prim(Prim::AssertNear, Types::UNIT, vec![f64_(1.0), f64_(2.0), f64_(0.0)])).expect_err("a failure");
@@ -1503,7 +1503,7 @@ fn build_tys() -> (Types, [CTy; 5]) {
 
 /// `build v < n { stmts; value }` of `ty`, of the variable `LocalId(0)`.
 fn build(ty: CTy, n: u32, stmts: Vec<Stmt>, value: Expr) -> Expr {
-    Expr::new(ty, sp(), ExprKind::Build { var: LocalId(0), n, body: value_block(stmts, value) })
+    Expr::new(ty, sp(), ExprKind::Build { var: LocalId(0), n, body: value_block(stmts, value), call: false })
 }
 
 /// W8-07 U2: a `Build` evaluates its body for each value of its variable

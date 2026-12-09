@@ -47,7 +47,11 @@ fn arr(n: u32) -> CTy {
 
 /// `build var < n { stmts; value }` of `[U32; len]`.
 fn build(var: LocalId, (len, n): (u32, u32), stmts: Vec<Stmt>, value: Expr) -> Expr {
-    Expr::new(arr(len), at(), ExprKind::Build { var, n, body: Block { stmts, value: Some(Box::new(value)) } })
+    Expr::new(
+        arr(len),
+        at(),
+        ExprKind::Build { var, n, body: Block { stmts, value: Some(Box::new(value)) }, call: false },
+    )
 }
 
 /// `build i < 3 { i }`.
@@ -327,18 +331,18 @@ pub fn none(k: U32) -> [U32; 0] { array.from_fn(fn(i: U32) -> U32 { i + k }) }
 ";
     let m = crate::tests::core(src);
     let item = |name: &str| crate::dump::dump_item(&m, &format!("t.{name}"));
-    let body = "build __i < 4 {\n    let i: U32 = __i\n    i\n  } }";
+    let body = "build __i < 4 call {\n    let i: U32 = __i\n    i\n  } }";
     let f = item("pure_after");
     assert!(f.contains(&format!("  let __t: I32 = (x / y)\n  t.P {{ a: __t, xs: {body}")), "{f}");
     let f = item("panics_after");
     assert!(
-        f.contains("  t.Z { ys: build __i < 4 {") && f.contains("}, z: (100:U32 / c) }") && !f.contains("__t"),
+        f.contains("  t.Z { ys: build __i < 4 call {") && f.contains("}, z: (100:U32 / c) }") && !f.contains("__t"),
         "{f}"
     );
     let f = item("discarded");
-    assert!(f.contains("{\n  build __i < 4 {\n    let i: U32 = __i\n    (i * 3:U32)\n  }\n  7:U32\n}"), "{f}");
+    assert!(f.contains("{\n  build __i < 4 call {\n    let i: U32 = __i\n    (i * 3:U32)\n  }\n  7:U32\n}"), "{f}");
     let f = item("repeated");
-    assert!(f.contains("  let __t: [U32; 2] = build __i < 2 {") && f.contains("  [__t; 3]\n"), "{f}");
+    assert!(f.contains("  let __t: [U32; 2] = build __i < 2 call {") && f.contains("  [__t; 3]\n"), "{f}");
     // Of none, its body is never evaluated: folded to a literal of none (C reads no `k`).
     let f = item("none");
     assert!(f.contains("[U32; 0] sret {\n  []\n}"), "{f}");
@@ -372,8 +376,9 @@ pub fn units() -> [(); 2] { array.from_fn(fn(i: U32) { }) }
     let (p, f) = (crate::tests::core(par), crate::tests::core(from_fn));
     for name in ["t.st", "t.ys", "t.lit", "t.units"] {
         let (a, b) = (crate::dump::dump_item(&p, name), crate::dump::dump_item(&f, name));
-        assert!(a.contains("build __i"), "{a}");
-        assert_eq!(a, b);
+        // The `Build` of `from_fn` is of its `call` (R-363), not that of `par`.
+        assert!(a.contains("build __i") && !a.contains(" call {"), "{a}");
+        assert_eq!(a, b.replace(" call {", " {"));
     }
     let m = crate::tests::core("pub fn off() -> [U32; 3] {\n  par i in 2 ..= 4 { i * 2 }\n}\n");
     let f = crate::dump::dump_item(&m, "t.off");

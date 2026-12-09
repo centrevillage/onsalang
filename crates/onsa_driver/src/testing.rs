@@ -361,8 +361,10 @@ fn source_calls(module: &onsa_core::Module, test: onsa_core::FnId, calls: &[onsa
         .iter()
         .enumerate()
         .filter(|&(i, c)| {
-            let caller = calls.get(i + 1).map_or(test, |outer| outer.callee);
-            !matches!((module.flow_of(caller), module.flow_of(c.callee)), (Some(a), Some(b)) if a == b)
+            // An expanded call (`callee` none) is of no flow (E0806).
+            let flow = |f: Option<onsa_core::FnId>| f.and_then(|f| module.flow_of(f));
+            let caller = calls.get(i + 1).map_or(Some(test), |outer| outer.callee);
+            !matches!((flow(caller), flow(c.callee)), (Some(a), Some(b)) if a == b)
         })
         .map(|(_, c)| c.span)
         .collect()

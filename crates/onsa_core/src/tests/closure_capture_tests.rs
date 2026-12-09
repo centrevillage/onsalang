@@ -107,7 +107,7 @@ ys = array.from_fn(fn(i) {{ takeb(fn(j: U32) -> U32 {{ ys[3 - j] + i }}, i) }})\
     let d = text(&src);
     let h = &d[d.find("fn t.h(").unwrap()..];
     let h = &h[..h.find("\n}\n").unwrap()];
-    assert!(h.contains("let __t: [U32; 4] = build __i < 4 {"), "{h}");
+    assert!(h.contains("let __t: [U32; 4] = build __i < 4 call {"), "{h}");
     assert!(h.contains("closure t.h.__fn_1 [ys, i]") && h.contains("ys = __t"), "{h}");
 }
 
