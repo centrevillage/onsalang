@@ -1,0 +1,214 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§9.1", "§5.2", "§4.4", "§4.5", "§4.1"]
+
+// W8-09 U3/t: the values of `Result.map_err` with a function and with a constructor of a variant as the conversion (spec §9.1: "`map_err` は `pub fn map_err[F: ?Dup](move self, f: fn!(move E) -> F) -> Result[T, F]`
+// … `?` の前でエラーの型を関数の返り値の型へ変換するのに使う"; §4.4: "タプル形の列挙子は、捕捉の無い関数値 … としても使える（例: `map_err(ConfigError.Io)`）"; §4.5: the list of the type arguments of the method). The
+// conversion is called only for an `Err`, the `Ok` value stays; the receiver is consumed (`move self`, §5.2), and a `Dup` receiver can be used again. A named function and a constructor are function values, so this
+// runs without the anonymous functions (the checks of the same forms are types/map_err_constructor.onsa, types/map_err_conversions.onsa, types/map_err_receiver_dup.onsa, types/map_err_affine_error.onsa and
+// types/type_args_method_std_fine.onsa, which are `check`; the closures as the conversion are in semantics/closure_exits_run.onsa and semantics/closure_capture_run.onsa). Every value is worked out by hand.
+
+pub enum Low {
+  Bad,
+  Worse(U32),
+}
+
+pub enum High {
+  Wrapped(Low),
+  Other,
+}
+
+pub enum Top {
+  Failed(High),
+}
+
+pub enum Wrap {
+  W(Buf[F32]),
+  Empty,
+}
+
+fn read_low(n: U32) -> Result[U32, Low] {
+  if n == 0 {
+    return Err(Low.Bad)
+  }
+  if n > 9 {
+    return Err(Low.Worse(n))
+  }
+  Ok(n)
+}
+
+fn wrap(move e: Low) -> High {
+  High.Wrapped(e)
+}
+
+fn code(move e: Low) -> U32 {
+  match e {
+    Low.Bad => 0,
+    Low.Worse(n) => n,
+  }
+}
+
+fn high_code(h: High) -> U32 {
+  match h {
+    High.Other => 7,
+    High.Wrapped(l) => 100 + code(l),
+  }
+}
+
+fn top_code(t: Top) -> U32 {
+  match t {
+    Top.Failed(h) => 1000 + high_code(h),
+  }
+}
+
+fn flat(r: Result[U32, U32]) -> (Bool, U32) {
+  match r {
+    Ok(v) => (true, v),
+    Err(e) => (false, e),
+  }
+}
+
+fn flat_high(r: Result[U32, High]) -> (Bool, U32) {
+  match r {
+    Ok(v) => (true, v),
+    Err(h) => (false, high_code(h)),
+  }
+}
+
+fn flat_top(r: Result[U32, Top]) -> (Bool, U32) {
+  match r {
+    Ok(v) => (true, v),
+    Err(t) => (false, top_code(t)),
+  }
+}
+
+fn via_question(n: U32) -> Result[U32, High] {
+  let v = read_low(n).map_err(wrap)?
+  Ok(v + 1)
+}
+
+fn via_constructor(n: U32) -> Result[U32, High] {
+  let v = read_low(n).map_err(High.Wrapped)?
+  Ok(v + 1)
+}
+
+fn sum_to(n: U32) -> Result[U32, High] {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    total = total + read_low(i + 1).map_err(wrap)? + i
+  }
+  Ok(total)
+}
+
+fn ok_or(r: Result[U32, High]) -> U32 {
+  match r {
+    Ok(n) => n,
+    Err(_) => 0,
+  }
+}
+
+fn ok_or_code(r: Result[U32, U32]) -> U32 {
+  match r {
+    Ok(n) => n,
+    Err(c) => c,
+  }
+}
+
+fn twice_on_a_borrowed(r: Result[U32, Low]) -> U32 {
+  let a = r.map_err(wrap)
+  let b = r.map_err(code)
+  ok_or(a) + ok_or_code(b)
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn submit(move b: Buf[F32]) -> Result[U32, Buf[F32]] {
+  Err(move b)
+}
+
+fn full(move r: Buf[F32]) -> Wrap {
+  Wrap.W(move r)
+}
+
+fn keep(move r: Buf[F32]) -> Buf[F32] {
+  r
+}
+
+fn wrap_len(w: Wrap) -> U32 {
+  match w {
+    Wrap.W(b) => b.len(),
+    Wrap.Empty => 0,
+  }
+}
+
+fn wrapped_len(r: Result[U32, Wrap]) -> U32 {
+  match r {
+    Ok(n) => n,
+    Err(w) => wrap_len(w),
+  }
+}
+
+fn kept_len(r: Result[U32, Buf[F32]]) -> U32 {
+  match r {
+    Ok(n) => n,
+    Err(b) => b.len(),
+  }
+}
+
+fn via_affine(move b: Buf[F32]) -> Result[U32, Wrap] {
+  let n = submit(move b).map_err(Wrap.W)?
+  Ok(n)
+}
+
+test "map_err with a function converts the Err and leaves the Ok" {
+  // Low.Bad is wrapped and its code is 0, Low.Worse(20) is 20
+  assert flat_high(read_low(0).map_err(wrap)) == (false, 100)
+  assert flat_high(read_low(20).map_err(wrap)) == (false, 120)
+  assert flat_high(read_low(3).map_err(wrap)) == (true, 3)
+  assert flat(read_low(20).map_err(code)) == (false, 20)
+  assert flat(read_low(3).map_err(code)) == (true, 3)
+}
+
+test "map_err with the constructor of a variant, and a chain of two" {
+  assert flat_high(read_low(0).map_err(High.Wrapped)) == (false, 100)
+  assert flat_high(read_low(20).map_err(High.Wrapped)) == (false, 120)
+  assert flat_top(read_low(20).map_err(High.Wrapped).map_err(Top.Failed)) == (false, 1120)
+  assert flat_top(read_low(4).map_err(High.Wrapped).map_err(Top.Failed)) == (true, 4)
+}
+
+test "map_err with the list of the type arguments of the method" {
+  assert flat(read_low(20).map_err::[U32](code)) == (false, 20)
+  assert flat(read_low(0).map_err::[U32](code)) == (false, 0)
+}
+
+test "map_err before ? leaves the function with the converted error" {
+  assert flat_high(via_question(3)) == (true, 4)
+  assert flat_high(via_question(0)) == (false, 100)
+  assert flat_high(via_question(20)) == (false, 120)
+  assert flat_high(via_constructor(3)) == (true, 4)
+  assert flat_high(via_constructor(20)) == (false, 120)
+}
+
+test "map_err before ? in a loop stops at the first Err" {
+  // read_low(i + 1) is i + 1 for i + 1 up to 9: 1 + 0, 2 + 1, 3 + 2
+  assert flat_high(sum_to(3)) == (true, 9)
+  // the loop reaches i = 9, whose read_low(10) is Err(Worse(10))
+  assert flat_high(sum_to(11)) == (false, 110)
+}
+
+test "a receiver that is Dup can be converted twice" {
+  // the first is Err(Worse(3)) wrapped: 0, the second is the code 3
+  assert twice_on_a_borrowed(Err(Low.Worse(3))) == 3
+  // Ok(5) stays: 5 and 5
+  assert twice_on_a_borrowed(Ok(5)) == 10
+}
+
+test "an Affine error is moved into the new error by a function and by a constructor" {
+  assert wrapped_len(submit(mk(5)).map_err(full)) == 5
+  assert wrapped_len(submit(mk(6)).map_err(Wrap.W)) == 6
+  assert kept_len(submit(mk(7)).map_err(keep)) == 7
+  assert wrapped_len(via_affine(mk(4))) == 4
+}

@@ -1,0 +1,373 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.3", "§6.1", "§5.2", "§3.5", "§9.1", "§12.5", "§18.1", "§8.1"]
+
+// W8-09 U3b/t: an anonymous function that captures (spec §5.3: "捕捉しうる関数値 … 無名関数は外側の変数を捕捉する。捕捉した変数は読み取り専用"; §6.1: the type is `fn!` when the body captures and there is
+// no expected type that says otherwise). A closure that captures is the argument of a `fn!` parameter and is called there with `.(`; it is not bound by a `let`. What it reads is the value that the
+// variable has when the closure is made, and the variable does not change until the call that the closure was passed to returns (S-1305: a write to a captured variable in that call is an E0702, so
+// only the forms that pass are here, each closure made after the last write). An array and a struct are read in place, a scalar is read as it was. Every value is worked out by hand; the comment of
+// a test gives the arithmetic where it is not plain. The closures that capture nothing are in closure_values_run.onsa (U3a), the merges of a closure and a function and the destination that a
+// closure captures are in closure_capture_merge_run.onsa.
+
+pub struct P {
+  x: U32,
+  y: U32,
+}
+
+pub struct Q {
+  a: [U32; 3],
+  n: U32,
+}
+
+pub enum Low {
+  Bad,
+  Worse(U32),
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn takef(f: fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn call_twice(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x) + f.(x)
+}
+
+fn sum_over(f: fn!(U32) -> U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< 4 {
+    s = s + f.(i)
+  }
+  s
+}
+
+fn run_inout(f: fn!(inout U32), inout v: U32) {
+  f.(inout v)
+}
+
+fn scaled(g: U32, x: U32) -> U32 {
+  takeb(fn(y: U32) -> U32 { y * g }, x)
+}
+
+fn weighted(w: [U32; 3], x: U32) -> U32 {
+  takeb(fn(i: U32) -> U32 { w[i] * x }, 2)
+}
+
+fn count(n: U32, k: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    takeb(fn(x: U32) -> U32 { x + k }, count(n - 1, k))
+  }
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    1 + dive(n - 1)
+  }
+}
+
+fn find(n: I32) -> Option[I32] {
+  if n < 0 {
+    return None
+  }
+  Some(n)
+}
+
+fn val(o: Option[I32]) -> I32 {
+  match o {
+    Some(v) => v,
+    None => -9999,
+  }
+}
+
+fn apply_opt_bang(f: fn!(I32) -> Option[I32], n: I32) -> Option[I32] {
+  f.(n)
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn drop_bang(f: fn!(move Buf[F32], U32) -> U32 uses {Alloc}, n: U32) -> U32 uses {Alloc} {
+  f.(mk(n), n)
+}
+
+fn drop_opt(f: fn!(move Buf[F32], I32) -> Option[I32] uses {Alloc}, n: I32) -> Option[I32] uses {Alloc} {
+  f.(mk(1), n)
+}
+
+fn read_low(n: U32) -> Result[U32, Low] {
+  if n == 0 {
+    return Err(Low.Bad)
+  }
+  if n > 9 {
+    return Err(Low.Worse(n))
+  }
+  Ok(n)
+}
+
+fn low_code(move e: Low) -> U32 {
+  match e {
+    Low.Bad => 0,
+    Low.Worse(n) => n,
+  }
+}
+
+fn flat(r: Result[U32, U32]) -> (Bool, U32) {
+  match r {
+    Ok(v) => (true, v),
+    Err(e) => (false, e),
+  }
+}
+
+fn lift_n[F](n: U32, f: fn!(move Low) -> F) -> Result[U32, F] {
+  read_low(n).map_err(f)
+}
+
+fn conv(n: U32, base: U32) -> Result[U32, U32] {
+  let v = read_low(n).map_err(fn(move e: Low) -> U32 { low_code(e) + base })?
+  Ok(v * 2)
+}
+
+test "a closure captures a scalar of the function that makes it" {
+  let k: U32 = 5
+  assert takeb(fn(x: U32) -> U32 { x + k }, 1) == 6
+  let g: F32 = 0.5
+  assert takef(fn(y: F32) -> F32 { y * g }, 3.0) == 1.5
+  let on: Bool = true
+  assert takeb(fn(x: U32) -> U32 { if on { x + 1 } else { x } }, 1) == 2
+  assert scaled(3, 4) == 12
+  assert takeb(fn(x) { x * k }, 4) == 20
+}
+
+test "a closure captures the variable of a loop and the binding of an arm" {
+  var acc: U32 = 0
+  for i in 0 ..< 4 {
+    acc = acc + takeb(fn(x: U32) -> U32 { x * i }, 2)
+  }
+  // 2 * (0 + 1 + 2 + 3)
+  assert acc == 12
+  let o: Option[U32] = Some(7)
+  match o {
+    Some(v) => {
+      assert takeb(fn(x: U32) -> U32 { x + v }, 1) == 8
+    },
+    None => {
+      assert false
+    },
+  }
+}
+
+test "a closure reads the value that the variable has when the closure is made" {
+  var k: U32 = 5
+  let a = takeb(fn(x: U32) -> U32 { x + k }, 1)
+  k = 10
+  let b = takeb(fn(x: U32) -> U32 { x + k }, 1)
+  assert a == 6
+  assert b == 11
+  var m: U32 = 1
+  var acc: U32 = 0
+  for _ in 0 ..< 3 {
+    acc = acc + takeb(fn(x: U32) -> U32 { x * m }, 10)
+    m = m + 1
+  }
+  // m = 1, 2, 3: 10 + 20 + 30
+  assert acc == 60
+}
+
+test "a closure that is called twice reads the same value both times" {
+  let k: U32 = 5
+  // (3 + 5) + (3 + 5)
+  assert call_twice(fn(x: U32) -> U32 { x + k }, 3) == 16
+}
+
+test "a closure captures an array and the later content of the array is read by the later closure" {
+  let a: [U32; 4] = [10, 20, 30, 40]
+  assert takeb(fn(i: U32) -> U32 { a[i] }, 2) == 30
+  assert sum_over(fn(i: U32) -> U32 { a[i] * 2 }) == 200
+  var v: [U32; 4] = [1, 2, 3, 4]
+  let s1 = sum_over(fn(i: U32) -> U32 { v[i] })
+  v[1] = 20
+  let s2 = sum_over(fn(i: U32) -> U32 { v[i] })
+  // 1 + 2 + 3 + 4, then 1 + 20 + 3 + 4
+  assert s1 == 10
+  assert s2 == 28
+  // w = [1, 2, 3] and x = 10: w[2] * 10
+  assert weighted([1, 2, 3], 10) == 30
+}
+
+test "a closure captures a struct and a struct that has an array" {
+  let p = P { x: 3, y: 4 }
+  // 3 * 5 + 4
+  assert takeb(fn(i: U32) -> U32 { p.x * i + p.y }, 5) == 19
+  let q = Q { a: [10, 20, 30], n: 4 }
+  // q.a[2] + q.n
+  assert takeb(fn(i: U32) -> U32 { q.a[i] + q.n }, 2) == 34
+}
+
+test "a closure captures several variables, one of them more than once" {
+  let k: U32 = 3
+  let m: U32 = 4
+  let a: [U32; 2] = [10, 11]
+  let p = P { x: 1, y: 4 }
+  // 2 * 3 + 4 + 10 + 4
+  assert takeb(fn(x: U32) -> U32 { x * k + m + a[0] + p.y }, 2) == 24
+  assert takeb(fn(x: U32) -> U32 { k + k + k + x }, 1) == 10
+}
+
+test "a closure captures a closure that is a local variable" {
+  let double = fn(x: U32) -> U32 { x * 2 }
+  assert takeb(fn(y: U32) -> U32 { double.(y) + 1 }, 4) == 9
+}
+
+test "a closure in a closure captures what the outer closure captures" {
+  let k: U32 = 5
+  assert takeb(fn(x: U32) -> U32 { takeb(fn(y: U32) -> U32 { y + k }, x) }, 3) == 8
+  // the inner closure reads the parameter of the outer one and k: 4 * 3 + 5
+  assert takeb(fn(x: U32) -> U32 { takeb(fn(y: U32) -> U32 { y * x + k }, x + 1) }, 3) == 17
+  // the inner closure reads a local of the outer one: t = 4, inner.(3) = 7
+  assert takeb(fn(x: U32) -> U32 {
+    let t = x + 1
+    takeb(fn(y: U32) -> U32 { y + t }, x)
+  }, 3) == 7
+  // three levels: a = 1, b = 2, c = 3 and k = 5
+  assert takeb(fn(a: U32) -> U32 {
+    takeb(fn(b: U32) -> U32 { takeb(fn(c: U32) -> U32 { a + b + c + k }, 3) }, 2)
+  }, 1) == 11
+}
+
+test "a closure with an inout argument that captures" {
+  let k: U32 = 5
+  var v: U32 = 1
+  run_inout(fn(inout n: U32) { n = n + k }, inout v)
+  assert v == 6
+}
+
+test "a closure that captures is called in a recursion and sees the k of its own call" {
+  // ((0 + 2) + 2) + 2
+  assert count(3, 2) == 6
+  assert count(3, 5) == 15
+  assert count(0, 5) == 0
+}
+
+test "? and return in a closure that captures leave the closure" {
+  let lim: I32 = 10
+  let a = apply_opt_bang(fn(m: I32) -> Option[I32] {
+    let v = find(m)?
+    if v > lim {
+      return None
+    }
+    Some(v + lim)
+  }, 4)
+  assert val(a) == 14
+  let b = apply_opt_bang(fn(m: I32) -> Option[I32] {
+    let v = find(m)?
+    if v > lim {
+      return None
+    }
+    Some(v + lim)
+  }, -1)
+  assert val(b) == -9999
+  let c = apply_opt_bang(fn(m: I32) -> Option[I32] {
+    let v = find(m)?
+    if v > lim {
+      return None
+    }
+    Some(v + lim)
+  }, 11)
+  assert val(c) == -9999
+}
+
+test "a move _ argument of a closure that captures is dropped at the end, at a return and at a ?" {
+  let base: U32 = 100
+  assert drop_bang(fn(move _: Buf[F32], n: U32) -> U32 uses {Alloc} { base + n }, 3) == 103
+  // the buffer has 3 elements: 3 + 100 + 3
+  assert drop_bang(fn(move b: Buf[F32], n: U32) -> U32 uses {Alloc} { b.len() + base + n }, 3) == 106
+  let r1 = drop_bang(fn(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+    if n > base {
+      return 1
+    }
+    n + base
+  }, 300)
+  assert r1 == 1
+  let r2 = drop_bang(fn(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+    if n > base {
+      return 1
+    }
+    n + base
+  }, 3)
+  assert r2 == 103
+  let lim: I32 = 10
+  let a = drop_opt(fn(move _: Buf[F32], m: I32) -> Option[I32] uses {Alloc} {
+    let v = find(m)?
+    Some(v + lim)
+  }, 5)
+  assert val(a) == 15
+  let b = drop_opt(fn(move _: Buf[F32], m: I32) -> Option[I32] uses {Alloc} {
+    let v = find(m)?
+    Some(v + lim)
+  }, -5)
+  assert val(b) == -9999
+}
+
+test "map_err with a closure that captures, alone and before ?" {
+  let base: U32 = 50
+  assert flat(lift_n(0, fn(move e: Low) -> U32 { low_code(e) + base })) == (false, 50)
+  assert flat(lift_n(20, fn(move e: Low) -> U32 { low_code(e) + base })) == (false, 70)
+  assert flat(lift_n(3, fn(move e: Low) -> U32 { low_code(e) + base })) == (true, 3)
+  assert flat(read_low(20).map_err(fn(move e: Low) -> U32 { low_code(e) + base })) == (false, 70)
+  assert flat(conv(20, 50)) == (false, 70)
+  assert flat(conv(4, 50)) == (true, 8)
+}
+
+// calls: the `f.(x)` of `takeb`, the `takeb(...)` of the body.
+test "a panic in a closure that captures" {
+  let lim: U32 = 2
+  let r = takeb(fn(x: U32) -> U32 { if x > lim { panic("over") } else { x } }, 9) //~ PANIC "a panic in a closure that captures"
+  assert r == 0
+}
+
+// calls: the `f.(x)` of the inner `takeb`, the `takeb(...)` in the body of the outer closure, the `f.(x)` of the outer `takeb`, the `takeb(...)` of the body.
+test "a panic in a closure that captures and is in a closure that captures" {
+  let lim: U32 = 2
+  let r = takeb(fn(x: U32) -> U32 { takeb(fn(y: U32) -> U32 { if y > lim { panic("over") } else { y } }, x) }, 9) //~ PANIC "a panic in a closure that captures and is in a closure that captures"
+  assert r == 0
+}
+
+// takeb is depth 1, the call of the closure is depth 2, dive(m) is depth 3 and dive(0) is depth m + 3: m = 125 reaches 128, m = 126 reaches 129.
+test "a closure that captures is one nested call, 128 passes" {
+  let c: U32 = 1
+  assert takeb(fn(k: U32) -> U32 { dive(k) + c }, 125) == 126
+}
+
+test "a closure that captures is one nested call, 129 fails" {
+  let c: U32 = 1
+  let r = takeb(fn(k: U32) -> U32 { dive(k) + c }, 126) //~ PANIC "a closure that captures is one nested call, 129 fails"
+  assert r == 0
+}
+
+// The recursion through a closure that captures: each level is `via` and `takeb` and the closure, three nested calls: n = 42 reaches 127 and n = 43 reaches 130.
+fn via(n: U32, c: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    takeb(fn(k: U32) -> U32 { via(k - 1, c) + c }, n)
+  }
+}
+
+test "a recursion through a closure that captures counts three calls for each level, passes" {
+  // the value is c for each of the 42 levels
+  assert via(42, 1) == 42
+}
+
+test "a recursion through a closure that captures counts three calls for each level, fails" {
+  let r = via(43, 1) //~ PANIC "a recursion through a closure that captures counts three calls for each level, fails"
+  assert r == 0
+}

@@ -202,9 +202,9 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         }
         AK::If { cond, then, else_, .. } => {
             let c = lower_expr(lw, cx, *cond)?;
-            let t = fit_value(lower_block_expr(lw, cx, *then)?, ty, &lw.m.tys)?;
+            let t = lower_block_expr(lw, cx, *then)?;
             let el = match else_ {
-                Some(el) => fit_value(lower_block_expr(lw, cx, *el)?, ty, &lw.m.tys)?,
+                Some(el) => lower_block_expr(lw, cx, *el)?,
                 None => Block::default(),
             };
             if ty == Types::UNIT {
@@ -215,7 +215,7 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
             }
         }
         AK::Match { scrutinee, arms, .. } => return lower_match(lw, cx, e, *scrutinee, arms, ty),
-        AK::Closure { .. } => return Err(unsupported(span, Feature::Closures, &[])),
+        AK::Closure { .. } => return super::closure::closure_value(lw, cx, e, ty, span),
         // `e at k` is the value of `e` (§11.3): the clock is the flow
         // lowering's, from the rates of sema.
         AK::At { expr: inner, .. } => return lower_expr(lw, cx, *inner),

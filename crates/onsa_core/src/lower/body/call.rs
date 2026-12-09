@@ -30,27 +30,25 @@ fn operands(cx: &FnCx, callee: ExprId, args: &[ast::Arg]) -> Vec<ExprId> {
 }
 
 /// `e` where a value of `want` goes and no view is recorded (an argument,
-/// the input of an instance, the output of a flow, the value of an arm of a
-/// `fn!`, [`fit_value`]): of that type, as the types stage checked it, but
-/// a `fn` value where a `fn!` goes (§8.1 rule 4), a closure of no
-/// environment, the one conversion of it; a `panic` is of any type (F11).
-pub(crate) fn of_type(mut e: Expr, want: CTy, tys: &Types) -> R<Expr> {
+/// the input of an instance, the output of a flow, the value of a merge of
+/// a `fn!`, [`fit_value`]): of that type, as the types stage checked it,
+/// but a `fn` value (a named one, a literal) where a `fn!` goes (§8.1 rule
+/// 4), a closure of no environment, the one conversion of it. A `panic`
+/// there is of the type of the merge already (sema types it so).
+pub(crate) fn of_type(e: Expr, want: CTy, tys: &Types) -> R<Expr> {
     match (tys.kind(want), tys.kind(e.ty)) {
         _ if e.ty == want => Ok(e),
         (TyKind::Closure(a), TyKind::FnPtr(b)) if a == b => {
             Ok(Expr::new(want, e.span, ExprKind::AsClosure(Box::new(e))))
         }
-        (TyKind::Closure(_), _) if matches!(e.kind, ExprKind::Panic { .. }) => {
-            e.ty = want;
-            Ok(e)
-        }
         _ => Err(internal(e.span, "a value of another type than where it goes, with no view recorded")),
     }
 }
 
-/// The block `b` of a merge of the type `want` (an arm of an `if` or a
-/// `match`, the tail of a block): of a `fn!`, its value converted
-/// ([`of_type`]: sema records each arm of its own type), else as it is.
+/// The block `b` of a merge of the type `want` (the tail of a block, an
+/// arm of a `match` of no block): of a `fn!`, its value converted
+/// ([`of_type`]: sema records the tail of its own type), else as it is. An
+/// arm of an `if` is a block, whose type sema records the merge's.
 pub(super) fn fit_value(mut b: Block, want: CTy, tys: &Types) -> R<Block> {
     if matches!(tys.kind(want), TyKind::Closure(_))
         && let Some(v) = b.value.take()

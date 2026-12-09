@@ -26,6 +26,7 @@ use crate::ir::*;
 use crate::prim::{MathFn, Prim, PrimRow, Scalar, row_self};
 
 mod call;
+mod closure;
 mod expr;
 mod pat;
 
@@ -33,6 +34,7 @@ use super::{derived, eq, flow, ord};
 use call::fit_value;
 use call::lower_call;
 pub(super) use call::{of_type, span_of};
+pub(super) use closure::{Literal, lower_closure};
 pub(super) use expr::lower_expr;
 use pat::lower_match;
 pub(super) use pat::{arm_test, bind_irrefutable, lower_match_with, pat_bind};
@@ -45,6 +47,9 @@ pub(crate) struct FnCx<'b> {
     pub module: ModId,
     pub locals: Vec<Local>,
     pub ret: CTy,
+    /// The function this body is of: none of the initializer of a `const`
+    /// and of a flow's body, which have no anonymous function of their own.
+    pub fid: Option<FnId>,
     /// Of each parameter but `self`, in order, the Core type of a `_` (no
     /// local), from the binding stage: [`bind_params`] reads it.
     pub wild: Vec<Option<CTy>>,
@@ -162,6 +167,22 @@ impl<'b> FnCx<'b> {
         info: &'b BodyInfo,
         ret: Ret,
     ) -> R<FnCx<'b>> {
+        let params = lw.a.def(def).as_fn().map(|f| &f.params[..]).unwrap_or_default();
+        // Sema names a parameter `_` only when it is one, and declares no local of it.
+        let wild =
+            params.iter().map(|p| (p.name == "_").then_some(Binding { ty: p.ty, at: p.span, decl: p.name_span }));
+        FnCx::of(lw, (def, args), info, ret, wild.collect())
+    }
+
+    /// [`FnCx::new`] of the parameters `_` `wild` (of each parameter but
+    /// `self`, in order): of a declaration, or of an anonymous function.
+    pub(crate) fn of(
+        lw: &mut Lowerer<'b>,
+        (def, args): (DefId, Vec<GenericArg>),
+        info: &'b BodyInfo,
+        ret: Ret,
+        wild: Vec<Option<Binding>>,
+    ) -> R<FnCx<'b>> {
         let d = lw.a.def(def);
         let (module, span) = (d.module, d.span);
         let Some(m) = lw.a.ast(lw.pkg, module) else { return Err(internal(span, "module source not found")) };
@@ -169,13 +190,9 @@ impl<'b> FnCx<'b> {
             Ret::Of(b) => (Some(b), None),
             Ret::Made(t) => (None, Some(t)),
         };
-        let params = d.as_fn().map(|f| &f.params[..]).unwrap_or_default();
-        // Sema names a parameter `_` only when it is one, and declares no local of it.
-        let is_wild: Vec<bool> = params.iter().map(|p| p.name == "_").collect();
-        let wild = params.iter().zip(&is_wild).filter(|(_, w)| **w);
-        let wild = wild.map(|(p, _)| Binding { ty: p.ty, at: p.span, decl: p.name_span });
+        let is_wild: Vec<bool> = wild.iter().map(Option::is_some).collect();
         let named = info.locals.iter().map(|l| Binding { ty: l.ty, at: l.span, decl: l.span });
-        let head: Vec<_> = head.into_iter().chain(wild).collect();
+        let head: Vec<_> = head.into_iter().chain(wild.into_iter().flatten()).collect();
         let n = head.len();
         let mut tys = bind_tys(lw, head.into_iter().chain(named), &args, span)?;
         let locals = tys.split_off(n).into_iter().zip(&info.locals);
@@ -195,6 +212,7 @@ impl<'b> FnCx<'b> {
             module,
             locals,
             ret,
+            fid: None,
             wild,
             inline_depth: 0,
             flow: None,

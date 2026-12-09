@@ -12,6 +12,7 @@ mod bounds_tests;
 mod build_expr_tests;
 mod callee_value_tests;
 mod chains_tests;
+mod closure_lower_tests;
 mod closure_value_tests;
 mod const_chain_tests;
 mod depth_tests;
@@ -348,17 +349,18 @@ fn flow_members_are_lowered_when_referenced() {
 /// function; the driver removes the duplicates (`onsa_driver::reduce`).
 #[test]
 fn every_unsupported_feature_of_a_function_is_reported() {
-    let src = "fn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\n\
-               pub fn two() -> Bool {\n  (pick(fn(v: U32) -> U32 { v }, 1) == 1) && (pick(fn(v: U32) -> U32 { v }, 2) == 2)\n}\n\n\
-               pub fn lt[T: PartialOrd](a: T, b: T) -> Bool {\n  pick(fn(v: U32) -> U32 { v }, 3) == 3\n}\n\n\
+    // `assert_near` as a value: an E0200 of a form this version keeps (S-1304).
+    let src = "use std.dsp.test.assert_near\n\nfn pick(h: fn(F64, F64, F64), x: U32) -> U32 {\n  x\n}\n\n\
+               pub fn two() -> Bool {\n  (pick(assert_near, 1) == 1) && (pick(assert_near, 2) == 2)\n}\n\n\
+               pub fn lt[T: PartialOrd](a: T, b: T) -> Bool {\n  pick(assert_near, 3) == 3\n}\n\n\
                pub fn use_lt(a: [I32; 2], p: (I32, I32)) -> Bool {\n  lt(a, a) && lt(p, p)\n}\n";
     let diags = core_err(src);
     let mut at: Vec<u32> = diags.iter().map(|d| d.span.start).collect();
     at.sort();
     assert!(diags.iter().all(|d| d.code == onsa_diag::Code::E0200), "{diags:?}");
-    // The two anonymous functions of `two`, and that of `lt` once: the
-    // second instance finds the expression already a placeholder
-    let at_arg = |n: &str| src.find(&format!("fn(v: U32) -> U32 {{ v }}, {n}")).unwrap() as u32;
+    // The two values of `two`, and that of `lt` once: the second instance
+    // finds the expression already a placeholder
+    let at_arg = |n: &str| src.find(&format!("assert_near, {n}")).unwrap() as u32;
     let (first, second, generic) = (at_arg("1"), at_arg("2"), at_arg("3"));
     assert_eq!(at, [first, second, generic], "{diags:?}");
 }
@@ -377,24 +379,26 @@ fn a_type_stops_the_unit_and_patterns_do_not_stop_the_item() {
         l
     };
     let locals = "pub fn f() -> I32 uses {Alloc} {\n  let _ = \"abc\"\n  let _ = \"def\"\n  \
-                  let _ = fn(v: I32) -> I32 { v }\n  1\n}\n";
+                  let _ = assert_near\n  1\n}\n\nuse std.dsp.test.assert_near\n";
     // A type lowering does not lower stops the unit at its first expression
-    // (§18.1, S-67): neither the second `Str` nor the closure after it is reported.
+    // (§18.1, S-67): neither the second `Str` nor the value after it (an
+    // E0200 of its own, S-1304) is reported.
     let got = lines(locals);
     assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [2], "{got:?}");
     assert!(got[0].1.contains("Shared type `Str`"), "{got:?}");
     let eq = "pub fn g() -> I32 uses {Alloc} {\n  if \"a\" == \"b\" { 1 } else { 2 }\n}\n";
     assert_eq!(lines(eq).len(), 1, "{:?}", lines(eq));
     let arms = "pub enum E {\n  A(I32),\n  B(I32),\n  C,\n}\n\nfn id(x: U32) -> U32 {\n  x\n}\n\
-                fn pick(h: fn(U32) -> U32, x: U32) -> U32 {\n  x\n}\n\
+                fn pick(h: fn(F64, F64, F64), x: U32) -> U32 {\n  x\n}\n\
                 pub fn m(e: E) -> I32 {\n  match e {\n    \
-                E.A(n) | E.B(n) => n,\n    E.C => if pick(fn(v: U32) -> U32 { v }, 1) == 1 { 1 } else { 2 },\n  }\n}\n";
+                E.A(n) | E.B(n) => n,\n    E.C => if pick(assert_near, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n\
+                use std.dsp.test.assert_near\n";
     // the arms are lowered before the value of the `match` is found
     // unsupported (R-06): all three are reported
     let got = lines(arms);
     assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [14, 15, 16], "{got:?}");
     assert!(got[0].1.contains("the value of a `match`"), "{got:?}");
-    assert!(got[1].1.contains("or-patterns") && got[2].1.contains("anonymous functions"), "{got:?}");
+    assert!(got[1].1.contains("or-patterns") && got[2].1.contains("as a function value"), "{got:?}");
 }
 
 #[test]

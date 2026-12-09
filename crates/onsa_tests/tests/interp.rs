@@ -659,6 +659,15 @@ fn temporaries_leave_no_buf() {
     assert_eq!(no_buf_left("values/temps_dropped_run.onsa", &[]), 0);
 }
 
+/// Every test of the case of the exits of the anonymous functions
+/// (`semantics/closure_exits_run.onsa`, W8-09 U3a) passes and leaves no
+/// `Buf` it made not dropped: a `move _` parameter of one is dropped at the
+/// end of its body, at a `return` and at a `?` of it (S-192, §5.4).
+#[test]
+fn the_exits_of_anonymous_functions_leave_no_buf() {
+    assert_eq!(no_buf_left("semantics/closure_exits_run.onsa", &[]), 0);
+}
+
 /// Every test of the case of the values that wait (`values/waiting_values_run.onsa`,
 /// W8-04 U4-3) passes and leaves no `Buf` it made not dropped: an operand a
 /// consumer owns that waits for a later one is dropped once, by the consumer

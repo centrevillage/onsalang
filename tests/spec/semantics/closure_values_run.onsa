@@ -1,0 +1,304 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.1", "§5.3", "§4.1", "§4.7", "§8.1", "§3.5"]
+
+// W8-09 U3a/t: the values of an anonymous function that captures nothing (spec §6.1: "無名関数の型は ... 捕捉しないとき `fn`"; §5.3: "印の無い `fn` の型の値（名前付きの関数、
+// 捕捉しない無名関数）は Copy の第一級の値で、保存も返却もできる"). Such a closure is a function value like a named function: it is bound by a `let`, written in the argument of a
+// call, returned, kept in a field, an array element and a tuple element, and a generic function takes it; it goes to a `fn!` parameter too (§8.1 rule 4), and the types of
+// its parameters come from the expected type where there is one (§6.1). It is called with `.(` (§6.1); the arguments are evaluated before the body runs (§3.5). The closure
+// that captures is in closure_capture_run.onsa (U3b); the `?` and `return` in a closure are in closure_exits_run.onsa; the calls and the depth in closure_calls_run.onsa.
+// Every value is worked out by hand; the comment of a test gives the arithmetic where it is not plain.
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+pub struct Pair {
+  a: fn(U32) -> U32,
+  b: fn(U32) -> U32,
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn id[T](x: T) -> T {
+  x
+}
+
+fn twice[T: Copy](f: fn(T) -> T, x: T) -> T {
+  f.(f.(x))
+}
+
+fn run(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+rt fn run_rt(f: rt fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn pass_on(f: fn!(U32) -> U32, x: U32) -> U32 {
+  takeb(f, takeb(f, x))
+}
+
+fn run_bang(f: fn(U32) -> U32, x: U32) -> U32 {
+  takeb(f, x)
+}
+
+fn make_inc() -> fn(U32) -> U32 {
+  fn(x: U32) -> U32 { x + 1 }
+}
+
+fn make_expected() -> fn(U32) -> U32 {
+  fn(x) { x * 2 }
+}
+
+fn make_by(sel: Bool) -> fn(U32) -> U32 {
+  if sel {
+    fn(x: U32) -> U32 { x + 100 }
+  } else {
+    fn(x: U32) -> U32 { x * 2 }
+  }
+}
+
+fn make_early(sel: Bool) -> fn(U32) -> U32 {
+  if sel {
+    return fn(x: U32) -> U32 { x + 7 }
+  }
+  fn(x: U32) -> U32 { x * 7 }
+}
+
+fn mark(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+// The functions of the types of `maybe_escape_each_spec.onsa` (§4.5): `T` is a scalar, an array and a `Span`.
+pub fn each_inout[T: ?Escape, const N: U32](inout xs: [T; N], f: fn(inout T)) {
+  for i in 0 ..< N {
+    f.(inout xs[i])
+  }
+}
+
+pub fn count_if[T: ?Escape, const N: U32](xs: [T; N], f: fn(T) -> Bool) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< N {
+    if f.(xs[i]) {
+      n = n + 1
+    }
+  }
+  n
+}
+
+fn long_channels(xs: [Span[F32]; 2]) -> U32 {
+  count_if(xs, fn(ch) { ch.len() > 2 })
+}
+
+fn silence_channels(inout xs: [Span[F32]; 2]) {
+  each_inout(inout xs, fn(inout ch) { ch.fill!(0.0) })
+}
+
+fn call_part(f: fn(Span[F32]) -> F32, c: Bool, x: [F32; 4], z: [F32; 8]) -> F32 {
+  f.(if c { x } else { z.slice(0, 2) })
+}
+
+test "a closure that is bound by a let is a function value that .( calls" {
+  let add3 = fn(x: U32) -> U32 { x + 3 }
+  assert add3.(4) == 7
+  let none = fn() -> U32 { 9 }
+  assert none.() == 9
+  let sub = fn(a: U32, b: U32) -> U32 { a - b }
+  assert sub.(10, 4) == 6
+  let half = fn(x: F32) -> F32 { x * 0.5 }
+  assert half.(3.0) == 1.5
+  let flip = fn(b: Bool) -> Bool { !b }
+  assert flip.(false)
+  assert !flip.(true)
+}
+
+test "a closure is Copy: the copy and the original are the same function" {
+  let f = fn(x: U32) -> U32 { x * x }
+  let g = f
+  assert f.(5) == 25
+  assert g.(6) == 36
+  assert run(f, 3) == 9
+  assert run(g, 3) == 9
+  assert f.(2) == g.(2)
+}
+
+test "a closure calls a function by name and the locals of a call are its own" {
+  let f = fn(x: U32) -> U32 { inc(inc(x)) }
+  assert f.(1) == 3
+  let sum_to = fn(x: U32) -> U32 {
+    var s: U32 = 0
+    for i in 0 ..< x {
+      s = s + i
+    }
+    s
+  }
+  assert sum_to.(4) == 6
+  assert sum_to.(5) == 10
+  assert sum_to.(0) == 0
+}
+
+test "a closure that is written in the argument of a call, with and without the types" {
+  assert run(fn(x: U32) -> U32 { x * 3 }, 4) == 12
+  assert run(fn(x) { x * 3 }, 5) == 15
+  assert twice(fn(x: U32) -> U32 { x + 10 }, 1) == 21
+  assert twice::[U32](fn(x) { x * 2 }, 3) == 12
+}
+
+test "a closure is returned, by the tail of a function and by return" {
+  assert make_inc().(1) == 2
+  assert make_expected().(4) == 8
+  assert make_by(true).(5) == 105
+  assert make_by(false).(5) == 10
+  assert make_early(true).(1) == 8
+  assert make_early(false).(2) == 14
+  let g = make_by(false)
+  assert g.(21) == 42
+}
+
+test "a closure is the field of a struct, an element of an array and an element of a tuple" {
+  let h = Holder { f: fn(x: U32) -> U32 { x + 10 } }
+  assert h.f.(1) == 11
+  let h2 = Holder { f: fn(x) { x * 10 } }
+  assert h2.f.(2) == 20
+  let p = Pair { a: fn(x: U32) -> U32 { x + 1 }, b: fn(x: U32) -> U32 { x * 2 } }
+  assert p.b.(p.a.(3)) == 8
+  let ops: [fn(U32) -> U32; 3] = [fn(x: U32) -> U32 { x + 1 }, fn(x: U32) -> U32 { x * 2 }, fn(x: U32) -> U32 { x * x }]
+  var acc: U32 = 3
+  for i in 0 ..< 3 {
+    acc = ops[i].(acc)
+  }
+  // 3 + 1 = 4, 4 * 2 = 8, 8 * 8 = 64
+  assert acc == 64
+  let t: (fn(U32) -> U32, U32) = (fn(x: U32) -> U32 { x + 5 }, 1)
+  assert t.0.(t.1) == 6
+}
+
+test "the closures of an array with no expected type are one function type" {
+  let ops = [fn(x: U32) -> U32 { x + 1 }, fn(x: U32) -> U32 { x + 2 }, fn(x: U32) -> U32 { x * 3 }]
+  assert ops[0].(10) == 11
+  assert ops[1].(10) == 12
+  assert ops[2].(10) == 30
+}
+
+test "a generic function takes a closure and a closure is the value of a type parameter" {
+  assert id(fn(x: U32) -> U32 { x + 1 }).(1) == 2
+  let g = id(fn(x: U32) -> U32 { x * 2 })
+  assert g.(4) == 8
+  let o: Option[fn(U32) -> U32] = Some(fn(x: U32) -> U32 { x + 1 })
+  match o {
+    Some(f) => {
+      assert f.(1) == 2
+    },
+    None => {
+      assert false
+    },
+  }
+}
+
+test "the types of the parameters of a closure come from the expected type" {
+  let f: fn(U32) -> U32 = fn(x) { x + 1 }
+  assert f.(1) == 2
+  let g: fn(U32, U32) -> U32 = fn(a, b) { a * b }
+  assert g.(3, 4) == 12
+  assert run(fn(x) { x + 2 }, 2) == 4
+  let h = Holder { f: fn(x) { x * 5 } }
+  assert h.f.(3) == 15
+}
+
+test "a closure that captures nothing goes to a fn! parameter and is called there" {
+  assert takeb(fn(x: U32) -> U32 { x + 1 }, 1) == 2
+  assert takeb(fn(x) { x * 4 }, 2) == 8
+  let f = fn(x: U32) -> U32 { x + 3 }
+  assert takeb(f, 1) == 4
+  // 1 + 3 + 3
+  assert pass_on(f, 1) == 7
+  assert run_bang(f, 10) == 13
+}
+
+test "a closure that makes a closure and a closure that calls a closure" {
+  let pick = fn(sel: Bool) -> fn(U32) -> U32 {
+    if sel {
+      fn(x: U32) -> U32 { x + 1 }
+    } else {
+      fn(x: U32) -> U32 { x * 2 }
+    }
+  }
+  assert pick.(true).(5) == 6
+  assert pick.(false).(5) == 10
+  let apply2 = fn(f: fn(U32) -> U32, x: U32) -> U32 { f.(f.(x)) }
+  assert apply2.(fn(x: U32) -> U32 { x + 3 }, 1) == 7
+  let outer = fn(x: U32) -> U32 {
+    let inner = fn(y: U32) -> U32 { y * 2 }
+    inner.(x) + 1
+  }
+  assert outer.(10) == 21
+  let deep = fn(x: U32) -> U32 {
+    let a = fn(y: U32) -> U32 {
+      let b = fn(z: U32) -> U32 { z + 1 }
+      b.(y) * 2
+    }
+    a.(x) + 100
+  }
+  // b.(4) = 5, a.(4) = 10, deep.(4) = 110
+  assert deep.(4) == 110
+}
+
+test "a closure with an inout argument and with a move argument" {
+  let bump = fn(inout n: U32) { n = n + 1 }
+  var c: U32 = 1
+  bump.(inout c)
+  bump.(inout c)
+  assert c == 3
+  let take = fn(move x: U32) -> U32 { x + 1 }
+  assert take.(c) == 4
+}
+
+test "a closure goes to an rt function type and an rt closure goes where a fn is expected" {
+  assert run_rt(fn(x) { x + 1 }, 4) == 5
+  let f: rt fn(U32) -> U32 = fn(x) { x * 2 }
+  assert run(f, 3) == 6
+  assert run_rt(f, 3) == 6
+}
+
+test "the arguments of a call of a closure are evaluated from left to right before the body" {
+  let f = fn(a: U32, b: U32) -> U32 { a * 10 + b }
+  var log: U32 = 0
+  let r = f.(mark(inout log, 1), mark(inout log, 2))
+  assert r == 12
+  assert log == 12
+}
+
+test "a closure that takes a Span gets the tail of an if that is converted tail by tail" {
+  let x: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let z: [F32; 8] = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
+  let sum2 = fn(s: Span[F32]) -> F32 { s[0] + s[1] }
+  assert call_part(sum2, true, x, z) == 3.0
+  assert call_part(sum2, false, x, z) == 30.0
+  assert call_part(fn(s) { s[0] * s[1] }, true, x, z) == 2.0
+}
+
+test "a closure over the elements of a type parameter: scalars, rows and channels" {
+  let xs: [F32; 4] = [0.25, 0.75, 1.0, 0.5]
+  assert count_if(xs, fn(x) { x > 0.5 }) == 2
+  var ys: [F32; 4] = [0.25, 0.75, 1.0, 0.5]
+  each_inout(inout ys, fn(inout x) { x = x * 2.0 })
+  assert ys == [0.5, 1.5, 2.0, 1.0]
+  let rows: [[F32; 3]; 2] = [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]
+  assert count_if(rows, fn(row) { row[0] > 0.0 }) == 1
+  var a: [F32; 3] = [1.0, 2.0, 3.0]
+  var b: [F32; 2] = [4.0, 5.0]
+  assert long_channels([a, b]) == 1
+  silence_channels(inout [a, b])
+  assert a == [0.0, 0.0, 0.0]
+  assert b == [0.0, 0.0]
+}

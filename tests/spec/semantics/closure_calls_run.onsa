@@ -1,0 +1,173 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§18.1", "§12.5", "§9.2", "§6.1", "§3.5"]
+
+// W8-09 U3a/t: the calls of a panic and the depth of the calls for an anonymous function that captures nothing (spec §18.1: "`calls` は、panic した位置からテストの本体まで遡る
+// 呼び出しの位置の並びを内側から外へ並べたもの"; §12.5: "数える呼び出しは … 関数値として呼ぶ無名関数 …"; "引数は呼び出しの前に評価するので、引数の位置の呼び出しは呼ばれる関数の中に入れ子にならない"). The call
+// `f.(x)` of a closure is a call site like the call of a function by name, so it is in the `calls` of a panic that the closure body makes, and it is one nested call for the depth, with the
+// calls its body makes inside it. The marker is on the line of the outermost call, which is in the body of the test (the position the failure is reported at); the inner positions of `calls`
+// are in the comment above each test, from the inside out. A call that has returned is not in the `calls` of a later panic. The same with a closure that captures is in closure_capture_run.onsa
+// (U3b); the named functions called through a value are in fn_values_panic_calls.onsa, and the boundary with a closure is also in recursion_deep_fn_values.onsa (that file is the same
+// reading, 128 and 129). The limit is 128 nested calls, the entry of the test body is 0.
+
+fn guard(x: U32) -> U32 {
+  if x > 2 {
+    panic("too big")
+  }
+  x
+}
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn via_two(f: fn(U32) -> U32, x: U32) -> U32 {
+  apply(f, x)
+}
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+fn dive(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    1 + dive(n - 1)
+  }
+}
+
+fn run_it(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+// calls: the `f.(9)` of the body. The panic is the `panic` of the body of the closure.
+test "a panic in the body of a closure bound by a let" {
+  let f = fn(x: U32) -> U32 {
+    if x > 2 {
+      panic("too big")
+    }
+    x
+  }
+  let r = f.(9) //~ PANIC "a panic in the body of a closure bound by a let"
+  assert r == 0
+}
+
+// calls: the `guard(x)` of the closure, the `f.(9)` of the body.
+test "a panic in a function that a closure calls" {
+  let f = fn(x: U32) -> U32 { guard(x) }
+  let r = f.(9) //~ PANIC "a panic in a function that a closure calls"
+  assert r == 0
+}
+
+// calls: the `f.(x)` of `apply`, the `apply(...)` of the body.
+test "a panic in a closure that is the argument of a call" {
+  let r = apply(fn(x: U32) -> U32 { guard(x) }, 9) //~ PANIC "a panic in a closure that is the argument of a call"
+  assert r == 0
+}
+
+// calls: the `f.(x)` of `apply`, the `apply(f, x)` of `via_two`, the `via_two(...)` of the body.
+test "a panic in a closure that goes through two calls" {
+  let r = via_two(fn(x: U32) -> U32 { guard(x) }, 9) //~ PANIC "a panic in a closure that goes through two calls"
+  assert r == 0
+}
+
+// calls: the `guard(y)` of the inner closure, the `inner.(x)` of the outer closure, the `outer.(9)` of the body.
+test "a panic in a closure that a closure calls" {
+  let outer = fn(x: U32) -> U32 {
+    let inner = fn(y: U32) -> U32 { guard(y) }
+    inner.(x)
+  }
+  let r = outer.(9) //~ PANIC "a panic in a closure that a closure calls"
+  assert r == 0
+}
+
+// calls: the `h.f.(9)` of the body.
+test "a panic in a closure that is the field of a struct" {
+  let h = Holder { f: fn(x: U32) -> U32 { guard(x) } }
+  let r = h.f.(9) //~ PANIC "a panic in a closure that is the field of a struct"
+  assert r == 0
+}
+
+// calls: the `ops[1].(9)` of the body.
+test "a panic in a closure that is an element of an array" {
+  let ops: [fn(U32) -> U32; 2] = [fn(x: U32) -> U32 { x + 1 }, fn(x: U32) -> U32 { guard(x) }]
+  let r = ops[1].(9) //~ PANIC "a panic in a closure that is an element of an array"
+  assert r == 0
+}
+
+// calls: the `f.(9)` of the body only: the calls of the closure before it have returned.
+test "an earlier call of the closure is not in the calls" {
+  let f = fn(x: U32) -> U32 {
+    if x > 2 {
+      panic("too big")
+    }
+    x
+  }
+  let a = f.(1)
+  let b = f.(2)
+  let r = f.(9) //~ PANIC "an earlier call of the closure is not in the calls"
+  assert r + a + b == 0
+}
+
+test "a call of a closure that returned does not stop the test that follows" {
+  let f = fn(x: U32) -> U32 { guard(x) }
+  assert f.(2) == 2
+}
+
+// ------------------------------------------- the depth: a call of a closure is one nested call
+
+// run_it is depth 1, the call of the closure is depth 2, dive(m) is depth 3 and dive(0) is depth m + 3: m = 125 reaches 128, m = 126 reaches 129.
+test "a closure called through a function is one nested call, 128 passes" {
+  assert run_it(fn(k: U32) -> U32 { dive(k) }, 125) == 125
+}
+
+// calls: the `dive(n - 1)` of every level, the `dive(k)` of the closure, the `f.(x)` of `run_it`, the `run_it(...)` of the body (the panic is at the call that reaches 129).
+test "a closure called through a function is one nested call, 129 fails" {
+  let r = run_it(fn(k: U32) -> U32 { dive(k) }, 126) //~ PANIC "a closure called through a function is one nested call, 129 fails"
+  assert r == 126
+}
+
+// the closure that calls a closure: run_it 1, the closure 2, run_it of the inner one 3, the inner closure 4, dive(m) 5, dive(0) is m + 5: m = 123 reaches 128.
+test "a closure in a closure is a nested call each, 128 passes" {
+  assert run_it(fn(k: U32) -> U32 { run_it(fn(j: U32) -> U32 { dive(j) }, k) }, 123) == 123
+}
+
+test "a closure in a closure is a nested call each, 129 fails" {
+  let r = run_it(fn(k: U32) -> U32 { run_it(fn(j: U32) -> U32 { dive(j) }, k) }, 124) //~ PANIC "a closure in a closure is a nested call each, 129 fails"
+  assert r == 124
+}
+
+// The depth counts the calls that are open at once, not the calls in all: ten calls that each reach 128 pass.
+test "the calls that have returned are not counted in the depth" {
+  var s: U32 = 0
+  for _ in 0 ..< 10 {
+    s = s + run_it(fn(k: U32) -> U32 { dive(k) }, 125)
+  }
+  assert s == 1250
+}
+
+// The argument is evaluated before the call (§3.5), so the call in the argument is not inside `run_it`: dive(125) of the argument reaches 126, and the closure reaches 128.
+test "a call in the argument of a call of a closure is not nested in it" {
+  assert run_it(fn(k: U32) -> U32 { dive(k) }, dive(125)) == 125
+}
+
+// A recursion that goes through a closure at every level: each level is three nested calls (`via_closure`, the `run_it` it calls and the closure that `run_it` calls).
+fn via_closure(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    run_it(fn(k: U32) -> U32 { via_closure(k - 1) }, n)
+  }
+}
+
+// via_closure(n) is depth 1 and via_closure(0) is depth 1 + 3 * n: n = 42 reaches 127 and n = 43 reaches 130.
+test "a recursion through a closure counts three calls for each level, passes" {
+  assert via_closure(42) == 0
+}
+
+test "a recursion through a closure counts three calls for each level, fails" {
+  let r = via_closure(43) //~ PANIC "a recursion through a closure counts three calls for each level, fails"
+  assert r == 0
+}

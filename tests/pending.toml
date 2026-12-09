@@ -191,20 +191,6 @@ note = "関数値と関数値の呼び出しが E0200（§4.1、§5.3、§6.1）
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/semantics/checked_closure.onsa"
-reasons = ["S-98", "R-126", "R-08"]
-until = "W8-09"
-note = "無名関数の中の checked_*。onsa test の無名関数と関数値の呼び出しが E0200（try_in_closure.onsa と同じ）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/is_nan_is_finite_closure.onsa"
-reasons = ["S-98", "R-126", "R-08"]
-until = "W8-09"
-note = "無名関数の中の is_nan / is_finite。onsa test の無名関数と関数値の呼び出しが E0200（try_in_closure.onsa と同じ）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/semantics/try_in_closure.onsa"
 reasons = ["R-08", "S-192", "S-191"]
 until = "W8-09"
@@ -401,13 +387,6 @@ note = "定数の評価の途中の溢れ（-(-(-128))、-(-128) - 1）は、最
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/nesting/closures.onsa"
-reasons = ["S-191", "R-08"]
-until = "W8-09"
-note = "入れ子の無名関数と関数値の呼び出し `.(`。今は `.(` を読めず E0002（W3-20）、読めても関数値は E0200（W8-09）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/nesting/blocks_bool_run.onsa"
 reasons = ["R-06"]
 until = "W8-06"
@@ -446,13 +425,6 @@ note = "C のビルドで、値として使う関数を経由して届く使用�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/test/reach_check.onsa"
-reasons = ["S-69", "S-242"]
-until = "W8-09"
-note = "`check` に渡す関数値と無名関数の降下（W8-09）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/module/target_std_c_buf_zeroed.onsa"
 reasons = ["R-138"]
 until = "W10-01"
@@ -473,13 +445,6 @@ note = "使用の位置の E0200 は出る。`Buf` の型の E0200 が位置 1:1
 # --- W3-06/t2: 空白、改行の後の記号、並びの中の `,` の抜け（W3-06 の単位 1a・1b で外す）
 
 # --- W3-06/t3: S-405、S-413〜S-416、S-419 の事例（W3-06 の単位 2 で外した残り）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/float_literal_rounding_fn_values.onsa"
-reasons = ["R-08", "R-20", "S-211"]
-until = "W8-09"
-note = "クロージャと .( の呼び出しが E0200。W3-05 の値の規則は W8-09 が入ってから見える"
 
 # --- W3-12/i U1b: 事例を足して変異が変わり、ファズが見つけた修正候補の型（2026-10-15。e6a8fa0 でも出る）
 
@@ -635,27 +600,6 @@ target = "tests/spec/semantics/panic_arms_scalar.onsa"
 reasons = ["S-40", "R-52"]
 until = "W8-06"
 note = "数と Bool の見出しの値の match の panic の腕が降下で E0200（ValueMatch。W8-06）。panic_positions.onsa などから分けた（W5-08 U1）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/panic_in_closures.onsa"
-reasons = ["S-40", "R-52"]
-until = "W8-09"
-note = "無名関数の本体の panic と while true が降下で E0200（Closures・CallsThroughFnValues。W8-09）。panic_positions.onsa などから分けた（W5-08 U1）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/values/unwrap_fn_values_run.onsa"
-reasons = ["S-785", "S-872"]
-until = "W8-09"
-note = "`unwrap` の前の `map_err` と関数値の呼び出しは降下が E0200（関数値、W8-09）。§9.1 の形そのものは型の検査まで通る"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/types/assoc_const_self_in_closure.onsa"
-reasons = ["R-187", "S-192"]
-until = "W8-09"
-note = "無名関数と関数値の呼び出しの降下の E0200（Closures。W8-09）。他の形は types/assoc_const_self_values"
 
 [[pending]]
 kind = "test-case"
@@ -839,3 +783,17 @@ target = "tests/spec/types/fn_bang_forms_run.onsa"
 reasons = ["S-1029", "S-191"]
 until = "W8-09"
 note = "`fn!` の引数の呼び出しの値と §5.3 の例の写し。関数値の降下（`.(`、無名関数の値）は W8-09"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/closure_capture_run.onsa"
+reasons = ["S-1305", "R-08"]
+until = "W8-09"
+note = "W8-09 U3b lowers the capturing anonymous functions"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/semantics/closure_capture_merge_run.onsa"
+reasons = ["S-1305", "R-08"]
+until = "W8-09"
+note = "W8-09 U3b lowers the capturing anonymous functions"

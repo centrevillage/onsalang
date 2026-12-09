@@ -1,0 +1,100 @@
+//! Lowering of the anonymous functions (W8-09): the literal of one of no
+//! capture is the value of a function of its own (decided 1), made once of
+//! the function it is in and its expression, whose body is lowered after
+//! that function's, of its unit (§18.1), in a context of its own, so that a
+//! `return` or a `?` in it leaves it (S-192).
+
+use onsa_sema::ty::Ty as STy;
+
+use super::*;
+
+/// An anonymous function to lower: the literal `expr` at `span` of the body
+/// of the declaration `decl` at `args`, in the function `outer`.
+pub(crate) struct Literal {
+    pub decl: DefId,
+    pub args: Vec<GenericArg>,
+    pub expr: ExprId,
+    pub outer: FnId,
+    pub span: Span,
+}
+
+/// The value of the anonymous function `e` of the type `ty` (§6.1): its
+/// function, converted where a `fn!` goes as a named one's is ([`of_type`]:
+/// an argument, a merge). One that captures is an E0200 (U3b); one in the
+/// initializer of a `const` is in no function (W9-03).
+pub(super) fn closure_value(lw: &mut Lowerer, cx: &FnCx, e: ExprId, ty: CTy, span: Span) -> R<Expr> {
+    if cx.constant {
+        return Err(unsupported(span, Feature::ConstBindings, &[]));
+    }
+    if cx.info.captures.get(&e).is_some_and(|c| !c.is_empty()) {
+        return Err(unsupported(span, Feature::Closures, &[]));
+    }
+    let Some(outer) = cx.fid else { return Err(internal(span, "an anonymous function in no function")) };
+    let Some(decl) = lw.m.fn_(outer).decl else {
+        return Err(internal(span, "an anonymous function of no declaration"));
+    };
+    let (TyKind::FnPtr(sig) | TyKind::Closure(sig)) = lw.m.tys.kind(ty).clone() else {
+        return Err(internal(span, "an anonymous function of no function type"));
+    };
+    let lit = Literal { decl, args: cx.args.clone(), expr: e, outer, span };
+    let g = lw.closure_fn(lit, || before(cx, span));
+    Ok(Expr::new(lw.ty(TyKind::FnPtr(sig)), span, ExprKind::FnRef(g)))
+}
+
+/// The anonymous functions of the body of `cx` that start before `at`.
+fn before(cx: &FnCx, at: Span) -> usize {
+    let lit = |e: &&ExprId| matches!(cx.expr(**e).kind, AK::Closure { .. }) && cx.expr(**e).span.start < at.start;
+    cx.info.captures.keys().filter(lit).count()
+}
+
+/// Lower the anonymous function `lit` into its function `g`: its
+/// parameters, its body and its result, of its type.
+pub(crate) fn lower_closure(lw: &mut Lowerer, lit: &Literal, g: FnId) -> R<()> {
+    let (a, span) = (lw.a, lit.span);
+    let Some(info) = a.bodies.get(&lit.decl) else { return Err(internal(span, "a body that was not checked")) };
+    let Some(m) = a.ast(lw.pkg, a.def(lit.decl).module) else { return Err(internal(span, "module source not found")) };
+    let AK::Closure { params, body, .. } = &m.parsed.ast.expr(lit.expr).kind else {
+        return Err(internal(span, "an anonymous function of no literal"));
+    };
+    let Some(STy::Fn(f)) = info.expr_types.get(&lit.expr).map(|&t| a.types.get(t)) else {
+        return Err(internal(span, "an anonymous function of no function type"));
+    };
+    if f.params.len() != params.len() {
+        return Err(internal(span, "an anonymous function of another number of parameters than its type"));
+    }
+    let wild = params.iter().zip(&f.params).map(|(p, &(_, ty))| {
+        matches!(p.name, ast::ParamName::Wild(_)).then_some(Binding { ty, at: p.span, decl: p.span })
+    });
+    let ret = Binding { ty: f.ret, at: span, decl: span };
+    let mut cx = FnCx::of(lw, (lit.decl, lit.args.clone()), info, Ret::Of(ret), wild.collect())?;
+    cx.fid = Some(g);
+    let cparams = bind_closure_params(&mut cx, lit.expr, params, &f.params)?;
+    let block = lower_fn_body(lw, &mut cx, *body)?;
+    lw.fill_fn(g, cparams, cx.ret, f.rt, cx.locals, Some(block));
+    Ok(())
+}
+
+/// The parameters of the anonymous function `e`, of the modes of its type
+/// `sig`: a named one its local, bound in its body's scope; a `move _` one
+/// owns its value with no name (§5.4), which the body's end and its exits
+/// drop ([`pat::discard`]).
+fn bind_closure_params(cx: &mut FnCx, e: ExprId, params: &[ast::Param], sig: &[(ast::Mode, TyId)]) -> R<Vec<Param>> {
+    let mut out = Vec::new();
+    for (index, (p, &(mode, _))) in (0..).zip(params.iter().zip(sig)) {
+        let l = match (&p.name, cx.wild[index as usize]) {
+            (ast::ParamName::Ident(id), None) => {
+                let l = cx.local_by_span(id.span)?;
+                cx.bind(l);
+                l
+            }
+            (ast::ParamName::Wild(_), Some(ty)) => {
+                let l = cx.temp("_", ty);
+                pat::discard(cx, Unbound::Param { closure: Some(e), index }, (Place::Local(l), ty))?;
+                l
+            }
+            _ => return Err(internal(p.span, "a parameter of an anonymous function")),
+        };
+        out.push(Param { local: l, mode: core_mode(mode), ty: cx.locals[l.0 as usize].ty });
+    }
+    Ok(out)
+}

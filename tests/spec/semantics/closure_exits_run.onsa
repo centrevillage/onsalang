@@ -1,0 +1,465 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§9.1", "§6.1", "§5.3", "§8.1", "§4.7", "§3.5", "§5.2", "§5.4", "§12.2"]
+
+// W8-09 U3a/t: `?` and `return` in an anonymous function that captures nothing and is not the argument of `array.from_fn` (spec §9.1: "`?` は、それを含む最も内側の関数（無名関数を
+// 含む。`return` と同じ脱出先、§6.1）"; §6.1: "`return` は最も内側の関数を抜ける"; S-192). A `?` or a `return` leaves the closure it is written in and the code after the call of that
+// closure goes on; with a closure inside a closure, each leaves its own. A closure with no return type to take gets `Result[_, E]` or `Option[_]` from its `?` (§9.1). The cases
+// of semantics/try_in_closure.onsa are the first shapes; here are the ones it does not run: a `return` and a `?` in a loop, the two levels of nesting in both ways and with the two
+// families (`Option` and `Result`), the order of the effects around an exit, the return type that `?` decides (the values of semantics/try_in_closure_infer_ok.onsa, which is a
+// `check`), a closure that has `?` and goes to a `fn!` parameter, and `Result.map_err` before `?` with a closure as the conversion (types/map_err_conversions.onsa and
+// types/map_err_affine_error.onsa are `check`). The last tests are the exits of an argument `move _` and of a `move` argument that the body does not move out (§5.2, §8.1: "引数の破棄は引数の名前 … `move _` の引数は引数の全体";
+// §12.2: the drop of a `Buf` needs `Alloc`, which a closure that drops one has in its effect row, `uses {Alloc}`): the value that a closure owns and does not bind is dropped when the closure is left, at the end of its
+// body, at a `return` and at a `?`, and it is not dropped where it was moved out (`Some(move b)`, `inner.(move b)`, the tail `b`). The drop is not seen in a value (the first version has no way to see it), so each of
+// the three exits is run with the values that the spec gives; the interpreter reports a drop that is wrong (twice, of a value that was moved, of a value that is not there) as an internal error, and a test of
+// `onsa_tests` counts the `Buf` that are alive after a test (the same reading as values/wild_let_run.onsa for a function). So what is asked of each form is to run to the end with its values, on the way that leaves early
+// and on the way that does not. The closure that captures and has a `move _` is in closure_capture_run.onsa (U3b). Every value is worked out by hand.
+
+pub enum Bad {
+  Neg,
+  Big(I32),
+}
+
+pub enum Low {
+  Bad,
+  Worse(U32),
+}
+
+pub enum High {
+  Wrapped(Low),
+  Other,
+}
+
+pub enum Wrap {
+  W(Buf[F32]),
+  Empty,
+}
+
+fn parse(n: I32) -> Result[I32, Bad] {
+  if n < 0 {
+    return Err(Bad.Neg)
+  }
+  if n > 100 {
+    return Err(Bad.Big(n))
+  }
+  Ok(n)
+}
+
+fn find(n: I32) -> Option[I32] {
+  if n < 0 {
+    return None
+  }
+  Some(n)
+}
+
+fn error_code(e: Bad) -> I32 {
+  match e {
+    Bad.Neg => -1,
+    Bad.Big(n) => -1000 - n,
+  }
+}
+
+fn code(r: Result[I32, Bad]) -> I32 {
+  match r {
+    Ok(v) => v,
+    Err(e) => error_code(e),
+  }
+}
+
+fn val(o: Option[I32]) -> I32 {
+  match o {
+    Some(v) => v,
+    None => -9999,
+  }
+}
+
+fn apply_gen[T](f: fn(I32) -> T, n: I32) -> T {
+  f.(n)
+}
+
+fn apply_opt_bang(f: fn!(I32) -> Option[I32], n: I32) -> Option[I32] {
+  f.(n)
+}
+
+fn read_low(n: U32) -> Result[U32, Low] {
+  if n == 0 {
+    return Err(Low.Bad)
+  }
+  if n > 9 {
+    return Err(Low.Worse(n))
+  }
+  Ok(n)
+}
+
+fn low_code(move e: Low) -> U32 {
+  match e {
+    Low.Bad => 0,
+    Low.Worse(n) => n,
+  }
+}
+
+fn high_code(h: High) -> U32 {
+  match h {
+    High.Other => 7,
+    High.Wrapped(l) => 100 + low_code(l),
+  }
+}
+
+fn flat(r: Result[U32, U32]) -> (Bool, U32) {
+  match r {
+    Ok(v) => (true, v),
+    Err(e) => (false, e),
+  }
+}
+
+fn flat_high(r: Result[U32, High]) -> (Bool, U32) {
+  match r {
+    Ok(v) => (true, v),
+    Err(h) => (false, high_code(h)),
+  }
+}
+
+fn conv(n: U32) -> Result[U32, U32] {
+  let v = read_low(n).map_err(fn(move e: Low) -> U32 { low_code(e) + 1000 })?
+  Ok(v * 2)
+}
+
+fn to_high(n: U32) -> Result[U32, High] {
+  read_low(n).map_err(fn(move e: Low) -> High {
+    match e {
+      Low.Bad => High.Other,
+      Low.Worse(k) => High.Wrapped(Low.Worse(k)),
+    }
+  })
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn submit(move b: Buf[F32]) -> Result[U32, Buf[F32]] {
+  Err(move b)
+}
+
+fn wrap_len(w: Wrap) -> U32 {
+  match w {
+    Wrap.W(b) => b.len(),
+    Wrap.Empty => 0,
+  }
+}
+
+fn wrapped_len(r: Result[U32, Wrap]) -> U32 {
+  match r {
+    Ok(n) => n,
+    Err(w) => wrap_len(w),
+  }
+}
+
+fn kept_len(r: Result[U32, Buf[F32]]) -> U32 {
+  match r {
+    Ok(n) => n,
+    Err(b) => b.len(),
+  }
+}
+
+fn opt_len(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+fn bump(inout c: U32, d: U32) -> U32 {
+  c = c * 10 + d
+  d
+}
+
+fn call_discard(f: fn(move Buf[F32], U32) -> U32 uses {Alloc}, n: U32) -> U32 uses {Alloc} {
+  f.(mk(2), n)
+}
+
+test "return in a loop of a closure leaves the closure with the value" {
+  let first_over = fn(limit: U32) -> U32 {
+    for i in 0 ..< 10 {
+      if i * i > limit {
+        return i
+      }
+    }
+    99
+  }
+  // 4 * 4 = 16 is the first square over 10, no square up to 81 is over 100, 1 is over 0
+  assert first_over.(10) == 4
+  assert first_over.(100) == 99
+  assert first_over.(0) == 1
+  let find_div = fn(n: U32) -> U32 {
+    var d: U32 = 2
+    while d < n {
+      if n % d == 0 {
+        return d
+      }
+      d = d + 1
+    }
+    n
+  }
+  assert find_div.(15) == 3
+  assert find_div.(13) == 13
+  assert find_div.(4) == 2
+}
+
+test "? in a loop of a closure leaves the closure at the first None" {
+  let sum_all = fn(n: I32) -> Option[I32] {
+    var s: I32 = 0
+    for i in 0 ..< 4 {
+      let v = find(n - i)?
+      s = s + v
+    }
+    Some(s)
+  }
+  // 5 + 4 + 3 + 2, 3 + 2 + 1 + 0, and 2 + 1 + 0 then find(-1)
+  assert val(sum_all.(5)) == 14
+  assert val(sum_all.(3)) == 6
+  assert val(sum_all.(2)) == -9999
+}
+
+test "the ? of an inner closure leaves the inner closure and the outer one goes on" {
+  let outer = fn(n: I32) -> I32 {
+    let inner = fn(m: I32) -> Option[I32] {
+      let v = find(m)?
+      Some(v + 1)
+    }
+    let a = inner.(n)
+    if val(a) == -9999 {
+      return -1
+    }
+    val(a) * 10
+  }
+  assert outer.(4) == 50
+  assert outer.(-4) == -1
+}
+
+test "the return of an inner closure leaves the inner closure and the ? of the outer one leaves the outer one" {
+  let outer = fn(n: I32) -> Option[I32] {
+    let inner = fn(m: I32) -> Option[I32] {
+      if m > 10 {
+        return None
+      }
+      Some(m)
+    }
+    let a = inner.(n)?
+    Some(a + 1)
+  }
+  assert val(outer.(3)) == 4
+  assert val(outer.(30)) == -9999
+}
+
+test "an inner closure of the Result family and an outer one of the Option family" {
+  let mixed = fn(n: I32) -> Option[I32] {
+    let inner = fn(m: I32) -> Result[I32, Bad] {
+      let v = parse(m)?
+      Ok(v * 2)
+    }
+    match inner.(n) {
+      Ok(v) => Some(v),
+      Err(_) => None,
+    }
+  }
+  assert val(mixed.(5)) == 10
+  assert val(mixed.(-1)) == -9999
+  assert val(mixed.(500)) == -9999
+  let to_code = fn(n: I32) -> I32 {
+    let inner = fn(m: I32) -> Result[I32, Bad] {
+      let v = parse(m)?
+      Ok(v * 2)
+    }
+    code(inner.(n))
+  }
+  assert to_code.(5) == 10
+  assert to_code.(-1) == -1
+  assert to_code.(500) == -1500
+}
+
+test "the effects before a ? and after it, around an exit" {
+  let step = fn(inout c: U32, n: I32) -> Option[I32] {
+    c = c * 10 + 1
+    let v = find(n)?
+    c = c * 10 + 2
+    Some(v)
+  }
+  var log: U32 = 0
+  let a = step.(inout log, -1)
+  assert val(a) == -9999
+  assert log == 1
+  let b = step.(inout log, 3)
+  assert val(b) == 3
+  assert log == 112
+}
+
+test "the return type that ? decides for a closure bound by a let" {
+  let f = fn(m: I32) {
+    let v = parse(m)?
+    Ok(v + 1)
+  }
+  assert code(f.(5)) == 6
+  assert code(f.(-3)) == -1
+  assert code(f.(200)) == -1200
+  let g = fn(m: I32) {
+    let v = find(m)?
+    if v > 100 {
+      return None
+    }
+    Some(v * 2)
+  }
+  assert val(g.(7)) == 14
+  assert val(g.(-1)) == -9999
+  assert val(g.(200)) == -9999
+}
+
+test "the return type that ? decides for a closure passed to fn(I32) -> T" {
+  let a = apply_gen(fn(m) {
+    let v = parse(m)?
+    Ok(v + 1)
+  }, 5)
+  assert code(a) == 6
+  let b = apply_gen(fn(m) {
+    let v = find(m)?
+    Some(v + 1)
+  }, -5)
+  assert val(b) == -9999
+}
+
+test "each of two nested closures decides its own return type from its ?" {
+  let outer = fn(k: I32) {
+    let inner = fn(m: I32) {
+      let v = parse(m)?
+      Ok(v)
+    }
+    let a = find(k)?
+    match inner.(k) {
+      Ok(v) => Some(a + v),
+      Err(_) => None,
+    }
+  }
+  assert val(outer.(5)) == 10
+  assert val(outer.(-3)) == -9999
+  assert val(outer.(200)) == -9999
+}
+
+test "a closure with ? goes to a fn! parameter and leaves where it is called" {
+  let a = apply_opt_bang(fn(m: I32) -> Option[I32] {
+    let v = find(m)?
+    Some(v + 1)
+  }, 3)
+  assert val(a) == 4
+  let b = apply_opt_bang(fn(m: I32) -> Option[I32] {
+    let v = find(m)?
+    Some(v + 1)
+  }, -3)
+  assert val(b) == -9999
+}
+
+test "map_err with a closure before ? converts the Err and leaves the Ok" {
+  // 4 * 2, then the code 0 and 20 of the errors plus 1000
+  assert flat(conv(4)) == (true, 8)
+  assert flat(conv(0)) == (false, 1000)
+  assert flat(conv(20)) == (false, 1020)
+}
+
+test "map_err with a closure that builds an enum" {
+  assert flat_high(to_high(3)) == (true, 3)
+  assert flat_high(to_high(0)) == (false, 7)
+  // Low.Worse(20) wrapped: 100 + 20
+  assert flat_high(to_high(20)) == (false, 120)
+}
+
+test "map_err with a closure that moves an Affine error into the new error" {
+  assert wrapped_len(submit(mk(5)).map_err(fn(move r: Buf[F32]) -> Wrap { Wrap.W(move r) })) == 5
+  assert kept_len(submit(mk(6)).map_err(fn(move r: Buf[F32]) -> Buf[F32] { r })) == 6
+}
+
+test "a move _ argument is dropped at the end of the body" {
+  let f = fn(move _: Buf[F32], n: U32) -> U32 uses {Alloc} { n + 1 }
+  assert f.(mk(3), 4) == 5
+  assert f.(mk(0), 0) == 1
+}
+
+test "a move _ argument is dropped at a return, and at the end where there is no return" {
+  let g = fn(move _: Buf[F32], n: U32) -> U32 uses {Alloc} {
+    if n > 3 {
+      return 100
+    }
+    n
+  }
+  assert g.(mk(2), 7) == 100
+  assert g.(mk(2), 2) == 2
+}
+
+test "a move _ argument is dropped at a ?, and at the end where the ? goes on" {
+  let h = fn(move _: Buf[F32], n: I32) -> Option[I32] uses {Alloc} {
+    let v = find(n)?
+    Some(v + 1)
+  }
+  assert val(h.(mk(2), -1)) == -9999
+  assert val(h.(mk(2), 5)) == 6
+}
+
+test "a closure with a move _ argument goes to a function type that has the effect" {
+  assert call_discard(fn(move _: Buf[F32], n: U32) -> U32 uses {Alloc} { n * 2 }, 4) == 8
+  assert call_discard(fn(move _, n) { n * 3 }, 4) == 12
+}
+
+test "a named move argument that the body only reads is dropped at the end" {
+  let len_of = fn(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+  assert len_of.(mk(5)) == 5
+  let sum_len = fn(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+    if k == 0 {
+      return 0
+    }
+    b.len() + k
+  }
+  assert sum_len.(mk(5), 0) == 0
+  assert sum_len.(mk(5), 2) == 7
+}
+
+test "a named move argument that the body moves out is not dropped there" {
+  let give_back = fn(move b: Buf[F32]) -> Buf[F32] { b }
+  assert give_back.(mk(6)).len() == 6
+  let cond = fn(move b: Buf[F32], pass: Bool) -> Option[Buf[F32]] uses {Alloc} {
+    if pass {
+      return Some(move b)
+    }
+    None
+  }
+  assert opt_len(cond.(mk(4), true)) == 4
+  assert opt_len(cond.(mk(4), false)) == 0
+}
+
+test "a local that a closure owns is dropped where the closure is left by ?" {
+  let k = fn(n: I32) -> Option[I32] uses {Alloc} {
+    let b = mk(3)
+    if b.len() != 3 {
+      return None
+    }
+    let v = find(n)?
+    Some(v + 1)
+  }
+  assert val(k.(5)) == 6
+  assert val(k.(-5)) == -9999
+}
+
+test "a closure that moves its argument into the call of another closure" {
+  let outer = fn(move b: Buf[F32]) -> U32 uses {Alloc} {
+    let inner = fn(move _: Buf[F32]) -> U32 uses {Alloc} { 5 }
+    inner.(move b) + 1
+  }
+  assert outer.(mk(2)) == 6
+}
+
+test "the order of the effects around the call of a closure with a move _ argument" {
+  let f = fn(move _: Buf[F32], a: U32, b: U32) -> U32 uses {Alloc} { a * 10 + b }
+  var log: U32 = 0
+  let r = f.(mk(bump(inout log, 1)), bump(inout log, 2), bump(inout log, 3))
+  // the arguments are evaluated from left to right: the length 1, then 2 and 3
+  assert r == 23
+  assert log == 123
+}

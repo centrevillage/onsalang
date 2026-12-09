@@ -174,6 +174,12 @@ pub(crate) struct Lowerer<'a> {
     pub a: &'a Analysis,
     pub m: Module,
     fn_ids: HashMap<(DefId, Vec<GenericArg>), FnId>,
+    /// The function of each anonymous function, by the function it is in
+    /// and its literal (decided 1): one of each instance.
+    closures: HashMap<(FnId, ExprId), FnId>,
+    /// The anonymous functions the attempt of the item being lowered has
+    /// reached, to lower after its body ([`Self::lower_closures`]).
+    closure_work: Vec<(body::Literal, FnId)>,
     worklist: Vec<(DefId, Vec<GenericArg>, FnId)>,
     type_ids: HashMap<(DefId, Vec<GenericArg>), TypeId>,
     /// The reverse of `type_ids`: the state type of a flow has no row.
@@ -377,6 +383,8 @@ impl<'a> Lowerer<'a> {
             a,
             m: Module { facts: crate::layout::Facts::new(opts.ptr_size), ..Module::default() },
             fn_ids: HashMap::new(),
+            closures: HashMap::new(),
+            closure_work: Vec::new(),
             worklist: Vec::new(),
             type_ids: HashMap::new(),
             type_defs: HashMap::new(),
@@ -697,10 +705,25 @@ impl<'a> Lowerer<'a> {
             return Ok(id);
         }
         self.count_instance(d, call)?;
-        let id = FnId(self.m.fns.len() as u32);
         let name = format!("{}{}", self.qual_name(d), self.mangle_args(&args));
         let span = self.a.def(d).span;
         let fp_relaxed = matches!(&self.a.def(d).kind, DefKind::Fn(f) if f.fp_relaxed);
+        let id = self.empty_fn(name, (span, d), fp_relaxed, (call, self.lowering));
+        self.fn_ids.insert((d, args.clone()), id);
+        self.worklist.push((d, args, id));
+        Ok(id)
+    }
+
+    /// A function of the declaration `d` at `span` with no parts yet
+    /// ([`Self::fill_fn`] fills it), made by the call `call` in a function.
+    fn empty_fn(
+        &mut self,
+        name: String,
+        (span, d): (Span, DefId),
+        fp_relaxed: bool,
+        call: (Span, Option<FnId>),
+    ) -> FnId {
+        let id = FnId(self.m.fns.len() as u32);
         self.m.fns.push(FnDef {
             name,
             params: Vec::new(),
@@ -718,10 +741,39 @@ impl<'a> Lowerer<'a> {
             wrapper: false,
             ret_local: None,
         });
-        self.fn_ids.insert((d, args.clone()), id);
-        self.made_by.insert(id, (call, self.lowering));
-        self.worklist.push((d, args, id));
-        Ok(id)
+        self.made_by.insert(id, call);
+        id
+    }
+
+    /// The function of the anonymous function `lit` of no capture (decided
+    /// 1): made on its first use (of the attempts of its item too, S-67),
+    /// named `<the function it is in>.__fn_<k>`, `k` the literals of its
+    /// declaration that start before it; its body lowered after that
+    /// function's, in the same unit (§18.1, [`Self::lower_closures`]).
+    pub(crate) fn closure_fn(&mut self, lit: body::Literal, k: impl FnOnce() -> usize) -> FnId {
+        if let Some(&g) = self.closures.get(&(lit.outer, lit.expr)) {
+            self.closure_work.push((lit, g));
+            return g;
+        }
+        let name = format!("{}.__fn_{}", self.m.fn_(lit.outer).name, k());
+        let (outer, expr) = (lit.outer, lit.expr);
+        // Of no `@fp(relaxed)`: it may be called outside the call of the
+        // function it is in (§15.5), and not relaxing is allowed.
+        let g = self.empty_fn(name, (lit.span, lit.decl), false, (lit.span, Some(lit.outer)));
+        self.closures.insert((outer, expr), g);
+        self.closure_work.push((lit, g));
+        g
+    }
+
+    /// Lower the anonymous functions the body of the item just lowered has
+    /// reached, and those theirs reach, one after another (no recursion):
+    /// of the unit of that item (§18.1), whose attempt a hole or a type in
+    /// them stops (S-67).
+    fn lower_closures(&mut self) -> R<()> {
+        while let Some((lit, g)) = self.closure_work.pop() {
+            body::lower_closure(self, &lit, g)?;
+        }
+        Ok(())
     }
 
     /// Fill the function `fid` that [`Self::fn_id`] put empty: the one place
@@ -883,8 +935,11 @@ impl<'a> Lowerer<'a> {
                     return Err(internal(def.span, "function body has errors"));
                 }
                 let mut cx = body::FnCx::new(self, d, args.to_vec(), info, body::Ret::Of(ret))?;
+                cx.fid = Some(fid);
+                self.closure_work.clear();
                 let params = body::bind_params(self, &mut cx, d, f)?;
                 let block = body::lower_fn_body(self, &mut cx, f.body.unwrap())?;
+                self.lower_closures()?;
                 self.fill_fn(fid, params, cx.ret, f.rt, cx.locals, Some(block));
                 Ok(())
             }
@@ -896,7 +951,10 @@ impl<'a> Lowerer<'a> {
                     return Err(internal(def.span, "test body has errors"));
                 }
                 let mut cx = body::FnCx::new(self, d, Vec::new(), info, body::Ret::Made(Types::UNIT))?;
+                cx.fid = Some(fid);
+                self.closure_work.clear();
                 let block = body::lower_fn_body(self, &mut cx, *body)?;
+                self.lower_closures()?;
                 // The mark that identifies the test (§11.8, S-55).
                 let module = self.a.modules.get(def.module).path.clone();
                 self.fill_fn(fid, Vec::new(), Types::UNIT, false, cx.locals, Some(block)).test =

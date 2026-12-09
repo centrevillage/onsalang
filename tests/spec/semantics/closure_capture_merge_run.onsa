@@ -1,0 +1,260 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.7", "§5.3", "§5.2", "§6.1", "§8.1", "§3.5", "§12.7", "§9.2"]
+
+// W8-09 U3b/t: closures that capture where they meet, and closures that capture the place they are assigned to (spec §4.7 "関数型の合わせ": the arms of an `if`, a `match` and the tail of a block,
+// closures and named functions together, make one function value and go to a `fn!` parameter (§8.1 rule 4); §5.3: "ビューの位置 … の `if`・`match`・ブロック式は、発散しない末尾ごとに"; §3.5: an assignment
+// evaluates its right side before the destination, so a closure that reads the destination reads the value from before the assignment: §12.7 "構築先が、構築に使う値から読まれうるとき … 一時的な場所に作ってから
+// 構築先へコピーする" (S-1294, S-1311 are the details of which of the forms below needs the copy; the value is the same either way, it is the one of §3.5)). A closure that was made in an arm and captures what
+// was declared in the arm is called after the arm, in the function that takes it (the array of the arm is read there). An arm that diverges (`return`, `panic`) does not count. Every value is worked out
+// by hand. The closure that merges with a named function and captures nothing is in closure_values_run.onsa and fn_values_merge.onsa.
+
+use std.array
+
+pub enum Mode {
+  Add,
+  Mul,
+  Neg,
+}
+
+pub struct P {
+  x: U32,
+  y: U32,
+}
+
+pub struct W {
+  xs: [U32; 4],
+  n: U32,
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn call_at(f: fn!(U32) -> U32, j: U32) -> U32 {
+  f.(j)
+}
+
+fn mk(f: fn!(U32) -> U32) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  for i in 0 ..< 4 {
+    r[i] = f.(i)
+  }
+  r
+}
+
+fn by_mode(m: Mode, a: U32, b: U32, x: U32) -> U32 {
+  takeb(
+    match m {
+      Mode.Add => fn(y: U32) -> U32 { y + a },
+      Mode.Mul => fn(y: U32) -> U32 { y * b },
+      Mode.Neg => inc,
+    },
+    x,
+  )
+}
+
+fn chain(n: U32, a: U32, b: U32, x: U32) -> U32 {
+  takeb(
+    if n > 5 {
+      fn(y: U32) -> U32 { y + a }
+    } else if n > 2 {
+      fn(y: U32) -> U32 { y * b }
+    } else {
+      inc
+    },
+    x,
+  )
+}
+
+fn mixed(n: U32, a: U32, x: U32) -> U32 {
+  takeb(if n > 2 { fn(y: U32) -> U32 { y + a } } else { inc }, x)
+}
+
+fn nested_merge(n: U32, m: Mode, a: U32, b: U32, x: U32) -> U32 {
+  takeb(
+    if n > 2 {
+      match m {
+        Mode.Add => fn(y: U32) -> U32 { y + a },
+        _ => inc,
+      }
+    } else {
+      fn(y: U32) -> U32 { y * b }
+    },
+    x,
+  )
+}
+
+fn block_tail(a: U32, x: U32) -> U32 {
+  takeb(
+    {
+      let t = a + 1
+      fn(y: U32) -> U32 { y + t }
+    },
+    x,
+  )
+}
+
+fn arm_array(c: Bool, x: U32) -> U32 {
+  takeb(
+    if c {
+      let arr: [U32; 3] = [10, 20, 30]
+      fn(i: U32) -> U32 { arr[i] }
+    } else {
+      inc
+    },
+    x,
+  )
+}
+
+fn arm_struct(c: Bool, x: U32) -> U32 {
+  takeb(
+    if c {
+      let p = P { x: 7, y: 8 }
+      fn(i: U32) -> U32 { p.y * i + p.x }
+    } else {
+      inc
+    },
+    x,
+  )
+}
+
+fn match_arm(m: Mode, x: U32) -> U32 {
+  takeb(
+    match m {
+      Mode.Add => {
+        let arr: [U32; 3] = [1, 2, 3]
+        fn(i: U32) -> U32 { arr[i] + 100 }
+      },
+      Mode.Mul => inc,
+      Mode.Neg => {
+        let q = P { x: 5, y: 6 }
+        fn(i: U32) -> U32 { q.x + q.y + i }
+      },
+    },
+    x,
+  )
+}
+
+fn diverge_return(c: Bool, k: U32) -> U32 {
+  takeb(
+    if c {
+      fn(x: U32) -> U32 { x + k }
+    } else {
+      return 0
+    },
+    1,
+  )
+}
+
+fn diverge_panic(n: U32, a: U32) -> U32 {
+  takeb(
+    if n > 5 {
+      fn(x: U32) -> U32 { x + a }
+    } else {
+      panic("small")
+    },
+    1,
+  )
+}
+
+test "if and else if merge closures that capture different variables" {
+  // a = 10 and b = 3: x + a, x * b, and the function inc
+  assert chain(7, 10, 3, 4) == 14
+  assert chain(4, 10, 3, 4) == 12
+  assert chain(1, 10, 3, 4) == 5
+  assert mixed(3, 10, 4) == 14
+  assert mixed(1, 10, 4) == 5
+}
+
+test "match merges closures that capture and a function" {
+  assert by_mode(Mode.Add, 10, 3, 4) == 14
+  assert by_mode(Mode.Mul, 10, 3, 4) == 12
+  assert by_mode(Mode.Neg, 10, 3, 4) == 5
+}
+
+test "a merge in an arm of a merge is part of the same merge" {
+  assert nested_merge(3, Mode.Add, 10, 3, 4) == 14
+  assert nested_merge(3, Mode.Mul, 10, 3, 4) == 5
+  assert nested_merge(1, Mode.Add, 10, 3, 4) == 12
+}
+
+test "the tail of a block is a closure that captures a local of the block" {
+  // t = 11
+  assert block_tail(10, 4) == 15
+}
+
+test "a closure of an arm reads the array that the arm declared, where it is called after the arm" {
+  assert arm_array(true, 1) == 20
+  assert arm_array(true, 2) == 30
+  assert arm_array(false, 1) == 2
+  // p.y * 2 + p.x
+  assert arm_struct(true, 2) == 23
+  assert arm_struct(false, 2) == 3
+}
+
+test "the arms of a match declare what their closures read" {
+  assert match_arm(Mode.Add, 2) == 103
+  assert match_arm(Mode.Mul, 2) == 3
+  // q.x + q.y + 1
+  assert match_arm(Mode.Neg, 1) == 12
+}
+
+test "an arm that returns does not count in the merge of the closures" {
+  assert diverge_return(true, 4) == 5
+  assert diverge_return(false, 4) == 0
+  assert diverge_panic(7, 4) == 5
+}
+
+// calls: the `diverge_panic(3, 4)` of the body. The panic is the `panic` of the arm that is taken, before `takeb` is called.
+test "an arm that panics is taken" {
+  let r = diverge_panic(3, 4) //~ PANIC "an arm that panics is taken"
+  assert r == 0
+}
+
+test "the closure that array.from_fn calls reads the destination from before the assignment" {
+  var ys: [U32; 4] = [10, 20, 30, 40]
+  ys = array.from_fn(fn(i: U32) -> U32 { ys[3 - i] })
+  assert ys == [40, 30, 20, 10]
+  ys = array.from_fn(fn(i: U32) -> U32 { ys[3 - i] })
+  assert ys == [10, 20, 30, 40]
+}
+
+test "a closure made in the body of from_fn captures the destination" {
+  var zs: [U32; 4] = [10, 20, 30, 40]
+  // the inner closure reads zs[2] and adds i: 30 + i, from the value before the assignment
+  zs = array.from_fn(fn(i: U32) -> U32 { call_at(fn(j: U32) -> U32 { zs[3 - j] + i }, 1) })
+  assert zs == [30, 31, 32, 33]
+  // zs[2] is 32 now
+  zs = array.from_fn(fn(i: U32) -> U32 { call_at(fn(j: U32) -> U32 { zs[3 - j] + i }, 1) })
+  assert zs == [32, 33, 34, 35]
+}
+
+test "the closure that is the called value reads the destination from before the assignment" {
+  var zs: [U32; 4] = [1, 2, 3, 4]
+  zs = (fn(i: U32) -> [U32; 4] { [zs[3], zs[2], zs[1], zs[0] + i] }).(7)
+  assert zs == [4, 3, 2, 8]
+}
+
+test "a closure that is the argument of a call that builds the destination" {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  xs = mk(fn(i: U32) -> U32 { xs[3 - i] })
+  assert xs == [4, 3, 2, 1]
+  // 1 * 10 + 0, 2 * 10 + 1, 3 * 10 + 2, 4 * 10 + 3
+  xs = mk(fn(i: U32) -> U32 { xs[3 - i] * 10 + i })
+  assert xs == [10, 21, 32, 43]
+  let out = mk(fn(i: U32) -> U32 { xs[3 - i] })
+  assert out == [43, 32, 21, 10]
+}
+
+test "a closure that reads the field that is the destination" {
+  var w = W { xs: [1, 2, 3, 4], n: 9 }
+  w.xs = mk(fn(i: U32) -> U32 { w.xs[3 - i] + w.n })
+  assert w.xs == [13, 12, 11, 10]
+  assert w.n == 9
+}
