@@ -32,14 +32,14 @@ fn resonator.init(cfg: resonator.Config, sr: F32) -> State {
   State { _sample_rate: sr, y1: 0.0, y2: 0.0, _poisoned: false, _initialized: true }
 }
 rt fn resonator.reset(inout s) { s.y1 = 0.0; s.y2 = 0.0; s._poisoned = false }
-rt fn resonator.ctl(inout s, params: Params) {
+rt fn resonator.__ctl(inout s, params: Params) {
   let r = exp(-(F32.PI * params.bw) / s._sample_rate)   // 状態に置かないローカル
   let w = (2.0 * F32.PI * params.fc) / s._sample_rate
   s.b1 = 2.0 * r * cos(w)
   s.b2 = r * r
   s.y._hoist_0 = 1.0 - r
 }
-rt fn resonator.tick(inout s, x: F32) -> F32 {
+rt fn resonator.__tick(inout s, x: F32) -> F32 {
   let y1 = s.y1                       // 遅延の出力（保存値）を先に読む
   let y2 = s.y2
   let y = s.y._hoist_0 * x + s.b1 * y1 - s.b2 * y2
@@ -49,8 +49,8 @@ rt fn resonator.tick(inout s, x: F32) -> F32 {
 }
 rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F32]) {
   // 長さの検査（違えば panic）
-  resonator.ctl(inout s, params)
-  for i in 0..<input.len() { let xi = input[i]; let yi = resonator.tick(inout s, xi); output[i] = yi }
+  resonator.__ctl(inout s, params)
+  for i in 0..<input.len() { let xi = input[i]; let yi = resonator.__tick(inout s, xi); output[i] = yi }
 }
 ```
 
@@ -81,7 +81,7 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
   - 手順の表の `Op::When { guard, cond, due, ops, advance }` は、守りが包む部分の仕事である。条件は W で読み（`CondRead::Read`。`Part::On` に残すのは、表に `Kept` の読みがあるときだけ）、W より遅い段は W へ寄せて、動いた刻みの数 `Part::Count` の格子で動かし、W より速い段は `Part::On` に残した条件で守る。
   - `Op::Hold` は、束でない部分の保持した出力 `Part::Held` を出す。束では、動いた刻みの配列の最後の要素を保って N 回読む（S-1222）。
   - `Op::Reset { at }` は `reset_if~` で、条件の刻み R の段の仕事の並びの先頭に置く（S-1228 の (P)）。刻み R は `PlanModifier::reset`、条件のポートは `PlanModifier::port`（書き手は歩きの一か所）。
-    Core は、頭を `<flow>._reset_kept`（`phases::ensure_reset_kept`、`reset_node` の `Keep::Kept`。`reset` からカウンタ・`_poisoned`・守りの条件と数を除いたもので、使うときだけ作る）で戻し、内の輪・配る配列・保持を `T.default()` に戻す。
+    Core は、頭を `<flow>.__reset_kept`（`phases::ensure_reset_kept`、`reset_node` の `Keep::Kept`。`reset` からカウンタ・`_poisoned`・守りの条件と数を除いたもので、使うときだけ作る）で戻し、内の輪・配る配列・保持を `T.default()` に戻す。
   - 条件の `sample_tick()` だけの式は、W の `at` を付けた式と同じに扱う（S-1230。`guard_cond` の `ArgRead::at` が W、`settle` が根を W に落とし、外の `when~` で読む段が速くなる所だけ `Choose::place` が W の段の隠れた欄に置く）。
   - 境界の内に書いた条件は頭の入力と同じに集める（`Port::Cond`、`bounds::cond_ring`）。欄は `Part::On`・`Count`・`Held` と、`when~` で止まる遅延の `Part::Ran`（名前と並びは S-1220 の仮、`plan/names.rs`）。
   - 組込みの遅延の受け手は `Ports::delay`（P = W = 第 1 引数のクロック K）で、表は段 K 一つ。保存は `store_node` が `Part::Ran` で守り、止まっている間も保存する値と `vdelay~` の `d` は評価する。頭の引数が名付けずに場所のまま残る鎖で、添字が範囲の内と示せない（`effects::in_range` が偽）ときは `__store` に名付け、評価する位置で検査を一回行い、守りの中は名前を読む（R-558 (1)）。
@@ -109,7 +109,7 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
     入力のイベントと別の段の作り手は、段の関数の途中では刻まない（段の関数は `give` でだけ入れ子になる）。
     `Open` は書いた位置で立てる（`chain::opened`。読む所か、他の遅延の第 1 引数の中なら `delay_work` の終わり）。イベントの段の `Op::Reset` は、`Open` が立っていれば `Back(at)` を立てるだけにし、`store_node` が保存の後に `chain::stored` で両方を下ろして戻す。
     遅延の状態は書いた位置から保存まで変わらないので、段の終わりに読む入れ子と、`d` に `^名前` のある `vdelay~` も同じ規則で揃い、評価と panic の順は変わらない。遅延と同じ段の戻しは読みの前なので旗を見ない。
-    `reset`（`Keep::Hard`）は旗も下ろす（間で panic した後）。`reset_if~`（`_reset_kept`）は、旗が下りている所でしか呼ばれないので触れない。旗は戻しの位置ごとなので、守りと重ねても `reset_parts(at)` のまま使える（遅延に比は付かない）。
+    `reset`（`Keep::Hard`）は旗も下ろす（間で panic した後）。`reset_if~`（`__reset_kept`）は、旗が下りている所でしか呼ばれないので触れない。旗は戻しの位置ごとなので、守りと重ねても `reset_parts(at)` のまま使える（遅延に比は付かない）。
   - イベントの値の条件の `when~`（U3、水準）: 条件を読む口（`guard_cond`）は W の刻みで、`Op::When` は周期の条件と同じに、書いた位置で読んだ値（欄なら `hold` の `let`）を使う。イベントの段では条件の欄を書くだけで、受け手は動かない。Core と計画の表に専用の枝は無い。
   - 段ごとの歩き: `let`（と出力）がその段の `let` でなくても段の仕事（呼び出しの仕事、遅延の保存）を持つかは `FlowInfo::work`（`work_in`）が持ち、段の関数はその `let` を書いた位置で歩く（S-1233）。
   - 複製と腕（W7-17 U6a）: `if~`・`match~` の腕・条件・対象・ガードと、外のイベントを読む `par~`・`par` は、周期の段と同じ歩き（`tilde_if_work`・`tilde_match_work`・複製の輪）で、専用の枝は無い。
