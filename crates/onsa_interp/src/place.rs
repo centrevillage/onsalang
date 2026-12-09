@@ -10,7 +10,7 @@ use crate::{Interp, R, internal, out_of_range};
 
 /// A resolved memory location: a slot and the projections inside its value.
 #[derive(Debug, Clone)]
-pub(super) struct PlaceRef {
+pub struct PlaceRef {
     pub(super) root: Slot,
     pub(super) projs: Vec<Proj>,
 }
@@ -66,8 +66,10 @@ enum LeafMut<'a> {
     F32(&'a mut f32),
 }
 
-/// An argument after evaluation: a value, or the caller's place for `inout`.
-pub(super) enum ArgVal {
+/// An argument after evaluation: a value, or the caller's place for `inout`
+/// (and of a capture of a closure, [`Value::Closure`]).
+#[derive(Debug, Clone)]
+pub enum ArgVal {
     Val(Value),
     Place(PlaceRef),
 }

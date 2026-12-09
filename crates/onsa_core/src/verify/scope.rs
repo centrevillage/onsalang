@@ -265,7 +265,7 @@ impl<'a> V<'a> {
         if let StmtKind::Let(l, e) = &s.kind {
             self.unwritten(*l)?;
             self.define(*l, false)?;
-            self.lets[l.0 as usize] = true;
+            self.lets[l.0 as usize] = Some(self.opens);
             self.owned_let(*l, e)?;
         }
         self.env.define(s);
@@ -426,7 +426,11 @@ impl<'a> V<'a> {
                     }
                     None => None,
                 };
+                // V-32: the depth `lower::storage` counts a `let` at.
+                let opens = u32::from(scope == Scope::Opens);
+                self.opens += opens;
                 self.block(b, self.normal.here.1)?;
+                self.opens -= opens;
                 self.env.leave(saved);
                 if var.is_some() {
                     self.ends(of, false)?;
@@ -479,17 +483,18 @@ impl<'a> V<'a> {
         Ok(())
     }
 
-    /// V-05: the root of a place written is no borrowed parameter. A write
-    /// through a view (`let v = xs.slice(…)`, then `v[0] = …`) has the view
-    /// as its root: the verifier leaves it to sema. Through an alias, its
-    /// place is written (`alias::resolve`): an alias written through is one
-    /// of `write` (V-21).
+    /// V-05: the root of a place written is no borrowed parameter (V-32: nor
+    /// a local of a `Closure` type). A write through a view (`let v =
+    /// xs.slice(…)`, then `v[0] = …`) has the view as its root: the verifier
+    /// leaves it to sema. Through an alias, its place is written
+    /// (`alias::resolve`): an alias written through is one of `write` (V-21).
     pub(super) fn writable(&self, root: LocalId) -> R<()> {
         if self.alias_kind(root) == Some(false) {
             return Err(self.err(Rule::V21, format!("a write through the alias {} not written through", root.0)));
         }
         let root = crate::alias::resolve(&self.aliases, &Place::Local(root)).root();
         self.unwritten(root)?;
+        self.closure_local(root, "written")?;
         let Some(f) = self.f.filter(|f| f.params.iter().any(|p| p.local == root && p.mode == Mode::Borrow)) else {
             return Ok(());
         };

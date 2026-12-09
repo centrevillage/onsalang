@@ -963,10 +963,11 @@ pub enum ExprKind {
     SpanOf(Box<Expr>),
     /// A function as a value, of type `FnPtr` (§5.3).
     FnRef(FnId),
-    /// An anonymous function as a value of type `Closure` (of a `fn!`
-    /// type, its captures maybe none): `fn_` takes its captures last (`FnDef::env`), each the value of a
-    /// child here, read as a place when it is passed by its address
-    /// (`Mode::Borrow.by_address`), else as a value.
+    /// An anonymous function that captures as a value of type `Closure` (of a
+    /// `fn!` type; one that captures none is `AsClosure(FnRef(g))`): `fn_`
+    /// takes its captures last (`FnDef::env`, one or more, V-32), each the
+    /// value of a child here, read as a place when it is passed by its
+    /// address (`Mode::Borrow.by_address`), else as a value.
     Closure {
         fn_: FnId,
         caps: Vec<Expr>,

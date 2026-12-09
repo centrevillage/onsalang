@@ -21,6 +21,7 @@ mod prims;
 mod result;
 mod scope;
 mod types;
+mod values;
 
 /// A rule of the verifier: its number in the list of `design/04-core.md`,
 /// shown as `V-04`: the numbers that list has a row of (a work adds a
@@ -30,7 +31,7 @@ mod types;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V36 = 36, V37,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V36 = 36, V37,
 }
 
 impl fmt::Display for Rule {
@@ -119,6 +120,7 @@ pub fn normal_errors(m: &Module) -> Vec<Broken> {
 fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     depth::module(m)?;
     ids::table(m)?;
+    values::table(m)?;
     // V-25 reads the tables of the intervals the stage reads.
     let tables = crate::bounds::tables(m);
     let leaves = owned::leaves(m);
@@ -134,6 +136,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             normal: normal::Normal::default(),
             undo: Vec::new(),
             lets: Vec::new(),
+            opens: 0,
             ends: Vec::new(),
             named: Vec::new(),
             reach: scope::Reach::default(),
@@ -178,7 +181,8 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             owned,
             normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
             undo: Vec::new(),
-            lets: vec![false; f.locals.len()],
+            lets: vec![None; f.locals.len()],
+            opens: 0,
             ends: vec![0; f.locals.len()],
             named: vec![false; f.locals.len()],
             reach: scope::Reach::default(),
@@ -217,7 +221,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         // V-18 (R-481): stored at the function's level, a local with a `let` below the top of the body.
         for &h in &f.hoisted {
             let top = body.stmts.iter().any(|s| matches!(s.kind, StmtKind::Let(l, _) if l == h));
-            if top || !v.lets.get(h.0 as usize).is_some_and(|&b| b) {
+            if top || v.lets.get(h.0 as usize).is_none_or(|b| b.is_none()) {
                 return Err(v.err(Rule::V18, format!("hoisted local {} has no `let` below the top of the body", h.0)));
             }
         }
@@ -268,8 +272,11 @@ struct V<'a> {
     /// The trees of the normal form and what is written in them (`normal.rs`).
     normal: normal::Normal,
     undo: Vec<LocalId>,
-    /// The locals a `let` defines.
-    lets: Vec<bool>,
+    /// The locals a `let` defines, each the depth of the scopes around its
+    /// last `let` walked (V-32).
+    lets: Vec<Option<u32>>,
+    /// The scopes a backend opens around the node (`walk::Scope::Opens`).
+    opens: u32,
     /// By local: the `for`s around the node, in the normal form, it is an end of (V-24).
     ends: Vec<u32>,
     /// The aliases an `Alias` defines, each by one (V-21).

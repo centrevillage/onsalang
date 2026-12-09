@@ -416,10 +416,10 @@ fn a_rule_is_shown_by_its_number() {
     use Rule::*;
     let all = [
         V01, V02, V03, V04, V05, V06, V07, V08, V09, V10, V11, V12, V13, V14, V15, V16, V17, V18, V20, V21, V22, V23,
-        V24, V25, V26, V28, V29, V30, V37,
+        V24, V25, V26, V28, V29, V30, V32, V37,
     ];
     let shown: Vec<String> = all.iter().map(|r| r.to_string()).collect();
-    let numbers = (1..=18).chain([20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 37]);
+    let numbers = (1..=18).chain([20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 32, 37]);
     assert_eq!(shown, numbers.map(|i| format!("V-{i:02}")).collect::<Vec<_>>());
 }
 

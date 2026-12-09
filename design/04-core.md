@@ -23,7 +23,7 @@ pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
                 Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は根が生きている状態だけで終え、消えた・未定義・部分（経路の `Move` と、上書きでない経路の `Drop` の後。V-11）では何もしない。上書きの対は、`Drop(p)` の次の文が同じ字の `Assign(p, …)` であるもの（添字の Bounds は比べない）。対と経路の `Drop` の状態の規則は V-11。`inout` の引数と書き込みの別名の全体の `Drop` は、呼び出し側と参照先の場所を消さない。via は Parts の型の生成した `__drop`（V-12）
 pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unary(UnOp, Ty, Box<Expr>), Binary(BinOp, NumTy, Overflow, Box<Expr>, Box<Expr>),  // Overflow: Checked|Wrap|Sat
-                Cmp(CmpOp, Ty, ..), Cast(Ty, Ty, ..), Call(FnId, Vec<Arg>), Prim(PrimId, Vec<Expr>),
+                Cmp(CmpOp, Ty, ..), Cast(Ty, Ty, ..), Call(Callee, Vec<Arg>), Prim(PrimId, Vec<Expr>),  // Callee: Fn(FnId)（名前）| Value(Box<Expr>)（関数型の値、引数より先に評価）
                 Field(Box<Expr>, u32), Index(Box<Expr>, Box<Expr>, Bounds),  // Bounds: Checked は境界検査付き、Known は範囲の内と決まった添字（区間の段が示したもの（§9.2）と process のサンプルループの入出力（S-196）。dump は `xs[known i]`）
                 Struct(Ty, Vec<(u32, Expr)>), Array(Vec<Expr>),  // Struct: （欄の番号, 式）を書いた順に（§3.5）
                 Repeat(Box<Expr>, u32), Tuple(Vec<Expr>),
@@ -69,12 +69,12 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 
 | 番号 | 規則 | 出典 |
 |---|---|---|
-| V-01 | 式の型が、式の種類ごとの規則と一致する（定数の初期化式を含む）。値の呼び出し（`Callee::Value`）は、呼び先の型が関数型で、引数の数・モード・型と式の型がその署名と一致する。`SpanOf` の基は場所か定数の鎖。テストの関数は引数が無く値が `()`（§11.8） | T3-2、W8-02、W8-04 |
+| V-01 | 式の型が、式の種類ごとの規則と一致する（定数の初期化式を含む）。値の呼び出し（`Callee::Value`）は、呼び先の型が `FnPtr(s)` か `Closure(s)` で、引数の数・モード・型と式の型がその署名と一致する。`SpanOf` の基は場所か定数の鎖。テストの関数は引数が無く値が `()`（§11.8） | T3-2、W8-02、W8-04 |
 | V-02 | プリミティブの引数の数・モード・型と結果の型が、`Prim` の表のシグネチャ（`onsa_core::prim::sig`。std の `target` 宣言と数とモードを単体テストで突き合わせる）と一致する | R-82、R-79 |
 | V-03 | `Cast` は §3.3 の表で許される変換だけ（表は sema と共有する） | R-82 |
 | V-04 | ローカルは、スコープの中で定義してから使う。分岐の腕と `If`・`While`・`ForRange` のブロック、`Logic` の右辺と `While` の条件と `Panic` の表示する値の中で定義したものは外で使えない（ブロック式は寿命と同じく名前のスコープも閉じない）。ただし `hoisted` の局所変数の全体の `Drop(_, IfLive)` は外でもよい（読みと書きは不可）。代入では定義にならない。`Build` の変数はその本体の中でだけ定義済み（V-36）、欄ごとの記録（`ResultBy::Fields`）の返り値の置き場所は入口で定義済み（V-14） | R-82、R-06、W8-02、W8-04、W8-07 |
 | V-05 | 代入先と `inout` の引数は、書き込める場所である（借用で受け取った引数には書けない。見るのは場所の根で、`inout` の引数に渡したビューの局所変数（`Span` の `Let`）は元の場所に解き（`alias::written`）、ビューの局所変数を通した代入は sema の検査に頼る） | R-82 |
-| V-06 | `rt` の関数から呼べるのは、`rt` の関数と、表で rt とされたプリミティブだけ（`rt` は std の宣言の行から引く）。`rt` の関数は `Drop` を持たない（生成した `__drop` は `rt` でない） | R-82、R-79 |
+| V-06 | `rt` の関数から呼べるのは、`rt` の関数と、表で rt とされたプリミティブだけ（`rt` は std の宣言の行から引く）。`rt` の関数は `Drop` を持たない（生成した `__drop` は `rt` でない）。値の呼び出しは見ない（呼び先が分からない） | R-82、R-79 |
 | V-07 | `Break(n)` / `Continue(n)` は、囲むループの本体を内から数えて n+1 番目のループのもので、そのループがある（ループの条件と `for` の反復元は本体の外で、外のループのもの。§7。的は検証器の歩きの一か所で解く）。`Leave` は `Exits` の腕の終わりに立つ（腕のブロックの最後の文か、そう立つ `If` のブロックの最後の文。どちらも値の無いブロック）。だからループをまたがない | T3-2、R-554 |
 | V-08 | `Switch` は網羅的で、腕のタグは範囲の内で重ならない | T3-2 |
 | V-09 | 書き込みを持つ式（`effects::Own::Writes`）と文の形（`Block`・`IfExpr`・`Switch`・`Build`）は、文の位置（`walk::stand` が `Root` の子: `Let`・`Assign`・`Expr`・`Return` の式とブロックの値）にだけある（正規形の R1）。例外は宛先のリテラルの作り分ける要素の `Build`（`walk::made_apart`、`Repeat` の要素を除く）で、その場で要素に作る。`panic` の表示する値も木の位置である。だから正規形のループの条件に `Break`・`Continue` は無い（条件の中の抜けは、正規化が条件を `while true` の本体に出して `Break(n)` で書く）。定数の初期化式は見ない | R-81、W8-03、R-554、W8-07 |
@@ -100,8 +100,9 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-29 | 関数ごと・`inout` の引数ごとの、本体が書きうる場所の表（`Module::writes`。引数からの段の並びか全体。正規化の前に一度作る）は本体の書き込みを覆う: 本体の各書き込み（`Assign`・`Move`・`Drop` の場所と、呼び出しの `inout` の引数の書く場所。引数が場所そのもので呼び先が関数なら呼び先の表を継ぐ。別名と視点は解く）は、根が `inout` の引数ならその引数の表のある行の下にある。根が `inout` の引数でない局所変数で、型が視点を含むか場所の分からないものへの書き込みがあれば、全ての `inout` の引数の表が全体である。正規化と V-21 はこの表を同じ口（`writes::Writes::call`）で読む | R-538、W8-03 |
 | V-30 | 代入の値の中の外へ見える書き込み（値の中で宣言した局所変数を除く。呼び出しの書く場所は V-29 の表）は、場所の添字が読む場所と重ならない（`paths::disjoint`）。場所の分からない根（`writes::unknown`）の書き込みと読みは全てと重なる | W8-03 |
 | V-31 | 場所として読む子（射影 `Field`・`Index`・`Payload`・`Tag`・`SpanOf` の基、`Switch` の対象、呼び出しの借用の引数と組の捕捉で集成体の型のもの、値の呼び出しの呼び先）は、局所変数か定数を底とする `Field`・`Index`・`Payload` の鎖（C はこれらを左辺値で読む。他の式は正規化がその前の `let __t` に名付ける、N6）。宛先と `inout` の引数、`panic` の表示する値と定数の初期化式は見ない | W8-03 |
+| V-32 | 関数値の形。`FnRef(f)` の型は `FnPtr(s)` で、`s` は `f` の引数（モードと型）・返り値・`rt` と一致し、`f.env` は 0。`Closure { fn_, caps }` の型は `Closure(s)` で、`caps` の数は `fn_.env`（0 より大きい。捕捉しない無名関数は `AsClosure(FnRef(g))`）、`fn_` の最後の `env` 個の引数の型は `caps` の同じ番の式の型と一致し、`s` は `fn_` の残りの引数・返り値・`rt` と一致する。番地で渡す捕捉（`Mode::Borrow.by_address`）は局所変数を底とする `Field`・`Index` の鎖で、その根（別名は参照先）は、引数か、返り値の置き場所か、関数の高さ（`lower::storage` と同じく、後端の開くスコープ `walk::Scope::Opens` の外）の `Let` の局所変数か、`hoisted` の局所変数である。`AsClosure(x)` は、`x` の型が `FnPtr(s)` で自身の型が `Closure(s)`（`Closure` から `FnPtr` への変換は無い）。名前の呼び出しの呼び先は `env` が 0。`env` が 0 でない関数の最後の `env` 個の引数は `Borrow`。型 `Closure` は、関数と `FnSig` の返り値、集成体の部分（struct・タプル・配列・enum の欄、`Span`・`Buf` の要素）、`move`・`inout` の引数、定数の型に現れない（Core に型引数は残らず、`GenericArg::Ty` の `Closure` は具体化した型のこれらの部分で見る）。`Closure` の型の局所変数は一つの `Let` だけで定め、代入の根・`inout` の引数・`Alias` の根にならない。オーダーは節点ごとに O(引数)、型の側は表を一度 | W8-09 |
 | V-36 | `Build { var, n, body }` の型は `[T; n]`（`n` は配列の長さ）で本体の値の型は `T`。`var` は `U32` の `LocalKind::Value` の局所変数で、引数でなく、`hoisted` に無く、この `Build` だけが定め（`Let`・他の `Build`・`ForRange` の変数でない）、本体の中でだけ使う（V-04）。本体は値を持つか全ての道が発散する。本体から外へ出る文が無い（`Return`、`Build` かその外の輪を的にする `Break`・`Continue`、外の `Exits` への `Leave`）。宛先の位置にだけある（V-09）。オーダーは本体の歩きに相乗り | R-92、W8-07 |
-| V-37 | 引数の区間の記録（`FlowFns::ranges`: flow のイベントの段の関数の、囲む `par~` の変数の引数ごとの最初の値と複製の数）を持つのは、その flow の events の関数でホストが呼ばない（`FlowFns::entries` に無い）ものの、`U32` の値の引数だけ。その関数の全ての呼び出しで、その引数の実引数は区間の段と同じ関数（`Env::interval`）で記録の区間の内と示せる。区間の段は、本体が書かないその引数を入口で記録の区間とみなす。オーダーは呼び出しごとに O(引数) | S-1298、W8-19 |
+| V-37 | 引数の区間の記録（`FlowFns::ranges`: flow のイベントの段の関数の、囲む `par~` の変数の引数ごとの最初の値と複製の数）を持つのは、その flow の events の関数でホストが呼ばない（`FlowFns::entries` に無い）ものの、`U32` の値の引数だけ。その関数の全ての名前の呼び出しで（値の呼び出しは見ない）、その引数の実引数は区間の段と同じ関数（`Env::interval`）で記録の区間の内と示せる。区間の段は、本体が書かないその引数を入口で記録の区間とみなす。オーダーは呼び出しごとに O(引数) | S-1298、W8-19 |
 
 正規形の R3（評価順に並べる）と R4（条件の内側に出す）の順は、Core から元の順序が分からないので検証器では確かめない（V-30 は R3 のうち代入の値と場所の重なりだけを見る）。評価順の期待値付きテスト（§3.5 の oracle の生成器 `tools/evalorder.py` の事例と、C の `[[test.host]]` の `panic_message`・`panic_line`）と、正規化の前後の Core を解釈器で走らせて記録を比べる差分テスト（`onsa_tests` の `normalized.rs` と `tests/interp.rs`。インタプリタと C の差分テストは同じ正規化の後の Core を読むので、正規化の誤りを見ない）で押さえる（R-81）。
 - テキスト形式 `onsa dump --core`（隠しコマンド）を持ち、golden テストにも使う。

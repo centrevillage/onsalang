@@ -12,6 +12,8 @@ use std::rc::Rc;
 use onsa_core::{CTy, FloatKind, FnId, IntKind, Module, TyKind, TypeDefKind, Types};
 use onsa_diag::Span;
 
+use crate::place::ArgVal;
+
 /// A storage cell: one per local binding and one per `Buf`.
 pub type Slot = Rc<RefCell<Value>>;
 
@@ -135,6 +137,12 @@ pub enum Value {
     /// The slot holds a `Value::Array`, or `Freed` once the `Buf` is dropped.
     Buf(Slot),
     Fn(FnId),
+    /// A value of a `Closure` type: the function and its captures, given
+    /// after the arguments of a call of it (`FnDef::env`); of `AsClosure`, none.
+    Closure {
+        fn_: FnId,
+        caps: Rc<[ArgVal]>,
+    },
     /// What the slot of a `Buf` dropped holds (W8-04): no read finds an array.
     Freed,
     /// A part of a value not yet written ([`unset`]), which a read of it, of
@@ -318,7 +326,8 @@ pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
             },
             TyKind::Span(e) => Value::Span(SpanRef { root: empty(e), projs: Vec::new(), start: 0, len: 0 }),
             TyKind::Buf(e) => Value::Buf(empty(e)),
-            TyKind::FnPtr(_) | TyKind::Closure(_) => Value::Fn(FnId(u32::MAX)),
+            TyKind::FnPtr(_) => Value::Fn(FnId(u32::MAX)),
+            TyKind::Closure(_) => Value::Closure { fn_: FnId(u32::MAX), caps: Rc::new([]) },
         })
     })
 }
@@ -435,7 +444,7 @@ pub fn show(v: &Value) -> String {
         }
         Value::Span(s) => format!("Span[{}..{}]", s.start, s.start + s.len),
         Value::Buf(b) => format!("Buf[{}]", b.borrow().f32_samples().map(|v| v.len()).unwrap_or(0)),
-        Value::Fn(f) => format!("fn#{}", f.0),
+        Value::Fn(f) | Value::Closure { fn_: f, .. } => format!("fn#{}", f.0),
         Value::Freed => "<freed>".into(),
         Value::Unset => "<unset>".into(),
     }

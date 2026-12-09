@@ -18,6 +18,7 @@ mod depth_tests;
 mod discard_tests;
 mod drops_tests;
 mod effects_tests;
+mod fn_value_verify_tests;
 mod guarded_store_tests;
 mod init_tests;
 mod materialize_tests;

@@ -1443,6 +1443,7 @@ fn a_jump_past_a_body_is_of_the_loop_around() {
 
 mod const_chain;
 mod drops;
+mod fn_values;
 mod unset;
 
 /// Run `e` as the value of a function of the locals `locals` (W8-07 U2: a

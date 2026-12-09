@@ -1,5 +1,7 @@
 //! The walk of the tree: statements and expressions.
 
+use std::rc::Rc;
+
 use onsa_core::effects::{Own, own};
 use onsa_core::verify::Form;
 use onsa_core::{
@@ -219,17 +221,23 @@ impl<'m> Interp<'m> {
     fn eval_args(&self, f: &mut Frame, args: &[Arg]) -> R<Vec<ArgVal>> {
         let mut out = Vec::with_capacity(args.len());
         for a in args {
-            let by_place = match a.mode {
-                Mode::Inout => true,
-                Mode::Borrow => self.m.form == Form::Normal && self.m.tys.is_aggregate(a.expr.ty),
-                Mode::Move => false,
-            };
-            match a.expr.as_place().filter(|_| by_place) {
-                Some(p) => out.push(ArgVal::Place(self.resolve_place(f, &p, a.expr.span)?)),
-                None => out.push(ArgVal::Val(self.eval(f, &a.expr)?)),
-            }
+            out.push(self.eval_arg(f, a.mode, &a.expr)?);
         }
         Ok(out)
+    }
+
+    /// `e` given `mode`, as [`Interp::eval_args`] gives an argument (and a
+    /// closure a capture, borrowed).
+    fn eval_arg(&self, f: &mut Frame, mode: Mode, e: &Expr) -> R<ArgVal> {
+        let by_place = match mode {
+            Mode::Inout => true,
+            Mode::Borrow => self.m.form == Form::Normal && self.m.tys.is_aggregate(e.ty),
+            Mode::Move => false,
+        };
+        match e.as_place().filter(|_| by_place) {
+            Some(p) => Ok(ArgVal::Place(self.resolve_place(f, &p, e.span)?)),
+            None => Ok(ArgVal::Val(self.eval(f, e)?)),
+        }
     }
 
     /// The values of `xs`, in order.
@@ -257,11 +265,10 @@ impl<'m> Interp<'m> {
             ExprKind::Logic { op, lhs, rhs } => self.eval_logic(f, *op, lhs, rhs),
             ExprKind::Cast(x) => self.eval_cast(f, x, e),
             ExprKind::Call { callee: Callee::Fn(g), args } => self.eval_call(f, *g, args, e),
-            // U1b-2 of W8-09 evaluates it; no lowering makes it before.
-            ExprKind::Call { callee: Callee::Value(_), .. } => internal(e.span, "a call of a function value"),
-            ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {
-                internal(e.span, "a function value")
-            }
+            ExprKind::Call { callee: Callee::Value(x), args } => self.eval_value_call(f, x, args, e),
+            ExprKind::FnRef(g) => Ok(Value::Fn(*g)),
+            ExprKind::Closure { fn_, caps } => self.eval_closure(f, *fn_, caps),
+            ExprKind::AsClosure(x) => self.eval_as_closure(f, x),
             ExprKind::Prim { prim, args } => self.prim(f, prim, args, e),
             ExprKind::Field { base, index } => self.eval_field(f, base, *index, e),
             ExprKind::Index { base, index, bounds } => self.eval_index(f, base, index, *bounds, e),
@@ -319,6 +326,38 @@ impl<'m> Interp<'m> {
         let span = at.span;
         let args = self.eval_args(f, args)?;
         self.call_with(fn_, args, span)
+    }
+
+    /// The value called first (§3.5), then the arguments, its captures after
+    /// them: one call (S-229).
+    #[inline(never)]
+    fn eval_value_call(&self, f: &mut Frame, callee: &Expr, args: &[Arg], at: &Expr) -> R<Value> {
+        let (fn_, caps) = match self.eval(f, callee)? {
+            Value::Fn(g) => (g, None),
+            Value::Closure { fn_, caps } => (fn_, Some(caps)),
+            _ => internal(callee.span, "a call of a value of no function type"),
+        };
+        let mut args = self.eval_args(f, args)?;
+        args.extend(caps.iter().flat_map(|c| c.iter().cloned()));
+        self.call_with(fn_, args, at.span)
+    }
+
+    #[inline(never)]
+    fn eval_closure(&self, f: &mut Frame, fn_: FnId, caps: &[Expr]) -> R<Value> {
+        let mut out = Vec::with_capacity(caps.len());
+        for c in caps {
+            out.push(self.eval_arg(f, Mode::Borrow, c)?);
+        }
+        Ok(Value::Closure { fn_, caps: out.into() })
+    }
+
+    /// A function as a closure of no environment.
+    #[inline(never)]
+    fn eval_as_closure(&self, f: &mut Frame, x: &Expr) -> R<Value> {
+        match self.eval(f, x)? {
+            Value::Fn(fn_) => Ok(Value::Closure { fn_, caps: Rc::new([]) }),
+            _ => internal(x.span, "a value as a closure of no function"),
+        }
     }
 
     #[inline(never)]

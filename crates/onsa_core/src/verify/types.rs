@@ -58,6 +58,9 @@ impl<'a> V<'a> {
         match &s.kind {
             StmtKind::Let(l, e) => {
                 let lt = self.local_ty(*l)?;
+                if self.lets.get(l.0 as usize).is_some_and(Option::is_some) || self.visible[l.0 as usize] {
+                    self.closure_local(*l, "defined again")?;
+                }
                 if let ExprKind::Unset = e.kind {
                     self.unset(*l, lt)?;
                 }
@@ -72,6 +75,7 @@ impl<'a> V<'a> {
             }
             // The place an alias written through names is written (V-05, V-21, V-28).
             StmtKind::Alias(l, p) => {
+                self.closure_local(p.root(), "named by an alias")?;
                 if self.alias_kind(*l) == Some(true) {
                     self.writable(p.root())?;
                 }
@@ -177,9 +181,13 @@ impl<'a> V<'a> {
         }
     }
 
-    /// The call of `g` by its name, of type `ty` (V-01, V-06, V-37).
+    /// The call of `g` by its name, of type `ty` (V-01, V-06, V-37), of a
+    /// function of no environment (V-32).
     fn call(&self, g: FnId, args: &[Arg], ty: CTy) -> R<()> {
         let callee = self.callee(g)?;
+        if callee.env != 0 {
+            return Err(self.err(Rule::V32, format!("a call by name of `{}`, of an environment", callee.name)));
+        }
         if self.f.is_some_and(|f| f.rt) && !callee.rt {
             return Err(self.err(Rule::V06, format!("rt function calls non-rt `{}`", callee.name)));
         }
@@ -307,9 +315,7 @@ impl<'a> V<'a> {
             ExprKind::Call { callee: Callee::Fn(g), args } => self.call(*g, args, ty)?,
             // V-01: of the signature of the type of the value; V-06 and V-37 do not look.
             ExprKind::Call { callee: Callee::Value(x), args } => {
-                let TyKind::FnPtr(s) = self.kind(x.ty)? else {
-                    return Err(self.err(Rule::V01, "a call of a value not of a function type"));
-                };
+                let s = self.called(x)?;
                 self.args(args, &s.params)?;
                 self.same(s.ret, ty, "call result")?;
             }
@@ -338,10 +344,9 @@ impl<'a> V<'a> {
                 let et = self.of(self.parts().elem(base.ty))?;
                 self.same(et, ty, "element")?;
             }
-            // V-32 is W8-09 U1b-2's.
-            ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {
-                return Err(self.err(Rule::V01, "a function value, not checked before W8-09 U1b-2"));
-            }
+            ExprKind::FnRef(g) => self.fn_ref(*g, ty)?,
+            ExprKind::Closure { fn_, caps } => self.closure(*fn_, caps, ty)?,
+            ExprKind::AsClosure(x) => self.as_closure(x, ty)?,
             ExprKind::SpanOf(x) => {
                 if x.as_place().is_none() && !x.const_chain() {
                     return Err(self.err(Rule::V01, "span of a non-place"));

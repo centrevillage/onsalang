@@ -243,7 +243,7 @@ fn value_kind(v: &Value) -> String {
         Value::Enum { .. } => "an enum".into(),
         Value::Span(_) => "a `Span`".into(),
         Value::Buf(_) => "a `Buf`".into(),
-        Value::Fn(_) => "a function".into(),
+        Value::Fn(_) | Value::Closure { .. } => "a function".into(),
         Value::Freed => "the storage of a `Buf` dropped".into(),
         Value::Unset => "a value not yet written".into(),
         v => match v.int_kind() {
