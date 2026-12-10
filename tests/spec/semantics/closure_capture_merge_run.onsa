@@ -1,7 +1,71 @@
 // onsa.toml
+// [package]
+// name = "closure_capture_merge_run"
+// edition = "2026"
+//
+// [export]
+// prefix = "ccm_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
 // [test]
 // mode = "test"
-// spec = ["§4.7", "§5.3", "§5.2", "§6.1", "§8.1", "§3.5", "§12.7", "§9.2"]
+// spec = ["§4.7", "§5.3", "§5.2", "§6.1", "§8.1", "§3.5", "§12.7", "§9.2", "§13.4", "§13.5"]
+//
+// # W8-09 ct/t (spec §4.7: the arms of an `if`, a `match` and the tail of a block that are function values, closures and named functions together, make one function value that goes to a `fn!` parameter (§8.1 rule 4); §5.3: a closure that captures reads the variable
+// # when it is made, and what an arm or a block declared is read where the closure is called after the arm; §3.5, §12.7: the right side is evaluated before the destination, so a closure that reads the destination reads the value from before the assignment;
+// # §13.4, §13.5: the C gives the values of the interpreter, a `fn!` value is a function with its environment). Three host sequences call the exported functions `cm_*` (the helpers are those of the tests below; each gives the values of several
+// # forms as one decimal number, a part under the weight of the next, the gate pays for each sequence). `mode_of(k)` is `Add` for 0, `Mul` for 1 and `Neg` otherwise; the closures of the helpers add `a` or multiply by `b` (a = 10, b = 3 where they are not given).
+//
+// # cm_blocks: `block_tail(a, x) * 10^7 + arm_array(c, x) * 10^5 + arm_struct(c, x) * 1000 + match_arm(mode_of(k), x)` with `c = k > 0`. `block_tail` is `x + (a + 1)` (the tail of the block is the closure `y + t`, `t = a + 1`);
+// # arm_array(true, x) is `[10, 20, 30][x]` and `x + 1` for false; arm_struct(true, x) is `p.y * x + p.x` = `8 x + 7` for `P { x: 7, y: 8 }` and `x + 1` for false; match_arm: Add is `[1, 2, 3][x] + 100`, Mul is `x + 1`, Neg is `5 + 6 + x`.
+// # (a, k, x) = (10, 0, 2): block 2 + 11 = 13, arm_array false 3, arm_struct false 3, Add `3 + 100` = 103: 130000000 + 300000 + 3000 + 103 = 130303103; (10, 1, 1): 12, 20, 8 + 7 = 15, Mul 2: 120000000 + 2000000 + 15000 + 2 = 122015002;
+// # (0, 2, 2): block 2 + 1 = 3, 30, 16 + 7 = 23, Neg 13: 30000000 + 3000000 + 23000 + 13 = 33023013; (4, 0, 0): 0 + 5 = 5, 1, 1, Add `1 + 100` = 101: 50000000 + 100000 + 1000 + 101 = 50101101.
+// [[test.host]]
+// name = "c: the tail of a block and the arms of an if and a match capture what the block or the arm declared"
+// target = "host"
+// fn = "closure_capture_merge_run.cm_blocks"
+// steps = [
+//   { call = "fn", args = { a = 10, k = 0, x = 2 }, status = 0, result = 130303103 },
+//   { call = "fn", args = { a = 10, k = 1, x = 1 }, status = 0, result = 122015002 },
+//   { call = "fn", args = { a = 0, k = 2, x = 2 }, status = 0, result = 33023013 },
+//   { call = "fn", args = { a = 4, k = 0, x = 0 }, status = 0, result = 50101101 },
+// ]
+//
+// # cm_nested: `nested_merge(n, m, 10, 3, x) * 10^6 + chain(n, 10, 3, x) * 10^4 + by_mode(m, 10, 3, x) * 100 + mixed(n, 10, x)`, `m = mode_of(k)`. nested_merge: n > 2 with Add is `x + 10`, with another mode `inc`, n <= 2 is `x * 3`;
+// # chain: n > 5 is `x + 10`, n > 2 is `x * 3`, otherwise `inc`; by_mode: Add `x + 10`, Mul `x * 3`, Neg `inc`; mixed: n > 2 is `x + 10`, otherwise `inc`.
+// # (n, k, x) = (3, 0, 4): 14, 12, 14, 14: 14000000 + 120000 + 1400 + 14 = 14121414; (3, 1, 4): 5, 12, 12, 14: 5000000 + 120000 + 1200 + 14 = 5121214; (1, 0, 4): 12, 5, 14, 5: 12000000 + 50000 + 1400 + 5 = 12051405;
+// # (7, 2, 4): 5, 14, 5, 14: 5000000 + 140000 + 500 + 14 = 5140514; (1, 2, 5): 15, 6, 6, 6: 15000000 + 60000 + 600 + 6 = 15060606.
+// [[test.host]]
+// name = "c: a merge in an arm of a merge, an else if chain, a match of closures and a function"
+// target = "host"
+// fn = "closure_capture_merge_run.cm_nested"
+// steps = [
+//   { call = "fn", args = { n = 3, k = 0, x = 4 }, status = 0, result = 14121414 },
+//   { call = "fn", args = { n = 3, k = 1, x = 4 }, status = 0, result = 5121214 },
+//   { call = "fn", args = { n = 1, k = 0, x = 4 }, status = 0, result = 12051405 },
+//   { call = "fn", args = { n = 7, k = 2, x = 4 }, status = 0, result = 5140514 },
+//   { call = "fn", args = { n = 1, k = 2, x = 5 }, status = 0, result = 15060606 },
+// ]
+//
+// # cm_from_fn_inner: zs = [k, k + 10, k + 20, k + 30]; the closure `i -> call_at(j -> zs[3 - j] + i, 1)` reads `zs[2]` (j = 1) of the value before the assignment: the result of one assignment is `[zs[2] + i]`, so [k + 20, k + 21, k + 22, k + 23];
+// # a second one (n > 1) reads zs[2] = k + 22: [k + 22, k + 23, k + 24, k + 25]; the result is `zs[0] + zs[1] * 100 + zs[2] * 10^4 + zs[3] * 10^6`. (n, k) = (1, 0): 20, 21, 22, 23: 23222120; (2, 0): 22, 23, 24, 25: 25242322;
+// # (2, 1): 23, 24, 25, 26: 26252423; (1, 5): 25, 26, 27, 28: 28272625.
+// [[test.host]]
+// name = "c: the closure that array.from_fn calls makes a closure that reads the destination from before the assignment"
+// target = "host"
+// fn = "closure_capture_merge_run.cm_from_fn_inner"
+// steps = [
+//   { call = "fn", args = { n = 1, k = 0 }, status = 0, result = 23222120 },
+//   { call = "fn", args = { n = 2, k = 0 }, status = 0, result = 25242322 },
+//   { call = "fn", args = { n = 2, k = 1 }, status = 0, result = 26252423 },
+//   { call = "fn", args = { n = 1, k = 5 }, status = 0, result = 28272625 },
+// ]
 
 // W8-09 U3b/t: closures that capture where they meet, and closures that capture the place they are assigned to (spec §4.7 "関数型の合わせ": the arms of an `if`, a `match` and the tail of a block,
 // closures and named functions together, make one function value and go to a `fn!` parameter (§8.1 rule 4); §5.3: "ビューの位置 … の `if`・`match`・ブロック式は、発散しない末尾ごとに"; §3.5: an assignment
@@ -161,6 +225,57 @@ fn diverge_panic(n: U32, a: U32) -> U32 {
     },
     1,
   )
+}
+
+fn mode_of(k: U32) -> Mode {
+  if k == 0 {
+    Mode.Add
+  } else if k == 1 {
+    Mode.Mul
+  } else {
+    Mode.Neg
+  }
+}
+
+fn dig4(zs: [U32; 4]) -> U32 {
+  zs[0] + zs[1] * 100 + zs[2] * 10000 + zs[3] * 1000000
+}
+
+// The exported functions of the C sequences (the header): the arguments of the helpers above are a, b = 10, 3 where they are not given.
+@export
+pub fn cm_blocks(a: U32, k: U32, x: U32) -> U32 {
+  block_tail(a, x) * 10000000 + arm_array(k > 0, x) * 100000 + arm_struct(k > 0, x) * 1000 + match_arm(mode_of(k), x)
+}
+
+@export
+pub fn cm_nested(n: U32, k: U32, x: U32) -> U32 {
+  nested_merge(n, mode_of(k), 10, 3, x) * 1000000 + chain(n, 10, 3, x) * 10000 + by_mode(mode_of(k), 10, 3, x) * 100 + mixed(n, 10, x)
+}
+
+@export
+pub fn cm_from_fn_inner(n: U32, k: U32) -> U32 {
+  var zs: [U32; 4] = [k, k + 10, k + 20, k + 30]
+  zs = array.from_fn(fn(i: U32) -> U32 { call_at(fn(j: U32) -> U32 { zs[3 - j] + i }, 1) })
+  if n > 1 {
+    zs = array.from_fn(fn(i: U32) -> U32 { call_at(fn(j: U32) -> U32 { zs[3 - j] + i }, 1) })
+  }
+  dig4(zs)
+}
+
+test "the exported functions of the C sequences give the same values in the interpreter" {
+  assert cm_blocks(10, 0, 2) == 130303103
+  assert cm_blocks(10, 1, 1) == 122015002
+  assert cm_blocks(0, 2, 2) == 33023013
+  assert cm_blocks(4, 0, 0) == 50101101
+  assert cm_nested(3, 0, 4) == 14121414
+  assert cm_nested(3, 1, 4) == 5121214
+  assert cm_nested(1, 0, 4) == 12051405
+  assert cm_nested(7, 2, 4) == 5140514
+  assert cm_nested(1, 2, 5) == 15060606
+  assert cm_from_fn_inner(1, 0) == 23222120
+  assert cm_from_fn_inner(2, 0) == 25242322
+  assert cm_from_fn_inner(2, 1) == 26252423
+  assert cm_from_fn_inner(1, 5) == 28272625
 }
 
 test "if and else if merge closures that capture different variables" {

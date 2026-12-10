@@ -1,7 +1,154 @@
 // onsa.toml
+// [package]
+// name = "closure_values_run"
+// edition = "2026"
+//
+// [export]
+// prefix = "cvr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
 // [test]
 // mode = "test"
-// spec = ["§6.1", "§5.3", "§4.1", "§4.7", "§8.1", "§3.5"]
+// spec = ["§6.1", "§5.3", "§4.1", "§4.7", "§8.1", "§3.5", "§13.4", "§13.5"]
+//
+// # W8-09 ct/t (spec §4.1: `fn(A) -> R` is the type of a function value that captures nothing, Copy; §5.3: such a value is first class, kept in a `let`, a field, an element, returned, passed; §6.1: it is called with `.(`, the types of the
+// # parameters of an anonymous function come from the expected type; §4.7: the arms of an `if` that are function values make one function type; §8.1: a `fn` goes where a `fn!` or an `rt fn` is expected; §3.5: the arguments are evaluated from
+// # left to right before the body; §13.4, §13.5: the C gives the values of the interpreter, a `fn` value is a function). Each host sequence calls an exported function that puts the closures of the tests below in one place of a value (the exported
+// # function is the one named `cv_*`, the helpers are the ones of the tests) and gives the results of several forms as one decimal number, a part under the weight of the next (the gate pays for each sequence). The expected values are worked out
+// # by hand beside each row. The helpers: `inc(x) = x + 1`; `make_by(c)` is `x + 100` for true and `x * 2` for false; `make_early(c)` is `x + 7` for true and `x * 7` for false; `takeb(f, x) = f.(x)`; `pass_on(f, x) = takeb(f, takeb(f, x))`.
+//
+// # cv_local_copy: `add3 = x + 3`, `g = add3` (a copy), `twice_inc = inc(inc(a))`, `sum_to(n)` is `0 + 1 + ... + (n - 1)`: `sum_to.(x) * 10^6 + add3.(x) * 1000 + g.(twice_inc.(x))`, the last part is `x + 2 + 3`.
+// # x = 4: sum_to 6, add3 7, twice_inc 6, g 9: 6007009; x = 0: 0, 3, 2 then 5: 3005; x = 5: 10, 8, 7 then 10: 10008010.
+// [[test.host]]
+// name = "c: closures bound by a let are Copy and are called"
+// target = "host"
+// fn = "closure_values_run.cv_local_copy"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 6007009 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 3005 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 10008010 },
+// ]
+//
+// # cv_ret: `(make_inc().(x) + make_expected().(x)) * 10^6 + make_by(k > 0).(x) * 1000 + make_early(k > 1).(x)`: make_inc is `x + 1`, make_expected is `x * 2`, so the first part is `3 x + 1`.
+// # (k, x) = (0, 5): 16, by false 10, early false 35: 16010035; (1, 5): 16, by true 105, early false 35: 16105035; (2, 5): 16, 105, early true 12: 16105012; (2, 0): 1, by true 100, early true 7: 1100007.
+// [[test.host]]
+// name = "c: closures are returned by the tail, by return and by the arms of an if"
+// target = "host"
+// fn = "closure_values_run.cv_ret"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 16010035 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 16105035 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 16105012 },
+//   { call = "fn", args = { k = 2, x = 0 }, status = 0, result = 1100007 },
+// ]
+//
+// # cv_fields: `h = Holder { f: x + 10 }`, `h2 = Holder { f: x * 10 }` (the parameter type from the expected type), `p = Pair { a: x + 1, b: x * 2 }`: `h.f.(x) * 10^6 + h2.f.(x) * 1000 + p.b.(p.a.(x))`.
+// # x = 3: 13, 30, (3 + 1) * 2 = 8: 13030008; x = 0: 10, 0, 2: 10000002; x = 9: 19, 90, 20: 19090020.
+// [[test.host]]
+// name = "c: closures in the fields of a struct"
+// target = "host"
+// fn = "closure_values_run.cv_fields"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 13030008 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 10000002 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 19090020 },
+// ]
+//
+// # cv_elems: `ops = [x + 1, x * 2, x * x]` applied in a loop to x, `t = (x + 5, x)`, `o2 = [x + 1, x + 2, x * 3]` (no expected type), `hv.f` assigned `x + 100`:
+// # `acc * 10^7 + hv.f.(x) * 10^4 + t.0.(t.1) * 100 + o2[k].(x)`. x = 3: acc is 3 -> 4 -> 8 -> 64, hv 103, t 8, o2[k] is 4, 5, 9: k = 0: 640000000 + 1030000 + 800 + 4 = 641030804; k = 1: 641030805; k = 2: 641030809.
+// # x = 0, k = 2: acc 0 -> 1 -> 2 -> 4, hv 100, t 5, o2[2] 0: 40000000 + 1000000 + 500 + 0 = 41000500; x = 5, k = 1: acc 5 -> 6 -> 12 -> 144, hv 105, t 10, o2[1] 7: 1440000000 + 1050000 + 1000 + 7 = 1441051007.
+// [[test.host]]
+// name = "c: closures in an array, a tuple and a field that is assigned"
+// target = "host"
+// fn = "closure_values_run.cv_elems"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 3 }, status = 0, result = 641030804 },
+//   { call = "fn", args = { k = 1, x = 3 }, status = 0, result = 641030805 },
+//   { call = "fn", args = { k = 2, x = 3 }, status = 0, result = 641030809 },
+//   { call = "fn", args = { k = 2, x = 0 }, status = 0, result = 41000500 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 1441051007 },
+// ]
+//
+// # cv_generic: `id(x * 2).(x) * 10^6 + twice(x + 10, x) * 10^4 + twice::[U32](x * 2, x) * 100 + d`; `d` is `x + 1` for `Some` of the closure (k > 0) and 7 for `None`; the parts are 2 x, x + 20, 4 x.
+// # (k, x) = (1, 4): 8, 24, 16, 5: 8241605; (0, 4): 8, 24, 16, 7: 8241607; (1, 0): 0, 20, 0, 1: 200001; (0, 9): 18, 29, 36, 7: 18293607.
+// [[test.host]]
+// name = "c: closures are the values of a type parameter, in an Option and in a generic call"
+// target = "host"
+// fn = "closure_values_run.cv_generic"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 8241605 },
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 8241607 },
+//   { call = "fn", args = { k = 1, x = 0 }, status = 0, result = 200001 },
+//   { call = "fn", args = { k = 0, x = 9 }, status = 0, result = 18293607 },
+// ]
+//
+// # cv_rt: `g: rt fn = if k > 0 { y * 2 } else { y + 10 }`; `run_rt(y + 1, x) * 10^6 + run(g, x) * 1000 + run_rt(g, x)`: the first part is x + 1, the others are g.(x), the same value both times.
+// # (k, x) = (1, 4): 5, 8, 8: 5008008; (0, 4): 5, 14, 14: 5014014; (1, 0): 1, 0, 0: 1000000; (0, 20): 21, 30, 30: 21030030.
+// [[test.host]]
+// name = "c: a closure goes to an rt fn type and an rt closure goes where a fn is expected"
+// target = "host"
+// fn = "closure_values_run.cv_rt"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 5008008 },
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 5014014 },
+//   { call = "fn", args = { k = 1, x = 0 }, status = 0, result = 1000000 },
+//   { call = "fn", args = { k = 0, x = 20 }, status = 0, result = 21030030 },
+// ]
+//
+// # cv_modes: `bump` adds 1 to its `inout` argument, called twice on `c = x`: c = x + 2; `take = move v -> v + 1` of c: r = x + 3; `f(a, b) = a * 10 + b` with `mark(inout log, 1)` and `mark(inout log, 2)` (each `log = log * 10 + d`, left to right):
+// # q = 12 and log = 12; `c * 10^6 + r * 10^4 + q * 100 + log`. x = 1: 3, 4: 3041212; x = 0: 2, 3: 2031212; x = 10: 12, 13: 12131212.
+// [[test.host]]
+// name = "c: a closure with an inout argument and one with a move argument, the order of the arguments"
+// target = "host"
+// fn = "closure_values_run.cv_modes"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 3041212 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 2031212 },
+//   { call = "fn", args = { x = 10 }, status = 0, result = 12131212 },
+// ]
+//
+// # cv_span: x = [1, 2, 3, 4], z = [2, ..., 9]; s1 = a closure `s[0] + s[1]` on the `if` tail (x when k > 0, `z.slice(0, 2)` = [2, 3] otherwise): 3 or 5; s2 = `s[0] * s[1]`: 2 or 6; s3 = count of `[1, 3, 4, 2]` over 2: 2; s4 = count over 6 of the same array
+// # doubled by `each_inout` ([2, 6, 8, 4]): 1; s5 = count of the rows `[[k, 1, 2], [3, 4, 5]]` whose first element is over 0: 2 for k > 0, 1 for k = 0; s6 = the channels `[a, b]` (lengths 3 and 2) longer than 2: 1; s7 = 1 when a and b are all 0 after `silence_u`:
+// # `s1 * 10^6 + s2 * 10^5 + s3 * 10^4 + s4 * 1000 + s5 * 100 + s6 * 10 + s7`. k = 1: 3, 2, 2, 1, 2, 1, 1: 3221211; k = 0: 5, 6, 2, 1, 1, 1, 1: 5621111.
+// [[test.host]]
+// name = "c: closures over a Span, over the elements of a type parameter, rows and channels"
+// target = "host"
+// fn = "closure_values_run.cv_span"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 3221211 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 5621111 },
+// ]
+//
+// # cv_arms: `pick.(k > 0).(x)` is `x + 1` (k > 0) or `x * 2`; `outer.(apply2.(x + 3, x))` is `2 (x + 6) + 1` (`outer(v) = inner(v) + 1`, `inner = v * 2`); `deep.(x)` is `(x + 1) * 2 + 10` (a, b are closures inside the closure); `run(if k > 0 { v + 20 } else { inc }, x)` is `x + 20` or `x + 1`:
+// # `pick * 10^6 + outer * 10^4 + deep * 100 + run`. (k, x) = (1, 4): 5, 21, 20, 24: 5212024; (0, 4): 8, 21, 20, 5: 8212005; (1, 0): 1, 13, 12, 20: 1131220; (0, 9): 18, 31, 30, 10: 18313010.
+// [[test.host]]
+// name = "c: closures that make and call closures, and the arms of an if that are a closure and a function"
+// target = "host"
+// fn = "closure_values_run.cv_arms"
+// steps = [
+//   { call = "fn", args = { k = 1, x = 4 }, status = 0, result = 5212024 },
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 8212005 },
+//   { call = "fn", args = { k = 1, x = 0 }, status = 0, result = 1131220 },
+//   { call = "fn", args = { k = 0, x = 9 }, status = 0, result = 18313010 },
+// ]
+//
+// # cv_to_bang: `f = v + 3`; `takeb(v * 4, x) * 10^6 + takeb(f, x) * 10^4 + pass_on(f, x) * 100 + run_bang(f, x)`: 4 x, x + 3, x + 6, x + 3.
+// # x = 2: 8, 5, 8, 5: 8050805; x = 9: 36, 12, 15, 12: 36121512; x = 0: 0, 3, 6, 3: 30603.
+// [[test.host]]
+// name = "c: a closure that captures nothing goes to a fn! parameter and is passed on"
+// target = "host"
+// fn = "closure_values_run.cv_to_bang"
+// steps = [
+//   { call = "fn", args = { x = 2 }, status = 0, result = 8050805 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 36121512 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 30603 },
+// ]
 
 // W8-09 U3a/t: the values of an anonymous function that captures nothing (spec §6.1: "無名関数の型は ... 捕捉しないとき `fn`"; §5.3: "印の無い `fn` の型の値（名前付きの関数、
 // 捕捉しない無名関数）は Copy の第一級の値で、保存も返却もできる"). Such a closure is a function value like a named function: it is bound by a `let`, written in the argument of a
@@ -106,6 +253,148 @@ fn silence_channels(inout xs: [Span[F32]; 2]) {
 
 fn call_part(f: fn(Span[F32]) -> F32, c: Bool, x: [F32; 4], z: [F32; 8]) -> F32 {
   f.(if c { x } else { z.slice(0, 2) })
+}
+
+fn part_u(f: fn(Span[U32]) -> U32, c: Bool, x: [U32; 4], z: [U32; 8]) -> U32 {
+  f.(if c { x } else { z.slice(0, 2) })
+}
+
+fn long_u(xs: [Span[U32]; 2]) -> U32 {
+  count_if(xs, fn(ch) { ch.len() > 2 })
+}
+
+fn silence_u(inout xs: [Span[U32]; 2]) {
+  each_inout(inout xs, fn(inout ch) { ch.fill!(0) })
+}
+
+// The exported functions of the C sequences (the header). Each gives the values of several forms as one decimal number, a part under the weight of the next.
+@export
+pub fn cv_local_copy(x: U32) -> U32 {
+  let add3 = fn(a: U32) -> U32 { a + 3 }
+  let g = add3
+  let twice_inc = fn(a: U32) -> U32 { inc(inc(a)) }
+  let sum_to = fn(n: U32) -> U32 {
+    var s: U32 = 0
+    for i in 0 ..< n {
+      s = s + i
+    }
+    s
+  }
+  sum_to.(x) * 1000000 + add3.(x) * 1000 + g.(twice_inc.(x))
+}
+
+@export
+pub fn cv_ret(k: U32, x: U32) -> U32 {
+  (make_inc().(x) + make_expected().(x)) * 1000000 + make_by(k > 0).(x) * 1000 + make_early(k > 1).(x)
+}
+
+@export
+pub fn cv_fields(x: U32) -> U32 {
+  let h = Holder { f: fn(v: U32) -> U32 { v + 10 } }
+  let h2 = Holder { f: fn(v) { v * 10 } }
+  let p = Pair { a: fn(v: U32) -> U32 { v + 1 }, b: fn(v: U32) -> U32 { v * 2 } }
+  h.f.(x) * 1000000 + h2.f.(x) * 1000 + p.b.(p.a.(x))
+}
+
+@export
+pub fn cv_elems(k: U32, x: U32) -> U32 {
+  let ops: [fn(U32) -> U32; 3] = [fn(v: U32) -> U32 { v + 1 }, fn(v: U32) -> U32 { v * 2 }, fn(v: U32) -> U32 { v * v }]
+  var acc = x
+  for i in 0 ..< 3 {
+    acc = ops[i].(acc)
+  }
+  let t: (fn(U32) -> U32, U32) = (fn(v: U32) -> U32 { v + 5 }, x)
+  let o2 = [fn(v: U32) -> U32 { v + 1 }, fn(v: U32) -> U32 { v + 2 }, fn(v: U32) -> U32 { v * 3 }]
+  var hv = Holder { f: fn(v: U32) -> U32 { v } }
+  hv.f = fn(v: U32) -> U32 { v + 100 }
+  acc * 10000000 + hv.f.(x) * 10000 + t.0.(t.1) * 100 + o2[k].(x)
+}
+
+@export
+pub fn cv_generic(k: U32, x: U32) -> U32 {
+  let o: Option[fn(U32) -> U32] = if k > 0 { Some(fn(v: U32) -> U32 { v + 1 }) } else { None }
+  let d = match o {
+    Some(f) => f.(x),
+    None => 7,
+  }
+  id(fn(v: U32) -> U32 { v * 2 }).(x) * 1000000 +
+    twice(fn(v: U32) -> U32 { v + 10 }, x) * 10000 +
+    twice::[U32](fn(v) { v * 2 }, x) * 100 +
+    d
+}
+
+@export
+pub fn cv_rt(k: U32, x: U32) -> U32 {
+  let g: rt fn(U32) -> U32 = if k > 0 { fn(y) { y * 2 } } else { fn(y) { y + 10 } }
+  run_rt(fn(y) { y + 1 }, x) * 1000000 + run(g, x) * 1000 + run_rt(g, x)
+}
+
+@export
+pub fn cv_modes(x: U32) -> U32 {
+  let bump = fn(inout n: U32) { n = n + 1 }
+  var c: U32 = x
+  bump.(inout c)
+  bump.(inout c)
+  let take = fn(move v: U32) -> U32 { v + 1 }
+  let r = take.(c)
+  let f = fn(a: U32, b: U32) -> U32 { a * 10 + b }
+  var log: U32 = 0
+  let q = f.(mark(inout log, 1), mark(inout log, 2))
+  c * 1000000 + r * 10000 + q * 100 + log
+}
+
+@export
+pub fn cv_span(k: U32) -> U32 {
+  let x: [U32; 4] = [1, 2, 3, 4]
+  let z: [U32; 8] = [2, 3, 4, 5, 6, 7, 8, 9]
+  let s1 = part_u(fn(s: Span[U32]) -> U32 { s[0] + s[1] }, k > 0, x, z)
+  let s2 = part_u(fn(s) { s[0] * s[1] }, k > 0, x, z)
+  let xs: [U32; 4] = [1, 3, 4, 2]
+  let s3 = count_if(xs, fn(v) { v > 2 })
+  var ys: [U32; 4] = [1, 3, 4, 2]
+  each_inout(inout ys, fn(inout v) { v = v * 2 })
+  let s4 = count_if(ys, fn(v) { v > 6 })
+  let rows: [[U32; 3]; 2] = [[k, 1, 2], [3, 4, 5]]
+  let s5 = count_if(rows, fn(row) { row[0] > 0 })
+  var a: [U32; 3] = [1, 2, 3]
+  var b: [U32; 2] = [4, 5]
+  let s6 = long_u([a, b])
+  silence_u(inout [a, b])
+  let s7 = if a[0] == 0 && a[1] == 0 && a[2] == 0 && b[0] == 0 && b[1] == 0 { 1 } else { 0 }
+  s1 * 1000000 + s2 * 100000 + s3 * 10000 + s4 * 1000 + s5 * 100 + s6 * 10 + s7
+}
+
+@export
+pub fn cv_arms(k: U32, x: U32) -> U32 {
+  let pick = fn(sel: Bool) -> fn(U32) -> U32 {
+    if sel {
+      fn(v: U32) -> U32 { v + 1 }
+    } else {
+      fn(v: U32) -> U32 { v * 2 }
+    }
+  }
+  let apply2 = fn(f: fn(U32) -> U32, v: U32) -> U32 { f.(f.(v)) }
+  let outer = fn(v: U32) -> U32 {
+    let inner = fn(w: U32) -> U32 { w * 2 }
+    inner.(v) + 1
+  }
+  let deep = fn(v: U32) -> U32 {
+    let a = fn(y: U32) -> U32 {
+      let b = fn(z: U32) -> U32 { z + 1 }
+      b.(y) * 2
+    }
+    a.(v) + 10
+  }
+  pick.(k > 0).(x) * 1000000 +
+    outer.(apply2.(fn(v: U32) -> U32 { v + 3 }, x)) * 10000 +
+    deep.(x) * 100 +
+    run(if k > 0 { fn(v: U32) -> U32 { v + 20 } } else { inc }, x)
+}
+
+@export
+pub fn cv_to_bang(x: U32) -> U32 {
+  let f = fn(v: U32) -> U32 { v + 3 }
+  takeb(fn(v) { v * 4 }, x) * 1000000 + takeb(f, x) * 10000 + pass_on(f, x) * 100 + run_bang(f, x)
 }
 
 test "a closure that is bound by a let is a function value that .( calls" {
@@ -301,4 +590,43 @@ test "a closure over the elements of a type parameter: scalars, rows and channel
   silence_channels(inout [a, b])
   assert a == [0.0, 0.0, 0.0]
   assert b == [0.0, 0.0]
+}
+
+// The calls of the host sequences in the header, run by the interpreter with the same values (each is worked out beside its row).
+test "the exported functions of the C sequences give the same values in the interpreter" {
+  assert cv_local_copy(4) == 6007009
+  assert cv_local_copy(0) == 3005
+  assert cv_local_copy(5) == 10008010
+  assert cv_ret(0, 5) == 16010035
+  assert cv_ret(1, 5) == 16105035
+  assert cv_ret(2, 5) == 16105012
+  assert cv_ret(2, 0) == 1100007
+  assert cv_fields(3) == 13030008
+  assert cv_fields(0) == 10000002
+  assert cv_fields(9) == 19090020
+  assert cv_elems(0, 3) == 641030804
+  assert cv_elems(1, 3) == 641030805
+  assert cv_elems(2, 3) == 641030809
+  assert cv_elems(2, 0) == 41000500
+  assert cv_elems(1, 5) == 1441051007
+  assert cv_generic(1, 4) == 8241605
+  assert cv_generic(0, 4) == 8241607
+  assert cv_generic(1, 0) == 200001
+  assert cv_generic(0, 9) == 18293607
+  assert cv_rt(1, 4) == 5008008
+  assert cv_rt(0, 4) == 5014014
+  assert cv_rt(1, 0) == 1000000
+  assert cv_rt(0, 20) == 21030030
+  assert cv_modes(1) == 3041212
+  assert cv_modes(0) == 2031212
+  assert cv_modes(10) == 12131212
+  assert cv_span(1) == 3221211
+  assert cv_span(0) == 5621111
+  assert cv_arms(1, 4) == 5212024
+  assert cv_arms(0, 4) == 8212005
+  assert cv_arms(1, 0) == 1131220
+  assert cv_arms(0, 9) == 18313010
+  assert cv_to_bang(2) == 8050805
+  assert cv_to_bang(9) == 36121512
+  assert cv_to_bang(0) == 30603
 }

@@ -58,7 +58,7 @@
 //   { call = "fn", args = { k = 1, i = 2 }, status = 0, result = 42 },
 //   { call = "fn", args = { k = 5, i = 3 }, status = 0, result = 70 },
 //   { call = "fn", args = { k = 0, i = 1 }, status = 0, result = 20 },
-//   { call = "fn", args = { k = 1, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 380 },
+//   { call = "fn", args = { k = 1, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 393 },
 // ]
 //
 // # cap_struct: `p = P { x: k, y: k + 1 }`, `q = Q { a: [k, 2, 3], n: 4 }`, the closure is `p.x * i + p.y + q.a[i] + q.n` called with i = 2: 2 k + (k + 1) + 3 + 4 = 3 k + 8: k = 0 gives 8; k = 5 gives 23; k = 10 gives 38.
@@ -173,10 +173,10 @@
 // steps = [
 //   { call = "fn", args = { w = 0, k = 20 }, status = 0, result = 9 },
 //   { call = "fn", args = { w = 0, k = 9 }, status = 0, result = 9 },
-//   { call = "fn", args = { w = 0, k = 2 }, status = 1, panic_message = "over", panic_line = 494 },
+//   { call = "fn", args = { w = 0, k = 2 }, status = 1, panic_message = "over", panic_line = 507 },
 //   { call = "fn", args = { w = 1, k = 2 }, status = 0, result = 20 },
 //   { call = "fn", args = { w = 1, k = 5 }, status = 0, result = 50 },
-//   { call = "fn", args = { w = 1, k = 7 }, status = 1, panic_message = "division by zero", panic_line = 496 },
+//   { call = "fn", args = { w = 1, k = 7 }, status = 1, panic_message = "division by zero", panic_line = 509 },
 // ]
 //
 // # recs: the result is `via * 1000000 + chain * 1000 + stack`. `via(n, c)`: each level calls `takeb(fn(k) { via(k - 1, c) + c }, n)`, so it is `n c` (the closure of each level captures the `c` of its own call).
@@ -259,6 +259,19 @@
 // steps = [
 //   { call = "fn", args = { k = 4, m = 5, c = 10 }, status = 0, result = 1914 },
 //   { call = "fn", args = { k = 0, m = 0, c = 0 }, status = 0, result = 0 },
+// ]
+//
+// # hoist_if: the `if` that is the argument gives a closure of an array declared in its arm, which leaves the arm with it; `takeb(…, 2)` is, for k > 1, `l[2] + 1` of `l = [k, k + 1, k + 2]` = k + 3,
+// # else `m[2] * k` of `m = [7, 8, 9]` = 9 k: k = 0 gives 0; k = 1 gives 9; k = 2 gives 5; k = 7 gives 10.
+// [[test.host]]
+// name = "c: a closure of an array declared in an arm leaves the arm as the value of the if"
+// target = "host"
+// fn = "fn_bang_capture_c.hoist_if"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 9 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { k = 7 }, status = 0, result = 10 },
 // ]
 
 use std.array
@@ -546,6 +559,17 @@ pub fn method(k: U32, m: U32, c: U32) -> U32 {
   v.scaled(m) * 100 + v.map_k(fn(x: U32) -> U32 { x + c })
 }
 
+@export
+pub fn hoist_if(k: U32) -> U32 {
+  takeb(if k > 1 {
+    let l: [U32; 3] = [k, k + 1, k + 2]
+    fn(y: U32) -> U32 { l[y] + 1 }
+  } else {
+    let m: [U32; 3] = [7, 8, 9]
+    fn(y: U32) -> U32 { m[y] * k }
+  }, 2)
+}
+
 test "cap_i32: an I32 is captured, the result is negative" {
   assert cap_i32(5) == -2
   assert cap_i32(1) == 2
@@ -673,4 +697,11 @@ test "in_par: a closure in a par captures the index of the par" {
 test "method: a method captures self and takes a fn! argument" {
   assert method(4, 5, 10) == 1914
   assert method(0, 0, 0) == 0
+}
+
+test "hoist_if: a closure of an array declared in an arm leaves the arm as the value of the if" {
+  assert hoist_if(0) == 0
+  assert hoist_if(1) == 9
+  assert hoist_if(2) == 5
+  assert hoist_if(7) == 10
 }

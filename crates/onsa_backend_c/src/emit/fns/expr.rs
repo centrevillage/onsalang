@@ -273,8 +273,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// address or its value), which lives as long as the value does (made
     /// and read in one statement, or in the temporary of V-32 (3)).
     fn closure(&mut self, g: FnId, caps: &[Expr], ty: CTy) -> R<String> {
-        let def = self.cx.m.fn_(g);
-        let params = &def.params[def.params.len() - caps.len()..];
+        let params = env_split(self.cx.m.fn_(g)).1;
         let region = self.region(g);
         for (i, (c, p)) in caps.iter().zip(params).enumerate() {
             let v = self.passed(p.mode, p.ty, c, Mode::Borrow)?;
@@ -285,11 +284,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// A new environment of `g` ([`env_def`]), declared at the head of the
-    /// function, and its name.
+    /// function, and its name, of its number as a temporary's is ([`ENV`]).
     fn region(&mut self, g: FnId) -> String {
         self.regions.1 += 1;
-        let k = self.regions.1;
-        let name = self.fresh(&format!("{ENV}{k}"), &|n| format!("{ENV}{k}_{n}"), &mut 0);
+        let name = format!("{ENV}{}", self.regions.1);
         let _ = writeln!(self.regions.0, "  struct {} {name};", env_tag(g));
         name
     }

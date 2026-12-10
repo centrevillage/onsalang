@@ -35,7 +35,7 @@ mod unit;
 use consts::const_init;
 pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
-use types::{env_def, env_tag, fn_ptr_c, short_variants, type_def};
+use types::{env_def, env_split, env_tag, fn_ptr_c, short_variants, type_def};
 pub(crate) use unit::{emit_unit, export_roots};
 
 pub(crate) type R<T> = Result<T, Diagnostic>;

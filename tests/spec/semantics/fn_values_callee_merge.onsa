@@ -1,7 +1,38 @@
 // onsa.toml
+// [package]
+// name = "fn_values_callee_merge"
+// edition = "2026"
+//
+// [export]
+// prefix = "fvcm_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
 // [test]
 // mode = "test"
-// spec = ["§4.7", "§8.1", "§6.1", "§3.5"]
+// spec = ["§4.7", "§8.1", "§6.1", "§3.5", "§13.4", "§13.5"]
+//
+// # W8-09 ct/t (spec §4.7: the callee of `.(` is an `if`, a `match` or a block of function values: the merge, with `!` when one arm is a `fn!` one; §8.1 rule 4: a `fn` goes where a `fn!` is expected; §6.1, §3.5: the callee is evaluated, then the arguments;
+// # §13.4, §13.5: the C gives the values of the interpreter). The exported `merges_c(k)` is `merges(k > 0)` of the tests below, the sum of eight calls (each is worked out beside the row).
+//
+// # merges_c: `merges(c)` with c = k > 0, `k = 5` inside, `inc(x) = x + 1`, `dbl(x) = x * 2`, in the order of the lets a, b, d, e, g, m, p, q. c = true: a = callee_if(true, inc, dbl, 3) takes `inc`: 4; b = callee_paren_if(false, ..., 4) takes `dbl`: 8;
+// # d = callee_block(true, y + 5, dbl, 2) takes `h` = `dbl`: 4; e = callee_if_else_if(false, true, inc, dbl, 4) takes `h`: 8; g = callee_if_nested(true, true, inc, dbl, 2) takes `h`: 4; m = callee_if_lit(false, inc, 4) takes the identity: 4;
+// # p = callee_if_cap_cap(true, 5, 3) is `y + 1`: 4; q = callee_if_in_cap_closure(false, 3, dbl): takeb calls with 3, the arm is `h` = `dbl`: 6; the sum is 4 + 8 + 4 + 8 + 4 + 4 + 4 + 6 = 42.
+// # c = false: a takes `dbl`: 6; b = callee_paren_if(true, ..., 4) takes `inc`: 5; d = callee_block(false, y + 5, dbl, 2) takes `f`: 7; e = callee_if_else_if(false, false, inc, dbl, 5) takes `f`: 6; g = callee_if_nested(true, false, inc, dbl, 3) takes `f`: 4;
+// # m = callee_if_lit(true, inc, 6) takes `f`: 7; p = callee_if_cap_cap(false, 5, 1) is `y + n`: 6; q = callee_if_in_cap_closure(true, 3, dbl) is `y + n` with y = 3: 6; the sum is 6 + 5 + 7 + 6 + 4 + 7 + 6 + 6 = 47.
+// [[test.host]]
+// name = "c: the callee that is a merge of a fn! value and a fn value, eight forms added up"
+// target = "host"
+// fn = "fn_values_callee_merge.merges_c"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 42 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 47 },
+// ]
 
 // W8-09 b2f: a merge of a `fn!` value and a `fn` value that is called where it is (spec §4.7 "関数型の合わせ": the type of
 // an `if`, a `match` or a block of no expected type whose arms are function types is their merge, with `!` when one arm is
@@ -69,6 +100,11 @@ fn merges(c: Bool) -> U32 {
   let p = callee_if_cap_cap(c, k, if c { 3 } else { 1 })
   let q = callee_if_in_cap_closure(!c, 3, dbl)
   a + b + d + e + g + m + p + q
+}
+
+@export
+pub fn merges_c(k: U32) -> U32 {
+  merges(k > 0)
 }
 
 test "the callee is an if of a fn! value and a fn value" {
@@ -142,4 +178,9 @@ test "the merges of one function add up" {
   // a to q in the order of the lets: 4 + 8 + 4 + 8 + 4 + 4 + 4 + 6 = 42, and 6 + 5 + 7 + 6 + 4 + 7 + 6 + 6 = 47
   assert merges(true) == 42
   assert merges(false) == 47
+}
+
+test "the exported function of the C sequence gives the same sums in the interpreter" {
+  assert merges_c(1) == 42
+  assert merges_c(0) == 47
 }

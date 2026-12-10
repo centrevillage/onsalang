@@ -165,11 +165,16 @@ pub(super) fn fn_ptr_c(cx: &mut Cx, sig: &FnSig, env: bool, name: &str) -> Strin
 /// ([`param_c`]); a `Closure` fills one in the frame of its function, and
 /// `f` reads it at its head (`FnEmitter::emit`).
 pub(super) fn env_def(cx: &mut Cx, f: FnId) -> String {
-    let def = cx.m.fn_(f);
-    let caps = &def.params[def.params.len() - def.env as usize..];
+    let caps = env_split(cx.m.fn_(f)).1;
     let fields: String =
         caps.iter().enumerate().map(|(i, p)| format!(" {} c{i};", param_c(cx, p.mode, p.ty).0)).collect();
     format!("struct {} {{{fields} }};\n", env_tag(f))
+}
+
+/// The parameters of `def` a call writes, and its last `env` ones, which
+/// its environment gives ([`env_def`]): the one place of that split.
+pub(super) fn env_split(def: &FnDef) -> (&[onsa_core::Param], &[onsa_core::Param]) {
+    def.params.split_at(def.params.len() - def.env as usize)
 }
 
 /// The tag of the struct of the environment of `f` ([`env_def`]), of its

@@ -98,10 +98,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             self.used_names.insert("out".into());
         }
         let mut pre = String::new();
-        let written = def.params.len() - def.env as usize;
-        if def.env > 0 {
-            self.used_names.insert(ENV.into());
-        }
+        let written = env_split(def).0.len();
         for (i, p) in def.params.iter().enumerate() {
             let cname = self.fresh_local(p.local);
             if let TyKind::Buf(_) = self.kind(p.ty) {

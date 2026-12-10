@@ -104,4 +104,6 @@ pub(super) const TEMP: &str = "onsa_t";
 
 /// The parameter of a function of a closure that its environment is, and
 /// the head of the name of an environment, before its number ([`FnEmitter::region`]).
+/// No local has a name of this head (`ident`): a user's name has no head `_`
+/// (§2.3) and gets a `_` after `onsa_`, and those lowering makes start `__`.
 pub(super) const ENV: &str = "onsa_env";
