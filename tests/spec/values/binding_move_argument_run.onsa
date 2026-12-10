@@ -11,7 +11,7 @@
 // `100 * <the length of the buffer it takes> + k`, so the value is 100 * n + n of a buffer of length n
 // (the binding reads the same buffer the call takes). The forms: a statement and a value `match`, a
 // `move self` receiver, a derived binding, a `var`, the payload of `Some`, an `if` in the arm, a guard,
-// the `move` of the field the binding is, two `move` arguments, a tuple, and a block `{ move w }`.
+// the `move` of the field the binding is, two `move` arguments, and a tuple (a block `{ move w }` is in issues/R/R-573/: V-21 refuses it with the normalization left out).
 
 pub struct W {
   buf: Buf[F32],
@@ -140,12 +140,6 @@ pub fn of_a_tuple(move t: (Buf[F32], U32)) -> U32 uses {Alloc} {
   }
 }
 
-pub fn of_a_block(move w: W) -> U32 uses {Alloc} {
-  match w {
-    W { buf: bb, n: _ } => eat({ move w }, bb.len()),
-  }
-}
-
 test "the binding is read in an argument after the move of its subject, before the call" {
   assert in_a_statement_match(mk(3)) == 303
   assert in_a_value_match(mk(4)) == 404
@@ -164,9 +158,8 @@ test "the payload of Some, an if of the arm, a guard" {
   assert in_a_guarded_arm(mk(1)) == 7
 }
 
-test "the field the binding is, two moves, a tuple, a block" {
+test "the field the binding is, two moves, a tuple" {
   assert of_the_field_the_binding_is(mk(5)) == 505
   assert with_two_moves(mk(3), mk(2)) == 323
   assert of_a_tuple((Buf.zeroed(4), 9)) == 404
-  assert of_a_block(mk(2)) == 202
 }

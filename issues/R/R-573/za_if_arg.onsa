@@ -25,3 +25,12 @@ pub fn f(move w: W, c: Bool) uses {Alloc} {
     },
   }
 }
+
+// The form of a block (229, moved from tests/spec/values/binding_move_argument_run.onsa): it passes when the normalization
+// makes the block a direct move argument, and V-21 refuses it when the normalization is left out (the heavy test of
+// tests/interp.rs, skip_normalize).
+pub fn of_a_block(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume2({ move w }, bb.len()),
+  }
+}
