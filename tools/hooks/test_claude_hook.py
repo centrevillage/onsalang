@@ -92,6 +92,13 @@ class ClaudeHook(unittest.TestCase):
             ("t", ("Grep", {"pattern": "crates/onsa_cli/src/", "path": "tests"}), False),  # the text, not a path
             ("t", ("Read", {"file_path": "/r/crates/onsa_cli/tests/cli.rs"}), False),
             ("t", bash("cat crates/onsa_cli/src/main.rs"), False),
+            ("t", ("Read", {"file_path": "/r/crates/onsa_tests/src/flow_ref/hoist.rs"}), False),  # its own evaluator
+            ("t", ("Grep", {"pattern": "fn", "path": "crates/onsa_tests/src/flow_ref"}), False),
+            ("t", ("Grep", {"pattern": "fn", "path": "crates/onsa_tests/src", "glob": "flow_ref/*.rs"}), False),
+            ("t", ("Read", {"file_path": "/r/crates/onsa_tests/src/lib.rs"}), True),  # the rest of the crate
+            ("t", ("Grep", {"pattern": "fn", "path": "crates/onsa_tests/src"}), True),
+            ("t", ("Read", {"file_path": "/r/crates/onsa_tests/src/flow_ref_x/a.rs"}), True),  # another name
+            ("t", ("Read", {"file_path": "/r/crates/onsa_core/src/lower/body/pat.rs"}), True),
             ("i", ("Read", {"file_path": "/r/crates/onsa_cli/src/main.rs"}), False),
             ("i", bash("python3 -B tools/work.py close --dry-run"), True),  # the cleaning up is the parent's (X-9 U5)
             ("b", bash("cd /r && python3 -B /r/tools/work.py done agent-a1 --main /r"), True),

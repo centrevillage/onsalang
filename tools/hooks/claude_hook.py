@@ -43,6 +43,7 @@ NO_BUILD = ("advisor", "gap")  # nor build, test, run (they use the parent's bin
 CLEANING = ("done", "close", "remove")  # the commands of tools/work.py that remove worktrees: the parent's alone
 LONG = 600000  # the Bash timeout of the gate and of `bg.py wait` (rules/checks.md 4.1, rules/common.md 1.8)
 CRATE_SRC = re.compile(r"(^|/)crates/[^/]+/src(/|$)")  # what the test role does not read (X9-46)
+OWN_SRC = re.compile(r"(?<![^/])crates/onsa_tests/src/flow_ref(?=/|$)")  # but its own reference evaluator
 PATHS = {"Read": ("file_path",), "Grep": ("path", "glob"), "Glob": ("path", "pattern")}  # the inputs that are paths
 # a heredoc's operator (not `<<<`): its `-` and its word, quoted in part or in whole
 DOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s;&|()<>'\"\\`]|'[^']*'|\"(?:[^\"\\]|\\.)*\"|\\.)+)")
@@ -252,9 +253,10 @@ def stop_reason(event, role):
                 "Agent の入力から `model` を外して呼ぶ")  # fmt: skip
     if role == "t" and tool in PATHS:
         parts = [str(inp.get(k) or "") for k in PATHS[tool]]
-        if CRATE_SRC.search("/".join(parts)):  # Glob's path and pattern, Grep's path and glob: one path
+        if CRATE_SRC.search(OWN_SRC.sub("", "/".join(parts))):  # Glob's path and pattern, Grep's path and glob: one path
             return ("テストの担当は実装（`crates/*/src/`）を読まない（rules/process.md 8.5）。"
-                    "仕様（spec/）と CLI の使い方（`onsa --help`）から書き、事例は `crates/*/tests/` と `tests/` を読む")
+                    "仕様（spec/）と CLI の使い方（`onsa --help`）から書き、事例は `crates/*/tests/` と `tests/` を読む"
+                    "（自分の成果物の参照評価器 `crates/onsa_tests/src/flow_ref/` は読める）")
     if tool != "Bash":
         return None
     cmds = programs(str(inp.get("command", "")))
