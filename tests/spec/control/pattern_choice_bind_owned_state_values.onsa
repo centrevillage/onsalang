@@ -1,0 +1,118 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§11.3", "§11.6", "§12.2", "§5.2"]
+
+// W8-06 U7b/t2 (S-623, S-318): a `match move` whose arm holds a choice that binds a state of a flow (`acc.State`: Affine, fixed in size, no heap, so it needs
+// no drop of its own, §11.3 and §11.6), while the part that no name takes holds a `Buf` (and the state that the other branch would bind). The binding is not Copy and
+// has nothing to free, but the unnamed part does: §5.4 says that what the pattern does not bind is dropped at the end of the arm, also when `return` leaves it
+// (from the guard, with the subject whole, or from the body, with the state not yet taken). §12.2: the Buf is dropped there, so the functions have `uses {Alloc}`;
+// `onsa test` counts the Bufs, so a leak or a second drop of the Buf is an error of the test. The expected values are worked out by hand from §7 (the first
+// branch from the left that fits binds; the guard runs once after the pattern fits, and does not read the state here) and from `acc` below:
+// `acc` is a running sum, y[n] = x[n] + y[n-1], so `mkst(v)` is a state that has seen one sample v (it holds the sum v), and `eat` reads that sum with a sample 0.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+// A state that holds the sum v (one sample v has gone through).
+fn mkst(v: F32) -> acc.State {
+  var s = acc.init(8.0)
+  let xs: [F32; 1] = [v]
+  var o: [F32; 1] = [0.0]
+  acc.process(inout s, xs, inout o)
+  s
+}
+
+// The sum that the state holds: a sample 0 gives y = 0 + the previous sum.
+fn eat(move s: acc.State) -> U32 {
+  var t = move s
+  let xs: [F32; 1] = [0.0]
+  var o: [F32; 1] = [0.0]
+  acc.process(inout t, xs, inout o)
+  U32.trunc_from(o[0])
+}
+
+// Branch 1 `(s, _, _, 0)` binds the first state when the last number is 0 and leaves the Buf and the second state; branch 2 `(_, _, s, 1)` binds the second state when the
+// number is 1 and leaves the first state and the Buf. The guard returns 7 for k > 9 (the subject is whole there) and does not read s.
+fn pick(move t: (acc.State, Buf[F32], acc.State, U32), k: U32) -> U32 uses {Alloc} {
+  match move t {
+    (s, _, _, 0) | (_, _, s, 1) if {
+      if k > 9 {
+        return 7
+      }
+      true
+    } => {
+      if k == 5 {
+        return 55
+      }
+      eat(move s)
+    },
+    _ => 0,
+  }
+}
+
+// The state in a struct: the field that the last `_` leaves is a Buf and the number.
+pub struct Holder {
+  s: acc.State,
+  b: Buf[F32],
+  n: U32,
+}
+
+fn pick_field(move h: Holder, move g: Holder, k: U32) -> U32 uses {Alloc} {
+  match (move h, move g) {
+    (Holder { s: s, n: 0, _ }, _) | (_, Holder { s: s, n: 1, _ }) if {
+      if k > 9 {
+        return 7
+      }
+      true
+    } => {
+      if k == 5 {
+        return 55
+      }
+      eat(move s)
+    },
+    _ => 0,
+  }
+}
+
+fn mkh(v: F32, len: U32, n: U32) -> Holder uses {Alloc} {
+  Holder { s: mkst(v), b: bz(len), n: n }
+}
+
+test "a state in a choice, with a Buf in the unnamed part" {
+  // mkst(2.0) is the first state, holding the sum 2, and mkst(5.0) the second, holding 5; the Buf is of 4.
+  // tag 0: branch 1 binds the first state: eat gives 2. tag 1: branch 1 needs 0, branch 2 binds the second state: 5. tag 2: no branch fits: 0 (the states and the Buf are dropped).
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 0), 0) == 2
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 1), 0) == 5
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 2), 0) == 0
+  // k = 5: the body returns 55 with the state still held (it is dropped there, with the Buf of the unnamed part), for tags 0 and 1; tag 2: 0.
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 0), 5) == 55
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 1), 5) == 55
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 2), 5) == 0
+  // k = 10: the guard returns 7 for tags 0 and 1 (the pattern fits, the guard runs once); tag 2 fits no branch, so the guard is not evaluated: 0.
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 0), 10) == 7
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 1), 10) == 7
+  assert pick((mkst(2.0), bz(4), mkst(5.0), 2), 10) == 0
+}
+
+test "a state in a field of a struct inside a choice of a tuple" {
+  // The subject is the tuple of two Holders; branch 1 binds the state of the first when its number is 0 (the second Holder and the rest of the first are left),
+  // branch 2 binds the state of the second when its number is 1 (the first Holder and the rest of the second are left). mkh(v, len, n).
+  // (mkh(2.0, 3, 0), mkh(5.0, 6, 1)): both branches fit, the left binds: 2. (mkh(2.0, 3, 1), mkh(5.0, 6, 1)): branch 1 needs 0: branch 2 binds the second: 5.
+  // (mkh(2.0, 3, 1), mkh(5.0, 6, 0)): neither fits: 0.
+  assert pick_field(mkh(2.0, 3, 0), mkh(5.0, 6, 1), 0) == 2
+  assert pick_field(mkh(2.0, 3, 1), mkh(5.0, 6, 1), 0) == 5
+  assert pick_field(mkh(2.0, 3, 1), mkh(5.0, 6, 0), 0) == 0
+  // k = 5 returns 55 from the body, k = 10 returns 7 from the guard (for the two values that fit), the third value gives 0.
+  assert pick_field(mkh(2.0, 3, 0), mkh(5.0, 6, 1), 5) == 55
+  assert pick_field(mkh(2.0, 3, 1), mkh(5.0, 6, 1), 5) == 55
+  assert pick_field(mkh(2.0, 3, 0), mkh(5.0, 6, 1), 10) == 7
+  assert pick_field(mkh(2.0, 3, 1), mkh(5.0, 6, 1), 10) == 7
+  assert pick_field(mkh(2.0, 3, 1), mkh(5.0, 6, 0), 10) == 0
+}

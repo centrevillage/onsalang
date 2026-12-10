@@ -25,7 +25,7 @@ use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
 use super::body::lower_expr;
-use super::build::{after, bind_indices, field, index, local_expr, name_once, stmt, u32_lit};
+use super::build::{after, balanced, bind_indices, cmp, field, index, local_expr, name_once, stmt, u32_lit};
 use super::drop::drop_stmt;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
@@ -89,10 +89,33 @@ pub(crate) struct Parts {
 }
 
 /// Of [`Parts`], the keys one is of (of a choice, each under it: §7, one
-/// place for all), and its places and their types.
+/// place for all), and its places and their types; of a choice that binds,
+/// its record instead ([`Choice`]).
 struct Part {
     keys: Vec<Unbound>,
     places: Vec<(Place, CTy)>,
+    choice: Option<Choice>,
+}
+
+/// What a choice that binds (W8-06 U7b, S-318) binds to no name: of each
+/// branch, its parts `left` (each of the numbers of the choices it is
+/// under, `when`), its place `whole`, and its bindings that take their
+/// place (`Move` of its `Pick`; not one of a `Dup` nor of a path taken out,
+/// whose root V-11 keeps live), each whether its type has a kind of drop.
+/// Which of the two an exit drops is [`picked`].
+pub(crate) struct Choice {
+    pub left: Vec<Left>,
+    pub whole: (Place, CTy),
+    pub taken: Vec<(LocalId, bool)>,
+}
+
+/// A part a branch of a choice binds to no name: dropped where the number
+/// of each choice it is under is that of its branch (`when`, the outer
+/// first).
+pub(crate) struct Left {
+    pub when: Vec<(LocalId, u32)>,
+    pub place: Place,
+    pub ty: CTy,
 }
 
 /// An owned `for` around where the lowering is (`FnCx::fors`): the value
@@ -173,11 +196,21 @@ impl Drops {
 /// owned by the scope open (`FnCx::bound`): [`close`] or [`let_end`] drops
 /// them at its end, [`exit`] at an exit.
 pub(crate) fn discard(cx: &mut FnCx, keys: Vec<Unbound>, places: Vec<(Place, CTy)>) {
+    owned_part(cx, Part { keys, places, choice: None });
+}
+
+/// [`discard`] of the parts a choice that binds binds to no name, the keys
+/// those under it ([`Choice`]).
+pub(crate) fn discard_choice(cx: &mut FnCx, keys: Vec<Unbound>, choice: Choice) {
+    owned_part(cx, Part { keys, places: Vec::new(), choice: Some(choice) });
+}
+
+fn owned_part(cx: &mut FnCx, part: Part) {
     let n = cx.parts.all.len();
-    for &u in &keys {
+    for &u in &part.keys {
         cx.parts.of.insert(u, n);
     }
-    cx.parts.all.push(Part { keys, places });
+    cx.parts.all.push(part);
     cx.bound.push(Owner::Part(n));
 }
 
@@ -231,13 +264,48 @@ fn ends_of(lw: &mut Lowerer, cx: &mut FnCx, bound: Vec<Owner>) -> R<Vec<Stmt>> {
 }
 
 /// The `Drop`s at `at` of the places of the parts bound to no name at `i`
-/// ([`Parts`]), surely.
+/// ([`Parts`]), surely; of a choice that binds, where [`picked`], those of
+/// each branch where it is taken, flat (decided 3): `if c == 0 && c1 == 1
+/// { drop … }`, one `If` of the parts of a `when` in a row, none of no
+/// `Drop`; else its place once (`__drop` reads its tag).
 fn parts_drops(lw: &mut Lowerer, cx: &FnCx, i: usize, at: Span) -> R<Vec<Stmt>> {
+    let part = &cx.parts.all[i];
     let mut drops = Vec::new();
-    for (place, ty) in &cx.parts.all[i].places {
-        drops.extend(drop_stmt(lw, place.clone(), *ty, DropWhen::Sure, at)?);
+    let Some(c) = part.choice.as_ref().filter(|c| picked(cx, c)) else {
+        let whole = part.choice.as_ref().map(|c| std::slice::from_ref(&c.whole));
+        for (place, ty) in whole.unwrap_or(&part.places) {
+            drops.extend(drop_stmt(lw, place.clone(), *ty, DropWhen::Sure, at)?);
+        }
+        return Ok(drops);
+    };
+    let mut run = Vec::new();
+    for (k, l) in c.left.iter().enumerate() {
+        run.extend(drop_stmt(lw, l.place.clone(), l.ty, DropWhen::Sure, at)?);
+        if run.is_empty() || c.left.get(k + 1).is_some_and(|n| n.when == l.when) {
+            continue;
+        }
+        let tests = l.when.iter().map(|&(n, j)| cmp(CmpOp::Eq, local_expr(cx, n, at), u32_lit(at, j))).collect();
+        let stmts = std::mem::take(&mut run);
+        match balanced(LogicOp::And, tests, at) {
+            Some(t) => drops.push(stmt(at, StmtKind::If(t, Block { stmts, value: None }, Block::default()))),
+            None => drops.extend(stmts),
+        }
     }
     Ok(drops)
+}
+
+/// Whether the parts of the choice `c` are dropped by branch where the
+/// lowering is (decided 1): where one of its bindings took its `Pick`
+/// before, on the same path, so that V-11 has its root unknown. Bound
+/// (not in `FnCx::guarded`), it moved it; in a guard, of one bound once
+/// it passes, an exit drops it first (sema's order: the bindings, then
+/// the parts), of a type with a kind of drop. Else (all its bindings
+/// Copy; in a guard, those of no kind of drop) the parts left are the
+/// whole place, dropped once.
+// Of a `Dup` of a `Pick` (Shared, not lowered yet: E0200), no binding takes it: where Shared
+// is lowered, sema must not drop the parts left of a copied subject (else twice).
+fn picked(cx: &FnCx, c: &Choice) -> bool {
+    c.taken.iter().any(|&(l, drops)| drops || !cx.guarded.contains_key(&l.0))
 }
 
 /// The exit at `at` (a `return`, a `break`, a `continue`, the arm of a `?`
@@ -692,8 +760,15 @@ fn settle_as(lw: &mut Lowerer, cx: &mut FnCx, mut b: Block, drops: Vec<Stmt>, na
 
 /// Whether no `Drop` of `drops` changes the value `v` ([`settle`]).
 fn unchanged(v: &Expr, drops: &[Stmt]) -> bool {
-    let dropped =
-        |l: LocalId| drops.iter().any(|d| matches!(&d.kind, StmtKind::Drop { place, .. } if place.root() == l));
+    // Of a choice, in the `If` of a branch too ([`parts_drops`]).
+    fn drops_root(d: &Stmt, l: LocalId) -> bool {
+        match &d.kind {
+            StmtKind::Drop { place, .. } => place.root() == l,
+            StmtKind::If(_, a, b) => a.stmts.iter().chain(&b.stmts).any(|d| drops_root(d, l)),
+            _ => false,
+        }
+    }
+    let dropped = |l: LocalId| drops.iter().any(|d| drops_root(d, l));
     match &v.kind {
         ExprKind::Lit(_) | ExprKind::Const(_) => true,
         ExprKind::Variant { fields, .. } => fields.is_empty(),

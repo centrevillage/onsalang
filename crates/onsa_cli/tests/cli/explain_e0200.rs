@@ -19,22 +19,20 @@ fn explain_e0200_lists_every_unsupported_feature() {
         let line = list_line(f);
         assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{line}\n---\n{text}");
     }
-    for want in ["or-patterns with bindings", "`return`, `break`, `continue` or `?` that leaves the body of a `par`"] {
-        assert!(text.contains(want), "{want}\n---\n{text}");
-    }
+    let want = "`return`, `break`, `continue` or `?` that leaves the body of a `par`";
+    assert!(text.contains(want), "{want}\n---\n{text}");
 }
 
-/// An E0200 of lowering names the offending source (`found`, §18.1) and
-/// carries the form this version accepts as a note.
+/// An E0200 of lowering names the offending source (`found`, §18.1). (No
+/// E0200 of lowering carries a note since W8-06 U7b lowers the or-patterns
+/// with bindings.)
 #[test]
-fn a_lowering_e0200_has_found_and_a_note() {
+fn a_lowering_e0200_has_found() {
     let dir = Dir::bare("e0200_found");
     let file = dir.0.join("m.onsa");
     std::fs::write(
         &file,
-        "pub enum E {\n  A(Buf[F32], Buf[F32]),\n  B(Buf[F32], Buf[F32]),\n}\n\n\
-         pub fn f(move e: E) -> U32 uses {Alloc} {\n  match move e { E.A(n, _) | E.B(_, n) => n.len() }\n}\n\n\
-         test \"t\" {\n  assert f(E.A(Buf.zeroed(1), Buf.zeroed(2))) == 1\n}\n",
+        "pub fn f() -> U32 uses {Alloc} {\n  \"abc\".len()\n}\n\ntest \"t\" {\n  assert f() == 3\n}\n",
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_onsa"))
@@ -47,6 +45,5 @@ fn a_lowering_e0200_has_found_and_a_note() {
     assert_eq!(v["tests"].as_array().map(Vec::len), Some(0), "{v}");
     let d = &v["diagnostics"][0];
     assert_eq!(d["code"], "E0200", "{v}");
-    assert_eq!(d["found"], "E.A(n, _) | E.B(_, n)", "{v}");
-    assert_eq!(d["notes"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(d["found"], "\"abc\"", "{v}");
 }

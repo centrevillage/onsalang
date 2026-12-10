@@ -23,8 +23,10 @@ impl V<'_> {
             Place::Pick { choice, alts } => (choice, alts),
             _ => return Ok(()),
         };
-        if !matches!(of, Of::Place) && !matches!(role, PlaceRole::Alias | PlaceRole::Move | PlaceRole::Drop) {
-            return fail(self, "a `Pick` not of an `Alias`, a `Move` or a `Drop`");
+        if !matches!(of, Of::Place)
+            && !matches!(role, PlaceRole::Alias | PlaceRole::Move | PlaceRole::Dup | PlaceRole::Drop)
+        {
+            return fail(self, "a `Pick` not of an `Alias`, a `Move`, a `Dup` or a `Drop`");
         }
         let Some(f) = self.f else { return fail(self, "a `Pick` out of a function") };
         if alts.len() < 2 {

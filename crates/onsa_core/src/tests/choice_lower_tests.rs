@@ -4,8 +4,8 @@
 //! none before it matched, the last of no test), the choices of a branch
 //! picked where it is taken; each binding bound to `pick(c; ...)` of the
 //! places of its branches in their order (a Copy one by an alias of it and
-//! a `let`, a borrow by an alias, an owned one by a `move`); E0200 where it
-//! drops a part it binds to no name (U7b). The Core verified and normalized.
+//! a `let`, a borrow by an alias, an owned one by a `move`); what it binds
+//! to no name dropped by branch or whole (U7b). The Core verified and normalized.
 
 use super::materialize_tests::in_order;
 
@@ -118,15 +118,38 @@ fn a_borrow_aliases_the_pick_and_an_owned_binding_moves_it() {
     assert!(in_order(&d, &want), "{d}");
 }
 
-/// What the lowering of this version leaves (W8-06 U7b): an owned choice
-/// that drops a part it binds to no name.
+/// W8-06 U7b (decided 1, 3): an owned choice whose binding takes its `pick`
+/// drops what each branch binds to no name where that branch is taken,
+/// flat, after the binding: an `If` of its number, of a nested choice the
+/// `&&` of the numbers, the outer first; the parts of no kind of drop none.
+/// One whose bindings are all Copy drops its place once, by `__drop`.
 #[test]
-fn a_choice_that_drops_a_part_it_binds_to_no_name_is_unsupported() {
+fn an_owned_choice_drops_its_parts_by_branch_or_whole() {
     let src = "pub struct H {\n  a: Buf[F32],\n  b: Buf[F32],\n  n: U32,\n}\n\
-pub fn f(move h: H) -> U32 uses {Alloc} {\n  match move h {\n    \
-H { a: x, b: _, n: 0 } | H { a: _, b: x, n: _ } => x.len(),\n  }\n}\n";
-    let d = super::core_err(src);
-    assert!(d.len() == 1 && d[0].message.contains("or-patterns with bindings"), "{d:?}");
+pub enum Ev {\n  A(Buf[F32], U32),\n  B(U32, Buf[F32]),\n}\n\
+pub fn by_branch(move h: H) -> U32 uses {Alloc} {\n  match move h {\n    \
+H { a: x, b: _, n: 0 } | H { a: _, b: x, n: _ } => x.len(),\n  }\n}\n\
+pub fn whole(move e: Ev) -> U32 uses {Alloc} {\n  match move e {\n    Ev.A(_, n) | Ev.B(n, _) => n,\n  }\n}\n\
+pub fn nested(move p: (Option[(Buf[F32], Buf[F32])], U32)) -> U32 uses {Alloc} {\n  match move p {\n    \
+(Some((x, _) | (_, x)), 0) | (Some((_, x)), _) => x.len(),\n    _ => 0,\n  }\n}\n";
+    let m = crate::tests::core(src);
+    let d = crate::dump::dump_item(&m, "t.by_branch");
+    let want = ["let x: Buf[F32] = move pick(__choice; h.0, h.1)", "drop x", "if (__choice == 0:U32) {", "drop h.1"];
+    assert!(in_order(&d, &[&want[..], &["if (__choice == 1:U32) {", "drop h.0", "leave __v"]].concat()), "{d}");
+    assert!(!d.contains("drop h via"), "{d}");
+    let d = crate::dump::dump_item(&m, "t.whole");
+    assert!(in_order(&d, &["let n: U32 = __pick", "drop e via __drop", "leave n"]), "{d}");
+    assert!(!d.contains("if (__choice =="), "{d}");
+    let d = crate::dump::dump_item(&m, "t.nested");
+    let some = "payload(p.0, Some, 0)";
+    let (outer, inner) = (d.matches("let __choice").count(), d.matches("if ((__choice").count());
+    assert!(outer == 2 && inner == 2 && d.contains(&format!("drop {some}.1")), "{d}");
+    // The outer second branch leaves the first `Buf`, of the outer number alone.
+    let lines: Vec<&str> = d.lines().map(str::trim).collect();
+    let alone = lines
+        .windows(2)
+        .any(|w| w[0].ends_with("== 1:U32) {") && !w[0].contains("&&") && w[1] == format!("drop {some}.0"));
+    assert!(alone && d.matches(&format!("drop {some}.0")).count() == 2, "{d}");
 }
 
 /// An exit drops each owned binding of a choice once (sema has an exit of

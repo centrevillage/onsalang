@@ -227,18 +227,22 @@ fn the_last_arm_of_no_guard_has_no_test() {
     assert!(d.matches("(x == false)").count() == 1 && d.contains("} or {\n    y = 4:I32"), "{d}");
     let d = text(&f("x: Option[I32]", &[arm("Some(v) if v > 0", "v"), arm("Some(v)", "-v"), arm("None", "0")]));
     assert!(d.contains("(tag(x) == 1:U8)") && !d.contains("(tag(x) == 0:U8)"), "{d}");
-    // A pattern of no lowering of the last arm is E0200, as that of an arm before it: an owned
-    // or-pattern with bindings that drops a part it binds to no name (W8-06 U7b).
-    let e =
-        "pub enum E { A(Buf[F32], Buf[F32]), B(Buf[F32], Buf[F32]), C(Buf[F32], Buf[F32]), D(Buf[F32], Buf[F32]) }\n";
-    let last =
-        [arm("E.A(v, _) if v.len() > 0", "1"), arm("E.A(v, _) | E.B(_, v)", "2"), arm("E.C(v, _) | E.D(_, v)", "3")];
-    let src = format!("{e}{}", f("move x: E", &last)).replace(") {\n  match x", ") uses {Alloc} {\n  match move x");
-    let src = src.replace("=> {\n      y = ", "=> {\n      let _ = v.len()\n      y = ");
+    // A pattern of no lowering of the last arm is E0200, as that of an arm before it: a constant
+    // whose initializer has local bindings (`ConstBindings`, W9-03), at the declaration of each.
+    // Each twice: by its root, and by its use in the pattern, which shows the pattern lowered (the
+    // driver makes the two one, `reduce::exact`, S-67).
+    let consts = "const T: Bool = {\n  let a = true\n  a\n}\n\nconst F: Bool = {\n  let a = false\n  a\n}\n\n";
+    let last = [arm("true if c", "1"), arm("T | true", "2"), arm("F | false", "3")];
+    let src = format!("{consts}{}", f("x: Bool, c: Bool", &last));
     let diags = core_err(&src);
-    assert_eq!(diags.len(), 2, "{diags:?}");
-    assert!(diags.iter().any(|d| src[d.span.start as usize..].starts_with("E.C(v, _) | E.D(_, v)")), "{diags:?}");
-    assert!(diags.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("or-patterns")), "{diags:?}");
+    let mut at: Vec<u32> = diags.iter().map(|d| d.span.start).collect();
+    at.sort();
+    let decl = |n: &str| src.find(&format!("const {n}:")).unwrap() as u32;
+    assert_eq!(at, [decl("T"), decl("T"), decl("F"), decl("F")], "{diags:?}");
+    assert!(
+        diags.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("local bindings")),
+        "{diags:?}"
+    );
 }
 
 #[test]
@@ -400,15 +404,20 @@ fn a_type_stops_the_unit_and_patterns_do_not_stop_the_item() {
     assert!(got[0].1.contains("Shared type `Str`"), "{got:?}");
     let eq = "pub fn g() -> I32 uses {Alloc} {\n  if \"a\" == \"b\" { 1 } else { 2 }\n}\n";
     assert_eq!(lines(eq).len(), 1, "{:?}", lines(eq));
-    let arms = "pub enum E {\n  A(Buf[F32], Buf[F32]),\n  B(Buf[F32], Buf[F32]),\n  C,\n}\n\nfn id(x: U32) -> U32 {\n  x\n}\n\
-                fn pick(h: fn(F64, F64, F64), x: U32) -> U32 {\n  x\n}\n\
-                pub fn m(move e: E) -> U32 uses {Alloc} {\n  match move e {\n    \
-                E.A(n, _) | E.B(_, n) => n.len(),\n    E.C => if pick(assert_near, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n\
+    let arms = "const K: U32 = {\n  let a = 2\n  a\n}\n\n\
+                fn pick(h: fn(F64, F64, F64), x: U32) -> U32 {\n  x\n}\n\n\
+                pub fn m(x: U32) -> U32 {\n  match x {\n    \
+                K => 1,\n    _ => if pick(assert_near, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n\
                 use std.dsp.test.assert_near\n";
-    // a pattern does not stop the item: the arm after it is reported too
+    // a pattern does not stop the item: the arm after it is reported too; the pattern names a
+    // constant whose initializer has local bindings (`ConstBindings`, W9-03), at its declaration:
+    // by its root, and by its use in the pattern (one in the driver, `reduce::exact`)
     let got = lines(arms);
-    assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [15, 16], "{got:?}");
-    assert!(got[0].1.contains("or-patterns") && got[1].1.contains("as a function value"), "{got:?}");
+    assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [1, 1, 13], "{got:?}");
+    assert!(
+        got[..2].iter().all(|g| g.1.contains("local bindings")) && got[2].1.contains("as a function value"),
+        "{got:?}"
+    );
 }
 
 #[test]

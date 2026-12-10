@@ -202,7 +202,7 @@ fn v35_rejects_each_rule_broken_alone() {
     let under = fld(pick(C, vec![fld(at(T), 0), fld(at(T), 1)]), 0);
     rejected(&body(vec![alias(A, under), read(A)]), Rule::V35, "a `Pick` under a step");
     let assign = st(StmtKind::Assign(p01(), n(5)));
-    rejected(&body(vec![assign]), Rule::V35, "not of an `Alias`, a `Move` or a `Drop`");
+    rejected(&body(vec![assign]), Rule::V35, "not of an `Alias`, a `Move`, a `Dup` or a `Drop`");
     rejected(&body(vec![alias(A, pick(C, vec![fld(at(P), 0)])), read(A)]), Rule::V35, "fewer than two alts");
     let lit = Place::Pick { choice: Box::new(n(0)), alts: vec![fld(at(P), 0), fld(at(P), 1)] };
     rejected(&body(vec![alias(A, lit), read(A)]), Rule::V35, "the choice of a `Pick` not a local");
@@ -224,6 +224,17 @@ fn v35_rejects_each_rule_broken_alone() {
     rejected(&body(vec![of(C), written, read(A)]), Rule::V35, "the choice of a `Pick` written past it");
     // Written before it, by its choosing statements: accepted.
     accepted(&body(vec![st(StmtKind::Assign(at(C), n(1))), of(C), read(A)]));
+}
+
+/// W8-06 U7b (decided 4): V-35 lets a `Pick` be the place of a `Dup` (of
+/// an owned binding of a Dup value, `expr::take`; no lowering makes one
+/// yet: a Shared type is E0200): what rejects a `dup` of a `Buf` is V-12.
+#[test]
+fn a_dup_of_a_pick_is_no_break_of_v35() {
+    let mut t = Types::default();
+    let buf = tys(&mut t).buf;
+    let dup = let_(Y, Expr::new(buf, sp(), ExprKind::Dup(pick(C, vec![fld(at(Z), 0), fld(at(Z), 1)]))));
+    rejected(&body(vec![bufs(), dup, drop_(at(Y)), drop_(at(Z))]), Rule::V12, "of no `RefCount` type");
 }
 
 /// V-21: an alias of a `Pick` names each of its alts: a write of either,

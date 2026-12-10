@@ -370,7 +370,10 @@ impl Walk<'_> {
         let (a, ast, body) = (self.a, self.ast, self.body);
         crate::pat::each_bind(ast, pat, true, &mut |q, name| {
             let Some(&l) = body.pat_locals.get(&q) else { return };
-            bound.push(l);
+            // Of a choice, each branch binds it: once (W8-06 U7b).
+            if !bound.contains(&l) {
+                bound.push(l);
+            }
             let (ty, span) = (body.locals[l.0 as usize].ty, ast.pat(q).span);
             let what = format!("the binding `{}` of an arm of `match~`, on a sample that does not take it,", name.name);
             if let Some(d) = crate::signal::no_default_signal(a, ty, span, &what, "§11.5") {

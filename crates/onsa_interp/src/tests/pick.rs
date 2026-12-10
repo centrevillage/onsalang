@@ -86,6 +86,13 @@ fn head() -> Vec<Stmt> {
 /// `f(k, j)` of the body `head(); stmts; value`, verified: its value of
 /// `U32` (`None` of a panic of the program), and the live `Buf`s after it.
 fn run(stmts: Vec<Stmt>, value: Expr, k: u32, j: u32) -> (Option<u32>, i64) {
+    let m = module(stmts, value);
+    verify::verify(&m).expect("verified");
+    call(&m, k, j)
+}
+
+/// The module of `f(k: U32, j: U32) -> U32 { head(); stmts; value }`.
+fn module(stmts: Vec<Stmt>, value: Expr) -> Module {
     let names = ["k", "j", "c", "d", "p", "a", "v", "i", "z", "y"];
     let mut m = Module::default();
     tys(&mut m.tys);
@@ -112,10 +119,14 @@ fn run(stmts: Vec<Stmt>, value: Expr, k: u32, j: u32) -> (Option<u32>, i64) {
         ret_local: None,
     });
     m.fill_all_facts();
-    verify::verify(&m).expect("verified");
+    m
+}
+
+/// `f(k, j)` of `m` ([`run`]).
+fn call(m: &Module, k: u32, j: u32) -> (Option<u32>, i64) {
     let mut out = None;
     on_stack(|| {
-        let interp = Interp::new(&m);
+        let interp = Interp::new(m);
         let v = match interp.call(FnId(0), vec![Value::U32(k), Value::U32(j)]) {
             Ok(Value::U32(v)) => Some(v),
             Err(crate::Failure::Panic(_)) => None,
@@ -186,4 +197,13 @@ fn a_choice_past_the_alts_is_an_internal_error() {
     let a = vec![st(StmtKind::Alias(LocalId(A), pick(C, vec![fld(at(P), 0), fld(at(P), 1)])))];
     let msg = internal_error_of(|| value(a, 2, 0));
     assert!(msg.contains("the choice of a `Pick` past its alts"), "{msg}");
+}
+
+/// W8-06 U7b (decided 4): a `Dup` of a `Pick` copies the alt its choice
+/// numbers. Not verified: a `dup` copies a `RefCount` type alone (V-12),
+/// of which phase 1 has none, so the place of a `U32` stands for one.
+#[test]
+fn a_dup_of_a_pick_copies_the_alt_chosen() {
+    let dup = || Expr::new(Types::U32, sp(), ExprKind::Dup(pick(C, vec![fld(at(P), 0), fld(at(P), 2)])));
+    assert_eq!([0, 1].map(|k| call(&module(Vec::new(), dup()), k, 0).0), [Some(10), Some(30)]);
 }

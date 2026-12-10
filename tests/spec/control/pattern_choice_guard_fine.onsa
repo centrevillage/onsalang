@@ -10,7 +10,7 @@
 // negative integer are literals too). A branch with a choice nested is opened to one branch for each alternative, so
 // `(1 | 2, x, _) | (3, _, x)` is fine. The value of a constant is not looked at, so a constant never separates two branches
 // (that is in the negative file). A choice that binds nothing, and an arm with no guard, are not looked at.
-// Checked, not run: the lowering of a choice that binds names in a `match~` is E0200 in this version (W8-06), and of `Str`.
+// Checked, not run: the lowering of `Str` is E0200 in this version.
 // The last function is the time of the check on a pattern nested 120 levels deep (§2.5 allows 256), every level with a
 // choice `0 | 1` beside the nested part: opened to one branch for each alternative, the choices make 2 to the 120th power
 // combinations; the check compares names, not combinations.

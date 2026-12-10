@@ -1,4 +1,4 @@
-# flow_ref 1 source=tests/spec/flow_semantics/pattern_choice_bind_tilde_values.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=1
+# flow_ref 1 source=tests/spec/flow_semantics/pattern_choice_bind_tilde_values.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 @ the arm with a choice is taken where a branch fits and its counter reads the binding
 render pattern_choice_bind_tilde_values.taken_where_even sr=0x41000000 in k=[0 1 2 3 4]
 out=[0x00000000 0xbf800000 0x40000000 0xbf800000 0x40c00000]

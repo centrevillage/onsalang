@@ -1,0 +1,399 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§9.1", "§4.5", "§3.5"]
+
+// W8-06 U7b/t2 (S-623, S-318): a `match move` whose arm holds a choice where every name that the choice binds is a Copy value (or a Buf that the
+// two branches bind at the same place), while the part that NO name takes holds a `Buf` and differs from branch to branch. §5.4: "パターンが束縛しなかった
+// 部分（`_`、最後の `_` が残すフィールド、束縛の無い腕の対象）は … `match` の腕と `for` の本体ではその腕・反復の終わり（`return`・`break`・`continue`・`?` で
+// 出るときを含む）に破棄される". So the part that the branch which bound leaves is dropped once at each exit of the arm: the end of the arm, a `return` of
+// the body, a `return` or `?` of the guard, a `?` of the body, and the next arm after a false guard (where the subject is still whole). A part that
+// the branch which did NOT bind would have named is not dropped early and not read: §7, "選択は左の枝から試し、最初に当たった枝で束縛する". The
+// guard may read a name that all the branches bind at the same place, or that branches which cannot fit the same value bind (S-623: E0504 is for different
+// places of values that two branches can both fit). `onsa test` counts the Bufs: a leak or a second drop is an error of the test.
+// The expected values are worked out by hand from §7 and the lengths of the Bufs that the helpers build, never from an output.
+// Before U7b the lowering reports each of the choices here as E0200 (OrPatternBindings), so the case waits for U7b.
+//
+// Forms: 1 Copy names with a Buf in the unnamed part (a tuple, a variant with one Buf in each branch, a generic at U32 and at Buf);
+// 3 both branches leave the same part, and both name the same place; 4 the fields that the last `_` leaves differ from branch to branch;
+// 5 a nested choice, when an outer branch is not taken.
+// (The form 2, a state of a flow in a name, is in pattern_choice_bind_owned_state_values.onsa.)
+
+pub enum Ev {
+  A(Buf[F32], Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C(Buf[F32]),
+  D,
+}
+
+// Q: the number is Copy, the Buf is not: Q.A(Buf, U32) and Q.B(U32, Buf).
+pub enum Q {
+  A(Buf[F32], U32),
+  B(U32, Buf[F32]),
+  C(Buf[F32]),
+}
+
+pub struct P {
+  a: Buf[F32],
+  b: Buf[F32],
+  c: Buf[F32],
+  n: U32,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+// mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), 2 is C(Buf of n), anything else is D.
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(bz(n), bz(m))
+  } else if t == 1 {
+    Ev.B(bz(n), bz(m))
+  } else if t == 2 {
+    Ev.C(bz(n))
+  } else {
+    Ev.D
+  }
+}
+
+// mq(t, len, n): t = 0 is Q.A(Buf of len, n), 1 is Q.B(n, Buf of len), anything else is Q.C(Buf of len).
+fn mq(t: U32, len: U32, n: U32) -> Q uses {Alloc} {
+  if t == 0 {
+    Q.A(bz(len), n)
+  } else if t == 1 {
+    Q.B(n, bz(len))
+  } else {
+    Q.C(bz(len))
+  }
+}
+
+// mkp(n, la, lb, lc): the Bufs a, b and c have the lengths la, lb and lc.
+fn mkp(n: U32, la: U32, lb: U32, lc: U32) -> P uses {Alloc} {
+  P { a: bz(la), b: bz(lb), c: bz(lc), n: n }
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 { None } else { Some(n) }
+}
+
+// ---- form 1: Copy names, a Buf in the unnamed part
+
+// Branch 1 `(n, _, 0)` binds the first number when the third is 0 and leaves the Buf and the third number; branch 2 `(_, _, n)` binds the third
+// number and leaves the first number and the Buf. The guard does not read n (the two branches can fit the same value and bind different places).
+fn c1(move t: (U32, Buf[F32], U32), k: U32) -> Option[U32] uses {Alloc} {
+  match move t {
+    (n, _, 0) | (_, _, n) if {
+      if k == 2 {
+        return Some(77)
+      }
+      k < 4
+    } => {
+      if k == 1 {
+        return Some(n + 1000)
+      }
+      Some(chk(n)? + k)
+    },
+    (_, _, z) => Some(z + 500),
+  }
+}
+
+// The Buf is in the payload of the variant: A(Buf, U32) leaves the Buf in `A(_, n)`, B(U32, Buf) leaves it in `B(n, _)`.
+fn e1(move e: Q, k: U32) -> Option[U32] uses {Alloc} {
+  match move e {
+    Q.A(_, n) | Q.B(n, _) if {
+      if k == 2 {
+        return Some(77)
+      }
+      chk(n)? < 9
+    } => {
+      if k == 1 {
+        return Some(n + 1000)
+      }
+      Some(chk(n + k)? + 100)
+    },
+    Q.A(_, m) | Q.B(m, _) => Some(m + 500),
+    Q.C(_) => Some(1),
+  }
+}
+
+// The same function as c1 for any T: at U32 the unnamed part needs no drop, at Buf it does.
+fn gen1[T: ?Dup](move t: (U32, T, U32), k: U32) -> U32 uses {Alloc} {
+  match move t {
+    (n, _, 0) | (_, _, n) if {
+      if k == 2 {
+        return 77
+      }
+      k < 3
+    } => {
+      if k == 1 {
+        return n + 1000
+      }
+      n
+    },
+    (_, _, z) => z + 500,
+  }
+}
+
+// ---- form 3: both branches leave the same part, and bind the same place
+
+// `(b, _, 0) | (b, _, 1)`: the unnamed second Buf is the same in both branches; b is the first Buf in both (the guard reads it).
+fn same_rest(move t: (Buf[F32], Buf[F32], U32), k: U32) -> Option[U32] uses {Alloc} {
+  match move t {
+    (b, _, 0) | (b, _, 1) if {
+      if k == 2 {
+        return Some(77)
+      }
+      b.len() > 1
+    } => {
+      if k == 1 {
+        return Some(55)
+      }
+      Some(chk(b.len())? + 100)
+    },
+    _ => Some(0),
+  }
+}
+
+// `(b, _, _) | (b, _, 0)`: the two branches fit the same value (the second is never the one that binds), and name and leave the same places.
+fn same_overlap(move t: (Buf[F32], Buf[F32], U32), k: U32) -> U32 uses {Alloc} {
+  match move t {
+    (b, _, _) | (b, _, 0) if {
+      if k == 2 {
+        return 77
+      }
+      b.len() > 1
+    } => {
+      if k == 1 {
+        return 55
+      }
+      b.len() + 100
+    },
+    (_, c, _) => c.len() + 500,
+  }
+}
+
+// ---- form 4: the fields that the last `_` leaves differ from branch to branch
+
+// Branch 1 `P { a: x, n: 0, _ }` leaves b and c; branch 2 `P { b: x, n: 1, _ }` leaves a and c.
+fn p_rest(move p: P, k: U32) -> Option[U32] uses {Alloc} {
+  match move p {
+    P { a: x, n: 0, _ } | P { b: x, n: 1, _ } if {
+      if k == 2 {
+        return Some(77)
+      }
+      x.len() > 1
+    } => {
+      if k == 1 {
+        return Some(55)
+      }
+      Some(chk(x.len())? + 100)
+    },
+    _ => Some(0),
+  }
+}
+
+// Branch 1 names every field that it does not take with `_`; branch 2 leaves them with the last `_`; the second arm takes c and leaves a, b and n.
+fn p_mixed(move p: P, k: U32) -> U32 uses {Alloc} {
+  match move p {
+    P { a: x, b: _, c: _, n: 0 } | P { b: x, n: 1, _ } => {
+      if k == 1 {
+        return x.len() + 1000
+      }
+      x.len()
+    },
+    P { c: y, _ } => y.len() + 500,
+  }
+}
+
+// ---- form 5: a nested choice, when an outer branch is not taken
+
+// Outer branches: b1 `(A(x, _) | B(_, x), 0, _)`, b2 `(C(x), 1, _)`, b3 `(A(_, x), 1, _)`. The inner choice of b1 can fit a value (A or B) that b1 then rejects on the number,
+// and a later outer branch takes it: the Bufs of the inner branch of b1 are neither dropped nor bound there. No two of the four branches that the inner choice opens fit the same value.
+fn nest1(move p: (Ev, U32, Buf[F32]), k: U32) -> Option[U32] uses {Alloc} {
+  match move p {
+    (Ev.A(x, _) | Ev.B(_, x), 0, _) | (Ev.C(x), 1, _) | (Ev.A(_, x), 1, _) if {
+      if k == 2 {
+        return Some(77)
+      }
+      x.len() > 1
+    } => {
+      if k == 1 {
+        return Some(55)
+      }
+      Some(chk(x.len())? + 100)
+    },
+    (_, z, _) => Some(z + 500),
+  }
+}
+
+// The inner choices are in the first two outer branches: b1 `(A(x, _) | B(_, x), 0, _)`, b2 `(B(x, _) | C(x), 1, _)`.
+fn nest2(move p: (Ev, U32, Buf[F32])) -> U32 uses {Alloc} {
+  match move p {
+    (Ev.A(x, _) | Ev.B(_, x), 0, _) | (Ev.B(x, _) | Ev.C(x), 1, _) => x.len(),
+    _ => 0,
+  }
+}
+
+test "form 1: a tuple, the Buf is in the unnamed part of either branch" {
+  // c1 `(n, _, 0) | (_, _, n)`, guard: k == 2 returns Some(77), else k < 4; body: k == 1 returns Some(n + 1000), else Some(chk(n)? + k); the second arm `(_, _, z)`: Some(z + 500).
+  // (5, Buf, 0): the third is 0, branch 1 binds n = 5. (5, Buf, 7): branch 1 needs 0, branch 2 binds the third, n = 7.
+  // k = 0: the guard is true (0 < 4), the body is Some(chk(n)? + 0): Some(5) and Some(7). n = 3 gives chk None: the `?` of the body returns None.
+  assert c1((5, bz(4), 0), 0) == Some(5)
+  assert c1((5, bz(4), 7), 0) == Some(7)
+  assert c1((3, bz(4), 0), 0) == None
+  assert c1((5, bz(4), 3), 0) == None
+  // k = 1: the body returns Some(n + 1000): 1005, 1007. k = 2: the guard returns Some(77) with the subject whole. k = 3: Some(chk(n)? + 3): 8 and 10.
+  assert c1((5, bz(4), 0), 1) == Some(1005)
+  assert c1((5, bz(4), 7), 1) == Some(1007)
+  assert c1((5, bz(4), 0), 2) == Some(77)
+  assert c1((5, bz(4), 7), 2) == Some(77)
+  assert c1((5, bz(4), 0), 3) == Some(8)
+  assert c1((5, bz(4), 7), 3) == Some(10)
+  // k = 4: the guard 4 < 4 is false: the second arm binds z, the third number: (5, Buf, 0): 0 + 500; (5, Buf, 7): 7 + 500. Its Buf is dropped by the `_`.
+  assert c1((5, bz(4), 0), 4) == Some(500)
+  assert c1((5, bz(4), 7), 4) == Some(507)
+}
+
+test "form 1: a variant with a Buf in one place of each branch, and the number is Copy" {
+  // e1: arm 1 `Q.A(_, n) | Q.B(n, _)`, guard: k == 2 returns Some(77), else chk(n)? < 9; body: k == 1 returns Some(n + 1000), else Some(chk(n + k)? + 100);
+  // arm 2 `Q.A(_, m) | Q.B(m, _) => Some(m + 500)` (reached after a false guard), arm 3 `Q.C(_) => Some(1)`.
+  // mq(0, len, n) is Q.A(Buf of len, n): n is the second payload; mq(1, len, n) is Q.B(n, Buf of len): n is the first payload.
+  // n = 4, k = 0: the guard chk(4)? = 4 < 9 is true; the body: chk(4 + 0)? + 100 = 104.
+  assert e1(mq(0, 5, 4), 0) == Some(104)
+  assert e1(mq(1, 2, 4), 0) == Some(104)
+  // k = 1: the body returns 1004. k = 2: the guard returns Some(77). n = 2, k = 4: the body chk(6)? + 100 = 106.
+  assert e1(mq(0, 5, 4), 1) == Some(1004)
+  assert e1(mq(1, 2, 4), 1) == Some(1004)
+  assert e1(mq(0, 5, 4), 2) == Some(77)
+  assert e1(mq(1, 2, 4), 2) == Some(77)
+  assert e1(mq(0, 5, 2), 4) == Some(106)
+  // n = 3: the guard's chk(3) is None: the `?` of the guard returns None. n = 0, k = 3: the guard chk(0)? = 0 < 9 is true, the body chk(0 + 3) is None: the `?` of the body returns None.
+  assert e1(mq(0, 5, 3), 0) == None
+  assert e1(mq(1, 2, 3), 0) == None
+  assert e1(mq(0, 5, 0), 3) == None
+  assert e1(mq(1, 2, 0), 3) == None
+  // n = 9: chk(9)? = 9 < 9 is false: arm 2 binds m = 9 in the same subject: Some(509). C fits arm 3 only: Some(1) (its Buf is dropped by the `_`), also for k = 2 (the guard is not evaluated).
+  assert e1(mq(0, 5, 9), 0) == Some(509)
+  assert e1(mq(1, 2, 9), 0) == Some(509)
+  assert e1(mq(2, 6, 0), 0) == Some(1)
+  assert e1(mq(2, 6, 0), 2) == Some(1)
+}
+
+test "form 1: a generic function at U32 and at Buf" {
+  // gen1 `(n, _, 0) | (_, _, n)`, guard: k == 2 returns 77, else k < 3; body: k == 1 returns n + 1000, else n; the second arm: z + 500.
+  // At T = Buf[F32] the second part is a Buf that the arm drops; at T = U32 it is a number, and the result is the same.
+  assert gen1((5, bz(4), 0), 0) == 5
+  assert gen1((5, bz(4), 7), 0) == 7
+  assert gen1((5, bz(4), 0), 1) == 1005
+  assert gen1((5, bz(4), 7), 1) == 1007
+  assert gen1((5, bz(4), 0), 2) == 77
+  assert gen1((5, bz(4), 7), 2) == 77
+  assert gen1((5, bz(4), 0), 3) == 500
+  assert gen1((5, bz(4), 7), 3) == 507
+  let u0: (U32, U32, U32) = (5, 9, 0)
+  let u1: (U32, U32, U32) = (5, 9, 7)
+  assert gen1(u0, 0) == 5
+  assert gen1(u1, 0) == 7
+  assert gen1(u0, 1) == 1005
+  assert gen1(u1, 1) == 1007
+  assert gen1(u0, 2) == 77
+  assert gen1(u1, 2) == 77
+  assert gen1(u0, 3) == 500
+  assert gen1(u1, 3) == 507
+}
+
+test "form 3: both branches leave the same Buf, and bind the same place" {
+  // same_rest `(b, _, 0) | (b, _, 1)`: guard k == 2 returns Some(77), else b.len() > 1; body: k == 1 returns Some(55), else Some(chk(b.len())? + 100); else Some(0).
+  // (Buf of 4, Buf of 9, 0) and (…, 1): b is the first Buf, 4: k = 0: Some(104). A first Buf of 3: the `?` of the body returns None. A first Buf of 1: the guard is false: Some(0).
+  assert same_rest((bz(4), bz(9), 0), 0) == Some(104)
+  assert same_rest((bz(4), bz(9), 1), 0) == Some(104)
+  assert same_rest((bz(3), bz(9), 0), 0) == None
+  assert same_rest((bz(3), bz(9), 1), 0) == None
+  assert same_rest((bz(1), bz(9), 1), 0) == Some(0)
+  // k = 1: Some(55). k = 2: Some(77). The number 2 fits neither branch: Some(0) (the guard is not evaluated, even for k = 2), and all three parts are dropped once.
+  assert same_rest((bz(4), bz(9), 0), 1) == Some(55)
+  assert same_rest((bz(4), bz(9), 1), 1) == Some(55)
+  assert same_rest((bz(4), bz(9), 0), 2) == Some(77)
+  assert same_rest((bz(4), bz(9), 1), 2) == Some(77)
+  assert same_rest((bz(4), bz(9), 2), 0) == Some(0)
+  assert same_rest((bz(4), bz(9), 2), 2) == Some(0)
+  // same_overlap `(b, _, _) | (b, _, 0)`: the first branch fits every value and binds b, the first Buf. k = 0: b.len() > 1: b.len() + 100; guard false: the second arm binds c, the second Buf.
+  // (4, 9, 0): 104. (4, 9, 5): 104 (the left branch binds). (1, 9, 0): the guard 1 > 1 is false: c = 9: 509. k = 1: 55. k = 2: 77.
+  assert same_overlap((bz(4), bz(9), 0), 0) == 104
+  assert same_overlap((bz(4), bz(9), 5), 0) == 104
+  assert same_overlap((bz(1), bz(9), 0), 0) == 509
+  assert same_overlap((bz(4), bz(9), 0), 1) == 55
+  assert same_overlap((bz(4), bz(9), 5), 2) == 77
+}
+
+test "form 4: the last _ leaves different fields in each branch" {
+  // p_rest `P { a: x, n: 0, _ } | P { b: x, n: 1, _ }`: x is a for n = 0 (b and c are left) and b for n = 1 (a and c are left). Guard: k == 2 returns Some(77), else x.len() > 1.
+  // mkp(n, la, lb, lc). mkp(0, 4, 6, 8): x = a, 4: Some(104). mkp(1, 4, 6, 8): x = b, 6: Some(106). mkp(2, 4, 6, 8): no branch fits: Some(0).
+  assert p_rest(mkp(0, 4, 6, 8), 0) == Some(104)
+  assert p_rest(mkp(1, 4, 6, 8), 0) == Some(106)
+  assert p_rest(mkp(2, 4, 6, 8), 0) == Some(0)
+  // k = 1: Some(55) for n = 0, 1. k = 2: Some(77) for n = 0, 1 (the guard returns with the P whole), Some(0) for n = 2 (no guard).
+  assert p_rest(mkp(0, 4, 6, 8), 1) == Some(55)
+  assert p_rest(mkp(1, 4, 6, 8), 1) == Some(55)
+  assert p_rest(mkp(0, 4, 6, 8), 2) == Some(77)
+  assert p_rest(mkp(1, 4, 6, 8), 2) == Some(77)
+  assert p_rest(mkp(2, 4, 6, 8), 2) == Some(0)
+  // x.len() == 3: chk is None: the `?` of the body returns None (n = 0: a of 3; n = 1: b of 3). x.len() == 1: the guard is false: the `_` arm: Some(0).
+  assert p_rest(mkp(0, 3, 6, 8), 0) == None
+  assert p_rest(mkp(1, 4, 3, 8), 0) == None
+  assert p_rest(mkp(0, 1, 6, 8), 0) == Some(0)
+  assert p_rest(mkp(1, 4, 1, 8), 0) == Some(0)
+  // p_mixed `P { a: x, b: _, c: _, n: 0 } | P { b: x, n: 1, _ }`: n = 0: x = a = 4 (b and c are named by `_`); n = 1: x = b = 6 (a and c are left by the last `_`); k = 1 returns x.len() + 1000.
+  // n = 2: the second arm `P { c: y, _ }` takes c = 8: 508 (a, b and n are left).
+  assert p_mixed(mkp(0, 4, 6, 8), 0) == 4
+  assert p_mixed(mkp(1, 4, 6, 8), 0) == 6
+  assert p_mixed(mkp(0, 4, 6, 8), 1) == 1004
+  assert p_mixed(mkp(1, 4, 6, 8), 1) == 1006
+  assert p_mixed(mkp(2, 4, 6, 8), 0) == 508
+  assert p_mixed(mkp(2, 4, 6, 8), 1) == 508
+}
+
+test "form 5: an outer branch that is not taken keeps the Bufs of its inner choice" {
+  // nest1 outer branches: b1 `(A(x, _) | B(_, x), 0, _)`, b2 `(C(x), 1, _)`, b3 `(A(_, x), 1, _)`, then `(_, z, _) => Some(z + 500)`.
+  // mk(0, 4, 6) is A(Buf of 4, Buf of 6), mk(1, 4, 6) is B(4, 6), mk(2, 4, 0) is C(Buf of 4). The third part is a Buf of 9. Guard: k == 2 returns Some(77), else x.len() > 1.
+  // (A(4, 6), 0): b1, the inner branch `A(x, _)`: x = 4: k = 0: Some(104). (B(4, 6), 0): b1, `B(_, x)`: x = 6: Some(106).
+  assert nest1((mk(0, 4, 6), 0, bz(9)), 0) == Some(104)
+  assert nest1((mk(1, 4, 6), 0, bz(9)), 0) == Some(106)
+  // (C(4), 1): b1's inner choice does not fit C; b2 binds x = 4: Some(104).
+  assert nest1((mk(2, 4, 0), 1, bz(9)), 0) == Some(104)
+  // (A(4, 6), 1): the inner choice of b1 fits (A) but the number 0 does not match 1: b2 needs C: b3 `A(_, x)` binds the second Buf: x = 6: Some(106), not 4 (the first Buf, which b1 would have bound).
+  assert nest1((mk(0, 4, 6), 1, bz(9)), 0) == Some(106)
+  // (B(4, 6), 1): b1 rejects on the number, b2 needs C and b3 needs A: no branch fits: the second arm, z = 1: Some(501). (C(4), 0): b1's inner choice fails, b2 needs 1: z = 0: Some(500).
+  assert nest1((mk(1, 4, 6), 1, bz(9)), 0) == Some(501)
+  assert nest1((mk(2, 4, 0), 0, bz(9)), 0) == Some(500)
+  // k = 1 returns Some(55) from the body (b1, b2 and b3 each); k = 2 returns Some(77) from the guard; for the value that fits no branch (B(4, 6), 1) the guard is not evaluated: Some(501).
+  assert nest1((mk(0, 4, 6), 0, bz(9)), 1) == Some(55)
+  assert nest1((mk(2, 4, 0), 1, bz(9)), 1) == Some(55)
+  assert nest1((mk(0, 4, 6), 1, bz(9)), 1) == Some(55)
+  assert nest1((mk(0, 4, 6), 0, bz(9)), 2) == Some(77)
+  assert nest1((mk(2, 4, 0), 1, bz(9)), 2) == Some(77)
+  assert nest1((mk(0, 4, 6), 1, bz(9)), 2) == Some(77)
+  assert nest1((mk(1, 4, 6), 1, bz(9)), 2) == Some(501)
+  // x.len() == 3: the body's chk is None: (A(3, 6), 0): x = 3: None. (A(4, 3), 1): b3 binds the second Buf, 3: None.
+  // x.len() == 1: the guard is false and the second arm takes z: (A(1, 6), 0): x = 1: Some(500). (A(4, 1), 1): b3's x = 1: Some(501).
+  assert nest1((mk(0, 3, 6), 0, bz(9)), 0) == None
+  assert nest1((mk(0, 4, 3), 1, bz(9)), 0) == None
+  assert nest1((mk(0, 1, 6), 0, bz(9)), 0) == Some(500)
+  assert nest1((mk(0, 4, 1), 1, bz(9)), 0) == Some(501)
+}
+
+test "form 5: the inner choices of two outer branches" {
+  // nest2 outer branches: b1 `(A(x, _) | B(_, x), 0, _)`, b2 `(B(x, _) | C(x), 1, _)`, else 0. mk(0, 3, 5) is A(3, 5), mk(1, 3, 5) is B(3, 5), mk(2, 4, 0) is C(4), mk(3, 0, 0) is D.
+  // (A(3, 5), 0): b1: 3. (B(3, 5), 0): b1 `B(_, x)`: 5. (D, 0): 0.
+  assert nest2((mk(0, 3, 5), 0, bz(9))) == 3
+  assert nest2((mk(1, 3, 5), 0, bz(9))) == 5
+  assert nest2((mk(3, 0, 0), 0, bz(9))) == 0
+  // (B(3, 5), 1): b1's inner choice fits B but the number is 1; b2's `B(x, _)` binds the first Buf: 3, not 5. (C(4), 1): b2 `C(x)`: 4. (A(3, 5), 1): b1 rejects on the number, b2 needs B or C: 0.
+  assert nest2((mk(1, 3, 5), 1, bz(9))) == 3
+  assert nest2((mk(2, 4, 0), 1, bz(9))) == 4
+  assert nest2((mk(0, 3, 5), 1, bz(9))) == 0
+  // (C(4), 0): b1's inner choice does not fit C and b2 needs the number 1: 0. (B(3, 5), 2): 0.
+  assert nest2((mk(2, 4, 0), 0, bz(9))) == 0
+  assert nest2((mk(1, 3, 5), 2, bz(9))) == 0
+}
