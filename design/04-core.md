@@ -29,7 +29,7 @@ pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Build { var: LocalId, n: u32, body: Block, call: bool },  // 添字で配列を作る式: 変数の 0..n の増える順に本体の値を宛先の要素に作る（V-36）。call は展開した `array.from_fn` の無名関数の本体で、その中の panic の calls に呼び出しが入る（R-363。§12.5 の深さには数えない）
                 Unset,  // 書く前の値（Copy の型）: 降下の作る関数の Let の初期化式だけ。要素を書いてから読む（V-27）
                 IfExpr(..), Switch(Box<Expr>, Vec<(Tag, Block)>),  // enum のタグで分岐。束縛は Field で取り出す
-                Exits { arms: Vec<Block> },  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match）。値は抜けた Leave の値（`walk::leaving`）。dump は `exits { … } or { … }`
+                Exits { arms: Vec<Block> },  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match。腕は `if テスト { … }` で、テストに原子でない部分（`FixedStr` の `==`）があり対象の型に破棄の葉があれば、テストのタグの原子（`Expr::tag_atom`）だけの `If` で外から包む。V-11 の事実が `Leave` に届くように）。値は抜けた Leave の値（`walk::leaving`）。dump は `exits { … } or { … }`
                 FnRef(FnId),  // 関数の値（型 FnPtr）
                 Closure { fn_: FnId, caps: Vec<Expr> },  // 無名関数の値（型 Closure: 関数と環境の組。2 語、Copy、集成体でない、ビュー）。捕捉は fn_ の最後の env 個の引数で、集成体は番地（場所の読み）、他は値（`Mode::Borrow.by_address`）。dump は `closure g [a, k]`
                 AsClosure(Box<Expr>),  // FnPtr の値を環境の無い組に（dump は `as_closure(x)`）
