@@ -1,0 +1,27 @@
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+impl W2 {
+  pub fn fin(move self, k: U32) uses {Alloc} {}
+}
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} { k }
+}
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} { k }
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} { k }
+pub fn len_of(b: Buf[F32]) -> U32 { b.len() }
+pub fn mk() -> W uses {Alloc} { W { buf: Buf.zeroed(2), n: 0 } }
+pub fn mk2() -> W2 uses {Alloc} { W2 { a: Buf.zeroed(2), b: Buf.zeroed(3) } }
+pub fn f(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b(move w.a, bb.len()),
+  }
+}
+test "g01" {
+  assert f(mk2()) == 3
+}
