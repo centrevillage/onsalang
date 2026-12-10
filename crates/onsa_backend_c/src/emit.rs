@@ -35,7 +35,7 @@ mod unit;
 use consts::const_init;
 pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
-use types::{short_variants, type_def};
+use types::{holds_closure, short_variants, type_def};
 pub(crate) use unit::{emit_unit, export_roots};
 
 pub(crate) type R<T> = Result<T, Diagnostic>;
@@ -74,6 +74,8 @@ pub(crate) struct Cx<'m> {
     pub header_params: HashMap<TypeId, String>,
     /// The guarded twins of the functions a `poison` wrapper calls (R-167).
     pub guarded_names: HashMap<FnId, String>,
+    /// Of the types looked at, whether each has a part of a `fn!` type ([`types::holds_closure`]).
+    pub closures: HashMap<CTy, bool>,
 }
 
 impl<'m> Cx<'m> {

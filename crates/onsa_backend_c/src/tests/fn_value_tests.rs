@@ -110,7 +110,8 @@ fn at(lo: u32) -> Span {
 }
 
 /// The E0200 of a `fn!` value (U5b) is where the code has it: a parameter
-/// of it at its function, a pair made at the expression; the type itself
+/// of it at its function, a function that names a type with a part of it
+/// at that function, a pair made at the expression; the type itself
 /// reports none (no report at the start of the file).
 #[test]
 fn a_closure_stops_where_the_code_has_it() {
@@ -127,10 +128,10 @@ fn a_closure_stops_where_the_code_has_it() {
     let let_g = Stmt { span: sp(), kind: StmtKind::Let(LocalId(1), e(takes, ExprKind::FnRef(FnId(0)))) };
     let locals = vec![Local::value("x", f32t), Local::value("g", takes)];
     let block = Block { stmts: vec![let_g], value: Some(Box::new(local(0, f32t))) };
-    let f = func("m.f", vec![(Mode::Borrow, f32t)], f32t, locals, block, sp());
+    let f = func("m.f", vec![(Mode::Borrow, f32t)], f32t, locals, block, at(30));
     let d = emitted(&module(tys.clone(), vec![k, f])).expect_err("a parameter of a fn! type");
     let got: Vec<(Code, Span)> = d.iter().map(|d| (d.code, d.span)).collect();
-    assert_eq!(got, [(Code::E0200, at(10))]);
+    assert_eq!(got, [(Code::E0200, at(10)), (Code::E0200, at(30))]);
     // `m.f(x: F32) -> F32 { let c = <inc as a pair>; x }`.
     let inc =
         func("m.inc", vec![(Mode::Borrow, f32t)], f32t, vec![Local::value("y", f32t)], body(local(0, f32t)), sp());

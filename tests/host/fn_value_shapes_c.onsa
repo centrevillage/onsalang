@@ -1,0 +1,192 @@
+// onsa.toml
+// [package]
+// name = "fn_value_shapes_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fvs_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§4.1", "§5.3", "§6.1", "§6.6", "§13.4", "§13.5"]
+//
+// # W8-09 b4f (spec §4.1: `fn(A) -> R` is the type of a function value that captures nothing, its parameters of any type, a span, a tuple
+// # and an array among them; §6.6: a constant holds a function value, and its initializer may read another constant; §5.3, §6.1: a value
+// # of a `fn` type is called with `.(`, and a call of one whose result is `()` is a value of `()` that may be bound; §13.4, §13.5: the C
+// # gives the values of the interpreter). Three shapes the other cases of function values do not have: a constant that reads a constant
+// # of a function value (`F2 = F1`) and constants that hold it (an array, a field); a `let` bound to the call of a value of a function that
+// # returns `()`; the types of a span, a tuple and an array that a `fn` type of a field names as its parameters. The expected values are
+// # worked out by hand from the definitions (`inc(x) = x + 1`, `dbl(x) = x * 2`); each `test` block runs the same calls in the interpreter.
+//
+// # `F2 = F1 = inc`: `F2.(x)` is `x + 1`: 4 gives 5, 0 gives 1.
+// [[test.host]]
+// name = "c: a constant that reads a constant of a function value"
+// target = "host"
+// fn = "fn_value_shapes_c.const_chain"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 1 },
+// ]
+//
+// # `T1 = [F2, dbl]`: `T1[k].(x)`: k = 0, x = 5: 6; k = 1, x = 5: 10; k = 1, x = 0: 0.
+// [[test.host]]
+// name = "c: an array constant with a constant that reads a constant"
+// target = "host"
+// fn = "fn_value_shapes_c.const_table"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 1, x = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `O1 = Op { tag: 3, f: F2 }`: `O1.f.(x) * 10 + O1.tag` is `(x + 1) * 10 + 3`: 4 gives 53, 0 gives 13.
+// [[test.host]]
+// name = "c: a struct constant with a constant that reads a constant"
+// target = "host"
+// fn = "fn_value_shapes_c.const_field"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 53 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 13 },
+// ]
+//
+// # `bump_by(f, inout v)` binds `let u = f.(inout v)` and gives `u`; with `f = bump` (`v = v + 1`), twice: `x + 2`: 3 gives 5, 0 gives 2.
+// [[test.host]]
+// name = "c: a let bound to the call of a value that returns ()"
+// target = "host"
+// fn = "fn_value_shapes_c.unit_bound"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 2 },
+// ]
+//
+// # `pos_count([y, -2.0])` counts the positive elements of the span: 1 when k > 0 (`y = 1.5`), 0 when k = 0 (`y = -1.5`).
+// # `pair_code((z, -3))` is `10` when `z > 0` (k > 1: `z = 2.5`) else `20`, plus `1` (`-3 < 0`): 11 or 21.
+// # `tri_code(a)` is `7` when the sum is above 0 (`[1, 2, 3]`, k <= 2) else `8` (`[1, 2, -5]`, k > 2).
+// # The result is `pos * 1000 + pair * 10 + tri`: k = 0: 0 + 210 + 7 = 217; k = 1: 1000 + 210 + 7 = 1217; k = 2: 1000 + 110 + 7 = 1117;
+// # k = 3: 1000 + 110 + 8 = 1118.
+// [[test.host]]
+// name = "c: a span, a tuple and an array as the parameters of fn types of fields"
+// target = "host"
+// fn = "fn_value_shapes_c.sig_types"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 217 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1217 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 1117 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 1118 },
+// ]
+
+pub struct Op {
+  tag: U32,
+  f: fn(U32) -> U32,
+}
+
+pub struct Sig {
+  f: fn(Span[F64]) -> U32,
+  g: fn((F32, I8)) -> U32,
+  h: fn([I16; 3]) -> U32,
+}
+
+// `sig_types` comes before the functions it names, so its C names `Sig` before the types of their parameters.
+@export
+pub fn sig_types(k: U32) -> U32 {
+  let s = Sig { f: pos_count, g: pair_code, h: tri_code }
+  let y: F64 = if k > 0 { 1.5 } else { -1.5 }
+  let z: F32 = if k > 1 { 2.5 } else { -2.5 }
+  let a: [I16; 3] = if k > 2 { [1, 2, -5] } else { [1, 2, 3] }
+  s.f.([y, -2.0]) * 1000 + s.g.((z, -3)) * 10 + s.h.(a)
+}
+
+fn pos_count(s: Span[F64]) -> U32 {
+  (if s[0] > 0.0 { 1 } else { 0 }) + (if s[1] > 0.0 { 1 } else { 0 })
+}
+
+fn pair_code(p: (F32, I8)) -> U32 {
+  (if p.0 > 0.0 { 10 } else { 20 }) + (if p.1 < 0 { 1 } else { 2 })
+}
+
+fn tri_code(a: [I16; 3]) -> U32 {
+  if a[0] + a[1] + a[2] > 0 { 7 } else { 8 }
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+const F1: fn(U32) -> U32 = inc
+
+const F2: fn(U32) -> U32 = F1
+
+const T1: [fn(U32) -> U32; 2] = [F2, dbl]
+
+const O1: Op = Op { tag: 3, f: F2 }
+
+fn bump(inout v: U32) {
+  v = v + 1
+}
+
+fn bump_by(f: fn(inout U32), inout v: U32) {
+  let u = f.(inout v)
+  u
+}
+
+@export
+pub fn const_chain(x: U32) -> U32 {
+  F2.(x)
+}
+
+@export
+pub fn const_table(k: U32, x: U32) -> U32 {
+  T1[k].(x)
+}
+
+@export
+pub fn const_field(x: U32) -> U32 {
+  O1.f.(x) * 10 + O1.tag
+}
+
+@export
+pub fn unit_bound(x: U32) -> U32 {
+  var v = x
+  bump_by(bump, inout v)
+  bump_by(bump, inout v)
+  v
+}
+
+test "const_chain: a constant that reads a constant" {
+  assert const_chain(4) == 5
+  assert const_chain(0) == 1
+}
+
+test "const_table: an array constant" {
+  assert const_table(0, 5) == 6
+  assert const_table(1, 5) == 10
+  assert const_table(1, 0) == 0
+}
+
+test "const_field: a struct constant" {
+  assert const_field(4) == 53
+  assert const_field(0) == 13
+}
+
+test "unit_bound: a let bound to a call that returns ()" {
+  assert unit_bound(3) == 5
+  assert unit_bound(0) == 2
+}
+
+test "sig_types: a span, a tuple and an array in fn types" {
+  assert sig_types(0) == 217
+  assert sig_types(1) == 1217
+  assert sig_types(2) == 1117
+  assert sig_types(3) == 1118
+}

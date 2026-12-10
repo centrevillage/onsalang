@@ -343,9 +343,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let TyKind::FnPtr(sig) = self.kind(x.ty) else {
                     return Err(unsupported(span, Feature::FnValues, &[]));
                 };
-                let v = self.expr(x)?;
-                let plain = v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-                (if plain { v } else { format!("({v})") }, sig.params.clone())
+                // The text of `expr` is a whole operand: a name, a postfix form, in parentheses.
+                (self.expr(x)?, sig.params.clone())
             }
         };
         let mut out = Vec::new();

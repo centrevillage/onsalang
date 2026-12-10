@@ -54,9 +54,8 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
                 let plist = if ps.is_empty() { "void".to_string() } else { ps.join(", ") };
                 let _ = writeln!(s, "typedef {ret} (*{name})({plist});");
             }
-            // None until U5b of W8-09: a function that holds a value of it stops
-            // with the E0200 of function values where it does (a `Closure`, an
-            // `AsClosure`, a parameter of it), so no C names it.
+            // None until U5b of W8-09: a function that names a type with a
+            // part of it stops with the E0200 of function values (`FnEmitter::emit`).
             TyKind::Closure(_) => {}
             TyKind::Buf(_) => return Err(unsupported(no_span(), Feature::Buf, &[])),
             _ => {}
@@ -65,11 +64,9 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
             let name = cx.names.defs[id].clone();
             let m = cx.m;
             match &m.ty(*id).kind {
+                // The struct of the header of an exported flow is its typedef alone.
+                TypeDefKind::Struct { .. } if cx.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
-                    if let Some(hdr) = cx.header_params.get(id).cloned() {
-                        let _ = writeln!(s, "typedef {hdr} {name};");
-                        return Ok(s);
-                    }
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
                     if let Some(b) = cx.bulk.get(id).cloned() {
                         let _ = write!(s, "typedef struct {} {{", b.struct_name);
@@ -99,7 +96,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
                         }
                         let _ = writeln!(s, " }};");
                     }
-                    let _ = writeln!(s, "typedef struct {tag} {name};");
+                    let _ = writeln!(s, "{}", def_head(cx, *id));
                 }
                 TypeDefKind::Enum { variants } => {
                     let tag_ty = cx.tag_c(*id);
@@ -134,19 +131,53 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
 /// names it; `None` of a scalar, `()` and a function type (defined before).
 fn forward(cx: &mut Cx, t: CTy) -> Option<String> {
     Some(match cx.kind(t) {
-        TyKind::Struct(id) | TyKind::Enum(id) => {
-            let name = cx.names.def(*id);
-            match cx.header_params.get(id) {
-                Some(hdr) => format!("typedef {hdr} {name};"),
-                None => format!("typedef struct {} {name};", cx.names.tags.get(id).unwrap_or(&name)),
-            }
-        }
+        TyKind::Struct(id) | TyKind::Enum(id) => def_head(cx, *id),
         TyKind::Array(..) | TyKind::Tuple(_) | TyKind::Span(_) | TyKind::Buf(_) => {
             let name = cx.names.name(t);
             format!("typedef struct {name} {name};")
         }
         _ => return None,
     })
+}
+
+/// `typedef <C type> <name>;` of the struct or the enum `id`: the struct of
+/// its tag, or the type of the header (an exported flow's parameters).
+fn def_head(cx: &mut Cx, id: TypeId) -> String {
+    let name = cx.names.def(id);
+    match cx.header_params.get(&id) {
+        Some(hdr) => format!("typedef {hdr} {name};"),
+        None => format!("typedef struct {} {name};", cx.names.tags.get(&id).unwrap_or(&name)),
+    }
+}
+
+/// Whether `t` is or has a part of a `fn!` type (through fields, elements,
+/// signatures), each type looked at once (R-319: no stack of Rust), the
+/// answers kept in [`Cx::closures`]. U5b of W8-09 lowers them.
+pub(super) fn holds_closure(cx: &mut Cx, t: CTy) -> bool {
+    if let Some(&known) = cx.closures.get(&t) {
+        return known;
+    }
+    let (mut seen, mut stack) = (HashSet::from([t]), vec![t]);
+    while let Some(u) = stack.pop() {
+        let known = cx.closures.get(&u).copied();
+        if known == Some(true) || matches!(cx.kind(u), TyKind::Closure(_)) {
+            cx.closures.insert(t, true);
+            return true;
+        }
+        if known.is_none() {
+            let parts: Vec<CTy> = match cx.kind(u) {
+                TyKind::Struct(id) | TyKind::Enum(id) => {
+                    let variants = cx.variants(*id).iter().flat_map(|v| v.1.iter().copied());
+                    cx.fields(*id).iter().map(|f| f.1).chain(variants).collect()
+                }
+                k => k.parts().collect(),
+            };
+            stack.extend(parts.into_iter().filter(|&p| seen.insert(p)));
+        }
+    }
+    // None of the types seen has one: each has those after it only.
+    cx.closures.extend(seen.into_iter().map(|u| (u, false)));
+    false
 }
 
 /// The variants whose payload covers less than the union `u` of their

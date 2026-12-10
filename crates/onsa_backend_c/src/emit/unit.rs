@@ -23,6 +23,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         exports: Vec::new(),
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
+        closures: HashMap::new(),
     };
 
     // 1. Exports, and what they reach ([`export_roots`]).

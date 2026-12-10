@@ -25,12 +25,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let mut pre = String::new();
         for p in &def.params {
             let cname = self.fresh_local(p.local);
-            match self.kind(p.ty) {
-                TyKind::Buf(_) => return Err(unsupported(def.span, Feature::Buf, &[])),
-                // U5b of W8-09 lowers the pair of a `fn!` value.
-                TyKind::Closure(_) => return Err(unsupported(def.span, Feature::FnValues, &[])),
-                _ => {}
+            if let TyKind::Buf(_) = self.kind(p.ty) {
+                return Err(unsupported(def.span, Feature::Buf, &[]));
             }
+            self.no_closure(p.ty)?;
             let (ct, ptr) = crate::emit::param_c(self.cx, p.mode, p.ty);
             let decl = format!("{ct} {cname}");
             if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
@@ -94,6 +92,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("return {e};"));
             }
         }
+        // Past the values that make a `fn!` pair (at them), the types the C
+        // names: of the values (a local is declared by one, the result is one).
+        let mut tys = Vec::new();
+        walk_block(body, &mut |x| tys.push(x.ty));
+        tys.into_iter().try_for_each(|t| self.no_closure(t))?;
         // A body that diverges on every path never writes the result, and a
         // `#pragma` of `@fp(relaxed)` must stay first.
         if def.sret && !self.out_named.get() {
@@ -104,5 +107,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         body_text.push_str(&self.out);
         let _ = writeln!(body_text, "}}");
         Ok((proto, body_text, self.guarded.take()))
+    }
+
+    /// The E0200 of the function, of a type `t` with a part of a `fn!` type:
+    /// U5b of W8-09 lowers the pair.
+    fn no_closure(&mut self, t: CTy) -> R<()> {
+        match holds_closure(self.cx, t) {
+            true => Err(unsupported(self.def.span, Feature::FnValues, &[])),
+            false => Ok(()),
+        }
     }
 }

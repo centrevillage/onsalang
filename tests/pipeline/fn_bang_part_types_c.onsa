@@ -1,0 +1,115 @@
+// onsa.toml
+// [package]
+// name = "fn_bang_part_types_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fbpt_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§4.1", "§5.3", "§13.4"]
+
+// W8-09 b4f (§4.1, §5.3): a `fn` type may take or give a `fn!` value (`fn(fn!(U32) -> U32) -> U32`), and such a type is a part of an
+// `Option`, a field, a tuple, an array or a payload. This version gives C no value of a `fn!` type (U5b of W8-09), so the build of the
+// target stops with E0200 at each function the C of which would name a type with a `fn!` part: in its signature (a parameter, the
+// result, also of a body that only panics), in a local (a `let`, a binding of a pattern), or in a value it makes (a literal of a struct, a `const` it reads), one report
+// for each function, at its heading. The check has nothing to report: the E0200 is of the target, `[host]`. The function `plain` holds a
+// `fn` type with no `fn!` part and builds.
+
+pub struct H {
+  f: fn(fn!(U32) -> U32) -> U32,
+  n: U32,
+}
+
+pub struct W {
+  o: Option[fn(fn!(U32) -> U32) -> U32],
+  n: U32,
+}
+
+pub enum E {
+  A(fn(fn!(U32) -> U32) -> U32),
+  B(U32),
+}
+
+const NONE: Option[fn(fn!(U32) -> U32) -> U32] = None
+
+fn local_opt(k: U32) -> U32 {   //~ E0200 [host]
+  let o: Option[fn(fn!(U32) -> U32) -> U32] = None
+  match o {
+    Some(_) => 1,
+    None => k,
+  }
+}
+
+fn field_param(h: Option[H], k: U32) -> U32 {   //~ E0200 [host]
+  match h {
+    Some(x) => x.n,
+    None => k,
+  }
+}
+
+fn none_fn() -> Option[fn(fn!(U32) -> U32) -> U32] {   //~ E0200 [host]
+  None
+}
+
+fn never_fn() -> fn(fn!(U32) -> U32) -> U32 {   //~ E0200 [host]
+  panic("never")
+}
+
+fn apply_to(g: fn(fn!(U32) -> U32) -> U32, k: U32) -> U32 {   //~ E0200 [host]
+  g.(inc) + k
+}
+
+fn bound(k: U32) -> U32 {   //~ E0200 [host]
+  match none_fn() {
+    Some(g) => apply_to(g, k),
+    None => k,
+  }
+}
+
+fn literal_only(k: U32) -> U32 {   //~ E0200 [host]
+  W { o: None, n: k }.n
+}
+
+fn const_only(k: U32) -> U32 {   //~ E0200 [host]
+  match NONE {
+    Some(_) => 1,
+    None => k,
+  }
+}
+
+fn tuple_array(k: U32) -> U32 {   //~ E0200 [host]
+  let t: (U32, [Option[fn(fn!(U32) -> U32) -> U32]; 2]) = (k, [None, None])
+  t.0
+}
+
+fn payload(e: E) -> U32 {   //~ E0200 [host]
+  match e {
+    E.A(_) => 1,
+    E.B(n) => n,
+  }
+}
+
+fn plain(f: fn(U32) -> U32, k: U32) -> U32 {
+  f.(k)
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+// `run` makes an `Option[H]` (`None`) and an `E` (`E.B(k)`): it names their types too.
+@export   //~ E0200 [host]
+pub fn run(k: U32) -> U32 {
+  if k > 1000 {
+    let _ = never_fn()
+  }
+  local_opt(k) + field_param(None, k) + bound(k) + literal_only(k) + const_only(k) + tuple_array(k) + payload(E.B(k)) + plain(inc, k)
+}
