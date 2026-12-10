@@ -3,7 +3,8 @@
 //! structurally and collects what it binds; the arm or the `let` commits the bindings. The variants are by the
 //! number of the table (`pat_ctors`); the fields of a struct and the elements of a variant are read from the type
 //! of the value (`Ty::Named`, the table of the types of the expressions), as the fields of a literal are. A `|` is
-//! a choice, and with a guard each way a pattern matches is tried, as in Rust, until the guard is true ([`Way`]).
+//! a choice: its alternatives are tried from the left and the first that matches binds (S-623); the guard of the arm
+//! is evaluated once, with those bindings, and when it is false the next arm is tried.
 
 use onsa_diag::Span;
 use onsa_sema::{LocalId, Target, Ty, TyId};
@@ -14,40 +15,6 @@ use super::scalar::Fault;
 use super::value::{Env, Value};
 
 type Binds = Vec<(LocalId, Value)>;
-
-/// One way a pattern matches: what it binds, and the choice made at each `|` it met, in the order met (the
-/// alternative taken, and how many there are). The ways follow Rust's order: the first `|` moves on last.
-#[derive(Default)]
-struct Way {
-    binds: Binds,
-    picks: Vec<(usize, usize)>,
-    met: usize,
-}
-
-impl Way {
-    /// The alternative of the next `|`, which has `n`: the first one, until [`Way::next`] moves on.
-    fn pick(&mut self, n: usize) -> usize {
-        if self.met == self.picks.len() {
-            self.picks.push((0, n));
-        }
-        self.met += 1;
-        self.picks[self.met - 1].0
-    }
-
-    /// The way after this one (the last `|` met moves on first), or `false` when there is none.
-    fn next(&mut self) -> bool {
-        self.binds.clear();
-        self.met = 0;
-        while let Some((i, n)) = self.picks.last_mut() {
-            if *i + 1 < *n {
-                *i += 1;
-                return true;
-            }
-            self.picks.pop();
-        }
-        false
-    }
-}
 
 /// A literal pattern against a value (a float literal is not a pattern, E0020); `neg` is the `-` before it.
 fn literal(lit: &Lit, neg: bool, v: &Value) -> Result<bool, Fault> {
@@ -89,8 +56,8 @@ impl<'a> Frame<'a> {
         Err(Stop { fault: Fault::Internal("no arm of a match is taken"), at })
     }
 
-    /// Does `v` match `pat` in a way `guard` accepts? The ways come in Rust's order, and the bindings of each are put
-    /// to the locals before the guard reads them (the ones of a way the guard refuses are written over by the next).
+    /// Does `v` match `pat` and `guard` (with the bindings of the pattern) accept it? The bindings are put to the
+    /// locals before the guard reads them, and the guard is evaluated once (S-623).
     pub(super) fn arm(
         &mut self,
         pat: PatId,
@@ -99,29 +66,23 @@ impl<'a> Frame<'a> {
         guard: Option<ExprId>,
         at: Span,
     ) -> Result<bool, Stop> {
-        let mut way = Way::default();
-        loop {
-            if self.matches(pat, v, ty, None, &mut way)? {
-                self.locals.extend(way.binds.drain(..));
-                if guard.map_or(Ok(true), |g| self.truth(g, at))? {
-                    return Ok(true);
-                }
-            }
-            if !way.next() {
-                return Ok(false);
-            }
+        let mut binds = Binds::new();
+        if !self.matches(pat, v, ty, None, &mut binds)? {
+            return Ok(false);
         }
+        self.locals.extend(binds);
+        guard.map_or(Ok(true), |g| self.truth(g, at))
     }
 
-    /// Does `v`, of the type `ty` (read under `env`), match `p` in the way `way` goes? What it binds is pushed to `way`.
-    fn matches(&mut self, p: PatId, v: &Value, ty: &'a Ty, env: Option<&Env>, way: &mut Way) -> Result<bool, Stop> {
+    /// Does `v`, of the type `ty` (read under `env`), match `p`? What it binds is pushed to `binds`.
+    fn matches(&mut self, p: PatId, v: &Value, ty: &'a Ty, env: Option<&Env>, binds: &mut Binds) -> Result<bool, Stop> {
         let ast = self.body.ast;
         let here = |fault| Stop { fault, at: ast.pat(p).span };
         let (ty, env) = Env::follow(self.body.view, ty, env);
         Ok(match (&ast.pat(p).kind, v) {
             (PatKind::Wild, _) => true,
             (PatKind::Bind(_), _) => {
-                way.binds.push((self.body.pat_local(p).map_err(here)?, v.clone()));
+                binds.push((self.body.pat_local(p).map_err(here)?, v.clone()));
                 true
             }
             (PatKind::Lit(l), _) => literal(l, false, v).map_err(here)?,
@@ -141,19 +102,39 @@ impl<'a> Frame<'a> {
                 let Some(variant) = variants.get(*tag as usize) else {
                     return Err(here(Fault::Internal("a variant that is not there")));
                 };
-                self.each(elems, fields, &variant.fields, Some(&Env { args, outer: env }), way)?
+                self.each(elems, fields, &variant.fields, Some(&Env { args, outer: env }), binds)?
             }
             (PatKind::Tuple(ps), Value::Tuple(vs, _)) => {
                 let Ty::Tuple(ts) = ty else {
                     return Err(here(Fault::Internal("a tuple pattern on what is not a tuple")));
                 };
-                self.each(ps, vs, ts, env, way)?
+                self.each(ps, vs, ts, env, binds)?
             }
             (PatKind::Tuple(ps), Value::Unit) => ps.is_empty(),
-            (PatKind::Struct { fields, .. }, Value::Struct(vs)) => self.named(p, fields, vs, ty, env, way)?,
-            (PatKind::Or(ps), _) => self.matches(ps[way.pick(ps.len())], v, ty, env, way)?,
+            (PatKind::Struct { fields, .. }, Value::Struct(vs)) => self.named(p, fields, vs, ty, env, binds)?,
+            (PatKind::Or(ps), _) => self.choice(ps, v, ty, env, binds)?,
             _ => return Err(here(Fault::Internal("a pattern that is not of the type of the value"))),
         })
+    }
+
+    /// The first of the alternatives `ps` that `v` matches binds: what one that does not match bound is dropped.
+    #[inline(never)]
+    fn choice(
+        &mut self,
+        ps: &[PatId],
+        v: &Value,
+        ty: &'a Ty,
+        env: Option<&Env>,
+        binds: &mut Binds,
+    ) -> Result<bool, Stop> {
+        let mark = binds.len();
+        for &q in ps {
+            if self.matches(q, v, ty, env, binds)? {
+                return Ok(true);
+            }
+            binds.truncate(mark);
+        }
+        Ok(false)
     }
 
     /// The patterns against the values of the same places, which have the types `ts` (read under `env`).
@@ -164,11 +145,11 @@ impl<'a> Frame<'a> {
         vs: &[Value],
         ts: &[TyId],
         env: Option<&Env>,
-        way: &mut Way,
+        binds: &mut Binds,
     ) -> Result<bool, Stop> {
         let mut ok = ps.len() == vs.len() && ts.len() == vs.len();
         for ((q, w), t) in ps.iter().zip(vs).zip(ts) {
-            ok = ok && self.matches(*q, w, self.body.view.ty(*t), env, way)?;
+            ok = ok && self.matches(*q, w, self.body.view.ty(*t), env, binds)?;
         }
         Ok(ok)
     }
@@ -182,7 +163,7 @@ impl<'a> Frame<'a> {
         vs: &[Value],
         ty: &'a Ty,
         env: Option<&Env>,
-        way: &mut Way,
+        binds: &mut Binds,
     ) -> Result<bool, Stop> {
         let ast = self.body.ast;
         let here = |fault| Stop { fault, at: ast.pat(p).span };
@@ -195,7 +176,7 @@ impl<'a> Frame<'a> {
         for (name, q) in fields {
             let place = decl.iter().position(|f| f.name == name.name).filter(|i| *i < vs.len());
             let i = place.ok_or(here(Fault::Internal("a field the struct has not")))?;
-            ok = ok && self.matches(*q, &vs[i], self.body.view.ty(decl[i].ty), Some(&env), way)?;
+            ok = ok && self.matches(*q, &vs[i], self.body.view.ty(decl[i].ty), Some(&env), binds)?;
         }
         Ok(ok)
     }

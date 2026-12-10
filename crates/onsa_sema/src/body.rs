@@ -44,6 +44,7 @@ use crate::{Analysis, DefId, Kind, ModId, Package, flatten};
 mod arms;
 mod call_forms;
 mod calls;
+mod choice_guard;
 mod const_patterns;
 mod conversions;
 mod entry;

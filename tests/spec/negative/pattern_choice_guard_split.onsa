@@ -1,0 +1,394 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§18.1", "§11.5"]
+// fixes = 0
+
+// S-623, W8-06 U1 (§7): an arm of a choice pattern with a guard. The choice is tried from the left and binds at the
+// first branch that fits, and the guard is evaluated once; so a guard that reads a name that two branches bind in
+// other parts of the subject, when one value can fit both branches, reads a value that depends on the branch ("(x, _) | (_, x) if x > 5"
+// with (1, 9) reads 1 and not 9). That is the E0504 of the types stage (§7), reported once at the first read of the name in the guard
+// (the column `@N` is that read), with no fix (`fixes = 0`: a note names the way out, one arm for each branch).
+// Two branches cannot fit one value only when they hold, in the same part of the subject, different variants or literals of
+// different values; the value of a constant is not looked at ("the same position with two constants"). A choice
+// nested in a branch is opened to one branch for each alternative and compared. Each function is one unit and a unit
+// stops at its first error (§18.1), so each function holds one split choice (or the first by position).
+// The forms that are fine are in control/pattern_choice_guard_fine.onsa. The whole file is clean otherwise: every name
+// bound is read, every `match` is exhaustive, so what is under test is the E0504 alone.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+pub struct Q {
+  tag: U32,
+  a: U32,
+  b: U32,
+}
+
+pub enum E {
+  A(U32, U32),
+  B(U32, U32),
+  C,
+}
+
+const ONE: U32 = 1
+const TWO: U32 = 2
+
+fn is_big(v: U32) -> Bool {
+  v > 5
+}
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+
+// ---- the plain forms: the name is bound in another part by each branch
+
+// Moved from control/pattern_choice_bindings_same.onsa: the two branches fit (0, 0), where `x` is the first part or the second.
+pub fn with_a_guard(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) | (0, x) if x > 1 => x,                  //~ E0504 @24
+    _ => 0,
+  }
+}
+
+pub fn tuple_parts(p: (U32, U32)) -> U32 {
+  match p {
+    (x, _) | (_, x) if x > 5 => x,                  //~ E0504 @24
+    _ => 0,
+  }
+}
+
+pub fn two_constants(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (ONE, x, _) | (TWO, _, x) if x > 5 => x,        //~ E0504 @34
+    _ => 0,
+  }
+}
+
+pub fn struct_fields(p: P) -> U32 {
+  match p {
+    P { a: x, b: _ } | P { a: _, b: x } if x > 3 => x,   //~ E0504 @44
+    _ => 0,
+  }
+}
+
+pub fn a_struct_with_a_tag(q: Q) -> U32 {
+  match q {
+    Q { tag: 1, a: x, b: _ } | Q { tag: 1, a: _, b: x } if x > 3 => x,   //~ E0504 @60
+    _ => 0,
+  }
+}
+
+pub fn the_same_variant(e: E) -> U32 {
+  match e {
+    E.A(x, _) | E.A(_, x) if x > 5 => x,            //~ E0504 @30
+    _ => 0,
+  }
+}
+
+// ---- a choice inside another pattern
+
+pub fn inside_a_variant(o: Option[(U32, U32)]) -> U32 {
+  match o {
+    Some((x, 0) | (0, x)) if x > 1 => x,            //~ E0504 @30
+    _ => 0,
+  }
+}
+
+pub fn inside_a_tuple(p: ((U32, U32), U32)) -> U32 {
+  match p {
+    ((x, 0) | (0, x), y) if x > y => x + y,         //~ E0504 @29
+    _ => 0,
+  }
+}
+
+pub fn option_of_a_variant(o: Option[E]) -> U32 {
+  match o {
+    Some(E.A(x, _) | E.A(_, x)) if x > 5 => x,      //~ E0504 @36
+    _ => 0,
+  }
+}
+
+// ---- when two branches can fit one value
+
+// Literals of the same value: the same position holds the same literal, so they can fit together.
+pub fn the_same_literal(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (1, _, x) if x > 5 => x,            //~ E0504 @30
+    _ => 0,
+  }
+}
+
+// The same value written in two ways (16 is 0x10): the literals do not differ in value.
+pub fn the_same_value_spelled_twice(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (0x10, x, _) | (16, _, x) if x > 5 => x,        //~ E0504 @34
+    _ => 0,
+  }
+}
+
+// A wildcard fits what a literal fits.
+pub fn a_literal_and_a_wildcard(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (_, _, x) if x > 5 => x,            //~ E0504 @30
+    _ => 0,
+  }
+}
+
+// The two literals differ, but in other parts: one value can hold both (1, 2, _).
+pub fn the_literals_are_in_other_parts(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (_, 2, x) if x > 5 => x,            //~ E0504 @30
+    _ => 0,
+  }
+}
+
+// Both branches hold `Some` in the part where the name is, so one value (Some(1), Some(2)) fits both.
+pub fn the_same_variant_nested(p: (Option[U32], Option[U32])) -> U32 {
+  match p {
+    (Some(x), _) | (_, Some(x)) if x > 5 => x,      //~ E0504 @36
+    _ => 0,
+  }
+}
+
+// ---- the choice opened
+
+// `1 | 2` opens to `(1, x, _)` and `(2, x, _)`; the second fits the same value as `(2, _, x)`.
+pub fn the_opened_branch_meets_the_other(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1 | 2, x, _) | (2, _, x) if x > 5 => x,        //~ E0504 @34
+    _ => 0,
+  }
+}
+
+// Three branches: the first differs from both others, the last two can fit together.
+pub fn the_last_two_meet(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, x, _) | (2, _, x) if x > 5 => x,   //~ E0504 @42
+    _ => 0,
+  }
+}
+
+// The choice is opened inside the branch: the first branch's `0 | 1` makes two, and the pair that meets is the second.
+pub fn a_choice_in_both_branches(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (0 | 1, x, _) | (1 | 2, _, x) if x > 5 => x,    //~ E0504 @38
+    _ => 0,
+  }
+}
+
+// ---- the read in the guard
+
+// Only the name that is split counts, and the report is at its first read: `a` is bound in the same part by both branches.
+pub fn the_name_that_is_split_is_reported(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (a, x, _) | (a, _, x) if a > 1 && x > 5 => x,   //~ E0504 @39
+    _ => 0,
+  }
+}
+
+// Two reads: the report is at the first.
+pub fn two_reads(p: (U32, U32)) -> U32 {
+  match p {
+    (x, _) | (_, x) if x > 1 && x < 9 => x,         //~ E0504 @24
+    _ => 0,
+  }
+}
+
+// A read inside a call.
+pub fn a_read_in_a_call(p: (U32, U32)) -> U32 {
+  match p {
+    (x, _) | (_, x) if is_big(x) => x,              //~ E0504 @31
+    _ => 0,
+  }
+}
+
+// A read in the right side of `&&`, which is evaluated only when the left is true: it is still a read.
+pub fn a_read_after_and(p: (U32, U32), flag: Bool) -> U32 {
+  match p {
+    (x, _) | (_, x) if flag && x > 5 => x,          //~ E0504 @32
+    _ => 0,
+  }
+}
+
+// ---- the arm
+
+// The first arm is fine and the second is not.
+pub fn the_second_arm(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, _, x) if x > 9 => x,
+    (x, _, _) | (_, x, _) if x > 5 => x,            //~ E0504 @30
+    _ => 0,
+  }
+}
+
+// A later arm that is fine after one that is split does not change that the unit has the error.
+pub fn a_fine_arm_after(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (x, _, _) | (_, x, _) if x > 5 => x,            //~ E0504 @30
+    (1, x, _) | (2, _, x) if x > 9 => x,
+    _ => 0,
+  }
+}
+
+// ---- the places of the `match`
+
+pub fn in_a_closure(n: U32) -> U32 {
+  let f = fn(p: (U32, U32)) -> U32 {
+    match p {
+      (x, _) | (_, x) if x > 5 => x,                //~ E0504 @26
+      _ => 0,
+    }
+  }
+  f.((n, 0))
+}
+
+pub fn in_a_generic_function[T](p: (U32, U32), v: T) -> T {
+  match p {
+    (x, _) | (_, x) if x > 5 => v,                  //~ E0504 @24
+    _ => v,
+  }
+}
+
+impl P {
+  pub fn pick(self) -> U32 {
+    match (self.a, self.b) {
+      (x, _) | (_, x) if x > 5 => x,                //~ E0504 @26
+      _ => 0,
+    }
+  }
+}
+
+test "a split choice in a test" {
+  let p: (U32, U32) = (1, 9)
+  let r = match p {
+    (x, _) | (_, x) if x > 5 => x,                  //~ E0504 @24
+    _ => 0,
+  }
+  assert r == 9
+}
+
+pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
+  match (k, k % 2) {
+    (n, _) | (_, n) if n > 5 => x * F32.round_from(n),   //~ E0504 @24
+    _ => x,
+  }
+}
+
+pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    match (i, k) {
+      (j, _) | (_, j) if j > 5 => x * F32.round_from(j),   //~ E0504 @26
+      _ => x,
+    }
+  }
+}
+
+pub flow in_a_let_of_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
+  let w = match (k, k + 1) {
+    (n, _) | (_, n) if n > 5 => F32.round_from(n),  //~ E0504 @24
+    _ => 0.0,
+  }
+  x * w
+}
+
+// ---- `match~` has the patterns and the guards of `match` (§11.5)
+
+pub flow tilde(k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  match~ (k, j) {
+    (n, _) | (_, n) if n > 5 => acc~(F32.round_from(n)),   //~ E0504 @24
+    _ => acc~(0.0),
+  }
+}
+
+pub flow tilde_with_a_literal(k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  match~ (k, j, 1) {
+    (n, _, 1) | (_, n, 1) if n > 5 => acc~(F32.round_from(n)),   //~ E0504 @30
+    _ => acc~(0.0),
+  }
+}
+
+pub flow tilde_in_a_later_arm(k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  match~ (k, j) {
+    (1, n) | (2, n) if n > 9 => acc~(F32.round_from(n)),
+    (n, _) | (_, n) if n > 5 => acc~(F32.round_from(n) + 1.0),   //~ E0504 @24
+    _ => acc~(0.0),
+  }
+}
+
+// ---- the forms of the break side's net (W8-06 U1/b): the same string, a pair of branches that are not next to each
+// other, a name read twice before the split one, an anonymous function in the guard, the rest `_` of a struct
+
+pub fn the_same_string(p: (Str, U32, U32)) -> U32 {
+  match p {
+    ("a", x, _) | ("a", _, x) if x > 5 => x,              //~ E0504 @34
+    _ => 0,
+  }
+}
+
+// The first and the second branch never fit one value (1 and 2), the first and the third do.
+pub fn a_pair_not_next_to_each_other(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, x, _) | (1, _, x) if x > 5 => x,      //~ E0504 @42
+    _ => 0,
+  }
+}
+
+// `a` is bound in the same part by both branches and read twice; the read of `x` after it is the split one.
+pub fn a_name_read_twice_then_the_split_one(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (a, x, _) | (a, _, x) if a > 1 && a < 9 && x > 5 => x,     //~ E0504 @48
+    _ => 0,
+  }
+}
+
+// The anonymous function made in the guard reads `x` (§5.3): the guard reads it.
+pub fn an_anonymous_function_in_the_guard(p: (U32, U32)) -> U32 {
+  match p {
+    (x, _) | (_, x) if (fn(a: U32) -> Bool { a > x }).(1) => x,     //~ E0504 @50
+    _ => 0,
+  }
+}
+
+// A field that is not written is a `_`: `P { a: x, _ }` and `P { b: x, _ }` fit one value.
+pub fn the_rest_of_a_struct(p: P) -> U32 {
+  match p {
+    P { a: x, _ } | P { b: x, _ } if x > 5 => x,          //~ E0504 @38
+    _ => 0,
+  }
+}
+
+// ---- a hole of a string reads its name (§2.4): the first read is the name in the hole
+
+pub fn a_hole(p: (U32, U32)) -> U32 uses {Alloc} {
+  match p {
+    (x, _) | (_, x) if "{x}" == "5" => 1,                 //~ E0504 @26
+    _ => 0,
+  }
+}
+
+pub fn a_hole_then_a_read(p: (U32, U32)) -> U32 uses {Alloc} {
+  match p {
+    (x, _) | (_, x) if "{x}" == "5" && x > 1 => 1,        //~ E0504 @26
+    _ => 0,
+  }
+}
+
+pub fn a_read_then_a_hole(p: (U32, U32)) -> U32 uses {Alloc} {
+  match p {
+    (x, _) | (_, x) if x > 1 && "v{x}" == "v5" => 1,      //~ E0504 @24
+    _ => 0,
+  }
+}
+
+// ---- deep: 120 levels, each `(inner, 0 | 1)` (the number of combinations of the choices is 2 to the 120th power)
+// The branches differ only in the middle of the core: the same literal 1, the name in the second part and in the third.
+
+pub fn deep(p: (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((U32, U32, U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32)) -> U32 {
+  match p {
+    (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1, x, _), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1) | (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1, _, x), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1) if x > 5 => x,   //~ E0504 @2190
+    _ => 0,
+  }
+}

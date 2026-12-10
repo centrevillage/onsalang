@@ -15,6 +15,8 @@ mod body_tests;
 mod bounds;
 mod builtin;
 pub(crate) mod cast;
+#[cfg(test)]
+mod choice_guard_tests;
 pub mod clock;
 #[cfg(test)]
 mod clock_tests;

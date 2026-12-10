@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// The value of the literal `lit` of a pattern, `neg` when a `-` is before
+/// it (§7): the one reading of it, for the exhaustiveness and for the E0504
+/// (D-15). A string's is its value as the lowering reads it; one with an
+/// interpolation (E0020 of the syntax) has none known and covers none.
+pub(super) fn literal_value(lit: &Lit, neg: bool) -> P {
+    match lit {
+        Lit::Int { value, .. } => P::Lit(if neg { -i128::from(*value) } else { i128::from(*value) }),
+        Lit::Char(c) => P::Lit(*c as i128),
+        Lit::Bool(b) => P::Ctor(*b as u32, vec![]),
+        Lit::Str(s) => s.value().map_or(P::Const, P::Str),
+        Lit::Float { .. } => P::Const,
+    }
+}
+
 impl<'a> Checker<'a> {
     // ------------------------------------------------------------ patterns
 
@@ -40,22 +54,22 @@ impl<'a> Checker<'a> {
                         let neg = matches!(p.kind, PatKind::Neg(_));
                         self.defer(span, v, DeferredKind::IntLit { value: *value, neg, lit: None });
                         self.unify_at(span, v, ty)?;
-                        Ok(P::Lit(if neg { -(*value as i128) } else { *value as i128 }))
+                        Ok(literal_value(lit, neg))
                     }
                     // The parser refuses a float literal in a pattern (the
                     // table of the forms of other languages, S-252).
                     Lit::Float { .. } => {
                         onsa_diag::internal::bug(Some(span), "a float literal pattern after the parse")
                     }
-                    Lit::Char(c) => {
+                    Lit::Char(_) => {
                         let t = self.a.types.intern(Ty::Char);
                         self.unify_at(span, t, ty)?;
-                        Ok(P::Lit(*c as i128))
+                        Ok(literal_value(lit, false))
                     }
-                    Lit::Bool(b) => {
+                    Lit::Bool(_) => {
                         let t = self.bool_();
                         self.unify_at(span, t, ty)?;
-                        Ok(P::Ctor(*b as u32, vec![]))
+                        Ok(literal_value(lit, false))
                     }
                     // Of a `FixedStr[N]` subject, a value of it, compared as
                     // `==` (§7, §4.2, S-614); else a `Str`.
@@ -64,9 +78,7 @@ impl<'a> Checker<'a> {
                             let t = self.a.types.builtin(BuiltinTy::Str, vec![]);
                             self.unify_at(span, t, ty)?;
                         }
-                        // Its value, as the lowering reads it; one with an
-                        // interpolation (E0020 of the syntax) covers none.
-                        Ok(s.value().map_or(P::Const, P::Str))
+                        Ok(literal_value(lit, false))
                     }
                 }
             }

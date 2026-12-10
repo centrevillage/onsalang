@@ -9,6 +9,8 @@
 // is in the set of the branch it is written in. The cases that differ are in
 // pattern_choice_bindings_differ.onsa and the others next to it (negative/). The lowering of a
 // choice that binds names is E0200 in this version (W8-06), so these are checked, not run.
+// A guard that reads a name bound in other parts by two branches is the E0504 of negative/pattern_choice_guard_split.onsa (S-623); the
+// arms with a guard that are fine are in pattern_choice_guard_fine.onsa.
 
 pub struct Pair {
   a: U32,
@@ -86,13 +88,6 @@ pub fn nested_and_outer(o: Option[(U32, U32)]) -> U32 {
 pub fn two_choices_in_one_pattern(p: ((U32, U32), (U32, U32))) -> U32 {
   match p {
     ((x, 0) | (0, x), (y, 1) | (1, y)) => x + y,
-    _ => 0,
-  }
-}
-
-pub fn with_a_guard(p: (U32, U32)) -> U32 {
-  match p {
-    (x, 0) | (0, x) if x > 1 => x,
     _ => 0,
   }
 }

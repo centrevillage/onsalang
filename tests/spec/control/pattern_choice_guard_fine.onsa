@@ -1,0 +1,341 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§11.5"]
+
+// S-623, W8-06 U1 (§7): the arms of a choice pattern with a guard that are not the E0504 of
+// negative/pattern_choice_guard_split.onsa. A guard reads, for each name, a value that does not depend on the branch
+// when (a) the guard does not read a name bound in other parts by two branches that can fit one value, or (b) no value
+// fits both branches: they hold, in the same part of the subject, different variants (`E.A(x, _) | E.B(_, x)`)
+// or literals of different values (`(1, x, _) | (2, _, x)`; the value, not the spelling, `Bool`, `Char`, `Str` and a
+// negative integer are literals too). A branch with a choice nested is opened to one branch for each alternative, so
+// `(1 | 2, x, _) | (3, _, x)` is fine. The value of a constant is not looked at, so a constant never separates two branches
+// (that is in the negative file). A choice that binds nothing, and an arm with no guard, are not looked at.
+// Checked, not run: the lowering of a choice that binds names is E0200 in this version (W8-06).
+// The last function is the time of the check on a pattern nested 120 levels deep (§2.5 allows 256), every level with a
+// choice `0 | 1` beside the nested part: opened to one branch for each alternative, the choices make 2 to the 120th power
+// combinations; the check compares names, not combinations.
+
+pub struct Q {
+  tag: U32,
+  a: U32,
+  b: U32,
+}
+
+pub enum E {
+  A(U32, U32),
+  B(U32, U32),
+  C,
+}
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+
+fn tick(inout n: U32) -> Bool {
+  n = n + 1
+  true
+}
+
+// ---- no value fits both branches
+
+pub fn different_variants(e: E) -> U32 {
+  match e {
+    E.A(x, _) | E.B(_, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn different_variants_same_part(e: E) -> U32 {
+  match e {
+    E.A(x, _) | E.B(x, _) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn different_literals_same_part(p: (U32, U32)) -> U32 {
+  match p {
+    (1, x) | (2, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn different_literals_other_parts(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn a_literal_in_hex(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (0x10, x, _) | (17, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn a_negative_literal(p: (I32, I32, I32)) -> I32 {
+  match p {
+    (-1, x, _) | (1, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn bool_literals(p: (Bool, U32, U32)) -> U32 {
+  match p {
+    (true, x, _) | (false, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn char_literals(p: (Char, U32, U32)) -> U32 {
+  match p {
+    ('a', x, _) | ('b', _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn str_literals(p: (Str, U32, U32)) -> U32 {
+  match p {
+    ("a", x, _) | ("b", _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn the_part_that_differs_is_nested(p: ((U32, U32), U32)) -> U32 {
+  match p {
+    ((1, x), _) | ((2, _), x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn the_difference_is_inside_a_variant(o: Option[(U32, U32, U32)]) -> U32 {
+  match o {
+    Some((1, x, _)) | Some((2, _, x)) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn some_against_none(p: (Option[U32], Option[U32])) -> U32 {
+  match p {
+    (Some(x), None) | (None, Some(x)) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn the_tag_of_a_struct(q: Q) -> U32 {
+  match q {
+    Q { tag: 1, a: x, b: _ } | Q { tag: 2, a: _, b: x } if x > 3 => x,
+    _ => 0,
+  }
+}
+
+// ---- a choice opened
+
+pub fn the_opened_branches_differ(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1 | 2, x, _) | (3, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn a_choice_in_both_branches(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (0 | 1, x, _) | (2 | 3, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn three_branches(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, _, x) | (3, x, _) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+// A name inside a nested choice that binds in the same part in every branch.
+pub fn the_same_part(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) | (x, 1) if x > 1 => x,
+    _ => 0,
+  }
+}
+
+pub fn the_same_part_with_a_nested_choice(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0 | 1) | (x, 5) if x > 1 => x,
+    _ => 0,
+  }
+}
+
+// ---- the guard does not read a split name
+
+// The branches meet, but the guard reads no name that they bind (the arm reads `x`, which is not a guard).
+pub fn the_guard_reads_another_value(p: (U32, U32), flag: Bool) -> U32 {
+  match p {
+    (x, _) | (_, x) if flag => x,
+    _ => 0,
+  }
+}
+
+pub fn the_guard_reads_a_name_in_the_same_part(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (a, x, _) | (a, _, x) if a > 1 => x,
+    _ => 0,
+  }
+}
+
+// The guard reads a name bound outside the choice (the form the fix of E0020 makes: `(v, E.A(x) | E.B(x)) if v == 0.5`).
+pub fn the_guard_reads_a_name_outside_the_choice(p: (U32, (U32, U32))) -> U32 {
+  match p {
+    (v, (x, _) | (_, x)) if v > 3 => x,
+    _ => 0,
+  }
+}
+
+pub fn no_guard(p: (U32, U32)) -> U32 {
+  match p {
+    (x, _) | (_, x) => x,
+  }
+}
+
+pub fn the_arm_with_the_guard_has_no_choice(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) if x > 1 => x,
+    (x, _) | (_, x) => x,
+  }
+}
+
+// ---- a choice that binds nothing
+
+pub fn a_choice_without_names(p: U32, flag: Bool) -> U32 {
+  match p {
+    1 | _ if flag => 1,
+    _ => 0,
+  }
+}
+
+pub fn literals_without_names(p: U32, n: U32) -> U32 {
+  match p {
+    0 | 1 | 2 if n > 1 => 1,
+    _ => 0,
+  }
+}
+
+pub fn a_guard_with_an_effect(p: U32, inout n: U32) -> U32 {
+  match p {
+    1 | _ if tick(inout n) => 1,
+    _ => 0,
+  }
+}
+
+// ---- the places of the `match`
+
+pub fn in_a_closure(n: U32) -> U32 {
+  let f = fn(p: (U32, U32, U32)) -> U32 {
+    match p {
+      (1, x, _) | (2, _, x) if x > 5 => x,
+      _ => 0,
+    }
+  }
+  f.((n, 0, 0))
+}
+
+pub fn in_a_generic_function[T](p: (U32, U32, U32), v: T) -> T {
+  match p {
+    (1, x, _) | (2, _, x) if x > 5 => v,
+    _ => v,
+  }
+}
+
+test "a choice with a guard that no value can split" {
+  let p: (U32, U32, U32) = (2, 0, 9)
+  let r = match p {
+    (1, x, _) | (2, _, x) if x > 5 => x,
+    _ => 0,
+  }
+  assert r == 9
+}
+
+pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
+  match (k, k % 2, 1) {
+    (n, _, 1) | (_, n, 2) if n > 5 => x * F32.round_from(n),
+    _ => x,
+  }
+}
+
+pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
+  par i in 0 ..< 2 {
+    match (1, i, k) {
+      (1, j, _) | (2, _, j) if j > 5 => x * F32.round_from(j),
+      _ => x,
+    }
+  }
+}
+
+pub flow tilde(k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  match~ (1, k, j) {
+    (1, n, _) | (2, _, n) if n > 5 => acc~(F32.round_from(n)),
+    _ => acc~(0.0),
+  }
+}
+
+pub flow tilde_the_guard_reads_no_split_name(k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  match~ (k, j) {
+    (n, _) | (_, n) if k > 5 => acc~(F32.round_from(n)),
+    _ => acc~(0.0),
+  }
+}
+
+// ---- the neighbours of the forms of the break side's net (W8-06 U1/b) that are fine
+
+pub fn strings_that_differ(p: (Str, U32, U32)) -> U32 {
+  match p {
+    ("a", x, _) | ("b", _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+// No two of the three branches fit one value.
+pub fn three_branches_apart(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, x, _) | (3, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn names_read_twice_at_one_part(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (a, x, 0) | (a, x, 1) if a > 1 && a < 9 && x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn an_anonymous_function_reads_a_name_at_one_part(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) | (x, 1) if (fn(a: U32) -> Bool { a > x }).(1) => x,
+    _ => 0,
+  }
+}
+
+pub fn the_rest_of_a_struct_apart(q: Q) -> U32 {
+  match q {
+    Q { tag: 0, a: x, _ } | Q { tag: 1, b: x, _ } if x > 5 => x,
+    _ => 0,
+  }
+}
+
+pub fn a_hole_of_a_name_at_one_part(p: (U32, U32)) -> U32 uses {Alloc} {
+  match p {
+    (x, 0) | (x, 1) if "{x}" == "5" => x,
+    _ => 0,
+  }
+}
+
+// ---- deep: 120 levels, each `(inner, 0 | 1)`; the branches differ in the literal 1 and 2 at the core
+
+pub fn deep(p: (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((U32, U32, U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32), U32)) -> U32 {
+  match p {
+    (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1, x, _), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1) | (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((2, _, x), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1), 0 | 1) if x > 5 => x,
+    _ => 0,
+  }
+}

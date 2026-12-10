@@ -664,7 +664,7 @@ impl<'a> Checker<'a> {
 
     /// The arms of `m` in turn: the pattern, then whether the arms before it
     /// leave it a value (§7, E0503, before its body, S-876), then the guard
-    /// and the body. An arm with a guard is asked about but covers nothing.
+    /// (and its E0504, S-623) and the body. An arm with a guard is asked about but covers nothing.
     /// Stops at an arm that gets no value and gives its index, with nothing
     /// reported ([`Self::read_arms`]).
     pub(super) fn check_arms(&mut self, m: &Arms<'_>, seen: &mut Seen, types: &mut Vec<TyId>) -> R<Option<usize>> {
@@ -688,6 +688,7 @@ impl<'a> Checker<'a> {
             if let Some(g) = arm.guard {
                 let bool_ = self.bool_();
                 self.check_expr(g, Some(bool_))?;
+                self.choice_guard(arm.pat, g, st)?;
             } else {
                 seen.add(p, self.ast.pat(arm.pat).span);
             }
