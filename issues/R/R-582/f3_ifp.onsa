@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3"]
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const NONE: [U32; 0] = []
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow k1(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if~ ^hb > 8 { prev~(x) } else { prev~(x + 1) }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "k1 c" {
+  let _ = k1.render(k1.Config { j: 3 }, k1.Params { bl: 12 }, GS, 8.0)
+}
+test "k1 z" {
+  let _ = k1.render(k1.Config { j: 3 }, k1.Params { bl: 12 }, NONE, 8.0)
+}
+
+pub flow k2(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if~ ^hi > 8 { prev~(x) } else { prev~(x + 1) }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "k2 c" {
+  let _ = k2.render(k2.Config { j: 3 }, k2.Params { bl: 12 }, GS, 8.0)
+}
+test "k2 z" {
+  let _ = k2.render(k2.Config { j: 3 }, k2.Params { bl: 12 }, NONE, 8.0)
+}
+

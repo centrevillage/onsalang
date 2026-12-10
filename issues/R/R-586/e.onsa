@@ -1,0 +1,27 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3"]
+
+const GS: [U32; 4] = [1, 2, 3, 4]
+
+pub flow e1(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if ^hi > 3 { 100 / (bl - 5) } else { x }) + (100 / (bl - 6)) + x)
+  let hi: U32 = j
+  q + (hi - hi)
+}
+
+pub flow e2(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if ^hi > 3 { 100 / (bl - 5) } else { x }) + x)
+  let hi: U32 = j
+  let z = 100 / (bl - 6)
+  q + z + (hi - hi)
+}
+
+test "e1" {
+  let _ = e1.render(e1.Config { j: 4 }, e1.Params { bl: 5 }, GS, 8.0) //~ PANIC "e1"
+}
+
+test "e2" {
+  let _ = e2.render(e2.Config { j: 4 }, e2.Params { bl: 5 }, GS, 8.0) //~ PANIC "e2"
+}

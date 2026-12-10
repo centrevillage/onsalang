@@ -1,0 +1,53 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.11"]
+
+const GS: [U32; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow c1(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match d { v => v + 1 })
+  (r at sample) + x
+}
+
+pub flow c2(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ d { v => prev~(v + 1) })
+  (r at sample) + x
+}
+
+pub flow c3(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ d { v if v > 4 => prev~(v + 1), w => prev~(w + 100) })
+  (r at sample) + x
+}
+
+pub flow c4(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match d { v if v > 4 => v + 1, w => w + 100 })
+  (r at sample) + x
+}
+
+pub flow c5(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ d { v => (match~ v { w if w > 6 => prev~(w), u => prev~(u + 1000) }) })
+  (r at sample) + x
+}
+
+pub flow c6(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(if~ d > 5 { prev~(d) } else { prev~(d + 50) })
+  (r at sample) + x
+}
+
+test "c1" { let _ = c1.render(GS, 8.0) }
+test "c2" { let _ = c2.render(GS, 8.0) }
+test "c3" { let _ = c3.render(GS, 8.0) }
+test "c4" { let _ = c4.render(GS, 8.0) }
+test "c5" { let _ = c5.render(GS, 8.0) }
+test "c6" { let _ = c6.render(GS, 8.0) }

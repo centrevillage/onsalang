@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+const GS: [U32; 4] = [1, 2, 3, 4]
+
+pub flow h1(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if ^hb < 5 => prev~((100 / (v + 1)) + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow h1m(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match bl { v if ^hb < 5 => (100 / (v + 1)) + x, _ => 7 + x }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow h2(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if (v > 20) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow h3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = par~ i in 0 ..< 2 { prev~(match (bl + i) { v if (v < 13) && (^hb > 2) => 100 + x, _ => 7 + x }) }
+  let hb: U32 = bl
+  q[0] * 1000 + q[1] + (hb - hb)
+}
+
+test "h1" {
+  let xs: [U32; 2] = [1, 2]
+  var out: [U32; 2] = [0; 2]
+  var st = h1.init(8.0)
+  h1.process(inout st, h1.Params { bl: 3 }, xs, inout out)
+  h1.process(inout st, h1.Params { bl: 9 }, xs, inout out)
+  h1.process(inout st, h1.Params { bl: 3 }, xs, inout out)
+  h1.process(inout st, h1.Params { bl: 3 }, xs, inout out)
+}
+
+test "h1m" {
+  let xs: [U32; 2] = [1, 2]
+  var out: [U32; 2] = [0; 2]
+  var st = h1m.init(8.0)
+  h1m.process(inout st, h1m.Params { bl: 3 }, xs, inout out)
+  h1m.process(inout st, h1m.Params { bl: 9 }, xs, inout out)
+  h1m.process(inout st, h1m.Params { bl: 3 }, xs, inout out)
+  h1m.process(inout st, h1m.Params { bl: 3 }, xs, inout out)
+}
+
+test "h2" {
+  let _ = h2.render(h2.Params { bl: 30 }, GS, 8.0)
+}
+
+test "h3" {
+  let _ = h3.render(h3.Params { bl: 12 }, GS, 8.0)
+}
