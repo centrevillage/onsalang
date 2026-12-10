@@ -18,12 +18,13 @@
 // conformance = true
 
 // The general `match` (a guard, or arms that overlap) runs its first arm that
-// matches and no other: in C, each arm runs while a flag says none left.
+// matches and no other: in C, an arm that matches ends with a `goto` past the
+// arms that follow it.
 
 pub enum E { A(U32), B, C(U32, U32) }
 
 // A general match in an arm of a simple one, and one before a statement that
-// follows it in its arm: each has its own flag.
+// follows it in its arm: each has its own label.
 rt fn nested(e: E, k: U32) -> U32 {
   var r: U32 = 1
   match e {

@@ -48,22 +48,23 @@ pub(crate) struct FnEmitter<'a, 'm> {
     guarded: Option<String>,
     /// The declarations the body reads ([`Self::unread_use`]).
     read: HashSet<Bound>,
-    /// The flags of the `Exits` around the statement, the innermost last:
-    /// set where an arm leaves ([`Self::exits`]).
-    exits: Vec<String>,
+    /// The labels after the `Exits` around the statement, the innermost
+    /// last: each named at the first `Leave` of it ([`Self::leave`]).
+    exits: Vec<Option<String>>,
+    /// The labels of the `Exits` named: the next is `onsa_m` and one more.
+    labels: u32,
     /// By the C loop around the statement, the innermost last: the flags
     /// of the jumps past it ([`Self::jump`]).
     loops: Vec<Vec<Jump>>,
     /// By [`FLAGS`], the flags named: the next is looked for from it ([`Self::flag`]).
-    flags: [u32; 3],
+    flags: [u32; 2],
     /// The environments of the closures the body makes, declared at its
     /// head, and their number ([`Self::region`]).
     regions: (String, u32),
 }
 
-/// The names of the flags: of an `Exits`, of a `break` and of a `continue`
-/// past a C loop.
-const FLAGS: [&str; 3] = ["onsa__done", "onsa__break", "onsa__continue"];
+/// The names of the flags: of a `break` and of a `continue` past a C loop.
+const FLAGS: [&str; 2] = ["onsa__break", "onsa__continue"];
 
 /// A jump past a C loop: whether a `break`, the bodies of loops it is past
 /// after that one, and its flag.
@@ -96,8 +97,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             guarded: None,
             read: HashSet::new(),
             exits: Vec::new(),
+            labels: 0,
             loops: Vec::new(),
-            flags: [0; 3],
+            flags: [0; 2],
             regions: (String::new(), 0),
         }
     }

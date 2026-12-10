@@ -8,6 +8,7 @@ use crate::names::{ident, qualified};
 use crate::{EmitOptions, emit};
 
 mod build_tests;
+mod exits_tests;
 mod fn_value_tests;
 mod names_tests;
 mod narrow_tests;

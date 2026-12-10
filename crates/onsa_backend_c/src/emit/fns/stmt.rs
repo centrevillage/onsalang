@@ -111,13 +111,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.close("}");
                 Ok(())
             }
-            // Of a value: W8-06 U5.
-            StmtKind::Leave(Some(_)) => Err(internal("a `Leave` of a value")),
-            StmtKind::Leave(None) => {
-                let flag = self.exits.last().ok_or_else(|| internal("a `Leave` in no `Exits`"))?;
-                self.line(&format!("{flag} = true;"));
-                Ok(())
-            }
+            StmtKind::Leave(v) => self.leave(v.as_ref()),
             // Of a type to drop, which phase 1 does not give C (a `Buf`).
             StmtKind::Drop { .. } => Err(internal("a `Drop`, of a type phase 1 does not give C")),
             StmtKind::Break(n) => self.jump(true, *n),
@@ -177,7 +171,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let flag = match jumps.iter().find(|j| j.brk == brk && j.n == m) {
             Some(j) => j.flag.clone(),
             None => {
-                let flag = self.flag(1 + usize::from(!brk));
+                let flag = self.flag(usize::from(!brk));
                 self.loops.last_mut().into_iter().for_each(|js| js.push(Jump { brk, n: m, flag: flag.clone() }));
                 flag
             }
@@ -187,43 +181,42 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok(())
     }
 
-    /// The arms of an `Exits`, each run while a flag says none left: a
-    /// `Leave` sets it, at the end of the arm (V-07), so nothing of the arm
-    /// runs after it. An arm of one `if` with no `else` has the flag in its
-    /// condition, when that puts out no statement; another is in an `if`
-    /// of the flag. A C `if` is no loop, so a `break` or a `continue` of an
-    /// arm is of the loop around (R-554).
+    /// The arms of an `Exits` one after another, each a block of its own
+    /// (an arm of no guard is `if (t) { …; goto … }`, so the comparisons of
+    /// a local with literals stay a chain C may make a `switch` of), then the
+    /// label its `Leave`s go to ([`Self::leave`]), when one does: C warns of
+    /// a label no `goto` names. A `goto` forward out of the blocks passes no
+    /// declaration in scope at the label. A C block is no loop, so a `break`
+    /// or a `continue` of an arm is of the loop around (R-554).
     fn exits(&mut self, arms: &[Block]) -> R<()> {
-        // Of no arm, no flag: C would warn of one never read.
-        if arms.is_empty() {
-            return Ok(());
-        }
-        let flag = self.flag(0);
-        self.line(&format!("bool {flag} = false;"));
-        self.exits.push(flag.clone());
+        self.exits.push(None);
         for b in arms {
-            if let [Stmt { kind: StmtKind::If(c, a, e), .. }] = b.stmts.as_slice()
-                && b.value.is_none()
-                && e.stmts.is_empty()
-                && e.value.is_none()
-            {
-                let mark = self.out.len();
-                let cs = whole(self.condition(c)?);
-                if self.out.len() == mark {
-                    self.open(&format!("{} {{", if_(&format!("(!{flag}) && {cs}"))));
-                    self.block_into(a, None)?;
-                    self.close("}");
-                    continue;
-                }
-                // Written again in the `if` of the flag: a condition changes
-                // nothing else but the count of the temporaries (V-09).
-                self.out.truncate(mark);
-            }
-            self.open(&format!("{} {{", if_(&format!("!{flag}"))));
+            self.open("{");
             self.block_into(b, None)?;
             self.close("}");
         }
-        self.exits.pop();
+        if let Some(label) = self.exits.pop().flatten() {
+            self.line(&format!("{label}:;"));
+        }
+        Ok(())
+    }
+
+    /// A `Leave` (V-07: at the end of an arm, past no loop): the `goto` to
+    /// the label after the innermost `Exits`, named at its first `Leave`,
+    /// apart from the others of the function. The one place a `Leave` is
+    /// written; of a value, W8-06 U5 writes it to its destination first.
+    fn leave(&mut self, v: Option<&Expr>) -> R<()> {
+        if v.is_some() {
+            return Err(internal("a `Leave` of a value"));
+        }
+        let labels = &mut self.labels;
+        let at = self.exits.last_mut().ok_or_else(|| internal("a `Leave` in no `Exits`"))?;
+        let label = at.get_or_insert_with(|| {
+            *labels += 1;
+            format!("onsa_m{labels}")
+        });
+        let line = format!("goto {label};");
+        self.line(&line);
         Ok(())
     }
 
