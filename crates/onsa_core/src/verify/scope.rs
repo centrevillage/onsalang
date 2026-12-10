@@ -274,8 +274,8 @@ impl<'a> V<'a> {
         Ok(())
     }
 
-    /// The `inout` arguments of `e` write their places once all its
-    /// children are evaluated (V-21).
+    /// The `inout` arguments of `e` and its `move` arguments that are
+    /// `Move`s write their places once all its children are evaluated (V-21).
     pub(super) fn expr(&mut self, e: &'a Expr) -> R<()> {
         let (outer, mark, here, form) =
             (self.at.replace(e.span), self.aliased.mark(), self.normal.here, self.expr_begin(e));
@@ -284,7 +284,9 @@ impl<'a> V<'a> {
             self.alias_chain(|t| Path::of_expr(t, e));
         }
         let (elem, built, init) = (self.owned_elem(e), self.build_enter(e)?, std::mem::take(&mut self.init));
+        let calling = self.alias_calling(e);
         self.children(Of::Expr(e), here.1, |each| expr_children(e, each), None)?;
+        self.alias_uncalled(calling);
         self.build_leave(built);
         self.owned_unelem(elem);
         self.init = init;
@@ -306,7 +308,7 @@ impl<'a> V<'a> {
             _ => {}
         }
         if let Some(p) = expr_written(e) {
-            self.alias_assigned(p)?;
+            self.alias_moved(e, p)?;
         }
         self.alias_call(e);
         self.alias_written(mark)?;

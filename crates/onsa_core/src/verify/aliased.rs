@@ -50,6 +50,7 @@ use super::scope::{Event, Jump};
 use super::{R, Rule, V};
 use crate::ir::*;
 use crate::paths::{Path, disjoint};
+use crate::walk::expr_written;
 
 /// Places written not through an alias: each with the alias, and the
 /// position of the write.
@@ -76,9 +77,13 @@ pub(super) struct Aliased {
     /// The place of the use the next local is the root of, made at the
     /// outermost `Field` or `Index` ([`V::alias_chain`]).
     chain: Option<Path>,
-    /// The places the `inout` arguments of the calls being walked write,
-    /// each with the root it is written through.
+    /// The places the `inout` arguments and the `Move`s of the `move`
+    /// arguments of the calls being walked write, each with the root it is
+    /// written through.
     pending: Vec<(LocalId, Path)>,
+    /// The `Move`s that are `move` arguments of the calls being walked, by
+    /// address: the call writes their places, not the `Move` (§7).
+    by_call: Vec<*const Expr>,
     /// The arms around the node, the innermost last.
     arms: Vec<Arms>,
     /// The loops around the node, the innermost last.
@@ -119,6 +124,15 @@ struct Loop {
     uses: Vec<(usize, Path)>,
     last: Vec<usize>,
     outs: Vec<(usize, Jump)>,
+}
+
+/// The arguments of call `e` taken `move` that are `Move`s.
+fn moved_args(e: &Expr) -> impl Iterator<Item = &Expr> {
+    let args = match &e.kind {
+        ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => &args[..],
+        _ => &[],
+    };
+    args.iter().filter(|a| a.mode == Mode::Move && matches!(a.expr.kind, ExprKind::Move(_))).map(|a| &a.expr)
 }
 
 /// `more` added to `sum`, each `(alias, place)` once.
@@ -404,14 +418,45 @@ impl V<'_> {
     }
 
     /// The places the `inout` arguments of call `e` write, by the table the
-    /// normalization read ([`crate::writes::Writes::call`]), written once it
-    /// has evaluated all its arguments ([`V::alias_written`]).
+    /// normalization read ([`crate::writes::Writes::call`]), and those of
+    /// the `Move`s that are its `move` arguments, written once it has
+    /// evaluated all its arguments ([`V::alias_written`]): a binding derived
+    /// from such a place is lost after the call (§7), its root at its `Move` (V-11).
     pub(super) fn alias_call(&mut self, e: &Expr) {
         if self.aliased.lost.is_empty() {
             return;
         }
         let pending = &mut self.aliased.pending;
         self.m.writes.call(e, &self.aliases, &mut |p, path| pending.extend(p.place_root().map(|root| (root, path))));
+        for p in moved_args(e).filter_map(|a| expr_written(a)) {
+            pending.push((p.root(), Path::of_place(&self.aliases, p)));
+        }
+    }
+
+    /// Before the children of `e`: of a call, its `move` arguments that are
+    /// `Move`s, written by the call ([`V::alias_call`]), not where they are.
+    /// Where `by_call` was, to be given to [`V::alias_uncalled`].
+    pub(super) fn alias_calling(&mut self, e: &Expr) -> usize {
+        let a = &mut self.aliased;
+        let mark = a.by_call.len();
+        if !a.lost.is_empty() {
+            a.by_call.extend(moved_args(e).map(|x| x as *const Expr));
+        }
+        mark
+    }
+
+    /// After the children of a call: its `move` arguments out of `by_call`.
+    pub(super) fn alias_uncalled(&mut self, mark: usize) {
+        self.aliased.by_call.truncate(mark);
+    }
+
+    /// The write of the place `p` a `Move` `e` takes: at the call it is a
+    /// `move` argument of ([`V::alias_call`]), else here.
+    pub(super) fn alias_moved(&mut self, e: &Expr, p: &Place) -> R<()> {
+        if self.aliased.by_call.contains(&(e as *const Expr)) {
+            return Ok(());
+        }
+        self.alias_assigned(p)
     }
 
     /// Of the call being walked, the places its `inout` arguments write,

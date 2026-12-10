@@ -1,0 +1,172 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§5.4", "§3.5"]
+
+// R-572, run in the interpreter. §5.2: "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる …
+// 派生した借用束縛が使えなくなるのは呼び出しの後である（§7）", §7: "変更が呼び出しの引数（`inout`、`!` の受け手、
+// `move`）によるときは … 束縛が使えなくなるのは呼び出しの後である", §3.5: "引数を全て評価してから呼び出す".
+// A borrowed binding of a `match` arm (or one derived from it) is read in an argument after the `move` of
+// its subject in the same call: the read is of the value before the call. Each callee gives
+// `100 * <the length of the buffer it takes> + k`, so the value is 100 * n + n of a buffer of length n
+// (the binding reads the same buffer the call takes). The forms: a statement and a value `match`, a
+// `move self` receiver, a derived binding, a `var`, the payload of `Some`, an `if` in the arm, a guard,
+// the `move` of the field the binding is, two `move` arguments, a tuple, and a block `{ move w }`.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub fn eat(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn eat_buf(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn eat_two(move a: W, move b: W, k: U32) -> U32 uses {Alloc} {
+  a.buf.len() * 100 + b.buf.len() * 10 + k
+}
+
+pub fn eat_opt(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => b.len() * 100 + k,
+    None => k,
+  }
+}
+
+pub fn eat_pair(move t: (Buf[F32], U32), k: U32) -> U32 uses {Alloc} {
+  t.0.len() * 100 + k
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn in_a_statement_match(move w: W) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match w {
+    W { buf: bb, n: _ } => {
+      r = eat(move w, bb.len())
+    },
+  }
+  r
+}
+
+pub fn in_a_value_match(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => eat(move w, bb.len()),
+  }
+}
+
+pub fn in_a_value_match_of_a_let(move w: W) -> U32 uses {Alloc} {
+  let r = match w {
+    W { buf: bb, n: _ } => eat(move w, bb.len()),
+  }
+  r + 1
+}
+
+pub fn of_a_move_self_receiver(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => w.fin(bb.len()),
+  }
+}
+
+pub fn of_a_derived_binding(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let c = bb
+      eat(move w, c.len())
+    },
+  }
+}
+
+pub fn of_a_var(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  match w {
+    W { buf: bb, n: _ } => eat(move w, bb.len()),
+  }
+}
+
+pub fn of_a_payload(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => eat_opt(move o, b.len()),
+    None => 7,
+  }
+}
+
+pub fn in_an_if_of_the_arm(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      if c {
+        eat(move w, bb.len())
+      } else {
+        w.fin(bb.len() + 1)
+      }
+    },
+  }
+}
+
+pub fn in_a_guarded_arm(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: k } if k > 1 => eat(move w, bb.len()),
+    _ => 7,
+  }
+}
+
+pub fn of_the_field_the_binding_is(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => eat_buf(move w.buf, bb.len()),
+  }
+}
+
+pub fn with_two_moves(move w: W, move v: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => eat_two(move w, move v, bb.len()),
+  }
+}
+
+pub fn of_a_tuple(move t: (Buf[F32], U32)) -> U32 uses {Alloc} {
+  match t {
+    (bb, _) => eat_pair(move t, bb.len()),
+  }
+}
+
+pub fn of_a_block(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => eat({ move w }, bb.len()),
+  }
+}
+
+test "the binding is read in an argument after the move of its subject, before the call" {
+  assert in_a_statement_match(mk(3)) == 303
+  assert in_a_value_match(mk(4)) == 404
+  assert in_a_value_match_of_a_let(mk(2)) == 203
+  assert of_a_move_self_receiver(mk(5)) == 505
+  assert of_a_derived_binding(mk(6)) == 606
+  assert of_a_var(3) == 303
+}
+
+test "the payload of Some, an if of the arm, a guard" {
+  assert of_a_payload(Some(Buf.zeroed(2))) == 202
+  assert of_a_payload(None) == 7
+  assert in_an_if_of_the_arm(mk(3), true) == 303
+  assert in_an_if_of_the_arm(mk(3), false) == 304
+  assert in_a_guarded_arm(mk(4)) == 404
+  assert in_a_guarded_arm(mk(1)) == 7
+}
+
+test "the field the binding is, two moves, a tuple, a block" {
+  assert of_the_field_the_binding_is(mk(5)) == 505
+  assert with_two_moves(mk(3), mk(2)) == 323
+  assert of_a_tuple((Buf.zeroed(4), 9)) == 404
+  assert of_a_block(mk(2)) == 202
+}

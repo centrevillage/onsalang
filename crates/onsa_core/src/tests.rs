@@ -7,6 +7,7 @@ use crate::ir::*;
 use crate::{dump, lower, verify};
 
 mod alias_flow_tests;
+mod alias_move_arg_tests;
 mod alias_tests;
 mod bounds_tests;
 mod build_expr_tests;
