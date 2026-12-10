@@ -1,0 +1,26 @@
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+impl W {
+  pub fn fin(move self, k: U32) uses {Alloc} {}
+  pub fn fin2(move self, k: U32) -> U32 uses {Alloc} { k }
+}
+pub struct P {
+  w: W,
+  k: U32,
+}
+pub fn consume(move w: W, k: U32) uses {Alloc} {}
+pub fn consume2(move w: W, k: U32) -> U32 uses {Alloc} { k }
+pub fn consume_r(k: U32, move w: W) uses {Alloc} {}
+pub fn consume3(move w: W, b: Buf[F32]) uses {Alloc} {}
+pub fn h(move w: W) -> U32 uses {Alloc} { 0 }
+pub fn g(a: U32, k: U32) {}
+pub fn len_of(b: Buf[F32]) -> U32 { b.len() }
+pub fn f(move w: W, c: Bool) uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      consume(match c { true => move w, false => move w }, bb.len())
+    },
+  }
+}
