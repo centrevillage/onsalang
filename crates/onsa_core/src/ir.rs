@@ -611,6 +611,15 @@ pub enum Place {
     /// Field `index` of the variant `tag` of an enum, its tag that one: the
     /// place of [`ExprKind::Payload`].
     Payload(Box<Place>, u32, u32),
+    /// The place of a binding of a choice (`a | b`, W8-06): the alt the
+    /// value of `choice` (a read of a `U32` local, below the number of the
+    /// alts: the interpreter stops at another, C takes the last) numbers.
+    /// At the top of a place of an `Alias`, a `Move` and a `Drop` alone, or
+    /// an alt of a `Pick` (V-35).
+    Pick {
+        choice: Box<Expr>,
+        alts: Vec<Place>,
+    },
 }
 
 /// Whether an index is checked against the length of its sequence (§18.1),
@@ -629,6 +638,17 @@ impl Place {
         match self {
             Place::Local(l) => *l,
             Place::Field(p, _) | Place::Index(p, ..) | Place::Payload(p, ..) => p.root(),
+            // Of every alt the same (V-35).
+            Place::Pick { alts, .. } => alts.first().map_or(LocalId(u32::MAX), Place::root),
+        }
+    }
+
+    /// Its places but its `Pick`s, each given to `f`: of a `Pick`, those of
+    /// each alt; of another, itself.
+    pub fn alts(&self, f: &mut dyn FnMut(&Place)) {
+        match self {
+            Place::Pick { alts, .. } => alts.iter().for_each(|a| a.alts(f)),
+            p => f(p),
         }
     }
 
@@ -639,6 +659,7 @@ impl Place {
             Place::Local(_) => false,
             Place::Field(p, _) | Place::Payload(p, ..) => p.indexed(),
             Place::Index(..) => true,
+            Place::Pick { alts, .. } => alts.iter().any(Place::indexed),
         }
     }
 
@@ -649,6 +670,9 @@ impl Place {
             (Place::Local(a), Place::Local(b)) => a == b,
             (Place::Field(a, i), Place::Field(b, j)) => i == j && a.same_path(b),
             (Place::Payload(a, t, i), Place::Payload(b, u, j)) => (t, i) == (u, j) && a.same_path(b),
+            (Place::Pick { choice: c, alts: a }, Place::Pick { choice: d, alts: b }) => {
+                same_choice(c, d) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_path(b))
+            }
             _ => false,
         }
     }
@@ -671,9 +695,17 @@ impl Place {
                         _ => false,
                     }
             }
+            (Place::Pick { choice: c, alts: a }, Place::Pick { choice: d, alts: b }) => {
+                same_choice(c, d) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_text(b))
+            }
             _ => false,
         }
     }
+}
+
+/// Whether two choices of `Pick`s read the same local.
+fn same_choice(c: &Expr, d: &Expr) -> bool {
+    matches!((&c.kind, &d.kind), (ExprKind::Local(k), ExprKind::Local(l)) if k == l)
 }
 
 /// The types of the parts of a type and of a place, of the tables of a
@@ -736,6 +768,8 @@ impl<'m> Parts<'m> {
             Place::Field(b, i) => self.field(self.below(root, b)?, *i),
             Place::Index(b, ..) => self.elem(self.below(root, b)?),
             Place::Payload(b, tag, i) => self.payload(self.below(root, b)?, *tag, *i),
+            // Of every alt the same (V-35): of the first.
+            Place::Pick { alts, .. } => self.below(root, alts.first().ok_or(NoPart::Field)?),
         }
     }
 

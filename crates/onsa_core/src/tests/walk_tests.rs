@@ -60,6 +60,7 @@ fn place_name(p: &Place) -> String {
         Place::Field(_, i) => format!("f{i}"),
         Place::Index(_, i, ..) => format!("[{}]", name(i)),
         Place::Payload(_, t, i) => format!("p{t}.{i}"),
+        Place::Pick { alts, .. } => format!("pick{}", alts.len()),
     }
 }
 

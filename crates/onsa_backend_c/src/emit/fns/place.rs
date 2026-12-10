@@ -58,7 +58,39 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.payload_access(&bs, bt, *tag, *i)?;
                 Ok((part(parts.payload(bt, *tag, *i))?, s))
             }
+            Place::Pick { choice, alts } => self.pick(choice, alts, "const "),
         }
+    }
+
+    /// A `Pick` (V-35: at the top of the place of a statement), before the
+    /// statement: `const T* onsa_pN; switch (c) { case 0: onsa_pN = &a0;
+    /// break; … default: onsa_pN = &aK; }` (the last alt `default`, so C
+    /// sees it set), its place `(*onsa_pN)`; the pointer `qualifier`.
+    /// An inner `Pick` puts its `switch` before, of the same qualifier; an
+    /// alt's index is checked in its case alone.
+    pub(super) fn pick(&mut self, choice: &Expr, alts: &[Place], qualifier: &str) -> R<(CTy, String)> {
+        let c = self.expr(choice)?;
+        let (mut ty, mut cases) = (None, Vec::new());
+        for a in alts {
+            let (t, s) = match a {
+                Place::Pick { choice, alts } => self.pick(choice, alts, qualifier)?,
+                a => self.place(a)?,
+            };
+            ty = Some(t);
+            cases.push(s);
+        }
+        let ty = ty.ok_or_else(|| internal("a `Pick` of no alt"))?;
+        let (tn, name) = (self.cx.names.name(ty), self.fresh("onsa_p", &|n| format!("onsa_p{n}"), &mut 0));
+        self.line(&format!("{qualifier}{tn}* {name};"));
+        self.open(&format!("switch ({c}) {{"));
+        for (k, s) in cases.iter().enumerate() {
+            match k + 1 == cases.len() {
+                true => self.line(&format!("default: {name} = &{s};")),
+                false => self.line(&format!("case {k}: {name} = &{s}; break;")),
+            }
+        }
+        self.close("}");
+        Ok((ty, format!("(*{name})")))
     }
 
     /// Field `index` of the variant `tag` of the C lvalue `base` of the enum `base_ty`.

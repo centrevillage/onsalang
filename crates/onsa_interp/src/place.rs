@@ -105,6 +105,11 @@ impl<'m> Interp<'m> {
                 let r = self.resolve_place(f, b, span)?;
                 self.project_payload(r, *tag, *i, span)
             }
+            // The alt its choice numbers (V-35), of the choosing statements of its arm.
+            Place::Pick { choice, alts } => match alts.get(self.eval_u32(f, choice)? as usize) {
+                Some(a) => self.resolve_place(f, a, span),
+                None => internal(span, "the choice of a `Pick` past its alts"),
+            },
         }
     }
 

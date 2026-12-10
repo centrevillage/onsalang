@@ -38,13 +38,17 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             // may name a borrowed parameter's place), and a use of it is `(*r)`,
             // as of an `inout` or a borrowed parameter.
             StmtKind::Alias(l, p) => {
-                let (_, target) = self.place(p)?;
                 let qualifier = match self.def.locals[l.0 as usize].kind {
                     onsa_core::LocalKind::Alias { write: true } => "",
                     onsa_core::LocalKind::Alias { write: false } => "const ",
                     onsa_core::LocalKind::Value | onsa_core::LocalKind::Unowned => {
                         return Err(internal("an alias of a local of a value"));
                     }
+                };
+                // Of a `Pick`, its pointer of the alias's qualifier.
+                let (_, target) = match p {
+                    Place::Pick { choice, alts } => self.pick(choice, alts, qualifier)?,
+                    p => self.place(p)?,
                 };
                 let tn = self.cx.names.name(self.local_ty(*l));
                 let name = self.fresh_local(*l);

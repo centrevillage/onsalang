@@ -270,6 +270,7 @@ impl<'a> V<'a> {
         }
         self.env.define(s);
         self.owned_writes(Of::Stmt(s), None);
+        self.pick_writes(Of::Stmt(s), None)?;
         self.at = outer;
         Ok(())
     }
@@ -301,7 +302,7 @@ impl<'a> V<'a> {
                 self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
-                if let Some(path) = Path::of_expr(&self.aliases, e) {
+                if let Some(path) = Path::of_expr(&self.aliases, e).and_then(Path::one) {
                     self.owned_implied(&path);
                 }
             }
@@ -325,7 +326,7 @@ impl<'a> V<'a> {
         self.place_end(p)?;
         match p {
             Place::Local(l) => self.alias_used(*l),
-            Place::Field(..) | Place::Index(..) | Place::Payload(..) => Ok(()),
+            Place::Field(..) | Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => Ok(()),
         }
     }
 
@@ -443,6 +444,7 @@ impl<'a> V<'a> {
                 scope == Scope::Opens || eval != Eval::Always
             }
             Child::Place(p, role) => {
+                self.pick_place(of, p, role)?;
                 self.place(p, role)?;
                 if !matches!(of, Of::Place) {
                     self.owned_place(of, p, role)?;
@@ -451,6 +453,7 @@ impl<'a> V<'a> {
             }
         };
         self.owned_writes(of, Some(&c));
+        self.pick_writes(of, Some(&c))?;
         if closes {
             self.owned_closed(mark)?;
             for l in self.undo.drain(mark..) {

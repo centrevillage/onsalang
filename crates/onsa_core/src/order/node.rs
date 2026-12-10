@@ -126,7 +126,7 @@ impl Walk<'_> {
         // A `Move` and a `Dup` read their place whole (as `paths::reads`);
         // a `Move` leaves its root gone once its place is walked (`Walk::gone`).
         let taken = paths::whole(x).map(|(p, gone)| (Path::of_place(&self.alias, p), gone));
-        if let Some((p, _)) = &taken {
+        for p in taken.iter().flat_map(|t| &t.0) {
             self.reads.push((self.known(p.clone()), true));
         }
         let mut writes = Vec::new();
@@ -153,7 +153,7 @@ impl Walk<'_> {
             writes.into_iter().for_each(|w| self.seen.write(w));
             rest.seen = (at, self.seen.written());
         }
-        if let Some((p, true)) = taken.filter(|_| !self.dead) {
+        if let Some(p) = taken.filter(|t| t.1 && !self.dead).and_then(|t| t.0.into_iter().next()) {
             self.gone.push(self.known(Path { root: p.root, steps: Vec::new() }));
         }
         Ok((Rest { reads: start..self.reads.len(), place: read, ..rest }, pending, arm))

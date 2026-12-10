@@ -96,7 +96,7 @@ mod written;
 
 use facts::Fact;
 use tree::Tree;
-pub(super) use written::loop_at;
+pub(super) use written::{loop_at, wrote};
 
 use super::scope::{Event, Jump};
 use super::{R, Rule, V};
@@ -575,7 +575,8 @@ impl V<'_> {
             }
             let at = std::ptr::from_ref(bottom) as usize;
             if chain.as_ref().is_none_or(|c| c.0 != at) {
-                chain = Path::of_expr(&self.aliases, e).map(|p| Rc::new((at, p)));
+                // Of an alias of a `Pick`, a union: its root is no owned local read.
+                chain = Path::of_expr(&self.aliases, e).and_then(Path::one).map(|p| Rc::new((at, p)));
             }
         }
         (self.owned_elem_of(e), std::mem::replace(&mut self.owned.chain, chain))
@@ -608,6 +609,7 @@ impl V<'_> {
                 Place::Local(_) => return None,
                 Place::Index(b, i, ..) if matches!(**b, Place::Local(_)) => break i,
                 Place::Field(b, _) | Place::Index(b, ..) | Place::Payload(b, ..) => p = b,
+                Place::Pick { .. } => return None,
             }
         };
         let ExprKind::Local(v) = index.kind else { return None };
@@ -685,7 +687,13 @@ impl V<'_> {
             return Err(self.err(Rule::V11, format!("the local `{}` that owns nothing is assigned whole", l.name)));
         }
         let Some(n) = self.owned_here(root) else { return Ok(()) };
-        let (each, path) = (self.owned_each(p), Path::of_place(&self.aliases, p));
+        if let Place::Pick { .. } = p {
+            return self.owned_pick(n, p, role, what);
+        }
+        // Of a place of an owned root, no `Pick`: one path.
+        let paths = Path::of_place(&self.aliases, p);
+        let Some(path) = Path::one(paths) else { return Err(self.err(Rule::V11, "a place of more than one path")) };
+        let each = self.owned_each(p);
         match (whole, role) {
             (true, PlaceRole::Write) if self.owned.kept[n].drops => self.require_dead(n, "assigned whole")?,
             (true, PlaceRole::Write) => {}
@@ -711,6 +719,20 @@ impl V<'_> {
         self.owned.now.set(n, next);
         if role != PlaceRole::Write {
             self.owned_implied(&path);
+        }
+        Ok(())
+    }
+
+    /// Of a `Pick` (V-35) of the owned root `n` used as `role`: each alt is
+    /// required as a path is; a `Move` or a `Drop` of it leaves the root
+    /// opaque, as which alt is gone is not known (its facts of no path).
+    fn owned_pick(&mut self, n: usize, p: &Place, role: PlaceRole, what: &'static str) -> R<()> {
+        for path in Path::of_place(&self.aliases, p) {
+            self.owned_path(n, &path.steps, LIVE, what)?;
+        }
+        if matches!(role, PlaceRole::Move | PlaceRole::Drop) {
+            let s = self.owned.now.get(n);
+            self.owned.now.set(n, s & !(LIVE | THRU | PART) | OPAQUE);
         }
         Ok(())
     }

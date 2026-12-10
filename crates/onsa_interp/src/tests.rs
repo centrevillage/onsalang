@@ -1454,6 +1454,7 @@ mod const_chain;
 mod drops;
 mod exits;
 mod fn_values;
+mod pick;
 mod unset;
 
 /// Run `e` as the value of a function of the locals `locals` (W8-07 U2: a

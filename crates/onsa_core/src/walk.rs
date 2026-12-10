@@ -156,6 +156,13 @@ macro_rules! lists {
                     f($child::Place(b, role));
                     f($child::Expr(i, Eval::Always, Role::Read));
                 }
+                // The choice read, then each alt as the whole (one is used, V-35).
+                Place::Pick { choice, alts } => {
+                    f($child::Expr(choice, Eval::Always, Role::Read));
+                    for a in alts {
+                        f($child::Place(a, role));
+                    }
+                }
             }
         }
 

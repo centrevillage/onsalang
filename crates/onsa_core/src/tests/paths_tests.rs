@@ -79,8 +79,12 @@ fn aliases() -> Table {
 /// The path of the place expression `e`, the same as of its place.
 fn path(e: &Expr) -> Path {
     let t = aliases();
-    let p = Path::of_expr(&t, e).expect("a place");
-    assert_eq!(Path::of_place(&t, &e.as_place().expect("a place")), p, "of the expression and of its place");
+    let p = Path::of_expr(&t, e).and_then(Path::one).expect("a place of one path");
+    assert_eq!(
+        Path::of_place(&t, &e.as_place().expect("a place")),
+        vec![p.clone()],
+        "of the expression and of its place"
+    );
     p
 }
 
@@ -108,7 +112,7 @@ fn an_expression_that_is_no_place_has_no_path() {
         assert_eq!(Path::of_expr(&t, &e), None, "{e:?}");
     }
     let span = x(ExprKind::SpanOf(Box::new(local(XS))));
-    assert_eq!(Path::of_expr(&t, &span), Some(Path { root: XS, steps: Vec::new() }));
+    assert_eq!(Path::of_expr(&t, &span), Some(vec![Path { root: XS, steps: Vec::new() }]));
 }
 
 /// W8-03 C4b3: the base of each link of a chain (`paths::link`) is its
@@ -192,7 +196,7 @@ fn fields_of_one_variant_are_disjoint_and_two_variants_overlap() {
         let e = x(ExprKind::Payload { base: Box::new(local(S)), tag, index: i });
         let p = Path::of_expr(&t, &e).expect("a place");
         assert_eq!(Path::of_place(&t, &Place::Payload(Box::new(Place::Local(S)), tag, i)), p);
-        p
+        Path::one(p).expect("one path")
     };
     let apart = |a: &Path, b: &Path| {
         assert_eq!(disjoint(a, b), disjoint(b, a), "{a:?} {b:?}");

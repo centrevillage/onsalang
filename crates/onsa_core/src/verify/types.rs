@@ -170,7 +170,8 @@ impl<'a> V<'a> {
             (Place::Local(l), PlaceRole::Move) => self.read_local(*l, "moved").map(|_| ()),
             (Place::Local(l), PlaceRole::Dup) => self.read_local(*l, "copied").map(|_| ()),
             (Place::Local(l), PlaceRole::Drop) => self.read_local(*l, "dropped").map(|_| ()),
-            (Place::Field(..) | Place::Payload(..), _) => Ok(()),
+            // A `Pick` is of V-35.
+            (Place::Field(..) | Place::Payload(..) | Place::Pick { .. }, _) => Ok(()),
             (Place::Index(b, i, _, bounds), _) => {
                 if *bounds == Bounds::Known {
                     self.known(i, self.place_ty(b)?)?;

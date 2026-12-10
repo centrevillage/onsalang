@@ -238,7 +238,7 @@ impl<'a> Walk<'a> {
         if let (StmtKind::Assign(_, e), Some(to), false) = (&s.kind, &to, self.dead) {
             let views = |t| self.m.facts(t).views;
             paths::built_reads(&self.alias, e, &self.m.tys, &views, &mut |r| {
-                whole |= paths::meets(r.as_ref(), Some(to))
+                whole |= to.iter().any(|to| paths::meets(r.as_ref(), Some(to)))
             });
         }
         match (opened, &mut s.kind) {
@@ -269,7 +269,7 @@ impl<'a> Walk<'a> {
             }
         }
         self.put(s, &rest, m);
-        if let Some(to) = to {
+        for to in to.into_iter().flatten() {
             let to = self.known(to);
             self.seen.write(to);
         }
@@ -319,8 +319,10 @@ impl<'a> Walk<'a> {
 
     /// Place `p` written, seen.
     fn write(&mut self, p: &Place) {
-        let p = self.known(Path::of_place(&self.alias, p));
-        self.seen.write(p);
+        for p in Path::of_place(&self.alias, p) {
+            let p = self.known(p);
+            self.seen.write(p);
+        }
     }
 
     /// `p`, or `None` when it is of no known place in `f` (`writes::Known`).

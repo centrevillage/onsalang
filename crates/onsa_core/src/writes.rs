@@ -51,9 +51,9 @@ impl Writes {
         let mut all = true;
         for (i, a) in args.iter().enumerate().filter(|(_, a)| a.mode == Mode::Inout) {
             let writes = alias::written(t, &a.expr, &mut |p| {
-                let Some(path) = Path::of_expr(t, p) else { return all = false };
+                let Some(paths) = Path::of_expr(t, p) else { return all = false };
                 let below = g.filter(|_| std::ptr::eq(p, &a.expr)).map_or(&WHOLE[..], |g| self.of(g, i));
-                for s in below {
+                for (path, s) in paths.iter().flat_map(|path| below.iter().map(move |s| (path, s))) {
                     let mut at = path.clone();
                     at.steps.extend(s);
                     f(p, at);
@@ -273,7 +273,7 @@ pub(crate) fn each(w: &Writes, t: &Table, c: Child<'_>, f: &mut dyn FnMut(Option
     match c {
         Child::Expr(x, ..) => {
             if let Some(p) = expr_written(x) {
-                f(Some(Path::of_place(t, p)));
+                Path::of_place(t, p).into_iter().for_each(|p| f(Some(p)));
             }
             if !w.call(x, t, &mut |_, p| f(Some(p))) {
                 f(None);
@@ -283,7 +283,7 @@ pub(crate) fn each(w: &Writes, t: &Table, c: Child<'_>, f: &mut dyn FnMut(Option
         Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
             Part::Stmt(s) => {
                 if let Some(p) = stmt_written(s) {
-                    f(Some(Path::of_place(t, p)));
+                    Path::of_place(t, p).into_iter().for_each(|p| f(Some(p)));
                 }
                 stmt_children(s, &mut |c| each(w, t, c, f));
             }

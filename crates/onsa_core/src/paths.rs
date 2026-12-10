@@ -39,36 +39,46 @@ pub enum Step {
 }
 
 impl Path {
-    /// The path of place `p`, through the aliases and the views of `t`.
-    pub fn of_place(t: &Table, p: &Place) -> Path {
+    /// The paths of place `p`, through the aliases and the views of `t`:
+    /// one, or of a `Pick` (its alias too) one by alt, the union (V-21).
+    pub fn of_place(t: &Table, p: &Place) -> Vec<Path> {
         path(t, p, &[])
     }
 
-    /// The path of expression `e` if the bottom of its chain ([`link`]) is a
+    /// The paths of expression `e` if the bottom of its chain ([`link`]) is a
     /// local, through the aliases and the views of `t`; `None` otherwise. A
     /// view adds no step: `slice(span(a), lo, hi)[c]` is `a[lo + c]`.
-    pub fn of_expr(t: &Table, e: &Expr) -> Option<Path> {
+    pub fn of_expr(t: &Table, e: &Expr) -> Option<Vec<Path>> {
         let mut steps = Vec::new();
         match &bottom(e, &mut steps).kind {
             ExprKind::Local(l) => Some(path(t, &Place::Local(*l), &steps)),
             _ => None,
         }
     }
+
+    /// Of [`Path::of_place`], the path when it is one, not of a `Pick`:
+    /// what a fact or a state of one path is of (V-11).
+    pub fn one(mut paths: Vec<Path>) -> Option<Path> {
+        paths.pop().filter(|_| paths.is_empty())
+    }
 }
 
-/// The path of place `p` and then of `more`, outermost first (as [`bottom`]
+/// The paths of place `p` and then of `more`, outermost first (as [`bottom`]
 /// gives them), its root through the aliases of `t`, and through the span
 /// of one place it is when it has a step (memo 2.5; a local alone is the
-/// view, which a `Let` writes).
-fn path(t: &Table, p: &Place, more: &[Step]) -> Path {
-    let p = alias::resolve(t, p);
-    let mut steps = Vec::new();
-    push_steps(&p, &mut steps);
-    steps.extend(more.iter().rev());
-    match t.viewed(p.root()) {
-        Some(v) if !steps.is_empty() => Path { root: v.root, steps: [&v.steps[..], &steps[..]].concat() },
-        _ => Path { root: p.root(), steps },
-    }
+/// view, which a `Let` writes): one by alt of a `Pick` ([`Place::alts`]).
+fn path(t: &Table, p: &Place, more: &[Step]) -> Vec<Path> {
+    let (p, mut out) = (alias::resolve(t, p), Vec::new());
+    p.alts(&mut |p| {
+        let mut steps = Vec::new();
+        push_steps(p, &mut steps);
+        steps.extend(more.iter().rev());
+        out.push(match t.viewed(p.root()) {
+            Some(v) if !steps.is_empty() => Path { root: v.root, steps: [&v.steps[..], &steps[..]].concat() },
+            _ => Path { root: p.root(), steps },
+        })
+    });
+    out
 }
 
 /// The steps of `p`, outermost last, after `out`'s.
@@ -87,6 +97,8 @@ fn push_steps(p: &Place, out: &mut Vec<Step>) {
             push_steps(b, out);
             out.push(Step::Payload(*tag, *i));
         }
+        // None under a step, nor here ([`Place::alts`], V-35).
+        Place::Pick { .. } => {}
     }
 }
 
@@ -248,7 +260,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
                 let by_ref = args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty));
                 for x in callee.into_iter().chain(by_ref.map(|a| &a.expr)) {
                     match whole(x) {
-                        Some((p, _)) => resolved(t, Path::of_place(t, p), f),
+                        Some((p, _)) => Path::of_place(t, p).into_iter().for_each(|p| resolved(t, p, f)),
                         None => _ = tails(t, x, &mut Vec::new(), tys, views, f),
                     }
                 }
@@ -291,7 +303,7 @@ pub fn whole(e: &Expr) -> Option<(&Place, bool)> {
 fn read(t: &Table, e: &Expr, base: bool, tys: &Types, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     let place = outermost(t, e, base, tys, views, f);
     if let Some((p, _)) = whole(e) {
-        resolved(t, Path::of_place(t, p), f);
+        Path::of_place(t, p).into_iter().for_each(|p| resolved(t, p, f));
     }
     let mut k = 0;
     expr_children(e, &mut |c| {
@@ -351,7 +363,7 @@ pub(crate) fn tails(
     };
     let read = match &x.kind {
         ExprKind::Local(l) => {
-            resolved(t, path(t, &Place::Local(*l), steps), f);
+            path(t, &Place::Local(*l), steps).into_iter().for_each(|p| resolved(t, p, f));
             true
         }
         _ if !views(x.ty) => false,

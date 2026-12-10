@@ -437,6 +437,16 @@ impl<'a> Dumper<'a> {
                 self.place(b);
                 let _ = write!(self.out, ", {vname}, {i})");
             }
+            // `pick(c; p0, p1)`.
+            Place::Pick { choice, alts } => {
+                self.out.push_str("pick(");
+                self.expr(choice);
+                for (k, a) in alts.iter().enumerate() {
+                    self.out.push_str(if k == 0 { "; " } else { ", " });
+                    self.place(a);
+                }
+                self.out.push(')');
+            }
         }
     }
 

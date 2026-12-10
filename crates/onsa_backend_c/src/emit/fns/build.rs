@@ -144,6 +144,7 @@ fn simple(p: &Place) -> bool {
     match p {
         Place::Local(_) => true,
         Place::Field(b, _) | Place::Payload(b, ..) => simple(b),
+        Place::Pick { .. } => false,
         Place::Index(b, i, _, bounds) => {
             *bounds == Bounds::Known
                 && matches!(i.kind, ExprKind::Lit(_) | ExprKind::Const(_) | ExprKind::Local(_))

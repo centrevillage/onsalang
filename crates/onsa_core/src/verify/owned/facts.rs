@@ -54,7 +54,8 @@ impl V<'_> {
                     Some(a) => a.0 == t,
                     None => taken.binary_search(&t).is_err(),
                 };
-                if let Some(path) = Path::of_expr(&self.aliases, x) {
+                // Of a `Pick` (its alias), the paths of its alts: no fact.
+                if let Some(path) = Path::of_expr(&self.aliases, x).and_then(Path::one) {
                     self.owned_fact(&path, x.ty, &keep);
                 }
             }
@@ -77,15 +78,18 @@ impl V<'_> {
         }
         let one = tag_atom(c).is_some();
         for (q, k) in atoms {
-            let Some(path) = Path::of_expr(&self.aliases, q) else { continue };
-            match (then, one) {
-                (true, _) => self.owned_fact(&path, q.ty, &|t| t == k),
-                (false, true) => self.owned_fact(&path, q.ty, &|t| t != k),
-                (false, false) => {
-                    if let Some(n) = self.owned_here(path.root) {
+            let Some(paths) = Path::of_expr(&self.aliases, q) else { continue };
+            let root = paths.first().map(|p| p.root);
+            // Of a `Pick` (its alias), the paths of its alts: no fact, a root still made opaque.
+            match (then, one, Path::one(paths)) {
+                (true, _, Some(path)) => self.owned_fact(&path, q.ty, &|t| t == k),
+                (false, true, Some(path)) => self.owned_fact(&path, q.ty, &|t| t != k),
+                (false, false, _) => {
+                    if let Some(n) = root.and_then(|r| self.owned_here(r)) {
                         self.owned_opaque(n);
                     }
                 }
+                (_, _, None) => {}
             }
         }
     }

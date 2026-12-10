@@ -16,7 +16,7 @@ use crate::walk::{
 /// a place assigned, the places an `inout` argument writes
 /// ([`crate::alias::written`]); past its children (`None`), the local of a
 /// `Let`. A `Move` and a `Drop` change no tag: none.
-pub(super) fn wrote(aliases: &Table, of: Of<'_>, c: Option<&Child<'_>>, each: &mut dyn FnMut(LocalId)) {
+pub(in crate::verify) fn wrote(aliases: &Table, of: Of<'_>, c: Option<&Child<'_>>, each: &mut dyn FnMut(LocalId)) {
     let root = |l: LocalId| resolve(aliases, &Place::Local(l)).root();
     match (of, c) {
         (Of::Stmt(Stmt { kind: StmtKind::Let(l, _), .. }), None) => each(*l),

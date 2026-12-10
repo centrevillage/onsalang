@@ -408,7 +408,8 @@ pub struct Tables {
     consts: Vec<Option<Iv>>,
     /// By `FnId`: the value of a body of no statement, of a literal or a
     /// constant (`len` of an array); a constant read when asked, so that a
-    /// constant may call one and one return a constant.
+    /// constant may call one and one return a constant. Empty of
+    /// [`const_int`]: a call returns none.
     rets: Vec<Option<Atom>>,
     below: Below,
     /// By (function, parameter): the values its callers give it, of the
@@ -461,11 +462,12 @@ pub fn tables(m: &Module) -> Tables {
 /// The value of the constant `c` of `m`, of `U8`, `U16` or `U32`, when its
 /// interval ([`Tables::consts`]) is one value: the one reading of the
 /// integer of a named constant, of the lowering's `effects::in_range` and
-/// of the intervals (D-15). Of the constants it reads alone; in the
-/// lowering, of the bodies of the functions lowered so far.
+/// of the intervals (D-15). Of the constants it reads alone, no return of
+/// a function read (its table not made at each call: in the lowering the
+/// bodies are not all lowered, W8-06 U6).
 pub fn const_int(m: &Module, c: ConstId) -> Option<u64> {
     let mut t =
-        Tables { consts: vec![None; m.consts.len()], rets: rets(m), below: Below::new(), params: HashMap::new() };
+        Tables { consts: vec![None; m.consts.len()], rets: Vec::new(), below: Below::new(), params: HashMap::new() };
     consts(m, &mut t, [c.0 as usize]);
     t.consts.get(c.0 as usize).copied().flatten().and_then(Iv::value)
 }
@@ -516,7 +518,7 @@ fn indexed(p: &Place) -> Option<LocalId> {
     match p {
         Place::Local(l) => Some(*l),
         Place::Index(b, ..) => indexed(b),
-        Place::Field(..) | Place::Payload(..) => None,
+        Place::Field(..) | Place::Payload(..) | Place::Pick { .. } => None,
     }
 }
 

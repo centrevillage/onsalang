@@ -110,7 +110,7 @@ impl<'a> V<'a> {
     fn keys(&self, p: &Place, s: LocalId, loops: &[Loop], used: &mut Vec<LocalId>) -> R<Option<(Vec<Key>, CTy)>> {
         let base = match p {
             Place::Local(l) => return if *l == s { Ok(Some((Vec::new(), self.local_ty(s)?))) } else { Ok(None) },
-            Place::Payload(..) => return Ok(None),
+            Place::Payload(..) | Place::Pick { .. } => return Ok(None),
             Place::Field(b, _) | Place::Index(b, ..) => b,
         };
         let Some((mut keys, t)) = self.keys(base, s, loops, used)? else { return Ok(None) };

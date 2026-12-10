@@ -220,11 +220,11 @@ impl<'a> V<'a> {
             // Of a local seen, a `Let` writes it (a second definition, V-04).
             let first = |l: &LocalId| !self.visible[l.0 as usize];
             let (seen, known) = (&mut n.seen, &n.known);
-            let known = |p| known.path(Path::of_place(&self.aliases, p));
+            let mut write = |p| Path::of_place(&self.aliases, p).into_iter().for_each(|p| seen.write(known.path(p)));
             match &s.kind {
                 StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l) => seen.declare(*l),
-                StmtKind::Let(l, _) => seen.write(known(&Place::Local(*l))),
-                StmtKind::Assign(p, _) => seen.write(known(p)),
+                StmtKind::Let(l, _) => write(&Place::Local(*l)),
+                StmtKind::Assign(p, _) => write(p),
                 _ => {}
             }
         }
@@ -264,7 +264,7 @@ impl<'a> V<'a> {
         }
         let (to, mut meets) = (Path::of_place(&self.aliases, p), false);
         paths::built_reads(&self.aliases, e, &self.m.tys, &views, &mut |r| {
-            meets |= paths::meets(r.as_ref(), Some(&to))
+            meets |= to.iter().any(|to| paths::meets(r.as_ref(), Some(to)))
         });
         if meets {
             self.fail(Rule::V13, None, "a value made where it is assigned reads its place as it is made".to_string())?;

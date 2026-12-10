@@ -117,7 +117,7 @@ fn zero_index(p: &mut Place) {
     match p {
         Place::Index(_, i, ..) => i.kind = ExprKind::Lit(Lit::Int(0)),
         Place::Field(b, _) | Place::Payload(b, ..) => zero_index(b),
-        Place::Local(_) => {}
+        Place::Local(_) | Place::Pick { .. } => {}
     }
 }
 

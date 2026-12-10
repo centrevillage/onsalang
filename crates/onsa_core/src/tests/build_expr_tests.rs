@@ -258,7 +258,9 @@ fn a_build_meets_the_place_it_is_assigned_to_by_its_body() {
         let t = crate::alias::table(&m.fns[0], &m.tys);
         let mut met = false;
         crate::paths::built_reads(&t, &e, &m.tys, &|_| false, &mut |r| {
-            met |= crate::paths::meets(r.as_ref(), Some(&crate::paths::Path::of_place(&t, &Place::Local(XS))))
+            met |= crate::paths::Path::of_place(&t, &Place::Local(XS))
+                .iter()
+                .any(|p| crate::paths::meets(r.as_ref(), Some(p)))
         });
         assert_eq!(met, meets, "{e:?}");
         let (body, _) = super::normalized_body(&m, &m.fns[0]).expect("normalized");

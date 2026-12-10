@@ -75,8 +75,9 @@ pub(super) struct Aliased {
     /// an arm).
     log: Vec<(usize, usize, Option<Span>)>,
     /// The place of the use the next local is the root of, made at the
-    /// outermost `Field` or `Index` ([`V::alias_chain`]).
-    chain: Option<Path>,
+    /// outermost `Field` or `Index` ([`V::alias_chain`]): the paths of its
+    /// alts, of a `Pick`.
+    chain: Option<Vec<Path>>,
     /// The places the `inout` arguments and the `Move`s of the `move`
     /// arguments of the calls being walked write, each with the root it is
     /// written through.
@@ -93,11 +94,12 @@ pub(super) struct Aliased {
     exits: Vec<(usize, Option<Writes>)>,
 }
 
-/// An alias, once its `Alias` is walked: the path of its place, the alias
-/// at the root of that place, and the number of the loops around its `Alias`.
+/// An alias, once its `Alias` is walked: the paths of its place (of a
+/// `Pick`, one by alt: the union; none before), the alias at the root of
+/// that place, and the number of the loops around its `Alias`.
 #[derive(Clone, Default)]
 struct Named {
-    path: Option<Path>,
+    path: Vec<Path>,
     via: Option<usize>,
     depth: usize,
 }
@@ -222,7 +224,7 @@ impl Aliased {
 
     /// Alias `k` out of `roots`: no write looks at it again.
     fn forget(&mut self, k: usize) {
-        let Some(root) = self.named[k].path.as_ref().map(|p| p.root) else { return };
+        let Some(root) = self.named[k].path.first().map(|p| p.root) else { return };
         if let Some(ks) = self.roots.get_mut(&root)
             && let Ok(i) = ks.binary_search(&k)
         {
@@ -356,18 +358,18 @@ impl V<'_> {
         let Some(k) = a.slot(l) else { return };
         let path = Path::of_place(&self.aliases, p);
         // Named once: a second `Alias` is rejected first (`V::stmt`), a loop walked once.
-        // One with no use is no alias any write looks at.
-        if a.left[k] > 0 {
-            let ks = a.roots.entry(path.root).or_default();
+        // One with no use is no alias any write looks at. The alts of a `Pick` are of one root.
+        if let Some(root) = path.first().map(|p| p.root).filter(|_| a.left[k] > 0) {
+            let ks = a.roots.entry(root).or_default();
             ks.insert(ks.partition_point(|&j| j < k), k);
         }
         // Of none remembered yet: only one named is.
-        a.named[k] = Named { path: Some(path), via: a.slot(p.root()), depth: a.loops.len() };
+        a.named[k] = Named { path, via: a.slot(p.root()), depth: a.loops.len() };
     }
 
     /// Before the parts of a `Field` or an `Index` of place `path`: of the
     /// outermost, the place of the use its root is.
-    pub(super) fn alias_chain(&mut self, path: impl FnOnce(&crate::alias::Table) -> Option<Path>) {
+    pub(super) fn alias_chain(&mut self, path: impl FnOnce(&crate::alias::Table) -> Option<Vec<Path>>) {
         let a = &mut self.aliased;
         if !a.lost.is_empty() && a.chain.is_none() {
             a.chain = path(&self.aliases);
@@ -383,16 +385,19 @@ impl V<'_> {
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
         let (a, dead) = (&mut self.aliased, self.reach.dead);
         let depth = a.named[k].depth;
-        if let (false, Some(at)) = (dead, chain.or_else(|| a.named[k].path.clone())) {
-            if a.lost[k].iter().any(|w| !disjoint(w, &at)) {
+        let at = chain.unwrap_or_else(|| a.named[k].path.clone());
+        if !dead {
+            if a.lost[k].iter().any(|w| at.iter().any(|at| !disjoint(w, at))) {
                 let msg = format!("the alias {} used after a place it names was written not through it", l.0);
                 return Err(self.err(Rule::V21, msg));
             }
             let n = a.loops.len();
-            if let Some(inner) = a.loops.last_mut().filter(|_| depth < n)
-                && !inner.uses.contains(&(k, at.clone()))
-            {
-                inner.uses.push((k, at));
+            if let Some(inner) = a.loops.last_mut().filter(|_| depth < n) {
+                for at in at {
+                    if !inner.uses.contains(&(k, at.clone())) {
+                        inner.uses.push((k, at));
+                    }
+                }
             }
         }
         let Some(left) = a.left[k].checked_sub(1) else {
@@ -413,7 +418,9 @@ impl V<'_> {
         if self.aliased.lost.is_empty() {
             return Ok(());
         }
-        self.alias_write(p.root(), &Path::of_place(&self.aliases, p));
+        for path in Path::of_place(&self.aliases, p) {
+            self.alias_write(p.root(), &path);
+        }
         Ok(())
     }
 
@@ -429,7 +436,7 @@ impl V<'_> {
         let pending = &mut self.aliased.pending;
         self.m.writes.call(e, &self.aliases, &mut |p, path| pending.extend(p.place_root().map(|root| (root, path))));
         for p in moved_args(e).filter_map(|a| expr_written(a)) {
-            pending.push((p.root(), Path::of_place(&self.aliases, p)));
+            pending.extend(Path::of_place(&self.aliases, p).into_iter().map(|path| (p.root(), path)));
         }
     }
 
@@ -477,8 +484,7 @@ impl V<'_> {
         }
         for i in 0..a.roots.get(&path.root).map_or(0, Vec::len) {
             let k = a.roots[&path.root][i];
-            let Some(named) = a.named[k].path.as_ref() else { continue };
-            if !disjoint(named, path) && !a.through(root, k) {
+            if a.named[k].path.iter().any(|named| !disjoint(named, path)) && !a.through(root, k) {
                 a.remember(k, path, at);
             }
         }

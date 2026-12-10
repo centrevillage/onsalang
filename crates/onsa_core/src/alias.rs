@@ -162,11 +162,27 @@ pub fn written<'a>(t: &'a Table, e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) -> bo
 
 /// `p` with its root replaced by the place it names, when it is an alias
 /// of `t` (`r[0]` of `Alias(r, g[i])` is `g[i][0]`).
+/// A `Pick` the root names is put at the top, a step under it taken to each
+/// alt (`r.0` of `Alias(r, pick(c; a, b))` is `pick(c; a.0, b.0)`): the
+/// place is the union of the alts (V-21, V-35).
 pub fn resolve(t: &Table, p: &Place) -> Place {
     match p {
         Place::Local(l) => t.0.get(l).cloned().unwrap_or(Place::Local(*l)),
-        Place::Field(b, i) => Place::Field(Box::new(resolve(t, b)), *i),
-        Place::Index(b, i, at, bounds) => Place::Index(Box::new(resolve(t, b)), i.clone(), *at, *bounds),
-        Place::Payload(b, tag, i) => Place::Payload(Box::new(resolve(t, b)), *tag, *i),
+        Place::Field(b, i) => under(resolve(t, b), &|b| Place::Field(Box::new(b), *i)),
+        Place::Index(b, i, at, bounds) => under(resolve(t, b), &|b| Place::Index(Box::new(b), i.clone(), *at, *bounds)),
+        Place::Payload(b, tag, i) => under(resolve(t, b), &|b| Place::Payload(Box::new(b), *tag, *i)),
+        Place::Pick { choice, alts } => {
+            Place::Pick { choice: choice.clone(), alts: alts.iter().map(|a| resolve(t, a)).collect() }
+        }
+    }
+}
+
+/// The step `step` of `b`, under each alt of a `Pick`.
+fn under(b: Place, step: &dyn Fn(Place) -> Place) -> Place {
+    match b {
+        Place::Pick { choice, alts } => {
+            Place::Pick { choice, alts: alts.into_iter().map(|a| under(a, step)).collect() }
+        }
+        b => step(b),
     }
 }
