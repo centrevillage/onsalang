@@ -1,0 +1,53 @@
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} { k }
+}
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+pub struct V {
+  w: W,
+  b: Buf[F32],
+}
+pub struct WO {
+  o: Option[Buf[F32]],
+  b: Buf[F32],
+}
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} { k }
+pub fn consume3(move w: W, b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+pub fn consume4(move w: W, j: U32, k: U32) -> U32 uses {Alloc} { j + k }
+pub fn consume_r(k: U32, move w: W) -> U32 uses {Alloc} { k }
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} { k }
+pub fn consume_b4(move b: Buf[F32], j: U32, k: U32) -> U32 uses {Alloc} { j + k }
+pub fn consume_rb(k: U32, move b: Buf[F32]) -> U32 uses {Alloc} { k }
+pub fn take3(move b: Buf[F32], c: Buf[F32]) -> U32 uses {Alloc} { c.len() }
+pub fn eat(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+pub fn len_of(b: Buf[F32]) -> U32 { b.len() }
+pub fn len2(x: W2) -> U32 { x.b.len() }
+pub fn g(a: U32, k: U32) -> U32 { a + k }
+pub fn g2(a: Bool, k: U32) -> U32 { k }
+pub fn bump(inout n: U32) -> U32 { n = n + 1
+  n }
+pub fn mk() -> W uses {Alloc} { W { buf: Buf.zeroed(2), n: 0 } }
+pub fn mk2() -> W2 uses {Alloc} { W2 { a: Buf.zeroed(2), b: Buf.zeroed(3) } }
+pub fn mkv() -> V uses {Alloc} { V { w: mk(), b: Buf.zeroed(3) } }
+pub fn mko() -> WO uses {Alloc} { WO { o: Some(Buf.zeroed(2)), b: Buf.zeroed(3) } }
+pub fn consume2(move w: W, k: Bool) -> U32 uses {Alloc} { 1 }
+pub fn two(move w: W, move v: W, k: U32) -> U32 uses {Alloc} { k }
+pub fn bumpw(inout w: W, k: U32) -> U32 { w.n = w.n + k
+  w.n }
+pub fn mk_n(n: U32) -> W uses {Alloc} { W { buf: Buf.zeroed(2), n: n } }
+pub struct Pair {
+  a: W,
+  n: U32,
+}
+pub fn pass_s(move x: Str, k: U32) -> Str { x }
+pub fn f(move s: Str) -> Str {
+  match s {
+    x => pass_s(s, x.len()),
+  }
+}
