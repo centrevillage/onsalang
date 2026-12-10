@@ -140,6 +140,18 @@ impl Ctx {
     }
 }
 
+/// What the local `l` has in the clocks where a name (`caret` false) or a `^name` (`caret` true) of it is read: the one judgment of `clock_of`, `hoist::stage_of` and `rate::entering` (D-15). A `^name` has what the
+/// `let` it reads has (§11.3, S-1249: "`^名前` で読む `let` … のクロックは、読む側の式のクロックを決める"). What `known` lacks is `Const`: a `let` that no clock has yet (a name of a loop that `ring_clock` is clocking enters nothing),
+/// and the binding of an arm inside `root` when `root` is clocked whole (its clock is that of the object and the guards, which `root` holds as operands, so it adds nothing to the join; a part of `root` that is clocked on
+/// its own gets the clock of the binding from `kids`, as `reads_of_events` does). Any other local without a clock is an internal error (a `^name` of one is `Const`).
+pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId, caret: bool) -> Result<Seen, Fault> {
+    match known.get(&l) {
+        Some(seen) => Ok(*seen),
+        None if caret || body.bound_within(l, root) => Ok(Seen::both(Clock::Const)),
+        None => Err(Fault::Internal("a local with no clock")),
+    }
+}
+
 /// The clock of `e` (the clock it is *read* at, §11.3: `e at k` has the clock `k`; a condition on it is decided by this clock, S-1166): the
 /// fastest of the names in it. The stage it is made in is [`super::hoist::stage_of`], which sees through `at` for a value of the
 /// parameter kinds alone (S-1196). A name has the clock its local has so far
@@ -198,20 +210,15 @@ pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
                     .ok_or(Fault::Unavailable("a clock the evaluator has not")),
             }
         }
-        // `^name` of a name of an event is read at the events of that name (`prev~(^d)` ticks when `d` gives one, §11.11); any other has no clock of its own (`sample`, §11.3).
+        // `^name` has the clock of the `let` it reads (§11.3: it decides the clock of the reader; a name of an event is read at the events of that name, `prev~(^d)` ticks when `d` gives one, §11.11).
         ExprKind::Feedback(_) => match body.target(e) {
-            Ok(Target::Local(l)) => match known.get(l).and_then(|seen| seen.read) {
-                Some(c @ Clock::Event(_)) => Ok(c),
-                _ => Ok(Clock::Const),
-            },
+            Ok(Target::Local(l)) => Ok(seen_local(body, known, root, *l, true)?.read.unwrap_or(Clock::Const)),
             _ => Ok(Clock::Const),
         },
         ExprKind::Path(_) | ExprKind::Field { .. } if body.names(e) => match body.target(e)? {
-            Target::Local(l) => match known.get(l) {
-                Some(seen) => seen.read.ok_or(Fault::Unavailable("a clock the evaluator has not")),
-                None if body.bound_within(*l, root) => Ok(Clock::Const),
-                None => Err(Fault::Internal("a local with no clock")),
-            },
+            Target::Local(l) => seen_local(body, known, root, *l, false)?
+                .read
+                .ok_or(Fault::Unavailable("a clock the evaluator has not")),
             _ => Ok(Clock::Const),
         },
         _ => body.ast.sub_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {

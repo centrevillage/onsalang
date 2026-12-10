@@ -1,0 +1,112 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.11"]
+
+// The clock of a `^name` (a loop it enters too) and of the binding of a `match` chosen by it, in the first argument of a delay (S-1249, §11.3): "`^名前` で読む `let` のクロックは、読む側の式のクロックを決める". `^y` has the clock of the `let y`, so a part of the
+// first argument that reads it is of that clock: of `sample` when `y` is, and then the event value `p` in it is the last value where it is written (the part is no part of an event clock); of the event clock when `y` is of `init`,
+// and then `(p * ^y) at sample` is a computed part of the event stage that has a `^name`, the value of the end of the stage. A binding of a plain `match` has the clock of the object, which `^h` gives it here.
+// `GS = 1 .. 9`, the event `x` when `x % 3 != 0`, `p = prev~(^d)`, `d` is below the delay: PB = 0 0 1 1 2 4 4 5 7 is `p` at the place where it is written (before the event of the sample), PA = 0 1 1 2 4 4 5 7 7 the value
+// of the end of the stage. The delay gives the stored value of the sample before (the first is 0), so each table is the stored values shifted by one.
+
+const GS: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+const ZS: [U32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow direct(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~((p * ^y) at sample)
+  let d = gen_ev~(x)
+  let y: U32 = x
+  q
+}
+
+pub flow direct_init(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~((p * ^y) at sample)
+  let d = gen_ev~(x)
+  let y: U32 = k
+  q
+}
+
+flow cnt() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+pub flow ring_slow(x: U32 at sample) -> U32 at sample {
+  let c = prev~(^c + ^y)
+  let y = cnt~().down~(2)
+  (c at sample) + x * 0
+}
+
+pub flow ring_two(x: U32 at sample) -> U32 at sample {
+  let a = prev~(^b)
+  let b = prev~(a + ^y)
+  let y = cnt~().down~(2)
+  (b at sample) + x * 0
+}
+
+pub flow subj_caret(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match ^h { v if v > 0 => (p * v) at sample, _ => p at sample })
+  let d = gen_ev~(x)
+  let h: U32 = k
+  q
+}
+
+test "S-1249: ^y of a let of sample makes (p * ^y) at sample an expression of sample, so p is the value where it is written" {
+  // `y = x` is of `sample`, so `p * ^y` is of `sample` (§11.3: the clock of a `let` read by `^` decides the clock of the reader) and no part of an event clock: `p` is PB. Stored PB * x = 0 0 3 4 10 24 28 40 63.
+  let a = direct.render(GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 0, 3, 4, 10, 24, 28, 40]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+  }
+}
+
+test "S-1249: ^y of a let of init makes (p * ^y) at sample a part of the event clock that has a ^name: the value of the end of the stage" {
+  // `y = k` is of `init`, so `p * ^y` is a computed part of the event stage with a `^name`: PA * k. k = 2: stored 0 2 2 4 8 8 10 14 14; k = 3: stored 0 3 3 6 12 12 15 21 21.
+  let a = direct_init.render(direct_init.Config { k: 2 }, GS, 8.0)
+  let b = direct_init.render(direct_init.Config { k: 3 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 2, 2, 4, 8, 8, 10, 14]
+  let wb: [U32; 9] = [0, 0, 3, 3, 6, 12, 12, 15, 21]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+  }
+}
+
+test "S-1249: a match whose object is ^h of init, with a guard on the binding: the binding is of init, and reading it in a part of the event clock counts as writing ^h" {
+  // `v` is the binding of the object `^h` (`init`, the clock of `h`), `v > 0` holds for k = 3: `(p * v) at sample` = PA * 3 as a part of the event stage that has a `^name` (stored 0 3 3 6 12 12 15 21 21). k = 0 takes the arm `p at sample` = PB.
+  let a = subj_caret.render(subj_caret.Config { k: 3 }, GS, 8.0)
+  let b = subj_caret.render(subj_caret.Config { k: 0 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 3, 3, 6, 12, 12, 15, 21]
+  let wb: [U32; 9] = [0, 0, 0, 1, 1, 2, 4, 4, 5]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+  }
+}
+
+test "S-1249: a loop that reads ^y of a let of sample / 2 ticks with the clock that enters it, the clock of that let" {
+  // `y = cnt~().down~(2)` is 1 2 3 4 at the ticks of `sample / 2` (the samples 0 2 4 6). The loop `c = prev~(^c + ^y)` is entered by `^y` (§11.3: "外から入る被演算子の刻みのクロック"), so it ticks with `sample / 2`: `^c` is `c`
+  // (the output of the delay, the stored value of the tick before) and the delay stores c + y: c = 0 1 3 6 at the ticks. `c at sample` holds each value for 2 samples.
+  let a = ring_slow.render(ZS, 8.0)
+  let wa: [U32; 8] = [0, 0, 1, 1, 3, 3, 6, 6]
+  for i in 0 ..< 8 {
+    assert a.out[i] == wa[i]
+  }
+}
+
+test "S-1249: two lets that read each other, one of them reads ^y of a let of sample / 2: both tick with the clock of that let" {
+  // The loop of `a = prev~(^b)` and `b = prev~(a + ^y)` is entered by `^y` alone (`y` = 1 2 3 4 at the samples 0 2 4 6), so both delays tick with `sample / 2`: at the tick j, `a` is `b` of the tick before and `b` is
+  // `a + y` of the tick before: a = 0 0 1 2, b = 0 1 2 4 (b3 = a2 + y2 = 1 + 3). `b at sample` holds each value for 2 samples.
+  let a = ring_two.render(ZS, 8.0)
+  let wa: [U32; 8] = [0, 0, 1, 1, 2, 2, 4, 4]
+  for i in 0 ..< 8 {
+    assert a.out[i] == wa[i]
+  }
+}

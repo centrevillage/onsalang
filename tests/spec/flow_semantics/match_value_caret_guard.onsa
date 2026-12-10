@@ -1,0 +1,96 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§11.3", "§11.5"]
+
+// What a delay stores in an arm of a `match` / `match~` in the body of a flow whose guard reads `^h` (S-1249, §11.3, §11.5). A binding of a `match` chosen by `^name` counts as writing `^name`, but only a computed
+// part *of an event clock* that reads it is the value of the end of the stage; the clock of a binding of a plain `match` is that of the object alone, and that of a `match~` is the fastest of the object and the guards
+// up to its arm. Here the object is `x` (`sample`), so `v` is of `sample` and `(p * v) at sample` is an expression of `sample`, not a part of the event: its `p` (a name of an event with no `^name` written in a part
+// of an event clock) is the last value at the place where it is written, like `p at sample`. `^h` is of `init` (the clock of its `let`), so the guard `v > ^h` is of `sample`.
+// `GS = 1 .. 9`, the event `x` when `x % 3 != 0`, `p = prev~(^d)`, `d` is below the delay: PB = 0 0 1 1 2 4 4 5 7 is `p` at the place where it is written (before the event of the sample), PA = 0 1 1 2 4 4 5 7 7 the value
+// of the end of the stage (the tables of event_saved_match_values.onsa). The delay gives the stored value of the sample before (the first is 0), so each table is the stored values shifted by one.
+
+const GS: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow caret_guard(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match x { v if v > ^h => (p * v) at sample, _ => p at sample })
+  let d = gen_ev~(x)
+  let h: U32 = k
+  q
+}
+
+pub flow tilde_guard(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match~ x { v if v > ^h => (p * v) at sample, _ => (p at sample) + prev~(x) * 0 })
+  let d = gen_ev~(x)
+  let h: U32 = k
+  q
+}
+
+pub flow guard_plain(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match x { v if v > k => (p * v) at sample, _ => p at sample })
+  let d = gen_ev~(x)
+  q
+}
+
+pub flow caret_other(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match x { v if v > ^h => (p at sample) * 2, _ => p at sample })
+  let d = gen_ev~(x)
+  let h: U32 = k
+  q
+}
+
+test "S-1249: the binding of a match chosen by ^h in a guard is of the clock of the object, so (p * v) at sample is an expression of sample and p is the value where it is written" {
+  // `v` is the binding of `x` (`sample`): `(p * v) at sample` has no part of an event clock, so `p` is PB (§11.3: the other reads of an event are the value where they are written). Stored: the arm `(p * v) at sample` = PB * x
+  // when x > k, else `p at sample` = PB. PB * x = 0 0 3 4 10 24 28 40 63. k = 4 (x > 4 from the fifth sample): stored 0 0 1 1 10 24 28 40 63; k = 0: PB * x; k = 9: no x above it, PB.
+  let a = caret_guard.render(caret_guard.Config { k: 4 }, GS, 8.0)
+  let b = caret_guard.render(caret_guard.Config { k: 0 }, GS, 8.0)
+  let c = caret_guard.render(caret_guard.Config { k: 9 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 0, 1, 1, 10, 24, 28, 40]
+  let wb: [U32; 9] = [0, 0, 0, 3, 4, 10, 24, 28, 40]
+  let wc: [U32; 9] = [0, 0, 0, 1, 1, 2, 4, 4, 5]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+    assert c.out[i] == wc[i]
+  }
+}
+
+test "S-1249: the same in a match~, whose binding is of the fastest clock of the object and of the guards up to its arm (sample)" {
+  // `match~ x { v if v > ^h => … }`: the object is of `sample` and so is the guard (`v` of `sample`, `^h` of `init`), so `v` is of `sample` (§11.5) and `(p * v) at sample` reads `p` where it is written, as the `match` above does.
+  // The other arm is `(p at sample) + prev~(x) * 0` = PB. Same values as above: k = 4 mixes the two arms, k = 0 takes the first all the time.
+  let a = tilde_guard.render(tilde_guard.Config { k: 4 }, GS, 8.0)
+  let b = tilde_guard.render(tilde_guard.Config { k: 0 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 0, 1, 1, 10, 24, 28, 40]
+  let wb: [U32; 9] = [0, 0, 0, 3, 4, 10, 24, 28, 40]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+  }
+}
+
+test "controls: a guard that reads no ^name, and one that reads ^h while the arm reads no binding, give the value where p is written" {
+  // guard_plain: no `^name` anywhere in the `match`, `(p * v) at sample` = PB * x when x > k: k = 4 is `0 0 0 1 1 10 24 28 40`, k = 0 is PB * x.
+  // caret_other: the guard reads `^h` but the arm `(p at sample) * 2` reads no binding: 2 * PB when x > k, else PB. k = 4: stored 0 0 1 1 4 8 8 10 14; k = 0: 2 * PB = 0 0 2 2 4 8 8 10 14.
+  let a = guard_plain.render(guard_plain.Config { k: 4 }, GS, 8.0)
+  let b = guard_plain.render(guard_plain.Config { k: 0 }, GS, 8.0)
+  let c = caret_other.render(caret_other.Config { k: 4 }, GS, 8.0)
+  let d = caret_other.render(caret_other.Config { k: 0 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 0, 1, 1, 10, 24, 28, 40]
+  let wb: [U32; 9] = [0, 0, 0, 3, 4, 10, 24, 28, 40]
+  let wc: [U32; 9] = [0, 0, 0, 1, 1, 4, 8, 8, 10]
+  let wd: [U32; 9] = [0, 0, 0, 2, 2, 4, 8, 8, 10]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+    assert c.out[i] == wc[i]
+    assert d.out[i] == wd[i]
+  }
+}

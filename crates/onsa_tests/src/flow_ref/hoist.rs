@@ -34,7 +34,7 @@ use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
 
 use super::arm_reads;
 use super::expr::{Frame, LOW_STACK, Stop};
-use super::flow::{Clock, Known, Seen, clock_of, join};
+use super::flow::{Clock, Known, Seen, clock_of, join, seen_local};
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
@@ -70,15 +70,27 @@ fn atom(body: &Body, e: ExprId) -> bool {
 /// Does `e` hold a `^name` that counts (§11.3, S-1249: "対象とガードの中の、入れ子の遅延の第 1 引数の中の `^名前` は、その遅延の出力なので数えない")? The `^name` in the first argument of a delay inside `e` is the output of that delay, not read by `e`:
 /// `prev~(^d)` is a delay of the clock of `d` and holds no `^name` that moves what it is in. (`feedback` is every `^name`, which the loops of the clocks follow.)
 pub(super) fn caret(body: &Body, e: ExprId) -> bool {
+    caret_where(body, e, &|_| true)
+}
+
+/// [`caret`] with a test of the `^name` itself: does `e` hold one that counts and that `test` takes?
+fn caret_where(body: &Body, e: ExprId, test: &dyn Fn(ExprId) -> bool) -> bool {
     if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) {
-        return true;
+        return test(e);
     }
     let head = chain_of(body, e).ok().flatten().map_or(e, |c| c.head);
     let first = match (matches!(body.ast.expr(head).kind, ExprKind::Call { .. }), body.called(head)) {
         (true, Ok(Called::Builtin(FlowBuiltin::Delay(_)))) => args_of(body, head).into_iter().nth(Delay::SAVED),
         _ => None,
     };
-    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret(body, x))
+    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret_where(body, x, test))
+}
+
+/// Does a condition of `e` (`conditions`: the condition of an `if`, the left side of `&&` / `||`, the object and the guards of a `match`) read a `^name` of a `let` that the stage `here` makes, or a later one? The value is not
+/// there where the walk is (S-1244: it is of the end of its stage), so what the condition chooses is not decided by this stage's walk: a branch or an arm is read where it is reached, by a stage after the `let` of the name.
+fn caret_late(body: &Body, known: &Known, root: ExprId, e: ExprId, here: Clock) -> bool {
+    let late = |c: ExprId| stage_of(body, known, root, c).is_ok_and(|s| s >= here);
+    conditions(body, e).into_iter().any(|c| caret_where(body, c, &late))
 }
 
 pub(super) fn feedback(body: &Body, e: ExprId) -> bool {
@@ -159,16 +171,12 @@ pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
             parameter => Ok(parameter),
         },
         K::Path(_) | K::Field { .. } if body.names(e) => match body.target(e)? {
-            Target::Local(l) => match known.get(l) {
-                Some(seen) => Ok(seen.stage),
-                None if body.bound_within(*l, root) => Ok(Clock::Const),
-                None => Err(Fault::Internal("a local with no clock")),
-            },
+            Target::Local(l) => Ok(seen_local(body, known, root, *l, false)?.stage),
             _ => Ok(Clock::Const),
         },
-        // S-1244 (§11.2, §11.3): `^name` is of the stage its name is made at (the clock it is read at stays that of the reader, `clock_of`), so a part of it in the first argument of a delay is made by that stage.
+        // S-1244 (§11.2, §11.3): `^name` is of the stage its name is made at (`clock_of` gives the clock it is read at), so a part of it in the first argument of a delay is made by that stage.
         K::Feedback(_) => match body.target(e) {
-            Ok(Target::Local(l)) => Ok(known.get(l).map_or(Clock::Const, |seen| seen.stage)),
+            Ok(Target::Local(l)) => Ok(seen_local(body, known, root, *l, true)?.stage),
             _ => Ok(Clock::Const),
         },
         _ => {
@@ -260,7 +268,7 @@ fn decides(
     (cc, g): (Clock, Clock),
     here: Clock,
 ) -> Result<bool, Fault> {
-    if g > here {
+    if g > here || caret_late(body, known, root, e, here) {
         return Ok(false);
     }
     if cc != Clock::Const {

@@ -378,8 +378,12 @@ impl<'a> Frame<'a> {
                 out.push((e, Vec::new(), v.clone()));
             }
         }
-        for x in body.ast.sub_exprs(e) {
-            self.reads_of_events(known, (root, chosen), x, out);
+        // The parts of `e` with the clocks of the names in scope in each (an arm binding has the clock of the object, §11.5): `p * v` in the arm of `match x { v … }` is of `sample`, whatever `v` is read for.
+        // (A part inside a `par` has no clock without the index of the `par`, which `known` has not here (`clock_of` stops at it): its operands are read with the clocks `known` has.)
+        let parts = kids(&body, known, root, e, Clock::Const)
+            .unwrap_or_else(|_| body.ast.sub_exprs(e).into_iter().map(|x| (x, known.clone(), Clock::Const)).collect());
+        for (x, inner, _) in parts {
+            self.reads_of_events(&inner, (root, chosen), x, out);
         }
     }
 }

@@ -1,0 +1,214 @@
+// onsa.toml
+// [package]
+// name = "match_value_range_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "mvr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2", "§13.4"]
+//
+// # W8-06 U5n/t (§3.5, §9.2, §13.4): the index that is the value of a `match` is checked against every arm that can give it, not only the first arm. §9.2: a subscript out of range panics (a place that is read by `xs[i]`
+// # with `i` out of `0 ..< 4` here); §3.5: only the arm that is taken is evaluated, so the arm whose value is out of range panics when it is taken and the others do not. Every function holds `xs = [10, 20, 30, 40]`
+// # (so `xs[i]` is `10 * (i + 1)` for `i < 4`) and the first arm of each `match` is in range, so a check that looks at the first arm only would pass the index of the other arms. The values and the panics are
+// # worked out by hand; where the index is out of range the status is 1, `panic_message` is "index out of range" and `panic_line` is the line of the subscript (the `match` is written on it, or `xs[j]` is).
+//
+// # `idx_literal`: `0 => 1, 1 => 5, _ => 2`: 0 gives xs[1] = 20; 1 gives xs[5], out of range; 2 and 9 give xs[2] = 30.
+// [[test.host]]
+// name = "c: the index is a match of literals, the second arm is out of range"
+// target = "host"
+// fn = "match_value_range_c.idx_literal"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 20 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 1 }, status = 1, panic_message = "index out of range", panic_line = 105 },
+// ]
+//
+// # `idx_guard`: `n if n > 2 => n, _ => 0`: the arm of the guard gives `k` itself. 0, 1 and 2 give xs[0] = 10; 3 gives xs[3] = 40; 4 and 100 give xs[4] and xs[100], out of range.
+// [[test.host]]
+// name = "c: the index is a match with a guard whose arm gives the subject"
+// target = "host"
+// fn = "match_value_range_c.idx_guard"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 40 },
+//   { call = "fn", args = { k = 4 }, status = 1, panic_message = "index out of range", panic_line = 115 },
+//   { call = "fn", args = { k = 100 }, status = 1, panic_message = "index out of range", panic_line = 115 },
+// ]
+//
+// # `idx_const`: `0 => LAST (3), 1 => PAST (5), _ => 2`: 0 gives xs[3] = 40; 1 gives xs[5], out of range; 2 gives xs[2] = 30.
+// [[test.host]]
+// name = "c: the index is a match of constants, the second is out of range"
+// target = "host"
+// fn = "match_value_range_c.idx_const"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 40 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 1 }, status = 1, panic_message = "index out of range", panic_line = 124 },
+// ]
+//
+// # `idx_nested`: `0 => 1, _ => match k { 1 => 2, 2 => 7, _ => 0 }`: 0 gives xs[1] = 20; 1 gives xs[2] = 30; 3 and 8 give xs[0] = 10; 2 gives xs[7], out of range (an arm that is a `match` of its own).
+// [[test.host]]
+// name = "c: the index is a match with a match in an arm, the inner arm is out of range"
+// target = "host"
+// fn = "match_value_range_c.idx_nested"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 20 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 8 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2 }, status = 1, panic_message = "index out of range", panic_line = 134 },
+// ]
+//
+// # `idx_var`: `var j = match k { 0 => 1, _ => 2 }`, then `j = j + k`, and `xs[j]`: 0 gives j = 1, xs[1] = 20; 1 gives j = 3, xs[3] = 40; 2 gives j = 4 and 5 gives j = 7, out of range.
+// [[test.host]]
+// name = "c: the index is a var that a match gave and an addition changed"
+// target = "host"
+// fn = "match_value_range_c.idx_var"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 20 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 40 },
+//   { call = "fn", args = { k = 2 }, status = 1, panic_message = "index out of range", panic_line = 152 },
+//   { call = "fn", args = { k = 5 }, status = 1, panic_message = "index out of range", panic_line = 152 },
+// ]
+//
+// # `idx_let`: `let j = match k { 0 => 1, n if n > 3 => 4, _ => 2 }`, then `xs[j]`: 0 gives xs[1] = 20; 1, 2 and 3 give xs[2] = 30; 4 and 9 give xs[4], out of range.
+// [[test.host]]
+// name = "c: the index is a let that a match with a guard gave, the guard arm is out of range"
+// target = "host"
+// fn = "match_value_range_c.idx_let"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 20 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 4 }, status = 1, panic_message = "index out of range", panic_line = 163 },
+//   { call = "fn", args = { k = 9 }, status = 1, panic_message = "index out of range", panic_line = 163 },
+// ]
+
+const LAST: U32 = 3
+const PAST: U32 = 5
+
+@export
+pub fn idx_literal(k: U32) -> U32 {
+  let xs = [10, 20, 30, 40]
+  xs[match k {
+    0 => 1,
+    1 => 5,
+    _ => 2,
+  }]
+}
+
+@export
+pub fn idx_guard(k: U32) -> U32 {
+  let xs = [10, 20, 30, 40]
+  xs[match k {
+    n if n > 2 => n,
+    _ => 0,
+  }]
+}
+
+@export
+pub fn idx_const(k: U32) -> U32 {
+  let xs = [10, 20, 30, 40]
+  xs[match k {
+    0 => LAST,
+    1 => PAST,
+    _ => 2,
+  }]
+}
+
+@export
+pub fn idx_nested(k: U32) -> U32 {
+  let xs = [10, 20, 30, 40]
+  xs[match k {
+    0 => 1,
+    _ => match k {
+      1 => 2,
+      2 => 7,
+      _ => 0,
+    },
+  }]
+}
+
+@export
+pub fn idx_var(k: U32) -> U32 {
+  let xs = [10, 20, 30, 40]
+  var j = match k {
+    0 => 1,
+    _ => 2,
+  }
+  j = j + k
+  xs[j]
+}
+
+@export
+pub fn idx_let(k: U32) -> U32 {
+  let xs = [10, 20, 30, 40]
+  let j = match k {
+    0 => 1,
+    n if n > 3 => 4,
+    _ => 2,
+  }
+  xs[j]
+}
+
+test "the arms that are in range give the element" {
+  assert idx_literal(0) == 20
+  assert idx_literal(2) == 30
+  assert idx_literal(9) == 30
+  assert idx_guard(0) == 10
+  assert idx_guard(2) == 10
+  assert idx_guard(3) == 40
+  assert idx_const(0) == 40
+  assert idx_const(2) == 30
+  assert idx_nested(0) == 20
+  assert idx_nested(1) == 30
+  assert idx_nested(3) == 10
+  assert idx_nested(8) == 10
+  assert idx_var(0) == 20
+  assert idx_var(1) == 40
+  assert idx_let(0) == 20
+  assert idx_let(1) == 30
+  assert idx_let(3) == 30
+}
+
+test "the second arm of a match of literals is out of range" {
+  let v = idx_literal(1) //~ PANIC "the second arm of a match of literals is out of range"
+  assert v == 0
+}
+
+test "the arm of a guard that gives the subject is out of range" {
+  let v = idx_guard(4) //~ PANIC "the arm of a guard that gives the subject is out of range"
+  assert v == 0
+}
+
+test "the second constant of a match is out of range" {
+  let v = idx_const(1) //~ PANIC "the second constant of a match is out of range"
+  assert v == 0
+}
+
+test "the arm of a match in an arm is out of range" {
+  let v = idx_nested(2) //~ PANIC "the arm of a match in an arm is out of range"
+  assert v == 0
+}
+
+test "the var that a match gave is out of range after an addition" {
+  let v = idx_var(2) //~ PANIC "the var that a match gave is out of range after an addition"
+  assert v == 0
+}
+
+test "the let that a match gave is out of range in the guard arm" {
+  let v = idx_let(4) //~ PANIC "the let that a match gave is out of range in the guard arm"
+  assert v == 0
+}

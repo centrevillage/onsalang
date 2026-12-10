@@ -1,0 +1,131 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§3.5"]
+
+// W8-06 U5n/t (§5.2, §5.4, §7, §3.5): an arm of a `match` that gives a value and holds, in one block, a borrowed local (`let w = match j { 0 => t.p, _ => t.q }`: §5.4, a `match` whose every tail is a place of the
+// borrowed parameter `t` is a borrowed binding, and its source is `t`), then a `match` that gives an owned value (`let b = match j { 0 => mk(1), _ => mk(2) }`: an owned binding, consumed by `eat(move b)`), and then the
+// borrowed local `w` as the value of the arm. §5.2: the tail `w` of an arm is a name of the arm, but a derived borrowed binding has its source `t` as the root, which is outside the arm, so the value is not E0716 and the
+// outer `let v` is a borrowed binding of the place that `w` points at. The owned buffers `a`, `b` are consumed or dropped inside the arm; the borrowed buffer of `t` is not dropped there (it is dropped once, with `t`).
+// A program that runs each arm of each form to its end is what is asked: a buffer that is dropped twice or left (or a `w` that no longer points at the place of `t`) is an internal error of the interpreter, or the length
+// of the wrong buffer. `Buf` is an E0200 in C of this version, so the case runs in the interpreter only. The values are worked out by hand: `mk(n)` is a `Buf` of the length `n`, `eat(move b)` is the length of `b`,
+// the buffers of `t` are `p` of 5 and `q` of 6, and the `Two` is made in a `let` of the test.
+
+pub struct Two {
+  p: Buf[F32],
+  q: Buf[F32],
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+// `c7`: k = 0 takes the block, where `w` is `t.p` for j = 0 and `t.q` for the rest; the other k gives `t.q`.
+// (0, 0): 5; (0, 1): 6; (1, 0): 6; (1, 1): 6; (7, 0): 6.
+fn c7(k: U32, j: U32, t: Two) -> U32 uses {Alloc} {
+  let v = match k {
+    0 => {
+      let w = match j {
+        0 => t.p,
+        _ => t.q,
+      }
+      let b = match j {
+        0 => mk(1),
+        _ => mk(2),
+      }
+      let _ = eat(move b)
+      w
+    },
+    _ => t.q,
+  }
+  v.len()
+}
+
+// `c7_two`: two owned `match` values, `a` (1 or 2 long) and `b` (3 or 4 long), and `n` is the sum of the lengths that `eat` gave: j = 0 gives 1 + 3 = 4, the rest gives 2 + 4 = 6. The tail is an `if` whose
+// branches are `t.q` (n = 4) and `w`. (0, 0): n = 4, so `t.q` = 6; (0, 1): n = 6, so `w`, which is `t.q` for j = 1 = 6; (0, 2) the same; the other k gives `t.p` = 5.
+fn c7_two(k: U32, j: U32, t: Two) -> U32 uses {Alloc} {
+  let v = match k {
+    0 => {
+      let w = match j {
+        0 => t.p,
+        _ => t.q,
+      }
+      let a = match j {
+        0 => mk(1),
+        _ => mk(2),
+      }
+      let b = match j {
+        0 => mk(3),
+        _ => mk(4),
+      }
+      let n = eat(move a) + eat(move b)
+      if n == 4 { t.q } else { w }
+    },
+    _ => t.p,
+  }
+  v.len()
+}
+
+// `c7_arg`: the owned `match` is the argument of `eat`, with `w` before it and as the value after it. (0, 0): 5; (0, 1): 6; (3, 1): 6.
+fn c7_arg(k: U32, j: U32, t: Two) -> U32 uses {Alloc} {
+  let v = match k {
+    0 => {
+      let w = match j {
+        0 => t.p,
+        _ => t.q,
+      }
+      let _ = eat(match j {
+        0 => mk(1),
+        _ => mk(2),
+      })
+      w
+    },
+    _ => t.q,
+  }
+  v.len()
+}
+
+// `c7_local`: the borrowed local is a place that is not made by a `match` (`let w = t.p`), and the owned `match` is after it. (0, 0): 5; (0, 1): 5 (`w` is `t.p` for any j); (2, 0): 6.
+fn c7_local(k: U32, j: U32, t: Two) -> U32 uses {Alloc} {
+  let v = match k {
+    0 => {
+      let w = t.p
+      let b = match j {
+        0 => mk(1),
+        _ => mk(2),
+      }
+      let _ = eat(move b)
+      w
+    },
+    _ => t.q,
+  }
+  v.len()
+}
+
+test "an arm that holds a borrowed local, an owned match and gives the local" {
+  let t = Two { p: mk(5), q: mk(6) }
+  assert c7(0, 0, t) == 5
+  assert c7(0, 1, t) == 6
+  assert c7(1, 0, t) == 6
+  assert c7(1, 1, t) == 6
+  assert c7(7, 0, t) == 6
+  assert c7_arg(0, 0, t) == 5
+  assert c7_arg(0, 1, t) == 6
+  assert c7_arg(3, 1, t) == 6
+  assert c7_local(0, 0, t) == 5
+  assert c7_local(0, 1, t) == 5
+  assert c7_local(2, 0, t) == 6
+}
+
+test "two owned matches and an if whose branches are borrowed" {
+  let t = Two { p: mk(5), q: mk(6) }
+  assert c7_two(0, 0, t) == 6
+  assert c7_two(0, 1, t) == 6
+  assert c7_two(0, 2, t) == 6
+  assert c7_two(1, 0, t) == 5
+  assert c7_two(9, 3, t) == 5
+}

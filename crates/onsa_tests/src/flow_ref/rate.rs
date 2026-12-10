@@ -555,7 +555,8 @@ fn entering(body: &Body, known: &Known, root: ExprId, e: ExprId, inside: &[Local
         return clock_of(body, known, root, e);
     }
     match &body.ast.expr(e).kind {
-        ExprKind::Feedback(_) => Ok(Clock::Const),
+        // A `^name` of a name of the loop enters nothing (`ring_clock` gave those names no clock); one of a `let` outside it enters with the clock of that `let` (§11.3: "外から入る被演算子の刻みのクロック").
+        ExprKind::Feedback(_) => clock_of(body, known, root, e),
         ExprKind::At { .. } => clock_of(body, known, root, e),
         // A chain on a delay has the clock of the delay (`clock_of`): what enters its first argument.
         ExprKind::Call { kind: CallKind::Flow, .. } => match chain_of(body, e)?.map_or(e, |c| c.head) {
