@@ -1,5 +1,6 @@
 //! The signature of a function and its body put together, with the result built in `out` (NRVO, §12.7).
 
+use super::text::ENV;
 use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
@@ -13,30 +14,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         };
         // Signature.
         let name = self.cx.fn_name(self.f).to_string();
-        // Each parameter's declaration and name.
-        let mut params = Vec::new();
-        if def.sret {
-            let rt = self.cx.names.name(def.ret);
-            params.push((format!("{rt}* out"), "out".to_string()));
-            self.used_names.insert("out".into());
-        }
         // The declarations the body reads (an assignment to a place is not a read of it).
         self.count_reads(body);
-        let mut pre = String::new();
-        for p in &def.params {
-            let cname = self.fresh_local(p.local);
-            if let TyKind::Buf(_) = self.kind(p.ty) {
-                return Err(unsupported(def.span, Feature::Buf, &[]));
-            }
-            self.no_closure(p.ty)?;
-            let (ct, ptr) = crate::emit::param_c(self.cx, p.mode, p.ty);
-            let decl = format!("{ct} {cname}");
-            if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
-                let _ = writeln!(pre, "  {void}");
-            }
-            params.push((decl, cname.clone()));
-            self.locals.insert(p.local, LocalC { name: cname, ptr });
-        }
+        let (params, pre) = self.params()?;
         let ret = crate::emit::result_c(self.cx, def.ret, def.sret);
         let decls: Vec<&str> = params.iter().map(|p| p.0.as_str()).collect();
         let plist = if params.is_empty() { "void".to_string() } else { decls.join(", ") };
@@ -92,16 +72,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.line(&format!("return {e};"));
             }
         }
-        // Past the values that make a `fn!` pair (at them), the types the C
-        // names: of the values (a local is declared by one, the result is one).
-        let mut tys = Vec::new();
-        walk_block(body, &mut |x| tys.push(x.ty));
-        tys.into_iter().try_for_each(|t| self.no_closure(t))?;
         // A body that diverges on every path never writes the result, and a
         // `#pragma` of `@fp(relaxed)` must stay first.
         if def.sret && !self.out_named.get() {
             self.out.insert_str(first_stmt, "  (void)out;\n");
         }
+        self.out.insert_str(first_stmt, &std::mem::take(&mut self.regions.0));
         let mut body_text = String::new();
         let _ = writeln!(body_text, "{proto} {{");
         body_text.push_str(&self.out);
@@ -109,12 +85,44 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok((proto, body_text, self.guarded.take()))
     }
 
-    /// The E0200 of the function, of a type `t` with a part of a `fn!` type:
-    /// U5b of W8-09 lowers the pair.
-    fn no_closure(&mut self, t: CTy) -> R<()> {
-        match holds_closure(self.cx, t) {
-            true => Err(unsupported(self.def.span, Feature::FnValues, &[])),
-            false => Ok(()),
+    /// The declaration and the name of each C parameter, and the lines that
+    /// head the body: the `(void)` of a parameter the body does not read, and
+    /// of a function of a closure (its last `env` parameters the fields of its
+    /// environment, [`env_def`], which it is given last) the reads of them.
+    fn params(&mut self) -> R<(Vec<(String, String)>, String)> {
+        let def = self.def;
+        let mut params = Vec::new();
+        if def.sret {
+            let rt = self.cx.names.name(def.ret);
+            params.push((format!("{rt}* out"), "out".to_string()));
+            self.used_names.insert("out".into());
         }
+        let mut pre = String::new();
+        let written = def.params.len() - def.env as usize;
+        if def.env > 0 {
+            self.used_names.insert(ENV.into());
+        }
+        for (i, p) in def.params.iter().enumerate() {
+            let cname = self.fresh_local(p.local);
+            if let TyKind::Buf(_) = self.kind(p.ty) {
+                return Err(unsupported(def.span, Feature::Buf, &[]));
+            }
+            let (ct, ptr) = crate::emit::param_c(self.cx, p.mode, p.ty);
+            let decl = format!("{ct} {cname}");
+            match i.checked_sub(written) {
+                None => params.push((decl, cname.clone())),
+                Some(k) => {
+                    let _ = writeln!(pre, "  {decl} = ((const struct {}*){ENV})->c{k};", env_tag(self.f));
+                }
+            }
+            if let Some(void) = self.unread_use(Bound::Local(p.local), &cname) {
+                let _ = writeln!(pre, "  {void}");
+            }
+            self.locals.insert(p.local, LocalC { name: cname, ptr });
+        }
+        if def.env > 0 {
+            params.push((format!("const void* {ENV}"), ENV.into()));
+        }
+        Ok((params, pre))
     }
 }

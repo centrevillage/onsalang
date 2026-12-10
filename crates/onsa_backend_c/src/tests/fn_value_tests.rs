@@ -1,9 +1,9 @@
 //! The values of a `fn` type in C (W8-09 U5a): the type of each signature
-//! has a name of its own, a value is called through its pointer, and a
-//! `fn!` value, which this unit does not lower, stops where the code has it.
+//! has a name of its own and a value is called through its pointer; of a
+//! `fn!` type (U5b), a pair of a function and its environment.
 
 use onsa_core::*;
-use onsa_diag::{Code, FileId, Span};
+use onsa_diag::Span;
 
 use super::{e, local, sp};
 use crate::names::TypeNames;
@@ -105,50 +105,120 @@ fn a_value_is_called_through_its_pointer() {
     }
 }
 
-fn at(lo: u32) -> Span {
-    Span::new(FileId(0), lo, lo + 3)
-}
-
-/// The E0200 of a `fn!` value (U5b) is where the code has it: a parameter
-/// of it at its function, a function that names a type with a part of it
-/// at that function, a pair made at the expression; the type itself
-/// reports none (no report at the start of the file).
+/// `m.f(x: F32) -> F32 { let k = x; let xs = [x, x]; let t = apply(<g with
+/// k, xs>, x); apply(<inc as a pair>, t) }`, `g(y, k, xs)` the function of
+/// the closure (`env` 2), `apply(c, x) { c.(x) }`: the pair is a function and
+/// an environment, `g` takes its environment last and reads its captures
+/// from it at its head (a scalar as a value, an array by its address), the
+/// environment is a struct of the frame of `f` its fields are set in before
+/// the pair is made, `inc` is a pair of no environment, and a call of a pair
+/// calls the function of the environment when it has one.
 #[test]
-fn a_closure_stops_where_the_code_has_it() {
+fn a_pair_is_a_function_and_its_environment() {
     let mut tys = Types::default();
     let f32t = Types::float(FloatKind::F32);
+    let arr = tys.intern(TyKind::Array(f32t, 2));
     let fp = tys.intern(TyKind::FnPtr(sig(vec![(Mode::Borrow, f32t)], f32t)));
     let pair = tys.intern(TyKind::Closure(sig(vec![(Mode::Borrow, f32t)], f32t)));
     let body = |v: Expr| Block { stmts: Vec::new(), value: Some(Box::new(v)) };
-    // `m.k(c: fn!(F32) -> F32, x: F32) -> F32 { x }`, reached as a value:
-    // `m.f(x: F32) -> F32 { let g = k; x }`.
-    let takes = tys.intern(TyKind::FnPtr(sig(vec![(Mode::Borrow, pair), (Mode::Borrow, f32t)], f32t)));
-    let locals = vec![Local::value("c", pair), Local::value("x", f32t)];
-    let k = func("m.k", vec![(Mode::Borrow, pair), (Mode::Borrow, f32t)], f32t, locals, body(local(1, f32t)), at(10));
-    let let_g = Stmt { span: sp(), kind: StmtKind::Let(LocalId(1), e(takes, ExprKind::FnRef(FnId(0)))) };
-    let locals = vec![Local::value("x", f32t), Local::value("g", takes)];
-    let block = Block { stmts: vec![let_g], value: Some(Box::new(local(0, f32t))) };
-    let f = func("m.f", vec![(Mode::Borrow, f32t)], f32t, locals, block, at(30));
-    let d = emitted(&module(tys.clone(), vec![k, f])).expect_err("a parameter of a fn! type");
-    let got: Vec<(Code, Span)> = d.iter().map(|d| (d.code, d.span)).collect();
-    assert_eq!(got, [(Code::E0200, at(10)), (Code::E0200, at(30))]);
-    // `m.f(x: F32) -> F32 { let c = <inc as a pair>; x }`.
     let inc =
         func("m.inc", vec![(Mode::Borrow, f32t)], f32t, vec![Local::value("y", f32t)], body(local(0, f32t)), sp());
-    let made = Expr::new(pair, at(20), ExprKind::AsClosure(Box::new(e(fp, ExprKind::FnRef(FnId(0))))));
-    let let_c = Stmt { span: sp(), kind: StmtKind::Let(LocalId(1), made) };
-    let locals = vec![Local::value("x", f32t), Local::value("c", pair)];
+    let g_params = vec![(Mode::Borrow, f32t), (Mode::Borrow, f32t), (Mode::Borrow, arr)];
+    let g_locals = vec![Local::value("y", f32t), Local::value("k", f32t), Local::value("xs", arr)];
+    let g = FnDef { env: 2, ..func("m.g", g_params, f32t, g_locals, body(local(0, f32t)), sp()) };
+    let arg = |x: Expr| Arg { mode: Mode::Borrow, expr: x };
+    let call =
+        e(f32t, ExprKind::Call { callee: Callee::Value(Box::new(local(0, pair))), args: vec![arg(local(1, f32t))] });
+    let apply = func(
+        "m.apply",
+        vec![(Mode::Borrow, pair), (Mode::Borrow, f32t)],
+        f32t,
+        vec![Local::value("c", pair), Local::value("x", f32t)],
+        body(call),
+        sp(),
+    );
+    let apply_to =
+        |c: Expr, x: Expr| e(f32t, ExprKind::Call { callee: Callee::Fn(FnId(2)), args: vec![arg(c), arg(x)] });
+    let made = e(pair, ExprKind::Closure { fn_: FnId(1), caps: vec![local(1, f32t), local(2, arr)] });
+    let as_pair = e(pair, ExprKind::AsClosure(Box::new(e(fp, ExprKind::FnRef(FnId(0))))));
+    let let_ = |l: u32, v: Expr| Stmt { span: sp(), kind: StmtKind::Let(LocalId(l), v) };
+    let stmts = vec![
+        let_(1, local(0, f32t)),
+        let_(2, e(arr, ExprKind::Array(vec![local(0, f32t), local(0, f32t)]))),
+        let_(3, apply_to(made, local(0, f32t))),
+    ];
+    let locals =
+        vec![Local::value("x", f32t), Local::value("k", f32t), Local::value("xs", arr), Local::value("t", f32t)];
+    let block = Block { stmts, value: Some(Box::new(apply_to(as_pair, local(3, f32t)))) };
+    let f = func("m.f", vec![(Mode::Borrow, f32t)], f32t, locals, block, sp());
+    let c = emitted(&module(tys, vec![inc, g, apply, f])).unwrap_or_else(|d| panic!("{d:?}"));
+    in_order(
+        &c,
+        &[
+            "typedef struct onsa_K1_F32_F32 { void (*f)(void); const void* env; } onsa_K1_F32_F32;",
+            "struct onsa_env1 { float c0; const onsa_arr_f32_2* c1; };",
+            "ONSA_INLINE float m__g(float y, const void* onsa_env);",
+            "ONSA_INLINE float m__g(float y, const void* onsa_env) {\n  float k = ((const struct onsa_env1*)onsa_env)->c0;\n",
+            "  const onsa_arr_f32_2* xs = ((const struct onsa_env1*)onsa_env)->c1;\n",
+            "(c.env ? ((float (*)(float, const void*))c.f)(x, c.env) : ((float (*)(float))c.f)(x))",
+            "ONSA_INLINE float m__f(float x) {\n  struct onsa_env1 onsa_env1;\n",
+            "onsa_env1.c0 = k;\n  onsa_env1.c1 = &xs;\n",
+            "m__apply(((onsa_K1_F32_F32){ .f = (void (*)(void))m__g, .env = &onsa_env1 }), x)",
+            "m__apply(((onsa_K1_F32_F32){ .f = (void (*)(void))m__inc, .env = NULL }), t)",
+        ],
+    );
+}
+
+/// `m.h(x: U32) -> [U32; 2] { (<g with x>).(x) }`, `g(y, k) -> [U32; 2]` the
+/// function of the closure (`env` 1), `m.f(x: U32) -> U32 { let a = h(x); x }`:
+/// a pair whose result is returned through `out` is given it first, and its
+/// environment last; the pair, a literal there, is read once, in a temporary.
+#[test]
+fn a_pair_of_a_result_through_out_takes_it_first() {
+    let mut tys = Types::default();
+    let u = Types::U32;
+    let arr = tys.intern(TyKind::Array(u, 2));
+    let pair = tys.intern(TyKind::Closure(sig(vec![(Mode::Borrow, u)], arr)));
+    let body = |v: Expr| Block { stmts: Vec::new(), value: Some(Box::new(v)) };
+    let made = e(arr, ExprKind::Array(vec![local(0, u), local(1, u)]));
+    // Of a result through `out`, the local of it, not named by the body.
+    let out = |l: u32| Some(ResultLocal { local: LocalId(l), by: ResultBy::Unnamed });
+    let g_locals = vec![Local::value("y", u), Local::value("k", u), Local::value("r", arr)];
+    let g = func("m.g", vec![(Mode::Borrow, u); 2], arr, g_locals, body(made), sp());
+    let g = FnDef { env: 1, sret: true, ret_local: out(2), ..g };
+    let closure = e(pair, ExprKind::Closure { fn_: FnId(0), caps: vec![local(0, u)] });
+    let args = vec![Arg { mode: Mode::Borrow, expr: local(0, u) }];
+    let call = e(arr, ExprKind::Call { callee: Callee::Value(Box::new(closure)), args });
+    let h_locals = vec![Local::value("x", u), Local::value("r", arr)];
+    let h = FnDef {
+        sret: true,
+        ret_local: out(1),
+        ..func("m.h", vec![(Mode::Borrow, u)], arr, h_locals, body(call), sp())
+    };
+    let args = vec![Arg { mode: Mode::Borrow, expr: local(0, u) }];
+    let let_a = Stmt {
+        span: sp(),
+        kind: StmtKind::Let(LocalId(1), e(arr, ExprKind::Call { callee: Callee::Fn(FnId(1)), args })),
+    };
+    let locals = vec![Local::value("x", u), Local::value("a", arr)];
     let f = func(
         "m.f",
-        vec![(Mode::Borrow, f32t)],
-        f32t,
+        vec![(Mode::Borrow, u)],
+        u,
         locals,
-        Block { stmts: vec![let_c], value: Some(Box::new(local(0, f32t))) },
-        at(10),
+        Block { stmts: vec![let_a], value: Some(Box::new(local(0, u))) },
+        sp(),
     );
-    let d = emitted(&module(tys, vec![inc, f])).expect_err("a pair made");
-    let got: Vec<(Code, Span)> = d.iter().map(|d| (d.code, d.span)).collect();
-    assert_eq!(got, [(Code::E0200, at(20))]);
+    let c = emitted(&module(tys, vec![g, h, f])).unwrap_or_else(|d| panic!("{d:?}"));
+    in_order(
+        &c,
+        &[
+            "ONSA_INLINE void m__g(onsa_arr_u32_2* out, uint32_t y, const void* onsa_env);",
+            "onsa_K1_U32_A2_U32 onsa_t1 = ((onsa_K1_U32_A2_U32){ .f = (void (*)(void))m__g, .env = &onsa_env1 });",
+            "(onsa_t1.env ? ((void (*)(onsa_arr_u32_2*, uint32_t, const void*))onsa_t1.f)(&(*out), x, onsa_t1.env) \
+             : ((void (*)(onsa_arr_u32_2*, uint32_t))onsa_t1.f)(&(*out), x));",
+        ],
+    );
 }
 
 /// The C of `struct m.N { f: fn(P) -> U32 }` with a function `m.g(p: P)`

@@ -1,0 +1,877 @@
+// onsa.toml
+// [package]
+// name = "fn_bang_places_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fbp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§4.1", "§4.4", "§4.7", "§5.2", "§5.3", "§6.1", "§7", "§8.1", "§9.1", "§9.2", "§13.4", "§13.5"]
+//
+// # W8-09 U5b/t (spec §8.1 rule 4: a `fn` value (a function of a name, an anonymous function that captures nothing, a function of the standard library, the constructor of a variant, an instantiation of a generic function) goes where a `fn!` is expected, and §6.1: it is called there with `.(`;
+// # §4.7: an `if`, a `match` or a block of no expected type whose arms are function types is their merge, `fn!` when one arm is, and only the arm that is taken is evaluated; §5.2: the mode of an argument is a part of the type (`inout`, `move`), a call of a `fn!` with an `inout` argument writes
+// # the place; §5.3: a `fn!` is passed on to another `fn!` parameter, it is not stored; §9.1: `?` and `return` leave the closure that holds them, `map_err` takes a `fn!` (a closure that captures, a constructor); §7 and std `array.from_fn`: `array.from_fn(f)` is `[f(0), ..., f(N - 1)]`; §9.2: a
+// # panic is the status 1 with its message and the line of the expression; §13.4, §13.5: the C gives the values of the interpreter).
+// # This case puts the values that are not closures at the `fn!` parameters, merges the closures that capture with them (the arms that declare what their closures read, the arms that return and panic), gives the closures the results that are aggregates (a struct, an array, a tuple), `()` with an `inout` argument, no argument, two arguments, instantiates generic functions with closures, goes to a parameter of the type `rt fn!`,
+// # builds arrays with `array.from_fn` of a `fn!` parameter (the closures that have a `return` and a `?` among them), converts the error of a `Result` with a closure and a constructor, and panics in a function that was called through a `fn!`. Each exported function returns a `U32` (an `F32` or an
+// # `I32` where written); the expected values are worked out by hand from the definitions, never from an output; each `test` block runs the same calls in the interpreter.
+// # The helpers: `inc(x) = x + 1`, `dbl(x) = x * 2`, `sq(x) = x * x`; `sel(k)` is `inc` for 0, `dbl` for 1 and `sq` otherwise; `area` is `r * 3` for `Circle(r)`, `w * h` for `Rect(w, h)` and 1 for `Unit`; `half(n)` is `Some(n / 2)` for n < 20 and `None` otherwise;
+// # `ov(x)` is v + 1 for `Some(v)` and 0 for `None`; `dig4` folds four elements by 1, 100, 10000, 1000000; `ov4` folds four `Option`s by `ov` and the same weights.
+// # `mode_of(m)` is `Up` for 0, `Down` for 1 and `Square` otherwise. A function that is named for two or three forms (`named`, `ctor`, `gen_assoc`, `tails`, `ret_arr_tup`, `inouts`, `arg_counts`, `map_errs`) gives their values as one decimal number `a * 1000 + b` (each part is worked out beside the row, and each is under the weight of the next); the gate pays for each host sequence, so the forms of one kind share one.
+//
+// # std_minmax: `take2(max, a, b) * 1000 + take2(min, a, b)`: (3, 9) gives 9003; (9, 3) gives 9003; (4, 4) gives 4004.
+// [[test.host]]
+// name = "c: max and min go to a fn! parameter of two arguments"
+// target = "host"
+// fn = "fn_bang_places_c.std_minmax"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 9 }, status = 0, result = 9003 },
+//   { call = "fn", args = { a = 9, b = 3 }, status = 0, result = 9003 },
+//   { call = "fn", args = { a = 4, b = 4 }, status = 0, result = 4004 },
+// ]
+//
+// # named: `named_sel(k, x)` is `takeb(sel(k), x)` (a `fn` that a function gives goes to the `fn!` parameter): x = 5: k = 0 gives 6; k = 1 gives 10; k = 2 gives 25.
+// # `named_lit(x)` is `takeb(inc, x) * 100 + takeb(fn(y) { y * 3 }, x)` (a name, and a closure that captures nothing, which is a `fn`): x = 5 gives 600 + 15 = 615; x = 0 gives 100 + 0 = 100.
+// # The result is `named_sel * 1000 + named_lit`: (k, x) = (0, 5) gives 6615; (1, 5) gives 10615; (2, 5) gives 25615; (2, 0) gives 0 + 100 = 100.
+// [[test.host]]
+// name = "c: a fn value that a function gives, a name and an anonymous function that captures nothing go to fn! parameters"
+// target = "host"
+// fn = "fn_bang_places_c.named"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 5 }, status = 0, result = 6615 },
+//   { call = "fn", args = { k = 1, x = 5 }, status = 0, result = 10615 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 25615 },
+//   { call = "fn", args = { k = 2, x = 0 }, status = 0, result = 100 },
+// ]
+//
+// # std_f32: `takef(sqrt, x)` (§13.4: `sqrt` is computed exactly) plus `conv(F32.round_from, 100)` (§3.3: 100 is exact in `F32`), the functions of the standard library at `fn!` parameters: x = 16.0 gives 4.0 + 100.0 = 104.0; 2.25 gives 1.5 + 100.0 = 101.5; 0.0 gives 100.0.
+// [[test.host]]
+// name = "c: sqrt and F32.round_from of the standard library go to fn! parameters"
+// target = "host"
+// fn = "fn_bang_places_c.std_f32"
+// steps = [
+//   { call = "fn", args = { x = 16.0 }, status = 0, result = 104.0 },
+//   { call = "fn", args = { x = 2.25 }, status = 0, result = 101.5 },
+//   { call = "fn", args = { x = 0.0 }, status = 0, result = 100.0 },
+// ]
+//
+// # ctor: `ctor_shape(x)` is `area(mkshape(Shape.Circle, x)) * 100 + area(mk2(Shape.Rect, x, x + 1))` (the constructors of a variant at `fn!` parameters of `move` arguments) = `3 x * 100 + x (x + 1)`; `ctor_some(x)` is `mkopt(Some, x)` and the match gives `v + 100` = `x + 100`.
+// # The result is `ctor_shape * 1000 + ctor_some`: x = 2: 606 and 102: 606102; x = 0: 0 and 100: 100; x = 4: 1220 and 104: 1220104; x = 5: 1500 + 30 = 1530 and 105: 1530105.
+// [[test.host]]
+// name = "c: the constructors of a variant and Some go to fn! parameters of move arguments"
+// target = "host"
+// fn = "fn_bang_places_c.ctor"
+// steps = [
+//   { call = "fn", args = { x = 2 }, status = 0, result = 606102 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { x = 4 }, status = 0, result = 1220104 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 1530105 },
+// ]
+//
+// # gen_assoc: `gen_vals(x)` is `takeb(id, x + 1) * 10 + takeb(id::[U32], x)` (an instantiation of a generic function, the type of the first is decided by the parameter) = `10 (x + 1) + x`; `assoc_fn(x)` is `mkacc(Acc.make, x)`, `Acc.make(n)` is `Acc { n: n * 2 }` and `mkacc(f, x)` is `f.(x).n + 1` = `2 x + 1`.
+// # The result is `gen_vals * 100 + assoc_fn`: x = 3: 43 and 7: 4307; x = 0: 10 and 1: 1001; x = 5: 65 and 11: 6511.
+// [[test.host]]
+// name = "c: an instantiation of a generic function and an associated function go to fn! parameters"
+// target = "host"
+// fn = "fn_bang_places_c.gen_assoc"
+// steps = [
+//   { call = "fn", args = { x = 3 }, status = 0, result = 4307 },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 1001 },
+//   { call = "fn", args = { x = 5 }, status = 0, result = 6511 },
+// ]
+//
+// # tails: the result is `merge_arm_tail * 1000 + merge_match_tail`, both read the closure at the tail of an arm that declares what it reads and call it after the arm, in `takeb`.
+// # `merge_arm_tail(k, x)` is `takeb(if k > 0 { let arr = [10, 20, 30]; fn(i) { arr[i] + k } } else { inc }, x)`. `merge_match_tail(k, x)` is `match mode_of(k)` with `Up => { let arr = [1, 2, 3]; fn(i) { arr[i] + 100 } }`, `Down => inc`, `Square => { let q = P { x: 5, y: 6 }; fn(i) { q.x + q.y + i } }`.
+// # (k, x) = (0, 2): inc(2) = 3 and Up, 3 + 100 = 103: 3103; (1, 2): 30 + 1 = 31 and Down, inc(2) = 3: 31003; (2, 1): 20 + 2 = 22 and Square, 5 + 6 + 1 = 12: 22012; (5, 0): 10 + 5 = 15 and Square, 11: 15011.
+// [[test.host]]
+// name = "c: the closure at the tail of an arm reads what the arm declared, it is called after the arm"
+// target = "host"
+// fn = "fn_bang_places_c.tails"
+// steps = [
+//   { call = "fn", args = { k = 0, x = 2 }, status = 0, result = 3103 },
+//   { call = "fn", args = { k = 1, x = 2 }, status = 0, result = 31003 },
+//   { call = "fn", args = { k = 2, x = 1 }, status = 0, result = 22012 },
+//   { call = "fn", args = { k = 5, x = 0 }, status = 0, result = 15011 },
+// ]
+//
+// # diverge: `takeb(if m > 5 { fn(x) { x + k } } else if m > 2 { return 0 } else { panic("small") }, 1)`: an arm that returns or panics does not count in the merge, it leaves before `takeb` is called: (m, k) = (7, 4) gives 1 + 4 = 5; (4, 4) gives 0; (1, 4) panics with "small" at the line of the `panic`.
+// [[test.host]]
+// name = "c: the arms that return and panic do not count in the merge of the closures"
+// target = "host"
+// fn = "fn_bang_places_c.diverge"
+// steps = [
+//   { call = "fn", args = { m = 7, k = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { m = 4, k = 4 }, status = 0, result = 0 },
+//   { call = "fn", args = { m = 1, k = 4 }, status = 1, panic_message = "small", panic_line = 586 },
+// ]
+//
+// # ret_arr_tup: `reta` reads `a[0] + a[1] * 10 + a[2] * 100` of the array `[y, y + k, y * k]` that the closure gives, `rett` reads `t.0 * 1000 + t.1` of the tuple `(k, y * k)`; the result is `rett * 1000 + reta`:
+// # (k, x) = (2, 3): [3, 5, 6] = 3 + 50 + 600 = 653 and (2, 6) = 2006: 2006653; (0, 4): [4, 4, 0] = 44 and (0, 0) = 0: 44; (1, 0): [0, 1, 0] = 10 and (1, 0) = 1000: 1000010; (5, 1): [1, 6, 5] = 1 + 60 + 500 = 561 and (5, 5) = 5005: 5005561.
+// [[test.host]]
+// name = "c: a closure that captures gives an array and a closure that captures gives a tuple"
+// target = "host"
+// fn = "fn_bang_places_c.ret_arr_tup"
+// steps = [
+//   { call = "fn", args = { k = 2, x = 3 }, status = 0, result = 2006653 },
+//   { call = "fn", args = { k = 0, x = 4 }, status = 0, result = 44 },
+//   { call = "fn", args = { k = 1, x = 0 }, status = 0, result = 1000010 },
+//   { call = "fn", args = { k = 5, x = 1 }, status = 0, result = 5005561 },
+// ]
+//
+// # inouts: the result is `inout_array * 100 + inout_scalar`. `inout_scalar`: the closure `fn(inout n) { n = n + k }` is called twice on `v = 1`: `1 + 2 k`. `inout_array`: `a = [1, 2, 3]`, the closure `fn(inout a, i) { a[i] = a[i] + k }` is called with 1, 1, 2 and the result is `a[0] + a[1] * 10 + a[2] * 100`: [1, 2 + 2 k, 3 + k].
+// # k = 5: [1, 12, 8] = 1 + 120 + 800 = 921 and 11: 92111; k = 0: [1, 2, 3] = 321 and 1: 32101; k = 2: [1, 6, 5] = 1 + 60 + 500 = 561 and 5: 56105.
+// [[test.host]]
+// name = "c: a closure that captures has an inout argument, a scalar and an array, and gives ()"
+// target = "host"
+// fn = "fn_bang_places_c.inouts"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = 92111 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 32101 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 56105 },
+// ]
+//
+// # arg_counts: the result is `no_arg * 100 + two_args`. `no_arg` is `call0(fn() -> U32 { k + 1 }) * 10 + call0(fn() -> U32 { 7 })` (a `fn!` without arguments, one that captures and one that does not) = `10 (k + 1) + 7`; `two_args` is `take2(fn(a, b) { a * k + b }, 3, 4)` = `3 k + 4`.
+// # k = 3: 47 and 13: 4713; k = 0: 17 and 4: 1704; k = 10: 117 and 34: 11734.
+// [[test.host]]
+// name = "c: a fn! without arguments and a closure that captures with two arguments"
+// target = "host"
+// fn = "fn_bang_places_c.arg_counts"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 4713 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 1704 },
+//   { call = "fn", args = { k = 10 }, status = 0, result = 11734 },
+// ]
+//
+// # map_errs: the result is `map_err_cap * 10000 + map_err_ctor`. `check(n)` is `Err(Low.Bad)` for 0, `Err(Low.Worse(n))` for n > 9 and `Ok(n)` otherwise; `low_code(Bad)` is 0 and `low_code(Worse(n))` is n.
+// # `map_err_cap(n, base)`: `conv_err` maps the error with the closure `low_code(e) + base`, then `?`, then `Ok(v * 2)`; `flat` is v for `Ok(v)` and `e + 1000` for `Err(e)`. `map_err_ctor(n)`: `check(n).map_err(Wrapped.Low)` is `Ok(n)` or `Err(Wrapped.Low(e))`; the value is n, or `low_code(e) + 5000`.
+// # (n, base) = (0, 50): Err(50) = 1050 and 5000: 10505000; (20, 50): Err(70) = 1070 and 5020: 10705020; (4, 50): Ok(8) = 8 and 4: 80004; (9, 1): Ok(18) = 18 and 9: 180009.
+// [[test.host]]
+// name = "c: map_err with a closure that captures, before a ?, and with the constructor of a variant"
+// target = "host"
+// fn = "fn_bang_places_c.map_errs"
+// steps = [
+//   { call = "fn", args = { n = 0, base = 50 }, status = 0, result = 10505000 },
+//   { call = "fn", args = { n = 20, base = 50 }, status = 0, result = 10705020 },
+//   { call = "fn", args = { n = 4, base = 50 }, status = 0, result = 80004 },
+//   { call = "fn", args = { n = 9, base = 1 }, status = 0, result = 180009 },
+// ]
+//
+// # exits: the result is `ov(a) * 1000 + b`. `a` is `takeo(fn(m) { let h = half(m + k)?; if h > 8 { return None }; Some(h + k) }, x)`: a `?` and a `return` leave the closure that holds them, a closure that captures `k` and is called through a `fn!` parameter (`half(n)` is `Some(n / 2)` for n < 20 and `None` otherwise).
+// # `b` is `takeb(fn(m) { if m > k { return m * 2 }; m + 1 }, x)`.
+// # (k, x) = (3, 4): `half(7)` = Some(3), 3 <= 8, so Some(6), ov 7; 4 > 3, so 8: 7008. (3, 20): `half(23)` is None, the `?` leaves with None, ov 0; 20 > 3, so 40: 40. (3, 1): `half(4)` = Some(2), Some(5), ov 6; 1 > 3 is false, so 2: 6002. (0, 19): `half(19)` = Some(9), 9 > 8, so the `return` leaves with None, ov 0; 19 > 0, so 38: 38.
+// [[test.host]]
+// name = "c: a ? and a return leave a closure that captures, called through a fn! parameter"
+// target = "host"
+// fn = "fn_bang_places_c.exits"
+// steps = [
+//   { call = "fn", args = { k = 3, x = 4 }, status = 0, result = 7008 },
+//   { call = "fn", args = { k = 3, x = 20 }, status = 0, result = 40 },
+//   { call = "fn", args = { k = 3, x = 1 }, status = 0, result = 6002 },
+//   { call = "fn", args = { k = 0, x = 19 }, status = 0, result = 38 },
+// ]
+//
+// # merge_match: `match mode_of(m) { Up => fn(y) { y + k }, Down => fn(y) { y * k }, Square => dbl }` (`mode_of(m)` is `Up` for 0, `Down` for 1 and `Square` otherwise) called with x = 5, k = 3: m = 0 gives 8; m = 1 gives 15; m = 2 gives 10; m = 9 gives 10.
+// [[test.host]]
+// name = "c: a match of two closures that capture and a name is one fn! value"
+// target = "host"
+// fn = "fn_bang_places_c.merge_match"
+// steps = [
+//   { call = "fn", args = { m = 0, k = 3, x = 5 }, status = 0, result = 8 },
+//   { call = "fn", args = { m = 1, k = 3, x = 5 }, status = 0, result = 15 },
+//   { call = "fn", args = { m = 2, k = 3, x = 5 }, status = 0, result = 10 },
+//   { call = "fn", args = { m = 9, k = 3, x = 5 }, status = 0, result = 10 },
+// ]
+//
+// # merge_chain: an `else if` chain is one merge: m = 0 is `y + k`, m = 1 is `inc`, m = 2 is `y * y + k`, otherwise `dbl`; x = 4, k = 3: m = 0 gives 7; m = 1 gives 5; m = 2 gives 16 + 3 = 19; m = 3 gives 8.
+// [[test.host]]
+// name = "c: an else if chain of closures and names is one fn! value"
+// target = "host"
+// fn = "fn_bang_places_c.merge_chain"
+// steps = [
+//   { call = "fn", args = { m = 0, k = 3, x = 4 }, status = 0, result = 7 },
+//   { call = "fn", args = { m = 1, k = 3, x = 4 }, status = 0, result = 5 },
+//   { call = "fn", args = { m = 2, k = 3, x = 4 }, status = 0, result = 19 },
+//   { call = "fn", args = { m = 3, k = 3, x = 4 }, status = 0, result = 8 },
+// ]
+//
+// # callee_merge: `(if k > 0 { fn(y) { y + k } } else { dbl }).(x)`, the callee is evaluated first and only the taken arm: (k, x) = (10, 3) gives 13; (0, 3) gives 6.
+// [[test.host]]
+// name = "c: the callee is an if of a closure that captures and a name"
+// target = "host"
+// fn = "fn_bang_places_c.callee_merge"
+// steps = [
+//   { call = "fn", args = { k = 10, x = 3 }, status = 0, result = 13 },
+//   { call = "fn", args = { k = 0, x = 3 }, status = 0, result = 6 },
+// ]
+//
+// # rt_call: `call_rt(fn(y) { y * g + 1.0 }, 2.0)` with `rt fn!(F32) -> F32` (the closure is `rt` because the expected type is), `g` is 0.5 for k = 0 and 0.25 otherwise: k = 0 gives 2.0 * 0.5 + 1.0 = 2.0; k = 1 gives 0.5 + 1.0 = 1.5.
+// [[test.host]]
+// name = "c: a closure that captures goes to a parameter of the type rt fn!"
+// target = "host"
+// fn = "fn_bang_places_c.rt_call"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 2.0 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1.5 },
+// ]
+//
+// # ret_struct: the closure is `P { x: y + k, y: y * 2 }`, `retp` reads `p.x * 100 + p.y` of the result for x: (k, x) = (3, 5) gives P { 8, 10 } = 810; (0, 0) gives 0; (1, 1) gives P { 2, 2 } = 202.
+// [[test.host]]
+// name = "c: a closure that captures gives a struct"
+// target = "host"
+// fn = "fn_bang_places_c.ret_struct"
+// steps = [
+//   { call = "fn", args = { k = 3, x = 5 }, status = 0, result = 810 },
+//   { call = "fn", args = { k = 0, x = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { k = 1, x = 1 }, status = 0, result = 202 },
+// ]
+//
+// # gen_i32: `apply_g(fn(y) { y - k }, 3)` with `T = I32`: k = 5 gives -2; k = 1 gives 2; k = -4 gives 7.
+// [[test.host]]
+// name = "c: a generic function takes a closure, T is I32"
+// target = "host"
+// fn = "fn_bang_places_c.gen_i32"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = -2 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 2 },
+//   { call = "fn", args = { k = -4 }, status = 0, result = 7 },
+// ]
+//
+// # gen_pair: one `T = U32` and one `T = F32` in a function: `u = apply_g(fn(y) { y * k }, 4)` is `4 k`; `g` is 1.5 for k = 0 and 0.5 otherwise, `f = apply_g(fn(y) { y * g }, 2.0)` is 3.0 for k = 0 and 1.0 otherwise; the result is `u * 10 + 1` when `f > 2.0` and `u * 10` otherwise:
+// # k = 0 gives 0 + 1 = 1; k = 1 gives 40; k = 2 gives 80.
+// [[test.host]]
+// name = "c: a generic function takes closures of two types"
+// target = "host"
+// fn = "fn_bang_places_c.gen_pair"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 40 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 80 },
+// ]
+//
+// # ff_param: the same closure goes to `build4(f)`, which is `array.from_fn(f)` of its `fn!` parameter: the same values as ff_direct.
+// [[test.host]]
+// name = "c: array.from_fn of a fn! parameter"
+// target = "host"
+// fn = "fn_bang_places_c.ff_param"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 7050301 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 1010101 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 28191001 },
+// ]
+//
+// # ff_ret: the closure is `70` by a `return` when `i == k`, else `i + 1`, through `build4`; folded by 1, 100, 10000, 1000000: k = 1 gives [1, 70, 3, 4] = 1 + 7000 + 30000 + 4000000 = 4037001; k = 9 (no exit) gives [1, 2, 3, 4] = 4030201; k = 3 gives [1, 2, 3, 70] = 1 + 200 + 30000 + 70000000 = 70030201.
+// [[test.host]]
+// name = "c: a closure with a return passed through a fn! parameter to array.from_fn"
+// target = "host"
+// fn = "fn_bang_places_c.ff_ret"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 4037001 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 4030201 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 70030201 },
+// ]
+//
+// # ff_opt: the element i is `Some(half(i * 10 + k)? + 1)` through `build4o`; `ov4` folds the `Option`s: k = 3: n = 3, 13, 23, 33 give Some(2), Some(7), None, None: ov 3, 8, 0, 0 = 803; k = 0: n = 0, 10, 20, 30 give Some(1), Some(6), None, None: ov 2, 7 = 702; k = 19: n = 19, 29, ...: Some(10), None, None, None: ov 11.
+// [[test.host]]
+// name = "c: a closure with a ? passed through a fn! parameter to array.from_fn"
+// target = "host"
+// fn = "fn_bang_places_c.ff_opt"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 803 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 702 },
+//   { call = "fn", args = { k = 19 }, status = 0, result = 11 },
+// ]
+//
+// # panic_named: `takeb(pick3, x)` calls `pick3(i)` = `[10, 20, 30][i]` through the parameter: x = 1 gives 20; x = 2 gives 30; x = 5 reads past the end: the status 1, "index out of range", at the line of the function `pick3`.
+// [[test.host]]
+// name = "c: a panic in a function that was called through a fn! parameter"
+// target = "host"
+// fn = "fn_bang_places_c.panic_named"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 0, result = 20 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 30 },
+//   { call = "fn", args = { x = 5 }, status = 1, panic_message = "index out of range", panic_line = 517 },
+// ]
+
+use std.array
+use std.math.{max, min, sqrt}
+
+pub struct P {
+  x: U32,
+  y: U32,
+}
+
+struct Acc {
+  n: U32,
+}
+
+enum Shape {
+  Circle(U32),
+  Rect(U32, U32),
+  Unit,
+}
+
+enum Low {
+  Bad,
+  Worse(U32),
+}
+
+enum Mode {
+  Up,
+  Down,
+  Square,
+}
+
+enum Wrapped {
+  Low(Low),
+  Other,
+}
+
+impl Acc {
+  fn make(n: U32) -> Acc {
+    Acc { n: n * 2 }
+  }
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn dbl(x: U32) -> U32 {
+  x * 2
+}
+
+fn sq(x: U32) -> U32 {
+  x * x
+}
+
+fn sel(k: U32) -> fn(U32) -> U32 {
+  if k == 0 {
+    inc
+  } else if k == 1 {
+    dbl
+  } else {
+    sq
+  }
+}
+
+fn id[T](x: T) -> T {
+  x
+}
+
+fn mode_of(m: U32) -> Mode {
+  if m == 0 {
+    Mode.Up
+  } else if m == 1 {
+    Mode.Down
+  } else {
+    Mode.Square
+  }
+}
+
+fn area(s: Shape) -> U32 {
+  match s {
+    Shape.Circle(r) => r * 3,
+    Shape.Rect(w, h) => w * h,
+    Shape.Unit => 1,
+  }
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+rt fn call_rt(f: rt fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn takeo(f: fn!(U32) -> Option[U32], x: U32) -> Option[U32] {
+  f.(x)
+}
+
+fn takef(f: fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn conv(f: fn!(U32) -> F32, x: U32) -> F32 {
+  f.(x)
+}
+
+fn take2(f: fn!(U32, U32) -> U32, a: U32, b: U32) -> U32 {
+  f.(a, b)
+}
+
+fn mkshape(f: fn!(move U32) -> Shape, x: U32) -> Shape {
+  f.(x)
+}
+
+fn mk2(f: fn!(move U32, move U32) -> Shape, a: U32, b: U32) -> Shape {
+  f.(a, b)
+}
+
+fn mkopt(f: fn!(move U32) -> Option[U32], x: U32) -> Option[U32] {
+  f.(x)
+}
+
+fn mkacc(f: fn!(U32) -> Acc, x: U32) -> U32 {
+  f.(x).n + 1
+}
+
+fn retp(f: fn!(U32) -> P, x: U32) -> U32 {
+  let p = f.(x)
+  p.x * 100 + p.y
+}
+
+fn reta(f: fn!(U32) -> [U32; 3], x: U32) -> U32 {
+  let a = f.(x)
+  a[0] + a[1] * 10 + a[2] * 100
+}
+
+fn rett(f: fn!(U32) -> (U32, U32), x: U32) -> U32 {
+  let t = f.(x)
+  t.0 * 1000 + t.1
+}
+
+fn run_inout(f: fn!(inout U32), inout v: U32) {
+  f.(inout v)
+}
+
+fn run_arr(f: fn!(inout [U32; 3], U32), inout a: [U32; 3], i: U32) {
+  f.(inout a, i)
+}
+
+fn call0(f: fn!() -> U32) -> U32 {
+  f.()
+}
+
+fn apply_g[T](f: fn!(T) -> T, x: T) -> T {
+  f.(x)
+}
+
+fn build4(f: fn!(U32) -> U32) -> [U32; 4] {
+  array.from_fn(f)
+}
+
+fn build4o(f: fn!(U32) -> Option[U32]) -> [Option[U32]; 4] {
+  array.from_fn(f)
+}
+
+fn half(n: U32) -> Option[U32] {
+  if n < 20 { Some(n / 2) } else { None }
+}
+
+fn ov(x: Option[U32]) -> U32 {
+  match x {
+    Some(v) => v + 1,
+    None => 0,
+  }
+}
+
+fn dig4(a: [U32; 4]) -> U32 {
+  a[0] + a[1] * 100 + a[2] * 10000 + a[3] * 1000000
+}
+
+fn ov4(a: [Option[U32]; 4]) -> U32 {
+  ov(a[0]) + ov(a[1]) * 100 + ov(a[2]) * 10000 + ov(a[3]) * 1000000
+}
+
+fn check(n: U32) -> Result[U32, Low] {
+  if n == 0 {
+    Err(Low.Bad)
+  } else if n > 9 {
+    Err(Low.Worse(n))
+  } else {
+    Ok(n)
+  }
+}
+
+fn low_code(move e: Low) -> U32 {
+  match e {
+    Low.Bad => 0,
+    Low.Worse(n) => n,
+  }
+}
+
+fn conv_err(n: U32, base: U32) -> Result[U32, U32] {
+  let v = check(n).map_err(fn(move e: Low) -> U32 { low_code(e) + base })?
+  Ok(v * 2)
+}
+
+fn flat(r: Result[U32, U32]) -> U32 {
+  match r {
+    Ok(v) => v,
+    Err(e) => e + 1000,
+  }
+}
+
+fn pick3(i: U32) -> U32 {
+  let t: [U32; 3] = [10, 20, 30]
+  t[i] // L:panic_named
+}
+
+@export
+pub fn std_minmax(a: U32, b: U32) -> U32 {
+  take2(max, a, b) * 1000 + take2(min, a, b)
+}
+
+@export
+pub fn named(k: U32, x: U32) -> U32 {
+  takeb(sel(k), x) * 1000 + takeb(inc, x) * 100 + takeb(fn(y: U32) -> U32 { y * 3 }, x)
+}
+
+@export
+pub fn std_f32(x: F32) -> F32 {
+  takef(sqrt, x) + conv(F32.round_from, 100)
+}
+
+@export
+pub fn ctor(x: U32) -> U32 {
+  let shapes = area(mkshape(Shape.Circle, x)) * 100 + area(mk2(Shape.Rect, x, x + 1))
+  let o = match mkopt(Some, x) {
+    Some(v) => v + 100,
+    None => 0,
+  }
+  shapes * 1000 + o
+}
+
+@export
+pub fn gen_assoc(x: U32) -> U32 {
+  (takeb(id, x + 1) * 10 + takeb(id::[U32], x)) * 100 + mkacc(Acc.make, x)
+}
+
+@export
+pub fn tails(k: U32, x: U32) -> U32 {
+  let a = takeb(
+    if k > 0 {
+      let arr: [U32; 3] = [10, 20, 30]
+      fn(i: U32) -> U32 { arr[i] + k }
+    } else {
+      inc
+    },
+    x,
+  )
+  let b = takeb(
+    match mode_of(k) {
+      Mode.Up => {
+        let arr: [U32; 3] = [1, 2, 3]
+        fn(i: U32) -> U32 { arr[i] + 100 }
+      },
+      Mode.Down => inc,
+      Mode.Square => {
+        let q = P { x: 5, y: 6 }
+        fn(i: U32) -> U32 { q.x + q.y + i }
+      },
+    },
+    x,
+  )
+  a * 1000 + b
+}
+
+@export
+pub fn diverge(m: U32, k: U32) -> U32 {
+  takeb(
+    if m > 5 {
+      fn(x: U32) -> U32 { x + k }
+    } else if m > 2 {
+      return 0
+    } else {
+      panic("small") // L:diverge_panic
+    },
+    1,
+  )
+}
+
+@export
+pub fn ret_arr_tup(k: U32, x: U32) -> U32 {
+  rett(fn(y: U32) -> (U32, U32) { (k, y * k) }, x) * 1000 + reta(fn(y: U32) -> [U32; 3] { [y, y + k, y * k] }, x)
+}
+
+@export
+pub fn inouts(k: U32) -> U32 {
+  var v: U32 = 1
+  run_inout(fn(inout n: U32) { n = n + k }, inout v)
+  run_inout(fn(inout n: U32) { n = n + k }, inout v)
+  var a: [U32; 3] = [1, 2, 3]
+  run_arr(fn(inout b: [U32; 3], i: U32) { b[i] = b[i] + k }, inout a, 1)
+  run_arr(fn(inout b: [U32; 3], i: U32) { b[i] = b[i] + k }, inout a, 1)
+  run_arr(fn(inout b: [U32; 3], i: U32) { b[i] = b[i] + k }, inout a, 2)
+  (a[0] + a[1] * 10 + a[2] * 100) * 100 + v
+}
+
+@export
+pub fn arg_counts(k: U32) -> U32 {
+  (call0(fn() -> U32 { k + 1 }) * 10 + call0(fn() -> U32 { 7 })) * 100 + take2(fn(a: U32, b: U32) -> U32 { a * k + b }, 3, 4)
+}
+
+@export
+pub fn map_errs(n: U32, base: U32) -> U32 {
+  let c = match check(n).map_err(Wrapped.Low) {
+    Ok(v) => v,
+    Err(w) => match w {
+      Wrapped.Low(e) => low_code(e) + 5000,
+      Wrapped.Other => 9999,
+    },
+  }
+  flat(conv_err(n, base)) * 10000 + c
+}
+
+@export
+pub fn exits(k: U32, x: U32) -> U32 {
+  let a = takeo(fn(m: U32) -> Option[U32] {
+    let h = half(m + k)?
+    if h > 8 {
+      return None
+    }
+    Some(h + k)
+  }, x)
+  let b = takeb(fn(m: U32) -> U32 {
+    if m > k {
+      return m * 2
+    }
+    m + 1
+  }, x)
+  ov(a) * 1000 + b
+}
+
+@export
+pub fn merge_match(m: U32, k: U32, x: U32) -> U32 {
+  takeb(
+    match mode_of(m) {
+      Mode.Up => fn(y: U32) -> U32 { y + k },
+      Mode.Down => fn(y: U32) -> U32 { y * k },
+      Mode.Square => dbl,
+    },
+    x,
+  )
+}
+
+@export
+pub fn merge_chain(m: U32, k: U32, x: U32) -> U32 {
+  takeb(
+    if m == 0 {
+      fn(y: U32) -> U32 { y + k }
+    } else if m == 1 {
+      inc
+    } else if m == 2 {
+      fn(y: U32) -> U32 { y * y + k }
+    } else {
+      dbl
+    },
+    x,
+  )
+}
+
+@export
+pub fn callee_merge(k: U32, x: U32) -> U32 {
+  (if k > 0 { fn(y: U32) -> U32 { y + k } } else { dbl }).(x)
+}
+
+@export
+pub fn rt_call(k: U32) -> F32 {
+  let g: F32 = if k == 0 { 0.5 } else { 0.25 }
+  call_rt(fn(y: F32) -> F32 { y * g + 1.0 }, 2.0)
+}
+
+@export
+pub fn ret_struct(k: U32, x: U32) -> U32 {
+  retp(fn(y: U32) -> P { P { x: y + k, y: y * 2 } }, x)
+}
+
+@export
+pub fn gen_i32(k: I32) -> I32 {
+  apply_g(fn(y: I32) -> I32 { y - k }, 3)
+}
+
+@export
+pub fn gen_pair(k: U32) -> U32 {
+  let g: F32 = if k == 0 { 1.5 } else { 0.5 }
+  let u = apply_g(fn(y: U32) -> U32 { y * k }, 4)
+  let f = apply_g(fn(y: F32) -> F32 { y * g }, 2.0)
+  if f > 2.0 { u * 10 + 1 } else { u * 10 }
+}
+
+@export
+pub fn ff_param(k: U32) -> U32 {
+  dig4(build4(fn(i: U32) -> U32 { i * k + 1 }))
+}
+
+@export
+pub fn ff_ret(k: U32) -> U32 {
+  dig4(build4(fn(i: U32) -> U32 {
+    if i == k {
+      return 70
+    }
+    i + 1
+  }))
+}
+
+@export
+pub fn ff_opt(k: U32) -> U32 {
+  ov4(build4o(fn(i: U32) -> Option[U32] {
+    let h = half(i * 10 + k)?
+    Some(h + 1)
+  }))
+}
+
+@export
+pub fn panic_named(x: U32) -> U32 {
+  takeb(pick3, x)
+}
+
+test "std_minmax: max and min go to a fn! parameter of two arguments" {
+  assert std_minmax(3, 9) == 9003
+  assert std_minmax(9, 3) == 9003
+  assert std_minmax(4, 4) == 4004
+}
+
+test "named: a fn value that a function gives, a name and an anonymous function that captures nothing go to fn! parameters" {
+  assert named(0, 5) == 6615
+  assert named(1, 5) == 10615
+  assert named(2, 5) == 25615
+  assert named(2, 0) == 100
+}
+
+test "std_f32: sqrt and F32.round_from of the standard library go to fn! parameters" {
+  assert std_f32(16.0) == 104.0
+  assert std_f32(2.25) == 101.5
+  assert std_f32(0.0) == 100.0
+}
+
+test "ctor: the constructors of a variant and Some go to fn! parameters of move arguments" {
+  assert ctor(2) == 606102
+  assert ctor(0) == 100
+  assert ctor(4) == 1220104
+  assert ctor(5) == 1530105
+}
+
+test "gen_assoc: an instantiation of a generic function and an associated function go to fn! parameters" {
+  assert gen_assoc(3) == 4307
+  assert gen_assoc(0) == 1001
+  assert gen_assoc(5) == 6511
+}
+
+test "tails: the closure at the tail of an arm reads what the arm declared, it is called after the arm" {
+  assert tails(0, 2) == 3103
+  assert tails(1, 2) == 31003
+  assert tails(2, 1) == 22012
+  assert tails(5, 0) == 15011
+}
+
+test "diverge: the arms that return and panic do not count in the merge of the closures" {
+  assert diverge(7, 4) == 5
+  assert diverge(4, 4) == 0
+}
+
+test "diverge(1, 4) panics: small" {
+  let _ = diverge(1, 4) //~ PANIC "diverge(1, 4) panics: small"
+}
+
+test "ret_arr_tup: a closure that captures gives an array and a closure that captures gives a tuple" {
+  assert ret_arr_tup(2, 3) == 2006653
+  assert ret_arr_tup(0, 4) == 44
+  assert ret_arr_tup(1, 0) == 1000010
+  assert ret_arr_tup(5, 1) == 5005561
+}
+
+test "inouts: a closure that captures has an inout argument, a scalar and an array, and gives ()" {
+  assert inouts(5) == 92111
+  assert inouts(0) == 32101
+  assert inouts(2) == 56105
+}
+
+test "arg_counts: a fn! without arguments and a closure that captures with two arguments" {
+  assert arg_counts(3) == 4713
+  assert arg_counts(0) == 1704
+  assert arg_counts(10) == 11734
+}
+
+test "map_errs: map_err with a closure that captures, before a ?, and with the constructor of a variant" {
+  assert map_errs(0, 50) == 10505000
+  assert map_errs(20, 50) == 10705020
+  assert map_errs(4, 50) == 80004
+  assert map_errs(9, 1) == 180009
+}
+
+test "exits: a ? and a return leave a closure that captures, called through a fn! parameter" {
+  assert exits(3, 4) == 7008
+  assert exits(3, 20) == 40
+  assert exits(3, 1) == 6002
+  assert exits(0, 19) == 38
+}
+
+test "merge_match: a match of two closures that capture and a name is one fn! value" {
+  assert merge_match(0, 3, 5) == 8
+  assert merge_match(1, 3, 5) == 15
+  assert merge_match(2, 3, 5) == 10
+  assert merge_match(9, 3, 5) == 10
+}
+
+test "merge_chain: an else if chain of closures and names is one fn! value" {
+  assert merge_chain(0, 3, 4) == 7
+  assert merge_chain(1, 3, 4) == 5
+  assert merge_chain(2, 3, 4) == 19
+  assert merge_chain(3, 3, 4) == 8
+}
+
+test "callee_merge: the callee is an if of a closure that captures and a name" {
+  assert callee_merge(10, 3) == 13
+  assert callee_merge(0, 3) == 6
+}
+
+test "rt_call: a closure that captures goes to a parameter of the type rt fn!" {
+  assert rt_call(0) == 2.0
+  assert rt_call(1) == 1.5
+}
+
+test "ret_struct: a closure that captures gives a struct" {
+  assert ret_struct(3, 5) == 810
+  assert ret_struct(0, 0) == 0
+  assert ret_struct(1, 1) == 202
+}
+
+test "gen_i32: a generic function takes a closure, T is I32" {
+  assert gen_i32(5) == -2
+  assert gen_i32(1) == 2
+  assert gen_i32(-4) == 7
+}
+
+test "gen_pair: a generic function takes closures of two types" {
+  assert gen_pair(0) == 1
+  assert gen_pair(1) == 40
+  assert gen_pair(2) == 80
+}
+
+test "ff_param: array.from_fn of a fn! parameter" {
+  assert ff_param(2) == 7050301
+  assert ff_param(0) == 1010101
+  assert ff_param(9) == 28191001
+}
+
+test "ff_ret: a closure with a return passed through a fn! parameter to array.from_fn" {
+  assert ff_ret(1) == 4037001
+  assert ff_ret(9) == 4030201
+  assert ff_ret(3) == 70030201
+}
+
+test "ff_opt: a closure with a ? passed through a fn! parameter to array.from_fn" {
+  assert ff_opt(3) == 803
+  assert ff_opt(0) == 702
+  assert ff_opt(19) == 11
+}
+
+test "panic_named: a panic in a function that was called through a fn! parameter" {
+  assert panic_named(1) == 20
+  assert panic_named(2) == 30
+}
+
+test "panic_named(5) panics: index out of range" {
+  let _ = panic_named(5) //~ PANIC "panic_named(5) panics: index out of range"
+}

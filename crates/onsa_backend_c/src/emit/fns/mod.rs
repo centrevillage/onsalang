@@ -56,6 +56,9 @@ pub(crate) struct FnEmitter<'a, 'm> {
     loops: Vec<Vec<Jump>>,
     /// By [`FLAGS`], the flags named: the next is looked for from it ([`Self::flag`]).
     flags: [u32; 3],
+    /// The environments of the closures the body makes, declared at its
+    /// head, and their number ([`Self::region`]).
+    regions: (String, u32),
 }
 
 /// The names of the flags: of an `Exits`, of a `break` and of a `continue`
@@ -95,6 +98,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             exits: Vec::new(),
             loops: Vec::new(),
             flags: [0; 3],
+            regions: (String::new(), 0),
         }
     }
 

@@ -106,10 +106,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     pub(super) fn assign_value(&mut self, d @ (target, ty, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
             ExprKind::Call { callee, args } if self.sret(callee) => {
-                let (f, call) = self.call_parts(callee, args, e.span)?;
-                let mut all = vec![format!("&{target}")];
-                all.extend(call);
-                self.line(&format!("{f}({});", all.join(", ")));
+                let call = self.call_text(callee, args, e.span, Some(target))?;
+                self.line(&format!("{call};"));
                 Ok(())
             }
             ExprKind::IfExpr { cond, then, else_ } => {

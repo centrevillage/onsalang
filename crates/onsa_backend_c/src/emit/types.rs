@@ -46,17 +46,14 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
                 // Its types are declared first: they are defined after it (`TypeNames::registered`).
                 let types = sig.params.iter().map(|p| p.1).chain([sig.ret]);
                 s.extend(types.filter_map(|t| forward(cx, t)).map(|d| d + "\n"));
-                let sret = cx.m.tys.sret(sig.ret);
-                let ret = result_c(cx, sig.ret, sret);
-                let out = sret.then(|| format!("{}*", cx.names.name(sig.ret)));
-                let ps: Vec<String> =
-                    out.into_iter().chain(sig.params.iter().map(|&(m, t)| param_c(cx, m, t).0)).collect();
-                let plist = if ps.is_empty() { "void".to_string() } else { ps.join(", ") };
-                let _ = writeln!(s, "typedef {ret} (*{name})({plist});");
+                let _ = writeln!(s, "typedef {};", fn_ptr_c(cx, sig, false, name));
             }
-            // None until U5b of W8-09: a function that names a type with a
-            // part of it stops with the E0200 of function values (`FnEmitter::emit`).
-            TyKind::Closure(_) => {}
+            // The pair (§5.3): the function as `void (*)(void)`, which a call
+            // converts back to its type (C11 6.3.2.3 8, `FnEmitter::call_text`), and its
+            // environment, `NULL` of none.
+            TyKind::Closure(_) => {
+                let _ = writeln!(s, "typedef struct {name} {{ void (*f)(void); const void* env; }} {name};");
+            }
             TyKind::Buf(_) => return Err(unsupported(no_span(), Feature::Buf, &[])),
             _ => {}
         },
@@ -150,34 +147,36 @@ fn def_head(cx: &mut Cx, id: TypeId) -> String {
     }
 }
 
-/// Whether `t` is or has a part of a `fn!` type (through fields, elements,
-/// signatures), each type looked at once (R-319: no stack of Rust), the
-/// answers kept in [`Cx::closures`]. U5b of W8-09 lowers them.
-pub(super) fn holds_closure(cx: &mut Cx, t: CTy) -> bool {
-    if let Some(&known) = cx.closures.get(&t) {
-        return known;
-    }
-    let (mut seen, mut stack) = (HashSet::from([t]), vec![t]);
-    while let Some(u) = stack.pop() {
-        let known = cx.closures.get(&u).copied();
-        if known == Some(true) || matches!(cx.kind(u), TyKind::Closure(_)) {
-            cx.closures.insert(t, true);
-            return true;
-        }
-        if known.is_none() {
-            let parts: Vec<CTy> = match cx.kind(u) {
-                TyKind::Struct(id) | TyKind::Enum(id) => {
-                    let variants = cx.variants(*id).iter().flat_map(|v| v.1.iter().copied());
-                    cx.fields(*id).iter().map(|f| f.1).chain(variants).collect()
-                }
-                k => k.parts().collect(),
-            };
-            stack.extend(parts.into_iter().filter(|&p| seen.insert(p)));
-        }
-    }
-    // None of the types seen has one: each has those after it only.
-    cx.closures.extend(seen.into_iter().map(|u| (u, false)));
-    false
+/// `R (*name)(params)` of a function of the signature `sig`, its result
+/// through `out` (`sret`) first, and of `env` a last `const void*` (a
+/// function of a closure, [`env_def`]); `name` empty, the type alone.
+pub(super) fn fn_ptr_c(cx: &mut Cx, sig: &FnSig, env: bool, name: &str) -> String {
+    let sret = cx.m.tys.sret(sig.ret);
+    let ret = result_c(cx, sig.ret, sret);
+    let out = sret.then(|| format!("{}*", cx.names.name(sig.ret)));
+    let ps = sig.params.iter().map(|&(m, t)| param_c(cx, m, t).0);
+    let ps: Vec<String> = out.into_iter().chain(ps).chain(env.then(|| "const void*".to_string())).collect();
+    let plist = if ps.is_empty() { "void".to_string() } else { ps.join(", ") };
+    format!("{ret} (*{name})({plist})")
+}
+
+/// The struct of the environment of `f`, a function of a closure (`env >
+/// 0`): a field `ci` of each capture, as the parameter takes it
+/// ([`param_c`]); a `Closure` fills one in the frame of its function, and
+/// `f` reads it at its head (`FnEmitter::emit`).
+pub(super) fn env_def(cx: &mut Cx, f: FnId) -> String {
+    let def = cx.m.fn_(f);
+    let caps = &def.params[def.params.len() - def.env as usize..];
+    let fields: String =
+        caps.iter().enumerate().map(|(i, p)| format!(" {} c{i};", param_c(cx, p.mode, p.ty).0)).collect();
+    format!("struct {} {{{fields} }};\n", env_tag(f))
+}
+
+/// The tag of the struct of the environment of `f` ([`env_def`]), of its
+/// number: no type of the unit has it (theirs are qualified names, with
+/// `__`, and `onsa_` and the tag of a form).
+pub(super) fn env_tag(f: FnId) -> String {
+    format!("onsa_env{}", f.0)
 }
 
 /// The variants whose payload covers less than the union `u` of their

@@ -324,54 +324,86 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// The C function a call names, evaluated first (Core's order), and its
-    /// arguments, left to right: a value as it is, and a place the callee
-    /// reads or writes through a pointer, `&` its lvalue. A value of a `fn`
-    /// type is called through its C pointer.
-    pub(super) fn call_parts(
+    /// arguments, left to right ([`Self::passed`]). A value of a `fn` type is
+    /// called through its C pointer, one of a `fn!` type through its pair, once.
+    fn call_parts(&mut self, callee: &Callee, args: &[onsa_core::Arg], span: Span) -> R<(Head<'m>, Vec<String>)> {
+        let m = self.cx.m;
+        let (head, params): (Head, Vec<(Mode, CTy)>) = match callee {
+            Callee::Fn(g) => {
+                let f = self.cx.fn_name(*g).to_string();
+                (Head::Fn(f), m.fn_(*g).params.iter().map(|p| (p.mode, p.ty)).collect())
+            }
+            Callee::Value(x) => match self.kind(x.ty) {
+                // The text of `expr` is a whole operand: a name, a postfix form, in parentheses.
+                TyKind::FnPtr(sig) => (Head::Fn(self.expr(x)?), sig.params.clone()),
+                TyKind::Closure(sig) => (Head::Pair(self.once(x)?, sig), sig.params.clone()),
+                _ => onsa_diag::internal::bug(
+                    Some(span),
+                    "internal C backend error: a call of a value of no function type",
+                ),
+            },
+        };
+        let out = args.iter().zip(params).map(|(a, (mode, ty))| self.passed(mode, ty, &a.expr, a.mode));
+        Ok((head, out.collect::<R<_>>()?))
+    }
+
+    /// The C text of an argument `e` of a parameter `(mode, ty)`, given as
+    /// `given`: a value as it is, and a place the callee reads or writes
+    /// through a pointer, `&` its lvalue.
+    pub(super) fn passed(&mut self, mode: Mode, ty: CTy, e: &Expr, given: Mode) -> R<String> {
+        Ok(if !mode.by_address(&self.cx.m.tys, ty) {
+            self.expr(e)?
+        } else if given == Mode::Inout && shape(e) == Shape::Literal {
+            // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.
+            format!("&{}", self.named(e)?)
+        } else {
+            format!("&{}", self.lvalue(e)?)
+        })
+    }
+
+    /// The C call of `callee`, of `out` first if it returns through it
+    /// (§12.7): `f(args)`; of a pair, its function of the environment if it
+    /// has one, else that of its type (C11 6.3.2.3 8, [`type_def`]).
+    pub(super) fn call_text(
         &mut self,
         callee: &Callee,
         args: &[onsa_core::Arg],
         span: Span,
-    ) -> R<(String, Vec<String>)> {
-        let m = self.cx.m;
-        let (f, params): (String, Vec<(Mode, CTy)>) = match callee {
-            Callee::Fn(g) => {
-                (self.cx.fn_name(*g).to_string(), m.fn_(*g).params.iter().map(|p| (p.mode, p.ty)).collect())
+        out: Option<&str>,
+    ) -> R<String> {
+        let (head, call) = self.call_parts(callee, args, span)?;
+        let all: Vec<String> = out.map(|o| format!("&{o}")).into_iter().chain(call).collect();
+        Ok(match head {
+            Head::Fn(f) => format!("{f}({})", all.join(", ")),
+            Head::Pair(v, sig) => {
+                let (with, plain) = (fn_ptr_c(self.cx, sig, true, ""), fn_ptr_c(self.cx, sig, false, ""));
+                let env: Vec<String> = all.iter().cloned().chain([format!("{v}.env")]).collect();
+                let (env, all) = (env.join(", "), all.join(", "));
+                format!("({v}.env ? (({with}){v}.f)({env}) : (({plain}){v}.f)({all}))")
             }
-            Callee::Value(x) => {
-                // U5b of W8-09 calls the pair of a `fn!` value.
-                let TyKind::FnPtr(sig) = self.kind(x.ty) else {
-                    return Err(unsupported(span, Feature::FnValues, &[]));
-                };
-                // The text of `expr` is a whole operand: a name, a postfix form, in parentheses.
-                (self.expr(x)?, sig.params.clone())
-            }
-        };
-        let mut out = Vec::new();
-        for (a, (mode, ty)) in args.iter().zip(params) {
-            out.push(if !mode.by_address(&m.tys, ty) {
-                self.expr(&a.expr)?
-            } else if a.mode == Mode::Inout && shape(&a.expr) == Shape::Literal {
-                // A literal of the places an `inout` argument writes (§5.3, §11.6), as N6 leaves it.
-                format!("&{}", self.named(&a.expr)?)
-            } else {
-                format!("&{}", self.lvalue(&a.expr)?)
-            });
-        }
-        Ok((f, out))
+        })
     }
 
     /// The C call of a function that returns no aggregate through `out`: `f(args)`.
     pub(super) fn call_value(&mut self, callee: &Callee, args: &[onsa_core::Arg], span: Span) -> R<String> {
-        let (f, call) = self.call_parts(callee, args, span)?;
-        Ok(format!("{f}({})", call.join(", ")))
+        self.call_text(callee, args, span, None)
     }
 
     /// Whether a call of `callee` writes its result through `out` (§12.7).
     pub(super) fn sret(&self, callee: &Callee) -> bool {
         match callee {
             Callee::Fn(g) => self.cx.m.fn_(*g).sret,
-            Callee::Value(x) => matches!(self.kind(x.ty), TyKind::FnPtr(s) if self.cx.m.tys.sret(s.ret)),
+            Callee::Value(x) => {
+                matches!(self.kind(x.ty), TyKind::FnPtr(s) | TyKind::Closure(s) if self.cx.m.tys.sret(s.ret))
+            }
         }
     }
+}
+
+/// What a call calls ([`FnEmitter::call_parts`]): a C function (by its
+/// name or its pointer), or a pair of a `fn!` type, the text of its value
+/// read once, and its signature.
+enum Head<'m> {
+    Fn(String),
+    Pair(String, &'m FnSig),
 }

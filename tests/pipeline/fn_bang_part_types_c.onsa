@@ -10,18 +10,114 @@
 // kind = "source"
 // lang = "c"
 // platform = "host"
-// panic = "trap"
+// panic = "poison"
 // provides = []
 //
 // [test]
-// spec = ["§4.1", "§5.3", "§13.4"]
-
-// W8-09 b4f (§4.1, §5.3): a `fn` type may take or give a `fn!` value (`fn(fn!(U32) -> U32) -> U32`), and such a type is a part of an
-// `Option`, a field, a tuple, an array or a payload. This version gives C no value of a `fn!` type (U5b of W8-09), so the build of the
-// target stops with E0200 at each function the C of which would name a type with a `fn!` part: in its signature (a parameter, the
-// result, also of a body that only panics), in a local (a `let`, a binding of a pattern), or in a value it makes (a literal of a struct, a `const` it reads), one report
-// for each function, at its heading. The check has nothing to report: the E0200 is of the target, `[host]`. The function `plain` holds a
-// `fn` type with no `fn!` part and builds.
+// mode = "test"
+// spec = ["§4.1", "§5.3", "§8.1", "§9.2", "§13.4", "§13.5"]
+//
+// # W8-09 U5b/t (spec §4.1: a `fn` type may take or give a `fn!` value (`fn(fn!(U32) -> U32) -> U32`), a value of such a type is Copy and first class; §5.3: it can be stored, kept in an `Option`, a field, a tuple, an array or the payload of a variant; §8.1: a `fn` goes where a `fn!` is
+// # expected, so `inc` and a closure that captures are passed to the parameter of `fn!` of the value; §9.2: a panic is the status 1 with its message and the line of the expression; §13.4, §13.5: the C gives the values of the interpreter).
+// # This case was the E0200 of the places where a type with a `fn!` part is named (before U5b the C back end stopped at each function whose C names such a type: a local, a parameter, the result, a body that only panics, a binding of a pattern, a literal, a `const`, a tuple and an array,
+// # a payload). It builds now, and the same places are given values: `seven(f)` is `f.(7)` and `three(f)` is `f.(3)`, the values of the type `fn(fn!(U32) -> U32) -> U32`. Each exported function returns a `U32`; the expected values are worked out by hand from the definitions, never from an output;
+// # each `test` block runs the same calls in the interpreter. `inc(x)` is `x + 1`.
+//
+// # local_opt: the local `o` is `Some(seven)` for k > 5 and `None` otherwise; `Some(g)` gives `g.(inc) + k` = `inc(7) + k` = 8 + k, `None` gives k: k = 2 gives 2; k = 9 gives 17.
+// [[test.host]]
+// name = "c: a local of Option of a fn type with a fn! part"
+// target = "host"
+// fn = "fn_bang_part_types_c.local_opt"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 17 },
+// ]
+//
+// # field_use: `field_param(h, k)` takes an `Option[H]`, `Some(H { f: seven, n: 100 })` for k > 3 and `None` otherwise; `Some(x)` gives `x.f.(fn(y) { y + k }) + x.n` = `(7 + k) + 100`, `None` gives k: k = 5 gives 112; k = 4 gives 111; k = 1 gives 1.
+// [[test.host]]
+// name = "c: an Option of a struct with a fn field is a parameter"
+// target = "host"
+// fn = "fn_bang_part_types_c.field_use"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = 112 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 111 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1 },
+// ]
+//
+// # bound: `maybe_fn(k)` is `Some(three)` for k > 5 and `None` otherwise (an Option of the type is the result); the pattern binds `g` and `apply_to(g, k)` is `g.(inc) + k` = `inc(3) + k` = 4 + k, `None` gives k: k = 9 gives 13; k = 6 gives 10; k = 2 gives 2.
+// [[test.host]]
+// name = "c: an Option of a fn type is a result and the pattern binds the value"
+// target = "host"
+// fn = "fn_bang_part_types_c.bound"
+// steps = [
+//   { call = "fn", args = { k = 9 }, status = 0, result = 13 },
+//   { call = "fn", args = { k = 6 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2 },
+// ]
+//
+// # panic_only: `never_fn()` is a function whose body only panics and whose result is the type; it is called only for k > 1000; the result is `k + 1`: k = 5 gives 6; k = 1000 gives 1001; k = 2000 panics with "never" at the line of the `panic` in the body.
+// [[test.host]]
+// name = "c: a body that only panics gives the type"
+// target = "host"
+// fn = "fn_bang_part_types_c.panic_only"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 1000 }, status = 0, result = 1001 },
+//   { call = "fn", args = { k = 2000 }, status = 1, panic_message = "never", panic_line = 165 },
+// ]
+//
+// # literals: `literal_only(k)` is `W { o: None, n: k }.n` = k (a literal of a struct with an Option of the type); `literal_some(k)` is `W { o: Some(seven), n: k }` read as `g.(fn(y) { y * k }) + w.n` = `7 k + k` = 8 k (a field `Some`, called with a closure that captures); the result is `literal_only * 1000 + literal_some`:
+// # k = 3 gives 3 and 24: 3024; k = 0 gives 0; k = 5 gives 5 and 40: 5040.
+// [[test.host]]
+// name = "c: a literal of a struct with an Option of the type, None and Some"
+// target = "host"
+// fn = "fn_bang_part_types_c.literals"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 3024 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 5040 },
+// ]
+//
+// # consts: the constant `NONE` is `None` and the match gives k; the constant `SOME` is `Some(seven)` and `g.(inc) + k` is `8 + k`; the result is `const_none * 1000 + const_some`:
+// # k = 2 gives 2 and 10: 2010; k = 0 gives 0 and 8: 8; k = 4 gives 4 and 12: 4012.
+// [[test.host]]
+// name = "c: consts of an Option of the type, None and Some"
+// target = "host"
+// fn = "fn_bang_part_types_c.consts"
+// steps = [
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2010 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 8 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 4012 },
+// ]
+//
+// # tuple_array: the tuple holds `k` and the array `[None, Some(three)]`; `a` is 100 if the element 0 is `Some` (it is not, so 0) and `b` is `inc(3) + t.0` = 4 + k for the element 1; the result is `a + b`: k = 6 gives 10; k = 0 gives 4.
+// [[test.host]]
+// name = "c: a tuple with an array of Options of the type"
+// target = "host"
+// fn = "fn_bang_part_types_c.tuple_array"
+// steps = [
+//   { call = "fn", args = { k = 6 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 4 },
+// ]
+//
+// # payload_run: `payload(e)` takes an `E`, `E.A(seven)` for k > 4 and `E.B(k)` otherwise; `E.A(g)` gives `g.(fn(y) { y + 1 })` = `7 + 1`, `E.B(n)` gives n: k = 9 gives 8; k = 2 gives 2.
+// [[test.host]]
+// name = "c: the payload of a variant is a value of the type"
+// target = "host"
+// fn = "fn_bang_part_types_c.payload_run"
+// steps = [
+//   { call = "fn", args = { k = 9 }, status = 0, result = 8 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 2 },
+// ]
+//
+// # plain_run: `plain(inc, k)` has a `fn` type with no `fn!` part: k = 4 gives 5.
+// [[test.host]]
+// name = "c: a fn type with no fn! part is in the same file"
+// target = "host"
+// fn = "fn_bang_part_types_c.plain_run"
+// steps = [
+//   { call = "fn", args = { k = 4 }, status = 0, result = 5 },
+// ]
 
 pub struct H {
   f: fn(fn!(U32) -> U32) -> U32,
@@ -40,59 +136,42 @@ pub enum E {
 
 const NONE: Option[fn(fn!(U32) -> U32) -> U32] = None
 
-fn local_opt(k: U32) -> U32 {   //~ E0200 [host]
-  let o: Option[fn(fn!(U32) -> U32) -> U32] = None
-  match o {
-    Some(_) => 1,
-    None => k,
-  }
+const SOME: Option[fn(fn!(U32) -> U32) -> U32] = Some(seven)
+
+fn seven(f: fn!(U32) -> U32) -> U32 {
+  f.(7)
 }
 
-fn field_param(h: Option[H], k: U32) -> U32 {   //~ E0200 [host]
+fn three(f: fn!(U32) -> U32) -> U32 {
+  f.(3)
+}
+
+fn inc(x: U32) -> U32 {
+  x + 1
+}
+
+fn field_param(h: Option[H], k: U32) -> U32 {
   match h {
-    Some(x) => x.n,
+    Some(x) => x.f.(fn(y: U32) -> U32 { y + k }) + x.n,
     None => k,
   }
 }
 
-fn none_fn() -> Option[fn(fn!(U32) -> U32) -> U32] {   //~ E0200 [host]
-  None
+fn maybe_fn(k: U32) -> Option[fn(fn!(U32) -> U32) -> U32] {
+  if k > 5 { Some(three) } else { None }
 }
 
-fn never_fn() -> fn(fn!(U32) -> U32) -> U32 {   //~ E0200 [host]
-  panic("never")
+fn never_fn() -> fn(fn!(U32) -> U32) -> U32 {
+  panic("never") // L:never
 }
 
-fn apply_to(g: fn(fn!(U32) -> U32) -> U32, k: U32) -> U32 {   //~ E0200 [host]
+fn apply_to(g: fn(fn!(U32) -> U32) -> U32, k: U32) -> U32 {
   g.(inc) + k
 }
 
-fn bound(k: U32) -> U32 {   //~ E0200 [host]
-  match none_fn() {
-    Some(g) => apply_to(g, k),
-    None => k,
-  }
-}
-
-fn literal_only(k: U32) -> U32 {   //~ E0200 [host]
-  W { o: None, n: k }.n
-}
-
-fn const_only(k: U32) -> U32 {   //~ E0200 [host]
-  match NONE {
-    Some(_) => 1,
-    None => k,
-  }
-}
-
-fn tuple_array(k: U32) -> U32 {   //~ E0200 [host]
-  let t: (U32, [Option[fn(fn!(U32) -> U32) -> U32]; 2]) = (k, [None, None])
-  t.0
-}
-
-fn payload(e: E) -> U32 {   //~ E0200 [host]
+fn payload(e: E) -> U32 {
   match e {
-    E.A(_) => 1,
+    E.A(g) => g.(fn(y: U32) -> U32 { y + 1 }),
     E.B(n) => n,
   }
 }
@@ -101,15 +180,131 @@ fn plain(f: fn(U32) -> U32, k: U32) -> U32 {
   f.(k)
 }
 
-fn inc(x: U32) -> U32 {
-  x + 1
+@export
+pub fn local_opt(k: U32) -> U32 {
+  let o: Option[fn(fn!(U32) -> U32) -> U32] = if k > 5 { Some(seven) } else { None }
+  match o {
+    Some(g) => g.(inc) + k,
+    None => k,
+  }
 }
 
-// `run` makes an `Option[H]` (`None`) and an `E` (`E.B(k)`): it names their types too.
-@export   //~ E0200 [host]
-pub fn run(k: U32) -> U32 {
+@export
+pub fn field_use(k: U32) -> U32 {
+  field_param(if k > 3 { Some(H { f: seven, n: 100 }) } else { None }, k)
+}
+
+@export
+pub fn bound(k: U32) -> U32 {
+  match maybe_fn(k) {
+    Some(g) => apply_to(g, k),
+    None => k,
+  }
+}
+
+@export
+pub fn panic_only(k: U32) -> U32 {
   if k > 1000 {
     let _ = never_fn()
   }
-  local_opt(k) + field_param(None, k) + bound(k) + literal_only(k) + const_only(k) + tuple_array(k) + payload(E.B(k)) + plain(inc, k)
+  k + 1
+}
+
+@export
+pub fn literals(k: U32) -> U32 {
+  let w = W { o: Some(seven), n: k }
+  let some = match w.o {
+    Some(g) => g.(fn(y: U32) -> U32 { y * k }) + w.n,
+    None => 0,
+  }
+  W { o: None, n: k }.n * 1000 + some
+}
+
+@export
+pub fn consts(k: U32) -> U32 {
+  let none = match NONE {
+    Some(_) => 1,
+    None => k,
+  }
+  let some = match SOME {
+    Some(g) => g.(inc) + k,
+    None => 0,
+  }
+  none * 1000 + some
+}
+
+@export
+pub fn tuple_array(k: U32) -> U32 {
+  let t: (U32, [Option[fn(fn!(U32) -> U32) -> U32]; 2]) = (k, [None, Some(three)])
+  let a = match t.1[0] {
+    Some(_) => 100,
+    None => 0,
+  }
+  let b = match t.1[1] {
+    Some(g) => g.(inc) + t.0,
+    None => 0,
+  }
+  a + b
+}
+
+@export
+pub fn payload_run(k: U32) -> U32 {
+  payload(if k > 4 { E.A(seven) } else { E.B(k) })
+}
+
+@export
+pub fn plain_run(k: U32) -> U32 {
+  plain(inc, k)
+}
+
+test "local_opt: a local of Option of a fn type with a fn! part" {
+  assert local_opt(2) == 2
+  assert local_opt(9) == 17
+}
+
+test "field_use: an Option of a struct with a fn field is a parameter" {
+  assert field_use(5) == 112
+  assert field_use(4) == 111
+  assert field_use(1) == 1
+}
+
+test "bound: an Option of a fn type is a result and the pattern binds the value" {
+  assert bound(9) == 13
+  assert bound(6) == 10
+  assert bound(2) == 2
+}
+
+test "panic_only: a body that only panics gives the type" {
+  assert panic_only(5) == 6
+  assert panic_only(1000) == 1001
+}
+
+test "panic_only(2000) panics: never" {
+  let _ = panic_only(2000) //~ PANIC "panic_only(2000) panics: never"
+}
+
+test "literals: a literal of a struct with an Option of the type, None and Some" {
+  assert literals(3) == 3024
+  assert literals(0) == 0
+  assert literals(5) == 5040
+}
+
+test "consts: consts of an Option of the type, None and Some" {
+  assert consts(2) == 2010
+  assert consts(0) == 8
+  assert consts(4) == 4012
+}
+
+test "tuple_array: a tuple with an array of Options of the type" {
+  assert tuple_array(6) == 10
+  assert tuple_array(0) == 4
+}
+
+test "payload_run: the payload of a variant is a value of the type" {
+  assert payload_run(9) == 8
+  assert payload_run(2) == 2
+}
+
+test "plain_run: a fn type with no fn! part is in the same file" {
+  assert plain_run(4) == 5
 }

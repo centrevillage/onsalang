@@ -17,9 +17,9 @@ use std::fmt::Write as _;
 use onsa_core::prim::{MathFn, Prim};
 use onsa_core::walk::{Met, Shape, shape, walk_block, walk_decls};
 use onsa_core::{
-    BinOp, Block, Bounds, CTy, Callee, CmpOp, ConstId, Expr, ExprKind, FloatKind, FnDef, FnId, IntKind, Lit, LocalId,
-    LogicOp, Mode, Module, Overflow, Place, ResultBy, ResultLocal, Stmt, StmtKind, TyKind, TypeDefKind, TypeId, Types,
-    UnOp,
+    BinOp, Block, Bounds, CTy, Callee, CmpOp, ConstId, Expr, ExprKind, FloatKind, FnDef, FnId, FnSig, IntKind, Lit,
+    LocalId, LogicOp, Mode, Module, Overflow, Place, ResultBy, ResultLocal, Stmt, StmtKind, TyKind, TypeDefKind,
+    TypeId, Types, UnOp,
 };
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
@@ -35,7 +35,7 @@ mod unit;
 use consts::const_init;
 pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
-use types::{holds_closure, short_variants, type_def};
+use types::{env_def, env_tag, fn_ptr_c, short_variants, type_def};
 pub(crate) use unit::{emit_unit, export_roots};
 
 pub(crate) type R<T> = Result<T, Diagnostic>;
@@ -74,8 +74,6 @@ pub(crate) struct Cx<'m> {
     pub header_params: HashMap<TypeId, String>,
     /// The guarded twins of the functions a `poison` wrapper calls (R-167).
     pub guarded_names: HashMap<FnId, String>,
-    /// Of the types looked at, whether each has a part of a `fn!` type ([`types::holds_closure`]).
-    pub closures: HashMap<CTy, bool>,
 }
 
 impl<'m> Cx<'m> {

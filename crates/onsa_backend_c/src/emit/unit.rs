@@ -23,7 +23,6 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         exports: Vec::new(),
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
-        closures: HashMap::new(),
     };
 
     // 1. Exports, and what they reach ([`export_roots`]).
@@ -297,8 +296,11 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         consts.iter().partition(|c| consts::names_fn(m, &m.const_(**c).init));
     out.push_str(&constants(&mut cx, &early, &mut diags));
 
-    // Functions: prototypes, then definitions.
+    // Functions: the environments of closures, prototypes, then definitions.
     let _ = writeln!(out, "/* ---- functions ---- */");
+    for f in reach.fns.iter().filter(|f| m.fn_(**f).env > 0) {
+        out.push_str(&env_def(&mut cx, *f));
+    }
     let mut protos = String::new();
     let mut bodies = String::new();
     let mut twins = String::new();

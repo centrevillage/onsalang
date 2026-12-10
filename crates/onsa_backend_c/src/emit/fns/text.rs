@@ -101,3 +101,7 @@ pub(super) fn whole((s, wrapped): (String, bool)) -> String {
 
 /// The head of the name of a temporary ([`FnEmitter::temp`]), before its number.
 pub(super) const TEMP: &str = "onsa_t";
+
+/// The parameter of a function of a closure that its environment is, and
+/// the head of the name of an environment, before its number ([`FnEmitter::region`]).
+pub(super) const ENV: &str = "onsa_env";

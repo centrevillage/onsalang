@@ -1,0 +1,676 @@
+// onsa.toml
+// [package]
+// name = "fn_bang_capture_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fbc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§4.1", "§5.3", "§6.1", "§7", "§8.1", "§9.2", "§12.5", "§12.7", "§13.4", "§13.5"]
+//
+// # W8-09 U5b/t (spec §5.3: an anonymous function that reads a variable of the function around it captures it, its type is `fn!` (§6.1), the value is second class (it is the argument of a `fn!` parameter, it is called there with `.(` or passed on to another `fn!`
+// # parameter), what it captures is read only and it is the value the variable has when the closure is made; §6.1: a closure that is written as the callee is called where it is; §3.5: the callee is evaluated first, then the arguments; §7: a loop, an arm and a `par`; §8.1: a `fn`
+// # goes where a `fn!` is expected; §9.2: a panic in a closure is the status 1 with its message and the line of the expression; §12.5: a call through a closure is a nested call; §13.4, §13.5: the C gives the values of the interpreter, a `fn!` value is a function with its environment).
+// # This case makes the closures that capture and calls them through `fn!` parameters: scalars (`U32`, `Bool`, `I32`, `F32`), an array, a struct, several variables, the same closure called many times, a closure that is passed on, a closure in a closure (what the outer one captures is read by the inner one,
+// # three levels, a local of the outer one), the closures made in a loop (a different value each time), in an arm (an array declared in the arm), in a `match` arm (an aggregate bound by the arm), in a `par`, in a method (`self` captured, a `fn!` argument of a method), the callee that is a closure,
+// # a recursion that makes a closure at each level or passes the `fn!` down, the closures that read the place that is assigned the value they build (§12.7: the destination of an `array.from_fn`, of a call that builds an array, of a field, the callee that gives an array), and the panics in a closure. Each exported function returns a `U32` (an `I32` and an `F32` where written); the expected values are worked out by hand from the definitions, never from an output;
+// # each `test` block runs the same calls in the interpreter. The helpers: `takeb(f, x)` is `f.(x)`; `twice(f, x)` is `f.(f.(x))`; `fold4(f)` is `f.(0) + 10 f.(1) + 100 f.(2) + 1000 f.(3)`; `relay(f, x)` is `takeb(f, x + 1)` and `relay2(f, x)` is `relay(f, x) * 2`.
+// # A function that is named for two or three forms (`cap_scalars`, `nest`, `loops`, `var_callee`, `arms`, `relay_pass`, `recs`) gives their values as one decimal number `a * 1000 + b` (each part is worked out beside the row, and each is under the weight of the next); the gate pays for each host sequence, so the forms of one kind share one.
+//
+// # cap_i32: the closure is `y - k` on `I32`, called with 3: k = 5 gives -2; k = 1 gives 2; k = -4 gives 7.
+// [[test.host]]
+// name = "c: an I32 is captured, the result is negative"
+// target = "host"
+// fn = "fn_bang_capture_c.cap_i32"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = -2 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 2 },
+//   { call = "fn", args = { k = -4 }, status = 0, result = 7 },
+// ]
+//
+// # cap_f32: `g` is 0.5 for k = 0 and 0.25 otherwise (both exact in `F32`); the closure is `y * g + g`, called with 3.0: g = 0.5 gives 1.5 + 0.5 = 2.0; g = 0.25 gives 0.75 + 0.25 = 1.0.
+// [[test.host]]
+// name = "c: an F32 is captured"
+// target = "host"
+// fn = "fn_bang_capture_c.cap_f32"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 2.0 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 1.0 },
+// ]
+//
+// # cap_array: `a` is `[k, k + 10, k + 20, k + 30]`, the closure is `a[j] * 2` called with i: `(k + 10 i) * 2`: (1, 0) gives 2; (1, 2) gives 42; (5, 3) gives 70; (0, 1) gives 20.
+// # i = 4 reads `a[4]`, which is out of range: the status 1, "index out of range", at the line of the closure.
+// [[test.host]]
+// name = "c: an array is captured and read in place"
+// target = "host"
+// fn = "fn_bang_capture_c.cap_array"
+// steps = [
+//   { call = "fn", args = { k = 1, i = 0 }, status = 0, result = 2 },
+//   { call = "fn", args = { k = 1, i = 2 }, status = 0, result = 42 },
+//   { call = "fn", args = { k = 5, i = 3 }, status = 0, result = 70 },
+//   { call = "fn", args = { k = 0, i = 1 }, status = 0, result = 20 },
+//   { call = "fn", args = { k = 1, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 380 },
+// ]
+//
+// # cap_struct: `p = P { x: k, y: k + 1 }`, `q = Q { a: [k, 2, 3], n: 4 }`, the closure is `p.x * i + p.y + q.a[i] + q.n` called with i = 2: 2 k + (k + 1) + 3 + 4 = 3 k + 8: k = 0 gives 8; k = 5 gives 23; k = 10 gives 38.
+// [[test.host]]
+// name = "c: two structs, one with an array, are captured"
+// target = "host"
+// fn = "fn_bang_capture_c.cap_struct"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 8 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 23 },
+//   { call = "fn", args = { k = 10 }, status = 0, result = 38 },
+// ]
+//
+// # cap_fold: `fold4(fn(i) { i * k + b })` is `b + 10 (k + b) + 100 (2 k + b) + 1000 (3 k + b)` = 3210 k + 1111 b: (k, b) = (1, 0) gives 3210; (0, 1) gives 1111; (2, 3) gives 6420 + 3333 = 9753.
+// [[test.host]]
+// name = "c: one closure is called four times with two captures"
+// target = "host"
+// fn = "fn_bang_capture_c.cap_fold"
+// steps = [
+//   { call = "fn", args = { k = 1, b = 0 }, status = 0, result = 3210 },
+//   { call = "fn", args = { k = 0, b = 1 }, status = 0, result = 1111 },
+//   { call = "fn", args = { k = 2, b = 3 }, status = 0, result = 9753 },
+// ]
+//
+// # cap_scalars: `cap_scalar` is `takeb(fn(y) { y * k + 1 }, x)` = `x * k + 1`; `cap_bool` is a closure that captures `k` and a `Bool` `on = k > 2`: `y + k` when `on`, `y * k` otherwise, called with 5; the result is `cap_scalar * 100 + cap_bool`:
+// # (k, x) = (3, 4): 13 and `on`, 5 + 3 = 8, 1308; (0, 9): 1 and not `on`, 5 * 0 = 0, 100; (7, 0): 1 and 5 + 7 = 12, 112; (10, 10): 101 and 15, 10115; (2, 5): 11 and not `on`, 5 * 2 = 10, 1110.
+// [[test.host]]
+// name = "c: a U32 and a Bool are captured"
+// target = "host"
+// fn = "fn_bang_capture_c.cap_scalars"
+// steps = [
+//   { call = "fn", args = { k = 3, x = 4 }, status = 0, result = 1308 },
+//   { call = "fn", args = { k = 0, x = 9 }, status = 0, result = 100 },
+//   { call = "fn", args = { k = 7, x = 0 }, status = 0, result = 112 },
+//   { call = "fn", args = { k = 10, x = 10 }, status = 0, result = 10115 },
+//   { call = "fn", args = { k = 2, x = 5 }, status = 0, result = 1110 },
+// ]
+//
+// # relay_pass: `relay2(fn(y) { y * k }, x)` is `relay(f, x) * 2` = `f.(x + 1) * 2` = `(x + 1) * k * 2`; `twice(fn(y) { y + k }, x)` is `f.(f.(x))` = `x + 2 k`; the result is `relay2 * 1000 + twice`:
+// # (k, x) = (3, 4): 30 and 10, 30010; (0, 9): 0 and 9, 9; (1, 0): 2 and 2, 2002.
+// [[test.host]]
+// name = "c: a fn! parameter is passed on twice, and a closure is called twice by the function that takes it"
+// target = "host"
+// fn = "fn_bang_capture_c.relay_pass"
+// steps = [
+//   { call = "fn", args = { k = 3, x = 4 }, status = 0, result = 30010 },
+//   { call = "fn", args = { k = 0, x = 9 }, status = 0, result = 9 },
+//   { call = "fn", args = { k = 1, x = 0 }, status = 0, result = 2002 },
+// ]
+//
+// # nest: the result is `nest2 * 1000000 + nest3 * 1000 + nest_local`. `nest2`: the outer closure (x) calls `takeb(fn(y) { y * x + k }, x + 1)` and is called with 3: `(3 + 1) * 3 + k` = 12 + k (the inner one reads the `k` that the outer one captures and the `x` of the outer one).
+// # `nest3`: three levels, a = 1 (called with 1), b = 2 (called with 2), c = 3 (called with 3); the innermost is `a + b * 10 + c * 100 + k` = 1 + 20 + 300 + k = 321 + k. `nest_local`: the outer closure (x = 3) makes `t = x + k` and the inner one is `y + t` called with x: `3 + (3 + k)` = 6 + k.
+// # k = 5: 17, 326, 11: 17326011; k = 0: 12, 321, 6: 12321006; k = 100: 112, 421, 106: 112421106; k = 9: 21, 330, 15: 21330015.
+// [[test.host]]
+// name = "c: a closure in a closure reads what the outer one captures, at three levels, and a local of the outer one"
+// target = "host"
+// fn = "fn_bang_capture_c.nest"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = 17326011 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 12321006 },
+//   { call = "fn", args = { k = 100 }, status = 0, result = 112421106 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 21330015 },
+// ]
+//
+// # loops: the result is `loop_digits * 100 + loop_cap`. `loop_cap`: for j = 0, 1, 2, 3 the closure `y * j + k` is called with 2 and the values are added: `2 (0 + 1 + 2 + 3) + 4 k` = 12 + 4 k (the closure of each turn captures the variable of the loop).
+// # `loop_digits`: `acc = acc * 10 + takeb(fn(y) { y + j }, k)` for j = 0, 1, 2, 3: the values k, k + 1, k + 2, k + 3 are the digits of a decimal number (the closure of each turn has its own value).
+// # k = 1: 1234 and 16: 123416; k = 5: 5678 and 32: 567832; k = 0: 0123 = 123 and 12: 12312; k = 3: 3456 and 24: 345624.
+// [[test.host]]
+// name = "c: a closure made in a loop captures the variable of the loop, the closure of each turn has its own value"
+// target = "host"
+// fn = "fn_bang_capture_c.loops"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 123416 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 567832 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 12312 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 345624 },
+// ]
+//
+// # var_callee: the result is `var_cap * 1000 + callee_lit`. `var_cap`: `m` starts at k and is increased after each of three calls of `takeb(fn(x) { x * m }, 10)`: the closure reads the m of its turn: `10 k + 10 (k + 1) + 10 (k + 2)` = 30 k + 30.
+// # `callee_lit`: `(fn(x) { x + k }).(3) * 10 + (fn(x) { x * 2 }).(k)` (a closure written as the callee is called where it is) = `(3 + k) * 10 + 2 k`.
+// # k = 0: 30 and 30: 30030; k = 2: 90 and 54: 90054; k = 4: 150 and 78: 150078.
+// [[test.host]]
+// name = "c: a closure reads the value a variable has when it is made, and a closure that is the callee is called where it is"
+// target = "host"
+// fn = "fn_bang_capture_c.var_callee"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 30030 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 90054 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 150078 },
+// ]
+//
+// # arms: the result is `arm_cap * 100 + match_cap`. `arm_cap`: for k > 2 the arm declares `local = [k, 2 k, 3 k]` and the closure is `local[j] + 1` called with i; otherwise the arm declares `other = [7, 8, 9]` and the closure is `other[j] * k`.
+// # `match_cap`: `o` is `Some(P { x: k, y: 10 })` for k > 2 and `None` otherwise; the `Some` arm binds `p` and the closure is `p.x * i + p.y` called with 4: `4 k + 10`; `None` gives 7.
+// # (k, i) = (3, 2): local = [3, 6, 9], 9 + 1 = 10 and 22: 1022; (4, 1): 8 + 1 = 9 and 26: 926; (2, 1): 8 * 2 = 16 and 7: 1607; (0, 2): 9 * 0 = 0 and 7: 7.
+// [[test.host]]
+// name = "c: a closure in an arm captures an array declared in the arm, and one in a match arm captures the struct that the arm binds"
+// target = "host"
+// fn = "fn_bang_capture_c.arms"
+// steps = [
+//   { call = "fn", args = { k = 3, i = 2 }, status = 0, result = 1022 },
+//   { call = "fn", args = { k = 4, i = 1 }, status = 0, result = 926 },
+//   { call = "fn", args = { k = 2, i = 1 }, status = 0, result = 1607 },
+//   { call = "fn", args = { k = 0, i = 2 }, status = 0, result = 7 },
+// ]
+//
+// # panics: w = 0 is the closure that is `x` when `x <= k` and `panic("over")` otherwise, called with 9; w = 1 is a closure in a closure, the inner one `100 / (y - k)` called by the outer one with 7.
+// # (w, k) = (0, 20) gives 9; (0, 9) gives 9; (0, 2) panics with "over" at the line of the closure; (1, 2) gives 100 / 5 = 20; (1, 5) gives 100 / 2 = 50; (1, 7) divides by zero: the status 1, "division by zero", at the line of the inner closure.
+// [[test.host]]
+// name = "c: a panic in a closure that captures and in a closure in a closure"
+// target = "host"
+// fn = "fn_bang_capture_c.panics"
+// steps = [
+//   { call = "fn", args = { w = 0, k = 20 }, status = 0, result = 9 },
+//   { call = "fn", args = { w = 0, k = 9 }, status = 0, result = 9 },
+//   { call = "fn", args = { w = 0, k = 2 }, status = 1, panic_message = "over", panic_line = 494 },
+//   { call = "fn", args = { w = 1, k = 2 }, status = 0, result = 20 },
+//   { call = "fn", args = { w = 1, k = 5 }, status = 0, result = 50 },
+//   { call = "fn", args = { w = 1, k = 7 }, status = 1, panic_message = "division by zero", panic_line = 496 },
+// ]
+//
+// # recs: the result is `via * 1000000 + chain * 1000 + stack`. `via(n, c)`: each level calls `takeb(fn(k) { via(k - 1, c) + c }, n)`, so it is `n c` (the closure of each level captures the `c` of its own call).
+// # `chain(n, f, x)` calls itself with `n - 1`, the same `f` and `x + 1` down to n = 0 and then `f.(x)`, so it is `f.(x + n)`; with `f = fn(y) { y * k }` and x = 1 it is `(1 + n) k`.
+// # `stack(n, a)` is `takeb(fn(x) { x + a[n - 1] }, stack(n - 1, a))` with `stack(0, a)` = 0 and `a = [k, 2 k, 3 k, 4 k]`: the sum of the first n elements, `k n (n + 1) / 2`.
+// # (k, n) = (2, 3): 6, 8, 12: 6008012; (1, 4): 4, 5, 10: 4005010; (5, 0): 0, 5, 0: 5000; (7, 2): 14, 21, 21: 14021021.
+// [[test.host]]
+// name = "c: a recursion makes a closure at each level, passes the fn! parameter down and captures an array at each level"
+// target = "host"
+// fn = "fn_bang_capture_c.recs"
+// steps = [
+//   { call = "fn", args = { k = 2, n = 3 }, status = 0, result = 6008012 },
+//   { call = "fn", args = { k = 1, n = 4 }, status = 0, result = 4005010 },
+//   { call = "fn", args = { k = 5, n = 0 }, status = 0, result = 5000 },
+//   { call = "fn", args = { k = 7, n = 2 }, status = 0, result = 14021021 },
+// ]
+//
+// # dest_from_fn: `ys = [k, k + 1, k + 2, k + 3]` and, r times, `ys = array.from_fn(fn(i) { ys[3 - i] })` (§3.5: the right-hand side is evaluated before the place, and §12.7: the closure reads `ys` from before the assignment, so one turn reverses it); the result is `ys` folded by 1, 100, 10000, 1000000:
+// # (k, r) = (0, 1) gives [3, 2, 1, 0] = 3 + 200 + 10000 = 10203; (10, 1) gives [13, 12, 11, 10] = 13 + 1200 + 110000 + 10000000 = 10111213; (0, 2) gives [0, 1, 2, 3] = 0 + 100 + 20000 + 3000000 = 3020100; (10, 3) gives the same as (10, 1).
+// [[test.host]]
+// name = "c: the closure of array.from_fn reads the destination from before the assignment"
+// target = "host"
+// fn = "fn_bang_capture_c.dest_from_fn"
+// steps = [
+//   { call = "fn", args = { k = 0, r = 1 }, status = 0, result = 10203 },
+//   { call = "fn", args = { k = 10, r = 1 }, status = 0, result = 10111213 },
+//   { call = "fn", args = { k = 0, r = 2 }, status = 0, result = 3020100 },
+//   { call = "fn", args = { k = 10, r = 3 }, status = 0, result = 10111213 },
+// ]
+//
+// # dest_arg: `xs = [k, k + 1, k + 2, k + 3]` and `xs = mk4(fn(i) { xs[3 - i] * 10 + i })`, `mk4(f)` is `[f(0), f(1), f(2), f(3)]`: the elements are `(k + 3) 10 + 0`, `(k + 2) 10 + 1`, `(k + 1) 10 + 2`, `k 10 + 3`, folded by 1, 100, 10000, 1000000:
+// # k = 1 gives [40, 31, 22, 13] = 40 + 3100 + 220000 + 13000000 = 13223140; k = 0 gives [30, 21, 12, 3] = 30 + 2100 + 120000 + 3000000 = 3122130.
+// [[test.host]]
+// name = "c: a closure that is the argument of a call that builds the destination reads it from before"
+// target = "host"
+// fn = "fn_bang_capture_c.dest_arg"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 13223140 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 3122130 },
+// ]
+//
+// # dest_field: `w = W { xs: [1, 2, 3, 4], n: k }` and `w.xs = mk4(fn(i) { w.xs[3 - i] + w.n })`: the elements are `4 + k`, `3 + k`, `2 + k`, `1 + k`, and `w.n` stays; the result is `fold(w.xs) * 10 + w.n`:
+// # k = 1 gives [5, 4, 3, 2] = 5 + 400 + 30000 + 2000000 = 2030405, so 20304051; k = 0 gives [4, 3, 2, 1] = 4 + 300 + 20000 + 1000000 = 1020304, so 10203040.
+// [[test.host]]
+// name = "c: a closure reads the field that is the destination"
+// target = "host"
+// fn = "fn_bang_capture_c.dest_field"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 20304051 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 10203040 },
+// ]
+//
+// # dest_callee: `zs = [k + 1, k + 2, k + 3, k + 4]` and `zs = (fn(i) -> [U32; 4] { [zs[3], zs[2], zs[1], zs[0] + i] }).(7)`: the callee is a closure that gives an array and reads `zs` from before the assignment: `[k + 4, k + 3, k + 2, k + 1 + 7]`, folded by 1, 100, 10000, 1000000:
+// # k = 0 gives [4, 3, 2, 8] = 4 + 300 + 20000 + 8000000 = 8020304; k = 2 gives [6, 5, 4, 10] = 6 + 500 + 40000 + 10000000 = 10040506.
+// [[test.host]]
+// name = "c: the callee is a closure that gives an array and reads the destination from before"
+// target = "host"
+// fn = "fn_bang_capture_c.dest_callee"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 8020304 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 10040506 },
+// ]
+//
+// # in_par: `par i in 0 ..< 4` makes the row `takeb(fn(y) { y * k + i }, 2)` = `2 k + i`; the rows are folded by 1, 100, 10000, 1000000: k = 3 gives [6, 7, 8, 9] = 6 + 700 + 80000 + 9000000 = 9080706; k = 0 gives [0, 1, 2, 3] = 0 + 100 + 20000 + 3000000 = 3020100.
+// [[test.host]]
+// name = "c: a closure in a par captures the index of the par"
+// target = "host"
+// fn = "fn_bang_capture_c.in_par"
+// steps = [
+//   { call = "fn", args = { k = 3 }, status = 0, result = 9080706 },
+//   { call = "fn", args = { k = 0 }, status = 0, result = 3020100 },
+// ]
+//
+// # method: `V { w: [1, 2, 3], k }`; `scaled(m)` is `takeb(fn(i) { self.w[i] * m + self.k }, 2)` = `3 m + k`; `map_k(f)` is `f.(self.k)` with `fn(x) { x + c }` = `k + c`; the result is `scaled * 100 + map_k`:
+// # (k, m, c) = (4, 5, 10) gives 19 * 100 + 14 = 1914; (0, 0, 0) gives 0.
+// [[test.host]]
+// name = "c: a method captures self and takes a fn! argument"
+// target = "host"
+// fn = "fn_bang_capture_c.method"
+// steps = [
+//   { call = "fn", args = { k = 4, m = 5, c = 10 }, status = 0, result = 1914 },
+//   { call = "fn", args = { k = 0, m = 0, c = 0 }, status = 0, result = 0 },
+// ]
+
+use std.array
+
+pub struct P {
+  x: U32,
+  y: U32,
+}
+
+pub struct Q {
+  a: [U32; 3],
+  n: U32,
+}
+
+pub struct V {
+  w: [U32; 3],
+  k: U32,
+}
+
+pub struct W {
+  xs: [U32; 4],
+  n: U32,
+}
+
+fn takeb(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn takei(f: fn!(I32) -> I32, x: I32) -> I32 {
+  f.(x)
+}
+
+fn takef(f: fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn twice(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(f.(x))
+}
+
+fn fold4(f: fn!(U32) -> U32) -> U32 {
+  var s: U32 = 0
+  var w: U32 = 1
+  for i in 0 ..< 4 {
+    s = s + f.(i) * w
+    w = w * 10
+  }
+  s
+}
+
+fn relay(f: fn!(U32) -> U32, x: U32) -> U32 {
+  takeb(f, x + 1)
+}
+
+fn relay2(f: fn!(U32) -> U32, x: U32) -> U32 {
+  relay(f, x) * 2
+}
+
+fn via(n: U32, c: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    takeb(fn(k: U32) -> U32 { via(k - 1, c) + c }, n)
+  }
+}
+
+fn chain(n: U32, f: fn!(U32) -> U32, x: U32) -> U32 {
+  if n == 0 {
+    f.(x)
+  } else {
+    chain(n - 1, f, x + 1)
+  }
+}
+
+fn stack(n: U32, a: [U32; 4]) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    takeb(fn(x: U32) -> U32 { x + a[n - 1] }, stack(n - 1, a))
+  }
+}
+
+fn mk4(f: fn!(U32) -> U32) -> [U32; 4] {
+  var r: [U32; 4] = [0; 4]
+  for i in 0 ..< 4 {
+    r[i] = f.(i)
+  }
+  r
+}
+
+fn dig4(a: [U32; 4]) -> U32 {
+  a[0] + a[1] * 100 + a[2] * 10000 + a[3] * 1000000
+}
+
+impl V {
+  fn scaled(self, m: U32) -> U32 {
+    takeb(fn(i: U32) -> U32 { self.w[i] * m + self.k }, 2)
+  }
+
+  fn map_k(self, f: fn!(U32) -> U32) -> U32 {
+    f.(self.k)
+  }
+}
+
+@export
+pub fn cap_i32(k: I32) -> I32 {
+  takei(fn(y: I32) -> I32 { y - k }, 3)
+}
+
+@export
+pub fn cap_f32(k: U32) -> F32 {
+  let g: F32 = if k == 0 { 0.5 } else { 0.25 }
+  takef(fn(y: F32) -> F32 { y * g + g }, 3.0)
+}
+
+@export
+pub fn cap_array(k: U32, i: U32) -> U32 {
+  let a: [U32; 4] = [k, k + 10, k + 20, k + 30]
+  takeb(fn(j: U32) -> U32 { a[j] * 2 }, i) // L:cap_array
+}
+
+@export
+pub fn cap_struct(k: U32) -> U32 {
+  let p = P { x: k, y: k + 1 }
+  let q = Q { a: [k, 2, 3], n: 4 }
+  takeb(fn(i: U32) -> U32 { p.x * i + p.y + q.a[i] + q.n }, 2)
+}
+
+@export
+pub fn cap_fold(k: U32, b: U32) -> U32 {
+  fold4(fn(i: U32) -> U32 { i * k + b })
+}
+
+fn nest2_v(k: U32) -> U32 {
+  takeb(fn(x: U32) -> U32 { takeb(fn(y: U32) -> U32 { y * x + k }, x + 1) }, 3)
+}
+
+fn nest3_v(k: U32) -> U32 {
+  takeb(fn(a: U32) -> U32 {
+    takeb(fn(b: U32) -> U32 { takeb(fn(c: U32) -> U32 { a + b * 10 + c * 100 + k }, 3) }, 2)
+  }, 1)
+}
+
+fn nest_local_v(k: U32) -> U32 {
+  takeb(fn(x: U32) -> U32 {
+    let t = x + k
+    takeb(fn(y: U32) -> U32 { y + t }, x)
+  }, 3)
+}
+
+fn loop_cap_v(k: U32) -> U32 {
+  var acc: U32 = 0
+  for j in 0 ..< 4 {
+    acc = acc + takeb(fn(y: U32) -> U32 { y * j + k }, 2)
+  }
+  acc
+}
+
+fn loop_digits_v(k: U32) -> U32 {
+  var acc: U32 = 0
+  for j in 0 ..< 4 {
+    acc = acc * 10 + takeb(fn(y: U32) -> U32 { y + j }, k)
+  }
+  acc
+}
+
+fn var_cap_v(k: U32) -> U32 {
+  var m: U32 = k
+  var acc: U32 = 0
+  for _ in 0 ..< 3 {
+    acc = acc + takeb(fn(x: U32) -> U32 { x * m }, 10)
+    m = m + 1
+  }
+  acc
+}
+
+fn arm_cap_v(k: U32, i: U32) -> U32 {
+  if k > 2 {
+    let local: [U32; 3] = [k, k * 2, k * 3]
+    takeb(fn(j: U32) -> U32 { local[j] + 1 }, i)
+  } else {
+    let other: [U32; 3] = [7, 8, 9]
+    takeb(fn(j: U32) -> U32 { other[j] * k }, i)
+  }
+}
+
+fn match_cap_v(k: U32) -> U32 {
+  let o: Option[P] = if k > 2 { Some(P { x: k, y: 10 }) } else { None }
+  match o {
+    Some(p) => takeb(fn(i: U32) -> U32 { p.x * i + p.y }, 4),
+    None => 7,
+  }
+}
+
+fn callee_lit_v(k: U32) -> U32 {
+  (fn(x: U32) -> U32 { x + k }).(3) * 10 + (fn(x: U32) -> U32 { x * 2 }).(k)
+}
+
+@export
+pub fn cap_scalars(k: U32, x: U32) -> U32 {
+  let on = k > 2
+  takeb(fn(y: U32) -> U32 { y * k + 1 }, x) * 100 + takeb(fn(y: U32) -> U32 { if on { y + k } else { y * k } }, 5)
+}
+
+@export
+pub fn relay_pass(k: U32, x: U32) -> U32 {
+  relay2(fn(y: U32) -> U32 { y * k }, x) * 1000 + twice(fn(y: U32) -> U32 { y + k }, x)
+}
+
+@export
+pub fn nest(k: U32) -> U32 {
+  nest2_v(k) * 1000000 + nest3_v(k) * 1000 + nest_local_v(k)
+}
+
+@export
+pub fn loops(k: U32) -> U32 {
+  loop_digits_v(k) * 100 + loop_cap_v(k)
+}
+
+@export
+pub fn var_callee(k: U32) -> U32 {
+  var_cap_v(k) * 1000 + callee_lit_v(k)
+}
+
+@export
+pub fn arms(k: U32, i: U32) -> U32 {
+  arm_cap_v(k, i) * 100 + match_cap_v(k)
+}
+
+@export
+pub fn panics(w: U32, k: U32) -> U32 {
+  if w == 0 {
+    takeb(fn(x: U32) -> U32 { if x > k { panic("over") } else { x } }, 9) // L:panic_cap
+  } else {
+    takeb(fn(x: U32) -> U32 { takeb(fn(y: U32) -> U32 { 100 / (y - k) }, x) }, 7) // L:panic_nest
+  }
+}
+
+@export
+pub fn recs(k: U32, n: U32) -> U32 {
+  via(n, k) * 1000000 + chain(n, fn(y: U32) -> U32 { y * k }, 1) * 1000 + stack(n, [k, k * 2, k * 3, k * 4])
+}
+
+@export
+pub fn dest_from_fn(k: U32, r: U32) -> U32 {
+  var ys: [U32; 4] = [k, k + 1, k + 2, k + 3]
+  for _ in 0 ..< r {
+    ys = array.from_fn(fn(i: U32) -> U32 { ys[3 - i] })
+  }
+  dig4(ys)
+}
+
+@export
+pub fn dest_arg(k: U32) -> U32 {
+  var xs: [U32; 4] = [k, k + 1, k + 2, k + 3]
+  xs = mk4(fn(i: U32) -> U32 { xs[3 - i] * 10 + i })
+  dig4(xs)
+}
+
+@export
+pub fn dest_field(k: U32) -> U32 {
+  var w = W { xs: [1, 2, 3, 4], n: k }
+  w.xs = mk4(fn(i: U32) -> U32 { w.xs[3 - i] + w.n })
+  dig4(w.xs) * 10 + w.n
+}
+
+@export
+pub fn dest_callee(k: U32) -> U32 {
+  var zs: [U32; 4] = [k + 1, k + 2, k + 3, k + 4]
+  zs = (fn(i: U32) -> [U32; 4] { [zs[3], zs[2], zs[1], zs[0] + i] }).(7)
+  dig4(zs)
+}
+
+@export
+pub fn in_par(k: U32) -> U32 {
+  let rows: [U32; 4] = par i in 0 ..< 4 {
+    takeb(fn(y: U32) -> U32 { y * k + i }, 2)
+  }
+  dig4(rows)
+}
+
+@export
+pub fn method(k: U32, m: U32, c: U32) -> U32 {
+  let v = V { w: [1, 2, 3], k: k }
+  v.scaled(m) * 100 + v.map_k(fn(x: U32) -> U32 { x + c })
+}
+
+test "cap_i32: an I32 is captured, the result is negative" {
+  assert cap_i32(5) == -2
+  assert cap_i32(1) == 2
+  assert cap_i32(-4) == 7
+}
+
+test "cap_f32: an F32 is captured" {
+  assert cap_f32(0) == 2.0
+  assert cap_f32(1) == 1.0
+}
+
+test "cap_array: an array is captured and read in place" {
+  assert cap_array(1, 0) == 2
+  assert cap_array(1, 2) == 42
+  assert cap_array(5, 3) == 70
+  assert cap_array(0, 1) == 20
+}
+
+test "cap_array(1, 4) panics: index out of range" {
+  let _ = cap_array(1, 4) //~ PANIC "cap_array(1, 4) panics: index out of range"
+}
+
+test "cap_struct: two structs, one with an array, are captured" {
+  assert cap_struct(0) == 8
+  assert cap_struct(5) == 23
+  assert cap_struct(10) == 38
+}
+
+test "cap_fold: one closure is called four times with two captures" {
+  assert cap_fold(1, 0) == 3210
+  assert cap_fold(0, 1) == 1111
+  assert cap_fold(2, 3) == 9753
+}
+
+test "cap_scalars: a U32 and a Bool are captured" {
+  assert cap_scalars(3, 4) == 1308
+  assert cap_scalars(0, 9) == 100
+  assert cap_scalars(7, 0) == 112
+  assert cap_scalars(10, 10) == 10115
+  assert cap_scalars(2, 5) == 1110
+}
+
+test "relay_pass: a fn! parameter is passed on twice, and a closure is called twice by the function that takes it" {
+  assert relay_pass(3, 4) == 30010
+  assert relay_pass(0, 9) == 9
+  assert relay_pass(1, 0) == 2002
+}
+
+test "nest: a closure in a closure reads what the outer one captures, at three levels, and a local of the outer one" {
+  assert nest(5) == 17326011
+  assert nest(0) == 12321006
+  assert nest(100) == 112421106
+  assert nest(9) == 21330015
+}
+
+test "loops: a closure made in a loop captures the variable of the loop, the closure of each turn has its own value" {
+  assert loops(1) == 123416
+  assert loops(5) == 567832
+  assert loops(0) == 12312
+  assert loops(3) == 345624
+}
+
+test "var_callee: a closure reads the value a variable has when it is made, and a closure that is the callee is called where it is" {
+  assert var_callee(0) == 30030
+  assert var_callee(2) == 90054
+  assert var_callee(4) == 150078
+}
+
+test "arms: a closure in an arm captures an array declared in the arm, and one in a match arm captures the struct that the arm binds" {
+  assert arms(3, 2) == 1022
+  assert arms(4, 1) == 926
+  assert arms(2, 1) == 1607
+  assert arms(0, 2) == 7
+}
+
+test "panics: a panic in a closure that captures and in a closure in a closure" {
+  assert panics(0, 20) == 9
+  assert panics(0, 9) == 9
+  assert panics(1, 2) == 20
+  assert panics(1, 5) == 50
+}
+
+test "panics(0, 2) panics: over" {
+  let _ = panics(0, 2) //~ PANIC "panics(0, 2) panics: over"
+}
+
+test "panics(1, 7) panics: division by zero" {
+  let _ = panics(1, 7) //~ PANIC "panics(1, 7) panics: division by zero"
+}
+
+test "recs: a recursion makes a closure at each level, passes the fn! parameter down and captures an array at each level" {
+  assert recs(2, 3) == 6008012
+  assert recs(1, 4) == 4005010
+  assert recs(5, 0) == 5000
+  assert recs(7, 2) == 14021021
+}
+
+test "dest_from_fn: the closure of array.from_fn reads the destination from before the assignment" {
+  assert dest_from_fn(0, 1) == 10203
+  assert dest_from_fn(10, 1) == 10111213
+  assert dest_from_fn(0, 2) == 3020100
+  assert dest_from_fn(10, 3) == 10111213
+}
+
+test "dest_arg: a closure that is the argument of a call that builds the destination reads it from before" {
+  assert dest_arg(1) == 13223140
+  assert dest_arg(0) == 3122130
+}
+
+test "dest_field: a closure reads the field that is the destination" {
+  assert dest_field(1) == 20304051
+  assert dest_field(0) == 10203040
+}
+
+test "dest_callee: the callee is a closure that gives an array and reads the destination from before" {
+  assert dest_callee(0) == 8020304
+  assert dest_callee(2) == 10040506
+}
+
+test "in_par: a closure in a par captures the index of the par" {
+  assert in_par(3) == 9080706
+  assert in_par(0) == 3020100
+}
+
+test "method: a method captures self and takes a fn! argument" {
+  assert method(4, 5, 10) == 1914
+  assert method(0, 0, 0) == 0
+}

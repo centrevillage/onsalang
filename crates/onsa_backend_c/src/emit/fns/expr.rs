@@ -1,6 +1,6 @@
 //! The expressions, as C expression strings.
 
-use super::text::{if_, whole};
+use super::text::{ENV, if_, whole};
 use super::*;
 use onsa_core::effects::steady;
 
@@ -80,8 +80,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             // A function of the unit, its address.
             ExprKind::FnRef(g) => Ok(self.cx.fn_name(*g).to_string()),
-            // U5b of W8-09 lowers the pair of a `fn!` value.
-            ExprKind::Closure { .. } | ExprKind::AsClosure(_) => Err(unsupported(e.span, Feature::FnValues, &[])),
+            ExprKind::Closure { fn_, caps } => self.closure(*fn_, caps, e.ty),
+            ExprKind::AsClosure(x) => {
+                let f = self.expr(x)?;
+                Ok(self.pair(e.ty, &f, "NULL"))
+            }
             ExprKind::Call { callee, args } => {
                 let ret = e.ty;
                 if self.sret(callee) {
@@ -263,6 +266,39 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// A closure of `g`, of the type `ty`: each capture in a field of an
+    /// environment of its own in the frame (as a call passes it, by its
+    /// address or its value), which lives as long as the value does (made
+    /// and read in one statement, or in the temporary of V-32 (3)).
+    fn closure(&mut self, g: FnId, caps: &[Expr], ty: CTy) -> R<String> {
+        let def = self.cx.m.fn_(g);
+        let params = &def.params[def.params.len() - caps.len()..];
+        let region = self.region(g);
+        for (i, (c, p)) in caps.iter().zip(params).enumerate() {
+            let v = self.passed(p.mode, p.ty, c, Mode::Borrow)?;
+            self.line(&format!("{region}.c{i} = {v};"));
+        }
+        let f = self.cx.fn_name(g).to_string();
+        Ok(self.pair(ty, &f, &format!("&{region}")))
+    }
+
+    /// A new environment of `g` ([`env_def`]), declared at the head of the
+    /// function, and its name.
+    fn region(&mut self, g: FnId) -> String {
+        self.regions.1 += 1;
+        let k = self.regions.1;
+        let name = self.fresh(&format!("{ENV}{k}"), &|n| format!("{ENV}{k}_{n}"), &mut 0);
+        let _ = writeln!(self.regions.0, "  struct {} {name};", env_tag(g));
+        name
+    }
+
+    /// The pair of the type `ty` of the function `f` and the environment
+    /// `env` (`NULL` of none), as [`type_def`] defines it.
+    fn pair(&mut self, ty: CTy, f: &str, env: &str) -> String {
+        let tn = self.cx.names.name(ty);
+        format!("(({tn}){{ .f = (void (*)(void)){f}, .env = {env} }})")
     }
 
     /// The C text of the condition `e` of an `if` or a `while`, with no
