@@ -123,7 +123,7 @@ fn has_break(ast: &Ast, e: ExprId) -> bool {
 fn diverges(ast: &Ast, e: ExprId) -> bool {
     match &ast.expr(e).kind {
         ExprKind::Call { callee, args, .. } => is_path_named(ast, *callee, "panic") && args.len() == 1,
-        ExprKind::Paren(x) | ExprKind::Unsafe(x) => diverges(ast, *x),
+        ExprKind::Unsafe(x) => diverges(ast, *x),
         ExprKind::Block(b) => {
             b.stmts.iter().any(|&s| stmt_diverges(ast, s)) || b.tail.is_some_and(|t| diverges(ast, t))
         }
@@ -139,11 +139,7 @@ fn stmt_diverges(ast: &Ast, s: StmtId) -> bool {
         StmtKind::Expr(x) => diverges(ast, *x),
         StmtKind::Let { init, .. } | StmtKind::Var { init, .. } => diverges(ast, *init),
         StmtKind::While { cond, body } => {
-            let mut c = *cond;
-            while let ExprKind::Paren(x) = &ast.expr(c).kind {
-                c = *x;
-            }
-            matches!(&ast.expr(c).kind, ExprKind::Lit(Lit::Bool(true))) && !has_break(ast, *body)
+            matches!(&ast.expr(*cond).kind, ExprKind::Lit(Lit::Bool(true))) && !has_break(ast, *body)
         }
         StmtKind::Assign { .. } | StmtKind::For { .. } | StmtKind::Assert(_) => false,
     }

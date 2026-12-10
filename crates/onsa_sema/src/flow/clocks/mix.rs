@@ -58,7 +58,7 @@ pub(super) fn check(w: &mut Walk) {
         return;
     }
     let mixed = Mix::new(w, None).mixed();
-    let span = |m: &Mixed| w.ast.expr(m.root).span;
+    let span = |m: &Mixed| w.ast.outer_span(m.root);
     let first = mixed.into_iter().reduce(|x, y| if Diagnostic::place_before(span(&y), span(&x)) { y } else { x });
     if let Some(d) = first.map(|m| m.diagnostic(w)) {
         w.report(d);
@@ -171,7 +171,7 @@ impl Mixed<'_> {
     /// The E0815 at the expression of the place, with a note at the event
     /// value, and of a delay its candidates (§11.11).
     fn diagnostic(&self, w: &Walk) -> Diagnostic {
-        let span = w.ast.expr(self.root).span;
+        let span = w.ast.outer_span(self.root);
         let (what, when) = match self.place {
             Place::Delay(d, _) => (format!("the first argument of `{}~`", d.name()), "the delay ticks at its clock"),
             Place::Loop => ("this value of a loop of `let`s".into(), "the loop is stepped at its clock"),
@@ -203,7 +203,7 @@ impl Mixed<'_> {
     /// another place (§18.1).
     fn outside(&self, w: &Walk) -> Option<Fix> {
         let Place::Delay(Delay::Prev, call) = self.place else { return None };
-        let inner = w.ast.without_parens(self.root);
+        let inner = self.root;
         let ExprKind::Binary { op: op @ (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div), lhs, rhs, .. } =
             w.ast.expr(inner).kind
         else {
@@ -220,7 +220,8 @@ impl Mixed<'_> {
             return None;
         }
         // `arg_at` is the argument, `in_at` the operation in its parentheses (§3.1), which the candidate takes off.
-        let [call_at, arg_at, in_at, e_at] = [call.expr, self.root, inner, e].map(|y| w.ast.expr(y).span);
+        let [call_at, in_at] = [call.expr, inner].map(|y| w.ast.expr(y).span);
+        let [arg_at, e_at] = [self.root, e].map(|y| w.ast.outer_span(y));
         let text = |start, end| Span { start, end, ..call_at }.text_in(w.text);
         let (open, close) = (text(call_at.start, arg_at.start), text(arg_at.end, call_at.end));
         if text(call_at.start, in_at.start).contains("//")
@@ -271,7 +272,7 @@ impl Mixed<'_> {
         let mut edits = Vec::with_capacity(2 * self.events.len());
         let at = self.clock.written(w.ast.expr(self.root).span);
         for &e in &self.events {
-            let span = w.ast.expr(e).span;
+            let span = w.ast.outer_span(e);
             let inner = Slot::Operand(OperandPlace::AsAtLeft).wraps(Form::of(w.ast, e));
             // None of one read through a name, written elsewhere.
             let outer = slot_of(w.ast, self.root, e)?.slot.wraps(Form::AsAt);

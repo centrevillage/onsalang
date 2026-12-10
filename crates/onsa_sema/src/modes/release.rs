@@ -126,7 +126,7 @@ impl Walker<'_> {
             }
             let mut found = Vec::new();
             for (r, head) in direct {
-                let value = place_of(ast, self.names, ast.without_parens(head.value(ast).0));
+                let value = place_of(ast, self.names, head.value(ast).0);
                 let own = value.is_some_and(|p| p.root == r && p.proj.is_empty());
                 match owned(r) {
                     true if self.kind_of(info.locals[r.0 as usize].ty) != Some(Kind::Copy) => {

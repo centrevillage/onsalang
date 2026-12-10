@@ -100,9 +100,8 @@ impl Walker<'_> {
         let ast = self.ast;
         let callee = self.order.callee.is_some_and(|(c, marked)| {
             // Through parentheses (§3.1): `(b).m!(x)` is `b.m!(x)`, `(g).(x)` is `g.(x)`.
-            let c = ast.without_parens(c);
             let head = match ast.expr(c).kind {
-                ExprKind::Field { base, .. } => ast.without_parens(base),
+                ExprKind::Field { base, .. } => base,
                 _ => c,
             };
             nodes.first() == Some(&c) || (marked && (nodes.last() == Some(&c) || nodes.last() == Some(&head)))

@@ -86,7 +86,8 @@ fn leaves_of(body: &str) -> Vec<String> {
 
 #[test]
 fn a_place_through_parentheses_is_its_own_leaf() {
-    assert_eq!(leaves_of("bs((a))"), ["place a | arg (a) | tail (a) | at (a)"]);
+    // The parentheses are no node (S-1316): the argument is the place.
+    assert_eq!(leaves_of("bs((a))"), ["place a | arg a | tail a | at a"]);
     assert_eq!(leaves_of("bs(mk())"), ["value mk() | arg mk() | tail mk() | at mk()"]);
 }
 

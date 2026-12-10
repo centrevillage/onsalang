@@ -25,7 +25,7 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
     // A stack of prefix operators is one form (S-248, S-297): the operators
     // inside the outermost one of a stack are not reported again.
     let stacked = |e: ExprId| match ast.expr(e).kind {
-        ExprKind::Unary { expr: inner, .. } => matches!(ast.expr(inner).kind, ExprKind::Unary { .. }),
+        ExprKind::Unary { expr: inner, .. } => matches!(form(ast, inner), Some(ExprKind::Unary { .. })),
         _ => false,
     };
     let inner_of_a_stack: HashSet<ExprId> = (0..ast.exprs.len() as u32)
@@ -42,10 +42,10 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
     let mut inner = HashSet::new();
     for (i, e) in ast.exprs.iter().enumerate() {
         if let ExprKind::Binary { lhs, rhs, .. } = e.kind {
-            inner.extend([lhs, rhs].into_iter().filter(|&c| matches!(ast.expr(c).kind, ExprKind::Binary { .. })));
+            inner.extend([lhs, rhs].into_iter().filter(|&c| matches!(form(ast, c), Some(ExprKind::Binary { .. }))));
         }
         if let Some(o) = ast.as_or_at_operand(ExprId(i as u32))
-            && ast.as_or_at_operand(o).is_some()
+            && as_or_at(ast, o).is_some()
         {
             inner.insert(o);
         }
@@ -55,7 +55,7 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
     // its form (§3.3, S-348).
     let places: HashMap<ExprId, Vec<ExprId>> =
         (0..ast.exprs.len() as u32).map(ExprId).filter_map(|e| Some((e, cast_places(ast, e, &inner)?))).collect();
-    let placed: HashSet<ExprId> = places.values().flatten().copied().collect();
+    let placed: HashSet<ExprId> = places.values().flatten().copied().filter(|&o| form(ast, o).is_some()).collect();
     let in_a_type = const_args(ast);
     for (i, expr) in ast.exprs.iter().enumerate() {
         let id = ExprId(i as u32);
@@ -96,7 +96,7 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
             ExprKind::Cast { .. } | ExprKind::At { .. }
                 if !inner.contains(&id)
                     && !placed.contains(&id)
-                    && ast.as_or_at_operand(id).is_some_and(|o| ast.as_or_at_operand(o).is_some()) =>
+                    && ast.as_or_at_operand(id).is_some_and(|o| as_or_at(ast, o).is_some()) =>
             {
                 // E0011: `x as A as B` is `(x as A) as B` written out, and so
                 // are `at` and the mixed chains (§3.1, S-118).
@@ -116,10 +116,10 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
                 // `-(-(-x))`); the blanks between two operators give way
                 // to the `(` (S-410).
                 let mut ops = vec![expr.span];
-                let mut e = id;
-                while let ExprKind::Unary { expr: inner, .. } = ast.expr(e).kind {
-                    e = inner;
-                    if matches!(ast.expr(inner).kind, ExprKind::Unary { .. }) {
+                let (mut e, mut kind) = (id, Some(&expr.kind));
+                while let Some(&ExprKind::Unary { expr: inner, .. }) = kind {
+                    (e, kind) = (inner, form(ast, inner));
+                    if matches!(kind, Some(ExprKind::Unary { .. })) {
                         ops.push(ast.expr(inner).span);
                     }
                 }
@@ -136,7 +136,7 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
                 // The blank after the innermost operator goes too (S-410:
                 // `- - x` is `-(-x)`, which leaves no blank after a prefix).
                 let last = ops[ops.len() - 1];
-                let blank = Span::new(last.file, last.start + 1, ast.expr(e).span.start);
+                let blank = Span::new(last.file, last.start + 1, ast.outer_span(e).start);
                 if !blank.is_empty() && src(blank).trim().is_empty() {
                     edits.push(Edit::delete(blank));
                 }
@@ -156,9 +156,24 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
     block_like_errors(ast, kind_of, limit, diagnostics);
 }
 
-/// The operands of `kind` as an operator ([`ExprKind::operands`]).
-fn operands(kind: &ExprKind) -> impl Iterator<Item = ExprId> {
-    kind.operands().into_iter().flatten().map(|(o, _)| o)
+/// The form of the operand `c` as the checks of this module read it: none
+/// when it is written in parentheses, which end an operand (§3.1: in
+/// `(a + b) * c` no `+` is chained). The one reading of the parentheses of an
+/// operand here; the tree has none of their own (S-1316).
+fn form(ast: &Ast, c: ExprId) -> Option<&ExprKind> {
+    (!ast.parenthesized(c)).then(|| &ast.expr(c).kind)
+}
+
+/// The operand of the operand `c` as a cast or a clock ([`Ast::as_or_at_operand`]),
+/// none in parentheses ([`form`]).
+fn as_or_at(ast: &Ast, c: ExprId) -> Option<ExprId> {
+    form(ast, c).and(ast.as_or_at_operand(c))
+}
+
+/// The operands of `kind` as an operator ([`ExprKind::operands`]) that are
+/// read as its operands ([`form`]).
+fn operands<'a>(ast: &'a Ast, kind: &'a ExprKind) -> impl Iterator<Item = ExprId> + 'a {
+    kind.operands().into_iter().flatten().map(|(o, _)| o).filter(|&o| form(ast, o).is_some())
 }
 
 /// The block-like operands of each expression that has some (§3.1, S-537):
@@ -169,7 +184,7 @@ fn operands(kind: &ExprKind) -> impl Iterator<Item = ExprId> {
 /// text first. The one judgment of the form: E0013 here, and the
 /// parentheses that the other candidates need (`crate::operands`).
 pub(crate) fn block_like_operands(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind) -> Vec<(Span, Vec<Span>)> {
-    let under: HashSet<ExprId> = ast.exprs.iter().flat_map(|e| operands(&e.kind)).collect();
+    let under: HashSet<ExprId> = ast.exprs.iter().flat_map(|e| operands(ast, &e.kind)).collect();
     let mut out = Vec::new();
     for (i, expr) in ast.exprs.iter().enumerate() {
         if under.contains(&ExprId(i as u32)) {
@@ -177,12 +192,12 @@ pub(crate) fn block_like_operands(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKin
         }
         // Without recursion (a chain is up to 256 levels high).
         let mut found = Vec::new();
-        let mut todo: Vec<ExprId> = operands(&expr.kind).collect();
+        let mut todo: Vec<ExprId> = operands(ast, &expr.kind).collect();
         while let Some(o) = todo.pop() {
             if kind_of(o).block_like() {
                 found.push(ast.expr(o).span);
             } else {
-                todo.extend(operands(&ast.expr(o).kind));
+                todo.extend(operands(ast, &ast.expr(o).kind));
             }
         }
         if !found.is_empty() {
@@ -233,7 +248,7 @@ fn cast_places(ast: &Ast, e: ExprId, inner: &HashSet<ExprId>) -> Option<Vec<Expr
 /// of a range, of the form at `span`): one form, parenthesized whole with
 /// their chains (§3.3, S-348); the main span is the first.
 fn operand_casts(ast: &Ast, operands: &[ExprId], what: &str, limit: Limit, span: Span) -> Option<Diagnostic> {
-    let casts: Vec<ExprId> = operands.iter().copied().filter(|&o| ast.as_or_at_operand(o).is_some()).collect();
+    let casts: Vec<ExprId> = operands.iter().copied().filter(|&o| as_or_at(ast, o).is_some()).collect();
     let first = ast.expr(*casts.first()?).span;
     let edits = casts.iter().flat_map(|&o| unchained(ast, o, true)).collect();
     let found = &limit.text[first.start as usize..first.end as usize];
@@ -247,8 +262,8 @@ fn operand_casts(ast: &Ast, operands: &[ExprId], what: &str, limit: Limit, span:
 /// insertion; the edits of a candidate are applied together, in no order (§18.1).
 fn unchained(ast: &Ast, e: ExprId, whole: bool) -> Vec<Edit> {
     let span = ast.expr(e).span;
-    let mut closes: Vec<Edit> = std::iter::successors(ast.as_or_at_operand(e), |&o| ast.as_or_at_operand(o))
-        .filter(|&o| ast.as_or_at_operand(o).is_some())
+    let mut closes: Vec<Edit> = std::iter::successors(ast.as_or_at_operand(e), |&o| as_or_at(ast, o))
+        .filter(|&o| as_or_at(ast, o).is_some())
         .map(|o| Edit::insert(span.file, ast.expr(o).span.end, ")"))
         .collect();
     let opens = closes.len() + usize::from(whole);
@@ -276,10 +291,10 @@ fn derived_clock_reading(ast: &Ast, e: ExprId, in_a_type: &impl Fn(Span) -> bool
         return None;
     }
     let ExprKind::Binary { op: BinOp::Div, lhs, rhs, .. } = &ast.expr(e).kind else { return None };
-    let ExprKind::At { clock, .. } = &ast.expr(*lhs).kind else { return None };
-    let n = match &ast.expr(*rhs).kind {
-        ExprKind::Lit(Lit::Int { .. }) => true,
-        ExprKind::Path(p) => p.segments.len() == 1 && crate::naming::reads_constant(&p.segments[0].name),
+    let Some(ExprKind::At { clock, .. }) = form(ast, *lhs) else { return None };
+    let n = match form(ast, *rhs) {
+        Some(ExprKind::Lit(Lit::Int { .. })) => true,
+        Some(ExprKind::Path(p)) => p.segments.len() == 1 && crate::naming::reads_constant(&p.segments[0].name),
         _ => false,
     };
     if !n || clock.ratio.is_some() {
@@ -318,17 +333,17 @@ fn chain_nodes(ast: &Ast, root: ExprId) -> (Vec<ExprId>, Vec<ExprId>) {
     let (mut ops, mut operands) = (Vec::new(), Vec::new());
     // In order, without recursion (a chain is up to 256 levels high).
     let mut right = Vec::new();
-    let mut e = root;
+    let (mut e, mut kind) = (root, Some(&ast.expr(root).kind));
     loop {
-        if let ExprKind::Binary { rhs, lhs, .. } = ast.expr(e).kind {
+        if let Some(&ExprKind::Binary { rhs, lhs, .. }) = kind {
             right.push((e, rhs));
-            e = lhs;
+            (e, kind) = (lhs, form(ast, lhs));
             continue;
         }
         operands.push(e);
         let Some((op, rhs)) = right.pop() else { break };
         ops.push(op);
-        e = rhs;
+        (e, kind) = (rhs, form(ast, rhs));
     }
     (ops, operands)
 }
@@ -341,8 +356,8 @@ fn chain_nodes(ast: &Ast, root: ExprId) -> (Vec<ExprId>, Vec<ExprId>) {
 // in the tree (`a % b == c + d`) pass: the judgment is on the edges of the
 // tree (§3.1, S-344).
 fn clashes(ast: &Ast, ops: &[ExprId]) -> Vec<String> {
-    let binary = |e: ExprId| match ast.expr(e).kind {
-        ExprKind::Binary { op, op_span, .. } => Some((op, op_span)),
+    let binary = |e: ExprId| match form(ast, e) {
+        Some(&ExprKind::Binary { op, op_span, .. }) => Some((op, op_span)),
         _ => None,
     };
     let mut parts = Vec::new();
@@ -483,7 +498,7 @@ impl<'a> Flat<'a> {
     }
 
     fn src(&self, e: ExprId) -> &'a str {
-        let s = self.ast.expr(e).span;
+        let s = self.ast.outer_span(e);
         &self.text[s.start as usize..s.end as usize]
     }
 
@@ -668,7 +683,7 @@ impl Flat<'_> {
                 if !self.evaluated_once(self.operands[m]) {
                     return Err(TwiceEvaluated);
                 }
-                let end = self.ast.expr(self.operands[m]).span.end;
+                let end = self.ast.outer_span(self.operands[m]).end;
                 ins.entry(end).or_default().push_str(&format!(" && {}", self.src(self.operands[m])));
             } else if operator(l).is_some_and(|c| !self.ops[o].takes(Side::Left, c)) {
                 self.parenthesize(nodes, l, &mut ins);
@@ -687,7 +702,7 @@ impl Flat<'_> {
         let end = |mut n: usize, left: bool| loop {
             match nodes[n] {
                 Node::Op(_, l, r) => n = if left { l } else { r },
-                Node::Operand(i) => break self.ast.expr(self.operands[i]).span,
+                Node::Operand(i) => break self.ast.outer_span(self.operands[i]),
             }
         };
         ins.entry(end(n, true).start).or_default().push('(');
@@ -698,19 +713,20 @@ impl Flat<'_> {
     /// name, a literal (a negated number one too, S-227), or a path of
     /// fields (`p.x`, `t.0`, `F32.PI`).
     fn evaluated_once(&self, e: ExprId) -> bool {
-        match &self.ast.expr(e).kind {
-            ExprKind::Lit(Lit::Str(s)) => s.segments.iter().all(|s| matches!(s, StrSeg::Text(_))),
-            ExprKind::Path(_) | ExprKind::Lit(_) => true,
-            ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => {
-                matches!(self.ast.expr(*base).kind, ExprKind::Path(_)) || self.field_path(*base)
+        match form(self.ast, e) {
+            Some(ExprKind::Lit(Lit::Str(s))) => s.segments.iter().all(|s| matches!(s, StrSeg::Text(_))),
+            Some(ExprKind::Path(_) | ExprKind::Lit(_)) => true,
+            Some(ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. }) => {
+                matches!(form(self.ast, *base), Some(ExprKind::Path(_))) || self.field_path(*base)
             }
-            ExprKind::Unary { .. } => self.ast.negated_literal(e).is_some(),
+            Some(ExprKind::Unary { .. }) => self.ast.negated_literal(e).is_some(),
             _ => false,
         }
     }
 
     fn field_path(&self, e: ExprId) -> bool {
-        matches!(self.ast.expr(e).kind, ExprKind::Field { .. } | ExprKind::TupleIndex { .. }) && self.evaluated_once(e)
+        matches!(form(self.ast, e), Some(ExprKind::Field { .. } | ExprKind::TupleIndex { .. }))
+            && self.evaluated_once(e)
     }
 
     /// The chain as a candidate writes it.

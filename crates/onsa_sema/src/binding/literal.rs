@@ -36,9 +36,6 @@ impl Settle<'_> {
     /// The mark of `e`, its elements marked before.
     pub(super) fn class(&mut self, e: ExprId) -> Option<LitClass> {
         let ast = self.ast;
-        if let ExprKind::Paren(x) = ast.expr(e).kind {
-            return self.info.lits.get(&x).copied();
-        }
         let Some(parts) = parts(ast, self.info, e) else {
             return (self.leaf(e) && self.dup(e)).then_some(LitClass::Static);
         };

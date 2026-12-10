@@ -36,8 +36,12 @@ pub(crate) enum Form {
 }
 
 impl Form {
-    /// The form of the expression `e`, as it is written.
+    /// The form of the expression `e`, as it is written: in parentheses,
+    /// plain.
     pub(crate) fn of(ast: &Ast, e: ExprId) -> Form {
+        if ast.parenthesized(e) {
+            return Form::Plain;
+        }
         match ast.expr(e).kind {
             ExprKind::Binary { op, .. } => Form::Binary(op),
             ExprKind::Cast { .. } | ExprKind::At { .. } => Form::AsAt,
@@ -89,11 +93,9 @@ pub(crate) fn slot_of(ast: &Ast, root: ExprId, e: ExprId) -> Option<Place> {
                 None if ends.contains(&Some(c)) => Slot::RangeEnd,
                 None => Slot::Free,
             };
-            let around = match kind {
-                ExprKind::Paren(_) => (outer, parent),
-                _ => (s, Some(x)),
-            };
-            todo.push((c, s, around));
+            // In parentheses, `c` is free in them, and they are in the slot.
+            let own = if ast.parenthesized(c) { Slot::Free } else { s };
+            todo.push((c, own, (s, Some(x))));
         }
     }
     None
@@ -125,6 +127,9 @@ pub(crate) fn opens_a_brace(ast: &Ast, e: ExprId) -> bool {
     let mut todo = vec![e];
     while let Some(x) = todo.pop() {
         let kind = &ast.expr(x).kind;
+        if ast.parenthesized(x) {
+            continue;
+        }
         if matches!(kind, ExprKind::Struct { .. } | ExprKind::Block(_)) {
             return true;
         }

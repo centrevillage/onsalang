@@ -539,7 +539,7 @@ impl<'a> Checker<'a> {
     /// message names the form, not a type variable (`?0`).
     pub(crate) fn non_integer_form(&self, e: ExprId) -> Option<&'static str> {
         match &self.expr(e).kind {
-            ExprKind::Paren(x) | ExprKind::Unary { expr: x, .. } => self.non_integer_form(*x),
+            ExprKind::Unary { expr: x, .. } => self.non_integer_form(*x),
             ExprKind::Binary { lhs, rhs, .. } => self.non_integer_form(*lhs).or_else(|| self.non_integer_form(*rhs)),
             kind => crate::non_integer_noun(kind),
         }

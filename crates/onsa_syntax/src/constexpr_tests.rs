@@ -13,7 +13,7 @@ use crate::constexpr::ConstForm;
 fn in_form(ast: &Ast, e: ExprId) -> bool {
     match ast.const_form(e) {
         ConstForm::Chain(_) | ConstForm::Lit(_) | ConstForm::Error => true,
-        ConstForm::Paren(x) | ConstForm::Neg(x) => in_form(ast, x),
+        ConstForm::Neg(x) => in_form(ast, x),
         ConstForm::Arith(l, r) => in_form(ast, l) && in_form(ast, r),
         ConstForm::Outside => false,
     }
@@ -49,7 +49,6 @@ const SAME: &[(&str, bool)] = &[
     ("Rg::[F32, 4].CAP", true),
     ("Rg[F32, 4].CAP", true),
     ("Rg::[F32, 4].CAP + N", true),
-    ("(K).x", false),
     ("f().x", false),
     ("f()", false),
     ("N.f()", false),
@@ -77,13 +76,14 @@ const SAME: &[(&str, bool)] = &[
 ];
 
 /// The expressions of the grammar on the AST that the syntax stage does
-/// not take, each an error of `onsa_sema` other than the E0417 of a form
-/// outside the grammar:
+/// not take:
 /// - a literal not an integer is of the grammar, of another type than
 ///   `U32` (§4.5: E0401, S-968);
 /// - a chain that ends at its type arguments names a type, no constant
-///   (E0308 of the kind of the name, §15.1).
-const APART: &[&str] = &["1.5", "true", "\"s\"", "'c'", "N + 1.5", "Rg::[F32]", "Rg::[F32, 4]"];
+///   (E0308 of the kind of the name, §15.1);
+/// - a chain whose head is in parentheses is the chain (`(K).x` is `K.x`,
+///   S-1316), which the syntax stage, reading the form, does not take.
+const APART: &[&str] = &["1.5", "true", "\"s\"", "'c'", "N + 1.5", "Rg::[F32]", "Rg::[F32, 4]", "(K).x"];
 
 #[test]
 fn the_syntax_and_the_ast_read_the_grammar_of_a_constant_expression_the_same() {

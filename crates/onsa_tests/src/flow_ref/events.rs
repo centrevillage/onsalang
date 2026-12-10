@@ -24,7 +24,7 @@ use super::value::Value;
 fn bare_name(body: &Body, e: ExprId) -> bool {
     match &body.ast.expr(e).kind {
         ExprKind::Feedback(_) => true,
-        ExprKind::Paren(x) | ExprKind::At { expr: x, .. } => bare_name(body, *x),
+        ExprKind::At { expr: x, .. } => bare_name(body, *x),
         _ => false,
     }
 }

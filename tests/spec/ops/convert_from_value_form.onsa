@@ -20,8 +20,9 @@ pub fn typed_binding(x: F64) -> F32 {
   g.(x)
 }
 
-pub fn parenthesized_value(k: I32) -> F32 {
-  (F32.round_from).(k)
+pub fn binding_with_another_name_called(k: I32) -> F32 {
+  let h = F32.round_from
+  h.(k)
 }
 
 pub fn passed_to_from_fn() -> [F32; 4] {

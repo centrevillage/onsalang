@@ -171,7 +171,6 @@ impl Walk<'_> {
     /// drop (§5.4, S-1076) is none of these.
     fn made(&mut self, e: ExprId, ty: TyId) -> Option<&'static str> {
         let (ast, body) = (self.ast, self.body);
-        let e = ast.without_parens(e);
         // `literal`: a literal, whose own type is to be Dup.
         let (what, literal) = match &ast.expr(e).kind {
             ExprKind::Lit(Lit::Str(s)) if s.value().is_none() => ("a string with an interpolation", false),
@@ -193,7 +192,7 @@ impl Walk<'_> {
     /// None when the diagnostic kept starts before it, which [`Self::report`]
     /// would keep: the note of the path of an E0810 walks the type.
     pub(super) fn report_fault(&mut self, e: ExprId, f: Fault) {
-        let span = self.ast.expr(e).span;
+        let span = self.ast.outer_span(e);
         if self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span)) {
             return;
         }
@@ -266,7 +265,7 @@ impl Walk<'_> {
         let mut d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
         for (x, c) in ops.iter().filter_map(|&(x, c)| Some((x?, c))) {
             let at = self.event_name(c).unwrap_or_else(|| format!("`{}`", shown(c, span)));
-            d = d.with_note(self.ast.expr(x).span, format!("this operand is at {at}"));
+            d = d.with_note(self.ast.outer_span(x), format!("this operand is at {at}"));
         }
         if events {
             let rule = "write `at` on each event value, which reads its last value at that clock (`(a at sample) + b`, §11.11); `at` around the expression does not help";
@@ -350,7 +349,7 @@ impl Walk<'_> {
         }
         let (word, parts) = of.words();
         let msg = format!("this `{word}~` holds no state in its {parts} and is written `{word}` (§2.6, §11.5)");
-        let touches = self.ast.expr(next).span.start == tilde.end;
+        let touches = self.ast.outer_span(next).start == tilde.end;
         let fix = Fix::replace("remove `~`", tilde, if touches { " " } else { "" });
         let d = Diagnostic::new(Stage::Flow, Code::E0812, tilde, msg).with_found(self.src(tilde));
         self.report(d.with_fix(fix));
@@ -660,7 +659,7 @@ impl Walk<'_> {
     /// unless the walk found an error in it, which the candidate would
     /// leave (§18.1), or it is a `^name`.
     pub(super) fn report_first(&mut self, delay: Delay, first: ExprId, c: Clock) {
-        let span = self.ast.expr(first).span;
+        let span = self.ast.outer_span(first);
         let d = delay.name();
         // Of a `.up~` frame, whose ticks keep no state (S-1097), the `sample`.
         let to = self.frame.tick();
@@ -684,7 +683,7 @@ impl Walk<'_> {
         // S-1165: `^b` (past parentheses and `at`) has no candidate: the error
         // it would leave may be in the `let` of `b`, walked later.
         let mut bare = first;
-        while let ExprKind::Paren(x) | ExprKind::At { expr: x, .. } = &self.ast.expr(bare).kind {
+        while let ExprKind::At { expr: x, .. } = &self.ast.expr(bare).kind {
             bare = *x;
         }
         let feedback = matches!(self.ast.expr(bare).kind, ExprKind::Feedback(_));

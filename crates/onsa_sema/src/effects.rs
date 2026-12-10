@@ -360,7 +360,7 @@ fn rules(a: &Analysis, r: &Record, scope: &Scope, effect: DefId) -> Vec<String> 
 /// made owned: of a value, a `let`, a `for` or a `match` head. None where the
 /// value is no such literal, or its own type makes it owned.
 fn first_owned(a: &Analysis, ast: &Ast, id: DefId, d: &Drop) -> Option<ExprId> {
-    let e = match d {
+    let mut e = match d {
         Drop::Local(l, _) => match a.names.get(&id)?.bindings[l.0 as usize].origin {
             Origin::Let(s) | Origin::For(s) => match &ast.stmt(s).kind {
                 StmtKind::Let { init: e, .. } | StmtKind::For { iter: e, .. } => *e,
@@ -375,7 +375,6 @@ fn first_owned(a: &Analysis, ast: &Ast, id: DefId, d: &Drop) -> Option<ExprId> {
         | Drop::Unplaced { value, .. } => *value,
         Drop::Rest { .. } | Drop::Overwrite { .. } | Drop::Discard { .. } => return None,
     };
-    let mut e = ast.without_parens(e);
     let (lits, start) = (&a.bodies[&id].lits, e);
     while let Some(&LitClass::Owned { first }) = lits.get(&e)
         && first != e

@@ -51,7 +51,7 @@ impl Walker<'_> {
     /// `reader` reads ([`Walker::ends_inside`]); of another value, none: the
     /// tails of its bases are of the positions that read them.
     pub(super) fn scoped(&mut self, within: ExprId, reader: Reader) {
-        let x = self.ast.without_parens(within);
+        let x = within;
         if let ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Block(_) = self.ast.expr(x).kind {
             let leaves = leaves(self.cx(), within, Open::No);
             self.ends_inside(&leaves, within, reader);
@@ -72,7 +72,7 @@ impl Walker<'_> {
             let (b, moved) = match leaf.what {
                 What::Place(b) => (b, None),
                 What::Value(v) => match self.ast.expr(v).kind {
-                    ExprKind::Move(y) => (self.ast.without_parens(y), Some(v)),
+                    ExprKind::Move(y) => (y, Some(v)),
                     _ => continue,
                 },
                 What::Unit(_) | What::Exits => continue,
@@ -87,7 +87,7 @@ impl Walker<'_> {
             let local = |l: LocalId| &self.info.locals[l.0 as usize];
             let declared = |l: &LocalId| inside.start <= local(*l).span.start && local(*l).span.end <= inside.end;
             let Some(l) = self.deps.origins(place.root).find(declared) else { continue };
-            let at = self.ast.without_parens(leaf.at);
+            let at = leaf.at;
             let Some(&ty) = self.info.expr_types.get(&at) else {
                 bug(Some(self.ast.expr(at).span), "a tail with no type")
             };

@@ -45,7 +45,7 @@ impl Walker<'_> {
     /// the types stage's, D-15), by the type of `e`: a `Span` or an array of
     /// them, a `fn!` (an anonymous function that captures too, S-1029).
     pub(super) fn second_class(&self, e: ExprId) -> Option<SecondClass> {
-        self.class_of(*self.info.expr_types.get(&self.ast.without_parens(e))?)
+        self.class_of(*self.info.expr_types.get(&e)?)
     }
 
     /// The second-class values of the type `ty` (an array of them too), by
@@ -125,7 +125,7 @@ impl Walker<'_> {
 
     /// Whether `e` is an anonymous function written (in parentheses too).
     fn is_closure(&self, e: ExprId) -> bool {
-        matches!(self.ast.expr(self.ast.without_parens(e)).kind, ExprKind::Closure { .. })
+        matches!(self.ast.expr(e).kind, ExprKind::Closure { .. })
     }
 
     /// The E0710 of the second-class value at `at` of `class`, which cannot

@@ -18,9 +18,17 @@ pub struct NameChain<'a> {
 
 impl NameChain<'_> {
     /// The path of its first `n` names, without the type arguments between
-    /// them ([`path_of`]).
-    pub fn path(&self, n: usize) -> Path {
-        path_of(&self.names[..n].iter().map(|&(_, name)| name).collect::<Vec<_>>())
+    /// them, of the span [`NameChain::span`].
+    pub fn path(&self, ast: &Ast, n: usize) -> Path {
+        let segments = self.names[..n].iter().map(|&(_, name)| name.clone()).collect();
+        Path { segments, span: self.span(ast, n) }
+    }
+
+    /// The span of its first `k` names as written: that of the node of the
+    /// `k`-th, which has the parentheses of the names before it (`(K).x`) and
+    /// not its own (S-1316: a name in parentheses is the name).
+    pub fn span(&self, ast: &Ast, k: usize) -> Span {
+        ast.expr(self.names[k - 1].0).span
     }
 }
 
@@ -48,7 +56,6 @@ impl BinOp {
 pub enum ConstForm<'a> {
     /// A chain of names ([`Ast::chain`]).
     Chain(NameChain<'a>),
-    Paren(ExprId),
     /// A prefix `-`.
     Neg(ExprId),
     /// An operator of [`BinOp::in_constant`], with its operands.
@@ -66,7 +73,8 @@ impl Ast {
     /// The chain of names `e` ends (`a.b.c` is `Field(Field(Path(a), b), c)`),
     /// from its head, with the node of each, and its type arguments
     /// (`Buf::[F32].zeroed`, §4.5), each with the index of the name before
-    /// it; none when its head is no name (`f().x`, `(K).x`).
+    /// it; none when its head is no name (`f().x`). Parentheses are no part
+    /// of the tree: `(K).x` is the chain `K.x` (S-1316).
     pub fn chain(&self, e: ExprId) -> Option<NameChain<'_>> {
         let (mut names, mut lists) = (Vec::new(), Vec::new());
         let mut cur = e;
@@ -102,12 +110,11 @@ impl Ast {
         }
         use {ConstForm::Outside, ExprKind as K};
         match &self.expr(e).kind {
-            K::Paren(x) => ConstForm::Paren(*x),
             K::Unary { op: UnOp::Neg, expr } => ConstForm::Neg(*expr),
             K::Binary { op, lhs, rhs, .. } if op.in_constant() => ConstForm::Arith(*lhs, *rhs),
             K::Lit(lit) => ConstForm::Lit(lit),
             K::Error => ConstForm::Error,
-            // A chain whose head is no name (`f().x`, `(K).x`), the other
+            // A chain whose head is no name (`f().x`), the other
             // operators, and every other form.
             K::Path(_) | K::Field { .. } | K::TypeArgs { .. } | K::TupleIndex { .. } | K::Unary { .. } => Outside,
             K::Binary { .. } | K::Cast { .. } | K::Call { .. } | K::Index { .. } | K::Try(_) | K::Move(_) => Outside,

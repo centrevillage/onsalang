@@ -166,11 +166,11 @@ fn first_difference(old: &Side, old_id: ItemId, new: &Side, new_id: ItemId) -> O
     }
     if ob.stmts.len() > nb.stmts.len() {
         // Statements were removed: point at the end of the new body.
-        return nb.tail.map(|t| new.expr(t).span).or_else(|| nb.stmts.last().map(|&s| new.stmt(s).span));
+        return nb.tail.map(|t| new.outer_span(t)).or_else(|| nb.stmts.last().map(|&s| new.stmt(s).span));
     }
     match (ob.tail, nb.tail) {
         (Some(ot), Some(nt)) if crate::dump::dump_expr(old, ot) == crate::dump::dump_expr(new, nt) => None,
-        (_, Some(nt)) => Some(new.expr(nt).span),
+        (_, Some(nt)) => Some(new.outer_span(nt)),
         _ => None,
     }
 }

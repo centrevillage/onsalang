@@ -121,11 +121,11 @@ impl Diverging {
         }
     }
 
-    /// The first of `parts` that diverges, through parentheses and `move`
+    /// The first of `parts` that diverges, through `move`
     /// (`f(move ({ return 1 }))` is one of `f`'s).
     fn first(&self, ast: &Ast, parts: impl IntoIterator<Item = ExprId>) -> Option<ExprId> {
         parts.into_iter().find_map(|mut x| {
-            while let ExprKind::Paren(inner) | ExprKind::Move(inner) = ast.expr(x).kind {
+            while let ExprKind::Move(inner) = ast.expr(x).kind {
                 x = inner;
             }
             self.expr(x).then_some(x)
@@ -145,11 +145,10 @@ impl Diverging {
     }
 
     /// Whether `e` diverges by its form, of the form `patch` has of it, when
-    /// its form decides it (parentheses, a block, an `if`, a `match`): the
+    /// its form decides it (a block, an `if`, a `match`): the
     /// one list of those nodes, which [`Diverging::patched`] reads again.
     fn by_form(&self, ast: &Ast, e: ExprId, patch: Option<&Patch>) -> Option<bool> {
         Some(match &ast.expr(e).kind {
-            ExprKind::Paren(x) => self.expr(*x),
             ExprKind::Block(b) => self.block(ast, Patch::block(patch, e, b)),
             ExprKind::If { then, else_, .. } => else_.is_some_and(|other| self.expr(*then) && self.expr(other)),
             ExprKind::Match { arms, .. } => {
@@ -278,7 +277,6 @@ pub fn tails(ast: &Ast, e: ExprId, diverging: &Diverging, out: &mut Vec<Tail>) {
     if diverging.expr(e) {
         return out.push(Tail::Exits);
     }
-    let e = ast.without_parens(e);
     match &ast.expr(e).kind {
         ExprKind::If { then, else_: Some(other), .. } => {
             tails(ast, *then, diverging, out);
@@ -342,5 +340,5 @@ fn stmt_leaves_loop(ast: &Ast, s: StmtId, patch: Option<&Patch>) -> bool {
 /// A parenthesis is the same as none (`fmt` takes it off, §18.2); a
 /// constant or another expression is not (S-40). The one test of the form.
 pub(crate) fn literal_true(ast: &Ast, cond: ExprId) -> bool {
-    matches!(ast.expr(ast.without_parens(cond)).kind, ExprKind::Lit(Lit::Bool(true)))
+    matches!(ast.expr(cond).kind, ExprKind::Lit(Lit::Bool(true)))
 }

@@ -133,7 +133,7 @@ pub(crate) fn leaves(cx: Cx<'_>, e: ExprId, open: Open) -> Vec<Leaf> {
 }
 
 fn walk(cx: Cx<'_>, e: ExprId, cur: Cur, open: Open, out: &mut Vec<Leaf>) {
-    let x = cx.ast.without_parens(e);
+    let x = e;
     // Off the spine, a base that diverges is a value, as the heads read it.
     if cur.spine && cx.info.diverging.expr(e) {
         return out.push(cur.leaf(What::Exits));
@@ -205,7 +205,6 @@ pub(crate) fn written(cx: Cx<'_>, e: ExprId) -> Option<Vec<ExprId>> {
 /// `e` without its parentheses and partial views.
 pub(crate) fn bare(cx: Cx<'_>, mut e: ExprId) -> ExprId {
     loop {
-        e = cx.ast.without_parens(e);
         match cx.view_base(e) {
             Some(b) => e = b,
             None => return e,
@@ -231,6 +230,6 @@ fn elements<'a>(ast: &'a Ast, info: &BodyInfo, x: ExprId) -> Option<Vec<(Option<
 /// parentheses and the literals opened at its elements. Read by the walk of
 /// the modes and its writes.
 pub(crate) fn planar_parts(ast: &Ast, info: &BodyInfo, e: ExprId) -> Option<Vec<ExprId>> {
-    let parts = elements(ast, info, ast.without_parens(e))?;
+    let parts = elements(ast, info, e)?;
     Some(parts.into_iter().flat_map(|(_, p)| planar_parts(ast, info, p).unwrap_or_else(|| vec![p])).collect())
 }

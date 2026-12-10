@@ -1,0 +1,112 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§4.5", "§6.1", "§6.2", "§11.3", "§15.1", "§18.1"]
+// fixes = 1
+
+// W8-23 (S-1315, S-1316, S-1317), the part that is decided last: the candidates of an error of a name in a pair of parentheses, and the one error of a unit when a pair of parentheses is at an end of a range.
+//
+// - A name in parentheses has as many candidates as the same name without them (§3.1: "括弧の無い形と同じ数の修正候補を出し"), and a pair that the candidate would leave in a place that writes a path
+//   of names is taken out with it (`(Wrap)[U8].new(5)` has the candidate `Wrap::[U8].new(5)`; `(Wrap)::[U8]` is an error of the syntax stage, §18.1). A pair that holds only what the candidate writes stays
+//   (`(Wrap[U8]).new(5)`, `(P).get(p)`). The text of each candidate is checked in crates/onsa_tests/tests/cases/paren_candidates.rs; here the contract of §18.1 holds for each one (the candidate leaves
+//   no error of the stage of the error or before it in its unit) and the count is the one of the same form without the parentheses.
+// - §18.1: "この比べでは、範囲の始まりと終わりにある、構文が式として読んだ括弧の字は数えず、括弧の中の式の端で比べる". `mk(x).k at block` is the E0810 of `mk(x)` (it starts where the E0815 of the `at` starts and ends
+//   before it, flow_clock/flow_fn_value_clock_order.onsa), so `(mk(x).k) at block` is the E0810 too, and so is `(mk(x).k + x) at block` (the sum starts at `mk(x)`; the parentheses of a sum under `at` are not
+//   redundant, and they are not counted either); the sum with `x` first is the E0815 of the `at`, which starts at `x`. The order of the output and the ranges are not changed by it. One error per function (§18.1).
+
+pub struct P {
+  a: I32,
+}
+
+impl P {
+  pub fn get(self) -> I32 {
+    self.a
+  }
+}
+
+pub struct Wrap[T] {
+  v: T,
+}
+
+impl[T] Wrap[T] {
+  pub const TAG: U32 = 1
+
+  pub fn new(v: T) -> Wrap[T] {
+    Wrap { v: v }
+  }
+}
+
+pub fn idf[T](x: T) -> T {
+  x
+}
+
+pub fn count[const N: U32]() -> U32 {
+  N
+}
+
+// ---------------------------------------------------------------- the pair of the name is taken out with the candidate
+
+pub fn a_name_with_type_arguments_in_a_pair() -> Wrap[U8] {
+  (Wrap)[U8].new(5)                                 //~ E0020
+}
+
+pub fn a_name_with_type_arguments_in_a_pair_before_a_constant() -> U32 {
+  (Wrap)[U8].TAG                                    //~ E0020
+}
+
+pub fn a_function_with_type_arguments_in_a_pair_as_a_value() -> fn(U8) -> U8 {
+  let h = (idf)[U8]                                 //~ E0020
+  h
+}
+
+// ---------------------------------------------------------------- the pair holds what the candidate writes, so it stays
+
+pub fn a_path_with_type_arguments_in_a_pair() -> Wrap[U8] {
+  (Wrap[U8]).new(5)                                 //~ E0020
+}
+
+pub fn a_path_with_type_arguments_in_a_pair_before_a_constant() -> U32 {
+  (Wrap[U8]).TAG                                    //~ E0020
+}
+
+pub fn a_const_argument_in_a_pair() -> U32 {
+  count[(3)]()                                      //~ E0020
+}
+
+pub fn a_type_argument_in_a_pair() -> U8 {
+  idf[(U8)](1)                                      //~ E0020
+}
+
+pub fn a_method_called_on_a_type_in_a_pair(p: P) -> I32 {
+  (P).get(p)                                        //~ E0308
+}
+
+// ---------------------------------------------------------------- the first error of a unit when a pair of parentheses is at an end of a range (§18.1)
+
+pub rt fn dbl(x: F32) -> F32 {
+  x * 2.0
+}
+
+pub struct Pt {
+  cb: rt fn(F32) -> F32,
+  k: F32,
+}
+
+pub rt fn mk(g: F32) -> Pt {
+  Pt { cb: dbl, k: g }
+}
+
+pub flow field_of_a_call_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
+  (mk(x).k) at block                                //~ E0810
+}
+
+pub flow field_of_a_call_in_two_pairs_under_at(x: F32 at sample) -> F32 at sample {
+  ((mk(x).k)) at block                              //~ E0810
+}
+
+pub flow sum_that_starts_at_the_call_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
+  (mk(x).k + x) at block                            //~ E0810
+}
+
+pub flow product_that_starts_at_the_call_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
+  (mk(x).k * 2.0) at block                          //~ E0810
+}

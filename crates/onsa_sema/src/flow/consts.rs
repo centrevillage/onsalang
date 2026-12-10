@@ -18,14 +18,9 @@ impl<'a> Checker<'a> {
         match self.const_expr(e) {
             Ok((ConstU32::Value(v), constant)) => {
                 let u32 = self.u32();
-                let mut cur = e;
-                while let ExprKind::Paren(inner) = self.expr(cur).kind {
-                    self.record(cur, u32);
-                    cur = inner;
-                }
-                self.record(cur, u32);
+                self.record(e, u32);
                 if let Some(def) = constant {
-                    self.info.targets.insert(cur, Target::Const { def, of: None, inst: None });
+                    self.info.targets.insert(e, Target::Const { def, of: None, inst: None });
                 }
                 Ok(Some(v))
             }
@@ -37,7 +32,7 @@ impl<'a> Checker<'a> {
             }
             // A flow has no const parameters.
             Ok((ConstU32::Param(_), _)) | Err(Unheld::Uncomputed(_)) => {
-                self.flow_hold_gate(Feature::FlowConstExprs, self.expr(e).span);
+                self.flow_hold_gate(Feature::FlowConstExprs, self.ast.outer_span(e));
                 Ok(None)
             }
             Err(Unheld::Report(d)) => Err(self.diag(d)),
@@ -51,7 +46,7 @@ impl<'a> Checker<'a> {
 
     /// `e` names a constant (in parentheses too) whose unit failed (§18.1).
     fn names_failed_const(&self, e: ExprId) -> bool {
-        let named = crate::names::body::named(self.ast, self.ast.without_parens(e));
+        let named = crate::names::body::named(self.ast, e);
         matches!(self.names.paths.get(&named), Some(&PathRes::Item { entity: Entity::Def(d) | Entity::Member(d), .. })
             if self.a.failures.failed(d))
     }

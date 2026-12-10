@@ -49,7 +49,7 @@ impl Walker<'_> {
         let ExprKind::Field { base, name } = &self.ast.expr(callee).kind else { return None };
         // S-1181: a head through its parentheses (`(lp~(x)).down~(2)`), as
         // fmt writes it; the receiver is as written.
-        let inner = self.ast.without_parens(*base);
+        let inner = *base;
         let head = self.out.modifiers.get(&inner).map_or(inner, |m| m.head);
         let (receiver, listed) = (self.receiver_of(head), Modifier::named(&name.name));
         let (span, end) = (self.ast.expr(e).span, self.ast.expr(callee).span.end);
@@ -81,7 +81,7 @@ impl Walker<'_> {
                     None => format!("`{shown}` is not a modifier of an instance (§11.10)"),
                     Some(_) => format!(
                         "`{}` is not the call of an instance, which the modifier `{shown}~` is written after (§11.10)",
-                        self.src(self.ast.expr(*base).span)
+                        self.src(self.ast.outer_span(*base))
                     ),
                 };
                 Diagnostic::new(Stage::Names, Code::E0812, span, msg).with_rule(listed_rule())

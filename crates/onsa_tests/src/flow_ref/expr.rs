@@ -113,7 +113,7 @@ pub(super) fn evaluates(body: &Body, e: ExprId) -> bool {
         }
         K::Par { .. } => true,
         K::If { .. } | K::Match { .. } => true,
-        K::Paren(_) | K::At { .. } | K::Binary { .. } | K::Unary { .. } | K::Cast { .. } | K::Index { .. } => true,
+        K::At { .. } | K::Binary { .. } | K::Unary { .. } | K::Cast { .. } | K::Index { .. } => true,
         K::TupleIndex { .. } | K::Struct { .. } | K::Tuple(_) | K::Array(_) | K::Repeat { .. } => true,
         K::Call { kind: CallKind::Flow, .. } | K::Feedback(_) => true,
         K::Call { .. } | K::Hole | K::Error | K::Closure { .. } | K::Handle { .. } | K::Unsafe(_) => false,
@@ -231,7 +231,7 @@ impl<'a> Frame<'a> {
         let here = |fault| Stop { fault, at };
         Ok(match &self.body.ast.expr(e).kind {
             _ if !evaluates(&self.body, e) => return Err(here(Fault::Unavailable("a form of a later unit"))),
-            ExprKind::Paren(x) | ExprKind::At { expr: x, .. } => return self.eval(*x),
+            ExprKind::At { expr: x, .. } => return self.eval(*x),
             ExprKind::Lit(l) => self.literal(e, l, false).map_err(here)?,
             ExprKind::Path(_) => return self.name(e, at),
             ExprKind::Field { .. }

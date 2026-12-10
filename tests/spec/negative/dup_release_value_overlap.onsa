@@ -8,9 +8,9 @@
 // call, so that another argument of the call that is `s` as a borrowed argument (before or after, the order does not matter), the receiver, or a `move` argument that hands `s` off (`two(s, pass_s(s))`), overlaps
 // it, in Affine terms E0702 (`addb(b, Some(move b))`, `addb2(Some(move b), b)`, `two(move s, take(move s))`, `g.(move s, take(move s))` with the function value of a constructor). Then the value is copied
 // and the original is dropped at the end of its binding, and the drop needs `Alloc`: an E0601 in a function without `uses {Alloc}` and in an `rt fn` (S-77). The constructor itself (`E.C(s,
-// pass_s(s))`, `W{ a: move s, b: take(move s) }` is E0704 in Affine terms, no overlap) is a move: negative/dup_release_value_ok_now.onsa. The function value `(E.C).(s, pass_s(s))` is a call, and `(E.C)` is the
+// pass_s(s))`, `W{ a: move s, b: take(move s) }` is E0704 in Affine terms, no overlap) is a move: negative/dup_release_value_ok_now.onsa. The function value `c.(s, pass_s(s))` (`let c = E.C`) is a call, and `c` is the
 // same constructor (S-872: "`g.(x)` と `W.A(x)` は `Alloc` も同じ" is about the same argument, and here the call has the overlap that the direct form has not). The helpers drop their argument, so their own E0601 is reported (the same as
-// negative/drop_for_one_path.onsa). Today every function here is an error, and it stays one. The functions are one-liners (S-783). One error per function (P-01).
+// negative/drop_for_one_path.onsa). Today every function here is an error, and it stays one. The functions are one-liners (S-783), but the two of the function value of a constructor (they need a binding of `c`). One error per function (P-01).
 
 pub struct Param {
   name: Str,
@@ -74,6 +74,12 @@ pub fn move_args_pair(move s: Str) -> U32 { two(s, pass_s(s)) }   //~ E0601
 
 pub rt fn rt_move_args_pair(move s: Str) -> U32 { two(s, pass_s(s)) }   //~ E0601
 
-pub fn function_value_of_a_constructor(move s: Str) -> E { (E.C).(s, pass_s(s)) }   //~ E0601
+pub fn function_value_of_a_constructor(move s: Str) -> E {   //~ E0601
+  let c = E.C
+  c.(s, pass_s(s))
+}
 
-pub rt fn rt_function_value_of_a_constructor(move s: Str) -> E { (E.C).(s, pass_s(s)) }   //~ E0601
+pub rt fn rt_function_value_of_a_constructor(move s: Str) -> E {   //~ E0601
+  let c = E.C
+  c.(s, pass_s(s))
+}

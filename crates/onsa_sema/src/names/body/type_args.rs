@@ -198,7 +198,7 @@ impl<'a> Walker<'a> {
         let form = match (&self.ast.expr(x).kind, self.ast.chain(x)) {
             (ExprKind::Lit(Lit::Int { .. }), _) => Form::Value,
             (_, Some(c)) if c.lists.is_empty() => {
-                let path = c.path(c.names.len());
+                let path = c.path(self.ast, c.names.len());
                 if path.segments.len() > 1 && !self.reads_to_item(&path) {
                     return false;
                 }

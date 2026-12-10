@@ -156,7 +156,7 @@ pub(super) fn chain_of(body: &Body, e: ExprId) -> Result<Option<Chain>, Fault> {
             Modifier::ResetIf => Bound::ResetIf(n),
         });
         // A receiver in parentheses is the call in them (S-1181).
-        at = body.ast.without_parens(receiver);
+        at = receiver;
     }
     bounds.reverse();
     Ok(Some(Chain { head, bounds }))

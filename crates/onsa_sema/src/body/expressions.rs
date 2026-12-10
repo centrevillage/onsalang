@@ -78,14 +78,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether `e`, at a position that passes a view ([`BodyInfo::views`]),
-    /// is a tail of it, as `tails::tails` reads it: no node (a parenthesis,
-    /// a block with a last expression, an `if` with an `else`, a `match`,
+    /// is a tail of it, as `tails::tails` reads it: no node (a block with a
+    /// last expression, an `if` with an `else`, a `match`,
     /// which pass the view on) and nothing that diverges (which has the
     /// view's type). A block with no value is a tail, of `()`.
     fn view_tail(&self, e: ExprId) -> bool {
         let node = match &self.expr(e).kind {
             ExprKind::Block(b) => b.tail.is_some(),
-            kind => matches!(kind, ExprKind::Paren(_) | ExprKind::If { else_: Some(_), .. } | ExprKind::Match { .. }),
+            kind => matches!(kind, ExprKind::If { else_: Some(_), .. } | ExprKind::Match { .. }),
         };
         !node && !self.info.diverging.expr(e)
     }
@@ -222,7 +222,6 @@ impl<'a> Checker<'a> {
                 self.defer(span, t, DeferredKind::Hole { visible });
                 Ok(self.record(e, t))
             }
-            ExprKind::Paren(inner) => self.check_tail(*inner, expected, self.joining),
             // `move x` (§5.2, S-21): same type as its operand. Whether it is a
             // place is the modes stage's (R-198: its candidate asks the kinds).
             ExprKind::Move(inner) => self.check_expr_as(*inner, expected, self.joining),
@@ -349,7 +348,7 @@ impl<'a> Checker<'a> {
             &ExprKind::Binary { op, op_span, lhs, rhs } => self.check_binary(op, op_span, lhs, rhs),
             ExprKind::Cast { expr: inner, ty } => {
                 let it = self.check_expr(*inner, None)?;
-                let from = self.known(it, self.expr(*inner).span, "operand of `as`")?;
+                let from = self.known(it, self.ast.outer_span(*inner), "operand of `as`")?;
                 let to = self.lower_type_expr(*ty)?;
                 // The error type (what a syntax error left unread, S-59) is not
                 // checked: no diagnostic for it (R-71).
@@ -864,7 +863,7 @@ impl<'a> Checker<'a> {
             OpGroup::And | OpGroup::Or => {
                 let t = self.check_expr(lhs, None)?;
                 let bool_ = self.bool_();
-                self.unify_at(self.expr(lhs).span, t, bool_)?;
+                self.unify_at(self.ast.outer_span(lhs), t, bool_)?;
                 self.check_expr(rhs, Some(bool_))?;
                 bool_
             }
@@ -878,7 +877,7 @@ impl<'a> Checker<'a> {
             OpGroup::Bitwise | OpGroup::Additive | OpGroup::Multiplicative | OpGroup::Remainder => {
                 let t = self.check_expr(lhs, None)?;
                 let rt = self.check_expr(rhs, None)?;
-                self.unify_at(self.expr(rhs).span, rt, t)?;
+                self.unify_at(self.ast.outer_span(rhs), rt, t)?;
                 self.require_op(OpNeed::Binary(op), t, op_span)?;
                 t
             }
@@ -891,7 +890,7 @@ impl<'a> Checker<'a> {
     fn check_comparison(&mut self, op: BinOp, op_span: Span, lhs: ExprId, rhs: ExprId) -> R<TyId> {
         let ast = self.ast;
         let plain = |e: ExprId| {
-            let kind = &ast.expr(ast.without_parens(e)).kind;
+            let kind = &ast.expr(e).kind;
             matches!(kind, ExprKind::Lit(Lit::Str(s)) if s.value().is_some())
         };
         let (left, right) = (plain(lhs), plain(rhs));
@@ -902,7 +901,7 @@ impl<'a> Checker<'a> {
         } else {
             let t = self.check_expr(lhs, None)?;
             let rt = self.check_expr(rhs, right.then_some(t))?;
-            self.unify_at(self.expr(rhs).span, rt, t)?;
+            self.unify_at(self.ast.outer_span(rhs), rt, t)?;
             t
         };
         self.require_op(OpNeed::Binary(op), t, op_span)?;

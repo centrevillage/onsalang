@@ -597,7 +597,6 @@ fn the_evaluator_evaluates_the_forms_of_the_list_and_hands_the_others_to_the_hos
     for form in [
         "Lit",
         "Path",
-        "Paren",
         "Tuple",
         "Array",
         "Repeat",

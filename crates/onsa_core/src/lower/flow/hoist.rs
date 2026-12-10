@@ -391,7 +391,7 @@ pub(super) fn cond_value(
     s: ClockStage,
     state: &Expr,
 ) -> R<Expr> {
-    let x = cx.ast.without_parens(c);
+    let x = c;
     let span = cx.ast.expr(c).span;
     let late = |k: Clock| k.stage().is_some_and(|k| k > s);
     if info.clocks.exprs.get(&c).copied().is_some_and(late) {

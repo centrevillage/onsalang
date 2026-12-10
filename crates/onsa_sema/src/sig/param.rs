@@ -76,7 +76,7 @@ pub(crate) enum Literal {
 /// literals ([`Literal`]): the one test of it, for the types stage's E0200
 /// and the text of a text key.
 pub(crate) fn literal(ast: &Ast, e: ExprId) -> Option<Literal> {
-    match &ast.expr(ast.without_parens(e)).kind {
+    match &ast.expr(e).kind {
         ExprKind::Unary { op: UnOp::Neg, expr } => match literal(ast, *expr)? {
             Literal::Number => Some(Literal::Number),
             Literal::Text(_) => None,
@@ -95,9 +95,8 @@ pub(crate) fn literal(ast: &Ast, e: ExprId) -> Option<Literal> {
 /// type, `-` on an unsigned type or `-0` on a float type. It replaces the
 /// literal, keeping `-`.
 pub(crate) fn candidate(ast: &Ast, e: ExprId, ty: &Ty) -> Option<(Span, Fix)> {
-    let e = ast.without_parens(e);
     let (lit, negative) = match &ast.expr(e).kind {
-        ExprKind::Unary { op: UnOp::Neg, expr } => (ast.without_parens(*expr), true),
+        ExprKind::Unary { op: UnOp::Neg, expr } => (*expr, true),
         _ => (e, false),
     };
     let text = match (&ast.expr(lit).kind, ty) {

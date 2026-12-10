@@ -231,7 +231,7 @@ impl Walker<'_> {
     /// one fix) or second-class (R-337: removed, its E0710 stays, §18.1).
     fn by_value(&mut self, a: &Arg, t: Takes) {
         let at = self.ast.expr(a.expr).span;
-        let x = self.ast.without_parens(a.expr);
+        let x = a.expr;
         let ty = self.info.expr_types.get(&x).copied();
         let dup = (place_of(self.ast, self.names, x).is_none()
             || ty.is_some_and(|t| crate::kind::dup(self.kind_of(t))))

@@ -3,6 +3,8 @@
 //! tree of §3.1 ([`Chain`], made once when the AST is made from the CST);
 //! its operator groups (E0010) are checked after parsing.
 
+use std::collections::BTreeMap;
+
 use onsa_diag::Span;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +39,19 @@ pub struct Ast {
     /// An `impl` of the file was cut before its `{` was read: it has no item,
     /// and what it adds to the types of the module is not known (§18.1, S-850).
     pub unread_impl: bool,
+    /// The parentheses written around an expression (§3.1: they only group,
+    /// S-1316: a name in them is of the kind it is without them): no node of
+    /// the tree, which has the expression inside, of its own span. Read
+    /// through [`Ast::parenthesized`] and [`Ast::outer_span`].
+    pub(crate) parens: BTreeMap<ExprId, Parens>,
+}
+
+/// The parentheses around an expression ([`Ast::parens`]): how many, and the
+/// span of the outermost.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct Parens {
+    pub count: u32,
+    pub outer: Span,
 }
 
 impl Ast {
@@ -101,19 +116,24 @@ impl Ast {
         (!indices.is_empty()).then_some((head, indices))
     }
 
-    /// `e` without the parentheses around it (`((x))` is `x`; §3.1: a
-    /// parenthesis only groups). The one walk through them on the tree.
-    pub fn without_parens(&self, mut e: ExprId) -> ExprId {
-        while let ExprKind::Paren(inner) = self.expr(e).kind {
-            e = inner;
-        }
-        e
+    /// Whether `e` is written in parentheses (`(x)`): the one reading of
+    /// them for the forms a candidate writes (§3.1), no judgment of a
+    /// meaning (S-1316).
+    pub fn parenthesized(&self, e: ExprId) -> bool {
+        self.parens.contains_key(&e)
+    }
+
+    /// The span of `e` with the parentheses written around it (its own span,
+    /// [`Expr::span`], has none): for the edits and texts that take `e` as
+    /// written.
+    pub fn outer_span(&self, e: ExprId) -> Span {
+        self.parens.get(&e).map_or(self.expr(e).span, |p| p.outer)
     }
 
     /// The text of the argument `arg` of `panic` (§9.2): a string literal
     /// with no interpolation, through parentheses; none for anything else.
     pub fn panic_message(&self, arg: &Arg) -> Option<String> {
-        let ExprKind::Lit(Lit::Str(s)) = &self.expr(self.without_parens(arg.expr)).kind else { return None };
+        let ExprKind::Lit(Lit::Str(s)) = &self.expr(arg.expr).kind else { return None };
         let mut text = String::new();
         for seg in &s.segments {
             match seg {
@@ -132,9 +152,8 @@ impl Ast {
     /// form in their grammar (`NegLitPat`).
     pub fn negated_literal(&self, e: ExprId) -> Option<ExprId> {
         let ExprKind::Unary { op: UnOp::Neg, expr } = &self.expr(e).kind else { return None };
-        let cur = self.without_parens(*expr);
-        match &self.expr(cur).kind {
-            ExprKind::Lit(Lit::Int { .. } | Lit::Float { .. }) => Some(cur),
+        match &self.expr(*expr).kind {
+            ExprKind::Lit(Lit::Int { .. } | Lit::Float { .. }) => Some(*expr),
             _ => None,
         }
     }
@@ -161,14 +180,13 @@ impl Ast {
         }
     }
 
-    /// The place that `e` is a part of (`a` of `a.f`, `a[i]`, `a.0`, `(a)`):
+    /// The place that `e` is a part of (`a` of `a.f`, `a[i]`, `a.0`):
     /// a step of [`Ast::place_root_node`].
     pub fn place_base(&self, e: ExprId) -> Option<ExprId> {
         match &self.expr(e).kind {
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } | ExprKind::TupleIndex { base, .. } => {
                 Some(*base)
             }
-            ExprKind::Paren(inner) => Some(*inner),
             _ => None,
         }
     }
@@ -186,8 +204,7 @@ impl Ast {
         let mut out = Vec::new();
         match &self.expr(e).kind {
             ExprKind::Error | ExprKind::Lit(_) | ExprKind::Path(_) | ExprKind::Hole | ExprKind::Feedback(_) => {}
-            ExprKind::Paren(x)
-            | ExprKind::At { expr: x, .. }
+            ExprKind::At { expr: x, .. }
             | ExprKind::Unary { expr: x, .. }
             | ExprKind::Cast { expr: x, .. }
             | ExprKind::Try(x)
@@ -1014,7 +1031,6 @@ impl ExprKind {
             | Path(_)
             | Hole
             | Error
-            | Paren(_)
             | Tuple(_)
             | Array(_)
             | Repeat { .. }
@@ -1045,7 +1061,6 @@ impl ExprKind {
             | Path(_)
             | Hole
             | Error
-            | Paren(_)
             | Tuple(_)
             | Array(_)
             | Repeat { .. }
@@ -1260,8 +1275,6 @@ pub enum ExprKind {
     /// later stages do not check the body of a failed item, so they never meet
     /// it; a statement that recovery skips will be an expression statement of it.
     Error,
-    /// `(e)`
-    Paren(ExprId),
     /// `(a, b)`
     Tuple(Vec<ExprId>),
     /// `[a, b]`

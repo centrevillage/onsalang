@@ -84,7 +84,7 @@ impl Place {
 /// form is [`BodyNames::place_root`]'s, the one definition of it.
 pub(super) fn place_of(ast: &Ast, names: &BodyNames, e: ExprId) -> Option<Place> {
     let (root, b) = names.place_root(ast, e)?;
-    let (mut proj, mut x) = (Vec::new(), ast.without_parens(e));
+    let (mut proj, mut x) = (Vec::new(), e);
     while x != root {
         let (base, step) = match &ast.expr(x).kind {
             ExprKind::Field { base, name } => (*base, Proj::Field(name.name.clone())),
@@ -93,7 +93,7 @@ pub(super) fn place_of(ast: &Ast, names: &BodyNames, e: ExprId) -> Option<Place>
             _ => bug(Some(ast.expr(x).span), "a step of a place `place_root_node` does not take"),
         };
         proj.push(step);
-        x = ast.without_parens(base);
+        x = base;
     }
     proj.reverse();
     Some(Place { root: LocalId(b.0), proj })

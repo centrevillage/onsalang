@@ -183,7 +183,7 @@ impl Graph<'_> {
                 let p = self.chain(w, &c, value, under);
                 self.read(w, &p, under);
             }
-            ConstForm::Paren(x) | ConstForm::Neg(x) => self.expr(w, x, value, under),
+            ConstForm::Neg(x) => self.expr(w, x, value, under),
             ConstForm::Arith(lhs, rhs) => {
                 self.expr(w, lhs, value, under);
                 self.expr(w, rhs, value, under);
@@ -197,9 +197,9 @@ impl Graph<'_> {
     fn chain(&mut self, w: &From, c: &NameChain, value: bool, under: Under) -> Path {
         for &(k, x) in &c.lists {
             let ExprKind::TypeArgs { args, .. } = &w.ast.expr(x).kind else { continue };
-            self.listed(w, &c.path(k + 1), &args.args, value, under);
+            self.listed(w, &c.path(w.ast, k + 1), &args.args, value, under);
         }
-        c.path(c.names.len())
+        c.path(w.ast, c.names.len())
     }
 
     /// The type arguments `args` of the type `path` in a constant expression
@@ -706,7 +706,6 @@ impl<'p> Sema<'p> {
     /// constant expression reads its argument ([`ConstDef::param`]). An
     /// error of the name is not reported here: the walk of the body does.
     fn param_value(&self, cx: &Cx<'p>, v: ExprId) -> Option<u32> {
-        let v = cx.ast.without_parens(v);
         let ExprKind::Path(p) = &cx.ast.expr(v).kind else { return None };
         let param = |g: &GenericDef| matches!(g.kind, GenericKind::Const(_)) && g.name == p.segments[0].name;
         if p.segments.len() != 1 || !cx.generics.iter().any(param) {

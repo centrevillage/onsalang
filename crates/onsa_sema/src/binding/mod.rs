@@ -258,7 +258,7 @@ impl<'a> Settle<'a> {
         let nd = |x: ExprId| no_drop(self.ast, self.names, self.info, x);
         let (mut sources, mut no_drops, mut borrows, mut last) = (Vec::new(), true, false, None);
         for leaf in leaves(cx, e, Open::No) {
-            let by = Some(self.ast.without_parens(leaf.tail));
+            let by = Some(leaf.tail);
             match leaf.what {
                 What::Exits => continue,
                 What::Unit(_) => return HeadRow::Owned { by: None },
@@ -319,7 +319,7 @@ pub(crate) fn no_drop(ast: &Ast, names: &BodyNames, info: &BodyInfo, e: ExprId) 
         x = match &ast.expr(x).kind {
             _ if info.targets.contains_key(&x) => return false,
             ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => *base,
-            ExprKind::Index { base, .. } | ExprKind::Paren(base) => *base,
+            ExprKind::Index { base, .. } => *base,
             ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Block(_) => {
                 let mut tails = Vec::new();
                 crate::tails::tails(ast, x, &info.diverging, &mut tails);

@@ -123,7 +123,7 @@ impl Walker<'_> {
     pub(super) fn control(&mut self, r: &mut Run, e: ExprId, pos: Pos) -> bool {
         let ast = self.ast;
         match &ast.expr(e).kind {
-            ExprKind::Paren(x) | ExprKind::TypeArgs { base: x, .. } => self.expr(r, *x, pos),
+            ExprKind::TypeArgs { base: x, .. } => self.expr(r, *x, pos),
             ExprKind::Move(x) => self.marked(r, e, *x, pos),
             ExprKind::Block(b) => {
                 let outer = r.items();

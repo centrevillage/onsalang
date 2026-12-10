@@ -418,12 +418,11 @@ fn let_named(lw: &mut Lowerer, cx: &mut FnCx, mut x: Expr, name: &str, stmts: &m
     (t, owns && !copy, if owns { crate::owns::taken(named, copy) } else { named })
 }
 
-/// The operand `x` of a consumer, its parentheses and its `move` let go:
-/// the expression of sema's `Value` point of it.
-fn operand(cx: &FnCx, x: ExprId) -> ExprId {
-    let mut x = cx.ast.without_parens(x);
+/// The operand `x` of a consumer, its `move` let go: the expression of
+/// sema's `Value` point of it.
+fn operand(cx: &FnCx, mut x: ExprId) -> ExprId {
     while let onsa_syntax::ast::ExprKind::Move(y) = cx.ast.expr(x).kind {
-        x = cx.ast.without_parens(y);
+        x = y;
     }
     x
 }

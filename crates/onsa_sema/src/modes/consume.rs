@@ -99,7 +99,7 @@ impl Walker<'_> {
             (false, Pos::MoveArg) => Of::Tail,
             _ => Of::Other,
         };
-        let x = self.ast.without_parens(e);
+        let x = e;
         let at = self.ast.expr(x).span;
         let place = place_of(self.ast, self.names, x);
         // A mark on a node whose tail is a `fn!` is the E0710 of its tails.
@@ -245,7 +245,7 @@ impl Walker<'_> {
             self.needs_a_place(e, span.start, pos);
         } else if pos != Pos::Unknown && !self.m.ended.contains(&m) {
             let message = "`move` here consumes nothing: this value is not consumed where it stands (§5.2)";
-            let at = self.ast.expr(self.ast.without_parens(e)).span;
+            let at = self.ast.expr(e).span;
             let d = Diagnostic::new(Stage::Modes, Code::E0703, at, message);
             self.report(d.with_fix(self.unmark(span.file, span.start, "move")));
         }
@@ -272,7 +272,7 @@ impl Walker<'_> {
         if self.holder(&Place { root: p.root, proj: Vec::new() }).is_some() {
             return None;
         }
-        let span = self.ast.expr(e).span;
+        let span = self.ast.outer_span(e);
         Some(Fix::insert("add `move`", span.file, span.start, "move "))
     }
 

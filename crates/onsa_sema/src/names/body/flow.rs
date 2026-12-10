@@ -194,8 +194,7 @@ impl Walker<'_> {
                 let msg = "a flow body cannot contain function values; `.(` calls one (§11.2, §6.1)";
                 let d = Diagnostic::new(Stage::Names, Code::E0806, span, msg);
                 match mark {
-                    // Up to the end of the `.`, which may start the next line (§2.5).
-                    Mark::Plain => d.with_fix(Fix::delete("call the item without `.`", Span { start: end, ..dot })),
+                    Mark::Plain => d.with_fix(Self::without_dot(self.ast, callee, dot)),
                     // A value: no candidate, and why (S-372).
                     _ => d.with_rule(
                         "a flow has no function values (§11.3); to choose among functions, take an enum and `match` \

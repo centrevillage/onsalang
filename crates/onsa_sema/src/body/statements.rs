@@ -40,7 +40,7 @@ impl<'a> Checker<'a> {
                     let mut d = Diagnostic::new(Stage::Types, Code::E0415, span, msg).with_found(self.src(span));
                     // `(a, b) = (b, a)` (S-180): the form with `let` and one assignment each,
                     // written out when each part is a place (no tuple) and it is one line.
-                    if let ExprKind::Tuple(parts) = &self.expr(self.ast.without_parens(*target)).kind
+                    if let ExprKind::Tuple(parts) = &self.expr(*target).kind
                         && !parts.is_empty()
                     {
                         let names: Vec<String> = (0..parts.len()).map(|i| format!("v{i}")).collect();
@@ -105,7 +105,7 @@ impl<'a> Checker<'a> {
                 let bool_ = self.bool_();
                 self.check_expr(*e, Some(bool_))?;
                 // A candidate of `shown_asserts`, kept by `finish` when its types have `Show`.
-                let cmp = self.ast.without_parens(*e);
+                let cmp = *e;
                 if let ExprKind::Binary { op, .. } = self.expr(cmp).kind
                     && op.group() == onsa_syntax::ast::OpGroup::Comparison
                 {
@@ -155,7 +155,7 @@ impl<'a> Checker<'a> {
 
     /// Element type of a `for` iteration.
     fn check_iter(&mut self, iter: ExprId) -> R<TyId> {
-        let span = self.expr(iter).span;
+        let span = self.ast.outer_span(iter);
         if let ExprKind::Range(r) = &self.expr(iter).kind {
             let r = *r;
             self.range_end_forms(&r)?;

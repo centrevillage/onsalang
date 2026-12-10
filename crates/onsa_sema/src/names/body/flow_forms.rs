@@ -46,7 +46,6 @@ pub(crate) fn no_flow_form(ast: &Ast, e: ExprId) -> Option<NoFlowForm> {
         | ExprKind::Path(_)
         | ExprKind::Hole
         | ExprKind::Error
-        | ExprKind::Paren(_)
         | ExprKind::Tuple(_)
         | ExprKind::Array(_)
         | ExprKind::Repeat { .. }

@@ -373,7 +373,7 @@ pub(super) fn walk(
     // S-1139 (a): of the clocks of stage 1 (a ratio or an event), before the nodes are named.
     for (p, c) in cx.pending.iter().zip(&w.lets) {
         if c.is_some_and(|c| c.of_ratio() || matches!(c, Clock::Event(_))) {
-            w.recorder.apart(super::plan::names::value_call(ast, names, p.init));
+            w.recorder.apart(super::plan::names::value_call(names, p.init));
         }
     }
     w.check();
@@ -621,8 +621,7 @@ impl Walk<'_> {
             ExprKind::Path(_) | ExprKind::Feedback(_) => self.name(e),
             ExprKind::Field { base, .. } if !self.body.targets.contains_key(&e) => self.expr(*base),
             ExprKind::Field { .. } => self.name(e),
-            ExprKind::Paren(x)
-            | ExprKind::Move(x)
+            ExprKind::Move(x)
             | ExprKind::Try(x)
             | ExprKind::Unsafe(x)
             | ExprKind::TupleIndex { base: x, .. }

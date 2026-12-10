@@ -163,7 +163,7 @@ impl Walker<'_> {
     fn const_node(&mut self, e: ExprId) -> W {
         match self.ast.const_form(e) {
             ConstForm::Chain(_) => self.name_at(e, Place::Value),
-            ConstForm::Paren(x) | ConstForm::Neg(x) => self.const_node(x),
+            ConstForm::Neg(x) => self.const_node(x),
             ConstForm::Arith(lhs, rhs) => {
                 self.const_node(lhs)?;
                 self.const_node(rhs)
@@ -500,7 +500,7 @@ pub(super) fn expr_heads<'a>(ast: &'a Ast, e: ExprId, out: &mut Vec<&'a Ident>) 
                 }
             }
         }
-        ConstForm::Paren(x) | ConstForm::Neg(x) => expr_heads(ast, x, out),
+        ConstForm::Neg(x) => expr_heads(ast, x, out),
         ConstForm::Arith(l, r) => [l, r].into_iter().for_each(|x| expr_heads(ast, x, out)),
         ConstForm::Lit(_) | ConstForm::Error | ConstForm::Outside => {}
     }

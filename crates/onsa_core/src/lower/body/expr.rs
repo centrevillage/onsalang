@@ -20,7 +20,7 @@ pub(crate) fn lower_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> 
 /// path taken out of a value made (`drops::take_out`), none: it is one.
 pub(super) fn lower_head(lw: &mut Lowerer, cx: &mut FnCx, mut e: ExprId) -> R<(Expr, Option<Outcome>)> {
     let mut how = cx.info.outcomes.get(&e).copied();
-    while let AK::Paren(inner) | AK::Move(inner) = cx.expr(e).kind {
+    while let AK::Move(inner) = cx.expr(e).kind {
         e = inner;
         how = how.or(cx.info.outcomes.get(&e).copied());
     }
@@ -125,7 +125,9 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         return Ok(v);
     }
     let clock = cx.flow.as_ref().and_then(|f| f.info.clocks.exprs.get(&e).copied());
-    let ty = super::flow::burst_ty(clock, lw.core_ty(cx.value_ty(e)?, &cx.args, span)?, &mut lw.m.tys);
+    // The type of the expression as written, with its parentheses.
+    let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, cx.ast.outer_span(e))?;
+    let ty = super::flow::burst_ty(clock, ty, &mut lw.m.tys);
     match cx.expr(e).kind {
         AK::If { tilde: Some(_), .. } => return super::flow::tilde_if(lw, cx, e, ty),
         AK::Match { tilde: Some(_), .. } => return super::flow::tilde_match(lw, cx, e, ty),
@@ -159,7 +161,7 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         AK::Error => onsa_diag::internal::bug(Some(span), "lowering met a body a syntax error left unread"),
         // The type arguments after a name (`None::[I32]`, `id::[U8]`, §4.5):
         // the types stage decided its type and its target, at the name.
-        AK::Paren(inner) | AK::Move(inner) | AK::TypeArgs { base: inner, .. } => return lower_expr(lw, cx, *inner),
+        AK::Move(inner) | AK::TypeArgs { base: inner, .. } => return lower_expr(lw, cx, *inner),
         AK::Tuple(elems) if elems.is_empty() => ExprKind::Lit(Lit::Unit),
         AK::Tuple(elems) | AK::Array(elems) => {
             let (mut w, mut out) = (Waiting::new(lw, cx, e, elems)?, Vec::new());

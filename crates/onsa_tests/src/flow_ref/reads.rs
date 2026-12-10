@@ -15,9 +15,6 @@ impl Walk<'_, '_> {
         if !self.reads(body, e) || self.user_call(body, e) {
             return self.eval(body, e);
         }
-        if let ExprKind::Paren(x) = &body.ast.expr(e).kind {
-            return self.value(body, *x);
-        }
         let ExprKind::Binary { op, lhs, rhs, .. } = &body.ast.expr(e).kind else { return self.shape(body, e) };
         // `a && b` and `a || b` of reads: the right side is read only where the left does not decide (§3.4).
         if let BinOp::And | BinOp::Or = op {
@@ -58,7 +55,6 @@ impl Walk<'_, '_> {
     fn node(&mut self, body: Body, e: ExprId) -> Result<Node, Halt> {
         let unavailable = || Halt::Fault(Fault::Unavailable("a form of an assert on what `render` gave"));
         match &body.ast.expr(e).kind {
-            ExprKind::Paren(x) => self.node(body, *x),
             ExprKind::Field { base, name } => {
                 let Ok(onsa_sema::Target::Local(l)) = body.target(*base) else { return Err(unavailable()) };
                 let r = self.rendered.get(l).ok_or_else(unavailable)?;

@@ -15,7 +15,6 @@ use super::value::Value;
 
 /// The local that `e`, a name or a field or an element of one (and so on), starts at, past parentheses.
 fn chain_root(body: &Body, e: ExprId) -> Option<LocalId> {
-    let e = body.ast.without_parens(e);
     let name = if body.names(e) { e } else { field_of(body, e)? };
     match body.target(name) {
         Ok(Target::Local(l)) => Some(*l),

@@ -184,7 +184,7 @@ fn written_with_no_type(a: &Analysis, ast: &Ast, id: DefId, callee: ExprId) -> O
         _ => return None,
     };
     let (StmtKind::Let { init, .. } | StmtKind::Var { init, .. }) = &ast.stmt(s).kind else { return None };
-    if body.closure_rows.get(&ast.without_parens(*init)) != Some(&RowFrom::NoneExpected) {
+    if body.closure_rows.get(init) != Some(&RowFrom::NoneExpected) {
         return None;
     }
     let local = &body.locals[l.0 as usize];

@@ -277,7 +277,7 @@ impl<'a> Walker<'a> {
     /// The root of `e` through its fields and tuple elements (and
     /// parentheses); its steps pushed on `path`, if given, the last first.
     pub(super) fn root_of_path(&self, e: ExprId, mut path: Option<&mut Vec<Proj>>) -> ExprId {
-        let mut x = self.ast.without_parens(e);
+        let mut x = e;
         loop {
             let (base, step) = match &self.ast.expr(x).kind {
                 ExprKind::Field { base, name } => (*base, path.is_some().then(|| Proj::Field(name.name.clone()))),
@@ -287,7 +287,7 @@ impl<'a> Walker<'a> {
             if let (Some(p), Some(s)) = (path.as_deref_mut(), step) {
                 p.push(s);
             }
-            x = self.ast.without_parens(base);
+            x = base;
         }
     }
 
@@ -308,7 +308,7 @@ impl<'a> Walker<'a> {
     /// whose use of the place after is not reported (S-1276).
     fn path(&mut self, r: &mut Run, e: ExprId) -> Option<(Place, bool)> {
         let place = place_of(self.ast, self.names, e)?;
-        let (mut indexes, mut x) = (Vec::new(), self.ast.without_parens(e));
+        let (mut indexes, mut x) = (Vec::new(), e);
         loop {
             x = match &self.ast.expr(x).kind {
                 ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => *base,
@@ -318,7 +318,6 @@ impl<'a> Walker<'a> {
                 }
                 _ => break,
             };
-            x = self.ast.without_parens(x);
         }
         let excused = indexes.into_iter().rev().fold(false, |found, (b, i)| self.indexed(r, b, i) || found);
         Some((place, excused))

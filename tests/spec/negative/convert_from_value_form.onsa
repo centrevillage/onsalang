@@ -20,8 +20,8 @@ pub fn untyped_binding_called_later(y: F32) -> F64 {
   g.(y)
 }
 
-pub fn parenthesized_value(y: F32) -> F64 {
-  (F64.round_from).(y) //~ E0413
+pub fn block_value_called(y: F32) -> F64 {
+  ({ F64.round_from }).(y) //~ E0413
 }
 
 pub fn passed_to_from_fn() -> [F64; 4] {

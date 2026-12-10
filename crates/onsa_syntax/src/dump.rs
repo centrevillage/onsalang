@@ -441,8 +441,8 @@ impl<'a> Dumper<'a> {
         }
     }
 
-    /// What `f` writes inside the `parens` parentheses written around a type
-    /// or a pattern (§2.4, R-43).
+    /// What `f` writes inside the `parens` parentheses written around a type,
+    /// a pattern (§2.4, R-43) or an expression (§3.1).
     fn wrapped(&mut self, parens: u32, f: impl FnOnce(&mut Self)) {
         let n = parens as usize;
         self.out.push_str(&"(".repeat(n));
@@ -649,17 +649,17 @@ impl<'a> Dumper<'a> {
         self.out.push(')');
     }
 
+    /// An expression with the parentheses written around it.
     fn expr(&mut self, id: ExprId) {
+        self.wrapped(self.ast.parens.get(&id).map_or(0, |p| p.count), |d| d.expr_kind(id));
+    }
+
+    fn expr_kind(&mut self, id: ExprId) {
         match &self.ast.expr(id).kind {
             ExprKind::Lit(l) => self.lit(l),
             ExprKind::Path(p) => self.path(p),
             ExprKind::Hole => self.out.push('_'),
             ExprKind::Error => self.out.push_str("<error>"),
-            ExprKind::Paren(e) => {
-                self.out.push('(');
-                self.expr(*e);
-                self.out.push(')');
-            }
             ExprKind::Move(e) => {
                 self.out.push_str("(move ");
                 self.expr(*e);

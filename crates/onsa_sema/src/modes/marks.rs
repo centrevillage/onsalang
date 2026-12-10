@@ -27,7 +27,7 @@ impl Walker<'_> {
     /// of a value that is not Dup, which removing the `move` leaves an E0711
     /// (S-1291). The tails of the root of a path of a Copy value are read (S-1282).
     pub(super) fn unplaced(&mut self, e: ExprId, m: u32, pos: Pos) -> Option<Fix> {
-        let x = self.ast.without_parens(e);
+        let x = e;
         if pos.row().consumes && self.element_of_value(x) {
             return None;
         }

@@ -56,7 +56,7 @@ fn heads_of(src: &str) -> Vec<(String, String)> {
                     format!("borrow [{}]{}", s.join(", "), if *no_drop { "!" } else { "" })
                 }
             };
-            let span = ast.expr(value).span;
+            let span = ast.outer_span(value);
             (span.start, text(span), row)
         })
         .collect();
@@ -137,7 +137,7 @@ fn marks_of(src: &str) -> Vec<(String, String)> {
     let (a, ast) = analyzed(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let text = |e| {
-        let s: onsa_diag::Span = ast.expr(e).span;
+        let s: onsa_diag::Span = ast.outer_span(e);
         src[s.start as usize..s.end as usize].to_string()
     };
     let mut rows: Vec<(u32, String, String)> = bodies(&a)
@@ -155,7 +155,7 @@ fn marks_of(src: &str) -> Vec<(String, String)> {
                 HeadRow::Borrow { no_drop: true, .. } => "borrow!",
                 HeadRow::Borrow { no_drop: false, .. } => "borrow",
             };
-            (ast.expr(v).span.start, text(v), format!("{mark}, {row}"))
+            (ast.outer_span(v).start, text(v), format!("{mark}, {row}"))
         })
         .collect();
     rows.sort();
@@ -246,7 +246,7 @@ fn no_drops_of(src: &str) -> Vec<(String, &'static str)> {
     let (ast, info, names) = (&p.modules[0].parsed.ast, &a.bodies[&id], &a.names[&id]);
     let mut rows: Vec<(u32, String, &str)> = (info.heads.keys())
         .map(|&head| {
-            let (v, span) = (value_of(ast, head), ast.expr(value_of(ast, head)).span);
+            let (v, span) = (value_of(ast, head), ast.outer_span(value_of(ast, head)));
             let row = match (super::no_drop_binding(ast, names, info, v), super::no_drop(ast, names, info, v)) {
                 (true, true) => "no drop (binding)",
                 (false, true) => "no drop",

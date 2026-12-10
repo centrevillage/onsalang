@@ -190,7 +190,6 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
             let at = (&c.names[0].1.name[..], shown(), expr.span);
             settle(chain(a, (cx.m, cx.ast, cx.text), &records, c.names.len(), at))
         }
-        ConstForm::Paren(x) => node(a, cx, x),
         // `U32` has no prefix `-` (§3.4, S-228), but of the error type.
         ConstForm::Neg(x) => match node(a, cx, x)? {
             Got::Unknown => Ok(Got::Unknown),

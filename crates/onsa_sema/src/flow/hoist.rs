@@ -279,7 +279,6 @@ impl Choose<'_> {
             ExprKind::Field { base: x, .. } | ExprKind::TupleIndex { base: x, .. } if !self.local(e) => {
                 self.of_name(*x)
             }
-            ExprKind::Paren(x) => self.of_name(*x),
             _ => self.local(e).then_some(e),
         }
     }
@@ -334,7 +333,6 @@ impl Choose<'_> {
 /// same value, made in place.
 fn value_of(kind: &ExprKind) -> Option<ExprId> {
     match kind {
-        ExprKind::Paren(y) => Some(*y),
         ExprKind::Block(Block { stmts, tail: Some(y) }) if stmts.is_empty() => Some(*y),
         _ => None,
     }
@@ -383,7 +381,7 @@ pub(super) fn table(info: &mut FlowInfo, ast: &Ast, marked: Vec<Marked>) {
     for i in 0..hoists.len() {
         let Some(&(m, _)) = hoists[i].arms.first() else { continue };
         let ExprKind::Match { scrutinee, .. } = &ast.expr(m).kind else { continue };
-        let first = info.hoisted.get(&ast.without_parens(*scrutinee)).map(|h| &hoists[h.0 as usize]);
+        let first = info.hoisted.get(scrutinee).map(|h| &hoists[h.0 as usize]);
         hoists[i].guarded = first.is_some_and(|f| f.stage == hoists[i].stage && f.guarded);
     }
     info.hoists = hoists;

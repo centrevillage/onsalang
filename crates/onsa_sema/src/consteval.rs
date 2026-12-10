@@ -49,7 +49,6 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
         },
         ExprKind::Lit(Lit::Bool(b)) => Some(ConstValue::Bool(*b)),
         ExprKind::Lit(Lit::Char(c)) => Some(ConstValue::Char(*c)),
-        ExprKind::Paren(inner) => eval(ck, *inner),
         ExprKind::Unary { op: UnOp::Neg, expr: inner } => match eval(ck, *inner)? {
             ConstValue::Int(v) => Some(ConstValue::Int(-v)),
             ConstValue::Float(v) => Some(ConstValue::Float(-v)),
@@ -68,7 +67,7 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
         ExprKind::Repeat { elem, len } => {
             let v = eval(ck, *elem)?;
             // The type and the constant are recorded at the whole length (`const_len`), its literal in parentheses too.
-            let n = match ck.body_type(*len).and_then(|_| match &ck.expr(ck.ast.without_parens(*len)).kind {
+            let n = match ck.body_type(*len).and_then(|_| match &ck.expr(*len).kind {
                 ExprKind::Lit(Lit::Int { value, .. }) => Some(*value as usize),
                 _ => None,
             }) {

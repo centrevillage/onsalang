@@ -11,7 +11,7 @@
 //   is read), so the `as` form leaves an error.
 // - An argument whose type is decided by a later statement (`let a = 3`, then `take(a)` decides `I32`): the type of
 //   `a` is not known at the call, so `a as F64` is the E0420 there too.
-// - A function taken as a value (S-885, §6.1): `let g: fn(F32) -> F64 = F64.round_from`, `(F64.round_from).(y)` and
+// - A function taken as a value (S-885, §6.1): `let g: fn(F32) -> F64 = F64.round_from`, `let h = F64.round_from` called later with `h.(y)` and
 //   `array.from_fn(F64.round_from)` (the source is the `U32` of the index); there is no call to rewrite.
 // - A call whose value is thrown away, as a statement before the last one: the candidate would leave a value that is
 //   thrown away (`x as F64` as a statement).
@@ -48,8 +48,9 @@ pub fn a_value_form_in_an_annotated_let() {
   let _ = g
 }
 
-pub fn a_value_form_called_in_parentheses(y: F32) -> F64 {
-  (F64.round_from).(y)                              //~ E0413
+pub fn a_value_form_in_a_let_called_later(y: F32) -> F64 {
+  let h = F64.round_from                            //~ E0413
+  h.(y)
 }
 
 pub fn a_value_form_in_from_fn() -> [F64; 4] {

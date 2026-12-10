@@ -4,8 +4,8 @@
 //! finds the written one. Every judgment is read from its one place (D-15):
 //! the calls and their arguments from the parser's tree, the names of the
 //! delays and the position of `init` from `onsa_sema::flow_names::Delay`,
-//! the parentheses and a negative literal from [`Ast::without_parens`] and
-//! [`Ast::negated_literal`], the value of a number from the lexer's
+//! a negative literal from [`Ast::negated_literal`] (the tree has no node
+//! of the parentheses, S-1316), the value of a number from the lexer's
 //! (`Lit::Int`) and [`onsa_syntax::float_value`], the line from
 //! [`onsa_diag::SourceFile::line_col`].
 //!
@@ -68,7 +68,7 @@ pub fn find(text: &str) -> Found {
         let Some(init) = args.get(delay.init_index()) else { continue };
         if args.len() == delay.init_index() + 1 && equals_default(ast, init.expr) {
             let line = map.file(file).line_col(e.span.start).line;
-            let s = ast.expr(init.expr).span;
+            let s = ast.outer_span(init.expr);
             let init = text[s.start as usize..s.end as usize].to_string();
             found.hits.push(Hit { line, call: delay.name(), init });
         }
@@ -99,7 +99,6 @@ fn lexed_calls(text: &str, tokens: &[Token]) -> usize {
 /// 0, but the float `-0.0`, which is not the default. The empty `[]` is not
 /// one: it is the `init` of an array whose element has no default (S-1104).
 fn equals_default(ast: &Ast, e: ExprId) -> bool {
-    let e = ast.without_parens(e);
     if let Some(lit) = ast.negated_literal(e) {
         return matches!(ast.expr(lit).kind, ExprKind::Lit(Lit::Int { value: 0, .. }));
     }

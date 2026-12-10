@@ -627,10 +627,12 @@ fn chain_heights(p: &crate::Parsed, name: &str) -> usize {
     use crate::parser::ChainHeight;
     let ast = &p.ast;
     let binary = |e: ExprId| matches!(ast.expr(e).kind, ExprKind::Binary { .. });
+    // An operand in parentheses is a leaf of the chain (§3.1).
+    let operator = |e: ExprId| binary(e) && !ast.parenthesized(e);
     let mut under = vec![false; ast.exprs.len()];
     for e in &ast.exprs {
         if let ExprKind::Binary { lhs, rhs, .. } = e.kind {
-            for c in [lhs, rhs].into_iter().filter(|&c| binary(c)) {
+            for c in [lhs, rhs].into_iter().filter(|&c| operator(c)) {
                 under[c.0 as usize] = true;
             }
         }
@@ -662,6 +664,10 @@ fn chain_heights(p: &crate::Parsed, name: &str) -> usize {
         let mut todo = vec![(root, false)];
         while let Some((e, after)) = todo.pop() {
             match ast.expr(e).kind {
+                ExprKind::Binary { .. } if e != root && !operator(e) => {
+                    heights.push(leaves);
+                    leaves += 1;
+                }
                 ExprKind::Binary { lhs, rhs, .. } if !after => todo.extend([(e, true), (rhs, false), (lhs, false)]),
                 ExprKind::Binary { .. } => {
                     let (r, l): (u32, u32) = (heights.pop().unwrap(), heights.pop().unwrap());
@@ -778,4 +784,33 @@ fn the_tilde_after_a_keyword_is_in_a_node_whose_keyword_takes_it() {
         assert!(kind.branch_keyword() == Some(kw) && kind.block_like(), "{kind:?}");
     }
     assert_eq!(CallExpr.branch_keyword(), None);
+}
+
+/// The parentheses of an expression are no node (§3.1, S-1316): the tree has
+/// the expression inside, of its own span, and the table their number and the
+/// span of the outermost, which the dump writes back.
+#[test]
+fn the_parentheses_of_an_expression_are_a_count_and_an_outer_span() {
+    let src = "fn f(a: I32, b: I32) -> I32 {\n  let x = (( a )) + (b * 2)\n  x\n}\n";
+    let p = parse(src);
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
+    let ast = &p.ast;
+    let text = |s: Span| &src[s.start as usize..s.end as usize];
+    let ExprKind::Binary { lhs, rhs, .. } =
+        ast.exprs.iter().find(|e| matches!(e.kind, ExprKind::Binary { op: BinOp::Add, .. })).expect("a `+`").kind
+    else {
+        unreachable!()
+    };
+    assert!(matches!(ast.expr(lhs).kind, ExprKind::Path(_)) && matches!(ast.expr(rhs).kind, ExprKind::Binary { .. }));
+    assert_eq!((text(ast.expr(lhs).span), text(ast.outer_span(lhs))), ("a", "(( a ))"));
+    assert_eq!((text(ast.expr(rhs).span), text(ast.outer_span(rhs))), ("b * 2", "(b * 2)"));
+    assert!(ast.parenthesized(lhs) && ast.parenthesized(rhs));
+    assert_eq!((ast.parens[&lhs].count, ast.parens[&rhs].count), (2, 1));
+    // The operator spans its operands with their parentheses.
+    let plus = ast.exprs.iter().find(|e| matches!(e.kind, ExprKind::Binary { op: BinOp::Add, .. })).expect("a `+`");
+    assert_eq!(text(plus.span), "(( a )) + (b * 2)");
+    // No other expression is in parentheses, and the dump writes them as written.
+    assert_eq!(ast.parens.len(), 2);
+    let root = ast.exprs.iter().position(|e| std::ptr::eq(e, plus)).map(|i| ExprId(i as u32)).expect("the `+`");
+    assert_eq!(crate::dump::dump_expr(ast, root), "(+ ((a)) ((* b 2)))");
 }

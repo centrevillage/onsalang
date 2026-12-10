@@ -107,7 +107,6 @@ pub fn positions(ast: &Ast, e: ExprId) -> Positions<'_> {
         | ExprKind::Path(_)
         | ExprKind::Hole
         | ExprKind::Error
-        | ExprKind::Paren(_)
         | ExprKind::Tuple(_)
         | ExprKind::Array(_)
         | ExprKind::Repeat { .. }

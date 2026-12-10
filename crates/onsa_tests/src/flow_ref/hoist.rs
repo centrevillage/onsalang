@@ -46,7 +46,7 @@ fn tick_alone(body: &Body, e: ExprId) -> bool {
         ExprKind::Call { .. } => {
             matches!(body.called(e), Ok(Called::Builtin(FlowBuiltin::SampleTick))) && body.time_call(e)
         }
-        ExprKind::Paren(x) | ExprKind::At { expr: x, .. } => tick_alone(body, *x),
+        ExprKind::At { expr: x, .. } => tick_alone(body, *x),
         _ => false,
     }
 }
@@ -60,7 +60,7 @@ fn atom(body: &Body, e: ExprId) -> bool {
         ExprKind::Lit(_) | ExprKind::Path(_) => true,
         ExprKind::Field { .. } => body.names(e),
         ExprKind::At { expr: x, clock } if clock.ratio.is_some() && tick_alone(body, *x) => false,
-        ExprKind::Paren(x) | ExprKind::At { expr: x, .. } => atom(body, *x),
+        ExprKind::At { expr: x, .. } => atom(body, *x),
         ExprKind::Unary { .. } => ast.negated_literal(e).is_some(),
         ExprKind::Call { .. } => body.time_call(e),
         _ => false,
@@ -301,7 +301,7 @@ pub(super) fn operands(body: &Body, e: ExprId) -> Vec<ExprId> {
     use ExprKind as K;
     let ast = body.ast;
     match &ast.expr(e).kind {
-        K::Paren(x) | K::At { expr: x, .. } | K::Unary { expr: x, .. } | K::Cast { expr: x, .. } => vec![*x],
+        K::At { expr: x, .. } | K::Unary { expr: x, .. } | K::Cast { expr: x, .. } => vec![*x],
         K::TupleIndex { base, .. } => vec![*base],
         K::Field { base, .. } if !body.names(e) => vec![*base],
         K::Binary { op: BinOp::And | BinOp::Or, lhs, .. } => vec![*lhs],
@@ -494,7 +494,7 @@ pub(super) fn pre(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, at: Sta
 pub(super) fn field_of(body: &Body, e: ExprId) -> Option<ExprId> {
     match &body.ast.expr(e).kind {
         ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } if !body.names(e) => {
-            let base = body.ast.without_parens(*base);
+            let base = *base;
             if body.names(base) { Some(base) } else { field_of(body, base) }
         }
         _ => None,

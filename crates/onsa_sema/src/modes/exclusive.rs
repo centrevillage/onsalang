@@ -175,7 +175,7 @@ impl Walker<'_> {
     /// up in the names of the body by where (`named`, made once: a search
     /// each, not a walk of the body, L-1).
     fn spot(&self, p: &Passed) -> Span {
-        let Some(f) = p.by else { return self.ast.expr(p.at).span };
+        let Some(f) = p.by else { return self.written(p) };
         let within = self.ast.expr(f).span;
         let named = self.named.get_or_init(|| {
             let mut named: HashMap<u32, Vec<Span>> = HashMap::default();
@@ -229,7 +229,7 @@ impl Walker<'_> {
         mut mode: Mode,
         mut place: Place,
     ) -> Passed {
-        let ty = self.info.expr_types.get(&self.ast.without_parens(leaf.arg)).copied();
+        let ty = self.info.expr_types.get(&leaf.arg).copied();
         let kind = ty.and_then(|t| self.kind_of(t));
         // A value with no kind (§18.1: an unknown bound, the error type) may move or not: a read too.
         let read = match (mode, kind) {
@@ -329,10 +329,16 @@ impl Walker<'_> {
 
     /// The argument `p` as written (on more than one line, its name and
     /// path); a capture, its variable.
+    /// The span of the place `p` passes as written: the argument with its
+    /// parentheses, a tail of it without them.
+    fn written(&self, p: &Passed) -> Span {
+        if p.at == p.arg { self.ast.outer_span(p.at) } else { self.ast.expr(p.at).span }
+    }
+
     fn passed_text(&self, p: &Passed) -> String {
         match p.by {
             Some(_) => self.info.locals[p.place.root.0 as usize].name.clone(),
-            None => self.place_text(self.ast.expr(p.at).span, &[], &p.place),
+            None => self.place_text(self.written(p), &[], &p.place),
         }
     }
 

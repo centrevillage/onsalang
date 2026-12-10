@@ -414,7 +414,7 @@ fn scalar(g: &GenericArg, tys: &Types) -> Scalar {
 fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, span: Span) -> R<Expr> {
     let TyKind::Array(elem, n) = *lw.m.tys.kind(ty) else { return Err(internal(span, "from_fn type")) };
     let [farg] = args else { return Err(internal(span, "from_fn arity")) };
-    let (i, f) = (cx.temp("__i", Types::U32), cx.ast.without_parens(farg.expr));
+    let (i, f) = (cx.temp("__i", Types::U32), farg.expr);
     let mut pre = Vec::new();
     let (body, call) = match &cx.expr(f).kind {
         AK::Closure { .. } if cx.info.exits.contains(&f) => {

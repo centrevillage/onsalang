@@ -87,7 +87,7 @@ impl<'a> Checker<'a> {
             && crate::sig::param::literal(self.ast, value).is_none()
             && !crate::consteval::reads_failed(self)
         {
-            let span = self.expr(value).span;
+            let span = self.ast.outer_span(value);
             self.unsupported(span, Feature::ParamValues, &[key.name()]);
             return;
         }

@@ -273,7 +273,7 @@ fn draw() -> (Vec<File>, Vec<(usize, Site)>) {
 }
 
 /// What a command of `onsa` ends with on the file `name` of the text `text`: its exit code and standard output.
-fn run(words: &str, name: &str, text: &str) -> (u8, String) {
+pub(super) fn run(words: &str, name: &str, text: &str) -> (u8, String) {
     let a = answer(&Request { words: words.into(), files: vec![(name.into(), text.as_bytes().to_vec())] });
     (a.code, String::from_utf8_lossy(&a.out).into_owned())
 }
@@ -289,7 +289,7 @@ fn offset(text: &str, line: u64, col: u64) -> usize {
 }
 
 /// `text` with the edits of the candidate `fix` applied.
-fn applied(text: &str, fix: &Value) -> String {
+pub(super) fn applied(text: &str, fix: &Value) -> String {
     let n = |s: &Value, k: &str| s[k].as_u64().expect("a number");
     let mut edits: Vec<(usize, usize, &str)> = (fix["edits"].as_array().expect("edits").iter())
         .map(|e| {
@@ -306,14 +306,19 @@ fn applied(text: &str, fix: &Value) -> String {
     out
 }
 
-/// `v` with no parentheses in its texts, a span as its lines, a candidate as its text applied to `text`.
+/// `v` with no parentheses in its texts, a span as its lines, a candidate as its text applied to `text` (the parentheses
+/// of the text taken out) and whether the whole text read with the candidate applied has an error of the syntax stage: a
+/// candidate that leaves `(inc(1)` in the copy where the original leaves `inc(1)` is the same text once the parentheses
+/// are taken out, and not the same candidate.
 fn norm(v: &Value, text: &str) -> Value {
     match v {
         Value::String(s) => Value::String(strip(s)),
         Value::Array(xs) => Value::Array(xs.iter().map(|x| norm(x, text)).collect()),
         Value::Object(m) if m.contains_key("end_line") => Value::Array(vec![m["line"].clone(), m["end_line"].clone()]),
         Value::Object(m) if m.contains_key("edits") => {
-            serde_json::json!({"title": norm(&m["title"], text), "applied": strip(&applied(text, v))})
+            let full = applied(text, v);
+            let syntax = onsa_syntax::parse(onsa_diag::FileId(0), &full).syntax_errors();
+            serde_json::json!({"title": norm(&m["title"], text), "applied": strip(&full), "syntax": syntax})
         }
         Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), norm(x, text))).collect()),
         x => x.clone(),
@@ -394,4 +399,21 @@ fn redundant_parentheses_change_nothing() {
     eprintln!("{compared} copies of {} cases ({syntax} of a syntax error) in {:?}", base.len(), started.elapsed());
     assert!(compared > 50, "{compared} copies compared");
     assert!(differ.is_empty(), "{} of {compared} copies differ:\n{}", differ.len(), differ.join("\n"));
+}
+
+/// The net tells a candidate that leaves `(inc(1)` from the one of the text without the parentheses that leaves
+/// `inc(1)`: the two texts are the same once the parentheses are taken out, and only the read of the whole text with
+/// the candidate applied tells that the first has an error of the syntax stage (a candidate of a callee in parentheses
+/// that took out the `.` and not the pair, S-1316 (b)).
+#[test]
+fn a_candidate_that_leaves_an_open_parenthesis_is_not_the_candidate_of_the_form_without_it() {
+    let fix = |col: u64, end: u64| {
+        serde_json::json!({"title": "call the item without `.`", "edits": [
+            {"span": {"line": 2, "col": col, "end_line": 2, "end_col": end}, "replace": ""}]})
+    };
+    let (bare, paren) = ("pub fn f() -> I32 {\n  inc.(1)\n}\n", "pub fn f() -> I32 {\n  (inc).(1)\n}\n");
+    let (without, open) = (norm(&fix(6, 7), bare), norm(&fix(7, 9), paren));
+    assert_eq!(without["applied"], open["applied"], "the same once the parentheses are taken out");
+    assert_eq!((&without["syntax"], &open["syntax"]), (&Value::Bool(false), &Value::Bool(true)));
+    assert_ne!(without, open);
 }

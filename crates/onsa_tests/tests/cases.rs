@@ -4,8 +4,11 @@
 //! `UPDATE_GOLDEN=1` rewrites the golden files and the copies `.fixK` of the
 //! cases that are not pending, but the copies the guard refuses
 //! (`onsa_tests::copy_guard`); `UPDATE_GOLDEN=worse` rewrites those too.
-//! The cases with a pair of redundant parentheses added are in [`redundant_parens`].
+//! The cases with a pair of redundant parentheses added are in [`redundant_parens`], the candidates of the errors of
+//! names in parentheses and the text of an `assert` with parentheses in [`paren_candidates`].
 
+#[path = "cases/paren_candidates.rs"]
+mod paren_candidates;
 #[path = "cases/redundant_parens.rs"]
 mod redundant_parens;
 

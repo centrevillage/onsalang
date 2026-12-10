@@ -9,8 +9,8 @@
 //! which stops the walk (§18.1).
 
 use onsa_diag::internal::bug;
-use onsa_diag::{Diagnostic, Fix, Span};
-use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind, Ident};
+use onsa_diag::{Diagnostic, Edit, Fix, Span};
+use onsa_syntax::ast::{Arg, Ast, CallKind, ExprId, ExprKind, Ident};
 use onsa_syntax::foreign::{self, CALL_WITH_DOT, RowId, TYPE_ARGS_WITH_COLONS};
 
 use super::kinds::value_call_fix;
@@ -153,13 +153,22 @@ impl Walker<'_> {
         let d = match (kind, self.called(r)) {
             (CallKind::Plain, Called::Value) => self.call_form(RowId::ValueCall, span, value_call_fix(span)),
             (CallKind::Value { dot }, Called::Item) => {
-                // Up to the end of the `.`, which may start the next line (§2.5).
-                let fix = Fix::delete("call the item without `.`", Span { start: span.end, ..dot });
-                self.call_form(RowId::ItemDotCall, span, fix)
+                self.call_form(RowId::ItemDotCall, span, Self::without_dot(self.ast, callee, dot))
             }
             _ => None,
         };
         d.map_or(Ok(()), |d| Err(self.fail(Fail::Report(d))))
+    }
+
+    /// The candidate that calls the item `callee` written with `.(` (its `.` at
+    /// `dot`) as `f(x)`: it takes off the `.`, up to its end, which may start
+    /// the next line (§2.5), and the parentheses around the callee, which no
+    /// name before `(` has (§3.1, S-1316: `(inc).(1)` is `inc(1)`).
+    pub(super) fn without_dot(ast: &Ast, callee: ExprId, dot: Span) -> Fix {
+        let (outer, inner) = (ast.outer_span(callee), ast.expr(callee).span);
+        let open = (outer.start < inner.start).then(|| Edit::delete(Span { end: inner.start, ..outer }));
+        let edits = open.into_iter().chain([Edit::delete(Span { start: inner.end, ..dot })]).collect();
+        Fix::new("call the item without `.`", edits)
     }
 
     /// The E0020 of the row `row` of a call at `span`, with the candidate
@@ -219,7 +228,7 @@ impl Walker<'_> {
                 self.out.paths.insert(i, r);
                 return Ok(());
             }
-            ExprKind::Tuple(_) | ExprKind::Array(_) | ExprKind::Paren(_) => {
+            ExprKind::Tuple(_) | ExprKind::Array(_) => {
                 ast.sub_exprs(i).into_iter().try_for_each(|x| self.type_or_value(x, false))?
             }
             ExprKind::Repeat { elem, len } => {

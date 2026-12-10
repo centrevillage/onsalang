@@ -59,7 +59,7 @@ impl<'a> Checker<'a> {
             if let ExprKind::Field { base, name } = &self.expr(named).kind {
                 let (base, name) = (*base, name.clone());
                 let recv = self.check_expr(base, None)?;
-                let recv = self.known(recv, self.expr(base).span, "receiver")?;
+                let recv = self.known(recv, self.ast.outer_span(base), "receiver")?;
                 return self.check_method_call(e, callee, recv, &name, args, expected, kind);
             }
             // 3. `….f[…](...)`, an element of a field or the type arguments
@@ -342,7 +342,7 @@ impl<'a> Checker<'a> {
     /// parameter `of`: the literal is a value of it by itself (§6.6, S-881).
     fn literal_source(&mut self, args: &[Arg], of: Option<TyId>) {
         let (Some(of), [arg]) = (of, args) else { return };
-        let source = self.ast.without_parens(arg.expr);
+        let source = arg.expr;
         let lit = self.ast.negated_literal(source).unwrap_or(source);
         let is_float = matches!(self.expr(lit).kind, ExprKind::Lit(Lit::Float { .. }));
         if !is_float || !self.infer.float_fits(&self.ty(of)) {
@@ -484,7 +484,7 @@ impl<'a> Checker<'a> {
             let view = self.view_param(pt);
             match view {
                 None => {
-                    let x = self.ast.without_parens(arg.expr);
+                    let x = arg.expr;
                     self.arg_closure = matches!(self.expr(x).kind, ExprKind::Closure { .. }).then_some(x);
                     self.arg_literal = Some((x, mode));
                     let param = self.arg_of(decl, k, (mode, pt));
@@ -660,6 +660,6 @@ impl<'a> Checker<'a> {
         let msg = format!(
             "{what} must be a place (a `var`, an `inout` parameter, or a field / element of one), not a constant, a temporary or the result of a call ({section})"
         );
-        self.err(Code::E0415, self.expr(e).span, msg)
+        self.err(Code::E0415, self.ast.outer_span(e), msg)
     }
 }

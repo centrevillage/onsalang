@@ -982,7 +982,7 @@ fn the_note_of_an_argument_names_the_callee_it_can() {
         let notes: Vec<_> = a.diagnostics.iter().flat_map(|d| &d.notes).map(|n| n.message.clone()).collect();
         assert!(notes.iter().any(|n| n.ends_with(end)), "{src}: {notes:?}");
     };
-    ends(format!("{id}pub fn f() -> Bool {{\n  (id).(true)\n}}\n"), "here as an argument");
+    ends(format!("{id}pub fn f() -> Bool {{\n  ({{ id }}).(true)\n}}\n"), "here as an argument");
     ends(format!("{id}pub fn f() -> Bool {{\n  let g = id\n  g.(true)\n}}\n"), "here as an argument of `g`");
     let chain = "pub struct W { }\nimpl W {\n  pub fn me(self, n: U32) -> W {\n    W { }\n  }\n  pub fn go[T: Num](self, x: T) -> U32 {\n    1\n  }\n}\n";
     ends(format!("{chain}pub fn f(w: W) -> U32 {{\n  w.me(1).go(true)\n}}\n"), "here as an argument of `go`");

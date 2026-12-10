@@ -188,21 +188,21 @@ impl Walker<'_> {
         let Some(call) = call.filter(|_| self.listed.is_empty() && !(self.flow && bang)) else { return d };
         let ExprKind::Call { args, kind, .. } = &ast.expr(call).kind else { return d };
         let Some((first, rest)) = args.split_first() else { return d };
-        let recv = self.src(ast.expr(first.expr).span);
+        let recv = self.src(ast.outer_span(first.expr));
         // What `.` follows with the same reading (a number literal does not:
-        // `1.len` is no name after it).
-        let postfix = matches!(
-            ast.expr(first.expr).kind,
-            ExprKind::Lit(Lit::Str(_) | Lit::Char(_) | Lit::Bool(_))
-                | ExprKind::Path(_)
-                | ExprKind::Paren(_)
-                | ExprKind::Tuple(_)
-                | ExprKind::Array(_)
-                | ExprKind::Call { .. }
-                | ExprKind::Field { .. }
-                | ExprKind::TupleIndex { .. }
-                | ExprKind::Index { .. }
-        );
+        // `1.len` is no name after it), parentheses too.
+        let postfix = ast.parenthesized(first.expr)
+            || matches!(
+                ast.expr(first.expr).kind,
+                ExprKind::Lit(Lit::Str(_) | Lit::Char(_) | Lit::Bool(_))
+                    | ExprKind::Path(_)
+                    | ExprKind::Tuple(_)
+                    | ExprKind::Array(_)
+                    | ExprKind::Call { .. }
+                    | ExprKind::Field { .. }
+                    | ExprKind::TupleIndex { .. }
+                    | ExprKind::Index { .. }
+            );
         let recv = if postfix { recv } else { format!("({recv})") };
         // The type becomes the receiver, and the first argument goes (the
         // edits change only what changes, §18.1, S-251).

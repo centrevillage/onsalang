@@ -44,7 +44,7 @@ impl<'a> Checker<'a> {
         let written = self.src(path.span);
         // After the operand, the text the candidates replace; they go around
         // the operand (S-251).
-        let rest = Span::new(span.file, self.expr(inner).span.end, span.end);
+        let rest = Span::new(span.file, self.ast.outer_span(inner).end, span.end);
         if from == to && matches!(f, Ty::Param(_)) {
             return d.with_fix(Fix::new(format!("remove `as {written}`"), vec![Edit::delete(rest)]));
         }
@@ -229,7 +229,7 @@ impl<'a> Checker<'a> {
     /// (§18.1): of what the call and the new text share, the `(` that ends
     /// `prefix` and the first `)` of `suffix` stay (S-251).
     fn around_arg(&self, e: ExprId, callee: ExprId, arg: ExprId, prefix: &str, suffix: &str) -> Option<Vec<Edit>> {
-        let (call, open, arg) = (self.expr(e).span, self.expr(callee).span.end, self.expr(arg).span);
+        let (call, open, arg) = (self.expr(e).span, self.expr(callee).span.end, self.ast.outer_span(arg));
         let close = call.end.checked_sub(1)?;
         let bytes = self.text.as_bytes();
         if bytes.get(open as usize) != Some(&b'(') || bytes.get(close as usize) != Some(&b')') {

@@ -52,7 +52,7 @@ impl<'a> Checker<'a> {
         if matches!(ty, Ty::Error) || t == self.unit() {
             return Ok(());
         }
-        let span = self.expr(e).span;
+        let span = self.ast.outer_span(e);
         let msg = if matches!(ty, Ty::Var(_)) && self.infer.lit_of(&self.a.types, t).is_none() {
             "the type of this statement is not decided to be `()` here; a statement gives no value (§6.1)".to_string()
         } else {
@@ -161,7 +161,7 @@ impl<'a> Checker<'a> {
     /// whole initializer `init` diverges (§7, S-268).
     pub(super) fn never_bound(&mut self, binding: Span, init: ExprId) -> Stop {
         let (id, b, i) = self.open_block();
-        let value = self.expr(init).span;
+        let value = self.ast.outer_span(init);
         let msg = "this is never bound: its initializer does not come back (§7)";
         let d = Diagnostic::new(Stage::Types, Code::E0503, binding, msg).with_found(self.src(binding));
         let d = d.with_note(value, "this does not come back");

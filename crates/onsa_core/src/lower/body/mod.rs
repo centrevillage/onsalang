@@ -410,7 +410,7 @@ fn lower_block(lw: &mut Lowerer, cx: &mut FnCx, b: &ast::Block, want: CTy) -> R<
     let value = match b.tail {
         Some(t) if want_value => Some(Box::new(lower_expr(lw, cx, t)?)),
         Some(t) => {
-            let (held, root) = (cx.held.len(), cx.root.replace(cx.ast.without_parens(t)));
+            let (held, root) = (cx.held.len(), cx.root.replace(t));
             lower_expr_stmt(lw, cx, t, &mut stmts)?;
             cx.root = root;
             super::drops::stmt_end(lw, cx, held, cx.info.diverging.expr(t), &mut stmts)?;
@@ -439,7 +439,7 @@ pub(super) fn lower_block_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<
 
 fn scope_block(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Block> {
     let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, cx.expr(e).span)?;
-    match &cx.expr(cx.ast.without_parens(e)).kind {
+    match &cx.expr(e).kind {
         AK::Block(b) => lower_block(lw, cx, b, ty),
         _ => {
             let v = lower_expr(lw, cx, e)?;
@@ -543,7 +543,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             // line breaks made LF (a CR LF is one line break, §2.5, as `onsa
             // fmt` makes it; S-284). A lone CR is E0001 (§2.5) only from
             // W3-04; until then one can stay in the message as written.
-            let src = cx.src(cx.expr(*e).span).replace("\r\n", "\n");
+            let src = cx.src(cx.ast.outer_span(*e)).replace("\r\n", "\n");
             let msg = lw.msg(&format!("assert {src}"));
             let not = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(c)));
             let then = Block {
@@ -651,7 +651,6 @@ fn lower_expr_stmt(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stm
             out.extend(blk.stmts);
             Ok(())
         }
-        AK::Paren(inner) => lower_expr_stmt(lw, cx, *inner, out),
         _ => {
             let v = lower_expr(lw, cx, e)?;
             push_expr_stmt(v, out);
@@ -664,7 +663,7 @@ fn lower_expr_stmt(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, out: &mut Vec<Stm
 /// `var`, the expression of an expression statement, without its parentheses.
 fn root_of(ast: &Ast, s: StmtId) -> Option<ExprId> {
     match &ast.stmt(s).kind {
-        AS::Let { init: e, .. } | AS::Var { init: e, .. } | AS::Expr(e) => Some(ast.without_parens(*e)),
+        AS::Let { init: e, .. } | AS::Var { init: e, .. } | AS::Expr(e) => Some(*e),
         _ => None,
     }
 }

@@ -313,7 +313,7 @@ impl<'p> Sema<'p> {
             (TypeKind::ConstArg(e), Some(false) | None) => {
                 // `Option[self]`: a local, as of a path (R-309).
                 let chain = cx.ast.chain(*e).filter(|c| c.lists.is_empty());
-                let local = chain.and_then(|c| self.local_as_type(cx, &c.path(c.names.len()), te.span));
+                let local = chain.and_then(|c| self.local_as_type(cx, &c.path(cx.ast, c.names.len()), te.span));
                 local.unwrap_or_else(|| self.wrong_kind_arg(cx, te.span, true))
             }
             (TypeKind::ConstArg(e), Some(true)) => {

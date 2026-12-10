@@ -1,0 +1,191 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§6.1", "§11.2", "§15.1", "§4.5", "§18.1"]
+// fixes = 1
+
+// W8-23 (S-1316, S-1314, S-1315, S-972): a pair of parentheses does not change the kind of a name (§3.1: "括弧は名前の種類を変えない。構文が式として読んだ括弧 `(e)` は、名前の段と
+// それより後の段の全ての判定（合否と診断のコード）で `e` と同じに読む"). Each form here is the form of another case without the parentheses (the type, namespace, module and flow in
+// a pair of parentheses before `.` pass as without them; an item called with `.(` is the E0020 of §6.1, or the E0806 of §11.2 in a flow body; a constant that is an error is read as
+// an error, S-972). One error per function (§18.1).
+//
+// What is not here: the parentheses that stand in a place that writes a path of names (`(inc)(1)`, `(idf)::[U8](1)`, `(P) { a: 1 }`, `(lp).State`) are an error of the syntax stage
+// in every version (§3.1, in paren_name_path_positions.onsa); the text of the candidates is in crates/onsa_tests/tests/cases/paren_candidates.rs, and the candidates that write `::[`
+// and the order of §18.1 in fixes/paren_name_candidates.onsa.
+
+use std.math
+
+pub struct P {
+  a: I32,
+}
+
+impl P {
+  pub const K: I32 = 3
+
+  pub fn new(v: I32) -> P {
+    P { a: v }
+  }
+
+  pub fn get(self) -> I32 {
+    self.a
+  }
+}
+
+pub enum E {
+  A,
+  B(I32),
+}
+
+pub struct Wrap[T] {
+  v: T,
+}
+
+impl[T] Wrap[T] {
+  pub fn new(v: T) -> Wrap[T] {
+    Wrap { v: v }
+  }
+}
+
+pub fn inc(x: I32) -> I32 {
+  x + 1
+}
+
+pub fn idf[T](x: T) -> T {
+  x
+}
+
+pub rt fn g(v: F32) -> F32 {
+  v
+}
+
+pub flow plain(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+const D: U32 = 1
+const D: U32 = 2                                    //~ E0304
+
+// ---------------------------------------------------------------- the forms that pass
+
+pub fn a_type_before_an_associated_function(x: I32) -> F32 {
+  (F32).round_from(x)
+}
+
+pub fn a_type_before_an_associated_function_in_two_pairs(x: I32) -> F32 {
+  ((F32)).round_from(x)
+}
+
+pub fn a_struct_before_an_associated_function() -> P {
+  (P).new(1)
+}
+
+pub fn a_struct_before_an_associated_constant() -> I32 {
+  (P).K
+}
+
+pub fn an_enum_before_a_variant_with_a_value() -> E {
+  (E).B(1)
+}
+
+pub fn an_enum_before_a_variant() -> E {
+  (E).A
+}
+
+pub fn a_path_with_type_arguments_before_an_associated_function() -> Wrap[U8] {
+  (Wrap::[U8]).new(5)
+}
+
+pub fn a_module_before_a_function(x: F32) -> F32 {
+  (math).sqrt(x)
+}
+
+pub fn a_flow_before_its_init() -> plain.State {
+  (plain).init(8.0)
+}
+
+pub fn a_type_before_a_constant_in_a_repeat() -> [U8; 8] {
+  [0; (U8).BITS]
+}
+
+pub fn a_type_before_a_constant_in_an_array_type(a: [U8; (U32).BITS]) -> U8 {
+  a[0]
+}
+
+pub fn a_type_before_a_constant_in_an_array_type_of_a_result() -> [U8; (U16).BITS] {
+  [0; 16]
+}
+
+// ---------------------------------------------------------------- the forms that are an error: an item called with `.(` (§6.1: the call of an item is `f(x)`)
+
+pub fn an_item_called_with_a_dot() -> I32 {
+  inc(1)                                         //~ E0020
+}
+
+pub fn an_associated_function_called_with_a_dot() -> P {
+  P.new(1)                                       //~ E0020
+}
+
+pub fn a_conversion_called_with_a_dot(y: F32) -> F64 {
+  F64.round_from(y)                              //~ E0020
+}
+
+pub fn a_variant_called_with_a_dot() -> E {
+  E.B(1)                                         //~ E0020
+}
+
+pub fn a_generic_item_called_with_a_dot() -> U8 {
+  idf(1)                                         //~ E0020
+}
+
+pub fn a_generic_item_with_type_arguments_called_with_a_dot() -> U8 {
+  idf::[U8](1)                                   //~ E0020
+}
+
+pub fn a_constructor_of_the_prelude_called_with_a_dot() -> Option[I32] {
+  Some(1)                                        //~ E0020
+}
+
+pub flow an_item_called_with_a_dot_in_a_flow(x: F32 at sample) -> F32 at sample {
+  g(x)                                           //~ E0806
+}
+
+// ---------------------------------------------------------------- the type arguments of another language after a name that is an item (§4.5)
+
+pub fn type_arguments_after_an_item_in_a_pair() -> U8 {
+  (idf)[U8].(1)                                     //~ E0020
+}
+
+// ---------------------------------------------------------------- the field of a constant that is an error (S-972, §18.1: the names that are E0304 are read as errors)
+
+pub struct InAField {
+  data: [F32; (D).x],
+}
+
+pub fn in_a_parameter(a: [F32; (D).x]) -> F32 {
+  a[0]
+}
+
+pub fn in_a_result() -> [F32; (D).x] {
+  [0.0; 4]
+}
+
+pub fn in_two_fields(a: [F32; (D.x).y]) -> F32 {
+  a[0]
+}
+
+pub fn in_a_repeat() -> F32 {
+  let a = [0.0; (D).x]
+  a[0]
+}
+
+pub fn in_a_sum() -> F32 {
+  let a: [F32; (D).x + 1] = [0.0; 4]
+  a[0]
+}
+
+pub flow in_a_delay(x: F32 at sample) -> F32 at sample {
+  delay~(x, (D).x)
+}
+
+pub fn a_name_that_is_not_there(a: [F32; (Nope).x]) -> F32 {   //~ E0302
+  a[0]
+}
