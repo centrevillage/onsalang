@@ -520,3 +520,10 @@ target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
 until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/module/target_std_c_buf_drop.onsa"
+reasons = ["R-138"]
+until = "W10-01"
+note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 が位置 1:1 にも出る（emit/types.rs の no_span、R-138）"

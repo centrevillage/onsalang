@@ -3,6 +3,7 @@
 use super::dest::Dest;
 use super::text::{if_, while_, whole};
 use super::*;
+use onsa_core::layout::DropKind;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
     // -------------------------------------------------------- statements
@@ -117,8 +118,21 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             StmtKind::Leave(v) => self.leave(v.as_ref()),
-            // Of a type to drop, which phase 1 does not give C (a `Buf`).
-            StmtKind::Drop { .. } => Err(internal("a `Drop`, of a type phase 1 does not give C")),
+            // Of a type with a kind of drop (V-12): in phase 1 a `Buf`, or a
+            // value holding one, which C does not give in this version (E0200,
+            // as of the `Buf` itself, R-589); the other kinds are E0200 before Core.
+            StmtKind::Drop { place, .. } => {
+                let m = self.cx.m;
+                let ty = onsa_core::Parts { tys: &m.tys, types: &m.types }
+                    .place(&self.def.locals, place)
+                    .map_err(|n| internal(&format!("the type of a place: {n:?}")))?;
+                match m.facts(ty).drop {
+                    DropKind::Free | DropKind::Parts => Err(unsupported(s.span, Feature::Buf, &[])),
+                    DropKind::None | DropKind::RefCount | DropKind::User => {
+                        Err(internal("a `Drop`, of a type phase 1 does not give C"))
+                    }
+                }
+            }
             StmtKind::Break(n) => self.jump(true, *n),
             StmtKind::Continue(n) => self.jump(false, *n),
             StmtKind::Return(None) => {

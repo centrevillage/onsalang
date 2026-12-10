@@ -1,0 +1,106 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_buf_drop"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_bdrop_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = ["Alloc"]
+//
+// [test]
+// spec = ["§15.2", "§18.1", "§5.4", "§12.2"]
+
+// W8-06 R-589: a value of a type that holds a `Buf` (a variant of an enum, a field of a struct, a part of a tuple, the
+// `T` of an `Option`, of a generic) that a function drops, in the build of the C target. The C backend of this version
+// does not handle `Buf`, so each is E0200 "検出した位置で" (§18.1), not an internal error: here the drop (§5.4, §12.2),
+// which ends the value where its scope ends, an arm takes it apart, or an assignment overwrites it. The function needs
+// no other use of a `Buf` for it: `Q.D` and `None` hold none and are still values of those types. Each function is
+// reported once, at the first thing it cannot give C (the line of the mark); `bz` at its use of `Buf.zeroed`.
+
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+pub struct S {
+  n: U32,
+  b: Buf[F32],
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)   //~ E0200 [host]
+}
+
+// R-589: the arm `_` drops what it binds to no name.
+fn wild(move q: Q, k: U32) -> U32 uses {Alloc} {
+  match move q {
+    Q.A(n) => n + k,
+    _ => 7,   //~ E0200 [host]
+  }
+}
+
+// A parameter not read is dropped at the end of the body.
+fn unread(move q: Q) -> U32 uses {Alloc} {
+  1
+}   //~ E0200 [host]
+
+// A local overwritten: the old value is dropped there.
+fn overwrite(n: U32) -> U32 uses {Alloc} {
+  var q = Q.D
+  q = Q.A(n)   //~ E0200 [host]
+  match q {
+    Q.A(k) => k,
+    _ => 0,
+  }
+}
+
+// A field of a struct, the struct dropped at the end of the body.
+fn field(move s: S) -> U32 uses {Alloc} {
+  s.n
+}   //~ E0200 [host]
+
+// A part of a tuple, a local.
+fn part(n: U32) -> U32 uses {Alloc} {
+  let t = (n, bz(n))
+  t.0
+}   //~ E0200 [host]
+
+// An `Option` of the enum, of no `Buf` in its value.
+fn opt() -> U32 uses {Alloc} {
+  let o: Option[Q] = None
+  match o {
+    None => 1,
+    _ => 2,
+  }
+}   //~ E0200 [host]
+
+// A generic function at the enum.
+fn gen[T: ?Dup](move x: T) -> U32 uses {Alloc} {
+  1
+}   //~ E0200 [host]
+
+// A local in the body of a loop, dropped at the end of each round.
+fn rounds(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0..<n {
+    let q = Q.A(i)
+    s = s + (match q {
+      Q.A(k) => k,
+      _ => 0,
+    })
+  }   //~ E0200 [host]
+  s
+}
+
+@export
+pub fn tot() -> U32 uses {Alloc} {
+  let a = wild(Q.C(bz(3)), 1) + wild(Q.D, 2) + unread(Q.D) + overwrite(4)
+  a + field(S { n: 1, b: bz(2) }) + part(2) + opt() + gen(Q.D) + rounds(3)
+}
