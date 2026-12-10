@@ -1,0 +1,22 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3"]
+
+const GS: [U32; 4] = [1, 2, 3, 4]
+const NONE: [U32; 0] = []
+
+pub flow pm(x: U32 at sample, j: U32 at init, k: U32 at init) -> U32 at sample {
+  let q = prev~(match ^hi { v if v > 3 => 100 / (v - 4), w if w > ^hs => 5, _ => x })
+  let hi: U32 = j
+  let hs: U32 = x * k
+  q
+}
+
+test "pm0" {
+  let _ = pm.render(pm.Config { j: 4, k: 1 }, GS, 8.0) //~ PANIC "pm0"
+}
+
+test "pm1" {
+  let _ = pm.render(pm.Config { j: 4, k: 1 }, NONE, 8.0) //~ PANIC "pm1"
+}
