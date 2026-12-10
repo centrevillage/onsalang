@@ -1,0 +1,530 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+// A grid of the conditional forms (`if`, nested `if`, `&&`, `||`, `match` with a guard) in the first argument of a delay, whose conditions read `^name`s of `let`s of `init` (hi = j, hi2 = j2) or of `block` (hb = bl, hb2 = bl2) (§11.3: the
+// condition that reads a `^name` is decided at the end of the stage of its `let`, and the part under it is made there).
+// Panic: the branch that holds `panic("boom")` is taken when the conditions hold, and the panic is of the latest stage of the `^name`s the conditions read (`init` if all are of `init`, else `block`); a call of 0 frames panics there too
+// (`init` and `block` run). A condition that does not hold gives no panic, and the delay gives the value of the frame before, with `x` = 1 .. 9 and 0 first: [0, 1, 2, 3, 4, 5, 6, 7, 8].
+// Value: the branch `(bl2 * 3) + x` (a part of `block` under the conditions) is taken when they hold, and the delay gives its value of the frame before, `3 * bl2 + x` of it (0 first); with bl2 = 200 that is [0, 601, 602, .., 608]. One that does not
+// hold gives [0, 1, .., 8] again.
+
+const GS: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+const NONE: [U32; 0] = []
+pub flow g_if_init_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { panic("boom") } else { x })
+  let hi: U32 = j
+  q
+}
+
+test "g_if_init_p 0: the conditions hold, a panic of init" {
+  let _ = g_if_init_p.render(g_if_init_p.Config { j: 200, j2: 0 }, g_if_init_p.Params { bl: 200, bl2: 0 }, GS, 8.0) //~ PANIC "g_if_init_p 0: the conditions hold, a panic of init"
+}
+
+test "g_if_init_p 00: the same in a call of 0 frames" {
+  let _ = g_if_init_p.render(g_if_init_p.Config { j: 200, j2: 0 }, g_if_init_p.Params { bl: 200, bl2: 0 }, NONE, 8.0) //~ PANIC "g_if_init_p 00: the same in a call of 0 frames"
+}
+
+test "g_if_init_p 1: the conditions do not hold, no panic" {
+  let a = g_if_init_p.render(g_if_init_p.Config { j: 0, j2: 0 }, g_if_init_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_if_init_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { (bl2 * 3) + x } else { x })
+  let hi: U32 = j
+  q
+}
+
+test "g_if_init_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_if_init_v.render(g_if_init_v.Config { j: 200, j2: 0 }, g_if_init_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_if_init_v.render(g_if_init_v.Config { j: 0, j2: 0 }, g_if_init_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+}
+
+pub flow g_if_block_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 { panic("boom") } else { x })
+  let hb: U32 = bl
+  q
+}
+
+test "g_if_block_p 0: the conditions hold, a panic of block" {
+  let _ = g_if_block_p.render(g_if_block_p.Config { j: 200, j2: 0 }, g_if_block_p.Params { bl: 200, bl2: 0 }, GS, 8.0) //~ PANIC "g_if_block_p 0: the conditions hold, a panic of block"
+}
+
+test "g_if_block_p 00: the same in a call of 0 frames" {
+  let _ = g_if_block_p.render(g_if_block_p.Config { j: 200, j2: 0 }, g_if_block_p.Params { bl: 200, bl2: 0 }, NONE, 8.0) //~ PANIC "g_if_block_p 00: the same in a call of 0 frames"
+}
+
+test "g_if_block_p 1: the conditions do not hold, no panic" {
+  let a = g_if_block_p.render(g_if_block_p.Config { j: 0, j2: 0 }, g_if_block_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_if_block_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 { (bl2 * 3) + x } else { x })
+  let hb: U32 = bl
+  q
+}
+
+test "g_if_block_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_if_block_v.render(g_if_block_v.Config { j: 200, j2: 0 }, g_if_block_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_if_block_v.render(g_if_block_v.Config { j: 0, j2: 0 }, g_if_block_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+}
+
+pub flow g_nest_init_init_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { if ^hi2 > 100 { panic("boom") } else { x } } else { x })
+  let hi: U32 = j
+  let hi2: U32 = j2
+  q
+}
+
+test "g_nest_init_init_p 0: the conditions hold, a panic of init" {
+  let _ = g_nest_init_init_p.render(g_nest_init_init_p.Config { j: 200, j2: 200 }, g_nest_init_init_p.Params { bl: 200, bl2: 200 }, GS, 8.0) //~ PANIC "g_nest_init_init_p 0: the conditions hold, a panic of init"
+}
+
+test "g_nest_init_init_p 00: the same in a call of 0 frames" {
+  let _ = g_nest_init_init_p.render(g_nest_init_init_p.Config { j: 200, j2: 200 }, g_nest_init_init_p.Params { bl: 200, bl2: 200 }, NONE, 8.0) //~ PANIC "g_nest_init_init_p 00: the same in a call of 0 frames"
+}
+
+test "g_nest_init_init_p 1: the conditions do not hold, no panic" {
+  let a = g_nest_init_init_p.render(g_nest_init_init_p.Config { j: 200, j2: 0 }, g_nest_init_init_p.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_nest_init_init_p 2: the conditions do not hold, no panic" {
+  let a = g_nest_init_init_p.render(g_nest_init_init_p.Config { j: 0, j2: 0 }, g_nest_init_init_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_nest_init_init_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { if ^hi2 > 100 { (bl2 * 3) + x } else { x } } else { x })
+  let hi: U32 = j
+  let hi2: U32 = j2
+  q
+}
+
+test "g_nest_init_init_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_nest_init_init_v.render(g_nest_init_init_v.Config { j: 200, j2: 200 }, g_nest_init_init_v.Params { bl: 200, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_nest_init_init_v.render(g_nest_init_init_v.Config { j: 200, j2: 0 }, g_nest_init_init_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_nest_init_init_v.render(g_nest_init_init_v.Config { j: 0, j2: 0 }, g_nest_init_init_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}
+
+pub flow g_nest_init_block_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { if ^hb2 > 100 { panic("boom") } else { x } } else { x })
+  let hi: U32 = j
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_nest_init_block_p 0: the conditions hold, a panic of block" {
+  let _ = g_nest_init_block_p.render(g_nest_init_block_p.Config { j: 200, j2: 200 }, g_nest_init_block_p.Params { bl: 200, bl2: 200 }, GS, 8.0) //~ PANIC "g_nest_init_block_p 0: the conditions hold, a panic of block"
+}
+
+test "g_nest_init_block_p 00: the same in a call of 0 frames" {
+  let _ = g_nest_init_block_p.render(g_nest_init_block_p.Config { j: 200, j2: 200 }, g_nest_init_block_p.Params { bl: 200, bl2: 200 }, NONE, 8.0) //~ PANIC "g_nest_init_block_p 00: the same in a call of 0 frames"
+}
+
+test "g_nest_init_block_p 1: the conditions do not hold, no panic" {
+  let a = g_nest_init_block_p.render(g_nest_init_block_p.Config { j: 200, j2: 0 }, g_nest_init_block_p.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_nest_init_block_p 2: the conditions do not hold, no panic" {
+  let a = g_nest_init_block_p.render(g_nest_init_block_p.Config { j: 0, j2: 0 }, g_nest_init_block_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_nest_init_block_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { if ^hb2 > 100 { (bl2 * 3) + x } else { x } } else { x })
+  let hi: U32 = j
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_nest_init_block_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_nest_init_block_v.render(g_nest_init_block_v.Config { j: 200, j2: 200 }, g_nest_init_block_v.Params { bl: 200, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_nest_init_block_v.render(g_nest_init_block_v.Config { j: 200, j2: 0 }, g_nest_init_block_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_nest_init_block_v.render(g_nest_init_block_v.Config { j: 0, j2: 0 }, g_nest_init_block_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}
+
+pub flow g_nest_block_init_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 { if ^hi2 > 100 { panic("boom") } else { x } } else { x })
+  let hb: U32 = bl
+  let hi2: U32 = j2
+  q
+}
+
+test "g_nest_block_init_p 0: the conditions hold, a panic of block" {
+  let _ = g_nest_block_init_p.render(g_nest_block_init_p.Config { j: 200, j2: 200 }, g_nest_block_init_p.Params { bl: 200, bl2: 200 }, GS, 8.0) //~ PANIC "g_nest_block_init_p 0: the conditions hold, a panic of block"
+}
+
+test "g_nest_block_init_p 00: the same in a call of 0 frames" {
+  let _ = g_nest_block_init_p.render(g_nest_block_init_p.Config { j: 200, j2: 200 }, g_nest_block_init_p.Params { bl: 200, bl2: 200 }, NONE, 8.0) //~ PANIC "g_nest_block_init_p 00: the same in a call of 0 frames"
+}
+
+test "g_nest_block_init_p 1: the conditions do not hold, no panic" {
+  let a = g_nest_block_init_p.render(g_nest_block_init_p.Config { j: 200, j2: 0 }, g_nest_block_init_p.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_nest_block_init_p 2: the conditions do not hold, no panic" {
+  let a = g_nest_block_init_p.render(g_nest_block_init_p.Config { j: 0, j2: 0 }, g_nest_block_init_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_nest_block_init_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 { if ^hi2 > 100 { (bl2 * 3) + x } else { x } } else { x })
+  let hb: U32 = bl
+  let hi2: U32 = j2
+  q
+}
+
+test "g_nest_block_init_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_nest_block_init_v.render(g_nest_block_init_v.Config { j: 200, j2: 200 }, g_nest_block_init_v.Params { bl: 200, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_nest_block_init_v.render(g_nest_block_init_v.Config { j: 200, j2: 0 }, g_nest_block_init_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_nest_block_init_v.render(g_nest_block_init_v.Config { j: 0, j2: 0 }, g_nest_block_init_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}
+
+pub flow g_and_block_block_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 && ^hb2 > 100 { panic("boom") } else { x })
+  let hb: U32 = bl
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_and_block_block_p 0: the conditions hold, a panic of block" {
+  let _ = g_and_block_block_p.render(g_and_block_block_p.Config { j: 200, j2: 200 }, g_and_block_block_p.Params { bl: 200, bl2: 200 }, GS, 8.0) //~ PANIC "g_and_block_block_p 0: the conditions hold, a panic of block"
+}
+
+test "g_and_block_block_p 00: the same in a call of 0 frames" {
+  let _ = g_and_block_block_p.render(g_and_block_block_p.Config { j: 200, j2: 200 }, g_and_block_block_p.Params { bl: 200, bl2: 200 }, NONE, 8.0) //~ PANIC "g_and_block_block_p 00: the same in a call of 0 frames"
+}
+
+test "g_and_block_block_p 1: the conditions do not hold, no panic" {
+  let a = g_and_block_block_p.render(g_and_block_block_p.Config { j: 200, j2: 0 }, g_and_block_block_p.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_and_block_block_p 2: the conditions do not hold, no panic" {
+  let a = g_and_block_block_p.render(g_and_block_block_p.Config { j: 0, j2: 0 }, g_and_block_block_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_and_block_block_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 && ^hb2 > 100 { (bl2 * 3) + x } else { x })
+  let hb: U32 = bl
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_and_block_block_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_and_block_block_v.render(g_and_block_block_v.Config { j: 200, j2: 200 }, g_and_block_block_v.Params { bl: 200, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_and_block_block_v.render(g_and_block_block_v.Config { j: 200, j2: 0 }, g_and_block_block_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_and_block_block_v.render(g_and_block_block_v.Config { j: 0, j2: 0 }, g_and_block_block_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}
+
+pub flow g_and_init_block_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 && ^hb2 > 100 { panic("boom") } else { x })
+  let hi: U32 = j
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_and_init_block_p 0: the conditions hold, a panic of block" {
+  let _ = g_and_init_block_p.render(g_and_init_block_p.Config { j: 200, j2: 200 }, g_and_init_block_p.Params { bl: 200, bl2: 200 }, GS, 8.0) //~ PANIC "g_and_init_block_p 0: the conditions hold, a panic of block"
+}
+
+test "g_and_init_block_p 00: the same in a call of 0 frames" {
+  let _ = g_and_init_block_p.render(g_and_init_block_p.Config { j: 200, j2: 200 }, g_and_init_block_p.Params { bl: 200, bl2: 200 }, NONE, 8.0) //~ PANIC "g_and_init_block_p 00: the same in a call of 0 frames"
+}
+
+test "g_and_init_block_p 1: the conditions do not hold, no panic" {
+  let a = g_and_init_block_p.render(g_and_init_block_p.Config { j: 200, j2: 0 }, g_and_init_block_p.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_and_init_block_p 2: the conditions do not hold, no panic" {
+  let a = g_and_init_block_p.render(g_and_init_block_p.Config { j: 0, j2: 0 }, g_and_init_block_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_and_init_block_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hi > 100 && ^hb2 > 100 { (bl2 * 3) + x } else { x })
+  let hi: U32 = j
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_and_init_block_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_and_init_block_v.render(g_and_init_block_v.Config { j: 200, j2: 200 }, g_and_init_block_v.Params { bl: 200, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_and_init_block_v.render(g_and_init_block_v.Config { j: 200, j2: 0 }, g_and_init_block_v.Params { bl: 200, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_and_init_block_v.render(g_and_init_block_v.Config { j: 0, j2: 0 }, g_and_init_block_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}
+
+pub flow g_or_block_init_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 || ^hi2 > 100 { panic("boom") } else { x })
+  let hb: U32 = bl
+  let hi2: U32 = j2
+  q
+}
+
+test "g_or_block_init_p 0: the conditions hold, a panic of block" {
+  let _ = g_or_block_init_p.render(g_or_block_init_p.Config { j: 200, j2: 200 }, g_or_block_init_p.Params { bl: 200, bl2: 200 }, GS, 8.0) //~ PANIC "g_or_block_init_p 0: the conditions hold, a panic of block"
+}
+
+test "g_or_block_init_p 00: the same in a call of 0 frames" {
+  let _ = g_or_block_init_p.render(g_or_block_init_p.Config { j: 200, j2: 200 }, g_or_block_init_p.Params { bl: 200, bl2: 200 }, NONE, 8.0) //~ PANIC "g_or_block_init_p 00: the same in a call of 0 frames"
+}
+
+test "g_or_block_init_p 1: the conditions do not hold, no panic" {
+  let a = g_or_block_init_p.render(g_or_block_init_p.Config { j: 0, j2: 0 }, g_or_block_init_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_or_block_init_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 || ^hi2 > 100 { (bl2 * 3) + x } else { x })
+  let hb: U32 = bl
+  let hi2: U32 = j2
+  q
+}
+
+test "g_or_block_init_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_or_block_init_v.render(g_or_block_init_v.Config { j: 200, j2: 200 }, g_or_block_init_v.Params { bl: 200, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_or_block_init_v.render(g_or_block_init_v.Config { j: 0, j2: 0 }, g_or_block_init_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+}
+
+pub flow g_match_init_block_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(match ^hi { v if v > ^hb2 => panic("boom"), _ => x })
+  let hi: U32 = j
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_match_init_block_p 0: the conditions hold, a panic of block" {
+  let _ = g_match_init_block_p.render(g_match_init_block_p.Config { j: 300, j2: 200 }, g_match_init_block_p.Params { bl: 300, bl2: 200 }, GS, 8.0) //~ PANIC "g_match_init_block_p 0: the conditions hold, a panic of block"
+}
+
+test "g_match_init_block_p 00: the same in a call of 0 frames" {
+  let _ = g_match_init_block_p.render(g_match_init_block_p.Config { j: 300, j2: 200 }, g_match_init_block_p.Params { bl: 300, bl2: 200 }, NONE, 8.0) //~ PANIC "g_match_init_block_p 00: the same in a call of 0 frames"
+}
+
+test "g_match_init_block_p 1: the conditions do not hold, no panic" {
+  let a = g_match_init_block_p.render(g_match_init_block_p.Config { j: 200, j2: 300 }, g_match_init_block_p.Params { bl: 200, bl2: 300 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_match_init_block_p 2: the conditions do not hold, no panic" {
+  let a = g_match_init_block_p.render(g_match_init_block_p.Config { j: 0, j2: 0 }, g_match_init_block_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_match_init_block_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(match ^hi { v if v > ^hb2 => (bl2 * 3) + x, _ => x })
+  let hi: U32 = j
+  let hb2: U32 = bl2
+  q
+}
+
+test "g_match_init_block_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_match_init_block_v.render(g_match_init_block_v.Config { j: 300, j2: 200 }, g_match_init_block_v.Params { bl: 300, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_match_init_block_v.render(g_match_init_block_v.Config { j: 200, j2: 300 }, g_match_init_block_v.Params { bl: 200, bl2: 300 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_match_init_block_v.render(g_match_init_block_v.Config { j: 0, j2: 0 }, g_match_init_block_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}
+
+pub flow g_match_block_init_p(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(match ^hb { v if v > ^hi2 => panic("boom"), _ => x })
+  let hb: U32 = bl
+  let hi2: U32 = j2
+  q
+}
+
+test "g_match_block_init_p 0: the conditions hold, a panic of block" {
+  let _ = g_match_block_init_p.render(g_match_block_init_p.Config { j: 300, j2: 200 }, g_match_block_init_p.Params { bl: 300, bl2: 200 }, GS, 8.0) //~ PANIC "g_match_block_init_p 0: the conditions hold, a panic of block"
+}
+
+test "g_match_block_init_p 00: the same in a call of 0 frames" {
+  let _ = g_match_block_init_p.render(g_match_block_init_p.Config { j: 300, j2: 200 }, g_match_block_init_p.Params { bl: 300, bl2: 200 }, NONE, 8.0) //~ PANIC "g_match_block_init_p 00: the same in a call of 0 frames"
+}
+
+test "g_match_block_init_p 1: the conditions do not hold, no panic" {
+  let a = g_match_block_init_p.render(g_match_block_init_p.Config { j: 200, j2: 300 }, g_match_block_init_p.Params { bl: 200, bl2: 300 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_match_block_init_p 2: the conditions do not hold, no panic" {
+  let a = g_match_block_init_p.render(g_match_block_init_p.Config { j: 0, j2: 0 }, g_match_block_init_p.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub flow g_match_block_init_v(x: U32 at sample, j: U32 at init, j2: U32 at init, bl: U32 at block, bl2: U32 at block) -> U32 at sample {
+  let q = prev~(match ^hb { v if v > ^hi2 => (bl2 * 3) + x, _ => x })
+  let hb: U32 = bl
+  let hi2: U32 = j2
+  q
+}
+
+test "g_match_block_init_v: the part of block under the conditions is made where they hold" {
+  let a0 = g_match_block_init_v.render(g_match_block_init_v.Config { j: 300, j2: 200 }, g_match_block_init_v.Params { bl: 300, bl2: 200 }, GS, 8.0)
+  let w0: [U32; 9] = [0, 601, 602, 603, 604, 605, 606, 607, 608]
+  for i in 0 ..< 9 {
+    assert a0.out[i] == w0[i]
+  }
+  let a1 = g_match_block_init_v.render(g_match_block_init_v.Config { j: 200, j2: 300 }, g_match_block_init_v.Params { bl: 200, bl2: 300 }, GS, 8.0)
+  let w1: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a1.out[i] == w1[i]
+  }
+  let a2 = g_match_block_init_v.render(g_match_block_init_v.Config { j: 0, j2: 0 }, g_match_block_init_v.Params { bl: 0, bl2: 0 }, GS, 8.0)
+  let w2: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a2.out[i] == w2[i]
+  }
+}

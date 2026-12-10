@@ -1,0 +1,116 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+// A `match~` whose guard reads a `^name` of a `let` of the stage that makes its binding (§11.3, §11.5: the binding of an arm of a `match~` is the object where the arm is taken and `T.default()` where it is not; the clock of
+// the binding is the fastest of the clocks of the object and of the guards from the first arm to the arm, and the stage of a `^name` is the end of the stage of its `let`). The arm that a guard on `^hi` (a `let` of the stage) takes is
+// known at the end of that stage only, so the part `100 / (k - v)` of an arm that is not taken reads `v` = 0, which is `100 / 10` for k = 10 and never divides by 0; the arm that is taken reads `v` = k and panics, in the stage of the binding.
+// Every `match~` below has the arm `w => prev~(x + w)` last: it is the arm taken when the guard of the arm before is false, with w = k = 10, and its delay gives `x + 10` of the frame before. The delay of the arm that is not taken saves
+// `x + 100 / (k - 0)` = `x + 10`, and what the `match~` gives is the delay of the taken arm, so a flow whose arm 0 is not taken gives, with `x` = 1 .. 6 and the outer `prev~` (the first is 0 for each delay):
+//   arm = [0, 11, 12, 13, 14, 15] (x of the frame before + 10, 0 first), q = [0, 0, 11, 12, 13, 14] (the arm of the frame before).
+// A call of 0 frames makes the stages of `init` and `block` only: no panic of `sample`, and a panic of `block` or `init` is there.
+// The tests of these flows in which the arm that is not taken is evaluated with the object (`ka`, `ka0`, `kd`, `kd0`, `ke`, `ke0`, `kg`, `kg2`, `kg3`, and `kh` of an object that is a `^name`) are in
+// target/notes/231/w806/ue/c/held/match_tilde_caret_guard_stage_held.onsa, out of the tree until W8-06 Uc1b (the reference evaluator gives them a panic that the interpreter does not, R-579, R-582, until its structure is rewritten).
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const NONE: [U32; 0] = []
+
+// The guard reads `^hi` of `init` (the stage of the object `k` too).
+pub flow ka(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
+  let q = prev~(match~ k { v if v > ^hi => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  let hi: U32 = j / 2
+  q
+}
+
+test "ka1: 10 > 2 is true, the arm 0 is taken with v = 10 and 100 / 0 panics at init" {
+  let _ = ka.render(ka.Config { k: 10, j: 4 }, GS, 8.0) //~ PANIC "ka1: 10 > 2 is true, the arm 0 is taken with v = 10 and 100 / 0 panics at init"
+}
+
+test "ka2: the same in a call of 0 frames (init runs)" {
+  let _ = ka.render(ka.Config { k: 10, j: 4 }, NONE, 8.0) //~ PANIC "ka2: the same in a call of 0 frames (init runs)"
+}
+
+// The guard reads `^hb` of `block`: the binding is of `block`.
+pub flow kd(x: U32 at sample, k: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ k { v if v > ^hb => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  let hb: U32 = bl / 2
+  q
+}
+
+test "kd1: 10 > 5 is true, the arm 0 is taken and panics at block" {
+  let _ = kd.render(kd.Config { k: 10 }, kd.Params { bl: 10 }, GS, 8.0) //~ PANIC "kd1: 10 > 5 is true, the arm 0 is taken and panics at block"
+}
+
+test "kd2: the same in a call of 0 frames (block runs)" {
+  let _ = kd.render(kd.Config { k: 10 }, kd.Params { bl: 10 }, NONE, 8.0) //~ PANIC "kd2: the same in a call of 0 frames (block runs)"
+}
+
+// The guard reads `^hs` of `sample` (`x * 0 + j / 2`): the binding is of `sample`, so its panic is of the frame, and a call of 0 frames has none.
+pub flow kc(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
+  let q = prev~(match~ k { v if v > ^hs => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  let hs: U32 = (x * 0) + j / 2
+  q
+}
+
+test "kc: 10 > 20 is false" {
+  let a = kc.render(kc.Config { k: 10, j: 40 }, GS, 8.0)
+  let w: [U32; 6] = [0, 0, 11, 12, 13, 14]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "kc1: 10 > 2 is true, the arm 0 is taken and panics at the frame 0" {
+  let _ = kc.render(kc.Config { k: 10, j: 4 }, GS, 8.0) //~ PANIC "kc1: 10 > 2 is true, the arm 0 is taken and panics at the frame 0"
+}
+
+test "kc2: the same in a call of 0 frames has no frame, so no panic" {
+  let a = kc.render(kc.Config { k: 10, j: 4 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+// The guard reads a `^name` of a stage before the one of the object (`bl` is of `block`, `hi` of `init`): the guard is decided by the value of `hi`, which `block` has.
+pub flow kb(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ bl { v if v > ^hi => prev~(x + 100 / (bl - v)), w => prev~(x + w) })
+  let hi: U32 = j / 2
+  q
+}
+
+test "kb: 10 > 20 is false" {
+  let a = kb.render(kb.Config { j: 40 }, kb.Params { bl: 10 }, GS, 8.0)
+  let w: [U32; 6] = [0, 0, 11, 12, 13, 14]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "kb0: the same in a call of 0 frames" {
+  let a = kb.render(kb.Config { j: 40 }, kb.Params { bl: 10 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "kb1: 10 > 2 is true, the arm 0 is taken and panics at block" {
+  let _ = kb.render(kb.Config { j: 4 }, kb.Params { bl: 10 }, GS, 8.0) //~ PANIC "kb1: 10 > 2 is true, the arm 0 is taken and panics at block"
+}
+
+test "kb2: the same in a call of 0 frames" {
+  let _ = kb.render(kb.Config { j: 4 }, kb.Params { bl: 10 }, NONE, 8.0) //~ PANIC "kb2: the same in a call of 0 frames"
+}
+
+// Two guards, of two stages: the arm 0 is decided by `^hi` (`init`) and its binding is of `init`; the arm 1 is decided by `^hb` (`block`) and its binding is of `block` (the fastest of the object, the guard of the arm 0 and its own); the arm 2 takes
+// the rest. An arm that is not taken binds 0, so `100 / (k - 0)` and `200 / (k - 0)` are no panic.
+pub flow kg(x: U32 at sample, k: U32 at init, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ k {
+    v if v > ^hi => prev~(x + 100 / (k - v)),
+    w if w > ^hb => prev~(x + 200 / (k - w)),
+    u => prev~(x + u)
+  })
+  let hi: U32 = j / 2
+  let hb: U32 = bl / 2
+  q
+}
+
+test "kg1: the guard of the arm 0 holds (10 > 2), so v = 10 and the part of init panics at init" {
+  let _ = kg.render(kg.Config { k: 10, j: 4 }, kg.Params { bl: 40 }, GS, 8.0) //~ PANIC "kg1: the guard of the arm 0 holds (10 > 2), so v = 10 and the part of init panics at init"
+}

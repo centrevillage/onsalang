@@ -24,7 +24,7 @@ use onsa_syntax::ast::{CallKind, ExprId, ExprKind, PatId, StmtKind};
 
 use super::chain::Gate;
 use super::expr::{Frame, Hoisted, Stop};
-use super::hoist::{has_state, pre, seen_of, source_clock, source_parts, stage_of};
+use super::hoist::{has_state, kids_in, pre, seen_of, source_clock, source_parts, stage_of};
 use super::host::FnHost;
 use super::rate::{Conds, Level, chain_of, components, derived, levels, on_tick, ring_clock, slow_ticks};
 use super::scalar::{Fault, PanicKind};
@@ -149,7 +149,7 @@ impl Ctx {
 /// のクロックは、読む側の式のクロックを決める"), so a name and a `^name` of a local are the same here, and one that has a stage and no clock to read at (a derived clock, `Seen::read`) is `Unavailable` to both.
 /// `known` has every `let` and input (`Inst::steps` clocks the `let`s that a step reads, a `^name` too, before it; `ring_clock` puts the names of a loop in `known` with `Const` while it clocks the loop: they enter nothing). What it lacks is the binding of an
 /// arm inside `root` when `root` is clocked whole (its clock is that of the object and the guards, which `root` holds as operands, so it adds nothing to the join; a part of `root` that is clocked on its own gets the clock of the binding from
-/// `kids`, as `reads_of_events` does). Any other local without a clock is an internal error.
+/// `kids`, as `reads_of_events` does, and so do the arms of a `match` that `clock_of` clocks). Any other local without a clock is an internal error.
 pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId) -> Result<Seen, Fault> {
     match known.get(&l) {
         Some(seen) => Ok(*seen),
@@ -166,7 +166,42 @@ pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId) -
 /// ticks with the `sample` of the body (§11.4: the first argument of a delay is at `sample`, or `^name`, which has no clock of
 /// its own and is read as `sample`, §11.3; a constant or a `block` one is E0813; a delay of an event value ticks at the events of
 /// that value, §11.11), and `e at k` has the clock `k` (§11.3).
+///
+/// A question is one call of this from outside (see [`Asked`]).
 pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
+    clock_in(&mut Asked::default(), body, known, root, e)
+}
+
+/// What a question has worked out. A question is one call of `clock_of`, `stage_of`, `kids`, `cond_clock` or `seen_of` from outside; below it the clock and the stage of the same expression are asked again and again (a `match` is clocked by its `kids`,
+/// which clock its object, and the object is in the stage of the `match` it is the object of), so each is worked out once. The key is the expression and the names of `known` that are bound inside `root`: `stage_of` walks the arm of a `match` with the
+/// names of the outside only (an arm binding is a constant there, `seen_local`) and `kids` gives it the clock of the object, so one expression has two answers in one question.
+#[derive(Default)]
+pub(super) struct Asked {
+    clocks: HashMap<(ExprId, Vec<LocalId>), Clock>,
+    pub(super) stages: HashMap<(ExprId, Vec<LocalId>), Clock>,
+}
+
+impl Asked {
+    /// The names of `known` that are bound inside `root` (the arms and the indices the walk has gone through).
+    pub(super) fn scope(body: &Body, known: &Known, root: ExprId) -> Vec<LocalId> {
+        let mut inside: Vec<LocalId> = known.keys().copied().filter(|l| body.bound_within(*l, root)).collect();
+        inside.sort_unstable();
+        inside
+    }
+}
+
+/// [`clock_of`] in the question `asked`.
+pub(super) fn clock_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
+    let key = (e, Asked::scope(body, known, root));
+    if let Some(clock) = asked.clocks.get(&key) {
+        return Ok(*clock);
+    }
+    let clock = clock_of_new(asked, body, known, root, e)?;
+    asked.clocks.insert(key, clock);
+    Ok(clock)
+}
+
+fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
     match &body.ast.expr(e).kind {
         ExprKind::Call { kind, args, .. } if matches!(kind, CallKind::Flow) || body.time_call(e) => {
             // A chain of `.down~` and `.up~` has the clock of its head's output rebased by the sum of its ratios (§11.9): the output's `2^m` times `2^r`.
@@ -179,7 +214,7 @@ pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
                         _ => Err(Fault::Unavailable("a chain whose head is not an instance with an output at a tick")),
                     },
                     // §11.10: a chain on a delay ticks at K, the clock of its first argument (it takes no `.down~`/`.up~`, E0812, so P = W = K).
-                    Called::Builtin(FlowBuiltin::Delay(_)) => clock_of(body, known, root, chain.head),
+                    Called::Builtin(FlowBuiltin::Delay(_)) => clock_in(asked, body, known, root, chain.head),
                     Called::Builtin(_) => Err(Fault::Internal("a chain whose head is not a call of a flow or a delay")),
                 };
             }
@@ -189,7 +224,7 @@ pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
                 // §11.4: the clock of a delay is that of its first argument, a tick (`^name` and a parameter kind are read as `sample`, §11.3).
                 Called::Builtin(FlowBuiltin::Delay(_)) => {
                     let first = args.get(Delay::SAVED).ok_or(Fault::Internal("a delay with no argument"))?;
-                    match clock_of(body, known, root, first.expr)? {
+                    match clock_in(asked, body, known, root, first.expr)? {
                         c @ Clock::Tick(_) => c.rooted(),
                         c @ Clock::Event(_) => c,
                         _ => Clock::Sample,
@@ -205,10 +240,10 @@ pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
         ExprKind::Par { var, body: inner, .. } => {
             let mut inside = known.clone();
             inside.insert(body.par_var(var.span)?, Seen::both(Clock::Init));
-            clock_of(body, &inside, root, *inner)
+            clock_in(asked, body, &inside, root, *inner)
         }
         ExprKind::At { expr, clock } => {
-            clock_of(body, known, root, *expr)?;
+            clock_in(asked, body, known, root, *expr)?;
             match &clock.ratio {
                 Some(r) => derived(body, r).map(Clock::Tick),
                 None => clock_stage(&clock.name.name)
@@ -225,8 +260,15 @@ pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
             Target::Local(l) => seen_local(body, known, root, *l)?.read_at(),
             _ => Ok(Clock::Const),
         },
+        // The arms read the bindings with the clock they have (`kids`): one that a delay holds (`prev~(v)` of an object of an event) is of that clock, not of `sample`, which a delay of a value of the parameter kinds is.
+        ExprKind::Match { .. } => {
+            kids_in(asked, body, known, root, e, Clock::Const)?.into_iter().try_fold(Clock::Const, |c, kid| {
+                join(c, clock_in(asked, body, &kid.known, root, kid.expr)?)
+                    .ok_or(Fault::Internal("clocks that do not join"))
+            })
+        }
         _ => body.ast.sub_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {
-            join(c, clock_of(body, known, root, x)?).ok_or(Fault::Internal("clocks that do not join"))
+            join(c, clock_in(asked, body, known, root, x)?).ok_or(Fault::Internal("clocks that do not join"))
         }),
     }
 }

@@ -7,6 +7,9 @@ file branches_plain.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 wait
 file branches_plain_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file branches_tilde.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file bursts_values.tsv rows=227 tests=13 evaluated=12 unavailable=0 skipped=1 waiting=0
+file caret_chosen_panic_place.tsv rows=88 tests=29 evaluated=29 unavailable=0 skipped=0 waiting=0
+file caret_chosen_values.tsv rows=38 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
+file caret_condition_branch_grid.tsv rows=176 tests=47 evaluated=47 unavailable=0 skipped=0 waiting=0
 file caret_condition_panic_stage.tsv rows=49 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
 file caret_let_at_clock_values.tsv rows=18 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file caret_let_clock_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
@@ -129,7 +132,9 @@ file loop_without_outer_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 ski
 file match_guard_only_caret_values.tsv rows=6 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file match_tilde_all_arms.tsv rows=39 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file match_tilde_binding_stage.tsv rows=86 tests=19 evaluated=19 unavailable=0 skipped=0 waiting=0
+file match_tilde_caret_guard_stage.tsv rows=37 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file match_tilde_default_bindings.tsv rows=37 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
+file match_tilde_event_delay_values.tsv rows=22 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file match_tilde_guard_reads_binding.tsv rows=259 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file match_tilde_many_arms.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file match_tilde_par_store.tsv rows=24 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
@@ -232,4 +237,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=233 rows=9939 tests=1748 evaluated=1685 unavailable=2 skipped=61 waiting=1
+total files=238 rows=10300 tests=1854 evaluated=1791 unavailable=2 skipped=61 waiting=1

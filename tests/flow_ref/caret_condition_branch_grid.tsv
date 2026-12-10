@@ -1,0 +1,176 @@
+# flow_ref 1 source=tests/spec/flow_semantics/caret_condition_branch_grid.onsa tests=47 evaluated=47 unavailable=0 skipped=0 waiting=0
+@ g_if_init_p 0: the conditions hold, a panic of init
+render caret_condition_branch_grid.g_if_init_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+panic init
+@ g_if_init_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_if_init_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[]
+panic init
+@ g_if_init_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_if_init_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_if_init_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_if_init_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_if_init_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_if_block_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_if_block_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_if_block_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_if_block_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[]
+panic block
+@ g_if_block_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_if_block_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_if_block_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_if_block_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_if_block_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_init_init_p 0: the conditions hold, a panic of init
+render caret_condition_branch_grid.g_nest_init_init_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic init
+@ g_nest_init_init_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_nest_init_init_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[]
+panic init
+@ g_nest_init_init_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_nest_init_init_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_init_init_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_nest_init_init_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_init_init_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_nest_init_init_v sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_nest_init_init_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_nest_init_init_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_init_block_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_nest_init_block_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_nest_init_block_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_nest_init_block_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[]
+panic block
+@ g_nest_init_block_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_nest_init_block_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_init_block_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_nest_init_block_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_init_block_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_nest_init_block_v sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_nest_init_block_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_nest_init_block_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_block_init_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_nest_block_init_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_nest_block_init_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_nest_block_init_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[]
+panic block
+@ g_nest_block_init_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_nest_block_init_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_block_init_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_nest_block_init_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_nest_block_init_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_nest_block_init_v sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_nest_block_init_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_nest_block_init_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_and_block_block_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_and_block_block_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_and_block_block_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_and_block_block_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[]
+panic block
+@ g_and_block_block_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_and_block_block_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_and_block_block_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_and_block_block_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_and_block_block_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_and_block_block_v sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_and_block_block_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_and_block_block_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_and_init_block_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_and_init_block_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_and_init_block_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_and_init_block_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[]
+panic block
+@ g_and_init_block_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_and_init_block_p sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_and_init_block_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_and_init_block_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_and_init_block_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_and_init_block_v sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_and_init_block_v sr=0x41000000 cfg j=200 j2=0 params bl=200 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_and_init_block_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_or_block_init_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_or_block_init_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_or_block_init_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_or_block_init_p sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[]
+panic block
+@ g_or_block_init_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_or_block_init_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_or_block_init_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_or_block_init_v sr=0x41000000 cfg j=200 j2=200 params bl=200 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_or_block_init_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_match_init_block_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_match_init_block_p sr=0x41000000 cfg j=300 j2=200 params bl=300 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_match_init_block_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_match_init_block_p sr=0x41000000 cfg j=300 j2=200 params bl=300 bl2=200 in x=[]
+panic block
+@ g_match_init_block_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_match_init_block_p sr=0x41000000 cfg j=200 j2=300 params bl=200 bl2=300 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_match_init_block_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_match_init_block_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_match_init_block_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_match_init_block_v sr=0x41000000 cfg j=300 j2=200 params bl=300 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_match_init_block_v sr=0x41000000 cfg j=200 j2=300 params bl=200 bl2=300 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_match_init_block_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_match_block_init_p 0: the conditions hold, a panic of block
+render caret_condition_branch_grid.g_match_block_init_p sr=0x41000000 cfg j=300 j2=200 params bl=300 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+panic block
+@ g_match_block_init_p 00: the same in a call of 0 frames
+render caret_condition_branch_grid.g_match_block_init_p sr=0x41000000 cfg j=300 j2=200 params bl=300 bl2=200 in x=[]
+panic block
+@ g_match_block_init_p 1: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_match_block_init_p sr=0x41000000 cfg j=200 j2=300 params bl=200 bl2=300 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_match_block_init_p 2: the conditions do not hold, no panic
+render caret_condition_branch_grid.g_match_block_init_p sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+@ g_match_block_init_v: the part of block under the conditions is made where they hold
+render caret_condition_branch_grid.g_match_block_init_v sr=0x41000000 cfg j=300 j2=200 params bl=300 bl2=200 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 601 602 603 604 605 606 607 608]
+render caret_condition_branch_grid.g_match_block_init_v sr=0x41000000 cfg j=200 j2=300 params bl=200 bl2=300 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]
+render caret_condition_branch_grid.g_match_block_init_v sr=0x41000000 cfg j=0 j2=0 params bl=0 bl2=0 in x=[1 2 3 4 5 6 7 8 9]
+out=[0 1 2 3 4 5 6 7 8]

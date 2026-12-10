@@ -1,0 +1,189 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.11"]
+
+// W8-06 Uc0/t: the net for the structural review of the reference evaluator (the part of a flow that a condition with a `^name` chooses, and an arm binding that a delay saves). The values of a delay, a `match~` and an event are worked out by hand
+// below from §11.3 (the parts chosen by a condition that reads a `^name` are made at the end of that stage), §11.4 (a delay gives what it saved at its last tick, `T.default()` = 0 at first), §11.5 (a `match~` evaluates every arm; the binding of
+// an arm is the object where the arm is taken and `T.default()` where it is not, S-1131; only the arms from the first to the one that is taken are asked for the guard) and §11.11 (an event let keeps its last value; a delay of an event value ticks at
+// its events). Each `x` is 1, 2, 3, ... and every flow's own `prev~` gives 0 for the first tick.
+
+const GS4: [U32; 4] = [1, 2, 3, 4]
+const GS6: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const GS12: [U32; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+const NONE: [U32; 0] = []
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+// ---- A guard of a `match~` that holds a `^name` of the stage of the binding, joined with `||` or `&&` (the guard is decided at the end of the `block` stage; the arm that is not taken saves with the binding `T.default()`).
+// `bl` = 12: `(v < 5) || (^hb < 2)` is false (12 < 5, 12 < 2), so the `_` arm is taken: its delay gives the `7 + x` of the frame before, [0, 8, 9, 10]; with `+ x` [1, 10, 12, 14]; the outer delay [0, 1, 10, 12].
+// `bl` = 1: `(1 < 5)` holds, the arm 0 is taken: its delay gives [0, 101, 102, 103], `+ x` [1, 103, 105, 107], the outer delay [0, 1, 103, 105].
+pub flow g_or(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if (v < 5) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "g_or: the guard is false, the arm _ is taken" {
+  let a = g_or.render(g_or.Params { bl: 12 }, GS4, 8.0)
+  let w: [U32; 4] = [0, 1, 10, 12]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "g_or: v < 5 holds, the arm 0 is taken" {
+  let a = g_or.render(g_or.Params { bl: 1 }, GS4, 8.0)
+  let w: [U32; 4] = [0, 1, 103, 105]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+// `(v > 5) && (^hb < 5)` is never true for `bl` = `hb` (v > 5 and v < 5), so the `_` arm is taken for every `bl`: for 12 and for 3 the outputs are [0, 1, 10, 12].
+pub flow g_and(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if (v > 5) && (^hb < 5) => prev~(100 + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "g_and: the guard is false for bl = 12 and for bl = 3" {
+  let w: [U32; 4] = [0, 1, 10, 12]
+  let a = g_and.render(g_and.Params { bl: 12 }, GS4, 8.0)
+  let b = g_and.render(g_and.Params { bl: 3 }, GS4, 8.0)
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+    assert b.out[i] == w[i]
+  }
+}
+
+// The object is the `^name` itself (`^hb` = 12): the same as `g_or` for 12 and for 1 (`v < 5` holds for 1).
+pub flow g_or_obj(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if (v < 5) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "g_or_obj: bl = 12 and bl = 1" {
+  let a = g_or_obj.render(g_or_obj.Params { bl: 12 }, GS4, 8.0)
+  let b = g_or_obj.render(g_or_obj.Params { bl: 1 }, GS4, 8.0)
+  let wa: [U32; 4] = [0, 1, 10, 12]
+  let wb: [U32; 4] = [0, 1, 103, 105]
+  for i in 0 ..< 4 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+  }
+}
+
+// `bl` = 30: `v > 20` holds, the arm 0 is taken: its delay gives the `100 + x` of the frame before, [0, 101, 102, 103]; `+ x` [1, 103, 105, 107]; the delay [0, 1, 103, 105].
+pub flow h2(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if (v > 20) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "h2: v > 20 holds" {
+  let a = h2.render(h2.Params { bl: 30 }, GS4, 8.0)
+  let w: [U32; 4] = [0, 1, 103, 105]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+// ---- A delay of an event value whose first argument is a `match` (or `if~`, or a `match~` in a `match~`) on the event `d`: the binding of an arm is the value of the event, and the delay saves what the arm gives of it at each event (S-1249: a name
+// is read where it is written). `d` is given at x = 1, 2, 4, 5, 7, 8, 10, 11 (x % 3 != 0), with its own value; `r` is the delay at the events and `r at sample` its last value, so the output is `r` of the last event + x.
+// events: v = 1, 2, 4, 5, 7, 8, 10, 11 (k = 1 ... 8). The delay gives at the event k what it saved at the event k - 1.
+// c1 `prev~(match d { v => v + 1 })`: r = 0, 2, 3, 5, 6, 8, 9, 11; out(x) = r(last event <= x) + x = 1, 4, 5, 7, 10, 11, 13, 16, 17, 19, 22, 23.
+// c2 `prev~(match~ d { v => prev~(v + 1) })`: the inner delay gives 0, 2, 3, 5, 6, 8, 9, 11 and the outer gives that of the event before: r = 0, 0, 2, 3, 5, 6, 8, 9; out = 1, 2, 3, 6, 8, 9, 12, 14, 15, 18, 20, 21.
+// c3 `prev~(match~ d { v if v > 4 => prev~(v + 1), w => prev~(w + 100) })`: the arm 0 saves 1 (v = 0), 1, 1, 6, 8, 9, 11, 12; the arm 1 saves 101, 102, 104, 100, 100, 100, 100, 100; the arm 0 is taken from the event 4 (v = 5): the match~ gives
+// 0, 101, 102, 1, 6, 8, 9, 11 and the outer r = 0, 0, 101, 102, 1, 6, 8, 9; out = 1, 2, 3, 105, 107, 108, 8, 14, 15, 18, 20, 21.
+// c4 `prev~(match d { v if v > 4 => v + 1, w => w + 100 })`: the match gives 101, 102, 104, 6, 8, 9, 11, 12; r = 0, 101, 102, 104, 6, 8, 9, 11; out = 1, 103, 104, 106, 109, 110, 13, 16, 17, 19, 22, 23.
+// c5 `prev~(match~ d { v => (match~ v { w if w > 6 => prev~(w), u => prev~(u + 1000) }) })`: the arm of `w > 6` saves 0, 0, 0, 0, 7, 8, 10, 11 and the arm of `u` saves 1001, 1002, 1004, 1005, 1000, 1000, 1000, 1000; the inner match~ gives 0, 1001,
+// 1002, 1004, 0, 7, 8, 10 and r = 0, 0, 1001, 1002, 1004, 0, 7, 8; out = 1, 2, 3, 1005, 1007, 1008, 1011, 8, 9, 17, 19, 20.
+// c6 `prev~(if~ d > 5 { prev~(d) } else { prev~(d + 50) })`: both delays save at each event (the `then` saves d, the `else` d + 50), the condition `d > 5` takes the `then` from the event 5 (7): the if~ gives 0, 51, 52, 54, 5, 7, 8, 10 and r = 0, 0, 51, 52, 54, 5, 7, 8;
+// out = 1, 2, 3, 55, 57, 58, 61, 13, 14, 17, 19, 20.
+pub flow c1(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match d { v => v + 1 })
+  (r at sample) + x
+}
+
+pub flow c2(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ d { v => prev~(v + 1) })
+  (r at sample) + x
+}
+
+pub flow c3(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ d { v if v > 4 => prev~(v + 1), w => prev~(w + 100) })
+  (r at sample) + x
+}
+
+pub flow c4(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match d { v if v > 4 => v + 1, w => w + 100 })
+  (r at sample) + x
+}
+
+pub flow c5(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ d { v => (match~ v { w if w > 6 => prev~(w), u => prev~(u + 1000) }) })
+  (r at sample) + x
+}
+
+pub flow c6(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(if~ d > 5 { prev~(d) } else { prev~(d + 50) })
+  (r at sample) + x
+}
+
+test "c1: a plain match on an event in a delay" {
+  let a = c1.render(GS12, 8.0)
+  let w: [U32; 12] = [1, 4, 5, 7, 10, 11, 13, 16, 17, 19, 22, 23]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "c2: a match~ on an event in a delay, with a delay in the arm" {
+  let a = c2.render(GS12, 8.0)
+  let w: [U32; 12] = [1, 2, 3, 6, 8, 9, 12, 14, 15, 18, 20, 21]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "c3: a match~ with a guard on an event in a delay" {
+  let a = c3.render(GS12, 8.0)
+  let w: [U32; 12] = [1, 2, 3, 105, 107, 108, 8, 14, 15, 18, 20, 21]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "c4: a plain match with a guard on an event in a delay" {
+  let a = c4.render(GS12, 8.0)
+  let w: [U32; 12] = [1, 103, 104, 106, 109, 110, 13, 16, 17, 19, 22, 23]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "c5: a match~ in a match~ on an event in a delay" {
+  let a = c5.render(GS12, 8.0)
+  let w: [U32; 12] = [1, 2, 3, 1005, 1007, 1008, 1011, 8, 9, 17, 19, 20]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "c6: an if~ on an event in a delay" {
+  let a = c6.render(GS12, 8.0)
+  let w: [U32; 12] = [1, 2, 3, 55, 57, 58, 61, 13, 14, 17, 19, 20]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}

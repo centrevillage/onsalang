@@ -616,7 +616,7 @@ fn visit(
         return kids(body, known, root, e, Clock::Const)
             .map_err(here)?
             .into_iter()
-            .try_for_each(|(x, k, _)| visit(view, body, &k, root, x, plans, out));
+            .try_for_each(|kid| visit(view, body, &kid.known, root, kid.expr, plans, out));
     }
     let inside = match &chain {
         Some(c) => args_of(body, c.head).into_iter().chain(c.conds()).collect(),

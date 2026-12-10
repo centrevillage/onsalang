@@ -34,7 +34,7 @@ use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
 
 use super::arm_reads;
 use super::expr::{Frame, LOW_STACK, Stop};
-use super::flow::{Clock, Known, Seen, clock_of, join, seen_local};
+use super::flow::{Asked, Clock, Known, Seen, clock_in, clock_of, join, seen_local};
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
@@ -184,17 +184,34 @@ fn reads_unknown(body: &Body, known: &Known, part: ExprId, x: ExprId) -> bool {
 /// too, `at` counted ("条件に `at` を書いた式は、全体がパラメータの種類の値でも、条件が決まる段で選ぶ"), but a condition is made at its own stage:
 /// `d != 0` of `(d != 0) at sample` is a part of `block`, and what `sample` decides is the choice.
 pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
+    stage_in(&mut Asked::default(), body, known, root, e)
+}
+
+/// [`stage_of`] in the question `asked` (`flow::Asked`).
+pub(super) fn stage_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
+    let key = (e, Asked::scope(body, known, root));
+    if let Some(stage) = asked.stages.get(&key) {
+        return Ok(*stage);
+    }
+    let stage = stage_of_new(asked, body, known, root, e)?;
+    asked.stages.insert(key, stage);
+    Ok(stage)
+}
+
+fn stage_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
     use ExprKind as K;
     match &body.ast.expr(e).kind {
         // An instance, a delay and the builtin clocks of a flow: a call that has the clock of what it makes (as `clock_of` has it).
-        K::Call { kind, .. } if matches!(kind, CallKind::Flow) || body.time_call(e) => clock_of(body, known, root, e),
+        K::Call { kind, .. } if matches!(kind, CallKind::Flow) || body.time_call(e) => {
+            clock_in(asked, body, known, root, e)
+        }
         K::Par { var, body: inner, .. } => {
             let inside = with_index(body, known, var.span)?;
-            stage_of(body, &inside, root, *inner)
+            stage_in(asked, body, &inside, root, *inner)
         }
         // A tick is read at the clock `at` gives (`(lf at sample) * 2.0` is of `sample`); a value of the parameter kinds is made at its own stage.
-        K::At { expr, .. } => match stage_of(body, known, root, *expr)? {
-            Clock::Tick(_) | Clock::Event(_) => clock_of(body, known, root, e),
+        K::At { expr, .. } => match stage_in(asked, body, known, root, *expr)? {
+            Clock::Tick(_) | Clock::Event(_) => clock_in(asked, body, known, root, e),
             parameter => Ok(parameter),
         },
         K::Path(_) | K::Field { .. } if body.names(e) => match body.target(e)? {
@@ -210,10 +227,10 @@ pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
         _ => {
             let mut stage = Clock::Const;
             for x in body.ast.sub_exprs(e) {
-                stage = join(stage, stage_of(body, known, root, x)?).unwrap_or(stage);
+                stage = join(stage, stage_in(asked, body, known, root, x)?).unwrap_or(stage);
             }
             for c in conditions(body, e) {
-                stage = join(stage, clock_of(body, known, root, c)?).unwrap_or(stage);
+                stage = join(stage, clock_in(asked, body, known, root, c)?).unwrap_or(stage);
             }
             // R-517 (§11.3, §11.4): `sample_tick()` reads the clock of the place that uses it, and an expression that reads it with a value of the parameter kinds that `at` gave a tick
             // (`sample_tick() % 8 == 4 && (p at (sample / 4))`) is of that tick: its time is the time of the tick, not of each `sample`.
@@ -221,7 +238,7 @@ pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
             // R-528 (§11.3, §11.11): an event value with a value of the parameter kinds that `at` gave a tick (`d * (r at sample)`, `d` of an event, `r` of `block`) is of that tick as well: the
             // operand of a tick is in it, so it is not "an expression of the event with no operand of a tick", and `d` is read as the last value at the tick (as in `(d at sample) * r`).
             if stage == Clock::AMBIENT || matches!(stage, Clock::Event(_)) {
-                match clock_of(body, known, root, e) {
+                match clock_in(asked, body, known, root, e) {
                     Ok(read @ Clock::Tick(_)) => stage = read,
                     Ok(read) if stage == Clock::AMBIENT => stage = read,
                     Ok(_) => {}
@@ -265,10 +282,15 @@ fn conditions(body: &Body, e: ExprId) -> Vec<ExprId> {
 /// 付けたクロックを含む）の段のうち速い方"), and the stage of the reader (`sample`) for a value that is not Copy, which is not hoisted
 /// (S-1046 (a)).
 fn cond_clock(body: &Body, known: &Known, root: ExprId, c: ExprId) -> Result<Clock, Fault> {
+    cond_clock_in(&mut Asked::default(), body, known, root, c)
+}
+
+/// [`cond_clock`] in the question `asked`.
+fn cond_clock_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, c: ExprId) -> Result<Clock, Fault> {
     if !body.view.is_copy(body.ty_id(c)?) {
         return Ok(Clock::Sample);
     }
-    clock_of(body, known, root, c)
+    clock_in(asked, body, known, root, c)
 }
 
 /// The guard under a condition of the clock `cc`: the slower of the two. A constant condition is decided before `init` (S-888 (c'): W9-03
@@ -313,7 +335,10 @@ fn decides(
     if cc != Clock::Const {
         return Ok(true);
     }
-    for (x, k, kg) in kids(&body, known, root, e, g).map_err(stop)?.into_iter().skip(1) {
+    // The children that are chosen by a condition (not the condition, the left side or the object itself).
+    for Kid { expr: x, known: k, guard: kg, .. } in
+        kids(&body, known, root, e, g).map_err(stop)?.into_iter().filter(|kid| kid.way.is_some())
+    {
         if makes(&body, &k, root, x, here, kg).map_err(stop)? {
             return Ok(true);
         }
@@ -353,7 +378,7 @@ fn makes(body: &Body, known: &Known, root: ExprId, e: ExprId, here: Clock, guard
     if made == here && kept(body, known, e)? {
         return Ok(true);
     }
-    for (x, k, g) in kids(body, known, root, e, guard)? {
+    for Kid { expr: x, known: k, guard: g, .. } in kids(body, known, root, e, guard)? {
         if makes(body, &k, root, x, here, g)? {
             return Ok(true);
         }
@@ -437,53 +462,93 @@ fn tilde_chain(body: &Body, head: ExprId) -> Result<(Vec<(ExprId, ExprId)>, Expr
     }
 }
 
-/// A child of an expression with the clocks of the names in scope there and the guard on the way to it.
-type Kid = (ExprId, Known, Clock);
+/// How a child is chosen (§11.3, S-1131): the condition that holds on the way to it, which the child is under when it is not an operand. A condition that is not itself under one (the condition of an `if`, the left side of `&&`, the object of a
+/// `match`, the first condition of an `if~`) and what is not under a condition (a branch of an `if~`) have none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    /// The branch of the `if` `cond` that is taken when `cond` is `want`.
+    If { cond: ExprId, want: bool },
+    /// The right side of the `&&` (`want`) or `||` (not `want`) whose left side is `lhs`: it is evaluated when `lhs` is `want`.
+    Short { lhs: ExprId, want: bool },
+    /// The condition `n` (from 1) of the `if~` `head`: it is chosen when the conditions before it are all false.
+    Link { head: ExprId, n: usize },
+    /// The guard of the arm `n` of the `match` or `match~` `m`: no arm before is taken and the pattern `n` matches (§11.5).
+    Guard { m: ExprId, n: usize },
+    /// The body of the arm `n` of the `match` `m`: that arm is taken.
+    Arm { m: ExprId, n: usize },
+    /// The body of the arm `n` of the `match~` `m`, which is no condition position: its binding is the object where the arm is taken and `T.default()` where it is not (S-1131).
+    Binds { m: ExprId, n: usize },
+}
+
+/// A child of an expression: the clocks of the names in scope there, the guard on the way to it, and how it is chosen.
+pub(super) struct Kid {
+    pub(super) expr: ExprId,
+    pub(super) known: Known,
+    pub(super) guard: Clock,
+    pub(super) way: Option<Way>,
+}
 
 /// The children of `e` with the guard on the way to each and the clocks of the names that are in scope there (an arm binding has the
 /// clock of the object): the operands, and for a conditional form its branches, arms and right side under the conditions up to them.
 /// This is the walk of [`walk`] without the values, for the stage a place is in.
 pub(super) fn kids(body: &Body, known: &Known, root: ExprId, e: ExprId, guard: Clock) -> Result<Vec<Kid>, Fault> {
+    kids_in(&mut Asked::default(), body, known, root, e, guard)
+}
+
+/// [`kids`] in the question `asked`.
+pub(super) fn kids_in(
+    asked: &mut Asked,
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    e: ExprId,
+    guard: Clock,
+) -> Result<Vec<Kid>, Fault> {
     use ExprKind as K;
-    let own = |xs: Vec<ExprId>| xs.into_iter().map(|x| (x, known.clone(), guard)).collect::<Vec<_>>();
+    let kid = |expr, known: &Known, guard, way| Kid { expr, known: known.clone(), guard, way };
+    let own = |xs: Vec<ExprId>| xs.into_iter().map(|x| kid(x, known, guard, None)).collect::<Vec<_>>();
     Ok(match &body.ast.expr(e).kind {
         K::If { cond, then, else_, tilde: None } => {
-            let g = after(guard, cond_clock(body, known, root, *cond)?);
+            let g = after(guard, cond_clock_in(asked, body, known, root, *cond)?);
             let mut out = own(vec![*cond]);
-            out.extend([*then].into_iter().chain(*else_).map(|x| (x, known.clone(), g)));
+            out.push(kid(*then, known, g, Some(Way::If { cond: *cond, want: true })));
+            out.extend(else_.map(|x| kid(x, known, g, Some(Way::If { cond: *cond, want: false }))));
             out
         }
         K::If { tilde: Some(_), .. } => {
             // The first condition and every branch are not under a condition; each later condition is under those before it.
             let (links, last) = tilde_chain(body, e)?;
             let (mut out, mut g) = (Vec::new(), guard);
-            for (c, then) in links {
-                out.push((c, known.clone(), g));
-                out.push((then, known.clone(), guard));
-                g = after(g, cond_clock(body, known, root, c)?);
+            for (n, (c, then)) in links.into_iter().enumerate() {
+                out.push(kid(c, known, g, (n > 0).then_some(Way::Link { head: e, n })));
+                out.push(kid(then, known, guard, None));
+                g = after(g, cond_clock_in(asked, body, known, root, c)?);
             }
-            out.push((last, known.clone(), guard));
+            out.push(kid(last, known, guard, None));
             out
         }
-        K::Binary { op: BinOp::And | BinOp::Or, lhs, rhs, .. } => {
-            let g = after(guard, cond_clock(body, known, root, *lhs)?);
-            vec![(*lhs, known.clone(), guard), (*rhs, known.clone(), g)]
+        K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
+            let g = after(guard, cond_clock_in(asked, body, known, root, *lhs)?);
+            vec![
+                kid(*lhs, known, guard, None),
+                kid(*rhs, known, g, Some(Way::Short { lhs: *lhs, want: *op == BinOp::And })),
+            ]
         }
         K::Match { scrutinee, arms, tilde: None } => {
-            let sc = seen_of(body, known, root, *scrutinee)?;
-            let mut acc = after(guard, cond_clock(body, known, root, *scrutinee)?);
+            let sc = seen_of_in(asked, body, known, root, *scrutinee)?;
+            let mut acc = after(guard, cond_clock_in(asked, body, known, root, *scrutinee)?);
             let mut out = own(vec![*scrutinee]);
-            for arm in arms {
+            for (n, arm) in arms.iter().enumerate() {
                 let mut inner = known.clone();
                 for l in body.pat_locals(arm.pat)? {
                     inner.insert(l, sc);
                 }
                 let mut at_body = acc;
                 if let Some(g) = arm.guard {
-                    out.push((g, inner.clone(), acc));
-                    at_body = after(acc, cond_clock(body, &inner, root, g)?);
+                    out.push(kid(g, &inner, acc, Some(Way::Guard { m: e, n })));
+                    at_body = after(acc, cond_clock_in(asked, body, &inner, root, g)?);
                 }
-                out.push((arm.body, inner, at_body));
+                out.push(kid(arm.body, &inner, at_body, Some(Way::Arm { m: e, n })));
                 acc = at_body;
             }
             out
@@ -494,21 +559,21 @@ pub(super) fn kids(body: &Body, known: &Known, root: ExprId, e: ExprId, guard: C
             // and of the guards from the first arm to its own, the fastest of them (S-1131).
             // (A binding is of the clock the choice is decided by, here: `at` in the object or a guard makes the binding of that clock, the
             // stage included, which is more than S-1196 asks for a `match~`; no case reads the difference.)
-            let sc = seen_of(body, known, root, *scrutinee)?;
-            let mut acc = after(guard, cond_clock(body, known, root, *scrutinee)?);
-            let (mut out, mut bound) = (own(vec![*scrutinee]), clock_of(body, known, root, *scrutinee)?);
-            for arm in arms {
+            let sc = seen_of_in(asked, body, known, root, *scrutinee)?;
+            let mut acc = after(guard, cond_clock_in(asked, body, known, root, *scrutinee)?);
+            let (mut out, mut bound) = (own(vec![*scrutinee]), clock_in(asked, body, known, root, *scrutinee)?);
+            for (n, arm) in arms.iter().enumerate() {
                 let locals = body.pat_locals(arm.pat)?;
                 if let Some(g) = arm.guard {
                     let mut seen = known.clone();
                     seen.extend(locals.iter().map(|l| (*l, sc)));
-                    out.push((g, seen.clone(), acc));
-                    let gc = cond_clock(body, &seen, root, g)?;
+                    out.push(kid(g, &seen, acc, Some(Way::Guard { m: e, n })));
+                    let gc = cond_clock_in(asked, body, &seen, root, g)?;
                     (acc, bound) = (after(acc, gc), bound.max(gc));
                 }
                 let mut inner = known.clone();
                 inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));
-                out.push((arm.body, inner, guard));
+                out.push(kid(arm.body, &inner, guard, Some(Way::Binds { m: e, n })));
             }
             out
         }
@@ -519,7 +584,7 @@ pub(super) fn kids(body: &Body, known: &Known, root: ExprId, e: ExprId, guard: C
             });
             own(inits.chain(b.tail).collect())
         }
-        K::Par { var, body: inner, .. } => vec![(*inner, with_index(body, known, var.span)?, guard)],
+        K::Par { var, body: inner, .. } => vec![kid(*inner, &with_index(body, known, var.span)?, guard, None)],
         _ => own(operands(body, e)),
     })
 }
@@ -542,8 +607,8 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
         if matches!(made, Clock::Init | Clock::Block) && kept(body, &known, e)? {
             found = Some(made);
         }
-        match kids(body, &known, root, e, guard)?.into_iter().find(|(x, ..)| holds(*x)) {
-            Some((x, k, g)) if g < Clock::Sample => (e, known, guard) = (x, k, g),
+        match kids(body, &known, root, e, guard)?.into_iter().find(|kid| holds(kid.expr)) {
+            Some(Kid { expr: x, known: k, guard: g, .. }) if g < Clock::Sample => (e, known, guard) = (x, k, g),
             _ => return Ok(found),
         }
     }
@@ -589,7 +654,7 @@ fn free(f: &mut Frame, known: &Known, (root, top): (ExprId, ExprId), e: ExprId, 
         let inside = with_index(&body, known, var.span).map_err(stop)?;
         return f.replicate(e, |_: &()| 0, |f| free(f, &inside, (root, top), *inner, here)).map(drop);
     }
-    for (x, k, _) in kids(&body, known, root, e, Clock::Const).map_err(stop)? {
+    for Kid { expr: x, known: k, .. } in kids(&body, known, root, e, Clock::Const).map_err(stop)? {
         free(f, &k, (root, top), x, here)?;
     }
     // The reads of the bindings of the arms of a `match` of a name are made at each tick too, where the pattern of the arm matches (S-1247, `arm_reads`), after the object's own read.
@@ -616,7 +681,7 @@ pub(super) fn source_clock(body: &Body, e: ExprId) -> Option<Clock> {
 pub(super) fn source_parts(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<(), Stop> {
     let body = f.body;
     let stop = |fault| Stop { fault, at: body.ast.expr(e).span };
-    for (x, k, g) in kids(&body, known, root, e, Clock::Const).map_err(stop)? {
+    for Kid { expr: x, known: k, guard: g, .. } in kids(&body, known, root, e, Clock::Const).map_err(stop)? {
         if stage_of(&body, &k, root, x).map_err(stop)? == here {
             walk(f, &k, root, x, here, g)?;
         } else {
@@ -739,7 +804,7 @@ fn visit(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock, gua
     }
     let (ops, mut early) = (operands(&body, e), Vec::new());
     let mut each = |f: &mut Frame| -> Result<(), Stop> {
-        for (x, k, g) in kids(&body, known, root, e, guard).map_err(stop)? {
+        for Kid { expr: x, known: k, guard: g, .. } in kids(&body, known, root, e, guard).map_err(stop)? {
             visit(f, &k, root, x, here, g)?;
             if let Some(i) = ops.iter().position(|o| *o == x) {
                 if early_ok(&body, &k, root, x, (here, g)).map_err(stop)? {
@@ -1041,8 +1106,13 @@ fn descend(
 /// What a name that stands for `e` is (a `let` of it, an arm binding of it as an object): the stage its value is made in (S-1196) and the clock
 /// it is read at. A derived clock has no read clock here (an error only where a condition reads it).
 pub(super) fn seen_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Seen, Fault> {
-    let stage = stage_of(body, known, root, e)?.rooted();
-    let read = match clock_of(body, known, root, e).map(Clock::rooted) {
+    seen_of_in(&mut Asked::default(), body, known, root, e)
+}
+
+/// [`seen_of`] in the question `asked`.
+fn seen_of_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Seen, Fault> {
+    let stage = stage_in(asked, body, known, root, e)?.rooted();
+    let read = match clock_in(asked, body, known, root, e).map(Clock::rooted) {
         Ok(c) => Some(c),
         Err(Fault::Unavailable(_)) => None,
         Err(fault) => return Err(fault),

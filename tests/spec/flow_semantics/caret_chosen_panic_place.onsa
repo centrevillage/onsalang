@@ -1,0 +1,289 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§3.5"]
+
+// W8-06 Uc0/t: the net for the structural review of the reference evaluator (which expression panics first, and in which stage, where a condition or a chosen binding reads a `^name`). Every flow below panics in more than one place; the PANIC
+// mark says that the call panics, and the stage and the place (the expression that is the first to panic) are the ones that the harness takes from the interpreter and holds the evaluator to (`flow_ref`, the place compared by its span).
+// What each flow's first panic is, from §11.3 (the table of the order in a stage), §11.5 and S-1233:
+// - A part of `init` or `block` is made by its stage, where it is written, in the order of the evaluation of the `let` (§3.5): the arms of a `match~` and the right side of the sum are in the order written (a `match~` arm is no condition position).
+// - A part that reads a `^name`, and one under a condition that reads a `^name` (or the part that reads the binding that such a `match` / `match~` chooses by), is made at the end of its own stage, after the `let`s and the output, in one order with what
+//   the delays save, whatever the stage of the name is (the stage of the part is the one that counts, not that of the `^name`). Of two such parts the first written is the first made (S-1233: "字面の順"); the table says "それを含む遅延の順"
+//   and "入れ子は外が先" of the saves, which could be read to put the part of the outer delay before one written in the inner (o3, o5 and p9 below), and both the interpreter and the evaluator give the written order: that is not claimed here.
+// - A division by a difference of unsigned numbers is a panic for both a zero divisor and a negative difference (an underflow).
+// So the first to panic is the part made where it is written, before every late one. `bl` = 12 in the calls below, and a call of 0 frames makes `init` and `block` and panics there.
+
+const GS4: [U32; 4] = [1, 2, 3, 4]
+const GS6: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const NONE: [U32; 0] = []
+
+// ---- A part with a `^name` of `block` in a delay that is in an arm of a `match~` (the sum after the `match~` has `100 / (10 - ^hb)`, which is `10 - 12`, and every panic here is at the end of `block`, with 0 frames too).
+// o3: the object is `^hb` and the arm's delay has `100 / (12 - ^hb)` (a division by 0), written before `100 / (10 - ^hb)` (`10 - 12`, an underflow): the first written is made first, so the panic is the division by 0.
+// o5: the same with the object `bl`. o7: the arm's delay has `100 / (12 - ^hi)` (`hi` is `init`, 3: 100 / 9, no panic at `init`), so the panic is the same `10 - ^hb` at the end of `block`.
+// o6: the arm's delay has `100 / (12 - bl)`, a part of `block` with no `^name`: it is a panic of `block` where it is written (a `match~` arm is no condition position), before the `100 / (10 - ^hb)` of the end of the stage.
+pub flow o3(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ ^hb { v if v > 5 => prev~((100 / (12 - ^hb)) + x), _ => prev~(x) }) + (100 / (10 - ^hb))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow o5(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ bl { v if v > 5 => prev~((100 / (12 - ^hb)) + x), _ => prev~(x) }) + (100 / (10 - ^hb))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow o6(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ ^hb { v if v > 5 => prev~(100 / (12 - bl) + x), _ => prev~(x) }) + (100 / (10 - ^hb))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow o7(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ ^hb { v if v > 5 => prev~((100 / (12 - ^hi)) + x), _ => prev~(x) }) + (100 / (10 - ^hb))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "o3: the first written of two late parts is made first" {
+  let _ = o3.render(o3.Config { j: 3 }, o3.Params { bl: 12 }, GS6, 8.0) //~ PANIC "o3: the first written of two late parts is made first"
+}
+test "o3z: the same in a call of 0 frames" {
+  let _ = o3.render(o3.Config { j: 3 }, o3.Params { bl: 12 }, NONE, 8.0) //~ PANIC "o3z: the same in a call of 0 frames"
+}
+test "o5: the object is bl" {
+  let _ = o5.render(o5.Config { j: 3 }, o5.Params { bl: 12 }, GS6, 8.0) //~ PANIC "o5: the object is bl"
+}
+test "o5z: the same in a call of 0 frames" {
+  let _ = o5.render(o5.Config { j: 3 }, o5.Params { bl: 12 }, NONE, 8.0) //~ PANIC "o5z: the same in a call of 0 frames"
+}
+test "o6: the part of block with no ^name is made where it is written" {
+  let _ = o6.render(o6.Config { j: 3 }, o6.Params { bl: 12 }, GS6, 8.0) //~ PANIC "o6: the part of block with no ^name is made where it is written"
+}
+test "o6z: the same in a call of 0 frames" {
+  let _ = o6.render(o6.Config { j: 3 }, o6.Params { bl: 12 }, NONE, 8.0) //~ PANIC "o6z: the same in a call of 0 frames"
+}
+test "o7: the part with ^hi of init does not panic at init (100 / 9), the end of block does" {
+  let _ = o7.render(o7.Config { j: 3 }, o7.Params { bl: 12 }, GS6, 8.0) //~ PANIC "o7: the part with ^hi of init does not panic at init (100 / 9), the end of block does"
+}
+test "o7z: the same in a call of 0 frames" {
+  let _ = o7.render(o7.Config { j: 3 }, o7.Params { bl: 12 }, NONE, 8.0) //~ PANIC "o7z: the same in a call of 0 frames"
+}
+
+// ---- The guards and the arms with `^hi` of `init` and `^hb` of `block` joined with a plain `match` (`ps3_0186`, from a random net of the form). `j` is the `init` input, `^hi` = j, `^hb` = bl.
+// The `match` on `^hi` is a late part of the outer delay: its arm is chosen by `v2 < 2` (`init`), and made at the end of `init`: for j = 0 the arm 0, `100 / (12 - 0)` = 8; for j = 3 and j = 7 the arm `_`, `100 / (8 - j)` = 20 and 100;
+// for j = 12 `8 - 12` underflows at `init` (the outer delay's part is made before the one in the arm of the `match~`, whose `100 / (8 - ^hi)` underflows too). The inner delay saves `100 / (8 - j) + x`: 12 + x, 20 + x, 100 + x for j = 0, 3, 7
+// (j = 0: `100 / 8` = 12). So the match~ gives c + the x of the frame before (0 first), the sum with the plain match and `+ x` is saved, and the output is that of the frame before:
+//   j = 0: 0, 9, 23, 25, 27, 29 (the `match~` 0, 13, 14, 15, 16, 17 + 8 + x);  j = 3: 0, 21, 43, 45, 47, 49;  j = 7: 0, 101, 203, 205, 207, 209.
+pub flow ps3_0186(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((((match~ ^hb { _ => prev~((100 / (8 - ^hi)) + x) })) + ((match ^hi { v2 if v2 < 2 => 100 / (12 - v2), _ => 100 / (8 - j) }))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "ps3_0186 c0: j = 0, the arm 0 of the plain match" {
+  let a = ps3_0186.render(ps3_0186.Config { j: 0 }, ps3_0186.Params { bl: 0 }, GS6, 8.0)
+  let w: [U32; 6] = [0, 9, 23, 25, 27, 29]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "ps3_0186 c1: j = 3" {
+  let a = ps3_0186.render(ps3_0186.Config { j: 3 }, ps3_0186.Params { bl: 12 }, GS6, 8.0)
+  let w: [U32; 6] = [0, 21, 43, 45, 47, 49]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "ps3_0186 c2: j = 7" {
+  let a = ps3_0186.render(ps3_0186.Config { j: 7 }, ps3_0186.Params { bl: 3 }, GS6, 8.0)
+  let w: [U32; 6] = [0, 101, 203, 205, 207, 209]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "ps3_0186 c3: j = 12, 8 - 12 underflows at init" {
+  let _ = ps3_0186.render(ps3_0186.Config { j: 12 }, ps3_0186.Params { bl: 7 }, GS6, 8.0) //~ PANIC "ps3_0186 c3: j = 12, 8 - 12 underflows at init"
+}
+
+test "ps3_0186 z0: j = 3 in a call of 0 frames" {
+  let a = ps3_0186.render(ps3_0186.Config { j: 3 }, ps3_0186.Params { bl: 12 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "ps3_0186 z1: j = 7 in a call of 0 frames" {
+  let a = ps3_0186.render(ps3_0186.Config { j: 7 }, ps3_0186.Params { bl: 3 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+// ---- A condition that reads `^hs` (of `sample`) or `^hi` (of `init`) over a part of `init` (the arm of a `match` that is taken is decided by the guards of the arms up to it, the later ones are not asked; §11.5). t9, t12 and t13, where an arm is taken at `init`
+// whatever a later guard reads, are held out of the tree until the evaluator's plan C (W8-06 Uc1b): target/notes/231/w806/ue/c/held/caret_chosen_held.onsa.
+// j = 4, so `j - 4` is 0 and the part `100 / (j - 4)` divides by 0 where it is evaluated; hs = j.
+// t8: `(j > 3) && (^hs > 0)`: the condition reads `^hs` of `sample`, so the part is made at the end of `sample`: a panic of the frame 0, none in a call of 0 frames.
+// t10: the guard of the arm 0 (`v > ^hs`) is of `sample` (4 > 4 is false): the arm 1 `100 / (w - 4)` is the one taken, and its division is a panic of the frame 0, none in 0 frames.
+// t11: `^hi > 3` is true at `init`: `100 / (j - 4)` is made at `init` and panics there (0 frames too); the inner `if ^hs > 0` is not asked.
+pub flow t8(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if (j > 3) && (^hs > 0) { 100 / (j - 4) } else { x }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow t10(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match ^hi { v if v > ^hs => 5, w => 100 / (w - 4) }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow t11(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if ^hi > 3 { 100 / (j - 4) } else { if ^hs > 0 { 5 } else { x } }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "t8: the part under a condition of sample panics at the frame 0" {
+  let _ = t8.render(t8.Config { j: 4 }, t8.Params { bl: 5 }, GS6, 8.0) //~ PANIC "t8: the part under a condition of sample panics at the frame 0"
+}
+test "t8z: no panic in a call of 0 frames" {
+  let a = t8.render(t8.Config { j: 4 }, t8.Params { bl: 5 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+test "t10: the arm 1 is taken by a guard of sample, so the frame 0" {
+  let _ = t10.render(t10.Config { j: 4 }, t10.Params { bl: 5 }, GS6, 8.0) //~ PANIC "t10: the arm 1 is taken by a guard of sample, so the frame 0"
+}
+test "t10z: no panic in a call of 0 frames" {
+  let a = t10.render(t10.Config { j: 4 }, t10.Params { bl: 5 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+test "t11: the condition ^hi > 3 is true at init" {
+  let _ = t11.render(t11.Config { j: 4 }, t11.Params { bl: 5 }, GS6, 8.0) //~ PANIC "t11: the condition ^hi > 3 is true at init"
+}
+test "t11z: the same in a call of 0 frames" {
+  let _ = t11.render(t11.Config { j: 4 }, t11.Params { bl: 5 }, NONE, 8.0) //~ PANIC "t11z: the same in a call of 0 frames"
+}
+
+// ---- The place of the first panic in `block`, `bl` = 12: a part with no `^name` is made where it is written, before every part that a condition or a chosen binding with a `^name` makes at the end of the stage.
+// p1 (a `match~` on `^hb`): the arm's `100 / (bl - 12)` (a division by 0) is written before `100 / (bl - 13)` and a `match~` arm is no condition position, so it is the first. p5 is the same with no `^name` in it.
+// p4 (a plain `match` on `bl` whose guard of the arm 1 reads `^hb`, so the binding `v` of the arm 0 is chosen by it): the part `100 / (v - 12)` is made at the end of `block`, and `100 / (bl - 13)`, written after it, is made where it is written,
+// before: the panic is that of `bl - 13` (an underflow). (p3, the same with a `match~`, is in the held file.)
+pub flow p1(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 5 => prev~((100 / (bl - 12)) + x), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p4(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match bl { v if v > 5 => 100 / (v - 12), w if w > ^hb => 5, _ => x }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p5(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if v > 5 => prev~((100 / (v - 12)) + x), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "p1: the arm of a match~ on ^hb, a part of block made where it is written" {
+  let _ = p1.render(p1.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p1: the arm of a match~ on ^hb, a part of block made where it is written"
+}
+test "p4: the same with a plain match" {
+  let _ = p4.render(p4.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p4: the same with a plain match"
+}
+test "p5: no ^name, the arm first" {
+  let _ = p5.render(p5.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p5: no ^name, the arm first"
+}
+
+// ---- The work of a call that a stage has is done where the call is written (§11.3's table: "呼び出しを書いた位置"), whatever the condition that chooses its arm reads. `gb` is called in the arm of a `match~`, its `let d = 100 / (k - 12)` is a part of
+// its own `block` stage (k = bl = 12: a division by 0), which is done at the call, before the `100 / (bl - 13)` written after the `match~` (an underflow). p7 has the object `^hb`, p8 the object `bl`: the panic is that of `gb` for both.
+flow gb(x: U32 at sample, k: U32 at block) -> U32 at sample {
+  let d: U32 = 100 / (k - 12)
+  x + d
+}
+
+pub flow p7(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 5 => gb~(x, bl), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p8(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if v > 5 => gb~(x, bl), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "p7: the call in the arm of a match~ on ^hb does its work where it is written" {
+  let _ = p7.render(p7.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p7: the call in the arm of a match~ on ^hb does its work where it is written"
+}
+test "p8: the same with the object bl" {
+  let _ = p8.render(p8.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p8: the same with the object bl"
+}
+
+// ---- The order of two late parts, and a late part and a part written after it. bl = 12: `bl - 12` is 0 and `bl - 13` underflows; with no `^hb` the first written is the first made.
+// p9: two delays, one in the other, each with a part of `^hb` (made at the end of `block`): the one written first, the inner delay's `100 / (^hb - 12)`, is the first made (S-1233: "字面の順"): the division by 0.
+// p10: the same with `bl` (no ^name): made where written, the first the division by 0 of the inner delay.
+// p11: two `if`s with the condition `^hb > 3` (both true): their branches are late parts made in the order written, the first `100 / (bl - 12)` (a division by 0).
+// p12: a plain `match` on `bl` with no `^name` (its arm is a part of block made where it is written: `100 / (v - 12)` is the first, a division by 0), then `100 / (bl - 13)` and a `match` with the guard `w > ^hb` (a late part).
+pub flow p9(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(prev~((100 /
+    (^hb - 12)) + x) + (100 /
+    (^hb - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p10(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(prev~((100 /
+    (bl - 12)) + x) + (100 /
+    (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p11(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if ^hb > 3 { 100 /
+    (bl - 12) } else { x }) + (if ^hb > 3 { 100 /
+    (bl - 13) } else { x }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p12(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match bl { v if v > 3 => 100 /
+    (v - 12), _ => x }) + (100 /
+    (bl - 13)) + (match bl { w if w > ^hb => 1, _ => 2 }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "p9: two late parts in two delays" {
+  let _ = p9.render(p9.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p9: two late parts in two delays"
+}
+test "p10: the same with no ^name" {
+  let _ = p10.render(p10.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p10: the same with no ^name"
+}
+test "p11: two branches chosen by a ^name" {
+  let _ = p11.render(p11.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p11: two branches chosen by a ^name"
+}
+test "p12: an arm of block, then a late match" {
+  let _ = p12.render(p12.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p12: an arm of block, then a late match"
+}

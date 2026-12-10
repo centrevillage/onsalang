@@ -103,6 +103,8 @@ mod hoist_tests;
 #[cfg(test)]
 mod instance_tests;
 #[cfg(test)]
+mod kids_tests;
+#[cfg(test)]
 mod limits_tests;
 #[cfg(test)]
 mod multirate_tests;

@@ -1,0 +1,38 @@
+# flow_ref 1 source=tests/spec/flow_semantics/caret_chosen_values.onsa tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
+@ g_or: the guard is false, the arm _ is taken
+render caret_chosen_values.g_or sr=0x41000000 params bl=12 in x=[1 2 3 4]
+out=[0 1 10 12]
+@ g_or: v < 5 holds, the arm 0 is taken
+render caret_chosen_values.g_or sr=0x41000000 params bl=1 in x=[1 2 3 4]
+out=[0 1 103 105]
+@ g_and: the guard is false for bl = 12 and for bl = 3
+render caret_chosen_values.g_and sr=0x41000000 params bl=12 in x=[1 2 3 4]
+out=[0 1 10 12]
+render caret_chosen_values.g_and sr=0x41000000 params bl=3 in x=[1 2 3 4]
+out=[0 1 10 12]
+@ g_or_obj: bl = 12 and bl = 1
+render caret_chosen_values.g_or_obj sr=0x41000000 params bl=12 in x=[1 2 3 4]
+out=[0 1 10 12]
+render caret_chosen_values.g_or_obj sr=0x41000000 params bl=1 in x=[1 2 3 4]
+out=[0 1 103 105]
+@ h2: v > 20 holds
+render caret_chosen_values.h2 sr=0x41000000 params bl=30 in x=[1 2 3 4]
+out=[0 1 103 105]
+@ c1: a plain match on an event in a delay
+render caret_chosen_values.c1 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
+out=[1 4 5 7 10 11 13 16 17 19 22 23]
+@ c2: a match~ on an event in a delay, with a delay in the arm
+render caret_chosen_values.c2 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
+out=[1 2 3 6 8 9 12 14 15 18 20 21]
+@ c3: a match~ with a guard on an event in a delay
+render caret_chosen_values.c3 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
+out=[1 2 3 105 107 108 8 14 15 18 20 21]
+@ c4: a plain match with a guard on an event in a delay
+render caret_chosen_values.c4 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
+out=[1 103 104 106 109 110 13 16 17 19 22 23]
+@ c5: a match~ in a match~ on an event in a delay
+render caret_chosen_values.c5 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
+out=[1 2 3 1005 1007 1008 1011 8 9 17 19 20]
+@ c6: an if~ on an event in a delay
+render caret_chosen_values.c6 sr=0x41000000 in x=[1 2 3 4 5 6 7 8 9 10 11 12]
+out=[1 2 3 55 57 58 61 13 14 17 19 20]

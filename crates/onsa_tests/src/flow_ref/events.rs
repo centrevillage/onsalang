@@ -13,7 +13,7 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 use super::arm_reads::arm_rooted;
 use super::expr::{Frame, Stop};
 use super::flow::{Clock, Known, Seen, Step, clock_of, enter, stage};
-use super::hoist::{caret, field_of, kept, kids, made_at, source_clock, stage_of};
+use super::hoist::{Kid, caret, field_of, kept, kids, made_at, source_clock, stage_of};
 use super::rate::{Bound, chain_of};
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Body, Called, Stage, input_clock, output_stage};
@@ -81,7 +81,7 @@ fn holds_part(body: &Body, known: &Known, root: ExprId, (e, guard): (ExprId, Clo
     if event_part(body, known, root, (e, guard))?.is_some() {
         return Ok(true);
     }
-    for (x, k, g) in kids(body, known, root, e, guard)? {
+    for Kid { expr: x, known: k, guard: g, .. } in kids(body, known, root, e, guard)? {
         if holds_part(body, &k, root, (x, g))? {
             return Ok(true);
         }
@@ -158,7 +158,8 @@ impl<'a> Frame<'a> {
         if in_par && !holds_part(&body, known, root, (e, guard)).map_err(here)? {
             return Ok(());
         }
-        let each = |f: &mut Self| kids.iter().try_for_each(|(x, k, g)| f.default_parts(k, root, (*x, *g), at));
+        let each =
+            |f: &mut Self| kids.iter().try_for_each(|kid| f.default_parts(&kid.known, root, (kid.expr, kid.guard), at));
         match in_par {
             true => self.replicate(e, |_: &()| 0, each).map(drop),
             false => each(self),
@@ -174,7 +175,7 @@ impl<'a> Frame<'a> {
         at: Span,
     ) -> Result<(), Stop> {
         let (body, here) = (self.body, |fault| Stop { fault, at });
-        for (x, kn, g) in kids(&body, known, root, e, Clock::Const).map_err(here)? {
+        for Kid { expr: x, known: kn, guard: g, .. } in kids(&body, known, root, e, Clock::Const).map_err(here)? {
             // The call of another source is a part of its own clock, and the parts in its arguments are of the clocks of theirs: those are walked on into.
             if event_part(&body, &kn, root, (x, g)).map_err(here)?.is_some() {
                 self.default_parts(&kn, root, (x, g), at)?;
@@ -394,7 +395,8 @@ impl<'a> Frame<'a> {
             }
         }
         if let (true, Ok(Target::Local(l))) = (body.names(e), body.target(e)) {
-            let read = known.get(l).and_then(|s| s.read);
+            // The binding of an arm inside `root` is made when the arm is evaluated (`prev~(match d { v => v + 1 })`): what `self.locals` holds of it is the one of the event before, not a name of an event read where the delay is written.
+            let read = known.get(l).and_then(|s| s.read).filter(|_| !body.bound_within(*l, root));
             if let (Some(Clock::Event(_)), Some(v)) = (read, self.locals.get(l)) {
                 out.push((e, replicas[base..].to_vec(), v.clone()));
             }
@@ -403,16 +405,18 @@ impl<'a> Frame<'a> {
         let parts = kids(&body, known, root, e, Clock::Const)?;
         // A read of a name in a `par` is looked up under the index of the replica that reads it (`Frame::eval`), so each replica is walked with its index (only a `par` that reads a name of an event: a `par` of a million replicas that reads `x` only is not).
         let reads = |x: ExprId, k: &Known| holds_event_read(&body, k, x);
-        if matches!(body.ast.expr(e).kind, ExprKind::Par { .. }) && parts.iter().any(|(x, k, _)| reads(*x, k)) {
+        if matches!(body.ast.expr(e).kind, ExprKind::Par { .. }) && parts.iter().any(|kid| reads(kid.expr, &kid.known))
+        {
             let at = body.ast.expr(e).span;
             let replica = |f: &mut Self| {
-                parts.iter().try_for_each(|(x, inner, _)| {
-                    f.reads_of_events(inner, (root, chosen, base), *x, out).map_err(|fault| Stop { fault, at })
+                parts.iter().try_for_each(|kid| {
+                    f.reads_of_events(&kid.known, (root, chosen, base), kid.expr, out)
+                        .map_err(|fault| Stop { fault, at })
                 })
             };
             return self.replicate(e, |_: &()| 0, replica).map(drop).map_err(|stop| stop.fault);
         }
-        for (x, inner, _) in parts {
+        for Kid { expr: x, known: inner, .. } in parts {
             self.reads_of_events(&inner, (root, chosen, base), x, out)?;
         }
         Ok(())

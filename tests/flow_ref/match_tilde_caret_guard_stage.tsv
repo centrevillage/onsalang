@@ -1,0 +1,37 @@
+# flow_ref 1 source=tests/spec/flow_semantics/match_tilde_caret_guard_stage.onsa tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
+@ ka1: 10 > 2 is true, the arm 0 is taken with v = 10 and 100 / 0 panics at init
+render match_tilde_caret_guard_stage.ka sr=0x41000000 cfg k=10 j=4 in x=[1 2 3 4 5 6]
+panic init
+@ ka2: the same in a call of 0 frames (init runs)
+render match_tilde_caret_guard_stage.ka sr=0x41000000 cfg k=10 j=4 in x=[]
+panic init
+@ kd1: 10 > 5 is true, the arm 0 is taken and panics at block
+render match_tilde_caret_guard_stage.kd sr=0x41000000 cfg k=10 params bl=10 in x=[1 2 3 4 5 6]
+panic block
+@ kd2: the same in a call of 0 frames (block runs)
+render match_tilde_caret_guard_stage.kd sr=0x41000000 cfg k=10 params bl=10 in x=[]
+panic block
+@ kc: 10 > 20 is false
+render match_tilde_caret_guard_stage.kc sr=0x41000000 cfg k=10 j=40 in x=[1 2 3 4 5 6]
+out=[0 0 11 12 13 14]
+@ kc1: 10 > 2 is true, the arm 0 is taken and panics at the frame 0
+render match_tilde_caret_guard_stage.kc sr=0x41000000 cfg k=10 j=4 in x=[1 2 3 4 5 6]
+panic sample 0
+@ kc2: the same in a call of 0 frames has no frame, so no panic
+render match_tilde_caret_guard_stage.kc sr=0x41000000 cfg k=10 j=4 in x=[]
+out=[]
+@ kb: 10 > 20 is false
+render match_tilde_caret_guard_stage.kb sr=0x41000000 cfg j=40 params bl=10 in x=[1 2 3 4 5 6]
+out=[0 0 11 12 13 14]
+@ kb0: the same in a call of 0 frames
+render match_tilde_caret_guard_stage.kb sr=0x41000000 cfg j=40 params bl=10 in x=[]
+out=[]
+@ kb1: 10 > 2 is true, the arm 0 is taken and panics at block
+render match_tilde_caret_guard_stage.kb sr=0x41000000 cfg j=4 params bl=10 in x=[1 2 3 4 5 6]
+panic block
+@ kb2: the same in a call of 0 frames
+render match_tilde_caret_guard_stage.kb sr=0x41000000 cfg j=4 params bl=10 in x=[]
+panic block
+@ kg1: the guard of the arm 0 holds (10 > 2), so v = 10 and the part of init panics at init
+render match_tilde_caret_guard_stage.kg sr=0x41000000 cfg k=10 j=4 params bl=40 in x=[1 2 3 4 5 6]
+panic init
