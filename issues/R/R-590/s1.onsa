@@ -1,0 +1,27 @@
+use std.text.FixedStr
+
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+pub enum W {
+  L(Q),
+  M,
+  N(Q, U32),
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn f(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D, "abc") => 100,
+    _ => 400,
+  }
+}
+test "t" {
+  assert 1 == 1
+}
