@@ -540,7 +540,7 @@ pub(crate) fn lower_match_with(
     for i in 0..arms.len() {
         exits.push(lower_arm(lw, cx, (arms, i), (&place, how), (result, span), body)?);
     }
-    stmts.push(stmt(span, StmtKind::Exits(exits)));
+    stmts.push(stmt(span, StmtKind::exits(span, exits)));
     // The general path gives no value yet (R-06): its result is assigned in
     // the arms but never declared. A `match` whose value is not used (a
     // statement, a `()` match) keeps this path; W8-06 lowers the value.
@@ -590,7 +590,7 @@ fn lower_arm(
         _ => {}
     }
     if !diverges {
-        body_stmts.push(stmt(span, StmtKind::Leave));
+        body_stmts.push(stmt(span, StmtKind::Leave(None)));
     }
     match arm.guard {
         Some(g) => {

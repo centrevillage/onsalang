@@ -111,8 +111,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 self.close("}");
                 Ok(())
             }
-            StmtKind::Exits(arms) => self.exits(arms),
-            StmtKind::Leave => {
+            // Of a value: W8-06 U5.
+            StmtKind::Leave(Some(_)) => Err(internal("a `Leave` of a value")),
+            StmtKind::Leave(None) => {
                 let flag = self.exits.last().ok_or_else(|| internal("a `Leave` in no `Exits`"))?;
                 self.line(&format!("{flag} = true;"));
                 Ok(())
@@ -301,6 +302,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), None)
             }
+            // Of a value: W8-06 U5.
+            ExprKind::Exits { arms } if e.ty == Types::UNIT => self.exits(arms),
+            ExprKind::Exits { .. } => Err(internal("an `Exits` of a value")),
             // Built in a temporary, which nothing reads.
             ExprKind::Build { .. } => {
                 let t = self.named(e)?;

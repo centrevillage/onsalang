@@ -199,7 +199,8 @@ impl<'a> V<'a> {
             StmtKind::If(..) => "the condition of an `if`",
             StmtKind::While(..) => "the condition of a `while`",
             StmtKind::ForRange { .. } => "the ends of a `for`",
-            StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Exits(_) | StmtKind::Leave => "a statement",
+            StmtKind::Break(_) | StmtKind::Continue(_) => "a statement",
+            StmtKind::Leave(_) => "a `leave`",
             StmtKind::Drop { .. } => "a `drop`",
         };
         let assign = matches!(s.kind, StmtKind::Assign(..)).then(|| n.begin()).map(|m| (m, m.1.writes));

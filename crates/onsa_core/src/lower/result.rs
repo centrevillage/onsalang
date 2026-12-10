@@ -5,14 +5,12 @@
 //! and how the body makes it (`ResultBy`).
 
 use crate::ir::*;
-use crate::owns::ends;
 use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
 
 /// What [`returned`] finds in a body.
 pub(crate) struct Returned<'a> {
     /// The tails of the values returned: of each `Return(Some(e))` and of
-    /// the body's value, `e` or, of a form, its tails (`owns::ends`); a
-    /// panic gives none.
+    /// the body's value, its tails (`owns::tails`); a panic gives none.
     pub tails: Vec<&'a Expr>,
     /// Of the local asked about: a `Let` of it, and a use of it by name
     /// (a read, the root of a place, a `Let`).
@@ -31,15 +29,7 @@ pub(crate) fn returned(body: &Block, l: Option<LocalId>) -> Returned<'_> {
 }
 
 fn tails<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
-    match &e.kind {
-        ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } => {
-            let mut blocks = Vec::new();
-            ends(e, &mut blocks);
-            out.extend(blocks.iter().filter_map(|b| b.value.as_deref()));
-        }
-        ExprKind::Panic { .. } => {}
-        _ => out.push(e),
-    }
+    crate::owns::tails(e, &mut |v| out.push(v));
 }
 
 fn block<'a>(b: &'a Block, l: Option<LocalId>, r: &mut Returned<'a>) {

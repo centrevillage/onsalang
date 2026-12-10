@@ -118,7 +118,9 @@ macro_rules! lists {
             use Eval::{Always, Conditional, Loop};
             let read = |e| $child::Expr(e, Always, Role::Read);
             match &$($m)? s.kind {
-                StmtKind::Let(_, e) | StmtKind::Return(Some(e)) => f($child::Expr(e, Always, Role::Dest)),
+                StmtKind::Let(_, e) | StmtKind::Return(Some(e)) | StmtKind::Leave(Some(e)) => {
+                    f($child::Expr(e, Always, Role::Dest))
+                }
                 StmtKind::Assign(p, e) => {
                     f($child::Expr(e, Always, Role::Dest));
                     f($child::Place(p, PlaceRole::Write));
@@ -140,8 +142,7 @@ macro_rules! lists {
                     f(read(hi));
                     f($child::Block(b, Scope::Opens, Loop));
                 }
-                StmtKind::Exits(arms) => arms.$iter().for_each(|b| f($child::Block(b, Scope::Opens, Conditional))),
-                StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(None) | StmtKind::Leave => {}
+                StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(None) | StmtKind::Leave(None) => {}
             }
         }
 
@@ -212,6 +213,7 @@ macro_rules! lists {
                     blocks.for_each(|b| f($child::Block(b, Scope::Opens, Conditional)));
                 }
                 ExprKind::Block(b) => f($child::Block(b, Scope::Inline, Always)),
+                ExprKind::Exits { arms } => arms.$iter().for_each(|b| f($child::Block(b, Scope::Opens, Conditional))),
                 ExprKind::Build { body, .. } => f($child::Block(body, Scope::Opens, Eval::Loop)),
                 ExprKind::Move(p) => f($child::Place(p, PlaceRole::Move)),
                 ExprKind::Dup(p) => f($child::Place(p, PlaceRole::Dup)),
@@ -245,6 +247,34 @@ fn arg_role(mode: Mode) -> Role {
 
 lists!(Child, Part, iter, stmt_children, place_children, expr_children, block_children);
 lists!(ChildMut, PartMut, iter_mut, stmt_children_mut, place_children_mut, expr_children_mut, block_children_mut, mut);
+
+/// The blocks of `arms`, the arms of an `Exits`, that end in a `Leave` of
+/// it, to `f`, in order: an arm, or a block of an `If` that ends one, each
+/// of no value (V-07), so none of an `Exits` in them. The one reading of
+/// the `Leave`s of an `Exits` (D-15): its value is the value of one of them
+/// ([`left`]). O(the `If`s at the ends of its arms).
+pub fn leaving<'a>(arms: &'a [Block], f: &mut dyn FnMut(&'a Block)) {
+    arms.iter().for_each(|b| leaving_end(b, f));
+}
+
+fn leaving_end<'a>(b: &'a Block, f: &mut dyn FnMut(&'a Block)) {
+    match b.stmts.last().map(|s| &s.kind).filter(|_| b.value.is_none()) {
+        Some(StmtKind::Leave(_)) => f(b),
+        Some(StmtKind::If(_, x, y)) => {
+            leaving_end(x, f);
+            leaving_end(y, f);
+        }
+        _ => {}
+    }
+}
+
+/// The value of the `Leave` block `b` ends in ([`leaving`]), if it has one.
+pub fn left(b: &Block) -> Option<&Expr> {
+    match b.stmts.last().map(|s| &s.kind) {
+        Some(StmtKind::Leave(v)) => v.as_ref(),
+        _ => None,
+    }
+}
 
 /// The node a child is a part of, for [`stand`]: of the value of a block, `Block`.
 #[derive(Debug, Clone, Copy)]
@@ -296,12 +326,12 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
         Of::Block => (Stand::Root, dest),
         Of::Place => (Stand::Tree, false),
         Of::Stmt(s) => match s.kind {
-            StmtKind::Let(..) | StmtKind::Assign(..) | StmtKind::Expr(_) | StmtKind::Return(_) => {
+            StmtKind::Let(..) | StmtKind::Assign(..) | StmtKind::Expr(_) | StmtKind::Return(_) | StmtKind::Leave(_) => {
                 (Stand::Root, role == Role::Dest)
             }
             StmtKind::If(..) | StmtKind::While(..) | StmtKind::ForRange { .. } => (Stand::Tree, false),
             StmtKind::Alias(..) | StmtKind::Break(_) | StmtKind::Continue(_) => (Stand::Tree, false),
-            StmtKind::Exits(_) | StmtKind::Leave | StmtKind::Drop { .. } => (Stand::Tree, false),
+            StmtKind::Drop { .. } => (Stand::Tree, false),
         },
         Of::Expr(e) => match shape(e) {
             Shape::Form => (Stand::Own, false),
@@ -318,7 +348,7 @@ pub fn stand(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool
 /// What a node is to the normal form (W8-03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// A form of statements: `Block`, `IfExpr`, `Switch`, `Build`.
+    /// A form of statements: `Block`, `IfExpr`, `Switch`, `Exits`, `Build`.
     Form,
     /// A literal of an aggregate, made where its value goes.
     Literal,
@@ -331,7 +361,11 @@ pub enum Shape {
 /// What `e` is to the normal form; without a `_`, so that a new node must say.
 pub fn shape(e: &Expr) -> Shape {
     match e.kind {
-        ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Build { .. } => Shape::Form,
+        ExprKind::Block(_)
+        | ExprKind::IfExpr { .. }
+        | ExprKind::Switch { .. }
+        | ExprKind::Exits { .. }
+        | ExprKind::Build { .. } => Shape::Form,
         ExprKind::Struct { .. }
         | ExprKind::Variant { .. }
         | ExprKind::Array(_)
@@ -401,6 +435,7 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::Repeat { .. }
         | ExprKind::Tuple(_)
         | ExprKind::IfExpr { .. }
+        | ExprKind::Exits { .. }
         | ExprKind::Block(_)
         | ExprKind::Build { .. }
         | ExprKind::Move(_)
@@ -439,6 +474,7 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::Tuple(_)
         | ExprKind::IfExpr { .. }
         | ExprKind::Switch { .. }
+        | ExprKind::Exits { .. }
         | ExprKind::Block(_)
         | ExprKind::Build { .. }
         | ExprKind::Move(_)
@@ -538,7 +574,7 @@ pub fn stmt_written(s: &Stmt) -> Option<&Place> {
         StmtKind::Assign(p, _) | StmtKind::Drop { place: p, .. } => Some(p),
         StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::While(..) => None,
         StmtKind::ForRange { .. } | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Return(_) => None,
-        StmtKind::Exits(_) | StmtKind::Leave => None,
+        StmtKind::Leave(_) => None,
     }
 }
 

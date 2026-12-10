@@ -184,7 +184,7 @@ fn wt(b: Vec<Stmt>) -> Stmt {
 }
 
 fn ex(arms: Vec<Vec<Stmt>>) -> Stmt {
-    st(StmtKind::Exits(arms.into_iter().map(blk).collect()))
+    st(StmtKind::exits(sp(), arms.into_iter().map(blk).collect()))
 }
 
 /// `some() && { stmts; true }`.
@@ -287,7 +287,7 @@ fn v04_lets_a_hoisted_local_be_dropped_if_live_out_of_its_scope() {
 /// Each rule broken alone (memo 6.1, 1 to 13).
 #[test]
 fn v11_rejects_each_rule_broken_alone() {
-    let lv = || st(StmtKind::Leave);
+    let lv = || st(StmtKind::Leave(None));
     let cases: Vec<(Vec<Stmt>, &str)> = vec![
         // 1 to 3: a read, a second move, a drop past a move (R1, R3).
         (vec![l(A), m(whole(A)), u(A)], "the local `a` read after a move or a drop"),
@@ -423,7 +423,7 @@ fn v11_rejects_a_drop_of_parts_that_reads_its_value_dropped() {
 /// one defined again live).
 #[test]
 fn v11_accepts_the_paths_that_leave_a_local_live_where_it_is_used() {
-    let lv = || st(StmtKind::Leave);
+    let lv = || st(StmtKind::Leave(None));
     let brk = || st(StmtKind::Break(0));
     let tail = |p: u32| Block { stmts: vec![], value: Some(Box::new(local(p))) };
     let tails = Expr::new(tys().h, sp(), ExprKind::IfExpr { cond: Box::new(some()), then: tail(H_), else_: tail(R_) });
@@ -689,7 +689,7 @@ fn v11_requires_no_local_live_where_it_leaks() {
         (vec![wh(vec![l(A), if_(vec![brk(0)], vec![]), d(a())])], live(jump)),
         (vec![wh(vec![l(A), if_(vec![cont(0)], vec![]), d(a())])], live(jump)),
         (vec![wh(vec![l(A), wh(vec![if_(vec![brk(1)], vec![])]), d(a())])], live(jump)),
-        (vec![ex(vec![vec![l(A), st(StmtKind::Leave)]])], live(jump)),
+        (vec![ex(vec![vec![l(A), st(StmtKind::Leave(None))]])], live(jump)),
         (vec![l(A), ret()], live(exit)),
         (vec![l(A), wh(vec![ret_if()]), d(a())], live(exit)),
         (vec![l(A), wh(vec![wh(vec![ret_if()]), if_(vec![i(a())], vec![])]), i(a())], may(exit)),
@@ -1879,7 +1879,7 @@ impl Text {
             N::J(b, n) => st(if *b { StmtKind::Break(u32::from(*n)) } else { StmtKind::Continue(u32::from(*n)) }),
             N::R => ret(),
             N::P => panic(Vec::new()),
-            N::Lv => st(StmtKind::Leave),
+            N::Lv => st(StmtKind::Leave(None)),
             N::If(a, b) => if_(self.stmts(a), self.stmts(b)),
             N::IfC(c, a, b) => st(StmtKind::If(cond(self, c), blk(self.stmts(a)), blk(self.stmts(b)))),
             N::Wh(b) => wh(self.stmts(b)),

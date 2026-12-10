@@ -69,6 +69,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             | ExprKind::Tuple(_)
             | ExprKind::IfExpr { .. }
             | ExprKind::Switch { .. }
+            | ExprKind::Exits { .. }
             | ExprKind::Block(_)
             | ExprKind::Build { .. }
             | ExprKind::Move(_)

@@ -10,9 +10,10 @@
 //! an `inout` argument are read where they are, and the values a panic
 //! shows ([`Eval::Observed`]) are not evaluated by the backends: no copy.
 //!
-//! At such a place, the tails of the value (`owns::ends`: of a block, an
-//! `if` and a `switch`, the values of their arms, nested or not; a panic and
-//! an arm that leaves give none) are looked at once. A tail that reads the
+//! At such a place, the tails of the value (`owns::tails`: of a block, an
+//! `if` and a `switch`, the values of their arms, nested or not, of an
+//! `Exits` those of its `Leave`s, judged with it; a panic and an arm that
+//! leaves give none) are looked at once. A tail that reads the
 //! place an assignment writes is not written (C's `same_path`, R-539), and
 //! is no tail here. One copy is counted for the whole choice, however its
 //! tree is shaped, when a tail at least is copied: its bytes read from where
@@ -31,10 +32,8 @@
 
 use crate::ir::{Block, Expr, ExprKind, FnId, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
 use crate::layout::size_align;
-use crate::owns::ends;
-use crate::walk::{
-    Child, Eval, Part, Role, Shape, block_children, expr_children, place_children, shape, stmt_children,
-};
+use crate::owns::tails as tails_of;
+use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
 
 pub fn collect(m: &Module) -> Vec<MoveSite> {
     let mut out = Vec::new();
@@ -103,8 +102,10 @@ impl Cx<'_> {
             StmtKind::Return(_) => self.ret,
             _ => None,
         };
+        // The value of a `Leave` is a tail of its `Exits`, judged with it.
+        let judged = matches!(s.kind, StmtKind::Leave(_));
         stmt_children(s, &mut |c| match c {
-            Child::Expr(x, _, r) => self.expr(x, r, dest, false),
+            Child::Expr(x, _, r) => self.expr(x, r, dest, judged),
             c => self.child(c, false),
         });
     }
@@ -112,13 +113,8 @@ impl Cx<'_> {
     /// The one copy of `e`, put where it goes or given by `move`, if any of
     /// its tails is copied.
     fn site(&mut self, e: &Expr, role: Role, dest: Option<&Place>) {
-        let mut blocks = Vec::new();
-        let tails: Vec<&Expr> = if shape(e) == Shape::Form {
-            ends(e, &mut blocks);
-            blocks.iter().filter_map(|b| b.value.as_deref()).collect()
-        } else {
-            vec![e]
-        };
+        let mut tails = Vec::new();
+        tails_of(e, &mut |v| tails.push(v));
         let itself = |v: &&Expr| dest.zip(v.read_place()).is_some_and(|(p, q)| p.same_path(&q));
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
         let Some(one) = tails.iter().find_map(|v| self.copied(v)) else { return };

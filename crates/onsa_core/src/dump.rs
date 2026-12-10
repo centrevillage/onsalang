@@ -352,15 +352,14 @@ impl<'a> Dumper<'a> {
                 self.out.push(' ');
                 self.block(b);
             }
-            // `exits { … } or { … }`: the arms in order, until one leaves.
-            StmtKind::Exits(arms) => {
-                self.out.push_str("exits");
-                for (i, b) in arms.iter().enumerate() {
-                    self.out.push_str(if i == 0 { " " } else { " or " });
-                    self.block(b);
+            // `leave`, `leave v` of an `Exits` of a value.
+            StmtKind::Leave(v) => {
+                self.out.push_str("leave");
+                if let Some(v) = v {
+                    self.out.push(' ');
+                    self.expr(v);
                 }
             }
-            StmtKind::Leave => self.out.push_str("leave"),
             // `drop x`, `drop if_live x`, `drop x via __drop.N3_t.P` of a `Parts` type.
             StmtKind::Drop { place, when, via } => {
                 self.out.push_str(match when {
@@ -665,6 +664,14 @@ impl<'a> Dumper<'a> {
                 self.block(then);
                 self.out.push_str(" else ");
                 self.block(else_);
+            }
+            // `exits { … } or { … }`: the arms in order, until one leaves.
+            ExprKind::Exits { arms } => {
+                self.out.push_str("exits");
+                for (i, b) in arms.iter().enumerate() {
+                    self.out.push_str(if i == 0 { " " } else { " or " });
+                    self.block(b);
+                }
             }
             ExprKind::Switch { scrutinee, arms, default } => {
                 let names: Vec<String> = match self.m.tys.kinds().get(scrutinee.ty.index()) {

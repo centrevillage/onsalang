@@ -3,7 +3,8 @@
 //! own, and the local that names it owns nothing (`LocalKind::Unowned`).
 //! The one choice of the lowering and of the normalization, where they name
 //! a value, and the tails V-11 reads of a `Let` of an `Unowned` (D-15);
-//! and the `Move` of a value taken ([`taken`]).
+//! and the `Move` of a value taken ([`taken`]). The values a value may
+//! give, of an `Exits` too ([`tails`]).
 
 use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, LocalKind, Stmt, StmtKind};
 
@@ -97,6 +98,28 @@ macro_rules! tails {
 
 tails!(ends, end, iter, as_deref);
 tails!(ends_mut, end_mut, iter_mut, as_deref_mut, mut);
+
+/// The values `e` may give, each to `f`: of a block, an `if` and a
+/// `switch`, of their tails ([`ends`]), of an `Exits`, of the values of its
+/// `Leave`s (`walk::leaving`), each of those of its own; of a panic, none;
+/// else `e`. The one reading of the copies counted (`lower::moves`), the
+/// NRVO (`lower::result`) and what a value made in place reads
+/// (`paths::built_reads`). An `Exits` is of no `Unowned` ([`let_kind`]): a
+/// `Leave` takes its value (V-11's R13).
+pub(crate) fn tails<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
+    match &e.kind {
+        ExprKind::Exits { arms } => crate::walk::leaving(arms, &mut |b| {
+            crate::walk::left(b).into_iter().for_each(|v| tails(v, f));
+        }),
+        ExprKind::Panic { .. } => {}
+        _ if forks(e) => {
+            let mut blocks = Vec::new();
+            ends(e, &mut blocks);
+            blocks.iter().filter_map(|b| b.value.as_deref()).for_each(|v| tails(v, f));
+        }
+        _ => f(e),
+    }
+}
 
 /// Whether `e` gives the value of one of its blocks.
 pub(crate) fn forks(e: &Expr) -> bool {

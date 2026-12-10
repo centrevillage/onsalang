@@ -111,6 +111,7 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
         ExprKind::Array(_) | ExprKind::Repeat { .. } | ExprKind::Tuple(_) | ExprKind::IfExpr { .. } => None,
         ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Build { .. } | ExprKind::Panic { .. } => None,
+        ExprKind::Exits { .. } => None,
         // Its place is a child of a place ([`reads`]).
         ExprKind::Move(_) | ExprKind::Dup(_) => None,
     }
@@ -222,7 +223,7 @@ pub fn reads(t: &Table, c: Child<'_>, tys: &Types, views: &dyn Fn(CTy) -> bool, 
 
 /// The places value `v`, of an aggregate, reads while it is made where it
 /// goes (§12.7, S-76), given to `f` (`None` of one no path knows): of each
-/// tail ([`owns::ends`]), of a call, what each argument passed by its
+/// tail ([`owns::tails`]), of a call, what each argument passed by its
 /// address ([`crate::ir::Mode::by_address`]) or of a type that holds a view
 /// is, and the value it calls of such a type ([`tails`]); of a literal, all it reads ([`reads`]); of a `Build`,
 /// all its body reads and the places it writes ([`crate::writes`]); of a read of a
@@ -235,9 +236,9 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
     if !tys.is_aggregate(v.ty) {
         return;
     }
-    let mut blocks = Vec::new();
-    owns::ends(v, &mut blocks);
-    for e in std::iter::once(v).filter(|v| !owns::forks(v)).chain(blocks.iter().filter_map(|b| b.value.as_deref())) {
+    let mut ends = Vec::new();
+    owns::tails(v, &mut |e| ends.push(e));
+    for e in ends {
         match &e.kind {
             ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => {
                 let callee = match &e.kind {
@@ -270,7 +271,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             ExprKind::Cast(_) | ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {}
             ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::SpanOf(_) => {}
             ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::Panic { .. } => {}
-            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) => {}
+            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. } | ExprKind::Block(_) => {}
         }
     }
 }
@@ -357,6 +358,13 @@ pub(crate) fn tails(
         ExprKind::Block(b) => arms(&mut std::iter::once(b)),
         ExprKind::IfExpr { then, else_, .. } => arms(&mut [then, else_].into_iter()),
         ExprKind::Switch { arms: a, default, .. } => arms(&mut a.iter().map(|a| &a.1).chain(default)),
+        ExprKind::Exits { arms: a } => {
+            let mut read = false;
+            crate::walk::leaving(a, &mut |b| {
+                crate::walk::left(b).into_iter().for_each(|v| read |= tails(t, v, steps, tys, views, f))
+            });
+            read
+        }
         ExprKind::Struct { .. } | ExprKind::Array(_) => {
             let mut read = false;
             expr_children(x, &mut |c| match c {

@@ -19,7 +19,7 @@ pub enum Own {
     /// It may panic, and has no other effect.
     Panics,
     /// An effect: a call, a primitive that writes or allocates, a panic; and
-    /// the forms of statements (`Block`, `IfExpr`, `Switch`, `Build`), which only a
+    /// the forms of statements (`Block`, `IfExpr`, `Switch`, `Exits`, `Build`), which only a
     /// statement position holds once the tree is normal.
     Effect,
     /// It writes a place: a call or a primitive with an `inout` argument.
@@ -79,6 +79,7 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Block(_)
         | ExprKind::IfExpr { .. }
         | ExprKind::Switch { .. }
+        | ExprKind::Exits { .. }
         | ExprKind::Build { .. } => Own::Effect,
     }
 }
@@ -103,7 +104,7 @@ fn binary(op: BinOp, overflow: Overflow, (bits, signed): (u32, bool), rhs: &Expr
     if safe { Own::Pure } else { Own::Panics }
 }
 
-/// Whether `e` is a form of statements (`Block`, `IfExpr`, `Switch`, `Build`), which
+/// Whether `e` is a form of statements (`Block`, `IfExpr`, `Switch`, `Exits`, `Build`), which
 /// [`own`] counts [`Own::Effect`].
 pub fn form(e: &Expr) -> bool {
     shape(e) == Shape::Form
@@ -125,14 +126,12 @@ pub fn stmt(s: &Stmt) -> Own {
         | StmtKind::ForRange { .. }
         | StmtKind::Break(_)
         | StmtKind::Continue(_)
-        | StmtKind::Leave
+        | StmtKind::Leave(_)
         | StmtKind::Return(_)
         // It frees, or calls its `__drop`.
         | StmtKind::Drop { .. } => Own::Effect,
         StmtKind::Assign(..) => Own::Writes,
-        StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) | StmtKind::Exits(_) => {
-            Own::Pure
-        }
+        StmtKind::Let(..) | StmtKind::Alias(..) | StmtKind::Expr(_) | StmtKind::If(..) => Own::Pure,
     }
 }
 

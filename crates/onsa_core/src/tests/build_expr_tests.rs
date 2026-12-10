@@ -154,13 +154,16 @@ fn v36_rejects_each_rule_broken_alone() {
     };
     rejected(&around(st(StmtKind::Break(1))), Rule::V36, "Break(1) out of the body of a `Build`");
     let exits = |s: Stmt| {
-        module(vec![st(StmtKind::Exits(vec![Block {
-            stmts: vec![let_ys(build(I, (3, 3), vec![s], u32_(0))), st(StmtKind::Leave)],
-            value: None,
-        }]))])
+        module(vec![st(StmtKind::exits(
+            sp(),
+            vec![Block {
+                stmts: vec![let_ys(build(I, (3, 3), vec![s], u32_(0))), st(StmtKind::Leave(None))],
+                value: None,
+            }],
+        ))])
     };
     // A `Leave` of an `Exits` around it is no end of an arm (V-07).
-    rejected(&exits(st(StmtKind::Leave)), Rule::V07, "a `Leave` not at the end of an arm of an `Exits`");
+    rejected(&exits(st(StmtKind::Leave(None))), Rule::V07, "a `Leave` not at the end of an arm of an `Exits`");
     // At a position of a tree in the normal form (V-09): an argument.
     let args = vec![Arg { mode: Mode::Borrow, expr: iota(I) }];
     let base = Expr::new(Types::U32, sp(), ExprKind::Prim { prim: crate::prim::Prim::Len, args });
@@ -180,7 +183,7 @@ fn v36_accepts_a_build_where_its_value_goes() {
         else_: Block { stmts: vec![], value: Some(Box::new(iota(J))) },
     };
     let inner = |s: Stmt| st(StmtKind::for_excluded(J, u32_(0), u32_(2), Block { stmts: vec![s], value: None }));
-    let leave = st(StmtKind::Exits(vec![Block { stmts: vec![st(StmtKind::Leave)], value: None }]));
+    let leave = st(StmtKind::exits(sp(), vec![Block { stmts: vec![st(StmtKind::Leave(None))], value: None }]));
     let bodies = [
         vec![let_ys(iota(I))],
         vec![let_ys(iota(I)), st(StmtKind::Assign(Place::Local(YS), iota(J)))],

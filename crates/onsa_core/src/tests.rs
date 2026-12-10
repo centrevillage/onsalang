@@ -20,6 +20,7 @@ mod depth_tests;
 mod discard_tests;
 mod drops_tests;
 mod effects_tests;
+mod exits_value_tests;
 mod fn_value_lower_tests;
 mod fn_value_verify_tests;
 mod from_fn_lift_tests;

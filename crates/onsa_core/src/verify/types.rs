@@ -95,9 +95,8 @@ impl<'a> V<'a> {
             }
             // V-07: of a loop around, found where it leaves (`V::target`).
             StmtKind::Break(_) | StmtKind::Continue(_) => Ok(()),
-            StmtKind::Exits(_) => Ok(()),
             // At the end of an arm of an `Exits` (`V::end`), so in no loop of it.
-            StmtKind::Leave => match self.end {
+            StmtKind::Leave(_) => match self.end {
                 true => Ok(()),
                 false => Err(self.err(Rule::V07, "a `Leave` not at the end of an arm of an `Exits`")),
             },
@@ -473,6 +472,26 @@ impl<'a> V<'a> {
                 }
             }
             ExprKind::Block(b) => self.value_block(b, ty, "block")?,
+            // V-34: one arm or more; each `Leave` of it of a value of its
+            // type, of none of `()` (no path falls through: `scope.rs`).
+            ExprKind::Exits { arms } => {
+                if arms.is_empty() {
+                    return Err(self.err(Rule::V34, "an `Exits` of no arm"));
+                }
+                let mut bad = None;
+                crate::walk::leaving(arms, &mut |b| {
+                    bad = bad.or(match (crate::walk::left(b), ty == Types::UNIT) {
+                        (None, true) => None,
+                        (Some(v), false) if v.ty == ty => None,
+                        (Some(_), true) => Some("a `Leave` of a value, of an `Exits` of `()`"),
+                        (None, false) => Some("a `Leave` of no value, of an `Exits` of a value"),
+                        (Some(_), false) => Some("a `Leave` of a value of another type than its `Exits`"),
+                    })
+                });
+                if let Some(m) = bad {
+                    return Err(self.err(Rule::V34, m));
+                }
+            }
             // V-12: what a `Move` takes is not Copy, what a `Dup` copies is
             // of a `RefCount` type.
             ExprKind::Move(p) | ExprKind::Dup(p) => {

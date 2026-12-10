@@ -340,7 +340,7 @@ impl<'a> V<'a> {
         list: impl FnOnce(&mut dyn FnMut(Child<'a>)),
         var: Option<Var>,
     ) -> R<()> {
-        let exits = matches!(of, Of::Stmt(Stmt { kind: StmtKind::Exits(_), .. }));
+        let exits = matches!(of, Of::Expr(Expr { kind: ExprKind::Exits { .. }, .. }));
         let literal = matches!(of, Of::Stmt(Stmt { kind: StmtKind::While(c, _), .. }) if matches!(c.kind, ExprKind::Lit(Lit::Bool(true))));
         let skip = matches!(of, Of::Expr(Expr { kind: ExprKind::Logic { .. }, .. }));
         let (mut r, mut arms, mut looped, mut k) = (Ok(()), false, false, 0);
@@ -381,6 +381,10 @@ impl<'a> V<'a> {
             }
         });
         r?;
+        // V-34: of an `Exits` of a value, no path reaches the end of its last arm.
+        if exits && !self.reach.dead && matches!(of, Of::Expr(x) if x.ty != Types::UNIT) {
+            return Err(self.err(Rule::V34, "a path falls through the last arm of an `Exits` of a value"));
+        }
         for (open, e) in [(arms, Event::Joined), (looped, Event::Looped), (exits, Event::Exited)] {
             if open {
                 self.event(e)?;
@@ -411,10 +415,9 @@ impl<'a> V<'a> {
             Child::Block(b, scope, eval) => {
                 // V-07: at the end of an arm of an `Exits`, an arm, and a block of an `If` that is.
                 self.end = match of {
-                    Of::Stmt(s) => {
-                        matches!(s.kind, StmtKind::Exits(_)) || self.end && matches!(s.kind, StmtKind::If(..))
-                    }
-                    Of::Expr(_) | Of::Place | Of::Block => false,
+                    Of::Expr(x) => matches!(x.kind, ExprKind::Exits { .. }),
+                    Of::Stmt(s) => self.end && matches!(s.kind, StmtKind::If(..)),
+                    Of::Place | Of::Block => false,
                 };
                 let saved = match var {
                     Some(v) => {

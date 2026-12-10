@@ -179,7 +179,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             // A form only stands at a root (V-09): `root_value`, `assign_to`,
             // `expr_stmt`; a block of a value is in no normal form, at a root neither.
-            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Build { .. } => {
+            ExprKind::IfExpr { .. }
+            | ExprKind::Switch { .. }
+            | ExprKind::Exits { .. }
+            | ExprKind::Block(_)
+            | ExprKind::Build { .. } => {
                 onsa_diag::internal::bug(Some(e.span), "internal C backend error: a form in a tree (V-09)")
             }
             ExprKind::Panic { msg: m, .. } => {

@@ -130,8 +130,8 @@ enum Signal {
     /// Out of the loop past `n` bodies of loops (`StmtKind::Break`).
     Break(u32),
     Continue(u32),
-    /// Out of the innermost `Exits`.
-    Leave,
+    /// Out of the innermost `Exits`, with its value.
+    Leave(Value),
 }
 
 impl Signal {

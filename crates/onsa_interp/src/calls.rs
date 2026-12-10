@@ -63,7 +63,7 @@ impl<'m> Interp<'m> {
     pub(super) fn failure_of(s: Signal, at: Span) -> Failure {
         match s {
             Signal::Fail(f) => *f,
-            Signal::Return(_) | Signal::Break(_) | Signal::Continue(_) | Signal::Leave => {
+            Signal::Return(_) | Signal::Break(_) | Signal::Continue(_) | Signal::Leave(_) => {
                 internal(at, "control flow escaped an evaluation")
             }
         }
@@ -121,7 +121,7 @@ impl<'m> Interp<'m> {
             }
             Err(Signal::Fail(e)) => Err(Signal::Fail(e)),
             // Not out of an initializer into the evaluation that reads it.
-            Err(Signal::Return(_) | Signal::Break(_) | Signal::Continue(_) | Signal::Leave) => {
+            Err(Signal::Return(_) | Signal::Break(_) | Signal::Continue(_) | Signal::Leave(_)) => {
                 internal(init.span, "control flow escaped a `const` initializer")
             }
         }
@@ -227,7 +227,7 @@ impl<'m> Interp<'m> {
         let mut frame = self.bind_params(fn_, args)?;
         match self.exec_block(&mut frame, body) {
             Ok(v) | Err(Signal::Return(v)) => Ok(v),
-            Err(Signal::Break(_) | Signal::Continue(_) | Signal::Leave) => {
+            Err(Signal::Break(_) | Signal::Continue(_) | Signal::Leave(_)) => {
                 internal(f.span, "a `break`, `continue` or `leave` outside its loop or `Exits`")
             }
             Err(e) => Err(e),

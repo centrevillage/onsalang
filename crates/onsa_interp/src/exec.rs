@@ -45,8 +45,7 @@ impl<'m> Interp<'m> {
             StmtKind::Break(n) => Err(Signal::Break(*n)),
             StmtKind::Continue(n) => Err(Signal::Continue(*n)),
             StmtKind::Return(e) => self.exec_return(f, e.as_ref()),
-            StmtKind::Exits(arms) => self.exec_exits(f, arms),
-            StmtKind::Leave => Err(Signal::Leave),
+            StmtKind::Leave(e) => self.exec_leave(f, e.as_ref()),
             StmtKind::Drop { place, when, via } => self.exec_drop(f, place, (*when, *via), (s.span, paired)),
         }
     }
@@ -87,17 +86,30 @@ impl<'m> Interp<'m> {
         Ok(())
     }
 
-    /// The arms in order, until one leaves.
+    /// The arms in order, until one leaves, with the value of its `Leave`;
+    /// past the last arm, of an `Exits` of `()` (V-34), `()`.
     #[inline(never)]
-    fn exec_exits(&self, f: &mut Frame, arms: &[Block]) -> R<()> {
+    fn eval_exits(&self, f: &mut Frame, arms: &[Block], at: &Expr) -> R<Value> {
         for b in arms {
             match self.exec_block(f, b) {
                 Ok(_) => {}
-                Err(Signal::Leave) => break,
+                Err(Signal::Leave(v)) => return Ok(v),
                 Err(e) => return Err(e),
             }
         }
-        Ok(())
+        if at.ty != onsa_core::Types::UNIT {
+            internal(at.span, "a path fell through the last arm of an `Exits` of a value");
+        }
+        Ok(Value::Unit)
+    }
+
+    #[inline(never)]
+    fn exec_leave(&self, f: &mut Frame, e: Option<&Expr>) -> R<()> {
+        let v = match e {
+            Some(e) => self.eval(f, e)?,
+            None => Value::Unit,
+        };
+        Err(Signal::Leave(v))
     }
 
     #[inline(never)]
@@ -281,6 +293,7 @@ impl<'m> Interp<'m> {
             ExprKind::IfExpr { cond, then, else_ } => self.eval_if(f, cond, then, else_),
             ExprKind::Switch { scrutinee, arms, default } => self.eval_switch(f, scrutinee, arms, default, e),
             ExprKind::Block(b) => self.exec_block(f, b),
+            ExprKind::Exits { arms } => self.eval_exits(f, arms, e),
             ExprKind::Build { var, n, body, call } => self.eval_build(f, (*var, *n, *call), body, e),
             ExprKind::Move(p) => self.eval_move(f, p, span),
             ExprKind::Dup(p) => self.eval_place(f, p, span),

@@ -170,8 +170,7 @@ impl<'m> Env<'m> {
             | StmtKind::Break(_)
             | StmtKind::Continue(_)
             | StmtKind::Return(_)
-            | StmtKind::Exits(_)
-            | StmtKind::Leave
+            | StmtKind::Leave(_)
             | StmtKind::Drop { .. } => {}
         }
     }
@@ -268,6 +267,11 @@ impl<'m> Env<'m> {
             ExprKind::Block(b) => self.values([b]),
             ExprKind::IfExpr { then, else_, .. } => self.values([then, else_]),
             ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default)),
+            ExprKind::Exits { arms } => {
+                let mut vs = Vec::new();
+                crate::walk::leaving(arms, &mut |b| vs.extend(crate::walk::left(b)));
+                self.joined(vs.into_iter())
+            }
             ExprKind::Binary { op, lhs, rhs, .. } => self.binary(*op, lhs, rhs, max),
             // A widening keeps the value (§3.3); of a signed or wider type, none.
             ExprKind::Cast(x) => self.interval(x)?.fits(max),
@@ -311,10 +315,12 @@ impl<'m> Env<'m> {
     /// (nothing after runs). Of their values only: a local of a `let` in a
     /// block is defined before (the walks ask after the children).
     fn values<'b>(&self, bs: impl IntoIterator<Item = &'b Block>) -> Option<Iv> {
-        let gives = |b: &&'b Block| {
-            !b.diverges() && b.value.as_ref().is_some_and(|v| !matches!(v.kind, ExprKind::Panic { .. }))
-        };
-        let mut ivs = bs.into_iter().filter(gives).map(|b| self.interval(b.value.as_ref()?));
+        self.joined(bs.into_iter().filter(|b| !b.diverges()).filter_map(|b| b.value.as_deref()))
+    }
+
+    /// The values `vs` can have, of those not a panic, joined; none of none.
+    fn joined<'b>(&self, vs: impl Iterator<Item = &'b Expr>) -> Option<Iv> {
+        let mut ivs = vs.filter(|v| !matches!(v.kind, ExprKind::Panic { .. })).map(|v| self.interval(v));
         let first = ivs.next()??;
         ivs.try_fold(first, |a, b| Some(a.join(b?)))
     }
@@ -554,8 +560,7 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
                 | StmtKind::Break(_)
                 | StmtKind::Continue(_)
                 | StmtKind::Return(_)
-                | StmtKind::Exits(_)
-                | StmtKind::Leave
+                | StmtKind::Leave(_)
                 // Of a type not Copy: of no interval.
                 | StmtKind::Drop { .. } => {}
             }

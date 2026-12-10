@@ -123,8 +123,7 @@ impl<'a> Storage<'a> {
             | StmtKind::Break(_)
             | StmtKind::Continue(_)
             | StmtKind::Return(_)
-            | StmtKind::Exits(_)
-            | StmtKind::Leave => {}
+            | StmtKind::Leave(_) => {}
         }
     }
 
@@ -165,6 +164,11 @@ impl<'a> Storage<'a> {
             ExprKind::Local(l) => self.local(self.root(*l), out),
             ExprKind::Move(p) | ExprKind::Dup(p) => self.local(self.root(p.root()), out),
             _ => {
+                if let ExprKind::Exits { arms } = &e.kind {
+                    return crate::walk::leaving(arms, &mut |b| {
+                        crate::walk::left(b).into_iter().for_each(|v| self.roots(v, out))
+                    });
+                }
                 let values_only = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. });
                 expr_children(e, &mut |c| match c {
                     Child::Expr(x, ..) if !values_only => self.roots(x, out),

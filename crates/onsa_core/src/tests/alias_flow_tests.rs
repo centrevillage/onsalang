@@ -176,7 +176,7 @@ impl Build {
                 StmtKind::Expr(Expr::new(Types::UNIT, sp(), panic))
             }
             N::A => StmtKind::Alias(Q, field(0)),
-            N::Lv => StmtKind::Leave,
+            N::Lv => StmtKind::Leave(None),
             N::If(a, b) => StmtKind::If(some(), blk(self.stmts(a)), blk(self.stmts(b))),
             N::IfC(c, a, b) => {
                 let cond = Block { stmts: self.stmts(c), value: Some(Box::new(some())) };
@@ -197,7 +197,7 @@ impl Build {
                 self.locals.push(Local::value("i", Types::U32));
                 StmtKind::for_excluded(local, n(0), n(2), blk(self.stmts(b)))
             }
-            N::Ex(arms) => StmtKind::Exits(arms.iter().map(|a| blk(self.stmts(a))).collect()),
+            N::Ex(arms) => StmtKind::exits(sp(), arms.iter().map(|a| blk(self.stmts(a))).collect()),
             N::O(..) | N::J(..) => panic!("no form of V-21 `{x:?}`"),
             N::Lg(a) => {
                 let rhs = Expr::new(
@@ -258,8 +258,12 @@ fn has_alias(ns: &[N]) -> bool {
 
 /// Whether V-21 accepts the body; another rule broken is the text's error.
 fn accepted(text: &str, ns: &[N]) -> bool {
-    match verify(&module(ns)) {
-        Ok(()) => true,
+    let m = module(ns);
+    match verify(&m) {
+        Ok(()) => {
+            assert_eq!(leaves_apart(&m), 0, "`{text}`");
+            true
+        }
         Err(e) if e.rule == Rule::V21 => false,
         Err(e) => panic!("`{text}`: {e}"),
     }
@@ -544,12 +548,57 @@ fn v21_is_the_reference_of_the_paths() {
 }
 
 /// Whether V-07 rejects the body; another rule broken is the text's error.
+/// Of an `Exits`, `walk::leaving` gives its `Leave`s where V-07 lets them
+/// stand (W8-06 U3, D-15): all when V-07 accepts, not all when it rejects
+/// one in an `Exits`.
 fn v07(text: &str) -> bool {
-    match verify(&module(&parse(text))) {
+    let m = module(&parse(text));
+    let rejected = match verify(&m) {
         Err(e) if e.rule == Rule::V07 => true,
         Ok(()) => false,
         Err(e) => panic!("`{text}`: {e}"),
+    };
+    assert_eq!(leaves_apart(&m) > 0, rejected && text.starts_with("ex"), "`{text}`");
+    rejected
+}
+
+/// Of each `Exits` in `m`, its `Leave`s (not of an `Exits` in it) that
+/// `walk::leaving` does not give.
+fn leaves_apart(m: &Module) -> usize {
+    use crate::walk::{
+        Child, Eval, Part, Role, Scope, block_children, expr_children, leaving, stmt_children, walk_block,
+    };
+    fn count(c: Child<'_>) -> usize {
+        let mut n = 0;
+        match c {
+            Child::Expr(x, ..) if matches!(x.kind, ExprKind::Exits { .. }) => {}
+            Child::Expr(x, ..) => expr_children(x, &mut |c| n += count(c)),
+            Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| {
+                n += match p {
+                    Part::Stmt(s) => {
+                        let mut k = usize::from(matches!(s.kind, StmtKind::Leave(_)));
+                        stmt_children(s, &mut |c| k += count(c));
+                        k
+                    }
+                    Part::Value(v, r) => count(Child::Expr(v, Eval::Always, r)),
+                }
+            }),
+            Child::Place(..) => {}
+        }
+        n
     }
+    let mut apart = 0;
+    for b in m.fns.iter().filter_map(|f| f.body.as_ref()) {
+        walk_block(b, &mut |e| {
+            if let ExprKind::Exits { arms } = &e.kind {
+                let mut given = 0;
+                leaving(arms, &mut |_| given += 1);
+                apart +=
+                    arms.iter().map(|a| count(Child::Block(a, Scope::Opens, Eval::Conditional))).sum::<usize>() - given;
+            }
+        });
+    }
+    apart
 }
 
 /// A `Leave` stands at the end of an arm of an `Exits`: the last statement

@@ -554,13 +554,10 @@ pub enum StmtKind {
     /// The next turn of that loop, as of [`StmtKind::Break`].
     Continue(u32),
     Return(Option<Expr>),
-    /// The arms in order, until one leaves by a `Leave`: the arms after it
-    /// are not run (the general `match`, R-554: each arm `if test { binds;
-    /// [if guard] { body; Leave } }`). Each arm is a block a backend opens.
-    Exits(Vec<Block>),
     /// Leaves the innermost `Exits` around it, from the end of one of its
-    /// arms (V-07): no loop is between.
-    Leave,
+    /// arms (V-07): no loop is between. Its value is the value of that
+    /// `Exits`, none of one of `()` (V-34).
+    Leave(Option<Expr>),
     /// Ends the value at `place` (W8-04): the kind of drop of its type is not
     /// `None`, and `via` is the generated `__drop` of a `Parts` one, of no
     /// other (V-12); a backend drops a leaf of its kind and calls `via`.
@@ -597,9 +594,14 @@ impl StmtKind {
             StmtKind::Return(_) => Some(Way::Return),
             StmtKind::Break(n) => Some(Way::Break(*n)),
             StmtKind::Continue(n) => Some(Way::Continue(*n)),
-            StmtKind::Leave => Some(Way::Leave),
+            StmtKind::Leave(_) => Some(Way::Leave),
             _ => None,
         }
+    }
+
+    /// The statement of an `Exits` of `()` of `arms` ([`ExprKind::Exits`]).
+    pub fn exits(span: Span, arms: Vec<Block>) -> StmtKind {
+        StmtKind::Expr(Expr::new(Types::UNIT, span, ExprKind::Exits { arms }))
     }
 
     /// `for local in lo..<hi`: the loops the lowering makes.
@@ -1032,6 +1034,14 @@ pub enum ExprKind {
         default: Option<Block>,
     },
     Block(Block),
+    /// The arms in order, until one leaves by a `Leave`: the arms after it
+    /// are not run (the general `match`, R-554: each arm `if test { binds;
+    /// [if guard] { body; leave v } }`). Each arm is a block a backend opens.
+    /// Its value is that of the `Leave` it is left by (`walk::leaving`): of
+    /// a type not `()`, no path falls through its last arm (V-34).
+    Exits {
+        arms: Vec<Block>,
+    },
     /// An array of type `[T; n]` built in place, element by element (V-36):
     /// for `var` in `0..n`, increasing, `body` is evaluated and its value
     /// (of type `T`) made in element `var` of where the value goes; with

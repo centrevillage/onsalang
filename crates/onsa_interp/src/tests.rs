@@ -1452,6 +1452,7 @@ fn a_jump_past_a_body_is_of_the_loop_around() {
 
 mod const_chain;
 mod drops;
+mod exits;
 mod fn_values;
 mod unset;
 
