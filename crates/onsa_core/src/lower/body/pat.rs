@@ -789,10 +789,43 @@ fn lower_arm(
         None => inner.extend(body_stmts),
     }
     let stmts = match test {
-        Some(t) => vec![stmt(span, StmtKind::If(t, Block { stmts: inner, value: None }, Block::default()))],
+        Some(t) => {
+            // Of a test of a part of no atom, on a subject of a leaf to drop,
+            // its tags outside (R-590): V-11 reads them where the arm leaves.
+            let tags = match tags_of(&t) {
+                (Some(tags), true) if lw.m.to_drop(place.ty) => Some(tags),
+                _ => None,
+            };
+            let arm = stmt(span, StmtKind::If(t, Block { stmts: inner, value: None }, Block::default()));
+            vec![match tags {
+                Some(tags) => stmt(span, StmtKind::If(tags, Block { stmts: vec![arm], value: None }, Block::default())),
+                None => arm,
+            }]
+        }
         None => inner,
     };
     Ok(Block { stmts, value: None })
+}
+
+/// Of the test `t` of an arm, its atoms of tags alone ([`Expr::tag_atom`];
+/// `&&` of either side, `||` of both; none: no atom to keep), and whether
+/// a part of it is of no atom (no comparison and no literal: the `==` of a
+/// `FixedStr`, which the normal form evaluates apart, R-590).
+fn tags_of(t: &Expr) -> (Option<Expr>, bool) {
+    match &t.kind {
+        ExprKind::Logic { op, lhs, rhs } => {
+            let ((a, x), (b, y)) = (tags_of(lhs), tags_of(rhs));
+            let both = |a, b| balanced(*op, vec![a, b], t.span);
+            let tags = match (op, a, b) {
+                (_, Some(a), Some(b)) => both(a, b),
+                (LogicOp::And, a, b) => a.or(b),
+                (LogicOp::Or, ..) => None,
+            };
+            (tags, x || y)
+        }
+        ExprKind::Cmp { .. } | ExprKind::Lit(_) => (t.tag_atom().map(|_| t.clone()), false),
+        _ => (None, true),
+    }
 }
 
 /// The locals the guard `g` reads, of the walk of it once.

@@ -24,17 +24,6 @@ pub(super) struct Fact {
     pub(super) all: usize,
 }
 
-/// An atom of a tag, `tag(q) == k`: `q` and `k`.
-fn tag_atom(e: &Expr) -> Option<(&Expr, u32)> {
-    let ExprKind::Cmp { op: CmpOp::Eq, lhs, rhs } = &e.kind else { return None };
-    match (&lhs.kind, &rhs.kind) {
-        (ExprKind::Tag(q), ExprKind::Lit(Lit::Int(k))) | (ExprKind::Lit(Lit::Int(k)), ExprKind::Tag(q)) => {
-            u32::try_from(*k).ok().map(|k| (&**q, k))
-        }
-        _ => None,
-    }
-}
-
 /// The facts `facts` of each place once: of a place twice, the tags of both.
 fn meet(facts: Vec<(Path, CTy, Vec<u32>)>) -> Vec<(Path, CTy, Vec<u32>)> {
     let mut out: Vec<(Path, CTy, Vec<u32>)> = Vec::with_capacity(facts.len());
@@ -101,10 +90,10 @@ impl V<'_> {
         while let Some(e) = stack.pop() {
             match &e.kind {
                 ExprKind::Logic { lhs, rhs, .. } => stack.extend([&**rhs, &**lhs]),
-                _ => atoms.extend(tag_atom(e)),
+                _ => atoms.extend(e.tag_atom()),
             }
         }
-        let one = tag_atom(c).is_some();
+        let one = c.tag_atom().is_some();
         for (q, k) in atoms {
             let Some(paths) = Path::of_expr(&self.aliases, q) else { continue };
             let root = paths.first().map(|p| p.root);
@@ -149,7 +138,7 @@ impl V<'_> {
                 join
             }
             _ => {
-                let Some((q, k)) = tag_atom(c) else { return Vec::new() };
+                let Some((q, k)) = c.tag_atom() else { return Vec::new() };
                 let path = Path::of_expr(&self.aliases, q).and_then(Path::one);
                 path.filter(|p| !p.steps.contains(&Step::Index)).map(|p| (p, q.ty, vec![k])).into_iter().collect()
             }

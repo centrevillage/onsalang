@@ -814,6 +814,19 @@ impl<'m> Parts<'m> {
 }
 
 impl Expr {
+    /// Of an atom of a tag `tag(q) == k` (either order), `q` and `k`: what
+    /// V-11 reads a fact of, and the lowering keeps of the test of an arm
+    /// it wraps (R-590).
+    pub fn tag_atom(&self) -> Option<(&Expr, u32)> {
+        let ExprKind::Cmp { op: CmpOp::Eq, lhs, rhs } = &self.kind else { return None };
+        match (&lhs.kind, &rhs.kind) {
+            (ExprKind::Tag(q), ExprKind::Lit(Lit::Int(k))) | (ExprKind::Lit(Lit::Int(k)), ExprKind::Tag(q)) => {
+                u32::try_from(*k).ok().map(|k| (&**q, k))
+            }
+            _ => None,
+        }
+    }
+
     /// The local at the root of an expression that is a place
     /// ([`Expr::as_place`], then [`Place::root`]), with no place made.
     pub fn place_root(&self) -> Option<LocalId> {

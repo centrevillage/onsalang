@@ -1551,7 +1551,8 @@ fn v11_accepts_the_core_lowered_of_every_kind_of_owned_local() {
 /// W8-04 U6-1: the Core lowered of the general `match` (its tests of tags
 /// under `&&`s, a literal compared too, the arms that fall to the next),
 /// of `?`, of the parts of a `let` and of the overwrites, of the owned `for`
-/// and of the loops (the values of the net of U6/t), passes V-11 in both forms.
+/// and of the loops (the values of the net of U6/t), and of the arms of
+/// W8-06 R-588 and R-590, passes V-11 in both forms.
 #[test]
 fn v11_accepts_the_core_lowered_of_the_general_match_and_try() {
     for src in [
@@ -1559,6 +1560,9 @@ fn v11_accepts_the_core_lowered_of_the_general_match_and_try() {
         include_str!("../../../../tests/spec/values/owned_exits_parts_run.onsa"),
         include_str!("../../../../tests/spec/values/owned_for_paths_run.onsa"),
         include_str!("../../../../tests/spec/values/owned_loops_run.onsa"),
+        // W8-06 R-588 and R-590: choices of different outer variants, the arms of a `FixedStr`.
+        include_str!("../../../../tests/spec/control/pattern_choice_outer_variants_values.onsa"),
+        include_str!("../../../../tests/spec/control/pattern_fixedstr_owned_values.onsa"),
     ] {
         for m in [super::core(src), super::core_unnormalized(src)] {
             let form = m.form;
@@ -2672,5 +2676,46 @@ fn bare_expr(x: &mut Expr) {
     match x.kind {
         ExprKind::Move(Place::Local(l)) => x.kind = ExprKind::Local(l),
         _ => crate::walk::expr_children_mut(x, &mut bare_child),
+    }
+}
+
+/// W8-06 R-590: the lowering wraps the arm of a test of a part of no atom
+/// (the `==` of a `FixedStr`) in an `If` of its tags alone (not of a
+/// literal compared), of both branches of a choice, where the subject holds
+/// a leaf to drop; not where a branch tests no tag (no tag holds in it), nor
+/// where the subject holds none (a Copy subject: its code stays as it was).
+#[test]
+fn the_arm_of_a_test_of_no_atom_is_wrapped_in_its_tags_on_a_subject_of_a_leaf() {
+    let src = "use std.text.FixedStr\n\npub enum Q {\n  A(U32),\n  C(Buf[F32]),\n  D,\n}\n\n\
+pub enum K {\n  A(U32),\n  D,\n}\n\n\
+fn f(move v: (Q, FixedStr[4], U32)) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, \"abc\", 1) | (Q.A(_), \"abd\", _) => 100,\n    _ => 400,\n  }\n}\n\n\
+fn h(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, \"abc\") | (_, \"abd\") => 100,\n    _ => 400,\n  }\n}\n\n\
+fn g(v: (K, FixedStr[4])) -> U32 {\n  match v {\n    (K.D, \"abc\") | (K.A(_), \"abd\") => 100,\n    _ => 400,\n  }\n}\n";
+    let m = super::core_unnormalized(src);
+    // The condition of the `If` of the first arm, and of the one in it if it is all its block.
+    let first = |name: &str| -> (Expr, Option<Expr>) {
+        let body = m.fn_(fn_id(&m, name)).body.as_ref().expect("a body");
+        let exits = body.value.iter().map(|v| &**v).chain(body.stmts.iter().filter_map(|s| match &s.kind {
+            StmtKind::Expr(e) => Some(e),
+            _ => None,
+        }));
+        let Some(ExprKind::Exits { arms }) = exits.map(|e| &e.kind).find(|k| matches!(k, ExprKind::Exits { .. }))
+        else {
+            panic!("no exits in {name}")
+        };
+        let [Stmt { kind: StmtKind::If(c, then, _), .. }] = &arms[0].stmts[..] else { panic!("{name}: {:?}", arms[0]) };
+        let inner = match &then.stmts[..] {
+            [Stmt { kind: StmtKind::If(d, ..), .. }] => Some(d.clone()),
+            _ => None,
+        };
+        (c.clone(), inner)
+    };
+    let (tags, test) = first("t.f");
+    let ExprKind::Logic { op: LogicOp::Or, lhs, rhs } = &tags.kind else { panic!("{tags:?}") };
+    assert!(lhs.tag_atom().is_some_and(|a| a.1 == 2) && rhs.tag_atom().is_some_and(|a| a.1 == 0), "{tags:?}");
+    assert!(test.is_some_and(|t| matches!(t.kind, ExprKind::Logic { op: LogicOp::Or, .. })));
+    for name in ["t.g", "t.h"] {
+        let (test, inner) = first(name);
+        assert!(inner.is_none() && matches!(test.kind, ExprKind::Logic { op: LogicOp::Or, .. }), "{name}: {test:?}");
     }
 }
