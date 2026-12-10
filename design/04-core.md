@@ -27,7 +27,7 @@ pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Field(Box<Expr>, u32), Index(Box<Expr>, Box<Expr>, Bounds),  // Bounds: Checked は境界検査付き、Known は範囲の内と決まった添字（区間の段が示したもの（§9.2）と process のサンプルループの入出力（S-196）。dump は `xs[known i]`）
                 Struct(Ty, Vec<(u32, Expr)>), Array(Vec<Expr>),  // Struct: （欄の番号, 式）を書いた順に（§3.5）
                 Repeat(Box<Expr>, u32), Tuple(Vec<Expr>),
-                Build(LocalId, u32, Block),  // 添字で配列を作る式: 変数の 0..n の増える順に本体の値を宛先の要素に作る（V-36）
+                Build { var: LocalId, n: u32, body: Block, call: bool },  // 添字で配列を作る式: 変数の 0..n の増える順に本体の値を宛先の要素に作る（V-36）。call は展開した `array.from_fn` の無名関数の本体で、その中の panic の calls に呼び出しが入る（R-363。§12.5 の深さには数えない）
                 Unset,  // 書く前の値（Copy の型）: 降下の作る関数の Let の初期化式だけ。要素を書いてから読む（V-27）
                 IfExpr(..), Switch(Box<Expr>, Vec<(Tag, Block)>),  // enum のタグで分岐。束縛は Field で取り出す
                 FnRef(FnId),  // 関数の値（型 FnPtr）
