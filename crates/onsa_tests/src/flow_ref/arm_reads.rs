@@ -9,7 +9,7 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::expr::{Frame, LOW_STACK, Stop};
 use super::flow::{Clock, Known};
-use super::hoist::{field_of, seen_of, stage_of, walk, with_index};
+use super::hoist::{field_of, make_field, seen_of, stage_of, with_index};
 use super::sema_view::Body;
 use super::value::Value;
 
@@ -53,7 +53,7 @@ pub(super) fn from_free(
     let body = f.body;
     let ExprKind::Match { scrutinee, .. } = &body.ast.expr(m).kind else { return Ok(()) };
     let stop = |fault| Stop { fault, at: body.ast.expr(m).span };
-    // An object that is computed is a part that `walk` makes where the `match` is reached (`descend`), and one that an arm binds is read by that arm (`scan`, or `walk` for the body of a `match~`).
+    // An object that is computed is a part that the plan makes where the `match` is reached, and one that an arm binds is read by that arm (`scan`, or the plan for the body of a `match~`).
     let object = chain_root(&body, *scrutinee).filter(|l| known.contains_key(l) && !body.bound_within(*l, top));
     if object.is_none()
         || !matches!(here, Clock::Event(_))
@@ -112,7 +112,7 @@ fn scan(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, roots: &[LocalId]
         return Err(stop(LOW_STACK));
     }
     if field_of(&body, e).is_some_and(|n| matches!(body.target(n), Ok(Target::Local(l)) if roots.contains(l))) {
-        return walk(f, known, root, e, here, Clock::Const);
+        return make_field(f, known, root, e, here);
     }
     if let ExprKind::Par { var, body: inner, .. } = &body.ast.expr(e).kind {
         let inside = with_index(&body, known, var.span).map_err(stop)?;

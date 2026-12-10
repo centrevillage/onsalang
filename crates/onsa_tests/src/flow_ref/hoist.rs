@@ -9,36 +9,29 @@
 //! The stage a part is made at is [`stage_of`] (S-1196: the stage its values decide, `at` seen through, when they are of the parameter kinds alone), and the
 //! clock a condition is decided by is its clock with `at` counted (S-1166: `(d != 0) at sample`, and the name of `let g = (d != 0) at sample`, are `sample`).
 //!
-//! The walk goes down with a *guard*: the fastest of the clocks of the conditions on the way (S-1157 (D'): the condition of an `if`, the object
-//! of a `match` and the patterns and guards of the arms up to the one, the left side of `&&` / `||`). The stage that makes a part is the
-//! fastest of its clock and its guard, and a constant-clock part (a `panic("…")`) is made by the stage of its guard when it has one, else it
-//! stays where it is written (W9-03 makes it at compile time, E0419). A condition that a stage decides (its stage is not after it) is
-//! evaluated here, and only the branch, the arm (its bindings made) or the right side that it takes is walked, so a part that the condition
-//! does not take is not made (a constant condition is decided at a stage only when a part that the stage makes is under it, as the Core
-//! does; else it is evaluated where it is reached); a condition of a later stage (`sample`, or a value that is not Copy, which the reader evaluates) stops the walk:
-//! what is under it is evaluated where it is reached, but a field read of a name at a tick, which is made at each tick whatever the conditions say (S-1197, `free`). An arm binding has the clock of the object of its `match`. The walk goes into the
-//! operands, the arguments, the elements and the fields, the branches and the block expressions (a part that reads a name the block binds
-//! is left where it is), and into the body of a `par~` once for each replica, with its index bound and clocked `init` (§11.5: the index is a
-//! value of `init`; S-1140, provisional: each replica has a value of its own for each part of the body, kept by the replicas it is in).
-//! The body is walked as the rest is, by the same guard and stages, and only when it has a part for the stage (a `par~` of a million replicas
-//! that reads `x` only is not walked at `init`); a `par~` that is a part of the stage as a whole is made as a whole and not walked. A part that
-//! reads a `^name` is of the stage its name is made at (S-1244, `stage_of`) and is made at the end of that stage with what the delays save (`Frame::defer_part`), the name being below; one that holds a call is read where it is written. The order inside a stage is the order the parts are written (S-1233, S-1159): `flow::stage` walks the `let`s in order and
-//! each `let` from the left.
+//! The parts a stage makes, and where, are the plan of `plan.rs` (the walk down the `let` with a *guard*, the fastest of the clocks of the conditions on the way, S-1157 (D'): the stage that makes a part is the fastest of its clock and its guard, and
+//! a constant-clock part (a `panic("…")`) is made by the stage of its guard when it has one, else it stays where it is written, W9-03). This file runs the plan, which has no values: each item is run where the steps that choose it hold (the conditions
+//! and the bindings of the arms on the way to it), and a condition that the stage decides is evaluated once and kept for the run of the stage (`Decided`). What is chosen by a condition that reads a `^name`, or a binding that one chooses, is
+//! made at the end of the stage with what the delays save (`Frame::defer_part`, S-1244): the steps are decided again then, and what they bind is made again from the path, not read from where it was left (`Frame::late_part`). The order inside a
+//! stage is the order the parts are written (S-1233, S-1159): `flow::stage` takes the `let`s in order and each `let` from the left.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use onsa_diag::Span;
-use onsa_sema::Target;
 use onsa_sema::flow_names::{Delay, FlowBuiltin};
-use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
+use onsa_sema::{LocalId, Target, Ty};
+use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, MatchArm, StmtKind};
 
 use super::arm_reads;
 use super::expr::{Frame, LOW_STACK, Stop};
-use super::flow::{Asked, Clock, Known, Seen, clock_in, clock_of, join, seen_local};
+use super::flow::{Asked, Clock, Inst, Known, Seen, clock_in, join, seen_local};
+use super::plan::{Item, Node, Path, Site, StagePlan, stage_plan};
 use super::rate::{args_of, chain_of, port_exprs};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage};
 use super::state::NodeKey;
+use super::value::Value;
 
 /// `sample_tick()` alone, under parentheses and `at`s (S-1210).
 fn tick_alone(body: &Body, e: ExprId) -> bool {
@@ -70,54 +63,15 @@ fn atom(body: &Body, e: ExprId) -> bool {
 /// Does `e` hold a `^name` that counts (§11.3, S-1249: "対象とガードの中の、入れ子の遅延の第 1 引数の中の `^名前` は、その遅延の出力なので数えない")? The `^name` in the first argument of a delay inside `e` is the output of that delay, not read by `e`:
 /// `prev~(^d)` is a delay of the clock of `d` and holds no `^name` that moves what it is in. (`feedback` is every `^name`, which the loops of the clocks follow.)
 pub(super) fn caret(body: &Body, e: ExprId) -> bool {
-    caret_where(body, e, &mut |_| true)
-}
-
-/// [`caret`] with a test of the `^name` itself: does `e` hold one that counts and that `test` takes?
-fn caret_where(body: &Body, e: ExprId, test: &mut dyn FnMut(ExprId) -> bool) -> bool {
     if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) {
-        return test(e);
+        return true;
     }
     let head = chain_of(body, e).ok().flatten().map_or(e, |c| c.head);
     let first = match (matches!(body.ast.expr(head).kind, ExprKind::Call { .. }), body.called(head)) {
         (true, Ok(Called::Builtin(FlowBuiltin::Delay(_)))) => args_of(body, head).into_iter().nth(Delay::SAVED),
         _ => None,
     };
-    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret_where(body, x, &mut *test))
-}
-
-/// Where the `^name`s that the conditions of `e` read (`conditions`: the condition of an `if`, the left side of `&&` / `||`, the object and the guards of a `match`) are made, against the stage `here`.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Made {
-    Before,
-    Here,
-    After,
-}
-
-/// The latest of the stages that make the `^name`s the conditions of `e` read, against `here`. The value of one of a later stage is not there where the walk is, and one of this stage has it at the end of the stage only (S-1244: it is of the end of its
-/// stage), so what the condition chooses is decided there (§11.3, the table of the order in a stage: "その位置を選ぶ条件に `^名前` を書いたもの"); a branch or an arm is read where it is reached by a stage after the `let` of the name.
-fn caret_stage(body: &Body, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<Made, Fault> {
-    made_by(body, known, root, &conditions(body, e), here)
-}
-
-/// [`caret_stage`] of the expressions `parts` themselves.
-fn made_by(body: &Body, known: &Known, root: ExprId, parts: &[ExprId], here: Clock) -> Result<Made, Fault> {
-    let mut names = Vec::new();
-    for c in parts {
-        caret_where(body, *c, &mut |x| {
-            names.push(x);
-            false
-        });
-    }
-    let mut made = Made::Before;
-    for x in names {
-        made = made.max(match stage_of(body, known, root, x)?.cmp(&here) {
-            std::cmp::Ordering::Less => Made::Before,
-            std::cmp::Ordering::Equal => Made::Here,
-            std::cmp::Ordering::Greater => Made::After,
-        });
-    }
-    Ok(made)
+    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret(body, x))
 }
 
 pub(super) fn feedback(body: &Body, e: ExprId) -> bool {
@@ -280,13 +234,14 @@ fn conditions(body: &Body, e: ExprId) -> Vec<ExprId> {
 /// The clock a condition `c` is decided by: the clock of the expression it is, `at` counted (S-1166: `(d != 0) at sample`, and the name of
 /// a `let g = (d != 0) at sample`, are decided at `sample`; §11.3: "条件が決まる段は、その条件を評価する段と、条件の式のクロック（`at` で
 /// 付けたクロックを含む）の段のうち速い方"), and the stage of the reader (`sample`) for a value that is not Copy, which is not hoisted
-/// (S-1046 (a)).
-fn cond_clock(body: &Body, known: &Known, root: ExprId, c: ExprId) -> Result<Clock, Fault> {
-    cond_clock_in(&mut Asked::default(), body, known, root, c)
-}
-
-/// [`cond_clock`] in the question `asked`.
-fn cond_clock_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, c: ExprId) -> Result<Clock, Fault> {
+/// (S-1046 (a)), in the question `asked`.
+pub(super) fn cond_clock_in(
+    asked: &mut Asked,
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    c: ExprId,
+) -> Result<Clock, Fault> {
     if !body.view.is_copy(body.ty_id(c)?) {
         return Ok(Clock::Sample);
     }
@@ -295,98 +250,17 @@ fn cond_clock_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, c:
 
 /// The guard under a condition of the clock `cc`: the slower of the two. A constant condition is decided before `init` (S-888 (c'): W9-03
 /// evaluates it at compile time and takes its branch as if `constexpr`, whose `block` part is then made at `block`), so it adds nothing.
-fn after(guard: Clock, cc: Clock) -> Clock {
+pub(super) fn after(guard: Clock, cc: Clock) -> Clock {
     guard.max(cc)
 }
 
 /// The stage that makes the part `e` of the clock `clock` under the guard `guard`: the later of the two. A value of the parameter kinds under a condition of a tick or an event is no part (§11.3: it makes no field of its
-/// own, and is evaluated where the branch is reached): `Clock::Const`, no stage. A `panic` is the exception, which the stage of its guard makes. `walk`, `makes` and `default_parts` read this one judgment.
+/// own, and is evaluated where the branch is reached): `Clock::Const`, no stage. A `panic` is the exception, which the stage of its guard makes. the plan and `default_parts` read this one judgment.
 pub(super) fn made_at(body: &Body, e: ExprId, (clock, guard): (Clock, Clock)) -> Clock {
     if clock <= Clock::Block && guard > Clock::Block && !is_panic(body, e) { Clock::Const } else { clock.max(guard) }
 }
 
-/// Does this stage decide the condition of `e` (an `if`, `&&` / `||` or `match`; the clock `cc`, the guard `g` counted in)? One that is not
-/// after the stage is decided here. A constant condition is decided before `init` (S-888 (c')), but this evaluator reads its value where a
-/// stage needs it: when a part that this stage makes is under it, in any branch, arm or right side (as the plan's `writes_under`, which
-/// does not look at which one is taken), and else it is evaluated where it is reached. Until W9-03 takes it at compile time (E0419 when it
-/// panics), so a constant condition that panics does so at the stage where such a part is made, else where it is read.
-fn decides(
-    f: &mut Frame,
-    known: &Known,
-    root: ExprId,
-    e: ExprId,
-    (cc, g): (Clock, Clock),
-    (here, guard): (Clock, Clock),
-) -> Result<bool, Stop> {
-    let (body, stop) = (f.body, |fault| Stop { fault, at: f.body.ast.expr(e).span });
-    if g > here {
-        return Ok(false);
-    }
-    match caret_stage(&body, known, root, e, here).map_err(stop)? {
-        // A guard of a later stage (`match ^hi { v if v > ^hs => … }`, `g` is that of the object alone) has no value here.
-        Made::After => return Ok(false),
-        // The `^name` of a `let` of this stage has its value at the end of the stage: the condition is decided there (`walk_late`), and not by the walk, which is before the `let`.
-        Made::Here if !f.run.as_ref().is_some_and(|r| r.ended) => {
-            f.defer_walk(e, known, root, (here, guard))?;
-            return Ok(false);
-        }
-        _ => {}
-    }
-    if cc != Clock::Const {
-        return Ok(true);
-    }
-    // The children that are chosen by a condition (not the condition, the left side or the object itself).
-    for Kid { expr: x, known: k, guard: kg, .. } in
-        kids(&body, known, root, e, g).map_err(stop)?.into_iter().filter(|kid| kid.way.is_some())
-    {
-        if makes(&body, &k, root, x, here, kg).map_err(stop)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// The walk of `e` (a conditional form whose condition reads a `^name` of the stage `here`) at the end of the stage: the `^name`s have their values, so each condition is decided (`decides`), and the branch, arm or right side it takes is walked under the
-/// guard, as the walk of the stage would have done where `e` is written. The conditions are walked again, which makes nothing twice (a part that reads a `^name` is made at the end of the stage once, `defer_part`).
-pub(super) fn walk_late(
-    f: &mut Frame,
-    known: &Known,
-    root: ExprId,
-    e: ExprId,
-    (here, guard): (Clock, Clock),
-) -> Result<(), Stop> {
-    let was = f.run.as_mut().map(|r| std::mem::replace(&mut r.ended, true));
-    let mut early = Vec::new();
-    let done = descend(f, known, root, e, (here, guard), &mut early);
-    forget_early(f, early);
-    if let (Some(run), Some(was)) = (f.run.as_mut(), was) {
-        run.ended = was;
-    }
-    done
-}
-
-/// Does the stage `here` make a part of `e` (or of the parts in it)? The walk of [`walk`] without the values and the conditions' truth.
-fn makes(body: &Body, known: &Known, root: ExprId, e: ExprId, here: Clock, guard: Clock) -> Result<bool, Fault> {
-    let clock = stage_of(body, known, root, e)?;
-    if clock == Clock::Const && guard == Clock::Const {
-        return Ok(false);
-    }
-    let made = made_at(body, e, (clock, guard));
-    if made < here {
-        return Ok(false);
-    }
-    if made == here && kept(body, known, e)? {
-        return Ok(true);
-    }
-    for Kid { expr: x, known: k, guard: g, .. } in kids(body, known, root, e, guard)? {
-        if makes(body, &k, root, x, here, g)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// The operands that are in a position that is not a condition: the parts `walk` goes on into (the conditional forms and the block
+/// The operands that are in a position that is not a condition: the parts the plan goes on into (the conditional forms and the block
 /// expression are walked by themselves; `if`, `if~`, `match` and `match~` are not here).
 pub(super) fn operands(body: &Body, e: ExprId) -> Vec<ExprId> {
     use ExprKind as K;
@@ -447,7 +321,7 @@ pub(super) fn with_index(body: &Body, known: &Known, at: Span) -> Result<Known, 
 /// The chain of an `if~` (`tilde` is on the head only; the later `if`s of `else if` are in it): the `(condition, branch)` of each link
 /// in the order written and the `else`. The condition of a link is of the select side (the later ones only until a true one, S-1094
 /// (1)); the branches are all evaluated, so they are not under a condition (§11.3).
-fn tilde_chain(body: &Body, head: ExprId) -> Result<(Vec<(ExprId, ExprId)>, ExprId), Fault> {
+pub(super) fn tilde_chain(body: &Body, head: ExprId) -> Result<(Vec<(ExprId, ExprId)>, ExprId), Fault> {
     let (ast, mut at, mut links) = (body.ast, head, Vec::new());
     loop {
         let ExprKind::If { cond, then, else_, .. } = &ast.expr(at).kind else {
@@ -490,7 +364,7 @@ pub(super) struct Kid {
 
 /// The children of `e` with the guard on the way to each and the clocks of the names that are in scope there (an arm binding has the
 /// clock of the object): the operands, and for a conditional form its branches, arms and right side under the conditions up to them.
-/// This is the walk of [`walk`] without the values, for the stage a place is in.
+/// This is the walk of the plan without the values, for the stage a place is in.
 pub(super) fn kids(body: &Body, known: &Known, root: ExprId, e: ExprId, guard: Clock) -> Result<Vec<Kid>, Fault> {
     kids_in(&mut Asked::default(), body, known, root, e, guard)
 }
@@ -618,7 +492,7 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
 /// order they are written: each is evaluated and kept in `f.hoisted`, and a panic of one is the panic of the stage.
 pub(super) fn pre(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, at: Stage) -> Result<(), Stop> {
     free(f, known, (root, e), e, Clock::from(at))?;
-    walk(f, known, root, e, Clock::from(at), Clock::Const)
+    run_plan(f, known, (root, e), (Clock::from(at), false))
 }
 
 /// The name that `e` takes a field or an element of (of a field of it, and so on), and nothing more, past parentheses (S-1197).
@@ -632,8 +506,8 @@ pub(super) fn field_of(body: &Body, e: ExprId) -> Option<ExprId> {
     }
 }
 
-/// The field reads of a name in `e` that the tick `here` makes (§11.3, S-1197: "条件によらず、守りを付けずに刻みごとに読む"): each is read and kept, whatever the conditions on the way to it say; `walk` goes into the conditions that this stage decides only.
-/// The name of an arm inside `top` (an expression of `root`) has its value where the arm is taken: `walk` reads it there.
+/// The field reads of a name in `e` that the tick `here` makes (§11.3, S-1197: "条件によらず、守りを付けずに刻みごとに読む"): each is read and kept, whatever the conditions on the way to it say; the plan goes into the conditions that this stage decides only.
+/// The name of an arm inside `top` (an expression of `root`) has its value where the arm is taken: the plan reads it there.
 fn free(f: &mut Frame, known: &Known, (root, top): (ExprId, ExprId), e: ExprId, here: Clock) -> Result<(), Stop> {
     let body = f.body;
     let stop = |fault| Stop { fault, at: body.ast.expr(e).span };
@@ -648,7 +522,7 @@ fn free(f: &mut Frame, known: &Known, (root, top): (ExprId, ExprId), e: ExprId, 
         if within || stage_of(&body, known, root, e).map_err(stop)? != here {
             return Ok(());
         }
-        return walk(f, known, root, e, here, Clock::Const);
+        return make_field(f, known, root, e, here);
     }
     if let ExprKind::Par { var, body: inner, .. } = &body.ast.expr(e).kind {
         let inside = with_index(&body, known, var.span).map_err(stop)?;
@@ -674,72 +548,6 @@ pub(super) fn source_clock(body: &Body, e: ExprId) -> Option<Clock> {
     let head = chain_of(body, e).ok().flatten().map_or(e, |c| c.head);
     let call = matches!(body.ast.expr(head).kind, ExprKind::Call { .. });
     (call && matches!(body.called(head), Ok(Called::Flow(_)))).then(|| super::events::call_src(head))
-}
-
-/// The step of a call that gives events (`let g = fwd~(plus1~(prev~(^g)))`) runs in the stage of its own events: the parts of the call (its arguments and the conditions of its modifiers, under the calls in them) that are of that clock are
-/// made there too, as the parts of any other `let` of that clock are (§11.3, §11.4: `prev~(^g)` ticks at the events of `g`, wherever it is written, and a part of `sample` that reads it reads the last of them). The call itself is run by its own stage.
-pub(super) fn source_parts(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<(), Stop> {
-    let body = f.body;
-    let stop = |fault| Stop { fault, at: body.ast.expr(e).span };
-    for Kid { expr: x, known: k, guard: g, .. } in kids(&body, known, root, e, Clock::Const).map_err(stop)? {
-        if stage_of(&body, &k, root, x).map_err(stop)? == here {
-            walk(f, &k, root, x, here, g)?;
-        } else {
-            source_parts(f, &k, root, x, here)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn walk(
-    f: &mut Frame,
-    known: &Known,
-    root: ExprId,
-    e: ExprId,
-    here: Clock,
-    guard: Clock,
-) -> Result<(), Stop> {
-    let body = f.body;
-    let span = body.ast.expr(e).span;
-    let stop = |fault| Stop { fault, at: span };
-    if f.low_stack() {
-        return Err(stop(LOW_STACK));
-    }
-    let clock = stage_of(&body, known, root, e).map_err(stop)?;
-    if clock == Clock::Const && guard == Clock::Const {
-        // A constant: where it is written (W9-03), and no part of it is of another stage.
-        return Ok(());
-    }
-    let made = made_at(&body, e, (clock, guard));
-    if made < here {
-        // Made by a stage before: not again, but the work the calls in it have in this stage is done where they are written (S-1233). The arguments of a call of another source are of that source's clock or of this one's (a delay of this
-        // stage's events in an argument of a call of a source before it), and the parts of this one in them are made here.
-        if matches!(here, Clock::Event(_)) && has_state(&body, e) {
-            source_parts(f, known, root, e, here)?;
-        }
-        return visit(f, known, root, e, here, guard);
-    }
-    if made == here && kept(&body, known, e).map_err(stop)? {
-        // A part that reads a `^name` is made at the end of the stage, after the `let`s and the output, with what the delays save (S-1244).
-        if caret(&body, e) && f.run.is_some() {
-            return f.defer_part(e, here, known);
-        }
-        // The value of the call before is stale: made again by this stage (the parts it holds that a slower stage kept stay).
-        let replicas = f.run.as_ref().map(|r| r.replicas.clone()).unwrap_or_default();
-        f.hoisted.entry(e).or_insert((here, HashMap::new())).1.remove(&replicas);
-        let v = f.eval(e)?;
-        f.hoisted.entry(e).or_insert((here, HashMap::new())).1.insert(replicas, v);
-        return Ok(());
-    }
-    // A chain that this stage makes (not a part that is kept): the call reads its arguments itself, and what it gathers is made by `gather_args` where the call is written.
-    if made == here && chain_of(&body, e).map_err(stop)?.is_some() {
-        return f.work_of(e, here, Some((known, root)));
-    }
-    let mut early = Vec::new();
-    let done =
-        descend(f, known, root, e, (here, guard), &mut early).and_then(|()| f.work_of(e, here, Some((known, root))));
-    forget_early(f, early);
-    done
 }
 
 /// `ops[i]`, an operand of a call or an operator, evaluated where it is written and kept until the work of the call is done (`forget_early`), when a call written after it has work of its own (S-1233, §11.3: "引数と修飾子の条件を字面の順に評価
@@ -785,42 +593,14 @@ pub(super) fn forget_early(f: &mut Frame, early: Vec<ExprId>) {
     }
 }
 
-/// The calls in `e`, a part that a stage before made (so nothing of it is made again): in the order they are written, each does what it has in the stage `here` (S-1233, §11.3: "出力をその段で読むかによらず、呼び出しを書いた位置（式の評価の順の中の位置）"),
-/// after the calls in its arguments. It makes no value (what a call gathers is `gather_args`'s), so it takes no condition: a call is where it is evaluated whatever the branch (§11.5: E0811 keeps one out of a branch that is not taken).
-fn visit(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock, guard: Clock) -> Result<(), Stop> {
-    let body = f.body;
-    let stop = |fault| Stop { fault, at: body.ast.expr(e).span };
-    if !has_state(&body, e) {
-        return Ok(());
-    }
-    if f.low_stack() {
-        return Err(stop(LOW_STACK));
-    }
-    if matches!(body.ast.expr(e).kind, ExprKind::Par { .. }) {
-        let ExprKind::Par { var, body: inner, .. } = &body.ast.expr(e).kind else { return Ok(()) };
-        let inside = with_index(&body, known, var.span).map_err(stop)?;
-        f.replicate(e, |_: &()| 0, |f| visit(f, &inside, root, *inner, here, guard))?;
-        return Ok(());
-    }
-    let (ops, mut early) = (operands(&body, e), Vec::new());
-    let mut each = |f: &mut Frame| -> Result<(), Stop> {
-        for Kid { expr: x, known: k, guard: g, .. } in kids(&body, known, root, e, guard).map_err(stop)? {
-            visit(f, &k, root, x, here, g)?;
-            if let Some(i) = ops.iter().position(|o| *o == x) {
-                if early_ok(&body, &k, root, x, (here, g)).map_err(stop)? {
-                    keep_early(f, e, &ops, i, &mut early)?;
-                }
-            }
-        }
-        f.work_of(e, here, Some((known, root)))
-    };
-    let done = each(f);
-    forget_early(f, early);
-    done
-}
-
 /// May `x`, an operand that a stage written before a call (`keep_early`), be evaluated by the stage `here`: it is of this stage or an earlier one, and reads only what is made.
-fn early_ok(body: &Body, known: &Known, root: ExprId, x: ExprId, (here, guard): (Clock, Clock)) -> Result<bool, Fault> {
+pub(super) fn early_ok(
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    x: ExprId,
+    (here, guard): (Clock, Clock),
+) -> Result<bool, Fault> {
     Ok(stage_of(body, known, root, x)?.max(guard) <= here && !reads_unknown(body, known, x, x))
 }
 
@@ -902,205 +682,9 @@ pub(super) fn gather_args(
         gathers.iter().try_for_each(|n| {
             let arg = args.get(*n).ok_or(stop(Fault::Internal("a gathered input with no argument")))?;
             free(f, known, (root, *arg), *arg, here)?;
-            walk(f, known, root, *arg, here, Clock::Const)
+            run_plan(f, known, (root, *arg), (here, false))
         })
     })
-}
-
-/// The parts inside `e`, which is not made by this stage as a whole: the conditions this stage decides are evaluated and the branch, arm or
-/// right side they take is walked under them.
-fn descend(
-    f: &mut Frame,
-    known: &Known,
-    root: ExprId,
-    e: ExprId,
-    (here, guard): (Clock, Clock),
-    early: &mut Vec<ExprId>,
-) -> Result<(), Stop> {
-    use ExprKind as K;
-    let body = f.body;
-    let span = body.ast.expr(e).span;
-    let stop = |fault| Stop { fault, at: span };
-    match &body.ast.expr(e).kind {
-        K::If { cond, then, else_, tilde: None } => {
-            walk(f, known, root, *cond, here, guard)?;
-            let cc = cond_clock(&body, known, root, *cond).map_err(stop)?;
-            let g = guard.max(cc);
-            if decides(f, known, root, e, (cc, g), (here, guard))? {
-                let taken = if f.truth(*cond, span)? { Some(*then) } else { *else_ };
-                if let Some(b) = taken {
-                    walk(f, known, root, b, here, g)?;
-                }
-            }
-            Ok(())
-        }
-        K::If { tilde: Some(_), .. } => {
-            // The side that selects goes first, from the top: a condition is walked under those before it, and the walk of the
-            // conditions ends at the first true one or at one that a later stage decides (what is under it is evaluated where
-            // it is reached, as for a plain `if`). Then every branch, in the order written, not under any condition.
-            let (links, last) = tilde_chain(&body, e).map_err(stop)?;
-            let mut g = guard;
-            for (n, (c, _)) in links.iter().enumerate() {
-                walk(f, known, root, *c, here, g)?;
-                let cc = cond_clock(&body, known, root, *c).map_err(stop)?;
-                g = after(g, cc);
-                let mut under = false;
-                // A constant condition is decided at this stage only when a part that the stage makes is under it: a later condition.
-                for (x, k, kg) in links[n + 1..].iter().map(|(x, _)| (*x, known.clone(), g)) {
-                    under = under || makes(&body, &k, root, x, here, kg).map_err(stop)?;
-                }
-                if g > here || (cc == Clock::Const && !under) || f.truth(*c, span)? {
-                    break;
-                }
-            }
-            for (_, then) in &links {
-                walk(f, known, root, *then, here, guard)?;
-            }
-            walk(f, known, root, last, here, guard)
-        }
-        K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
-            walk(f, known, root, *lhs, here, guard)?;
-            let cc = cond_clock(&body, known, root, *lhs).map_err(stop)?;
-            let g = guard.max(cc);
-            if decides(f, known, root, e, (cc, g), (here, guard))? && f.truth(*lhs, span)? == (*op == BinOp::And) {
-                walk(f, known, root, *rhs, here, g)?;
-            }
-            Ok(())
-        }
-        K::Match { scrutinee, arms, tilde: None } => {
-            walk(f, known, root, *scrutinee, here, guard)?;
-            let sc = seen_of(&body, known, root, *scrutinee).map_err(stop)?;
-            let cc = cond_clock(&body, known, root, *scrutinee).map_err(stop)?;
-            let mut acc = guard.max(cc);
-            if !decides(f, known, root, e, (cc, acc), (here, guard))? {
-                return Ok(());
-            }
-            let v = f.eval(*scrutinee)?;
-            arm_reads::arm_reads(f, known, root, e, &v, here)?;
-            let ty = body.ty(*scrutinee).map_err(stop)?;
-            for arm in arms {
-                let mut inner = known.clone();
-                for l in body.pat_locals(arm.pat).map_err(stop)? {
-                    inner.insert(l, sc);
-                }
-                if !f.arm(arm.pat, &v, ty, None, span)? {
-                    continue;
-                }
-                let mut at_body = acc;
-                if let Some(g) = arm.guard {
-                    walk(f, &inner, root, g, here, acc)?;
-                    at_body = acc.max(cond_clock(&body, &inner, root, g).map_err(stop)?);
-                    if at_body > here {
-                        return Ok(());
-                    }
-                    if !f.truth(g, span)? {
-                        acc = at_body;
-                        continue;
-                    }
-                }
-                return walk(f, &inner, root, arm.body, here, at_body);
-            }
-            Ok(())
-        }
-        K::Match { scrutinee, arms, tilde: Some(_) } => {
-            // The side that selects first (§11.5, S-1094 (1)): the object and then the patterns and guards from the top, as far as this stage
-            // decides them (the clock of each is not after it), up to the first arm that the pattern and the guard choose. Then every body in the
-            // order written, not under a condition. The bindings of an arm that the stage makes (the fastest clock of the object and of the guards
-            // from the first arm to its own is not after it) are the parts of the object where the arm is taken and `T.default()` where it is
-            // not (S-1131); a body that binds later than this stage is walked without them (what reads them is made by that stage).
-            walk(f, known, root, *scrutinee, here, guard)?;
-            let sc = seen_of(&body, known, root, *scrutinee).map_err(stop)?;
-            let mut acc = guard.max(cond_clock(&body, known, root, *scrutinee).map_err(stop)?);
-            // A `^name` in the object or a guard has no value yet where the walk is (S-1244): what it chooses is decided where the part is made, at the end of the stage.
-            let mut deciding =
-                acc <= here && made_by(&body, known, root, &[*scrutinee], here).map_err(stop)? == Made::Before;
-            let (v, ty) = (if deciding { Some(f.eval(*scrutinee)?) } else { None }, body.ty(*scrutinee).map_err(stop)?);
-            if let Some(v) = &v {
-                arm_reads::arm_reads(f, known, root, e, v, here)?;
-            }
-            let (mut bound, mut taken, mut plan) =
-                (clock_of(&body, known, root, *scrutinee).map_err(stop)?, None, Vec::new());
-            for (n, arm) in arms.iter().enumerate() {
-                let locals = body.pat_locals(arm.pat).map_err(stop)?;
-                let mut seen = known.clone();
-                seen.extend(locals.iter().map(|l| (*l, sc)));
-                // A guard with a `^name` is decided where that name is made (the end of that stage), not by its own clock, which a `^name` has none of.
-                let gc = arm.guard.map(|g| {
-                    let c = cond_clock(&body, &seen, root, g)?;
-                    if feedback(&body, g) { Ok(c.max(stage_of(&body, &seen, root, g)?)) } else { Ok(c) }
-                });
-                let gc = gc.transpose().map_err(stop)?;
-                // The value of a `^name` of a stage before this one is there where the walk is (S-1244): the guard is decided by it.
-                let there = match arm.guard {
-                    Some(g) => made_by(&body, &seen, root, &[g], here).map_err(stop)? == Made::Before,
-                    None => true,
-                };
-                if let (true, None, Some(v)) = (deciding, &taken, &v) {
-                    if f.arm(arm.pat, v, ty, None, span)? {
-                        let mine = f.pat_values(arm.pat)?;
-                        match arm.guard {
-                            None => taken = Some((n, mine)),
-                            Some(g) => {
-                                walk(f, &seen, root, g, here, acc)?;
-                                if gc.is_some_and(|c| c <= here) && there && f.truth(g, span)? {
-                                    taken = Some((n, mine));
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Some(c) = gc {
-                    (acc, bound) = (acc.max(c), bound.max(c));
-                    deciding = deciding && acc <= here && there;
-                }
-                let mut inner = known.clone();
-                inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));
-                plan.push((inner, deciding && bound <= here));
-            }
-            for (n, (arm, (inner, bound_here))) in arms.iter().zip(plan).enumerate() {
-                if !bound_here {
-                    walk(f, &inner, root, arm.body, here, guard)?;
-                    continue;
-                }
-                let binds = match &taken {
-                    Some((t, mine)) if *t == n => mine.clone(),
-                    _ => f.default_values(arm.pat, span)?,
-                };
-                f.with_bindings(&[], binds, |f| walk(f, &inner, root, arm.body, here, guard))?;
-            }
-            Ok(())
-        }
-        K::Par { var, body: inner, .. } => {
-            // The replicas in the order of the index, each with its index bound (as the evaluation of the `par~` does).
-            // A body that has no part for this stage is not walked (a `par~` of a million replicas that only reads `x`).
-            let inside = with_index(&body, known, var.span).map_err(stop)?;
-            if makes(&body, &inside, root, *inner, here, guard).map_err(stop)? || has_state(&body, *inner) {
-                f.replicate(e, |_: &()| 0, |f| walk(f, &inside, root, *inner, here, guard))?;
-            }
-            Ok(())
-        }
-        K::Block(b) => {
-            for s in &b.stmts {
-                if let StmtKind::Let { init, .. } = &body.ast.stmt(*s).kind {
-                    walk(f, known, root, *init, here, guard)?;
-                }
-            }
-            match b.tail {
-                Some(t) => walk(f, known, root, t, here, guard),
-                None => Ok(()),
-            }
-        }
-        _ => {
-            let ops = operands(&body, e);
-            for (i, x) in ops.iter().enumerate() {
-                walk(f, known, root, *x, here, guard)?;
-                if early_ok(&body, known, root, *x, (here, guard)).map_err(stop)? {
-                    keep_early(f, e, &ops, i, early)?;
-                }
-            }
-            Ok(())
-        }
-    }
 }
 
 /// What a name that stands for `e` is (a `let` of it, an arm binding of it as an object): the stage its value is made in (S-1196) and the clock
@@ -1110,7 +694,13 @@ pub(super) fn seen_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Re
 }
 
 /// [`seen_of`] in the question `asked`.
-fn seen_of_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Seen, Fault> {
+pub(super) fn seen_of_in(
+    asked: &mut Asked,
+    body: &Body,
+    known: &Known,
+    root: ExprId,
+    e: ExprId,
+) -> Result<Seen, Fault> {
     let stage = stage_in(asked, body, known, root, e)?.rooted();
     let read = match clock_in(asked, body, known, root, e).map(Clock::rooted) {
         Ok(c) => Some(c),
@@ -1118,4 +708,285 @@ fn seen_of_in(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: Ex
         Err(fault) => return Err(fault),
     };
     Ok(Seen { stage, read })
+}
+
+/// What a run of a stage has decided (§11.3: a condition is decided once, where the stage meets it), by the expression, what of it (0 a condition, `n + 1` the condition `n` of an `if~`, `usize::MAX` the object of a `match`) and the replicas.
+#[derive(Default)]
+pub(super) struct Decided(HashMap<(ExprId, usize, Vec<u32>), Memo>);
+
+type Taken = Option<(usize, Vec<(LocalId, Value)>)>;
+
+enum Memo {
+    Truth(bool),
+    /// The value of the object, how many arms have been asked (the first that matches is the one taken), and what its pattern binds.
+    Object {
+        value: Value,
+        asked: usize,
+        taken: Taken,
+    },
+}
+
+/// What the end of a stage needs to make a part that reads a `^name` (`Frame::defer_part`): the plan it is of, the steps that choose it (decided again then), and the clocks of the names where it is and the stage that makes it.
+#[derive(Clone)]
+pub(super) struct Late {
+    pub(super) plan: Rc<StagePlan>,
+    pub(super) path: Path,
+    pub(super) known: Rc<Known>,
+    pub(super) here: Clock,
+}
+
+type Go<'g> = &'g mut dyn FnMut(&mut Frame) -> Result<(), Stop>;
+
+/// The plan of `top` (a part of `root`, `known` the clocks of its locals) for the stage `here`, run: the parts it makes, the work of its calls, in the order the plan has them (`plan.rs`). `source` is the walk of the call that gives the events of `here`.
+pub(super) fn run_plan(
+    f: &mut Frame,
+    known: &Known,
+    (root, top): (ExprId, ExprId),
+    (here, source): (Clock, bool),
+) -> Result<(), Stop> {
+    let stop = |fault| Stop { fault, at: f.body.ast.expr(top).span };
+    let plans = f.run.as_ref().map(|r| r.plans.clone()).ok_or(stop(Fault::Internal("no run")))?;
+    let stages = Inst::planned(f.body.view, f.body.def, &plans)?.stages;
+    let plan = stage_plan(&stages, (&f.body, known), (root, top), (here, source)).map_err(stop)?;
+    f.items(&plan, (root, here), None, &plan.items)
+}
+
+/// The read of a field of a name (`e`) that the tick `here` makes, where `free` and `arm_reads` reach it, whatever conditions stand round it (S-1197): one that reads a `^name` is made at the end of the stage.
+pub(super) fn make_field(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<(), Stop> {
+    let stop = |fault| Stop { fault, at: f.body.ast.expr(e).span };
+    if stage_of(&f.body, known, root, e).map_err(stop)? != here || !kept(&f.body, known, e).map_err(stop)? {
+        return Ok(());
+    }
+    if caret(&f.body, e) { f.defer_part(e, here, known, None) } else { f.make(e, here) }
+}
+
+impl<'a> Frame<'a> {
+    /// The part `e` made by the stage `here`, kept in its field (the value of the stage before is stale: made again).
+    fn make(&mut self, e: ExprId, here: Clock) -> Result<(), Stop> {
+        let replicas = self.run.as_ref().map(|r| r.replicas.clone()).unwrap_or_default();
+        self.hoisted.entry(e).or_insert((here, HashMap::new())).1.remove(&replicas);
+        let v = self.eval(e)?;
+        self.hoisted.entry(e).or_insert((here, HashMap::new())).1.insert(replicas, v);
+        Ok(())
+    }
+
+    /// The part of a late item, made at the end of its stage (`state::commit_from`): when the steps that choose it hold, decided now what the stage could not before, with what they bind.
+    pub(super) fn late_part(&mut self, late: &Late, e: ExprId) -> Result<Option<Value>, Stop> {
+        let mut made = None;
+        self.under(&late.plan, None, late.path, Some((&late.known, late.here)), &mut |f| {
+            f.eval(e).map(|v| drop(made.replace(v)))
+        })?;
+        Ok(made)
+    }
+
+    /// The items in order. Each is under its steps (`under`; `base` is the one that all of them are under already: the `par~` they are the body of), and the operands that `Keep` kept are taken away at `Forget` or at the end.
+    fn items(&mut self, plan: &Rc<StagePlan>, at: (ExprId, Clock), base: Path, items: &[Item]) -> Result<(), Stop> {
+        let mut kept = Vec::new();
+        let done = self.run_items(plan, at, base, items, &mut kept);
+        forget_early(self, kept.into_iter().map(|(_, x)| x).collect());
+        done
+    }
+
+    fn run_items(
+        &mut self,
+        rc: &Rc<StagePlan>,
+        (root, here): (ExprId, Clock),
+        base: Path,
+        items: &[Item],
+        kept: &mut Vec<(ExprId, ExprId)>,
+    ) -> Result<(), Stop> {
+        let plan = &**rc;
+        // The steps before the first late one: what the stage decides itself.
+        let first = |path: Path| std::iter::successors(path, |i| plan.ways[*i].up).find(|i| !plan.ways[*i].late);
+        for item in items {
+            match item {
+                // What a late step chooses is not met here (the parts under it are made at the end of the stage).
+                Item::Decide { path, .. }
+                | Item::Work { path, .. }
+                | Item::Arms { path, .. }
+                | Item::Keep { path, .. }
+                    if first(*path) != *path => {}
+                Item::Part { e, path, late: false, .. } => {
+                    self.under(plan, base, *path, None, &mut |f| f.make(*e, here))?
+                }
+                // A late part: its place is reserved among what the delays save if the steps before the first late one hold; the end of the stage decides the rest.
+                Item::Part { e, path, known, .. } => {
+                    let late = Late { plan: rc.clone(), path: *path, known: known.clone(), here };
+                    self.under(plan, base, first(*path), None, &mut |f| {
+                        f.defer_part(*e, here, known, Some(late.clone()))
+                    })?;
+                }
+                Item::Decide { site, path } => self.under(plan, base, *path, None, &mut |f| f.decide(*site))?,
+                Item::Work { call, path, known } => {
+                    self.under(plan, base, *path, None, &mut |f| f.work_of(*call, here, Some((&**known, root))))?
+                }
+                Item::Arms { m, path, known } => self.under(plan, base, *path, None, &mut |f| {
+                    let v = f.object(*m)?;
+                    arm_reads::arm_reads(f, known, root, *m, &v, here)
+                })?,
+                Item::Keep { call, ops, i, path } => self.under(plan, base, *path, None, &mut |f| {
+                    let mut now = Vec::new();
+                    let done = keep_early(f, *call, ops, *i, &mut now);
+                    kept.extend(now.into_iter().map(|x| (*call, x)));
+                    done
+                })?,
+                Item::Forget { call } => {
+                    let from = kept.iter().rposition(|(c, _)| c != call).map_or(0, |i| i + 1);
+                    forget_early(self, kept.drain(from..).map(|(_, x)| x).collect());
+                }
+                Item::Par { par, path, body } => self.under(plan, base, first(*path), None, &mut |f| {
+                    f.replicate(*par, |_: &()| 0, |f| f.items(rc, (root, here), *path, body)).map(drop)
+                })?,
+            }
+        }
+        Ok(())
+    }
+
+    /// `go` where the steps of `path` below `base` hold, with the bindings they make. At the end of the stage (`late`: the clocks of the names there and the stage) a binding of an arm that the stage did not ask is made when it is of this stage or one before.
+    fn under(
+        &mut self,
+        plan: &StagePlan,
+        base: Path,
+        path: Path,
+        end: Option<(&Known, Clock)>,
+        go: Go,
+    ) -> Result<(), Stop> {
+        match path.filter(|_| path != base) {
+            None => go(self),
+            Some(i) => {
+                let node: &Node = &plan.ways[i];
+                self.under(plan, base, node.up, end, &mut |f| f.step(node, end, go))
+            }
+        }
+    }
+
+    fn step(&mut self, node: &Node, end: Option<(&Known, Clock)>, go: Go) -> Result<(), Stop> {
+        match node.way {
+            Way::If { cond: c, want } | Way::Short { lhs: c, want } => {
+                if self.truth_at((c, 0), c)? == want {
+                    go(self)
+                } else {
+                    Ok(())
+                }
+            }
+            // Chosen when the conditions before it are all false.
+            Way::Link { head, n } => {
+                for k in 0..n {
+                    if self.link(head, k)? {
+                        return Ok(());
+                    }
+                }
+                go(self)
+            }
+            // The pattern `n` matches and no arm before it is taken.
+            Way::Guard { m, n } => {
+                let (arms, ty, at) = self.match_of(m)?;
+                if self.ask(m, n)?.is_some_and(|(t, _)| t < n) {
+                    return Ok(());
+                }
+                let v = self.object(m)?;
+                if !self.arm(arms[n].pat, &v, ty, None, at)? {
+                    return Ok(());
+                }
+                let binds = self.pat_values(arms[n].pat)?;
+                self.with_bindings(&[], binds, |f| go(f))
+            }
+            Way::Arm { m, n } => match self.ask(m, n + 1)? {
+                Some((t, binds)) if t == n => self.with_bindings(&[], binds, |f| go(f)),
+                _ => Ok(()),
+            },
+            // No condition: the object where the arm is taken and `T.default()` where it is not (S-1131), when the arms up to it have been asked.
+            Way::Binds { m, n } => {
+                let (arms, _, at) = self.match_of(m)?;
+                let locals = self.body.pat_locals(arms[n].pat).map_err(|fault| Stop { fault, at })?;
+                let asked = matches!(self.decided.0.get(&self.memo_key(m, usize::MAX)), Some(Memo::Object { asked, .. }) if *asked > n);
+                let bound = end.is_some_and(|(known, here)| {
+                    locals.first().is_some_and(|l| known.get(l).is_some_and(|s| s.stage <= here))
+                });
+                if !asked && !bound {
+                    return go(self);
+                }
+                let binds = match self.ask(m, n + 1)? {
+                    Some((t, binds)) if t == n => binds,
+                    _ => self.default_values(arms[n].pat, at)?,
+                };
+                self.with_bindings(&[], binds, |f| go(f))
+            }
+        }
+    }
+
+    fn memo_key(&self, e: ExprId, n: usize) -> (ExprId, usize, Vec<u32>) {
+        (e, n, self.run.as_ref().map(|r| r.replicas.clone()).unwrap_or_default())
+    }
+
+    fn decide(&mut self, site: Site) -> Result<(), Stop> {
+        match site {
+            Site::Cond(c) => self.truth_at((c, 0), c).map(drop),
+            Site::Link { head, n } => self.link(head, n).map(drop),
+            Site::Object(m) => self.object(m).map(drop),
+            Site::Arm { m, n } => self.ask(m, n + 1).map(drop),
+        }
+    }
+
+    /// The truth of the condition `c`, decided the first time it is asked.
+    fn truth_at(&mut self, (id, n): (ExprId, usize), c: ExprId) -> Result<bool, Stop> {
+        let key = self.memo_key(id, n);
+        if let Some(Memo::Truth(b)) = self.decided.0.get(&key) {
+            return Ok(*b);
+        }
+        let b = self.truth(c, self.body.ast.expr(c).span)?;
+        self.decided.0.insert(key, Memo::Truth(b));
+        Ok(b)
+    }
+
+    /// The condition `n` of the `if~` `head`.
+    fn link(&mut self, head: ExprId, n: usize) -> Result<bool, Stop> {
+        let (links, _) =
+            tilde_chain(&self.body, head).map_err(|fault| Stop { fault, at: self.body.ast.expr(head).span })?;
+        self.truth_at((head, n + 1), links[n].0)
+    }
+
+    fn match_of(&self, m: ExprId) -> Result<(&'a [MatchArm], &'a Ty, Span), Stop> {
+        let (ast, at) = (self.body.ast, self.body.ast.expr(m).span);
+        let ExprKind::Match { scrutinee, arms, .. } = &ast.expr(m).kind else {
+            return Err(Stop { fault: Fault::Internal("not a match"), at });
+        };
+        Ok((arms, self.body.ty(*scrutinee).map_err(|fault| Stop { fault, at })?, at))
+    }
+
+    /// The value of the object of the `match` `m`, evaluated the first time it is asked.
+    fn object(&mut self, m: ExprId) -> Result<Value, Stop> {
+        let key = self.memo_key(m, usize::MAX);
+        if let Some(Memo::Object { value, .. }) = self.decided.0.get(&key) {
+            return Ok(value.clone());
+        }
+        let ExprKind::Match { scrutinee, .. } = &self.body.ast.expr(m).kind else {
+            return Err(Stop { fault: Fault::Internal("not a match"), at: self.body.ast.expr(m).span });
+        };
+        let value = self.eval(*scrutinee)?;
+        self.decided.0.insert(key, Memo::Object { value: value.clone(), asked: 0, taken: None });
+        Ok(value)
+    }
+
+    /// The arms of the `match` `m` asked from the top up to the first `count` or the first that matches (the pattern, and the guard: S-623, S-1094 (1)): the arm taken so far, with what its pattern binds.
+    fn ask(&mut self, m: ExprId, count: usize) -> Result<Taken, Stop> {
+        let (arms, ty, at) = self.match_of(m)?;
+        let key = self.memo_key(m, usize::MAX);
+        self.object(m)?;
+        loop {
+            let Some(Memo::Object { value, asked, taken }) = self.decided.0.get_mut(&key) else {
+                return Err(Stop { fault: Fault::Internal("an object that is not kept"), at });
+            };
+            if taken.is_some() || *asked >= count.min(arms.len()) {
+                *asked = (*asked).max(count);
+                return Ok(taken.clone());
+            }
+            let (n, v) = (*asked, value.clone());
+            let hit = self.arm(arms[n].pat, &v, ty, arms[n].guard, at)?;
+            let found = if hit { Some((n, self.pat_values(arms[n].pat)?)) } else { None };
+            if let Some(Memo::Object { asked, taken, .. }) = self.decided.0.get_mut(&key) {
+                (*asked, *taken) = (n + 1, found);
+            }
+        }
+    }
 }

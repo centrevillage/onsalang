@@ -1,5 +1,5 @@
 //! The event stages of a flow (§11.11, W7-11 U2, the straight line): a source (an input of `at event`, the event output of a call) has a stage of its own, `Clock::Event`, that runs once for each event it gives, in
-//! the middle of the stage that gave it. It is the same walk as a tick's (`flow::stage`, `hoist::walk`): the `let`s of the source's clock are made, a call that takes the source as an argument ticks the input
+//! the middle of the stage that gave it. It is the same plan as a tick's (`flow::stage`, `hoist::run_plan`): the `let`s of the source's clock are made, a call that takes the source as an argument ticks the input
 //! (`tick_receivers`, in the order of the declaration, each with the events it gives done first, S-1236), and the call that gave the event has done its work of the stage first (`fire_emitted`, S-1234). A name of an event
 //! keeps its last value, `T.default()` before the first (`default_events`); what a delay saves reads the names of an event as they were where the read is written, a `^name` and a part with one excepted (`snapshot`, S-1240, S-1249).
 
@@ -30,13 +30,13 @@ fn bare_name(body: &Body, e: ExprId) -> bool {
 }
 
 /// Does `e` read one of the locals `chosen`?
-fn reads_any(body: &Body, e: ExprId, chosen: &[LocalId]) -> bool {
+pub(super) fn reads_any(body: &Body, e: ExprId, chosen: &[LocalId]) -> bool {
     matches!(body.target(e), Ok(Target::Local(l)) if body.names(e) && chosen.contains(l))
         || body.ast.sub_exprs(e).into_iter().any(|x| reads_any(body, x, chosen))
 }
 
 /// The bindings of the arms of the `match`es and `match~`es in `e` that a `^name` chooses (S-1249): the object or a guard of any arm has a `^name`, or reads a binding that one chooses (the outer match comes first).
-fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>) {
+pub(super) fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>) {
     if let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(e).kind {
         // SPEC-GAP(S-1323): a plain `match` whose guard alone reads the `^name` (its object does not) chooses its bindings, as one whose object does and as a `match~` does (§11.2); the text does not say so of a plain `match`. The reading is (1) of the register.
         let reads = |x: ExprId, chosen: &[LocalId]| caret(body, x) || reads_any(body, x, chosen);
@@ -129,9 +129,9 @@ impl<'a> Frame<'a> {
         Ok(())
     }
 
-    /// The largest parts of `e` (a step of a faster clock) that an event stage makes and keeps (`hoist::walk`) start at `T.default()`; a step of the event clock itself is run whole in its stage and has no part. A part under a condition
-    /// of a later stage (`sample`) is not made by the event stage, as `walk` goes (`guard` is the clock of the conditions on the way to it), but a field read of a name is, whatever the conditions say (S-1197, `hoist::free`).
-    /// The body of a `par~` has a part for each replica (S-1140, `hoist::walk`), each starting at its default; one with no part is not walked.
+    /// The largest parts of `e` (a step of a faster clock) that an event stage makes and keeps (`hoist::run_plan`) start at `T.default()`; a step of the event clock itself is run whole in its stage and has no part. A part under a condition
+    /// of a later stage (`sample`) is not made by the event stage, as the plan goes (`guard` is the clock of the conditions on the way to it), but a field read of a name is, whatever the conditions say (S-1197, `hoist::free`).
+    /// The body of a `par~` has a part for each replica (S-1140, `hoist::run_plan`), each starting at its default; one with no part is not walked.
     fn default_parts(
         &mut self,
         known: &Known,
@@ -232,9 +232,11 @@ impl<'a> Frame<'a> {
         // A maker in a replica of a `par~` runs the stage of that replica: the walk goes through the replicas the call is in, whichever it is called from (`Frame::replicate`).
         let inside = (std::mem::take(&mut run.replicas), std::mem::take(&mut run.scope));
         let pin = run.pin.replace((key.call, key.replicas.clone()));
+        let decided = std::mem::take(&mut self.decided);
         let (mut out, mine) = (Value::Unit, Stage::Event(k));
         let ran = steps.last().is_some_and(|s| s.pat.is_none() && !s.emits && s.clock.runs_at(mine));
         let done = stage(self, &steps, &mut out, mine).and_then(|()| self.commit_from(at, from));
+        self.decided = decided;
         if let Some(run) = self.run.as_mut() {
             (run.stage, run.gathered, run.step, run.serial) = (was, gathered, step, serial);
             (run.replicas, run.scope, run.pin) = (inside.0, inside.1, pin);

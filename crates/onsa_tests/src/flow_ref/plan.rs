@@ -1,0 +1,484 @@
+//! The plan of a stage (W8-06 Uc1a, §11.3): what a stage `here` does where it reaches a `let` or the output, as a list of items made once for a flow, with no values. A part that the stage makes (`Part`), the work a call has (`Work`,
+//! S-1233), the operands kept before a call (`Keep`, `Forget`), the bodies of a `par~` (`Par`), and the places that a condition or an object decides (`Decide`, `Arms`), in the order the stage meets them. Each item has its *path*: the steps of the
+//! conditions and the bindings on the way to it from the top (`Way`, as a chain of [`Node`]s that shares what is common), and a step is *late* when the condition that chooses it reads a `^name` or a binding that a `^name` chooses, so what is under it is
+//! made at the end of its stage (§11.3: "その位置を選ぶ条件に `^名前` を書いたもの"); the name's own stage is not looked at (R-586). Two invariants (`plan_tests`):
+//! (I1) no `Work` is under a step of a condition (E0811, E0806 keep a call out of a branch, an arm, a right side or a guard), so a call does its work where it is written whatever the conditions say;
+//! (I2) a late part holds no call of an instance: what the end of the stage adds is the saves of delays, which follow the frame of the part (S-1244; a delay in the part that reads a chosen binding is late as a whole, the `prev~(v + d)` of an arm of a
+//! `match~` on `^hd`, whose first argument reads `v`). `hoist::run_plan` runs it.
+//!
+//! The items are in the order of the evaluation of a stage (§3.5, S-1233), with the conditions that a stage decides placed as `Decide` where the stage evaluates them.
+//! `hoist::free` and `arm_reads` (the field reads that are made at each tick whatever the conditions say) are no part of a plan: they stay as they are.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use onsa_sema::LocalId;
+use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
+
+use super::events::{chosen_bindings, reads_any};
+use super::flow::{Asked, Clock, Known, Seen, clock_in};
+use super::hoist::{
+    Kid, Way, after, caret, cond_clock_in, early_ok, has_state, kept, kids_in, made_at, operands, seen_of_in, stage_in,
+    tilde_chain, with_index,
+};
+use super::rate::chain_of;
+use super::scalar::Fault;
+use super::sema_view::Body;
+
+/// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
+pub(super) type Path = Option<usize>;
+
+/// A step on the way to an item: the way it is chosen, the step before it, and whether the end of the stage decides it (this step or one before it is chosen by a condition that is late).
+#[derive(Debug)]
+pub(super) struct Node {
+    pub(super) up: Path,
+    pub(super) way: Way,
+    pub(super) late: bool,
+}
+
+/// What a condition decides, kept where the stage evaluates it (S-1157): the condition of an `if` or the left side of `&&` / `||`, the object of a `match`, the arm `n` of a `match` or `match~` (its pattern and guard), the condition `n` of an `if~`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Site {
+    Cond(ExprId),
+    /// The object of the `match` or `match~` `m`.
+    Object(ExprId),
+    Arm {
+        m: ExprId,
+        n: usize,
+    },
+    Link {
+        head: ExprId,
+        n: usize,
+    },
+}
+
+/// An item of a plan, in the order the stage meets them. Each says where it is (`path`) when it is chosen by a condition or binds; `known` is the clocks of the names in scope there (a `Part`, a `Work` and the `Arms` read them).
+#[derive(Debug)]
+pub(super) enum Item {
+    /// The part `e` that the stage makes: at its place, or at the end of the stage when `late`.
+    Part {
+        e: ExprId,
+        path: Path,
+        late: bool,
+        known: Rc<Known>,
+    },
+    /// A condition that the stage decides here, to be kept for the items under it.
+    Decide {
+        site: Site,
+        path: Path,
+    },
+    /// The work of the call `call` in the stage (S-1233).
+    Work {
+        call: ExprId,
+        path: Path,
+        known: Rc<Known>,
+    },
+    /// `ops[i]`, an operand of `call`, is evaluated where it is written and kept until the work of the call is done (`hoist::keep_early`), and `Forget` takes the kept ones away.
+    Keep {
+        call: ExprId,
+        ops: Rc<[ExprId]>,
+        i: usize,
+        path: Path,
+    },
+    Forget {
+        call: ExprId,
+    },
+    /// The items of the body of the `par~` `par`, once for each replica.
+    Par {
+        par: ExprId,
+        path: Path,
+        body: Rc<[Item]>,
+    },
+    /// The reads of the bindings of the arms of the `match` `m` (`arm_reads`), after its object is decided.
+    Arms {
+        m: ExprId,
+        path: Path,
+        known: Rc<Known>,
+    },
+}
+
+/// The items of a plan and the steps they are on.
+#[derive(Debug)]
+pub(super) struct StagePlan {
+    pub(super) ways: Vec<Node>,
+    pub(super) items: Rc<[Item]>,
+}
+
+/// The plans made for a flow, by (the `let` they are of, where they start, the stage, a source): one for each, made at the first ask.
+pub(super) type Stages = Rc<RefCell<BTreeMap<(ExprId, ExprId, Clock, bool), Rc<StagePlan>>>>;
+
+/// The plan of the walk of `top` (a part of `root`, a `let` of the body) by the stage `here`, or of the parts of the call that gives the events of `here` (`source`), with `known` the clocks of the locals of the `let`. Made once for each flow (`stages`).
+pub(super) fn stage_plan(
+    stages: &Stages,
+    (body, known): (&Body, &Known),
+    (root, top): (ExprId, ExprId),
+    (here, source): (Clock, bool),
+) -> Result<Rc<StagePlan>, Fault> {
+    let key = (root, top, here, source);
+    if let Some(plan) = stages.borrow().get(&key) {
+        return Ok(plan.clone());
+    }
+    let (mut chosen, mut out) = (Vec::new(), Vec::new());
+    chosen_bindings(body, root, &mut chosen);
+    let mut reg = Reg { body: *body, root, here, asked: Asked::default(), chosen, ways: Vec::new(), shared: None };
+    // A part inside an arm of a `match~` starts on the steps that bind it (the plan of a source and of a gathered argument starts from there).
+    let (known, path) = reg.enter(known, root, top, None)?;
+    if source {
+        reg.source(&known, top, path, &mut out)?;
+    } else {
+        reg.walk(&known, top, Clock::Const, path, &mut out)?;
+    }
+    let plan = Rc::new(StagePlan { ways: reg.ways, items: out.into() });
+    stages.borrow_mut().insert(key, plan.clone());
+    Ok(plan)
+}
+
+struct Reg<'a> {
+    body: Body<'a>,
+    root: ExprId,
+    here: Clock,
+    asked: Asked,
+    /// The bindings of the arms that a `^name` chooses (`events::chosen_bindings`), in the whole `let`.
+    chosen: Vec<LocalId>,
+    ways: Vec<Node>,
+    /// The last set of clocks that an item was given, shared by the items that follow with the same.
+    shared: Option<Rc<Known>>,
+}
+
+impl Reg<'_> {
+    fn rc(&mut self, known: &Known) -> Rc<Known> {
+        match &self.shared {
+            Some(k) if **k == *known => k.clone(),
+            _ => self.shared.insert(Rc::new(known.clone())).clone(),
+        }
+    }
+
+    fn step(&mut self, up: Path, way: Way, late: bool) -> Path {
+        let late = late || self.late(up);
+        self.ways.push(Node { up, way, late });
+        Some(self.ways.len() - 1)
+    }
+
+    fn late(&self, path: Path) -> bool {
+        path.is_some_and(|i| self.ways[i].late)
+    }
+
+    /// Does the end of the stage decide `x` (a condition)? It reads a `^name`, or a binding that one chooses.
+    fn is_late(&self, x: ExprId) -> bool {
+        caret(&self.body, x) || reads_any(&self.body, x, &self.chosen)
+    }
+
+    /// The call `e` has work of its own (an instance, or a chain on one: `Frame::work_of`).
+    fn works(&self, e: ExprId) -> bool {
+        let head = chain_of(&self.body, e).ok().flatten().map_or(e, |c| c.head);
+        matches!(self.body.ast.expr(head).kind, ExprKind::Call { kind: CallKind::Flow, .. })
+    }
+
+    /// The clocks and the steps at `top`, a part of `e`: the steps that bind the arm of a `match~` it is in (not a condition: nothing here is decided).
+    fn enter(&mut self, known: &Known, e: ExprId, top: ExprId, path: Path) -> Result<(Known, Path), Fault> {
+        let holds = |x: ExprId| {
+            let (s, t) = (self.body.ast.expr(x).span, self.body.ast.expr(top).span);
+            s.file == t.file && s.start <= t.start && t.end <= s.end
+        };
+        if e == top {
+            return Ok((known.clone(), path));
+        }
+        let kids = kids_in(&mut self.asked, &self.body, known, self.root, e, Clock::Const)?;
+        match kids.into_iter().find(|kid| holds(kid.expr)) {
+            Some(kid) => {
+                let path = self.bound(path, &kid);
+                self.enter(&kid.known, kid.expr, top, path)
+            }
+            None => Ok((known.clone(), path)),
+        }
+    }
+
+    /// The path of a child that a source and `enter` go to: no condition is decided, but the bindings of a `match~` arm are.
+    fn bound(&mut self, path: Path, kid: &Kid) -> Path {
+        match kid.way {
+            Some(way @ Way::Binds { .. }) => self.step(path, way, false),
+            _ => path,
+        }
+    }
+
+    /// The parts of a call (an argument and the like) that the stage of its events makes where it meets the call, in the order of the kids.
+    fn source(&mut self, known: &Known, e: ExprId, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
+        for kid in kids_in(&mut self.asked, &self.body, known, self.root, e, Clock::Const)? {
+            let path = self.bound(path, &kid);
+            if stage_in(&mut self.asked, &self.body, &kid.known, self.root, kid.expr)? == self.here {
+                self.walk(&kid.known, kid.expr, kid.guard, path, out)?;
+            } else {
+                self.source(&kid.known, kid.expr, path, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What the stage does at `e`, under the guard `guard` and the steps `path`.
+    fn walk(&mut self, known: &Known, e: ExprId, guard: Clock, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
+        let clock = stage_in(&mut self.asked, &self.body, known, self.root, e)?;
+        if clock == Clock::Const && guard == Clock::Const {
+            return Ok(());
+        }
+        let made = made_at(&self.body, e, (clock, guard));
+        if made < self.here {
+            if matches!(self.here, Clock::Event(_)) && has_state(&self.body, e) {
+                self.source(known, e, path, out)?;
+            }
+            return self.visit(known, e, guard, path, out);
+        }
+        if made == self.here && kept(&self.body, known, e)? {
+            let late = self.late(path) || self.is_late(e);
+            out.push(Item::Part { e, path, late, known: self.rc(known) });
+            return Ok(());
+        }
+        if made == self.here && chain_of(&self.body, e)?.is_some() {
+            out.push(Item::Work { call: e, path, known: self.rc(known) });
+            return Ok(());
+        }
+        let start = out.len();
+        self.descend(known, e, guard, path, out)?;
+        let keeps = out[start..].iter().any(|i| matches!(i, Item::Keep { call, .. } if *call == e));
+        if self.works(e) {
+            out.push(Item::Work { call: e, path, known: self.rc(known) });
+        }
+        if keeps {
+            out.push(Item::Forget { call: e });
+        }
+        Ok(())
+    }
+
+    /// The work of the calls in `e`, a part that a stage before made (they take no condition).
+    fn visit(&mut self, known: &Known, e: ExprId, guard: Clock, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
+        if !has_state(&self.body, e) {
+            return Ok(());
+        }
+        if let ExprKind::Par { var, body: inner, .. } = &self.body.ast.expr(e).kind {
+            let (inside, mut each) = (with_index(&self.body, known, var.span)?, Vec::new());
+            self.visit(&inside, *inner, guard, path, &mut each)?;
+            if !each.is_empty() {
+                out.push(Item::Par { par: e, path, body: each.into() });
+            }
+            return Ok(());
+        }
+        let ops: Rc<[ExprId]> = operands(&self.body, e).into();
+        let mut keeps = false;
+        for kid in kids_in(&mut self.asked, &self.body, known, self.root, e, guard)? {
+            self.visit(&kid.known, kid.expr, kid.guard, path, out)?;
+            if let Some(i) = ops.iter().position(|o| *o == kid.expr) {
+                if early_ok(&self.body, &kid.known, self.root, kid.expr, (self.here, kid.guard))? {
+                    out.push(Item::Keep { call: e, ops: ops.clone(), i, path });
+                    keeps = true;
+                }
+            }
+        }
+        if self.works(e) {
+            out.push(Item::Work { call: e, path, known: self.rc(known) });
+        }
+        if keeps {
+            out.push(Item::Forget { call: e });
+        }
+        Ok(())
+    }
+
+    /// Does `x`, walked under the guard `g`, hold a part of this stage? The question of `hoist::makes` that a constant condition is decided at a stage for (S-888 (c')).
+    fn holds_part(&mut self, known: &Known, x: ExprId, g: Clock, path: Path) -> Result<bool, Fault> {
+        let (mark, mut out) = (self.ways.len(), Vec::new());
+        self.walk(known, x, g, path, &mut out)?;
+        self.ways.truncate(mark);
+        Ok(has_part(&out))
+    }
+
+    /// The branches `under` of a conditional form that `site` decides, after its condition (`cc`, the guard `g` counted in): none when a later stage decides it (`g > here`) or when a constant one has no part under it; else the `Decide` first, if this
+    /// stage evaluates it (not a late one), and the branches.
+    fn decide(
+        &mut self,
+        (site, path, late): (Site, Path, bool),
+        (cc, g): (Clock, Clock),
+        under: Vec<Item>,
+        out: &mut Vec<Item>,
+    ) {
+        if g > self.here || (cc == Clock::Const && !has_part(&under)) {
+            return;
+        }
+        if !late && !self.late(path) {
+            out.push(Item::Decide { site, path });
+        }
+        out.extend(under);
+    }
+
+    /// The reads of the arms' bindings (`arm_reads`) are made at an event, for an object made at it, once the object is decided.
+    fn arms(&mut self, (m, known): (ExprId, &Known), object: Clock, path: Path, out: &mut Vec<Item>) {
+        if matches!(self.here, Clock::Event(_)) && object == self.here {
+            out.push(Item::Arms { m, path, known: self.rc(known) });
+        }
+    }
+
+    /// The parts inside `e`, which the stage does not make as a whole.
+    fn descend(
+        &mut self,
+        known: &Known,
+        e: ExprId,
+        guard: Clock,
+        path: Path,
+        out: &mut Vec<Item>,
+    ) -> Result<(), Fault> {
+        use ExprKind as K;
+        let (body, root) = (self.body, self.root);
+        match &body.ast.expr(e).kind {
+            K::If { cond, then, else_, tilde: None } => {
+                self.walk(known, *cond, guard, path, out)?;
+                let cc = cond_clock_in(&mut self.asked, &body, known, root, *cond)?;
+                let (g, late, mut under) = (after(guard, cc), self.is_late(*cond), Vec::new());
+                for (x, want) in std::iter::once((*then, true)).chain(else_.map(|x| (x, false))) {
+                    let p = self.step(path, Way::If { cond: *cond, want }, late);
+                    self.walk(known, x, g, p, &mut under)?;
+                }
+                self.decide((Site::Cond(*cond), path, late), (cc, g), under, out);
+            }
+            K::If { tilde: Some(_), .. } => {
+                // Each condition under those before it, to the first that a later stage decides or that is constant with nothing made under it; then every branch, under no condition.
+                let (links, last) = tilde_chain(&body, e)?;
+                let (mut g, mut late_before) = (guard, false);
+                for (n, (c, _)) in links.iter().enumerate() {
+                    let p = if n > 0 { self.step(path, Way::Link { head: e, n }, late_before) } else { path };
+                    self.walk(known, *c, g, p, out)?;
+                    let (cc, late) = (cond_clock_in(&mut self.asked, &body, known, root, *c)?, self.is_late(*c));
+                    g = after(g, cc);
+                    let mut under = false;
+                    for (x, _) in &links[n + 1..] {
+                        under = under || self.holds_part(known, *x, g, path)?;
+                    }
+                    if g > self.here || (cc == Clock::Const && !under) {
+                        break;
+                    }
+                    if !late && !self.late(p) {
+                        out.push(Item::Decide { site: Site::Link { head: e, n }, path: p });
+                    }
+                    late_before |= late;
+                }
+                for (_, then) in &links {
+                    self.walk(known, *then, guard, path, out)?;
+                }
+                self.walk(known, last, guard, path, out)?;
+            }
+            K::Binary { op: op @ (BinOp::And | BinOp::Or), lhs, rhs, .. } => {
+                self.walk(known, *lhs, guard, path, out)?;
+                let cc = cond_clock_in(&mut self.asked, &body, known, root, *lhs)?;
+                let (g, late, mut under) = (after(guard, cc), self.is_late(*lhs), Vec::new());
+                let p = self.step(path, Way::Short { lhs: *lhs, want: *op == BinOp::And }, late);
+                self.walk(known, *rhs, g, p, &mut under)?;
+                self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
+            }
+            K::Match { scrutinee, arms, tilde: None } => {
+                self.walk(known, *scrutinee, guard, path, out)?;
+                let sc = seen_of_in(&mut self.asked, &body, known, root, *scrutinee)?;
+                let cc = cond_clock_in(&mut self.asked, &body, known, root, *scrutinee)?;
+                let (mut acc, mut late, mut under) = (after(guard, cc), self.is_late(*scrutinee), Vec::new());
+                let object = late;
+                for (n, arm) in arms.iter().enumerate() {
+                    let mut inner = known.clone();
+                    inner.extend(body.pat_locals(arm.pat)?.into_iter().map(|l| (l, sc)));
+                    let (mut at_body, mut decided) = (acc, path);
+                    if let Some(g) = arm.guard {
+                        decided = self.step(path, Way::Guard { m: e, n }, late);
+                        self.walk(&inner, g, acc, decided, &mut under)?;
+                        at_body = after(acc, cond_clock_in(&mut self.asked, &body, &inner, root, g)?);
+                        if at_body > self.here {
+                            break;
+                        }
+                        late |= self.is_late(g);
+                    }
+                    let p = self.step(path, Way::Arm { m: e, n }, late);
+                    if !late && !self.late(path) {
+                        under.push(Item::Decide { site: Site::Arm { m: e, n }, path: decided });
+                    }
+                    self.walk(&inner, arm.body, at_body, p, &mut under)?;
+                    acc = at_body;
+                }
+                let g = after(guard, cc);
+                if g <= self.here && (cc != Clock::Const || has_part(&under)) {
+                    if !object && !self.late(path) {
+                        out.push(Item::Decide { site: Site::Object(e), path });
+                        self.arms((e, known), sc.stage, path, out);
+                    }
+                    out.extend(under);
+                }
+            }
+            K::Match { scrutinee, arms, tilde: Some(_) } => {
+                // The side that selects first, the object and then each pattern and guard while this stage decides them; then every body, under no condition, with the bindings of the clock of the object and the guards up to its arm (S-1131).
+                self.walk(known, *scrutinee, guard, path, out)?;
+                let sc = seen_of_in(&mut self.asked, &body, known, root, *scrutinee)?;
+                let mut acc = after(guard, cond_clock_in(&mut self.asked, &body, known, root, *scrutinee)?);
+                let mut bound = clock_in(&mut self.asked, &body, known, root, *scrutinee)?;
+                let (mut late, mut bodies) = (self.is_late(*scrutinee), Vec::new());
+                if acc <= self.here && !late && !self.late(path) {
+                    out.push(Item::Decide { site: Site::Object(e), path });
+                    self.arms((e, known), sc.stage, path, out);
+                }
+                for (n, arm) in arms.iter().enumerate() {
+                    let locals = body.pat_locals(arm.pat)?;
+                    let (deciding, mut decided) = (acc <= self.here, path);
+                    if let Some(g) = arm.guard {
+                        let mut seen = known.clone();
+                        seen.extend(locals.iter().map(|l| (*l, sc)));
+                        decided = self.step(path, Way::Guard { m: e, n }, late);
+                        if deciding {
+                            self.walk(&seen, g, acc, decided, out)?;
+                        }
+                        let gc = cond_clock_in(&mut self.asked, &body, &seen, root, g)?;
+                        (acc, bound) = (after(acc, gc), bound.max(gc));
+                        late |= self.is_late(g);
+                    }
+                    if deciding && acc <= self.here && !late && !self.late(path) {
+                        out.push(Item::Decide { site: Site::Arm { m: e, n }, path: decided });
+                    }
+                    let mut inner = known.clone();
+                    inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));
+                    bodies.push((n, inner, arm.body));
+                }
+                for (n, inner, x) in bodies {
+                    let p = self.step(path, Way::Binds { m: e, n }, false);
+                    self.walk(&inner, x, guard, p, out)?;
+                }
+            }
+            K::Par { var, body: inner, .. } => {
+                let (inside, mut each) = (with_index(&body, known, var.span)?, Vec::new());
+                self.walk(&inside, *inner, guard, path, &mut each)?;
+                if !each.is_empty() {
+                    out.push(Item::Par { par: e, path, body: each.into() });
+                }
+            }
+            K::Block(b) => {
+                for s in &b.stmts {
+                    if let StmtKind::Let { init, .. } = &body.ast.stmt(*s).kind {
+                        self.walk(known, *init, guard, path, out)?;
+                    }
+                }
+                if let Some(t) = b.tail {
+                    self.walk(known, t, guard, path, out)?;
+                }
+            }
+            _ => {
+                let ops: Rc<[ExprId]> = operands(&body, e).into();
+                for (i, x) in ops.iter().enumerate() {
+                    self.walk(known, *x, guard, path, out)?;
+                    if early_ok(&body, known, root, *x, (self.here, guard))? {
+                        out.push(Item::Keep { call: e, ops: ops.clone(), i, path });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Is there a part in `items`, in a `par~` body too?
+fn has_part(items: &[Item]) -> bool {
+    items.iter().any(|i| match i {
+        Item::Part { .. } => true,
+        Item::Par { body, .. } => has_part(body),
+        _ => false,
+    })
+}

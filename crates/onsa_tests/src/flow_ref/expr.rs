@@ -83,6 +83,8 @@ pub struct Frame<'a> {
     /// its field does, S-1140): `eval` of such a part gives the value that was kept, and does not make it again (the panic of it
     /// was the one of the stage that made it). Empty for a function.
     pub(super) hoisted: Hoisted,
+    /// What the stage that is running has decided so far (`hoist::run_plan`).
+    pub(super) decided: super::hoist::Decided,
     chain: u32,
     /// Which of the functions called from here the evaluator evaluates itself (`call::plain`), kept by declaration: a
     /// recursive function is not walked at each call. A frame of a call or a constant shares it with the one that made it.
@@ -159,6 +161,7 @@ impl<'a> Frame<'a> {
             host: None,
             run: None,
             hoisted: HashMap::new(),
+            decided: Default::default(),
             chain: 0,
             plain: Rc::default(),
             depth: 0,
@@ -177,6 +180,7 @@ impl<'a> Frame<'a> {
             host,
             run: None,
             hoisted: HashMap::new(),
+            decided: Default::default(),
             chain: self.chain,
             plain,
             depth: self.depth + 1,

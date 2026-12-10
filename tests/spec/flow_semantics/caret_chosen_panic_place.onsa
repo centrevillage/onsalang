@@ -130,7 +130,7 @@ test "ps3_0186 z1: j = 7 in a call of 0 frames" {
 }
 
 // ---- A condition that reads `^hs` (of `sample`) or `^hi` (of `init`) over a part of `init` (the arm of a `match` that is taken is decided by the guards of the arms up to it, the later ones are not asked; §11.5). t9, t12 and t13, where an arm is taken at `init`
-// whatever a later guard reads, are held out of the tree until the evaluator's plan C (W8-06 Uc1b): target/notes/231/w806/ue/c/held/caret_chosen_held.onsa.
+// whatever a later guard reads, are at the end of this file.
 // j = 4, so `j - 4` is 0 and the part `100 / (j - 4)` divides by 0 where it is evaluated; hs = j.
 // t8: `(j > 3) && (^hs > 0)`: the condition reads `^hs` of `sample`, so the part is made at the end of `sample`: a panic of the frame 0, none in a call of 0 frames.
 // t10: the guard of the arm 0 (`v > ^hs`) is of `sample` (4 > 4 is false): the arm 1 `100 / (w - 4)` is the one taken, and its division is a panic of the frame 0, none in 0 frames.
@@ -183,7 +183,7 @@ test "t11z: the same in a call of 0 frames" {
 // ---- The place of the first panic in `block`, `bl` = 12: a part with no `^name` is made where it is written, before every part that a condition or a chosen binding with a `^name` makes at the end of the stage.
 // p1 (a `match~` on `^hb`): the arm's `100 / (bl - 12)` (a division by 0) is written before `100 / (bl - 13)` and a `match~` arm is no condition position, so it is the first. p5 is the same with no `^name` in it.
 // p4 (a plain `match` on `bl` whose guard of the arm 1 reads `^hb`, so the binding `v` of the arm 0 is chosen by it): the part `100 / (v - 12)` is made at the end of `block`, and `100 / (bl - 13)`, written after it, is made where it is written,
-// before: the panic is that of `bl - 13` (an underflow). (p3, the same with a `match~`, is in the held file.)
+// before: the panic is that of `bl - 13` (an underflow). (p3, the same with a `match~`, is at the end of this file.)
 pub flow p1(x: U32 at sample, bl: U32 at block) -> U32 at sample {
   let q = prev~((match~ ^hb { v if v > 5 => prev~((100 / (bl - 12)) + x), _ => prev~(x) }) + (100 / (bl - 13)) + x)
   let hb: U32 = bl
@@ -286,4 +286,93 @@ test "p11: two branches chosen by a ^name" {
 }
 test "p12: an arm of block, then a late match" {
   let _ = p12.render(p12.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p12: an arm of block, then a late match"
+}
+
+// ---- A condition that reads `^hs` (of `sample`) or `^hi` (of `init`) over a part of `init` (the arm of a `match` that is taken is decided by the guards of the arms up to it, the later ones are not asked; §11.5, S-1131). j = 4, so `j - 4` is 0 and
+// the part `100 / (j - 4)` divides by 0 where it is evaluated; hs = j.
+// t9: the object `^hi` = 4 and the guard of the arm 0 (`v > 3`) are of `init`, the arm 0 is taken whatever the guard of the arm 1 reads: `100 / (v - 4)` is made at `init` and panics there (a call of 0 frames too).
+// t12: the guard of the arm 0 (`v > 3`) is of `init` and holds, so the arm 0 is taken without asking the guard of the arm 1 (which reads `^hs`): the panic is of `init` (0 frames too).
+// t13: the same with the guard `w > ^hs` of the arm 1 and an `if ^hs > 0` in the next term: the panic is of `init`.
+pub flow t9(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hi { v if v > 3 => prev~((100 / (v - 4)) + x), w if w > ^hs => prev~(5 + x), _ => prev~(x) }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow t12(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match ^hi { v if v > 3 => 100 / (v - 4), w if (w > 2) && (^hs > 1) => 5, _ => x }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow t13(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match ^hi { v if v > 3 => 100 / (v - 4), w if w > ^hs => 5, _ => x }) + (if ^hs > 0 { 1 } else { 2 })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "t9: the arm 0 is taken at init" {
+  let _ = t9.render(t9.Config { j: 4 }, t9.Params { bl: 5 }, GS6, 8.0) //~ PANIC "t9: the arm 0 is taken at init"
+}
+
+test "t9z: the same in a call of 0 frames" {
+  let _ = t9.render(t9.Config { j: 4 }, t9.Params { bl: 5 }, NONE, 8.0) //~ PANIC "t9z: the same in a call of 0 frames"
+}
+
+test "t12: the arm 0 is taken at init, the guard of the arm 1 is not asked" {
+  let _ = t12.render(t12.Config { j: 4 }, t12.Params { bl: 5 }, GS6, 8.0) //~ PANIC "t12: the arm 0 is taken at init, the guard of the arm 1 is not asked"
+}
+
+test "t12z: the same in a call of 0 frames" {
+  let _ = t12.render(t12.Config { j: 4 }, t12.Params { bl: 5 }, NONE, 8.0) //~ PANIC "t12z: the same in a call of 0 frames"
+}
+
+test "t13: the same with another guard and an if" {
+  let _ = t13.render(t13.Config { j: 4 }, t13.Params { bl: 5 }, GS6, 8.0) //~ PANIC "t13: the same with another guard and an if"
+}
+
+test "t13z: the same in a call of 0 frames" {
+  let _ = t13.render(t13.Config { j: 4 }, t13.Params { bl: 5 }, NONE, 8.0) //~ PANIC "t13z: the same in a call of 0 frames"
+}
+
+// ---- p3 (the guard of the arm 1 reads `^hb`, so the binding `v` of the arm 0 is chosen by it): the part `100 / (v - 12)` is made at the end of `block`; `100 / (bl - 13)`, written after it, is made where it is written, before: the panic is that
+// of `bl - 13` (an underflow, `12 - 13`). `bl` = 12.
+pub flow p3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if v > 5 => prev~((100 / (v - 12)) + x), w if w > ^hb => prev~(x), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "p3: the binding chosen by a ^name in the guard of the arm 1 is made at the end of the stage" {
+  let _ = p3.render(p3.Params { bl: 12 }, GS4, 8.0) //~ PANIC "p3: the binding chosen by a ^name in the guard of the arm 1 is made at the end of the stage"
+}
+
+// ---- The same part is made where it is written when the condition that chooses it reads a `^name` of an earlier stage (§11.3's table: a part chosen by a condition with a `^name` is made at the end of the stage of the part, whatever the stage of
+// the name is): `bl` = 5, `j` = 4 (`^hi > 3` holds): `100 / (bl - 6)`, written after the `if`, is made first and `5 - 6` underflows, before the `if`'s branch `100 / (bl - 5)` (a division by 0, a late part of `block`).
+// e2: the second term is a `let z` of its own, written after `q`: it is made where it is written, before the end of the stage.
+pub flow e1(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if ^hi > 3 { 100 / (bl - 5) } else { x }) + (100 / (bl - 6)) + x)
+  let hi: U32 = j
+  q + (hi - hi)
+}
+
+pub flow e2(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if ^hi > 3 { 100 / (bl - 5) } else { x }) + x)
+  let hi: U32 = j
+  let z = 100 / (bl - 6)
+  q + z + (hi - hi)
+}
+
+test "e1: the term written after the if is made before the branch chosen by a ^name of init" {
+  let _ = e1.render(e1.Config { j: 4 }, e1.Params { bl: 5 }, GS4, 8.0) //~ PANIC "e1: the term written after the if is made before the branch chosen by a ^name of init"
+}
+
+test "e2: a let written after q is made before the end of the stage" {
+  let _ = e2.render(e2.Config { j: 4 }, e2.Params { bl: 5 }, GS4, 8.0) //~ PANIC "e2: a let written after q is made before the end of the stage"
 }

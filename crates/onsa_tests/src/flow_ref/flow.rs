@@ -24,7 +24,7 @@ use onsa_syntax::ast::{CallKind, ExprId, ExprKind, PatId, StmtKind};
 
 use super::chain::Gate;
 use super::expr::{Frame, Hoisted, Stop};
-use super::hoist::{has_state, kids_in, pre, seen_of, source_clock, source_parts, stage_of};
+use super::hoist::{has_state, kids_in, pre, run_plan, seen_of, source_clock, stage_of};
 use super::host::FnHost;
 use super::rate::{Conds, Level, chain_of, components, derived, levels, on_tick, ring_clock, slow_ticks};
 use super::scalar::{Fault, PanicKind};
@@ -293,6 +293,8 @@ pub(super) struct Plan {
     pub(super) steps: Rc<[Step]>,
     pub(super) slow: Rc<[i32]>,
     pub(super) conds: Conds,
+    /// The plans of the stages that walk the steps (`plan::stage_plan`), made when asked.
+    pub(super) stages: super::plan::Stages,
 }
 
 /// The plans made so far for a tree of instances, one for each flow: the clocks of a body are the same at each call.
@@ -467,7 +469,7 @@ pub(super) fn stage(f: &mut Frame, steps: &[Step], out: &mut Value, at: Stage) -
         f.run.iter_mut().for_each(|run| run.step = Some((s.known.clone(), s.init)));
         if s.clock.runs_at(at) {
             if matches!(at, Stage::Event(_)) && source_clock(&f.body, s.init) == Some(s.clock) {
-                source_parts(f, &s.known, s.init, s.init, s.clock)?;
+                run_plan(f, &s.known, (s.init, s.init), (s.clock, true))?;
             }
             match s.pat {
                 Some(pat) => f.bind(pat, s.init)?,
@@ -504,6 +506,7 @@ pub(super) fn enter<V: std::borrow::Borrow<Value>>(
         run.gathered.clear();
         run.steps = Some(inst.steps.clone());
     });
+    f.decided = Default::default();
     stage(f, &inst.steps, &mut inst.out, at)?;
     let whole = f.body.ast.expr(decl.body).span;
     let done = enter_end(f, inst, decl, at, whole);
@@ -567,7 +570,7 @@ impl Inst {
         let (body, decl) = (view.body(def).map_err(unavailable)?, view.flow(def).map_err(unavailable)?);
         let steps = Inst::steps(&body, decl)?;
         let (slow, conds) = slow_ticks(view, &body, &steps, plans)?;
-        let plan = Plan { slow, conds, steps };
+        let plan = Plan { slow, conds, steps, stages: Default::default() };
         plans.borrow_mut().insert(def, plan.clone());
         Ok(plan)
     }

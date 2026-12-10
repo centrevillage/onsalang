@@ -187,3 +187,136 @@ test "c6: an if~ on an event in a delay" {
     assert a.out[i] == w[i]
   }
 }
+
+// ---- A guard `^hb < 5` of a `match~` / `match` that is decided at the end of the `block` stage of each call, with the calls following each other (the state of the call before is not the condition of this one). Two frames in a call, x = 1, 2,
+// 1, 2, ...; `bl` = 3, 9, 3, 3 in the four calls, so `^hb < 5` holds in the calls 1, 3 and 4 and not in the call 2.
+// `h1m` (a plain `match`): the taken arm is `(100 / (v + 1)) + x` with v = 3, that is 25 + x, or `7 + x`: per frame 26, 27, | 8, 9, | 26, 27, | 26, 27; with `+ x` 27, 29, | 9, 11, | 27, 29, | 27, 29; the delay gives
+// 0, 27, | 29, 9, | 11, 27, | 29, 27.
+// `h1` (a `match~`, both arms' delays run every frame; the arm 0 saves `100 / (v + 1) + x` with v = 3 where it is taken and v = 0 where it is not, so 25 + x or 100 + x; the arm 1 saves `7 + x`): the arm 0 saves 26, 27, 101, 102, 26, 27, 26, 27,
+// the arm 1 saves 8, 9, 8, 9, 8, 9, 8, 9; the value is the saved of the frame before in the arm that is taken (0 first): 0, 26, | 9, 8, | 102, 26, | 27, 26; with `+ x` 1, 28, | 10, 10, | 103, 28, | 28, 28; the delay 0, 1, | 28, 10, | 10, 103, | 28, 28.
+pub flow h1(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if ^hb < 5 => prev~((100 / (v + 1)) + x), _ => prev~(7 + x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow h1m(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match bl { v if ^hb < 5 => (100 / (v + 1)) + x, _ => 7 + x }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "h1: four calls with a guard that reads ^hb" {
+  let xs: [U32; 2] = [1, 2]
+  var out: [U32; 2] = [0; 2]
+  var st = h1.init(8.0)
+  h1.process(inout st, h1.Params { bl: 3 }, xs, inout out)
+  assert out[0] == 0
+  assert out[1] == 1
+  h1.process(inout st, h1.Params { bl: 9 }, xs, inout out)
+  assert out[0] == 28
+  assert out[1] == 10
+  h1.process(inout st, h1.Params { bl: 3 }, xs, inout out)
+  assert out[0] == 10
+  assert out[1] == 103
+  h1.process(inout st, h1.Params { bl: 3 }, xs, inout out)
+  assert out[0] == 28
+  assert out[1] == 28
+}
+
+test "h1m: four calls with a guard that reads ^hb" {
+  let xs: [U32; 2] = [1, 2]
+  var out: [U32; 2] = [0; 2]
+  var st = h1m.init(8.0)
+  h1m.process(inout st, h1m.Params { bl: 3 }, xs, inout out)
+  assert out[0] == 0
+  assert out[1] == 27
+  h1m.process(inout st, h1m.Params { bl: 9 }, xs, inout out)
+  assert out[0] == 29
+  assert out[1] == 9
+  h1m.process(inout st, h1m.Params { bl: 3 }, xs, inout out)
+  assert out[0] == 11
+  assert out[1] == 27
+  h1m.process(inout st, h1m.Params { bl: 3 }, xs, inout out)
+  assert out[0] == 29
+  assert out[1] == 27
+}
+
+// A `par~` of two replicas (§11.5: each has the index and its own parts): the guard `(v < 13) && (^hb > 2)` with v = bl + i and `bl` = 12 holds for i = 0 (12 < 13, 12 > 2) and not for i = 1 (13 < 13). The replica 0 gives 100 + x, the replica 1
+// 7 + x; their delays [0, 101, 102, 103] and [0, 8, 9, 10]; `q[0] * 1000 + q[1]` = [0, 101008, 102009, 103010].
+pub flow h3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = par~ i in 0 ..< 2 { prev~(match (bl + i) { v if (v < 13) && (^hb > 2) => 100 + x, _ => 7 + x }) }
+  let hb: U32 = bl
+  q[0] * 1000 + q[1] + (hb - hb)
+}
+
+test "h3: the replica 0 takes the arm, the replica 1 does not" {
+  let a = h3.render(h3.Params { bl: 12 }, GS4, 8.0)
+  let w: [U32; 4] = [0, 101008, 102009, 103010]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+// ---- The condition of an `if~` that reads a `^name` of `block` or `init` (the branches are all evaluated, each in its own delay, and the value is the one of the branch the condition takes).
+// `k1`: `^hb` = 12 > 8, the `then` branch: its delay gives the `x` of the frame before, [0, 1, 2, 3, 4, 5]; `+ x` [1, 3, 5, 7, 9, 11]; the outer delay [0, 1, 3, 5, 7, 9].
+// `k2`: `^hi` = 3 > 8 is false, the `else` branch: the `x + 1` of the frame before, [0, 2, 3, 4, 5, 6]; `+ x` [1, 4, 6, 8, 10, 12]; the delay [0, 1, 4, 6, 8, 10]. A call of 0 frames gives no output.
+pub flow k1(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if~ ^hb > 8 { prev~(x) } else { prev~(x + 1) }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+pub flow k2(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((if~ ^hi > 8 { prev~(x) } else { prev~(x + 1) }) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "k1: ^hb > 8 holds (bl = 12)" {
+  let a = k1.render(k1.Config { j: 3 }, k1.Params { bl: 12 }, GS6, 8.0)
+  let w: [U32; 6] = [0, 1, 3, 5, 7, 9]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "k1: a call of 0 frames" {
+  let a = k1.render(k1.Config { j: 3 }, k1.Params { bl: 12 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "k2: ^hi > 8 is false (j = 3)" {
+  let a = k2.render(k2.Config { j: 3 }, k2.Params { bl: 12 }, GS6, 8.0)
+  let w: [U32; 6] = [0, 1, 4, 6, 8, 10]
+  for i in 0 ..< 6 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "k2: a call of 0 frames" {
+  let a = k2.render(k2.Config { j: 3 }, k2.Params { bl: 12 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+// ---- A `match~` on a `^name` of an event whose arm holds a delay that reads the binding and the event (z2): `hd` is `d + 1` at the events of `d` (x = 1, 2, 4, 5, 7, 8, 10, 11, with the value x), and `^hd` the value it has at the end of the
+// event's stage, so the binding `v` is d + 1 and the inner delay saves `v + d` = 2 d + 1 at each event and gives that of the event before: 0, 3, 5, 9, 11, 15, 17, 21 at the events (the saves are 3, 5, 9, 11, 15, 17, 21 for d = 1, 2, 4, 5, 7, 8, 10).
+// `(match~ ...) at sample` is the last of them at each frame: 0, 3, 3, 5, 9, 9, 11, 15, 15, 17, 21, 21; with `+ x` 1, 5, 6, 9, 14, 15, 18, 23, 24, 27, 32, 33; the outer delay gives the frame before: 0, 1, 5, 6, 9, 14, 15, 18, 23, 24, 27, 32.
+pub flow z2(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((match~ ^hd { v => prev~(v + d) }) at sample) + x)
+  let hd: U32 = d + 1
+  r
+}
+
+test "z2: a delay in an arm of a match~ on a ^name of an event reads the binding and the event" {
+  let a = z2.render(GS12, 8.0)
+  let w: [U32; 12] = [0, 1, 5, 6, 9, 14, 15, 18, 23, 24, 27, 32]
+  for i in 0 ..< 12 {
+    assert a.out[i] == w[i]
+  }
+}

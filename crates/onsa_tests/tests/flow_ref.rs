@@ -158,7 +158,8 @@ fn run_all(part: usize) -> Tally {
 /// The case `path` (named `name`) run and counted in `t`: a case that is not read is a failure (never a silent drop).
 fn tally_case(t: &mut Tally, pending: &Pending, wrappers: &Wrappers, (path, name): (&str, &str), input: PackageInput) {
     t.cases += 1;
-    let run = match run_case(input, wrappers) {
+    let run = run_case(input, wrappers);
+    let run = match run {
         Ok(run) => run,
         Err(e) => return t.not_read.push(format!("{path}: {e}")),
     };

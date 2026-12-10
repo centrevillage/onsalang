@@ -20,8 +20,7 @@ use super::chain::Gate;
 use super::delay_mods::DelayMods;
 use super::expr::{Eval, Frame, LOW_STACK, Stop, evaluates};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, enter};
-use super::hoist::gather_args;
-use super::hoist::{caret, has_state, walk_late};
+use super::hoist::{Late, caret, gather_args, has_state};
 use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, n_of, on_tick, port_exprs};
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage};
@@ -122,7 +121,7 @@ pub(super) struct Save {
     keep: bool,
     /// A part that reads a `^name` (S-1244, `Frame::defer_part`): not stored in a cell but kept in its field (`Frame::hoisted`), as of the stage that made it.
     field: Option<Clock>,
-    /// The walk of a conditional form put off to the end of the stage (`Frame::defer_walk`): the save has `field` too, and keeps no value.
+    /// The steps that choose the part (`Frame::defer_part`), decided again at the end of the stage: the part is made only where they hold.
     late: Option<Late>,
     /// The values the reads of an event it holds had where they are written (S-1240, §11.3): a name of an event and a part of an event clock that a stage kept, by the expression that reads it (one name may be read at the end of the stage in
     /// another place, where a `^name` in a condition chooses it), read so at the end of the stage, not the last ones.
@@ -133,15 +132,6 @@ pub(super) struct Save {
     resets: Vec<NodeKey>,
     /// Is the delay read already? Not while the calls in the conditions of its modifiers are done (`Frame::early_conditions`): an event they give puts it back before the read.
     placed: bool,
-}
-
-/// The walk that a stage put off to the end of the stage (`hoist::walk_late`): the clocks of the names there, the `let` it is a part of, and the clock of the stage and the guard on the way to it.
-#[derive(Clone)]
-struct Late {
-    known: Known,
-    root: ExprId,
-    here: Clock,
-    guard: Clock,
 }
 
 /// A delay whose `init` argument reads a `^name`: its node, the argument and the bindings it is read under.
@@ -177,8 +167,8 @@ pub struct Run {
     pub(super) set_out: Option<Value>,
     /// The number of the run of an event stage that this evaluation is in (`events::next_serial`): what a delay of an event gave in it is kept for it alone, as the time is for a delay of a tick.
     pub(super) serial: u64,
-    /// Is the walk at the end of its stage (`hoist::walk_late`)? The `^name`s of the stage have their values, so a condition on one is decided.
-    pub(super) ended: bool,
+    /// The saves of the parts that read a `^name` (`Frame::defer_part`) that the stage has not made yet.
+    deferred: BTreeSet<NodeKey>,
 }
 
 impl Run {
@@ -208,7 +198,7 @@ impl Run {
             emitted: Vec::new(),
             set_out: None,
             serial: 0,
-            ended: false,
+            deferred: BTreeSet::new(),
         }
     }
 }
@@ -366,17 +356,18 @@ impl<'a> Frame<'a> {
         Ok(run.saves.len() - 1)
     }
 
-    /// A part that the stage `here` makes and that reads a `^name` (S-1244, §11.2, §11.3): the name is a `let` of this stage or below it, so the part is made at the end of the stage, after the `let`s and the output, in the order of the saves of the delays
-    /// (the place where it is written), and kept in its field like any part made by a stage before. Once for each replica in a stage.
-    pub(super) fn defer_part(&mut self, e: ExprId, here: Clock, known: &Known) -> Result<(), Stop> {
+    /// A part that the stage `here` makes and that reads a `^name`, or is under a step that decides by one (S-1244, §11.2, §11.3): the name is a `let` of this stage or below it, so the part is made at the end of the stage, after the `let`s and the output, in
+    /// the order of the saves of the delays (the place where it is written), and kept in its field like any part made by a stage before; where the steps of `late` hold then (all of them for none). Once for each replica in a stage.
+    pub(super) fn defer_part(&mut self, e: ExprId, here: Clock, known: &Known, late: Option<Late>) -> Result<(), Stop> {
         let (key, at) = (self.key(e, Role::Delay), self.body.ast.expr(e).span);
         // The names of an event it reads are the values where they are written, a `^name` the end of the stage (S-1249).
-        let snap_parts = self.event_reads_in(known, e)?;
+        let mut snap_parts = self.event_reads_in(known, e)?;
+        snap_parts.retain(|(x, ..)| *x != e); // the part itself is made, not read, at the end of the stage
         let run = self
             .run
             .as_mut()
             .ok_or(Stop { fault: Internal("a part made at the end of a stage outside an instance"), at })?;
-        if !run.saves.iter().any(|s| s.field.is_some() && s.key == key) {
+        if run.deferred.insert(key.clone()) {
             let scope = run.scope.clone();
             run.saves.push(Save {
                 key,
@@ -386,42 +377,8 @@ impl<'a> Frame<'a> {
                 q: 0,
                 keep: true,
                 field: Some(here),
-                late: None,
+                late,
                 snap_parts,
-                reset: false,
-                resets: Vec::new(),
-                placed: true,
-            });
-        }
-        Ok(())
-    }
-
-    /// The walk of `e`, a conditional form that the stage `here` stopped at because a condition of it reads a `^name` of a `let` of this stage (§11.3, the table of the order in a stage: a part chosen by a condition that has a `^name` is made at the end
-    /// of its stage, with what the delays save and in one order with them): done at the end of the stage, when the name has its value, by `hoist::walk_late`. Once for each replica in a stage.
-    pub(super) fn defer_walk(
-        &mut self,
-        e: ExprId,
-        known: &Known,
-        root: ExprId,
-        (here, guard): (Clock, Clock),
-    ) -> Result<(), Stop> {
-        let (key, at) = (self.key(e, Role::Delay), self.body.ast.expr(e).span);
-        let run = self
-            .run
-            .as_mut()
-            .ok_or(Stop { fault: Internal("a walk made at the end of a stage outside an instance"), at })?;
-        if !run.saves.iter().any(|s| s.late.is_some() && s.key == key) {
-            let (scope, late) = (run.scope.clone(), Late { known: known.clone(), root, here, guard });
-            run.saves.push(Save {
-                key,
-                expr: e,
-                scope,
-                call: None,
-                q: 0,
-                keep: true,
-                field: Some(here),
-                late: Some(late),
-                snap_parts: Vec::new(),
                 reset: false,
                 resets: Vec::new(),
                 placed: true,
@@ -533,6 +490,7 @@ impl<'a> Frame<'a> {
             // The value the part had is stale: it is made again.
             if field.is_some() {
                 self.hoisted.get_mut(&expr).into_iter().for_each(|(_, kept)| drop(kept.remove(&key.replicas)));
+                self.run.iter_mut().for_each(|run| _ = run.deferred.remove(&key));
             }
             let before = self.run.as_ref().map_or(0, |r| r.saves.len());
             let at_key = |rel: &[u32]| key.replicas.iter().chain(rel).copied().collect::<Vec<u32>>();
@@ -546,9 +504,9 @@ impl<'a> Frame<'a> {
                 self.hoisted.entry(e).or_insert((Clock::Const, HashMap::new())).1.insert(at_key(&rel), v);
             }
             let value = self.with_bindings(&key.replicas, scope, |f| match (&late, call) {
-                (Some(l), _) => walk_late(f, &l.known, l.root, expr, (l.here, l.guard)).map(|()| Value::Unit),
-                (None, Some(call)) => f.eval_in_arms(call, expr),
-                (None, None) => f.eval(expr),
+                (Some(l), _) => f.late_part(l, expr),
+                (None, Some(call)) => f.eval_in_arms(call, expr).map(Some),
+                (None, None) => f.eval(expr).map(Some),
             });
             made.iter().for_each(|e| drop(self.hoisted.remove(e)));
             for (e, at, was) in was_parts {
@@ -560,18 +518,19 @@ impl<'a> Frame<'a> {
                 }
             }
             let value = value?;
-            if let Some(clock) = field {
-                // A walk keeps no value: the parts it made are kept as they were made.
-                if late.is_none() {
-                    self.hoisted.entry(expr).or_insert((clock, HashMap::new())).1.insert(key.replicas.clone(), value);
-                }
-                continue;
-            }
-            // The delays in what it saved come right after it (S-1154: a delay inside the argument of another is after it, before the ones written later).
+            // The delays in what it saved come right after it (S-1154: a delay inside the argument of another is after it, before the ones written later), a part that holds one too (S-1244).
             if let Some(run) = self.run.as_mut().filter(|r| r.saves.len() > before) {
                 let added = run.saves.split_off(before);
                 run.saves.splice(next + 1..next + 1, added);
             }
+            if let Some(clock) = field {
+                // Where the steps that choose a late part do not hold, it is not made (its stale value is gone).
+                if let Some(v) = value {
+                    self.hoisted.entry(expr).or_insert((clock, HashMap::new())).1.insert(key.replicas.clone(), v);
+                }
+                continue;
+            }
+            let value = value.ok_or(here(Internal("a save that is not made")))?;
             // A delay is stored once for a frame: a delay in the object of an arm that `eval_in_arms` evaluates again here saved its value in the frame already, the same one.
             if reset {
                 back.push(key.clone());
@@ -717,7 +676,7 @@ impl<'a> Frame<'a> {
         roots.iter().try_for_each(|e| self.nodes(*e, &mut Vec::new()))
     }
 
-    /// The work the call `e` has in the stage `here` (a stage of the walk of `hoist::walk`), at the place it is written (S-1233): at `init` the nodes it makes (its arguments are made before: the init of a delay, the
+    /// The work the call `e` has in the stage `here` (a stage of the plan that `hoist::run_plan` runs), at the place it is written (S-1233): at `init` the nodes it makes (its arguments are made before: the init of a delay, the
     /// config of an instance, S-1242), in any other stage the stage of the instance it calls (its arguments and conditions read first, `run_unit`). A call does its work in a stage once (`Inst::done`).
     pub(super) fn work_of(&mut self, e: ExprId, here: Clock, parts: Option<(&Known, ExprId)>) -> Result<(), Stop> {
         let at = self.body.ast.expr(e).span;

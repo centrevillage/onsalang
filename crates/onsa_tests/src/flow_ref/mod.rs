@@ -38,6 +38,7 @@
 //! - [`rate`]: the rates (W7-09): the chain of `.down~(N)` and `.up~(N)` as its boundaries (S-1207), the ticks slower than `sample` a flow has stages for, and the time
 //!   an instance of a chain runs in (§11.4, §11.9).
 //! - `delay_mods`: a chain of `.when~` and `.reset_if~` on a built-in delay, a tick of it at the clock of its first argument (§11.10).
+//! - `plan`: the plan of a stage (W8-06 Uc1a): the parts it makes, the work of the calls and the conditions it decides, as items with the steps that choose them; `hoist` runs it (Uc1b).
 //! - [`state`]: the state of an instance, a tree of cells and instances made for each place a delay or a flow is called,
 //!   the delays (`prev~`, `delay~`, `vdelay~`) with the two phases of a tick that `^` needs, the time (`sample_rate()`, `sample_tick()`).
 //! - [`walk`]: the `test` blocks of a case taken apart and run on the evaluator: the calls of `render` and the asserts (W7-19).
@@ -59,6 +60,7 @@ mod hoist;
 pub mod host;
 pub mod interp_host;
 pub mod pattern;
+mod plan;
 mod rate;
 mod reads;
 pub mod scalar;
@@ -114,6 +116,8 @@ mod order_tests;
 mod par_arm_tests;
 #[cfg(test)]
 mod pattern_tests;
+#[cfg(test)]
+mod plan_tests;
 #[cfg(test)]
 mod port_table_tests;
 #[cfg(test)]
