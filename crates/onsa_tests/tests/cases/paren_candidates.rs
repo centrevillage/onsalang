@@ -7,7 +7,7 @@
 //! writes is checked here: one line of the body of a function, after the candidate is applied.
 //!
 //! The forms are in two tests: the forms without the parentheses (the controls: the same candidates today, as the
-//! parenthesized forms have to give them) and the parenthesized forms, which wait for W8-23.
+//! parenthesized forms have to give them) and the parenthesized forms (S-1316, W8-23).
 
 use serde_json::Value;
 
