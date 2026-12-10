@@ -5,7 +5,7 @@
 
 // `is_nan` and `is_finite` of `std.math` called from an anonymous function (spec §6.1: an anonymous function
 // is a function and is called with `.(`; §13.4). The values are NaN, the two infinities, zero and the largest
-// number. This waits for the function values of the Core (W8-09, as try_in_closure.onsa does).
+// number. The function values of the Core were lowered by W8-09 (as for try_in_closure.onsa), and the file runs.
 
 use std.math.{is_finite, is_nan}
 

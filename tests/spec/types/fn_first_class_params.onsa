@@ -9,7 +9,7 @@
 // to a `var` and an `inout` argument, passed as an argument of `move`, read by `par` (§7: the body of a `par` is the body of an anonymous function
 // passed to `array.from_fn`, which captures it) and by an anonymous function passed to `array.from_fn`, with `move` written at the binding
 // (§5.2: a Dup value). It was E0710 in every one of these when the argument of the default mode was a second-class value (S-809). The case is `check`
-// (the lowering of a call through a function value is W8-09). `fn!` is not written here: the forms that need it are in fn_bang_second_class_uses.onsa.
+// (the lowering of a call through a function value was W8-09). `fn!` is not written here: the forms that need it are in fn_bang_second_class_uses.onsa.
 
 use std.array
 

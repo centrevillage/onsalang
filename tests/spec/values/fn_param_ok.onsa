@@ -10,7 +10,7 @@
 // a parenthesis. The anonymous function that captures goes to the same parameters (§5.3). The result of calling a parameter
 // is a new value and is first class. The uses that are not allowed are the cases of negative/fn_param_second_class*.onsa.
 // `par` is a construct of a flow body and takes no function value, so it is not here. The check is all this case does: the interpreter
-// does not run the calls through function values yet (W8-09; the values are in semantics/fn_values.onsa).
+// did not run the calls through function values before W8-09 (the values are in semantics/fn_values.onsa).
 
 use std.array
 

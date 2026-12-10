@@ -23,9 +23,9 @@
 //! - `std.dsp.test.assert_near` fails with a panic at the position of its call (§11.8), so its
 //!   failure is the call expression and `calls` is empty when the test calls it itself.
 //!
-//! The columns of a call position are checked at the start only: whether the position of a call
-//! covers the callee alone or the whole call expression is not stated, and both start at the same
-//! place for a call written `f(x)`.
+//! The columns of a call position are checked at the start only: the position of a call covers the
+//! whole call expression (a call of a function value `f.(x)` too, W8-09 U2a), and only where it
+//! starts is checked.
 //!
 //! Tests that the implementation does not pass yet carry `#[ignore = "<work>"]` naming the work
 //! that fixes their cause.

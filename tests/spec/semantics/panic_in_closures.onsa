@@ -4,8 +4,8 @@
 // spec = ["§7", "§9.2", "§6.1"]
 
 // `panic(msg)` and a `while true` search in the body of a closure that has its return type written
-// (spec §7, §9.2): a diverging form stays in that body. The check takes them; a closure and a call
-// through a function value are lowered by W8-09, so they are apart from the cases that run today.
+// (spec §7, §9.2): a diverging form stays in that body. The check took them; a closure and a call
+// through a function value were lowered by W8-09, so they were apart from the cases that ran before.
 
 fn through_a_closure(x: I32) -> I32 {
   let f = fn(y: I32) -> I32 {

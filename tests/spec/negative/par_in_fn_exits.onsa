@@ -8,7 +8,7 @@
 // an `fn`, in a branch, in a loop of the function (a `break` and a `continue` of a `for` and a `while` that are outside the `par`), in an `Option` and a `Result` function (the `?`), in a
 // `test` (a loop of the test) and in a nested `par` (the exit of an inner body leaves both bodies). The body of a `par` is not a function, so the `return` of the enclosing function is an exit of the body. One error per
 // item (P-01). The `break`, `continue` and `return` that are closed in the body (the controls) are fine: a `for` or a `while` the body holds with its own `break` and `continue`; a `return`
-// of an anonymous function of the body is in semantics/par_in_fn_closure_return_values.onsa (it waits for W8-09).
+// of an anonymous function of the body is in semantics/par_in_fn_closure_return_values.onsa (it ran only after W8-09).
 
 fn half(n: U32) -> Option[U32] {
   if n < 100 {

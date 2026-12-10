@@ -6,10 +6,10 @@
 // W8-21 U1/t (S-1029): the calls of fn_bang_forms.onsa, run in the interpreter, with the values worked out
 // by hand. A callee whose parameter has the type `fn!(A) -> R` calls the value it is given with `.(`
 // (§5.3, §6.1), and the value is a function (§8.1 rule 4), an anonymous function that captures (the type
-// is `fn!` because the expected type says so, §6.1), or one that captures nothing. This version lowers no
-// function value and no call through one (E0200, W8-09), so the file waits for W8-09 and is a case of its
-// own (the check of the same forms, which runs now, is fn_bang_forms.onsa). The last block is the example of §5.3
-// verbatim (tools/check_spec_examples.py reads it): it also waits for the unit that lets a plain `fn` parameter be
+// is `fn!` because the expected type says so, §6.1), or one that captures nothing. A function value and a call
+// through one were E0200 before W8-09 lowered them, so the run is a case of its
+// own (the check of the same forms is fn_bang_forms.onsa). The last block is the example of §5.3
+// verbatim (tools/check_spec_examples.py reads it): it also needed the unit that lets a plain `fn` parameter be
 // stored (`keep`), so it is here and not in the check file.
 
 type G = fn!(U32) -> U32

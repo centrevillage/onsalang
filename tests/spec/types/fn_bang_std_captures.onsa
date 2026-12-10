@@ -7,7 +7,7 @@
 // `Result` の `map_err`（§9.1）だけである。どれも `fn!` の引数で受けるので、捕捉する無名関数も渡せる（§5.3）"). The values that capture nothing and a named function
 // are passed to each too (§4.1: a `fn` value is used where a `fn!` is expected). `from_fn` gets the values that it calls (`i + k`), `map_err` the
 // conversion that reads a captured variable, `check` a property that reads one. This case passes before the work too: it keeps the std declarations
-// (they become `fn!` in the work) from refusing what they took. The case is `check` (calls through a function value are W8-09).
+// (they become `fn!` in the work) from refusing what they took. The case is `check` (the lowering of calls through a function value was W8-09).
 
 use std.array
 use std.test.{check, gen}

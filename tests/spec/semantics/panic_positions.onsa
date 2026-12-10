@@ -9,7 +9,7 @@
 // when its path is taken. The positions here: a `let` from a branch, the end of a
 // body, the whole body, a statement, a generic body, a method, an `rt` function, and a `test` body.
 // The arm of a `match` is in match_panic.onsa, and the forms that the lowering does not take yet
-// are in panic_arms_scalar.onsa (W8-06) and panic_in_closures.onsa (W8-09). A panic that happens in a `test` fails that test
+// are in panic_arms_scalar.onsa (W8-06), and the closures that W8-09 lowered are in panic_in_closures.onsa. A panic that happens in a `test` fails that test
 // (the PANIC marker is on the line of the failing call, or of the `panic` that the body itself
 // holds). Every body has the panic where nothing follows it that would be unreachable.
 

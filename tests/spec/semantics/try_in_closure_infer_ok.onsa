@@ -6,8 +6,8 @@
 // has no return type to take (it is bound by a `let`, passed to a type parameter, or to the parameter `fn(I32) -> T` with `T` that the
 // function gives) has the return type that its `?` decides: `Result[_, E]` with the `E` of the operand, or `Option[_]`; the
 // tail and the `return` are checked against it, and the anonymous function leaves for its own result ("最も内側の関数（無名関数を含む）").
-// The case is a `check`: a function value is lowered from W8-09, so `onsa test` reports E0200 until then, and the values are run in
-// semantics/try_in_closure.onsa. The forms that are errors are in negative/try_closure_infer.onsa.
+// The case is a `check` (`onsa test` reported E0200 for a function value until W8-09 lowered it), and the values are run in
+// semantics/try_in_closure.onsa and semantics/closure_exits_run.onsa. The forms that are errors are in negative/try_closure_infer.onsa.
 
 pub enum ParseError {
   Negative,

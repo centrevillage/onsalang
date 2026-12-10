@@ -6,8 +6,8 @@
 // W8-12 U1/t, S-1177 (§7: "本体から外へ出る `return`・`break`・`continue`・`?` は、この版では E0200 である（本体の中で閉じる `for` の `break` と、本体の中の無名関数の
 // `return` は書ける）"). A `return` in an anonymous function that is written in the body of a `par` leaves that anonymous function (§6.1: "`return` は最も内側の関数を抜ける"),
 // whose value it gives (§7: the body of the par does not exit: the exit is closed in the anonymous function); it does not leave the body of the par, and not the function the
-// par is written in. The anonymous function is passed to `array.from_fn` (called by `.(` is W8-09, like the `return` in an anonymous function today, semantics/closure_exit_from_fn.onsa),
-// so this file waits for W8-09 also: a `return` in an anonymous function is E0200 until then (negative/lower_closure_exit.onsa). The values are worked out by hand: the
+// par is written in. The anonymous function is passed to `array.from_fn` (lowered by W8-09, like the `return` in an anonymous function, semantics/closure_exit_from_fn.onsa),
+// so this file ran only after W8-09 also: a `return` in an anonymous function was E0200 before (the case negative/lower_closure_exit.onsa, removed by W8-09 U4). The values are worked out by hand: the
 // anonymous function `fn(j) { if j > i { return 100 + j }  j }` has, for j = 0, 1, 2, the value j when j <= i and 100 + j when j > i.
 //
 // The replica i = 0 has [0, 101, 102] (sum 203), i = 1 has [0, 1, 102] (sum 103), i = 2 has [0, 1, 2] (sum 3). The function that holds the par goes on after it (the value of

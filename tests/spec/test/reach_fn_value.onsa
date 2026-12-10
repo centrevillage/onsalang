@@ -11,9 +11,8 @@
 // that this version's interpreter does not run.
 //
 // A function that only an unreached function uses as a value is not reached: no marker.
-// Written in the final syntax of a call through a function value (`f.(x)`, §6.1), which
-// the parser of this version does not read yet; this version lowers no function value
-// (E0200 for the value itself, whichever target), which W8-09 makes work.
+// Written in the final syntax of a call through a function value (`f.(x)`, §6.1); the E0200
+// is that of the `std` function, not of the function value (lowered by W8-09).
 
 use std.test.gen
 

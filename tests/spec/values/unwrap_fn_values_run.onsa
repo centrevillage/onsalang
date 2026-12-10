@@ -6,8 +6,8 @@
 // W5-03 U2/t: `unwrap` after `map_err`, and in an anonymous function that is a value (spec §9.1: the methods of `Option` and
 // `Result` are `unwrap` and `map_err`, and both consume the receiver). The part of values/unwrap_values_run.onsa that goes
 // through a function value: `map_err` takes `f: fn(move E) -> F` and calls it, and a closure bound by `let` is called
-// with `.(`. This version says E0200 for a call through a function value (W8-09), so the cases here are a file of their own and
-// the other cases of `unwrap` run now. The values are worked out by hand.
+// with `.(`. A call through a function value was E0200 before W8-09, so the cases here are a file of their own and
+// the other cases of `unwrap` ran then. The values are worked out by hand.
 
 fn add_one(move e: U32) -> U32 {
   e + 1

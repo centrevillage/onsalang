@@ -12,7 +12,7 @@
 // Affine (`Hold.B(Buf[F32])`). Used as an argument, in a `let` (with and without the annotation), in a field, as the
 // result of a function, in a branch, in `map_err` (§9.1), and inside an `rt` function. The calls through the value
 // write no `move` on a Copy payload (§5.2) and `move` on an owned Affine one.
-// Checked, not run (the lowering of a call through a function value is the work W8-09).
+// Checked, not run (the lowering of a call through a function value was the work W8-09).
 
 pub enum Shape {
   Circle(F32),

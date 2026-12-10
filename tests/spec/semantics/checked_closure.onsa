@@ -6,8 +6,8 @@
 // The checked methods that W5-14 adds (`checked_rem`, `checked_shl`, spec §3.4) called from an anonymous
 // function, which returns the `Option` (spec §6.1: an anonymous function is a function and is called with
 // `.(`). Worked out by hand: -15 = (-2) * 7 - 1; 3 << 6 = 192; 3 << 7 = 384, which leaves the low 8 bits 128;
-// the amount 8 is the bit width of a U8. This waits for the function values of the Core (W8-09, as
-// try_in_closure.onsa does).
+// the amount 8 is the bit width of a U8. The function values of the Core were lowered by W8-09 (as for
+// try_in_closure.onsa), and the file runs.
 
 fn is_none[T](o: Option[T]) -> Bool {
   match o {

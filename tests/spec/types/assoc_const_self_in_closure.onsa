@@ -5,7 +5,7 @@
 
 // S-304, R-187 (W5-05 U2): `Self.CAP` in a closure of a method is the `N` of the type of the value, as it is in the
 // method (types/assoc_const_self_values.onsa). Apart from that case because the closure and the call of the function
-// value wait for their lowering (W8-09).
+// value needed their lowering (W8-09, done).
 
 pub struct Rg[T, const N: U32] {
   a: [T; N],

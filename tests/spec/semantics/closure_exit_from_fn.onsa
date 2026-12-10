@@ -12,11 +12,11 @@
 // return type (§9.1), not that of the enclosing function.
 //
 // Every value is worked out by hand from the spec text. The anonymous functions
-// that are called with `.(` are in try_in_closure.onsa. Until the formal lowering
+// that are called with `.(` are in try_in_closure.onsa. Before the formal lowering
 // of function values (W8-09), `?` and `return` in an anonymous function passed to
-// `from_fn` are E0200 (negative/lower_closure_exit.onsa; `return` is E0200 already
-// today, `?` leaves the enclosing function silently); W8-09 removes that file, and
-// this one has to pass.
+// `from_fn` were E0200 (negative/lower_closure_exit.onsa; `return` was E0200 already
+// then, `?` left the enclosing function silently); W8-09 U4 removed that file, and
+// this one passes.
 
 use std.array
 

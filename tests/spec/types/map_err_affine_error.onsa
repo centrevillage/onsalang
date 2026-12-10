@@ -11,7 +11,7 @@
 // payload is a Buf (types/ctor_fn_value_move.onsa); it is used alone, before `?`, in a chain, and in a generic function
 // whose own `E` and `F` are `?Dup` and which hands the converter on. The receiver is consumed (`move self`, negative/
 // map_err_receiver.onsa), so the Affine receiver is written without a mark. Checked, not run (the lowering of a call through a
-// function value is the work W8-09).
+// function value was the work W8-09).
 
 pub enum Wrap {
   W(Buf[F32]),

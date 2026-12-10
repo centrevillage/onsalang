@@ -4,8 +4,8 @@
 
 // S-1116 (§5.3): the argument of a call of a function value (`f.(…)`, "関数値の呼び出しの引数") is a position of a view
 // when the type of the function takes a `Span` or the channels `[Span[F32]; 2]`: an `if` or a `match` there is converted tail by tail,
-// whatever the kinds and the lengths of the tails. The case is a `check`, since a function value is lowered from W8-09
-// and `onsa test` reports E0200 until then. The values are run for the call of a function by name in view_tail_mixed_span.onsa.
+// whatever the kinds and the lengths of the tails. The case is a `check`, since `onsa test` reported E0200 for a function value
+// until W8-09 lowered it. The values are run for the call of a function by name in view_tail_mixed_span.onsa.
 
 pub fn call_span(f: fn(Span[F32]) -> F32, c: Bool, x: [F32; 4], b: Buf[F32]) -> F32 {
   f.(if c { x } else { b })

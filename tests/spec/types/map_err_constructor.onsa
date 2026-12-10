@@ -9,7 +9,7 @@
 // equal, and an `rt` function is used where one that is not `rt` is wanted). So the conversion of an error into a variant that holds it is
 // written with the name of the variant. Used alone, before `?`, and in a chain. A function of the default mode (`fn code(e: Low)`) in the
 // place of a constructor is an E0401 (negative/ctor_fn_value_default_mode.onsa, negative/lambda_move_no_candidate.onsa). Checked, not run (the
-// lowering of a call through a function value is the work W8-09).
+// lowering of a call through a function value was the work W8-09; the values are in types/map_err_values_run.onsa).
 
 pub enum Low {
   Bad,

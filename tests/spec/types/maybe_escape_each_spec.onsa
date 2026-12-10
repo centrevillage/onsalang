@@ -9,8 +9,8 @@
 // (`[F32; 4]`) alike. In the body `xs[i]` is a value of the second class when `T` is a `Span`, and it is passed to the function value `f`
 // at the place of a borrowed argument, which is the row of §5.4 that a `Span` has too. The `inout` version passes `inout xs[i]`.
 // A named function is a function value too (the argument of `fn(Span[F32])`), and so is a function with an `inout` argument.
-// No diagnostic is expected anywhere in this file, and the call of a function value runs only after W8-09, so the run is not here
-// (`mode = "check"`): the values that these instances give are in types/maybe_escape_instances_run.odd (the `N` and the loops).
+// No diagnostic is expected anywhere in this file, and the call of a function value ran only after W8-09, so the run is not here
+// (`mode = "check"`): the values that these instances give are in types/maybe_escape_instances_run.onsa (the `N` and the loops).
 
 pub fn each[T: ?Escape, const N: U32](xs: [T; N], f: fn(T)) {
   for i in 0 ..< N {

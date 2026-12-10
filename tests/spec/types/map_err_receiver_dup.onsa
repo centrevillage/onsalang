@@ -9,7 +9,7 @@
 // element, and with a Shared payload (`Str`) as well as a Copy one (the owned values with a Shared part are
 // destroyed, which needs `Alloc`, §12.2, so that function has `uses {Alloc}`). No `move` is written on the receiver
 // (§5.2).
-// Checked, not run (the lowering of a call through a function value is the work W8-09).
+// Checked, not run (the lowering of a call through a function value was the work W8-09).
 
 pub enum Low {
   Bad,

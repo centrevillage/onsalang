@@ -10,8 +10,6 @@
 // and the controls are at most 50 levels. The exact boundary with function
 // values is at the end of the file: the call `f.(x)` is one nested call, and the
 // body of the anonymous function is inside it.
-//
-// Pending (W8-09): the `.(` call is not implemented yet.
 
 fn apply_n(f: fn(U32) -> U32, n: U32, x: U32) -> U32 {
   if n == 0 {

@@ -8,7 +8,7 @@
 // §9.1), so the conversion a function received goes to `map_err` as it is, in a function that is generic in the error types
 // (§4.5), in a branch, and in a chain where the same value is given twice (the value is passed, not stored: it is not
 // kept, returned or captured, which are the E0710 of negative/map_err_second_class.onsa). Checked, not run (the lowering of
-// a call through a function value is the work W8-09).
+// a call through a function value was the work W8-09).
 
 pub enum Low {
   Bad,

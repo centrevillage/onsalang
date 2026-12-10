@@ -9,7 +9,7 @@
 // (the element of a planar argument), a scalar, an array, a tuple, a struct, or, with `?Dup + ?Escape`, a `Buf[F32]` that is Affine.
 // The body of each function reads the array through `N`, binds an element (`let y = xs[i]`, a borrow, §5.4), and passes it on to a
 // function of the same kind (a borrowed argument); a branch and a loop are in the bodies. The call of a function value (the other use of
-// `T` in a body) cannot run in this version (W8-09), so it is in the check case types/maybe_escape_each_spec.onsa.
+// `T` in a body) could not run before W8-09, so it is in the check case types/maybe_escape_each_spec.onsa.
 
 pub struct P {
   x: F32,
