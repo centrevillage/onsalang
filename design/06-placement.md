@@ -29,6 +29,10 @@
 | 無名関数の出口（`?`・`return`）と、捕捉の枠が `par` か無名関数か | sema の `BodyInfo::exits`・`BodyInfo::capturer`。from_fn の降下（`lower_from_fn`）が一度引く | S-192、R-567、W8-09 |
 | Core の署名が Onsa の型と違う関数の値の包み（構築子・std の関数） | 降下の `lower/wrap.rs` の一つの表。生成した関数は `FnDef.wrapper` | S-1312、W8-09 |
 | C の `fn!` の組の捕捉の引数（関数の最後の `env` 個） | C 後端の `emit/types.rs` の `env_split`（`FnDef.env`）。検証器の V-32 も同じ数を読む（W8-18 で一つに寄せる案） | W8-09 |
+| 式の括弧の有無と外の範囲 | `onsa_syntax` の `Ast::parenthesized`・`Ast::outer_span`（括弧は節点を持たず、`Ast` の表が数と外の範囲を持つ） | S-1316、RF-31 |
+| 一つの単位から選ぶ診断の位置の順 | `onsa_diag::Diagnostic::place`（`Ast::bare` の `Bare` を引き、範囲の端の式の括弧を中の式の端に写す。出力の並べ方 `order_in_file` は生の範囲） | S-1317、W8-23 |
+| 候補を挿す位置の範囲と slot の対 | sema の `slot.rs` の `Place::written`（外の範囲と括弧ごとの slot）・`Place::inside`（中の範囲と slot）が返す `Spot` | W8-23 |
+| 名前の鎖の範囲と `found` | sema の `names/body/paths.rs` の `Names`（`span`・`written`・`start_before`。節点の書いた字） | S-1316、W8-23 |
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |
 | Core の値の破棄の種類（`TyFacts.drop`） | `layout.rs` が葉の型の形から決め、集成体は部品で畳む（破棄する部品があれば `Parts`）。`Parts` の型の `__drop` は降下の `lower/drop.rs` が型ごとに一度作る | W8-04 |
 | `Let` が値を所有しないか（`LocalKind::Unowned`） | Core の `owns::let_kind`。降下（借用の束縛・名付け）と正規化（`order::tree::hold`）が呼ぶ | W8-04 |

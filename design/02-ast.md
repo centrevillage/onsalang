@@ -4,6 +4,7 @@
 - 構文解析器は CST（全てのトークンを持つ損失の無い構文木）を作り、AST は CST から一つの段で作る（D-02 の改定、レビュー R-86）。CST を出力すると、元のソースと 1 バイトも違わない（性質テストで確かめる）。
 - `Item { kind: ItemKind, … }`（`ItemKind` は `Fn` / `Flow` / `Struct` / `FieldDefault` / `Enum` / `TypeAlias` / `OpaqueType` / `Trait` / `Impl` / `Effect` / `Handler` / `Const` / `Use` / `Extern` / `Target` / `Test`。誤りで止まった宣言は、どこまで読んだかを `failed` に持つ）、`Type`、`Pattern`、`Expr`、`Stmt`、`Attr`。
   全てのノードが `Span` を持つ。
+- 式の括弧は節点を持たない。`lower` が `ParenExpr` から中の節点を返し、`Ast` の表に括弧の数と外の範囲を記す（型とパターンの `parens` の数と同じ向き。S-1316、RF-31）。式の `span` は括弧の内側で、括弧の有無と外の範囲は `Ast::parenthesized`・`Ast::outer_span` の二つの入口から読む。構文の段の群の検査（`groups.rs` の `form`）は括弧付きの被演算子を形の無い式として読む。
 - 式の二項演算は、CST では平らな列で、AST は CST から一度だけ `Chain` の木 `Binary { op, op_span, lhs, rhs }` に読む。群の検査（E0010、E0011、E0012）は AST を作った後の独立の段（`groups.rs`）で、E0010 の修正候補（括弧の挿入位置）は列に一時の強さを置いた読みから作る。
 - `Call { callee, kind: Plain | Flow (~) | Bang (!) | Value (v.(x)), args: Vec<Arg> }`、`Arg { mode: Borrow | Inout | Move, expr, span }`。
 - `Attr { name, args: Vec<AttrArg> }`（`@param(min: …)` は `AttrArg::Named { key, value }`）。付けられる場所と値は `onsa_syntax::attrs` の表が決める（E0005）。
