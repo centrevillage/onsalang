@@ -18,8 +18,7 @@ pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),
                 // Let の局所変数の kind が Unowned なら、Copy でない値を所有せずに名付ける（末尾が場所の読み。dump は `let unowned`）
                 Break(u32), Continue(u32),  // 的のループまでにまたぐループの本体の数（降下は 0、正規化が条件の `while true` の分を足す。dump は `break 1`）
                 Return(Option<Expr>),
-                Exits(Vec<Block>),  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match。dump は `exits { … } or { … }`）
-                Leave,             // 囲む最も内の Exits を抜ける（dump は `leave`）
+                Leave(Option<Expr>),  // 囲む最も内の Exits を抜ける。値はその Exits の値で、`()` の Exits では無い（V-34。dump は `leave`・`leave v`）
                 Drop { place: Place, when: Sure|IfLive, via: Option<FnId> } }  // 場所の値を終える。IfLive は根が生きている状態だけで終え、消えた・未定義・部分（経路の `Move` と、上書きでない経路の `Drop` の後。V-11）では何もしない。上書きの対は、`Drop(p)` の次の文が同じ字の `Assign(p, …)` であるもの（添字の Bounds は比べない）。対と経路の `Drop` の状態の規則は V-11。`inout` の引数と書き込みの別名の全体の `Drop` は、呼び出し側と参照先の場所を消さない。via は Parts の型の生成した `__drop`（V-12）
 pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unary(UnOp, Ty, Box<Expr>), Binary(BinOp, NumTy, Overflow, Box<Expr>, Box<Expr>),  // Overflow: Checked|Wrap|Sat
@@ -30,6 +29,7 @@ pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Build { var: LocalId, n: u32, body: Block, call: bool },  // 添字で配列を作る式: 変数の 0..n の増える順に本体の値を宛先の要素に作る（V-36）。call は展開した `array.from_fn` の無名関数の本体で、その中の panic の calls に呼び出しが入る（R-363。§12.5 の深さには数えない）
                 Unset,  // 書く前の値（Copy の型）: 降下の作る関数の Let の初期化式だけ。要素を書いてから読む（V-27）
                 IfExpr(..), Switch(Box<Expr>, Vec<(Tag, Block)>),  // enum のタグで分岐。束縛は Field で取り出す
+                Exits { arms: Vec<Block> },  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match）。値は抜けた Leave の値（`walk::leaving`）。dump は `exits { … } or { … }`
                 FnRef(FnId),  // 関数の値（型 FnPtr）
                 Closure { fn_: FnId, caps: Vec<Expr> },  // 無名関数の値（型 Closure: 関数と環境の組。2 語、Copy、集成体でない、ビュー）。捕捉は fn_ の最後の env 個の引数で、集成体は番地（場所の読み）、他は値（`Mode::Borrow.by_address`）。dump は `closure g [a, k]`
                 AsClosure(Box<Expr>),  // FnPtr の値を環境の無い組に（dump は `as_closure(x)`）
@@ -45,7 +45,8 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   降下は降ろせない型（この版の `Str`・Shared を含む型など）の代わりの型を作らない: そういう型を束縛か式の型に持つ単位は降下せず、E0200 を出す（束縛の段 `lower/body/mod.rs::bind_tys`、S-67 の判断、W8-16 B1）。
 
 - 全ての式に型が付く。ジェネリクスは無い（単相化済み）。レートは無い（flow は降下済み）。
-- `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。スコープ（`IfExpr`・`Switch` の腕と、`If`・`While`・`ForRange` のブロック）の外へ出る値（腕の値と、外の場所への代入）が届くビューの根のうち、そのスコープが宣言した局所変数と、`Let` のスコープの外の `Drop` の根（腕の一時、W8-04）と、`Closure` が番地で捕捉する局所変数のうちスコープの中で `Let` したもの（組が外へ出るかを見ない。W8-09）を、`LocalId` の昇順で並べる。
+- `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。
+  スコープ（`IfExpr`・`Switch` の腕と、`If`・`While`・`ForRange` のブロック）の外へ出る値（腕の値と、外の場所への代入）が届くビューの根のうち、そのスコープが宣言した局所変数と、`Let` のスコープの外の `Drop` の根（腕の一時、W8-04）と、`Closure` が番地で捕捉する局所変数のうちスコープの中で `Let` したもの（組が外へ出るかを見ない。W8-09）を、`LocalId` の昇順で並べる。
   ブロック式は中の局所変数の寿命を閉じない。`Let` は腕の中のままで、バックエンドは記憶域を関数の頭に置き、`Let` を代入にする。判定は `lower/storage.rs` の一か所で、降下の `fold` の後に関数ごとに一度行う。
 - 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds.rs`）の一か所で、`fold` の直後に関数ごとに一度行う（§9.2、S-1264）。降下は `process` のサンプルループのほかに `Known` を作らない。
   段は、規則の無い `U8`・`U16`・`U32` の節点を型の全ての値（`U8` なら 0〜255）とみなす。後端が狭い型の演算の結果を型の幅に収めることは、ここでメモリの安全の条件になる。
@@ -102,10 +103,12 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-31 | 場所として読む子（射影 `Field`・`Index`・`Payload`・`Tag`・`SpanOf` の基、`Switch` の対象、呼び出しの借用の引数と組の捕捉で集成体の型のもの、値の呼び出しの呼び先）は、局所変数か定数を底とする `Field`・`Index`・`Payload` の鎖（C はこれらを左辺値で読む。他の式は正規化がその前の `let __t` に名付ける、N6）。宛先と `inout` の引数、`panic` の表示する値と定数の初期化式は見ない | W8-03 |
 | V-32 | 関数値の形。`FnRef(f)` の型は `FnPtr(s)` で、`s` は `f` の引数（モードと型）・返り値と一致し、`f.env` は 0。`Closure { fn_, caps }` の型は `Closure(s)` で、`caps` の数は `fn_.env`（0 より大きい。捕捉しない無名関数は `AsClosure(FnRef(g))`）、`fn_` の最後の `env` 個の引数の型は `caps` の同じ番の式の型と一致し、`s` は `fn_` の残りの引数・返り値と一致する。番地で渡す捕捉（`Mode::Borrow.by_address`）は局所変数を底とする `Field`・`Index` の鎖で、その根（別名は参照先）は、引数か、返り値の置き場所か、関数の高さ（`lower::storage` と同じく、後端の開くスコープ `walk::Scope::Opens` の外）の `Let` の局所変数か、`hoisted` の局所変数である。`AsClosure(x)` は、`x` の型が `FnPtr(s)` で自身の型が `Closure(s)`（`Closure` から `FnPtr` への変換は無い）。名前の呼び出しの呼び先は `env` が 0。`env` が 0 でない関数の最後の `env` 個の引数は `Borrow`。型 `Closure` は、関数と `FnSig` の返り値、集成体の部分（struct・タプル・配列・enum の欄、`Span`・`Buf` の要素）、`move`・`inout` の引数、定数の型に現れない（Core に型引数は残らず、`GenericArg::Ty` の `Closure` は具体化した型のこれらの部分で見る）。`Closure` の型の局所変数は一つの `Let` だけで定め、代入の根・`inout` の引数・`Alias` の根にならない。オーダーは節点ごとに O(引数)、型の側は表を一度 | W8-09 |
 | V-33 | 型の表（`Module.types`）、関数の表（`Module.fns`）、定数の表（`Module.consts`）のそれぞれで、名前が互いに違う。降下は名前を単射に作る（型の符号は接頭の符号、生成した区切りは `__` で始まる）ので、この規則はその網。オーダーは O(名前の長さの和) | R-48、W8-11 |
+| V-34 | `Exits` は腕を一つ以上持つ。その `Exits` の `Leave`（`walk::leaving`: 腕の終わりと、そこに立つ `If` のブロックの終わりのもの。中の `Exits` のものを除く）は、`()` の `Exits` では値を持たず、他の `Exits` では `Exits` と同じ型の値を持つ。値の型が `()` でない `Exits` は、最後の腕の終わりに届く道が無い（検証器の歩きの到達で見る）。`Leave` の値は値を置く位置（V-11 の値を取る位置） | W8-06 |
 | V-36 | `Build { var, n, body }` の型は `[T; n]`（`n` は配列の長さ）で本体の値の型は `T`。`var` は `U32` の `LocalKind::Value` の局所変数で、引数でなく、`hoisted` に無く、この `Build` だけが定め（`Let`・他の `Build`・`ForRange` の変数でない）、本体の中でだけ使う（V-04）。本体は値を持つか全ての道が発散する。本体から外へ出る文が無い（`Return`、`Build` かその外の輪を的にする `Break`・`Continue`、外の `Exits` への `Leave`）。宛先の位置にだけある（V-09）。オーダーは本体の歩きに相乗り | R-92、W8-07 |
 | V-37 | 引数の区間の記録（`FlowFns::ranges`: flow のイベントの段の関数の、囲む `par~` の変数の引数ごとの最初の値と複製の数）を持つのは、その flow の events の関数でホストが呼ばない（`FlowFns::entries` に無い）ものの、`U32` の値の引数だけ。その関数の全ての名前の呼び出しで（値の呼び出しは見ない）、その引数の実引数は区間の段と同じ関数（`Env::interval`）で記録の区間の内と示せる。区間の段は、本体が書かないその引数を入口で記録の区間とみなす。オーダーは呼び出しごとに O(引数) | S-1298、W8-19 |
 
-正規形の R3（評価順に並べる）と R4（条件の内側に出す）の順は、Core から元の順序が分からないので検証器では確かめない（V-30 は R3 のうち代入の値と場所の重なりだけを見る）。評価順の期待値付きテスト（§3.5 の oracle の生成器 `tools/evalorder.py` の事例と、C の `[[test.host]]` の `panic_message`・`panic_line`）と、正規化の前後の Core を解釈器で走らせて記録を比べる差分テスト（`onsa_tests` の `normalized.rs` と `tests/interp.rs`。インタプリタと C の差分テストは同じ正規化の後の Core を読むので、正規化の誤りを見ない）で押さえる（R-81）。
+正規形の R3（評価順に並べる）と R4（条件の内側に出す）の順は、Core から元の順序が分からないので検証器では確かめない（V-30 は R3 のうち代入の値と場所の重なりだけを見る）。
+評価順の期待値付きテスト（§3.5 の oracle の生成器 `tools/evalorder.py` の事例と、C の `[[test.host]]` の `panic_message`・`panic_line`）と、正規化の前後の Core を解釈器で走らせて記録を比べる差分テスト（`onsa_tests` の `normalized.rs` と `tests/interp.rs`。インタプリタと C の差分テストは同じ正規化の後の Core を読むので、正規化の誤りを見ない）で押さえる（R-81）。
 - テキスト形式 `onsa dump --core`（隠しコマンド）を持ち、golden テストにも使う。
 - 追記（2026-10-05、レビュー R-92。W8-07 で済み）: Core は「任意の型の、全てのビットが 0 の値」を持たない。役割ごとに明示の形にする。
   (1) 後で全てを書く配列（`array.from_fn`、`par` の値（flow の本体と、flow の外の `lower_par`、W8-12））は `Build`（V-36）で、各要素を宛先に一度だけ作る。
