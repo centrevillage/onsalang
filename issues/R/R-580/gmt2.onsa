@@ -1,0 +1,103 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.11"]
+
+const GS: [U32; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow m1(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ ^hd { v => prev~(v) })
+  let hd: U32 = d * 3
+  (r at sample) + x
+}
+
+test "tm1" {
+  let a = m1.render(m1.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m3(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(if~ ^hd > 8 { prev~(d) } else { d })
+  let hd: U32 = d * 3
+  (r at sample) + x
+}
+
+test "tm3" {
+  let a = m3.render(m3.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m4(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let r = prev~(match~ ^hs { v => prev~(v) })
+  let hs: U32 = x * 2
+  r + x
+}
+
+test "tm4" {
+  let a = m4.render(m4.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m6(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ ^hd { v if v > 8 => prev~(v), w => prev~(w) })
+  let hd: U32 = d * 3
+  (r at sample) + x
+}
+
+test "tm6" {
+  let a = m6.render(m6.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m8(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let r = prev~(if~ ^hs > 8 { prev~(x) } else { x })
+  let hs: U32 = x * 2
+  r
+}
+
+test "tm8" {
+  let a = m8.render(m8.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m9(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(match~ ^hd { v => prev~(v) })
+  let hd: U32 = d * 3
+  r + x
+}
+
+test "tm9" {
+  let a = m9.render(m9.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m10(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let r = prev~(match~ ^hs { v if v > 8 => prev~(v), w => prev~(w) })
+  let hs: U32 = x * 2
+  r + x
+}
+
+test "tm10" {
+  let a = m10.render(m10.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+
+pub flow m11(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = match~ d { v => prev~(v) }
+  (r at sample) + x
+}
+
+test "tm11" {
+  let a = m11.render(m11.Config { j: 9 }, GS, 8.0)
+  assert a.out.len() == 12
+}
+

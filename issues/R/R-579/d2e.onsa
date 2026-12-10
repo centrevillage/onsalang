@@ -1,0 +1,69 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+// probe D2b: match~ whose guard reads a ^name of an earlier stage, the arm part reads the binding of the object and panics only when the arm is chosen
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const NONE: [U32; 0] = []
+
+pub flow ddb_bl_hi_v(x: U32 at sample, k: U32 at init, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ bl { v if v > ^hi => prev~(x + 100 / (bl - v)), w => prev~(x + w) })
+  let hi: U32 = j / 2
+  q
+}
+
+test "ddb_bl_hi_v_0" {
+  let _ = ddb_bl_hi_v.render(ddb_bl_hi_v.Config { k: 10, j: 4 }, ddb_bl_hi_v.Params { bl: 10 }, GS, 8.0) //~ PANIC "ddb_bl_hi_v_0"
+}
+
+test "ddb_bl_hi_v_1" {
+  let _ = ddb_bl_hi_v.render(ddb_bl_hi_v.Config { k: 10, j: 4 }, ddb_bl_hi_v.Params { bl: 10 }, NONE, 8.0) //~ PANIC "ddb_bl_hi_v_1"
+}
+
+test "ddb_bl_hi_v_2" {
+  let _ = ddb_bl_hi_v.render(ddb_bl_hi_v.Config { k: 10, j: 40 }, ddb_bl_hi_v.Params { bl: 10 }, GS, 8.0)
+}
+
+test "ddb_bl_hi_v_3" {
+  let _ = ddb_bl_hi_v.render(ddb_bl_hi_v.Config { k: 10, j: 40 }, ddb_bl_hi_v.Params { bl: 10 }, NONE, 8.0)
+}
+
+test "ddb_bl_hi_v_4" {
+  let _ = ddb_bl_hi_v.render(ddb_bl_hi_v.Config { k: 3, j: 4 }, ddb_bl_hi_v.Params { bl: 3 }, GS, 8.0) //~ PANIC "ddb_bl_hi_v_4"
+}
+
+test "ddb_bl_hi_v_5" {
+  let _ = ddb_bl_hi_v.render(ddb_bl_hi_v.Config { k: 3, j: 4 }, ddb_bl_hi_v.Params { bl: 3 }, NONE, 8.0) //~ PANIC "ddb_bl_hi_v_5"
+}
+
+pub flow ddb_bl_hi_sub(x: U32 at sample, k: U32 at init, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ bl { v if v > ^hi => prev~(x + 100 / (bl - v)), w => prev~(x + w) })
+  let hi: U32 = j / 2
+  q
+}
+
+test "ddb_bl_hi_sub_0" {
+  let _ = ddb_bl_hi_sub.render(ddb_bl_hi_sub.Config { k: 10, j: 4 }, ddb_bl_hi_sub.Params { bl: 10 }, GS, 8.0) //~ PANIC "ddb_bl_hi_sub_0"
+}
+
+test "ddb_bl_hi_sub_1" {
+  let _ = ddb_bl_hi_sub.render(ddb_bl_hi_sub.Config { k: 10, j: 4 }, ddb_bl_hi_sub.Params { bl: 10 }, NONE, 8.0) //~ PANIC "ddb_bl_hi_sub_1"
+}
+
+test "ddb_bl_hi_sub_2" {
+  let _ = ddb_bl_hi_sub.render(ddb_bl_hi_sub.Config { k: 10, j: 40 }, ddb_bl_hi_sub.Params { bl: 10 }, GS, 8.0)
+}
+
+test "ddb_bl_hi_sub_3" {
+  let _ = ddb_bl_hi_sub.render(ddb_bl_hi_sub.Config { k: 10, j: 40 }, ddb_bl_hi_sub.Params { bl: 10 }, NONE, 8.0)
+}
+
+test "ddb_bl_hi_sub_4" {
+  let _ = ddb_bl_hi_sub.render(ddb_bl_hi_sub.Config { k: 3, j: 4 }, ddb_bl_hi_sub.Params { bl: 3 }, GS, 8.0) //~ PANIC "ddb_bl_hi_sub_4"
+}
+
+test "ddb_bl_hi_sub_5" {
+  let _ = ddb_bl_hi_sub.render(ddb_bl_hi_sub.Config { k: 3, j: 4 }, ddb_bl_hi_sub.Params { bl: 3 }, NONE, 8.0) //~ PANIC "ddb_bl_hi_sub_5"
+}
+

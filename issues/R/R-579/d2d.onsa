@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const NONE: [U32; 0] = []
+
+pub flow kd(x: U32 at sample, k: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ k { v if v > ^hb => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  let hb: U32 = bl / 2
+  q
+}
+
+pub flow ke(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(match~ bl { v if v > ^hb => prev~(x + 100 / (bl - v)), w => prev~(x + w) })
+  let hb: U32 = bl * 2
+  q
+}
+
+test "kd: 10 > 20 false" {
+  let a = kd.render(kd.Config { k: 10 }, kd.Params { bl: 40 }, GS, 8.0)
+  assert a.out.len() == 6
+}
+
+test "kd0: zero frames" {
+  let a = kd.render(kd.Config { k: 10 }, kd.Params { bl: 40 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "ke: 10 > 20 false" {
+  let a = ke.render(ke.Params { bl: 10 }, GS, 8.0)
+  assert a.out.len() == 6
+}
+
+test "ke0: zero frames" {
+  let a = ke.render(ke.Params { bl: 10 }, NONE, 8.0)
+  assert a.out.len() == 0
+}

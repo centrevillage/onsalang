@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5"]
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+
+pub flow ka(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
+  let q = prev~(match~ k { v if v > ^hi => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  let hi: U32 = j / 2
+  q
+}
+
+pub flow kb(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
+  let q = prev~(match~ k { v if v > j / 2 => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  q
+}
+
+pub flow kc(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
+  let q = prev~(match~ k { v if v > ^hs => prev~(x + 100 / (k - v)), w => prev~(x + w) })
+  let hs: U32 = (x * 0) + j / 2
+  q
+}
+
+test "ka: 10 > 20 false: arm 1 not chosen" {
+  let a = ka.render(ka.Config { k: 10, j: 40 }, GS, 8.0)
+  assert a.out.len() == 6
+}
+
+test "kb: 10 > 20 false: arm 1 not chosen, plain guard" {
+  let a = kb.render(kb.Config { k: 10, j: 40 }, GS, 8.0)
+  assert a.out.len() == 6
+}
+
+test "kc: guard on a sample ^name" {
+  let a = kc.render(kc.Config { k: 10, j: 40 }, GS, 8.0)
+  assert a.out.len() == 6
+}
