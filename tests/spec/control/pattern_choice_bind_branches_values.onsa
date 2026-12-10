@@ -1,0 +1,150 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§4.6", "§3.5"]
+
+// W8-06 U7b/t (S-623): a choice of four or more branches where the left two both fit and bind different values, and a
+// choice in a generic function whose arm returns early. §7: the choice is tried from the left branch and the first
+// branch that fits binds, whatever the branches to its right bind. The expected values are worked out by hand from §7
+// (the branch that fits first from the left), never from an output.
+
+// Branch 1 fits when b == 1 (x = a), branch 2 when c == 2 (x = b), branch 3 when c == 1 (x = b), branch 4 when
+// b == 2 (x = a), branch 5 always (x = c). The first branch from the left that fits binds.
+fn five(a: U32, b: U32, c: U32) -> U32 {
+  match (a, b, c) {
+    (x, 1, _) | (_, x, 2) | (_, x, 1) | (x, 2, _) | (_, _, x) => x,
+  }
+}
+
+// The same five branches in an arm with a guard that reads no name of the choice.
+fn five_guarded(a: U32, b: U32, c: U32, on: Bool) -> U32 {
+  match (a, b, c) {
+    (x, 1, _) | (_, x, 2) | (_, x, 1) | (x, 2, _) | (_, _, x) if on => x + 100,
+    _ => 7,
+  }
+}
+
+// Three branches over the parts of two tuples, each binding x from another place.
+fn pair_up(p: (U32, U32), q: (U32, U32)) -> U32 {
+  match (p, q) {
+    ((x, 0), _) | (_, (x, 0)) | ((_, x), _) => x,
+  }
+}
+
+// A generic function whose arm returns from inside the body of a choice: `_` and `x` have the type T.
+fn g[T: ?Dup](move p: (T, T), f: Bool) -> T uses {Alloc} {
+  match move p {
+    (x, _) | (_, x) => {
+      if f {
+        return x
+      }
+      x
+    },
+  }
+}
+
+// A choice of the variants of a generic enum, at several Copy types.
+enum Two[Z] {
+  L(Z, Z),
+  R(Z, Z),
+  N,
+}
+
+fn twoz[Z: Copy](t: Two[Z], d: Z) -> Z {
+  match t {
+    Two.L(x, _) | Two.R(_, x) => x,
+    Two.N => d,
+  }
+}
+
+test "five branches: the first from the left that fits binds" {
+  assert five(0, 0, 0) == 0
+  assert five(0, 0, 1) == 0
+  assert five(0, 0, 2) == 0
+  assert five(0, 1, 0) == 0
+  assert five(0, 1, 1) == 0
+  assert five(0, 1, 2) == 0
+  assert five(0, 2, 0) == 0
+  assert five(0, 2, 1) == 2
+  assert five(0, 2, 2) == 2
+  assert five(1, 0, 0) == 0
+  assert five(1, 0, 1) == 0
+  assert five(1, 0, 2) == 0
+  assert five(1, 1, 0) == 1
+  assert five(1, 1, 1) == 1
+  assert five(1, 1, 2) == 1
+  assert five(1, 2, 0) == 1
+  assert five(1, 2, 1) == 2
+  assert five(1, 2, 2) == 2
+  assert five(2, 0, 0) == 0
+  assert five(2, 0, 1) == 0
+  assert five(2, 0, 2) == 0
+  assert five(2, 1, 0) == 2
+  assert five(2, 1, 1) == 2
+  assert five(2, 1, 2) == 2
+  assert five(2, 2, 0) == 2
+  assert five(2, 2, 1) == 2
+  assert five(2, 2, 2) == 2
+}
+
+test "five branches: the left two fit with different values, then a branch that fits only later" {
+  // (5, 1, 2): branch 1 (b == 1) binds x = a = 5; branch 2 (c == 2) would bind b = 1. The left one binds: 5.
+  assert five(5, 1, 2) == 5
+  // (5, 1, 1): branch 1 binds a = 5 (branch 3 would bind b = 1).
+  assert five(5, 1, 1) == 5
+  // (5, 2, 2): branch 1 no (b is 2); branch 2 (c == 2) binds b = 2 (branch 4 would bind a = 5).
+  assert five(5, 2, 2) == 2
+  // (5, 2, 1): branch 3 (c == 1) binds b = 2 (branch 4 would bind a = 5).
+  assert five(5, 2, 1) == 2
+  // (5, 2, 0): only branch 4 (b == 2) fits before the last: a = 5 (branch 5 would bind c = 0).
+  assert five(5, 2, 0) == 5
+  // (5, 3, 0): none of the first four fits: the last binds c = 0.
+  assert five(5, 3, 0) == 0
+  // (5, 3, 9): the last binds c = 9.
+  assert five(5, 3, 9) == 9
+  // (7, 8, 2): branch 2 binds b = 8 (branch 5 would bind c = 2).
+  assert five(7, 8, 2) == 8
+}
+
+test "five branches with a guard that reads no name of the choice" {
+  // on is true: the value of `five` plus 100; on is false: the guard is false and the next arm gives 7.
+  assert five_guarded(5, 1, 2, true) == 105
+  assert five_guarded(5, 2, 2, true) == 102
+  assert five_guarded(5, 3, 9, true) == 109
+  assert five_guarded(5, 1, 2, false) == 7
+  assert five_guarded(5, 3, 9, false) == 7
+}
+
+test "three branches over the parts of two tuples" {
+  // ((x, 0), _) fits when p.1 == 0 (x = p.0); (_, (x, 0)) when q.1 == 0 (x = q.0); ((_, x), _) always (x = p.1).
+  // p = (1, 0), q = (2, 0): the first fits, x = 1 (the second would bind 2).
+  assert pair_up((1, 0), (2, 0)) == 1
+  // p = (1, 5), q = (2, 0): the first no (p.1 is 5); the second fits, x = q.0 = 2 (the third would bind 5).
+  assert pair_up((1, 5), (2, 0)) == 2
+  // p = (1, 5), q = (2, 3): only the third fits, x = p.1 = 5.
+  assert pair_up((1, 5), (2, 3)) == 5
+}
+
+test "a generic function returns from the body of an arm that holds a choice" {
+  // T = U32: `(x, _) | (_, x)` both fit, the left binds x = 1, and the `return x` and the last `x` give 1.
+  assert g((1, 2), true) == 1
+  assert g((1, 2), false) == 1
+  assert g((9, 3), true) == 9
+  // T = F32 and T = Bool: the same arm at other Copy types.
+  let fs: (F32, F32) = (1.5, 2.5)
+  assert g(fs, true) == 1.5
+  assert g(fs, false) == 1.5
+  assert g((true, false), true) == true
+  assert g((false, true), false) == false
+}
+
+test "a choice of the variants of a generic enum" {
+  // Two.L(x, _) | Two.R(_, x): L(7, 8) binds the first payload 7, R(7, 8) the second payload 8, N gives the default d.
+  assert twoz(Two.L(7, 8), 99) == 7
+  assert twoz(Two.R(7, 8), 99) == 8
+  assert twoz(Two.N, 99) == 99
+  let f: Two[F32] = Two.R(1.5, 2.5)
+  assert twoz(f, 0.0) == 2.5
+  let h: Two[(U32, U32)] = Two.L((1, 2), (3, 4))
+  assert twoz(h, (0, 0)) == (1, 2)
+}

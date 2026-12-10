@@ -534,3 +534,17 @@ target = "tests/spec/flow_semantics/pattern_choice_bind_tilde_values.onsa"
 reasons = ["S-318", "S-623"]
 until = "W8-06"
 note = "W8-06 U7b: the bindings of a choice in a match~ are E0200 OrPatternBindings until U7b"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/control/pattern_choice_bind_owned_drop_values.onsa"
+reasons = ["S-318", "S-623"]
+until = "W8-06"
+note = "W8-06 U7b: the choices whose unnamed part holds a Buf (a drop at each exit) are E0200 OrPatternBindings until U7b"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_semantics/pattern_choice_bind_tilde_arms_values.onsa"
+reasons = ["S-318", "S-623"]
+until = "W8-06"
+note = "W8-06 U7b: the choices of a match~ and the hoisted write of an arm are E0200 OrPatternBindings until U7b"

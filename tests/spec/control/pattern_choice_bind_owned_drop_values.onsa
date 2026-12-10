@@ -1,0 +1,367 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§9.1", "§4.5"]
+
+// W8-06 U7b/t (S-623, S-318): a `match move` (and a `match` on a value that is not a place) whose arm holds a choice, where a part that no name takes
+// holds a `Buf`, so the part is dropped at the end of the arm. §5.4: "パターンが束縛しなかった部分（`_`、最後の `_` が残すフィールド、束縛の無い腕の対象）は … `match` の腕と `for` の本体ではその腕・反復の終わり
+// （`return`・`break`・`continue`・`?` で出るときを含む）に破棄される"; the bindings of the arm own the part they name. §7: the choice is tried from the left branch and the first branch that fits binds; the guard runs once,
+// after the pattern fits, and cannot consume the binding; a false guard goes to the next arm with the subject still whole. §12.2: a `Buf` is dropped there, so the functions have `uses {Alloc}`.
+// `onsa test` counts the Bufs, so a leak or a second drop of the part that no name takes (or of a part that the other branch would have named) is an error of the test; the values (the lengths of the Bufs
+// that the arm took) show which branch bound. The expected values are worked out by hand from §7 and the lengths of the Bufs that `mk` builds, never from an output.
+// Before U7b the lowering reports each of the choices here as E0200 (OrPatternBindings), so the case waits for U7b.
+//
+// mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), 2 is C(Buf of n), anything else is D.
+// The choices bind `x` as the first Buf of A and the second Buf of B (`Ev.A(x, _) | Ev.B(_, x)`), so x.len() is n for A and m for B, and the other Buf is dropped.
+
+pub enum Ev {
+  A(Buf[F32], Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C(Buf[F32]),
+  D,
+}
+
+pub struct St2 {
+  e: Ev,
+  n: U32,
+}
+
+pub struct St3 {
+  e: Ev,
+  other: Buf[F32],
+  n: U32,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(bz(n), bz(m))
+  } else if t == 1 {
+    Ev.B(bz(n), bz(m))
+  } else if t == 2 {
+    Ev.C(bz(n))
+  } else {
+    Ev.D
+  }
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 { None } else { Some(n) }
+}
+
+// ---- the four places of a choice whose unnamed part holds a Buf: in a variant, in a field of a struct, in a tuple, nested
+
+fn in_variant(move o: Option[Ev]) -> U32 uses {Alloc} {
+  match move o {
+    Some(Ev.A(x, _) | Ev.B(_, x)) => x.len(),
+    _ => 0,
+  }
+}
+
+fn in_struct(move s: St2) -> U32 uses {Alloc} {
+  match move s {
+    St2 { e: Ev.A(x, _) | Ev.B(_, x), n: _ } => x.len(),
+    _ => 0,
+  }
+}
+
+// The last `_` leaves the other fields of the struct, a Buf and a number: they are dropped at the end of the arm too.
+fn in_struct_rest(move s: St3) -> U32 uses {Alloc} {
+  match move s {
+    St3 { e: Ev.A(x, _) | Ev.B(_, x), _ } => x.len(),
+    _ => 0,
+  }
+}
+
+fn in_tuple(move p: (Ev, Buf[F32])) -> U32 uses {Alloc} {
+  match move p {
+    (Ev.A(x, _) | Ev.B(_, x), _) => x.len(),
+    _ => 0,
+  }
+}
+
+fn deep(move p: (Option[Ev], U32)) -> U32 uses {Alloc} {
+  match move p {
+    (Some(Ev.A(x, _) | Ev.B(_, x)), 0) | (Some(Ev.C(x)), 1) => x.len(),
+    _ => 0,
+  }
+}
+
+// ---- the exits of the arm
+
+// `return` from the body: the bindings and the unnamed part are dropped once.
+fn ret_body(move e: Ev, k: U32) -> U32 uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) => {
+      if k == 0 {
+        return 55
+      }
+      x.len() + 100
+    },
+    _ => 0,
+  }
+}
+
+// `return` from the guard: the subject is whole there, and is dropped once.
+fn ret_guard(move e: Ev, k: U32) -> U32 uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) if {
+      if k == 0 {
+        return 66
+      }
+      x.len() > 2
+    } => x.len() + 100,
+    Ev.A(_, x) | Ev.B(x, _) => x.len(),
+    _ => 0,
+  }
+}
+
+// `?` in the body and in the guard.
+fn q_body(move e: Ev) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) => Some(chk(x.len())? + 100),
+    _ => Some(0),
+  }
+}
+
+fn q_guard(move e: Ev) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) if chk(x.len())? > 0 => Some(x.len() * 10),
+    _ => Some(0),
+  }
+}
+
+// A false guard goes to the next arm, whose choice binds the other Buf of the same subject.
+fn two_arms(move e: Ev) -> U32 uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) if x.len() > 2 => 100 + x.len(),
+    Ev.A(_, x) | Ev.B(x, _) => x.len(),
+    _ => 0,
+  }
+}
+
+// `continue` and `break` in the body of an arm of an owned `for`: the rest of the array is dropped by the `break`.
+fn lp(move es: [Ev; 4]) -> U32 uses {Alloc} {
+  var acc: U32 = 0
+  for e in move es {
+    let r = match move e {
+      Ev.A(x, _) | Ev.B(_, x) => {
+        if x.len() == 2 {
+          continue
+        }
+        if x.len() == 3 {
+          break
+        }
+        x.len()
+      },
+      Ev.C(x) => x.len(),
+      Ev.D => 0,
+    }
+    acc = acc + r
+  }
+  acc
+}
+
+// `continue` and `break` in the guard.
+fn lp_guard(move es: [Ev; 3]) -> U32 uses {Alloc} {
+  var acc: U32 = 0
+  for e in move es {
+    let r = match move e {
+      Ev.A(x, _) | Ev.B(_, x) if {
+        if x.len() == 2 {
+          continue
+        }
+        if x.len() == 3 {
+          break
+        }
+        x.len() > 0
+      } => x.len() * 10,
+      _ => 1,
+    }
+    acc = acc + r
+  }
+  acc
+}
+
+// ---- other subjects and nesting
+
+fn made(t: U32, n: U32, m: U32) -> U32 uses {Alloc} {
+  match mk(t, n, m) {
+    Ev.A(x, _) | Ev.B(_, x) => x.len(),
+    _ => 0,
+  }
+}
+
+fn clo(move e: Ev) -> U32 uses {Alloc} {
+  let h = fn(move u: Ev) -> U32 uses {Alloc} {
+    match move u {
+      Ev.A(x, _) | Ev.B(_, x) => x.len() * 10,
+      _ => 0,
+    }
+  }
+  h.(move e)
+}
+
+// A choice in the body of an arm of another choice, each with a part that no name takes.
+fn inner(move p: (Ev, Ev)) -> U32 uses {Alloc} {
+  match move p {
+    (Ev.A(x, _) | Ev.B(_, x), q) => match move q {
+      Ev.A(_, y) | Ev.B(y, _) => x.len() * 10 + y.len(),
+      _ => 0,
+    },
+    _ => 99,
+  }
+}
+
+// ---- a generic function at Buf
+
+fn g[T: ?Dup](move p: (T, T), f: Bool) -> T uses {Alloc} {
+  match move p {
+    (x, _) | (_, x) => {
+      if f {
+        return x
+      }
+      x
+    },
+  }
+}
+
+fn first_some[T: ?Dup](move p: (Option[T], Option[T])) -> Option[T] uses {Alloc} {
+  match move p {
+    (Some(x), _) | (_, Some(x)) => Some(move x),
+    _ => None,
+  }
+}
+
+fn len_of(o: Option[Buf[F32]]) -> U32 {
+  match o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+test "a choice in a variant: the Buf that the branch does not name is dropped" {
+  // A(3, 1) binds the first Buf by `A(x, _)`: 3; B(3, 1) binds the second by `B(_, x)`: 1. C (the Buf of 3), D and None fit no branch: 0.
+  assert in_variant(Some(mk(0, 3, 1))) == 3
+  assert in_variant(Some(mk(1, 3, 1))) == 1
+  assert in_variant(Some(mk(2, 3, 1))) == 0
+  assert in_variant(Some(mk(3, 3, 1))) == 0
+  assert in_variant(None) == 0
+}
+
+test "a choice in a field of a struct, and the fields that the last _ leaves" {
+  // St2 { e: A(3, 1), n } binds 3 and B(3, 1) binds 1; C fits none: 0.
+  assert in_struct(St2 { e: mk(0, 3, 1), n: 1 }) == 3
+  assert in_struct(St2 { e: mk(1, 3, 1), n: 1 }) == 1
+  assert in_struct(St2 { e: mk(2, 3, 1), n: 1 }) == 0
+  // St3: the same values; the Buf `other` that the `_` leaves is dropped in every case.
+  assert in_struct_rest(St3 { e: mk(0, 3, 1), other: bz(7), n: 1 }) == 3
+  assert in_struct_rest(St3 { e: mk(1, 3, 1), other: bz(7), n: 1 }) == 1
+  assert in_struct_rest(St3 { e: mk(3, 3, 1), other: bz(7), n: 1 }) == 0
+}
+
+test "a choice in a tuple that has another Buf, and a choice nested in two arms" {
+  // (A(3, 1), Buf of 9) binds 3; (B(3, 1), Buf of 9) binds 1; (D, Buf of 9) fits none: 0. The second part is dropped in each case.
+  assert in_tuple((mk(0, 3, 1), bz(9))) == 3
+  assert in_tuple((mk(1, 3, 1), bz(9))) == 1
+  assert in_tuple((mk(3, 3, 1), bz(9))) == 0
+  // deep: `(Some(A(x, _) | B(_, x)), 0) | (Some(C(x)), 1)`.
+  // (Some(A(3, 1)), 0): 3. (Some(B(3, 1)), 0): 1. (Some(C(4)), 1): the second branch binds the Buf of C: 4.
+  // (Some(C(4)), 0): the first branch needs A or B and the second needs 1: no branch fits: 0. (Some(A(3, 1)), 1): the first branch needs 0 and the second needs C: 0. (None, 0): 0.
+  assert deep((Some(mk(0, 3, 1)), 0)) == 3
+  assert deep((Some(mk(1, 3, 1)), 0)) == 1
+  assert deep((Some(mk(2, 4, 0)), 1)) == 4
+  assert deep((Some(mk(2, 4, 0)), 0)) == 0
+  assert deep((Some(mk(0, 3, 1)), 1)) == 0
+  assert deep((None, 0)) == 0
+}
+
+test "return from the body and from the guard of an arm that holds a choice" {
+  // ret_body: k == 0 returns 55; else x.len() + 100. A(3, 1) with k = 0: 55; A(3, 1) with k = 1: x = 3: 103; B(3, 1) with k = 1: x = 1: 101; C: 0.
+  assert ret_body(mk(0, 3, 1), 0) == 55
+  assert ret_body(mk(0, 3, 1), 1) == 103
+  assert ret_body(mk(1, 3, 1), 1) == 101
+  assert ret_body(mk(2, 3, 1), 1) == 0
+  // ret_guard: the guard returns 66 when k == 0, else x.len() > 2 with x = 3 or 1 (the first Buf of A, the second of B).
+  // (A(3, 1), 0): 66. (A(3, 1), 1): x = 3 > 2: 103. (A(1, 5), 1): x = 1, false: arm 2 binds `A(_, x)`: 5. (B(1, 5), 1): `B(_, x)` x = 5 > 2: 105.
+  // (B(5, 1), 1): x = 1, false: arm 2 binds `B(x, _)`: 5. (C(3), 0): neither arm fits, the guard is not evaluated: 0.
+  assert ret_guard(mk(0, 3, 1), 0) == 66
+  assert ret_guard(mk(0, 3, 1), 1) == 103
+  assert ret_guard(mk(0, 1, 5), 1) == 5
+  assert ret_guard(mk(1, 1, 5), 1) == 105
+  assert ret_guard(mk(1, 5, 1), 1) == 5
+  assert ret_guard(mk(2, 3, 1), 0) == 0
+}
+
+test "? in the body and in the guard leaves with the Bufs dropped" {
+  // chk(3) = None, chk(n) = Some(n) otherwise.
+  // q_body: x.len() = 2 (A(2, 9)): Some(2 + 100) = Some(102). B(9, 3): x = 3: chk gives None: the function returns None. B(9, 2): 102. C: Some(0).
+  assert q_body(mk(0, 2, 9)) == Some(102)
+  assert q_body(mk(1, 9, 3)) == None
+  assert q_body(mk(1, 9, 2)) == Some(102)
+  assert q_body(mk(2, 2, 9)) == Some(0)
+  // q_guard: A(2, 9): chk(2) = Some(2), 2 > 0: Some(20). B(9, 3): None. A(0, 5): chk(0) = Some(0), 0 > 0 is false: the `_` arm, Some(0).
+  assert q_guard(mk(0, 2, 9)) == Some(20)
+  assert q_guard(mk(1, 9, 3)) == None
+  assert q_guard(mk(0, 0, 5)) == Some(0)
+}
+
+test "a false guard goes to the next arm with its own choice" {
+  // Arm 1 `A(x, _) | B(_, x) if x.len() > 2 => 100 + x.len()`, arm 2 `A(_, x) | B(x, _) => x.len()`, then `_`.
+  // A(3, 1): arm 1 x = 3 > 2: 103. A(1, 5): arm 1 x = 1 false; arm 2 `A(_, x)` x = 5: 5. B(3, 1): arm 1 `B(_, x)` x = 1 false; arm 2 `B(x, _)` x = 3: 3.
+  // B(1, 5): arm 1 x = 5 > 2: 105. C(2) and D: 0.
+  assert two_arms(mk(0, 3, 1)) == 103
+  assert two_arms(mk(0, 1, 5)) == 5
+  assert two_arms(mk(1, 3, 1)) == 3
+  assert two_arms(mk(1, 1, 5)) == 105
+  assert two_arms(mk(2, 2, 0)) == 0
+  assert two_arms(mk(3, 0, 0)) == 0
+}
+
+test "break and continue in the body and in the guard of an owned for" {
+  // lp: A or B with x.len() == 2: continue; 3: break; else x.len(); C(x): x.len(); D: 0. [A(1, 9), C(5), B(9, 2), A(7, 9)]: x = 1; 5; B(9, 2) binds the second Buf: 2: continue; A(7, 9): 7: 1 + 5 + 7 = 13.
+  assert lp([mk(0, 1, 9), mk(2, 5, 0), mk(1, 9, 2), mk(0, 7, 9)]) == 13
+  // [A(1, 9), C(5), B(9, 3), A(7, 9)]: B(9, 3): x = 3: break, the A(7, 9) is dropped unread: 1 + 5.
+  assert lp([mk(0, 1, 9), mk(2, 5, 0), mk(1, 9, 3), mk(0, 7, 9)]) == 6
+  assert lp([mk(3, 0, 0), mk(3, 0, 0), mk(3, 0, 0), mk(3, 0, 0)]) == 0
+  // lp_guard: the guard continues for 2, breaks for 3, else x.len() > 0 (then x.len() * 10; the `_` arm gives 1).
+  // [A(1, 9), B(9, 2), A(5, 9)]: x = 1: 10; B(9, 2): x = 2: continue; A(5, 9): x = 5: 50: 60.
+  assert lp_guard([mk(0, 1, 9), mk(1, 9, 2), mk(0, 5, 9)]) == 60
+  // [A(1, 9), A(3, 9), A(5, 9)]: 10, then x = 3 breaks, the last is dropped unread: 10.
+  assert lp_guard([mk(0, 1, 9), mk(0, 3, 9), mk(0, 5, 9)]) == 10
+  // [A(0, 9), D, C(2)]: x = 0: the guard x.len() > 0 is false: `_` gives 1; D: `_` 1; C: `_` 1: 3.
+  assert lp_guard([mk(0, 0, 9), mk(3, 0, 0), mk(2, 2, 0)]) == 3
+}
+
+test "a call as the subject, a closure, and a choice inside the body of a choice" {
+  // made: A(3, 1) binds 3, B(3, 1) binds the second Buf 1, C and D: 0.
+  assert made(0, 3, 1) == 3
+  assert made(1, 3, 1) == 1
+  assert made(2, 3, 1) == 0
+  assert made(3, 3, 1) == 0
+  // clo: x.len() * 10: A(3, 1): 30; B(3, 1): 10.
+  assert clo(mk(0, 3, 1)) == 30
+  assert clo(mk(1, 3, 1)) == 10
+  // inner: the first part binds x as above, `q` the whole second event, then `A(_, y) | B(y, _)` binds y: the second Buf of A, the first of B. x.len() * 10 + y.len().
+  // (A(3, 1), B(2, 4)): x = 3, y = 2: 32. (B(3, 1), A(2, 4)): x = 1, y = 4: 14. (A(3, 1), C(7)): x = 3, the inner `_`: 0. (C(3), A(1, 1)): the outer `_`: 99.
+  assert inner((mk(0, 3, 1), mk(1, 2, 4))) == 32
+  assert inner((mk(1, 3, 1), mk(0, 2, 4))) == 14
+  assert inner((mk(0, 3, 1), mk(2, 7, 0))) == 0
+  assert inner((mk(2, 3, 0), mk(0, 1, 1))) == 99
+}
+
+test "a generic function whose type parameter is a Buf" {
+  // g: `(x, _) | (_, x)`: both fit and the left binds, so the first Buf is returned (and the second is dropped) with or without the early return.
+  let b1: Buf[F32] = g((Buf.zeroed(3), Buf.zeroed(5)), true)
+  assert b1.len() == 3
+  let b2: Buf[F32] = g((Buf.zeroed(3), Buf.zeroed(5)), false)
+  assert b2.len() == 3
+  // first_some: `(Some(x), _) | (_, Some(x))`: both Some: the left one (3) and the right Buf is dropped; the left None: the right (5); the right None: the left (3); both None: None (0).
+  assert len_of(first_some((Some(Buf.zeroed(3)), Some(Buf.zeroed(5))))) == 3
+  assert len_of(first_some((None, Some(Buf.zeroed(5))))) == 5
+  assert len_of(first_some((Some(Buf.zeroed(3)), None))) == 3
+  assert len_of(first_some((None, None))) == 0
+}

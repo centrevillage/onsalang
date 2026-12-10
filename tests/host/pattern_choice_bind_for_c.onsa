@@ -1,0 +1,211 @@
+// onsa.toml
+// [package]
+// name = "pattern_choice_bind_for_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "pcf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§4.5", "§13.4"]
+//
+// # W8-06 U7b/t (S-623, §13.4): the C of a `match` whose arm holds a choice that binds names gives the values of the interpreter when the subject is
+// # an element of an array that a `for` borrows, an element indexed in a loop, and when the choice is in a generic function at one type. The values are
+// # worked out by hand from §7 (the first branch from the left that fits binds), never from an output, and each `test` block runs the same calls in the
+// # interpreter against the same values.
+//
+// # `mk(t, a, b)` is A(a, b) for t % 3 == 0, B(a, b) for t % 3 == 1 and C otherwise; `sum_for(a, b, c)` adds, over [mk(a, b, c), mk(b, c, a), mk(c, a, b), mk(a + 1, 7, 0)],
+// # `E.A(x, 0) | E.B(0, x) => x * 10`, `E.A(_, x) | E.B(x, _) => x`, `E.C => 100`.
+// # (0, 1, 2): A(1, 2) (arm 1 no: 2 is not 0; arm 2: 2), B(2, 0) (arm 1 no: 2 is not 0; arm 2 by `B(x, _)`: 2), C (100), B(7, 0) (7): 111.
+// # (3, 0, 1): A(0, 1) (1), A(1, 3) (3), B(3, 0) (3), B(7, 0) (7): 14.
+// # (0, 5, 0): A(5, 0) (arm 1 by `A(x, 0)`: 50), C (100), A(0, 5) (arm 1 no: 5 is not 0; arm 2: 5), B(7, 0) (7): 162.
+// # (1, 0, 4): B(0, 4) (arm 1 by `B(0, x)`: 40), A(4, 1) (1), B(1, 0) (arm 1 no: 1 is not 0; arm 2: 1), C (100): 142.
+// [[test.host]]
+// name = "c: a choice of variants in the arm of a match over the elements of an array that a for borrows"
+// target = "host"
+// fn = "pattern_choice_bind_for_c.sum_for"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 1, c = 2 }, status = 0, result = 111 },
+//   { call = "fn", args = { a = 3, b = 0, c = 1 }, status = 0, result = 14 },
+//   { call = "fn", args = { a = 0, b = 5, c = 0 }, status = 0, result = 162 },
+//   { call = "fn", args = { a = 1, b = 0, c = 4 }, status = 0, result = 142 },
+// ]
+//
+// # `ps = [(a, b), (b, 0), (0, a)]`, `match ps[i] { (x, 0) | (0, x) => x, _ => 9 }` for i = 0, 1, 2, as the digits of a number (acc * 10 + r).
+// # (2, 3): (2, 3) fits no branch: 9; (3, 0): `(x, 0)` x = 3; (0, 2): `(0, x)` x = 2: 932. (0, 5): (0, 5) by `(0, x)` x = 5; (5, 0) x = 5; (0, 0) by `(x, 0)` x = 0: 550.
+// # (4, 0): (4, 0) x = 4; (0, 0) x = 0; (0, 4) x = 4: 404.
+// [[test.host]]
+// name = "c: a choice of tuples over the elements of an array that is indexed in a loop"
+// target = "host"
+// fn = "pattern_choice_bind_for_c.sum_pairs"
+// steps = [
+//   { call = "fn", args = { a = 2, b = 3 }, status = 0, result = 932 },
+//   { call = "fn", args = { a = 0, b = 5 }, status = 0, result = 550 },
+//   { call = "fn", args = { a = 4, b = 0 }, status = 0, result = 404 },
+// ]
+//
+// # The same arms over `for p in ps` (the borrowed element is the subject): the same values.
+// [[test.host]]
+// name = "c: a choice of tuples over the elements of an array that a for borrows"
+// target = "host"
+// fn = "pattern_choice_bind_for_c.sum_pairs2"
+// steps = [
+//   { call = "fn", args = { a = 2, b = 3 }, status = 0, result = 932 },
+//   { call = "fn", args = { a = 0, b = 5 }, status = 0, result = 550 },
+//   { call = "fn", args = { a = 4, b = 0 }, status = 0, result = 404 },
+// ]
+//
+// # `pickz` is a generic function, called at U32: with s true the arm 1 binds x = p.0 and y = q.1 and gives pr(x, y); with s false arm 2 binds x = p.0 and y = q.0 and gives pr(y, x).
+// # (Every branch is a tuple of tuples, so the first branch of each arm always fits.) `run_u(a, b, c, e)` is r.0 * 10 + r.1 with s = a > b.
+// # (1, 2, 3, 4): s false: pr(3, 1): 31. (5, 2, 3, 4): s true: pr(5, 4): 54. (0, 0, 7, 8): s false: pr(7, 0): 70. (9, 1, 2, 6): s true: pr(9, 6): 96.
+// [[test.host]]
+// name = "c: a choice in the arms of a generic function at U32, with a guard that reads no name"
+// target = "host"
+// fn = "pattern_choice_bind_for_c.run_u"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 2, c = 3, e = 4 }, status = 0, result = 31 },
+//   { call = "fn", args = { a = 5, b = 2, c = 3, e = 4 }, status = 0, result = 54 },
+//   { call = "fn", args = { a = 0, b = 0, c = 7, e = 8 }, status = 0, result = 70 },
+//   { call = "fn", args = { a = 9, b = 1, c = 2, e = 6 }, status = 0, result = 96 },
+// ]
+//
+// # `twoz(v, 99)` over `Two.L(x, _) | Two.R(_, x) => x`, `Two.N => d`, v = L(a, b) for t % 3 == 0, R(a, b) for t % 3 == 1, N otherwise: L binds the first payload, R the second.
+// [[test.host]]
+// name = "c: a choice of the variants of a generic enum"
+// target = "host"
+// fn = "pattern_choice_bind_for_c.run_two"
+// steps = [
+//   { call = "fn", args = { t = 0, a = 7, b = 8 }, status = 0, result = 7 },
+//   { call = "fn", args = { t = 1, a = 7, b = 8 }, status = 0, result = 8 },
+//   { call = "fn", args = { t = 2, a = 7, b = 8 }, status = 0, result = 99 },
+//   { call = "fn", args = { t = 4, a = 3, b = 6 }, status = 0, result = 6 },
+// ]
+
+pub enum E {
+  A(U32, U32),
+  B(U32, U32),
+  C,
+}
+
+fn mk(t: U32, a: U32, b: U32) -> E {
+  if t % 3 == 0 { E.A(a, b) } else if t % 3 == 1 { E.B(a, b) } else { E.C }
+}
+
+@export
+pub fn sum_for(a: U32, b: U32, c: U32) -> U32 {
+  let xs = [mk(a, b, c), mk(b, c, a), mk(c, a, b), mk(a + 1, 7, 0)]
+  var acc: U32 = 0
+  for e in xs {
+    let r = match e {
+      E.A(x, 0) | E.B(0, x) => x * 10,
+      E.A(_, x) | E.B(x, _) => x,
+      E.C => 100,
+    }
+    acc = acc + r
+  }
+  acc
+}
+
+@export
+pub fn sum_pairs(a: U32, b: U32) -> U32 {
+  let ps = [(a, b), (b, 0), (0, a)]
+  var acc: U32 = 0
+  for i in 0 ..< 3 {
+    let r = match ps[i] {
+      (x, 0) | (0, x) => x,
+      _ => 9,
+    }
+    acc = acc * 10 + r
+  }
+  acc
+}
+
+@export
+pub fn sum_pairs2(a: U32, b: U32) -> U32 {
+  let ps = [(a, b), (b, 0), (0, a)]
+  var acc: U32 = 0
+  for p in ps {
+    let r = match p {
+      (x, 0) | (0, x) => x,
+      _ => 9,
+    }
+    acc = acc * 10 + r
+  }
+  acc
+}
+
+pub enum Two[Z] {
+  L(Z, Z),
+  R(Z, Z),
+  N,
+}
+
+fn pr[Z: Copy](a: Z, b: Z) -> (Z, Z) {
+  (a, b)
+}
+
+fn pickz[Z: Copy](p: (Z, Z), q: (Z, Z), s: Bool) -> (Z, Z) {
+  match (p, q) {
+    ((x, _), (_, y)) | ((_, x), (y, _)) if s => pr(x, y),
+    ((x, _), (y, _)) | ((_, x), (_, y)) => pr(y, x),
+  }
+}
+
+fn twoz[Z: Copy](t: Two[Z], d: Z) -> Z {
+  match t {
+    Two.L(x, _) | Two.R(_, x) => x,
+    Two.N => d,
+  }
+}
+
+@export
+pub fn run_u(a: U32, b: U32, c: U32, e: U32) -> U32 {
+  let r = pickz((a, b), (c, e), a > b)
+  r.0 * 10 + r.1
+}
+
+@export
+pub fn run_two(t: U32, a: U32, b: U32) -> U32 {
+  let v = if t % 3 == 0 { Two.L(a, b) } else if t % 3 == 1 { Two.R(a, b) } else { Two.N }
+  twoz(v, 99)
+}
+
+test "sum_for over an array of events that a for borrows" {
+  assert sum_for(0, 1, 2) == 111
+  assert sum_for(3, 0, 1) == 14
+  assert sum_for(0, 5, 0) == 162
+  assert sum_for(1, 0, 4) == 142
+}
+
+test "sum_pairs and sum_pairs2 over the elements of an array" {
+  assert sum_pairs(2, 3) == 932
+  assert sum_pairs(0, 5) == 550
+  assert sum_pairs(4, 0) == 404
+  assert sum_pairs2(2, 3) == 932
+  assert sum_pairs2(0, 5) == 550
+  assert sum_pairs2(4, 0) == 404
+}
+
+test "pickz and twoz at U32 and at other Copy types" {
+  assert run_u(1, 2, 3, 4) == 31
+  assert run_u(5, 2, 3, 4) == 54
+  assert run_u(0, 0, 7, 8) == 70
+  assert run_u(9, 1, 2, 6) == 96
+  assert run_two(0, 7, 8) == 7
+  assert run_two(1, 7, 8) == 8
+  assert run_two(2, 7, 8) == 99
+  assert run_two(4, 3, 6) == 6
+  // the same arms at F32 and at a tuple: L binds the first payload, R the second.
+  let f: Two[F32] = Two.R(1.5, 2.5)
+  assert twoz(f, 0.0) == 2.5
+  let h: Two[(U32, U32)] = Two.L((1, 2), (3, 4))
+  assert twoz(h, (0, 0)) == (1, 2)
+}

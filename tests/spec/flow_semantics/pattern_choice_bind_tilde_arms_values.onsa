@@ -1,0 +1,233 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§7", "§3.5"]
+
+// W8-06 U7b/t (S-623, S-318, S-1324): the choices that bind names in the arms of a `match~` and in a `match` of a flow whose read of a binding is hoisted. Before U7b the lowering reports each of
+// them as E0200 (OrPatternBindings), so the case waits for U7b; the reference evaluator (`crates/onsa_tests/src/flow_ref`) evaluates every `test` here today. The forms are the ones that
+// pattern_choice_bind_tilde_values.onsa (the first branch binds, one counter, a guard of one name, a variant, a `par~`) does not have: a delay of a binding, two choice arms that both have
+// a counter, a guard that reads two names whose parts swap between the branches, a binding that an instance reads at the stage `block`, and the `match` on an event value
+// whose arm binds a struct and a number (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む（腕の束縛 … を根にする読みは、外の条件によらず、その腕のパターンが合う刻みに読む）").
+// §11.5: `match~` evaluates the body of every arm, the state of every instance in them goes on, and the binding of an arm that is not taken (the pattern does not fit, or the guard is false) is the default
+// of its type, 0 for a `U32`. §7: the choice is tried from the left branch, the first branch that fits binds, the guard runs once after the pattern fits and a false guard goes to the next arm.
+// Every value is worked out by hand from these two sections, never from an output.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// A sum of `x * g`: what it gets as `g` is seen in the sum.
+pub flow gsum(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  let y = x * g + prev~(^y)
+  y
+}
+
+// ---- the arm of a `match~` holds a state that reads the binding of a choice
+
+// `prev~(n)` is the binding of the last frame, whether the arm was taken or not (an arm that is not taken has n = 0).
+pub flow delayed_binding(a: U32 at sample, b: U32 at sample) -> U32 at sample {
+  match~ (a, b) {
+    (n, 0) | (0, n) => prev~(n),
+    _ => 99,
+  }
+}
+
+// Two arms that both hold a choice and a counter: the counter of an arm that is not taken adds its default 0.
+pub flow two_choice_arms(a: U32 at sample, b: U32 at sample) -> F32 at sample {
+  match~ (a, b) {
+    (n, 0) | (0, n) => acc~(F32.round_from(n)),
+    (m, 1) | (1, m) => acc~(F32.round_from(m) * 10.0),
+    _ => -1.0,
+  }
+}
+
+// The guard reads two names that the second branch binds in the other parts (the branches cannot both fit: the first part is 0 or 1). `n - k` is evaluated for every frame, where the
+// arm is not taken too, with the default 0 of both names (a binding that kept its value where the guard is false would underflow).
+pub flow guard_two_names(t: U32 at sample, a: U32 at sample, b: U32 at sample) -> F32 at sample {
+  match~ (t, a, b) {
+    (0, n, k) | (1, k, n) if n > k => acc~(F32.round_from(n - k)),
+    _ => -1.0,
+  }
+}
+
+// The binding is read by the input of the instance that is of `block`: the part of the target where the arm is taken, and the default where it is not, at each call.
+pub flow block_choice(x: F32 at sample, a: U32 at block, b: U32 at block) -> F32 at sample {
+  match~ (a, b) {
+    (n, 0) | (0, n) => gsum~(x, F32.round_from(n)),
+    _ => -1.0,
+  }
+}
+
+// ---- the `match` on an event value whose arm holds a choice and reads a field of its binding
+
+struct Pd {
+  vel: U32,
+  on: Bool,
+}
+
+impl Default for Pd {
+  rt fn default() -> Pd {
+    Pd { vel: 9, on: true }
+  }
+}
+
+enum V {
+  A,
+  B(Pd, U32),
+  C(U32, Pd),
+}
+
+impl Default for V {
+  rt fn default() -> V {
+    V.A
+  }
+}
+
+// y > 100 makes A, y > 50 makes C(2 * y, Pd { vel: y }), y > 0 makes B(Pd { vel: y }, 3 * y), else no event.
+flow src(y: U32 at sample) -> V at event {
+  if y > 100 {
+    Some(V.A)
+  } else if y > 50 {
+    Some(V.C(y * 2, Pd { vel: y, on: true }))
+  } else if y > 0 {
+    Some(V.B(Pd { vel: y, on: true }, y * 3))
+  } else {
+    None
+  }
+}
+
+flow bare(v: V at event, x: U32 at sample) -> U32 at sample {
+  match v {
+    V.B(q, k) | V.C(k, q) => x + q.vel + k,
+    V.A => x,
+  }
+}
+
+flow wrapped(v: V at event, x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    match v {
+      V.B(q, k) | V.C(k, q) => x + q.vel + k,
+      V.A => x,
+    }
+  } else {
+    x
+  }
+}
+
+// The guard reads `k`, which the branches bind in other parts (they cannot both fit: other variants).
+flow guarded(v: V at event, x: U32 at sample) -> U32 at sample {
+  match v {
+    V.B(q, k) | V.C(k, q) if k > 10 => x + q.vel,
+    _ => x,
+  }
+}
+
+pub flow t_bare(y: U32 at sample) -> U32 at sample {
+  bare~(src~(y), 1000)
+}
+
+pub flow t_wrapped(y: U32 at sample, g: Bool at sample) -> U32 at sample {
+  wrapped~(src~(y), 1000, g)
+}
+
+pub flow t_guarded(y: U32 at sample) -> U32 at sample {
+  guarded~(src~(y), 1000)
+}
+
+test "a delay of the binding of a choice: the arm that is not taken has the default" {
+  // (a, b) = (4, 0) (5, 1) (2, 0) (0, 7) (3, 0) (0, 0) (4, 5), the branches `(n, 0)` and `(0, n)`:
+  // n = 4 (the first), 0 (none fits, the default), 2 (the first), 7 (the second), 3 (the first), 0 (the first), 0 (none fits).
+  // `prev~(n)` is the n of the frame before, 0 at the first frame: 0 4 0 2 7 3 0. The arm is taken at the frames 0 2 3 4 5 (the others give 99).
+  // The value at the frame 2 is 0, the default that the frame 1 had (a binding that kept the 4 would give 4).
+  let a: [U32; 7] = [4, 5, 2, 0, 3, 0, 4]
+  let b: [U32; 7] = [0, 1, 0, 7, 0, 0, 5]
+  let o = delayed_binding.render(delayed_binding.In { a: a, b: b }, 8.0)
+  let want: [U32; 7] = [0, 99, 0, 2, 7, 3, 99]
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "two arms with a choice and a counter each" {
+  // (a, b) = (3, 0) (0, 1) (4, 2) (1, 0) (0, 0) (2, 1).
+  // Arm 1 `(n, 0) | (0, n)` takes the frames 0 (n = 3), 1 (second branch, n = 1), 3 (n = 1), 4 (n = 0); arm 2 `(m, 1) | (1, m)` the frame 5 (m = 2: x = 20.0); the frame 2 fits neither (-1.0).
+  // The frame 3 is (1, 0): arm 2 would fit by `(1, m)`, but the arm before it is taken. The counter of arm 1 adds n at every frame, 0 where it is not taken: 3 4 4 5 5 5.
+  // The counter of arm 2 adds m * 10: 0 0 0 0 0 20.
+  let a: [U32; 6] = [3, 0, 4, 1, 0, 2]
+  let b: [U32; 6] = [0, 1, 2, 0, 0, 1]
+  let o = two_choice_arms.render(two_choice_arms.In { a: a, b: b }, 8.0)
+  assert o.out[0] == 3.0
+  assert o.out[1] == 4.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 5.0
+  assert o.out[4] == 5.0
+  assert o.out[5] == 20.0
+}
+
+test "a guard that reads two names of a choice, and the arm whose guard is false" {
+  // (t, a, b) = (0, 5, 3) (1, 5, 3) (0, 2, 4) (1, 2, 4) (2, 9, 9) (0, 9, 9).
+  // Frame 0: `(0, n, k)` n = 5, k = 3: 5 > 3, taken, n - k = 2: the counter 2.
+  // Frame 1: `(1, k, n)` k = 5, n = 3: 3 > 5 is false, the arm is not taken, n = k = 0: -1.0 (the counter adds 0).
+  // Frame 2: `(0, n, k)` n = 2, k = 4: 2 > 4 is false: -1.0. Frame 3: `(1, k, n)` k = 2, n = 4: 4 > 2, taken, n - k = 2: the counter 2 + 2 = 4.
+  // Frame 4: the first part is 2: no branch fits, -1.0. Frame 5: `(0, n, k)` n = k = 9: 9 > 9 is false: -1.0.
+  let t: [U32; 6] = [0, 1, 0, 1, 2, 0]
+  let a: [U32; 6] = [5, 5, 2, 2, 9, 9]
+  let b: [U32; 6] = [3, 3, 4, 4, 9, 9]
+  let o = guard_two_names.render(guard_two_names.In { t: t, a: a, b: b }, 8.0)
+  assert o.out[0] == 2.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == -1.0
+  assert o.out[3] == 4.0
+  assert o.out[4] == -1.0
+  assert o.out[5] == -1.0
+}
+
+test "an arm that is not taken feeds the default of the binding to the input of block" {
+  // x = 1 at every frame, two frames in each call. Call 1: (a, b) = (3, 0): `(n, 0)` n = 3, g = 3.0: the sums 3 6.
+  // Call 2: (5, 1) fits no branch, the arm is not taken, n = 0, g = 0.0: the sums stay 6 6 and the value is -1.0 (a binding that kept the 3 would give 9 12).
+  // Call 3: (0, 2): `(0, n)` n = 2, g = 2.0: 8 10.
+  let xs: [F32; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  var out: [F32; 6] = [0.0; 6]
+  var st = block_choice.init(8.0)
+  block_choice.process(inout st, block_choice.Params { a: 3, b: 0 }, xs.slice(0, 2), inout out.slice(0, 2))
+  block_choice.process(inout st, block_choice.Params { a: 5, b: 1 }, xs.slice(2, 4), inout out.slice(2, 4))
+  block_choice.process(inout st, block_choice.Params { a: 0, b: 2 }, xs.slice(4, 6), inout out.slice(4, 6))
+  assert out[0] == 3.0
+  assert out[1] == 6.0
+  assert out[2] == -1.0
+  assert out[3] == -1.0
+  assert out[4] == 8.0
+  assert out[5] == 10.0
+}
+
+test "the match on an event: a choice that binds a struct and a number, and reads a field of the struct" {
+  // y = 0 0 3 0 60 0 200 0. Events: the frame 2 is B(Pd { vel: 3 }, 9) (y = 3), the frame 4 is C(120, Pd { vel: 60 }) (y = 60 > 50), the frame 6 is A (y = 200). Before the first event the value is
+  // V.default() = A. `V.B(q, k) | V.C(k, q) => x + q.vel + k` with x = 1000: the frames 0 1 are A: 1000; the frames 2 3 are B: 1000 + 3 + 9 = 1012;
+  // the frames 4 5 are C (k = 120, q.vel = 60): 1180; the frames 6 7 are A: 1000.
+  let a = t_bare.render([0, 0, 3, 0, 60, 0, 200, 0], 8.0)
+  let want: [U32; 8] = [1000, 1000, 1012, 1012, 1180, 1180, 1000, 1000]
+  for i in 0 ..< 8 {
+    assert a.out[i] == want[i]
+  }
+}
+
+test "the condition at sample does not guard the field of the binding of a choice" {
+  // y = 0 0 3 0 (the event B(Pd { vel: 3 }, 9) at the frame 2), g = false false false true. The arm is read only at the frame 3, where it still has the event of the frame 2:
+  // 1000 + 3 + 9 = 1012. The frames 0 1 2 give x = 1000 (g is false).
+  let a = t_wrapped.render(t_wrapped.In { y: [0, 0, 3, 0], g: [false, false, false, true] }, 8.0)
+  let want: [U32; 4] = [1000, 1000, 1000, 1012]
+  for i in 0 ..< 4 {
+    assert a.out[i] == want[i]
+  }
+}
+
+test "a guard on the number of a choice that binds a struct" {
+  // The same events as the first of these tests. `V.B(q, k) | V.C(k, q) if k > 10 => x + q.vel, _ => x`: B has k = 9 (the guard is false: x = 1000) at the frames 2 3;
+  // C has k = 120 (true: 1000 + 60) at the frames 4 5; A and the frames before the first event take `_`: 1000.
+  let a = t_guarded.render([0, 0, 3, 0, 60, 0, 200, 0], 8.0)
+  let want: [U32; 8] = [1000, 1000, 1000, 1000, 1060, 1060, 1000, 1000]
+  for i in 0 ..< 8 {
+    assert a.out[i] == want[i]
+  }
+}

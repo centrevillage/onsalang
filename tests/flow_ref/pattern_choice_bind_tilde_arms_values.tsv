@@ -1,0 +1,27 @@
+# flow_ref 1 source=tests/spec/flow_semantics/pattern_choice_bind_tilde_arms_values.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=1
+@ a delay of the binding of a choice: the arm that is not taken has the default
+render pattern_choice_bind_tilde_arms_values.delayed_binding sr=0x41000000 in a=[4 5 2 0 3 0 4] b=[0 1 0 7 0 0 5]
+out=[0 99 0 2 7 3 99]
+@ two arms with a choice and a counter each
+render pattern_choice_bind_tilde_arms_values.two_choice_arms sr=0x41000000 in a=[3 0 4 1 0 2] b=[0 1 2 0 0 1]
+out=[0x40400000 0x40800000 0xbf800000 0x40a00000 0x40a00000 0x41a00000]
+@ a guard that reads two names of a choice, and the arm whose guard is false
+render pattern_choice_bind_tilde_arms_values.guard_two_names sr=0x41000000 in t=[0 1 0 1 2 0] a=[5 5 2 2 9 9] b=[3 3 4 4 9 9]
+out=[0x40000000 0xbf800000 0xbf800000 0x40800000 0xbf800000 0xbf800000]
+@ an arm that is not taken feeds the default of the binding to the input of block
+init 0 pattern_choice_bind_tilde_arms_values.block_choice sr=0x41000000
+process 0 params a=3 b=0 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0x40400000 0x40c00000]
+process 0 params a=5 b=1 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0xbf800000 0xbf800000]
+process 0 params a=0 b=2 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0x41000000 0x41200000]
+@ the match on an event: a choice that binds a struct and a number, and reads a field of the struct
+render pattern_choice_bind_tilde_arms_values.t_bare sr=0x41000000 in y=[0 0 3 0 60 0 200 0]
+out=[1000 1000 1012 1012 1180 1180 1000 1000]
+@ the condition at sample does not guard the field of the binding of a choice
+render pattern_choice_bind_tilde_arms_values.t_wrapped sr=0x41000000 in y=[0 0 3 0] g=[false false false true]
+out=[1000 1000 1000 1012]
+@ a guard on the number of a choice that binds a struct
+render pattern_choice_bind_tilde_arms_values.t_guarded sr=0x41000000 in y=[0 0 3 0 60 0 200 0]
+out=[1000 1000 1000 1000 1060 1060 1000 1000]

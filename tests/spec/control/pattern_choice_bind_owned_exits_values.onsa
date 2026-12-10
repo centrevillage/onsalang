@@ -1,0 +1,216 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§9.1", "§3.5"]
+
+// W8-06 U7b/t (S-623, S-318): a `match move` whose arms hold a choice that names every Buf of the branch it takes, in the
+// places a choice can sit: the body moved into a call, `?` in the body and in the guard, a false guard that goes to the next arm,
+// `break` and `continue` in an owned `for`, a choice inside a variant inside a choice, a call as the subject, a borrowed subject,
+// a closure and a tuple whose second part is a number. §5.4 and §12.2: the bindings of the arm own the Bufs they name, the arm
+// ends by dropping what is left, and `onsa test` counts the Bufs, so a leak or a second drop of one of them is an error of the
+// test. The expected values are worked out by hand from §7 (the first branch from the left that fits binds; the guard runs once,
+// after the pattern fits, and a false guard goes to the next arm) and from the lengths of the Bufs that the helper `mk` builds.
+//
+// mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), 2 is C(Buf of n), anything else is D.
+
+pub enum Ev {
+  A(Buf[F32], Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C(Buf[F32]),
+  D,
+}
+
+pub enum Wrap {
+  P(Ev),
+  Q(Ev, U32),
+  R,
+}
+
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(Buf.zeroed(n), Buf.zeroed(m))
+  } else if t == 1 {
+    Ev.B(Buf.zeroed(n), Buf.zeroed(m))
+  } else if t == 2 {
+    Ev.C(Buf.zeroed(n))
+  } else {
+    Ev.D
+  }
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 { None } else { Some(n) }
+}
+
+// the owned binding moved into a call in the body
+fn eat_x(move e: Ev) -> U32 uses {Alloc} {
+  match move e {
+    Ev.A(x, y) | Ev.B(y, x) => eat(move x) + 10 * y.len(),
+    _ => 0,
+  }
+}
+
+// `?` in the body leaves with the bindings dropped
+fn q_body(move e: Ev) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, y) | Ev.B(x, y) => Some(chk(x.len())? + y.len()),
+    _ => Some(0),
+  }
+}
+
+// `?` in the guard
+fn q_guard(move e: Ev) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, y) | Ev.B(x, y) if chk(x.len())? > 0 => Some(x.len() + y.len()),
+    _ => Some(0),
+  }
+}
+
+// a false guard goes to the next arm, which binds again
+fn two_arms(move e: Ev) -> U32 uses {Alloc} {
+  match move e {
+    Ev.A(x, y) | Ev.B(x, y) if x.len() > y.len() => x.len() * 100,
+    Ev.A(y, x) | Ev.B(y, x) if x.len() == 2 => x.len() * 10 + y.len(),
+    Ev.A(x, y) | Ev.B(x, y) => 7 + x.len() * 0 + y.len() * 0,
+    _ => 0,
+  }
+}
+
+// an array of events, break and continue and the rest dropped
+fn lp(move es: [Ev; 4]) -> U32 uses {Alloc} {
+  var acc: U32 = 0
+  for e in move es {
+    let r = match move e {
+      Ev.A(x, y) | Ev.B(x, y) => {
+        if x.len() == 2 {
+          continue
+        }
+        if x.len() == 3 {
+          break
+        }
+        x.len() + y.len()
+      },
+      Ev.C(x) => x.len(),
+      Ev.D => 0,
+    }
+    acc = acc + r
+  }
+  acc
+}
+
+// a choice inside a variant, inside a choice of variants
+fn nested(move w: Wrap) -> U32 uses {Alloc} {
+  match move w {
+    Wrap.P(Ev.A(x, y) | Ev.B(x, y)) | Wrap.Q(Ev.A(y, x) | Ev.B(y, x), _) => x.len() * 10 + y.len(),
+    Wrap.P(_) => 1,
+    Wrap.Q(_, k) => k,
+    Wrap.R => 0,
+  }
+}
+
+// a value made as the scrutinee
+fn made(t: U32, n: U32, m: U32) -> U32 uses {Alloc} {
+  match mk(t, n, m) {
+    Ev.A(x, y) | Ev.B(x, y) => x.len() * 10 + y.len(),
+    _ => 0,
+  }
+}
+
+// a borrowed scrutinee
+fn borrowed(e: Ev) -> U32 {
+  match e {
+    Ev.A(x, y) | Ev.B(y, x) => x.len() * 10 + y.len(),
+    Ev.C(x) => x.len(),
+    Ev.D => 0,
+  }
+}
+
+// a closure
+fn clo(move e: Ev) -> U32 uses {Alloc} {
+  let h = fn(move u: Ev) -> U32 uses {Alloc} {
+    match move u {
+      Ev.A(x, y) | Ev.B(x, y) => x.len() * 10 + y.len(),
+      _ => 0,
+    }
+  }
+  h.(move e)
+}
+
+// the tuple of an owned part and a number
+fn tp(move p: (Buf[F32], U32)) -> U32 uses {Alloc} {
+  match move p {
+    (b, 0) | (b, 1) => b.len(),
+    (b, k) => b.len() + k,
+  }
+}
+
+test "an owned choice moves into a call, and `?` in the body leaves with the bindings dropped" {
+  // eat_x: A(x, y) binds x = the first Buf, y = the second; B(y, x) binds y = the first, x = the second.
+  // x goes to `eat`, which returns its length: x.len() + 10 * y.len(). mk(0, 2, 3) is A(2, 3): 2 + 30 = 32; mk(1, 2, 3) is B(2, 3):
+  // y = 2, x = 3: 3 + 20 = 23; C fits no branch: 0.
+  assert eat_x(mk(0, 2, 3)) == 32
+  assert eat_x(mk(1, 2, 3)) == 23
+  assert eat_x(mk(2, 2, 3)) == 0
+  // q_body: `chk(x.len())? + y.len()` with chk(3) = None. A(2, 3): chk(2) = Some(2), 2 + 3 = 5; B(3, 3): chk(3) = None, the function
+  // leaves with None (x and y dropped); D: the `_` arm, Some(0).
+  assert q_body(mk(0, 2, 3)) == Some(5)
+  assert q_body(mk(1, 3, 3)) == None
+  assert q_body(mk(3, 3, 3)) == Some(0)
+}
+
+test "`?` in the guard, and a false guard that goes to the next arm which binds again" {
+  // q_guard: the guard `chk(x.len())? > 0`. A(2, 3): chk(2) = Some(2), 2 > 0: 2 + 3 = 5; B(3, 3): chk(3) = None leaves with None.
+  assert q_guard(mk(0, 2, 3)) == Some(5)
+  assert q_guard(mk(1, 3, 3)) == None
+  // two_arms: arm 1 `A(x, y) | B(x, y) if x.len() > y.len() => x.len() * 100`; arm 2 `A(y, x) | B(y, x) if x.len() == 2 => x.len() * 10 + y.len()`;
+  // arm 3 `A(x, y) | B(x, y) => 7`; `_` 0.
+  // A(5, 3): arm 1, 5 > 3: 500. B(1, 2): arm 1 binds x = 1, y = 2, 1 > 2 false; arm 2 binds y = 1, x = 2, 2 == 2: 2 * 10 + 1 = 21.
+  // A(1, 5): arm 1 false (1 > 5), arm 2 binds y = 1, x = 5, 5 == 2 false, arm 3: 7. C(1): the `_` arm, 0.
+  assert two_arms(mk(0, 5, 3)) == 500
+  assert two_arms(mk(1, 1, 2)) == 21
+  assert two_arms(mk(0, 1, 5)) == 7
+  assert two_arms(mk(2, 1, 5)) == 0
+}
+
+test "break and continue leave an owned for with the arm's bindings and the rest of the array dropped" {
+  // lp: A(x, y) or B(x, y): x.len() == 2 is a `continue`, 3 is a `break`, else x.len() + y.len(); C(x): x.len(); D: 0.
+  // [A(1,1), C(5), B(2,2), A(9,9)]: 2, 5, continue (nothing added), 18: 2 + 5 + 18.
+  assert lp([mk(0, 1, 1), mk(2, 5, 0), mk(1, 2, 2), mk(0, 9, 9)]) == 2 + 5 + 18
+  // [A(1,1), C(5), B(3,2), A(9,9)]: 2, 5, break at B(3, 2), and the last A(9, 9) is dropped unread: 2 + 5.
+  assert lp([mk(0, 1, 1), mk(2, 5, 0), mk(1, 3, 2), mk(0, 9, 9)]) == 2 + 5
+  // [D, D, A(4,4), A(9,9)]: 0, 0, 8, 18.
+  assert lp([mk(3, 1, 1), mk(3, 5, 0), mk(0, 4, 4), mk(0, 9, 9)]) == 8 + 18
+}
+
+test "a choice inside a variant inside a choice" {
+  // `Wrap.P(Ev.A(x, y) | Ev.B(x, y)) | Wrap.Q(Ev.A(y, x) | Ev.B(y, x), _) => x.len() * 10 + y.len()`.
+  // P(A(2, 3)): x = 2, y = 3: 23. Q(B(2, 3), 9): B(y, x) binds y = 2, x = 3: 3 * 10 + 2 = 32.
+  // Q(C(2), 9) and P(C(2)) fit the choice in no branch: the arms `Wrap.Q(_, k) => k` (9) and `Wrap.P(_) => 1`.
+  assert nested(Wrap.P(mk(0, 2, 3))) == 23
+  assert nested(Wrap.Q(mk(1, 2, 3), 9)) == 32
+  assert nested(Wrap.Q(mk(2, 2, 3), 9)) == 9
+  assert nested(Wrap.P(mk(2, 2, 3))) == 1
+}
+
+test "the subject is a call, a borrowed value, or the argument of a closure" {
+  // made: `match mk(t, n, m)` is an owned subject that is not a place. A(2, 3): 23; B(x, y) = B(2, 3): x = 2, y = 3: 23; C: 0.
+  assert made(0, 2, 3) == 23
+  assert made(1, 2, 3) == 23
+  assert made(2, 2, 3) == 0
+  // borrowed: `A(x, y) | B(y, x) => x.len() * 10 + y.len()` on `e: Ev`: A(2, 3) binds x = 2, y = 3: 23; B(2, 3) binds y = 2, x = 3: 32.
+  assert borrowed(mk(0, 2, 3)) == 23
+  assert borrowed(mk(1, 2, 3)) == 32
+  // clo: the same arms in a closure that takes the event by `move`: 23.
+  assert clo(mk(0, 2, 3)) == 23
+}
+
+test "a tuple whose second part is a number: the Buf is named in both branches" {
+  // `(b, 0) | (b, 1) => b.len()`, `(b, k) => b.len() + k`.
+  assert tp((Buf.zeroed(4), 0)) == 4
+  assert tp((Buf.zeroed(4), 1)) == 4
+  assert tp((Buf.zeroed(4), 5)) == 9
+}

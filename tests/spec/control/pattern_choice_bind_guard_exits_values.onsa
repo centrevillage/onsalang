@@ -1,0 +1,204 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§9.1", "§5.2"]
+
+// W8-06 U7b/t (S-623, S-318): a `match move` whose arms hold a choice that names every Buf of the branch it takes, with the
+// exits that leave the arm from the guard (`continue`, `break` and `?` in the guard of an owned `for`), a `return` from the body of
+// the second arm after the guard of the first was false, and a subject that is a part of a value (`match move s.e`, `match move p.0`,
+// `match mk_s(t).e`). §5.4 and §12.2: the bindings of an arm own the Bufs they name, the arm and the loop end by dropping what is
+// left (also when the guard leaves), and `onsa test` counts the Bufs: a leak or a second drop of one of them is an error of the test.
+// §5.2: the field that `match move s.e` takes out of `s` is consumed, the other fields of `s` are dropped there.
+// The expected values are worked out by hand from §7 (the first branch from the left that fits binds; the guard runs once, after
+// the pattern fits, a false guard goes to the next arm; `continue`, `break` and `?` in a guard leave as they do in a body).
+//
+// mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), anything else is C.
+
+pub enum Ev {
+  A(Buf[F32], Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(bz(n), bz(m))
+  } else if t == 1 {
+    Ev.B(bz(n), bz(m))
+  } else {
+    Ev.C
+  }
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 { None } else { Some(n) }
+}
+
+// continue and break in a guard, in an owned for
+fn loops(move es: [Ev; 4]) -> U32 uses {Alloc} {
+  var acc: U32 = 0
+  for e in move es {
+    let r = match move e {
+      Ev.A(x, y) | Ev.B(y, x) if {
+        if x.len() == 3 {
+          continue
+        }
+        if x.len() == 4 {
+          break
+        }
+        x.len() > 1
+      } => x.len() * 10 + y.len(),
+      Ev.A(x, y) | Ev.B(x, y) => x.len() + y.len() + 1000,
+      Ev.C => 0,
+    }
+    acc = acc + r
+  }
+  acc
+}
+
+// ? in a guard in a loop body of an owned for
+fn loops_q(move es: [Ev; 3]) -> Option[U32] uses {Alloc} {
+  var acc: U32 = 0
+  for e in move es {
+    let r = match move e {
+      Ev.A(x, y) | Ev.B(y, x) if chk(x.len())? > 1 => x.len() * 10 + y.len(),
+      Ev.A(x, y) | Ev.B(x, y) => x.len() + y.len() + 1000,
+      Ev.C => 0,
+    }
+    acc = acc + r
+  }
+  Some(acc)
+}
+
+// return from the body of the second arm after the first arm's guard bound and dropped nothing
+fn second_arm_return(move e: Ev) -> U32 uses {Alloc} {
+  match move e {
+    Ev.A(x, y) | Ev.B(x, y) if x.len() > 5 => 1 + y.len() * 0,
+    Ev.A(x, y) | Ev.B(y, x) => {
+      if y.len() == 2 {
+        return 77
+      }
+      x.len() + y.len()
+    },
+    Ev.C => 0,
+  }
+}
+
+pub struct S3 {
+  e: Ev,
+  other: Buf[F32],
+  k: U32,
+}
+
+fn mk_s(t: U32) -> S3 uses {Alloc} {
+  S3 { e: mk(t, 2, 3), other: bz(9), k: 1 }
+}
+
+fn from_field(move s: S3) -> U32 uses {Alloc} {
+  let kk = s.k
+  match move s.e {
+    Ev.A(x, y) | Ev.B(y, x) => x.len() * 10 + y.len() + kk * 100,
+    Ev.C => 7,
+  }
+}
+
+fn from_tuple(move p: (Ev, Buf[F32])) -> U32 uses {Alloc} {
+  match move p.0 {
+    Ev.A(x, y) | Ev.B(y, x) => x.len() * 10 + y.len(),
+    Ev.C => 7,
+  }
+}
+
+fn from_made_field(t: U32) -> U32 uses {Alloc} {
+  match mk_s(t).e {
+    Ev.A(x, y) | Ev.B(y, x) => x.len() * 10 + y.len(),
+    Ev.C => 7,
+  }
+}
+
+fn guard_field(move s: S3) -> U32 uses {Alloc} {
+  match move s.e {
+    Ev.A(x, y) | Ev.B(y, x) if x.len() > 2 => x.len() * 10 + y.len(),
+    Ev.A(x, y) | Ev.B(y, x) => x.len() + y.len() + 1000,
+    Ev.C => 7,
+  }
+}
+
+fn ret_field(move s: S3) -> U32 uses {Alloc} {
+  match move s.e {
+    Ev.A(x, y) | Ev.B(y, x) => {
+      if x.len() == 2 {
+        return 55
+      }
+      x.len() * 10 + y.len()
+    },
+    Ev.C => 7,
+  }
+}
+
+test "continue and break in the guard of an owned for" {
+  // loops: arm 1 `A(x, y) | B(y, x) if { x.len() == 3 => continue; x.len() == 4 => break; x.len() > 1 } => x.len() * 10 + y.len()`,
+  // arm 2 `A(x, y) | B(x, y) => x.len() + y.len() + 1000`, C: 0.
+  // [A(2,1), B(1,2), C, A(9,9)]: A(2, 1) binds x = 2, y = 1, 2 > 1: 21. B(1, 2) by `B(y, x)` binds y = 1, x = 2, 2 > 1: 21. C: 0.
+  // A(9, 9): 9 > 1: 99. Total 21 + 21 + 0 + 99.
+  assert loops([mk(0, 2, 1), mk(1, 1, 2), mk(2, 0, 0), mk(0, 9, 9)]) == 21 + 21 + 0 + 99
+  // [A(2,1), A(3,1), A(4,1), A(9,9)]: 21; A(3, 1): x = 3, the guard continues (nothing added); A(4, 1): x = 4, the guard breaks, and
+  // the last element is dropped unread: 21.
+  assert loops([mk(0, 2, 1), mk(0, 3, 1), mk(0, 4, 1), mk(0, 9, 9)]) == 21
+  // [A(1,5), C, C, C]: A(1, 5) binds x = 1: the guard is 1 > 1, false: arm 2 binds x = 1, y = 5: 1 + 5 + 1000 = 1006; C: 0 each.
+  assert loops([mk(0, 1, 5), mk(2, 0, 0), mk(2, 0, 0), mk(2, 0, 0)]) == 1006
+}
+
+test "`?` in the guard of an owned for" {
+  // loops_q: arm 1 `A(x, y) | B(y, x) if chk(x.len())? > 1 => x.len() * 10 + y.len()`, arm 2 as above; chk(3) = None, otherwise Some(n).
+  // [A(2,1), A(5,5), C]: chk(2) = Some(2), 2 > 1: 21; A(5, 5): 55; C: 0: Some(76).
+  assert loops_q([mk(0, 2, 1), mk(0, 5, 5), mk(2, 0, 0)]) == Some(21 + 55)
+  // [A(2,1), A(3,5), C]: A(3, 5): chk(3) = None, the function leaves with None (the bindings and the rest dropped).
+  assert loops_q([mk(0, 2, 1), mk(0, 3, 5), mk(2, 0, 0)]) == None
+  // [A(1,4), C, C]: chk(1) = Some(1), 1 > 1 false: arm 2: 1 + 4 + 1000 = 1005.
+  assert loops_q([mk(0, 1, 4), mk(2, 0, 0), mk(2, 0, 0)]) == Some(1005)
+}
+
+test "a return from the second arm after the first arm's guard was false" {
+  // second_arm_return: arm 1 `A(x, y) | B(x, y) if x.len() > 5 => 1`, arm 2 `A(x, y) | B(y, x) => { y.len() == 2 returns 77; x.len() + y.len() }`.
+  // A(6, 1): arm 1, 6 > 5: 1. A(1, 2): arm 1 false (1 > 5); arm 2 by `A(x, y)`: x = 1, y = 2, y.len() == 2: returns 77.
+  // B(2, 1): arm 1 false; arm 2 by `B(y, x)`: y = 2, x = 1: returns 77. B(1, 3): arm 2: y = 1, x = 3: y.len() != 2: 3 + 1 = 4. C: 0.
+  assert second_arm_return(mk(0, 6, 1)) == 1
+  assert second_arm_return(mk(0, 1, 2)) == 77
+  assert second_arm_return(mk(1, 2, 1)) == 77
+  assert second_arm_return(mk(1, 1, 3)) == 4
+  assert second_arm_return(mk(2, 0, 0)) == 0
+}
+
+test "the subject is the field of a value that is taken out of it" {
+  // from_field: `match move s.e` with `A(x, y) | B(y, x) => x.len() * 10 + y.len() + kk * 100`, kk = s.k = 1; C: 7.
+  // A(2, 3): x = 2, y = 3: 23 + 100. B(2, 3): y = 2, x = 3: 32 + 100. C: 7. The field `other` of s is dropped at the take-out.
+  assert from_field(S3 { e: mk(0, 2, 3), other: bz(5), k: 1 }) == 23 + 100
+  assert from_field(S3 { e: mk(1, 2, 3), other: bz(5), k: 1 }) == 32 + 100
+  assert from_field(S3 { e: mk(2, 2, 3), other: bz(5), k: 1 }) == 7
+  // from_tuple: `match move p.0` with `A(x, y) | B(y, x) => x.len() * 10 + y.len()`: 23 and 32; the second part of p is dropped.
+  assert from_tuple((mk(0, 2, 3), bz(1))) == 23
+  assert from_tuple((mk(1, 2, 3), bz(1))) == 32
+  // from_made_field: `match mk_s(t).e`, the field of a call: A(2, 3) 23, B(2, 3) 32, C 7 (mk_s(t) makes e = mk(t, 2, 3)).
+  assert from_made_field(0) == 23
+  assert from_made_field(1) == 32
+  assert from_made_field(2) == 7
+}
+
+test "a guard and a return in the arm of a choice that takes a field" {
+  // guard_field: arm 1 `A(x, y) | B(y, x) if x.len() > 2 => x.len() * 10 + y.len()`, arm 2 `... => x.len() + y.len() + 1000`.
+  // A(3, 4): x = 3 > 2: 34. A(1, 4): x = 1, false: arm 2: 1 + 4 + 1000 = 1005. B(3, 1): B(y, x): y = 3, x = 1: false: 1 + 3 + 1000 = 1004.
+  // B(1, 3): y = 1, x = 3: 3 > 2: 3 * 10 + 1 = 31.
+  assert guard_field(S3 { e: mk(0, 3, 4), other: bz(5), k: 1 }) == 34
+  assert guard_field(S3 { e: mk(0, 1, 4), other: bz(5), k: 1 }) == 1005
+  assert guard_field(S3 { e: mk(1, 3, 1), other: bz(5), k: 1 }) == 1004
+  assert guard_field(S3 { e: mk(1, 1, 3), other: bz(5), k: 1 }) == 31
+  // ret_field: `if x.len() == 2 { return 55 }`, else x.len() * 10 + y.len(). A(2, 3): x = 2: 55. B(2, 3): y = 2, x = 3: 32. B(3, 2): y = 3, x = 2: 55.
+  assert ret_field(S3 { e: mk(0, 2, 3), other: bz(5), k: 1 }) == 55
+  assert ret_field(S3 { e: mk(1, 2, 3), other: bz(5), k: 1 }) == 32
+  assert ret_field(S3 { e: mk(1, 3, 2), other: bz(5), k: 1 }) == 55
+}
