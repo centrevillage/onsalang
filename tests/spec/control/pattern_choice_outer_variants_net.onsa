@@ -1,0 +1,447 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§4.2", "§10"]
+
+// W8-06 R-588, R-590 (the net): the forms next to pattern_choice_outer_variants_values.onsa and pattern_fixedstr_owned_values.onsa that PASS today, and must keep passing when the fix of
+// those two lands (the files of the two cases wait on the pending list as a whole, so a form that passes today is not put there: a fix that breaks it would be silenced).
+// 1. A `match move` whose arm has a choice on an owned subject with a `Buf` in a variant that the choice does not name, where the check of the Core already accepts the facts of the
+//    branches (the arm before or after binds the Buf, so the subject is dead on every other path, or the two branches name the same variants): the arm of the choice has no part to drop (§5.4).
+// 2. `rt fn` with such an arm: the arm that has no part to drop must not get a drop, which an `rt fn` cannot have (§10: no `Alloc`), so a fix that inserts a drop into an arm with no
+//    drop point fails here at the check, not only at run time. The `Buf` that an `rt fn` takes in is moved out (`Some(move b)`) or the variant is not a `Buf`.
+// 3. The borrowed `match` (no `move`) of the forms of R-590: the literal of a `FixedStr` part is compared without taking the subject, so no function has a drop, and no `uses {Alloc}`.
+// 4. The literal forms of R-590 that pass today because of where the literal is (the choice around the enum, the literal before the enum).
+// The expected values are worked out by hand from §7 and the lengths of the Bufs that `bz` builds, never from an output.
+//
+// Sections ("// ---- name") are one function and its test each, so that a section can be run alone.
+
+// ---- pre
+use std.text.FixedStr
+
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+pub enum W {
+  L(Q),
+  M,
+  N(Q, U32),
+}
+
+pub struct Pair {
+  q: Q,
+  n: U32,
+}
+
+pub struct Tag {
+  q: Q,
+  name: FixedStr[4],
+}
+
+pub enum G[T: ?Dup] {
+  A(T),
+  C(Buf[F32]),
+  D,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn len_of(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+// the value that the loop takes at step i: 0 C(2), 1 None, 2 A(1), 3 C(4), 4 D, from 5 on C(9)
+fn mk(i: U32) -> Option[Q] uses {Alloc} {
+  if i == 0 {
+    Some(Q.C(bz(2)))
+  } else if i == 1 {
+    None
+  } else if i == 2 {
+    Some(Q.A(1))
+  } else if i == 3 {
+    Some(Q.C(bz(4)))
+  } else if i == 4 {
+    Some(Q.D)
+  } else {
+    Some(Q.C(bz(9)))
+  }
+}
+
+// ---- fc
+fn fc(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | Some(Q.A(_)) => 100,
+    _ => 400,
+  }
+}
+
+test "fc: both branches are Some, the arm leaves None and the Buf to the next arm" {
+  assert fc(Some(Q.D)) == 100
+  assert fc(Some(Q.A(3))) == 100
+  assert fc(None) == 400
+  assert fc(Some(Q.C(bz(1)))) == 400
+}
+
+// ---- sp
+fn sp(move p: Pair) -> U32 uses {Alloc} {
+  match move p {
+    Pair { q: Q.D, n: 1 } | Pair { q: Q.A(_), n: 2 } => 100,
+    _ => 400,
+  }
+}
+
+test "sp: a choice of struct patterns" {
+  assert sp(Pair { q: Q.D, n: 1 }) == 100
+  assert sp(Pair { q: Q.A(7), n: 2 }) == 100
+  assert sp(Pair { q: Q.D, n: 2 }) == 400
+  assert sp(Pair { q: Q.A(7), n: 1 }) == 400
+  assert sp(Pair { q: Q.C(bz(1)), n: 1 }) == 400
+  assert sp(Pair { q: Q.C(bz(1)), n: 2 }) == 400
+}
+
+// ---- gen_h
+fn gen_h[T: ?Dup](move v: Option[G[T]]) -> U32 uses {Alloc} {
+  match move v {
+    Some(G.A(_)) | None => 100,
+    _ => 400,
+  }
+}
+
+fn gen_f2(move a: Option[G[U32]], move b: Option[G[Buf[F32]]]) -> U32 uses {Alloc} {
+  gen_h(move a) + gen_h(move b)
+}
+
+test "gen_h: the generic payload is ignored by `_` (a drop for a Buf), None leaves nothing" {
+  assert gen_f2(Some(G.A(3)), Some(G.A(bz(2)))) == 200
+  assert gen_f2(None, None) == 200
+  assert gen_f2(Some(G.D), Some(G.D)) == 800
+  assert gen_f2(Some(G.C(bz(1))), Some(G.A(bz(5)))) == 500
+  assert gen_f2(Some(G.A(1)), Some(G.C(bz(5)))) == 500
+}
+
+// ---- loop_b
+fn loop_b(a: U32, n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in a ..< n {
+    let v = mk(i)
+    match move v {
+      Some(Q.C(b)) => {
+        s = s + b.len()
+      },
+      Some(Q.A(_)) | None => {
+        s = s + 1000
+        continue
+      },
+      Some(Q.D) => {
+        break
+      },
+    }
+  }
+  s
+}
+
+test "loop_b: the arm with the choice continues, D breaks, the Buf is bound by the first arm" {
+  assert loop_b(0, 1) == 2
+  assert loop_b(0, 2) == 1002
+  assert loop_b(0, 3) == 2002
+  assert loop_b(0, 4) == 2006
+  assert loop_b(0, 6) == 2006
+  assert loop_b(1, 4) == 2004
+  assert loop_b(3, 4) == 4
+  assert loop_b(4, 6) == 0
+  assert loop_b(5, 6) == 9
+}
+
+// ---- cb
+fn cb(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.L(Q.A(n)) | W.N(Q.A(n), _) => n,
+    _ => 400,
+  }
+}
+
+test "cb: a choice that binds a Copy number in two places of W" {
+  assert cb(W.L(Q.A(3))) == 3
+  assert cb(W.N(Q.A(4), 9)) == 4
+  assert cb(W.L(Q.D)) == 400
+  assert cb(W.L(Q.C(bz(2)))) == 400
+  assert cb(W.M) == 400
+  assert cb(W.N(Q.D, 1)) == 400
+  assert cb(W.N(Q.C(bz(1)), 1)) == 400
+}
+
+// ---- cb2
+fn cb2(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.L(Q.A(n)) | W.N(Q.D, n) => n,
+    _ => 400,
+  }
+}
+
+test "cb2: the number is bound from A in one branch and from the second element in the other" {
+  assert cb2(W.L(Q.A(3))) == 3
+  assert cb2(W.N(Q.D, 5)) == 5
+  assert cb2(W.L(Q.D)) == 400
+  assert cb2(W.L(Q.C(bz(2)))) == 400
+  assert cb2(W.M) == 400
+  assert cb2(W.N(Q.A(1), 2)) == 400
+  assert cb2(W.N(Q.C(bz(1)), 1)) == 400
+}
+
+// ---- mb
+fn mb(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.L(Q.C(b)) | W.N(Q.C(b), _) => b.len(),
+    _ => 400,
+  }
+}
+
+test "mb: a choice that binds the Buf in both branches" {
+  assert mb(W.L(Q.C(bz(3)))) == 3
+  assert mb(W.N(Q.C(bz(4)), 9)) == 4
+  assert mb(W.L(Q.D)) == 400
+  assert mb(W.L(Q.A(1))) == 400
+  assert mb(W.M) == 400
+  assert mb(W.N(Q.D, 1)) == 400
+  assert mb(W.N(Q.A(1), 1)) == 400
+}
+
+// ---- last
+fn last(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.C(b)) => b.len(),
+    Some(Q.A(n)) => n,
+    Some(Q.D) | None => 100,
+  }
+}
+
+test "last: the choice is the last arm, the subject is dead on the other arms" {
+  assert last(Some(Q.C(bz(6)))) == 6
+  assert last(Some(Q.A(9))) == 9
+  assert last(Some(Q.D)) == 100
+  assert last(None) == 100
+}
+
+// ---- last2
+fn last2(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.L(Q.C(b)) => b.len(),
+    W.N(Q.C(b), _) => b.len(),
+    W.L(Q.D) | W.M | W.L(Q.A(_)) | W.N(Q.A(_) | Q.D, _) => 100,
+  }
+}
+
+test "last2: a long choice as the last arm, with a choice inside a branch" {
+  assert last2(W.L(Q.C(bz(3)))) == 3
+  assert last2(W.N(Q.C(bz(4)), 1)) == 4
+  assert last2(W.L(Q.D)) == 100
+  assert last2(W.M) == 100
+  assert last2(W.L(Q.A(2))) == 100
+  assert last2(W.N(Q.A(1), 0)) == 100
+  assert last2(W.N(Q.D, 5)) == 100
+}
+
+// ---- rt1
+rt fn rt1(move v: Option[Q]) -> Option[Buf[F32]] {
+  match move v {
+    Some(Q.C(b)) => Some(move b),
+    Some(Q.D) | None => None,
+    Some(Q.A(_)) => None,
+  }
+}
+
+test "rt1: an rt function, the choice arm has no drop (an rt function has no Alloc)" {
+  assert len_of(rt1(Some(Q.C(bz(3))))) == 3
+  assert len_of(rt1(Some(Q.D))) == 0
+  assert len_of(rt1(None)) == 0
+  assert len_of(rt1(Some(Q.A(4)))) == 0
+}
+
+// ---- rt2
+rt fn rt2(move v: Option[Q]) -> Option[Buf[F32]] {
+  match move v {
+    Some(Q.C(b)) => Some(move b),
+    Some(Q.D) => None,
+    None => None,
+    Some(Q.A(_)) => None,
+  }
+}
+
+test "rt2: the same with an arm for each variant, none of them a choice" {
+  assert len_of(rt2(Some(Q.C(bz(5))))) == 5
+  assert len_of(rt2(Some(Q.D))) == 0
+  assert len_of(rt2(None)) == 0
+  assert len_of(rt2(Some(Q.A(4)))) == 0
+}
+
+// ---- s_choice_in
+fn s_choice_in(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D | Q.A(_), "abc") => 100,
+    _ => 400,
+  }
+}
+
+test "s_choice_in: a choice inside the tuple pattern, the literal after it" {
+  assert s_choice_in((Q.D, "abc")) == 100
+  assert s_choice_in((Q.A(5), "abc")) == 100
+  assert s_choice_in((Q.A(5), "abd")) == 400
+  assert s_choice_in((Q.C(bz(1)), "abc")) == 400
+}
+
+// ---- s_first
+fn s_first(move v: (FixedStr[4], Q)) -> U32 uses {Alloc} {
+  match move v {
+    ("abc", Q.D) => 100,
+    _ => 400,
+  }
+}
+
+test "s_first: the literal is before the enum in the tuple" {
+  assert s_first(("abc", Q.D)) == 100
+  assert s_first(("abd", Q.D)) == 400
+  assert s_first(("abc", Q.A(1))) == 400
+  assert s_first(("abc", Q.C(bz(2)))) == 400
+}
+
+// ---- b_s1
+fn b_s1(v: (Q, FixedStr[4])) -> U32 {
+  match v {
+    (Q.D, "abc") => 100,
+    _ => 400,
+  }
+}
+
+test "b_s1: the borrowed match, a unit variant and a literal" {
+  assert b_s1((Q.D, "abc")) == 100
+  assert b_s1((Q.D, "abd")) == 400
+  assert b_s1((Q.D, "ab")) == 400
+  assert b_s1((Q.D, "abc\0")) == 400
+  assert b_s1((Q.A(1), "abc")) == 400
+  assert b_s1((Q.C(bz(2)), "abc")) == 400
+}
+
+// ---- b_s2
+fn b_s2(v: (Q, FixedStr[4])) -> U32 {
+  match v {
+    (Q.D, "abc") | (Q.A(_), "abd") => 100,
+    _ => 400,
+  }
+}
+
+test "b_s2: the borrowed match, a choice of two tuple patterns with a literal each" {
+  assert b_s2((Q.D, "abc")) == 100
+  assert b_s2((Q.A(1), "abd")) == 100
+  assert b_s2((Q.D, "abd")) == 400
+  assert b_s2((Q.A(1), "abc")) == 400
+  assert b_s2((Q.C(bz(2)), "abc")) == 400
+  assert b_s2((Q.C(bz(2)), "abd")) == 400
+}
+
+// ---- b_bind
+fn b_bind(v: (Q, FixedStr[4])) -> U32 {
+  match v {
+    (Q.C(b), "abc") => b.len(),
+    (Q.A(n), "abc") => n,
+    (Q.D, "abc") => 100,
+    _ => 400,
+  }
+}
+
+test "b_bind: the borrowed match, a borrowed Buf bound next to a literal" {
+  assert b_bind((Q.C(bz(3)), "abc")) == 3
+  assert b_bind((Q.C(bz(3)), "abd")) == 400
+  assert b_bind((Q.A(5), "abc")) == 5
+  assert b_bind((Q.A(5), "abd")) == 400
+  assert b_bind((Q.D, "abc")) == 100
+  assert b_bind((Q.D, "abd")) == 400
+}
+
+// ---- b_guard
+fn b_guard(v: (Q, FixedStr[4]), k: U32) -> U32 {
+  match v {
+    (Q.D, "abc") if k > 0 => 100,
+    _ => 400,
+  }
+}
+
+test "b_guard: the borrowed match with a guard that can be false" {
+  assert b_guard((Q.D, "abc"), 1) == 100
+  assert b_guard((Q.D, "abc"), 0) == 400
+  assert b_guard((Q.A(1), "abc"), 1) == 400
+  assert b_guard((Q.C(bz(2)), "abc"), 1) == 400
+}
+
+// ---- b_struct
+fn b_struct(t: Tag) -> U32 {
+  match t {
+    Tag { q: Q.D, name: "abc" } => 100,
+    _ => 400,
+  }
+}
+
+test "b_struct: the borrowed match, the literal is a field of a struct pattern" {
+  assert b_struct(Tag { q: Q.D, name: "abc" }) == 100
+  assert b_struct(Tag { q: Q.D, name: "abd" }) == 400
+  assert b_struct(Tag { q: Q.A(1), name: "abc" }) == 400
+  assert b_struct(Tag { q: Q.C(bz(2)), name: "abc" }) == 400
+}
+
+// ---- b_two
+fn b_two(v: (Q, FixedStr[4], FixedStr[4])) -> U32 {
+  match v {
+    (Q.D, "ab", "cd") => 100,
+    _ => 400,
+  }
+}
+
+test "b_two: the borrowed match, two literals in one arm" {
+  assert b_two((Q.D, "ab", "cd")) == 100
+  assert b_two((Q.D, "ab", "ce")) == 400
+  assert b_two((Q.D, "ax", "cd")) == 400
+  assert b_two((Q.A(1), "ab", "cd")) == 400
+  assert b_two((Q.C(bz(1)), "ab", "cd")) == 400
+}
+
+// ---- b_nested
+fn b_nested(v: ((Q, FixedStr[4]), U32)) -> U32 {
+  match v {
+    ((Q.D, "abc"), 1) => 100,
+    _ => 400,
+  }
+}
+
+test "b_nested: the borrowed match, the literal is inside a tuple that is inside a tuple" {
+  assert b_nested(((Q.D, "abc"), 1)) == 100
+  assert b_nested(((Q.D, "abc"), 2)) == 400
+  assert b_nested(((Q.D, "abd"), 1)) == 400
+  assert b_nested(((Q.A(1), "abc"), 1)) == 400
+  assert b_nested(((Q.C(bz(2)), "abc"), 1)) == 400
+}
+
+// ---- s_named
+fn s_named(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.C(b), "abc") => b.len(),
+    (Q.C(_), _) => 1,
+    (Q.A(n), _) => n,
+    (Q.D, "abc") => 100,
+    (Q.D, _) => 101,
+  }
+}
+
+test "s_named: every variant is named by an arm, so the subject is dead on every arm" {
+  assert s_named((Q.C(bz(3)), "abc")) == 3
+  assert s_named((Q.C(bz(3)), "abd")) == 1
+  assert s_named((Q.A(5), "abc")) == 5
+  assert s_named((Q.A(5), "xyz")) == 5
+  assert s_named((Q.D, "abc")) == 100
+  assert s_named((Q.D, "abd")) == 101
+}

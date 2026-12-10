@@ -47,6 +47,16 @@ fn meet(facts: Vec<(Path, CTy, Vec<u32>)>) -> Vec<(Path, CTy, Vec<u32>)> {
     out
 }
 
+/// Whether the facts `side` (of a side of a `||`, each place once) leave the
+/// place `path` out: a payload on it `Payload(k, _)` of a place above it
+/// whose fact holds no `k` (W8-06 R-588).
+fn out_of(side: &[(Path, CTy, Vec<u32>)], path: &Path) -> bool {
+    let above = |j: usize, k: u32| {
+        side.iter().any(|s| s.0.root == path.root && s.0.steps == path.steps[..j] && !s.2.contains(&k))
+    };
+    path.steps.iter().enumerate().any(|(j, s)| matches!(*s, Step::Payload(k, _) if above(j, k)))
+}
+
 impl V<'_> {
     /// Of an arm of `of` (the `k`-th;
     /// [`Event::Arm`](super::super::scope::Event::Arm)), the facts: of a
@@ -114,26 +124,34 @@ impl V<'_> {
     /// Where the condition `c` holds, the tags each place of an atom in it
     /// may hold, of its type (V-11): of an atom `tag(q) == k`, `k`; of
     /// `&&`, those of both sides (of a place twice, each, [`V::owned_fact`]
-    /// keeping the tags of both); of `||`, their join, the places of both
-    /// sides of the tags of either (as at a join of paths); of another
-    /// expression, none. Of a `Pick` (its alias), the paths of its alts:
-    /// none. O(a²) of the `a` atoms of `c`.
+    /// keeping the tags of both); of `||`, their join: the places of both
+    /// sides of the tags of either (as at a join of paths), and a place of
+    /// one side the other leaves out ([`out_of`]: where it holds, the place
+    /// is not there) of its tags; of another expression, none. Of a `Pick`
+    /// (its alias), the paths of its alts, and of an `Index`: none. O(a²) of
+    /// the `a` atoms of `c`.
     fn held_tags(&self, c: &Expr) -> Vec<(Path, CTy, Vec<u32>)> {
         match &c.kind {
             ExprKind::Logic { op: LogicOp::And, lhs, rhs } => [self.held_tags(lhs), self.held_tags(rhs)].concat(),
             ExprKind::Logic { op: LogicOp::Or, lhs, rhs } => {
                 let (left, right) = (meet(self.held_tags(lhs)), meet(self.held_tags(rhs)));
-                let join = |(path, ty, mut tags): (Path, CTy, Vec<u32>)| {
-                    let (.., more) = right.iter().find(|r| r.0 == path)?;
-                    tags.extend(more);
-                    Some((path, ty, tags))
-                };
-                left.into_iter().filter_map(join).collect()
+                let mut join = Vec::with_capacity(left.len() + right.len());
+                for (path, ty, mut tags) in left.iter().cloned() {
+                    match right.iter().find(|r| r.0 == path) {
+                        Some((.., more)) => tags.extend(more),
+                        None if !out_of(&right, &path) => continue,
+                        None => {}
+                    }
+                    join.push((path, ty, tags));
+                }
+                let alone = |r: &(Path, CTy, Vec<u32>)| !left.iter().any(|l| l.0 == r.0) && out_of(&left, &r.0);
+                join.extend(right.iter().filter(|r| alone(r)).cloned());
+                join
             }
             _ => {
                 let Some((q, k)) = tag_atom(c) else { return Vec::new() };
                 let path = Path::of_expr(&self.aliases, q).and_then(Path::one);
-                path.map(|p| (p, q.ty, vec![k])).into_iter().collect()
+                path.filter(|p| !p.steps.contains(&Step::Index)).map(|p| (p, q.ty, vec![k])).into_iter().collect()
             }
         }
     }

@@ -1,0 +1,296 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§4.2", "§5.4", "§12.2"]
+
+// W8-06 R-590 (S-614, S-623): a `match move` whose arm has a string literal of a `FixedStr[N]` part in its pattern, on an owned subject whose type has a part that needs a
+// drop (a `Buf`) in a variant that the arm does not name. §7: "`FixedStr[N]` の値に対する文字列リテラルは、その型の値として読み、使った長さとバイトの等値で比べる" (the literal "abc" is not
+// equal to "ab", "abd", or "abc\0", whose length is 4); the arms are tried from the top, the guard runs once after the pattern fits, a false guard goes to the next arm.
+// §5.4: the arm that names the unit variant `D` and a literal leaves nothing to drop, so the arm consumes the subject without dropping a part; a value that the arm does NOT fit
+// (a `Buf` variant, or another string) stays whole and goes to the next arm, which drops it (§12.2: so the functions have `uses {Alloc}`). `onsa test` counts the Bufs: a leak or a
+// second drop of one is an error of the test. The expected values are worked out by hand from §7 and the lengths of the Bufs that `bz` builds, never from an output.
+//
+// Every function here is a valid program. The test of the literal is the only test of an arm that is not an atom (it is a comparison of a length and bytes), and the tag
+// facts of the Core do not reach the `If` that it makes, so the check of the Core (V-11) stops with an internal error today, and the case waits for the fix of R-590.
+// Do not put a form that passes today in this file (the pending list silences the whole file): the borrowed `match` of the same forms is in pattern_choice_outer_variants_net.onsa.
+// `match~` cannot write these forms: its subject is a signal value, and a signal value is Copy (§11.5, E0810), so it cannot hold a `Buf`.
+//
+// Sections ("// ---- name") are one function and its test each, so that a section can be run alone.
+
+// ---- pre
+use std.text.FixedStr
+
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+pub struct Tag {
+  q: Q,
+  name: FixedStr[4],
+}
+
+pub enum G[T: ?Dup] {
+  A(T),
+  C(Buf[F32]),
+  D,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+// the value that the loop takes at step i: 0 C(2), 1 D, 2 C(3), 3 A(1), from 4 on D
+fn mkq(i: U32) -> Q uses {Alloc} {
+  if i == 0 {
+    Q.C(bz(2))
+  } else if i == 1 {
+    Q.D
+  } else if i == 2 {
+    Q.C(bz(3))
+  } else if i == 3 {
+    Q.A(1)
+  } else {
+    Q.D
+  }
+}
+
+// ---- s1
+fn s1(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D, "abc") => 100,
+    _ => 400,
+  }
+}
+
+test "s1: a unit variant and a literal, every variant and several strings" {
+  assert s1((Q.D, "abc")) == 100
+  assert s1((Q.D, "abd")) == 400
+  assert s1((Q.D, "ab")) == 400
+  assert s1((Q.D, "abc\0")) == 400
+  assert s1((Q.A(1), "abc")) == 400
+  assert s1((Q.C(bz(2)), "abc")) == 400
+  assert s1((Q.C(bz(2)), "zzz")) == 400
+}
+
+// ---- s2
+fn s2(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D, "abc") | (Q.A(_), "abd") => 100,
+    _ => 400,
+  }
+}
+
+test "s2: a choice of two tuple patterns, each with a literal" {
+  assert s2((Q.D, "abc")) == 100
+  assert s2((Q.A(1), "abd")) == 100
+  assert s2((Q.D, "abd")) == 400
+  assert s2((Q.A(1), "abc")) == 400
+  assert s2((Q.C(bz(2)), "abc")) == 400
+  assert s2((Q.C(bz(2)), "abd")) == 400
+}
+
+// ---- s_guard
+fn s_guard(move v: (Q, FixedStr[4]), k: U32) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D, "abc") if k > 0 => 100,
+    _ => 400,
+  }
+}
+
+test "s_guard: a guard that can be false, the subject goes whole to the next arm" {
+  assert s_guard((Q.D, "abc"), 1) == 100
+  assert s_guard((Q.D, "abc"), 0) == 400
+  assert s_guard((Q.D, "abd"), 1) == 400
+  assert s_guard((Q.A(1), "abc"), 1) == 400
+  assert s_guard((Q.C(bz(2)), "abc"), 1) == 400
+  assert s_guard((Q.C(bz(2)), "abc"), 0) == 400
+}
+
+// ---- s_gret
+fn s_gret(move v: (Q, FixedStr[4]), n: U32) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D, "abc") if {
+      if n == 0 {
+        return 7
+      }
+      true
+    } => 100,
+    _ => 400,
+  }
+}
+
+test "s_gret: a return in the guard, which runs only after the pattern fits" {
+  assert s_gret((Q.D, "abc"), 0) == 7
+  assert s_gret((Q.D, "abc"), 1) == 100
+  assert s_gret((Q.D, "abd"), 0) == 400
+  assert s_gret((Q.A(1), "abc"), 0) == 400
+  assert s_gret((Q.C(bz(2)), "abc"), 0) == 400
+  assert s_gret((Q.C(bz(2)), "abc"), 1) == 400
+}
+
+// ---- s_struct
+fn s_struct(move t: Tag) -> U32 uses {Alloc} {
+  match move t {
+    Tag { q: Q.D, name: "abc" } => 100,
+    _ => 400,
+  }
+}
+
+test "s_struct: the literal is a field of a struct pattern" {
+  assert s_struct(Tag { q: Q.D, name: "abc" }) == 100
+  assert s_struct(Tag { q: Q.D, name: "abd" }) == 400
+  assert s_struct(Tag { q: Q.A(1), name: "abc" }) == 400
+  assert s_struct(Tag { q: Q.C(bz(2)), name: "abc" }) == 400
+}
+
+// ---- s_nested
+fn s_nested(move v: ((Q, FixedStr[4]), U32)) -> U32 uses {Alloc} {
+  match move v {
+    ((Q.D, "abc"), 1) => 100,
+    _ => 400,
+  }
+}
+
+test "s_nested: the literal is inside a tuple that is inside a tuple" {
+  assert s_nested(((Q.D, "abc"), 1)) == 100
+  assert s_nested(((Q.D, "abc"), 2)) == 400
+  assert s_nested(((Q.D, "abd"), 1)) == 400
+  assert s_nested(((Q.A(1), "abc"), 1)) == 400
+  assert s_nested(((Q.C(bz(2)), "abc"), 1)) == 400
+}
+
+// ---- s_two
+fn s_two(move v: (Q, FixedStr[4], FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.D, "ab", "cd") => 100,
+    _ => 400,
+  }
+}
+
+test "s_two: two literals in one arm" {
+  assert s_two((Q.D, "ab", "cd")) == 100
+  assert s_two((Q.D, "ab", "ce")) == 400
+  assert s_two((Q.D, "ax", "cd")) == 400
+  assert s_two((Q.A(1), "ab", "cd")) == 400
+  assert s_two((Q.C(bz(1)), "ab", "cd")) == 400
+}
+
+// ---- s_bind
+fn s_bind(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.A(n), "abc") => n,
+    (Q.D, "abc") => 100,
+    _ => 400,
+  }
+}
+
+test "s_bind: an arm that binds a Copy number, then an arm without a binding" {
+  assert s_bind((Q.A(5), "abc")) == 5
+  assert s_bind((Q.A(5), "abd")) == 400
+  assert s_bind((Q.D, "abc")) == 100
+  assert s_bind((Q.D, "abd")) == 400
+  assert s_bind((Q.C(bz(2)), "abc")) == 400
+}
+
+// ---- s_bufarm
+fn s_bufarm(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (Q.C(b), "abc") => b.len(),
+    (Q.D, "abc") => 100,
+    _ => 400,
+  }
+}
+
+test "s_bufarm: an arm that binds the Buf and has a literal, then the arm with no drop" {
+  assert s_bufarm((Q.C(bz(3)), "abc")) == 3
+  assert s_bufarm((Q.C(bz(3)), "abd")) == 400
+  assert s_bufarm((Q.D, "abc")) == 100
+  assert s_bufarm((Q.D, "abd")) == 400
+  assert s_bufarm((Q.A(1), "abc")) == 400
+}
+
+// ---- s_opt
+fn s_opt(move v: Option[(Q, FixedStr[4])]) -> U32 uses {Alloc} {
+  match move v {
+    Some((Q.D, "abc")) | None => 100,
+    _ => 400,
+  }
+}
+
+test "s_opt: the literal inside Some, in a choice with None" {
+  assert s_opt(Some((Q.D, "abc"))) == 100
+  assert s_opt(None) == 100
+  assert s_opt(Some((Q.D, "abd"))) == 400
+  assert s_opt(Some((Q.A(1), "abc"))) == 400
+  assert s_opt(Some((Q.C(bz(2)), "abc"))) == 400
+}
+
+// ---- s_gen
+fn s_gen[T: ?Dup](move v: (G[T], FixedStr[4])) -> U32 uses {Alloc} {
+  match move v {
+    (G.D, "abc") => 100,
+    _ => 400,
+  }
+}
+
+fn s_gen2(move a: (G[U32], FixedStr[4]), move b: (G[Buf[F32]], FixedStr[4])) -> U32 uses {Alloc} {
+  s_gen(move a) + s_gen(move b)
+}
+
+test "s_gen: a generic function, instantiated with a Copy type and with a Buf" {
+  assert s_gen2((G.D, "abc"), (G.D, "abc")) == 200
+  assert s_gen2((G.D, "abd"), (G.D, "abc")) == 500
+  assert s_gen2((G.A(3), "abc"), (G.A(bz(2)), "abc")) == 800
+  assert s_gen2((G.C(bz(1)), "abc"), (G.D, "abd")) == 800
+}
+
+// ---- s_lam
+fn s_lam(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+  let g = fn(move w: (Q, FixedStr[4])) -> U32 uses {Alloc} {
+    match move w {
+      (Q.D, "abc") => 100,
+      _ => 400,
+    }
+  }
+  g.(move v)
+}
+
+test "s_lam: the match is in the body of a closure that takes the subject by move" {
+  assert s_lam((Q.D, "abc")) == 100
+  assert s_lam((Q.D, "abd")) == 400
+  assert s_lam((Q.A(1), "abc")) == 400
+  assert s_lam((Q.C(bz(2)), "abc")) == 400
+}
+
+// ---- s_loop
+fn s_loop(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    let v: (Q, FixedStr[4]) = (mkq(i), "abc")
+    match move v {
+      (Q.D, "abc") => {
+        s = s + 10
+        continue
+      },
+      (Q.A(_), "abc") => {
+        break
+      },
+      _ => {
+        s = s + 1
+      },
+    }
+  }
+  s
+}
+
+test "s_loop: continue in the arm with the literal, break in the next arm" {
+  // mkq: 0 C(2), 1 D, 2 C(3), 3 A(1), from 4 on D. `_` (a Buf) adds 1, D adds 10 and continues, A breaks.
+  assert s_loop(0) == 0
+  assert s_loop(1) == 1
+  assert s_loop(2) == 11
+  assert s_loop(3) == 12
+  assert s_loop(4) == 12
+  assert s_loop(9) == 12
+}

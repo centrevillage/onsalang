@@ -1,0 +1,456 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2"]
+
+// W8-06 R-588 (S-623, S-318): a `match move` whose arm holds a choice (`p | q`) that has NO part left to drop in the branch that fits, where the OUTER
+// variants of the choice differ from branch to branch (`Some(Q.D) | None`, `W.L(Q.D) | W.M`, `(Some(Q.D), _) | (None, 1)`), on an owned subject whose type has a part
+// that needs a drop (a `Buf`) in a variant that the choice does not name. §7: the choice is tried from the left branch and the first branch that fits binds; the guard
+// runs once, after the pattern fits, and a false guard goes to the next arm (the subject is whole until an arm is chosen). §5.4: what the pattern does not bind is
+// dropped at the end of the arm, and "当たった単位形の列挙子には、入れ子の節でも残りが無い": a branch that names only unit variants, `_` over a Copy number, or `None` leaves nothing,
+// so the arm consumes the subject without dropping a part. A value that the arm does NOT fit (it holds a `Buf`, or a variant the choice leaves out) stays whole and goes to
+// the next arm, which drops it (§12.2: so the functions have `uses {Alloc}`). `onsa test` counts the Bufs: a leak or a second drop of one is an error of the test.
+// The expected values are worked out by hand from §7 and the lengths of the Bufs that `bz` builds, never from an output.
+//
+// Every function here is a valid program. Each stops with an internal error today (V-11: the subject is left where the function returns while it is live), so the case waits
+// for the fix of R-588. Do not put a form that passes today in this file (the pending list silences the whole file): the forms that pass today are in
+// pattern_choice_outer_variants_net.onsa.
+//
+// Sections ("// ---- name") are one function and its test each, so that a section can be run alone.
+
+// ---- pre
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+pub enum W {
+  L(Q),
+  M,
+  N(Q, U32),
+}
+
+pub enum G[T: ?Dup] {
+  A(T),
+  C(Buf[F32]),
+  D,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn len_of(move o: Option[Buf[F32]]) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => b.len(),
+    None => 0,
+  }
+}
+
+// the value that the loops take at step i: 0 C(2), 1 None, 2 A(1), 3 C(4), 4 D, from 5 on C(9)
+fn mk(i: U32) -> Option[Q] uses {Alloc} {
+  if i == 0 {
+    Some(Q.C(bz(2)))
+  } else if i == 1 {
+    None
+  } else if i == 2 {
+    Some(Q.A(1))
+  } else if i == 3 {
+    Some(Q.C(bz(4)))
+  } else if i == 4 {
+    Some(Q.D)
+  } else {
+    Some(Q.C(bz(9)))
+  }
+}
+
+// ---- fa
+fn fa(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None => 100,
+    _ => 400,
+  }
+}
+
+test "a: Some(D) | None, the other variants go to the next arm" {
+  assert fa(Some(Q.D)) == 100
+  assert fa(None) == 100
+  assert fa(Some(Q.A(1))) == 400
+  assert fa(Some(Q.C(bz(2)))) == 400
+}
+
+// ---- fb
+fn fb(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    None | Some(Q.A(_)) => 100,
+    _ => 400,
+  }
+}
+
+test "b: None | Some(A(_)), the branches in the other order" {
+  assert fb(None) == 100
+  assert fb(Some(Q.A(5))) == 100
+  assert fb(Some(Q.D)) == 400
+  assert fb(Some(Q.C(bz(3)))) == 400
+}
+
+// ---- fd
+fn fd(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.L(Q.D) | W.M => 100,
+    _ => 400,
+  }
+}
+
+test "d: W.L(D) | W.M, the outer variants differ" {
+  assert fd(W.L(Q.D)) == 100
+  assert fd(W.M) == 100
+  assert fd(W.L(Q.A(1))) == 400
+  assert fd(W.L(Q.C(bz(2)))) == 400
+  assert fd(W.N(Q.D, 1)) == 400
+  assert fd(W.N(Q.C(bz(3)), 2)) == 400
+}
+
+// ---- fe
+fn fe(move v: Option[Option[Q]]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Some(Q.D)) | Some(None) => 100,
+    _ => 400,
+  }
+}
+
+test "e: two levels of Option" {
+  assert fe(Some(Some(Q.D))) == 100
+  assert fe(Some(None)) == 100
+  assert fe(Some(Some(Q.A(1)))) == 400
+  assert fe(Some(Some(Q.C(bz(2))))) == 400
+  assert fe(None) == 400
+}
+
+// ---- ff
+fn ff(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.L(Q.D) | W.N(Q.A(_), _) => 100,
+    _ => 400,
+  }
+}
+
+test "f: W.L(D) | W.N(A(_), _)" {
+  assert ff(W.L(Q.D)) == 100
+  assert ff(W.N(Q.A(1), 2)) == 100
+  assert ff(W.N(Q.D, 1)) == 400
+  assert ff(W.N(Q.C(bz(1)), 1)) == 400
+  assert ff(W.L(Q.C(bz(2)))) == 400
+  assert ff(W.L(Q.A(1))) == 400
+  assert ff(W.M) == 400
+}
+
+// ---- fg
+fn fg(move v: W) -> U32 uses {Alloc} {
+  match move v {
+    W.M | W.N(Q.D, 1) => 100,
+    _ => 400,
+  }
+}
+
+test "g: W.M | W.N(D, 1), a literal in the second branch" {
+  assert fg(W.M) == 100
+  assert fg(W.N(Q.D, 1)) == 100
+  assert fg(W.N(Q.D, 2)) == 400
+  assert fg(W.N(Q.A(1), 1)) == 400
+  assert fg(W.N(Q.C(bz(2)), 1)) == 400
+  assert fg(W.L(Q.D)) == 400
+  assert fg(W.L(Q.C(bz(3)))) == 400
+}
+
+// ---- fh
+fn fh(move v: (Option[Q], U32)) -> U32 uses {Alloc} {
+  match move v {
+    (Some(Q.D), _) | (None, 1) => 100,
+    _ => 400,
+  }
+}
+
+test "h: a tuple, the choice names a part of each element" {
+  assert fh((Some(Q.D), 7)) == 100
+  assert fh((None, 1)) == 100
+  assert fh((None, 2)) == 400
+  assert fh((Some(Q.A(1)), 1)) == 400
+  assert fh((Some(Q.C(bz(2))), 1)) == 400
+}
+
+// ---- fi
+fn fi(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None => 100,
+    Some(Q.C(b)) => b.len(),
+    Some(Q.A(n)) => n,
+  }
+}
+
+test "i: the choice first, the Buf bound by a later arm" {
+  assert fi(Some(Q.D)) == 100
+  assert fi(None) == 100
+  assert fi(Some(Q.C(bz(7)))) == 7
+  assert fi(Some(Q.A(9))) == 9
+}
+
+// ---- fj
+fn fj(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None if true => 100,
+    _ => 400,
+  }
+}
+
+test "j: a guard that is always true" {
+  assert fj(Some(Q.D)) == 100
+  assert fj(None) == 100
+  assert fj(Some(Q.A(1))) == 400
+  assert fj(Some(Q.C(bz(2)))) == 400
+}
+
+// ---- fk
+fn fk(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | Some(Q.A(_)) | None => 100,
+    _ => 400,
+  }
+}
+
+test "k: three branches, only the Buf is left to the next arm" {
+  assert fk(Some(Q.D)) == 100
+  assert fk(Some(Q.A(2))) == 100
+  assert fk(None) == 100
+  assert fk(Some(Q.C(bz(3)))) == 400
+}
+
+// ---- n1
+fn n1(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D | Q.A(_)) | None => 100,
+    _ => 400,
+  }
+}
+
+test "n1: a choice inside a choice" {
+  assert n1(Some(Q.D)) == 100
+  assert n1(Some(Q.A(4))) == 100
+  assert n1(None) == 100
+  assert n1(Some(Q.C(bz(2)))) == 400
+}
+
+// ---- n2
+fn n2(move v: Option[Option[Q]]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Some(Q.D) | None) | None => 100,
+    _ => 400,
+  }
+}
+
+test "n2: a choice inside a choice, two levels" {
+  assert n2(Some(Some(Q.D))) == 100
+  assert n2(Some(None)) == 100
+  assert n2(None) == 100
+  assert n2(Some(Some(Q.A(2)))) == 400
+  assert n2(Some(Some(Q.C(bz(2))))) == 400
+}
+
+// ---- g1
+fn g1(move v: Option[Q], n: U32) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None if n > 0 => 100,
+    _ => 400,
+  }
+}
+
+test "g1: a guard that can be false, the subject goes whole to the next arm" {
+  assert g1(Some(Q.D), 1) == 100
+  assert g1(None, 1) == 100
+  assert g1(Some(Q.D), 0) == 400
+  assert g1(None, 0) == 400
+  assert g1(Some(Q.A(1)), 1) == 400
+  assert g1(Some(Q.C(bz(2))), 1) == 400
+  assert g1(Some(Q.C(bz(2))), 0) == 400
+}
+
+// ---- g2
+fn g2(move v: Option[Q], n: U32) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None if {
+      if n == 0 {
+        return 7
+      }
+      true
+    } => 100,
+    _ => 400,
+  }
+}
+
+test "g2: a return in the guard leaves the subject whole" {
+  // the guard runs only after the pattern fits: n == 0 returns 7 from the function, otherwise the arm gives 100
+  assert g2(Some(Q.D), 0) == 7
+  assert g2(None, 0) == 7
+  assert g2(Some(Q.D), 1) == 100
+  assert g2(None, 1) == 100
+  // a value that the pattern does not fit never runs the guard
+  assert g2(Some(Q.A(1)), 0) == 400
+  assert g2(Some(Q.C(bz(2))), 0) == 400
+  assert g2(Some(Q.C(bz(2))), 1) == 400
+}
+
+// ---- ret_body
+fn ret_body(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None => {
+      return 100
+    },
+    _ => {},
+  }
+  400
+}
+
+test "ret_body: a return in the body of the arm" {
+  assert ret_body(Some(Q.D)) == 100
+  assert ret_body(None) == 100
+  assert ret_body(Some(Q.A(1))) == 400
+  assert ret_body(Some(Q.C(bz(2)))) == 400
+}
+
+// ---- stmt_form
+fn stmt_form(move v: Option[Q]) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  match move v {
+    Some(Q.D) | None => {
+      r = 100
+    },
+    _ => {
+      r = 400
+    },
+  }
+  r
+}
+
+test "stmt_form: the statement form of the match" {
+  assert stmt_form(Some(Q.D)) == 100
+  assert stmt_form(None) == 100
+  assert stmt_form(Some(Q.A(1))) == 400
+  assert stmt_form(Some(Q.C(bz(2)))) == 400
+}
+
+// ---- in_if
+fn in_if(move v: Option[Q], c: Bool) -> U32 uses {Alloc} {
+  if c {
+    match move v {
+      Some(Q.D) | None => 100,
+      _ => 400,
+    }
+  } else {
+    match move v {
+      Some(Q.A(_)) | None => 1,
+      _ => 2,
+    }
+  }
+}
+
+test "in_if: the subject is consumed by a match in each branch of an if" {
+  assert in_if(Some(Q.D), true) == 100
+  assert in_if(None, true) == 100
+  assert in_if(Some(Q.A(1)), true) == 400
+  assert in_if(Some(Q.C(bz(2))), true) == 400
+  assert in_if(Some(Q.D), false) == 2
+  assert in_if(None, false) == 1
+  assert in_if(Some(Q.A(1)), false) == 1
+  assert in_if(Some(Q.C(bz(2))), false) == 2
+}
+
+// ---- loop_a
+fn loop_a(a: U32, n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in a ..< n {
+    let v = mk(i)
+    match move v {
+      Some(Q.D) | None => {
+        s = s + 10
+        continue
+      },
+      Some(Q.A(_)) | None => {
+        break
+      },
+      _ => {
+        s = s + 1
+      },
+    }
+  }
+  s
+}
+
+test "loop_a: continue in the arm with the choice, break in the arm after it" {
+  // mk: 0 C(2), 1 None, 2 A(1), 3 C(4), 4 D, from 5 on C(9). `_` (a Buf) adds 1, D | None adds 10 and continues, A breaks.
+  assert loop_a(0, 0) == 0
+  assert loop_a(0, 1) == 1
+  assert loop_a(0, 2) == 11
+  assert loop_a(0, 3) == 11
+  assert loop_a(0, 6) == 11
+  assert loop_a(1, 6) == 10
+  assert loop_a(2, 6) == 0
+  assert loop_a(3, 6) == 12
+  assert loop_a(4, 5) == 10
+  assert loop_a(4, 6) == 11
+}
+
+// ---- gen_g
+fn gen_g[T: ?Dup](move v: Option[G[T]]) -> U32 uses {Alloc} {
+  match move v {
+    Some(G.D) | None => 100,
+    _ => 400,
+  }
+}
+
+fn gen_f(move a: Option[G[U32]], move b: Option[G[Buf[F32]]]) -> U32 uses {Alloc} {
+  gen_g(move a) + gen_g(move b)
+}
+
+test "gen_g: a generic function, instantiated with a Copy type and with a Buf" {
+  assert gen_f(Some(G.D), Some(G.D)) == 200
+  assert gen_f(None, None) == 200
+  assert gen_f(Some(G.A(3)), Some(G.A(bz(2)))) == 800
+  assert gen_f(Some(G.C(bz(1))), None) == 500
+  assert gen_f(None, Some(G.C(bz(1)))) == 500
+  assert gen_f(Some(G.D), Some(G.A(bz(4)))) == 500
+}
+
+// ---- lam
+fn lam(move v: Option[Q]) -> U32 uses {Alloc} {
+  let g = fn(move w: Option[Q]) -> U32 uses {Alloc} {
+    match move w {
+      Some(Q.D) | None => 100,
+      _ => 400,
+    }
+  }
+  g.(move v)
+}
+
+test "lam: the match is in the body of a closure that takes the subject by move" {
+  assert lam(Some(Q.D)) == 100
+  assert lam(None) == 100
+  assert lam(Some(Q.A(1))) == 400
+  assert lam(Some(Q.C(bz(2)))) == 400
+}
+
+// ---- rt_c
+rt fn rt_c(move v: Option[Q]) -> Option[Buf[F32]] {
+  match move v {
+    Some(Q.A(_)) | None => None,
+    Some(Q.C(b)) => Some(move b),
+    Some(Q.D) => None,
+  }
+}
+
+test "rt_c: an rt function, the choice first and the Buf moved out by the next arm (no drop, an rt function has no Alloc)" {
+  assert len_of(rt_c(Some(Q.C(bz(7))))) == 7
+  assert len_of(rt_c(Some(Q.D))) == 0
+  assert len_of(rt_c(None)) == 0
+  assert len_of(rt_c(Some(Q.A(4)))) == 0
+}

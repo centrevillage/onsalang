@@ -649,6 +649,8 @@ fn v11_joins_the_facts_of_the_sides_of_an_or() {
         (and(k_is(0), either(tag_is(p0(), 1), tag_is(p0(), 2))), P_, true),
         (and(either(tag_is(p0(), 1), tag_is(p0(), 2)), either(tag_is(p0(), 2), tag_is(p0(), 0))), P_, true),
         (either(tag_is(p0(), 1), tag_is(p0(), 0)), P_, false),
+        // A side of a place twice, the tags of both (none here).
+        (either(e(2), and(e(0), e(1))), E_, true),
     ];
     for (c, l, ok) in cases {
         let text = format!("{c:?}");
@@ -656,6 +658,150 @@ fn v11_joins_the_facts_of_the_sides_of_an_or() {
         match ok {
             true => assert_eq!(verify(&ge(stmts)), Ok(()), "{text}"),
             false => rejected(&ge(stmts), &live(l)),
+        }
+    }
+    // Else, of a `||` of atoms of two roots, each opaque (`p` its right).
+    let c = either(e(1), tag_is(p0(), 2));
+    assert_eq!(verify(&ge(vec![le(E_), le(P_), ife(c, vec![], vec![le(P_)])])), Ok(()));
+}
+
+/// The enums of [`go`]: `O` an option of `E` by hand, `O2` one of `O`.
+const SRC_O: &str = "pub enum E {\n  A(Buf[F32]),\n  B(U32),\n  C,\n  D(Buf[F32]),\n}\n\
+pub enum O {\n  N,\n  S(E),\n}\n\
+pub enum O2 {\n  N,\n  S(O),\n}\n\
+pub fn kinds(move o: O, move oo: O2, move w: (O, U32), move e: E) -> U32 uses {Alloc} {\n  0\n}\n";
+
+fn module_o() -> &'static Module {
+    use std::sync::OnceLock;
+    static M: OnceLock<Module> = OnceLock::new();
+    M.get_or_init(|| {
+        let mut m = super::core(SRC_O);
+        for k in m.tys.kinds().to_vec() {
+            let t = m.tys.intern(k);
+            m.leaf(t, sp());
+        }
+        m
+    })
+}
+
+/// The locals of [`go`]: `o: O`, `oo: O2`, `w: (O, U32)`, `e: E`, `k: U32`.
+const O_: u32 = 0;
+const OO_: u32 = 1;
+const W_: u32 = 2;
+const EO: u32 = 3;
+const KO: u32 = 4;
+
+fn ty_o(l: u32) -> CTy {
+    let m = module_o();
+    match l {
+        KO => Types::U32,
+        l => m.fn_(fn_id(m, "t.kinds")).params[l as usize].ty,
+    }
+}
+
+fn lo(l: u32) -> Expr {
+    Expr::new(ty_o(l), sp(), ExprKind::Local(LocalId(l)))
+}
+
+/// `payload(x, 1, 0)` (of `S`), of the type `ty`.
+fn some_of(x: Expr, ty: CTy) -> Expr {
+    Expr::new(ty, sp(), ExprKind::Payload { base: Box::new(x), tag: 1, index: 0 })
+}
+
+/// The module with `go`: `let k; let l; if c { let l }`, `l` then dropped
+/// if live by the `__drop` of its type.
+fn go(c: Expr, l: u32) -> Module {
+    let mut m = module_o().clone();
+    let let_ = |x: u32| {
+        let leaf = m.consts.iter().position(|c| c.ty == ty_o(x) && c.name.starts_with("__leaf")).expect("a leaf");
+        st(StmtKind::Let(LocalId(x), Expr::new(ty_o(x), sp(), ExprKind::Const(ConstId(leaf as u32)))))
+    };
+    let via =
+        m.fns.iter().position(|f| f.name.starts_with("__drop") && f.params.first().map(|p| p.ty) == Some(ty_o(l)));
+    let end = StmtKind::Drop { place: whole(l), when: DropWhen::IfLive, via: via.map(|f| FnId(f as u32)) };
+    let stmts = vec![let_(KO), let_(l), ife(c, vec![let_(l)], vec![]), st(end)];
+    let locals = ["o", "oo", "w", "e", "k"].iter().zip(0..);
+    let locals = locals.map(|(name, x)| Local { name: (*name).into(), ty: ty_o(x), kind: LocalKind::Value });
+    m.fns.push(FnDef {
+        env: 0,
+        wrapper: false,
+        name: "go".into(),
+        params: vec![],
+        ret: Types::UNIT,
+        sret: false,
+        rt: false,
+        locals: locals.collect(),
+        body: Some(blk(stmts)),
+        span: sp(),
+        fp_relaxed: false,
+        test: None,
+        decl: None,
+        hoisted: vec![],
+        ret_local: None,
+    });
+    m
+}
+
+/// W8-06 R-588: of a `||`, a place of one side alone is kept, of its tags,
+/// where the other side leaves it out (a payload on its path of a tag a
+/// fact of the other above it excludes: there the place is not), at any
+/// depth, through a field, of either side, in either grouping; else it is
+/// not (`E` holds a leaf in its tags 0 and 3, `O` and `O2` are `N` and `S`).
+#[test]
+fn v11_keeps_of_an_or_a_place_of_one_side_the_other_leaves_out() {
+    let t = tag_is;
+    let (o, oo) = (|| lo(O_), || lo(OO_));
+    let w0 = || Expr::new(ty_o(O_), sp(), ExprKind::Field { base: Box::new(lo(W_)), index: 0 });
+    let (ty_e, ty_o_) = (ty_o(EO), ty_o(O_));
+    let p = || some_of(o(), ty_e);
+    let k_is =
+        |v| Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(lo(KO)), rhs: Box::new(n(v)) });
+    // `Some(x) | None` and the other order.
+    let s_n = |x| either(and(t(o(), 1), t(p(), x)), t(o(), 0));
+    let cases: Vec<(&str, Expr, u32, bool)> = vec![
+        ("Some(C) | None", s_n(2), O_, true),
+        ("None | Some(B)", either(t(o(), 0), and(t(o(), 1), t(p(), 1))), O_, true),
+        ("Some(D) | None, of a leaf", s_n(3), O_, false),
+        ("Some(C) | Some(_), not left out", either(and(t(o(), 1), t(p(), 2)), t(o(), 1)), O_, false),
+        (
+            "Some(C) | Some(A), the right of a leaf",
+            either(and(t(o(), 1), t(p(), 2)), and(t(o(), 1), t(p(), 0))),
+            O_,
+            false,
+        ),
+        ("(Some(C) | None) | Some(B)", either(s_n(2), and(t(o(), 1), t(p(), 1))), O_, true),
+        (
+            "Some(C) | (None | Some(B))",
+            either(and(t(o(), 1), t(p(), 2)), either(t(o(), 0), and(t(o(), 1), t(p(), 1)))),
+            O_,
+            true,
+        ),
+        (
+            "(Some(C), _) | (None, k)",
+            either(and(t(w0(), 1), t(some_of(w0(), ty_e), 2)), and(t(w0(), 0), k_is(1))),
+            W_,
+            true,
+        ),
+    ];
+    // `Some(Some(C)) | None` and `| Some(None)`: left out two places above, and one.
+    let q = || some_of(oo(), ty_o_);
+    let r = || some_of(q(), ty_e);
+    let ss = || and(and(t(oo(), 1), t(q(), 1)), t(r(), 2));
+    let cases = cases.into_iter().chain([
+        ("Some(Some(C)) | None", either(ss(), t(oo(), 0)), OO_, true),
+        ("Some(Some(C)) | Some(None)", either(ss(), and(t(oo(), 1), t(q(), 0))), OO_, true),
+        (
+            "Some(Some(D)) | Some(None), of a leaf",
+            either(and(and(t(oo(), 1), t(q(), 1)), t(r(), 3)), and(t(oo(), 1), t(q(), 0))),
+            OO_,
+            false,
+        ),
+    ]);
+    for (name, c, l, ok) in cases {
+        let live = format!("the local `{}` defined by a `let` while it is live", ["o", "oo", "w"][l as usize]);
+        match ok {
+            true => assert_eq!(verify(&go(c, l)), Ok(()), "{name}"),
+            false => rejected(&go(c, l), &live),
         }
     }
 }

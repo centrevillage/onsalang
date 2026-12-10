@@ -527,3 +527,11 @@ target = "tests/spec/module/target_std_c_buf_drop.onsa"
 reasons = ["R-138"]
 until = "W10-01"
 note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 が位置 1:1 にも出る（emit/types.rs の no_span、R-138）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/control/pattern_fixedstr_owned_values.onsa"
+reasons = ["R-590"]
+until = "W8-06"
+expect = "internal"
+note = "`FixedStr` の文字列リテラルの腕で V-11 の内部エラー（R-590、W8-06 の中で直す）"
