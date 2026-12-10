@@ -13,8 +13,10 @@ fix|E0002|remove the line break|E0002	expected `…` or `…`, found `…`
 fix|E0002|remove the line break|E0002	expected an expression, found `…`
 fix|E0002|remove the line break|E0002	expected newline or `…`, found identifier
 fix|E0002|remove the line break|E0002	expected variant name, found `…`
+fix|E0002|remove the line break|E0002	ranges cannot be patterns, and these alternatives do not merge into one guard
 fix|E0002|remove the line break|E0002	this `…` is never closed
 fix|E0002|remove the line break|E0020	there is no prefix `…`
+fix|E0002|remove the line break|E0408	integer literal is larger than any integer type holds
 fix|E0002|write the `…` between the elements|E0002	expected imported name, found `…`
 fix|E0002|write the `…` between the elements|E0002	expected imported name, found integer literal
 fix|E0002|write the `…` between the elements|E0002	expected imported name, found string literal
@@ -23,6 +25,7 @@ fix|E0002|write the `…` between the elements|E0005	there is no attribute `…`
 fix|E0002|write the `…` between the elements|E0020	a callee that is no path of names is a function value; it is called with `…`
 fix|E0002|write the `…` between the elements|E0020	a field inherits the visibility of its struct; `…` on it is redundant
 fix|E0002|write the `…` between the elements|E0020	a prefix operator is written right before its operand
+fix|E0002|write the `…` between the elements|E0020	built-in types are written in UpperCamel (`…`, `…`, `…`)
 fix|E0002|write the attribute before the visibility and `…`|E0002	`…` cannot be written here: attributes come first in a head
 fix|E0002|write the attribute before the visibility and `…`|E0002	expected a declaration, found `…`
 fix|E0002|write the attribute before the visibility and `…`|E0005	`…` cannot be attached to a function of the top level; it goes on a `…`
@@ -48,6 +51,7 @@ fix|E0003|move `…` to the end of the line before|E0002	expected `…` after `�
 fix|E0003|move `…` to the end of the line before|E0002	expected `…` or `…`, found identifier
 fix|E0003|move `…` to the end of the line before|E0002	expected `…` or `…`, found integer literal
 fix|E0003|move `…` to the end of the line before|E0002	expected `…`, found identifier
+fix|E0003|move `…` to the end of the line before|E0002	expected `…`, found integer literal
 fix|E0003|move `…` to the end of the line before|E0002	expected a declaration, found `…`
 fix|E0003|move `…` to the end of the line before|E0002	expected a declaration, found identifier
 fix|E0003|move `…` to the end of the line before|E0002	expected an expression, found `…`
@@ -100,11 +104,13 @@ fix|E0020|remove the `…`|E0002	Onsa has no string of this delimiter
 fix|E0020|remove the `…`|E0002	expected `…` or `…`, found `…`
 fix|E0020|remove the `…`|E0002	expected a declaration, found `…`
 fix|E0020|remove the `…`|E0002	expected a type, found `…`
+fix|E0020|remove the `…`|E0002	expected a type, found float literal
 fix|E0020|remove the `…`|E0002	expected a type, found integer literal
 fix|E0020|remove the `…`|E0002	expected an expression, found `…`
 fix|E0020|remove the `…`|E0002	expected newline after the declaration, found `…`
 fix|E0020|remove the `…`|E0002	this `…` is never closed
 fix|E0020|remove the `…`|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|remove the leading zero|E0002	a string with an interpolation cannot be a pattern; compare in a guard
 fix|E0020|remove the spaces|E0002	expected `…` or `…`, found `…`
 fix|E0020|remove the space|E0002	empty brackets are not written here
 fix|E0020|remove the space|E0002	expected `…` or `…`, found `…`
@@ -115,15 +121,19 @@ fix|E0020|remove the space|E0020	a callee that is no path of names is a function
 fix|E0020|take the `…` out|E0002	expected a pattern, found `…`
 fix|E0020|write `…`|E0002	expected `…`, found `…`
 fix|E0020|write a doc comment `…`|E0004	this doc comment documents no declaration; `…` goes right before an item, a memb
+fix|E0020|write a line comment|E0002	expected `…` (a function body), found integer literal
 fix|E0020|write a line comment|E0002	expected newline or `…`, found identifier
 fix|E0020|write a line comment|E0020	a postfix `…` is written right after its operand
 fix|E0020|write each `…` as `…`|E0002	expected a declaration, found `…`
 fix|E0020|write it against its operand|E0002	expected a declaration, found identifier
 fix|E0020|write it against its operand|E0002	expected an expression, found `…`
 fix|E0020|write it against its operand|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|write it against its operand|E0020	a member `…` is written without spaces around it
+fix|E0020|write the clock on the value|E0001	a number has no suffix
 fix|E0020|write the rate as the clock `…`|E0020	a rate is no type; it is written as the clock after the type
 fix|E0020|write the rate as the clock `…`|E0302	cannot find `…`
 fix|E0020|write the separators as `…`|E0020	a decimal integer does not start with #; C, Go and Java read it as octal and Rus
+fix|E0020|write the type arguments as `…`|E0002	expected `…` or `…`, found `…`
 fix|E0020|write the type arguments as `…`|E0020	a `…` with `…` is no index: type arguments in an expression are written `…`, and
 fix|E0020|write the type arguments as `…`|E0020	a prefix operator is written right before its operand
 fix|E0020|write the type arguments as `…`|E0020	a type writes its arguments in `…` without `…`
@@ -148,6 +158,7 @@ fix|E0806|call the item without `…`|E0806	a flow body cannot contain an anonym
 fix|E0806|call the item without `…`|E0806	a flow body cannot contain function values; `…` calls one (§#.#, §#.#)
 fix|E0806|call the item without `…`|E0806	a flow body cannot contain function values; call the function directly (§#.#)
 fix|E0806|compute it on every sample in a new `…` before this statement|E0200	this version does not support the rates of the modifiers `…` and `…` of an insta
+fix|E0806|remove `…`|E0302	cannot find `…`
 fix|E0806|remove `…`|E0806	a flow body cannot contain a call with `…`, which calls an `…` method (§#.#, §#.
 fix|E0806|write `…` in place of `…`|E0806	a flow body cannot contain a call with `…` (§#.#): `…` is a flow; calling it cre
 fix|E0811|add `…`|E0200	this version does not support a flow instance, a delay or a `…` where it is eval
@@ -156,8 +167,10 @@ fix|E0811|add `…`|E0801	`…` is defined below; names are defined from the top
 fix|E0811|add `…`|E0808	`…` / `…` replicates `…` instances; the bounds `…` give none (§#.#)
 fix|E0811|add `…`|E0811	a flow instance, a delay or a `…` cannot be in a branch of `…` / `…`, evaluated
 fix|E0811|compute it on every sample in a new `…` before this statement|E0200	this version does not support the rates of the modifiers `…` and `…` of an insta
+fix|E0811|compute it on every sample in a new `…` before this statement|E0815	this argument is at the clock `…` but the input `…` of `…` is at `…`; a value is
 fix|E0811|write `…`, which evaluates every branch|E0200	this version does not support `…`, which evaluates every branch
 fix|E0811|write `…`, which evaluates every branch|E0200	this version does not support the rates of the modifiers `…` and `…` of an insta
 fix|E0811|write `…`, which evaluates every branch|E0811	a flow instance, a delay or a `…` cannot be in a branch of `…` / `…`, evaluated
+fix|E0811|write `…`, which evaluates every branch|E0815	this argument is at the clock `…` but the input `…` of `…` is at `…`; a value is
 fix|E0812|remove `…`|E0302	cannot find `…`
 fix|E0812|remove `…`|E0808	`…` / `…` replicates `…` instances; the bounds `…` give none (§#.#)
