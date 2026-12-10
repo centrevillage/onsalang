@@ -5,7 +5,8 @@
 //! node it classifies [`Own::Pure`] panics.
 
 use crate::ir::{
-    Arg, BinOp, Bounds, Expr, ExprKind, Lit, LocalId, Mode, Overflow, Place, Stmt, StmtKind, TyKind, Types, UnOp,
+    Arg, BinOp, Bounds, Expr, ExprKind, Lit, LocalId, Mode, Module, Overflow, Place, Stmt, StmtKind, TyKind, Types,
+    UnOp,
 };
 use crate::prim::PrimEffect;
 use crate::walk::{Child, Shape, expr_children, place_children, shape, walk_expr};
@@ -174,12 +175,10 @@ pub fn steady(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Lit(_) | ExprKind::Const(_))
 }
 
-/// Whether `e` needs no name to be read more than once (§3.5, the lowering's
-/// `materialize`, W8-03): a local, or of one a field or an element at a
-/// [`steady`] index. Read again, it is the same place, of the same value or
-/// the same panic, but for a write of its local between, which the
-/// positions that read it again do not allow (E0715). A chain on a constant
-/// is [`safe_const`]'s; a literal is a value, which a view cannot read.
+/// Whether `e` is a local, or of one a field or an element at a [`steady`]
+/// index: read again, the same place, but for a write of its local
+/// between, which the positions that read it again do not allow (E0715).
+/// A literal is a value, which a view cannot read.
 pub fn bare(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Local(_) => true,
@@ -189,28 +188,33 @@ pub fn bare(e: &Expr) -> bool {
     }
 }
 
-/// Whether `e` is a chain on a constant ([`Expr::const_chain`]) each index
-/// of which is a literal below the length of its array (W8-04 U9, R-530):
-/// read anywhere, it gives the same value, a constant being written by
-/// nothing, and panics nowhere, so it needs no name (`materialize`). One of
-/// another index is named, so that its check stays where it is evaluated
-/// (§3.5, S-1274), also where a position may not read it after (R-558).
-pub fn safe_const(e: &Expr, tys: &Types) -> bool {
-    e.const_chain() && in_range(e, tys)
+/// Whether `e` needs no name to be read more than once, or not at all (the
+/// lowering's `materialize`, W8-06): a [`bare`] place or a chain on a
+/// constant ([`Expr::const_chain`], written by nothing) that panics
+/// nowhere ([`in_range`]). Another is named, so that the check of its
+/// index is made where it is evaluated, once (§3.5, S-1274), also where a
+/// position reads it under a condition or not at all (R-558).
+pub fn unnamed(e: &Expr, m: &Module) -> bool {
+    (bare(e) || e.const_chain()) && in_range(e, m)
 }
 
-/// Whether each index of the steps of `e` down to its root is a literal
-/// below the length of its array: no index of it panics ([`safe_const`],
-/// a guarded delay's [`bare`] argument, R-558).
-pub fn in_range(e: &Expr, tys: &Types) -> bool {
+/// Whether each index of the steps of `e` down to its root is a literal or
+/// a constant ([`Module::const_int`]) below the length of its array: no
+/// index of it panics.
+pub fn in_range(e: &Expr, m: &Module) -> bool {
     match &e.kind {
-        ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => in_range(base, tys),
+        ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => in_range(base, m),
         ExprKind::Index { base, index, .. } => {
-            let below = match (&index.kind, tys.kind(base.ty)) {
-                (ExprKind::Lit(Lit::Int(i)), TyKind::Array(_, n)) => (0..i128::from(*n)).contains(i),
+            let at = match index.kind {
+                ExprKind::Lit(Lit::Int(i)) => u64::try_from(i).ok(),
+                ExprKind::Const(c) => m.const_int(c),
+                _ => None,
+            };
+            let below = match m.tys.kind(base.ty) {
+                TyKind::Array(_, n) => at.is_some_and(|i| i < u64::from(*n)),
                 _ => false,
             };
-            below && in_range(base, tys)
+            below && in_range(base, m)
         }
         _ => true,
     }

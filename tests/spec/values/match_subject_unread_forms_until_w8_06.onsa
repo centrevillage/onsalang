@@ -1,0 +1,183 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§11.5"]
+
+// THE FORM UNTIL W8-06 (R-558 (2), (3)). W8-06 U2/t (§3.5, §7): a `match` written as a statement whose arms do not read the subject (`_`, with or without a
+// guard that reads no subject), on a subject that is a place the lowering keeps (an index of an array: nested `xs[i][j]`, an index with an effect, an
+// element of an `inout` array, of a field of `self`, an array in a closure, the index of a loop). §7 lists the subject among the parts that are always
+// evaluated, and §3.5 says that the evaluation of `xs` includes the check of the index ("`xs` の評価は、中の添字の範囲の検査を含む"): an index out of range
+// panics whether or not an arm reads the subject. This version keeps the place and, as no arm reads it, makes no check (R-558). Every test here
+// is a panic that this version does not make; the forms with the same functions in range, and those whose arms read the subject, are in
+// values/match_subject_once_run.onsa and pass. The `match~` with a nested subject is at the end.
+
+pub struct P {
+  a: U32,
+  b: U32,
+}
+
+const KIN: U32 = 2
+const KOUT: U32 = 9
+
+fn bump(inout c: U32) -> U32 {
+  let old = c
+  c = c + 1
+  old
+}
+
+pub struct Bank {
+  xs: [(U32, U32); 4],
+}
+
+impl Bank {
+  pub fn pick_unread(self, k: U32) -> U32 {
+    var r: U32 = 0
+    match self.xs[k] {
+      _ => { r = 7 },
+    }
+    r
+  }
+
+  pub fn pick_read(self, k: U32) -> U32 {
+    var r: U32 = 0
+    match self.xs[k] {
+      (a, b) => { r = a * 10 + b },
+    }
+    r
+  }
+}
+
+pub fn nested_unread(n: U32, i: U32, j: U32) -> U32 {
+  let xs: [[(U32, U32); 3]; 2] = [[(n, 1), (n + 1, 2), (n + 2, 3)], [(n + 3, 4), (n + 4, 5), (n + 5, 6)]]
+  var r: U32 = 0
+  match xs[i][j] {
+    _ => { r = 7 },
+  }
+  r
+}
+
+// One more arm per iteration: r is the number of iterations; the iteration k = 4 of cnt = 5 is out of range.
+pub fn loop_unread(n: U32, cnt: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, n); 4]
+  var r: U32 = 0
+  for k in 0 ..< cnt {
+    match xs[k] {
+      _ => { r = r + 1 },
+    }
+  }
+  r
+}
+
+// n = 1, c0 = 1: r = 1 and c = 2: 102; c0 = 3: 104. c0 = 4 is out of range.
+pub fn effect_unread(n: U32, c0: U32) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, 1), (n + 1, 2), (n + 2, 3), (n + 3, 4)]
+  var c = c0
+  var r: U32 = 0
+  match xs[bump(inout c)] {
+    _ => { r = 1 },
+  }
+  r * 100 + c
+}
+
+// The guards read no subject: r is 8 when flag holds and 9 otherwise.
+pub fn guard_only_unread(n: U32, k: U32, flag: Bool) -> U32 {
+  let xs: [(U32, U32); 4] = [(n, 1), (n + 1, 2), (n + 2, 3), (n + 3, 4)]
+  var r: U32 = 0
+  match xs[k] {
+    _ if flag => { r = 8 },
+    _ => { r = 9 },
+  }
+  r
+}
+
+pub fn closure_unread(n: U32, k: U32) -> U32 {
+  let f = fn(xs: [(U32, U32); 4], j: U32) -> U32 {
+    var r: U32 = 0
+    match xs[j] {
+      _ => { r = 10 },
+    }
+    r
+  }
+  f.([(n, 1), (n + 1, 2), (n + 2, 3), (n + 3, 4)], k)
+}
+
+// The array is an `inout` parameter: the place is not a local of the function.
+pub fn inout_param_unread(inout xs: [(U32, U32); 4], k: U32) -> U32 {
+  var r: U32 = 0
+  match xs[k] {
+    _ => { r = 6 },
+  }
+  r
+}
+
+test "the inner index out of range of a nested subject that no arm reads panics" {
+  let y = nested_unread(5, 1, 3) //~ PANIC "the inner index out of range of a nested subject that no arm reads panics"
+  assert y == 0
+}
+
+test "the outer index out of range of a nested subject that no arm reads panics" {
+  let y = nested_unread(5, 2, 0) //~ PANIC "the outer index out of range of a nested subject that no arm reads panics"
+  assert y == 0
+}
+
+test "both indices out of range of a nested subject that no arm reads panics" {
+  let y = nested_unread(5, 2, 3) //~ PANIC "both indices out of range of a nested subject that no arm reads panics"
+  assert y == 0
+}
+
+test "an iteration whose index is out of range panics though no arm reads the subject" {
+  let y = loop_unread(1, 5) //~ PANIC "an iteration whose index is out of range panics though no arm reads the subject"
+  assert y == 0
+}
+
+test "an index with an effect that is out of range panics when no arm reads the subject" {
+  let y = effect_unread(1, 4) //~ PANIC "an index with an effect that is out of range panics when no arm reads the subject"
+  assert y == 0
+}
+
+test "an index out of range panics though only a guard that reads no subject decides the arm" {
+  let y = guard_only_unread(5, 4, true) //~ PANIC "an index out of range panics though only a guard that reads no subject decides the arm"
+  assert y == 0
+}
+
+test "an index out of range panics in a closure though no arm reads the subject" {
+  let y = closure_unread(5, 4) //~ PANIC "an index out of range panics in a closure though no arm reads the subject"
+  assert y == 0
+}
+
+test "a field of self indexed out of range panics though no arm reads the subject" {
+  let y = Bank { xs: [(5, 1), (6, 2), (7, 3), (8, 4)] }.pick_unread(4) //~ PANIC "a field of self indexed out of range panics though no arm reads the subject"
+  assert y == 0
+}
+
+test "an element of an `inout` array out of range panics though no arm reads it" {
+  var xs: [(U32, U32); 4] = [(5, 1), (6, 2), (7, 3), (8, 4)]
+  let y = inout_param_unread(inout xs, 4) //~ PANIC "an element of an `inout` array out of range panics though no arm reads it"
+  assert y == 0
+}
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+
+// xs is [[(p, 1), (p, 2), (p, 3)], [(p + 1, 4), (p + 1, 5), (p + 1, 6)]]; no arm reads the subject, and the output is 1.0 at the first tick, 2.0 after it.
+pub flow mt_nested_unread(p: U32 at sample, k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  let xs = [[(p, 1), (p, 2), (p, 3)], [(p + 1, 4), (p + 1, 5), (p + 1, 6)]]
+  match~ xs[k][j] {
+    _ => acc~(1.0),
+  }
+}
+
+test "the outer index out of range of a nested subject in a match~ that no arm reads panics" {
+  var o: [F32; 2] = [0.0; 2]
+  var s = mt_nested_unread.init(8.0)
+  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4], k: [0, 2], j: [0, 0] }, inout o) //~ PANIC "the outer index out of range of a nested subject in a match~ that no arm reads panics"
+  assert o[0] == 0.0
+}
+
+test "the inner index out of range of a nested subject in a match~ that no arm reads panics" {
+  var o: [F32; 2] = [0.0; 2]
+  var s = mt_nested_unread.init(8.0)
+  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4], k: [0, 1], j: [0, 3] }, inout o) //~ PANIC "the inner index out of range of a nested subject in a match~ that no arm reads panics"
+  assert o[0] == 0.0
+}

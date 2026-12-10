@@ -465,20 +465,6 @@ note = "`exit_loops_guards_run.onsa` のガードの付いた所有の `match` �
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/values/match_arms_unread_subject_until_w8_06.onsa"
-reasons = ["R-558"]
-until = "W8-06"
-note = "R-558 (2): 腕が対象を読まない一般の道の `match` の対象の範囲外は §3.5 で panic する。直しは W8-06（`materialize_kept` の道を決めるとき、利用者の決定 215 回目）。W8-04 U10/t"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/values/match_tilde_unread_subject_until_w8_06.onsa"
-reasons = ["R-558"]
-until = "W8-06"
-note = "R-558 (3): 腕が対象を読まない `match~` の対象の範囲外は §3.5 で panic する。直しは W8-06（利用者の決定 215 回目）。W8-04 U10/t"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/values/match_wild_subject_agg_run_until_w8_06.onsa"
 reasons = ["R-06"]
 until = "W8-06"

@@ -1,0 +1,95 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§11.5", "§7"]
+
+// W8-06 U2/t (§11.5, §3.5, §7): a `match~` whose arms read the subject, which is an index of an array local to the flow, the forms that pass today and must
+// go on passing when the subject is named. §11.5 evaluates every arm (`if~` / `match~` are the only forms that do), after the subject, which is evaluated
+// once; an arm takes the bindings of the pattern that fits, and a binding of an arm that is not taken is the default of its type (this does not
+// matter here: the state of an arm is the `acc~(1.0)` of a constant argument). `acc~(1.0)` outputs `prev~(1.0) + 1.0`: 1.0 at the first tick and 2.0
+// after it. The panics of the indices out of range are the forms of values/match_tilde_unread_subject_until_w8_06.onsa (no arm reads) and, here, an arm that reads them.
+// The values are worked out by hand at each flow.
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  prev~(x) + x
+}
+
+// xs holds (p, p + 1), (0, p), (p + 2, 5) and (7, 7); the value of the first arm is acc + b, of the second acc * 10 + a.
+pub flow mt_read(p: U32 at sample, k: U32 at sample) -> F32 at sample {
+  let xs = [(p, p + 1), (0, p), (p + 2, 5), (7, 7)]
+  match~ xs[k] {
+    (0, b) => acc~(1.0) + F32.round_from(b),
+    (a, _) => acc~(1.0) * 10.0 + F32.round_from(a),
+  }
+}
+
+pub flow mt_guard(p: U32 at sample, k: U32 at sample) -> F32 at sample {
+  let xs = [(p, p + 1), (0, p), (p + 2, 5), (7, 7)]
+  match~ xs[k] {
+    (a, b) if a > b => acc~(1.0) + F32.round_from(a - b),
+    (a, b) => acc~(1.0) * 10.0 + F32.round_from(a + b),
+  }
+}
+
+pub flow mt_nested_read(p: U32 at sample, k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  let xs = [[(p, 1), (p, 2), (p, 3)], [(p + 1, 4), (p + 1, 5), (p + 1, 6)]]
+  match~ xs[k][j] {
+    (a, b) => acc~(1.0) * 10.0 + F32.round_from(a + b),
+  }
+}
+
+pub flow mt_nested_unread(p: U32 at sample, k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  let xs = [[(p, 1), (p, 2), (p, 3)], [(p + 1, 4), (p + 1, 5), (p + 1, 6)]]
+  match~ xs[k][j] {
+    _ => acc~(1.0),
+  }
+}
+
+test "a variable index in range in a match~ whose arms read the subject gives the value of the arm that fits" {
+  var o: [F32; 3] = [0.0; 3]
+  var s = mt_read.init(8.0)
+  mt_read.process(inout s, mt_read.In { p: [3, 4, 5], k: [0, 1, 3] }, inout o)
+  assert o == [13.0, 6.0, 27.0]
+}
+
+test "an arm that fits at every tick takes its binding from the subject of that tick" {
+  var o: [F32; 2] = [0.0; 2]
+  var s = mt_read.init(8.0)
+  mt_read.process(inout s, mt_read.In { p: [3, 4], k: [2, 2] }, inout o)
+  assert o == [15.0, 26.0]
+}
+
+test "a match~ with a guard that reads the subject gives the value of the arm that fits" {
+  var o: [F32; 3] = [0.0; 3]
+  var s = mt_guard.init(8.0)
+  mt_guard.process(inout s, mt_guard.In { p: [3, 4, 5], k: [0, 2, 2] }, inout o)
+  assert o == [17.0, 3.0, 4.0]
+}
+
+test "a nested variable index in range in a match~ gives the value of the arm" {
+  var o: [F32; 3] = [0.0; 3]
+  var s = mt_nested_read.init(8.0)
+  mt_nested_read.process(inout s, mt_nested_read.In { p: [3, 4, 5], k: [0, 1, 1], j: [0, 2, 1] }, inout o)
+  assert o == [14.0, 31.0, 31.0]
+}
+
+test "a nested variable index in range in a match~ that no arm reads gives the value of the arm" {
+  var o: [F32; 3] = [0.0; 3]
+  var s = mt_nested_unread.init(8.0)
+  mt_nested_unread.process(inout s, mt_nested_unread.In { p: [3, 4, 5], k: [0, 1, 1], j: [0, 2, 1] }, inout o)
+  assert o == [1.0, 2.0, 2.0]
+}
+
+test "the index out of range in a match~ whose arm reads the subject panics" {
+  var o: [F32; 3] = [0.0; 3]
+  var s = mt_read.init(8.0)
+  mt_read.process(inout s, mt_read.In { p: [3, 4, 5], k: [0, 4, 0] }, inout o) //~ PANIC "the index out of range in a match~ whose arm reads the subject panics"
+  assert o[0] == 0.0
+}
+
+test "the outer index out of range of a nested subject in a match~ whose arm reads the subject panics" {
+  var o: [F32; 2] = [0.0; 2]
+  var s = mt_nested_read.init(8.0)
+  mt_nested_read.process(inout s, mt_nested_read.In { p: [3, 4], k: [2, 0], j: [0, 0] }, inout o) //~ PANIC "the outer index out of range of a nested subject in a match~ whose arm reads the subject panics"
+  assert o[0] == 0.0
+}

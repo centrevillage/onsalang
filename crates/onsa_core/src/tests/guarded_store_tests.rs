@@ -1,8 +1,8 @@
 //! The argument of a guarded delay (§11.10, R-558): evaluated while the
 //! guard stops it too, so a place left unnamed whose index may panic is
 //! named where it is evaluated, its check there, once, and the store under
-//! `_ran` reads the name. One whose indices are literals in range is read
-//! by the store as it is. The Core of the lowering (`tests::core`).
+//! `_ran` reads the name. One whose indices are literals or named constants
+//! in range is read by the store as it is. The Core of the lowering (`tests::core`).
 
 const SRC: &str = "const K: U32 = 2\n\
 pub flow past(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let xs = [x, x, x, x]\n  prev~(xs[4]).when~(c)\n}\n\
@@ -17,15 +17,13 @@ fn tick(name: &str) -> String {
     M.with(|m| crate::dump::dump_item(m, &format!("t.{name}.__tick")))
 }
 
-/// An index at the length, past it in a nested array, and a named constant
-/// may panic: the argument is named before the `if` of `_ran`, which reads
+/// An index at the length and past it in a nested array may panic: the argument is named before the `if` of `_ran`, which reads
 /// the name.
 #[test]
 fn an_argument_that_may_panic_is_named_where_it_is_evaluated() {
     for (name, read, stored) in [
         ("past", "let __store: F32 = xs[4:U32]", "s.0 = __store"),
         ("nested", "let __store: F32 = xs[known 1:U32][2:U32]", "] = __store"),
-        ("named", "let __store: F32 = xs[known const t.K]", "s.0 = __store"),
     ] {
         let d = tick(name);
         let at = |w: &str| d.find(w).unwrap_or_else(|| panic!("{w}\n{d}"));
@@ -34,12 +32,14 @@ fn an_argument_that_may_panic_is_named_where_it_is_evaluated() {
     }
 }
 
-/// Literals in range need no name; a delay no guard stops is stored where
+/// Literals and named constants in range need no name; a delay no guard stops is stored where
 /// it is evaluated.
 #[test]
 fn an_argument_that_panics_nowhere_or_is_not_guarded_is_not_named() {
     let d = tick("inside");
     assert!(d.contains("s.0 = xs[known 3:U32]") && !d.contains("__store"), "{d}");
+    let d = tick("named");
+    assert!(d.contains("s.0 = xs[known const t.K]") && !d.contains("__store"), "{d}");
     let d = tick("open");
     assert!(d.contains("s.0 = xs[4:U32]") && !d.contains("__store"), "{d}");
 }

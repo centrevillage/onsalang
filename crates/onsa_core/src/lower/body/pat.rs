@@ -489,20 +489,14 @@ pub(crate) fn lower_match_with(
             PatKind::Wild | PatKind::Bind(_) => i == arms.len() - 1,
             _ => false,
         });
-    // An aggregate of the general path, or a `move`, is kept a place (`materialize_kept`).
-    let moved = |x: &ExprId| matches!(cx.expr(*x).kind, AK::Move(_));
-    let kept = matches!(&cx.expr(e).kind, AK::Match { scrutinee, .. } if moved(scrutinee))
-        || (!simple && lw.m.tys.is_aggregate(s.ty));
     let mut stmts = Vec::new();
     // Taken first where a guard or an arm writes it (R-548).
     let (s, how) = match &cx.expr(e).kind {
         AK::Match { scrutinee, .. } => super::expr::kept_head(lw, cx, *scrutinee, (s, how), &mut stmts, "__match"),
         _ => (s, how),
     };
-    let place = match kept {
-        true => materialize_kept(cx, s, &mut stmts, "__match", &mut lw.m),
-        false => materialize(cx, s, &mut stmts, "__match", &mut lw.m),
-    };
+    // Named where it is evaluated, its checks there, once (R-558).
+    let place = materialize(cx, s, &mut stmts, "__match", &mut lw.m);
     if simple {
         let mut sw_arms = Vec::new();
         let mut default = None;

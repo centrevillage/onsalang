@@ -1,9 +1,10 @@
 //! The table of `effects::own` row by row (W8-03): what a node does itself,
-//! its children not counted, and `repeatable`, `pure` and `takes` of a tree.
+//! its children not counted, and `repeatable`, `pure` and `takes` of a tree;
+//! `unnamed`, what the lowering reads again with no name (R-558).
 
 use onsa_diag::{FileId, Span};
 
-use crate::effects::{Own, own, pure, repeatable, takes};
+use crate::effects::{Own, own, pure, repeatable, takes, unnamed};
 use crate::ir::*;
 use crate::prim::{CheckedOp, MathFn, PendingPrim, Prim};
 
@@ -147,4 +148,60 @@ fn a_tree_that_takes_is_not_repeatable_nor_pure() {
         assert_eq!((takes(e), repeatable(e, &tys), pure(e, &tys)), (*t, *r, *p), "{e:?}");
     }
     assert_eq!((own(&mv(), &tys), own(&dup(), &tys)), (Own::Pure, Own::Pure));
+}
+
+/// W8-06 (R-558): a local, or an element of one or of a constant at
+/// literals or named constants (`Module::const_int`) below the lengths,
+/// needs no name; at a literal or a constant out of range, at a variable,
+/// at an index of a `Buf`, or a constant not of a literal, it is named; of
+/// a nested chain, every step is asked.
+#[test]
+fn what_needs_no_name_panics_nowhere_read_again() {
+    let mut m = Module::default();
+    let arr = m.tys.intern(TyKind::Array(Types::U32, 4));
+    let grid = m.tys.intern(TyKind::Array(arr, 2));
+    let buf = m.tys.intern(TyKind::Buf(Types::U32));
+    let consts = [("IN", lit(Types::U32, 3)), ("OUT", lit(Types::U32, 4)), ("CALLED", local(Types::U32))];
+    for (name, init) in consts {
+        m.consts.push(ConstDef { name: name.into(), ty: Types::U32, init });
+    }
+    let konst = |c: u32| Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(c)));
+    let at = |base: Expr, index: Expr| {
+        let ty = match base.ty {
+            t if t == grid => arr,
+            _ => Types::U32,
+        };
+        Expr::new(ty, sp(), ExprKind::Index { base: Box::new(base), index: Box::new(index), bounds: Bounds::Checked })
+    };
+    let xs = || Expr::new(arr, sp(), ExprKind::Local(LocalId(0)));
+    let g = || Expr::new(grid, sp(), ExprKind::Local(LocalId(1)));
+    let b = || Expr::new(buf, sp(), ExprKind::Local(LocalId(2)));
+    let table = || Expr::new(arr, sp(), ExprKind::Const(ConstId(3)));
+    m.consts.push(ConstDef {
+        name: "T".into(),
+        ty: arr,
+        init: Expr::new(arr, sp(), ExprKind::Repeat { elem: Box::new(lit(Types::U32, 0)), n: 4 }),
+    });
+    let u = || lit(Types::U32, 1);
+    let rows = [
+        (xs(), true),
+        (at(xs(), lit(Types::U32, 3)), true),
+        (at(xs(), konst(0)), true),
+        (at(table(), lit(Types::U32, 0)), true),
+        (at(table(), konst(0)), true),
+        (at(at(g(), lit(Types::U32, 1)), konst(0)), true),
+        (at(xs(), lit(Types::U32, 4)), false),
+        (at(xs(), konst(1)), false),
+        (at(xs(), konst(2)), false),
+        (at(table(), lit(Types::U32, 4)), false),
+        (at(xs(), local(Types::U32)), false),
+        (at(b(), lit(Types::U32, 0)), false),
+        (at(at(g(), lit(Types::U32, 2)), lit(Types::U32, 0)), false),
+        (at(at(g(), local(Types::U32)), lit(Types::U32, 0)), false),
+        (at(at(g(), lit(Types::U32, 1)), lit(Types::U32, 4)), false),
+        (u(), false),
+    ];
+    for (e, want) in &rows {
+        assert_eq!(unnamed(e, &m), *want, "{e:?}");
+    }
 }

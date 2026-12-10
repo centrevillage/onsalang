@@ -1,6 +1,6 @@
 //! A chain on a `const` (W8-04 U9, R-530): a view reads it where it is
 //! (`call::view_of`, V-01), and the lowering names it only when an index of
-//! it may panic (`effects::safe_const`): no copy of a constant at a view, a
+//! it may panic (`effects::unnamed`): no copy of a constant at a view, a
 //! planar argument, a `for`, a `match` or a pattern of a `let`. The Core of
 //! the lowering, normalized and verified (`tests::core`).
 
@@ -48,7 +48,8 @@ fn a_view_reads_a_constant_where_it_is() {
 }
 
 /// A `for`, a `match` and a pattern of a `let` of a chain whose indices are
-/// literals in range read the constant: no `__seq`, `__match` nor `__tuple`.
+/// literals or named constants in range read the constant: no `__seq`,
+/// `__match` nor `__tuple`.
 #[test]
 fn a_chain_that_panics_nowhere_is_not_named() {
     let d = item("each");
@@ -59,18 +60,18 @@ fn a_chain_that_panics_nowhere_is_not_named() {
     assert!(d.contains("let a: [F32; 4] = const t.PAIR.0") && !d.contains("__tuple"), "{d}");
     let d = item("inside");
     assert!(!d.contains("__match"), "{d}");
+    let d = item("named");
+    assert!(d.contains("= const t.BIG2[known const t.K][known __i") && d.matches("let __seq").count() == 1, "{d}");
 }
 
 /// A chain whose index may be out of range is named where it is evaluated,
-/// so that its check stays there (§3.5): a literal at the length, a named
-/// constant, a variable.
+/// so that its check stays there (§3.5): a literal at the length, a variable.
 #[test]
 fn a_chain_that_may_panic_is_named() {
     let d = item("past");
     assert!(d.contains("let __match: (U32, U32) = const t.TT[4:U32]"), "{d}");
     let d = item("named");
-    let seqs = ["let __seq", ": [F32; 8] = const t.BIG2[known const t.K]", "let __seq", ": [F32; 8] = const t.BIG2[i]"];
-    assert!(seqs.iter().all(|w| d.contains(w)) && d.matches("let __seq").count() == 2, "{d}");
+    assert!(d.contains(": [F32; 8] = const t.BIG2[i]") && d.matches("let __seq").count() == 1, "{d}");
 }
 
 fn sp() -> Span {

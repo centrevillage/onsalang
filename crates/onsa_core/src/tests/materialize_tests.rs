@@ -11,6 +11,8 @@ pub fn fs(g: [[U32; 2]; 2], i: U32) -> U32 {\n  var s: U32 = 0\n  for x in g[i] 
 for x in g[1] {\n    s = s + x\n  }\n  s\n}\n\
 pub fn fv(vs: [Span[F32]; 2], i: U32) -> F32 {\n  var s: F32 = 0.0\n  for x in vs[i] {\n    s = s + x\n  }\n  s\n}\n\
 pub fn fm(g: [[U32; 2]; 2], i: U32) -> U32 {\n  var s: U32 = 0\n  for x in move g[i] {\n    s = s + x\n  }\n  s\n}\n\
+pub fn fmb(g: [[[U32; 2]; 2]; 2], k0: U32) -> U32 {\n  var k = k0\n  var s: U32 = 0\n  \
+for x in move g[k][bump(inout k)] {\n    s = s + x\n  }\n  s\n}\n\
 pub fn fd(ps: [[(U32, U32); 2]; 2], i: U32) -> U32 {\n  var s: U32 = 0\n  for (a, b) in ps[i] {\n    \
 s = s + a + b\n  }\n  s\n}\n\
 pub fn sw(es: [E; 2], i: U32) -> U32 {\n  match es[i] {\n    E.A(a) => a,\n    E.B => 0,\n  }\n}\n\
@@ -89,23 +91,34 @@ fn a_scrutinee_and_a_pattern_of_a_let_read_a_name() {
     assert!(in_order(&d, &["alias __tuple: (U32, U32) = ps[i]", "let a: U32 = __tuple.0", "= __tuple.1"]), "{d}");
 }
 
-/// A place kept (an aggregate of the general path of a `match`, a `move`):
-/// each index that is no literal bound to a `__index` from the base, the
-/// place before one that is not pure a statement first (S-1274); no alias.
+/// A place kept (the sequence of an owned `for`): each index that is no
+/// literal bound to a `__index` from the base, the place before one that is
+/// not pure a statement first (S-1274); no alias.
 #[test]
 fn a_place_kept_binds_its_indices_from_the_base() {
-    let d = item("ga");
-    let want = ["let __index: U32 = k", "g[__index]", "let __index: U32 = t.bump(inout k)", "exits {"];
-    assert!(in_order(&d, &want) && !d.contains("alias __match"), "{d}");
-    // A pure index is bound with no statement of the place before it.
-    let d = item("gp");
-    let want = ["let __index: U32 = k", "let __index: U32 = (k % 2:U32)", "exits {"];
-    assert!(in_order(&d, &want) && !d.lines().any(|l| l.trim() == "g[__index]"), "{d}");
     let d = item("fm");
     assert!(in_order(&d, &["let __index: U32 = i", "for __i in", "= g[__index][known __i]"]), "{d}");
     assert!(!d.contains("__seq"), "{d}");
+    let d = item("fmb");
+    let want = ["let __index: U32 = k", "g[__index]", "let __index: U32 = t.bump(inout k)", "for __i in"];
+    assert!(in_order(&d, &want) && !d.contains("alias"), "{d}");
+}
+
+/// The scrutinee of the general path, an aggregate, and of a `move` of a
+/// Copy value is named by an alias, its indices evaluated there in order:
+/// its checks are made where it is evaluated, once, and no arm repeats
+/// them (R-558); no `__index`.
+#[test]
+fn a_scrutinee_of_an_aggregate_is_named_by_an_alias() {
+    let d = item("ga");
+    let want = ["alias __match: (U32, U32) = g[k][t.bump(inout k)]", "exits {", "(__match.0 == 0:U32)"];
+    assert!(in_order(&d, &want) && !d.contains("__index"), "{d}");
+    let d = item("gp");
+    let want = ["alias __match: (U32, U32) = g[k][known (k % 2:U32)]", "exits {", "(__match.0 == 0:U32)"];
+    assert!(in_order(&d, &want) && !d.contains("__index"), "{d}");
     let d = item("swm");
-    assert!(in_order(&d, &["let __index: U32 = i", "switch es[__index] {", "payload(es[__index], A, 0)"]), "{d}");
+    let want = ["alias __match: t.E = es[i]", "switch __match {", "payload(__match, A, 0)"];
+    assert!(in_order(&d, &want) && !d.contains("__index"), "{d}");
 }
 
 /// The values an `assert` shows (W8-03 U7b2, N7): an operand of an effect

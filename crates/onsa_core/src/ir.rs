@@ -486,6 +486,16 @@ impl Module {
     pub fn const_(&self, id: ConstId) -> &ConstDef {
         &self.consts[id.0 as usize]
     }
+    /// The value of the constant `c` when its initializer is a literal of
+    /// an integer not below 0 (of a value sema knows, `lower_const`): the
+    /// one reading of it, of `effects::in_range` and of the intervals'
+    /// integer atoms (`bounds::Tables`, D-15).
+    pub fn const_int(&self, c: ConstId) -> Option<u64> {
+        match self.consts.get(c.0 as usize)?.init.kind {
+            ExprKind::Lit(Lit::Int(n)) => u64::try_from(n).ok(),
+            _ => None,
+        }
+    }
     /// The flow (its index in `flows`) whose generated function `f` is.
     pub fn flow_of(&self, f: FnId) -> Option<usize> {
         self.flows.iter().position(|flow| flow.fns.generated().any(|g| g == f))

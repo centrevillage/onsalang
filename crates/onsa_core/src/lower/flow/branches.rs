@@ -143,7 +143,7 @@ pub(super) fn choose(
         work(lw, cx, info, *scrutinee, s, state, out)?;
     }
     let v = cond_value(lw, cx, info, *scrutinee, s, state)?;
-    let place = materialize_kept(cx, v, out, "__match", &mut lw.m);
+    let place = materialize(cx, v, out, "__match", &mut lw.m);
     let none = u32_lit(span, arms.len() as u32);
     let taken = cx.temp("__arm", Types::U32);
     out.push(stmt(span, StmtKind::Let(taken, none.clone())));

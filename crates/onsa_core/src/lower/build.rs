@@ -5,7 +5,7 @@ use onsa_diag::Span;
 
 use super::body::FnCx;
 use super::{Lowerer, R, internal};
-use crate::effects::{bare, pure, safe_const, steady};
+use crate::effects::{pure, steady, unnamed};
 use crate::ir::*;
 
 pub(super) fn local_expr(cx: &FnCx, l: LocalId, span: Span) -> Expr {
@@ -93,7 +93,7 @@ pub(super) fn index_as(base: Expr, idx: Expr, bounds: Bounds, tys: &Types) -> R<
 }
 
 /// Statements that evaluate `e` once, for an expression used more than once
-/// (§3.5): one that needs no name ([`bare`], [`safe_const`]) stays as it is; a place is
+/// (§3.5): one that needs no name ([`unnamed`]) stays as it is; a place is
 /// named once, its indices and checks evaluated there in order (R-435,
 /// S-1274), of an aggregate or of a value not Copy by an alias (so not
 /// copied, as `__planar` in `call::coerce`; W8-04), else (a scalar, a view)
@@ -115,7 +115,7 @@ pub(super) fn name_value(
     stmts: &mut Vec<Stmt>,
     (name, m): (&str, &mut Module),
 ) -> Expr {
-    if bare(&e) || safe_const(&e, &m.tys) {
+    if unnamed(&e, m) {
         return e;
     }
     name_once(cx, (e, place), stmts, (name, m))
@@ -149,14 +149,11 @@ pub(super) fn name_once(
 }
 
 /// [`materialize`] where a name of a place could be read after a write of
-/// it, which V-21 refuses (a copy of an aggregate is the cost of a `let`):
-/// the scrutinee of a `match~` (every arm runs), a `move` (W8-04, R-548);
-/// and of an aggregate of the general `match`, whose arms an `Exits` makes
-/// apart (R-554), so that its C is the same (W8-06 looks at it again with
-/// the `match` of a value). A place stays one: each index that is not
-/// [`steady`] is bound to a `__index` first, from the base (R-435), and
-/// before one that is not [`pure`], the place before it is a statement when
-/// it may panic, so that its checks come first (S-1274).
+/// it, which V-21 refuses: the sequence of an owned `for` (`move`, W8-04,
+/// R-548). A place stays one: each index that is not [`steady`] is bound
+/// to a `__index` first, from the base (R-435), and before one that is not
+/// [`pure`], the place before it is a statement when it may panic, so that
+/// its checks come first (S-1274).
 pub(super) fn materialize_kept(cx: &mut FnCx, mut e: Expr, stmts: &mut Vec<Stmt>, name: &str, m: &mut Module) -> Expr {
     if e.as_place().is_none() {
         return materialize(cx, e, stmts, name, m);

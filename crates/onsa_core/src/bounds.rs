@@ -482,7 +482,11 @@ fn consts(m: &Module, t: &mut Tables) {
         let mut stack = vec![(root, false)];
         while let Some((c, done)) = stack.pop() {
             if done {
-                let iv = Env::new(parts, t, None).table(&m.consts[c].init);
+                // An integer of its own value (`Module::const_int`), else of its initializer.
+                let iv = match m.const_int(ConstId(c as u32)) {
+                    Some(n) => Some(Iv::point(n)),
+                    None => Env::new(parts, t, None).table(&m.consts[c].init),
+                };
                 t.consts[c] = iv;
             } else if !std::mem::replace(&mut seen[c], true) {
                 stack.push((c, true));
