@@ -10,7 +10,7 @@
 use onsa_syntax::ast::OperandPlace;
 
 use super::*;
-use crate::slot::{Form, Slot, slot_of};
+use crate::slot::{Form, Slot, inside, written};
 
 /// A place of §11.11.
 #[derive(Debug, Clone, Copy)]
@@ -220,8 +220,11 @@ impl Mixed<'_> {
         if Mix::new(w, Some(call.expr)).mixed().iter().any(mixes) {
             return None;
         }
-        // `arg_at` is the argument, `in_at` the operation in its parentheses (§3.1), which the candidate takes off.
-        let [call_at, in_at] = [call.expr, inner].map(|y| w.ast.expr(y).span);
+        // The call in its parentheses and its slot there; `arg_at` is the argument, `in_at` the operation in its
+        // parentheses (§3.1), which the candidate takes off.
+        let root = w.cx.pending.iter().map(|p| p.init).chain(w.cx.output);
+        let spot = root.filter_map(|y| inside(w.ast, y, call.expr)).next()?;
+        let (call_at, in_at) = (spot.span, w.ast.expr(inner).span);
         let [arg_at, e_at] = [self.root, e].map(|y| w.ast.outer_span(y));
         let text = |start, end| Span { start, end, ..call_at }.text_in(w.text);
         let (open, close) = (text(call_at.start, arg_at.start), text(arg_at.end, call_at.end));
@@ -231,9 +234,7 @@ impl Mixed<'_> {
         {
             return None;
         }
-        let root = w.cx.pending.iter().map(|p| p.init).chain(w.cx.output);
-        let place = root.filter_map(|y| slot_of(w.ast, y, call.expr)).next()?;
-        let wrap = place.slot.wraps(Form::Binary(op));
+        let wrap = spot.slot.wraps(Form::Binary(op));
         let at = |offset, s: &str| Edit::insert(call_at.file, offset, s);
         let cut = |start, end, s: &str| Edit::replace(Span { start, end, ..call_at }, s);
         let mut edits = match (e == lhs, wrap) {
@@ -273,10 +274,11 @@ impl Mixed<'_> {
         let mut edits = Vec::with_capacity(2 * self.events.len());
         let at = self.clock.written(w.ast.expr(self.root).span);
         for &e in &self.events {
-            let span = w.ast.outer_span(e);
+            // None of one read through a name, written elsewhere. The `at`
+            // goes after its parentheses, in the slot they are in.
+            let spot = written(w.ast, self.root, e)?;
+            let (span, outer) = (spot.span, spot.slot.wraps(Form::AsAt));
             let inner = Slot::Operand(OperandPlace::AsAtLeft).wraps(Form::of(w.ast, e));
-            // None of one read through a name, written elsewhere.
-            let outer = slot_of(w.ast, self.root, e)?.slot.wraps(Form::AsAt);
             let (open, close) = ("(".repeat(inner.into()), if inner { ")" } else { "" });
             let (open, end) = if outer { (format!("({open}"), ")") } else { (open, "") };
             if !open.is_empty() {

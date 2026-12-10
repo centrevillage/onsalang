@@ -37,11 +37,11 @@ const ROOTS: &[(&str, &str, &str, &str)] = &[
 /// A site drawn: its family and kind (`sites.py`), the CST kind of the expression, its bytes, and whether the
 /// expression starts its line.
 #[derive(Clone, Debug)]
-struct Site {
-    family: &'static str,
+pub(super) struct Site {
+    pub(super) family: &'static str,
     sub: &'static str,
     kind: K,
-    at: (usize, usize),
+    pub(super) at: (usize, usize),
     line_head: bool,
 }
 
@@ -164,7 +164,7 @@ fn family(cst: &Cst, n: NodeId, src: &str) -> Option<(&'static str, &'static str
 }
 
 /// Every site of the text `src`, none where it has a syntax error.
-fn sites(src: &str) -> Vec<Site> {
+pub(super) fn sites(src: &str) -> Vec<Site> {
     let parsed = onsa_syntax::parse(onsa_diag::FileId(0), src);
     if parsed.syntax_errors() {
         return Vec::new();
@@ -186,7 +186,7 @@ fn sites(src: &str) -> Vec<Site> {
 }
 
 /// splitmix64 of `x`.
-fn mix(x: u64) -> u64 {
+pub(super) fn mix(x: u64) -> u64 {
     let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);

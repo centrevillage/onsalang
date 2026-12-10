@@ -125,6 +125,10 @@ pub struct Checked {
     /// (the module's documentation, 3), counted once per candidate: the run
     /// fails when there is none at all.
     pub clean_units: usize,
+    /// Of a single file, its text and the candidates checked, with the code
+    /// of each one's diagnostic: for the net of the copies with parentheses
+    /// near their edits (`tests/cases/paren_fix_net.rs`).
+    pub single: Option<(String, Vec<(Code, Fix)>)>,
 }
 
 /// The files of a case: their id, their name in the source map, and their
@@ -269,6 +273,10 @@ fn candidates(files: Files, setup: &Setup, loaded: &Loaded, of: Of) -> Checked {
                 }
             };
             out.targets.push(target.clone());
+            if !files.package && matches!(of, Of::Check(_)) {
+                let text = || loaded.sources.file(d.span.file).text().to_string();
+                out.single.get_or_insert_with(|| (text(), Vec::new())).1.push((d.code, fix.clone()));
+            }
             let spec = spec.map(|i| &specs[i]);
             let edits = moved(fix, &after.applied);
             for (file, text) in after.applied.texts.iter().filter(|(f, _)| Some(**f) != loaded.toml_file()) {

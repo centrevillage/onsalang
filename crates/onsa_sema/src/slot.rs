@@ -2,6 +2,7 @@
 //! form a candidate puts in its place is written in parentheses, and
 //! whether its value is used at all.
 
+use onsa_diag::Span;
 use onsa_diag::hash::HashSet;
 use onsa_syntax::ast::{Ast, BinOp, ExprId, ExprKind, Operand, OperandPlace, StmtKind};
 
@@ -52,13 +53,53 @@ impl Form {
     }
 }
 
-/// Where an expression is: its own slot, and the slot and the parent (none
-/// of the root) of the parentheses around it, or of itself without them.
+/// A span of the text of an expression and the slot that span stands in:
+/// the one pair a candidate reads to write there ([`Place`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Spot {
+    pub span: Span,
+    pub slot: Slot,
+}
+
+/// Where an expression `e` is: its own slot, and the slot and the parent
+/// (none of the root) of the parentheses around it, or of itself without
+/// them. Read as a [`Spot`], each slot with its span ([`Place::written`],
+/// [`Place::inside`]).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Place {
-    pub slot: Slot,
-    pub outer: Slot,
-    pub parent: Option<ExprId>,
+    e: ExprId,
+    slot: Slot,
+    outer: Slot,
+    parent: Option<ExprId>,
+}
+
+impl Place {
+    /// `e` as written: the span with its parentheses ([`Ast::outer_span`])
+    /// and the slot they are in.
+    pub(crate) fn written(self, ast: &Ast) -> Spot {
+        Spot { span: ast.outer_span(self.e), slot: self.outer }
+    }
+
+    /// `e` without its parentheses: its own span and its slot in them
+    /// ([`Slot::Free`] when it has them).
+    pub(crate) fn inside(self, ast: &Ast) -> Spot {
+        Spot { span: ast.expr(self.e).span, slot: self.slot }
+    }
+
+    /// The parent of `e` with its parentheses; none of the root.
+    pub(crate) fn parent(self) -> Option<ExprId> {
+        self.parent
+    }
+}
+
+/// [`Place::written`] of `e` under `root` ([`slot_of`]).
+pub(crate) fn written(ast: &Ast, root: ExprId, e: ExprId) -> Option<Spot> {
+    slot_of(ast, root, e).map(|p| p.written(ast))
+}
+
+/// [`Place::inside`] of `e` under `root` ([`slot_of`]).
+pub(crate) fn inside(ast: &Ast, root: ExprId, e: ExprId) -> Option<Spot> {
+    slot_of(ast, root, e).map(|p| p.inside(ast))
 }
 
 /// The place of `e` under `root`, found from the root down with
@@ -68,7 +109,7 @@ pub(crate) fn slot_of(ast: &Ast, root: ExprId, e: ExprId) -> Option<Place> {
     let mut todo = vec![(root, Slot::Free, (Slot::Free, None))];
     while let Some((x, slot, (outer, parent))) = todo.pop() {
         if x == e {
-            return Some(Place { slot, outer, parent });
+            return Some(Place { e, slot, outer, parent });
         }
         let kind = &ast.expr(x).kind;
         let operands = kind.operands();

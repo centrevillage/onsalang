@@ -19,11 +19,12 @@ impl<'a> Checker<'a> {
         *self.blocks.last().unwrap()
     }
 
-    /// The span of the item `k` of `b`, a statement or the last expression.
+    /// The span of the item `k` of `b`, a statement or the last expression,
+    /// as written (its parentheses too: what an edit takes away or moves).
     fn item(&self, b: &Block, k: usize) -> Option<Span> {
         match b.stmts.get(k) {
             Some(&s) => Some(self.ast.stmt(s).span),
-            None => b.tail.filter(|_| k == b.stmts.len()).map(|t| self.expr(t).span),
+            None => b.tail.filter(|_| k == b.stmts.len()).map(|t| self.ast.outer_span(t)),
         }
     }
 
@@ -80,11 +81,15 @@ impl<'a> Checker<'a> {
     /// `a`, and its last expression `-x` into `a - x` (§6.1, §2.5), when
     /// `a` is read as the left operand there; whether `a - x` fits is the read
     /// of that form. Of the forms that start with a `-`, only `-x` keeps its
-    /// operand (`-x * y` would be another tree to check).
+    /// operand (`-x * y` would be another tree to check). None of `(-x)`,
+    /// whose line starts with no operator (§2.5).
     fn joined_line(&self) -> Option<Try> {
         let (id, b, i) = self.open_block();
         let StmtKind::Expr(a) = self.ast.stmt(b.stmts[i]).kind else { return None };
         let last = b.tail.filter(|_| i + 1 == b.stmts.len() && self.makes_candidates())?;
+        if self.ast.parenthesized(last) {
+            return None;
+        }
         let ExprKind::Unary { op: UnOp::Neg, expr: x } = self.expr(last).kind else { return None };
         let on_the_left = match &self.expr(a).kind {
             ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Block(_) => false,
@@ -96,7 +101,7 @@ impl<'a> Checker<'a> {
         if !on_the_left {
             return None;
         }
-        let (at, end, x_at) = (self.expr(last).span, self.expr(a).span.end, self.expr(x).span);
+        let (at, end, x_at) = (self.expr(last).span, self.ast.outer_span(a).end, self.ast.outer_span(x));
         let fix = self.join_edits("join it to the line before", end, at, Span::new(at.file, at.start + 1, x_at.end));
         let patch = Patch::Operand(id, Block { stmts: b.stmts[..i].to_vec(), tail: Some(last) }, last, a);
         // S-1025: the read again of the whole body judges the join, so a body with
@@ -202,7 +207,7 @@ impl<'a> Checker<'a> {
         if !fits {
             return None;
         }
-        let at = self.expr(x).span;
+        let at = self.ast.outer_span(x);
         let fix = self.join_edits("join it to the `return`", stmt.span.end, at, at);
         let patch = Patch::Joined(id, Block { stmts: b.stmts.clone(), tail: None }, b.stmts[i], x);
         Some(Try { fix, patch })

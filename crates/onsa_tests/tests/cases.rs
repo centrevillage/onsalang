@@ -4,11 +4,14 @@
 //! `UPDATE_GOLDEN=1` rewrites the golden files and the copies `.fixK` of the
 //! cases that are not pending, but the copies the guard refuses
 //! (`onsa_tests::copy_guard`); `UPDATE_GOLDEN=worse` rewrites those too.
-//! The cases with a pair of redundant parentheses added are in [`redundant_parens`], the candidates of the errors of
-//! names in parentheses and the text of an `assert` with parentheses in [`paren_candidates`].
+//! The cases with a pair of redundant parentheses added are in [`redundant_parens`] and, near the edits of the
+//! candidates the run checked, in [`paren_fix_net`] (after the run, from what it found); the candidates of the errors of names in parentheses and the text of an `assert`
+//! with parentheses in [`paren_candidates`].
 
 #[path = "cases/paren_candidates.rs"]
 mod paren_candidates;
+#[path = "cases/paren_fix_net.rs"]
+mod paren_fix_net;
 #[path = "cases/redundant_parens.rs"]
 mod redundant_parens;
 
@@ -19,6 +22,9 @@ fn cases() {
     eprintln!("{}", report.summary());
     assert!(!report.cases.is_empty(), "no case under {}", root.join("tests").display());
     assert!(!report.failed(), "{}", report.failures_text());
+    let (broken, counts) = paren_fix_net::check(&report);
+    eprintln!("{counts}");
+    assert!(broken.is_empty(), "{} copies break the contract of §18.1:\n{}", broken.len(), broken.join("\n"));
 }
 
 /// The cases too slow to run every time (X-24): the gate item `heavy`.

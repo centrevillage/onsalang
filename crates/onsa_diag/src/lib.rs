@@ -853,6 +853,14 @@ mod tests {
         assert_eq!(Diagnostic::place(Span::new(f, 1, 4), &nested), (2, 3));
         assert_eq!(Diagnostic::place(Span::new(f, 5, 8), &nested), (5, 8), "no parentheses at the ends");
         assert!(Diagnostic::place_before(Span::new(f, 0, 9), Span::new(f, 3, 4), &nested));
+        // Three deep, `(((a) + b) + c)` and `(a + (b + (c)))`: through every pair, whichever the order of the table.
+        let pairs = |p: &[(u32, u32, u32, u32)]| {
+            Bare::new(p.iter().map(|&(a, b, c, d)| (Span::new(f, a, b), Span::new(f, c, d))))
+        };
+        let starts = pairs(&[(0, 15, 1, 14), (1, 10, 2, 9), (2, 5, 3, 4)]);
+        assert_eq!(Diagnostic::place(Span::new(f, 0, 15), &starts), (3, 14));
+        let ends = pairs(&[(0, 15, 1, 14), (5, 14, 6, 13), (10, 13, 11, 12)]);
+        assert_eq!(Diagnostic::place(Span::new(f, 0, 15), &ends), (1, 12));
         // Another file's range is read as it is, and the printed order is that of the ranges.
         assert_eq!(Diagnostic::place(Span::new(FileId(1), 0, 9), &nested), (0, 9));
         assert_eq!(d(0, 18, Code::E0815).order_in_file(), (0, 18, "E0815", "m"));

@@ -72,7 +72,7 @@ impl Walker<'_> {
             // the expression before a clock.
             ExprKind::At { expr, clock } if !self.flow => {
                 self.expr(*expr)?;
-                Err(self.outside(Outside::Clock(ast.expr(*expr).span.end), clock.span))
+                Err(self.outside(Outside::Clock(ast.outer_span(*expr).end), clock.span))
             }
             ExprKind::Feedback(_) if !self.flow => Err(self.outside(Outside::Past, ast.expr(e).span)),
             ExprKind::If { tilde: Some(t), .. } | ExprKind::Match { tilde: Some(t), .. } if !self.flow => {

@@ -126,6 +126,12 @@ fn the_candidates_of_the_forms_without_parentheses() {
         form("pub fn t() -> U32", "Wrap[U8].TAG", "E0020", &["Wrap::[U8].TAG"]),
         form("pub fn t() -> U32", "count[3]()", "E0020", &["count::[3]()"]),
         form("pub fn t(p: P) -> I32", "P.get(p)", "E0308", &["p.get()"]),
+        form(
+            "pub fn t(c: Bool, p: P, q: P) -> I32",
+            "P.get(if c { p } else { q })",
+            "E0308",
+            &["(if c { p } else { q }).get()"],
+        ),
         form("pub fn t() -> fn(U8) -> U8", "let h = idf[U8]", "E0020", &["let h = idf::[U8]"]),
         form("pub fn t() -> U8", "idf[U8].(1)", "E0020", &[]),
     ]);
@@ -157,6 +163,13 @@ fn the_candidates_of_the_forms_in_parentheses() {
         form("pub fn t() -> U8", "idf[(U8)](1)", "E0020", &["idf::[(U8)](1)"]),
         // A method called on a type in a pair: the candidate calls it on the first argument, in the pair of the receiver.
         form("pub fn t(p: P) -> I32", "(P).get(p)", "E0308", &["(p).get()"]),
+        // A first argument in a pair takes `.` as it is, whatever is in it (§3.1).
+        form(
+            "pub fn t(c: Bool, p: P, q: P) -> I32",
+            "P.get((if c { p } else { q }))",
+            "E0308",
+            &["(if c { p } else { q }).get()"],
+        ),
         // The type arguments after an item, with no candidate without the pair: none with it.
         form("pub fn t() -> U8", "(idf)[U8].(1)", "E0020", &[]),
     ]);

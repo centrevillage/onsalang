@@ -14,7 +14,7 @@
 use onsa_syntax::ast::OperandPlace;
 
 use super::*;
-use crate::slot::{Slot, slot_of};
+use crate::slot::{Slot, Spot, slot_of};
 
 /// Where what a read that is not kept leaves in the analysis starts.
 pub(super) struct Marks {
@@ -89,11 +89,13 @@ impl<'a> Checker<'a> {
     /// has (in `x.abs().sqrt()` the missing `sqrt` would be the error left);
     /// before `as`, only where `as` converts `c` (§3.3); before `at`, any (the
     /// type of `e at k` is that of `e`, §11.3). In parentheses, the place of
-    /// the outermost. The one answer of the candidates of every family.
-    pub(super) fn place_fits(&mut self, e: ExprId, c: TyId) -> Option<Slot> {
+    /// the outermost. The one answer of the candidates of every family: the
+    /// span of `e` in its parentheses and its slot there, where the
+    /// candidate writes ([`crate::slot::Place::inside`]).
+    pub(super) fn place_fits(&mut self, e: ExprId, c: TyId) -> Option<Spot> {
         let place = slot_of(self.ast, self.root, e)?;
-        let parent = place.parent.map(|p| &self.ast.expr(p).kind);
-        let fits = match (place.outer, parent) {
+        let parent = place.parent().map(|p| &self.ast.expr(p).kind);
+        let fits = match (place.written(self.ast).slot, parent) {
             (Slot::Discarded, _) => false,
             (Slot::Operand(OperandPlace::Postfix), Some(ExprKind::Field { name, .. })) => {
                 self.has_method(c, &name.name)
@@ -107,7 +109,7 @@ impl<'a> Checker<'a> {
             }
             _ => true,
         };
-        fits.then_some(place.slot)
+        fits.then(|| place.inside(self.ast))
     }
 
     /// Whether the builtin type `recv` has the method `name`: of `len`,

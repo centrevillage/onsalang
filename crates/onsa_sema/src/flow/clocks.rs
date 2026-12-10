@@ -472,7 +472,7 @@ impl Walk<'_> {
         self.reader = None;
         if let Some(out) = self.cx.output {
             self.recorder.owner(Owner::Output);
-            self.stmt = Some(Stmt { root: out, start: self.ast.expr(out).span.start });
+            self.stmt = Some(Stmt { root: out, start: self.ast.outer_span(out).start });
             if let (Some(c), Some(f)) = (self.expr(out), self.a.def(self.def).as_flow()) {
                 let at = f.body_out_clock(c);
                 self.output = at;

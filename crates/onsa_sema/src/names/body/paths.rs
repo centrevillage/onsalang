@@ -29,7 +29,7 @@ use crate::flow_names::FlowBuiltin;
 use crate::names::{BuiltinMember, builtin_ty};
 use crate::resolve::NameKind;
 use crate::resolve::{Builtin, Entity, ResolveError};
-use crate::slot::{Form, slot_of};
+use crate::slot::{Form, inside};
 use crate::traits::{MAX, MIN, implies, member_note};
 use crate::ty::{Ty, TyId};
 
@@ -95,6 +95,18 @@ impl<'n> Names<'n> {
     /// `other()`, §3.1).
     pub fn written(self, ast: &Ast) -> Span {
         self.node().map_or_else(|| span_of(self.segs), |e| ast.outer_span(e))
+    }
+
+    /// Where its first `k` names start as written, as the receiver of the
+    /// name `k`: at the parentheses around that receiver, which may be those
+    /// of its type arguments (`(Option::[I32]).None`), else [`Names::written`]
+    /// of the first `k`. What a candidate that takes them off starts at
+    /// (§3.1, S-1316 (b)).
+    pub fn start_before(self, ast: &Ast, k: usize) -> u32 {
+        match self.nodes.get(k).map(|&e| &ast.expr(e).kind) {
+            Some(ExprKind::Field { base, .. }) => ast.outer_span(*base).start,
+            _ => self.first(k).written(ast).start,
+        }
     }
 
     /// Its path, of the span [`Names::span`].
@@ -205,7 +217,7 @@ impl<'a> Walker<'a> {
         if let Some(b) = self.flow_name(&head.name) {
             return Head::Done(self.flow_builtin(b, segs, place));
         }
-        let starts = |k| n.first(k).written(self.ast).start;
+        let starts = |k| n.start_before(self.ast, k);
         match self.a.path_head(self.m, (&n.path(self.ast), Some(&starts)), self.self_ty) {
             Ok((first, owner)) => Head::Item(first, owner),
             Err(ResolveError::Failed) => Head::Done((Vec::new(), Some(Fail::Held))),
@@ -385,7 +397,7 @@ impl<'a> Walker<'a> {
         if segs[at].name != MIN || self.in_const || (last && place != Place::Value) {
             return None;
         }
-        let slot = slot_of(self.ast, self.root, *n.nodes.get(at)?)?.slot;
+        let slot = inside(self.ast, self.root, *n.nodes.get(at)?)?.slot;
         let (head, name) = (ty.written(self.ast), segs[at].span);
         let wraps = slot.wraps(Form::Prefix) || self.text[..head.start as usize].ends_with('-');
         let (open, close) = if wraps { ("(-", ")") } else { ("-", "") };
@@ -450,7 +462,7 @@ impl<'a> Walker<'a> {
         };
         let (Some(args), false) = (args, self.in_const) else { return Some(d) };
         let names = (&a.prelude, &a.defs[..], &a.builtin_key);
-        let starts = |k| n.first(k).written(self.ast).start;
+        let starts = |k| n.start_before(self.ast, k);
         Some(match a.modules.body_fix(self.m, (&n.path(self.ast), Some(&starts)), at, Some(variant), names) {
             Ok(fix) if args.is_empty() => d.with_fix(fix),
             Ok(fix) => {

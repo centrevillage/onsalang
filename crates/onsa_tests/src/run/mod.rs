@@ -207,6 +207,9 @@ pub struct CaseRun {
     /// The units after those candidates that held no diagnostic before them
     /// ([`crate::fix_contract::Checked::clean_units`]).
     pub clean_units: usize,
+    /// Of a single file, its text and the candidates checked
+    /// ([`crate::fix_contract::Checked::single`]).
+    pub single: Option<(String, Vec<(onsa_diag::Code, onsa_diag::Fix)>)>,
     /// The copies `.fixK` compared, and those `UPDATE_GOLDEN=1` rewrote or
     /// removed ([`crate::fixes::CopyCheck`]).
     pub fix_copies: usize,
@@ -327,6 +330,7 @@ fn candidates(run: &mut CaseRun, root: &Path, contract: crate::fix_contract::Che
     run.fix_targets = contract.targets;
     run.edits_compared = contract.edits_compared;
     run.clean_units = contract.clean_units;
+    run.single = contract.single;
     run.problems.extend(contract.problems);
     if let Some(copies) = copies {
         run.problems.extend(copies.problems);

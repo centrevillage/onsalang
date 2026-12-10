@@ -9,7 +9,7 @@ use onsa_syntax::foreign::{self, RowId};
 
 use super::*;
 use crate::names::body::Form;
-use crate::slot::{Slot, slot_of};
+use crate::slot::{Slot, written};
 
 impl<'a> Checker<'a> {
     /// The call `e` of `callee`, `recv.name(…)`, where `recv` has no method
@@ -141,7 +141,7 @@ impl<'a> Checker<'a> {
     /// place that do not fit `f`.
     fn dot_candidate(&mut self, e: ExprId, span: Span, f: &FnTy, args: &[Arg], expected: Option<TyId>) -> Vec<Fix> {
         let ret = self.shallow(f.ret);
-        let dropped = matches!(slot_of(self.ast, self.root, e), Some(p) if matches!(p.outer, Slot::Discarded));
+        let dropped = matches!(written(self.ast, self.root, e), Some(p) if matches!(p.slot, Slot::Discarded));
         let place = if dropped { matches!(self.ty(ret), Ty::Unit) } else { self.place_fits(e, ret).is_some() };
         let fits = self.flow.is_none()
             && place

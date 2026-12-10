@@ -188,7 +188,7 @@ impl<'a> Checker<'a> {
         if bare == some {
             return Err(rule);
         }
-        let Some(slot) = self.place_fits(call.e, if some { ret } else { to }) else { return Err(rule) };
+        let Some(spot) = self.place_fits(call.e, if some { ret } else { to }) else { return Err(rule) };
         let ExprKind::Call { callee, args, .. } = &self.expr(call.e).kind else { return Err(rule) };
         // A `move` stands only on an argument (§5.2): none of the marked one.
         let (callee, &[Arg { mode: Mode::Borrow, expr: arg, .. }]) = (*callee, args.as_slice()) else {
@@ -201,7 +201,7 @@ impl<'a> Checker<'a> {
         // keeps parentheses in the place it comes to; out of `Some(…)`, also
         // where a header could end at it.
         let form = Form::of(self.ast, arg);
-        let place = if some { Slot::Free } else { slot };
+        let place = if some { Slot::Free } else { spot.slot };
         let cast = from != to;
         let around = cast && place.wraps(Form::AsAt);
         let under = if cast { Slot::Operand(OperandPlace::AsAtLeft) } else { place };
@@ -215,7 +215,7 @@ impl<'a> Checker<'a> {
             suffix.push_str(&format!(" as {written}"));
         }
         suffix.push_str(&")".repeat(around as usize + some as usize));
-        let Some(edits) = self.around_arg(call.e, callee, arg, &prefix, &suffix) else { return Err(rule) };
+        let Some(edits) = self.around_arg(spot.span, callee, arg, &prefix, &suffix) else { return Err(rule) };
         let title = match (cast, some) {
             (true, false) => format!("write `… as {written}`"),
             (true, true) => format!("write `{ctor}(… as {written})`"),
@@ -225,11 +225,12 @@ impl<'a> Checker<'a> {
         Ok(Fix::new(title, edits))
     }
 
-    /// The edits of the call `e` of `callee(arg)` into `prefix arg suffix`
-    /// (§18.1): of what the call and the new text share, the `(` that ends
-    /// `prefix` and the first `)` of `suffix` stay (S-251).
-    fn around_arg(&self, e: ExprId, callee: ExprId, arg: ExprId, prefix: &str, suffix: &str) -> Option<Vec<Edit>> {
-        let (call, open, arg) = (self.expr(e).span, self.expr(callee).span.end, self.ast.outer_span(arg));
+    /// The edits of the call of `callee(arg)` at `call` (its span in its
+    /// parentheses, [`Checker::place_fits`]) into `prefix arg suffix` (§18.1):
+    /// of what the call and the new text share, the `(` that ends `prefix`
+    /// and the first `)` of `suffix` stay (S-251).
+    fn around_arg(&self, call: Span, callee: ExprId, arg: ExprId, prefix: &str, suffix: &str) -> Option<Vec<Edit>> {
+        let (open, arg) = (self.expr(callee).span.end, self.ast.outer_span(arg));
         let close = call.end.checked_sub(1)?;
         let bytes = self.text.as_bytes();
         if bytes.get(open as usize) != Some(&b'(') || bytes.get(close as usize) != Some(&b')') {

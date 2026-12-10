@@ -252,8 +252,8 @@ impl<'a> Checker<'a> {
         if kind != CallKind::Plain || !args.is_empty() || expected.is_some_and(|t| !self.may_fit(t, bool_)) {
             return None;
         }
-        let wrap = self.place_fits(e, bool_)?.wraps(Form::Binary(BinOp::Eq));
-        let span = self.expr(e).span;
+        let spot = self.place_fits(e, bool_)?;
+        let (wrap, span) = (spot.slot.wraps(Form::Binary(BinOp::Eq)), spot.span);
         let close = if wrap { ")" } else { "" };
         let mut edits = vec![
             Edit::replace(name.span, LEN),
