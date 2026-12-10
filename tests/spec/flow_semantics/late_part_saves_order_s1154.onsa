@@ -1,0 +1,144 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.11"]
+
+// W8-06 Uc2/t: the order of the saves at the end of an event stage when a late part is a frame that is a delay itself. The part `(match~ ^hd { v => prev~(...) }) at sample` in the first argument of the `prev~` of `r` has a `^name`, and
+// `d` is an event: §11.3 makes it at the end of the event stage of `d`, in one order with the saves of that stage ("それを含む遅延の順"), and S-1154 puts a delay inside what another saves right after the other
+// ("入れ子は外が先"). So the delay `prev~(100 / ...)` in the arm of `r`'s part is saved at the end of the event stage right after the part and before the delay `w`, which is written after `r`: the first panic of the stage
+// is the arm's. Both panic at the first event of every flow below (`x` = 1: `d` = 1, `hd` = 2, the arm has `v` = 2), so the order is all that tells where the call panics; the harness takes the place (the expression that is the first to panic) from
+// the interpreter and holds the evaluator to it (`flow_ref`).
+//   b1: `(v + d) - 3` = 0 in the arm of `r`, written before `w` = `prev~(100 / (d - 1))`, `d - 1` = 0.
+//   b3: two such frames (`r`, `r2`), then `w`: the arm of `r` (`(v + d) - 4` is an underflow of U32) panics first.
+//   b5: the frame is in a `par~`: the arm of the replica 0 (`((v + d) + i) - 3` = 0) is the first, `w` is after both replicas.
+//   b6: the frame is in a `prev~` that is in a `prev~` (the outer delay's first argument holds the inner one, S-1154: right after it).
+//   b2: `w` is written before `r`: it panics first whatever the order of the saves of the arm (the control: it does not tell the orders apart).
+//   p6, p7, p8 (S-1245): the work of a call is done where the call is written (§11.3), also in an arm of a `match~` that a `^name` chooses, in the order written: the calls `g~(x)` and `gb~(x, bl)` panic in their bodies (`x` = 1: `100 / (x - 1)`;
+//   `bl` = 12: `100 / (k - 12)`) at the place of the delay, before what the delay saves at the end of the stage (`100 / (^hs - 1)`, `x` = 1: also 0). In p7 the call is of `block`, its work done at the start of that stage, before `100 / (bl - 13)` (an underflow).
+//   p8 is p7 with the arms chosen by `bl`, the same.
+//   b1l: the same as `b1` with a first event and the second that do not panic (`x` = 1, 2) and the third (`x` = 4) that panics in both, the arm first: the order is the same at a later frame.
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const GS12: [U32; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+flow g(x: U32 at sample) -> U32 at sample {
+  100 / (x - 1)
+}
+
+flow gb(x: U32 at sample, k: U32 at block) -> U32 at sample {
+  let d: U32 = 100 / (k - 12)
+  x + d
+}
+
+pub flow p6(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((100 / (^hs - 1)) + (match~ ^hb { v if v > 5 => g~(x), _ => prev~(x) }))
+  let hb: U32 = bl
+  let hs: U32 = x
+  q + (hb - hb) + (hs - hs)
+}
+
+pub flow p7(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 5 => gb~(x, bl), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow p8(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ bl { v if v > 5 => gb~(x, bl), _ => prev~(x) }) + (100 / (bl - 13)) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow b1(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((match~ ^hd { v => prev~(100 / ((v + d) - 3)) }) at sample) + x)
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+pub flow b2(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let w: U32 = prev~(100 / (d - 1))
+  let r = prev~(((match~ ^hd { v => prev~(100 / ((v + d) - 3)) }) at sample) + x)
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+pub flow b3(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((match~ ^hd { v => prev~(100 / ((v + d) - 4)) }) at sample) + x)
+  let r2 = prev~(((match~ ^hd { v => prev~(100 / ((v + d) - 3)) }) at sample) + x)
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r + r2 + (w at sample)
+}
+
+pub flow b5(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = par~ i in 0 ..< 2 { prev~(((match~ ^hd { v => prev~(100 / ((v + d + i) - 3)) }) at sample) + x) }
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r[0] + r[1] + (w at sample)
+}
+
+pub flow b6(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(prev~(((match~ ^hd { v => prev~(100 / ((v + d) - 3)) }) at sample) + x) + x)
+  let w: U32 = prev~(100 / (d - 1))
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+pub flow b1l(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(((match~ ^hd { v => prev~(100 / ((v + d) % 9)) }) at sample) + x)
+  let w: U32 = prev~(100 / (d % 4))
+  let hd: U32 = d + 1
+  r + (w at sample)
+}
+
+test "b1: the delay in the arm of the frame is saved before the delay written after the frame" {
+  let _ = b1.render(GS12, 8.0) //~ PANIC "b1: the delay in the arm of the frame is saved before the delay written after the frame"
+}
+
+test "b2: the delay written before the frame is saved first" {
+  let _ = b2.render(GS12, 8.0) //~ PANIC "b2: the delay written before the frame is saved first"
+}
+
+test "b3: the arm of the first of two frames is saved before the delay after them" {
+  let _ = b3.render(GS12, 8.0) //~ PANIC "b3: the arm of the first of two frames is saved before the delay after them"
+}
+
+test "b5: the arm of a replica of a par~ is saved before the delay after the par~" {
+  let _ = b5.render(GS12, 8.0) //~ PANIC "b5: the arm of a replica of a par~ is saved before the delay after the par~"
+}
+
+test "b6: the frame inside two delays: its arm is saved before the delay after them" {
+  let _ = b6.render(GS12, 8.0) //~ PANIC "b6: the frame inside two delays: its arm is saved before the delay after them"
+}
+
+test "b1l: the same order at the third event (x = 4: (2 * 4 + 1) % 9 = 0 and 4 % 4 = 0)" {
+  let _ = b1l.render(GS12, 8.0) //~ PANIC "b1l: the same order at the third event (x = 4: (2 * 4 + 1) % 9 = 0 and 4 % 4 = 0)"
+}
+
+test "b1l: the first two events do not panic (x = 1, 2: 3 % 9 = 3, 5 % 9 = 5, 1 % 4 = 1, 2 % 4 = 2)" {
+  let a = b1l.render(GS.slice(0, 2), 8.0)
+  assert a.out.len() == 2
+}
+
+test "p6: the call in the arm of a match~ that ^hb chooses works where it is written, before the save of the delay" {
+  let _ = p6.render(p6.Params { bl: 12 }, GS, 8.0) //~ PANIC "p6: the call in the arm of a match~ that ^hb chooses works where it is written, before the save of the delay"
+}
+
+test "p7: the same with a call of block" {
+  let _ = p7.render(p7.Params { bl: 12 }, GS, 8.0) //~ PANIC "p7: the same with a call of block"
+}
+
+test "p8: the arms chosen by bl" {
+  let _ = p8.render(p8.Params { bl: 12 }, GS, 8.0) //~ PANIC "p8: the arms chosen by bl"
+}

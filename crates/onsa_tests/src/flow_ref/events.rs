@@ -12,8 +12,8 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::arm_reads::arm_rooted;
 use super::expr::{Frame, Stop};
-use super::flow::{Clock, Known, Seen, Step, clock_of, enter, stage};
-use super::hoist::{Kid, caret, field_of, kept, kids, made_at, source_clock, stage_of};
+use super::flow::{Asked, Clock, Known, Seen, Step, clock_in, clock_of, enter, stage};
+use super::hoist::{Kid, caret, field_of, kept, kids, kids_in, made_at, source_clock, stage_of};
 use super::rate::{Bound, chain_of};
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Body, Called, Stage, input_clock, output_stage};
@@ -30,17 +30,24 @@ fn bare_name(body: &Body, e: ExprId) -> bool {
 }
 
 /// Does `e` read one of the locals `chosen`?
-pub(super) fn reads_any(body: &Body, e: ExprId, chosen: &[LocalId]) -> bool {
+fn reads_any(body: &Body, e: ExprId, chosen: &[LocalId]) -> bool {
     matches!(body.target(e), Ok(Target::Local(l)) if body.names(e) && chosen.contains(l))
         || body.ast.sub_exprs(e).into_iter().any(|x| reads_any(body, x, chosen))
+}
+
+/// Does the end of the stage decide `x` (§11.3, S-1249): it holds a `^name` that counts, or reads a binding that one chooses (`chosen`, from [`chosen_bindings`])? The one judgment of "late": the plan (`Reg::is_late`), the snapshot
+/// of a delay (`reads_of_events`) and `chosen_bindings` itself ask it here.
+pub(super) fn reads_late(body: &Body, x: ExprId, chosen: &[LocalId]) -> bool {
+    caret(body, x) || reads_any(body, x, chosen)
 }
 
 /// The bindings of the arms of the `match`es and `match~`es in `e` that a `^name` chooses (S-1249): the object or a guard of any arm has a `^name`, or reads a binding that one chooses (the outer match comes first).
 pub(super) fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>) {
     if let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(e).kind {
         // SPEC-GAP(S-1323): a plain `match` whose guard alone reads the `^name` (its object does not) chooses its bindings, as one whose object does and as a `match~` does (§11.2); the text does not say so of a plain `match`. The reading is (1) of the register.
-        let reads = |x: ExprId, chosen: &[LocalId]| caret(body, x) || reads_any(body, x, chosen);
-        if reads(*scrutinee, chosen) || arms.iter().any(|a| a.guard.is_some_and(|g| reads(g, chosen))) {
+        if reads_late(body, *scrutinee, chosen)
+            || arms.iter().any(|a| a.guard.is_some_and(|g| reads_late(body, g, chosen)))
+        {
             for a in arms {
                 chosen.extend(body.pat_locals(a.pat).unwrap_or_default());
             }
@@ -361,7 +368,9 @@ impl<'a> Frame<'a> {
         chosen_bindings(&self.body, expr, &mut chosen);
         let base = self.run.as_ref().map_or(0, |r| r.replicas.len());
         let at = self.body.ast.expr(expr).span;
-        self.reads_of_events(known, (expr, &chosen, base), expr, &mut parts).map_err(|fault| Stop { fault, at })?;
+        let mut asked = Asked::default();
+        self.reads_of_events(&mut asked, known, (expr, &chosen, base), expr, &mut parts)
+            .map_err(|fault| Stop { fault, at })?;
         Ok(parts)
     }
 
@@ -369,6 +378,7 @@ impl<'a> Frame<'a> {
     /// the replicas a read is in below them are its own (`Snap`).
     fn reads_of_events(
         &mut self,
+        asked: &mut Asked,
         known: &Known,
         (root, chosen, base): (ExprId, &[LocalId], usize),
         e: ExprId,
@@ -377,11 +387,9 @@ impl<'a> Frame<'a> {
         let body = self.body;
         // A part in a `par` has a clock only with the index of the `par` (`clock_of` stops at it), so the part a stage kept says it is of an event clock.
         let kept = self.hoisted.get(&e).filter(|k| matches!(k.0, Clock::Event(_) | Clock::Const));
-        let event = matches!(clock_of(&body, known, root, e), Ok(Clock::Event(_)))
+        let event = matches!(clock_in(asked, &body, known, root, e), Ok(Clock::Event(_)))
             || kept.is_some_and(|k| matches!(k.0, Clock::Event(_)));
-        if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_))
-            || (event && (caret(&body, e) || reads_any(&body, e, chosen)))
-        {
+        if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) || (event && reads_late(&body, e, chosen)) {
             return Ok(());
         }
         // A part of an event clock that a stage kept is read as it is where the delay is written too, and so is a read that the delay around this one saved where it is written (`Clock::Const`: no part of a stage, `commit_from`). A part
@@ -404,7 +412,7 @@ impl<'a> Frame<'a> {
             }
         }
         // The parts of `e` with the clocks of the names in scope in each (an arm binding has the clock of the object, §11.5): `p * v` in the arm of `match x { v … }` is of `sample`, whatever `v` is read for.
-        let parts = kids(&body, known, root, e, Clock::Const)?;
+        let parts = kids_in(asked, &body, known, root, e, Clock::Const)?;
         // A read of a name in a `par` is looked up under the index of the replica that reads it (`Frame::eval`), so each replica is walked with its index (only a `par` that reads a name of an event: a `par` of a million replicas that reads `x` only is not).
         let reads = |x: ExprId, k: &Known| holds_event_read(&body, k, x);
         if matches!(body.ast.expr(e).kind, ExprKind::Par { .. }) && parts.iter().any(|kid| reads(kid.expr, &kid.known))
@@ -412,14 +420,14 @@ impl<'a> Frame<'a> {
             let at = body.ast.expr(e).span;
             let replica = |f: &mut Self| {
                 parts.iter().try_for_each(|kid| {
-                    f.reads_of_events(&kid.known, (root, chosen, base), kid.expr, out)
+                    f.reads_of_events(asked, &kid.known, (root, chosen, base), kid.expr, out)
                         .map_err(|fault| Stop { fault, at })
                 })
             };
             return self.replicate(e, |_: &()| 0, replica).map(drop).map_err(|stop| stop.fault);
         }
         for Kid { expr: x, known: inner, .. } in parts {
-            self.reads_of_events(&inner, (root, chosen, base), x, out)?;
+            self.reads_of_events(asked, &inner, (root, chosen, base), x, out)?;
         }
         Ok(())
     }

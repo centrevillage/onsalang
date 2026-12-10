@@ -420,7 +420,10 @@ impl<'a> Frame<'a> {
                 return Ok(());
             }
             ExprKind::If { .. } => return self.through_branches(e, at, |f, x| f.early_calls(x)).map(drop),
-            // S-1245: a `^name` in the object or a guard of a `match~` has no value here, and no call of an arm reads a binding of it (E0801). The calls of the arms are left to where the delay saves until the evaluator of W7-11 U2 (§11.3: where they are written).
+            // S-1245: a `^name` in the object or a guard of a `match~` has no value here, and no call of an arm reads a binding of it (E0801): the calls of the arms go where they are written (§11.3), in the order of the arms, with no binding.
+            ExprKind::Match { arms, tilde: Some(_), .. } if self.selects_with_feedback(e) => {
+                return arms.iter().try_for_each(|a| self.early_calls(a.body));
+            }
             ExprKind::Match { .. } if self.selects_with_feedback(e) => return Ok(()),
             ExprKind::Match { .. } => return self.through_arms(e, at, |f, x| f.early_calls(x)).map(drop),
             ExprKind::Par { body: inner, .. } => {

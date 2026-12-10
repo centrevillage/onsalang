@@ -1,0 +1,947 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.11"]
+
+// W8-06 Uc2/t: a fixed sample of generated flows (seed 7201, 40 asked for and the 24 that the checker keeps; the script is not kept). Each flow puts, in one flow, a delay of `sample` whose first argument reads the `^name`s of `init`, `block` and `sample`
+// (`q1`), then the call of an event source `gen_ev~(x)` that fires in the middle of the stage, then a delay of the event clock (`q2`) and a delay of `sample` that reads the event and its `^hd` (`q3`), with `if`, `match`, `match~`, `&&` / `||`,
+// guards and a `panic("boom")` inside: what the stage `sample` decides before and after the event, the end of the event stage and the end of `sample` do in one flow, with four configurations and two calls of 0 frames each.
+// There is no value derived by hand here: the flows panic in several places and stages, and the harness holds the evaluator to the interpreter, for the values of what it renders and for the place of each panic (`flow_ref`; a call that panics in the interpreter has the PANIC mark, put from its result at the time of writing).
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const NONE: [U32; 0] = []
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow pm7201_0000(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ ^hi { v1 if j > 2 => prev~(((match v1 { _ if (v1 == 5) && (j == 2) => 100 / (10 - v1), _ => v1 + 0 })) + x), v4 => prev~(((match ^hs { v5 if v5 < 2 => j + 1, _ => v4 + 1 })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((if bl < 5 { 100 / (10 - j) } else { (if (^hb < 2) && (^hd < 2) { 100 / (8 - ^hb) } else { ^hd + 1 }) })))
+  let q3 = prev~(((match~ (d at sample) { v1 if x == 10 => prev~(((100 / (8 - x)) + (v1 + 1)) + x), _ if j == 8 => prev~(((if ^hs > 10 { ^hb + 1 } else { panic("boom") })) + x), _ => prev~((^hs + 1) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0000 c0" {
+  let _ = pm7201_0000.render(pm7201_0000.Config { j: 0 }, pm7201_0000.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0000 c0"
+}
+
+test "pm7201_0000 c1" {
+  let _ = pm7201_0000.render(pm7201_0000.Config { j: 3 }, pm7201_0000.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0000 c1"
+}
+
+test "pm7201_0000 c2" {
+  let _ = pm7201_0000.render(pm7201_0000.Config { j: 7 }, pm7201_0000.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0000 c2"
+}
+
+test "pm7201_0000 c3" {
+  let _ = pm7201_0000.render(pm7201_0000.Config { j: 12 }, pm7201_0000.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0000 z0" {
+  let _ = pm7201_0000.render(pm7201_0000.Config { j: 3 }, pm7201_0000.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0000 z1" {
+  let _ = pm7201_0000.render(pm7201_0000.Config { j: 7 }, pm7201_0000.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0002(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~((100 / (8 - ^hs)) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~((((^hd + 0) + (100 / (5 - ^hd))) + (^hd + 1)))
+  let q3 = prev~(((if ^hi > 8 { (match j { _ => (d at sample) + 1 }) } else { (match j { v2 if !(bl > 10) => (match v2 { _ if (d at sample) > 10 => panic("boom"), v4 if ((d at sample) > 10) && (v4 == 10) => (^hd at sample) + 3, _ => 100 / (5 - x) }), v6 => (match v6 { _ if v6 < 2 => ^hs + 0, _ if (x > 0) && ((d at sample) < 5) => 100 / (5 - bl), _ => j + 0 }) }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0002 c0" {
+  let _ = pm7201_0002.render(pm7201_0002.Config { j: 0 }, pm7201_0002.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0002 c0"
+}
+
+test "pm7201_0002 c1" {
+  let _ = pm7201_0002.render(pm7201_0002.Config { j: 3 }, pm7201_0002.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0002 c1"
+}
+
+test "pm7201_0002 c2" {
+  let _ = pm7201_0002.render(pm7201_0002.Config { j: 7 }, pm7201_0002.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0002 c2"
+}
+
+test "pm7201_0002 c3" {
+  let _ = pm7201_0002.render(pm7201_0002.Config { j: 12 }, pm7201_0002.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0002 c3"
+}
+
+test "pm7201_0002 z0" {
+  let _ = pm7201_0002.render(pm7201_0002.Config { j: 3 }, pm7201_0002.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0002 z1" {
+  let _ = pm7201_0002.render(pm7201_0002.Config { j: 7 }, pm7201_0002.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0003(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((if ^hi == 5 { j + 0 } else { (match ^hs { _ => (match x { _ if ^hb > 10 => 100 / (10 - j), _ => j + 3 }) }) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ bl { _ if d == 8 => prev~(((match bl { _ if d > 8 => 100 / (8 - bl), _ => ^hd + 3 }))), v4 => prev~(((match v4 { _ if v4 == 5 => 100 / (5 - ^hb), v6 => 100 / (12 - v6) }))) })))
+  let q3 = prev~((((d at sample) + 0) + ((100 / (10 - (^hd at sample))) + (^hs + 1))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0003 c0" {
+  let _ = pm7201_0003.render(pm7201_0003.Config { j: 0 }, pm7201_0003.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0003 c0"
+}
+
+test "pm7201_0003 c1" {
+  let _ = pm7201_0003.render(pm7201_0003.Config { j: 3 }, pm7201_0003.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0003 c1"
+}
+
+test "pm7201_0003 c2" {
+  let _ = pm7201_0003.render(pm7201_0003.Config { j: 7 }, pm7201_0003.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0003 c2"
+}
+
+test "pm7201_0003 c3" {
+  let _ = pm7201_0003.render(pm7201_0003.Config { j: 12 }, pm7201_0003.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0003 c3"
+}
+
+test "pm7201_0003 z0" {
+  let _ = pm7201_0003.render(pm7201_0003.Config { j: 3 }, pm7201_0003.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0003 z1" {
+  let _ = pm7201_0003.render(pm7201_0003.Config { j: 7 }, pm7201_0003.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0005(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ ^hi { v1 if x > 0 => prev~(((match ^hs { _ if (^hs > 2) || (bl > 8) => 100 / (12 - v1), _ => v1 + 1 })) + x), _ => prev~(((match ^hb { _ if ^hb > 8 => ^hi + 0, _ => bl + 0 })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~((((^hb + 0) + (100 / (10 - ^hd))) + ((if (^hd < 0) && (^hb > 8) { j + 3 } else { j + 1 }))))
+  let q3 = prev~(((if x > 8 { (match bl { v1 if ^hi > 5 => (match v1 { v2 if j > 8 => v2 + 0, _ => 100 / (10 - (^hd at sample)) }), _ if (j > 0) && ((^hd at sample) > 0) => ^hs + 3, _ => (match x { _ => j + 0 }) }) } else { (100 / (10 - (^hd at sample))) + ((x + 0) + (x + 0)) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0005 c0" {
+  let _ = pm7201_0005.render(pm7201_0005.Config { j: 0 }, pm7201_0005.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0005 c0"
+}
+
+test "pm7201_0005 c1" {
+  let _ = pm7201_0005.render(pm7201_0005.Config { j: 3 }, pm7201_0005.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0005 c1"
+}
+
+test "pm7201_0005 c2" {
+  let _ = pm7201_0005.render(pm7201_0005.Config { j: 7 }, pm7201_0005.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0005 c2"
+}
+
+test "pm7201_0005 c3" {
+  let _ = pm7201_0005.render(pm7201_0005.Config { j: 12 }, pm7201_0005.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0005 c3"
+}
+
+test "pm7201_0005 z0" {
+  let _ = pm7201_0005.render(pm7201_0005.Config { j: 3 }, pm7201_0005.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0005 z1" {
+  let _ = pm7201_0005.render(pm7201_0005.Config { j: 7 }, pm7201_0005.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0006(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ x { v1 if j > 8 => prev~(((if !(^hs > 8) { (match v1 { _ if ^hs > 0 => 100 / (8 - j), _ if bl < 5 => v1 + 1, _ => v1 + 3 }) } else { (match ^hb { _ if ^hi > 10 => 100 / (10 - ^hb), _ if ^hi > 0 => 100 / (5 - bl), _ => ^hb + 3 }) })) + x), v8 => prev~(((match ^hb { _ if ^hi == 2 => (if (v8 == 2) && (x > 5) { 100 / (12 - v8) } else { ^hi + 1 }), v10 => (match v10 { v11 if bl > 2 => 100 / (12 - v11), _ => ^hi + 0 }) })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ ^hi { v1 if (^hd == 2) || (^hd < 2) => prev~(((match v1 { _ => ^hd + 0 }))), _ => prev~((^hd + 3)) })))
+  let q3 = prev~(((match~ (d at sample) { v1 => prev~(((match v1 { _ if !(v1 == 10) => (match v1 { _ if v1 == 10 => bl + 3, _ => v1 + 1 }), _ => bl + 0 })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0006 c0" {
+  let _ = pm7201_0006.render(pm7201_0006.Config { j: 0 }, pm7201_0006.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0006 c1" {
+  let _ = pm7201_0006.render(pm7201_0006.Config { j: 3 }, pm7201_0006.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0006 c1"
+}
+
+test "pm7201_0006 c2" {
+  let _ = pm7201_0006.render(pm7201_0006.Config { j: 7 }, pm7201_0006.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0006 c3" {
+  let _ = pm7201_0006.render(pm7201_0006.Config { j: 12 }, pm7201_0006.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0006 z0" {
+  let _ = pm7201_0006.render(pm7201_0006.Config { j: 3 }, pm7201_0006.Params { bl: 12 }, NONE, 8.0) //~ PANIC "pm7201_0006 z0"
+}
+
+test "pm7201_0006 z1" {
+  let _ = pm7201_0006.render(pm7201_0006.Config { j: 7 }, pm7201_0006.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0007(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~((prev~((^hs + 3) + x)) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((if ^hi == 8 { (match bl { _ => (match j { v2 => v2 + 1 }) }) } else { (match ^hd { _ if ^hi > 0 => panic("boom"), _ => (if (^hd > 8) && (^hi < 2) { 100 / (8 - d) } else { d + 1 }) }) })))
+  let q3 = prev~(((match~ (^hd at sample) { _ => prev~(((100 / (8 - ^hi)) + (^hs + 3)) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0007 c0" {
+  let _ = pm7201_0007.render(pm7201_0007.Config { j: 0 }, pm7201_0007.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0007 c1" {
+  let _ = pm7201_0007.render(pm7201_0007.Config { j: 3 }, pm7201_0007.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0007 c1"
+}
+
+test "pm7201_0007 c2" {
+  let _ = pm7201_0007.render(pm7201_0007.Config { j: 7 }, pm7201_0007.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0007 c2"
+}
+
+test "pm7201_0007 c3" {
+  let _ = pm7201_0007.render(pm7201_0007.Config { j: 12 }, pm7201_0007.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0007 c3"
+}
+
+test "pm7201_0007 z0" {
+  let _ = pm7201_0007.render(pm7201_0007.Config { j: 3 }, pm7201_0007.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0007 z1" {
+  let _ = pm7201_0007.render(pm7201_0007.Config { j: 7 }, pm7201_0007.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0008(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ ^hs { v1 if v1 == 8 => prev~(((match ^hb { v2 if (^hs > 5) && (v2 > 2) => (if v1 == 5 { ^hs + 0 } else { 100 / (8 - ^hs) }), v3 => (match v3 { _ if bl > 10 => 100 / (5 - x), _ if ^hb > 0 => ^hb + 0, _ => 100 / (5 - bl) }) })) + x), _ => prev~(((match x { _ if x > 2 => (match ^hs { v9 if (x < 10) && (v9 > 5) => ^hb + 1, _ => ^hi + 3 }), _ if ^hs == 0 => panic("boom"), _ => (if ^hs > 5 { ^hi + 0 } else { j + 1 }) })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ d { v1 if bl > 0 => prev~((v1 + 1)), v2 => prev~(((match j { _ if ^hb == 8 => ^hi + 0, v4 => (match ^hd { _ if (v2 == 0) && (^hi > 0) => v4 + 0, v6 => v6 + 1 }) }))) })))
+  let q3 = prev~(((^hd at sample) + 0) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0008 c0" {
+  let _ = pm7201_0008.render(pm7201_0008.Config { j: 0 }, pm7201_0008.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0008 c0"
+}
+
+test "pm7201_0008 c1" {
+  let _ = pm7201_0008.render(pm7201_0008.Config { j: 3 }, pm7201_0008.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0008 c1"
+}
+
+test "pm7201_0008 c2" {
+  let _ = pm7201_0008.render(pm7201_0008.Config { j: 7 }, pm7201_0008.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0008 c3" {
+  let _ = pm7201_0008.render(pm7201_0008.Config { j: 12 }, pm7201_0008.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0008 c3"
+}
+
+test "pm7201_0008 z0" {
+  let _ = pm7201_0008.render(pm7201_0008.Config { j: 3 }, pm7201_0008.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0008 z1" {
+  let _ = pm7201_0008.render(pm7201_0008.Config { j: 7 }, pm7201_0008.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0009(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match x { v1 if (j > 0) && (^hs < 0) => (match ^hs { _ if (v1 == 10) || (bl == 2) => 100 / (12 - v1), _ if bl < 5 => 100 / (8 - bl), _ => ^hb + 1 }), v5 => (if (v5 > 10) && (^hs < 10) { 100 / (10 - x) } else { ^hs + 0 }) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ ^hd { _ if (j > 10) || (^hd > 10) => prev~(((match ^hd { v2 if v2 > 5 => (if v2 > 10 { 100 / (5 - j) } else { ^hb + 3 }), _ => ^hd + 3 }))), _ if (^hd == 5) || (^hd > 8) => prev~((^hd + 1)), v5 => prev~(((match d { _ => (if v5 > 10 { ^hd + 3 } else { v5 + 3 }) }))) })))
+  let q3 = prev~(((match~ j { v1 if j > 5 => prev~(((match ^hb { v2 if (v2 > 0) && (^hi < 2) => (if v1 == 0 { panic("boom") } else { panic("boom") }), v3 => (match v3 { _ if (^hs < 0) && (^hi == 8) => 100 / (8 - v1), _ => (d at sample) + 0 }) })) + x), _ if (^hd at sample) < 10 => prev~((100 / (5 - (^hd at sample))) + x), v7 => prev~(((match x { _ => (match v7 { _ if !(v7 > 10) => ^hi + 3, _ => 100 / (8 - ^hi) }) })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0009 c0" {
+  let _ = pm7201_0009.render(pm7201_0009.Config { j: 0 }, pm7201_0009.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0009 c0"
+}
+
+test "pm7201_0009 c1" {
+  let _ = pm7201_0009.render(pm7201_0009.Config { j: 3 }, pm7201_0009.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0009 c1"
+}
+
+test "pm7201_0009 c2" {
+  let _ = pm7201_0009.render(pm7201_0009.Config { j: 7 }, pm7201_0009.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0009 c2"
+}
+
+test "pm7201_0009 c3" {
+  let _ = pm7201_0009.render(pm7201_0009.Config { j: 12 }, pm7201_0009.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0009 c3"
+}
+
+test "pm7201_0009 z0" {
+  let _ = pm7201_0009.render(pm7201_0009.Config { j: 3 }, pm7201_0009.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0009 z1" {
+  let _ = pm7201_0009.render(pm7201_0009.Config { j: 7 }, pm7201_0009.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0010(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match ^hs { v1 if (x > 8) && (^hs == 10) => (match ^hi { v2 => (match bl { _ if (x == 10) && (x > 5) => v1 + 3, v4 if (v2 == 8) && (^hi > 5) => 100 / (8 - v4), _ => x + 3 }) }), v6 if v6 < 2 => (match v6 { _ if ^hs > 10 => (match ^hs { v8 if (v6 < 8) || (v8 > 8) => x + 3, _ => 100 / (8 - ^hs) }), _ => (^hb + 1) + (^hb + 3) }), v11 => (if ^hi > 2 { (match ^hs { _ if v11 > 0 => 100 / (12 - ^hs), v13 if (v13 > 5) || (v11 == 8) => 100 / (12 - ^hi), _ => v11 + 3 }) } else { (if ^hb == 8 { 100 / (8 - v11) } else { bl + 3 }) }) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~((((if bl > 0 { (if ^hd == 5 { bl + 3 } else { ^hd + 3 }) } else { panic("boom") })) + ((match ^hd { v1 if ^hd > 8 => 100 / (5 - v1), v2 if (^hd > 5) && (v2 > 10) => (bl + 1) + (^hd + 0), _ => (100 / (8 - ^hd)) + (100 / (5 - j)) }))))
+  let q3 = prev~((j + 0) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0010 c0" {
+  let _ = pm7201_0010.render(pm7201_0010.Config { j: 0 }, pm7201_0010.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0010 c0"
+}
+
+test "pm7201_0010 c1" {
+  let _ = pm7201_0010.render(pm7201_0010.Config { j: 3 }, pm7201_0010.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0010 c1"
+}
+
+test "pm7201_0010 c2" {
+  let _ = pm7201_0010.render(pm7201_0010.Config { j: 7 }, pm7201_0010.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0010 c2"
+}
+
+test "pm7201_0010 c3" {
+  let _ = pm7201_0010.render(pm7201_0010.Config { j: 12 }, pm7201_0010.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0010 c3"
+}
+
+test "pm7201_0010 z0" {
+  let _ = pm7201_0010.render(pm7201_0010.Config { j: 3 }, pm7201_0010.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0010 z1" {
+  let _ = pm7201_0010.render(pm7201_0010.Config { j: 7 }, pm7201_0010.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0011(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((if (bl > 2) && (^hs > 0) { (match ^hs { _ => (match j { _ if bl < 0 => x + 1, _ => x + 3 }) }) } else { (match ^hs { _ if (^hs < 10) && (j < 2) => (match ^hs { _ => panic("boom") }), _ if j > 0 => (100 / (10 - ^hb)) + (^hb + 1), v7 => (match j { _ if x > 2 => v7 + 0, v9 => v9 + 3 }) }) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ ^hd { v1 if bl > 8 => prev~((100 / (5 - v1))), v2 if j > 8 => prev~(((match v2 { v3 if v2 == 8 => 100 / (12 - v3), _ => ^hd + 0 }))), v5 => prev~(((match d { v6 if v6 == 8 => 100 / (10 - d), _ => 100 / (5 - v5) }))) })))
+  let q3 = prev~(((match~ x { _ if (d at sample) > 8 => prev~(((d at sample) + 3) + x), _ => prev~(((match (^hd at sample) { _ => (d at sample) + 3 })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0011 c0" {
+  let _ = pm7201_0011.render(pm7201_0011.Config { j: 0 }, pm7201_0011.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0011 c0"
+}
+
+test "pm7201_0011 c1" {
+  let _ = pm7201_0011.render(pm7201_0011.Config { j: 3 }, pm7201_0011.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0011 c1"
+}
+
+test "pm7201_0011 c2" {
+  let _ = pm7201_0011.render(pm7201_0011.Config { j: 7 }, pm7201_0011.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0011 c2"
+}
+
+test "pm7201_0011 c3" {
+  let _ = pm7201_0011.render(pm7201_0011.Config { j: 12 }, pm7201_0011.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0011 z0" {
+  let _ = pm7201_0011.render(pm7201_0011.Config { j: 3 }, pm7201_0011.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0011 z1" {
+  let _ = pm7201_0011.render(pm7201_0011.Config { j: 7 }, pm7201_0011.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0014(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((if~ ^hs == 10 { prev~(((match ^hs { v1 if j == 0 => v1 + 3, _ => ^hi + 3 })) + x) } else { prev~(((^hi + 1) + (100 / (8 - ^hi))) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((if bl == 5 { (match ^hd { _ => bl + 3 }) } else { (if bl == 5 { panic("boom") } else { ^hb + 3 }) })))
+  let q3 = prev~(((match~ ^hi { v1 => prev~(((match j { v2 if v2 > 0 => (d at sample) + 1, _ if (^hb > 10) || (v1 > 2) => 100 / (12 - bl), v4 => v4 + 0 })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0014 c0" {
+  let _ = pm7201_0014.render(pm7201_0014.Config { j: 0 }, pm7201_0014.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0014 c1" {
+  let _ = pm7201_0014.render(pm7201_0014.Config { j: 3 }, pm7201_0014.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pm7201_0014 c2" {
+  let _ = pm7201_0014.render(pm7201_0014.Config { j: 7 }, pm7201_0014.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0014 c3" {
+  let _ = pm7201_0014.render(pm7201_0014.Config { j: 12 }, pm7201_0014.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0014 c3"
+}
+
+test "pm7201_0014 z0" {
+  let _ = pm7201_0014.render(pm7201_0014.Config { j: 3 }, pm7201_0014.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0014 z1" {
+  let _ = pm7201_0014.render(pm7201_0014.Config { j: 7 }, pm7201_0014.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0016(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ ^hs { _ => prev~(((if ^hb > 2 { ^hs + 3 } else { ^hs + 0 })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~((prev~(((match~ ^hd { v1 => prev~(((match ^hd { _ if v1 == 8 => v1 + 3, _ => 100 / (8 - ^hb) }))) })))))
+  let q3 = prev~(((match~ bl { v1 if (v1 < 8) && (v1 < 8) => prev~(((match ^hi { v2 if v1 > 10 => (100 / (5 - v2)) + ((d at sample) + 1), _ if x > 5 => bl + 3, v4 => (if (v4 > 5) && ((^hd at sample) > 10) { v1 + 3 } else { 100 / (12 - (d at sample)) }) })) + x), _ if (^hs < 2) || ((^hd at sample) > 10) => prev~((100 / (12 - (d at sample))) + x), _ => prev~(((match (^hd at sample) { _ => (if (d at sample) > 8 { (d at sample) + 1 } else { bl + 3 }) })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0016 c0" {
+  let _ = pm7201_0016.render(pm7201_0016.Config { j: 0 }, pm7201_0016.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0016 c1" {
+  let _ = pm7201_0016.render(pm7201_0016.Config { j: 3 }, pm7201_0016.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0016 c1"
+}
+
+test "pm7201_0016 c2" {
+  let _ = pm7201_0016.render(pm7201_0016.Config { j: 7 }, pm7201_0016.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0016 c3" {
+  let _ = pm7201_0016.render(pm7201_0016.Config { j: 12 }, pm7201_0016.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0016 z0" {
+  let _ = pm7201_0016.render(pm7201_0016.Config { j: 3 }, pm7201_0016.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0016 z1" {
+  let _ = pm7201_0016.render(pm7201_0016.Config { j: 7 }, pm7201_0016.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0019(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((if ^hi > 8 { (if x < 2 { bl + 0 } else { panic("boom") }) } else { 100 / (5 - ^hi) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~((100 / (5 - ^hd)))
+  let q3 = prev~((100 / (8 - ^hb)) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0019 c0" {
+  let _ = pm7201_0019.render(pm7201_0019.Config { j: 0 }, pm7201_0019.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0019 c0"
+}
+
+test "pm7201_0019 c1" {
+  let _ = pm7201_0019.render(pm7201_0019.Config { j: 3 }, pm7201_0019.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0019 c1"
+}
+
+test "pm7201_0019 c2" {
+  let _ = pm7201_0019.render(pm7201_0019.Config { j: 7 }, pm7201_0019.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0019 c2"
+}
+
+test "pm7201_0019 c3" {
+  let _ = pm7201_0019.render(pm7201_0019.Config { j: 12 }, pm7201_0019.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0019 c3"
+}
+
+test "pm7201_0019 z0" {
+  let _ = pm7201_0019.render(pm7201_0019.Config { j: 3 }, pm7201_0019.Params { bl: 12 }, NONE, 8.0) //~ PANIC "pm7201_0019 z0"
+}
+
+test "pm7201_0019 z1" {
+  let _ = pm7201_0019.render(pm7201_0019.Config { j: 7 }, pm7201_0019.Params { bl: 3 }, NONE, 8.0) //~ PANIC "pm7201_0019 z1"
+}
+
+pub flow pm7201_0021(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match ^hs { v1 if ^hi > 0 => (if v1 == 8 { (match v1 { _ => v1 + 0 }) } else { ^hi + 1 }), _ => 100 / (5 - bl) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ j { v1 => prev~(((match ^hi { _ if d > 0 => (match j { _ if bl < 5 => panic("boom"), v4 if (v4 > 2) || (^hb > 5) => 100 / (10 - v1), v5 => v5 + 3 }), v6 if (^hd > 8) || (v1 == 10) => (match v6 { _ => panic("boom") }), _ => v1 + 3 }))) })))
+  let q3 = prev~(((if (bl == 2) && ((d at sample) == 8) { (match (^hd at sample) { v1 if (v1 > 5) || ((d at sample) > 8) => (match j { v2 if v2 > 0 => 100 / (12 - (d at sample)), _ => v1 + 1 }), _ => (match (^hd at sample) { _ if ^hi > 2 => ^hs + 0, _ => (d at sample) + 0 }) }) } else { (match (d at sample) { v7 => (if v7 == 5 { x + 1 } else { 100 / (5 - (^hd at sample)) }) }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0021 c0" {
+  let _ = pm7201_0021.render(pm7201_0021.Config { j: 0 }, pm7201_0021.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0021 c0"
+}
+
+test "pm7201_0021 c1" {
+  let _ = pm7201_0021.render(pm7201_0021.Config { j: 3 }, pm7201_0021.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0021 c1"
+}
+
+test "pm7201_0021 c2" {
+  let _ = pm7201_0021.render(pm7201_0021.Config { j: 7 }, pm7201_0021.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0021 c2"
+}
+
+test "pm7201_0021 c3" {
+  let _ = pm7201_0021.render(pm7201_0021.Config { j: 12 }, pm7201_0021.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0021 c3"
+}
+
+test "pm7201_0021 z0" {
+  let _ = pm7201_0021.render(pm7201_0021.Config { j: 3 }, pm7201_0021.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0021 z1" {
+  let _ = pm7201_0021.render(pm7201_0021.Config { j: 7 }, pm7201_0021.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0025(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match x { _ if ^hi < 2 => (match ^hb { _ => ^hb + 1 }), _ => j + 3 })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ ^hi { v1 if (bl < 5) && (^hb == 10) => prev~(((match v1 { _ if !(j > 10) => (match ^hb { _ if ^hd > 0 => d + 0, _ => ^hd + 3 }), _ => ^hd + 1 }))), v6 => prev~(((match j { v7 if d > 10 => (if v7 == 5 { 100 / (12 - j) } else { 100 / (5 - v6) }), v8 => (match v6 { _ if ^hd > 5 => 100 / (12 - d), _ if v8 == 0 => v8 + 3, _ => ^hd + 1 }) }))) })))
+  let q3 = prev~(((match~ (d at sample) { v1 if !(bl == 2) => prev~(((if ((d at sample) > 5) || (v1 > 10) { panic("boom") } else { v1 + 1 })) + x), v2 => prev~(((match j { _ if (^hd at sample) > 5 => 100 / (5 - v2), _ => panic("boom") })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0025 c0" {
+  let _ = pm7201_0025.render(pm7201_0025.Config { j: 0 }, pm7201_0025.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0025 c0"
+}
+
+test "pm7201_0025 c1" {
+  let _ = pm7201_0025.render(pm7201_0025.Config { j: 3 }, pm7201_0025.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0025 c1"
+}
+
+test "pm7201_0025 c2" {
+  let _ = pm7201_0025.render(pm7201_0025.Config { j: 7 }, pm7201_0025.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0025 c2"
+}
+
+test "pm7201_0025 c3" {
+  let _ = pm7201_0025.render(pm7201_0025.Config { j: 12 }, pm7201_0025.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0025 c3"
+}
+
+test "pm7201_0025 z0" {
+  let _ = pm7201_0025.render(pm7201_0025.Config { j: 3 }, pm7201_0025.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0025 z1" {
+  let _ = pm7201_0025.render(pm7201_0025.Config { j: 7 }, pm7201_0025.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0026(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~((prev~(((match ^hi { v1 if (v1 == 0) || (^hs > 0) => (match bl { _ if ^hi < 8 => bl + 1, _ => panic("boom") }), _ => (match ^hb { _ => 100 / (5 - ^hb) }) })) + x)) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~((d + 1))
+  let q3 = prev~(((((match~ bl { _ if bl == 10 => prev~(((d at sample) + 1) + x), v2 => prev~((v2 + 1) + x) })) + ((100 / (12 - j)) + (^hb + 1))) + (((if ^hb > 0 { (^hd at sample) + 0 } else { panic("boom") })) + ((if ^hi > 2 { j + 1 } else { (d at sample) + 0 })))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0026 c0" {
+  let _ = pm7201_0026.render(pm7201_0026.Config { j: 0 }, pm7201_0026.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0026 c0"
+}
+
+test "pm7201_0026 c1" {
+  let _ = pm7201_0026.render(pm7201_0026.Config { j: 3 }, pm7201_0026.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pm7201_0026 c2" {
+  let _ = pm7201_0026.render(pm7201_0026.Config { j: 7 }, pm7201_0026.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0026 c3" {
+  let _ = pm7201_0026.render(pm7201_0026.Config { j: 12 }, pm7201_0026.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0026 c3"
+}
+
+test "pm7201_0026 z0" {
+  let _ = pm7201_0026.render(pm7201_0026.Config { j: 3 }, pm7201_0026.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0026 z1" {
+  let _ = pm7201_0026.render(pm7201_0026.Config { j: 7 }, pm7201_0026.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0027(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ bl { v1 if (^hs > 8) && (bl > 10) => prev~(((match ^hs { _ if (^hi > 5) || (^hs > 5) => v1 + 3, _ if (x > 5) && (v1 < 8) => ^hs + 0, v4 => 100 / (12 - v4) })) + x), _ if ^hb == 5 => prev~(((match bl { v6 => v6 + 0 })) + x), _ => prev~(((match ^hb { _ if ^hb > 8 => panic("boom"), _ if (^hs > 8) || (^hs < 5) => panic("boom"), v10 => v10 + 0 })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ ^hb { v1 if ^hb > 5 => prev~(((match j { v2 if (j < 5) && (v2 > 10) => v1 + 3, _ if (v1 > 2) && (^hd == 5) => v1 + 3, _ => panic("boom") }))), _ => prev~(((match d { _ => ^hi + 0 }))) })))
+  let q3 = prev~(((if j < 8 { (^hd at sample) + 3 } else { (match bl { v1 if ^hi > 2 => 100 / (12 - v1), _ => bl + 1 }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0027 c0" {
+  let _ = pm7201_0027.render(pm7201_0027.Config { j: 0 }, pm7201_0027.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0027 c0"
+}
+
+test "pm7201_0027 c1" {
+  let _ = pm7201_0027.render(pm7201_0027.Config { j: 3 }, pm7201_0027.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0027 c1"
+}
+
+test "pm7201_0027 c2" {
+  let _ = pm7201_0027.render(pm7201_0027.Config { j: 7 }, pm7201_0027.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0027 c2"
+}
+
+test "pm7201_0027 c3" {
+  let _ = pm7201_0027.render(pm7201_0027.Config { j: 12 }, pm7201_0027.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0027 c3"
+}
+
+test "pm7201_0027 z0" {
+  let _ = pm7201_0027.render(pm7201_0027.Config { j: 3 }, pm7201_0027.Params { bl: 12 }, NONE, 8.0) //~ PANIC "pm7201_0027 z0"
+}
+
+test "pm7201_0027 z1" {
+  let _ = pm7201_0027.render(pm7201_0027.Config { j: 7 }, pm7201_0027.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0028(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match x { _ => (match ^hs { v2 if j > 8 => 100 / (8 - v2), v3 if (v3 > 8) && (j > 5) => 100 / (12 - j), _ => ^hi + 3 }) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((if ^hd == 0 { (match ^hd { _ => 100 / (10 - d) }) } else { j + 3 })))
+  let q3 = prev~((100 / (10 - j)) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0028 c0" {
+  let _ = pm7201_0028.render(pm7201_0028.Config { j: 0 }, pm7201_0028.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0028 c1" {
+  let _ = pm7201_0028.render(pm7201_0028.Config { j: 3 }, pm7201_0028.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pm7201_0028 c2" {
+  let _ = pm7201_0028.render(pm7201_0028.Config { j: 7 }, pm7201_0028.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0028 c3" {
+  let _ = pm7201_0028.render(pm7201_0028.Config { j: 12 }, pm7201_0028.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0028 c3"
+}
+
+test "pm7201_0028 z0" {
+  let _ = pm7201_0028.render(pm7201_0028.Config { j: 3 }, pm7201_0028.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0028 z1" {
+  let _ = pm7201_0028.render(pm7201_0028.Config { j: 7 }, pm7201_0028.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0029(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ x { _ if (^hs > 8) && (bl < 8) => prev~(((match ^hs { v2 if (v2 > 2) && (^hb < 10) => 100 / (8 - ^hs), v3 if ^hb > 0 => v3 + 1, _ => 100 / (5 - x) })) + x), v5 => prev~(((match ^hs { v6 if v6 > 8 => ^hi + 0, _ if v5 == 8 => 100 / (8 - ^hs), _ => ^hb + 3 })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ j { _ if bl == 2 => prev~(((match j { v2 if v2 > 8 => (match d { _ if (^hd == 2) || (^hd > 0) => panic("boom"), _ => ^hd + 0 }), _ => j + 0 }))), v6 => prev~(((match ^hd { v7 if d > 5 => (match j { _ if (v7 < 5) && (v6 > 8) => 100 / (5 - ^hd), v9 if (v6 > 0) || (v9 > 8) => d + 3, _ => v7 + 0 }), _ if ^hi > 5 => (if v6 > 5 { 100 / (10 - bl) } else { ^hd + 0 }), v12 => (match d { _ if (j > 0) && (v12 == 8) => 100 / (12 - ^hi), _ if bl > 10 => panic("boom"), _ => j + 3 }) }))) })))
+  let q3 = prev~(((match~ ^hs { v1 if (^hs > 8) && (^hs > 0) => prev~(((match ^hb { v2 if v2 < 2 => (v1 + 1) + (^hb + 0), _ => (d at sample) + 3 })) + x), v4 if !(v4 > 10) => prev~(((if (^hi == 5) || (x > 2) { (match v4 { _ => 100 / (5 - v4) }) } else { (match ^hb { v6 if (v6 > 5) && (j == 0) => (d at sample) + 0, _ if (^hb == 2) && (^hi > 8) => x + 1, _ => j + 1 }) })) + x), v9 => prev~((((match ^hi { _ if ^hi > 2 => v9 + 1, _ if (v9 == 8) || (^hb == 10) => panic("boom"), v12 => 100 / (12 - v12) })) + ((100 / (8 - (d at sample))) + ((d at sample) + 3))) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0029 c0" {
+  let _ = pm7201_0029.render(pm7201_0029.Config { j: 0 }, pm7201_0029.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0029 c0"
+}
+
+test "pm7201_0029 c1" {
+  let _ = pm7201_0029.render(pm7201_0029.Config { j: 3 }, pm7201_0029.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0029 c1"
+}
+
+test "pm7201_0029 c2" {
+  let _ = pm7201_0029.render(pm7201_0029.Config { j: 7 }, pm7201_0029.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0029 c2"
+}
+
+test "pm7201_0029 c3" {
+  let _ = pm7201_0029.render(pm7201_0029.Config { j: 12 }, pm7201_0029.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0029 c3"
+}
+
+test "pm7201_0029 z0" {
+  let _ = pm7201_0029.render(pm7201_0029.Config { j: 3 }, pm7201_0029.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0029 z1" {
+  let _ = pm7201_0029.render(pm7201_0029.Config { j: 7 }, pm7201_0029.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0030(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ ^hb { v1 => prev~(((match ^hi { v2 if (v2 == 8) && (v2 == 0) => (match ^hi { v3 if (v1 < 8) && (bl == 8) => 100 / (12 - v3), _ => v2 + 0 }), _ => (if (^hs > 10) && (^hi > 8) { ^hb + 3 } else { ^hb + 0 }) })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ bl { v1 => prev~(((if ^hb == 10 { (match ^hb { _ if v1 > 0 => 100 / (5 - v1), _ => d + 3 }) } else { 100 / (10 - ^hb) }))) })))
+  let q3 = prev~(((if ^hs == 8 { (match ^hb { v1 if v1 > 5 => bl + 3, _ if ((^hd at sample) < 0) && (^hs > 8) => 100 / (5 - j), _ => 100 / (10 - ^hs) }) } else { (match (d at sample) { _ if ^hb > 5 => j + 0, v5 => v5 + 1 }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0030 c0" {
+  let _ = pm7201_0030.render(pm7201_0030.Config { j: 0 }, pm7201_0030.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0030 c1" {
+  let _ = pm7201_0030.render(pm7201_0030.Config { j: 3 }, pm7201_0030.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0030 c1"
+}
+
+test "pm7201_0030 c2" {
+  let _ = pm7201_0030.render(pm7201_0030.Config { j: 7 }, pm7201_0030.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0030 c3" {
+  let _ = pm7201_0030.render(pm7201_0030.Config { j: 12 }, pm7201_0030.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0030 z0" {
+  let _ = pm7201_0030.render(pm7201_0030.Config { j: 3 }, pm7201_0030.Params { bl: 12 }, NONE, 8.0) //~ PANIC "pm7201_0030 z0"
+}
+
+test "pm7201_0030 z1" {
+  let _ = pm7201_0030.render(pm7201_0030.Config { j: 7 }, pm7201_0030.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0031(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ x { v1 => prev~(((match v1 { _ => (match bl { _ if !(^hi < 2) => j + 3, _ => bl + 3 }) })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ d { v1 if ^hd < 8 => prev~(((match bl { v2 if v2 == 0 => 100 / (12 - j), v3 if v3 < 5 => v1 + 3, _ => bl + 3 }))), v5 => prev~(((if v5 > 0 { d + 1 } else { 100 / (10 - v5) }))) })))
+  let q3 = prev~(((if~ (d at sample) == 5 { prev~((^hb + 0) + x) } else { prev~(((if ^hb > 0 { (match ^hi { _ => (d at sample) + 3 }) } else { ^hi + 1 })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0031 c0" {
+  let _ = pm7201_0031.render(pm7201_0031.Config { j: 0 }, pm7201_0031.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0031 c1" {
+  let _ = pm7201_0031.render(pm7201_0031.Config { j: 3 }, pm7201_0031.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pm7201_0031 c2" {
+  let _ = pm7201_0031.render(pm7201_0031.Config { j: 7 }, pm7201_0031.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0031 c3" {
+  let _ = pm7201_0031.render(pm7201_0031.Config { j: 12 }, pm7201_0031.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0031 z0" {
+  let _ = pm7201_0031.render(pm7201_0031.Config { j: 3 }, pm7201_0031.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0031 z1" {
+  let _ = pm7201_0031.render(pm7201_0031.Config { j: 7 }, pm7201_0031.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0033(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match ^hs { _ => x + 0 })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ bl { v1 if ^hb > 0 => prev~(((match ^hb { _ if (v1 == 0) && (^hi == 0) => (if ^hd > 5 { 100 / (10 - ^hi) } else { ^hd + 1 }), v3 => 100 / (10 - v3) }))), v4 => prev~((((match ^hb { _ => 100 / (10 - ^hd) })) + ((match v4 { _ if ^hi == 10 => 100 / (8 - ^hd), _ if (d > 10) && (^hi == 2) => ^hi + 1, _ => panic("boom") })))) })))
+  let q3 = prev~((((match~ ^hb { _ if ^hb == 0 => prev~((bl + 0) + x), _ => prev~(((^hd at sample) + 0) + x) })) + ((match ^hs { v3 if (^hi > 8) || (v3 == 0) => v3 + 0, _ => ^hs + 0 }))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0033 c0" {
+  let _ = pm7201_0033.render(pm7201_0033.Config { j: 0 }, pm7201_0033.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0033 c0"
+}
+
+test "pm7201_0033 c1" {
+  let _ = pm7201_0033.render(pm7201_0033.Config { j: 3 }, pm7201_0033.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0033 c1"
+}
+
+test "pm7201_0033 c2" {
+  let _ = pm7201_0033.render(pm7201_0033.Config { j: 7 }, pm7201_0033.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0033 c2"
+}
+
+test "pm7201_0033 c3" {
+  let _ = pm7201_0033.render(pm7201_0033.Config { j: 12 }, pm7201_0033.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0033 c3"
+}
+
+test "pm7201_0033 z0" {
+  let _ = pm7201_0033.render(pm7201_0033.Config { j: 3 }, pm7201_0033.Params { bl: 12 }, NONE, 8.0) //~ PANIC "pm7201_0033 z0"
+}
+
+test "pm7201_0033 z1" {
+  let _ = pm7201_0033.render(pm7201_0033.Config { j: 7 }, pm7201_0033.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0038(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~(((match~ ^hi { v1 => prev~(((match j { _ if v1 > 0 => v1 + 0, _ => 100 / (5 - ^hs) })) + x) })) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((match~ d { v1 if ^hi == 2 => prev~(((match v1 { v2 => (if !(v2 == 10) { ^hi + 3 } else { panic("boom") }) }))), _ => prev~(((if (^hd == 10) && (^hi > 10) { (100 / (10 - ^hd)) + (^hb + 3) } else { ^hi + 0 }))) })))
+  let q3 = prev~(((if bl == 8 { (match ^hb { _ if ((d at sample) == 10) && ((^hd at sample) < 8) => (match ^hb { _ if !(j == 5) => bl + 3, _ => 100 / (5 - j) }), v4 if ^hb == 2 => (match bl { v5 if (x < 2) || (v4 > 5) => 100 / (12 - v5), _ if v4 == 10 => ^hb + 0, _ => (^hd at sample) + 1 }), _ => bl + 3 }) } else { (if (^hi > 5) && (j > 10) { (match (d at sample) { _ if !((^hd at sample) < 0) => (d at sample) + 1, _ => 100 / (5 - ^hb) }) } else { 100 / (8 - ^hi) }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0038 c0" {
+  let _ = pm7201_0038.render(pm7201_0038.Config { j: 0 }, pm7201_0038.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pm7201_0038 c1" {
+  let _ = pm7201_0038.render(pm7201_0038.Config { j: 3 }, pm7201_0038.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pm7201_0038 c2" {
+  let _ = pm7201_0038.render(pm7201_0038.Config { j: 7 }, pm7201_0038.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pm7201_0038 c3" {
+  let _ = pm7201_0038.render(pm7201_0038.Config { j: 12 }, pm7201_0038.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pm7201_0038 z0" {
+  let _ = pm7201_0038.render(pm7201_0038.Config { j: 3 }, pm7201_0038.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0038 z1" {
+  let _ = pm7201_0038.render(pm7201_0038.Config { j: 7 }, pm7201_0038.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pm7201_0039(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q1 = prev~((^hs + 0) + x)
+  let d: U32 = gen_ev~(x)
+  let q2 = prev~(((100 / (5 - ^hd)) + ((if (^hd > 5) && (^hb > 8) { ^hd + 3 } else { ^hb + 1 }))))
+  let q3 = prev~(((match~ ^hs { _ if (j > 0) || ((^hd at sample) < 10) => prev~(((match (^hd at sample) { v2 if (^hd at sample) == 5 => (match v2 { _ if j > 2 => v2 + 0, _ => x + 3 }), v5 => 100 / (12 - v5) })) + x), v6 if (d at sample) > 8 => prev~(((match ^hb { v7 if ^hb > 5 => (match v7 { v8 => v8 + 3 }), _ if (d at sample) == 10 => (if (d at sample) > 5 { j + 3 } else { 100 / (10 - (d at sample)) }), _ => (match v6 { _ if bl > 5 => 100 / (5 - (d at sample)), _ => ^hi + 1 }) })) + x), v13 => prev~(((match v13 { v14 if v13 < 5 => (if (d at sample) < 2 { 100 / (10 - v14) } else { ^hi + 3 }), v15 => (match (d at sample) { _ if ^hb < 10 => 100 / (12 - j), _ if v15 == 5 => 100 / (10 - (d at sample)), _ => panic("boom") }) })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  let hd: U32 = d * 3
+  q1 + q3 + (q2 at sample) + (hi - hi) + (hb - hb) + (hs - hs) + ((hd at sample) - (hd at sample))
+}
+
+test "pm7201_0039 c0" {
+  let _ = pm7201_0039.render(pm7201_0039.Config { j: 0 }, pm7201_0039.Params { bl: 0 }, GS, 8.0) //~ PANIC "pm7201_0039 c0"
+}
+
+test "pm7201_0039 c1" {
+  let _ = pm7201_0039.render(pm7201_0039.Config { j: 3 }, pm7201_0039.Params { bl: 12 }, GS, 8.0) //~ PANIC "pm7201_0039 c1"
+}
+
+test "pm7201_0039 c2" {
+  let _ = pm7201_0039.render(pm7201_0039.Config { j: 7 }, pm7201_0039.Params { bl: 3 }, GS, 8.0) //~ PANIC "pm7201_0039 c2"
+}
+
+test "pm7201_0039 c3" {
+  let _ = pm7201_0039.render(pm7201_0039.Config { j: 12 }, pm7201_0039.Params { bl: 7 }, GS, 8.0) //~ PANIC "pm7201_0039 c3"
+}
+
+test "pm7201_0039 z0" {
+  let _ = pm7201_0039.render(pm7201_0039.Config { j: 3 }, pm7201_0039.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pm7201_0039 z1" {
+  let _ = pm7201_0039.render(pm7201_0039.Config { j: 7 }, pm7201_0039.Params { bl: 3 }, NONE, 8.0)
+}
+
+// The two flows of R-583 that were left to check (seed 14 of the same kind of generator for a `par~` of three replicas whose delays have the conditional forms of `^hi`, `^hb`, `^hs` and the index; `pp14_0172` at the configuration `c1` and `pp14_0253`
+// at `c0` were where the break side found the evaluator and the interpreter to give other values): the same harness holds the evaluator to the interpreter here.
+
+pub flow pp14_0172(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = par~ i in 0 ..< 3 { prev~(((if ^hi == 5 { (if (j > 0) || (^hb > 2) { (match i + j { _ if j < 10 => i + 1, _ => i + j + 3 }) } else { 100 / (8 - i + j) }) } else { (match i { v3 if ^hb > 10 => (match ^hb { _ if (i + j < 0) && (v3 == 0) => bl + 3, _ => v3 + 0 }), _ => (match ^hs { v7 if v7 == 2 => j + 3, _ => x + 1 }) }) })) + x) }
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q[0] + q[1] * 1000 + q[2] * 1000000 + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "pp14_0172 c0" {
+  let _ = pp14_0172.render(pp14_0172.Config { j: 0 }, pp14_0172.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pp14_0172 c1" {
+  let _ = pp14_0172.render(pp14_0172.Config { j: 3 }, pp14_0172.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pp14_0172 c2" {
+  let _ = pp14_0172.render(pp14_0172.Config { j: 7 }, pp14_0172.Params { bl: 3 }, GS, 8.0)
+}
+
+test "pp14_0172 c3" {
+  let _ = pp14_0172.render(pp14_0172.Config { j: 12 }, pp14_0172.Params { bl: 7 }, GS, 8.0)
+}
+
+test "pp14_0172 z0" {
+  let _ = pp14_0172.render(pp14_0172.Config { j: 3 }, pp14_0172.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pp14_0172 z1" {
+  let _ = pp14_0172.render(pp14_0172.Config { j: 7 }, pp14_0172.Params { bl: 3 }, NONE, 8.0)
+}
+
+pub flow pp14_0253(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = par~ i in 0 ..< 3 { prev~(((match~ ^hi { _ if x < 10 => prev~(((match i + j { v2 => (match ^hb { _ if i < 2 => 100 / (5 - v2), _ => ^hs + 0 }) })) + x), v5 => prev~(((if i + j > 8 { (match v5 { _ if ^hb > 10 => ^hs + 0, _ if (v5 < 5) || (j == 2) => bl + 1, _ => ^hs + 1 }) } else { i + 3 })) + x) })) + x) }
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q[0] + q[1] * 1000 + q[2] * 1000000 + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "pp14_0253 c0" {
+  let _ = pp14_0253.render(pp14_0253.Config { j: 0 }, pp14_0253.Params { bl: 0 }, GS, 8.0)
+}
+
+test "pp14_0253 c1" {
+  let _ = pp14_0253.render(pp14_0253.Config { j: 3 }, pp14_0253.Params { bl: 12 }, GS, 8.0)
+}
+
+test "pp14_0253 c2" {
+  let _ = pp14_0253.render(pp14_0253.Config { j: 7 }, pp14_0253.Params { bl: 3 }, GS, 8.0) //~ PANIC "pp14_0253 c2"
+}
+
+test "pp14_0253 c3" {
+  let _ = pp14_0253.render(pp14_0253.Config { j: 12 }, pp14_0253.Params { bl: 7 }, GS, 8.0) //~ PANIC "pp14_0253 c3"
+}
+
+test "pp14_0253 z0" {
+  let _ = pp14_0253.render(pp14_0253.Config { j: 3 }, pp14_0253.Params { bl: 12 }, NONE, 8.0)
+}
+
+test "pp14_0253 z1" {
+  let _ = pp14_0253.render(pp14_0253.Config { j: 7 }, pp14_0253.Params { bl: 3 }, NONE, 8.0) //~ PANIC "pp14_0253 z1"
+}

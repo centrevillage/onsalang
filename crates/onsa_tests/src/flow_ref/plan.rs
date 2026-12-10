@@ -16,10 +16,10 @@ use std::rc::Rc;
 use onsa_sema::LocalId;
 use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
 
-use super::events::{chosen_bindings, reads_any};
+use super::events::{chosen_bindings, reads_late};
 use super::flow::{Asked, Clock, Known, Seen, clock_in};
 use super::hoist::{
-    Kid, Way, after, caret, cond_clock_in, early_ok, has_state, kept, kids_in, made_at, operands, seen_of_in, stage_in,
+    Kid, Way, after, cond_clock_in, early_ok, has_state, kept, kids_in, made_at, operands, seen_of_in, stage_in,
     tilde_chain, with_index,
 };
 use super::rate::chain_of;
@@ -164,9 +164,9 @@ impl Reg<'_> {
         path.is_some_and(|i| self.ways[i].late)
     }
 
-    /// Does the end of the stage decide `x` (a condition)? It reads a `^name`, or a binding that one chooses.
+    /// Does the end of the stage decide `x` (a condition or a part)?
     fn is_late(&self, x: ExprId) -> bool {
-        caret(&self.body, x) || reads_any(&self.body, x, &self.chosen)
+        reads_late(&self.body, x, &self.chosen)
     }
 
     /// The call `e` has work of its own (an instance, or a chain on one: `Frame::work_of`).
@@ -346,9 +346,12 @@ impl Reg<'_> {
                     self.walk(known, *c, g, p, out)?;
                     let (cc, late) = (cond_clock_in(&mut self.asked, &body, known, root, *c)?, self.is_late(*c));
                     g = after(g, cc);
+                    // Whether a later branch holds a part matters to a constant condition only (the walk of the later branches is for no other).
                     let mut under = false;
-                    for (x, _) in &links[n + 1..] {
-                        under = under || self.holds_part(known, *x, g, path)?;
+                    if cc == Clock::Const && g <= self.here {
+                        for (x, _) in &links[n + 1..] {
+                            under = under || self.holds_part(known, *x, g, path)?;
+                        }
                     }
                     if g > self.here || (cc == Clock::Const && !under) {
                         break;

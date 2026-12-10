@@ -593,7 +593,8 @@ pub(super) fn forget_early(f: &mut Frame, early: Vec<ExprId>) {
     }
 }
 
-/// May `x`, an operand that a stage written before a call (`keep_early`), be evaluated by the stage `here`: it is of this stage or an earlier one, and reads only what is made.
+/// May `x`, an operand that a stage written before a call (`keep_early`), be evaluated by the stage `here`: it is of this stage or an earlier one, and reads only what is made. It is what the plan decides (`plan.rs` registers an `Item::Keep` for the
+/// operand where it holds), the judgment that the run does not make again: `keep_early` asks only what the values of the run say.
 pub(super) fn early_ok(
     body: &Body,
     known: &Known,
@@ -752,6 +753,8 @@ pub(super) fn run_plan(
 }
 
 /// The read of a field of a name (`e`) that the tick `here` makes, where `free` and `arm_reads` reach it, whatever conditions stand round it (S-1197): one that reads a `^name` is made at the end of the stage.
+/// Only a `^name` in it defers it, not `reads_late`'s other half: a read of a binding that a `^name` chooses (`v.a` of the arm of a `match` whose guard reads `^hk`) is read only where a late step chooses it, which the end of the stage makes, so making it
+/// now or then is the same (`late_part_values_s1244`: f1 to f5 give the same values deferred).
 pub(super) fn make_field(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<(), Stop> {
     let stop = |fault| Stop { fault, at: f.body.ast.expr(e).span };
     if stage_of(&f.body, known, root, e).map_err(stop)? != here || !kept(&f.body, known, e).map_err(stop)? {
@@ -880,15 +883,14 @@ impl<'a> Frame<'a> {
             }
             // The pattern `n` matches and no arm before it is taken.
             Way::Guard { m, n } => {
-                let (arms, ty, at) = self.match_of(m)?;
                 if self.ask(m, n)?.is_some_and(|(t, _)| t < n) {
                     return Ok(());
                 }
                 let v = self.object(m)?;
-                if !self.arm(arms[n].pat, &v, ty, None, at)? {
+                if !self.takes(m, n, &v, false)? {
                     return Ok(());
                 }
-                let binds = self.pat_values(arms[n].pat)?;
+                let binds = self.pat_values(self.match_of(m)?.0[n].pat)?;
                 self.with_bindings(&[], binds, |f| go(f))
             }
             Way::Arm { m, n } => match self.ask(m, n + 1)? {
@@ -900,6 +902,8 @@ impl<'a> Frame<'a> {
                 let (arms, _, at) = self.match_of(m)?;
                 let locals = self.body.pat_locals(arms[n].pat).map_err(|fault| Stop { fault, at })?;
                 let asked = matches!(self.decided.0.get(&self.memo_key(m, usize::MAX)), Some(Memo::Object { asked, .. }) if *asked > n);
+                // `s.stage <= here` never sets the numbers of two event sources against each other (`Clock::Event(k)` is a source, not an order): the binding is of the clock of the object and the guards, which is `init` or `block` (below every
+                // event), a tick (above every one) or an event of the source the whole `match~` is of, since two sources in one `match~` meet only with a tick (E0815 else, §11.3), and then the binding is the tick's.
                 let bound = end.is_some_and(|(known, here)| {
                     locals.first().is_some_and(|l| known.get(l).is_some_and(|s| s.stage <= here))
                 });
@@ -941,6 +945,10 @@ impl<'a> Frame<'a> {
 
     /// The condition `n` of the `if~` `head`.
     fn link(&mut self, head: ExprId, n: usize) -> Result<bool, Stop> {
+        // The chain is walked only where the condition is not decided yet (the step `Link` asks all the conditions before it for each item under it).
+        if let Some(Memo::Truth(b)) = self.decided.0.get(&self.memo_key(head, n + 1)) {
+            return Ok(*b);
+        }
         let (links, _) =
             tilde_chain(&self.body, head).map_err(|fault| Stop { fault, at: self.body.ast.expr(head).span })?;
         self.truth_at((head, n + 1), links[n].0)
@@ -968,9 +976,16 @@ impl<'a> Frame<'a> {
         Ok(value)
     }
 
+    /// Does the arm `n` of the `match` `m` take the object `v`: its pattern matches (what it binds is put to the locals), and its guard holds when `guard`? The one place of the question for `ask` (the pattern and the guard) and the step `Guard` (the
+    /// pattern: the guard is what is under that step).
+    fn takes(&mut self, m: ExprId, n: usize, v: &Value, guard: bool) -> Result<bool, Stop> {
+        let (arms, ty, at) = self.match_of(m)?;
+        self.arm(arms[n].pat, v, ty, arms[n].guard.filter(|_| guard), at)
+    }
+
     /// The arms of the `match` `m` asked from the top up to the first `count` or the first that matches (the pattern, and the guard: S-623, S-1094 (1)): the arm taken so far, with what its pattern binds.
     fn ask(&mut self, m: ExprId, count: usize) -> Result<Taken, Stop> {
-        let (arms, ty, at) = self.match_of(m)?;
+        let (arms, _, at) = self.match_of(m)?;
         let key = self.memo_key(m, usize::MAX);
         self.object(m)?;
         loop {
@@ -982,7 +997,7 @@ impl<'a> Frame<'a> {
                 return Ok(taken.clone());
             }
             let (n, v) = (*asked, value.clone());
-            let hit = self.arm(arms[n].pat, &v, ty, arms[n].guard, at)?;
+            let hit = self.takes(m, n, &v, true)?;
             let found = if hit { Some((n, self.pat_values(arms[n].pat)?)) } else { None };
             if let Some(Memo::Object { asked, taken, .. }) = self.decided.0.get_mut(&key) {
                 (*asked, *taken) = (n + 1, found);

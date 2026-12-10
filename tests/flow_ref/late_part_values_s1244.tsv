@@ -1,0 +1,25 @@
+# flow_ref 1 source=tests/spec/flow_semantics/late_part_values_s1244.onsa tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
+@ m3: the part of the end of the event stage is made at each event with that event's value
+render late_part_values_s1244.m3 sr=0x41000000 cfg j=1 in x=[1 2 3 4 5 6 7]
+out=[0 0 11 11 21 41 41]
+@ m4: the field read of a ^name of an event's let is the value of the end of the stage
+render late_part_values_s1244.m4 sr=0x41000000 in x=[1 2 3 4 5 6 7]
+out=[0 1 20 3 40 5 50]
+@ m4 twin: the same values as the field read of a let of it
+render late_part_values_s1244.m4_let sr=0x41000000 in x=[1 2 3 4 5 6 7]
+out=[0 1 20 3 40 5 50]
+@ f1: the arm that ^hk chooses reads the field of its binding (the object's `a`, the other arm's `b`), and `x` is added after the read
+render late_part_values_s1244.f1 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
+out=[0 3 6 7 12 10 11 14]
+@ f2: the same without the sum
+render late_part_values_s1244.f2 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
+out=[0 2 4 4 8 5 5 7]
+@ f3: an inner match on the binding that ^hk chooses
+render late_part_values_s1244.f3 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
+out=[0 2 4 4 8 5 5 14]
+@ f4: two delays read the fields of the bindings of the same kind of match
+render late_part_values_s1244.f4 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
+out=[0 3 6 6 12 18 18 24]
+@ f5: in a par~, each replica reads the field of its binding
+render late_part_values_s1244.f5 sr=0x41000000 in x=[1 2 3 4 5 6 7 8]
+out=[0 4 8 8 16 11 11 15]

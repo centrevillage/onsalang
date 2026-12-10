@@ -1,0 +1,162 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.11"]
+
+// W8-06 Uc2/t: a part of an event clock that the end of its stage makes (§11.3: "`^名前` を書いたもの" and what is chosen by a binding that a `^name` chooses), each event again, and a field read of a `^name` of an event's `let`.
+// With `x` = 1 .. 7 the events of `gen_ev` are at `x` = 1, 2, 4, 5, 7 (`d` = `x` there; none at 3 and 6, where `d` keeps its last value).
+// m3: the arm of the `match~` on `^hi` (a `let` of `init`, `j` = 1, so `v` = 1) has the delay `prev~(d * 10 + v)`, whose first argument reads the binding that `^hi` chooses and the event `d`: it is a part of the end of the event stage, made at each event
+// with that event's `d` (the value that the event before made is not read again). At the event k the delay saves `d_k * 10 + 1` (11, 21, 41, 51, 71) and gives what it saved at the event before (0 first); the `match~` is that output, the outer delay
+// saves it at the end of each frame and gives it a frame later: the frames x = 1 .. 7 give 0, 0, 11, 11, 21, 41, 41.
+// m4: `(^s).v` is a field read of a `^name` of a `let` of the event, in the branch of a condition that `sample` decides (`x % 2 == 0`), which the field read does not wait for: it is made at each event (§11.3: "条件によらず、守りを付けずに刻みごとに読む"),
+// and, as it reads a `^name`, at the end of the event stage, after `s` is made (the value of the end of the stage, S-1244). The delay saves it at the even `x` (`10 * d` of the last event, d = 2, 4, 5: 20, 40, 50) and `x` at the odd: the frames
+// give 0, 1, 20, 3, 40, 5, 50. A read made where it is written would read the `s` of the event before. The twin reads the `let` `lv` of the field.
+// f1 .. f5: a `match` on the event `m` (a struct, `a` = `x` and `b` = `2 * x` at the events) whose guard reads `^hk` (`hk` is `m.a`, a `let` of the event), so the bindings of its arms are the ones that a `^name` chooses (§11.2): the arm
+// `v if ^hk > 4` is taken when `a` > 4 (`x` = 5, 7, 8), else `w => w.b`. The reads of the fields of the bindings (`v.a`, `w.b`) are of the pattern of their arm, made at the event whatever arm is taken (S-1247), and what reads them is made
+// at the end of the event stage, where `^hk` has its value. With `x` = 1 .. 8 the match gives, at the events, 2, 4, 8, 5, 7, 8 (the arm taken: `w.b` = 2, 4, 8, then `v.a` = 5, 7, 8) and the last of them between: 2, 4, 4, 8, 5, 5, 7, 8; the delays give them a frame later.
+//   f1: `x` is added after the match (so the delay saves 3, 6, 7, 12, 10, 11, 14, 16). f2: as it is. f3: an inner `match` on `v` with a struct pattern in the arm of the guard: `pb` (`b`) where `a` > 5 (`x` = 7, 8: 14, 16).
+//   f4: two delays with `v.a + 1` and `v.b + 2` in the arm. f5: a `par~` of two with `v.a + i`.
+
+const GS: [U32; 7] = [1, 2, 3, 4, 5, 6, 7]
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub struct E: Default {
+  v: U32 = 1,
+  q: U32,
+}
+
+pub flow m3(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~((match~ ^hi { v => prev~(d * 10 + v) }) at sample)
+  let hi: U32 = j
+  r
+}
+
+pub flow m4(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(if x % 2 == 0 { ((^s).v) at sample } else { x })
+  let s: E = E { v: d * 10, q: d }
+  r
+}
+
+pub flow m4_let(x: U32 at sample) -> U32 at sample {
+  let d: U32 = gen_ev~(x)
+  let r = prev~(if x % 2 == 0 { (^lv) at sample } else { x })
+  let s: E = E { v: d * 10, q: d }
+  let lv: U32 = s.v
+  r
+}
+
+test "m3: the part of the end of the event stage is made at each event with that event's value" {
+  let a = m3.render(m3.Config { j: 1 }, GS, 8.0)
+  let w: [U32; 7] = [0, 0, 11, 11, 21, 41, 41]
+  for i in 0 ..< 7 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "m4: the field read of a ^name of an event's let is the value of the end of the stage" {
+  let a = m4.render(GS, 8.0)
+  let w: [U32; 7] = [0, 1, 20, 3, 40, 5, 50]
+  for i in 0 ..< 7 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "m4 twin: the same values as the field read of a let of it" {
+  let a = m4_let.render(GS, 8.0)
+  let w: [U32; 7] = [0, 1, 20, 3, 40, 5, 50]
+  for i in 0 ..< 7 {
+    assert a.out[i] == w[i]
+  }
+}
+
+pub struct P: Default {
+  a: U32,
+  b: U32,
+}
+
+flow gen_p(x: U32 at sample) -> P at event {
+  if x % 3 != 0 { Some(P { a: x, b: x * 2 }) } else { None }
+}
+
+pub flow f1(x: U32 at sample) -> U32 at sample {
+  let m: P = gen_p~(x)
+  let r = prev~(((match m { v if ^hk > 4 => v.a, w => w.b }) at sample) + x)
+  let hk: U32 = m.a
+  r
+}
+
+pub flow f2(x: U32 at sample) -> U32 at sample {
+  let m: P = gen_p~(x)
+  let r = prev~((match m { v if ^hk > 4 => v.a, w => w.b }) at sample)
+  let hk: U32 = m.a
+  r
+}
+
+pub flow f3(x: U32 at sample) -> U32 at sample {
+  let m: P = gen_p~(x)
+  let r = prev~((match m { v if ^hk > 4 => match v { P { a: pa, b: pb } if pa > 5 => pb, _ => v.a }, w => w.b }) at sample)
+  let hk: U32 = m.a
+  r
+}
+
+pub flow f4(x: U32 at sample) -> U32 at sample {
+  let m: P = gen_p~(x)
+  let q = prev~((match m { v if ^hk > 4 => v.a + 1, w => w.b }) at sample)
+  let r = prev~((match m { v if ^hk > 4 => v.b + 2, w => w.a }) at sample)
+  let hk: U32 = m.a
+  q + r
+}
+
+pub flow f5(x: U32 at sample) -> U32 at sample {
+  let m: P = gen_p~(x)
+  let r = par~ i in 0 ..< 2 { prev~((match m { v if ^hk > 4 => v.a + i, w => w.b }) at sample) }
+  let hk: U32 = m.a
+  r[0] + r[1]
+}
+
+const GE: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+
+test "f1: the arm that ^hk chooses reads the field of its binding (the object's `a`, the other arm's `b`), and `x` is added after the read" {
+  let a = f1.render(GE, 8.0)
+  let w: [U32; 8] = [0, 3, 6, 7, 12, 10, 11, 14]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "f2: the same without the sum" {
+  let a = f2.render(GE, 8.0)
+  let w: [U32; 8] = [0, 2, 4, 4, 8, 5, 5, 7]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "f3: an inner match on the binding that ^hk chooses" {
+  let a = f3.render(GE, 8.0)
+  let w: [U32; 8] = [0, 2, 4, 4, 8, 5, 5, 14]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "f4: two delays read the fields of the bindings of the same kind of match" {
+  let a = f4.render(GE, 8.0)
+  let w: [U32; 8] = [0, 3, 6, 6, 12, 18, 18, 24]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "f5: in a par~, each replica reads the field of its binding" {
+  let a = f5.render(GE, 8.0)
+  let w: [U32; 8] = [0, 4, 8, 8, 16, 11, 11, 15]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
