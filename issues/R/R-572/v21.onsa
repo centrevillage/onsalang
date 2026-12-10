@@ -1,0 +1,12 @@
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+pub fn consume(move w: W, k: U32) uses {Alloc} {}
+pub fn move_argument_with_a_value_made_from_the_binding(move w: W) uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      consume(move w, bb.len())
+    },
+  }
+}
