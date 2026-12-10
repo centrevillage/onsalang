@@ -72,6 +72,11 @@ impl Seen {
     pub(super) fn both(c: Clock) -> Seen {
         Seen { stage: c, read: Some(c) }
     }
+
+    /// The clock the name is read at; a derived clock is one the evaluator has not.
+    pub(super) fn read_at(self) -> Result<Clock, Fault> {
+        self.read.ok_or(Fault::Unavailable("a clock the evaluator has not"))
+    }
 }
 
 pub(super) type Known = HashMap<LocalId, Seen>;
@@ -140,14 +145,15 @@ impl Ctx {
     }
 }
 
-/// What the local `l` has in the clocks where a name (`caret` false) or a `^name` (`caret` true) of it is read: the one judgment of `clock_of`, `hoist::stage_of` and `rate::entering` (D-15). A `^name` has what the
-/// `let` it reads has (§11.3, S-1249: "`^名前` で読む `let` … のクロックは、読む側の式のクロックを決める"). What `known` lacks is `Const`: a `let` that no clock has yet (a name of a loop that `ring_clock` is clocking enters nothing),
-/// and the binding of an arm inside `root` when `root` is clocked whole (its clock is that of the object and the guards, which `root` holds as operands, so it adds nothing to the join; a part of `root` that is clocked on
-/// its own gets the clock of the binding from `kids`, as `reads_of_events` does). Any other local without a clock is an internal error (a `^name` of one is `Const`).
-pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId, caret: bool) -> Result<Seen, Fault> {
+/// What the local `l` has in the clocks where a name or a `^name` of it is read: the one judgment of `clock_of`, `hoist::stage_of` and `rate::entering` (D-15). A `^name` has what the `let` it reads has (§11.3, S-1249: "`^名前` で読む `let` …
+/// のクロックは、読む側の式のクロックを決める"), so a name and a `^name` of a local are the same here, and one that has a stage and no clock to read at (a derived clock, `Seen::read`) is `Unavailable` to both.
+/// `known` has every `let` and input (`Inst::steps` clocks the `let`s that a step reads, a `^name` too, before it; `ring_clock` puts the names of a loop in `known` with `Const` while it clocks the loop: they enter nothing). What it lacks is the binding of an
+/// arm inside `root` when `root` is clocked whole (its clock is that of the object and the guards, which `root` holds as operands, so it adds nothing to the join; a part of `root` that is clocked on its own gets the clock of the binding from
+/// `kids`, as `reads_of_events` does). Any other local without a clock is an internal error.
+pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId) -> Result<Seen, Fault> {
     match known.get(&l) {
         Some(seen) => Ok(*seen),
-        None if caret || body.bound_within(l, root) => Ok(Seen::both(Clock::Const)),
+        None if body.bound_within(l, root) => Ok(Seen::both(Clock::Const)),
         None => Err(Fault::Internal("a local with no clock")),
     }
 }
@@ -212,13 +218,11 @@ pub(super) fn clock_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
         }
         // `^name` has the clock of the `let` it reads (§11.3: it decides the clock of the reader; a name of an event is read at the events of that name, `prev~(^d)` ticks when `d` gives one, §11.11).
         ExprKind::Feedback(_) => match body.target(e) {
-            Ok(Target::Local(l)) => Ok(seen_local(body, known, root, *l, true)?.read.unwrap_or(Clock::Const)),
+            Ok(Target::Local(l)) => seen_local(body, known, root, *l)?.read_at(),
             _ => Ok(Clock::Const),
         },
         ExprKind::Path(_) | ExprKind::Field { .. } if body.names(e) => match body.target(e)? {
-            Target::Local(l) => seen_local(body, known, root, *l, false)?
-                .read
-                .ok_or(Fault::Unavailable("a clock the evaluator has not")),
+            Target::Local(l) => seen_local(body, known, root, *l)?.read_at(),
             _ => Ok(Clock::Const),
         },
         _ => body.ast.sub_exprs(e).into_iter().try_fold(Clock::Const, |c, x| {

@@ -58,6 +58,22 @@ pub flow subj_caret(x: U32 at sample, k: U32 at init) -> U32 at sample {
   q
 }
 
+pub flow tilde_obj(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match~ ^h { v if v > 0 => (p * v) at sample, _ => (p at sample) + prev~(x) * 0 })
+  let d = gen_ev~(x)
+  let h: U32 = k
+  q
+}
+
+pub flow tilde_guard_obj(x: U32 at sample, k: U32 at init, j: U32 at init) -> U32 at sample {
+  let p = prev~(^d)
+  let q = prev~(match~ k { v if v > ^h => (p * v) at sample, _ => (p at sample) + prev~(x) * 0 })
+  let d = gen_ev~(x)
+  let h: U32 = j
+  q
+}
+
 test "S-1249: ^y of a let of sample makes (p * ^y) at sample an expression of sample, so p is the value where it is written" {
   // `y = x` is of `sample`, so `p * ^y` is of `sample` (§11.3: the clock of a `let` read by `^` decides the clock of the reader) and no part of an event clock: `p` is PB. Stored PB * x = 0 0 3 4 10 24 28 40 63.
   let a = direct.render(GS, 8.0)
@@ -108,5 +124,29 @@ test "S-1249: two lets that read each other, one of them reads ^y of a let of sa
   let wa: [U32; 8] = [0, 0, 1, 1, 2, 2, 4, 4]
   for i in 0 ..< 8 {
     assert a.out[i] == wa[i]
+  }
+}
+
+test "S-1249: a match~ whose object is ^h of init, with a guard on the binding: the arm that reads the binding is a part of the event clock that has a ^name (the value of the end of the stage)" {
+  // `v` is the binding of the object `^h` (`init`). k = 1: `v > 0` holds, the arm `(p * v) at sample` = PA * 1 (stored 0 1 1 2 4 4 5 7 7); k = 0: the arm `(p at sample) + prev~(x) * 0` = PB (stored 0 0 1 1 2 4 4 5 7).
+  let a = tilde_obj.render(tilde_obj.Config { k: 1 }, GS, 8.0)
+  let b = tilde_obj.render(tilde_obj.Config { k: 0 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 1, 1, 2, 4, 4, 5, 7]
+  let wb: [U32; 9] = [0, 0, 0, 1, 1, 2, 4, 4, 5]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
+  }
+}
+
+test "S-1249: a match~ whose object is of init and whose guard reads ^h: the binding is chosen by ^h (§11.2: the object or the guard), so the arm that reads it is a part of the end of the stage" {
+  // k = 3, j = 1: `v > ^h` holds, the arm `(p * v) at sample` = PA * 3 (stored 0 3 3 6 12 12 15 21 21); k = 1, j = 3: the guard fails, the arm `(p at sample) + prev~(x) * 0` = PB (stored 0 0 1 1 2 4 4 5 7).
+  let a = tilde_guard_obj.render(tilde_guard_obj.Config { k: 3, j: 1 }, GS, 8.0)
+  let b = tilde_guard_obj.render(tilde_guard_obj.Config { k: 1, j: 3 }, GS, 8.0)
+  let wa: [U32; 9] = [0, 0, 3, 3, 6, 12, 12, 15, 21]
+  let wb: [U32; 9] = [0, 0, 0, 1, 1, 2, 4, 4, 5]
+  for i in 0 ..< 9 {
+    assert a.out[i] == wa[i]
+    assert b.out[i] == wb[i]
   }
 }

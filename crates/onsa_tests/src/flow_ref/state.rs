@@ -21,7 +21,7 @@ use super::delay_mods::DelayMods;
 use super::expr::{Eval, Frame, LOW_STACK, Stop, evaluates};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, enter};
 use super::hoist::gather_args;
-use super::hoist::{caret, has_state};
+use super::hoist::{caret, has_state, walk_late};
 use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, n_of, on_tick, port_exprs};
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage};
@@ -122,6 +122,8 @@ pub(super) struct Save {
     keep: bool,
     /// A part that reads a `^name` (S-1244, `Frame::defer_part`): not stored in a cell but kept in its field (`Frame::hoisted`), as of the stage that made it.
     field: Option<Clock>,
+    /// The walk of a conditional form put off to the end of the stage (`Frame::defer_walk`): the save has `field` too, and keeps no value.
+    late: Option<Late>,
     /// The values the reads of an event it holds had where they are written (S-1240, §11.3): a name of an event and a part of an event clock that a stage kept, by the expression that reads it (one name may be read at the end of the stage in
     /// another place, where a `^name` in a condition chooses it), read so at the end of the stage, not the last ones.
     pub(super) snap_parts: Vec<super::events::Snap>,
@@ -131,6 +133,15 @@ pub(super) struct Save {
     resets: Vec<NodeKey>,
     /// Is the delay read already? Not while the calls in the conditions of its modifiers are done (`Frame::early_conditions`): an event they give puts it back before the read.
     placed: bool,
+}
+
+/// The walk that a stage put off to the end of the stage (`hoist::walk_late`): the clocks of the names there, the `let` it is a part of, and the clock of the stage and the guard on the way to it.
+#[derive(Clone)]
+struct Late {
+    known: Known,
+    root: ExprId,
+    here: Clock,
+    guard: Clock,
 }
 
 /// A delay whose `init` argument reads a `^name`: its node, the argument and the bindings it is read under.
@@ -166,6 +177,8 @@ pub struct Run {
     pub(super) set_out: Option<Value>,
     /// The number of the run of an event stage that this evaluation is in (`events::next_serial`): what a delay of an event gave in it is kept for it alone, as the time is for a delay of a tick.
     pub(super) serial: u64,
+    /// Is the walk at the end of its stage (`hoist::walk_late`)? The `^name`s of the stage have their values, so a condition on one is decided.
+    pub(super) ended: bool,
 }
 
 impl Run {
@@ -195,6 +208,7 @@ impl Run {
             emitted: Vec::new(),
             set_out: None,
             serial: 0,
+            ended: false,
         }
     }
 }
@@ -321,7 +335,7 @@ impl<'a> Frame<'a> {
         let key = self.key(e, Role::Delay);
         let slot = self.reserve_save(key.clone(), arg(Delay::SAVED)?, at)?;
         self.early_calls(arg(Delay::SAVED)?)?;
-        self.snapshot(slot, arg(Delay::SAVED)?);
+        self.snapshot(slot, arg(Delay::SAVED)?)?;
         let dc = match d.d_index() {
             Some(k) => Some(self.eval(arg(k)?)?),
             None => None,
@@ -343,6 +357,7 @@ impl<'a> Frame<'a> {
             q: 0,
             keep: true,
             field: None,
+            late: None,
             snap_parts: Vec::new(),
             reset: false,
             resets: Vec::new(),
@@ -356,7 +371,7 @@ impl<'a> Frame<'a> {
     pub(super) fn defer_part(&mut self, e: ExprId, here: Clock, known: &Known) -> Result<(), Stop> {
         let (key, at) = (self.key(e, Role::Delay), self.body.ast.expr(e).span);
         // The names of an event it reads are the values where they are written, a `^name` the end of the stage (S-1249).
-        let snap_parts = self.event_reads_in(known, e);
+        let snap_parts = self.event_reads_in(known, e)?;
         let run = self
             .run
             .as_mut()
@@ -371,7 +386,42 @@ impl<'a> Frame<'a> {
                 q: 0,
                 keep: true,
                 field: Some(here),
+                late: None,
                 snap_parts,
+                reset: false,
+                resets: Vec::new(),
+                placed: true,
+            });
+        }
+        Ok(())
+    }
+
+    /// The walk of `e`, a conditional form that the stage `here` stopped at because a condition of it reads a `^name` of a `let` of this stage (§11.3, the table of the order in a stage: a part chosen by a condition that has a `^name` is made at the end
+    /// of its stage, with what the delays save and in one order with them): done at the end of the stage, when the name has its value, by `hoist::walk_late`. Once for each replica in a stage.
+    pub(super) fn defer_walk(
+        &mut self,
+        e: ExprId,
+        known: &Known,
+        root: ExprId,
+        (here, guard): (Clock, Clock),
+    ) -> Result<(), Stop> {
+        let (key, at) = (self.key(e, Role::Delay), self.body.ast.expr(e).span);
+        let run = self
+            .run
+            .as_mut()
+            .ok_or(Stop { fault: Internal("a walk made at the end of a stage outside an instance"), at })?;
+        if !run.saves.iter().any(|s| s.late.is_some() && s.key == key) {
+            let (scope, late) = (run.scope.clone(), Late { known: known.clone(), root, here, guard });
+            run.saves.push(Save {
+                key,
+                expr: e,
+                scope,
+                call: None,
+                q: 0,
+                keep: true,
+                field: Some(here),
+                late: Some(late),
+                snap_parts: Vec::new(),
                 reset: false,
                 resets: Vec::new(),
                 placed: true,
@@ -479,7 +529,7 @@ impl<'a> Frame<'a> {
             let Some(save) = self.run.as_ref().ok_or(here(Internal("no run")))?.saves.get(next) else { break };
             let (key, expr, scope, call, q) = (save.key.clone(), save.expr, save.scope.clone(), save.call, save.q);
             let (keep, field, parts_snap, reset) = (save.keep, save.field, save.snap_parts.clone(), save.reset);
-            let inner = save.resets.clone();
+            let (inner, late) = (save.resets.clone(), save.late.clone());
             // The value the part had is stale: it is made again.
             if field.is_some() {
                 self.hoisted.get_mut(&expr).into_iter().for_each(|(_, kept)| drop(kept.remove(&key.replicas)));
@@ -495,9 +545,10 @@ impl<'a> Frame<'a> {
             for (e, rel, v) in parts_snap {
                 self.hoisted.entry(e).or_insert((Clock::Const, HashMap::new())).1.insert(at_key(&rel), v);
             }
-            let value = self.with_bindings(&key.replicas, scope, |f| match call {
-                Some(call) => f.eval_in_arms(call, expr),
-                None => f.eval(expr),
+            let value = self.with_bindings(&key.replicas, scope, |f| match (&late, call) {
+                (Some(l), _) => walk_late(f, &l.known, l.root, expr, (l.here, l.guard)).map(|()| Value::Unit),
+                (None, Some(call)) => f.eval_in_arms(call, expr),
+                (None, None) => f.eval(expr),
             });
             made.iter().for_each(|e| drop(self.hoisted.remove(e)));
             for (e, at, was) in was_parts {
@@ -510,7 +561,10 @@ impl<'a> Frame<'a> {
             }
             let value = value?;
             if let Some(clock) = field {
-                self.hoisted.entry(expr).or_insert((clock, HashMap::new())).1.insert(key.replicas.clone(), value);
+                // A walk keeps no value: the parts it made are kept as they were made.
+                if late.is_none() {
+                    self.hoisted.entry(expr).or_insert((clock, HashMap::new())).1.insert(key.replicas.clone(), value);
+                }
                 continue;
             }
             // The delays in what it saved come right after it (S-1154: a delay inside the argument of another is after it, before the ones written later).
@@ -1033,6 +1087,7 @@ impl<'a> Frame<'a> {
                     q,
                     keep: true,
                     field: None,
+                    late: None,
                     snap_parts: Vec::new(),
                     reset: false,
                     resets: Vec::new(),

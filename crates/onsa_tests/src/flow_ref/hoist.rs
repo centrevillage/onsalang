@@ -70,11 +70,11 @@ fn atom(body: &Body, e: ExprId) -> bool {
 /// Does `e` hold a `^name` that counts (§11.3, S-1249: "対象とガードの中の、入れ子の遅延の第 1 引数の中の `^名前` は、その遅延の出力なので数えない")? The `^name` in the first argument of a delay inside `e` is the output of that delay, not read by `e`:
 /// `prev~(^d)` is a delay of the clock of `d` and holds no `^name` that moves what it is in. (`feedback` is every `^name`, which the loops of the clocks follow.)
 pub(super) fn caret(body: &Body, e: ExprId) -> bool {
-    caret_where(body, e, &|_| true)
+    caret_where(body, e, &mut |_| true)
 }
 
 /// [`caret`] with a test of the `^name` itself: does `e` hold one that counts and that `test` takes?
-fn caret_where(body: &Body, e: ExprId, test: &dyn Fn(ExprId) -> bool) -> bool {
+fn caret_where(body: &Body, e: ExprId, test: &mut dyn FnMut(ExprId) -> bool) -> bool {
     if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_)) {
         return test(e);
     }
@@ -83,14 +83,41 @@ fn caret_where(body: &Body, e: ExprId, test: &dyn Fn(ExprId) -> bool) -> bool {
         (true, Ok(Called::Builtin(FlowBuiltin::Delay(_)))) => args_of(body, head).into_iter().nth(Delay::SAVED),
         _ => None,
     };
-    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret_where(body, x, test))
+    body.ast.sub_exprs(e).into_iter().any(|x| Some(x) != first && caret_where(body, x, &mut *test))
 }
 
-/// Does a condition of `e` (`conditions`: the condition of an `if`, the left side of `&&` / `||`, the object and the guards of a `match`) read a `^name` of a `let` that the stage `here` makes, or a later one? The value is not
-/// there where the walk is (S-1244: it is of the end of its stage), so what the condition chooses is not decided by this stage's walk: a branch or an arm is read where it is reached, by a stage after the `let` of the name.
-fn caret_late(body: &Body, known: &Known, root: ExprId, e: ExprId, here: Clock) -> bool {
-    let late = |c: ExprId| stage_of(body, known, root, c).is_ok_and(|s| s >= here);
-    conditions(body, e).into_iter().any(|c| caret_where(body, c, &late))
+/// Where the `^name`s that the conditions of `e` read (`conditions`: the condition of an `if`, the left side of `&&` / `||`, the object and the guards of a `match`) are made, against the stage `here`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Made {
+    Before,
+    Here,
+    After,
+}
+
+/// The latest of the stages that make the `^name`s the conditions of `e` read, against `here`. The value of one of a later stage is not there where the walk is, and one of this stage has it at the end of the stage only (S-1244: it is of the end of its
+/// stage), so what the condition chooses is decided there (§11.3, the table of the order in a stage: "その位置を選ぶ条件に `^名前` を書いたもの"); a branch or an arm is read where it is reached by a stage after the `let` of the name.
+fn caret_stage(body: &Body, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<Made, Fault> {
+    made_by(body, known, root, &conditions(body, e), here)
+}
+
+/// [`caret_stage`] of the expressions `parts` themselves.
+fn made_by(body: &Body, known: &Known, root: ExprId, parts: &[ExprId], here: Clock) -> Result<Made, Fault> {
+    let mut names = Vec::new();
+    for c in parts {
+        caret_where(body, *c, &mut |x| {
+            names.push(x);
+            false
+        });
+    }
+    let mut made = Made::Before;
+    for x in names {
+        made = made.max(match stage_of(body, known, root, x)?.cmp(&here) {
+            std::cmp::Ordering::Less => Made::Before,
+            std::cmp::Ordering::Equal => Made::Here,
+            std::cmp::Ordering::Greater => Made::After,
+        });
+    }
+    Ok(made)
 }
 
 pub(super) fn feedback(body: &Body, e: ExprId) -> bool {
@@ -171,12 +198,13 @@ pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> R
             parameter => Ok(parameter),
         },
         K::Path(_) | K::Field { .. } if body.names(e) => match body.target(e)? {
-            Target::Local(l) => Ok(seen_local(body, known, root, *l, false)?.stage),
+            Target::Local(l) => Ok(seen_local(body, known, root, *l)?.stage),
             _ => Ok(Clock::Const),
         },
         // S-1244 (§11.2, §11.3): `^name` is of the stage its name is made at (`clock_of` gives the clock it is read at), so a part of it in the first argument of a delay is made by that stage.
+        // SPEC-GAP(S-1326): the stage of a part that reads `^y` of a `let y = k at sample` (a value of `init` that `at` gives the clock `sample`, with no tick read): here the stage of the `let` (`init`), where the interpreter takes the clock `^y` is read at (`sample`).
         K::Feedback(_) => match body.target(e) {
-            Ok(Target::Local(l)) => Ok(seen_local(body, known, root, *l, true)?.stage),
+            Ok(Target::Local(l)) => Ok(seen_local(body, known, root, *l)?.stage),
             _ => Ok(Clock::Const),
         },
         _ => {
@@ -261,25 +289,55 @@ pub(super) fn made_at(body: &Body, e: ExprId, (clock, guard): (Clock, Clock)) ->
 /// does not look at which one is taken), and else it is evaluated where it is reached. Until W9-03 takes it at compile time (E0419 when it
 /// panics), so a constant condition that panics does so at the stage where such a part is made, else where it is read.
 fn decides(
-    body: &Body,
+    f: &mut Frame,
     known: &Known,
     root: ExprId,
     e: ExprId,
     (cc, g): (Clock, Clock),
-    here: Clock,
-) -> Result<bool, Fault> {
-    if g > here || caret_late(body, known, root, e, here) {
+    (here, guard): (Clock, Clock),
+) -> Result<bool, Stop> {
+    let (body, stop) = (f.body, |fault| Stop { fault, at: f.body.ast.expr(e).span });
+    if g > here {
         return Ok(false);
+    }
+    match caret_stage(&body, known, root, e, here).map_err(stop)? {
+        // A guard of a later stage (`match ^hi { v if v > ^hs => … }`, `g` is that of the object alone) has no value here.
+        Made::After => return Ok(false),
+        // The `^name` of a `let` of this stage has its value at the end of the stage: the condition is decided there (`walk_late`), and not by the walk, which is before the `let`.
+        Made::Here if !f.run.as_ref().is_some_and(|r| r.ended) => {
+            f.defer_walk(e, known, root, (here, guard))?;
+            return Ok(false);
+        }
+        _ => {}
     }
     if cc != Clock::Const {
         return Ok(true);
     }
-    for (x, k, kg) in kids(body, known, root, e, g)?.into_iter().skip(1) {
-        if makes(body, &k, root, x, here, kg)? {
+    for (x, k, kg) in kids(&body, known, root, e, g).map_err(stop)?.into_iter().skip(1) {
+        if makes(&body, &k, root, x, here, kg).map_err(stop)? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// The walk of `e` (a conditional form whose condition reads a `^name` of the stage `here`) at the end of the stage: the `^name`s have their values, so each condition is decided (`decides`), and the branch, arm or right side it takes is walked under the
+/// guard, as the walk of the stage would have done where `e` is written. The conditions are walked again, which makes nothing twice (a part that reads a `^name` is made at the end of the stage once, `defer_part`).
+pub(super) fn walk_late(
+    f: &mut Frame,
+    known: &Known,
+    root: ExprId,
+    e: ExprId,
+    (here, guard): (Clock, Clock),
+) -> Result<(), Stop> {
+    let was = f.run.as_mut().map(|r| std::mem::replace(&mut r.ended, true));
+    let mut early = Vec::new();
+    let done = descend(f, known, root, e, (here, guard), &mut early);
+    forget_early(f, early);
+    if let (Some(run), Some(was)) = (f.run.as_mut(), was) {
+        run.ended = was;
+    }
+    done
 }
 
 /// Does the stage `here` make a part of `e` (or of the parts in it)? The walk of [`walk`] without the values and the conditions' truth.
@@ -803,7 +861,7 @@ fn descend(
             walk(f, known, root, *cond, here, guard)?;
             let cc = cond_clock(&body, known, root, *cond).map_err(stop)?;
             let g = guard.max(cc);
-            if decides(&body, known, root, e, (cc, g), here).map_err(stop)? {
+            if decides(f, known, root, e, (cc, g), (here, guard))? {
                 let taken = if f.truth(*cond, span)? { Some(*then) } else { *else_ };
                 if let Some(b) = taken {
                     walk(f, known, root, b, here, g)?;
@@ -839,9 +897,7 @@ fn descend(
             walk(f, known, root, *lhs, here, guard)?;
             let cc = cond_clock(&body, known, root, *lhs).map_err(stop)?;
             let g = guard.max(cc);
-            if decides(&body, known, root, e, (cc, g), here).map_err(stop)?
-                && f.truth(*lhs, span)? == (*op == BinOp::And)
-            {
+            if decides(f, known, root, e, (cc, g), (here, guard))? && f.truth(*lhs, span)? == (*op == BinOp::And) {
                 walk(f, known, root, *rhs, here, g)?;
             }
             Ok(())
@@ -851,7 +907,7 @@ fn descend(
             let sc = seen_of(&body, known, root, *scrutinee).map_err(stop)?;
             let cc = cond_clock(&body, known, root, *scrutinee).map_err(stop)?;
             let mut acc = guard.max(cc);
-            if !decides(&body, known, root, e, (cc, acc), here).map_err(stop)? {
+            if !decides(f, known, root, e, (cc, acc), (here, guard))? {
                 return Ok(());
             }
             let v = f.eval(*scrutinee)?;
@@ -891,7 +947,8 @@ fn descend(
             let sc = seen_of(&body, known, root, *scrutinee).map_err(stop)?;
             let mut acc = guard.max(cond_clock(&body, known, root, *scrutinee).map_err(stop)?);
             // A `^name` in the object or a guard has no value yet where the walk is (S-1244): what it chooses is decided where the part is made, at the end of the stage.
-            let mut deciding = acc <= here && !caret(&body, *scrutinee);
+            let mut deciding =
+                acc <= here && made_by(&body, known, root, &[*scrutinee], here).map_err(stop)? == Made::Before;
             let (v, ty) = (if deciding { Some(f.eval(*scrutinee)?) } else { None }, body.ty(*scrutinee).map_err(stop)?);
             if let Some(v) = &v {
                 arm_reads::arm_reads(f, known, root, e, v, here)?;
@@ -908,6 +965,11 @@ fn descend(
                     if feedback(&body, g) { Ok(c.max(stage_of(&body, &seen, root, g)?)) } else { Ok(c) }
                 });
                 let gc = gc.transpose().map_err(stop)?;
+                // The value of a `^name` of a stage before this one is there where the walk is (S-1244): the guard is decided by it.
+                let there = match arm.guard {
+                    Some(g) => made_by(&body, &seen, root, &[g], here).map_err(stop)? == Made::Before,
+                    None => true,
+                };
                 if let (true, None, Some(v)) = (deciding, &taken, &v) {
                     if f.arm(arm.pat, v, ty, None, span)? {
                         let mine = f.pat_values(arm.pat)?;
@@ -915,7 +977,7 @@ fn descend(
                             None => taken = Some((n, mine)),
                             Some(g) => {
                                 walk(f, &seen, root, g, here, acc)?;
-                                if gc.is_some_and(|c| c <= here) && !feedback(&body, g) && f.truth(g, span)? {
+                                if gc.is_some_and(|c| c <= here) && there && f.truth(g, span)? {
                                     taken = Some((n, mine));
                                 }
                             }
@@ -924,7 +986,7 @@ fn descend(
                 }
                 if let Some(c) = gc {
                     (acc, bound) = (acc.max(c), bound.max(c));
-                    deciding = deciding && acc <= here && !arm.guard.is_some_and(|g| feedback(&body, g));
+                    deciding = deciding && acc <= here && there;
                 }
                 let mut inner = known.clone();
                 inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));

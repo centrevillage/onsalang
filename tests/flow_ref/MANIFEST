@@ -7,7 +7,9 @@ file branches_plain.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 wait
 file branches_plain_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file branches_tilde.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file bursts_values.tsv rows=227 tests=13 evaluated=12 unavailable=0 skipped=1 waiting=0
-file caret_let_clock_values.tsv rows=20 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file caret_condition_panic_stage.tsv rows=49 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
+file caret_let_at_clock_values.tsv rows=18 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file caret_let_clock_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file caret_read_at_slow_values.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file chain_blocks_delay.tsv rows=36 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file chain_blocks_inputs.tsv rows=18 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
@@ -146,6 +148,7 @@ file par_closed_continuation.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipp
 file par_closed_edges.tsv rows=29 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file par_closed_forms.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file par_closed_module.tsv rows=15 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+file par_event_reads_caret_values.tsv rows=29 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file par_in_a_match_guard.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_in_plain_branches.tsv rows=43 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file par_lookback.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
@@ -227,4 +230,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=228 rows=9773 tests=1703 evaluated=1640 unavailable=2 skipped=61 waiting=2
+total files=231 rows=9879 tests=1734 evaluated=1671 unavailable=2 skipped=61 waiting=2

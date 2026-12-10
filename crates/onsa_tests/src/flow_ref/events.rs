@@ -12,7 +12,7 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::arm_reads::arm_rooted;
 use super::expr::{Frame, Stop};
-use super::flow::{Clock, Known, Step, clock_of, enter, stage};
+use super::flow::{Clock, Known, Seen, Step, clock_of, enter, stage};
 use super::hoist::{caret, field_of, kept, kids, made_at, source_clock, stage_of};
 use super::rate::{Bound, chain_of};
 use super::scalar::{Fault, Fault::Internal};
@@ -38,6 +38,7 @@ fn reads_any(body: &Body, e: ExprId, chosen: &[LocalId]) -> bool {
 /// The bindings of the arms of the `match`es and `match~`es in `e` that a `^name` chooses (S-1249): the object or a guard of any arm has a `^name`, or reads a binding that one chooses (the outer match comes first).
 fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>) {
     if let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(e).kind {
+        // SPEC-GAP(S-1323): a plain `match` whose guard alone reads the `^name` (its object does not) chooses its bindings, as one whose object does and as a `match~` does (§11.2); the text does not say so of a plain `match`. The reading is (1) of the register.
         let reads = |x: ExprId, chosen: &[LocalId]| caret(body, x) || reads_any(body, x, chosen);
         if reads(*scrutinee, chosen) || arms.iter().any(|a| a.guard.is_some_and(|g| reads(g, chosen))) {
             for a in arms {
@@ -325,29 +326,51 @@ impl<'a> Frame<'a> {
 
     /// What the delay saved at `slot` reads of the names of an event, as they are where the delay is written (S-1240, §11.3, S-1249): every read but a `^name` and a part of an event clock that has one (that is made at the end of the stage), wherever it is written
     /// (a branch, a guard, the right side of `&&`, an arm, a part of a slower clock): the place of a read is where it is written, whatever the condition that chooses it reads. The first argument of a delay in it is the same: the place is the one of the outer.
-    pub(super) fn snapshot(&mut self, slot: usize, expr: ExprId) {
-        let parts = self.event_reads(expr);
+    pub(super) fn snapshot(&mut self, slot: usize, expr: ExprId) -> Result<(), Stop> {
+        let parts = self.event_reads(expr)?;
         if let Some(save) = self.run.as_mut().and_then(|r| r.save_mut(slot)) {
             save.snap_parts = parts;
         }
+        Ok(())
     }
 
     /// The reads of the names of an event in `expr` and what they are now (S-1240): for a delay that saves `expr`, and for a part of a slower clock that reads a `^name` and is made at the end of its stage (S-1249: the `p` of `(p at (sample / 4)) * 2 + ^k`).
-    pub(super) fn event_reads(&self, expr: ExprId) -> Vec<Snap> {
+    /// The locals of the `par~`s and the arms the evaluation is in are in the run's scope, not in the clocks of the steps. The index of a `par~` is of `init` (§11.5); the binding of an arm of a `match~` has the clock its object and guards gave it, which the
+    /// run does not keep, and is given `init` as well (not its clock when the object is an event's; no case reads the difference).
+    pub(super) fn event_reads(&mut self, expr: ExprId) -> Result<Vec<Snap>, Stop> {
         let known = self.run.as_ref().and_then(|r| r.steps.clone()).and_then(|s| s.first().map(|s| s.known.clone()));
-        known.map_or_else(Vec::new, |known| self.event_reads_in(&known, expr))
+        let scope: Vec<LocalId> =
+            self.run.as_ref().map(|r| r.scope.iter().map(|(l, _)| *l).collect()).unwrap_or_default();
+        let Some(known) = known else { return Ok(Vec::new()) };
+        if scope.is_empty() {
+            return self.event_reads_in(&known, expr);
+        }
+        let mut known = (*known).clone();
+        for l in scope {
+            known.entry(l).or_insert(Seen::both(Clock::Init));
+        }
+        self.event_reads_in(&known, expr)
     }
 
     /// [`Self::event_reads`] with the clocks of the names `known` as the walk that reaches `expr` has them (the index of a `par` around it too).
-    pub(super) fn event_reads_in(&self, known: &Known, expr: ExprId) -> Vec<Snap> {
+    pub(super) fn event_reads_in(&mut self, known: &Known, expr: ExprId) -> Result<Vec<Snap>, Stop> {
         let (mut parts, mut chosen) = (Vec::new(), Vec::new());
         chosen_bindings(&self.body, expr, &mut chosen);
-        self.reads_of_events(known, (expr, &chosen), expr, &mut parts);
-        parts
+        let base = self.run.as_ref().map_or(0, |r| r.replicas.len());
+        let at = self.body.ast.expr(expr).span;
+        self.reads_of_events(known, (expr, &chosen, base), expr, &mut parts).map_err(|fault| Stop { fault, at })?;
+        Ok(parts)
     }
 
-    /// `root` and the bindings of the arms that a `^name` chooses (S-1249); a part of an event clock that reads one is made at the end of the stage whole, as one that has a `^name` is.
-    fn reads_of_events(&self, known: &Known, (root, chosen): (ExprId, &[LocalId]), e: ExprId, out: &mut Vec<Snap>) {
+    /// `root` and the bindings of the arms that a `^name` chooses (S-1249); a part of an event clock that reads one is made at the end of the stage whole, as one that has a `^name` is. `base` is the number of the replicas of the `par~`s the delay is in:
+    /// the replicas a read is in below them are its own (`Snap`).
+    fn reads_of_events(
+        &mut self,
+        known: &Known,
+        (root, chosen, base): (ExprId, &[LocalId], usize),
+        e: ExprId,
+        out: &mut Vec<Snap>,
+    ) -> Result<(), Fault> {
         let body = self.body;
         // A part in a `par` has a clock only with the index of the `par` (`clock_of` stops at it), so the part a stage kept says it is of an event clock.
         let kept = self.hoisted.get(&e).filter(|k| matches!(k.0, Clock::Event(_) | Clock::Const));
@@ -356,7 +379,7 @@ impl<'a> Frame<'a> {
         if matches!(body.ast.expr(e).kind, ExprKind::Feedback(_))
             || (event && (caret(&body, e) || reads_any(&body, e, chosen)))
         {
-            return;
+            return Ok(());
         }
         // A part of an event clock that a stage kept is read as it is where the delay is written too, and so is a read that the delay around this one saved where it is written (`Clock::Const`: no part of a stage, `commit_from`). A part
         // in a `par` has a value for each replica, all of them are read (S-1140).
@@ -364,26 +387,41 @@ impl<'a> Frame<'a> {
         if let Some(k) = kept {
             let before = out.len();
             out.extend(
-                k.1.iter()
-                    .filter(|(r, _)| r.starts_with(&replicas))
-                    .map(|(r, v)| (e, r[replicas.len()..].to_vec(), v.clone())),
+                k.1.iter().filter(|(r, _)| r.starts_with(&replicas)).map(|(r, v)| (e, r[base..].to_vec(), v.clone())),
             );
             if out.len() > before {
-                return;
+                return Ok(());
             }
         }
         if let (true, Ok(Target::Local(l))) = (body.names(e), body.target(e)) {
             let read = known.get(l).and_then(|s| s.read);
             if let (Some(Clock::Event(_)), Some(v)) = (read, self.locals.get(l)) {
-                out.push((e, Vec::new(), v.clone()));
+                out.push((e, replicas[base..].to_vec(), v.clone()));
             }
         }
         // The parts of `e` with the clocks of the names in scope in each (an arm binding has the clock of the object, §11.5): `p * v` in the arm of `match x { v … }` is of `sample`, whatever `v` is read for.
-        // (A part inside a `par` has no clock without the index of the `par`, which `known` has not here (`clock_of` stops at it): its operands are read with the clocks `known` has.)
-        let parts = kids(&body, known, root, e, Clock::Const)
-            .unwrap_or_else(|_| body.ast.sub_exprs(e).into_iter().map(|x| (x, known.clone(), Clock::Const)).collect());
-        for (x, inner, _) in parts {
-            self.reads_of_events(&inner, (root, chosen), x, out);
+        let parts = kids(&body, known, root, e, Clock::Const)?;
+        // A read of a name in a `par` is looked up under the index of the replica that reads it (`Frame::eval`), so each replica is walked with its index (only a `par` that reads a name of an event: a `par` of a million replicas that reads `x` only is not).
+        let reads = |x: ExprId, k: &Known| holds_event_read(&body, k, x);
+        if matches!(body.ast.expr(e).kind, ExprKind::Par { .. }) && parts.iter().any(|(x, k, _)| reads(*x, k)) {
+            let at = body.ast.expr(e).span;
+            let replica = |f: &mut Self| {
+                parts.iter().try_for_each(|(x, inner, _)| {
+                    f.reads_of_events(inner, (root, chosen, base), *x, out).map_err(|fault| Stop { fault, at })
+                })
+            };
+            return self.replicate(e, |_: &()| 0, replica).map(drop).map_err(|stop| stop.fault);
         }
+        for (x, inner, _) in parts {
+            self.reads_of_events(&inner, (root, chosen, base), x, out)?;
+        }
+        Ok(())
     }
+}
+
+/// Does `e` read a name of an event (a local that `known` gives an event clock)?
+fn holds_event_read(body: &Body, known: &Known, e: ExprId) -> bool {
+    let event = matches!(body.target(e), Ok(Target::Local(l)) if body.names(e)
+        && matches!(known.get(l).and_then(|s| s.read), Some(Clock::Event(_))));
+    event || body.ast.sub_exprs(e).into_iter().any(|x| holds_event_read(body, known, x))
 }

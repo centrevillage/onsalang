@@ -1,0 +1,134 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§9.2", "§11.5"]
+
+// The stage of a `panic` in a condition position (a branch of an `if`, an arm of a `match`, the right side of `&&`) of the first argument of a delay, when the condition that chooses it reads a `^name` (§11.3): "条件の位置の中の定数のクロックの式は、
+// その位置を選ぶ条件が決まる段で、条件が成り立つときだけ評価する" and the table of the order in a stage: the part of the first argument of a delay that is of a stage slower than the delay, and that a condition with a `^名前` chooses, is evaluated "その部分式の段の終わりに".
+// `init` の段の式の panic は `init` で起きる (§11.3), a `block` part's is a panic of `block`, and a call of 0 frames panics for both (§11.3: "0 フレームの呼び出し…でも panic しうり").
+// So `if ^hi > 100 { panic("boom") } else { x }` with `hi` a `let` of `init` (`j`) panics at `init` when `j > 100`, whatever frames follow (the `let hi` is below the delay, so the value is the one of the end of `init`); with `hb` of `block` at `block`
+// (a call of 0 frames panics too); with `hs` of `sample` (`x * j`) at the first frame whose `hs` is above 100, and none in a call of 0 frames. The condition `^hi > 100 && x > 0` is decided by `sample` too (`x > 0` is a condition of `sample` in the guard),
+// so the panic under it is one of `sample`: 0 frames give none. The comparison with the interpreter names the stage of each panic (`pa`, `pd`, `pg` at `init`, `pd` at `block`, `pb`, `ph` at `sample`).
+// `pg` is the arm of a `match` whose object is `^hi`: the object and the guard `v > 100` are decided at the end of `init`, and the arm `panic("boom")` is made there.
+
+const GS: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+const NONE: [U32; 0] = []
+
+pub flow pa(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let q = prev~(if ^hi > 100 { panic("boom") } else { x })
+  let hi: U32 = j
+  q
+}
+
+pub flow pb(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let q = prev~(if ^hs > 100 { panic("boom") } else { x })
+  let hs: U32 = x * j
+  q
+}
+
+pub flow pd(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(if ^hb > 100 { panic("boom") } else { x })
+  let hb: U32 = bl
+  q
+}
+
+pub flow pg(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let q = prev~(match ^hi { v if v > 100 => panic("boom"), _ => x })
+  let hi: U32 = j
+  q
+}
+
+pub flow ph(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let q = prev~(if ^hi > 100 && x > 0 { panic("boom") } else { x })
+  let hi: U32 = j
+  q
+}
+
+pub flow pj(x: U32 at sample, j: U32 at init) -> U32 at sample {
+  let q = prev~(match ^hi { v if v > ^hs => panic("boom"), _ => x })
+  let hi: U32 = j
+  let hs: U32 = x
+  q
+}
+
+test "pa: a panic under a condition on ^hi of init is a panic of init" {
+  let _ = pa.render(pa.Config { j: 200 }, GS, 8.0) //~ PANIC "pa: a panic under a condition on ^hi of init is a panic of init"
+}
+
+test "pa0: the same with no frames" {
+  let _ = pa.render(pa.Config { j: 200 }, NONE, 8.0) //~ PANIC "pa0: the same with no frames"
+}
+
+test "pa1: the condition does not hold" {
+  // `^hi > 100` is false for j = 50: no panic, and the delay gives the stored value of the sample before.
+  let a = pa.render(pa.Config { j: 50 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "pb: a panic under a condition on ^hs of sample is a panic of the first frame that has hs above 100" {
+  let _ = pb.render(pb.Config { j: 200 }, GS, 8.0) //~ PANIC "pb: a panic under a condition on ^hs of sample is a panic of the first frame that has hs above 100"
+}
+
+test "pb0: a panic of sample is none in a call of 0 frames" {
+  let a = pb.render(pb.Config { j: 200 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "pb1: hs is above 100 from the fourth frame on (x * 30 = 120): the panic is of that frame" {
+  // x = 1 2 3 give 30 60 90, x = 4 gives 120: the first three frames store x (no panic) and the fourth panics at its end.
+  let _ = pb.render(pb.Config { j: 30 }, GS, 8.0) //~ PANIC "pb1: hs is above 100 from the fourth frame on (x * 30 = 120): the panic is of that frame"
+}
+
+test "pd: a panic under a condition on ^hb of block is a panic of block" {
+  let _ = pd.render(pd.Params { bl: 200 }, GS, 8.0) //~ PANIC "pd: a panic under a condition on ^hb of block is a panic of block"
+}
+
+test "pd0: the same in a call of 0 frames (block runs)" {
+  let _ = pd.render(pd.Params { bl: 200 }, NONE, 8.0) //~ PANIC "pd0: the same in a call of 0 frames (block runs)"
+}
+
+test "pg: a panic in the arm of a match whose object is ^hi of init is a panic of init" {
+  let _ = pg.render(pg.Config { j: 200 }, GS, 8.0) //~ PANIC "pg: a panic in the arm of a match whose object is ^hi of init is a panic of init"
+}
+
+test "pg0: the same with no frames" {
+  let _ = pg.render(pg.Config { j: 200 }, NONE, 8.0) //~ PANIC "pg0: the same with no frames"
+}
+
+test "pg1: the guard does not hold, the other arm is x" {
+  let a = pg.render(pg.Config { j: 50 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "ph: a panic under ^hi > 100 && x > 0 is a panic of sample" {
+  let _ = ph.render(ph.Config { j: 200 }, GS, 8.0) //~ PANIC "ph: a panic under ^hi > 100 && x > 0 is a panic of sample"
+}
+
+test "ph0: a panic of sample is none in a call of 0 frames" {
+  let a = ph.render(ph.Config { j: 200 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "pj: a panic in the arm of a match whose guard reads ^hs of sample is a panic of the frame, whatever the object (^hi of init) says" {
+  // hi = 5, the guard `v > ^hs` is 5 > x: it holds for the first frame (x = 1), which panics. The guard has no value at `init` (`hs` is of `sample`), so the choice is the frame's.
+  let _ = pj.render(pj.Config { j: 5 }, GS, 8.0) //~ PANIC "pj: a panic in the arm of a match whose guard reads ^hs of sample is a panic of the frame, whatever the object (^hi of init) says"
+}
+
+test "pj0: a call of 0 frames does not panic" {
+  let a = pj.render(pj.Config { j: 5 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "pj1: hi = 0: the guard 0 > x never holds, the arm is x" {
+  let a = pj.render(pj.Config { j: 0 }, GS, 8.0)
+  let w: [U32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for i in 0 ..< 9 {
+    assert a.out[i] == w[i]
+  }
+}

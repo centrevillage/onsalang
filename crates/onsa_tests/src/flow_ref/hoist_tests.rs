@@ -276,6 +276,32 @@ fn a_panic_under_a_condition_is_a_panic_of_the_stage_that_decides_it() {
 }
 
 #[test]
+fn a_panic_under_a_condition_that_reads_a_caret_name_is_a_panic_of_the_stage_of_the_name() {
+    // §11.3, the table of the order in a stage: a part chosen by a condition with a `^name` is made at the end of its stage, when the `let` of the name (written below) has its value: `init` for a `let` of `init`, `block` for one of
+    // `block`, and a call of 0 frames has both. The condition of `sample` (`^h` of `x`) chooses at the frame, none in a call of 0 frames.
+    let at = |clock: &str, name: &str, body: &str| -> &'static str {
+        let src = format!(
+            "flow f(x: I32 at sample, {name}: I32 at {clock}) -> I32 at sample {{\n  let q = prev~({body})\n  let h: I32 = {name}\n  q\n}}"
+        );
+        Box::leak(src.into_boxed_str())
+    };
+    let init = at("init", "a", "if ^h > 100 { panic(\"bad\") } else { x }");
+    assert_eq!(zero_frames(init, "f", &[("a", 200)], &[]), Some((PanicAt::Init, PanicKind::Explicit)));
+    assert_eq!(zero_frames(init, "f", &[("a", 5)], &[]), None);
+    let block = at("block", "d", "if ^h > 100 { panic(\"bad\") } else { x }");
+    assert_eq!(zero_frames(block, "f", &[], &[("d", 200)]), Some((PanicAt::Block, PanicKind::Explicit)));
+    assert_eq!(zero_frames(block, "f", &[], &[("d", 5)]), None);
+    // An arm of a `match` whose object is the `^name`, and the right side of `&&` after a condition of `init`.
+    let arm = at("init", "a", "match ^h { n if n > 100 => panic(\"bad\"), _ => x }");
+    assert_eq!(zero_frames(arm, "f", &[("a", 200)], &[]), Some((PanicAt::Init, PanicKind::Explicit)));
+    let right = at("init", "a", "if a > 0 && ^h > 100 { panic(\"bad\") } else { x }");
+    assert_eq!(zero_frames(right, "f", &[("a", 200)], &[]), Some((PanicAt::Init, PanicKind::Explicit)));
+    // A condition of `sample` (`x > 0` with it) is decided at the frame.
+    let frame = at("init", "a", "if ^h > 100 && x > 0 { panic(\"bad\") } else { x }");
+    assert_eq!(zero_frames(frame, "f", &[("a", 200)], &[]), None);
+}
+
+#[test]
 fn a_constant_condition_is_decided_and_the_part_of_block_it_takes_is_made_at_block() {
     // S-1157 with S-888 (c'): a constant condition is decided before `init` (W9-03 takes its branch at compile time, as if `constexpr`), so
     // the part of `block` under `Z != 0` is made at `block` when `Z != 0` holds: a call of 0 frames panics, and under `Z == 0` it does not.
