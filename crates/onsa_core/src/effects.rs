@@ -198,15 +198,15 @@ pub fn unnamed(e: &Expr, m: &Module) -> bool {
 }
 
 /// Whether each index of the steps of `e` down to its root is a literal or
-/// a constant ([`Module::const_int`]) below the length of its array: no
-/// index of it panics.
+/// a constant ([`crate::bounds::const_int`]) below the length of its array:
+/// no index of it panics.
 pub fn in_range(e: &Expr, m: &Module) -> bool {
     match &e.kind {
         ExprKind::Field { base, .. } | ExprKind::Payload { base, .. } => in_range(base, m),
         ExprKind::Index { base, index, .. } => {
             let at = match index.kind {
                 ExprKind::Lit(Lit::Int(i)) => u64::try_from(i).ok(),
-                ExprKind::Const(c) => m.const_int(c),
+                ExprKind::Const(c) => crate::bounds::const_int(m, c),
                 _ => None,
             };
             let below = match m.tys.kind(base.ty) {

@@ -75,6 +75,24 @@ fn heads_of(text: &str) -> Vec<(String, usize, bool)> {
     out
 }
 
+/// Property 2 on one program: `onsa test` runs the tests of the file with the insertion as before (each passes, and as many as the file has). `None` when it does; else what changed.
+fn values_changed(name: &str, text: &str, after: &str, (flow, kind, seed): (&str, &str, u64)) -> Option<String> {
+    let out = run_texts(&["test", "--json"], after);
+    let doc = doc_of(&out);
+    let want = text.lines().filter(|l| l.starts_with("test \"")).count();
+    let bad: Vec<String> =
+        tests_of(&doc).iter().filter(|t| str_of(t, "status") != "ok").map(|t| str_of(t, "name").to_string()).collect();
+    if out.code != 0 || !diagnostics(&doc).is_empty() || !bad.is_empty() || tests_of(&doc).len() != want {
+        return Some(format!(
+            "property 2: {name} flow `{flow}`, insertion `{kind}` (seed {seed:#x}): exit {}, {} tests of {want}, not ok: {bad:?}, diagnostics {:?}",
+            out.code,
+            tests_of(&doc).len(),
+            diagnostics(&doc).iter().map(|d| str_of(d, "code")).collect::<Vec<_>>()
+        ));
+    }
+    None
+}
+
 #[test]
 fn an_event_put_at_the_head_of_a_flow_leaves_the_diagnostics_and_the_values_as_they_are() {
     let mut files = spec_files();
@@ -129,23 +147,8 @@ fn an_event_put_at_the_head_of_a_flow_leaves_the_diagnostics_and_the_values_as_t
             ));
             continue;
         }
-        if run_tests {
-            let out = run_texts(&["test", "--json"], &after);
-            let doc = doc_of(&out);
-            let want = text.lines().filter(|l| l.starts_with("test \"")).count();
-            let bad: Vec<String> = tests_of(&doc)
-                .iter()
-                .filter(|t| str_of(t, "status") != "ok")
-                .map(|t| str_of(t, "name").to_string())
-                .collect();
-            if out.code != 0 || !diagnostics(&doc).is_empty() || !bad.is_empty() || tests_of(&doc).len() != want {
-                failed.push(format!(
-                    "property 2: {name} flow `{flow}`, insertion `{kind}` (seed {SEED:#x}): exit {}, {} tests of {want}, not ok: {bad:?}, diagnostics {:?}",
-                    out.code,
-                    tests_of(&doc).len(),
-                    diagnostics(&doc).iter().map(|d| str_of(d, "code")).collect::<Vec<_>>()
-                ));
-            }
+        if run_tests && let Some(m) = values_changed(&name, &text, &after, (&flow, kind, SEED)) {
+            failed.push(m);
         }
     }
     eprintln!(
@@ -153,4 +156,84 @@ fn an_event_put_at_the_head_of_a_flow_leaves_the_diagnostics_and_the_values_as_t
     );
     assert!(failed.is_empty(), "{} of the insertions changed a program:\n{}", failed.len(), failed.join("\n"));
     assert!(taken >= PROGRAMS && with_tests >= WITH_TESTS, "the programs taken ({taken}, {with_tests} with tests run)");
+}
+
+/// The seed of the picks below: the ten files with tests that the insertion of a match with guards is put into (the first test takes the insertions that lower; a `match` with guards in the value of a
+/// flow is E0200 until W8-06 U5, so its tests do not run).
+const MATCH_SEED: u64 = 0x0806_0005;
+
+/// A program picked for the insertion of a `match` that is a value: the file's name, its text, the flow, and the text with the insertion at the head of that flow.
+struct Picked {
+    name: String,
+    text: String,
+    flow: String,
+    after: String,
+}
+
+/// The first `WITH_TESTS` files (in the order of the seed) with `mode = "test"`, no mark and no name of the insertion, a flow that a test calls, and no diagnostic from `check`, each with the `match` insertion
+/// put at the head of one of the flows that a test calls. With `run_base`, only the files whose tests all pass as they are (a file that is E0200 as it is, a form this version does not lower, is not taken).
+fn pick_with_tests(run_base: bool) -> Vec<Picked> {
+    let mut files = spec_files();
+    let mut rng = Rng::new(MATCH_SEED);
+    rng.shuffle(&mut files);
+    let put = INSERTIONS.iter().find(|(k, _)| *k == "match").expect("the match insertion").1;
+    let mut picked = Vec::new();
+    for path in &files {
+        if picked.len() >= WITH_TESTS {
+            break;
+        }
+        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        if text.contains("//~") || text.contains("#~") || text.contains("zz") || !text.contains("mode = \"test\"") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let called: Vec<_> = heads_of(&text).into_iter().filter(|h| h.2).collect();
+        if called.is_empty() {
+            continue;
+        }
+        let base = check_file(&name, &text);
+        if !ended_well(&base) || !base.diags.is_empty() {
+            continue;
+        }
+        if run_base && run_texts(&["test", "--json"], &text).code != 0 {
+            continue;
+        }
+        let (flow, at, _) = called[rng.below(called.len())].clone();
+        let mut after = text.clone();
+        after.insert_str(at, put);
+        after.push_str(MAKERS);
+        picked.push(Picked { name, text, flow, after });
+    }
+    assert!(picked.len() >= WITH_TESTS, "the files picked ({})", picked.len());
+    picked
+}
+
+#[test]
+fn a_match_that_is_a_value_put_at_the_head_of_ten_flows_with_tests_is_checked_clean() {
+    let mut failed = Vec::new();
+    for p in pick_with_tests(false) {
+        let c = check_file(&p.name, &p.after);
+        if !ended_well(&c) || !c.diags.is_empty() {
+            let shown: Vec<String> =
+                c.diags.iter().map(|d| format!("{} at {}:{}: {}", d.code, d.line, d.col, d.message)).collect();
+            failed.push(format!(
+                "property 1: {} flow `{}`, insertion `match` (seed {MATCH_SEED:#x}): exit {} {}{}",
+                p.name,
+                p.flow,
+                c.code,
+                c.stderr,
+                shown.join("; ")
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "{} of the insertions changed a program:\n{}", failed.len(), failed.join("\n"));
+}
+
+#[test]
+fn a_match_that_is_a_value_put_at_the_head_of_ten_flows_with_tests_leaves_their_values() {
+    let mut failed = Vec::new();
+    for p in pick_with_tests(true) {
+        failed.extend(values_changed(&p.name, &p.text, &p.after, (&p.flow, "match", MATCH_SEED)));
+    }
+    assert!(failed.is_empty(), "{} of the insertions changed the tests:\n{}", failed.len(), failed.join("\n"));
 }

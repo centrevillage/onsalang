@@ -48,9 +48,10 @@ pub(crate) struct FnEmitter<'a, 'm> {
     guarded: Option<String>,
     /// The declarations the body reads ([`Self::unread_use`]).
     read: HashSet<Bound>,
-    /// The labels after the `Exits` around the statement, the innermost
-    /// last: each named at the first `Leave` of it ([`Self::leave`]).
-    exits: Vec<Option<String>>,
+    /// The `Exits` around the statement, the innermost last: the label
+    /// after it, named at its first `Leave` ([`Self::leave`]), and where
+    /// the value of a `Leave` of it goes (none: nowhere).
+    exits: Vec<(Option<String>, Option<Owned>)>,
     /// The labels of the `Exits` named: the next is `onsa_m` and one more.
     labels: u32,
     /// By the C loop around the statement, the innermost last: the flags
@@ -62,6 +63,9 @@ pub(crate) struct FnEmitter<'a, 'm> {
     /// head, and their number ([`Self::region`]).
     regions: (String, u32),
 }
+
+/// A destination of [`dest::Dest`] kept: the value of a `Leave` goes to it.
+type Owned = (String, CTy, Option<Place>);
 
 /// The names of the flags: of a `break` and of a `continue` past a C loop.
 const FLAGS: [&str; 2] = ["onsa__break", "onsa__continue"];

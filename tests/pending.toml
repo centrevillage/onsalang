@@ -161,33 +161,12 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 # --- W1-08 の意味のテストのうち、まだ通らないもの
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/match_general.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "値の match の一般経路（リテラル・ガード・タプル・入れ子・スカラの対象）（§7）。W2-07 で E0200、正式な実装は W8-06"
-
 # --- W1-09 の意味のテスト（flow の世界）。最終の構文で書いたので、ほとんどが実装待ち（2026-10-07）
 
 # --- W1-09: 意味のテスト（flow の世界、tests/spec/flow_semantics/）の実装待ち（2026-10-07）
 # 各ファイルは、待つ作業が一つになるように分けてある。until は「そのファイルが通る最後の作業」。
 # W3-10 のファイルは、実装が flow の新しい構文を今の sema へ写した時点（K-02）で通る見込み
 # （struct の `: Default` は W3-08、`at` と `prev~` の構文は W3-09。演算子の群 S-45 は W3-07 で入った）。
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_semantics/branches_plain_match.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "match prev~(k) { 0 => …, _ => … }（リテラルの腕の値の match）が降下で E0200（W8-06）。降下はモジュールの単位で落ちるので、branches_plain.onsa から分けた（W3-10/b の L7。他の 5 件の test はそちらで回る）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_semantics/enum_construct_match.onsa"
-reasons = ["S-102", "R-06"]
-until = "W8-06"
-note = "at の後も、入れ子の列挙子のパターンとガードの値の match が W2-07 の E0200 で止まる（正式な実装は W8-06）"
 
 # --- W3-02/t: 修正候補の期待値（tests/spec/fixes/、断片の fixes = N と事例の隣の .fixK。2026-10-08）。
 # 候補を当てた結果と .fixK は、空白の幅を無視し、空白以外の各トークン（改行とコメントを含む）の種類と字面と、
@@ -226,28 +205,7 @@ note = "定数のクロックの式と @param の値が上限 128 を超えた�
 
 # --- W2-07/t: 黙って誤る降下を止める（2026-10-08）
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/match_value_forms.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "値の match の一般の経路（§7）。W2-07 で E0200、正式な実装は W8-06"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/match_guard_values.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "ガードの中で対象を変えない match の値（§7、W4-10）。ガード付きの値の match は解釈器で E0200、正式な実装は W8-06"
-
 # --- W2-03/t: インタプリタの数の事例（2026-10-08）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/u64_mul_match.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "整数リテラルの腕の値の match の一般経路が W2-07 の E0200 で止まる（R-06、正式な実装は W8-06）。U64 の乗算の溢れ（R-04）は W2-03 で直った"
 
 [[pending]]
 kind = "test-case"
@@ -285,27 +243,6 @@ note = "const の初期化式の変換の関連関数の panic（trunc_from の�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/semantics/infer_generic_later.onsa"
-reasons = ["R-06", "S-226", "R-157"]
-until = "W8-06"
-note = "値の match の一般経路（リテラルのパターンの match の値）が降下で E0200。推論（S-174、S-226、R-157）は W2-06 で通り、その 6 つの test を除くと 20 件が通る（§7、§4.7）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/pattern_negative_value.onsa"
-reasons = ["R-06", "S-185"]
-until = "W8-06"
-note = "値の match の一般経路が internal: local read before initialization（§7）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/infer_pkg"
-reasons = ["R-06", "S-174", "R-157"]
-until = "W8-06"
-note = "main.onsa の値の match（リテラルのパターン、列挙子の中のリテラル）が降下で E0200。推論は W2-06 で通る（§4.5、§15.1）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/negative/const_expr_eval.onsa"
 reasons = ["S-228"]
 until = "W9-03"
@@ -328,27 +265,6 @@ until = "W9-03"
 note = "定数の評価の途中の溢れ（-(-(-128))、-(-128) - 1）は、最終の値が範囲に入っても E0419（§6.6、§3.4）。W2-06 のつなぎは最終の値だけを見て、Option と列挙子の中も見ない"
 
 # --- W3-14: 入れ子の深さの上限の事例のうち、上限の後もまだ通らないもの（W3-14/t・W3-14/t2 の案から、2026-10-08）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/nesting/blocks_bool_run.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "Bool の match の入れ子の実行。リテラルの腕の値の match が E0200（平らな列挙子の switch でない match の値、§7）。受理の確かめは blocks_bool.onsa"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/nesting/patterns_enum_run.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "Some(Some(...)) のパターンの実行。入れ子の列挙子のパターンの値の match が E0200（平らな列挙子の switch でない match の値、§7）。受理の確かめは patterns_enum.onsa"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/nesting/wide_match_run.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "整数のリテラルの腕が 300 個の match の実行。リテラルの腕の値の match が E0200（平らな列挙子の switch でない match の値、§7）。受理の確かめは wide_match.onsa"
 
 # --- W3-03/t: 診断の単位と回復（2026-10-08）。W3-03/i が通したもの以外
 # --- W3-17: 修正候補の約束（§18.1、S-236）を破る候補。候補ごとに載せ、直す作業が外す（2026-10-08）
@@ -447,29 +363,6 @@ note = "@latency が無い属性の E0005（W10-08）"
 
 # --- W4-16 U1a/t: 束縛の状態の土台と `let`（2026-10-29、84 回目）。
 
-
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/values/exit_guard_value_until_w8_06.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "`exit_loops_guards_run.onsa` のガードの付いた所有の `match` を値の `match` に書いた形（W8-04 U4-1/t、211 回目）。値の match の一般経路は W8-06 まで降下が E0200。期待値は手で導き、まだ走らせていない"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/values/match_wild_subject_agg_run_until_w8_06.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "タプル・struct の対象の値の `match`（`_`・`(_, _)`・`P { a: _, b: _ }`）。値の match の一般経路は W8-06 まで降下が E0200。期待値は手で導いた（範囲外は panic）。W8-04 U10/t"
-
-[[pending]]
-kind = "test-case"
-target = "tests/host/match_wild_subject_agg_c_until_w8_06.onsa"
-reasons = ["R-06"]
-until = "W8-06"
-note = "上の値の事例と同じ関数の C（`[[test.host]]`）。値の match の一般経路は W8-06 まで降下が E0200。W8-04 U10/t"
-
 # --- W4-20: `par~`（S-745）の事例のうち、後の作業を待つもの
 # --- W5-02 U4a/t: スカラーの関連定数と `from_bits` の事例のうち、後の作業を待つもの（2026-11-03、108 回目）
 
@@ -517,48 +410,13 @@ note = "BITS を含む演算の長さと計算した定数の長さが E0200（e
 
 # --- W5-02 U6（2026-11-03）
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/panic_arms_scalar.onsa"
-reasons = ["S-40", "R-52"]
-until = "W8-06"
-note = "数と Bool の見出しの値の match の panic の腕が降下で E0200（ValueMatch。W8-06）。panic_positions.onsa などから分けた（W5-08 U1）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/assoc_const_decided_by_arm.onsa"
-reasons = ["R-187", "R-06"]
-until = "W8-06"
-note = "値の match の降下の E0200（ValueMatch。W8-06）。他の形は semantics/assoc_const_decided_by_context"
-
 # --- W5-05 U3: 型パラメータの関連の名前の外の形で止まる部分を分けた事例（2026-11-05）。`*_check` が本体の検査を押さえる。
-[[pending]]
-kind = "test-case"
-target = "tests/spec/num_traits/tp_positions_match_guard.onsa"
-reasons = ["R-06", "S-46"]
-until = "W8-06"
-note = "ガードの値の match が降下で E0200（W8-06、`I32` でも同じ）"
-
 [[pending]]
 kind = "test-case"
 target = "tests/spec/negative/field_default_panics.onsa"
 reasons = ["S-131", "S-697"]
 until = "W9-03"
 note = "フィールドの既定値の式の panic（桁あふれ、呼び出しの中の panic）が `const` と同じく E0419 にならない（§6.6）。今は onsa check で 0 件"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/semantics/naming_pattern_constants.onsa"
-reasons = ["S-185"]
-until = "W8-06"
-note = "値の `match` が降下で E0200（W8-06）。定数のパターンの検査は W5-09 U1a で済み"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/control/kind_pattern_names_constants.onsa"
-reasons = ["S-185"]
-until = "W8-06"
-note = "値の `match` が降下で E0200（W8-06）。定数のパターンの検査は W5-09 U1a で済み"
 
 # --- W5-10 U1a: 型に付く `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 [[pending]]
@@ -637,38 +495,10 @@ note = "W5-16 U1d から控えにしていた事例を W5-24 U6a で戻した（
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
 [[pending]]
 kind = "test-case"
-target = "tests/spec/control/fixed_str_match_value.onsa"
-reasons = ["S-614"]
-until = "W8-06"
-note = "値の形の `match`（腕が値を返す）は、整数のリテラルと同じく Core で E0200（ValueMatch）。W8-06 で降ろす。"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow/flow_gen_bind_run_match_arms.onsa"
-reasons = ["R-06", "S-218"]
-until = "W8-06"
-note = "借用の生成型 Out・In を match の腕に束縛して読む形（S-218 (b)）。腕に束縛だけを書く値の match も降下で E0200（W8-06）なので、flow_gen_bind_run.onsa と packages/flow_gen_bind_modules から分けた（W7-12 U2b）。束縛の検査は flow_gen_bind_borrowed_whole.onsa が持つ"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/negative/flow_const_neg_until_w9_03.onsa"
 reasons = ["S-228", "S-132", "R-195"]
 until = "W9-03"
 note = "flow の定数式の評価: ONE - 2 は E0419、ONE - 1 は E0808、計算した長さは W9-03 まで E0200（FlowConstExprs）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_semantics/hoist_cond_match_forms.onsa"
-reasons = ["R-06", "S-1157"]
-until = "W8-06"
-note = "守り付きの欄の match の形（ガード、リテラルの腕、struct パターン）。値の match の一般の道の降下が E0200（W8-06）なので、段の期待を確かめられない"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_semantics/par_in_a_match_guard.onsa"
-reasons = ["S-1177", "R-06"]
-until = "W8-06"
-note = "値の match のガード（と Bool のリテラルのパターン）が Core で E0200（W8-06）。ガードの中の状態の無い par（S-1177）の取られたときだけの評価。普通の枝・列挙子の match の腕・&&/|| の右辺の同じ形は par_in_plain_branches.onsa"
 
 [[pending]]
 kind = "test-case"
@@ -686,15 +516,7 @@ note = "導くクロックの N の算術（`(sample / (K * 2))`）。N の値�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/flow_semantics/hoist_cond_at_guard.onsa"
-reasons = ["S-1166", "S-1196", "R-06"]
-until = "W8-06"
-note = "ガードに at sample を書いた値の match（Some(v) if (v != 0) at sample）が降下で E0200（値の match のガード、W8-06）。検査と段の読みは W7-09 U2s で入れた"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
 until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
-

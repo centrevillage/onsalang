@@ -151,10 +151,11 @@ fn a_tree_that_takes_is_not_repeatable_nor_pure() {
 }
 
 /// W8-06 (R-558): a local, or an element of one or of a constant at
-/// literals or named constants (`Module::const_int`) below the lengths,
-/// needs no name; at a literal or a constant out of range, at a variable,
-/// at an index of a `Buf`, or a constant not of a literal, it is named; of
-/// a nested chain, every step is asked.
+/// literals or named constants (`bounds::const_int`, of a computed value
+/// too) below the lengths, needs no name; at a literal or a constant out of
+/// range (of an array of none too), at a variable (under a field too), at
+/// an index of a `Buf`, or a constant of no one value, it is named; of a
+/// nested chain, every step is asked.
 #[test]
 fn what_needs_no_name_panics_nowhere_read_again() {
     let mut m = Module::default();
@@ -182,8 +183,34 @@ fn what_needs_no_name_panics_nowhere_read_again() {
         ty: arr,
         init: Expr::new(arr, sp(), ExprKind::Repeat { elem: Box::new(lit(Types::U32, 0)), n: 4 }),
     });
+    let sum = |a: i128, b: i128| {
+        let (lhs, rhs) = (Box::new(lit(Types::U32, a)), Box::new(lit(Types::U32, b)));
+        Expr::new(Types::U32, sp(), ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked, lhs, rhs })
+    };
+    for (name, init) in [("SUM", sum(1, 2)), ("OVER", sum(1, 3)), ("CHAIN", konst(4))] {
+        m.consts.push(ConstDef { name: name.into(), ty: Types::U32, init });
+    }
+    let none = m.tys.intern(TyKind::Array(Types::U32, 0));
+    let pair = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into()));
+    let pairs = m.tys.intern(TyKind::Array(pair, 4));
+    let empty = || Expr::new(none, sp(), ExprKind::Local(LocalId(3)));
+    let ps = || Expr::new(pairs, sp(), ExprKind::Local(LocalId(4)));
+    let of_pair = |index: Expr| {
+        let p = Expr::new(
+            pair,
+            sp(),
+            ExprKind::Index { base: Box::new(ps()), index: Box::new(index), bounds: Bounds::Checked },
+        );
+        Expr::new(Types::U32, sp(), ExprKind::Field { base: Box::new(p), index: 1 })
+    };
     let u = || lit(Types::U32, 1);
     let rows = [
+        (at(xs(), konst(4)), true),
+        (at(xs(), konst(6)), true),
+        (of_pair(lit(Types::U32, 3)), true),
+        (at(xs(), konst(5)), false),
+        (at(empty(), lit(Types::U32, 0)), false),
+        (of_pair(local(Types::U32)), false),
         (xs(), true),
         (at(xs(), lit(Types::U32, 3)), true),
         (at(xs(), konst(0)), true),

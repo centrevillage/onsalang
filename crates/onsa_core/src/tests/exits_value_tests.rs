@@ -222,3 +222,46 @@ fn a_view_of_the_value_of_an_exits_views_what_its_leaves_view() {
     let err = verify_form(&body(A), Form::Normal).expect_err("a value made in what the view views");
     assert!(err.rule == Rule::V13 && err.span == Some(at()), "{err}");
 }
+
+/// `owns::let_kind` of an `Exits` (U5): its tails are the values of its
+/// `Leave`s; of some read of places, an `Unowned`, each other named first in
+/// its arm, before its `Leave`, by a local that owns it. Of none read of a
+/// place, a `Value`, as it is.
+#[test]
+fn a_let_of_an_exits_of_places_owns_nothing_and_names_the_other_tails() {
+    let (h, ty) = (LocalId(1), Types::U32);
+    let call = Expr::new(ty, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
+    let mut e = exits(ty, vec![vec![if_(c(), vec![leave(Some(local(h, ty)))])], vec![leave(Some(call.clone()))]]);
+    let mut made = Vec::new();
+    let kind = crate::owns::let_kind(&mut e, false, &mut |_| {
+        made.push(LocalId(9));
+        LocalId(9)
+    });
+    assert_eq!((kind, made.len()), (LocalKind::Unowned, 1));
+    let ExprKind::Exits { arms } = &e.kind else { panic!("{e:?}") };
+    let last = &arms[1].stmts;
+    assert!(
+        matches!(&last[0].kind, StmtKind::Let(LocalId(9), v) if matches!(v.kind, ExprKind::Call { .. })),
+        "{last:?}"
+    );
+    assert!(
+        matches!(&last[1].kind, StmtKind::Leave(Some(v)) if matches!(v.kind, ExprKind::Local(LocalId(9)))),
+        "{last:?}"
+    );
+    assert!(crate::owns::reads_places(&e));
+    let mut all_made = exits(ty, vec![vec![leave(Some(call.clone()))], vec![leave(Some(call))]]);
+    assert_eq!(crate::owns::let_kind(&mut all_made, false, &mut |_| LocalId(9)), LocalKind::Value);
+}
+
+/// `owns::tails` of an `Exits` as the value of a block (the lowering's
+/// `{ let __match = …; exits … }`): the values of its `Leave`s, each of its
+/// own, the copies counted, the NRVO and the reads of a value made read them.
+#[test]
+fn the_tails_of_a_block_of_an_exits_are_its_leaves() {
+    let (h, ty) = (LocalId(1), Types::U32);
+    let e = exits(ty, vec![vec![if_(c(), vec![leave(Some(local(h, ty)))])], vec![lv(7)]]);
+    let b = Expr::new(ty, sp(), ExprKind::Block(Block { stmts: Vec::new(), value: Some(Box::new(e)) }));
+    let mut seen = Vec::new();
+    crate::owns::tails(&b, &mut |v| seen.push(matches!(v.kind, ExprKind::Local(_))));
+    assert_eq!(seen, [true, false]);
+}

@@ -4,7 +4,7 @@ file arm_field_reads_s1247.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped
 file arm_field_reads_wrapped_s1247.tsv rows=33 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file back_name_in_a_slower_part_s1244.tsv rows=30 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file branches_plain.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
-file branches_plain_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=1
+file branches_plain_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file branches_tilde.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file bursts_values.tsv rows=227 tests=13 evaluated=12 unavailable=0 skipped=1 waiting=0
 file caret_read_at_slow_values.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
@@ -27,7 +27,7 @@ file down_gather_inline_args.tsv rows=46 tests=3 evaluated=3 unavailable=0 skipp
 file down_gathered_into_named_slow_input_values.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file down_two_boundaries_values.tsv rows=315 tests=18 evaluated=17 unavailable=0 skipped=1 waiting=0
 file enum_construct.tsv rows=21 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file enum_construct_match.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+file enum_construct_match.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file eval_order_flow_args.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file eval_order_flow_args_sample.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file event_arm_values.tsv rows=73 tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
@@ -81,11 +81,11 @@ file hoist_at_computed.tsv rows=23 tests=7 evaluated=7 unavailable=0 skipped=0 w
 file hoist_at_derived_values.tsv rows=23 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file hoist_at_larger_expr_s1161.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file hoist_at_stage_panics.tsv rows=18 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
-file hoist_cond_at_guard.tsv rows=14 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+file hoist_cond_at_guard.tsv rows=14 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file hoist_cond_at_stage.tsv rows=95 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
 file hoist_cond_at_stage_init_block.tsv rows=13 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file hoist_cond_block_branches.tsv rows=27 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
-file hoist_cond_match_forms.tsv rows=34 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=1
+file hoist_cond_match_forms.tsv rows=34 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file hoist_cond_panic_block.tsv rows=94 tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
 file hoist_cond_panic_const_until_w9_03.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file hoist_cond_panic_init.tsv rows=27 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
@@ -130,6 +130,7 @@ file match_tilde_guard_reads_binding.tsv rows=259 tests=6 evaluated=6 unavailabl
 file match_tilde_many_arms.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file match_tilde_par_store.tsv rows=24 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file match_tilde_select_order.tsv rows=62 tests=18 evaluated=18 unavailable=0 skipped=0 waiting=0
+file match_value_flow_until_w8_06.tsv rows=125 tests=38 evaluated=38 unavailable=0 skipped=0 waiting=0
 file modifier_block_regress.tsv rows=70 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file modifier_block_regress_kept.tsv rows=12 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file modifier_block_twins.tsv rows=76 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
@@ -142,7 +143,7 @@ file par_closed_continuation.tsv rows=11 tests=2 evaluated=2 unavailable=0 skipp
 file par_closed_edges.tsv rows=29 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file par_closed_forms.tsv rows=17 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file par_closed_module.tsv rows=15 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
-file par_in_a_match_guard.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=1
+file par_in_a_match_guard.tsv rows=9 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_in_plain_branches.tsv rows=43 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file par_lookback.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_lookback_forms.tsv rows=36 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
@@ -222,4 +223,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=223 rows=9580 tests=1650 evaluated=1587 unavailable=2 skipped=61 waiting=6
+total files=224 rows=9705 tests=1688 evaluated=1625 unavailable=2 skipped=61 waiting=1

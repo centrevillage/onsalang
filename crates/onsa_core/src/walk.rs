@@ -248,33 +248,46 @@ fn arg_role(mode: Mode) -> Role {
 lists!(Child, Part, iter, stmt_children, place_children, expr_children, block_children);
 lists!(ChildMut, PartMut, iter_mut, stmt_children_mut, place_children_mut, expr_children_mut, block_children_mut, mut);
 
-/// The blocks of `arms`, the arms of an `Exits`, that end in a `Leave` of
-/// it, to `f`, in order: an arm, or a block of an `If` that ends one, each
-/// of no value (V-07), so none of an `Exits` in them. The one reading of
-/// the `Leave`s of an `Exits` (D-15): its value is the value of one of them
-/// ([`left`]). O(the `If`s at the ends of its arms).
-pub fn leaving<'a>(arms: &'a [Block], f: &mut dyn FnMut(&'a Block)) {
-    arms.iter().for_each(|b| leaving_end(b, f));
-}
-
-fn leaving_end<'a>(b: &'a Block, f: &mut dyn FnMut(&'a Block)) {
-    match b.stmts.last().map(|s| &s.kind).filter(|_| b.value.is_none()) {
-        Some(StmtKind::Leave(_)) => f(b),
-        Some(StmtKind::If(_, x, y)) => {
-            leaving_end(x, f);
-            leaving_end(y, f);
+/// The shared and the `&mut` versions of [`leaving`] and [`left`], from one text (D-15).
+macro_rules! leaves {
+    ($leaving:ident, $end:ident, $left:ident, $iter:ident, $last:ident, $as:ident $(, $m:tt)?) => {
+        /// The blocks of `arms`, the arms of an `Exits`, that end in a `Leave` of
+        /// it, to `f`, in order: an arm, or a block of an `If` that ends one, each
+        /// of no value (V-07), so none of an `Exits` in them. The one reading of
+        /// the `Leave`s of an `Exits` (D-15): its value is the value of one of them
+        /// ([`left`]). O(the `If`s at the ends of its arms).
+        pub fn $leaving<'a>(arms: &'a $($m)? [Block], f: &mut dyn FnMut(&'a $($m)? Block)) {
+            arms.$iter().for_each(|b| $end(b, f));
         }
-        _ => {}
-    }
+
+        fn $end<'a>(b: &'a $($m)? Block, f: &mut dyn FnMut(&'a $($m)? Block)) {
+            if b.value.is_some() {
+                return;
+            }
+            match b.stmts.last().map(|s| &s.kind) {
+                Some(StmtKind::Leave(_)) => f(b),
+                Some(StmtKind::If(..)) => {
+                    if let Some(StmtKind::If(_, x, y)) = b.stmts.$last().map(|s| &$($m)? s.kind) {
+                        $end(x, f);
+                        $end(y, f);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        /// The value of the `Leave` block `b` ends in ([`leaving`]), if it has one.
+        pub fn $left(b: &$($m)? Block) -> Option<&$($m)? Expr> {
+            match b.stmts.$last().map(|s| &$($m)? s.kind) {
+                Some(StmtKind::Leave(v)) => v.$as(),
+                _ => None,
+            }
+        }
+    };
 }
 
-/// The value of the `Leave` block `b` ends in ([`leaving`]), if it has one.
-pub fn left(b: &Block) -> Option<&Expr> {
-    match b.stmts.last().map(|s| &s.kind) {
-        Some(StmtKind::Leave(v)) => v.as_ref(),
-        _ => None,
-    }
-}
+leaves!(leaving, leaving_end, left, iter, last, as_ref);
+leaves!(leaving_mut, leaving_end_mut, left_mut, iter_mut, last_mut, as_mut, mut);
 
 /// The node a child is a part of, for [`stand`]: of the value of a block, `Block`.
 #[derive(Debug, Clone, Copy)]

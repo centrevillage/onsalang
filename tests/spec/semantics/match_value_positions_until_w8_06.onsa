@@ -1,0 +1,369 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§3.5", "§4.7", "§9.2"]
+
+// W8-06 U5/t (spec §7, §3.5, §9.2): the places a `match` that gives a value can stand, and what the value of one is when its arms leave, when the subject is
+// an index, when it is evaluated. The arms are the plain literals and `_` (the forms of the arms are in match_value_arms_until_w8_06.onsa). A `match` is
+// "ブロックに似た式", so it is put in parentheses as an operand (§3.5 of the operators, E0013), and it stands without them as the value of a `let`, a `return`, an
+// argument, an element of a literal, an index, the target of a `match`, a condition of an `if` and a `while`, and the end of a range of a `for`. Only the arm
+// that is taken is evaluated (§3.5); the subject is evaluated first and always, and an index in it is checked even when no arm reads the subject (§3.5).
+// This version stops each of these bodies in the lowering with an E0200 (the value of a `match` that is not a plain switch on one enum), so the file waits for
+// W8-06 (R-06). Every value is worked out by hand from the text of §7.
+
+fn noted(inout log: U32, d: U32) -> U32 {
+  log = log * 10 + d
+  d
+}
+
+fn pair(a: U32, b: U32) -> U32 {
+  a * 100 + b
+}
+
+// ----------------------------------------------------------- the place of the value
+
+fn in_let(n: I32) -> I32 {
+  let a = match n {
+    0 => 10,
+    1 => 20,
+    _ => 30,
+  }
+  a + 1
+}
+
+fn in_tail(n: I32) -> I32 {
+  match n {
+    -1 => 100,
+    0 => 200,
+    _ => 300,
+  }
+}
+
+fn in_return(n: I32) -> I32 {
+  if n > 100 {
+    return match n { 101 => 1, _ => 2 }
+  }
+  0
+}
+
+fn in_arguments(inout log: U32, k: U32) -> U32 {
+  pair(match k { 0 => noted(inout log, 1), _ => noted(inout log, 2) }, match k { 0 => noted(inout log, 3), _ => noted(inout log, 4) })
+}
+
+fn as_operand(n: I32) -> I32 {
+  1 + (match n { 0 => 10, _ => 20 }) * (match n { 0 => 2, _ => 3 })
+}
+
+fn negated(n: I32) -> I32 {
+  -(match n { 0 => 5, _ => 6 })
+}
+
+fn in_index(k: U32) -> I32 {
+  let xs: [I32; 3] = [10, 20, 30]
+  xs[match k { 0 => 2, _ => 0 }]
+}
+
+fn in_a_literal(a: I32, b: I32) -> (I32, I32) {
+  (match a { 0 => 1, _ => 2 }, match b { 0 => 3, _ => 4 })
+}
+
+fn match_of_a_match(n: I32) -> I32 {
+  match match n { 0 => 5, 1 => 6, _ => n } {
+    5 => 50,
+    6 => 60,
+    _ => 70,
+  }
+}
+
+fn in_if_condition(n: I32) -> I32 {
+  if match n { 0 | 1 => true, _ => false } {
+    7
+  } else {
+    8
+  }
+}
+
+fn in_while_condition() -> U32 {
+  var i: U32 = 0
+  var t: U32 = 0
+  while match i { 5 => false, _ => true } {
+    t = t + i
+    i = i + 1
+  }
+  t
+}
+
+fn bound_of_a_range(n: U32) -> U32 {
+  var t: U32 = 0
+  for i in 0 ..< match n { 0 => 2, _ => 4 } {
+    t = t + i + 1
+  }
+  t
+}
+
+fn only_the_taken_arm(d: I32) -> I32 {
+  1 + (match d { 0 => 0, _ => 100 / d })
+}
+
+fn nested_with_statements(a: I32, b: I32) -> I32 {
+  match a {
+    0 => {
+      let inner = match b {
+        0 => 1,
+        1 => 2,
+        _ => 3,
+      }
+      let twice = inner * 2
+      twice + 100
+    },
+    1 => match b { 0 => 4, _ => 5 },
+    _ => {
+      var s = 0
+      for k in 0 ..< 3 {
+        s = s + (match b { 0 => 1, _ => 10 }) * (k + 1)
+      }
+      s
+    },
+  }
+}
+
+// --------------------------------------------------------------- in a loop, and arms that leave it
+
+fn loop_with_arms(n: U32) -> U32 {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let step = match i {
+      0 => 1,
+      1 => { continue },
+      2 | 3 => 10,
+      6 => { break },
+      _ => 100,
+    }
+    total = total + step
+  }
+  total
+}
+
+fn while_with_arms(limit: U32) -> U32 {
+  var i: U32 = 0
+  var t: U32 = 0
+  while true {
+    i = i + 1
+    t = t + (match i % 3 {
+      0 => { continue },
+      1 => 1,
+      _ => if i > limit { break } else { 20 },
+    })
+  }
+  t
+}
+
+// ------------------------------------------------------------ the subject is evaluated, always
+
+fn unread_in_let(xs: [I32; 3], k: U32) -> I32 {
+  let v = match xs[k] { _ => 1 }
+  v
+}
+
+fn unread_as_operand(xs: [I32; 3], k: U32) -> I32 {
+  10 + (match xs[k] { _ => 1 })
+}
+
+fn unread_in_tail(xs: [I32; 3], k: U32) -> I32 {
+  match xs[k] { _ => 5 }
+}
+
+fn unread_second_index(ys: [[I32; 2]; 2], i: U32, j: U32) -> I32 {
+  match ys[i][j] { _ => 7 }
+}
+
+// ------------------------------------------------------------------- every arm leaves
+//
+// `onsa fmt` takes a `return` at the end of a function out (`1 => { return 11 }` becomes `1 => { 11 }`); the file holds marks, so the case is not asked about
+// fmt, and the arms are written as they are read: a `return` that leaves the function with a value of its own.
+
+fn return_from_an_arm(n: I32) -> I32 {
+  let k = match n {
+    0 => 1,
+    1 => { return 99 },
+    _ => n * 2,
+  }
+  k + 1000
+}
+
+fn all_return(n: I32) -> I32 {
+  match n {
+    1 => { return 11 },
+    _ => { return 22 },
+  }
+}
+
+fn all_panic(n: I32) -> I32 {
+  match n {
+    0 => panic("zero"),
+    _ => panic("other"),
+  }
+}
+
+fn leaves_after_a_statement(n: I32) -> I32 {
+  let base = n + 1
+  match base {
+    1 => { return 100 },
+    2 => panic("two"),
+    _ => { return base * 2 },
+  }
+}
+
+test "a match as the value of a let, of a tail and of a return" {
+  assert in_let(0) == 11
+  assert in_let(1) == 21
+  assert in_let(5) == 31
+  assert in_let(-1) == 31
+  assert in_tail(-1) == 100
+  assert in_tail(0) == 200
+  assert in_tail(7) == 300
+  assert in_tail(-2) == 300
+  assert in_return(101) == 1
+  assert in_return(150) == 2
+  assert in_return(5) == 0
+}
+
+test "matches as arguments are evaluated from left to right, each only in its arm" {
+  var log: U32 = 0
+  let a = in_arguments(inout log, 0)
+  assert a == 103
+  assert log == 13
+  var log2: U32 = 0
+  let b = in_arguments(inout log2, 1)
+  assert b == 204
+  assert log2 == 24
+}
+
+test "a match in parentheses is an operand, and its value is as any value" {
+  assert as_operand(0) == 21
+  assert as_operand(5) == 61
+  assert negated(0) == -5
+  assert negated(3) == -6
+}
+
+test "a match as an index, in a literal, and as the target of a match" {
+  assert in_index(0) == 30
+  assert in_index(3) == 10
+  let p = in_a_literal(0, 1)
+  assert p.0 == 1
+  assert p.1 == 4
+  let q = in_a_literal(5, 0)
+  assert q.0 == 2
+  assert q.1 == 3
+  assert match_of_a_match(0) == 50
+  assert match_of_a_match(1) == 60
+  assert match_of_a_match(2) == 70
+  assert match_of_a_match(5) == 50
+}
+
+test "a match as the condition of an if, of a while and the end of a range" {
+  assert in_if_condition(0) == 7
+  assert in_if_condition(1) == 7
+  assert in_if_condition(2) == 8
+  assert in_while_condition() == 10
+  assert bound_of_a_range(0) == 3
+  assert bound_of_a_range(1) == 10
+}
+
+test "only the arm that is taken is evaluated" {
+  assert only_the_taken_arm(0) == 1
+  assert only_the_taken_arm(5) == 21
+  assert only_the_taken_arm(-4) == -24
+}
+
+test "a match in an arm of a match, with statements after it" {
+  assert nested_with_statements(0, 0) == 102
+  assert nested_with_statements(0, 1) == 104
+  assert nested_with_statements(0, 9) == 106
+  assert nested_with_statements(1, 0) == 4
+  assert nested_with_statements(1, 7) == 5
+  assert nested_with_statements(5, 0) == 6
+  assert nested_with_statements(5, 2) == 60
+}
+
+test "the arms of a match in a for leave the iteration or the loop" {
+  assert loop_with_arms(0) == 0
+  assert loop_with_arms(2) == 1
+  assert loop_with_arms(4) == 21
+  assert loop_with_arms(5) == 121
+  assert loop_with_arms(10) == 221
+}
+
+test "the arms of a match in a while true leave the iteration or the loop" {
+  assert while_with_arms(0) == 1
+  assert while_with_arms(2) == 22
+  assert while_with_arms(5) == 43
+}
+
+test "a subject that is an index in range, no arm reading it" {
+  let xs: [I32; 3] = [4, 5, 6]
+  let ys: [[I32; 2]; 2] = [[1, 2], [3, 4]]
+  assert unread_in_let(xs, 2) == 1
+  assert unread_as_operand(xs, 0) == 11
+  assert unread_in_tail(xs, 1) == 5
+  assert unread_second_index(ys, 1, 1) == 7
+}
+
+test "an index out of range in a subject that no arm reads panics, as the value of a let" {
+  let xs: [I32; 3] = [4, 5, 6]
+  let v = unread_in_let(xs, 3) //~ PANIC "an index out of range in a subject that no arm reads panics, as the value of a let"
+  assert v == 1
+}
+
+test "an index out of range in a subject that no arm reads panics, as an operand" {
+  let xs: [I32; 3] = [4, 5, 6]
+  let v = unread_as_operand(xs, 9) //~ PANIC "an index out of range in a subject that no arm reads panics, as an operand"
+  assert v == 11
+}
+
+test "an index out of range in a subject that no arm reads panics, at the end of a function" {
+  let xs: [I32; 3] = [4, 5, 6]
+  let v = unread_in_tail(xs, 3) //~ PANIC "an index out of range in a subject that no arm reads panics, at the end of a function"
+  assert v == 5
+}
+
+test "the second index of a subject that no arm reads panics" {
+  let ys: [[I32; 2]; 2] = [[1, 2], [3, 4]]
+  let v = unread_second_index(ys, 1, 2) //~ PANIC "the second index of a subject that no arm reads panics"
+  assert v == 7
+}
+
+test "the first index of a subject that no arm reads panics" {
+  let ys: [[I32; 2]; 2] = [[1, 2], [3, 4]]
+  let v = unread_second_index(ys, 2, 0) //~ PANIC "the first index of a subject that no arm reads panics"
+  assert v == 7
+}
+
+test "an arm that returns leaves the function with its own value, not the value of the let" {
+  assert return_from_an_arm(0) == 1001
+  assert return_from_an_arm(1) == 99
+  assert return_from_an_arm(4) == 1008
+}
+
+test "a match whose arms all leave gives the value of the arm that returns" {
+  assert all_return(1) == 11
+  assert all_return(0) == 22
+  assert leaves_after_a_statement(0) == 100
+  assert leaves_after_a_statement(2) == 6
+  assert leaves_after_a_statement(-9) == -16
+}
+
+test "a match whose arms all panic panics in the arm that is taken" {
+  let v = all_panic(0) //~ PANIC "a match whose arms all panic panics in the arm that is taken"
+  assert v == 0
+}
+
+test "a match whose arms all panic panics in the wildcard arm too" {
+  let v = all_panic(4) //~ PANIC "a match whose arms all panic panics in the wildcard arm too"
+  assert v == 0
+}
+
+test "an arm that panics among arms that return panics when it is taken" {
+  let v = leaves_after_a_statement(1) //~ PANIC "an arm that panics among arms that return panics when it is taken"
+  assert v == 0
+}

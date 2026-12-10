@@ -1,7 +1,8 @@
 //! W8-06 U3: an `Exits` of a value on hand-built Core (no lowering makes
 //! one yet): the arms in order until one leaves, its value that of the
 //! `Leave`, of an arm, of the `If` of a guard in it, and of an `Exits` in an
-//! arm, which leaves that one alone. Each module passes the verifier (V-34).
+//! arm, which leaves that one alone; of an aggregate, whole; of arms that
+//! all return, none (U5). Each module passes the verifier (V-34).
 
 use onsa_core::*;
 
@@ -50,6 +51,14 @@ fn exits(arms: Vec<Vec<Stmt>>) -> Expr {
 
 /// `f(c: Bool) -> U32 { value }`, verified, called with `c`.
 fn run(value: Expr, c: bool) -> u32 {
+    run_body(|_| (Vec::new(), Block { stmts: Vec::new(), value: Some(Box::new(value)) }), c)
+}
+
+/// [`run`] of the body `make` makes of the types of the module, its locals
+/// past `c` and `x` with it.
+fn run_body(make: impl FnOnce(&mut Types) -> (Vec<Local>, Block), c: bool) -> u32 {
+    let mut m = Module::default();
+    let (more, body) = make(&mut m.tys);
     let f = FnDef {
         env: 0,
         wrapper: false,
@@ -58,8 +67,8 @@ fn run(value: Expr, c: bool) -> u32 {
         ret: Types::U32,
         sret: false,
         rt: false,
-        locals: vec![Local::value("c", Types::BOOL), Local::value("x", Types::U32)],
-        body: Some(Block { stmts: Vec::new(), value: Some(Box::new(value)) }),
+        locals: [Local::value("c", Types::BOOL), Local::value("x", Types::U32)].into_iter().chain(more).collect(),
+        body: Some(body),
         span: sp(),
         fp_relaxed: false,
         test: None,
@@ -67,7 +76,7 @@ fn run(value: Expr, c: bool) -> u32 {
         hoisted: Vec::new(),
         ret_local: None,
     };
-    let mut m = Module { fns: vec![f], ..Module::default() };
+    m.fns.push(f);
     m.fill_all_facts();
     verify::verify(&m).expect("verified");
     let mut out = 0;
@@ -106,4 +115,33 @@ fn a_leave_of_an_exits_in_an_arm_leaves_that_one() {
     };
     let e = || exits(vec![vec![st(StmtKind::Let(X, inner.clone())), lv(add(x(), u32_(1)))]]);
     assert_eq!((run(e(), true), run(e(), false)), (11, 21));
+}
+
+/// An `Exits` of a pair in a `let`: the pair of the `Leave` it is left by, whole.
+#[test]
+fn the_value_of_an_exits_of_an_aggregate_is_the_whole_of_a_leave() {
+    let body = |tys: &mut Types| {
+        let pair = tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into()));
+        let two = |a, b| Expr::new(pair, sp(), ExprKind::Tuple(vec![u32_(a), u32_(b)]));
+        let arms = vec![vec![if_(c(), vec![lv(two(1, 2))])], vec![lv(two(10, 20))]];
+        let arms = arms.into_iter().map(|stmts| Block { stmts, value: None }).collect();
+        let p = LocalId(2);
+        let at = |i| {
+            let base = Box::new(Expr::new(pair, sp(), ExprKind::Local(p)));
+            Box::new(Expr::new(Types::U32, sp(), ExprKind::Field { base, index: i }))
+        };
+        let sum = ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked, lhs: at(0), rhs: at(1) };
+        let stmts = vec![st(StmtKind::Let(p, Expr::new(pair, sp(), ExprKind::Exits { arms })))];
+        (vec![Local::value("p", pair)], Block { stmts, value: Some(Box::new(Expr::new(Types::U32, sp(), sum))) })
+    };
+    assert_eq!((run_body(body, true), run_body(body, false)), (3, 30));
+}
+
+/// An `Exits` of a value whose arms all return: it has no `Leave`, and the
+/// function returns from the arm taken.
+#[test]
+fn an_exits_of_a_value_whose_arms_all_return_has_no_leave() {
+    let ret = |n| st(StmtKind::Return(Some(u32_(n))));
+    let e = || exits(vec![vec![if_(c(), vec![ret(1)])], vec![ret(2)]]);
+    assert_eq!((run(e(), true), run(e(), false)), (1, 2));
 }

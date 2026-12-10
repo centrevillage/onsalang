@@ -19,7 +19,7 @@ fn explain_e0200_lists_every_unsupported_feature() {
         let line = list_line(f);
         assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{line}\n---\n{text}");
     }
-    for want in ["the value of a `match`", "`return`, `break`, `continue` or `?` that leaves the body of a `par`"] {
+    for want in ["or-patterns with bindings", "`return`, `break`, `continue` or `?` that leaves the body of a `par`"] {
         assert!(text.contains(want), "{want}\n---\n{text}");
     }
 }
@@ -32,7 +32,8 @@ fn a_lowering_e0200_has_found_and_a_note() {
     let file = dir.0.join("m.onsa");
     std::fs::write(
         &file,
-        "pub fn f(n: I32) -> I32 {\n  match n { 1 => 10, _ => 20 }\n}\n\ntest \"t\" {\n  assert f(1) == 10\n}\n",
+        "pub enum E {\n  A(I32),\n  B(I32),\n}\n\npub fn f(e: E) -> I32 {\n  match e { E.A(n) | E.B(n) => n }\n}\n\n\
+         test \"t\" {\n  assert f(E.A(1)) == 1\n}\n",
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_onsa"))
@@ -45,6 +46,6 @@ fn a_lowering_e0200_has_found_and_a_note() {
     assert_eq!(v["tests"].as_array().map(Vec::len), Some(0), "{v}");
     let d = &v["diagnostics"][0];
     assert_eq!(d["code"], "E0200", "{v}");
-    assert_eq!(d["found"], "match n { 1 => 10, _ => 20 }", "{v}");
+    assert_eq!(d["found"], "E.A(n) | E.B(n)", "{v}");
     assert_eq!(d["notes"].as_array().map(Vec::len), Some(1), "{v}");
 }

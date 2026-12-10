@@ -2,6 +2,8 @@
 //! after another, each a block of its own, and a `Leave` a forward `goto` to
 //! the label after them, which is put out when one goes to it (no
 //! `-Wunused-label`). The labels of a function are apart, and no flag is set.
+//! Of a value (U5), a `Leave` writes its value where that of its `Exits`
+//! goes (`dest.rs`), then goes: no temporary between.
 
 use onsa_core::*;
 
@@ -143,4 +145,52 @@ fn an_exits_no_leave_leaves_puts_out_no_label() {
     let c = body(vec![exits(vec![ret, block(vec![set(3)])])], vec![]);
     assert_eq!(labels(&c), named(&[]));
     assert!(!c.contains("goto") && c.contains("return INT32_C(7);"), "{c}");
+}
+
+/// `leave v` of an `I32`.
+fn leave_v(v: i128) -> Stmt {
+    st(StmtKind::Leave(Some(lit_i32(v))))
+}
+
+/// `exits arms` of `I32`.
+fn of_value(arms: Vec<Block>) -> Expr {
+    e(i32t(), ExprKind::Exits { arms })
+}
+
+/// The `Exits` of a value an assignment writes: each `Leave` writes the
+/// local, then its `goto`.
+#[test]
+fn a_leave_writes_its_value_where_the_exits_goes_then_goes() {
+    let v = of_value(vec![arm(is(0, 0), vec![leave_v(1)]), block(vec![leave_v(2)])]);
+    let c = body(vec![st(StmtKind::Assign(Place::Local(LocalId(2)), v))], vec![]);
+    assert_eq!(labels(&c), named(&[("onsa_m1", 2)]));
+    assert!(c.contains("r = INT32_C(1);\n      goto onsa_m1;"), "{c}");
+    assert!(c.contains("r = INT32_C(2);\n    goto onsa_m1;"), "{c}");
+    assert!(!c.contains("onsa_t"), "{c}");
+}
+
+/// The `Exits` of a value a `let` names: declared, then written in its arms;
+/// one in an arm of another, of a local of its own, its label apart.
+#[test]
+fn a_let_of_an_exits_is_written_in_its_arms_and_a_nested_one_in_its_own() {
+    let inner = of_value(vec![arm(is(1, 1), vec![leave_v(10)]), block(vec![leave_v(20)])]);
+    let t = || local(3, i32t());
+    let outer = of_value(vec![
+        arm(is(0, 0), vec![st(StmtKind::Let(LocalId(3), inner)), st(StmtKind::Leave(Some(t())))]),
+        block(vec![leave_v(2)]),
+    ]);
+    let set_r = st(StmtKind::Assign(Place::Local(LocalId(2)), outer));
+    let c = body(vec![set_r], vec![Local::value("t", i32t())]);
+    assert_eq!(labels(&c), named(&[("onsa_m1", 2), ("onsa_m2", 2)]));
+    assert!(c.contains("int32_t t;") && c.contains("t = INT32_C(10);") && c.contains("r = t;"), "{c}");
+}
+
+/// The `Exits` of a value whose value goes nowhere: a `Leave` evaluates
+/// its value for nothing (a literal, nothing), then goes.
+#[test]
+fn an_exits_of_a_value_that_goes_nowhere_evaluates_its_leaves_alone() {
+    let v = of_value(vec![arm(is(0, 0), vec![leave_v(1)]), block(vec![leave_v(2)])]);
+    let c = body(vec![st(StmtKind::Expr(v))], vec![]);
+    assert_eq!(labels(&c), named(&[("onsa_m1", 2)]));
+    assert!(!c.contains("INT32_C(1)") && !c.contains("INT32_C(2)"), "{c}");
 }

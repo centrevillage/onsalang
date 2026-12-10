@@ -1,0 +1,389 @@
+// onsa.toml
+// [package]
+// name = "match_value_c_until_w8_06"
+// edition = "2026"
+//
+// [export]
+// prefix = "mvc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§13.4", "§18.1"]
+//
+// # W8-06 U5/t (§3.5, §7, §13.4, §18.1): THE FORMS UNTIL W8-06 (R-06). The C of a `match` that gives a value, in the forms the C has to take apart in its own way: ten literal arms and `_`, guards that fall through to the
+// # next arm, a struct, an array and a tuple that each arm makes in its own way, a `match` in an arm of another with statements after it, arms that leave the function, arms that continue or break the loop that holds the
+// # `match`, a `match` as an operand and as the condition of an `if`, and the index of a subject that no arm reads. The values are those of the `test` blocks below, which the interpreter runs (§13.4); this version
+// # stops each of the bodies in the lowering with an E0200 (the value of a `match` that is not a plain switch on one enum), so the case waits for W8-06. The values are worked out by hand from §7 and §3.5, never from
+// # an output. `onsa fmt` would take the `return` at the end of a function out of `all_return`, whose arms are written to leave the function; the file holds a mark, so the case is not asked about fmt.
+// # Where the index is out of range the status is 1, `panic_message` is "index out of range" and `panic_line` is the line of the `match` (the subject is on it, §18.1).
+//
+// # `ten_arms`: the arm of the literal, `_` for the rest (x = 9 is the tenth arm, x = 10 is `_`).
+// [[test.host]]
+// name = "c: ten literal arms"
+// target = "host"
+// fn = "match_value_c_until_w8_06.ten_arms"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 4 }, status = 0, result = 55 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 610 },
+//   { call = "fn", args = { x = 10 }, status = 0, result = 0 },
+//   { call = "fn", args = { x = 4000000000 }, status = 0, result = 0 },
+// ]
+//
+// # `guarded`: 0 is 1; below 4 is `n * 10`; an even `n` is `n + 100`; the rest is 9. 1 gives 10, 3 gives 30, 4 gives 104 (4 < 4 is false, 4 is even), 5 gives 9, 6 gives 106.
+// [[test.host]]
+// name = "c: guards that fall through to the next arm"
+// target = "host"
+// fn = "match_value_c_until_w8_06.guarded"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 10 },
+//   { call = "fn", args = { k = 3 }, status = 0, result = 30 },
+//   { call = "fn", args = { k = 4 }, status = 0, result = 104 },
+//   { call = "fn", args = { k = 5 }, status = 0, result = 9 },
+//   { call = "fn", args = { k = 6 }, status = 0, result = 106 },
+// ]
+//
+// # `agg_struct`: `x * 100 + y` of the struct of the arm: 0 is (1, 2) = 102, -5 is (5, 0) = 500, 3 is (3, 6) = 306.
+// [[test.host]]
+// name = "c: a struct that each arm makes"
+// target = "host"
+// fn = "match_value_c_until_w8_06.agg_struct"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 102 },
+//   { call = "fn", args = { n = -5 }, status = 0, result = 500 },
+//   { call = "fn", args = { n = 3 }, status = 0, result = 306 },
+// ]
+//
+// # `agg_array`: `a[0] * 100 + a[1] * 10 + a[2]`: 0 is [1, 2, 3] = 123, 1 is [1, 1, 1] = 111, 4 is [4, 5, 8] = 458.
+// [[test.host]]
+// name = "c: an array that each arm makes"
+// target = "host"
+// fn = "match_value_c_until_w8_06.agg_array"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 123 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 111 },
+//   { call = "fn", args = { n = 4 }, status = 0, result = 458 },
+// ]
+//
+// # `agg_tuple`: `(q, r)` is `(n / 3, n % 3)` for n >= 0 and `(0, -1)` below it; the result is `q * 10 + r`: 7 is (2, 1) = 21, -4 is (0, -1) = -1, 0 is 0.
+// [[test.host]]
+// name = "c: a tuple that a let takes apart"
+// target = "host"
+// fn = "match_value_c_until_w8_06.agg_tuple"
+// steps = [
+//   { call = "fn", args = { n = 7 }, status = 0, result = 21 },
+//   { call = "fn", args = { n = -4 }, status = 0, result = -1 },
+//   { call = "fn", args = { n = 0 }, status = 0, result = 0 },
+// ]
+//
+// # `nested`: a = 0: `inner` is 1, 2, 3 for b = 0, 1, other and the result is `inner * 2 + 100` (102, 104, 106); a = 1: 4 for b = 0, else 5; else the sum over k = 0, 1, 2 of
+// # `(1 if b = 0 else 10) * (k + 1)`, which is 6 times that: 6 for b = 0 and 60 otherwise.
+// [[test.host]]
+// name = "c: a match in an arm of a match, with statements after it"
+// target = "host"
+// fn = "match_value_c_until_w8_06.nested"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 0 }, status = 0, result = 102 },
+//   { call = "fn", args = { a = 0, b = 1 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 0, b = 9 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 1, b = 0 }, status = 0, result = 4 },
+//   { call = "fn", args = { a = 1, b = 7 }, status = 0, result = 5 },
+//   { call = "fn", args = { a = 5, b = 0 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 5, b = 2 }, status = 0, result = 60 },
+// ]
+//
+// # `all_return`: every arm returns, 1 gives 11 and any other value gives 22 (the C has no label for a leave that the arms do not share with a value).
+// [[test.host]]
+// name = "c: every arm returns"
+// target = "host"
+// fn = "match_value_c_until_w8_06.all_return"
+// steps = [
+//   { call = "fn", args = { n = 1 }, status = 0, result = 11 },
+//   { call = "fn", args = { n = 0 }, status = 0, result = 22 },
+//   { call = "fn", args = { n = -9 }, status = 0, result = 22 },
+// ]
+//
+// # `some_return`: 0 is 1, 1 returns 99, else `n * 2`, and 1000 is added to the value of the `let`: 0 gives 1001, 1 gives 99 (the value of the `let` is never made), 4 gives 1008.
+// [[test.host]]
+// name = "c: an arm returns and the others give the value of a let"
+// target = "host"
+// fn = "match_value_c_until_w8_06.some_return"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 1001 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 99 },
+//   { call = "fn", args = { n = 4 }, status = 0, result = 1008 },
+// ]
+//
+// # `for_arms`: i = 0 is 1, 1 continues, 2 and 3 are 10, 6 breaks, the rest is 100: n = 2 gives 1, n = 5 gives 1 + 10 + 10 + 100 = 121, n = 10 gives 221 (the loop ends at i = 6).
+// [[test.host]]
+// name = "c: the arms of a match in a for continue and break"
+// target = "host"
+// fn = "match_value_c_until_w8_06.for_arms"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { n = 2 }, status = 0, result = 1 },
+//   { call = "fn", args = { n = 5 }, status = 0, result = 121 },
+//   { call = "fn", args = { n = 10 }, status = 0, result = 221 },
+// ]
+//
+// # `while_arms`: i = 1, 2, 3, ...: `i % 3` is 0 continues, 1 adds 1, 2 adds 20 and breaks when `i > limit`. limit = 0 gives 1 (i = 1 adds 1, i = 2 breaks); limit = 2 gives 22 (1, 21, 22, break at 5); limit = 5 gives 43.
+// [[test.host]]
+// name = "c: the arms of a match in a while true continue and break"
+// target = "host"
+// fn = "match_value_c_until_w8_06.while_arms"
+// steps = [
+//   { call = "fn", args = { limit = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { limit = 2 }, status = 0, result = 22 },
+//   { call = "fn", args = { limit = 5 }, status = 0, result = 43 },
+// ]
+//
+// # `operand_and_condition`: `1 + (10 or 20) * (2 or 3)` when `n` is 0 or not (21, 61), and 7 or 8 from the `if` whose condition is a `match` (0 and 1 give 7, the rest 8): the result is the sum.
+// # n = 0: 21 + 7 = 28; n = 1: 61 + 7 = 68; n = 5: 61 + 8 = 69.
+// [[test.host]]
+// name = "c: a match as an operand and as the condition of an if"
+// target = "host"
+// fn = "match_value_c_until_w8_06.operand_and_condition"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 28 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 68 },
+//   { call = "fn", args = { n = 5 }, status = 0, result = 69 },
+// ]
+//
+// # `unread_let`: the subject `xs[i]` of an array of 3 is checked though no arm reads it: i = 0 and 2 give 1, 3 and 8 panic on the line of the `match`.
+// [[test.host]]
+// name = "c: the index of a subject that no arm reads"
+// target = "host"
+// fn = "match_value_c_until_w8_06.unread_let"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 1 },
+//   { call = "fn", args = { i = 3 }, status = 1, panic_message = "index out of range", panic_line = 319 },
+//   { call = "fn", args = { i = 8 }, status = 1, panic_message = "index out of range", panic_line = 319 },
+// ]
+
+pub struct Pt {
+  x: I32,
+  y: I32,
+}
+
+@export
+pub fn ten_arms(x: U32) -> U32 {
+  match x {
+    0 => 7,
+    1 => 13,
+    2 => 21,
+    3 => 34,
+    4 => 55,
+    5 => 89,
+    6 => 144,
+    7 => 233,
+    8 => 377,
+    9 => 610,
+    _ => 0,
+  }
+}
+
+@export
+pub fn guarded(k: U32) -> U32 {
+  match k {
+    0 => 1,
+    n if n < 4 => n * 10,
+    n if n % 2 == 0 => n + 100,
+    _ => 9,
+  }
+}
+
+@export
+pub fn agg_struct(n: I32) -> I32 {
+  let p = match n {
+    0 => Pt { x: 1, y: 2 },
+    k if k < 0 => Pt { x: -k, y: 0 },
+    k => Pt { x: k, y: k * 2 },
+  }
+  p.x * 100 + p.y
+}
+
+@export
+pub fn agg_array(n: I32) -> I32 {
+  let a = match n {
+    0 => [1, 2, 3],
+    1 => [n; 3],
+    _ => [n, n + 1, n * 2],
+  }
+  a[0] * 100 + a[1] * 10 + a[2]
+}
+
+@export
+pub fn agg_tuple(n: I32) -> I32 {
+  let (q, r) = match n {
+    k if k >= 0 => (k / 3, k % 3),
+    _ => (0, -1),
+  }
+  q * 10 + r
+}
+
+@export
+pub fn nested(a: I32, b: I32) -> I32 {
+  match a {
+    0 => {
+      let inner = match b {
+        0 => 1,
+        1 => 2,
+        _ => 3,
+      }
+      let twice = inner * 2
+      twice + 100
+    },
+    1 => match b { 0 => 4, _ => 5 },
+    _ => {
+      var s = 0
+      for k in 0 ..< 3 {
+        s = s + (match b { 0 => 1, _ => 10 }) * (k + 1)
+      }
+      s
+    },
+  }
+}
+
+@export
+pub fn all_return(n: I32) -> I32 {
+  match n {
+    1 => { return 11 },
+    _ => { return 22 },
+  }
+}
+
+@export
+pub fn some_return(n: I32) -> I32 {
+  let k = match n {
+    0 => 1,
+    1 => { return 99 },
+    _ => n * 2,
+  }
+  k + 1000
+}
+
+@export
+pub fn for_arms(n: U32) -> U32 {
+  var total: U32 = 0
+  for i in 0 ..< n {
+    let step = match i {
+      0 => 1,
+      1 => { continue },
+      2 | 3 => 10,
+      6 => { break },
+      _ => 100,
+    }
+    total = total + step
+  }
+  total
+}
+
+@export
+pub fn while_arms(limit: U32) -> U32 {
+  var i: U32 = 0
+  var t: U32 = 0
+  while true {
+    i = i + 1
+    t = t + (match i % 3 {
+      0 => { continue },
+      1 => 1,
+      _ => if i > limit { break } else { 20 },
+    })
+  }
+  t
+}
+
+@export
+pub fn operand_and_condition(n: I32) -> I32 {
+  let a = 1 + (match n { 0 => 10, _ => 20 }) * (match n { 0 => 2, _ => 3 })
+  let b = if match n { 0 | 1 => true, _ => false } {
+    7
+  } else {
+    8
+  }
+  a + b
+}
+
+@export
+pub fn unread_let(i: U32) -> I32 {
+  let xs: [I32; 3] = [4, 5, 6]
+  let v = match xs[i] { _ => 1 }
+  v
+}
+
+test "ten literal arms and the rest" {
+  assert ten_arms(0) == 7
+  assert ten_arms(4) == 55
+  assert ten_arms(9) == 610
+  assert ten_arms(10) == 0
+  assert ten_arms(4000000000) == 0
+}
+
+test "guards that fall through to the next arm" {
+  assert guarded(0) == 1
+  assert guarded(1) == 10
+  assert guarded(3) == 30
+  assert guarded(4) == 104
+  assert guarded(5) == 9
+  assert guarded(6) == 106
+}
+
+test "a struct, an array and a tuple that each arm makes" {
+  assert agg_struct(0) == 102
+  assert agg_struct(-5) == 500
+  assert agg_struct(3) == 306
+  assert agg_array(0) == 123
+  assert agg_array(1) == 111
+  assert agg_array(4) == 458
+  assert agg_tuple(7) == 21
+  assert agg_tuple(-4) == -1
+  assert agg_tuple(0) == 0
+}
+
+test "a match in an arm of a match, with statements after it" {
+  assert nested(0, 0) == 102
+  assert nested(0, 1) == 104
+  assert nested(0, 9) == 106
+  assert nested(1, 0) == 4
+  assert nested(1, 7) == 5
+  assert nested(5, 0) == 6
+  assert nested(5, 2) == 60
+}
+
+test "arms that leave the function, continue or break" {
+  assert all_return(1) == 11
+  assert all_return(0) == 22
+  assert all_return(-9) == 22
+  assert some_return(0) == 1001
+  assert some_return(1) == 99
+  assert some_return(4) == 1008
+  assert for_arms(0) == 0
+  assert for_arms(2) == 1
+  assert for_arms(5) == 121
+  assert for_arms(10) == 221
+  assert while_arms(0) == 1
+  assert while_arms(2) == 22
+  assert while_arms(5) == 43
+}
+
+test "a match as an operand and as a condition, and the index of a subject no arm reads" {
+  assert operand_and_condition(0) == 28
+  assert operand_and_condition(1) == 68
+  assert operand_and_condition(5) == 69
+  assert unread_let(0) == 1
+  assert unread_let(2) == 1
+}
+
+test "the index of a subject that no arm reads is checked" {
+  let v = unread_let(3) //~ PANIC "the index of a subject that no arm reads is checked"
+  assert v == 1
+}

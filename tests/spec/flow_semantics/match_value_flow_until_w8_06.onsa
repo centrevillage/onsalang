@@ -1,0 +1,500 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§11.3", "§11.5", "§3.5"]
+
+// W8-06 U5/t (spec §7, §11.5, §3.5, §11.3, S-1249): the value of a `match` in the body of a flow, which is a point-wise choice (the arm that is taken is the only one evaluated, §3.5, §11.5).
+// This version stops the body of each flow below in the lowering with an E0200 (the value of a `match` that is not a plain switch on one enum), so the case waits for W8-06 (R-06); the
+// reference evaluator (crates/onsa_tests/src/flow_ref) and the data of tests/flow_ref/ do not wait, and run the asserts of every `test` here today.
+//
+// The first part is the hand-written forms: literal arms, a guard that reads its binding, a tuple with a guard, constants, a block parameter of `Option` with guards, a `match` as an operand and
+// in an arm, and a scrutinee that holds state (a counter) with a guard (S-1249, what a delay stores in an arm of a `match` whose guard reads `^h`, is in match_value_caret_guard_until_w8_06.onsa). The second part is a table of flows generated
+// from the seed 0x0806 (`g0`, `g1`, ...; the first 30 of the 53 that the generator made and `check` passes: two were E0503, an arm that the arms before it cover): each is a `match` over a finite value (a `Bool`, a unit enum, an `Option`, an enum with payloads, a struct, a tuple of them, or the integer `k` itself)
+// with literal, variant, constant, `_` and `|` patterns and guards on `k`, written as a flow of an input `k`; the expected values are those of a first-match oracle written in Python
+// (the arm of the first pattern that holds whose guard holds, the guard evaluated only for a pattern that holds), not of the evaluator or the interpreter. The binding of an alternative is not
+// there (S-318, W8-06 U7).
+
+enum Dir {
+  Up,
+  Down,
+  Hold,
+}
+
+enum Sh2 {
+  A,
+  B(Bool),
+  C(Bool, Bool),
+}
+
+struct P2 {
+  a: Bool,
+  b: Dir,
+}
+
+const ON: Bool = true
+const OFF: Bool = false
+const K2: I32 = 2
+const KM1: I32 = -1
+const MODE_A: U32 = 2
+const MODE_B: U32 = 5
+const GS: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+// ---------------------------------------------------------------------------- the hand-written forms
+
+pub flow lit_arms(k: U32 at sample) -> F32 at sample {
+  match k {
+    0 => 1.0,
+    1 => 2.0,
+    2 | 3 => 4.0,
+    _ => 8.0,
+  }
+}
+
+pub flow guard_binds(x: F32 at sample) -> F32 at sample {
+  match x {
+    v if v > 1.0 => v * 2.0,
+    v if v < -1.0 => -v,
+    _ => 0.0,
+  }
+}
+
+pub flow pair_arms(a: U32 at sample, b: Bool at sample) -> F32 at sample {
+  match (a, b) {
+    (0, true) => 1.0,
+    (0, false) => 2.0,
+    (n, true) if n > 5 => 3.0,
+    (_, true) => 4.0,
+    (_, false) => 5.0,
+  }
+}
+
+pub flow const_arms(k: U32 at sample) -> F32 at sample {
+  match k {
+    MODE_A => 10.0,
+    MODE_B => 20.0,
+    _ => 0.0,
+  }
+}
+
+pub flow block_option(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
+  match o {
+    Some(v) if v > 3 => x * 3.0,
+    Some(v) if v > 0 => x * F32.round_from(v),
+    Some(_) => -x,
+    None => 0.0,
+  }
+}
+
+pub flow as_operand(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  x * (match k { 0 => 2.0, 1 => 3.0, _ => 4.0 }) + (match k { 0 => 1.0, _ => 0.0 })
+}
+
+pub flow nested(k: U32 at sample, j: U32 at sample) -> F32 at sample {
+  match k {
+    0 => match j { 0 => 1.0, _ => 2.0 },
+    _ => match j {
+      0 => 3.0,
+      m if m > 5 => 4.0,
+      _ => 5.0,
+    },
+  }
+}
+
+pub flow counted() -> U32 at sample {
+  let c: U32 = prev~(^c) + 1
+  match c {
+    1 => 10,
+    n if n % 2 == 0 => 20,
+    _ => 30,
+  }
+}
+
+pub flow g0(k: I32 at sample) -> I32 at sample { match k { 1 if k < 5 => 0, K2 => 1, _ => 2 } }
+pub flow g1(k: I32 at sample) -> I32 at sample { match k { 8 => 0, K2 | 4 => 1, 3 | -1 => 2, 1 if k < 5 => 3, _ => 4 } }
+pub flow g2(k: I32 at sample) -> I32 at sample { match (if k == 0 { None } else if k == 1 { Some((true, Sh2.A)) } else if k == 2 { Some((true, Sh2.B(true))) } else if k == 3 { Some((true, Sh2.B(false))) } else if k == 4 { Some((true, Sh2.C(true, true))) } else if k == 5 { Some((true, Sh2.C(true, false))) } else if k == 6 { Some((true, Sh2.C(false, true))) } else if k == 7 { Some((true, Sh2.C(false, false))) } else if k == 8 { Some((false, Sh2.A)) } else if k == 9 { Some((false, Sh2.B(true))) } else if k == 10 { Some((false, Sh2.B(false))) } else if k == 11 { Some((false, Sh2.C(true, true))) } else if k == 12 { Some((false, Sh2.C(true, false))) } else if k == 13 { Some((false, Sh2.C(false, true))) } else { Some((false, Sh2.C(false, false))) }) { None if k > 2 => 0, Some((_, Sh2.A)) => 1, None => 2, _ if k > 2 => 3, _ => 4 } }
+pub flow g3(k: I32 at sample) -> I32 at sample { match k { 5 => 0, 8 => 1, KM1 | 0 => 2, K2 => 3, _ => 4 } }
+pub flow g4(k: I32 at sample) -> I32 at sample { match (if k == 0 { P2 { a: true, b: Dir.Up } } else if k == 1 { P2 { a: true, b: Dir.Down } } else if k == 2 { P2 { a: true, b: Dir.Hold } } else if k == 3 { P2 { a: false, b: Dir.Up } } else if k == 4 { P2 { a: false, b: Dir.Down } } else { P2 { a: false, b: Dir.Hold } }) { P2 { a: OFF | _, b: Dir.Down } if k % 2 == 0 => 0, P2 { a: false, _ } if k % 2 == 0 => 1, P2 { _ } => 2 } }
+pub flow g5(k: I32 at sample) -> I32 at sample { match k { 2 | 6 => 0, 8 => 1, 4 => 2, -2 | 7 => 3, KM1 => 4, _ => 5 } }
+pub flow g6(k: I32 at sample) -> I32 at sample { match k { 7 if k > -2 => 0, -1 | 8 => 1, _ => 2 } }
+pub flow g7(k: I32 at sample) -> I32 at sample { match (if k == 0 { Dir.Up } else if k == 1 { Dir.Down } else { Dir.Hold }) { Dir.Up if k % 2 == 0 => 0, Dir.Up => 1, Dir.Down => 2, _ => 3 } }
+pub flow g8(k: I32 at sample) -> I32 at sample { match (if k == 0 { None } else if k == 1 { Some(Sh2.A) } else if k == 2 { Some(Sh2.B(true)) } else if k == 3 { Some(Sh2.B(false)) } else if k == 4 { Some(Sh2.C(true, true)) } else if k == 5 { Some(Sh2.C(true, false)) } else if k == 6 { Some(Sh2.C(false, true)) } else { Some(Sh2.C(false, false)) }) { _ if k % 2 == 0 => 0, None => 1, _ => 2 } }
+pub flow g9(k: I32 at sample) -> I32 at sample { match (if k == 0 { true } else { false }) { true => 0, _ => 1 } }
+pub flow g10(k: I32 at sample) -> I32 at sample { match k { 7 => 0, 1 if k < 5 => 1, 6 | 5 if k > -2 => 2, 2 if k < 5 => 3, _ => 4 } }
+pub flow g11(k: I32 at sample) -> I32 at sample { match (if k == 0 { None } else if k == 1 { Some(P2 { a: true, b: Dir.Up }) } else if k == 2 { Some(P2 { a: true, b: Dir.Down }) } else if k == 3 { Some(P2 { a: true, b: Dir.Hold }) } else if k == 4 { Some(P2 { a: false, b: Dir.Up }) } else if k == 5 { Some(P2 { a: false, b: Dir.Down }) } else { Some(P2 { a: false, b: Dir.Hold }) }) { Some(P2 { a: OFF, _ }) => 0, None => 1, _ if k > 2 => 2, Some(_) => 3 } }
+pub flow g12(k: I32 at sample) -> I32 at sample { match k { -3 | 4 if k < 5 => 0, KM1 | 6 => 1, 4 => 2, -3 => 3, _ => 4 } }
+pub flow g13(k: I32 at sample) -> I32 at sample { match (if k == 0 { (Dir.Up, Dir.Up, ((), ())) } else if k == 1 { (Dir.Up, Dir.Down, ((), ())) } else if k == 2 { (Dir.Up, Dir.Hold, ((), ())) } else if k == 3 { (Dir.Down, Dir.Up, ((), ())) } else if k == 4 { (Dir.Down, Dir.Down, ((), ())) } else if k == 5 { (Dir.Down, Dir.Hold, ((), ())) } else if k == 6 { (Dir.Hold, Dir.Up, ((), ())) } else if k == 7 { (Dir.Hold, Dir.Down, ((), ())) } else { (Dir.Hold, Dir.Hold, ((), ())) }) { (Dir.Hold | Dir.Up, _, ((), () | _) | (_, _)) => 0, (_, Dir.Up, ((), ()) | (_, _)) => 1, (_, Dir.Down | _, (() | _, ())) => 2 } }
+pub flow g14(k: I32 at sample) -> I32 at sample { match k { 0 => 0, K2 => 1, 1 => 2, 3 => 3, _ => 4 } }
+pub flow g15(k: I32 at sample) -> I32 at sample { match (if k == 0 { true } else { false }) { ON | _ if k > 2 => 0, false => 1, ON => 2, true => 3 } }
+pub flow g16(k: I32 at sample) -> I32 at sample { match (if k == 0 { (Dir.Up, Sh2.A) } else if k == 1 { (Dir.Up, Sh2.B(true)) } else if k == 2 { (Dir.Up, Sh2.B(false)) } else if k == 3 { (Dir.Up, Sh2.C(true, true)) } else if k == 4 { (Dir.Up, Sh2.C(true, false)) } else if k == 5 { (Dir.Up, Sh2.C(false, true)) } else if k == 6 { (Dir.Up, Sh2.C(false, false)) } else if k == 7 { (Dir.Down, Sh2.A) } else if k == 8 { (Dir.Down, Sh2.B(true)) } else if k == 9 { (Dir.Down, Sh2.B(false)) } else if k == 10 { (Dir.Down, Sh2.C(true, true)) } else if k == 11 { (Dir.Down, Sh2.C(true, false)) } else if k == 12 { (Dir.Down, Sh2.C(false, true)) } else if k == 13 { (Dir.Down, Sh2.C(false, false)) } else if k == 14 { (Dir.Hold, Sh2.A) } else if k == 15 { (Dir.Hold, Sh2.B(true)) } else if k == 16 { (Dir.Hold, Sh2.B(false)) } else if k == 17 { (Dir.Hold, Sh2.C(true, true)) } else if k == 18 { (Dir.Hold, Sh2.C(true, false)) } else if k == 19 { (Dir.Hold, Sh2.C(false, true)) } else { (Dir.Hold, Sh2.C(false, false)) }) { (Dir.Up, _) => 0, _ if k > 2 => 1, (Dir.Down, _) | (Dir.Hold, Sh2.B(_)) if k < 2 => 2, _ => 3 } }
+pub flow g17(k: I32 at sample) -> I32 at sample { match k { 0 if k > -2 => 0, KM1 => 1, K2 if k > -2 => 2, 0 => 3, _ => 4 } }
+pub flow g18(k: I32 at sample) -> I32 at sample { match k { 1 => 0, _ => 1 } }
+pub flow g19(k: I32 at sample) -> I32 at sample { match k { KM1 => 0, 7 | 4 => 1, K2 | -1 if k < 5 => 2, KM1 => 3, -1 => 4, _ => 5 } }
+pub flow g20(k: I32 at sample) -> I32 at sample { match k { 1 => 0, K2 => 1, _ => 2 } }
+pub flow g21(k: I32 at sample) -> I32 at sample { match (if k == 0 { None } else if k == 1 { Some(None) } else { Some(Some(())) }) { _ if k > 2 => 0, _ => 1 } }
+pub flow g22(k: I32 at sample) -> I32 at sample { match k { 0 | 5 => 0, 6 if k > 2 => 1, 1 => 2, 5 | -1 if k < 5 => 3, K2 => 4, _ => 5 } }
+pub flow g23(k: I32 at sample) -> I32 at sample { match (if k == 0 { true } else { false }) { ON => 0, true => 1, _ => 2 } }
+pub flow g24(k: I32 at sample) -> I32 at sample { match (if k == 0 { (P2 { a: true, b: Dir.Up }, ()) } else if k == 1 { (P2 { a: true, b: Dir.Down }, ()) } else if k == 2 { (P2 { a: true, b: Dir.Hold }, ()) } else if k == 3 { (P2 { a: false, b: Dir.Up }, ()) } else if k == 4 { (P2 { a: false, b: Dir.Down }, ()) } else { (P2 { a: false, b: Dir.Hold }, ()) }) { (P2 { a: false | _, b: Dir.Down }, ()) => 0, _ => 1 } }
+pub flow g25(k: I32 at sample) -> I32 at sample { match k { 2 if k > 2 => 0, KM1 | 6 if k < 5 => 1, KM1 if k > 2 => 2, KM1 | 2 => 3, KM1 | -1 if k > 2 => 4, K2 if k > 2 => 5, 5 => 6, _ => 7 } }
+pub flow g26(k: I32 at sample) -> I32 at sample { match (if k == 0 { Sh2.A } else if k == 1 { Sh2.B(true) } else if k == 2 { Sh2.B(false) } else if k == 3 { Sh2.C(true, true) } else if k == 4 { Sh2.C(true, false) } else if k == 5 { Sh2.C(false, true) } else { Sh2.C(false, false) }) { Sh2.B(OFF) => 0, Sh2.A => 1, Sh2.C(false | false, true) if k < 2 => 2, _ => 3 } }
+pub flow g27(k: I32 at sample) -> I32 at sample { match (if k == 0 { P2 { a: true, b: Dir.Up } } else if k == 1 { P2 { a: true, b: Dir.Down } } else if k == 2 { P2 { a: true, b: Dir.Hold } } else if k == 3 { P2 { a: false, b: Dir.Up } } else if k == 4 { P2 { a: false, b: Dir.Down } } else { P2 { a: false, b: Dir.Hold } }) { P2 { a: true, _ } => 0, _ => 1 } }
+pub flow g28(k: I32 at sample) -> I32 at sample { match k { KM1 => 0, K2 if k > -2 => 1, 3 if k > -2 => 2, 5 | 4 if k < 5 => 3, 8 => 4, _ => 5 } }
+pub flow g29(k: I32 at sample) -> I32 at sample { match k { 4 => 0, 6 | 6 => 1, _ => 2 } }
+
+test "literal arms and an alternative of a match in a flow body" {
+  // k = 0 1 2 3 4 9: 1.0, 2.0, 4.0 (2 | 3), 4.0, then `_` gives 8.0 twice.
+  let ks: [U32; 6] = [0, 1, 2, 3, 4, 9]
+  let o = lit_arms.render(ks, 8.0)
+  let want: [F32; 6] = [1.0, 2.0, 4.0, 4.0, 8.0, 8.0]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a guard that reads the binding of its arm, and the arm after it when it is false" {
+  // x = 0.5 2.0 -3.0 1.0 -1.0 1.5: 0.5 is neither above 1 nor below -1 (0.0); 2.0 gives 4.0; -3.0 gives 3.0; 1.0 and -1.0 are not strictly beyond (0.0 twice); 1.5 gives 3.0.
+  let xs: [F32; 6] = [0.5, 2.0, -3.0, 1.0, -1.0, 1.5]
+  let o = guard_binds.render(xs, 8.0)
+  let want: [F32; 6] = [0.0, 4.0, 3.0, 0.0, 0.0, 3.0]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a tuple of two inputs with literals, a guard that reads a binding and the wildcards" {
+  // (a, b) = (0, T) (0, F) (9, T) (3, T) (9, F) (4, F): 1.0, 2.0, then n = 9 > 5 gives 3.0, n = 3 > 5 is false so (_, true) gives 4.0, (_, false) gives 5.0 twice.
+  let a: [U32; 6] = [0, 0, 9, 3, 9, 4]
+  let b: [Bool; 6] = [true, false, true, true, false, false]
+  let o = pair_arms.render(pair_arms.In { a: a, b: b }, 8.0)
+  let want: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 5.0]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "constants of a name are compared with the value of the input" {
+  // MODE_A = 2 gives 10.0, MODE_B = 5 gives 20.0, 3 gives 0.0: k = 2 5 3 2.
+  let ks: [U32; 4] = [2, 5, 3, 2]
+  let o = const_arms.render(ks, 8.0)
+  let want: [F32; 4] = [10.0, 20.0, 0.0, 10.0]
+  for i in 0 ..< 4 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "an Option of the block with guards on its payload: the first arm that holds, for every sample" {
+  // x = 1.0 2.0. Some(5): above 3, x * 3 = 3.0 6.0. Some(2): above 0, x * 2 = 2.0 4.0. Some(3): not above 3, above 0, x * 3 = 3.0 6.0. Some(0) and Some(-1): -x = -1.0 -2.0. None: 0.0 0.0.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = block_option.render(block_option.Params { o: Some(5) }, xs, 8.0)
+  assert a.out[0] == 3.0 && a.out[1] == 6.0
+  let b = block_option.render(block_option.Params { o: Some(2) }, xs, 8.0)
+  assert b.out[0] == 2.0 && b.out[1] == 4.0
+  let c = block_option.render(block_option.Params { o: Some(3) }, xs, 8.0)
+  assert c.out[0] == 3.0 && c.out[1] == 6.0
+  let d = block_option.render(block_option.Params { o: Some(0) }, xs, 8.0)
+  assert d.out[0] == -1.0 && d.out[1] == -2.0
+  let e = block_option.render(block_option.Params { o: Some(-1) }, xs, 8.0)
+  assert e.out[0] == -1.0 && e.out[1] == -2.0
+  let f = block_option.render(block_option.Params { o: None }, xs, 8.0)
+  assert f.out[0] == 0.0 && f.out[1] == 0.0
+}
+
+test "a match in parentheses as an operand of a flow, twice in one expression" {
+  // (x, k) = (1.0, 0) (1.0, 1) (2.0, 5) (2.0, 0): x * (2.0, 3.0, 4.0, 2.0) + (1.0, 0.0, 0.0, 1.0) = 3.0, 3.0, 8.0, 5.0.
+  let xs: [F32; 4] = [1.0, 1.0, 2.0, 2.0]
+  let ks: [U32; 4] = [0, 1, 5, 0]
+  let o = as_operand.render(as_operand.In { x: xs, k: ks }, 8.0)
+  let want: [F32; 4] = [3.0, 3.0, 8.0, 5.0]
+  for i in 0 ..< 4 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a match in an arm of a match, with a guard in the inner one" {
+  // (k, j) = (0, 0) (0, 1) (1, 0) (1, 9) (2, 3) (2, 0): 1.0, 2.0, 3.0, then m = 9 > 5 gives 4.0, m = 3 gives 5.0, and 0 gives 3.0.
+  let ks: [U32; 6] = [0, 0, 1, 1, 2, 2]
+  let js: [U32; 6] = [0, 1, 0, 9, 3, 0]
+  let o = nested.render(nested.In { k: ks, j: js }, 8.0)
+  let want: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 3.0]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a scrutinee that holds state, with a guard that reads the binding" {
+  // c = 1 2 3 4 5 6: 1 gives 10, then the even ones give 20 (2, 4, 6) and the odd ones give 30 (3, 5).
+  let o = counted.render(6, 8.0)
+  let want: [U32; 6] = [10, 20, 30, 20, 30, 20]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g0: a match over the integer k in 3 arms, 1 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [2, 2, 2, 2, 0, 1, 2, 2, 2, 2, 2, 2]
+  let o = g0.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g1: a match over the integer k in 5 arms, 1 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [4, 4, 2, 4, 3, 1, 2, 1, 4, 4, 4, 0]
+  let o = g1.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g2: a match over Option[(Bool, Sh2)] in 5 arms, 2 with a guard" {
+  let ks: [I32; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+  let want: [I32; 15] = [2, 1, 4, 3, 3, 3, 3, 3, 1, 3, 3, 3, 3, 3, 3]
+  let o = g2.render(ks, 8.0)
+  for i in 0 ..< 15 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g3: a match over the integer k in 5 arms, 0 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [4, 4, 2, 2, 4, 3, 4, 4, 0, 4, 4, 1]
+  let o = g3.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g4: a match over P2 in 3 arms, 2 with a guard" {
+  let ks: [I32; 6] = [0, 1, 2, 3, 4, 5]
+  let want: [I32; 6] = [2, 2, 2, 2, 0, 2]
+  let o = g4.render(ks, 8.0)
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g5: a match over the integer k in 6 arms, 0 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [5, 3, 4, 5, 5, 0, 5, 2, 5, 0, 3, 1]
+  let o = g5.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g6: a match over the integer k in 3 arms, 1 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 0, 1]
+  let o = g6.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g7: a match over Dir in 4 arms, 1 with a guard" {
+  let ks: [I32; 3] = [0, 1, 2]
+  let want: [I32; 3] = [0, 2, 3]
+  let o = g7.render(ks, 8.0)
+  for i in 0 ..< 3 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g8: a match over Option[Sh2] in 3 arms, 1 with a guard" {
+  let ks: [I32; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+  let want: [I32; 8] = [0, 2, 0, 2, 0, 2, 0, 2]
+  let o = g8.render(ks, 8.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g9: a match over Bool in 2 arms, 0 with a guard" {
+  let ks: [I32; 2] = [0, 1]
+  let want: [I32; 2] = [0, 1]
+  let o = g9.render(ks, 8.0)
+  for i in 0 ..< 2 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g10: a match over the integer k in 5 arms, 3 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [4, 4, 4, 4, 1, 3, 4, 4, 2, 2, 0, 4]
+  let o = g10.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g11: a match over Option[P2] in 4 arms, 1 with a guard" {
+  let ks: [I32; 7] = [0, 1, 2, 3, 4, 5, 6]
+  let want: [I32; 7] = [1, 3, 3, 2, 0, 0, 0]
+  let o = g11.render(ks, 8.0)
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g12: a match over the integer k in 5 arms, 1 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [0, 4, 1, 4, 4, 4, 4, 0, 4, 1, 4, 4]
+  let o = g12.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g13: a match over (Dir, Dir, ((), ())) in 3 arms, 0 with a guard" {
+  let ks: [I32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 9] = [0, 0, 0, 1, 2, 2, 0, 0, 0]
+  let o = g13.render(ks, 8.0)
+  for i in 0 ..< 9 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g14: a match over the integer k in 5 arms, 0 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [4, 4, 4, 0, 2, 1, 3, 4, 4, 4, 4, 4]
+  let o = g14.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g15: a match over Bool in 4 arms, 1 with a guard" {
+  let ks: [I32; 2] = [0, 1]
+  let want: [I32; 2] = [2, 1]
+  let o = g15.render(ks, 8.0)
+  for i in 0 ..< 2 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g16: a match over (Dir, Sh2) in 4 arms, 2 with a guard" {
+  let ks: [I32; 21] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+  let want: [I32; 21] = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  let o = g16.render(ks, 8.0)
+  for i in 0 ..< 21 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g17: a match over the integer k in 5 arms, 2 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [4, 4, 1, 0, 4, 2, 4, 4, 4, 4, 4, 4]
+  let o = g17.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g18: a match over the integer k in 2 arms, 0 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1]
+  let o = g18.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g19: a match over the integer k in 6 arms, 1 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [5, 5, 0, 5, 5, 2, 5, 1, 5, 5, 1, 5]
+  let o = g19.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g20: a match over the integer k in 3 arms, 0 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [2, 2, 2, 2, 0, 1, 2, 2, 2, 2, 2, 2]
+  let o = g20.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g21: a match over Option[Option[()]] in 2 arms, 1 with a guard" {
+  let ks: [I32; 3] = [0, 1, 2]
+  let want: [I32; 3] = [1, 1, 1]
+  let o = g21.render(ks, 8.0)
+  for i in 0 ..< 3 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g22: a match over the integer k in 6 arms, 2 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [5, 5, 3, 0, 2, 4, 5, 5, 0, 1, 5, 5]
+  let o = g22.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g23: a match over Bool in 3 arms, 0 with a guard" {
+  let ks: [I32; 2] = [0, 1]
+  let want: [I32; 2] = [0, 2]
+  let o = g23.render(ks, 8.0)
+  for i in 0 ..< 2 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g24: a match over (P2, ()) in 2 arms, 0 with a guard" {
+  let ks: [I32; 6] = [0, 1, 2, 3, 4, 5]
+  let want: [I32; 6] = [1, 0, 1, 1, 0, 1]
+  let o = g24.render(ks, 8.0)
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g25: a match over the integer k in 8 arms, 5 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [7, 7, 1, 7, 7, 3, 7, 7, 6, 7, 7, 7]
+  let o = g25.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g26: a match over Sh2 in 4 arms, 1 with a guard" {
+  let ks: [I32; 7] = [0, 1, 2, 3, 4, 5, 6]
+  let want: [I32; 7] = [1, 3, 0, 3, 3, 3, 3]
+  let o = g26.render(ks, 8.0)
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g27: a match over P2 in 2 arms, 0 with a guard" {
+  let ks: [I32; 6] = [0, 1, 2, 3, 4, 5]
+  let want: [I32; 6] = [0, 0, 0, 1, 1, 1]
+  let o = g27.render(ks, 8.0)
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g28: a match over the integer k in 6 arms, 3 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [5, 5, 0, 5, 5, 1, 2, 3, 5, 5, 5, 4]
+  let o = g28.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "g29: a match over the integer k in 3 arms, 0 with a guard" {
+  let ks: [I32; 12] = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  let want: [I32; 12] = [2, 2, 2, 2, 2, 2, 2, 0, 2, 1, 2, 2]
+  let o = g29.render(ks, 8.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}

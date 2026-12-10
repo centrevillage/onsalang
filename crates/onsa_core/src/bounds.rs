@@ -447,57 +447,65 @@ impl Tables {
 }
 
 pub fn tables(m: &Module) -> Tables {
-    let ret = |b: &Block| b.value.as_deref().filter(|_| b.stmts.is_empty()).and_then(Atom::of);
-    let rets = m.fns.iter().map(|f| f.body.as_ref().and_then(ret)).collect();
     let ranges = m.flows.iter().flat_map(|fl| &fl.fns.ranges);
     let params = ranges.filter_map(|r| {
         let hi = u64::from(r.from) + u64::from(r.count.checked_sub(1)?);
         Some(((r.fn_, r.param), Iv { lo: u64::from(r.from), hi }))
     });
-    let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below: below(m), params: params.collect() };
-    consts(m, &mut tables);
+    let mut tables =
+        Tables { consts: vec![None; m.consts.len()], rets: rets(m), below: below(m), params: params.collect() };
+    consts(m, &mut tables, 0..m.consts.len());
     tables
 }
 
-/// [`Tables::consts`] of `m`. An initializer is read once, after the
-/// constants it reads (through a call of [`Tables::rets`] too), in a walk on
-/// a stack of its own: a chain of constants is no recursion (R-319), and the
-/// answer is the same in any order it is asked. A constant of a cycle (which
-/// the analysis rejects) reads none of the cycle; one of another type is
-/// not read.
-fn consts(m: &Module, t: &mut Tables) {
-    let n = m.consts.len();
+/// The value of the constant `c` of `m`, of `U8`, `U16` or `U32`, when its
+/// interval ([`Tables::consts`]) is one value: the one reading of the
+/// integer of a named constant, of the lowering's `effects::in_range` and
+/// of the intervals (D-15). Of the constants it reads alone; in the
+/// lowering, of the bodies of the functions lowered so far.
+pub fn const_int(m: &Module, c: ConstId) -> Option<u64> {
+    let mut t =
+        Tables { consts: vec![None; m.consts.len()], rets: rets(m), below: Below::new(), params: HashMap::new() };
+    consts(m, &mut t, [c.0 as usize]);
+    t.consts.get(c.0 as usize).copied().flatten().and_then(Iv::value)
+}
+
+/// [`Tables::rets`] of `m`.
+fn rets(m: &Module) -> Vec<Option<Atom>> {
+    let ret = |b: &Block| b.value.as_deref().filter(|_| b.stmts.is_empty()).and_then(Atom::of);
+    m.fns.iter().map(|f| f.body.as_ref().and_then(ret)).collect()
+}
+
+/// [`Tables::consts`] of `m`, of the constants `roots` and those they read.
+/// An initializer is read once, after the constants it reads (through a
+/// call of [`Tables::rets`] too), in a walk on a stack of its own: a chain
+/// of constants is no recursion (R-319), and the answer is the same in any
+/// order it is asked. A constant of a cycle (which the analysis rejects)
+/// reads none of the cycle; one of another type is not read.
+fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
     let parts = Parts { tys: &m.tys, types: &m.types };
-    let mut seen = vec![false; n];
-    let read = |e: &Expr| match t.atom(e) {
-        Some(Atom::Const(d)) => Some(d),
-        Some(Atom::Int(_)) | None => None,
-    };
-    let (mut reads, env) = (vec![Vec::new(); n], Env::new(parts, t, None));
-    for (c, k) in m.consts.iter().enumerate() {
-        let mut leaf = k.ty;
+    let mut seen = vec![false; m.consts.len()];
+    let ints = |c: usize, t: &Tables| {
+        let mut leaf = m.consts[c].ty;
         while let Ok(&TyKind::Array(e, _)) = parts.kind(leaf) {
             leaf = e;
         }
-        seen[c] = env.max(leaf).is_none();
-        if !seen[c] {
-            walk_expr(&k.init, &mut |e| reads[c].extend(read(e)));
-        }
-    }
-    for root in 0..n {
+        Env::new(parts, t, None).max(leaf).is_some()
+    };
+    for root in roots {
         let mut stack = vec![(root, false)];
         while let Some((c, done)) = stack.pop() {
             if done {
-                // An integer of its own value (`Module::const_int`), else of its initializer.
-                let iv = match m.const_int(ConstId(c as u32)) {
-                    Some(n) => Some(Iv::point(n)),
-                    None => Env::new(parts, t, None).table(&m.consts[c].init),
-                };
-                t.consts[c] = iv;
-            } else if !std::mem::replace(&mut seen[c], true) {
+                t.consts[c] = Env::new(parts, t, None).table(&m.consts[c].init);
+            } else if !std::mem::replace(&mut seen[c], true) && ints(c, t) {
                 stack.push((c, true));
-                let unseen = reads[c].iter().filter(|d| seen.get(d.0 as usize) == Some(&false));
-                stack.extend(unseen.map(|d| (d.0 as usize, false)));
+                let mut reads = Vec::new();
+                walk_expr(&m.consts[c].init, &mut |e| reads.extend(t.atom(e)));
+                let unseen = reads.into_iter().filter_map(|a| match a {
+                    Atom::Const(d) => (seen.get(d.0 as usize) == Some(&false)).then_some((d.0 as usize, false)),
+                    Atom::Int(_) => None,
+                });
+                stack.extend(unseen);
             }
         }
     }

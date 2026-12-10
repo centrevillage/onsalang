@@ -1,0 +1,365 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§3.5", "§4.4", "§11.5"]
+
+// W8-06 U5/t (spec §7, §5.4, §3.5): the arms of a `match` that gives a value, in the combinations that the other files of the family (match_general, match_value_forms,
+// match_guard_values, exit_guard_value_until_w8_06) do not have: constants of a name (a `const` and an associated constant) with a literal and a guard in one `match`, a
+// constant of the value of an earlier arm (the second is never taken and is not E0503, §7), a guard that has an effect and is run once for an arm whose pattern matched and
+// not for the others, a guard that reads the bindings of a struct and of a tuple of `Option`s, a result that is made in a different way by each arm (a struct with the rest filled,
+// an array written out and repeated, a tuple, a tuple that a `let` takes apart), an owned subject (`match move x` and a call) whose guard is false and whose next arm takes the same
+// value, a `par` and a generic function with a guard. A binding of an alternative (`(x, 0) | (0, x)`) is not here (S-318, W8-06 U7). Until the general lowering of a value `match` the
+// file is E0200 (R-06). Every value is worked out by hand from the text of §7.
+
+use std.text.FixedStr
+
+const LOW: U32 = 3
+const HIGH: U32 = 9
+const SAME: U32 = 3
+const YES: Bool = true
+const STAR: Char = '*'
+
+pub struct Seg {
+  lo: I32,
+  hi: I32,
+}
+
+pub struct Voice {
+  name: FixedStr[8],
+  gain: U32,
+}
+
+pub struct Cell {
+  v: I32,
+  w: I32 = 7,
+  tag: Bool = false,
+}
+
+// ---------------------------------------------------------- constants, literals and guards
+
+fn band(n: U32) -> U32 {
+  match n {
+    LOW => 1,
+    SAME => 2,
+    HIGH => 3,
+    0 | 1 => 4,
+    _ => 5,
+  }
+}
+
+fn flag_and_char(b: Bool, c: Char) -> U32 {
+  match (b, c) {
+    (YES, STAR) => 1,
+    (YES, k) if k == 'a' => 2,
+    (false, STAR) => 3,
+    (_, '\n') => 4,
+    _ => 0,
+  }
+}
+
+fn ends(x: I8) -> I32 {
+  match x {
+    I8.MIN => -1,
+    I8.MAX => 1,
+    _ => 0,
+  }
+}
+
+fn probe(inout n: U32, ok: Bool) -> Bool {
+  n = n + 1
+  ok
+}
+
+fn arm_counts(inout n: U32, k: U32) -> U32 {
+  match k {
+    0 if probe(inout n, false) => 10,
+    0 if probe(inout n, true) => 20,
+    0 => 30,
+    1 | 2 if probe(inout n, k == 2) => 40,
+    _ if probe(inout n, k > 5) => 50,
+    _ => 60,
+  }
+}
+
+fn seg_kind(s: Seg) -> I32 {
+  match s {
+    Seg { lo: 0, hi: h } if h > 10 => 1,
+    Seg { lo: l, hi: 0 } if l < 0 => 2,
+    Seg { lo: l, hi: h } if l > h => 3,
+    Seg { lo: a, hi: b } => b - a,
+  }
+}
+
+fn which(a: Option[I32], b: Option[I32]) -> I32 {
+  match (a, b) {
+    (Some(x), Some(y)) if x == y => 1,
+    (Some(x), Some(y)) if x > y => 2,
+    (Some(_), Some(_)) => 3,
+    (None, Some(y)) if y < 0 => 4,
+    (None, _) => 5,
+    (Some(_), None) => 6,
+  }
+}
+
+fn fixed_arms(t: FixedStr[8], n: U32) -> U32 {
+  match (t, n) {
+    ("go", 0) => 1,
+    ("go", k) if k > 5 => 2,
+    ("stop" | "halt", _) => 3,
+    (s, _) if s.len() == 0 => 4,
+    _ => 5,
+  }
+}
+
+fn voice_arms(v: Voice) -> U32 {
+  match v {
+    Voice { name: "lead", gain: 0 } => 1,
+    Voice { name: "lead", gain: g } if g > 100 => 2,
+    Voice { name: n, gain: _ } if n.len() > 4 => 3,
+    Voice { name: _, gain: _ } => 4,
+  }
+}
+
+fn bucket[T: AnyNum](v: T, lo: T, hi: T) -> I32 {
+  match v {
+    x if x < lo => -1,
+    x if x > hi => 1,
+    _ => 0,
+  }
+}
+
+// ---------------------------------------------------- a result that each arm makes in its own way
+
+fn make(n: I32) -> Cell {
+  match n {
+    0 => Cell { v: 1, w: 2, tag: true },
+    1 => Cell { v: 10, ... },
+    k if k < 0 => Cell { v: -k, tag: true, ... },
+    k => Cell { v: k, w: k * 2, tag: false },
+  }
+}
+
+fn row(n: I32) -> [I32; 3] {
+  match n {
+    0 => [1, 2, 3],
+    1 => [n; 3],
+    _ => [n, n + 1, n * 2],
+  }
+}
+
+fn both(a: Bool, n: I32) -> (I32, Bool) {
+  match (a, n) {
+    (true, 0) => (0, true),
+    (true, k) => (k, false),
+    (false, k) => (-k, a),
+  }
+}
+
+fn taken_apart(n: I32) -> I32 {
+  let (q, r) = match n {
+    k if k >= 0 => (k / 3, k % 3),
+    _ => (0, -1),
+  }
+  q * 10 + r
+}
+
+fn par_of_matches() -> [U32; 4] {
+  par i in 0 ..< 4 {
+    match i {
+      0 => 10,
+      3 => 30,
+      _ => 20,
+    }
+  }
+}
+
+// ------------------------------------------------------------------------- an owned subject
+
+fn mk(n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  if n == 0 {
+    None
+  } else {
+    Some(Buf.zeroed(n))
+  }
+}
+
+fn eat(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+fn noted_mk(inout log: U32, n: U32) -> Option[Buf[F32]] uses {Alloc} {
+  log = log + 1
+  mk(n)
+}
+
+fn owned_place(k: U32, t: U32) -> U32 uses {Alloc} {
+  let o = mk(k)
+  match move o {
+    Some(b) if b.len() > t => eat(move b),
+    Some(b) => eat(move b) + 100,
+    None => 0,
+  }
+}
+
+fn owned_call(inout log: U32, n: U32) -> U32 uses {Alloc} {
+  match noted_mk(inout log, n) {
+    Some(b) if b.len() > 4 => eat(move b) * 1000,
+    Some(b) if b.len() > 2 => eat(move b) * 10,
+    Some(b) => eat(move b),
+    None => 0,
+  }
+}
+
+test "a constant of a name stands with literals, and the first arm of a value wins" {
+  assert band(3) == 1
+  assert band(9) == 3
+  assert band(0) == 4
+  assert band(1) == 4
+  assert band(2) == 5
+  assert band(100) == 5
+}
+
+test "constants of Bool and Char in a tuple, with a guard that reads a binding" {
+  assert flag_and_char(true, '*') == 1
+  assert flag_and_char(true, 'a') == 2
+  assert flag_and_char(true, 'b') == 0
+  assert flag_and_char(false, '*') == 3
+  assert flag_and_char(false, '\n') == 4
+  assert flag_and_char(true, '\n') == 4
+  assert flag_and_char(false, 'a') == 0
+}
+
+test "associated constants of the integer types as the patterns of a value" {
+  assert ends(-128) == -1
+  assert ends(127) == 1
+  assert ends(0) == 0
+  assert ends(-127) == 0
+}
+
+test "a guard is run once for an arm whose pattern matched, and for no other arm" {
+  var a: U32 = 0
+  assert arm_counts(inout a, 0) == 20
+  assert a == 2
+  var b: U32 = 0
+  assert arm_counts(inout b, 1) == 60
+  assert b == 2
+  var c: U32 = 0
+  assert arm_counts(inout c, 2) == 40
+  assert c == 1
+  var d: U32 = 0
+  assert arm_counts(inout d, 7) == 50
+  assert d == 1
+  var e: U32 = 0
+  assert arm_counts(inout e, 4) == 60
+  assert e == 1
+}
+
+test "a guard reads the bindings of a struct pattern, and a false guard goes on to the next arm" {
+  assert seg_kind(Seg { lo: 0, hi: 20 }) == 1
+  assert seg_kind(Seg { lo: 0, hi: 5 }) == 5
+  assert seg_kind(Seg { lo: -3, hi: 0 }) == 2
+  assert seg_kind(Seg { lo: 5, hi: 0 }) == 3
+  assert seg_kind(Seg { lo: 2, hi: 9 }) == 7
+  assert seg_kind(Seg { lo: 0, hi: 0 }) == 0
+}
+
+test "a guard reads the bindings of a tuple of Options" {
+  assert which(Some(2), Some(2)) == 1
+  assert which(Some(3), Some(2)) == 2
+  assert which(Some(1), Some(2)) == 3
+  assert which(None, Some(-1)) == 4
+  assert which(None, Some(5)) == 5
+  assert which(None, None) == 5
+  assert which(Some(1), None) == 6
+}
+
+test "string literals of a FixedStr in a tuple and a struct, with a guard that reads the binding" {
+  assert fixed_arms("go", 0) == 1
+  assert fixed_arms("go", 9) == 2
+  assert fixed_arms("go", 3) == 5
+  assert fixed_arms("stop", 7) == 3
+  assert fixed_arms("halt", 0) == 3
+  assert fixed_arms("", 4) == 4
+  assert fixed_arms("xyz", 1) == 5
+  assert voice_arms(Voice { name: "lead", gain: 0 }) == 1
+  assert voice_arms(Voice { name: "lead", gain: 101 }) == 2
+  assert voice_arms(Voice { name: "lead", gain: 50 }) == 4
+  assert voice_arms(Voice { name: "melody", gain: 5 }) == 3
+  assert voice_arms(Voice { name: "bass", gain: 7 }) == 4
+}
+
+test "a generic function with guards on the binding of its subject, at three types" {
+  assert bucket(5, 1, 9) == 0
+  assert bucket(0, 1, 9) == -1
+  assert bucket(10, 1, 9) == 1
+  let a: F32 = 0.5
+  assert bucket(a, 1.0, 2.0) == -1
+  let b: U8 = 200
+  assert bucket(b, 10, 100) == 1
+  assert bucket(b, 10, 200) == 0
+}
+
+test "each arm makes its struct in its own way" {
+  let a = make(0)
+  assert a.v == 1
+  assert a.w == 2
+  assert a.tag
+  let b = make(1)
+  assert b.v == 10
+  assert b.w == 7
+  assert !b.tag
+  let c = make(-3)
+  assert c.v == 3
+  assert c.w == 7
+  assert c.tag
+  let d = make(5)
+  assert d.v == 5
+  assert d.w == 10
+  assert !d.tag
+}
+
+test "each arm makes its array, its tuple, and a let takes the tuple apart" {
+  let r0 = row(0)
+  assert r0[0] == 1 && r0[1] == 2 && r0[2] == 3
+  let r1 = row(1)
+  assert r1[0] == 1 && r1[1] == 1 && r1[2] == 1
+  let r4 = row(4)
+  assert r4[0] == 4 && r4[1] == 5 && r4[2] == 8
+  let p = both(true, 0)
+  assert p.0 == 0 && p.1
+  let q = both(true, 4)
+  assert q.0 == 4 && !q.1
+  let s = both(false, 4)
+  assert s.0 == -4 && !s.1
+  let t = both(false, 0)
+  assert t.0 == 0 && !t.1
+  assert taken_apart(7) == 21
+  assert taken_apart(-4) == -1
+  assert taken_apart(0) == 0
+}
+
+test "a match is the body of a par, and each copy takes its own arm" {
+  let xs = par_of_matches()
+  assert xs[0] == 10 && xs[1] == 20 && xs[2] == 20 && xs[3] == 30
+}
+
+test "an owned subject that is a variable: a false guard leaves the same value to the next arm" {
+  assert owned_place(5, 2) == 5
+  assert owned_place(5, 9) == 105
+  assert owned_place(0, 2) == 0
+}
+
+test "an owned subject that is a call is evaluated once however many guards are false" {
+  var a: U32 = 0
+  assert owned_call(inout a, 6) == 6000
+  assert a == 1
+  var b: U32 = 0
+  assert owned_call(inout b, 3) == 30
+  assert b == 1
+  var c: U32 = 0
+  assert owned_call(inout c, 1) == 1
+  assert c == 1
+  var d: U32 = 0
+  assert owned_call(inout d, 0) == 0
+  assert d == 1
+}

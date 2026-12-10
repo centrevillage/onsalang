@@ -53,7 +53,7 @@
 //!   (`owns::reads_places`, the tails the lowering names).
 //! - R13: where a path reaches, an owned local and an `Unowned` are read
 //!   bare nowhere a value is taken (a `move` argument, a value stored, and
-//!   the value of a block or an arm there; [`V::owned_taking`]): the
+//!   the value of a block, an arm or a `Leave` there; [`V::owned_taking`]): the
 //!   lowering moves it. The value of a `Let` of an `Unowned` and its tails
 //!   are not taken (the bits of places); that of another `Let` is.
 //!
@@ -444,6 +444,9 @@ pub(super) struct Owned {
     /// R13: whether the value of the node walked is taken where it goes
     /// ([`V::owned_taking`]); of the value of the body, it is.
     pub(super) taking: bool,
+    /// R13: by `Exits` around, the innermost last, whether its value is
+    /// taken where it goes, as that of a `Leave` of it is.
+    leaves_taking: Vec<bool>,
     /// By loop, the locals written in it ([`written::in_loops`]), made at the first.
     written: Option<Vec<(usize, Vec<u64>)>>,
 }
@@ -615,13 +618,15 @@ impl V<'_> {
     /// goes, set; the one before given back. A `move` argument and a value
     /// stored (`Role::Dest`) are taken, but the value of a `Let` of an
     /// `Unowned` (the bits of places); the value of a block of an expression
-    /// (an arm, a block expression) goes where the expression's does.
+    /// (an arm, a block expression) and of a `Leave` goes where the
+    /// expression's does, of its `Exits` ([`Owned::leaves_taking`]).
     pub(super) fn owned_taking(&mut self, of: Of<'_>, c: &Child<'_>) -> bool {
         let unowned = |l: LocalId| self.f.is_some_and(|f| f.locals[l.0 as usize].kind == LocalKind::Unowned);
         let taking = match *c {
             Child::Expr(_, _, Role::Consume) => true,
             Child::Expr(_, _, Role::Dest) => match of {
                 Of::Stmt(Stmt { kind: StmtKind::Let(l, _), .. }) => !unowned(*l),
+                Of::Stmt(Stmt { kind: StmtKind::Leave(_), .. }) => self.owned.leaves_taking.last() != Some(&false),
                 _ => true,
             },
             Child::Block(..) => self.owned.taking && matches!(of, Of::Expr(_)),
@@ -810,6 +815,11 @@ impl V<'_> {
     /// ended reached and of the `Leave`s. A loop: [`V::owned_loop`].
     pub(super) fn owned_event(&mut self, e: Event) -> R<()> {
         let (o, r) = (&mut self.owned, &self.reach);
+        match e {
+            Event::Exits => o.leaves_taking.push(o.taking),
+            Event::Exited => drop(o.leaves_taking.pop()),
+            _ => {}
+        }
         if o.kept.is_empty() {
             return Ok(());
         }

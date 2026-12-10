@@ -185,8 +185,9 @@ fn return_of_a_unit_call_keeps_the_call() {
 }
 
 /// A `match` whose value is not used, with a guard: the arms of an `Exits`,
-/// each that matches left by a `Leave` (R-554). The same `match` whose value is used is E0200 until W8-06
-/// (R-06): its result is never declared.
+/// each that matches left by a `Leave` (R-554). The same `match` whose value
+/// is used (W8-06 U5): an `Exits` of the value, each `Leave` with the value
+/// of its arm, and no result local.
 #[test]
 fn match_with_guard_uses_exits() {
     let d = text(
@@ -196,13 +197,11 @@ fn match_with_guard_uses_exits() {
     assert!(d.contains("exits {") && d.contains("} or {") && d.contains("leave") && !d.contains("__done"), "{d}");
     assert!(d.contains("(tag(x) == 1:U8)"), "{d}");
     assert!(!d.contains("__result"), "{d}");
-    let diags = core_err(
+    let d = text(
         "pub fn f(x: Option[I32]) -> I32 {\n  match x {\n    Some(v) if v > 0 => v,\n    Some(v) => -v,\n    None => 0,\n  }\n}\n",
     );
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].code, onsa_diag::Code::E0200, "{diags:?}");
-    assert!(diags[0].message.contains("the value of a `match`"), "{diags:?}");
-    assert_eq!(diags[0].notes.len(), 1, "{diags:?}");
+    assert!(d.contains("exits {") && d.contains("leave v") && d.contains("leave 0:I32"), "{d}");
+    assert!(!d.contains("__result") && !d.contains("leave\n"), "{d}");
 }
 
 /// X1 (W8-04 U3-0): of a general `match`, the last arm of no guard has no
@@ -399,12 +398,10 @@ fn a_type_stops_the_unit_and_patterns_do_not_stop_the_item() {
                 pub fn m(e: E) -> I32 {\n  match e {\n    \
                 E.A(n) | E.B(n) => n,\n    E.C => if pick(assert_near, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n\
                 use std.dsp.test.assert_near\n";
-    // the arms are lowered before the value of the `match` is found
-    // unsupported (R-06): all three are reported
+    // a pattern does not stop the item: the arm after it is reported too
     let got = lines(arms);
-    assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [14, 15, 16], "{got:?}");
-    assert!(got[0].1.contains("the value of a `match`"), "{got:?}");
-    assert!(got[1].1.contains("or-patterns") && got[2].1.contains("as a function value"), "{got:?}");
+    assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [15, 16], "{got:?}");
+    assert!(got[0].1.contains("or-patterns") && got[1].1.contains("as a function value"), "{got:?}");
 }
 
 #[test]

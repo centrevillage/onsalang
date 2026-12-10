@@ -33,11 +33,11 @@ pub flow two_patterns(k: U32 at sample, x: F32 at sample) -> F32 at sample {
   }
 }
 
-// The value of a plain `match` with a guard in the body of the first arm, and an or-pattern with bindings in the second: both are reported.
+// The value of a plain `match` with a guard in the body of the first arm, which lowers (W8-06), and an or-pattern with bindings in the second, reported.
 pub flow body_then_pattern(k: U32 at sample, x: F32 at sample) -> F32 at sample {
   let e = if k == 0 { E.A(x) } else if k == 1 { E.B(x) } else { E.C(x) }
   match~ e {
-    E.A(_) => acc~(match e { E.A(w) if w > 0.0 => w, _ => 0.0 }), //~ E0200
+    E.A(_) => acc~(match e { E.A(w) if w > 0.0 => w, _ => 0.0 }),
     E.C(v) | E.D(v) => acc~(v), //~ E0200
     _ => 0.0,
   }

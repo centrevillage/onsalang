@@ -447,8 +447,19 @@ pub(super) fn lower_match(
     let arm = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| {
         fit_value(lower_block_expr(lw, cx, arms[i].body)?, ty, &lw.m.tys)
     };
-    lower_match_with(lw, cx, e, head, arms, ty, arm)
+    let guard = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| {
+        let g = arms[i].guard.ok_or_else(|| internal(arms[i].span, "the guard of an arm of none"))?;
+        Ok(Block { stmts: Vec::new(), value: Some(Box::new(lower_expr(lw, cx, g)?)) })
+    };
+    lower_match_with(lw, cx, e, head, arms, ty, (arm, guard))
 }
+
+/// What the arms of [`lower_match_with`] are lowered by: of arm `i`, its
+/// body, and its guard, the block of its value (and what goes before it).
+pub(crate) type ArmParts<'f> = (
+    &'f mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
+    &'f mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
+);
 
 /// The test of the arm pattern `pat` against `place` (none: always), and
 /// whether it binds. One that uses an unsupported feature (S-67) never
@@ -465,8 +476,9 @@ pub(crate) fn arm_test(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr
 
 /// The `match` `e` of the lowered scrutinee `s`, of what its consumption
 /// does (`how`, [`super::expr::lower_head`]), whose arm `i` has the body
-/// `body(i)`, lowered after the bindings of its pattern: of the flow body
-/// too, whose hoisted fields its arms write (§11.3).
+/// `body(i)` and a guard the value of `guard(i)` ([`ArmParts`]), lowered
+/// after the bindings of its pattern: of the flow body too, whose hoisted
+/// fields its arms and its guards write (§11.3).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lower_match_with(
     lw: &mut Lowerer,
@@ -475,7 +487,7 @@ pub(crate) fn lower_match_with(
     (s, how): (Expr, Option<Outcome>),
     arms: &[ast::MatchArm],
     ty: CTy,
-    body: &mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
+    (body, guard): ArmParts<'_>,
 ) -> R<Expr> {
     let span = cx.expr(e).span;
     let want = ty != Types::UNIT;
@@ -528,49 +540,54 @@ pub(crate) fn lower_match_with(
             }
         }
         let sw = Expr::new(ty, span, ExprKind::Switch { scrutinee: Box::new(place), arms: sw_arms, default });
-        return Ok(if stmts.is_empty() {
-            sw
-        } else {
-            Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(sw)) }))
-        });
+        return Ok(in_block(stmts, sw));
     }
-    // General path: the arms in order, until one leaves (R-554).
-    let result = if want { Some(cx.temp("__result", ty)) } else { None };
+    // General path: the arms in order, until one leaves (R-554), cut at the
+    // last arm of no guard. A value that reaches it is of its pattern (§7:
+    // only those count to cover all), so it has no test, no path falls
+    // through the `match`, and no later arm is reached. A later arm is
+    // lowered still, so that the lowering says what it says of it (E0200,
+    // E0422), and dropped: only a `match` past the limit of the steps of §7
+    // has one, which no E0503 stops.
+    let Some(last) = arms.iter().rposition(|a| a.guard.is_none()) else {
+        return Err(internal(span, "a `match` checked whole of no arm of no guard"));
+    };
     let mut exits = Vec::new();
     for i in 0..arms.len() {
-        exits.push(lower_arm(lw, cx, (arms, i), (&place, how), (result, span), body)?);
+        exits.push(lower_arm(lw, cx, (arms, i), (&place, how), (i == last, want, span), (body, guard))?);
     }
-    stmts.push(stmt(span, StmtKind::exits(span, exits)));
-    // The general path gives no value yet (R-06): its result is assigned in
-    // the arms but never declared. A `match` whose value is not used (a
-    // statement, a `()` match) keeps this path; W8-06 lowers the value.
-    if result.is_some() {
-        return Err(unsupported(span, Feature::ValueMatch, &[]));
+    exits.truncate(last + 1);
+    Ok(in_block(stmts, Expr::new(ty, span, ExprKind::Exits { arms: exits })))
+}
+
+/// `e` after `stmts`, a block of them when there are some.
+fn in_block(stmts: Vec<Stmt>, e: Expr) -> Expr {
+    if stmts.is_empty() {
+        return e;
     }
-    Ok(Expr::new(ty, span, ExprKind::Block(Block { stmts, value: None })))
+    let (ty, span) = (e.ty, e.span);
+    Expr::new(ty, span, ExprKind::Block(Block { stmts, value: Some(Box::new(e)) }))
 }
 
 /// Of the general path of a `match` of `place` (of `how`, its head), arm
-/// `i`: `if test { binds; [if guard] { body; leave } }` (a guard may fall
-/// through to the next arm), its value assigned to `result`. The owned
-/// bindings of a type not Copy of an arm with a guard are bound once it
-/// passes (`Late`): in it, each it reads ([`guard_reads`]) is read by an
-/// alias of its place (`FnCx::guarded`).
+/// `i`: `if test { binds; [if guard] { body; leave v } }` (a guard may fall
+/// through to the next arm), of no test when `last` (the last arm of no
+/// guard), its value `v` the value of the `Exits` when `want` (none of a
+/// body that diverges). The owned bindings of a type not Copy of an arm
+/// with a guard are bound once it passes (`Late`): in it, each it reads
+/// ([`guard_reads`]) is read by an alias of its place (`FnCx::guarded`).
 fn lower_arm(
     lw: &mut Lowerer,
     cx: &mut FnCx,
     (arms, i): (&[ast::MatchArm], usize),
     (place, how): (&Expr, Option<Outcome>),
-    (result, span): (Option<LocalId>, Span),
-    body: &mut dyn FnMut(&mut Lowerer, &mut FnCx, usize) -> R<Block>,
+    (last, want, span): (bool, bool, Span),
+    (body, guard): ArmParts<'_>,
 ) -> R<Block> {
     let arm = &arms[i];
+    // Made of the last too: of a pattern of no lowering, `arm_test` says so (E0200).
     let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
-    // The last arm of no guard: a value that reaches it is of its pattern
-    // (§7, only those count to cover all), so it has no test, and no path
-    // falls through the `match`. Its test is made still: of a pattern of
-    // no lowering, `arm_test` says so (E0200).
-    let test = test.filter(|_| i + 1 < arms.len() || arm.guard.is_some());
+    let test = test.filter(|_| !last);
     let mut late = Late { read: arm.guard.map(|g| guard_reads(cx, g)).unwrap_or_default(), ..Late::default() };
     let (mut inner, mark) = (Vec::new(), cx.bound.len());
     if binds {
@@ -583,25 +600,32 @@ fn lower_arm(
     let diverges = body.diverges();
     let mut body_stmts = std::mem::take(&mut late.lets);
     body_stmts.extend(body.stmts);
-    match (result, body.value) {
-        (Some(r), Some(v)) => body_stmts.push(stmt(span, StmtKind::Assign(Place::Local(r), *v))),
-        (Some(_), None) if !diverges => return Err(internal(span, "match arm without a value")),
-        (_, Some(v)) => push_expr_stmt(*v, &mut body_stmts),
-        _ => {}
-    }
+    // Of a body that diverges, its value (a panic) is evaluated where it is.
+    let value = match (want && !diverges, body.value) {
+        (true, Some(v)) => Some(*v),
+        (true, None) => return Err(internal(span, "match arm without a value")),
+        (false, v) => {
+            v.into_iter().for_each(|v| push_expr_stmt(*v, &mut body_stmts));
+            None
+        }
+    };
     if !diverges {
-        body_stmts.push(stmt(span, StmtKind::Leave(None)));
+        body_stmts.push(stmt(span, StmtKind::Leave(value)));
     }
     match arm.guard {
-        Some(g) => {
+        Some(_) => {
             // Of the bindings of this arm alone: a guard in it adds its own.
             let keys: Vec<u32> = late.bound.iter().map(|b| b.0).collect();
             cx.guarded.extend(late.bound);
-            let gc = lower_expr(lw, cx, g);
+            let gc = guard(lw, cx, i);
             for k in &keys {
                 cx.guarded.remove(k);
             }
-            inner.push(stmt(span, StmtKind::If(gc?, Block { stmts: body_stmts, value: None }, Block::default())));
+            let Block { stmts: before, value: Some(gc) } = gc? else {
+                return Err(internal(span, "a guard of no value"));
+            };
+            inner.extend(before);
+            inner.push(stmt(span, StmtKind::If(*gc, Block { stmts: body_stmts, value: None }, Block::default())));
         }
         None => inner.extend(body_stmts),
     }

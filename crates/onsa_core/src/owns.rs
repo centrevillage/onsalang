@@ -4,7 +4,7 @@
 //! The one choice of the lowering and of the normalization, where they name
 //! a value, and the tails V-11 reads of a `Let` of an `Unowned` (D-15);
 //! and the `Move` of a value taken ([`taken`]). The values a value may
-//! give, of an `Exits` too ([`tails`]).
+//! give ([`tails`]), of an `Exits` those of its `Leave`s.
 
 use crate::ir::{Block, CTy, Expr, ExprKind, LocalId, LocalKind, Stmt, StmtKind};
 
@@ -28,11 +28,13 @@ pub fn let_kind(e: &mut Expr, copy: bool, temp: &mut dyn FnMut(CTy) -> LocalId) 
         return LocalKind::Value;
     }
     for b in blocks.into_iter().filter(|b| !read(b)) {
-        let Some(v) = b.value.take() else { continue };
+        // Before the `Leave` whose value it is, of a block of none.
+        let at = b.stmts.len() - usize::from(b.value.is_none());
+        let Some(v) = tail_mut(b) else { continue };
         let (ty, span) = (v.ty, v.span);
         let l = temp(ty);
-        b.stmts.push(Stmt { span, kind: StmtKind::Let(l, *v) });
-        b.value = Some(Box::new(Expr::new(ty, span, ExprKind::Local(l))));
+        let v = std::mem::replace(v, Expr::new(ty, span, ExprKind::Local(l)));
+        b.stmts.insert(at, Stmt { span, kind: StmtKind::Let(l, v) });
     }
     LocalKind::Unowned
 }
@@ -59,14 +61,16 @@ pub fn reads_places(e: &Expr) -> bool {
 
 /// The value of `b` is a read of a place.
 fn read(b: &Block) -> bool {
-    b.value.as_deref().is_some_and(|v| v.as_place().is_some())
+    tail(b).is_some_and(|v| v.as_place().is_some())
 }
 
-/// The shared and the `&mut` versions of [`ends`], from one text (D-15).
+/// The shared and the `&mut` versions of [`ends`] and [`tail`], from one text (D-15).
 macro_rules! tails {
-    ($ends:ident, $end:ident, $iter:ident, $deref:ident $(, $m:tt)?) => {
+    ($ends:ident, $end:ident, $tail:ident, $leaving:ident, $left:ident, $iter:ident, $deref:ident $(, $m:tt)?) => {
         /// The blocks whose values are the tails of `e`, of a block, an `if`
-        /// and a `switch`, each its value no other of those, nor a panic (no value).
+        /// and a `switch`, each its value no other of those, nor a panic (no
+        /// value); of an `Exits`, the blocks that end in its `Leave`s
+        /// (`walk::leaving`), their values those of the `Leave`s ([`tail`]).
         pub(crate) fn $ends<'e>(e: &'e $($m)? Expr, out: &mut Vec<&'e $($m)? Block>) {
             match &$($m)? e.kind {
                 ExprKind::Block(b) => $end(b, out),
@@ -77,15 +81,16 @@ macro_rules! tails {
                 ExprKind::Switch { arms, default, .. } => {
                     arms.$iter().map(|a| &$($m)? a.1).chain(default).for_each(|b| $end(b, out));
                 }
+                ExprKind::Exits { arms } => crate::walk::$leaving(arms, &mut |b| $end(b, out)),
                 _ => {}
             }
         }
 
         /// Of the tails, block `b`.
         fn $end<'e>(b: &'e $($m)? Block, out: &mut Vec<&'e $($m)? Block>) {
-            match b.value.as_deref().map(|v| (forks(v), matches!(v.kind, ExprKind::Panic { .. }))) {
+            match tail(b).map(|v| (forks(v), matches!(v.kind, ExprKind::Panic { .. }))) {
                 Some((true, _)) => {
-                    if let Some(v) = b.value.$deref() {
+                    if let Some(v) = $tail(b) {
                         $ends(v, out)
                     }
                 }
@@ -93,35 +98,35 @@ macro_rules! tails {
                 _ => {}
             }
         }
+
+        /// The value of `b`: of a block of none, that of the `Leave` it ends in (`walk::left`).
+        fn $tail(b: &$($m)? Block) -> Option<&$($m)? Expr> {
+            if b.value.is_some() { b.value.$deref() } else { crate::walk::$left(b) }
+        }
     };
 }
 
-tails!(ends, end, iter, as_deref);
-tails!(ends_mut, end_mut, iter_mut, as_deref_mut, mut);
+tails!(ends, end, tail, leaving, left, iter, as_deref);
+tails!(ends_mut, end_mut, tail_mut, leaving_mut, left_mut, iter_mut, as_deref_mut, mut);
 
-/// The values `e` may give, each to `f`: of a block, an `if` and a
-/// `switch`, of their tails ([`ends`]), of an `Exits`, of the values of its
-/// `Leave`s (`walk::leaving`), each of those of its own; of a panic, none;
-/// else `e`. The one reading of the copies counted (`lower::moves`), the
-/// NRVO (`lower::result`) and what a value made in place reads
-/// (`paths::built_reads`). An `Exits` is of no `Unowned` ([`let_kind`]): a
-/// `Leave` takes its value (V-11's R13).
+/// The values `e` may give, each to `f`: of a block, an `if`, a `switch`
+/// and an `Exits`, of their tails ([`ends`]); of a panic, none; else `e`.
+/// The one reading of the copies counted (`lower::moves`), the NRVO
+/// (`lower::result`) and what a value made in place reads
+/// (`paths::built_reads`).
 pub(crate) fn tails<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e Expr)) {
     match &e.kind {
-        ExprKind::Exits { arms } => crate::walk::leaving(arms, &mut |b| {
-            crate::walk::left(b).into_iter().for_each(|v| tails(v, f));
-        }),
         ExprKind::Panic { .. } => {}
         _ if forks(e) => {
             let mut blocks = Vec::new();
             ends(e, &mut blocks);
-            blocks.iter().filter_map(|b| b.value.as_deref()).for_each(|v| tails(v, f));
+            blocks.into_iter().filter_map(tail).for_each(f);
         }
         _ => f(e),
     }
 }
 
-/// Whether `e` gives the value of one of its blocks.
+/// Whether `e` gives the value of one of its blocks, or of a `Leave` of it.
 pub(crate) fn forks(e: &Expr) -> bool {
-    matches!(e.kind, ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. })
+    matches!(e.kind, ExprKind::Block(_) | ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. })
 }

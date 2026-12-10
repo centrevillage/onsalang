@@ -2371,6 +2371,31 @@ fn v11_rejects_a_bare_read_where_a_value_is_taken_by_hand() {
     assert_eq!(verify(&g(vec![l(A), u(A), s(part(A, 1)), kinds(take)], &[])), Ok(()));
 }
 
+/// R13 of a `Leave` (W8-06 U5): its value goes where that of its `Exits`
+/// does, of the innermost: taken of a `Let` of an owned local, the bits of
+/// places of one of an `Unowned`, and of an `Exits` there, as it is.
+#[test]
+fn v11_a_leave_is_taken_where_its_exits_is() {
+    let leave = |x: Expr| st(StmtKind::Leave(Some(x)));
+    let exits = |a: Expr, b: Expr| {
+        let arms =
+            vec![blk(vec![st(StmtKind::If(some(), blk(vec![leave(a)]), Block::default()))]), blk(vec![leave(b)])];
+        Expr::new(tys().h, sp(), ExprKind::Exits { arms })
+    };
+    let bare = "the local `z` read bare where its value is taken";
+    let a = |e: Expr| st(StmtKind::Let(LocalId(A), e));
+    rejected(&g(vec![l(Z), a(exits(local(Z), local(H_)))], &[]), bare);
+    assert_eq!(verify(&g(vec![l(Z), lt(exits(local(Z), local(H_)))], &[])), Ok(()));
+    // Of the innermost: of an `Unowned` in one taken, and of one taken in one of an `Unowned`.
+    let inner = || exits(local(Z), local(H_));
+    let unowned_in = blk(vec![lt(inner()), leave(local(H_))]);
+    let taken = Expr::new(tys().h, sp(), ExprKind::Exits { arms: vec![unowned_in] });
+    assert_eq!(verify(&g(vec![l(Z), a(taken)], &[])), Ok(()));
+    let taken_in = blk(vec![a(inner()), leave(local(H_))]);
+    let unowned = Expr::new(tys().h, sp(), ExprKind::Exits { arms: vec![taken_in] });
+    rejected(&g(vec![l(Z), lt(unowned)], &[]), bare);
+}
+
 /// R13 of the Core lowered of each function of [`PROBE_R`], in both forms,
 /// its `Move`s of locals made bare reads again: rejected at each position
 /// where a value is taken, the value of a `Let` of an owned local too.

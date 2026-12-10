@@ -22,7 +22,7 @@ fn names_are_distinct_and_details_fill_in_order() {
         assert!(bug.downcast_ref::<crate::internal::InternalBug>().is_some());
     }
     assert_eq!(Feature::Buf.message(&[]), "the C backend does not support `Buf` (heap buffers) in this version");
-    let d = Feature::ValueMatch.diagnostic(Stage::Build, Span::empty(crate::FileId(0), 0), &[]);
+    let d = Feature::ComputedArrayLengths.diagnostic(Stage::Build, Span::empty(crate::FileId(0), 0), &[]);
     assert_eq!(d.code, Code::E0200);
     assert_eq!(d.notes.len(), 1);
     assert!(d.notes[0].span.is_none());

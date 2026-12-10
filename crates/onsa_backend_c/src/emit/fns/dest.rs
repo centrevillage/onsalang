@@ -43,7 +43,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             return self.call_value(callee, args, e.span);
         }
         match &e.kind {
-            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Build { .. } => self.named(e),
+            ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. } | ExprKind::Build { .. } => {
+                self.named(e)
+            }
             _ => self.expr(e),
         }
     }
@@ -93,7 +95,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         if result && itself {
             return Ok(());
         }
-        let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. });
+        let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. });
         self.out_named.set(self.out_named.get() || result && !form && !matches!(e.kind, ExprKind::Panic { .. }));
         if let Some(set) = self.apart(e) {
             return self.build(d, e, &set);
@@ -125,6 +127,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), Some(d))
             }
+            ExprKind::Exits { arms } => self.exits(arms, Some(d)),
             ExprKind::Build { var, n, body, .. } => self.build_into(d, (*var, *n), body),
             ExprKind::Panic { msg: m, .. } => {
                 self.panic_stmt(*m, e.span);
@@ -242,6 +245,7 @@ fn needs_construction(e: &Expr) -> bool {
         ExprKind::Call { .. }
             | ExprKind::IfExpr { .. }
             | ExprKind::Switch { .. }
+            | ExprKind::Exits { .. }
             | ExprKind::Panic { .. }
             | ExprKind::Build { .. }
     )

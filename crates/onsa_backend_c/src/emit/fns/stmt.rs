@@ -1,5 +1,6 @@
 //! The statements, and the expressions evaluated for their effects.
 
+use super::dest::Dest;
 use super::text::{if_, while_, whole};
 use super::*;
 
@@ -187,31 +188,35 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// label its `Leave`s go to ([`Self::leave`]), when one does: C warns of
     /// a label no `goto` names. A `goto` forward out of the blocks passes no
     /// declaration in scope at the label. A C block is no loop, so a `break`
-    /// or a `continue` of an arm is of the loop around (R-554).
-    fn exits(&mut self, arms: &[Block]) -> R<()> {
-        self.exits.push(None);
+    /// or a `continue` of an arm is of the loop around (R-554). The value
+    /// of a `Leave` goes to `d` (none: nowhere).
+    pub(super) fn exits(&mut self, arms: &[Block], d: Option<Dest<'_>>) -> R<()> {
+        self.exits.push((None, d.map(|(t, ty, p)| (t.to_string(), ty, p.cloned()))));
         for b in arms {
             self.open("{");
             self.block_into(b, None)?;
             self.close("}");
         }
-        if let Some(label) = self.exits.pop().flatten() {
+        if let Some((Some(label), _)) = self.exits.pop() {
             self.line(&format!("{label}:;"));
         }
         Ok(())
     }
 
-    /// A `Leave` (V-07: at the end of an arm, past no loop): the `goto` to
-    /// the label after the innermost `Exits`, named at its first `Leave`,
-    /// apart from the others of the function. The one place a `Leave` is
-    /// written; of a value, W8-06 U5 writes it to its destination first.
+    /// A `Leave` (V-07: at the end of an arm, past no loop): its value put
+    /// where that of the innermost `Exits` goes ([`Self::exits`]), then the
+    /// `goto` to the label after it, named at its first `Leave`, apart from
+    /// the others of the function. The one place a `Leave` is written.
     fn leave(&mut self, v: Option<&Expr>) -> R<()> {
-        if v.is_some() {
-            return Err(internal("a `Leave` of a value"));
+        let to = self.exits.last().ok_or_else(|| internal("a `Leave` in no `Exits`"))?.1.clone();
+        match (v, &to) {
+            (Some(v), Some((t, ty, p))) => self.assign_to((t, *ty, p.as_ref()), v)?,
+            (Some(v), None) => self.expr_stmt(v)?,
+            (None, _) => {}
         }
         let labels = &mut self.labels;
         let at = self.exits.last_mut().ok_or_else(|| internal("a `Leave` in no `Exits`"))?;
-        let label = at.get_or_insert_with(|| {
+        let label = at.0.get_or_insert_with(|| {
             *labels += 1;
             format!("onsa_m{labels}")
         });
@@ -295,9 +300,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.lvalue(scrutinee)?;
                 self.switch_into(&s, arms, default.as_ref(), None)
             }
-            // Of a value: W8-06 U5.
-            ExprKind::Exits { arms } if e.ty == Types::UNIT => self.exits(arms),
-            ExprKind::Exits { .. } => Err(internal("an `Exits` of a value")),
+            ExprKind::Exits { arms } => self.exits(arms, None),
             // Built in a temporary, which nothing reads.
             ExprKind::Build { .. } => {
                 let t = self.named(e)?;

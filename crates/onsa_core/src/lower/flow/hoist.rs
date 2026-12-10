@@ -168,15 +168,29 @@ fn work_of(
             if !places.iter().any(|&x| info.writes_under(ast, x, s, saving)) {
                 return Ok(());
             }
-            // The arms with a guard take the general path of a `match`,
-            // which gives no value (W8-06): the reading stage is E0200 too.
-            if arms.iter().any(|a| a.guard.is_some()) {
-                return Err(unsupported(span, Feature::ValueMatch, &[]));
-            }
             let v = cond_value(lw, cx, info, *scrutinee, s, state)?;
-            let m = lower_match_with(lw, cx, e, (v, None), arms, Types::UNIT, &mut |lw, cx, i| {
-                under(lw, cx, arms[i].body)
-            })?;
+            // Of the arms up to the last that writes, a guard is the condition of an `if`:
+            // its work, and its value where a write comes after it (else it may be decided
+            // after `s`, and no arm past it writes).
+            let writes = |x: ExprId| info.writes_under(ast, x, s, saving);
+            let last = arms.iter().rposition(|a| a.guard.is_some_and(writes) || writes(a.body)).unwrap_or_default();
+            let guard = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| {
+                let mut b = match arms[i].guard.filter(|_| i <= last) {
+                    Some(g) => under(lw, cx, g)?,
+                    None => Block::default(),
+                };
+                b.value =
+                    Some(Box::new(match arms[i].guard.filter(|_| i < last || i == last && writes(arms[i].body)) {
+                        Some(g) => cond_value(lw, cx, info, g, s, state)?,
+                        None => crate::lower::build::bool_lit(span, false),
+                    }));
+                Ok(b)
+            };
+            let arm = &mut |lw: &mut Lowerer, cx: &mut FnCx, i: usize| match i <= last {
+                true => under(lw, cx, arms[i].body),
+                false => Ok(Block::default()),
+            };
+            let m = lower_match_with(lw, cx, e, (v, None), arms, Types::UNIT, (arm, guard))?;
             push_expr_stmt(m, out);
         }
         AK::If { tilde: Some(_), .. } => tilde_if_work(lw, cx, info, e, s, state, out)?,
