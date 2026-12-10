@@ -1,0 +1,20 @@
+# flow_ref 1 source=tests/spec/flow_semantics/pattern_choice_bind_tilde_values.onsa tests=6 evaluated=6 unavailable=0 skipped=0 waiting=1
+@ the arm with a choice is taken where a branch fits and its counter reads the binding
+render pattern_choice_bind_tilde_values.taken_where_even sr=0x41000000 in k=[0 1 2 3 4]
+out=[0x00000000 0xbf800000 0x40000000 0xbf800000 0x40c00000]
+@ the left branch is taken when both fit
+render pattern_choice_bind_tilde_values.left_wins sr=0x41000000 in k=[0 1 2 3]
+out=[0x00000000 0x3f800000 0x40400000 0x40c00000]
+@ two names of a choice whose order swaps
+render pattern_choice_bind_tilde_values.two_names sr=0x41000000 in k=[0 1 2 3 4 5]
+out=[0x00000000 0x41300000 0x42040000 0x427c0000 0x429a0000 0x43010000]
+@ a guard of a match~ arm with a choice; an arm whose guard is false is not taken
+render pattern_choice_bind_tilde_values.with_a_guard sr=0x41000000 in k=[0 1 2 3 4 5 6]
+out=[0x00000000 0x00000000 0x00000000 0x00000000 0x40800000 0x41200000 0x00000000]
+@ a choice in a variant: the arm that is not taken reads the default 0
+render pattern_choice_bind_tilde_values.in_a_variant sr=0x41000000 in k=[0 1 2 3 4 5]
+out=[0x3f800000 0x00000000 0x40a00000 0x40e00000 0x41100000 0x00000000]
+@ a choice in the body of a par~: the replicas have their own counters
+render pattern_choice_bind_tilde_values.in_a_par sr=0x41000000 in k=[0 2 0 3]
+out[0]=[0x3f800000 0x40800000 0x40a00000 0x41100000]
+out[1]=[0x40000000 0x00000000 0x40a00000 0x00000000]

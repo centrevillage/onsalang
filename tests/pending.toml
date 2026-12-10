@@ -520,3 +520,17 @@ target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
 until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/control/pattern_choice_bind_owned_values.onsa"
+reasons = ["S-318", "S-623"]
+until = "W8-06"
+note = "W8-06 U7b: the owned bindings of a choice (a drop of each branch) are E0200 OrPatternBindings until U7b"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_semantics/pattern_choice_bind_tilde_values.onsa"
+reasons = ["S-318", "S-623"]
+until = "W8-06"
+note = "W8-06 U7b: the bindings of a choice in a match~ are E0200 OrPatternBindings until U7b"

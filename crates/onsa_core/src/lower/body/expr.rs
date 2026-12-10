@@ -65,12 +65,19 @@ pub(super) fn kept_head(
 /// index by V-11; so is a value of no place: its tails are taken in it.
 pub(super) fn take(m: &mut Module, x: Expr, p: Option<Place>, how: Option<Outcome>) -> Expr {
     let kind = match (p, how) {
-        (Some(_), Some(Outcome::TakeOut)) | (None, _) => return x,
+        (Some(_), how) if read_out(how) => return x,
+        (None, _) => return x,
         (Some(_), _) if m.copy(x.ty) => return x,
         (Some(p), Some(Outcome::Dup)) => ExprKind::Dup(p),
         (Some(p), _) => ExprKind::Move(p),
     };
     Expr::new(x.ty, x.span, kind)
+}
+
+/// Whether a place consumed as `how` is read, not taken ([`take`]): a
+/// path taken out (`TakeOut`).
+pub(super) fn read_out(how: Option<Outcome>) -> bool {
+    matches!(how, Some(Outcome::TakeOut))
 }
 
 /// [`lower_expr`], its value taken when `take`: the temporaries it ends

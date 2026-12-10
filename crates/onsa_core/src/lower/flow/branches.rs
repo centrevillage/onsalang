@@ -203,7 +203,7 @@ fn test_arm(
 ) -> R<(Option<Expr>, bool, Block)> {
     let info = cx.flow.as_ref().unwrap().info;
     let span = cx.ast.pat(arm.pat).span;
-    let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
+    let (test, binds) = arm_test(lw, cx, arm.pat, place, false)?;
     let mut then = Vec::new();
     if binds && arm.guard.is_some() {
         pat_bind(lw, cx, arm.pat, (place, None), &mut then)?;

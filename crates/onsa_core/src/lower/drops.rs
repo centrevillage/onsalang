@@ -257,9 +257,11 @@ pub(crate) fn exit(
     out: &mut Vec<Stmt>,
 ) -> R<Option<Expr>> {
     let left = cx.drops.exits.get(&at).cloned().unwrap_or_default();
-    let (mut drops, mut parts) = (Vec::new(), HashSet::new());
+    let (mut drops, mut parts, mut locals) = (Vec::new(), HashSet::new(), HashSet::new());
     for (what, sure) in left {
         let l = match what {
+            // A binding of a choice, of sema each of its branches (W8-06): once.
+            Leaving::Local(l) if !locals.insert(l.0) => continue,
             Leaving::Local(l) => l,
             Leaving::Rest(iter) => {
                 let Some(f) = cx.fors.iter().rfind(|f| f.iter == iter).cloned() else {

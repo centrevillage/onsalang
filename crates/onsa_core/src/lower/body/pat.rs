@@ -1,5 +1,6 @@
 //! Lowering of function bodies: patterns and `match` (T3-3).
 
+use super::super::build::cmp;
 use super::super::drops::discard as record;
 use super::*;
 use onsa_sema::binding::Bind;
@@ -16,7 +17,7 @@ pub(crate) fn bind_irrefutable(
     (value, how): (Expr, Option<Outcome>),
     out: &mut Vec<Stmt>,
 ) -> R<()> {
-    bind(lw, cx, pat, At::of(value, how), false, out, None)
+    bind(lw, cx, pat, At::of(value, how), false, &mut Sink::Emit(out), None)
 }
 
 /// Bindings of a (possibly refutable) pattern once it is known to match.
@@ -27,7 +28,7 @@ pub(crate) fn pat_bind(
     (place, how): (&Expr, Option<Outcome>),
     out: &mut Vec<Stmt>,
 ) -> R<()> {
-    bind(lw, cx, pat, At::of(place.clone(), how), true, out, None)
+    bind(lw, cx, pat, At::of(place.clone(), how), true, &mut Sink::Emit(out), None)
 }
 
 /// A value a pattern is bound to, and the place it is when it is one: the
@@ -77,6 +78,17 @@ struct Late {
     bound: Vec<(u32, super::Guarded)>,
 }
 
+/// Where [`bind`] puts what it binds (W8-06): the statements of the arm,
+/// each part bound to no name recorded (`Emit`); or, of a branch of a
+/// choice ([`choice`]), each binding and what it is bound to (`found`),
+/// the `Let` of the number of each choice in it (`lets`, at the top of the
+/// arm: read past the branch) and the statements that pick it (`picks`,
+/// run where the branch is taken).
+enum Sink<'s> {
+    Emit(&'s mut Vec<Stmt>),
+    Collect { found: &'s mut Vec<(LocalId, Span, At)>, lets: &'s mut Vec<Stmt>, picks: &'s mut Vec<Stmt> },
+}
+
 /// The one walk of the bindings of pattern `pat` to `at` (W8-04): of a
 /// refutable pattern (`match`), once it is known to match, `at` a place
 /// named already (`lower_match_with`); else (`let`, `for`) any value, named
@@ -84,25 +96,38 @@ struct Late {
 /// where it binds nothing. Each binding is bound to the steps of the
 /// pattern from it ([`bind_local`]), those of an arm with a guard to `late`;
 /// each part bound to no name that sema drops is recorded ([`discard`]).
-/// (W8-06 binds the arms of a choice of many by the same walk, each arm
-/// from the place of the subject.)
+/// A choice that binds binds each of its own once, to the place of the
+/// branch taken ([`choice`]).
 fn bind(
     lw: &mut Lowerer,
     cx: &mut FnCx,
     pat: PatId,
     at: At,
     refutable: bool,
-    out: &mut Vec<Stmt>,
+    sink: &mut Sink<'_>,
     mut late: Option<&mut Late>,
 ) -> R<()> {
     let p = cx.ast.pat(pat);
     let span = p.span;
     match &p.kind {
-        PatKind::Bind(_) => bind_local(lw, cx, (cx.pat_local(pat)?, span), at, out, late),
+        PatKind::Bind(_) => {
+            let l = cx.pat_local(pat)?;
+            match sink {
+                Sink::Emit(out) => bind_local(lw, cx, (l, span), at, out, late),
+                Sink::Collect { found, .. } => {
+                    found.push((l, span, at));
+                    Ok(())
+                }
+            }
+        }
         PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Or(_) if !refutable => {
             Err(internal(span, "refutable pattern in an irrefutable position"))
         }
+        PatKind::Or(alts) if alts.iter().any(|&a| pat_binds(cx, a)) => choice(lw, cx, (pat, alts), at, sink, late),
+        // A part of a branch of a choice that binds nothing: the choice records it.
+        _ if matches!(sink, Sink::Collect { .. }) && !pat_binds(cx, pat) => Ok(()),
         PatKind::Wild | PatKind::Path(_) | PatKind::Lit(_) | PatKind::Neg(_) => {
+            let Sink::Emit(out) = sink else { return Err(internal(span, "a part of a branch bound")) };
             let ty = at.e.ty;
             let place = match at.place {
                 Some(p) => p,
@@ -122,9 +147,8 @@ fn bind(
             }
             discard(cx, Unbound::Pat(pat), (place, ty))
         }
-        // A choice binds nothing (E0200 `OrPatternBindings`): what it binds
-        // to no name is its place, dropped once (decided 1). When it binds,
-        // each branch binds its own (W8-06).
+        // A choice that binds nothing: what it binds to no name is its
+        // place, dropped once (decided 1).
         PatKind::Or(_) => {
             let mut keys = Vec::new();
             unbound_in(cx, pat, &mut keys);
@@ -136,20 +160,21 @@ fn bind(
             Ok(())
         }
         PatKind::Tuple(elems) => {
-            let base = whole(lw, cx, pat, at, refutable, "__tuple", out)?;
+            let base = whole(lw, cx, pat, at, refutable, "__tuple", sink)?;
             for (i, &el) in elems.iter().enumerate() {
-                bind(lw, cx, el, base.clone().field(lw, i as u32)?, refutable, out, late.as_deref_mut())?;
+                bind(lw, cx, el, base.clone().field(lw, i as u32)?, refutable, sink, late.as_deref_mut())?;
             }
             Ok(())
         }
         PatKind::Struct { fields, .. } => {
-            let base = whole(lw, cx, pat, at, refutable, "__struct", out)?;
+            let base = whole(lw, cx, pat, at, refutable, "__struct", sink)?;
             for (name, fp) in fields {
-                bind(lw, cx, *fp, base.clone().named(lw, name)?, refutable, out, late.as_deref_mut())?;
+                bind(lw, cx, *fp, base.clone().named(lw, name)?, refutable, sink, late.as_deref_mut())?;
             }
             // Its last `_`: the fields it leaves (sema's numbers, D-15).
             let u = Unbound::Pat(pat);
-            let Some(d) = cx.info.discards.get(&u).filter(|_| cx.drops.discards(u)) else { return Ok(()) };
+            let d = cx.info.discards.get(&u).filter(|_| cx.drops.discards(u) && matches!(sink, Sink::Emit(_)));
+            let Some(d) = d else { return Ok(()) };
             let mut places = Vec::new();
             for &i in &d.fields {
                 let f = base.clone().field(lw, i)?;
@@ -161,13 +186,89 @@ fn bind(
         }
         PatKind::TupleStruct { elems, .. } => {
             let (tag, _) = ctor_of(lw, cx, pat, at.e.ty)?;
-            let base = whole(lw, cx, pat, at, refutable, "__variant", out)?;
+            let base = whole(lw, cx, pat, at, refutable, "__variant", sink)?;
             for (i, &el) in elems.iter().enumerate() {
-                bind(lw, cx, el, base.clone().payload(lw, tag, i as u32)?, refutable, out, late.as_deref_mut())?;
+                bind(lw, cx, el, base.clone().payload(lw, tag, i as u32)?, refutable, sink, late.as_deref_mut())?;
             }
             Ok(())
         }
     }
+}
+
+/// The bindings of the choice `pat` of the branches `alts` at `at`, which
+/// matches (W8-06, S-623): the number of the branch taken in a new local
+/// `c`, the first from the left that matches (the last of no test: the
+/// arm's test holds), each branch tested while none before it matched, its
+/// choices picked where it is taken; then each binding bound to the place
+/// of its branch taken, `Pick { choice: c, alts }` in the order of the
+/// branches (the value of the first, of a `Pick` no expression, is read of
+/// none: [`bind_local`]); to the choice around, of one in a branch. What it
+/// binds to no name is recorded once, of no place: [`arm_test`] stops one
+/// that drops a part (W8-06 U7b), and an exit looks up its keys.
+fn choice(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    (pat, alts): (PatId, &[PatId]),
+    at: At,
+    sink: &mut Sink<'_>,
+    mut late: Option<&mut Late>,
+) -> R<()> {
+    let span = cx.ast.pat(pat).span;
+    let last = alts.len().saturating_sub(1) as u32;
+    let c = cx.temp("__choice", Types::U32);
+    let read = local_expr(cx, c, span);
+    let (mut lets, mut picks) = (vec![stmt(span, StmtKind::Let(c, u32_lit(span, last)))], Vec::new());
+    for (k, &alt) in alts.iter().enumerate().take(last as usize) {
+        let open = (k > 0).then(|| cmp(CmpOp::Eq, read.clone(), u32_lit(span, last)));
+        let test = balanced(LogicOp::And, open.into_iter().chain(pat_test(lw, cx, alt, &at.e)?).collect(), span);
+        let set = stmt(span, StmtKind::Assign(Place::Local(c), u32_lit(span, k as u32)));
+        picks.push(match test {
+            Some(t) => stmt(span, StmtKind::If(t, Block { stmts: vec![set], value: None }, Block::default())),
+            None => set,
+        });
+    }
+    let mut each = Vec::with_capacity(alts.len());
+    for (k, &alt) in alts.iter().enumerate() {
+        let (mut found, mut inner) = (Vec::new(), Vec::new());
+        let mut branch = Sink::Collect { found: &mut found, lets: &mut lets, picks: &mut inner };
+        bind(lw, cx, alt, at.clone(), true, &mut branch, None)?;
+        if !inner.is_empty() {
+            let taken = cmp(CmpOp::Eq, read.clone(), u32_lit(span, k as u32));
+            picks.push(stmt(span, StmtKind::If(taken, Block { stmts: inner, value: None }, Block::default())));
+        }
+        each.push(found);
+    }
+    match sink {
+        Sink::Emit(out) => {
+            out.append(&mut lets);
+            out.append(&mut picks);
+            let mut keys = Vec::new();
+            unbound_in(cx, pat, &mut keys);
+            if keys.iter().any(|&u| cx.drops.discards(u)) {
+                record(cx, keys, Vec::new());
+            }
+        }
+        Sink::Collect { lets: l, picks: p, .. } => {
+            l.append(&mut lets);
+            p.append(&mut picks);
+        }
+    }
+    let first = each.first().cloned().unwrap_or_default();
+    for (l, span, at) in first {
+        let mut places = Vec::with_capacity(each.len());
+        for found in &each {
+            let Some((.., b)) = found.iter().find(|b| b.0 == l) else {
+                return Err(internal(span, "a binding of a choice of no branch (S-318)"));
+            };
+            places.push(b.place.clone().ok_or_else(|| internal(span, "a binding of a choice of no place"))?);
+        }
+        let pick = At { place: Some(Place::Pick { choice: Box::new(read.clone()), alts: places }), ..at };
+        match sink {
+            Sink::Emit(out) => bind_local(lw, cx, (l, span), pick, out, late.as_deref_mut())?,
+            Sink::Collect { found, .. } => found.push((l, span, pick)),
+        }
+    }
+    Ok(())
 }
 
 /// The value pattern `pat` takes apart: of a refutable one `at`, a place;
@@ -183,11 +284,12 @@ fn whole(
     at: At,
     refutable: bool,
     name: &str,
-    out: &mut Vec<Stmt>,
+    sink: &mut Sink<'_>,
 ) -> R<At> {
     if refutable || at.place.is_some() && moves(lw, cx, pat)? {
         return Ok(at);
     }
+    let Sink::Emit(out) = sink else { return Err(internal(at.e.span, "an irrefutable branch of a choice")) };
     Ok(At::of(name_value(cx, (at.e, at.place), out, (name, &mut lw.m)), at.how))
 }
 
@@ -279,6 +381,16 @@ fn bind_local(
     };
     cx.bind(l);
     let (borrowed, copy) = (borrowed(cx, l), lw.m.copy(ty));
+    // Of a choice, a value read (no `Move`) is read of an alias of its
+    // `Pick`, which no expression is (V-35).
+    let at = match at.place {
+        Some(p @ Place::Pick { .. }) if copy || !borrowed && super::expr::read_out(at.how) => {
+            let t = cx.alias("__pick", ty, false);
+            out.push(stmt(span, StmtKind::Alias(t, p)));
+            At::of(local_expr(cx, t, span), at.how)
+        }
+        _ => at,
+    };
     let (kind, s) = match at.place {
         Some(p) if borrowed && !copy => (LocalKind::Alias { write: false }, StmtKind::Alias(l, p)),
         Some(p) if !copy => {
@@ -403,12 +515,8 @@ pub(crate) fn pat_test(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr
             }
             Ok(balanced(LogicOp::And, parts, span))
         }
+        // Of one that binds too: its branch is picked after ([`choice`]).
         PatKind::Or(alts) => {
-            // Opened (W8-06), a choice that binds drops by its whole place
-            // no more what it binds to no name ([`bind`]): look at it again.
-            if alts.iter().any(|&a| pat_binds(cx, a)) {
-                return Err(unsupported(span, Feature::OrPatternBindings, &[]));
-            }
             for &alt in alts {
                 parts.push(pat_test(lw, cx, alt, place)?.unwrap_or_else(|| bool_lit(span, true)));
             }
@@ -462,16 +570,53 @@ pub(crate) type ArmParts<'f> = (
 );
 
 /// The test of the arm pattern `pat` against `place` (none: always), and
-/// whether it binds. One that uses an unsupported feature (S-67) never
+/// whether it binds, by [`bind`] where `picks` (else a choice that binds is
+/// [`unpicked`]). One that uses an unsupported feature (S-67) never
 /// matches and binds nothing, so lowering reaches the guard and the body.
-pub(crate) fn arm_test(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, place: &Expr) -> R<(Option<Expr>, bool)> {
+pub(crate) fn arm_test(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    pat: PatId,
+    place: &Expr,
+    picks: bool,
+) -> R<(Option<Expr>, bool)> {
     let hole = Hole::Pat(cx.module, pat);
     if !lw.holes.contains(&hole) {
-        return Ok((pat_test(lw, cx, pat, place).map_err(|f| at_hole(f, hole))?, true));
+        let test = unpicked(lw, cx, pat, picks).and_then(|()| pat_test(lw, cx, pat, place));
+        return Ok((test.map_err(|f| at_hole(f, hole))?, true));
     }
     let span = cx.ast.pat(pat).span;
     cx.placeholder = true;
     Ok((Some(bool_lit(span, false)), false))
+}
+
+/// E0200 `OrPatternBindings` of a choice in `pat` that binds where this
+/// version does not lower it (W8-06 U7b): not `picks` (a flow's `match~`,
+/// the write of a binding of an arm), or of a part bound to no name to drop
+/// (by the branch taken).
+fn unpicked(lw: &mut Lowerer, cx: &FnCx, pat: PatId, picks: bool) -> R<()> {
+    let p = cx.ast.pat(pat);
+    match &p.kind {
+        PatKind::Or(alts) if alts.iter().any(|&a| pat_binds(cx, a)) => {
+            let mut keys = Vec::new();
+            unbound_in(cx, pat, &mut keys);
+            let mut drops = !picks;
+            for u in keys {
+                drops = drops || discards(lw, cx, u)?;
+            }
+            match drops {
+                true => Err(unsupported(p.span, Feature::OrPatternBindings, &[])),
+                false => Ok(()),
+            }
+        }
+        PatKind::Tuple(ps) | PatKind::TupleStruct { elems: ps, .. } => {
+            ps.iter().try_for_each(|&q| unpicked(lw, cx, q, picks))
+        }
+        PatKind::Struct { fields, .. } => fields.iter().try_for_each(|&(_, q)| unpicked(lw, cx, q, picks)),
+        PatKind::Or(_) | PatKind::Bind(_) | PatKind::Wild | PatKind::Lit(_) | PatKind::Neg(_) | PatKind::Path(_) => {
+            Ok(())
+        }
+    }
 }
 
 /// The `match` `e` of the lowered scrutinee `s`, of what its consumption
@@ -586,13 +731,14 @@ fn lower_arm(
 ) -> R<Block> {
     let arm = &arms[i];
     // Made of the last too: of a pattern of no lowering, `arm_test` says so (E0200).
-    let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
+    let (test, binds) = arm_test(lw, cx, arm.pat, place, true)?;
     let test = test.filter(|_| !last);
     let mut late = Late { read: arm.guard.map(|g| guard_reads(cx, g)).unwrap_or_default(), ..Late::default() };
     let (mut inner, mark) = (Vec::new(), cx.bound.len());
     if binds {
         let at = At::of(place.clone(), how);
-        bind(lw, cx, arm.pat, at, true, &mut inner, arm.guard.is_some().then_some(&mut late))?;
+        let late = arm.guard.is_some().then_some(&mut late);
+        bind(lw, cx, arm.pat, at, true, &mut Sink::Emit(&mut inner), late)?;
     }
     // Its bindings at the end of the body, in the guard's `If` (bound there).
     let body = body(lw, cx, i)?;

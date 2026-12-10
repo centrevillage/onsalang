@@ -1,0 +1,275 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§3.5"]
+
+// W8-06 U7a/t (S-623, S-318): a `match x` whose arm holds a choice that binds names, where the names are borrowed (§5.4: the
+// binding of the arm of `match x` is a borrow of the part of `x`, and `x` does not change) or are a Copy value taken when
+// the arm binds (§7: a Copy binding is the value at the time of the binding, so it stays after a change of `x` in the
+// arm). The branches of a choice bind different parts of `x`, so the borrow is of the part of the branch that fits.
+// S-623: the left branch that fits binds. The subject is evaluated once, where it is written (§3.5): an index is
+// checked there, and an index with an effect is evaluated once however many times the arm reads a name. A `Buf` is not
+// in the C of this version, so the borrowed forms are only here (the Copy forms are in host/pattern_choice_bind_c.onsa).
+//
+// The expected values are worked out by hand from §7 and §5.4, never from an output. Before U7a the lowering reports
+// these as E0200 (OrPatternBindings).
+
+pub struct Two {
+  a: Buf[F32],
+  b: Buf[F32],
+  tag: U32,
+}
+
+pub struct Voice {
+  buf: Buf[F32],
+  gain: F32,
+  n: U32,
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k - 1
+}
+
+// ---- a choice whose branches bind different parts of a struct, a tuple, an array element
+
+pub fn struct_fields(h: Two) -> U32 {
+  match h {
+    Two { a: x, b: _, tag: 0 } | Two { a: _, b: x, tag: 1 } => x.len(),
+    _ => 99,
+  }
+}
+
+// Both branches fit a value; the left one binds `a`.
+pub fn struct_left_wins(h: Two) -> U32 {
+  match h {
+    Two { a: x, b: _, tag: _ } | Two { a: _, b: x, tag: _ } => x.len(),
+  }
+}
+
+pub fn same_part(v: Voice) -> U32 {
+  match v {
+    Voice { buf: b, n: 0, _ } | Voice { buf: b, n: 1, _ } => b.len(),
+    _ => 99,
+  }
+}
+
+pub fn tuple_of_buffers(t: (Buf[F32], Buf[F32], U32)) -> U32 {
+  match t {
+    (b, _, 0) | (_, b, 1) => b.len(),
+    _ => 99,
+  }
+}
+
+pub fn tuple_left_wins(t: (Buf[F32], Buf[F32], U32)) -> U32 {
+  match t {
+    (b, _, _) | (_, b, _) => b.len(),
+  }
+}
+
+// A borrow and a Copy name beside each other, taken from the same branch.
+pub fn mixed_kinds(t: (F32, Buf[F32], F32, Buf[F32], U32)) -> F32 {
+  match t {
+    (g, b, _, _, 0) | (_, _, g, b, 1) => g * F32.round_from(b.len()),
+    _ => 0.0,
+  }
+}
+
+pub fn nested_in_a_variant(o: Option[(Buf[F32], Buf[F32], U32)]) -> U32 {
+  match o {
+    Some((b, _, 0) | (_, b, 1)) => b.len(),
+    _ => 99,
+  }
+}
+
+pub fn a_choice_in_a_choice(o: Option[(Buf[F32], Buf[F32], U32)]) -> U32 {
+  match o {
+    Some((b, _, 0) | (_, b, 1)) | Some((_, b, 2)) => b.len(),
+    _ => 99,
+  }
+}
+
+// ---- the subject is a place with an index
+
+pub fn indexed(xs: [(Buf[F32], Buf[F32], U32); 2], k: U32) -> U32 {
+  match xs[k] {
+    (b, _, 0) | (_, b, 1) => b.len(),
+    _ => 99,
+  }
+}
+
+pub fn indexed_copy(xs: [(U32, U32); 3], k: U32) -> U32 {
+  match xs[k] {
+    (x, 0) | (0, x) => x,
+    _ => 99,
+  }
+}
+
+// The index is evaluated once at the subject, and the name is read twice.
+pub fn index_with_an_effect(xs: [(U32, U32); 3], inout k: U32) -> U32 {
+  match xs[next(inout k)] {
+    (x, 0) | (0, x) => x + x,
+    _ => 99,
+  }
+}
+
+// ---- a Copy binding is the value at the time of the binding
+
+pub fn copy_after_a_write(t0: (U32, U32)) -> U32 {
+  var t = t0
+  match t {
+    (x, 0) | (0, x) => {
+      t = (1, 1)
+      x * 100 + t.0 * 10 + t.1
+    },
+    _ => 0,
+  }
+}
+
+pub fn copy_after_field_writes(t0: (U32, U32)) -> U32 {
+  var t = t0
+  match t {
+    (x, 0) | (0, x) => {
+      t.0 = 7
+      t.1 = 8
+      x * 100 + t.0 * 10 + t.1
+    },
+    _ => 0,
+  }
+}
+
+// The arm writes both parts of `t`; the name was taken from the part of its branch before.
+pub fn write_the_other_part(t0: (U32, U32)) -> U32 {
+  var t = t0
+  match t {
+    (x, 0) | (0, x) => {
+      t = (x + 1, x + 2)
+      x + t.0 + t.1
+    },
+    _ => 0,
+  }
+}
+
+// ---- tests
+
+test "the branch that fits binds a borrow of its part of a struct" {
+  let h0 = Two { a: Buf.zeroed(3), b: Buf.zeroed(5), tag: 0 }
+  assert struct_fields(h0) == 3
+  let h1 = Two { a: Buf.zeroed(3), b: Buf.zeroed(5), tag: 1 }
+  assert struct_fields(h1) == 5
+  let h2 = Two { a: Buf.zeroed(3), b: Buf.zeroed(5), tag: 2 }
+  assert struct_fields(h2) == 99
+  // The struct is not changed by the match: it can be read again.
+  assert h0.tag == 0
+  assert h0.a.len() == 3
+  assert h1.b.len() == 5
+}
+
+test "the left branch binds when two branches fit (S-623)" {
+  let h = Two { a: Buf.zeroed(3), b: Buf.zeroed(5), tag: 9 }
+  assert struct_left_wins(h) == 3
+  let t = (Buf.zeroed(2), Buf.zeroed(4), 0)
+  assert tuple_left_wins(t) == 2
+}
+
+test "a Buf of a tuple and of a struct that two branches both name" {
+  let t0: (Buf[F32], Buf[F32], U32) = (Buf.zeroed(2), Buf.zeroed(4), 0)
+  assert tuple_of_buffers(t0) == 2
+  let t1: (Buf[F32], Buf[F32], U32) = (Buf.zeroed(2), Buf.zeroed(4), 1)
+  assert tuple_of_buffers(t1) == 4
+  let t2: (Buf[F32], Buf[F32], U32) = (Buf.zeroed(2), Buf.zeroed(4), 2)
+  assert tuple_of_buffers(t2) == 99
+  let v0 = Voice { buf: Buf.zeroed(6), gain: 0.5, n: 0 }
+  assert same_part(v0) == 6
+  let v1 = Voice { buf: Buf.zeroed(6), gain: 0.5, n: 1 }
+  assert same_part(v1) == 6
+  let v2 = Voice { buf: Buf.zeroed(6), gain: 0.5, n: 2 }
+  assert same_part(v2) == 99
+}
+
+test "a borrow and a Copy name of the same branch" {
+  // (g, b, _, _, 0) | (_, _, g, b, 1): g * F32.round_from(b.len()).
+  let t0 = (2.0, Buf.zeroed(3), 5.0, Buf.zeroed(4), 0)
+  assert mixed_kinds(t0) == 6.0
+  let t1 = (2.0, Buf.zeroed(3), 5.0, Buf.zeroed(4), 1)
+  assert mixed_kinds(t1) == 20.0
+  let t2 = (2.0, Buf.zeroed(3), 5.0, Buf.zeroed(4), 2)
+  assert mixed_kinds(t2) == 0.0
+}
+
+test "a choice inside a variant of a borrowed subject" {
+  let o0: Option[(Buf[F32], Buf[F32], U32)] = Some((Buf.zeroed(2), Buf.zeroed(4), 0))
+  assert nested_in_a_variant(o0) == 2
+  let o1: Option[(Buf[F32], Buf[F32], U32)] = Some((Buf.zeroed(2), Buf.zeroed(4), 1))
+  assert nested_in_a_variant(o1) == 4
+  let o2: Option[(Buf[F32], Buf[F32], U32)] = Some((Buf.zeroed(2), Buf.zeroed(4), 2))
+  assert nested_in_a_variant(o2) == 99
+  let o3: Option[(Buf[F32], Buf[F32], U32)] = None
+  assert nested_in_a_variant(o3) == 99
+  // Some((b, _, 0) | (_, b, 1)) | Some((_, b, 2)): 2 binds the second part.
+  assert a_choice_in_a_choice(o0) == 2
+  assert a_choice_in_a_choice(o1) == 4
+  assert a_choice_in_a_choice(o2) == 4
+  assert a_choice_in_a_choice(o3) == 99
+}
+
+test "an element of an array is the subject" {
+  let xs: [(Buf[F32], Buf[F32], U32); 2] = [(Buf.zeroed(1), Buf.zeroed(2), 0), (Buf.zeroed(3), Buf.zeroed(4), 1)]
+  // xs[0] has the tag 0, the first branch binds its first Buf (1); xs[1] has the tag 1, the second branch binds its second Buf (4).
+  assert indexed(xs, 0) == 1
+  assert indexed(xs, 1) == 4
+  let ys = [(5, 0), (0, 6), (1, 2)]
+  assert indexed_copy(ys, 0) == 5
+  assert indexed_copy(ys, 1) == 6
+  assert indexed_copy(ys, 2) == 99
+}
+
+test "an index with an effect is evaluated once at the subject" {
+  // The first match takes xs[0] = (5, 0): x = 5 (x + x = 10) and k becomes 1; the second takes xs[1] = (0, 6): 12, k = 2.
+  let xs = [(5, 0), (0, 6), (1, 2)]
+  var k = 0
+  assert index_with_an_effect(xs, inout k) == 10
+  assert k == 1
+  assert index_with_an_effect(xs, inout k) == 12
+  assert k == 2
+  assert index_with_an_effect(xs, inout k) == 99
+  assert k == 3
+}
+
+test "an index out of range panics at the subject, once" {
+  let xs = [(5, 0), (0, 6), (1, 2)]
+  let k = 3
+  let r = indexed_copy(xs, k) //~ PANIC "an index out of range panics at the subject, once"
+  assert r == 0
+}
+
+test "a Copy name stays after the subject is written in the arm" {
+  // t = (5, 0): x = 5 by the first branch; the arm sets t = (1, 1) and reads 5 * 100 + 1 * 10 + 1.
+  assert copy_after_a_write((5, 0)) == 511
+  // t = (0, 6): x = 6 by the second branch; t = (1, 1) after: 611.
+  assert copy_after_a_write((0, 6)) == 611
+  assert copy_after_a_write((1, 2)) == 0
+  // t.0 = 7 and t.1 = 8 after the binding: (5, 0): 500 + 70 + 8.
+  assert copy_after_field_writes((5, 0)) == 578
+  assert copy_after_field_writes((0, 6)) == 678
+  // t = (5, 0): x = 5 (the first part); the arm writes t = (6, 7): 5 + 6 + 7.
+  assert write_the_other_part((5, 0)) == 18
+  // t = (0, 6): x = 6 (the second part); the arm writes t = (7, 8): 6 + 7 + 8.
+  assert write_the_other_part((0, 6)) == 21
+  assert write_the_other_part((3, 3)) == 0
+}
+
+test "a field that no branch binds can be written in the arm" {
+  // x borrows `h.a` (the first branch fits: tag 0); the arm writes `h.tag`, a field that no branch binds and that is not `h.a`
+  // or `h.b`, so the borrow stays valid (§7: different fields do not overlap) and x.len() is the length of `a`.
+  var h = Two { a: Buf.zeroed(3), b: Buf.zeroed(5), tag: 0 }
+  let r = match h {
+    Two { a: x, b: _, tag: 0 } | Two { a: _, b: x, tag: 1 } => {
+      h.tag = 7
+      x.len()
+    },
+    _ => 0,
+  }
+  assert r == 3
+  assert h.tag == 7
+}

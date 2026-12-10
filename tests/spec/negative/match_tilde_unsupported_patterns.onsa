@@ -15,7 +15,7 @@
 
 // E0200 from lowering in the arms of a `match~` (S-67, as in lower_unsupported.onsa): lowering does not stop at the first unsupported feature of a function, so
 // a pattern of an arm of `match~` that uses one does not hide the next one: in another arm's pattern, or in an arm body, which `match~` lowers after it chooses
-// its arm (§11.5). A plain `match` reports the same ones. The unsupported feature here is an or-pattern with bindings.
+// its arm (§11.5). The unsupported feature here is an or-pattern with bindings in a `match~` (a plain `match` lowers one, W8-06).
 
 pub enum E { A(F32), B(F32), C(F32), D(F32) }
 

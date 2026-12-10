@@ -7,8 +7,8 @@
 // order of the names and of the branches does not matter, a `_` and a literal bind no name, so
 // `Some(_) | None` and `0 | 1 | 2` have an empty set in every branch, and a name nested in a choice
 // is in the set of the branch it is written in. The cases that differ are in
-// pattern_choice_bindings_differ.onsa and the others next to it (negative/). The lowering of a
-// choice that binds names is E0200 in this version (W8-06), so these are checked, not run.
+// pattern_choice_bindings_differ.onsa and the others next to it (negative/). These are checked; the
+// values of a choice that binds names are in pattern_choice_bind_values.onsa and the files next to it.
 // A guard that reads a name bound in other parts by two branches is the E0504 of negative/pattern_choice_guard_split.onsa (S-623); the
 // arms with a guard that are fine are in pattern_choice_guard_fine.onsa.
 

@@ -1,0 +1,521 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§3.5", "§5.4"]
+
+// W8-06 U7a/t (S-623, S-318, S-185): the values of a `match` whose arm holds a choice that binds names. The names are of a
+// Copy value in every case here (§5.4: a binding of the arm of `match x` is a borrow, and the borrow of a Copy value
+// holds the value as it was when the arm bound it); the borrowed bindings of a `Buf` are in
+// pattern_choice_bind_borrow_values.onsa and the owned ones in pattern_choice_bind_owned_values.onsa. S-623 (§7): a choice
+// is tried from the left branch, and the first branch that fits binds. The guard is in pattern_choice_bind_guard_values.onsa.
+//
+// The expected values are worked out by hand from §7 (the pattern of an arm fits a value when one of its branches fits;
+// the leftmost branch that fits binds the names; the arms are tried from the top; a value of `match` is the body of the
+// first arm that fits) and never from an output. Before U7a the lowering reports these as E0200 (OrPatternBindings).
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+pub struct Triple {
+  a: U32,
+  b: U32,
+  c: U32,
+}
+
+pub struct Pt {
+  x: U32,
+  y: U32,
+}
+
+pub enum Slot {
+  A(U32, U32),
+  B(U32, U32),
+  C(U32),
+  D,
+}
+
+const LIMIT: U32 = 3
+
+fn add(a: U32, b: U32) -> U32 {
+  a + b
+}
+
+// ---- the shapes of a choice
+
+pub fn swapped(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) | (0, x) => x,
+    _ => 99,
+  }
+}
+
+// Both branches fit a value, and they bind different values: the left branch wins (S-623).
+pub fn left_wins(p: (U32, U32)) -> U32 {
+  match p {
+    (x, _) | (_, x) => x,
+  }
+}
+
+pub fn two_names(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (x, y, 0) | (y, x, _) => x * 10 + y,
+  }
+}
+
+pub fn two_names_with_a_literal_each(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (x, y, 0) | (y, x, 1) => x * 10 + y,
+    _ => 99,
+  }
+}
+
+pub fn in_some(o: Option[(U32, U32)]) -> U32 {
+  match o {
+    Some((x, 0) | (0, x)) => x,
+    _ => 99,
+  }
+}
+
+// A choice in a branch of a choice.
+pub fn in_some_and_outer(o: Option[(U32, U32)]) -> U32 {
+  match o {
+    Some((x, 0) | (0, x)) | Some((x, 7)) => x,
+    _ => 99,
+  }
+}
+
+pub fn two_levels(p: ((U32, U32), U32)) -> U32 {
+  match p {
+    ((x, 0) | (0, x), 1) | ((x, 5) | (5, x), 2) => x,
+    _ => 99,
+  }
+}
+
+pub fn choices_in_two_parts(p: ((U32, U32), (U32, U32))) -> U32 {
+  match p {
+    ((x, 0) | (0, x), (y, 1) | (1, y)) => x * 10 + y,
+    _ => 99,
+  }
+}
+
+pub fn variants(s: Slot) -> U32 {
+  match s {
+    Slot.A(x, _) | Slot.B(_, x) => x,
+    Slot.C(x) => x + 100,
+    Slot.D => 0,
+  }
+}
+
+pub fn variants_same_part(s: Slot) -> U32 {
+  match s {
+    Slot.A(x, _) | Slot.B(x, _) | Slot.C(x) => x,
+    Slot.D => 0,
+  }
+}
+
+pub fn struct_fields(p: Pair) -> U32 {
+  match p {
+    Pair { a: x, b: 0 } | Pair { a: 0, b: x } => x,
+    Pair { a: _, b: _ } => 99,
+  }
+}
+
+pub fn struct_two_names(t: Triple) -> U32 {
+  match t {
+    Triple { a: x, b: y, c: 0 } | Triple { a: y, b: x, c: 1 } => x * 10 + y,
+    _ => 99,
+  }
+}
+
+pub fn struct_rest(t: Triple) -> U32 {
+  match t {
+    Triple { a: x, b: 0, _ } | Triple { a: 0, c: x, _ } => x,
+    _ => 99,
+  }
+}
+
+// ---- literals, constants, negative numbers, `_`, `Bool`, `Option`
+
+pub fn constant_and_literal(p: (U32, U32)) -> U32 {
+  match p {
+    (x, LIMIT) | (LIMIT, x) => x + 100,
+    (x, 0) | (0, x) => x,
+    _ => 99,
+  }
+}
+
+pub fn negative(p: (I32, I32)) -> I32 {
+  match p {
+    (x, -1) | (-1, x) => x,
+    _ => 0,
+  }
+}
+
+pub fn wildcard_in_each_branch(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (x, _, 0) | (_, x, 1) => x,
+    _ => 99,
+  }
+}
+
+pub fn a_nested_choice_of_literals(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1 | 2, x, _) | (3, _, x) => x,
+    _ => 99,
+  }
+}
+
+pub fn bools(p: (Bool, Bool, U32)) -> Bool {
+  match p {
+    (b, _, 0) | (_, b, 1) => b,
+    _ => false,
+  }
+}
+
+pub fn options(p: (Option[U32], Option[U32])) -> U32 {
+  match p {
+    (Some(x), None) | (None, Some(x)) => x,
+    _ => 99,
+  }
+}
+
+pub fn floats(p: (F32, F32, U32)) -> F32 {
+  match p {
+    (g, _, 0) | (_, g, 1) => g * 2.0,
+    _ => 0.0,
+  }
+}
+
+pub fn copy_struct(p: (Pt, Pt, U32)) -> U32 {
+  match p {
+    (q, _, 0) | (_, q, 1) => q.x * 10 + q.y,
+    _ => 99,
+  }
+}
+
+// ---- the places of the `match`
+
+pub fn in_a_let(p: (U32, U32)) -> U32 {
+  let v = match p {
+    (x, 0) | (0, x) => x,
+    _ => 99,
+  }
+  v + 1
+}
+
+pub fn as_an_argument(p: (U32, U32), q: (U32, U32)) -> U32 {
+  add(
+    match p {
+      (x, 0) | (0, x) => x,
+      _ => 90,
+    },
+    match q {
+      (y, _) | (_, y) => y,
+    },
+  )
+}
+
+pub fn as_an_operand(p: (U32, U32), q: (U32, U32)) -> U32 {
+  let a = match p {
+    (x, 0) | (0, x) => x,
+    _ => 90,
+  }
+  100 * a + (match q {
+    (y, 1) | (1, y) => y + 5,
+    _ => 7,
+  })
+}
+
+pub fn in_the_arm_of_a_statement_match(p: (U32, U32), inout out: U32) {
+  match p {
+    (x, 0) | (0, x) => { out = x + 1 },
+    _ => { out = 0 },
+  }
+}
+
+pub fn in_a_loop(k: U32) -> U32 {
+  var acc = 0
+  for i in 0 ..< 5 {
+    match (i, 4 - i + k) {
+      (x, 0) | (0, x) => { acc = acc + x },
+      _ => {},
+    }
+  }
+  acc
+}
+
+pub fn in_a_closure(n: U32, m: U32) -> U32 {
+  let f = fn(p: (U32, U32)) -> U32 {
+    match p {
+      (x, 0) | (0, x) => x,
+      _ => 99,
+    }
+  }
+  f.((n, m))
+}
+
+pub fn in_a_par(k: U32) -> [U32; 3] {
+  par i in 0 ..< 3 {
+    match (i, k) {
+      (x, 0) | (0, x) => x + 10,
+      _ => 0,
+    }
+  }
+}
+
+pub fn generic[T](p: (Option[T], Option[T]), d: T) -> T {
+  match p {
+    (Some(x), None) | (None, Some(x)) => x,
+    _ => d,
+  }
+}
+
+pub fn nested_matches(p: (U32, U32), q: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) | (0, x) => match q {
+      (y, 1) | (1, y) => x * 10 + y,
+      _ => x,
+    },
+    _ => 99,
+  }
+}
+
+pub fn a_choice_in_each_of_two_arms(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 1) | (1, x) => x + 100,
+    (x, 2) | (2, x) => x + 200,
+    _ => 0,
+  }
+}
+
+// ---- tests
+
+test "a choice binds the names of the branch that fits" {
+  // (x, 0) | (0, x): the first branch fits when the second part is 0, the second when the first part is 0.
+  assert swapped((5, 0)) == 5
+  assert swapped((0, 5)) == 5
+  assert swapped((7, 0)) == 7
+  assert swapped((0, 7)) == 7
+  assert swapped((3, 4)) == 99
+  assert swapped((0, 0)) == 0
+}
+
+test "the left branch wins when both fit (S-623)" {
+  // (x, _) | (_, x): both branches fit every value, and the left one binds x to the first part.
+  assert left_wins((3, 4)) == 3
+  assert left_wins((0, 9)) == 0
+  assert left_wins((9, 0)) == 9
+  // (x, y, 0) | (y, x, _): for (1, 2, 0) the left branch gives x = 1, y = 2 (12); the right one would give 21.
+  assert two_names((1, 2, 0)) == 12
+  assert two_names((3, 4, 0)) == 34
+  // The first part is 1, the second 2, the third is not 0: only the right branch fits (y = 1, x = 2): 21.
+  assert two_names((1, 2, 5)) == 21
+  assert two_names((3, 4, 1)) == 43
+  assert two_names((0, 0, 0)) == 0
+}
+
+test "the order of the names of the branches differs" {
+  // (x, y, 0) | (y, x, 1): the third part says which branch binds.
+  assert two_names_with_a_literal_each((1, 2, 0)) == 12
+  assert two_names_with_a_literal_each((1, 2, 1)) == 21
+  assert two_names_with_a_literal_each((5, 6, 1)) == 65
+  assert two_names_with_a_literal_each((1, 2, 2)) == 99
+}
+
+test "a choice inside a variant, a tuple and another choice" {
+  assert in_some(Some((5, 0))) == 5
+  assert in_some(Some((0, 6))) == 6
+  assert in_some(Some((0, 0))) == 0
+  assert in_some(Some((1, 2))) == 99
+  assert in_some(None) == 99
+  // Some((x, 0) | (0, x)) | Some((x, 7)): the first alternative is tried first.
+  assert in_some_and_outer(Some((5, 0))) == 5
+  assert in_some_and_outer(Some((0, 6))) == 6
+  assert in_some_and_outer(Some((9, 7))) == 9
+  // (0, 7): the first alternative fits by `(0, x)` with x = 7, the second one would bind x = 0; the left wins.
+  assert in_some_and_outer(Some((0, 7))) == 7
+  assert in_some_and_outer(Some((4, 7))) == 4
+  assert in_some_and_outer(Some((4, 6))) == 99
+  assert in_some_and_outer(None) == 99
+}
+
+test "a choice in a branch of a choice" {
+  // ((x, 0) | (0, x), 1) | ((x, 5) | (5, x), 2): the last part says which outer branch; the inner choice picks inside it.
+  assert two_levels(((3, 0), 1)) == 3
+  assert two_levels(((0, 4), 1)) == 4
+  assert two_levels(((0, 0), 1)) == 0
+  assert two_levels(((3, 5), 2)) == 3
+  assert two_levels(((5, 4), 2)) == 4
+  // (5, 5), 2: both inner branches fit; the left one binds x = 5 (the first part); the right one would bind the second, 5 too.
+  assert two_levels(((5, 5), 2)) == 5
+  // The last part decides: ((3, 5), 1) fits no inner branch of the first outer branch and the second is for 2.
+  assert two_levels(((3, 5), 1)) == 99
+  assert two_levels(((3, 0), 2)) == 99
+  assert two_levels(((3, 0), 3)) == 99
+}
+
+test "choices in two parts of one pattern" {
+  // ((x, 0) | (0, x), (y, 1) | (1, y)): x * 10 + y.
+  assert choices_in_two_parts(((5, 0), (6, 1))) == 56
+  assert choices_in_two_parts(((0, 5), (6, 1))) == 56
+  assert choices_in_two_parts(((5, 0), (1, 6))) == 56
+  assert choices_in_two_parts(((0, 5), (1, 6))) == 56
+  assert choices_in_two_parts(((2, 0), (3, 4))) == 99
+  assert choices_in_two_parts(((2, 3), (3, 1))) == 99
+  // (1, 1) fits both inner branches and binds 1 in both; (0, 0) binds 0.
+  assert choices_in_two_parts(((0, 0), (1, 1))) == 1
+}
+
+test "a choice of variants" {
+  // Slot.A(x, _) | Slot.B(_, x): the payload is the first part of A and the second part of B.
+  assert variants(Slot.A(1, 2)) == 1
+  assert variants(Slot.B(1, 2)) == 2
+  assert variants(Slot.C(5)) == 105
+  assert variants(Slot.D) == 0
+  // Slot.A(x, _) | Slot.B(x, _) | Slot.C(x): the same part, the same value.
+  assert variants_same_part(Slot.A(7, 8)) == 7
+  assert variants_same_part(Slot.B(7, 8)) == 7
+  assert variants_same_part(Slot.C(9)) == 9
+  assert variants_same_part(Slot.D) == 0
+}
+
+test "a choice of struct patterns" {
+  assert struct_fields(Pair { a: 5, b: 0 }) == 5
+  assert struct_fields(Pair { a: 0, b: 6 }) == 6
+  assert struct_fields(Pair { a: 0, b: 0 }) == 0
+  assert struct_fields(Pair { a: 1, b: 2 }) == 99
+  // Triple { a: x, b: y, c: 0 } | Triple { a: y, b: x, c: 1 }: x * 10 + y.
+  assert struct_two_names(Triple { a: 1, b: 2, c: 0 }) == 12
+  assert struct_two_names(Triple { a: 1, b: 2, c: 1 }) == 21
+  assert struct_two_names(Triple { a: 1, b: 2, c: 2 }) == 99
+  // The `_` at the end leaves the fields that are not written: `Triple { a: x, b: 0, _ }` leaves c.
+  assert struct_rest(Triple { a: 5, b: 0, c: 8 }) == 5
+  assert struct_rest(Triple { a: 0, b: 3, c: 8 }) == 8
+  assert struct_rest(Triple { a: 0, b: 0, c: 8 }) == 0
+  assert struct_rest(Triple { a: 1, b: 3, c: 8 }) == 99
+}
+
+test "constants, literals, negative numbers and `_` beside a choice" {
+  // (x, LIMIT) | (LIMIT, x) => x + 100 first; LIMIT = 3.
+  assert constant_and_literal((5, 3)) == 105
+  assert constant_and_literal((3, 5)) == 105
+  assert constant_and_literal((3, 3)) == 103
+  // (0, 3): the first branch fits with x = 0.
+  assert constant_and_literal((0, 3)) == 100
+  assert constant_and_literal((5, 0)) == 5
+  assert constant_and_literal((0, 5)) == 5
+  assert constant_and_literal((1, 2)) == 99
+  // (x, -1) | (-1, x).
+  assert negative((7, -1)) == 7
+  assert negative((-1, 7)) == 7
+  assert negative((-1, -1)) == -1
+  assert negative((2, 3)) == 0
+  assert negative((-2, 3)) == 0
+  // (x, _, 0) | (_, x, 1).
+  assert wildcard_in_each_branch((1, 2, 0)) == 1
+  assert wildcard_in_each_branch((1, 2, 1)) == 2
+  assert wildcard_in_each_branch((1, 2, 2)) == 99
+  // (1 | 2, x, _) | (3, _, x).
+  assert a_nested_choice_of_literals((1, 5, 6)) == 5
+  assert a_nested_choice_of_literals((2, 5, 6)) == 5
+  assert a_nested_choice_of_literals((3, 5, 6)) == 6
+  assert a_nested_choice_of_literals((4, 5, 6)) == 99
+}
+
+test "a choice binds a Bool, an Option payload, a float and a Copy struct" {
+  assert bools((true, false, 0)) == true
+  assert bools((true, false, 1)) == false
+  assert bools((false, true, 0)) == false
+  assert bools((false, true, 1)) == true
+  assert bools((true, true, 2)) == false
+  assert options((Some(4), None)) == 4
+  assert options((None, Some(5))) == 5
+  assert options((Some(1), Some(2))) == 99
+  assert options((None, None)) == 99
+  // (g, _, 0) | (_, g, 1) => g * 2.0.
+  assert floats((1.5, 2.5, 0)) == 3.0
+  assert floats((1.5, 2.5, 1)) == 5.0
+  assert floats((1.5, 2.5, 2)) == 0.0
+  // (q, _, 0) | (_, q, 1) => q.x * 10 + q.y.
+  assert copy_struct((Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }, 0)) == 12
+  assert copy_struct((Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }, 1)) == 34
+  assert copy_struct((Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }, 2)) == 99
+}
+
+test "the value of a match is a let, an argument or an operand" {
+  assert in_a_let((5, 0)) == 6
+  assert in_a_let((0, 5)) == 6
+  assert in_a_let((1, 1)) == 100
+  // add(match p { (x, 0) | (0, x) => x, _ => 90 }, match q { (y, _) | (_, y) => y }): the right match takes the first part.
+  assert as_an_argument((5, 0), (3, 4)) == 8
+  assert as_an_argument((0, 6), (3, 4)) == 9
+  assert as_an_argument((1, 1), (3, 4)) == 93
+  // 100 * a + (y + 5 when q fits (y, 1) | (1, y), 7 when not).
+  assert as_an_operand((5, 0), (2, 1)) == 507
+  assert as_an_operand((5, 0), (1, 2)) == 507
+  assert as_an_operand((0, 6), (1, 1)) == 606
+  assert as_an_operand((0, 6), (2, 2)) == 607
+  assert as_an_operand((1, 1), (2, 1)) == 9007
+}
+
+test "the arm of a statement match writes a name of the choice to a variable outside" {
+  var out = 0
+  in_the_arm_of_a_statement_match((5, 0), inout out)
+  assert out == 6
+  in_the_arm_of_a_statement_match((0, 8), inout out)
+  assert out == 9
+  in_the_arm_of_a_statement_match((1, 1), inout out)
+  assert out == 0
+}
+
+test "a match in a loop takes the branch of each pass" {
+  // k = 0: i = 0..4 gives (i, 4 - i): (0, 4) binds x = 4 by the second branch, (1, 3) no, (2, 2) no, (3, 1) no, (4, 0) binds x = 4: 8.
+  assert in_a_loop(0) == 8
+  // k = 1: (i, 5 - i): (0, 5) binds 5, (1, 4), (2, 3), (3, 2), (4, 1) no: 5.
+  assert in_a_loop(1) == 5
+  // k = 10: (i, 14 - i): only (0, 14) fits: 14.
+  assert in_a_loop(10) == 14
+}
+
+test "a choice in the body of a par takes the branch of each copy" {
+  // (i, k) for i = 0, 1, 2: k = 0 gives (0, 0) (1, 0) (2, 0): x = i by `(x, 0)`, x + 10 = 10 11 12.
+  let a = in_a_par(0)
+  assert a[0] == 10
+  assert a[1] == 11
+  assert a[2] == 12
+  // k = 5 gives (0, 5) (1, 5) (2, 5): only the first fits (by `(0, x)`, x = 5): 15 0 0.
+  let b = in_a_par(5)
+  assert b[0] == 15
+  assert b[1] == 0
+  assert b[2] == 0
+}
+
+test "a choice in a closure, a generic function and nested matches" {
+  assert in_a_closure(5, 0) == 5
+  assert in_a_closure(0, 5) == 5
+  assert in_a_closure(2, 3) == 99
+  assert generic((Some(4), None), 9) == 4
+  assert generic((None, Some(5)), 9) == 5
+  assert generic((Some(1), Some(2)), 9) == 9
+  assert generic((Some(true), None), false) == true
+  assert generic((None, Some(false)), true) == false
+  // x * 10 + y with x from p and y from q.
+  assert nested_matches((5, 0), (6, 1)) == 56
+  assert nested_matches((0, 5), (1, 6)) == 56
+  assert nested_matches((0, 5), (2, 2)) == 5
+  assert nested_matches((1, 1), (6, 1)) == 99
+}
+
+test "a choice in each of two arms" {
+  assert a_choice_in_each_of_two_arms((5, 1)) == 105
+  assert a_choice_in_each_of_two_arms((1, 5)) == 105
+  assert a_choice_in_each_of_two_arms((5, 2)) == 205
+  assert a_choice_in_each_of_two_arms((2, 5)) == 205
+  // (1, 2): the first arm fits by `(x, 1)`? no, the second part is 2; by `(1, x)` yes with x = 2: 102.
+  assert a_choice_in_each_of_two_arms((1, 2)) == 102
+  // (2, 1): the first arm fits by `(x, 1)` with x = 2: 102 (the second arm is not reached).
+  assert a_choice_in_each_of_two_arms((2, 1)) == 102
+  assert a_choice_in_each_of_two_arms((3, 3)) == 0
+}

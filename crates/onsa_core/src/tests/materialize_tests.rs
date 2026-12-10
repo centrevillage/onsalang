@@ -35,7 +35,7 @@ fn item(name: &str) -> String {
 
 /// Whether the lines `want` are lines of `d`, each after the one before
 /// (a line of `d` contains it, its numbers `@N` dropped).
-fn in_order(d: &str, want: &[&str]) -> bool {
+pub(super) fn in_order(d: &str, want: &[&str]) -> bool {
     let plain: Vec<String> = d.lines().map(|l| without_numbers(l.trim())).collect();
     let mut at = 0;
     want.iter().all(|w| match plain[at..].iter().position(|l| l.contains(w)) {

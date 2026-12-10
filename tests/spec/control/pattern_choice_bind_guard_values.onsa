@@ -1,0 +1,244 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§3.5"]
+
+// W8-06 U7a/t (S-623, S-318): the guard of an arm whose pattern is a choice that binds names. §7: the choice is tried from
+// the left branch and the first branch that fits binds; the guard of the arm is evaluated once, after the pattern fits, and
+// when it is false the next arm is tried (the later branches of the same arm are not tried). A guard that reads a name
+// bound in different parts by two branches that can fit one value is the E0504 of negative/pattern_choice_guard_split.onsa,
+// so here the guards read the names of one part only, names of the branches that cannot both fit, names bound outside the
+// choice, or no name. A guard with an effect (`bump` adds one to a counter) counts the evaluations: one for each arm that
+// the value reaches by its pattern, and none for an arm whose pattern does not fit.
+//
+// The expected values are worked out by hand from §7 and §3.5, never from an output. Before U7a the lowering reports
+// these as E0200 (OrPatternBindings).
+
+fn bump(inout n: U32, r: Bool) -> Bool {
+  n = n + 1
+  r
+}
+
+// ---- a guard that reads a name of one part
+
+pub fn same_part(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0) | (x, 1) if x > 1 => x,
+    _ => 99,
+  }
+}
+
+pub fn same_part_with_a_choice_inside(p: (U32, U32)) -> U32 {
+  match p {
+    (x, 0 | 1) | (x, 5) if x > 1 => x,
+    _ => 99,
+  }
+}
+
+pub fn apart(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, _, x) if x > 5 => x,
+    _ => 0,
+  }
+}
+
+// When the guard of the first arm is false, the second arm is tried with its own choice.
+pub fn second_arm(p: (U32, U32, U32)) -> U32 {
+  match p {
+    (1, x, _) | (2, _, x) if x > 5 => x + 100,
+    (1, x, _) | (2, _, x) => x + 200,
+    _ => 0,
+  }
+}
+
+pub fn outside_name(p: (U32, (U32, U32))) -> U32 {
+  match p {
+    (v, (x, _) | (_, x)) if v > 3 => x,
+    _ => 99,
+  }
+}
+
+pub fn no_name_read(p: (U32, U32), flag: Bool) -> U32 {
+  match p {
+    (x, _) | (_, x) if flag => x,
+    _ => 0,
+  }
+}
+
+pub fn in_a_closure(n: U32, m: U32, k: U32) -> U32 {
+  let f = fn(p: (U32, U32, U32)) -> U32 {
+    match p {
+      (1, x, _) | (2, _, x) if x > 5 => x,
+      _ => 0,
+    }
+  }
+  f.((n, m, k))
+}
+
+pub fn generic[T](p: (U32, U32, U32), v: T, w: T) -> T {
+  match p {
+    (1, x, _) | (2, _, x) if x > 5 => v,
+    _ => w,
+  }
+}
+
+// ---- a guard with an effect counts its evaluations
+
+pub fn count_once(p: (U32, U32), g: Bool, inout n: U32) -> U32 {
+  match p {
+    (x, 0) | (0, x) if bump(inout n, g) => x,
+    _ => 99,
+  }
+}
+
+pub fn same_part_once(p: (U32, U32), inout n: U32) -> U32 {
+  match p {
+    (x, 0) | (x, _) if bump(inout n, x > 2) => x,
+    _ => 99,
+  }
+}
+
+pub fn two_arms(p: (U32, U32), flag: Bool, inout n: U32) -> U32 {
+  match p {
+    (x, 0) | (0, x) if bump(inout n, false) => x,
+    (x, _) | (_, x) if bump(inout n, flag) => x + 100,
+    _ => 99,
+  }
+}
+
+pub fn in_a_loop(inout n: U32) -> U32 {
+  var acc = 0
+  for i in 0 ..< 4 {
+    match (i, i * 10) {
+      (1, x) | (2, x) if bump(inout n, x > 10) => { acc = acc + x },
+      _ => {},
+    }
+  }
+  acc
+}
+
+// ---- tests
+
+test "the guard reads a name of one part" {
+  // (x, 0) | (x, 1) if x > 1: x is the first part in both branches.
+  assert same_part((5, 0)) == 5
+  assert same_part((5, 1)) == 5
+  assert same_part((1, 0)) == 99
+  assert same_part((1, 1)) == 99
+  assert same_part((5, 2)) == 99
+  // (x, 0 | 1) | (x, 5) if x > 1.
+  assert same_part_with_a_choice_inside((5, 0)) == 5
+  assert same_part_with_a_choice_inside((5, 1)) == 5
+  assert same_part_with_a_choice_inside((7, 5)) == 7
+  assert same_part_with_a_choice_inside((1, 5)) == 99
+  assert same_part_with_a_choice_inside((7, 2)) == 99
+}
+
+test "the guard reads a name of branches that cannot both fit" {
+  // (1, x, _) | (2, _, x) if x > 5: x is the second part for 1 and the third for 2.
+  assert apart((1, 9, 3)) == 9
+  assert apart((2, 3, 9)) == 9
+  assert apart((1, 3, 9)) == 0
+  assert apart((2, 9, 3)) == 0
+  assert apart((3, 9, 9)) == 0
+  assert apart((1, 6, 0)) == 6
+  assert apart((1, 5, 9)) == 0
+}
+
+test "a false guard goes to the next arm, which has its own choice" {
+  assert second_arm((1, 9, 3)) == 109
+  assert second_arm((1, 3, 9)) == 203
+  assert second_arm((2, 3, 9)) == 109
+  assert second_arm((2, 9, 3)) == 203
+  assert second_arm((3, 9, 9)) == 0
+}
+
+test "the guard reads a name bound outside the choice, or no name" {
+  // (v, (x, _) | (_, x)) if v > 3: v is the first part; x is the first of the pair (the left branch wins).
+  assert outside_name((5, (1, 2))) == 1
+  assert outside_name((5, (0, 9))) == 0
+  assert outside_name((2, (1, 2))) == 99
+  assert outside_name((4, (7, 7))) == 7
+  assert no_name_read((3, 4), true) == 3
+  assert no_name_read((3, 4), false) == 0
+  assert no_name_read((0, 4), true) == 0
+}
+
+test "a guard beside a choice in a closure and in a generic function" {
+  assert in_a_closure(1, 9, 3) == 9
+  assert in_a_closure(2, 3, 9) == 9
+  assert in_a_closure(1, 3, 9) == 0
+  assert generic((1, 9, 3), 10, 20) == 10
+  assert generic((1, 3, 9), 10, 20) == 20
+  assert generic((2, 3, 9), 10, 20) == 10
+  assert generic((2, 9, 3), true, false) == false
+  assert generic((2, 3, 9), true, false) == true
+}
+
+test "the guard is evaluated once for an arm whatever the branch that fits" {
+  // (x, 0) | (0, x): (0, 0) fits both branches and the guard runs once (n = 1, not 2).
+  var n = 0
+  assert count_once((0, 0), true, inout n) == 0
+  assert n == 1
+  // A false guard goes to the next arm (`_`: 99); the guard ran once.
+  var n2 = 0
+  assert count_once((0, 0), false, inout n2) == 99
+  assert n2 == 1
+  var n3 = 0
+  assert count_once((5, 0), true, inout n3) == 5
+  assert n3 == 1
+  var n4 = 0
+  assert count_once((0, 6), true, inout n4) == 6
+  assert n4 == 1
+  // (3, 4) fits no branch: the guard does not run.
+  var n5 = 0
+  assert count_once((3, 4), true, inout n5) == 99
+  assert n5 == 0
+}
+
+test "the guard of a choice that binds one part is evaluated once" {
+  // (x, 0) | (x, _) if bump(inout n, x > 2): both branches fit (5, 0), the guard runs once.
+  var n = 0
+  assert same_part_once((5, 0), inout n) == 5
+  assert n == 1
+  var n2 = 0
+  assert same_part_once((1, 0), inout n2) == 99
+  assert n2 == 1
+  var n3 = 0
+  assert same_part_once((5, 7), inout n3) == 5
+  assert n3 == 1
+  var n4 = 0
+  assert same_part_once((1, 7), inout n4) == 99
+  assert n4 == 1
+}
+
+test "each arm that the value reaches evaluates its guard once" {
+  // p = (0, 0), flag: arm 1 fits (guard false, n = 1), arm 2 fits with x = 0 (guard true, n = 2): 0 + 100.
+  var n = 0
+  assert two_arms((0, 0), true, inout n) == 100
+  assert n == 2
+  // p = (5, 0), no flag: arm 1 (x = 5, false, n = 1), arm 2 (x = 5, false, n = 2), arm 3: 99.
+  var n2 = 0
+  assert two_arms((5, 0), false, inout n2) == 99
+  assert n2 == 2
+  // p = (3, 4): arm 1 does not fit and does not run its guard; arm 2 fits with x = 3 (true, n = 1): 103.
+  var n3 = 0
+  assert two_arms((3, 4), true, inout n3) == 103
+  assert n3 == 1
+  // p = (0, 7): arm 1 fits by `(0, x)` with x = 7 (false, n = 1); arm 2 fits by `(x, _)` with x = 0, the left branch (true, n = 2): 100.
+  var n4 = 0
+  assert two_arms((0, 7), true, inout n4) == 100
+  assert n4 == 2
+  // p = (4, 0): arm 1 (x = 4, false, n = 1); arm 2 (x = 4, true, n = 2): 104.
+  var n5 = 0
+  assert two_arms((4, 0), true, inout n5) == 104
+  assert n5 == 2
+}
+
+test "a guard of a statement match in a loop runs once for each pass whose pattern fits" {
+  // i = 0: (0, 0) fits no branch. i = 1: (1, 10) fits (x = 10), the guard runs (n = 1), 10 > 10 is false: `_`.
+  // i = 2: (2, 20) fits (x = 20), the guard runs (n = 2), true: acc = 20. i = 3: (3, 30) fits no branch.
+  var n = 0
+  assert in_a_loop(inout n) == 20
+  assert n == 2
+}

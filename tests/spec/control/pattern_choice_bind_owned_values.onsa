@@ -1,0 +1,146 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2"]
+
+// W8-06 U7a/t, for U7b (S-623, S-318): a `match move x` (and a `match` on a value that is not a place) whose arm holds a
+// choice that binds names. §7 and §5.4: the binding of the arm of `match move x` owns the part it names, and the parts that
+// no name takes are dropped at the end of the arm (§12.2: a `Buf` is dropped there, so the function has `uses {Alloc}`).
+// S-623: the choice is tried from the left branch, and the guard of the arm runs once, after the pattern fits (the
+// guard cannot consume the binding, §7). A drop is not seen in a value (a `Drop` of a user type is E0200 in this
+// version), so these cases give the values (the length of the owned `Buf` that the arm took) and the checks of the
+// effect row, which stand for the drop of the part that no branch names.
+// The arms whose unnamed parts are all Copy (`rest_is_copy`, `enum_payload`, `both_named`) need no drop of a part that no name
+// takes; the parent decides whether U7a already lowers them (the ticket of the implementation counts them in U7a).
+//
+// The expected values are worked out by hand from §7 and §5.4, never from an output. Before U7b the lowering reports
+// the choices of an owned arm as E0200 (OrPatternBindings).
+
+pub enum Msg {
+  A(Buf[F32], U32),
+  B(U32, Buf[F32]),
+  C,
+}
+
+fn mk(a: U32, c: U32) -> (Buf[F32], Buf[F32], U32) uses {Alloc} {
+  (Buf.zeroed(a), Buf.zeroed(a + 1), c)
+}
+
+// ---- the unnamed part is a Buf: it is dropped at the end of the arm
+
+pub fn picks(move t: (Buf[F32], Buf[F32], U32)) -> U32 uses {Alloc} {
+  match move t {
+    (b, _, 0) | (_, b, 1) => b.len(),
+    _ => 99,
+  }
+}
+
+pub fn left_wins(move p: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  match move p {
+    (b, _) | (_, b) => b.len(),
+  }
+}
+
+pub fn from_a_call(a: U32, c: U32) -> U32 uses {Alloc} {
+  match mk(a, c) {
+    (b, _, 0) | (_, b, 1) => b.len(),
+    _ => 99,
+  }
+}
+
+pub fn in_a_let(move t: (Buf[F32], Buf[F32], U32)) -> U32 uses {Alloc} {
+  let v = match move t {
+    (b, _, 0) | (_, b, 1) => b.len(),
+    _ => 99,
+  }
+  v + 1
+}
+
+pub fn guarded(move t: (Buf[F32], Buf[F32], U32)) -> U32 uses {Alloc} {
+  match move t {
+    (b, _, 0) | (_, b, 1) if b.len() > 2 => b.len() + 100,
+    _ => 0,
+  }
+}
+
+pub fn in_a_statement_match(move t: (Buf[F32], Buf[F32], U32), inout out: U32) uses {Alloc} {
+  match move t {
+    (b, _, 0) | (_, b, 1) => { out = b.len() },
+    _ => { out = 99 },
+  }
+}
+
+// ---- the unnamed parts are Copy, or every part is named
+
+pub fn rest_is_copy(move q: (Buf[F32], U32)) -> U32 uses {Alloc} {
+  match move q {
+    (b, 0) | (b, 1) => b.len(),
+    (b, _) => b.len() + 100,
+  }
+}
+
+pub fn enum_payload(move m: Msg) -> U32 uses {Alloc} {
+  match move m {
+    Msg.A(b, _) | Msg.B(_, b) => b.len(),
+    Msg.C => 0,
+  }
+}
+
+pub fn both_named(move t: (Buf[F32], Buf[F32], U32)) -> U32 uses {Alloc} {
+  match move t {
+    (a, b, 0) | (b, a, 1) => a.len() * 10 + b.len(),
+    _ => 0,
+  }
+}
+
+// ---- tests
+
+test "an owned choice takes the Buf of the branch that fits and drops the other" {
+  // (b, _, 0) | (_, b, 1): the first branch fits tag 0 (the Buf of 2), the second tag 1 (the Buf of 4); other tags fit none.
+  assert picks((Buf.zeroed(2), Buf.zeroed(4), 0)) == 2
+  assert picks((Buf.zeroed(2), Buf.zeroed(4), 1)) == 4
+  assert picks((Buf.zeroed(2), Buf.zeroed(4), 2)) == 99
+  // (b, _) | (_, b): both branches fit, the left one binds the first Buf (S-623).
+  assert left_wins((Buf.zeroed(3), Buf.zeroed(5))) == 3
+}
+
+test "the subject is a call: the value is not a place" {
+  // mk(a, c) is (Buf of a, Buf of a + 1, c): tag 0 binds a, tag 1 binds a + 1.
+  assert from_a_call(3, 0) == 3
+  assert from_a_call(3, 1) == 4
+  assert from_a_call(3, 2) == 99
+}
+
+test "a value of a match, a guard and a statement match with an owned choice" {
+  // v + 1 with v = the length taken.
+  assert in_a_let((Buf.zeroed(2), Buf.zeroed(4), 0)) == 3
+  assert in_a_let((Buf.zeroed(2), Buf.zeroed(4), 1)) == 5
+  assert in_a_let((Buf.zeroed(2), Buf.zeroed(4), 7)) == 100
+  // b.len() > 2 for the Buf the branch binds: 2 > 2 is false (the next arm: 0), 3 > 2 and 4 > 2 are true (+ 100), 1 > 2 is false.
+  assert guarded((Buf.zeroed(2), Buf.zeroed(4), 0)) == 0
+  assert guarded((Buf.zeroed(3), Buf.zeroed(4), 0)) == 103
+  assert guarded((Buf.zeroed(2), Buf.zeroed(4), 1)) == 104
+  assert guarded((Buf.zeroed(2), Buf.zeroed(1), 1)) == 0
+  var out = 0
+  in_a_statement_match((Buf.zeroed(2), Buf.zeroed(4), 0), inout out)
+  assert out == 2
+  in_a_statement_match((Buf.zeroed(2), Buf.zeroed(4), 1), inout out)
+  assert out == 4
+  in_a_statement_match((Buf.zeroed(2), Buf.zeroed(4), 3), inout out)
+  assert out == 99
+}
+
+test "an owned choice whose unnamed parts are Copy, or that names every part" {
+  // (b, 0) | (b, 1) => b.len(); (b, _) => b.len() + 100.
+  assert rest_is_copy((Buf.zeroed(3), 0)) == 3
+  assert rest_is_copy((Buf.zeroed(3), 1)) == 3
+  assert rest_is_copy((Buf.zeroed(3), 2)) == 103
+  // Msg.A(b, _) | Msg.B(_, b): the Buf is the first payload of A and the second of B.
+  assert enum_payload(Msg.A(Buf.zeroed(3), 7)) == 3
+  assert enum_payload(Msg.B(7, Buf.zeroed(5))) == 5
+  assert enum_payload(Msg.C) == 0
+  // (a, b, 0) | (b, a, 1) => a.len() * 10 + b.len(): tag 0: a = the first Buf (2), b = the second (3): 23; tag 1: b = the first (2), a = the second (3): 32.
+  assert both_named((Buf.zeroed(2), Buf.zeroed(3), 0)) == 23
+  assert both_named((Buf.zeroed(2), Buf.zeroed(3), 1)) == 32
+  assert both_named((Buf.zeroed(2), Buf.zeroed(3), 2)) == 0
+}

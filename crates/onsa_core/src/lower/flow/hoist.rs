@@ -371,7 +371,7 @@ fn arm_write(
         let v = if k == 0 { cond_value(lw, cx, info, *scrutinee, s, state)? } else { lower_expr(lw, cx, *scrutinee)? };
         let mut before = Vec::new();
         let place = materialize(cx, v, &mut before, "__arm", &mut lw.m);
-        let (test, binds) = arm_test(lw, cx, pat, &place)?;
+        let (test, binds) = arm_test(lw, cx, pat, &place, false)?;
         let mut inner = Vec::new();
         if binds {
             pat_bind(lw, cx, pat, (&place, None), &mut inner)?;

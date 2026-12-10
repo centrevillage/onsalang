@@ -1,0 +1,150 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§7", "§11.4", "§3.5"]
+
+// W8-06 U7a/t, for U7b (S-623, S-318): a `match~` whose arm holds a choice that binds names. §7: the choice is tried
+// from the left branch and the first branch that fits binds; the guard of the arm is evaluated once, after the pattern fits.
+// §11.5: `match~` evaluates the bodies of every arm and the state of every instance in them goes on, and the binding of an
+// arm that is not taken (the pattern does not fit, or the guard is false) is the default of its type (`T.default()`, 0 for a
+// `U32`), so the body of an arm that is not taken reads that 0 (the same value as `let n = if taken { … } else { 0 }`).
+// `acc` is a running sum, so the value of an arm shows which tick the arm took and what the binding was.
+//
+// The expected values are worked out by hand from §7 and §11.5, never from an output. Before U7b the lowering reports
+// the choices of a `match~` arm as E0200 (OrPatternBindings).
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// (n, 0) | (0, n) over (k, k % 2): the arm is taken where k is even (the first branch, n = k) or k is 0.
+pub flow taken_where_even(k: U32 at sample) -> F32 at sample {
+  match~ (k, k % 2) {
+    (n, 0) | (0, n) => acc~(F32.round_from(n)),
+    _ => -1.0,
+  }
+}
+
+// Both branches fit every value and bind different names of the value: the left one is taken.
+pub flow left_wins(k: U32 at sample) -> F32 at sample {
+  match~ (k, k + 10) {
+    (n, _) | (_, n) => acc~(F32.round_from(n)),
+  }
+}
+
+// Two names, whose order swaps in the second branch; the third part says which branch fits.
+pub flow two_names(k: U32 at sample) -> F32 at sample {
+  match~ (k % 3, k, k % 2) {
+    (a, b, 0) | (b, a, 1) => acc~(F32.round_from(a * 10 + b)),
+    _ => 0.0,
+  }
+}
+
+// A guard reads a name of the branches that cannot both fit (the second part for 1, the third part for 2).
+pub flow with_a_guard(k: U32 at sample) -> F32 at sample {
+  match~ (k % 3, k, k + 1) {
+    (1, n, _) | (2, _, n) if n > 3 => acc~(F32.round_from(n)),
+    _ => 0.0,
+  }
+}
+
+// The arm that is not taken reads the default 0 in `n + 1`, so its counter goes up by 1 there.
+pub flow in_a_variant(k: U32 at sample) -> F32 at sample {
+  let o: Option[(U32, U32)] = Some((k % 3, k % 2))
+  match~ o {
+    Some((n, 0) | (0, n)) => acc~(F32.round_from(n + 1)),
+    _ => 0.0,
+  }
+}
+
+pub flow in_a_par(k: U32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    match~ (k, i) {
+      (n, 0) | (0, n) => acc~(F32.round_from(n + 1)),
+      _ => 0.0,
+    }
+  }
+}
+
+test "the arm with a choice is taken where a branch fits and its counter reads the binding" {
+  // k = 0 1 2 3 4; (k, k % 2) = (0, 0) (1, 1) (2, 0) (3, 1) (4, 0).
+  // (0, 0) fits `(n, 0)` with n = 0; (1, 1) fits neither branch (the arm is not taken: n = 0 and the other arm gives -1.0);
+  // (2, 0) n = 2; (3, 1) none; (4, 0) n = 4.  acc takes n, 0, 2, 0, 4: its values 0 0 2 2 6.
+  let ks: [U32; 5] = [0, 1, 2, 3, 4]
+  let o = taken_where_even.render(ks, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == -1.0
+  assert o.out[2] == 2.0
+  assert o.out[3] == -1.0
+  assert o.out[4] == 6.0
+}
+
+test "the left branch is taken when both fit" {
+  // (n, _) | (_, n) over (k, k + 10): n = k, not k + 10; acc takes 0 1 2 3: its values 0 1 3 6.
+  let ks: [U32; 4] = [0, 1, 2, 3]
+  let o = left_wins.render(ks, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 1.0
+  assert o.out[2] == 3.0
+  assert o.out[3] == 6.0
+}
+
+test "two names of a choice whose order swaps" {
+  // k = 0..5; (k % 3, k, k % 2) = (0, 0, 0) (1, 1, 1) (2, 2, 0) (0, 3, 1) (1, 4, 0) (2, 5, 1).
+  // `(a, b, 0)`: a is the first part, b the second; `(b, a, 1)`: b is the first part, a the second.
+  // The values a * 10 + b: 0, 11, 22, 30 (b = 0, a = 3), 14, 52 (b = 2, a = 5). acc: 0 11 33 63 77 129.
+  let ks: [U32; 6] = [0, 1, 2, 3, 4, 5]
+  let o = two_names.render(ks, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 11.0
+  assert o.out[2] == 33.0
+  assert o.out[3] == 63.0
+  assert o.out[4] == 77.0
+  assert o.out[5] == 129.0
+}
+
+test "a guard of a match~ arm with a choice; an arm whose guard is false is not taken" {
+  // k = 0..6; (k % 3, k, k + 1) = (0, 0, 1) (1, 1, 2) (2, 2, 3) (0, 3, 4) (1, 4, 5) (2, 5, 6) (0, 6, 7).
+  // k = 1: n = 1 by `(1, n, _)`, 1 > 3 is false (not taken, n = 0); k = 2: n = 3 by `(2, _, n)`, false; k = 4: n = 4, true: acc 4;
+  // k = 5: n = 6, true: acc 10; the others fit no branch. The `_` arm gives 0.0 where the first arm is not taken.
+  let ks: [U32; 7] = [0, 1, 2, 3, 4, 5, 6]
+  let o = with_a_guard.render(ks, 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 0.0
+  assert o.out[3] == 0.0
+  assert o.out[4] == 4.0
+  assert o.out[5] == 10.0
+  assert o.out[6] == 0.0
+}
+
+test "a choice in a variant: the arm that is not taken reads the default 0" {
+  // k = 0..5; (k % 3, k % 2) = (0, 0) (1, 1) (2, 0) (0, 1) (1, 0) (2, 1).
+  // Taken: (0, 0) by `(n, 0)` n = 0 (counter +1); (2, 0) n = 2 (+3); (0, 1) by `(0, n)` n = 1 (+2); (1, 0) by `(n, 0)` n = 1 (+2).
+  // Not taken: (1, 1) and (2, 1): n = 0, the counter takes n + 1 = 1 (+1). acc: 1 2 5 7 9 10; the `_` arm is 0.0 on the two ticks.
+  let ks: [U32; 6] = [0, 1, 2, 3, 4, 5]
+  let o = in_a_variant.render(ks, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 0.0
+  assert o.out[2] == 5.0
+  assert o.out[3] == 7.0
+  assert o.out[4] == 9.0
+  assert o.out[5] == 0.0
+}
+
+test "a choice in the body of a par~: the replicas have their own counters" {
+  // k = 0 2 0 3.  Replica 0: (k, 0) fits `(n, 0)` always, n = k: the counter takes k + 1 = 1 3 1 4: acc 1 4 5 9.
+  // Replica 1: (k, 1) fits `(0, n)` where k = 0 (n = 1: +2), and no branch otherwise (n = 0: +1, the `_` arm 0.0):
+  // inputs 2 1 2 1: acc 2 3 5 6, and the output is acc where taken: 2, 0, 5, 0.
+  let ks: [U32; 4] = [0, 2, 0, 3]
+  let o = in_a_par.render(ks, 8.0)
+  assert o.out[0][0] == 1.0
+  assert o.out[0][1] == 4.0
+  assert o.out[0][2] == 5.0
+  assert o.out[0][3] == 9.0
+  assert o.out[1][0] == 2.0
+  assert o.out[1][1] == 0.0
+  assert o.out[1][2] == 5.0
+  assert o.out[1][3] == 0.0
+}

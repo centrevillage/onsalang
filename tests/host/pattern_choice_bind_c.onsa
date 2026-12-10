@@ -1,0 +1,349 @@
+// onsa.toml
+// [package]
+// name = "pattern_choice_bind_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "pcb_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§7", "§3.5", "§5.4", "§13.4"]
+//
+// # W8-06 U7a/t (S-623, S-318, §13.4): the C of a `match` whose arm holds a choice that binds names gives the values of the interpreter (the values of
+// # pattern_choice_bind_values.onsa, pattern_choice_bind_guard_values.onsa and pattern_choice_bind_borrow_values.onsa for the same arms, worked out by hand from
+// # §7 and §3.5 and never from an output). §7: the choice is tried from the left branch and the first branch that fits binds; the guard of the arm runs once, after the pattern fits,
+// # and a false guard goes to the next arm. The names are Copy values (the borrowed names of a `Buf` are only in the interpreter, since a `Buf` is E0200 in the C of this version).
+//
+// # `match p { (x, 0) | (0, x) => x + 1, _ => 0 }`: (5, 0) fits the first branch (x = 5): 6; (0, 7) the second (x = 7): 8; (0, 0) the first (x = 0): 1; (3, 4) none: 0.
+// [[test.host]]
+// name = "c: a choice of two tuple branches binds the part of the branch that fits"
+// target = "host"
+// fn = "pattern_choice_bind_c.tuple_choice"
+// steps = [
+//   { call = "fn", args = { a = 5, b = 0 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 0, b = 7 }, status = 0, result = 8 },
+//   { call = "fn", args = { a = 0, b = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 3, b = 4 }, status = 0, result = 0 },
+// ]
+//
+// # `match (a, b, c) { (x, y, 0) | (y, x, _) => x * 10 + y }`: (1, 2, 0) fits the left branch (x = 1, y = 2): 12; (1, 2, 5) only the right one (y = 1, x = 2): 21;
+// # (3, 4, 1): y = 3, x = 4: 43. And `(x, _) | (_, x)` (both fit, the left binds the first part): (3, 4): 3, (0, 9): 0.
+// [[test.host]]
+// name = "c: two names that swap their parts, and the left branch wins when both fit"
+// target = "host"
+// fn = "pattern_choice_bind_c.two_names"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 2, c = 0 }, status = 0, result = 12 },
+//   { call = "fn", args = { a = 1, b = 2, c = 5 }, status = 0, result = 21 },
+//   { call = "fn", args = { a = 3, b = 4, c = 1 }, status = 0, result = 43 },
+// ]
+//
+// [[test.host]]
+// name = "c: the left branch wins when both fit"
+// target = "host"
+// fn = "pattern_choice_bind_c.left_wins"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { a = 0, b = 9 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 9, b = 0 }, status = 0, result = 9 },
+// ]
+//
+// # `Some((x, 0) | (0, x)) | Some((x, 7)) => x`, 99 otherwise (c = 0 is `None`): (5, 0) -> 5; (0, 6) -> 6; (9, 7) -> 9 by the second alternative;
+// # (0, 7) fits the first alternative by `(0, x)` with x = 7 and the second would bind x = 0: the left wins, 7; (4, 7) -> 4; (1, 2) -> 99; None -> 99.
+// [[test.host]]
+// name = "c: a choice in a variant and in a choice of variants"
+// target = "host"
+// fn = "pattern_choice_bind_c.nested"
+// steps = [
+//   { call = "fn", args = { c = 1, a = 5, b = 0 }, status = 0, result = 5 },
+//   { call = "fn", args = { c = 1, a = 0, b = 6 }, status = 0, result = 6 },
+//   { call = "fn", args = { c = 1, a = 9, b = 7 }, status = 0, result = 9 },
+//   { call = "fn", args = { c = 1, a = 0, b = 7 }, status = 0, result = 7 },
+//   { call = "fn", args = { c = 1, a = 4, b = 7 }, status = 0, result = 4 },
+//   { call = "fn", args = { c = 1, a = 1, b = 2 }, status = 0, result = 99 },
+//   { call = "fn", args = { c = 0, a = 5, b = 0 }, status = 0, result = 99 },
+// ]
+//
+// # `Slot.A(x, _) | Slot.B(_, x) => x`, `Slot.C(x) => x + 100`, `Slot.D => 0` (sel 0, 1, 2, 3 make A(a, b), B(a, b), C(a), D): sel 0 binds the first payload (a), sel 1 the second (b).
+// [[test.host]]
+// name = "c: a choice of variants whose payloads are in different places"
+// target = "host"
+// fn = "pattern_choice_bind_c.slot"
+// steps = [
+//   { call = "fn", args = { sel = 0, a = 1, b = 2 }, status = 0, result = 1 },
+//   { call = "fn", args = { sel = 1, a = 1, b = 2 }, status = 0, result = 2 },
+//   { call = "fn", args = { sel = 2, a = 5, b = 2 }, status = 0, result = 105 },
+//   { call = "fn", args = { sel = 3, a = 5, b = 2 }, status = 0, result = 0 },
+// ]
+//
+// # `(1, x, _) | (2, _, x) if x > 5 => x + 100`, then `(1, x, _) | (2, _, x) => x + 200`, then `_ => 0` over (t, a, b): (1, 9, 3): x = 9, 109; (1, 3, 9): x = 3, the guard is false and the second arm binds 3: 203;
+// # (2, 3, 9): x = 9: 109; (2, 9, 3): x = 3: 203; (3, 9, 9): none: 0.
+// [[test.host]]
+// name = "c: a false guard goes to the next arm, which has its own choice"
+// target = "host"
+// fn = "pattern_choice_bind_c.guarded"
+// steps = [
+//   { call = "fn", args = { t = 1, a = 9, b = 3 }, status = 0, result = 109 },
+//   { call = "fn", args = { t = 1, a = 3, b = 9 }, status = 0, result = 203 },
+//   { call = "fn", args = { t = 2, a = 3, b = 9 }, status = 0, result = 109 },
+//   { call = "fn", args = { t = 2, a = 9, b = 3 }, status = 0, result = 203 },
+//   { call = "fn", args = { t = 3, a = 9, b = 9 }, status = 0, result = 0 },
+// ]
+//
+// # The result is n * 1000 + r, `n` the number of guard evaluations (the guard of arm 1 is `bump(false)`, of arm 2 `bump(f > 0)`) and r the value.
+// # (0, 0, f = 1): arm 1 fits (guard false, n = 1), arm 2 fits with x = 0 (true, n = 2): r = 100: 2100. (5, 0, f = 0): arm 1 (n = 1), arm 2 with x = 5 (false, n = 2), arm 3: r = 99: 2099.
+// # (3, 4, f = 1): arm 1 fits no branch (no evaluation), arm 2 with x = 3 (true, n = 1): r = 103: 1103. (0, 7, f = 1): arm 1 by `(0, x)` (false, n = 1), arm 2 by `(x, _)` with x = 0, the left (true, n = 2): 2100.
+// # (4, 0, f = 1): arm 1 (n = 1), arm 2 with x = 4 (true, n = 2): r = 104: 2104. (3, 4, f = 0): arm 2 with x = 3 (false, n = 1), arm 3: r = 99: 1099.
+// [[test.host]]
+// name = "c: the guard is evaluated once for each arm that the value reaches"
+// target = "host"
+// fn = "pattern_choice_bind_c.two_arms"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 0, f = 1 }, status = 0, result = 2100 },
+//   { call = "fn", args = { a = 5, b = 0, f = 0 }, status = 0, result = 2099 },
+//   { call = "fn", args = { a = 3, b = 4, f = 1 }, status = 0, result = 1103 },
+//   { call = "fn", args = { a = 0, b = 7, f = 1 }, status = 0, result = 2100 },
+//   { call = "fn", args = { a = 4, b = 0, f = 1 }, status = 0, result = 2104 },
+//   { call = "fn", args = { a = 3, b = 4, f = 0 }, status = 0, result = 1099 },
+// ]
+//
+// # `v` is `match (a, b) { (x, 0) | (0, x) => x, _ => 90 }`, `w` is `add(match (c, d) { (y, 1) | (1, y) => y, _ => 7 }, 100)`: the value is v * 1000 + w.
+// # (5, 0, 2, 1): v = 5, w = 2 + 100: 5102. (0, 6, 1, 2): v = 6, `(1, y)` binds y = 2: w = 102: 6102. (1, 1, 3, 3): v = 90, no branch of the second: 7 + 100: 90107.
+// [[test.host]]
+// name = "c: the value of a match in a let and in an argument"
+// target = "host"
+// fn = "pattern_choice_bind_c.positions"
+// steps = [
+//   { call = "fn", args = { a = 5, b = 0, c = 2, d = 1 }, status = 0, result = 5102 },
+//   { call = "fn", args = { a = 0, b = 6, c = 1, d = 2 }, status = 0, result = 6102 },
+//   { call = "fn", args = { a = 1, b = 1, c = 3, d = 3 }, status = 0, result = 90107 },
+// ]
+//
+// # `for i in 0 ..< 5 { match (i, 4 - i + k) { (x, 0) | (0, x) => acc + x, _ => nothing } }`: k = 0: (0, 4) binds 4 by `(0, x)` and (4, 0) binds 4 by `(x, 0)`: 8.
+// # k = 1: (0, 5) binds 5, the others fit none: 5. k = 10: (0, 14) binds 14: 14.
+// [[test.host]]
+// name = "c: a match in a loop, a statement whose arm writes a variable"
+// target = "host"
+// fn = "pattern_choice_bind_c.in_a_loop"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 8 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 5 },
+//   { call = "fn", args = { k = 10 }, status = 0, result = 14 },
+// ]
+//
+// # A Copy name is the value at the time of the binding (§7): `t = (a, b)`; `match t { (x, 0) | (0, x) => { t = (1, 1); x * 100 + t.0 * 10 + t.1 }, _ => 0 }`.
+// # (5, 0): x = 5, then t = (1, 1): 511; (0, 6): x = 6: 611; (1, 2) fits none: 0.
+// [[test.host]]
+// name = "c: a Copy name keeps the value after the subject is written in the arm"
+// target = "host"
+// fn = "pattern_choice_bind_c.after_a_write"
+// steps = [
+//   { call = "fn", args = { a = 5, b = 0 }, status = 0, result = 511 },
+//   { call = "fn", args = { a = 0, b = 6 }, status = 0, result = 611 },
+//   { call = "fn", args = { a = 1, b = 2 }, status = 0, result = 0 },
+// ]
+//
+// # `xs = [(5, 0), (0, 6), (1, 2)]` and `match xs[k] { (x, 0) | (0, x) => x, _ => 99 }`: k = 0: x = 5 by the first branch; k = 1: x = 6 by the second; k = 2 fits none: 99.
+// # k = 3 is out of range: the index is checked where the subject is evaluated (§3.5), panic_line is the line of `match xs[k]`.
+// [[test.host]]
+// name = "c: an element of an array is the subject, an index out of range panics there"
+// target = "host"
+// fn = "pattern_choice_bind_c.indexed"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 5 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 6 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 99 },
+//   { call = "fn", args = { k = 3 }, status = 1, panic_message = "index out of range", panic_line = 323 },
+// ]
+//
+// # `match xs[next(inout j)] { (x, 0) | (0, x) => x + x, _ => 99 }` with j = k at first: the index is evaluated once (j goes up by 1); the value is j * 1000 + r.
+// # k = 0: xs[0] = (5, 0): x = 5, r = 10, j = 1: 1010. k = 1: xs[1] = (0, 6): r = 12, j = 2: 2012. k = 2: xs[2] = (1, 2): none, r = 99, j = 3: 3099.
+// [[test.host]]
+// name = "c: the index with an effect is evaluated once at the subject"
+// target = "host"
+// fn = "pattern_choice_bind_c.indexed_effect"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 1010 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 2012 },
+//   { call = "fn", args = { k = 2 }, status = 0, result = 3099 },
+// ]
+//
+// # The choice in the body of an anonymous function: (5, 0) -> 5, (0, 6) -> 6, (1, 2) -> 99.
+// [[test.host]]
+// name = "c: a choice in a closure"
+// target = "host"
+// fn = "pattern_choice_bind_c.in_a_closure"
+// steps = [
+//   { call = "fn", args = { a = 5, b = 0 }, status = 0, result = 5 },
+//   { call = "fn", args = { a = 0, b = 6 }, status = 0, result = 6 },
+//   { call = "fn", args = { a = 1, b = 2 }, status = 0, result = 99 },
+// ]
+
+pub enum Slot {
+  A(U32, U32),
+  B(U32, U32),
+  C(U32),
+  D,
+}
+
+fn add(a: U32, b: U32) -> U32 {
+  a + b
+}
+
+fn bump(inout n: U32, r: Bool) -> Bool {
+  n = n + 1
+  r
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k - 1
+}
+
+@export
+pub fn tuple_choice(a: U32, b: U32) -> U32 {
+  let p = (a, b)
+  match p {
+    (x, 0) | (0, x) => x + 1,
+    _ => 0,
+  }
+}
+
+@export
+pub fn two_names(a: U32, b: U32, c: U32) -> U32 {
+  match (a, b, c) {
+    (x, y, 0) | (y, x, _) => x * 10 + y,
+  }
+}
+
+@export
+pub fn left_wins(a: U32, b: U32) -> U32 {
+  match (a, b) {
+    (x, _) | (_, x) => x,
+  }
+}
+
+@export
+pub fn nested(c: U32, a: U32, b: U32) -> U32 {
+  let o = if c > 0 { Some((a, b)) } else { None }
+  match o {
+    Some((x, 0) | (0, x)) | Some((x, 7)) => x,
+    _ => 99,
+  }
+}
+
+@export
+pub fn slot(sel: U32, a: U32, b: U32) -> U32 {
+  let s = if sel == 0 {
+    Slot.A(a, b)
+  } else if sel == 1 {
+    Slot.B(a, b)
+  } else if sel == 2 {
+    Slot.C(a)
+  } else {
+    Slot.D
+  }
+  match s {
+    Slot.A(x, _) | Slot.B(_, x) => x,
+    Slot.C(x) => x + 100,
+    Slot.D => 0,
+  }
+}
+
+@export
+pub fn guarded(t: U32, a: U32, b: U32) -> U32 {
+  match (t, a, b) {
+    (1, x, _) | (2, _, x) if x > 5 => x + 100,
+    (1, x, _) | (2, _, x) => x + 200,
+    _ => 0,
+  }
+}
+
+@export
+pub fn two_arms(a: U32, b: U32, f: U32) -> U32 {
+  var n = 0
+  let r = match (a, b) {
+    (x, 0) | (0, x) if bump(inout n, false) => x,
+    (x, _) | (_, x) if bump(inout n, f > 0) => x + 100,
+    _ => 99,
+  }
+  n * 1000 + r
+}
+
+@export
+pub fn positions(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  let v = match (a, b) {
+    (x, 0) | (0, x) => x,
+    _ => 90,
+  }
+  let w = add(
+    match (c, d) {
+      (y, 1) | (1, y) => y,
+      _ => 7,
+    },
+    100,
+  )
+  v * 1000 + w
+}
+
+@export
+pub fn in_a_loop(k: U32) -> U32 {
+  var acc = 0
+  for i in 0 ..< 5 {
+    match (i, 4 - i + k) {
+      (x, 0) | (0, x) => { acc = acc + x },
+      _ => {},
+    }
+  }
+  acc
+}
+
+@export
+pub fn after_a_write(a: U32, b: U32) -> U32 {
+  var t = (a, b)
+  match t {
+    (x, 0) | (0, x) => {
+      t = (1, 1)
+      x * 100 + t.0 * 10 + t.1
+    },
+    _ => 0,
+  }
+}
+
+@export
+pub fn indexed(k: U32) -> U32 {
+  let xs: [(U32, U32); 3] = [(5, 0), (0, 6), (1, 2)]
+  match xs[k] {
+    (x, 0) | (0, x) => x,
+    _ => 99,
+  }
+}
+
+@export
+pub fn indexed_effect(k: U32) -> U32 {
+  let xs: [(U32, U32); 3] = [(5, 0), (0, 6), (1, 2)]
+  var j = k
+  let r = match xs[next(inout j)] {
+    (x, 0) | (0, x) => x + x,
+    _ => 99,
+  }
+  j * 1000 + r
+}
+
+@export
+pub fn in_a_closure(a: U32, b: U32) -> U32 {
+  let f = fn(p: (U32, U32)) -> U32 {
+    match p {
+      (x, 0) | (0, x) => x,
+      _ => 99,
+    }
+  }
+  f.((a, b))
+}

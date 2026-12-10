@@ -13,6 +13,7 @@ mod bounds_tests;
 mod build_expr_tests;
 mod callee_value_tests;
 mod chains_tests;
+mod choice_lower_tests;
 mod closure_capture_tests;
 mod closure_lower_tests;
 mod closure_value_tests;
@@ -226,13 +227,17 @@ fn the_last_arm_of_no_guard_has_no_test() {
     assert!(d.matches("(x == false)").count() == 1 && d.contains("} or {\n    y = 4:I32"), "{d}");
     let d = text(&f("x: Option[I32]", &[arm("Some(v) if v > 0", "v"), arm("Some(v)", "-v"), arm("None", "0")]));
     assert!(d.contains("(tag(x) == 1:U8)") && !d.contains("(tag(x) == 0:U8)"), "{d}");
-    // The or-pattern with bindings of the last arm is E0200, as that of an arm before it.
-    let e = "pub enum E { A(I32), B(I32), C(I32), D(I32) }\n";
-    let last = [arm("E.A(v) if v > 0", "v"), arm("E.A(v) | E.B(v)", "v"), arm("E.C(v) | E.D(v)", "v")];
-    let src = format!("{e}{}", f("x: E", &last));
+    // A pattern of no lowering of the last arm is E0200, as that of an arm before it: an owned
+    // or-pattern with bindings that drops a part it binds to no name (W8-06 U7b).
+    let e =
+        "pub enum E { A(Buf[F32], Buf[F32]), B(Buf[F32], Buf[F32]), C(Buf[F32], Buf[F32]), D(Buf[F32], Buf[F32]) }\n";
+    let last =
+        [arm("E.A(v, _) if v.len() > 0", "1"), arm("E.A(v, _) | E.B(_, v)", "2"), arm("E.C(v, _) | E.D(_, v)", "3")];
+    let src = format!("{e}{}", f("move x: E", &last)).replace(") {\n  match x", ") uses {Alloc} {\n  match move x");
+    let src = src.replace("=> {\n      y = ", "=> {\n      let _ = v.len()\n      y = ");
     let diags = core_err(&src);
     assert_eq!(diags.len(), 2, "{diags:?}");
-    assert!(diags.iter().any(|d| src[d.span.start as usize..].starts_with("E.C(v) | E.D(v)")), "{diags:?}");
+    assert!(diags.iter().any(|d| src[d.span.start as usize..].starts_with("E.C(v, _) | E.D(_, v)")), "{diags:?}");
     assert!(diags.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("or-patterns")), "{diags:?}");
 }
 
@@ -395,10 +400,10 @@ fn a_type_stops_the_unit_and_patterns_do_not_stop_the_item() {
     assert!(got[0].1.contains("Shared type `Str`"), "{got:?}");
     let eq = "pub fn g() -> I32 uses {Alloc} {\n  if \"a\" == \"b\" { 1 } else { 2 }\n}\n";
     assert_eq!(lines(eq).len(), 1, "{:?}", lines(eq));
-    let arms = "pub enum E {\n  A(I32),\n  B(I32),\n  C,\n}\n\nfn id(x: U32) -> U32 {\n  x\n}\n\
+    let arms = "pub enum E {\n  A(Buf[F32], Buf[F32]),\n  B(Buf[F32], Buf[F32]),\n  C,\n}\n\nfn id(x: U32) -> U32 {\n  x\n}\n\
                 fn pick(h: fn(F64, F64, F64), x: U32) -> U32 {\n  x\n}\n\
-                pub fn m(e: E) -> I32 {\n  match e {\n    \
-                E.A(n) | E.B(n) => n,\n    E.C => if pick(assert_near, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n\
+                pub fn m(move e: E) -> U32 uses {Alloc} {\n  match move e {\n    \
+                E.A(n, _) | E.B(_, n) => n.len(),\n    E.C => if pick(assert_near, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n\
                 use std.dsp.test.assert_near\n";
     // a pattern does not stop the item: the arm after it is reported too
     let got = lines(arms);
