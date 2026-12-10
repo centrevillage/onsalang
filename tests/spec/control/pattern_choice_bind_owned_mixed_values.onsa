@@ -1,0 +1,325 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§11.3", "§11.6", "§9.1", "§3.5"]
+
+// W8-06 U7b/t4 (S-623, S-318): a `match move` whose arms hold a choice, mixing what the choices bind and leave: a choice that binds a state of a flow
+// (`acc.State`: Affine, fixed in size, no heap, §11.3 and §11.6) while another choice of the same arm binds a `Buf`; a guard that itself holds an owned `match`
+// with a choice and a guard of its own; a binding that the body consumes on some paths only (`move x` into a call) before an exit; and a generic function
+// at a number, a `Buf` and a state. §5.4: what the pattern does not bind is dropped at the end of the arm (also when `return`, `?`, `break` or `continue` leaves
+// it, from the guard or the body), and the arm owns what its names bind; §7: the choice is tried from the left branch, the guard runs once after the pattern
+// fits and cannot consume the binding, and a false guard goes to the next arm with the subject whole. §12.2: the functions have `uses {Alloc}`, and `onsa test`
+// counts the Bufs, so a leak or a second drop of a `Buf` is an error of the test. The expected values are worked out by hand from §7, the lengths of the Bufs
+// that `bz` and `mk` build, and `acc` below: `acc` is a running sum, y[n] = x[n] + y[n-1], so `mkst(v)` is a state that has seen one sample v (it holds the sum
+// v), and `eat` reads that sum with a sample 0, never from an output.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub enum Ev {
+  A(Buf[F32], Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C,
+}
+
+pub enum St {
+  P(acc.State, Buf[F32]),
+  Q(Buf[F32], acc.State),
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 {
+    None
+  } else {
+    Some(n)
+  }
+}
+
+// mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), anything else is C.
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(bz(n), bz(m))
+  } else if t == 1 {
+    Ev.B(bz(n), bz(m))
+  } else {
+    Ev.C
+  }
+}
+
+// A state that holds the sum v (one sample v has gone through).
+fn mkst(v: F32) -> acc.State {
+  var s = acc.init(8.0)
+  let xs: [F32; 1] = [v]
+  var o: [F32; 1] = [0.0]
+  acc.process(inout s, xs, inout o)
+  s
+}
+
+// The sum that the state holds: a sample 0 gives y = 0 + the previous sum.
+fn eat(move s: acc.State) -> U32 {
+  var t = move s
+  let xs: [F32; 1] = [0.0]
+  var o: [F32; 1] = [0.0]
+  acc.process(inout t, xs, inout o)
+  U32.trunc_from(o[0])
+}
+
+fn eat_buf(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+// mks(t, v, n): t = 0 is P(a state with the sum v, Buf of n), anything else is Q(Buf of n, a state with the sum v).
+fn mks(t: U32, v: F32, n: U32) -> St uses {Alloc} {
+  if t == 0 {
+    St.P(mkst(v), bz(n))
+  } else {
+    St.Q(bz(n), mkst(v))
+  }
+}
+
+// Choice 1 binds a state (the Buf of its branch is left), choice 2 binds a Buf (the other Buf is left).
+fn m1(move t: (St, Ev), k: U32) -> Option[U32] uses {Alloc} {
+  match move t {
+    (St.P(s, _) | St.Q(_, s), Ev.A(x, _) | Ev.B(_, x)) if {
+      if k == 7 {
+        return Some(77)
+      }
+      chk(k)? < 4
+    } => {
+      if k == 2 {
+        return Some(55)
+      }
+      Some(eat(move s) + x.len())
+    },
+    _ => Some(0),
+  }
+}
+
+// The reverse: choice 1 binds a Buf, choice 2 binds a state.
+fn m2(move t: (Ev, St), k: U32) -> Option[U32] uses {Alloc} {
+  match move t {
+    (Ev.A(x, _) | Ev.B(_, x), St.P(s, _) | St.Q(_, s)) if {
+      if k == 7 {
+        return Some(77)
+      }
+      chk(k)? < 4
+    } => {
+      if k == 2 {
+        return Some(55)
+      }
+      Some(eat(move s) + x.len())
+    },
+    _ => Some(0),
+  }
+}
+
+// The guard of the outer arm holds an owned `match` on `s`, whose arm binds a state by a choice (the Buf of the branch is left) and has a guard of its own.
+fn gg(move e: Ev, move s: St, k: U32) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) if {
+      let r = match move s {
+        St.P(t, _) | St.Q(_, t) if {
+          if k == 4 {
+            return Some(44)
+          }
+          chk(k)? < 6
+        } => {
+          if k == 5 {
+            return Some(55)
+          }
+          eat(move t)
+        },
+        _ => 1000,
+      }
+      if k == 6 {
+        return Some(66)
+      }
+      x.len() > r
+    } => Some(x.len()),
+    Ev.A(_, y) | Ev.B(y, _) => Some(y.len() + 100),
+    Ev.C => Some(0),
+  }
+}
+
+// The binding is consumed on some paths only, and the exits come before and after the consuming.
+fn cond(move e: Ev, k: U32) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, _) | Ev.B(_, x) if {
+      if k == 9 {
+        return Some(99)
+      }
+      k < 8
+    } => {
+      if k == 1 {
+        return Some(eat_buf(move x))
+      }
+      if k == 2 {
+        let r = eat_buf(move x)
+        return Some(chk(r)? + 1000)
+      }
+      let n = if k == 3 {
+        eat_buf(move x)
+      } else {
+        x.len()
+      }
+      if k == 4 {
+        return Some(n + 4000)
+      }
+      Some(chk(n)? + 500)
+    },
+    Ev.A(_, y) | Ev.B(y, _) => Some(y.len() + 100),
+    Ev.C => Some(0),
+  }
+}
+
+// The same in an owned `for`, with `continue` and `break` in the body of an arm that consumes the binding on some paths.
+fn lp(move es: [Ev; 3], k: U32) -> U32 uses {Alloc} {
+  var s = 0
+  for e in move es {
+    match move e {
+      Ev.A(x, _) | Ev.B(_, x) => {
+        if k == 1 {
+          continue
+        }
+        if k == 2 {
+          break
+        }
+        if k == 3 {
+          s = s + eat_buf(move x)
+        } else {
+          s = s + 1
+        }
+      },
+      Ev.C => {
+        s = s + 100
+      },
+    }
+  }
+  s
+}
+
+fn some[T: ?Dup](move o: Option[T]) -> U32 uses {Alloc} {
+  match move o {
+    Some(_) => 1,
+    None => 0,
+  }
+}
+
+// T is the bound name in each branch (it comes out as the result); a Buf is left in the unnamed part, and which one differs by branch.
+fn pick3[T: ?Dup](move t: (T, Buf[F32], T, Buf[F32], T, U32), k: U32) -> Option[T] uses {Alloc} {
+  match move t {
+    (s, _, _, _, _, 0) | (_, _, s, _, _, 1) | (_, _, _, _, s, 2) if {
+      chk(k)? < 4
+    } => {
+      if k == 2 {
+        return None
+      }
+      Some(move s)
+    },
+    _ => None,
+  }
+}
+
+test "m1: a state from the first choice and a Buf from the second" {
+  // P(s, _) and Q(_, s) bind the state (the sum v); Ev.A(x, _) binds the first Buf and Ev.B(_, x) the second (30 and 50 in mk).
+  assert m1((mks(0, 2.0, 4), mk(0, 30, 50)), 0) == Some(32)
+  assert m1((mks(1, 3.0, 4), mk(1, 30, 50)), 0) == Some(53)
+  // the body returns 55 for k = 2 (the guard 2 < 4 holds); the guard returns 77 for k = 7, before `chk`
+  assert m1((mks(0, 2.0, 4), mk(0, 30, 50)), 2) == Some(55)
+  assert m1((mks(0, 2.0, 4), mk(0, 30, 50)), 7) == Some(77)
+  assert m1((mks(1, 2.0, 4), mk(1, 30, 50)), 7) == Some(77)
+  // `?` in the guard: chk(3) is None
+  assert m1((mks(0, 2.0, 4), mk(0, 30, 50)), 3) == None
+  // the guard is false (9 < 4), and the second part is the variant C, which fits no branch
+  assert m1((mks(0, 2.0, 4), mk(0, 30, 50)), 9) == Some(0)
+  assert m1((mks(0, 2.0, 4), mk(2, 30, 50)), 0) == Some(0)
+}
+
+test "m2: a Buf from the first choice and a state from the second" {
+  assert m2((mk(0, 30, 50), mks(0, 2.0, 4)), 0) == Some(32)
+  assert m2((mk(1, 30, 50), mks(1, 3.0, 4)), 0) == Some(53)
+  assert m2((mk(0, 30, 50), mks(0, 2.0, 4)), 2) == Some(55)
+  assert m2((mk(0, 30, 50), mks(0, 2.0, 4)), 7) == Some(77)
+  assert m2((mk(1, 30, 50), mks(1, 2.0, 4)), 7) == Some(77)
+  assert m2((mk(0, 30, 50), mks(0, 2.0, 4)), 3) == None
+  assert m2((mk(0, 30, 50), mks(0, 2.0, 4)), 9) == Some(0)
+  assert m2((mk(2, 30, 50), mks(0, 2.0, 4)), 0) == Some(0)
+}
+
+test "gg: a guard that holds an owned match with a choice and a guard of its own" {
+  // A(30, 50) binds x = 30 and B(30, 50) binds 50; the inner match gives r = the state's sum (P(v, _) and Q(_, v) bind it), the outer guard is x.len() > r.
+  assert gg(mk(0, 30, 50), mks(0, 2.0, 4), 0) == Some(30)
+  assert gg(mk(1, 30, 50), mks(1, 20.0, 4), 0) == Some(50)
+  // 30 > 40 is false: the second arm binds y = the second Buf of A (50): 50 + 100
+  assert gg(mk(0, 30, 50), mks(0, 40.0, 4), 0) == Some(150)
+  // the inner guard returns 44 (k = 4); the inner body returns 55 (k = 5; chk(5) < 6 holds); `?` in the inner guard (chk(3) is None)
+  assert gg(mk(0, 30, 50), mks(0, 2.0, 4), 4) == Some(44)
+  assert gg(mk(0, 30, 50), mks(1, 2.0, 4), 5) == Some(55)
+  assert gg(mk(0, 30, 50), mks(0, 2.0, 4), 3) == None
+  // k = 6: the inner guard is false (6 < 6), so r = 1000, and the outer guard returns 66 before the comparison
+  assert gg(mk(1, 30, 50), mks(0, 2.0, 4), 6) == Some(66)
+  assert gg(mk(2, 30, 50), mks(0, 2.0, 4), 0) == Some(0)
+}
+
+test "cond: the binding is consumed on some paths only" {
+  // A(30, 50) binds x = 30 and B(30, 50) binds 50.
+  assert cond(mk(0, 30, 50), 1) == Some(30)
+  assert cond(mk(1, 30, 50), 1) == Some(50)
+  assert cond(mk(0, 30, 50), 2) == Some(1030)
+  // the consumed length is 3: `?` in the body leaves with None
+  assert cond(mk(0, 3, 50), 2) == None
+  assert cond(mk(0, 30, 50), 3) == Some(530)
+  assert cond(mk(0, 30, 50), 4) == Some(4030)
+  assert cond(mk(1, 30, 50), 0) == Some(550)
+  // the guard returns 99 for k = 9; for k = 8 it is false (8 < 8), and the second arm binds y: the second Buf of A (50) or the first of B (30)
+  assert cond(mk(0, 30, 50), 9) == Some(99)
+  assert cond(mk(0, 30, 50), 8) == Some(150)
+  assert cond(mk(1, 30, 50), 8) == Some(130)
+  assert cond(mk(2, 30, 50), 0) == Some(0)
+}
+
+test "lp: continue and break in an owned for, with the binding consumed on one path" {
+  // the array holds A(5, 6), B(7, 8) and C: the bindings are 5 and 8, so the sums are 1 + 1 + 100 (k = 0), 100 (continue), 0 (break at the first), 5 + 8 + 100 (k = 3)
+  assert lp([mk(0, 5, 6), mk(1, 7, 8), mk(2, 1, 1)], 0) == 102
+  assert lp([mk(0, 5, 6), mk(1, 7, 8), mk(2, 1, 1)], 1) == 100
+  assert lp([mk(0, 5, 6), mk(1, 7, 8), mk(2, 1, 1)], 2) == 0
+  assert lp([mk(0, 5, 6), mk(1, 7, 8), mk(2, 1, 1)], 3) == 113
+}
+
+test "pick3 at U32" {
+  // branch 1 takes the first, branch 2 the third, branch 3 the fifth, by the last number 0, 1, 2
+  assert pick3((10, bz(4), 20, bz(5), 30, 0), 0) == Some(10)
+  assert pick3((10, bz(4), 20, bz(5), 30, 1), 0) == Some(20)
+  assert pick3((10, bz(4), 20, bz(5), 30, 2), 0) == Some(30)
+  // no branch fits; the guard is false (5 < 4); `?` in the guard (chk(3) is None); the body returns None for k = 2
+  assert pick3((10, bz(4), 20, bz(5), 30, 3), 0) == None
+  assert pick3((10, bz(4), 20, bz(5), 30, 0), 5) == None
+  assert pick3((10, bz(4), 20, bz(5), 30, 0), 3) == None
+  assert pick3((10, bz(4), 20, bz(5), 30, 1), 2) == None
+}
+
+test "pick3 at Buf" {
+  assert pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 0), 0).unwrap().len() == 10
+  assert pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 1), 0).unwrap().len() == 20
+  assert pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 2), 0).unwrap().len() == 30
+  assert some(pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 3), 0)) == 0
+  assert some(pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 0), 5)) == 0
+  assert some(pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 0), 3)) == 0
+  assert some(pick3((bz(10), bz(4), bz(20), bz(5), bz(30), 1), 2)) == 0
+}
+
+test "pick3 at a state" {
+  assert eat(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 0), 0).unwrap()) == 2
+  assert eat(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 1), 0).unwrap()) == 5
+  assert eat(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 2), 0).unwrap()) == 7
+  assert some(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 3), 0)) == 0
+  assert some(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 0), 5)) == 0
+  assert some(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 0), 3)) == 0
+  assert some(pick3((mkst(2.0), bz(4), mkst(5.0), bz(5), mkst(7.0), 1), 2)) == 0
+}

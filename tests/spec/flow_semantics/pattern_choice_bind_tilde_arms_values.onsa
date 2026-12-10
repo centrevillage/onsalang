@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§11.5", "§11.3", "§7", "§3.5"]
 
-// W8-06 U7b/t (S-623, S-318, S-1324): the choices that bind names in the arms of a `match~` and in a `match` of a flow whose read of a binding is hoisted. Before U7b the lowering reports each of
-// them as E0200 (OrPatternBindings), so the case waits for U7b; the reference evaluator (`crates/onsa_tests/src/flow_ref`) evaluates every `test` here today. The forms are the ones that
+// W8-06 U7b/t (S-623, S-318, S-1324): the choices that bind names in the arms of a `match~` and in a `match` of a flow whose read of a binding is hoisted, which W8-06 U7b
+// lowers; the reference evaluator (`crates/onsa_tests/src/flow_ref`) evaluates every `test` here today. The forms are the ones that
 // pattern_choice_bind_tilde_values.onsa (the first branch binds, one counter, a guard of one name, a variant, a `par~`) does not have: a delay of a binding, two choice arms that both have
 // a counter, a guard that reads two names whose parts swap between the branches, a binding that an instance reads at the stage `block`, and the `match` on an event value
 // whose arm binds a struct and a number (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む（腕の束縛 … を根にする読みは、外の条件によらず、その腕のパターンが合う刻みに読む）").

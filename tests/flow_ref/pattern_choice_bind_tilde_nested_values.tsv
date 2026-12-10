@@ -1,0 +1,33 @@
+# flow_ref 1 source=tests/spec/flow_semantics/pattern_choice_bind_tilde_nested_values.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
+@ deep
+render pattern_choice_bind_tilde_nested_values.deep sr=0x41000000 in k=[0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16]
+out=[100 101 0 0 0 0 0 0 0 0 101 102 0 0 0 101 100]
+@ deep_guard
+render pattern_choice_bind_tilde_nested_values.deep_guard sr=0x41000000 in k=[0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17]
+out=[0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0xbf800000 0x44962000 0xbf800000 0xbf800000 0xbf800000 0x44c86000 0xbf800000 0x44e1c000]
+@ a hoisted match with choices
+render pattern_choice_bind_tilde_nested_values.t_nest sr=0x41000000 in y=[0 4 0 3 0 52 0 60 0 200 0] g=[true false true false true false true false true false true]
+out=[1000 1000 1004 1000 3 1000 7 1000 7 1000 1000]
+@ a match with a guard and a third arm that shares the branches
+render pattern_choice_bind_tilde_nested_values.t_nest2 sr=0x41000000 in y=[0 4 0 3 0 52 0 1 0 200 0]
+out=[1000 1004 1004 1006 1006 1014 1014 1100 1100 1000 1000]
+@ fbk: a choice on a subject that reads the delayed output
+render pattern_choice_bind_tilde_nested_values.fbk sr=0x41000000 in x=[3 0 5 0 0]
+out=[4 5 10 11 12]
+@ blk: the guard and the body of one arm, and a second arm after a guard that is false
+init 0 pattern_choice_bind_tilde_nested_values.blk sr=0x41000000
+process 0 params a=3 b=0 c=9 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0x40400000 0x40c00000]
+process 0 params a=1 b=0 c=9 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0xbf800000 0xbf800000]
+process 0 params a=4 b=2 c=9 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0x40800000 0x41000000]
+process 0 params a=7 b=1 c=5 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0x41300000 0x41800000]
+process 0 params a=7 b=3 c=6 frames=2 in x=[0x3f800000 0x3f800000]
+out=[0x41600000 0x41a00000]
+@ nested choices in a hoisted match and a plain one
+render pattern_choice_bind_tilde_nested_values.t_plain sr=0x41000000 in y=[0 4 0 3 0 52 0 51 0 200 0]
+out=[1000 1004 1004 1 1 2 2 1001 1001 1000 1000]
+render pattern_choice_bind_tilde_nested_values.t_nested sr=0x41000000 in y=[0 4 0 3 0 52 0 51 0 200 0] g=[true false true false true false true false true false true]
+out=[1000 1000 1004 1000 1 1000 2 1000 1001 1000 1000]

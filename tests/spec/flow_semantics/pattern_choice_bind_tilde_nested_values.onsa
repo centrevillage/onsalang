@@ -1,0 +1,273 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§7", "§11.4", "§11.11", "§3.5"]
+
+// W8-06 U7b/t4 (S-623, S-318): a `match` and a `match~` in a flow whose arm holds a choice, in forms that the other cases of choices in a flow do not have:
+// a choice inside each branch of a choice (the names are bound by the inner choices), a guard on a name that two branches bind in different parts when they
+// cannot fit the same value, a choice in the arm of a `match` on an event (`E.P(a, 0) | E.Q(0, a) | E.P(0, a)`, a branch that overlaps another) inside an `if`
+// (hoisted, so the arms are evaluated at the tick of the condition), a `match~` whose body feeds the `block` input of an instance and whose second arm has a
+// choice and a state of its own, and a `match` whose subject reads the delayed output `prev~(^y)`.
+// §7: the choice is tried from the left branch, the first branch that fits binds; the guard runs once after the pattern fits, and a false guard goes to the next arm
+// (the later branches of the same arm are not tried). §11.5: `match~` evaluates the body of every arm and every instance in them steps, and the binding of an arm that is
+// not taken is the default of its type (`T.default()`, 0 for a `U32`), also in the argument of `prev~`; the arm to take is chosen by the pattern and the guard.
+// §11.4 and §11.11: an event input read at `sample` holds its last value (the value of `Default` before the first event), and an event made at a frame is
+// seen at that frame. The expected values are worked out by hand from these rules, the arithmetic written in each comment, never from an output.
+
+pub flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+// three levels: the outer choice, a choice in each branch (a plain match: no state in the arms)
+pub flow deep(k: U32 at sample) -> U32 at sample {
+  match ((k % 2, k % 3), k % 5) {
+    (((n, 0) | (0, n)), 0) | (((n, 1) | (1, n)), 1) => n + 100,
+    _ => 0,
+  }
+}
+
+// a guard on n whose branches cannot both fit: branch 1 has the pair (n, 0) or (n, 1) and c = 0, branch 2 has the pair (1, 2) and n = c
+pub flow deep_guard(k: U32 at sample) -> F32 at sample {
+  match~ ((k % 2, k % 3), k % 5) {
+    (((n, 0) | (n, 1)), 0) | ((1, 2), n) if n > 0 => acc~(F32.round_from(n + 100) + F32.round_from(prev~(n))),
+    _ => -1.0,
+  }
+}
+
+test "deep" {
+  let ks: [U32; 17] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  let o = deep.render(ks, 8.0)
+  let want: [U32; 17] = [100, 101, 0, 0, 0, 0, 0, 0, 0, 0, 101, 102, 0, 0, 0, 101, 100]
+  for i in 0 ..< 17 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "deep_guard" {
+  // k = 0..: pair (k%2, k%3), c = k%5.
+  // k=0: pair (0,0), c=0: branch 1 (n,0): n = 0: guard 0 > 0 false: not taken (n = 0).
+  // k=1: (1,1), c=1: branch 1 needs c = 0: no; branch 2 needs the pair (1,2): no: not taken.
+  // k=2: (0,2), c=2: no. k=3: (1,0), c=3: no. k=4: (0,1), c=4: no.
+  // k=5: (1,2), c=0: branch 1: the pair (1,2): (n, 0)? b = 2 no, (n, 1)? no: no. Branch 2: the pair is (1,2): n = c = 0: guard false: not taken.
+  // k=6: (0,0), c=1: no. k=7: (1,1), c=2: no. k=8: (0,2), c=3: no. k=9: (1,0), c=4: no.
+  // k=10: (0,1), c=0: branch 1: (n, 1): n = a = 0: guard false.
+  // k=11: (1,2), c=1: branch 1: needs c=0: no; branch 2: n = c = 1: guard true: taken: input 101 + prev~(n) (n of frame 10 = 0) = 101.
+  // k=12: (0,0), c=2. k=13: (1,1), c=3. k=14: (0,2), c=4. k=15: (1,0), c=0: branch 1 (n,0): n = 1: true: taken input 101 + prev~(n) (frame 14: 0) = 101.
+  // k=16: (0,1), c=1: no. k=17: (1,2), c=2: branch 2: n = 2: true: taken, input 102 + prev~(n) (frame 16: n=0) = 102.
+  // The frame after a taken frame reads prev~(n) of the taken frame, and its own n is 0 (not taken): frame 12: 100 + 1 = 101; frame 16: 100 + 1 = 101. Every other frame is 100.
+  // acc (running sum of the inputs): frames 0..10: 100 each: 100 200 ... 1100 (frame 10 = 1100). frame 11: 1201 (taken: out 1201.0). frame 12: 101 more: 1302. 13: 1402. 14: 1502. frame 15: +101 = 1603 (taken). frame 16: +101 = 1704. frame 17: +102 = 1806 (taken).
+  let ks: [U32; 18] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+  let o = deep_guard.render(ks, 8.0)
+  let want: [F32; 18] = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 1201.0, -1.0, -1.0, -1.0, 1603.0, -1.0, 1806.0]
+  for i in 0 ..< 18 {
+    assert o.out[i] == want[i]
+  }
+}
+
+enum E3 {
+  P(U32, U32),
+  Q(U32, U32),
+  R,
+}
+
+impl Default for E3 {
+  rt fn default() -> E3 {
+    E3.R
+  }
+}
+
+flow src3(y: U32 at sample) -> E3 at event {
+  if y > 100 {
+    Some(E3.R)
+  } else if y > 50 {
+    Some(E3.Q(y - 50, 7))
+  } else if y > 0 {
+    Some(E3.P(y, y % 2))
+  } else {
+    None
+  }
+}
+
+// three branches in the first arm (the third overlaps the first) and two in the second, under an `if` (hoisted)
+flow nest(v: E3 at event, x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    match v {
+      E3.P(a, 0) | E3.Q(0, a) | E3.P(0, a) => x + a,
+      E3.P(a, _) | E3.Q(_, a) => a,
+      E3.R => x,
+    }
+  } else {
+    x
+  }
+}
+
+// the second arm has a guard on the name of its two branches (other variants, so they cannot both fit), and a third arm shares the branches that the guard turned down
+flow nest2(v: E3 at event, x: U32 at sample) -> U32 at sample {
+  match v {
+    E3.P(a, 0) | E3.Q(0, a) | E3.P(0, a) => x + a,
+    E3.P(a, _) | E3.Q(_, a) if a > 1 => x + 2 * a,
+    E3.P(b, _) | E3.Q(b, _) => x + 100 * b,
+    E3.R => x,
+  }
+}
+
+pub flow t_nest2(y: U32 at sample) -> U32 at sample {
+  nest2~(src3~(y), 1000)
+}
+
+pub flow t_nest(y: U32 at sample, g: Bool at sample) -> U32 at sample {
+  nest~(src3~(y), 1000, g)
+}
+
+test "a hoisted match with choices" {
+  // y = 0 4 0 3 0 52 0 60 0 200 0 (frames 0..10); the events: frame 1 P(4, 0), frame 3 P(3, 1), frame 5 Q(2, 7), frame 7 Q(10, 7), frame 9 R.
+  // g = true at the even frames. The even frames read the event kept: frame 0: R (default): 1000; frame 2: P(4,0): arm 1 by `P(a, 0)`: a = 4: 1004;
+  // frame 4: P(3,1): arm 1 no (the second part 1, the first 3); arm 2 `P(a, _)` a = 3: the value is a: 3; frame 6: Q(2, 7): arm 1: `Q(0, a)`: the first part is 2: no; `P(0, a)`: not a P: no;
+  // arm 2 `Q(_, a)`: 7; frame 8: Q(10, 7): 7; frame 10: R: 1000. The odd frames: g false: 1000.
+  let y: [U32; 11] = [0, 4, 0, 3, 0, 52, 0, 60, 0, 200, 0]
+  let g: [Bool; 11] = [true, false, true, false, true, false, true, false, true, false, true]
+  let a = t_nest.render(t_nest.In { y: y, g: g }, 8.0)
+  let want: [U32; 11] = [1000, 1000, 1004, 1000, 3, 1000, 7, 1000, 7, 1000, 1000]
+  for i in 0 ..< 11 {
+    assert a.out[i] == want[i]
+  }
+}
+
+test "a match with a guard and a third arm that shares the branches" {
+  // y = 0 4 0 3 0 52 0 1 0 200 0: events P(4, 0), P(3, 1), Q(2, 7), P(1, 1), R. Frame 0: R: 1000; 1-2: P(4,0): arm 1 `P(a, 0)`: 1004; 3-4: P(3,1): arm 2 a = 3 > 1: 1006;
+  // 5-6: Q(2,7): arm 1 no (`Q(0, a)` needs the first part 0), arm 2 `Q(_, a)` a = 7: 1014; 7-8: P(1,1): arm 1 no; arm 2 `P(a, _)` a = 1: the guard is false; arm 3 `P(b, _)` b = 1: 1100; 9-10: R: 1000.
+  let y: [U32; 11] = [0, 4, 0, 3, 0, 52, 0, 1, 0, 200, 0]
+  let a = t_nest2.render(y, 8.0)
+  let want: [U32; 11] = [1000, 1004, 1004, 1006, 1006, 1014, 1014, 1100, 1100, 1000, 1000]
+  for i in 0 ..< 11 {
+    assert a.out[i] == want[i]
+  }
+}
+
+pub flow gsum(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  let y = x * g + prev~(^y)
+  y
+}
+
+// a guard on a choice of two names, whose body feeds a block input of an instance; a second arm with its own choice and state
+pub flow blk(x: F32 at sample, a: U32 at block, b: U32 at block, c: U32 at block) -> F32 at sample {
+  match~ (a, b, c) {
+    (n, 0, _) | (_, 1, n) if n > 1 => gsum~(x, F32.round_from(n)),
+    (m, 2, _) | (_, 3, m) => acc~(F32.round_from(m)),
+    _ => -1.0,
+  }
+}
+
+// the subject has the flow's own delayed value
+pub flow fbk(x: U32 at sample) -> U32 at sample {
+  let y = match (x, prev~(^y)) {
+    (a, 0) | (0, a) => a + 1,
+    (b, _) => b * 2,
+  }
+  y
+}
+
+test "fbk: a choice on a subject that reads the delayed output" {
+  // x = 3 0 5 0 0; y0 = 4 (3, 0: `(a, 0)`, a = 3: 4); y1: (0, 4): `(0, a)` a = 4: 5; y2: (5, 5): neither branch fits: `(b, _)` b = 5: 10; y3: (0, 10): a = 10: 11; y4: (0, 11): 12.
+  let xs: [U32; 5] = [3, 0, 5, 0, 0]
+  let o = fbk.render(xs, 8.0)
+  let want: [U32; 5] = [4, 5, 10, 11, 12]
+  for i in 0 ..< 5 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "blk: the guard and the body of one arm, and a second arm after a guard that is false" {
+  // x = 1 at every frame, two frames in each call. (a, b, c):
+  // Call 1: (3, 0, 9): arm 1 `(n, 0, _)` n = 3 > 1: taken, gsum with g = 3.0: 3 6.
+  // Call 2: (1, 0, 9): n = 1: the guard is false: arm 1 is not taken (n = 0, g = 0.0: the sum stays 6); arm 2 fits no branch (b is 0): `_` gives -1.0 -1.0.
+  // Call 3: (4, 2, 9): arm 1 fits no branch (b is 2); arm 2 `(m, 2, _)` m = 4: acc takes 4.0 at each frame: 4 8.
+  // Call 4: (7, 1, 5): arm 1 `(_, 1, n)` n = 5 > 1: taken, g = 5.0: the sum 6 + 5 = 11, 16 (it is 6 since call 1: not taken in calls 2 and 3).
+  // Call 5: (7, 3, 6): arm 1 fits no branch; arm 2 `(_, 3, m)` m = 6: acc 8 + 6 = 14, 20 (arm 2 took 0 in calls 1, 2 and 4, and kept its sum 8).
+  let xs: [F32; 10] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  var out: [F32; 10] = [0.0; 10]
+  var st = blk.init(8.0)
+  blk.process(inout st, blk.Params { a: 3, b: 0, c: 9 }, xs.slice(0, 2), inout out.slice(0, 2))
+  blk.process(inout st, blk.Params { a: 1, b: 0, c: 9 }, xs.slice(2, 4), inout out.slice(2, 4))
+  blk.process(inout st, blk.Params { a: 4, b: 2, c: 9 }, xs.slice(4, 6), inout out.slice(4, 6))
+  blk.process(inout st, blk.Params { a: 7, b: 1, c: 5 }, xs.slice(6, 8), inout out.slice(6, 8))
+  blk.process(inout st, blk.Params { a: 7, b: 3, c: 6 }, xs.slice(8, 10), inout out.slice(8, 10))
+  let want: [F32; 10] = [3.0, 6.0, -1.0, -1.0, 4.0, 8.0, 11.0, 16.0, 14.0, 20.0]
+  for i in 0 ..< 10 {
+    assert out[i] == want[i]
+  }
+}
+
+enum E4 {
+  P((U32, U32)),
+  Q((U32, U32)),
+  R,
+}
+
+impl Default for E4 {
+  rt fn default() -> E4 {
+    E4.R
+  }
+}
+
+flow src4(y: U32 at sample) -> E4 at event {
+  if y > 100 {
+    Some(E4.R)
+  } else if y > 50 {
+    Some(E4.Q((y - 50, y % 2)))
+  } else if y > 0 {
+    Some(E4.P((y, y % 2)))
+  } else {
+    None
+  }
+}
+
+// a choice in each branch of a choice (the names are bound by the inner choices)
+flow nested(v: E4 at event, x: U32 at sample, g: Bool at sample) -> U32 at sample {
+  if g {
+    match v {
+      E4.P((a, 0) | (0, a)) | E4.Q((a, 1) | (1, a)) => x + a,
+      E4.P((_, b)) | E4.Q((b, _)) => b,
+      E4.R => x,
+    }
+  } else {
+    x
+  }
+}
+
+flow plain(v: E4 at event, x: U32 at sample) -> U32 at sample {
+  match v {
+    E4.P((a, 0) | (0, a)) | E4.Q((a, 1) | (1, a)) => x + a,
+    E4.P((_, b)) | E4.Q((b, _)) => b,
+    E4.R => x,
+  }
+}
+
+pub flow t_nested(y: U32 at sample, g: Bool at sample) -> U32 at sample {
+  nested~(src4~(y), 1000, g)
+}
+
+pub flow t_plain(y: U32 at sample) -> U32 at sample {
+  plain~(src4~(y), 1000)
+}
+
+test "nested choices in a hoisted match and a plain one" {
+  // y = 0 4 0 3 0 52 0 51 0 200 0. Events: P((4, 0)) at 1, P((3, 1)) at 3, Q((2, 0)) at 5, Q((1, 1)) at 7, R at 9.
+  // arm 1 binds a by `P((a, 0))`, `P((0, a))`, `Q((a, 1))`, `Q((1, a))` (the first that fits); arm 2 binds b from P((_, b)) or Q((b, _)).
+  // Frames 1-2: P((4,0)): arm 1 a = 4: 1004. 3-4: P((3,1)): arm 1 no ((3,1): a,0? 1 no; 0,a? 3 no): arm 2 b = 1: 1. 5-6: Q((2,0)): arm 1: (a,1)? 0 no; (1,a)? 2 no: arm 2 b = 2: 2.
+  // 7-8: Q((1,1)): arm 1 by (a, 1): a = 1: 1001. 0 and 9-10: R: 1000.
+  let y: [U32; 11] = [0, 4, 0, 3, 0, 52, 0, 51, 0, 200, 0]
+  let p = t_plain.render(y, 8.0)
+  let want: [U32; 11] = [1000, 1004, 1004, 1, 1, 2, 2, 1001, 1001, 1000, 1000]
+  for i in 0 ..< 11 {
+    assert p.out[i] == want[i]
+  }
+  // with g true at the even frames (the odd frames: x = 1000)
+  let g: [Bool; 11] = [true, false, true, false, true, false, true, false, true, false, true]
+  let h = t_nested.render(t_nested.In { y: y, g: g }, 8.0)
+  let wg: [U32; 11] = [1000, 1000, 1004, 1000, 1, 1000, 2, 1000, 1001, 1000, 1000]
+  for i in 0 ..< 11 {
+    assert h.out[i] == wg[i]
+  }
+}

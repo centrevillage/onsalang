@@ -304,6 +304,7 @@ fn parts_drops(lw: &mut Lowerer, cx: &FnCx, i: usize, at: Span) -> R<Vec<Stmt>> 
 /// whole place, dropped once.
 // Of a `Dup` of a `Pick` (Shared, not lowered yet: E0200), no binding takes it: where Shared
 // is lowered, sema must not drop the parts left of a copied subject (else twice).
+// SPEC-GAP(S-1283): by branch in a guard rests on sema's order at an exit, a binding before the parts (else V-11 refuses).
 fn picked(cx: &FnCx, c: &Choice) -> bool {
     c.taken.iter().any(|&(l, drops)| drops || !cx.guarded.contains_key(&l.0))
 }
@@ -338,7 +339,7 @@ pub(crate) fn exit(
                 drops.extend(rest_of(lw, cx, &f, at, !looped)?);
                 continue;
             }
-            // Of the keys of a choice, its place once.
+            // Of the keys of one record (a choice: those under it), its drops once (`parts_drops`).
             Leaving::Part(u) => {
                 match cx.parts.of.get(&u) {
                     Some(&i) if parts.insert(i) => drops.extend(parts_drops(lw, cx, i, at)?),

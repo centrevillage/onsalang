@@ -1,0 +1,155 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§9.1"]
+
+// W8-06 U7b/t4 (S-623, S-318): a `match move` whose pattern holds TWO choices in the one arm (a tuple whose two parts are choices), where each
+// choice binds one name and leaves a different part. §7: each choice is tried from its left branch and the first branch that fits binds; the guard runs once
+// after both fit, and a false guard goes to the next arm with the subject whole. §5.4: what the pattern does not bind is dropped at the end of the arm (also
+// when `return` leaves it from the guard or the body), so the part that the branch of the first choice leaves and the part that the branch of the second
+// choice leaves are each dropped once; a `Buf` that a branch binds is owned by the arm. §12.2: the functions have `uses {Alloc}`, and `onsa test` counts
+// the Bufs: a leak or a second drop of one is an error of the test. The expected values are worked out by hand from §7 and the lengths of the Bufs that
+// `mq` and `mk` build, never from an output.
+//
+// The three functions put the two choices in the three combinations of what each binds: (a number, a Buf), (a Buf, a number), (a Buf, a Buf).
+
+pub enum Q {
+  A(Buf[F32], U32),
+  B(U32, Buf[F32]),
+  C(Buf[F32]),
+}
+
+pub enum Ev {
+  A(Buf[F32], Buf[F32]),
+  B(Buf[F32], Buf[F32]),
+  C(Buf[F32]),
+  D,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 {
+    None
+  } else {
+    Some(n)
+  }
+}
+
+// mq(t, len, n): t = 0 is A(Buf of len, n), 1 is B(n, Buf of len), anything else is C(Buf of len).
+fn mq(t: U32, len: U32, n: U32) -> Q uses {Alloc} {
+  if t == 0 {
+    Q.A(bz(len), n)
+  } else if t == 1 {
+    Q.B(n, bz(len))
+  } else {
+    Q.C(bz(len))
+  }
+}
+
+// mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), 2 is C(Buf of n), anything else is D.
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(bz(n), bz(m))
+  } else if t == 1 {
+    Ev.B(bz(n), bz(m))
+  } else if t == 2 {
+    Ev.C(bz(n))
+  } else {
+    Ev.D
+  }
+}
+
+// Choice 1 binds a number (the Buf of its branch is left), choice 2 binds a Buf (the other Buf of its branch is left).
+fn two(move t: (Q, Ev), k: U32) -> U32 uses {Alloc} {
+  match move t {
+    (Q.A(_, n) | Q.B(n, _), Ev.A(x, _) | Ev.B(_, x)) if {
+      if k == 2 {
+        return 77
+      }
+      x.len() > k
+    } => {
+      if k == 1 {
+        return 55
+      }
+      n + x.len()
+    },
+    _ => 0,
+  }
+}
+
+// The reverse order: choice 1 binds a Buf, choice 2 binds a number.
+fn two_r(move t: (Ev, Q), k: U32) -> U32 uses {Alloc} {
+  match move t {
+    (Ev.A(x, _) | Ev.B(_, x), Q.A(_, n) | Q.B(n, _)) if {
+      if k == 2 {
+        return 77
+      }
+      x.len() > k
+    } => {
+      if k == 1 {
+        return 55
+      }
+      n + x.len()
+    },
+    _ => 0,
+  }
+}
+
+// Both choices bind a Buf, and each leaves the other Buf of its branch.
+fn two_b(move t: (Ev, Ev), k: U32) -> Option[U32] uses {Alloc} {
+  match move t {
+    (Ev.A(x, _) | Ev.B(_, x), Ev.A(_, y) | Ev.B(y, _)) if {
+      if k == 2 {
+        return Some(77)
+      }
+      chk(x.len())? > k
+    } => {
+      if k == 1 {
+        return Some(55)
+      }
+      Some(chk(y.len() + x.len())?)
+    },
+    _ => Some(0),
+  }
+}
+
+test "two: a number from the first choice and a Buf from the second" {
+  // Q.A(Buf, n) and Q.B(n, Buf) bind n = 10; Ev.A(x, _) binds the first Buf and Ev.B(_, x) the second (30 and 50 in mk).
+  assert two((mq(0, 4, 10), mk(0, 30, 50)), 0) == 40
+  assert two((mq(1, 4, 10), mk(1, 30, 50)), 0) == 60
+  // the body returns 55 for k = 1 (the guard 30 > 1 holds); the guard returns 77 for k = 2
+  assert two((mq(0, 4, 10), mk(0, 30, 50)), 1) == 55
+  assert two((mq(1, 4, 10), mk(1, 30, 50)), 2) == 77
+  // the guard is false (30 > 31): the next arm gives 0
+  assert two((mq(0, 4, 10), mk(0, 30, 50)), 31) == 0
+  // the first part is the variant C, or the second is the variant D: neither fits
+  assert two((mq(2, 4, 10), mk(0, 30, 50)), 0) == 0
+  assert two((mq(0, 4, 10), mk(3, 30, 50)), 0) == 0
+}
+
+test "two_r: a Buf from the first choice and a number from the second" {
+  assert two_r((mk(0, 30, 50), mq(0, 4, 10)), 0) == 40
+  assert two_r((mk(1, 30, 50), mq(1, 4, 10)), 0) == 60
+  assert two_r((mk(0, 30, 50), mq(0, 4, 10)), 1) == 55
+  assert two_r((mk(1, 30, 50), mq(1, 4, 10)), 2) == 77
+  assert two_r((mk(0, 30, 50), mq(0, 4, 10)), 31) == 0
+  assert two_r((mk(2, 30, 50), mq(0, 4, 10)), 0) == 0
+}
+
+test "two_b: a Buf from each choice, `?` in the guard and in the body" {
+  // x is the first Buf of A (30) or the second of B (50); y is the second of A (9) or the first of B (7); the second Ev here is (7, 9).
+  assert two_b((mk(0, 30, 50), mk(0, 7, 9)), 0) == Some(39)
+  assert two_b((mk(1, 30, 50), mk(1, 7, 9)), 0) == Some(57)
+  assert two_b((mk(0, 30, 50), mk(0, 7, 9)), 1) == Some(55)
+  assert two_b((mk(0, 30, 50), mk(0, 7, 9)), 2) == Some(77)
+  // x.len() is 3: `?` in the guard leaves with None
+  assert two_b((mk(0, 3, 50), mk(0, 7, 9)), 0) == None
+  // y.len() + x.len() is 3 (1 + 2): `?` in the body leaves with None
+  assert two_b((mk(0, 2, 50), mk(1, 1, 9)), 0) == None
+  // the guard is false (30 > 40): the next arm
+  assert two_b((mk(0, 30, 50), mk(0, 7, 9)), 40) == Some(0)
+  assert two_b((mk(0, 30, 50), mk(2, 7, 9)), 0) == Some(0)
+}

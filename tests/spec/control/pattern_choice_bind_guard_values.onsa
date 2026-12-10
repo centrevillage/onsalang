@@ -11,8 +11,8 @@
 // choice, or no name. A guard with an effect (`bump` adds one to a counter) counts the evaluations: one for each arm that
 // the value reaches by its pattern, and none for an arm whose pattern does not fit.
 //
-// The expected values are worked out by hand from §7 and §3.5, never from an output. Before U7a the lowering reports
-// these as E0200 (OrPatternBindings).
+// The expected values are worked out by hand from §7 and §3.5, never from an output.
+// W8-06 U7a lowers these choices.
 
 fn bump(inout n: U32, r: Bool) -> Bool {
   n = n + 1

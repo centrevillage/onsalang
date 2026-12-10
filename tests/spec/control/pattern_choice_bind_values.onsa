@@ -11,7 +11,7 @@
 //
 // The expected values are worked out by hand from §7 (the pattern of an arm fits a value when one of its branches fits;
 // the leftmost branch that fits binds the names; the arms are tried from the top; a value of `match` is the body of the
-// first arm that fits) and never from an output. Before U7a the lowering reports these as E0200 (OrPatternBindings).
+// first arm that fits) and never from an output.
 
 pub struct Pair {
   a: U32,

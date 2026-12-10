@@ -119,7 +119,7 @@ fn bind(
         PatKind::Bind(_) => {
             let l = cx.pat_local(pat)?;
             match sink {
-                Sink::Emit(out) => bind_local(lw, cx, (l, span), at, out, late),
+                Sink::Emit(out) => bind_local(lw, cx, (l, span), at, out, late).map(|_| ()),
                 Sink::Collect { found, .. } => {
                     found.push((l, span, at));
                     Ok(())
@@ -271,22 +271,11 @@ fn choice(
         each.push(found);
     }
     let first = each.first().cloned().unwrap_or_default();
+    let whole = (at.place.clone(), at.e.ty);
     match sink {
         Sink::Emit(out) => {
             out.append(&mut lets);
             out.append(&mut picks);
-            let mut keys = Vec::new();
-            unbound_in(cx, pat, &mut keys);
-            if keys.iter().any(|&u| cx.drops.discards(u)) {
-                let whole = (at.place.clone().ok_or_else(|| internal(span, "a choice of no place"))?, at.e.ty);
-                let mut taken = Vec::new();
-                for &(l, _, ref b) in &first {
-                    if takes(lw, cx, l, b.how) {
-                        taken.push((l, lw.m.to_drop(cx.locals[l.0 as usize].ty)));
-                    }
-                }
-                discard_choice(cx, keys, Choice { left: lefts, whole, taken });
-            }
         }
         Sink::Collect { lets: l, picks: p, left, .. } => {
             l.append(&mut lets);
@@ -294,6 +283,7 @@ fn choice(
             left.append(&mut lefts);
         }
     }
+    let mut taken = Vec::new();
     for (l, span, at) in first {
         let mut places = Vec::with_capacity(each.len());
         for found in &each {
@@ -304,9 +294,19 @@ fn choice(
         }
         let pick = At { place: Some(Place::Pick { choice: Box::new(read.clone()), alts: places }), ..at };
         match sink {
-            Sink::Emit(out) => bind_local(lw, cx, (l, span), pick, out, late.as_deref_mut())?,
+            Sink::Emit(out) => {
+                if bind_local(lw, cx, (l, span), pick, out, late.as_deref_mut())? {
+                    taken.push((l, lw.m.to_drop(cx.locals[l.0 as usize].ty)));
+                }
+            }
             Sink::Collect { found, .. } => found.push((l, span, pick)),
         }
+    }
+    let mut keys = Vec::new();
+    unbound_in(cx, pat, &mut keys);
+    if matches!(sink, Sink::Emit(_)) && keys.iter().any(|&u| cx.drops.discards(u)) {
+        let whole = (whole.0.ok_or_else(|| internal(span, "a choice of no place"))?, whole.1);
+        discard_choice(cx, keys, Choice { left: lefts, whole, taken });
     }
     Ok(())
 }
@@ -399,13 +399,6 @@ fn owning(lw: &mut Lowerer, cx: &FnCx, l: LocalId) -> bool {
     !borrowed(cx, l) && cx.locals.get(l.0 as usize).is_some_and(|x| !lw.m.copy(x.ty))
 }
 
-/// Whether the binding `l` of a place consumed as `how` takes it, its
-/// `Move` ([`owning`]; not a `Dup` nor a read of a path taken out, of
-/// which V-11 keeps the root live, decided 1 of W8-06 U7b).
-fn takes(lw: &mut Lowerer, cx: &FnCx, l: LocalId, how: Option<Outcome>) -> bool {
-    owning(lw, cx, l) && !matches!(how, Some(Outcome::Dup | Outcome::TakeOut))
-}
-
 /// Whether the local `l` is a borrow of its check (`Bind::Borrow`).
 fn borrowed(cx: &FnCx, l: LocalId) -> bool {
     cx.info.locals.get(l.0 as usize).is_some_and(|x| matches!(x.state, Bind::Borrow { .. }))
@@ -419,6 +412,9 @@ fn borrowed(cx: &FnCx, l: LocalId) -> bool {
 /// what it is bound to: of a type not Copy, it takes the place it is bound
 /// to when it is one (W8-04, [`super::expr::take`]), of an arm with a guard
 /// once it passes (`late`), an alias of the place here where it reads it.
+/// Whether it takes the place, its `Move` (not a `Dup` nor a read of a
+/// path taken out, of which V-11 keeps the root live: [`super::expr::take`];
+/// of a choice, [`Choice`]'s `taken`, decided 1 of W8-06 U7b).
 fn bind_local(
     lw: &mut Lowerer,
     cx: &mut FnCx,
@@ -426,7 +422,7 @@ fn bind_local(
     at: At,
     out: &mut Vec<Stmt>,
     late: Option<&mut Late>,
-) -> R<()> {
+) -> R<bool> {
     let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty) else {
         return Err(internal(span, "a binding of no local"));
     };
@@ -445,11 +441,13 @@ fn bind_local(
     let (kind, s) = match at.place {
         Some(p) if borrowed && !copy => (LocalKind::Alias { write: false }, StmtKind::Alias(l, p)),
         Some(p) if !copy => {
-            let s = stmt(span, StmtKind::Let(l, super::expr::take(&mut lw.m, at.e, Some(p.clone()), at.how)));
+            let value = super::expr::take(&mut lw.m, at.e, Some(p.clone()), at.how);
+            let takes = matches!(value.kind, ExprKind::Move(_));
+            let s = stmt(span, StmtKind::Let(l, value));
             cx.locals[l.0 as usize].kind = LocalKind::Value;
             let Some(late) = late else {
                 out.push(s);
-                return Ok(());
+                return Ok(takes);
             };
             late.lets.push(s);
             let read = late.read.contains(&l.0).then(|| {
@@ -458,7 +456,7 @@ fn bind_local(
                 local_expr(cx, r, span)
             });
             late.bound.push((l.0, super::Guarded { place: p, read }));
-            return Ok(());
+            return Ok(takes);
         }
         _ => {
             let mut e = at.e;
@@ -471,7 +469,7 @@ fn bind_local(
     };
     cx.locals[l.0 as usize].kind = kind;
     out.push(stmt(span, s));
-    Ok(())
+    Ok(false)
 }
 
 /// Constructor tag (and arity) of the ctor pattern `pat` against an enum

@@ -565,6 +565,10 @@ fn and(a: Expr, b: Expr) -> Expr {
     Expr::new(Types::BOOL, sp(), ExprKind::Logic { op: LogicOp::And, lhs: Box::new(a), rhs: Box::new(b) })
 }
 
+fn either(a: Expr, b: Expr) -> Expr {
+    Expr::new(Types::BOOL, sp(), ExprKind::Logic { op: LogicOp::Or, lhs: Box::new(a), rhs: Box::new(b) })
+}
+
 fn ife(c: Expr, a: Vec<Stmt>, b: Vec<Stmt>) -> Stmt {
     st(StmtKind::If(c, blk(a), blk(b)))
 }
@@ -620,6 +624,38 @@ fn v11_reads_the_leaves_on_the_facts_of_the_tags() {
         match refused {
             None => assert_eq!(verify(&ge(stmts)), Ok(()), "{text}"),
             Some(l) => rejected(&ge(stmts), &live(l)),
+        }
+    }
+}
+
+/// W8-06 U7b/f: on the arm a condition holds, of a `||` the facts of
+/// both sides joined (the places of both, of the tags of either; the arm
+/// of a choice, `tag(e) == 1 || tag(e) == 2`), of a place twice in a side
+/// those of both; a place of one side alone, or a tag of a leaf in the
+/// join, leaves the local live (`E` holds a leaf in its tags 0 and 3).
+#[test]
+fn v11_joins_the_facts_of_the_sides_of_an_or() {
+    let live = |l: u32| format!("the local `{}` defined by a `let` while it is live", ["e", "p"][l as usize]);
+    let e = |t| tag_is(el(E_), t);
+    let cases: Vec<(Expr, u32, bool)> = vec![
+        (either(e(1), e(2)), E_, true),
+        (either(e(1), e(1)), E_, true),
+        (either(e(1), e(3)), E_, false),
+        (either(e(3), e(1)), E_, false),
+        (either(e(1), k_is(0)), E_, false),
+        (either(and(e(1), k_is(0)), e(2)), E_, true),
+        (either(and(e(0), e(1)), e(2)), E_, true),
+        (either(either(e(1), e(2)), either(e(2), e(1))), E_, true),
+        (and(k_is(0), either(tag_is(p0(), 1), tag_is(p0(), 2))), P_, true),
+        (and(either(tag_is(p0(), 1), tag_is(p0(), 2)), either(tag_is(p0(), 2), tag_is(p0(), 0))), P_, true),
+        (either(tag_is(p0(), 1), tag_is(p0(), 0)), P_, false),
+    ];
+    for (c, l, ok) in cases {
+        let text = format!("{c:?}");
+        let stmts = vec![le(K_), le(l), ife(c, vec![le(l)], vec![])];
+        match ok {
+            true => assert_eq!(verify(&ge(stmts)), Ok(()), "{text}"),
+            false => rejected(&ge(stmts), &live(l)),
         }
     }
 }

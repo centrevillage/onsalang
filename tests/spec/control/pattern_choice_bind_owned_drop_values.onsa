@@ -9,7 +9,7 @@
 // after the pattern fits, and cannot consume the binding; a false guard goes to the next arm with the subject still whole. §12.2: a `Buf` is dropped there, so the functions have `uses {Alloc}`.
 // `onsa test` counts the Bufs, so a leak or a second drop of the part that no name takes (or of a part that the other branch would have named) is an error of the test; the values (the lengths of the Bufs
 // that the arm took) show which branch bound. The expected values are worked out by hand from §7 and the lengths of the Bufs that `mk` builds, never from an output.
-// Before U7b the lowering reports each of the choices here as E0200 (OrPatternBindings), so the case waits for U7b.
+// W8-06 U7b lowers these choices.
 //
 // mk(t, n, m): t = 0 is A(Buf of n, Buf of m), 1 is B(n, m), 2 is C(Buf of n), anything else is D.
 // The choices bind `x` as the first Buf of A and the second Buf of B (`Ev.A(x, _) | Ev.B(_, x)`), so x.len() is n for A and m for B, and the other Buf is dropped.

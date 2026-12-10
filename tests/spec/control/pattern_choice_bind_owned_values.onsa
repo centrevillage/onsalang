@@ -13,8 +13,8 @@
 // The arms whose unnamed parts are all Copy (`rest_is_copy`, `enum_payload`, `both_named`) need no drop of a part that no name
 // takes; the parent decides whether U7a already lowers them (the ticket of the implementation counts them in U7a).
 //
-// The expected values are worked out by hand from §7 and §5.4, never from an output. Before U7b the lowering reports
-// the choices of an owned arm as E0200 (OrPatternBindings).
+// The expected values are worked out by hand from §7 and §5.4, never from an output.
+// W8-06 U7b lowers the choices of an owned arm.
 
 pub enum Msg {
   A(Buf[F32], U32),

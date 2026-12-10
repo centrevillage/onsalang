@@ -1,0 +1,186 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§5.4", "§12.2", "§9.1", "§4.5"]
+
+// W8-06 U7b/t4 (S-623, S-318): a `match move` whose arm holds a choice, where a part that no name takes is made of several parts with different
+// needs: a `_` that stands for a tuple of a `Buf` and a number (`(_, _)`), a struct with a tuple of that kind in a field and a last `_` that leaves
+// the other fields, and a struct with an array of `Buf`s in a field. §5.4: what the pattern does not bind is dropped at the end of the arm
+// (also when `return` or `?` leaves it), so the `Buf` in the unnamed part is dropped once, and the number in it needs nothing; §7: the choice is tried
+// from the left branch, and the guard runs once after the pattern fits. §12.2: the functions have `uses {Alloc}`, and `onsa test` counts the Bufs, so
+// a leak (the `Buf` of an unnamed part that mixes a `Buf` and a number is not dropped) or a second drop is an error of the test. The expected values are
+// worked out by hand from §7 and the lengths of the Bufs that `bz` builds, never from an output.
+
+pub enum Ev {
+  A(Buf[F32], (Buf[F32], U32)),
+  B((Buf[F32], U32), Buf[F32]),
+  C(U32),
+}
+
+pub struct W {
+  t: (Buf[F32], U32),
+  n: U32,
+}
+
+pub enum Wv {
+  A(Buf[F32], W),
+  B(W, Buf[F32]),
+}
+
+pub struct H {
+  a: [Buf[F32]; 2],
+  b: Buf[F32],
+  n: U32,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn chk(n: U32) -> Option[U32] {
+  if n == 3 {
+    None
+  } else {
+    Some(n)
+  }
+}
+
+// mk(t, n, m): t = 0 is A(Buf of n, (Buf of m, 7)), 1 is B((Buf of n, 8), Buf of m), anything else is C(9).
+fn mk(t: U32, n: U32, m: U32) -> Ev uses {Alloc} {
+  if t == 0 {
+    Ev.A(bz(n), (bz(m), 7))
+  } else if t == 1 {
+    Ev.B((bz(n), 8), bz(m))
+  } else {
+    Ev.C(9)
+  }
+}
+
+// mkw(t, n, m): t = 0 is A(Buf of n, W { t: (Buf of m, 1), n: 2 }), anything else is B(W { t: (Buf of n, 1), n: 2 }, Buf of m).
+fn mkw(t: U32, n: U32, m: U32) -> Wv uses {Alloc} {
+  if t == 0 {
+    Wv.A(bz(n), W { t: (bz(m), 1), n: 2 })
+  } else {
+    Wv.B(W { t: (bz(n), 1), n: 2 }, bz(m))
+  }
+}
+
+// mkh(la, lb, n): a struct whose array holds Bufs of la and la + 1, whose field b is a Buf of lb, and whose number is n.
+fn mkh(la: U32, lb: U32, n: U32) -> H uses {Alloc} {
+  H { a: [bz(la), bz(la + 1)], b: bz(lb), n: n }
+}
+
+// The unnamed part of each branch is a tuple of a Buf and a number: `(_, _)` is a Buf and a number at once.
+fn f(move e: Ev, k: U32) -> Option[U32] uses {Alloc} {
+  match move e {
+    Ev.A(x, (_, _)) | Ev.B((_, _), x) => {
+      if k == 1 {
+        return Some(55)
+      }
+      Some(chk(x.len())?)
+    },
+    Ev.C(n) => Some(n),
+  }
+}
+
+// The same in a struct with a nested tuple; the last `_` of the first branch and `n: _` of the second leave the number.
+fn g(move w: Wv, k: U32) -> Option[U32] uses {Alloc} {
+  match move w {
+    Wv.A(x, W { t: (_, _), _ }) | Wv.B(W { t: (_, _), n: _ }, x) => {
+      if k == 1 {
+        return Some(55)
+      }
+      Some(chk(x.len())?)
+    },
+  }
+}
+
+// A struct with an array of Bufs: branch 1 takes `b` of the first part and leaves `a`, branch 2 takes the second part, branch 3 takes the second
+// part of a struct whose number is 2. The guard runs once after a branch fits, and returns or `?` leaves with every unnamed part dropped.
+fn h(move t: (H, Buf[F32], U32), k: U32) -> Option[U32] uses {Alloc} {
+  match move t {
+    (H { b: x, n: 0, _ }, _, _) | (_, x, 1) | (H { n: 2, _ }, x, _) if {
+      if k == 7 {
+        return Some(77)
+      }
+      chk(k)? < 40
+    } => {
+      if k == 5 {
+        return Some(55)
+      }
+      Some(chk(x.len() + 1)?)
+    },
+    _ => Some(0),
+  }
+}
+
+// Two structs: the first arm takes the Buf `b` of the struct whose number is 0 and leaves the other struct whole; the second arm binds a whole
+// struct, so only the other struct is left.
+fn two_h(move t: (H, H), k: U32) -> U32 uses {Alloc} {
+  match move t {
+    (H { b: x, n: 0, _ }, _) | (_, H { b: x, n: 0, _ }) => {
+      if k == 1 {
+        return 5
+      }
+      x.len() + k
+    },
+    (s, _) | (_, s) if k < 100 => {
+      if k == 2 {
+        return 6
+      }
+      s.b.len()
+    },
+    _ => 9,
+  }
+}
+
+test "f: the unnamed part is a tuple of a Buf and a number" {
+  // mk(0, 5, 6) is A: the branch binds x = the first Buf (5); mk(1, 5, 6) is B: x = the second Buf (6).
+  assert f(mk(0, 5, 6), 0) == Some(5)
+  assert f(mk(1, 5, 6), 0) == Some(6)
+  assert f(mk(1, 5, 6), 1) == Some(55)
+  assert f(mk(0, 5, 6), 1) == Some(55)
+  // x.len() is 3: `?` leaves with None
+  assert f(mk(0, 3, 6), 0) == None
+  assert f(mk(2, 5, 6), 0) == Some(9)
+}
+
+test "g: the unnamed part is a struct with a tuple, and the last _ leaves the number" {
+  assert g(mkw(0, 5, 6), 0) == Some(5)
+  assert g(mkw(1, 5, 6), 0) == Some(6)
+  assert g(mkw(1, 5, 6), 1) == Some(55)
+  assert g(mkw(0, 3, 6), 0) == None
+}
+
+test "h: a struct with an array of Bufs in a choice with a guard" {
+  // branch 1 (the struct's number is 0): x = b, guard chk(k)? < 40 holds for k = 0; the body gives chk(x.len() + 1)
+  assert h((mkh(2, 10, 0), bz(3), 9), 0) == Some(11)
+  // the number is 1, so branch 1 does not fit; branch 2 (the last number is 1) takes the second part
+  assert h((mkh(2, 10, 1), bz(20), 1), 0) == Some(21)
+  // the number is 2: branches 1 and 2 do not fit, branch 3 takes the second part
+  assert h((mkh(2, 10, 2), bz(30), 5), 0) == Some(31)
+  // the guard is false (99 < 40): the next arm
+  assert h((mkh(2, 10, 2), bz(30), 5), 99) == Some(0)
+  assert h((mkh(2, 10, 0), bz(30), 5), 5) == Some(55)
+  assert h((mkh(2, 20, 0), bz(30), 5), 5) == Some(55)
+  // `return` from the guard
+  assert h((mkh(2, 20, 0), bz(30), 5), 7) == Some(77)
+  // x.len() + 1 is 3: `?` in the body
+  assert h((mkh(2, 2, 0), bz(30), 5), 0) == None
+  // no branch fits (n is 4 and the last number is 5)
+  assert h((mkh(2, 10, 4), bz(30), 5), 0) == Some(0)
+}
+
+test "two_h: a struct taken whole in one branch and a field in another" {
+  assert two_h((mkh(1, 10, 0), mkh(2, 20, 3)), 0) == 10
+  assert two_h((mkh(1, 10, 3), mkh(2, 20, 0)), 0) == 20
+  assert two_h((mkh(1, 10, 3), mkh(2, 20, 0)), 4) == 24
+  assert two_h((mkh(1, 10, 0), mkh(2, 20, 3)), 1) == 5
+  // neither number is 0: the second arm binds the first struct (the left branch), its b has length 10
+  assert two_h((mkh(1, 10, 1), mkh(2, 20, 3)), 0) == 10
+  assert two_h((mkh(1, 10, 1), mkh(2, 20, 3)), 2) == 6
+  // the first arm takes the second struct's b (20), k = 2
+  assert two_h((mkh(1, 10, 3), mkh(2, 20, 0)), 2) == 22
+  // k = 100: the first arm fits nothing, the guard of the second is false: `_`
+  assert two_h((mkh(1, 10, 1), mkh(2, 20, 3)), 100) == 9
+}

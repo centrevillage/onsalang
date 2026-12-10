@@ -11,8 +11,8 @@
 // checked there, and an index with an effect is evaluated once however many times the arm reads a name. A `Buf` is not
 // in the C of this version, so the borrowed forms are only here (the Copy forms are in host/pattern_choice_bind_c.onsa).
 //
-// The expected values are worked out by hand from §7 and §5.4, never from an output. Before U7a the lowering reports
-// these as E0200 (OrPatternBindings).
+// The expected values are worked out by hand from §7 and §5.4, never from an output.
+// W8-06 U7a lowers these choices.
 
 pub struct Two {
   a: Buf[F32],

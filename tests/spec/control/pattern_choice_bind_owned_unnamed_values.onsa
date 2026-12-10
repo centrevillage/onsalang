@@ -12,7 +12,7 @@
 // guard may read a name that all the branches bind at the same place, or that branches which cannot fit the same value bind (S-623: E0504 is for different
 // places of values that two branches can both fit). `onsa test` counts the Bufs: a leak or a second drop is an error of the test.
 // The expected values are worked out by hand from §7 and the lengths of the Bufs that the helpers build, never from an output.
-// Before U7b the lowering reports each of the choices here as E0200 (OrPatternBindings), so the case waits for U7b.
+// W8-06 U7b lowers these choices.
 //
 // Forms: 1 Copy names with a Buf in the unnamed part (a tuple, a variant with one Buf in each branch, a generic at U32 and at Buf);
 // 3 both branches leave the same part, and both name the same place; 4 the fields that the last `_` leaves differ from branch to branch;

@@ -35,6 +35,18 @@ fn tag_atom(e: &Expr) -> Option<(&Expr, u32)> {
     }
 }
 
+/// The facts `facts` of each place once: of a place twice, the tags of both.
+fn meet(facts: Vec<(Path, CTy, Vec<u32>)>) -> Vec<(Path, CTy, Vec<u32>)> {
+    let mut out: Vec<(Path, CTy, Vec<u32>)> = Vec::with_capacity(facts.len());
+    for (path, ty, tags) in facts {
+        match out.iter_mut().find(|o| o.0 == path) {
+            Some(o) => o.2.retain(|t| tags.contains(t)),
+            None => out.push((path, ty, tags)),
+        }
+    }
+    out
+}
+
 impl V<'_> {
     /// Of an arm of `of` (the `k`-th;
     /// [`Event::Arm`](super::super::scope::Event::Arm)), the facts: of a
@@ -63,16 +75,22 @@ impl V<'_> {
         }
     }
 
-    /// The facts of the condition `c` on its arm `then` or else: of each
-    /// atom `tag(q) == k` under its `&&`s, then, `q` holds `k`; else, of a
-    /// condition of one atom, `q` holds another tag, and of one of more,
-    /// each root of an atom of a tag in it is opaque (not known; the
-    /// negation of a chain is left to later, decision 3).
+    /// The facts of the condition `c` on its arm `then` or else: then,
+    /// those it holds ([`V::held_tags`]); else, of a condition of one atom
+    /// `tag(q) == k`, `q` holds another tag, and of one of more, each root
+    /// of an atom of a tag in it is opaque (not known; the negation of a
+    /// chain is left to later, decision 3).
     fn owned_cond(&mut self, c: &Expr, then: bool) {
+        if then {
+            for (path, ty, tags) in self.held_tags(c) {
+                self.owned_fact(&path, ty, &|t| tags.contains(&t));
+            }
+            return;
+        }
         let (mut stack, mut atoms) = (vec![c], Vec::new());
         while let Some(e) = stack.pop() {
             match &e.kind {
-                ExprKind::Logic { op, lhs, rhs } if !then || *op == LogicOp::And => stack.extend([&**rhs, &**lhs]),
+                ExprKind::Logic { lhs, rhs, .. } => stack.extend([&**rhs, &**lhs]),
                 _ => atoms.extend(tag_atom(e)),
             }
         }
@@ -81,15 +99,41 @@ impl V<'_> {
             let Some(paths) = Path::of_expr(&self.aliases, q) else { continue };
             let root = paths.first().map(|p| p.root);
             // Of a `Pick` (its alias), the paths of its alts: no fact, a root still made opaque.
-            match (then, one, Path::one(paths)) {
-                (true, _, Some(path)) => self.owned_fact(&path, q.ty, &|t| t == k),
-                (false, true, Some(path)) => self.owned_fact(&path, q.ty, &|t| t != k),
-                (false, false, _) => {
+            match (one, Path::one(paths)) {
+                (true, Some(path)) => self.owned_fact(&path, q.ty, &|t| t != k),
+                (false, _) => {
                     if let Some(n) = root.and_then(|r| self.owned_here(r)) {
                         self.owned_opaque(n);
                     }
                 }
-                (_, _, None) => {}
+                (true, None) => {}
+            }
+        }
+    }
+
+    /// Where the condition `c` holds, the tags each place of an atom in it
+    /// may hold, of its type (V-11): of an atom `tag(q) == k`, `k`; of
+    /// `&&`, those of both sides (of a place twice, each, [`V::owned_fact`]
+    /// keeping the tags of both); of `||`, their join, the places of both
+    /// sides of the tags of either (as at a join of paths); of another
+    /// expression, none. Of a `Pick` (its alias), the paths of its alts:
+    /// none. O(a²) of the `a` atoms of `c`.
+    fn held_tags(&self, c: &Expr) -> Vec<(Path, CTy, Vec<u32>)> {
+        match &c.kind {
+            ExprKind::Logic { op: LogicOp::And, lhs, rhs } => [self.held_tags(lhs), self.held_tags(rhs)].concat(),
+            ExprKind::Logic { op: LogicOp::Or, lhs, rhs } => {
+                let (left, right) = (meet(self.held_tags(lhs)), meet(self.held_tags(rhs)));
+                let join = |(path, ty, mut tags): (Path, CTy, Vec<u32>)| {
+                    let (.., more) = right.iter().find(|r| r.0 == path)?;
+                    tags.extend(more);
+                    Some((path, ty, tags))
+                };
+                left.into_iter().filter_map(join).collect()
+            }
+            _ => {
+                let Some((q, k)) = tag_atom(c) else { return Vec::new() };
+                let path = Path::of_expr(&self.aliases, q).and_then(Path::one);
+                path.map(|p| (p, q.ty, vec![k])).into_iter().collect()
             }
         }
     }
