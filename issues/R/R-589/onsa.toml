@@ -1,0 +1,13 @@
+[package]
+name = "p"
+edition = "2026"
+
+[export]
+prefix = "pf_"
+
+[targets.c]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+provides = ["Alloc"]

@@ -1,0 +1,23 @@
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn f1(move v: Option[Q]) -> U32 uses {Alloc} {
+  match move v {
+    Some(Q.D) | None => 100,
+    _ => 400,
+  }
+}
+
+test "f1" {
+  assert f1(Some(Q.D)) == 100
+  assert f1(None) == 100
+  assert f1(Some(Q.A(1))) == 400
+  assert f1(Some(Q.C(bz(2)))) == 400
+}

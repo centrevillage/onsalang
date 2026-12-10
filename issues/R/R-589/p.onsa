@@ -1,0 +1,22 @@
+pub enum Q {
+  A(U32),
+  B(U32),
+  C(Buf[F32]),
+  D,
+}
+
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn g1(move q: Q, k: U32) -> U32 uses {Alloc} {
+  match move q {
+    Q.A(n) => n + k,
+    _ => 7,
+  }
+}
+
+@export
+pub fn tot() -> U32 uses {Alloc} {
+  g1(Q.C(bz(3)), 1) + g1(Q.D, 2)
+}
