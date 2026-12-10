@@ -1,0 +1,74 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§15.1", "§18.1"]
+// fixes = 1
+
+// S-1316 (b), §3.1, §15.1, §18.1: a path in a body that starts with the module's own name or the package's
+// own name is E0302 (`main.other()` in `main.onsa`, `fx.util.helper()` in the package `fx`), and the candidate
+// takes that part off (`other()`; `use util` and `util.helper()`). A parenthesis does not change what a name
+// is, so the same path with its head in parentheses (`(main).other()`, `(fx).main.other()`,
+// `(fx).util.helper()`) is the same E0302 with the same number of candidates, and the candidate takes
+// the parentheses off with the head: what is left of `(main).other()` is `other()`, not `()other()` or
+// `(other)()`, which are errors of the syntax stage (§18.1: a candidate leaves none). A parenthesis that
+// is outside the path stays (`(main.other())` is `(other())`). Each function has one error. The bare
+// forms and `(main.other())` are the control: they pass now. The same forms of the module `util` are in
+// util.onsa. What the spec promises of a candidate is that it leaves no error of its unit, which the
+// runner checks for every candidate; the number of candidates (`fixes = 1`) and the fixed text are the
+// implementation's to write (UPDATE_GOLDEN=1), and no two candidates here insert at the same place.
+
+use util
+pub fn other() -> I32 {
+  1
+}
+
+pub fn twice(x: I32) -> I32 {
+  x * 2
+}
+
+pub fn bare_module_name() -> I32 {
+  other()                                      //~ E0302
+}
+
+pub fn parenthesized_module_name() -> I32 {
+  other()                                    //~ E0302
+}
+
+pub fn twice_parenthesized_module_name() -> I32 {
+  other()                                  //~ E0302
+}
+
+pub fn bare_package_and_module_name() -> I32 {
+  other()                                   //~ E0302
+}
+
+pub fn parenthesized_package_and_module_name() -> I32 {
+  other()                                 //~ E0302
+}
+
+pub fn parenthesized_package_name_and_other_module() -> I32 {
+  util.helper()                                //~ E0302
+}
+
+pub fn the_parenthesis_outside_the_path() -> I32 {
+  (other())                                    //~ E0302
+}
+
+pub fn parenthesized_in_an_argument() -> I32 {
+  twice(other())                             //~ E0302
+}
+
+pub fn parenthesized_in_a_sum() -> I32 {
+  other() + other()                          //~ E0302
+}
+
+pub fn parenthesized_in_a_branch(c: Bool) -> I32 {
+  if c {
+    other()                                  //~ E0302
+  } else {
+    other()
+  }
+}
+
+pub fn the_right_form() -> I32 {
+  other() + twice(other())
+}

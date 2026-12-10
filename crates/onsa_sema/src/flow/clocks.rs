@@ -132,7 +132,7 @@ pub(crate) fn finish_flow(
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
         a.diagnostics.extend(unused);
     }
-    let diag = Diagnostic::first_in_file([w.diag, m.diag, fcx.held].into_iter().flatten());
+    let diag = Diagnostic::first_in_file([w.diag, m.diag, fcx.held].into_iter().flatten(), ast.bare());
     let diag = diag.or(w.inout_call);
     if let Some(d) = diag {
         a.diagnostics.push(d);

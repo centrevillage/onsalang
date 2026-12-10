@@ -7,7 +7,7 @@
 // arguments of a call, the join of the operands, the declared clock of a name; §18.1: of the errors left in a unit the first by position, and "読めなかった部分は誤りの型として扱い、それを使う側には
 // 診断を出さない"): the E0810 of a function value is not a failed clock rule. The clock of an expression that holds a function type is the clock its rule gives (`apply(F, x)` is at `sample` because
 // `x` is, `apply(F, p)` at `block`, `apply(F, 1.0)` a constant), so the checks outside it that read the clock are made, and the first error by position is reported: an outer error starts at or before
-// the expression it holds, so it is the one reported over the E0810 of the function value inside it (`x * (apply(F, x) at block)` is the E0815 of the `at`, not the E0810 of `F`). The outer errors
+// the expression it holds, so it is the one reported over the E0810 of the function value inside it (`x * (apply(F, x) at block)` is the E0815 of the `at`, not the E0810 of `F`). The parentheses of an expression at the ends of a range are not counted (§18.1, S-1317), so `(KS.k * x) at block` and `(mk(x).k) at block` report the E0810 that starts where the `at` does and ends first. The outer errors
 // here are the ones that read a clock: `at` that makes a value slower (E0815), the first argument of a delay (E0813) and its `init` (E0815), the argument of a call of a function that is not `rt`
 // (E0815) and of an input of a flow that is slower (E0815). One error per flow (§18.1), so each form is a flow of its own. W7-05 U2/t (`fixes = 0`, S-152): the E0813 of the delay with an
 // E0810 inside its first argument (`prev~(apply(F, p))`) or in the `let` that its caret name reads (`prev~(^q)`) has no candidate, although the first argument of a delay has one now whatever the expression is
@@ -68,11 +68,11 @@ pub flow at_slower_over_a_sum(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow at_slower_over_a_constant_with_a_function(x: F32 at sample) -> F32 at sample {
-  (KS.k * x) at block                               //~ E0815
+  (KS.k * x) at block                               //~ E0810
 }
 
 pub flow at_slower_over_the_field_of_a_call(x: F32 at sample) -> F32 at sample {
-  (mk(x).k) at block                                //~ E0815
+  (mk(x).k) at block                                //~ E0810
 }
 
 pub flow at_slower_over_an_element_of_a_constant(x: F32 at sample) -> F32 at sample {

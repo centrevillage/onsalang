@@ -63,6 +63,7 @@ pub(crate) fn lower(cst: &Cst, text: &str, literals: &Literals) -> (Ast, AstMap)
             l.ast.root.push(id);
         }
     }
+    l.ast.bare = l.ast.made_bare();
     (l.ast, l.map)
 }
 

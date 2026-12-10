@@ -12,6 +12,7 @@
 //! together. Their ranges come from the tokens of the CST (R-86): both ends of
 //! an edit lie on token boundaries, which [`contract`] checks.
 
+mod bare;
 mod codes;
 pub mod hash;
 pub mod internal;
@@ -24,6 +25,7 @@ pub mod unsupported;
 
 use std::collections::BTreeMap;
 
+pub use bare::Bare;
 pub use codes::{Category, Code, FixRule, NoteRule, Stage};
 pub use quote::cut;
 pub use repeat::{first_repeat, repeated};
@@ -280,56 +282,69 @@ impl Diagnostic {
     }
 
     /// The order of the diagnostics of one file: the part of [`printed_order`]
-    /// in one file (§18.1, S-234, S-281): start, end, code, message. Of the
-    /// diagnostics of one unit, the driver reports the first in this order
-    /// (`onsa_driver::reduce`), also when one failure of the parser is read as
-    /// more than one form.
+    /// in one file (§18.1, S-234, S-281): start, end, code, message.
     pub fn order_in_file(&self) -> (u32, u32, &str, &str) {
-        let (start, end) = Self::place(self.span);
+        (self.span.start, self.span.end, self.code.as_str(), self.message.as_str())
+    }
+
+    /// The order in which the first of the diagnostics of one unit is chosen
+    /// (§18.1): [`Diagnostic::order_in_file`] with the place of
+    /// [`Diagnostic::place`]. Of the diagnostics of one unit, the driver
+    /// reports the first in this order (`onsa_driver::reduce`), also when one
+    /// failure of the parser is read as more than one form.
+    pub fn choice_order(&self, bare: &Bare) -> (u32, u32, &str, &str) {
+        let (start, end) = Self::place(self.span, bare);
         (start, end, self.code.as_str(), self.message.as_str())
     }
 
-    /// The part of [`Diagnostic::order_in_file`] a place decides.
-    fn place(span: Span) -> (u32, u32) {
-        (span.start, span.end)
+    /// The part of [`Diagnostic::choice_order`] a place decides (§18.1,
+    /// S-1317): the start and the end of `span`, where the parentheses of an
+    /// expression of `bare` at them are not counted (`(mk(x).k) at block`
+    /// starts where `mk(x)` does). The one definition of it.
+    fn place(span: Span, bare: &Bare) -> (u32, u32) {
+        if bare.file != Some(span.file) {
+            return (span.start, span.end);
+        }
+        let start = Bare::find(&bare.starts, span.start).unwrap_or(span.start);
+        (start, Bare::find(&bare.ends, span.end).unwrap_or(span.end))
     }
 
     /// Whether every diagnostic at `a` comes before every one at `b` in
-    /// [`Diagnostic::order_in_file`], whatever their codes and messages: a
+    /// [`Diagnostic::choice_order`], whatever their codes and messages: a
     /// check that keeps the first need not make one at `b`.
-    pub fn place_before(a: Span, b: Span) -> bool {
-        Self::place(a) < Self::place(b)
+    pub fn place_before(a: Span, b: Span, bare: &Bare) -> bool {
+        Self::place(a, bare) < Self::place(b, bare)
     }
 
     /// The order of the diagnostics of one unit (§18.1, S-214): the earliest
-    /// check stage, wherever it is, then [`Diagnostic::order_in_file`]; a
+    /// check stage, wherever it is, then [`Diagnostic::choice_order`]; a
     /// diagnostic of no check stage is last. A check reports the first of a
     /// unit in this order (`onsa_syntax::units::Units::choose`), and a stage
     /// that keeps one diagnostic of an item keeps the first in it.
-    pub fn unit_order(&self) -> (usize, (u32, u32, &str, &str)) {
-        (self.stage.check_rank().unwrap_or(usize::MAX), self.order_in_file())
+    pub fn unit_order(&self, bare: &Bare) -> (usize, (u32, u32, &str, &str)) {
+        (self.stage.check_rank().unwrap_or(usize::MAX), self.choice_order(bare))
     }
 
-    /// The first of `self` and `other` in [`Diagnostic::order_in_file`];
+    /// The first of `self` and `other` in [`Diagnostic::choice_order`];
     /// `self` of two at one place. The one test of the order of two.
-    pub fn earlier(self, other: Diagnostic) -> Diagnostic {
-        if other.order_in_file() < self.order_in_file() { other } else { self }
+    pub fn earlier(self, other: Diagnostic, bare: &Bare) -> Diagnostic {
+        if other.choice_order(bare) < self.choice_order(bare) { other } else { self }
     }
 
     /// Keeps in `slot` the first of its diagnostic and `d` (§18.1), its own
     /// of two at one place: a check that walks on past an error reports the
     /// first.
-    pub fn keep_first(slot: &mut Option<Diagnostic>, d: Diagnostic) {
+    pub fn keep_first(slot: &mut Option<Diagnostic>, d: Diagnostic, bare: &Bare) {
         *slot = Some(match slot.take() {
-            Some(old) => old.earlier(d),
+            Some(old) => old.earlier(d, bare),
             None => d,
         });
     }
 
-    /// The first of `ds` in the order of the file (§18.1), the earlier in
-    /// `ds` of two at one place.
-    pub fn first_in_file(ds: impl IntoIterator<Item = Diagnostic>) -> Option<Diagnostic> {
-        ds.into_iter().reduce(Diagnostic::earlier)
+    /// The first of `ds` in [`Diagnostic::choice_order`] (§18.1), the
+    /// earlier in `ds` of two at one place.
+    pub fn first_in_file(ds: impl IntoIterator<Item = Diagnostic>, bare: &Bare) -> Option<Diagnostic> {
+        ds.into_iter().reduce(|a, b| a.earlier(b, bare))
     }
 
     pub fn with_found(mut self, found: impl Into<String>) -> Diagnostic {
@@ -789,24 +804,58 @@ mod tests {
         let at =
             |start, code, message: &str| Diagnostic::new(Stage::Flow, code, Span::new(FileId(0), start, 9), message);
         let shown = |d: &Option<Diagnostic>| d.as_ref().map(|d| (d.span.start, d.message.clone()));
-        let mut slot = None;
-        Diagnostic::keep_first(&mut slot, at(5, Code::E0811, "b"));
-        Diagnostic::keep_first(&mut slot, at(7, Code::E0811, "c"));
+        let (mut slot, none) = (None, &Bare::default());
+        Diagnostic::keep_first(&mut slot, at(5, Code::E0811, "b"), none);
+        Diagnostic::keep_first(&mut slot, at(7, Code::E0811, "c"), none);
         assert_eq!(shown(&slot), Some((5, "b".into())), "a later one is dropped");
-        Diagnostic::keep_first(&mut slot, at(5, Code::E0811, "a"));
+        Diagnostic::keep_first(&mut slot, at(5, Code::E0811, "a"), none);
         assert_eq!(shown(&slot), Some((5, "a".into())), "at one place, the order of the code and the message");
         let kept = slot.clone().map(|d| d.with_found("kept"));
         let mut slot = kept;
-        Diagnostic::keep_first(&mut slot, at(5, Code::E0811, "a"));
+        Diagnostic::keep_first(&mut slot, at(5, Code::E0811, "a"), none);
         assert_eq!(slot.and_then(|d| d.found), Some("kept".into()), "of two the same, the one kept");
         let ds = || {
             [at(3, Code::E0811, "x").with_found("1"), at(2, Code::E0811, "y"), at(2, Code::E0811, "y").with_found("3")]
         };
-        let first = Diagnostic::first_in_file(ds()).unwrap();
+        let first = Diagnostic::first_in_file(ds(), none).unwrap();
         assert_eq!((first.span.start, first.found), (2, None), "the earlier in the list of two the same");
-        assert!(Diagnostic::first_in_file([]).is_none());
+        assert!(Diagnostic::first_in_file([], none).is_none());
         let [x, y, _] = ds();
-        assert_eq!(x.earlier(y).span.start, 2);
+        assert_eq!(x.earlier(y, none).span.start, 2);
+    }
+
+    /// §18.1 (S-1317): the choice of a unit's diagnostic does not count the parentheses of an expression at the ends
+    /// of a range, redundant or not, and leaves the ranges and the printed order as they are.
+    #[test]
+    fn the_choice_does_not_count_the_parentheses_of_an_expression_at_the_ends_of_a_range() {
+        let f = FileId(0);
+        let d = |start, end, code| Diagnostic::new(Stage::Flow, code, Span::new(f, start, end), "m");
+        let first = |ds: Vec<Diagnostic>, bare: &Bare| {
+            let first = Diagnostic::first_in_file(ds, bare).unwrap();
+            (first.code, first.span.start, first.span.end)
+        };
+        // `mk(x).k at block` and `(mk(x).k) at block`: the E0810 of `mk(x)` and the E0815 of the `at`.
+        let bare_form = vec![d(0, 16, Code::E0815), d(0, 5, Code::E0810)];
+        assert_eq!(first(bare_form, &Bare::default()), (Code::E0810, 0, 5));
+        let pair = Bare::new([(Span::new(f, 0, 9), Span::new(f, 1, 8))]);
+        assert_eq!(first(vec![d(0, 18, Code::E0815), d(1, 6, Code::E0810)], &Bare::default()), (Code::E0815, 0, 18));
+        assert_eq!(
+            first(vec![d(0, 18, Code::E0815), d(1, 6, Code::E0810)], &pair),
+            (Code::E0810, 1, 6),
+            "the range stays"
+        );
+        // `(mk(x).k + x) at block`: parentheses that are not redundant are not counted either.
+        let sum = Bare::new([(Span::new(f, 0, 13), Span::new(f, 1, 12))]);
+        assert_eq!(first(vec![d(0, 22, Code::E0815), d(1, 6, Code::E0810)], &sum), (Code::E0810, 1, 6));
+        // `((a) + b)`: to the innermost expression, at the start and at the end.
+        let nested = Bare::new([(Span::new(f, 0, 9), Span::new(f, 1, 8)), (Span::new(f, 1, 4), Span::new(f, 2, 3))]);
+        assert_eq!(Diagnostic::place(Span::new(f, 0, 9), &nested), (2, 8));
+        assert_eq!(Diagnostic::place(Span::new(f, 1, 4), &nested), (2, 3));
+        assert_eq!(Diagnostic::place(Span::new(f, 5, 8), &nested), (5, 8), "no parentheses at the ends");
+        assert!(Diagnostic::place_before(Span::new(f, 0, 9), Span::new(f, 3, 4), &nested));
+        // Another file's range is read as it is, and the printed order is that of the ranges.
+        assert_eq!(Diagnostic::place(Span::new(FileId(1), 0, 9), &nested), (0, 9));
+        assert_eq!(d(0, 18, Code::E0815).order_in_file(), (0, 18, "E0815", "m"));
     }
 
     #[test]

@@ -12,6 +12,11 @@ use crate::resolve::{Builtin, DepTarget, Entity, Modules, NameKind, Owner, Resol
 
 /// The tables a path outside a `use` reads after its head.
 pub(crate) type Names<'a> = (&'a HashMap<String, Entity>, &'a [Def], &'a HashMap<BuiltinTy, TyId>);
+
+/// A path outside a `use`, and where its first `k` names start as written
+/// (`(main).other`: at the `(`, §3.1), for the candidate that takes them
+/// off; none where they start at its first name (a type, a pattern).
+pub(crate) type Written<'a> = (&'a Path, Option<&'a dyn Fn(usize) -> u32>);
 use crate::ty::{BuiltinTy, TyId};
 
 /// The rule of a path or a `use` that names its own module (§15.1, S-673,
@@ -102,7 +107,7 @@ impl Modules {
     /// of the head added (after the package name taken off), the own name
     /// taken off. A reading is given when the path is then read whole
     /// ([`Modules::body_fix`]); with none, the rule shows the form.
-    fn not_in_body(&self, from: ModId, path: &Path, names: Names<'_>) -> ResolveError {
+    fn not_in_body(&self, from: ModId, (path, starts): Written, names: Names<'_>) -> ResolveError {
         let segs = &path.segments;
         let head = &segs[0];
         let is_head = self.head(from, &head.name);
@@ -133,7 +138,7 @@ impl Modules {
         // reading is of a path that is not read whole.
         let (mut fix, mut cycle) = (None, None);
         for (k, entity) in readings {
-            match self.body_fix(from, path, k, entity, names) {
+            match self.body_fix(from, (path, starts), k, entity, names) {
                 Ok(f) => fix = Some(f),
                 Err(Some(c)) => cycle = Some(c),
                 Err(None) => continue,
@@ -195,7 +200,7 @@ impl Modules {
     pub(crate) fn body_fix(
         &self,
         from: ModId,
-        path: &Path,
+        (path, starts): Written,
         k: usize,
         entity: Option<Entity>,
         names: Names<'_>,
@@ -228,7 +233,8 @@ impl Modules {
         if k > 0 {
             let names: Vec<&str> = segs[..k].iter().map(|s| s.name.as_str()).collect();
             title.push(format!("take off `{}.`", names.join(".")));
-            edits.push(Edit::delete(Span::new(file, segs[0].span.start, seg.span.start)));
+            let start = starts.map_or(segs[0].span.start, |s| s(k));
+            edits.push(Edit::delete(Span::new(file, start, seg.span.start)));
         }
         if let Some(added) = add {
             title.push(format!("add `use {added}`"));
@@ -456,7 +462,7 @@ impl Modules {
     pub fn resolve_path(&self, from: ModId, path: &Path, names: Names<'_>) -> Result<Entity, ResolveError> {
         let first = &path.segments[0];
         let Some(head) = self.lookup(from, &first.name, names.0) else {
-            return Err(self.head_error(from, path, names));
+            return Err(self.head_error(from, (path, None), names));
         };
         match self.members(head, &path.segments[1..], from, names) {
             (_, Some(err)) => Err(err),
@@ -467,10 +473,10 @@ impl Modules {
     /// The error of the head of `path` in the body of `from` that
     /// [`Self::lookup`] does not find: a name held as an error (§18.1), or
     /// one not in the body, with the candidate of the whole path.
-    pub(crate) fn head_error(&self, from: ModId, path: &Path, names: Names<'_>) -> ResolveError {
+    pub(crate) fn head_error(&self, from: ModId, (path, starts): Written, names: Names<'_>) -> ResolveError {
         match self.held_as_error(from, &path.segments[0].name) {
             true => ResolveError::Failed,
-            false => self.not_in_body(from, path, names),
+            false => self.not_in_body(from, (path, starts), names),
         }
     }
 

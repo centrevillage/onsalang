@@ -16,7 +16,7 @@
 //! the names stage holds as an error stops it with no diagnostic (S-692).
 
 use onsa_diag::{Code, Diagnostic, Edit, Fix, Span, Stage};
-use onsa_syntax::ast::{ExprId, ExprKind, Ident, PatId, Path, TypeArgList};
+use onsa_syntax::ast::{Ast, ExprId, ExprKind, Ident, PatId, Path, TypeArgList};
 use onsa_syntax::constexpr::NameChain;
 pub(super) use onsa_syntax::constexpr::{path_of, span_of};
 
@@ -52,6 +52,60 @@ pub(super) enum Place {
     /// (§4.5); the walk records what it finds, but a method named through
     /// its type, neither of them (E0308).
     TypeOrValue,
+}
+
+/// The names of a chain from its head as the walk reads them (§4.5), with
+/// the node of each in an expression ([`NameChain`]); none in a hole of a
+/// string, a pattern or a struct literal, whose paths take no parentheses.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Names<'n> {
+    pub segs: &'n [&'n Ident],
+    nodes: &'n [ExprId],
+}
+
+impl<'n> Names<'n> {
+    pub fn new(segs: &'n [&'n Ident], nodes: &'n [ExprId]) -> Names<'n> {
+        Names { segs, nodes }
+    }
+
+    /// Its first `k` names.
+    pub fn first(self, k: usize) -> Names<'n> {
+        Names { segs: &self.segs[..k], nodes: &self.nodes[..k.min(self.nodes.len())] }
+    }
+
+    pub fn last(self) -> &'n Ident {
+        self.segs[self.segs.len() - 1]
+    }
+
+    /// The node of its last name; none out of an expression.
+    fn node(self) -> Option<ExprId> {
+        self.nodes.get(self.segs.len() - 1).copied()
+    }
+
+    /// Its span as written ([`NameChain::span`]): that of the node of its
+    /// last name, which has the parentheses of the names before it (`(K).x`)
+    /// and not its own (S-1316); out of an expression, from its first name
+    /// to its last.
+    pub fn span(self, ast: &Ast) -> Span {
+        self.node().map_or_else(|| span_of(self.segs), |e| ast.expr(e).span)
+    }
+
+    /// Its span as written with its own parentheses ([`Ast::outer_span`]):
+    /// a candidate that takes it off takes them too (`(main).other()` is
+    /// `other()`, §3.1).
+    pub fn written(self, ast: &Ast) -> Span {
+        self.node().map_or_else(|| span_of(self.segs), |e| ast.outer_span(e))
+    }
+
+    /// Its path, of the span [`Names::span`].
+    pub fn path(self, ast: &Ast) -> Path {
+        Path { segments: self.segs.iter().map(|&s| s.clone()).collect(), span: self.span(ast) }
+    }
+
+    /// Its names, in a message ([`Path::dotted`]).
+    pub fn dotted(self) -> String {
+        path_of(self.segs).dotted()
+    }
 }
 
 /// Where the head of a chain ends ([`Walker::head`]).
@@ -98,7 +152,7 @@ impl<'a> Walker<'a> {
                     let ExprKind::Field { name, .. } = &self.ast.expr(*base).kind else {
                         onsa_diag::internal::bug(Some(args.span), "type arguments after no name (E0002, §6.1)")
                     };
-                    self.member_args(e, &[name], args);
+                    self.member_args(e, Names::new(&[name], &[]), args);
                     Ok(())
                 }
                 _ => self.expr(e),
@@ -144,13 +198,15 @@ impl<'a> Walker<'a> {
             Some(r) => return Head::Done((vec![r], None)),
             None => {}
         }
-        if let Some(f) = self.effect_var(segs, Some(place)) {
+        let n = Names::new(segs, nodes);
+        if let Some(f) = self.effect_var(n, Some(place)) {
             return Head::Done((Vec::new(), Some(f)));
         }
         if let Some(b) = self.flow_name(&head.name) {
             return Head::Done(self.flow_builtin(b, segs, place));
         }
-        match self.a.path_head(self.m, &path_of(segs), self.self_ty) {
+        let starts = |k| n.first(k).written(self.ast).start;
+        match self.a.path_head(self.m, (&n.path(self.ast), Some(&starts)), self.self_ty) {
             Ok((first, owner)) => Head::Item(first, owner),
             Err(ResolveError::Failed) => Head::Done((Vec::new(), Some(Fail::Held))),
             Err(ResolveError::NotFound { .. }) => Head::NotFound,
@@ -170,10 +226,11 @@ impl<'a> Walker<'a> {
         };
         let a = self.a;
         // `panic` is called, and is no value (§6.1, S-887).
+        let n = Names::new(segs, nodes);
         if first == PANIC
             && !(segs.len() == 1 && matches!(place, Place::Callee(_) | Place::DotCallee | Place::Instance(_)))
         {
-            return (Vec::new(), Some(Fail::Report(Self::panic_as_a_value(segs))));
+            return (Vec::new(), Some(Fail::Report(self.panic_as_a_value(n))));
         }
         let typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.m);
         let (err, owner, of) = (typed.err, typed.owner, typed.at);
@@ -194,8 +251,8 @@ impl<'a> Walker<'a> {
                 // A method of a builtin type with a name after it is no value
                 // either (`Str.len.zz`, as `P.get.zz`).
                 let place = if at + 1 == segs.len() { place } else { Place::Value };
-                let called = self.builtin_called(of, &segs[..=at], place);
-                (self.qualified_variant(&path_of(segs), at, (of, owner)), called)
+                let called = self.builtin_called(of, n.first(at + 1), place);
+                (self.qualified_variant(n, at, (of, owner)), called)
             }
             _ => (None, None),
         };
@@ -216,21 +273,21 @@ impl<'a> Walker<'a> {
             None => {
                 out.push(PathRes::Item { entity: cur, owner });
                 let kind = NameKind::of(cur, &a.defs);
-                kind.and_then(|k| self.kind_fail(k, segs, place)).or_else(|| self.method_form(cur, segs, place))
+                kind.and_then(|k| self.kind_fail(k, n, place)).or_else(|| self.method_form(cur, n, place))
             }
             // A value, or the receiver of a method (what is no value there
             // is the types stage's error, unless the check does not read it;
             // in a constant expression, the reader's E0417, S-967); a method
             // named through its type is no value whatever follows it.
             Some(ResolveError::NotANamespace { .. }) if is_value(a, cur) => {
-                let method = self.method_form(cur, &segs[..at], Place::Value);
+                let method = self.method_form(cur, n.first(at), Place::Value);
                 if method.is_none() {
                     out.push(PathRes::Item { entity: cur, owner });
                 }
                 method
             }
             Some(ResolveError::NotANamespace { kind: Some(k), .. }) if !k.is_namespace() => {
-                Some(Fail::Report(self.no_namespace(&segs[..=at], k, cur)))
+                Some(Fail::Report(self.no_namespace(n.first(at + 1), k, cur)))
             }
             // What is no namespace before the method of a call (a namespace
             // with no such member is the E0302 below: `Alloc.x()`, R-300).
@@ -244,7 +301,7 @@ impl<'a> Walker<'a> {
             }
             Some(ResolveError::NotFound { .. }) if variant.is_some() => variant.map(Fail::Report),
             Some(ResolveError::NotFound { .. }) if called.is_some() => called,
-            Some(err) => Some(self.no_member(err, segs, nodes, place, (at, of, owner))),
+            Some(err) => Some(self.no_member(err, n, place, (at, of, owner))),
         };
         // A chain held as an error has no record, as one held at its head
         // (`BodyNames`): the types stage stops at its head.
@@ -259,9 +316,9 @@ impl<'a> Walker<'a> {
     /// as the member of a type is; a name its bounds do not give is not
     /// found, of a parameter whose bounds were all read (§18.1).
     fn type_param(&self, param: u32, segs: &[&Ident], nodes: &[ExprId], place: Place) -> (Vec<PathRes>, Option<Fail>) {
-        let head = vec![PathRes::TypeParam(param)];
+        let (head, n) = (vec![PathRes::TypeParam(param)], Names::new(segs, nodes));
         let Some(name) = segs.get(1) else {
-            let kind = self.kind_fail(NameKind::Type, segs, place);
+            let kind = self.kind_fail(NameKind::Type, n, place);
             return (head, Some(kind.unwrap_or_else(|| self.not_found(segs[0]))));
         };
         let g = &self.generics[param as usize];
@@ -274,10 +331,7 @@ impl<'a> Walker<'a> {
             }
             let float = bounds.iter().any(|&b| implies(b, Bound::Float));
             let d = ResolveError::NotFound { name: name.name.clone(), span: name.span }.into_diagnostic();
-            let d = match (
-                float.then(|| self.float_min(segs, 1, nodes, place)).flatten(),
-                member_note(&g.name, &name.name),
-            ) {
+            let d = match (float.then(|| self.float_min(n, 1, place)).flatten(), member_note(&g.name, &name.name)) {
                 (Some(fix), _) => d.with_fix(fix),
                 (None, Some(note)) => d.with_rule(note),
                 (None, None) => d,
@@ -285,7 +339,7 @@ impl<'a> Walker<'a> {
             return (head, Some(Fail::Report(d)));
         };
         // Up to the member, a value, whose fields and methods may follow.
-        let (at, place_at) = if segs.len() == 2 { (segs, place) } else { (&segs[..2], Place::Value) };
+        let (at, place_at) = if segs.len() == 2 { (n, place) } else { (n.first(2), Place::Value) };
         let entity = Entity::Member(member);
         let kind = NameKind::of(entity, &self.a.defs);
         let fail =
@@ -293,17 +347,17 @@ impl<'a> Walker<'a> {
         (vec![head[0].clone(), PathRes::BoundMember { param, member }], fail)
     }
 
-    /// The error `err` of `segs[at]`, no member of `of` as written (`owner`):
-    /// after a float type, with the candidate of `MIN`.
+    /// The error `err` of the name `at` of `n`, no member of `of` as written
+    /// (`owner`): after a float type, with the candidate of `MIN`.
     fn no_member(
         &self,
         err: ResolveError,
-        segs: &[&Ident],
-        nodes: &[ExprId],
+        n: Names,
         place: Place,
         (at, of, owner): (usize, Entity, Option<TyId>),
     ) -> Fail {
-        let fail = match self.member_error(&path_of(&segs[..=at]), self.written(err, &segs[..=at], owner)) {
+        let segs = n.segs;
+        let fail = match self.member_error(&path_of(&segs[..=at]), self.written(err, n.first(at + 1), owner)) {
             Fail::Report(d) => Fail::Report(match (self.a.default_note(of, &segs[at].name), of) {
                 (Some(note), _) => d.with_rule(note),
                 // S-1112: the E0302 of an absent `process_inplace` (R-480) is of the names stage.
@@ -313,41 +367,41 @@ impl<'a> Walker<'a> {
             fail => fail,
         };
         let float = builtin_ty(self.a, of).is_some_and(|t| matches!(self.a.types.get(t), Ty::Float(_)));
-        match (fail, float.then(|| self.float_min(segs, at, nodes, place)).flatten()) {
+        match (fail, float.then(|| self.float_min(n, at, place)).flatten()) {
             (Fail::Report(d), Some(fix)) => Fail::Report(d.with_fix(fix)),
             (fail, _) => fail,
         }
     }
 
-    /// The candidate of the E0302 of `MIN` at `segs[at]` after a float type
-    /// or a `T: Float`, `-F32.MAX` (§6.6), in parentheses where a prefix form
-    /// takes them or after a `-` (`--` is no prefix, §3.1): none of another
+    /// The candidate of the E0302 of `MIN`, the name `at` of `n`, after a
+    /// float type or a `T: Float`, `-F32.MAX` (§6.6), in parentheses where a
+    /// prefix form takes them or after a `-` (`--` is no prefix, §3.1),
+    /// before the parentheses of the type (`-(F32).MAX`): none of another
     /// name, at a place that takes no such form (a callee, a hole of a
     /// string), and in a constant expression of §4.5, which has no float.
-    fn float_min(&self, segs: &[&Ident], at: usize, nodes: &[ExprId], place: Place) -> Option<Fix> {
+    fn float_min(&self, n: Names, at: usize, place: Place) -> Option<Fix> {
+        let (segs, ty) = (n.segs, n.first(at));
         let last = at + 1 == segs.len();
         if segs[at].name != MIN || self.in_const || (last && place != Place::Value) {
             return None;
         }
-        let slot = slot_of(self.ast, self.root, *nodes.get(at)?)?.slot;
-        let (head, name) = (segs[0].span, segs[at].span);
+        let slot = slot_of(self.ast, self.root, *n.nodes.get(at)?)?.slot;
+        let (head, name) = (ty.written(self.ast), segs[at].span);
         let wraps = slot.wraps(Form::Prefix) || self.text[..head.start as usize].ends_with('-');
         let (open, close) = if wraps { ("(-", ")") } else { ("-", "") };
-        let text = format!("{open}{}.{MAX}{close}", self.src(span_of(&segs[..at])));
+        let text = format!("{open}{}.{MAX}{close}", self.src(head));
         let edits = vec![Edit::insert(head.file, head.start, open), Edit::replace(name, format!("{MAX}{close}"))];
         Some(Fix::new(format!("write `{text}`"), edits))
     }
 
     /// E0308 for `panic` at the place of a value, or with a name after it
-    /// (`segs`, §6.1): it has no type to be a value of.
-    fn panic_as_a_value(segs: &[&Ident]) -> Diagnostic {
+    /// (`n`, §6.1): it has no type to be a value of.
+    fn panic_as_a_value(&self, n: Names) -> Diagnostic {
         let message = "`panic` is no value: it can only be called";
-        Diagnostic::new(Stage::Names, Code::E0308, span_of(segs), message)
-            .with_found(segs.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join("."))
-            .with_rule(
-                "call it as `panic(\"…\")`; a function value that panics is an anonymous function \
+        Diagnostic::new(Stage::Names, Code::E0308, n.span(self.ast), message).with_found(n.dotted()).with_rule(
+            "call it as `panic(\"…\")`; a function value that panics is an anonymous function \
                  with its result type written, `fn(x: I32) -> I32 { panic(\"…\") }` (§6.1)",
-            )
+        )
     }
 
     /// The error of a path that did not resolve (`err`): none for what the
@@ -373,9 +427,9 @@ impl<'a> Walker<'a> {
     /// constant expression, where a variant is no constant), with the type
     /// arguments of the qualifier after it (`None::[I32]`): those written
     /// after the type, or those of the type an alias stands for (`alias`).
-    fn qualified_variant(&self, path: &Path, at: usize, (of, alias): (Entity, Option<TyId>)) -> Option<Diagnostic> {
+    fn qualified_variant(&self, n: Names, at: usize, (of, alias): (Entity, Option<TyId>)) -> Option<Diagnostic> {
         let a = self.a;
-        let name = &path.segments[at];
+        let name = n.segs[at];
         let variant = a.prelude.get(&name.name).copied()?;
         let (Entity::Def(ty), Entity::Variant(owner, _)) = (of, variant) else { return None };
         if ty != owner {
@@ -396,7 +450,8 @@ impl<'a> Walker<'a> {
         };
         let (Some(args), false) = (args, self.in_const) else { return Some(d) };
         let names = (&a.prelude, &a.defs[..], &a.builtin_key);
-        Some(match a.modules.body_fix(self.m, path, at, Some(variant), names) {
+        let starts = |k| n.first(k).written(self.ast).start;
+        Some(match a.modules.body_fix(self.m, (&n.path(self.ast), Some(&starts)), at, Some(variant), names) {
             Ok(fix) if args.is_empty() => d.with_fix(fix),
             Ok(fix) => {
                 let edits = [fix.edits(), &[Edit::insert(name.span.file, name.span.end, &args)]].concat();
@@ -446,13 +501,13 @@ impl<'a> Walker<'a> {
         (vec![PathRes::FlowBuiltin(b)], fail)
     }
 
-    /// The error `err` of the element after `segs[..len - 1]` as written,
-    /// when an alias or `Self` passed (`owner`): `Q.nope`, not the name of the
-    /// type it stands for (W4-04 U6).
-    fn written(&self, err: ResolveError, segs: &[&Ident], owner: Option<TyId>) -> ResolveError {
+    /// The error `err` of the last name of `n` as written, when an alias or
+    /// `Self` passed (`owner`): `Q.nope`, not the name of the type it stands
+    /// for (W4-04 U6).
+    fn written(&self, err: ResolveError, n: Names, owner: Option<TyId>) -> ResolveError {
         match err {
             ResolveError::NotFound { span, .. } if owner.is_some() => {
-                ResolveError::NotFound { name: self.src(span_of(segs)), span }
+                ResolveError::NotFound { name: self.src(n.span(self.ast)), span }
             }
             err => err,
         }
@@ -473,12 +528,12 @@ impl<'a> Walker<'a> {
     /// `segs`, a name that is neither a namespace nor a value (§15.1, §8.1):
     /// of a `.` after it, as in a heading (R-406), and of it alone at `place`
     /// (R-411); none for another path, and where `place` reads no value.
-    fn effect_var(&self, segs: &[&Ident], place: Option<Place>) -> Option<Fail> {
-        let g = self.generics.iter().find(|g| g.name == segs[0].name && matches!(g.kind, GenericKind::Effect))?;
+    fn effect_var(&self, n: Names, place: Option<Place>) -> Option<Fail> {
+        let g = self.generics.iter().find(|g| g.name == n.segs[0].name && matches!(g.kind, GenericKind::Effect))?;
         let kind = NameKind::of_generic(&g.kind);
-        match segs {
+        match n.segs {
             [head, next, ..] => Some(Fail::Report(crate::sig::member_error(head, next, kind).into_diagnostic())),
-            _ => self.kind_fail(kind, segs, place?),
+            _ => self.kind_fail(kind, n, place?),
         }
     }
 
@@ -493,7 +548,7 @@ impl<'a> Walker<'a> {
     fn item(&self, path: &Path, want: Want) -> Result<(Entity, Option<TyId>, Entity), Fail> {
         let a = self.a;
         let segs: Vec<&Ident> = path.segments.iter().collect();
-        let head = segs[0];
+        let (head, n) = (segs[0], Names::new(&segs, &[]));
         let error = |err| self.member_error(path, err);
         // A builtin name of a flow in a pattern (`prev(z) =>`, S-720).
         if let Some(b) = self.flow_name(&head.name) {
@@ -505,28 +560,28 @@ impl<'a> Walker<'a> {
             let kind = if matches!(r, PathRes::ConstParam(_)) { NameKind::ConstParam } else { NameKind::Type };
             // A type parameter is a type, and no struct (`T { x: 1 }`).
             let no_struct = || Fail::Report(not_a_struct(head.name.clone(), head.span));
-            return Err(self.want(kind, &segs, want).unwrap_or_else(no_struct));
+            return Err(self.want(kind, n, want).unwrap_or_else(no_struct));
         }
-        if let Some(f) = self.effect_var(&segs, None) {
+        if let Some(f) = self.effect_var(n, None) {
             return Err(f);
         }
         let (first, typed) = a.typed_path(self.m, path, self.self_ty).map_err(error)?;
         let at = typed.reached.len() + 1;
         match typed.err {
             // A pattern takes no type arguments (§4.5).
-            Some(err @ ResolveError::NotFound { .. }) => match self.qualified_variant(path, at, (typed.at, None)) {
+            Some(err @ ResolveError::NotFound { .. }) => match self.qualified_variant(n, at, (typed.at, None)) {
                 Some(d) => Err(Fail::Report(d)),
                 // An associated name of a builtin type (`F32.PI { x: 1 }`, R-302).
                 None => {
                     let member = (at + 1 == segs.len())
                         .then(|| crate::names::builtin_member(a, typed.at, &segs[at].name))
                         .flatten();
-                    match (member.and_then(|_| self.want(NameKind::Function, &segs, want)), member) {
+                    match (member.and_then(|_| self.want(NameKind::Function, n, want)), member) {
                         (Some(f), _) => Err(f),
                         (None, Some(BuiltinMember::Missing { feature })) => {
-                            Err(Fail::Report(self.missing_name(feature, &segs)))
+                            Err(Fail::Report(self.missing_name(feature, n)))
                         }
-                        (None, _) => Err(error(self.written(err, &segs[..=at], typed.owner))),
+                        (None, _) => Err(error(self.written(err, n.first(at + 1), typed.owner))),
                     }
                 }
             },
@@ -541,7 +596,7 @@ impl<'a> Walker<'a> {
                 // An item its flow does not generate (`Out`) is not found, whatever
                 // its kind: the E0302 of the types stage (§11.6, S-1087).
                 let absent = matches!(entity, Entity::Member(d) if a.not_generated(d).is_some());
-                match NameKind::of(entity, &a.defs).filter(|_| !absent).and_then(|k| self.want(k, &segs, want)) {
+                match NameKind::of(entity, &a.defs).filter(|_| !absent).and_then(|k| self.want(k, n, want)) {
                     Some(f) => Err(f),
                     None => Ok((entity, owner, end)),
                 }
@@ -560,7 +615,7 @@ impl<'a> Walker<'a> {
             return fail.map(Err);
         };
         let kind = NameKind::of(Entity::Member(member), &self.a.defs);
-        Some(match kind.and_then(|k| self.want(k, segs, want)) {
+        Some(match kind.and_then(|k| self.want(k, Names::new(segs, &[]), want)) {
             Some(f) => Err(f),
             None => Ok(PatRes::BoundMember { param, member }),
         })

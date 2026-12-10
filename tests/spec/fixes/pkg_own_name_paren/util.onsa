@@ -1,0 +1,23 @@
+// S-1316 (b), §15.1: the forms of main.onsa in the module `util`, whose own name is `util` (the own name of the
+// module, and the package name followed by the own absolute path of the module, go with the parentheses).
+// `util` takes nothing, so no `use` is added.
+
+pub fn helper() -> I32 {
+  2
+}
+
+pub fn bare_own_name() -> I32 {
+  util.helper()                                     //~ E0302
+}
+
+pub fn parenthesized_own_name() -> I32 {
+  (util).helper()                                   //~ E0302
+}
+
+pub fn bare_package_and_own_path() -> I32 {
+  fx.util.helper()                                  //~ E0302
+}
+
+pub fn parenthesized_package_and_own_path() -> I32 {
+  (fx).util.helper()                                //~ E0302
+}

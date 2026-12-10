@@ -435,7 +435,7 @@ impl Walker<'_> {
         };
         match at {
             Some(Fail::Report(e)) => {
-                *e = d.earlier(e.clone());
+                *e = d.earlier(e.clone(), self.ast.bare());
                 Ok(())
             }
             Some(why) => {

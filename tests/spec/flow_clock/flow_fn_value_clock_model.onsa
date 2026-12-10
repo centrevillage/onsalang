@@ -180,7 +180,7 @@ pub flow f3_add(x: F32 at sample, p: F32 at block) -> F32 at sample {
 }
 
 pub flow f3_atb(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  let v = (mks(x).gain) at block  //~ E0815
+  let v = (mks(x).gain) at block  //~ E0810
   x
 }
 
@@ -505,7 +505,7 @@ pub flow f8_add(x: F32 at sample, p: F32 at block) -> F32 at sample {
 }
 
 pub flow f8_atb(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  let v = (Sh { gain: x, cb: FF }.gain) at block  //~ E0815
+  let v = (Sh { gain: x, cb: FF }.gain) at block  //~ E0810
   x
 }
 

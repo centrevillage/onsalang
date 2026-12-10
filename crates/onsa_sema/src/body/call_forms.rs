@@ -160,11 +160,12 @@ impl<'a> Checker<'a> {
     }
 
     /// The candidate `::[…]` of `callee`: the `::` before its `[`, an edit
-    /// of the syntax that keeps the argument (§4.5).
+    /// of the syntax that keeps the argument (§4.5), with the parentheses of
+    /// the method taken off (`(p.m)[I32](1)` is `p.m::[I32](1)`, §3.1).
     fn colons(&self, callee: ExprId) -> Vec<Fix> {
         let ExprKind::Index { base, .. } = self.expr(callee).kind else { return Vec::new() };
-        let at = self.expr(base).span;
-        vec![Fix::new(foreign::TYPE_ARGS_WITH_COLONS, vec![Edit::insert(at.file, at.end, "::")])]
+        let edits = crate::names::body::unwrapped(self.ast, base, self.ast.outer_span(base).end, "::");
+        vec![Fix::new(foreign::TYPE_ARGS_WITH_COLONS, edits)]
     }
 
     /// Whether the `[…]` written `index` reads as the argument of `g`, the

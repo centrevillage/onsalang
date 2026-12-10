@@ -190,7 +190,9 @@ impl<'p> Sema<'p> {
             self.a.diagnostics.push(d);
             return Some(self.a.diagnostics.len() - 1);
         };
-        if d.unit_order() >= self.a.diagnostics[at].unit_order() {
+        let (none, module) = (onsa_diag::Bare::default(), self.module(self.a.def(def).module));
+        let bare = module.map_or(&none, |m| m.parsed.ast.bare());
+        if d.unit_order(bare) >= self.a.diagnostics[at].unit_order(bare) {
             return None;
         }
         self.kind_heads.retain(|&(k, _, _)| k != at);

@@ -1,6 +1,6 @@
 //! Unit tests for T3-13 (E0601) and of the effect rows (R-83 (2)).
 
-use onsa_diag::Code;
+use onsa_diag::{Bare, Code};
 
 use crate::tests::{check, codes};
 
@@ -51,7 +51,11 @@ fn an_rt_function_that_allocates_is_an_e0601_with_no_fix() {
         [("let b: Buf[F32] = Buf.zeroed(n)\n  b.len()", "b"), ("let s = 1\n  \"{n}\".len()", "\"{n}\"")]
     {
         let a = check(&format!("pub rt fn r(n: U32) -> U32 {{\n  {body}\n}}\n"));
-        let d = a.diagnostics.iter().min_by(|x, y| x.unit_order().cmp(&y.unit_order())).expect("a diagnostic");
+        let d = a
+            .diagnostics
+            .iter()
+            .min_by(|x, y| x.unit_order(&Bare::default()).cmp(&y.unit_order(&Bare::default())))
+            .expect("a diagnostic");
         assert_eq!(d.code, Code::E0601, "{body}");
         assert_eq!((d.found.as_deref(), d.fixes.len()), (Some(found), 0), "{body}");
         assert!(d.notes.iter().any(|n| n.message.contains("§10 rule 1")), "{:?}", d.notes);
@@ -67,7 +71,7 @@ fn a_call_in_rt_that_needs_alloc_is_both_and_the_e0601_comes_first() {
     for callee in ["pub fn mk(n: U32) -> Str uses {Alloc} { \"a\" }", "pub fn mk(n: U32) -> Str { \"a\" }"] {
         let a = check(&format!("{callee}\npub rt fn r(n: U32) -> U32 {{\n  mk(n).len()\n}}\n"));
         let mut ds: Vec<_> = a.diagnostics.iter().filter(|d| d.found.as_deref() == Some("mk(n)")).collect();
-        ds.sort_by(|x, y| x.unit_order().cmp(&y.unit_order()));
+        ds.sort_by(|x, y| x.unit_order(&Bare::default()).cmp(&y.unit_order(&Bare::default())));
         let got: Vec<_> = ds.iter().map(|d| d.code).collect();
         assert_eq!(got, [Code::E0601, Code::E0901], "{callee}: {:?}", a.diagnostics);
         assert_eq!(ds[0].span, ds[1].span);

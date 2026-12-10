@@ -25,7 +25,8 @@ impl<'a> Checker<'a> {
     /// the first in the order of the file, and the check goes on
     /// ([`FlowCx::held`]).
     fn flow_hold(&mut self, d: Diagnostic) {
-        Diagnostic::keep_first(&mut self.fcx().held, d);
+        let ast = self.ast;
+        Diagnostic::keep_first(&mut self.fcx().held, d, ast.bare());
     }
 
     /// [`Self::flow_hold`] of the diagnostic of `code` at `span`.
@@ -666,6 +667,6 @@ pub(super) fn hold_vdelay_max(a: &Analysis, module: &Module, body: &BodyInfo, fc
         let Some(&max_expr) = d.const_index().and_then(|k| call.args.get(k)) else { continue };
         let span = module.parsed.ast.expr(max_expr).span;
         let diag = Diagnostic::new(Stage::Flow, Code::E0808, span, msg).with_found(span.text_in(&module.text));
-        Diagnostic::keep_first(&mut fcx.held, diag);
+        Diagnostic::keep_first(&mut fcx.held, diag, module.parsed.ast.bare());
     }
 }

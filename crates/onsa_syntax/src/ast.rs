@@ -44,6 +44,9 @@ pub struct Ast {
     /// the tree, which has the expression inside, of its own span. Read
     /// through [`Ast::parenthesized`] and [`Ast::outer_span`].
     pub(crate) parens: BTreeMap<ExprId, Parens>,
+    /// The copy of [`Ast::parens`] that the choice of the one diagnostic of a
+    /// unit reads (§18.1, [`Ast::bare`]), made once by `lower`.
+    pub(crate) bare: onsa_diag::Bare,
 }
 
 /// The parentheses around an expression ([`Ast::parens`]): how many, and the
@@ -128,6 +131,18 @@ impl Ast {
     /// written.
     pub fn outer_span(&self, e: ExprId) -> Span {
         self.parens.get(&e).map_or(self.expr(e).span, |p| p.outer)
+    }
+
+    /// The parentheses of the expressions of the file as the choice of the
+    /// one diagnostic of a unit reads a range (§18.1, S-1317,
+    /// [`onsa_diag::Diagnostic::choice_order`]): they are not counted at its ends.
+    pub fn bare(&self) -> &onsa_diag::Bare {
+        &self.bare
+    }
+
+    /// The copy of the parentheses for [`Ast::bare`].
+    pub(crate) fn made_bare(&self) -> onsa_diag::Bare {
+        onsa_diag::Bare::new(self.parens.iter().map(|(&e, p)| (p.outer, self.expr(e).span)))
     }
 
     /// The text of the argument `arg` of `panic` (§9.2): a string literal

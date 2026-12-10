@@ -35,15 +35,13 @@ const ROOTS: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// A site drawn: its family and kind (`sites.py`), the CST kind of the expression, its bytes, and whether the
-/// expression is a name path (`a`, `a.b`, `a[T]`), is in the callee of a call, and starts its line.
+/// expression starts its line.
 #[derive(Clone, Debug)]
 struct Site {
     family: &'static str,
     sub: &'static str,
     kind: K,
     at: (usize, usize),
-    name_path: bool,
-    in_callee: bool,
     line_head: bool,
 }
 
@@ -52,11 +50,6 @@ type Left = (&'static str, fn(&Site) -> bool);
 /// The sites left out of the draw: the forms of the gaps not decided (R-570 3; remove a row when it is decided), and
 /// one whose parentheses change the text a candidate is of.
 const LEFT_OUT: &[Left] = &[
-    // S-1314: a type, a namespace, a module or a flow named in parentheses before `.` (`(F32).round_from(x)`).
-    ("S-1314", |s| s.family == "recv" && s.name_path),
-    // S-1315, S-1316: a callee in parentheses or a part of it (`(f).(x)`, `(idf)[U8](1)`, `count[(k)]()`), and a
-    // name path with `[…]` (`(parse)[I32]`, `ops[(I32)]`).
-    ("S-1315", |s| s.in_callee || (matches!(s.family, "indexbase" | "index") && s.name_path)),
     // §2.5, §6.1: the E0418 of `1` before a line `-b` has the candidate that joins the `-` to it (S-127), and none
     // before `(-b)`, whose line starts with no operator.
     ("§2.5", |s| s.line_head && s.kind == K::PrefixExpr),
@@ -170,28 +163,6 @@ fn family(cst: &Cst, n: NodeId, src: &str) -> Option<(&'static str, &'static str
     }
 }
 
-/// Whether `n` is a name path: a name, a field of one, or one with `[…]` or `::[…]` after it.
-fn name_path(cst: &Cst, n: NodeId) -> bool {
-    match cst.kind(n) {
-        K::PathExpr => true,
-        K::FieldExpr | K::IndexExpr | K::TypeArgsExpr => cst.child_nodes(n).next().is_some_and(|b| name_path(cst, b)),
-        _ => false,
-    }
-}
-
-/// Whether `n` is the callee of a call or in it, through the bases and the `[…]` of the callee.
-fn in_callee(cst: &Cst, mut n: NodeId) -> bool {
-    while let Some(p) = cst.parent(n) {
-        match cst.kind(p) {
-            K::CallExpr => return cst.child_nodes(p).next() == Some(n),
-            K::IndexExpr | K::TypeArgsExpr => n = p,
-            K::FieldExpr if cst.child_nodes(p).next() == Some(n) => n = p,
-            _ => return false,
-        }
-    }
-    false
-}
-
 /// Every site of the text `src`, none where it has a syntax error.
 fn sites(src: &str) -> Vec<Site> {
     let parsed = onsa_syntax::parse(onsa_diag::FileId(0), src);
@@ -205,10 +176,9 @@ fn sites(src: &str) -> Vec<Site> {
         let Some((family, sub)) = expr(cst.kind(n)).then(|| family(cst, n, src)).flatten() else { continue };
         let span = cst.span(n);
         if span.start < span.end {
-            let (name_path, in_callee) = (name_path(cst, n), in_callee(cst, n));
             let at = (span.start as usize, span.end as usize);
             let line_head = src[..at.0].rsplit('\n').next().is_some_and(|l| l.trim().is_empty());
-            out.push(Site { family, sub, kind: cst.kind(n), at, name_path, in_callee, line_head });
+            out.push(Site { family, sub, kind: cst.kind(n), at, line_head });
         }
     }
     out.sort_by_key(|s| s.at);

@@ -59,7 +59,8 @@ pub(super) fn check(w: &mut Walk) {
     }
     let mixed = Mix::new(w, None).mixed();
     let span = |m: &Mixed| w.ast.outer_span(m.root);
-    let first = mixed.into_iter().reduce(|x, y| if Diagnostic::place_before(span(&y), span(&x)) { y } else { x });
+    let first =
+        mixed.into_iter().reduce(|x, y| if Diagnostic::place_before(span(&y), span(&x), w.ast.bare()) { y } else { x });
     if let Some(d) = first.map(|m| m.diagnostic(w)) {
         w.report(d);
     }

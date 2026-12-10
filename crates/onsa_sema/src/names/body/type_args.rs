@@ -16,7 +16,7 @@
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_syntax::ast::{Ast, ExprId, ExprKind, Ident, Lit, Path, TypeArgList, TypeId, TypeKind};
 
-use super::paths::{is_value, path_of};
+use super::paths::{Names, is_value, path_of};
 use super::{ArgsOf, Fail, Listed, PathRes, Typed, Walker};
 use crate::Analysis;
 use crate::def::{DefId, DefKind, GenericKind};
@@ -112,7 +112,7 @@ impl<'a> Walker<'a> {
                 if fail.is_some() {
                     return fail;
                 }
-                self.member_args(x, &names[..=k], args);
+                self.member_args(x, Names::new(names, nodes).first(k + 1), args);
                 continue;
             };
             let stopped = fail.is_some() && records.len() == k + 1 && !matches!(r, PathRes::Namespace(_));
@@ -135,7 +135,7 @@ impl<'a> Walker<'a> {
                 }
                 To::Unknown => continue,
             };
-            let (path, to) = (path_of(&names[..=k]), nodes.get(to).copied());
+            let (path, to) = (Names::new(names, nodes).first(k + 1).path(self.ast), nodes.get(to).copied());
             let site = self.site(Typed::Args(Box::new(Listed { key: (x, 0), of, path, args: args.clone(), to })));
             self.type_sites.push(site);
         }
@@ -143,11 +143,11 @@ impl<'a> Walker<'a> {
     }
 
     /// The type arguments `args` at `x` after the member of a value that
-    /// ends `names` (`v.m::[I32]`, `h.f::[I32]`, §4.5): of what the types
+    /// ends `n` (`v.m::[I32]`, `h.f::[I32]`, §4.5): of what the types
     /// stage finds (S-977). Their names are read now, all of them (S-981).
-    pub(super) fn member_args(&mut self, x: ExprId, names: &[&Ident], args: &TypeArgList) {
+    pub(super) fn member_args(&mut self, x: ExprId, n: Names, args: &TypeArgList) {
         let of = ArgsOf::Member(args.args.iter().map(|&t| self.const_form(t)).collect());
-        let at = Listed { key: (x, 0), of, path: path_of(names), args: args.clone(), to: None };
+        let at = Listed { key: (x, 0), of, path: n.path(self.ast), args: args.clone(), to: None };
         let site = self.site(Typed::Args(Box::new(at)));
         self.type_sites.push(site);
     }

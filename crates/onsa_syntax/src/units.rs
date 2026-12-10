@@ -77,6 +77,9 @@ pub struct Units {
     /// The end of the file: a diagnostic there (an unclosed item at the end
     /// of the file) is of the last unit.
     end: u32,
+    /// The parentheses of the expressions of the file, as the choice of
+    /// [`Units::choose`] reads a range ([`Ast::bare`]).
+    pub(crate) bare: onsa_diag::Bare,
 }
 
 impl Units {
@@ -116,7 +119,7 @@ impl Units {
         let (assigned, _) = self.assign(diagnostics);
         // Both the E0020 of a form and the E0002 of its place may be found at
         // one token (`1.` among the items): the order chooses, here alone.
-        let key = |i: usize| (diagnostics[i].unit_order(), i);
+        let key = |i: usize| (diagnostics[i].unit_order(&self.bare), i);
         let mut best: Vec<Option<usize>> = vec![None; self.list.len()];
         for (i, a) in assigned.iter().enumerate() {
             if let Some(u) = *a
@@ -272,7 +275,7 @@ pub(crate) fn build(
     b.list(cst.root(), None);
     let list = b.list;
     let top = (0..list.len()).filter(|&u| list[u].parent.is_none()).collect();
-    Units { list, top, end: text.len() as u32 }
+    Units { list, top, end: text.len() as u32, bare: onsa_diag::Bare::default() }
 }
 
 impl Units {

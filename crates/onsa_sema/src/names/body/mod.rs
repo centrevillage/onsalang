@@ -29,6 +29,7 @@ mod flow_order;
 mod kinds;
 mod modifiers;
 mod paths;
+pub(crate) use calls::unwrapped;
 pub(crate) use consts::{ConstScope, const_names, const_path_names};
 pub(crate) use exprs::heads;
 pub(crate) use flow::{clock_after, par_head};

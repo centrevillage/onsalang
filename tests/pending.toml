@@ -720,31 +720,3 @@ until = "W9-03"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 
 # --- W8-21（S-1029、`fn!`）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/paren_name_candidates.onsa"
-reasons = ["S-1315", "S-1316", "S-1317"]
-until = "W8-23"
-note = "U2 の候補と §18.1 の選ぶ順"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/fixes/paren_name_candidates.onsa:49:8 E0020 fix1"
-reasons = ["S-1316"]
-until = "W8-23"
-note = "U2 の決定 (b): `::` を挿す候補が括弧の中に入る（U1 で名前の鎖が括弧を透かしてから、U2 まで）"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/fixes/paren_name_candidates.onsa:53:8 E0020 fix1"
-reasons = ["S-1316"]
-until = "W8-23"
-note = "U2 の決定 (b): `::` を挿す候補が括弧の中に入る（U1 で名前の鎖が括弧を透かしてから、U2 まで）"
-
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/fixes/paren_name_candidates.onsa:57:15 E0020 fix1"
-reasons = ["S-1316"]
-until = "W8-23"
-note = "U2 の決定 (b): `::` を挿す候補が括弧の中に入る（U1 で名前の鎖が括弧を透かしてから、U2 まで）"

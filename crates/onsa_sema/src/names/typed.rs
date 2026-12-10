@@ -145,7 +145,7 @@ impl Analysis {
     pub(crate) fn path_head(
         &self,
         from: ModId,
-        path: &Path,
+        (path, starts): super::lookup::Written,
         self_ty: Option<TyId>,
     ) -> Result<(Entity, Option<TyId>), ResolveError> {
         let head = &path.segments[0];
@@ -158,7 +158,9 @@ impl Analysis {
                 self.note_entity(e, head.span);
                 Ok((e, None))
             }
-            None => Err(self.modules.head_error(from, path, (&self.prelude, &self.defs[..], &self.builtin_key))),
+            None => {
+                Err(self.modules.head_error(from, (path, starts), (&self.prelude, &self.defs[..], &self.builtin_key)))
+            }
         }
     }
 
@@ -207,7 +209,7 @@ impl Analysis {
         path: &Path,
         self_ty: Option<TyId>,
     ) -> Result<(Entity, Typed), ResolveError> {
-        let (head, owner) = self.path_head(from, path, self_ty)?;
+        let (head, owner) = self.path_head(from, (path, None), self_ty)?;
         Ok((head, self.typed_members(head, owner, &path.segments[1..], from)))
     }
 

@@ -165,10 +165,7 @@ impl Walker<'_> {
     /// the next line (§2.5), and the parentheses around the callee, which no
     /// name before `(` has (§3.1, S-1316: `(inc).(1)` is `inc(1)`).
     pub(super) fn without_dot(ast: &Ast, callee: ExprId, dot: Span) -> Fix {
-        let (outer, inner) = (ast.outer_span(callee), ast.expr(callee).span);
-        let open = (outer.start < inner.start).then(|| Edit::delete(Span { end: inner.start, ..outer }));
-        let edits = open.into_iter().chain([Edit::delete(Span { start: inner.end, ..dot })]).collect();
-        Fix::new("call the item without `.`", edits)
+        Fix::new("call the item without `.`", unwrapped(ast, callee, dot.end, ""))
     }
 
     /// The E0020 of the row `row` of a call at `span`, with the candidate
@@ -276,11 +273,24 @@ impl Walker<'_> {
             }
         };
         let fits = takes && indices.len() == 1 && self.fits_square(&r, last, indices[0]);
-        let head = self.ast.expr(head).span;
-        let fixes = fits.then(|| Fix::insert(TYPE_ARGS_WITH_COLONS, head.file, head.end, "::")).into_iter().collect();
-        let span = Span { start: head.end, ..self.ast.expr(x).span };
+        let end = self.ast.outer_span(head).end;
+        let fixes = fits.then(|| Fix::new(TYPE_ARGS_WITH_COLONS, unwrapped(self.ast, head, end, "::")));
+        let span = Span { start: end, ..self.ast.expr(x).span };
+        let fixes = fixes.into_iter().collect();
         Err(self.fail(Fail::Report(foreign::report(RowId::TypeArgsSquare, self.text, span, fixes))))
     }
+}
+
+/// The edits that write `text` after the expression `e`, in place of what
+/// is from its end to `end`, and take off the parentheses around it: of a
+/// candidate that leaves `e` where a path of names is written, which takes
+/// no parentheses (`(inc).(1)` is `inc(1)`, `(Wrap)[U8]` is `Wrap::[U8]`;
+/// §3.1, S-1316 (b)). They change only the parentheses and what is between
+/// them and `e` (§18.1).
+pub(crate) fn unwrapped(ast: &Ast, e: ExprId, end: u32, text: &str) -> Vec<Edit> {
+    let (outer, inner) = (ast.outer_span(e), ast.expr(e).span);
+    let open = (outer.start < inner.start).then(|| Edit::delete(Span { end: inner.start, ..outer }));
+    open.into_iter().chain([Edit::replace(Span { start: inner.end, end, ..outer }, text)]).collect()
 }
 
 /// Where a `[…]` after a chain of names is ([`Walker::square`]).

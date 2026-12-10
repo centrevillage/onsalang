@@ -282,8 +282,8 @@ pub(super) fn unused(a: &Analysis, id: DefId, ast: &Ast, info: &FlowInfo, cx: &F
     use crate::names::body::{unused, unused_binding};
     #[cfg(test)]
     tests::record(names, &unreached, ast);
-    let first =
-        unused(names, &unreached).reduce(|x, y| if Diagnostic::place_before(y.0.span, x.0.span) { y } else { x });
+    let first = unused(names, &unreached)
+        .reduce(|x, y| if Diagnostic::place_before(y.0.span, x.0.span, ast.bare()) { y } else { x });
     first.map(|(b, readers)| unused_binding(b, ast, readers))
 }
 
@@ -610,7 +610,7 @@ impl Marker<'_> {
                 Diagnostic::new(Stage::Flow, Code::E0815, span, msg)
             }
         };
-        Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)));
+        Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)), self.ast.bare());
     }
 
     /// The E0816 at `e` of a value of the tick `s` a faster stage reads from
@@ -620,7 +620,7 @@ impl Marker<'_> {
         let Some(&ty) = self.body.expr_types.get(&e) else { return };
         let span = self.ast.expr(e).span;
         if let Some(d) = crate::signal::slow_field_default(self.choose.a, ty, span, &s.shown(span), field) {
-            Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)));
+            Diagnostic::keep_first(&mut self.out.diag, d.with_found(span.text_in(self.text)), self.ast.bare());
         }
     }
 
@@ -656,6 +656,6 @@ impl Marker<'_> {
         } else {
             Feature::NonRtCallAtClock.diagnostic(Stage::Flow, span, &[&at.shown(span)])
         };
-        Diagnostic::keep_first(&mut self.out.diag, d.with_found(found));
+        Diagnostic::keep_first(&mut self.out.diag, d.with_found(found), self.ast.bare());
     }
 }

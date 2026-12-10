@@ -7,10 +7,10 @@
 
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Edit, Fix, Span, Stage};
-use onsa_syntax::ast::{CallKind, ExprId, ExprKind, Ident, Lit};
+use onsa_syntax::ast::{CallKind, ExprId, ExprKind, Lit};
 use onsa_syntax::foreign::{self, RowId};
 
-use super::paths::{Place, path_of, span_of};
+use super::paths::{Names, Place};
 use super::{Fail, Walker};
 use crate::def::{Bound, Declared, DefKind, TRAITS};
 use crate::names::{BuiltinMember, PathEnd};
@@ -39,9 +39,9 @@ impl Walker<'_> {
     /// (`entity`), a note shows where an associated function is named, and
     /// the method form only of a member of the trait that takes `self`
     /// (`Show`, which has none, shows an interpolation; S-1014).
-    pub(super) fn no_namespace(&self, segs: &[&Ident], kind: NameKind, entity: Entity) -> Diagnostic {
-        let (name, member) = (segs[segs.len() - 2], segs[segs.len() - 1]);
-        let span = span_of(segs);
+    pub(super) fn no_namespace(&self, n: Names, kind: NameKind, entity: Entity) -> Diagnostic {
+        let (name, member) = (n.segs[n.segs.len() - 2], n.last());
+        let span = n.span(self.ast);
         let d = no_members(&name.name, kind, span).with_found(self.src(span));
         if !matches!(kind, NameKind::Trait | NameKind::KindConstraint | NameKind::Escape) {
             return d;
@@ -75,27 +75,28 @@ impl Walker<'_> {
         d.with_note(name.span, note)
     }
 
-    /// E0308 when the name `segs` of the kind `kind` is no value at the place
+    /// E0308 when the name `n` of the kind `kind` is no value at the place
     /// of a value, and neither a value nor a flow at the callee of a call
     /// (the call of a flow is the E0811 of `flow.rs` in a flow body, the
     /// E0821 outside); the callee of an instance is `flow.rs`'s.
-    pub(super) fn kind_fail(&self, kind: NameKind, segs: &[&Ident], place: Place) -> Option<Fail> {
+    pub(super) fn kind_fail(&self, kind: NameKind, n: Names, place: Place) -> Option<Fail> {
         let want = match place {
             Place::Value | Place::DotCallee => A_VALUE,
             Place::Callee(call) => match kind.at_callee(self.bang(call)) {
                 Callee::Called | Callee::Flow | Callee::NoFunction => return None,
-                Callee::Value => return self.value_called(segs, call),
+                Callee::Value => return self.value_called(n, call),
                 Callee::NoValue => "a function",
             },
             Place::Instance(_) | Place::TypeOrValue => return None,
         };
-        (!kind.is_value()).then(|| self.kind_error(kind, segs, want))
+        (!kind.is_value()).then(|| self.kind_error(kind, n, want))
     }
 
-    /// E0308 for the name `segs` of the kind `kind`, at a place that takes
+    /// E0308 for the name `n` of the kind `kind`, at a place that takes
     /// `want` (§15.1).
-    fn kind_error(&self, kind: NameKind, segs: &[&Ident], want: &'static str) -> Fail {
-        let (span, shown) = (span_of(segs), self.src(span_of(segs)));
+    fn kind_error(&self, kind: NameKind, n: Names, want: &'static str) -> Fail {
+        let span = n.span(self.ast);
+        let shown = self.src(span);
         let d = ResolveError::Kind { shown: shown.clone(), span, kind, want }.into_diagnostic();
         // A flow at the place of a value (`lp.(x)`, `lp[F32](x)`), no
         // constant: how a flow is used there instead (§15.1, S-816, S-822, R-422).
@@ -113,17 +114,17 @@ impl Walker<'_> {
 
     /// The error of a method `cur` named through its type at `place` (§15.1,
     /// [`Self::method_at`]): `P.get(p)`, `let f = P.get` (S-205), `P.get~(p)`.
-    pub(super) fn method_form(&self, cur: Entity, segs: &[&Ident], place: Place) -> Option<Fail> {
+    pub(super) fn method_form(&self, cur: Entity, n: Names, place: Place) -> Option<Fail> {
         let bang = PathEnd::Entity(cur).method(self.a)?;
-        Some(Fail::Report(self.method_at(place, segs, bang)))
+        Some(Fail::Report(self.method_at(place, n, bang)))
     }
 
-    /// E0308 for a method `segs` named through its type at `place`: at the
+    /// E0308 for a method `n` named through its type at `place`: at the
     /// callee of a call (with the candidate of [`Self::method_call`]), at
     /// the place of a value (where it is no value) and in the `[…]` of
     /// `p.m[P.get](1)` (no type and no value either); at the callee of an
     /// instance (in a flow body), the E0812 of `flow.rs` (S-814).
-    fn method_at(&self, place: Place, segs: &[&Ident], bang: bool) -> Diagnostic {
+    fn method_at(&self, place: Place, n: Names, bang: bool) -> Diagnostic {
         match place {
             // S-1103: `P.get!(p)` in a flow body is the E0806 of its `!` (S-811:
             // before the E0308 of §15.1), with no candidate: the one that takes the
@@ -132,34 +133,34 @@ impl Walker<'_> {
                 let span = self.ast.expr(call).span;
                 self.bang_in_flow(call).with_found(self.src(span))
             }
-            Place::Callee(call) => self.method_call(Some(call), segs, bang),
-            Place::Instance(call) => self.tilde_on_method(call, segs),
-            Place::Value | Place::DotCallee | Place::TypeOrValue => self.method_call(None, segs, bang),
+            Place::Callee(call) => self.method_call(Some(call), n, bang),
+            Place::Instance(call) => self.tilde_on_method(call, n.segs),
+            Place::Value | Place::DotCallee | Place::TypeOrValue => self.method_call(None, n, bang),
         }
     }
 
-    /// The error of the last name of `segs` after the builtin type `of`: a
+    /// The error of the last name of `n` after the builtin type `of`: a
     /// method of its table called in the function form (`Option.unwrap(o)`)
     /// or named as a value (`Option.unwrap`), E0308 (§6.1, §15.1). Of std's
     /// members (`Str.len(s)`, `F32.PI()`), as of a user type's.
-    pub(super) fn builtin_called(&self, of: Entity, segs: &[&Ident], place: Place) -> Option<Fail> {
-        Some(Fail::Report(match crate::names::builtin_member(self.a, of, &segs[segs.len() - 1].name)? {
-            BuiltinMember::Method { bang } => self.method_at(place, segs, bang),
-            BuiltinMember::Missing { feature } => self.missing_name(feature, segs),
+    pub(super) fn builtin_called(&self, of: Entity, n: Names, place: Place) -> Option<Fail> {
+        Some(Fail::Report(match crate::names::builtin_member(self.a, of, &n.last().name)? {
+            BuiltinMember::Method { bang } => self.method_at(place, n, bang),
+            BuiltinMember::Missing { feature } => self.missing_name(feature, n),
         }))
     }
 
-    /// E0200 for the name `segs` of a builtin type this version has not, as
+    /// E0200 for the name `n` of a builtin type this version has not, as
     /// written (R-294).
-    pub(super) fn missing_name(&self, feature: Feature, segs: &[&Ident]) -> Diagnostic {
-        let (span, shown) = (span_of(segs), path_of(segs).dotted());
+    pub(super) fn missing_name(&self, feature: Feature, n: Names) -> Diagnostic {
+        let (span, shown) = (n.span(self.ast), n.dotted());
         feature.diagnostic(Stage::Names, span, &[&shown]).with_found(shown)
     }
 
-    /// E0020 for the value `segs` called as `x(...)` ([`value_called`],
+    /// E0020 for the value `n` called as `x(...)` ([`value_called`],
     /// [`Self::call_form`]).
-    pub(super) fn value_called(&self, segs: &[&Ident], call: ExprId) -> Option<Fail> {
-        let span = span_of(segs);
+    pub(super) fn value_called(&self, n: Names, call: ExprId) -> Option<Fail> {
+        let span = n.span(self.ast);
         // After the type arguments of the callee (`K::[I32].(1)`).
         let at = match self.ast.expr(call).kind {
             ExprKind::Call { callee, .. } => self.ast.expr(callee).span,
@@ -173,17 +174,16 @@ impl Walker<'_> {
         matches!(self.ast.expr(call).kind, ExprKind::Call { kind: CallKind::Bang, .. })
     }
 
-    /// E0308 for the method `segs` named through its type (§15.1), at the
+    /// E0308 for the method `n` named through its type (§15.1), at the
     /// callee of `call` or as a value (none). The candidate calls it on the
     /// first argument (`p.get()`, `b.m!(x)` for an `inout self` method, with
     /// the `!` added or taken off as the receiver is declared); none with no
     /// argument, no call, or type arguments in the chain (`Pr::[U8].first`),
     /// and none of an `inout self` method in a flow body, whose `!` is its
     /// E0806 (§11.2, S-811).
-    fn method_call(&self, call: Option<ExprId>, segs: &[&Ident], bang: bool) -> Diagnostic {
-        let span = span_of(segs);
-        let name = &segs[segs.len() - 1].name;
-        let d = method_named(path_of(segs).dotted(), name, span);
+    fn method_call(&self, call: Option<ExprId>, n: Names, bang: bool) -> Diagnostic {
+        let (span, name) = (n.span(self.ast), &n.last().name);
+        let d = method_named(n.dotted(), name, span);
         let ast = self.ast;
         let Some(call) = call.filter(|_| self.listed.is_empty() && !(self.flow && bang)) else { return d };
         let ExprKind::Call { args, kind, .. } = &ast.expr(call).kind else { return d };
@@ -206,7 +206,7 @@ impl Walker<'_> {
         let recv = if postfix { recv } else { format!("({recv})") };
         // The type becomes the receiver, and the first argument goes (the
         // edits change only what changes, §18.1, S-251).
-        let (ty, last) = (span_of(&segs[..segs.len() - 1]), segs[segs.len() - 1].span);
+        let (ty, last) = (n.first(n.segs.len() - 1).span(ast), n.last().span);
         // Up to the next argument, or to the `)` past a trailing `,`.
         let end = rest.first().map_or(ast.expr(call).span.end - 1, |a| a.span.start);
         // A receiver that starts with the type (`P.new(x)` of `P.get(P.new(x))`)
@@ -228,9 +228,9 @@ impl Walker<'_> {
         d.with_fix(Fix::new(format!("call `{name}` on the first argument"), edits))
     }
 
-    /// E0308 when the name `segs` of the kind `kind` is not what a path of a
+    /// E0308 when the name `n` of the kind `kind` is not what a path of a
     /// pattern or a struct literal takes (`want`).
-    pub(super) fn want(&self, kind: NameKind, segs: &[&Ident], want: Want) -> Option<Fail> {
+    pub(super) fn want(&self, kind: NameKind, n: Names, want: Want) -> Option<Fail> {
         let (takes, noun) = match want {
             Want::Type => (kind == NameKind::Type, "a type"),
             Want::VariantOrConstant => {
@@ -238,7 +238,7 @@ impl Walker<'_> {
             }
             Want::Variant => (kind == NameKind::Variant, "a variant"),
         };
-        (!takes).then(|| self.kind_error(kind, segs, noun))
+        (!takes).then(|| self.kind_error(kind, n, noun))
     }
 }
 

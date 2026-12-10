@@ -135,7 +135,6 @@ fn the_candidates_of_the_forms_without_parentheses() {
 /// would leave in a place that writes a path of names goes with the name; a pair that holds only what the candidate
 /// writes stays (S-1316 (b), S-1315, §3.1).
 #[test]
-#[ignore = "W8-23"]
 fn the_candidates_of_the_forms_in_parentheses() {
     check(&[
         // An item called with `.(`: the call is written `f(x)` and the pair is taken out.
@@ -161,6 +160,46 @@ fn the_candidates_of_the_forms_in_parentheses() {
         // The type arguments after an item, with no candidate without the pair: none with it.
         form("pub fn t() -> U8", "(idf)[U8].(1)", "E0020", &[]),
     ]);
+}
+
+/// The range and the text (`found`) of the error of a chain of names with a name in parentheses are those of the
+/// chain as written, from the node of its last name (W8-23 U2, S-1316: not from the first name to the last, which
+/// would cross a parenthesis, `Int).checked_add`), and the candidates that take a qualifier off or write a `-`
+/// before a type take or keep its parentheses whole (`(Option).None` is `None`, `(F32).MIN` is `-(F32).MAX`).
+#[test]
+fn a_chain_with_a_name_in_parentheses_is_reported_as_written() {
+    let text = "pub fn f() -> I32 {\n  (Int).checked_add(1, 2)\n}\n\npub fn g() -> F32 {\n  ((F32)).MIN + 1.0\n}\n\n\
+                pub fn h() -> I32 {\n  (Option).None\n  1\n}\n";
+    let (_, out) = run("check --json", "t.onsa", text);
+    let doc: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let got: Vec<(String, u64, u64, String, Vec<String>)> =
+        (doc["diagnostics"].as_array().expect("diagnostics").iter())
+            .map(|d| {
+                let line = d["span"]["line"].as_u64().expect("a line");
+                let fixed = d["fixes"].as_array().map_or(&[][..], Vec::as_slice).iter();
+                let fixed =
+                    fixed.map(|x| applied(text, x).lines().nth(line as usize - 1).expect("the line").trim().into());
+                let found = d["found"].as_str().unwrap_or_default().to_string();
+                (
+                    d["code"].as_str().expect("a code").into(),
+                    line,
+                    d["span"]["col"].as_u64().expect("a column"),
+                    found,
+                    fixed.collect(),
+                )
+            })
+            .collect();
+    let want = |code: &str, line, col, found: &str, fixed: &[&str]| {
+        (code.to_string(), line, col, found.to_string(), fixed.iter().map(|f| f.to_string()).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        got,
+        [
+            want("E0308", 2, 3, "(Int).checked_add", &[]),
+            want("E0302", 6, 11, "MIN", &["-((F32)).MAX + 1.0"]),
+            want("E0302", 10, 12, "None", &["None"]),
+        ]
+    );
 }
 
 /// The text of a failed `assert` is its source, parentheses included (§18.1: `message` is `assert <the source>`),

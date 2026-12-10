@@ -87,7 +87,7 @@ impl Walk<'_> {
 
     /// A diagnostic of the walk, kept if it is the first (§18.1).
     pub(super) fn report(&mut self, d: Diagnostic) {
-        Diagnostic::keep_first(&mut self.diag, d);
+        Diagnostic::keep_first(&mut self.diag, d, self.ast.bare());
     }
 
     fn err(&mut self, code: Code, span: Span, msg: String) {
@@ -193,7 +193,7 @@ impl Walk<'_> {
     /// would keep: the note of the path of an E0810 walks the type.
     pub(super) fn report_fault(&mut self, e: ExprId, f: Fault) {
         let span = self.ast.outer_span(e);
-        if self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span)) {
+        if self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span, self.ast.bare())) {
             return;
         }
         let d = match f {
@@ -428,7 +428,8 @@ impl Walk<'_> {
     pub(super) fn stateful_here(&mut self, e: ExprId, kind: &str, frame: Option<ClockFrame>) -> bool {
         let Some(&site) = self.sites.last() else { return true };
         let span = self.ast.expr(e).span;
-        if !self.checking() || self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span)) {
+        let bare = self.ast.bare();
+        if !self.checking() || self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span, bare)) {
             return false;
         }
         let (code, place) = match site {
@@ -492,7 +493,7 @@ impl Walk<'_> {
         if check && f.takes_inout_self() {
             let msg = format!("`{name}` takes `inout self`, and a flow body cannot call it (§5.2, §11.2)");
             let d = Diagnostic::new(Stage::Flow, Code::E0713, span, msg).with_found(self.src(span));
-            Diagnostic::keep_first(&mut self.inout_call, d);
+            Diagnostic::keep_first(&mut self.inout_call, d, self.ast.bare());
         }
         if !f.effects.effects().is_empty() {
             if check {

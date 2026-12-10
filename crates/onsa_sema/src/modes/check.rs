@@ -52,7 +52,7 @@ pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
         let mut run = w.start(w.params(), None, n);
         w.expr(&mut run, root, Pos::Return);
         w.body_end(&run, root);
-        found.extend(Diagnostic::first_in_file(w.m.found));
+        found.extend(Diagnostic::first_in_file(w.m.found, module.parsed.ast.bare()));
         rewritten.push((id, std::mem::take(&mut w.m.rewritten)));
         if drops_made {
             let ast = w.ast;
