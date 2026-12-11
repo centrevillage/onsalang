@@ -40,10 +40,15 @@ use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 /// the most in `build` take about 21 K a level (`x +% (x +% ...)`, a nested
 /// literal `[[x]]`: 5.2 MiB at 255 levels; 2026-12-01,
 /// `heavy_measure_the_stack_of_check_lowering_and_c`), in the C backend,
-/// which is not optimized; lowering takes up to about 6 K a level. The
-/// interpreter bounds its call depth well inside the stack
-/// (`onsa_interp::MAX_CALL_DEPTH`, measured there).
-pub const STACK_SIZE: usize = 64 << 20;
+/// which is not optimized; lowering takes up to about 6 K a level.
+///
+/// The size is the Core's: a stage after lowering recurses on up to
+/// `onsa_core::CORE_DEPTH_LIMIT` nodes of up to `onsa_core::STACK_PER_NODE`
+/// each (asserted there), 136 MiB, and the interpreter bounds its call depth
+/// inside the stack (`onsa_interp::MAX_CALL_DEPTH`, measured there). The
+/// stack is reserved address space, of which a thread uses what it touches:
+/// spawning a thread of 160 MiB takes about as long as of 64 MiB (R-592).
+pub const STACK_SIZE: usize = 160 << 20;
 
 thread_local! {
     /// The address the stack of this thread starts at, when it was spawned

@@ -187,11 +187,12 @@ fn internal(span: Span, msg: impl Into<String>) -> ! {
 ///
 /// The stack it needs (R-05: measured, `heavy_measure_the_stack_of_calls_and_levels`
 /// in the unit tests prints it). The interpreter runs on a thread with
-/// [`onsa_diag::stack::STACK_SIZE`] (64 MiB) of stack, and the safety net keeps
-/// [`STACK_RESERVE`] (4 MiB) of it, so a call may use 60 MiB / 128 = 480 K
+/// [`onsa_diag::stack::STACK_SIZE`] (160 MiB) of stack, and the safety net keeps
+/// [`STACK_RESERVE`] (4 MiB) of it, so a call may use 156 MiB / 128 = 1.2 MiB
 /// before the net comes before the limit. What a call uses is its body's
 /// frames down to the next call: the expressions around that call nest up to
-/// 256 levels (spec §2.5, S-183). Measured on aarch64-apple-darwin
+/// 256 levels (spec §2.5, S-183), which lower to up to
+/// `onsa_core::CORE_DEPTH_LIMIT` Core nodes. Measured on aarch64-apple-darwin
 /// (debug 2026-11-30, with `onsa_core` at `opt-level = 1` too, W8-03 C4c1;
 /// release 2026-10-08, again after W2-03), bytes of stack,
 /// with `onsa_interp` at `opt-level = 1` in the dev profile (`Cargo.toml`):
@@ -207,13 +208,18 @@ fn internal(span: Span, msg: impl Into<String>) -> ! {
 /// passed by value kept `eval`'s frame under each level (W2-03 measured 0.6 K
 /// a level of `0 + (x)` that way).
 ///
-/// So 128 calls, each under 256 levels of the most expensive kind, use 26 MB
-/// in debug and 27 MB in release, less than half of the 60 MiB (the unit
-/// tests `the_limit_comes_before_the_net_under_256_levels` and
-/// `heavy_measure_the_stack_of_calls_and_levels`). Without the `opt-level` the debug
-/// build uses 4.2 K a call and up to 5.1 K a level, and the net would come
-/// first under about 96 levels. The guarantee in every environment (the
-/// evaluator keeps its own stack) is W9-03's.
+/// So 128 calls, each under 256 levels of the most expensive kind made by
+/// hand (one or two Core nodes a level), use 26 MB in debug and 27 MB in
+/// release (the unit tests `the_limit_comes_before_the_net_under_256_levels`
+/// and `heavy_measure_the_stack_of_calls_and_levels`). A level of the source
+/// lowers to up to 11 nodes, of less stack each: a level of a guarded arm of
+/// a `match` takes 1.25 K and of a `match` on a call 1.34 K (debug,
+/// 2026-12-11, R-594, measured by the memory of `onsa test`), so 128 calls
+/// under 256 levels of them use up to about 43 MiB, about a quarter of the
+/// 156 MiB (of 11 nodes a level, estimated 1.6 K: 51 MiB, a third).
+/// Without the `opt-level` the debug build uses 4.2 K a call and up to 5.1 K
+/// a level. The guarantee in every environment (the evaluator keeps its own
+/// stack) is W9-03's.
 pub const MAX_CALL_DEPTH: u32 = 128;
 
 /// The safety net under [`MAX_CALL_DEPTH`] (R-05): every call and every entry
@@ -224,10 +230,10 @@ pub const MAX_CALL_DEPTH: u32 = 128;
 /// compiler.
 ///
 /// The reserve is also the most stack one stretch between two checks may use:
-/// the body of one function down to its next call, whose expressions nest up
-/// to 256 levels (S-183, W3-14): 256 × 0.8 K = 0.2 MiB here, and 256 × 5.1 K
-/// = 1.3 MiB in a debug build without the `opt-level`, both below 4 MiB. When
-/// the nesting limit grows, measure this again.
+/// the body of one function down to its next call, up to
+/// `onsa_core::CORE_DEPTH_LIMIT` Core nodes of [`STACK_PER_NODE`] each
+/// (asserted below; 3.3 MiB). That holds with the `opt-level` of the dev
+/// profile: without it a level took up to 5.1 K.
 ///
 /// The nested evaluations of `const`s (a `const` read in an initializer,
 /// whose initializer reads another, ...) are not calls and have no limit
@@ -236,8 +242,15 @@ pub const MAX_CALL_DEPTH: u32 = 128;
 /// the `const`s in the order of their dependencies, with no recursion.
 pub const STACK_RESERVE: usize = 4 << 20;
 
-// The reserve is a part of the stack of a command.
+/// The most stack the interpreter takes a Core node, in every build: a
+/// level of the most expensive kind in the table of [`MAX_CALL_DEPTH`] is
+/// one or two nodes and takes up to 0.8 K.
+pub const STACK_PER_NODE: usize = 820;
+
+// The reserve is a part of the stack of a command, and holds a stretch of
+// the limit of Core nodes.
 const _: () = assert!(STACK_RESERVE < onsa_diag::stack::STACK_SIZE);
+const _: () = assert!(onsa_core::CORE_DEPTH_LIMIT as usize * STACK_PER_NODE <= STACK_RESERVE);
 
 pub struct Interp<'m> {
     pub m: &'m Module,

@@ -10,6 +10,13 @@ use super::{Rule, VerifyError};
 use crate::ir::{Block, Expr, Module, Place, Stmt};
 use crate::walk::{Child, Part, PlaceRole, Role, block_children, expr_children, place_children, stmt_children};
 
+/// The nodes a level of the source (§2.5) may lower to, in [`CORE_DEPTH_LIMIT`].
+/// Measured, not derived from lowering (R-592): the most is 11
+/// (2026-12-11, an arm of a `match` on a call with a `FixedStr` literal
+/// pattern and a guard), and the forms of the depth 256 are held under 12 a
+/// level by a test (`onsa_tests`); the rest is room for a form not yet met.
+pub const NODES_PER_LEVEL: u32 = 16;
+
 /// The nodes on a path from the root of an item down (a block, a statement,
 /// an expression and a place are each one; the body of a function and the
 /// initializer of a `const` are 1).
@@ -17,19 +24,30 @@ use crate::walk::{Child, Part, PlaceRole, Role, block_children, expr_children, p
 /// The limit holds the two conditions of the plan (W8-01, part 1, 7.2):
 /// (1) a correct program of the source depth 256 (§2.5) passes, unless the
 /// values of its `const`s nest past it (a chain of declarations, the rest of
-/// R-319: an internal error); (2) a level of the stages after lowering times
-/// the limit fits in [`onsa_diag::stack::STACK_SIZE`]. Measured on
-/// aarch64-apple-darwin (the stack painted under each stage): (1) a level of
-/// the source lowers to at most 7 nodes (2026-12-11, R-591: an arm of a
-/// `match` with a pattern that can fail and a guard, `0 if c => ...`, is an
-/// `Exits`, the arm's block, the test's `if`, its block, the guard's `if`,
-/// its block and the `Leave`), so 256 levels are at most 1792 nodes, and the
-/// limit is 7 × 256 + 128; (2) the stage that takes the most, the C backend,
-/// takes up to 21 K a node in a debug build (2026-12-01,
-/// `heavy_measure_the_stack_of_check_lowering_and_c`: `a +% (a +% ...)` and
-/// a nested literal; lowering with the normal form and the verifier up to
-/// 3.5 K), so 1920 nodes take about 40 MiB of the 64 MiB.
-pub const CORE_DEPTH_LIMIT: u32 = 1920;
+/// R-319: an internal error): [`NODES_PER_LEVEL`] a level and 128 nodes
+/// more (4224); (2) every node a stage after lowering recurses on takes at
+/// most [`STACK_PER_NODE`], and the limit of them fits in
+/// [`onsa_diag::stack::STACK_SIZE`] (the assertion below).
+pub const CORE_DEPTH_LIMIT: u32 = NODES_PER_LEVEL * onsa_syntax::parser::NESTING_LIMIT + 128;
+
+/// The most stack a Core node takes in a stage that recurses on the Core
+/// after lowering: a loose bound, here and not in `onsa_diag::stack`, which
+/// knows no Core. Measured on aarch64-apple-darwin in a debug build (the
+/// stack painted under each stage, `heavy_measure_the_stack_of_check_lowering_and_c`):
+/// the stage that takes the most, the C backend, which is not optimized,
+/// takes up to 21 K a node (2026-12-01, again 2026-12-11, `a +% (a +% ...)`
+/// and a nested literal); lowering with the normal form and the verifier up
+/// to 3.5 K.
+pub const STACK_PER_NODE: usize = 33 << 10;
+
+/// The stack of a command that is not for the nodes a stage recurses on:
+/// the frames of the command above the stage and the stage's own frames
+/// that do not grow with the depth.
+const STACK_NOT_FOR_NODES: usize = 8 << 20;
+
+// The limit of nodes, each at its most, fits in the stack of a command
+// (4224 × 33 K is 136 MiB of 160 MiB; at the 21 K measured, 87 MiB).
+const _: () = assert!(CORE_DEPTH_LIMIT as usize * STACK_PER_NODE <= onsa_diag::stack::STACK_SIZE - STACK_NOT_FOR_NODES);
 
 #[derive(Clone, Copy)]
 enum Node<'a> {
@@ -42,31 +60,38 @@ enum Node<'a> {
 /// V-22 for every item of `m`: the first item deeper than the limit, at its
 /// first node found past it.
 pub(crate) fn module(m: &Module) -> Result<(), VerifyError> {
-    items(m, CORE_DEPTH_LIMIT).map(drop)
+    let mut stack = Vec::new();
+    for (name, root, at) in roots(m) {
+        depth(root, at, CORE_DEPTH_LIMIT, &mut stack).map_err(|at| VerifyError {
+            rule: Rule::V22,
+            fn_name: name.clone(),
+            span: Some(at),
+            message: format!("the Core is deeper than {CORE_DEPTH_LIMIT} nodes"),
+        })?;
+    }
+    Ok(())
+}
+
+/// The depth of each item of `m` (a `const` and a function with a body),
+/// by its name, with no limit: for the tests and measurements of how deep a
+/// form lowers. Counted as V-22 counts, with no recursion.
+pub fn item_depths(m: &Module) -> Vec<(&str, u32)> {
+    let mut stack = Vec::new();
+    let mut depth_of = |root, at| depth(root, at, u32::MAX, &mut stack).expect("no node is deeper than no limit");
+    roots(m).map(|(name, root, at)| (name.as_str(), depth_of(root, at))).collect()
 }
 
 /// The depth of the deepest item of `m`, with no limit (the tests).
 #[cfg(test)]
 pub(crate) fn deepest(m: &Module) -> u32 {
-    items(m, u32::MAX).expect("no item is deeper than no limit")
+    item_depths(m).into_iter().map(|(_, d)| d).max().unwrap_or(0)
 }
 
-/// The depth of the deepest item of `m`, or the error of the first item
-/// deeper than `limit`.
-fn items(m: &Module, limit: u32) -> Result<u32, VerifyError> {
-    let mut stack = Vec::new();
+/// The root of each item of `m`, with its name and position.
+fn roots(m: &Module) -> impl Iterator<Item = (&String, Node<'_>, Span)> {
     let consts = m.consts.iter().map(|c| (&c.name, Node::Expr(&c.init), c.init.span));
     let fns = m.fns.iter().filter_map(|f| Some((&f.name, Node::Block(f.body.as_ref()?), f.span)));
-    let mut deepest = 0;
-    for (name, root, at) in consts.chain(fns) {
-        deepest = deepest.max(depth(root, at, limit, &mut stack).map_err(|at| VerifyError {
-            rule: Rule::V22,
-            fn_name: name.clone(),
-            span: Some(at),
-            message: format!("the Core is deeper than {limit} nodes"),
-        })?);
-    }
-    Ok(deepest)
+    consts.chain(fns)
 }
 
 /// The depth under `root`, or the position of the first node found deeper

@@ -16,6 +16,7 @@
 //!   of the fix candidates (§18.1) in [`fix_contract`] (W3-17).
 //! - The reference evaluator of a flow (Q-02 (b), W7-01) is in [`flow_ref`].
 //! - The Core normalized and not run the tests of every case alike in [`normalized`] (W8-03 C1).
+//! - The forms of source that go deep, for the nets under the depth limits (§2.5, R-592), in [`deep_forms`].
 
 pub mod c;
 pub mod capi;
@@ -23,6 +24,7 @@ pub mod case;
 pub mod ccheck;
 pub mod conformance;
 pub mod copy_guard;
+pub mod deep_forms;
 pub mod default_inits;
 pub mod fix_contract;
 pub mod fix_loop;

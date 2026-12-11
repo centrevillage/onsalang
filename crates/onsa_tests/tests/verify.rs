@@ -432,153 +432,139 @@ fn a_const_too_deep_is_an_internal_error_of_the_command() {
     assert!(err.contains("V-22") && err.contains("`m.C0`") && !err.contains("Core of the item"), "{err}");
 }
 
-// The forms of the most nodes a level of the source (W8-02 U5b, the break
-// side's H1): at the source depth 256 (§2.5), the limit, each lowers in
-// `CORE_DEPTH_LIMIT` (a guarded arm of a refutable pattern, 7 nodes a level, the most: R-591).
+// The net under the limit of the Core's depth (V-22) and the stack (R-592):
+// every form of `onsa_tests::deep_forms::FORMS`, at the source depth 256
+// (§2.5), lowers as it is and in the normal form, and the Core of each takes
+// no more than `LINE_NODES_A_LEVEL` nodes a level of source and `BASE_NODES`
+// besides. The limit of V-22 (16 a level) is above the line: a form past the
+// line is a form the limit was not measured on.
 
-const LP: &str = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x * 0.5 + prev~(x) * 0.5\n}\n";
+use onsa_tests::deep_forms::{self, BASE_NODES, FORMS, Fit, Form, LINE_NODES_A_LEVEL, SOURCE_LIMIT};
 
-/// `n` times `wrap` around `inner`.
-fn nested(n: usize, inner: &str, wrap: impl Fn(String, usize) -> String) -> String {
-    (0..n).fold(inner.to_string(), wrap)
+/// `src` (a package `t` of one file) checked and lowered twice, as it is (the
+/// normal form skipped) and in the normal form: the Cores, or the error of
+/// lowering rendered. Runs on the stack of a command.
+fn lowered_twice(src: &str) -> Result<[onsa_core::Module; 2], String> {
+    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", src)).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
+    let skip = onsa_core::LowerOptions { skip_normalize: true, ..Default::default() };
+    let as_it_is = onsa_driver::lower_core_with(&analyzed, &skip).map_err(|e| e.render(&loaded.sources))?;
+    let normal = onsa_driver::lower_core(&analyzed).map_err(|e| e.render(&loaded.sources))?;
+    assert_eq!((as_it_is.form, normal.form), (onsa_core::verify::Form::Lowered, onsa_core::verify::Form::Normal));
+    Ok([as_it_is, normal])
 }
 
-/// A flow of `body` after [`LP`] and `before`.
-fn flow_of(before: &str, body: String) -> String {
-    format!(
-        "{LP}{before}pub flow f(x: F32 at sample, c: Bool at sample, k: U32 at sample) -> F32 at sample {{\n  {body}\n}}\n"
-    )
+/// The Core depth of what `form` lowers to: its function `t.f_<name>` (and
+/// what a flow is made of).
+fn core_depth_of(module: &onsa_core::Module, form: &Form) -> u32 {
+    let own = format!("t.f_{}", form.name);
+    deep_forms::fn_core_depth(module, &own).unwrap_or_else(|| panic!("no Core function of `{own}`"))
 }
 
-/// `src` is 256 levels deep (§2.5) and lowers, with no error.
-fn lowers_at_the_source_limit(src: String) {
-    let text = src.clone();
-    let levels = on_large_stack(move || onsa_syntax::parse(onsa_diag::FileId(0), &text).levels);
-    assert_eq!(levels.iter().max(), Some(&256), "{levels:?}");
-    assert_eq!(lowered(src, false), (String::new(), true));
-}
-
-#[test]
-fn nested_calls_of_a_flow_at_the_source_limit_lower() {
-    lowers_at_the_source_limit(flow_of("", nested(255, "x", |e, _| format!("lp~({e})"))));
-}
-
-#[test]
-fn a_match_of_a_flow_nested_in_an_arm_at_the_source_limit_lowers() {
-    let body = nested(254, "x", |e, _| format!("match~ k {{\n 0 => {e},\n _ => lp~(x),\n }}"));
-    lowers_at_the_source_limit(flow_of("", body));
-}
-
-#[test]
-fn an_if_of_a_flow_nested_at_the_source_limit_lowers() {
-    lowers_at_the_source_limit(flow_of("", nested(127, "x", |e, _| format!("if~ c {{ {e} }} else {{ lp~(x) }}"))));
-}
-
-#[test]
-fn sums_of_a_par_nested_at_the_source_limit_lower() {
-    let sum2 = "pub rt fn sum2(xs: [F32; 2]) -> F32 {\n  xs[0] + xs[1]\n}\n";
-    let body = nested(63, "lp~(lp~(lp~(x)))", |e, i| format!("sum2(par~ i{i} in 0 ..< 2 {{ lp~({e}) }})"));
-    lowers_at_the_source_limit(flow_of(sum2, body));
-}
-
-#[test]
-fn a_chain_of_tries_at_the_source_limit_lowers() {
-    let body = nested(127, "x", |e, _| format!("g({e})?"));
-    let g = "pub fn g(a: I32) -> Option[I32] {\n  Some(a)\n}\n";
-    lowers_at_the_source_limit(format!("{g}pub fn f(x: I32) -> Option[I32] {{\n  Some({body})\n}}\n"));
+/// The nodes of the Core a level of the source of `form` takes, from the
+/// depths of two small sources (the same on the two forms of the Core).
+fn nodes_a_level(forms: &[(&Form, Fit)]) -> Vec<[f64; 2]> {
+    let (n1, n2) = (16, 32);
+    let parts = |n: usize| -> Vec<(&Form, usize)> { forms.iter().map(|(f, _)| (*f, n)).collect() };
+    let (d1, d2) = (lowered_twice(&deep_forms::package(&parts(n1))), lowered_twice(&deep_forms::package(&parts(n2))));
+    let (d1, d2) = (d1.expect("16 wraps of every form"), d2.expect("32 wraps of every form"));
+    forms
+        .iter()
+        .map(|(f, fit)| {
+            let dl = f64::from((fit.levels(n2) - fit.levels(n1)) as u32);
+            let slope = |i: usize| f64::from(core_depth_of(&d2[i], f) - core_depth_of(&d1[i], f)) / dl;
+            [slope(0), slope(1)]
+        })
+        .collect()
 }
 
 #[test]
-fn values_of_blocks_nested_at_the_source_limit_lower() {
-    let body = nested(255, "1", |e, i| format!("{{ let a{i} = {e}\n a{i} }}"));
-    lowers_at_the_source_limit(format!("pub fn f() -> I32 {{\n  {body}\n}}\n"));
+fn every_deep_form_at_the_source_limit_stays_within_the_core_line() {
+    let (table, over) = on_large_stack(|| {
+        let forms: Vec<(&Form, Fit)> = FORMS.iter().map(|f| (f, deep_forms::fit(f))).collect();
+        let parts: Vec<(&Form, usize)> = forms.iter().map(|(f, fit)| (*f, fit.n)).collect();
+        // Every form reaches the limit (a form of two levels a wrap and an odd base, one under),
+        // and none passes it: the check would stop it (E0006).
+        for (f, fit) in &forms {
+            let levels = fit.levels(fit.n);
+            assert!(levels + fit.per > SOURCE_LIMIT && levels <= SOURCE_LIMIT, "{}: {levels} levels", f.name);
+        }
+        assert_eq!(forms.iter().map(|(_, fit)| fit.levels(fit.n)).max(), Some(SOURCE_LIMIT));
+        let src = deep_forms::package(&parts);
+        let (mut table, mut over) = (String::new(), Vec::<String>::new());
+        match lowered_twice(&src) {
+            Ok(cores) => {
+                let mut slopes = None;
+                for (f, fit) in &forms {
+                    let levels = fit.levels(fit.n);
+                    let line = LINE_NODES_A_LEVEL * levels + BASE_NODES;
+                    let depths = [core_depth_of(&cores[0], f), core_depth_of(&cores[1], f)];
+                    let a_level = |d: u32| f64::from(d) / levels as f64;
+                    table += &format!(
+                        "{:<18} {levels:>3} levels  lowered {:>4} ({:>4.1})  normal {:>4} ({:>4.1})\n",
+                        f.name,
+                        depths[0],
+                        a_level(depths[0]),
+                        depths[1],
+                        a_level(depths[1])
+                    );
+                    for (i, what) in ["as it is", "normal"].into_iter().enumerate() {
+                        if depths[i] as usize > line {
+                            // The nodes a level, from two small sources (only when a form is over).
+                            let slopes = slopes.get_or_insert_with(|| nodes_a_level(&forms));
+                            let k = forms.iter().position(|(g, _)| g.name == f.name).unwrap();
+                            over.push(format!(
+                                "`{}`, {what}: {} nodes at {levels} levels, over the line of {line}; {:.1} nodes a level",
+                                f.name, depths[i], slopes[k][i]
+                            ));
+                        }
+                    }
+                }
+            }
+            Err(whole) => {
+                // The error names one function: lower each form alone to name them all.
+                over.push(format!("the package of every form does not lower: {}", whole.lines().next().unwrap_or("")));
+                let slopes = nodes_a_level(&forms);
+                for (k, (f, fit)) in forms.iter().enumerate() {
+                    if let Err(e) = lowered_twice(&deep_forms::source(f, fit.n)) {
+                        let (a, b) = (slopes[k][0], slopes[k][1]);
+                        over.push(format!(
+                            "`{}` does not lower at {} levels ({a:.1} nodes a level as it is, {b:.1} normal): {}",
+                            f.name,
+                            fit.levels(fit.n),
+                            e.lines().next().unwrap_or("")
+                        ));
+                    }
+                }
+            }
+        }
+        (table, over)
+    });
+    println!("{} forms: nodes of the Core at the limit (and a level)\n{table}", FORMS.len());
+    assert!(over.is_empty(), "past the line of {LINE_NODES_A_LEVEL} nodes a level:\n{}", over.join("\n"));
 }
 
-// A value `match` in an arm of a `match` (§2.5, R-591). A guard on a pattern
-// that can fail puts the arm's test and the guard in two `if`s, so a level of
-// the source is 7 nodes of the Core, not 5: at depth 256 these lower all the
-// same. The first four (a guard on a refutable pattern) are the ones R-591
-// holds; the last three, with no such guard, are the net.
-
-const Q_ENUM: &str = "pub enum Q {\n  A(Buf[F32], U32),\n  B(U32, Buf[F32]),\n}\n";
-
-/// `pub fn f(<params>)<ret> { <body> }`, `body` a `match` nested `n` times
-/// by `wrap` around `inner`.
-fn match_fn(before: &str, sig: (&str, &str), n: usize, inner: &str, wrap: impl Fn(String, usize) -> String) -> String {
-    let body = nested(n, inner, wrap);
-    format!("{before}pub fn f({}){} {{\n  {body}\n}}\n", sig.0, sig.1)
-}
-
-/// R-591: a literal pattern with a guard, `0 if c => ...`.
+/// One level more than the limit is E0006 at the check, for forms of one and
+/// two levels a wrap (the check itself is safe there).
 #[test]
-fn a_guarded_arm_of_a_literal_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, _| format!("match k {{\n 0 if c => {e},\n _ => 1,\n }}");
-    lowers_at_the_source_limit(match_fn("", ("k: U32, c: Bool, x: I32", " -> I32"), 255, "x", wrap));
-}
-
-/// R-591: a variant pattern that binds, with a guard that reads the binding.
-#[test]
-fn a_guarded_arm_of_a_variant_that_binds_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, i| format!("match o {{\n Some(v{i}) if v{i} > 0 => {e},\n _ => 1,\n }}");
-    lowers_at_the_source_limit(match_fn("", ("o: Option[I32], x: I32", " -> I32"), 254, "x", wrap));
-}
-
-/// R-591: a choice of two patterns that bind a borrowed `Buf`, and a guard
-/// that reads the bindings.
-#[test]
-fn a_guarded_choice_of_a_borrowed_buf_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, i| {
-        format!("match q {{\n Q.A(b{i}, m{i}) | Q.B(m{i}, b{i}) if b{i}.len() > m{i} => {e},\n _ => 1,\n }}")
-    };
-    lowers_at_the_source_limit(match_fn(Q_ENUM, ("q: Q, x: U32", " -> U32"), 252, "x", wrap));
-}
-
-/// R-591: the same in a position of a statement, a `match` of `()`.
-#[test]
-fn a_guarded_arm_in_a_statement_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, _| format!("match k {{\n 0 if c => {e},\n _ => h(),\n }}");
-    lowers_at_the_source_limit(match_fn("fn h() {}\n", ("k: U32, c: Bool", ""), 254, "h()", wrap));
-}
-
-/// An arm with no guard (the net: 5 nodes a level).
-#[test]
-fn an_arm_of_a_value_match_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, _| format!("match k {{\n 0 => {e},\n _ => 1,\n }}");
-    lowers_at_the_source_limit(match_fn("", ("k: U32, x: I32", " -> I32"), 255, "x", wrap));
-}
-
-/// Another arm that returns (the net).
-#[test]
-fn a_value_match_with_an_arm_that_returns_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, _| format!("match k {{\n 0 => {e},\n _ => {{ return 1 }},\n }}");
-    lowers_at_the_source_limit(match_fn("", ("k: U32, x: I32", " -> I32"), 254, "x", wrap));
-}
-
-/// A `match` as the subject of the next `match` (the net).
-#[test]
-fn a_value_match_as_the_subject_of_a_value_match_nested_at_the_source_limit_lowers() {
-    let wrap = |e: String, _| format!("match {e} {{\n 0 => x,\n _ => x,\n }}");
-    lowers_at_the_source_limit(match_fn("", ("k: U32, x: U32", " -> U32"), 255, "x", wrap));
-}
-
-// The forms the normalization makes deeper (W8-03 C4): a right operand of a
-// `Logic` that puts statements out is an `if` (R4), and a head of a `while`
-// that does a `while true` with its statements in it.
-
-const BUMP: &str = "fn bump(inout k: U32) -> Bool {\n  k = k + 1\n  k > 3\n}\n";
-
-#[test]
-fn logics_whose_right_operands_write_nested_at_the_source_limit_lower() {
-    let body = nested(126, "(c && c)", |e, _| format!("c && (bump(inout k) && {e})"));
-    lowers_at_the_source_limit(format!("{BUMP}pub fn f(c: Bool, x: U32) -> Bool {{\n  var k = x\n  {body}\n}}\n"));
-}
-
-#[test]
-fn heads_of_whiles_in_heads_that_put_statements_out_at_the_source_limit_lower() {
-    let head = nested(84, "(bump(inout k))", |e, _| format!("({{\n  while {e} {{}}\n  bump(inout k)\n}})"));
-    lowers_at_the_source_limit(format!(
-        "{BUMP}pub fn f(x: U32) -> U32 {{\n  var k = x\n  while {head} {{}}\n  k\n}}\n"
-    ));
+fn a_deep_form_one_level_past_the_source_limit_is_e0006() {
+    on_large_stack(|| {
+        for name in ["guard2", "try_chain", "iftilde", "blocks"] {
+            let form = FORMS.iter().find(|f| f.name == name).expect(name);
+            let fit = deep_forms::fit(form);
+            let check = |n: usize| {
+                let src = deep_forms::source(form, n);
+                let mut loaded =
+                    onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", src)).unwrap();
+                let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+                onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics)
+            };
+            assert_eq!(check(fit.n), "", "{name} at {} levels", fit.levels(fit.n));
+            let past = check(fit.n + 1);
+            assert!(past.contains("E0006"), "{name} at {} levels: {past}", fit.levels(fit.n + 1));
+        }
+    })
 }
 
 /// W8-03 C4a: the lowering marks its Core as in the normal form of the order

@@ -363,28 +363,6 @@ fn deepest_form(form: &str) -> usize {
     lo
 }
 
-/// The nodes on the deepest path from a Core node down, as V-22 counts them
-/// (`onsa_core::verify::depth`: a block, a statement, an expression and a
-/// place are one each).
-fn core_depth(c: onsa_core::walk::Child<'_>) -> u32 {
-    use onsa_core::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
-    let mut d = 0;
-    let mut go = |c| d = d.max(core_depth(c));
-    match c {
-        Child::Expr(e, ..) => expr_children(e, &mut go),
-        Child::Place(p, role) => place_children(p, role, &mut go),
-        Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
-            Part::Stmt(s) => {
-                let mut ds = 0;
-                stmt_children(s, &mut |c| ds = ds.max(core_depth(c)));
-                d = d.max(ds + 1);
-            }
-            Part::Value(v, _) => d = d.max(core_depth(Child::Expr(v, Eval::Always, Role::Read))),
-        }),
-    }
-    d + 1
-}
-
 /// The stack of each stage on `form` with `k` repetitions: check (parsing and
 /// the analysis), lowering (with the normal form and the verifier) and the C
 /// backend (no C compiler), and the Core depth of `f`.
@@ -406,8 +384,11 @@ fn stack_of_stages(form: &str, k: usize) -> ([usize; 3], u32) {
     assert!(unit.source.contains("t_f("), "{form} x{k}: no `t_f` in the C");
     let f = module.fns.iter().find(|f| f.name == "t.f").expect("`t.f`");
     let body = f.body.as_ref().expect("a body");
-    let depth =
-        core_depth(onsa_core::walk::Child::Block(body, onsa_core::walk::Scope::Opens, onsa_core::walk::Eval::Always));
+    let depth = onsa_tests::deep_forms::core_depth(onsa_core::walk::Child::Block(
+        body,
+        onsa_core::walk::Scope::Opens,
+        onsa_core::walk::Eval::Always,
+    ));
     ([check, lower, c], depth)
 }
 

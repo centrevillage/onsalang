@@ -35,5 +35,5 @@ pub use names::mangle;
 pub use onsa_sema::def::{ParamInfo, ParamKey, ParamKind, ParamNumber};
 pub use onsa_sema::flow_names::FixedField;
 pub use reach::{Reach, reach};
-pub use verify::depth::CORE_DEPTH_LIMIT;
+pub use verify::depth::{CORE_DEPTH_LIMIT, NODES_PER_LEVEL, STACK_PER_NODE, item_depths};
 pub use verify::{Rule, VerifyError, verify};

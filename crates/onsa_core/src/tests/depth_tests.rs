@@ -3,7 +3,7 @@
 //! Core made by hand, before the other rules and with no dump of its item
 //! (a Core lowered too deep: `onsa_tests/tests/verify.rs`). Each Core is
 //! made, verified and dropped on a thread of a large stack
-//! (`onsa_diag::stack`): the ones made here are up to 1401 deep.
+//! (`onsa_diag::stack`): the ones made here are a little past the limit.
 
 use onsa_diag::{FileId, Span};
 
@@ -60,7 +60,7 @@ fn the_limit_passes_and_one_node_more_is_rejected_at_that_node() {
     on_large_stack(|| {
         let at = Span::new(FileId(0), 7, 9);
         // The value the conditions of the limit were measured for (its doc).
-        let limit = 1920;
+        let limit = 4224;
         assert_eq!(CORE_DEPTH_LIMIT, limit);
         // The body is one node above its value.
         let m = module(nots(limit - 2, sp()), nots(limit - 1, sp()));

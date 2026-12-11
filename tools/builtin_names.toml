@@ -300,6 +300,12 @@
 [same_spelling."crates/onsa_tests/src/conformance.rs"]
 "mem" = { count = 1, note = "生成する driver の C の変数名（状態の記憶域）" }
 
+[same_spelling."crates/onsa_tests/src/deep_forms.rs"]
+"Bool" = { count = 2, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
+"Buf" = { count = 2, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
+"I32" = { count = 11, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
+"U32" = { count = 8, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
+
 [same_spelling."crates/onsa_tests/src/host/mod.rs"]
 "cfg" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）: null の値" }
 "fill" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）" }

@@ -1171,7 +1171,7 @@ fn deep(kind: usize, n: usize) -> (Module, FnDef) {
 }
 
 /// The walk recurses on the structure of the Core, bounded by V-22
-/// (`CORE_DEPTH_LIMIT`, 1920 nodes): each of the three forms of [`deep`]
+/// (`CORE_DEPTH_LIMIT`, 4224 nodes): each of the three forms of [`deep`]
 /// a few nodes under the limit is written with a stack of 24 K a node left.
 /// Measured on aarch64-apple-darwin in a debug build (2026-11-30, the lowest
 /// local of `Walk::expr` at 100, 200 and 400 levels): a level of `+%` takes
