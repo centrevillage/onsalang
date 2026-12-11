@@ -16,7 +16,9 @@
 //! it names ([`Env::local`]); a constant, from its initializer, and an element of a table
 //! of constants, from those of the table; a call of a function of a
 //! literal or a constant, from it; a field of a state below the length of a
-//! ring, below it; a parameter of the stage of an event the body does not
+//! ring, below it, and one of the greatest value written to it, below one
+//! more (of the obligation of a backend to start the result of an `init`
+//! at 0, `states.rs`); a parameter of the stage of an event the body does not
 //! write, from the record of the lowering (V-37; the [`Tables`]). The base
 //! of an index of a `Buf` has its length at run time: no index of one is
 //! proved; of a `Span`, see below. In the body of a `for` that does not
@@ -58,6 +60,7 @@
 
 mod facts;
 mod mark;
+mod states;
 mod tables;
 
 use std::borrow::Cow;
@@ -805,12 +808,17 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// The greatest value of `t` when it is `U8`, `U16` or `U32`.
+    /// [`int_max`] of `t`.
     fn max(&self, t: CTy) -> Option<u64> {
-        match self.parts.kind(t) {
-            Ok(TyKind::Int(k @ (IntKind::U8 | IntKind::U16 | IntKind::U32))) => u64::try_from(k.range().1).ok(),
-            _ => None,
-        }
+        int_max(self.parts, t)
+    }
+}
+
+/// The greatest value of `t` when it is `U8`, `U16` or `U32`: of a node of an interval, and of a field inferred.
+fn int_max(parts: Parts<'_>, t: CTy) -> Option<u64> {
+    match parts.kind(t) {
+        Ok(TyKind::Int(k @ (IntKind::U8 | IntKind::U16 | IntKind::U32))) => u64::try_from(k.range().1).ok(),
+        _ => None,
     }
 }
 

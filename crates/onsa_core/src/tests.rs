@@ -11,6 +11,7 @@ mod alias_move_arg_tests;
 mod alias_tests;
 mod bounds_conds_tests;
 mod bounds_facts_tests;
+mod bounds_states_tests;
 mod bounds_tests;
 mod build_expr_tests;
 mod callee_value_tests;

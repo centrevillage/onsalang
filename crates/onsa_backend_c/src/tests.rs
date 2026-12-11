@@ -1131,3 +1131,44 @@ fn a_build_is_a_loop_that_makes_each_element_in_place() {
     }
     assert!(!f.contains("2.5f") && !f.contains("onsa_idx("), "{c}");
 }
+
+/// The obligation of a backend the stage of the intervals reads (W8-20 U4,
+/// `design/04-core.md`): the result of an `init` of a flow, made field by
+/// field (`ResultBy::Fields`), starts at 0 in all its fields, those its body
+/// does not write too. Of `m.f() -> S` writing `s.1` alone: all of `out` is
+/// 0 at the head, before the write, and `s.0` is not written.
+#[test]
+fn init_result_starts_at_zero() {
+    let u32t = Types::U32;
+    let fields = vec![("a".into(), u32t), ("b".into(), u32t)];
+    let mut m =
+        one_fn(u32t, lit_i32(0), vec![enum_e(), TypeDef { name: "m.S".into(), kind: TypeDefKind::Struct { fields } }]);
+    let st = m.tys.intern(TyKind::Struct(TypeId(1)));
+    let f = &mut m.fns[0];
+    (f.params, f.locals, f.ret, f.sret) = (Vec::new(), vec![Local::value("s", st)], st, true);
+    f.ret_local = Some(ResultLocal { local: LocalId(0), by: ResultBy::Fields });
+    let b = e(u32t, ExprKind::Field { base: Box::new(local(0, st)), index: 1 }).as_place().expect("a place");
+    let write = Stmt { span: sp(), kind: StmtKind::Assign(b, e(u32t, ExprKind::Lit(Lit::Int(7)))) };
+    f.body = Some(Block { stmts: vec![write], value: Some(Box::new(local(0, st))) });
+    // `m.g() -> U32 { let t = m.f(); t.0 }`, exported.
+    let mut g = m.fns[0].clone();
+    let call = e(st, ExprKind::Call { callee: Callee::Fn(FnId(0)), args: Vec::new() });
+    let t0 = e(u32t, ExprKind::Field { base: Box::new(local(0, st)), index: 0 });
+    (g.name, g.ret, g.sret, g.ret_local) = ("m.g".into(), u32t, false, None);
+    g.body = Some(Block {
+        stmts: vec![Stmt { span: sp(), kind: StmtKind::Let(LocalId(0), call) }],
+        value: Some(Box::new(t0)),
+    });
+    m.fns.push(g);
+    (m.facts, m.form) = (layout::Facts::new(8), verify::Form::Normal);
+    m.fill_all_facts();
+    verify::verify_form(&m, verify::Form::Normal).unwrap_or_else(|e| panic!("{e:?}"));
+    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.g".into()], ..Default::default() };
+    let c = emit(&m, &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
+    let f = body_of_f(&c);
+    let (zero, b) = (
+        f.find("memset(").unwrap_or_else(|| panic!("{c}")),
+        f.find("b = UINT32_C(7);").unwrap_or_else(|| panic!("{c}")),
+    );
+    assert!(zero < b && f.contains("sizeof") && !f.contains(".a ="), "{c}");
+}
