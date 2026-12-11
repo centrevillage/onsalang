@@ -350,11 +350,9 @@ impl<'a> V<'a> {
         if exits {
             self.event(Event::Exits)?;
         }
+        let mut fr = self.env.open(of);
         let mut each = |c: Child<'a>| -> R<()> {
-            let eval = match c {
-                Child::Expr(_, eval, _) | Child::Block(_, _, eval) => eval,
-                Child::Place(..) => Eval::Always,
-            };
+            let eval = c.eval();
             let arm = eval == Eval::Conditional && !exits;
             if arm && !std::mem::replace(&mut arms, true) {
                 self.event(Event::Arms { skip })?;
@@ -375,7 +373,9 @@ impl<'a> V<'a> {
                 (_, Eval::Loop, Child::Block(..)) => self.event(Event::Body)?,
                 _ => {}
             }
+            self.env.child(&mut fr, &c);
             self.child(of, dest, c, var)?;
+            self.env.child_done(&mut fr, &c);
             if arm { self.event(Event::Armed) } else { Ok(()) }
         };
         list(&mut |c| {
@@ -384,6 +384,7 @@ impl<'a> V<'a> {
             }
         });
         r?;
+        self.env.close(fr, of);
         // V-34: of an `Exits` of a value, no path reaches the end of its last arm.
         if exits && !self.reach.dead && matches!(of, Of::Expr(x) if x.ty != Types::UNIT) {
             return Err(self.err(Rule::V34, "a path falls through the last arm of an `Exits` of a value"));

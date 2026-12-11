@@ -28,7 +28,6 @@ pub struct Tables {
     /// Whether an [`Env`] knows the facts of the conditions a node is under:
     /// of a module in the normal form only (the stage's second pass and
     /// the verifier of it, `design/04-core.md`); else of the rules alone.
-    #[expect(dead_code, reason = "W8-20 U1-1b puts the facts")]
     pub(super) facts: bool,
 }
 

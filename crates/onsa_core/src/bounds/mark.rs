@@ -1,8 +1,8 @@
 //! The walk of the stage on a function ([`module`]): the locals nothing
 //! writes ([`fixed`]), and the indexes it proves below their length marked.
 
-use super::Env;
 use super::tables::tables;
+use super::{Env, Frame, Var};
 use crate::effects::pure;
 use crate::ir::*;
 use crate::walk::{
@@ -118,38 +118,39 @@ impl Mark<'_> {
         b.stmts.retain(|_| !drop.next().unwrap_or(false));
     }
 
-    /// The body of a `for` has its variable; a `let` or an `Alias` names past it.
+    /// A `let` or an `Alias` names past `s`.
     /// Whether `s` is to be dropped: an expression an index marked made pure
     /// (a checked index is not pure, so it was not).
     fn stmt(&mut self, s: &mut Stmt) -> bool {
         self.marked = false;
-        let var = self.env.variable(Of::Stmt(s));
-        stmt_children_mut(s, &mut |c| match c {
-            ChildMut::Block(b, ..) => {
-                let saved = var.and_then(|v| self.env.enter(v));
-                self.block(b);
-                self.env.leave(saved);
-            }
-            c @ (ChildMut::Expr(..) | ChildMut::Place(..)) => self.child(c),
-        });
+        let (var, mut fr) = (self.env.variable(Of::Stmt(s)), self.env.open(Of::Stmt(s)));
+        stmt_children_mut(s, &mut |c| self.child(&mut fr, var, c));
+        self.env.close(fr, Of::Stmt(s));
         self.env.define(s);
         // A statement inside clears the mark: an expression of a block is not pure.
         self.marked && matches!(&s.kind, StmtKind::Expr(e) if pure(e, self.env.parts.tys))
     }
 
-    fn child(&mut self, c: ChildMut<'_>) {
-        match c {
+    /// A child of the node of `fr` ([`Env::open`]): the body of a `for` or
+    /// of a `Build`, its only block, has the variable `var`.
+    fn child(&mut self, fr: &mut Frame, var: Option<Var>, mut c: ChildMut<'_>) {
+        self.env.child(fr, &c.shared());
+        match &mut c {
             ChildMut::Expr(x, ..) => self.expr(x),
-            ChildMut::Block(b, ..) => self.block(b),
-            ChildMut::Place(p, role) => self.place(p, role),
+            ChildMut::Block(b, ..) => {
+                let saved = var.and_then(|v| self.env.enter(v));
+                self.block(b);
+                self.env.leave(saved);
+            }
+            ChildMut::Place(p, role) => self.place(p, *role),
         }
+        self.env.child_done(fr, &c.shared());
     }
 
-    /// The body of a `Build`, its only child, has its variable.
     fn expr(&mut self, e: &mut Expr) {
-        let saved = self.env.variable(Of::Expr(e)).and_then(|v| self.env.enter(v));
-        expr_children_mut(e, &mut |c| self.child(c));
-        self.env.leave(saved);
+        let (var, mut fr) = (self.env.variable(Of::Expr(e)), self.env.open(Of::Expr(e)));
+        expr_children_mut(e, &mut |c| self.child(&mut fr, var, c));
+        self.env.close(fr, Of::Expr(e));
         if let ExprKind::Index { base, index, bounds } = &mut e.kind {
             self.mark(bounds, index, base.ty);
         }
@@ -158,7 +159,9 @@ impl Mark<'_> {
     /// The indexes of the place `p` used as `role`, after its parts (of a
     /// Core the verifier rejects, none).
     fn place(&mut self, p: &mut Place, role: PlaceRole) {
-        place_children_mut(p, role, &mut |c| self.child(c));
+        let mut fr = self.env.open(Of::Place);
+        place_children_mut(p, role, &mut |c| self.child(&mut fr, None, c));
+        self.env.close(fr, Of::Place);
         if let Place::Index(b, i, _, bounds) = p
             && let Ok(t) = self.env.parts.place(self.locals, b)
         {

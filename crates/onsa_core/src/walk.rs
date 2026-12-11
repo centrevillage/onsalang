@@ -25,12 +25,33 @@ pub enum Child<'a> {
     Place(&'a Place, PlaceRole),
 }
 
+impl Child<'_> {
+    /// How often it is evaluated: a place, always.
+    pub fn eval(&self) -> Eval {
+        match *self {
+            Child::Expr(_, eval, _) | Child::Block(_, _, eval) => eval,
+            Child::Place(..) => Eval::Always,
+        }
+    }
+}
+
 /// A [`Child`] that its reader may change.
 #[derive(Debug)]
 pub enum ChildMut<'a> {
     Expr(&'a mut Expr, Eval, Role),
     Block(&'a mut Block, Scope, Eval),
     Place(&'a mut Place, PlaceRole),
+}
+
+impl ChildMut<'_> {
+    /// The same child, shared.
+    pub fn shared(&self) -> Child<'_> {
+        match self {
+            ChildMut::Expr(x, eval, role) => Child::Expr(x, *eval, *role),
+            ChildMut::Block(b, scope, eval) => Child::Block(b, *scope, *eval),
+            ChildMut::Place(p, role) => Child::Place(p, *role),
+        }
+    }
 }
 
 /// How often a child is evaluated when its parent is.
@@ -313,6 +334,65 @@ pub fn loop_at(of: Of<'_>) -> usize {
         Of::Stmt(s) => std::ptr::from_ref(s) as usize,
         Of::Expr(e) => std::ptr::from_ref(e) as usize | 1,
         Of::Place | Of::Block => 0,
+    }
+}
+
+/// By loop ([`loop_at`], in order; a `Build` is one), what is written in
+/// it, the one scan of V-11 and of the facts of the intervals (D-15): once
+/// by function, `wrote` adds to a set what a child of a node writes (past
+/// its children, `None`), to the set of the loop when the loop runs the
+/// child again (`Eval::Loop`), else to the node's; `join` adds the set of
+/// a loop to the one around it. O(N) calls of `wrote` and L of `join` of N
+/// nodes and L loops.
+pub fn loops<S>(body: &Block, new: &dyn Fn() -> S, wrote: Wrote<'_, S>, join: &dyn Fn(&mut S, &S)) -> Vec<(usize, S)> {
+    let mut scan = Scan { new, wrote, join, loops: Vec::new() };
+    scan.block(body, &mut new());
+    scan.loops.sort_unstable_by_key(|l| l.0);
+    scan.loops
+}
+
+/// Of [`loops`], what a child of a node writes (past its children, `None`), added to a set.
+pub type Wrote<'f, S> = &'f dyn Fn(Of<'_>, Option<&Child<'_>>, &mut S);
+
+/// A list of the children of a node, given each.
+type List<'a, 'b> = dyn Fn(&mut dyn FnMut(Child<'a>)) + 'b;
+
+struct Scan<'f, S> {
+    new: &'f dyn Fn() -> S,
+    wrote: Wrote<'f, S>,
+    join: &'f dyn Fn(&mut S, &S),
+    loops: Vec<(usize, S)>,
+}
+
+impl<S> Scan<'_, S> {
+    fn block(&mut self, b: &Block, set: &mut S) {
+        block_children(b, Role::Read, &mut |p| match p {
+            Part::Stmt(s) => self.children(Of::Stmt(s), set, &|f| stmt_children(s, f)),
+            Part::Value(v, _) => self.children(Of::Expr(v), set, &|f| expr_children(v, f)),
+        });
+    }
+
+    /// The children of `of` `list` gives: of a loop, those it runs again
+    /// (`Eval::Loop`) of a set of their own.
+    fn children<'a>(&mut self, of: Of<'a>, set: &mut S, list: &List<'a, '_>) {
+        let mut inner: Option<S> = None;
+        list(&mut |c| {
+            let set = match c.eval() {
+                Eval::Loop => inner.get_or_insert_with(self.new),
+                _ => &mut *set,
+            };
+            (self.wrote)(of, Some(&c), set);
+            match c {
+                Child::Expr(x, ..) => self.children(Of::Expr(x), set, &|f| expr_children(x, f)),
+                Child::Block(b, ..) => self.block(b, set),
+                Child::Place(p, role) => self.children(Of::Place, set, &|f| place_children(p, role, f)),
+            }
+        });
+        (self.wrote)(of, None, set);
+        if let Some(inner) = inner {
+            (self.join)(set, &inner);
+            self.loops.push((loop_at(of), inner));
+        }
     }
 }
 

@@ -32,6 +32,7 @@
 //! end of a `for`. The walks recurse: they run after V-22, on a Core of at
 //! most `CORE_DEPTH_LIMIT` levels, on the stack of a command.
 
+mod facts;
 mod mark;
 mod tables;
 
@@ -40,7 +41,10 @@ use std::borrow::Cow;
 use crate::alias::{self, resolve};
 use crate::ir::*;
 use crate::prim::Prim;
-use crate::walk::Of;
+use crate::walk::{Child, Eval, Of, loop_at};
+
+pub use facts::Key;
+use facts::{Facts, Target, targets};
 
 pub(crate) use mark::fixed;
 pub use mark::module;
@@ -109,6 +113,20 @@ pub struct Env<'m> {
     fixed: Vec<bool>,
     /// By `LocalId`: the variable of a `for` or a `Build` around the node (V-28).
     looped: Vec<bool>,
+    /// The facts of the conditions the node is under, of a body in the
+    /// normal form ([`Tables::facts`]).
+    facts: Option<Facts>,
+}
+
+/// What [`Env::open`] keeps of a node for the walk of its children.
+pub struct Frame {
+    place: bool,
+    /// The node, until the first child a loop runs again ([`loop_at`]).
+    at: Option<usize>,
+    /// The variable of a `for` or a `Build`.
+    var: Option<LocalId>,
+    /// Where the facts put in the child go back from, of one not always evaluated.
+    mark: Option<usize>,
 }
 
 impl<'m> Env<'m> {
@@ -130,7 +148,10 @@ impl<'m> Env<'m> {
             || Cow::Owned(f.map_or_else(alias::Table::default, |f| alias::table(f.1, parts.tys))),
             Cow::Borrowed,
         );
-        let mut env = Env { parts, tables, vars: vec![None; n], aliases, never: 0, fixed, looped: vec![false; n] };
+        let body = f.and_then(|f| f.1.body.as_ref()).filter(|_| tables.facts);
+        let facts = body.map(|b| Facts::new(facts::loops(b, &aliases, parts, &fixed)));
+        let looped = vec![false; n];
+        let mut env = Env { parts, tables, vars: vec![None; n], aliases, never: 0, fixed, looped, facts };
         for (id, p) in f.iter().flat_map(|(id, f)| f.params.iter().map(move |p| (*id, p.local))) {
             if env.fixed.get(p.0 as usize) == Some(&true) {
                 env.vars[p.0 as usize] = tables.params.get(&(id, p)).copied();
@@ -231,6 +252,67 @@ impl<'m> Env<'m> {
             (self.vars[v.local.0 as usize], self.looped[v.local.0 as usize]) = (iv, looped);
             self.never -= u32::from(v.never);
         }
+    }
+
+    /// The node `of` begins, before its children: the stage and the verifier
+    /// tell their `Env` the same at the same places, each child ([`Env::child`],
+    /// [`Env::child_done`]) and its end ([`Env::close`]) (D-15).
+    pub fn open(&self, of: Of<'_>) -> Frame {
+        let var = match of {
+            Of::Stmt(Stmt { kind: StmtKind::ForRange { local: l, .. }, .. })
+            | Of::Expr(Expr { kind: ExprKind::Build { var: l, .. }, .. }) => Some(*l),
+            _ => None,
+        };
+        Frame { place: matches!(of, Of::Place), at: Some(loop_at(of)), var, mark: None }
+    }
+
+    /// Before the child `c` of the node of `fr`: of the first a loop runs
+    /// again, the facts of what the loop writes end, and of its variable;
+    /// of one not always evaluated, the facts put in it end past it.
+    pub fn child(&mut self, fr: &mut Frame, c: &Child<'_>) {
+        let Some(facts) = &mut self.facts else { return };
+        if c.eval() == Eval::Loop
+            && let Some(at) = fr.at.take()
+        {
+            facts.entry(at);
+            if let Some(l) = fr.var {
+                facts.kill(Target::Root(l));
+            }
+        }
+        fr.mark = (c.eval() != Eval::Always).then(|| facts.mark());
+    }
+
+    /// Past the child `c` of the node of `fr`: the facts of what it writes
+    /// end ([`alias::child_wrote`], [`targets`]), and those put in it if it
+    /// is not always evaluated.
+    pub fn child_done(&mut self, fr: &mut Frame, c: &Child<'_>) {
+        let Env { facts: Some(facts), aliases, parts, .. } = self else { return };
+        if !fr.place {
+            alias::child_wrote(aliases, c, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
+        }
+        if let Some(mark) = fr.mark.take() {
+            facts.back(mark);
+        }
+    }
+
+    /// Past the children of `of`, of the frame `_`: of a `Let`, the facts of its local end.
+    pub fn close(&mut self, _: Frame, of: Of<'_>) {
+        let Env { facts: Some(facts), aliases, parts, .. } = self else { return };
+        alias::wrote(aliases, of, None, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
+    }
+
+    /// The fact that `k` is of `iv` from here, of a body of facts.
+    #[cfg_attr(not(test), expect(dead_code, reason = "W8-20 U1-2 puts the facts"))]
+    pub(crate) fn put(&mut self, k: Key, iv: Iv) {
+        if let Some(facts) = &mut self.facts {
+            facts.put(k, iv);
+        }
+    }
+
+    /// The interval of `k` here, of a fact put and of no write since.
+    #[cfg_attr(not(test), expect(dead_code, reason = "W8-20 U1-2 reads the facts"))]
+    pub(crate) fn fact(&self, k: &Key) -> Option<Iv> {
+        self.facts.as_ref()?.get(k)
     }
 
     /// Whether `l` is the variable of a `for` or a `Build` around the node (V-28: not written there).
