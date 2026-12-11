@@ -22,6 +22,8 @@
 // # The values are worked out by hand. The status of a step is 0 with the value in `result`, or 1 for a panic.
 // # W8-20 U2/t adds three functions of the length of a `Span` (§5.3 `len()` and `slice(from, to)`, §5.4 the borrow binding of a slice, §3.4 a `-` below 0 panics): a read of the second of two `Span` of 8 and of 5 elements under the length of the first, a slice of the arguments read with no condition, a loop that writes the elements by the length and a read by the length less k.
 //
+// # W8-20 U2/t3 adds three functions of an element of a `Span` that is the index of another table after a condition on the length (§5.3 `xs[i]` and `slice`, §9.2 an index out of range panics): the element `100 + k` is not below a table of 101 for k = 1 (the first is) and not below 102 for k = 2.
+//
 // # the guard is `i < xs.len()` of a `Span`: no read is out of range
 // [[test.host]]
 // name = "c: key_len: the guard is 'i < xs.len()' of a 'Span': no read is out of range"
@@ -282,6 +284,45 @@
 //   { call = "fn", args = { m = 2, k = 0 }, status = 1 },
 //   { call = "fn", args = { m = 2, k = 9 }, status = 1 },
 // ]
+// # a condition on the length of a `Span` (a slice `[0, a)` of 8) and the second element, which is the index of a table of 101: only a length of 2 reads it, and the element 101 is past the table
+// [[test.host]]
+// name = "c: span_elem_eq_two: a condition on the length of a 'Span' (a slice '[0, a)' of 8) and the second element, which is the index of a table of 101: only a length of 2 reads it, and the element 101 is past the table"
+// target = "host"
+// fn = "index_guard_keys_c.span_elem_eq_two"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 2 }, status = 1 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+// ]
+// # under a length below 4 the first element (100) is the index of a table of 101: 200 for a length of 1 to 3, the first of an empty `Span` is a panic, a length of 4 or more takes the other arm
+// [[test.host]]
+// name = "c: span_elem_below_four: under a length below 4 the first element (100) is the index of a table of 101: 200 for a length of 1 to 3, the first of an empty 'Span' is a panic, a length of 4 or more takes the other arm"
+// target = "host"
+// fn = "index_guard_keys_c.span_elem_below_four"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 1 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 200 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 200 },
+//   { call = "fn", args = { a = 4 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+// ]
+// # a loop over all the elements of a `Span` of at most 3 reads a table of 102 at each: the elements 100 and 101 are in it and the third (102) is past the end
+// [[test.host]]
+// name = "c: span_elem_for_at_most_three: a loop over all the elements of a 'Span' of at most 3 reads a table of 102 at each: the elements 100 and 101 are in it and the third (102) is past the end"
+// target = "host"
+// fn = "index_guard_keys_c.span_elem_for_at_most_three"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 1 }, status = 0, result = 200 },
+//   { call = "fn", args = { a = 2 }, status = 0, result = 401 },
+//   { call = "fn", args = { a = 3 }, status = 1 },
+//   { call = "fn", args = { a = 4 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 0 },
+// ]
 
 fn ramp[const N: U32]() -> [U32; N] {
   var t: [U32; N] = [0; N]
@@ -364,6 +405,31 @@ fn scaled_sum(inout xs: Span[U32], m: U32, k: U32) -> U32 {
   s + xs[xs.len() - k]
 }
 
+fn elem_eq_two(xs: Span[U32], t: [U32; 101]) -> U32 {
+  var s: U32 = 0
+  if xs.len() == 2 {
+    let c = xs[1]
+    s = t[c]
+  }
+  s
+}
+fn elem_below_four(xs: Span[U32], t: [U32; 101]) -> U32 {
+  if xs.len() < 4 {
+    t[xs[0]]
+  } else {
+    500
+  }
+}
+fn elem_for_at_most_three(xs: Span[U32], t: [U32; 102]) -> U32 {
+  var s: U32 = 0
+  if xs.len() <= 3 {
+    for k in 0 ..< xs.len() {
+      s = s + t[xs[k]]
+    }
+  }
+  s
+}
+
 @export
 pub fn span_two_view(a: U32) -> U32 {
   let xs: [U32; 8] = ramp()
@@ -381,6 +447,27 @@ pub fn span_slice_ends(a: U32, b: U32) -> U32 {
 pub fn span_scaled_sum(m: U32, k: U32) -> U32 {
   var xs: [U32; 8] = ramp()
   scaled_sum(inout xs, m, k)
+}
+
+@export
+pub fn span_elem_eq_two(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let t: [U32; 101] = ramp()
+  elem_eq_two(xs.slice(0, a), t)
+}
+
+@export
+pub fn span_elem_below_four(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let t: [U32; 101] = ramp()
+  elem_below_four(xs.slice(0, a), t)
+}
+
+@export
+pub fn span_elem_for_at_most_three(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let t: [U32; 102] = ramp()
+  elem_for_at_most_three(xs.slice(0, a), t)
 }
 
 @export
@@ -668,6 +755,42 @@ test "index_guard_keys_c: values 6" {
   assert span_scaled_sum(2, 8) == 1856
   assert span_scaled_sum(1, 1) == 935
   assert span_scaled_sum(0, 4) == 0
+}
+
+test "index_guard_keys_c: values 7" {
+  assert span_elem_eq_two(0) == 0
+  assert span_elem_eq_two(1) == 0
+  assert span_elem_eq_two(3) == 0
+  assert span_elem_eq_two(8) == 0
+  assert span_elem_below_four(1) == 200
+  assert span_elem_below_four(3) == 200
+  assert span_elem_below_four(4) == 500
+  assert span_elem_below_four(8) == 500
+  assert span_elem_for_at_most_three(0) == 0
+  assert span_elem_for_at_most_three(1) == 200
+  assert span_elem_for_at_most_three(2) == 401
+  assert span_elem_for_at_most_three(4) == 0
+  assert span_elem_for_at_most_three(8) == 0
+}
+
+test "span_elem_eq_two(2) panics" {
+  let _ = span_elem_eq_two(2) //~ PANIC "span_elem_eq_two(2) panics"
+}
+
+test "span_elem_eq_two(9) panics" {
+  let _ = span_elem_eq_two(9) //~ PANIC "span_elem_eq_two(9) panics"
+}
+
+test "span_elem_below_four(0) panics" {
+  let _ = span_elem_below_four(0) //~ PANIC "span_elem_below_four(0) panics"
+}
+
+test "span_elem_below_four(9) panics" {
+  let _ = span_elem_below_four(9) //~ PANIC "span_elem_below_four(9) panics"
+}
+
+test "span_elem_for_at_most_three(3) panics" {
+  let _ = span_elem_for_at_most_three(3) //~ PANIC "span_elem_for_at_most_three(3) panics"
 }
 
 test "span_two_view(5) panics" {

@@ -12,6 +12,8 @@
 //! with fixed seeds over the same model (`drawn.rs`: chains of guards, arms that leave, `assert`, `match`, `if` values, `while`, `for`, kills).
 //! W8-20 U2/t adds the forms of the length of a `Span` (the hand forms named `span_<family>_…`; §5.3 `len()`, `slice`, the planar argument, §5.4 `let ys = xs`): loops and guards under `xs.len()`, the smaller of the length and k, a name for
 //! the same view, elements written in a loop over the length, a callee that loops over its `Span` or writes its elements, `write_to` of std, two `Span` of different lengths, `i + 1 < xs.len()`, a `slice` of arguments read with no condition, the channels of a planar argument.
+//! W8-20 U2/t3 adds the forms the break side of U2 found missing (`span_idx_…`, `span_eq_…`, `span_max_…`): an element of a `Span` as the index of another table after a condition on the length (§5.3, §9.2; a table of 4, 101, 102; `U8` and `U16` elements, §3.4 `as`),
+//! `==` of an index and the length, `max(xs.len(), k)`.
 //!
 //! The model (`E::eval`, `C::eval`, `S::exec`) is written from §3.4 (a `+` that does not fit a `U32` panics) and §3.5 (the order, the arms that are taken) over the tree that the source is printed from. It says for each `(i0, j0, l)` of the
 //! grid (`0`, `N - 1`, `N`, `N + 1`, the top of the type) the value the function returns, or a panic. The forms of `HANDS` give their model as a function (the forms of the repairs of the plan). A failure is an internal error (the
@@ -26,11 +28,11 @@ use crate::test_support::{Out, diagnostics, doc_of, str_of, tests_of};
 mod drawn;
 
 const TOP: u64 = u32::MAX as u64;
-/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 12 before the rules of W8-20 U1-2 (those of `ramp`), 59 after, 68 of the forms of U1-2/t2, 80 of those of U2/t, 130 after U2
+/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 12 before the rules of W8-20 U1-2 (those of `ramp`), 59 after, 68 of the forms of U1-2/t2, 80 of those of U2/t, 130 after U2, 158 of those of U2/t3
 /// (the test prints it: `cargo test -p onsa_cli --test cli index_range_sweep::guards -- --nocapture`).
-const GUARD_KNOWN_FLOOR: usize = 130;
-/// The same of the forms of the length of a `Span` alone: 20 before W8-20 U2, 52 after.
-const SPAN_KNOWN_FLOOR: usize = 52;
+const GUARD_KNOWN_FLOOR: usize = 158;
+/// The same of the forms of the length of a `Span` alone: 20 before W8-20 U2, 52 after, 80 of those of U2/t3.
+const SPAN_KNOWN_FLOOR: usize = 80;
 const KEY: usize = 0;
 const OTH: usize = 1;
 const CNT: usize = 2;
@@ -331,7 +333,7 @@ impl S {
 
 /// The parts every source has: the table maker, the functions of the kills and of the hand forms, and the struct of the field key.
 const HEAD: &str = "\
-use std.math.min
+use std.math.{min, max}
 struct P { a: U32, b: U32 }
 struct Q { p: P, r: P, n: U32 }
 struct B { xs: [U32; 8], n: U32 }
@@ -365,6 +367,26 @@ fn scale(inout v: Span[U32], k: U32) {
   }
 }
 fn touch(inout xs: Span[U32]) { xs[0] = 7 }
+fn pick_u8(xs: Span[U8], t: [U32; 4]) -> U32 {
+  var s: U32 = 0
+  if xs.len() == 2 {
+    s = t[xs[1] as U32]
+  }
+  if xs.len() == 3 {
+    s = t[xs[2] as U32]
+  }
+  s
+}
+fn pick_u16(xs: Span[U16], t: [U32; 4]) -> U32 {
+  var s: U32 = 0
+  if xs.len() == 2 {
+    s = t[xs[1] as U32]
+  }
+  if xs.len() == 3 {
+    s = t[xs[2] as U32]
+  }
+  s
+}
 fn wr(inout p: P) { p.a = p.a + 1 }
 fn wrb(inout p: P) { p.b = p.b + 3 }
 fn setp(inout p: P) { p.a = 20 }
@@ -652,6 +674,11 @@ fn run_sum(a: u64, b: u64) -> u64 {
     (b - a) * 100 + (b - a) * (a + b).saturating_sub(1) / 2
 }
 
+/// The element at `k` of a table of `l` (the element at `t` is `100 + t`) as the index of a table of `n` (the same elements): the element of that one, `None` (a panic) when `k` is not in the first or its value is not below `n`.
+fn via(k: u64, l: u64, n: u64) -> Option<u64> {
+    at(at(k, l)?, n)
+}
+
 /// The value of an `if` with the condition `c`: the read when it holds, 5 otherwise.
 fn pick(c: bool, i: u64, l: u64) -> Option<u64> {
     if c { at(i, l) } else { Some(5) }
@@ -801,16 +828,52 @@ const HANDS: &[Hand] = &[
     }),
     h("span_plane_loop_over_a_channel_reads_the_other", PLANE | ONE_I, &[4, 5, 6], &[0], "var s: U32 = 0\nfor t in 0 ..< v[0].len() {\ns = s + v[1][t]\n}\ns + i0 + j0\n", |_, _, l| if l > YS_LEN { None } else { Some(run_sum(0, l)) }),
     h("span_plane_inout_copy_between_channels", PLANE | INOUT | ONE_I, &[4, 5, 6], &[0], "for t in 0 ..< v[0].len() {\nv[1][t] = v[0][t] + 1\n}\nvar s: U32 = 0\nfor t in 0 ..< v[1].len() {\ns = s + v[1][t]\n}\ns + i0 + j0\n", |_, _, l| if l > YS_LEN { None } else { Some(run_sum(0, YS_LEN) + l) }),
+    // W8-20 U2/t3: an element of a `Span` that is the index of another table (§5.3: `xs[i]` is the element, §9.2: an index out of range panics) after a condition on the length of the `Span` (the element `100 + k` is not the length or a number
+    // below it: a table of 4 has no element at 100, one of 101 has the first and not the second, one of 102 has both; §3.4: `as U32` of a `U8` and a `U16`), the relation `==` of an index and the length (§3.4 `i + 1` past the top and `len - 1` below 0 panic), and `max(len, k)` (§9.2 the larger one is not a bound of the `Span`).
+    // The names are `span_idx_…` (the element as an index; a table of 4, 101 or 102 in the form), `span_eq_…` (`==` and `!=` of an index and the length), `span_max_…` (`max` of the length and k).
+    h("span_idx_eq_two_first_of_a_table_of_four", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 4] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\ns = t[xs[0]]\n}\ns\n", |_, _, l| if l == 2 { via(0, l, 4) } else { Some(0) }),
+    h("span_idx_eq_two_first_of_a_table_of_101", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 101] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\ns = t[xs[0]]\n}\ns\n", |_, _, l| if l == 2 { via(0, l, 101) } else { Some(0) }),
+    h("span_idx_eq_two_second_of_a_table_of_101", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 101] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\ns = t[xs[1]]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 101) } else { Some(0) }),
+    h("span_idx_eq_two_second_of_a_table_of_102", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 102] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\ns = t[xs[1]]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 102) } else { Some(0) }),
+    h("span_idx_eq_two_through_a_let_of_a_table_of_101", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 101] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\nlet c = xs[1]\ns = t[c]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 101) } else { Some(0) }),
+    h("span_idx_eq_two_through_a_let_of_a_table_of_102", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 102] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\nlet c = xs[1]\ns = t[c]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 102) } else { Some(0) }),
+    h("span_idx_eq_two_through_a_name_of_the_span", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 101] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\nlet zs = xs\ns = t[zs[1]]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 101) } else { Some(0) }),
+    h("span_idx_eq_two_through_a_name_of_the_span_in_range", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 102] = ramp()\nvar s: U32 = 0\nif xs.len() == 2 {\nlet zs = xs\ns = t[zs[1]]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 102) } else { Some(0) }),
+    h("span_idx_eq_two_through_a_name_made_before_the_guard", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "let t: [U32; 101] = ramp()\nlet zs = xs\nvar s: U32 = 0\nif zs.len() == 2 {\ns = t[zs[1]]\n}\ns\n", |_, _, l| if l == 2 { via(1, l, 101) } else { Some(0) }),
+    h("span_idx_below_four_first_of_a_table_of_four", SPAN | ONE_I, &[0, 1, 3, 4, 5], &[0], "let t: [U32; 4] = ramp()\nif xs.len() < 4 {\nt[xs[0]]\n} else { 5 }\n", |_, _, l| if l < 4 { via(0, l, 4) } else { Some(5) }),
+    h("span_idx_below_four_first_of_a_table_of_101", SPAN | ONE_I, &[0, 1, 3, 4, 5], &[0], "let t: [U32; 101] = ramp()\nif xs.len() < 4 {\nt[xs[0]]\n} else { 5 }\n", |_, _, l| if l < 4 { via(0, l, 101) } else { Some(5) }),
+    h("span_idx_below_four_last_of_a_table_of_102", SPAN | ONE_I, &[0, 1, 2, 3, 4], &[0], "let t: [U32; 102] = ramp()\nif xs.len() < 4 {\nt[xs[xs.len() - 1]]\n} else { 5 }\n", |_, _, l| if l == 0 { None } else if l < 4 { via(l - 1, l, 102) } else { Some(5) }),
+    h("span_idx_for_under_at_most_three_of_a_table_of_102", SPAN | ONE_I, &[0, 1, 2, 3, 4], &[0], "let t: [U32; 102] = ramp()\nvar s: U32 = 0\nif xs.len() <= 3 {\nfor k in 0 ..< xs.len() {\ns = s + t[xs[k]]\n}\n}\ns\n", |_, _, l| if l <= 3 { (0..l).try_fold(0, |s, k| Some(s + via(k, l, 102)?)) } else { Some(0) }),
+    h("span_idx_for_under_at_most_three_of_a_table_of_four", SPAN | ONE_I, &[0, 1, 2, 3, 4], &[0], "let t: [U32; 4] = ramp()\nvar s: U32 = 0\nif xs.len() <= 3 {\nfor k in 0 ..< xs.len() {\ns = s + t[xs[k]]\n}\n}\ns\n", |_, _, l| if l <= 3 { (0..l).try_fold(0, |s, k| Some(s + via(k, l, 4)?)) } else { Some(0) }),
+    h("span_idx_place_first_under_eq_two_of_a_table_of_four", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "var u: [U32; 4] = ramp()\nif xs.len() == 2 {\nu[xs[0]] = 1\n}\nu[0] + u[3]\n", |_, _, l| if l == 2 { None } else { Some(203) }),
+    h("span_idx_place_first_under_eq_two_of_a_table_of_101", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "var u: [U32; 101] = ramp()\nif xs.len() == 2 {\nu[xs[0]] = 1\n}\nu[100] + u[0]\n", |_, _, l| Some(if l == 2 { 101 } else { 300 })),
+    h("span_idx_place_second_under_eq_two_of_a_table_of_101", SPAN | ONE_I, &[0, 1, 2, 3], &[0], "var u: [U32; 101] = ramp()\nif xs.len() == 2 {\nu[xs[1]] = 1\n}\nu[100] + u[0]\n", |_, _, l| if l == 2 { None } else { Some(300) }),
+    h("span_idx_u8_elements_of_a_slice_to_a_callee", SPAN | ONE_I, &[0, 1, 2, 3, 4, 5], &[0], "let t: [U32; 4] = ramp()\nlet bs: [U8; 4] = [2, 3, 4, 5]\npick_u8(bs.slice(0, xs.len()), t)\n", |_, _, l| if l > 4 || l == 3 { None } else { Some(if l == 2 { 103 } else { 0 }) }),
+    h("span_idx_u16_elements_of_a_slice_to_a_callee", SPAN | ONE_I, &[0, 1, 2, 3, 4, 5], &[0], "let t: [U32; 4] = ramp()\nlet bs: [U16; 4] = [2, 3, 4, 5]\npick_u16(bs.slice(0, xs.len()), t)\n", |_, _, l| if l > 4 || l == 3 { None } else { Some(if l == 2 { 103 } else { 0 }) }),
+    // `==` of the index and the length: only `i == len` is past the end; `i + 1 == len` and `i == len - 1` are the last element (`i + 1` at the top and `len - 1` of an empty `Span` panic)
+    h("span_eq_index_equals_a_name_of_the_length", SPAN, &[0, 1, 3], &[0], "let n = xs.len()\nif i0 == n {\nxs[i0]\n} else { 5 }\n", |i, _, l| if i == l { None } else { Some(5) }),
+    h("span_eq_index_equals_the_length_called", SPAN, &[0, 1, 3], &[0], "if i0 == xs.len() {\nxs[i0]\n} else { 5 }\n", |i, _, l| if i == l { None } else { Some(5) }),
+    h("span_eq_the_length_equals_the_index", SPAN, &[0, 1, 3], &[0], "let n = xs.len()\nif n == i0 {\nxs[i0]\n} else { 5 }\n", |i, _, l| if i == l { None } else { Some(5) }),
+    h("span_eq_index_plus_one_equals_the_length", SPAN, &[0, 1, 3], &[0], "let n = xs.len()\nif i0 + 1 == n {\nxs[i0]\n} else { 5 }\n", |i, _, l| if i == TOP { None } else if i + 1 == l { at(i, l) } else { Some(5) }),
+    h("span_eq_next_index_equals_the_length", SPAN, &[0, 1, 3], &[0], "let n = xs.len()\nif i0 + 1 == n {\nxs[i0 + 1]\n} else { 5 }\n", |i, _, l| if i == TOP || i + 1 == l { None } else { Some(5) }),
+    h("span_eq_index_equals_the_length_less_one", SPAN, &[0, 1, 3], &[0], "if i0 == xs.len() - 1 {\nxs[i0]\n} else { 5 }\n", |i, _, l| if l == 0 { None } else if i == l - 1 { at(i, l) } else { Some(5) }),
+    h("span_eq_index_is_not_the_length", SPAN, &[0, 1, 3], &[0], "let n = xs.len()\nif i0 != n {\nxs[i0]\n} else { 5 }\n", |i, _, l| if i == l { Some(5) } else { at(i, l) }),
+    // `max(len, k)` is not a bound of the `Span` (the length is the smaller one when k is larger)
+    h("span_max_for_over_the_larger_of_the_length_and_four", SPAN | ONE_I, &[0, 2, 3, 4, 5, 7], &[0], "let n = max(xs.len(), 4)\nvar s: U32 = 0\nfor k in 0 ..< n {\ns = s + xs[k]\n}\ns\n", |_, _, l| if l < 4 { None } else { Some(run_sum(0, l)) }),
+    h("span_max_for_over_the_larger_of_the_length_and_k", SPAN | ONE_I, &[3, 5], &[0, 2, 3, 5, 8], "let n = max(xs.len(), j0)\nvar s: U32 = 0\nfor k in 0 ..< n {\ns = s + xs[k]\n}\ns\n", |_, j, l| if j > l { None } else { Some(run_sum(0, l)) }),
+    h("span_max_guard_under_the_larger_of_the_length_and_three", SPAN, &[0, 1, 2, 3, 5], &[0], "if i0 < max(xs.len(), 3) {\nxs[i0]\n} else { 5 }\n", |i, _, l| if i < l.max(3) { at(i, l) } else { Some(5) }),
+    h("span_max_guard_under_a_name_of_the_larger_of_the_length_and_k", SPAN, &[2, 5], &[0, 3, 6, TOP], "let n = max(xs.len(), j0)\nif i0 < n {\nxs[i0]\n} else { 5 }\n", |i, j, l| if i < l.max(j) { at(i, l) } else { Some(5) }),
 ];
 
 fn hand_form(h: &Hand) -> Form {
     let mut calls = Vec::new();
     for &l in h.ls {
-        let is = match (h.flags & ONE_I != 0, h.flags & SPAN != 0) {
+        let mut is = match (h.flags & ONE_I != 0, h.flags & SPAN != 0) {
             (true, _) => vec![0],
-            (_, true) => vec![0, l - 1, l, l + 1, TOP],
+            (_, true) => vec![0, l.saturating_sub(1), l, l + 1, TOP],
             _ => vec![0, 7, 8, 9, TOP],
         };
+        is.dedup();
         for i in is {
             calls.extend(h.js.iter().map(|&j| (l, i, j, (h.model)(i, j, l))));
         }
@@ -1085,7 +1148,7 @@ fn the_guard_families_are_not_empty() {
 #[test]
 fn the_span_length_families_are_not_empty() {
     let forms: Vec<Form> = HANDS.iter().filter(|h| h.name.starts_with("span_")).map(hand_form).collect();
-    let want: [(&str, &str); 8] = [
+    let want: [(&str, &str); 11] = [
         ("len", "min(xs.len()"),
         ("elem", "xs[t] = "),
         ("arg", "total("),
@@ -1094,6 +1157,9 @@ fn the_span_length_families_are_not_empty() {
         ("c12", "+ 1 < xs.len()"),
         ("slice", ".slice(i0, j0)"),
         ("plane", "v[0].len()"),
+        ("idx", "t[xs[1]]"),
+        ("eq", "i0 + 1 == n"),
+        ("max", "max(xs.len(), 4)"),
     ];
     let mut counts = Vec::new();
     for (fam, text) in want {
