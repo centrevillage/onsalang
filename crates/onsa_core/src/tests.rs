@@ -94,7 +94,7 @@ pub(crate) fn core_unnormalized(src: &str) -> Module {
 pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, Vec<Local>), crate::order::Halt> {
     let alias = crate::alias::table(f, &m.tys);
     let Some(mut body) = f.body.clone() else { return Ok((None, Vec::new())) };
-    let fixed = crate::bounds::fixed(&body, &f.locals);
+    let fixed = crate::bounds::fixed(&body, &f.locals).0;
     let locals = crate::order::normalize(m, f, (alias, fixed), &mut body)?;
     Ok((Some(body), locals))
 }

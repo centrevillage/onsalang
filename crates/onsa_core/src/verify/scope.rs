@@ -585,9 +585,10 @@ impl<'a> V<'a> {
     }
 
     /// V-25 (S-196, §9.2): an index `index` of `base` known in range is in
-    /// the sample loop of a `process`, or proved below its length.
-    pub(super) fn known(&self, index: &Expr, base: CTy) -> R<()> {
-        if !self.known && !self.env.proved(index, base) {
+    /// the sample loop of a `process`, or proved below its length (of a
+    /// span, of the local `span` the base is).
+    pub(super) fn known(&self, index: &Expr, base: CTy, span: Option<LocalId>) -> R<()> {
+        if !self.known && !self.env.proved(index, base, span) {
             let msg = "an index known in range outside the sample loop of `process` and not proved in range";
             return Err(self.err(Rule::V25, msg));
         }

@@ -17,7 +17,9 @@ use crate::walk::{
 /// true }`, of the root of its place). Of a local of a `let`, its value
 /// there is its value; the normalization keeps such a local an end of a
 /// `for` (V-24), and this stage reads it at its `let` ([`Env::define`]).
-pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
+/// And its `let`s, of 2 at least of one written whole or named whole by an
+/// alias written through (a span of 1 at most is of one length).
+pub(crate) fn fixed(b: &Block, locals: &[Local]) -> (Vec<bool>, Vec<u8>) {
     struct Scan<'l> {
         locals: &'l [Local],
         lets: Vec<u8>,
@@ -29,6 +31,13 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
                 *w = true;
             }
         }
+        fn whole(&mut self, p: &Place) {
+            if let Place::Local(l) = p
+                && let Some(k) = self.lets.get_mut(l.0 as usize)
+            {
+                *k = k.saturating_add(2);
+            }
+        }
         fn stmt(&mut self, s: &Stmt) {
             match &s.kind {
                 StmtKind::Let(l, _) => {
@@ -36,11 +45,15 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
                         *k = k.saturating_add(1);
                     }
                 }
-                StmtKind::Assign(p, _) => self.write(p.root()),
+                StmtKind::Assign(p, _) => {
+                    self.write(p.root());
+                    self.whole(p);
+                }
                 StmtKind::ForRange { local, .. } => self.write(*local),
                 StmtKind::Alias(l, p) => {
                     if self.locals.get(l.0 as usize).is_some_and(|l| l.kind == LocalKind::Alias { write: true }) {
                         self.write(p.root());
+                        self.whole(p);
                     }
                 }
                 StmtKind::Expr(_)
@@ -74,7 +87,7 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> Vec<bool> {
     let n = locals.len();
     let mut scan = Scan { locals, lets: vec![0; n], written: vec![false; n] };
     scan.child(Child::Block(b, Scope::Opens, Eval::Always));
-    scan.lets.iter().zip(&scan.written).map(|(&k, &w)| k <= 1 && !w).collect()
+    (scan.lets.iter().zip(&scan.written).map(|(&k, &w)| k <= 1 && !w).collect(), scan.lets)
 }
 
 /// The checked indexes of an array that each function of `m` proves below
@@ -152,7 +165,8 @@ impl Mark<'_> {
         expr_children_mut(e, &mut |c| self.child(&mut fr, var, c));
         self.env.close(fr, Of::Expr(e));
         if let ExprKind::Index { base, index, bounds } = &mut e.kind {
-            self.mark(bounds, index, base.ty);
+            let span = if let ExprKind::Local(l) = base.kind { Some(l) } else { None };
+            self.mark(bounds, index, base.ty, span);
         }
     }
 
@@ -165,12 +179,14 @@ impl Mark<'_> {
         if let Place::Index(b, i, _, bounds) = p
             && let Ok(t) = self.env.parts.place(self.locals, b)
         {
-            self.mark(bounds, i, t);
+            let span = if let Place::Local(l) = **b { Some(l) } else { None };
+            self.mark(bounds, i, t, span);
         }
     }
 
-    fn mark(&mut self, bounds: &mut Bounds, index: &Expr, base: CTy) {
-        if *bounds == Bounds::Checked && self.env.runs() && self.env.proved(index, base) {
+    /// Of the base of the type `base`, a local of `span` or none.
+    fn mark(&mut self, bounds: &mut Bounds, index: &Expr, base: CTy, span: Option<LocalId>) {
+        if *bounds == Bounds::Checked && self.env.runs() && self.env.proved(index, base, span) {
             *bounds = Bounds::Known;
             self.marked = true;
         }

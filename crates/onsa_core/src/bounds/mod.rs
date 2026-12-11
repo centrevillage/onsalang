@@ -18,9 +18,9 @@
 //! literal or a constant, from it; a field of a state below the length of a
 //! ring, below it; a parameter of the stage of an event the body does not
 //! write, from the record of the lowering (V-37; the [`Tables`]). The base
-//! of an index of a `Span` or a `Buf` has its length at run time: no index
-//! of one is proved. In the body of a `for` that does not run, all is
-//! proved ([`Env::within`]), and the stage marks none ([`Env::runs`]). A
+//! of an index of a `Buf` has its length at run time: no index of one is
+//! proved; of a `Span`, see below. In the body of a `for` that does not
+//! run, all is proved ([`Env::within`]), and the stage marks none ([`Env::runs`]). A
 //! name has the facts of what it names and the rules are monotone, which
 //! the verifier needs (`design/04-core.md`).
 //!
@@ -32,6 +32,17 @@
 //! nothing writes between [`Env::variable`] and its body). A write ends the
 //! facts of its root only: an `inout` argument does not overlap another
 //! argument of its call (§5.2, E0702), as V-13 and V-21 take.
+//!
+//! Of such a body, a local of a `Span` of one `let` at most and not
+//! written whole is of one length (E0710), the key of `len` of it
+//! ([`Env::key`]): a `let ys = xs` names the key of `xs`, a `let ys =
+//! slice(xs, a, b)` has a length of `b - a`, a condition puts a fact of
+//! it. A key has a relation to a length ([`Env::rel`]): of `x < len(s)`,
+//! of `let n = len(s)` or `min(len(s), _)`, of a `for` to such an end. An
+//! index of a span is proved of a relation below its length or below its
+//! least length. Nothing but a write of the key ends a relation: a callee
+//! does not assign a span parameter whole (§5.3, E0710; C13), so an
+//! `inout` span or a write of an element ends no length.
 //!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
@@ -58,11 +69,14 @@ use crate::prim::Prim;
 use crate::walk::{Child, Eval, Of, loop_at};
 
 pub use facts::Key;
-use facts::{Fact, Facts, Target, targets};
+use facts::{Fact, Facts, Rel, Target, targets};
+
+/// The fact of a condition: a key, its interval and its relation to a length.
+type Put = (Key, Iv, Option<Rel>);
 
 /// Of a question: `None`, of no fact ([`Env::variable`]); else of the facts
 /// here and of those of the arms of an `if` it is in ([`Env::arms`]).
-type Q<'a> = Option<&'a [(Key, Iv)]>;
+type Q<'a> = Option<&'a [Put]>;
 
 /// The facts here.
 const HERE: Q<'static> = Some(&[]);
@@ -112,11 +126,12 @@ impl Iv {
 pub struct Var {
     pub local: LocalId,
     iv: Option<Iv>,
+    rel: Option<Rel>,
     never: bool,
 }
 
 /// What [`Env::enter`] changed, which [`Env::leave`] puts back.
-pub struct Saved(Var, Option<Iv>, bool);
+pub struct Saved(Var, Option<Iv>, Option<Rel>, bool);
 
 /// What is known of the locals of a function where a node is: the walk that
 /// reads it tells it where a statement names a local ([`Env::define`]) and
@@ -126,6 +141,11 @@ pub struct Env<'m> {
     tables: &'m Tables,
     /// By `LocalId`: the interval of the local, where it has one.
     vars: Vec<Option<Iv>>,
+    /// By `LocalId`, as `vars`: its relation to a length (none of no `lens`).
+    rels: Vec<Option<Rel>>,
+    /// By `LocalId`, of a body of facts: of a span of one length, the key
+    /// of its length and its interval where it is defined.
+    lens: Vec<Option<(LocalId, Option<Iv>)>>,
     /// The places the aliases of the function name, made once (M-2).
     aliases: Cow<'m, alias::Table>,
     /// The bodies of a `for` that does not run around the node.
@@ -160,7 +180,7 @@ struct Cond {
     /// By child: run where the condition is true, false, or not of it.
     sides: [Option<bool>; 3],
     /// Where the condition is true, and false.
-    facts: [Vec<(Key, Iv)>; 2],
+    facts: [Vec<Put>; 2],
     /// Of an `If` of one arm that leaves, the other, whose facts hold past it.
     stays: Option<usize>,
     /// The facts of the arm that stays, put again past the `If` (A5).
@@ -180,8 +200,9 @@ impl<'m> Env<'m> {
         aliases: Option<&'m alias::Table>,
     ) -> Env<'m> {
         let n = f.map_or(0, |f| f.1.locals.len());
-        let fixed =
-            f.and_then(|(_, f)| Some((f.body.as_ref()?, &f.locals[..]))).map_or_else(Vec::new, |(b, ls)| fixed(b, ls));
+        let (fixed, lets) = f
+            .and_then(|(_, f)| Some((f.body.as_ref()?, &f.locals[..])))
+            .map_or_else(Default::default, |(b, ls)| fixed(b, ls));
         let aliases = aliases.map_or_else(
             || Cow::Owned(f.map_or_else(alias::Table::default, |f| alias::table(f.1, parts.tys))),
             Cow::Borrowed,
@@ -189,7 +210,18 @@ impl<'m> Env<'m> {
         let body = f.and_then(|f| f.1.body.as_ref()).filter(|_| tables.facts);
         let facts = body.map(|b| Facts::new(facts::loops(b, &aliases, parts, &fixed)));
         let looped = vec![false; n];
-        let mut env = Env { parts, tables, vars: vec![None; n], aliases, never: 0, fixed, looped, facts };
+        let lens = f.filter(|_| facts.is_some()).map_or_else(Vec::new, |(_, f)| {
+            let param = |i| f.params.iter().any(|p: &Param| p.local.0 as usize == i);
+            let span = |(i, l): (usize, &Local)| {
+                let ok = matches!(parts.kind(l.ty), Ok(TyKind::Span(_))) && l.kind == LocalKind::Value;
+                (ok && lets[i].saturating_add(u8::from(param(i))) <= 1).then_some((LocalId(i as u32), None))
+            };
+            let lens: Vec<_> = f.locals.iter().enumerate().map(span).collect();
+            // Of no span of one length, no relation: none asked ([`Env::rel`]).
+            if lens.iter().any(Option::is_some) { lens } else { Vec::new() }
+        });
+        let (vars, rels) = (vec![None; n], vec![None; if lens.is_empty() { 0 } else { n }]);
+        let mut env = Env { parts, tables, vars, rels, lens, aliases, never: 0, fixed, looped, facts };
         for (id, p) in f.iter().flat_map(|(id, f)| f.params.iter().map(move |p| (*id, p.local))) {
             if env.fixed.get(p.0 as usize) == Some(&true) {
                 env.vars[p.0 as usize] = tables.params.get(&(id, p)).copied();
@@ -220,8 +252,14 @@ impl<'m> Env<'m> {
     pub fn define(&mut self, s: &Stmt) {
         match &s.kind {
             StmtKind::Let(l, e) => {
-                if self.fixed.get(l.0 as usize) == Some(&true) {
-                    self.vars[l.0 as usize] = self.interval(e).or_else(|| self.elements(e, HERE));
+                let i = l.0 as usize;
+                if self.fixed.get(i) == Some(&true) {
+                    self.vars[i] = self.interval(e).or_else(|| self.elements(e, HERE));
+                    let rel = self.rel(e, None);
+                    self.rels.get_mut(i).into_iter().for_each(|r| *r = rel);
+                }
+                if let Some(Some(_)) = self.lens.get(i) {
+                    self.lens[i] = Some(self.span(e).or(self.slice(e).map(|iv| (*l, Some(iv)))).unwrap_or((*l, None)));
                 }
             }
             StmtKind::Alias(..)
@@ -270,6 +308,9 @@ impl<'m> Env<'m> {
     /// fields of one, past the place an alias names.
     fn key(&self, e: &Expr) -> Option<Key> {
         self.max(e.ty)?;
+        if let ExprKind::Prim { prim: Prim::Len, args } = &e.kind {
+            return Some(Key { root: self.span(&args.first()?.expr)?.0, fields: Vec::new() });
+        }
         let (mut x, mut fields) = (e, Vec::new());
         while let ExprKind::Field { base, index } = &x.kind {
             fields.push(*index);
@@ -288,7 +329,7 @@ impl<'m> Env<'m> {
     /// of a key and a literal (A2: true, it did not overflow), and a value,
     /// each of the other its interval here (evaluated once, nothing written
     /// past it, V-09). A fact that leaves no value is not added (B8).
-    fn conds(&self, c: &Expr, pos: bool, q: Q<'_>, out: &mut Vec<(Key, Iv)>) {
+    fn conds(&self, c: &Expr, pos: bool, q: Q<'_>, out: &mut Vec<Put>) {
         match &c.kind {
             ExprKind::Unary(UnOp::Not, x) => self.conds(x, !pos, q, out),
             ExprKind::Logic { op, lhs, rhs } if pos == (*op == LogicOp::And) => {
@@ -319,8 +360,9 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// The fact of `x op e` of a key `x`, or `x + k` ([`Env::conds`]).
-    fn atom(&self, op: CmpOp, x: &Expr, e: &Expr, q: Q<'_>, out: &mut Vec<(Key, Iv)>) {
+    /// The fact of `x op e` of a key `x`, or `x + k` ([`Env::conds`]), and
+    /// of `x` at most `e`, its relation of `e` to a length ([`Env::rel`]).
+    fn atom(&self, op: CmpOp, x: &Expr, e: &Expr, q: Q<'_>, out: &mut Vec<Put>) {
         let (x, k) = match &x.kind {
             ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked, lhs, rhs } => {
                 match (&lhs.kind, &rhs.kind) {
@@ -332,6 +374,8 @@ impl<'m> Env<'m> {
             _ => (x, 0),
         };
         let (Some(key), Ok(k)) = (self.key(x), u64::try_from(k)) else { return };
+        let below = matches!(op, CmpOp::Lt | CmpOp::Le | CmpOp::Eq).then(|| self.rel(e, None));
+        let rel = below.flatten().map(|(s, st)| (s, st || op == CmpOp::Lt || k > 0));
         let (Some(now), Some(e)) = (self.iv(x, q), self.iv(e, q)) else { return };
         let (lo, hi) = match op {
             CmpOp::Lt => (0, e.hi.checked_sub(k + 1)),
@@ -345,8 +389,8 @@ impl<'m> Env<'m> {
             return;
         };
         match out.iter_mut().find(|o| o.0 == key) {
-            Some(o) => o.1 = meet(Some(o.1), Some(iv)).unwrap_or(o.1),
-            None => out.push((key, iv)),
+            Some(o) => (o.1, o.2) = (meet(Some(o.1), Some(iv)).unwrap_or(o.1), o.2.filter(|r| r.1).or(rel).or(o.2)),
+            None => out.push((key, iv, rel)),
         }
     }
 
@@ -366,7 +410,7 @@ impl<'m> Env<'m> {
             }
             // Of `n` 0, none: `fold` made an array literal of it before.
             Of::Expr(Expr { kind: ExprKind::Build { var, n, .. }, .. }) => {
-                return Some(Var { local: *var, iv: Iv::below(*n), never: false });
+                return Some(Var { local: *var, iv: Iv::below(*n), rel: None, never: false });
             }
             _ => return None,
         };
@@ -377,7 +421,8 @@ impl<'m> Env<'m> {
         };
         let iv = ends(HERE);
         let never = if self.facts.is_some() { ends(None) } else { iv };
-        Some(Var { local: *local, iv: iv.flatten(), never: never == Some(None) })
+        let rel = self.rel(hi, None).map(|(s, st)| (s, st || !*inclusive));
+        Some(Var { local: *local, iv: iv.flatten(), rel, never: never == Some(None) })
     }
 
     /// The body of the `for` of `v` begins.
@@ -385,13 +430,16 @@ impl<'m> Env<'m> {
         let i = v.local.0 as usize;
         let was = std::mem::replace(self.vars.get_mut(i)?, v.iv);
         self.never += u32::from(v.never);
-        Some(Saved(v, was, std::mem::replace(&mut self.looped[i], true)))
+        let rel = self.rels.get_mut(i).and_then(|r| std::mem::replace(r, v.rel));
+        Some(Saved(v, was, rel, std::mem::replace(&mut self.looped[i], true)))
     }
 
     /// The body of the `for` [`Env::enter`] began ends.
     pub fn leave(&mut self, saved: Option<Saved>) {
-        if let Some(Saved(v, iv, looped)) = saved {
-            (self.vars[v.local.0 as usize], self.looped[v.local.0 as usize]) = (iv, looped);
+        if let Some(Saved(v, iv, rel, looped)) = saved {
+            let i = v.local.0 as usize;
+            (self.vars[i], self.looped[i]) = (iv, looped);
+            self.rels.get_mut(i).into_iter().for_each(|r| *r = rel);
             self.never -= u32::from(v.never);
         }
     }
@@ -445,7 +493,7 @@ impl<'m> Env<'m> {
         if let Some(cd) = &mut fr.cond
             && let Some(&Some(pos)) = cd.sides.get(cd.k)
         {
-            std::mem::take(&mut cd.facts[usize::from(!pos)]).into_iter().for_each(|(k, iv)| self.put(k, iv));
+            std::mem::take(&mut cd.facts[usize::from(!pos)]).into_iter().for_each(|(k, iv, r)| self.put(k, iv, r));
         }
     }
 
@@ -497,10 +545,10 @@ impl<'m> Env<'m> {
         (!facts.idle()).then_some((facts, aliases, *parts))
     }
 
-    /// The fact that `k` is of `iv` from here, of a body of facts.
-    pub(crate) fn put(&mut self, k: Key, iv: Iv) {
+    /// The fact that `k` is of `iv` and `rel` from here, of a body of facts.
+    pub(crate) fn put(&mut self, k: Key, iv: Iv, rel: Option<Rel>) {
         if let Some(facts) = &mut self.facts {
-            facts.put(k, iv);
+            facts.put(k, iv, rel);
         }
     }
 
@@ -514,10 +562,19 @@ impl<'m> Env<'m> {
         self.looped.get(l.0 as usize) == Some(&true)
     }
 
-    /// Whether the value of `index`, of an element of `base`, is below its length here.
-    pub fn proved(&self, index: &Expr, base: CTy) -> bool {
-        let Ok(&TyKind::Array(_, n)) = self.parts.kind(base) else { return false };
-        self.within(index, Iv::below(n))
+    /// Whether the value of `index`, of an element of `base`, is below its
+    /// length here: of a span, the local `span` of one length, of a
+    /// relation below its length ([`Env::rel`]) or below its least length.
+    pub fn proved(&self, index: &Expr, base: CTy, span: Option<LocalId>) -> bool {
+        match self.parts.kind(base) {
+            Ok(&TyKind::Array(_, n)) => self.within(index, Iv::below(n)),
+            Ok(TyKind::Span(_)) => {
+                let Some(s) = span.and_then(|l| self.lens.get(l.0 as usize).copied().flatten()) else { return false };
+                let least = self.length(s, HERE).zip(self.interval(index)).is_some_and(|(n, x)| x.hi < n.lo);
+                self.never > 0 || least || self.rel(index, Some(s.0)).is_some_and(|r| r.1)
+            }
+            _ => false,
+        }
     }
 
     /// Whether the node runs: it is in the body of no `for` that does not
@@ -572,6 +629,7 @@ impl<'m> Env<'m> {
                 let below = self.below(base.ty, *index).and_then(Iv::below).and_then(|iv| iv.fits(max));
                 meet(below, self.known(q, || self.key(e)))
             }
+            ExprKind::Prim { prim: Prim::Len, args } => self.length(self.span(&args.first()?.expr)?, q),
             ExprKind::Prim { prim: prim @ (Prim::IntMin(_) | Prim::IntMax(_)), args } => {
                 let [a, b] = &args[..] else { return None };
                 let (x, y) = (self.iv(&a.expr, q)?, self.iv(&b.expr, q)?);
@@ -629,6 +687,49 @@ impl<'m> Env<'m> {
         });
         let first = ivs.next()??;
         ivs.try_fold(first, |a, b| Some(a.join(b?)))
+    }
+
+    /// Of `e` a local of a span of one length, the key of its length and
+    /// its interval where it is defined.
+    fn span(&self, e: &Expr) -> Option<(LocalId, Option<Iv>)> {
+        let ExprKind::Local(s) = e.kind else { return None };
+        self.lens.get(s.0 as usize).copied().flatten()
+    }
+
+    /// The length of `slice(s, a, b)` if it does not panic: `b - a`.
+    fn slice(&self, e: &Expr) -> Option<Iv> {
+        let ExprKind::Prim { prim: Prim::Slice, args } = &e.kind else { return None };
+        let [_, a, b] = &args[..] else { return None };
+        let (a, b) = (self.interval(&a.expr)?, self.interval(&b.expr)?);
+        Some(Iv { lo: b.lo.saturating_sub(a.hi), hi: b.hi.saturating_sub(a.lo) })
+    }
+
+    /// The length of the span of the key `s.0` here: where it is defined,
+    /// `s.1`, met with its facts.
+    fn length(&self, s: (LocalId, Option<Iv>), q: Q<'_>) -> Option<Iv> {
+        meet(s.1, self.known(q, || Some(Key { root: s.0, fields: Vec::new() })))
+    }
+
+    /// The relation of `e` here to the length of a span, of the key `to`
+    /// if some: of `len(s)`, at most it; of `min`, of an operand; of a
+    /// key, of its fact, and of a local, of its `let` or `for` (`rels`).
+    fn rel(&self, e: &Expr, to: Option<LocalId>) -> Option<Rel> {
+        if self.lens.is_empty() {
+            return None;
+        }
+        let best = |rs: &mut dyn Iterator<Item = Rel>| rs.filter(|r| to.is_none_or(|s| r.0 == s)).max_by_key(|r| r.1);
+        match &e.kind {
+            ExprKind::Prim { prim: Prim::Len, .. } => best(&mut self.key(e).map(|k| (k.root, false)).into_iter()),
+            ExprKind::Prim { prim: Prim::IntMin(_), args } => {
+                best(&mut args.iter().filter_map(|a| self.rel(&a.expr, to)))
+            }
+            ExprKind::Local(_) | ExprKind::Field { .. } => {
+                let k = self.key(e)?;
+                let local = k.fields.is_empty().then(|| self.rels.get(k.root.0 as usize).copied().flatten());
+                best(&mut self.facts.as_ref().and_then(|f| f.rel(&k)).into_iter().chain(local.flatten()))
+            }
+            _ => None,
+        }
     }
 
     /// The values `vs` can have, of those not a panic, joined; none of none.

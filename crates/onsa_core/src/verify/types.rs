@@ -174,7 +174,8 @@ impl<'a> V<'a> {
             (Place::Field(..) | Place::Payload(..) | Place::Pick { .. }, _) => Ok(()),
             (Place::Index(b, i, _, bounds), _) => {
                 if *bounds == Bounds::Known {
-                    self.known(i, self.place_ty(b)?)?;
+                    let span = if let Place::Local(l) = **b { Some(l) } else { None };
+                    self.known(i, self.place_ty(b)?, span)?;
                 }
                 self.same(i.ty, Types::U32, "index")
             }
@@ -338,7 +339,8 @@ impl<'a> V<'a> {
             }
             ExprKind::Index { base, index, bounds } => {
                 if *bounds == Bounds::Known {
-                    self.known(index, base.ty)?;
+                    let span = if let ExprKind::Local(l) = base.kind { Some(l) } else { None };
+                    self.known(index, base.ty, span)?;
                 }
                 self.same(index.ty, Types::U32, "index")?;
                 let et = self.of(self.parts().elem(base.ty))?;

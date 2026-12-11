@@ -21,16 +21,21 @@ use crate::paths::Step;
 use crate::walk::{Child, Of};
 
 /// What a fact is of: a local, or a place of it of fields only (`p.0`,
-/// `self.1.2`), of `U8`, `U16` or `U32`.
+/// `self.1.2`), of `U8`, `U16` or `U32`; or the length of a span, of its
+/// key (`Env::key` of `len(s)`: no field, its root a `Span`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Key {
     pub root: LocalId,
     pub fields: Vec<u32>,
 }
 
+/// That a value is below (`true`) or at most the length of the span of a key.
+pub(super) type Rel = (LocalId, bool);
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Fact {
     iv: Iv,
+    rel: Option<Rel>,
     /// The time it was put.
     at: u32,
 }
@@ -74,9 +79,9 @@ impl Facts {
         Facts { map: HashMap::new(), undo: Vec::new(), ended: Ended::default(), loops }
     }
 
-    /// The fact that `k` is of `iv` from here (F6: of the time it is put).
-    pub(super) fn put(&mut self, k: Key, iv: Iv) {
-        self.restore(vec![(k, Fact { iv, at: self.ended.now })]);
+    /// The fact that `k` is of `iv` and `rel` from here (F6: of the time it is put).
+    pub(super) fn put(&mut self, k: Key, iv: Iv, rel: Option<Rel>) {
+        self.restore(vec![(k, Fact { iv, rel, at: self.ended.now })]);
     }
 
     /// The facts `kept` put again, each of the time it was put first ([`Facts::live`]).
@@ -105,10 +110,19 @@ impl Facts {
 
     /// The interval of `k` here, of a fact put and of no write since.
     pub(super) fn get(&self, k: &Key) -> Option<Iv> {
+        self.fact(k).map(|f| f.iv)
+    }
+
+    /// The relation of `k` to a length here ([`Facts::get`]).
+    pub(super) fn rel(&self, k: &Key) -> Option<Rel> {
+        self.fact(k)?.rel
+    }
+
+    fn fact(&self, k: &Key) -> Option<&Fact> {
         let f = self.map.get(k)?;
         let at = |field| self.ended.at.get(&(k.root, field)).copied().unwrap_or(0);
         let field = k.fields.first().map_or(0, |&a| at(Some(a)));
-        (self.ended.all.max(at(None)).max(field) <= f.at).then_some(f.iv)
+        (self.ended.all.max(at(None)).max(field) <= f.at).then_some(f)
     }
 
     /// Where the facts put from here are put back from ([`Facts::back`]).
@@ -162,7 +176,8 @@ impl Ended {
 /// its root, of a first step `Field(a)` the field `a` of its root, of a
 /// `Payload` its root. An `inout` argument of a type no key is under (an
 /// array, a span: its elements, the places a view of the verifier's table
-/// views) ends none; one of no place, all.
+/// views) ends none, nor the length of a span (C13: a callee does not
+/// assign a span parameter whole, §5.3, E0710); one of no place, all.
 pub(super) fn targets(t: &Table, parts: Parts<'_>, w: Wrote<'_>, f: &mut dyn FnMut(Target)) {
     let place = match w {
         Wrote::Let(l) => return f(Target::Root(l)),

@@ -95,7 +95,7 @@ fn key(name: &str) -> Key {
 const IV: Iv = Iv { lo: 0, hi: 7 };
 
 fn put(env: &mut Env<'_>, names: &[&str]) {
-    names.iter().for_each(|n| env.put(key(n), IV));
+    names.iter().for_each(|n| env.put(key(n), IV, None));
 }
 
 /// The keys of a fact here.
@@ -446,7 +446,7 @@ fn a_fact_a_write_ended_is_not_put_back() {
         let mut seen = None;
         walk_with(&m, m.fns[0].body.as_ref().unwrap(), &mut |env, n| match n {
             1 => put(env, &["i"]),
-            5 => env.put(key("i"), Iv { lo: 0, hi: 3 }),
+            5 => env.put(key("i"), Iv { lo: 0, hi: 3 }, None),
             _ => seen = Some(env.fact(&key("i"))),
         });
         assert_eq!(seen, Some((!write).then_some(IV)), "written in the arm: {write}");

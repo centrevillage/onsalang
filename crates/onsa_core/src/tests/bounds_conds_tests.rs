@@ -117,3 +117,75 @@ fn a_write_or_a_part_not_always_evaluated_ends_a_fact() {
         assert!(!proves(body, 1), "{body}");
     }
 }
+
+/// The source of `pub fn f` of spans of the body `body` (U2).
+fn span_src(body: &str) -> String {
+    format!(
+        "use std.math.{{min}}\nfn touch(inout xs: Span[U32]) {{\n  xs.fill!(7)\n}}\n\
+         pub fn f(inout xs: Span[U32], ys: Span[U32], v: [Span[U32]; 2], i: U32, a: U32) -> U32 {{\n\
+         {body}\n}}\n"
+    )
+}
+
+/// Whether the stage proves all the `n` indexes of `body` (one at most not).
+fn spans(body: &str, n: usize) -> bool {
+    source(&span_src(body), n)
+}
+
+/// U2: an index of a span below its length (memo 1.3): of a `for` to
+/// `len` (l1, l8 and q2, of a write of an element, l4 of a `let` of the
+/// span), of `i < len` (l2, both ways), of a `let n = len` or `min(len,
+/// _)` (l3), of the right of `&&` (`write_to`), of a `slice` of literal
+/// ends, under a condition or not (sl), of a `let` of an element of an
+/// array of spans; C13: a whole `inout` span between (q5, of a `slice` of
+/// it, and of a least length).
+#[test]
+fn an_index_below_the_length_of_its_span_is_proved() {
+    let forms: &[(&str, usize)] = &[
+        ("  var s: U32 = 0\n  for k in 0 ..< xs.len() {\n    s = s + xs[k]\n  }\n  s", 1),
+        ("  for k in 0 ..< xs.len() {\n    xs[k] = xs[k] * 2\n  }\n  0", 2),
+        ("  let zs = ys\n  var s: U32 = 0\n  for k in 0 ..< ys.len() {\n    s = s + zs[k]\n  }\n  s", 1),
+        ("  if i < xs.len() { xs[i] } else { 0 }", 1),
+        ("  if xs.len() > i { xs[i] } else { 0 }", 1),
+        ("  if i + 1 <= xs.len() { xs[i] } else { 0 }", 1),
+        ("  let n = xs.len()\n  if i < n { xs[i] } else { 0 }", 1),
+        ("  var s: U32 = 0\n  let n = min(xs.len(), 8)\n  for k in 0 ..< n {\n    s = s + xs[k]\n  }\n  s", 1),
+        ("  var k: U32 = 0\n  while k < a && k < xs.len() {\n    xs[k] = 1\n    k = k + 1\n  }\n  k", 1),
+        ("  if ys.len() >= 4 {\n    let zs = ys.slice(1, 4)\n    zs[0] + zs[2]\n  } else { 0 }", 2),
+        ("  let zs = ys.slice(1, 4)\n  zs[0] + zs[2]", 2),
+        ("  let r = v[a % 2]\n  var s: U32 = 0\n  for k in 0 ..< r.len() {\n    s = s + r[k]\n  }\n  s", 2),
+        ("  for k in 0 ..< xs.len() {\n    touch(inout xs)\n    xs[k] = 0\n  }\n  0", 1),
+        ("  if xs.len() >= 4 {\n    touch(inout xs)\n    xs[3]\n  } else { 0 }", 1),
+        ("  if i < xs.len() {\n    touch(inout xs)\n    touch(inout xs.slice(0, 1))\n    xs[i]\n  } else { 0 }", 1),
+    ];
+    for (body, n) in forms {
+        assert!(spans(body, *n), "{body}");
+    }
+    let d = crate::dump::dump_item(&crate::tests::core(&span_src(forms[1].0)), "t.f");
+    assert!(d.contains("xs[known k] = __t") && d.contains("U32 = xs[known k]"), "{d}");
+}
+
+/// The forms of spans that keep their index: the length of another span,
+/// at most the length (`<=`, a `for` to `..=`), a write of the index past
+/// its relation, an index past the least length of a `slice` (of 3, at
+/// 3) or of ends not known, an alias of a span (of an element of an array
+/// of them the normal form names), C12 (the index a `+`).
+#[test]
+fn an_index_of_a_span_not_below_its_length_is_kept() {
+    let forms = [
+        "  var s: U32 = 0\n  for k in 0 ..< ys.len() {\n    s = s + xs[k]\n  }\n  s",
+        "  if i <= xs.len() { xs[i] } else { 0 }",
+        "  if xs.len() >= 4 { xs[4] } else { 0 }",
+        "  var s: U32 = 0\n  for k in 0 ..= xs.len() {\n    s = s + xs[k]\n  }\n  s",
+        "  var k = i\n  if k < xs.len() {\n    k = k + 1\n    xs[k]\n  } else { 0 }",
+        "  let zs = ys.slice(1, 4)\n  zs[2] + zs[3]",
+        "  let zs = ys.slice(a, 4)\n  zs[0]",
+        "  var s: U32 = 0\n  for k in 0 ..< v[a % 2].len() {\n    s = s + v[a % 2][k]\n  }\n  s",
+        "  if i + 1 < xs.len() { xs[i + 1] } else { 0 }",
+    ];
+    for body in forms {
+        // Of an array of spans, of two indexes of it proved.
+        let n = 1 + usize::from(body.contains("zs[3]")) + 2 * usize::from(body.contains("v[a"));
+        assert!(!spans(body, n), "{body}");
+    }
+}
