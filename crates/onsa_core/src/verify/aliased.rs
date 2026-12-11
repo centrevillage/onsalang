@@ -128,13 +128,22 @@ struct Loop {
     outs: Vec<(usize, Jump)>,
 }
 
-/// The arguments of call `e` taken `move` that are `Move`s.
+/// The `Move`s that are the values of the arguments of call `e` taken
+/// `move`: an argument, or the value at the end of its blocks (`move {
+/// drop w.1; move w.0 }`, whose statements write where they are), as the
+/// normal form puts those statements before the call.
 fn moved_args(e: &Expr) -> impl Iterator<Item = &Expr> {
     let args = match &e.kind {
         ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => &args[..],
         _ => &[],
     };
-    args.iter().filter(|a| a.mode == Mode::Move && matches!(a.expr.kind, ExprKind::Move(_))).map(|a| &a.expr)
+    args.iter().filter(|a| a.mode == Mode::Move).filter_map(|a| {
+        let mut v = &a.expr;
+        while let ExprKind::Block(Block { value: Some(x), .. }) = &v.kind {
+            v = x;
+        }
+        matches!(v.kind, ExprKind::Move(_)).then_some(v)
+    })
 }
 
 /// `more` added to `sum`, each `(alias, place)` once.

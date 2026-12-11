@@ -5,8 +5,12 @@
 //! with `bb` a borrowed binding of `w`) is accepted; made by hand from it,
 //! a `Move` of an argument of a call in the argument (`pass(move w)`), and
 //! a use of `bb` after the call, are rejected.
+//!
+//! W8-06 U8/f: of the Core not normalized, a `move` argument that takes a
+//! field out is a block (`move { drop w.1; move w.0 }`): the `Move` at its
+//! end is the call's too, its statements write where they are.
 
-use super::core;
+use super::{core, core_unnormalized};
 use crate::ir::*;
 use crate::verify::{Form, verify_form};
 use crate::walk::{ChildMut, expr_children_mut, stmt_children_mut};
@@ -115,6 +119,53 @@ fn v21_rejects_a_use_after_the_call() {
         let read = call_args(&mut b.stmts[k])[1].expr.clone();
         b.stmts.insert(k + 1, Stmt { span: read.span, kind: StmtKind::Expr(read) });
     });
+    let err = verify_form(&m, Form::Lowered).expect_err("rejected");
+    assert!(err.rule == Rule::V21 && err.message.contains(LOST), "{err}");
+}
+
+const TAKEN: &str = "pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  k
+}
+pub fn g(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => consume_b(move w.a, aa.len()),
+  }
+}
+";
+
+/// Of the Core not normalized, the `Move` at the end of the block of a
+/// `move` argument is written by the call, after the read of `aa` (of
+/// `w.0`) in the later argument: accepted (the lowering verified it).
+#[test]
+fn v21_writes_the_move_at_the_end_of_a_block_argument_at_the_call() {
+    let m = core_unnormalized(TAKEN);
+    let d = dump_item(&m, "t.g");
+    assert!(d.contains("drop w.1\n      move w.0\n    }, len(span(aa)))"), "{d}");
+    verify_form(&m, Form::Lowered).expect("accepted");
+}
+
+/// A statement of that block writes where it is: of `aa` named `w.1`, the
+/// `drop w.1` in the block is before its read in the later argument.
+#[test]
+fn v21_rejects_a_use_after_a_statement_of_a_block_argument() {
+    let mut m = core_unnormalized(TAKEN);
+    let g = fn_id(&m, "t.g");
+    let mut body = m.fns[g.0 as usize].body.take().expect("a body");
+    let mut found = 0;
+    blocks(&mut body, &mut |b| {
+        for s in &mut b.stmts {
+            if let StmtKind::Alias(_, Place::Field(_, i)) = &mut s.kind {
+                *i = 1;
+                found += 1;
+            }
+        }
+    });
+    assert_eq!(found, 1, "the alias `aa = w.0`");
+    m.fns[g.0 as usize].body = Some(body);
     let err = verify_form(&m, Form::Lowered).expect_err("rejected");
     assert!(err.rule == Rule::V21 && err.message.contains(LOST), "{err}");
 }
