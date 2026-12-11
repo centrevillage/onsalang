@@ -60,7 +60,7 @@ fn the_limit_passes_and_one_node_more_is_rejected_at_that_node() {
     on_large_stack(|| {
         let at = Span::new(FileId(0), 7, 9);
         // The value the conditions of the limit were measured for (its doc).
-        let limit = 1400;
+        let limit = 1920;
         assert_eq!(CORE_DEPTH_LIMIT, limit);
         // The body is one node above its value.
         let m = module(nots(limit - 2, sp()), nots(limit - 1, sp()));

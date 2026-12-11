@@ -20,15 +20,16 @@ use crate::walk::{Child, Part, PlaceRole, Role, block_children, expr_children, p
 /// R-319: an internal error); (2) a level of the stages after lowering times
 /// the limit fits in [`onsa_diag::stack::STACK_SIZE`]. Measured on
 /// aarch64-apple-darwin (the stack painted under each stage): (1) a level of
-/// the source lowers to at most about 5 nodes (2026-11-28, W8-02 U5b: a
-/// `match~` in an arm of a `match~`: 5 nodes a nest and 8, so 256 levels
-/// are about 1280 nodes; the other forms of flows 4 to 5 a level, the rest
-/// at most 3); (2) the stage that takes the most, the C backend, takes up
-/// to 21 K a node in a debug build (2026-12-01,
+/// the source lowers to at most 7 nodes (2026-12-11, R-591: an arm of a
+/// `match` with a pattern that can fail and a guard, `0 if c => ...`, is an
+/// `Exits`, the arm's block, the test's `if`, its block, the guard's `if`,
+/// its block and the `Leave`), so 256 levels are at most 1792 nodes, and the
+/// limit is 7 × 256 + 128; (2) the stage that takes the most, the C backend,
+/// takes up to 21 K a node in a debug build (2026-12-01,
 /// `heavy_measure_the_stack_of_check_lowering_and_c`: `a +% (a +% ...)` and
 /// a nested literal; lowering with the normal form and the verifier up to
-/// 3.5 K), so 1400 nodes take 29 MB of the 64 MiB.
-pub const CORE_DEPTH_LIMIT: u32 = 1400;
+/// 3.5 K), so 1920 nodes take about 40 MiB of the 64 MiB.
+pub const CORE_DEPTH_LIMIT: u32 = 1920;
 
 #[derive(Clone, Copy)]
 enum Node<'a> {

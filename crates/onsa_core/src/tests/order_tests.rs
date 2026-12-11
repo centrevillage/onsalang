@@ -1171,8 +1171,8 @@ fn deep(kind: usize, n: usize) -> (Module, FnDef) {
 }
 
 /// The walk recurses on the structure of the Core, bounded by V-22
-/// (`CORE_DEPTH_LIMIT`, 1400 nodes): each of the three forms of [`deep`]
-/// about 1400 nodes deep is written with a stack of 24 K a node left.
+/// (`CORE_DEPTH_LIMIT`, 1920 nodes): each of the three forms of [`deep`]
+/// a few nodes under the limit is written with a stack of 24 K a node left.
 /// Measured on aarch64-apple-darwin in a debug build (2026-11-30, the lowest
 /// local of `Walk::expr` at 100, 200 and 400 levels): a level of `+%` takes
 /// 11.3 K, of `&&` 11.4 K, of a head (three nodes) 14.3 K; twice the most
@@ -1180,13 +1180,14 @@ fn deep(kind: usize, n: usize) -> (Module, FnDef) {
 #[test]
 fn the_walk_holds_a_core_at_the_limit_of_depth() {
     let run = || {
-        for (kind, n) in [(0, 1395), (1, 1394), (2, 465)] {
+        let limit = crate::CORE_DEPTH_LIMIT as usize;
+        for (kind, n) in [(0, limit - 5), (1, limit - 6), (2, (limit - 5) / 3)] {
             let (mut m, def) = deep(kind, n);
             let g = m.fns.iter().position(|f| f.name == "t.f").expect("t.f");
             m.fns[g] = def.clone();
             let depth = crate::verify::depth::deepest(&m);
-            assert!((1390..=crate::CORE_DEPTH_LIMIT).contains(&depth), "{kind}: {depth}");
-            let out = onsa_diag::stack::with_stack_left(1400 * (24 << 10), || super::normalized_body(&m, &def));
+            assert!((limit as u32 - 10..=crate::CORE_DEPTH_LIMIT).contains(&depth), "{kind}: {depth}");
+            let out = onsa_diag::stack::with_stack_left(limit * (24 << 10), || super::normalized_body(&m, &def));
             let (body, _) = out.unwrap_or_else(|h| panic!("{kind}: {h}"));
             let body = body.expect("a body");
             // Of the sum, `k`, `b` and each of its `n + 1` calls taken out; of a head, the loop kept.

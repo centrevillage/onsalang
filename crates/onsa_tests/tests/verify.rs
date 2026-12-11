@@ -434,7 +434,7 @@ fn a_const_too_deep_is_an_internal_error_of_the_command() {
 
 // The forms of the most nodes a level of the source (W8-02 U5b, the break
 // side's H1): at the source depth 256 (§2.5), the limit, each lowers in
-// `CORE_DEPTH_LIMIT` (a `match~` in an arm, about 5 nodes a level, the most).
+// `CORE_DEPTH_LIMIT` (a guarded arm of a refutable pattern, 7 nodes a level, the most: R-591).
 
 const LP: &str = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x * 0.5 + prev~(x) * 0.5\n}\n";
 
@@ -492,6 +492,73 @@ fn a_chain_of_tries_at_the_source_limit_lowers() {
 fn values_of_blocks_nested_at_the_source_limit_lower() {
     let body = nested(255, "1", |e, i| format!("{{ let a{i} = {e}\n a{i} }}"));
     lowers_at_the_source_limit(format!("pub fn f() -> I32 {{\n  {body}\n}}\n"));
+}
+
+// A value `match` in an arm of a `match` (§2.5, R-591). A guard on a pattern
+// that can fail puts the arm's test and the guard in two `if`s, so a level of
+// the source is 7 nodes of the Core, not 5: at depth 256 these lower all the
+// same. The first four (a guard on a refutable pattern) are the ones R-591
+// holds; the last three, with no such guard, are the net.
+
+const Q_ENUM: &str = "pub enum Q {\n  A(Buf[F32], U32),\n  B(U32, Buf[F32]),\n}\n";
+
+/// `pub fn f(<params>)<ret> { <body> }`, `body` a `match` nested `n` times
+/// by `wrap` around `inner`.
+fn match_fn(before: &str, sig: (&str, &str), n: usize, inner: &str, wrap: impl Fn(String, usize) -> String) -> String {
+    let body = nested(n, inner, wrap);
+    format!("{before}pub fn f({}){} {{\n  {body}\n}}\n", sig.0, sig.1)
+}
+
+/// R-591: a literal pattern with a guard, `0 if c => ...`.
+#[test]
+fn a_guarded_arm_of_a_literal_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, _| format!("match k {{\n 0 if c => {e},\n _ => 1,\n }}");
+    lowers_at_the_source_limit(match_fn("", ("k: U32, c: Bool, x: I32", " -> I32"), 255, "x", wrap));
+}
+
+/// R-591: a variant pattern that binds, with a guard that reads the binding.
+#[test]
+fn a_guarded_arm_of_a_variant_that_binds_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, i| format!("match o {{\n Some(v{i}) if v{i} > 0 => {e},\n _ => 1,\n }}");
+    lowers_at_the_source_limit(match_fn("", ("o: Option[I32], x: I32", " -> I32"), 254, "x", wrap));
+}
+
+/// R-591: a choice of two patterns that bind a borrowed `Buf`, and a guard
+/// that reads the bindings.
+#[test]
+fn a_guarded_choice_of_a_borrowed_buf_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, i| {
+        format!("match q {{\n Q.A(b{i}, m{i}) | Q.B(m{i}, b{i}) if b{i}.len() > m{i} => {e},\n _ => 1,\n }}")
+    };
+    lowers_at_the_source_limit(match_fn(Q_ENUM, ("q: Q, x: U32", " -> U32"), 252, "x", wrap));
+}
+
+/// R-591: the same in a position of a statement, a `match` of `()`.
+#[test]
+fn a_guarded_arm_in_a_statement_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, _| format!("match k {{\n 0 if c => {e},\n _ => h(),\n }}");
+    lowers_at_the_source_limit(match_fn("fn h() {}\n", ("k: U32, c: Bool", ""), 254, "h()", wrap));
+}
+
+/// An arm with no guard (the net: 5 nodes a level).
+#[test]
+fn an_arm_of_a_value_match_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, _| format!("match k {{\n 0 => {e},\n _ => 1,\n }}");
+    lowers_at_the_source_limit(match_fn("", ("k: U32, x: I32", " -> I32"), 255, "x", wrap));
+}
+
+/// Another arm that returns (the net).
+#[test]
+fn a_value_match_with_an_arm_that_returns_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, _| format!("match k {{\n 0 => {e},\n _ => {{ return 1 }},\n }}");
+    lowers_at_the_source_limit(match_fn("", ("k: U32, x: I32", " -> I32"), 254, "x", wrap));
+}
+
+/// A `match` as the subject of the next `match` (the net).
+#[test]
+fn a_value_match_as_the_subject_of_a_value_match_nested_at_the_source_limit_lowers() {
+    let wrap = |e: String, _| format!("match {e} {{\n 0 => x,\n _ => x,\n }}");
+    lowers_at_the_source_limit(match_fn("", ("k: U32, x: U32", " -> U32"), 255, "x", wrap));
 }
 
 // The forms the normalization makes deeper (W8-03 C4): a right operand of a

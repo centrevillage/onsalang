@@ -418,9 +418,9 @@ fn stack_of_stages(form: &str, k: usize) -> ([usize; 3], u32) {
 /// takes at most 5.5 K in check (`x +% (...)`), 5.9 K in lowering
 /// (`(..., 0).0`) and 20.7 K in C (`x +% (...)`, as much a Core node), and
 /// a stage uses at most 1085 K (255 calls), 774 K and 5279 K (a literal 255
-/// deep). 40 K a Core node times `onsa_core::CORE_DEPTH_LIMIT` (1400) is
-/// 55 MiB, within [`STACK_SIZE`].
-const STAGES: [(&str, f64, f64); 3] = [("check", 10.0, 2000.0), ("lower", 10.0, 1500.0), ("C", 40.0, 10000.0)];
+/// deep). The bound of C is 1.6 times the most: 33 K a Core node times
+/// `onsa_core::CORE_DEPTH_LIMIT` (1920) is 62 MiB, within [`STACK_SIZE`].
+const STAGES: [(&str, f64, f64); 3] = [("check", 10.0, 2000.0), ("lower", 10.0, 1500.0), ("C", 33.0, 10000.0)];
 
 /// The numbers behind `rules/common.md` 3.4, `onsa_core::CORE_DEPTH_LIMIT`
 /// and [`STACK_SIZE`] (printed with `--nocapture`), in this build: the stack
