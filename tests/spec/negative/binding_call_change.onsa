@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§7", "§5.2", "§5.4"]
 
-// S-796 (§7): "変更が呼び出しの引数（`inout`、`!` の受け手、`move`）によるときは、同じ呼び出しの他の引数との
+// S-796 (§7): "変更が呼び出しの直接の引数と受け手（`inout`、`!` の受け手、`move`）によるときは、同じ呼び出しの他の引数との
 // 重なりは E0702（§5.2）で、束縛が使えなくなるのは呼び出しの後である". A Copy-less borrowed binding of a `match`
 // arm (and the binding derived from it) cannot be used after the call that changes the place it derives from by an
 // `inout` argument, the receiver of a `!`, a `move` argument or a `move self` receiver, and the error is at the

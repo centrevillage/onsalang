@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§7", "§5.2", "§5.4"]
 
-// S-796 (§7): "変更が呼び出しの引数（`inout`、`!` の受け手、`move`）によるときは、同じ呼び出しの他の引数との
+// S-796 (§7): "変更が呼び出しの直接の引数と受け手（`inout`、`!` の受け手、`move`）によるときは、同じ呼び出しの他の引数との
 // 重なりは E0702（§5.2）で、束縛が使えなくなるのは呼び出しの後である" and §5.2: "引数は全て評価してから呼び出す
 // ので、引数の中で同じ変数を読んで値を作るだけなら重ならない". The binding of a `match` arm is read inside the
 // arguments of the call that changes its place, in either order (a value made by reading it is evaluated before

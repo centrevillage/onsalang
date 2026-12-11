@@ -6,7 +6,7 @@
 // W8-04 U6/t (§5.2, §5.4, §7, §9.1, §3.5, §12.2): the values that own a `Buf` in the places where the move of a part, a `?`, a borrow of a field and a write of a place meet. The
 // `?` whose operand is an `Option` or a `Result` that holds a `Buf` (§9.1: "`?` の被演算子は消費する位置 … 消費するかは被演算子の型の全体で決まり、`Result[U32, Buf[F32]]` の
 // 場所は `Ok` の道でも移る"), the `None` way of it from the body of an owned arm (what the arm owns is dropped at the exit); the part that a `let` takes out of a struct or a tuple and
-// the part that it leaves (§5.4 "取り出しの残りは §5.2 のとおりその場（文の終わり）で破棄される"), read after a part is taken out and a Copy field read before the whole is moved (§5.2: "Copy のフィールドは
+// the part that it leaves (§5.4 "取り出しの残りは §5.2 のとおり取り出した位置で破棄される"), read after a part is taken out and a Copy field read before the whole is moved (§5.2: "Copy のフィールドは
 // 複製されるので、`s` を消費しない"); a `match` of a field and of an `if` of two places is a borrow and the places stay (§5.4: "`match x` の腕の束縛 … 借用（起点）", "`if`・`match`・ブロック式は、
 // 発散しない全ての末尾で決め"); the write of an element, a field and a whole (§5.2), and an array of `Option[Buf[F32]]` that `array.from_fn` makes. The interpreter finds a drop that is wrong
 // (twice, or of what was moved) as an internal error, and the count of the `Buf` that are alive after a test sees one that is left; so each shape is run to the end of its test with the

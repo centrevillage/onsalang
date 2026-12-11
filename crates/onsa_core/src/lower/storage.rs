@@ -17,7 +17,7 @@ use crate::walk::{Child, Part, Role, Scope, block_children, expr_children, place
 /// scope that a closure captures by address (H4, whether it leaves the
 /// scope or not: V-32 checks it of each capture alone). A value leaves a scope as
 /// the value of an arm, or assigned to a place whose root the scope does
-/// not declare (a root with no `let`, a parameter or `__result`, is at the
+/// not declare (a root with no `let`, a parameter, is at the
 /// function's level). Of the locals the value views ([`Storage::roots`]),
 /// the ones the scope declares, at any depth. Linear in the body, times the
 /// depth of the scopes. Not the local of the result, stored by the caller

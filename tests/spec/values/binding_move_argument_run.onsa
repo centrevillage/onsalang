@@ -4,7 +4,7 @@
 // spec = ["§5.2", "§7", "§5.4", "§3.5"]
 
 // R-572, run in the interpreter. §5.2: "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる …
-// 派生した借用束縛が使えなくなるのは呼び出しの後である（§7）", §7: "変更が呼び出しの引数（`inout`、`!` の受け手、
+// 派生した借用束縛が使えなくなる時点は §7 による", §7: "変更が呼び出しの直接の引数と受け手（`inout`、`!` の受け手、
 // `move`）によるときは … 束縛が使えなくなるのは呼び出しの後である", §3.5: "引数を全て評価してから呼び出す".
 // A borrowed binding of a `match` arm (or one derived from it) is read in an argument after the `move` of
 // its subject in the same call: the read is of the value before the call. Each callee gives
