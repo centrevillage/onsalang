@@ -1,0 +1,244 @@
+// onsa.toml
+// [package]
+// name = "state_field_bounds_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "sfb_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.4", "§9.2", "§11.3", "§11.6", "§11.7", "§14.2"]
+//
+// # mask: base = sel & 31 (the greatest index is 31 + 7 = 38); the instance is kept across the calls and the field is written again at each: 100 + b, 107 + b, 103 + b
+// [[test.host]]
+// name = "c: base = sel & 31"
+// target = "host"
+// flow = "state_field_bounds_c.mask"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { sel = 0 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 32 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 50 }, frames = 3, input = [8, 15, 3], status = 0, output = [118, 125, 121] },
+//   { call = "process", params = { sel = 51 }, frames = 3, input = [8, 15, 3], status = 0, output = [119, 126, 122] },
+//   { call = "process", params = { sel = 55 }, frames = 3, input = [8, 15, 3], status = 0, output = [123, 130, 126] },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [124, 131, 127] },
+//   { call = "process", params = { sel = 57 }, frames = 3, input = [8, 15, 3], status = 0, output = [125, 132, 128] },
+//   { call = "process", params = { sel = 64 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 4294967295 }, frames = 3, input = [8, 15, 3], status = 0, output = [131, 138, 134] },
+// ]
+//
+// # modu: base = sel % 24 (64 is 16, 57 is 9, 2^32 - 1 is 15 mod 24, the greatest index is 23 + 7 = 30)
+// [[test.host]]
+// name = "c: base = sel % 24"
+// target = "host"
+// flow = "state_field_bounds_c.modu"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { sel = 0 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 32 }, frames = 3, input = [8, 15, 3], status = 0, output = [108, 115, 111] },
+//   { call = "process", params = { sel = 50 }, frames = 3, input = [8, 15, 3], status = 0, output = [102, 109, 105] },
+//   { call = "process", params = { sel = 51 }, frames = 3, input = [8, 15, 3], status = 0, output = [103, 110, 106] },
+//   { call = "process", params = { sel = 55 }, frames = 3, input = [8, 15, 3], status = 0, output = [107, 114, 110] },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [108, 115, 111] },
+//   { call = "process", params = { sel = 57 }, frames = 3, input = [8, 15, 3], status = 0, output = [109, 116, 112] },
+//   { call = "process", params = { sel = 64 }, frames = 3, input = [8, 15, 3], status = 0, output = [116, 123, 119] },
+//   { call = "process", params = { sel = 4294967295 }, frames = 3, input = [8, 15, 3], status = 0, output = [115, 122, 118] },
+// ]
+//
+// # minn: base = min(sel, 55): the last index is 55 + 7 = 62, and from sel = 55 the base stays 55
+// [[test.host]]
+// name = "c: base = min(sel, 55)"
+// target = "host"
+// flow = "state_field_bounds_c.minn"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { sel = 0 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 32 }, frames = 3, input = [8, 15, 3], status = 0, output = [132, 139, 135] },
+//   { call = "process", params = { sel = 50 }, frames = 3, input = [8, 15, 3], status = 0, output = [150, 157, 153] },
+//   { call = "process", params = { sel = 51 }, frames = 3, input = [8, 15, 3], status = 0, output = [151, 158, 154] },
+//   { call = "process", params = { sel = 55 }, frames = 3, input = [8, 15, 3], status = 0, output = [155, 162, 158] },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [155, 162, 158] },
+//   { call = "process", params = { sel = 57 }, frames = 3, input = [8, 15, 3], status = 0, output = [155, 162, 158] },
+//   { call = "process", params = { sel = 64 }, frames = 3, input = [8, 15, 3], status = 0, output = [155, 162, 158] },
+//   { call = "process", params = { sel = 4294967295 }, frames = 3, input = [8, 15, 3], status = 0, output = [155, 162, 158] },
+// ]
+//
+// # lits: base is 3 up to sel = 50 and 40 from 51 (the guard sel > 50; the last index is 40 + 7 = 47)
+// [[test.host]]
+// name = "c: base is 3 or 40 by sel > 50"
+// target = "host"
+// flow = "state_field_bounds_c.lits"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { sel = 0 }, frames = 3, input = [8, 15, 3], status = 0, output = [103, 110, 106] },
+//   { call = "process", params = { sel = 32 }, frames = 3, input = [8, 15, 3], status = 0, output = [103, 110, 106] },
+//   { call = "process", params = { sel = 50 }, frames = 3, input = [8, 15, 3], status = 0, output = [103, 110, 106] },
+//   { call = "process", params = { sel = 51 }, frames = 3, input = [8, 15, 3], status = 0, output = [140, 147, 143] },
+//   { call = "process", params = { sel = 55 }, frames = 3, input = [8, 15, 3], status = 0, output = [140, 147, 143] },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [140, 147, 143] },
+//   { call = "process", params = { sel = 57 }, frames = 3, input = [8, 15, 3], status = 0, output = [140, 147, 143] },
+//   { call = "process", params = { sel = 64 }, frames = 3, input = [8, 15, 3], status = 0, output = [140, 147, 143] },
+//   { call = "process", params = { sel = 4294967295 }, frames = 3, input = [8, 15, 3], status = 0, output = [140, 147, 143] },
+// ]
+//
+// # two_lets: a = sel & 15 and b = sel % 40, the index a + b + (i & 7) is at most 15 + 39 + 7 = 61
+// [[test.host]]
+// name = "c: two lets, a = sel & 15 and b = sel % 40"
+// target = "host"
+// flow = "state_field_bounds_c.two_lets"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { sel = 0 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 32 }, frames = 3, input = [8, 15, 3], status = 0, output = [132, 139, 135] },
+//   { call = "process", params = { sel = 50 }, frames = 3, input = [8, 15, 3], status = 0, output = [112, 119, 115] },
+//   { call = "process", params = { sel = 51 }, frames = 3, input = [8, 15, 3], status = 0, output = [114, 121, 117] },
+//   { call = "process", params = { sel = 55 }, frames = 3, input = [8, 15, 3], status = 0, output = [122, 129, 125] },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [124, 131, 127] },
+//   { call = "process", params = { sel = 57 }, frames = 3, input = [8, 15, 3], status = 0, output = [126, 133, 129] },
+//   { call = "process", params = { sel = 64 }, frames = 3, input = [8, 15, 3], status = 0, output = [124, 131, 127] },
+//   { call = "process", params = { sel = 4294967295 }, frames = 3, input = [8, 15, 3], status = 0, output = [130, 137, 133] },
+// ]
+//
+// # raw: base = sel, the index base + (i & 7): 57 reads 64 at the frame 1 (the frame 0 is computed, still the whole output is 0), 64 and 2^32 - 1 panic at the frame 0; a call of 0 frames reads nothing; `reset` recovers
+// [[test.host]]
+// name = "c: no bound: sel itself (in range up to 56, panic from 57 at the frame 1, from 64 at the frame 0)"
+// target = "host"
+// flow = "state_field_bounds_c.raw"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { sel = 0 }, frames = 3, input = [8, 15, 3], status = 0, output = [100, 107, 103] },
+//   { call = "process", params = { sel = 32 }, frames = 3, input = [8, 15, 3], status = 0, output = [132, 139, 135] },
+//   { call = "process", params = { sel = 50 }, frames = 3, input = [8, 15, 3], status = 0, output = [150, 157, 153] },
+//   { call = "process", params = { sel = 51 }, frames = 3, input = [8, 15, 3], status = 0, output = [151, 158, 154] },
+//   { call = "process", params = { sel = 55 }, frames = 3, input = [8, 15, 3], status = 0, output = [155, 162, 158] },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [156, 163, 159] },
+//   { call = "process", params = { sel = 57 }, frames = 3, input = [8, 15, 3], status = 1, output = [0, 0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = { sel = 64 }, frames = 3, input = [8, 15, 3], status = 1, output = [0, 0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = { sel = 4294967295 }, frames = 3, input = [8, 15, 3], status = 1, output = [0, 0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = { sel = 64 }, frames = 0, null = ["input", "output"], status = 0 },
+//   { call = "process", params = { sel = 56 }, frames = 3, input = [8, 15, 3], status = 0, output = [156, 163, 159] },
+// ]
+
+// W8-20 U4/t2 (S-1298, "§9.2 は外す検査を約束しない"): the flows of state_field_bounds_values.onsa and `raw` of state_field_bounds_panic.onsa, exported, run by the interpreter (the `test`s) and by the C of the ABI (the `[[test.host]]`).
+// A value of `block` that `sample` reads as an index sits in a field of the state; whether the compiler drops the check of the index is not promised (§9.2), so the expectation is the values and the panic only. `TAB[k]` is 100 + k (64 elements),
+// each flow reads `TAB[base + (i & 7)]` with i = 8 15 3 (the offsets 0 7 3), the output is 100 + b, 107 + b, 103 + b. A panic of `process` is the status 1 and the whole output 0 (§9.2). `sel`: 0 32 50 51 55 56 57 64 2^32 - 1.
+
+use std.math.min
+
+const TAB: [U32; 64] = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163]
+const SELS: [U32; 9] = [0, 32, 50, 51, 55, 56, 57, 64, 4294967295]
+const XS: [U32; 3] = [8, 15, 3]
+const NONE: [U32; 0] = []
+
+@export
+pub flow mask(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+  let base = sel & 31
+  TAB[base + (i & 7)]
+}
+
+@export
+pub flow modu(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+  let base = sel % 24
+  TAB[base + (i & 7)]
+}
+
+@export
+pub flow minn(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+  let base = min(sel, 55)
+  TAB[base + (i & 7)]
+}
+
+@export
+pub flow lits(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+  let base = if sel > 50 { 40 } else { 3 }
+  TAB[base + (i & 7)]
+}
+
+@export
+pub flow two_lets(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+  let a = sel & 15
+  let b = sel % 40
+  TAB[a + b + (i & 7)]
+}
+
+@export
+pub flow raw(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+  let base = sel
+  TAB[base + (i & 7)]
+}
+
+test "mask: base = sel & 31" {
+  let b: [U32; 9] = [0, 0, 18, 19, 23, 24, 25, 0, 31]
+  for g in 0 ..< 9 {
+    let a = mask.render(mask.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "modu: base = sel % 24" {
+  let b: [U32; 9] = [0, 8, 2, 3, 7, 8, 9, 16, 15]
+  for g in 0 ..< 9 {
+    let a = modu.render(modu.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "minn: base = min(sel, 55)" {
+  let b: [U32; 9] = [0, 32, 50, 51, 55, 55, 55, 55, 55]
+  for g in 0 ..< 9 {
+    let a = minn.render(minn.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "lits: base is 3 or 40 by sel > 50" {
+  let b: [U32; 9] = [3, 3, 3, 40, 40, 40, 40, 40, 40]
+  for g in 0 ..< 9 {
+    let a = lits.render(lits.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "two_lets: a = sel & 15 and b = sel % 40" {
+  let b: [U32; 9] = [0, 32, 12, 14, 22, 24, 26, 24, 30]
+  for g in 0 ..< 9 {
+    let a = two_lets.render(two_lets.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "raw: sel 0 .. 56 are in range (the last index is 56 + 7 = 63)" {
+  let b: [U32; 6] = [0, 32, 50, 51, 55, 56]
+  for g in 0 ..< 6 {
+    let a = raw.render(raw.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "raw: a call of 0 frames reads nothing, whatever sel is" {
+  let a = raw.render(raw.Params { sel: 64 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "raw: sel = 57 reads 64 at the frame 1" {
+  let _ = raw.render(raw.Params { sel: 57 }, XS, 8.0) //~ PANIC "raw: sel = 57 reads 64 at the frame 1"
+}
+
+test "raw: sel = 64 reads 64 at the frame 0" {
+  let _ = raw.render(raw.Params { sel: 64 }, XS, 8.0) //~ PANIC "raw: sel = 64 reads 64 at the frame 0"
+}
+
+test "raw: sel = 2^32 - 1 reads past the table at the frame 0" {
+  let _ = raw.render(raw.Params { sel: 4294967295 }, XS, 8.0) //~ PANIC "raw: sel = 2^32 - 1 reads past the table at the frame 0"
+}
