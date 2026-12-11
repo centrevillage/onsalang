@@ -1,0 +1,287 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.6", "§11.9", "§11.10", "§11.11", "§9.2", "§3.4"]
+
+// W8-20 U4/t (S-1298, "§9.2 は外す検査を約束しない"): a value of a slower stage with no upper bound (`sel` itself, `sel + 1`, an `if` value whose guard is wider than the table, one element of a struct literal) that `sample` reads as an index.
+// `TAB[k]` is 100 + k (64 elements); `TAB[base + (i & 7)]` is of `sample`, so the panic is at the frame (§11.3); `TAB[base]` and `p.lo + p.hi` (all of `block`) are panics of `block`, in a call of 0 frames too (§11.3, §11.6).
+// `i`: 8 15 3 (`i & 7` = 0 7 3): the first index out of range is 64, at the frame 1 for a base of 57 and at the frame 0 for 64. The values in range are worked out by hand. The flows with a bound are in state_field_bounds_values.onsa.
+
+const TAB: [U32; 64] = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163]
+const NONE: [U32; 0] = []
+const XS: [U32; 3] = [8, 15, 3]
+const XS4: [U32; 4] = [8, 15, 3, 14]
+const XS5: [U32; 5] = [8, 15, 3, 14, 9]
+const XS8: [U32; 8] = [8, 15, 3, 14, 9, 10, 11, 12]
+
+struct Pair {
+  lo: U32,
+  hi: U32,
+}
+
+// ---- a write with no bound: sel, sel + 1, an `if` value of a guard 60 wide
+
+pub flow raw(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = sel
+  TAB[base + (i & 7)]
+}
+
+pub flow wide(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = if sel < 60 { sel } else { 0 }
+  TAB[base + (i & 7)]
+}
+
+pub flow succ(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = sel + 1
+  TAB[base + (i & 7)]
+}
+
+test "raw: sel 0 1 31 56 are in range (the last index is 56 + 7 = 63)" {
+  let s: [U32; 4] = [0, 1, 31, 56]
+  for g in 0 ..< 4 {
+    let a = raw.render(raw.Params { sel: s[g] }, XS, 8.0)
+    assert a.out[0] == 100 + s[g] && a.out[1] == 107 + s[g] && a.out[2] == 103 + s[g]
+  }
+}
+
+test "raw: a call of 0 frames reads nothing, whatever sel is (the index is of sample)" {
+  let a = raw.render(raw.Params { sel: 64 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "raw: sel = 57 reads 64 at the frame 1 (i & 7 = 7)" {
+  let _ = raw.render(raw.Params { sel: 57 }, XS, 8.0) //~ PANIC "raw: sel = 57 reads 64 at the frame 1 (i & 7 = 7)"
+}
+
+test "raw: sel = 64 reads 64 at the frame 0" {
+  let _ = raw.render(raw.Params { sel: 64 }, XS, 8.0) //~ PANIC "raw: sel = 64 reads 64 at the frame 0"
+}
+
+test "wide: sel < 60 is read as it is (56), from 60 the value is 0" {
+  let s: [U32; 5] = [0, 56, 60, 64, 4294967295]
+  let b: [U32; 5] = [0, 56, 0, 0, 0]
+  for g in 0 ..< 5 {
+    let a = wide.render(wide.Params { sel: s[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "wide: sel = 57 is below 60 and reads 64 at the frame 1" {
+  let _ = wide.render(wide.Params { sel: 57 }, XS, 8.0) //~ PANIC "wide: sel = 57 is below 60 and reads 64 at the frame 1"
+}
+
+test "succ: base = sel + 1: sel 0 and 55 (63 at the frame 1) are in range" {
+  let s: [U32; 2] = [0, 55]
+  for g in 0 ..< 2 {
+    let a = succ.render(succ.Params { sel: s[g] }, XS, 8.0)
+    assert a.out[0] == 101 + s[g] && a.out[1] == 108 + s[g] && a.out[2] == 104 + s[g]
+  }
+}
+
+test "succ: sel = 56 gives base 57 and reads 64 at the frame 1" {
+  let _ = succ.render(succ.Params { sel: 56 }, XS, 8.0) //~ PANIC "succ: sel = 56 gives base 57 and reads 64 at the frame 1"
+}
+
+test "succ: sel + 1 overflows at the block of a call of 0 frames (§3.4, §11.6)" {
+  let _ = succ.render(succ.Params { sel: 4294967295 }, NONE, 8.0) //~ PANIC "succ: sel + 1 overflows at the block of a call of 0 frames (§3.4, §11.6)"
+}
+
+// ---- the table read with no sample operand (all of `block`): a panic of the stage of the value
+
+pub flow blk_t(sel: U32 at block) -> U32 at sample {
+  TAB[sel]
+}
+
+test "blk_t: TAB[63] is the last element (163 at both frames)" {
+  let a = blk_t.render(blk_t.Params { sel: 63 }, 2, 8.0)
+  assert a.out[0] == 163 && a.out[1] == 163
+}
+
+test "blk_t: TAB[64] is one past the end: a panic of block" {
+  let _ = blk_t.render(blk_t.Params { sel: 64 }, 2, 8.0) //~ PANIC "blk_t: TAB[64] is one past the end: a panic of block"
+}
+
+test "blk_t: the same in a call of 0 frames (the block is evaluated once in each call)" {
+  let _ = blk_t.render(blk_t.Params { sel: 64 }, 0, 8.0) //~ PANIC "blk_t: the same in a call of 0 frames (the block is evaluated once in each call)"
+}
+
+// ---- one element of a struct literal with no bound, two flows with the same fields in the state of one flow
+
+pub flow rec_raw(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let p = Pair { lo: sel & 31, hi: sel }
+  TAB[p.lo + p.hi + (i & 7)]
+}
+
+flow lane_m(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = sel & 31
+  TAB[base + (i & 7)]
+}
+
+flow lane_r(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = sel
+  TAB[base + (i & 7)]
+}
+
+pub flow lanes(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  lane_m~(i, sel) + lane_r~(i, sel)
+}
+
+test "rec_raw: lo + hi (lo = sel & 31): sel 0 1 28 32 44 give 0 2 56 32 56" {
+  let s: [U32; 5] = [0, 1, 28, 32, 44]
+  let b: [U32; 5] = [0, 2, 56, 32, 56]
+  for g in 0 ..< 5 {
+    let a = rec_raw.render(rec_raw.Params { sel: s[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "rec_raw: sel = 29 gives 58 and reads 65 at the frame 1" {
+  let _ = rec_raw.render(rec_raw.Params { sel: 29 }, XS, 8.0) //~ PANIC "rec_raw: sel = 29 gives 58 and reads 65 at the frame 1"
+}
+
+test "rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of block, at the block" {
+  let _ = rec_raw.render(rec_raw.Params { sel: 4294967295 }, NONE, 8.0) //~ PANIC "rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of block, at the block"
+}
+
+test "lanes: lane_m (sel & 31) + lane_r (sel): 200 + (sel & 31) + sel + 2 * off" {
+  let s: [U32; 3] = [0, 17, 56]
+  let b: [U32; 3] = [200, 234, 280]
+  for g in 0 ..< 3 {
+    let a = lanes.render(lanes.Params { sel: s[g] }, XS, 8.0)
+    assert a.out[0] == b[g] && a.out[1] == b[g] + 14 && a.out[2] == b[g] + 6
+  }
+}
+
+test "lanes: sel = 57: the instance with no bound reads 64 at the frame 1" {
+  let _ = lanes.render(lanes.Params { sel: 57 }, XS, 8.0) //~ PANIC "lanes: sel = 57: the instance with no bound reads 64 at the frame 1"
+}
+
+// ---- the delay of `sel at sample` (0 at the first frame, then sel) in the replicas of par~, with reset_if~, with when~, in a part of `sample / 4`
+
+pub flow dly_u(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let d = prev~(sel at sample)
+  TAB[d + (i & 7)]
+}
+
+pub flow par_u(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let ys = par~ k in 0 ..< 3 { TAB[prev~(sel at sample) + k + (i & 7)] }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub flow rst_u(i: U32 at sample, r: Bool at sample, sel: U32 at block) -> U32 at sample {
+  let d = prev~(sel at sample).reset_if~(r)
+  TAB[d + (i & 7)]
+}
+
+pub flow whn_u(i: U32 at sample, run: Bool at sample, sel: U32 at block) -> U32 at sample {
+  let d = prev~(sel at sample).when~(run)
+  TAB[d + (i & 7)]
+}
+
+flow ctl_u(p: U32 at block) -> U32 at sample {
+  prev~(p at sample)
+}
+
+pub flow dwn_u(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let c = ctl_u~(sel).down~(4)
+  TAB[(c at sample) + (i & 7)]
+}
+
+test "dly_u: the state is kept between calls: sel = 56 is read at the frame 0 of the next call (163); after reset the frame 0 reads 0 (107)" {
+  var st = dly_u.init(8.0)
+  var o: [U32; 1] = [0]
+  let x0: [U32; 1] = [8]
+  let x1: [U32; 1] = [15]
+  dly_u.process(inout st, dly_u.Params { sel: 56 }, x0, inout o)
+  assert o[0] == 100
+  dly_u.process(inout st, dly_u.Params { sel: 0 }, x1, inout o)
+  assert o[0] == 163
+  dly_u.reset(inout st)
+  dly_u.process(inout st, dly_u.Params { sel: 0 }, x1, inout o)
+  assert o[0] == 107
+}
+
+test "dly_u: sel = 57 of the first call is read at the frame 0 of the second call (57 + 7), whatever its own sel is" {
+  var st = dly_u.init(8.0)
+  var o: [U32; 1] = [0]
+  let x0: [U32; 1] = [8]
+  let x1: [U32; 1] = [15]
+  dly_u.process(inout st, dly_u.Params { sel: 57 }, x0, inout o)
+  dly_u.process(inout st, dly_u.Params { sel: 0 }, x1, inout o) //~ PANIC "dly_u: sel = 57 of the first call is read at the frame 0 of the second call (57 + 7), whatever its own sel is"
+}
+
+test "par_u: the frame 0 gives 303; then 303 + 3 * sel + 3 * (i & 7): sel = 54 gives 486 and 474" {
+  let s: [U32; 3] = [0, 1, 54]
+  let f1: [U32; 3] = [324, 327, 486]
+  let f2: [U32; 3] = [312, 315, 474]
+  for g in 0 ..< 3 {
+    let a = par_u.render(par_u.Params { sel: s[g] }, XS, 8.0)
+    assert a.out[0] == 303 && a.out[1] == f1[g] && a.out[2] == f2[g]
+  }
+}
+
+test "par_u: sel = 55 reads 55 + 2 + 7 = 64 at the frame 1 in the last replica" {
+  let _ = par_u.render(par_u.Params { sel: 55 }, XS, 8.0) //~ PANIC "par_u: sel = 55 reads 55 + 2 + 7 = 64 at the frame 1 in the last replica"
+}
+
+test "rst_u: r = F F T F: the frames read 0, sel, 0, sel; sel = 56 gives 100 163 103 162" {
+  let a = rst_u.render(rst_u.Params { sel: 56 }, rst_u.In { i: XS4, r: [false, false, true, false] }, 8.0)
+  assert a.out[0] == 100 && a.out[1] == 163 && a.out[2] == 103 && a.out[3] == 162
+}
+
+test "rst_u: r = F F T F and sel = 57 read 64 at the frame 1, before the reset" {
+  let _ = rst_u.render(rst_u.Params { sel: 57 }, rst_u.In { i: XS4, r: [false, false, true, false] }, 8.0) //~ PANIC "rst_u: r = F F T F and sel = 57 read 64 at the frame 1, before the reset"
+}
+
+test "rst_u: r = F T F F takes the delay back at the frame 1, so sel = 57 reads 60 and 63 (100 107 160 163)" {
+  let a = rst_u.render(rst_u.Params { sel: 57 }, rst_u.In { i: XS4, r: [false, true, false, false] }, 8.0)
+  assert a.out[0] == 100 && a.out[1] == 107 && a.out[2] == 160 && a.out[3] == 163
+}
+
+test "rst_u: r = F T F F and sel = 58 read 64 at the frame 3" {
+  let _ = rst_u.render(rst_u.Params { sel: 58 }, rst_u.In { i: XS4, r: [false, true, false, false] }, 8.0) //~ PANIC "rst_u: r = F T F F and sel = 58 read 64 at the frame 3"
+}
+
+test "whn_u: run = F T T F T: d is 0 0 sel sel sel (the stopped frame 3 reads the kept output); sel = 57 gives 100 107 160 163 158" {
+  let a = whn_u.render(whn_u.Params { sel: 57 }, whn_u.In { i: XS5, run: [false, true, true, false, true] }, 8.0)
+  assert a.out[0] == 100 && a.out[1] == 107 && a.out[2] == 160 && a.out[3] == 163 && a.out[4] == 158
+}
+
+test "whn_u: sel = 58 reads 64 at the stopped frame 3 (the kept output is still read)" {
+  let _ = whn_u.render(whn_u.Params { sel: 58 }, whn_u.In { i: XS5, run: [false, true, true, false, true] }, 8.0) //~ PANIC "whn_u: sel = 58 reads 64 at the stopped frame 3 (the kept output is still read)"
+}
+
+test "dwn_u: the held value is 0 at the frames 0 .. 3 and sel at the frames 4 .. 7; sel = 59 reads 63 at the frame 7" {
+  let a = dwn_u.render(dwn_u.Params { sel: 59 }, XS8, 8.0)
+  let w: [U32; 8] = [100, 107, 103, 106, 160, 161, 162, 163]
+  for j in 0 ..< 8 {
+    assert a.out[j] == w[j]
+  }
+}
+
+test "dwn_u: sel = 60 reads 64 at the frame 7" {
+  let _ = dwn_u.render(dwn_u.Params { sel: 60 }, XS8, 8.0) //~ PANIC "dwn_u: sel = 60 reads 64 at the frame 7"
+}
+
+// ---- the value of an event is used as it is (no bound)
+
+flow ev(x: U32 at sample) -> U32 at event {
+  if x % 2 == 1 { Some(x) } else { None }
+}
+
+pub flow evt_u(i: U32 at sample) -> U32 at sample {
+  let d = ev~(i)
+  TAB[d + (i & 7)]
+}
+
+test "evt_u: d = 0 35 35 21 21 7 (the last odd i), the index is d + (i & 7)" {
+  let a = evt_u.render([2, 35, 4, 21, 6, 7], 8.0)
+  let w: [U32; 6] = [102, 138, 139, 126, 127, 114]
+  for j in 0 ..< 6 {
+    assert a.out[j] == w[j]
+  }
+}
+
+test "evt_u: the event 59 at the frame 3 reads 62, and the frame 4 reads 59 + 6 = 65" {
+  let _ = evt_u.render([2, 35, 4, 59, 6], 8.0) //~ PANIC "evt_u: the event 59 at the frame 3 reads 62, and the frame 4 reads 59 + 6 = 65"
+}

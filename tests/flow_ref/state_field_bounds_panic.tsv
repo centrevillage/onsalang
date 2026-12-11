@@ -1,0 +1,135 @@
+# flow_ref 1 source=tests/spec/flow_semantics/state_field_bounds_panic.onsa tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
+@ raw: sel 0 1 31 56 are in range (the last index is 56 + 7 = 63)
+render state_field_bounds_panic.raw sr=0x41000000 params sel=0 in i=[8 15 3]
+out=[100 107 103]
+render state_field_bounds_panic.raw sr=0x41000000 params sel=1 in i=[8 15 3]
+out=[101 108 104]
+render state_field_bounds_panic.raw sr=0x41000000 params sel=31 in i=[8 15 3]
+out=[131 138 134]
+render state_field_bounds_panic.raw sr=0x41000000 params sel=56 in i=[8 15 3]
+out=[156 163 159]
+@ raw: a call of 0 frames reads nothing, whatever sel is (the index is of sample)
+render state_field_bounds_panic.raw sr=0x41000000 params sel=64 in i=[]
+out=[]
+@ raw: sel = 57 reads 64 at the frame 1 (i & 7 = 7)
+render state_field_bounds_panic.raw sr=0x41000000 params sel=57 in i=[8 15 3]
+panic sample 1
+@ raw: sel = 64 reads 64 at the frame 0
+render state_field_bounds_panic.raw sr=0x41000000 params sel=64 in i=[8 15 3]
+panic sample 0
+@ wide: sel < 60 is read as it is (56), from 60 the value is 0
+render state_field_bounds_panic.wide sr=0x41000000 params sel=0 in i=[8 15 3]
+out=[100 107 103]
+render state_field_bounds_panic.wide sr=0x41000000 params sel=56 in i=[8 15 3]
+out=[156 163 159]
+render state_field_bounds_panic.wide sr=0x41000000 params sel=60 in i=[8 15 3]
+out=[100 107 103]
+render state_field_bounds_panic.wide sr=0x41000000 params sel=64 in i=[8 15 3]
+out=[100 107 103]
+render state_field_bounds_panic.wide sr=0x41000000 params sel=4294967295 in i=[8 15 3]
+out=[100 107 103]
+@ wide: sel = 57 is below 60 and reads 64 at the frame 1
+render state_field_bounds_panic.wide sr=0x41000000 params sel=57 in i=[8 15 3]
+panic sample 1
+@ succ: base = sel + 1: sel 0 and 55 (63 at the frame 1) are in range
+render state_field_bounds_panic.succ sr=0x41000000 params sel=0 in i=[8 15 3]
+out=[101 108 104]
+render state_field_bounds_panic.succ sr=0x41000000 params sel=55 in i=[8 15 3]
+out=[156 163 159]
+@ succ: sel = 56 gives base 57 and reads 64 at the frame 1
+render state_field_bounds_panic.succ sr=0x41000000 params sel=56 in i=[8 15 3]
+panic sample 1
+@ succ: sel + 1 overflows at the block of a call of 0 frames (§3.4, §11.6)
+render state_field_bounds_panic.succ sr=0x41000000 params sel=4294967295 in i=[]
+panic block
+@ blk_t: TAB[63] is the last element (163 at both frames)
+render state_field_bounds_panic.blk_t sr=0x41000000 params sel=63 frames=2
+out=[163 163]
+@ blk_t: TAB[64] is one past the end: a panic of block
+render state_field_bounds_panic.blk_t sr=0x41000000 params sel=64 frames=2
+panic block
+@ blk_t: the same in a call of 0 frames (the block is evaluated once in each call)
+render state_field_bounds_panic.blk_t sr=0x41000000 params sel=64 frames=0
+panic block
+@ rec_raw: lo + hi (lo = sel & 31): sel 0 1 28 32 44 give 0 2 56 32 56
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=0 in i=[8 15 3]
+out=[100 107 103]
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=1 in i=[8 15 3]
+out=[102 109 105]
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=28 in i=[8 15 3]
+out=[156 163 159]
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=32 in i=[8 15 3]
+out=[132 139 135]
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=44 in i=[8 15 3]
+out=[156 163 159]
+@ rec_raw: sel = 29 gives 58 and reads 65 at the frame 1
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=29 in i=[8 15 3]
+panic sample 1
+@ rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of block, at the block
+render state_field_bounds_panic.rec_raw sr=0x41000000 params sel=4294967295 in i=[]
+panic block
+@ lanes: lane_m (sel & 31) + lane_r (sel): 200 + (sel & 31) + sel + 2 * off
+render state_field_bounds_panic.lanes sr=0x41000000 params sel=0 in i=[8 15 3]
+out=[200 214 206]
+render state_field_bounds_panic.lanes sr=0x41000000 params sel=17 in i=[8 15 3]
+out=[234 248 240]
+render state_field_bounds_panic.lanes sr=0x41000000 params sel=56 in i=[8 15 3]
+out=[280 294 286]
+@ lanes: sel = 57: the instance with no bound reads 64 at the frame 1
+render state_field_bounds_panic.lanes sr=0x41000000 params sel=57 in i=[8 15 3]
+panic sample 1
+@ dly_u: the state is kept between calls: sel = 56 is read at the frame 0 of the next call (163); after reset the frame 0 reads 0 (107)
+init 0 state_field_bounds_panic.dly_u sr=0x41000000
+process 0 params sel=56 frames=1 in i=[8]
+out=[100]
+process 0 params sel=0 frames=1 in i=[15]
+out=[163]
+reset 0
+process 0 params sel=0 frames=1 in i=[15]
+out=[107]
+@ dly_u: sel = 57 of the first call is read at the frame 0 of the second call (57 + 7), whatever its own sel is
+init 0 state_field_bounds_panic.dly_u sr=0x41000000
+process 0 params sel=57 frames=1 in i=[8]
+out=[100]
+process 0 params sel=0 frames=1 in i=[15]
+panic sample 0
+@ par_u: the frame 0 gives 303; then 303 + 3 * sel + 3 * (i & 7): sel = 54 gives 486 and 474
+render state_field_bounds_panic.par_u sr=0x41000000 params sel=0 in i=[8 15 3]
+out=[303 324 312]
+render state_field_bounds_panic.par_u sr=0x41000000 params sel=1 in i=[8 15 3]
+out=[303 327 315]
+render state_field_bounds_panic.par_u sr=0x41000000 params sel=54 in i=[8 15 3]
+out=[303 486 474]
+@ par_u: sel = 55 reads 55 + 2 + 7 = 64 at the frame 1 in the last replica
+render state_field_bounds_panic.par_u sr=0x41000000 params sel=55 in i=[8 15 3]
+panic sample 1
+@ rst_u: r = F F T F: the frames read 0, sel, 0, sel; sel = 56 gives 100 163 103 162
+render state_field_bounds_panic.rst_u sr=0x41000000 params sel=56 in i=[8 15 3 14] r=[false false true false]
+out=[100 163 103 162]
+@ rst_u: r = F F T F and sel = 57 read 64 at the frame 1, before the reset
+render state_field_bounds_panic.rst_u sr=0x41000000 params sel=57 in i=[8 15 3 14] r=[false false true false]
+panic sample 1
+@ rst_u: r = F T F F takes the delay back at the frame 1, so sel = 57 reads 60 and 63 (100 107 160 163)
+render state_field_bounds_panic.rst_u sr=0x41000000 params sel=57 in i=[8 15 3 14] r=[false true false false]
+out=[100 107 160 163]
+@ rst_u: r = F T F F and sel = 58 read 64 at the frame 3
+render state_field_bounds_panic.rst_u sr=0x41000000 params sel=58 in i=[8 15 3 14] r=[false true false false]
+panic sample 3
+@ whn_u: run = F T T F T: d is 0 0 sel sel sel (the stopped frame 3 reads the kept output); sel = 57 gives 100 107 160 163 158
+render state_field_bounds_panic.whn_u sr=0x41000000 params sel=57 in i=[8 15 3 14 9] run=[false true true false true]
+out=[100 107 160 163 158]
+@ whn_u: sel = 58 reads 64 at the stopped frame 3 (the kept output is still read)
+render state_field_bounds_panic.whn_u sr=0x41000000 params sel=58 in i=[8 15 3 14 9] run=[false true true false true]
+panic sample 3
+@ dwn_u: the held value is 0 at the frames 0 .. 3 and sel at the frames 4 .. 7; sel = 59 reads 63 at the frame 7
+render state_field_bounds_panic.dwn_u sr=0x41000000 params sel=59 in i=[8 15 3 14 9 10 11 12]
+out=[100 107 103 106 160 161 162 163]
+@ dwn_u: sel = 60 reads 64 at the frame 7
+render state_field_bounds_panic.dwn_u sr=0x41000000 params sel=60 in i=[8 15 3 14 9 10 11 12]
+panic sample 7
+@ evt_u: d = 0 35 35 21 21 7 (the last odd i), the index is d + (i & 7)
+render state_field_bounds_panic.evt_u sr=0x41000000 in i=[2 35 4 21 6 7]
+out=[102 138 139 126 127 114]
+@ evt_u: the event 59 at the frame 3 reads 62, and the frame 4 reads 59 + 6 = 65
+render state_field_bounds_panic.evt_u sr=0x41000000 in i=[2 35 4 59 6]
+panic sample 4

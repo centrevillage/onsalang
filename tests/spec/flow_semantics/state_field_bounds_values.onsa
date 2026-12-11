@@ -1,0 +1,220 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.6", "§11.9", "§11.10", "§11.11", "§9.2", "§3.4"]
+
+// W8-20 U4/t (S-1298, "§9.2 は外す検査を約束しない"): the value of a slower stage that `sample` reads as an index; the expectation is the value only. `TAB[k]` is 100 + k (64 elements), each flow reads
+// `TAB[base + (i & 7)]` (or a delay, an event, in place of `base`), a sum that is of `sample`; a value of `block` is made once in each call and read at each frame, the first value of a field read at a faster stage is 0 (§11.3, §11.6).
+// No flow here panics, whatever `sel` is (the greatest index of each is told); the flows with no bound are in state_field_bounds_panic.onsa. `sel`: 0 1 31 32 55 56 57 63 64 2^32 - 1; `i`: 8 15 3 (`i & 7` = 0 7 3).
+
+use std.math.min
+
+const TAB: [U32; 64] = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163]
+const SELS: [U32; 10] = [0, 1, 31, 32, 55, 56, 57, 63, 64, 4294967295]
+const SELS6: [U32; 6] = [0, 31, 32, 57, 63, 4294967295]
+const XS: [U32; 3] = [8, 15, 3]
+const XS4: [U32; 4] = [8, 15, 3, 14]
+const XS5: [U32; 5] = [8, 15, 3, 14, 9]
+const XS8: [U32; 8] = [8, 15, 3, 14, 9, 10, 11, 12]
+const XSE: [U32; 9] = [2, 35, 4, 69, 6, 7, 8, 63, 4294967295]
+
+struct Pair {
+  lo: U32,
+  hi: U32,
+}
+
+// ---- a bound of the written value: a mask, a remainder, a min, literals, two lets, the elements of a struct literal, an `if` value of a guard
+
+pub flow mask(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = sel & 31
+  TAB[base + (i & 7)]
+}
+
+pub flow modu(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = sel % 24
+  TAB[base + (i & 7)]
+}
+
+pub flow minn(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = min(sel, 55)
+  TAB[base + (i & 7)]
+}
+
+pub flow lits(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = if sel > 50 { 40 } else { 3 }
+  TAB[base + (i & 7)]
+}
+
+// two lets with a bound of their own: 15 and 39 (the sum is 61 with `i & 7`)
+pub flow two_lets(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let a = sel & 15
+  let b = sel % 40
+  TAB[a + b + (i & 7)]
+}
+
+pub flow rec(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let p = Pair { lo: sel & 31, hi: min(sel, 20) }
+  TAB[p.lo + p.hi + (i & 7)]
+}
+
+// the value is at most 55 (the guard), the table has room for 55 + 7
+pub flow guard56(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let base = if sel < 56 { sel } else { 0 }
+  TAB[base + (i & 7)]
+}
+
+test "mask: base = sel & 31, the index base + (i & 7) (at most 38)" {
+  let b: [U32; 10] = [0, 1, 31, 0, 23, 24, 25, 31, 0, 31]
+  for g in 0 ..< 10 {
+    let a = mask.render(mask.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "modu: base = sel % 24 (2^32 - 1 is 15 mod 24)" {
+  let b: [U32; 10] = [0, 1, 7, 8, 7, 8, 9, 15, 16, 15]
+  for g in 0 ..< 10 {
+    let a = modu.render(modu.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "minn: base = min(sel, 55): the last index is 55 + 7 = 62" {
+  let b: [U32; 10] = [0, 1, 31, 32, 55, 55, 55, 55, 55, 55]
+  for g in 0 ..< 10 {
+    let a = minn.render(minn.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "lits: the literals 3 and 40 (sel > 50)" {
+  let b: [U32; 10] = [3, 3, 3, 3, 40, 40, 40, 40, 40, 40]
+  for g in 0 ..< 10 {
+    let a = lits.render(lits.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "two_lets: a = sel & 15 and b = sel % 40 (2^32 - 1: 15 and 15)" {
+  let b: [U32; 10] = [0, 2, 46, 32, 22, 24, 26, 38, 24, 30]
+  for g in 0 ..< 10 {
+    let a = two_lets.render(two_lets.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "rec: the elements of a struct literal, lo = sel & 31 and hi = min(sel, 20)" {
+  let b: [U32; 10] = [0, 2, 51, 20, 43, 44, 45, 51, 20, 51]
+  for g in 0 ..< 10 {
+    let a = rec.render(rec.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+test "guard56: an if value with the guard sel < 56 is read as it is (0 from 56)" {
+  let b: [U32; 10] = [0, 1, 31, 32, 55, 0, 0, 0, 0, 0]
+  for g in 0 ..< 10 {
+    let a = guard56.render(guard56.Params { sel: SELS[g] }, XS, 8.0)
+    assert a.out[0] == 100 + b[g] && a.out[1] == 107 + b[g] && a.out[2] == 103 + b[g]
+  }
+}
+
+// ---- the replicas of par~, each with its own delay of (sel & 31) at sample: the first frame reads 0, the next ones b = sel & 31, the sum is 303 + 3 * d + 3 * (i & 7)
+
+pub flow par_b(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let ys = par~ k in 0 ..< 3 { TAB[prev~((sel & 31) at sample) + k + (i & 7)] }
+  ys[0] + ys[1] + ys[2]
+}
+
+test "par_b: three delays of sel & 31 (frame 0 reads 0, then b)" {
+  let f1: [U32; 6] = [324, 417, 324, 399, 417, 417]
+  let f2: [U32; 6] = [312, 405, 312, 387, 405, 405]
+  for g in 0 ..< 6 {
+    let a = par_b.render(par_b.Params { sel: SELS6[g] }, XS, 8.0)
+    assert a.out[0] == 303
+    assert a.out[1] == f1[g]
+    assert a.out[2] == f2[g]
+  }
+}
+
+// ---- `reset_if~` takes the delay back to 0 at the frame whose r is true (the output of that frame is 0)
+
+pub flow rst_b(i: U32 at sample, r: Bool at sample, sel: U32 at block) -> U32 at sample {
+  let d = prev~((sel & 31) at sample).reset_if~(r)
+  TAB[d + (i & 7)]
+}
+
+test "rst_b: r at the frame 2: the frames read 0, b, 0, b (b = sel & 31)" {
+  let b: [U32; 6] = [0, 31, 0, 25, 31, 31]
+  for g in 0 ..< 6 {
+    let a = rst_b.render(rst_b.Params { sel: SELS6[g] }, rst_b.In { i: XS4, r: [false, false, true, false] }, 8.0)
+    assert a.out[0] == 100
+    assert a.out[1] == 107 + b[g]
+    assert a.out[2] == 103
+    assert a.out[3] == 106 + b[g]
+  }
+}
+
+// ---- `when~`: a stopped part keeps its last output (0 before it has run); the delay inside counts the frames that ran
+
+pub flow whn_b(i: U32 at sample, run: Bool at sample, sel: U32 at block) -> U32 at sample {
+  let d = prev~((sel & 31) at sample).when~(run)
+  TAB[d + (i & 7)]
+}
+
+test "whn_b: run = F T T F T: d is 0 0 b b b (b = sel & 31)" {
+  let b: [U32; 6] = [0, 31, 0, 25, 31, 31]
+  for g in 0 ..< 6 {
+    let a = whn_b.render(whn_b.Params { sel: SELS6[g] }, whn_b.In { i: XS5, run: [false, true, true, false, true] }, 8.0)
+    assert a.out[0] == 100
+    assert a.out[1] == 107
+    assert a.out[2] == 103 + b[g]
+    assert a.out[3] == 106 + b[g]
+    assert a.out[4] == 101 + b[g]
+  }
+}
+
+// ---- a stage of `sample / 4`: the part ticks at the frames 0 and 4 (the tick is before the `sample` of its frame), its delay gives 0 at the first tick and b at the next, and the output is held to the next tick
+
+flow ctl_b(p: U32 at block) -> U32 at sample {
+  prev~((p & 31) at sample)
+}
+
+pub flow dwn_b(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+  let c = ctl_b~(sel).down~(4)
+  TAB[(c at sample) + (i & 7)]
+}
+
+test "dwn_b: the held value is 0 at the frames 0 .. 3 and b at the frames 4 .. 7" {
+  let b: [U32; 6] = [0, 31, 0, 25, 31, 31]
+  let off: [U32; 8] = [0, 7, 3, 6, 1, 2, 3, 4]
+  for g in 0 ..< 6 {
+    let a = dwn_b.render(dwn_b.Params { sel: SELS6[g] }, XS8, 8.0)
+    for j in 0 ..< 4 {
+      assert a.out[j] == 100 + off[j]
+    }
+    for j in 4 ..< 8 {
+      assert a.out[j] == 100 + b[g] + off[j]
+    }
+  }
+}
+
+// ---- the stage of an event: the value of an event is stored when it comes (0 before the first), the event of the frame is seen at that frame
+
+flow ev(x: U32 at sample) -> U32 at event {
+  if x % 2 == 1 { Some(x) } else { None }
+}
+
+pub flow evt_b(i: U32 at sample) -> U32 at sample {
+  let d = ev~(i)
+  let base = d & 31
+  TAB[base + (i & 7)]
+}
+
+test "evt_b: base = (last odd i) & 31: 0 3 3 5 5 7 7 31 31" {
+  let a = evt_b.render(XSE, 8.0)
+  let w: [U32; 9] = [102, 106, 107, 110, 111, 114, 107, 138, 138]
+  for j in 0 ..< 9 {
+    assert a.out[j] == w[j]
+  }
+}

@@ -231,6 +231,8 @@ file slow_tick_node_values.tsv rows=45 tests=9 evaluated=9 unavailable=0 skipped
 file slow_tick_panics.tsv rows=28 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file slow_tick_same_position.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file stage_order_values.tsv rows=32 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
+file state_field_bounds_panic.tsv rows=135 tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
+file state_field_bounds_values.tsv rows=203 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file struct_pattern_rest_let.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file struct_pattern_rest_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file up_chain_values.tsv rows=242 tests=16 evaluated=15 unavailable=0 skipped=1 waiting=0
@@ -247,4 +249,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=248 rows=11274 tests=2157 evaluated=2094 unavailable=2 skipped=61 waiting=1
+total files=250 rows=11612 tests=2200 evaluated=2137 unavailable=2 skipped=61 waiting=1
