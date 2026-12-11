@@ -15,7 +15,7 @@
 //! overwrite (the facts of the tags, W8-04 U6-1).
 
 use super::{R, Rule, V};
-use crate::bounds::Var;
+use crate::bounds::{Unbounded, Var};
 use crate::ir::*;
 use crate::paths::Path;
 use crate::walk::{
@@ -520,13 +520,22 @@ impl<'a> V<'a> {
             if let (Ok(()), Some(l)) = (&r, p.place_root()) {
                 r = self.writable(l)
             }
-            if let (Ok(()), ExprKind::Field { base, index }) = (&r, &p.kind)
-                && self.env.below(base.ty, *index).is_some()
-            {
-                r = Err(self.err(Rule::V26, format!("an `inout` argument of the field {index} below a length")));
+        });
+        r.and_then(|()| self.unbounded(Unbounded::Arg(x), "an `inout` argument of"))
+    }
+
+    /// V-26: `w` lets be written of any value no field below a length
+    /// ([`crate::bounds::Env::unbounded`]): an `inout` argument, an alias written through
+    /// (of an alt of a `Pick` too), as `what`.
+    pub(super) fn unbounded(&self, w: Unbounded<'_>, what: &str) -> R<()> {
+        let mut found = None;
+        self.env.unbounded(self.f.map_or(&[], |f| &f.locals), w, &mut |base, i| {
+            if found.is_none() && base.is_ok_and(|b| self.env.below(b, i).is_some()) {
+                found = Some(i);
             }
         });
-        r
+        let Some(i) = found else { return Ok(()) };
+        Err(self.err(Rule::V26, format!("{what} the field {i} below a length")))
     }
 
     /// V-26: a value `v` written to the field `i` of a value of `base`

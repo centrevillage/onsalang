@@ -5,6 +5,7 @@
 use onsa_sema::widens;
 
 use super::{R, Rule, V};
+use crate::bounds::Unbounded;
 use crate::ir::*;
 use crate::layout::DropKind;
 use crate::prim::scalar;
@@ -79,7 +80,8 @@ impl<'a> V<'a> {
                 if self.alias_kind(*l) == Some(true) {
                     self.writable(p.root())?;
                 }
-                self.same(self.place_ty(p)?, self.local_ty(*l)?, "alias")
+                self.same(self.place_ty(p)?, self.local_ty(*l)?, "alias")?;
+                self.unbounded(Unbounded::Alias(*l, p), "an alias written through names")
             }
             StmtKind::Expr(_) => Ok(()),
             StmtKind::If(c, ..) => self.same(c.ty, Types::BOOL, "if condition"),

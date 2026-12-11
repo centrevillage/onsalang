@@ -232,6 +232,10 @@ pub struct StateField {
     /// Of the write position of a delay, the length `N` of its ring: every
     /// value of the field is below it (the stage of the bounds reads it, V-26).
     pub below: Option<u32>,
+    /// Of a field of `U8`, `U16` or `U32` of no `below`, the length the
+    /// stage of the bounds inferred of its writes in its first pass: every
+    /// value of the field is below it (its later pass reads it, V-26).
+    pub inferred: Option<u32>,
     /// What `init` writes of it, as the plan records (`FlowInfo::init_by`, V-17).
     pub init: FieldInit,
 }

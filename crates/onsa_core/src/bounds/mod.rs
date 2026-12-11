@@ -17,8 +17,9 @@
 //! of constants, from those of the table; a call of a function of a
 //! literal or a constant, from it; a field of a state below the length of a
 //! ring, below it, and one of the greatest value written to it, below one
-//! more (of the obligation of a backend to start the result of an `init`
-//! at 0, `states.rs`); a parameter of the stage of an event the body does not
+//! more, of the record of the first pass, which the later pass and the
+//! verifier read (of the obligation of a backend to start the result of an
+//! `init` at 0, `states.rs`); a parameter of the stage of an event the body does not
 //! write, from the record of the lowering (V-37; the [`Tables`]). The base
 //! of an index of a `Buf` has its length at run time: no index of one is
 //! proved; of a `Span`, see below. In the body of a `for` that does not
@@ -87,6 +88,7 @@ const HERE: Q<'static> = Some(&[]);
 
 pub(crate) use mark::fixed;
 pub use mark::module;
+pub use states::Unbounded;
 use tables::Atom;
 pub use tables::{Tables, const_int, tables};
 

@@ -1,6 +1,7 @@
 //! The walk of the stage on a function ([`module`]): the locals nothing
 //! writes ([`fixed`]), and the indexes it proves below their length marked.
 
+use super::states::{Unbounded, Written};
 use super::tables::tables;
 use super::{Env, Frame, Var};
 use crate::effects::pure;
@@ -94,18 +95,25 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> (Vec<bool>, Vec<u8>) {
 /// its length become `Known`; a statement of an expression that is pure
 /// then, and was not before, is dropped (R-533: it was kept for the checks).
 /// By function, the locals nothing writes ([`fixed`]), which the
-/// normalization reads (what is dropped writes nothing).
+/// normalization reads (what is dropped writes nothing). Of a Core not in
+/// the normal form (the first pass), the lengths of the fields of the
+/// states inferred of the writes it walks are recorded ([`Written`]): the
+/// later pass and the verifier read them, the first one does not.
 pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
+    let mut written = (m.form != crate::verify::Form::Normal).then(|| Written::of(m));
     let tables = tables(m);
     let Module { tys, types, fns, .. } = m;
     let mut fixed = Vec::with_capacity(fns.len());
     for (i, f) in fns.iter_mut().enumerate() {
         let env = Env::new(Parts { tys, types }, &tables, Some((FnId(i as u32), f)), None);
-        let mut mark = Mark { env, locals: &f.locals, marked: false };
+        let mut mark = Mark { env, locals: &f.locals, marked: false, written: written.as_mut() };
         if let Some(b) = &mut f.body {
             mark.block(b);
         }
         fixed.push(mark.env.fixed);
+    }
+    if let Some(w) = written {
+        w.record(m);
     }
     fixed
 }
@@ -113,14 +121,16 @@ pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
 /// The walk of [`module`] on a function, on the `&mut` lists of `walk.rs`:
 /// it tells its [`Env`] what the verifier's walk tells its own, and marks an
 /// index after its children.
-struct Mark<'m> {
+struct Mark<'m, 'w> {
     env: Env<'m>,
     locals: &'m [Local],
     /// An index was marked since the statement began.
     marked: bool,
+    /// Of the first pass, the writes of the fields of the states counted.
+    written: Option<&'w mut Written>,
 }
 
-impl Mark<'_> {
+impl Mark<'_, '_> {
     fn block(&mut self, b: &mut Block) {
         let mut dropped = Vec::new();
         block_children_mut(b, Role::Read, &mut |p| match p {
@@ -139,6 +149,11 @@ impl Mark<'_> {
         let (var, mut fr) = (self.env.variable(Of::Stmt(s)), self.env.open(Of::Stmt(s)));
         stmt_children_mut(s, &mut |c| self.child(&mut fr, var, c));
         self.env.close(fr, Of::Stmt(s));
+        match &s.kind {
+            StmtKind::Assign(Place::Field(b, i), e) => self.write(self.env.parts.place(self.locals, b), *i, e),
+            StmtKind::Alias(l, p) => self.unbounded(Unbounded::Alias(*l, p)),
+            _ => {}
+        }
         self.env.define(s);
         // A statement inside clears the mark: an expression of a block is not pure.
         self.marked && matches!(&s.kind, StmtKind::Expr(e) if pure(e, self.env.parts.tys))
@@ -149,7 +164,12 @@ impl Mark<'_> {
     fn child(&mut self, fr: &mut Frame, var: Option<Var>, mut c: ChildMut<'_>) {
         self.env.child(fr, &c.shared());
         match &mut c {
-            ChildMut::Expr(x, ..) => self.expr(x),
+            ChildMut::Expr(x, _, role) => {
+                if *role == Role::Inout {
+                    self.unbounded(Unbounded::Arg(x));
+                }
+                self.expr(x);
+            }
             ChildMut::Block(b, ..) => {
                 let saved = var.and_then(|v| self.env.enter(v));
                 self.block(b);
@@ -164,10 +184,27 @@ impl Mark<'_> {
         let (var, mut fr) = (self.env.variable(Of::Expr(e)), self.env.open(Of::Expr(e)));
         expr_children_mut(e, &mut |c| self.child(&mut fr, var, c));
         self.env.close(fr, Of::Expr(e));
-        if let ExprKind::Index { base, index, bounds } = &mut e.kind {
-            let span = if let ExprKind::Local(l) = base.kind { Some(l) } else { None };
-            self.mark(bounds, index, base.ty, span);
+        let ty = e.ty;
+        match &mut e.kind {
+            ExprKind::Index { base, index, bounds } => {
+                let span = if let ExprKind::Local(l) = base.kind { Some(l) } else { None };
+                self.mark(bounds, index, base.ty, span);
+            }
+            ExprKind::Struct { fields, .. } => fields.iter().for_each(|(k, v)| self.write(Ok(ty), *k, v)),
+            _ => {}
         }
+    }
+
+    /// Of the first pass, a write of `v` to the field `i` of a value of `base`.
+    fn write(&mut self, base: Result<CTy, NoPart>, i: u32, v: &Expr) {
+        let Mark { env, written: Some(w), .. } = self else { return };
+        w.write(env.parts, base, i, env.interval(v));
+    }
+
+    /// Of the first pass, the writes of no value counted of `w`.
+    fn unbounded(&mut self, w: Unbounded<'_>) {
+        let Mark { env, locals, written: Some(written), .. } = self else { return };
+        env.unbounded(locals, w, &mut |base, i| written.write(env.parts, base, i, None));
     }
 
     /// The indexes of the place `p` used as `role`, after its parts (of a

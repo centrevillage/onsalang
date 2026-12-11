@@ -69,8 +69,6 @@ pub fn tables(m: &Module) -> Tables {
     let (rets, below, params) = (rets(m), below(m), params.collect());
     let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below, params, facts: false };
     consts(m, &mut tables, 0..m.consts.len());
-    let inferred = super::states::inferred(m, &tables);
-    tables.below.extend(inferred);
     tables.facts = m.form == crate::verify::Form::Normal;
     tables
 }
@@ -131,11 +129,12 @@ fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
 
 /// By (type, field number): the length `N` every value of the field is
 /// below, of the fields of the states of the flows of `m` that have one
-/// (`StateField::below`) or of those inferred of their writes
-/// ([`super::states::inferred`]). The verifier proves it of every write (V-26).
+/// (`StateField::below`) or one inferred of their writes and recorded
+/// (`StateField::inferred`, [`super::states`]). The verifier proves it of
+/// every write (V-26).
 pub type Below = HashMap<(TypeId, u32), u32>;
 
 fn below(m: &Module) -> Below {
     let fields = m.flows.iter().flat_map(|f| &f.states).flat_map(|(t, fs)| (0..).zip(fs).map(move |(i, f)| (*t, i, f)));
-    fields.filter_map(|(t, i, f)| Some(((t, i), f.below?))).collect()
+    fields.filter_map(|(t, i, f)| Some(((t, i), f.below.or(f.inferred)?))).collect()
 }
