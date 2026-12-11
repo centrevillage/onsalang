@@ -1,0 +1,56 @@
+const GS: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+const NONE: [U32; 0] = []
+
+struct M {
+  v: U32,
+}
+rt fn pick(k: U32) -> M {
+  M { v: k + 1 }
+}
+
+pub flow g(x: U32 at sample, k: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x + prev~((100 / ^y) at sample))
+  let y: U32 = k
+  q
+}
+
+test "init0" {
+  let _ = g.init(g.Config { k: 0 }, 8.0)
+}
+test "initk" {
+  let _ = g.init(g.Config { k: 4 }, 8.0)
+}
+test "zero0" {
+  let _ = g.render(g.Config { k: 0 }, g.Params { bl: 5 }, NONE, 8.0)
+}
+test "zerobl0" {
+  let _ = g.render(g.Config { k: 4 }, g.Params { bl: 0 }, NONE, 8.0)
+}
+test "r_k0" {
+  let _ = g.render(g.Config { k: 0 }, g.Params { bl: 5 }, GS, 8.0)
+}
+test "r_bl0" {
+  let _ = g.render(g.Config { k: 4 }, g.Params { bl: 0 }, GS, 8.0)
+}
+test "rk" {
+  let o = g.render(g.Config { k: 4 }, g.Params { bl: 5 }, GS, 8.0)
+  var h: U32 = 0
+  for i in 0 ..< 8 {
+    h = (h * 7 + o.out[i]) % 1000003
+  }
+  assert h == 99999
+}
+test "mb" {
+  var st = g.init(g.Config { k: 4 }, 8.0)
+  var h: U32 = 0
+  let bls: [U32; 4] = [5, 10, 20, 40]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 4 {
+    var o: [U32; 3] = [0, 0, 0]
+    g.process(inout st, g.Params { bl: bls[b] }, xs, inout o)
+    for i in 0 ..< 3 {
+      h = (h * 7 + o[i]) % 1000003
+    }
+  }
+  assert h == 99999
+}
