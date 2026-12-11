@@ -3,12 +3,12 @@
 // mode = "test"
 // spec = ["§3.5", "§7", "§11.5"]
 
-// THE FORM UNTIL W8-06 (R-558 (2), (3)). W8-06 U2/t (§3.5, §7): a `match` written as a statement whose arms do not read the subject (`_`, with or without a
+// R-558 (2), (3), W8-06 U2/t (§3.5, §7): a `match` written as a statement whose arms do not read the subject (`_`, with or without a
 // guard that reads no subject), on a subject that is a place the lowering keeps (an index of an array: nested `xs[i][j]`, an index with an effect, an
 // element of an `inout` array, of a field of `self`, an array in a closure, the index of a loop). §7 lists the subject among the parts that are always
 // evaluated, and §3.5 says that the evaluation of `xs` includes the check of the index ("`xs` の評価は、中の添字の範囲の検査を含む"): an index out of range
-// panics whether or not an arm reads the subject. This version keeps the place and, as no arm reads it, makes no check (R-558). Every test here
-// is a panic that this version does not make; the forms with the same functions in range, and those whose arms read the subject, are in
+// panics whether or not an arm reads the subject. Every test here
+// is a panic of the check of the index (R-558); the forms with the same functions in range, and those whose arms read the subject, are in
 // values/match_subject_once_run.onsa and pass. The `match~` with a nested subject is at the end.
 
 pub struct P {

@@ -4,9 +4,9 @@
 // spec = ["§5.4", "§3.5", "§9.1", "§7"]
 
 // W8-04 U4-1/t (§5.4, §3.5, §9.1, §7): the guards of values/exit_loops_guards_run.onsa with the `match` written as the value of the function and
-// of a `let`, not as a statement that assigns a `var`. The spec allows a guard in a `match` that is a value (§7), and this version stops such a
-// body in the lowering with an E0200 ("the value of a `match` that is not a plain switch on the variants of one enum", W8-06), so the cases wait
-// for that work. The values are those of the statement form of the other file: `mk_opt(n)` is `None` for 0 and a buffer of length n otherwise,
+// of a `let`, not as a statement that assigns a `var`. The spec allows a guard in a `match` that is a value (§7).
+// The values are those of the statement form of the other file:
+// `mk_opt(n)` is `None` for 0 and a buffer of length n otherwise,
 // `take(move b)` is its length.
 
 fn mk(n: U32) -> Buf[F32] uses {Alloc} {

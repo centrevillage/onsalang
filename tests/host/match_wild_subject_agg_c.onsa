@@ -1,6 +1,6 @@
 // onsa.toml
 // [package]
-// name = "match_wild_subject_agg_c_until_w8_06"
+// name = "match_wild_subject_agg_c"
 // edition = "2026"
 //
 // [export]
@@ -16,10 +16,10 @@
 // [test]
 // spec = ["§3.5", "§7", "§13.4", "§18.1"]
 //
-// # W8-04 U10/t, R-559 (§3.5, §7, §13.4, §18.1): THE FORM UNTIL W8-06 (R-06). The `match` of `match_wild_subject_c.onsa` on a subject that is a tuple or a struct (an index of an array of `(U32, U32)` or of a struct), with `_` or with
+// # W8-04 U10/t, R-559 (§3.5, §7, §13.4, §18.1): the `match` of `match_wild_subject_c.onsa` on a subject that is a tuple or a struct (an index of an array of `(U32, U32)` or of a struct), with `_` or with
 // # one arm of patterns that match every value (`(_, _)`, `P { a: _, b: _ }`; no arm compares a tag). §7 lets the value of a `match` be of any patterns (and lists the subject among the parts that are always evaluated, §3.5 the
-// # check of the index in it), and this version stops the value of a `match` that is not a plain switch on the variants of one enum in the lowering with an E0200 ("the value of a `match` that is not a plain switch on the variants
-// # of one enum", the same as values/exit_guard_value_until_w8_06.onsa), so the cases wait for W8-06; the statement form of the same `match` is the general path of R-558 (2), in values/match_arms_unread_subject_until_w8_06.onsa.
+// # check of the index in it; the value of a `match` is the same as in values/exit_guard_value.onsa);
+// # the statement form of the same `match` is the general path of R-558 (2), in values/match_arms_unread_subject.onsa.
 // # The C of the cases is what R-559 fixes for the cases of the other file (the arm that does not read the subject; the subject evaluated and checked): the values are the same.
 // # The values are worked out by hand from §3.5 and §7 (the arm is the value of the call when the subject is evaluated and holds), never from an output.
 // # Where the index is out of range the status is 1, `panic_message` is "index out of range" and `panic_line` is the line of the `match` (the subject is on it, §18.1).
@@ -27,7 +27,7 @@
 // [[test.host]]
 // name = "c: a variable index on an array of tuples in a match with only `_`"
 // target = "host"
-// fn = "match_wild_subject_agg_c_until_w8_06.tup_var"
+// fn = "match_wild_subject_agg_c.tup_var"
 // steps = [
 //   { call = "fn", args = { i = 1 }, status = 0, result = 2.0 },
 //   { call = "fn", args = { i = 2 }, status = 0, result = 2.0 },
@@ -38,7 +38,7 @@
 // [[test.host]]
 // name = "c: a variable index on an array of structs in a match with only `_`"
 // target = "host"
-// fn = "match_wild_subject_agg_c_until_w8_06.struct_var"
+// fn = "match_wild_subject_agg_c.struct_var"
 // steps = [
 //   { call = "fn", args = { i = 0 }, status = 0, result = 3.0 },
 //   { call = "fn", args = { i = 2 }, status = 0, result = 3.0 },
@@ -48,7 +48,7 @@
 // [[test.host]]
 // name = "c: a literal index out of range on an array of tuples in a match with only `_` panics"
 // target = "host"
-// fn = "match_wild_subject_agg_c_until_w8_06.tup_lit_oob"
+// fn = "match_wild_subject_agg_c.tup_lit_oob"
 // steps = [
 //   { call = "fn", args = { x = 1 }, status = 1, panic_message = "index out of range", panic_line = 106 },
 //   { call = "fn", args = { x = 4 }, status = 1, panic_message = "index out of range", panic_line = 106 },
@@ -57,7 +57,7 @@
 // [[test.host]]
 // name = "c: a literal index in range on an array of tuples in a match with only `_`"
 // target = "host"
-// fn = "match_wild_subject_agg_c_until_w8_06.tup_lit_in"
+// fn = "match_wild_subject_agg_c.tup_lit_in"
 // steps = [
 //   { call = "fn", args = { x = 1 }, status = 0, result = 9.0 },
 // ]
@@ -65,7 +65,7 @@
 // [[test.host]]
 // name = "c: a match with one arm of tuple patterns `(_, _)` that compares no tag"
 // target = "host"
-// fn = "match_wild_subject_agg_c_until_w8_06.tuple_one_arm"
+// fn = "match_wild_subject_agg_c.tuple_one_arm"
 // steps = [
 //   { call = "fn", args = { i = 0 }, status = 0, result = 12.0 },
 //   { call = "fn", args = { i = 2 }, status = 0, result = 12.0 },
@@ -75,7 +75,7 @@
 // [[test.host]]
 // name = "c: a match with one arm of struct patterns `P { a: _, b: _ }` that compares no tag"
 // target = "host"
-// fn = "match_wild_subject_agg_c_until_w8_06.struct_one_arm"
+// fn = "match_wild_subject_agg_c.struct_one_arm"
 // steps = [
 //   { call = "fn", args = { i = 1 }, status = 0, result = 13.0 },
 //   { call = "fn", args = { i = 2 }, status = 0, result = 13.0 },

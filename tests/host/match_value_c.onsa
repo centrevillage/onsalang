@@ -1,6 +1,6 @@
 // onsa.toml
 // [package]
-// name = "match_value_c_until_w8_06"
+// name = "match_value_c"
 // edition = "2026"
 //
 // [export]
@@ -17,10 +17,10 @@
 // mode = "test"
 // spec = ["§3.5", "§7", "§13.4", "§18.1"]
 //
-// # W8-06 U5/t (§3.5, §7, §13.4, §18.1): THE FORMS UNTIL W8-06 (R-06). The C of a `match` that gives a value, in the forms the C has to take apart in its own way: ten literal arms and `_`, guards that fall through to the
+// # W8-06 U5/t (§3.5, §7, §13.4, §18.1): the C of a `match` that gives a value, in the forms the C has to take apart in its own way: ten literal arms and `_`, guards that fall through to the
 // # next arm, a struct, an array and a tuple that each arm makes in its own way, a `match` in an arm of another with statements after it, arms that leave the function, arms that continue or break the loop that holds the
-// # `match`, a `match` as an operand and as the condition of an `if`, and the index of a subject that no arm reads. The values are those of the `test` blocks below, which the interpreter runs (§13.4); this version
-// # stops each of the bodies in the lowering with an E0200 (the value of a `match` that is not a plain switch on one enum), so the case waits for W8-06. The values are worked out by hand from §7 and §3.5, never from
+// # `match`, a `match` as an operand and as the condition of an `if`, and the index of a subject that no arm reads. The values are those of the `test` blocks below, which the interpreter runs (§13.4).
+// # The values are worked out by hand from §7 and §3.5, never from
 // # an output. `onsa fmt` would take the `return` at the end of a function out of `all_return`, whose arms are written to leave the function; the file holds a mark, so the case is not asked about fmt.
 // # Where the index is out of range the status is 1, `panic_message` is "index out of range" and `panic_line` is the line of the `match` (the subject is on it, §18.1).
 //
@@ -28,7 +28,7 @@
 // [[test.host]]
 // name = "c: ten literal arms"
 // target = "host"
-// fn = "match_value_c_until_w8_06.ten_arms"
+// fn = "match_value_c.ten_arms"
 // steps = [
 //   { call = "fn", args = { x = 0 }, status = 0, result = 7 },
 //   { call = "fn", args = { x = 4 }, status = 0, result = 55 },
@@ -41,7 +41,7 @@
 // [[test.host]]
 // name = "c: guards that fall through to the next arm"
 // target = "host"
-// fn = "match_value_c_until_w8_06.guarded"
+// fn = "match_value_c.guarded"
 // steps = [
 //   { call = "fn", args = { k = 0 }, status = 0, result = 1 },
 //   { call = "fn", args = { k = 1 }, status = 0, result = 10 },
@@ -55,7 +55,7 @@
 // [[test.host]]
 // name = "c: a struct that each arm makes"
 // target = "host"
-// fn = "match_value_c_until_w8_06.agg_struct"
+// fn = "match_value_c.agg_struct"
 // steps = [
 //   { call = "fn", args = { n = 0 }, status = 0, result = 102 },
 //   { call = "fn", args = { n = -5 }, status = 0, result = 500 },
@@ -66,7 +66,7 @@
 // [[test.host]]
 // name = "c: an array that each arm makes"
 // target = "host"
-// fn = "match_value_c_until_w8_06.agg_array"
+// fn = "match_value_c.agg_array"
 // steps = [
 //   { call = "fn", args = { n = 0 }, status = 0, result = 123 },
 //   { call = "fn", args = { n = 1 }, status = 0, result = 111 },
@@ -77,7 +77,7 @@
 // [[test.host]]
 // name = "c: a tuple that a let takes apart"
 // target = "host"
-// fn = "match_value_c_until_w8_06.agg_tuple"
+// fn = "match_value_c.agg_tuple"
 // steps = [
 //   { call = "fn", args = { n = 7 }, status = 0, result = 21 },
 //   { call = "fn", args = { n = -4 }, status = 0, result = -1 },
@@ -89,7 +89,7 @@
 // [[test.host]]
 // name = "c: a match in an arm of a match, with statements after it"
 // target = "host"
-// fn = "match_value_c_until_w8_06.nested"
+// fn = "match_value_c.nested"
 // steps = [
 //   { call = "fn", args = { a = 0, b = 0 }, status = 0, result = 102 },
 //   { call = "fn", args = { a = 0, b = 1 }, status = 0, result = 104 },
@@ -104,7 +104,7 @@
 // [[test.host]]
 // name = "c: every arm returns"
 // target = "host"
-// fn = "match_value_c_until_w8_06.all_return"
+// fn = "match_value_c.all_return"
 // steps = [
 //   { call = "fn", args = { n = 1 }, status = 0, result = 11 },
 //   { call = "fn", args = { n = 0 }, status = 0, result = 22 },
@@ -115,7 +115,7 @@
 // [[test.host]]
 // name = "c: an arm returns and the others give the value of a let"
 // target = "host"
-// fn = "match_value_c_until_w8_06.some_return"
+// fn = "match_value_c.some_return"
 // steps = [
 //   { call = "fn", args = { n = 0 }, status = 0, result = 1001 },
 //   { call = "fn", args = { n = 1 }, status = 0, result = 99 },
@@ -126,7 +126,7 @@
 // [[test.host]]
 // name = "c: the arms of a match in a for continue and break"
 // target = "host"
-// fn = "match_value_c_until_w8_06.for_arms"
+// fn = "match_value_c.for_arms"
 // steps = [
 //   { call = "fn", args = { n = 0 }, status = 0, result = 0 },
 //   { call = "fn", args = { n = 2 }, status = 0, result = 1 },
@@ -138,7 +138,7 @@
 // [[test.host]]
 // name = "c: the arms of a match in a while true continue and break"
 // target = "host"
-// fn = "match_value_c_until_w8_06.while_arms"
+// fn = "match_value_c.while_arms"
 // steps = [
 //   { call = "fn", args = { limit = 0 }, status = 0, result = 1 },
 //   { call = "fn", args = { limit = 2 }, status = 0, result = 22 },
@@ -150,7 +150,7 @@
 // [[test.host]]
 // name = "c: a match as an operand and as the condition of an if"
 // target = "host"
-// fn = "match_value_c_until_w8_06.operand_and_condition"
+// fn = "match_value_c.operand_and_condition"
 // steps = [
 //   { call = "fn", args = { n = 0 }, status = 0, result = 28 },
 //   { call = "fn", args = { n = 1 }, status = 0, result = 68 },
@@ -161,7 +161,7 @@
 // [[test.host]]
 // name = "c: the index of a subject that no arm reads"
 // target = "host"
-// fn = "match_value_c_until_w8_06.unread_let"
+// fn = "match_value_c.unread_let"
 // steps = [
 //   { call = "fn", args = { i = 0 }, status = 0, result = 1 },
 //   { call = "fn", args = { i = 2 }, status = 0, result = 1 },

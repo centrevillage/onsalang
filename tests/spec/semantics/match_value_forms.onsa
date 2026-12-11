@@ -22,9 +22,9 @@
 // Every value is worked out by hand from the spec text. The literal, tuple, struct
 // and `Option` patterns in the same family are in match_general.onsa, the plain
 // switches in match_flat.onsa, and the forms that already work (a `match` whose
-// value is not used, a plain switch) in match_kept_forms.onsa. Until the general
-// lowering exists (W8-06) these forms are E0200 (negative/lower_match_general.onsa);
-// W8-06 removes that file and this one has to pass.
+// value is not used, a plain switch) in match_kept_forms.onsa. The general
+// lowering of these forms is W8-06
+// (the E0200 file negative/lower_match_general.onsa is gone).
 
 use std.array
 

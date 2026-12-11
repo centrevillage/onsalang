@@ -6,7 +6,7 @@
 // S-185 (U1a of W5-09): a constant is a pattern when its type is an integer, `Char` or `Bool` (§7: "書ける型は整数、`Char`、`Bool`、
 // `Str` の具体的な型"), and the arm is chosen when the subject is `==` to the value of the constant. A constant of `Str` is the same
 // rule, but a `const` of `Str` is E0200 in this version (it holds a Share, §6.6), so it cannot be written here. The matches
-// are statements that assign a `var` in each arm: the value of a `match` that gives a value waits for W8-06. Every value is
+// are statements that assign a `var` in each arm. Every value is
 // worked out by hand from the spec text. A constant is not counted for the exhaustiveness, so each `match` ends with a `_`.
 
 const LIMIT: I32 = 5

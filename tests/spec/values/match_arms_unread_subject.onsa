@@ -3,11 +3,11 @@
 // mode = "test"
 // spec = ["§3.5", "§7"]
 
-// THE FORM UNTIL W8-06 (R-558 (2)). // W8-04 U10/t, R-558 (2) (§3.5, §7): a `match` written as a statement whose arms do not read the subject (`_`, `(_, _)`, `P { a: _, b: _ }`), on a subject that is an index of a local array. §7 lists the subject of a `match`
+// W8-04 U10/t, R-558 (2) (§3.5, §7): a `match` written as a statement whose arms do not read the subject (`_`, `(_, _)`, `P { a: _, b: _ }`), on a subject that is an index of a local array. §7 lists the subject of a `match`
 // among the parts that are always evaluated, and §3.5 says that the evaluation of `xs` includes the check of the index in it ("`xs` の評価は、中の添字の範囲の検査を含む"; "panic しうる式が複数あるときは、この順で最初に panic する式が報告される"):
 // an index out of range panics whether or not an arm reads the subject, and an index in range runs the arm (`r` is set to the number of the function). The values are worked out by hand from §3.5 and §7.
-// The panics wait for W8-06 (which decides whether the lowering keeps the subject as a place or names it): this version keeps the place and no arm reads it, so the check of the index is not made
-// (R-558: `materialize_kept` keeps the place, and only `let __index = k` is left of a variable index). The cases of the indices in range and of the arrays of `Option` (a plain switch on the variants of one enum, which names the subject and panics today) are in values/match_arms_unread_subject_run.onsa.
+// The check of the index is made though no arm reads the subject (R-558 (2)).
+// The cases of the indices in range and of the arrays of `Option` (a plain switch on the variants of one enum) are in values/match_arms_unread_subject_run.onsa.
 
 pub struct P {
   a: U32,

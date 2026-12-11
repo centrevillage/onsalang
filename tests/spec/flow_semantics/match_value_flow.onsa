@@ -4,11 +4,11 @@
 // spec = ["§7", "§11.3", "§11.5", "§3.5"]
 
 // W8-06 U5/t (spec §7, §11.5, §3.5, §11.3, S-1249): the value of a `match` in the body of a flow, which is a point-wise choice (the arm that is taken is the only one evaluated, §3.5, §11.5).
-// This version stops the body of each flow below in the lowering with an E0200 (the value of a `match` that is not a plain switch on one enum), so the case waits for W8-06 (R-06); the
-// reference evaluator (crates/onsa_tests/src/flow_ref) and the data of tests/flow_ref/ do not wait, and run the asserts of every `test` here today.
+// The body of each flow below is lowered (the value of a `match` is a point-wise choice); the
+// reference evaluator (crates/onsa_tests/src/flow_ref) and the data of tests/flow_ref/ run the asserts of every `test` here.
 //
 // The first part is the hand-written forms: literal arms, a guard that reads its binding, a tuple with a guard, constants, a block parameter of `Option` with guards, a `match` as an operand and
-// in an arm, and a scrutinee that holds state (a counter) with a guard (S-1249, what a delay stores in an arm of a `match` whose guard reads `^h`, is in match_value_caret_guard_until_w8_06.onsa). The second part is a table of flows generated
+// in an arm, and a scrutinee that holds state (a counter) with a guard (S-1249, what a delay stores in an arm of a `match` whose guard reads `^h`, is in match_value_caret_guard.onsa). The second part is a table of flows generated
 // from the seed 0x0806 (`g0`, `g1`, ...; the first 30 of the 53 that the generator made and `check` passes: two were E0503, an arm that the arms before it cover): each is a `match` over a finite value (a `Bool`, a unit enum, an `Option`, an enum with payloads, a struct, a tuple of them, or the integer `k` itself)
 // with literal, variant, constant, `_` and `|` patterns and guards on `k`, written as a flow of an input `k`; the expected values are those of a first-match oracle written in Python
 // (the arm of the first pattern that holds whose guard holds, the guard evaluated only for a pattern that holds), not of the evaluator or the interpreter. The binding of an alternative is not

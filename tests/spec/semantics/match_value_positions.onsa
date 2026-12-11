@@ -4,12 +4,12 @@
 // spec = ["§7", "§3.5", "§4.7", "§9.2"]
 
 // W8-06 U5/t (spec §7, §3.5, §9.2): the places a `match` that gives a value can stand, and what the value of one is when its arms leave, when the subject is
-// an index, when it is evaluated. The arms are the plain literals and `_` (the forms of the arms are in match_value_arms_until_w8_06.onsa). A `match` is
+// an index, when it is evaluated. The arms are the plain literals and `_` (the forms of the arms are in match_value_arms.onsa). A `match` is
 // "ブロックに似た式", so it is put in parentheses as an operand (§3.5 of the operators, E0013), and it stands without them as the value of a `let`, a `return`, an
 // argument, an element of a literal, an index, the target of a `match`, a condition of an `if` and a `while`, and the end of a range of a `for`. Only the arm
 // that is taken is evaluated (§3.5); the subject is evaluated first and always, and an index in it is checked even when no arm reads the subject (§3.5).
-// This version stops each of these bodies in the lowering with an E0200 (the value of a `match` that is not a plain switch on one enum), so the file waits for
-// W8-06 (R-06). Every value is worked out by hand from the text of §7.
+// Every value is worked out by hand
+// from the text of §7.
 
 fn noted(inout log: U32, d: U32) -> U32 {
   log = log * 10 + d

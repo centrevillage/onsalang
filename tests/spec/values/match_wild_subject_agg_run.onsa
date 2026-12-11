@@ -3,10 +3,10 @@
 // mode = "test"
 // spec = ["§3.5", "§7", "§13.4"]
 
-// W8-04 U10/t, R-559 (§3.5, §7): THE FORM UNTIL W8-06 (R-06). The same functions as host/match_wild_subject_agg_c_until_w8_06.onsa, run by the interpreter: a `match` whose arms match every value (`_`, `(_, _)`, `P { a: _, b: _ }`) on
+// W8-04 U10/t, R-559 (§3.5, §7): the same functions as host/match_wild_subject_agg_c.onsa, run by the interpreter: a `match` whose arms match every value (`_`, `(_, _)`, `P { a: _, b: _ }`) on
 // a subject that is an index of an array of tuples or of structs evaluates the subject, so an index out of range panics though no arm reads it (§7 lists the subject among the parts that are always evaluated; §3.5: "`xs` の
-// 評価は、中の添字の範囲の検査を含む"), and the value is that of the arm. This version stops the value of a `match` that is not a plain switch on the variants of one enum in the lowering with an E0200 (the same as
-// values/exit_guard_value_until_w8_06.onsa), so the cases wait for W8-06. The values are worked out by hand from §3.5 and §7.
+// 評価は、中の添字の範囲の検査を含む"), and the value is that of the arm (the same value of a `match` as in
+// values/exit_guard_value.onsa). The values are worked out by hand from §3.5 and §7.
 
 pub struct P {
   a: U32,

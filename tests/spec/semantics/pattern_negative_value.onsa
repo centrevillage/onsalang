@@ -4,7 +4,7 @@
 // spec = ["§7", "§4.7"]
 
 // The same negative literal patterns as pattern_negative.onsa, in a `match` that gives a value
-// (S-185; the lowering of this form is R-06 / W8-06, so this file is waiting for it).
+// (S-185; the lowering of this form is R-06 / W8-06).
 //
 // Every value below is worked out by hand from the spec text.
 

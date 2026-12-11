@@ -11,8 +11,8 @@
 // `match n`), or the binding that is the heading is a Copy value; a guard that changes a variable runs in the order of the arms,
 // and the arm that follows reads what the guard wrote. A Copy binding keeps its value at the binding (§7), so the `a` of
 // `(a, b)` is the 1 that the literal held when the arm was chosen, and the `n` the arm reads is the 0 that the guard wrote.
-// Until the general lowering of the value of a `match` with a guard exists (W8-06) these forms are E0200 in the interpreter
-// (negative/lower_match_general.onsa); W8-06 has to make this file pass.
+// The value of a `match` with a guard is lowered (W8-06),
+// so this file passes in the interpreter.
 
 pub struct W {
   a: Option[Buf[F32]],

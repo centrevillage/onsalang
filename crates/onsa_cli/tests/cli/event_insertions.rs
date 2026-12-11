@@ -127,7 +127,7 @@ fn an_event_put_at_the_head_of_a_flow_leaves_the_diagnostics_and_the_values_as_t
             continue;
         }
         let (flow, at, _) = from[rng.below(from.len())].clone();
-        // The tests are run with the insertions that lower: a `match` with guards in the value of a flow is E0200 on the way to a run (W8-06), so its program is checked only.
+        // The tests are run with the insertions `acc` and `loop` (0 and 2 of `INSERTIONS`); the `match` insertion is in the two tests at the end of the file.
         let (kind, put) =
             if run_tests { INSERTIONS[[0, 2][with_tests % 2]] } else { INSERTIONS[taken % INSERTIONS.len()] };
         let mut after = text.clone();
@@ -158,8 +158,8 @@ fn an_event_put_at_the_head_of_a_flow_leaves_the_diagnostics_and_the_values_as_t
     assert!(taken >= PROGRAMS && with_tests >= WITH_TESTS, "the programs taken ({taken}, {with_tests} with tests run)");
 }
 
-/// The seed of the picks below: the ten files with tests that the insertion of a match with guards is put into (the first test takes the insertions that lower; a `match` with guards in the value of a
-/// flow is E0200 until W8-06 U5, so its tests do not run).
+/// The seed of the picks below: the ten files with tests that the insertion of a match with guards is put into
+/// (the first test checks them, the second runs their tests).
 const MATCH_SEED: u64 = 0x0806_0005;
 
 /// A program picked for the insertion of a `match` that is a value: the file's name, its text, the flow, and the text with the insertion at the head of that flow.

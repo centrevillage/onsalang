@@ -20,7 +20,7 @@
 //! guard follows).
 //!
 //! The behaviour is run with `onsa test` on a `match` written as a statement that sets a `var` (the
-//! value of a `match` with a guard is E0200 until W8-06; a `Str` is E0200 in this version, so the
+//! value of a `match` with a guard is lowered in W8-06; a `Str` is E0200 in this version, so the
 //! string cases are checked but not run).
 //!
 //! Every test uses only the binary (`onsa check --json`, `onsa test`, `onsa fmt`). The tests marked

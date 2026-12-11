@@ -4,9 +4,9 @@
 // spec = ["§7", "§15.1"]
 
 // S-185 (U1a of W5-09): a constant stands wherever a literal stands in a pattern (§7: "定数: 定数を指す名前は、その値と `==` で比べる"):
-// an element of a tuple, a field of a struct, the content of `Some` and of a variant, a branch of a choice (`p | q`, without a binding: a choice that binds waits for W8-06 to run), a nested
+// an element of a tuple, a field of a struct, the content of `Some` and of a variant, a branch of a choice (`p | q`, without a binding), a nested
 // pattern, and an arm with a guard. The constant is compared, and the elements that the pattern binds keep their values. Every
-// value is worked out by hand. The matches are statements (a `match` that gives a value waits for W8-06).
+// value is worked out by hand. The matches are statements.
 
 pub struct Item {
   x: I32,

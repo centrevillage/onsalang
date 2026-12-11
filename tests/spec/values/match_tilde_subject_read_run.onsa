@@ -7,7 +7,7 @@
 // go on passing when the subject is named. §11.5 evaluates every arm (`if~` / `match~` are the only forms that do), after the subject, which is evaluated
 // once; an arm takes the bindings of the pattern that fits, and a binding of an arm that is not taken is the default of its type (this does not
 // matter here: the state of an arm is the `acc~(1.0)` of a constant argument). `acc~(1.0)` outputs `prev~(1.0) + 1.0`: 1.0 at the first tick and 2.0
-// after it. The panics of the indices out of range are the forms of values/match_tilde_unread_subject_until_w8_06.onsa (no arm reads) and, here, an arm that reads them.
+// after it. The panics of the indices out of range are the forms of values/match_tilde_unread_subject.onsa (no arm reads) and, here, an arm that reads them.
 // The values are worked out by hand at each flow.
 
 flow acc(x: F32 at sample) -> F32 at sample {

@@ -3,9 +3,9 @@
 // mode = "test"
 // spec = ["§7", "§4.2"]
 
-// S-614 (W5-12 U3a; until = "W8-06"): the `match` that gives a value, with the patterns that are string literals of a `FixedStr[N]` subject. It is the same meaning as the statement form
-// (fixed_str_match_stmt.onsa), but the Core of this version lowers only a `match` whose arms are a simple switch on the variants of an enum, so a `match` that gives a value on a
-// subject that is not an enum is E0200 here, and the case is run when the lowering of the value form comes (W8-06). The subject is a `FixedStr[N]` and the arms are `_`-ended: the literals
+// S-614 (W5-12 U3a): the `match` that gives a value, with the patterns that are string literals of a `FixedStr[N]` subject. It is the same meaning as the statement form
+// (fixed_str_match_stmt.onsa).
+// The subject is a `FixedStr[N]` and the arms are `_`-ended: the literals
 // do not count for the exhaustiveness (§7). The form is the `let`, the last value of a function, an argument, and an operand.
 
 use std.text.FixedStr

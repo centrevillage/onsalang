@@ -6,7 +6,7 @@
 // S-218 (b), R-325, S-1087 (§5.3, §5.4, §11.6, §15.1): the generated types of a flow of another module are bound like the ones of
 // the module of the flow: the `Out` of `twin` (the name `twin.Out` through the namespace, `Out` taken with `use`) and the `In`
 // of `pair` are bound by a `let` and a `let` with the type of a borrowed argument (the arm of a `match` is in
-// flow/flow_gen_bind_run_match_arms.onsa, as its value does not lower until W8-06), the field of the
+// flow/flow_gen_bind_run_match_arms.onsa), the field of the
 // `Out` is bound, and the `inout` literal writes the places of its fields. The `use` of the type does not change the rules
 // of the binding: the name that `use` takes is the same type. The errors of the same forms are in
 // packages/flow_gen_bind_modules_negative.

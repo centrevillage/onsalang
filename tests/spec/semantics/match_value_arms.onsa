@@ -4,12 +4,12 @@
 // spec = ["§7", "§5.4", "§3.5", "§4.4", "§11.5"]
 
 // W8-06 U5/t (spec §7, §5.4, §3.5): the arms of a `match` that gives a value, in the combinations that the other files of the family (match_general, match_value_forms,
-// match_guard_values, exit_guard_value_until_w8_06) do not have: constants of a name (a `const` and an associated constant) with a literal and a guard in one `match`, a
+// match_guard_values, exit_guard_value) do not have: constants of a name (a `const` and an associated constant) with a literal and a guard in one `match`, a
 // constant of the value of an earlier arm (the second is never taken and is not E0503, §7), a guard that has an effect and is run once for an arm whose pattern matched and
 // not for the others, a guard that reads the bindings of a struct and of a tuple of `Option`s, a result that is made in a different way by each arm (a struct with the rest filled,
 // an array written out and repeated, a tuple, a tuple that a `let` takes apart), an owned subject (`match move x` and a call) whose guard is false and whose next arm takes the same
-// value, a `par` and a generic function with a guard. A binding of an alternative (`(x, 0) | (0, x)`) is not here (S-318, W8-06 U7). Until the general lowering of a value `match` the
-// file is E0200 (R-06). Every value is worked out by hand from the text of §7.
+// value, a `par` and a generic function with a guard. A binding of an alternative (`(x, 0) | (0, x)`) is not here (S-318, W8-06 U7).
+// Every value is worked out by hand from the text of §7.
 
 use std.text.FixedStr
 

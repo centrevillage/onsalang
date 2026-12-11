@@ -12,7 +12,7 @@
 // in its body, and the check of the index is made once, where the subject is evaluated. The values are worked out by hand (the working is at each function).
 // The panics: a mark of a function is on the call, the mark of a test that holds the `match` is on the expression that panics, with its column (the
 // first element of a tuple subject that is out of range is the one that panics).
-// The indices out of range whose arms do not read the subject and that do not panic today are in values/match_subject_unread_forms_until_w8_06.onsa
+// The indices out of range whose arms do not read the subject and that do not panic today are in values/match_subject_unread_forms.onsa
 // (the forms with `_` on an array of tuples, of structs and of Option, and a plain index, are in values/match_arms_unread_subject_*.onsa);
 // the `match~` is in values/match_tilde_subject_read_run.onsa.
 

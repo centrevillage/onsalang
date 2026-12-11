@@ -156,7 +156,7 @@ test "the condition of an if with ^k and the branch both read the event where it
 }
 
 // ---- F5: the guard after a guard with `^k`, and its arm
-// (`match~`, whose guards are positions of a condition as those of a `match` are; a plain `match` with guards is E0200 until W8-06, and `prev~(x) * 0` is the state a `match~` needs, 0 in the value.)
+// (`match~`, whose guards are positions of a condition as those of a `match` are; `prev~(x) * 0` is the state a `match~` needs, 0 in the value.)
 
 // k is 0 0 0 0 0 9 9 9 9: the first arm (x % 3 == 0 and k > 5) gives 100 at the samples 5 and 8.
 const Y5: [U32; 9] = [0, 0, 0, 0, 0, 9, 9, 9, 9]

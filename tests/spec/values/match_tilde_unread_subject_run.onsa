@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§3.5", "§11.5", "§11.3"]
 
-// W8-04 U10/t, R-558 (3) (the cases that pass today, the forms of values/match_tilde_unread_subject_until_w8_06.onsa with the index in range): a `match~` whose arm does not read the subject (`_`, `(_, _)`) on a subject
+// W8-04 U10/t, R-558 (3) (the cases that pass today, the forms of values/match_tilde_unread_subject.onsa with the index in range): a `match~` whose arm does not read the subject (`_`, `(_, _)`) on a subject
 // that is an index of an array that is local to the flow gives the value of the arm (§11.5; the subject is evaluated and holds, §3.5). `acc~(1.0)` outputs `prev~(1.0) + 1.0`: 1.0 at the first tick and 2.0 after it. The values
 // are worked out by hand.
 
