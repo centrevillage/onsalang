@@ -1,4 +1,4 @@
-//! The intervals of the indexes (`bounds.rs`, §9.2, S-1264 P2): each rule of
+//! The intervals of the indexes (`bounds/`, §9.2, S-1264 P2): each rule of
 //! the list of `Env::interval` at its edge, in a Core made by hand, both by
 //! the stage (does it make the index `Known`) and by the verifier (does it
 //! take the index `Known`, V-25): the two read the same functions (D-15), so

@@ -624,7 +624,7 @@ pub enum Place {
 
 /// Whether an index is checked against the length of its sequence (§18.1),
 /// or known in range (V-25): one of an array proved below its length
-/// (`bounds.rs`, §9.2), and in the sample loop of `process` the inputs and
+/// (`bounds/`, §9.2), and in the sample loop of `process` the inputs and
 /// outputs, whose lengths it compared before the loop (S-196), and the
 /// constant channels of a planar `[Span; N]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

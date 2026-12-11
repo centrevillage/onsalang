@@ -1,7 +1,7 @@
 //! W8-07 U2: the `Build` of an array (`ExprKind::Build`), in a Core made by
 //! hand (no lowering makes one yet): V-36, each rule broken alone; the
 //! positions it may stand at in the normal form (V-09); the interval of its
-//! variable (`bounds.rs`, V-25); what it reads while it is made
+//! variable (`bounds/`, V-25); what it reads while it is made
 //! (`paths::built_reads`, (DST)); its name at a position of a tree; the
 //! leaf of a value of the tests (`Module::leaf`). W8-07 U3: the `Build`
 //! of `array.from_fn` at the places the normal form gives it.
@@ -219,7 +219,7 @@ fn v36_accepts_a_build_where_its_value_goes() {
     assert!(dump.contains("return build i < 3 {") && dump.contains("build j < 3 {"), "{dump}");
 }
 
-/// The interval of its variable (`bounds.rs`, the verifier's too, V-25):
+/// The interval of its variable (`bounds/`, the verifier's too, V-25):
 /// `xs[i]` in `build i < 3` is known in range, and then accepted; of
 /// `build i < 4` and of `build i < 0`, checked.
 #[test]
