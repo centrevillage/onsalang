@@ -127,6 +127,10 @@ pub(super) struct Inside {
     /// The changes of the places of the call's direct arguments, made after
     /// it (§7, S-796).
     pub(super) after_call: Vec<(Place, Span)>,
+    /// The releases of the direct arguments of the calls open (S-1325, of
+    /// the calls around too): the root, the consumption and the changes of
+    /// its rest not Copy (`Walker::restore`).
+    pub(super) released: Vec<(LocalId, ExprId, Vec<u32>)>,
     /// The next consumption is of a direct argument (a `move self`
     /// receiver, the argument of a `move` parameter).
     pub(super) direct: bool,
@@ -247,11 +251,15 @@ impl<'a> Walker<'a> {
         match r.cur.state().status(p.root)? {
             &Status::Moved { at, via_loop } => Some(Why::Moved(at, via_loop)),
             Status::Released { .. } => None,
+            // SPEC-GAP(S-1328): of the changes at one place, the rest of a path taken out first (no prefix rule of it).
             Status::Stale { changes } => (changes.iter())
-                .filter_map(|(&k, &c)| Some(Why::Stale(c, self.m.places[k as usize].1.reaches(p)?, k as usize)))
-                .min_by_key(|why| match why {
-                    Why::Stale(c, ..) | Why::Moved(c, _) => *c,
-                }),
+                .filter_map(|(&k, &c)| {
+                    let (place, change) = &self.m.places[k as usize];
+                    let rest = !place.proj.is_empty() && self.m.takes.contains_key(&c);
+                    Some(((c, !rest), Why::Stale(c, change.reaches(p)? && !rest, k as usize)))
+                })
+                .min_by_key(|why| why.0)
+                .map(|why| why.1),
         }
     }
 
@@ -260,7 +268,7 @@ impl<'a> Walker<'a> {
     pub(super) fn used(&mut self, r: &mut Run, p: &Place, at: Span, by: Option<Span>) -> bool {
         let l = p.root;
         self.read_captured(l, at);
-        self.restore(r, l, (at, None));
+        self.restore(r, l, (at, None, Some(p)));
         let Some(why) = self.unusable(r, p).filter(|_| self.reports) else { return true };
         let excused = |x: Option<(LocalId, Span)>, c: Span| x.is_some_and(|(x, s)| x == l && s.contains(c.start));
         let name = &self.info.locals[l.0 as usize].name;

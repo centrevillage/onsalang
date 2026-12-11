@@ -4,6 +4,7 @@
 //! runs the whole analysis, then `check_all` once more or the walk of one
 //! body, and reads only what that adds.
 
+mod arg_change_tests;
 mod capture_overlap_tests;
 mod fn_bang_tests;
 mod meet_tests;

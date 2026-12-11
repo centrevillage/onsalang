@@ -63,7 +63,7 @@ impl Walker<'_> {
         if receiver.is_none() {
             self.expr(r, callee, Pos::Read);
         }
-        let (start, first) = (self.inside.changes.len(), r.items());
+        let (start, first, released) = (self.inside.changes.len(), r.items(), self.inside.released.len());
         let (view, mut values) = (pos.row().waits && self.cx().view_base(e).is_some(), first);
         self.inside.calls += 1;
         match receiver {
@@ -93,6 +93,7 @@ impl Walker<'_> {
             // Taken by value, it waits for the arguments after it (A-1).
             self.waits(r, a.expr, pos);
         }
+        self.inside.released.truncate(released);
         // What it borrows is dropped when it comes back (R-32), not when it does not (§7).
         match self.info.diverging.expr(e) {
             false => self.ran(r, values, span),

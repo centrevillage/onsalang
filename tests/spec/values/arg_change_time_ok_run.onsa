@@ -1,0 +1,229 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§5.4", "§7", "§3.5"]
+
+// W8-06 U8a/t, S-1325, S-1322, S-1284, run in the interpreter (§7: "変更が呼び出しの直接の引数と受け手（`inout`、`!` の受け手、`move`）によるときは ... 束縛が使えなくなるのは呼び出しの後である。
+// 引数の評価の中の他の変更（... 末尾の `move`、取り出しの Copy でない残りの破棄 ...）は書いた位置で効き"; §3.5: "引数を全て評価してから呼び出す"; §5.2: "取り出したフィールド以外はその場で破棄され"): the forms
+// beside the E0704 ones of negative/arg_change_time_e0704.onsa that are right. Each callee gives `100 * <the length of the buffer it takes> + k`, so the value shows which buffer the read in the later argument saw.
+// The forms: a binding under the field that is taken out (`aa`, and the path `ww.a` of a whole binding; the rest of the root is not read), a Copy field of the root (`x.n`; a Copy binding, which is the value when it
+// was bound), a rest that is Copy only (also under a nested path), a read in an earlier argument (the rest `bb`, the tail `move`), a view of the binding under the field that is taken out, the receiver that takes a
+// field (`w.a.fin(…)`), a whole `move` as a direct argument (the binding, a receiver and a view are read before the call: the value of the buffer that is moved), a tail `move` of which the later argument reads nothing,
+// a tail that takes out a field with nothing read, and a generic `T: Copy` (a `T` of no bound is an E0704, in the other file; with the bound the rest is Copy and not dropped).
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct W3 {
+  a: W,
+  b: Buf[F32],
+}
+
+pub struct Pair {
+  a: W,
+  n: U32,
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume_r(k: U32, move w: W) -> U32 uses {Alloc} {
+  k * 10 + w.buf.len()
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn consume_bf(move b: Buf[F32], x: F32) -> F32 uses {Alloc} {
+  x
+}
+
+pub fn consume_f(move w: W, x: F32) -> F32 uses {Alloc} {
+  x
+}
+
+pub fn g(a: U32, k: U32) -> U32 {
+  a + k
+}
+
+pub fn one[T](t: T) -> U32 {
+  1
+}
+
+pub fn sum2(s: Span[F32]) -> F32 {
+  s[0] + s[1]
+}
+
+pub fn mk_n(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(2), n: n }
+}
+
+pub fn fresh() -> W uses {Alloc} {
+  W { buf: Buf.zeroed(5), n: 0 }
+}
+
+pub fn mk2() -> W2 uses {Alloc} {
+  W2 { a: Buf.zeroed(2), b: Buf.zeroed(3) }
+}
+
+// ------------------------------------------------------------ a binding that does not overlap the rest of a take-out of a field
+
+pub fn under_the_field(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => consume_b(move w.a, aa.len()),
+  }
+}
+
+pub fn path_of_a_whole_binding_under_the_field(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    ww => consume_b(move w.a, ww.a.len()),
+  }
+}
+
+pub fn copy_field_of_a_whole_binding(move w: W) -> U32 uses {Alloc} {
+  match w {
+    x => consume_b(move w.buf, x.n + 1),
+  }
+}
+
+pub fn rest_is_copy_only(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: _, n: nn } => consume_b(move w.buf, nn + 1),
+  }
+}
+
+pub fn rest_is_copy_only_under_a_nested_path(move p: Pair) -> U32 uses {Alloc} {
+  match p {
+    x => consume_b(move p.a.buf, x.n + x.a.n + 1),
+  }
+}
+
+pub fn rest_is_read_in_an_earlier_argument(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => g(bb.len(), consume_b(move w.a, 0)),
+  }
+}
+
+pub fn receiver_with_a_binding_under_the_field(move w: W3) -> U32 uses {Alloc} {
+  match w {
+    W3 { a: aa, b: _ } => w.a.fin(aa.buf.len()),
+  }
+}
+
+pub fn view_under_the_field(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => {
+      let s = aa.slice(0, 1)
+      consume_bf(move w.a, s[0] + 1.0)
+    },
+  }
+}
+
+pub fn view_of_the_field_that_is_moved_directly(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => {
+      let s = bb.slice(0, 2)
+      consume_bf(move w.b, sum2(s))
+    },
+  }
+}
+
+// ------------------------------------------------------------------ the whole `move` as a direct argument: the read is before the call
+
+pub fn whole_move_binding(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, bb.len()),
+  }
+}
+
+pub fn whole_move_receiver(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => w.fin(bb.len()),
+  }
+}
+
+pub fn whole_move_view(move w: W) -> F32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let s = bb.slice(0, 1)
+      consume_f(move w, s[0] + 1.0)
+    },
+  }
+}
+
+// -------------------------------------------------------------------------------------------------- the tail `move`
+
+pub fn tail_read_before(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume_r(bb.len(), if c { move w } else { fresh() }),
+  }
+}
+
+pub fn tail_with_nothing_read(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: _, n: _ } => consume(if c { move w } else { fresh() }, 1),
+  }
+}
+
+pub fn tail_that_takes_out_a_field(move w: W2, c: Bool) -> U32 uses {Alloc} {
+  consume_b(if c { move w.a } else { Buf.zeroed(1) }, 1)
+}
+
+// ------------------------------------------------------------------------------------------------ a generic `T: Copy`
+
+pub fn generic_rest_with_the_bound[T: Copy](move p: (Buf[F32], T)) -> U32 uses {Alloc} {
+  match p {
+    (_, t) => consume_b(move p.0, one(t)),
+  }
+}
+
+test "a binding under the field that is taken out, a Copy field, a rest that is Copy only" {
+  assert under_the_field(mk2()) == 202
+  assert path_of_a_whole_binding_under_the_field(mk2()) == 202
+  assert copy_field_of_a_whole_binding(mk_n(5)) == 206
+  assert rest_is_copy_only(mk_n(5)) == 206
+  assert rest_is_copy_only_under_a_nested_path(Pair { a: mk_n(3), n: 4 }) == 208
+}
+
+test "a read in an earlier argument, a receiver and a view under the field that is taken out" {
+  assert rest_is_read_in_an_earlier_argument(mk2()) == 203
+  assert receiver_with_a_binding_under_the_field(W3 { a: mk_n(0), b: Buf.zeroed(3) }) == 202
+  assert view_under_the_field(mk2()) == 1.0
+  assert view_of_the_field_that_is_moved_directly(mk2()) == 0.0
+}
+
+test "the whole move as a direct argument reads the buffer that is moved" {
+  assert whole_move_binding(mk_n(0)) == 202
+  assert whole_move_receiver(mk_n(0)) == 202
+  assert whole_move_view(mk_n(0)) == 1.0
+}
+
+test "the tail move" {
+  assert tail_read_before(mk_n(0), true) == 22
+  assert tail_read_before(mk_n(0), false) == 25
+  assert tail_with_nothing_read(mk_n(0), true) == 201
+  assert tail_with_nothing_read(mk_n(0), false) == 501
+  assert tail_that_takes_out_a_field(mk2(), true) == 201
+  assert tail_that_takes_out_a_field(mk2(), false) == 101
+}
+
+test "a generic T: Copy" {
+  assert generic_rest_with_the_bound((Buf.zeroed(2), 5)) == 201
+  let x: F32 = 1.5
+  assert generic_rest_with_the_bound((Buf.zeroed(4), x)) == 401
+}

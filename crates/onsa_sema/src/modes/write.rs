@@ -31,14 +31,16 @@ pub(super) enum How {
     Bang,
 }
 
-/// What a change is of, in the arguments of a call (§7, S-796): a direct
-/// argument of the call (made after it; `exclusive`'s, not compared again
-/// with its places, [`Walker::changed_in_args`]), a tail of the argument of
-/// a `move` parameter (made after the call too), or any other.
+/// What a change is of (S-1325): a direct argument or receiver passed to
+/// the callee (`inout`, the receiver of `!`, `move`), which makes the
+/// bindings derived from its place unusable after the call (§7, S-796;
+/// `exclusive`'s, not compared again with its places,
+/// [`Walker::changed_in_args`]); or any other, made where it is written (a
+/// statement or a tail in an argument, the rest of a path taken out, `?`,
+/// an inner call).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Of {
     Arg,
-    Tail,
     Other,
 }
 
@@ -120,7 +122,7 @@ impl Walker<'_> {
     pub(super) fn change(&mut self, r: &mut Run, w: Place, at: Span, of: Of) {
         self.record(&w, at, of);
         match of {
-            Of::Arg | Of::Tail => self.inside.after_call.push((w, at)),
+            Of::Arg => self.inside.after_call.push((w, at)),
             Of::Other => self.changed(r, &w, at),
         }
     }
@@ -139,14 +141,20 @@ impl Walker<'_> {
     /// which overlaps it are unusable there (§7, S-803: kept once for each
     /// place).
     pub(super) fn changed(&mut self, r: &mut Run, w: &Place, at: Span) {
-        let (deps, places) = (&self.deps, &mut self.m.places);
-        let k = *self.m.ids.entry(w.clone()).or_insert_with(|| {
-            places.push((w.clone(), deps.change(w)));
-            places.len() as u32 - 1
-        });
-        for &l in places[k as usize].1.along.keys().filter(|&&l| deps.in_scope(l, at)) {
+        let k = self.change_of(w);
+        let deps = &self.deps;
+        for &l in self.m.places[k as usize].1.along.keys().filter(|&&l| deps.in_scope(l, at)) {
             r.cur.change(l, |d| d.stale(l, Status::Stale { changes: BTreeMap::from([(k, at)]) }));
         }
+    }
+
+    /// The number of the change of `w` ([`super::check::Made::places`]), made once.
+    pub(super) fn change_of(&mut self, w: &Place) -> u32 {
+        let (deps, places) = (&self.deps, &mut self.m.places);
+        *self.m.ids.entry(w.clone()).or_insert_with(|| {
+            places.push((w.clone(), deps.change(w)));
+            places.len() as u32 - 1
+        })
     }
 
     /// The E0701 of the write `how` at `at` to a place of `l`, which cannot

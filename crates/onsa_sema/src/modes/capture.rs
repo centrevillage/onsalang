@@ -53,7 +53,7 @@ impl Walker<'_> {
     pub(super) fn par(&mut self, r: &mut Run, e: ExprId, body: ExprId) {
         let (info, head) = (self.info, par_head(self.ast.expr(e).span, None));
         for &l in info.captures.get(&e).into_iter().flatten() {
-            self.restore(r, l, (head, None));
+            self.restore(r, l, (head, None, None));
         }
         if self.reports {
             let index = self.origins.get(&Origin::Par(e)).copied();

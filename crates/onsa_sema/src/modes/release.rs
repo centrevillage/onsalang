@@ -15,7 +15,8 @@ use onsa_syntax::ast::ExprId;
 use super::check::{Changed, Walker};
 use super::flow::Run;
 use super::place::{Place, bound_by, place_of};
-use super::state::{Releases, within};
+use super::state::{Releases, Status, within};
+use super::write::Of;
 use crate::Kind;
 use crate::binding::{Bind, Head};
 use crate::body::{Copied, CopiedWhy, DropPoint, Dropped, LocalId, Outcome, Taken};
@@ -52,8 +53,10 @@ impl Walker<'_> {
     /// binding, or of a borrow binding derived from it), a borrow binding of
     /// a head, a place held. A borrowed argument and a static value have no
     /// row. A path through a type that implements `Drop` is phase 2's (an
-    /// `impl` is E0200).
-    pub(super) fn release(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), kind: Kind) {
+    /// `impl` is E0200). Of a direct argument (`of`), the release and the
+    /// changes of its rest not Copy are kept while the call is open
+    /// ([`super::check::Inside::released`]).
+    pub(super) fn release(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), (kind, of): (Kind, Of)) {
         let (l, whole) = (p.root, p.proj.is_empty());
         let fields = p.fields();
         let state = self.info.locals[l.0 as usize].state;
@@ -74,6 +77,10 @@ impl Walker<'_> {
                         self.drop_point(r, at, Dropped::Rest(rest), (true, None));
                     }
                     r.cur.change(l, |d| d.released(l, x));
+                    if of == Of::Arg {
+                        let rest = self.rest_places(p, x).iter().map(|q| self.change_of(q)).collect();
+                        self.inside.released.push((l, x, rest));
+                    }
                     if self.inside.calls > 0 {
                         let change = Changed { place: root, at, direct: None, release: true };
                         self.inside.changes.push(change);
@@ -153,10 +160,21 @@ impl Walker<'_> {
     /// where the release reached here by the back edge of a loop alone, in
     /// it, [`super::state::Status::Released`]). The one place that decides it.
     /// A read before a release in the same expression (`s == take(s)`) is
-    /// not after: that release moves.
-    pub(super) fn restore(&mut self, r: &mut Run, l: LocalId, (by, in_call): (Span, Option<LocalId>)) {
+    /// not after: that release moves. So does a read of the place `p` of a
+    /// binding derived from it in an argument of a call whose direct
+    /// arguments made all its releases, `p` not reaching the rest of one
+    /// (§5.2's definition X, S-796, S-1284: an Affine value could move there).
+    pub(super) fn restore(
+        &mut self,
+        r: &mut Run,
+        l: LocalId,
+        (by, in_call, p): (Span, Option<LocalId>, Option<&Place>),
+    ) {
         let roots: Vec<_> = if self.deps.indexed(l) { self.deps.origins(l).collect() } else { Vec::new() };
         for root in roots.into_iter().chain([l]) {
+            if root != l && p.is_some_and(|p| self.in_call(r, root, p)) {
+                continue;
+            }
             let Some((at, via_loop)) = r.cur.restore(root) else { continue };
             let why = match (in_call, via_loop) {
                 (Some(b), _) => CopiedWhy::InCall(by, b),
@@ -167,5 +185,14 @@ impl Walker<'_> {
                 self.m.copied.entry((root, x)).or_insert(why);
             }
         }
+    }
+
+    /// Whether every release of `root` now is of a direct argument of a call
+    /// open ([`super::check::Inside::released`]) whose rest `p` does not reach.
+    fn in_call(&self, r: &Run, root: LocalId, p: &Place) -> bool {
+        let Some(Status::Released { at, .. }) = r.cur.state().status(root) else { return false };
+        let reaches = |rest: &[u32]| rest.iter().any(|&k| self.m.places[k as usize].1.reaches(p).is_some());
+        let made = |x: &ExprId| self.inside.released.iter().any(|(l, y, rest)| (*l, y) == (root, x) && !reaches(rest));
+        at.iter().all(made)
     }
 }

@@ -1,0 +1,239 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§7", "§3.5"]
+
+// W8-06 U8a/t, S-1325, S-1322, S-1284, S-787, S-796, S-799, S-802 (§5.2: "`move` の引数に渡す場所が、同じ呼び出しの他の引数（`inout`、借用、`move`）の場所と重なるときも E0702 である（`h(inout x, move x)`、`h(x, move x)`）。
+// 引数の順によらない。Affine のフィールドの経路の `move` は根の全体を消費する（上）ので、根のどの場所とも重なる"; "引数に置いたブロック式や腕の中の代入と `move`、入れ子の呼び出しの `move` の引数も同じ変更で、引数の順によらず E0702 である";
+// "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる ... 同じ呼び出しの後の引数で読むと E0704 で（`take2(move b, b.len())`）"; §7: "変更が呼び出しの直接の引数と受け手 ... によるときは、... 束縛が使えなくなるのは呼び出しの後である。
+// 引数の評価の中の他の変更 ... は書いた位置で効き"): the forms that the decisions of the time of a change inside the arguments leave as they were, which the work does not move. They are checked here so that a change that
+// makes a late read an error does not add a second diagnostic to a form that has one, and does not take one away from a form that is right. The forms: (1) the binding or the rest of a root is passed as a place (borrowed) in
+// the call whose other argument is a tail `move` or a take-out of a path: an E0702 and no E0704 beside it (one diagnostic at the later written of the two places); (2) the read that is after the call, a nested call,
+// a `move` in a statement of a block argument, a `move` in a literal element, the `move` of a path as a statement, the extraction by `?` and the receiver whose tail is the base of `move self`: an E0704 at the read (S-1322's A3: the receiver
+// form is an E0704 as it was); (3) the same binding that is made unusable by the rest of a take-out and by the whole root in the one expression gets one E0704 and not two, with the read written first
+// (no error) and after (the one E0704); (4) a Dup value that is copied, not moved, stays an E0601 in a function without `uses {Alloc}` (§12.2, S-1030, S-1034, S-802): the tail `if` and block, the read after the call, the value itself
+// read in a later argument, a binding that is passed as a place, a rest that overlaps the binding of a path, and an early exit in a later argument (the value waits for the call and is dropped at the exit, §12.2: it needs `Alloc` too, at the name of the binding). The position of the E0601 is not under test (S-783: one-liners; the exit form is at the name of the binding, §8.1). One error per function (P-01).
+// The forms that become right or an E0704 are in negative/arg_change_time_e0704.onsa.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct WO {
+  o: Option[Buf[F32]],
+  b: Buf[F32],
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume3(move w: W, b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn take3(move b: Buf[F32], c: Buf[F32]) -> U32 uses {Alloc} {
+  c.len()
+}
+
+pub fn g(a: U32, k: U32) -> U32 {
+  a + k
+}
+
+pub fn mk() -> W uses {Alloc} {
+  W { buf: Buf.zeroed(2), n: 0 }
+}
+
+// ----------------------------------------------- the binding or the rest is passed as a place after a tail `move` or a take-out: an E0702
+
+pub fn place_of_the_whole_after_a_direct_move(move w: W) -> U32 uses {Alloc} {
+  consume(move w, w.n)   //~ E0702
+}
+
+pub fn place_of_a_field_after_a_tail_if(move w: W, c: Bool) -> U32 uses {Alloc} {
+  consume(if c { move w } else { mk() }, w.n)   //~ E0702
+}
+
+pub fn binding_as_a_place_after_a_tail_if(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume3(if c { move w } else { mk() }, bb),   //~ E0702
+  }
+}
+
+pub fn binding_as_a_place_after_a_tail_block(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume3({ move w }, bb),   //~ E0702
+  }
+}
+
+pub fn binding_as_a_place_after_a_move_in_a_block(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume3({
+      let t = move w
+      move t
+    }, bb),   //~ E0702
+  }
+}
+
+pub fn binding_as_a_place_after_a_tail_path(move w: W2, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => take3(if c { move w.a } else { Buf.zeroed(1) }, bb),   //~ E0702
+  }
+}
+
+pub fn rest_as_a_place_after_a_path(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => take3(move w.a, bb),   //~ E0702
+  }
+}
+
+pub fn rest_as_a_field_place_after_a_path(move w: W2) -> U32 uses {Alloc} {
+  take3(move w.a, w.b)   //~ E0702
+}
+
+// -------------------------------------------------------- the read that is after the change, in the order of the evaluation: an E0704
+
+pub fn read_after_the_call(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, 1) + bb.len(),   //~ E0704
+  }
+}
+
+pub fn read_in_an_outer_call(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => g(consume(move w, 1), bb.len()),   //~ E0704
+  }
+}
+
+pub fn read_in_an_outer_call_after_a_path(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => g(consume_b(move w.a, 1), bb.len()),   //~ E0704
+  }
+}
+
+pub fn read_after_a_receiver_tail(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => (if c { w } else { mk() }).fin(bb.len()),   //~ E0704
+  }
+}
+
+pub fn read_after_a_move_in_a_block_statement(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => g({
+      let t = move w
+      t.n
+    }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn read_after_a_move_in_a_literal(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let t = (move w, {
+        let k = bb.len()   //~ E0704
+        k + 1
+      })
+      t.1
+    },
+  }
+}
+
+pub fn read_after_a_path_in_a_statement(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => {
+      let a = move w.a
+      a.len() + bb.len()   //~ E0704
+    },
+  }
+}
+
+pub fn read_after_an_extraction(move w: WO) -> Option[U32] uses {Alloc} {
+  match w {
+    WO { o: _, b: bb } => Some(consume_b(w.o?, bb.len())),   //~ E0704
+  }
+}
+
+// ----------------------------------------- the rest of a take-out and the root as a whole make the binding unusable in one expression: one E0704
+
+pub fn the_rest_and_the_whole_read_after(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b(move w.a, 1) + bb.len(),   //~ E0704
+  }
+}
+
+pub fn the_rest_and_the_whole_read_before(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => bb.len() + consume_b(move w.a, 1),
+  }
+}
+
+pub fn the_rest_and_the_whole_read_in_a_later_call(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => g(consume_b(move w.a, 1), 0) + g(1, bb.len()),   //~ E0704
+  }
+}
+
+pub fn the_rest_and_the_whole_in_an_earlier_call(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => g(bb.len(), 0) + consume_b(move w.a, 1),
+  }
+}
+
+// ------------------------------------------------------ the Dup value that is copied, not moved: an E0601 in a function without `uses {Alloc}`
+
+pub fn pass_s(move x: Str, k: U32) -> Str {
+  x
+}
+
+pub fn pass_s2(move x: Str, y: Str) -> Str {
+  x
+}
+
+pub struct HT {
+  s: Str,
+  t: Str,
+}
+
+pub fn dup_tail_of_an_if(move s: Str, c: Bool) -> Str { match s { x => pass_s(if c { s } else { "a" }, x.len()) } }   //~ E0601
+
+pub fn dup_tail_of_a_block(move s: Str) -> Str { match s { x => pass_s({ s }, x.len()) } }   //~ E0601
+
+pub fn dup_read_after_the_call(move s: Str) -> (Str, U32) { match s { x => (pass_s(s, 1), x.len()) } }   //~ E0601
+
+pub fn dup_the_value_itself_is_read(move s: Str) -> Str { pass_s(s, s.len()) }   //~ E0601
+
+pub fn dup_binding_as_a_place(move s: Str) -> Str { match s { x => pass_s2(s, x) } }   //~ E0601
+
+pub fn dup_rest_overlaps_the_binding(move h: HT) -> Str { match h { HT { s: _, t: tt } => pass_s(h.s, tt.len()) } }   //~ E0601
+
+pub fn dup_rest_as_a_whole_binding(move h: HT) -> Str { match h { x => pass_s(h.s, x.t.len()) } }   //~ E0601
+
+pub fn dup_path_under_the_field_with_alloc(move h: HT) -> Str uses {Alloc} { match h { HT { s: ss, t: _ } => pass_s(h.s, ss.len()) } }
+
+pub fn dup_rest_as_a_place(move h: HT) -> Str { match h { HT { s: _, t: tt } => pass_s2(h.s, tt) } }   //~ E0601
+
+pub fn dup_copy_rest_as_a_place(move p: (Str, U32)) -> Str { match p { x => pass_s(p.0, x.1) } }   //~ E0601
+
+pub fn dup_early_exit_in_a_later_argument(move s: Str, c: Bool) -> Str {
+  match s {
+    x => pass_s(s, {   //~ E0601
+      if c { return "z" }
+      x.len()
+    }),
+  }
+}

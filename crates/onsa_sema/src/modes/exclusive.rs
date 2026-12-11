@@ -411,7 +411,7 @@ impl Walker<'_> {
             self.m.found.push(self.with_capture(d, q));
             found = true;
         }
-        copies.into_iter().for_each(|(l, by, b)| self.restore(r, l, (by, Some(b))));
+        copies.into_iter().for_each(|(l, by, b)| self.restore(r, l, (by, Some(b), None)));
         if self.inside.calls == 0 {
             self.inside.changes.clear();
         }

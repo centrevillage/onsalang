@@ -9,13 +9,16 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::check::Walker;
 use super::flow::Run;
-use super::place::{Place, place_of};
+use super::place::{Place, Proj, place_of};
 use super::walk::{Pos, Row};
 use super::write::Of;
 use crate::Kind;
 use crate::binding::Bind;
 use crate::body::{Dropped, Outcome, Taken};
-use crate::ty::TyId;
+use crate::def::Fields;
+use crate::kind::params_in_body;
+use crate::summary::Read;
+use crate::ty::{Ty, TyId};
 
 /// S-784, S-785: at `?` and a `move self` receiver, how to read the value
 /// instead.
@@ -93,12 +96,8 @@ impl Walker<'_> {
     /// `Return` or `Extract`), with the offset of the `move` written on it,
     /// if any.
     pub(super) fn consume(&mut self, r: &mut Run, e: ExprId, pos: Pos, mark: Option<u32>) {
-        // A direct argument changes its place after the call (§7, S-796).
-        let of = match (std::mem::take(&mut self.inside.direct), pos) {
-            (true, _) => Of::Arg,
-            (false, Pos::MoveArg) => Of::Tail,
-            _ => Of::Other,
-        };
+        // A direct argument changes its place after the call (§7, S-796); a tail where it is (S-1322).
+        let of = if std::mem::take(&mut self.inside.direct) { Of::Arg } else { Of::Other };
         let x = e;
         let at = self.ast.expr(x).span;
         let place = place_of(self.ast, self.names, x);
@@ -132,7 +131,7 @@ impl Walker<'_> {
         let d = match outcome(movable, pos.row(), mark.is_some()) {
             // Copied; a `move` on a `move` argument (S-609) or where a value is put (S-795) is E0703.
             Verdict::Copy(kind, how) => {
-                self.release(r, &place, (x, at), kind);
+                self.release(r, &place, (x, at), (kind, of));
                 let (Some(how), Some(m)) = (how, mark) else { return };
                 let message = format!("`{name}` is {}, so it is copied; {how} (§5.2)", kind.name());
                 Diagnostic::new(Stage::Modes, Code::E0703, at, message).with_fix(self.unmark(at.file, m, "move"))
@@ -215,20 +214,66 @@ impl Walker<'_> {
             self.drop_point(r, at, Dropped::Rest(rest), (true, None));
         }
         self.outcome(x, if p.proj.is_empty() { Outcome::Move } else { Outcome::TakeOut });
-        self.move_local(r, p, at, of);
+        self.move_local(r, p, (x, at), of);
     }
 
     /// The owned Affine local of `p` is moved at `at` (§5.2), the whole (a
     /// field taken out of it too, S-85): a change (§7) of `of`, after the
-    /// call of an argument. Of a place a `for` or a guard holds, the E0715
-    /// only (S-798).
-    fn move_local(&mut self, r: &mut Run, p: &Place, at: Span, of: Of) {
+    /// call of an argument; the rest of a path taken out by one, not Copy,
+    /// changes where it is (S-1284). Of a place a `for` or a guard holds,
+    /// the E0715 only (S-798).
+    fn move_local(&mut self, r: &mut Run, p: &Place, (x, at): (ExprId, Span), of: Of) {
         let (l, whole) = (p.root, Place { root: p.root, proj: Vec::new() });
         if self.held(&whole, at, (!p.proj.is_empty()).then_some(p)) {
             return self.record(&whole, at, of);
         }
         r.cur.change(l, |d| d.moved(l, at));
+        if of == Of::Arg {
+            self.rest_places(p, x).iter().for_each(|q| self.changed(r, q, at));
+        }
         self.change(r, whole, at, of);
+    }
+
+    /// The parts of the path of fields `p` (the expression `x`) that taking
+    /// it out leaves and that are not Copy (S-1284: dropped where it is
+    /// taken out): beside each step, the fields or the elements of the type
+    /// of its base, read in this body (a field of a generic type under its
+    /// arguments). A part of no kind (the error type) is none.
+    pub(super) fn rest_places(&mut self, p: &Place, x: ExprId) -> Vec<Place> {
+        let (a, mut e, mut rest) = (self.a, x, Vec::new());
+        for n in (0..p.proj.len()).rev() {
+            let at = self.ast.expr(e).span;
+            e = match &self.ast.expr(e).kind {
+                ExprKind::Field { base, .. } | ExprKind::TupleIndex { base, .. } => *base,
+                _ => bug(Some(at), "a step of a path taken out that is no field"),
+            };
+            let Some(&t) = self.info.expr_types.get(&e) else { bug(Some(at), "the base of a field with no type") };
+            let parts: Vec<(Proj, Option<Kind>)> = match a.types.get(t) {
+                Ty::Tuple(ts) => ts.iter().enumerate().map(|(k, &t)| (Proj::Elem(k as u32), self.kind_of(t))).collect(),
+                Ty::Named(d, args) => match a.def(*d).as_struct().map(|s| &s.fields) {
+                    Some(Fields::Named(fs)) => {
+                        fs.iter().map(|f| (Proj::Field(f.name.clone()), self.kind_under(f.ty, args))).collect()
+                    }
+                    _ => bug(Some(at), "a field taken out of a type with no fields"),
+                },
+                Ty::Error => Vec::new(),
+                _ => bug(Some(at), "a field taken out of a type with no fields"),
+            };
+            let beside =
+                parts.into_iter().filter(|(s, k)| *s != p.proj[n] && matches!(k, Some(Kind::Shared | Kind::Affine)));
+            rest.extend(beside.map(|(s, _)| Place { root: p.root, proj: p.proj[..n].to_vec() }.then(&[s])));
+        }
+        rest
+    }
+
+    /// The kind of the type `t` of a declaration read with the arguments
+    /// `args` of this body (the facts of each, [`crate::kind::params_in_body`]).
+    fn kind_under(&mut self, t: TyId, args: &[TyId]) -> Option<Kind> {
+        if args.is_empty() {
+            return self.kind_of(t);
+        }
+        let body = Read::new(self.a, params_in_body(self.a, &self.generics));
+        Read::new(self.a, args.iter().map(|&a| body.of(a)).collect()).of(t).kind
     }
 
     /// `move e` at `pos` (`e` its operand, a tail where it is not the

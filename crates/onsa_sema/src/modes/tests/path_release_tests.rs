@@ -139,3 +139,58 @@ fn a_path_of_fields_is_taken_out_where_the_whole_could_move() {
     assert_eq!(of("one_side"), ["p.name TakeOut", "p.name rest", "end p maybe"], "one_side");
     assert_eq!(of("borrowed"), ["q.name Dup", "q.name copied Head", "end o"], "borrowed");
 }
+
+const IN_CALL: &str = "pub fn id(k: U32) -> U32 { k }
+pub fn whole(move s: Str) uses {Alloc} {
+  match s { x => sn(s, x.len()) }
+}
+pub fn inner(move s: Str) uses {Alloc} {
+  match s { x => sn(s, id(x.len())) }
+}
+pub fn after(move s: Str) uses {Alloc} {
+  match s { x => { sn(s, 1)\n tk(x.len()) } }
+}
+pub fn itself(move s: Str) uses {Alloc} {
+  sn(s, s.len())
+}
+pub fn tail(move s: Str, c: Bool) uses {Alloc} {
+  match s { x => sn(if c { s } else { \"z\" }, x.len()) }
+}
+pub fn again(move s: Str, c: Bool) uses {Alloc} {
+  match s { x => sn(s, { if c { ts(s) }\n x.len() }) }
+}
+pub fn under(move p: P2) uses {Alloc} {
+  match p { P2 { a: x, b: _ } => sn(p.a, x.len()) }
+}
+pub fn rest(move p: P2) uses {Alloc} {
+  match p { P2 { a: _, b: y } => sn(p.a, y.len()) }
+}
+pub fn copy_rest(move p: P) uses {Alloc} {
+  match p { x => sn(p.name, x.n + 1) }
+}
+pub fn whole_rest(move p: P2) uses {Alloc} {
+  match p { x => sn(p.a, x.b.len()) }
+}
+";
+
+/// R-578 (§5.2's definition X, S-796, S-1284, S-1325): a Dup value a direct
+/// argument releases moves while a later argument of the call (an inner
+/// call in it too) reads a binding derived from it: of the whole, or of a
+/// path, a place apart from its rest not Copy (under the field, a Copy
+/// rest). Else it copies: read after the call, read itself (S-802), a tail
+/// (A4), a place of the rest, and a root released again in the argument
+/// (one release of the set not of the call).
+#[test]
+fn a_release_of_a_direct_argument_moves_while_its_call_is_open() {
+    let of = |name: &str| rows(IN_CALL, name);
+    assert_eq!(of("whole"), ["s Release"], "whole");
+    assert_eq!(of("inner"), ["s Release"], "inner");
+    assert_eq!(of("after"), ["s Dup", "s copied After", "end s"], "after");
+    assert_eq!(of("itself"), ["s Dup", "s copied After", "end s"], "itself");
+    assert_eq!(of("tail"), ["s Dup", "s copied After", "end s"], "tail");
+    assert_eq!(of("again"), ["s Dup", "s copied After", "s Dup", "s copied After", "end s"], "again");
+    assert_eq!(of("under"), ["p.a TakeOut", "p.a rest"], "under");
+    assert_eq!(of("rest"), ["p.a Dup", "p.a copied After", "end p"], "rest");
+    assert_eq!(of("copy_rest"), ["p.name TakeOut", "p.name rest"], "copy_rest");
+    assert_eq!(of("whole_rest"), ["p.a Dup", "p.a copied After", "end p"], "whole_rest");
+}

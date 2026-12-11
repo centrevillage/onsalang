@@ -11,7 +11,8 @@
 // `100 * <the length of the buffer it takes> + k`, so the value is 100 * n + n of a buffer of length n
 // (the binding reads the same buffer the call takes). The forms: a statement and a value `match`, a
 // `move self` receiver, a derived binding, a `var`, the payload of `Some`, an `if` in the arm, a guard,
-// the `move` of the field the binding is, two `move` arguments, and a tuple (a block `{ move w }` is in issues/R/R-573/: V-21 refuses it with the normalization left out).
+// the `move` of the field the binding is, two `move` arguments, and a tuple. A `move` that is the tail of a block, an `if` or a `match` in the argument is a change where it is written, so the later
+// argument that reads such a binding is an E0704 (S-1322, negative/arg_change_time_e0704.onsa, `{ move w }` too).
 
 pub struct W {
   buf: Buf[F32],

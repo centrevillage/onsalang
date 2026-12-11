@@ -1,0 +1,316 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§7", "§3.5"]
+// fixes = 0
+
+// W8-06 U8a/t, S-1325, S-1322, S-1284 (§7: "変更が呼び出しの直接の引数と受け手（`inout`、`!` の受け手、`move`）によるときは、... 束縛が使えなくなるのは呼び出しの後である。
+// 引数の評価の中の他の変更（ブロック式や腕の中の文と末尾の `move`、取り出しの Copy でない残りの破棄（直接の引数でも、§5.2）を含む）は書いた位置で効き（後の引数で値を作るだけの `b.len()` は E0704）";
+// §5.2: "ブロックの末尾の式は、そのブロックが置かれた位置を継ぐ。消費する位置に置いたブロックでは、各腕を `let y = <腕の値>` と書いたときと同じに扱う"; "取り出したフィールド以外はその場で破棄され、以後 `s` は使えない"):
+// the later argument of a call reads a borrowed binding of a `match` arm (or one derived from it), and an earlier argument of the same call has already made the binding unusable. Two kinds of the earlier argument:
+// (1) the tail `move` of a block, an `if` or a `match` that is a `move` argument (R-573, S-1322), or of the base of a path (`(if c { move w } else { move v }).a`): it is a change at the place it is written, so
+// the read in the later argument is an E0704, with the plain block `{ move w }` too; (2) the take-out of a field by a path `move w.a` (also a receiver `w.a.fin(…)`, R-575, R-577, S-1284): the rest of `w` that is not Copy
+// (`w.b`; `w.s`, a `Str`) is dropped where the field is taken out, so a binding that overlaps the rest (the field binding `bb`, a path `x.b` or the whole `x` of a whole binding, a binding derived from it, a view
+// of it) is unusable in the later argument, while a binding under the field that is taken out, one of a Copy field and a read in an earlier argument are right (values/arg_change_time_ok_run.onsa). The rest of a
+// generic `T` with no bound is not Copy (§5.4), and the body is checked once, so it is dropped too (S-1284's confirmation). The error is at the later read, one error per function (P-01); no repair candidate
+// (`fixes = 0`; the note, with the place of the change and the binding, is not under test). The second part of the file is the Dup value that is handed off (S-796, definition X of §5.2, R-578, S-1284): the value is
+// moved and not copied when a binding derived from it is read in a later argument of the same call, so the function needs no `uses {Alloc}` (no E0601): `Str` as the whole value, as the receiver of
+// `move self`, and as a field path whose rest is Copy only (the binding is under the field, or reads a Copy field), and a generic `T` of no bound. The forms that stay what they are (E0702, E0704, E0601) are in negative/arg_change_time_kept.onsa.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct W3 {
+  a: W,
+  b: Buf[F32],
+}
+
+pub struct WS {
+  a: Buf[F32],
+  s: Str,
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn consume_bf(move b: Buf[F32], x: F32) -> F32 uses {Alloc} {
+  x
+}
+
+pub fn len_of(b: Buf[F32]) -> U32 {
+  b.len()
+}
+
+pub fn len2(w: W2) -> U32 {
+  w.b.len()
+}
+
+pub fn sum2(s: Span[F32]) -> F32 {
+  s[0] + s[1]
+}
+
+pub fn one[T](t: T) -> U32 {
+  1
+}
+
+pub fn mk() -> W uses {Alloc} {
+  W { buf: Buf.zeroed(2), n: 0 }
+}
+
+// ------------------------------------------------------------------ the tail `move` of a `move` argument is a change where it is written
+
+pub fn tail_of_a_block(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume({ move w }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_of_an_if(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(if c { move w } else { mk() }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_of_a_match(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(match c { true => move w, false => mk() }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_of_both_arms(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(match c { true => move w, false => move w }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_of_the_base_of_a_path(move w: W2, move v: W2, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b((if c { move w } else { move v }).a, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_that_takes_out_a_field(move w: W2, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b(if c { move w.a } else { Buf.zeroed(1) }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_in_a_block_with_a_statement(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(
+      if c {
+        let _ = 1
+        move w
+      } else {
+        mk()
+      },
+      bb.len(),   //~ E0704
+    ),
+  }
+}
+
+pub fn tail_of_a_nested_if(move w: W, c: Bool, d: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(if c { if d { move w } else { mk() } } else { mk() }, bb.len()),   //~ E0704
+  }
+}
+
+pub fn tail_then_a_view_of_the_binding(move w: W2, c: Bool) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => {
+      let s = bb.slice(0, 2)
+      consume_bf(if c { move w.b } else { Buf.zeroed(2) }, sum2(s))   //~ E0704
+    },
+  }
+}
+
+pub fn tail_then_a_derived_binding(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let cc = bb
+      consume(if c { move w } else { mk() }, cc.len())   //~ E0704
+    },
+  }
+}
+
+// ------------------------------------------------------- the take-out of a field by a path leaves a rest that is dropped there
+
+pub fn path_rest_binding(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b(move w.a, bb.len()),   //~ E0704
+  }
+}
+
+pub fn path_rest_binding_in_a_call(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b(move w.a, len_of(bb)),   //~ E0704
+  }
+}
+
+pub fn path_rest_of_a_receiver(move w: W3) -> U32 uses {Alloc} {
+  match w {
+    W3 { a: _, b: bb } => w.a.fin(bb.len()),   //~ E0704
+  }
+}
+
+pub fn path_rest_of_a_whole_binding(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    x => consume_b(move w.a, x.b.len()),   //~ E0704
+  }
+}
+
+pub fn path_rest_as_the_whole_binding(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    x => consume_b(move w.a, len2(x)),   //~ E0704
+  }
+}
+
+pub fn path_rest_of_a_nested_path(move w: W3) -> U32 uses {Alloc} {
+  match w {
+    W3 { a: _, b: bb } => consume_b(move w.a.buf, bb.len()),   //~ E0704
+  }
+}
+
+pub fn path_rest_of_a_tuple(move t: (Buf[F32], Buf[F32])) -> U32 uses {Alloc} {
+  match t {
+    (_, bb) => consume_b(move t.0, bb.len()),   //~ E0704
+  }
+}
+
+pub fn path_rest_in_a_condition(move w: W2, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => if c && consume_b(move w.a, bb.len()) > 0 { 1 } else { 0 },   //~ E0704
+  }
+}
+
+pub fn path_rest_through_a_let(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => {
+      let t = bb
+      consume_b(move w.a, t.len())   //~ E0704
+    },
+  }
+}
+
+pub fn path_rest_that_is_a_str(move w: WS) -> U32 uses {Alloc} {
+  match w {
+    WS { a: _, s: ss } => consume_b(move w.a, ss.len()),   //~ E0704
+  }
+}
+
+pub fn path_rest_through_a_view(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => {
+      let s = bb.slice(0, 1)
+      consume_bf(move w.a, s[0] + 1.0)   //~ E0704
+    },
+  }
+}
+
+pub fn path_rest_through_a_view_of_two(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => {
+      let s = bb.slice(0, 2)
+      consume_bf(move w.a, sum2(s))   //~ E0704
+    },
+  }
+}
+
+pub fn path_rest_in_a_block_argument(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: _, b: bb } => consume_b(move w.a, {
+      let k = bb.len()   //~ E0704
+      k + 1
+    }),
+  }
+}
+
+// ----------------------------------- the rest of a generic `T` with no bound is not Copy, so it is dropped where the field is taken out
+
+pub fn generic_rest_of_no_bound[T](move p: (Buf[F32], T)) -> U32 uses {Alloc} {
+  match p {
+    (_, t) => consume_b(move p.0, one(t)),   //~ E0704
+  }
+}
+
+pub fn generic_rest_read_in_a_sum[T](move p: (Buf[F32], T), k: U32) -> U32 uses {Alloc} {
+  match p {
+    (_, t) => consume_b(move p.0, one(t) + k),   //~ E0704
+  }
+}
+
+// ------------------------------------------------------------------ the Dup value that is handed off is moved, not copied (no `uses {Alloc}`)
+
+pub fn pass_s(move x: Str, k: U32) -> Str {
+  x
+}
+
+pub fn pass_t[T](move x: T, k: U32) -> T {
+  x
+}
+
+pub fn size_of[T](x: T) -> U32 {
+  1
+}
+
+pub struct H {
+  s: Str,
+}
+
+impl H {
+  pub fn into(move self, k: U32) -> Str {
+    self.s
+  }
+}
+
+pub struct HN {
+  s: Str,
+  n: U32,
+}
+
+pub fn dup_direct(move s: Str) -> Str {
+  match s {
+    x => pass_s(s, x.len()),
+  }
+}
+
+pub fn dup_receiver(move h: H) -> Str {
+  match h {
+    x => h.into(x.s.len()),
+  }
+}
+
+pub fn dup_rest_is_copy_only(move h: HN) -> Str {
+  match h {
+    x => pass_s(h.s, x.n + 1),
+  }
+}
+
+pub fn dup_tuple_under_the_element(move p: (Str, U32)) -> Str {
+  match p {
+    (a, _) => pass_s(p.0, a.len()),
+  }
+}
+
+pub fn dup_generic_of_no_bound[T](move t: T) -> T {
+  match t {
+    x => pass_t(t, size_of(x)),
+  }
+}
