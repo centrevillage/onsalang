@@ -37,7 +37,8 @@ pub const CORE_DEPTH_LIMIT: u32 = NODES_PER_LEVEL * onsa_syntax::parser::NESTING
 /// the stage that takes the most, the C backend, which is not optimized,
 /// takes up to 21 K a node (2026-12-01, again 2026-12-11, `a +% (a +% ...)`
 /// and a nested literal); lowering with the normal form and the verifier up
-/// to 3.5 K.
+/// to 5.8 K (2026-12-11, `for_index`: a `for` whose body writes a nested
+/// value; `par_sums` 5.0 K).
 pub const STACK_PER_NODE: usize = 33 << 10;
 
 /// The stack of a command that is not for the nodes a stage recurses on:

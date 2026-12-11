@@ -126,19 +126,14 @@ impl Facts {
         }
     }
 
-    /// The facts of `x` end. Of none put and none to put back, nothing to end.
+    /// The facts of `x` end; the walks ask only of facts not idle (`Env::ending`).
     pub(super) fn kill(&mut self, x: Target) {
-        if !self.idle() {
-            self.ended.end(x);
-        }
+        self.ended.end(x);
     }
 
     /// The loop at `at` begins: the facts of what it writes end; of a loop
     /// the scan did not meet, all.
     pub(super) fn entry(&mut self, at: usize) {
-        if self.idle() {
-            return;
-        }
         match self.loops.binary_search_by_key(&at, |l| l.0) {
             Ok(i) => match &self.loops[i].1 {
                 Some(xs) => xs.iter().for_each(|x| self.ended.end(*x)),

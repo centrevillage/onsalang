@@ -38,7 +38,11 @@
 //! ([`fixed`]), one marks. An interval stops at an `Index`, at a `Const`
 //! and at a `Call`, and of a block, an `if` or a `match` reads the values
 //! only, so each node is in the interval of one index, one `let` or one
-//! end of a `for`. The walks recurse: they run after V-22, on a Core of at
+//! end of a `for`. But of a body of facts, each `Logic` reads the facts of
+//! its left operand ([`Env::conds`]): a node of a condition is read once
+//! of each `Logic` it is at the left of, of the size of the condition times
+//! the depth of a chain of them at the left (§2.5 and V-22 bound it).
+//! The walks recurse: they run after V-22, on a Core of at
 //! most `CORE_DEPTH_LIMIT` levels, on the stack of a command.
 
 mod facts;
@@ -217,7 +221,7 @@ impl<'m> Env<'m> {
         match &s.kind {
             StmtKind::Let(l, e) => {
                 if self.fixed.get(l.0 as usize) == Some(&true) {
-                    self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e, HERE));
+                    self.vars[l.0 as usize] = self.interval(e).or_else(|| self.elements(e, HERE));
                 }
             }
             StmtKind::Alias(..)
@@ -427,15 +431,16 @@ impl<'m> Env<'m> {
     /// of one not always evaluated, the facts put in it end past it; of a
     /// part a condition is true or false in, its facts are put.
     pub fn child(&mut self, fr: &mut Frame, c: &Child<'_>) {
-        let Some(facts) = &mut self.facts else { return };
         if c.eval() == Eval::Loop
             && let Some(at) = fr.at.take()
+            && let Some((facts, ..)) = self.ending()
         {
             facts.entry(at);
             if let Some(l) = fr.var {
                 facts.kill(Target::Root(l));
             }
         }
+        let Some(facts) = &mut self.facts else { return };
         fr.mark = (c.eval() != Eval::Always).then(|| facts.mark());
         if let Some(cd) = &mut fr.cond
             && let Some(&Some(pos)) = cd.sides.get(cd.k)
@@ -449,10 +454,12 @@ impl<'m> Env<'m> {
     /// is not always evaluated: of the arm of an `If` that stays past it,
     /// those of no write kept for [`Env::close`] (A5). Of a condition, its facts.
     pub fn child_done(&mut self, fr: &mut Frame, c: &Child<'_>) {
-        let Env { facts: Some(facts), aliases, parts, .. } = self else { return };
-        if !fr.place && !facts.idle() {
-            alias::child_wrote(aliases, c, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
+        if !fr.place
+            && let Some((facts, aliases, parts)) = self.ending()
+        {
+            alias::child_wrote(aliases, c, &mut |w| targets(aliases, parts, w, &mut |x| facts.kill(x)));
         }
+        let Some(facts) = &mut self.facts else { return };
         let k = fr.cond.as_mut().map(|cd| {
             cd.k += 1;
             cd.k - 1
@@ -474,13 +481,20 @@ impl<'m> Env<'m> {
     /// of its local end; of an `If` of an arm that stays, its facts kept are
     /// put again, each of its time (a write in the other arm ends it).
     pub fn close(&mut self, fr: Frame, of: Of<'_>) {
-        let Env { facts: Some(facts), aliases, parts, .. } = self else { return };
-        if !facts.idle() {
-            alias::wrote(aliases, of, None, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
+        if let Some((facts, aliases, parts)) = self.ending() {
+            alias::wrote(aliases, of, None, &mut |w| targets(aliases, parts, w, &mut |x| facts.kill(x)));
         }
-        if let Some(cd) = fr.cond {
+        if let (Some(facts), Some(cd)) = (&mut self.facts, fr.cond) {
             facts.restore(cd.kept);
         }
+    }
+
+    /// The facts, of a body of facts where a write may end one: some is
+    /// here or to put back ([`Facts::idle`]). Of none, the walks end
+    /// nothing, and do not find what is written (the one place, D-15).
+    fn ending(&mut self) -> Option<(&mut Facts, &alias::Table, Parts<'m>)> {
+        let Env { facts: Some(facts), aliases, parts, .. } = self else { return None };
+        (!facts.idle()).then_some((facts, aliases, *parts))
     }
 
     /// The fact that `k` is of `iv` from here, of a body of facts.
@@ -542,7 +556,7 @@ impl<'m> Env<'m> {
             },
             ExprKind::Local(l) => self.local(*l, q),
             // Of the elements of a table of constants (an index out of it panics).
-            ExprKind::Index { base, .. } => self.leaves(base, q)?.fits(max),
+            ExprKind::Index { base, .. } => self.elements(base, q)?.fits(max),
             ExprKind::Block(b) => self.values([b], q),
             ExprKind::IfExpr { cond, then, else_ } => self.arms(cond, [then, else_], q),
             ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default), q),
@@ -591,11 +605,11 @@ impl<'m> Env<'m> {
     }
 
     /// The values the blocks `bs` give, of those that give one: not of a
-    /// block that ends in a way out, of no value or of a value that panics
-    /// (nothing after runs). Of their values only: a local of a `let` in a
-    /// block is defined before (the walks ask after the children).
+    /// block that leaves ([`leaves`]: nothing after runs), nor of one of no
+    /// value. Of their values only: a local of a `let` in a block is
+    /// defined before (the walks ask after the children).
     fn values<'b>(&self, bs: impl IntoIterator<Item = &'b Block>, q: Q<'_>) -> Option<Iv> {
-        self.joined(bs.into_iter().filter(|b| !b.diverges()).filter_map(|b| b.value.as_deref()), q)
+        self.joined(bs.into_iter().filter(|b| !leaves(b)).filter_map(|b| b.value.as_deref()), q)
     }
 
     /// The values of the arms `arms` of `if cond` ([`Env::values`]): of
@@ -605,7 +619,7 @@ impl<'m> Env<'m> {
     fn arms(&self, cond: &Expr, arms: [&Block; 2], q: Q<'_>) -> Option<Iv> {
         let Some(ov) = q.filter(|_| self.facts.is_some()) else { return self.values(arms, q) };
         let mut ivs = arms.into_iter().zip([true, false]).filter_map(|(b, pos)| {
-            let v = b.value.as_deref().filter(|v| !b.diverges() && !matches!(v.kind, ExprKind::Panic { .. }))?;
+            let v = b.value.as_deref().filter(|_| !leaves(b))?;
             if !b.stmts.is_empty() || !writes_none(v, self.parts.tys) {
                 return Some(self.iv(v, q));
             }
@@ -618,6 +632,7 @@ impl<'m> Env<'m> {
     }
 
     /// The values `vs` can have, of those not a panic, joined; none of none.
+    /// Of expressions: the values of the ways out of an `Exits` are not of blocks ([`leaves`]).
     fn joined<'b>(&self, vs: impl Iterator<Item = &'b Expr>, q: Q<'_>) -> Option<Iv> {
         let mut ivs = vs.filter(|v| !matches!(v.kind, ExprKind::Panic { .. })).map(|v| self.iv(v, q));
         let first = ivs.next()??;
@@ -626,9 +641,9 @@ impl<'m> Env<'m> {
 
     /// The values of the elements of `e`, an array a chain of indexes reads
     /// of a constant or of a local defined so: those of its table.
-    fn leaves(&self, e: &Expr, q: Q<'_>) -> Option<Iv> {
+    fn elements(&self, e: &Expr, q: Q<'_>) -> Option<Iv> {
         match &e.kind {
-            ExprKind::Index { base, .. } => self.leaves(base, q),
+            ExprKind::Index { base, .. } => self.elements(base, q),
             ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
             ExprKind::Local(l) => self.local(*l, q),
             _ => None,
@@ -645,7 +660,7 @@ impl<'m> Env<'m> {
         match &e.kind {
             ExprKind::Array(xs) => xs.iter().map(|x| self.table(x)).reduce(|a, b| Some(a?.join(b?)))?,
             ExprKind::Repeat { elem, n } => (*n > 0).then(|| self.table(elem))?,
-            ExprKind::Const(_) | ExprKind::Index { .. } => self.leaves(e, HERE),
+            ExprKind::Const(_) | ExprKind::Index { .. } => self.elements(e, HERE),
             _ => None,
         }
     }
@@ -713,7 +728,8 @@ fn place_key(p: &Place) -> Option<Key> {
     }
 }
 
-/// Whether nothing runs past the block `b`: it ends in a way out or a panic.
+/// Whether nothing runs past the block `b`, the one judgement of the walks
+/// and of the values of blocks (D-15): it ends in a way out or a panic.
 fn leaves(b: &Block) -> bool {
     let panics = |e: Option<&Expr>| matches!(e, Some(Expr { kind: ExprKind::Panic { .. }, .. }));
     let last = match b.stmts.last() {

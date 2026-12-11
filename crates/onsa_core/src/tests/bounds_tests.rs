@@ -695,6 +695,29 @@ fn a_write_of_the_write_position_under_a_condition() {
     v26(tick_with(ring(), nested(99)));
 }
 
+/// B8 (W8-20 U1-2/f): an empty meet is no fact. Under `if s.0 > 6`, of
+/// `if s.0 < 3` (its fact is empty) and of `if s.0 > 6 && s.0 < 3` (the
+/// meet of its facts is), `s.0` keeps the values of the fact of no empty
+/// meet: `s.2 = s.0` is rejected (V-26), as it is not of an empty fact
+/// (from 7 to 2, within the length 5 of the ring).
+#[test]
+fn an_empty_meet_is_no_fact() {
+    let cmp = |s: &Expr, op: CmpOp, n: i128| {
+        Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op, lhs: Box::new(field(s, 0)), rhs: Box::new(u32_(n)) })
+    };
+    let then = |c: Expr, s: Stmt| stmt(StmtKind::If(c, Block { stmts: vec![s], value: None }, Block::default()));
+    let write = |s: &Expr| stmt(StmtKind::Assign(field(s, 2).as_place().unwrap(), field(s, 0)));
+    let and = |s: &Expr, lo: i128| {
+        let (lhs, rhs) = (Box::new(cmp(s, CmpOp::Gt, lo)), Box::new(cmp(s, CmpOp::Lt, 3)));
+        then(Expr::new(Types::BOOL, sp(), ExprKind::Logic { op: LogicOp::And, lhs, rhs }), write(s))
+    };
+    v26(tick_with(ring(), |s| vec![then(cmp(s, CmpOp::Gt, 6), then(cmp(s, CmpOp::Lt, 3), write(s)))]));
+    v26(tick_with(ring(), |s| vec![and(s, 6)]));
+    // Of a fact not empty, the write is proved: the forms are read.
+    assert!(tick_with(ring(), |s| vec![then(cmp(s, CmpOp::Gt, 0), then(cmp(s, CmpOp::Lt, 3), write(s)))]).is_ok());
+    assert!(tick_with(ring(), |s| vec![and(s, 0)]).is_ok());
+}
+
 /// F7 (W8-20 U1-2): a `for` the facts here give no value is not one that
 /// does not run: of `for k in 0 ..< s.0` under `if s.0 == 0`, a write out
 /// of range in its body is rejected (V-26); of the end 0, it is not.
