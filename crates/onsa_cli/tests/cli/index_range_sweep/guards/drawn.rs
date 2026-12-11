@@ -299,6 +299,7 @@ pub(super) fn forms(seed: u64, per: usize) -> Vec<Form> {
                 span,
                 inout: false,
                 notab: false,
+                extra: 0,
                 body: text,
                 calls,
             });

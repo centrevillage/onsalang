@@ -15,11 +15,12 @@
 //
 // [test]
 // mode = "test"
-// spec = ["§9.2", "§3.4", "§3.5", "§13.4"]
+// spec = ["§9.2", "§3.4", "§3.5", "§13.4", "§5.3", "§5.4"]
 //
 // # W8-20 U1-2/t, spec §9.2, §3.4 (`+%` wraps, `+|` saturates, `+` panics when the result does not fit), §3.5, §13.4.
 // # A read of a table of 8 (`ramp()`: the element at `t` is `100 + t`) after a guard about something other than a local variable: the length of a `Span` (`xs.len()`), the length of a slice of it, a field of a struct that holds the table, a call (`g(b)` is `b + 5`), a guard that holds for one of two keys only (`(a < 8) || (b < 8)`), a `+%` and a `+|` in the guard, an `if` value that is the index, a table that is written, the right operand of `&&` and `||`, a call with `inout xs` between the guard and the read.
 // # The values are worked out by hand. The status of a step is 0 with the value in `result`, or 1 for a panic.
+// # W8-20 U2/t adds three functions of the length of a `Span` (§5.3 `len()` and `slice(from, to)`, §5.4 the borrow binding of a slice, §3.4 a `-` below 0 panics): a read of the second of two `Span` of 8 and of 5 elements under the length of the first, a slice of the arguments read with no condition, a loop that writes the elements by the length and a read by the length less k.
 //
 // # the guard is `i < xs.len()` of a `Span`: no read is out of range
 // [[test.host]]
@@ -241,6 +242,46 @@
 //   { call = "fn", args = { a = 8 }, status = 1 },
 //   { call = "fn", args = { a = 9 }, status = 0, result = 207 },
 // ]
+// # the guard is the length of the first `Span` (8 elements) and the read is of the second (5 elements): 5, 6 and 7 are in the guard and past the second
+// [[test.host]]
+// name = "c: span_two_view: the guard is the length of the first 'Span' (8 elements) and the read is of the second (5 elements): 5, 6 and 7 are in the guard and past the second"
+// target = "host"
+// fn = "index_guard_keys_c.span_two_view"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 4 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 5 }, status = 1 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # a slice of the arguments `[a, b)` of 8 elements, read with no condition: the first and the last element; an empty slice has no first, a reversed one and one past the end panic
+// [[test.host]]
+// name = "c: span_slice_ends: a slice of the arguments '[a, b)' of 8 elements, read with no condition: the first and the last element; an empty slice has no first, a reversed one and one past the end panic"
+// target = "host"
+// fn = "index_guard_keys_c.span_slice_ends"
+// steps = [
+//   { call = "fn", args = { a = 2, b = 5 }, status = 0, result = 206 },
+//   { call = "fn", args = { a = 0, b = 1 }, status = 0, result = 200 },
+//   { call = "fn", args = { a = 7, b = 8 }, status = 0, result = 214 },
+//   { call = "fn", args = { a = 0, b = 8 }, status = 0, result = 207 },
+//   { call = "fn", args = { a = 3, b = 3 }, status = 1 },
+//   { call = "fn", args = { a = 5, b = 2 }, status = 1 },
+//   { call = "fn", args = { a = 4, b = 9 }, status = 1 },
+// ]
+// # a loop over the length writes `xs[t] * m` and adds it, then the element `len - k`: k = 0 is one past the end, k = 9 takes more than the length away
+// [[test.host]]
+// name = "c: span_scaled_sum: a loop over the length writes 'xs[t] * m' and adds it, then the element 'len - k': k = 0 is one past the end, k = 9 takes more than the length away"
+// target = "host"
+// fn = "index_guard_keys_c.span_scaled_sum"
+// steps = [
+//   { call = "fn", args = { m = 2, k = 1 }, status = 0, result = 1870 },
+//   { call = "fn", args = { m = 2, k = 8 }, status = 0, result = 1856 },
+//   { call = "fn", args = { m = 1, k = 1 }, status = 0, result = 935 },
+//   { call = "fn", args = { m = 0, k = 4 }, status = 0, result = 0 },
+//   { call = "fn", args = { m = 2, k = 0 }, status = 1 },
+//   { call = "fn", args = { m = 2, k = 9 }, status = 1 },
+// ]
 
 fn ramp[const N: U32]() -> [U32; N] {
   var t: [U32; N] = [0; N]
@@ -301,6 +342,45 @@ fn inout_view(inout xs: Span[U32], i: U32) -> U32 {
   } else {
     500
   }
+}
+
+fn two_view(xs: Span[U32], ys: Span[U32], i: U32) -> U32 {
+  if i < xs.len() {
+    ys[i]
+  } else {
+    500
+  }
+}
+fn slice_ends(xs: Span[U32], a: U32, b: U32) -> U32 {
+  let ys = xs.slice(a, b)
+  ys[0] + ys[b - a - 1]
+}
+fn scaled_sum(inout xs: Span[U32], m: U32, k: U32) -> U32 {
+  var s: U32 = 0
+  for t in 0 ..< xs.len() {
+    xs[t] = xs[t] * m
+    s = s + xs[t]
+  }
+  s + xs[xs.len() - k]
+}
+
+@export
+pub fn span_two_view(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let ys: [U32; 5] = ramp()
+  two_view(xs, ys, a)
+}
+
+@export
+pub fn span_slice_ends(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  slice_ends(xs, a, b)
+}
+
+@export
+pub fn span_scaled_sum(m: U32, k: U32) -> U32 {
+  var xs: [U32; 8] = ramp()
+  scaled_sum(inout xs, m, k)
 }
 
 @export
@@ -573,6 +653,49 @@ test "index_guard_keys_c: values 5" {
   assert written_element_under_nine(3) == 207
   assert written_element_under_nine(7) == 107
   assert written_element_under_nine(9) == 207
+}
+
+test "index_guard_keys_c: values 6" {
+  assert span_two_view(0) == 100
+  assert span_two_view(4) == 104
+  assert span_two_view(8) == 500
+  assert span_two_view(4294967295) == 500
+  assert span_slice_ends(2, 5) == 206
+  assert span_slice_ends(0, 1) == 200
+  assert span_slice_ends(7, 8) == 214
+  assert span_slice_ends(0, 8) == 207
+  assert span_scaled_sum(2, 1) == 1870
+  assert span_scaled_sum(2, 8) == 1856
+  assert span_scaled_sum(1, 1) == 935
+  assert span_scaled_sum(0, 4) == 0
+}
+
+test "span_two_view(5) panics" {
+  let _ = span_two_view(5) //~ PANIC "span_two_view(5) panics"
+}
+
+test "span_two_view(7) panics" {
+  let _ = span_two_view(7) //~ PANIC "span_two_view(7) panics"
+}
+
+test "span_slice_ends(3, 3) panics" {
+  let _ = span_slice_ends(3, 3) //~ PANIC "span_slice_ends(3, 3) panics"
+}
+
+test "span_slice_ends(5, 2) panics" {
+  let _ = span_slice_ends(5, 2) //~ PANIC "span_slice_ends(5, 2) panics"
+}
+
+test "span_slice_ends(4, 9) panics" {
+  let _ = span_slice_ends(4, 9) //~ PANIC "span_slice_ends(4, 9) panics"
+}
+
+test "span_scaled_sum(2, 0) panics" {
+  let _ = span_scaled_sum(2, 0) //~ PANIC "span_scaled_sum(2, 0) panics"
+}
+
+test "span_scaled_sum(2, 9) panics" {
+  let _ = span_scaled_sum(2, 9) //~ PANIC "span_scaled_sum(2, 9) panics"
 }
 
 test "key_len_one_past(8) panics" {
