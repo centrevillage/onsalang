@@ -24,6 +24,8 @@
 | 一般の道の `match`・`match~`・`arm_write` の対象を名付けずに読めるか | Core の `effects::unnamed` 一つ（裸の場所か、何も書かない定数の鎖で panic しないもの）。降下の `lower/build.rs`・`lower/body/pat.rs` が読み、他の対象は評価する位置で一度名付けて添字の検査をそこで一回だけ行う | R-558、W8-06 |
 | 名前の定数の整数の値（添字の範囲と区間） | Core の `bounds::const_int` 一つ（区間の段の表 `Tables::consts` が一つの値のとき）。降下の `effects::in_range` と区間の段が読む | W8-06 |
 | `Exits` の値（各腕の `Leave` の値） | Core の `walk::leaving`（`leaves!` の一つの字から共有と `&mut` の版）。`owns`・`paths`・`bounds`・検証器の型・降下の `storage` が読む | V-34、W8-06 |
+| 節点とその子が書く場所 | Core の `alias::wrote` 一つ（子一つは `alias::child_wrote`）。V-11 の `verify/owned/written.rs`、`verify/pick.rs`、区間の段の事実の消しが読む。書きから消す事実の的は `bounds/facts.rs::targets` 一つ | V-11、W8-20 |
+| ループの番地とループの中で書く場所の走査 | Core の `walk::loops`（番地は `walk::loop_at`）。区間の段の `bounds/facts.rs::loops` と V-11 の `written::in_loops` が読む | V-11、W8-20 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
