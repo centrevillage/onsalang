@@ -29,7 +29,7 @@ pub struct Key {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Fact {
+pub(super) struct Fact {
     iv: Iv,
     /// The time it was put.
     at: u32,
@@ -74,10 +74,33 @@ impl Facts {
         Facts { map: HashMap::new(), undo: Vec::new(), ended: Ended::default(), loops }
     }
 
-    /// The fact that `k` is of `iv` from here.
+    /// The fact that `k` is of `iv` from here (F6: of the time it is put).
     pub(super) fn put(&mut self, k: Key, iv: Iv) {
-        let was = self.map.insert(k.clone(), Fact { iv, at: self.ended.now });
-        self.undo.push((k, was));
+        self.restore(vec![(k, Fact { iv, at: self.ended.now })]);
+    }
+
+    /// The facts `kept` put again, each of the time it was put first ([`Facts::live`]).
+    pub(super) fn restore(&mut self, kept: Vec<(Key, Fact)>) {
+        for (k, f) in kept {
+            let was = self.map.insert(k.clone(), f);
+            self.undo.push((k, was));
+        }
+    }
+
+    /// The facts put from `mark`, each of the time it was put: of one a
+    /// write ended, put again, it stays ended ([`Facts::get`], A5).
+    pub(super) fn live(&self, mark: usize) -> Vec<(Key, Fact)> {
+        self.undo[mark..].iter().filter_map(|(k, _)| Some((k.clone(), *self.map.get(k)?))).collect()
+    }
+
+    /// Whether no fact is here.
+    pub(super) fn none(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// Whether no fact is here nor to be put back: a write ends nothing then.
+    pub(super) fn idle(&self) -> bool {
+        self.map.is_empty() && self.undo.is_empty()
     }
 
     /// The interval of `k` here, of a fact put and of no write since.
@@ -105,7 +128,7 @@ impl Facts {
 
     /// The facts of `x` end. Of none put and none to put back, nothing to end.
     pub(super) fn kill(&mut self, x: Target) {
-        if !self.map.is_empty() || !self.undo.is_empty() {
+        if !self.idle() {
             self.ended.end(x);
         }
     }
@@ -113,7 +136,7 @@ impl Facts {
     /// The loop at `at` begins: the facts of what it writes end; of a loop
     /// the scan did not meet, all.
     pub(super) fn entry(&mut self, at: usize) {
-        if self.map.is_empty() && self.undo.is_empty() {
+        if self.idle() {
             return;
         }
         match self.loops.binary_search_by_key(&at, |l| l.0) {

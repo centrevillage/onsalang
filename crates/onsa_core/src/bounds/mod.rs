@@ -24,6 +24,15 @@
 //! name has the facts of what it names and the rules are monotone, which
 //! the verifier needs (`design/04-core.md`).
 //!
+//! Of a body in the normal form, a key ([`Key`]) also has the facts of the
+//! conditions it is under ([`Env::conds`]): of an `if`, in its arms and,
+//! of one arm that leaves, past it; of a `while`, in its body; of the left
+//! operand of a `Logic`, in its right. They rest on the normal form: no
+//! node of a condition writes (V-09), the ends of a `for` are atoms (V-24:
+//! nothing writes between [`Env::variable`] and its body). A write ends the
+//! facts of its root only: an `inout` argument does not overlap another
+//! argument of its call (§5.2, E0702), as V-13 and V-21 take.
+//!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
 //! ([`fixed`]), one marks. An interval stops at an `Index`, at a `Const`
@@ -39,12 +48,20 @@ mod tables;
 use std::borrow::Cow;
 
 use crate::alias::{self, resolve};
+use crate::effects::writes_none;
 use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::{Child, Eval, Of, loop_at};
 
 pub use facts::Key;
-use facts::{Facts, Target, targets};
+use facts::{Fact, Facts, Target, targets};
+
+/// Of a question: `None`, of no fact ([`Env::variable`]); else of the facts
+/// here and of those of the arms of an `if` it is in ([`Env::arms`]).
+type Q<'a> = Option<&'a [(Key, Iv)]>;
+
+/// The facts here.
+const HERE: Q<'static> = Some(&[]);
 
 pub(crate) use mark::fixed;
 pub use mark::module;
@@ -127,6 +144,23 @@ pub struct Frame {
     var: Option<LocalId>,
     /// Where the facts put in the child go back from, of one not always evaluated.
     mark: Option<usize>,
+    /// Of a node of a condition, of a body of facts.
+    cond: Option<Box<Cond>>,
+}
+
+/// Of an `If`, an `IfExpr`, a `While` or a `Logic`: the facts of its first
+/// child, the condition, put in each other child where it is true or false.
+struct Cond {
+    /// The child the walk is at.
+    k: usize,
+    /// By child: run where the condition is true, false, or not of it.
+    sides: [Option<bool>; 3],
+    /// Where the condition is true, and false.
+    facts: [Vec<(Key, Iv)>; 2],
+    /// Of an `If` of one arm that leaves, the other, whose facts hold past it.
+    stays: Option<usize>,
+    /// The facts of the arm that stays, put again past the `If` (A5).
+    kept: Vec<(Key, Fact)>,
 }
 
 impl<'m> Env<'m> {
@@ -183,7 +217,7 @@ impl<'m> Env<'m> {
         match &s.kind {
             StmtKind::Let(l, e) => {
                 if self.fixed.get(l.0 as usize) == Some(&true) {
-                    self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e));
+                    self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e, HERE));
                 }
             }
             StmtKind::Alias(..)
@@ -204,14 +238,112 @@ impl<'m> Env<'m> {
     /// the root of the place it names ([`resolve`], M-2) when that is a
     /// local or a chain of indexes of one (one defines an alias before its
     /// uses, V-04). A written alias has none: its root is written ([`fixed`]).
-    fn local(&self, l: LocalId) -> Option<Iv> {
+    /// Of a key, met with its facts ([`Env::known`]).
+    fn local(&self, l: LocalId, q: Q<'_>) -> Option<Iv> {
         let named = resolve(&self.aliases, &Place::Local(l));
         let mut p = &named;
         while let Place::Index(b, ..) = p {
             p = b;
         }
-        let Place::Local(r) = p else { return None };
-        self.vars.get(r.0 as usize).copied().flatten()
+        let var = match p {
+            Place::Local(r) => self.vars.get(r.0 as usize).copied().flatten(),
+            _ => None,
+        };
+        meet(var, self.known(q, || place_key(&named)))
+    }
+
+    /// The interval the facts of `q` give the key `key` makes, of one.
+    fn known(&self, q: Q<'_>, key: impl FnOnce() -> Option<Key>) -> Option<Iv> {
+        let (facts, ov) = (self.facts.as_ref()?, q?);
+        if facts.none() && ov.is_empty() {
+            return None;
+        }
+        let k = key()?;
+        ov.iter().filter(|o| o.0 == k).fold(self.fact(&k), |a, o| meet(a, Some(o.1)))
+    }
+
+    /// The key `e` reads, of `U8`, `U16` or `U32`: a local or a chain of
+    /// fields of one, past the place an alias names.
+    fn key(&self, e: &Expr) -> Option<Key> {
+        self.max(e.ty)?;
+        let (mut x, mut fields) = (e, Vec::new());
+        while let ExprKind::Field { base, index } = &x.kind {
+            fields.push(*index);
+            x = base;
+        }
+        let ExprKind::Local(l) = x.kind else { return None };
+        let mut k = place_key(&resolve(&self.aliases, &Place::Local(l)))?;
+        k.fields.extend(fields.iter().rev());
+        Some(k)
+    }
+
+    /// The facts where `c`, of `Bool`, is `pos` (§3.2 of the memo, F1, F8),
+    /// added to `out`, the one reading of the walks and of the arms of an
+    /// `if` (U3): through `!`, and the operands of a true `&&` and a false
+    /// `||`; of an atom, a comparison but `!=` of a key, or of a checked `+`
+    /// of a key and a literal (A2: true, it did not overflow), and a value,
+    /// each of the other its interval here (evaluated once, nothing written
+    /// past it, V-09). A fact that leaves no value is not added (B8).
+    fn conds(&self, c: &Expr, pos: bool, q: Q<'_>, out: &mut Vec<(Key, Iv)>) {
+        match &c.kind {
+            ExprKind::Unary(UnOp::Not, x) => self.conds(x, !pos, q, out),
+            ExprKind::Logic { op, lhs, rhs } if pos == (*op == LogicOp::And) => {
+                self.conds(lhs, pos, q, out);
+                self.conds(rhs, pos, q, out);
+            }
+            ExprKind::Cmp { op, lhs, rhs } => {
+                use CmpOp::*;
+                let op = match (pos, *op) {
+                    (true, op) => op,
+                    (false, Lt) => Ge,
+                    (false, Le) => Gt,
+                    (false, Gt) => Le,
+                    (false, Ge) => Lt,
+                    (false, Eq | Ne) => Ne,
+                };
+                let flip = match op {
+                    Lt => Gt,
+                    Le => Ge,
+                    Gt => Lt,
+                    Ge => Le,
+                    Eq | Ne => op,
+                };
+                self.atom(op, lhs, rhs, q, out);
+                self.atom(flip, rhs, lhs, q, out);
+            }
+            _ => {}
+        }
+    }
+
+    /// The fact of `x op e` of a key `x`, or `x + k` ([`Env::conds`]).
+    fn atom(&self, op: CmpOp, x: &Expr, e: &Expr, q: Q<'_>, out: &mut Vec<(Key, Iv)>) {
+        let (x, k) = match &x.kind {
+            ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked, lhs, rhs } => {
+                match (&lhs.kind, &rhs.kind) {
+                    (_, ExprKind::Lit(Lit::Int(k))) => (&**lhs, *k),
+                    (ExprKind::Lit(Lit::Int(k)), _) => (&**rhs, *k),
+                    _ => return,
+                }
+            }
+            _ => (x, 0),
+        };
+        let (Some(key), Ok(k)) = (self.key(x), u64::try_from(k)) else { return };
+        let (Some(now), Some(e)) = (self.iv(x, q), self.iv(e, q)) else { return };
+        let (lo, hi) = match op {
+            CmpOp::Lt => (0, e.hi.checked_sub(k + 1)),
+            CmpOp::Le => (0, e.hi.checked_sub(k)),
+            CmpOp::Gt => ((e.lo + 1).saturating_sub(k), Some(now.hi)),
+            CmpOp::Ge => (e.lo.saturating_sub(k), Some(now.hi)),
+            CmpOp::Eq => (e.lo.saturating_sub(k), e.hi.checked_sub(k)),
+            CmpOp::Ne => return,
+        };
+        let Some(iv) = hi.map(|hi| Iv { lo: lo.max(now.lo), hi: hi.min(now.hi) }).filter(|iv| iv.lo <= iv.hi) else {
+            return;
+        };
+        match out.iter_mut().find(|o| o.0 == key) {
+            Some(o) => o.1 = meet(Some(o.1), Some(iv)).unwrap_or(o.1),
+            None => out.push((key, iv)),
+        }
     }
 
     /// The variable of the loop `of` and its values in its body, the one
@@ -220,7 +352,9 @@ impl<'m> Env<'m> {
     /// not known: `hi` of an interval is unsigned) to the greatest of `hi`
     /// (one less of `..<`); of a `Build` of `n` elements, from 0 to `n - 1`.
     /// Of a `for` of no value of its interval, the body does not run
-    /// (`never`): of narrower ends, it does not either (monotone).
+    /// (`never`): of narrower ends, it does not either (monotone). The
+    /// interval has the facts here; `never` none (F7: nor does an empty
+    /// meet make one, B8). The ends are atoms of the normal form (V-24, M-4).
     pub fn variable(&self, of: Of<'_>) -> Option<Var> {
         let (local, lo, hi, inclusive) = match of {
             Of::Stmt(Stmt { kind: StmtKind::ForRange { local, lo, hi, inclusive, .. }, .. }) => {
@@ -232,10 +366,14 @@ impl<'m> Env<'m> {
             }
             _ => return None,
         };
-        let last = self.interval(hi).map(|h| if *inclusive { Some(h.hi) } else { h.hi.checked_sub(1) });
-        let lo = self.interval(lo).map_or(0, |a| a.lo);
-        let iv = last.map(|last| last.filter(|&last| lo <= last).map(|hi| Iv { lo, hi }));
-        Some(Var { local: *local, iv: iv.flatten(), never: iv == Some(None) })
+        let ends = |q| {
+            let last = self.iv(hi, q).map(|h| if *inclusive { Some(h.hi) } else { h.hi.checked_sub(1) });
+            let lo = self.iv(lo, q).map_or(0, |a| a.lo);
+            last.map(|last| last.filter(|&last| lo <= last).map(|hi| Iv { lo, hi }))
+        };
+        let iv = ends(HERE);
+        let never = if self.facts.is_some() { ends(None) } else { iv };
+        Some(Var { local: *local, iv: iv.flatten(), never: never == Some(None) })
     }
 
     /// The body of the `for` of `v` begins.
@@ -263,12 +401,31 @@ impl<'m> Env<'m> {
             | Of::Expr(Expr { kind: ExprKind::Build { var: l, .. }, .. }) => Some(*l),
             _ => None,
         };
-        Frame { place: matches!(of, Of::Place), at: Some(loop_at(of)), var, mark: None }
+        let sides = match of {
+            Of::Stmt(Stmt { kind: StmtKind::If(..), .. }) | Of::Expr(Expr { kind: ExprKind::IfExpr { .. }, .. }) => {
+                [None, Some(true), Some(false)]
+            }
+            Of::Stmt(Stmt { kind: StmtKind::While(..), .. }) => [None, Some(true), None],
+            Of::Expr(Expr { kind: ExprKind::Logic { op, .. }, .. }) => [None, Some(*op == LogicOp::And), None],
+            _ => [None; 3],
+        };
+        let stays = match of {
+            Of::Stmt(Stmt { kind: StmtKind::If(_, a, b), .. }) => match (leaves(a), leaves(b)) {
+                (false, true) => Some(1),
+                (true, false) => Some(2),
+                _ => None,
+            },
+            _ => None,
+        };
+        let cond = (self.facts.is_some() && sides[1].is_some())
+            .then(|| Box::new(Cond { k: 0, sides, facts: Default::default(), stays, kept: Vec::new() }));
+        Frame { place: matches!(of, Of::Place), at: Some(loop_at(of)), var, mark: None, cond }
     }
 
     /// Before the child `c` of the node of `fr`: of the first a loop runs
     /// again, the facts of what the loop writes end, and of its variable;
-    /// of one not always evaluated, the facts put in it end past it.
+    /// of one not always evaluated, the facts put in it end past it; of a
+    /// part a condition is true or false in, its facts are put.
     pub fn child(&mut self, fr: &mut Frame, c: &Child<'_>) {
         let Some(facts) = &mut self.facts else { return };
         if c.eval() == Eval::Loop
@@ -280,29 +437,53 @@ impl<'m> Env<'m> {
             }
         }
         fr.mark = (c.eval() != Eval::Always).then(|| facts.mark());
+        if let Some(cd) = &mut fr.cond
+            && let Some(&Some(pos)) = cd.sides.get(cd.k)
+        {
+            std::mem::take(&mut cd.facts[usize::from(!pos)]).into_iter().for_each(|(k, iv)| self.put(k, iv));
+        }
     }
 
     /// Past the child `c` of the node of `fr`: the facts of what it writes
     /// end ([`alias::child_wrote`], [`targets`]), and those put in it if it
-    /// is not always evaluated.
+    /// is not always evaluated: of the arm of an `If` that stays past it,
+    /// those of no write kept for [`Env::close`] (A5). Of a condition, its facts.
     pub fn child_done(&mut self, fr: &mut Frame, c: &Child<'_>) {
         let Env { facts: Some(facts), aliases, parts, .. } = self else { return };
-        if !fr.place {
+        if !fr.place && !facts.idle() {
             alias::child_wrote(aliases, c, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
         }
+        let k = fr.cond.as_mut().map(|cd| {
+            cd.k += 1;
+            cd.k - 1
+        });
         if let Some(mark) = fr.mark.take() {
+            if let Some(cd) = fr.cond.as_mut().filter(|cd| cd.stays.is_some() && cd.stays == k) {
+                cd.kept = facts.live(mark);
+            }
             facts.back(mark);
+        }
+        if let (Some(cd), Some(0), Child::Expr(x, ..)) = (&mut fr.cond, k, c) {
+            for pos in [true, false].into_iter().filter(|&p| cd.sides.contains(&Some(p))) {
+                self.conds(x, pos, HERE, &mut cd.facts[usize::from(!pos)]);
+            }
         }
     }
 
-    /// Past the children of `of`, of the frame `_`: of a `Let`, the facts of its local end.
-    pub fn close(&mut self, _: Frame, of: Of<'_>) {
+    /// Past the children of `of`, of the frame `fr`: of a `Let`, the facts
+    /// of its local end; of an `If` of an arm that stays, its facts kept are
+    /// put again, each of its time (a write in the other arm ends it).
+    pub fn close(&mut self, fr: Frame, of: Of<'_>) {
         let Env { facts: Some(facts), aliases, parts, .. } = self else { return };
-        alias::wrote(aliases, of, None, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
+        if !facts.idle() {
+            alias::wrote(aliases, of, None, &mut |w| targets(aliases, *parts, w, &mut |x| facts.kill(x)));
+        }
+        if let Some(cd) = fr.cond {
+            facts.restore(cd.kept);
+        }
     }
 
     /// The fact that `k` is of `iv` from here, of a body of facts.
-    #[cfg_attr(not(test), expect(dead_code, reason = "W8-20 U1-2 puts the facts"))]
     pub(crate) fn put(&mut self, k: Key, iv: Iv) {
         if let Some(facts) = &mut self.facts {
             facts.put(k, iv);
@@ -310,7 +491,6 @@ impl<'m> Env<'m> {
     }
 
     /// The interval of `k` here, of a fact put and of no write since.
-    #[cfg_attr(not(test), expect(dead_code, reason = "W8-20 U1-2 reads the facts"))]
     pub(crate) fn fact(&self, k: &Key) -> Option<Iv> {
         self.facts.as_ref()?.get(k)
     }
@@ -344,37 +524,43 @@ impl<'m> Env<'m> {
     /// children (`Env::rule`), else every value of its type (a backend
     /// keeps a value of a narrow type in its width, `design/04-core.md`).
     pub fn interval(&self, e: &Expr) -> Option<Iv> {
+        self.iv(e, HERE)
+    }
+
+    /// [`Env::interval`] of the facts of `q`.
+    fn iv(&self, e: &Expr, q: Q<'_>) -> Option<Iv> {
         let max = self.max(e.ty)?;
-        Some(self.rule(e, max).unwrap_or(Iv { lo: 0, hi: max }))
+        Some(self.rule(e, max, q).unwrap_or(Iv { lo: 0, hi: max }))
     }
 
     /// The closed list of the rules of the node `e` of a type of the greatest `max`.
-    fn rule(&self, e: &Expr, max: u64) -> Option<Iv> {
+    fn rule(&self, e: &Expr, max: u64, q: Q<'_>) -> Option<Iv> {
         match &e.kind {
             ExprKind::Lit(Lit::Int(_)) | ExprKind::Const(_) | ExprKind::Call { .. } => match self.tables.atom(e)? {
                 Atom::Int(n) => Iv::point(n).fits(max),
                 Atom::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
             },
-            ExprKind::Local(l) => self.local(*l),
+            ExprKind::Local(l) => self.local(*l, q),
             // Of the elements of a table of constants (an index out of it panics).
-            ExprKind::Index { base, .. } => self.leaves(base)?.fits(max),
-            ExprKind::Block(b) => self.values([b]),
-            ExprKind::IfExpr { then, else_, .. } => self.values([then, else_]),
-            ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default)),
+            ExprKind::Index { base, .. } => self.leaves(base, q)?.fits(max),
+            ExprKind::Block(b) => self.values([b], q),
+            ExprKind::IfExpr { cond, then, else_ } => self.arms(cond, [then, else_], q),
+            ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default), q),
             ExprKind::Exits { arms } => {
                 let mut vs = Vec::new();
                 crate::walk::leaving(arms, &mut |b| vs.extend(crate::walk::left(b)));
-                self.joined(vs.into_iter())
+                self.joined(vs.into_iter(), q)
             }
-            ExprKind::Binary { op, lhs, rhs, .. } => self.binary(*op, lhs, rhs, max),
+            ExprKind::Binary { op, lhs, rhs, .. } => self.binary(*op, lhs, rhs, max, q),
             // A widening keeps the value (§3.3); of a signed or wider type, none.
-            ExprKind::Cast(x) => self.interval(x)?.fits(max),
+            ExprKind::Cast(x) => self.iv(x, q)?.fits(max),
             ExprKind::Field { base, index } => {
-                Iv { lo: 0, hi: u64::from(self.below(base.ty, *index)?).checked_sub(1)? }.fits(max)
+                let below = self.below(base.ty, *index).and_then(Iv::below).and_then(|iv| iv.fits(max));
+                meet(below, self.known(q, || self.key(e)))
             }
             ExprKind::Prim { prim: prim @ (Prim::IntMin(_) | Prim::IntMax(_)), args } => {
                 let [a, b] = &args[..] else { return None };
-                let (x, y) = (self.interval(&a.expr)?, self.interval(&b.expr)?);
+                let (x, y) = (self.iv(&a.expr, q)?, self.iv(&b.expr, q)?);
                 Some(match prim {
                     Prim::IntMin(_) => Iv { lo: x.lo.min(y.lo), hi: x.hi.min(y.hi) },
                     _ => Iv { lo: x.lo.max(y.lo), hi: x.hi.max(y.hi) },
@@ -408,24 +594,43 @@ impl<'m> Env<'m> {
     /// block that ends in a way out, of no value or of a value that panics
     /// (nothing after runs). Of their values only: a local of a `let` in a
     /// block is defined before (the walks ask after the children).
-    fn values<'b>(&self, bs: impl IntoIterator<Item = &'b Block>) -> Option<Iv> {
-        self.joined(bs.into_iter().filter(|b| !b.diverges()).filter_map(|b| b.value.as_deref()))
+    fn values<'b>(&self, bs: impl IntoIterator<Item = &'b Block>, q: Q<'_>) -> Option<Iv> {
+        self.joined(bs.into_iter().filter(|b| !b.diverges()).filter_map(|b| b.value.as_deref()), q)
+    }
+
+    /// The values of the arms `arms` of `if cond` ([`Env::values`]): of
+    /// one of no statement whose value writes nothing, of a body of facts,
+    /// under the facts of `cond` too, true in the then arm and false in
+    /// the else (U3: the value follows the condition, of the same values).
+    fn arms(&self, cond: &Expr, arms: [&Block; 2], q: Q<'_>) -> Option<Iv> {
+        let Some(ov) = q.filter(|_| self.facts.is_some()) else { return self.values(arms, q) };
+        let mut ivs = arms.into_iter().zip([true, false]).filter_map(|(b, pos)| {
+            let v = b.value.as_deref().filter(|v| !b.diverges() && !matches!(v.kind, ExprKind::Panic { .. }))?;
+            if !b.stmts.is_empty() || !writes_none(v, self.parts.tys) {
+                return Some(self.iv(v, q));
+            }
+            let mut ov = ov.to_vec();
+            self.conds(cond, pos, q, &mut ov);
+            Some(self.iv(v, Some(&ov)))
+        });
+        let first = ivs.next()??;
+        ivs.try_fold(first, |a, b| Some(a.join(b?)))
     }
 
     /// The values `vs` can have, of those not a panic, joined; none of none.
-    fn joined<'b>(&self, vs: impl Iterator<Item = &'b Expr>) -> Option<Iv> {
-        let mut ivs = vs.filter(|v| !matches!(v.kind, ExprKind::Panic { .. })).map(|v| self.interval(v));
+    fn joined<'b>(&self, vs: impl Iterator<Item = &'b Expr>, q: Q<'_>) -> Option<Iv> {
+        let mut ivs = vs.filter(|v| !matches!(v.kind, ExprKind::Panic { .. })).map(|v| self.iv(v, q));
         let first = ivs.next()??;
         ivs.try_fold(first, |a, b| Some(a.join(b?)))
     }
 
     /// The values of the elements of `e`, an array a chain of indexes reads
     /// of a constant or of a local defined so: those of its table.
-    fn leaves(&self, e: &Expr) -> Option<Iv> {
+    fn leaves(&self, e: &Expr, q: Q<'_>) -> Option<Iv> {
         match &e.kind {
-            ExprKind::Index { base, .. } => self.leaves(base),
+            ExprKind::Index { base, .. } => self.leaves(base, q),
             ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
-            ExprKind::Local(l) => self.local(*l),
+            ExprKind::Local(l) => self.local(*l, q),
             _ => None,
         }
     }
@@ -440,7 +645,7 @@ impl<'m> Env<'m> {
         match &e.kind {
             ExprKind::Array(xs) => xs.iter().map(|x| self.table(x)).reduce(|a, b| Some(a?.join(b?)))?,
             ExprKind::Repeat { elem, n } => (*n > 0).then(|| self.table(elem))?,
-            ExprKind::Const(_) | ExprKind::Index { .. } => self.leaves(e),
+            ExprKind::Const(_) | ExprKind::Index { .. } => self.leaves(e, HERE),
             _ => None,
         }
     }
@@ -451,8 +656,8 @@ impl<'m> Env<'m> {
     /// node. A divisor of 0 panics, and nothing after a panic runs: of `/`
     /// and `%`, the value is that of a divisor of 1 or more (`d`; of one
     /// always 0, that of 1: no value is, and it is no wider of a narrower).
-    fn binary(&self, op: BinOp, a: &Expr, b: &Expr, max: u64) -> Option<Iv> {
-        let (x, y) = (self.interval(a)?, self.interval(b)?);
+    fn binary(&self, op: BinOp, a: &Expr, b: &Expr, max: u64, q: Q<'_>) -> Option<Iv> {
+        let (x, y) = (self.iv(a, q)?, self.iv(b, q)?);
         let d = Iv { lo: y.lo.max(1), hi: y.hi.max(1) };
         // A shift by one value below the width, which does not panic (`max` has its bits).
         let by = || y.value().filter(|&k| k < u64::from(max.count_ones())).map(|k| k as u32);
@@ -491,4 +696,29 @@ impl<'m> Env<'m> {
             _ => None,
         }
     }
+}
+
+/// The values of both, of one, or none; of an empty meet, those of `a`.
+fn meet(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
+    let Some((a, b)) = a.zip(b) else { return a.or(b) };
+    Some(Iv { lo: a.lo.max(b.lo), hi: a.hi.min(b.hi) }).filter(|m| m.lo <= m.hi).or(Some(a))
+}
+
+/// The key of a place of a local and of fields only.
+fn place_key(p: &Place) -> Option<Key> {
+    match p {
+        Place::Local(r) => Some(Key { root: *r, fields: Vec::new() }),
+        Place::Field(b, i) => place_key(b).map(|mut k| (k.fields.push(*i), k).1),
+        Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => None,
+    }
+}
+
+/// Whether nothing runs past the block `b`: it ends in a way out or a panic.
+fn leaves(b: &Block) -> bool {
+    let panics = |e: Option<&Expr>| matches!(e, Some(Expr { kind: ExprKind::Panic { .. }, .. }));
+    let last = match b.stmts.last() {
+        Some(Stmt { kind: StmtKind::Expr(e), .. }) => Some(e),
+        _ => None,
+    };
+    b.diverges() || panics(b.value.as_deref()) || panics(last)
 }

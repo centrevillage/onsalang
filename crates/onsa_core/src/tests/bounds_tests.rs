@@ -90,7 +90,7 @@ fn module(base: TyKind, tys: &[CTy], make: impl FnOnce(CTy) -> Vec<Stmt>) -> Mod
 }
 
 /// The bounds of every index of the bodies of `m`, each changed by `f`.
-fn each_index(m: &mut Module, f: &mut dyn FnMut(&mut Bounds)) {
+pub(super) fn each_index(m: &mut Module, f: &mut dyn FnMut(&mut Bounds)) {
     fn child(c: ChildMut<'_>, f: &mut dyn FnMut(&mut Bounds)) {
         match c {
             ChildMut::Expr(x, ..) => {
@@ -130,7 +130,7 @@ fn proved(m: &Module) -> bool {
 /// Whether the stage proved all the indexes of `marked` (from `m`), of which
 /// all but one at most are proved (`n` in all): exactly when the verifier
 /// takes all of `m` `Known` (else it rejects them by V-25).
-fn all_proved(m: &Module, marked: &Module, n: usize) -> bool {
+pub(super) fn all_proved(m: &Module, marked: &Module, n: usize) -> bool {
     let (mut known, mut all) = (0, m.clone());
     each_index(&mut marked.clone(), &mut |b| known += usize::from(*b == Bounds::Known));
     each_index(&mut all, &mut |b| *b = Bounds::Known);
@@ -159,7 +159,7 @@ fn kept(m: &Module) {
 /// Of a source of `n` indexes all but one proved at most: whether the stage
 /// proved all ([`all_proved`]). The lowering verifies what it made: the
 /// verifier proves again, on the normal form, what the stage proved before it.
-fn source(src: &str, n: usize) -> bool {
+pub(super) fn source(src: &str, n: usize) -> bool {
     let m = crate::tests::core(src);
     all_proved(&m, &m, n)
 }
@@ -672,6 +672,57 @@ fn a_write_of_the_write_position_is_proved_below_its_length() {
     // The field of the `prev~` is below no length.
     let prev = |s: &Expr| vec![stmt(StmtKind::Assign(field(s, 0).as_place().unwrap(), u32_(9)))];
     assert!(tick_with(ring(), prev).is_ok());
+}
+
+/// V-26 of the facts of the conditions (W8-20 U1-2): under `if s.0 < n`,
+/// `s.2 = s.0` is proved below 5 of `n` 5 and not of 6; in an arm under an
+/// empty meet (`if s.0 < 8 { if s.0 >= 8 { s.2 = 99 } }`), a write out of
+/// range is rejected: the empty meet adds no fact and makes no `never` (B8).
+#[test]
+fn a_write_of_the_write_position_under_a_condition() {
+    fn cmp(s: &Expr, op: CmpOp, n: i128) -> Expr {
+        Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op, lhs: Box::new(field(s, 0)), rhs: Box::new(u32_(n)) })
+    }
+    fn then(c: Expr, s: Stmt) -> Stmt {
+        stmt(StmtKind::If(c, Block { stmts: vec![s], value: None }, Block::default()))
+    }
+    let write = |s: &Expr, v: Expr| stmt(StmtKind::Assign(field(s, 2).as_place().unwrap(), v));
+    let guarded = |n| move |s: &Expr| vec![then(cmp(s, CmpOp::Lt, n), write(s, field(s, 0)))];
+    assert!(tick_with(ring(), guarded(5)).is_ok());
+    v26(tick_with(ring(), guarded(6)));
+    let nested = |v| move |s: &Expr| vec![then(cmp(s, CmpOp::Lt, 8), then(cmp(s, CmpOp::Ge, 8), write(s, u32_(v))))];
+    assert!(tick_with(ring(), nested(4)).is_ok());
+    v26(tick_with(ring(), nested(99)));
+}
+
+/// F7 (W8-20 U1-2): a `for` the facts here give no value is not one that
+/// does not run: of `for k in 0 ..< s.0` under `if s.0 == 0`, a write out
+/// of range in its body is rejected (V-26); of the end 0, it is not.
+#[test]
+fn the_facts_make_no_for_that_does_not_run() {
+    let of = |guarded: bool| {
+        let mut m = ring();
+        let s = state(&m).2;
+        let tick = m.fns.iter_mut().find(|f| f.name == "t.f.__tick").expect("tick");
+        let k = LocalId(tick.locals.len() as u32);
+        tick.locals.push(Local::value("k", Types::U32));
+        let write = stmt(StmtKind::Assign(field(&s, 2).as_place().unwrap(), u32_(99)));
+        let hi = if guarded { field(&s, 0) } else { u32_(0) };
+        let mut lp = for_(k.0, u32_(0), hi, false, vec![write]);
+        if guarded {
+            let eq = ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(field(&s, 0)), rhs: Box::new(u32_(0)) };
+            lp = stmt(StmtKind::If(
+                Expr::new(Types::BOOL, sp(), eq),
+                Block { stmts: vec![lp], value: None },
+                Block::default(),
+            ));
+        }
+        tick.body.as_mut().expect("a body").stmts.push(lp);
+        m.writes = Default::default();
+        verify(&m)
+    };
+    v26(of(true));
+    assert!(of(false).is_ok());
 }
 
 /// V-26: a struct literal of the state has its write position below 5;

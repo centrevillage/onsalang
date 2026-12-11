@@ -19,9 +19,9 @@ use crate::slow_written_forms::run_texts;
 use crate::test_support::{Out, diagnostics, doc_of, str_of, tests_of};
 
 const TOP: u64 = u32::MAX as u64;
-/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): the checks the compiler takes away before the rules of W8-20 U1-2 (those of `ramp`); the implementation of U1-2 sets it to the number it measures
+/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 12 before the rules of W8-20 U1-2 (those of `ramp`), 59 after
 /// (the test prints it: `cargo test -p onsa_cli --test cli index_range_sweep::guards -- --nocapture`).
-const GUARD_KNOWN_FLOOR: usize = 12;
+const GUARD_KNOWN_FLOOR: usize = 59;
 const KEY: usize = 0;
 const OTH: usize = 1;
 const CNT: usize = 2;

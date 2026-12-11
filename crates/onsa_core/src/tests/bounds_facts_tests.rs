@@ -463,3 +463,88 @@ fn a_body_not_of_the_normal_form_has_no_facts() {
     });
     assert_eq!(seen, Some(vec![]));
 }
+
+/// The bounds of the indexes of the body of `m`'s function past the stage,
+/// in order (each read by a `let`, which the stage does not drop).
+fn staged(mut m: Module) -> Vec<Bounds> {
+    crate::bounds::module(&mut m);
+    let mut out = Vec::new();
+    crate::walk::walk_block(m.fns[0].body.as_ref().unwrap(), &mut |e| {
+        if let ExprKind::Index { bounds, .. } = e.kind {
+            out.push(bounds);
+        }
+    });
+    out
+}
+
+/// W8-20 U1-2 of the stage (A3, A1), on Core made by hand (its locals are
+/// not set, so the verifier is not asked): under `if p.0 < 4`, `xs[p.0]` in
+/// the body of a loop (a `for`, a `Build`) is proved; not of a write past
+/// it in the body through an alias named outside the loop (`alias b = p.0`,
+/// `b = 1`: the entry of the loop ends the fact). And a guard `if i >= 4 {
+/// panic }` in the body of a `Build` does not hold past it (A1).
+#[test]
+fn the_entry_of_a_loop_ends_a_fact_its_alias_writes_and_a_build_its_own() {
+    let looped = |write: bool, build: bool| {
+        staged(module(
+            |m| {
+                let (t, xs) = (pair(m), m.tys.intern(TyKind::Array(Types::U32, 4)));
+                let p0 = || expr(Types::U32, ExprKind::Field { base: Box::new(local(t, P)), index: 0 });
+                let at =
+                    ExprKind::Index { base: Box::new(local(xs, XS)), index: Box::new(p0()), bounds: Bounds::Checked };
+                let mut body = vec![stmt(StmtKind::Let(LocalId(T), expr(Types::U32, at)))];
+                if write {
+                    body.push(stmt(StmtKind::Assign(var(B), u32_(1))));
+                }
+                let lp = match build {
+                    true => {
+                        let body = Block { stmts: body, value: Some(Box::new(u32_(0))) };
+                        stmt(StmtKind::Expr(expr(xs, ExprKind::Build { var: LocalId(K2), n: 4, body, call: false })))
+                    }
+                    false => stmt(StmtKind::ForRange {
+                        local: LocalId(K2),
+                        lo: u32_(0),
+                        hi: u32_(4),
+                        body: block(body),
+                        inclusive: false,
+                    }),
+                };
+                let lt = ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(p0()), rhs: Box::new(u32_(4)) };
+                let guard = stmt(StmtKind::If(expr(Types::BOOL, lt), block(vec![lp]), block(vec![])));
+                vec![stmt(StmtKind::Alias(LocalId(B), field(var(P), 0))), guard]
+            },
+            true,
+        ))
+    };
+    for build in [false, true] {
+        assert_eq!(looped(false, build), [Bounds::Known], "{build}");
+        assert_eq!(looped(true, build), [Bounds::Checked], "{build}");
+    }
+    let guarded = |inside: bool| {
+        staged(module(
+            |m| {
+                let xs = m.tys.intern(TyKind::Array(Types::U32, 4));
+                let ge = ExprKind::Cmp { op: CmpOp::Ge, lhs: Box::new(local(Types::U32, I)), rhs: Box::new(u32_(4)) };
+                let panic = ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: Vec::new() };
+                let guard = stmt(StmtKind::If(
+                    expr(Types::BOOL, ge),
+                    block(vec![stmt(StmtKind::Expr(expr(Types::U32, panic)))]),
+                    block(vec![]),
+                ));
+                let body =
+                    Block { stmts: if inside { vec![guard.clone()] } else { vec![] }, value: Some(Box::new(u32_(0))) };
+                let build =
+                    stmt(StmtKind::Expr(expr(xs, ExprKind::Build { var: LocalId(K2), n: 4, body, call: false })));
+                let at = ExprKind::Index {
+                    base: Box::new(local(xs, XS)),
+                    index: Box::new(local(Types::U32, I)),
+                    bounds: Bounds::Checked,
+                };
+                let read = stmt(StmtKind::Let(LocalId(T), expr(Types::U32, at)));
+                if inside { vec![build, read] } else { vec![guard, build, read] }
+            },
+            true,
+        ))
+    };
+    assert_eq!((guarded(false), guarded(true)), (vec![Bounds::Known], vec![Bounds::Checked]));
+}
