@@ -1,0 +1,97 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§3.5", "§5.4", "§12.2"]
+
+// W8-06 U9g/t (R-593), the forms around values/arg_tail_move_rewrite_exit_run.onsa that run now, in the reading (a) of S-1329 (a `move` at the end of a block in one argument and a write-back of the whole
+// in a later argument do not overlap; if it is decided to be (b), the forms that write back here are E0702 and move to a negative case). The same values as there, worked out by hand (`mk(n)` has a buffer
+// of `n` elements, `consume(move w, k)` gives `100 * <the length of the buffer it takes> + k`): the program is written with the old value taken out in a `let` first (§3.5: the arguments are evaluated from
+// left to right, so the old value is out of `w` before the later argument writes the new one), the write-back with no exit in the later argument, and the exit with no write-back. The interpreter's count
+// of the `Buf`s that are not dropped is 0 after each test.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// ----------------------------------------------------------------------
+
+// the old value is taken out first: the same as `question` of the exit file (Some(1) gives 100 * n + 1)
+pub fn let_first_question(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  let old = move w
+  Some(consume(move old, {
+    w = mk(5)
+    o?
+  }))
+}
+
+pub fn let_first_return(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var w = mk(n)
+  let old = move w
+  consume(move old, {
+    w = mk(5)
+    if !c { return 3 }
+    1
+  })
+}
+
+// a write-back with no exit: 100 * n + 1, and `w` is the new value after the call
+pub fn write_back_no_exit(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  consume({ move w }, {
+    w = mk(5)
+    1
+  }) + w.buf.len()
+}
+
+// an exit with no write-back: Some(1) gives 100 * n + 1; None leaves with the old value in hand dropped, and `w` was moved
+pub fn exit_no_write_back(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume({ move w }, o?))
+}
+
+// the tail of an `if` in the first argument is the same change, written where it is (S-1322): the write-back and the exit of the later argument
+pub fn if_tail(n: U32, c: Bool, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume(if c { move w } else { mk(1) }, {
+    w = mk(5)
+    o?
+  }))
+}
+
+test "the old value taken out first" {
+  assert show(let_first_question(2, Some(1))) == 201
+  assert show(let_first_question(2, None)) == 9999
+  assert let_first_return(2, true) == 201
+  assert let_first_return(2, false) == 3
+}
+
+test "a write-back with no exit, an exit with no write-back" {
+  assert write_back_no_exit(2) == 206
+  assert write_back_no_exit(3) == 306
+  assert show(exit_no_write_back(2, Some(1))) == 201
+  assert show(exit_no_write_back(2, None)) == 9999
+}
+
+test "the tail of an if in the first argument" {
+  assert show(if_tail(2, true, Some(1))) == 201
+  assert show(if_tail(2, true, None)) == 9999
+  assert show(if_tail(2, false, Some(1))) == 101
+  assert show(if_tail(2, false, None)) == 9999
+}

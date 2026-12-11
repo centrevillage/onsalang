@@ -169,3 +169,55 @@ fn v21_rejects_a_use_after_a_statement_of_a_block_argument() {
     let err = verify_form(&m, Form::Lowered).expect_err("rejected");
     assert!(err.rule == Rule::V21 && err.message.contains(LOST), "{err}");
 }
+
+const TAKEN_LET: &str = "pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  k
+}
+pub fn g(move w: W2) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => {
+      let r = consume_b(move w.a, aa.len())
+      r + 1
+    },
+  }
+}
+";
+
+/// W8-06 U9g/t: of the Core not normalized, the `Move` at the end of the
+/// block of a `move` argument (`move { drop w.1; move w.0 }`) is written by
+/// the call, not where it stands: a read of `aa` (of `w.0`) after the call
+/// is rejected, as one after the call of a direct `move w.a` is
+/// ([`v21_rejects_a_use_after_the_call`]). The Core is accepted as it is,
+/// and with the later argument copied as a statement after the call
+/// (reading `aa` once the call has taken `w.0`) it is rejected.
+#[test]
+fn v21_rejects_a_use_after_the_call_of_the_move_at_the_end_of_a_block_argument() {
+    let mut m = core_unnormalized(TAKEN_LET);
+    let d = dump_item(&m, "t.g");
+    assert!(d.contains("drop w.1\n      move w.0\n    }, len(span(aa)))"), "{d}");
+    verify_form(&m, Form::Lowered).expect("accepted as it is");
+    let (g, consume_b) = (fn_id(&m, "t.g"), fn_id(&m, "t.consume_b"));
+    let mut body = m.fns[g.0 as usize].body.take().expect("a body");
+    let mut found = 0;
+    blocks(&mut body, &mut |b| {
+        let call = |s: &Stmt| match &s.kind {
+            StmtKind::Let(_, e) | StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Call { callee: Callee::Fn(f), args } if *f == consume_b => Some(args[1].expr.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((k, read)) = b.stmts.iter().enumerate().find_map(|(k, s)| call(s).map(|r| (k, r))) {
+            b.stmts.insert(k + 1, Stmt { span: read.span, kind: StmtKind::Expr(read) });
+            found += 1;
+        }
+    });
+    assert_eq!(found, 1, "the call of `consume_b`");
+    m.fns[g.0 as usize].body = Some(body);
+    let err = verify_form(&m, Form::Lowered).expect_err("rejected");
+    assert!(err.rule == Rule::V21 && err.message.contains(LOST), "{err}");
+}

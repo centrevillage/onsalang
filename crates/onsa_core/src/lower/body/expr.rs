@@ -172,9 +172,9 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         AK::Tuple(elems) if elems.is_empty() => ExprKind::Lit(Lit::Unit),
         AK::Tuple(elems) | AK::Array(elems) => {
             let (mut w, mut out) = (Waiting::new(lw, cx, e, elems)?, Vec::new());
-            for &x in elems {
-                let x = lower_expr(lw, cx, x)?;
-                out.push(w.put(lw, cx, x, Slot::Own));
+            for &y in elems {
+                let x = lower_expr(lw, cx, y)?;
+                out.push(w.put(lw, cx, (y, x), Slot::Own));
             }
             let tuple = matches!(cx.expr(e).kind, AK::Tuple(_));
             let kind = if tuple { ExprKind::Tuple(out) } else { ExprKind::Array(out) };
@@ -197,7 +197,7 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
                 let k = k.ok_or_else(|| internal(name.span, format!("no field `{}`", name.name)))?;
                 written[k] = true;
                 let x = lower_expr(lw, cx, *v)?;
-                out.push((k as u32, w.put(lw, cx, x, Slot::Own)));
+                out.push((k as u32, w.put(lw, cx, (*v, x), Slot::Own)));
             }
             for k in (0..n).filter(|&k| !written[k]) {
                 let name = lw.struct_fields(id)[k].0.clone();

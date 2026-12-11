@@ -18,7 +18,7 @@ fn lower_args(
     let mut out = Vec::new();
     for (a, &(pm, pt)) in args.iter().zip(params) {
         let e = of_type(lower_expr(lw, cx, a.expr)?, pt, &lw.m.tys)?;
-        out.push(Arg { mode: pm, expr: w.put(lw, cx, e, Slot::of(pm)) });
+        out.push(Arg { mode: pm, expr: w.put(lw, cx, (a.expr, e), Slot::of(pm)) });
     }
     Ok(out)
 }
@@ -182,7 +182,7 @@ pub(super) fn lower_call(
             // converted as the types stage recorded it (§5.3).
             let self_mode = core_mode(f.self_mode.unwrap_or(ast::Mode::Borrow));
             let recv = lower_expr(lw, cx, base)?;
-            let recv = w.put(lw, cx, recv, Slot::of(self_mode));
+            let recv = w.put(lw, cx, (base, recv), Slot::of(self_mode));
             if f.target {
                 return lower_target_call(lw, cx, e, (def, f), &gargs, (Some((recv, self_mode)), w), args, ty);
             }
@@ -312,7 +312,7 @@ fn lower_value_call(
         TyKind::FnPtr(s) | TyKind::Closure(s) => s.params.clone(),
         _ => return Err(internal(span, "a call of a value of no function type")),
     };
-    let f = w.put(lw, cx, f, Slot::Borrow);
+    let f = w.put(lw, cx, (callee, f), Slot::Borrow);
     let args = lower_args(lw, cx, args, &params, &mut w)?;
     Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Value(Box::new(f)), args })))
 }

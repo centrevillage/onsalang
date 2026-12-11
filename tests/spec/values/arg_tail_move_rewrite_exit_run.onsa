@@ -1,0 +1,185 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§3.5", "§5.4", "§12.2"]
+
+// W8-06 U9g/t (R-593), in the reading (a) of S-1329: the two changes of one place in two arguments, a `move` at the end of a block (a change that is made where it is written, S-1322) and a later
+// argument that writes the whole of the same variable back, do not overlap, so these programs check. If S-1329 is decided to be (b), the forms of this file are E0702 and move to a negative case.
+// §3.5: the arguments are evaluated from left to right and all of them before the call. So the first argument takes the old value out of `w` (`w` is not usable until it is written whole again, §5.2:
+// "移した `var` は全体に代入すると再び使え"), the later argument writes the new value `mk(5)` into `w`, and the call takes the old value (`consume` gives `100 * <the length of the buffer it takes> + k`;
+// `mk(n)` has a buffer of `n` elements). The new value stays in `w`, which is read after the call in `stmts_block`, and it is dropped with `w` where the function ends.
+// §12.2 and §5.4: a value that waits for a later operand is dropped when an early exit (`?`, `return`, `break`, `continue`) leaves: here the old value (it is not given to the call yet) and the new value
+// of `w` are both dropped, each once. The destructors are not seen as values: the interpreter's count of the `Buf`s that are not dropped is 0 after each test, and a value dropped twice is an internal
+// error. Every function is run on the way through the exit and on the way that does not. Every value is worked out by hand.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// ----------------------------------------------------------------------
+
+// the direct argument, `?` in the later argument: Some(1) gives 100 * n + 1, None leaves with None
+pub fn question(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume({ move w }, {
+    w = mk(5)
+    o?
+  }))
+}
+
+// `return` in the later argument, under an `if`: c true gives 100 * n + 1, c false returns 3
+pub fn return_in_later(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var w = mk(n)
+  consume({ move w }, {
+    w = mk(5)
+    if !c { return 3 }
+    1
+  })
+}
+
+// the receiver of `move self`: Some(2) gives 100 * n + 2
+pub fn receiver(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(({ move w }).fin({
+    w = mk(5)
+    o?
+  }))
+}
+
+// statements in the first block (`w.n = 3` writes before the move), and `w` is read after the call: it is the new value, 5 elements:
+// 100 * n + k + 5
+pub fn stmts_block(n: U32, k: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume({
+    w.n = 3
+    move w
+  }, {
+    w = mk(5)
+    k?
+  }) + w.buf.len())
+}
+
+// a function value that takes the move: Some(1) gives 100 * n + 1
+pub fn function_value(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let h = fn(move v: W, k: U32) -> U32 uses {Alloc} {
+    v.buf.len() * 100 + k
+  }
+  var w = mk(n)
+  Some(h.({ move w }, {
+    w = mk(5)
+    o?
+  }))
+}
+
+// the whole variable is a `Buf`: Some(1) gives 100 * n + 1
+pub fn whole_buf(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  Some(consume_b({ move b }, {
+    b = Buf.zeroed(5)
+    o?
+  }))
+}
+
+// the exit is a `break` or a `continue` of the loop that holds the call; the buffers are 1 + i long, so a round gives 100 * (1 + i) + 1: 101, 201, 301, 401
+pub fn break_in_for(stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 4 {
+    var w = mk(1 + i)
+    s = s + consume({ move w }, {
+      w = mk(5)
+      if i == stop { break }
+      1
+    })
+  }
+  s
+}
+
+pub fn continue_in_for(skip: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 4 {
+    var w = mk(1 + i)
+    s = s + consume({ move w }, {
+      w = mk(5)
+      if i == skip { continue }
+      1
+    })
+  }
+  s
+}
+
+// two calls of the same form one after the other: the second takes the value (7 elements) that the first wrote back, and the first that exits leaves the function with the value in hand and both of `w`'s
+// values dropped. Some(1), Some(2) give (100 * 2 + 1) * 1000 + (100 * 7 + 2)
+pub fn question_twice(n: U32, a: Option[U32], b: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  let x = consume({ move w }, {
+    w = mk(7)
+    a?
+  })
+  let y = consume({ move w }, {
+    w = mk(5)
+    b?
+  })
+  Some(x * 1000 + y)
+}
+
+test "the direct argument: ? and return in the later argument that writes the whole back" {
+  assert show(question(2, Some(1))) == 201
+  assert show(question(2, None)) == 9999
+  assert show(question(3, Some(4))) == 304
+  assert return_in_later(2, true) == 201
+  assert return_in_later(2, false) == 3
+  assert return_in_later(4, true) == 401
+}
+
+test "the receiver, a block with statements, a function value, a Buf" {
+  assert show(receiver(2, Some(2))) == 202
+  assert show(receiver(2, None)) == 9999
+  assert show(stmts_block(2, Some(1))) == 206
+  assert show(stmts_block(3, Some(2))) == 307
+  assert show(stmts_block(2, None)) == 9999
+  assert show(function_value(2, Some(1))) == 201
+  assert show(function_value(2, None)) == 9999
+  assert show(whole_buf(3, Some(1))) == 301
+  assert show(whole_buf(3, None)) == 9999
+}
+
+test "break and continue of the loop that holds the call" {
+  assert break_in_for(9) == 1004
+  assert break_in_for(2) == 302
+  assert break_in_for(0) == 0
+  assert continue_in_for(9) == 1004
+  assert continue_in_for(1) == 803
+  assert continue_in_for(3) == 603
+}
+
+test "two calls one after the other, the second takes what the first wrote back" {
+  assert show(question_twice(2, Some(1), Some(2))) == 201 * 1000 + 702
+  assert show(question_twice(2, None, Some(2))) == 9999
+  assert show(question_twice(2, Some(1), None)) == 9999
+}

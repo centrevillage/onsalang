@@ -235,3 +235,87 @@ fn a_drop_point_of_a_choice_is_one_note() {
     let end = (src.find("b.len()\n").expect("the arm") + "b.len()\n    }".len()) as u32;
     assert_eq!(at, vec![ret, end], "{src}");
 }
+
+/// The place of the one E0601 of `src` and its notes that have a place, as
+/// (start offset, kind) in the order of the places and then of the kinds
+/// (`call` < `drop` < `drop point`): the other use that is a call, a value
+/// dropped where it is written, a point where a value is dropped.
+fn note_places(src: &str) -> (u32, Vec<(u32, &'static str)>) {
+    let a = check(src);
+    assert_eq!(codes(&a), vec![Code::E0601], "{src}");
+    let d = &a.diagnostics[0];
+    let kind = |m: &str| match m {
+        "dropped here" => "drop point",
+        m if m.contains("calls") => "call",
+        m if m.contains("dropped") => "drop",
+        m => panic!("a note of another kind: {m}"),
+    };
+    let mut notes: Vec<(u32, &'static str)> =
+        d.notes.iter().filter_map(|n| n.span.map(|s| (s.start, kind(&n.message)))).collect();
+    notes.sort_unstable();
+    (d.span.start, notes)
+}
+
+/// §8.1 (W8-06 U9g/t): the other uses of `Alloc` in the scope are notes, and
+/// a value dropped elsewhere than where it is written has a note at each
+/// point where it is dropped; two uses at different places are two notes and
+/// two uses at one place (the call that makes a temporary and the drop of
+/// the temporary, the make first) are two notes too. The one E0601 is at the
+/// first use by place: the drop of `a`, written at its name.
+#[test]
+fn the_notes_of_one_e0601_keep_each_place_and_each_kind() {
+    let src = "pub fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n) }
+
+pub fn f(k: U32) -> U32 {
+  let a = mk(k)
+  if k > 3 {
+    return 1
+  }
+  a.len() + mk(k).len()
+}
+";
+    let at = |s: &str| src.find(s).expect(s) as u32;
+    let (made, temp, exit, end) =
+        (at("mk(k)\n"), at("mk(k).len()"), at("return 1"), src.rfind('}').unwrap() as u32 + 1);
+    let (found, notes) = note_places(src);
+    assert_eq!(found, at("let a") + 4, "{src}");
+    assert_eq!(
+        notes,
+        vec![(made, "call"), (exit, "drop point"), (temp, "call"), (temp, "drop"), (end, "drop point")],
+        "{src}"
+    );
+}
+
+/// §8.1, §12.2: the points where a value is dropped are the end of its scope
+/// and each early exit, `break` and `continue` of a loop included: one note at
+/// each, whatever the number of the exits; the call that makes the value is
+/// a note of its own.
+#[test]
+fn a_value_dropped_at_each_exit_of_a_loop_has_a_note_at_each() {
+    let src = "pub fn mk(n: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(n) }
+
+pub fn g(n: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    let a = mk(i)
+    if i == 1 {
+      continue
+    }
+    if i == 3 {
+      break
+    }
+    s = s + a.len()
+  }
+  s
+}
+";
+    let at = |s: &str| src.find(s).expect(s) as u32;
+    let end = at("  }\n  s\n}") + 3;
+    let (found, notes) = note_places(src);
+    assert_eq!(found, at("let a") + 4, "{src}");
+    assert_eq!(
+        notes,
+        vec![(at("mk(i)\n"), "call"), (at("continue"), "drop point"), (at("break"), "drop point"), (end, "drop point")],
+        "{src}"
+    );
+}

@@ -502,6 +502,13 @@ fn operand(cx: &FnCx, mut x: ExprId) -> ExprId {
     x
 }
 
+/// Whether the operand `x` (its `move` let go) is written as a path: a
+/// name, or a field, an element or a tuple element of anything.
+fn path(cx: &FnCx, x: ExprId) -> bool {
+    let x = operand(cx, x);
+    matches!(cx.ast.expr(x).kind, onsa_syntax::ast::ExprKind::Path(_)) || cx.ast.place_base(x).is_some()
+}
+
 /// `x`, the lowered `e`, named when sema has a `Temp` point of it and its
 /// type has a kind of drop (of an instance at a type not to drop, none,
 /// decision 1, 3), but in the initializer of a `const` (decision 8):
@@ -611,8 +618,10 @@ impl Slot {
 /// `const` (decision 8), none ([`Waiting::put`] gives the operand).
 pub(crate) struct Waiting {
     on: bool,
-    /// Of a call (not a variant), whose `move` operands' `Move` it is (V-21):
-    /// sema lets no other operand write their places (E0702).
+    /// Of a call (not a variant), whose `move` operands written as a path
+    /// ([`path`]) its `Move` is (V-21): of a place sema lets no other
+    /// operand write (E0702), or of a value made the lowering names; not
+    /// one at a tail, a change where it is written (S-1322, R-593).
     call: bool,
     at: Span,
     stmts: Vec<Stmt>,
@@ -637,17 +646,17 @@ impl Waiting {
         Ok(Waiting { on, call, at, stmts: Vec::new(), moved: Vec::new(), from })
     }
 
-    /// The lowered operand `x`, taken as `slot` says, named here unless a
-    /// literal or a constant: one owned by a `let` (a Copy one copied: no
-    /// alias of a value a later operand may write), held when it is to drop,
-    /// the consumer given its `Move`; but the `Move` of a place a call owns
-    /// as it is (R-576), its statements (the rest a path leaves) here, the
-    /// place held; one borrowed
+    /// The lowered operand `x` (of the operand `of` as written), taken as
+    /// `slot` says, named here unless a literal or a constant: one owned by
+    /// a `let` (a Copy one copied: no alias of a value a later operand may
+    /// write), held when it is to drop, the consumer given its `Move`; but
+    /// the `Move` of a path a call owns as it is (R-576), its statements
+    /// (the rest a path leaves) here, the place held; one borrowed
     /// or written, a place of no index as it is (E0702: no other operand
     /// writes it), else by an alias (written through, of `inout`) or a
     /// `let` of its value ([`name_once`]; a temporary [`name`] holds stays
     /// its, of a `let` that owns nothing).
-    pub(crate) fn put(&mut self, lw: &mut Lowerer, cx: &mut FnCx, x: Expr, slot: Slot) -> Expr {
+    pub(crate) fn put(&mut self, lw: &mut Lowerer, cx: &mut FnCx, (of, x): (ExprId, Expr), slot: Slot) -> Expr {
         if !self.on || matches!(x.kind, ExprKind::Lit(_) | ExprKind::Const(_)) {
             return x;
         }
@@ -666,7 +675,7 @@ impl Waiting {
             ExprKind::Block(Block { value: Some(v), .. }) => v,
             _ => &x,
         };
-        if let (true, ExprKind::Move(p)) = (self.call, &tail.kind) {
+        if let (true, ExprKind::Move(p)) = (self.call && path(cx, of), &tail.kind) {
             let p = p.clone();
             let (stmts, v) = parts(x);
             self.stmts.extend(stmts);
