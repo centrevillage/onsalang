@@ -1,0 +1,103 @@
+# flow_ref 1 source=tests/spec/flow_semantics/caret_let_at_combos.onsa tests=24 evaluated=24 unavailable=0 skipped=0 waiting=0
+@ s5: the binding y of (k, k) at sample is read as ^y (0 26 27 28 29 30 31 32)
+render caret_let_at_combos.s5 sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 26 27 28 29 30 31 32]
+@ s5: reset takes the stored value back and keeps 100 / ^y of init (blocks of 3 frames, reset before the third)
+init 0 caret_let_at_combos.s5 sr=0x41000000 cfg k=4
+process 0 frames=3 in x=[1 2 3]
+out=[0 26 27]
+process 0 frames=3 in x=[1 2 3]
+out=[28 26 27]
+reset 0
+process 0 frames=3 in x=[1 2 3]
+out=[0 26 27]
+@ s5: 100 / ^y of a binding of k is a part of init: f.init alone panics
+init 0 caret_let_at_combos.s5 sr=0x41000000 cfg k=0
+panic init
+@ s5b: the binding of bl is the value of the block at every frame (0 21 22 | 23 11 12 | 13 6 7 | 8 3 4)
+init 0 caret_let_at_combos.s5b sr=0x41000000
+process 0 params bl=5 frames=3 in x=[1 2 3]
+out=[0 21 22]
+process 0 params bl=10 frames=3 in x=[1 2 3]
+out=[23 11 12]
+process 0 params bl=20 frames=3 in x=[1 2 3]
+out=[13 6 7]
+process 0 params bl=40 frames=3 in x=[1 2 3]
+out=[8 3 4]
+@ s5b: the binding of bl is not of init: f.init does not panic
+init 0 caret_let_at_combos.s5b sr=0x41000000
+@ s5b: a call of 0 frames panics with bl = 0
+render caret_let_at_combos.s5b sr=0x41000000 params bl=0 in x=[]
+panic block
+@ s12: the lane 1 of par with ^y + i is 20 (0 21 22 23 24 25 26 27)
+render caret_let_at_combos.s12 sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 21 22 23 24 25 26 27]
+@ s12: the lane 0 divides by 0 when k = 0, in init
+init 0 caret_let_at_combos.s12 sr=0x41000000 cfg k=0
+panic init
+@ s13: a delay in a delay (0 1 27 28 29 30 31 32)
+render caret_let_at_combos.s13 sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 1 27 28 29 30 31 32]
+@ s13: the value of the inner delay is the same over blocks, and reset gives the start again (0 1 27 | 28 26 27 | 0 1 27)
+init 0 caret_let_at_combos.s13 sr=0x41000000 cfg k=4
+process 0 frames=3 in x=[1 2 3]
+out=[0 1 27]
+process 0 frames=3 in x=[1 2 3]
+out=[28 26 27]
+reset 0
+process 0 frames=3 in x=[1 2 3]
+out=[0 1 27]
+@ s13: f.init alone panics when k = 0
+init 0 caret_let_at_combos.s13 sr=0x41000000 cfg k=0
+panic init
+@ s13b: three delays deep (0 1 2 28 29 30 31 32)
+render caret_let_at_combos.s13b sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 1 2 28 29 30 31 32]
+@ s13b: f.init alone panics when k = 0
+init 0 caret_let_at_combos.s13b sr=0x41000000 cfg k=0
+panic init
+@ sw: the part that when~ keeps stopped at the first frame (0 0 27 28 29 30 31 32)
+render caret_let_at_combos.sw sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 0 27 28 29 30 31 32]
+@ sw: init of a part panics when k = 0, also for the part that is stopped at the first frame
+init 0 caret_let_at_combos.sw sr=0x41000000 cfg k=0
+panic init
+@ swb: a part that never runs gives 0 at every frame
+render caret_let_at_combos.swb sr=0x41000000 params bl=5 in x=[1 2 3 4 5 6 7 8]
+out=[0 0 0 0 0 0 0 0]
+@ swb: a part that never runs is not of init: f.init does not panic
+init 0 caret_let_at_combos.swb sr=0x41000000
+@ swb: the block stage of a part that never runs panics with bl = 0, with frames
+render caret_let_at_combos.swb sr=0x41000000 params bl=0 in x=[1 2 3 4 5 6 7 8]
+panic block
+@ swb: the block stage of a part that never runs panics with bl = 0, in a call of 0 frames
+render caret_let_at_combos.swb sr=0x41000000 params bl=0 in x=[]
+panic block
+@ sr: reset_if~ keeps 100 / ^y of init (0 0 27 28 29 30 31 32)
+render caret_let_at_combos.sr sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 0 27 28 29 30 31 32]
+@ srb: reset_if~ with the value of each block ([0 0 22] [23 0 12] [13 0 7] [8 0 4])
+init 0 caret_let_at_combos.srb sr=0x41000000
+process 0 params bl=5 frames=3 in x=[1 2 3]
+out=[0 0 22]
+process 0 params bl=10 frames=3 in x=[1 2 3]
+out=[23 0 12]
+process 0 params bl=20 frames=3 in x=[1 2 3]
+out=[13 0 7]
+process 0 params bl=40 frames=3 in x=[1 2 3]
+out=[8 0 4]
+@ sd: a part in .down~(2) holds its output for two frames (0 0 25 25 26 26 27 27)
+render caret_let_at_combos.sd sr=0x41000000 cfg k=4 in x=[1 2 3 4 5 6 7 8]
+out=[0 0 25 25 26 26 27 27]
+@ sd: the grid of .down~(2) goes on over blocks of 3 frames and starts again at reset (0 0 25 | 25 26 26 | 0 0 25)
+init 0 caret_let_at_combos.sd sr=0x41000000 cfg k=4
+process 0 frames=3 in x=[1 2 3]
+out=[0 0 25]
+process 0 frames=3 in x=[1 2 3]
+out=[25 26 26]
+reset 0
+process 0 frames=3 in x=[1 2 3]
+out=[0 0 25]
+@ sd: 100 / ^y inside .down~(2) is a part of init: f.init alone panics when k = 0
+init 0 caret_let_at_combos.sd sr=0x41000000 cfg k=0
+panic init

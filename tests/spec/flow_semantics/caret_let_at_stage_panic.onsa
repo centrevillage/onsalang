@@ -8,8 +8,7 @@
 // (`k` is an input of `init`), and `^y` counts as a name of such a `let`: `100 / ^y` in the first argument of a delay is an expression of `init`, the same as when `y` is read (`prev~(x + 100 / y)`). With `k = 0` its
 // division by zero is a panic of `init`: `f.init` alone panics, and so does a call of 0 frames. The same for `k at block` (the value is of `init` too), for `let z = y + 0` read as `^z`, for the part of the events
 // (`m + 100 / ^y`, `y` of `k at block`), and for a `bl at sample` of `block` (a call of 0 frames panics, `init` does not). The forms that keep their stage (a condition of `sample`) are in
-// flow_semantics/caret_let_at_stage_controls.onsa; the values with a `k` that does not panic are there too. This file is in flow_clock/ and not in flow_semantics/ (as is caret_let_at_slow_values.onsa) until S-1326 is
-// in: `flow_ref` compares every case of flow_semantics/ with the interpreter and cannot list a case as pending. The evaluator gives `init` (`block` for a2) at each of these calls.
+// flow_semantics/caret_let_at_stage_controls.onsa; the values with a `k` that does not panic are there too. `flow_ref` compares every case of this directory with the interpreter, and the evaluator gives `init` (`block` for a2) at each of these calls.
 
 const GS: [U32; 3] = [1, 2, 3]
 const NONE: [U32; 0] = []

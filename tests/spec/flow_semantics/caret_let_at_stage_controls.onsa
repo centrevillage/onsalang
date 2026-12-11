@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.3", "§9.2"]
 
-// S-1326 (§11.3), the forms next to flow_clock/caret_let_at_stage_panic.onsa whose stage does not change. `let y: U32 = k at sample` read as `^y` in `prev~(x + 100 / ^y)` gives the values of the same `let` read as `y`
+// S-1326 (§11.3), the forms next to flow_semantics/caret_let_at_stage_panic.onsa whose stage does not change. `let y: U32 = k at sample` read as `^y` in `prev~(x + 100 / ^y)` gives the values of the same `let` read as `y`
 // (the delay gives the stored value of the sample before, the first is 0: x = 1 2 3 and `100 / 4 = 25` give 0 26 27), and with `k = 0` a call of frames panics (at `init`, inside the call). A `let` that has no `at` (S-1244) is of `init` as before.
 // The position of a condition is decided by the clock of the condition, `at` counted ("条件が決まる段は、…条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方である。`let` の名前を条件にしても同じである"):
 // `y` has the clock `sample`, so `if x > 0 { x + 100 / ^y }` and `if ^y == 0 { x + 100 / ^y }` evaluate their branch where the condition holds, at the frame: `init` and a call of 0 frames do not panic, the first frame that takes the branch does.

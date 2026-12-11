@@ -4,7 +4,7 @@
 // spec = ["§5.2", "§7", "§3.5", "§5.4", "§12.2"]
 
 // W8-06 U9g/t (R-593), the forms around values/arg_tail_move_rewrite_exit_run.onsa that run now, in the reading (a) of S-1329 (a `move` at the end of a block in one argument and a write-back of the whole
-// in a later argument do not overlap; if it is decided to be (b), the forms that write back here are E0702 and move to a negative case). The same values as there, worked out by hand (`mk(n)` has a buffer
+// in a later argument do not overlap: S-1329 (a), §5.2 "引数の中の変更どうしは…", so the forms that write back here run and are not E0702). The same values as there, worked out by hand (`mk(n)` has a buffer
 // of `n` elements, `consume(move w, k)` gives `100 * <the length of the buffer it takes> + k`): the program is written with the old value taken out in a `let` first (§3.5: the arguments are evaluated from
 // left to right, so the old value is out of `w` before the later argument writes the new one), the write-back with no exit in the later argument, and the exit with no write-back. The interpreter's count
 // of the `Buf`s that are not dropped is 0 after each test.

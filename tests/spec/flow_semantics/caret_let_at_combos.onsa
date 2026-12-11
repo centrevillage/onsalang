@@ -1,0 +1,288 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.6", "§11.9", "§11.10"]
+
+// S-1326 (§11.3: "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段…の式として扱う。数える値は、…それらだけで決まる `let` の名前とパターンの束縛（`^名前` で読むものと、…を含む）"),
+// the forms where a `^y` of `let y: U32 = k at sample` (or `bl at sample`) meets another part of the language: a destructured binding, an index of `par`, a delay in a delay, a part that `.when~` stops, `reset_if~`
+// and the generated `reset`, and a part inside `.down~(2)`. `100 / ^y` is a value of the stage of `y` (`init` for `k`, `block` for `bl`) in all of them, so the values are the ones of `y` read as `y`, and a division
+// by zero is a panic of that stage: of `init` (`f.init` alone panics, also for a part that never runs), of `block` (a call of 0 frames panics, `init` does not, also for a part that `.when~` keeps stopped,
+// §11.10 "一度も動いていないインスタンスの `block` の式も評価され、panic しうる"). Every number is worked out by hand: `prev~(e)` gives the value stored at the frame before (the first is 0), x = 1 2 3 … 8, k = 4 (so
+// `100 / ^y` is 25), `GS` is the input. `reset` takes the stored values back to 0 and keeps the values of `init` (`k`), and `reset_if~` does the same for the part it is on (§11.10 "`init` のクロックの値は保ち").
+
+const GS: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+const NONE: [U32; 0] = []
+
+// A5: a binding of a pattern. 0 26 27 28 29 30 31 32 (x + 25 of the frame before).
+pub flow s5(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let (y, _): (U32, U32) = (k, k) at sample
+  q
+}
+
+// the same with the value of `block` (bl = 5 10 20 40 in blocks of 3 frames: 100 / bl = 20 10 5 2, stored 1 + 20, 2 + 20, 3 + 20 | 1 + 10, … and the first frame of a block gives the last stored).
+pub flow s5b(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let (y, _): (U32, U32) = (bl, bl) at sample
+  q
+}
+
+// A12: a lane of `par` with the index mixed in: lane 1 is 100 / (4 + 1) = 20, so 0 21 22 23 24 25 26 27.
+pub flow s12(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + (par i in 0 ..< 2 { 100 / (^y + i) })[1])
+  let y: U32 = k at sample
+  q
+}
+
+// A13: a delay in a delay. The inner one stores 25 at every frame, so it gives 0 25 25 …; x[n - 1] + inner[n - 1] is 0 1 27 28 29 30 31 32.
+pub flow s13(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + prev~((100 / ^y) at sample))
+  let y: U32 = k at sample
+  q
+}
+
+// three deep: the middle one gives 0 0 25 25 …, so x[n - 1] + that[n - 1] is 0 1 2 28 29 30 31 32.
+pub flow s13b(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + prev~(prev~(100 / ^y)))
+  let y: U32 = k at sample
+  q
+}
+
+// `.when~` keeps the part stopped at the frame 0 (x = 1): the held output is `T.default()` = 0; it runs from the frame 1, where it gives its first stored value 0, then 27 28 …: 0 0 27 28 29 30 31 32.
+flow swp(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = k at sample
+  q
+}
+
+pub flow sw(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  swp~(x, k).when~(x > 1)
+}
+
+// a part that never runs (`x > 100` is never true): its output is 0 at every frame, its `block` stage is still evaluated.
+flow swbp(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = bl at sample
+  q
+}
+
+pub flow swb(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  swbp~(x, bl).when~(x > 100)
+}
+
+// `reset_if~(x == 2)` takes the stored value back to 0 before the frame 1 (it gives 0 there) and keeps the 25 (a value of `init`): 0 0 27 28 29 30 31 32.
+pub flow sr(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y).reset_if~(x == 2)
+  let y: U32 = k at sample
+  q
+}
+
+// the same with the value of `block`, 100 / bl = 20 10 5 2: [0 0 22] [23 0 12] [13 0 7] [8 0 4] (the value stored at the last frame of a block comes to the first frame of the next).
+pub flow srb(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x + 100 / ^y).reset_if~(x == 2)
+  let y: U32 = bl at sample
+  q
+}
+
+// `.down~(2)`: the part ticks at the frames 0 2 4 6 …, with `sample_tick()` 0 1 2 3 there (§11.4), and gives 0 25 26 27 …; the output holds until the next tick: 0 0 25 25 26 26 27 27.
+flow sdp(k: U32 at init) -> U32 at sample {
+  let q = prev~(sample_tick() + ((100 / ^y) at sample))
+  let y: U32 = k at sample
+  q
+}
+
+pub flow sd(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  x * 0 + (sdp~(k).down~(2) at sample)
+}
+
+test "s5: the binding y of (k, k) at sample is read as ^y (0 26 27 28 29 30 31 32)" {
+  let a = s5.render(s5.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 26, 27, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "s5: reset takes the stored value back and keeps 100 / ^y of init (blocks of 3 frames, reset before the third)" {
+  var st = s5.init(s5.Config { k: 4 }, 8.0)
+  let e: [U32; 9] = [0, 26, 27, 28, 26, 27, 0, 26, 27]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 2 {
+    var o: [U32; 3] = [0, 0, 0]
+    s5.process(inout st, xs, inout o)
+    for i in 0 ..< 3 {
+      assert o[i] == e[3 * b + i]
+    }
+  }
+  s5.reset(inout st)
+  var o2: [U32; 3] = [0, 0, 0]
+  s5.process(inout st, xs, inout o2)
+  for i in 0 ..< 3 {
+    assert o2[i] == e[6 + i]
+  }
+}
+
+test "s5: 100 / ^y of a binding of k is a part of init: f.init alone panics" {
+  let _ = s5.init(s5.Config { k: 0 }, 8.0) //~ PANIC "s5: 100 / ^y of a binding of k is a part of init: f.init alone panics"
+}
+
+test "s5b: the binding of bl is the value of the block at every frame (0 21 22 | 23 11 12 | 13 6 7 | 8 3 4)" {
+  var st = s5b.init(8.0)
+  let e: [U32; 12] = [0, 21, 22, 23, 11, 12, 13, 6, 7, 8, 3, 4]
+  let bls: [U32; 4] = [5, 10, 20, 40]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 4 {
+    var o: [U32; 3] = [0, 0, 0]
+    s5b.process(inout st, s5b.Params { bl: bls[b] }, xs, inout o)
+    for i in 0 ..< 3 {
+      assert o[i] == e[3 * b + i]
+    }
+  }
+}
+
+test "s5b: the binding of bl is not of init: f.init does not panic" {
+  let _ = s5b.init(8.0)
+}
+
+test "s5b: a call of 0 frames panics with bl = 0" {
+  let _ = s5b.render(s5b.Params { bl: 0 }, NONE, 8.0) //~ PANIC "s5b: a call of 0 frames panics with bl = 0"
+}
+
+test "s12: the lane 1 of par with ^y + i is 20 (0 21 22 23 24 25 26 27)" {
+  let a = s12.render(s12.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 21, 22, 23, 24, 25, 26, 27]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "s12: the lane 0 divides by 0 when k = 0, in init" {
+  let _ = s12.init(s12.Config { k: 0 }, 8.0) //~ PANIC "s12: the lane 0 divides by 0 when k = 0, in init"
+}
+
+test "s13: a delay in a delay (0 1 27 28 29 30 31 32)" {
+  let a = s13.render(s13.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 1, 27, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "s13: the value of the inner delay is the same over blocks, and reset gives the start again (0 1 27 | 28 26 27 | 0 1 27)" {
+  var st = s13.init(s13.Config { k: 4 }, 8.0)
+  let e: [U32; 9] = [0, 1, 27, 28, 26, 27, 0, 1, 27]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 2 {
+    var o: [U32; 3] = [0, 0, 0]
+    s13.process(inout st, xs, inout o)
+    for i in 0 ..< 3 {
+      assert o[i] == e[3 * b + i]
+    }
+  }
+  s13.reset(inout st)
+  var o2: [U32; 3] = [0, 0, 0]
+  s13.process(inout st, xs, inout o2)
+  for i in 0 ..< 3 {
+    assert o2[i] == e[6 + i]
+  }
+}
+
+test "s13: f.init alone panics when k = 0" {
+  let _ = s13.init(s13.Config { k: 0 }, 8.0) //~ PANIC "s13: f.init alone panics when k = 0"
+}
+
+test "s13b: three delays deep (0 1 2 28 29 30 31 32)" {
+  let a = s13b.render(s13b.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 1, 2, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "s13b: f.init alone panics when k = 0" {
+  let _ = s13b.init(s13b.Config { k: 0 }, 8.0) //~ PANIC "s13b: f.init alone panics when k = 0"
+}
+
+test "sw: the part that when~ keeps stopped at the first frame (0 0 27 28 29 30 31 32)" {
+  let a = sw.render(sw.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 0, 27, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "sw: init of a part panics when k = 0, also for the part that is stopped at the first frame" {
+  let _ = sw.init(sw.Config { k: 0 }, 8.0) //~ PANIC "sw: init of a part panics when k = 0, also for the part that is stopped at the first frame"
+}
+
+test "swb: a part that never runs gives 0 at every frame" {
+  let a = swb.render(swb.Params { bl: 5 }, GS, 8.0)
+  for i in 0 ..< 8 {
+    assert a.out[i] == 0
+  }
+}
+
+test "swb: a part that never runs is not of init: f.init does not panic" {
+  let _ = swb.init(8.0)
+}
+
+test "swb: the block stage of a part that never runs panics with bl = 0, with frames" {
+  let _ = swb.render(swb.Params { bl: 0 }, GS, 8.0) //~ PANIC "swb: the block stage of a part that never runs panics with bl = 0, with frames"
+}
+
+test "swb: the block stage of a part that never runs panics with bl = 0, in a call of 0 frames" {
+  let _ = swb.render(swb.Params { bl: 0 }, NONE, 8.0) //~ PANIC "swb: the block stage of a part that never runs panics with bl = 0, in a call of 0 frames"
+}
+
+test "sr: reset_if~ keeps 100 / ^y of init (0 0 27 28 29 30 31 32)" {
+  let a = sr.render(sr.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 0, 27, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "srb: reset_if~ with the value of each block ([0 0 22] [23 0 12] [13 0 7] [8 0 4])" {
+  var st = srb.init(8.0)
+  let e: [U32; 12] = [0, 0, 22, 23, 0, 12, 13, 0, 7, 8, 0, 4]
+  let bls: [U32; 4] = [5, 10, 20, 40]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 4 {
+    var o: [U32; 3] = [0, 0, 0]
+    srb.process(inout st, srb.Params { bl: bls[b] }, xs, inout o)
+    for i in 0 ..< 3 {
+      assert o[i] == e[3 * b + i]
+    }
+  }
+}
+
+test "sd: a part in .down~(2) holds its output for two frames (0 0 25 25 26 26 27 27)" {
+  let a = sd.render(sd.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 0, 25, 25, 26, 26, 27, 27]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "sd: the grid of .down~(2) goes on over blocks of 3 frames and starts again at reset (0 0 25 | 25 26 26 | 0 0 25)" {
+  var st = sd.init(sd.Config { k: 4 }, 8.0)
+  let e: [U32; 9] = [0, 0, 25, 25, 26, 26, 0, 0, 25]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 2 {
+    var o: [U32; 3] = [0, 0, 0]
+    sd.process(inout st, xs, inout o)
+    for i in 0 ..< 3 {
+      assert o[i] == e[3 * b + i]
+    }
+  }
+  sd.reset(inout st)
+  var o2: [U32; 3] = [0, 0, 0]
+  sd.process(inout st, xs, inout o2)
+  for i in 0 ..< 3 {
+    assert o2[i] == e[6 + i]
+  }
+}
+
+test "sd: 100 / ^y inside .down~(2) is a part of init: f.init alone panics when k = 0" {
+  let _ = sd.init(sd.Config { k: 0 }, 8.0) //~ PANIC "sd: 100 / ^y inside .down~(2) is a part of init: f.init alone panics when k = 0"
+}

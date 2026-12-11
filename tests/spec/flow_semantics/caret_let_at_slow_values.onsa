@@ -10,7 +10,7 @@
 // a17: k = 4, x = 1 2 3 …, `x + 25` stored, `reset_if~(x == 2)` takes the delay back to 0 at the frame with x = 2: 0 0 27 28 29 30 31 32. a21: x <= 2 stores x, x > 2 stores x + 25: 0 1 2 28 29 30 31 32. a18: `pick(k)` has the `v` of k + 1 = 5: 0 6 7.
 // a19: `bl` = 5 10 20 40 in 4 blocks of 3 frames, stored 2 * bl: 0 10 10 | 10 20 20 | 20 40 40 | 40 80 80, the packed value `fa + 1000 * fb + 1000000 * fc` is e * 1001001 where fa is `(^y * 2) at sample`, fb the bare
 // `(^y at sample) * 2` and fc the part that is a `let t = y * 2` read as `^t at sample` (`y` is the same value). a22 only has to check (the ratio 2^31 of the clock is of a value of `init`).
-// It is in flow_clock/ for the reason of caret_let_at_stage_panic.onsa (the checker rejects a18, a21 and a22 today, so `flow_ref` cannot read it); the evaluator gives these values for a17 and a19.
+// The evaluator (`flow_ref`) gives these values for a17 and a19 and compares them with the interpreter; a18, a21 and a22 have no stage to check, they only have to pass the checker.
 
 const GS: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
 const GS3: [U32; 3] = [1, 2, 3]
