@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use onsa_core::prim::Prim;
-use onsa_core::walk::{walk_block, walk_expr};
+use onsa_core::walk::{built_block, built_expr};
 use onsa_core::{Expr, ExprKind, FnId, Module, Reach};
 use onsa_diag::Diagnostic;
 use onsa_diag::unsupported::Feature;
@@ -57,14 +57,14 @@ pub(crate) fn check(m: &Module, reach: &Reach) -> (Vec<Diagnostic>, BTreeSet<FnI
     for &id in &reach.fns {
         let before = out.len();
         if let Some(b) = &m.fn_(id).body {
-            walk_block(b, &mut |e| look(&mut out, e));
+            built_block(b, &mut |e| look(&mut out, e));
         }
         if out.len() > before {
             fns.insert(id);
         }
     }
     for &c in &reach.consts {
-        walk_expr(&m.const_(c).init, &mut |e| look(&mut out, e));
+        built_expr(&m.const_(c).init, &mut |e| look(&mut out, e));
     }
     (out, fns)
 }

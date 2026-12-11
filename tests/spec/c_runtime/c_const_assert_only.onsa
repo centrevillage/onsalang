@@ -1,0 +1,137 @@
+// onsa.toml
+// [package]
+// name = "c_const_assert_only"
+// edition = "2026"
+//
+// [export]
+// prefix = "ccao_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§13.4", "§15.2", "§6.6"]
+//
+// [[test.host]]
+// name = "a const read only by a true assert"
+// target = "host"
+// fn = "c_const_assert_only.holds"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 5 },
+// ]
+//
+// [[test.host]]
+// name = "a const read only by a false assert"
+// target = "host"
+// fn = "c_const_assert_only.fails"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "a const read only by an assert, the const is a field of a const of a struct type"
+// target = "host"
+// fn = "c_const_assert_only.via_init"
+// steps = [
+//   { call = "fn", args = { x = 9 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "a const read only by an assert in a callee"
+// target = "host"
+// fn = "c_const_assert_only.via_callee"
+// steps = [
+//   { call = "fn", args = { x = 9 }, status = 0, result = 10 },
+// ]
+//
+// [[test.host]]
+// name = "a const read only by an assert in a function that a flow calls"
+// target = "host"
+// flow = "c_const_assert_only.pass"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [0.5, -1.0, 2.0], status = 0, output = [0.5, -1.0, 2.0] },
+// ]
+
+// A `const` that the program reads only in the values that an `assert` shows (spec §13.4, §15.2, §6.6).
+// `assert K == 3` compares two values that the build knows (§6.6), so the check is decided when the C is made:
+// nothing in the C reads `K`. Spec §13.4 promises that the C made from a program that passes the check gives no
+// warning under `-Wall -Wextra -pedantic`, so a host that builds with `-Werror` accepts it: a `static const` for
+// `K` that no C code reads is a warning (`-Wunused-const-variable`), and the harness builds this C with `-Werror`.
+// The source is valid and its meaning is plain (§15.2 says the `const` is reached from the export, and the
+// interpreter reads it in the message of a failed `assert`), so the generated C is what must not warn.
+//
+//   holds       `assert K == 3` is true: the value is x
+//   fails       `assert K == 4` is false: the call panics (§9.2: the status of the call is 1 under `poison`)
+//   via_init    `FIRST` is the field of a `const` of a struct type (`BASE.a`, 1); the assert reads only `FIRST`,
+//               and the struct `const` is read by no code, so the C names neither: x
+//   via_callee  the `assert` is in a function that the export calls: that function's result plus 1
+//   pass        a flow whose `process` calls an `rt` function with the `assert`: the output is the input
+//               (an `assert` itself is not allowed in the body of a flow, §11.2)
+
+const K: U32 = 3
+const NEVER: U32 = 3
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+const BASE: Pair = Pair { a: 1, b: 2 }
+const FIRST: U32 = BASE.a
+const N: U32 = 8
+const G: U32 = 3
+
+@export
+pub fn holds(x: U32) -> U32 {
+  assert K == 3
+  x
+}
+
+@export
+pub fn fails(x: U32) -> U32 {
+  assert NEVER == 4
+  x
+}
+
+@export
+pub fn via_init(x: U32) -> U32 {
+  assert FIRST == 1
+  x
+}
+
+fn need(x: U32) -> U32 {
+  assert N == 8
+  x
+}
+
+@export
+pub fn via_callee(x: U32) -> U32 {
+  need(x) + 1
+}
+
+rt fn check_gain(x: F32) -> F32 {
+  assert G == 3
+  x
+}
+
+@export
+pub flow pass(x: F32 at sample) -> F32 at sample {
+  check_gain(x)
+}
+
+test "the values" {
+  assert holds(5) == 5
+  assert via_init(9) == 9
+  assert via_callee(9) == 10
+}
+
+test "a false assert on a const panics" {
+  let y = fails(5) //~ PANIC "a false assert on a const panics"
+  assert y == 5
+}

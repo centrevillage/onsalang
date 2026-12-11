@@ -911,4 +911,144 @@ mod tests {
             assert!((0..=255).contains(&n));
         }
     }
+
+    /// The package of `the_flows_that_reach_a_transcendental`: one flow for each way that §13.4 says a flow does or
+    /// does not reach a transcendental primitive (the source of the build is `REACH`).
+    const REACH: &str = r#"use std.math.{abs, cos, exp, floor, max, min, sin, sqrt}
+
+const K: F32 = sin(0.5)
+
+pub struct Holder {
+  gain: F32,
+  curve: rt fn(F32) -> F32,
+}
+
+rt fn decay(x: F32) -> F32 {
+  exp(x)
+}
+
+rt fn plain(x: F32) -> F32 {
+  x + 1.0
+}
+
+rt fn wrap[T: Float](x: T) -> T {
+  exp(x)
+}
+
+rt fn apply(f: rt fn(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+rt fn through_value(x: F32) -> F32 {
+  apply(decay, x)
+}
+
+rt fn through_closure(x: F32) -> F32 {
+  apply(fn(y) { sin(y) }, x)
+}
+
+rt fn formed_only(x: F32) -> F32 {
+  let h = Holder { gain: 2.0, curve: decay }
+  x * h.gain
+}
+
+pub flow in_process(x: F32 at sample) -> F32 at sample {
+  sin(x)
+}
+
+pub flow in_a_branch(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 { sin(x) } else { x }
+}
+
+pub flow in_an_rt_fn(x: F32 at sample) -> F32 at sample {
+  decay(x)
+}
+
+pub flow in_a_generic(x: F32 at sample) -> F32 at sample {
+  wrap(x)
+}
+
+flow inner(x: F32 at sample) -> F32 at sample {
+  cos(x)
+}
+
+pub flow in_an_instance(x: F32 at sample) -> F32 at sample {
+  inner~(x)
+}
+
+pub flow in_init(x: F32 at sample, f0: F32 at init) -> F32 at sample {
+  let w = sin(f0)
+  x * w
+}
+
+pub flow in_block(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block) -> F32 at sample {
+  let c = exp(g)
+  x * c
+}
+
+pub flow in_a_value(x: F32 at sample) -> F32 at sample {
+  through_value(x)
+}
+
+pub flow in_a_closure(x: F32 at sample) -> F32 at sample {
+  through_closure(x)
+}
+
+pub flow in_a_value_not_called(x: F32 at sample) -> F32 at sample {
+  formed_only(x)
+}
+
+pub flow exact_ops(x: F32 at sample) -> F32 at sample {
+  max(min(abs(floor(sqrt(x))), 4.0), 0.0)
+}
+
+pub flow unreached(x: F32 at sample) -> F32 at sample {
+  plain(x)
+}
+
+pub flow reads_a_const(x: F32 at sample) -> F32 at sample {
+  x + K
+}
+"#;
+
+    /// §13.4: the judgment is per flow, from the entries of the flow ("Core の到達解析で超越関数のプリミティブに到達する
+    /// flow は全ての出力を許容誤差で、到達しない flow はビット一致で比べる"). `exp exp2 log log2 sin cos tan tanh pow` are
+    /// the transcendental ones; `sqrt floor ceil trunc round abs min max` are exact (the first paragraph of §13.4).
+    /// "Reach" is the one of §15.2: the functions and the `const` that the entries read, the instances of the flows
+    /// they make, and the functions used as values (§6.1). One build for all the rows.
+    #[test]
+    fn the_flows_that_reach_a_transcendental() {
+        // (flow, whether it reaches one, where the text says so)
+        let rows: &[(&str, bool, &str)] = &[
+            ("in_process", true, "`sin` in `process`"),
+            ("in_a_branch", true, "`sin` in one arm of an `if` in `process`"),
+            ("in_an_rt_fn", true, "`process` calls an `rt fn` that calls `exp`"),
+            ("in_a_generic", true, "`process` calls a generic `rt fn` that calls `exp`"),
+            ("in_an_instance", true, "the flow makes an instance of a flow that calls `cos`"),
+            ("in_init", true, "`sin` of an `init` input: only the `init` stage reaches it (the unit is the flow)"),
+            ("in_block", true, "`exp` of a `block` input: only the `block` stage reaches it"),
+            ("in_a_value", true, "an `rt fn` passes a function value to one that calls it; `exp` is in the value"),
+            ("in_a_closure", true, "an `rt fn` passes an anonymous function that calls `sin`"),
+            ("in_a_value_not_called", true, "an `rt fn` makes a function value (a field) that nothing calls"),
+            ("exact_ops", false, "`sqrt`, `floor`, `abs`, `min`, `max` only"),
+            ("unreached", false, "`decay` (with `exp`) is in the module, and this flow does not reach it"),
+            // SPEC-GAP(S-1336): §13.4 and §15.2 do not say whether a transcendental in the initializer of a `const` that the flow reads counts; the reading here is (2) of the register: it does not (the initializer is evaluated at build time, §6.6, and the harness judges the module after it).
+            (
+                "reads_a_const",
+                false,
+                "reads `const K: F32 = sin(0.5)`: the initializer is evaluated at build time (§6.6)",
+            ),
+        ];
+        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        let out = build(REACH, &names);
+        for &(name, want, why) in rows {
+            let meta = out
+                .module
+                .flows
+                .iter()
+                .find(|f| f.name == format!("m.{name}"))
+                .unwrap_or_else(|| panic!("no flow `{name}`"));
+            assert_eq!(reaches_transcendental(&out.module, meta), want, "{name}: {why}");
+        }
+    }
 }

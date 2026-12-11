@@ -13,7 +13,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
-            ExprKind::Const(c) => Ok(self.cx.const_names.get(c).cloned().ok_or_else(|| internal("unknown const"))?),
+            ExprKind::Const(c) => {
+                self.cx.consts_named.insert(*c);
+                Ok(self.cx.const_names.get(c).cloned().ok_or_else(|| internal("unknown const"))?)
+            }
             // V-27: of a `Let`, which declares its local alone (`Self::declare`).
             ExprKind::Unset => Err(internal("an `Unset` not the initializer of a `Let`")),
             ExprKind::Unary(op, x) => {
@@ -209,15 +212,16 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 (if c.ptr { format!("*{}", c.name) } else { c.name.clone() }, c.ptr)
             }
             ExprKind::Cmp { op, lhs, rhs } => {
-                let ops = self.operands(&[lhs, rhs])?;
                 // One the types decide, left as an operand does something
                 // (R-541): its operands evaluated, not compared, so that no
-                // C compiler warns (`-Wtype-limits`).
+                // C compiler warns (`-Wtype-limits`). A steady one is not
+                // written, so a `const` there is not named (R-596).
                 if let Some(v) = onsa_core::lower::fold::decided(self.cx.m, *op, lhs, rhs) {
-                    let kept = [lhs, rhs].into_iter().zip(&ops).filter(|(x, _)| !steady(x));
-                    let voids: String = kept.map(|(_, s)| format!("(void)({s}), ")).collect();
+                    let kept = [lhs, rhs].into_iter().filter(|x| !steady(x));
+                    let voids = kept.map(|x| Ok(format!("(void)({}), ", self.expr(x)?))).collect::<R<String>>()?;
                     return Ok(Some((format!("({voids}{v})"), false)));
                 }
+                let ops = self.operands(&[lhs, rhs])?;
                 let c = match op {
                     CmpOp::Eq => "==",
                     CmpOp::Ne => "!=",

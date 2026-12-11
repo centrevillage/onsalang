@@ -1,0 +1,113 @@
+// onsa.toml
+// [package]
+// name = "c_const_assert_kept"
+// edition = "2026"
+//
+// [export]
+// prefix = "ccak_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§13.4", "§15.2", "§6.6"]
+//
+// [[test.host]]
+// name = "a const that an assert and a value both read"
+// target = "host"
+// fn = "c_const_assert_kept.both"
+// steps = [
+//   { call = "fn", args = { x = 2 }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "a const read by an assert in one function and by a value in another"
+// target = "host"
+// fn = "c_const_assert_kept.times"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 24 },
+// ]
+//
+// [[test.host]]
+// name = "an assert on the fields of a const of a struct type"
+// target = "host"
+// fn = "c_const_assert_kept.fields"
+// steps = [
+//   { call = "fn", args = { x = 9 }, status = 0, result = 9 },
+// ]
+//
+// [[test.host]]
+// name = "a flow whose function reads a const in an assert and in its value"
+// target = "host"
+// flow = "c_const_assert_kept.scale"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [0.5, -1.0, 2.0], status = 0, output = [1.0, -2.0, 4.0] },
+// ]
+
+// The side of `c_const_assert_only` where the name of the `const` stays in the C (spec §13.4, §15.2, §6.6): a
+// `const` that the program reads in an `assert` and also in a value that is computed, and a `const` of a struct
+// type that the build does not fold a comparison of its fields on. The C reads each `const`, so it names it, and
+// the C compiles without a warning under `-Wall -Wextra -Werror -pedantic` (§13.4). The values are worked out
+// from the source: `L` is 5, `M` is 6, `GAIN` is 2.0.
+//
+//   both    `x + L`: 2 + 5 = 7
+//   times   `x * M`: 4 * 6 = 24 (the `assert M == 6` is in `check_m`)
+//   fields  the fields of `PAIR` (1 and 2) are compared to 1 and 2: x
+//   scale   a flow that calls an `rt` function: each input times `GAIN` (an `assert` is not allowed in the body
+//           of a flow, §11.2)
+
+const L: U32 = 5
+const M: U32 = 6
+const GAIN: F32 = 2.0
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+const PAIR: Pair = Pair { a: 1, b: 2 }
+
+@export
+pub fn both(x: U32) -> U32 {
+  assert L == 5
+  x + L
+}
+
+fn check_m(x: U32) -> U32 {
+  assert M == 6
+  x
+}
+
+@export
+pub fn times(x: U32) -> U32 {
+  check_m(x) * M
+}
+
+@export
+pub fn fields(x: U32) -> U32 {
+  assert PAIR.a == 1
+  assert PAIR.b == 2
+  x
+}
+
+rt fn scaled(x: F32) -> F32 {
+  assert GAIN == 2.0
+  x * GAIN
+}
+
+@export
+pub flow scale(x: F32 at sample) -> F32 at sample {
+  scaled(x)
+}
+
+test "the values" {
+  assert both(2) == 7
+  assert times(4) == 24
+  assert fields(9) == 9
+}

@@ -4,7 +4,7 @@
 // fixes = 0
 
 // W6-03 U5/t, S-1057 (§10 rule 5: "数えるのは、`rt` の関数の本体そのものに書いた呼び出しである。無名関数の本体に書いた呼び出しは、その無名関数のもので、それを書いた関数の呼び出しに数えない（§8.1）。無名関数は関数値
-// としてだけ呼ばれるので、無名関数を通る循環は、`rt` の無名関数でも関数値を経る循環である。関数値を経る呼び出しは数えない（§12.5）"): this file has no error. A call by a name that is written in the body of an anonymous function,
+// としてだけ呼ばれるので、無名関数を通る循環は、`rt` の無名関数でも関数値を経る循環である。関数値を経る呼び出しは数えない。スタックの上限は §12.5。"): this file has no error. A call by a name that is written in the body of an anonymous function,
 // an `rt` one too, is not an edge of the recursion of the `rt` function that writes it, so a cycle that closes only through such calls is no E0903: a function that makes an `rt` anonymous function that calls it
 // (`direct`), two functions that call each other with one of the calls in an `rt` anonymous function (`first` and `second`), an `rt` anonymous function that is given to an `rt` function as an argument (`walk`), and
 // the anonymous function that is not `rt` and is returned (`one` and `two`, where the call of the value that is returned is made inside the anonymous function, which is not `rt`, and so is not checked by rule 4 either).

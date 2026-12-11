@@ -20,6 +20,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         short: short_variants(m),
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
+        consts_named: BTreeSet::new(),
         exports: Vec::new(),
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
@@ -149,7 +150,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         }
         if let Some(b) = &def.body {
             let mut tys = Vec::new();
-            walk_block(b, &mut |e| {
+            built_block(b, &mut |e| {
                 tys.push(e.ty);
                 if let ExprKind::Prim { prim: Prim::NarrowParts { from, to }, .. } = &e.kind
                     && !narrows.contains(&(*from, *to))
@@ -291,19 +292,10 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         out.push('\n');
     }
 
-    // Constants; of those that name a function, after the prototypes.
-    let (late, early): (Vec<ConstId>, Vec<ConstId>) =
-        consts.iter().partition(|c| consts::names_fn(m, &m.const_(**c).init));
-    out.push_str(&constants(&mut cx, &early, &mut diags));
-
-    // Functions: the environments of closures, prototypes, then definitions.
-    let _ = writeln!(out, "/* ---- functions ---- */");
-    for f in reach.fns.iter().filter(|f| m.fn_(**f).env > 0) {
-        out.push_str(&env_def(&mut cx, *f));
-    }
-    let mut protos = String::new();
-    let mut bodies = String::new();
-    let mut twins = String::new();
+    // The definitions of the functions, first: a `const` is defined if they
+    // name it (`Cx::consts_named`, R-596), of those that name a function
+    // after the prototypes. The diagnostics stay in the order of the unit.
+    let (mut protos, mut bodies, mut twins, mut fn_diags) = (String::new(), String::new(), String::new(), Vec::new());
     for f in reach.fns.difference(&lacking_fns) {
         let def = m.fn_(*f);
         // A panic names this function (S-67).
@@ -317,7 +309,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
                     let _ = writeln!(twins, "{twin}");
                 }
             }
-            Err(d) => diags.push(Diagnostic::new(
+            Err(d) => fn_diags.push(Diagnostic::new(
                 d.stage,
                 d.code,
                 if d.span == no_span() { def.span } else { d.span },
@@ -325,6 +317,16 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             )),
         }
     }
+    let (late, early): (Vec<ConstId>, Vec<ConstId>) =
+        cx.consts_named.iter().partition(|c| consts::names_fn(m, &m.const_(**c).init));
+    out.push_str(&constants(&mut cx, &early, &mut diags));
+
+    // Functions: the environments of closures, prototypes, then definitions.
+    let _ = writeln!(out, "/* ---- functions ---- */");
+    for f in reach.fns.iter().filter(|f| m.fn_(**f).env > 0) {
+        out.push_str(&env_def(&mut cx, *f));
+    }
+    diags.extend(fn_diags);
     out.push_str(&protos);
     out.push('\n');
     out.push_str(&constants(&mut cx, &late, &mut diags));
@@ -390,16 +392,17 @@ fn constants(cx: &mut Cx, cs: &[ConstId], diags: &mut Vec<Diagnostic>) -> String
     out
 }
 
-/// The `const`s the unit names: those the reached functions read (the one
-/// place C refers to a `const` by its name). A `const` that only an
-/// initializer reads is reached ([`onsa_core::reach`]) but is written into
-/// that initializer ([`const_init`]), so it gets no `static const` of its
-/// own (it would be an unused variable, `-Wunused-const-variable`).
+/// The `const`s the unit may name, given a name: those the reached functions
+/// read, not in the values a panic shows (C writes none). Of these, the unit
+/// defines the ones the functions name as written (`Cx::consts_named`,
+/// R-596), so none is an unused variable (`-Wunused-const-variable`). A
+/// `const` that only an initializer reads is reached ([`onsa_core::reach`])
+/// but is written into that initializer ([`const_init`]).
 fn named_consts(m: &Module, reach: &onsa_core::Reach) -> BTreeSet<ConstId> {
     let mut named = BTreeSet::new();
     for &f in &reach.fns {
         if let Some(b) = &m.fn_(f).body {
-            walk_block(b, &mut |e| {
+            built_block(b, &mut |e| {
                 if let ExprKind::Const(c) = &e.kind {
                     named.insert(*c);
                 }

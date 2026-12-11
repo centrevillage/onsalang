@@ -25,6 +25,7 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {
         short: HashSet::new(),
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
+        consts_named: Default::default(),
         exports: Vec::new(),
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),

@@ -11,9 +11,9 @@ use onsa_diag::{FileId, Span};
 use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::{
-    Child, ChildMut, Met, Part, PartMut, Role, block_children, block_children_mut, expr_children, expr_children_mut,
-    place_children, place_children_mut, stmt_children, stmt_children_mut, walk_block, walk_decls, walk_stmt,
-    written_places,
+    Child, ChildMut, Met, Part, PartMut, Role, block_children, block_children_mut, built_block, built_decls,
+    built_expr, expr_children, expr_children_mut, place_children, place_children_mut, stmt_children, stmt_children_mut,
+    walk_block, walk_decls, walk_expr, walk_stmt, written_places,
 };
 
 fn sp() -> Span {
@@ -288,6 +288,37 @@ fn a_walk_tells_each_declaration_where_its_binding_begins() {
         })
     });
     assert_eq!(seen, ["l1", "1", "2", "3", "4", "l2", "5", "l3", "6"]);
+}
+
+/// The walks of a backend leave out the values a panic shows and their
+/// children (R-596: C writes none of them), not the condition nor the
+/// panic; the walks of every child go into them.
+#[test]
+fn a_backend_walk_leaves_out_the_values_a_panic_shows() {
+    let shown = vec![e(ExprKind::Unary(UnOp::Neg, bx(n(3)))), n(4)];
+    let panic = e(ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Assert, shown });
+    let then = Block { stmts: vec![st(StmtKind::Expr(panic.clone()))], value: None };
+    let cond = e(ExprKind::Unary(UnOp::Not, bx(n(2))));
+    let stmts = vec![st(StmtKind::If(cond, then, Block::default())), st(StmtKind::Let(LocalId(1), n(5)))];
+    let b = Block { stmts, value: Some(bx(n(6))) };
+    type Walk<T> = fn(&T, &mut dyn FnMut(&Expr));
+    fn walked<T>(walk: Walk<T>, x: &T) -> Vec<String> {
+        let mut seen = Vec::new();
+        walk(x, &mut |x| seen.push(name(x)));
+        seen
+    }
+    assert_eq!(walked(walk_block, &b), ["*", "2", "*", "*", "3", "4", "5", "6"]);
+    assert_eq!(walked(built_block, &b), ["*", "2", "*", "5", "6"]);
+    assert_eq!(walked(walk_expr, &panic), ["*", "*", "3", "4"]);
+    assert_eq!(walked(built_expr, &panic), ["*"]);
+    let mut met = Vec::new();
+    built_decls(&b, &mut |m| {
+        met.push(match m {
+            Met::Expr(x) => name(x),
+            Met::Decl(_, l) => format!("l{}", l.0),
+        })
+    });
+    assert_eq!(met, ["*", "2", "*", "5", "l1", "6"]);
 }
 
 /// The pair of an overwrite (W8-04 U5-1): a `Drop` the next statement of

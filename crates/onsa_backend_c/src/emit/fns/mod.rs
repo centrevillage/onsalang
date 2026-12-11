@@ -138,7 +138,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// The declarations `body` reads: a read is of the last declaration of
-    /// its local met ([`walk_decls`]), else of the local (a parameter), and
+    /// its local met ([`built_decls`]), else of the local (a parameter), and
     /// so is the root of the place an alias names (`&g.a[i]` uses `g`) and
     /// of the place a `Move` takes; the
     /// root of a place written is not (C warns of a local set and not used).
@@ -149,7 +149,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let mut read = |last: &HashMap<_, _>, l: &LocalId| {
             self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
         };
-        walk_decls(body, &mut |m| match m {
+        built_decls(body, &mut |m| match m {
             Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => read(&last, l),
             Met::Expr(Expr { kind: ExprKind::Move(p) | ExprKind::Dup(p), .. }) => read(&last, &p.root()),
             Met::Expr(_) => {}

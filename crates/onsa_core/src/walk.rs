@@ -710,15 +710,30 @@ pub fn overwritten(stmts: &[Stmt], k: usize) -> bool {
 }
 
 pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
-    walk_decls(b, &mut exprs(f));
+    decls_block(b, false, &mut exprs(f));
 }
 
 pub fn walk_stmt(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
-    decls_stmt(s, &mut exprs(f));
+    decls_stmt(s, false, &mut exprs(f));
 }
 
 pub fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
-    decls_child(Child::Expr(e, Eval::Always, Role::Read), &mut exprs(f));
+    decls_child(Child::Expr(e, Eval::Always, Role::Read), false, &mut exprs(f));
+}
+
+/// The walks of a backend: those of [`walk_block`], [`walk_expr`] and
+/// [`walk_decls`] less the values a panic shows ([`Eval::Observed`]), which
+/// no backend evaluates (R-596: a `const` read there only is not named).
+pub fn built_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
+    decls_block(b, true, &mut exprs(f));
+}
+
+pub fn built_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    decls_child(Child::Expr(e, Eval::Always, Role::Read), true, &mut exprs(f));
+}
+
+pub fn built_decls<'a>(b: &'a Block, f: &mut dyn FnMut(Met<'a>)) {
+    decls_block(b, true, f);
 }
 
 /// The expressions a walk meets, to `f`.
@@ -739,32 +754,41 @@ pub enum Met<'a> {
 }
 
 /// The walk of `b` with the declarations ([`Met`]): a reader
-/// tells which declaration of a local a read is of (the C backend, R-523: a
-/// local a flow binds in several blocks, read in some only).
+/// tells which declaration of a local a read is of (the C backend, R-523, by
+/// [`built_decls`]: a local a flow binds in several blocks, read in some only).
 pub fn walk_decls<'a>(b: &'a Block, f: &mut dyn FnMut(Met<'a>)) {
+    decls_block(b, false, f);
+}
+
+/// The walk of `b`; of a backend (`built`), not into the values a panic shows.
+fn decls_block<'a>(b: &'a Block, built: bool, f: &mut dyn FnMut(Met<'a>)) {
     block_children(b, Role::Read, &mut |p| match p {
-        Part::Stmt(s) => decls_stmt(s, f),
-        Part::Value(v, _) => decls_child(Child::Expr(v, Eval::Always, Role::Read), f),
+        Part::Stmt(s) => decls_stmt(s, built, f),
+        Part::Value(v, _) => decls_child(Child::Expr(v, Eval::Always, Role::Read), built, f),
     });
 }
 
-fn decls_stmt<'a>(s: &'a Stmt, f: &mut dyn FnMut(Met<'a>)) {
+fn decls_stmt<'a>(s: &'a Stmt, built: bool, f: &mut dyn FnMut(Met<'a>)) {
     if let StmtKind::ForRange { local, .. } = s.kind {
         f(Met::Decl(s, local));
     }
-    stmt_children(s, &mut |c| decls_child(c, f));
+    stmt_children(s, &mut |c| decls_child(c, built, f));
     if let StmtKind::Let(l, _) | StmtKind::Alias(l, _) = s.kind {
         f(Met::Decl(s, l));
     }
 }
 
-fn decls_child<'a>(c: Child<'a>, f: &mut dyn FnMut(Met<'a>)) {
+/// The one place a walk leaves out what no backend evaluates (D-15).
+fn decls_child<'a>(c: Child<'a>, built: bool, f: &mut dyn FnMut(Met<'a>)) {
+    if built && c.eval() == Eval::Observed {
+        return;
+    }
     match c {
         Child::Expr(x, ..) => {
             f(Met::Expr(x));
-            expr_children(x, &mut |c| decls_child(c, f));
+            expr_children(x, &mut |c| decls_child(c, built, f));
         }
-        Child::Block(b, ..) => walk_decls(b, f),
-        Child::Place(p, role) => place_children(p, role, &mut |c| decls_child(c, f)),
+        Child::Block(b, ..) => decls_block(b, built, f),
+        Child::Place(p, role) => place_children(p, role, &mut |c| decls_child(c, built, f)),
     }
 }

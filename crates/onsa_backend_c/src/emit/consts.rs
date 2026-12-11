@@ -69,7 +69,7 @@ pub(super) fn const_init(cx: &mut Cx, e: &Expr) -> R<String> {
 /// ([`const_init`] writes them in it): such a `const` follows the prototypes (`emit_unit`).
 pub(super) fn names_fn(m: &Module, e: &Expr) -> bool {
     let mut named = false;
-    onsa_core::walk::walk_expr(e, &mut |x| match &x.kind {
+    onsa_core::walk::built_expr(e, &mut |x| match &x.kind {
         ExprKind::FnRef(_) => named = true,
         ExprKind::Const(c) => named = named || names_fn(m, &m.const_(*c).init),
         _ => {}

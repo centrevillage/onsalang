@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use onsa_core::prim::{MathFn, Prim};
-use onsa_core::walk::{Met, Shape, shape, walk_block, walk_decls};
+use onsa_core::walk::{Met, Shape, built_block, built_decls, shape};
 use onsa_core::{
     BinOp, Block, Bounds, CTy, Callee, CmpOp, ConstId, Expr, ExprKind, FloatKind, FnDef, FnId, FnSig, IntKind, Lit,
     LocalId, LogicOp, Mode, Module, Overflow, Place, ResultBy, ResultLocal, Stmt, StmtKind, TyKind, TypeDefKind,
@@ -68,7 +68,12 @@ pub(crate) struct Cx<'m> {
     /// The variants a literal of is built by its tag first ([`types::short_variants`]).
     pub short: HashSet<(TypeId, u32)>,
     pub fn_names: HashMap<FnId, String>,
+    /// The names of the candidates (`unit::named_consts`): of what C may name.
     pub const_names: HashMap<ConstId, String>,
+    /// The `const`s the functions name, the ones the unit defines (R-596): the
+    /// fold of what C writes (`fold::decided`) and the values a panic shows
+    /// leave some candidates unnamed.
+    pub consts_named: BTreeSet<ConstId>,
     pub exports: Vec<Export>,
     /// Params struct types of exported flows: typedef'd from the header.
     pub header_params: HashMap<TypeId, String>,
