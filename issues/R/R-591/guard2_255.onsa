@@ -1,0 +1,768 @@
+pub fn f(k: U32, c: Bool, x: I32) -> I32 {
+  match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => match k {
+ 0 if c => x,
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ }
+}
