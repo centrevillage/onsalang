@@ -1,0 +1,183 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§5.4", "§3.5", "§12.2"]
+
+// W8-06 U8b/t (R-576), the forms next to values/binding_move_argument_exit_run.onsa that run before the work: a view of the borrowed binding (`let s = bb.slice(1, bb.len())`) is read in a later
+// argument of a direct `move` (§5.2, §7: the read is of the value before the call; the view is not a place that the check of an alias follows, and it stays valid after the take-out in the work), with and without an
+// exit; a later argument that has an exit and reads no binding; a read without an exit; an exit in an argument before the `move` (the root is not given yet, and is dropped at the exit like any local); and a
+// `return` of a closure inside the later argument, which leaves the closure and is not an early exit of the function (§6.1). The values are worked out by hand: `mk(n)` has a buffer of length `n`,
+// `mkv(n)` sets the first element to 3.0, `consume(move w, k)` gives `100 * <the length of the buffer it takes> + k`, `consume_f(move w, x)` gives `x * 10.0 + <the first element>`.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn mkv(n: U32) -> W uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  b[0] = 3.0
+  W { buf: move b, n: n }
+}
+
+pub fn mk2(la: U32, lb: U32) -> W2 uses {Alloc} {
+  W2 { a: Buf.zeroed(la), b: Buf.zeroed(lb) }
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume_f(move w: W, x: F32) -> F32 uses {Alloc} {
+  x * 10.0 + w.buf[0]
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn rev(k: U32, move w: W) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+// ----------------------------------------------------------------------
+
+// the view has 3 - 1 = 2 elements; 3 * 100 + 2
+pub fn view_exit(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let s = bb.slice(1, bb.len())
+      consume(move w, {
+        if c { return 7 }
+        s.len()
+      })
+    },
+  }
+}
+
+// mkv sets the first element to 3.0: (3.0 + 1.0) * 10.0 + 3.0
+pub fn view_exit_float(move w: W, c: Bool) -> F32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let s = bb.slice(0, 1)
+      consume_f(move w, {
+        if c { return 7.0 }
+        s[0] + 1.0
+      })
+    },
+  }
+}
+
+pub fn view_receiver_exit(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let s = bb.slice(1, bb.len())
+      w.fin({
+        if c { return 7 }
+        s.len()
+      })
+    },
+  }
+}
+
+// 2 * 100 + 1
+pub fn view_path_exit(move w: W2, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => {
+      let s = aa.slice(0, 1)
+      consume_b(move w.a, {
+        if c { return 7 }
+        s.len()
+      })
+    },
+  }
+}
+
+pub fn view_no_exit_float(move w: W) -> F32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      let s = bb.slice(0, 1)
+      consume_f(move w, s[0] + 1.0)
+    },
+  }
+}
+
+// the later argument reads no binding
+pub fn exit_without_read(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: _, n: _ } => consume(move w, {
+      if c { return 7 }
+      3
+    }),
+  }
+}
+
+// a block with a `let` in the later argument and no exit: 3 * 100 + (3 + 4)
+pub fn read_without_exit(move w: W, k: U32) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, {
+      let t = bb.len()
+      t + k
+    }),
+  }
+}
+
+// the exit is in an argument before the `move`: w is not given yet and is dropped there like any local; 3 * 100 + 3
+pub fn exit_before_the_move(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => rev({
+      if c { return 7 }
+      bb.len()
+    }, move w),
+  }
+}
+
+// the `return` in the closure leaves only the closure: mk(3): 3 * 100 + 5; mk(7): 7 * 100 + 1
+pub fn return_of_a_closure_inside(move w: W) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, (fn(i: U32) -> U32 {
+      if i > 5 { return 1 }
+      i + 2
+    }).(bb.len())),
+  }
+}
+
+test "a view of the binding is read in the later argument, with an exit" {
+  assert view_exit(mk(3), true) == 7
+  assert view_exit(mk(3), false) == 302
+  assert view_exit_float(mkv(2), true) == 7.0
+  assert view_exit_float(mkv(2), false) == 43.0
+  assert view_receiver_exit(mk(3), true) == 7
+  assert view_receiver_exit(mk(3), false) == 302
+  assert view_path_exit(mk2(2, 3), true) == 7
+  assert view_path_exit(mk2(2, 3), false) == 201
+}
+
+test "a view without an exit, an exit that reads nothing, a read without an exit" {
+  assert view_no_exit_float(mkv(2)) == 43.0
+  assert exit_without_read(mk(2), true) == 7
+  assert exit_without_read(mk(2), false) == 203
+  assert read_without_exit(mk(3), 4) == 307
+}
+
+test "an exit before the move, the return of a closure inside the argument" {
+  assert exit_before_the_move(mk(3), true) == 7
+  assert exit_before_the_move(mk(3), false) == 303
+  assert return_of_a_closure_inside(mk(3)) == 305
+  assert return_of_a_closure_inside(mk(7)) == 701
+}

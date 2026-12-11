@@ -20,7 +20,7 @@
 use std::collections::{HashMap, HashSet};
 
 use onsa_diag::Span;
-use onsa_sema::body::{BodyInfo, Dropped, Unbound};
+use onsa_sema::body::{BodyInfo, Dropped, Target, Unbound};
 use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
@@ -128,9 +128,13 @@ pub(crate) struct Iterated {
     pub i: LocalId,
 }
 
-/// A temporary the lowering named ([`name`]), not dropped yet.
+/// A temporary the lowering named ([`name`]), not dropped yet; or the
+/// place of an operand a call owns, its `Move` the call's ([`Waiting::put`]).
 pub(crate) struct Held {
-    local: LocalId,
+    /// The local whole of a temporary, or the operand's place.
+    place: Place,
+    /// Of an operand's place, its type: dropped surely, else none ([`held_drop`]).
+    of: Option<CTy>,
     /// Its consumer, after which it is dropped (a call, an index, a path
     /// taken out); none: of a value read where it is made, the first
     /// expression around it of a value Copy and of no view (decision 4).
@@ -449,7 +453,7 @@ pub(crate) fn overwrite(
     let (t, owned, new) = let_named(lw, cx, v, "__new", out);
     if owned {
         let span = cx.ast.expr(operand(cx, value)).span;
-        cx.held.push(Held { local: t, at: Some(at), scope: scope(cx), span });
+        cx.held.push(Held { place: Place::Local(t), of: None, at: Some(at), scope: scope(cx), span });
     }
     let mut p = lower_expr(lw, cx, target)?;
     bind_indices(cx, &mut p, out, &lw.m.tys);
@@ -459,7 +463,7 @@ pub(crate) fn overwrite(
         out.push(stmt(at, StmtKind::Alias(to, place)));
         place = Place::Local(to);
     }
-    cx.held.retain(|h| h.local != t);
+    cx.held.retain(|h| !matches!(h.place, Place::Local(l) if l == t));
     let when = if sure { DropWhen::Sure } else { DropWhen::IfLive };
     out.extend(drop_stmt(lw, place.clone(), ty, when, at)?);
     out.push(stmt(at, StmtKind::Assign(place, new)));
@@ -511,7 +515,7 @@ pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr 
     let (ty, span) = (x.ty, x.span);
     let t = cx.temp("__tmp", ty);
     let at = (at != cx.ast.expr(e).span).then_some(at);
-    cx.held.push(Held { local: t, at, scope: scope(cx), span });
+    cx.held.push(Held { place: Place::Local(t), of: None, at, scope: scope(cx), span });
     let (mut stmts, v) = parts(x);
     stmts.push(stmt(span, StmtKind::Let(t, v)));
     after(stmts, local_expr(cx, t, span))
@@ -540,7 +544,8 @@ pub(crate) fn take_out(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> R
     if cx.constant || !cx.drops.takes.contains(&e) || steps.is_empty() || !lw.m.to_drop(root.ty) {
         return Ok((x, false));
     }
-    // SPEC-GAP(S-1284): the rest is dropped where the path is taken out, before its consumer and the operands after.
+    // S-1284 (S-1325): the rest is dropped where the path is taken out, before its consumer and the operands
+    // after (of a direct argument too); sema makes the bindings that overlap its part not Copy unusable there.
     let (mut stmts, mut root) = parts(x);
     let (ty, span) = (root.ty, cx.ast.expr(e).span);
     while let ExprKind::Field { base, .. } = root.kind {
@@ -606,11 +611,14 @@ impl Slot {
 /// `const` (decision 8), none ([`Waiting::put`] gives the operand).
 pub(crate) struct Waiting {
     on: bool,
+    /// Of a call (not a variant), whose `move` operands' `Move` it is (V-21):
+    /// sema lets no other operand write their places (E0702).
+    call: bool,
     at: Span,
     stmts: Vec<Stmt>,
     /// Those held that the consumer takes (`Move`), held no more after it,
     /// after the first `from` of `FnCx::held`.
-    moved: HashSet<LocalId>,
+    moved: Vec<Place>,
     from: usize,
 }
 
@@ -624,13 +632,17 @@ impl Waiting {
                 on |= to_drop(lw, cx, x)?.is_some();
             }
         }
-        Ok(Waiting { on, at: cx.ast.expr(e).span, stmts: Vec::new(), moved: HashSet::new(), from: cx.held.len() })
+        let call = matches!(cx.info.targets.get(&e), Some(Target::Fn { .. } | Target::Method { .. } | Target::Value));
+        let (at, from) = (cx.ast.expr(e).span, cx.held.len());
+        Ok(Waiting { on, call, at, stmts: Vec::new(), moved: Vec::new(), from })
     }
 
     /// The lowered operand `x`, taken as `slot` says, named here unless a
-    /// literal or a constant: one owned by a `let` (a `Move` of its place,
-    /// a Copy one copied: no alias of a value a later operand may write),
-    /// held when it is to drop, the consumer given its `Move`; one borrowed
+    /// literal or a constant: one owned by a `let` (a Copy one copied: no
+    /// alias of a value a later operand may write), held when it is to drop,
+    /// the consumer given its `Move`; but the `Move` of a place a call owns
+    /// as it is (R-576), its statements (the rest a path leaves) here, the
+    /// place held; one borrowed
     /// or written, a place of no index as it is (E0702: no other operand
     /// writes it), else by an alias (written through, of `inout`) or a
     /// `let` of its value ([`name_once`]; a temporary [`name`] holds stays
@@ -650,18 +662,38 @@ impl Waiting {
             }
             (_, p) => return name_once(cx, (x, p), &mut self.stmts, ("__w", &mut lw.m)),
         }
+        let tail = match &x.kind {
+            ExprKind::Block(Block { value: Some(v), .. }) => v,
+            _ => &x,
+        };
+        if let (true, ExprKind::Move(p)) = (self.call, &tail.kind) {
+            let p = p.clone();
+            let (stmts, v) = parts(x);
+            self.stmts.extend(stmts);
+            self.hold(lw, cx, (p, true), (ty, span));
+            return v;
+        }
         let (t, owned, taken) = let_named(lw, cx, x, "__w", &mut self.stmts);
-        if owned && lw.m.to_drop(ty) {
-            cx.held.push(Held { local: t, at: Some(self.at), scope: scope(cx), span });
-            self.moved.insert(t);
+        if owned {
+            self.hold(lw, cx, (Place::Local(t), false), (ty, span));
         }
         taken
+    }
+
+    /// The place of the value at `span` of the type `ty` the consumer takes
+    /// (`operand`: as it is, else a temporary's), held when it is to drop.
+    fn hold(&mut self, lw: &mut Lowerer, cx: &mut FnCx, (place, operand): (Place, bool), (ty, span): (CTy, Span)) {
+        if lw.m.to_drop(ty) {
+            let of = operand.then_some(ty);
+            cx.held.push(Held { place: place.clone(), of, at: Some(self.at), scope: scope(cx), span });
+            self.moved.push(place);
+        }
     }
 
     /// The consumer `x` after the operands named, those it takes held no more.
     pub(crate) fn finish(self, cx: &mut FnCx, x: Expr) -> Expr {
         let mut held = cx.held.split_off(self.from.min(cx.held.len()));
-        held.retain(|h| !self.moved.contains(&h.local));
+        held.retain(|h| !self.moved.iter().any(|p| p.same_text(&h.place)));
         cx.held.extend(held);
         after(self.stmts, x)
     }
@@ -721,12 +753,18 @@ pub(crate) fn rest(lw: &mut Lowerer, cx: &mut FnCx, from: usize) -> R<Vec<Stmt>>
 
 /// The `Drop` at `at` of the temporary `h`: surely where the scope it is
 /// named in is open (decision 1, 5: by its number, not its depth, so that
-/// of another arm at the same depth is not), else if live.
+/// of another arm at the same depth is not), else if live; of an operand's
+/// place, surely alone (`IfLive` is of a local whole, V-11).
 fn held_drop(lw: &mut Lowerer, cx: &FnCx, h: &Held, at: Span) -> R<Option<Stmt>> {
     let (depth, n) = h.scope;
     let sure = depth == 0 || cx.scopes.get(depth - 1) == Some(&n);
+    let ty = match h.of {
+        Some(_) if !sure => return Err(internal(at, "the place of an operand held where its scope is not open")),
+        Some(ty) => ty,
+        None => cx.locals[h.place.root().0 as usize].ty,
+    };
     let when = if sure { DropWhen::Sure } else { DropWhen::IfLive };
-    drop_stmt(lw, Place::Local(h.local), cx.locals[h.local.0 as usize].ty, when, at)
+    drop_stmt(lw, h.place.clone(), ty, when, at)
 }
 
 /// The statements and the value of `x`: of a block expression, which ends

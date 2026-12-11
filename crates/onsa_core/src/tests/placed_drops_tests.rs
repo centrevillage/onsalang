@@ -62,7 +62,10 @@ Some(xs[0].len())\n}\n\
 fn ow_two(n: U32, i: U32, j: U32) -> U32 uses {Alloc} {\n  var xs = [[mk(1), mk(2)], [mk(3), mk(4)]]\n  \
 xs[i][j] = mk(n)\n  xs[0][0].len()\n}\n\
 fn ow_three(i: U32, j: U32) -> U32 uses {Alloc} {\n  var hs = [[mkh(1), mkh(2)], [mkh(3), mkh(4)]]\n  \
-hs[i][j].b = mk(i)\n  hs[0][0].n\n}\n";
+hs[i][j].b = mk(i)\n  hs[0][0].n\n}\n\
+pub struct H2 {\n  a: Buf[F32],\n  b: Buf[F32],\n}\n\
+fn named_path(move h: H2, c: Bool) -> U32 uses {Alloc} {\n  match h {\n    H2 { a: aa, b: _ } => \
+take2(move h.a, mk(1), {\n      if c {\n        return 7\n      }\n      aa.len()\n    }),\n  }\n}\n";
 
 fn module() -> &'static crate::ir::Module {
     use std::sync::OnceLock;
@@ -161,15 +164,22 @@ fn the_bindings_of_a_pair_of_an_owned_for_are_dropped_in_its_body() {
 
 /// A consumer an operand waits at (U4-3): its operands are named left to
 /// right before it, a literal not; an exit in a later one drops those
-/// owned, which the consumer takes (`move`); a variable a later operand
-/// writes is taken before (its new value dropped at the exit as its own);
-/// a Copy value is copied before, not read after the write.
+/// owned, which the consumer takes (`move`); of a call, a place it owns is
+/// not named, its `Move` the call's (R-576), and the exit drops the place;
+/// a variable a later operand of a literal writes is taken before (its new
+/// value dropped at the exit as its own); a Copy value is copied before,
+/// not read after the write.
 #[test]
 fn the_operands_of_a_consumer_a_value_waits_at_are_named_before_it() {
     let w = body("t.waits");
-    assert!(w.starts_with("let __w@2: Buf[F32] = move a; let __w@3: Buf[F32] = t.mk(k);"), "{w}");
-    assert!(w.contains("None => {; drop __w@2; drop __w@3; return"), "{w}");
-    assert!(w.contains("t.take2(move move __w@2, move move __w@3, __w@5)"), "{w}");
+    assert!(w.starts_with("let __w@2: Buf[F32] = t.mk(k); let __try"), "{w}");
+    assert!(w.contains("None => {; drop a; drop __w@2; return"), "{w}");
+    assert!(w.contains("t.take2(move move a, move move __w@2, __w@4)"), "{w}");
+    // The rest is dropped where the path is taken out, not at the call; the exit drops the field, then the value named.
+    let n = body("t.named_path");
+    let path = "alias aa: Buf[F32] = h.0; drop h.1; let __w@3: Buf[F32] = t.mk(1:U32); if c {; drop h.0; drop __w@3; return 7:U32";
+    assert!(n.contains(path), "{n}");
+    assert!(n.contains("t.take2(move move h.0, move move __w@3, __w@4)") && !n.contains("= move h"), "{n}");
     let r = body("t.rewritten");
     assert!(r.contains("let __w@4: Buf[F32] = move a2; a2 = t.mk(7:U32);"), "{r}");
     assert!(r.contains("None => {; drop a2; drop __w@4; return"), "{r}");

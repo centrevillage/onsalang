@@ -1,0 +1,553 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§5.4", "§3.5", "§12.2", "§9.1"]
+
+// W8-06 U8b/t (R-576). §5.2: "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる（§3.5 の左からの評価）。同じ呼び出しの後の引数で読むと E0704 で（`take2(move b, b.len())`）…
+// 派生した借用束縛が使えなくなる時点は §7 による"; §7: "変更が呼び出しの直接の引数と受け手（`inout`、`!` の受け手、`move`）によるときは … 束縛が使えなくなるのは呼び出しの後である";
+// §3.5: "引数を全て評価してから呼び出す". So a borrowed binding that is derived from the root of a direct `move` (a whole root, a field of it, the receiver of `move self`) is read in a later argument of
+// the same call, and the read is of the value before the call. Here the later argument has an early exit (`return`, `?`, `break`, `continue`, in a block, in the right operand of `&&` or `||`, in
+// an arm). §12.2 and §5.4: a value that waits for a later operand is dropped when an early exit leaves ("抜けるときに破棄される"); the root that is not given yet is dropped at the exit, and the elements of an owned
+// `for` that are not taken yet are dropped as well ("まだ反復していない要素 … が破棄される"). Every function is run on the way through the exit and on the way that does not, and each value is worked out by hand: `mk(n)`
+// has a buffer of length `n`, `consume(move w, k)` gives `100 * <the length of the buffer it takes> + k`, so a call that reads the length `n` of the same buffer in its later argument gives `101 * n`. The
+// destructors are not seen as values: every program runs to the end in the interpreter, whose drop of a value that is wrong is an internal error. Forms that read a view of the binding, and the forms that
+// have no exit in a later argument, run now and are in values/binding_move_argument_exit_view_run.onsa.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct W3 {
+  a: W,
+  b: Buf[F32],
+}
+
+pub enum Pick {
+  A(Buf[F32]),
+  B(Buf[F32]),
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn mk2(la: U32, lb: U32) -> W2 uses {Alloc} {
+  W2 { a: Buf.zeroed(la), b: Buf.zeroed(lb) }
+}
+
+pub fn mk3(la: U32, lb: U32) -> W3 uses {Alloc} {
+  W3 { a: mk(la), b: Buf.zeroed(lb) }
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn two(move a: W, move b: W, k: U32) -> U32 uses {Alloc} {
+  a.buf.len() * 1000 + b.buf.len() * 100 + k
+}
+
+pub fn eat_opt(move o: Option[Buf[F32]], k: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(b) => b.len() * 100 + k,
+    None => k,
+  }
+}
+
+pub fn take_pick(move p: Pick, k: U32) -> U32 uses {Alloc} {
+  match move p {
+    Pick.A(b) => b.len() * 100 + k,
+    Pick.B(b) => b.len() * 1000 + k,
+  }
+}
+
+pub fn sink[T: ?Dup](move x: T, k: U32) -> U32 uses {Alloc} {
+  k
+}
+
+pub fn ok_unless(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+pub fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// ----------------------------------------------------------------------
+
+// false: the buffer is 3 long, consume gives 3 * 100 + the 3 that the binding read
+pub fn return_root(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, {
+      if c { return 7 }
+      bb.len()
+    }),
+  }
+}
+
+pub fn return_in_an_arm(move w: W, o: Option[U32]) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, {
+      match o {
+        Some(v) => {
+          if v > 5 { return v }
+        },
+        None => {},
+      }
+      bb.len()
+    }),
+  }
+}
+
+// 307 = 3 * 100 + (4 + 3)
+pub fn try_root(move w: W, k: U32) -> Option[U32] uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => Some(consume(move w, ok_unless(k)? + bb.len())),
+  }
+}
+
+// 305 = 3 * 100 + (2 + 3)
+pub fn try_and_return(move w: W, c: Bool, k: U32) -> Option[U32] uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => Some(consume(move w, {
+      if c { return Some(7) }
+      ok_unless(k)? + bb.len()
+    })),
+  }
+}
+
+pub fn var_root(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var w = mk(n)
+  match w {
+    W { buf: bb, n: _ } => consume(move w, {
+      if c { return 7 }
+      bb.len()
+    }),
+  }
+}
+
+// c false: the right operand is not evaluated, so the exit is not taken (3 * 100 + 50)
+pub fn and_right(move w: W, c: Bool, d: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, {
+      let ok = c && ({
+        if d { return 7 }
+        true
+      })
+      if ok { bb.len() } else { 50 }
+    }),
+  }
+}
+
+// c true: the right operand is not evaluated (3 * 100 + 3); both false: 3 * 100 + 60
+pub fn or_right(move w: W, c: Bool, d: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume(move w, {
+      let ok = c || ({
+        if d { return 8 }
+        false
+      })
+      if ok { bb.len() } else { 60 }
+    }),
+  }
+}
+
+// c false: the call is not evaluated, w is not moved and is dropped at the end of the function
+pub fn call_under_and(move w: W, c: Bool, d: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      if c && consume(move w, {
+        if d { return 7 }
+        bb.len()
+      }) > 0 {
+        1
+      } else {
+        2
+      }
+    },
+  }
+}
+
+// the buffers are n + i long and consume gives 101 * (n + i): n = 1: 101, 202, 303, 404
+pub fn break_in_for(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 4 {
+    let w = mk(n + i)
+    match w {
+      W { buf: bb, n: _ } => {
+        s = s + consume(move w, {
+          if i == stop { break }
+          bb.len()
+        })
+      },
+    }
+  }
+  s
+}
+
+// n = 1: 101, 202, 303, 404; skip 1 leaves 101 + 303 + 404 = 808; skip 3 leaves 606
+pub fn continue_in_for(n: U32, skip: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0 ..< 4 {
+    let w = mk(n + i)
+    match w {
+      W { buf: bb, n: _ } => {
+        s = s + consume(move w, {
+          if i == skip { continue }
+          bb.len()
+        })
+      },
+    }
+  }
+  s
+}
+
+// skip 0 leaves 202 + 303 + 404 = 909
+pub fn continue_in_while(n: U32, skip: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  var i: U32 = 0
+  while i < 4 {
+    let k = i
+    i = i + 1
+    let w = mk(n + k)
+    match w {
+      W { buf: bb, n: _ } => {
+        s = s + consume(move w, {
+          if k == skip { continue }
+          bb.len()
+        })
+      },
+    }
+  }
+  s
+}
+
+// n = 1: the inner loop gives 101 + 202 (+ 303), and each outer round adds 1000 + j: (303 + 1000) + (303 + 1001) = 2607; without the break (606 + 1000) + (606 + 1001) = 3213
+pub fn break_of_the_inner_loop(n: U32, stop: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for j in 0 ..< 2 {
+    for i in 0 ..< 3 {
+      let w = mk(n + i)
+      match w {
+        W { buf: bb, n: _ } => {
+          s = s + consume(move w, {
+            if i == stop { break }
+            bb.len()
+          })
+        },
+      }
+    }
+    s = s + 1000 + j
+  }
+  s
+}
+
+// the rest `w.b` is a buffer that has to be dropped (where the field is taken out); the binding reads the field that is taken
+pub fn return_path_rest_dropped(move w: W2, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => consume_b(move w.a, {
+      if c { return 7 }
+      aa.len()
+    }),
+  }
+}
+
+// the rest `w.n` is Copy
+pub fn return_path_rest_copy(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => consume_b(move w.buf, {
+      if c { return 7 }
+      bb.len()
+    }),
+  }
+}
+
+// 207 = 2 * 100 + (5 + 2)
+pub fn try_path(move w: W2, k: U32) -> Option[U32] uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => Some(consume_b(move w.a, ok_unless(k)? + aa.len())),
+  }
+}
+
+pub fn return_receiver(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => w.fin({
+      if c { return 7 }
+      bb.len()
+    }),
+  }
+}
+
+// 207 = 2 * 100 + (5 + 2)
+pub fn try_receiver(move w: W, k: U32) -> Option[U32] uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => Some(w.fin({
+      let j = ok_unless(k)?
+      j + bb.len()
+    })),
+  }
+}
+
+// the receiver is the field `w.a`; the rest `w.b` is dropped where it is taken out
+pub fn return_receiver_path(move w: W3, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W3 { a: aw, b: _ } => w.a.fin({
+      if c { return 7 }
+      aw.buf.len()
+    }),
+  }
+}
+
+// 2323 = 2 * 1000 + 3 * 100 + (2 * 10 + 3)
+pub fn two_moves(move w: W, move v: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => match v {
+      W { buf: vb, n: _ } => two(move w, move v, {
+        if c { return 7 }
+        bb.len() * 10 + vb.len()
+      }),
+    },
+  }
+}
+
+// the elements give 101, 202, 303; stop 1 exits with 7 + 101; the element in hand and the elements not yet taken are dropped
+pub fn for_elements_return(move xs: [W; 3], stop: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  var k: U32 = 0
+  for x in move xs {
+    match x {
+      W { buf: bb, n: _ } => {
+        r = r + consume(move x, {
+          if k == stop { return 7 + r }
+          bb.len()
+        })
+      },
+    }
+    k = k + 1
+  }
+  r
+}
+
+pub fn for_elements_break(move xs: [W; 3], stop: U32) -> U32 uses {Alloc} {
+  var r: U32 = 0
+  var k: U32 = 0
+  for x in move xs {
+    match x {
+      W { buf: bb, n: _ } => {
+        r = r + consume(move x, {
+          if k == stop { break }
+          bb.len()
+        })
+      },
+    }
+    k = k + 1
+  }
+  r
+}
+
+// the guard `k > 1` is false for a buffer of 1: the other arm runs and w is dropped at the end
+pub fn guarded_arm(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: k } if k > 1 => consume(move w, {
+      if c { return 7 }
+      bb.len()
+    }),
+    _ => 5,
+  }
+}
+
+pub fn payload_arm(move o: Option[Buf[F32]], c: Bool) -> U32 uses {Alloc} {
+  match o {
+    Some(b) => eat_opt(move o, {
+      if c { return 7 }
+      b.len()
+    }),
+    None => 5,
+  }
+}
+
+// the binding `b` of the choice is the payload of the variant that matched: A gives 2 * 100 + 2, B gives 2 * 1000 + 2
+pub fn chosen_payload_arm(move p: Pick, c: Bool) -> U32 uses {Alloc} {
+  match p {
+    Pick.A(b) | Pick.B(b) => take_pick(move p, {
+      if c { return 7 }
+      b.len()
+    }),
+  }
+}
+
+// inner: 3 * 100 + (2 * 10 + 3) = 323; outer: 2 * 100 + 323 = 523
+pub fn nested_calls(move w: W, move v: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => match v {
+      W { buf: vb, n: _ } => consume(move w, consume(move v, {
+        if c { return 7 }
+        bb.len() * 10 + vb.len()
+      })),
+    },
+  }
+}
+
+pub fn in_branches(move w: W, c: Bool, d: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => {
+      if c {
+        consume(move w, {
+          if d { return 7 }
+          bb.len()
+        })
+      } else {
+        w.fin({
+          if d { return 8 }
+          bb.len() + 1
+        })
+      }
+    },
+  }
+}
+
+// `sink` gives its `k`
+pub fn generic_callee(move w: W, c: Bool) -> U32 uses {Alloc} {
+  match w {
+    W { buf: bb, n: _ } => sink(move w, {
+      if c { return 7 }
+      bb.len()
+    }),
+  }
+}
+
+// the `return` leaves the anonymous function, not the function around it
+pub fn in_anonymous_function(c: Bool) -> U32 uses {Alloc} {
+  let h = fn(move w: W, d: Bool) -> U32 uses {Alloc} {
+    match w {
+      W { buf: bb, n: _ } => consume(move w, {
+        if d { return 7 }
+        bb.len()
+      }),
+    }
+  }
+  h.(mk(3), c) + 1000
+}
+
+test "an exit in the later argument of the move of a whole root: return, ?, both" {
+  assert return_root(mk(3), true) == 7
+  assert return_root(mk(3), false) == 303
+  assert return_root(mk(1), false) == 101
+  assert return_in_an_arm(mk(2), Some(9)) == 9
+  assert return_in_an_arm(mk(2), Some(1)) == 202
+  assert return_in_an_arm(mk(2), None) == 202
+  assert show(try_root(mk(3), 0)) == 9999
+  assert show(try_root(mk(3), 4)) == 307
+  assert show(try_and_return(mk(3), true, 2)) == 7
+  assert show(try_and_return(mk(3), false, 0)) == 9999
+  assert show(try_and_return(mk(3), false, 2)) == 305
+  assert var_root(3, true) == 7
+  assert var_root(3, false) == 303
+}
+
+test "an exit in the right operand of && and ||, and a call that is the right operand" {
+  assert and_right(mk(3), true, true) == 7
+  assert and_right(mk(3), true, false) == 303
+  assert and_right(mk(3), false, true) == 350
+  assert and_right(mk(3), false, false) == 350
+  assert or_right(mk(3), true, true) == 303
+  assert or_right(mk(3), false, true) == 8
+  assert or_right(mk(3), false, false) == 360
+  assert call_under_and(mk(3), true, true) == 7
+  assert call_under_and(mk(3), true, false) == 1
+  assert call_under_and(mk(3), false, true) == 2
+  assert call_under_and(mk(3), false, false) == 2
+}
+
+test "break and continue of a loop that holds the call" {
+  assert break_in_for(1, 2) == 303
+  assert break_in_for(1, 9) == 1010
+  assert break_in_for(1, 0) == 0
+  assert continue_in_for(1, 1) == 808
+  assert continue_in_for(1, 9) == 1010
+  assert continue_in_for(1, 3) == 606
+  assert continue_in_while(1, 0) == 909
+  assert continue_in_while(1, 9) == 1010
+  assert break_of_the_inner_loop(1, 2) == 2607
+  assert break_of_the_inner_loop(1, 9) == 3213
+}
+
+test "the move of a field: the rest is dropped or is Copy" {
+  assert return_path_rest_dropped(mk2(2, 3), true) == 7
+  assert return_path_rest_dropped(mk2(2, 3), false) == 202
+  assert return_path_rest_dropped(mk2(4, 1), false) == 404
+  assert return_path_rest_copy(mk(2), true) == 7
+  assert return_path_rest_copy(mk(2), false) == 202
+  assert show(try_path(mk2(2, 3), 0)) == 9999
+  assert show(try_path(mk2(2, 3), 5)) == 207
+}
+
+test "the receiver of move self, and a field as the receiver" {
+  assert return_receiver(mk(2), true) == 7
+  assert return_receiver(mk(2), false) == 202
+  assert show(try_receiver(mk(2), 0)) == 9999
+  assert show(try_receiver(mk(2), 5)) == 207
+  assert return_receiver_path(mk3(2, 3), true) == 7
+  assert return_receiver_path(mk3(2, 3), false) == 202
+}
+
+test "two moves in one call, and the elements of an owned for" {
+  assert two_moves(mk(2), mk(3), true) == 7
+  assert two_moves(mk(2), mk(3), false) == 2323
+  assert for_elements_return([mk(1), mk(2), mk(3)], 1) == 108
+  assert for_elements_return([mk(1), mk(2), mk(3)], 0) == 7
+  assert for_elements_return([mk(1), mk(2), mk(3)], 9) == 606
+  assert for_elements_break([mk(1), mk(2), mk(3)], 1) == 101
+  assert for_elements_break([mk(1), mk(2), mk(3)], 0) == 0
+  assert for_elements_break([mk(1), mk(2), mk(3)], 9) == 606
+}
+
+test "a guarded arm, the payload of Some, the binding of a choice" {
+  assert guarded_arm(mk(3), true) == 7
+  assert guarded_arm(mk(3), false) == 303
+  assert guarded_arm(mk(1), true) == 5
+  assert guarded_arm(mk(1), false) == 5
+  assert payload_arm(Some(Buf.zeroed(3)), true) == 7
+  assert payload_arm(Some(Buf.zeroed(3)), false) == 303
+  assert payload_arm(None, true) == 5
+  assert chosen_payload_arm(Pick.A(Buf.zeroed(2)), true) == 7
+  assert chosen_payload_arm(Pick.A(Buf.zeroed(2)), false) == 202
+  assert chosen_payload_arm(Pick.B(Buf.zeroed(2)), false) == 2002
+  assert chosen_payload_arm(Pick.B(Buf.zeroed(2)), true) == 7
+}
+
+test "nested calls, branches, a generic callee, an anonymous function" {
+  assert nested_calls(mk(2), mk(3), true) == 7
+  assert nested_calls(mk(2), mk(3), false) == 523
+  assert in_branches(mk(3), true, true) == 7
+  assert in_branches(mk(3), true, false) == 303
+  assert in_branches(mk(3), false, true) == 8
+  assert in_branches(mk(3), false, false) == 304
+  assert generic_callee(mk(3), true) == 7
+  assert generic_callee(mk(3), false) == 3
+  assert in_anonymous_function(true) == 1007
+  assert in_anonymous_function(false) == 1303
+}

@@ -67,18 +67,19 @@ fn an_instance_takes_the_path_by_its_type() {
     );
 }
 
-/// A path that waits for a later argument that exits (`?`): its value,
-/// the field taken, is named and held, and the exit drops it; the rest is
-/// dropped before (nothing holds the value named).
+/// A path a call takes that waits for a later argument that exits (`?`):
+/// the rest is dropped before the later argument (not with the `Move` at
+/// the call), the field taken is not named but held, and the exit drops
+/// it; the call takes it (R-576).
 #[test]
 fn an_exit_after_the_path_drops_the_field_taken() {
     let e = body("t.exits");
     let made = "let __tmp: t.W = t.mkw(n); drop __tmp.1 via __drop.N24_std.core.Option__Buf_F32; \
-                drop __tmp.2 via __drop.A2_Buf_F32; drop __tmp.3; let __w@3: t.H = move __tmp.0";
+                drop __tmp.2 via __drop.A2_Buf_F32; drop __tmp.3; let __try";
     assert!(e.starts_with(made), "{e}");
-    assert!(e.contains("None => {; drop __w@3 via __drop.N3_t.H; return std.core.Option__U32.None"), "{e}");
-    assert!(e.ends_with("t.take_x(move move __w@3, __w@5))"), "{e}");
-    assert_eq!(e.matches("drop __tmp").count(), 3, "{e}");
+    assert!(e.contains("None => {; drop __tmp.0 via __drop.N3_t.H; return std.core.Option__U32.None"), "{e}");
+    assert!(e.ends_with("t.take_x(move move __tmp.0, __w))"), "{e}");
+    assert_eq!(e.matches("drop __tmp").count(), 4, "{e}");
 }
 
 /// A head of a path taken out (a `match`, a `for`, a `let` that takes a
