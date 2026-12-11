@@ -12,8 +12,8 @@
 // the next arm, which drops it (§12.2: so the functions have `uses {Alloc}`). `onsa test` counts the Bufs: a leak or a second drop of one is an error of the test.
 // The expected values are worked out by hand from §7 and the lengths of the Bufs that `bz` builds, never from an output.
 //
-// Every function here is a valid program. Each stops with an internal error today (V-11: the subject is left where the function returns while it is live), so the case waits
-// for the fix of R-588. Do not put a form that passes today in this file (the pending list silences the whole file): the forms that pass today are in
+// Every function here is a valid program. Each stopped with an internal error before the fix of R-588 (W8-06, 34e76898; V-11: the subject was left where the function
+// returns while it is live). The forms that passed before the fix are in
 // pattern_choice_outer_variants_net.onsa.
 //
 // Sections ("// ---- name") are one function and its test each, so that a section can be run alone.

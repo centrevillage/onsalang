@@ -810,7 +810,9 @@ fn lower_arm(
 /// Of the test `t` of an arm, its atoms of tags alone ([`Expr::tag_atom`];
 /// `&&` of either side, `||` of both; none: no atom to keep), and whether
 /// a part of it is of no atom (no comparison and no literal: the `==` of a
-/// `FixedStr`, which the normal form evaluates apart, R-590).
+/// `FixedStr`, which the normal form evaluates apart, R-590). The atoms
+/// kept are those V-11 reads a fact of (`held_tags`, `verify/owned/facts.rs`):
+/// were it to read an atom of another form, this keeps it too.
 fn tags_of(t: &Expr) -> (Option<Expr>, bool) {
     match &t.kind {
         ExprKind::Logic { op, lhs, rhs } => {

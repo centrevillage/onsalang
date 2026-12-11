@@ -556,6 +556,12 @@ fn tag_is(x: Expr, t: i128) -> Expr {
     Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(tag), rhs: Box::new(lit) })
 }
 
+/// `b == a` of the comparison `a == b`.
+fn flip(c: Expr) -> Expr {
+    let ExprKind::Cmp { op, lhs, rhs } = c.kind else { panic!("{c:?}") };
+    Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op, lhs: rhs, rhs: lhs })
+}
+
 /// `k == v`, of no tag.
 fn k_is(v: i128) -> Expr {
     Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op: CmpOp::Eq, lhs: Box::new(el(K_)), rhs: Box::new(n(v)) })
@@ -632,7 +638,8 @@ fn v11_reads_the_leaves_on_the_facts_of_the_tags() {
 /// both sides joined (the places of both, of the tags of either; the arm
 /// of a choice, `tag(e) == 1 || tag(e) == 2`), of a place twice in a side
 /// those of both; a place of one side alone, or a tag of a leaf in the
-/// join, leaves the local live (`E` holds a leaf in its tags 0 and 3).
+/// join, leaves the local live (`E` holds a leaf in its tags 0 and 3). An
+/// atom is of either order (B-3).
 #[test]
 fn v11_joins_the_facts_of_the_sides_of_an_or() {
     let live = |l: u32| format!("the local `{}` defined by a `let` while it is live", ["e", "p"][l as usize]);
@@ -651,6 +658,9 @@ fn v11_joins_the_facts_of_the_sides_of_an_or() {
         (either(tag_is(p0(), 1), tag_is(p0(), 0)), P_, false),
         // A side of a place twice, the tags of both (none here).
         (either(e(2), and(e(0), e(1))), E_, true),
+        // An atom of the other order, `k == tag(e)` (`Expr::tag_atom`).
+        (flip(e(1)), E_, true),
+        (either(e(1), flip(e(2))), E_, true),
     ];
     for (c, l, ok) in cases {
         let text = format!("{c:?}");
@@ -665,11 +675,14 @@ fn v11_joins_the_facts_of_the_sides_of_an_or() {
     assert_eq!(verify(&ge(vec![le(E_), le(P_), ife(c, vec![], vec![le(P_)])])), Ok(()));
 }
 
-/// The enums of [`go`]: `O` an option of `E` by hand, `O2` one of `O`.
+/// The enums of [`go`]: `O` an option of `E` by hand, `O2` one of `O`,
+/// `OW` one of `W`, whose variant of a payload is its first (B-1).
 const SRC_O: &str = "pub enum E {\n  A(Buf[F32]),\n  B(U32),\n  C,\n  D(Buf[F32]),\n}\n\
 pub enum O {\n  N,\n  S(E),\n}\n\
 pub enum O2 {\n  N,\n  S(O),\n}\n\
-pub fn kinds(move o: O, move oo: O2, move w: (O, U32), move e: E) -> U32 uses {Alloc} {\n  0\n}\n";
+pub enum W {\n  L(E),\n  M,\n}\n\
+pub enum OW {\n  N,\n  S(W),\n}\n\
+pub fn kinds(move o: O, move oo: O2, move w: (O, U32), move e: E, move ow: OW) -> U32 uses {Alloc} {\n  0\n}\n";
 
 fn module_o() -> &'static Module {
     use std::sync::OnceLock;
@@ -684,18 +697,23 @@ fn module_o() -> &'static Module {
     })
 }
 
-/// The locals of [`go`]: `o: O`, `oo: O2`, `w: (O, U32)`, `e: E`, `k: U32`.
+/// The locals of [`go`]: `o: O`, `oo: O2`, `w: (O, U32)`, `e: E`, `k: U32`,
+/// `ow: OW`.
 const O_: u32 = 0;
 const OO_: u32 = 1;
 const W_: u32 = 2;
 const EO: u32 = 3;
 const KO: u32 = 4;
+const OW_: u32 = 5;
+const NAMES_O: [&str; 6] = ["o", "oo", "w", "e", "k", "ow"];
 
 fn ty_o(l: u32) -> CTy {
     let m = module_o();
+    let params = &m.fn_(fn_id(m, "t.kinds")).params;
     match l {
         KO => Types::U32,
-        l => m.fn_(fn_id(m, "t.kinds")).params[l as usize].ty,
+        OW_ => params[4].ty,
+        l => params[l as usize].ty,
     }
 }
 
@@ -720,7 +738,7 @@ fn go(c: Expr, l: u32) -> Module {
         m.fns.iter().position(|f| f.name.starts_with("__drop") && f.params.first().map(|p| p.ty) == Some(ty_o(l)));
     let end = StmtKind::Drop { place: whole(l), when: DropWhen::IfLive, via: via.map(|f| FnId(f as u32)) };
     let stmts = vec![let_(KO), let_(l), ife(c, vec![let_(l)], vec![]), st(end)];
-    let locals = ["o", "oo", "w", "e", "k"].iter().zip(0..);
+    let locals = NAMES_O.iter().zip(0..);
     let locals = locals.map(|(name, x)| Local { name: (*name).into(), ty: ty_o(x), kind: LocalKind::Value });
     m.fns.push(FnDef {
         env: 0,
@@ -747,6 +765,7 @@ fn go(c: Expr, l: u32) -> Module {
 /// fact of the other above it excludes: there the place is not), at any
 /// depth, through a field, of either side, in either grouping; else it is
 /// not (`E` holds a leaf in its tags 0 and 3, `O` and `O2` are `N` and `S`).
+/// The fact is of the place the payload is of, not of one further up (B-1).
 #[test]
 fn v11_keeps_of_an_or_a_place_of_one_side_the_other_leaves_out() {
     let t = tag_is;
@@ -797,8 +816,24 @@ fn v11_keeps_of_an_or_a_place_of_one_side_the_other_leaves_out() {
             false,
         ),
     ]);
+    // `Some(W.L(C))` (`L` is 0, `S` is 1): left out by a fact of the place
+    // just above, not by one of a place further up (of its own `k`, B-1).
+    let m = module_o();
+    let TypeDefKind::Enum { variants } = &m.types[m.types.iter().position(|d| d.name == "t.OW").expect("OW")].kind
+    else {
+        panic!("OW")
+    };
+    let (ow, ty_w) = (|| lo(OW_), variants[1].1[0]);
+    let wo = || some_of(ow(), ty_w);
+    let lc = || t(Expr::new(ty_e, sp(), ExprKind::Payload { base: Box::new(wo()), tag: 0, index: 0 }), 2);
+    let s_lc = || and(and(t(ow(), 1), t(wo(), 0)), lc());
+    let cases = cases.chain([
+        ("Some(L(C)) | Some(_), not left out", either(s_lc(), t(ow(), 1)), OW_, false),
+        ("Some(L(C)) | None", either(s_lc(), t(ow(), 0)), OW_, true),
+        ("Some(L(C)) | Some(M)", either(s_lc(), and(t(ow(), 1), t(wo(), 1))), OW_, true),
+    ]);
     for (name, c, l, ok) in cases {
-        let live = format!("the local `{}` defined by a `let` while it is live", ["o", "oo", "w"][l as usize]);
+        let live = format!("the local `{}` defined by a `let` while it is live", NAMES_O[l as usize]);
         match ok {
             true => assert_eq!(verify(&go(c, l)), Ok(()), "{name}"),
             false => rejected(&go(c, l), &live),
@@ -2683,14 +2718,18 @@ fn bare_expr(x: &mut Expr) {
 /// (the `==` of a `FixedStr`) in an `If` of its tags alone (not of a
 /// literal compared), of both branches of a choice, where the subject holds
 /// a leaf to drop; not where a branch tests no tag (no tag holds in it), nor
-/// where the subject holds none (a Copy subject: its code stays as it was).
+/// where the subject holds none (a Copy subject: its code stays as it was),
+/// nor where its test is of atoms alone, of a literal compared or a `true`
+/// of an alternative of no test (B-2).
 #[test]
 fn the_arm_of_a_test_of_no_atom_is_wrapped_in_its_tags_on_a_subject_of_a_leaf() {
     let src = "use std.text.FixedStr\n\npub enum Q {\n  A(U32),\n  C(Buf[F32]),\n  D,\n}\n\n\
 pub enum K {\n  A(U32),\n  D,\n}\n\n\
 fn f(move v: (Q, FixedStr[4], U32)) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, \"abc\", 1) | (Q.A(_), \"abd\", _) => 100,\n    _ => 400,\n  }\n}\n\n\
 fn h(move v: (Q, FixedStr[4])) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, \"abc\") | (_, \"abd\") => 100,\n    _ => 400,\n  }\n}\n\n\
-fn g(v: (K, FixedStr[4])) -> U32 {\n  match v {\n    (K.D, \"abc\") | (K.A(_), \"abd\") => 100,\n    _ => 400,\n  }\n}\n";
+fn g(v: (K, FixedStr[4])) -> U32 {\n  match v {\n    (K.D, \"abc\") | (K.A(_), \"abd\") => 100,\n    _ => 400,\n  }\n}\n\n\
+fn w(move v: (Q, U32)) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, 1) | (Q.A(_), 2) => 100,\n    _ => 400,\n  }\n}\n\n\
+fn w2(move v: (Q, U32)) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, 1 | _) => 100,\n    _ => 400,\n  }\n}\n";
     let m = super::core_unnormalized(src);
     // The condition of the `If` of the first arm, and of the one in it if it is all its block.
     let first = |name: &str| -> (Expr, Option<Expr>) {
@@ -2717,5 +2756,9 @@ fn g(v: (K, FixedStr[4])) -> U32 {\n  match v {\n    (K.D, \"abc\") | (K.A(_), \
     for name in ["t.g", "t.h"] {
         let (test, inner) = first(name);
         assert!(inner.is_none() && matches!(test.kind, ExprKind::Logic { op: LogicOp::Or, .. }), "{name}: {test:?}");
+    }
+    for (name, op) in [("t.w", LogicOp::Or), ("t.w2", LogicOp::And)] {
+        let (test, inner) = first(name);
+        assert!(inner.is_none() && matches!(test.kind, ExprKind::Logic { op: o, .. } if o == op), "{name}: {test:?}");
     }
 }

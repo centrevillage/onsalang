@@ -11,8 +11,8 @@
 // second drop of one is an error of the test. The expected values are worked out by hand from §7 and the lengths of the Bufs that `bz` builds, never from an output.
 //
 // Every function here is a valid program. The test of the literal is the only test of an arm that is not an atom (it is a comparison of a length and bytes), and the tag
-// facts of the Core do not reach the `If` that it makes, so the check of the Core (V-11) stops with an internal error today, and the case waits for the fix of R-590.
-// Do not put a form that passes today in this file (the pending list silences the whole file): the borrowed `match` of the same forms is in pattern_choice_outer_variants_net.onsa.
+// facts of the Core did not reach the `If` that it makes, so the check of the Core (V-11) stopped with an internal error before the fix of R-590 (W8-06, c2ea0177).
+// The borrowed `match` of the same forms is in pattern_choice_outer_variants_net.onsa.
 // `match~` cannot write these forms: its subject is a signal value, and a signal value is Copy (§11.5, E0810), so it cannot hold a `Buf`.
 //
 // Sections ("// ---- name") are one function and its test each, so that a section can be run alone.
@@ -293,4 +293,41 @@ test "s_loop: continue in the arm with the literal, break in the next arm" {
   assert s_loop(3) == 12
   assert s_loop(4) == 12
   assert s_loop(9) == 12
+}
+
+// ---- s_inner
+fn s_inner(move v: (U32, (Q, FixedStr[4]))) -> U32 uses {Alloc} {
+  match move v {
+    (1, (Q.D, "abc")) => 100,
+    _ => 400,
+  }
+}
+
+test "s_inner: a number before a tuple of the variant and the literal" {
+  assert s_inner((1, (Q.D, "abc"))) == 100
+  assert s_inner((2, (Q.D, "abc"))) == 400
+  assert s_inner((1, (Q.D, "abd"))) == 400
+  assert s_inner((1, (Q.A(1), "abc"))) == 400
+  assert s_inner((1, (Q.C(bz(2)), "abc"))) == 400
+  assert s_inner((2, (Q.C(bz(2)), "abd"))) == 400
+}
+
+// ---- s_split
+fn s_split(move v: (FixedStr[4], (FixedStr[4], Q))) -> U32 uses {Alloc} {
+  match move v {
+    ("abc", (_, Q.A(_))) | (_, ("abd", Q.D)) => 100,
+    _ => 400,
+  }
+}
+
+test "s_split: a choice whose literals are at different places, the first before the second" {
+  // the first branch fits "abc" with A, the second "abd" (inner) with D
+  assert s_split(("abc", ("zz", Q.A(1)))) == 100
+  assert s_split(("abc", ("abd", Q.A(1)))) == 100
+  assert s_split(("x", ("abd", Q.D))) == 100
+  assert s_split(("abc", ("abd", Q.D))) == 100
+  assert s_split(("abd", ("abc", Q.A(1)))) == 400
+  assert s_split(("x", ("abd", Q.A(1)))) == 400
+  assert s_split(("abc", ("abc", Q.D))) == 400
+  assert s_split(("abc", ("abd", Q.C(bz(2))))) == 400
 }

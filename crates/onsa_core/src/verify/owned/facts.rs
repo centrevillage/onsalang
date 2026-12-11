@@ -118,7 +118,9 @@ impl V<'_> {
     /// one side the other leaves out ([`out_of`]: where it holds, the place
     /// is not there) of its tags; of another expression, none. Of a `Pick`
     /// (its alias), the paths of its alts, and of an `Index`: none. O(a²) of
-    /// the `a` atoms of `c`.
+    /// the `a` atoms of `c`. An atom of another form read here must be kept
+    /// by the lowering's `tags_of` (`lower/body/pat.rs`) too, or the arm it
+    /// wraps loses the fact (R-590).
     fn held_tags(&self, c: &Expr) -> Vec<(Path, CTy, Vec<u32>)> {
         match &c.kind {
             ExprKind::Logic { op: LogicOp::And, lhs, rhs } => [self.held_tags(lhs), self.held_tags(rhs)].concat(),
