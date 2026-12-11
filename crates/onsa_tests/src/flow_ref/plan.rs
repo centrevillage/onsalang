@@ -14,17 +14,17 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use onsa_sema::LocalId;
-use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, StmtKind};
+use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, MatchArm, StmtKind};
 
 use super::events::{chosen_bindings, reads_late};
 use super::flow::{Asked, Clock, Known, Seen, clock_in};
-use super::hoist::{
-    Kid, Way, after, cond_clock_in, early_ok, has_state, kept, kids_in, made_at, operands, seen_of_in, stage_in,
-    tilde_chain, with_index,
-};
 use super::rate::chain_of;
 use super::scalar::Fault;
 use super::sema_view::Body;
+use super::stage::{
+    Kid, Way, after, cond_clock_in, early_ok, has_state, kept, kids_in, made_at, operands, seen_of_in, stage_in,
+    tilde_chain, with_index,
+};
 
 /// A path: the last node of the steps on the way to an item, or none (nothing chooses it).
 pub(super) type Path = Option<usize>;
@@ -375,76 +375,10 @@ impl Reg<'_> {
                 self.decide((Site::Cond(*lhs), path, late), (cc, g), under, out);
             }
             K::Match { scrutinee, arms, tilde: None } => {
-                self.walk(known, *scrutinee, guard, path, out)?;
-                let sc = seen_of_in(&mut self.asked, &body, known, root, *scrutinee)?;
-                let cc = cond_clock_in(&mut self.asked, &body, known, root, *scrutinee)?;
-                let (mut acc, mut late, mut under) = (after(guard, cc), self.is_late(*scrutinee), Vec::new());
-                let object = late;
-                for (n, arm) in arms.iter().enumerate() {
-                    let mut inner = known.clone();
-                    inner.extend(body.pat_locals(arm.pat)?.into_iter().map(|l| (l, sc)));
-                    let (mut at_body, mut decided) = (acc, path);
-                    if let Some(g) = arm.guard {
-                        decided = self.step(path, Way::Guard { m: e, n }, late);
-                        self.walk(&inner, g, acc, decided, &mut under)?;
-                        at_body = after(acc, cond_clock_in(&mut self.asked, &body, &inner, root, g)?);
-                        if at_body > self.here {
-                            break;
-                        }
-                        late |= self.is_late(g);
-                    }
-                    let p = self.step(path, Way::Arm { m: e, n }, late);
-                    if !late && !self.late(path) {
-                        under.push(Item::Decide { site: Site::Arm { m: e, n }, path: decided });
-                    }
-                    self.walk(&inner, arm.body, at_body, p, &mut under)?;
-                    acc = at_body;
-                }
-                let g = after(guard, cc);
-                if g <= self.here && (cc != Clock::Const || has_part(&under)) {
-                    if !object && !self.late(path) {
-                        out.push(Item::Decide { site: Site::Object(e), path });
-                        self.arms((e, known), sc.stage, path, out);
-                    }
-                    out.extend(under);
-                }
+                self.match_arms(known, (e, scrutinee, arms), guard, path, out)?
             }
             K::Match { scrutinee, arms, tilde: Some(_) } => {
-                // The side that selects first, the object and then each pattern and guard while this stage decides them; then every body, under no condition, with the bindings of the clock of the object and the guards up to its arm (S-1131).
-                self.walk(known, *scrutinee, guard, path, out)?;
-                let sc = seen_of_in(&mut self.asked, &body, known, root, *scrutinee)?;
-                let mut acc = after(guard, cond_clock_in(&mut self.asked, &body, known, root, *scrutinee)?);
-                let mut bound = clock_in(&mut self.asked, &body, known, root, *scrutinee)?;
-                let (mut late, mut bodies) = (self.is_late(*scrutinee), Vec::new());
-                if acc <= self.here && !late && !self.late(path) {
-                    out.push(Item::Decide { site: Site::Object(e), path });
-                    self.arms((e, known), sc.stage, path, out);
-                }
-                for (n, arm) in arms.iter().enumerate() {
-                    let locals = body.pat_locals(arm.pat)?;
-                    let (deciding, mut decided) = (acc <= self.here, path);
-                    if let Some(g) = arm.guard {
-                        let mut seen = known.clone();
-                        seen.extend(locals.iter().map(|l| (*l, sc)));
-                        decided = self.step(path, Way::Guard { m: e, n }, late);
-                        if deciding {
-                            self.walk(&seen, g, acc, decided, out)?;
-                        }
-                        let gc = cond_clock_in(&mut self.asked, &body, &seen, root, g)?;
-                        (acc, bound) = (after(acc, gc), bound.max(gc));
-                        late |= self.is_late(g);
-                    }
-                    if deciding && acc <= self.here && !late && !self.late(path) {
-                        out.push(Item::Decide { site: Site::Arm { m: e, n }, path: decided });
-                    }
-                    let mut inner = known.clone();
-                    inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));
-                    bodies.push((n, inner, arm.body));
-                }
-                for (n, inner, x) in bodies {
-                    let p = self.step(path, Way::Binds { m: e, n }, false);
-                    self.walk(&inner, x, guard, p, out)?;
-                }
+                self.match_tilde_arms(known, (e, scrutinee, arms), guard, path, out)?
             }
             K::Par { var, body: inner, .. } => {
                 let (inside, mut each) = (with_index(&body, known, var.span)?, Vec::new());
@@ -472,6 +406,100 @@ impl Reg<'_> {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// What the stage does at a `match` (a `match~` is [`Self::match_tilde_arms`]): the object, then each arm's pattern, guard and body under the steps that choose them.
+    fn match_arms(
+        &mut self,
+        known: &Known,
+        (e, scrutinee, arms): (ExprId, &ExprId, &[MatchArm]),
+        guard: Clock,
+        path: Path,
+        out: &mut Vec<Item>,
+    ) -> Result<(), Fault> {
+        let (body, root) = (self.body, self.root);
+        self.walk(known, *scrutinee, guard, path, out)?;
+        let sc = seen_of_in(&mut self.asked, &body, known, root, *scrutinee)?;
+        let cc = cond_clock_in(&mut self.asked, &body, known, root, *scrutinee)?;
+        let (mut acc, mut late, mut under) = (after(guard, cc), self.is_late(*scrutinee), Vec::new());
+        let object = late;
+        for (n, arm) in arms.iter().enumerate() {
+            let mut inner = known.clone();
+            inner.extend(body.pat_locals(arm.pat)?.into_iter().map(|l| (l, sc)));
+            let (mut at_body, mut decided) = (acc, path);
+            if let Some(g) = arm.guard {
+                decided = self.step(path, Way::Guard { m: e, n }, late);
+                self.walk(&inner, g, acc, decided, &mut under)?;
+                at_body = after(acc, cond_clock_in(&mut self.asked, &body, &inner, root, g)?);
+                if at_body > self.here {
+                    break;
+                }
+                late |= self.is_late(g);
+            }
+            let p = self.step(path, Way::Arm { m: e, n }, late);
+            if !late && !self.late(path) {
+                under.push(Item::Decide { site: Site::Arm { m: e, n }, path: decided });
+            }
+            self.walk(&inner, arm.body, at_body, p, &mut under)?;
+            acc = at_body;
+        }
+        let g = after(guard, cc);
+        if g <= self.here && (cc != Clock::Const || has_part(&under)) {
+            if !object && !self.late(path) {
+                out.push(Item::Decide { site: Site::Object(e), path });
+                self.arms((e, known), sc.stage, path, out);
+            }
+            out.extend(under);
+        }
+        Ok(())
+    }
+
+    /// What the stage does at a `match~`: the side that selects first, then every body under no condition.
+    fn match_tilde_arms(
+        &mut self,
+        known: &Known,
+        (e, scrutinee, arms): (ExprId, &ExprId, &[MatchArm]),
+        guard: Clock,
+        path: Path,
+        out: &mut Vec<Item>,
+    ) -> Result<(), Fault> {
+        let (body, root) = (self.body, self.root);
+        // The side that selects first, the object and then each pattern and guard while this stage decides them; then every body, under no condition, with the bindings of the clock of the object and the guards up to its arm (S-1131).
+        self.walk(known, *scrutinee, guard, path, out)?;
+        let sc = seen_of_in(&mut self.asked, &body, known, root, *scrutinee)?;
+        let mut acc = after(guard, cond_clock_in(&mut self.asked, &body, known, root, *scrutinee)?);
+        let mut bound = clock_in(&mut self.asked, &body, known, root, *scrutinee)?;
+        let (mut late, mut bodies) = (self.is_late(*scrutinee), Vec::new());
+        if acc <= self.here && !late && !self.late(path) {
+            out.push(Item::Decide { site: Site::Object(e), path });
+            self.arms((e, known), sc.stage, path, out);
+        }
+        for (n, arm) in arms.iter().enumerate() {
+            let locals = body.pat_locals(arm.pat)?;
+            let (deciding, mut decided) = (acc <= self.here, path);
+            if let Some(g) = arm.guard {
+                let mut seen = known.clone();
+                seen.extend(locals.iter().map(|l| (*l, sc)));
+                decided = self.step(path, Way::Guard { m: e, n }, late);
+                if deciding {
+                    self.walk(&seen, g, acc, decided, out)?;
+                }
+                let gc = cond_clock_in(&mut self.asked, &body, &seen, root, g)?;
+                (acc, bound) = (after(acc, gc), bound.max(gc));
+                late |= self.is_late(g);
+            }
+            if deciding && acc <= self.here && !late && !self.late(path) {
+                out.push(Item::Decide { site: Site::Arm { m: e, n }, path: decided });
+            }
+            let mut inner = known.clone();
+            inner.extend(locals.iter().map(|l| (*l, Seen::both(bound))));
+            bodies.push((n, inner, arm.body));
+        }
+        for (n, inner, x) in bodies {
+            let p = self.step(path, Way::Binds { m: e, n }, false);
+            self.walk(&inner, x, guard, p, out)?;
         }
         Ok(())
     }

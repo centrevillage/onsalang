@@ -1,4 +1,4 @@
-//! The tests of the children of an expression (`hoist::kids`, W8-06 Uc0/t, §11.3, §11.5): how each child is chosen (`Way`), and the one question that asks the clocks and the stages of a nested expression once (`flow::Asked`). The ways are
+//! The tests of the children of an expression (`stage::kids`, W8-06 Uc0/t, §11.3, §11.5): how each child is chosen (`Way`), and the one question that asks the clocks and the stages of a nested expression once (`flow::Asked`). The ways are
 //! worked out from the text of §11.3 ("その位置を選ぶ条件") and §11.5 (the arms of a `match`, S-1131 for a `match~`).
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 use super::expr_tests::is;
 use super::flow::{Asked, Clock, Instance, Known, Seen, clock_in};
 use super::flow_tests::with_flow;
-use super::hoist::{Kid, Way, kids, stage_in};
+use super::stage::{Kid, Way, kids, stage_in};
 use super::value::{IntKind, Value};
 
 fn u32v(v: u32) -> Value {

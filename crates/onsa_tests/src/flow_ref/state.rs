@@ -21,10 +21,11 @@ use super::delay_mods::DelayMods;
 use super::events::{chosen_bindings, reads_late};
 use super::expr::{Eval, Frame, LOW_STACK, Stop, evaluates};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, enter};
-use super::hoist::{Late, caret, gather_args, has_state};
+use super::hoist::{Late, caret, gather_args};
 use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, n_of, on_tick, port_exprs};
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage};
+use super::stage::has_state;
 use super::value::{IntKind, Scalar, Shape, Value};
 
 /// The places an instance takes in the limit of the tree (`Limits::most`): some 100 thousand instances, not 2^20.

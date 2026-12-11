@@ -9,8 +9,9 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::expr::{Frame, LOW_STACK, Stop};
 use super::flow::{Clock, Known};
-use super::hoist::{field_of, make_field, seen_of, stage_of, with_index};
+use super::hoist::{field_of, make_field};
 use super::sema_view::Body;
+use super::stage::{seen_of, stage_of, with_index};
 use super::value::Value;
 
 /// The local that `e`, a name or a field or an element of one (and so on), starts at, past parentheses.

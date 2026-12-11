@@ -39,6 +39,7 @@
 //!   an instance of a chain runs in (§11.4, §11.9).
 //! - `delay_mods`: a chain of `.when~` and `.reset_if~` on a built-in delay, a tick of it at the clock of its first argument (§11.10).
 //! - `plan`: the plan of a stage (W8-06 Uc1a): the parts it makes, the work of the calls and the conditions it decides, as items with the steps that choose them; `hoist` runs it (Uc1b).
+//! - `stage`: the stage a part is made at and the children of an expression, which `plan` and `hoist` both ask.
 //! - [`state`]: the state of an instance, a tree of cells and instances made for each place a delay or a flow is called,
 //!   the delays (`prev~`, `delay~`, `vdelay~`) with the two phases of a tick that `^` needs, the time (`sample_rate()`, `sample_tick()`).
 //! - [`walk`]: the `test` blocks of a case taken apart and run on the evaluator: the calls of `render` and the asserts (W7-19).
@@ -65,6 +66,7 @@ mod rate;
 mod reads;
 pub mod scalar;
 pub mod sema_view;
+mod stage;
 pub mod state;
 pub mod value;
 pub mod walk;

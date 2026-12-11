@@ -10,9 +10,10 @@ use onsa_syntax::ast::{ExprId, ExprKind};
 
 use super::flow::{Clock, Inst, Plan, Plans};
 use super::flow_tests::with_flow;
-use super::hoist::{Way, operands, source_clock};
+use super::hoist::source_clock;
 use super::plan::{Item, Node, Site, StagePlan, stage_plan};
 use super::sema_view::{Body, Called};
+use super::stage::{Way, operands};
 
 /// The clocks of the events that the calls in `e` give.
 fn sources(body: &Body, e: ExprId, into: &mut BTreeSet<Clock>) {

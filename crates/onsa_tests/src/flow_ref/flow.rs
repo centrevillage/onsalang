@@ -24,11 +24,12 @@ use onsa_syntax::ast::{CallKind, ExprId, ExprKind, PatId, StmtKind};
 
 use super::chain::Gate;
 use super::expr::{Frame, Hoisted, Stop};
-use super::hoist::{has_state, kids_in, pre, run_plan, seen_of, source_clock, stage_of};
+use super::hoist::{pre, run_plan, source_clock};
 use super::host::FnHost;
 use super::rate::{Conds, Level, chain_of, components, derived, levels, on_tick, ring_clock, slow_ticks};
 use super::scalar::{Fault, PanicKind};
 use super::sema_view::{Body, Called, Stage, View, clock_stage, input_clock, inputs_at, output_stage};
+use super::stage::{has_state, kids_in, seen_of, stage_of};
 use super::state::{InstState, Run};
 use super::value::Value;
 
@@ -145,7 +146,7 @@ impl Ctx {
     }
 }
 
-/// What the local `l` has in the clocks where a name or a `^name` of it is read: the one judgment of `clock_of`, `hoist::stage_of` and `rate::entering` (D-15). A `^name` has what the `let` it reads has (§11.3, S-1249: "`^名前` で読む `let` …
+/// What the local `l` has in the clocks where a name or a `^name` of it is read: the one judgment of `clock_of`, `stage::stage_of` and `rate::entering` (D-15). A `^name` has what the `let` it reads has (§11.3, S-1249: "`^名前` で読む `let` …
 /// のクロックは、読む側の式のクロックを決める"), so a name and a `^name` of a local are the same here, and one that has a stage and no clock to read at (a derived clock, `Seen::read`) is `Unavailable` to both.
 /// `known` has every `let` and input (`Inst::steps` clocks the `let`s that a step reads, a `^name` too, before it; `ring_clock` puts the names of a loop in `known` with `Const` while it clocks the loop: they enter nothing). What it lacks is the binding of an
 /// arm inside `root` when `root` is clocked whole (its clock is that of the object and the guards, which `root` holds as operands, so it adds nothing to the join; a part of `root` that is clocked on its own gets the clock of the binding from
@@ -159,7 +160,7 @@ pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId) -
 }
 
 /// The clock of `e` (the clock it is *read* at, §11.3: `e at k` has the clock `k`; a condition on it is decided by this clock, S-1166): the
-/// fastest of the names in it. The stage it is made in is [`super::hoist::stage_of`], which sees through `at` for a value of the
+/// fastest of the names in it. The stage it is made in is [`super::stage::stage_of`], which sees through `at` for a value of the
 /// parameter kinds alone (S-1196). A name has the clock its local has so far
 /// (`known`); one that `known` has not must be bound inside `root`, the expression being clocked (an arm of a `match`),
 /// and has no clock of its own: bound anywhere else is an internal error. A constant has none, a delay or an instance

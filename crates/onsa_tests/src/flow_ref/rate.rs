@@ -12,9 +12,9 @@ use onsa_syntax::ast::{CallKind, ClockRatio, ExprId, ExprKind, PatId, RatioOp};
 use super::call::parts;
 use super::expr::{Frame, LIMITS, LOW_STACK, Stop};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, Seen, Step, clock_of, join};
-use super::hoist::{feedback, kids, stage_of};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage, View, input_ratio, output_stage};
+use super::stage::{feedback, kids, stage_of};
 use super::value::Value;
 use onsa_sema::def::FlowDef;
 
@@ -611,7 +611,7 @@ fn visit(
         let parts = levels(view.flow(def).map_err(here)?, &body_ticks, bounds, &clock).map_err(here)?;
         out.0.extend(parts[parts.len() - 1].stages.iter().copied().filter(|s| *s < 0));
     }
-    // The arms of a `match` see their bindings with the clocks the object and the guards give them (§11.5): a condition of a modifier that reads one is of that clock (`hoist::kids`).
+    // The arms of a `match` see their bindings with the clocks the object and the guards give them (§11.5): a condition of a modifier that reads one is of that clock (`stage::kids`).
     if matches!(body.ast.expr(e).kind, ExprKind::Match { .. }) {
         return kids(body, known, root, e, Clock::Const)
             .map_err(here)?

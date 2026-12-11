@@ -11,10 +11,11 @@ use onsa_syntax::ast::ExprId;
 
 use super::expr::{Eval, Frame, LOW_STACK, Stop};
 use super::flow::{Clock, Ctx, Inst, enter};
-use super::hoist::{forget_early, gather_args, hoisted_calls, keep_early, operands};
+use super::hoist::{forget_early, gather_args, hoisted_calls, keep_early};
 use super::rate::{Guard, Level, counted, dealt, elements, n_of, on_tick, phase, port_exprs, slice, time_of};
 use super::scalar::{Fault, Fault::Internal};
 use super::sema_view::{Called, Stage, input_stage, output_stage};
+use super::stage::operands;
 use super::state::{NodeKey, Role, Store};
 use super::value::Value;
 
