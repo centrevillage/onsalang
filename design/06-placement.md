@@ -20,6 +20,7 @@
 | 場所の重なり | 一つの関数（段の関係は `onsa_sema::overlap::meet`。sema の `advance`、Core の `paths::disjoint`・`order::Index::down` が読む） | R-81 (3)、E0702、E0715 |
 | 集成体の値を作る間に読む場所 | `paths::built_reads`（正規化の (DST) と V-13） | R-81 (3)、S-76、W8-05 |
 | ビューの局所変数が見る場所 | `alias::Table::record`（正規化と検証器が同じ文から作る）、読みは `paths::resolved` | S-76、W8-05 |
+| V-11 がタグの事実を読む条件の原子 | 原子の形は `Expr::tag_atom` 一つ（検証器の `verify/owned/facts.rs::held_tags` と降下の `lower/body/pat.rs::tags_of` が読む）。合成は二つ（`held_tags`: `&&` は両側、`||` は合流と `out_of`。`tags_of`: 腕を包むタグの射影で、`&&` は片側でも、`||` は両側があるとき）。原子を増やすときは両方を直す | R-588、R-590、W8-06 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
