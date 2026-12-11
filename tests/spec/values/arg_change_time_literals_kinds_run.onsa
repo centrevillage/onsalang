@@ -1,0 +1,323 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§5.4", "§7", "§12.2"]
+
+// W8-06 U8/t2, S-1325, S-1322, S-1284. §3.5: "構築子、struct・配列・タプルのリテラル、二項演算子の要素は値として書いた順に評価して取るので、兄弟の要素の中の変更は重なりに数えない";
+// §5.2: "移した `var` は全体に代入すると再び使え"; §12.2: a value that waits for a later operand is dropped when an early exit leaves.
+// The element of a constructor (the payload of an enum variant) or of a literal is not an argument of a call: the earlier element `move a2` (or `move a2.a`) is taken by value first, and a later element
+// is a block that writes the whole `a2` back, and may leave the function (`return`, `?`). So the rewrite is right (no E0702), `x` is the old value, and `a2` read after is the new one.
+// The value of each function is worked out by hand: `mk(n)` has a buffer of length `n`, `mk2(la, lb)` has `a` of `la` and `b` of `lb`. With the old buffer 3 long and the new one 5 long,
+// `x.buf.len() * 100 + k + a2.buf.len()` is 300 + 1 + 5 = 306; the way that leaves by the exit gives the value of the exit (9), and the value that was already taken (and the
+// elements that are not taken yet) is dropped there (a wrong drop is an internal error in the interpreter, so every function runs to the end on both ways). The forms with no exit run the way
+// that has no value to wait for. The last part runs the forms of negative/arg_change_time_kinds_e0704.onsa that pass (the struct `Sw[A, B]` with two type arguments of different kinds, `x: B` and `y: A`):
+// a callee gives `100 * <the length of the buffer it takes> + k`.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct PW {
+  a: W,
+  k: U32,
+}
+
+pub struct Sw[A: ?Dup, B: ?Dup] {
+  a: Buf[F32],
+  x: B,
+  y: A,
+}
+
+pub enum EW {
+  P(W, U32),
+  Z,
+}
+
+pub enum EB {
+  P(Buf[F32], U32),
+  Z,
+}
+
+pub enum EW3 {
+  Q(W, U32, W),
+  Z,
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn mk2(la: U32, lb: U32) -> W2 uses {Alloc} {
+  W2 { a: Buf.zeroed(la), b: Buf.zeroed(lb) }
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn mkb(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn one[T: ?Dup](t: T) -> U32 {
+  1
+}
+
+pub fn ok_unless(k: U32) -> Option[U32] {
+  if k == 0 {
+    None
+  } else {
+    Some(k)
+  }
+}
+
+pub fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// ------------------------------------------------------------------ the payload of an enum variant
+
+// false: 3 * 100 + 1 + 5 = 306; true: 9
+pub fn variant_whole(move a: W, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let e = EW.P(move a2, {
+    a2 = mk(5)
+    if c { return 9 }
+    1
+  })
+  match e {
+    EW.P(x, k) => x.buf.len() * 100 + k + a2.buf.len(),
+    EW.Z => 0,
+  }
+}
+
+// the take-out of a field: the rest `a2.b` is dropped where the field is taken out, the whole is written back; 3 * 100 + 1 + 5 = 306
+pub fn variant_path(move a: W2, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let e = EB.P(move a2.a, {
+    a2 = mk2(5, 6)
+    if c { return 9 }
+    1
+  })
+  match e {
+    EB.P(x, k) => x.len() * 100 + k + a2.a.len(),
+    EB.Z => 0,
+  }
+}
+
+// an element before and one after the block: the one after is a parameter that is not taken when the exit leaves; 300 + 1 + 20 + 5 = 326
+pub fn variant_three(move a: W, move b: W, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let e = EW3.Q(move a2, {
+    a2 = mk(5)
+    if c { return 9 }
+    1
+  }, move b)
+  match e {
+    EW3.Q(x, k, y) => x.buf.len() * 100 + k + y.buf.len() * 10 + a2.buf.len(),
+    EW3.Z => 0,
+  }
+}
+
+// `?` as the exit: ok_unless(4) is Some(4), 300 + 4 + 5 = 309; ok_unless(0) leaves with None
+pub fn variant_try(move a: W, k: U32) -> Option[U32] uses {Alloc} {
+  var a2 = move a
+  let e = EW.P(move a2, {
+    a2 = mk(5)
+    ok_unless(k)?
+  })
+  match e {
+    EW.P(x, j) => Some(x.buf.len() * 100 + j + a2.buf.len()),
+    EW.Z => None,
+  }
+}
+
+// ------------------------------------------------------------------ the elements of a tuple, a struct and an array literal
+
+pub fn tuple_whole(move a: W, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let t = (move a2, {
+    a2 = mk(5)
+    if c { return 9 }
+    1
+  })
+  match t {
+    (x, k) => x.buf.len() * 100 + k + a2.buf.len(),
+  }
+}
+
+pub fn tuple_path(move a: W2, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let t = (move a2.a, {
+    a2 = mk2(5, 6)
+    if c { return 9 }
+    1
+  })
+  match t {
+    (x, k) => x.len() * 100 + k + a2.a.len(),
+  }
+}
+
+pub fn struct_whole(move a: W, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let p = PW {
+    a: move a2,
+    k: {
+      a2 = mk(5)
+      if c { return 9 }
+      1
+    },
+  }
+  p.a.buf.len() * 100 + p.k + a2.buf.len()
+}
+
+// the old one in the first element, a new one in the second: 300 + 70 + 5 = 375
+pub fn array_whole(move a: W, c: Bool) -> U32 uses {Alloc} {
+  var a2 = move a
+  let xs = [move a2, {
+    a2 = mk(5)
+    if c { return 9 }
+    mk(7)
+  }]
+  xs[0].buf.len() * 100 + xs[1].buf.len() * 10 + a2.buf.len()
+}
+
+// ------------------------------------------------------------------ the same forms with no exit in the block
+
+pub fn variant_whole_no_exit(move a: W) -> U32 uses {Alloc} {
+  var a2 = move a
+  let e = EW.P(move a2, {
+    a2 = mk(5)
+    1
+  })
+  match e {
+    EW.P(x, k) => x.buf.len() * 100 + k + a2.buf.len(),
+    EW.Z => 0,
+  }
+}
+
+pub fn variant_path_no_exit(move a: W2) -> U32 uses {Alloc} {
+  var a2 = move a
+  let e = EB.P(move a2.a, {
+    a2 = mk2(5, 6)
+    1
+  })
+  match e {
+    EB.P(x, k) => x.len() * 100 + k + a2.a.len(),
+    EB.Z => 0,
+  }
+}
+
+pub fn tuple_whole_no_exit(move a: W) -> U32 uses {Alloc} {
+  var a2 = move a
+  let t = (move a2, {
+    a2 = mk(5)
+    1
+  })
+  match t {
+    (x, k) => x.buf.len() * 100 + k + a2.buf.len(),
+  }
+}
+
+pub fn struct_whole_no_exit(move a: W) -> U32 uses {Alloc} {
+  var a2 = move a
+  let p = PW {
+    a: move a2,
+    k: {
+      a2 = mk(5)
+      1
+    },
+  }
+  p.a.buf.len() * 100 + p.k + a2.buf.len()
+}
+
+// ------------------------------------------------------------------ the forms of negative/arg_change_time_kinds_e0704.onsa that pass: the field of the rest that the binding reads is Copy, by the kind of its own type argument
+
+// Sw[U32, Buf[F32]]: x is the Buf[F32] and y the U32 (8); 3 * 100 + 8 = 308
+pub fn sw_y_is_copy(move s: Sw[U32, Buf[F32]]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: _, y: yy } => consume_b(move s.a, yy),
+  }
+}
+
+// Sw[Buf[F32], U32]: x is the U32 (7); 3 * 100 + 7 = 307
+pub fn sw_x_is_copy(move s: Sw[Buf[F32], U32]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: xx, y: _ } => consume_b(move s.a, xx),
+  }
+}
+
+// a Copy field of a whole binding is read for a value: 300 + 7 + 1 = 308, and 300 + 8 + 1 = 309
+pub fn sw_whole_x_is_copy(move s: Sw[Buf[F32], U32]) -> U32 uses {Alloc} {
+  match s {
+    w => consume_b(move s.a, w.x + 1),
+  }
+}
+
+pub fn sw_whole_y_is_copy(move s: Sw[U32, Buf[F32]]) -> U32 uses {Alloc} {
+  match s {
+    w => consume_b(move s.a, w.y + 1),
+  }
+}
+
+// the parameters of the function carry the bounds: x is U (Copy), y is T (not read): 3 * 100 + 1 = 301
+pub fn gen_copy_u_x[T: ?Dup, U: Copy](move s: Sw[T, U]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: xx, y: _ } => consume_b(move s.a, one(xx)),
+  }
+}
+
+// y is T (Copy), x is U (not read)
+pub fn gen_copy_t_y[T: Copy, U: ?Dup](move s: Sw[T, U]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: _, y: yy } => consume_b(move s.a, one(yy)),
+  }
+}
+
+test "the payload of an enum variant: the old value is taken, the block writes the place back and may leave" {
+  assert variant_whole(mk(3), false) == 306
+  assert variant_whole(mk(3), true) == 9
+  assert variant_whole(mk(1), false) == 106
+  assert variant_path(mk2(3, 4), false) == 306
+  assert variant_path(mk2(3, 4), true) == 9
+  assert variant_three(mk(3), mk(2), false) == 326
+  assert variant_three(mk(3), mk(2), true) == 9
+  assert show(variant_try(mk(3), 4)) == 309
+  assert show(variant_try(mk(3), 0)) == 9999
+}
+
+test "the elements of a tuple, a struct and an array literal" {
+  assert tuple_whole(mk(3), false) == 306
+  assert tuple_whole(mk(3), true) == 9
+  assert tuple_path(mk2(3, 4), false) == 306
+  assert tuple_path(mk2(3, 4), true) == 9
+  assert struct_whole(mk(3), false) == 306
+  assert struct_whole(mk(3), true) == 9
+  assert array_whole(mk(3), false) == 375
+  assert array_whole(mk(3), true) == 9
+}
+
+test "the same forms with no exit in the block" {
+  assert variant_whole_no_exit(mk(3)) == 306
+  assert variant_path_no_exit(mk2(3, 4)) == 306
+  assert tuple_whole_no_exit(mk(3)) == 306
+  assert struct_whole_no_exit(mk(3)) == 306
+}
+
+test "the Copy field of the rest of a struct with two type arguments of different kinds" {
+  assert sw_y_is_copy(Sw { a: Buf.zeroed(3), x: Buf.zeroed(5), y: 8 }) == 308
+  assert sw_x_is_copy(Sw { a: Buf.zeroed(3), x: 7, y: Buf.zeroed(4) }) == 307
+  assert sw_whole_x_is_copy(Sw { a: Buf.zeroed(3), x: 7, y: Buf.zeroed(4) }) == 308
+  assert sw_whole_y_is_copy(Sw { a: Buf.zeroed(3), x: Buf.zeroed(5), y: 8 }) == 309
+  assert gen_copy_u_x(Sw { a: Buf.zeroed(3), x: 7, y: mkb(4) }) == 301
+  assert gen_copy_t_y(Sw { a: Buf.zeroed(3), x: mkb(5), y: 8 }) == 301
+}

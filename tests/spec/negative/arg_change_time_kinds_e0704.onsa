@@ -1,0 +1,204 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§5.4", "§7", "§3.5"]
+// fixes = 0
+
+// W8-06 U8/t2, S-1325, S-1322, S-1284 (§5.2: "取り出したフィールド以外はその場で破棄され、以後 `s` は使えない"; §7: "引数の評価の中の他の変更（... 取り出しの Copy でない残りの破棄（直接の引数でも、§5.2）を含む）は
+// 書いた位置で効き（後の引数で値を作るだけの `b.len()` は E0704）"; §5.4: "境界の無い `T` は Copy でない"). The take-out `move s.a` leaves the rest of `s`, and the rest that is not Copy is dropped where the field is
+// taken out, so a binding that overlaps it is unusable in the later argument of the same call (E0704, one error per function); a rest that is Copy only is not dropped, and a Copy binding is the value
+// when it was bound. Whether a field of the rest is Copy is the kind of the type argument that the field has, by the position of the argument in the struct's parameters: the struct
+// `Sw[A: ?Dup, B: ?Dup] { a: Buf[F32], x: B, y: A }` has the two parameters in the order `A`, `B` and the fields in the order `x: B`, `y: A`, so `Sw[U32, Buf[F32]]` has `x: Buf[F32]` and `y: U32`, and
+// `Sw[Buf[F32], U32]` has `x: U32` and `y: Buf[F32]`; the field `x` is judged by the second argument and `y` by the first, whichever the kinds (a pair for each: the rest is a `Buf[F32]` or Copy, and a type
+// parameter with the bound `Copy` or with none). The second part is the reading of the view of the rest (a slice of a binding that overlaps the rest): the receiver `w.a.finf(…)`, a whole binding
+// `x`, and a `pk` that is one of two bindings, one of them under the field that is taken out and the other the rest. The values of the forms that pass are in values/arg_change_time_literals_kinds_run.onsa.
+
+pub struct Sw[A: ?Dup, B: ?Dup] {
+  a: Buf[F32],
+  x: B,
+  y: A,
+}
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn finf(move self, x: F32) -> F32 uses {Alloc} {
+    x
+  }
+}
+
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+
+pub struct W3 {
+  a: W,
+  b: Buf[F32],
+}
+
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} {
+  b.len() * 100 + k
+}
+
+pub fn consume_bf(move b: Buf[F32], x: F32) -> F32 uses {Alloc} {
+  x
+}
+
+pub fn sum2(s: Span[F32]) -> F32 {
+  s[0] + s[1]
+}
+
+pub fn one[T: ?Dup](t: T) -> U32 {
+  1
+}
+
+// ------------------------------------------------------------------ two type arguments of different kinds: Sw[U32, Buf[F32]] and Sw[Buf[F32], U32]
+
+// x is a Buf[F32] here: the rest is dropped
+pub fn sw_x_is_buf(move s: Sw[U32, Buf[F32]]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: xx, y: _ } => consume_b(move s.a, xx.len()),   //~ E0704
+  }
+}
+
+// y is a U32 here: Copy, the value when it was bound
+pub fn sw_y_is_copy(move s: Sw[U32, Buf[F32]]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: _, y: yy } => consume_b(move s.a, yy),
+  }
+}
+
+// x is a U32 here
+pub fn sw_x_is_copy(move s: Sw[Buf[F32], U32]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: xx, y: _ } => consume_b(move s.a, xx),
+  }
+}
+
+// y is a Buf[F32] here
+pub fn sw_y_is_buf(move s: Sw[Buf[F32], U32]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: _, y: yy } => consume_b(move s.a, yy.len()),   //~ E0704
+  }
+}
+
+// a whole binding: the path `w.x` of the rest
+pub fn sw_whole_x_is_buf(move s: Sw[U32, Buf[F32]]) -> U32 uses {Alloc} {
+  match s {
+    w => consume_b(move s.a, w.x.len()),   //~ E0704
+  }
+}
+
+pub fn sw_whole_y_is_buf(move s: Sw[Buf[F32], U32]) -> U32 uses {Alloc} {
+  match s {
+    w => consume_b(move s.a, w.y.len()),   //~ E0704
+  }
+}
+
+// a Copy field of the whole binding is read for a value (`w.x + 1`; the place `w.x` itself as the argument is an E0702 of the root that is consumed, §5.2), and the Buf[F32] beside it is the only rest that is dropped
+pub fn sw_whole_x_is_copy(move s: Sw[Buf[F32], U32]) -> U32 uses {Alloc} {
+  match s {
+    w => consume_b(move s.a, w.x + 1),
+  }
+}
+
+pub fn sw_whole_y_is_copy(move s: Sw[U32, Buf[F32]]) -> U32 uses {Alloc} {
+  match s {
+    w => consume_b(move s.a, w.y + 1),
+  }
+}
+
+// ------------------------------------------------------------------ the arguments of the struct are type parameters of the function: the bound `Copy` of one and none of the other
+
+// x: U, with no bound: not Copy, so the rest is dropped
+pub fn gen_copy_t_x_is_u[T: Copy, U](move s: Sw[T, U]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: xx, y: _ } => consume_b(move s.a, one(xx)),   //~ E0704
+  }
+}
+
+// y: T, with the bound Copy: not dropped
+pub fn gen_copy_t_y_is_t[T: Copy, U](move s: Sw[T, U]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: _, y: yy } => consume_b(move s.a, one(yy)),
+  }
+}
+
+// x: U, with the bound Copy: not dropped
+pub fn gen_copy_u_x_is_u[T, U: Copy](move s: Sw[T, U]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: xx, y: _ } => consume_b(move s.a, one(xx)),
+  }
+}
+
+// y: T, with no bound: dropped
+pub fn gen_copy_u_y_is_t[T, U: Copy](move s: Sw[T, U]) -> U32 uses {Alloc} {
+  match s {
+    Sw { a: _, x: _, y: yy } => consume_b(move s.a, one(yy)),   //~ E0704
+  }
+}
+
+// ------------------------------------------------------------------ the view of the rest is read in the later argument
+
+// the receiver: `w.a` is taken out, the rest `w.b` is dropped, and `s` is a view of the binding of it
+pub fn view_of_the_rest_for_a_receiver(move w: W3) -> F32 uses {Alloc} {
+  match w {
+    W3 { a: _, b: bb } => {
+      let s = bb.slice(0, 2)
+      w.a.finf(sum2(s))   //~ E0704
+    },
+  }
+}
+
+// a view of the whole binding's path that is the rest
+pub fn view_of_the_rest_of_a_whole_binding(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    x => {
+      let s = x.b.slice(0, 2)
+      consume_bf(move w.a, sum2(s))   //~ E0704
+    },
+  }
+}
+
+// `pk` is one of two bindings, and one of them is the rest
+pub fn view_of_a_pick_of_two(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: bb } => {
+      let pk = if true { aa } else { bb }
+      let s = pk.slice(0, 2)
+      consume_bf(move w.a, sum2(s))   //~ E0704
+    },
+  }
+}
+
+// the views under the field that is taken out (`aa`, `x.a`), and a pick of two of them: right
+pub fn view_under_the_field_for_a_receiver(move w: W3) -> F32 uses {Alloc} {
+  match w {
+    W3 { a: W { buf: aa, n: _ }, b: _ } => {
+      let s = aa.slice(0, 2)
+      w.a.finf(sum2(s))
+    },
+  }
+}
+
+pub fn view_under_the_field_of_a_whole_binding(move w: W2) -> F32 uses {Alloc} {
+  match w {
+    x => {
+      let s = x.a.slice(0, 2)
+      consume_bf(move w.a, sum2(s))
+    },
+  }
+}
+
+pub fn view_of_a_pick_under_the_field(move w: W2, c: Bool) -> F32 uses {Alloc} {
+  match w {
+    W2 { a: aa, b: _ } => {
+      let pk = if c { aa } else { aa }
+      let s = pk.slice(0, 2)
+      consume_bf(move w.a, sum2(s))
+    },
+  }
+}
