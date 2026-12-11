@@ -25,6 +25,11 @@ pub struct Tables {
     /// record of the lowering (`FlowFns::ranges`: of the variable of a
     /// `par~`, from its first value to its last), proved of each call (V-37).
     pub(super) params: HashMap<(FnId, LocalId), Iv>,
+    /// Whether an [`Env`] knows the facts of the conditions a node is under:
+    /// of a module in the normal form only (the stage's second pass and
+    /// the verifier of it, `design/04-core.md`); else of the rules alone.
+    #[expect(dead_code, reason = "W8-20 U1-1b puts the facts")]
+    pub(super) facts: bool,
 }
 
 /// A literal of an integer not below 0 or a constant: the value of a body
@@ -62,8 +67,9 @@ pub fn tables(m: &Module) -> Tables {
         let hi = u64::from(r.from) + u64::from(r.count.checked_sub(1)?);
         Some(((r.fn_, r.param), Iv { lo: u64::from(r.from), hi }))
     });
-    let mut tables =
-        Tables { consts: vec![None; m.consts.len()], rets: rets(m), below: below(m), params: params.collect() };
+    let facts = m.form == crate::verify::Form::Normal;
+    let (rets, below, params) = (rets(m), below(m), params.collect());
+    let mut tables = Tables { consts: vec![None; m.consts.len()], rets, below, params, facts };
     consts(m, &mut tables, 0..m.consts.len());
     tables
 }
@@ -75,8 +81,8 @@ pub fn tables(m: &Module) -> Tables {
 /// a function read (its table not made at each call: in the lowering the
 /// bodies are not all lowered, W8-06 U6).
 pub fn const_int(m: &Module, c: ConstId) -> Option<u64> {
-    let mut t =
-        Tables { consts: vec![None; m.consts.len()], rets: Vec::new(), below: Below::new(), params: HashMap::new() };
+    let (below, params) = (Below::new(), HashMap::new());
+    let mut t = Tables { consts: vec![None; m.consts.len()], rets: Vec::new(), below, params, facts: false };
     consts(m, &mut t, [c.0 as usize]);
     t.consts.get(c.0 as usize).copied().flatten().and_then(Iv::value)
 }
@@ -101,13 +107,13 @@ fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
         while let Ok(&TyKind::Array(e, _)) = parts.kind(leaf) {
             leaf = e;
         }
-        Env::new(parts, t, None).max(leaf).is_some()
+        Env::new(parts, t, None, None).max(leaf).is_some()
     };
     for root in roots {
         let mut stack = vec![(root, false)];
         while let Some((c, done)) = stack.pop() {
             if done {
-                t.consts[c] = Env::new(parts, t, None).table(&m.consts[c].init);
+                t.consts[c] = Env::new(parts, t, None, None).table(&m.consts[c].init);
             } else if !std::mem::replace(&mut seen[c], true) && ints(c, t) {
                 stack.push((c, true));
                 let mut reads = Vec::new();

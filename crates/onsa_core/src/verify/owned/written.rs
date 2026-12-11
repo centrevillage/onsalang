@@ -9,7 +9,7 @@ use super::super::V;
 use crate::alias::{Table, resolve, written};
 use crate::ir::*;
 use crate::walk::{
-    Child, Eval, Of, Part, PlaceRole, Role, block_children, expr_children, place_children, stmt_children,
+    Child, Eval, Of, Part, PlaceRole, Role, block_children, expr_children, loop_at, place_children, stmt_children,
 };
 
 /// The roots `of` writes, each given, an alias resolved: of its child `c`,
@@ -26,16 +26,6 @@ pub(in crate::verify) fn wrote(aliases: &Table, of: Of<'_>, c: Option<&Child<'_>
             written(aliases, x, &mut |p| p.place_root().into_iter().for_each(|l| each(root(l))));
         }
         _ => {}
-    }
-}
-
-/// The address of the node of a loop, a statement or a `Build` (its low
-/// bit set: a node is aligned), by which the walk finds it among [`in_loops`].
-pub(in crate::verify) fn loop_at(of: Of<'_>) -> usize {
-    match of {
-        Of::Stmt(s) => std::ptr::from_ref(s) as usize,
-        Of::Expr(e) => std::ptr::from_ref(e) as usize | 1,
-        Of::Place | Of::Block => 0,
     }
 }
 
@@ -111,7 +101,7 @@ impl V<'_> {
         if o.kept.is_empty() || dead {
             return;
         }
-        wrote(&self.aliases, of, c, &mut |l| {
+        wrote(self.aliases, of, c, &mut |l| {
             if let Some(n) = o.slot[l.0 as usize] {
                 o.now.wrote(n);
             }

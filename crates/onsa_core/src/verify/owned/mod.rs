@@ -96,7 +96,7 @@ mod written;
 
 use facts::Fact;
 use tree::Tree;
-pub(super) use written::{loop_at, wrote};
+pub(super) use written::wrote;
 
 use super::scope::{Event, Jump};
 use super::{R, Rule, V};
@@ -576,7 +576,7 @@ impl V<'_> {
             let at = std::ptr::from_ref(bottom) as usize;
             if chain.as_ref().is_none_or(|c| c.0 != at) {
                 // Of an alias of a `Pick`, a union: its root is no owned local read.
-                chain = Path::of_expr(&self.aliases, e).and_then(Path::one).map(|p| Rc::new((at, p)));
+                chain = Path::of_expr(self.aliases, e).and_then(Path::one).map(|p| Rc::new((at, p)));
             }
         }
         (self.owned_elem_of(e), std::mem::replace(&mut self.owned.chain, chain))
@@ -656,7 +656,7 @@ impl V<'_> {
     pub(super) fn owned_place(&mut self, of: Of<'_>, p: &Place, role: PlaceRole) -> R<()> {
         let takes = matches!(role, PlaceRole::Move | PlaceRole::Dup | PlaceRole::Drop);
         let resolved =
-            (takes && self.alias_kind(p.root()) == Some(true)).then(|| crate::alias::resolve(&self.aliases, p));
+            (takes && self.alias_kind(p.root()) == Some(true)).then(|| crate::alias::resolve(self.aliases, p));
         let alias = p.root();
         let p = resolved.as_ref().unwrap_or(p);
         let (root, whole) = (p.root(), matches!(p, Place::Local(_)));
@@ -691,7 +691,7 @@ impl V<'_> {
             return self.owned_pick(n, p, role, what);
         }
         // Of a place of an owned root, no `Pick`: one path.
-        let paths = Path::of_place(&self.aliases, p);
+        let paths = Path::of_place(self.aliases, p);
         let Some(path) = Path::one(paths) else { return Err(self.err(Rule::V11, "a place of more than one path")) };
         let each = self.owned_each(p);
         match (whole, role) {
@@ -727,7 +727,7 @@ impl V<'_> {
     /// required as a path is; a `Move` or a `Drop` of it leaves the root
     /// opaque, as which alt is gone is not known (its facts of no path).
     fn owned_pick(&mut self, n: usize, p: &Place, role: PlaceRole, what: &'static str) -> R<()> {
-        for path in Path::of_place(&self.aliases, p) {
+        for path in Path::of_place(self.aliases, p) {
             self.owned_path(n, &path.steps, LIVE, what)?;
         }
         if matches!(role, PlaceRole::Move | PlaceRole::Drop) {
@@ -892,7 +892,7 @@ impl V<'_> {
                 if o.written.is_none()
                     && let Some(body) = self.f.and_then(|f| f.body.as_ref())
                 {
-                    o.written = Some(written::in_loops(body, &self.aliases, &o.slot, o.exit.len()));
+                    o.written = Some(written::in_loops(body, self.aliases, &o.slot, o.exit.len()));
                 }
                 let loops = o.written.as_deref().unwrap_or_default();
                 let Ok(i) = loops.binary_search_by_key(&at, |l| l.0) else {

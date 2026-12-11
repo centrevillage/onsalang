@@ -305,6 +305,17 @@ pub enum Of<'a> {
     Block,
 }
 
+/// The address of the node of a loop, a statement or a `Build` (its low
+/// bit set: a node is aligned), by which a walk finds the set a scan made
+/// of it before (V-11's `in_loops`). Of another node, 0.
+pub fn loop_at(of: Of<'_>) -> usize {
+    match of {
+        Of::Stmt(s) => std::ptr::from_ref(s) as usize,
+        Of::Expr(e) => std::ptr::from_ref(e) as usize | 1,
+        Of::Place | Of::Block => 0,
+    }
+}
+
 /// Where a child stands in the normal form of the order (W8-03, R1 and R2),
 /// the one choice of the normalization and of V-09 and V-10 (D-15). A
 /// statement, the value of a block and a child that stands `Own` each begin

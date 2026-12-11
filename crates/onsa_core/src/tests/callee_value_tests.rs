@@ -133,7 +133,7 @@ fn an_inout_argument_of_a_value_called_is_written_whole() {
 fn no_atom_is_of_the_result_of_a_value_called() {
     let hd = hand(|hd| value_call(hd, Mode::Inout));
     let tables = crate::bounds::tables(&hd.m);
-    let env = crate::bounds::Env::new(Parts { tys: &hd.m.tys, types: &hd.m.types }, &tables, None);
+    let env = crate::bounds::Env::new(Parts { tys: &hd.m.tys, types: &hd.m.types }, &tables, None, None);
     let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
     assert_eq!(env.interval(the_call(&hd.m)), Some(every));
     let five = Expr::new(Types::U32, sp(), ExprKind::Call { callee: Callee::Fn(FnId(3)), args: vec![] });

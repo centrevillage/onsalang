@@ -126,13 +126,14 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     // V-25 reads the tables of the intervals the stage reads.
     let tables = crate::bounds::tables(m);
     let leaves = owned::leaves(m);
+    let none = crate::alias::Table::default();
     for c in &m.consts {
         let mut v = V {
             m,
             f: None,
-            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None),
+            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None, None),
             visible: Vec::new(),
-            aliases: crate::alias::Table::default(),
+            aliases: &none,
             aliased: aliased::Aliased::default(),
             owned: owned::Owned::default(),
             normal: normal::Normal::default(),
@@ -177,9 +178,9 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         let mut v = V {
             m,
             f: Some(f),
-            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(i as u32), f))),
+            env: Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(i as u32), f)), Some(&aliases)),
             visible: vec![false; f.locals.len()],
-            aliases,
+            aliases: &aliases,
             aliased,
             owned,
             normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
@@ -221,7 +222,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         if let Some(fl) = inits[i] {
             v.init_sets(fl, f, body)?;
         }
-        crate::writes::check(m, FnId(i as u32), &v.aliases).map_err(|msg| v.err(Rule::V29, msg))?;
+        crate::writes::check(m, FnId(i as u32), v.aliases).map_err(|msg| v.err(Rule::V29, msg))?;
         // V-18 (R-481): stored at the function's level, a local with a `let` below the top of the body.
         for &h in &f.hoisted {
             let top = body.stmts.iter().any(|s| matches!(s.kind, StmtKind::Let(l, _) if l == h));
@@ -268,7 +269,7 @@ struct V<'a> {
     /// in order, to undo when a scope of names closes.
     visible: Vec<bool>,
     /// The places the aliases name (V-05, V-21).
-    aliases: crate::alias::Table,
+    aliases: &'a crate::alias::Table,
     /// Whether the aliases may be used where a node is (V-21).
     aliased: aliased::Aliased,
     /// The states the owned locals may be in where a node is (V-11).

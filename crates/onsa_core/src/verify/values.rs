@@ -105,7 +105,7 @@ impl<'a> V<'a> {
     /// opens, `walk::Scope::Opens`, as `lower::storage` counts) or one
     /// `hoisted` (H4).
     fn captured(&self, c: &Expr) -> R<()> {
-        let root = c.place_root().map(|l| crate::alias::resolve(&self.aliases, &Place::Local(l)).root());
+        let root = c.place_root().map(|l| crate::alias::resolve(self.aliases, &Place::Local(l)).root());
         let lives = root.zip(self.f).is_some_and(|(r, f)| {
             f.params.iter().any(|p| p.local == r)
                 || f.result_local() == Some(r)

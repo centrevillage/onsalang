@@ -640,7 +640,7 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     let (id, ty, s) = state(&m);
     let (five, four) = (m.tys.intern(TyKind::Array(Types::U32, 5)), m.tys.intern(TyKind::Array(Types::U32, 4)));
     let tables = crate::bounds::tables(&m);
-    let env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None);
+    let env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, None, None);
     // Of the fields of the state, the write position only.
     let TyKind::Struct(t) = m.tys.kind(ty) else { panic!("a state") };
     assert_eq!(*t, id);
@@ -1143,7 +1143,8 @@ fn names(make: impl Fn(&Named) -> Expr) -> Vec<Option<crate::bounds::Iv>> {
     m.fns.push(FnDef { params, locals, body: Some(Block { stmts, value: None }), ..f });
     m.fill_all_facts();
     let tables = crate::bounds::tables(&m);
-    let mut env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])));
+    let mut env =
+        crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])), None);
     let stmts = &m.fns[0].body.as_ref().expect("a body").stmts;
     env.define(&stmts[0]);
     let StmtKind::ForRange { body, .. } = &stmts[1].kind else { unreachable!("a for") };
@@ -1198,7 +1199,8 @@ fn in_loops<T>(x: crate::bounds::Iv, y: crate::bounds::Iv, look: impl FnOnce(&mu
     m.fns[0].locals.remove(0);
     m.fns[0].params.clear();
     let tables = crate::bounds::tables(&m);
-    let mut env = crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])));
+    let mut env =
+        crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])), None);
     let mut saved = Vec::new();
     for (l, iv) in [(0, x), (1, y)] {
         let ends = (int(U8_, iv.lo as i128), int(U8_, iv.hi as i128));

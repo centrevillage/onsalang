@@ -348,6 +348,10 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         // What the normalization makes of a block folds too (R-540).
         fold::fold_normal(&mut module);
         module.form = Form::Normal;
+        // Again on the normal form, which knows the facts of the conditions
+        // (`bounds::Tables`; W8-20): the locals it fixed are not read again.
+        let _bounds = onsa_diag::timing::phase(onsa_diag::timing::Phase::Bounds);
+        crate::bounds::module(&mut module);
     }
     // After the fold, which may drop a loop that never runs with its `let`s;
     // the local of the result is stored by the caller, none of `hoisted`.

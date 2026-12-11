@@ -87,7 +87,7 @@ pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
     let Module { tys, types, fns, .. } = m;
     let mut fixed = Vec::with_capacity(fns.len());
     for (i, f) in fns.iter_mut().enumerate() {
-        let env = Env::new(Parts { tys, types }, &tables, Some((FnId(i as u32), f)));
+        let env = Env::new(Parts { tys, types }, &tables, Some((FnId(i as u32), f)), None);
         let mut mark = Mark { env, locals: &f.locals, marked: false };
         if let Some(b) = &mut f.body {
             mark.block(b);

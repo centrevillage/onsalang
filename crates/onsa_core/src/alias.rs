@@ -20,14 +20,14 @@ use crate::walk::{
 /// a view (of a type that holds one): its value, of the forms of
 /// [`written_places`] but no place ([`written`]); what it views
 /// ([`Table::views`]). By local: the number of its uses ([`Table::uses`]).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Table(HashMap<LocalId, Place>, HashMap<LocalId, Expr>, HashMap<LocalId, Viewed>, Vec<u32>);
 
 /// What a local of a view views: the places, each once, at most [`MOST`],
 /// or `[None]` (of no known place). No root is a local of a view the table
 /// defines: its places are taken instead, so no local is walked again.
 /// Whether its value is a span ([`span`]).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Viewed(Vec<Option<Path>>, bool);
 
 /// More places than this a local of a view views are of no known place (as

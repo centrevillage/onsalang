@@ -12,8 +12,8 @@
 //! the intervals of its ends, from 0 of a start of none, and that of a
 //! `Build` of `n` elements, from 0 to `n - 1` (a body does not write it,
 //! V-28); a local of one `let` that nothing writes, from its value where it
-//! is defined, and a read alias, from the root of its place where it is
-//! read ([`Env::define`]); a constant, from its initializer, and an element of a table
+//! is defined ([`Env::define`]), and an alias, from the root of the place
+//! it names ([`Env::local`]); a constant, from its initializer, and an element of a table
 //! of constants, from those of the table; a call of a function of a
 //! literal or a constant, from it; a field of a state below the length of a
 //! ring, below it; a parameter of the stage of an event the body does not
@@ -35,6 +35,9 @@
 mod mark;
 mod tables;
 
+use std::borrow::Cow;
+
+use crate::alias::{self, resolve};
 use crate::ir::*;
 use crate::prim::Prim;
 use crate::walk::Of;
@@ -98,10 +101,8 @@ pub struct Env<'m> {
     tables: &'m Tables,
     /// By `LocalId`: the interval of the local, where it has one.
     vars: Vec<Option<Iv>>,
-    /// By `LocalId`: the local whose interval a name has ([`Env::define`]):
-    /// itself, or of a read alias, the root of its place of indexes (none
-    /// before its `Alias`, and of a place of another step).
-    roots: Vec<Option<LocalId>>,
+    /// The places the aliases of the function name, made once (M-2).
+    aliases: Cow<'m, alias::Table>,
     /// The bodies of a `for` that does not run around the node.
     never: u32,
     /// By `LocalId`: a local nothing writes, of one `let` at most ([`fixed`]).
@@ -113,14 +114,23 @@ pub struct Env<'m> {
 impl<'m> Env<'m> {
     /// The locals of the body of the function `f`; of none (a `const`), no
     /// local. A parameter the body does not write has the values of its
-    /// record from its entry ([`Tables::params`], V-37).
-    pub fn new(parts: Parts<'m>, tables: &'m Tables, f: Option<(FnId, &FnDef)>) -> Env<'m> {
+    /// record from its entry ([`Tables::params`], V-37). Its aliases are
+    /// those of `aliases`, the verifier's table, or else of
+    /// [`alias::table`] (one table of a function, D-15).
+    pub fn new(
+        parts: Parts<'m>,
+        tables: &'m Tables,
+        f: Option<(FnId, &FnDef)>,
+        aliases: Option<&'m alias::Table>,
+    ) -> Env<'m> {
         let n = f.map_or(0, |f| f.1.locals.len());
         let fixed =
             f.and_then(|(_, f)| Some((f.body.as_ref()?, &f.locals[..]))).map_or_else(Vec::new, |(b, ls)| fixed(b, ls));
-        let read = |(i, l): (usize, &Local)| (l.kind != LocalKind::Alias { write: false }).then_some(LocalId(i as u32));
-        let roots = f.map_or_else(Vec::new, |f| f.1.locals.iter().enumerate().map(read).collect());
-        let mut env = Env { parts, tables, vars: vec![None; n], roots, never: 0, fixed, looped: vec![false; n] };
+        let aliases = aliases.map_or_else(
+            || Cow::Owned(f.map_or_else(alias::Table::default, |f| alias::table(f.1, parts.tys))),
+            Cow::Borrowed,
+        );
+        let mut env = Env { parts, tables, vars: vec![None; n], aliases, never: 0, fixed, looped: vec![false; n] };
         for (id, p) in f.iter().flat_map(|(id, f)| f.params.iter().map(move |p| (*id, p.local))) {
             if env.fixed.get(p.0 as usize) == Some(&true) {
                 env.vars[p.0 as usize] = tables.params.get(&(id, p)).copied();
@@ -146,10 +156,8 @@ impl<'m> Env<'m> {
     /// the verifier (D-15): a name has the facts of what it names. A local
     /// of one `let l = e` that nothing writes has the interval of `e` here,
     /// a copy; of an array, the values of its elements when `e` is of a
-    /// table of constants (the normal form names a row of one). A read
-    /// alias of a local or of a chain of indexes of one reads the interval
-    /// of its root where it is read. An alias written through has none: its
-    /// root is written ([`fixed`]).
+    /// table of constants (the normal form names a row of one). An alias
+    /// reads past its root ([`Env::local`]).
     pub fn define(&mut self, s: &Stmt) {
         match &s.kind {
             StmtKind::Let(l, e) => {
@@ -157,13 +165,8 @@ impl<'m> Env<'m> {
                     self.vars[l.0 as usize] = self.interval(e).or_else(|| self.leaves(e));
                 }
             }
-            StmtKind::Alias(l, p) => {
-                let root = indexed(p).and_then(|r| *self.roots.get(r.0 as usize)?);
-                if let Some(r @ None) = self.roots.get_mut(l.0 as usize) {
-                    *r = root;
-                }
-            }
-            StmtKind::Expr(_)
+            StmtKind::Alias(..)
+            | StmtKind::Expr(_)
             | StmtKind::Assign(..)
             | StmtKind::If(..)
             | StmtKind::While(..)
@@ -176,9 +179,17 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// The interval the local `l` has here, of itself or of its root.
+    /// The interval the local `l` has here, of itself or, of an alias, of
+    /// the root of the place it names ([`resolve`], M-2) when that is a
+    /// local or a chain of indexes of one (one defines an alias before its
+    /// uses, V-04). A written alias has none: its root is written ([`fixed`]).
     fn local(&self, l: LocalId) -> Option<Iv> {
-        let r = (*self.roots.get(l.0 as usize)?)?;
+        let named = resolve(&self.aliases, &Place::Local(l));
+        let mut p = &named;
+        while let Place::Index(b, ..) = p {
+            p = b;
+        }
+        let Place::Local(r) = p else { return None };
         self.vars.get(r.0 as usize).copied().flatten()
     }
 
@@ -397,14 +408,5 @@ impl<'m> Env<'m> {
             Ok(TyKind::Int(k @ (IntKind::U8 | IntKind::U16 | IntKind::U32))) => u64::try_from(k.range().1).ok(),
             _ => None,
         }
-    }
-}
-
-/// The root of `p` when it is a local or a chain of indexes of one.
-fn indexed(p: &Place) -> Option<LocalId> {
-    match p {
-        Place::Local(l) => Some(*l),
-        Place::Index(b, ..) => indexed(b),
-        Place::Field(..) | Place::Payload(..) | Place::Pick { .. } => None,
     }
 }

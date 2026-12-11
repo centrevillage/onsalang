@@ -220,7 +220,7 @@ impl<'a> V<'a> {
             // Of a local seen, a `Let` writes it (a second definition, V-04).
             let first = |l: &LocalId| !self.visible[l.0 as usize];
             let (seen, known) = (&mut n.seen, &n.known);
-            let mut write = |p| Path::of_place(&self.aliases, p).into_iter().for_each(|p| seen.write(known.path(p)));
+            let mut write = |p| Path::of_place(self.aliases, p).into_iter().for_each(|p| seen.write(known.path(p)));
             match &s.kind {
                 StmtKind::Let(l, _) | StmtKind::Alias(l, _) if first(l) => seen.declare(*l),
                 StmtKind::Let(l, _) => write(&Place::Local(*l)),
@@ -245,7 +245,7 @@ impl<'a> V<'a> {
         let (writes, defined) = (seen.writes(m, end), seen.declared(m));
         if !writes.is_empty() || defined {
             let (mut reads, mut inner) = (Vec::new(), defined && seen.since(m, p.root()));
-            paths::reads(&self.aliases, place, &self.m.tys, &views, &mut |r| {
+            paths::reads(self.aliases, place, &self.m.tys, &views, &mut |r| {
                 reads.push(r.and_then(|r| n.known.path(r)))
             });
             if defined {
@@ -262,8 +262,8 @@ impl<'a> V<'a> {
                 self.fail(Rule::V30, None, msg)?;
             }
         }
-        let (to, mut meets) = (Path::of_place(&self.aliases, p), false);
-        paths::built_reads(&self.aliases, e, &self.m.tys, &views, &mut |r| {
+        let (to, mut meets) = (Path::of_place(self.aliases, p), false);
+        paths::built_reads(self.aliases, e, &self.m.tys, &views, &mut |r| {
             meets |= to.iter().any(|to| paths::meets(r.as_ref(), Some(to)))
         });
         if meets {
@@ -299,7 +299,7 @@ impl<'a> V<'a> {
         n.events += (form.is_none() && own != Own::Pure) as u32;
         if n.seen.kept() && own == Own::Writes {
             let (seen, known) = (&mut n.seen, &n.known);
-            if !self.m.writes.call(e, &self.aliases, &mut |_, path| seen.write(known.path(path))) {
+            if !self.m.writes.call(e, self.aliases, &mut |_, path| seen.write(known.path(path))) {
                 seen.write(None);
             }
         }

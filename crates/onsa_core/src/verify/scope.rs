@@ -39,7 +39,7 @@ pub(super) enum Event {
     Joined,
     /// Before the condition of a loop (of a `for`, its body); `literal`: it is
     /// `true`, which leaves none; `var`: of a `for`, its variable; `at`: the
-    /// address of its statement (`owned::loop_at`).
+    /// address of its statement (`walk::loop_at`).
     Loop {
         literal: bool,
         var: Option<LocalId>,
@@ -302,7 +302,7 @@ impl<'a> V<'a> {
                 self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
-                if let Some(path) = Path::of_expr(&self.aliases, e).and_then(Path::one) {
+                if let Some(path) = Path::of_expr(self.aliases, e).and_then(Path::one) {
                     self.owned_implied(&path);
                 }
             }
@@ -363,7 +363,7 @@ impl<'a> V<'a> {
                 self.event(Event::Joined)?;
             }
             if eval == Eval::Loop && !std::mem::replace(&mut looped, true) {
-                let at = super::owned::loop_at(of);
+                let at = crate::walk::loop_at(of);
                 self.event(Event::Loop { literal, var: var.map(|v| v.local), at })?;
             }
             match (arm, eval, c) {
@@ -500,7 +500,7 @@ impl<'a> V<'a> {
         if self.alias_kind(root) == Some(false) {
             return Err(self.err(Rule::V21, format!("a write through the alias {} not written through", root.0)));
         }
-        let root = crate::alias::resolve(&self.aliases, &Place::Local(root)).root();
+        let root = crate::alias::resolve(self.aliases, &Place::Local(root)).root();
         self.unwritten(root)?;
         self.closure_local(root, "written")?;
         let Some(f) = self.f.filter(|f| f.params.iter().any(|p| p.local == root && p.mode == Mode::Borrow)) else {
@@ -515,7 +515,7 @@ impl<'a> V<'a> {
     /// it is of the forms that write places is its parent's check.
     fn inout(&self, x: &Expr) -> R<()> {
         let mut r = Ok(());
-        crate::alias::written(&self.aliases, x, &mut |p| {
+        crate::alias::written(self.aliases, x, &mut |p| {
             if let (Ok(()), Some(l)) = (&r, p.place_root()) {
                 r = self.writable(l)
             }

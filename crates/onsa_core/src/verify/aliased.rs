@@ -365,7 +365,7 @@ impl V<'_> {
     pub(super) fn alias_named(&mut self, l: LocalId, p: &Place) {
         let a = &mut self.aliased;
         let Some(k) = a.slot(l) else { return };
-        let path = Path::of_place(&self.aliases, p);
+        let path = Path::of_place(self.aliases, p);
         // Named once: a second `Alias` is rejected first (`V::stmt`), a loop walked once.
         // One with no use is no alias any write looks at. The alts of a `Pick` are of one root.
         if let Some(root) = path.first().map(|p| p.root).filter(|_| a.left[k] > 0) {
@@ -381,7 +381,7 @@ impl V<'_> {
     pub(super) fn alias_chain(&mut self, path: impl FnOnce(&crate::alias::Table) -> Option<Vec<Path>>) {
         let a = &mut self.aliased;
         if !a.lost.is_empty() && a.chain.is_none() {
-            a.chain = path(&self.aliases);
+            a.chain = path(self.aliases);
         }
     }
 
@@ -427,7 +427,7 @@ impl V<'_> {
         if self.aliased.lost.is_empty() {
             return Ok(());
         }
-        for path in Path::of_place(&self.aliases, p) {
+        for path in Path::of_place(self.aliases, p) {
             self.alias_write(p.root(), &path);
         }
         Ok(())
@@ -443,9 +443,9 @@ impl V<'_> {
             return;
         }
         let pending = &mut self.aliased.pending;
-        self.m.writes.call(e, &self.aliases, &mut |p, path| pending.extend(p.place_root().map(|root| (root, path))));
+        self.m.writes.call(e, self.aliases, &mut |p, path| pending.extend(p.place_root().map(|root| (root, path))));
         for p in moved_args(e).filter_map(|a| expr_written(a)) {
-            pending.extend(Path::of_place(&self.aliases, p).into_iter().map(|path| (p.root(), path)));
+            pending.extend(Path::of_place(self.aliases, p).into_iter().map(|path| (p.root(), path)));
         }
     }
 

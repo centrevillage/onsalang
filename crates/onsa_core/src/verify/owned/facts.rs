@@ -66,7 +66,7 @@ impl V<'_> {
                     None => taken.binary_search(&t).is_err(),
                 };
                 // Of a `Pick` (its alias), the paths of its alts: no fact.
-                if let Some(path) = Path::of_expr(&self.aliases, x).and_then(Path::one) {
+                if let Some(path) = Path::of_expr(self.aliases, x).and_then(Path::one) {
                     self.owned_fact(&path, x.ty, &keep);
                 }
             }
@@ -95,7 +95,7 @@ impl V<'_> {
         }
         let one = c.tag_atom().is_some();
         for (q, k) in atoms {
-            let Some(paths) = Path::of_expr(&self.aliases, q) else { continue };
+            let Some(paths) = Path::of_expr(self.aliases, q) else { continue };
             let root = paths.first().map(|p| p.root);
             // Of a `Pick` (its alias), the paths of its alts: no fact, a root still made opaque.
             match (one, Path::one(paths)) {
@@ -141,7 +141,7 @@ impl V<'_> {
             }
             _ => {
                 let Some((q, k)) = c.tag_atom() else { return Vec::new() };
-                let path = Path::of_expr(&self.aliases, q).and_then(Path::one);
+                let path = Path::of_expr(self.aliases, q).and_then(Path::one);
                 path.filter(|p| !p.steps.contains(&Step::Index)).map(|p| (p, q.ty, vec![k])).into_iter().collect()
             }
         }

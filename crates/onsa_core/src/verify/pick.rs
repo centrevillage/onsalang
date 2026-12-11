@@ -61,7 +61,7 @@ impl V<'_> {
             return Ok(());
         }
         let mut written = false;
-        wrote(&self.aliases, of, c, &mut |l| written |= self.picked.get(l.0 as usize) == Some(&true));
+        wrote(self.aliases, of, c, &mut |l| written |= self.picked.get(l.0 as usize) == Some(&true));
         match written {
             true => Err(self.err(Rule::V35, "the choice of a `Pick` written past it")),
             false => Ok(()),
