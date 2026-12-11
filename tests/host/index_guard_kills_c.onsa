@@ -1,0 +1,478 @@
+// onsa.toml
+// [package]
+// name = "index_guard_kills_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "igk_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.5", "§13.4"]
+//
+// # W8-20 U1-2/t, spec §9.2, §3.4 (a `+` that does not fit panics), §3.5 (the order of evaluation: the end of a `for` once before the turns, the condition of a `while` before each turn, `&&` evaluates the right only for a true left), §13.4.
+// # A read of a table of 8 (`ramp()`: the element at `t` is `100 + t`) after the guard `i < 8` where the index is written between the guard and the read: by an assignment, a call that has it `inout`, an assignment of the whole struct, in a loop that may run no turn, in the end of a `for`, in the condition of a `while`, in the right operand of the guard, after the read in the loop that reads, in the arm of the `if` that goes on. The write moves the index up by 1 (by 2 or 4 for some), so the last index the guard lets in reads one past the end (status 1 in C, a panic in the interpreter); a write of another field does not move it.
+// # The values are worked out by hand. The status of a step is 0 with the value in `result`, or 1 for a panic.
+//
+// # an assignment (6 reads 107, 7 reads one past the end)
+// [[test.host]]
+// name = "c: kill_assign: an assignment (6 reads 107, 7 reads one past the end)"
+// target = "host"
+// fn = "index_guard_kills_c.kill_assign"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # a call with `inout i`
+// [[test.host]]
+// name = "c: kill_inout: a call with 'inout i'"
+// target = "host"
+// fn = "index_guard_kills_c.kill_inout"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # a whole assignment of the struct that has the index in a field: the index moves by 2 (5 reads 107, 6 and 7 read past the end)
+// [[test.host]]
+// name = "c: kill_whole_struct: a whole assignment of the struct that has the index in a field: the index moves by 2 (5 reads 107, 6 and 7 read past the end)"
+// target = "host"
+// fn = "index_guard_kills_c.kill_whole_struct"
+// steps = [
+//   { call = "fn", args = { a = 5 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 6 }, status = 1 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
+// # the write is of the other field: the guard still says the index is in range
+// [[test.host]]
+// name = "c: kill_other_field: the write is of the other field: the guard still says the index is in range"
+// target = "host"
+// fn = "index_guard_kills_c.kill_other_field"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # a write in a loop of `b % 2` turns (an even `b` runs no turn)
+// [[test.host]]
+// name = "c: kill_inner_loop: a write in a loop of 'b % 2' turns (an even 'b' runs no turn)"
+// target = "host"
+// fn = "index_guard_kills_c.kill_inner_loop"
+// steps = [
+//   { call = "fn", args = { a = 6, b = 0 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 6, b = 1 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7, b = 1 }, status = 1 },
+//   { call = "fn", args = { a = 8, b = 0 }, status = 0, result = 500 },
+// ]
+// # a write in the end of a `for` (once, before the two turns: 6 reads 107 twice)
+// [[test.host]]
+// name = "c: kill_for_end: a write in the end of a 'for' (once, before the two turns: 6 reads 107 twice)"
+// target = "host"
+// fn = "index_guard_kills_c.kill_for_end"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 214 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # a write in the condition of a `while` (it runs before each turn and once more at the end: one turn for `c < 1`)
+// [[test.host]]
+// name = "c: kill_while_cond: a write in the condition of a 'while' (it runs before each turn and once more at the end: one turn for 'c < 1')"
+// target = "host"
+// fn = "index_guard_kills_c.kill_while_cond"
+// steps = [
+//   { call = "fn", args = { a = 5 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
+// # a write in the right operand of the guard (`step` adds 1 and is true)
+// [[test.host]]
+// name = "c: kill_guard_rhs: a write in the right operand of the guard ('step' adds 1 and is true)"
+// target = "host"
+// fn = "index_guard_kills_c.kill_guard_rhs"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
+// # a write after the read in a loop of two turns: the second turn reads the next index
+// [[test.host]]
+// name = "c: kill_after_read_in_loop: a write after the read in a loop of two turns: the second turn reads the next index"
+// target = "host"
+// fn = "index_guard_kills_c.kill_after_read_in_loop"
+// steps = [
+//   { call = "fn", args = { a = 5 }, status = 0, result = 211 },
+//   { call = "fn", args = { a = 6 }, status = 0, result = 213 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
+// # a `while` with the guard as its condition and the write at the end of its body: the sum of the table from `a`
+// [[test.host]]
+// name = "c: while_guard_and_step: a 'while' with the guard as its condition and the write at the end of its body: the sum of the table from 'a'"
+// target = "host"
+// fn = "index_guard_kills_c.while_guard_and_step"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 828 },
+//   { call = "fn", args = { a = 6 }, status = 0, result = 213 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 0 },
+// ]
+// # a `while i < 7` with the write before the read: the read is of `i + 1`, at most 7
+// [[test.host]]
+// name = "c: while_step_then_read: a 'while i < 7' with the write before the read: the read is of 'i + 1', at most 7"
+// target = "host"
+// fn = "index_guard_kills_c.while_step_then_read"
+// steps = [
+//   { call = "fn", args = { a = 5 }, status = 0, result = 213 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 728 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 0 },
+// ]
+// # the arm that goes on writes the index (by 4), the other returns: 3 reads 107
+// [[test.host]]
+// name = "c: else_arm_returns_then_writes: the arm that goes on writes the index (by 4), the other returns: 3 reads 107"
+// target = "host"
+// fn = "index_guard_kills_c.else_arm_returns_then_writes"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4 }, status = 1 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
+// # the arm that returns writes the index: the guard holds on the path that goes on (`i + 1` of the largest value panics in the `else` arm)
+// [[test.host]]
+// name = "c: else_arm_writes_then_goes_on: the arm that returns writes the index: the guard holds on the path that goes on ('i + 1' of the largest value panics in the 'else' arm)"
+// target = "host"
+// fn = "index_guard_kills_c.else_arm_writes_then_goes_on"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # both paths go on after the write in one arm: there is no guard at the merge (3 reads 107, 8 reads one past the end)
+// [[test.host]]
+// name = "c: then_arm_writes_else_arm_empty: both paths go on after the write in one arm: there is no guard at the merge (3 reads 107, 8 reads one past the end)"
+// target = "host"
+// fn = "index_guard_kills_c.then_arm_writes_else_arm_empty"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 4 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+
+fn ramp[const N: U32]() -> [U32; N] {
+  var t: [U32; N] = [0; N]
+  for q in 0 ..< N {
+    t[q] = 100 + q
+  }
+  t
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn step(inout k: U32) -> Bool {
+  k = k + 1
+  true
+}
+struct P { a: U32, b: U32 }
+
+@export
+pub fn kill_assign(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 {
+    i = i + 1
+    xs[i]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_inout(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 {
+    let _ = bump(inout i)
+    xs[i]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_whole_struct(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var p = P { a: a, b: 0 }
+  if p.a < 8 {
+    p = P { a: p.a + 2, b: 0 }
+    xs[p.a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_other_field(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var p = P { a: a, b: 0 }
+  if p.a < 8 {
+    p.b = p.b + 1
+    xs[p.a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_inner_loop(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 {
+    for _ in 0 ..< b % 2 {
+      i = i + 1
+    }
+    xs[i]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_for_end(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var s: U32 = 500
+  if i < 8 {
+    s = 0
+    for _ in 0 ..< ({
+      i = i + 1
+      2
+    }) {
+      s = s + xs[i]
+    }
+  }
+  s
+}
+
+@export
+pub fn kill_while_cond(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var c: U32 = 0
+  var s: U32 = 500
+  if i < 8 {
+    s = 0
+    while ({
+      i = i + 1
+      c < 1
+    }) {
+      c = c + 1
+      s = s + xs[i]
+    }
+  }
+  s
+}
+
+@export
+pub fn kill_guard_rhs(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 && step(inout i) {
+    xs[i]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_after_read_in_loop(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var s: U32 = 500
+  if i < 8 {
+    s = 0
+    for _ in 0 ..< 2 {
+      s = s + xs[i]
+      i = i + 1
+    }
+  }
+  s
+}
+
+@export
+pub fn while_guard_and_step(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var s: U32 = 0
+  while i < 8 {
+    s = s + xs[i]
+    i = i + 1
+  }
+  s
+}
+
+@export
+pub fn while_step_then_read(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var s: U32 = 0
+  while i < 7 {
+    i = i + 1
+    s = s + xs[i]
+  }
+  s
+}
+
+@export
+pub fn else_arm_returns_then_writes(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 {
+    i = i + 4
+  } else {
+    return 500
+  }
+  xs[i]
+}
+
+@export
+pub fn else_arm_writes_then_goes_on(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 {} else {
+    i = i + 1
+    return 500
+  }
+  xs[i]
+}
+
+@export
+pub fn then_arm_writes_else_arm_empty(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  if i < 8 {
+    i = i + 4
+  } else {}
+  xs[i]
+}
+
+test "index_guard_kills_c: values 1" {
+  assert kill_assign(6) == 107
+  assert kill_assign(8) == 500
+  assert kill_assign(4294967295) == 500
+  assert kill_inout(6) == 107
+  assert kill_inout(8) == 500
+  assert kill_inout(4294967295) == 500
+  assert kill_whole_struct(5) == 107
+  assert kill_whole_struct(8) == 500
+  assert kill_other_field(7) == 107
+  assert kill_other_field(8) == 500
+  assert kill_other_field(4294967295) == 500
+  assert kill_inner_loop(6, 0) == 106
+  assert kill_inner_loop(6, 1) == 107
+  assert kill_inner_loop(7, 0) == 107
+}
+
+test "index_guard_kills_c: values 2" {
+  assert kill_inner_loop(8, 0) == 500
+  assert kill_for_end(6) == 214
+  assert kill_for_end(8) == 500
+  assert kill_for_end(4294967295) == 500
+  assert kill_while_cond(5) == 106
+  assert kill_while_cond(6) == 107
+  assert kill_while_cond(8) == 500
+  assert kill_guard_rhs(6) == 107
+  assert kill_guard_rhs(8) == 500
+  assert kill_after_read_in_loop(5) == 211
+  assert kill_after_read_in_loop(6) == 213
+  assert kill_after_read_in_loop(8) == 500
+  assert while_guard_and_step(0) == 828
+  assert while_guard_and_step(6) == 213
+}
+
+test "index_guard_kills_c: values 3" {
+  assert while_guard_and_step(8) == 0
+  assert while_guard_and_step(4294967295) == 0
+  assert while_step_then_read(5) == 213
+  assert while_step_then_read(0) == 728
+  assert while_step_then_read(7) == 0
+  assert while_step_then_read(4294967295) == 0
+  assert else_arm_returns_then_writes(3) == 107
+  assert else_arm_returns_then_writes(8) == 500
+  assert else_arm_writes_then_goes_on(7) == 107
+  assert else_arm_writes_then_goes_on(8) == 500
+  assert then_arm_writes_else_arm_empty(3) == 107
+}
+
+test "kill_assign(7) panics" {
+  let _ = kill_assign(7) //~ PANIC "kill_assign(7) panics"
+}
+
+test "kill_inout(7) panics" {
+  let _ = kill_inout(7) //~ PANIC "kill_inout(7) panics"
+}
+
+test "kill_whole_struct(6) panics" {
+  let _ = kill_whole_struct(6) //~ PANIC "kill_whole_struct(6) panics"
+}
+
+test "kill_whole_struct(7) panics" {
+  let _ = kill_whole_struct(7) //~ PANIC "kill_whole_struct(7) panics"
+}
+
+test "kill_inner_loop(7, 1) panics" {
+  let _ = kill_inner_loop(7, 1) //~ PANIC "kill_inner_loop(7, 1) panics"
+}
+
+test "kill_for_end(7) panics" {
+  let _ = kill_for_end(7) //~ PANIC "kill_for_end(7) panics"
+}
+
+test "kill_while_cond(7) panics" {
+  let _ = kill_while_cond(7) //~ PANIC "kill_while_cond(7) panics"
+}
+
+test "kill_guard_rhs(7) panics" {
+  let _ = kill_guard_rhs(7) //~ PANIC "kill_guard_rhs(7) panics"
+}
+
+test "kill_after_read_in_loop(7) panics" {
+  let _ = kill_after_read_in_loop(7) //~ PANIC "kill_after_read_in_loop(7) panics"
+}
+
+test "else_arm_returns_then_writes(4) panics" {
+  let _ = else_arm_returns_then_writes(4) //~ PANIC "else_arm_returns_then_writes(4) panics"
+}
+
+test "else_arm_returns_then_writes(7) panics" {
+  let _ = else_arm_returns_then_writes(7) //~ PANIC "else_arm_returns_then_writes(7) panics"
+}
+
+test "else_arm_writes_then_goes_on(4294967295) panics" {
+  let _ = else_arm_writes_then_goes_on(4294967295) //~ PANIC "else_arm_writes_then_goes_on(4294967295) panics"
+}
+
+test "then_arm_writes_else_arm_empty(4) panics" {
+  let _ = then_arm_writes_else_arm_empty(4) //~ PANIC "then_arm_writes_else_arm_empty(4) panics"
+}
+
+test "then_arm_writes_else_arm_empty(8) panics" {
+  let _ = then_arm_writes_else_arm_empty(8) //~ PANIC "then_arm_writes_else_arm_empty(8) panics"
+}

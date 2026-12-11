@@ -1,0 +1,461 @@
+// onsa.toml
+// [package]
+// name = "index_guard_arms_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "iga_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.5", "§13.4"]
+//
+// # W8-20 U1-2/t, spec §9.2 (an index out of range is a panic; the compiler may take away a check it proves and does not say which), §3.5 (`if`, `match`, `&&` evaluate only the arm and the operand that are taken; the first panic is the one reported), §13.4.
+// # A read of a table of 8 (`ramp()`: the element at `t` is `100 + t`) comes after a condition on its index (a guard): in the arm of an `if`, after an arm that leaves (`return`, `panic`, `break`, `continue`), after an `assert`. The guards of the first seven are `a < 9`, one more than the table: 7 is the last element, 8 is one past the end (status 1 in C, a panic in the interpreter), 9 and above do not read. Then the guards that hold on one path only: a `match` arm, a `for` and a `while` that run no turn, the right operand of `&&`, an arm of an `if` value, each with an `assert` that says `a < 8` where the read after it is not under the assert on all the paths.
+// # The values are worked out by hand. The status of a step is 0 with the value in `result`, or 1 for a panic.
+//
+// # in the arm of an `if` (an `else` of 500)
+// [[test.host]]
+// name = "c: then9: in the arm of an 'if' (an 'else' of 500)"
+// target = "host"
+// fn = "index_guard_arms_c.then9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # in the `else` arm of the contrary
+// [[test.host]]
+// name = "c: else9: in the 'else' arm of the contrary"
+// target = "host"
+// fn = "index_guard_arms_c.else9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # after an arm that returns
+// [[test.host]]
+// name = "c: leave_return9: after an arm that returns"
+// target = "host"
+// fn = "index_guard_arms_c.leave_return9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # after an arm that panics: 9 and above panic in the arm
+// [[test.host]]
+// name = "c: leave_panic9: after an arm that panics: 9 and above panic in the arm"
+// target = "host"
+// fn = "index_guard_arms_c.leave_panic9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # after an `assert`
+// [[test.host]]
+// name = "c: assert9: after an 'assert'"
+// target = "host"
+// fn = "index_guard_arms_c.assert9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # after an arm that breaks, in a loop of two turns (the read is added twice)
+// [[test.host]]
+// name = "c: leave_break9: after an arm that breaks, in a loop of two turns (the read is added twice)"
+// target = "host"
+// fn = "index_guard_arms_c.leave_break9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 214 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 0 },
+// ]
+// # after an arm that continues
+// [[test.host]]
+// name = "c: leave_continue9: after an arm that continues"
+// target = "host"
+// fn = "index_guard_arms_c.leave_continue9"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 214 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 0 },
+// ]
+// # the guard is the length: no read is out of range
+// [[test.host]]
+// name = "c: then8: the guard is the length: no read is out of range"
+// target = "host"
+// fn = "index_guard_arms_c.then8"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # a `match` whose first arm has the guard `a >= 8` (the value 0): the read after it has no fact of `a < 8` on the path of that arm (3 and 7 take the second arm, 8 the first)
+// [[test.host]]
+// name = "c: match_guard_arm: a 'match' whose first arm has the guard 'a >= 8' (the value 0): the read after it has no fact of 'a < 8' on the path of that arm (3 and 7 take the second arm, 8 the first)"
+// target = "host"
+// fn = "index_guard_arms_c.match_guard_arm"
+// steps = [
+//   { call = "fn", args = { a = 3 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+// ]
+// # an `assert` in one arm of a `match` (b % 2 is 0: the arm with the `assert`)
+// [[test.host]]
+// name = "c: assert_in_a_match_arm: an 'assert' in one arm of a 'match' (b % 2 is 0: the arm with the 'assert')"
+// target = "host"
+// fn = "index_guard_arms_c.assert_in_a_match_arm"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 0 }, status = 1 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+//   { call = "fn", args = { a = 3, b = 1 }, status = 0, result = 103 },
+// ]
+// # an `assert` in a `for` of `b % 2` turns: no turn for an even `b`, so `a = 8` reads out of range there
+// [[test.host]]
+// name = "c: assert_in_a_for_of_no_turn: an 'assert' in a 'for' of 'b % 2' turns: no turn for an even 'b', so 'a = 8' reads out of range there"
+// target = "host"
+// fn = "index_guard_arms_c.assert_in_a_for_of_no_turn"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 1 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+//   { call = "fn", args = { a = 8, b = 0 }, status = 1 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 0, result = 103 },
+// ]
+// # an `assert` in a `while` that runs `b % 2` turns
+// [[test.host]]
+// name = "c: assert_in_a_while_of_no_turn: an 'assert' in a 'while' that runs 'b % 2' turns"
+// target = "host"
+// fn = "index_guard_arms_c.assert_in_a_while_of_no_turn"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 9, b = 0 }, status = 1 },
+//   { call = "fn", args = { a = 3, b = 1 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+// ]
+// # an `assert` in the right operand of `&&`: it runs only for `b > 0`
+// [[test.host]]
+// name = "c: assert_in_the_right_of_and: an 'assert' in the right operand of '&&': it runs only for 'b > 0'"
+// target = "host"
+// fn = "index_guard_arms_c.assert_in_the_right_of_and"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 1 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+//   { call = "fn", args = { a = 8, b = 0 }, status = 1 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 0, result = 103 },
+// ]
+// # an `assert` in an arm of an `if` value: it runs only for `b > 0`
+// [[test.host]]
+// name = "c: assert_in_an_if_value_arm: an 'assert' in an arm of an 'if' value: it runs only for 'b > 0'"
+// target = "host"
+// fn = "index_guard_arms_c.assert_in_an_if_value_arm"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 1 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 109 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+//   { call = "fn", args = { a = 8, b = 0 }, status = 1 },
+// ]
+
+fn ramp[const N: U32]() -> [U32; N] {
+  var t: [U32; N] = [0; N]
+  for q in 0 ..< N {
+    t[q] = 100 + q
+  }
+  t
+}
+
+@export
+pub fn then9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < 9 {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn else9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a >= 9 {
+    500
+  } else {
+    xs[a]
+  }
+}
+
+@export
+pub fn leave_return9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a >= 9 {
+    return 500
+  }
+  xs[a]
+}
+
+@export
+pub fn leave_panic9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a >= 9 {
+    panic("out")
+  }
+  xs[a]
+}
+
+@export
+pub fn assert9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  assert a < 9
+  xs[a]
+}
+
+@export
+pub fn leave_break9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for _ in 0 ..< 2 {
+    if a >= 9 {
+      break
+    }
+    s = s + xs[a]
+  }
+  s
+}
+
+@export
+pub fn leave_continue9(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  for _ in 0 ..< 2 {
+    if a >= 9 {
+      continue
+    }
+    s = s + xs[a]
+  }
+  s
+}
+
+@export
+pub fn then8(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < 8 {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn match_guard_arm(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let y = match a {
+    _ if a >= 8 => 0,
+    _ => 1,
+  }
+  y + xs[a]
+}
+
+@export
+pub fn assert_in_a_match_arm(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  match b % 2 {
+    0 => { assert a < 8 },
+    _ => {},
+  }
+  xs[a]
+}
+
+@export
+pub fn assert_in_a_for_of_no_turn(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  for _ in 0 ..< b % 2 {
+    assert a < 8
+  }
+  xs[a]
+}
+
+@export
+pub fn assert_in_a_while_of_no_turn(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var c: U32 = 0
+  while c < b % 2 {
+    assert a < 8
+    c = c + 1
+  }
+  xs[a]
+}
+
+@export
+pub fn assert_in_the_right_of_and(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let ok = b > 0 && ({
+    assert a < 8
+    true
+  })
+  if ok {
+    xs[a] + 1
+  } else {
+    xs[a]
+  }
+}
+
+@export
+pub fn assert_in_an_if_value_arm(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let y = if b > 0 {
+    assert a < 8
+    1
+  } else {
+    2
+  }
+  xs[a] + y
+}
+
+test "index_guard_arms_c: values 1" {
+  assert then9(7) == 107
+  assert then9(9) == 500
+  assert then9(4294967295) == 500
+  assert else9(7) == 107
+  assert else9(9) == 500
+  assert else9(4294967295) == 500
+  assert leave_return9(7) == 107
+  assert leave_return9(9) == 500
+  assert leave_return9(4294967295) == 500
+  assert leave_panic9(7) == 107
+  assert assert9(7) == 107
+  assert leave_break9(7) == 214
+  assert leave_break9(9) == 0
+  assert leave_break9(4294967295) == 0
+}
+
+test "index_guard_arms_c: values 2" {
+  assert leave_continue9(7) == 214
+  assert leave_continue9(9) == 0
+  assert leave_continue9(4294967295) == 0
+  assert then8(7) == 107
+  assert then8(8) == 500
+  assert then8(4294967295) == 500
+  assert match_guard_arm(3) == 104
+  assert match_guard_arm(7) == 108
+  assert assert_in_a_match_arm(7, 0) == 107
+  assert assert_in_a_match_arm(3, 1) == 103
+  assert assert_in_a_for_of_no_turn(7, 1) == 107
+  assert assert_in_a_for_of_no_turn(3, 0) == 103
+  assert assert_in_a_while_of_no_turn(7, 0) == 107
+  assert assert_in_a_while_of_no_turn(3, 1) == 103
+}
+
+test "index_guard_arms_c: values 3" {
+  assert assert_in_the_right_of_and(7, 1) == 108
+  assert assert_in_the_right_of_and(7, 0) == 107
+  assert assert_in_the_right_of_and(3, 0) == 103
+  assert assert_in_an_if_value_arm(7, 1) == 108
+  assert assert_in_an_if_value_arm(7, 0) == 109
+}
+
+test "then9(8) panics" {
+  let _ = then9(8) //~ PANIC "then9(8) panics"
+}
+
+test "else9(8) panics" {
+  let _ = else9(8) //~ PANIC "else9(8) panics"
+}
+
+test "leave_return9(8) panics" {
+  let _ = leave_return9(8) //~ PANIC "leave_return9(8) panics"
+}
+
+test "leave_panic9(8) panics" {
+  let _ = leave_panic9(8) //~ PANIC "leave_panic9(8) panics"
+}
+
+test "leave_panic9(9) panics" {
+  let _ = leave_panic9(9) //~ PANIC "leave_panic9(9) panics"
+}
+
+test "leave_panic9(4294967295) panics" {
+  let _ = leave_panic9(4294967295) //~ PANIC "leave_panic9(4294967295) panics"
+}
+
+test "assert9(8) panics" {
+  let _ = assert9(8) //~ PANIC "assert9(8) panics"
+}
+
+test "assert9(9) panics" {
+  let _ = assert9(9) //~ PANIC "assert9(9) panics"
+}
+
+test "assert9(4294967295) panics" {
+  let _ = assert9(4294967295) //~ PANIC "assert9(4294967295) panics"
+}
+
+test "leave_break9(8) panics" {
+  let _ = leave_break9(8) //~ PANIC "leave_break9(8) panics"
+}
+
+test "leave_continue9(8) panics" {
+  let _ = leave_continue9(8) //~ PANIC "leave_continue9(8) panics"
+}
+
+test "match_guard_arm(8) panics" {
+  let _ = match_guard_arm(8) //~ PANIC "match_guard_arm(8) panics"
+}
+
+test "assert_in_a_match_arm(8, 0) panics" {
+  let _ = assert_in_a_match_arm(8, 0) //~ PANIC "assert_in_a_match_arm(8, 0) panics"
+}
+
+test "assert_in_a_match_arm(8, 1) panics" {
+  let _ = assert_in_a_match_arm(8, 1) //~ PANIC "assert_in_a_match_arm(8, 1) panics"
+}
+
+test "assert_in_a_for_of_no_turn(8, 1) panics" {
+  let _ = assert_in_a_for_of_no_turn(8, 1) //~ PANIC "assert_in_a_for_of_no_turn(8, 1) panics"
+}
+
+test "assert_in_a_for_of_no_turn(8, 0) panics" {
+  let _ = assert_in_a_for_of_no_turn(8, 0) //~ PANIC "assert_in_a_for_of_no_turn(8, 0) panics"
+}
+
+test "assert_in_a_while_of_no_turn(9, 0) panics" {
+  let _ = assert_in_a_while_of_no_turn(9, 0) //~ PANIC "assert_in_a_while_of_no_turn(9, 0) panics"
+}
+
+test "assert_in_a_while_of_no_turn(8, 1) panics" {
+  let _ = assert_in_a_while_of_no_turn(8, 1) //~ PANIC "assert_in_a_while_of_no_turn(8, 1) panics"
+}
+
+test "assert_in_the_right_of_and(8, 1) panics" {
+  let _ = assert_in_the_right_of_and(8, 1) //~ PANIC "assert_in_the_right_of_and(8, 1) panics"
+}
+
+test "assert_in_the_right_of_and(8, 0) panics" {
+  let _ = assert_in_the_right_of_and(8, 0) //~ PANIC "assert_in_the_right_of_and(8, 0) panics"
+}
+
+test "assert_in_an_if_value_arm(8, 1) panics" {
+  let _ = assert_in_an_if_value_arm(8, 1) //~ PANIC "assert_in_an_if_value_arm(8, 1) panics"
+}
+
+test "assert_in_an_if_value_arm(8, 0) panics" {
+  let _ = assert_in_an_if_value_arm(8, 0) //~ PANIC "assert_in_an_if_value_arm(8, 0) panics"
+}

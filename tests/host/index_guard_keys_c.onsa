@@ -1,0 +1,628 @@
+// onsa.toml
+// [package]
+// name = "index_guard_keys_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "igs_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§3.4", "§3.5", "§13.4"]
+//
+// # W8-20 U1-2/t, spec §9.2, §3.4 (`+%` wraps, `+|` saturates, `+` panics when the result does not fit), §3.5, §13.4.
+// # A read of a table of 8 (`ramp()`: the element at `t` is `100 + t`) after a guard about something other than a local variable: the length of a `Span` (`xs.len()`), the length of a slice of it, a field of a struct that holds the table, a call (`g(b)` is `b + 5`), a guard that holds for one of two keys only (`(a < 8) || (b < 8)`), a `+%` and a `+|` in the guard, an `if` value that is the index, a table that is written, the right operand of `&&` and `||`, a call with `inout xs` between the guard and the read.
+// # The values are worked out by hand. The status of a step is 0 with the value in `result`, or 1 for a panic.
+//
+// # the guard is `i < xs.len()` of a `Span`: no read is out of range
+// [[test.host]]
+// name = "c: key_len: the guard is 'i < xs.len()' of a 'Span': no read is out of range"
+// target = "host"
+// fn = "index_guard_keys_c.key_len"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # the guard is `i <= xs.len()`: 8 is one past the end
+// [[test.host]]
+// name = "c: key_len_one_past: the guard is 'i <= xs.len()': 8 is one past the end"
+// target = "host"
+// fn = "index_guard_keys_c.key_len_one_past"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 500 },
+// ]
+// # a slice of 4 from `b % 3` has 4, 3 or 2 elements: the guard `a < 3` is not the length of a slice of 2 (b = 2: the elements 102 and 103)
+// [[test.host]]
+// name = "c: key_slice_lit: a slice of 4 from 'b % 3' has 4, 3 or 2 elements: the guard 'a < 3' is not the length of a slice of 2 (b = 2: the elements 102 and 103)"
+// target = "host"
+// fn = "index_guard_keys_c.key_slice_lit"
+// steps = [
+//   { call = "fn", args = { a = 2, b = 0 }, status = 0, result = 102 },
+//   { call = "fn", args = { a = 2, b = 1 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 2, b = 2 }, status = 1 },
+//   { call = "fn", args = { a = 1, b = 2 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 0, result = 500 },
+// ]
+// # the guard is the length of the slice
+// [[test.host]]
+// name = "c: key_slice_len: the guard is the length of the slice"
+// target = "host"
+// fn = "index_guard_keys_c.key_slice_len"
+// steps = [
+//   { call = "fn", args = { a = 1, b = 2 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 2, b = 2 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 4, b = 0 }, status = 0, result = 500 },
+// ]
+// # the table is a field of the struct that has the index: the guard `t.n < 9`
+// [[test.host]]
+// name = "c: key_field_table: the table is a field of the struct that has the index: the guard 't.n < 9'"
+// target = "host"
+// fn = "index_guard_keys_c.key_field_table"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 500 },
+// ]
+// # the element at the index is written and the index goes up (the `put_byte` of std): the result is the first element and the index mod 16
+// [[test.host]]
+// name = "c: key_field_table_written: the element at the index is written and the index goes up (the 'put_byte' of std): the result is the first element and the index mod 16"
+// target = "host"
+// fn = "index_guard_keys_c.key_field_table_written"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 8 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 108 },
+// ]
+// # the read in the right operand of `&&` (the guard 9 is one more than the table)
+// [[test.host]]
+// name = "c: and_rhs: the read in the right operand of '&&' (the guard 9 is one more than the table)"
+// target = "host"
+// fn = "index_guard_keys_c.and_rhs"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 2 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 2 },
+// ]
+// # the read in the right operand of `||`
+// [[test.host]]
+// name = "c: or_rhs: the read in the right operand of '||'"
+// target = "host"
+// fn = "index_guard_keys_c.or_rhs"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 1 },
+// ]
+// # the other operand of `&&` is not about the index
+// [[test.host]]
+// name = "c: and_with_a_call: the other operand of '&&' is not about the index"
+// target = "host"
+// fn = "index_guard_keys_c.and_with_a_call"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 1 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7, b = 0 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 0, result = 500 },
+// ]
+// # the bound is a call, `g(b)` is `b + 5`
+// [[test.host]]
+// name = "c: bound_is_a_call: the bound is a call, 'g(b)' is 'b + 5'"
+// target = "host"
+// fn = "index_guard_keys_c.bound_is_a_call"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 3 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 3 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 8, b = 4 }, status = 1 },
+//   { call = "fn", args = { a = 9, b = 4 }, status = 0, result = 500 },
+// ]
+// # the bound is a call, and a literal 8 next to it in the guard
+// [[test.host]]
+// name = "c: bound_is_a_call_and_a_literal: the bound is a call, and a literal 8 next to it in the guard"
+// target = "host"
+// fn = "index_guard_keys_c.bound_is_a_call_and_a_literal"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 9 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8, b = 9 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 5, b = 0 }, status = 0, result = 500 },
+// ]
+// # the guard holds for one of two keys: the read of `a` is under `(a < 8) || (b < 8)`
+// [[test.host]]
+// name = "c: or_of_two_keys: the guard holds for one of two keys: the read of 'a' is under '(a < 8) || (b < 8)'"
+// target = "host"
+// fn = "index_guard_keys_c.or_of_two_keys"
+// steps = [
+//   { call = "fn", args = { a = 7, b = 100 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 9, b = 3 }, status = 1 },
+//   { call = "fn", args = { a = 9, b = 8 }, status = 0, result = 500 },
+// ]
+// # a `while` with the guard 9 reads the table from `a`: 8 is one past the end
+// [[test.host]]
+// name = "c: while_nine: a 'while' with the guard 9 reads the table from 'a': 8 is one past the end"
+// target = "host"
+// fn = "index_guard_keys_c.while_nine"
+// steps = [
+//   { call = "fn", args = { a = 9 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 6 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 0 },
+// ]
+// # an `if` value that is the index: `0` from 7 on, else `a + 1`
+// [[test.host]]
+// name = "c: if_value_index_7: an 'if' value that is the index: '0' from 7 on, else 'a + 1'"
+// target = "host"
+// fn = "index_guard_keys_c.if_value_index_7"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 100 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 100 },
+// ]
+// # the same with `0` from 8 on: 7 gives the index 8, one past the end
+// [[test.host]]
+// name = "c: if_value_index_8: the same with '0' from 8 on: 7 gives the index 8, one past the end"
+// target = "host"
+// fn = "index_guard_keys_c.if_value_index_8"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 100 },
+// ]
+// # the guard `a +% 1 < 8` holds for the largest `a` (it wraps to 0)
+// [[test.host]]
+// name = "c: wrapping_guard: the guard 'a +% 1 < 8' holds for the largest 'a' (it wraps to 0)"
+// target = "host"
+// fn = "index_guard_keys_c.wrapping_guard"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # the guard `a +| 1 < 8`: the largest `a` saturates and does not hold
+// [[test.host]]
+// name = "c: saturating_guard: the guard 'a +| 1 < 8': the largest 'a' saturates and does not hold"
+// target = "host"
+// fn = "index_guard_keys_c.saturating_guard"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 106 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # the guard `a + 1 < 8` of a checked `+`: the largest `a` panics in the guard
+// [[test.host]]
+// name = "c: checked_guard: the guard 'a + 1 < 8' of a checked '+': the largest 'a' panics in the guard"
+// target = "host"
+// fn = "index_guard_keys_c.checked_guard"
+// steps = [
+//   { call = "fn", args = { a = 6 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 1 },
+// ]
+// # a call with `inout xs` between the guard `i < xs.len()` and the read (`touch` sets the first element to 7)
+// [[test.host]]
+// name = "c: inout_after_the_guard: a call with 'inout xs' between the guard 'i < xs.len()' and the read ('touch' sets the first element to 7)"
+// target = "host"
+// fn = "index_guard_keys_c.inout_after_the_guard"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 7 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
+// # a read under two contrary guards does not run
+// [[test.host]]
+// name = "c: dead_read: a read under two contrary guards does not run"
+// target = "host"
+// fn = "index_guard_keys_c.dead_read"
+// steps = [
+//   { call = "fn", args = { a = 7 }, status = 0, result = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 2 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 2 },
+// ]
+// # a written element under the guard 9: 8 is one past the end; the result is the first and the last element
+// [[test.host]]
+// name = "c: written_element_under_nine: a written element under the guard 9: 8 is one past the end; the result is the first and the last element"
+// target = "host"
+// fn = "index_guard_keys_c.written_element_under_nine"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 114 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 207 },
+//   { call = "fn", args = { a = 7 }, status = 0, result = 107 },
+//   { call = "fn", args = { a = 8 }, status = 1 },
+//   { call = "fn", args = { a = 9 }, status = 0, result = 207 },
+// ]
+
+fn ramp[const N: U32]() -> [U32; N] {
+  var t: [U32; N] = [0; N]
+  for q in 0 ..< N {
+    t[q] = 100 + q
+  }
+  t
+}
+
+fn bump(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn step(inout k: U32) -> Bool {
+  k = k + 1
+  true
+}
+fn touch(inout xs: Span[U32]) { xs[0] = 7 }
+struct P { a: U32, b: U32 }
+struct B { xs: [U32; 8], n: U32 }
+fn pos(v: U32) -> Bool { v > 0 }
+fn g(v: U32) -> U32 { v + 5 }
+fn view(xs: Span[U32], i: U32) -> U32 {
+  if i < xs.len() {
+    xs[i]
+  } else {
+    500
+  }
+}
+fn view_one_past(xs: Span[U32], i: U32) -> U32 {
+  if i <= xs.len() {
+    xs[i]
+  } else {
+    500
+  }
+}
+fn slice_lit(xs: Span[U32], a: U32, b: U32) -> U32 {
+  let ys = xs.slice(b % 3, 4)
+  if a < 3 {
+    ys[a]
+  } else {
+    500
+  }
+}
+fn slice_len(xs: Span[U32], a: U32, b: U32) -> U32 {
+  let ys = xs.slice(b % 3, 4)
+  if a < ys.len() {
+    ys[a]
+  } else {
+    500
+  }
+}
+fn inout_view(inout xs: Span[U32], i: U32) -> U32 {
+  if i < xs.len() {
+    touch(inout xs)
+    xs[i]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn key_len(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  view(xs, a)
+}
+
+@export
+pub fn key_len_one_past(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  view_one_past(xs, a)
+}
+
+@export
+pub fn key_slice_lit(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  slice_lit(xs, a, b)
+}
+
+@export
+pub fn key_slice_len(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  slice_len(xs, a, b)
+}
+
+@export
+pub fn key_field_table(a: U32) -> U32 {
+  var t = B { xs: ramp(), n: a }
+  if t.n < 9 {
+    t.xs[t.n]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn key_field_table_written(a: U32) -> U32 {
+  var t = B { xs: ramp(), n: a }
+  if t.n < 8 {
+    t.xs[t.n] = 7
+    t.n = t.n + 1
+  }
+  t.xs[0] + (t.n % 16)
+}
+
+@export
+pub fn and_rhs(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < 9 && xs[a] > 0 {
+    1
+  } else {
+    2
+  }
+}
+
+@export
+pub fn or_rhs(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a >= 9 || xs[a] > 0 {
+    1
+  } else {
+    2
+  }
+}
+
+@export
+pub fn and_with_a_call(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < 8 && pos(b) {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn bound_is_a_call(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < g(b) {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn bound_is_a_call_and_a_literal(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < g(b) && a < 8 {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn or_of_two_keys(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if (a < 8) || (b < 8) {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn while_nine(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var s: U32 = 0
+  while i < 9 {
+    s = s + xs[i]
+    i = i + 1
+  }
+  s
+}
+
+@export
+pub fn if_value_index_7(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let k = if a >= 7 {
+    0
+  } else {
+    a + 1
+  }
+  xs[k]
+}
+
+@export
+pub fn if_value_index_8(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  let k = if a >= 8 {
+    0
+  } else {
+    a + 1
+  }
+  xs[k]
+}
+
+@export
+pub fn wrapping_guard(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a +% 1 < 8 {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn saturating_guard(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a +| 1 < 8 {
+    xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn checked_guard(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a + 1 < 8 {
+    xs[a + 1] - xs[a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn inout_after_the_guard(a: U32) -> U32 {
+  var xs: [U32; 8] = ramp()
+  inout_view(inout xs, a)
+}
+
+@export
+pub fn dead_read(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  if a < 8 {
+    if a >= 8 {
+      xs[a]
+    } else {
+      1
+    }
+  } else {
+    2
+  }
+}
+
+@export
+pub fn written_element_under_nine(a: U32) -> U32 {
+  var zs: [U32; 8] = ramp()
+  if a < 9 {
+    zs[a] = 7
+  }
+  zs[0] + zs[7]
+}
+
+test "index_guard_keys_c: values 1" {
+  assert key_len(7) == 107
+  assert key_len(8) == 500
+  assert key_len(4294967295) == 500
+  assert key_len_one_past(7) == 107
+  assert key_len_one_past(9) == 500
+  assert key_slice_lit(2, 0) == 102
+  assert key_slice_lit(2, 1) == 103
+  assert key_slice_lit(1, 2) == 103
+  assert key_slice_lit(3, 0) == 500
+  assert key_slice_len(1, 2) == 103
+  assert key_slice_len(2, 2) == 500
+  assert key_slice_len(3, 0) == 103
+  assert key_slice_len(4, 0) == 500
+  assert key_field_table(7) == 107
+}
+
+test "index_guard_keys_c: values 2" {
+  assert key_field_table(9) == 500
+  assert key_field_table_written(0) == 8
+  assert key_field_table_written(3) == 104
+  assert key_field_table_written(7) == 108
+  assert key_field_table_written(8) == 108
+  assert and_rhs(7) == 1
+  assert and_rhs(9) == 2
+  assert and_rhs(4294967295) == 2
+  assert or_rhs(7) == 1
+  assert or_rhs(9) == 1
+  assert and_with_a_call(7, 1) == 107
+  assert and_with_a_call(7, 0) == 500
+  assert and_with_a_call(8, 1) == 500
+  assert bound_is_a_call(7, 3) == 107
+}
+
+test "index_guard_keys_c: values 3" {
+  assert bound_is_a_call(8, 3) == 500
+  assert bound_is_a_call(9, 4) == 500
+  assert bound_is_a_call_and_a_literal(7, 9) == 107
+  assert bound_is_a_call_and_a_literal(8, 9) == 500
+  assert bound_is_a_call_and_a_literal(3, 0) == 103
+  assert bound_is_a_call_and_a_literal(5, 0) == 500
+  assert or_of_two_keys(7, 100) == 107
+  assert or_of_two_keys(9, 8) == 500
+  assert while_nine(9) == 0
+  assert while_nine(4294967295) == 0
+  assert if_value_index_7(6) == 107
+  assert if_value_index_7(7) == 100
+  assert if_value_index_7(4294967295) == 100
+  assert if_value_index_8(6) == 107
+}
+
+test "index_guard_keys_c: values 4" {
+  assert if_value_index_8(8) == 100
+  assert wrapping_guard(6) == 106
+  assert wrapping_guard(7) == 500
+  assert saturating_guard(6) == 106
+  assert saturating_guard(7) == 500
+  assert saturating_guard(4294967295) == 500
+  assert checked_guard(6) == 1
+  assert checked_guard(7) == 500
+  assert inout_after_the_guard(0) == 7
+  assert inout_after_the_guard(7) == 107
+  assert inout_after_the_guard(8) == 500
+  assert dead_read(7) == 1
+  assert dead_read(8) == 2
+  assert dead_read(4294967295) == 2
+}
+
+test "index_guard_keys_c: values 5" {
+  assert written_element_under_nine(0) == 114
+  assert written_element_under_nine(3) == 207
+  assert written_element_under_nine(7) == 107
+  assert written_element_under_nine(9) == 207
+}
+
+test "key_len_one_past(8) panics" {
+  let _ = key_len_one_past(8) //~ PANIC "key_len_one_past(8) panics"
+}
+
+test "key_slice_lit(2, 2) panics" {
+  let _ = key_slice_lit(2, 2) //~ PANIC "key_slice_lit(2, 2) panics"
+}
+
+test "key_field_table(8) panics" {
+  let _ = key_field_table(8) //~ PANIC "key_field_table(8) panics"
+}
+
+test "and_rhs(8) panics" {
+  let _ = and_rhs(8) //~ PANIC "and_rhs(8) panics"
+}
+
+test "or_rhs(8) panics" {
+  let _ = or_rhs(8) //~ PANIC "or_rhs(8) panics"
+}
+
+test "bound_is_a_call(8, 4) panics" {
+  let _ = bound_is_a_call(8, 4) //~ PANIC "bound_is_a_call(8, 4) panics"
+}
+
+test "or_of_two_keys(9, 3) panics" {
+  let _ = or_of_two_keys(9, 3) //~ PANIC "or_of_two_keys(9, 3) panics"
+}
+
+test "while_nine(7) panics" {
+  let _ = while_nine(7) //~ PANIC "while_nine(7) panics"
+}
+
+test "while_nine(6) panics" {
+  let _ = while_nine(6) //~ PANIC "while_nine(6) panics"
+}
+
+test "if_value_index_8(7) panics" {
+  let _ = if_value_index_8(7) //~ PANIC "if_value_index_8(7) panics"
+}
+
+test "wrapping_guard(4294967295) panics" {
+  let _ = wrapping_guard(4294967295) //~ PANIC "wrapping_guard(4294967295) panics"
+}
+
+test "checked_guard(4294967295) panics" {
+  let _ = checked_guard(4294967295) //~ PANIC "checked_guard(4294967295) panics"
+}
+
+test "written_element_under_nine(8) panics" {
+  let _ = written_element_under_nine(8) //~ PANIC "written_element_under_nine(8) panics"
+}
