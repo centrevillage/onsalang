@@ -98,7 +98,8 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> (Vec<bool>, Vec<u8>) {
 /// normalization reads (what is dropped writes nothing). Of a Core not in
 /// the normal form (the first pass), the lengths of the fields of the
 /// states inferred of the writes it walks are recorded ([`Written`]): the
-/// later pass and the verifier read them, the first one does not.
+/// later pass and the verifier read them, the first one does not: so
+/// `Written::of` clears them before `tables` reads the `below`s.
 pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
     let mut written = (m.form != crate::verify::Form::Normal).then(|| Written::of(m));
     let tables = tables(m);
