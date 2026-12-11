@@ -26,6 +26,9 @@
 | `Exits` の値（各腕の `Leave` の値） | Core の `walk::leaving`（`leaves!` の一つの字から共有と `&mut` の版）。`owns`・`paths`・`bounds`・検証器の型・降下の `storage` が読む | V-34、W8-06 |
 | 節点とその子が書く場所 | Core の `alias::wrote` 一つ（子一つは `alias::child_wrote`）。V-11 の `verify/owned/written.rs`、`verify/pick.rs`、区間の段の事実の消しが読む。書きから消す事実の的は `bounds/facts.rs::targets` 一つ | V-11、W8-20 |
 | ループの番地とループの中で書く場所の走査 | Core の `walk::loops`（番地は `walk::loop_at`）。区間の段の `bounds/facts.rs::loops` と V-11 の `written::in_loops` が読む | V-11、W8-20 |
+| 条件から鍵の事実を出す読み | Core の `bounds::Env::conds` 一つ（形は `atom`）。区間の段と検証器が同じ `Env` で読み、`if` 式の腕の値（`Env::arms`）も呼ぶ | S-1298、W8-20 |
+| ブロックの後に何も走らないか（区間の段） | `bounds` の `leaves` 一つ（抜ける・値か最後の文が panic）。値の合流、`if` 式の腕、抜ける腕の後の持ち越しが読む（`Exits` の値の `walk::leaving` とは別の判断） | W8-20 |
+| 状態の欄を推さず V-26 が拒む形 | `bounds::Env::unbounded` 一つ（`inout` の引数、書く別名と `Pick` の選択肢が名付ける欄）。区間の段の前の回の推しと検証器の V-26 が読む | W8-20 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
