@@ -89,7 +89,7 @@ fn key(name: &str) -> Key {
         "t" => (T, vec![]),
         _ => (K, vec![]),
     };
-    Key { root: LocalId(root), fields }
+    Key { root: LocalId(root), fields, len: false }
 }
 
 const IV: Iv = Iv { lo: 0, hi: 7 };
@@ -547,4 +547,19 @@ fn the_entry_of_a_loop_ends_a_fact_its_alias_writes_and_a_build_its_own() {
         ))
     };
     assert_eq!((guarded(false), guarded(true)), (vec![Bounds::Known], vec![Bounds::Checked]));
+}
+
+/// U2/f2: the key of a length is not that of the value of its root of the
+/// same local and no fields, either way (a key of a place is of a value).
+#[test]
+fn a_length_is_not_the_value_of_its_root() {
+    let m = module(|_| vec![at(1)], true);
+    let len = Key::len(LocalId(T));
+    let met = walk_with(&m, m.fns[0].body.as_ref().unwrap(), &mut |env, _| {
+        env.put(len.clone(), Iv { lo: 2, hi: 2 }, None);
+        assert!(live(env).is_empty());
+        put(env, &["t"]);
+        assert_eq!((live(env), env.fact(&len)), (vec!["t"], Some(Iv { lo: 2, hi: 2 })));
+    });
+    assert_eq!(met, 1);
 }

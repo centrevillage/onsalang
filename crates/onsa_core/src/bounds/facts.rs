@@ -20,13 +20,22 @@ use crate::ir::*;
 use crate::paths::Step;
 use crate::walk::{Child, Of};
 
-/// What a fact is of: a local, or a place of it of fields only (`p.0`,
-/// `self.1.2`), of `U8`, `U16` or `U32`; or the length of a span, of its
-/// key (`Env::key` of `len(s)`: no field, its root a `Span`).
+/// What a fact is of: a value, of a local or a place of it of fields only
+/// (`p.0`, `self.1.2`), of `U8`, `U16` or `U32`; or the length of a span
+/// (`len`: no field, its root a `Span`), which only [`Key::len`] makes. A
+/// key of a place is of a value: it never meets the length of its root.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Key {
     pub root: LocalId,
     pub fields: Vec<u32>,
+    pub len: bool,
+}
+
+impl Key {
+    /// The key of the length of the span of the local `s` (`Env::key` of `len(s)`).
+    pub fn len(s: LocalId) -> Key {
+        Key { root: s, fields: Vec::new(), len: true }
+    }
 }
 
 /// That a value is below (`true`) or at most the length of the span of a key.

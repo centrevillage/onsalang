@@ -37,9 +37,10 @@
 //!
 //! Of such a body, a local of a `Span` of one `let` at most and not
 //! written whole is of one length (E0710), the key of `len` of it
-//! ([`Env::key`]): a `let ys = xs` names the key of `xs`, a `let ys =
-//! slice(xs, a, b)` has a length of `b - a`, a condition puts a fact of
-//! it. A key has a relation to a length ([`Env::rel`]): of `x < len(s)`,
+//! ([`Env::key`]; no key of a place is one, nor are the values of its
+//! elements, [`Env::elements`]): a `let ys = xs` names the key of `xs`, a
+//! `let ys = slice(xs, a, b)` has a length of `b - a`, a condition puts a
+//! fact of it. A key has a relation to a length ([`Env::rel`]): of `x < len(s)`,
 //! of `let n = len(s)` or `min(len(s), _)`, of a `for` to such an end. An
 //! index of a span is proved of a relation below its length or below its
 //! least length. Nothing but a write of the key ends a relation: a callee
@@ -257,7 +258,7 @@ impl<'m> Env<'m> {
             StmtKind::Let(l, e) => {
                 let i = l.0 as usize;
                 if self.fixed.get(i) == Some(&true) {
-                    self.vars[i] = self.interval(e).or_else(|| self.elements(e, HERE));
+                    self.vars[i] = self.interval(e).or_else(|| self.elements(e));
                     let rel = self.rel(e, None);
                     self.rels.get_mut(i).into_iter().for_each(|r| *r = rel);
                 }
@@ -286,15 +287,17 @@ impl<'m> Env<'m> {
     /// Of a key, met with its facts ([`Env::known`]).
     fn local(&self, l: LocalId, q: Q<'_>) -> Option<Iv> {
         let named = resolve(&self.aliases, &Place::Local(l));
-        let mut p = &named;
+        meet(self.named(&named), self.known(q, || place_key(&named)))
+    }
+
+    /// The interval of the local at the root of `p`, a local or a chain of
+    /// indexes of one, defined so ([`Env::define`]): no fact of a condition.
+    fn named(&self, mut p: &Place) -> Option<Iv> {
         while let Place::Index(b, ..) = p {
             p = b;
         }
-        let var = match p {
-            Place::Local(r) => self.vars.get(r.0 as usize).copied().flatten(),
-            _ => None,
-        };
-        meet(var, self.known(q, || place_key(&named)))
+        let Place::Local(r) = p else { return None };
+        self.vars.get(r.0 as usize).copied().flatten()
     }
 
     /// The interval the facts of `q` give the key `key` makes, of one.
@@ -312,7 +315,7 @@ impl<'m> Env<'m> {
     fn key(&self, e: &Expr) -> Option<Key> {
         self.max(e.ty)?;
         if let ExprKind::Prim { prim: Prim::Len, args } = &e.kind {
-            return Some(Key { root: self.span(&args.first()?.expr)?.0, fields: Vec::new() });
+            return Some(Key::len(self.span(&args.first()?.expr)?.0));
         }
         let (mut x, mut fields) = (e, Vec::new());
         while let ExprKind::Field { base, index } = &x.kind {
@@ -616,7 +619,7 @@ impl<'m> Env<'m> {
             },
             ExprKind::Local(l) => self.local(*l, q),
             // Of the elements of a table of constants (an index out of it panics).
-            ExprKind::Index { base, .. } => self.elements(base, q)?.fits(max),
+            ExprKind::Index { base, .. } => self.elements(base)?.fits(max),
             ExprKind::Block(b) => self.values([b], q),
             ExprKind::IfExpr { cond, then, else_ } => self.arms(cond, [then, else_], q),
             ExprKind::Switch { arms, default, .. } => self.values(arms.iter().map(|(_, b)| b).chain(default), q),
@@ -710,7 +713,7 @@ impl<'m> Env<'m> {
     /// The length of the span of the key `s.0` here: where it is defined,
     /// `s.1`, met with its facts.
     fn length(&self, s: (LocalId, Option<Iv>), q: Q<'_>) -> Option<Iv> {
-        meet(s.1, self.known(q, || Some(Key { root: s.0, fields: Vec::new() })))
+        meet(s.1, self.known(q, || Some(Key::len(s.0))))
     }
 
     /// The relation of `e` here to the length of a span, of the key `to`
@@ -744,12 +747,12 @@ impl<'m> Env<'m> {
     }
 
     /// The values of the elements of `e`, an array a chain of indexes reads
-    /// of a constant or of a local defined so: those of its table.
-    fn elements(&self, e: &Expr, q: Q<'_>) -> Option<Iv> {
+    /// of a constant or of a local defined so: those of its table ([`Env::named`]).
+    fn elements(&self, e: &Expr) -> Option<Iv> {
         match &e.kind {
-            ExprKind::Index { base, .. } => self.elements(base, q),
+            ExprKind::Index { base, .. } => self.elements(base),
             ExprKind::Const(c) => self.tables.consts.get(c.0 as usize).copied().flatten(),
-            ExprKind::Local(l) => self.local(*l, q),
+            ExprKind::Local(l) => self.named(&resolve(&self.aliases, &Place::Local(*l))),
             _ => None,
         }
     }
@@ -764,7 +767,7 @@ impl<'m> Env<'m> {
         match &e.kind {
             ExprKind::Array(xs) => xs.iter().map(|x| self.table(x)).reduce(|a, b| Some(a?.join(b?)))?,
             ExprKind::Repeat { elem, n } => (*n > 0).then(|| self.table(elem))?,
-            ExprKind::Const(_) | ExprKind::Index { .. } => self.elements(e, HERE),
+            ExprKind::Const(_) | ExprKind::Index { .. } => self.elements(e),
             _ => None,
         }
     }
@@ -828,10 +831,10 @@ fn meet(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
     Some(Iv { lo: a.lo.max(b.lo), hi: a.hi.min(b.hi) }).filter(|m| m.lo <= m.hi).or(Some(a))
 }
 
-/// The key of a place of a local and of fields only.
+/// The key of the value of a place of a local and of fields only (never a length).
 fn place_key(p: &Place) -> Option<Key> {
     match p {
-        Place::Local(r) => Some(Key { root: *r, fields: Vec::new() }),
+        Place::Local(r) => Some(Key { root: *r, fields: Vec::new(), len: false }),
         Place::Field(b, i) => place_key(b).map(|mut k| (k.fields.push(*i), k).1),
         Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => None,
     }

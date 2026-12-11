@@ -4,7 +4,9 @@
 //! the stage and the verifier agree, and the verifier rejects them all
 //! `Known` of one not proved (V-25, [`source`]).
 
-use super::bounds_tests::source;
+use super::bounds_tests::{each_index, source};
+use crate::ir::Bounds;
+use crate::{Rule, verify};
 
 /// The source of `pub fn f` of the body `body`, of the helpers.
 fn src(body: &str) -> String {
@@ -187,5 +189,50 @@ fn an_index_of_a_span_not_below_its_length_is_kept() {
         // Of an array of spans, of two indexes of it proved.
         let n = 1 + usize::from(body.contains("zs[3]")) + 2 * usize::from(body.contains("v[a"));
         assert!(!spans(body, n), "{body}");
+    }
+}
+
+/// The source of `pub fn f` of spans of `U32`, `U8` and `U16` and of arrays
+/// the elements of the spans index, of the body `body` (U2/f2).
+fn elem_src(body: &str) -> String {
+    format!(
+        "pub fn f(xs: Span[U32], ys: Span[U8], zs: Span[U16], t: [U32; 4], inout u: [U32; 4]) -> U32 {{\n{body}\n}}\n"
+    )
+}
+
+/// U2/f2: the length of a span is not the values of its elements. Of a
+/// fact of `len(xs)`, an index of an element of `xs` (of a `let` of one, of
+/// a `let` of the span, of a `for` to its length, of a place, of a span of
+/// `U8` and `U16`) is not proved below the length of an array: the stage
+/// keeps `t[..]` and `u[..]` (`xs[0]` may be `Known`), and the verifier
+/// rejects each index the stage kept made `Known` (V-25).
+#[test]
+fn the_length_of_a_span_is_not_the_values_of_its_elements() {
+    let forms = [
+        "  var s: U32 = 0\n  if xs.len() == 2 {\n    s = t[xs[0]]\n  }\n  s",
+        "  var s: U32 = 0\n  if xs.len() == 2 {\n    let c = xs[1]\n    s = t[c]\n  }\n  s",
+        "  if xs.len() < 4 { t[xs[0]] } else { 0 }",
+        "  if xs.len() == 2 {\n    let ws = xs\n    t[ws[1]]\n  } else { 0 }",
+        "  var s: U32 = 0\n  if xs.len() <= 3 {\n    for k in 0 ..< xs.len() {\n      s = s + t[xs[k]]\n    }\n  }\n  s",
+        "  if xs.len() == 2 {\n    u[xs[0]] = 1\n  }\n  0",
+        "  if ys.len() == 2 { t[ys[0] as U32] } else { 0 }",
+        "  if zs.len() < 4 { t[zs[0] as U32] } else { 0 }",
+    ];
+    for body in forms {
+        let m = crate::tests::core(&elem_src(body));
+        let d = crate::dump::dump_item(&m, "t.f");
+        assert!(!d.contains("t[known") && !d.contains("u[known"), "{d}");
+        let mut checked = 0;
+        each_index(&mut m.clone(), &mut |b| checked += usize::from(*b != Bounds::Known));
+        assert!(checked > 0, "{d}");
+        for j in 0..checked {
+            let (mut one, mut at) = (m.clone(), 0);
+            each_index(&mut one, &mut |b| {
+                if *b != Bounds::Known {
+                    (*b, at) = (if at == j { Bounds::Known } else { *b }, at + 1);
+                }
+            });
+            assert_eq!(verify(&one).map_err(|e| e.rule), Err(Rule::V25), "{j} of {d}");
+        }
     }
 }
