@@ -6,11 +6,14 @@
 //! and from the body of a `test`, `n + 1`.
 //!
 //! The stack of the stages before, from check to the C backend, which have no
-//! net of their own, is measured here too
-//! (`heavy_measure_the_stack_of_check_lowering_and_c`).
+//! net of their own, is measured here too, and of the interpreter under the
+//! forms that go deep (`onsa_tests::deep_forms`, R-592, R-594):
+//! `heavy_measure_the_stack_of_check_lowering_and_c`,
+//! `heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms`.
 
 use onsa_diag::stack::{STACK_SIZE, with_stack_left};
 use onsa_interp::{Interp, MAX_CALL_DEPTH, STACK_RESERVE, Value};
+use onsa_tests::deep_forms::{self, BASE_NODES, FORMS, Fit, Form, Kind, LINE_NODES_A_LEVEL, SOURCE_LIMIT};
 
 /// A one-module package `t`, checked and lowered, on the stack of a command
 /// (the front end recurses over the nesting of the source).
@@ -301,141 +304,295 @@ static CLEAN: [u8; 4096] = [PAINT_BYTE; 4096];
 /// to C have no safety net of the stack, so a bisection with
 /// `with_stack_left` would end the process by a signal; painting does not.
 /// A use under [`ROOM`] is read as [`ROOM`].
-#[inline(never)]
 fn painted<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    painted_in(PAINT, f)
+}
+
+/// [`painted`] with `paint` bytes painted: a use of all of them is a panic.
+#[inline(never)]
+fn painted_in<T>(paint: usize, f: impl FnOnce() -> T) -> (T, usize) {
     let anchor = 0u8;
     let sp = std::hint::black_box(&anchor) as *const u8 as usize;
-    let bottom = ((sp - ROOM) & !4095) - PAINT;
+    let bottom = ((sp - ROOM) & !4095) - paint;
     // SAFETY: the thread has STACK_SIZE bytes of stack (`onsa_diag::stack`),
     // this frame is near its top, and nothing lives under it now.
-    unsafe { std::ptr::write_bytes(bottom as *mut u8, PAINT_BYTE, PAINT) };
+    unsafe { std::ptr::write_bytes(bottom as *mut u8, PAINT_BYTE, paint) };
     let r = std::hint::black_box(f());
     // SAFETY: the same bytes, under this frame again.
-    let paint = unsafe { std::slice::from_raw_parts(bottom as *const u8, PAINT) };
+    let painted = unsafe { std::slice::from_raw_parts(bottom as *const u8, paint) };
     let mut clean = 0;
-    for chunk in paint.chunks(CLEAN.len()) {
+    for chunk in painted.chunks(CLEAN.len()) {
         if chunk != &CLEAN[..chunk.len()] {
             clean += chunk.iter().take_while(|b| **b == PAINT_BYTE).count();
             break;
         }
         clean += chunk.len();
     }
-    assert!(clean > 0, "`f` used all the paint");
+    assert!(clean > 0, "`f` used all the {} MiB of paint", paint >> 20);
     (r, sp - (bottom + clean))
 }
 
-/// The deep forms of the normal form and the forms the entry bounds (spec
-/// §2.5): `f` with `k` repetitions, in a one-module package `t` that exports it.
-fn deep_form(form: &str, k: usize) -> String {
-    let wrap = |w: &dyn Fn(&str) -> String| (0..k).fold("x".to_string(), |s, _| w(&s));
-    let literal = format!("{}x{}", "[".repeat(k), "]".repeat(k));
-    let body = match form {
-        "wrapping add" => wrap(&|s| format!("x +% ({s})")),
-        "if" => wrap(&|s| format!("if x > 0 {{ {s} }} else {{ x }}")),
-        // The normal form makes a `let` of each of these: they are not deep there.
-        "tuple field" => wrap(&|s| format!("({s}, 0).0")),
-        "call" => wrap(&|s| format!("id({s})")),
-        // A literal that stays deep (W8-05), alone and with the chain of its
-        // index (a place: an exported function takes no array to index).
-        "literal" => {
-            let array = format!("{}I32{}", "[".repeat(k), "; 1]".repeat(k));
-            return format!(
-                "fn g(_: {array}) -> I32 {{ 0 }}\n@export pub fn f(x: I32) -> I32 {{\n  let xs = {literal}\n  g(xs)\n}}\n"
-            );
-        }
-        "literal and index" => format!("let xs = {literal}\n  xs{}", "[0]".repeat(k)),
-        _ => unreachable!("{form}"),
-    };
-    format!("fn id(x: I32) -> I32 {{ x }}\n@export pub fn f(x: I32) -> I32 {{\n  {body}\n}}\n")
+/// The bytes to paint for a stage whose line is `per_unit` bytes a unit, on
+/// `units` of them: what the line allows, and room (a stage over its line
+/// uses all the paint, which is a panic).
+fn paint_for(per_unit: usize, units: usize) -> usize {
+    ((per_unit * units + (2 << 20)) & !4095).min(STACK_SIZE - (24 << 20))
 }
 
-const DEEP_FORMS: [&str; 6] = ["wrapping add", "if", "tuple field", "call", "literal", "literal and index"];
-
-/// The most repetitions of `form` the parser takes (spec §2.5): a bisection.
-fn deepest_form(form: &str) -> usize {
-    let takes = |k| onsa_syntax::parse(onsa_diag::FileId(0), &deep_form(form, k)).diagnostics.is_empty();
-    let (mut lo, mut hi) = (1, 256);
-    assert!(takes(lo) && !takes(hi), "{form}");
-    while hi - lo > 1 {
-        let mid = (lo + hi) / 2;
-        if takes(mid) { lo = mid } else { hi = mid }
-    }
-    lo
+/// The use of each stage, in bytes, on one source of a form (`n` wraps): check
+/// (parsing and the analysis), lowering (with the normal form and the
+/// verifier) and the C backend (no C compiler: none for a form that has a
+/// `Buf`, which the C backend does not take, E0200); and the Core depth of
+/// the form's function (what a flow lowers to).
+struct Used {
+    stack: [Option<usize>; 3],
+    depth: u32,
 }
 
-/// The stack of each stage on `form` with `k` repetitions: check (parsing and
-/// the analysis), lowering (with the normal form and the verifier) and the C
-/// backend (no C compiler), and the Core depth of `f`.
-fn stack_of_stages(form: &str, k: usize) -> ([usize; 3], u32) {
-    let input = onsa_driver::PackageInput::single_file("t.onsa", deep_form(form, k));
+fn stack_of_stages(form: &Form, fit: &Fit, n: usize) -> Used {
+    let name = format!("t.f_{}", form.name);
+    // A function is reached from an exported entry, which the C backend takes as the roots of what it emits.
+    let entry = if form.kind == Kind::Fn { deep_forms::entry(form) } else { String::new() };
+    let input = onsa_driver::PackageInput::single_file("t.onsa", deep_forms::source(form, n) + &entry);
     let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
-    let (analyzed, check) =
-        painted(|| onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.message)));
+    let levels = fit.levels(n);
+    let nodes = LINE_NODES_A_LEVEL * levels + BASE_NODES;
+    let (analyzed, check) = painted_in(paint_for(CHECK_PER_LEVEL, levels), || {
+        onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.message))
+    });
     assert!(
         analyzed.diagnostics.is_empty(),
-        "{form} x{k}: {}",
+        "{} x{n}: {}",
+        form.name,
         onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics)
     );
-    let (module, lower) =
-        painted(|| onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{form} x{k}: {e:?}")));
-    let opts =
-        onsa_backend_c::EmitOptions { prefix: Some("t_".into()), export_fns: vec!["t.f".into()], ..Default::default() };
-    let (unit, c) = painted(|| onsa_backend_c::emit(&module, &opts).unwrap_or_else(|d| panic!("{form} x{k}: {d:?}")));
-    assert!(unit.source.contains("t_f("), "{form} x{k}: no `t_f` in the C");
-    let f = module.fns.iter().find(|f| f.name == "t.f").expect("`t.f`");
-    let body = f.body.as_ref().expect("a body");
-    let depth = onsa_tests::deep_forms::core_depth(onsa_core::walk::Child::Block(
-        body,
-        onsa_core::walk::Scope::Opens,
-        onsa_core::walk::Eval::Always,
-    ));
-    ([check, lower, c], depth)
+    let (module, lower) = painted_in(paint_for(LOWER_PER_LEVEL, levels), || {
+        onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{} x{n}: {e:?}", form.name))
+    });
+    let mut opts = onsa_backend_c::EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    match form.kind {
+        Kind::Fn => opts.export_fns.push("t.go".into()),
+        Kind::Flow => opts.exports.push(onsa_backend_c::ExportFlow { flow: name.clone() }),
+    }
+    let c = (!deep_forms::allocates(form)).then(|| {
+        let (unit, c) = painted_in(paint_for(onsa_core::STACK_PER_NODE, nodes), || {
+            onsa_backend_c::emit(&module, &opts).unwrap_or_else(|d| panic!("{} x{n}: {d:?}", form.name))
+        });
+        assert!(unit.source.contains(&format!("f_{}", form.name)), "{} x{n}: no `f_{}` in the C", form.name, form.name);
+        c
+    });
+    let depth = deep_forms::item_depth(&module, &name).unwrap_or_else(|| panic!("no Core function of `{name}`"));
+    Used { stack: [Some(check), Some(lower), c], depth }
 }
 
-/// The stages [`stack_of_stages`] measures, and the loose bounds of each, in
-/// K: a repetition, and the use at the most repetitions the parser takes. They
-/// are a little under twice the most of the forms measured on
-/// aarch64-apple-darwin in a debug build (2026-12-01, X-31 F9): a repetition
-/// takes at most 5.5 K in check (`x +% (...)`), 5.9 K in lowering
-/// (`(..., 0).0`) and 20.7 K in C (`x +% (...)`, as much a Core node), and
-/// a stage uses at most 1085 K (255 calls), 774 K and 5279 K (a literal 255
-/// deep). The bound of C is 1.6 times the most: 33 K a Core node times
-/// `onsa_core::CORE_DEPTH_LIMIT` (1920) is 62 MiB, within [`STACK_SIZE`].
-const STAGES: [(&str, f64, f64); 3] = [("check", 10.0, 2000.0), ("lower", 10.0, 1500.0), ("C", 33.0, 10000.0)];
+/// The lines of the stages [`stack_of_stages`] measures, each by a unit and in
+/// bytes. Check and lowering take a level of the source (a form takes one
+/// level a wrap or two), lowering and the C backend also a Core node (the
+/// depth of V-22, `onsa_core::item_depths`). The line of a node is the
+/// contract of the Core's depth, `onsa_core::STACK_PER_NODE` (`CORE_DEPTH_LIMIT`
+/// nodes of it fit [`STACK_SIZE`], asserted there); of a level, a little
+/// under twice the most of the forms measured on aarch64-apple-darwin in a
+/// debug build (2026-12-11, R-592): check 4.5 K, lowering 19.0 K (`fxdp`, 9
+/// nodes a level).
+const CHECK_PER_LEVEL: usize = 8 << 10;
+const LOWER_PER_LEVEL: usize = 40 << 10;
+const STAGES: [&str; 3] = ["check", "lower", "C"];
+/// `(stage, per level or per node, bytes)`.
+const LINES: [(usize, Per, usize); 4] = [
+    (0, Per::Level, CHECK_PER_LEVEL),
+    (1, Per::Level, LOWER_PER_LEVEL),
+    (1, Per::Node, onsa_core::STACK_PER_NODE),
+    (2, Per::Node, onsa_core::STACK_PER_NODE),
+];
 
-/// The numbers behind `rules/common.md` 3.4, `onsa_core::CORE_DEPTH_LIMIT`
-/// and [`STACK_SIZE`] (printed with `--nocapture`), in this build: the stack
-/// each stage uses on each deep form, at the most repetitions the parser
-/// takes and at half of them, and from the two a repetition and a Core node.
-/// The bounds of [`STAGES`] catch a regression.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Per {
+    Level,
+    Node,
+}
+
+/// The numbers behind `rules/common.md` 3.4, `onsa_core::CORE_DEPTH_LIMIT`,
+/// `onsa_core::STACK_PER_NODE` and [`STACK_SIZE`] (printed with `--nocapture`),
+/// in this build: of each of the deep forms (`onsa_tests::deep_forms::FORMS`,
+/// the functions and the flows) at the most wraps the source takes (§2.5) and
+/// at half of them, the stack each stage uses (check, lowering, the C backend)
+/// and, from the two, the stack a level and a Core node of it takes. The
+/// [`LINES`] catch a regression, and a form that takes more than
+/// `STACK_PER_NODE` a Core node.
 #[test]
 #[ignore = "heavy: the gate item `heavy` runs it"]
 fn heavy_measure_the_stack_of_check_lowering_and_c() {
     let kib = |b: usize| b as f64 / 1024.0;
     onsa_diag::stack::run(|| {
-        let mut deep_in_core = 0;
-        for form in DEEP_FORMS {
-            let k2 = deepest_form(form);
-            let k1 = k2 / 2;
-            let (u1, d1) = stack_of_stages(form, k1);
-            let (u2, d2) = stack_of_stages(form, k2);
-            println!("{form}: {k1} and {k2} repetitions, Core depth {d1} and {d2}");
-            deep_in_core += usize::from(d2 > d1);
-            for (i, (stage, per_rep_bound, at_limit_bound)) in STAGES.iter().enumerate() {
-                let grew = kib(u2[i]) - kib(u1[i]);
-                let per_rep = grew / (k2 - k1) as f64;
-                let per_node = if d2 > d1 { grew / (d2 - d1) as f64 } else { f64::NAN };
-                println!(
-                    "  {stage}: {:.0} K and {:.0} K; {per_rep:.1} K a repetition, {per_node:.1} K a Core node",
-                    kib(u1[i]),
-                    kib(u2[i])
+        let mut rows = Vec::new();
+        for form in FORMS {
+            let fit = deep_forms::fit(form);
+            let (n2, n1) = (fit.n, fit.n / 2);
+            let (u1, u2) = (stack_of_stages(form, &fit, n1), stack_of_stages(form, &fit, n2));
+            let (levels, nodes) = ((fit.levels(n2), fit.levels(n1)), (u2.depth, u1.depth));
+            let (dl, dn) = (levels.0 - levels.1, (nodes.0 - nodes.1) as usize);
+            let mut row = format!(
+                "{:<18} {:>3} levels, {:>4} nodes ({:.1} a level)",
+                form.name,
+                levels.0,
+                nodes.0,
+                dn as f64 / dl as f64
+            );
+            for (stage, name) in STAGES.iter().enumerate() {
+                let Some((at1, at2)) = u1.stack[stage].zip(u2.stack[stage]) else {
+                    row += &format!("  {name} none");
+                    continue;
+                };
+                let grew = kib(at2) - kib(at1);
+                row += &format!(
+                    "  {name} {:.0} K ({:.1} a level, {:.1} a node)",
+                    kib(at2),
+                    grew / dl as f64,
+                    if dn > 0 { grew / dn as f64 } else { f64::NAN }
                 );
-                assert!(per_rep <= *per_rep_bound, "{form}, {stage}: {per_rep:.1} K a repetition");
-                assert!(kib(u2[i]) <= *at_limit_bound, "{form}, {stage}: {:.0} K at {k2}", kib(u2[i]));
+                // A form the normal form keeps flat has no Core node to count: its line is the level's.
+                for (_, per, bytes) in LINES.iter().filter(|(s, per, _)| *s == stage && (*per == Per::Level || dn > 0))
+                {
+                    let (units, at_limit) = if *per == Per::Level { (dl, levels.0) } else { (dn, nodes.0 as usize) };
+                    let line = kib(*bytes);
+                    assert!(
+                        grew <= line * units as f64,
+                        "{}, {name}: {grew:.0} K more in {units} {per:?}s\n{row}",
+                        form.name
+                    );
+                    // The use at the limit, with the room a stage keeps that does not grow with the depth.
+                    assert!(
+                        kib(at2) <= line * at_limit as f64 + ROOM_K,
+                        "{}, {name}: {:.0} K at {} levels\n{row}",
+                        form.name,
+                        kib(at2),
+                        levels.0
+                    );
+                }
+                // A form the normal form keeps flat takes no more of the C backend.
+                assert!(
+                    stage != 2 || dn > 0 || grew <= ROOM_K,
+                    "{}: flat Core, {grew:.0} K more in C\n{row}",
+                    form.name
+                );
             }
+            rows.push(row);
         }
-        // A form the normal form keeps deep is measured.
-        assert!(deep_in_core > 0, "no form is deep in the Core");
+        println!(
+            "{} forms, at the most wraps the source takes (§2.5) and at half of them:\n{}",
+            rows.len(),
+            rows.join("\n")
+        );
+    })
+}
+
+/// What a stage keeps that does not grow with the depth, in K.
+const ROOM_K: f64 = 512.0;
+
+/// The most wraps of `fit` with a call of the form's function itself at the
+/// bottom of the nest (a few levels more than the form's own innermost text
+/// takes: `(if left == 0 { .. } else { f(.., left - 1) })`, §2.5).
+fn wraps_with_recursion(fit: &Fit) -> usize {
+    (SOURCE_LIMIT - RECURSION_LEVELS - fit.base) / fit.per
+}
+
+/// The levels the recursion takes at the bottom of the nest, and the room.
+const RECURSION_LEVELS: usize = 10;
+
+/// One package of the function forms with a recursion at the bottom of the
+/// nest (`deep_forms::recursion`), each of `wraps(fit)` wraps, lowered, and
+/// the forms left out with the reason.
+fn recursive_package(
+    fits: &[(&'static Form, Fit)],
+    wraps: &dyn Fn(&Fit) -> usize,
+) -> (onsa_core::Module, Vec<(&'static str, &'static str)>) {
+    let (mut parts, mut left_out) = (Vec::new(), Vec::new());
+    for (form, fit) in fits {
+        match deep_forms::recursion(form, wraps(fit)) {
+            Ok(text) => parts.push((*form, text)),
+            Err(why) => left_out.push((form.name, why)),
+        }
+    }
+    (lower_here(&deep_forms::package_of(&parts)), left_out)
+}
+
+/// The calls of [`MAX_CALL_DEPTH`] a form keeps for what its nest calls at the
+/// bottom (`mk()` and the conversion of a `FixedStr` literal in `fxd`, a
+/// subject `idu(k)`): a call of them past the limit is a panic, so the
+/// recursion stops short (with two kept `fxd` fails).
+const CALLS_KEPT: u32 = 3;
+
+/// R-594: the interpreter on the deep forms, with a call of the function
+/// itself at the bottom of the nest, nested `MAX_CALL_DEPTH - CALLS_KEPT + 1`
+/// times (126, with the calls a nest makes, the most the limit takes), of the
+/// nest of the most levels the source takes (§2.5): each runs without
+/// reaching the safety net, all the calls use at most half of what the net
+/// leaves (the rule of `MAX_CALL_DEPTH`), and a Core node of a call takes no
+/// more than `onsa_interp::STACK_PER_NODE`. A form that does not take its call
+/// down the nest (the guard not taken) uses no more for the calls than for
+/// none: the measure fails on it. The forms that are no function (a flow,
+/// which the interpreter does not run) or cannot call themselves are left
+/// out (`deep_forms::NO_RECURSION`), and printed.
+#[test]
+#[ignore = "heavy: the gate item `heavy` runs it"]
+fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
+    let kib = |b: usize| b as f64 / 1024.0;
+    let budget = STACK_SIZE - STACK_RESERVE;
+    onsa_diag::stack::run(|| {
+        let fits: Vec<(&Form, Fit)> = FORMS.iter().map(|f| (f, deep_forms::fit(f))).collect();
+        let (m2, left_out) = recursive_package(&fits, &wraps_with_recursion);
+        let (m1, _) = recursive_package(&fits, &|fit| wraps_with_recursion(fit) / 2);
+        let (i1, i2) = (Interp::new(&m1), Interp::new(&m2));
+        let mut rows = Vec::new();
+        for (form, fit) in fits.iter().filter(|(f, _)| left_out.iter().all(|(name, _)| *name != f.name)) {
+            let name = format!("t.f_{}", form.name);
+            let id = |m: &onsa_core::Module| {
+                let drive = format!("t.drive_{}", form.name);
+                onsa_core::FnId(m.fns.iter().position(|f| f.name == drive).expect("the entry") as u32)
+            };
+            // The stack of the run with `left` calls under a paint of `paint` bytes.
+            let used = |m: &onsa_core::Module, interp: &Interp, left: u32, paint: usize| {
+                let (r, used) = painted_in(paint, || interp.call(id(m), vec![Value::U32(left)]));
+                r.unwrap_or_else(|e| panic!("{}: {}", form.name, &format!("{e:?}")[..200]));
+                used
+            };
+            let (calls, paint) = (MAX_CALL_DEPTH - CALLS_KEPT, budget / 2 + (8 << 20));
+            let (d1, d2) = (
+                deep_forms::item_depth(&m1, &name).expect("the depth"),
+                deep_forms::item_depth(&m2, &name).expect("the depth"),
+            );
+            // The stack of a call: the runs with the calls less the run with none, by the calls.
+            let per_call =
+                |m, interp, paint| (used(m, interp, calls, paint) - used(m, interp, 0, 16 << 20)) / calls as usize;
+            let (c1, c2) = (per_call(&m1, &i1, paint / 2), per_call(&m2, &i2, paint));
+            let (total, nodes) = (used(&m2, &i2, calls, paint), (d2 - d1) as f64);
+            // The growth from half the wraps to all, a Core node of it (a form the normal form keeps flat has none).
+            let per_node = if nodes > 0.0 { (c2 as f64 - c1 as f64) / nodes } else { 0.0 };
+            rows.push(format!(
+                "{:<18} {:>3} levels, {d2:>4} nodes: a call {:.0} K, {:.0} B a node; {} calls {:.1} MiB, {:.0}% of {} MiB",
+                form.name,
+                fit.levels(wraps_with_recursion(fit)),
+                kib(c2),
+                per_node,
+                calls + 1,
+                total as f64 / f64::from(1 << 20),
+                100.0 * total as f64 / budget as f64,
+                budget >> 20
+            ));
+            let row = rows.last().unwrap();
+            // The calls went down the nest: each takes the frames of a call (0.4 K, the table of
+            // `MAX_CALL_DEPTH`), where a guard not taken makes the run the same as with none.
+            assert!(c2 >= 400, "{}: the calls did not go down the nest\n{row}", form.name);
+            let line = onsa_interp::STACK_PER_NODE;
+            assert!(per_node <= line as f64, "{}: {per_node:.0} B a Core node\n{row}", form.name);
+            assert!(c2 <= line * d2 as usize, "{}: {c2} B a call of {d2} Core nodes\n{row}", form.name);
+            assert!(total * 2 <= budget, "{}: {total} B of {budget}\n{row}", form.name);
+        }
+        println!(
+            "{} forms, nested calls under the most wraps the source takes (§2.5) and half of them; left out: {left_out:?}\n{}",
+            rows.len(),
+            rows.join("\n")
+        );
     })
 }
 

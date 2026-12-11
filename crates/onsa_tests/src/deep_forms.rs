@@ -12,8 +12,8 @@
 //! (`every_deep_form_at_the_source_limit_stays_within_the_core_line`).
 //!
 //! A form is added by one entry of [`FORMS`]; the net takes it in with no
-//! other change. The measure of the Core depth ([`core_depth`]) counts nodes
-//! as V-22 does.
+//! other change. The Core depth of a form ([`item_depth`]) is counted by
+//! `onsa_core::item_depths`, as V-22 does.
 
 /// The depth limit of source (§2.5).
 pub const SOURCE_LIMIT: usize = 256;
@@ -67,6 +67,10 @@ const FXD: Prelude = Prelude {
     uses: "use std.text.FixedStr\n",
     text: "pub enum R {\n  A(U32),\n  C(Buf[F32]),\n  D,\n}\n\nfn mk() -> (R, FixedStr[4]) uses {Alloc} {\n  (R.D, \"abc\")\n}\n",
 };
+
+// The same without a `Buf` (the C backend takes none): what `fxdp` is for the C backend.
+const FXDC: Prelude =
+    Prelude { name: "fxdc", uses: "use std.text.FixedStr\n", text: "pub enum P {\n  A(U32),\n  C(U32),\n  D,\n}\n" };
 
 /// One form: its source for `n` levels is `Form::source`.
 #[derive(Clone, Copy)]
@@ -244,6 +248,14 @@ pub static FORMS: &[Form] = &[
         ret: "U32",
         prelude: &[FXD],
         wrap: |e, _| format!("match v {{\n (R.D, \"abc\") if c => {e},\n _ => 1,\n }}"),
+        ..D
+    },
+    Form {
+        name: "fxdp_nobuf",
+        params: "v: (P, FixedStr[4]), c: Bool, x: U32",
+        ret: "U32",
+        prelude: &[FXDC],
+        wrap: |e, _| format!("match v {{\n (P.D, \"abc\") if c => {e},\n _ => 1,\n }}"),
         ..D
     },
     Form {
@@ -519,7 +531,13 @@ pub static FORMS: &[Form] = &[
 /// The source that is `n` wraps of `form`, as one function `f_<name>` (a
 /// flow for [`Kind::Flow`]) with the declarations the form has of its own.
 pub fn function(form: &Form, n: usize) -> String {
-    let nest = (0..n).fold(form.inner.to_string(), |e, i| (form.wrap)(&e, i));
+    function_with(form, n, form.inner, "")
+}
+
+/// [`function`] with the innermost text `inner` in place of the form's own,
+/// and `extra` after the parameters (`", d: U32"`).
+pub fn function_with(form: &Form, n: usize, inner: &str, extra: &str) -> String {
+    let nest = (0..n).fold(inner.to_string(), |e, i| (form.wrap)(&e, i));
     let body = (form.body)(&nest, n);
     let (keyword, alloc) = (
         if form.kind == Kind::Flow { "flow" } else { "fn" },
@@ -527,15 +545,21 @@ pub fn function(form: &Form, n: usize) -> String {
     );
     let effects = if alloc { " uses {Alloc}" } else { "" };
     let ret = if form.ret.is_empty() { String::new() } else { format!(" -> {}", form.ret) };
-    format!("{}pub {keyword} f_{}({}){ret}{effects} {{\n  {body}\n}}\n", (form.decls)(n), form.name, form.params)
+    format!("{}pub {keyword} f_{}({}{extra}){ret}{effects} {{\n  {body}\n}}\n", (form.decls)(n), form.name, form.params)
 }
 
 /// A package of `parts`, each a form and its number of wraps: the `use` lines,
 /// the preludes (each once, in the order of the forms), and the functions.
 pub fn package(parts: &[(&Form, usize)]) -> String {
+    package_of(&parts.iter().map(|(form, n)| (*form, function(form, *n))).collect::<Vec<_>>())
+}
+
+/// A package of `parts`, each a form and the text of its functions (the
+/// preludes of the form come before).
+pub fn package_of(parts: &[(&Form, String)]) -> String {
     let mut seen: Vec<&str> = Vec::new();
     let (mut uses, mut preludes, mut functions) = (String::new(), String::new(), String::new());
-    for (form, n) in parts {
+    for (form, text) in parts {
         for p in form.prelude {
             if !seen.contains(&p.name) {
                 seen.push(p.name);
@@ -545,7 +569,7 @@ pub fn package(parts: &[(&Form, usize)]) -> String {
                 preludes += p.text;
             }
         }
-        functions += &function(form, *n);
+        functions += text;
     }
     let uses = if uses.is_empty() { uses } else { uses + "\n" };
     format!("{uses}{preludes}{functions}")
@@ -590,40 +614,126 @@ pub fn fit(form: &Form) -> Fit {
     Fit { base, per, n: (SOURCE_LIMIT - base) / per }
 }
 
-/// The nodes on the deepest path from a Core node down, as V-22 counts them
-/// (`onsa_core::verify::depth`: a block, a statement, an expression and a
-/// place are one each).
-pub fn core_depth(c: onsa_core::walk::Child<'_>) -> u32 {
-    use onsa_core::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
-    let mut d = 0;
-    let mut go = |c| d = d.max(core_depth(c));
-    match c {
-        Child::Expr(e, ..) => expr_children(e, &mut go),
-        Child::Place(p, role) => place_children(p, role, &mut go),
-        Child::Block(b, ..) => block_children(b, Role::Read, &mut |p| match p {
-            Part::Stmt(s) => {
-                let mut ds = 0;
-                stmt_children(s, &mut |c| ds = ds.max(core_depth(c)));
-                d = d.max(ds + 1);
-            }
-            Part::Value(v, _) => d = d.max(core_depth(Child::Expr(v, Eval::Always, Role::Read))),
-        }),
-    }
-    d + 1
+/// The Core depth of the deepest item of `module` named `name` or
+/// `name.<…>` (what a flow lowers to), as V-22 counts it
+/// (`onsa_core::item_depths`), or `None` with none.
+pub fn item_depth(module: &onsa_core::Module, name: &str) -> Option<u32> {
+    let own = format!("{name}.");
+    onsa_core::item_depths(module).into_iter().filter(|(n, _)| *n == name || n.starts_with(&own)).map(|(_, d)| d).max()
 }
 
-/// The Core depth of the deepest body among the functions of `module` named
-/// `name` or `name.<…>` (what a flow lowers to), or `None` with none.
-pub fn fn_core_depth(module: &onsa_core::Module, name: &str) -> Option<u32> {
-    let own = format!("{name}.");
-    module
-        .fns
-        .iter()
-        .filter(|f| f.name == name || f.name.starts_with(&own))
-        .filter_map(|f| f.body.as_ref())
-        .map(|body| {
-            use onsa_core::walk::{Child, Eval, Scope};
-            core_depth(Child::Block(body, Scope::Opens, Eval::Always))
+/// The argument of a parameter `name: ty` of a function form that takes a
+/// call of it down the nest to its innermost text: `k` and `c` are the arm
+/// and the guard of a `match`; a few forms need their own.
+fn argument(form: &str, name: &str, ty: &str) -> &'static str {
+    match (form, name) {
+        ("g3", "k") => return "2",
+        ("elseif", "c") => return "false",
+        ("bindcall" | "choicecall", "k") => return "1",
+        ("optsubj", "k") => return "2",
+        ("logic_writes", "x") => return "10",
+        (_, "k") => return "0",
+        (_, "c" | "d") => return "true",
+        (_, "n") => return "1",
+        _ => {}
+    }
+    match ty {
+        "I32" | "U32" => "1",
+        "Bool" => "true",
+        "Option[I32]" => "Some(1)",
+        "Option[Option[Option[I32]]]" => "Some(Some(Some(1)))",
+        "(Option[I32], (U32, Bool))" => "(Some(1), (0, true))",
+        "(I32, I32)" => "(1, 0)",
+        "Q" => "Q.A(Buf.zeroed(1), 0)",
+        "(R, FixedStr[4])" => "(R.D, \"abc\")",
+        "(P, FixedStr[4])" => "(P.D, \"abc\")",
+        _ => panic!("{form}: no argument for `{name}: {ty}`"),
+    }
+}
+
+/// The parameters of a function form, each as its name and [`argument`].
+fn arguments(form: &Form) -> Vec<(&str, &'static str)> {
+    let (mut parts, mut depth, mut from) = (Vec::new(), 0, 0);
+    for (i, c) in form.params.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&form.params[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&form.params[from..]);
+    let named = parts.into_iter().filter(|p| !p.trim().is_empty());
+    named
+        .map(|p| {
+            let (name, ty) = p.split_once(':').expect("a parameter");
+            (name.trim(), argument(form.name, name.trim(), ty.trim()))
         })
-        .max()
+        .collect()
+}
+
+/// Whether the function of `form` needs the effect `Alloc` (an owned `Buf`).
+pub fn allocates(form: &Form) -> bool {
+    form.params.contains("Buf") || form.prelude.iter().any(|p| p.text.contains("Buf"))
+}
+
+/// An exported entry that calls the function of `form` with the arguments of
+/// [`argument`] and returns 0: what the C backend takes as a root of what it
+/// emits (`@export pub fn go() -> I32 { let _ = f_<name>(..) 0 }`).
+pub fn entry(form: &Form) -> String {
+    let args: Vec<&str> = arguments(form).iter().map(|(_, v)| *v).collect();
+    let effects = if allocates(form) { " uses {Alloc}" } else { "" };
+    let call = format!("f_{}({})", form.name, args.join(", "));
+    let call = if form.ret.is_empty() { call } else { format!("let _ = {call}") };
+    format!("@export pub fn go() -> I32{effects} {{\n  {call}\n  0\n}}\n")
+}
+
+/// Forms of a function that cannot call themselves at the bottom of the
+/// nest, and why.
+pub const NO_RECURSION: [(&str, &str); 7] = [
+    ("binsubj", "its arm `0 if c` is never taken: the subject is `k + 1`"),
+    ("fxd_bind", "its arm binds `R.C`, which `mk()` never makes"),
+    ("while_heads", "the nest is the head of a loop: the value of the call would be its head's"),
+    ("qown", "its parameter is moved into the `match`"),
+    ("closure", "its levels are nested calls: the nest alone is past the call limit"),
+    ("closure_alone", "its levels are nested calls: the nest alone is past the call limit"),
+    ("closure_match", "its levels are nested calls: the nest alone is past the call limit"),
+];
+
+/// The function of `form` (`n` wraps) that calls itself at the bottom of the
+/// nest while its parameter `left` is not 0, and the entry
+/// `drive_<name>(left: U32)` that calls it with the arguments of
+/// [`argument`]: the text of both, for [`package_of`]. Or the reason it
+/// cannot be (a flow, a form of [`NO_RECURSION`]).
+pub fn recursion(form: &Form, n: usize) -> Result<String, &'static str> {
+    if form.kind == Kind::Flow {
+        return Err("a flow");
+    }
+    if let Some((_, why)) = NO_RECURSION.iter().find(|(name, _)| *name == form.name) {
+        return Err(why);
+    }
+    let args = arguments(form);
+    let names: Vec<&str> = args.iter().map(|(n, _)| *n).collect();
+    let call = |left: &str| format!("f_{}({})", form.name, [&names[..], &[left]].concat().join(", "));
+    // The call has the form's result, which is the nest's type except in `try_chain`.
+    let below = match form.name {
+        "try_chain" => format!("match {} {{\n Some(v) => v,\n None => x,\n }}", call("left - 1")),
+        _ => call("left - 1"),
+    };
+    let inner = format!("(if left == 0 {{ {} }} else {{ {below} }})", form.inner);
+    let extra = if form.params.is_empty() { "left: U32" } else { ", left: U32" };
+    let function = function_with(form, n, &inner, extra);
+    let ret = if form.ret.is_empty() { String::new() } else { format!(" -> {}", form.ret) };
+    let effects = if allocates(form) { " uses {Alloc}" } else { "" };
+    let values: Vec<&str> = args.iter().map(|(_, v)| *v).chain(["left"]).collect();
+    let drive = format!(
+        "pub fn drive_{}(left: U32){ret}{effects} {{\n  f_{}({})\n}}\n",
+        form.name,
+        form.name,
+        values.join(", ")
+    );
+    Ok(function + &drive)
 }

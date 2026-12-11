@@ -459,7 +459,7 @@ fn lowered_twice(src: &str) -> Result<[onsa_core::Module; 2], String> {
 /// what a flow is made of).
 fn core_depth_of(module: &onsa_core::Module, form: &Form) -> u32 {
     let own = format!("t.f_{}", form.name);
-    deep_forms::fn_core_depth(module, &own).unwrap_or_else(|| panic!("no Core function of `{own}`"))
+    deep_forms::item_depth(module, &own).unwrap_or_else(|| panic!("no Core function of `{own}`"))
 }
 
 /// The nodes of the Core a level of the source of `form` takes, from the

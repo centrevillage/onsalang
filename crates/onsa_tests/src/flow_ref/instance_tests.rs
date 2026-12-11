@@ -407,7 +407,8 @@ flow tf(x: F32 at sample) -> F32 at sample { pf~(x) }";
 fn the_instances_are_counted_in_the_limit_and_a_chain_too_deep_stops_and_does_not_overflow() {
     // The evaluator holds some 100 thousand instances (8 places each of the 2^20, `INSTANCE`), not the 2^20 that a flow
     // calling two flows, each calling two, and so on down 20 levels makes, and a chain of flows so deep that the stack
-    // (64 MiB, about 9 KB for a level) does not hold it stops. Both are `Unavailable` at `init`, with no overflow.
+    // (`onsa_diag::stack::STACK_SIZE`, about 9 KB for a level) does not hold it stops. Both are `Unavailable` at
+    // `init`, with no overflow.
     let mut src = String::from("flow l0(x: F32 at sample) -> F32 at sample { x }\n");
     for i in 1..=20 {
         src += &format!("flow l{i}(x: F32 at sample) -> F32 at sample {{ l{}~(x) + l{}~(x) }}\n", i - 1, i - 1);

@@ -13,8 +13,9 @@
 //! stack of the thread: [`expr::Limits`] keeps 4 MiB of it back, and an `eval` that finds less left stops with
 //! `Unavailable`, whatever the input (a thread that is not one of `onsa_diag::stack` has no such guard).
 //! A level of a `vdelay~` in the `d` of a `vdelay~` takes 3.7 KB, one of `id~(id~(..))` 6.0 KB and a flow that calls a flow
-//! 9.4 KB in a frame and 8.4 KB at `init` (64 MiB hold some 6700 and 7450 of them; `Frame::low_stack` stops it,
-//! 2026-11-18; the `Frame::form` frame is 816 B, `in_child` 4.5 KB).
+//! 9.4 KB in a frame and 8.4 KB at `init` (the stack of a command thread, `onsa_diag::stack::STACK_SIZE`, less the
+//! 4 MiB kept back holds some 17 000 and 19 000 of them, some 6700 and 7450 of the 64 MiB it was measured on;
+//! `Frame::low_stack` stops it, 2026-11-18; the `Frame::form` frame is 816 B, `in_child` 4.5 KB).
 //!
 //! - [`value`]: the values of the evaluator, their defaults (§6.4) and their
 //!   equality (§13.4).

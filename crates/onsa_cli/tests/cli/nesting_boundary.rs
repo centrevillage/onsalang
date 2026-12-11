@@ -17,7 +17,7 @@
 //! there, as in `nesting.rs`: as long as the list holds the `diag-code` item `E0006`, the body must
 //! FAIL, and the protocol is removed together with the item (W3-14). The accepted inputs are checked
 //! always: they hold with and without the limit. They are at most 300 levels deep, which the
-//! 64 MiB stack of the CLI thread takes (measured with the shallow versions).
+//! stack of the CLI thread (`onsa_diag::stack::STACK_SIZE`) takes (measured with the shallow versions).
 //!
 //! Not tested, because the spec does not fix the token: a chain of one binary group or a postfix
 //! chain is left-nested, so "the first form over 256 in reading order" is the operator that is

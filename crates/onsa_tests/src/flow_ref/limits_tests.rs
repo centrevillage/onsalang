@@ -1,7 +1,7 @@
 //! The tests of the limits of the evaluator (W7-01 U4 fix, `Limits`): the stack it keeps back, and the places a value
 //! made by `[e; N]` or read from a row of a constant holds. The limits are the evaluator's own (the spec has none), and
 //! a test gives smaller ones, so that nothing here nests deep or builds much: with the guard off, the deepest input
-//! below (a chain of 40 constants) uses about 3 MB of the 64 MiB of the thread.
+//! below (a chain of 40 constants) uses about 3 MB of the stack of the thread (`onsa_diag::stack::STACK_SIZE`).
 
 use super::expr::{Limits, Stop};
 use super::expr_tests::{consts_with, flow_with, i32v, is};
@@ -32,7 +32,7 @@ fn the_evaluator_stops_with_unavailable_when_the_stack_left_is_under_what_it_kee
     let r = run(&nest(0), || Limits { reserve: usize::MAX, most: 1 });
     assert!(unavailable(&r), "{r:?}");
     // The reserve is 100 K under what is left: 5 levels (about 20 K) pass and 120 (about 400 K) stop, before they use
-    // the 64 MiB of the thread, which they never come near.
+    // the stack of the thread, which they never come near.
     let r = run(&nest(5), || keep_back(100 << 10));
     assert!(is(&r, &i32v(6)), "{r:?}");
     let r = run(&nest(120), || keep_back(100 << 10));
