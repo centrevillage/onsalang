@@ -1,0 +1,776 @@
+use std.text.FixedStr
+
+pub enum Q {
+  A(U32),
+  C(Buf[F32]),
+  D,
+}
+
+fn mk() -> (Q, FixedStr[4]) uses {Alloc} {
+  (Q.D, "abc")
+}
+pub fn f(v: (Q, FixedStr[4]), c: Bool, x: U32) -> U32 uses {Alloc} {
+  match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => match v {
+ (Q.D, "abc") if c => x,
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ }
+}

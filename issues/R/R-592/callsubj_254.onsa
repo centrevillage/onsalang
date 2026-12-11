@@ -1,0 +1,766 @@
+fn id(a: U32) -> U32 { a }
+pub fn f(k: U32, c: Bool, x: I32) -> I32 {
+  match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => match id(k) {
+ 0 if c => x,
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ },
+ _ => 1,
+ }
+}
