@@ -137,7 +137,7 @@ fn stage_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
             _ => Ok(Clock::Const),
         },
         // S-1244 (§11.2, §11.3): `^name` is of the stage its name is made at (`clock_of` gives the clock it is read at), so a part of it in the first argument of a delay is made by that stage.
-        // SPEC-GAP(S-1326): the stage of a part that reads `^y` of a `let y = k at sample` (a value of `init` that `at` gives the clock `sample`, with no tick read): here the stage of the `let` (`init`), where the interpreter takes the clock `^y` is read at (`sample`).
+        // S-1326 (§11.3: the names of a `let` that are counted include those read through `^名前`): the stage of a part that reads `^y` of a `let y = k at sample` (a value of `init` that `at` gives the clock `sample`, with no tick read) is the stage of the `let` (`init`), as when `y` is read; the clock `^y` is read at (`sample`) is the clock of `clock_of`, not the stage.
         K::Feedback(_) => match body.target(e) {
             Ok(Target::Local(l)) => Ok(seen_local(body, known, root, *l)?.stage),
             _ => Ok(Clock::Const),

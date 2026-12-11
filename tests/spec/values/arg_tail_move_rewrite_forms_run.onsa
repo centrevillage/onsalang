@@ -43,6 +43,10 @@ pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
   w.buf.len() * 100 + k
 }
 
+pub fn consume_r(k: U32, move w: W) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
 pub fn consume22(move a: W, move b: W) -> U32 uses {Alloc} {
   a.buf.len() * 100 + b.buf.len()
 }
@@ -73,6 +77,24 @@ pub struct Z {
 }
 
 // ----------------------------------------------------------------------
+
+// the other order (S-1329): the earlier argument writes `w` back whole (the old value is dropped there), the later one takes the new value at the end of a block: 100 * 5 + 1
+pub fn write_back_then_tail_move(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  consume_r({
+    w = mk(5)
+    1
+  }, { move w })
+}
+
+// the earlier argument leaves after the write-back: the new `w` is dropped once, None; else Some(1) gives 501
+pub fn write_back_exit_then_tail_move(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume_r({
+    w = mk(5)
+    o?
+  }, { move w }))
+}
 
 // the new `w` that the later argument writes is moved by the second argument: the call takes the old value (n elements) and the new one (5): Some(1) gives 100 * n + 5
 pub fn two_moves(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
@@ -217,4 +239,11 @@ test "the literals of a variant, a struct and an array" {
   assert show(struct_literal(3, None)) == 9999
   assert show(array_literal(2, Some(1))) == 205
   assert show(array_literal(2, None)) == 9999
+}
+
+test "a write-back in the earlier argument and a tail `move` in the later one: the call takes the new value" {
+  assert write_back_then_tail_move(2) == 501
+  assert write_back_then_tail_move(3) == 501
+  assert show(write_back_exit_then_tail_move(2, Some(1))) == 501
+  assert show(write_back_exit_then_tail_move(2, None)) == 9999
 }

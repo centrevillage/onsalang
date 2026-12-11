@@ -1,0 +1,99 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§3.5", "§12.2"]
+
+// S-1329 (§5.2: "引数の中の変更どうしは、どちらも引数の場所でなければ重ならず、§3.5 の順に効く（`consume({ move w }, { w = mk() … })`）"): the tail of a block (an `if`, a `match`) that is the receiver of a `move self` method, with no `move` written
+// (`({ w }).fin(…)`), is a change in an argument like the tail with the `move` written (`({ move w }).fin(…)`, values/arg_tail_move_rewrite_exit_run.onsa), not the place of an argument. So a later argument that writes `w` back
+// does not overlap it: it checks, and the call takes the old value (§3.5: the arguments are evaluated from left to right; `w` is usable once it is written whole, §5.2). `mk(n)` has a buffer of `n` elements and `fin(move self, k)`
+// gives `100 * <the length of its buffer> + k`; the new value that is written stays in `w` (5 elements). The unmarked and the marked form give the same value, and an exit (`?`) of the later argument drops the old and the new
+// value once each (the count of the `Buf`s that are not dropped is 0 after each test, §12.2). A later argument that uses `w` after the move is E0704 (negative/arg_tail_move_receiver_e0704.onsa).
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+// the old value (n elements) is taken: 100 * n + 1, and `w` is the new value (5 elements) after
+pub fn unmarked_block(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  let r = ({ w }).fin({
+    w = mk(5)
+    1
+  })
+  r + w.buf.len()
+}
+
+pub fn marked_block(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  let r = ({ move w }).fin({
+    w = mk(5)
+    1
+  })
+  r + w.buf.len()
+}
+
+// c: the old value (100 * n + 1), not c: the `mk(7)` of the other arm (701); either way `w` is the new value after
+pub fn unmarked_if(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var w = mk(n)
+  let r = (if c { w } else { mk(7) }).fin({
+    w = mk(5)
+    1
+  })
+  r + w.buf.len()
+}
+
+pub fn marked_if(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var w = mk(n)
+  let r = (if c { move w } else { mk(7) }).fin({
+    w = mk(5)
+    1
+  })
+  r + w.buf.len()
+}
+
+// the later argument leaves: None before the call (the old value and the new one are dropped), Some(1) gives 100 * n + 1
+pub fn unmarked_exit(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(({ w }).fin({
+    w = mk(5)
+    o?
+  }))
+}
+
+test "an unmarked tail of the receiver and a write-back: the old value is taken, the new one stays" {
+  assert unmarked_block(2) == 201 + 5
+  assert unmarked_block(3) == 301 + 5
+  assert marked_block(2) == unmarked_block(2)
+  assert marked_block(4) == unmarked_block(4)
+}
+
+test "an unmarked tail in the arms of an `if`: either arm, the same as the marked form" {
+  assert unmarked_if(2, true) == 201 + 5
+  assert unmarked_if(2, false) == 701 + 5
+  assert marked_if(3, true) == unmarked_if(3, true)
+  assert marked_if(3, false) == unmarked_if(3, false)
+}
+
+test "an exit of the later argument with an unmarked tail drops the old and the new value once" {
+  assert show(unmarked_exit(2, Some(1))) == 201
+  assert show(unmarked_exit(3, Some(1))) == 301
+  assert show(unmarked_exit(2, None)) == 9999
+}

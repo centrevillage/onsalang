@@ -1,0 +1,100 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§9.2"]
+
+// S-1326 (§11.3), the forms next to flow_clock/caret_let_at_stage_panic.onsa whose stage does not change. `let y: U32 = k at sample` read as `^y` in `prev~(x + 100 / ^y)` gives the values of the same `let` read as `y`
+// (the delay gives the stored value of the sample before, the first is 0: x = 1 2 3 and `100 / 4 = 25` give 0 26 27), and with `k = 0` a call of frames panics (at `init`, inside the call). A `let` that has no `at` (S-1244) is of `init` as before.
+// The position of a condition is decided by the clock of the condition, `at` counted ("条件が決まる段は、…条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方である。`let` の名前を条件にしても同じである"):
+// `y` has the clock `sample`, so `if x > 0 { x + 100 / ^y }` and `if ^y == 0 { x + 100 / ^y }` evaluate their branch where the condition holds, at the frame: `init` and a call of 0 frames do not panic, the first frame that takes the branch does.
+
+const GS: [U32; 3] = [1, 2, 3]
+const ZS: [U32; 3] = [0, 0, 0]
+const NONE: [U32; 0] = []
+
+pub flow a1(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = k at sample
+  q
+}
+
+pub flow a1y(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let y: U32 = k at sample
+  let q = prev~(x + 100 / y)
+  q
+}
+
+pub flow c1(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = k
+  q
+}
+
+pub flow b1(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(if x > 0 { x + 100 / ^y } else { 0 })
+  let y: U32 = k at sample
+  q
+}
+
+pub flow b3(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(if ^y == 0 { x + 100 / ^y } else { x })
+  let y: U32 = k at sample
+  q
+}
+
+test "a1: the values of `^y` are the values of `y` (k = 4: 0 26 27)" {
+  let a = a1.render(a1.Config { k: 4 }, GS, 8.0)
+  let b = a1y.render(a1y.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 3] = [0, 26, 27]
+  for i in 0 ..< 3 {
+    assert a.out[i] == w[i]
+    assert b.out[i] == w[i]
+  }
+}
+
+test "a1: k = 0 panics in a call that has frames" {
+  let _ = a1.render(a1.Config { k: 0 }, GS, 8.0) //~ PANIC "a1: k = 0 panics in a call that has frames"
+}
+
+test "a1y: the same `let` read as `y` panics at init" {
+  let _ = a1y.init(a1y.Config { k: 0 }, 8.0) //~ PANIC "a1y: the same `let` read as `y` panics at init"
+}
+
+test "c1: a `let` that has no `at` is of init: f.init alone panics" {
+  let _ = c1.init(c1.Config { k: 0 }, 8.0) //~ PANIC "c1: a `let` that has no `at` is of init: f.init alone panics"
+}
+
+test "b1: the branch of `if x > 0` is of the frame: init and a call of 0 frames do not panic" {
+  let _ = b1.init(b1.Config { k: 0 }, 8.0)
+  let a = b1.render(b1.Config { k: 0 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "b1: no frame takes the branch (x = 0), no panic; the first frame that does (x = 1) panics" {
+  let a = b1.render(b1.Config { k: 0 }, ZS, 8.0)
+  for i in 0 ..< 3 {
+    assert a.out[i] == 0
+  }
+}
+
+test "b1: a frame with x > 0 panics" {
+  let _ = b1.render(b1.Config { k: 0 }, GS, 8.0) //~ PANIC "b1: a frame with x > 0 panics"
+}
+
+test "b3: the condition `^y == 0` is decided by the clock of y (sample): init and a call of 0 frames do not panic" {
+  let _ = b3.init(b3.Config { k: 0 }, 8.0)
+  let a = b3.render(b3.Config { k: 0 }, NONE, 8.0)
+  assert a.out.len() == 0
+}
+
+test "b3: the first frame panics (the condition holds), and with k = 4 the branch is not taken (0 1 2)" {
+  let a = b3.render(b3.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 3] = [0, 1, 2]
+  for i in 0 ..< 3 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "b3: k = 0 panics at the first frame" {
+  let _ = b3.render(b3.Config { k: 0 }, GS, 8.0) //~ PANIC "b3: k = 0 panics at the first frame"
+}

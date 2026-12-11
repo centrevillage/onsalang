@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§5.2", "§7", "§3.5", "§5.4", "§12.2"]
 
-// W8-06 U9g/t (R-593), in the reading (a) of S-1329: the two changes of one place in two arguments, a `move` at the end of a block (a change that is made where it is written, S-1322) and a later
-// argument that writes the whole of the same variable back, do not overlap, so these programs check. If S-1329 is decided to be (b), the forms of this file are E0702 and move to a negative case.
+// W8-06 U9g/t (R-593), in S-1329 (a): the two changes of one place in two arguments, a `move` at the end of a block (a change that is made where it is written, S-1322) and a later
+// argument that writes the whole of the same variable back, do not overlap (§5.2), so these programs check.
 // §3.5: the arguments are evaluated from left to right and all of them before the call. So the first argument takes the old value out of `w` (`w` is not usable until it is written whole again, §5.2:
 // "移した `var` は全体に代入すると再び使え"), the later argument writes the new value `mk(5)` into `w`, and the call takes the old value (`consume` gives `100 * <the length of the buffer it takes> + k`;
 // `mk(n)` has a buffer of `n` elements). The new value stays in `w`, which is read after the call in `stmts_block`, and it is dropped with `w` where the function ends.

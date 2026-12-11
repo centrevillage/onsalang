@@ -111,12 +111,12 @@ impl Walker<'_> {
             let opened: Rc<[ExprId]> = Rc::new([]);
             leaves(self.cx(), x, Open::No).iter().for_each(|l| self.pass_captures(l, (x, &opened), &mut passed));
         }
-        for (x, m) in receiver.into_iter().chain(params) {
+        for (i, (x, m)) in receiver.into_iter().chain(params).enumerate() {
             let leaves = leaves(self.cx(), x, Open::Arg);
             if m == Mode::Borrow {
                 self.ends_inside(&leaves, x, Reader::CALL);
             }
-            self.pass(leaves, x, m, &mut passed);
+            self.pass(leaves, (x, i == 0 && receiver.is_some()), m, &mut passed);
         }
         let (mut later, index) = (Vec::new(), ByRoot::new(&self.deps, passed.iter().map(|q| &q.place)));
         for (j, b) in passed.iter().enumerate() {
@@ -134,9 +134,12 @@ impl Walker<'_> {
         (later, passed, index)
     }
 
-    /// The places the argument `x` passes as `m`, of its leaves `leaves`,
-    /// and those its anonymous functions capture ([`Walker::pass_captures`]), pushed on `passed`.
-    fn pass(&mut self, leaves: Vec<Leaf>, x: ExprId, m: Mode, passed: &mut Vec<Passed>) {
+    /// The places the argument `x` (the receiver when `recv`) passes as `m`,
+    /// of its leaves `leaves`, and those its anonymous functions capture
+    /// ([`Walker::pass_captures`]), pushed on `passed`. An Affine tail a
+    /// `move self` receiver moves is a change where it is written, marked or
+    /// not ([`Walker::changed_in_args`]), no place passed (S-1329).
+    fn pass(&mut self, leaves: Vec<Leaf>, (x, recv): (ExprId, bool), m: Mode, passed: &mut Vec<Passed>) {
         let mut opened: Vec<_> = leaves.iter().flat_map(|l| [l.up, l.arg]).filter(|&a| a != x).collect();
         opened.sort_unstable();
         opened.dedup();
@@ -149,7 +152,10 @@ impl Walker<'_> {
             let Some(place) = place_of(self.ast, self.names, b) else {
                 bug(Some(self.ast.expr(b).span), "a place leaf with no place")
             };
-            passed.push(self.passed(&leaf, (x, &opened), m, place.then(&leaf.over)));
+            let p = self.passed(&leaf, (x, &opened), m, place.then(&leaf.over));
+            if !(recv && leaf.at != leaf.arg && p.mode == Mode::Move && p.read.is_none()) {
+                passed.push(p);
+            }
         }
     }
 
@@ -198,7 +204,7 @@ impl Walker<'_> {
     /// E0702 ([`Walker::changed_in_args`]); whether one was found.
     pub(super) fn indexed(&mut self, r: &mut Run, base: ExprId, index: ExprId) -> bool {
         let mut passed = Vec::new();
-        self.pass(leaves(self.cx(), base, Open::Arg), base, Mode::Borrow, &mut passed);
+        self.pass(leaves(self.cx(), base, Open::Arg), (base, false), Mode::Borrow, &mut passed);
         if passed.is_empty() {
             self.expr(r, index, Pos::Read);
             return false;

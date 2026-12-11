@@ -22,8 +22,8 @@
 //! The 26 forms below ([`BEFORE_U9G`]) are the ones whose lowering ended in an
 //! internal error before U9g (R-593, V-11 or V-21): they must run (not report
 //! a diagnostic), so the net does not go blind if the forms that write back
-//! become E0702 (S-1329); then those forms are to be changed here to the ones
-//! that do not.
+//! become E0702 (S-1329 decided that they do not overlap, §5.2); then those
+//! forms are to be changed here to the ones that do not.
 
 use onsa_tests::normalized;
 
@@ -330,7 +330,7 @@ fn the_change_at_the_end_of_an_argument_is_the_same_normalized_or_not() {
         (ran, checked)
     });
     let lost: Vec<_> = before.iter().filter(|n| !ran.contains(n)).collect();
-    assert!(lost.is_empty(), "the forms of before U9g that report a diagnostic now (S-1329?): {lost:?}");
+    assert!(lost.is_empty(), "the forms of before U9g that report a diagnostic now (S-1329, §5.2): {lost:?}");
     eprintln!("{} forms ran, {} report a diagnostic", ran.len(), checked.len());
     assert!(
         ran.len() >= 100 && ran.len() + checked.len() == sources.len(),

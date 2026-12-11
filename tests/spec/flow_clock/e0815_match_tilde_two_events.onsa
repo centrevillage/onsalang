@@ -86,3 +86,61 @@ pub flow subject_of_init_arms_of_one_event(a: F32 at event, j: F32 at init) -> F
   let m = match~ j { v if v > 3.0 => prev~(a), _ => prev~(a + 1.0) }
   m at sample
 }
+
+// ---- S-1330 (§11.11: "値は `let`・`rt fn` の結果・`if` / `match`（`~` の付いた形も）・腕の束縛（対象とその腕までのガード）・struct・配列・タプルのリテラルを通して追い…`at` を書いた値で止める"): a binding of an arm carries the events of
+// the subject and of the guards up to its arm, with no `at`, to the four places, though its own clock is faster (§11.5: `sample` when a guard is of `sample`). So `prev~(v)` of `match~ a { v if v > (b at sample) => prev~(v), _ => 0.0 }`
+// mixes the event value `a` with the clock `sample`: E0815 at `v`. The same for a guard of an earlier arm, a tuple subject (the fields are not followed apart), a binding of a nested `match~`, the condition of `reset_if~`, and the result
+// of a `match~` or an `if~` in the first argument of a delay. An `at` on the value stops the following (the end of this file).
+pub flow binding_lifted_by_the_guard(a: F32 at event, b: F32 at event) -> F32 at sample {
+  match~ a { v if v > (b at sample) => prev~(v), _ => 0.0 }   //~ E0815
+}
+
+pub flow binding_lifted_by_the_guard_in_a_longer_delay(a: F32 at event, b: F32 at event) -> F32 at sample {
+  match~ a { v if v > (b at sample) => delay~(v, 2), _ => 0.0 }   //~ E0815
+}
+
+pub flow binding_lifted_by_an_earlier_arm(a: F32 at event, x: F32 at sample) -> F32 at sample {
+  match~ a { _ if x > 0.5 => 0.0, v => prev~(v) }   //~ E0815
+}
+
+pub flow binding_of_an_event_part_of_a_tuple(a: F32 at event, x: F32 at sample) -> F32 at sample {
+  match~ (a, x) { (v, y) => prev~(v) }   //~ E0815
+}
+
+pub flow binding_of_a_periodic_part_of_a_tuple(a: F32 at event, x: F32 at sample) -> F32 at sample {
+  match~ (a, x) { (v, y) => prev~(y) }   //~ E0815
+}
+
+pub flow binding_of_a_nested_match(a: F32 at event, b: F32 at event) -> F32 at sample {
+  match~ a { v if v > (b at sample) => (match~ v { w => prev~(w) }), _ => 0.0 }   //~ E0815
+}
+
+pub flow binding_in_the_condition_of_a_reset(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
+  match~ a { v if v > (b at sample) => prev~(x).reset_if~(v > 0.5), _ => 0.0 }   //~ E0815
+}
+
+pub flow a_match_tilde_in_a_delay(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
+  prev~(match~ a { v if v > (b at sample) => v + 0.0 * prev~(x), _ => 0.0 })   //~ E0815
+}
+
+pub flow an_if_tilde_in_a_delay(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
+  prev~(if~ a > (b at sample) { a + 0.0 * prev~(x) } else { 0.0 })   //~ E0815
+}
+
+// ---- no error: an `at` on the binding, on the subject or on the value in the condition stops the following; a binding of the clock of the event (a guard of an event, or no guard) is the event value itself
+pub flow at_sample_on_the_binding(a: F32 at event, b: F32 at event) -> F32 at sample {
+  match~ a { v if v > (b at sample) => prev~(v at sample), _ => 0.0 }
+}
+
+pub flow at_sample_on_the_subject(a: F32 at event, b: F32 at event) -> F32 at sample {
+  match~ (a at sample) { v if v > (b at sample) => prev~(v), _ => 0.0 }
+}
+
+pub flow at_sample_in_the_condition_of_a_reset(a: F32 at event, b: F32 at event, x: F32 at sample) -> F32 at sample {
+  match~ a { v if v > (b at sample) => prev~(x).reset_if~((v at sample) > 0.5), _ => 0.0 }
+}
+
+pub flow binding_of_the_clock_of_the_event(a: F32 at event) -> F32 at sample {
+  let m = match~ a { v if v > 0.5 => prev~(v), _ => 0.0 }
+  m at sample
+}

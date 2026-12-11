@@ -1,0 +1,47 @@
+// onsa.toml
+// [test]
+// spec = ["§5.2", "§7", "§3.5"]
+
+// S-1329 (§5.2: "引数の中の変更どうしは、どちらも引数の場所でなければ重ならず、§3.5 の順に効く"; §7: "引数の評価の中の他の変更（ブロック式や腕の中の文と末尾の `move`…）は書いた位置で効き"): the tail of a block or an `if` that is the receiver of
+// a `move self` method, with no `move` written, takes `w` out where it is written, as `({ move w })` does, so a later argument that changes `w` again (`bump(inout w)`, `w.bump!()`) uses `w` after the move: E0704, not the E0702
+// of the place of an argument. The error is at the later use, one error per function (P-01). The forms that are changes in an argument and check are in values/arg_tail_move_receiver_unmarked_run.onsa.
+
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {
+    self.buf.len() * 100 + k
+  }
+
+  pub fn bump(inout self) -> U32 {
+    self.n = self.n + 1
+    self.n
+  }
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { buf: Buf.zeroed(n), n: n }
+}
+
+pub fn bump(inout w: W) -> U32 {
+  w.n = w.n + 1
+  w.n
+}
+
+pub fn unmarked_block_and_a_nested_inout(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  ({ w }).fin(bump(inout w)) //~ E0704
+}
+
+pub fn unmarked_if_and_a_nested_inout(n: U32, c: Bool) -> U32 uses {Alloc} {
+  var w = mk(n)
+  (if c { w } else { mk(7) }).fin(bump(inout w)) //~ E0704
+}
+
+pub fn unmarked_block_and_a_bang_call(n: U32) -> U32 uses {Alloc} {
+  var w = mk(n)
+  ({ w }).fin(w.bump!()) //~ E0704
+}

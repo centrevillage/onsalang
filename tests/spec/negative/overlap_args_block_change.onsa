@@ -305,3 +305,29 @@ pub fn a_generic_callee(inout m: U32) -> U32 {
     1
   })
 }
+
+// ---------------------- S-1329 (§5.2): the tail of a Copy value is the place of its argument; a block that writes it back in the other argument overlaps it, in either order
+
+pub fn a_copy_tail_and_a_write_back() -> U32 {
+  var m: U32 = 1
+  hc({ m }, {
+    m = 5 //~ E0702
+    1
+  })
+}
+
+pub fn a_write_back_and_a_copy_tail() -> U32 {
+  var m: U32 = 1
+  hcr({
+    m = 5
+    1
+  }, { m }) //~ E0702
+}
+
+pub fn the_arms_of_a_copy_tail(c: Bool) -> U32 {
+  var m: U32 = 1
+  hc(if c { m } else { 0 }, {
+    m = 5 //~ E0702
+    1
+  })
+}

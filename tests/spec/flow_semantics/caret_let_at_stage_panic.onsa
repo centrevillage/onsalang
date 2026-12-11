@@ -1,0 +1,87 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§9.2"]
+
+// S-1326 (§11.3: "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段…の式として扱う。数える値は、…それらだけで決まる `let` の名前とパターンの束縛
+// （`^名前` で読むものと、名前と束縛を通して読むものを含む）"; "`init` の段の式の panic は `init` で起きる", "0 フレームの呼び出しと止まっている部品でも panic しうり"). `let y: U32 = k at sample` is a value of `init`
+// (`k` is an input of `init`), and `^y` counts as a name of such a `let`: `100 / ^y` in the first argument of a delay is an expression of `init`, the same as when `y` is read (`prev~(x + 100 / y)`). With `k = 0` its
+// division by zero is a panic of `init`: `f.init` alone panics, and so does a call of 0 frames. The same for `k at block` (the value is of `init` too), for `let z = y + 0` read as `^z`, for the part of the events
+// (`m + 100 / ^y`, `y` of `k at block`), and for a `bl at sample` of `block` (a call of 0 frames panics, `init` does not). The forms that keep their stage (a condition of `sample`) are in
+// flow_semantics/caret_let_at_stage_controls.onsa; the values with a `k` that does not panic are there too. This file is in flow_clock/ and not in flow_semantics/ (as is caret_let_at_slow_values.onsa) until S-1326 is
+// in: `flow_ref` compares every case of flow_semantics/ with the interpreter and cannot list a case as pending. The evaluator gives `init` (`block` for a2) at each of these calls.
+
+const GS: [U32; 3] = [1, 2, 3]
+const NONE: [U32; 0] = []
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow a1(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = k at sample
+  q
+}
+
+pub flow a7(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = k at block
+  q
+}
+
+pub flow a15(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let d = gen_ev~(x)
+  let q = prev~(d + 100 / ^y)
+  let y: U32 = k at block
+  q
+}
+
+pub flow a23(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^z)
+  let y: U32 = k at sample
+  let z: U32 = y + 0
+  q
+}
+
+pub flow a2(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = bl at sample
+  q
+}
+
+test "a1: `100 / ^y` of `let y = k at sample` is a part of init: f.init alone panics" {
+  let _ = a1.init(a1.Config { k: 0 }, 8.0) //~ PANIC "a1: `100 / ^y` of `let y = k at sample` is a part of init: f.init alone panics"
+}
+
+test "a1: a call of 0 frames panics" {
+  let _ = a1.render(a1.Config { k: 0 }, NONE, 8.0) //~ PANIC "a1: a call of 0 frames panics"
+}
+
+test "a7: `k at block` is a value of init too: f.init alone panics" {
+  let _ = a7.init(a7.Config { k: 0 }, 8.0) //~ PANIC "a7: `k at block` is a value of init too: f.init alone panics"
+}
+
+test "a7: a call of 0 frames panics" {
+  let _ = a7.render(a7.Config { k: 0 }, NONE, 8.0) //~ PANIC "a7: a call of 0 frames panics"
+}
+
+test "a15: the part of the events `d + 100 / ^y` (y of `k at block`) is a part of init: f.init alone panics" {
+  let _ = a15.init(a15.Config { k: 0 }, 8.0) //~ PANIC "a15: the part of the events `d + 100 / ^y` (y of `k at block`) is a part of init: f.init alone panics"
+}
+
+test "a15: a call of 0 frames panics" {
+  let _ = a15.render(a15.Config { k: 0 }, NONE, 8.0) //~ PANIC "a15: a call of 0 frames panics"
+}
+
+test "a23: `^z` of `let z = y + 0` is of init as `^y` is: f.init alone panics" {
+  let _ = a23.init(a23.Config { k: 0 }, 8.0) //~ PANIC "a23: `^z` of `let z = y + 0` is of init as `^y` is: f.init alone panics"
+}
+
+test "a23: a call of 0 frames panics" {
+  let _ = a23.render(a23.Config { k: 0 }, NONE, 8.0) //~ PANIC "a23: a call of 0 frames panics"
+}
+
+test "a2: `bl at sample` is a value of block: a call of 0 frames panics" {
+  let _ = a2.render(a2.Params { bl: 0 }, NONE, 8.0) //~ PANIC "a2: `bl at sample` is a value of block: a call of 0 frames panics"
+}

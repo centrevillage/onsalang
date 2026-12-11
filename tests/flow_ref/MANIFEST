@@ -12,6 +12,9 @@ file caret_chosen_values.tsv rows=76 tests=19 evaluated=19 unavailable=0 skipped
 file caret_condition_branch_grid.tsv rows=176 tests=47 evaluated=47 unavailable=0 skipped=0 waiting=0
 file caret_condition_panic_stage.tsv rows=49 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
 file caret_let_at_clock_values.tsv rows=18 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file caret_let_at_slow_values.tsv rows=20 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file caret_let_at_stage_controls.tsv rows=35 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
+file caret_let_at_stage_panic.tsv rows=28 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file caret_let_clock_values.tsv rows=30 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file caret_read_at_slow_values.tsv rows=5 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file chain_blocks_delay.tsv rows=36 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
@@ -243,4 +246,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=244 rows=11088 tests=2110 evaluated=2047 unavailable=2 skipped=61 waiting=1
+total files=247 rows=11171 tests=2133 evaluated=2070 unavailable=2 skipped=61 waiting=1

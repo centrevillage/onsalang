@@ -27,8 +27,8 @@ struct Stages<'w, 'a> {
     w: &'w Walk<'a>,
     memo: HashMap<ExprId, Clock>,
     /// The stages of the `let`s made, in their order: a name reads an
-    /// earlier one, with no recursion through the chain of the `let`s (one
-    /// not made yet, read only in error, E0801, is of its clock).
+    /// earlier one, `^y` a later one, with no recursion through the chain of
+    /// the `let`s (one not made yet, read only in error, E0801, is of its clock).
     lets: Vec<Clock>,
 }
 
@@ -138,19 +138,19 @@ impl<'w, 'a> Stages<'w, 'a> {
         s
     }
 
-    /// A name: of an earlier `let`, the stage of the `let`; of an
-    /// input, a binding of an arm (whose stage is the clock its choice is
-    /// decided by) and the index of a `par`, its clock. `^y` is in the first
-    /// argument of a delay, of the clock of the delay.
+    /// A name: of a `let`, the stage of the `let`, `^y` too (made before the
+    /// expressions, [`Stages::new`]: the first argument of a delay, where
+    /// `^y` is, is not walked for a `let`); of an input, a binding of an arm
+    /// (whose stage is the clock its choice is decided by) and the index of a
+    /// `par`, its clock.
     // S-1199: a binding of an arm is of its clock, not of the stage of its value.
     // S-1200: a name a `let` destructures is of the stage of the whole `let`.
+    // S-1326: `^y` counts as `y` does (§11.3); `^q` of its own delay reads a tick.
     fn name(&mut self, e: ExprId, c: Clock) -> Clock {
         let Some(Target::Local(id)) = self.w.body.targets.get(&e) else { return c };
         match self.w.cx.let_of_local.get(id) {
-            Some(&k) if !matches!(self.w.ast.expr(e).kind, ExprKind::Feedback(_)) => {
-                self.lets.get(k).copied().filter(|&s| param(s).is_some()).unwrap_or(c)
-            }
-            _ => c,
+            Some(&k) => self.lets.get(k).copied().filter(|&s| param(s).is_some()).unwrap_or(c),
+            None => c,
         }
     }
 }

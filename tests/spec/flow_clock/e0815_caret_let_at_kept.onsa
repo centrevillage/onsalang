@@ -1,0 +1,37 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.11"]
+
+// S-1326 (§11.3: "`^名前` で読む `let`（自分自身か後ろの `let`）のクロックは、読む側の式のクロックを決める"; "周期の刻みのクロックの被演算子は揃っていること"; §11.11: "`at` の下に無いイベントの値が周期の刻みのクロックの値と混ざると E0815"). The stage of a part that reads `^y` is the stage of the
+// `let` (flow_clock/caret_let_at_stage_panic.onsa), but the clock of `^y` is still the clock of the `let` (`at` counted): it decides the clock of the expression that reads it and the check of the clocks, and the checks do not change.
+// `y` of `k at (sample / 4)` read in a delay of `sample` mixes the two ticks; `y` of `k at sample` read in a loop whose tick is `sample / 4`, or in a delay of an event value with no `at`, mixes the tick of `sample` with the other tick;
+// and `k at event` is an `at event` of an expression (E0815). Each flow is one error, at the line of the expression that mixes (P-01).
+
+flow gen_ev(x: U32 at sample) -> U32 at event {
+  if x % 3 != 0 { Some(x) } else { None }
+}
+
+pub flow slow_let_read_in_a_sample_delay(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y) //~ E0815
+  let y: U32 = k at (sample / 4)
+  q
+}
+
+pub flow sample_let_read_in_a_slow_loop(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let c: U32 = prev~(^c + (1 at (sample / 4)) + 100 / ^y) //~ E0815
+  let y: U32 = k at sample
+  c
+}
+
+pub flow sample_let_read_in_an_event_delay(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let d = gen_ev~(x)
+  let q = prev~(d + 100 / ^y) //~ E0815
+  let y: U32 = k at sample
+  q
+}
+
+pub flow event_clock_on_a_let(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + 100 / ^y)
+  let y: U32 = k at event //~ E0815
+  q
+}

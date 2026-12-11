@@ -1,0 +1,117 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.9", "§9.2"]
+
+// S-1326 (§11.3: "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず…数える値は、…`let` の名前とパターンの束縛（`^名前` で読むものと、名前と束縛を通して読むものを含む）"; "パラメータの種類の値だけで決まる式は、刻みのクロックを付けても
+// このフィールド（初めの値と `reset_if~` の戻り先が `T.default()`）を作らない"). `let y: U32 = k at (sample / 4)` (or `bl at (sample / 4)`) is a value of `init` (or `block`) that `at` gives the clock `sample / 4`, so `^y` is read as `y` is: no field of ticks
+// (the value is there from the first frame, `reset_if~` does not take it back, a block that is not a tick sees the value of its block), no `Default` of the type that is read (E0816), no E0815 of a condition of another stage (a part of `block`
+// in the branch of `if x > 2`), no E0808 of the clock limit (§11.9, a ratio that is only given to a value of the parameter kinds). The delay gives the stored value of the sample before (the first is 0).
+// a17: k = 4, x = 1 2 3 …, `x + 25` stored, `reset_if~(x == 2)` takes the delay back to 0 at the frame with x = 2: 0 0 27 28 29 30 31 32. a21: x <= 2 stores x, x > 2 stores x + 25: 0 1 2 28 29 30 31 32. a18: `pick(k)` has the `v` of k + 1 = 5: 0 6 7.
+// a19: `bl` = 5 10 20 40 in 4 blocks of 3 frames, stored 2 * bl: 0 10 10 | 10 20 20 | 20 40 40 | 40 80 80, the packed value `fa + 1000 * fb + 1000000 * fc` is e * 1001001 where fa is `(^y * 2) at sample`, fb the bare
+// `(^y at sample) * 2` and fc the part that is a `let t = y * 2` read as `^t at sample` (`y` is the same value). a22 only has to check (the ratio 2^31 of the clock is of a value of `init`).
+// It is in flow_clock/ for the reason of caret_let_at_stage_panic.onsa (the checker rejects a18, a21 and a22 today, so `flow_ref` cannot read it); the evaluator gives these values for a17 and a19.
+
+const GS: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+const GS3: [U32; 3] = [1, 2, 3]
+
+struct M {
+  v: U32,
+}
+
+rt fn pick(k: U32) -> M {
+  M { v: k + 1 }
+}
+
+pub flow a17(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + ((100 / ^y) at sample))
+  let y: U32 = k at (sample / 4)
+  q
+}
+
+pub flow a17r(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  a17~(x, k).reset_if~(x == 2)
+}
+
+pub flow a18(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(x + (pick(^y) at sample).v)
+  let y: U32 = k at (sample / 4)
+  q
+}
+
+pub flow a21(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  let q = prev~(if x > 2 { x + ((100 / ^y) at sample) } else { x })
+  let y: U32 = k at (sample / 4)
+  q
+}
+
+flow fa(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x * 0 + ((^y * 2) at sample))
+  let y: U32 = bl at (sample / 4)
+  q
+}
+
+flow fb(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x * 0 + (^y at sample) * 2)
+  let y: U32 = bl at (sample / 4)
+  q
+}
+
+flow fc(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~(x * 0 + (^t at sample))
+  let y: U32 = bl at (sample / 4)
+  let t: U32 = y * 2
+  q
+}
+
+pub flow a19(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  fa~(x, bl) + 1000 * fb~(x, bl) + 1000000 * fc~(x, bl)
+}
+
+flow a22_part(k: U32 at init) -> U32 at sample {
+  let q = prev~(sample_tick() + ((100 / ^y) at sample))
+  let y: U32 = k at (sample / 2147483648)
+  q
+}
+
+pub flow a22(x: U32 at sample, k: U32 at init) -> U32 at sample {
+  x * 0 + (a22_part~(k).down~(2) at sample)
+}
+
+test "a17: ^y of `k at (sample / 4)` has no field of ticks: reset_if~ does not take 100 / ^y back (0 0 27 28 29 30 31 32)" {
+  let a = a17r.render(a17r.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 0, 27, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "a18: a type that has no Default read through ^y of `k at (sample / 4)` is not E0816 (0 6 7)" {
+  let a = a18.render(a18.Config { k: 4 }, GS3, 8.0)
+  let w: [U32; 3] = [0, 6, 7]
+  for i in 0 ..< 3 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "a21: a part of init in the branch of `if x > 2` is not E0815 (0 1 2 28 29 30 31 32)" {
+  let a = a21.render(a21.Config { k: 4 }, GS, 8.0)
+  let w: [U32; 8] = [0, 1, 2, 28, 29, 30, 31, 32]
+  for i in 0 ..< 8 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "a19: ^y of `bl at (sample / 4)` is the value of the block at every frame, whether it is computed or bare, or read through a `let` (blocks of 3 frames)" {
+  var st = a19.init(8.0)
+  let e: [U32; 12] = [0, 10, 10, 10, 20, 20, 20, 40, 40, 40, 80, 80]
+  let bls: [U32; 4] = [5, 10, 20, 40]
+  let xs: [U32; 3] = [1, 2, 3]
+  for b in 0 ..< 4 {
+    var o: [U32; 3] = [0, 0, 0]
+    a19.process(inout st, a19.Params { bl: bls[b] }, xs, inout o)
+    for i in 0 ..< 3 {
+      assert o[i] == e[3 * b + i] * 1001001
+    }
+  }
+}
