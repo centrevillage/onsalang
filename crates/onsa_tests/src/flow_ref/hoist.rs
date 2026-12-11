@@ -24,6 +24,7 @@ use onsa_sema::{LocalId, Target, Ty};
 use onsa_syntax::ast::{BinOp, CallKind, ExprId, ExprKind, MatchArm, StmtKind};
 
 use super::arm_reads;
+use super::events::{chosen_bindings, reads_late};
 use super::expr::{Frame, LOW_STACK, Stop};
 use super::flow::{Asked, Clock, Inst, Known, Seen, clock_in, join, seen_local};
 use super::plan::{Item, Node, Path, Site, StagePlan, stage_plan};
@@ -752,15 +753,15 @@ pub(super) fn run_plan(
     f.items(&plan, (root, here), None, &plan.items)
 }
 
-/// The read of a field of a name (`e`) that the tick `here` makes, where `free` and `arm_reads` reach it, whatever conditions stand round it (S-1197): one that reads a `^name` is made at the end of the stage.
-/// Only a `^name` in it defers it, not `reads_late`'s other half: a read of a binding that a `^name` chooses (`v.a` of the arm of a `match` whose guard reads `^hk`) is read only where a late step chooses it, which the end of the stage makes, so making it
-/// now or then is the same (`late_part_values_s1244`: f1 to f5 give the same values deferred).
+/// The read of a field of a name (`e`) that the tick `here` makes, where `free` and `arm_reads` reach it, whatever conditions stand round it (S-1197): one that the end of the stage decides (`reads_late`) is made there.
 pub(super) fn make_field(f: &mut Frame, known: &Known, root: ExprId, e: ExprId, here: Clock) -> Result<(), Stop> {
     let stop = |fault| Stop { fault, at: f.body.ast.expr(e).span };
     if stage_of(&f.body, known, root, e).map_err(stop)? != here || !kept(&f.body, known, e).map_err(stop)? {
         return Ok(());
     }
-    if caret(&f.body, e) { f.defer_part(e, here, known, None) } else { f.make(e, here) }
+    let mut chosen = Vec::new();
+    chosen_bindings(&f.body, root, &mut chosen);
+    if reads_late(&f.body, e, &chosen) { f.defer_part(e, here, known, None) } else { f.make(e, here) }
 }
 
 impl<'a> Frame<'a> {

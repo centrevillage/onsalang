@@ -1,0 +1,97 @@
+# flow_ref 1 source=tests/spec/flow_semantics/generated_late_arm_calls_s1245.onsa tests=32 evaluated=32 unavailable=0 skipped=0 waiting=0
+@ cc9001_0041 c0
+render generated_late_arm_calls_s1245.cc9001_0041 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cc9001_0041 c1
+render generated_late_arm_calls_s1245.cc9001_0041 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 3
+@ cc9001_0041 c2
+render generated_late_arm_calls_s1245.cc9001_0041 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cc9001_0041 c3
+render generated_late_arm_calls_s1245.cc9001_0041 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 0
+@ cc9001_0097 c0
+render generated_late_arm_calls_s1245.cc9001_0097 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 4
+@ cc9001_0097 c1
+render generated_late_arm_calls_s1245.cc9001_0097 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 5
+@ cc9001_0097 c2
+render generated_late_arm_calls_s1245.cc9001_0097 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 4
+@ cc9001_0097 c3
+render generated_late_arm_calls_s1245.cc9001_0097 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 5
+@ cc9002_0069 c0
+render generated_late_arm_calls_s1245.cc9002_0069 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cc9002_0069 c1
+render generated_late_arm_calls_s1245.cc9002_0069 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 2
+@ cc9002_0069 c2
+render generated_late_arm_calls_s1245.cc9002_0069 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 1
+@ cc9002_0069 c3
+render generated_late_arm_calls_s1245.cc9002_0069 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 0
+@ cc9002_0105 c0
+render generated_late_arm_calls_s1245.cc9002_0105 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cc9002_0105 c1
+render generated_late_arm_calls_s1245.cc9002_0105 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 0
+@ cc9002_0105 c2
+render generated_late_arm_calls_s1245.cc9002_0105 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cc9002_0105 c3
+render generated_late_arm_calls_s1245.cc9002_0105 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 0
+@ cd9101_0037 c0
+render generated_late_arm_calls_s1245.cd9101_0037 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 2
+@ cd9101_0037 c1
+render generated_late_arm_calls_s1245.cd9101_0037 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 3
+@ cd9101_0037 c2
+render generated_late_arm_calls_s1245.cd9101_0037 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 2
+@ cd9101_0037 c3
+render generated_late_arm_calls_s1245.cd9101_0037 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 3
+@ cd9101_0117 c0
+render generated_late_arm_calls_s1245.cd9101_0117 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 1
+@ cd9101_0117 c1
+render generated_late_arm_calls_s1245.cd9101_0117 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 2
+@ cd9101_0117 c2
+render generated_late_arm_calls_s1245.cd9101_0117 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 1
+@ cd9101_0117 c3
+render generated_late_arm_calls_s1245.cd9101_0117 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 2
+@ cd9102_0062 c0
+render generated_late_arm_calls_s1245.cd9102_0062 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cd9102_0062 c1
+render generated_late_arm_calls_s1245.cd9102_0062 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+panic sample 1
+@ cd9102_0062 c2
+render generated_late_arm_calls_s1245.cd9102_0062 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+panic sample 0
+@ cd9102_0062 c3
+render generated_late_arm_calls_s1245.cd9102_0062 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+panic sample 1
+@ ck9202_0120 c0
+render generated_late_arm_calls_s1245.ck9202_0120 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
+out=[0 1 8 10 12 14]
+@ ck9202_0120 c1
+render generated_late_arm_calls_s1245.ck9202_0120 sr=0x41000000 cfg j=3 params bl=12 in x=[3 1 2 4 1 6]
+out=[0 3 9 8 11 10]
+@ ck9202_0120 c2
+render generated_late_arm_calls_s1245.ck9202_0120 sr=0x41000000 cfg j=7 params bl=3 in x=[1 2 3 4 5 6]
+out=[0 1 8 10 12 14]
+@ ck9202_0120 c3
+render generated_late_arm_calls_s1245.ck9202_0120 sr=0x41000000 cfg j=12 params bl=7 in x=[3 1 2 4 1 6]
+out=[0 3 9 8 11 10]

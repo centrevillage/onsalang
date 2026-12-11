@@ -83,6 +83,7 @@ file flow_const_alias_module_derived.tsv rows=16 tests=5 evaluated=5 unavailable
 file flow_const_alias_order.tsv rows=59 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file flow_const_alias_stages.tsv rows=89 tests=24 evaluated=24 unavailable=0 skipped=0 waiting=0
 file flow_const_alias_two_stages.tsv rows=68 tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
+file generated_late_arm_calls_s1245.tsv rows=97 tests=32 evaluated=32 unavailable=0 skipped=0 waiting=0
 file generated_mixed_stages_seed7201.tsv rows=469 tests=156 evaluated=156 unavailable=0 skipped=0 waiting=0
 file hoist_at_computed.tsv rows=23 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file hoist_at_derived_values.tsv rows=23 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
@@ -117,6 +118,8 @@ file in_out_field_receiver.tsv rows=7 tests=6 evaluated=0 unavailable=0 skipped=
 file infer_generic.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file inplace_struct_output.tsv rows=9 tests=8 evaluated=0 unavailable=0 skipped=8 waiting=0
 file instances.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
+file late_arm_calls_order_s1245.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file late_arm_nested_branches_s1245.tsv rows=46 tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
 file late_part_saves_order_s1154.tsv rows=31 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file late_part_values_s1244.tsv rows=25 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file lifted_state_before_branches.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
@@ -240,4 +243,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=241 rows=10929 tests=2058 evaluated=1995 unavailable=2 skipped=61 waiting=1
+total files=244 rows=11088 tests=2110 evaluated=2047 unavailable=2 skipped=61 waiting=1

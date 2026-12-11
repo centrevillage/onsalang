@@ -1,0 +1,209 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5"]
+
+// W8-06 Uc2/f: an `if~` or a `match~` inside the arm of a `match~` that a `^name` chooses, whose condition, object or guard reads the binding of that arm. The binding is the value of the end of the stage (§11.3: "`^名前` で選ぶ `match`・`match~` の束縛を含み"),
+// so nothing decides the inner condition where the delay's first argument is walked for the work of its calls (the row of the calls of the instances: "呼び出しを書いた位置"): the inner branches or arms all run (every branch and arm of `if~` and `match~`
+// runs, §11.5), with no condition evaluated, and the value is what the end of the stage chooses. Every flow below is valid, and the arm of a delay `prev~(x + k)` gives the `x` of the frame before plus `k` (0 at the first frame).
+// With the frames of the input `x` the outer `match~ ^hs` has the object `x` itself (`hs` is `x`), so the arm taken at the frame is that of `x`.
+//   r13: `v > 2` takes the first arm, and the inner `if~ v > 3` picks `prev~(x)` (x > 3) or `prev~(x + 1)`; else the arm `prev~(x + 2)`. x = 3, 1, 2, 4 take `x + 1` of the frame before (3: 0 at the first frame), `x + 2` of the frame before
+//   (1: 3 + 2 = 5; 2: 1 + 2 = 3) and the `x` before (4: 2): 0, 5, 3, 2; each with `x` added (3, 6, 5, 6), and the outer delay gives them a frame later: 0, 3, 6, 5.
+//   r14: the same with an inner `match~ v` in place of the `if~`: the same values.
+//   r15: the inner condition `100 / v > 3` would panic for `v` = 0, the default that an arm not taken has, not for the `v` = `x` of the arm taken: the flow does not panic. x = 3, 4, 5, 6 all take the first arm and its `if~` is true:
+//   `prev~(x)`, the `x` before: 0, 3, 4, 5; with `x` added 3, 7, 9, 11; a frame later 0, 3, 7, 9.
+//   r16: three levels, the binding of the inner `match~` reads the binding of the outer one (`w` is chosen as `v` is). x = 7, 3, 1, 4, 6: 7 takes `v > 2`, `w > 3` and `w > 5`: `prev~(x)` of the frame before (0); 3 takes `v`, not `w`: `prev~(x + 2)`
+//   (7 + 2 = 9); 1 takes the last arm `prev~(x + 3)` (3 + 3 = 6); 4 takes `w` and not `w > 5`: `prev~(x + 1)` (1 + 1 = 2); 6: `prev~(x)` (4). So 0, 9, 6, 2, 4; with `x` added 7, 12, 7, 6, 10; a frame later 0, 7, 12, 7, 6.
+//   r3, r4, r5: the outer `match~` has the guard `^hb > 2` (`hb` is the block parameter `bl`); the arm `v2` is chosen by it, and the inner `match~ x`, `match~ v2` and `if~` read `v2`. bl = 12: the first arm, `ga~(x)` = `x + 1`,
+//   whatever the inner says: 4, 2, 3, 5 with `x` = 3, 1, 2, 4, with `x` added 7, 3, 5, 9, a frame later 0, 7, 3, 5. bl = 0: the guard is false and the arm `v2` (= `x`) takes the inner `v2 < 2`: `x + 2` (x = 1) else `x + 3`:
+//   6, 3, 5, 7, with `x` added 9, 4, 7, 11, a frame later 0, 9, 4, 7.
+//   r8: the object is `x` and the guard `^hb > 2` of the first arm reads `^hb`; the arm binds `v` = `x`, read by `if~ v > 3`: `ga~(x)` (`x` > 3, `x + 1`) else `ga~(x + 1)`: 5, 3, 4, 5, with `x` added 8, 4, 6, 9, a frame later 0, 8, 4, 6.
+//   r10: `match~ ^hs` with the calls `ga~` in the branches: x = 3, 1, 2, 4: `x + 2`, `x + 3`, `x + 3`, `x + 1` = 5, 4, 5, 5; with `x` added 8, 5, 7, 9, a frame later 0, 8, 5, 7.
+//   r11: the outer is chosen by `^hb`, the inner `match~ v` reads `v` (`bl` = 12 or 3: `v` > 2 both, and `w > 3` is true for 12: `ga~(x)`, false for 3: `ga~(x + 1)`; for `bl` = 2 the last arm `ga~(x + 2)`).
+//   bl = 12: `x + 1` with `x` added 2x + 1: 7, 3, 5, 9, a frame later 0, 7, 3, 5. bl = 3: `x + 2`: 2x + 2 = 8, 4, 6, 10, a frame later 0, 8, 4, 6. bl = 2: `x + 3`: 2x + 3 = 9, 5, 7, 11, a frame later 0, 9, 5, 7.
+
+const GS: [U32; 4] = [3, 1, 2, 4]
+const G15: [U32; 4] = [3, 4, 5, 6]
+const G16: [U32; 5] = [7, 3, 1, 4, 6]
+
+flow ga(x: U32 at sample) -> U32 at sample { x + 1 }
+
+pub flow r13(x: U32 at sample) -> U32 at sample {
+  let q = prev~((match~ ^hs { v if v > 2 => (if~ v > 3 { prev~(x) } else { prev~(x + 1) }), _ => prev~(x + 2) }) + x)
+  let hs: U32 = x
+  q + (hs - hs)
+}
+
+pub flow r14(x: U32 at sample) -> U32 at sample {
+  let q = prev~((match~ ^hs { v if v > 2 => (match~ v { w if w > 3 => prev~(x), _ => prev~(x + 1) }), _ => prev~(x + 2) }) + x)
+  let hs: U32 = x
+  q + (hs - hs)
+}
+
+pub flow r15(x: U32 at sample) -> U32 at sample {
+  let q = prev~((match~ ^hs { v if v > 2 => (if~ 100 / v > 3 { prev~(x) } else { prev~(x + 1) }), _ => prev~(x + 2) }) + x)
+  let hs: U32 = x
+  q + (hs - hs)
+}
+
+pub flow r16(x: U32 at sample) -> U32 at sample {
+  let q = prev~((match~ ^hs { v if v > 2 => (match~ v { w if w > 3 => (if~ w > 5 { prev~(x) } else { prev~(x + 1) }), _ => prev~(x + 2) }), _ => prev~(x + 3) }) + x)
+  let hs: U32 = x
+  q + (hs - hs)
+}
+
+pub flow r3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ x { _ if ^hb > 2 => ga~(x), v2 => (match~ x { _ if v2 < 2 => ga~(x + 1), _ => ga~(x + 2) }) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow r4(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ x { _ if ^hb > 2 => ga~(x), v2 => (match~ v2 { w if w < 2 => ga~(x + 1), _ => ga~(x + 2) }) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow r5(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ x { _ if ^hb > 2 => ga~(x), v2 => (if~ v2 < 2 { ga~(x + 1) } else { ga~(x + 2) }) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow r8(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ x { v if ^hb > 2 => (if~ v > 3 { ga~(x) } else { ga~(x + 1) }), _ => ga~(x + 2) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow r10(x: U32 at sample) -> U32 at sample {
+  let q = prev~((match~ ^hs { v if v > 2 => (if~ v > 3 { ga~(x) } else { ga~(x + 1) }), _ => ga~(x + 2) }) + x)
+  let hs: U32 = x
+  q + (hs - hs)
+}
+
+pub flow r11(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 2 => (match~ v { w if w > 3 => ga~(x), _ => ga~(x + 1) }), _ => ga~(x + 2) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "r13: the if~ in the arm that ^hs chooses reads the binding of the arm" {
+  let a = r13.render(GS, 8.0)
+  let w: [U32; 4] = [0, 3, 6, 5]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r14: the same with a match~ on the binding" {
+  let a = r14.render(GS, 8.0)
+  let w: [U32; 4] = [0, 3, 6, 5]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r15: the condition is not evaluated with the default of an arm not taken" {
+  let a = r15.render(G15, 8.0)
+  let w: [U32; 4] = [0, 3, 7, 9]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r16: three levels of bindings that a ^name chooses" {
+  let a = r16.render(G16, 8.0)
+  let w: [U32; 5] = [0, 7, 12, 7, 6]
+  for i in 0 ..< 5 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r3 bl 12: the guard that reads ^hb takes the first arm, the inner match~ on x reads v2 and is not asked" {
+  let a = r3.render(r3.Params { bl: 12 }, GS, 8.0)
+  let w: [U32; 4] = [0, 7, 3, 5]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r3 bl 0: the arm v2 takes its inner match~ on x" {
+  let a = r3.render(r3.Params { bl: 0 }, GS, 8.0)
+  let w: [U32; 4] = [0, 9, 4, 7]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r4 bl 12: the inner match~ on the binding" {
+  let a = r4.render(r4.Params { bl: 12 }, GS, 8.0)
+  let w: [U32; 4] = [0, 7, 3, 5]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r4 bl 0: the inner match~ on the binding takes its arm" {
+  let a = r4.render(r4.Params { bl: 0 }, GS, 8.0)
+  let w: [U32; 4] = [0, 9, 4, 7]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r5 bl 12: the inner if~ on the binding" {
+  let a = r5.render(r5.Params { bl: 12 }, GS, 8.0)
+  let w: [U32; 4] = [0, 7, 3, 5]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r5 bl 0: the inner if~ on the binding takes its branch" {
+  let a = r5.render(r5.Params { bl: 0 }, GS, 8.0)
+  let w: [U32; 4] = [0, 9, 4, 7]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r8: the object is x and the guard reads ^hb" {
+  let a = r8.render(r8.Params { bl: 12 }, GS, 8.0)
+  let w: [U32; 4] = [0, 8, 4, 6]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r10: calls in the inner if~ of the arm that ^hs chooses" {
+  let a = r10.render(GS, 8.0)
+  let w: [U32; 4] = [0, 8, 5, 7]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r11 bl 12: calls in the inner match~ of the arm that ^hb chooses" {
+  let a = r11.render(r11.Params { bl: 12 }, GS, 8.0)
+  let w: [U32; 4] = [0, 7, 3, 5]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r11 bl 3: the other arm of the inner match~" {
+  let a = r11.render(r11.Params { bl: 3 }, GS, 8.0)
+  let w: [U32; 4] = [0, 8, 4, 6]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}
+
+test "r11 bl 2: the last arm of the outer match~" {
+  let a = r11.render(r11.Params { bl: 2 }, GS, 8.0)
+  let w: [U32; 4] = [0, 9, 5, 7]
+  for i in 0 ..< 4 {
+    assert a.out[i] == w[i]
+  }
+}

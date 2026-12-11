@@ -1,0 +1,219 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5"]
+
+// W8-06 Uc2/f: generated flows whose delays hold a `match~` or an `if~` chosen by `^name`s, with calls (that panic for some frames) in the arms and `if~`s and `match~`es inside the arms that read the bindings of the arms (the form of
+// `late_arm_nested_branches_s1245`). A fixed pick from a generator (a script that is not in the tree; the seeds and the flows are named here): flows `cc9001_*` and `cc9002_*` (mode C: calls, `prev~`s, `par~`s and the state of `gs`
+// in the arms; seeds 9001 and 9002, 120 flows asked), `cd9101_*` and `cd9102_*` (mode D: the same with calls of event flows `evp` and `gev` at `sample`; seeds 9101, 9102, 120 asked) and `ck9202_*` (mode K: `if~` chains and constant
+// conditions, `prev~`s in the arms; seed 9202, 300 asked). The flows are the ones that the evaluator ended with an internal error for ("a local with no value") when the judgment of "late" in the walk of the calls of the arms asked
+// only for a `^name` and not for the bindings that one chooses; each runs in four configurations (`init` and `block` parameters) and two inputs `GS`, `GT`. The values are not written by hand: the harness takes the panics (the frame and the
+// place of the expression that is the first to panic, the order of the calls and of the saves of §11.3) and the values from the interpreter, which the evaluator must match (`flow_ref`); the marks are those of the interpreter.
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+const GT: [U32; 6] = [3, 1, 2, 4, 1, 6]
+const NONE: [U32; 0] = []
+const GK: U32 = 4
+
+flow ga(x: U32 at sample) -> U32 at sample { 100 / ((x + 5) % 6) }
+flow gb(x: U32 at sample) -> U32 at sample { 100 / ((x + 5) % 6) }
+flow gc(x: U32 at sample) -> U32 at sample { 100 / ((x + 4) % 6) }
+flow gd(x: U32 at sample) -> U32 at sample { x + 100 / ((x + 3) % 6) }
+flow gs(x: U32 at sample) -> U32 at sample {
+  let a = prev~(x)
+  100 / ((a + 4) % 6)
+}
+flow evp(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(100 / ((x + 5) % 6)) } else { None } }
+flow gev(x: U32 at sample) -> U32 at event { if x % 2 != 0 { Some(x) } else { None } }
+
+pub flow cc9001_0041(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((gc~(x + 2)) + ((match~ ^hs { v1 if (v1 == 8) && (^hi < 2) => (^hs + 1) + (v1 + 1), v2 if (^hs < 5) && (bl == 8) => (match~ ^hs { _ if v2 == 2 => 100 / ((0 + ^hs) % 6), v4 if v4 == 8 => 100 / ((5 + ^hs) % 6), _ => ga~(x + 1) }), v6 => (if~ (v6 > 0) && (x > 0) { gs~(x) } else { 100 / ((5 + ^hs) % 6) }) }))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cc9001_0041 c0" {
+  let _ = cc9001_0041.render(cc9001_0041.Config { j: 0 }, cc9001_0041.Params { bl: 0 }, GS, 8.0) //~ PANIC "cc9001_0041 c0"
+}
+
+test "cc9001_0041 c1" {
+  let _ = cc9001_0041.render(cc9001_0041.Config { j: 3 }, cc9001_0041.Params { bl: 12 }, GT, 8.0) //~ PANIC "cc9001_0041 c1"
+}
+
+test "cc9001_0041 c2" {
+  let _ = cc9001_0041.render(cc9001_0041.Config { j: 7 }, cc9001_0041.Params { bl: 3 }, GS, 8.0) //~ PANIC "cc9001_0041 c2"
+}
+
+test "cc9001_0041 c3" {
+  let _ = cc9001_0041.render(cc9001_0041.Config { j: 12 }, cc9001_0041.Params { bl: 7 }, GT, 8.0) //~ PANIC "cc9001_0041 c3"
+}
+
+pub flow cc9001_0097(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((((match~ bl { v1 if v1 > 0 => (match~ bl { _ if (j > 2) && (^hs == 5) => prev~((^hb + 3) + x), _ if bl == 0 => j + 0, v4 => v4 + 0 }), v5 if ^hs < 0 => (match~ v5 { v6 if v6 < 10 => ga~(x + 2), _ => prev~((^hb + 1) + x) }), _ => 100 / ((1 + ^hs) % 6) })) + (gc~(x + 2))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cc9001_0097 c0" {
+  let _ = cc9001_0097.render(cc9001_0097.Config { j: 0 }, cc9001_0097.Params { bl: 0 }, GS, 8.0) //~ PANIC "cc9001_0097 c0"
+}
+
+test "cc9001_0097 c1" {
+  let _ = cc9001_0097.render(cc9001_0097.Config { j: 3 }, cc9001_0097.Params { bl: 12 }, GT, 8.0) //~ PANIC "cc9001_0097 c1"
+}
+
+test "cc9001_0097 c2" {
+  let _ = cc9001_0097.render(cc9001_0097.Config { j: 7 }, cc9001_0097.Params { bl: 3 }, GS, 8.0) //~ PANIC "cc9001_0097 c2"
+}
+
+test "cc9001_0097 c3" {
+  let _ = cc9001_0097.render(cc9001_0097.Config { j: 12 }, cc9001_0097.Params { bl: 7 }, GT, 8.0) //~ PANIC "cc9001_0097 c3"
+}
+
+pub flow cc9002_0069(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ x { v1 if ^hb > 2 => (if~ ^hs > 5 { v1 + 0 } else { gc~(x) }), v2 => (match~ x { v3 if v3 > 5 => prev~((bl + 3) + x), _ if (bl > 2) || (v2 < 2) => prev~((100 / ((0 + ^hs) % 6)) + x), v5 => prev~((v5 + 1) + x) }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cc9002_0069 c0" {
+  let _ = cc9002_0069.render(cc9002_0069.Config { j: 0 }, cc9002_0069.Params { bl: 0 }, GS, 8.0) //~ PANIC "cc9002_0069 c0"
+}
+
+test "cc9002_0069 c1" {
+  let _ = cc9002_0069.render(cc9002_0069.Config { j: 3 }, cc9002_0069.Params { bl: 12 }, GT, 8.0) //~ PANIC "cc9002_0069 c1"
+}
+
+test "cc9002_0069 c2" {
+  let _ = cc9002_0069.render(cc9002_0069.Config { j: 7 }, cc9002_0069.Params { bl: 3 }, GS, 8.0) //~ PANIC "cc9002_0069 c2"
+}
+
+test "cc9002_0069 c3" {
+  let _ = cc9002_0069.render(cc9002_0069.Config { j: 12 }, cc9002_0069.Params { bl: 7 }, GT, 8.0) //~ PANIC "cc9002_0069 c3"
+}
+
+pub flow cc9002_0105(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ ^hs { v1 if ^hs == 2 => ((match~ j { _ if v1 > 8 => prev~((100 / ((1 + ^hs) % 6)) + x), _ => prev~((v1 + 3) + x) })) + ((match~ ^hs { _ if (^hb == 0) || (v1 < 10) => ga~(x + 1), _ if ^hs > 2 => gd~(x), _ => prev~((ga~(x + 1)) + x) })), v7 => (match~ ^hs { _ if (v7 < 5) && (^hs > 2) => (gc~(x + 1)) + (gs~(x + 1)), _ => gs~(x) }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cc9002_0105 c0" {
+  let _ = cc9002_0105.render(cc9002_0105.Config { j: 0 }, cc9002_0105.Params { bl: 0 }, GS, 8.0) //~ PANIC "cc9002_0105 c0"
+}
+
+test "cc9002_0105 c1" {
+  let _ = cc9002_0105.render(cc9002_0105.Config { j: 3 }, cc9002_0105.Params { bl: 12 }, GT, 8.0) //~ PANIC "cc9002_0105 c1"
+}
+
+test "cc9002_0105 c2" {
+  let _ = cc9002_0105.render(cc9002_0105.Config { j: 7 }, cc9002_0105.Params { bl: 3 }, GS, 8.0) //~ PANIC "cc9002_0105 c2"
+}
+
+test "cc9002_0105 c3" {
+  let _ = cc9002_0105.render(cc9002_0105.Config { j: 12 }, cc9002_0105.Params { bl: 7 }, GT, 8.0) //~ PANIC "cc9002_0105 c3"
+}
+
+pub flow cd9101_0037(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((if~ ^hb < 2 { (match~ x { v1 if ^hb == 5 => (if~ v1 < 8 { gb~(x + 1) } else { ga~(x + 2) }), _ => prev~((100 / ((1 + ^hs) % 6)) + x) }) } else { gs~(x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cd9101_0037 c0" {
+  let _ = cd9101_0037.render(cd9101_0037.Config { j: 0 }, cd9101_0037.Params { bl: 0 }, GS, 8.0) //~ PANIC "cd9101_0037 c0"
+}
+
+test "cd9101_0037 c1" {
+  let _ = cd9101_0037.render(cd9101_0037.Config { j: 3 }, cd9101_0037.Params { bl: 12 }, GT, 8.0) //~ PANIC "cd9101_0037 c1"
+}
+
+test "cd9101_0037 c2" {
+  let _ = cd9101_0037.render(cd9101_0037.Config { j: 7 }, cd9101_0037.Params { bl: 3 }, GS, 8.0) //~ PANIC "cd9101_0037 c2"
+}
+
+test "cd9101_0037 c3" {
+  let _ = cd9101_0037.render(cd9101_0037.Config { j: 12 }, cd9101_0037.Params { bl: 7 }, GT, 8.0) //~ PANIC "cd9101_0037 c3"
+}
+
+pub flow cd9101_0117(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ ^hs { v1 if v1 > 10 => prev~((gc~(x + 2)) + x), v2 => prev~(((match~ v2 { _ if ^hs > 0 => gc~(x), _ => (match~ j { _ if v2 > 8 => prev~(((gev~(x) at sample)) + x), _ => 100 / ((1 + ^hs) % 6) }) })) + x) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cd9101_0117 c0" {
+  let _ = cd9101_0117.render(cd9101_0117.Config { j: 0 }, cd9101_0117.Params { bl: 0 }, GS, 8.0) //~ PANIC "cd9101_0117 c0"
+}
+
+test "cd9101_0117 c1" {
+  let _ = cd9101_0117.render(cd9101_0117.Config { j: 3 }, cd9101_0117.Params { bl: 12 }, GT, 8.0) //~ PANIC "cd9101_0117 c1"
+}
+
+test "cd9101_0117 c2" {
+  let _ = cd9101_0117.render(cd9101_0117.Config { j: 7 }, cd9101_0117.Params { bl: 3 }, GS, 8.0) //~ PANIC "cd9101_0117 c2"
+}
+
+test "cd9101_0117 c3" {
+  let _ = cd9101_0117.render(cd9101_0117.Config { j: 12 }, cd9101_0117.Params { bl: 7 }, GT, 8.0) //~ PANIC "cd9101_0117 c3"
+}
+
+pub flow cd9102_0062(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~((((match~ ^hs { v1 if (x < 10) && (v1 > 5) => (match~ bl { v2 if v2 > 0 => prev~((100 / ((5 + ^hs) % 6)) + x), _ => ga~(x) }), v4 if v4 == 5 => (match~ j { v5 if x == 5 => v5 + 0, _ if (v4 < 2) && (j < 5) => prev~((v4 + 1) + x), _ => prev~((100 / ((1 + ^hs) % 6)) + x) }), _ => prev~((gc~(x + 2)) + x) })) + (gc~(x + 1))) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "cd9102_0062 c0" {
+  let _ = cd9102_0062.render(cd9102_0062.Config { j: 0 }, cd9102_0062.Params { bl: 0 }, GS, 8.0) //~ PANIC "cd9102_0062 c0"
+}
+
+test "cd9102_0062 c1" {
+  let _ = cd9102_0062.render(cd9102_0062.Config { j: 3 }, cd9102_0062.Params { bl: 12 }, GT, 8.0) //~ PANIC "cd9102_0062 c1"
+}
+
+test "cd9102_0062 c2" {
+  let _ = cd9102_0062.render(cd9102_0062.Config { j: 7 }, cd9102_0062.Params { bl: 3 }, GS, 8.0) //~ PANIC "cd9102_0062 c2"
+}
+
+test "cd9102_0062 c3" {
+  let _ = cd9102_0062.render(cd9102_0062.Config { j: 12 }, cd9102_0062.Params { bl: 7 }, GT, 8.0) //~ PANIC "cd9102_0062 c3"
+}
+
+pub flow ck9202_0120(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let q = prev~(((match~ bl { _ if ^hs == 5 => (match~ bl { _ if (x > 0) && (x == 5) => prev~(x), _ if (GK + 1) > 8 => prev~((prev~(x)) + x), _ => prev~((prev~(x)) + x) }), v5 => (match~ v5 { _ if GK > 2 => prev~(((GK + 1) + 0) + x), _ => j + 0 }) })) + x)
+  let hi: U32 = j
+  let hb: U32 = bl
+  let hs: U32 = x + j - x
+  q + (hi - hi) + (hb - hb) + (hs - hs)
+}
+
+test "ck9202_0120 c0" {
+  let _ = ck9202_0120.render(ck9202_0120.Config { j: 0 }, ck9202_0120.Params { bl: 0 }, GS, 8.0)
+}
+
+test "ck9202_0120 c1" {
+  let _ = ck9202_0120.render(ck9202_0120.Config { j: 3 }, ck9202_0120.Params { bl: 12 }, GT, 8.0)
+}
+
+test "ck9202_0120 c2" {
+  let _ = ck9202_0120.render(ck9202_0120.Config { j: 7 }, ck9202_0120.Params { bl: 3 }, GS, 8.0)
+}
+
+test "ck9202_0120 c3" {
+  let _ = ck9202_0120.render(ck9202_0120.Config { j: 12 }, ck9202_0120.Params { bl: 7 }, GT, 8.0)
+}

@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§11.5"]
+
+// W8-06 Uc2/f: the calls in the arms of a `match~` that a `^name` chooses are done where they are written, in the order of the arms (§11.3: the work of the call of an instance is done "呼び出しを書いた位置" "字面の順", whatever the arm chosen
+// at the end of the stage), also in the arms of a `match~` or an `if~` inside an arm that reads its binding. Each flow has several calls that panic in their bodies at the first frame (`x` = 1: `100 / (x - 1)` of `ga`, `gb` and `gc`), so what tells
+// the order is which of them is the first to panic: the first call written, `ga~(x)`, in every flow (the harness takes the place, the body of the call that is the first to panic, from the interpreter and holds the evaluator to it: `flow_ref`).
+//   qa: three arms, `ga~`, `gb~`, `gc~` in the order of the arms, chosen by `^hb` (the block parameter `bl` = 12: the first arm is taken: `v > 5`).
+//   qb: the arm that `v > 2` takes has an `if~ v > 3` of `ga~` and `gb~`, then the last arm `gc~`.
+//   qc: the same with an inner `match~ v`: `ga~`, `gb~` in the arm of the inner, `gc~` after it.
+//   qd: the inner `match~ ^hs` is chosen by a `^name` of its own.
+//   qe: a `par~` of two replicas of `ga~` in the arm, then `gc~`: the replicas in order, the first panics at the replica 0.
+
+const GS: [U32; 6] = [1, 2, 3, 4, 5, 6]
+
+flow ga(x: U32 at sample) -> U32 at sample { 100 / (x - 1) }
+flow gb(x: U32 at sample) -> U32 at sample { 100 / (x - 1) }
+flow gc(x: U32 at sample) -> U32 at sample { 100 / (x - 1) }
+
+pub flow qa(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 5 => ga~(x), v if v > 3 => gb~(x), _ => gc~(x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow qb(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 2 => (if~ v > 3 { ga~(x) } else { gb~(x) }), _ => gc~(x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow qc(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 2 => (match~ v { w if w > 3 => ga~(x), _ => gb~(x) }), _ => gc~(x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+pub flow qd(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 2 => (match~ ^hs { w if w > 3 => ga~(x), _ => gb~(x) }), _ => gc~(x) }) + x)
+  let hb: U32 = bl
+  let hs: U32 = x
+  q + (hb - hb) + (hs - hs)
+}
+
+pub flow qe(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+  let q = prev~((match~ ^hb { v if v > 2 => (par~ i in 0 ..< 2 { ga~(x) })[1], _ => gc~(x) }) + x)
+  let hb: U32 = bl
+  q + (hb - hb)
+}
+
+test "qa: the calls of three arms are done in the order of the arms" {
+  let _ = qa.render(qa.Params { bl: 12 }, GS, 8.0) //~ PANIC "qa: the calls of three arms are done in the order of the arms"
+}
+
+test "qb: the calls of the branches of the if~ in an arm, then the next arm" {
+  let _ = qb.render(qb.Params { bl: 12 }, GS, 8.0) //~ PANIC "qb: the calls of the branches of the if~ in an arm, then the next arm"
+}
+
+test "qc: the calls of the arms of the match~ in an arm, then the next arm" {
+  let _ = qc.render(qc.Params { bl: 12 }, GS, 8.0) //~ PANIC "qc: the calls of the arms of the match~ in an arm, then the next arm"
+}
+
+test "qd: the inner match~ chosen by a ^name of its own" {
+  let _ = qd.render(qd.Params { bl: 12 }, GS, 8.0) //~ PANIC "qd: the inner match~ chosen by a ^name of its own"
+}
+
+test "qe: the replicas of a par~ in an arm, then the next arm" {
+  let _ = qe.render(qe.Params { bl: 12 }, GS, 8.0) //~ PANIC "qe: the replicas of a par~ in an arm, then the next arm"
+}

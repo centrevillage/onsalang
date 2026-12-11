@@ -1,0 +1,46 @@
+# flow_ref 1 source=tests/spec/flow_semantics/late_arm_nested_branches_s1245.onsa tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
+@ r13: the if~ in the arm that ^hs chooses reads the binding of the arm
+render late_arm_nested_branches_s1245.r13 sr=0x41000000 in x=[3 1 2 4]
+out=[0 3 6 5]
+@ r14: the same with a match~ on the binding
+render late_arm_nested_branches_s1245.r14 sr=0x41000000 in x=[3 1 2 4]
+out=[0 3 6 5]
+@ r15: the condition is not evaluated with the default of an arm not taken
+render late_arm_nested_branches_s1245.r15 sr=0x41000000 in x=[3 4 5 6]
+out=[0 3 7 9]
+@ r16: three levels of bindings that a ^name chooses
+render late_arm_nested_branches_s1245.r16 sr=0x41000000 in x=[7 3 1 4 6]
+out=[0 7 12 7 6]
+@ r3 bl 12: the guard that reads ^hb takes the first arm, the inner match~ on x reads v2 and is not asked
+render late_arm_nested_branches_s1245.r3 sr=0x41000000 params bl=12 in x=[3 1 2 4]
+out=[0 7 3 5]
+@ r3 bl 0: the arm v2 takes its inner match~ on x
+render late_arm_nested_branches_s1245.r3 sr=0x41000000 params bl=0 in x=[3 1 2 4]
+out=[0 9 4 7]
+@ r4 bl 12: the inner match~ on the binding
+render late_arm_nested_branches_s1245.r4 sr=0x41000000 params bl=12 in x=[3 1 2 4]
+out=[0 7 3 5]
+@ r4 bl 0: the inner match~ on the binding takes its arm
+render late_arm_nested_branches_s1245.r4 sr=0x41000000 params bl=0 in x=[3 1 2 4]
+out=[0 9 4 7]
+@ r5 bl 12: the inner if~ on the binding
+render late_arm_nested_branches_s1245.r5 sr=0x41000000 params bl=12 in x=[3 1 2 4]
+out=[0 7 3 5]
+@ r5 bl 0: the inner if~ on the binding takes its branch
+render late_arm_nested_branches_s1245.r5 sr=0x41000000 params bl=0 in x=[3 1 2 4]
+out=[0 9 4 7]
+@ r8: the object is x and the guard reads ^hb
+render late_arm_nested_branches_s1245.r8 sr=0x41000000 params bl=12 in x=[3 1 2 4]
+out=[0 8 4 6]
+@ r10: calls in the inner if~ of the arm that ^hs chooses
+render late_arm_nested_branches_s1245.r10 sr=0x41000000 in x=[3 1 2 4]
+out=[0 8 5 7]
+@ r11 bl 12: calls in the inner match~ of the arm that ^hb chooses
+render late_arm_nested_branches_s1245.r11 sr=0x41000000 params bl=12 in x=[3 1 2 4]
+out=[0 7 3 5]
+@ r11 bl 3: the other arm of the inner match~
+render late_arm_nested_branches_s1245.r11 sr=0x41000000 params bl=3 in x=[3 1 2 4]
+out=[0 8 4 6]
+@ r11 bl 2: the last arm of the outer match~
+render late_arm_nested_branches_s1245.r11 sr=0x41000000 params bl=2 in x=[3 1 2 4]
+out=[0 9 5 7]

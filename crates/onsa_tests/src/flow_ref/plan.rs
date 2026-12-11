@@ -346,14 +346,14 @@ impl Reg<'_> {
                     self.walk(known, *c, g, p, out)?;
                     let (cc, late) = (cond_clock_in(&mut self.asked, &body, known, root, *c)?, self.is_late(*c));
                     g = after(g, cc);
-                    // Whether a later branch holds a part matters to a constant condition only (the walk of the later branches is for no other).
-                    let mut under = false;
-                    if cc == Clock::Const && g <= self.here {
+                    // Whether a later branch holds a part matters to a constant condition this stage reaches only (the walk of the later branches is for no other).
+                    let (held, mut under) = (cc == Clock::Const && g <= self.here, false);
+                    if held {
                         for (x, _) in &links[n + 1..] {
                             under = under || self.holds_part(known, *x, g, path)?;
                         }
                     }
-                    if g > self.here || (cc == Clock::Const && !under) {
+                    if g > self.here || (held && !under) {
                         break;
                     }
                     if !late && !self.late(p) {
