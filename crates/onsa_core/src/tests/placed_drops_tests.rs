@@ -425,3 +425,57 @@ fn copy_fork(c: Bool, xa: [U32; 2], xb: [U32; 2], i: U32) -> U32 {\n  (if c { xa
         assert_eq!(body_of(&m, name), want, "{name}");
     }
 }
+
+/// W8-06 U9h/t (R-576, S-1322): the argument of a call that is a `move` of
+/// a path (a name, a field), where a later argument exits (`?`), stays the
+/// operand of the call in the Core normalized: the call takes it where it is
+/// (`move move w`), and the later argument, named before the call as `__w`
+/// (§3.5: left to right, all before the call), is the one that waits; an
+/// exit in it drops what the call has not taken yet (§12.2, §5.4). Of a
+/// later argument that reads only (`o?`), and of one that writes another
+/// place (`v`); of a name, a field, and a receiver; with no exit in the
+/// later argument there is nothing to wait for and no name at all. No `let`
+/// takes the path out first (`let __w: W = move w`).
+#[test]
+fn a_move_argument_written_as_a_path_stays_the_operand_of_the_call() {
+    let src = "pub struct H {\n  b: Buf[F32],\n  n: U32,\n}\npub struct W {\n  h: H,\n  buf: Buf[F32],\n}\n\
+impl W {\n  pub fn fin(move self, k: U32) -> U32 uses {Alloc} {\n    self.buf.len() * 100 + k\n  }\n}\n\
+fn mk(n: U32) -> W uses {Alloc} {\n  W { h: H { b: Buf.zeroed(n), n: n }, buf: Buf.zeroed(n) }\n}\n\
+fn consume(move w: W, k: U32) -> U32 uses {Alloc} {\n  w.buf.len() * 100 + k\n}\n\
+fn consume_h(move h: H, k: U32) -> U32 uses {Alloc} {\n  h.b.len() * 100 + k\n}\n\
+fn read_only(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {\n  var w = mk(n)\n  Some(consume(move w, o?))\n}\n\
+fn writes_other(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {\n  var w = mk(n)\n  var v = 0\n  \
+Some(consume(move w, { v = 3\n    o? + v }))\n}\n\
+fn field_read_only(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {\n  var w = mk(n)\n  Some(consume_h(move w.h, o?))\n}\n\
+fn field_writes_other(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {\n  var w = mk(n)\n  var v = 0\n  \
+Some(consume_h(move w.h, { v = 4\n    o? + v }))\n}\n\
+fn receiver(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {\n  var w = mk(n)\n  Some(w.fin(o?))\n}\n\
+fn no_exit(n: U32) -> U32 uses {Alloc} {\n  var w = mk(n)\n  var v = 0\n  consume(move w, { v = 3\n    v })\n}\n";
+    let m = super::core(src);
+    // The call takes the path as it is, the later argument named before it, and nothing names the path.
+    for (name, call) in [
+        ("t.read_only", "Some(t.consume(move move w, __w))"),
+        ("t.writes_other", "Some(t.consume(move move w, __w))"),
+        ("t.field_read_only", "Some(t.consume_h(move move w.0, __w))"),
+        ("t.field_writes_other", "Some(t.consume_h(move move w.0, __w))"),
+        ("t.receiver", "Some(t.W.fin(move move w, __w))"),
+    ] {
+        let b = body_of(&m, name);
+        let named = b.find("let __w: U32 = ").zip(b.find(call));
+        assert!(
+            named.is_some_and(|(later, at)| later < at),
+            "{name}: the later argument is named before the call: {b}"
+        );
+        assert!(!b.contains("= move w") && !b.contains("let __w: t.") && !b.contains("let __w@"), "{name}: {b}");
+        // The exit of the later argument drops the value the call has not taken.
+        let none = if name.contains("field") { "drop w.0 via __drop." } else { "drop w via __drop." };
+        assert!(b.contains(&format!("None => {{; {none}")), "{name}: {b}");
+    }
+    // The part the path leaves is dropped where the path is taken out, before the later argument.
+    let b = body_of(&m, "t.field_read_only");
+    assert!(b.contains("drop w.1; let __w: U32 = switch o"), "{b}");
+    assert_eq!(
+        body_of(&m, "t.no_exit"),
+        "let w: t.W = t.mk(n); let v: U32 = 0:U32; v = 3:U32; t.consume(move move w, v)"
+    );
+}

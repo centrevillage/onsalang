@@ -242,9 +242,12 @@ pub const MAX_CALL_DEPTH: u32 = 128;
 /// the `const`s in the order of their dependencies, with no recursion.
 pub const STACK_RESERVE: usize = 4 << 20;
 
-/// The most stack the interpreter takes a Core node, in every build: a
-/// level of the most expensive kind in the table of [`MAX_CALL_DEPTH`] is
-/// one or two nodes and takes up to 0.8 K.
+/// The most stack the interpreter takes a Core node: a level of the most
+/// expensive kind in the table of [`MAX_CALL_DEPTH`] is one or two nodes and
+/// takes up to 0.8 K, in the release build and in the dev profile with
+/// `onsa_interp` at `opt-level = 1` (`Cargo.toml`). Without that `opt-level`
+/// the debug build takes up to 5.1 K a level, and this value does not hold
+/// ([`STACK_RESERVE`]); the assert below ties the numbers, not that.
 pub const STACK_PER_NODE: usize = 820;
 
 // The reserve is a part of the stack of a command, and holds a stretch of

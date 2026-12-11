@@ -55,6 +55,9 @@ pub const SAMPLED: &[&str] = &[
     "overwrite_two_indices_run",
 ];
 
+/// The end of the record of a test that passed (its failure, `None`).
+pub const PASSED: &str = " None";
+
 /// What [`compare`] found of a case that differs in no record.
 #[derive(Debug)]
 pub enum Compared {
@@ -68,11 +71,18 @@ pub enum Compared {
 /// [`Compared`], or `Err` how they differ (an internal error of either
 /// lowering too). Run it on the stack of a command (`onsa_diag::stack`, R-05).
 pub fn compare(path: &str, input: PackageInput) -> Result<Compared, String> {
+    Ok(records(path, input)?.map_or(Compared::Checked, |r| Compared::Ran(r.len())))
+}
+
+/// [`compare`], of the records the tests of both give (the same): `None`
+/// where the check reports a diagnostic; a record of a test that passed ends
+/// in [`PASSED`].
+pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, String> {
     let mut loaded = Loaded::from_input(input).map_err(|e| format!("{path}: {e}"))?;
     let analyzed =
         onsa_driver::analyze_loaded(&mut loaded).map_err(|e| format!("{path}: {}", e.render(&loaded.sources)))?;
     if !analyzed.diagnostics.is_empty() {
-        return Ok(Compared::Checked);
+        return Ok(None);
     }
     let run = |skip_normalize| {
         let opts = onsa_core::LowerOptions { skip_normalize, ..Default::default() };
@@ -102,5 +112,5 @@ pub fn compare(path: &str, input: PackageInput) -> Result<Compared, String> {
         let differ: Vec<_> = normal.iter().zip(&before).filter(|(a, b)| a != b).collect();
         return Err(format!("{path}: {} and {} records; (normalized, before) {differ:#?}", normal.len(), before.len()));
     }
-    Ok(Compared::Ran(normal.len()))
+    Ok(Some(normal))
 }

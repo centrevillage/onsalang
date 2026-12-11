@@ -1,0 +1,220 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.2", "§7", "§3.5", "§5.4", "§12.2"]
+
+// W8-06 U9h/t (R-593), the forms around values/arg_tail_move_rewrite_exit_run.onsa that its file does not run, in S-1329 (a) (a `move` at the end of a block in one argument and a write-back of the
+// whole in a later argument do not overlap: changes in two arguments, neither the place of an argument). Before U9g these ended in an internal error of the lowering (V-11 or
+// V-21). §3.5: the arguments are evaluated from left to right and all of them before the call, so the first argument takes the old value out of `w` (`w` is usable again once it is written whole, §5.2), the later
+// argument writes the new value `mk(5)` into `w`, and the call (or the literal) takes the old value. `mk(n)` makes a `W` whose buffers have `n` elements, `consume(w, k)` gives `100 * <the length of its buffer> + k`.
+// §12.2 and §5.4: a value that waits for a later operand is dropped once when an early exit (`?`, `return`) leaves, the old value (it is not given yet) and the new value of `w` too. The interpreter's count of the
+// `Buf`s that are not dropped is 0 after each test, and a value dropped twice is an internal error. Every function is run on the way through the exit and on the way that does not. Every value is worked out by hand.
+
+pub struct H {
+  b: Buf[F32],
+  n: U32,
+}
+
+pub struct W {
+  h: H,
+  buf: Buf[F32],
+  n: U32,
+}
+
+impl W {
+  pub fn go(move self, o: Option[U32]) -> Option[U32] uses {Alloc} {
+    var w = move self
+    Some(consume({ move w }, {
+      w = mk(5)
+      o?
+    }))
+  }
+}
+
+pub fn mkh(n: U32) -> H uses {Alloc} {
+  H { b: Buf.zeroed(n), n: n }
+}
+
+pub fn mk(n: U32) -> W uses {Alloc} {
+  W { h: mkh(n), buf: Buf.zeroed(n), n: n }
+}
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} {
+  w.buf.len() * 100 + k
+}
+
+pub fn consume22(move a: W, move b: W) -> U32 uses {Alloc} {
+  a.buf.len() * 100 + b.buf.len()
+}
+
+pub fn consume_h(move h: H, k: U32) -> U32 uses {Alloc} {
+  h.b.len() * 100 + k
+}
+
+pub fn plus1(k: U32) -> U32 {
+  k + 1
+}
+
+pub fn show(o: Option[U32]) -> U32 {
+  match o {
+    Some(v) => v,
+    None => 9999,
+  }
+}
+
+pub enum E {
+  P(W, U32),
+  Q,
+}
+
+pub struct Z {
+  a: W,
+  k: U32,
+}
+
+// ----------------------------------------------------------------------
+
+// the new `w` that the later argument writes is moved by the second argument: the call takes the old value (n elements) and the new one (5): Some(1) gives 100 * n + 5
+pub fn two_moves(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume22({ move w }, {
+    w = mk(5)
+    let _ = o?
+    move w
+  }))
+}
+
+// a field of the block that moves: the call takes the `h` of the old value (n elements), the new `w` stays: Some(1) gives 100 * n + 1
+pub fn field_of_block(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume_h(({ move w }).h, {
+    w = mk(5)
+    o?
+  }))
+}
+
+// an arm that leaves in the first argument: c false returns None before the later argument runs, `w` dropped by the exit; c true gives 100 * n + 1 for Some(1)
+pub fn if_return_arm(n: U32, c: Bool, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume(if c { move w } else { return None }, {
+    w = mk(5)
+    o?
+  }))
+}
+
+// the same in an arm of a `match`: the value of the arm that does not leave is 100 * n + 1 for Some(1) of both
+pub fn match_return_arm(n: U32, p: Option[U32], o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume(match p {
+    Some(_) => move w,
+    None => { return None },
+  }, {
+    w = mk(5)
+    o?
+  }))
+}
+
+// the later argument is in the argument of a call: Some(1) gives 100 * n + (1 + 1)
+pub fn nested_call(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  Some(consume({ move w }, plus1({
+    w = mk(5)
+    o?
+  })))
+}
+
+// the same through a function value: Some(1) gives 100 * n + (1 + 1)
+pub fn value_call(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  let g = fn(k: U32) -> U32 uses {Alloc} { k + 1 }
+  var w = mk(n)
+  Some(consume({ move w }, g.({
+    w = mk(5)
+    o?
+  })))
+}
+
+// the first argument is an element of a tuple that the later argument writes whole: Some(1) gives 100 * n + 1
+pub fn tuple_element(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var p = (mk(n), 1)
+  Some(consume({ move p.0 }, {
+    p = (mk(5), 2)
+    o?
+  }))
+}
+
+// the literals that take the value (an enum variant, a struct, an array): the first takes the old value (n elements), the later operand writes the new one and exits or gives k
+pub fn variant_payload(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  let e = E.P({ move w }, {
+    w = mk(5)
+    o?
+  })
+  match e {
+    E.P(a, k) => Some(a.buf.len() * 100 + k),
+    E.Q => None,
+  }
+}
+
+pub fn struct_literal(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  let z = Z {
+    a: { move w },
+    k: {
+      w = mk(5)
+      o?
+    },
+  }
+  Some(z.a.buf.len() * 100 + z.k)
+}
+
+// the second element moves the new value that the second writes: (n elements, 5 elements) gives 100 * n + 5
+pub fn array_literal(n: U32, o: Option[U32]) -> Option[U32] uses {Alloc} {
+  var w = mk(n)
+  let a = [{ move w }, {
+    w = mk(5)
+    let _ = o?
+    move w
+  }]
+  Some(a[0].buf.len() * 100 + a[1].buf.len())
+}
+
+test "the new value written back is moved by the second argument" {
+  assert show(two_moves(2, Some(1))) == 205
+  assert show(two_moves(3, Some(1))) == 305
+  assert show(two_moves(2, None)) == 9999
+}
+
+test "a field of the block that moves and a write-back" {
+  assert show(field_of_block(2, Some(1))) == 201
+  assert show(field_of_block(3, Some(2))) == 302
+  assert show(field_of_block(2, None)) == 9999
+}
+
+test "an arm of the first argument that leaves" {
+  assert show(if_return_arm(2, true, Some(1))) == 201
+  assert show(if_return_arm(2, true, None)) == 9999
+  assert show(if_return_arm(2, false, Some(1))) == 9999
+  assert show(match_return_arm(3, Some(0), Some(1))) == 301
+  assert show(match_return_arm(3, Some(0), None)) == 9999
+  assert show(match_return_arm(3, None, Some(1))) == 9999
+}
+
+test "the later argument is in a call, through a function value, in a tuple" {
+  assert show(nested_call(2, Some(1))) == 202
+  assert show(nested_call(2, None)) == 9999
+  assert show(value_call(3, Some(1))) == 302
+  assert show(value_call(3, None)) == 9999
+  assert show(tuple_element(2, Some(1))) == 201
+  assert show(tuple_element(2, None)) == 9999
+  assert show(mk(2).go(Some(1))) == 201
+  assert show(mk(2).go(None)) == 9999
+}
+
+test "the literals of a variant, a struct and an array" {
+  assert show(variant_payload(2, Some(1))) == 201
+  assert show(variant_payload(2, None)) == 9999
+  assert show(struct_literal(3, Some(2))) == 302
+  assert show(struct_literal(3, None)) == 9999
+  assert show(array_literal(2, Some(1))) == 205
+  assert show(array_literal(2, None)) == 9999
+}

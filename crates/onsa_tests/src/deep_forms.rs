@@ -15,15 +15,16 @@
 //! other change. The Core depth of a form ([`item_depth`]) is counted by
 //! `onsa_core::item_depths`, as V-22 does.
 
-/// The depth limit of source (§2.5).
-pub const SOURCE_LIMIT: usize = 256;
+/// The depth limit of source (§2.5), the parser's.
+pub const SOURCE_LIMIT: usize = onsa_syntax::parser::NESTING_LIMIT as usize;
 
 /// The line of the net: the Core of a form may take this many nodes for each
 /// level of its source, and [`BASE_NODES`] besides (R-592: the limit of V-22 is
 /// 16 a level; the line is one under the most the forms need now).
 pub const LINE_NODES_A_LEVEL: usize = 12;
-/// The nodes a function takes besides its levels.
-pub const BASE_NODES: usize = 128;
+/// The nodes a function takes besides its levels: what the limit of V-22 has
+/// over [`onsa_core::NODES_PER_LEVEL`] for each level of [`SOURCE_LIMIT`].
+pub const BASE_NODES: usize = onsa_core::CORE_DEPTH_LIMIT as usize - onsa_core::NODES_PER_LEVEL as usize * SOURCE_LIMIT;
 
 /// A function or a flow.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
