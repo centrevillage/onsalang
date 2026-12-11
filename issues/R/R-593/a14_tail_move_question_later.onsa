@@ -1,0 +1,149 @@
+pub struct W {
+  buf: Buf[F32],
+  n: U32,
+}
+impl W {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} { self.buf.len() * 100 + k }
+  pub fn finf(move self, x: F32) -> F32 uses {Alloc} { x }
+  pub fn bumpm(inout self, k: U32) -> U32 {
+    self.n = self.n + k
+    k
+  }
+}
+pub struct W2 {
+  a: Buf[F32],
+  b: Buf[F32],
+}
+impl W2 {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} { self.a.len() * 100 + k }
+}
+pub struct W3 {
+  a: W,
+  b: Buf[F32],
+}
+impl W3 {
+  pub fn fin(move self, k: U32) -> U32 uses {Alloc} { self.b.len() * 100 + k }
+}
+pub struct G[T: ?Dup] {
+  a: Buf[F32],
+  t: T,
+}
+pub struct H[T: ?Dup] {
+  g: G[T],
+  m: Buf[F32],
+}
+pub struct Pair {
+  a: W,
+  n: U32,
+}
+pub type WA = W2
+
+pub fn consume(move w: W, k: U32) -> U32 uses {Alloc} { w.buf.len() * 100 + k }
+pub fn consume_b(move b: Buf[F32], k: U32) -> U32 uses {Alloc} { b.len() * 100 + k }
+pub fn consume_bf(move b: Buf[F32], x: F32) -> F32 uses {Alloc} { x }
+pub fn len_of(b: Buf[F32]) -> U32 { b.len() }
+pub fn sum2(s: Span[F32]) -> F32 { s[0] + s[1] }
+pub fn one[T: ?Dup](t: T) -> U32 { 1 }
+pub fn gadd(a: U32, k: U32) -> U32 { a + k }
+pub fn mk() -> W uses {Alloc} { W { buf: Buf.zeroed(2), n: 0 } }
+pub fn mk2() -> W2 uses {Alloc} { W2 { a: Buf.zeroed(2), b: Buf.zeroed(3) } }
+pub fn mkb() -> Buf[F32] uses {Alloc} { Buf.zeroed(4) }
+pub fn pass_t[T](move t: T, k: U32) -> T { t }
+
+pub fn idw(move w: W) -> W uses {Alloc} { w }
+pub fn take2(move a: W, move b: W) -> U32 uses {Alloc} { a.buf.len() * 100 + b.buf.len() }
+pub fn bump(inout w: W) -> U32 {
+  w.n = w.n + 1
+  1
+}
+pub fn rd(w: W, k: U32) -> U32 { w.buf.len() * 100 + k }
+pub fn rdn(k: U32, w: W) -> U32 { w.buf.len() * 100 + k }
+pub fn io(inout w: W, k: U32) -> U32 {
+  w.n = w.n + k
+  w.buf.len() * 100 + k
+}
+pub fn ion(k: U32, inout w: W) -> U32 {
+  w.n = w.n + k
+  w.buf.len() * 100 + k
+}
+pub fn consume_r(k: U32, move w: W) -> U32 uses {Alloc} { w.buf.len() * 100 + k }
+pub fn ct[T: ?Dup](move t: T, k: U32) -> U32 uses {Alloc} { k }
+pub fn nn(inout n: U32) -> U32 {
+  n = n + 10
+  n
+}
+pub fn add2(a: U32, b: U32) -> U32 { a * 100 + b }
+pub fn rdb(b: Buf[F32], k: U32) -> U32 { b.len() * 100 + k }
+pub fn mkw(k: U32) -> W uses {Alloc} { W { buf: Buf.zeroed(k), n: 0 } }
+pub fn idb(move b: Buf[F32]) -> Buf[F32] uses {Alloc} { b }
+pub fn bumpb(inout b: Buf[F32]) -> U32 { 1 }
+pub fn fw_mm(move x: W, move y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_mi(move x: W, inout y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_mb(move x: W, y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_mu(move x: W, y: U32) -> U32 uses {Alloc} { x.buf.len() * 100 + y }
+pub fn fw_im(inout x: W, move y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_ii(inout x: W, inout y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_ib(inout x: W, y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_iu(inout x: W, y: U32) -> U32 uses {Alloc} { x.buf.len() * 100 + y }
+pub fn fw_bm(x: W, move y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_bi(x: W, inout y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_bb(x: W, y: W) -> U32 uses {Alloc} { x.buf.len() * 100 + y.buf.len() }
+pub fn fw_bu(x: W, y: U32) -> U32 uses {Alloc} { x.buf.len() * 100 + y }
+pub fn fw_um(x: U32, move y: W) -> U32 uses {Alloc} { x * 100 + y.buf.len() }
+pub fn fw_ui(x: U32, inout y: W) -> U32 uses {Alloc} { x * 100 + y.buf.len() }
+pub fn fw_ub(x: U32, y: W) -> U32 uses {Alloc} { x * 100 + y.buf.len() }
+pub fn fw_uu(x: U32, y: U32) -> U32 uses {Alloc} { x * 100 + y }
+pub fn fb_mm(move x: Buf[F32], move y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_mi(move x: Buf[F32], inout y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_mb(move x: Buf[F32], y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_mu(move x: Buf[F32], y: U32) -> U32 uses {Alloc} { x.len() * 100 + y }
+pub fn fb_im(inout x: Buf[F32], move y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_ii(inout x: Buf[F32], inout y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_ib(inout x: Buf[F32], y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_iu(inout x: Buf[F32], y: U32) -> U32 uses {Alloc} { x.len() * 100 + y }
+pub fn fb_bm(x: Buf[F32], move y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_bi(x: Buf[F32], inout y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_bb(x: Buf[F32], y: Buf[F32]) -> U32 uses {Alloc} { x.len() * 100 + y.len() }
+pub fn fb_bu(x: Buf[F32], y: U32) -> U32 uses {Alloc} { x.len() * 100 + y }
+pub fn fb_um(x: U32, move y: Buf[F32]) -> U32 uses {Alloc} { x * 100 + y.len() }
+pub fn fb_ui(x: U32, inout y: Buf[F32]) -> U32 uses {Alloc} { x * 100 + y.len() }
+pub fn fb_ub(x: U32, y: Buf[F32]) -> U32 uses {Alloc} { x * 100 + y.len() }
+pub fn fb_uu(x: U32, y: U32) -> U32 uses {Alloc} { x * 100 + y }
+pub fn ca(move a: [W; 2], k: U32) -> U32 uses {Alloc} { a[0].buf.len() * 100 + k }
+pub fn f3(move a: W, k: U32, b: W) -> U32 uses {Alloc} { a.buf.len() * 100 + k * 10 + b.buf.len() }
+
+impl W {
+  pub fn pass(move self) -> W uses {Alloc} { self }
+  pub fn len(self) -> U32 { self.buf.len() }
+}
+pub fn tm(move m: U32, k: U32) -> U32 { m * 100 + k }
+pub fn opt_w(c: Bool) -> Option[W] uses {Alloc} { if c { Some(mk()) } else { None } }
+pub fn app(f: fn!() -> U32, k: U32) -> U32 { f.() * 100 + k }
+pub fn appm(move w: W, f: fn!() -> U32) -> U32 uses {Alloc} { w.buf.len() * 100 + f.() }
+pub fn sum_a(a: [U32; 2], k: U32) -> U32 { a[0] * 10000 + a[1] * 100 + k }
+pub fn pair_len(move p: Pair, k: U32) -> U32 uses {Alloc} { p.a.buf.len() * 100 + p.n * 10 + k }
+pub fn tup_len(move p: (W, U32)) -> U32 uses {Alloc} { p.0.buf.len() * 100 + p.1 }
+pub fn opt_len(move o: Option[W], k: U32) -> U32 uses {Alloc} {
+  match move o {
+    Some(w) => w.buf.len() * 100 + k,
+    None => k,
+  }
+}
+
+fn q14(c: Bool) -> Option[U32] uses {Alloc} {
+  var w = mk()
+  let o: Option[U32] = if c { Some(1) } else { None }
+  Some(consume({ move w }, {
+    w = mkw(5)
+    o?
+  }))
+}
+pub fn a14_tail_move_question_later(c: Bool) -> U32 uses {Alloc} {
+  match q14(c) {
+    Some(n) => n,
+    None => 7,
+  }
+}
+test "t" {
+  assert a14_tail_move_question_later(true) == 99999
+}
