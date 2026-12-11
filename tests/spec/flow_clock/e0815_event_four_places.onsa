@@ -3,7 +3,7 @@
 // spec = ["§11.3", "§11.4", "§11.10", "§11.11", "§18.1"]
 
 // W7-11 U1b/t, S-563 (spec §11.11: "四つの所（組込みの遅延の第 1 引数、帰還の輪、`reset_if~` の条件、イベントの出力の式）では、`at` の下に無いイベントの値が周期の刻みのクロックの値と混ざると E0815"、"値は `let`・`rt fn` の結果・
-// `if` / `match`・struct・配列・タプルのリテラルを通して追い（フィールドを分けて追わない）"): an event value with no `at` over it meets a periodic value in a place where the clock decides when the state ticks, the loop is stepped, the state is
+// `if` / `match`（`~` の付いた形も）・腕の束縛（対象とその腕までのガード）・struct・配列・タプルのリテラルを通して追い（フィールドを分けて追わない）"): an event value with no `at` over it meets a periodic value in a place where the clock decides when the state ticks, the loop is stepped, the state is
 // reset or the event is given out: E0815 at the line of the place, through a `let`, an `rt fn`, a `match`, a struct, an array and a tuple, and the length of a `vdelay~` of an event that is a periodic value. The same sums are no error outside the places (event_four_places_accepted.onsa). The candidates of the
 // delay are in e0815_event_delay_*candidates_clean.onsa; the other places promise none. One error per flow (P-01). `m` is an event, `bend` and `x` are `sample` inputs, `l4` is `sample / 4`.
 

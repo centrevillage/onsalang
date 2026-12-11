@@ -172,6 +172,29 @@
 //   { call = "fn", args = { a = 4 }, status = 1 },
 //   { call = "fn", args = { a = 8 }, status = 1 },
 // ]
+// # a call that has the whole struct `inout` and writes the key (`p.a` is 20 after it): the read of `xs[p.a]` after the guard `p.a < 8` is out of range for every `a` under 8
+// [[test.host]]
+// name = "c: kill_struct_inout: a call that has the whole struct 'inout' and writes the key ('p.a' is 20 after it)"
+// target = "host"
+// fn = "index_guard_kills_c.kill_struct_inout"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 1 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+//   { call = "fn", args = { a = 4294967295 }, status = 0, result = 500 },
+// ]
+// # two loops under the guard: the first reads and then moves the index by 4, the second writes nothing (0 reads 100 and 104, 3 reads 103 and 107, 4 and 7 read the second turn out of range)
+// [[test.host]]
+// name = "c: kill_two_loops: two loops under the guard: the first reads and then moves the index by 4, the second writes nothing"
+// target = "host"
+// fn = "index_guard_kills_c.kill_two_loops"
+// steps = [
+//   { call = "fn", args = { a = 0 }, status = 0, result = 206 },
+//   { call = "fn", args = { a = 3 }, status = 0, result = 212 },
+//   { call = "fn", args = { a = 4 }, status = 1 },
+//   { call = "fn", args = { a = 7 }, status = 1 },
+//   { call = "fn", args = { a = 8 }, status = 0, result = 500 },
+// ]
 
 fn ramp[const N: U32]() -> [U32; N] {
   var t: [U32; N] = [0; N]
@@ -373,6 +396,38 @@ pub fn then_arm_writes_else_arm_empty(a: U32) -> U32 {
   xs[i]
 }
 
+fn set_a(inout p: P) { p.a = 20 }
+
+@export
+pub fn kill_struct_inout(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var p = P { a: a, b: 0 }
+  if p.a < 8 {
+    set_a(inout p)
+    xs[p.a]
+  } else {
+    500
+  }
+}
+
+@export
+pub fn kill_two_loops(a: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var i = a
+  var s: U32 = 500
+  if i < 8 {
+    s = 0
+    for _ in 0 ..< 2 {
+      s = s + xs[i]
+      i = i + 4
+    }
+    for _ in 0 ..< 2 {
+      s = s + 1
+    }
+  }
+  s
+}
+
 test "index_guard_kills_c: values 1" {
   assert kill_assign(6) == 107
   assert kill_assign(8) == 500
@@ -419,6 +474,14 @@ test "index_guard_kills_c: values 3" {
   assert else_arm_writes_then_goes_on(7) == 107
   assert else_arm_writes_then_goes_on(8) == 500
   assert then_arm_writes_else_arm_empty(3) == 107
+}
+
+test "index_guard_kills_c: values 4" {
+  assert kill_struct_inout(8) == 500
+  assert kill_struct_inout(4294967295) == 500
+  assert kill_two_loops(0) == 206
+  assert kill_two_loops(3) == 212
+  assert kill_two_loops(8) == 500
 }
 
 test "kill_assign(7) panics" {
@@ -475,4 +538,20 @@ test "then_arm_writes_else_arm_empty(4) panics" {
 
 test "then_arm_writes_else_arm_empty(8) panics" {
   let _ = then_arm_writes_else_arm_empty(8) //~ PANIC "then_arm_writes_else_arm_empty(8) panics"
+}
+
+test "kill_struct_inout(0) panics" {
+  let _ = kill_struct_inout(0) //~ PANIC "kill_struct_inout(0) panics"
+}
+
+test "kill_struct_inout(7) panics" {
+  let _ = kill_struct_inout(7) //~ PANIC "kill_struct_inout(7) panics"
+}
+
+test "kill_two_loops(4) panics" {
+  let _ = kill_two_loops(4) //~ PANIC "kill_two_loops(4) panics"
+}
+
+test "kill_two_loops(7) panics" {
+  let _ = kill_two_loops(7) //~ PANIC "kill_two_loops(7) panics"
 }

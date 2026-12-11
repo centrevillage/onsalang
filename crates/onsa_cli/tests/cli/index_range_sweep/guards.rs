@@ -6,7 +6,10 @@
 //! a `then` or an `else` arm, after an arm that leaves by `return`, `panic`, `break` or `continue`, after an `assert`, the right operand of `&&` and of `||`, the condition of a `while`, an `if` value, an `if` value that is the index,
 //! the arm that goes on after an `else` that returns), the *key* (`Key`: a local variable, a field of a struct, the length of a `Span`, the length of a `slice`, the literal 3 where the slice has 2 to 4) and the *kill* between the
 //! guard and the read (`KILLS`: nothing, an assignment, an `inout` call, a whole assignment, a write of another variable, a write in an inner loop that may run no turn, after the read in the loop that reads, in the end of a `for`,
-//! in the condition of a `while`, in the right operand of the guard). A kill that writes the key makes the guard say nothing of what is read: the compiler must not take the check away.
+//! in the condition of a `while`, in the right operand of the guard; for the field key, a call that has the whole struct `inout` and writes the key, or only the other field). A kill that writes the key makes the guard say nothing of what is read: the compiler must not take the check away.
+//! W8-20 U1-2/t2 adds the forms the plan found missing: by hand, the whole struct and the whole tuple `inout`, the path of a field of a field (`q.p.a` under `inout q.p`, `inout q`, `inout q.r`), the read after an `if` and a `while` whose
+//! condition is a `&&` or a `||`, two loops in a function and loops in a loop (`HANDS`); a loop that writes 14 to 17 variables and the key, around the limit of the scan of a loop (`loop_form`); and forms drawn from a generator
+//! with fixed seeds over the same model (`drawn.rs`: chains of guards, arms that leave, `assert`, `match`, `if` values, `while`, `for`, kills).
 //!
 //! The model (`E::eval`, `C::eval`, `S::exec`) is written from §3.4 (a `+` that does not fit a `U32` panics) and §3.5 (the order, the arms that are taken) over the tree that the source is printed from. It says for each `(i0, j0, l)` of the
 //! grid (`0`, `N - 1`, `N`, `N + 1`, the top of the type) the value the function returns, or a panic. The forms of `HANDS` give their model as a function (the forms of the repairs of the plan). A failure is an internal error (the
@@ -18,6 +21,8 @@ use std::fmt::Write as _;
 use crate::slow_written_forms::run_texts;
 use crate::test_support::{Out, diagnostics, doc_of, str_of, tests_of};
 
+mod drawn;
+
 const TOP: u64 = u32::MAX as u64;
 /// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 12 before the rules of W8-20 U1-2 (those of `ramp`), 59 after
 /// (the test prints it: `cargo test -p onsa_cli --test cli index_range_sweep::guards -- --nocapture`).
@@ -26,6 +31,8 @@ const KEY: usize = 0;
 const OTH: usize = 1;
 const CNT: usize = 2;
 const ACC: usize = 3;
+const PA: usize = 4;
+const PB: usize = 5;
 
 // ---- the model
 
@@ -33,28 +40,32 @@ const ACC: usize = 3;
 #[rustfmt::skip]
 enum X { Panic, Ret(u64), Brk, Cnt }
 
-/// The state of a run: the variables (the key, the other, `c`, `s`), `j0`, the length and the offset of the table that is read, the turns left to a `while`.
+/// The state of a run: the variables (the key, the other, `c`, `s`, `p.a`, `p.b`), `j0`, the length and the offset of the table that is read, the turns left to a `while`.
 #[rustfmt::skip]
-struct M { v: [u64; 4], j0: u64, len: u64, base: u64, fuel: u32 }
+struct M { v: [u64; 6], j0: u64, len: u64, base: u64, fuel: u32 }
 
 fn add(a: u64, b: u64) -> Result<u64, X> {
     if a + b > TOP { Err(X::Panic) } else { Ok(a + b) }
 }
 
-/// An expression of `U32`: a literal, a variable, `j0`, a checked `+`, `% n`, `xs[e]` (the element `100 + base + e`), `xs.len()`, an `if` value, a block value.
+/// An expression of `U32`: a literal, a variable, `j0`, a checked `+`, `+% n`, `+| n`, `% n`, `g(e)` (`e + 5`), `xs[e]` (the element `100 + base + e`), `xs.len()`, an `if` value, a block value, a `match` value (`0`, a guard, the rest).
 #[derive(Clone, Debug)]
 #[rustfmt::skip]
-enum E { Lit(u64), V(usize), J0, Add(Box<E>, Box<E>), Rem(Box<E>, u64), Idx(Box<E>), Len, IfVal(Box<C>, Box<E>, Box<E>), Blk(Vec<S>, Box<E>) }
+enum E { Lit(u64), V(usize), J0, Add(Box<E>, Box<E>), AddW(Box<E>, u64), AddS(Box<E>, u64), Rem(Box<E>, u64), Idx(Box<E>), Len, G(Box<E>), IfVal(Box<C>, Box<E>, Box<E>), Blk(Vec<S>, Box<E>), MatchVal(Box<E>, Box<C>, Box<E>, Box<E>, Box<E>) }
 
-/// A condition: `a < b`, `a >= b`, `&&`, `||`, `step(inout v)` (adds 1 to `v` and is true), a block that ends with a condition.
+/// A condition: `a < b` (also `<=`, `>`, `>=`, `==`, `!=`), `&&`, `||`, `!`, `pos(e)` (`e > 0`), `step(inout v)` (adds 1 to `v` and is true), a block that ends with a condition.
 #[derive(Clone, Debug)]
 #[rustfmt::skip]
-enum C { Cmp(&'static str, E, E), And(Box<C>, Box<C>), Or(Box<C>, Box<C>), Step(usize), Blk(Vec<S>, Box<C>) }
+enum C { Cmp(&'static str, E, E), And(Box<C>, Box<C>), Or(Box<C>, Box<C>), Not(Box<C>), Pos(E), Step(usize), Blk(Vec<S>, Box<C>) }
 
-/// A statement: `v = e`, `s = s + e`, `if`, `while`, `for _ in 0 ..< e`, `return n`, `break`, `continue`, `panic`, `assert`, `let _ = bump(inout v)`, a whole assignment (`p = P { a: p.a + 2, b: p.b }`, `i = i + 2`).
+/// A statement: `v = e`, `s = s + e`, `if`, `while`, `for _ in 0 ..< e`, `return n`, `return s`, `break`, `continue`, `panic`, `assert`, `let _ = bump(inout v)`, a whole assignment (`p = P { a: p.a + 2, b: p.b }`, `i = i + 2`),
+/// a read through a `let` (`let l = e` then `s = s + xs[l]`), an `if` on a `let` condition, a `match` with a guard arm, a call that has the struct `p` `inout` (`wr` adds 1 to a field, `wrb` adds 3, `setp` sets 20), `p = P { a: e, b: e }`.
 #[derive(Clone, Debug)]
 #[rustfmt::skip]
-enum S { Set(usize, E), Add(E), If(C, Vec<S>, Vec<S>), While(C, Vec<S>), For(E, Vec<S>), Ret(u64), Break, Cont, Panic, Assert(C), Bump(usize), Whole(usize) }
+enum S {
+    Set(usize, E), Add(E), If(C, Vec<S>, Vec<S>), While(C, Vec<S>), For(E, Vec<S>), Ret(u64), RetAcc, Break, Cont, Panic, Assert(C), Bump(usize), Whole(usize),
+    LetRead(usize, E), LetCond(usize, C, Vec<S>), Match(E, C, Vec<S>, Vec<S>, Vec<S>), CallP(u8, usize), PSet(E, E),
+}
 
 fn run(ss: &[S], m: &mut M) -> Result<(), X> {
     ss.iter().try_for_each(|s| s.exec(m))
@@ -79,7 +90,13 @@ impl E {
                 let (x, y) = (a.eval(m)?, b.eval(m)?);
                 add(x, y)
             }
+            E::AddW(a, n) => Ok((a.eval(m)? + n) % (TOP + 1)),
+            E::AddS(a, n) => Ok((a.eval(m)? + n).min(TOP)),
             E::Rem(a, n) => Ok(a.eval(m)? % n),
+            E::G(a) => {
+                let x = a.eval(m)?;
+                add(x, 5)
+            }
             E::Idx(a) => {
                 let i = a.eval(m)?;
                 if i < m.len { Ok(100 + m.base + i) } else { Err(X::Panic) }
@@ -96,6 +113,15 @@ impl E {
                 run(ss, m)?;
                 r.eval(m)
             }
+            E::MatchVal(k, g, a, b, d) => {
+                if k.eval(m)? == 0 {
+                    a.eval(m)
+                } else if g.eval(m)? {
+                    b.eval(m)
+                } else {
+                    d.eval(m)
+                }
+            }
         }
     }
 }
@@ -107,12 +133,18 @@ impl C {
                 let (x, y) = (a.eval(m)?, b.eval(m)?);
                 match *op {
                     "<" => x < y,
+                    "<=" => x <= y,
+                    ">" => x > y,
                     ">=" => x >= y,
+                    "==" => x == y,
+                    "!=" => x != y,
                     _ => panic!("operator {op}"),
                 }
             }
             C::And(a, b) => a.eval(m)? && b.eval(m)?,
             C::Or(a, b) => a.eval(m)? || b.eval(m)?,
+            C::Not(a) => !a.eval(m)?,
+            C::Pos(a) => a.eval(m)? > 0,
             C::Step(v) => {
                 m.v[*v] = add(m.v[*v], 1)?;
                 true
@@ -129,9 +161,11 @@ impl S {
     fn exec(&self, m: &mut M) -> Result<(), X> {
         match self {
             S::Set(v, e) => m.v[*v] = e.eval(m)?,
+            // `s = s + e`: the left operand is taken before `e` is evaluated (§3.5), a block in `e` may write `s`
             S::Add(e) => {
+                let before = m.v[ACC];
                 let x = e.eval(m)?;
-                m.v[ACC] = add(m.v[ACC], x)?;
+                m.v[ACC] = add(before, x)?;
             }
             S::If(c, a, b) => return if c.eval(m)? { run(a, m) } else { run(b, m) },
             S::While(c, body) => {
@@ -151,6 +185,7 @@ impl S {
                 }
             }
             S::Ret(n) => return Err(X::Ret(*n)),
+            S::RetAcc => return Err(X::Ret(m.v[ACC])),
             S::Break => return Err(X::Brk),
             S::Cont => return Err(X::Cnt),
             S::Panic => return Err(X::Panic),
@@ -161,6 +196,34 @@ impl S {
             }
             S::Bump(v) => m.v[*v] = add(m.v[*v], 1)?,
             S::Whole(v) => m.v[*v] = add(m.v[*v], 2)?,
+            S::LetRead(_, e) => {
+                let x = E::Idx(Box::new(e.clone())).eval(m)?;
+                m.v[ACC] = add(m.v[ACC], x)?;
+            }
+            S::LetCond(_, c, body) => {
+                if c.eval(m)? {
+                    run(body, m)?;
+                }
+            }
+            S::Match(k, g, a, b, d) => {
+                let arm = if k.eval(m)? == 0 {
+                    a
+                } else if g.eval(m)? {
+                    b
+                } else {
+                    d
+                };
+                run(arm, m)?;
+            }
+            S::CallP(f, v) => match f {
+                0 => m.v[*v] = add(m.v[*v], 1)?,
+                1 => m.v[*v] = add(m.v[*v], 3)?,
+                _ => m.v[*v] = 20,
+            },
+            S::PSet(a, b) => {
+                let (x, y) = (a.eval(m)?, b.eval(m)?);
+                (m.v[PA], m.v[PB]) = (x, y);
+            }
         }
         Ok(())
     }
@@ -174,7 +237,7 @@ struct Nm { key: &'static str, oth: &'static str, tab: &'static str }
 
 impl Nm {
     fn var(&self, v: usize) -> &'static str {
-        [self.key, self.oth, "c", "s"][v]
+        [self.key, self.oth, "c", "s", "p.a", "p.b"][v]
     }
 }
 
@@ -196,11 +259,17 @@ impl E {
             E::V(i) => n.var(*i).to_string(),
             E::J0 => "j0".into(),
             E::Add(a, b) => format!("({} + {})", a.p(n), b.p(n)),
+            E::AddW(a, m) => format!("({} +% {m})", a.p(n)),
+            E::AddS(a, m) => format!("({} +| {m})", a.p(n)),
             E::Rem(a, m) => format!("({} % {m})", a.p(n)),
+            E::G(a) => format!("g({})", a.p(n)),
             E::Idx(a) => format!("{}[{}]", n.tab, a.p(n)),
             E::Len => format!("{}.len()", n.tab),
             E::IfVal(c, a, b) => format!("(if {} {} else {})", c.p(n), blk(a, n), blk(b, n)),
             E::Blk(..) => blk(self, n),
+            E::MatchVal(k, g, a, b, d) => {
+                format!("(match {} {{\n0 => {},\n_ if {} => {},\n_ => {},\n}})", k.p(n), a.p(n), g.p(n), b.p(n), d.p(n))
+            }
         }
     }
 }
@@ -211,6 +280,8 @@ impl C {
             C::Cmp(op, a, b) => format!("{} {op} {}", a.p(n), b.p(n)),
             C::And(a, b) => format!("({} && {})", a.p(n), b.p(n)),
             C::Or(a, b) => format!("({} || {})", a.p(n), b.p(n)),
+            C::Not(a) => format!("!({})", a.p(n)),
+            C::Pos(a) => format!("pos({})", a.p(n)),
             C::Step(v) => format!("step(inout {})", n.var(*v)),
             C::Blk(ss, c) => format!("({{\n{}{}\n}})", lines(ss, n), c.p(n)),
         }
@@ -222,6 +293,7 @@ impl S {
         let body = |ss: &[S]| format!("{{\n{}}}", lines(ss, n));
         match self {
             S::Set(v, e) => format!("{} = {}", n.var(*v), e.p(n)),
+            S::Add(e @ E::Blk(..)) => format!("s = s + ({})", e.p(n)),
             S::Add(e) => format!("s = s + {}", e.p(n)),
             S::If(c, a, b) if b.is_empty() => format!("if {} {}", c.p(n), body(a)),
             S::If(c, a, b) => format!("if {} {} else {}", c.p(n), body(a), body(b)),
@@ -229,6 +301,7 @@ impl S {
             S::For(e @ E::Blk(..), b) => format!("for _ in 0 ..< ({}) {}", e.p(n), body(b)),
             S::For(e, b) => format!("for _ in 0 ..< {} {}", e.p(n), body(b)),
             S::Ret(x) => format!("return {x}"),
+            S::RetAcc => "return s".into(),
             S::Break => "break".into(),
             S::Cont => "continue".into(),
             S::Panic => "panic(\"out\")".into(),
@@ -236,6 +309,18 @@ impl S {
             S::Bump(v) => format!("let _ = bump(inout {})", n.var(*v)),
             S::Whole(_) if n.key.starts_with("p.") => format!("p = P {{ a: p.a + 2, b: {} }}", n.oth),
             S::Whole(v) => format!("{} = {} + 2", n.var(*v), n.var(*v)),
+            S::LetRead(id, e) => format!("let l{id} = {}\ns = s + {}[l{id}]", e.p(n), n.tab),
+            S::LetCond(id, c, b) => format!("let q{id} = {}\nif q{id} {}", c.p(n), body(b)),
+            S::Match(k, g, a, b, d) => format!(
+                "match {} {{\n0 => {},\n_ if {} => {},\n_ => {},\n}}",
+                k.p(n),
+                body(a),
+                g.p(n),
+                body(b),
+                body(d)
+            ),
+            S::CallP(f, _) => format!("{}(inout p)", ["wr", "wrb", "setp"][usize::from(*f)]),
+            S::PSet(a, b) => format!("p = P {{ a: {}, b: {} }}", a.p(n), b.p(n)),
         }
     }
 }
@@ -243,6 +328,7 @@ impl S {
 /// The parts every source has: the table maker, the functions of the kills and of the hand forms, and the struct of the field key.
 const HEAD: &str = "\
 struct P { a: U32, b: U32 }
+struct Q { p: P, r: P, n: U32 }
 struct B { xs: [U32; 8], n: U32 }
 fn ramp[const N: U32]() -> [U32; N] {
   var t: [U32; N] = [0; N]
@@ -262,6 +348,14 @@ fn step(inout k: U32) -> Bool {
 fn pos(v: U32) -> Bool { v > 0 }
 fn g(v: U32) -> U32 { v + 5 }
 fn touch(inout xs: Span[U32]) { xs[0] = 7 }
+fn wr(inout p: P) { p.a = p.a + 1 }
+fn wrb(inout p: P) { p.b = p.b + 3 }
+fn setp(inout p: P) { p.a = 20 }
+fn viap(inout p: P) { setp(inout p) }
+fn setq(inout q: Q) { q.p.a = 30 }
+fn setn(inout q: Q) { q.n = 31 }
+fn sett(inout t: (U32, U32)) { t.0 = 20 }
+fn sett1(inout t: (U32, U32)) { t.1 = 9 }
 ";
 
 // ---- the forms
@@ -312,7 +406,9 @@ struct Form { shape: &'static str, kill: &'static str, key: &'static str, span: 
 #[rustfmt::skip]
 const SHAPES: [&str; 14] = ["then", "else", "return", "panic", "break", "continue", "assert", "and_rhs", "or_rhs", "while", "while_and", "if_value", "if_index", "else_returns"];
 #[rustfmt::skip]
-const KILLS: [&str; 10] = ["none", "assign", "inout", "whole", "other", "inner_loop", "loop_after_read", "for_end", "while_cond", "guard_rhs"];
+const KILLS: [&str; 12] = [
+    "none", "assign", "inout", "whole", "other", "inner_loop", "loop_after_read", "for_end", "while_cond", "guard_rhs", "struct_inout", "struct_inout_other",
+];
 
 fn plus(e: E, n: u64) -> E {
     E::Add(Box::new(e), Box::new(E::Lit(n)))
@@ -339,6 +435,9 @@ fn pre(d: usize) -> Option<Vec<S>> {
         3 => vec![S::Whole(KEY)],
         4 => vec![S::Set(OTH, plus(E::V(OTH), 1))],
         5 => vec![S::For(E::Rem(Box::new(E::J0), 3), vec![bump_key()])],
+        // a call that has the whole struct `p` `inout` (the key `p.a` of the field key): one that writes the key, one that writes only `p.b`
+        10 => vec![S::CallP(2, KEY)],
+        11 => vec![S::CallP(1, OTH)],
         _ => return None,
     })
 }
@@ -372,18 +471,19 @@ fn shape_body(key: Key, shape: usize, d: usize) -> Option<Vec<S>> {
     let small = || cmp("<", idx_key(), E::Lit(105));
     let pay = |n| vec![S::Add(E::Lit(n))];
     let m = mid(d);
+    let pre_kill = pre(d).is_some();
     Some(match shape {
         0 => vec![S::If(guard(lt), m?, vec![])],
-        1 if d < 9 => vec![S::If(ge, pay(1000), m?)],
-        2 | 3 if d < 9 => {
+        1 if d != 9 => vec![S::If(ge, pay(1000), m?)],
+        2 | 3 if d != 9 => {
             let leave = if shape == 2 { S::Ret(7) } else { S::Panic };
             [vec![S::If(ge, vec![leave], vec![])], m?].concat()
         }
-        4 | 5 if d < 9 => {
+        4 | 5 if d != 9 => {
             let leave = if shape == 4 { S::Break } else { S::Cont };
             vec![S::For(E::Lit(2), [vec![S::If(ge, vec![leave], vec![])], m?].concat())]
         }
-        6 if d < 9 => [vec![S::Assert(lt)], m?].concat(),
+        6 if d != 9 => [vec![S::Assert(lt)], m?].concat(),
         7 if d == 0 || d == 9 => {
             vec![S::If(C::And(Box::new(guard(lt)), Box::new(small())), pay(1), pay(2))]
         }
@@ -399,20 +499,24 @@ fn shape_body(key: Key, shape: usize, d: usize) -> Option<Vec<S>> {
         10 if d == 0 || d == 9 => {
             vec![S::While(C::And(Box::new(guard(lt)), Box::new(small())), [pay(1), vec![bump_key()]].concat())]
         }
-        11 if d < 6 || d == 9 => {
+        11 if pre_kill || d == 9 => {
             let arm = E::Blk(pre(d).unwrap_or_default(), Box::new(idx_key()));
             vec![S::Add(E::IfVal(Box::new(guard(lt)), Box::new(arm), Box::new(E::Lit(0))))]
         }
-        12 if d < 6 => {
+        12 if pre_kill => {
             let arm = E::Blk(pre(d)?, Box::new(E::V(KEY)));
             vec![S::Add(E::Idx(Box::new(E::IfVal(Box::new(lt), Box::new(arm), Box::new(E::Lit(0))))))]
         }
-        13 if d < 6 => vec![S::If(lt, pre(d)?, vec![S::Ret(7)]), S::Add(idx_key())],
+        13 if pre_kill => vec![S::If(lt, pre(d)?, vec![S::Ret(7)]), S::Add(idx_key())],
         _ => return None,
     })
 }
 
 fn ast_form(key: Key, label: &'static str, shape: usize, d: usize, dense: bool) -> Option<Form> {
+    // the kills that call with the whole struct `inout` go with the field key
+    if d >= 10 && key != Key::Field {
+        return None;
+    }
     let body = shape_body(key, shape, d)?;
     let (ls, is, js) = key.grid(dense, d == 5);
     let field = key == Key::Field;
@@ -438,7 +542,7 @@ fn ast_form(key: Key, label: &'static str, shape: usize, d: usize, dense: bool) 
         for &i in &is {
             for &j in &js {
                 let (a, len) = if key.sliced() { (j % 3, 4 - j % 3) } else { (0, l) };
-                let mut m = M { v: [i, j, 0, 0], j0: j, len, base: a, fuel: 1000 };
+                let mut m = M { v: [i, j, 0, 0, 0, 0], j0: j, len, base: a, fuel: 1000 };
                 let out = match run(&body, &mut m) {
                     Ok(()) => add(m.v[ACC], m.v[OTH]).and_then(|x| add(x, m.v[CNT])).ok(),
                     Err(X::Ret(n)) => Some(n),
@@ -461,7 +565,7 @@ fn ast_form(key: Key, label: &'static str, shape: usize, d: usize, dense: bool) 
     })
 }
 
-/// The forms of the shapes, kills and keys: all of them, or those of the gate (every sixth; the shapes of few forms (the right operands of `&&` and `||`, a `while` with a read in its condition) all; the kills that matter most (an assignment, an `inout` call, a whole assignment) in the `then` of every key).
+/// The forms of the shapes, kills and keys: all of them, or those of the gate (every sixth; the shapes of few forms (the right operands of `&&` and `||`, a `while` with a read in its condition) all; the kills that matter most (an assignment, an `inout` call, a whole assignment, a call with the whole struct `inout`) in the `then` of every key).
 fn ast_forms(all: bool) -> Vec<Form> {
     let mut out = Vec::new();
     let mut n = 0;
@@ -470,7 +574,12 @@ fn ast_forms(all: bool) -> Vec<Form> {
             for (key, label) in KEYS {
                 let Some(f) = ast_form(key, label, shape, d, all) else { continue };
                 n += 1;
-                if all || n % 6 == 0 || [7, 8, 10].contains(&shape) || (shape == 0 && (1..=3).contains(&d)) {
+                if all
+                    || n % 6 == 0
+                    || [7, 8, 10].contains(&shape)
+                    || (shape == 0 && (1..=3).contains(&d))
+                    || (shape == 0 && d >= 10)
+                {
                     out.push(f);
                 }
             }
@@ -562,6 +671,46 @@ const HANDS: &[Hand] = &[
     h("for_over_len_with_inout_call", INOUT | ONE_I, &[1, 7, 9], &[0], "var s: U32 = 0\nfor t in 0 ..< xs.len() {\ntouch(inout xs)\ns = s + xs[t]\n}\ns + i0 + j0\n", |_, _, l| Some(7 + (1..l).map(|t| 100 + t).sum::<u64>())),
     h("slice_of_three", SPAN | ONE_I, &[3, 4, 5], &[0], "if xs.len() >= 4 {\nlet ys = xs.slice(1, 4)\nys[0] + ys[2] + i0 + j0\n} else { 5 }\n", |_, _, l| Some(if l >= 4 { 204 } else { 5 })),
     h("slice_of_three_read_at_a_mod_of_four", SPAN, &[3, 4, 5], &[0], "if xs.len() >= 4 {\nlet ys = xs.slice(1, 4)\nys[i0 % 4] + j0\n} else { 5 }\n", |i, _, l| if l < 4 { Some(5) } else if i % 4 < 3 { Some(101 + i % 4) } else { None }),
+    // the whole struct `inout`: a call that writes the key (`p.a` is 20 after it: in range only for a table of 21), one that writes only `p.b`, one through a callee, one that adds 1 to the key between two reads
+    h("struct_inout_writes_the_key", 0, &[8, 21], &[0], "var p = P { a: i0, b: j0 }\nif p.a < 8 {\nsetp(inout p)\nxs[p.a]\n} else { 5 }\n", |i, _, l| if i < 8 { at(20, l) } else { Some(5) }),
+    h("struct_inout_writes_the_other_field", 0, &[7, 8, 9], &[0, 1], "var p = P { a: i0, b: j0 }\nif p.a < 8 {\nwrb(inout p)\nxs[p.a] + p.b\n} else { 5 }\n", |i, j, l| if i < 8 { at(i, l).map(|x| x + j + 3) } else { Some(5) }),
+    h("struct_inout_through_a_callee", 0, &[8, 21], &[0], "var p = P { a: i0, b: j0 }\nif p.a < 8 {\nviap(inout p)\nxs[p.a]\n} else { 5 }\n", |i, _, l| if i < 8 { at(20, l) } else { Some(5) }),
+    h("struct_inout_adds_one_between_two_reads", 0, &[7, 8, 9, 10], &[0], "var p = P { a: i0, b: j0 }\nvar s: U32 = 0\nif p.a < 8 {\ns = s + xs[p.a]\nwr(inout p)\ns = s + xs[p.a]\n}\ns\n", |i, _, l| if i < 8 { Some(at(i, l)? + at(i + 1, l)?) } else { Some(0) }),
+    // the whole tuple `inout`: a call that writes the key `t.0`, one that writes only `t.1`
+    h("tuple_inout_writes_the_key", 0, &[8, 21], &[0], "var t = (i0, j0)\nif t.0 < 8 {\nsett(inout t)\nxs[t.0]\n} else { 5 }\n", |i, _, l| if i < 8 { at(20, l) } else { Some(5) }),
+    h("tuple_inout_writes_the_other_element", 0, &[7, 8, 9], &[0, 1], "var t = (i0, j0)\nif t.0 < 8 {\nsett1(inout t)\nxs[t.0] + t.1\n} else { 5 }\n", |i, _, l| if i < 8 { at(i, l).map(|x| x + 9) } else { Some(5) }),
+    // the path of a field of a field: `inout q.p` and `inout q` write `q.p.a` (20 and 30), `inout q.r` and a write of `q.n` or `q.p.b` do not; a whole assignment of the path, of the root and of a sibling
+    h("nested_inout_of_the_path_writes_the_key", 0, &[8, 21], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nsetp(inout q.p)\nxs[q.p.a]\n} else { 5 }\n", |i, _, l| if i < 8 { at(20, l) } else { Some(5) }),
+    h("nested_inout_of_the_root_writes_the_key", 0, &[8, 31], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nsetq(inout q)\nxs[q.p.a]\n} else { 5 }\n", |i, _, l| if i < 8 { at(30, l) } else { Some(5) }),
+    h("nested_inout_of_a_sibling", 0, &[7, 8, 9], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nsetp(inout q.r)\nxs[q.p.a] + q.r.a\n} else { 5 }\n", |i, _, l| if i < 8 { at(i, l).map(|x| x + 20) } else { Some(5) }),
+    h("nested_inout_of_the_root_writes_another_field", 0, &[7, 8, 9], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nsetn(inout q)\nxs[q.p.a] + q.n\n} else { 5 }\n", |i, _, l| if i < 8 { at(i, l).map(|x| x + 31) } else { Some(5) }),
+    h("nested_inout_of_the_path_writes_the_other_field", 0, &[7, 8, 9], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nwrb(inout q.p)\nxs[q.p.a] + q.p.b\n} else { 5 }\n", |i, _, l| if i < 8 { at(i, l).map(|x| x + 3) } else { Some(5) }),
+    h("nested_whole_assignment_of_the_path", 0, &[7, 8, 9, 12], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nq.p = P { a: q.p.a + 2, b: 0 }\nxs[q.p.a]\n} else { 5 }\n", |i, _, l| if i < 8 { at(i + 2, l) } else { Some(5) }),
+    h("nested_whole_assignment_of_the_root", 0, &[7, 8, 9, 12], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nq = Q { p: P { a: q.p.a + 2, b: 0 }, r: q.r, n: q.n }\nxs[q.p.a]\n} else { 5 }\n", |i, _, l| if i < 8 { at(i + 2, l) } else { Some(5) }),
+    h("nested_whole_assignment_of_a_sibling", 0, &[7, 8, 9], &[0], "var q = Q { p: P { a: i0, b: 0 }, r: P { a: 0, b: 0 }, n: j0 }\nif q.p.a < 8 {\nq.r = P { a: 9, b: 9 }\nxs[q.p.a] + q.r.a\n} else { 5 }\n", |i, _, l| if i < 8 { at(i, l).map(|x| x + 9) } else { Some(5) }),
+    // a condition that is a `&&` or a `||`: the facts of its operands do not outlive it (the read comes after the `if` and after the `while`), the true `||` and the false `&&` say nothing of the key, the false `||` says the key is under the bound
+    h("and_after", 0, &[7, 8, 9], &[0, 1], "var s: U32 = 0\nif i0 < 8 && pos(j0) {\ns = s + 1\n}\ns + xs[i0]\n", |i, j, l| at(i, l).map(|x| x + u64::from(i < 8 && j > 0))),
+    h("and_after_the_key_on_the_right", 0, &[7, 8, 9], &[0, 1], "var s: U32 = 0\nif pos(j0) && i0 < 8 {\ns = s + 1\n}\ns + xs[i0]\n", |i, j, l| at(i, l).map(|x| x + u64::from(i < 8 && j > 0))),
+    h("and_else_after", 0, &[7, 8, 9], &[0, 1], "var s: U32 = 0\nif i0 < 8 && pos(j0) {\ns = s + 1\n} else {\ns = s + 2\n}\ns + xs[i0]\n", |i, j, l| at(i, l).map(|x| x + if i < 8 && j > 0 { 1 } else { 2 })),
+    h("or_after", 0, &[7, 8, 9], &[0, 1], "var s: U32 = 0\nif i0 >= 8 || pos(j0) {\ns = s + 1\n}\ns + xs[i0]\n", |i, j, l| at(i, l).map(|x| x + u64::from(i >= 8 || j > 0))),
+    h("or_else_after", 0, &[7, 8, 9], &[0, 1], "var s: U32 = 0\nif i0 < 8 || pos(j0) {\ns = s + 1\n} else {\ns = s + 2\n}\ns + xs[i0]\n", |i, j, l| at(i, l).map(|x| x + if i < 8 || j > 0 { 1 } else { 2 })),
+    h("or_leaves", 0, &[7, 8, 9], &[0, 1], "if i0 >= 8 || pos(j0) {\nreturn 5\n}\nxs[i0]\n", |i, j, l| if i >= 8 || j > 0 { Some(5) } else { at(i, l) }),
+    h("and_leaves", 0, &[7, 8, 9], &[0, 1], "if i0 >= 8 && pos(j0) {\nreturn 5\n}\nxs[i0]\n", |i, j, l| if i >= 8 && j > 0 { Some(5) } else { at(i, l) }),
+    h("while_and_after", 0, &[7, 8, 9, 17], &[0, 1], "var i = i0\nvar s: U32 = 0\nwhile i < 8 && pos(j0) {\ns = s + 1\ni = i + 8\n}\ns + xs[i]\n", |i, j, l| {
+        let (s, k) = if i < 8 && j > 0 { (1, i + 8) } else { (0, i) };
+        at(k, l).map(|x| x + s)
+    }),
+    h("while_or_after", 0, &[7, 8, 9], &[0], "var c: U32 = 0\nwhile i0 >= 8 || c < 1 {\nc = c + 1\nif c > 2 { break }\n}\nxs[i0] + c\n", |i, _, l| at(i, l).map(|x| x + if i < 8 { 1 } else { 3 })),
+    // two loops in a function (the one that reads and writes the key, one that writes nothing, or only another variable, before and after it), loops in a loop (the outer reads, the inner writes the key, or another variable; the outer writes after the inner reads)
+    h("two_loops_the_writer_first", 0, &[7, 8, 9, 12], &[0], "var i = i0\nvar s: U32 = 0\nif i < 8 {\nfor _ in 0 ..< 2 {\ns = s + xs[i]\ni = i + 4\n}\nfor _ in 0 ..< 2 {\ns = s + 1\n}\n}\ns\n", |i, _, l| if i < 8 { Some(at(i, l)? + at(i + 4, l)? + 2) } else { Some(0) }),
+    h("two_loops_the_writer_second", 0, &[7, 8, 9, 12], &[0], "var i = i0\nvar s: U32 = 0\nif i < 8 {\nfor _ in 0 ..< 2 {\ns = s + 1\n}\nfor _ in 0 ..< 2 {\ns = s + xs[i]\ni = i + 4\n}\n}\ns\n", |i, _, l| if i < 8 { Some(at(i, l)? + at(i + 4, l)? + 2) } else { Some(0) }),
+    h("three_loops_the_writer_first", 0, &[7, 8, 9, 12], &[0, 1], "var i = i0\nvar j = j0\nvar s: U32 = 0\nif i < 8 {\nfor _ in 0 ..< 2 {\ns = s + xs[i]\ni = i + 4\n}\nfor _ in 0 ..< 2 {\nj = j + 1\n}\nfor _ in 0 ..< 2 {\ns = s + 1\n}\n}\ns + j\n", |i, j, l| {
+        if i < 8 { Some(at(i, l)? + at(i + 4, l)? + 2 + j + 2) } else { Some(j) }
+    }),
+    h("two_whiles_the_writer_first", 0, &[7, 8, 9, 12], &[0], "var i = i0\nvar c: U32 = 0\nvar s: U32 = 0\nif i < 8 {\nwhile c < 2 {\nc = c + 1\ns = s + xs[i]\ni = i + 4\n}\nwhile c < 4 {\nc = c + 1\ns = s + 1\n}\n}\ns\n", |i, _, l| if i < 8 { Some(at(i, l)? + at(i + 4, l)? + 2) } else { Some(0) }),
+    h("nested_the_outer_reads_the_inner_writes", 0, &[7, 8, 9, 12, 17], &[0], "var i = i0\nvar s: U32 = 0\nif i < 8 {\nfor _ in 0 ..< 2 {\ns = s + xs[i]\nfor _ in 0 ..< 2 {\ni = i + 4\n}\n}\n}\ns\n", |i, _, l| if i < 8 { Some(at(i, l)? + at(i + 8, l)?) } else { Some(0) }),
+    h("nested_the_inner_writes_another_variable", 0, &[7, 8, 9], &[0, 1], "var i = i0\nvar j = j0\nvar s: U32 = 0\nif i < 8 {\nfor _ in 0 ..< 2 {\ns = s + xs[i]\nfor _ in 0 ..< 2 {\nj = j + 1\n}\n}\n}\ns + j\n", |i, j, l| if i < 8 { Some(2 * at(i, l)? + j + 4) } else { Some(j) }),
+    h("nested_the_outer_writes_after_the_inner_reads", 0, &[7, 8, 9, 12], &[0], "var i = i0\nvar s: U32 = 0\nif i < 8 {\nfor _ in 0 ..< 2 {\nfor _ in 0 ..< 2 {\ns = s + xs[i]\n}\ni = i + 4\n}\n}\ns\n", |i, _, l| if i < 8 { Some(2 * at(i, l)? + 2 * at(i + 4, l)?) } else { Some(0) }),
 ];
 
 fn hand_form(h: &Hand) -> Form {
@@ -587,6 +736,66 @@ fn hand_form(h: &Hand) -> Form {
         body: h.body.to_string(),
         calls,
     }
+}
+
+// ---- loops that write many variables
+
+const LOOP_KINDS: [&str; 3] = ["lim_for", "lim_while", "lim_nested"];
+
+/// A function that reads `xs[i]` under `i < 8` in a loop of two turns that writes `n` variables and the key (the key at the place `place` of the writes; `s` and, for the `while`, `c` too): a `for`, a `while`, a `for` in a `for`
+/// (the inner one writes). The key moves up by 5 in each write (twice, or four times in the nested form), so a second read of the key is in range or a panic, as the model says for each `i0` (the table has 12 elements).
+fn loop_form(kind: usize, n: usize, place: usize) -> Form {
+    let mut t = String::from("var i = i0\nvar s: U32 = 0\n");
+    (0..n).for_each(|k| t += &format!("var v{k}: U32 = 0\n"));
+    t += "if i < 8 {\n";
+    t += ["", "var c: U32 = 0\n", ""][kind];
+    t += ["for _ in 0 ..< 2 {\n", "while c < 2 {\nc = c + 1\n", "for _ in 0 ..< 2 {\n"][kind];
+    t += "s = s + xs[i]\n";
+    t += ["", "", "for _ in 0 ..< 2 {\n"][kind];
+    for k in 0..=n {
+        t += &if k == place {
+            "i = i + 5\n".to_string()
+        } else if k < place {
+            format!("v{k} = v{k} + 1\n")
+        } else {
+            format!("v{} = v{} + 1\n", k - 1, k - 1)
+        };
+    }
+    t += ["}\n}\ns", "}\n}\ns", "}\n}\n}\ns"][kind];
+    (0..n).for_each(|k| t += &format!(" + v{k}"));
+    t += " + i\n";
+    // the turns: 2 (4 in the nested form, where the key moves 20 and the second read is of `i + 10`)
+    let model = move |i: u64| {
+        if i >= 8 {
+            return Some(i);
+        }
+        let (reads, moved, each) = if kind == 2 { (at(i + 10, 12)?, 20, 4) } else { (at(i + 5, 12)?, 10, 2) };
+        Some(at(i, 12)? + reads + each * n as u64 + i + moved)
+    };
+    let calls = [0, 1, 3, 7, 8, TOP].iter().map(|&i| (12, i, 0, model(i))).collect();
+    Form {
+        shape: "loops",
+        kill: LOOP_KINDS[kind],
+        key: "writes_many",
+        span: false,
+        inout: false,
+        notab: false,
+        body: t,
+        calls,
+    }
+}
+
+/// The loops: the number of variables written around the limit of the loop scan (16 and 17 targets), the key before all of them or after; all the numbers and places for the heavy run.
+fn loop_forms(all: bool) -> Vec<Form> {
+    let mut out = Vec::new();
+    for kind in 0..3 {
+        for n in if all { vec![10, 13, 14, 15, 16, 17, 18, 24] } else { vec![14, 15, 16, 17] } {
+            for place in if all { vec![0, n / 2, n] } else { vec![0, n] } {
+                out.push(loop_form(kind, n, place));
+            }
+        }
+    }
+    out
 }
 
 // ---- running
@@ -719,12 +928,12 @@ fn report(bad: &[String]) -> String {
 }
 
 fn gate_forms() -> Vec<Form> {
-    HANDS.iter().map(hand_form).chain(ast_forms(false)).collect()
+    HANDS.iter().map(hand_form).chain(loop_forms(false)).chain(ast_forms(false)).collect()
 }
 
 /// The forms of the heavy run: every shape, kill and key, and the hand forms.
 fn all_forms() -> Vec<Form> {
-    HANDS.iter().map(hand_form).chain(ast_forms(true)).collect()
+    HANDS.iter().map(hand_form).chain(loop_forms(true)).chain(ast_forms(true)).collect()
 }
 
 #[test]
@@ -770,6 +979,69 @@ fn heavy_an_index_after_a_guard_is_in_range_or_a_panic_for_every_shape_kill_and_
     for (n, chunk) in forms.chunks(120).enumerate() {
         let bad = problems(&format!("all {n}"), chunk);
         assert!(bad.is_empty(), "{}", report(&bad));
+    }
+}
+
+/// The seeds and the number of forms of each family of the gate: the drawn forms of the model (`drawn.rs`).
+const DRAWN_SEEDS: [u64; 3] = [0x0820_0007, 0x0820_0008, 0x0820_000a];
+const DRAWN_PER_FAMILY: usize = 12;
+
+#[test]
+fn an_index_in_a_drawn_chain_of_guards_is_in_range_or_a_panic() {
+    for seed in DRAWN_SEEDS {
+        let bad = problems(&format!("drawn {seed:#x}"), &drawn::forms(seed, DRAWN_PER_FAMILY));
+        assert!(bad.is_empty(), "{}", report(&bad));
+    }
+}
+
+/// The drawn families are not empty: each has forms, the model says both a value and a panic in it, and the statements the family draws are in its sources (and those it does not draw are not). The `[known` of the sources are printed.
+#[test]
+fn the_drawn_guard_families_are_not_empty() {
+    let forms: Vec<Form> = DRAWN_SEEDS.iter().flat_map(|&s| drawn::forms(s, DRAWN_PER_FAMILY)).collect();
+    // what each family draws: the texts that must be in some form of it, and those that are in none
+    let want: [(&str, &[&str], &[&str]); 4] = [
+        ("chains", &["return", "assert ", "else {", "let l"], &["while ", "for _", "match "]),
+        ("loops", &["while ", "for _ in", "break"], &["match "]),
+        ("values", &["match ", "(if ", "let q", "return"], &["while ", "for _"]),
+        ("mixed", &["while ", "match ", "(if ", "let q", "assert "], &[]),
+    ];
+    let mut counts = Vec::new();
+    for (name, with, without) in want {
+        let fam: Vec<&Form> = forms.iter().filter(|f| f.kill == name).collect();
+        let (values, panics) = fam.iter().fold((0, 0), |(v, p), f| {
+            let k = f.calls.iter().filter(|c| c.3.is_some()).count();
+            (v + k, p + f.calls.len() - k)
+        });
+        assert!(
+            fam.len() == DRAWN_SEEDS.len() * DRAWN_PER_FAMILY && values > 0 && panics > 0,
+            "family {name}: {} forms, {values} values, {panics} panics",
+            fam.len()
+        );
+        for t in with {
+            assert!(fam.iter().any(|f| f.body.contains(t)), "family {name}: no form has `{t}`");
+        }
+        for t in without {
+            assert!(fam.iter().all(|f| !f.body.contains(t)), "family {name}: a form has `{t}`");
+        }
+        counts.push(format!(
+            "{name} {} forms {} tuples ({values} values, {panics} panics)",
+            fam.len(),
+            values + panics
+        ));
+    }
+    let known = run_texts(&["dump", "--core"], &source(&forms)).stdout.matches("[known").count();
+    println!("index_range_sweep guards drawn: {known} `[known`; {counts:?}");
+    assert!(known >= 1, "no `[known` in the Core of the drawn sources: the compiler took no check away");
+}
+
+#[test]
+#[ignore = "heavy: the gate item `heavy` runs it"]
+fn heavy_an_index_in_a_drawn_chain_of_guards_is_in_range_or_a_panic_for_many_seeds() {
+    for seed in 1..=6u64 {
+        for (n, chunk) in drawn::forms(seed * 104729, 40).chunks(80).enumerate() {
+            let bad = problems(&format!("drawn seed {seed} part {n}"), chunk);
+            assert!(bad.is_empty(), "{}", report(&bad));
+        }
     }
 }
 

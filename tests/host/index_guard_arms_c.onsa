@@ -174,6 +174,19 @@
 //   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
 //   { call = "fn", args = { a = 8, b = 0 }, status = 1 },
 // ]
+// # a read after an `if` whose condition is `a < 8 && b > 0`: the guard of the left operand does not hold after the `if` (8 and 9 read one past the end and beyond: a panic)
+// [[test.host]]
+// name = "c: and_after: a read after an 'if' whose condition is 'a < 8 && b > 0': the guard of the left operand does not hold after the 'if'"
+// target = "host"
+// fn = "index_guard_arms_c.and_after"
+// steps = [
+//   { call = "fn", args = { a = 3, b = 1 }, status = 0, result = 104 },
+//   { call = "fn", args = { a = 3, b = 0 }, status = 0, result = 103 },
+//   { call = "fn", args = { a = 7, b = 1 }, status = 0, result = 108 },
+//   { call = "fn", args = { a = 8, b = 1 }, status = 1 },
+//   { call = "fn", args = { a = 9, b = 0 }, status = 1 },
+//   { call = "fn", args = { a = 4294967295, b = 1 }, status = 1 },
+// ]
 
 fn ramp[const N: U32]() -> [U32; N] {
   var t: [U32; N] = [0; N]
@@ -330,6 +343,16 @@ pub fn assert_in_an_if_value_arm(a: U32, b: U32) -> U32 {
   xs[a] + y
 }
 
+@export
+pub fn and_after(a: U32, b: U32) -> U32 {
+  let xs: [U32; 8] = ramp()
+  var s: U32 = 0
+  if a < 8 && b > 0 {
+    s = s + 1
+  }
+  s + xs[a]
+}
+
 test "index_guard_arms_c: values 1" {
   assert then9(7) == 107
   assert then9(9) == 500
@@ -370,6 +393,13 @@ test "index_guard_arms_c: values 3" {
   assert assert_in_the_right_of_and(3, 0) == 103
   assert assert_in_an_if_value_arm(7, 1) == 108
   assert assert_in_an_if_value_arm(7, 0) == 109
+}
+
+test "index_guard_arms_c: values 4" {
+  assert and_after(3, 1) == 104
+  assert and_after(3, 0) == 103
+  assert and_after(7, 1) == 108
+  assert and_after(7, 0) == 107
 }
 
 test "then9(8) panics" {
@@ -458,4 +488,16 @@ test "assert_in_an_if_value_arm(8, 1) panics" {
 
 test "assert_in_an_if_value_arm(8, 0) panics" {
   let _ = assert_in_an_if_value_arm(8, 0) //~ PANIC "assert_in_an_if_value_arm(8, 0) panics"
+}
+
+test "and_after(8, 1) panics" {
+  let _ = and_after(8, 1) //~ PANIC "and_after(8, 1) panics"
+}
+
+test "and_after(9, 0) panics" {
+  let _ = and_after(9, 0) //~ PANIC "and_after(9, 0) panics"
+}
+
+test "and_after(4294967295, 1) panics" {
+  let _ = and_after(4294967295, 1) //~ PANIC "and_after(4294967295, 1) panics"
 }
