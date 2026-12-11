@@ -1,0 +1,14 @@
+// R-596: K is read only in the values the asserts show; the C has an unused static const (-Wunused-const-variable). onsa build --target host, then clang -std=c11 -Wall -Wextra -Werror -pedantic -c.
+const K: U32 = 3
+
+@export
+pub fn f(x: U32) -> U32 {
+  assert K == 3
+  x
+}
+
+@export
+pub fn g(x: U32) -> U32 {
+  assert K == 4
+  x
+}

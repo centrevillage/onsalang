@@ -1,0 +1,13 @@
+[package]
+name = "h1"
+edition = "2026"
+
+[export]
+prefix = "t_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+panic = "poison"
+provides = []
+platform = "host"
