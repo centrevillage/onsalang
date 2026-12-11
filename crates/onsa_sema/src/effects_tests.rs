@@ -207,3 +207,31 @@ fn the_notes_of_a_copy_name_the_head_and_the_binding_written() {
     let notes = copy_notes("pub fn f(move o: Option[Str]) -> U32 {\n  match o { Some(s) => both(s, o), None => 0 }\n}");
     assert!(notes.contains("another argument of the call borrows `s` (a borrow of `o`)"), "{notes}");
 }
+
+/// The places of the notes "dropped here" of the one E0601 of `src`, as byte
+/// offsets of their starts.
+fn dropped_at(src: &str) -> Vec<u32> {
+    let a = check(src);
+    assert_eq!(codes(&a), vec![Code::E0601], "{src}");
+    let dropped = a.diagnostics[0].notes.iter().filter(|n| n.message == "dropped here");
+    dropped.map(|n| n.span.expect("a drop point has a place").start).collect()
+}
+
+/// S-783 C1 (W8-06 U9b): a binding of a choice is dropped at the end of its
+/// arm by each alternative, one place and one note; dropped at an early
+/// exit of the arm too, two places, two notes.
+#[test]
+fn a_drop_point_of_a_choice_is_one_note() {
+    let decl = "pub enum Q {\n  A(Buf[F32], U32),\n  B(U32, Buf[F32]),\n}\n";
+    let choice = "pub fn f(move q: Q) -> U32 {\n  match move q {\n    Q.A(b, n) | Q.B(n, b) => n + b.len(),\n  }\n}";
+    let src = format!("{decl}{choice}");
+    let end = (src.find("b.len(),").expect("the arm") + "b.len()".len()) as u32;
+    assert_eq!(dropped_at(&src), vec![end], "{src}");
+    let exit = "pub fn f(move q: Q) -> U32 {\n  match move q {\n    Q.A(b, n) | Q.B(n, b) => {\n      if n == 0 {\n        return 0\n      }\n      n + b.len()\n    }\n  }\n}";
+    let src = format!("{decl}{exit}");
+    let mut at = dropped_at(&src);
+    at.sort_unstable();
+    let ret = src.find("return 0").expect("the exit") as u32;
+    let end = (src.find("b.len()\n").expect("the arm") + "b.len()\n    }".len()) as u32;
+    assert_eq!(at, vec![ret, end], "{src}");
+}

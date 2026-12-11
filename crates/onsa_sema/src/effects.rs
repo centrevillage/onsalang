@@ -124,7 +124,7 @@ fn first_use(
 /// The notes of the E0601 of `u` in `scope` of the body of `r` for `effect`,
 /// all built here (§8.1 fixes what they show, not their text or order): (1)
 /// of the scope and the effect; (2) the drop points away from where the value
-/// is written (S-783 C1); (3) of the use: the first element that made a
+/// is written, each place once (S-783 C1); (3) of the use: the first element that made a
 /// literal owned (S-613), the type parameters `Copy` would free (S-1052);
 /// of a binding dropped (or assigned as a whole), each consumption that
 /// copied its value and why (S-1035); (4) the other uses of the effect in
@@ -198,7 +198,11 @@ fn notes(
         };
         let away =
             |p: &&Span| (p.end <= u.at.start || u.at.end <= p.start) && !(discard && p.is_empty() && ends_let(p));
-        notes.extend(points.iter().filter(away).map(|&p| (p, "dropped here".to_string())));
+        // A binding of a choice is dropped at the end of its arm once by each
+        // alternative (`Q.A(b, n) | Q.B(n, b)`), the same place.
+        let mut placed = HashSet::default();
+        let points = points.iter().filter(away).filter(|&&p| placed.insert(p));
+        notes.extend(points.map(|&p| (p, "dropped here".to_string())));
         if let Some(e) = first_owned(a, ast, r.id, drop) {
             let why = format!("`{}` is the first element that makes the literal owned (§5.4)", src(ast.expr(e).span));
             notes.push((ast.expr(e).span, why));
