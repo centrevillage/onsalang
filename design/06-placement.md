@@ -21,6 +21,9 @@
 | 集成体の値を作る間に読む場所 | `paths::built_reads`（正規化の (DST) と V-13） | R-81 (3)、S-76、W8-05 |
 | ビューの局所変数が見る場所 | `alias::Table::record`（正規化と検証器が同じ文から作る）、読みは `paths::resolved` | S-76、W8-05 |
 | V-11 がタグの事実を読む条件の原子 | 原子の形は `Expr::tag_atom` 一つ（検証器の `verify/owned/facts.rs::held_tags` と降下の `lower/body/pat.rs::tags_of` が読む）。合成は二つ（`held_tags`: `&&` は両側、`||` は合流と `out_of`。`tags_of`: 腕を包むタグの射影で、`&&` は片側でも、`||` は両側があるとき）。原子を増やすときは両方を直す | R-588、R-590、W8-06 |
+| 一般の道の `match`・`match~`・`arm_write` の対象を名付けずに読めるか | Core の `effects::unnamed` 一つ（裸の場所か、何も書かない定数の鎖で panic しないもの）。降下の `lower/build.rs`・`lower/body/pat.rs` が読み、他の対象は評価する位置で一度名付けて添字の検査をそこで一回だけ行う | R-558、W8-06 |
+| 名前の定数の整数の値（添字の範囲と区間） | Core の `bounds::const_int` 一つ（区間の段の表 `Tables::consts` が一つの値のとき）。降下の `effects::in_range` と区間の段が読む | W8-06 |
+| `Exits` の値（各腕の `Leave` の値） | Core の `walk::leaving`（`leaves!` の一つの字から共有と `&mut` の版）。`owns`・`paths`・`bounds`・検証器の型・降下の `storage` が読む | V-34、W8-06 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
