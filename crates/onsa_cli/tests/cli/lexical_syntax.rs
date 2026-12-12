@@ -276,8 +276,9 @@ fn a_character_that_a_source_may_not_hold_stops_fmt_wherever_it_stands() {
 #[test]
 fn a_tab_and_the_characters_outside_the_lists_are_fine_in_comments_and_strings() {
     // §2.5: only the listed characters are errors; everything else may stand in a comment or a string.
+    // The string is a message of `panic`, which this version lowers (a `Str` value is an E0200 of `check`).
     let d = Dir::bare("allowed");
-    let src = "pub fn f() -> Str {\n  // a\tb \u{a0} \u{200e} \u{200f} \u{feff} \u{2060} \u{3000}\n  \"a\tb \u{a0} \u{200e} \u{feff} \u{2060} \u{3000} 日本\"\n}\n";
+    let src = "pub fn f(x: U32) -> U32 {\n  // a\tb \u{a0} \u{200e} \u{200f} \u{feff} \u{2060} \u{3000}\n  if x == 0 {\n    panic(\"a\tb \u{a0} \u{200e} \u{feff} \u{2060} \u{3000} 日本\")\n  }\n  x\n}\n";
     let path = d.file("allowed.onsa", src.as_bytes());
     let (status, diags) = check_diagnostics(&path);
     assert_eq!((status, diags.len()), (0, 0), "{diags:?}");

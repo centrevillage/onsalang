@@ -1,6 +1,6 @@
 //! The limits of the instances through the commands (§4.4, §4.5, S-290):
-//! lowering reports them, so `check` passes and the commands that go on to
-//! lowering stop, whatever `--filter` chooses (the roots are the package).
+//! lowering reports them, so the commands that go on to lowering stop,
+//! `check` too (S-224), whatever `--filter` chooses (the roots are the package).
 
 use crate::test_support::{Dir, onsa};
 
@@ -26,12 +26,12 @@ fn run(args: &[&str]) -> (i32, String) {
 }
 
 #[test]
-fn check_passes_and_the_commands_that_lower_report_the_limit() {
+fn the_commands_that_lower_report_the_limit() {
     let d = package();
     let root = d.arg();
     let out = d.path("out");
-    assert_eq!(run(&["check", &root]).0, 0);
     for args in [
+        vec!["check", &root],
         vec!["test", &root],
         vec!["test", "--filter", "plain", &root],
         vec!["build", "--target", "host", "--out", &out, &root],

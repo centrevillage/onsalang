@@ -33,6 +33,7 @@
 
 use std::sync::OnceLock;
 
+use crate::test_support::is_unlowered_str;
 use crate::test_support::sweep::{Checked, check_file, ended_well, quoted};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -409,9 +410,11 @@ fn said_with(c: &Checked, name: &str) -> String {
         return format!("the command did not end well: {}", c.stderr);
     }
     let prefix = format!("{name}: ");
+    // The E0200 of lowering a `Str` argument comes after a check that said nothing (S-224).
     let names: Vec<String> = c
         .diags
         .iter()
+        .filter(|d| !is_unlowered_str(&d.code, &d.message))
         .map(|d| match d.code.as_str() {
             "E0710" => "E0710 Escape".to_string(),
             "E0416" => {

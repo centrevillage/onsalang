@@ -31,7 +31,9 @@
 use std::collections::HashSet;
 use std::process::Command;
 
-use crate::test_support::{Dir, ONSA, apply, check_coded, code_of, edits_of, fixes_of, notes_of, replaced_texts};
+use crate::test_support::{
+    Dir, ONSA, apply, check_coded, code_of, edits_of, fixes_of, is_unlowered_str, notes_of, replaced_texts, str_of,
+};
 use serde_json::Value;
 
 /// The diagnostics of `onsa check --json <path>`.
@@ -39,6 +41,13 @@ fn check(path: &str) -> Vec<Value> {
     let (code, diags) = check_coded(path);
     assert_eq!(code == 0, diags.is_empty(), "the exit code {code} and the diagnostics disagree: {diags:?}");
     diags
+}
+
+/// The diagnostics of the check of `onsa check --json <path>`: the E0200 of lowering a `Str`, which
+/// follows a check with none, left out (a candidate makes a program with no diagnostic of the check,
+/// §18.1; those of a later stage may stay).
+fn check_only(path: &str) -> Vec<Value> {
+    check(path).into_iter().filter(|d| !is_unlowered_str(code_of(d), str_of(d, "message"))).collect()
 }
 
 /// The exit code and the standard output of `onsa test <path>`.
@@ -815,7 +824,7 @@ fn check_case(d: &Dir, c: &Case) {
             format!("{fixed}\ntest \"the meaning of the pattern\" {{\n{body}}}\n")
         };
         let fixed_path = d.file(&format!("{}_fixed{}.onsa", c.name, k + 1), &full);
-        let after = check(&fixed_path);
+        let after = check_only(&fixed_path);
         assert!(
             after.is_empty(),
             "{}: candidate {}: the program after it has diagnostics: {after:?}\n{full}",
@@ -957,7 +966,7 @@ fn the_new_binding_of_a_candidate_is_not_a_visible_name() {
         assert!(!fixes.is_empty(), "{}: no candidate: {}", c.name, diags[0]);
         for k in 0..fixes.len() {
             let fixed = with_fix(c.program, &diags[0], k);
-            let after = check(&d.file(&format!("{}_fixed{}.onsa", c.name, k + 1), &fixed));
+            let after = check_only(&d.file(&format!("{}_fixed{}.onsa", c.name, k + 1), &fixed));
             assert!(
                 after.is_empty(),
                 "{}: candidate {}: the program after it has diagnostics: {after:?}\n{fixed}",

@@ -29,7 +29,7 @@ pub use input::{
     Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, load, module_path, read_input, read_package_input,
     read_sources, slash_path,
 };
-pub use interface::{Interface, interface, render_json, render_text};
+pub use interface::{Interface, checked_interface, interface, render_json, render_text};
 pub use internal::{InternalError, Origin, guard, guard_on_stack};
 pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
 pub use platform::{Platform, host_triple, platform};
@@ -108,11 +108,15 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
     Package::new(name, modules, vec![std.clone()])
 }
 
-/// Check a loaded package. `std` is attached to `sources`. With a file passed
-/// inside the package (`focus`), the whole package is checked and only the
+/// Check a loaded package (`onsa check`): its diagnostics, or, when it has
+/// none, those of lowering it to Core ([`check_analyzed_with`], S-224).
+/// `std` is attached to `sources`. With a file passed inside the package
+/// (`focus`), the whole package is checked and lowered and only the
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
-    let mut result = CheckResult { diagnostics: analyze_loaded(loaded)?.diagnostics };
+    let analyzed = analyze_loaded(loaded)?;
+    let checked = check_analyzed_with(&loaded.sources, &analyzed, lower_core)?;
+    let mut result = CheckResult { diagnostics: checked.diagnostics(&analyzed).to_vec() };
     // SPEC-GAP(S-636): the outcome is that of the kept diagnostics: none in
     // the passed file is exit 0, whatever the other files have.
     if let Some(focus) = loaded.focus {
@@ -147,6 +151,15 @@ impl Checked {
             _ => None,
         }
     }
+
+    /// The check of an analysis with no diagnostic, from lowering it.
+    fn lowered(lowered: Result<onsa_core::Module, LowerError>) -> Result<Checked, InternalError> {
+        match lowered {
+            Ok(m) => Ok(Checked::Core(Box::new(m))),
+            Err(LowerError::Diagnostics(d)) => Ok(Checked::Lowering(d)),
+            Err(LowerError::Internal(e)) => Err(e),
+        }
+    }
 }
 
 /// The check of a package that lowers it to Core only when the check reports
@@ -162,14 +175,11 @@ pub fn check_analyzed_with(
     if !analyzed.diagnostics.is_empty() {
         return Ok(Checked::Check);
     }
-    match lower(analyzed) {
-        Ok(m) => Ok(Checked::Core(Box::new(m))),
-        Err(LowerError::Diagnostics(d)) => {
-            guard(|| debug_contract(sources, &d, None))?;
-            Ok(Checked::Lowering(d))
-        }
-        Err(LowerError::Internal(e)) => Err(e),
+    let checked = Checked::lowered(lower(analyzed))?;
+    if let Checked::Lowering(d) = &checked {
+        guard(|| debug_contract(sources, d, None))?;
     }
+    Ok(checked)
 }
 
 /// A checked package with its analysis, for the stages after `check`

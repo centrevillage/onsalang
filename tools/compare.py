@@ -83,7 +83,7 @@ import repo  # noqa: E402
 
 ROOT = repo.ROOT
 TIMEOUT = 30  # seconds per run of `diags`, `fmt` and `core`
-REVIEW = "tests/review-phase1"  # left by `core`: unknown inputs, not lowered all at once (rules/common.md 3.2)
+REVIEW = "tests/review-phase1"  # left by `core` and `c`: unknown inputs (`diags` lowers them, as `check` does)
 FLOW_REF_CORPUS = "tests/flow_ref/corpus"  # left by `c`: inputs of the reference evaluator, not cases
 PARTS = ((2, "message"), (3, "fix titles"), (4, "fix edits"), (5, "notes"))  # the parts of `diagnostic` a pair names
 CASE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")  # a case of `probe`: a directory below --out
@@ -1172,9 +1172,8 @@ COMMANDS = {
              "字句・構文解析のリファクタリングの前後で、CST が変わっていないかを見るとき（diags と fmt より直接。AST への降下は見ない）。前のバイナリは diags と同じ",
              "compare.py cst <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
     "core": C(core_args, core, ("parent", "i", "b"),
-              "二つのバイナリの dump --core を、tests/ の事例（diags と同じ。未知の入力を持つ tests/review-phase1 は、"
-              "降下に進む命令に一括でかけないので除く。rules/common.md 3.2）と examples（パッケージはディレクトリで）に回し、終了コードか出力が違う入力と落ちた入力を並べる。両方で終了コード 0 の入力が無ければ失敗",
-              "意味解析・降下のリファクタリングの前後で、Core IR が変わっていないかを見るとき（check を回す diags では降下を確かめられない）。前のバイナリは diags と同じ。"
+              "二つのバイナリの dump --core を、tests/ の事例（diags と同じ。未知の入力を持つ tests/review-phase1 は除く）と examples（パッケージはディレクトリで）に回し、終了コードか出力が違う入力と落ちた入力を並べる。両方で終了コード 0 の入力が無ければ失敗",
+              "意味解析・降下のリファクタリングの前後で、Core IR が変わっていないかを見るとき（check を回す diags は降下の診断まで比べ、Core は比べない）。前のバイナリは diags と同じ。"
               "決めた印だけが変わる単位は --sub で両方を置き換えて、行の並べ替えだけの単位は --lines で比べる。"
               "生成した入力の前後の違いを形ごとに仕分けるときは --inputs と --classes で",
               "compare.py core <主のツリー>/target/base/<基>/onsa target/debug/onsa"),

@@ -20,6 +20,7 @@ mod candidate_shapes;
 mod capture_overlap_grid;
 mod chain_model;
 mod check_json_document;
+mod check_lowering;
 mod clock_mutations;
 mod command_paths;
 mod const_placement_model;

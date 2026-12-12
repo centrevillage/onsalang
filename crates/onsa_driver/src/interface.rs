@@ -41,7 +41,7 @@ use onsa_sema::{Analysis, ConstValue, DefId, ModId, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
 use serde::Serialize;
 
-use crate::Analyzed;
+use crate::{Analyzed, Checked};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Interface {
@@ -258,7 +258,7 @@ fn mode_prefix(m: Mode) -> &'static str {
 struct Builder<'a> {
     a: &'a Analysis,
     /// Flow state layouts from Core lowering, keyed by the qualified flow name.
-    layouts: HashMap<String, onsa_core::FlowLayout>,
+    layouts: HashMap<&'a str, &'a onsa_core::FlowLayout>,
 }
 
 impl Builder<'_> {
@@ -266,13 +266,13 @@ impl Builder<'_> {
     /// their qualified name (`voice.voice`); fall back to a unique suffix match.
     fn flow_layout(&self, d: DefId) -> Option<&onsa_core::FlowLayout> {
         let q = self.a.qualified_name(d);
-        if let Some(l) = self.layouts.get(&q) {
+        if let Some(l) = self.layouts.get(q.as_str()) {
             return Some(l);
         }
         let suffix = format!(".{}", self.a.def(d).name);
         let mut hits = self.layouts.iter().filter(|(k, _)| k.ends_with(&suffix) || **k == self.a.def(d).name);
         let first = hits.next();
-        if hits.next().is_some() { None } else { first.map(|(_, l)| l) }
+        if hits.next().is_some() { None } else { first.map(|(_, l)| *l) }
     }
 
     fn ty(&self, t: onsa_sema::TyId, generics: &[onsa_sema::def::GenericDef]) -> String {
@@ -663,30 +663,38 @@ impl Builder<'_> {
     }
 }
 
-/// Build the interface of the user package of an analyzed build. Flow state
-/// layouts come from Core lowering (T3-6); when lowering reports features this
-/// version does not have (phase-2 features), the flow sizes are simply absent.
-/// Its other diagnostics are errors of the program (E0903, S-911) and stop the
-/// command, and so does an internal error (a Core the verifier rejects, R-82; S-67).
+/// [`checked_interface`] of an analysis with no diagnostic of the check,
+/// lowering it here (the case runner's golden; an internal error of lowering,
+/// a Core the verifier rejects, R-82, is the error, S-67).
 pub fn interface(analyzed: &Analyzed) -> Result<Interface, crate::LowerError> {
-    let core = match crate::lower_core(analyzed) {
-        Ok(m) => Some(m),
-        Err(crate::LowerError::Diagnostics(mut d)) => {
-            d.retain(|d| !onsa_diag::unsupported::is_unsupported(d));
+    checked_interface(analyzed, &Checked::lowered(crate::lower_core(analyzed))?)
+}
+
+/// Build the interface of the user package of an analyzed build from its
+/// check (`checked`, [`crate::check_analyzed_with`]), which its diagnostics
+/// stop. Flow state layouts come from its Core (T3-6); when lowering reports
+/// features this version does not have (phase-2 features), the flow sizes are
+/// simply absent. The other diagnostics of lowering are errors of the program
+/// (E0903, S-911) and stop the command.
+pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Interface, crate::LowerError> {
+    let core = match checked {
+        Checked::Core(m) => Some(&**m),
+        Checked::Lowering(d) => {
+            let d: Vec<_> = d.iter().filter(|d| !onsa_diag::unsupported::is_unsupported(d)).cloned().collect();
             if !d.is_empty() {
                 return Err(crate::LowerError::Diagnostics(d));
             }
             None
         }
-        Err(e) => return Err(e),
+        Checked::Check => return Err(crate::LowerError::Diagnostics(analyzed.diagnostics.clone())),
     };
     Ok(crate::guard(|| interface_of(analyzed, core))?)
 }
 
-fn interface_of(analyzed: &Analyzed, core: Option<onsa_core::Module>) -> Interface {
+fn interface_of(analyzed: &Analyzed, core: Option<&onsa_core::Module>) -> Interface {
     let a = &analyzed.analysis;
-    let layouts: HashMap<String, onsa_core::FlowLayout> =
-        core.map(|m| m.flows.into_iter().map(|f| (f.name, f.layout)).collect()).unwrap_or_default();
+    let layouts: HashMap<&str, &onsa_core::FlowLayout> =
+        core.map(|m| m.flows.iter().map(|f| (f.name.as_str(), &f.layout)).collect()).unwrap_or_default();
     let b = Builder { a, layouts };
     let mut modules: Vec<(String, ModId)> =
         analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();
