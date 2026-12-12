@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // (S-90, R-270, W4-04 U4.) A hole whose head is a name that a `use` took. A hole resolves a name path
 // by the same rule as an expression (§2.4), and in a body another module is named only by what a

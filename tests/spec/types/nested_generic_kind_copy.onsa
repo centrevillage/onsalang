@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.5", "§4.6", "§5.2"]
+// unlowered = ["SharedTypes"]
 
 // R-310 (W4-05 U1; issues/R/R-310/nested_generic.onsa): a generic type nested in itself has a kind
 // like any other (§4.6: "全ての型は構造から次のどれかに分類される"). `Pair[T]` has the implicit `Dup`

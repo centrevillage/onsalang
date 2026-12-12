@@ -2,6 +2,7 @@
 // [test]
 // canonical = false
 // spec = ["§2.5", "§2.1", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // CR LF is one newline (§2.5, S-201): the whole file, the fragment included, ends its lines in CR LF
 // and checks with no diagnostic, the same as with LF (`onsa fmt` writes LF; the fmt cases are in

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§9.2", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32, S-610, S-613 (§12.2: "静的な値と破棄の要らないリテラル（§5.4）の複製と破棄（一時の値を含む）: 要らない"; "Copy 値 … の生成と破棄: 要らない"; "所有する Dup の値を、消費する位置 … で移すこと: 要らない";
 // "panic で抜ける道の、生きている値の破棄: 要らない"): the contrasts of negative/drop_temp_receiver.onsa, negative/drop_temp_argument.onsa, negative/drop_temp_operand.onsa, negative/drop_temp_index.onsa,

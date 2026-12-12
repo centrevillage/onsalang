@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§7", "§5.2", "§5.4"]
+// unlowered = ["SharedTypes"]
 
 // S-803 (§7, §5.4): the path of a binding is judged at the place it derives from composed with the path, and the whole
 // binding (`use_h(hh)`, `let g = hh`) at the place of the binding (`w.h.n = 5` leaves `hh.buf` usable, and `hh.n` and

@@ -1248,3 +1248,151 @@ fn package_fragments() {
     assert!(case(&r, "tests/two").failures.iter().any(|f| f.contains("a second fragment")));
     assert!(case(&r, "tests/three").failures.iter().any(|f| f.contains("holds only `[test]`")));
 }
+
+// ---------------------------------------------------------------- the lowering in the check (W8-18)
+
+/// A `[test]` fragment of `keys`, then `src`.
+fn with_test(keys: &str, src: &str) -> String {
+    let keys: String = keys.lines().map(|l| format!("// {l}\n")).collect();
+    format!("// onsa.toml\n// [test]\n{keys}\n{src}")
+}
+
+const STR_FN: &str = "pub fn b(s: Str) -> U32 {\n  s.len()\n}\n";
+const FLOW: &str = "pub flow id(x: F32 at sample) -> F32 at sample {\n  delay~(x, 2)\n}\n";
+const PTR_FN: &str = "pub fn p(x: Ptr[U8]) -> U32 {\n  0\n}\n";
+/// A recursion whose instances grow (E0422 of lowering, §4.5).
+const GROW: &str =
+    "fn g[T: Copy](x: T, n: U32) -> U32 {\n  if n == 0 {\n    return 0\n  }\n  g(Some(x), n - 1) //~ E0422\n}\n";
+
+/// `[test] unlowered`: the E0200 of lowering of the features it names are not
+/// compared, the others are; an old key, a key of a check with diagnostics or
+/// of another mode, an unknown, a repeated name and an empty list are errors
+/// of the case. An E0422 of lowering is compared at the check stage.
+#[test]
+fn the_check_compares_the_diagnostics_of_lowering() {
+    let shared = "unlowered = [\"SharedTypes\"]";
+    let files = [
+        ("tests/kept.onsa", with_test(shared, &format!("{STR_FN}\n{FLOW}"))),
+        ("tests/other.onsa", with_test(shared, &format!("{STR_FN}\n{PTR_FN}"))),
+        ("tests/both.onsa", with_test("unlowered = [\"SharedTypes\", \"Ptr\"]", &format!("{STR_FN}\n{PTR_FN}"))),
+        ("tests/unkeyed.onsa", STR_FN.to_string()),
+        ("tests/old.onsa", with_test(shared, "pub fn f() -> U32 {\n  1\n}\n")),
+        ("tests/old_one.onsa", with_test("unlowered = [\"SharedTypes\", \"Ptr\"]", STR_FN)),
+        ("tests/checked.onsa", with_test(shared, "pub fn f() -> U32 {\n  true //~ E0401\n}\n")),
+        ("tests/test_mode.onsa", with_test(&format!("mode = \"test\"\n{shared}"), STR_FN)),
+        ("tests/unknown.onsa", with_test("unlowered = [\"Strings\"]", STR_FN)),
+        ("tests/twice.onsa", with_test("unlowered = [\"SharedTypes\", \"SharedTypes\"]", STR_FN)),
+        ("tests/empty.onsa", with_test("unlowered = []", STR_FN)),
+        ("tests/grow.onsa", format!("{GROW}\npub fn root() -> U32 {{\n  g(1, 3)\n}}\n")),
+    ];
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    let repo = Repo::new("unlowered", &files);
+    let r = repo.run();
+    for p in ["tests/kept.onsa", "tests/both.onsa", "tests/grow.onsa"] {
+        assert!(case(&r, p).failures.is_empty(), "{p}: {:?}", case(&r, p).failures);
+    }
+    // The graphs are still checked after the E0200 the key leaves out.
+    assert_eq!(case(&r, "tests/kept.onsa").run.graph_flows, 1);
+    let checked: Vec<(Stage, bool)> =
+        case(&r, "tests/grow.onsa").run.checked.iter().map(|m| (m.stage, m.matched)).collect();
+    assert_eq!(checked, [(Stage::Check, true)]);
+    let has = |p: &str, needle: &str| {
+        let c = case(&r, p);
+        assert!(c.failures.iter().any(|f| f.contains(needle)), "{p}: {:?}", c.failures);
+    };
+    has("tests/other.onsa", "actual:   E0200@tests/other.onsa:9:10\n");
+    has("tests/unkeyed.onsa", "actual:   E0200@tests/unkeyed.onsa:1:10\n");
+    has("tests/old.onsa", "`unlowered` names `SharedTypes`, which lowering does not report");
+    has("tests/old_one.onsa", "`unlowered` names `Ptr`, which lowering does not report");
+    has("tests/checked.onsa", "`unlowered` needs a check that reports nothing");
+    has("tests/test_mode.onsa", "unlowered needs `mode = \"check\"`");
+    has("tests/unknown.onsa", "`Strings` is no `onsa_diag::unsupported::Feature`");
+    has("tests/twice.onsa", "\"SharedTypes\" is written twice");
+    has("tests/empty.onsa", "unlowered is empty");
+    assert!(!case(&r, "tests/old_one.onsa").failures.iter().any(|f| f.contains("`SharedTypes`")));
+}
+
+/// A case with targets whose lowering reports a diagnostic: the markers
+/// without targets are compared at the check stage, and no target is built.
+#[test]
+fn a_diagnostic_of_lowering_stops_a_case_with_targets_at_the_check() {
+    let src = format!("{MANIFEST}\n{GROW}\n@export\npub fn root() -> U32 {{\n  g(1, 3)\n}}\n");
+    let repo = Repo::new("lowering_targets", &[("tests/m.onsa", &src)]);
+    let r = repo.run();
+    let c = case(&r, "tests/m.onsa");
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    let checked: Vec<(Stage, Option<&str>, bool)> =
+        c.run.checked.iter().map(|m| (m.stage, m.target.as_deref(), m.matched)).collect();
+    assert_eq!(checked, [(Stage::Check, None, true)]);
+    assert!(c.run.builds.is_empty());
+}
+
+static LOWERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn counted(a: &Analyzed) -> Result<onsa_core::Module, LowerError> {
+    LOWERED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    onsa_driver::lower_core(a)
+}
+
+fn broken_lowering(_: &Analyzed) -> Result<onsa_core::Module, LowerError> {
+    let message = "injected in the check".to_string();
+    Err(LowerError::Internal(InternalError { origin: onsa_driver::Origin::Lowering, span: None, message }))
+}
+
+/// The runner lowers a case without targets once (the check's Core is the
+/// tests'), and an internal error of that lowering is [`Problem::Internal`],
+/// in `mode = "check"` too.
+#[test]
+fn the_check_lowers_once_and_its_internal_error_is_one() {
+    let tests = with_test("mode = \"test\"", "pub fn f() -> I32 {\n  1\n}\n\ntest \"t\" {\n  assert f() == 1\n}\n");
+    let plain = "pub fn f() -> I32 {\n  1\n}\n";
+    let repo = Repo::new("lowered_once", &[("tests/t.onsa", &tests), ("tests/c.onsa", plain)]);
+    let (cases, _) = case::collect(&repo.0);
+    let opts = RunOptions { golden: Update::Off, host_steps: HostSteps::Skip };
+    let of = |path: &str| cases.iter().find(|c| c.path == path).unwrap();
+    let run = run_case_with(&Stages { lower_core: counted, ..Stages::DRIVER }, &repo.0, of("tests/t.onsa"), opts);
+    assert!(run.problems.is_empty(), "{:?}", run.problems);
+    assert_eq!(run.tests.len(), 1);
+    assert_eq!(LOWERED.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let broken = Stages { lower_core: broken_lowering, ..Stages::DRIVER };
+    let run = run_case_with(&broken, &repo.0, of("tests/c.onsa"), opts);
+    assert!(
+        matches!(&run.problems[..], [Problem::Internal(t)] if t.contains("injected in the check")),
+        "{:?}",
+        run.problems
+    );
+}
+
+/// The diagnostics of lowering do not hang on the pointer width of a target
+/// (`ptr_size`: `onsa check` lowers with the default, a build with its
+/// target's), on the cases whose forms touch sizes (W8-18 checked them on
+/// every case once).
+#[test]
+fn the_diagnostics_of_lowering_do_not_hang_on_the_pointer_width() {
+    const SIZES: [&str; 6] = [
+        "tests/spec/negative/lower_vdelay_ring_past_u32.onsa",
+        "tests/spec/types/instance_size_4096_array_fine.onsa",
+        "tests/spec/types/instance_size_4097_struct.onsa",
+        "tests/spec/types/instance_size_4097_tuple.onsa",
+        "tests/spec/types/kind_chain_ptr_below.onsa",
+        "tests/spec/types/kind_chain_ptr_copy.onsa",
+    ];
+    let (cases, errors) = case::collect_files(&case::repo_root(), &|p| SIZES.contains(&p));
+    assert!(errors.is_empty() && cases.len() == SIZES.len(), "{errors:?} {}", cases.len());
+    let narrow = onsa_core::LowerOptions { ptr_size: 4, ..Default::default() };
+    let reported = onsa_diag::stack::run(|| {
+        cases
+            .iter()
+            .filter(|c| {
+                let mut loaded = Loaded::from_input(c.setup.as_ref().unwrap().input.clone()).unwrap();
+                let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+                assert!(analyzed.diagnostics.is_empty(), "{}", c.path);
+                let text = |r: Result<onsa_core::Module, LowerError>| r.err().map(|e| e.render(&loaded.sources));
+                let wide = text(onsa_driver::lower_core(&analyzed));
+                assert_eq!(wide, text(onsa_driver::lower_core_with(&analyzed, &narrow)), "{}", c.path);
+                wide.is_some()
+            })
+            .count()
+    });
+    assert!(reported >= 3, "{reported}");
+}

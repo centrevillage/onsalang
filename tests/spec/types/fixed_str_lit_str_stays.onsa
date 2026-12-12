@@ -2,6 +2,7 @@
 // [test]
 // mode = "check"
 // spec = ["§4.2", "§2.4", "§4.7"]
+// unlowered = ["SharedTypes"]
 
 // S-614 (W5-12 U2): with no expected type of `FixedStr[N]` a string literal is a `Str` as before (§4.2: "期待の型が無ければ今までどおり `Str` である"; §2.4). The type
 // `FixedStr` is in scope (`use std.text.FixedStr`) and that changes nothing for a literal that is a `let` without an annotation, an argument whose parameter is a `Str`, a field

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.2", "§15.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // (S-90, R-102, S-169.) A hole of an interpolation that names a constant of another module: the qualified name
 // `{cfg.N}` (§2.4: "名前と、それに `.` で続くフィールド・タプルの添字・修飾"), and the same through

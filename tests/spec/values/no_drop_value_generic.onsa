@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§2.4", "§4.6", "§5.3", "§10", "§12.2", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // S-1065, S-1045 (§5.4, §2.4, §4.6, §5.3, §10, §12.2, §8.1): the value that needs no drop is the same in a generic function, in an
 // anonymous function and in the repeated element of an array. "長さが 0 でありうる `[e; N]`（§2.4）の `e` の値の破棄。総称の

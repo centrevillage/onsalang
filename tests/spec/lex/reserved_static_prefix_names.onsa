@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.2", "§2.3", "§2.1", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // (S-615.) `static` is a reserved word (§2.2), but a name that only starts with, ends with or contains it is an
 // ordinary name: the lexer reads the longest run of name characters and then decides if it is a keyword.

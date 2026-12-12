@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§6.3", "§8.1", "§10", "§12.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U4b/t, R-32, S-782 (§6.3: "捨てる操作を持たない関数（借用で受け取り、複製して返す、または移動する）はこの規則に触れない"; §12.2; §15.1): the contrasts of negative/drop_generic_pkg. The functions of this module
 // that hand a value of a type parameter over to the generic functions of `lib.onsa` (which do not drop: they return it, or the type parameter is `Copy`, or they have `uses {Alloc}`), with a `Str`, a number

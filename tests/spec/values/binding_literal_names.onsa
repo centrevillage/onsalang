@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§10", "§8.1", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-613 (L4), S-610 (§5.4, §10, §8.1, §12.2): the elements of a literal that "破棄の要らない束縛の名前とその
 // 経路" are those of a literal that needs no destruction. "破棄の要らない束縛は、静的な値か破棄の要らない

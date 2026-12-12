@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.5", "§4.1"]
+// unlowered = ["SharedTypes"]
 
 // S-767 (1) (§4.5): the element of an `Array` or a `Set` and the key and the value of a `Map` that are Copy or Shared are right
 // (`Str` is Shared, an `Array` is Shared, §4.1), and a type parameter with the implicit `Dup` meets it. The negative forms

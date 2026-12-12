@@ -1,11 +1,12 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-1290 (b) (§5.2: "要素の経路と、`Drop` を実装する型を通る経路は複製である"; §12.2: "配列の要素を通る経路 … は取り出さず、値が Copy でない Dup なら複製して全体を破棄し"): the element of an array value made in place whose value is Dup and not Copy (a `Str`,
 // a struct and a tuple that hold only Dup values, an `Option[Str]`, and a type parameter with no `?Dup`) is duplicated at a consuming position and the array is dropped whole, so it is no error where an
 // Affine element is an E0711 (negative/temp_elem_*.onsa). The head of a `let` and of a `var`, the argument of a `move` parameter (the Dup value is not marked), the tail, an element of a literal, the operand of `?`, and the path that
-// goes on after the element (`ns()[1].name`) are checked. This version does not lower a `Str` (E0200 of the lowering), so the file is checked only (mode `check`, no diagnostic); the contrast of a Copy element that
+// goes on after the element (`ns()[1].name`) are checked. This version does not lower a `Str` (E0200 of the lowering), so the file is checked only (mode `check`; the E0200 that `unlowered` names is the only diagnostic); the contrast of a Copy element that
 // runs is in values/temp_elem_borrowed.onsa.
 
 pub struct N {

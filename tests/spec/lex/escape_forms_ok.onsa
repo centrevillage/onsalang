@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // The strings and the characters that stand next to the forms the E0020 and E0001 cases of S-461 reject, and are
 // fine (spec §2.4; S-461, S-965 R1). `\0` is the escape of the NUL and the digits after it are plain characters

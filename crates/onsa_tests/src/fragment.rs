@@ -97,6 +97,11 @@ pub struct TestSettings {
     /// Not written: the file is canonical (`Some(true)` says so again).
     #[serde(default)]
     pub canonical: Option<bool>,
+    /// The features (`onsa_diag::unsupported::Feature::name`) whose E0200 of
+    /// lowering to Core the markers are not compared with, in a check that
+    /// reports nothing else; each must have one (`tests/README.md`).
+    #[serde(default)]
+    pub unlowered: Option<Vec<String>>,
 }
 
 impl TestSettings {
@@ -230,6 +235,20 @@ fn check_settings(t: &TestSettings, lines: &[&str]) -> Result<(), String> {
     dups("spec", &t.spec).map_err(|e| format!("line {}: {e}", at("spec")))?;
     dups("golden", &t.golden).map_err(|e| format!("line {}: {e}", at("golden")))?;
     dups("golden_graph", &t.golden_graph).map_err(|e| format!("line {}: {e}", at("golden_graph")))?;
+    if let Some(names) = &t.unlowered {
+        let at = |e: String| format!("line {}: fragment: [test] unlowered{e}", at("unlowered"));
+        if t.mode != Mode::Check {
+            return Err(at(format!(" needs `mode = \"check\"` (not {:?})", t.mode)));
+        }
+        if names.is_empty() {
+            return Err(at(" is empty; take it out".into()));
+        }
+        dups("unlowered", names).map_err(|e| format!("line {}: {e}", test_key_line(lines, "unlowered")))?;
+        let known = |n: &String| onsa_diag::unsupported::Feature::ALL.iter().any(|f| f.name() == n);
+        if let Some(n) = names.iter().find(|n| !known(n)) {
+            return Err(at(format!(": `{n}` is no `onsa_diag::unsupported::Feature`")));
+        }
+    }
     if !t.canonical() && t.mode == Mode::None {
         return Err(format!("line {}: fragment: [test] canonical = false needs a mode that runs", at("canonical")));
     }

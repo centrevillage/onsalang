@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-604, S-589 (§5.4, §10, §12.2): the heading of a `for` and of a `match` (the iterated value and the
 // subject) is decided by the same rule as the initializer of a `let`: "`for` と `match` の見出しも同じ

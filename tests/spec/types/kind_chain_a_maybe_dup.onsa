@@ -7,14 +7,14 @@
 // type is decided from the declaration down to the parameter at its bottom and by the bound of the parameter of the
 // function that names it (types/kind_dup_contrast.onsa). The chain `G_k[T] { x: G_(k-1)[(T, T)], y: G_(k-1)[(T, U8)] }` is declared `[T: ?Dup]`, and at the depth 11
 // a Copy argument (`M11[F32]`) or a `T: Copy` bound makes it Copy, as it does at a shallow depth: `(g, g)` is right. The
-// Affine side of the same declarations is `kind_chain_a_affine.onsa`. `mode = "check"` only.
+// Affine side of the same declarations is `kind_chain_a_affine.onsa`. `mode = "check"` only: the lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 now that it lowers (§18.1): the mark is that diagnostic, and the stages of the check report none.
 
 pub struct M0[T: ?Dup] {
   v: T,
 }
 
 pub struct M1[T: ?Dup] {
-  x: M0[(T, T)],
+  x: M0[(T, T)], //~ E0422 @6
   y: M0[(T, U8)],
 }
 

@@ -260,6 +260,10 @@ pub struct Diagnostic {
     /// The fix candidates, in the order the rule of the code gives (§18.1).
     pub fixes: Vec<Fix>,
     pub notes: Vec<Note>,
+    /// Of an E0200, its feature: set by [`unsupported::Feature::diagnostic`]
+    /// only, the one place that makes one (not in the JSON).
+    #[serde(skip)]
+    pub feature: Option<unsupported::Feature>,
 }
 
 impl Diagnostic {
@@ -278,7 +282,16 @@ impl Diagnostic {
                 ),
             );
         }
-        Diagnostic { code, stage, message: message.into(), span, found: None, fixes: Vec::new(), notes: Vec::new() }
+        Diagnostic {
+            code,
+            stage,
+            message: message.into(),
+            span,
+            found: None,
+            fixes: Vec::new(),
+            notes: Vec::new(),
+            feature: None,
+        }
     }
 
     /// The order of the diagnostics of one file: the part of [`printed_order`]

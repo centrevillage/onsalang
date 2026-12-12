@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.3", "§4.5", "§4.6", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5b/t, S-1040 (§5.3: "`fill!`・`slice`・`copy_from!`・`add_from!` は要素が Copy のとき持つ"; `Span[T]` と `Buf[T]` は要素が Copy): the contrasts of negative/fill_copy_elements.onsa. `fill!` of an
 // array whose element is Copy overwrites elements that need no drop, so it is legal in an `rt fn` too: numbers, `Bool`, an `Option` of a number, a tuple of numbers, an array of numbers (a row), a struct of

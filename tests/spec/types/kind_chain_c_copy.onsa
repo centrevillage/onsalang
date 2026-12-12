@@ -10,7 +10,7 @@
 // `Str` in place of the `F32` makes it Shared, which is copied too (§4.6). The depth is 16: the depth 16 where the first implementation stopped finding the kind. The
 // same forms one below it are in `kind_chain_c_below.onsa`. (The value of the limit and its shape belong to that
 // implementation; this file says only that the answer does not depend on the depth.) The case is `mode = "check"`
-// only, the chain is not meant to go through lowering.
+// only: the lowering of the chain is over the limit of the instances (§4.5), so `check` reports an E0423 now that it lowers (§18.1): the mark is that diagnostic, and the stages of the check report none.
 
 pub struct G0[T] {
   v: T,
@@ -28,7 +28,8 @@ pub struct G2[T] {
 
 pub struct G3[T] {
   x: G2[Option[T]],
-  y: G2[(T, U8)],
+  // E0423 is reported where this version stops counting the instances: the place varies with the version (§4.5, S-290).
+  y: G2[(T, U8)], //~ E0423 @6
 }
 
 pub struct G4[T] {

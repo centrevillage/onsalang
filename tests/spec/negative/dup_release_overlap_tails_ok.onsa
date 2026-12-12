@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-1113, S-1030 (§5.2: "借用の引数に置いた `if`・`match`・ブロック式は、各末尾の場所をその引数の場所として重なりを見る"; "`move` の引数に印を書かずに渡す Dup の値の場所 … 重なりでは借用の引数と同じくその場所の読みとして数える"): the
 // contrasts of negative/dup_release_overlap_tails.onsa. The hand-off moves (no copy, no drop, no `Alloc`: no E0601 in a function without `uses {Alloc}` and in an `rt fn`) when no other argument of the same call has

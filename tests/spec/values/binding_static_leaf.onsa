@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§12.2", "§10"]
+// unlowered = ["SharedTypes"]
 
 // S-80, R-85 (§5.4, §12.2): a string literal without interpolation and a `const` are static values:
 // "`let y = CONST`、`let s = "abc"`" is a borrowed binding (the row of the table of §5.4), so it is not

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.1", "§4.5", "§2.4"]
+// unlowered = ["Ptr"]
 
 // R-322 (W4-05 U4a, §4.1: the kind of `Ptr[T]` is Copy, the storage is a value): a `Ptr[F32]` meets the
 // requirements of a type parameter that wants a Copy type: the bound `Copy` and the implicit `Dup`, and the

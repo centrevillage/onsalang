@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.1", "§4.5", "§4.6", "§6.3", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // R-176 (W5-20; §4.5, §4.6): the right forms beside negative/maybe_dup_user_types.onsa, maybe_dup_wrapping_forms.onsa and
 // maybe_dup_repeat.onsa, which the fix must keep. The kind of a type that holds a type parameter comes from the bound of the

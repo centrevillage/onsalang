@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.3", "§2.2", "§2.1", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // (S-89, R-101, S-169, S-279, S-371.) A name is ASCII letters, digits and `_`, and does not start with a digit (§2.3, S-89). Names
 // written with other scripts are E0001 (negative/lex_ident_ascii.onsa), but the same text inside a

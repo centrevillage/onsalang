@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.3", "§5.4", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-1115 (§5.2, the supplement B1 and B2): the tails of the positions that do not consume (a borrowed argument, an index or a field base, an operand, the receiver, a condition, an index, the end of a range) that are
 // not an E0716, next to the errors of negative/tail_binding_scope_positions.onsa. "末尾に書いた式が Copy の値なら、値を写して渡すので置ける（`hn(match mk() { Some(e) => e.n, None => 0 })`、`n` は Copy）": the tail

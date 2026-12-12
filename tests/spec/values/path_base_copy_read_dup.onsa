@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-1281 (ii), S-1282 (F3') (§5.2: "フィールドとタプルの要素の経路の基に置いたブロックは、経路の値が Copy なら経路の位置によらずフィールドを読む基で"; §12.2: "一時の値 … を消費しない位置
 // （… 添字とフィールドを読む基）に置くと、それを使う呼び出しか演算が終わったときに破棄される", and the drop of a value that is not `Copy` needs `Alloc`): the base of a field that is `Copy` is `G`, a `Dup` value that is

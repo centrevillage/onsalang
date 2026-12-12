@@ -2,6 +2,7 @@
 // [test]
 // canonical = false
 // spec = ["§2.4", "§2.5"]
+// unlowered = ["SharedTypes"]
 
 // What is no run of §2.4 and is read as written (S-856): a literal beside a punctuation or an operator
 // (`s=="a"`, `["a","b"]`, `f("a")`, `"a".len()`), a quote or a prefix-looking word inside a comment, a doc

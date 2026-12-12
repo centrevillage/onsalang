@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§7", "§5.4", "§5.2", "§3.5"]
+// unlowered = ["SharedTypes"]
 
 // R-110, S-42, S-613, S-796, S-799, S-808 (§7: "借用の `match x` のガードでは、`x` とその一部を変更できない … 重なりの判定と当たらない形は、
 // 借用の `for` の E0715 と同じである（§5.4）"): the guards that change something and are not hit by

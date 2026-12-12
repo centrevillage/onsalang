@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.3", "§4.6", "§5.2"]
+// unlowered = ["SharedTypes"]
 
 // A Shared element (`Str`) is Dup, so `len` and `get` of `[Str; N]` are there (S-853: "`[T; N]` は
 // `len()` を要素によらず持ち、`get`・`fill!` は要素が Dup のとき", S-794 "Shared の要素と Dup の `T` の `get` は

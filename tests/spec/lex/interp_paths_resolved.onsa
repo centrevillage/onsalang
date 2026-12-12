@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.5", "§6.6"]
+// unlowered = ["SharedTypes"]
 
 // The holes of an interpolation that are a name path and need the resolution of a constant, an
 // associated constant or a tuple index (§2.4, S-90, R-102): `{MAX_VOICES}`, `{F32.PI}`, `{t.0}`,

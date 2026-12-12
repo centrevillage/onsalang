@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§6.3", "§4.5"]
+// unlowered = ["SharedTypes"]
 
 // R-326 (W4-05 U4a, §6.3, the table of the built-in types: "タプル、`[T; N]`: 要素が全て実装するとき … `Show` …",
 // "`Option[T]`、`Result[T, E]`: 中身が全て実装するとき … `Show`"): a tuple, an array `[T; N]`, an `Option` and a

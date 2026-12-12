@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U2b/t, S-1039, R-454 (§7: "所有の `match` のガードでは、その腕の束縛を消費できない … Dup の値は複製して読むので当たらない（§5.2）。… 消費は腕の本体に書く"):
 // the contrasts of negative/guard_owned_consume.onsa, negative/guard_owned_consume_next_arm.onsa and negative/guard_owned_consume_temp.onsa. Every function is legal and stays

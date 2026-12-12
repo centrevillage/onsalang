@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.4"]
+// unlowered = ["SharedTypes"]
 
 // R-182, R-303, S-730 (W4-05 U2): aliases and structs that name each other in one direction, reach the
 // same alias by two ways, or reach a struct through an `Array` are no cycle. No diagnostic. (Today the

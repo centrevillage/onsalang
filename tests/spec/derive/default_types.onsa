@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§6.3", "§6.4", "§4.5", "§6.2"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W5-06 U2/t, S-49, S-851 (spec §6.3: "`Default` は関連関数 `rt fn default() -> Self` を持ち、効果行は空である。具体的な型では `P.default()`、総称の関数では
 // `T.default()`（`T: Default`）と呼ぶ"; §6.4: "struct の `Default` は、各フィールドの既定値を並べたものである"). The type of the call of `default` is the type that is named: a struct

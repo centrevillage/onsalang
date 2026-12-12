@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§5.2"]
+// unlowered = ["SharedTypes"]
 
 // S-808 (§5.4: "本体の Dup の値の `move`（`let c = move xs`。複製で読み、§5.2）も当たらない"; §5.2: "Dup 値の `move`
 // （`let y = move s`）は複製になる"): in the body of a borrowed `for`, a `move` of the iterated Dup value copies it and

@@ -121,6 +121,57 @@ pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
     Ok(result)
 }
 
+/// What `onsa check` makes of an analysis (S-224, [`check_analyzed_with`]).
+pub enum Checked {
+    /// The check reports diagnostics ([`Analyzed::diagnostics`]): nothing is lowered.
+    Check,
+    /// Lowering to Core reports diagnostics (never none).
+    Lowering(Vec<Diagnostic>),
+    /// The package lowered to Core.
+    Core(Box<onsa_core::Module>),
+}
+
+impl Checked {
+    /// The diagnostics of the check of `analyzed`, or else of lowering it.
+    pub fn diagnostics<'a>(&'a self, analyzed: &'a Analyzed) -> &'a [Diagnostic] {
+        match self {
+            Checked::Check => &analyzed.diagnostics,
+            Checked::Lowering(d) => d,
+            Checked::Core(_) => &[],
+        }
+    }
+
+    pub fn core(&self) -> Option<&onsa_core::Module> {
+        match self {
+            Checked::Core(m) => Some(m),
+            _ => None,
+        }
+    }
+}
+
+/// The check of a package that lowers it to Core only when the check reports
+/// nothing, through `lower` (the runner's self-tests give their own): the one
+/// place that decides it (D-15; `lower_core` of an analysis with diagnostics
+/// may not stop, W8-02 U5b). The diagnostics of lowering follow the rules of
+/// diagnostics as the build's do; an internal error of lowering is the error.
+pub fn check_analyzed_with(
+    sources: &SourceMap,
+    analyzed: &Analyzed,
+    lower: impl FnOnce(&Analyzed) -> Result<onsa_core::Module, LowerError>,
+) -> Result<Checked, InternalError> {
+    if !analyzed.diagnostics.is_empty() {
+        return Ok(Checked::Check);
+    }
+    match lower(analyzed) {
+        Ok(m) => Ok(Checked::Core(Box::new(m))),
+        Err(LowerError::Diagnostics(d)) => {
+            guard(|| debug_contract(sources, &d, None))?;
+            Ok(Checked::Lowering(d))
+        }
+        Err(LowerError::Internal(e)) => Err(e),
+    }
+}
+
 /// A checked package with its analysis, for the stages after `check`
 /// (Core lowering, interpretation, backends).
 pub struct Analyzed {

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§7", "§11.5"]
+// unlowered = ["SharedTypes"]
 
 // S-623, W8-06 U1 (§7): the arms of a choice pattern with a guard that are not the E0504 of
 // negative/pattern_choice_guard_split.onsa. A guard reads, for each name, a value that does not depend on the branch

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.6", "§5.2", "§5.4", "§6.3", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5b/t, R-32, S-1038 (§12.2: "代入で上書きされる前の値の破棄を含む（… フィールドと要素への代入はその場所の型で決まる）: 要る"; "Copy 値・flow の状態の生成と破棄: 要らない"; §4.6: Copy "破棄: 何もしない"): the
 // contrasts of negative/drop_over_whole.onsa, drop_over_parts.onsa and drop_over_generic.onsa. An assignment drops only the value that the place held, and the type of the place decides, so these are legal and stay

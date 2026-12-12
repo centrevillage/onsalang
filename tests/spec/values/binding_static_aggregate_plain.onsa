@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§8.1", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-610 (§5.4, §8.1, §12.2): the static aggregates of values/binding_static_aggregate.onsa in functions
 // that have no `Alloc` in the row. A static value is a borrowed row ("借用", "破棄は起きない"), the

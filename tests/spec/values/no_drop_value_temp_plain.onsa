@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§5.2", "§10", "§12.2", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // S-1065 (§5.4, §5.2, §10, §12.2, §8.1): the functions of values/no_drop_value_temp.onsa without `rt` (a function that has no `Alloc` in its effect row, so that an
 // owned value that is dropped is an E0601 with the candidate `uses {Alloc}`, §8.1). Each of them is the same form as the one of that

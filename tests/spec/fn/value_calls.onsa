@@ -2,6 +2,7 @@
 // [test]
 // mode = "check"
 // spec = ["§2.5", "§4.5", "§5.2", "§6.1", "§10"]
+// unlowered = ["SharedTypes"]
 
 // A call through a function value is written `v.(x)` (spec §6.1): the callee is a binding, an
 // argument, a field, an element, a tuple element or the result of a call, and the `.(` follows it

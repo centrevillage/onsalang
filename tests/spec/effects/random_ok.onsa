@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§8.1", "§8.5", "§11.8", "§12.2"]
 // fixes = 0
+// unlowered = ["SharedTypes", "TargetFnValues"]
 
 // W6-03 U7b/t, S-97, D-08 (§8.5: "`test` の本体では、テストランナーが `Alloc` と、テスト名から決めた種の `Random` を提供する"; §11.8: "`check` は `Random` を要し、`test` の本体ではテストランナーが種を決めた
 // `Random` を与える"; §8.2: `Random` is an effect of `std.random`; the generators `gen.*` have no effect): this file has no error, today and after the work. The body of a `test` has `Random` and `Alloc`,

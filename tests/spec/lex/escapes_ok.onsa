@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.5"]
+// unlowered = ["SharedTypes"]
 
 // (S-19, R-01.) The escapes of the closed list `\n \t \r \0 \\ \" \' \u{XXXX}` (§2.4, S-19), in strings and in
 // character literals, with multi-byte text next to them (R-01: the lexer walks characters). The

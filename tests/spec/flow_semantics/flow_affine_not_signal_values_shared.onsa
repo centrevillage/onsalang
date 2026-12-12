@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.5", "§5.4", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W8-04 U0a/t, S-1048 (b) (spec §11.3: a part of the body of a flow whose type is Affine is E0810; §11.5: "破棄の要らない値（静的な値と破棄の要らないリテラル、§5.4）は書ける（`"abc".len()`、
 // `pick(Some("a"))`、`pick(Some(if c { "a" } else { "b" }))`）"; §5.4: a Shared value that is static is not dropped with `Alloc`): WHAT STAYS VALID. A `Str` and an `Option[Str]` made of static literals are

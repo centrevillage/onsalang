@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4"]
+// unlowered = ["SharedTypes"]
 
 // S-609 (§5.2): "`move` の印は、所有が移って前の値が以後使えなくなる所（Affine 値）にだけ付ける。`move` 引数に渡す
 // Dup 値（Copy、Shared、関数値の変数）には `move` を書かず（`tk(n)`、`ts(s)`、`ap(f)`）、その場で複製して渡す". A

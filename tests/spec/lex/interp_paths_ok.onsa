@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.5"]
+// unlowered = ["SharedTypes"]
 
 // The holes of an interpolation that are a name path, the ones whose names resolve (§2.4, S-90,
 // R-102): a local, a parameter, `self`, a field, a field of a field. A string with an

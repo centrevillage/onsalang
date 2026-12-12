@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§6.3", "§4.5"]
+// unlowered = ["SharedTypes"]
 
 // R-326 (W4-05 U4a, §6.3, the table of the built-in types), the traits other than `Show`: the types the table gives
 // `PartialEq` (tuples, `[T; N]`, `Option`, `Result` and `Array[T]` whose elements implement it), `PartialOrd`

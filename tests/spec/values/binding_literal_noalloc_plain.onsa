@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§8.1", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-613 (§5.4, §8.1, §12.2): the literals of values/binding_literal_noalloc.onsa in functions that have no
 // `Alloc` in the row. A literal whose elements are static values and `Copy` expressions is a borrowed row

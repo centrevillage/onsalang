@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§6.3"]
+// unlowered = ["SharedTypes"]
 
 // W5-06 U1/t, R-292 (spec §2.4: "補間される値は `Show` を実装していなければならない"; §6.3, the table of the built-in types: `Show` is for the integers, the floats, `Bool`, `Char`, `Str`, a tuple
 // and `[T; N]` of types that have it, and `Option` and `Result` of types that have it). The holes that are right: every built-in type of the table, the composite

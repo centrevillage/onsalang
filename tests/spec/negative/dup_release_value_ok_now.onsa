@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7/t, S-1030 (§5.2: "置けるのは、その後で使わず ... 置けなければ複製し"; §3.5: "兄弟の要素の中の変更は重なりに数えない"): the contrast of negative/dup_release_value_ok.onsa that is a
 // move already today. When the last use of the value is the argument of a `move` parameter (U4a, R-255), that hand-off moves the value, and an element of the same literal before it is a copy

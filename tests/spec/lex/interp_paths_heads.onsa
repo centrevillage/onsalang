@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // The head of a hole that is not a local (§2.4, S-90, R-270, W4-04 U4). A hole is a name path that
 // "resolves by the same rule as when it is written in an expression", so its head is found where

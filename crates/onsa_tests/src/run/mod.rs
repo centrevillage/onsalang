@@ -5,10 +5,12 @@
 //! (`onsa_driver::build_analyzed`, R-89 (3)):
 //!
 //! - `mode = "parse"`: `parse_only`; the markers are compared with it.
-//! - `"check"` / `"test"`: the analysis of `onsa check`. When it reports a
-//!   diagnostic, or the case has no target, the markers are compared with it
-//!   and no build runs. Otherwise every target is built and its diagnostics
-//!   are compared with the markers that apply to it (no `[targets]`, or
+//! - `"check"` / `"test"`: `onsa check`, the analysis and, when it reports
+//!   nothing, the lowering to Core (S-224, `onsa_driver::check_analyzed_with`;
+//!   `[test] unlowered` leaves out the E0200 of lowering of the features it
+//!   names). When it reports a diagnostic, or the case has no target, the
+//!   markers are compared with it and no build runs. Otherwise every target
+//!   is built and its diagnostics are compared with the markers that apply to it (no `[targets]`, or
 //!   naming it). A target that builds is compared with its golden C and kept
 //!   in [`CaseRun::builds`]: the gate items of the C checks compile it with
 //!   each compiler and, with `conformance`, run it in both the interpreter
@@ -44,11 +46,12 @@
 //! The results are kept as structures ([`CaseRun`], [`CaseReport`]): which
 //! markers were compared at which stage, and whether the case is pending.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
-use onsa_diag::{Code, FileId, SourceMap};
-use onsa_driver::{Analyzed, BuildError, BuildOutput, Interface, InternalError, Loaded, LowerError};
+use onsa_diag::{Code, Diagnostic, FileId, SourceMap};
+use onsa_driver::{Analyzed, BuildError, BuildOutput, Checked, Interface, InternalError, Loaded, LowerError};
 
 use crate::case::{self, Case, Setup};
 use crate::fixes::CopyCheck;
@@ -264,8 +267,8 @@ impl Stages {
 /// compared with the markers).
 #[derive(Debug, Clone, Copy)]
 pub enum StageFailure<'a> {
-    /// `lower_core`, for the Core golden and the `test` blocks, and
-    /// `interface` on it, for its golden.
+    /// `interface`, for its golden (the check's `lower_core` goes through
+    /// `onsa_driver::check_analyzed_with`).
     Lower(&'a LowerError),
     /// The build of a target.
     Build { target: &'a str, error: &'a BuildError },
@@ -397,8 +400,28 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
     // The runner's self-tests may change the candidates (`tests::Repo::changing_candidates`).
     #[cfg(test)]
     let analyzed = tests::changed_candidates(root, analyzed);
-    let check = &analyzed.diagnostics;
-    let cx = Cx { stages, root, case, setup, loaded: &loaded, analyzed: &analyzed, targets: &targets, update, hosts };
+    // The check of `onsa check`: lowered once, its Core is the outputs' (S-224).
+    let checked = match onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, stages.lower_core) {
+        Ok(c) => Some(c),
+        // The builds and the outputs still run, each reporting its own failure.
+        Err(e) => {
+            run.problems.push(internal_problem(&loaded.sources, &e, None));
+            None
+        }
+    };
+    let check = checked.as_ref().map_or(&[][..], |c| c.diagnostics(&analyzed));
+    let cx = Cx {
+        stages,
+        root,
+        case,
+        setup,
+        loaded: &loaded,
+        analyzed: &analyzed,
+        checked: checked.as_ref(),
+        targets: &targets,
+        update,
+        hosts,
+    };
     // A `mode = "test"` case without targets that checks compares its markers
     // with what `onsa test` reports before the tests run ([`run_tests`]).
     let test_stage = check.is_empty() && targets.is_empty() && t.mode == Mode::Test;
@@ -578,6 +601,8 @@ struct Cx<'a> {
     setup: &'a Setup,
     loaded: &'a Loaded,
     analyzed: &'a Analyzed,
+    /// `None`: lowering in the check failed with an internal error.
+    checked: Option<&'a Checked>,
     targets: &'a [String],
     update: Update,
     /// Whether the host sequences run ([`HostSteps`]).
@@ -599,7 +624,8 @@ fn of_check(cx: &Cx<'_>, run: &mut CaseRun) {
 
 /// The check that reports diagnostics, or of a case without targets: its
 /// candidates and its markers. `false`: it reports diagnostics, and the
-/// case stops here (no build runs, §18.1).
+/// case stops here (no build runs, §18.1); but for those `unlowered` leaves
+/// out ([`compared`]), after which the graphs are still checked.
 fn check_stage(
     cx: &Cx<'_>,
     run: &mut CaseRun,
@@ -607,10 +633,15 @@ fn check_stage(
     on_targets: &[(FileId, Expected)],
     test_stage: bool,
 ) -> bool {
-    let Cx { case, setup, loaded, analyzed, targets, hosts, .. } = *cx;
-    let (t, check) = (&setup.test, &analyzed.diagnostics);
+    let Cx { case, setup, loaded, analyzed, checked, targets, hosts, .. } = *cx;
+    let t = &setup.test;
+    let check = checked.map_or(&[][..], |c| c.diagnostics(analyzed));
     let targeted = markers.iter().filter(|(_, m)| m.targets.is_some()).count();
     of_check(cx, run);
+    if let Some(Checked::Lowering(d)) = checked {
+        run.problems.extend(crate::fix_contract::unchecked(&loaded.sources, d));
+    }
+    let compared = compared(run, t, checked, check);
     if targeted > 0 {
         run.problems.push(Problem::Case(if targets.is_empty() {
             "markers name targets, but the case has none".into()
@@ -622,15 +653,16 @@ fn check_stage(
             )
         }));
     }
-    if !test_stage && compare(run, &loaded.sources, markers, check, Stage::Check, None) {
-        negative_rules(run, &case.path, check);
+    if !test_stage && compare(run, &loaded.sources, markers, &compared, Stage::Check, None) {
+        negative_rules(run, &case.path, &compared);
     }
     if !check.is_empty() {
         // A build stops on its manifest before the sources (§18.1), whatever the check reports.
         for target in targets {
             manifest_of_target(run, loaded, on_targets, target);
         }
-        if !t.golden.is_empty() || !t.golden_graph.is_empty() || t.conformance {
+        let golden = !t.golden.is_empty() || !t.golden_graph.is_empty() || t.conformance;
+        if golden {
             run.problems.push(Problem::Case("golden files and conformance need a check without diagnostics".into()));
         }
         if hosts {
@@ -639,9 +671,40 @@ fn check_stage(
                 host_not_run(run, h, &why);
             }
         }
-        return false;
+        return compared.is_empty() && !golden;
     }
     true
+}
+
+/// The diagnostics of the check the markers are compared with: without the
+/// E0200 of lowering of the features `[test] unlowered` names, each of which
+/// must have one (no key is left when its feature lowers). The key needs a
+/// check that lowers: with diagnostics of the check, it is an error of the
+/// case. Not read after an internal error of lowering (reported).
+fn compared<'d>(
+    run: &mut CaseRun,
+    t: &TestSettings,
+    checked: Option<&Checked>,
+    check: &'d [Diagnostic],
+) -> Cow<'d, [Diagnostic]> {
+    let (Some(names), Some(checked)) = (&t.unlowered, checked) else { return Cow::Borrowed(check) };
+    let lowering = match checked {
+        Checked::Check => {
+            run.problems.push(Problem::Case(format!(
+                "`unlowered` needs a check that reports nothing, which lowers (it reports {})",
+                check.len()
+            )));
+            return Cow::Borrowed(check);
+        }
+        Checked::Lowering(d) => &d[..],
+        Checked::Core(_) => &[],
+    };
+    let named = |d: &Diagnostic, n: &str| d.feature.is_some_and(|f| f.name() == n);
+    for n in names.iter().filter(|n| !lowering.iter().any(|d| named(d, n))) {
+        run.problems
+            .push(Problem::Case(format!("`unlowered` names `{n}`, which lowering does not report; take it out")));
+    }
+    Cow::Owned(lowering.iter().filter(|d| !names.iter().any(|n| named(d, n))).cloned().collect())
 }
 
 /// The builds of the targets after a check without diagnostics, the
@@ -653,7 +716,7 @@ fn build_stage(
     markers: &mut Vec<(FileId, Expected)>,
     on_targets: Vec<(FileId, Expected)>,
 ) {
-    let Cx { stages, root, case, setup, loaded, analyzed, targets, update, hosts } = *cx;
+    let Cx { stages, root, case, setup, loaded, analyzed, targets, update, hosts, .. } = *cx;
     let t = &setup.test;
     if t.conformance {
         conformance_scope(run, loaded, analyzed);
@@ -695,27 +758,20 @@ fn outputs(
     panics: &[(String, FileId, PanicMark)],
     test_stage: bool,
 ) {
-    let Cx { stages, root, case, setup, loaded, analyzed, update, .. } = *cx;
+    let Cx { stages, root, case, setup, loaded, analyzed, checked, update, .. } = *cx;
     let t = &setup.test;
-    let needs_core = t.golden.contains(&GoldenKind::Core) || t.mode == Mode::Test;
-    let module = if needs_core {
-        match (stages.lower_core)(analyzed) {
-            Ok(m) => Some(m),
-            Err(e) => {
-                run.problems.push(stage_problem(&loaded.sources, StageFailure::Lower(&e)));
-                None
-            }
-        }
-    } else {
-        None
-    };
+    // The check's Core, not lowered again. A case that wants one (a Core
+    // golden, `mode = "test"`) has it here but after an internal error of
+    // that lowering (reported): `unlowered` needs `mode = "check"`, and a
+    // golden stops the case at the check.
+    let module = checked.and_then(Checked::core);
     let gold = |run: &mut CaseRun, rel: String, actual: &str| {
         if let Some(p) = golden::compare(root, &rel, actual, update) {
             run.problems.push(Problem::Failed(p));
         }
     };
     if t.golden.contains(&GoldenKind::Core)
-        && let Some(m) = &module
+        && let Some(m) = module
     {
         // `lower_core` verified it (R-82).
         gold(run, golden::core_path(&case.name), &onsa_core::dump(m));
@@ -758,7 +814,7 @@ fn outputs(
         }
     }
     if t.mode == Mode::Test
-        && let Some(m) = &module
+        && let Some(m) = module
     {
         let stage_markers: &[(FileId, Expected)] = if test_stage { markers } else { &[] };
         run_tests(run, &case.path, &loaded.sources, m, stage_markers, testfails, panics);

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§8.1", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-04 U2/t, R-461 (§5.4, §12.2: "静的な値と破棄の要らないリテラル（§5.4）の複製と破棄（一時の値を含む）: 要らない"; §8.1; §10 rule 1): the forms of negative/drop_nodrop_wait_ok.onsa that are already
 // accepted, and the forms that stay legal for another reason: a literal that has no binding and is a literal of static values and Copy values (`(("g", v), r?)`, `Param { name: "g", value: v }`, a

@@ -302,7 +302,8 @@ impl Feature {
     /// The E0200 for a use of the feature at `span`, reported by `stage`,
     /// with the note of the form this version accepts.
     pub fn diagnostic(self, stage: Stage, span: Span, details: &[&str]) -> Diagnostic {
-        let d = Diagnostic::new(stage, Code::E0200, span, self.message_at(Some(span), details));
+        let mut d = Diagnostic::new(stage, Code::E0200, span, self.message_at(Some(span), details));
+        d.feature = Some(self);
         match self.note() {
             Some(n) => d.with_rule(n),
             None => d,

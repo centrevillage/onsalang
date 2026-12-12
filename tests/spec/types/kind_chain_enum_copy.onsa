@@ -4,14 +4,14 @@
 // mode = "check"
 
 // S-782 (§4.6: the kind of an `enum` is found from its payloads like a struct's; §12.2: the drop of what holds a `Str` or a `Buf` needs `Alloc`): a chain of enums whose bottom holds only `F32` is Copy (and with a `Str` Shared), so a value of it is copied where it is used twice, matched, repeated, and is an element of a `Buf`.
-// The chain is `E_k[T] { A(E_(k-1)[(T, T)]), B(E_(k-1)[(T, U8)]) }` with `E_0[T] { V(T) }` (all declared `[T: ?Dup]`), at the depth 11. `mode = "check"` only.
+// The chain is `E_k[T] { A(E_(k-1)[(T, T)]), B(E_(k-1)[(T, U8)]) }` with `E_0[T] { V(T) }` (all declared `[T: ?Dup]`), at the depth 11. `mode = "check"` only: the lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 now that it lowers (§18.1): the mark is that diagnostic, and the stages of the check report none.
 
 pub enum E0[T: ?Dup] {
   V(T),
 }
 
 pub enum E1[T: ?Dup] {
-  A(E0[(T, T)]),
+  A(E0[(T, T)]), //~ E0422 @5
   B(E0[(T, U8)]),
 }
 

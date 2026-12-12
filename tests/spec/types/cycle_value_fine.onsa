@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.4"]
+// unlowered = ["SharedTypes"]
 
 // R-02, S-730 (W4-05 U2): types that reach themselves only through a place that does not hold the
 // value are no cycle (spec §4.4: `Array[Node]` does not hold `Node`), and types that nest each other

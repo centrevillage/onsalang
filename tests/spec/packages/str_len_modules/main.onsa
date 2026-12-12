@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // W5-02 U6/t: `len()` of a `Str` in two modules (§4.2, §15.1). `names` calls it in a function, a constant and a method;
 // `main` calls it on its own parameters and literals, on the constant and the values that come from `names`, and

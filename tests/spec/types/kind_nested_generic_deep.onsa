@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.5", "§4.6", "§5.2"]
+// unlowered = ["SharedTypes"]
 
 // R-317 (W4-16 U3; §4.6: "全ての型は構造から次のどれかに分類される", "Copy: … Copy 要素の固定長配列・タプル・構造体・enum"): the kind
 // of a generic type is decided from its declaration down to the parameter at its bottom and does not depend on

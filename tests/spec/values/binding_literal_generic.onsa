@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§4.5", "§4.6", "§10", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // S-613 (§5.4, §4.5, §4.6, §10, §8.1): "要素が Copy かは、本体の型の推論の後の型（既定を当てた後）で決める。`T: Copy`
 // の値は Copy で、境界の無い `T` と `T: ?Dup` の値は Copy でない". So in a generic function with the bound

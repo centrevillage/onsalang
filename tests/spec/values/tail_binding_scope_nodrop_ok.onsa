@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§12.8"]
+// unlowered = ["SharedTypes"]
 
 // S-1118 (§5.2): "破棄の要らない束縛（§5.4）は、名前がその場にリテラルを書いたのと同じで束縛の記憶域を指さないので当たらない（`take(if c { let t = [1.0, 2.0] … t.slice(0, 1) } else { y })` は通る）".
 // A binding that needs no drop is a borrowed `let` of a static value (`let t = [1.0, 2.0, 3.0, 4.0]`, `let t: [F32; 4] = [1.0; 4]`, `let nm = "gain"`, `let t = ["a", "bc"]`) or of a literal that needs no drop (`let p = ("gain", v)`, `let t = [v, 2.0]`,

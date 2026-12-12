@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.5", "§6.5", "§11.7"]
+// unlowered = ["SharedTypes"]
 
 // S-489 (W5-11 U10d2, §2.5, §6.5): the right forms of the `@` of an attribute, written with no space between it and the
 // name, stay right when a space after the `@` becomes an error in every place: the heading of an item, the input of a

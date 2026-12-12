@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§7", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-604, S-589, R-85 (§5.4, §10, §12.2): the initializer of a `let` that is a parenthesis, an `if`, a
 // `match` or a block expression is decided by its tails: "括弧は中身と同じ。`if`・`match`・ブロック式は、

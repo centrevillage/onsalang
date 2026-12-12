@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§8.1", "§9.1", "§10", "§12.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // W6-04 U2/t, R-461 (§5.4: a binding of a literal of static values and Copy values is a binding that needs no drop, "複製も破棄も何もしない"; §12.2: "静的な値と破棄の要らないリテラル（§5.4）の複製と破棄
 // （一時の値を含む）: 要らない"; §15.1): the type of the literal is declared in another module (`lib.Param`), and the binding of its literal, a path of it, its use as the argument of a `move` parameter

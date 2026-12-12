@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§8.1", "§5.4", "§10", "§12.2"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4a/t, S-783, S-77 (§8.1, §12.2, §5.4): the contrasts of first_use_*_fn.onsa and first_use_*_rt.onsa, which are no errors: the same shapes in a function that has `uses {Alloc}` (the use is
 // there, and the row has it), and the shapes in an `rt fn` that are no use of `Alloc` (a borrowed parameter, a binding that borrows, a static value, a value that is moved on and not dropped, a Copy value,

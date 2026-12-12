@@ -6,14 +6,15 @@
 // S-782 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る", "Copy 値…の生成と破棄: 要らない"; §10: a drop in an `rt fn` is an
 // E0601 (S-77), as is a drop in a function without `uses {Alloc}`, §8.1): whether a value needs `Alloc` to be
 // dropped is found from its structure and does not change with the number of declarations on the way. The chain is
-// `G_k[T] { x: G_(k-1)[Option[T]], y: G_(k-1)[(T, U8)] }` (declared `[T: ?Dup]`), at the depth 16. Types that hold only Copy values (and borrowed parameters of any kind, which are not dropped) need nothing to be dropped: no E0601 at any depth. `mode = "check"` only.
+// `G_k[T] { x: G_(k-1)[Option[T]], y: G_(k-1)[(T, U8)] }` (declared `[T: ?Dup]`), at the depth 16. Types that hold only Copy values (and borrowed parameters of any kind, which are not dropped) need nothing to be dropped: no E0601 at any depth. `mode = "check"` only: the lowering of the chain is over the limit of the instances (§4.5), so `check` reports an E0423 now that it lowers (§18.1): the mark is that diagnostic, and the stages of the check report none.
 
 pub struct M0[T: ?Dup] {
   v: T,
 }
 
 pub struct M1[T: ?Dup] {
-  x: M0[Option[T]],
+  // E0423 is reported where this version stops counting the instances: the place varies with the version (§4.5, S-290).
+  x: M0[Option[T]], //~ E0423 @6
   y: M0[(T, U8)],
 }
 

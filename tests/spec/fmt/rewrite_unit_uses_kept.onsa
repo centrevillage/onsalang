@@ -2,6 +2,7 @@
 // [test]
 // mode = "check"
 // spec = ["§6.1", "§8.1", "§18.2"]
+// unlowered = ["SharedTypes"]
 
 // What `onsa fmt` keeps next to the `-> ()` and the empty `uses {}` that it is to take off (W3-12, unit U1;
 // spec/tools.md §3.3, spec §6.1 and §8.1; the user left that rewrite to the second phase on

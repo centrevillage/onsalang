@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.4", "§2.4", "§6.6", "§7"]
+// unlowered = ["SharedTypes"]
 
 // S-91, R-105 (§4.4): a type alias is "型の名前を書ける全ての位置（型、関連関数と関連定数、struct リテラル、
 // パターン、列挙子）で、元の型と同じに使える". Here are the positions of the example of R-105 and the

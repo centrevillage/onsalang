@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // The strings and the characters with braces that stand next to the forms the E0020 and E0001 cases of S-439
 // reject, and are fine (spec §2.4; S-439, S-965 R1). `{{` and `}}` are the escapes of `{` and `}`; a hole

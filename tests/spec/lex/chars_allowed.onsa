@@ -2,6 +2,7 @@
 // [test]
 // canonical = false
 // spec = ["§2.5", "§2.3", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // What a source may hold (§2.5, S-201). The white space of the language is U+0020 and the tab; a
 // tab is fine between the tokens of code, in a comment and in a string. In a comment and in a

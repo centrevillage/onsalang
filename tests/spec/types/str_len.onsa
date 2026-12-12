@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2"]
+// unlowered = ["SharedTypes"]
 
 // W5-02 U6/t: `s.len()` is the one member of `Str` that the spec lists besides `as_bytes` and `Str.from_utf8`
 // (§4.2: "`s.len() -> U32`  バイト数"; "空かどうかは `s.len() == 0` で書く"). It is read in every place a value

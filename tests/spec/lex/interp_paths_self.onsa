@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.2", "§4.4"]
+// unlowered = ["SharedTypes"]
 
 // `Self` as the head of a hole (§2.4: "頭は名前か `self`・`Self`"). Inside an `impl`, `Self` is the
 // type of the impl, the same as writing its name (§4.4: "`impl` の本体の中の `Self`（§2.2）も、対象の型

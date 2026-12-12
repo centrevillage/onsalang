@@ -3,6 +3,7 @@
 // canonical = false
 // fixes = 0
 // spec = ["§2.4", "§18.2"]
+// unlowered = ["SharedTypes"]
 
 // A literal that touches a keyword is read where the grammar reads it, with no error (spec §2.4; S-856,
 // S-474): the keywords, `_`, `true`, `false` and the numbers are not names, so they make no run with the

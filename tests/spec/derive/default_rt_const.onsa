@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§6.3", "§6.6", "§10", "§6.1", "§6.4"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W5-06 U2/t, S-905 (spec §6.3: "`Default` は関連関数 `rt fn default() -> Self` を持ち、効果行は空である。… `rt fn` の中と `const` の初期化式でも呼べる"; §6.6: "初期化式から呼べるのは、
 // 効果行が空か `{Alloc}` だけの関数"; §10: "`rt fn` の型の位置には `rt` の関数しか置けない"). `default` is `rt` with an empty effect row, so it is called in an `rt fn` (`P.default()`, `T.default()`, the

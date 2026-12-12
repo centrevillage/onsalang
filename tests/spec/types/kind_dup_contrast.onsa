@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.5", "§4.6", "§5.2"]
+// unlowered = ["SharedTypes"]
 
 // R-30, R-317 (W4-16 U3; §4.5: "型パラメータには、暗黙に `Dup`（複製できる = Copy か Shared）の制約が付く",
 // §4.6: "種は構造で決まる"): the contrast of negative/kind_maybe_dup_param.onsa and kind_maybe_dup_struct.onsa. A

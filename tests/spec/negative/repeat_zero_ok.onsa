@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§5.2", "§5.4", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-04 U2/t, S-1045 (1) (§2.4, §12.2: "長さが 0 でありうる `[e; N]`（§2.4）の `e` の値の破棄 ... 要る"; "長さが 1 以上と分かれば数えない"; §5.4: "静的な値と同じく、複製も破棄も何もしない"): the contrasts of
 // negative/repeat_zero_neg.onsa. A `[e; N]` is legal without `Alloc` where the value of `e` is not dropped or needs no drop: the length is 1 or more and known (`[s; 1]`, `[s; 2]`, a constant

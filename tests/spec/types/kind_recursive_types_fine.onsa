@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.4", "§4.5", "§4.6", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // R-176 (W5-20; §4.4, §4.6): the right forms beside negative/kind_recursive_types.onsa and kind_recursive_generic.onsa. A type that
 // holds itself through an `Array` or a `Map` is Shared (§4.6), so it is `Dup`: it meets the implicit `Dup` of a type parameter and is

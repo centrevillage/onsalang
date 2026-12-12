@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.5", "§4.4"]
+// unlowered = ["SharedTypes"]
 
 // R-37 (§4.5): the type arguments that meet the requirements of the declaration are right in a signature: a
 // type parameter with a bound that implies the one of the declaration (`fn f[T: Float](x: N[T])` for

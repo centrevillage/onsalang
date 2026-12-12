@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // The comparisons that stay as they are (S-450): `==` and `!=` are the comparison, and `===`, `!==` inside a string, a
 // character or a comment are not tokens of the language (§2.1, §2.4), so they are no error. The tests check the

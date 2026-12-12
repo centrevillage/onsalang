@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§10", "§8.1", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-610, S-613, S-615 (§5.4, §10, §8.1, §12.2): the path of a static value is a borrowed origin. "`let y = x[i]`、
 // `let y = x.f`" are rows of the table ("借用", "破棄は起きない") whose `x` is a borrowed origin, and the

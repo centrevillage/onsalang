@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§5.1"]
+// unlowered = ["SharedTypes"]
 
 // The holes whose head is a local, a parameter or `self` (§2.4: `{n}`, `{p.x}`, `{self.gain}`), the
 // forms that resolve today and have to keep resolving when W4-04 U4 moves the heads of holes to the

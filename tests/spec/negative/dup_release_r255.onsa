@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.1", "§5.2", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // R-255 (W6-02 U4a/t), the inputs of issues/R/R-255 that change in U4a (§12.2: "受け取った Shared 値を、そのまま返す・`move` の引数に渡す: 要らない"; §5.2, S-609, S-1030): an `rt` function that takes a value
 // with a `Str` in it by `move` and returns it, passes it on to a `move` parameter or takes it out with `unwrap` needs no `Alloc`; the same for the owned `let` that holds the result of a call and the owned

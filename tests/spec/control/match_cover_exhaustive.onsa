@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§7", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // S-187 (U2 of W5-09): the matches that are exhaustive (§7: "網羅の判定に数えるのは、`Bool` の `true` と `false`、enum の列挙子、それらを要素に持つタプルと
 // struct のパターンだけである"). The arms that cover are the two values of `Bool`, every variant of an enum (`Option`, `Result` and an enum of the

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.4", "§4.5"]
+// unlowered = ["SharedTypes"]
 
 // R-02, S-730 (W4-05 U2): the argument of a generic type that the definition does not hold as a value
 // is no cycle (spec §4.4: "総称の型の引数は、その定義で値として含む位置に現れるときに辿る"). `Array`

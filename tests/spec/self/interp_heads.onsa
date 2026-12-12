@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.2", "§4.4"]
+// unlowered = ["SharedTypes"]
 
 // S-595, S-446, S-90 (§2.4, §2.2): `Self` as the head of a hole. The forms that lex/interp_paths_self.onsa
 // does not have: a constant of a user type with a field after it (`{Self.ORIGIN.x}`), the `impl` of an enum,
