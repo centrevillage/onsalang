@@ -9,7 +9,7 @@
 //! is the name of the file). Each function runs in the interpreter at every
 //! point of its table; a test per function, so that they run in parallel.
 //!
-//! How a distance is counted (`ulps`): a value maps to a signed integer,
+//! How a distance is counted (`ulps`, S-1344): a value maps to a signed integer,
 //! `+x` to the magnitude of its bits and `-x` to minus it, so neighbouring
 //! floats are 1 apart, subnormals are counted in the steps of the smallest
 //! subnormal, `-min_subnormal` and `+min_subnormal` are 2 apart, and `+0`
