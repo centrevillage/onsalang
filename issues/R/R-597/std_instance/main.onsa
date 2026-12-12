@@ -1,0 +1,9 @@
+@export
+pub fn x_l7(k: U32) -> U32 uses {Alloc} {
+  let r: Result[U32, Buf[U32]] = Err(Buf.zeroed(k))
+  let s = r.map_err(fn(move b) { (move b, k) })
+  match s {
+    Ok(v) => v,
+    Err(e) => e.0.len(),
+  }
+}
