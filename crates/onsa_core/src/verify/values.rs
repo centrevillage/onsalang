@@ -42,7 +42,7 @@ pub(super) fn table(m: &Module) -> R<()> {
         return fail(&c.name, Some(c.init.span), "a `const` of a `Closure` type".into());
     }
     for f in &m.fns {
-        let env = f.params.len().checked_sub(f.env as usize).map(|n| &f.params[n..]);
+        let env = f.env_split().map(|(_, env)| env);
         let bad = if clo(f.ret) {
             "it returns a `Closure`"
         } else if f.params.iter().any(|p| taken((p.mode, p.ty))) {
@@ -88,7 +88,10 @@ impl<'a> V<'a> {
                 self.err(Rule::V32, format!("a closure of `{}` of {n} capture(s), of an environment of {env}", f.name))
             );
         }
-        for (c, p) in caps.iter().zip(&f.params[f.params.len() - env..]) {
+        let Some((_, params)) = f.env_split() else {
+            return Err(self.err(Rule::V32, format!("`{}` of an environment of more than its parameters", f.name)));
+        };
+        for (c, p) in caps.iter().zip(params) {
             if c.ty != p.ty {
                 return Err(self.err(Rule::V32, format!("a capture of `{}` not of the type of its parameter", f.name)));
             }

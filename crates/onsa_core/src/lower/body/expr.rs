@@ -313,8 +313,8 @@ fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty:
             _ => return super::call::ctor_value(lw, index, ty, span),
         },
         Target::Fn { def, of, inst } => return super::call::fn_value(lw, cx, (def, of, inst), ty, span),
-        Target::Panic => return Err(unsupported(span, Feature::FnValues, &[])),
-        Target::Method { .. } | Target::Value => {
+        // `panic` is no value: sema's E0308 stops `let f = panic`.
+        Target::Panic | Target::Method { .. } | Target::Value => {
             return Err(internal(span, "call target on a non-call"));
         }
     };

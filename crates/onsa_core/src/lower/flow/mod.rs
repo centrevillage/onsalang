@@ -765,7 +765,7 @@ fn event_option(a: &onsa_sema::Analysis, span: Span) -> R<onsa_sema::lang::LangE
 /// `reset_kept`, the `State` of the replicas of a `par~`): `<base>.__<part>`,
 /// of a part no name written has (§2.3: no `_` first, no `__`).
 pub(super) fn generated_name(base: &str, part: &str) -> String {
-    format!("{base}.__{part}")
+    format!("{base}.{}{part}", crate::names::GEN)
 }
 
 fn push_fn(lw: &mut Lowerer, name: String, rt: bool, span: Span) -> FnId {

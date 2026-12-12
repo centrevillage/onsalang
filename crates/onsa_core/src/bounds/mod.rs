@@ -92,6 +92,23 @@ pub use states::Unbounded;
 use tables::Atom;
 pub use tables::{Tables, const_int, tables};
 
+/// The base of an index, of an expression or of a place: of a local, the
+/// stage and the verifier ask [`Env::proved`] of it alike (D-15).
+#[derive(Debug, Clone, Copy)]
+pub enum Base<'a> {
+    Expr(&'a Expr),
+    Place(&'a Place),
+}
+
+impl Base<'_> {
+    fn local(self) -> Option<LocalId> {
+        match self {
+            Base::Expr(Expr { kind: ExprKind::Local(l), .. }) | Base::Place(Place::Local(l)) => Some(*l),
+            _ => None,
+        }
+    }
+}
+
 /// The values a node can have: from `lo` to `hi`, `lo <= hi <=` the greatest
 /// of its type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,7 +282,8 @@ impl<'m> Env<'m> {
                     self.rels.get_mut(i).into_iter().for_each(|r| *r = rel);
                 }
                 if let Some(Some(_)) = self.lens.get(i) {
-                    self.lens[i] = Some(self.span(e).or(self.slice(e).map(|iv| (*l, Some(iv)))).unwrap_or((*l, None)));
+                    self.lens[i] =
+                        Some(self.span(Base::Expr(e)).or(self.slice(e).map(|iv| (*l, Some(iv)))).unwrap_or((*l, None)));
                 }
             }
             StmtKind::Alias(..)
@@ -317,7 +335,7 @@ impl<'m> Env<'m> {
     fn key(&self, e: &Expr) -> Option<Key> {
         self.max(e.ty)?;
         if let ExprKind::Prim { prim: Prim::Len, args } = &e.kind {
-            return Some(Key::len(self.span(&args.first()?.expr)?.0));
+            return Some(Key::len(self.span(Base::Expr(&args.first()?.expr))?.0));
         }
         let (mut x, mut fields) = (e, Vec::new());
         while let ExprKind::Field { base, index } = &x.kind {
@@ -570,14 +588,15 @@ impl<'m> Env<'m> {
         self.looped.get(l.0 as usize) == Some(&true)
     }
 
-    /// Whether the value of `index`, of an element of `base`, is below its
-    /// length here: of a span, the local `span` of one length, of a
-    /// relation below its length ([`Env::rel`]) or below its least length.
-    pub fn proved(&self, index: &Expr, base: CTy, span: Option<LocalId>) -> bool {
-        match self.parts.kind(base) {
+    /// Whether the value of `index`, of an element of `base` of the type
+    /// `ty`, is below its length here: of a span, a local of one length
+    /// ([`Env::span`]), of a relation below its length ([`Env::rel`]) or
+    /// below its least length.
+    pub fn proved(&self, index: &Expr, ty: CTy, base: Base<'_>) -> bool {
+        match self.parts.kind(ty) {
             Ok(&TyKind::Array(_, n)) => self.within(index, Iv::below(n)),
             Ok(TyKind::Span(_)) => {
-                let Some(s) = span.and_then(|l| self.lens.get(l.0 as usize).copied().flatten()) else { return false };
+                let Some(s) = self.span(base) else { return false };
                 let least = self.length(s, HERE).zip(self.interval(index)).is_some_and(|(n, x)| x.hi < n.lo);
                 self.never > 0 || least || self.rel(index, Some(s.0)).is_some_and(|r| r.1)
             }
@@ -637,7 +656,7 @@ impl<'m> Env<'m> {
                 let below = self.below(base.ty, *index).and_then(Iv::below).and_then(|iv| iv.fits(max));
                 meet(below, self.known(q, || self.key(e)))
             }
-            ExprKind::Prim { prim: Prim::Len, args } => self.length(self.span(&args.first()?.expr)?, q),
+            ExprKind::Prim { prim: Prim::Len, args } => self.length(self.span(Base::Expr(&args.first()?.expr))?, q),
             ExprKind::Prim { prim: prim @ (Prim::IntMin(_) | Prim::IntMax(_)), args } => {
                 let [a, b] = &args[..] else { return None };
                 let (x, y) = (self.iv(&a.expr, q)?, self.iv(&b.expr, q)?);
@@ -697,11 +716,11 @@ impl<'m> Env<'m> {
         ivs.try_fold(first, |a, b| Some(a.join(b?)))
     }
 
-    /// Of `e` a local of a span of one length, the key of its length and
-    /// its interval where it is defined.
-    fn span(&self, e: &Expr) -> Option<(LocalId, Option<Iv>)> {
-        let ExprKind::Local(s) = e.kind else { return None };
-        self.lens.get(s.0 as usize).copied().flatten()
+    /// Of `base` a local of a span of one length, the key of its length and
+    /// its interval where it is defined: the one place that reads which
+    /// local is the key of a length (`lens`, D-15).
+    fn span(&self, base: Base<'_>) -> Option<(LocalId, Option<Iv>)> {
+        self.lens.get(base.local()?.0 as usize).copied().flatten()
     }
 
     /// The length of `slice(s, a, b)` if it does not panic: `b - a`.

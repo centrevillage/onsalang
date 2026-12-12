@@ -648,7 +648,8 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     assert_eq!(env.interval(&field(&s, 2)), Some(crate::bounds::Iv { lo: 0, hi: 4 }));
     let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
     assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(every), Some(5)));
-    assert!(env.proved(&field(&s, 2), five, None) && !env.proved(&field(&s, 2), four, None));
+    let ring = crate::bounds::Base::Expr(&s);
+    assert!(env.proved(&field(&s, 2), five, ring) && !env.proved(&field(&s, 2), four, ring));
     // The stage proved the read and the write of the ring: the dump of `tick`.
     let d = crate::dump::dump_item(&m, "t.f.__tick");
     assert_eq!(d.matches("s.1[known s.2]").count(), 2, "{d}");

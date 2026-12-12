@@ -1172,3 +1172,18 @@ fn init_result_starts_at_zero() {
     );
     assert!(zero < b && f.contains("sizeof") && !f.contains(".a ="), "{c}");
 }
+
+/// The E0200 of the `Buf` type a function's local has is at that function,
+/// the item that needs the type (W8-09), not at the start of a file.
+#[test]
+fn the_e0200_of_a_buf_type_is_at_the_item_that_needs_it() {
+    let f32t = Types::float(FloatKind::F32);
+    let mut m = one_fn(f32t, local(0, f32t), Vec::new());
+    let at = Span::new(FileId(0), 20, 30);
+    m.fns[0].span = at;
+    m.fns[0].locals.push(Local::value("b", tys().1[3]));
+    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
+    let Err(d) = emit(&m, &opts) else { panic!("a Buf is unsupported") };
+    let bufs: Vec<Span> = d.iter().filter(|d| d.code == onsa_diag::Code::E0200).map(|d| d.span).collect();
+    assert_eq!(bufs, [at], "{d:?}");
+}

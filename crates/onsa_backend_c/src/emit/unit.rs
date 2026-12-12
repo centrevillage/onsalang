@@ -134,9 +134,21 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     }
 
     // 4. Register every type the unit needs (dependency order falls out),
-    //    and the pairs of `narrow_from` the runtime instantiates.
+    //    and the pairs of `narrow_from` the runtime instantiates; of each
+    //    synthetic type, the item that registered it first, where an E0200
+    //    of it is ([`type_def`]).
+    let (mut first, mut seen) = (HashMap::new(), cx.names.order.len());
+    let mut item = |cx: &Cx, span: Span| {
+        for e in &cx.names.order[seen..] {
+            if let Entry::Synth(t, _) = e {
+                first.insert(*t, span);
+            }
+        }
+        seen = cx.names.order.len();
+    };
     for c in &consts {
         cx.names.name(m.const_(*c).ty);
+        item(&cx, m.const_(*c).init.span);
     }
     let mut narrows: Vec<(IntKind, IntKind)> = Vec::new();
     for f in &reach.fns {
@@ -162,6 +174,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
                 cx.names.name(t);
             }
         }
+        item(&cx, def.span);
     }
     for e in &cx.exports {
         let f = &m.flows[e.meta_index].fns;
@@ -232,7 +245,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     let _ = writeln!(out, "/* ---- types ---- */");
     let order = cx.names.order.clone();
     for entry in &order {
-        match type_def(&mut cx, entry) {
+        match type_def(&mut cx, entry, &first) {
             Ok(s) => out.push_str(&s),
             Err(d) => diags.push(d),
         }

@@ -4,7 +4,9 @@ use super::*;
 
 // ------------------------------------------------------------ types
 
-pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
+/// The definition of `entry`; an E0200 of a synthetic type at the item
+/// that registered it `first` (of none, at no place).
+pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>) -> R<String> {
     let mut s = String::new();
     match entry {
         Entry::Synth(ty, name) => match cx.kind(*ty) {
@@ -54,7 +56,10 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> R<String> {
             TyKind::Closure(_) => {
                 let _ = writeln!(s, "typedef struct {name} {{ void (*f)(void); const void* env; }} {name};");
             }
-            TyKind::Buf(_) => return Err(unsupported(no_span(), Feature::Buf, &[])),
+            TyKind::Buf(_) => {
+                let at = first.get(ty).copied().unwrap_or_else(no_span);
+                return Err(unsupported(at, Feature::Buf, &[]));
+            }
             _ => {}
         },
         Entry::Def(id) => {
@@ -171,10 +176,10 @@ pub(super) fn env_def(cx: &mut Cx, f: FnId) -> String {
     format!("struct {} {{{fields} }};\n", env_tag(f))
 }
 
-/// The parameters of `def` a call writes, and its last `env` ones, which
-/// its environment gives ([`env_def`]): the one place of that split.
+/// [`FnDef::env_split`] of a function the verifier passed (V-32).
 pub(super) fn env_split(def: &FnDef) -> (&[onsa_core::Param], &[onsa_core::Param]) {
-    def.params.split_at(def.params.len() - def.env as usize)
+    def.env_split()
+        .unwrap_or_else(|| onsa_diag::internal::bug(Some(def.span), "an environment of more than its parameters"))
 }
 
 /// The tag of the struct of the environment of `f` ([`env_def`]), of its

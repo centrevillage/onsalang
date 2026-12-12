@@ -63,14 +63,15 @@ impl Lowerer<'_> {
             false => Block { stmts: Vec::new(), value: Some(Box::new(value)) },
         };
         let name = match &key {
-            Wrapped::Default(t) => format!("__default.{}", self.mangle(*t)),
-            Wrapped::Implicit(g) => format!("__value.{}", self.m.fn_(*g).name),
-            Wrapped::Ctor(_, tag) => format!("__ctor.{}.{tag}", self.mangle(sig.ret)),
+            Wrapped::Default(t) => format!("default.{}", self.mangle(*t)),
+            Wrapped::Implicit(g) => format!("value.{}", self.m.fn_(*g).name),
+            Wrapped::Ctor(_, tag) => format!("ctor.{}.{tag}", self.mangle(sig.ret)),
             Wrapped::Prim(p, _) => {
                 let tys = sig.params.iter().map(|&(_, t)| t).chain([sig.ret]);
-                format!("__prim.{}.{}", p.name(), tys.map(|t| self.mangle(t)).collect::<Vec<_>>().join("_"))
+                format!("prim.{}.{}", p.name(), tys.map(|t| self.mangle(t)).collect::<Vec<_>>().join("_"))
             }
         };
+        let name = format!("{}{name}", crate::names::GEN);
         let id = FnId(self.m.fns.len() as u32);
         self.m.fns.push(FnDef {
             name,

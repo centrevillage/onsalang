@@ -20,10 +20,13 @@ pub fn dump(m: &Module) -> String {
     d.out
 }
 
-/// The `const`s and functions named `name`, as in the dump (the part of a
-/// module a verifier error names, R-82).
+/// The types, `const`s and functions named `name`, as in the dump (the
+/// part of a module a verifier error names, R-82).
 pub fn dump_item(m: &Module, name: &str) -> String {
     let mut d = Dumper::new(m);
+    for t in m.types.iter().filter(|t| t.name == name) {
+        d.type_def(t);
+    }
     for c in m.consts.iter().filter(|c| c.name == name) {
         d.const_def(c);
     }

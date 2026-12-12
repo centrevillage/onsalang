@@ -3,7 +3,7 @@
 
 use super::states::{Unbounded, Written};
 use super::tables::tables;
-use super::{Env, Frame, Var};
+use super::{Base, Env, Frame, Var};
 use crate::effects::pure;
 use crate::ir::*;
 use crate::walk::{
@@ -188,8 +188,7 @@ impl Mark<'_, '_> {
         let ty = e.ty;
         match &mut e.kind {
             ExprKind::Index { base, index, bounds } => {
-                let span = if let ExprKind::Local(l) = base.kind { Some(l) } else { None };
-                self.mark(bounds, index, base.ty, span);
+                self.mark(bounds, index, base.ty, Base::Expr(base));
             }
             ExprKind::Struct { fields, .. } => fields.iter().for_each(|(k, v)| self.write(Ok(ty), *k, v)),
             _ => {}
@@ -217,14 +216,13 @@ impl Mark<'_, '_> {
         if let Place::Index(b, i, _, bounds) = p
             && let Ok(t) = self.env.parts.place(self.locals, b)
         {
-            let span = if let Place::Local(l) = **b { Some(l) } else { None };
-            self.mark(bounds, i, t, span);
+            self.mark(bounds, i, t, Base::Place(b));
         }
     }
 
-    /// Of the base of the type `base`, a local of `span` or none.
-    fn mark(&mut self, bounds: &mut Bounds, index: &Expr, base: CTy, span: Option<LocalId>) {
-        if *bounds == Bounds::Checked && self.env.runs() && self.env.proved(index, base, span) {
+    /// Of the index `index` of `base`, of the type `ty`, `Known` if proved.
+    fn mark(&mut self, bounds: &mut Bounds, index: &Expr, ty: CTy, base: Base<'_>) {
+        if *bounds == Bounds::Checked && self.env.runs() && self.env.proved(index, ty, base) {
             *bounds = Bounds::Known;
             self.marked = true;
         }

@@ -52,9 +52,9 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
     let id = FnId(lw.m.fns.len() as u32);
     table.insert(ty, id);
     let (prefix, ret) = match made {
-        Made::Eq => ("__eq", Types::BOOL),
-        Made::Ord => ("__ord", Types::int(IntKind::U8)),
-        Made::Drop => ("__drop", Types::UNIT),
+        Made::Eq => ("eq", Types::BOOL),
+        Made::Ord => ("ord", Types::int(IntKind::U8)),
+        Made::Drop => ("drop", Types::UNIT),
     };
     // Two values borrowed to compare, one taken to drop.
     let (names, mode): (&[&str], _) = match made {
@@ -64,7 +64,7 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
     let params = (0..names.len()).map(|i| Param { local: LocalId(i as u32), mode, ty }).collect();
     let locals = names.iter().map(|&n| Local::value(n, ty)).collect();
     lw.m.fns.push(FnDef {
-        name: format!("{prefix}.{}", lw.mangle(ty)),
+        name: format!("{}{prefix}.{}", crate::names::GEN, lw.mangle(ty)),
         params,
         ret,
         sret: false,

@@ -164,12 +164,11 @@ pub(super) fn lower_call(
             if f.target {
                 return lower_target_call(lw, cx, e, (def, f), &gargs, (None, w), args, ty);
             }
-            let implicit = super::super::flow::implicit_params(lw, def, span)?;
-            let params = sig_params(lw, f, &gargs, span)?;
-            let mut cargs = lower_args(lw, cx, args, &params, &mut w)?;
-            with_implicit(lw, &mut cargs, &implicit, span);
-            let fid = lw.fn_id(def, gargs, span)?;
-            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(fid), args: cargs })))
+            let call = item_call(lw, (def, gargs), (ty, span), |lw, gargs| {
+                let params = sig_params(lw, f, gargs, span)?;
+                lower_args(lw, cx, args, &params, &mut w)
+            })?;
+            Ok(w.finish(cx, call))
         }
         Target::Method { def, of, inst } => {
             let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
@@ -210,6 +209,26 @@ pub(super) fn lower_call(
         Target::Value => lower_value_call(lw, cx, (callee, args), w, ty, span),
         _ => Err(internal(span, "call target")),
     }
+}
+
+/// The call of the instance `(def, gargs)` of a function item, of the
+/// type `ty`, of the arguments `args` lowers: of a `target` declaration
+/// its primitive, else its function, the implicit arguments put in. Of a
+/// call written and of one `array.from_fn` makes (D-15).
+fn item_call(
+    lw: &mut Lowerer,
+    (def, gargs): (DefId, Vec<GenericArg>),
+    (ty, span): (CTy, Span),
+    args: impl FnOnce(&mut Lowerer, &[GenericArg]) -> R<Vec<Arg>>,
+) -> R<Expr> {
+    if let Some(row) = lw.a.prims.get(&def).copied() {
+        let args = args(lw, &gargs)?;
+        return Ok(Expr::new(ty, span, ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args }));
+    }
+    let implicit = super::super::flow::implicit_params(lw, def, span)?;
+    let mut args = args(lw, &gargs)?;
+    with_implicit(lw, &mut args, &implicit, span);
+    Ok(Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args }))
 }
 
 /// `T.default` at a number, `Bool` or a type with no declaration (`of`):
@@ -463,8 +482,9 @@ fn expand_from_fn(
 }
 
 /// The call of the element `i` of the function value `f` (`written` with
-/// its parentheses): a function item by its function, another value named
-/// in `pre` once and called through (not of each element).
+/// its parentheses): a function item as a call of it ([`item_call`]; of a
+/// `target` declaration, which has no body, its primitive), another value
+/// named in `pre` once and called through (not of each element).
 fn call_from_fn(
     lw: &mut Lowerer,
     cx: &mut FnCx,
@@ -481,11 +501,6 @@ fn call_from_fn(
         let callee = Callee::Value(Box::new(materialize(cx, v, pre, "__f", &mut lw.m)));
         return Ok(Expr::new(elem, span, ExprKind::Call { callee, args }));
     };
-    let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
-    // A `target` declaration has no body to call (`F32.round_from`).
-    let kind = match lw.a.prims.get(&def).copied() {
-        Some(row) => ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args },
-        None => ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args },
-    };
-    Ok(Expr::new(elem, span, kind))
+    let instance = lw.instance_target(def, of, inst, cx, span)?;
+    item_call(lw, instance, (elem, span), |_, _| Ok(args))
 }

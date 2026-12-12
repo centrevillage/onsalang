@@ -58,6 +58,7 @@ use onsa_sema::{Analysis, DefId, ModId, Package};
 use onsa_syntax::ast::{ExprId, PatId};
 
 use crate::ir::*;
+use crate::names::GEN;
 use crate::verify::Form;
 
 /// A generic argument after monomorphization.
@@ -562,13 +563,18 @@ impl<'a> Lowerer<'a> {
         crate::mangle(&self.m, t)
     }
 
-    fn mangle_args(&self, args: &[GenericArg]) -> String {
-        args.iter()
-            .map(|a| match a {
-                GenericArg::Ty(t) => format!("__{}", self.mangle(*t)),
-                GenericArg::Const(n) => format!("__{n}"),
-            })
-            .collect()
+    /// The name of the instance of `d` at `args`: its name, then each
+    /// argument after [`crate::names::GEN`] (`std.core.Option__U8`).
+    pub(crate) fn instance_name(&self, d: DefId, args: &[GenericArg]) -> String {
+        let mut name = self.qual_name(d);
+        for a in args {
+            let code = match a {
+                GenericArg::Ty(t) => self.mangle(*t),
+                GenericArg::Const(n) => n.to_string(),
+            };
+            name.push_str(&format!("{GEN}{code}"));
+        }
+        name
     }
 
     // ------------------------------------------------------------ types
@@ -694,7 +700,7 @@ impl<'a> Lowerer<'a> {
             return Ok(id);
         }
         self.count_instance(d, call)?;
-        let name = format!("{}{}", self.qual_name(d), self.mangle_args(&args));
+        let name = self.instance_name(d, &args);
         let span = self.a.def(d).span;
         let fp_relaxed = matches!(&self.a.def(d).kind, DefKind::Fn(f) if f.fp_relaxed);
         let id = self.empty_fn(name, (span, d), fp_relaxed, (call, self.lowering));
@@ -744,7 +750,7 @@ impl<'a> Lowerer<'a> {
             self.closure_work.push((lit, g));
             return g;
         }
-        let name = format!("{}.__fn_{}", self.m.fn_(lit.outer).name, k());
+        let name = format!("{}.{GEN}fn_{}", self.m.fn_(lit.outer).name, k());
         let (outer, expr) = (lit.outer, lit.expr);
         // Of no `@fp(relaxed)`: it may be called outside the call of the
         // function it is in (§15.5), and not relaxing is allowed.
@@ -835,7 +841,7 @@ impl<'a> Lowerer<'a> {
         };
         self.count_instance(d, span)?;
         let id = ConstId(self.m.consts.len() as u32);
-        let name = format!("{}{}", self.qual_name(d), self.mangle_args(&gargs));
+        let name = self.instance_name(d, &gargs);
         self.m.consts.push(ConstDef { name, ty, init });
         self.const_ids.insert((d, gargs), id);
         Ok(id)

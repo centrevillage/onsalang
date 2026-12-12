@@ -337,3 +337,14 @@ fn v33_two_types_two_functions_or_two_constants_of_one_name_are_rejected() {
         assert!(err.message.contains(what), "{err}");
     }
 }
+
+/// The note of a V-33 failure has the Core of the items of the name, of
+/// every table (W8-11 L4): two types, two constants or two functions.
+#[test]
+fn v33_the_note_has_the_core_of_the_items_of_the_name() {
+    for (table, item) in [(0, "type a = struct {}"), (1, "fn a() -> ()"), (2, "const a: U32 = 1")] {
+        let (err, core) = crate::verify::with_item(&two_of_one_name(table)).expect_err("V-33");
+        assert_eq!(err.rule, Rule::V33, "{err}");
+        assert_eq!(core.matches(item).count(), 2, "{core}");
+    }
+}

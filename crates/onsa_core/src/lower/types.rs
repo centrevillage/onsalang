@@ -158,7 +158,7 @@ impl Lowerer<'_> {
         let args = self.args_measure(&gargs);
         let measure = self.within(args, span)?;
         self.count_instance(d, span)?;
-        let name = format!("{}{}", self.qual_name(d), self.mangle_args(&gargs));
+        let name = self.instance_name(d, &gargs);
         let own = onsa_sema::kind::of_decl(a, d);
         let id = self.new_type(name, TypeDefKind::Opaque, !matches!(own, Some(Kind::Shared | Kind::Affine)));
         if measure != Measure::LEAF {

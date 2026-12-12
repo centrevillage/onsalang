@@ -15,7 +15,7 @@
 //! overwrite (the facts of the tags, W8-04 U6-1).
 
 use super::{R, Rule, V};
-use crate::bounds::{Unbounded, Var};
+use crate::bounds::{Base, Unbounded, Var};
 use crate::ir::*;
 use crate::paths::Path;
 use crate::walk::{
@@ -593,11 +593,11 @@ impl<'a> V<'a> {
         Ok(())
     }
 
-    /// V-25 (S-196, §9.2): an index `index` of `base` known in range is in
+    /// V-25 (S-196, §9.2): an index `index` of `base` (of the type `ty`) known in range is in
     /// the sample loop of a `process`, or proved below its length (of a
-    /// span, of the local `span` the base is).
-    pub(super) fn known(&self, index: &Expr, base: CTy, span: Option<LocalId>) -> R<()> {
-        if !self.known && !self.env.proved(index, base, span) {
+    /// span, of the local the base is).
+    pub(super) fn known(&self, index: &Expr, ty: CTy, base: Base<'_>) -> R<()> {
+        if !self.known && !self.env.proved(index, ty, base) {
             let msg = "an index known in range outside the sample loop of `process` and not proved in range";
             return Err(self.err(Rule::V25, msg));
         }

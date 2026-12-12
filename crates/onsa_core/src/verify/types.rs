@@ -5,7 +5,7 @@
 use onsa_sema::widens;
 
 use super::{R, Rule, V};
-use crate::bounds::Unbounded;
+use crate::bounds::{Base, Unbounded};
 use crate::ir::*;
 use crate::layout::DropKind;
 use crate::prim::scalar;
@@ -176,8 +176,7 @@ impl<'a> V<'a> {
             (Place::Field(..) | Place::Payload(..) | Place::Pick { .. }, _) => Ok(()),
             (Place::Index(b, i, _, bounds), _) => {
                 if *bounds == Bounds::Known {
-                    let span = if let Place::Local(l) = **b { Some(l) } else { None };
-                    self.known(i, self.place_ty(b)?, span)?;
+                    self.known(i, self.place_ty(b)?, Base::Place(b))?;
                 }
                 self.same(i.ty, Types::U32, "index")
             }
@@ -341,8 +340,7 @@ impl<'a> V<'a> {
             }
             ExprKind::Index { base, index, bounds } => {
                 if *bounds == Bounds::Known {
-                    let span = if let ExprKind::Local(l) = base.kind { Some(l) } else { None };
-                    self.known(index, base.ty, span)?;
+                    self.known(index, base.ty, Base::Expr(base))?;
                 }
                 self.same(index.ty, Types::U32, "index")?;
                 let et = self.of(self.parts().elem(base.ty))?;

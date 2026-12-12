@@ -387,6 +387,13 @@ impl FnDef {
     pub fn result_local(&self) -> Option<LocalId> {
         self.ret_local.map(|r| r.local)
     }
+
+    /// The parameters a call writes, and its last `env` ones, which the
+    /// environment of a closure gives ([`FnDef::env`]): the one place of
+    /// that split. None of more of them than its parameters (V-32).
+    pub fn env_split(&self) -> Option<(&[Param], &[Param])> {
+        self.params.len().checked_sub(self.env as usize).map(|n| self.params.split_at(n))
+    }
 }
 
 /// The mark of the function of a `test` block (spec §11.8, S-55): a test is
@@ -472,7 +479,7 @@ impl Module {
             let msg = MsgId(self.messages.len() as u32);
             self.messages.push("a leaf of a test".into());
             let init = Expr::new(ty, span, ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() });
-            self.consts.push(ConstDef { name: format!("__leaf{}", c.0), ty, init });
+            self.consts.push(ConstDef { name: format!("{}leaf{}", crate::names::GEN, c.0), ty, init });
         }
         Expr::new(ty, span, ExprKind::Const(c))
     }
