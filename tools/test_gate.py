@@ -757,7 +757,7 @@ class GateForms(GateRun):
 
 class Environment(unittest.TestCase):
     def test_the_variables_of_development_are_not_passed(self):
-        with mock.patch.dict(os.environ, {"ONSA_PRECISION_SOURCE": "x.onsa", "ONSA_PRECISION_ONLY": "expf"}):
+        with mock.patch.dict(os.environ, {"ONSA_PRECISION_SOURCE": "x.onsa", "ONSA_PRECISION_ONLY": "expf", "ONSA_FLOW_GEN": "0..1"}):
             env = gate._env()
         self.assertFalse(set(gate.DEV_ENV) & set(env))
         self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")

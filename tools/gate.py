@@ -354,8 +354,9 @@ def hash_seed():
     return os.environ.get("ONSA_HASH_SEED") or str(random.SystemRandom().getrandbits(64))
 
 
-# The variables of development that narrow a check (`crates/onsa_tests/tests/precision.rs`): not passed to the items.
-DEV_ENV = ("ONSA_PRECISION_SOURCE", "ONSA_PRECISION_ONLY")
+# The variables of development that narrow or change a check (`crates/onsa_tests/tests/precision.rs`; the seeds of the
+# twins of `crates/onsa_tests/tests/flow_ref/`): not passed to the items.
+DEV_ENV = ("ONSA_PRECISION_SOURCE", "ONSA_PRECISION_ONLY", "ONSA_FLOW_GEN")
 
 
 def _env():

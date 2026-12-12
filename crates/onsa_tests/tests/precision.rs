@@ -467,6 +467,23 @@ fn the_distances() {
     assert_eq!(ulps(0x7fef_ffff_ffff_ffff, 0xffef_ffff_ffff_ffff, w), Some(0xffdf_ffff_ffff_fffe));
 }
 
+/// The tables under `tests/precision/` are those of `FUNCTIONS`, so that a table the generator adds is
+/// measured here (`tools/gen_precision_tables.py` keeps its own list of functions).
+#[test]
+fn every_table_is_measured() {
+    let dir = root().join("tests/precision");
+    let mut found: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".bin"))
+        .collect();
+    found.sort();
+    let mut want: Vec<String> =
+        FUNCTIONS.iter().flat_map(|(t, ..)| [format!("{t}.f32.bin"), format!("{t}.f64.bin")]).collect();
+    want.sort();
+    assert_eq!(found, want, "the tables of tests/precision/ against FUNCTIONS");
+}
+
 #[test]
 fn a_table_without_points_or_of_a_wrong_size_fails() {
     let head = |count: u32| {
