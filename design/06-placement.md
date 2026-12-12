@@ -38,7 +38,8 @@
 | 無名関数の出口（`?`・`return`）と、捕捉の枠が `par` か無名関数か | sema の `BodyInfo::exits`・`BodyInfo::capturer`。from_fn の降下（`lower_from_fn`）が一度引く | S-192、R-567、W8-09 |
 | Core の署名が Onsa の型と違う関数の値の包み（構築子・std の関数） | 降下の `lower/wrap.rs` の一つの表。生成した関数は `FnDef.wrapper` | S-1312、W8-09 |
 | C の `fn!` の組の捕捉の引数（関数の最後の `env` 個） | C 後端の `emit/types.rs` の `env_split`（`FnDef.env`）。検証器の V-32 も同じ数を読む（W8-18 で一つに寄せる案） | W8-09 |
-| 式の括弧の有無と外の範囲 | `onsa_syntax` の `Ast::parenthesized`・`Ast::outer_span`（括弧は節点を持たず、`Ast` の表が数と外の範囲を持つ） | S-1316、RF-31 |
+| 式の括弧の有無と内の範囲 | `onsa_syntax` の `Ast::parenthesized`・`Ast::inside`（括弧は節点を持たず、節点の `span` は括弧を含む。`Ast` の表が数と内の範囲を持つ。`inside` を読むのは括弧の中に書く候補と括弧の中を見る所だけ） | S-1316、S-1317、RF-31 |
+| 式の形のトークンの範囲 | `onsa_syntax` の `Ast::token`（`lower` が一度だけ表に記す。自分の頭や尾の位置は範囲の端から数えない） | S-1317、W8-18 |
 | 一つの単位から選ぶ診断の位置の順 | `onsa_diag::Diagnostic::place`（`Ast::bare` の `Bare` を引き、範囲の端の式の括弧を中の式の端に写す。出力の並べ方 `order_in_file` は生の範囲） | S-1317、W8-23 |
 | 候補を挿す位置の範囲と slot の対 | sema の `slot.rs` の `Place::written`（外の範囲と括弧ごとの slot）・`Place::inside`（中の範囲と slot）が返す `Spot` | W8-23 |
 | 名前の鎖の範囲と `found` | sema の `names/body/paths.rs` の `Names`（`span`・`written`・`start_before`。節点の書いた字） | S-1316、W8-23 |
