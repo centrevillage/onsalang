@@ -1,6 +1,6 @@
 //! Source files and line/column lookup.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -69,17 +69,26 @@ impl LineIndex {
     }
 }
 
-/// One source file with its line index.
+/// One source file with its line index, made when first asked: a check
+/// shows few of the files of std, and often none.
 #[derive(Debug, Clone)]
 pub struct SourceFile {
     /// Its index in the [`SourceMap`] (for the position of an internal error).
     id: FileId,
     name: String,
     text: String,
-    index: LineIndex,
+    index: OnceLock<LineIndex>,
 }
 
 impl SourceFile {
+    fn new(id: FileId, name: String, text: String) -> SourceFile {
+        SourceFile { id, name, text, index: OnceLock::new() }
+    }
+
+    fn index(&self) -> &LineIndex {
+        self.index.get_or_init(|| LineIndex::new(&self.text))
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -95,8 +104,8 @@ impl SourceFile {
     /// column in characters. An offset inside a character is a bug of the
     /// stage that made the span (an internal error).
     pub fn line_col(&self, offset: u32) -> LineCol {
-        let line = self.index.line(offset);
-        let start = self.index.line_start(line) as usize;
+        let line = self.index().line(offset);
+        let start = self.index().line_start(line) as usize;
         let offset = (offset as usize).min(self.text.len());
         if !self.text.is_char_boundary(offset) {
             // The position is the start of the line (a boundary), so that the
@@ -112,20 +121,20 @@ impl SourceFile {
 
     /// The byte offset of the start of a 1-based line.
     pub fn line_start(&self, line: u32) -> u32 {
-        self.index.line_start(line)
+        self.index().line_start(line)
     }
 
     pub fn line_end(&self, line: u32) -> u32 {
-        self.index.line_end(line)
+        self.index().line_end(line)
     }
 
     /// Text of a 1-based line without its newline.
     pub fn line_text(&self, line: u32) -> Option<&str> {
-        if line == 0 || line > self.index.line_count() {
+        if line == 0 || line > self.index().line_count() {
             return None;
         }
-        let start = self.index.line_start(line) as usize;
-        let end = self.index.line_end(line) as usize;
+        let start = self.index().line_start(line) as usize;
+        let end = self.index().line_end(line) as usize;
         Some(self.text[start..end].trim_end_matches('\r'))
     }
 }
@@ -142,10 +151,8 @@ pub struct SharedFiles(Arc<[SourceFile]>);
 
 impl SharedFiles {
     pub fn new(files: impl IntoIterator<Item = (String, String)>) -> SharedFiles {
-        let file = |(i, (name, text)): (usize, (String, String))| {
-            let index = LineIndex::new(&text);
-            SourceFile { id: FileId(SHARED_BASE + i as u32), name, text, index }
-        };
+        let file =
+            |(i, (name, text)): (usize, (String, String))| SourceFile::new(FileId(SHARED_BASE + i as u32), name, text);
         SharedFiles(files.into_iter().enumerate().map(file).collect())
     }
 
@@ -169,9 +176,7 @@ impl SourceMap {
         if id.0 >= SHARED_BASE {
             crate::internal::bug(None, "the own files of a source map reach the ids of the shared files");
         }
-        let text = text.into();
-        let index = LineIndex::new(&text);
-        self.files.push(SourceFile { id, name: name.into(), text, index });
+        self.files.push(SourceFile::new(id, name.into(), text.into()));
         id
     }
 

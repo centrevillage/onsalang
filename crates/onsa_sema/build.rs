@@ -7,6 +7,10 @@
 //! error (a `.onsa` link, an unreadable directory) stops the build. The
 //! driver's tests check the table against the driver's own reading of the
 //! directory (`read_sources`).
+//!
+//! With it, the hash of the table, which the head of the bytes of a base
+//! holds (`src/base.rs`): FNV-1a of 64 bits over each part with its length,
+//! so that every host and target has the one value.
 
 #[path = "src/package_tree.rs"]
 #[allow(dead_code)] // the names the driver uses besides `onsa_files`
@@ -20,6 +24,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../std");
     let files = package_tree::onsa_files(&root).unwrap_or_else(|e| panic!("the std tree: {e}"));
     let mut out = String::from("&[\n");
+    let mut hash = Fnv(0xcbf2_9ce4_8422_2325);
     for rel in &files {
         let parts: Vec<&str> = rel.components().map(|c| c.as_os_str().to_str().expect("UTF-8 name")).collect();
         let file = parts.join("/");
@@ -28,6 +33,12 @@ fn main() {
         segments.push(last);
         let abs = root.join(rel);
         let abs = abs.to_str().expect("UTF-8 path");
+        let text = std::fs::read(abs).unwrap_or_else(|e| panic!("{abs}: {e}"));
+        hash.add(&(segments.len() as u64).to_le_bytes());
+        for part in segments.iter().chain([&file.as_str()]) {
+            hash.part(part.as_bytes());
+        }
+        hash.part(&text);
         out.push_str(&format!(
             "    StdModule {{ segments: &{segments:?}, file: {file:?}, text: include_str!({abs:?}) }},\n"
         ));
@@ -35,4 +46,23 @@ fn main() {
     out.push_str("]\n");
     let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("std_modules.rs");
     std::fs::write(&dest, out).expect("write the std table");
+    let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("std_hash.rs");
+    std::fs::write(&dest, format!("{:#x}", hash.0)).expect("write the hash of std");
+}
+
+/// The hash of FNV-1a, 64 bits.
+struct Fnv(u64);
+
+impl Fnv {
+    fn add(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    /// `bytes` after their length, so that the parts do not run together.
+    fn part(&mut self, bytes: &[u8]) {
+        self.add(&(bytes.len() as u64).to_le_bytes());
+        self.add(bytes);
+    }
 }

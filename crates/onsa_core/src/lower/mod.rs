@@ -273,8 +273,8 @@ pub fn lower(pkg: &Package, a: &Analysis) -> Result<Module, LowerFailure> {
 /// passes that recurse. A Core that comes out is verified ([`verified`]).
 pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Module, LowerFailure> {
     let flat = onsa_sema::flatten(pkg);
-    let places: usize =
-        flat.iter().flat_map(|p| p.modules.iter()).map(|m| m.parsed.ast.exprs.len() + m.parsed.ast.pats.len()).sum();
+    // Counted with the AST, so that no AST of std is read back for it.
+    let places: usize = flat.iter().flat_map(|p| p.modules.iter()).map(|m| m.parsed.places()).sum();
     let mut lw = Lowerer::new(pkg, a, opts, places);
     // Roots: non-generic items of the user package, in definition order.
     for (i, def) in a.defs.iter().enumerate() {

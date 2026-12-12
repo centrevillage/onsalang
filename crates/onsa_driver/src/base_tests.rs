@@ -121,7 +121,7 @@ fn made(files: &[(&str, &str)]) -> (Package, SourceMap) {
     }
     let mut loaded = Loaded::from_input(input).expect("the input loads");
     let (name, modules) = (loaded.name.clone(), loaded.modules.clone());
-    let pkg = user_package(&mut loaded.sources, &name, &modules);
+    let pkg = user_package(&mut loaded.sources, std_parsed(), &name, &modules);
     (pkg, loaded.sources)
 }
 
@@ -159,7 +159,7 @@ fn compare(what: &str, pkg: &Package) -> bool {
 /// std has a diagnostic (the mark the build embeds then).
 fn parsed_std() -> &'static Std {
     static STD: OnceLock<Std> = OnceLock::new();
-    STD.get_or_init(|| Std::new(&onsa_sema::Base::unusable_bytes().expect("the head writes")))
+    STD.get_or_init(|| Std::new(onsa_sema::Base::unusable_bytes().expect("the head writes").leak()))
 }
 
 /// `pkg` on the std read back and on the std parsed here give the same, the
@@ -311,7 +311,7 @@ fn with_the_mark_std_is_made_here() {
 fn bytes_that_do_not_read_are_an_internal_error() {
     let mut other = EMBEDDED.to_vec();
     other[0] ^= 1;
-    for bytes in [other.as_slice(), &EMBEDDED[..EMBEDDED.len() / 2], &[]] {
+    for bytes in [other.leak(), &EMBEDDED[..EMBEDDED.len() / 2], &[]] {
         let e = guard(|| Std::new(bytes)).err().expect("an internal error");
         assert!(e.message.contains("does not read"), "{e:?}");
     }
@@ -398,4 +398,30 @@ fn a_member_of_the_name_of_one_of_std_leaves_std_with_no_diagnostic() {
     let (pkg, _) = made(&[("a.onsa", src), ("b.onsa", src), ("main.onsa", "use a\n\nuse b\n")]);
     let a = onsa_sema::analyze(&pkg);
     assert!(a.diagnostics.iter().all(|d| pkg.modules.iter().any(|m| m.file == d.span.file)), "{:?}", a.diagnostics);
+}
+
+/// The modules of std whose AST a check of the single file `src` reads back
+/// (W9-10): on a std read back for the test alone, whose chunks no other
+/// check has read.
+fn read_back_by(src: &str) -> Vec<String> {
+    let std = Std::new(EMBEDDED);
+    let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
+    let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
+    let checked = check_analyzed_with(&loaded.sources, &analyzed, lower_core).expect("no internal error");
+    assert!(checked.diagnostics(&analyzed).is_empty(), "{:?}", checked.diagnostics(&analyzed));
+    std.package.modules.iter().filter(|m| m.parsed.read_back()).map(|m| m.path()).collect()
+}
+
+/// A check reads back the AST of the modules of std it reads, not all of
+/// std: a reader that walks the whole of std makes these fail.
+#[test]
+fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let seq = std::fs::read_to_string(root.join("tests/spec/values/seq_get_values.onsa")).expect("the case reads");
+    // `sum` has a body in std.math, `sqrt` and `sin` none.
+    let math = "use std.math.{sin, sqrt, sum}\n\npub fn f(x: F32) -> F32 {\n  sum([sqrt(x), sin(x)])\n}\n";
+    let read = onsa_diag::stack::run(|| [read_back_by(""), read_back_by(&seq), read_back_by(math)]);
+    assert_eq!(read[0], Vec::<String>::new(), "an empty input");
+    assert_eq!(read[1], ["core.seq"], "seq_get_values");
+    assert_eq!(read[2], ["math"], "a function of std.math, and not std.math.soft");
 }

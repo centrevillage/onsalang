@@ -66,7 +66,7 @@ fn heads_of(src: &str) -> Vec<(String, String)> {
 
 /// The analysis of the one module `src` (with the standard library), and its syntax tree.
 fn analyzed(src: &str) -> (crate::Analysis, onsa_syntax::ast::Ast) {
-    (crate::tests::check(src), crate::tests::module(src).parsed.ast)
+    (crate::tests::check(src), crate::tests::module(src).parsed.ast.clone())
 }
 
 /// The bodies of the module of [`analyzed`].

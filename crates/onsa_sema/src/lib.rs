@@ -47,6 +47,7 @@ pub mod lang;
 pub mod layout;
 #[cfg(test)]
 mod layout_tests;
+mod lazy_ast;
 mod limits;
 mod modes;
 mod names;
@@ -115,7 +116,7 @@ use std::sync::{Arc, OnceLock};
 use onsa_diag::hash::{HashMap, HashSet};
 use onsa_diag::timing::{Phase, phase};
 use onsa_diag::{Diagnostic, FileId, Span};
-use onsa_syntax::{Parsed, ParsedAst, Tree};
+use onsa_syntax::{Parsed, Tree};
 use serde::{Deserialize, Serialize};
 
 pub use base::{Base, BaseError, analyze_on, fresh_std, read_std, std_bytes, std_files};
@@ -127,6 +128,7 @@ pub use def::{Def, DefId, DefKind, ModId};
 pub use flow::{ClockInfo, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
 pub use kind::Kind;
 pub use layout::Layout;
+pub use lazy_ast::LazyAst;
 pub use names::body::{named, receiver};
 pub use names::rename::rename_fixes;
 pub use names::{cyclic, file_key};
@@ -144,7 +146,8 @@ pub struct Module {
     pub segments: Vec<String>,
     pub file: FileId,
     pub text: String,
-    pub parsed: ParsedAst,
+    /// Read back when first read in a module of a std read back ([`LazyAst`]).
+    pub parsed: LazyAst,
     /// None in a module of a std read back ([`Base::decode`], W5-19), whose
     /// analysis has no diagnostic: what reads it is on the way to one.
     pub tree: Option<Tree>,
@@ -157,7 +160,7 @@ impl Module {
     /// The module of a file just parsed.
     pub fn new(segments: Vec<String>, file: FileId, text: String, parsed: Parsed) -> Module {
         let (parsed, tree) = parsed.split();
-        Module { segments, file, text, parsed, tree: Some(tree), words: OnceLock::new() }
+        Module { segments, file, text, parsed: LazyAst::new(parsed), tree: Some(tree), words: OnceLock::new() }
     }
 
     /// The module path as diagnostics show it: `dsp.voice`.

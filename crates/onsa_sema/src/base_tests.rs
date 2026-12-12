@@ -158,8 +158,9 @@ fn parting(a: &str, b: &str) -> String {
 
 /// All of a base and of its std, in one order, but the trees, which are not
 /// written ([`Module::tree`]): a field of [`onsa_syntax::ParsedAst`] is in it.
+/// Every AST is read back first.
 fn whole(std: &Package, base: &Base) -> String {
-    let modules: Vec<_> = std.modules.iter().map(|m| (&m.segments, m.file, &m.text, &m.parsed)).collect();
+    let modules: Vec<_> = std.modules.iter().map(|m| (&m.segments, m.file, &m.text, &*m.parsed)).collect();
     canonical(&format!("{:?}", (std.name.as_str(), std.role, std.deps.len(), modules, &base.analysis)))
 }
 
@@ -179,7 +180,7 @@ fn a_base_read_back_is_the_base_written() {
     // Written from tables of one seed and read into tables of another.
     let base = with_seed(1, || Base::new(std.clone()));
     let bytes = base.encode().expect("the base writes");
-    let (read_std, read) = with_seed(2, || Base::decode(&bytes)).expect("the base reads back");
+    let (read_std, read) = with_seed(2, || Base::decode(bytes.leak())).expect("the base reads back");
     assert!(read.usable(), "the base keeps its analysis");
     assert!(read_std.modules.iter().all(|m| m.tree.is_none()), "no tree is read back");
     let (was, now) = (whole(&std, &base), whole(&read_std, &read));
@@ -196,20 +197,20 @@ fn the_bytes_of_one_seed_are_one() {
 #[test]
 fn bytes_that_are_no_base_are_an_error() {
     let (_, base) = self::base();
-    let bytes = base.lock().unwrap().encode().expect("the base writes");
+    let bytes: &'static [u8] = base.lock().unwrap().encode().expect("the base writes").leak();
     for cut in [0, 1, bytes.len() / 2, bytes.len() - 1] {
         assert!(matches!(Base::decode(&bytes[..cut]), Err(BaseError::Format(_))), "cut at {cut}");
     }
-    let mut more = bytes.clone();
+    let mut more = bytes.to_vec();
     more.extend([0, 0, 0]);
-    assert!(matches!(Base::decode(&more), Err(BaseError::Trailing(3))));
+    assert!(matches!(Base::decode(more.leak()), Err(BaseError::Trailing(3))));
 }
 
 /// The head of the bytes, and the bytes that are a head alone (W5-19).
 #[test]
 fn the_head_tells_another_compiler_and_no_base() {
     let mark = Base::unusable_bytes().expect("the head writes");
-    assert!(matches!(Base::decode(&mark), Err(BaseError::Unusable)));
+    assert!(matches!(Base::decode(mark.clone().leak()), Err(BaseError::Unusable)));
     let (_, base) = self::base();
     let bytes = base.lock().unwrap().encode().expect("the base writes");
     assert_eq!(bytes[..mark.len()], mark, "a base begins with the head");
@@ -217,7 +218,7 @@ fn the_head_tells_another_compiler_and_no_base() {
         // The low bit of a byte of a varint: a head of another value.
         let mut other = bytes.clone();
         other[i] ^= 1;
-        assert!(matches!(Base::decode(&other), Err(BaseError::OtherHead)), "byte {i}");
+        assert!(matches!(Base::decode(other.leak()), Err(BaseError::OtherHead)), "byte {i}");
     }
 }
 
@@ -276,7 +277,7 @@ fn an_analysis_on_a_base_read_back_is_the_fresh_one() {
     // As a base made ahead: of the seed 0, and read with this process's.
     let parsed = std_package();
     let bytes = with_seed(0, || Base::new(parsed.clone())).encode().expect("the base writes");
-    let (std, read) = Base::decode(&bytes).expect("the base reads back");
+    let (std, read) = Base::decode(bytes.leak()).expect("the base reads back");
     let walked = |a: &Analysis| a.decls.graph.shown();
     let none = walked(&Analysis::default());
     assert!(walked(read.analysis.as_ref().expect("a base")) != none, "the base holds the graph of std's declarations");
@@ -344,4 +345,94 @@ fn a_module_without_its_tree_stops_at_what_reads_the_tree() {
     let bug = payload.downcast::<InternalBug>().expect("an internal error of the compiler");
     let span = bug.span.expect("at a position");
     assert_eq!(&src[span.start as usize..span.end as usize], "f", "{}", bug.message);
+}
+
+/// The bytes of the base of std as a build writes them (the seed 0), and the
+/// length of the chunk of the AST of each module, which end the bytes in the
+/// order of the modules (W9-10).
+fn written() -> &'static (&'static [u8], Vec<usize>) {
+    static WRITTEN: OnceLock<(&'static [u8], Vec<usize>)> = OnceLock::new();
+    WRITTEN.get_or_init(|| {
+        let (std, _) = base();
+        let bytes = with_seed(0, || Base::new(std.clone())).encode().expect("the base writes");
+        let chunk = |m: &Module| postcard::to_stdvec(&*m.parsed).expect("the AST writes").len();
+        (bytes.leak(), std.modules.iter().map(chunk).collect())
+    })
+}
+
+/// The index of the module `path` of std.
+fn module_of(std: &Package, path: &str) -> usize {
+    std.modules.iter().position(|m| m.path() == path).expect("a module of std")
+}
+
+/// The AST of each module read back when first read is the one written,
+/// whatever the order the modules are read in; none is read before, and
+/// showing a module (`{:?}`) reads none.
+#[test]
+fn a_chunk_read_later_is_the_one_written() {
+    let (std, _) = base();
+    let shown = |m: &Module| (format!("{:?}", &*m.parsed), m.parsed.places());
+    let was: Vec<_> = std.modules.iter().map(shown).collect();
+    let n = was.len();
+    assert!(n > 1, "the modules of std");
+    let alternate = (0..n).step_by(2).chain((1..n).step_by(2));
+    for order in [(0..n).collect::<Vec<_>>(), (0..n).rev().collect(), alternate.collect()] {
+        let (read, _) = Base::decode(written().0).expect("the base reads back");
+        assert!(format!("{read:?}").contains("<not read back>"));
+        assert!(read.modules.iter().all(|m| !m.parsed.read_back()), "a chunk read before it is read");
+        for &k in &order {
+            assert!(shown(&read.modules[k]) == was[k], "{} read in the order {order:?}", read.modules[k].path());
+        }
+        assert!(read.modules.iter().all(|m| m.parsed.read_back()));
+    }
+}
+
+/// A chunk that does not read is an internal error at its module when it is
+/// first read, and again when it is read again; the others read.
+#[test]
+fn a_chunk_that_does_not_read_is_an_internal_error_at_its_module() {
+    let (std, _) = base();
+    let (bytes, chunks) = written();
+    let k = module_of(std, "core.seq");
+    let start = bytes.len() - chunks.iter().sum::<usize>() + chunks[..k].iter().sum::<usize>();
+    let mut bad = bytes.to_vec();
+    bad[start..start + chunks[k]].fill(0xff);
+    let (read, _) = Base::decode(bad.leak()).expect("the chunks are read when first read");
+    for _ in 0..2 {
+        let module = &read.modules[k];
+        let payload = std::panic::catch_unwind(|| module.parsed.diagnostics.len()).expect_err("an internal error");
+        let bug = payload.downcast::<InternalBug>().expect("an internal error of the compiler");
+        assert_eq!(bug.span, Some(onsa_diag::Span::empty(module.file, 0)), "{}", bug.message);
+        assert!(bug.message.contains("does not read"), "{}", bug.message);
+        assert!(!module.parsed.read_back());
+    }
+    let next = &read.modules[k + 1];
+    assert_eq!(format!("{:?}", &*next.parsed), format!("{:?}", &*std.modules[k + 1].parsed));
+}
+
+/// Threads that first read the same chunks at once see one value of each.
+#[test]
+fn threads_read_a_chunk_at_once() {
+    const THREADS: usize = 8;
+    let (read, _) = Base::decode(written().0).expect("the base reads back");
+    let n = read.modules.len();
+    let at_once = std::sync::Barrier::new(THREADS);
+    let seen: Vec<Vec<usize>> = std::thread::scope(|s| {
+        let reader = |t: usize| {
+            let (read, at_once) = (&read, &at_once);
+            move || {
+                at_once.wait();
+                // From the same module, then each from its own.
+                let order = [0].into_iter().chain((0..n).map(|i| (i + t) % n));
+                let mut seen: Vec<_> = order.map(|k| (k, &*read.modules[k].parsed as *const _ as usize)).collect();
+                seen.sort();
+                seen.dedup();
+                seen.into_iter().map(|(_, p)| p).collect()
+            }
+        };
+        let threads: Vec<_> = (0..THREADS).map(|t| s.spawn(reader(t))).collect();
+        threads.into_iter().map(|t| t.join().expect("the thread reads")).collect()
+    });
+    assert!(seen.iter().all(|s| *s == seen[0]), "one value of each chunk");
+    assert!(read.modules.iter().all(|m| m.parsed.read_back()));
 }

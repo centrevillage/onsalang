@@ -75,11 +75,18 @@ const _: () = {
 };
 
 impl Std {
-    /// The std of `embedded`, the bytes of a build.
-    fn new(embedded: &[u8]) -> Std {
+    /// The std of `embedded`, the bytes of a build, which the AST of a
+    /// module is read back from when first read.
+    fn new(embedded: &'static [u8]) -> Std {
         let files = onsa_sema::std_files();
         let (package, base) = onsa_sema::read_std(embedded).unwrap_or_else(|| onsa_sema::fresh_std(&files));
         Std { files, package, base: Mutex::new(base) }
+    }
+
+    /// The package, its files attached to `sources`.
+    fn attach(&self, sources: &mut SourceMap) -> Arc<Package> {
+        sources.share(&self.files);
+        self.package.clone()
     }
 }
 
@@ -91,10 +98,9 @@ fn std_parsed() -> &'static Std {
 }
 
 /// The std of every check ([`std_parsed`]), its files attached to `sources`.
+#[cfg(test)]
 fn std_package(sources: &mut SourceMap) -> Arc<Package> {
-    let std = std_parsed();
-    sources.share(&std.files);
-    std.package.clone()
+    std_parsed().attach(sources)
 }
 
 /// The dependency graph of a package, made once (R-88 (1), design 3.3): the
@@ -216,6 +222,11 @@ impl Analyzed {
 /// A package whose manifest has diagnostics is not analyzed: the command
 /// stops on them first (§18.1), and one that did not is an internal error.
 pub fn analyze_loaded(loaded: &mut Loaded) -> Result<Analyzed, InternalError> {
+    analyze_loaded_on(loaded, std_parsed())
+}
+
+/// [`analyze_loaded`] on `std` (the tests give theirs).
+fn analyze_loaded_on(loaded: &mut Loaded, std: &Std) -> Result<Analyzed, InternalError> {
     let modules = loaded.modules.clone();
     let name = loaded.name.clone();
     let paths = guard(|| {
@@ -228,11 +239,11 @@ pub fn analyze_loaded(loaded: &mut Loaded) -> Result<Analyzed, InternalError> {
         let at = |f: &Spanned<String>| Span::new(m.file, f.span.start as u32, f.span.end as u32);
         m.manifest.plugin_flow_paths.iter().map(move |f| (f.value.clone(), at(f)))
     });
-    analyze(&mut loaded.sources, &name, &modules, paths, &flows.collect::<Vec<_>>())
+    analyze(&mut loaded.sources, std, &name, &modules, paths, &flows.collect::<Vec<_>>())
 }
 
-/// The package of the user's modules, parsed, on the std of the process.
-fn user_package(sources: &mut SourceMap, name: &str, modules: &[(FileId, Vec<String>)]) -> Package {
+/// The package of the user's modules, parsed, on `std`.
+fn user_package(sources: &mut SourceMap, std: &Std, name: &str, modules: &[(FileId, Vec<String>)]) -> Package {
     let user_modules: Vec<Module> = modules
         .iter()
         .map(|(file, path)| {
@@ -241,7 +252,7 @@ fn user_package(sources: &mut SourceMap, name: &str, modules: &[(FileId, Vec<Str
             Module::new(path.clone(), *file, text, parsed)
         })
         .collect();
-    let std = std_package(sources);
+    let std = std.attach(sources);
     package_graph(name, user_modules, &std)
 }
 
@@ -250,14 +261,15 @@ fn user_package(sources: &mut SourceMap, name: &str, modules: &[(FileId, Vec<Str
 /// reported (§2.3). `flows` are the paths of the `[[plugin]]` (S-718).
 fn analyze(
     sources: &mut SourceMap,
+    std: &Std,
     name: &str,
     modules: &[(FileId, Vec<String>)],
     mut paths: Vec<(Diagnostic, Vec<String>)>,
     flows: &[manifest::plugin::PluginFlow],
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
-        let pkg = user_package(sources, name, modules);
-        let analysis = onsa_sema::analyze_on(&pkg, &std_parsed().base);
+        let pkg = user_package(sources, std, name, modules);
+        let analysis = onsa_sema::analyze_on(&pkg, &std.base);
         let _report = phase(Phase::Report);
         let mut all: Vec<Diagnostic> = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter().cloned()).collect();
         all.extend(analysis.diagnostics.iter().cloned());

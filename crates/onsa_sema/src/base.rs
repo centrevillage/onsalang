@@ -5,18 +5,16 @@
 //! package writes in std's tables (an `impl` of a builtin type or of a std
 //! type): there it falls back to the fresh one ([`Fallback`]).
 
-use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use onsa_diag::hash::{FxBuild, with_seed};
+use onsa_diag::hash::with_seed;
 use onsa_diag::timing::{Phase, phase};
-use onsa_diag::{FileId, SharedFiles};
-use onsa_syntax::ParsedAst;
+use onsa_diag::{FileId, SharedFiles, Span};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Analysis, DefId, DefKind, ModId, Module, Package, PackageRole, STD_PACKAGE, analyze, flatten, parse_file, run,
-    std_modules,
+    Analysis, DefId, DefKind, LazyAst, ModId, Module, Package, PackageRole, STD_PACKAGE, analyze, flatten, parse_file,
+    run, std_modules,
 };
 
 /// Where the stages start in an analysis (D-15): what is before is of the
@@ -84,7 +82,11 @@ pub enum BaseError {
 
 /// The version of the form of the bytes, raised when what [`Base::encode`]
 /// writes changes other than through the derived `Serialize` of its types.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
+
+/// The hash of the table of the embedded std ([`std_modules`]), made by the
+/// build script with one value on every host and target.
+const STD_HASH: u64 = include!(concat!(env!("OUT_DIR"), "/std_hash.rs"));
 
 /// What the bytes of a base begin with: the compiler that wrote them, as far
 /// as a reader can tell. A build writes them with the code and the std it
@@ -92,15 +94,20 @@ const FORMAT: u32 = 1;
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Head {
     format: u32,
-    /// The hash of the embedded std, with the seed 0.
+    /// The hash of the embedded std ([`STD_HASH`]).
     std: u64,
 }
 
 impl Head {
     fn now() -> Head {
-        Head { format: FORMAT, std: with_seed(0, || FxBuild::default().hash_one(std_modules())) }
+        Head { format: FORMAT, std: STD_HASH }
     }
 }
+
+/// What the bytes hold of a module before the analysis: its path, its file,
+/// where its AST is among the chunks after the analysis (the start and the
+/// length) and [`LazyAst::places`].
+type Written<S> = (S, FileId, (usize, usize), usize);
 
 /// std analyzed alone, which the analyses of the packages that depend on it
 /// continue ([`analyze_on`]). Empty when std alone has a diagnostic: every
@@ -130,17 +137,26 @@ impl Base {
         Base { std, analysis: clean.then_some(a) }
     }
 
-    /// The bytes [`Base::decode`] reads: a head, each module but its text
-    /// and its tree, and the analysis. A table is written in the order of its
-    /// entries, so the bytes are the same from tables of the same seed
+    /// The bytes [`Base::decode`] reads: a head, each module but its text,
+    /// its tree and its AST ([`Written`]), the analysis, and then the AST of
+    /// each module, a chunk of its own that a check reads when it first
+    /// reads the module's AST ([`LazyAst`]). A table is written in the order
+    /// of its entries, so the bytes are the same from tables of the same seed
     /// ([`onsa_diag::hash::with_seed`]), and another seed reads them.
     pub fn encode(&self) -> Result<Vec<u8>, BaseError> {
         if !is_embedded(&self.std) {
             return Err(BaseError::NotEmbedded);
         }
         let Some(analysis) = &self.analysis else { return Err(BaseError::Unusable) };
-        let modules: Vec<_> = self.std.modules.iter().map(|m| (&m.segments, m.file, &m.parsed)).collect();
-        postcard::to_stdvec(&(Head::now(), modules, analysis)).map_err(BaseError::Format)
+        let (mut modules, mut chunks) = (Vec::new(), Vec::new());
+        for m in &self.std.modules {
+            let chunk = postcard::to_stdvec(&*m.parsed).map_err(BaseError::Format)?;
+            modules.push((&m.segments, m.file, (chunks.len(), chunk.len()), m.parsed.places()));
+            chunks.extend(chunk);
+        }
+        let mut bytes = postcard::to_stdvec(&(Head::now(), modules, analysis)).map_err(BaseError::Format)?;
+        bytes.extend(chunks);
+        Ok(bytes)
     }
 
     /// The bytes that say std alone gives no base, a head alone:
@@ -152,9 +168,9 @@ impl Base {
     /// The base [`Base::encode`] wrote and its std, the texts of the modules
     /// taken from [`std_modules`]. The tables are made again with this
     /// thread's seed. Its std is the one analyses continue it from
-    /// ([`Base::copy_for`]).
-    pub fn decode(bytes: &[u8]) -> Result<(Arc<Package>, Base), BaseError> {
-        type Written = (Vec<(Vec<String>, FileId, ParsedAst)>, Analysis);
+    /// ([`Base::copy_for`]). The AST of a module is read back from `bytes`
+    /// when first read: a chunk that does not read is an internal error there.
+    pub fn decode(bytes: &'static [u8]) -> Result<(Arc<Package>, Base), BaseError> {
         let (head, written): (Head, _) = postcard::take_from_bytes(bytes).map_err(BaseError::Format)?;
         if head != Head::now() {
             return Err(BaseError::OtherHead);
@@ -162,9 +178,21 @@ impl Base {
         if written.is_empty() {
             return Err(BaseError::Unusable);
         }
-        let ((parts, analysis), rest): (Written, _) = postcard::take_from_bytes(written).map_err(BaseError::Format)?;
-        if !rest.is_empty() {
-            return Err(BaseError::Trailing(rest.len()));
+        let ((parts, analysis), chunks): ((Vec<Written<Vec<String>>>, Analysis), _) =
+            postcard::take_from_bytes(written).map_err(BaseError::Format)?;
+        // The chunks one after the other, to the end of the bytes.
+        let mut end = 0;
+        for &(_, _, (start, len), _) in &parts {
+            if start != end {
+                return Err(BaseError::Format(postcard::Error::DeserializeBadEncoding));
+            }
+            if chunks.len() - end < len {
+                return Err(BaseError::Format(postcard::Error::DeserializeUnexpectedEnd));
+            }
+            end += len;
+        }
+        if end != chunks.len() {
+            return Err(BaseError::Trailing(chunks.len() - end));
         }
         let table = std_modules();
         if parts.len() != table.len() || parts.iter().zip(table).any(|(p, m)| p.0 != m.segments) {
@@ -173,11 +201,11 @@ impl Base {
         let modules = parts
             .into_iter()
             .zip(table)
-            .map(|((segments, file, parsed), m)| Module {
+            .map(|((segments, file, (start, len), places), m)| Module {
                 segments,
                 file,
                 text: m.text.to_string(),
-                parsed,
+                parsed: LazyAst::chunk(&chunks[start..start + len], file, places),
                 tree: None,
                 words: Default::default(),
             })
@@ -236,13 +264,19 @@ pub fn std_bytes() -> Result<Vec<u8>, BaseError> {
 /// ([`std_bytes`], [`Base::unusable_bytes`]). None when they say that std
 /// gives no base. Bytes of another build or that do not read are an internal
 /// error: [`fresh_std`] would work, and the compiler would stay wrong.
-pub fn read_std(bytes: &[u8]) -> Option<(Arc<Package>, Base)> {
+pub fn read_std(bytes: &'static [u8]) -> Option<(Arc<Package>, Base)> {
     let _base = phase(Phase::Base);
     match Base::decode(bytes) {
         Ok(read) => Some(read),
         Err(BaseError::Unusable) => None,
-        Err(e) => onsa_diag::internal::bug(None, format!("the std embedded in the compiler does not read: {e:?}")),
+        Err(e) => unreadable(None, e),
     }
+}
+
+/// The internal error of embedded bytes that do not read (at the file of the
+/// module of a chunk, [`LazyAst`]).
+pub(crate) fn unreadable(at: Option<Span>, e: BaseError) -> ! {
+    onsa_diag::internal::bug(at, format!("the std embedded in the compiler does not read: {e:?}"))
 }
 
 /// Whether `pkg` is the embedded std: what [`Base::decode`] makes from the
