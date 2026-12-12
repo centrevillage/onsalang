@@ -252,14 +252,15 @@ impl std::fmt::Debug for Built {
 pub struct Stages {
     pub lower_core: fn(&Analyzed) -> Result<onsa_core::Module, LowerError>,
     pub build: fn(&Loaded, &Analyzed, &str) -> Result<BuildOutput, BuildError>,
-    pub interface: fn(&Analyzed) -> Result<Interface, LowerError>,
+    /// Of the check of the analysis, not lowered again (S-224).
+    pub interface: fn(&Analyzed, &Checked) -> Result<Interface, LowerError>,
 }
 
 impl Stages {
     pub const DRIVER: Stages = Stages {
         lower_core: onsa_driver::lower_core,
         build: onsa_driver::build_analyzed,
-        interface: onsa_driver::interface,
+        interface: onsa_driver::checked_interface,
     };
 }
 
@@ -653,7 +654,8 @@ fn check_stage(
             )
         }));
     }
-    if !test_stage && compare(run, &loaded.sources, markers, &compared, Stage::Check, None) {
+    // After an internal error of lowering (reported) the check has no diagnostics to compare.
+    if !test_stage && checked.is_some() && compare(run, &loaded.sources, markers, &compared, Stage::Check, None) {
         negative_rules(run, &case.path, &compared);
     }
     if !check.is_empty() {
@@ -776,8 +778,11 @@ fn outputs(
         // `lower_core` verified it (R-82).
         gold(run, golden::core_path(&case.name), &onsa_core::dump(m));
     }
-    if t.golden.contains(&GoldenKind::Interface) {
-        match (stages.interface)(analyzed) {
+    // After an internal error of lowering (reported) there is no check to make it of.
+    if t.golden.contains(&GoldenKind::Interface)
+        && let Some(checked) = checked
+    {
+        match (stages.interface)(analyzed, checked) {
             Ok(iface) => {
                 gold(run, golden::interface_path(&case.name), &onsa_driver::render_text(&iface));
                 // The JSON form must parse and name the package.

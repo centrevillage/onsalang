@@ -3,13 +3,13 @@
 // spec = ["§5.2", "§5.3"]
 // fixes = 0
 
-// S-190 (§5.2: "関数値を受け取って持つ関数は `move f: fn(I32) -> I32` と宣言し、捕捉の無い関数値だけを受ける（捕捉する無名関数を渡すと
-// E0710）"; §5.3: "保存できる関数値を受け取るのは `move` の関数型の引数で、捕捉の無い関数値だけを受けて所有する"): an anonymous function that
-// captures a value, passed to a `move` parameter of a function type, is an E0710 at the anonymous function, because the
-// parameter keeps the function value and the environment of the capture is on the frame of the caller. The capture is of a parameter
-// of any mode, a `var`, a `let`, or the field of one, and the anonymous function may be in parentheses or the tail of an `if`. The
-// function item and the anonymous function without a capture are accepted (values/fn_param_first_class_ok.onsa), and the
-// function value in a variable is a function without a capture. One error per function (§18.1); no candidate (`fixes = 0`).
+// S-1029 (§5.2: "印の無い `f: fn(I32) -> I32` は捕捉の無い関数値だけを受け"; §5.3: "`fn!` の値と捕捉する無名関数を、印の無い `fn` を期待する位置（§8.1）に
+// 置くことも E0710 である"): an anonymous function that captures a value, passed to a parameter of the type `fn` (here a `move` parameter), is an
+// E0710 at the anonymous function, because the type `fn` holds only a function without a capture and the environment of the capture is on the
+// frame of the caller. The capture is of a parameter of any mode, a `var`, a `let`, or the field of one, and the anonymous function may be in
+// parentheses or the tail of an `if`. The function item and the anonymous function without a capture are accepted
+// (values/fn_param_first_class_ok.onsa), and the function value in a variable is a function without a capture. One error per function (§18.1);
+// no candidate (`fixes = 0`).
 
 pub struct Op {
   f: fn(I32) -> I32,

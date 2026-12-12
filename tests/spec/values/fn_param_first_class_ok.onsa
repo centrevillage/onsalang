@@ -2,10 +2,9 @@
 // [test]
 // spec = ["§4.1", "§5.2", "§5.3", "§5.4"]
 
-// S-190, S-809 (§5.3: "捕捉の無い関数値（名前付きの関数、捕捉しない無名関数）は Copy の第一級の値で、保存も返却もできる. ただし、
-// 既定のモードの関数型の引数は捕捉を持ちうるので、受け取った関数の中では第二級"; §5.2: "保存できる関数値を受け取るのは `move` の関数型の
-// 引数で、捕捉の無い関数値だけを受けて所有する"): the function values that are first class, which the work W4-11 keeps as they are while
-// it gives the default-mode parameter of a function type the second class (negative/fn_param_second_class*.onsa). The `inout` and
+// S-1029 (§5.3: "印の無い `fn` の型の値（名前付きの関数、捕捉しない無名関数）は Copy の第一級の値で、保存も返却もできる"; §5.2: "印の無い
+// `f: fn(I32) -> I32` は捕捉の無い関数値だけを受け、関数の中でも第一級の値である"): the function values of the type `fn` are first class, and a value of
+// the type `fn!` is second class (negative/fn_param_second_class*.onsa). The `inout` and
 // the `move` parameter of a function type are first class (`let g = f`, returned, in a field, in an array and in a variant),
 // the function item and the anonymous function without a capture go anywhere (to a `move` parameter, a type parameter, a method of a
 // builtin type, a `let`), a function value in a variable is first class, and a type that only contains a function type

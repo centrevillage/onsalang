@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§8.1", "§10"]
 
-// W6-01 U2a/t, R-27 (2), R-26, S-1031 (§8.1: "型引数の中の関数型 … は `rt` と効果行を含めて完全に一致する"; "`inout` の引数には向きが無く、渡す場所の型と引数の型が
+// W6-01 U2a/t, R-27 (2), R-26, S-1031 (§8.1: "型引数の中の関数型 … は `rt`・効果行・`!` を含めて完全に一致する"; "`inout` の引数には向きが無く、渡す場所の型と引数の型が
 // 等しいことを求める"). The controls of the files that give E0401 for an inside of a type argument and for an `inout` argument: the same type is accepted in
 // each of those places, for the three kinds of the type (`fn(U32) -> U32`, `rt fn(U32) -> U32`, `fn(U32) -> U32 uses {Alloc}`). A value of a type
 // argument that was made before (a variable, a parameter, a result of a call) is used at a place of the same type; an `inout` argument is a variable, a

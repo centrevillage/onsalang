@@ -126,12 +126,12 @@ fn a_kind_in_a_body_is_of_the_structure_and_an_error_keeps_quiet() {
     let g11 = a.types.intern(Ty::Named(def(&a, "G11"), vec![f32]));
     assert_eq!((a.kind_of(g11), crate::kind::kind_in_body(&a, g11, &[])), (Some(Kind::Copy), Some(Kind::Copy)));
     let quiet = [
-        ("pub struct S { a: Nope }\npub fn f(s: S) -> S { s }\n", vec![Code::E0302]),
-        ("pub struct Node { v: I32, next: Node }\npub fn f(n: Node) -> Node { n }\n", vec![Code::E0311]),
-        ("struct S[T: ] { a: T }\nfn f(s: S[F32]) -> F32 { s.a }\n", vec![]),
+        ("pub struct S { a: Nope }\npub fn f(s: S) -> S { s }\n", &[][..], vec![Code::E0302]),
+        ("pub struct Node { v: I32, next: Node }\npub fn f(n: Node) -> Node { n }\n", &[], vec![Code::E0311]),
+        ("struct S[T: ] { a: T }\nfn f(s: S[F32]) -> F32 { s.a }\n", &[Code::E0002], vec![]),
     ];
-    for (src, want) in quiet {
-        assert_eq!(codes(&check(src)), want, "{src}");
+    for (src, syntax, want) in quiet {
+        assert_eq!(codes(&crate::tests::check_after(syntax, src)), want, "{src}");
     }
 }
 

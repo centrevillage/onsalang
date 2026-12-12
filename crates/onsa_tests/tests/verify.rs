@@ -236,8 +236,12 @@ const FAILING: Stages = Stages {
             error: Box::new(injected("build").into()),
         })
     },
-    interface: |_| Err(injected("interface").into()),
+    interface: |_, _| Err(injected("interface").into()),
 };
+
+/// [`FAILING`] but for lowering, the driver's: the interface is made of the
+/// check's lowering (S-224), which fails before it in [`FAILING`].
+const LOWERING: Stages = Stages { lower_core: onsa_driver::lower_core, ..FAILING };
 
 /// A case that reaches every stage: a target (the build), `mode = "test"`
 /// (lowering) and the golden interface.
@@ -267,7 +271,8 @@ test \"f\" {
 ";
 
 /// Every arm of the runner that gets a stage's failure reports it: a
-/// swallowed arm loses its message.
+/// swallowed arm loses its message. The interface is of the check's
+/// lowering, so it is reached when that lowering does not fail.
 #[test]
 fn the_runner_reports_the_failure_of_every_stage() {
     let frag = onsa_tests::fragment::parse(CASE).expect("fragment").expect("a fragment");
@@ -282,32 +287,28 @@ fn the_runner_reports_the_failure_of_every_stage() {
         name: "m".into(),
         setup: Ok(Setup { input, test: frag.test }),
     };
-    let run = run_case_with(
-        &FAILING,
-        Path::new("/nonexistent"),
-        &case,
-        RunOptions { golden: onsa_tests::golden::Update::Off, host_steps: HostSteps::Run },
-    );
-    assert!(run.ran, "{:?}", run.problems);
-    let failed: Vec<&String> = run
-        .problems
-        .iter()
-        .filter_map(|p| match p {
-            Problem::Internal(t) => Some(t),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(failed.len(), 3, "{:?}", run.problems);
-    for (what, at) in [("lower_core", None), ("build", Some("build of `a`")), ("interface", None)] {
-        let hit = failed.iter().find(|t| t.contains(&format!("injected at {what}")));
-        let Some(text) = hit else { panic!("the failure of `{what}` is not reported: {:?}", run.problems) };
-        assert!(text.contains("`m.f`"), "{text}");
-        if let Some(at) = at {
-            assert!(text.contains(at), "{text}");
+    let opts = RunOptions { golden: onsa_tests::golden::Update::Off, host_steps: HostSteps::Run };
+    for (stages, reported) in [(&FAILING, ["lower_core", "build"]), (&LOWERING, ["build", "interface"])] {
+        let run = run_case_with(stages, Path::new("/nonexistent"), &case, opts);
+        assert!(run.ran, "{:?}", run.problems);
+        let failed: Vec<&String> = run
+            .problems
+            .iter()
+            .filter_map(|p| match p {
+                Problem::Internal(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(failed.len(), 2, "{:?}", run.problems);
+        for what in reported {
+            let hit = failed.iter().find(|t| t.contains(&format!("injected at {what}")));
+            let Some(text) = hit else { panic!("the failure of `{what}` is not reported: {:?}", run.problems) };
+            assert!(text.contains("`m.f`"), "{text}");
+            assert_eq!(text.contains("build of `a`"), what == "build", "{text}");
         }
+        // Nothing ran on the Core that did not come, and the tests ran on the one that came.
+        assert_eq!(run.tests.is_empty(), reported[0] == "lower_core", "{:?}", run.tests);
     }
-    // Nothing ran on the Core that did not come.
-    assert!(run.tests.is_empty(), "{:?}", run.tests);
 }
 
 // ---------------------------------------------------------------- V-22 of a lowered Core (W8-02 U5b)

@@ -9,8 +9,7 @@
 // is `fn!` because the expected type says so, §6.1), or one that captures nothing. A function value and a call
 // through one were E0200 before W8-09 lowered them, so the run is a case of its
 // own (the check of the same forms is fn_bang_forms.onsa). The last block is the example of §5.3
-// verbatim (tools/check_spec_examples.py reads it): it also needed the unit that lets a plain `fn` parameter be
-// stored (`keep`), so it is here and not in the check file.
+// verbatim (tools/check_spec_examples.py reads it): it includes `keep`, which stores a parameter of the type `fn` (§5.2).
 
 type G = fn!(U32) -> U32
 

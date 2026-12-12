@@ -15,11 +15,19 @@
 
 // W8-16 B, S-67 (the decision of 2026-11-27): a type that is in no binding of a unit and only in an expression of it
 // (the string literal of `"a".len()`, the call `mk()` of `mk().n`, the `None` of `let _: Option[Str] = None`) stops the
-// unit too, with one E0200 for the unit: the first expression that has such a type, in the order of the body. The
-// expressions after it are not reported, whatever their types are. A type in a binding comes first: with one, the unit's
+// unit too, with one E0200 for the unit: the first expression that has such a type, in the order of the lowering (the
+// enclosing body first, the bodies of the anonymous functions in it after it; S-1313, a provisional reading, no unit
+// here has an anonymous function, so the order is the order of the body). The expressions after it are not reported,
+// whatever their types are. A type in a binding comes first: with one, the unit's
 // diagnostic is at the binding and no expression of the body is reported.
 
+use std.array
+
 pub struct Mm { name: Str, n: U32 }
+
+// Takes a value of any type and does not use it: a `std` function as a function value in the argument is a form
+// this version does not lower (`TargetFnValues`, one E0200 at the value), and `pick` itself is lowered.
+fn pick[T](h: T, x: U32) -> U32 { x }
 
 pub fn mk() -> Mm {   //~ E0200 @16
   Mm { name: "a", n: 1 }
@@ -51,6 +59,18 @@ pub fn same_type_often() -> U32 {
   let b = "b".len()
   let c = "c".len()
   a + b + c
+}
+
+// The unit stops at the expression type, and the E0200 of an earlier expression of a form this version does not lower
+// (a `std` function as a function value, as the argument of `pick`) is not reported either (§18.1: "その単位の降下の診断は、降下できない型ごとに
+// 一つの E0200 だけ"): only the line with the `Str` has a diagnostic. The form alone, in a unit with no such type, is one E0200 at the value.
+pub fn earlier_form_is_not_reported() -> U32 {
+  let n = pick(array.from_fn::[U32, 3], 1)
+  if n == 1 { "x".len() } else { 0 }   //~ E0200
+}
+
+pub fn form_alone() -> U32 {
+  pick(array.from_fn::[U32, 3], 1)   //~ E0200
 }
 
 // A binding's type wins: only the parameter is reported, not the expression of the body.

@@ -68,8 +68,21 @@ pub(crate) fn analyze(p: &Package) -> Analysis {
     analyze_on(p, &BASE)
 }
 
+/// The analysis of the module `src`, which parses with no diagnostic: a test
+/// of a source the parser reports on says what it reports ([`check_after`],
+/// R-574).
 pub(crate) fn check(src: &str) -> Analysis {
-    analyze(&pkg(&[("main", src)]))
+    check_after(&[], src)
+}
+
+/// [`check`] of a source the parser (and the checks on its tree) reports the
+/// codes `syntax` of, sorted: the analysis of what it read (§18.1).
+pub(crate) fn check_after(syntax: &[Code], src: &str) -> Analysis {
+    let p = pkg(&[("main", src)]);
+    let mut parsed: Vec<Code> = p.modules[0].parsed.diagnostics.iter().map(|d| d.code).collect();
+    parsed.sort();
+    assert_eq!(parsed, syntax, "the diagnostics of the parser of:\n{src}");
+    analyze(&p)
 }
 
 pub(crate) fn codes(a: &Analysis) -> Vec<Code> {

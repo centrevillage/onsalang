@@ -1339,14 +1339,48 @@ fn broken_lowering(_: &Analyzed) -> Result<onsa_core::Module, LowerError> {
     Err(LowerError::Internal(InternalError { origin: onsa_driver::Origin::Lowering, span: None, message }))
 }
 
+/// A diagnostic of lowering at the `1` of the case, whose candidate writes
+/// `text` there: `"1"` does not change the source, which breaks the rules of
+/// diagnostics.
+fn lowering_with_candidate(a: &Analyzed, text: &str) -> Result<onsa_core::Module, LowerError> {
+    let m = &a.pkg.modules[0];
+    let at = m.text.find("  1").expect("the `1` of the case") as u32 + 2;
+    let span = onsa_diag::Span::new(m.file, at, at + 1);
+    let fix = onsa_diag::Fix::new(format!("write {text}"), vec![onsa_diag::Edit::replace(span, text)]);
+    let d = Diagnostic::new(onsa_diag::Stage::Build, Code::E0422, span, "injected").with_fix(fix);
+    Err(LowerError::Diagnostics(vec![d]))
+}
+
+/// Through [`check_analyzed_with`](onsa_driver::check_analyzed_with), a
+/// diagnostic of lowering that breaks the rules of diagnostics is an internal
+/// error in debug builds (the tests'), and the candidate of one that keeps
+/// them is a problem of the case, which the runner cannot check again.
+#[test]
+fn the_check_keeps_the_contracts_of_the_diagnostics_of_lowering() {
+    let repo = Repo::new("lowering_candidates", &[("tests/c.onsa", "pub fn f() -> I32 {\n  1\n}\n")]);
+    let (cases, _) = case::collect(&repo.0);
+    let opts = RunOptions { golden: Update::Off, host_steps: HostSteps::Skip };
+    let run = |lower_core| run_case_with(&Stages { lower_core, ..Stages::DRIVER }, &repo.0, &cases[0], opts).problems;
+    let broken = run(|a| lowering_with_candidate(a, "1"));
+    assert!(
+        matches!(&broken[..], [Problem::Internal(t)] if t.contains("breaks the rules of diagnostics")),
+        "{broken:?}"
+    );
+    let kept = run(|a| lowering_with_candidate(a, "2"));
+    assert!(kept.iter().any(|p| matches!(p, Problem::FixUnchecked(t) if t.contains("E0422"))), "{kept:?}");
+    assert!(!kept.iter().any(|p| matches!(p, Problem::Internal(_))), "{kept:?}");
+}
+
 /// The runner lowers a case without targets once (the check's Core is the
 /// tests'), and an internal error of that lowering is [`Problem::Internal`],
-/// in `mode = "check"` too.
+/// in `mode = "check"` too, the one problem of the check: its markers are
+/// not compared with no diagnostics.
 #[test]
 fn the_check_lowers_once_and_its_internal_error_is_one() {
     let tests = with_test("mode = \"test\"", "pub fn f() -> I32 {\n  1\n}\n\ntest \"t\" {\n  assert f() == 1\n}\n");
     let plain = "pub fn f() -> I32 {\n  1\n}\n";
-    let repo = Repo::new("lowered_once", &[("tests/t.onsa", &tests), ("tests/c.onsa", plain)]);
+    let grow = format!("{GROW}\npub fn root() -> U32 {{\n  g(1, 3)\n}}\n");
+    let repo = Repo::new("lowered_once", &[("tests/t.onsa", &tests), ("tests/c.onsa", plain), ("tests/g.onsa", &grow)]);
     let (cases, _) = case::collect(&repo.0);
     let opts = RunOptions { golden: Update::Off, host_steps: HostSteps::Skip };
     let of = |path: &str| cases.iter().find(|c| c.path == path).unwrap();
@@ -1355,12 +1389,14 @@ fn the_check_lowers_once_and_its_internal_error_is_one() {
     assert_eq!(run.tests.len(), 1);
     assert_eq!(LOWERED.load(std::sync::atomic::Ordering::SeqCst), 1);
     let broken = Stages { lower_core: broken_lowering, ..Stages::DRIVER };
-    let run = run_case_with(&broken, &repo.0, of("tests/c.onsa"), opts);
-    assert!(
-        matches!(&run.problems[..], [Problem::Internal(t)] if t.contains("injected in the check")),
-        "{:?}",
-        run.problems
-    );
+    for path in ["tests/c.onsa", "tests/g.onsa"] {
+        let run = run_case_with(&broken, &repo.0, of(path), opts);
+        assert!(
+            matches!(&run.problems[..], [Problem::Internal(t)] if t.contains("injected in the check")),
+            "{path}: {:?}",
+            run.problems
+        );
+    }
 }
 
 /// The diagnostics of lowering do not hang on the pointer width of a target

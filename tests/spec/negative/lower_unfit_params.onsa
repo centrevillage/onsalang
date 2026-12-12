@@ -19,6 +19,8 @@
 // first parameter of that type. The body is not read, so a parameter that the body never reads is E0200 too (R-529).
 // Different types in one unit are one E0200 each; the same type twice is one.
 
+use std.array
+
 pub struct Mm { name: Str, n: U32 }
 
 pub struct Nn { label: Str, k: U32 }
@@ -26,6 +28,10 @@ pub struct Nn { label: Str, k: U32 }
 pub enum E { A(Str), B, C(U32) }
 
 pub struct W[T] { v: T, n: U32 }
+
+// Takes a value of any type and does not use it: a `std` function as a function value in the argument is a form this
+// version does not lower (`TargetFnValues`, one E0200 at the value).
+fn pick[T](h: T, x: U32) -> U32 { x }
 
 // The parameter is never read (R-529: it used to be lowered with the type `()` and no diagnostic).
 pub fn unused_str(s: Str) -> U32 { 1 }   //~ E0200 @19
@@ -56,6 +62,11 @@ pub fn two_types(
 
 // Three parameters, two types: the first of each.
 pub fn same_then_other(a: Mm, b: Mm, c: Nn) -> U32 { a.n + b.n + c.k }   //~ E0200 @24 //~ E0200 @38
+
+// The body's own form that this version does not lower (a `std` function as a function value, as the argument of `pick`) is not
+// reported: only the parameter is (§18.1: "その単位の降下の診断は、降下できない型ごとに一つの E0200 だけ"). The next run, with the
+// parameter's type changed, reports it.
+pub fn body_feature(s: Str) -> U32 { pick(array.from_fn::[U32, 3], 1) }   //~ E0200 @21
 
 // No parameter of such a type (a `Str` in the body only is the case of lower_unfit_expr_only.onsa).
 pub fn fine(n: U32, o: Option[U32], p: (U32, Bool)) -> U32 { n }

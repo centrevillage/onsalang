@@ -11,7 +11,7 @@
 // (an anonymous function that captures, a parameter of the type `fn!`) there is E0710 (§5.3), and a value that captures nothing (a named function, a
 // parameter of the type `fn`) is accepted. A field with a default and a `const` can only hold a value that captures nothing: they are accepted. One
 // error per function (§18.1); the functions without a mark take every value that fits. The functions that return a value of the type `fn` are the
-// positive of the modes stage (U4): a parameter of the type `fn` is a first-class value (§5.2).
+// positive of the modes stage: a parameter of the type `fn` is a first-class value (§5.2: "印の無い `f: fn(I32) -> I32` は捕捉の無い関数値だけを受け、関数の中でも第一級の値である").
 
 pub fn inc(x: U32) -> U32 {
   x + 1

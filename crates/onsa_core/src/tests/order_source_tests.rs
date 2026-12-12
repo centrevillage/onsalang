@@ -4,7 +4,7 @@
 //! locals (`@4`) are left out of the text, so each temporary reads `__t` and
 //! each alias `__r`.
 
-use super::{core, failure_text, package};
+use super::{checked, core, failure_text};
 use crate::ir::*;
 use crate::{LowerOptions, dump_item, lower_with};
 
@@ -35,9 +35,7 @@ fn plain(text: &str) -> String {
 /// normalized and lowered without the stage.
 fn both(src: &str, name: &str) -> (String, String) {
     let src = format!("{HEAD}{src}");
-    let (sources, pkg) = package(&src);
-    let a = onsa_sema::analyze(&pkg);
-    assert!(a.diagnostics.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &a.diagnostics));
+    let (sources, pkg, a) = checked(&src);
     let dump = |skip_normalize| {
         let opts = LowerOptions { skip_normalize, ..Default::default() };
         let m = lower_with(&pkg, &a, &opts).unwrap_or_else(|f| panic!("{}", failure_text(&sources, &f)));

@@ -2,10 +2,10 @@
 // [test]
 // spec = ["§9.1", "§5.2", "§6.1", "§8.1"]
 
-// W5-02 U6/t, S-143, S-809: `Result` has the method `map_err`, declared `pub fn map_err[F: ?Dup](move self, f: fn(move E) -> F)
-// -> Result[T, F]` and "`f` の効果行は空" (§9.1). The conversion `f` is an argument of a function type of the default
-// mode, so it is any function value that fits `fn(move E) -> F`: the name of a function, an anonymous function that
-// captures nothing, and one that captures (§5.2: "既定のモードの関数型の引数 … は、捕捉する無名関数も受け"; §5.3). A function
+// W5-02 U6/t, S-143, S-1029: `Result` has the method `map_err`, declared `pub fn map_err[F: ?Dup](move self, f: fn!(move E) -> F)
+// -> Result[T, F]` and "`f` の効果行は空" (§9.1). The conversion `f` is an argument of the type `fn!`, so it is any function value that fits
+// `fn!(move E) -> F`: the name of a function, an anonymous function that captures nothing, and one that captures (§5.2: "捕捉する無名関数を受ける引数は
+// `f: fn!(I32) -> I32` と宣言し"; §5.3; a value of the type `fn` is used where `fn!` is, §8.1 rule 4, S-1029). A function
 // with an effect row that is empty fits, an `rt` function too (§8.1, the compatibility of the function types). The result
 // is `Result[T, F]`: `T` stays and the error is what `f` returns. It is used before `?` (§9.1), in a branch and a loop,
 // chained, and with a `Buf` as the `Ok` value. The conversions here take their argument with `move`, the mode of the

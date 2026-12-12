@@ -16,9 +16,9 @@
 //!   the lowering too: an E0200 whose cause is written in another file is not printed for this one, a
 //!   lowering diagnostic of this file is printed whatever another file has of its own;
 //! - the lowering is not run for a package that has a diagnostic of the check, so the diagnostics of the
-//!   check come alone (S-1337, provisional: "(2) パッケージに検査の誤りがあれば降ろさない"). The tests that
-//!   rest on it carry the mark of S-1337. The exit code of a file with no diagnostic of its own while
-//!   another file has one is S-636 (open), so it is not read here.
+//!   check come alone (§18.2 the row of `check`: "検査の誤りの無いパッケージの Core への降下の診断", S-1337
+//!   decided: "(2) パッケージに検査の誤りがあれば降ろさない"). The exit code of a file with no diagnostic
+//!   of its own while another file has one is S-636 (open), so it is not read here.
 //!
 //! Not written here: the case runner (`tests/spec` marks, the `unlowered` key), the E0423 of the limit of
 //! 65536 instances (no input of a size that a test of the gate can have: §4.5), an internal error (101,
@@ -147,12 +147,9 @@ fn a_package_that_lowers_is_a_success() {
     assert!(diagnostics(&doc).is_empty(), "{doc}");
 }
 
-/// §18.1 and S-1337: with a mistake of the check in the package, `check` reports it and nothing of the
-/// lowering, in one file and in a package (the lowering runs after the mistake is mended, so the E0200
-/// comes the next time).
-// SPEC-GAP(S-1337): the lowering diagnostics of the units that passed the check could be listed too (the
-// spec says they appear "only for the units that passed the check"); the conservative reading is that
-// a package with a diagnostic of the check is not lowered, as for `onsa test` (§18.2).
+/// §18.1, §18.2 (the row of `check`) and S-1337: with a mistake of the check in the package, `check`
+/// reports it and nothing of the lowering, in one file and in a package (the lowering runs after the
+/// mistake is mended, so the E0200 comes the next time), as `onsa test` does (§18.2).
 #[test]
 fn a_mistake_of_the_check_is_reported_alone() {
     let d = Dir::bare("mixed_one_file");
@@ -180,11 +177,11 @@ fn the_e0200_comes_after_the_mistake_of_the_check_is_mended() {
     assert_eq!(only_codes(&doc), vec![pair("E0200", "b.onsa")], "{doc}");
 }
 
-/// §15.1, S-636, S-1337 (a): the file `a.onsa` that is given has an E0200 of its own, but `b.onsa` has a
-/// mistake of the check, so nothing is lowered and the E0200 of `a.onsa` is not printed. The mistake of
-/// `b.onsa` is not printed for `a.onsa` either, and is for `b.onsa` and for the package.
-// SPEC-GAP(S-1337): see `a_mistake_of_the_check_is_reported_alone`. The exit code of `check a.onsa` (no
-// diagnostic of its own, one in another file) is S-636 and is not read.
+/// §15.1, S-636, §18.2 (the row of `check`), S-1337: the file `a.onsa` that is given has an E0200 of its
+/// own, but `b.onsa` has a mistake of the check, so nothing is lowered and the E0200 of `a.onsa` is not
+/// printed. The mistake of `b.onsa` is not printed for `a.onsa` either, and is for `b.onsa` and for the
+/// package.
+// The exit code of `check a.onsa` (no diagnostic of its own, one in another file) is S-636 and is not read.
 #[test]
 fn a_mistake_of_the_check_in_another_file_hides_the_e0200_of_the_given_file() {
     let p = Dir::pkg("focus_hidden");

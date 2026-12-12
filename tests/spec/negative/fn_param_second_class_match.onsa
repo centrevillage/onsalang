@@ -3,9 +3,9 @@
 // spec = ["§5.2", "§5.3", "§5.4"]
 // fixes = 0
 
-// S-810 (§5.2: "… `match` の見出しに置く（腕によらない）… と E0710"; §5.3: "`Span` … は、§5.4 の規則で `let` と `for` と
-// `match` の腕に束縛できる" says the `Span` binds in an arm and the function value does not): the default-mode parameter of a function
-// type at the head of a `match` is an E0710 whatever the arms are, at the expression of the head, the same as `let _ = f`
+// S-810, S-1029 (§5.3: "捕捉しうる関数値の型 `fn!`（§4.1）は、… その値は借用の束縛（§5.4）にも `match` の見出し（腕によらない）にも置けない（E0710）"; §5.3:
+// "`Span` … は、§5.4 の規則で `let` と `for` と `match` の腕に束縛できる" says the `Span` binds in an arm and the function value does not): a
+// parameter of the type `fn!` at the head of a `match` is an E0710 whatever the arms are, at the expression of the head, the same as `let _ = f`
 // (negative/fn_param_second_class_store.onsa). The arm may bind the value and use it (`g => g.(1)`) or give it as the value of
 // the `match` (`g => g`, passed to a `fn!` parameter: returned as a `fn` it is the E0710 of rule 4 of the types stage, S-1029),
 // bind nothing (`_ => 1`), have a guard, or the head may be the tail of an `if`, a block or a parenthesis, or have the keyword

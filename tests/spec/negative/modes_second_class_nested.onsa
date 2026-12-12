@@ -2,10 +2,12 @@
 // [test]
 // spec = ["§5.3"]
 
-// R-283: an anonymous function that holds an anonymous function capturing an outer value is a
+// R-283, S-1029: an anonymous function that holds an anonymous function capturing an outer value is a
 // capturing closure itself (§5.3: "無名関数は外側の変数を捕捉する"; the outer one needs the
-// value to build the inner one), so it is second class: it cannot be bound by `let`, returned or
-// stored (E0710). The innermost closure alone was counted before. The position is the
+// value to build the inner one), so its type is `fn!`, which is second class: it cannot be bound by `let`
+// (§5.4: "`fn!` の値（§5.3）は、`let` と `match` の腕に束縛できず"), and it is not put where a plain `fn` is
+// expected, a returned value and a field (§5.3: "印の無い `fn` を期待する位置（§8.1）に置くことも E0710 である").
+// The innermost closure alone was counted before. The position is the
 // closure that is bound, returned or stored. One error per function. W4-04 U3b gives the capture
 // of an inner closure to the closures around it (tests/pending.toml).
 

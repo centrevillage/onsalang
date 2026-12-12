@@ -3,14 +3,13 @@
 // spec = ["§5.2", "§5.3", "§19.1"]
 // fixes = 0
 
-// S-190 (§5.2: "… 無名関数で捕捉する、`move` の引数へ渡すと E0710"; §19.1: "既定のモードの関数型の引数を、引数の位置の無名関数が
-// 捕捉する形（`array.from_fn(fn(i) { f.(i) })`）… 今は E0710"): the default-mode parameter of a function type cannot be captured
-// by an anonymous function, even when the anonymous function itself is passed to a default-mode parameter of a function type
-// (the environment would hold a value that is not first class), and cannot be passed to a `move` parameter of a function
-// type (a `move` parameter keeps the function value, so it takes only a function without a capture). The error is at the
-// use of the parameter in the body of the anonymous function, and at the argument of the `move` parameter. One error per
-// function (§18.1); no candidate (`fixes = 0`). A function value in a variable and a closure that captures a local value,
-// passed to a `move` parameter, are in negative/fn_param_move_closure.onsa.
+// S-1029 (§19.1: "`fn!` の値を、引数の位置の無名関数が捕捉する形（`f: fn!(U32) -> F32` の `array.from_fn(fn(i) { f.(i) })`）… 今は E0710"; §5.3: "`fn!` の値と
+// 捕捉する無名関数を、印の無い `fn` を期待する位置（§8.1）に置くことも E0710 である"): a parameter of the type `fn!` cannot be captured
+// by an anonymous function, even when the anonymous function itself is passed to a `fn!` parameter (the environment would hold a
+// second-class value), and cannot be passed to a parameter of the type `fn` (the `move` parameter of `keep` here: a `fn` holds only a function
+// without a capture). The error is at the use of the parameter in the body of the anonymous function, and at the argument of the `fn`
+// parameter. One error per function (§18.1); no candidate (`fixes = 0`). A function value in a variable and a closure that captures a
+// local value, passed to a `fn` parameter, are in negative/fn_param_move_closure.onsa.
 
 use std.array
 

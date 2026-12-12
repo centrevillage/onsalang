@@ -44,7 +44,7 @@ fn an_impl_of_the_head_of_a_chain_of_twenty_thousand_aliases_ends() {
 #[test]
 fn a_constant_after_a_function_of_its_name_is_the_e0304_alone() {
     let src = "pub struct P { x: I32 }\nimpl P {\n  pub fn a(self) -> I32 { 1 }\n  pub const a: I32 = 2\n}\n";
-    let a = check(src);
+    let a = crate::tests::check_after(&[Code::E0320], src);
     assert_eq!(codes(&a), vec![Code::E0304]);
     assert_eq!(a.diagnostics[0].span.start as usize, src.find("a: I32").unwrap());
 }
@@ -248,8 +248,10 @@ fn the_cycles_of_random_generic_declarations_are_those_the_arguments_expand_to()
         for (d, (is_struct, fs)) in decls.iter().enumerate() {
             let gs = G::D(d, (0..g.arity[d]).map(G::P).collect()).show();
             let (kw, field) = if *is_struct { ("struct", "f#: #") } else { ("enum", "V#(#)") };
-            let fs: Vec<String> =
-                (fs.iter().enumerate()).map(|(j, f)| G::W(field, vec![G::P(j), f.clone()]).show()).collect();
+            // The names of the fields and the variants follow the naming rules (§2.3).
+            let fs: Vec<String> = (fs.iter().enumerate())
+                .map(|(j, f)| field.replacen('#', &j.to_string(), 1).replacen('#', &f.show(), 1))
+                .collect();
             lines.push((true, d, format!("{kw} {gs} {{ {} }}", fs.join(", "))));
         }
         lines.extend(aliases.iter().enumerate().map(|(i, t)| (false, i, format!("type A{i} = {}", t.show()))));

@@ -2,10 +2,9 @@
 // [test]
 // spec = ["§9.1", "§5.2", "§5.3", "§4.5"]
 
-// W5-02 U6/t, S-809: a function that receives a function value of the default mode (a function type, so the value may
-// capture, §5.2) can pass it on to another function-typed argument of the default mode: "呼ぶことと、別の関数の既定のモードの
-// 関数型の引数へ渡すことはでき" (§5.2). The `f` of `map_err` is such an argument (its declared type is a function type,
-// §9.1), so the conversion a function received goes to `map_err` as it is, in a function that is generic in the error types
+// W5-02 U6/t, S-1029: a function that receives a function value of the type `fn!` (so the value may capture, §5.2) can pass it on to
+// another argument of the type `fn!`: "fn! の値は呼ぶか、fn! の引数へ渡す" (the comment of the example of §5.3). The `f` of `map_err` is such an
+// argument (its declared type is `fn!(move E) -> F`, §9.1), so the conversion a function received goes to `map_err` as it is, in a function that is generic in the error types
 // (§4.5), in a branch, and in a chain where the same value is given twice (the value is passed, not stored: it is not
 // kept, returned or captured, which are the E0710 of negative/map_err_second_class.onsa). Checked, not run (the lowering of
 // a call through a function value was the work W8-09).

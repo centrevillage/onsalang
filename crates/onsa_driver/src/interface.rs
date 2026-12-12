@@ -663,13 +663,6 @@ impl Builder<'_> {
     }
 }
 
-/// [`checked_interface`] of an analysis with no diagnostic of the check,
-/// lowering it here (the case runner's golden; an internal error of lowering,
-/// a Core the verifier rejects, R-82, is the error, S-67).
-pub fn interface(analyzed: &Analyzed) -> Result<Interface, crate::LowerError> {
-    checked_interface(analyzed, &Checked::lowered(crate::lower_core(analyzed))?)
-}
-
 /// Build the interface of the user package of an analyzed build from its
 /// check (`checked`, [`crate::check_analyzed_with`]), which its diagnostics
 /// stop. Flow state layouts come from its Core (T3-6); when lowering reports

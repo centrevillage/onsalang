@@ -3,8 +3,8 @@
 // spec = ["§5.2", "§5.3", "§5.4"]
 // fixes = 0
 
-// S-190 (§5.2: "… 保存する（`let` / `var` の初期化、代入、フィールド、要素）… と E0710"; §5.4: "既定のモードの関数型の引数は
-// 捕捉を持ちうるので、`let` に束縛できず"): the default-mode parameter of a function type cannot be stored. It is an E0710
+// S-1029 (§5.4: "`fn!` の値（§5.3）は、`let` と `match` の腕に束縛できず、返り値や `move` の引数にして複製することもできない（E0710）"; §5.3: "`fn!` の値と
+// 捕捉する無名関数を、印の無い `fn` を期待する位置（§8.1）に置くことも E0710 である"): a parameter of the type `fn!` cannot be stored. It is an E0710
 // at the expression of the parameter in the initialization of a `let` and a `var` (with and without a type), in
 // `let _ = f` (which names no binding, and is the same E0710), in an assignment to a variable, a field and an element, in the
 // field of a struct literal, in an element of an array, a tuple and a variant, in the tail of an `if`, a `match` and a

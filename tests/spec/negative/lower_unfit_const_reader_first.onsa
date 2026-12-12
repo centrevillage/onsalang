@@ -16,7 +16,16 @@
 // W8-16 B, S-67 (the decision of 2026-11-27): a constant whose expression has a type this version does not lower
 // (`Str`) in two expressions is one E0200, at the first of them (the same type is one group). The same when a constant
 // that reads it is declared before it and lowers it in its own lowering: `L` reads `K` as an expression with no report
-// and goes on, with no report of its own. `f` reads `L`, and `r` reads `K`.
+// and goes on, with no report of its own. `f` reads `L`, and `r` reads `K`. A constant whose expression has both a form this
+// version does not lower (a `std` function as a function value, as the argument of `pick`) and such a type is stopped by the type
+// (§18.1: "その単位の降下の診断は、降下できない型ごとに一つの E0200 だけ"): its one E0200 is that of the type, and the form before
+// it is not reported (`M`, read by `g`).
+
+use std.array
+
+// Takes a value of any type and does not use it: a `std` function as a function value in the argument is a form this
+// version does not lower (`TargetFnValues`).
+fn pick[T](h: T, x: U32) -> U32 { x }
 
 pub fn r(x: U32) -> U32 { K + x }
 
@@ -25,3 +34,7 @@ const L: U32 = K + 1
 const K: U32 = if "x".len() == 1 { 1 } else { "abc".len() }   //~ E0200 @19
 
 pub fn f(x: U32) -> U32 { L + x }
+
+const M: U32 = if pick(array.from_fn::[U32, 3], 1) == 1 { 1 } else { "abc".len() }   //~ E0200
+
+pub fn g(x: U32) -> U32 { M + x }

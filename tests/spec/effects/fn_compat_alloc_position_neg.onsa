@@ -3,7 +3,7 @@
 // spec = ["§8.1", "§4.7"]
 
 // W6-01 U2a/t, R-27 (2), S-1031 (§8.1, rule 2 of "関数型どうしの互換": "F の効果行が G の効果行に含まれる（純粋な関数は `uses {Alloc}` の位置で使える。
-// 逆は E0401）"; "これらに反する使い方は全て E0401 である"). The opposite direction of fn_compat_alloc_position_ok.onsa: a function that uses `Alloc` is not
+// 逆は E0401）"; "これらに反する使い方は、規則 4 に反するもの（E0710、§5.3）を除いて全て E0401 である"). The opposite direction of fn_compat_alloc_position_ok.onsa: a function that uses `Alloc` is not
 // used where the function type has an empty effect row, nor where it is `rt` (its row is not made of rt effects, §8.2). The value is a named function, a
 // variable of the type, a parameter of the type, an anonymous function that writes `uses {Alloc}`, and the result of a call (a function, a method), at the
 // positions of an argument, an annotated `let`, a return value, a field and its default, a constant, the right side of an assignment, an element of an

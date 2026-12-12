@@ -3,7 +3,7 @@
 // spec = ["§8.1", "§4.7", "§10"]
 
 // W6-01 U2a/t, R-26 (the first half), S-1031 (§8.1, rule 3 of "関数型どうしの互換": "G が `rt` なら F も `rt` である（§10）"; §10: "`rt fn` の型の位置には `rt`
-// の関数しか置けない（E0401。関数型の互換、§8.1）"; "これらに反する使い方は全て E0401 である"). A function that is not `rt` (a named one, a variable of the type, a
+// の関数しか置けない（E0401。関数型の互換、§8.1）"; "これらに反する使い方は、規則 4 に反するもの（E0710、§5.3）を除いて全て E0401 である"). A function that is not `rt` (a named one, a variable of the type, a
 // parameter of the type, the result of a call) is not used where the function type is `rt`, at the positions of an argument, an annotated `let`, a return
 // value, a field and its default, a constant, the right side of an assignment, an element of an array and of a tuple, and the arms of an `if` and a
 // `match` that have the expected type. The function `r` is `rt`: it is accepted at each of these places (the controls are in the units named `fine_`).

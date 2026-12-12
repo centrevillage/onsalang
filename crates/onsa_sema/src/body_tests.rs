@@ -5,7 +5,7 @@ use onsa_diag::Code;
 use crate::Analysis;
 use crate::body::{LocalKind, Target};
 use crate::consteval::ConstValue;
-use crate::tests::{check, codes_of as codes};
+use crate::tests::{check, check_after, codes_of as codes};
 use crate::ty::{FloatKind, IntKind, Len, Ty};
 
 fn ok(src: &str) -> Analysis {
@@ -857,30 +857,41 @@ fn notes_of_a_late_requirement_name_only_their_own_reason() {
 /// S-260): the uses of a failed item are checked against what was read only.
 #[test]
 fn the_uses_of_failed_items_get_no_diagnostic() {
+    use Code::{E0002, E0020};
+    let codes = |syntax: &[Code], src: &str| crate::tests::codes(&check_after(syntax, src));
     // The error type: no literal waits for it, `as` does not check it (F-3).
     assert_eq!(
         codes(
+            &[E0002, E0002, E0002],
             "struct P { x: F32, y: , z: F32 }\nfn f1(p: P) -> F32 { p.y * 2.0 }\nfn f2(p: P) -> I32 { p.y as I32 }\n\
              const K: F32 = )\nfn f3() -> Bool { K > 0.5 }\nfn bad(x: F32) -> { x }\nfn f4(x: F32) -> F32 { bad(x) + 1.0 }\n"
         ),
         []
     );
     // A variant that was not read, called (F-2), and a type whose generics were cut (F-6).
-    assert_eq!(codes("enum E { A, B(I32), C(, D(I32) }\nfn f(e: E) -> I32 {\n  let x = E.D(1)\n  1\n}\n"), []);
+    assert_eq!(
+        codes(&[E0002], "enum E { A, B(I32), C(, D(I32) }\nfn f(e: E) -> I32 {\n  let x = E.D(1)\n  1\n}\n"),
+        []
+    );
     assert_eq!(
         codes(
+            &[E0002, E0002],
             "struct S[T: ] { a: T }\nenum F[T: ] { A(T), B }\nfn f1(s: S[F32]) -> F32 { s.a }\nfn f2() -> F[F32] { F.A(1.0) }\n"
         ),
         []
     );
     // An element of a failed struct, as a field (`.0`; a tuple struct is one, S-39).
     assert_eq!(
-        codes("struct P { x: F32, y: , }\nfn f(p: P) -> F32 { p.0 }\nstruct Hz(F32)\nfn g(h: Hz) -> F32 { h.0 }\n"),
+        codes(
+            &[E0002, E0020],
+            "struct P { x: F32, y: , }\nfn f(p: P) -> F32 { p.0 }\nstruct Hz(F32)\nfn g(h: Hz) -> F32 { h.0 }\n"
+        ),
         []
     );
     // The namespace of a flow whose heading was cut (F-4).
     assert_eq!(
         codes(
+            &[E0002],
             "pub flow g(x: ) -> F32 at sample {\n  x\n}\ntest \"t\" {\n  let _ = g.init\n  let _ = g.Config {}\n}\nfn h(s: g.State) -> I32 { 1 }\n"
         ),
         []
@@ -892,10 +903,11 @@ fn the_uses_of_failed_items_get_no_diagnostic() {
 #[test]
 fn an_item_read_whole_is_checked_where_it_is_used() {
     assert_eq!(
-        codes(
+        crate::tests::codes(&check_after(
+            &[Code::E0020, Code::E0020],
             "struct S { a: I32 };\nenum E { A, B };\nfn f1(s: S) -> I32 { s.zzz }\nfn f2() -> S { S { } }\n\
              fn f3(e: E) -> I32 {\n  match e {\n    E.A => 1,\n  }\n}\n"
-        ),
+        )),
         [Code::E0410, Code::E0413, Code::E0501]
     );
 }
@@ -906,7 +918,7 @@ fn an_item_read_whole_is_checked_where_it_is_used() {
 fn the_type_around_the_error_type_is_checked() {
     let src = "struct P { x: F32, y: , z: F32 }\nfn u(p: P) -> I32 {\n  let _: [I32; 3] = [p.y, p.y]\n  1\n}\n\
                fn v(p: P) -> I32 {\n  let _: Bool = (p.y, 1)\n  1\n}\nfn w(p: P) -> I32 {\n  let _: I32 = [p.y]\n  1\n}\n";
-    let a = check(src);
+    let a = check_after(&[Code::E0002], src);
     let got: Vec<(Code, &str)> = a.diagnostics.iter().map(|d| (d.code, d.message.as_str())).collect();
     assert_eq!(got.len(), 3, "{got:?}");
     assert!(got.iter().all(|(c, _)| *c == Code::E0401), "{got:?}");

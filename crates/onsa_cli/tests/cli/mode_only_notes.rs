@@ -9,7 +9,7 @@
 //!   mode of a parameter is written;
 //! - anything else (a variable, a parameter of a function type, the result of a call, a field, a function
 //!   whose parameter is no Copy, a constructor with an Affine element): the parameters that differ, named,
-//!   and no wrapping function (it would capture, and a capture cannot be kept, E0710, §5.2).
+//!   and no wrapping function (it would capture, and a capture cannot be kept, E0710, §5.3).
 //!
 //! No note is given when a candidate is (an anonymous function written as the argument, with `move`
 //! expected), when `inout` differs, when the number or the types of the parameters or the result differ,
@@ -633,8 +633,8 @@ pub fn fine() -> Bool {
 
 #[test]
 fn a_variable_a_parameter_a_call_a_field_and_the_rest_note_the_parameters_that_differ_and_no_wrapping_function() {
-    // §8.1: "それ以外（変数、関数型の引数など）は違う引数を名指すだけである（変数と関数型の引数を包むと捕捉になり、
-    // 保存する位置で E0710 になる、§5.2）". The positions of the parameters that differ are named when there are
+    // §8.1: "他は違う引数を名指すだけである（包むと捕捉になり、期待する型が印の無い `fn` なら規則 4 の E0710、
+    // `fn!` の値は捕捉できず E0710 になる、§5.3）" (an expected `fn!` with a plain `fn` value gets the wrapping form instead). The positions of the parameters that differ are named when there are
     // more than one.
     check_program(REST);
 }
@@ -689,8 +689,8 @@ fn a_parameter_that_is_no_copy_and_an_affine_element_note_the_parameters_that_di
 
 #[test]
 fn what_the_note_does_not_show_cannot_be_wrapped_to_be_kept() {
-    // §5.2 (the reason of the note above): a function that wraps a variable or a parameter of a function type
-    // captures it, and where the function is kept (`move f` that is returned) that is an E0710. The note is
+    // §8.1 rule 4 and §5.3 (the reason of the note above): a function that wraps a variable or a parameter of a function
+    // type captures it, and where the expected type is a plain `fn` (`move f: fn(…)` that is returned) that is an E0710. The note is
     // not a candidate, so the program itself has the E0401, and the wrapped form has the E0710: this pins that
     // the wrapped form is no mending for these forms.
     let src = r#"pub fn store(move f: fn(move U32) -> U32) -> fn(move U32) -> U32 {

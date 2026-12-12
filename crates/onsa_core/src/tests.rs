@@ -100,11 +100,30 @@ pub(crate) fn normalized_body(m: &Module, f: &FnDef) -> Result<(Option<Block>, V
     Ok((Some(body), locals))
 }
 
-/// Lowering diagnostics of a source that checks cleanly.
-fn core_err(src: &str) -> Vec<onsa_diag::Diagnostic> {
+/// The package of `src` and its analysis, of a source the check reports
+/// nothing of: neither its parser (and the checks on its tree; E0011 is
+/// one, W8-09 U3a) nor its analysis, after which lowering may assume a
+/// checked body.
+pub(crate) fn checked(src: &str) -> (SourceMap, Package, onsa_sema::Analysis) {
     let (sources, pkg) = package(src);
     let a = onsa_sema::analyze(&pkg);
-    assert!(a.diagnostics.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &a.diagnostics));
+    let parsed = pkg.modules.iter().flat_map(|m| &m.parsed.diagnostics);
+    let check: Vec<_> = parsed.chain(&a.diagnostics).cloned().collect();
+    assert!(check.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &check));
+    (sources, pkg, a)
+}
+
+/// A diagnostic of the parser's stage (an E0011 of a chain of `as`, §3.1)
+/// is one of the check that [`core`] stops on, not a failure of lowering.
+#[test]
+#[should_panic(expected = "check diagnostics:\nt.onsa:2:3: error[E0011]")]
+fn the_helper_stops_on_the_diagnostics_of_the_parser() {
+    core("pub fn f(x: I32) -> I64 {\n  x as I64 as I64\n}\n");
+}
+
+/// Lowering diagnostics of a source that checks cleanly.
+fn core_err(src: &str) -> Vec<onsa_diag::Diagnostic> {
+    let (sources, pkg, a) = checked(src);
     match lower(&pkg, &a) {
         Err(crate::LowerFailure::Diagnostics(d)) => d,
         Err(f) => panic!("expected E0200:\n{}", failure_text(&sources, &f)),
@@ -655,9 +674,7 @@ fn core_with(src: &str, bulk_threshold: Option<u32>) -> Module {
 }
 
 pub(crate) fn core_opts(src: &str, opts: crate::LowerOptions) -> Module {
-    let (sources, pkg) = package(src);
-    let a = onsa_sema::analyze(&pkg);
-    assert!(a.diagnostics.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &a.diagnostics));
+    let (sources, pkg, a) = checked(src);
     crate::lower_with(&pkg, &a, &opts).unwrap_or_else(|f| panic!("lowering failed:\n{}", failure_text(&sources, &f)))
 }
 
@@ -1148,9 +1165,7 @@ fn the_values_of_a_panic_are_checked_and_walked() {
 fn lower_at(src: &str, limit: u32) -> (SourceMap, Result<Module, crate::LowerFailure>) {
     let src = src.to_string();
     onsa_diag::stack::run(move || {
-        let (sources, pkg) = package(&src);
-        let a = onsa_sema::analyze(&pkg);
-        assert!(a.diagnostics.is_empty(), "check diagnostics:\n{}", onsa_diag::to_text(&sources, &a.diagnostics));
+        let (sources, pkg, a) = checked(&src);
         let opts = crate::LowerOptions { instance_limit: limit, ..Default::default() };
         let lowered = crate::lower_with(&pkg, &a, &opts);
         (sources, lowered)

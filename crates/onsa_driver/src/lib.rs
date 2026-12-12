@@ -29,7 +29,7 @@ pub use input::{
     Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, load, module_path, read_input, read_package_input,
     read_sources, slash_path,
 };
-pub use interface::{Interface, checked_interface, interface, render_json, render_text};
+pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, guard, guard_on_stack};
 pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
 pub use platform::{Platform, host_triple, platform};
