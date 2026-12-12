@@ -124,12 +124,34 @@ class SpecGap(TempRepo):
         self.assertEqual(code, gate_steps.PARENT, out)
         self.assertEqual([x for x in out if x.startswith("parent:")], [out[0]])
         self.assertTrue(out[0].startswith(said), out)
-        self.assertEqual(out[-1], "3 SPEC-GAP mark(s) in crates, std, runtime, tools; 1 naming a dropped S")
+        self.assertEqual(out[-1], "3 SPEC-GAP mark(s) in crates, std, runtime, tools; 1 naming a dropped S; "
+                                  "1 naming a DECIDED S still to be put in (noted)")  # S-45: no work in `tasks`
         # with a problem the exit is the problem's; the dropped S is still only told
         self.repo.write("crates/a/src/lib.rs", text + "// SPEC-GAP(NEW): w\n")
         code, out = quiet_out(gap_marks.main, ["--root", str(self.repo.root)])
         self.assertEqual(code, 1, out)
         self.assertTrue(any(x.startswith(said) for x in out), out)
+
+    def test_decided(self):
+        # X-31: a mark that names a DECIDED S is told (PARENT) when the works of its `tasks` are all DONE, else noted
+        # (the exit as it was); OPEN, and a DECIDED S of no mark, are not
+        self.repo.write("tasks/W/W1-01.md", '+++\nstatus = "DONE"\n+++\n# W1-01 x\n')
+        self.repo.write("tasks/W/W1-02.md", '+++\nstatus = "DOING"\n+++\n# W1-02 y\n')
+        for id_, tasks in (("S-60", '["W1-01"]'), ("S-61", '["W1-01", "W1-02", "W9"]'), ("S-62", '["W1-01"]')):
+            self.repo.write(f"decisions/S/{id_}.md", f'+++\nstatus = "DECIDED"\ntasks = {tasks}\n+++\n# {id_} x\n')
+        self.repo.write_id("S-50", "OPEN")
+        text = "// SPEC-GAP(S-60): x\n// SPEC-GAP(S-61): y\n// SPEC-GAP(S-50): z\n// SPEC-GAP(S-45): w\n"
+        self.repo.write("crates/a/src/lib.rs", text)
+        code, out = quiet_out(gap_marks.main, ["--root", str(self.repo.root)])
+        self.assertEqual((code, out), (gate_steps.PARENT, [
+            "parent: crates/a/src/lib.rs:1: S-60 is DECIDED and the works of its `tasks` are DONE; take the mark out, "
+            "or point it to what is still open",
+            "note: crates/a/src/lib.rs:2: S-61 is DECIDED; the mark waits for W1-02, W9",
+            "note: crates/a/src/lib.rs:4: S-45 is DECIDED with no work in `tasks`",
+            "4 SPEC-GAP mark(s) in crates, std, runtime, tools; 1 naming a DECIDED S whose works are DONE; "
+            "2 naming a DECIDED S still to be put in (noted)"]))  # fmt: skip
+        self.repo.write("crates/a/src/lib.rs", "// SPEC-GAP(S-61): y\n")  # noted alone: the exit stays 0
+        self.assertEqual(quiet_out(gap_marks.main, ["--root", str(self.repo.root)])[0], 0)
 
 
 if __name__ == "__main__":

@@ -3,17 +3,17 @@
 
     tools/work.py new <name> [--main DIR]
     tools/work.py take <worktree> [--base B] [--estimate N] [--go] [--out FILE] [--main DIR]
-    tools/work.py patch <worktree> <base> <out.patch> [--main DIR]
+    tools/work.py patch <worktree> [<base>] <out.patch> [--main DIR]
     tools/work.py check <patch> [--to DIR]
     tools/work.py apply <patch> [--to DIR]
     tools/work.py done <worktree> [--discard] [--session ID] [--scratchpad DIR] [--main DIR]
     tools/work.py close [--dry-run] [--session ID] [--scratchpad DIR] [--main DIR]
     tools/work.py remove <path> [--session ID] [--scratchpad DIR] [--main DIR]
     tools/work.py sync [--apply PATCH] [-m SUBJECT] [--tree DIR]
-    tools/work.py lines [--base B] [--estimate N] [--tree DIR]
+    tools/work.py lines [WORKTREE] [--base B] [--estimate N] [--tree DIR]
     tools/work.py commit -m SUBJECT [-m TEXT ...] [-F FILE] [PATH ...] [--done ID] [--docs-checked A..B WORK]
                          [--co-author "NAME <MAIL>"] [--no-sweep] [--tree DIR]
-    tools/work.py waits ID [--tree DIR]
+    tools/work.py waits ID [--all] [--tree DIR]
     tools/work.py help [--role ROLE] [COMMAND]
 
 `new` makes the worktree `<main>/.claude/worktrees/<name>` (`WORKTREES`) of the main tree of DIR (default
@@ -40,7 +40,9 @@ without the row or its numbers, the line says why it is not judged, and nothing 
 "patch", "to", "head" (of the tree applied to)}`, the paths absolute. A failure to write it prints a line
 and fails nothing.
 
-`patch` runs, in the worktree (`git -C`, no `cd`), `add -A` and
+`patch` takes the worktree as `take` does (a path, or a name under WORKTREES; X-31) and by default its base
+(`base_of`, what `take` takes and rules/leader.md 3.3 asks of a handed-over patch). It runs, in the worktree (`git
+-C`, no `cd`), `add -A` and
 `diff --cached --binary <base>` into the patch, in an index of its own (the
 index of the worktree is not touched: `repo.own_index`). It stops when the base is not an ancestor of the
 worktree's HEAD. When the HEAD of the main tree (`--main`, default this
@@ -91,7 +93,8 @@ when neither the worktree nor its branch is there); `close` exits 1 when a remov
 records are under `$ONSA_CLAUDE_RECORDS` (`RECORDS_ENV`), else `handback.PROJECT`.
 
 `sync` (an agent, in its worktree `--tree`, default the tree of this tool; X9-14) does nothing and exits 1 in
-the main tree, out of a git tree, on no branch or in a merge (MERGE_HEAD). Else: when DEV is in HEAD, nothing is
+the main tree (with `--apply`, the line MAIN_APPLY: the parent takes the patch there, X-31), out of a git tree, on no
+branch or in a merge (MERGE_HEAD). Else: when DEV is in HEAD, nothing is
 to take in; when the branch has no commit after DEV and no uncommitted change (untracked files too), `git merge
 --ff-only dev`; else a WIP commit of all (`add -A`; the subject `-m`, default SYNC_WIP) when there are changes,
 then `git merge --no-edit dev`, which stops in the merge on a conflict, the files listed, exit 1 (the agent
@@ -110,6 +113,9 @@ them as `patch` counts them (`staged_diff`, `summary`: the same lines, the real 
 `--estimate N` prints the line `estimate: …` of `take`. It does nothing and exits 1 out of a git tree or in a merge
 (`in_merge`: the tree may hold conflicts); `patch` (and so `take`) stops alike in a worktree in a merge.
 
+The parent, in the main tree, names a worktree (a path, or a name under .claude/worktrees/ of the main tree of
+`--tree`; X-31) in place of `--tree`: `lines x1 --base <the WIP commit>`.
+
 `commit` (the parent, in the main tree `--tree`; X9-17) commits the named paths alone, as they are now (untracked
 files and removals too; `git commit --only`): the changes of the other paths and the index stay. A named path
 with no change is listed; with none at all, nothing is committed (exit 1). The message is the `-m` paragraphs and
@@ -127,7 +133,8 @@ base binaries alone after a commit of the code, else nothing (exit 1 when it can
 
 `waits ID` (X-27 TU2; it reads, exit 0 whatever it finds) shows the lines of the text files of `tests/` and `crates/`
 that name ID (`-` and `_` alike, any case: `W7-05 U2`, `UNTIL_W7_05_U2`, `until_w7_05`; `named_form`) beside a word of
-WAIT_WORDS (`wait_lines`), and then what `commit --done ID` stops on, with their counts.
+WAIT_WORDS (`wait_lines`; with `--all` every line that names it), then what `commit --done ID` stops on, then the rows
+of `docs.py show` of the OPEN S whose `tasks` and the OPEN R whose `fix` has ID (X-31, `open_items`), with their counts.
 
 But for the worktree `new` makes, the removals above, `sync` and `commit`, nothing here commits, stashes, resets
 the tree or checks paths out. Exit 0 on success, 1 when a step fails, the patch does not apply or `take` stops
@@ -177,6 +184,7 @@ ALREADY = "already in the tree (its reverse applies); nothing to do"
 WAIT_WORDS = re.compile(r"until|wait(?:s|ing)?\s+for|pending|\bonce\b|not\s+yet|E0200|(?<!期)待|まで|まだ", re.I)
 WAIT_DIRS = ("tests", "crates")
 UNTIL_KEY = re.compile(r"\s*until\s*=")  # an entry's field of tests/pending.toml: shown as the entry, not as text
+OPEN_FOR = (("S", "tasks"), ("R", "fix"))  # the kinds whose OPEN files `waits` shows when this field names the work
 
 
 class Failed(Exception):
@@ -452,7 +460,7 @@ classes (<target>/fuzz/new/*.onsa) into the main tree's, so that removing the wo
   fuzz inputs: 1 copied into <dir>/, then the copy failed (...)
                                                        the patch is made all the same
 The parent sorts them later; nothing is written under tests/fuzz/.
-example: tools/work.py patch .claude/worktrees/x1 2ce980a /tmp/x1.patch"""
+example: tools/work.py patch x1 /tmp/x1.patch   (the worktree .claude/worktrees/x1 from its base, as `take`)"""
 
 
 def apply_patch(patch_file, to, how, paths):
@@ -558,6 +566,14 @@ def place(main, worktree):
     return wt if wt.is_dir() else (repo.main_tree(main) or Path(main)) / WORKTREES / worktree
 
 
+def worktree_of(main, worktree):
+    """The worktree `worktree` names (`place`), which must be a directory (`take`, `patch`, `lines`)."""
+    wt = place(main, worktree)
+    if not wt.is_dir():
+        raise Failed(f"no worktree {worktree} (a path, or a name under {WORKTREES}/ of the main tree)")
+    return wt
+
+
 def base_of(tree):
     """The base of the work of a worktree: `git merge-base DEV HEAD` (`take`, `lines`)."""
     return git(tree, "merge-base", DEV, "HEAD").stdout.decode().strip()
@@ -565,9 +581,7 @@ def base_of(tree):
 
 def take(args):
     main = Path(args.main)
-    wt = place(main, args.worktree)
-    if not wt.is_dir():
-        raise Failed(f"no worktree {args.worktree} (a path, or a name under {WORKTREES}/ of the main tree)")
+    wt = worktree_of(main, args.worktree)
     base = args.base or base_of(wt)
     out = Path(args.out) if args.out else fresh(main / "target" / "work", wt.name)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -886,6 +900,9 @@ def close(args):
 
 # ---------------------------------------------------------------- an agent's sync, the parent's commit (U6)
 
+# what `sync --apply` says in the main tree (X-31): the parent takes a handed-over patch there (rules/leader.md 3.2)
+MAIN_APPLY = ("in the main tree, the parent applies a patch handed over to an agent there (`work.py take <the "
+              "worktree>`, or `work.py apply <patch>`): report it to the parent")
 SYNC_WIP = "WIP: before sync with dev"  # the default subjects of the WIP commits of `sync`
 APPLY_WIP = "WIP: apply {}"
 DOCS_AGENT = "onsa-docs"  # named in the value of docs.DOCS_CHECKED, after the work
@@ -968,6 +985,8 @@ def sync(args):
            else "HEAD is on no branch" if not branch else in_merge(tree))  # fmt: skip
     if why:
         print(f"sync: {tree}: {why}; nothing done")
+        if kind == "main" and args.apply:
+            print(f"sync: {MAIN_APPLY}")
         return 1
     behind = count(tree, f"HEAD..{DEV}")
     try:
@@ -984,7 +1003,7 @@ def sync(args):
 
 
 def lines(args):
-    tree = Path(args.tree)
+    tree = worktree_of(Path(args.tree), args.worktree) if args.worktree else Path(args.tree)
     kind = repo.tree_kind(tree)
     why = "not the top of a git tree" if kind is None else in_merge(tree)
     if why:
@@ -1031,9 +1050,10 @@ def named_form(id_):
     return re.compile(r"(?<![A-Za-z0-9])" + "[-_]".join(map(re.escape, id_.split("-"))) + r"(?![0-9])", re.I)
 
 
-def wait_lines(root, id_):
+def wait_lines(root, id_, every=False):
     """`path:line: excerpt` (from the name or the word to the other) of the lines of the text files (UTF-8) of
-    WAIT_DIRS, not in a build output, that name `id_` beside a word of WAIT_WORDS."""
+    WAIT_DIRS, not in a build output, that name `id_` beside a word of WAIT_WORDS; with `every`, every line that names
+    it (the excerpt around the name)."""
     form, out = named_form(id_), []
     for top in WAIT_DIRS:
         for d, dirs, files in os.walk(root / top):
@@ -1045,7 +1065,8 @@ def wait_lines(root, id_):
                 except UnicodeDecodeError:
                     continue  # no text
                 for i, line in enumerate(text.splitlines() if form.search(text) else (), 1):
-                    m, w = form.search(line), WAIT_WORDS.search(line)
+                    m = form.search(line)
+                    w = m if every else WAIT_WORDS.search(line)
                     if m and w and not (rel == PENDING and UNTIL_KEY.match(line)):
                         out.append(f"{rel}:{i}: {docs.excerpt(line, min(m.start(), w.start()), max(m.end(), w.end()))}")
     return out
@@ -1062,14 +1083,29 @@ def waiting_items(root, id_):
             [ignores.show(pending.show_path(f, root), t) for f, t in found], problems + more)  # fmt: skip
 
 
+def open_items(root, id_):
+    """(the rows of `docs.py show`, `ID status title sections`, of the OPEN S whose `tasks` and the OPEN R whose `fix`
+    has `id_`, the problems of reading them): the gaps and the issues the work is to close (X-31)."""
+    try:
+        ids = docs.Ids(root)
+        return [ids.row(i) for kind, key in OPEN_FOR for i in ids.having([kind], key, id_)
+                if ids.where(i).status == "OPEN"], []  # fmt: skip
+    except (docs.DocsError, repo.RepoError) as e:
+        return [], [f"the S and the R: {e}"]
+
+
 def waits(args):
     tree = Path(args.tree)
     if repo.kind_of(args.id) is None:
         raise Failed(f"waits: {args.id}: not an ID")
-    lines, (entries, ignored, problems) = wait_lines(tree, args.id), waiting_items(tree, args.id)
-    print("\n".join([*lines, *entries, *ignored, *problems,
-                     f"waits {args.id}: {len(lines)} line(s) beside a word of waiting; commit --done stops on "
-                     f"{len(entries)} entr(ies) of {PENDING} and {len(ignored)} ignored test(s), {len(problems)} problem(s)"]))
+    lines, (entries, ignored, problems) = wait_lines(tree, args.id, args.all), waiting_items(tree, args.id)
+    opened, unread = open_items(tree, args.id)
+    said = "that name it" if args.all else "beside a word of waiting"
+    unread_said = f", {len(unread)} problem(s) of reading them" if unread else ""
+    print("\n".join([*lines, *entries, *ignored, *opened, *problems, *unread,
+                     f"waits {args.id}: {len(lines)} line(s) {said}; commit --done stops on {len(entries)} entr(ies) "
+                     f"of {PENDING} and {len(ignored)} ignored test(s), {len(problems)} problem(s); {len(opened)} OPEN "
+                     f"S and R name it in `tasks` and `fix`{unread_said}"]))
     return 0
 
 
@@ -1138,6 +1174,8 @@ def commit(args):
 
 def waits_args(p):
     p.add_argument("id", help="the work to be closed (W7-05)")
+    p.add_argument("--all", action="store_true", help="every line of tests/ and crates/ that names it, not only those "
+                   "beside a word of waiting")
     p.add_argument("--tree", default=ROOT, help="the tree (default the one of this tool)")
 
 
@@ -1149,6 +1187,8 @@ def sync_args(p):
 
 
 def lines_args(p):
+    p.add_argument("worktree", nargs="?", help="the worktree to count, from the main tree (in place of --tree): a "
+                   "path, or a name under .claude/worktrees/ of the main tree of --tree")
     p.add_argument("--base", help="the commit to count from (default: in a worktree git merge-base dev HEAD, after a "
                    "unit taken over its WIP commit; in the main tree HEAD); an ancestor or a descendant of the HEAD (the "
                    "WIP commit of a worktree the changes were copied from), neither stops it")
@@ -1199,8 +1239,10 @@ def take_args(p):
 
 def patch_args(p):
     p.epilog, p.formatter_class = PATCH_EPILOG, argparse.RawDescriptionHelpFormatter
-    p.add_argument("worktree", help="the worktree whose work is taken")
-    p.add_argument("base", help="the commit the patch starts from (the base of the work)")
+    p.add_argument("worktree", help="the worktree whose work is taken: a path, or a name under .claude/worktrees/ of "
+                   "the main tree")
+    p.add_argument("base", nargs="?", help="the commit the patch starts from (default, as `take`: git merge-base dev "
+                   "<its HEAD>)")
     p.add_argument("out", help="the patch file to write")
     p.add_argument("--main", default=ROOT, help="the main tree the patch goes to (default this repository)")
 
@@ -1246,7 +1288,8 @@ def run_new(args):
 
 
 def run_patch(args):
-    patch(args.worktree, args.base, args.out, args.main)
+    wt = worktree_of(Path(args.main), args.worktree)
+    patch(wt, args.base or base_of(wt), args.out, args.main)
     return 0
 
 
@@ -1279,7 +1322,7 @@ COMMANDS = {
               "work.py sync --apply /tmp/x1.patch -m 'WIP: X-9 U6'"),
     "lines": C(lines_args, failing(lines), ("t", "i", "b", "parent"),
                "作業ツリーの基（take と同じ git merge-base dev HEAD）か主のツリーの HEAD からの差の行数を、未コミットと未追跡も含めて take・patch と同じ数え方（テストとデータ、Rust のテストのモジュールを除く）で出す。--estimate で take と同じ比の行",
-               "実装の担当が報告に見積もりと実際の行数を書く前。前の単位を引き継いだ作業ツリーの担当は、その WIP のコミットを --base に渡す。git の外と merge の途中では何もせず終了 1",
+               "実装の担当が報告に見積もりと実際の行数を書く前。前の単位を引き継いだ作業ツリーの担当は、その WIP のコミットを --base に渡す。親は主のツリーから作業ツリーの名前を渡して数える（--tree 無しで）。git の外と merge の途中では何もせず終了 1",
                "work.py lines --estimate 40"),
     "new": C(new_args, failing(run_new), ("parent",),
              "主のツリーの .claude/worktrees/<名前> に、dev から枝 worktree-<名前> の作業ツリーを作り、経路を最後の行に出す",
@@ -1290,9 +1333,9 @@ COMMANDS = {
               "担当の成果を写すとき。止まったら check の結果を読み、--go で当てる。登録の hunk と --estimate の比も読む",
               "work.py take agent-a1b2c3 --estimate 150"),
     "patch": C(patch_args, failing(run_patch), ("parent",),
-               "作業ツリーの基からのパッチを作って行数を出し、作業の検査を回し直すかを言い、ファズの入力を主のツリーに写す",
+               "作業ツリー（経路か .claude/worktrees/ の下の名前）の基（既定は take と同じ git merge-base dev HEAD）からのパッチを作って行数を出し、作業の検査を回し直すかを言い、ファズの入力を主のツリーに写す",
                "take を使わずに一つずつ写すとき、引き継ぎのパッチを作るとき。読み方は patch --help の末尾",
-               "work.py patch .claude/worktrees/x1 2ce980a /tmp/x1.patch"),
+               "work.py patch x1 /tmp/x1.patch"),
     "check": C(to_args, failing(run_check), ("parent", "i"),
                "パッチが plain・3-way・既に入っているのどれで当たるかと、当てる先の重なる未コミットを出す",
                "パッチを当てる前",
@@ -1302,9 +1345,11 @@ COMMANDS = {
                "check を読んだ後。担当の引き継ぎのパッチは、自分の作業ツリーで `work.py sync --apply <パッチ>` が当てて WIP を置く",
                "work.py apply /tmp/x1.patch --to .claude/worktrees/x2"),
     "waits": C(waits_args, failing(waits), ("parent",),
-               "閉じる作業を名指して待つ字（`tests/`・`crates/` の行で、ID（`-` と `_`、大文字小文字を同じに読む）が待つ語と並ぶもの）と、"
-               "commit --done が止める項目（until がその作業の tests/pending.toml の項目、理由がその作業で始まる #[ignore]）を並べる。知らせるだけで終了 0",
-               "作業を DONE にする前の点検で、残った待ちの注を探すとき（commit --done もコミットの後に同じ行を出す）",
+               "閉じる作業を名指して待つ字（`tests/`・`crates/` の行で、ID（`-` と `_`、大文字小文字を同じに読む）が待つ語と並ぶもの。`--all` は名指す行の全て）と、"
+               "commit --done が止める項目（until がその作業の tests/pending.toml の項目、理由がその作業で始まる #[ignore]）と、"
+               "`tasks` にその作業を持つ OPEN の S と `fix` に持つ OPEN の R を並べる。知らせるだけで終了 0",
+               "作業を DONE にする前の点検で、残った待ちの注と、閉じていない S・R を探すとき（commit --done もコミットの後に待つ字の行を出す）。"
+               "DONE になる作業の ID を含む事例とコードの注を全て見るときは --all",
                "work.py waits W7-05"),
     "commit": C(commit_args, failing(commit), ("parent",),
                 "名指した経路の今の中身だけをコミットし（未追跡と削除も。他の変更と索引は残す）、--done で作業を DONE に、--docs-checked と --co-author で trailer を書く。主のツリーでコードか事例に触れたら網羅の検査を裏で起こす（--no-sweep で外し、コードに触れたら基のバイナリだけを保存する）",

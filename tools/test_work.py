@@ -373,6 +373,20 @@ class Work(unittest.TestCase):
         git_in(self.main, "checkout", "--", ".")
         (self.main / "c.py").unlink()
 
+    def test_patch_by_name_from_its_base(self):
+        """X-31: `patch` takes the worktree by name as `take` does, and by default the base `take` takes."""
+        wt = self.worktree()
+        git_in(self.main, "commit", "-q", "--allow-empty", "-m", "dev moves on")  # not the base: the merge base is
+        out = Path(self.tmp.name) / "w1.patch"
+        code, lines = quiet_out(work.main, ["patch", "w1", str(out), "--main", str(self.main)])
+        self.assertEqual((code, lines[0]), (0, f"{out}: the patch of {wt} from {self.dev}"))
+        self.assertEqual(json.loads((self.main / work.TAKEN).read_text().splitlines()[-1])["base"], self.dev)
+        wip = self.head(wt)
+        self.assertEqual(quiet_out(work.main, ["patch", "w1", wip, str(out), "--main", str(self.main)])[1][0],
+                         f"{out}: the patch of {wt} from {wip}")  # fmt: skip
+        self.assertEqual(quiet_out(work.main, ["patch", "w9", str(out), "--main", str(self.main)]),
+                         (1, [f"no worktree w9 (a path, or a name under {work.WORKTREES}/ of the main tree)"]))  # fmt: skip
+
     def test_take(self):
         wt = self.worktree()
         code, lines = self.take("w1", "--estimate", 50)  # by name, no work check in the worktree
@@ -813,6 +827,26 @@ class Work(unittest.TestCase):
         self.assertEqual(lines[0], f"lines: {self.main} from {self.dev}, uncommitted changes and untracked files too")
         self.assertIn("  3 file(s), +6 -9; without the tests and the data: +5 -0", lines)
 
+    def test_lines_of_a_worktree_named_from_the_main_tree(self):
+        # X-31 (G8): the parent, in the main tree, names the worktree (no --tree); its base by default, --base as in it
+        wt = work.new("w1", self.main)
+        (wt / "c.py").write_text("x = 1\n" * 3)
+        git_in(wt, "add", "c.py")
+        git_in(wt, "commit", "-qm", "WIP")
+        (wt / "c.py").write_text("x = 1\n" * 5)
+        for named in ("w1", str(wt)):
+            with self.subTest(named=named):
+                code, lines = quiet_out(work.main, ["lines", named, "--tree", str(self.main)])
+                self.assertEqual(code, 0, lines)
+                self.assertEqual(lines[0], f"lines: {wt} from {self.dev[:9]} (git merge-base dev HEAD), uncommitted "
+                                           "changes and untracked files too")  # fmt: skip
+                self.assertIn("  1 file(s), +5 -0; without the tests and the data: +5 -0", lines)
+        code, lines = quiet_out(work.main, ["lines", "w1", "--base", "HEAD", "--tree", str(self.main)])
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[1:], ["       2      0  c.py", "  1 file(s), +2 -0; without the tests and the data: +2 -0"])
+        self.assertEqual(quiet_out(work.main, ["lines", "w9", "--tree", str(self.main)]),
+                         (1, ["no worktree w9 (a path, or a name under .claude/worktrees/ of the main tree)"]))
+
     def test_lines_and_patch_keep_the_index(self):
         # W4-18 U10e: what is staged, a `git mv` too, stays staged after `lines` (both trees) and `patch`
         wt, out = work.new("w1", self.main), Path(self.tmp.name) / "w1.patch"
@@ -874,6 +908,12 @@ class Waits(unittest.TestCase):
         "crates/x/Cargo.toml": "",
         "crates/x/target/debug/a.rs": "// until W7-05\n",  # a build output
         "crates/x/src/lib.rs": '#[test]\n#[ignore = "W7-05 U3: x"]\nfn t() {}\n#[test]\n#[ignore = "W7-15: until W7-05"]\nfn u() {}\n',
+        # X-31: the OPEN S whose `tasks` and the OPEN R whose `fix` name it
+        "decisions/S/S-1.md": '+++\nstatus = "OPEN"\ntasks = ["W7-05"]\nspec = ["§2"]\n+++\n# S-1 開いた\n',
+        "decisions/S/S-2.md": '+++\nstatus = "DECIDED"\ntasks = ["W7-05"]\n+++\n# S-2 決めた\n',
+        "decisions/S/S-3.md": '+++\nstatus = "OPEN"\nbefore = "W7-05"\n+++\n# S-3 前に決める\n',  # not `tasks`
+        "issues/R/R-1.md": '+++\nstatus = "OPEN"\nfix = ["W7-05", "W8-01"]\n+++\n# R-1 開いた\n',
+        "issues/R/R-2.md": '+++\nstatus = "DONE"\nfix = ["W7-05"]\n+++\n# R-2 直した\n',
     }  # fmt: skip
 
     def setUp(self):
@@ -894,16 +934,29 @@ class Waits(unittest.TestCase):
             "tests/pending.toml:6: note = \"W7-05 U2 まで確かめられない\"",  # (d); not the field `until`
             "crates/x/src/lib.rs:5: #[ignore = \"W7-15: until W7-05\"]",
             "W7-05\tS-45\ttest-case\ttests/a.onsa", "crates/x/src/lib.rs:3\tt\tW7-05 U3: x",
+            "S-1\tOPEN\t開いた\t§2", "R-1\tOPEN\t開いた\t-",
             "waits W7-05: 6 line(s) beside a word of waiting; commit --done stops on 1 entr(ies) of tests/pending.toml "
-            "and 1 ignored test(s), 0 problem(s)"]))  # fmt: skip
+            "and 1 ignored test(s), 0 problem(s); 2 OPEN S and R name it in `tasks` and `fix`"]))  # fmt: skip
         self.assertEqual(quiet_out(work.main, ["waits", "W7-5", "--tree", str(self.root)])[1][-1],
                          "waits W7-5: 0 line(s) beside a word of waiting; commit --done stops on 0 entr(ies) of "
-                         "tests/pending.toml and 0 ignored test(s), 0 problem(s)")  # fmt: skip
+                         "tests/pending.toml and 0 ignored test(s), 0 problem(s); 0 OPEN S and R name it in `tasks` and `fix`")  # fmt: skip
+        code, lines = quiet_out(work.main, ["waits", "W7-05", "--all", "--tree", str(self.root)])  # every line naming it
+        self.assertEqual((code, lines[4:9], lines[-1]), (0, [
+            "tests/a.onsa:5: // W7-05 U1 の説明、期待値",  # (b) too; not (c), not the field `until` (d)
+            "tests/pending.toml:6: note = \"W7-05 U2 まで確かめられない\"", "tests/pending.toml:13: note = \"W7-05 で済んだ\"",
+            "crates/x/src/lib.rs:2: #[ignore = \"W7-05 U3: x\"]", "crates/x/src/lib.rs:5: #[ignore = \"W7-15: until W7-05\"]"],
+            "waits W7-05: 9 line(s) that name it; commit --done stops on 1 entr(ies) of tests/pending.toml and 1 ignored "
+            "test(s), 0 problem(s); 2 OPEN S and R name it in `tasks` and `fix`"))  # fmt: skip
         self.assertEqual(quiet_out(work.main, ["waits", "W7", "--tree", str(self.root)]), (1, ["waits: W7: not an ID"]))
         (self.root / "tests" / "pending.toml").write_text("[[pending]]\nkind = 1\n")
         code, lines = quiet_out(work.main, ["waits", "W7-05", "--tree", str(self.root)])
         self.assertEqual(code, 0)
-        self.assertRegex(lines[-1], r"1 ignored test\(s\), [1-9] problem\(s\)$")
+        self.assertRegex(lines[-1], r"1 ignored test\(s\), [1-9] problem\(s\); 2 OPEN S and R name it in `tasks` and `fix`$")
+        (self.root / "decisions" / "S" / "S-4.md").write_bytes(b"\xff\n")  # not UTF-8: a problem, not a failure
+        code, lines = quiet_out(work.main, ["waits", "W7-05", "--tree", str(self.root)])
+        self.assertEqual(code, 0)
+        self.assertRegex(lines[-2], r"^the S and the R: decisions/S/S-4.md")
+        self.assertRegex(lines[-1], r"; 0 OPEN S and R name it in `tasks` and `fix`, 1 problem\(s\) of reading them$")
 
 
 class WorkSync(unittest.TestCase):
@@ -948,6 +1001,8 @@ class WorkSync(unittest.TestCase):
                            (wt, "HEAD is on no branch")):  # fmt: skip
             with self.subTest(tree=tree):
                 self.assertEqual(self.sync(tree), (1, [f"sync: {tree}: {says}; nothing done"]))
+        self.assertEqual(self.sync(self.main, "--apply", "p.patch"),  # X-31: the parent takes it in the main tree
+                         (1, [f"sync: {self.main}: the main tree; sync is for a worktree; nothing done", f"sync: {work.MAIN_APPLY}"]))
         self.assertEqual(self.head(wt), self.base)
         git_in(wt, "checkout", "-q", "worktree-w1")
         (wt / "a.txt").write_text("mine\n")  # a conflict: the merge stops in the middle
