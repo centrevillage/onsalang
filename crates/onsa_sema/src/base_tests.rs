@@ -567,7 +567,39 @@ fn a_write_of_a_def_of_std_in_a_continued_analysis_is_an_internal_error() {
     let module = Module::new(vec!["main".into()], FileId(0), src.to_string(), onsa_syntax::parse(FileId(0), src));
     let mut a = analyze_on(&Package::new("t", vec![module], vec![std.clone()]), base);
     assert!(a.continues());
-    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.const_values.remove(&DefId(0))))
-        .expect_err("an internal error");
-    assert!(payload.downcast::<InternalBug>().is_ok());
+    // The first def of std, its last, and then the first of the package.
+    let n = base.lock().expect("the base").analysis.as_ref().expect("a base").defs.len() as u32;
+    for d in [DefId(0), DefId(n - 1)] {
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.const_values.remove(&d)))
+            .expect_err("an internal error");
+        assert!(payload.downcast::<InternalBug>().is_ok(), "{d:?}");
+    }
+    assert_eq!(a.def(DefId(n)).name, "f");
+    let names = a.names.remove(&DefId(n)).expect("the names of f");
+    a.names.insert(DefId(n), names);
+    assert!(a.names.get(&DefId(n)).is_some());
+}
+
+/// The places of each module of std, parsed here and read back, are the
+/// expressions and the patterns of its AST: the bound of the tries of
+/// lowering (`onsa_core::lower_with`) counts them with no chunk read.
+#[test]
+fn the_places_of_a_module_are_the_expressions_and_the_patterns_of_its_ast() {
+    let (std, _) = base();
+    let (read, _) = Base::decode(written().bytes).expect("the base reads back");
+    for m in std.modules.iter().chain(read.modules.iter()) {
+        assert_eq!(m.parsed.places(), m.parsed.ast.exprs.len() + m.parsed.ast.pats.len(), "{}", m.path());
+    }
+    assert!(std.modules.iter().any(|m| !m.parsed.ast.pats.is_empty()), "a module of std with patterns");
+}
+
+/// A base keeps none of the uses std's analysis recorded, made here and
+/// read back: no E0320 of a package renames a declaration of std.
+#[test]
+fn a_base_keeps_no_use_of_std() {
+    let (_, read) = Base::decode(written().bytes).expect("the base reads back");
+    let made = base().1.lock().expect("the base");
+    for base in [&*made, &read] {
+        assert!(base.analysis.as_ref().expect("a base").uses.borrow().is_empty());
+    }
 }

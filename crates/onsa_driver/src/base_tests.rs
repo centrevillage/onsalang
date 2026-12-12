@@ -403,12 +403,15 @@ fn a_member_of_the_name_of_one_of_std_leaves_std_with_no_diagnostic() {
 /// The modules of std whose AST a check of the single file `src` reads back,
 /// and those whose chunk of the tables of the bodies it reads back (W9-10):
 /// on a std read back for the test alone, whose chunks no other check has read.
-fn read_back_by(src: &str) -> (Vec<String>, Vec<String>) {
+/// The check reports `fixed` E0320s, each with its candidate, and nothing else.
+fn read_back_by(src: &str, fixed: usize) -> (Vec<String>, Vec<String>) {
     let std = Std::new(EMBEDDED);
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
     let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
     let checked = check_analyzed_with(&loaded.sources, &analyzed, lower_core).expect("no internal error");
-    assert!(checked.diagnostics(&analyzed).is_empty(), "{:?}", checked.diagnostics(&analyzed));
+    let ds = checked.diagnostics(&analyzed);
+    let with_fix = |d: &onsa_diag::Diagnostic| d.code == onsa_diag::Code::E0320 && !d.fixes.is_empty();
+    assert!(ds.len() == fixed && ds.iter().all(with_fix), "{ds:?}");
     let asts = std.package.modules.iter().filter(|m| m.parsed.read_back()).map(|m| m.path()).collect();
     (asts, std.base.lock().expect("the base").tables_read_back())
 }
@@ -422,11 +425,16 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     let seq = std::fs::read_to_string(root.join("tests/spec/values/seq_get_values.onsa")).expect("the case reads");
     // `sum` has a body in std.math, `sqrt` and `sin` none.
     let math = "use std.math.{sin, sqrt, sum}\n\npub fn f(x: F32) -> F32 {\n  sum([sqrt(x), sin(x)])\n}\n";
-    let read = onsa_diag::stack::run(|| [read_back_by(""), read_back_by(&seq), read_back_by(math)]);
+    // The candidates of an E0320 look at the names the package's bodies bind.
+    let rename = std::fs::read_to_string(root.join("tests/spec/fixes/e0320_rename.onsa")).expect("the case reads");
+    let read = onsa_diag::stack::run(|| {
+        [read_back_by("", 0), read_back_by(&seq, 0), read_back_by(math, 0), read_back_by(&rename, 7)]
+    });
     let none = Vec::<String>::new();
     assert_eq!(read[0], (none.clone(), none.clone()), "an empty input");
     assert_eq!(read[1].0, ["core.seq"], "seq_get_values");
     assert_eq!(read[2].0, ["math"], "a function of std.math, and not std.math.soft");
     assert_eq!(read[1].1, ["core.seq"], "the tables of seq_get_values");
     assert_eq!(read[2].1, ["core.num", "math"], "the tables of a function of std.math, and not of std.math.soft");
+    assert_eq!(read[3], (none.clone(), none.clone()), "the candidates of e0320_rename");
 }
