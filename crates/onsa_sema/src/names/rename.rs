@@ -51,7 +51,8 @@ enum Target {
 /// A declaration the analysis does not know (a parameter of a function with
 /// no body) keeps the candidate of its name alone.
 pub fn rename_fixes(pkg: &Package, a: &Analysis, diagnostics: &mut [Diagnostic]) {
-    // The tables below hold every use of std's bodies too: no candidate, no work.
+    // The tables below hold every use of std's bodies too, of a fresh
+    // analysis: no candidate, no work.
     if !diagnostics.iter().any(|d| d.code == Code::E0320 && !d.fixes.is_empty()) {
         return;
     }

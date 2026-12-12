@@ -98,7 +98,7 @@ impl Analysis {
     /// E calls, and it ends, as each function is pushed at most once.
     fn rt_held(&self, pkg: &Package) -> HashSet<DefId> {
         let mut callers: HashMap<DefId, Vec<DefId>> = HashMap::default();
-        for (&id, b) in self.bodies.iter().filter(|(id, _)| self.rt_with_body(**id)) {
+        for (&id, b) in self.bodies.read_all().filter(|(id, _)| self.rt_with_body(**id)) {
             let Some(m) = module_of_def(pkg, self, id) else { continue };
             for (_, callee) in rt_edges(self, &m.parsed.ast, b) {
                 callers.entry(callee).or_default().push(id);

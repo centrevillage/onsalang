@@ -38,9 +38,9 @@ fn std_part(a: &Analysis, n: (usize, usize, usize)) -> Vec<(&'static str, String
         ("types", format!("{:?}", (0..n.1 as u32).map(|i| a.types.get(crate::TyId(i))).collect::<Vec<_>>())),
         ("modules.mods", format!("{:?}", &a.modules.mods[..n.2])),
         ("prims", sorted(a.prims.iter())),
-        ("const_values", sorted(a.const_values.iter().filter(|e| std(e.0)))),
-        ("bodies", sorted(a.bodies.iter().filter(|e| std(e.0)))),
-        ("names", sorted(a.names.iter().filter(|e| std(e.0)))),
+        ("const_values", sorted(a.const_values.read_all().filter(|e| std(e.0)))),
+        ("bodies", sorted(a.bodies.read_all().filter(|e| std(e.0)))),
+        ("names", sorted(a.names.read_all().filter(|e| std(e.0)))),
         ("assoc", sorted(a.modules.assoc.iter().filter(|e| std(e.0)).map(|(k, t)| (k, inner(t))))),
         ("assoc_builtin", sorted(a.modules.assoc_builtin.iter().map(|(k, t)| (k, inner(t))))),
         ("decls.heads", sorted(a.decls.heads.iter().filter(|e| std(e.0)))),
@@ -158,8 +158,10 @@ fn parting(a: &str, b: &str) -> String {
 
 /// All of a base and of its std, in one order, but the trees, which are not
 /// written ([`Module::tree`]): a field of [`onsa_syntax::ParsedAst`] is in it.
-/// Every AST is read back first.
+/// Every AST and every chunk of the tables is read back first.
 fn whole(std: &Package, base: &Base) -> String {
+    let a = base.analysis.as_ref().expect("a base");
+    let _read = (a.bodies.read_all().count(), a.names.read_all().count(), a.const_values.read_all().count());
     let modules: Vec<_> = std.modules.iter().map(|m| (&m.segments, m.file, &m.text, &*m.parsed)).collect();
     canonical(&format!("{:?}", (std.name.as_str(), std.role, std.deps.len(), modules, &base.analysis)))
 }
@@ -347,16 +349,33 @@ fn a_module_without_its_tree_stops_at_what_reads_the_tree() {
     assert_eq!(&src[span.start as usize..span.end as usize], "f", "{}", bug.message);
 }
 
-/// The bytes of the base of std as a build writes them (the seed 0), and the
-/// length of the chunk of the AST of each module, which end the bytes in the
-/// order of the modules (W9-10).
-fn written() -> &'static (&'static [u8], Vec<usize>) {
-    static WRITTEN: OnceLock<(&'static [u8], Vec<usize>)> = OnceLock::new();
+/// The bytes of the base of std as a build writes them (the seed 0), and
+/// where the chunk of the AST of each module is in them and then the chunk of
+/// the tables of each `ModId`, which end the bytes in this order (W9-10).
+struct Written {
+    bytes: &'static [u8],
+    asts: Vec<std::ops::Range<usize>>,
+    tables: Vec<std::ops::Range<usize>>,
+}
+
+fn written() -> &'static Written {
+    static WRITTEN: OnceLock<Written> = OnceLock::new();
     WRITTEN.get_or_init(|| {
         let (std, _) = base();
-        let bytes = with_seed(0, || Base::new(std.clone())).encode().expect("the base writes");
-        let chunk = |m: &Module| postcard::to_stdvec(&*m.parsed).expect("the AST writes").len();
-        (bytes.leak(), std.modules.iter().map(chunk).collect())
+        let base = with_seed(0, || Base::new(std.clone()));
+        let bytes = base.encode().expect("the base writes").leak();
+        let asts = std.modules.iter().map(|m| postcard::to_stdvec(&*m.parsed).expect("the AST writes").len());
+        let tables = base.analysis.as_ref().and_then(|a| a.std_tables()).expect("std's layer").encode();
+        let lens: Vec<usize> = asts.chain(tables.expect("the tables write").iter().map(Vec::len)).collect();
+        let mut at = bytes.len() - lens.iter().sum::<usize>();
+        let mut ranges: Vec<_> = (lens.iter())
+            .map(|len| {
+                at += len;
+                at - len..at
+            })
+            .collect();
+        let tables = ranges.split_off(std.modules.len());
+        Written { bytes, asts: ranges, tables }
     })
 }
 
@@ -377,7 +396,7 @@ fn a_chunk_read_later_is_the_one_written() {
     assert!(n > 1, "the modules of std");
     let alternate = (0..n).step_by(2).chain((1..n).step_by(2));
     for order in [(0..n).collect::<Vec<_>>(), (0..n).rev().collect(), alternate.collect()] {
-        let (read, _) = Base::decode(written().0).expect("the base reads back");
+        let (read, _) = Base::decode(written().bytes).expect("the base reads back");
         assert!(format!("{read:?}").contains("<not read back>"));
         assert!(read.modules.iter().all(|m| !m.parsed.read_back()), "a chunk read before it is read");
         for &k in &order {
@@ -392,11 +411,9 @@ fn a_chunk_read_later_is_the_one_written() {
 #[test]
 fn a_chunk_that_does_not_read_is_an_internal_error_at_its_module() {
     let (std, _) = base();
-    let (bytes, chunks) = written();
     let k = module_of(std, "core.seq");
-    let start = bytes.len() - chunks.iter().sum::<usize>() + chunks[..k].iter().sum::<usize>();
-    let mut bad = bytes.to_vec();
-    bad[start..start + chunks[k]].fill(0xff);
+    let mut bad = written().bytes.to_vec();
+    bad[written().asts[k].clone()].fill(0xff);
     let (read, _) = Base::decode(bad.leak()).expect("the chunks are read when first read");
     for _ in 0..2 {
         let module = &read.modules[k];
@@ -414,7 +431,7 @@ fn a_chunk_that_does_not_read_is_an_internal_error_at_its_module() {
 #[test]
 fn threads_read_a_chunk_at_once() {
     const THREADS: usize = 8;
-    let (read, _) = Base::decode(written().0).expect("the base reads back");
+    let (read, _) = Base::decode(written().bytes).expect("the base reads back");
     let n = read.modules.len();
     let at_once = std::sync::Barrier::new(THREADS);
     let seen: Vec<Vec<usize>> = std::thread::scope(|s| {
@@ -435,4 +452,122 @@ fn threads_read_a_chunk_at_once() {
     });
     assert!(seen.iter().all(|s| *s == seen[0]), "one value of each chunk");
     assert!(read.modules.iter().all(|m| m.parsed.read_back()));
+}
+
+/// What the tables of the bodies answer of the def `d`, as text in one order.
+fn answers(a: &Analysis, d: DefId) -> String {
+    canonical(&format!("{:?}", (a.bodies.get(&d), a.names.get(&d), a.const_values.get(&d))))
+}
+
+/// The modules that hold a def of `a`.
+fn with_defs(a: &Analysis) -> Vec<String> {
+    let mut paths: Vec<String> = a.defs.iter().map(|d| a.modules.mods[d.module.0 as usize].path.clone()).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Each def of a base read back has the entries of the tables of std
+/// analyzed, whatever the order the chunks of the tables are read in: an
+/// entry a chunk does not hold or does not find would be "none" here (W9-10).
+/// None is read before, and showing the tables (`{:?}`) reads none.
+#[test]
+fn a_chunk_of_the_tables_read_later_answers_as_std_analyzed() {
+    // The tables of a fresh analysis of std, of one layer.
+    let (std, _) = base();
+    let made = &with_seed(0, || analyze(std));
+    let n = made.defs.len() as u32;
+    let was: Vec<String> = (0..n).map(|d| answers(made, DefId(d))).collect();
+    let held = |f: fn(&Analysis, DefId) -> bool| (0..n).filter(|&d| f(made, DefId(d))).count();
+    let counts = [
+        held(|a, d| a.bodies.contains_key(&d)),
+        held(|a, d| a.names.contains_key(&d)),
+        held(|a, d| a.const_values.contains_key(&d)),
+    ];
+    assert!(counts.iter().all(|&c| c > 0 && c < n as usize), "entries and defs with none: {counts:?}");
+    let alternate = (0..n).step_by(2).chain((1..n).step_by(2));
+    for order in [(0..n).collect::<Vec<_>>(), (0..n).rev().collect(), alternate.collect()] {
+        let (_, read) = Base::decode(written().bytes).expect("the base reads back");
+        let a = read.analysis.as_ref().expect("a base");
+        assert!(format!("{:?}", a.bodies).contains("<not read back>"));
+        assert_eq!(read.tables_read_back(), Vec::<String>::new(), "a chunk read before it is read");
+        for &d in &order {
+            assert!(answers(a, DefId(d)) == was[d as usize], "{:?} read in the order {order:?}", a.def(DefId(d)));
+        }
+        let mut read_back = read.tables_read_back();
+        read_back.sort();
+        assert_eq!(read_back, with_defs(a), "the chunk of each module with a def");
+    }
+}
+
+/// A chunk of the tables that does not read is an internal error at its
+/// module when it is first read, and again when it is read again; the
+/// others read.
+#[test]
+fn a_chunk_of_the_tables_that_does_not_read_is_an_internal_error_at_its_module() {
+    let (std, _) = base();
+    let k = module_of(std, "core.seq");
+    let mut bad = written().bytes.to_vec();
+    let (_, read) = Base::decode(written().bytes).expect("the base reads back");
+    let a = read.analysis.as_ref().expect("a base");
+    let m = a.modules.mods.iter().position(|i| i.module == Some(k)).expect("the id of the module");
+    bad[written().tables[m].clone()].fill(0xff);
+    let (_, read) = Base::decode(bad.leak()).expect("the chunks are read when first read");
+    let a = read.analysis.as_ref().expect("a base");
+    let of = |m: usize| a.defs.iter().position(|d| d.module.0 as usize == m).map(|d| DefId(d as u32));
+    let d = of(m).expect("a def of core.seq");
+    for _ in 0..2 {
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.names.get(&d).is_some()))
+            .expect_err("an internal error");
+        let bug = payload.downcast::<InternalBug>().expect("an internal error of the compiler");
+        assert_eq!(bug.span, Some(onsa_diag::Span::empty(std.modules[k].file, 0)), "{}", bug.message);
+        assert!(bug.message.contains("does not read"), "{}", bug.message);
+        assert!(read.tables_read_back().is_empty());
+    }
+    let other = (0..a.modules.mods.len()).filter(|&o| o != m).find_map(of).expect("a def of another module");
+    assert_eq!(answers(a, other), answers(base().1.lock().unwrap().analysis.as_ref().unwrap(), other));
+}
+
+/// Threads that first read the same chunks of the tables at once see one
+/// value of each entry.
+#[test]
+fn threads_read_a_chunk_of_the_tables_at_once() {
+    const THREADS: u32 = 8;
+    let (_, read) = Base::decode(written().bytes).expect("the base reads back");
+    let a = read.analysis.as_ref().expect("a base");
+    let (n, bodies) = (a.defs.len() as u32, &a.bodies);
+    let at_once = std::sync::Barrier::new(THREADS as usize);
+    let seen: Vec<Vec<usize>> = std::thread::scope(|s| {
+        let reader = |t: u32| {
+            let at_once = &at_once;
+            move || {
+                at_once.wait();
+                // From the same def, then each from its own.
+                let order = [0].into_iter().chain((0..n).map(|d| (d + t * n / THREADS) % n));
+                let mut seen: Vec<_> =
+                    order.map(|d| (d, bodies.get(&DefId(d)).map_or(0, |b| b as *const _ as usize))).collect();
+                seen.sort();
+                seen.dedup();
+                seen.into_iter().map(|(_, p)| p).collect()
+            }
+        };
+        let threads: Vec<_> = (0..THREADS).map(|t| s.spawn(reader(t))).collect();
+        threads.into_iter().map(|t| t.join().expect("the thread reads")).collect()
+    });
+    assert!(seen.iter().all(|s| *s == seen[0]), "one value of each entry");
+    assert!(seen[0].iter().any(|&p| p != 0), "entries read");
+}
+
+/// A write of a def of std in a table of a continued analysis is an
+/// internal error: the tables of std are the base's, shared by every copy.
+#[test]
+fn a_write_of_a_def_of_std_in_a_continued_analysis_is_an_internal_error() {
+    let (std, base) = base();
+    let src = "pub fn f() -> I32 {\n  1\n}\n";
+    let module = Module::new(vec!["main".into()], FileId(0), src.to_string(), onsa_syntax::parse(FileId(0), src));
+    let mut a = analyze_on(&Package::new("t", vec![module], vec![std.clone()]), base);
+    assert!(a.continues());
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.const_values.remove(&DefId(0))))
+        .expect_err("an internal error");
+    assert!(payload.downcast::<InternalBug>().is_ok());
 }

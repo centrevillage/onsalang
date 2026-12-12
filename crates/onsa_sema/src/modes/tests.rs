@@ -85,7 +85,7 @@ fn seen(body: &str) -> (Vec<(Code, usize, bool)>, BTreeSet<String>) {
         .filter(|d| d.span.file == FileId(0))
         .map(|d| (d.code, line(d.span), d.message.contains("previous iteration")))
         .collect();
-    let names = (a.bodies.keys()).filter(|&&def| a.def(def).span.file == FileId(0)).flat_map(|&def| moved(&a, def));
+    let names = (a.bodies.new_keys()).filter(|&def| a.def(def).span.file == FileId(0)).flat_map(|def| moved(&a, def));
     (diags, names.collect())
 }
 

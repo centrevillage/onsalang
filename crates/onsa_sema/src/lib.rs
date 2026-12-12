@@ -17,6 +17,7 @@ mod builtin;
 pub(crate) mod cast;
 #[cfg(test)]
 mod choice_guard_tests;
+mod chunk;
 pub mod clock;
 #[cfg(test)]
 mod clock_tests;
@@ -79,6 +80,7 @@ mod stages;
 mod stages_tests;
 mod structpat;
 mod summary;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod unread;
@@ -134,6 +136,7 @@ pub use names::rename::rename_fixes;
 pub use names::{cyclic, file_key};
 pub use resolve::{Builtin, Entity, ModInfo, Modules, ResolveError};
 pub use rt::{CycleCall, RtCall, cycle_calls};
+pub use tables::DefTable;
 pub use ty::{Ty, TyId, Types};
 
 /// One parsed source file (spec §15.1: one file = one module).
@@ -281,8 +284,9 @@ pub struct Analysis {
     /// [`prim::record`]): lowering reads it, not the name.
     pub prims: HashMap<DefId, prim::PrimRow>,
     /// The names of each body, resolved by the names stage
-    /// ([`names::body::walk_bodies`]).
-    pub(crate) names: HashMap<DefId, names::body::BodyNames>,
+    /// ([`names::body::walk_bodies`]). Of a base, the chunks after it (W9-10).
+    #[serde(skip)]
+    pub(crate) names: DefTable<names::body::BodyNames>,
     /// The order of the declarations of types and their cycles (E0311,
     /// `sig::decls`).
     pub(crate) decls: sig::Decls,
@@ -290,9 +294,13 @@ pub struct Analysis {
     /// declaration used with arguments none of which is open (R-313).
     pub(crate) known: walk::Known,
     /// Typed bodies of functions, tests and `const` initializers (T2-5).
-    pub bodies: HashMap<DefId, BodyInfo>,
+    /// Of a base, the chunks after it (W9-10).
+    #[serde(skip)]
+    pub bodies: DefTable<BodyInfo>,
     /// Values of `const` items evaluated at check time (T2-11).
-    pub const_values: HashMap<DefId, ConstValue>,
+    /// Of a base, the chunks after it (W9-10).
+    #[serde(skip)]
+    pub const_values: DefTable<ConstValue>,
     /// Typed and rated flow bodies (T3-1), the input of flow lowering (T3-5).
     pub flows: HashMap<DefId, FlowInfo>,
     /// The defs of failed items (`onsa_syntax::ast::Item::failed`, S-59):
@@ -319,7 +327,8 @@ pub struct Analysis {
     /// The names the stages resolved, each as the name of its declaration
     /// and the name that names it (§2.3, S-82): what the candidate of an
     /// E0320 renames ([`rename_fixes`]). A cell, as the one resolution of a
-    /// path ([`Analysis::typed_members`]) reads the analysis.
+    /// path ([`Analysis::typed_members`]) reads the analysis. A base holds
+    /// none of std's ([`Base::new`]): no E0320 of a package renames them.
     pub(crate) uses: std::cell::RefCell<Vec<(onsa_diag::Span, onsa_diag::Span)>>,
     /// The earliest stage that failed in the unit of each def, as of the
     /// last stage of the bodies that read it (`stages::check_bodies`).

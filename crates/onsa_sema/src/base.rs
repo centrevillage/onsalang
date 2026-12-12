@@ -82,7 +82,7 @@ pub enum BaseError {
 
 /// The version of the form of the bytes, raised when what [`Base::encode`]
 /// writes changes other than through the derived `Serialize` of its types.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// The hash of the table of the embedded std ([`std_modules`]), made by the
 /// build script with one value on every host and target.
@@ -104,10 +104,15 @@ impl Head {
     }
 }
 
+/// Where a chunk is among those after the analysis: its start and its length.
+type At = (usize, usize);
+
 /// What the bytes hold of a module before the analysis: its path, its file,
-/// where its AST is among the chunks after the analysis (the start and the
-/// length) and [`LazyAst::places`].
-type Written<S> = (S, FileId, (usize, usize), usize);
+/// where its AST is ([`At`]) and [`LazyAst::places`].
+type Written<S> = (S, FileId, At, usize);
+
+/// What the bytes hold after the head and before the chunks ([`Base::encode`]).
+type Before = (Vec<Written<Vec<String>>>, Vec<At>, Analysis);
 
 /// std analyzed alone, which the analyses of the packages that depend on it
 /// continue ([`analyze_on`]). Empty when std alone has a diagnostic: every
@@ -125,6 +130,9 @@ impl Base {
     pub fn new(std: Arc<Package>) -> Base {
         let mut a = analyze(&std);
         a.known.summaries.get_mut().clear();
+        // No E0320 of a package renames a declaration of std (`crate::rename_fixes`).
+        a.uses.get_mut().clear();
+        a.share_tables();
         if let Some(f) = a.defs.iter().find(|d| matches!(d.kind, DefKind::Flow(_))) {
             onsa_diag::internal::bug(
                 Some(f.span),
@@ -138,23 +146,34 @@ impl Base {
     }
 
     /// The bytes [`Base::decode`] reads: a head, each module but its text,
-    /// its tree and its AST ([`Written`]), the analysis, and then the AST of
-    /// each module, a chunk of its own that a check reads when it first
-    /// reads the module's AST ([`LazyAst`]). A table is written in the order
-    /// of its entries, so the bytes are the same from tables of the same seed
-    /// ([`onsa_diag::hash::with_seed`]), and another seed reads them.
+    /// its tree and its AST ([`Written`]), where the chunk of the tables of
+    /// each [`ModId`] is, the analysis but those tables, and then the chunks:
+    /// the AST of each module, which a check reads when it first reads the
+    /// module's AST ([`LazyAst`]), and the entries of the tables of the
+    /// bodies of the defs of each [`ModId`], which a check reads when it
+    /// first reads one of them ([`crate::DefTable`]). A table is written in
+    /// the order of its entries, so the bytes are the same from tables of the
+    /// same seed ([`onsa_diag::hash::with_seed`]), and another seed reads them.
     pub fn encode(&self) -> Result<Vec<u8>, BaseError> {
         if !is_embedded(&self.std) {
             return Err(BaseError::NotEmbedded);
         }
         let Some(analysis) = &self.analysis else { return Err(BaseError::Unusable) };
+        let Some(tables) = analysis.std_tables() else {
+            onsa_diag::internal::bug(None, "a base whose tables are not std's layer (`Base::new`)")
+        };
         let (mut modules, mut chunks) = (Vec::new(), Vec::new());
-        for m in &self.std.modules {
-            let chunk = postcard::to_stdvec(&*m.parsed).map_err(BaseError::Format)?;
-            modules.push((&m.segments, m.file, (chunks.len(), chunk.len()), m.parsed.places()));
+        let mut put = |chunk: Vec<u8>| {
+            let at = (chunks.len(), chunk.len());
             chunks.extend(chunk);
+            at
+        };
+        for m in &self.std.modules {
+            let at = put(postcard::to_stdvec(&*m.parsed).map_err(BaseError::Format)?);
+            modules.push((&m.segments, m.file, at, m.parsed.places()));
         }
-        let mut bytes = postcard::to_stdvec(&(Head::now(), modules, analysis)).map_err(BaseError::Format)?;
+        let tables: Vec<At> = tables.encode()?.into_iter().map(put).collect();
+        let mut bytes = postcard::to_stdvec(&(Head::now(), modules, tables, analysis)).map_err(BaseError::Format)?;
         bytes.extend(chunks);
         Ok(bytes)
     }
@@ -178,11 +197,11 @@ impl Base {
         if written.is_empty() {
             return Err(BaseError::Unusable);
         }
-        let ((parts, analysis), chunks): ((Vec<Written<Vec<String>>>, Analysis), _) =
+        let ((parts, tables, mut analysis), chunks): (Before, _) =
             postcard::take_from_bytes(written).map_err(BaseError::Format)?;
         // The chunks one after the other, to the end of the bytes.
         let mut end = 0;
-        for &(_, _, (start, len), _) in &parts {
+        for &(start, len) in parts.iter().map(|p| &p.2).chain(&tables) {
             if start != end {
                 return Err(BaseError::Format(postcard::Error::DeserializeBadEncoding));
             }
@@ -194,6 +213,7 @@ impl Base {
         if end != chunks.len() {
             return Err(BaseError::Trailing(chunks.len() - end));
         }
+        analysis.read_tables(tables.into_iter().map(|(start, len)| &chunks[start..start + len]).collect())?;
         let table = std_modules();
         if parts.len() != table.len() || parts.iter().zip(table).any(|(p, m)| p.0 != m.segments) {
             return Err(BaseError::OtherModules);
@@ -217,6 +237,17 @@ impl Base {
     /// Whether analyses continue it (std alone has no diagnostic).
     pub fn usable(&self) -> bool {
         self.analysis.is_some()
+    }
+
+    /// The paths of the modules whose chunk of the tables of the bodies was
+    /// read back ([`crate::DefTable`]), for the tests.
+    #[doc(hidden)]
+    pub fn tables_read_back(&self) -> Vec<String> {
+        let Some((a, tables)) = self.analysis.as_ref().and_then(|a| Some((a, a.std_tables()?))) else {
+            return Vec::new();
+        };
+        let mods = a.modules.mods.iter().enumerate();
+        mods.filter(|&(m, _)| tables.read_back(ModId(m as u32))).map(|(_, info)| info.path.clone()).collect()
     }
 
     /// A copy of the base to continue with `pkg`, whose first package is its

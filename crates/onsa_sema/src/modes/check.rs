@@ -26,7 +26,7 @@ use crate::{Analysis, DefId, Kind, Package, module_of_def};
 /// (§5.2, §5.4, §7; §18.1: a body whose unit failed before is skipped), and
 /// the drop points of each ([`BodyInfo::drops`]).
 pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
-    let mut ids: Vec<DefId> = a.bodies.keys().copied().filter(|&id| a.is_new(id)).collect();
+    let mut ids: Vec<DefId> = a.bodies.new_keys().collect();
     ids.sort();
     let (mut found, mut drops, mut rewritten) = (Vec::new(), Vec::new(), Vec::new());
     for id in ids {

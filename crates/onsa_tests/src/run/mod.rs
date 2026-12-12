@@ -448,7 +448,7 @@ fn unconverted_view(sources: &SourceMap, a: &Analyzed) -> Option<Problem> {
         None => Some(Err(an.def(d).span)),
     };
     let flows = an.flows.iter().map(|(d, f)| (d, &f.body));
-    let found = an.bodies.iter().chain(flows).filter_map(at).min()?;
+    let found = an.bodies.read_all().chain(flows).filter_map(at).min()?;
     let (span, message) = match found {
         Ok(s) => (s, "a tail of a value at a view the types stage did not convert (S-1113)"),
         Err(s) => (s, "a checked body of no module"),
