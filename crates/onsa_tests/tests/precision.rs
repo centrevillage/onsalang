@@ -31,7 +31,8 @@
 //! (relative to the root of the repository, or absolute) in place of
 //! `std/math/soft.onsa`, and `ONSA_PRECISION_ONLY` keeps only the comma
 //! separated functions (`expf,exp`); the tests of the others pass without
-//! running. Without them every function is required.
+//! running. Without them every function is required. The gate does not
+//! pass them to its items (`tools/gate.py`, `DEV_ENV`).
 
 use std::path::{Path, PathBuf};
 

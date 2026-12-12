@@ -73,7 +73,8 @@ class RealSteps(unittest.TestCase):
         steps = gate_steps.STEPS
         self.assertEqual(sorted(gate_steps.static_names()), sorted(
             ["pending", "ignores", "gap-marks", "diag-registry", "diag-negatives", "builtin-names", "spec-examples",
-             "spec-sections", "default-inits", "docs", "docs-fmt", "docs-due", "cargo-features", "cross-check", "evalorder"]))  # fmt: skip
+             "spec-sections", "default-inits", "docs", "docs-fmt", "docs-due", "cargo-features", "cross-check", "evalorder",
+             "precision-tables"]))  # fmt: skip
         self.assertEqual({s.name: s.narrows for s in steps if s.narrows},
                          {"fuzz": ("tools/fuzz.py", "tools/batch.py", "tools/narrowing.py"),
                           **{n: ("tools/fmt_props.py", "tools/batch.py", "tools/narrowing.py")

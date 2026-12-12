@@ -3,14 +3,19 @@
 
 Alone: python3 -B tools/test_gen_precision_tables.py
 
-They check the rounding to binary32 and binary64, the form of the tables and the exact values, without mpmath.
+They check the rounding to binary32 and binary64, the form of the tables, the exact values and the fingerprint
+(STAMP), without mpmath.
 """
+import contextlib
+import io
 import random
 import struct
 import sys
+import tempfile
 import unittest
 from fractions import Fraction
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -115,7 +120,13 @@ class Tables(unittest.TestCase):
         self.assertEqual(g.why_not("sin", (F32.sign,), F32), "-0")
         self.assertEqual(g.why_not("log", (0,), F32), "domain")
         self.assertEqual(g.why_not("log2", (f32_bits(-2.0),), F32), "domain")
-        self.assertEqual(g.why_not("pow", (f32_bits(-2.0), f32_bits(3.0)), F32), "base")
+        self.assertEqual(g.why_not("pow", (0, f32_bits(3.0)), F32), "base")
+        self.assertIsNone(g.why_not("pow", (f32_bits(-2.0), f32_bits(3.0)), F32))  # an ordinary result (S-1343)
+        self.assertIsNone(g.why_not("pow", (f32_bits(-2.0), f32_bits(2.0 ** 30)), F32))
+        self.assertIsNone(g.why_not("pow", (f32_bits(-2.0), 0), F32))
+        self.assertEqual(g.why_not("pow", (f32_bits(-2.0), f32_bits(0.5)), F32), "domain")
+        self.assertEqual(g.why_not("pow", (f64_bits(-2.0), f64_bits(3.0 + 2.0 ** -51)), F64), "domain")
+        self.assertEqual(g.why_not("pow", (F32.sign, f32_bits(3.0)), F32), "-0")
         self.assertEqual(g.why_not("pow", (one, F32.sign), F32), "-0")
         self.assertIsNone(g.why_not("pow", (one, f32_bits(-3.5)), F32))
 
@@ -141,6 +152,28 @@ class Exact(unittest.TestCase):
         self.assertEqual(self.ex("pow", 5.0, 0.0), 1)
         self.assertEqual(self.ex("pow", 2.0, -149.0), Fraction(1, 2 ** 149))
 
+    def test_negative_bases(self):
+        for f in (F32, F64):
+            self.assertEqual(self.ex("pow", -2.0, 3.0, f=f), -8)
+            self.assertEqual(self.ex("pow", -2.0, -2.0, f=f), Fraction(1, 4))
+            self.assertEqual(self.ex("pow", -2.0, -3.0, f=f), Fraction(-1, 8))
+            self.assertEqual(self.ex("pow", -0.5, 3.0, f=f), Fraction(-1, 8))
+            self.assertEqual(self.ex("pow", -2.5, 3.0, f=f), Fraction(-125, 8))
+            self.assertEqual(self.ex("pow", -2.5, 2.0, f=f), Fraction(25, 4))
+            self.assertEqual(self.ex("pow", -3.0, 0.0, f=f), 1)
+            for k in (0, 1, 2, 7, 10, 2 ** 23 - 1, 2 ** 23, 2 ** 24 - 1, 2 ** 24, 2.0 ** 100):
+                for y in (k, -k):
+                    self.assertEqual(self.ex("pow", -1.0, float(y), f=f), -1 if int(y) % 2 else 1, y)
+            self.assertIsNone(self.ex("pow", -3.0, -1.0, f=f))  # -1/3: not dyadic
+            self.assertIsNone(self.ex("pow", -4.0, 0.5, f=f))  # not real (`why_not` leaves it out)
+        # (-2)**127 is finite in binary32 and negative; (-2)**129 overflows to -infinity, (-2)**-151 to -0.
+        bits = lambda *xs: g.round_dyadic(*g.exact_value("pow", tuple(f32_bits(x) for x in xs), F32), F32)  # noqa: E731
+        self.assertEqual(bits(-2.0, 127.0), f32_bits(-(2.0 ** 127)))
+        self.assertEqual(bits(-2.0, 129.0), F32.sign | F32.inf)
+        self.assertEqual(bits(-2.0, -151.0), F32.sign)
+        self.assertEqual(bits(-2.0, -150.0), 0)
+        self.assertEqual(bits(-257.0, 3.0), f32_bits(-16974592.0))  # a midpoint: ties to even
+
     def test_irrational_or_not_dyadic(self):
         for args in (("exp", 1.0), ("sin", 1.0), ("log", 2.0), ("log2", 3.0), ("exp2", 0.5), ("pow", 2.0, 0.5),
                      ("pow", 3.0, -1.0), ("pow", 3.0, 100.0), ("pow", 1.5, 0.5)):
@@ -150,6 +183,72 @@ class Exact(unittest.TestCase):
 
     def test_rounds_exact_ties(self):
         self.assertEqual(g.round_dyadic(*g.exact_value("exp2", (f32_bits(-150.0),), F32), F32), 0)
+
+
+class Stamp(unittest.TestCase):
+    """The fingerprint: `verify` against the generator and the tables, written only by a run of every table."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.gen = b"the generator\n"
+        self.tables = {n: n.encode() * 3 for n in g.table_files()}
+        for n, d in self.tables.items():
+            (self.dir / n).write_bytes(d)
+        (self.dir / g.STAMP).write_text(g.stamp_text(self.gen, self.tables))
+
+    def errors(self, gen=None):
+        return g.verify(self.dir, self.gen if gen is None else gen)
+
+    def test_passes_when_all_match(self):
+        self.assertEqual(len(self.tables), 18)
+        self.assertEqual(self.errors(), [])
+        lines = (self.dir / g.STAMP).read_text().splitlines()
+        self.assertEqual(lines[0], "generator " + g.sha256(self.gen))
+        self.assertEqual(len(lines), 19)
+
+    def test_fails_on_each_difference(self):
+        self.assertIn("not the hash", self.errors(self.gen + b" ")[0])
+        (self.dir / "exp.f32.bin").write_bytes(b"changed")
+        self.assertEqual(self.errors(), ["exp.f32.bin: differs from STAMP"])
+        (self.dir / "exp.f32.bin").unlink()
+        self.assertEqual(self.errors(), ["exp.f32.bin: missing"])
+        (self.dir / "exp.f32.bin").write_bytes(self.tables["exp.f32.bin"])
+        (self.dir / "sqrt.f32.bin").write_bytes(b"x")
+        self.assertEqual(self.errors(), ["sqrt.f32.bin: not a table of FUNCTIONS"])
+        (self.dir / "sqrt.f32.bin").unlink()
+        (self.dir / g.STAMP).write_text(g.stamp_text(self.gen, {**self.tables, "sqrt.f32.bin": b"x"}))
+        self.assertEqual(self.errors(), ["sqrt.f32.bin: in STAMP, not a table of FUNCTIONS"])
+        del self.tables["exp.f32.bin"]
+        (self.dir / g.STAMP).write_text(g.stamp_text(self.gen, self.tables))
+        self.assertEqual(self.errors(), ["exp.f32.bin: not in STAMP"])
+        (self.dir / g.STAMP).write_text("generator 00\n")
+        self.assertEqual(len(self.errors()), 2 + 18)  # the line, the generator and every table
+        (self.dir / g.STAMP).unlink()
+        self.assertEqual(self.errors(), [f"{self.dir / g.STAMP}: missing"])
+
+    def run_main(self, argv):
+        """`main` with OUT and GENERATOR in the temporary directory and tables made without mpmath."""
+        (self.dir / "gen.py").write_bytes(self.gen)
+        fake = lambda job: (*job, f"{job[0]}.{job[1]}.bin".encode() * 3, {}, 0, 0.0)  # noqa: E731
+        with mock.patch.object(g, "OUT", self.dir), mock.patch.object(g, "GENERATOR", self.dir / "gen.py"), \
+                mock.patch.object(g, "one", fake), contextlib.redirect_stdout(io.StringIO()) as out:
+            return g.main(argv), out.getvalue()
+
+    def test_only_a_run_of_every_table_writes_it(self):
+        (self.dir / g.STAMP).unlink()
+        self.assertEqual(self.run_main(["--only", "exp"])[0], 0)
+        self.assertEqual(self.run_main(["--out", str(self.dir)])[0], 0)
+        self.assertFalse((self.dir / g.STAMP).exists())
+        self.assertEqual(self.run_main(["--verify"])[0], 1)
+        self.assertEqual(self.run_main([])[0], 0)
+        self.assertEqual(self.run_main(["--verify"]), (0, "STAMP: the generator and the 18 tables match\n"))
+        self.gen += b" "  # the generator changed: --only does not mend the fingerprint
+        self.assertEqual(self.run_main(["--only", "exp"])[0], 0)
+        code, out = self.run_main(["--verify"])
+        self.assertEqual(code, 1)
+        self.assertIn("gen.py: not the hash in STAMP", out)
 
 
 if __name__ == "__main__":

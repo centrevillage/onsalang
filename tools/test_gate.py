@@ -755,6 +755,15 @@ class GateForms(GateRun):
             self.assertIn("parent: crates/a/src/lib.rs:1: S-15 is DROPPED", out)
 
 
+class Environment(unittest.TestCase):
+    def test_the_variables_of_development_are_not_passed(self):
+        with mock.patch.dict(os.environ, {"ONSA_PRECISION_SOURCE": "x.onsa", "ONSA_PRECISION_ONLY": "expf"}):
+            env = gate._env()
+        self.assertFalse(set(gate.DEV_ENV) & set(env))
+        self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
+        self.assertIn("PATH", env)
+
+
 class HashSeed(unittest.TestCase):
     def test_the_seed_of_the_environment_or_a_random_u64(self):
         saved = os.environ.pop("ONSA_HASH_SEED", None)

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The tables of correctly rounded values of the transcendental functions of `std.math` (D-12, spec §13.4).
 
-    python3 -B tools/gen_precision_tables.py                 write every table under tests/precision/
+    python3 -B tools/gen_precision_tables.py                 write every table under tests/precision/ and STAMP
     python3 -B tools/gen_precision_tables.py --check         regenerate in memory, compare with the files (exit 1)
-    python3 -B tools/gen_precision_tables.py --only exp,pow  only these functions (both types)
+    python3 -B tools/gen_precision_tables.py --only exp,pow  only these functions (both types; STAMP is not written)
     python3 -B tools/gen_precision_tables.py --jobs 4        tables in parallel processes (the bytes do not change)
+    python3 -B tools/gen_precision_tables.py --verify        check STAMP against this file and the tables (no mpmath)
 
 For each function (`FUNCTIONS`) and each type (binary32, binary64) it picks `COUNT` inputs: the boundaries of the
 function (near 0 and 1, the edges of overflow and underflow, near multiples of pi/4, subnormals, large values) and
@@ -12,11 +13,18 @@ then random ones from a fixed seed, and stores each input with its value rounded
 Ziv's iteration on mpmath (two working precisions whose error intervals round to one value; exact values are
 computed exactly). No value passes through a double. The form of the files is tests/precision/FORMAT.md.
 
-Inputs whose value the spec does not settle are left out (`EXCLUDED`): NaN and infinite inputs, the input -0,
-inputs where the mathematical value is not a real number or is a pole (log of x <= 0), every base x <= 0 of pow,
-and the results that overflow within 2 ULP of the largest finite value (`overflow_band`).
+Left out (`EXCLUDED`): the inputs whose result C99 Annex F gives (S-1343; the item `SPECIAL` of
+crates/onsa_tests/tests/precision.rs checks those bit for bit), which are the NaN and infinite inputs, the input -0,
+the poles and the values that are not real numbers (log of x <= 0, pow of the base 0 and of a negative base with
+an exponent that is not an integer); and the results that overflow within 2 ULP of the largest finite value
+(`overflow_band`). A negative base with an integer exponent is an ordinary result of pow, in its tables.
+
+The fingerprint tests/precision/STAMP holds the hashes of this file and of each table. Only a run that writes
+every table (no --only, no --out) writes it, and --verify (the gate's item `precision-tables`) checks it with the
+standard library alone: after a change of this file, regenerate every table.
 """
 import argparse
+import hashlib
 import multiprocessing
 import random
 import struct
@@ -28,6 +36,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tests" / "precision"
+STAMP = "STAMP"  # the fingerprint in OUT (FORMAT.md)
+GENERATOR = Path(__file__).resolve()
 COUNT = 4096
 MAGIC = b"ONSAPREC"
 VERSION = 1
@@ -193,6 +203,8 @@ def exact_value(name, args, f):
     ym, ye = odd_part(ym, ye)
     n = -ym if ys else ym
     if ye < 0:  # y = n / 2**b with n odd: x**(1/2**b) must be rational
+        if s:
+            return None  # a negative base and an exponent that is not an integer: no real value (`why_not`)
         k = 1 << -ye
         if k > 4096:
             r = 1 if m == 1 else None
@@ -203,11 +215,12 @@ def exact_value(name, args, f):
         m, e = r, e // k
     else:
         n <<= ye
+    sign = 1 if s and n & 1 else 0  # (-|x|)**n is negative when n is odd
     if m == 1:
-        return (0, 1, e * n)
+        return (sign, 1, e * n)
     if n < 0 or n * (m.bit_length() - 1) > f.p + 2:
         return None  # 1/m**|n| is not dyadic; an odd part longer than p+1 bits is no float and no midpoint
-    return (0, m ** n, e * n)
+    return (sign, m ** n, e * n)
 
 
 # ---------------------------------------------------------------- mpmath
@@ -490,9 +503,15 @@ def pow_points(f, rnd):
             y = nearest(lambda: mp.mpf(t) / scale(), f)
             pts += [(b, yy) for yy in around(y, 2, f)]
 
-    def toward():  # y so that x**y lands near 2**t, t across the whole range and past it
+    pts += negative_base_points(f, rnd, one)
+
+    def toward(integer=False):  # y so that x**y lands near 2**t, t across the whole range and past it
         x = rnd.logu(f.qmin, f.emax)
         t = rnd.below(f.emax - f.qmin + 40) + f.qmin - 20
+        if integer:  # x < 0: an integer y of either parity
+            up = rnd.bits(1)
+            return neg(x, f), nearest(lambda: mp.floor(mp.mpf(t) / mp.log(to_mpf(x, f), 2)) + up if x != one
+                                      else mp.mpf(t), f, 200)
         return x, nearest(lambda: mp.mpf(t) / mp.log(to_mpf(x, f), 2) if x != one else mp.mpf(t), f, 200)
 
     rest = [
@@ -500,8 +519,54 @@ def pow_points(f, rnd):
         (3, lambda: (rnd.uniform(0, 4), rnd.uniform(-20, 20))),
         (1, lambda: (rnd.logu(f.qmin, f.emax), rnd.logu(f.qmin, 0, signed=True))),
         (2, lambda: (rnd.uniform(1 - mp.mpf(2) ** -10, 1 + mp.mpf(2) ** -10), rnd.uniform(-2 ** 20, 2 ** 20))),
+        # A negative base and an integer exponent (S-1343), about a quarter of the random points.
+        (2, lambda: toward(integer=True)),
+        (1, lambda: (neg(rnd.uniform(0, 4), f), integral(rnd.below(41) - 20, f))),
+        (1, lambda: (neg(rnd.uniform(1 - mp.mpf(2) ** -10, 1 + mp.mpf(2) ** -10), f),
+                     integral(rnd.below((1 << 21) + 1) - (1 << 20), f))),
     ]
     return pts, rest
+
+
+def integral(k, f):
+    """The float nearest the integer k."""
+    return round_dyadic(1 if k < 0 else 0, abs(k), 0, f)
+
+
+def negative_base_points(f, rnd, one):
+    """The boundaries of pow of a negative base and an integer exponent (S-1343: the target of 2 ULP holds)."""
+    mp = mpmath()
+    n = lambda x: num(x, f)  # noqa: E731
+    p = f.p
+    big = [(1 << p) - 3, (1 << p) - 1, 1 << p, (1 << (p - 1)) + 1, 1 << (p + 1)]  # odd up to 2**p, then even
+    pts = [(n(-1), integral(k, f)) for k in list(range(-10, 11)) + big + [-k for k in big]]
+    pts += [(n(-1), f.max), (n(-1), neg(f.max, f))]
+    for x in ("-2", "-3", "-7", "-10", "-1.5", "-0.1", "-0.75"):
+        pts += [(n(x), n(y)) for y in range(-4, 11)]
+    # Exact midpoints: x**2 and x**3 of an odd x with p+1 bits in the result (ties to even, by sign).
+    m2, m3 = iroot_ceil(1 << p) | 1, iroot_ceil3(1 << p) | 1
+    for i in range(6):
+        pts += [(n(-(m2 + 2 * i)), n(2)), (n(-(m3 + 2 * i)), n(3))]
+    for i in (1, 2, 3, 7):  # near -1, large odd and even exponents
+        for x in (one + i, one - i):
+            for k in ((1 << (p - 1)) - 1, 1 << (p - 1), (1 << p) - 1, 1 << p, 1 << (p + 5)):
+                pts += [(neg(x, f), integral(k, f)), (neg(x, f), integral(-k, f))]
+    for x in ("-2", "-10", "-1.5", "-0.75"):  # the edges of overflow, of the subnormals and of underflow
+        for t in (f.emax + 1, f.emin, f.qmin):
+            with mp.workprec(200):
+                c = int(mp.floor(mp.mpf(t) / mp.log(abs(to_mpf(n(x), f)), 2)))
+            pts += [(n(x), integral(k, f)) for k in range(c - 2, c + 3)]
+    for y in (1, -1, 2, -2, 3, -3):
+        pts += [(neg(rnd.logu(f.qmin, f.emax), f), integral(y, f)) for _ in range(4)]
+    return pts
+
+
+def iroot_ceil3(m):
+    """The least r with r**3 >= m."""
+    r = 1 << ((m.bit_length() + 2) // 3)
+    while (r - 1) ** 3 >= m:
+        r -= 1
+    return r
 
 
 def iroot_ceil(m):
@@ -524,8 +589,8 @@ EXCLUDED = {
     "nan": "a NaN input",
     "inf": "an infinite input",
     "-0": "the input -0",
-    "domain": "the value is not a real number or is a pole (log, log2 of x <= 0)",
-    "base": "a base x <= 0 of pow (0, negative bases)",
+    "domain": "the value is not a real number or is a pole (log, log2 of x <= 0; pow of x < 0, y not an integer)",
+    "base": "the base 0 of pow",
     "band": "the result overflows within 2 ULP of MAX (`overflow_band`)",
     "ziv": "Ziv's iteration did not end",
 }
@@ -543,9 +608,17 @@ def why_not(name, args, f):
     x = args[0]
     if name in ("log", "log2") and (x & f.sign or x == 0):
         return "domain"
-    if name == "pow" and (x & f.sign or x == 0):
+    if name == "pow" and x == 0:
         return "base"
+    if name == "pow" and x & f.sign and not is_integer(args[1], f):
+        return "domain"
     return None
+
+
+def is_integer(bits, f):
+    """Whether the finite float `bits` is an integer."""
+    _, m, e = decode(bits, f)
+    return m == 0 or odd_part(m, e)[1] >= 0
 
 
 def table(name, f):
@@ -586,6 +659,44 @@ def table(name, f):
     return records, out, kept_edges
 
 
+def table_files():
+    return [f"{name}.{f.name}.bin" for name in FUNCTIONS for f in FORMATS]
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def stamp_text(generator, tables):
+    """The fingerprint (FORMAT.md) of the bytes of the generator and of the tables (file name: bytes)."""
+    return "".join(f"{n} {sha256(d)}\n" for n, d in [("generator", generator)] + sorted(tables.items()))
+
+
+def verify(out, generator):
+    """The errors of `out`/STAMP against the bytes of the generator, `table_files` and the tables in `out`."""
+    path = out / STAMP
+    if not path.is_file():
+        return [f"{path}: missing"]
+    lines = path.read_text(encoding="ascii", errors="replace").splitlines()
+    errors, stamped = [], {}
+    for i, line in enumerate(lines, 1):
+        parts = line.split(" ")
+        if len(parts) != 2 or len(parts[1]) != 64 or parts[0] in stamped or (parts[0] == "generator") != (i == 1):
+            errors.append(f"{path}:{i}: not a line of the fingerprint: {line!r}")
+        else:
+            stamped[parts[0]] = parts[1]
+    if stamped.pop("generator", None) != sha256(generator):
+        errors.append(f"{GENERATOR.name}: not the hash in {STAMP} (of the generator that made the tables)")
+    want, have = set(table_files()), {p.name for p in out.glob("*.bin")}
+    errors += [f"{n}: not in {STAMP}" for n in sorted(want - set(stamped))]
+    errors += [f"{n}: in {STAMP}, not a table of FUNCTIONS" for n in sorted(set(stamped) - want)]
+    errors += [f"{n}: missing" for n in sorted(want - have)]
+    errors += [f"{n}: not a table of FUNCTIONS" for n in sorted(have - want)]
+    errors += [f"{n}: differs from {STAMP}" for n in sorted(want & have & set(stamped))
+               if sha256((out / n).read_bytes()) != stamped[n]]
+    return errors
+
+
 def one(job):
     name, fname = job
     f = F32 if fname == "f32" else F64
@@ -599,8 +710,21 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="compare the generated bytes with the files; write nothing")
     ap.add_argument("--only", default="", help="comma-separated functions (default: all of %s)" % ",".join(FUNCTIONS))
     ap.add_argument("--jobs", type=int, default=1, help="processes (the bytes are the same for any number)")
-    ap.add_argument("--out", type=Path, default=OUT, help="the directory of the tables (default tests/precision)")
+    ap.add_argument("--verify", action="store_true", help=f"check {STAMP} against this file and the tables (no mpmath)")
+    ap.add_argument("--out", type=Path, help="the directory of the tables (default tests/precision; no STAMP)")
     args = ap.parse_args(argv)
+    dest = args.out or OUT
+    if args.verify:
+        if args.check or args.only:
+            ap.error("--verify takes no --check or --only")
+        errors = verify(dest, GENERATOR.read_bytes())
+        for e in errors:
+            print(e)
+        if errors:
+            print(f"{len(errors)} errors: regenerate every table with mpmath: python3 -B tools/gen_precision_tables.py")
+            return 1
+        print(f"{STAMP}: the generator and the {len(table_files())} tables match")
+        return 0
     names = [n for n in args.only.split(",") if n] or list(FUNCTIONS)
     unknown = [n for n in names if n not in POINTS]
     if unknown:
@@ -614,7 +738,7 @@ def main(argv=None):
         results = [one(j) for j in jobs]
     bad = 0
     for name, fname, data, out, edges, secs in results:
-        path = args.out / f"{name}.{fname}.bin"
+        path = dest / f"{name}.{fname}.bin"
         excl = ", ".join(f"{k} {v}" for k, v in sorted(out.items())) or "none"
         state = ""
         if args.check:
@@ -629,6 +753,10 @@ def main(argv=None):
             if not path.is_file() or path.read_bytes() != data:
                 path.write_bytes(data)
         print(f"{name}.{fname}: {len(data)} bytes, {edges} boundary points, excluded: {excl}, {secs:.1f}s{state}")
+    if not args.check and not args.only and args.out is None:
+        text = stamp_text(GENERATOR.read_bytes(), {f"{n}.{fn}.bin": data for n, fn, data, *_ in results})
+        if not (dest / STAMP).is_file() or (dest / STAMP).read_text() != text:
+            (dest / STAMP).write_text(text)
     print(f"{len(results)} tables in {time.monotonic() - t0:.1f}s")
     return 1 if bad else 0
 
