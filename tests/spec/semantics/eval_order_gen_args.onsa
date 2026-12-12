@@ -306,7 +306,7 @@ test "args 3.6" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  t = mix(next(inout k), ws[0].ps[(7 / zero()) % 3].a, { //~ PANIC "args 3.6" @36
+  t = mix(next(inout k), ws[0].ps[(7 / zero()) % 3].a, { //~ PANIC "args 3.6" @35
     p.a = h[k % 3][k % 3][next3(inout k)]
     7 / zero()
   })
@@ -339,7 +339,7 @@ test "args 3.8" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   t = mix({
-    h[(7 / zero()) % 3][1][tick(inout log, 5) % 3] = next(inout k) //~ PANIC "args 3.8" @8
+    h[(7 / zero()) % 3][1][tick(inout log, 5) % 3] = next(inout k) //~ PANIC "args 3.8" @7
     p.b = ws[nine()].ps[2].a
     put3(inout h[2], k)
   }, put2(inout [xs, h[7 / zero()][boom(inout log, 8)]], 2 + p.b), next(inout k))

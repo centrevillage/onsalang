@@ -36,6 +36,34 @@ const ROOTS: &[(&str, &str, &str, &str, &str)] = &[
     ("tests/spec/fixes/e0418_joined_reread_kept.onsa", "stmt", "-n", "E0418", "2 `(-x)` joined"),
     ("tests/spec/flow_clock/e0815_event_delay_slow_candidates_clean.onsa", "binop", "m.note", "E0815", "3 `at`"),
     ("tests/spec/types/type_args_prelude_qualified.onsa", "recv", "Option::[I32]", "E0302", "4 take off"),
+    // W8-18 C4: the forms of a candidate at the edge of a form, in the text that `tests/spec/*/paren_range_*.onsa` has with no pair.
+    ("tests/spec/fixes/paren_range_type_clock.onsa", "ptype", "F32", "E0821", "R-571 the clock of a parameter"),
+    ("tests/spec/fixes/paren_range_type_clock.onsa", "rtype", "F32", "E0821", "R-571 the clock of a result"),
+    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "stmt", "if~ c { x }", "E0812", "the `~` of an `if~`"),
+    ("tests/spec/fixes/paren_range_if_match_tilde.onsa", "let", "if c { lp~(x) }", "E0811", "the `~` after `if`"),
+    (
+        "tests/spec/flow/paren_range_delay_one.onsa",
+        "stmt",
+        "delay~(x, 1)",
+        "E0807",
+        "the name and the length of a `delay~` of 1",
+    ),
+    (
+        "tests/spec/fixes/paren_range_unit_variant.onsa",
+        "stmt",
+        "E.V()",
+        "E0412",
+        "the parentheses of a unit variant called",
+    ),
+    (
+        "tests/spec/fixes/paren_range_type_args_square.onsa",
+        "indexbase",
+        "Wrap",
+        "E0020",
+        "the `::` of the type arguments of a name",
+    ),
+    ("tests/spec/flow/paren_range_feedback_caret.onsa", "arg", "^y", "E0020", "the `^` of a name visible in a delay"),
+    ("tests/spec/fixes/paren_range_cast_candidates.onsa", "stmt", "a as I32", "E0411", "an `as` that is no conversion"),
 ];
 
 /// A candidate: the code of its diagnostic and its title, its parentheses taken out.

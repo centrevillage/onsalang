@@ -6,7 +6,7 @@
 // at = "67:9"
 // code = "E0813"
 // candidate = 1
-// leaves = ["67:44 E0810"]
+// leaves = ["67:43 E0810"]
 
 // W7-14 U7/t, S-1047 (d) (spec §11.3: the type of the element of the result of a `par~` is the value type of a signal and is Copy, E0810 at the `par~`; §18.1: the stages names → types → flow
 // check → modes and moves → rt and effects → unused bindings, and in a stage the first by position, the start and then the end; "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"):
@@ -54,13 +54,13 @@ pub flow unknown_name_before_the_par(x: F32 at sample) -> F32 at sample {
 // The unused `q` is bound and never read (E0309) in a flow that has no other error; here the `par~` is one, and it is the only error.
 pub flow unused_let_and_a_par(x: F32 at sample) -> F32 at sample {
   let q = x * 2.0
-  x * F32.round_from((par i in 0 ..< 2 { "a" })[0].len())  //~ E0810 @23
+  x * F32.round_from((par i in 0 ..< 2 { "a" })[0].len())  //~ E0810 @22
 }
 
 // ---------------------------------------------------------------- the flow check, by position
 
 pub flow par_then_a_delay_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  x * F32.round_from((par i in 0 ..< 2 { "a" })[0].len()) + prev~(p)  //~ E0810 @23
+  x * F32.round_from((par i in 0 ..< 2 { "a" })[0].len()) + prev~(p)  //~ E0810 @22
 }
 
 pub flow delay_error_then_a_par(x: F32 at sample, p: F32 at block) -> F32 at sample {
@@ -68,7 +68,7 @@ pub flow delay_error_then_a_par(x: F32 at sample, p: F32 at block) -> F32 at sam
 }
 
 pub flow par_then_a_slower_at(x: F32 at sample) -> F32 at sample {
-  let n = (par i in 0 ..< 2 { "a" })[0].len()  //~ E0810 @12
+  let n = (par i in 0 ..< 2 { "a" })[0].len()  //~ E0810 @11
   let a = x at block
   x * F32.round_from(n)
 }
@@ -98,11 +98,11 @@ pub flow at_slower_over_a_par_in_a_let(x: F32 at sample) -> F32 at sample {
 // ---------------------------------------------------------------- the body, the other `par~`, the heading
 
 pub flow call_in_the_body(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from((par i in 0 ..< 2 { make(i) })[0].s.len())  //~ E0810 @23
+  x * F32.round_from((par i in 0 ..< 2 { make(i) })[0].s.len())  //~ E0810 @22
 }
 
 pub flow two_pars_the_first_is_the_error(x: F32 at sample) -> F32 at sample {
-  F32.round_from((par i in 0 ..< 2 { "a" })[0].len()) + F32.round_from((par j in 0 ..< 2 { "b" })[0].len())  //~ E0810 @19
+  F32.round_from((par i in 0 ..< 2 { "a" })[0].len()) + F32.round_from((par j in 0 ..< 2 { "b" })[0].len())  //~ E0810 @18
 }
 
 pub flow input_that_is_not_copy_and_a_par(s: Str at block, x: F32 at sample) -> F32 at sample {   //~ E0810

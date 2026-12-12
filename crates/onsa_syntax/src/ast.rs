@@ -41,8 +41,8 @@ pub struct Ast {
     pub unread_impl: bool,
     /// The parentheses written around an expression (§3.1: they only group,
     /// S-1316: a name in them is of the kind it is without them): no node of
-    /// the tree, which has the expression inside, of its own span. Read
-    /// through [`Ast::parenthesized`] and [`Ast::outer_span`].
+    /// the tree, whose span has them (the text as written, §18.1). Read
+    /// through [`Ast::parenthesized`] and [`Ast::inside`].
     pub(crate) parens: BTreeMap<ExprId, Parens>,
     /// The copy of [`Ast::parens`] that the choice of the one diagnostic of a
     /// unit reads (§18.1, [`Ast::bare`]), made once by `lower`.
@@ -53,11 +53,11 @@ pub struct Ast {
 }
 
 /// The parentheses around an expression ([`Ast::parens`]): how many, and the
-/// span of the outermost.
+/// span of the expression inside the innermost.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(crate) struct Parens {
     pub count: u32,
-    pub outer: Span,
+    pub inner: Span,
 }
 
 impl Ast {
@@ -129,19 +129,12 @@ impl Ast {
         self.parens.contains_key(&e)
     }
 
-    /// The span of `e` with the parentheses written around it (its own span,
-    /// [`Expr::span`], has none): for the edits and texts that take `e` as
-    /// written.
-    pub fn outer_span(&self, e: ExprId) -> Span {
-        self.parens.get(&e).map_or(self.expr(e).span, |p| p.outer)
-    }
-
     /// `e` inside the parentheses written around it (its span when it has
     /// none). Only a candidate that writes in those parentheses (one that
-    /// keeps them, §18.1) reads it; the span of a diagnostic and its `found`
-    /// are [`Expr::span`].
+    /// keeps them, §18.1) or looks in them reads it; the span of a
+    /// diagnostic and its `found` are [`Expr::span`].
     pub fn inside(&self, e: ExprId) -> Span {
-        self.expr(e).span
+        self.parens.get(&e).map_or(self.expr(e).span, |p| p.inner)
     }
 
     /// The token the form of `e` is written with, made once by `lower` (as
@@ -165,7 +158,7 @@ impl Ast {
 
     /// The copy of the parentheses for [`Ast::bare`].
     pub(crate) fn made_bare(&self) -> onsa_diag::Bare {
-        onsa_diag::Bare::new(self.parens.iter().map(|(&e, p)| (p.outer, self.expr(e).span)))
+        onsa_diag::Bare::new(self.parens.iter().map(|(&e, p)| (self.expr(e).span, p.inner)))
     }
 
     /// The text of the argument `arg` of `panic` (§9.2): a string literal
@@ -780,6 +773,10 @@ pub struct TypeExpr {
     /// R-43): no part of the type, kept for the AST dump (`dump.rs`), which
     /// `diff --ast` and the check of `onsa fmt` compare (fmt keeps them).
     pub parens: u32,
+    /// The type inside the innermost of [`TypeExpr::parens`] (`span` when it
+    /// has none): read only by a candidate that keeps them (§18.1), as
+    /// [`Ast::inside`] of an expression.
+    pub inside: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -348,7 +348,7 @@ impl<'a> Checker<'a> {
             &ExprKind::Binary { op, op_span, lhs, rhs } => self.check_binary(op, op_span, lhs, rhs),
             ExprKind::Cast { expr: inner, ty } => {
                 let it = self.check_expr(*inner, None)?;
-                let from = self.known(it, self.ast.outer_span(*inner), "operand of `as`")?;
+                let from = self.known(it, self.ast.expr(*inner).span, "operand of `as`")?;
                 let to = self.lower_type_expr(*ty)?;
                 // The error type (what a syntax error left unread, S-59) is not
                 // checked: no diagnostic for it (R-71).
@@ -864,7 +864,7 @@ impl<'a> Checker<'a> {
             OpGroup::And | OpGroup::Or => {
                 let t = self.check_expr(lhs, None)?;
                 let bool_ = self.bool_();
-                self.unify_at(self.ast.outer_span(lhs), t, bool_)?;
+                self.unify_at(self.ast.expr(lhs).span, t, bool_)?;
                 self.check_expr(rhs, Some(bool_))?;
                 bool_
             }
@@ -878,7 +878,7 @@ impl<'a> Checker<'a> {
             OpGroup::Bitwise | OpGroup::Additive | OpGroup::Multiplicative | OpGroup::Remainder => {
                 let t = self.check_expr(lhs, None)?;
                 let rt = self.check_expr(rhs, None)?;
-                self.unify_at(self.ast.outer_span(rhs), rt, t)?;
+                self.unify_at(self.ast.expr(rhs).span, rt, t)?;
                 self.require_op(OpNeed::Binary(op), t, op_span)?;
                 t
             }
@@ -902,7 +902,7 @@ impl<'a> Checker<'a> {
         } else {
             let t = self.check_expr(lhs, None)?;
             let rt = self.check_expr(rhs, right.then_some(t))?;
-            self.unify_at(self.ast.outer_span(rhs), rt, t)?;
+            self.unify_at(self.ast.expr(rhs).span, rt, t)?;
             t
         };
         self.require_op(OpNeed::Binary(op), t, op_span)?;

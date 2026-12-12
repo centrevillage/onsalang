@@ -124,7 +124,7 @@ fn float_literal_of_a_type_parameter_notes() {
         )
     };
     for (src, t, lit) in
-        [("T.round_from(0.5)", "T", "0.5"), ("T.round_from(-0.5)", "T", "-0.5"), ("T.round_from((0.5))", "T", "0.5")]
+        [("T.round_from(0.5)", "T", "0.5"), ("T.round_from(-0.5)", "T", "-0.5"), ("T.round_from((0.5))", "T", "(0.5)")]
     {
         let src = format!("pub fn f[T: Float](x: T) -> T {{ {src} }}\n");
         assert_eq!(of(&src), (Code::E0405, 0, vec![to(t, lit)]), "{src}");

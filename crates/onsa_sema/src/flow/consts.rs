@@ -32,7 +32,7 @@ impl<'a> Checker<'a> {
             }
             // A flow has no const parameters.
             Ok((ConstU32::Param(_), _)) | Err(Unheld::Uncomputed(_)) => {
-                self.flow_hold_gate(Feature::FlowConstExprs, self.ast.outer_span(e));
+                self.flow_hold_gate(Feature::FlowConstExprs, self.ast.expr(e).span);
                 Ok(None)
             }
             Err(Unheld::Report(d)) => Err(self.diag(d)),

@@ -19,57 +19,57 @@ fn takes_u8(x: U8) -> U8 {
 }
 
 pub fn let_u32() -> U32 {
-  let x: U32 = -(-1)   //~ E0401 @18
+  let x: U32 = -(-1)   //~ E0401 @17
   x
 }
 
 pub fn let_u8_zero() -> U8 {
-  let x: U8 = -(-0)   //~ E0401 @17
+  let x: U8 = -(-0)   //~ E0401 @16
   x
 }
 
 pub fn parenthesised_inner() -> U32 {
-  let x: U32 = -(-(1))   //~ E0401 @18
+  let x: U32 = -(-(1))   //~ E0401 @17
   x
 }
 
 pub fn doubled_parentheses() -> U32 {
-  let x: U32 = -((-1))   //~ E0401 @19
+  let x: U32 = -((-1))   //~ E0401 @17
   x
 }
 
 pub fn triple() -> U32 {
-  let x: U32 = -(-(-1))   //~ E0401 @20
+  let x: U32 = -(-(-1))   //~ E0401 @19
   x
 }
 
 pub fn argument() -> U8 {
-  takes_u8(-(-1))   //~ E0401 @14
+  takes_u8(-(-1))   //~ E0401 @13
 }
 
 pub fn return_position() -> U32 {
-  -(-1)   //~ E0401 @5
+  -(-1)   //~ E0401 @4
 }
 
 pub fn struct_field() -> Cell {
-  Cell { v: -(-1) }   //~ E0401 @15
+  Cell { v: -(-1) }   //~ E0401 @14
 }
 
 pub fn array_element() -> [U8; 2] {
-  [1, -(-2)]   //~ E0401 @9
+  [1, -(-2)]   //~ E0401 @8
 }
 
 pub fn tuple_element() -> (U8, I8) {
-  (-(-1), 0)   //~ E0401 @6
+  (-(-1), 0)   //~ E0401 @5
 }
 
 pub fn in_a_branch(flag: Bool) -> U32 {
-  if flag { -(-1) } else { 0 }   //~ E0401 @15
+  if flag { -(-1) } else { 0 }   //~ E0401 @14
 }
 
 pub fn in_a_match_arm(n: U32) -> U32 {
   match n {
-    0 => -(-1),   //~ E0401 @12
+    0 => -(-1),   //~ E0401 @11
     _ => 0,
   }
 }

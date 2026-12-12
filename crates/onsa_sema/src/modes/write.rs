@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use onsa_diag::internal::bug;
-use onsa_diag::{Code, Diagnostic, Fix, Span, Stage};
+use onsa_diag::{Code, Diagnostic, Edit, Fix, Span, Stage};
 use onsa_syntax::ast::{ExprId, PatKind, StmtKind};
 
 use super::check::{Changed, Walker};
@@ -201,8 +201,8 @@ impl Walker<'_> {
         let StmtKind::Let { attrs, pat, .. } = &self.ast.stmt(s).kind else {
             bug(Some(self.ast.stmt(s).span), "the head of a `let` binding is no `let`")
         };
-        let alone = b.sites == [*pat] && matches!(self.ast.pat(*pat).kind, PatKind::Bind(_));
-        if !alone || !attrs.is_empty() || self.deps.read_or_held(l) {
+        let (bound, PatKind::Bind(name)) = (self.ast.pat(*pat), &self.ast.pat(*pat).kind) else { return None };
+        if b.sites != [*pat] || !attrs.is_empty() || self.deps.read_or_held(l) {
             return None;
         }
         let owned = self.borrows(Head::Let(s)).is_none();
@@ -213,6 +213,12 @@ impl Walker<'_> {
         }
         let span = self.ast.stmt(s).span;
         let word = Span::new(span.file, span.start, span.start + 3);
-        self.text[span.start as usize..].starts_with("let").then(|| Fix::replace("change `let` to `var`", word, "var"))
+        let mut edits = vec![Edit::replace(word, "var")];
+        // `var` is followed by a name, not a pattern: `let (p)` is `var p` (§5.1, R-598).
+        if bound.parens > 0 {
+            edits.push(Edit::delete(Span { end: name.span.start, ..bound.span }));
+            edits.push(Edit::delete(Span { start: name.span.end, ..bound.span }));
+        }
+        self.text[span.start as usize..].starts_with("let").then(|| Fix::new("change `let` to `var`", edits))
     }
 }

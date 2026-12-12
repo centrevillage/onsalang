@@ -214,7 +214,7 @@ impl Walker<'_> {
             (Mode::Borrow, Mode::Inout) => ("borrowed, not `inout`", self.unmark(file, start, "inout")),
             (Mode::Borrow, _) => ("borrowed, not `move`", self.unmark(file, start, "move")),
             (_, Mode::Borrow) => {
-                let head = self.ast.outer_span(a.expr).start;
+                let head = self.ast.expr(a.expr).span.start;
                 ("`inout`; write `inout` before the argument", Fix::insert("add `inout`", file, head, "inout "))
             }
             _ => (

@@ -74,10 +74,10 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    /// `e` as written: the span with its parentheses ([`Ast::outer_span`])
-    /// and the slot they are in.
+    /// `e` as written: its span (with its parentheses) and the slot they
+    /// are in.
     pub(crate) fn written(self, ast: &Ast) -> Spot {
-        Spot { span: ast.outer_span(self.e), slot: self.outer }
+        Spot { span: ast.expr(self.e).span, slot: self.outer }
     }
 
     /// `e` without its parentheses: its own span and its slot in them

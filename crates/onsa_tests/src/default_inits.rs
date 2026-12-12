@@ -68,7 +68,7 @@ pub fn find(text: &str) -> Found {
         let Some(init) = args.get(delay.init_index()) else { continue };
         if args.len() == delay.init_index() + 1 && equals_default(ast, init.expr) {
             let line = map.file(file).line_col(e.span.start).line;
-            let s = ast.outer_span(init.expr);
+            let s = ast.expr(init.expr).span;
             let init = text[s.start as usize..s.end as usize].to_string();
             found.hits.push(Hit { line, call: delay.name(), init });
         }

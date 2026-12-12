@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.5", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, S-1317, S-1316 (§18.1: the candidate is the minimal edit of the tokens that change; §11.5: a `par~` that holds no state is E0812 and the candidate takes the `~` off, a `par` that holds state is
+// E0811 and the candidate puts a `~` after `par`): a `par` or a `par~` that is in a pair of parentheses or in two pairs. The head of the form is the word `par`
+// with its `~` (the first token of the form), not the `(` of the pair: the one edit is at the `~` or right after `par`, and the text after the candidate keeps the pairs (`(par i in 0 ..< 2 { x })[0]`,
+// `((par~ i in 0 ..< 2 { prev~(x) }))[0]`). The two forms without a pair are the same errors. One error per flow (P-01).
+
+pub flow stateless_par_tilde_plain(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0 ..< 2 { x }   //~ E0812
+  v[0]
+}
+
+pub flow stateless_par_tilde_in_a_pair(x: F32 at sample) -> F32 at sample {
+  let v = (par~ i in 0 ..< 2 { x })[0]   //~ E0812
+  v
+}
+
+pub flow stateless_par_tilde_in_two_pairs(x: F32 at sample) -> F32 at sample {
+  let v = ((par~ i in 0 ..< 2 { x }))[0]   //~ E0812
+  v
+}
+
+pub flow stateful_par_plain(x: F32 at sample) -> F32 at sample {
+  let v = par i in 0 ..< 2 { prev~(x) }   //~ E0811
+  v[0]
+}
+
+pub flow stateful_par_in_a_pair(x: F32 at sample) -> F32 at sample {
+  let v = (par i in 0 ..< 2 { prev~(x) })[0]   //~ E0811
+  v
+}
+
+pub flow stateful_par_in_two_pairs(x: F32 at sample) -> F32 at sample {
+  let v = ((par i in 0 ..< 2 { prev~(x) }))[0]   //~ E0811
+  v
+}

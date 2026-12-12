@@ -33,7 +33,7 @@ fn tails_of(src: &str) -> Vec<String> {
 #[test]
 fn the_tails_through_branches_blocks_and_parentheses() {
     let src = "fn f(c: Bool, x: I32, y: I32) -> I32 {\n  (if c { (x) } else { match c { true => { y.a }, false => { return 0 } } })\n}\n";
-    assert_eq!(tails_of(src), ["x", "y.a", "exits"]);
+    assert_eq!(tails_of(src), ["(x)", "y.a", "exits"]);
     let src = "fn f(c: Bool, x: I32) -> I32 {\n  { if c { x } }\n}\n";
     assert_eq!(tails_of(src), ["() of if c { x }"]);
     let src = "fn f(x: I32) -> I32 {\n  { let y = x }\n}\n";
@@ -212,7 +212,7 @@ fn parts(whole: &str, head: Option<&str>) -> (Option<String>, Option<String>) {
 
 #[test]
 fn the_parts_that_are_always_evaluated() {
-    const R: &str = "{ return 1 }";
+    const R: &str = "({ return 1 })";
     for whole in [
         "x + ({ return 1 })",
         "({ return 1 }) + x",

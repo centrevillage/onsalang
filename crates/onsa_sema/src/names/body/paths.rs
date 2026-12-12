@@ -78,23 +78,17 @@ impl<'n> Names<'n> {
     }
 
     /// The node of its last name; none out of an expression.
-    fn node(self) -> Option<ExprId> {
+    pub(super) fn node(self) -> Option<ExprId> {
         self.nodes.get(self.segs.len() - 1).copied()
     }
 
     /// Its span as written ([`NameChain::span`]): that of the node of its
-    /// last name, which has the parentheses of the names before it (`(K).x`)
-    /// and not its own (S-1316); out of an expression, from its first name
-    /// to its last.
+    /// last name, with the parentheses of the names before it (`(K).x`) and
+    /// its own (S-1316: a candidate that takes it off takes them too,
+    /// `(main).other()` is `other()`); out of an expression, from its first
+    /// name to its last.
     pub fn span(self, ast: &Ast) -> Span {
         self.node().map_or_else(|| span_of(self.segs), |e| ast.expr(e).span)
-    }
-
-    /// Its span as written with its own parentheses ([`Ast::outer_span`]):
-    /// a candidate that takes it off takes them too (`(main).other()` is
-    /// `other()`, §3.1).
-    pub fn written(self, ast: &Ast) -> Span {
-        self.node().map_or_else(|| span_of(self.segs), |e| ast.outer_span(e))
     }
 
     /// Where its first `k` names start as written, as the receiver of the
@@ -104,8 +98,8 @@ impl<'n> Names<'n> {
     /// (§3.1, S-1316 (b)).
     pub fn start_before(self, ast: &Ast, k: usize) -> u32 {
         match self.nodes.get(k).map(|&e| &ast.expr(e).kind) {
-            Some(ExprKind::Field { base, .. }) => ast.outer_span(*base).start,
-            _ => self.first(k).written(ast).start,
+            Some(ExprKind::Field { base, .. }) => ast.expr(*base).span.start,
+            _ => self.first(k).span(ast).start,
         }
     }
 
@@ -398,7 +392,7 @@ impl<'a> Walker<'a> {
             return None;
         }
         let slot = inside(self.ast, self.root, *n.nodes.get(at)?)?.slot;
-        let (head, name) = (ty.written(self.ast), segs[at].span);
+        let (head, name) = (ty.span(self.ast), segs[at].span);
         let wraps = slot.wraps(Form::Prefix) || self.text[..head.start as usize].ends_with('-');
         let (open, close) = if wraps { ("(-", ")") } else { ("-", "") };
         let text = format!("{open}{}.{MAX}{close}", self.src(head));

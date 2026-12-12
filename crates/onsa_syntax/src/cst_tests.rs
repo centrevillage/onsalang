@@ -320,11 +320,20 @@ fn the_tree_keeps_the_newlines_that_go_on() {
 
 // ---------------------------------------------------------------- positions
 
-/// Every AST node has the span of the CST node it was made from, but an
-/// operator inside a chain, which spans its operands inside the chain.
+/// Every AST node has the span of the CST node it was made from with the
+/// parentheses written around it (§18.1, S-1317), but an operator inside a
+/// chain, which spans its operands inside the chain; the inside of the
+/// parentheses of an expression is the span of that node.
 fn check_spans(p: &crate::Parsed, name: &str) {
     let cst = &p.cst;
     let (ast, map) = (&p.ast, &p.map);
+    let paren = |n| matches!(cst.kind(n), NodeKind::ParenExpr | NodeKind::ParenType | NodeKind::ParenPat);
+    let written = |mut n| {
+        while let Some(up) = cst.parent(n).filter(|&up| paren(up)) {
+            n = up;
+        }
+        cst.span(n)
+    };
     assert_eq!(map.items.len(), ast.items.len());
     assert_eq!(map.exprs.len(), ast.exprs.len());
     assert_eq!(map.stmts.len(), ast.stmts.len());
@@ -335,21 +344,22 @@ fn check_spans(p: &crate::Parsed, name: &str) {
     }
     for (i, e) in ast.exprs.iter().enumerate() {
         let n = map.exprs[i];
-        let s = cst.span(n);
+        let s = written(n);
         if cst.kind(n) == NodeKind::BinaryExpr && matches!(e.kind, crate::ast::ExprKind::Binary { .. }) {
             assert!(s.start <= e.span.start && e.span.end <= s.end, "{name}: expr {i} inside its chain");
             continue;
         }
         assert_eq!(s, e.span, "{name}: expr {i} ({:?})", cst.kind(n));
+        assert_eq!(cst.span(n), ast.inside(ExprId(i as u32)), "{name}: the inside of expr {i}");
     }
     for (i, s) in ast.stmts.iter().enumerate() {
         assert_eq!(cst.span(map.stmts[i]), s.span, "{name}: stmt {i}");
     }
     for (i, t) in ast.types.iter().enumerate() {
-        assert_eq!(cst.span(map.types[i]), t.span, "{name}: type {i}");
+        assert_eq!(written(map.types[i]), t.span, "{name}: type {i}");
     }
     for (i, q) in ast.pats.iter().enumerate() {
-        assert_eq!(cst.span(map.pats[i]), q.span, "{name}: pat {i}");
+        assert_eq!(written(map.pats[i]), q.span, "{name}: pat {i}");
     }
 }
 
@@ -787,10 +797,11 @@ fn the_tilde_after_a_keyword_is_in_a_node_whose_keyword_takes_it() {
 }
 
 /// The parentheses of an expression are no node (§3.1, S-1316): the tree has
-/// the expression inside, of its own span, and the table their number and the
-/// span of the outermost, which the dump writes back.
+/// the expression inside, of the span with its parentheses (§18.1, S-1317),
+/// and the table their number and the span inside them, which the dump writes
+/// back.
 #[test]
-fn the_parentheses_of_an_expression_are_a_count_and_an_outer_span() {
+fn the_parentheses_of_an_expression_are_a_count_and_an_inner_span() {
     let src = "fn f(a: I32, b: I32) -> I32 {\n  let x = (( a )) + (b * 2)\n  x\n}\n";
     let p = parse(src);
     assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
@@ -802,8 +813,8 @@ fn the_parentheses_of_an_expression_are_a_count_and_an_outer_span() {
         unreachable!()
     };
     assert!(matches!(ast.expr(lhs).kind, ExprKind::Path(_)) && matches!(ast.expr(rhs).kind, ExprKind::Binary { .. }));
-    assert_eq!((text(ast.expr(lhs).span), text(ast.outer_span(lhs))), ("a", "(( a ))"));
-    assert_eq!((text(ast.expr(rhs).span), text(ast.outer_span(rhs))), ("b * 2", "(b * 2)"));
+    assert_eq!((text(ast.expr(lhs).span), text(ast.inside(lhs))), ("(( a ))", "a"));
+    assert_eq!((text(ast.expr(rhs).span), text(ast.inside(rhs))), ("(b * 2)", "b * 2"));
     assert!(ast.parenthesized(lhs) && ast.parenthesized(rhs));
     assert_eq!((ast.parens[&lhs].count, ast.parens[&rhs].count), (2, 1));
     // The operator spans its operands with their parentheses.

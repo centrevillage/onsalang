@@ -36,7 +36,7 @@ fn a_value_of_the_parameter_kinds_is_of_its_stage_through_at_and_one_that_reads_
     x * F32.round_from(q + k) + (((p at (sample / 4)) * 2.0) at sample) + (l at sample) * 2.0
 }";
     let got =
-        stages(src, &["(n at sample) / m", "(a at block) / 2", "(p at (sample / 4)) * 2.0", "(l at sample) * 2.0"]);
+        stages(src, &["(n at sample) / m", "(a at block) / 2", "((p at (sample / 4)) * 2.0)", "(l at sample) * 2.0"]);
     let want = [(Clock::Block, S), (Clock::Init, Clock::Block), (Clock::Block, S4), (S, S)];
     assert_eq!(got, want);
 }
@@ -51,7 +51,7 @@ fn a_conditional_form_is_of_the_clock_of_its_conditions_and_a_let_of_its_stage()
     let t = ((d != 0) at sample) && d > 1
     x * F32.round_from(y + z + w) + (if t { 1.0 } else { 0.0 })
 }";
-    let got = stages(src, &["g", "d != 0", "if (d != 0) at sample { 100 / (d - 1) } else { 0 }", "100 / (d - 1)"]);
+    let got = stages(src, &["g", "(d != 0)", "if (d != 0) at sample { 100 / (d - 1) } else { 0 }", "100 / (d - 1)"]);
     assert_eq!(got, [(Clock::Block, S), (Clock::Block, Clock::Block), (S, S), (Clock::Block, Clock::Block)]);
     let got = stages(src, &["if g { 1 } else { 2 }", "match (o at sample) { Some(v) => v, None => 0 }"]);
     assert_eq!(got, [(S, S), (S, S)]);

@@ -543,7 +543,7 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
             // line breaks made LF (a CR LF is one line break, §2.5, as `onsa
             // fmt` makes it; S-284). A lone CR is E0001 (§2.5) only from
             // W3-04; until then one can stay in the message as written.
-            let src = cx.src(cx.ast.outer_span(*e)).replace("\r\n", "\n");
+            let src = cx.src(cx.ast.expr(*e).span).replace("\r\n", "\n");
             let msg = lw.msg(&format!("assert {src}"));
             let not = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(c)));
             let then = Block {

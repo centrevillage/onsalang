@@ -1,0 +1,36 @@
+// onsa.toml
+// [test]
+// spec = ["§2.4", "§11.2", "§11.3", "§18.1"]
+
+// W8-18 C4/t, S-1317 (§18.1: the range of an expression, a type or a pattern is its written text, and the pair of parentheses around it is part of it): the value type of an input or an output of a flow that is in a
+// pair of parentheses (§2.4: a pair around the whole type only groups) and has no clock after it (§11.3: "flow の入力と出力には `at` が必須" and `at init`, `at block` or `at sample` after the type, E0810). The error is on
+// the type that has no clock, and the text of the type in a pair is from the `(` (the marker `@` is the column of the first `(`, in two pairs the column of the outer one). A flow whose types have their clocks in the
+// pairs is no error (`pub flow ok_in_pairs`). One error per flow (P-01).
+
+pub flow no_clock_on_an_input_plain(x: F32) -> F32 at sample {   //~ E0810 @40
+  x
+}
+
+pub flow no_clock_on_an_input_in_a_pair(x: (F32)) -> F32 at sample {   //~ E0810 @44
+  x
+}
+
+pub flow no_clock_on_an_input_in_two_pairs(x: ((F32))) -> F32 at sample {   //~ E0810 @47
+  x
+}
+
+pub flow no_clock_on_the_output_plain(x: F32 at sample) -> F32 {   //~ E0810 @60
+  x
+}
+
+pub flow no_clock_on_the_output_in_a_pair(x: F32 at sample) -> (F32) {   //~ E0810 @64
+  x
+}
+
+pub flow no_clock_on_the_output_in_two_pairs(x: F32 at sample) -> ((F32)) {   //~ E0810 @67
+  x
+}
+
+pub flow ok_in_pairs(x: (F32) at sample) -> ((F32)) at sample {
+  x
+}

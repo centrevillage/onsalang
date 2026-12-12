@@ -24,7 +24,7 @@ impl<'a> Checker<'a> {
     fn item(&self, b: &Block, k: usize) -> Option<Span> {
         match b.stmts.get(k) {
             Some(&s) => Some(self.ast.stmt(s).span),
-            None => b.tail.filter(|_| k == b.stmts.len()).map(|t| self.ast.outer_span(t)),
+            None => b.tail.filter(|_| k == b.stmts.len()).map(|t| self.ast.expr(t).span),
         }
     }
 
@@ -53,7 +53,7 @@ impl<'a> Checker<'a> {
         if matches!(ty, Ty::Error) || t == self.unit() {
             return Ok(());
         }
-        let span = self.ast.outer_span(e);
+        let span = self.ast.expr(e).span;
         let msg = if matches!(ty, Ty::Var(_)) && self.infer.lit_of(&self.a.types, t).is_none() {
             "the type of this statement is not decided to be `()` here; a statement gives no value (§6.1)".to_string()
         } else {
@@ -101,7 +101,7 @@ impl<'a> Checker<'a> {
         if !on_the_left {
             return None;
         }
-        let (at, end, x_at) = (self.expr(last).span, self.ast.outer_span(a).end, self.ast.outer_span(x));
+        let (at, end, x_at) = (self.expr(last).span, self.ast.expr(a).span.end, self.ast.expr(x).span);
         let fix =
             self.join_edits("join it to the line before", end, at, Span { start: self.ast.token(last).end, ..x_at });
         let patch = Patch::Operand(id, Block { stmts: b.stmts[..i].to_vec(), tail: Some(last) }, last, a);
@@ -167,7 +167,7 @@ impl<'a> Checker<'a> {
     /// whole initializer `init` diverges (§7, S-268).
     pub(super) fn never_bound(&mut self, binding: Span, init: ExprId) -> Stop {
         let (id, b, i) = self.open_block();
-        let value = self.ast.outer_span(init);
+        let value = self.ast.expr(init).span;
         let msg = "this is never bound: its initializer does not come back (§7)";
         let d = Diagnostic::new(Stage::Types, Code::E0503, binding, msg).with_found(self.src(binding));
         let d = d.with_note(value, "this does not come back");
@@ -208,7 +208,7 @@ impl<'a> Checker<'a> {
         if !fits {
             return None;
         }
-        let at = self.ast.outer_span(x);
+        let at = self.ast.expr(x).span;
         let fix = self.join_edits("join it to the `return`", stmt.span.end, at, at);
         let patch = Patch::Joined(id, Block { stmts: b.stmts.clone(), tail: None }, b.stmts[i], x);
         Some(Try { fix, patch })

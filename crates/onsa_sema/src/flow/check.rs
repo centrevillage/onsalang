@@ -515,13 +515,13 @@ impl<'a> Checker<'a> {
                         ExprKind::Path(p) => p.span,
                         _ => onsa_diag::internal::bug(Some(span), "a delay whose callee is no name"),
                     };
-                    let length = Span::new(span.file, self.ast.outer_span(saved).end, self.ast.outer_span(n_expr).end);
+                    let length = Span::new(span.file, self.ast.expr(saved).span.end, self.ast.expr(n_expr).span.end);
                     let edits = if self.src(name) == Delay::Fixed.name() {
                         vec![Edit::replace(name, Delay::Prev.name()), Edit::delete(length)]
                     } else {
                         // Not written as the bare name: the whole call is written again.
-                        let mut shown = vec![self.src(self.ast.outer_span(saved))];
-                        shown.extend(init_expr.map(|i| self.src(self.ast.outer_span(i))));
+                        let mut shown = vec![self.src(self.ast.expr(saved).span)];
+                        shown.extend(init_expr.map(|i| self.src(self.ast.expr(i).span)));
                         vec![Edit::replace(span, format!("{}~({})", Delay::Prev.name(), shown.join(", ")))]
                     };
                     self.flow_hold(

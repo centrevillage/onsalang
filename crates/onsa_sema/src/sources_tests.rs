@@ -85,7 +85,7 @@ fn leaves_of(body: &str) -> Vec<String> {
 #[test]
 fn a_place_through_parentheses_is_its_own_leaf() {
     // The parentheses are no node (S-1316): the argument is the place.
-    assert_eq!(leaves_of("bs((a))"), ["place a | arg a | tail a | at a"]);
+    assert_eq!(leaves_of("bs((a))"), ["place (a) | arg (a) | tail (a) | at (a)"]);
     assert_eq!(leaves_of("bs(mk())"), ["value mk() | arg mk() | tail mk() | at mk()"]);
 }
 
@@ -97,7 +97,7 @@ fn the_tails_of_the_argument() {
         leaves_of(b),
         [
             "place a | arg if c { a } else { (b) } | tail a | at a",
-            "place b | arg if c { a } else { (b) } | tail b | at b"
+            "place (b) | arg if c { a } else { (b) } | tail (b) | at (b)"
         ]
     );
     let m = "bs(match c { true => { if d { a } else { b } }, false => panic(\"x\") })";
@@ -170,7 +170,7 @@ fn the_places_written() {
         with_arg(body, |cx, e, text| written(cx, e).map(|xs| xs.into_iter().map(text).collect::<Vec<_>>()))
     };
     assert_eq!(w("bs(a.slice(0, 2).slice(1, 2))"), Some(vec!["a".to_string()]));
-    assert_eq!(w("pl([a, (b)])"), Some(vec!["a".to_string(), "b".to_string()]));
+    assert_eq!(w("pl([a, (b)])"), Some(vec!["a".to_string(), "(b)".to_string()]));
     assert_eq!(w("bs(if c { a } else { b })"), None);
     assert_eq!(w("bs((if c { a } else { b }).slice(0, 1))"), None);
     assert_eq!(w("bs(pair.In { l: a, r: b }.r)"), None);

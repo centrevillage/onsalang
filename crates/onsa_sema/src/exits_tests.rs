@@ -102,7 +102,7 @@ pub fn f(q: U32) -> [U32; 2] {
     };
     use onsa_syntax::ast::ExprKind;
     let pars = texts(src, kind(Some(true))).1;
-    assert_eq!(pars.iter().map(|s| &s[..9]).collect::<Vec<_>>(), ["par i in ", "par j in "]);
+    assert_eq!(pars.iter().map(|s| &s[..9]).collect::<Vec<_>>(), ["(par j in", "par i in "]);
     assert_eq!(texts(src, kind(Some(false))).1, ["fn(x: U32) -> U32 { (par j in 0 ..< 1 { x + j + q })[0] }"]);
     // Every entry is one.
     assert_eq!(texts(src, kind(None)).1, Vec::<String>::new());

@@ -52,7 +52,7 @@ fn the_largest_slow_subexpression_is_hoisted_and_its_names_are_read_at_its_stage
     let src = "pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
   x * (half(level) * 2.0 + 1.0)
 }";
-    assert_eq!(hoists(src), [one("_out._hoist_0", B, "half(level) * 2.0 + 1.0")]);
+    assert_eq!(hoists(src), [one("_out._hoist_0", B, "(half(level) * 2.0 + 1.0)")]);
     let (a, _) = flow(src);
     let f = info(&a);
     let level = f.inputs[1];
@@ -91,7 +91,7 @@ fn a_call_that_is_not_rt_is_hoisted_to_init_with_what_holds_it_at_block() {
         hoists(src),
         [
             one("h._hoist_0", I, "make(a)"),
-            one("_out._hoist_0", B, "make(a) * level"),
+            one("_out._hoist_0", B, "(make(a) * level)"),
             one("_out._hoist_1", I, "make(a)")
         ]
     );
@@ -128,16 +128,16 @@ fn conditions_decided_at_init_or_block_guard_the_fields_under_them() {
         guarded(src),
         [
             g("p._hoist_0", B, false, "level > 0.5"),
-            g("p._hoist_1", B, true, "level * 2.0"),
+            g("p._hoist_1", B, true, "(level * 2.0)"),
             g("q._hoist_0", B, false, "level > 0.5"),
             g("q._hoist_1", B, true, "level * 2.0"),
-            g("r._hoist_0", B, true, "level * 3.0"),
+            g("r._hoist_0", B, true, "(level * 3.0)"),
             g("s._hoist_0", I, false, "a > 0.0"),
-            g("s._hoist_1", B, true, "level + a"),
-            g("s._hoist_2", I, true, "a * 2.0"),
+            g("s._hoist_1", B, true, "(level + a)"),
+            g("s._hoist_2", I, true, "(a * 2.0)"),
             g("t._hoist_0", B, false, "level > 0.5"),
-            g("t._hoist_1", B, true, "a * 3.0"),
-            g("u.par_0._hoist_0", B, false, "level * 4.0"),
+            g("t._hoist_1", B, true, "(a * 3.0)"),
+            g("u.par_0._hoist_0", B, false, "(level * 4.0)"),
         ]
     );
 }
@@ -167,7 +167,7 @@ fn a_guarded_field_reads_its_conditions_and_the_bindings_of_its_arm_at_its_stage
   let r = match o { Some(v) => v * k + x, None => x }
   r + (if on { x * (k * 2.0) } else { x })
 }";
-    assert_eq!(guarded(src), [g("r._hoist_0", B, true, "v * k"), g("_out._hoist_0", B, true, "k * 2.0")]);
+    assert_eq!(guarded(src), [g("r._hoist_0", B, true, "v * k"), g("_out._hoist_0", B, true, "(k * 2.0)")]);
     let (a, _) = flow(src);
     let f = info(&a);
     let on = f.inputs[3];
@@ -202,8 +202,8 @@ pub flow f(x: F32 at sample, n: I32 at block) -> F32 at sample {
     // one of a literal, a name or a field of one (`{ 1.0 }`, `{ (PAIR.1) }`)
     // is not computed.
     let want = [
-        ("1.0 / 3.0".to_string(), None, Cond::Const),
-        ("2.0 / 3.0".to_string(), None, Cond::Late),
+        ("(1.0 / 3.0)".to_string(), None, Cond::Const),
+        ("(2.0 / 3.0)".to_string(), None, Cond::Late),
         // The tail of the block of a value only (its body).
         ("panic(\"bad n\")".to_string(), Some(B), Cond::Block),
     ];
@@ -216,7 +216,7 @@ fn the_arguments_of_a_node_are_roots_of_their_let() {
   let k = prev~((level * 2.0) at sample)
   k + x
 }";
-    assert_eq!(hoists(src), [one("k._hoist_0", B, "level * 2.0")]);
+    assert_eq!(hoists(src), [one("k._hoist_0", B, "(level * 2.0)")]);
 }
 
 /// §11.6: numbered per `let` in the order of the starts; §12.4: after the
@@ -264,13 +264,13 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block, n: I32 at bloc
     assert_eq!(
         guarded(src),
         [
-            g("m._hoist_0", B, false, "level + 1.0"),
+            g("m._hoist_0", B, false, "(level + 1.0)"),
             g("saws._hoist_0", I, false, "make(F32.round_from(i))"),
-            g("saws._hoist_1", I, false, "a * 2.0"),
+            g("saws._hoist_1", I, false, "(a * 2.0)"),
             g("w.par_0.par_0._hoist_0", I, false, "make(F32.round_from(i + j))"),
             g("c.par_0._hoist_0", B, false, "n != 0"),
             g("c.par_0._hoist_1", B, true, "F32.round_from(100 / n)"),
-            g("_out.par_0._hoist_0", B, false, "level * 3.0"),
+            g("_out.par_0._hoist_0", B, false, "(level * 3.0)"),
         ]
     );
     let (a, _) = flow(src);
@@ -319,7 +319,10 @@ fn the_guards_of_a_match_tilde_are_guarded_and_its_arm_bodies_are_not() {
   let r = match~ n { 0 if level * 2.0 > 1.0 => prev~(x) * (level * 3.0), _ => prev~(x) }
   r
 }";
-    assert_eq!(guarded(src), [g("r._hoist_0", B, true, "level * 2.0 > 1.0"), g("r._hoist_1", B, false, "level * 3.0")]);
+    assert_eq!(
+        guarded(src),
+        [g("r._hoist_0", B, true, "level * 2.0 > 1.0"), g("r._hoist_1", B, false, "(level * 3.0)")]
+    );
 }
 
 /// S-1158 (c): a computed part and a node with no name of a tick slower
@@ -340,11 +343,11 @@ fn a_computed_part_and_a_node_of_a_slow_tick_have_fields_at_the_tick() {
     assert_eq!(
         guarded(src),
         [
-            g("y._hoist_0", t4, false, "a * 2.0"),
+            g("y._hoist_0", t4, false, "(a * 2.0)"),
             g("y._hoist_1", t8, false, "prev~(p at (sample / 8))"),
             g("z._hoist_0", I, false, "k > 0"),
-            g("z._hoist_1", t4, true, "a + 1.0"),
-            g("z._hoist_2", B, true, "p * 2.0"),
+            g("z._hoist_1", t4, true, "(a + 1.0)"),
+            g("z._hoist_2", B, true, "(p * 2.0)"),
         ]
     );
     let (a, _) = flow(src);
@@ -414,10 +417,10 @@ fn a_part_of_an_event_is_in_a_field_of_its_stage_and_its_names_are_not() {
     assert_eq!(of("v * x + m.note + (v at sample)"), [one(&h(0), m, "m.note")]);
     assert_eq!(of("if g { m.note } else { v }"), [one(&h(0), m, "m.note")]);
     // S-1210's: an `at` of a slower tick is kept at the tick, of what is kept at the event.
-    assert_eq!(of("(v at (sample / 4)) at sample"), [one(&h(0), s4, "v at (sample / 4)")]);
-    let two = [one(&h(0), s4, "half(v) at (sample / 4)"), one(&h(1), v, "half(v)")];
+    assert_eq!(of("(v at (sample / 4)) at sample"), [one(&h(0), s4, "(v at (sample / 4))")]);
+    let two = [one(&h(0), s4, "(half(v) at (sample / 4))"), one(&h(1), v, "half(v)")];
     assert_eq!(of("(half(v) at (sample / 4)) at sample"), two);
-    assert_eq!(of("((v at (sample / 4)) * 2.0) at sample"), [one(&h(0), s4, "(v at (sample / 4)) * 2.0")]);
+    assert_eq!(of("((v at (sample / 4)) * 2.0) at sample"), [one(&h(0), s4, "((v at (sample / 4)) * 2.0)")]);
     assert_eq!(of("let w = v at (sample / 4)\n  w at sample"), []);
     // The node of an event.
     assert_eq!(of("prev~(v) * x"), [one(&h(0), v, "prev~(v)")]);

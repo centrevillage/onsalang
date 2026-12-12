@@ -156,24 +156,24 @@ fn a_part_under_a_condition_of_a_later_stage_is_no_part_of_the_stage() {
 fn a_condition_that_a_stage_decides_is_decided_there_and_the_branch_it_chooses_is_under_it() {
     // §11.3: `j > 2` is of `block`, and `block` decides it; `k * 2` is chosen by it (the `then` branch), and a part of `block`. The `else` branch has none.
     let src = "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> U32 at sample { if j > 2 { (k * 2) + x } else { x } }";
-    assert_eq!(plan_of(src, 0, block), ["part j > 2", "decide cond", "part k * 2 @If+"]);
+    assert_eq!(plan_of(src, 0, block), ["part j > 2", "decide cond", "part (k * 2) @If+"]);
 }
 
 #[test]
 fn the_right_side_of_and_is_under_the_left_side_true() {
     let src =
         "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> Bool at sample { (j > 2) && ((k * 2) > x) }";
-    assert_eq!(plan_of(src, 0, block), ["part j > 2", "decide cond", "part k * 2 @Short+"]);
+    assert_eq!(plan_of(src, 0, block), ["part (j > 2)", "decide cond", "part (k * 2) @Short+"]);
     let or =
         "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> Bool at sample { (j > 2) || ((k * 2) > x) }";
-    assert_eq!(plan_of(or, 0, block), ["part j > 2", "decide cond", "part k * 2 @Short-"]);
+    assert_eq!(plan_of(or, 0, block), ["part (j > 2)", "decide cond", "part (k * 2) @Short-"]);
 }
 
 #[test]
 fn a_constant_condition_is_decided_at_a_stage_that_makes_a_part_under_it() {
     // S-888 (c'): `1 > 0` is decided before `init`; the stage that makes `k * 2` under it reads it (a `Decide`), and a stage that makes nothing under it does not.
     let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { if 1 > 0 { (k * 2) + x } else { x } }";
-    assert_eq!(plan_of(src, 0, block), ["decide cond", "part k * 2 @If+"]);
+    assert_eq!(plan_of(src, 0, block), ["decide cond", "part (k * 2) @If+"]);
     assert_eq!(plan_of(src, 0, init), Vec::<String>::new());
 }
 
@@ -190,7 +190,7 @@ fn a_part_chosen_by_a_condition_that_reads_a_caret_name_is_late_whatever_stage_t
         plan_of(src, 0, block),
         [
             "part { 100 / (bl - 5) } @If+ late",
-            "part 100 / (bl - 6)",
+            "part (100 / (bl - 6))",
             "work prev~((if ^hi > 3 { 100 / (bl - 5) } else { x }) + (100 / (bl - 6)) + x)"
         ]
     );
@@ -206,10 +206,10 @@ fn the_arms_of_a_match_are_under_the_guards_before_them() {
             "decide object",
             "part v > 5 @Guard0",
             "decide arm0 @Guard0",
-            "part 100 / (v - 6) @Arm0",
+            "part (100 / (v - 6)) @Arm0",
             "decide arm1",
             "decide arm2",
-            "part bl * 2 @Arm2"
+            "part (bl * 2) @Arm2"
         ]
     );
 }
@@ -229,8 +229,8 @@ fn a_match_tilde_arm_is_chosen_by_no_condition_and_a_part_that_reads_its_binding
         [
             "decide object",
             "part ^hb > 5 @Guard0 late",
-            "part 100 / (v - 12) @Binds0 late",
-            "part 100 / (bl - 12) @Binds0",
+            "part (100 / (v - 12)) @Binds0 late",
+            "part (100 / (bl - 12)) @Binds0",
             "work prev~((100 / (v - 12)) + x + (100 / (bl - 12))) @Binds0",
             "work prev~(x) @Binds1",
             "work prev~((match~ bl { v if ^hb > 5 => prev~((100 / (v - 12)) + x + (100 / (bl - 12))), _ => prev~(x) }) + x)"
@@ -248,11 +248,11 @@ fn p3_a_binding_that_a_guard_of_a_later_arm_chooses_is_late_in_the_arm_before() 
   q + (hb - hb)
 }";
     let plan = plan_of(src, 0, block);
-    assert!(plan.contains(&"part 100 / (v - 12) @Binds0 late".to_string()), "{plan:?}");
-    assert!(plan.contains(&"part 100 / (bl - 13)".to_string()), "{plan:?}");
+    assert!(plan.contains(&"part (100 / (v - 12)) @Binds0 late".to_string()), "{plan:?}");
+    assert!(plan.contains(&"part (100 / (bl - 13))".to_string()), "{plan:?}");
     let pos = |t: &str| plan.iter().position(|p| p == t);
     assert!(
-        pos("part 100 / (v - 12) @Binds0 late") < pos("part 100 / (bl - 13)"),
+        pos("part (100 / (v - 12)) @Binds0 late") < pos("part (100 / (bl - 13))"),
         "the part of the arm is written first: {plan:?}"
     );
 }
@@ -317,10 +317,10 @@ fn the_conditions_of_an_if_tilde_are_decided_one_by_one_and_every_branch_is_unde
             "decide link0",
             "part k > 1 @Link1",
             "decide link1 @Link1",
-            "part k * 2",
+            "part (k * 2)",
             "work prev~(x + (k * 2))",
             "work prev~(x)",
-            "part k * 3",
+            "part (k * 3)",
             "work prev~(x + (k * 3))"
         ]
     );
@@ -332,7 +332,7 @@ fn the_body_of_a_par_tilde_is_the_items_for_each_replica() {
   let q = par~ i in 0 ..< 2 { prev~((k * 2) + x) }
   q[0] + q[1]
 }";
-    assert_eq!(plan_of(src, 0, block), ["par { part k * 2; work prev~((k * 2) + x) }"]);
+    assert_eq!(plan_of(src, 0, block), ["par { part (k * 2); work prev~((k * 2) + x) }"]);
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn the_operands_before_a_call_with_work_are_kept_until_its_work_is_done() {
     let src = "flow g(y: U32 at sample) -> U32 at sample { prev~(y) }
 flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { (k * 2) + g~(x) }";
     let plans = plans_of(src, 0, block, true);
-    assert_eq!(plans, [["part k * 2", "keep 0", "work g~(x)", "forget"]]);
+    assert_eq!(plans, [["part (k * 2)", "keep 0", "work g~(x)", "forget"]]);
 }
 
 #[test]

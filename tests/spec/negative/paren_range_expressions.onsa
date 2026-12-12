@@ -1,0 +1,68 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§4.7", "§18.1"]
+
+// W8-18 C4/t, S-1317 (§18.1: the range of an expression is its written text, and the pair of parentheses around it is part of it: `let y: U32 = (true)` is an E0401 of `(true)`; §3.1: the pair only groups, it
+// is no part of the value): the E0401 of an expression of another type than the one that is expected, in every position that expects a type: an initializer with an annotation, a `return` and the value of a function, an
+// argument, the right of an assignment, a field of a literal. The expression in a pair (a literal, a name, a sum) and in two pairs: the text is from the first `(` that is not the call's own, and the marker `@` is the column of it; the form with
+// no pair is the same error at the expression. A pair that is the call's own (`take(true)`, `take((true))`) is not a pair of the argument: its first `(` is the one after the name of the callee, and the pair of the argument is
+// the second. One error per function (P-01).
+
+pub struct P {
+  n: U32,
+}
+
+pub fn take(n: U32) -> U32 {
+  n
+}
+
+pub fn let_literal_plain() -> U32 {
+  let y: U32 = true   //~ E0401 @16
+  y
+}
+
+pub fn let_literal_in_a_pair() -> U32 {
+  let y: U32 = (true)   //~ E0401 @16
+  y
+}
+
+pub fn let_literal_in_two_pairs() -> U32 {
+  let y: U32 = ((true))   //~ E0401 @16
+  y
+}
+
+pub fn let_name_in_a_pair(k: Bool) -> U32 {
+  let y: U32 = (k)   //~ E0401 @16
+  y
+}
+
+pub fn let_sum_in_a_pair(k: Bool) -> U32 {
+  let y: U32 = (k && true)   //~ E0401 @16
+  y
+}
+
+pub fn value_of_the_function_in_a_pair() -> U32 {
+  (true)   //~ E0401 @3
+}
+
+pub fn return_in_a_pair() -> U32 {
+  return (true)   //~ E0401 @10
+}
+
+pub fn argument_in_a_pair() -> U32 {
+  take((true))   //~ E0401 @8
+}
+
+pub fn argument_plain() -> U32 {
+  take(true)   //~ E0401 @8
+}
+
+pub fn assignment_in_a_pair() -> U32 {
+  var y: U32 = 0
+  y = (true)   //~ E0401 @7
+  y
+}
+
+pub fn field_in_a_pair() -> P {
+  P { n: (true) }   //~ E0401 @10
+}

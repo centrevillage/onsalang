@@ -1,0 +1,44 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§11.2", "§18.1"]
+// fixes = 2
+
+// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change; a candidate leaves no error of its stage): `^name` of a name that is visible already is E0020 (§11.2: "遅延の第 1 引数の中では、
+// 修正候補は `^` を外すこと（値は同じ）。外では ... `y` と `prev~(y)` を並べる"). The reference in a pair or in two pairs (§3.1: the `^` is part of the name, and the pair around the reference only groups it): inside the
+// first argument of a delay the one candidate takes the `^` off and leaves the pairs (`prev~((y))`), outside it there are two, `(y) + x` and `(prev~(y)) + x`. The `^` is the first token of the reference, the
+// `(` of the pair before it is not. One error per flow (P-01).
+
+pub flow in_a_delay_plain(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  prev~(y)   //~ E0020
+}
+
+pub flow in_a_delay_in_a_pair(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  prev~((y))   //~ E0020
+}
+
+pub flow in_a_delay_in_two_pairs(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  prev~(((y)))   //~ E0020
+}
+
+pub flow in_an_operand_in_a_delay(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  prev~((y) * 2.0)   //~ E0020
+}
+
+pub flow outside_a_delay_plain(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  y + x   //~ E0020
+}
+
+pub flow outside_a_delay_in_a_pair(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  (y) + x   //~ E0020
+}
+
+pub flow outside_a_delay_in_two_pairs(x: F32 at sample) -> F32 at sample {
+  let y = x * 0.5
+  ((y)) + x   //~ E0020
+}

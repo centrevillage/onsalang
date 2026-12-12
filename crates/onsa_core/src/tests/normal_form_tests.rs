@@ -114,7 +114,7 @@ fn a_form_or_a_write_is_at_a_statement_only() {
         Rule::V09,
         "a `let`",
         false,
-        "if",
+        "(if",
     );
     assert!(e[0].error.message.contains(form), "{e:#?}");
     let k = "  var k = x\n";
@@ -132,7 +132,7 @@ fn a_form_or_a_write_is_at_a_statement_only() {
     rejected(&ix, Rule::V09, "an assignment", false, "bump");
     let end =
         fun("c: Bool", "U32", "  var s = 0\n  for i in 0 ..< (if c { 1 } else { 2 }) {\n    s = s +% i\n  }\n  s");
-    rejected(&end, Rule::V09, "the ends of a `for`", false, "if");
+    rejected(&end, Rule::V09, "the ends of a `for`", false, "(if");
     let el = fun("c: Bool", "U32", "  let t = (if c { mkp(1) } else { mkp(2) }, 3)\n  t.1");
     rejected(&el, Rule::V09, "a `let`", false, "if");
 }
@@ -715,7 +715,7 @@ fn the_count_goes_on_after_a_panic_shows_its_values() {
 #[test]
 fn a_right_operand_ends_with_its_node() {
     let body = fun("a: U32, c: Bool", "U32", "  let b = c && a > 0\n  let t = 1 ^ (if b { 1 } else { 2 })\n  t");
-    rejected(&body, Rule::V09, "a `let`", false, "if");
+    rejected(&body, Rule::V09, "a `let`", false, "(if");
 }
 
 /// V-30 of a call that writes through a local of a view the table does

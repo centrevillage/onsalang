@@ -95,7 +95,7 @@ pub flow at_slower_over_instance_argument(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow effect_inside_at_slower(x: F32 at sample) -> F32 at sample {
-  let a = (noisy(x)) at block                                    //~ E0805 @12
+  let a = (noisy(x)) at block                                    //~ E0805 @11
   x
 }
 

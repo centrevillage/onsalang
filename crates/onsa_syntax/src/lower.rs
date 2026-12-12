@@ -211,7 +211,7 @@ impl<'a> Lower<'a> {
     fn add_type(&mut self, n: NodeId, kind: TypeKind) -> TypeId {
         self.map.types.push(n);
         let span = self.span(n);
-        self.ast.add_type(TypeExpr { span, kind, parens: 0 })
+        self.ast.add_type(TypeExpr { span, kind, parens: 0, inside: span })
     }
 
     fn add_pat(&mut self, n: NodeId, kind: PatKind) -> PatId {
@@ -227,7 +227,8 @@ impl<'a> Lower<'a> {
             // `(T)` is `T` (§2.4, R-43); the parentheses are kept for fmt.
             NodeKind::ParenType => {
                 let t = self.first_type(n).unwrap_or_else(|| self.bug(n, "a type"));
-                self.ast.types[t.index()].parens += 1;
+                let (span, ty) = (self.span(n), &mut self.ast.types[t.index()]);
+                (ty.parens, ty.span) = (ty.parens + 1, span);
                 return t;
             }
             NodeKind::PathType => {
@@ -286,7 +287,8 @@ impl<'a> Lower<'a> {
             NodeKind::ParenPat => {
                 let c = self.of_class(n, Class::Pat).into_iter().next().unwrap_or_else(|| self.bug(n, "a pattern"));
                 let p = self.pat(c);
-                self.ast.pats[p.index()].parens += 1;
+                let (span, pat) = (self.span(n), &mut self.ast.pats[p.index()]);
+                (pat.parens, pat.span) = (pat.parens + 1, span);
                 return p;
             }
             NodeKind::WildPat => PatKind::Wild,

@@ -282,13 +282,13 @@ fn a_panic_is_the_fault_at_the_expression() {
 fn the_operands_are_evaluated_from_the_left() {
     // §3.5: the first expression that panics is reported. Both divisions panic; the left one is reported.
     let both = |a, b, c, d| panicky("both", vec![("a", i32v(a)), ("b", i32v(b)), ("c", i32v(c)), ("d", i32v(d))]);
-    assert_eq!(panic_at(&both(1, 0, 1, 0), PANICKY), (PanicKind::DivZero, "a / b".to_string()));
+    assert_eq!(panic_at(&both(1, 0, 1, 0), PANICKY), (PanicKind::DivZero, "(a / b)".to_string()));
     // Only the right one panics: it is reported (and the left, 4 / 2, is not the panic).
-    assert_eq!(panic_at(&both(4, 2, 1, 0), PANICKY), (PanicKind::DivZero, "c / d".to_string()));
+    assert_eq!(panic_at(&both(4, 2, 1, 0), PANICKY), (PanicKind::DivZero, "(c / d)".to_string()));
     assert!(is(&both(4, 2, 9, 3), &i32v(5)));
     // The left `a + 1` overflows (an overflow) and the right `100 / d` divides by zero: the left comes first.
     let r = panicky("order", vec![("a", i32v(i32::MAX.into())), ("d", i32v(0))]);
-    assert_eq!(panic_at(&r, PANICKY), (PanicKind::Overflow, "a + 1".to_string()));
+    assert_eq!(panic_at(&r, PANICKY), (PanicKind::Overflow, "(a + 1)".to_string()));
 }
 
 #[test]

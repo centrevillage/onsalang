@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// spec = ["§8.1", "§10", "§12.2", "§18.1"]
+// fixes = 1
+//
+// [[test.fix]]
+// at = "65:11"
+// code = "E0601"
+// candidate = 1
+// leaves = ["66:27 E0601"]
+//
+// [[test.fix]]
+// at = "70:11"
+// code = "E0601"
+// candidate = 1
+// leaves = ["71:29 E0601"]
+
+// W8-18 C4/t, S-1317 (§18.1: the range of an expression is its written text, with its parentheses; a note that shows how to write the anonymous function is made of the tokens of the form, `fn` and the head, and a
+// candidate is the minimal edit): an anonymous function that is in a pair of parentheses, where a use of `Alloc` that its row does not hold is an E0601 (§8.1: the position is the first use of the anonymous function,
+// and the note is at the word `fn` of the anonymous function: the row of the function type that is expected, `rt` by the type expected, or the empty row when no type is expected). The pair of parentheses is not part of
+// the head: a note at `(fn` or a candidate that writes `uses {Alloc}` after the `(` is a different text. The function that has a use of its own before the anonymous function has the E0601 of the use with the
+// candidate that inserts ` uses {Alloc}` into the signature, whether the anonymous function is in a pair or not. One error per function (P-01).
+
+pub fn mk(n: U32) -> U32 uses {Alloc} { n }
+
+pub fn ap(f: fn(U32) -> U32, x: U32) -> U32 { f.(x) }
+
+pub rt fn ap_r(f: rt fn(U32) -> U32, x: U32) -> U32 { f.(x) }
+
+pub fn bound_with_no_type_plain(n: U32) -> U32 uses {Alloc} {
+  let l = fn(y: U32) -> U32 { mk(y) }   //~ E0601 @31
+  l.(n)
+}
+
+pub fn pure_position_plain(n: U32) -> U32 uses {Alloc} {
+  ap(fn(y: U32) -> U32 { mk(y) }, n)   //~ E0601 @26
+}
+
+pub fn rt_position_plain(n: U32) -> U32 uses {Alloc} {
+  ap_r(fn(y: U32) -> U32 { mk(y) }, n)   //~ E0601 @28
+}
+
+pub fn called_on_the_spot_in_a_pair(n: U32) -> U32 uses {Alloc} {
+  (fn(y: U32) -> U32 { mk(y) }).(n)   //~ E0601 @24
+}
+
+pub fn bound_with_no_type_in_a_pair(n: U32) -> U32 uses {Alloc} {
+  let l = (fn(y: U32) -> U32 { mk(y) })   //~ E0601 @32
+  l.(n)
+}
+
+pub fn pure_position_in_a_pair(n: U32) -> U32 uses {Alloc} {
+  ap((fn(y: U32) -> U32 { mk(y) }), n)   //~ E0601 @27
+}
+
+pub fn pure_position_in_two_pairs(n: U32) -> U32 uses {Alloc} {
+  ap(((fn(y: U32) -> U32 { mk(y) })), n)   //~ E0601 @28
+}
+
+pub fn rt_position_in_a_pair(n: U32) -> U32 uses {Alloc} {
+  ap_r((fn(y: U32) -> U32 { mk(y) }), n)   //~ E0601 @29
+}
+
+pub fn use_of_the_function_before_the_closure_in_a_pair(n: U32) -> U32 {
+  let b = mk(n)   //~ E0601 @11
+  ap((fn(y: U32) -> U32 { mk(y) }), b)
+}
+
+pub fn use_of_the_function_before_the_rt_closure_in_a_pair(n: U32) -> U32 {
+  let b = mk(n)   //~ E0601 @11
+  ap_r((fn(y: U32) -> U32 { mk(y) }), b)
+}

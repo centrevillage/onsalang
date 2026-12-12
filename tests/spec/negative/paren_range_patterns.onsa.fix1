@@ -1,0 +1,51 @@
+// onsa.toml
+// [test]
+// spec = ["§2.4", "§4.7", "§7", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, S-1317 (§18.1: the range of a diagnostic on an expression, a type or a pattern is its written text, and the pair of parentheses around it is part of it: `let y: U32 = (true)` is an
+// E0401 of `(true)`): the pattern that a pair of parentheses holds. §7: an initializer that does not come back (`{ return 1 }`) leaves the binding never bound, and the E0503 is on the pattern; the pattern
+// `(p, q)` in one pair or two is the text from its first `(` (the pattern alone is `(p, q)`, a tuple, and the pair around it is a pair of the grouping, §2.4). The E0401 of a pattern of another type is on
+// the pattern, `(Some(y))` against an `I32` is the text from its `(`, in two pairs too. The marker `@` is the column of the first `(` of the text of the pattern. The candidate of the E0503 of a `let`
+// keeps the initializer as a statement and leaves no pattern (`fixes = 1`). One error per function (P-01).
+
+pub fn diverging_let_plain() -> I32 {
+  { return 1 }   //~ E0503 @7
+  
+}
+
+pub fn diverging_let_in_a_pair() -> I32 {
+  { return 1 }   //~ E0503 @7
+  
+}
+
+pub fn diverging_let_in_two_pairs() -> I32 {
+  { return 1 }   //~ E0503 @7
+  
+}
+
+pub fn pattern_of_another_type_plain(n: I32) -> I32 {
+  match n {
+    Some(y) => y,   //~ E0401 @5
+    _ => 0,
+  }
+}
+
+pub fn pattern_of_another_type_in_a_pair(n: I32) -> I32 {
+  match n {
+    (Some(y)) => y,   //~ E0401 @5
+    _ => 0,
+  }
+}
+
+pub fn pattern_of_another_type_in_two_pairs(n: I32) -> I32 {
+  match n {
+    ((Some(y))) => y,   //~ E0401 @5
+    _ => 0,
+  }
+}
+
+pub fn pattern_of_another_type_in_a_let(n: I32) -> I32 {
+  let (Some(y)) = n   //~ E0401 @7
+  y
+}

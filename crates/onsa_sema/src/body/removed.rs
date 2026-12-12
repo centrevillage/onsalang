@@ -185,7 +185,7 @@ impl<'a> Checker<'a> {
         // The form with no type arguments after the name alone: the edits are of `.name(`, and a
         // callee with them (`v.m::[I32](x)`) has no candidate.
         let ExprKind::Field { base, .. } = &self.expr(*callee).kind else { return None };
-        let at = self.ast.outer_span(*base);
+        let at = self.ast.expr(*base).span;
         let (dot, open) = (name.span.start.checked_sub(1)?, name.span.end);
         let bytes = self.text.as_bytes();
         if bytes.get(dot as usize) != Some(&b'.') || bytes.get(open as usize) != Some(&b'(') {

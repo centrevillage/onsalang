@@ -73,9 +73,10 @@ impl Walker<'_> {
     }
 
     /// The offset before the parentheses around `v` (a mark is not written
-    /// in them, §5.2); `None` if a comment stands in them.
+    /// in them, §5.2); `None` if a comment stands in them (looked for from
+    /// the inside of those of `v` out).
     fn before_parens(&self, v: ExprId) -> Option<u32> {
-        let span = self.ast.expr(v).span;
+        let span = self.ast.inside(v);
         let (mut start, mut end) = (span.start as usize, span.end as usize);
         loop {
             let ((before, c), (after, d)) = (code_before(&self.text[..start]), code_after(&self.text[end..]));

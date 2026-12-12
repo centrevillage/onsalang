@@ -1170,7 +1170,7 @@ pub static ROWS: &[Row] = &[
         name: "callee_expression",
         phase: Phase::Syntax,
         code: Code::E0020,
-        message: "a callee that is no path of names is a function value; it is called with `.(`",
+        message: "a callee that is no path of names is called with `.(`: `f(x)` calls an item through its path of names",
         rule: "a function value is called with `.(` (`s.f.(x)`, `pick(true).(5)`); `f(x)` calls an item, whose callee is a path of names (§6.1)",
         detect: Detect::Syntax,
     },

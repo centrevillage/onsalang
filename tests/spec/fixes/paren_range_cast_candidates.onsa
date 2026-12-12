@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// spec = ["§3.3", "§18.1"]
+// fixes = 2
+
+// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change, and the range of an expression is its written text with the parentheses around it; §3.3: "`as` で書けない組の `as` は E0411。修正候補は `as` の式の全体を
+// 変換の関連関数の呼び出しに置き換える形で ... 浮動小数から整数は ... 読みごとに並べる（`y as I32` なら `I32.trunc_sat_from(y)` と `I32.trunc_from(y)`）"): an `as` that is in a pair or in two pairs. The error is on the `as`
+// expression, and its text in a pair is from the `(` (the marker `@` is the column of the first `(`); the candidates write the call in place of the `as` expression and keep the pairs that group it (`(I32.trunc_sat_from(a))`),
+// so a pair of the `as` is never a part of the call that a candidate writes (`I32.trunc_sat_from((a)` is an error of the syntax stage that §18.1 does not allow). A float to an integer has two candidates, an integer
+// to a float has one. One error per function (P-01).
+
+pub fn float_to_int_plain(a: F32) -> I32 {
+  a as I32   //~ E0411 @3
+}
+
+pub fn float_to_int_in_a_pair(a: F32) -> I32 {
+  (a as I32)   //~ E0411 @3
+}
+
+pub fn float_to_int_in_two_pairs(a: F32) -> I32 {
+  ((a as I32))   //~ E0411 @3
+}
+
+pub fn float_to_int_with_a_pair_operand_in_a_pair(a: F32) -> I32 {
+  ((a) as I32)   //~ E0411 @3
+}
+
+pub fn float_to_int_as_an_argument_in_a_pair(a: F32) -> I32 {
+  keep((a as I32))   //~ E0411 @8
+}
+
+pub fn int_to_float_in_a_pair(k: I32) -> F32 {
+  (k as F32)   //~ E0411 @3
+}
+
+pub fn wide_float_to_float_in_a_pair(k: F64) -> F32 {
+  (k as F32)   //~ E0411 @3
+}
+
+pub fn keep(k: I32) -> I32 {
+  k
+}

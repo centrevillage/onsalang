@@ -59,7 +59,7 @@ impl<'a> Checker<'a> {
             if let ExprKind::Field { base, name } = &self.expr(named).kind {
                 let (base, name) = (*base, name.clone());
                 let recv = self.check_expr(base, None)?;
-                let recv = self.known(recv, self.ast.outer_span(base), "receiver")?;
+                let recv = self.known(recv, self.ast.expr(base).span, "receiver")?;
                 return self.check_method_call(e, callee, recv, &name, args, expected, kind);
             }
             // 3. `….f[…](...)`, an element of a field or the type arguments
@@ -660,6 +660,6 @@ impl<'a> Checker<'a> {
         let msg = format!(
             "{what} must be a place (a `var`, an `inout` parameter, or a field / element of one), not a constant, a temporary or the result of a call ({section})"
         );
-        self.err(Code::E0415, self.ast.outer_span(e), msg)
+        self.err(Code::E0415, self.ast.expr(e).span, msg)
     }
 }

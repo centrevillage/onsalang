@@ -356,7 +356,7 @@ fn the_body_of_a_par_is_a_scope_with_an_empty_row() {
     // The value a `par` makes, dropped where it is (a value made, R-32), is of the scope around it.
     let (code, at, message, ..) =
         one_of("pub fn made[T: Default]() -> T {\n  (par i in 0 ..< 2 { T.default() })[1]\n}\n");
-    assert_eq!((code, at.as_str()), (Code::E0601, "par i in 0 ..< 2 { T.default() }"));
+    assert_eq!((code, at.as_str()), (Code::E0601, "(par i in 0 ..< 2 { T.default() })"));
     assert!(message.contains("dropped after it is used") && message.contains("row of `made`"), "{message}");
 }
 

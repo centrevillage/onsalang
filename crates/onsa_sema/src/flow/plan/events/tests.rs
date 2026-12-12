@@ -695,8 +695,8 @@ fn stored(arg: &str) -> Vec<String> {
 #[test]
 fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
     assert_eq!(stored("(p at sample) + x"), ["p"]);
-    assert_eq!(stored("((p * 2) at sample) + x"), ["p * 2"]);
-    assert_eq!(stored("((p * 2) at sample) + (p at sample)"), ["p * 2", "p"]);
+    assert_eq!(stored("((p * 2) at sample) + x"), ["(p * 2)"]);
+    assert_eq!(stored("((p * 2) at sample) + (p at sample)"), ["(p * 2)", "p"]);
     assert_eq!(stored("(m at sample) + x"), ["m"]);
     assert_eq!(stored("(gen~(x) at sample) + x"), ["gen~(x)"]);
     // Not a `^name`, nor a part that reads one.
@@ -716,7 +716,7 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
     assert_eq!(stored("if ^k > (p at sample) { p at sample } else { x }"), ["p", "p"]);
     assert_eq!(stored("match ^k { 0 => p at sample, v => v }"), ["p"]);
     let g4 = "  let p = prev~(^z)\n  let y = prev~(if ^h > 0 { (p * 2) at sample } else { x })\n  let h = U32.trunc_from(sample_rate())\n  let z = gen~(x)\n  y";
-    assert_eq!(saved(g4, "y"), ["p * 2"]);
+    assert_eq!(saved(g4, "y"), ["(p * 2)"]);
     assert_eq!(stored("match~ x { v if v > ^k => prev~(x), v if v > (p at sample) => v, _ => 0 }"), ["p"]);
     assert_eq!(stored("if~ ^k > x { prev~(x) } else if (p at sample) > 3 { 1 } else { m at sample }"), ["p", "m"]);
     assert_eq!(stored("if x > 3 || (^k > 3 && (p at sample) > 3) { x } else { 0 }"), ["p"]);
@@ -728,12 +728,12 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
         );
         saved(&body, "y")
     };
-    assert_eq!(plain("^h { Some(v) => (p * v) at sample, None => (p * 2) at sample }"), ["p * 2"]);
+    assert_eq!(plain("^h { Some(v) => (p * v) at sample, None => (p * 2) at sample }"), ["(p * 2)"]);
     assert_eq!(plain("^h { Some(v) => match v { 0 => p at sample, w => (p * w) at sample }, None => x }"), ["p"]);
     let guard =
         "n { v if v > 9 => (p * v) at sample, v if Some(v) == ^h => x, v => ((p + v) at sample) + (m at sample) }";
     assert_eq!(plain(guard), ["m"]);
-    assert_eq!(plain("n { 4 => if ^h == Some(1) { x } else { 0 }, v => (p * v) at sample }"), ["p * v"]);
+    assert_eq!(plain("n { 4 => if ^h == Some(1) { x } else { 0 }, v => (p * v) at sample }"), ["(p * v)"]);
     // The arms of a `match~` are no conditional positions (§11.3).
     assert_eq!(stored("match~ ^k { 0 => prev~(x), v => v + (p at sample) }"), ["p"]);
 }
@@ -757,12 +757,12 @@ fn a_part_of_the_end_of_a_slower_tick_reads_the_events_where_it_is_written() {
         |of: &str, saved: &[&str]| vec![(of.to_string(), saved.iter().map(|s| s.to_string()).collect::<Vec<_>>())];
     let none = no::<String>();
     let f1 = "((p at (sample / 4)) * 2 + ^k) at sample";
-    assert_eq!(parts(f1), (none.clone(), list("(p at (sample / 4)) * 2 + ^k", &["p"])));
+    assert_eq!(parts(f1), (none.clone(), list("((p at (sample / 4)) * 2 + ^k)", &["p"])));
     let both = "(((p at (sample / 4)) * 2 + ^k) at sample) + (p at sample)";
-    assert_eq!(parts(both), (vec!["p".into()], list("(p at (sample / 4)) * 2 + ^k", &["p"])));
+    assert_eq!(parts(both), (vec!["p".into()], list("((p at (sample / 4)) * 2 + ^k)", &["p"])));
     let part = "(((p * 2) at (sample / 4)) + ((^z + 1) at (sample / 4)) + ^k) at sample";
-    let of = "((p * 2) at (sample / 4)) + ((^z + 1) at (sample / 4)) + ^k";
-    assert_eq!(parts(part), (none.clone(), list(of, &["p * 2"])));
+    let of = "(((p * 2) at (sample / 4)) + ((^z + 1) at (sample / 4)) + ^k)";
+    assert_eq!(parts(part), (none.clone(), list(of, &["(p * 2)"])));
     // Evaluated where it is written.
     assert_eq!(parts("((p at (sample / 4)) * 2 + x4) at sample"), (none, Vec::new()));
 }

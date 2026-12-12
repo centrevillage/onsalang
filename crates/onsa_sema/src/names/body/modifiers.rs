@@ -81,7 +81,7 @@ impl Walker<'_> {
                     None => format!("`{shown}` is not a modifier of an instance (§11.10)"),
                     Some(_) => format!(
                         "`{}` is not the call of an instance, which the modifier `{shown}~` is written after (§11.10)",
-                        self.src(self.ast.outer_span(*base))
+                        self.src(self.ast.expr(*base).span)
                     ),
                 };
                 Diagnostic::new(Stage::Names, Code::E0812, span, msg).with_rule(listed_rule())

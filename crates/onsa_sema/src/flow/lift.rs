@@ -49,7 +49,9 @@ pub(in crate::flow) struct Stmt {
 // the diagnostic only is moved; the other stays, the error of the next
 // round.
 pub(in crate::flow) fn lift(b: &Body, thing: ExprId, kind: &str, stmt: Stmt, per: Option<&str>) -> Option<Fix> {
-    let (ast, span) = (b.ast, b.ast.expr(thing).span);
+    // Its parentheses stay, around the name (§18.1: the edit changes only
+    // what changes).
+    let (ast, span) = (b.ast, b.ast.inside(thing));
     let around = around(ast, stmt.root, thing);
     if around.iter().any(|&x| matches!(ast.expr(x).kind, ExprKind::Par { .. }) || emptied(ast, x, thing))
         || !reads_seen(b, thing)

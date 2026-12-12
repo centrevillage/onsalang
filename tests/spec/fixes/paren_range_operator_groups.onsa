@@ -1,0 +1,36 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§18.1"]
+// fixes = 2
+
+// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change; "E0010 の修正候補は、衝突している群に仮の強弱を置いて式全体を読んだ形で、置き方ごとに一つ" and no error of the stage after a candidate): operators of
+// groups without a strength between them (§3.1: the bit group and the additive group), in a pair, in two pairs, as an operand and as an argument. The error is on the mixed expression, and the text of it in a pair is from the `(`
+// (the marker `@` is the column of the first `(`). The two candidates put the new pair inside the pairs that are there: `((a & b) + c)` and `(a & (b + c))`, not outside them. One error per function (P-01).
+
+pub fn mixed_plain(a: I32, b: I32, c: I32) -> I32 {
+  a & b + c   //~ E0010 @3
+}
+
+pub fn mixed_in_a_pair(a: I32, b: I32, c: I32) -> I32 {
+  (a & b + c)   //~ E0010 @3
+}
+
+pub fn mixed_in_two_pairs(a: I32, b: I32, c: I32) -> I32 {
+  ((a & b + c))   //~ E0010 @3
+}
+
+pub fn mixed_as_an_operand_in_a_pair(a: I32, b: I32, c: I32) -> I32 {
+  1 + (a & b + c)   //~ E0010 @7
+}
+
+pub fn mixed_as_an_argument_in_a_pair(a: I32, b: I32, c: I32) -> I32 {
+  keep((a & b + c))   //~ E0010 @8
+}
+
+pub fn mixed_with_a_pair_inside(a: I32, b: I32, c: I32) -> I32 {
+  (a & (b) + c)   //~ E0010 @3
+}
+
+pub fn keep(x: I32) -> I32 {
+  x
+}

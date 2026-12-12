@@ -132,8 +132,7 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         return Ok(v);
     }
     let clock = cx.flow.as_ref().and_then(|f| f.info.clocks.exprs.get(&e).copied());
-    // The type of the expression as written, with its parentheses.
-    let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, cx.ast.outer_span(e))?;
+    let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, span)?;
     let ty = super::flow::burst_ty(clock, ty, &mut lw.m.tys);
     match cx.expr(e).kind {
         AK::If { tilde: Some(_), .. } => return super::flow::tilde_if(lw, cx, e, ty),

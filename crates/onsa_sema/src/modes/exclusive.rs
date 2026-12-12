@@ -335,10 +335,9 @@ impl Walker<'_> {
 
     /// The argument `p` as written (on more than one line, its name and
     /// path); a capture, its variable.
-    /// The span of the place `p` passes as written: the argument with its
-    /// parentheses, a tail of it without them.
+    /// The span of the place `p` passes as written (with its parentheses).
     fn written(&self, p: &Passed) -> Span {
-        if p.at == p.arg { self.ast.outer_span(p.at) } else { self.ast.expr(p.at).span }
+        self.ast.expr(p.at).span
     }
 
     fn passed_text(&self, p: &Passed) -> String {

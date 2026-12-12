@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// spec = ["§2.5", "§3.1", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change, a candidate leaves no error of its stage, and the range of an expression is its written text with the parentheses around it): prefix
+// operators that are stacked, with a space between them (§3.1: "間に空白を空けた重ね（`- - x`、`- -x`、`! ! b`）も E0012 の一つの誤りで、修正候補は空白も除いて内側を括弧で囲む形"), in a pair or in two pairs. The error is
+// on the stacked expression and its text is from its first operator (the `(` of the pair around it is the start of the text of the expression, and the marker `@` is the column of the first `(`); the
+// one candidate writes the pair of the inner operator inside the pairs that are there (`x + (-(-x))`, `(!(!b))`). One error per function (P-01).
+
+pub fn stacked_minus_plain(x: I32) -> I32 {
+  x + - -x   //~ E0012 @7
+}
+
+pub fn stacked_minus_in_a_pair(x: I32) -> I32 {
+  x + (- -x)   //~ E0012 @7
+}
+
+pub fn stacked_minus_in_two_pairs(x: I32) -> I32 {
+  x + ((- -x))   //~ E0012 @7
+}
+
+pub fn stacked_not_plain(b: Bool) -> Bool {
+  ! ! b   //~ E0012 @3
+}
+
+pub fn stacked_not_in_a_pair(b: Bool) -> Bool {
+  (! ! b)   //~ E0012 @3
+}
+
+pub fn stacked_minus_before_a_pair_in_a_pair(x: I32) -> I32 {
+  x + (- - (x))   //~ E0012 @7
+}
+
+pub fn stacked_minus_in_a_pair_as_an_argument(x: I32) -> I32 {
+  keep((- -x))   //~ E0012 @8
+}
+
+pub fn keep(x: I32) -> I32 {
+  x
+}

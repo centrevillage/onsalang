@@ -164,7 +164,7 @@ impl<'a> Checker<'a> {
     /// the method taken off (`(p.m)[I32](1)` is `p.m::[I32](1)`, §3.1).
     fn colons(&self, callee: ExprId) -> Vec<Fix> {
         let ExprKind::Index { base, .. } = self.expr(callee).kind else { return Vec::new() };
-        let edits = crate::names::body::unwrapped(self.ast, base, self.ast.outer_span(base).end, "::");
+        let edits = crate::names::body::unwrapped(self.ast, base, self.ast.expr(base).span.end, "::");
         vec![Fix::new(foreign::TYPE_ARGS_WITH_COLONS, edits)]
     }
 
@@ -204,7 +204,7 @@ impl<'a> Checker<'a> {
     /// E0401 for the value `callee` of the type `t`, no function (§15.1).
     pub(super) fn not_callable(&mut self, callee: ExprId, t: TyId) -> Stop {
         let shown = self.described(t);
-        self.err(Code::E0401, self.ast.outer_span(callee), format!("{shown} is not a function and cannot be called"))
+        self.err(Code::E0401, self.ast.expr(callee).span, format!("{shown} is not a function and cannot be called"))
     }
 
     /// E0714 for the call `e` with `!(` of the function value `callee`: the

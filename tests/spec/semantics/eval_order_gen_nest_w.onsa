@@ -955,7 +955,7 @@ test "nest_w 20.24" {
     r.ws[{
       p.a = next(inout p.b)
       k % 3
-    }].ps[(7 / zero()) % 3].a = r.ws[r.k % 3].m //~ PANIC "nest_w 20.24" @12
+    }].ps[(7 / zero()) % 3].a = r.ws[r.k % 3].m //~ PANIC "nest_w 20.24" @11
     vbump(inout r) % 3
   }], peek(inout log, r.k))
   t = (v.0.a % 1000) * 100 + v.1

@@ -22,7 +22,7 @@ fix|E0002|write the `…` between the elements|E0002	expected imported name, fou
 fix|E0002|write the `…` between the elements|E0002	expected imported name, found string literal
 fix|E0002|write the `…` between the elements|E0002	this `…` is never closed
 fix|E0002|write the `…` between the elements|E0005	there is no attribute `…`
-fix|E0002|write the `…` between the elements|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0002|write the `…` between the elements|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0002|write the `…` between the elements|E0020	a field inherits the visibility of its struct; `…` on it is redundant
 fix|E0002|write the `…` between the elements|E0020	a prefix operator is written right before its operand
 fix|E0002|write the `…` between the elements|E0020	built-in types are written in UpperCamel (`…`, `…`, `…`)
@@ -38,7 +38,7 @@ fix|E0002|write the attribute before the visibility and `…`|E0020	derived trai
 fix|E0002|write the attribute before the visibility and `…`|E0020	the relaxed floating-point rules are written `…`
 fix|E0002|write the head without `…`|E0002	a block whose members have a visibility of their own takes no visibility
 fix|E0002|write the head without `…`|E0020	this declaration has no visibility of its own; the word on it is redundant
-fix|E0002|write the name with a `…` at its end|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0002|write the name with a `…` at its end|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0002|write the visibility, then `…`, once each|E0002	a block whose members have a visibility of their own takes no visibility
 fix|E0003|move `…` to the end of the line before|E0001	U+# cannot be written outside comments and strings: a name is written with the A
 fix|E0003|move `…` to the end of the line before|E0001	`…` (U+#) cannot be written outside comments and strings: a name is written with
@@ -67,7 +67,7 @@ fix|E0003|move `…` to the end of the line before|E0408	integer literal is larg
 fix|E0004|move it before the attributes|E0001	U+# (a bidirectional control) cannot be written, also in a comment or a string (
 fix|E0004|move it before the attributes|E0004	this doc comment documents no declaration; `…` goes right before an item, a memb
 fix|E0020|add the `…` after the point|E0002	`…` needs a range `…` or `…`
-fix|E0020|add the `…` before the point|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|add the `…` before the point|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|call the function value with `…`|E0002	`…` needs a range `…` or `…`
 fix|E0020|call the function value with `…`|E0020	a tuple index does not start with #
 fix|E0020|call the function value with `…`|E0020	an escape of other languages; Onsa writes a character by its value as `…`
@@ -96,7 +96,7 @@ fix|E0020|move it to the end of the line before|E0002	`…` is no part of the he
 fix|E0020|move it to the end of the line before|E0002	expected a declaration, found `…`
 fix|E0020|move it to the end of the line before|E0002	expected a declaration, found integer literal
 fix|E0020|move it to the end of the line before|E0002	expected an operand right after the prefix operator, found `…`
-fix|E0020|move it to the end of the line before|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|move it to the end of the line before|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|move it to the end of the line before|E0020	a float literal needs digits on both sides of the point
 fix|E0020|move it to the end of the line before|E0408	integer literal is larger than any integer type holds
 fix|E0020|remove the `…`|E0001	`…` (U+#) cannot be written outside comments and strings: a name is written with
@@ -109,7 +109,7 @@ fix|E0020|remove the `…`|E0002	expected a type, found integer literal
 fix|E0020|remove the `…`|E0002	expected an expression, found `…`
 fix|E0020|remove the `…`|E0002	expected newline after the declaration, found `…`
 fix|E0020|remove the `…`|E0002	this `…` is never closed
-fix|E0020|remove the `…`|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|remove the `…`|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|remove the leading zero|E0002	a string with an interpolation cannot be a pattern; compare in a guard
 fix|E0020|remove the spaces|E0002	expected `…` or `…`, found `…`
 fix|E0020|remove the space|E0002	empty brackets are not written here
@@ -117,7 +117,7 @@ fix|E0020|remove the space|E0002	expected `…` or `…`, found `…`
 fix|E0020|remove the space|E0002	expected an expression, found `…`
 fix|E0020|remove the space|E0002	expected module path, found `…`
 fix|E0020|remove the space|E0002	expected newline or `…`, found `…`
-fix|E0020|remove the space|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|remove the space|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|take the `…` out|E0002	expected a pattern, found `…`
 fix|E0020|write `…`|E0002	expected `…`, found `…`
 fix|E0020|write a doc comment `…`|E0004	this doc comment documents no declaration; `…` goes right before an item, a memb
@@ -127,7 +127,7 @@ fix|E0020|write a line comment|E0020	a postfix `…` is written right after its 
 fix|E0020|write each `…` as `…`|E0002	expected a declaration, found `…`
 fix|E0020|write it against its operand|E0002	expected a declaration, found identifier
 fix|E0020|write it against its operand|E0002	expected an expression, found `…`
-fix|E0020|write it against its operand|E0020	a callee that is no path of names is a function value; it is called with `…`
+fix|E0020|write it against its operand|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|write it against its operand|E0020	a member `…` is written without spaces around it
 fix|E0020|write the clock on the value|E0001	a number has no suffix
 fix|E0020|write the rate as the clock `…`|E0020	a rate is no type; it is written as the clock after the type

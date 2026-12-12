@@ -194,7 +194,7 @@ impl<'p> Sema<'p> {
             }
             // In its own words, of the N (§4.5: as the array lengths).
             Err(crate::constarg::ConstErr::Uncomputed(_)) => {
-                let span = cx.ast.outer_span(n);
+                let span = cx.ast.expr(n).span;
                 self.report(
                     cx.def,
                     Feature::DerivedClockNExprs.diagnostic(Stage::Names, span, &[]).with_found(src(cx, span)),

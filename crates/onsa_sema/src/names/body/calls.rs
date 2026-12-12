@@ -273,7 +273,7 @@ impl Walker<'_> {
             }
         };
         let fits = takes && indices.len() == 1 && self.fits_square(&r, last, indices[0]);
-        let end = self.ast.outer_span(head).end;
+        let end = self.ast.expr(head).span.end;
         let fixes = fits.then(|| Fix::new(TYPE_ARGS_WITH_COLONS, unwrapped(self.ast, head, end, "::")));
         let span = Span { start: end, ..self.ast.token(x) };
         let fixes = fixes.into_iter().collect();
@@ -288,7 +288,7 @@ impl Walker<'_> {
 /// §3.1, S-1316 (b)). They change only the parentheses and what is between
 /// them and `e` (§18.1).
 pub(crate) fn unwrapped(ast: &Ast, e: ExprId, end: u32, text: &str) -> Vec<Edit> {
-    let (outer, inner) = (ast.outer_span(e), ast.inside(e));
+    let (outer, inner) = (ast.expr(e).span, ast.inside(e));
     let open = (outer.start < inner.start).then(|| Edit::delete(Span { end: inner.start, ..outer }));
     open.into_iter().chain([Edit::replace(Span { start: inner.end, end, ..outer }, text)]).collect()
 }

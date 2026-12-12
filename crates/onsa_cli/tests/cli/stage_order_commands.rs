@@ -1,6 +1,6 @@
 //! Which of two panics at one position `onsa test` reports, inside one stage of one flow (W7-11 U2b/t; spec §11.3 "一つの段（…）の中の評価は、次の位置で行う", §3.5 "panic しうる式が複数あるときは", §11.4, §11.5, §11.9, §11.10;
 //! S-1233, S-1206, S-1159, S-1126, S-1154, S-1128, S-1241, S-1242, S-1221 (the second half)): the order of the work of a stage is seen by this report only (and by the ticks of an event, §11.11), so a case is a
-//! flow with two divisions by 0 at one position and the line of the one that stops the run (`failure.span`, the line only).
+//! flow with two divisions by 0 at one position and the one that stops the run (where `failure.span` starts: the division, or the first `(` of the parentheses written around it, §18.1, S-1317).
 //!
 //! The order (§11.3): in a stage the `let`s from above, then the output expression, then what the delays store (in the order their names are written, an inner one after the one that holds it, §11.4).
 //! Inside an expression it is §3.5 (§11.5 for `if~` and `match~`: the side that selects, then the bodies in the order written). A call of an instance does its work of the stage (its `init`, its `block`
@@ -52,7 +52,12 @@ fn assert_first_stops(tag: &str, cases: &[Case]) {
     for c in cases {
         let at = span_of(&failure_of(record(&doc, &c.name, "stops"))["span"]);
         let want = line_of(&c.src, c.first);
-        if at.file != format!("{}.onsa", c.name) || at.line != want {
+        // The offset of the start of the span; before `first`, only the `(`s around it and blanks.
+        let start =
+            c.src.split_inclusive('\n').take(at.line as usize - 1).map(str::len).sum::<usize>() + at.col as usize - 1;
+        let first = c.src.find(c.first).expect("`first` in the source");
+        let wrapped = start <= first && c.src[start..first].chars().all(|ch| ch == '(' || ch.is_whitespace());
+        if at.file != format!("{}.onsa", c.name) || !wrapped {
             wrong.push(format!("{}: want the line {want} (`{}`), stopped at {}:{}", c.name, c.first, at.file, at.line));
         }
     }

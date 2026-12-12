@@ -90,7 +90,7 @@ impl<'p> Sema<'p> {
                         // are no type (§15.1).
                         let kind = NameKind::of_generic(&cx.generics[i].kind);
                         if kind != NameKind::Type {
-                            return self.not_a_type(cx, None, kind, te.span, path);
+                            return self.not_a_type(cx, None, kind, (te.span, te.inside), path);
                         }
                         if !args_ast.is_empty() {
                             let msg = "a type parameter takes no arguments";
@@ -101,7 +101,7 @@ impl<'p> Sema<'p> {
                     }
                 }
                 match param_member(self.a, &cx.generics, path) {
-                    Some(Ok(kind)) => return self.not_a_type(cx, None, kind, te.span, path),
+                    Some(Ok(kind)) => return self.not_a_type(cx, None, kind, (te.span, te.inside), path),
                     Some(Err(e)) if self.a.unread_path(cx.def, cx.m, path, &e) => return self.a.types.error(),
                     Some(Err(e)) => {
                         self.report(cx.def, e.into_diagnostic());
@@ -114,7 +114,7 @@ impl<'p> Sema<'p> {
                     Ok(PathEnd::Entity(e)) => e,
                     // `F32.PI`, `Str.len` (R-302).
                     Ok(end @ PathEnd::Builtin { .. }) => {
-                        return self.not_a_type(cx, None, end.kind(self.a, te.span), te.span, path);
+                        return self.not_a_type(cx, None, end.kind(self.a, te.span), (te.span, te.inside), path);
                     }
                     // What the check does not read (§18.1, S-689, S-690): the
                     // error type, with no diagnostic.
@@ -221,7 +221,7 @@ impl<'p> Sema<'p> {
             let would_be = self.a.types.intern(Ty::Named(d, lowered_args.clone()));
             self.a.decls.cyclic_at.insert((cx.m, t), would_be);
         }
-        self.type_of_entity(cx, entity, lowered_args, span, path)
+        self.type_of_entity(cx, entity, lowered_args, (span, path), t)
     }
 
     /// The type arguments `args` written at `span` after the function `d`
@@ -281,7 +281,7 @@ impl<'p> Sema<'p> {
         if matches!(self.a.types.get(inner), Ty::Error) {
             return Some(None);
         }
-        let (whole, arg) = (te.span, cx.ast.ty(*arg).span);
+        let (whole, inside, arg) = (te.span, te.inside, cx.ast.ty(*arg).span);
         let mut kind = self.a.def(cx.def).item.map(|i| &cx.ast.item(i).kind);
         if let Some(ItemKind::Target(inner)) = kind {
             kind = Some(inner);
@@ -295,10 +295,16 @@ impl<'p> Sema<'p> {
             Some(r) => (format!(" at {}", r.name()), format!("write the rate as the clock `at {}`", r.name())),
             None => (String::new(), format!("write `{}` with no rate", src(cx, arg))),
         };
-        let edits = vec![
-            onsa_diag::Edit::replace(Span { end: arg.start, ..whole }, ""),
-            onsa_diag::Edit::replace(Span { start: arg.end, ..whole }, clock),
-        ];
+        // In parentheses the clock goes after them (`(F32) at sample`, §11.3, R-598).
+        let mut edits = vec![onsa_diag::Edit::replace(Span { end: arg.start, ..inside }, "")];
+        if inside.end == whole.end {
+            edits.push(onsa_diag::Edit::replace(Span { start: arg.end, ..whole }, clock));
+        } else {
+            edits.push(onsa_diag::Edit::replace(Span { start: arg.end, ..inside }, ""));
+            if !clock.is_empty() {
+                edits.push(onsa_diag::Edit::replace(Span { start: whole.end, ..whole }, clock));
+            }
+        }
         Some(Some(foreign::report(RowId::RateAsType, cx.text, whole, vec![Fix::new(title, edits)])))
     }
 
@@ -372,7 +378,7 @@ impl<'p> Sema<'p> {
             return None;
         }
         let Some(next) = rest.first() else {
-            return Some(self.not_a_type(cx, None, NameKind::Local, span, path));
+            return Some(self.not_a_type(cx, None, NameKind::Local, (span, span), path));
         };
         self.report(cx.def, member_error(head, next, NameKind::Local).into_diagnostic());
         Some(self.a.types.error())
@@ -403,9 +409,11 @@ impl<'p> Sema<'p> {
         cx: &Cx<'p>,
         entity: Entity,
         args: Vec<TyId>,
-        span: Span,
-        path: &onsa_syntax::ast::Path,
+        (span, path): (Span, &onsa_syntax::ast::Path),
+        t: Option<TypeId>,
     ) -> TyId {
+        // With the type in the parentheses written around it, where `not_a_type` writes (§18.1).
+        let at = (span, t.map_or(span, |t| cx.ast.ty(t).inside));
         let name = path.segments.last().unwrap().name.clone();
         // The count of the arguments of a type is of the types stage (§4.5, S-103).
         let arity_err = |s: &mut Self, want: usize| {
@@ -464,11 +472,11 @@ impl<'p> Sema<'p> {
                     }
                     // An opaque type of an `extern` block, whose kind is a type.
                     DefKind::Unsupported(Declared::Type | Declared::Block) => self.a.types.error(),
-                    _ => self.not_a_type(cx, Some(entity), NameKind::of_named(entity, &self.a.defs, span), span, path),
+                    _ => self.not_a_type(cx, Some(entity), NameKind::of_named(entity, &self.a.defs, span), at, path),
                 }
             }
             Entity::Module(_) | Entity::Builtin(_) | Entity::Variant(..) => {
-                self.not_a_type(cx, Some(entity), NameKind::of_named(entity, &self.a.defs, span), span, path)
+                self.not_a_type(cx, Some(entity), NameKind::of_named(entity, &self.a.defs, span), at, path)
             }
         }
     }
@@ -477,8 +485,16 @@ impl<'p> Sema<'p> {
     /// kind `kind` (§15.1, §18.1, S-713, S-719, S-721): a value, a module, a
     /// trait, a flow (with the candidate of its state type, §11.6), what an
     /// E0200 declares, a parameter of the heading that is no type; `entity`
-    /// is what the path names, if any. The type is the error type.
-    fn not_a_type(&mut self, cx: &Cx<'p>, entity: Option<Entity>, kind: NameKind, span: Span, path: &Path) -> TyId {
+    /// is what the path names, if any; `inside`, the type in the parentheses
+    /// written around it, where the candidate writes. The type is the error type.
+    fn not_a_type(
+        &mut self,
+        cx: &Cx<'p>,
+        entity: Option<Entity>,
+        kind: NameKind,
+        (span, inside): (Span, Span),
+        path: &Path,
+    ) -> TyId {
         let mut d = kind_error(path, kind, "a type", span);
         let shown = d.found.clone().unwrap_or_default();
         // The type arguments after the path, if any, are what changes:
@@ -487,7 +503,7 @@ impl<'p> Sema<'p> {
         if let (Some(Entity::Def(f)), NameKind::Flow) = (entity, kind)
             && cx.reach.is_none_or(|r| crate::resolve::reaches(self.a.def(f).vis, r))
         {
-            let at = Span { start: path.span.end, ..span };
+            let at = Span { start: path.span.end, ..inside };
             d = d.with_fix(Fix::replace(format!("write `{shown}.State`"), at, ".State"));
         }
         self.report(cx.def, d);

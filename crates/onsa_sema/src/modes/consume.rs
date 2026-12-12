@@ -317,7 +317,7 @@ impl Walker<'_> {
         if self.holder(&Place { root: p.root, proj: Vec::new() }).is_some() {
             return None;
         }
-        let span = self.ast.outer_span(e);
+        let span = self.ast.expr(e).span;
         Some(Fix::insert("add `move`", span.file, span.start, "move "))
     }
 

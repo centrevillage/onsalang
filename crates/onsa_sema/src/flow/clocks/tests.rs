@@ -237,7 +237,7 @@ fn a_part_in_error_gives_no_diagnostic_to_its_users() {
         // The calls with E0805 and E0815 are in error.
         ("  let a = slow(slow(x) + c)\n  x\n}\n", onsa_diag::Code::E0815, "slow(x)"),
         ("  let a = slow(noisy(x))\n  x\n}\n", onsa_diag::Code::E0805, "noisy(x)"),
-        ("  let a = (noisy(x)) at block\n  x\n}\n", onsa_diag::Code::E0805, "noisy(x)"),
+        ("  let a = (noisy(x)) at block\n  x\n}\n", onsa_diag::Code::E0805, "(noisy(x))"),
         // `e at k` is at `k` with its E0815: the E0813 of the delay over it
         // is at the same place, and first by its code (§18.1).
         ("  let a = prev~(x at block)\n  x\n}\n", onsa_diag::Code::E0813, "x at block"),

@@ -123,7 +123,7 @@ pub flow binding_and_a_guard_of_one_event(a: F32 at event, x: F32 at sample) -> 
 
 // ---- the example of §11.11 (X-29), line by line: the error is on the inner `a + b` of `p`, `q` is fine and `r` is the fixed form (`event_mix` is one error for the flow, at the column of `a + b`).
 flow event_mix(a: F32 at event, b: F32 at event, z: F32 at sample) -> F32 at sample {
-  let p = (a + b) + z        // E0815: 内側の a + b に最大のクロックが無い //~ E0815 @12
+  let p = (a + b) + z        // E0815: 内側の a + b に最大のクロックが無い //~ E0815 @11
   let q = (a + z) + b        // 通る
   let r = (a at sample) + b  // 直した形
   p + q + r

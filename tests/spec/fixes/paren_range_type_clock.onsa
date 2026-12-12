@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§2.4", "§11.1", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, R-571, S-1317 (§18.1: an edit is the minimal one of the tokens that change, and a candidate leaves no error of its stage in its unit): a clock written after a type that is in a pair of parentheses (§2.4: a pair
+// around the whole type only groups). A parameter or a result of a function that has `at sample` is E0821 (§11.1: "`at` だけは、それを外すことを修正候補にする"), and the one candidate takes the clock off and leaves the type
+// with its pair: the text after it is `(x: (F32)) -> F32 {` (a candidate that took the `)` of the type with the clock leaves `(x: (F32` and the next `)` of the parameters closes the type, an error of the syntax stage that the
+// contract of §18.1 finds). The same with no pair (the two first, which the copy of the net puts a pair in), with one and with two, and `clocks_of_a_flow_in_pairs` is the form that is no error (a pair around the value type of
+// an input and of an output of a flow). The binding of a function body is in paren_range_type_clock_binding.onsa. One error per function (P-01).
+
+pub fn clock_on_a_parameter_plain(x: F32 at sample) -> F32 {   //~ E0821
+  x
+}
+
+pub fn clock_on_a_result_plain(x: F32) -> F32 at sample {   //~ E0821
+  x
+}
+
+pub fn clock_on_a_parameter_in_a_pair(x: (F32) at sample) -> F32 {   //~ E0821
+  x
+}
+
+pub fn clock_on_a_parameter_in_two_pairs(x: ((F32)) at sample) -> F32 {   //~ E0821
+  x
+}
+
+pub fn clock_on_a_result_in_a_pair(x: F32) -> (F32) at sample {   //~ E0821
+  x
+}
+
+pub fn clock_on_a_result_in_two_pairs(x: F32) -> ((F32)) at sample {   //~ E0821
+  x
+}
+
+pub flow clocks_of_a_flow_in_pairs(x: (F32) at sample) -> (F32) at sample {
+  x
+}

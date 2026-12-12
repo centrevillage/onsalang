@@ -155,7 +155,7 @@ impl<'a> Checker<'a> {
 
     /// Element type of a `for` iteration.
     fn check_iter(&mut self, iter: ExprId) -> R<TyId> {
-        let span = self.ast.outer_span(iter);
+        let span = self.ast.expr(iter).span;
         if let ExprKind::Range(r) = &self.expr(iter).kind {
             let r = *r;
             self.range_end_forms(&r)?;

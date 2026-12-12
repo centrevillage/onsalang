@@ -1,0 +1,60 @@
+// onsa.toml
+// [test]
+// spec = ["§2.6", "§11.1", "§11.5", "§18.1"]
+// fixes = 2
+
+// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change, no error of the stage left): an `if~` or a `match~` in a pair of parentheses. Without state in the branches (or the arms) it is E0812 and
+// the one candidate takes the `~` off (`(if c { x } else { 0.0 })`); a plain `if` or `match` that has state in a branch is E0811, whose two candidates write the `~` of the head (`(if~ c { lp~(x) } else { x })`)
+// or compute the state on every sample in a new `let` before the statement (§11.5); outside a flow the `if~`, `match~` and `par~` are E0821 whose word is the head, with no candidate (§11.1). The head is the word of the
+// form, the pair around the form is not part of it. The forms without a pair are the same errors. One error per function (P-01).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub flow stateless_if_tilde_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if~ c { x } else { 0.0 }   //~ E0812
+}
+
+pub flow stateless_if_tilde_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  (if~ c { x } else { 0.0 })   //~ E0812
+}
+
+pub flow stateless_match_tilde_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  (match~ c { true => x, false => 0.0 })   //~ E0812
+}
+
+pub flow stateless_if_tilde_in_two_pairs(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  ((if~ c { x } else { 0.0 }))   //~ E0812
+}
+
+pub flow stateful_if_plain(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let lp_0 = lp~(x)
+  let y = if c { lp_0 } else { x }   //~ E0811
+  y
+}
+
+pub flow stateful_if_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let lp_0 = lp~(x)
+  let y = (if c { lp_0 } else { x })   //~ E0811
+  y
+}
+
+pub flow stateful_match_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let lp_0 = lp~(x)
+  let y = (match c { true => lp_0, false => x })   //~ E0811
+  y
+}
+
+pub fn if_tilde_outside_a_flow(c: Bool) -> I32 {
+  (if~ c { 1 } else { 2 })   //~ E0821
+}
+
+pub fn match_tilde_outside_a_flow(c: Bool) -> I32 {
+  (match~ c { true => 1, false => 2 })   //~ E0821
+}
+
+pub fn par_tilde_outside_a_flow() -> I32 {
+  let a = (par~ i in 0 ..< 2 { 1 })   //~ E0821
+  1
+}

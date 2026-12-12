@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§4.4", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, S-1317 (§18.1: the minimal edit of the tokens that change; the pair of parentheses around the call stays): a unit variant called (`E.V()`, `None()`) is E0412 (§4.4: "単位形の列挙子は値で、括弧を付けずに書く。
+// 呼ぶと ... 要素の数の誤りと同じ E0412 で、括弧の中が空でコメントが無ければ括弧を除く修正候補を示す（引数のある形は候補なしで note）"). The call in a pair or in two pairs: the one candidate takes off the
+// empty parentheses of the call and leaves the pairs that group it (`(E.V)`, `((E.V))`, `keep((E.V))`), and the form with an argument or the variant that takes an element has no candidate. The error is on the call, and the call in a
+// pair is the text from its `(` (the marker `@` is the column of the first `(` of the text of the call). One error per function (P-01).
+
+pub enum E {
+  V,
+  W(I32),
+}
+
+pub fn keep(e: E) -> E {
+  e
+}
+
+pub fn unit_variant_called_plain() -> E {
+  E.V()   //~ E0412 @3
+}
+
+pub fn unit_variant_called_in_a_pair() -> E {
+  (E.V())   //~ E0412 @3
+}
+
+pub fn unit_variant_called_in_two_pairs() -> E {
+  ((E.V()))   //~ E0412 @3
+}
+
+pub fn prelude_variant_called_in_a_pair() -> Option[I32] {
+  (None())   //~ E0412 @3
+}
+
+pub fn unit_variant_called_in_an_argument_pair() -> E {
+  keep((E.V()))   //~ E0412 @8
+}
+
+pub fn unit_variant_called_with_an_argument_in_a_pair() -> E {
+  (E.V(1))   //~ E0412 @3
+}
+
+pub fn element_variant_without_its_element_in_a_pair() -> E {
+  (E.W())   //~ E0412 @3
+}

@@ -482,8 +482,16 @@ def tx(pl):
     return out + "".join("." + s[1] if s[0] == "f" else "[" + pe(s[1]) + "]" for s in steps)
 
 
+OWN = {"div": 3, "boom": 2, "view": 4}  # the field of a node that is its own mark: the node is the whole of its text (a panic of it is the whole text)
+
+
 def pa(e, ctx):
-    return pe(e) if e[0] in BARE[ctx] else "(" + pe(e) + ")"
+    text = pe(e)
+    if e[0] in BARE[ctx]:
+        return text
+    own = M(e[OWN[e[0]]]) if e[0] in OWN else ""  # the span of a panic of the whole text is the parentheses and the text (§18.1): its mark is before the `(`
+    assert text.startswith(own)
+    return own + "(" + text[len(own) :] + ")"
 
 
 def pc(c):

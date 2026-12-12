@@ -102,12 +102,13 @@ impl<'a> Lower<'a> {
                 let span = ident.span;
                 ExprKind::Path(Path { segments: vec![ident], span })
             }
-            // `(e)` is `e` (§3.1, S-1316); the parentheses are kept in a table.
+            // `(e)` is `e` (§3.1, S-1316); its span is the text with the
+            // parentheses (§18.1), the inside is kept in a table.
             NodeKind::ParenExpr => {
                 let e = self.need_expr(n);
-                let outer = self.span(n);
-                let parens = self.ast.parens.entry(e).or_insert(Parens { count: 0, outer });
-                (parens.count, parens.outer) = (parens.count + 1, outer);
+                let inner = self.ast.exprs[e.index()].span;
+                self.ast.parens.entry(e).or_insert(Parens { count: 0, inner }).count += 1;
+                self.ast.exprs[e.index()].span = self.span(n);
                 return e;
             }
             NodeKind::TupleExpr => ExprKind::Tuple(self.exprs(n)),
@@ -296,7 +297,7 @@ impl<'a> Lower<'a> {
     }
 
     pub(super) fn binary(&mut self, n: NodeId, lhs: ExprId, (op, op_span): (BinOp, Span), rhs: ExprId) -> ExprId {
-        let (l, r) = (self.ast.outer_span(lhs), self.ast.outer_span(rhs));
+        let (l, r) = (self.ast.expr(lhs).span, self.ast.expr(rhs).span);
         self.add_expr(n, Span::new(l.file, l.start, r.end), ExprKind::Binary { op, op_span, lhs, rhs })
     }
 

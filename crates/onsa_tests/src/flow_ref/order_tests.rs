@@ -63,9 +63,9 @@ fn a_child_does_its_block_stage_where_it_is_written_before_or_after_a_part_of_th
     let unread =
         "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let _ = kb~(x, d)\n  x * (200 / d)\n}";
     let d = [("d", i32v(0))];
-    assert_eq!(first(after, &[], &d, i32v(1)), "100 / b");
-    assert_eq!(first(before, &[], &d, i32v(1)), "200 / d");
-    assert_eq!(first(unread, &[], &d, i32v(1)), "100 / b");
+    assert_eq!(first(after, &[], &d, i32v(1)), "(100 / b)");
+    assert_eq!(first(before, &[], &d, i32v(1)), "(200 / d)");
+    assert_eq!(first(unread, &[], &d, i32v(1)), "(100 / b)");
 }
 
 #[test]
@@ -77,9 +77,9 @@ fn the_calls_one_in_the_argument_of_the_other_do_their_work_inner_first_and_one_
     let delay = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { prev~(kb~(x, d)) + x * (200 / d) }";
     let delay_later = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { x * (200 / d) + prev~(kb~(x, d)) }";
     let d = [("d", i32v(0))];
-    assert_eq!(first(nested, &[], &d, i32v(1)), "100 / b");
-    assert_eq!(first(delay, &[], &d, i32v(1)), "100 / b");
-    assert_eq!(first(delay_later, &[], &d, i32v(1)), "200 / d");
+    assert_eq!(first(nested, &[], &d, i32v(1)), "(100 / b)");
+    assert_eq!(first(delay, &[], &d, i32v(1)), "(100 / b)");
+    assert_eq!(first(delay_later, &[], &d, i32v(1)), "(200 / d)");
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn the_init_of_a_delay_and_of_a_child_is_made_where_it_is_written_and_not_after_
     let below = "flow f(x: I32 at sample, n: I32 at init) -> I32 at sample {\n  let b = 200 / n\n  let a = kn~(x, n)\n  a + b\n}";
     let n = [("n", i32v(0))];
     assert_eq!(first(delay, &n, &[], i32v(1)), "100 / n");
-    assert_eq!(first(child, &n, &[], i32v(1)), "100 / c");
+    assert_eq!(first(child, &n, &[], i32v(1)), "(100 / c)");
     assert_eq!(first(below, &n, &[], i32v(1)), "200 / n");
 }
 
@@ -122,7 +122,7 @@ fn what_a_delay_saves_is_made_in_the_order_the_delays_are_written_and_the_delays
     // x = 0: `prev~(prev~(x * (100 / x)))` saves the value of the inner delay, which does not panic, and the inner delay saves `x * (100 / x)`, which does; `prev~(x * (300 / x))` is written after both. The saves
     // are in the order the names are written, the inner one after the outer and before the next one (S-1154): `100 / x` is first, and `300 / x` after.
     let src = "flow f(x: I32 at sample) -> I32 at sample { prev~(prev~(x * (100 / x))) + prev~(x * (300 / x)) }";
-    assert_eq!(first(src, &[], &[], i32v(0)), "100 / x");
+    assert_eq!(first(src, &[], &[], i32v(0)), "(100 / x)");
     // A panic of what a delay saves is after a `let` that panics and is written after the delay (S-1126): the `let` first.
     let later =
         "flow f(x: I32 at sample) -> I32 at sample {\n  let a = prev~(x * (300 / x))\n  let b = 200 / x\n  a + b\n}";
@@ -154,11 +154,11 @@ fn the_calls_and_the_conditions_in_the_first_argument_of_a_delay_are_done_where_
     let call = "flow f(x: I32 at sample) -> I32 at sample { prev~(kx~(x)) + 200 / x }";
     let cond = "flow f(x: I32 at sample) -> I32 at sample { prev~(prev~(x).reset_if~(100 / x > 3)) + 200 / x }";
     let outer = "flow f(x: I32 at sample) -> I32 at sample { prev~(prev~(x * (100 / x)).when~(x < 5) * (200 / x)) }";
-    assert_eq!(first(call, &[], &[], i32v(0)), "100 / x");
+    assert_eq!(first(call, &[], &[], i32v(0)), "(100 / x)");
     let modded = "flow f(x: I32 at sample) -> I32 at sample { prev~(kx~(x)).when~(x < 5) + 200 / x }";
-    assert_eq!(first(modded, &[], &[], i32v(0)), "100 / x");
+    assert_eq!(first(modded, &[], &[], i32v(0)), "(100 / x)");
     assert_eq!(first(cond, &[], &[], i32v(0)), "100 / x");
-    assert_eq!(first(outer, &[], &[], i32v(0)), "200 / x");
+    assert_eq!(first(outer, &[], &[], i32v(0)), "(200 / x)");
 }
 
 #[test]
@@ -177,14 +177,14 @@ fn a_call_in_a_branch_an_arm_a_par_or_a_block_in_the_first_argument_of_a_delay_i
         "{ kx~(x) }",
         "if~ x > 5 { 1 } else if x < -5 { 2 } else { kx~(x) }",
     ] {
-        assert_eq!(first_of(arg, "prev~(ARG) + 200 / x"), "100 / x", "{arg}");
+        assert_eq!(first_of(arg, "prev~(ARG) + 200 / x"), "(100 / x)", "{arg}");
         assert_eq!(first_of(arg, "200 / x + prev~(ARG)"), "200 / x", "{arg}");
     }
-    assert_eq!(first_of("par~ i in 0 ..< 2 { kx~(x) }", "prev~(ARG)[0] + 200 / x"), "100 / x");
+    assert_eq!(first_of("par~ i in 0 ..< 2 { kx~(x) }", "prev~(ARG)[0] + 200 / x"), "(100 / x)");
     assert_eq!(first_of("par~ i in 0 ..< 2 { kx~(x) }", "200 / x + prev~(ARG)[0]"), "200 / x");
     // The call in the condition of an `if` and in the object of a `match` (not a branch: E0811 keeps one out of those).
-    assert_eq!(first_of("if kx~(x) > 0 { 1 } else { 2 }", "prev~(ARG) + 200 / x"), "100 / x");
-    assert_eq!(first_of("match kx~(x) { 0 => 1, _ => 2 }", "prev~(ARG) + 200 / x"), "100 / x");
+    assert_eq!(first_of("if kx~(x) > 0 { 1 } else { 2 }", "prev~(ARG) + 200 / x"), "(100 / x)");
+    assert_eq!(first_of("match kx~(x) { 0 => 1, _ => 2 }", "prev~(ARG) + 200 / x"), "(100 / x)");
 }
 
 #[test]
@@ -194,8 +194,8 @@ fn a_call_beside_a_name_below_in_the_first_argument_of_a_delay_is_done_where_the
     let beside =
         "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(kx~(x) + ^m)\n  let m = x + 3\n  p + 200 / x\n}";
     let arm = "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(match~ x { b => kx~(b) + ^m })\n  let m = x + 3\n  p + 200 / x\n}";
-    assert_eq!(first(beside, &[], &[], i32v(0)), "100 / x");
-    assert_eq!(first(arm, &[], &[], i32v(0)), "100 / x");
+    assert_eq!(first(beside, &[], &[], i32v(0)), "(100 / x)");
+    assert_eq!(first(arm, &[], &[], i32v(0)), "(100 / x)");
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn the_argument_a_call_gathers_is_made_where_the_call_is_written_and_not_after_t
     let above = "flow f(x: U32 at sample) -> U32 at sample {\n  let t = sample_tick() at (sample / 2)\n  let r = gu~((100 / t) at sample).down~(2)\n  let m = 200 / t\n  (r at sample) + (m at sample) + x\n}";
     let below = "flow f(x: U32 at sample) -> U32 at sample {\n  let t = sample_tick() at (sample / 2)\n  let m = 200 / t\n  let r = gu~((100 / t) at sample).down~(2)\n  (r at sample) + (m at sample) + x\n}";
     let (gu, one) = ("flow gu(a: U32 at (sample * 2)) -> U32 at sample { a[0] + a[1] }\n", Value::int(IntKind::U32, 1));
-    assert_eq!(first(&format!("{gu}{above}"), &[], &[], one.clone()), "100 / t");
+    assert_eq!(first(&format!("{gu}{above}"), &[], &[], one.clone()), "(100 / t)");
     assert_eq!(first(&format!("{gu}{below}"), &[], &[], one), "200 / t");
 }
 
@@ -219,9 +219,9 @@ fn a_part_that_reads_a_name_below_is_made_at_the_end_of_its_stage_whether_the_de
     let at_init = "flow f(x: I32 at sample, n: I32 at init) -> I32 at sample {\n  let q = prev~(x * (100 / (n + ^m)))\n  let m = n * 0\n  q\n}";
     let guarded = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let q = prev~(x * (if d != 0 { 100 / (d + ^m) } else { 0 }))\n  let m = d * 0\n  q\n}";
     let d = [("d", i32v(0))];
-    assert_eq!(stopped(part, &[], &d, &[]), ("100 / (d + ^m)".to_string(), PanicAt::Block));
+    assert_eq!(stopped(part, &[], &d, &[]), ("(100 / (d + ^m))".to_string(), PanicAt::Block));
     assert_eq!(stopped(with_let, &[], &d, &[]), ("200 / d".to_string(), PanicAt::Block));
-    assert_eq!(stopped(at_init, &[("n", i32v(0))], &[], &[]), ("100 / (n + ^m)".to_string(), PanicAt::Init));
+    assert_eq!(stopped(at_init, &[("n", i32v(0))], &[], &[]), ("(100 / (n + ^m))".to_string(), PanicAt::Init));
     // d = 0 does not hold `d != 0`: the part is not made; the output (the stored value, 0) is 0 at both frames, and no panic.
     let guarded_ok = with_flow(&format!("{KIDS}{guarded}"), "f", move |view, def| {
         let mut me = Instance::init(view, def, 8.0, &[], None).expect("init");
@@ -241,7 +241,7 @@ fn a_part_of_a_tick_that_reads_a_name_below_is_made_with_the_saves_in_the_order_
     let tail = "  s + (d at sample)\n}";
     let one = [Value::int(IntKind::U32, 1)];
     let (above, below) = (format!("{head}{s}{d}{tail}"), format!("{head}{d}{s}{tail}"));
-    assert_eq!(stopped(&above, &[], &[], &one).0, "100 / (t + ^z)");
+    assert_eq!(stopped(&above, &[], &[], &one).0, "(100 / (t + ^z))");
     assert_eq!(stopped(&below, &[], &[], &one).0, "200 / t");
 }
 
@@ -274,7 +274,7 @@ fn a_branch_whose_condition_reads_a_name_below_is_done_where_written() {
     // x = 0: the condition `^v > 0` of an `if~` has no value where the call is written, but every branch is evaluated whatever it is, so `kx~(x)` does its `100 / x` before the output's `200 / x`.
     // (An object `^v` of a `match~` is left to where the delay saves, and the walk of `init` reads `^v` with no value there: an internal error that is not of this unit, in the report.)
     let branch = "flow f(x: I32 at sample) -> I32 at sample {\n  let p = prev~(if~ ^v > 0 { kx~(x) } else { 1 })\n  let v: I32 = x\n  p + 200 / x\n}";
-    assert_eq!(first(branch, &[], &[], i32v(0)), "100 / x");
+    assert_eq!(first(branch, &[], &[], i32v(0)), "(100 / x)");
 }
 
 #[test]

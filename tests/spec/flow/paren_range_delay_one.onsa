@@ -1,0 +1,33 @@
+// onsa.toml
+// [test]
+// spec = ["§11.4", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, S-1317 (§18.1: the candidate is the minimal edit of the tokens that change, and the pair of parentheses around a call is not changed by it; §11.4: `delay~(e, 1)` and `delay~(e, 1, init)` are
+// E0807, a 1-sample delay is written `prev~`): the call in a pair or in two pairs. The candidate writes `prev~` for `delay~` and takes the length (with the `,` before it) off, so the text after it is
+// `(prev~(x))` and `(prev~(x, 0.0))`; the name of the call is the first token after the `(` of the pair, the pair is not part of the name. The error is on the call, `(delay~(x, 1))` from its `(`
+// (the marker `@` is the column of the first `(` of the text of the call). One error per flow (P-01).
+
+pub flow one_plain(x: F32 at sample) -> F32 at sample {
+  delay~(x, 1)   //~ E0807 @3
+}
+
+pub flow one_in_a_pair(x: F32 at sample) -> F32 at sample {
+  (delay~(x, 1))   //~ E0807 @3
+}
+
+pub flow one_in_two_pairs(x: F32 at sample) -> F32 at sample {
+  ((delay~(x, 1)))   //~ E0807 @3
+}
+
+pub flow one_with_an_init_in_a_pair(x: F32 at sample) -> F32 at sample {
+  (delay~(x, 1, 0.0))   //~ E0807 @3
+}
+
+pub flow one_as_an_operand_in_a_pair(x: F32 at sample) -> F32 at sample {
+  x + (delay~(x, 1))   //~ E0807 @7
+}
+
+pub flow one_as_an_argument_in_a_pair(x: F32 at sample) -> F32 at sample {
+  prev~((delay~(x, 1)))   //~ E0807 @9
+}

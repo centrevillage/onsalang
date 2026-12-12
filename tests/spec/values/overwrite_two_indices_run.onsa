@@ -185,7 +185,7 @@ test "the panic of the value is reported before two indices out of range" {
 test "the outer index out of range is reported before the inner one" {
   var xs = grid()
   let (i, j): (U32, U32) = (9, 8)
-  (xs[i])[j] = mk(5) //~ PANIC "the outer index out of range is reported before the inner one" @4
+  (xs[i])[j] = mk(5) //~ PANIC "the outer index out of range is reported before the inner one" @3
   assert digits(xs) == 1234
 }
 

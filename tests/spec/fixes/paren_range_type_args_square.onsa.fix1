@@ -1,0 +1,50 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§4.5", "§15.1", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, S-1316 (b), S-1317 (§18.1: the minimal edit of the tokens that change; a candidate leaves no error of its stage): the type arguments written with `[…]` after a name that is in a pair
+// of parentheses (`(Wrap)[U8].new(5)`, E0020, paren_name_candidates.onsa) in a pair that holds the whole of it: `((Wrap)[U8]).new(5)`. S-1316 (b): the pair around the name only is taken out with the candidate (a
+// `(Wrap)::[U8]` is an error of the syntax stage), and the pair that holds only what the candidate writes stays, so the one candidate gives `(Wrap::[U8]).new(5)` and `(Wrap::[U8]).TAG`; a candidate that takes the
+// `)` of the outer pair with it, or leaves the `(` of the inner pair, is an error of the syntax stage that §18.1 does not allow. The same in two outer pairs and as an argument. The forms with the
+// pair at the name only and with no pair are the same E0020. One error per function (P-01).
+
+pub struct Wrap[T] {
+  v: T,
+}
+
+impl[T] Wrap[T] {
+  pub const TAG: U32 = 1
+
+  pub fn new(v: T) -> Wrap[T] {
+    Wrap { v: v }
+  }
+}
+
+pub fn take(w: Wrap[U8]) -> Wrap[U8] {
+  w
+}
+
+pub fn square_plain() -> Wrap[U8] {
+  Wrap::[U8].new(5)   //~ E0020
+}
+
+pub fn square_after_a_pair_at_the_name() -> Wrap[U8] {
+  Wrap::[U8].new(5)   //~ E0020
+}
+
+pub fn square_after_a_pair_at_the_name_in_a_pair() -> Wrap[U8] {
+  (Wrap::[U8]).new(5)   //~ E0020
+}
+
+pub fn square_after_a_pair_at_the_name_in_two_pairs() -> Wrap[U8] {
+  ((Wrap::[U8])).new(5)   //~ E0020
+}
+
+pub fn square_after_a_pair_at_the_name_before_a_constant() -> U32 {
+  (Wrap::[U8]).TAG   //~ E0020
+}
+
+pub fn square_after_a_pair_at_the_name_in_an_argument() -> Wrap[U8] {
+  take((Wrap::[U8]).new(5))   //~ E0020
+}

@@ -45,7 +45,7 @@ impl<'a> Checker<'a> {
         let written = self.src(path.span);
         // After the operand, the text the candidates replace; they go around
         // the operand (S-251).
-        let rest = Span { start: self.ast.outer_span(inner).end, ..at };
+        let rest = Span { start: self.ast.expr(inner).span.end, ..at };
         if from == to && matches!(f, Ty::Param(_)) {
             return d.with_fix(Fix::new(format!("remove `as {written}`"), vec![Edit::delete(rest)]));
         }
@@ -239,7 +239,7 @@ impl<'a> Checker<'a> {
         prefix: &str,
         suffix: &str,
     ) -> Option<Vec<Edit>> {
-        let (open, arg) = (self.expr(callee).span.end, self.ast.outer_span(arg));
+        let (open, arg) = (self.expr(callee).span.end, self.ast.expr(arg).span);
         let close = args.end.checked_sub(1)?;
         let bytes = self.text.as_bytes();
         if bytes.get(open as usize) != Some(&b'(') || bytes.get(close as usize) != Some(&b')') {

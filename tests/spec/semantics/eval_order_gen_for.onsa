@@ -513,7 +513,7 @@ test "for 20.15" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var n: U32 = 0
-  for j in (if (k > 1) && (next(inout k) > 19) { boom(inout log, 1) } else { 5 }) % 3 ..< ((7 / zero()) % 3) + 1 { //~ PANIC "for 20.15" @93
+  for j in (if (k > 1) && (next(inout k) > 19) { boom(inout log, 1) } else { 5 }) % 3 ..< ((7 / zero()) % 3) + 1 { //~ PANIC "for 20.15" @92
     n = n + j + 1
   }
   t = n
@@ -554,7 +554,7 @@ test "for 20.17" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var n: U32 = 0
-  for j in ws[(7 / zero()) % 3].ps[ws[7 / zero()].m % 3].a % 3 ..< (3 % 3) + 1 { //~ PANIC "for 20.17" @16
+  for j in ws[(7 / zero()) % 3].ps[ws[7 / zero()].m % 3].a % 3 ..< (3 % 3) + 1 { //~ PANIC "for 20.17" @15
     n = n + j + 1
   }
   t = n
@@ -759,7 +759,7 @@ test "for 20.27" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var n: U32 = 0
-  for j in (7 / zero()) % 3 ..< ((7 / zero()) % 3) + 1 { //~ PANIC "for 20.27" @13
+  for j in (7 / zero()) % 3 ..< ((7 / zero()) % 3) + 1 { //~ PANIC "for 20.27" @12
     n = n + j + 1
   }
   t = n

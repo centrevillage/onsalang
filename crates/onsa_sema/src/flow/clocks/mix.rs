@@ -58,7 +58,7 @@ pub(super) fn check(w: &mut Walk) {
         return;
     }
     let mixed = Mix::new(w, None).mixed();
-    let span = |m: &Mixed| w.ast.outer_span(m.root);
+    let span = |m: &Mixed| w.ast.expr(m.root).span;
     let first =
         mixed.into_iter().reduce(|x, y| if Diagnostic::place_before(span(&y), span(&x), w.ast.bare()) { y } else { x });
     if let Some(d) = first.map(|m| m.diagnostic(w)) {
@@ -172,7 +172,7 @@ impl Mixed<'_> {
     /// The E0815 at the expression of the place, with a note at the event
     /// value, and of a delay its candidates (§11.11).
     fn diagnostic(&self, w: &Walk) -> Diagnostic {
-        let span = w.ast.outer_span(self.root);
+        let span = w.ast.expr(self.root).span;
         let (what, when) = match self.place {
             Place::Delay(d, _) => (format!("the first argument of `{}~`", d.name()), "the delay ticks at its clock"),
             Place::Loop => ("this value of a loop of `let`s".into(), "the loop is stepped at its clock"),
@@ -225,7 +225,7 @@ impl Mixed<'_> {
         let root = w.cx.pending.iter().map(|p| p.init).chain(w.cx.output);
         let spot = root.filter_map(|y| inside(w.ast, y, call.expr)).next()?;
         let (call_at, in_at, args) = (spot.span, w.ast.expr(inner).span, w.ast.token(call.expr));
-        let [arg_at, e_at] = [self.root, e].map(|y| w.ast.outer_span(y));
+        let [arg_at, e_at] = [self.root, e].map(|y| w.ast.expr(y).span);
         let text = |start, end| Span { start, end, ..call_at }.text_in(w.text);
         let (open, close) = (text(call_at.start, arg_at.start), text(arg_at.end, call_at.end));
         if text(call_at.start, in_at.start).contains("//")

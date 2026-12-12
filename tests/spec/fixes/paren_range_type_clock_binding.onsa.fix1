@@ -1,0 +1,24 @@
+// onsa.toml
+// [test]
+// spec = ["§2.4", "§11.3", "§18.1"]
+// fixes = 1
+
+// W8-18 C4/t, R-571, S-1317 (§18.1: an edit is the minimal one of the tokens that change, and a candidate leaves no error of its stage in its unit): a clock written after the type of a binding of a function body, the type in a
+// pair of parentheses (§2.4: a pair around the whole type only groups). The binding of a function has no clock (§11.3: the clock is E0020 in the syntax stage), and the one candidate takes the clock off and leaves the type
+// with its pair: `let y: (F32) = x` (a candidate that took the `)` of the type with the clock leaves `let y: (F32 = x`, an error of the syntax stage that the contract of §18.1 finds). With no pair, with one and with two.
+// One error per function (P-01).
+
+pub fn clock_on_a_binding_plain(x: F32) -> F32 {
+  let y: F32 = x   //~ E0020
+  y
+}
+
+pub fn clock_on_a_binding_in_a_pair(x: F32) -> F32 {
+  let y: (F32) = x   //~ E0020
+  y
+}
+
+pub fn clock_on_a_binding_in_two_pairs(x: F32) -> F32 {
+  let y: ((F32)) = x   //~ E0020
+  y
+}

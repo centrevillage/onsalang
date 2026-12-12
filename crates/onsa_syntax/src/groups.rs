@@ -134,7 +134,7 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
                 }
                 // The blank after the innermost operator goes too (S-410:
                 // `- - x` is `-(-x)`, which leaves no blank after a prefix).
-                let (last, operand) = (ops[ops.len() - 1], ast.outer_span(e));
+                let (last, operand) = (ops[ops.len() - 1], ast.expr(e).span);
                 let blank = Span { start: last.end, end: operand.start, ..last };
                 if !blank.is_empty() && src(blank).trim().is_empty() {
                     edits.push(Edit::delete(blank));
@@ -497,7 +497,7 @@ impl<'a> Flat<'a> {
     }
 
     fn src(&self, e: ExprId) -> &'a str {
-        let s = self.ast.outer_span(e);
+        let s = self.ast.expr(e).span;
         &self.text[s.start as usize..s.end as usize]
     }
 
@@ -682,7 +682,7 @@ impl Flat<'_> {
                 if !self.evaluated_once(self.operands[m]) {
                     return Err(TwiceEvaluated);
                 }
-                let end = self.ast.outer_span(self.operands[m]).end;
+                let end = self.ast.expr(self.operands[m]).span.end;
                 ins.entry(end).or_default().push_str(&format!(" && {}", self.src(self.operands[m])));
             } else if operator(l).is_some_and(|c| !self.ops[o].takes(Side::Left, c)) {
                 self.parenthesize(nodes, l, &mut ins);
@@ -701,7 +701,7 @@ impl Flat<'_> {
         let end = |mut n: usize, left: bool| loop {
             match nodes[n] {
                 Node::Op(_, l, r) => n = if left { l } else { r },
-                Node::Operand(i) => break self.ast.outer_span(self.operands[i]),
+                Node::Operand(i) => break self.ast.expr(self.operands[i]).span,
             }
         };
         ins.entry(end(n, true).start).or_default().push('(');
