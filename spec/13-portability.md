@@ -52,6 +52,8 @@
 - **超越関数**（`exp` `exp2` `log` `log2` `sin` `cos` `tan` `tanh` `pow` など）は、各環境のプリミティブ（C の libm、JavaScript の `Math`、WASM では同梱の libm）を使う。実装が環境で違うので最後の桁は一致しない。
   精度目標は **F32 / F64 とも 2 ULP 以内**（仮決め）とし、`onsa test --backends all` は超越関数を含む出力を許容誤差付きで比較する。環境の libm がこれを満たさない場合（組込みの軽量 libm など）は、その関数だけ Onsa 実装に差し替えるなど個別に対策する。
   ビット一致が要る用途向けの Onsa 実装の `std.math.exact` は §19。
+  特別な値の結果は C99 の付録 F（F.9）に従う（S-1343）。入力の NaN・±無限大・±0、極（`log(0.0)` は `-inf`）、定義域の外（`log(-1.0)` と `sin(inf)` は NaN）、`pow` の 0 と負の底（`pow(-2.0, 3.0)` は `-8.0`、`pow(-8.0, 0.5)` は NaN、`pow(-0.0, -3.0)` は `-inf`、`pow(1.0, y)` と `pow(x, 0.0)` は `y` や `x` が NaN でも `1.0`）を含む。
+  付録 F が値を定める結果は、0 の符号も含めて全ての変換先で同じである（NaN の符号とペイロードは §3.4 のとおり未規定）。2 ULP の目標は、それ以外の結果に掛かる。環境のプリミティブが付録 F と違うとき（JavaScript の `Math.pow` は `pow(1.0, NaN)` と `pow(-1.0, inf)` を NaN にする）は、変換先がその場合を分けて付録 F の値にする。
 - C では、生成コードで F32 の各演算を `(float)` で囲み、FMA への縮約と再結合を止める。
   プラグマ（`#pragma STDC FP_CONTRACT OFF`、MSVC の `#pragma fp_contract(off)`）だけでは不十分で、コンパイラフラグも要る（GCC は STDC のプラグマを無視し、GNU モードの既定で縮約する。ISO モードの `-std=c11` では縮約しない）。
   ターゲット定義はコンパイラフラグ（`-std=c11`、`-ffp-contract=off`、`-fno-fast-math`、x86-32 では SSE、MSVC では `/fp:strict`）を含み、`onsa build` がそれを渡す。
