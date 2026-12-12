@@ -2,15 +2,11 @@
 // [test]
 // spec = ["§5.2", "§5.3", "§6.1", "§19.1"]
 
-// S-190, S-809 (§5.2: "既定のモードの関数型の引数（`f: fn(I32) -> I32`）は、捕捉する無名関数も受け、関数の中では第二級になる. 呼ぶことと、
-// 別の関数の既定のモードの関数型の引数へ渡すことはでき"): what the default-mode parameter of a function type may do in the
-// function. It is called (`f.(x)`, also in a branch, a loop, a guard and an argument), and passed to a parameter of the declared
-// type of a function type that takes the default mode (a free function, a method, a parameter whose type is an alias, a generic
-// `fn(T) -> T`, a function value of a function type, `array.from_fn`), also through the tail of an `if`, a `match` and a block and
-// a parenthesis. The anonymous function that captures goes to the same parameters (§5.3). The result of calling a parameter
-// is a new value and is first class. The uses that are not allowed are the cases of negative/fn_param_second_class*.onsa.
-// `par` is a construct of a flow body and takes no function value, so it is not here. The check is all this case does: the interpreter
-// did not run the calls through function values before W8-09 (the values are in semantics/fn_values.onsa).
+// S-190, S-809, S-1029 (§5.2: "印の無い `f: fn(I32) -> I32` は捕捉の無い関数値だけを受け、関数の中でも第一級の値である。捕捉する無名関数を受ける引数は `f: fn!(I32) -> I32` と宣言し、その値は関数の中で第二級である（§5.3）"): what a
+// parameter of the type `fn!` may do in the function. It is called (`f.(x)`, also in a branch, a loop, a guard and an argument), and passed to a parameter declared `fn!` (a free function, a method, a parameter whose type is an alias,
+// a generic `fn!(T) -> T`, a function value of a `fn!` type, `array.from_fn`), also through the tail of an `if`, a `match` and a block and a parenthesis. The anonymous function that captures goes to the same parameters (§5.3). The result of
+// calling a parameter is a new value and is first class. The uses that are not allowed are the cases of negative/fn_param_second_class*.onsa. `par` is a construct of a flow body and takes no function value, so it is not here.
+// The check is all this case does: the interpreter did not run the calls through function values before W8-09 (the values are in semantics/fn_values.onsa).
 
 use std.array
 

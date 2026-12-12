@@ -303,8 +303,8 @@ fn target_value(lw: &mut Lowerer, def: DefId, gargs: &[GenericArg], ty: CTy, spa
     let Some(&row) = lw.a.prims.get(&def) else {
         return Err(internal(span, "a `target` declaration without a row"));
     };
-    // SPEC-GAP(S-1304): the panic of the value is at the declaration, a
-    // wrapper being of no place it is put at; `assert_near` panics at its
+    // S-1304: the panic of the value is at the declaration (its `.(` in
+    // `calls`), a wrapper being of no place it is put at; `assert_near` panics at its
     // call (§11.8), `array.from_fn` is expanded where it is called, and the
     // `std.test` ones have no primitive to run until M5.
     if matches!(row, PrimRow::AssertNear | PrimRow::FromFn | PrimRow::Pending(_)) {
@@ -431,8 +431,8 @@ fn scalar(g: &GenericArg, tys: &Types) -> Scalar {
 /// is called, another value evaluated once before and called through. The
 /// form is read through the parentheses around it (§0.5.1: they mean
 /// nothing); a value is lowered as written.
-// SPEC-GAP(S-1267): `f` is called of the indices in increasing order (std's
-// note), which is seen only of which of two panics is reported.
+// S-1267: `f` is called in the increasing order of the indices (std's note),
+// which is seen only in which of two panics is reported.
 fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, span: Span) -> R<Expr> {
     let TyKind::Array(elem, n) = *lw.m.tys.kind(ty) else { return Err(internal(span, "from_fn type")) };
     let [farg] = args else { return Err(internal(span, "from_fn arity")) };

@@ -418,7 +418,7 @@ impl Infer {
         let alone = how != Fit::Equal && differ.iter().all(|(_, m)| !m.contains(&Mode::Inout));
         // Rule 4 is judged last: a value that breaks it and another rule
         // too is the E0401 alone.
-        // SPEC-GAP(S-1307): of rules 2 or 3 with rule 4, the E0401 alone.
+        // S-1307 (§8.1): of rules 2 or 3 with rule 4, the E0401 alone.
         match (effects && rt, differ.is_empty(), bang) {
             (true, true, true) => Ok(()),
             (true, false, _) if alone => Err(Mismatch::Modes(differ.into_iter().map(|(k, _)| k).collect())),

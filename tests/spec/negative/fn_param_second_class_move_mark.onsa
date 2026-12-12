@@ -3,15 +3,11 @@
 // spec = ["§5.2", "§18.1"]
 // fixes = 0
 
-// S-609 and S-809 (§5.2: "`move` の印は、所有が移って前の値が以後使えなくなる所（Affine 値）にだけ付ける. `move` 引数に渡す Dup 値
-// （Copy、Shared、関数値の変数）には `move` を書かず", whose E0703 has the candidate that removes the `move`; S-809: "`id(move f)` は
-// E0703（`move` を消す候補）を出さず E0710 だけ（当てた後に E0710 が残るので、§18.1 の 27 行）"): the mark `move` on the default-mode
-// parameter of a function type is an E0710 and only that. The E0703 of a mark on a Dup value is not given, because the candidate
-// that removes the `move` would leave the E0710 of the same function (§18.1: a candidate leaves no error of its stage or an
-// earlier stage, and a diagnostic with no such candidate gives none). Whether the argument is passed to a `move` parameter or
-// to a type parameter, the one error is at the argument, and `fixes = 0` says there is no candidate. The function value in a
-// variable, which is first class, has the E0703 with the candidate (negative/fn_param_move_mark_candidate.onsa).
-// One error per function (§18.1).
+// S-609, S-809 and S-1029 (§5.2: "`move` の印は、所有が移って前の値が以後使えなくなる所（Affine 値）にだけ付ける. `move` 引数に渡す Dup 値（Copy、Shared、関数値の変数）には `move` を書かず", whose E0703 has the candidate that
+// removes the `move`; S-809: "`id(move f)` は E0703（`move` を消す候補）を出さず E0710 だけ（当てた後に E0710 が残るので、§18.1 の 27 行）"): the mark `move` on a value of the type `fn!` that goes where it cannot (a `move` parameter of
+// a plain `fn` type, a type parameter) is an E0710 and only that. The E0703 of a mark on a Dup value is not given, because the candidate that removes the `move` would leave the E0710 of the same function (§18.1: a candidate leaves
+// no error of its stage or an earlier stage, and a diagnostic with no such candidate gives none). Whether the argument is passed to a `move` parameter or to a type parameter, the one error is at the argument, and `fixes = 0` says there is
+// no candidate. The function value in a variable of the plain `fn` type, which is first class, has the E0703 with the candidate (negative/fn_param_move_mark_candidate.onsa). One error per function (§18.1).
 
 pub struct Op {
   f: fn(I32) -> I32,

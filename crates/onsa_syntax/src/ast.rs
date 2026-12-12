@@ -158,8 +158,8 @@ impl Ast {
 
     /// The copy of the parentheses for [`Ast::bare`].
     pub(crate) fn made_bare(&self) -> onsa_diag::Bare {
-        // SPEC-GAP(S-1340): the parentheses around a type or a pattern are
-        // not here, so the choice counts them at the ends of a range.
+        // S-1340 (§18.1): the parentheses around a type or a pattern are not
+        // here, so the choice counts them at the ends of a range.
         onsa_diag::Bare::new(self.parens.iter().map(|(&e, p)| (self.expr(e).span, p.inner)))
     }
 

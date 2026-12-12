@@ -1032,7 +1032,7 @@ pub flow reads_a_const(x: F32 at sample) -> F32 at sample {
             ("in_a_value_not_called", true, "an `rt fn` makes a function value (a field) that nothing calls"),
             ("exact_ops", false, "`sqrt`, `floor`, `abs`, `min`, `max` only"),
             ("unreached", false, "`decay` (with `exp`) is in the module, and this flow does not reach it"),
-            // SPEC-GAP(S-1336): §13.4 and §15.2 do not say whether a transcendental in the initializer of a `const` that the flow reads counts; the reading here is (2) of the register: it does not (the initializer is evaluated at build time, §6.6, and the harness judges the module after it).
+            // §13.4 ("Core の到達解析") and §6.6 (S-1336): a transcendental in the initializer of a `const` that the flow reads does not count: the initializer is evaluated at build time, and the harness judges the module after it.
             (
                 "reads_a_const",
                 false,

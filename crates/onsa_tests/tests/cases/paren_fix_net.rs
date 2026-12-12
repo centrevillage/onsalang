@@ -88,6 +88,13 @@ const ROOTS: &[(&str, &str, &str, &str, &str)] = &[
         "the `::` of the type arguments of a name",
     ),
     ("tests/spec/flow/paren_range_feedback_caret.onsa", "arg", "^y", "E0020", "the `^` of a name visible in a delay"),
+    (
+        "tests/spec/fixes/e0020_caret_in_parentheses_closing.onsa",
+        "paren",
+        "^a",
+        "E0020",
+        "the `)` of `prev~(` just after the name, inside the pair, whatever lies before the `)` of the pair",
+    ),
     ("tests/spec/fixes/paren_range_cast_candidates.onsa", "stmt", "a as I32", "E0411", "an `as` that is no conversion"),
     // W8-18 C4c/t: the forms whose candidates the first net let by (`target/notes/237/reports/`).
     (
@@ -377,8 +384,9 @@ pub(super) fn check(report: &Report) -> (Vec<String>, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{key, pair_problem};
+    use super::{judge, key, pair_problem};
     use onsa_diag::{Code, FileId, Fix, Span};
+    use onsa_tests::fix_contract::check_text;
 
     const PAIR: (usize, usize) = (1, 7);
 
@@ -455,5 +463,29 @@ mod tests {
         assert_eq!(key(code, &fix("make `N` a `U32`")).1, "make `` a ``");
         assert_ne!(key(code, &fix("write `x`")), key(code, &fix("take off `x`")));
         assert_eq!(key(code, &fix("take off the `(`")).1, "take off the ``");
+    }
+
+    /// S: the judge of the copy asks the contract of §18.1 of each candidate near the pair, and has no word for a pair with
+    /// no problem of D. The candidate of `^y` (E0020) that takes the `^` off keeps the contract; the one that writes a `(` in
+    /// its place leaves an open parenthesis, which breaks it. The pair is put after the `^`, so no edit touches it (D has
+    /// nothing to say).
+    #[test]
+    fn the_contract_of_a_candidate_is_judged_where_the_pair_has_no_problem() {
+        let text = "pub flow f(x: F32 at sample) -> F32 at sample {\n  let y = x * 0.5\n  ^y + x\n}\n";
+        let mut run = check_text(text).expect("the text checks");
+        let caret = text.find("^y").expect("the caret");
+        let span = Span { file: FileId(0), start: caret as u32, end: caret as u32 + 1 };
+        let (kept, broken) = (
+            Fix::replace("take the `^` off".to_string(), span, ""),
+            Fix::replace("write a `(`".to_string(), span, "("),
+        );
+        let d = run.analyzed.diagnostics.iter_mut().find(|d| d.code == Code::E0020).expect("the E0020");
+        d.fixes = vec![kept.clone(), broken.clone()];
+        let at = (caret + 1, caret + 3);
+        assert_eq!(judge(&run, &key(Code::E0020, &kept), at), Some(Ok(())), "the candidate that keeps the contract");
+        assert!(
+            matches!(judge(&run, &key(Code::E0020, &broken), at), Some(Err(("S", _)))),
+            "the one that leaves a `(`"
+        );
     }
 }

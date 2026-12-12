@@ -3,15 +3,11 @@
 // spec = ["§5.2", "§18.1"]
 // fixes = 0
 
-// S-190, S-809 and the B1 of W4-11 (§5.2: a default-mode parameter of a function type and an anonymous function that captures
-// pass only to a parameter declared with a function type, and are not stored, moved or passed to a type parameter: E0710;
-// §18.1: a candidate leaves no error of its stage or an earlier one, and a diagnostic with no such candidate gives none): a mark
-// `move` or `inout` on an `if`, a `match` or a block whose tail is such a value, at a position where the tail is an E0710, is
-// that E0710 only: at the tail, and at a type parameter at the expression that makes the type argument (§4.5: "その型引数を作った式
-// （呼び出し、…）の位置に E0710", S-1029). The E0711 of a `move` on no place and the E0703 of a mark, whose candidates remove the
-// mark, are not given: the E0710 would stay (the W4-11 U1 break side's M-1). A mark `inout` to a `move` parameter
-// of a plain `fn` value is first class since S-1029 (fn_param_second_class_inout_mark.onsa). The marks written on the tail itself are in the last function. One error per
-// function (§18.1).
+// S-190, S-809, S-1029 and the B1 of W4-11 (§5.3: a value of `fn!` and an anonymous function that captures pass only to a parameter declared `fn!`, and are not stored, moved or passed to a type parameter: E0710; §18.1: a candidate
+// leaves no error of its stage or an earlier one, and a diagnostic with no such candidate gives none): a mark `move` or `inout` on an `if`, a `match` or a block whose tail is such a value, at a position where the tail is an
+// E0710, is that E0710 only: at the tail, and at a type parameter at the expression that makes the type argument (§4.5: "その型引数を作った式（呼び出し、…）の位置に E0710"). The E0711 of a `move` on no place and the
+// E0703 of a mark, whose candidates remove the mark, are not given: the E0710 would stay (the W4-11 U1 break side's M-1). A mark `inout` to a `move` parameter of a plain `fn` value is first class since S-1029
+// (fn_param_second_class_inout_mark.onsa). The marks written on the tail itself are in the last function. One error per function (§18.1).
 
 pub struct Op {
   f: fn(I32) -> I32,

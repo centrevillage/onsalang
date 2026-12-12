@@ -32,7 +32,7 @@ impl Walker<'_> {
             return None;
         }
         let remove = self.unmark(self.ast.expr(x).span.file, m, "move");
-        // SPEC-GAP(S-1292): a block, an `if` or a `match` at the root of a path of fields is read as the operand.
+        // S-1292 (§5.2): of a path of fields whose root is a block, an `if` or a `match`, as of the root.
         let root = self.root_of_path(x, None);
         if !matches!(self.ast.expr(root).kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }) {
             return Some(remove);

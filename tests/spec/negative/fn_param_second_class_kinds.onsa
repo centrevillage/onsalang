@@ -3,13 +3,10 @@
 // spec = ["§4.1", "§5.2", "§5.3"]
 // fixes = 0
 
-// S-190 (§5.2: "既定のモードの関数型の引数（関数と無名関数の引数）… は、関数の中で第二級"; §4.1: "関数型の引数のモード
-// （`inout`、`move`）は型の一部で、無名関数も名前付き関数と同じ形で宣言する"): the second class belongs to a parameter of
-// every kind of function whose declared type is a function type that takes the default mode, not only to the
-// parameter of a free function. The parameter of a method and of an associated function, of an anonymous function, of a generic function
-// (`f: fn(T) -> T`), a parameter whose type is an alias of a function type (also an alias of an alias), and a parameter
-// of a function type whose own parameters have a mode (`fn(inout F32)`, `fn(move Buf[F32])`) are all returned and stored
-// with an E0710 at the parameter. A parameter whose type only contains a function type (`(fn(I32) -> I32, I32)`, `Op`) is not one (values/fn_param_ok.onsa).
+// S-190, S-1029 (§5.3: "捕捉しうる関数値の型 `fn!`（§4.1）は、… その値は借用の束縛（§5.4）にも `match` の見出し（腕によらない）にも置けない（E0710）", "`fn!` の値と捕捉する無名関数を、印の無い `fn` を期待する位置（§8.1）に
+// 置くことも E0710 である"): a value of the type `fn!` is second class whatever declares the parameter that holds it: the parameter of a method and of an associated function, of an anonymous function, of a generic function
+// (`f: fn!(T) -> T`), a parameter whose type is an alias of `fn!` (also an alias of an alias), and a parameter of a `fn!` type whose own parameters have a mode (`fn!(inout F32)`, `fn!(move Buf[F32])`) are returned (where a plain
+// `fn` is expected) and stored (a `let`, a field) with an E0710 at the value. The value of a plain `fn` type is first class and is returned and stored (values/fn_param_ok.onsa).
 // One error per function (§18.1); no candidate (`fixes = 0`).
 
 pub struct Holder {

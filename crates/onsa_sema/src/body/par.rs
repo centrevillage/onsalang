@@ -41,14 +41,14 @@ impl<'a> Checker<'a> {
         };
         let span = ast.expr(e).span;
         // The evaluator of the initializers has no `par` yet (W9-03).
-        // SPEC-GAP(S-1302): (c) before the E0808 of its range.
+        // S-1302 (c): before the E0808 of its range.
         if matches!(self.a.body_kind(self.def), Some(BodyKind::Initializer(_))) {
             let head = crate::names::body::par_head(ast, e, None);
             return Err(self.unsupported(head, Feature::ConstPar, &[]));
         }
         let (lo, hi) = (self.par_end(range.lo)?, self.par_end(range.hi)?);
-        // SPEC-GAP(S-1302): (a) the E0808 of the types stage, which stops
-        // the statement (a flow's is held).
+        // S-1302 (a): the E0808 is of the types stage, which stops the
+        // statement (a flow's is held).
         let count = match lo.zip(hi) {
             Some((lo, hi)) => Some(par_count(range.end, lo, hi).map_err(|msg| self.err(Code::E0808, span, msg))?),
             None => None,
@@ -102,8 +102,8 @@ impl<'a> Checker<'a> {
         if !f.par || in_loop && f.loop_depth > 0 {
             return Ok(());
         }
-        // SPEC-GAP(S-1302): (d) a `break` or a `continue` no loop holds is
-        // the E0002 it is outside a `par`.
+        // S-1302 (d): a `break` or a `continue` no loop holds is the E0002
+        // it is outside a `par`.
         let mut out = self.frames.iter().rev().skip_while(|f| f.par && f.loop_depth == 0);
         if in_loop && out.next().is_none_or(|f| f.loop_depth == 0) {
             return Ok(());

@@ -251,12 +251,12 @@ impl<'a> Walker<'a> {
         match r.cur.state().status(p.root)? {
             &Status::Moved { at, via_loop } => Some(Why::Moved(at, via_loop)),
             Status::Released { .. } => None,
-            // SPEC-GAP(S-1328): of the changes at one place, the rest of a path taken out first (no prefix rule of it).
+            // S-1328: the earliest change is noted (of a path taken out, where its rest is
+            // dropped, S-1284; the changes there of its rest and of the whole say the same).
             Status::Stale { changes } => (changes.iter())
                 .filter_map(|(&k, &c)| {
-                    let (place, change) = &self.m.places[k as usize];
-                    let rest = !place.proj.is_empty() && self.m.takes.contains_key(&c);
-                    Some(((c, !rest), Why::Stale(c, change.reaches(p)? && !rest, k as usize)))
+                    let change = &self.m.places[k as usize].1;
+                    Some((c, Why::Stale(c, change.reaches(p)?, k as usize)))
                 })
                 .min_by_key(|why| why.0)
                 .map(|why| why.1),
@@ -304,15 +304,26 @@ impl<'a> Walker<'a> {
                     Some(_) => path_text(name, &p.proj),
                 };
                 let changed = self.place_text(c, &[], &self.m.places[k].0);
-                let message = format!(
-                    "`{what}` cannot be used after `{changed}` changed: the place it borrows overlaps the changed place (§7)"
-                );
+                // S-1284: by a path taken out, the whole is consumed and its rest dropped there.
+                let took = self.m.takes.get(&c);
+                let (message, here) = match took {
+                    Some(t) => {
+                        let (path, whole) = (self.place_text(c, &[], t), &self.info.locals[t.root.0 as usize].name);
+                        let why = format!("that consumes `{whole}` and drops its other fields there (§5.2)");
+                        (format!("`{what}` cannot be used after `{path}` was taken out: {why}"), "taken out here")
+                    }
+                    None => (
+                        format!(
+                            "`{what}` cannot be used after `{changed}` changed: the place it borrows overlaps the changed place (§7)"
+                        ),
+                        "changed here",
+                    ),
+                };
                 let (bound, note) = self.bound_note(l);
-                let d = Diagnostic::new(Stage::Modes, Code::E0704, at, message)
-                    .with_note(c, "changed here")
-                    .with_note(bound, note);
+                let d =
+                    Diagnostic::new(Stage::Modes, Code::E0704, at, message).with_note(c, here).with_note(bound, note);
                 let d = by.into_iter().fold(d, |d, b| d.with_note(b, "read by this pattern"));
-                match prefix {
+                match prefix && took.is_none() {
                     true => d.with_rule(format!(
                         "a path of `{name}` that does not overlap `{changed}` can still be used (§7)"
                     )),

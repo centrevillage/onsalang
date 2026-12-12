@@ -8,8 +8,7 @@
 // (§5.4: "`fn!` の値（§5.3）は、`let` と `match` の腕に束縛できず"), and it is not put where a plain `fn` is
 // expected, a returned value and a field (§5.3: "印の無い `fn` を期待する位置（§8.1）に置くことも E0710 である").
 // The innermost closure alone was counted before. The position is the
-// closure that is bound, returned or stored. One error per function. W4-04 U3b gives the capture
-// of an inner closure to the closures around it (tests/pending.toml).
+// closure that is bound, returned or stored. One error per function.
 
 pub fn apply(f: fn!(U32) -> U32) -> U32 { f.(1) }
 

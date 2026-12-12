@@ -638,8 +638,8 @@ impl Marker<'_> {
     /// selects its place: E0815 (§11.5, S-1157). Else E0200, of constants
     /// only (W9-03). One whose result is not Copy, which is not hoisted
     /// (S-1046 (a)), is none: its type is E0805 or E0810 (R-552).
-    // SPEC-GAP(S-1160): of a result that is not Copy, E0805 (§11.5,
-    // S-1043) or E0810 (§11.3, S-1048 (b)), not this E0200.
+    // S-1160: of a result that is not Copy, E0805 (§11.5, S-1043) or E0810
+    // (§11.3, S-1048 (b)), not this E0200.
     fn non_rt_here(&mut self, e: ExprId, callee: ExprId, at: ClockStage, g: Cond) {
         let Some(&varies) = self.non_rt.get(&e).filter(|_| at > ClockStage::Init) else { return };
         if !self.choose.copy(e) {

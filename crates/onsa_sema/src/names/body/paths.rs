@@ -422,7 +422,7 @@ impl<'a> Walker<'a> {
     /// E0302 for the head of a chain not found: one form wherever the chain
     /// is (a value, a callee, a hole, a constant expression).
     pub(super) fn not_found(&self, head: &Ident) -> Fail {
-        // SPEC-GAP(S-1341): at the name alone, of a name in parentheses (`(nope)`) too.
+        // S-1341: at the name alone, of a name in parentheses (`(nope)`) too.
         Fail::Report(ResolveError::NotFound { name: head.name.clone(), span: head.span }.into_diagnostic())
     }
 

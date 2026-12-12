@@ -45,7 +45,7 @@ pub(super) fn reads_late(body: &Body, x: ExprId, chosen: &[LocalId]) -> bool {
 /// The bindings of the arms of the `match`es and `match~`es in `e` that a `^name` chooses (S-1249): the object or a guard of any arm has a `^name`, or reads a binding that one chooses (the outer match comes first).
 pub(super) fn chosen_bindings(body: &Body, e: ExprId, chosen: &mut Vec<LocalId>) {
     if let ExprKind::Match { scrutinee, arms, .. } = &body.ast.expr(e).kind {
-        // SPEC-GAP(S-1323): a plain `match` whose guard alone reads the `^name` (its object does not) chooses its bindings, as one whose object does and as a `match~` does (§11.2); the text does not say so of a plain `match`. The reading is (1) of the register.
+        // §11.3 and §11.2 (S-1323): a plain `match` whose object or guard of any arm reads the `^name` chooses the bindings of all its arms, as a `match~` does.
         if reads_late(body, *scrutinee, chosen)
             || arms.iter().any(|a| a.guard.is_some_and(|g| reads_late(body, g, chosen)))
         {

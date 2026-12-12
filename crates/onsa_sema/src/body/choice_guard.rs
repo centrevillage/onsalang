@@ -290,7 +290,7 @@ impl Checker<'_> {
         let name = self.src(span);
         let message = format!(
             "the guard reads `{name}`, which two alternatives able to match one value bind to different parts; \
-             it is read of the first alternative that matches (§7)"
+             it is read from the first alternative that matches (§7)"
         );
         let d = Diagnostic::new(Stage::Types, Code::E0504, span, message)
             .with_found(name.clone())

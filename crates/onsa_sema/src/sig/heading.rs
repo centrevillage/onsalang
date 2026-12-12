@@ -119,7 +119,7 @@ impl<'p> Sema<'p> {
             let (t, te) = (self.lower_type(&whole, *ty), cx.ast.ty(*ty));
             if !matches!(self.a.types.get(t), Ty::Int(IntKind::U32) | Ty::Error) {
                 let d = Feature::ConstGenericKinds.diagnostic(Stage::Names, te.span, &[]);
-                // SPEC-GAP(S-1342): the E0200 has the candidate to write `U32`.
+                // S-1342: the E0200 has the candidate to write `U32`, the one type of this version (§4.5).
                 self.report(cx.def, d.with_fix(Fix::replace("write `U32`", te.inside, "U32")));
             }
             out[cx.generics.len() + i].kind = GenericKind::Const(t);

@@ -89,7 +89,8 @@ impl Walker<'_> {
                 }
             },
             _ if state != (Bind::Borrow { no_drop: false }) => return,
-            // SPEC-GAP(S-1289): a path of fields of a borrow binding is copied by its head, as the whole is.
+            // S-1289: a path of fields of a borrow binding is copied by its head, as the whole is
+            // (`Part` is of a path of elements).
             _ => (self.owned_sources(l).into_iter())
                 .map(|(root, head, own)| (root, if fields { CopiedWhy::Head(head, own) } else { CopiedWhy::Part }))
                 .collect(),

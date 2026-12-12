@@ -241,9 +241,9 @@ pub fn reads(t: &Table, c: Child<'_>, tys: &Types, views: &dyn Fn(CTy) -> bool, 
 /// all its body reads and the places it writes ([`crate::writes`]); of a read of a
 /// place, nothing (C copies a place to itself too). An argument passed by
 /// value is read before the call (S-1294). The one test of (DST) and of V-13 (D-15).
-// SPEC-GAP(S-1294): §12.7's "an argument" the destination is read from is
-// read as one passed by reference alone (by address, or of a type that holds
-// a view): a value passed by value is read before the call.
+// S-1294 (§12.7): the arguments the destination is read from are those that
+// pass a place (by address, or of a type that holds a view); one passed by
+// value is read before the call.
 pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool, f: &mut dyn FnMut(Option<Path>)) {
     if !tys.is_aggregate(v.ty) {
         return;

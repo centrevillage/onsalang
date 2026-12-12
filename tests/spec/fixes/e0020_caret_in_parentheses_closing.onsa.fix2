@@ -1,0 +1,45 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§11.2", "§18.1"]
+// fixes = 2
+
+// W8-18 C6/t (the low-1 of C5/b; S-1317, §18.1: the minimal edit of the tokens that change): `^name` of a name that is visible already is E0020 (§11.2), outside a delay with two candidates, `a` and `prev~(a)`. A pair around the reference only
+// groups it (§3.1), and the candidate changes the tokens of the reference alone, so the `)` that closes `prev~(` stands just after `a`, inside the pair, whatever lies between the reference and the `)` of the pair: spaces, line breaks,
+// a comment, a second pair. (Not at the end of the text of the pair, `( prev~(a ))`, nor after a line comment.) One error per flow (P-01).
+
+pub flow spaced_pair(x: U32 at sample) -> U32 at sample {
+  let a = x
+  ( prev~(a) )   //~ E0020
+}
+
+pub flow spaced_double_pair(x: U32 at sample) -> U32 at sample {
+  let a = x
+  ( ( prev~(a) ) )   //~ E0020
+}
+
+pub flow pair_on_three_lines(x: U32 at sample) -> U32 at sample {
+  let a = x
+  (   //~ E0020
+    prev~(a)
+  )
+}
+
+pub flow double_pair_on_five_lines(x: U32 at sample) -> U32 at sample {
+  let a = x
+  (   //~ E0020
+    (
+      prev~(a)
+    )
+  )
+}
+
+pub flow comment_after_the_reference(x: U32 at sample) -> U32 at sample {
+  let a = x
+  ( prev~(a) // c   //~ E0020
+  )
+}
+
+pub flow spaced_pair_as_an_operand(x: U32 at sample) -> U32 at sample {
+  let a = x
+  ( prev~(a) ) + x   //~ E0020
+}

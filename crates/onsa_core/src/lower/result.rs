@@ -64,8 +64,8 @@ fn child<'a>(c: Child<'a>, l: Option<LocalId>, r: &mut Returned<'a>) {
 /// tail is a whole read of (`Local`, `Move`; a `Dup` leaves it live), of
 /// a value of its own, no parameter, of the type returned (NRVO); else
 /// `None`, and the caller makes one the body does not name.
-// SPEC-GAP(S-1293): §12.7's "one local returned on every path" is read as
-// every tail of every `return` and of the body's value, the same local.
+// S-1293 (§12.7): every `return` and every tail of the body's value is the
+// same `let` or `var` binding, no parameter (a `return` not reached too).
 pub(crate) fn nrvo(f: &FnDef) -> Option<LocalId> {
     let found = returned(f.body.as_ref()?, None);
     let b = whole(found.tails.first()?)?;

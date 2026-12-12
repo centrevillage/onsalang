@@ -191,8 +191,8 @@ impl<'m> Interp<'m> {
     /// call) is kept small: an arm with more locals, or a message to format, is
     /// a function of its own, off the way down (R-05).
     pub(super) fn call_with(&self, fn_: FnId, args: Vec<ArgVal>, site: Span) -> R<Value> {
-        // SPEC-GAP(S-1312): a call a wrapper's body makes is the call of the
-        // wrapper, counted and placed there.
+        // S-1312 (§12.5): a wrapper is no call of its own; the call its body
+        // makes is the call of the wrapper, counted and placed there.
         if self.in_wrapper.replace(false) {
             let r = self.run_body(fn_, args);
             self.in_wrapper.set(true);

@@ -279,3 +279,79 @@ fn a_late_part_in_nested_delays_is_written_once() {
         }
     }
 }
+
+/// A line of the dump with the numbers of its temporaries (`__t@8`) taken out: the two writes of one place of a
+/// part computed twice differ only by them.
+fn numbered_alike(line: &str) -> String {
+    let mut out = String::new();
+    let mut digits = false;
+    for c in line.chars() {
+        let skip = c.is_ascii_digit() && (digits || out.ends_with('@'));
+        digits = skip;
+        if !skip {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// R-595, S-1326 (the same, in more forms): a late part in nested delays is
+/// written once in a `par~` (inside a `par~`, and beside a `match~`), in the
+/// arms of a `match~` of two arms, in an `if~`, in a delay with `.when~` or
+/// `.reset_if~`, at a slower clock (`at (sample / 4)`) and at the clock of an event
+/// (`^d` of `gen_ev~`): no line
+/// `s.N = …` stands twice in a function of one of the stages.
+#[test]
+fn a_late_part_is_written_once_in_a_par_a_branch_a_modifier_and_a_slow_clock() {
+    let flow = |lets: &str, y: &str, out: &str| {
+        format!(
+            "pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {{
+{lets}  let {y}
+  {out}
+}}"
+        )
+    };
+    let q = |q: &str| flow(&format!("  let q = {q}\n"), "y: U32 = bl at sample", "q + (y - y)");
+    let par = "par~ i in 0 ..< 2";
+    let srcs = vec![
+        q(&format!("prev~(x + ({par} {{ prev~(x + (100 / (i + ^y + 1))) }})[1])")),
+        q(&format!("prev~(x + ({par} {{ prev~(prev~(100 / (i + ^y + 1))) }})[1])")),
+        q(&format!(
+            "prev~(x + ({par} {{ prev~(x + (par~ k in 0 ..< 2 {{ prev~(prev~(100 / (i + k + ^y + 1))) }})[1]) }})[1])"
+        )),
+        flow(
+            &format!("  let ps = {par} {{ prev~(x + (match~ bl {{ v => prev~(prev~(100 / (v + i + ^y))) }})) }}\n"),
+            "y: U32 = bl at sample",
+            "ps[0] + ps[1] + (y - y)",
+        ),
+        q("prev~(x + (match~ bl { v if v > 3 => prev~(100 / (v + ^y + 1)), _ => prev~(2 + ^y) }))"),
+        q("prev~(x + (if~ prev~(prev~(100 / (^y + 1))) > 3 { prev~(100 / (^y + 2)) } else { 7 }))"),
+        q("prev~(x + prev~(prev~(100 / (^y + 1)), 3).when~(x > 1))"),
+        q("prev~(x + prev~(prev~(100 / (^y + 1)), 3).reset_if~(x == 3))"),
+        flow(
+            "  let q = prev~(x + (prev~(prev~(100 / (^y4 + 1))) at sample))\n",
+            "y4: U32 = bl at (sample / 4)",
+            "q + ((y4 at sample) - (y4 at sample))",
+        ),
+        "flow gen_ev(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(x) } else { None } }
+pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+  let p = prev~(x + (prev~(prev~(100 / (^d + 1))) at sample))
+  let d = gen_ev~(x)
+  p
+}"
+        .to_string(),
+    ];
+    for src in &srcs {
+        let m = crate::tests::core(src);
+        let mut written = 0;
+        for f in ["init", "__ctl", "__tick", "__tick_4"] {
+            let text = crate::dump::dump_item(&m, &format!("t.f.{f}"));
+            let lines: Vec<String> = text.lines().map(|l| numbered_alike(l.trim())).collect();
+            for l in lines.iter().filter(|l| l.starts_with("s.") && l.contains(" = ")) {
+                written += 1;
+                assert_eq!(lines.iter().filter(|k| *k == l).count(), 1, "`{l}` twice in `{f}` of:\n{src}\n{text}");
+            }
+        }
+        assert!(written > 0, "nothing is written in:\n{src}");
+    }
+}
