@@ -108,7 +108,8 @@ pub(crate) fn candidate(ast: &Ast, e: ExprId, ty: &Ty) -> Option<(Span, Fix)> {
         }
         _ => return None,
     };
-    let at = ast.expr(lit).span;
+    // In the parentheses written around the literal, which stay (§18.1).
+    let at = ast.inside(lit);
     Some((ast.expr(e).span, Fix::replace(format!("write `{text}`"), at, text)))
 }
 

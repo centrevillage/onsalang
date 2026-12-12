@@ -49,10 +49,15 @@ impl<'a> Checker<'a> {
         if from == to && matches!(f, Ty::Param(_)) {
             return d.with_fix(Fix::new(format!("remove `as {written}`"), vec![Edit::delete(rest)]));
         }
+        // The last `)` of a type in parentheses closes the call: the least edit (§18.1, S-251).
+        let close = match self.ast.ty(ty).parens {
+            0 => Edit::replace(rest, ")"),
+            _ => Edit::delete(Span { end: rest.end - 1, ..rest }),
+        };
         match cast_instead(&self.bounds(), from, to) {
             Instead::Calls(names) => names.iter().fold(d, |d, name| {
                 let head = Edit::insert(at.file, at.start, format!("{written}.{name}("));
-                d.with_fix(Fix::new(format!("call `{written}.{name}`"), vec![head, Edit::replace(rest, ")")]))
+                d.with_fix(Fix::new(format!("call `{written}.{name}`"), vec![head, close.clone()]))
             }),
             Instead::Narrowing => d.with_rule(format!(
                 "`{written}.{NARROW_FROM}(…)` gives an `Option[{target}]`, `None` out of range; it does not keep the low bits as `as` does in Rust or C (§3.3)"

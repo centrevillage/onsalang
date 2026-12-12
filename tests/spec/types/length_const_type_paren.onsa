@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§2.4", "§18.1"]
+// fixes = 1
+
+// W8-18 C4c/t, S-1317 (§18.1: "編集は、変えるトークンだけを置き換える最小の編集で"; §2.4: "`(e)` は式・パターン・型のどこでも常にグループ化"): the type of a constant that a length reads (§4.5: a constant that is not `U32` is
+// E0401 in a length, as in tests/spec/types/length_const_type_alias.onsa) written in a pair of parentheses. The candidate writes `U32` for the type (§4.5: "修正候補は定数の型を `U32` にすること"), and the token
+// that changes is the name of the type: the pair stays, `(U32)` and `((U32))`. Each constant has one error. The type of a constant parameter in a pair is in const_param_type_paren.onsa.
+
+pub struct S1 {
+  x: I32,
+}
+
+impl S1 {
+  pub const N: (I32) = 2
+}
+
+pub type Row1 = [F32; S1.N]                         //~ E0401
+
+pub struct S2 {
+  x: I32,
+}
+
+impl S2 {
+  pub const N: ((I32)) = 2
+}
+
+pub type Row2 = [F32; S2.N]                         //~ E0401
+
+pub struct S3 {
+  x: I32,
+}
+
+impl S3 {
+  pub const N: I32 = 2
+}
+
+pub type Row3 = [F32; S3.N]                         //~ E0401

@@ -826,6 +826,29 @@ fn the_parentheses_of_an_expression_are_a_count_and_an_inner_span() {
     assert_eq!(crate::dump::dump_expr(ast, root), "(+ ((a)) ((* b 2)))");
 }
 
+/// The parentheses `lower` gives the choice of a unit's diagnostic ([`Ast::bare`]) are each pair's outer span to the
+/// span inside it (§18.1, S-1317): a range at `((a) + b)` is chosen as `a + b`, through the pair of `a`, and one in
+/// the parentheses or with none at its ends is chosen as it is.
+#[test]
+fn the_choice_of_a_diagnostic_reads_the_parentheses_of_the_ast_from_outside_in() {
+    let src = "fn f(a: I32, b: I32) -> I32 {\n  ((a) + b) * 2\n}\n";
+    let p = parse(src);
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
+    let at = |s: &str| src.find(s).expect("in the text") as u32;
+    let order = |start: u32, end: u32| {
+        use onsa_diag::{Code, Diagnostic, Stage};
+        let d = Diagnostic::new(Stage::Types, Code::E0401, Span::new(FileId(0), start, end), "m");
+        let (s, e, ..) = d.choice_order(p.ast.bare());
+        (s, e)
+    };
+    let (outer, sum, a) = (at("((a) + b)"), at("(a) + b"), at("a) + b"));
+    let (sum_end, b_end) = (at(") * 2"), at("b) * 2") + 1);
+    assert_eq!(order(outer, sum_end + 1), (a, b_end), "the pair of the sum and the pair of `a`");
+    assert_eq!(order(sum, a + 2), (a, a + 1), "the pair of `a`");
+    assert_eq!(order(a, b_end), (a, b_end), "in the parentheses");
+    assert_eq!(order(outer, at("2\n") + 1), (a, at("2\n") + 1), "the `*`: its end is no `)`");
+}
+
 /// The token of the form of an expression ([`Ast::token`]) is the one `lower`
 /// read, the same with parentheses around the expression; [`Ast::inside`] is
 /// the expression in them, of every form.

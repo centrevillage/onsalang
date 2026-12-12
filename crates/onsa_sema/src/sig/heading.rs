@@ -116,10 +116,10 @@ impl<'p> Sema<'p> {
         let whole = Cx { generics: out.clone(), locals: cx.locals.clone(), ..*cx };
         for (i, g) in gs.iter().enumerate() {
             let GenericParam::Const { ty, .. } = g else { continue };
-            let (t, span) = (self.lower_type(&whole, *ty), cx.ast.ty(*ty).span);
+            let (t, te) = (self.lower_type(&whole, *ty), cx.ast.ty(*ty));
             if !matches!(self.a.types.get(t), Ty::Int(IntKind::U32) | Ty::Error) {
-                let d = Feature::ConstGenericKinds.diagnostic(Stage::Names, span, &[]);
-                self.report(cx.def, d.with_fix(Fix::replace("write `U32`", span, "U32")));
+                let d = Feature::ConstGenericKinds.diagnostic(Stage::Names, te.span, &[]);
+                self.report(cx.def, d.with_fix(Fix::replace("write `U32`", te.inside, "U32")));
             }
             out[cx.generics.len() + i].kind = GenericKind::Const(t);
         }

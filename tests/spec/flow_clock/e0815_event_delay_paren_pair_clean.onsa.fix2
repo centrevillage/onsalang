@@ -1,0 +1,32 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.11", "§2.4", "§18.1"]
+// fixes = 2
+//
+// [[test.fix]]
+// at = "30:17"
+// code = "E0815"
+// candidate = 1
+// clean = true
+//
+// [[test.fix]]
+// at = "30:17"
+// code = "E0815"
+// candidate = 2
+// clean = true
+
+// W8-18 C4c/t, S-1317 (§18.1: the range of an expression is its written text with the parentheses that group it, and a candidate is the minimal edit of the tokens that change; §11.11: "候補は prev~(m.note) + bend と
+// prev~((m.note at sample) + bend)"): the E0815 of tests/spec/flow_clock/e0815_event_delay_slow_candidates_clean.onsa with a pair of parentheses around the sum, `prev~((m.note + l4))`. The pair only groups (§2.4), so
+// the two candidates are the ones of the form with no pair and each leaves the file with no error (`clean`): the delay of the event value alone, per event, with the sum outside (`prev~(m.note) + l4`: the pair that groups the
+// sum goes with the call that is cut), and the delay of the sum with the event value read at `sample / 4`. A candidate that took only the `)` of the call and kept the pair (`prev~((m.note) + l4)`) delays the sum again and
+// leaves the E0815. The position `30:17` is the start of the sum with its pair. The pair three deep is in e0815_event_delay_paren_triple_clean.onsa. `m` is an event, `l4` is a `sample / 4` input.
+
+pub struct Bent: Default {
+  note: F32,
+  vel: F32,
+}
+
+pub flow bent_slow_delay_in_a_pair(m: Bent at event, l4: F32 at (sample / 4)) -> F32 at sample {
+  let w = prev~(((m.note at (sample / 4)) + l4))                                  //~ E0815 @17
+  w at sample
+}

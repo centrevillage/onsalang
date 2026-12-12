@@ -1,0 +1,65 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§2.4", "§18.1"]
+// fixes = 1
+
+// W8-18 C4c/t, S-1317 (§18.1: "編集は、変えるトークンだけを置き換える最小の編集で"; §2.4: a pair around an expression only groups): the value of a `@param` that is a number of the other kind, as in
+// tests/spec/fixes/param_value_candidates.onsa, with a pair of parentheses that groups the number or the number with its `-`. The one candidate writes the literal of the kind of the type with the same value, and the tokens
+// that change are the digits (`3` to `3.0`, `200.0` to `200`): the parentheses stay, `-(3.0)`, `(3.0)`, `((3.0))`, `(-3.0)` and `(200)`. The range of the error is the written value with its pair
+// (`(3)`, §18.1). Each flow has one error. The forms with no pair are in param_value_candidates.onsa.
+
+pub flow prefix_pair(
+  x: F32 at sample,
+  @param(min: -60.0, max: -(3.0), default: -10.0)        //~ E0401
+  p: F32 at block,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow pair(
+  x: F32 at sample,
+  @param(min: 0.0, max: (4.0), default: 1.0)             //~ E0401
+  p: F32 at block,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow two_pairs(
+  x: F32 at sample,
+  @param(min: 0.0, max: ((4.0)), default: 1.0)           //~ E0401
+  p: F32 at block,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow pair_around_the_prefix(
+  x: F32 at sample,
+  @param(min: (-60.0), max: 6.0, default: 1.0)           //~ E0401
+  p: F32 at block,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow prefix_pair_in_the_default(
+  x: F32 at sample,
+  @param(min: -60.0, max: 6.0, default: -(1.0))          //~ E0401
+  p: F32 at block,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow integer_input_pair(
+  x: F32 at sample,
+  @param(min: 0, max: (200), default: 8)             //~ E0401
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow integer_input_prefix_pair(
+  x: F32 at sample,
+  @param(min: -(5), max: 5, default: 0)              //~ E0401
+  n: I16 at block,
+) -> F32 at sample {
+  x
+}

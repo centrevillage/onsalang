@@ -21,10 +21,18 @@ fn cases() {
     let report = onsa_tests::run::run_all(&root);
     eprintln!("{}", report.summary());
     assert!(!report.cases.is_empty(), "no case under {}", root.join("tests").display());
-    assert!(!report.failed(), "{}", report.failures_text());
+    // The net of the copies runs on what the run found even when a case failed, so that both are told at once.
     let (broken, counts) = paren_fix_net::check(&report);
     eprintln!("{counts}");
-    assert!(broken.is_empty(), "{} copies break the contract of §18.1:\n{}", broken.len(), broken.join("\n"));
+    let mut told = if report.failed() { report.failures_text() } else { String::new() };
+    if !broken.is_empty() {
+        told.push_str(&format!(
+            "\n{} copies break the contract of §18.1 or the pair:\n{}",
+            broken.len(),
+            broken.join("\n")
+        ));
+    }
+    assert!(told.is_empty(), "{told}");
 }
 
 /// The cases too slow to run every time (X-24): the gate item `heavy`.

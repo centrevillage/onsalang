@@ -392,7 +392,7 @@ fn value_of(
             && let Some(item) = def.item
             && let ItemKind::Const(cd) = &ast.item(item).kind
         {
-            let tspan = ast.ty(cd.ty).span;
+            let tspan = ast.ty(cd.ty).inside;
             let want = a.display_type(u32_);
             d = d.with_fix(Fix::replace(format!("make `{}` a `{want}`", def.name), tspan, want));
         }

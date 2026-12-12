@@ -224,7 +224,7 @@ impl Mixed<'_> {
         // parentheses (§3.1), which the candidate takes off.
         let root = w.cx.pending.iter().map(|p| p.init).chain(w.cx.output);
         let spot = root.filter_map(|y| inside(w.ast, y, call.expr)).next()?;
-        let (call_at, in_at, args) = (spot.span, w.ast.expr(inner).span, w.ast.token(call.expr));
+        let (call_at, in_at, args) = (spot.span, w.ast.inside(inner), w.ast.token(call.expr));
         let [arg_at, e_at] = [self.root, e].map(|y| w.ast.expr(y).span);
         let text = |start, end| Span { start, end, ..call_at }.text_in(w.text);
         let (open, close) = (text(call_at.start, arg_at.start), text(arg_at.end, call_at.end));
@@ -246,7 +246,7 @@ impl Mixed<'_> {
             }
             (false, false) => vec![cut(call_at.start, arg_at.start, ""), at(e_at.start, open.trim_end())],
         };
-        if arg_at != in_at {
+        if w.ast.parenthesized(inner) {
             edits.extend([cut(arg_at.start, in_at.start, ""), cut(in_at.end, arg_at.end, "")]);
         }
         Some(Fix::new("delay the event value alone, per event", edits))

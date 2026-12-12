@@ -1,0 +1,30 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.11", "§2.4", "§18.1"]
+// fixes = 2
+//
+// [[test.fix]]
+// at = "28:17"
+// code = "E0815"
+// candidate = 1
+// clean = true
+//
+// [[test.fix]]
+// at = "28:17"
+// code = "E0815"
+// candidate = 2
+// clean = true
+
+// W8-18 C4c/t, S-1317 (§18.1: the minimal edit of the tokens that change; §2.4: a pair around an expression only groups): the E0815 of e0815_event_delay_paren_pair_clean.onsa with two pairs that group the sum (three levels of parentheses with the one of the call),
+// `prev~(((m.note + l4)))`. The two candidates are the ones of the form with no pair, `prev~(m.note) + l4` and the delay of the sum with the event value read at `sample / 4`, and each leaves the file with no error (`clean`).
+// The position `28:17` is the start of the sum with its pairs.
+
+pub struct Bent: Default {
+  note: F32,
+  vel: F32,
+}
+
+pub flow bent_slow_delay_in_three_pairs(m: Bent at event, l4: F32 at (sample / 4)) -> F32 at sample {
+  let w = prev~(((m.note + l4)))                                  //~ E0815 @17
+  w at sample
+}

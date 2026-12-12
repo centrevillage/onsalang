@@ -1,0 +1,29 @@
+// onsa.toml
+// [test]
+// spec = ["§2.4", "§11.5", "§18.1"]
+// fixes = 2
+
+// W8-18 C4c/t, S-1317 (§18.1: the minimal edit of the tokens that change; §11.5: the E0811 of a call with state in a branch of an `if` or an arm of a `match` has two candidates, the `~` of the head and a new `let` before the
+// statement that computes the call on every sample): the call with state is in a pair of parentheses, in the tail of a branch or in an arm, `{ (lp~(x)) }`. The pair groups the call (§2.4), and the range of the error is the call
+// with its pair. The candidate of the `let` writes the call in the new `let` (`let name = lp~(x)`, with no pair: the pair groups the call in the branch, and it is the call that moves) and replaces the call in the branch with the
+// name of the new `let`, and the tokens that change are those of the call, so the pair stays where it was in the branch, `{ (name) }` (a candidate that replaced the call with its pair would leave `{ name }`, and one that
+// wrote the pair into the new `let` would leave `let name = (lp~(x))`). The candidate of the `~` writes the `~` and leaves the pair in the branch as it is. Each leaves no error. One error per flow (P-01).
+
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  prev~(x)
+}
+
+pub flow lift_of_a_call_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = if~ c { (lp~(x)) } else { x }   //~ E0811
+  y
+}
+
+pub flow lift_of_a_call_in_two_pairs(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = if~ c { ((lp~(x))) } else { x }   //~ E0811
+  y
+}
+
+pub flow lift_of_a_call_in_an_arm_in_a_pair(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = match~ c { true => (lp~(x)), false => x }   //~ E0811
+  y
+}

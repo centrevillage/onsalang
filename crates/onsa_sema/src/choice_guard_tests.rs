@@ -4,7 +4,7 @@
 //! struct, variants and literals that differ, a guard that reads no such
 //! name, two names, and the arms of `match~`.
 
-use onsa_diag::{Code, Diagnostic, FileId};
+use onsa_diag::{Code, Diagnostic};
 
 use crate::tests::check;
 
@@ -23,10 +23,8 @@ fn diags(body: &str) -> Vec<Diagnostic> {
     checked(&src)
 }
 
-/// The diagnostics of `src`, which parses with none.
+/// The diagnostics of `src`, which parses with none ([`check`] compares them).
 fn checked(src: &str) -> Vec<Diagnostic> {
-    let parsed = onsa_syntax::parse(FileId(0), src).diagnostics;
-    assert!(parsed.is_empty(), "{src}: {parsed:?}");
     check(src).diagnostics
 }
 

@@ -175,6 +175,178 @@ fn the_candidates_of_the_forms_in_parentheses() {
     ]);
 }
 
+/// A form of the whole text: the text, the code of its one error, the line the error starts on, and for each
+/// candidate the lines that it changes, as they are after it (the lines of the text after it that the text before it
+/// does not have, the indentation taken off).
+struct Whole {
+    text: String,
+    code: &'static str,
+    line: u64,
+    leaves: Vec<Vec<&'static str>>,
+}
+
+/// The lines of `after` that are not in the lines `before` and `after` share at the start and at the end.
+fn changed(before: &str, after: &str) -> Vec<String> {
+    let (b, a): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
+    let head = b.iter().zip(&a).take_while(|(x, y)| x == y).count();
+    let tail = b[head..].iter().rev().zip(a[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    a[head..a.len() - tail].iter().map(|l| l.trim().to_string()).collect()
+}
+
+/// The lines each candidate of the one error of `text` on `line` changes, in the order of the output.
+fn changes(text: &str, code: &str, line: u64) -> Result<Vec<Vec<String>>, String> {
+    let (_, out) = run("check --json", "t.onsa", text);
+    let doc: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let diagnostics = doc["diagnostics"].as_array().expect("diagnostics");
+    let here: Vec<&Value> =
+        (diagnostics.iter()).filter(|d| d["code"] == code && d["span"]["line"].as_u64() == Some(line)).collect();
+    if here.len() != 1 {
+        let codes: Vec<&Value> = diagnostics.iter().map(|d| &d["code"]).collect();
+        return Err(format!("{} diagnostics of {code} on line {line} (all the codes: {codes:?})", here.len()));
+    }
+    let fixes = here[0]["fixes"].as_array().map_or(&[][..], Vec::as_slice);
+    Ok(fixes.iter().map(|x| changed(text, &applied(text, x))).collect())
+}
+
+fn check_whole(forms: &[Whole]) {
+    let wrong: Vec<String> = (forms.iter())
+        .filter_map(|f| {
+            let got = changes(&f.text, f.code, f.line);
+            let want: Vec<Vec<String>> = f.leaves.iter().map(|c| c.iter().map(|l| l.to_string()).collect()).collect();
+            (got.as_ref() != Ok(&want)).then(|| format!("line {} of\n{}\n  {got:?}, expected {want:?}", f.line, f.text))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{} of {} forms differ:\n{}", wrong.len(), forms.len(), wrong.join("\n"));
+}
+
+/// `text` whose one error of `code` starts on `line` (from 1) and whose candidates change the lines `leaves`.
+fn whole(text: &str, code: &'static str, line: u64, leaves: &[&[&'static str]]) -> Whole {
+    Whole { text: text.to_string(), code, line, leaves: leaves.iter().map(|c| c.to_vec()).collect() }
+}
+
+/// A candidate edits the tokens that change and keeps the pair that groups a node (§18.1: "変えるトークンだけを置き
+/// 換える最小の編集"; §2.4; S-1317). What each candidate writes is the one of the form with no pair, with the pair left
+/// where it was. The number of the value of an `@param` (the digits change, `-(3)` is `-(3.0)`), and the type of the
+/// constant that a length reads (the name of the type changes, `(I32)` is `(U32)`).
+#[test]
+fn a_candidate_keeps_the_pair_of_a_number_and_of_a_type_it_writes_again() {
+    let param = |value: &str, other: &str| {
+        format!(
+            "pub flow f(\n  x: F32 at sample,\n  @param(min: {value}, max: {other}, default: 1.0)\n  p: F32 at block,\n) -> F32 at sample {{\n  x * p\n}}\n"
+        )
+    };
+    let int_param = |value: &str| {
+        format!(
+            "pub flow f(\n  x: F32 at sample,\n  @param(min: -9, max: {value}, default: -6)\n  n: I16 at block,\n) -> F32 at sample {{\n  x\n}}\n"
+        )
+    };
+    let length = |ty: &str| {
+        format!(
+            "pub struct S {{\n  x: I32,\n}}\n\nimpl S {{\n  pub const N: {ty} = 2\n}}\n\npub type Row = [F32; S.N]\n"
+        )
+    };
+    check_whole(&[
+        whole(&param("0.0", "-3"), "E0401", 3, &[&["@param(min: 0.0, max: -3.0, default: 1.0)"]]),
+        whole(&param("0.0", "-(3)"), "E0401", 3, &[&["@param(min: 0.0, max: -(3.0), default: 1.0)"]]),
+        whole(&param("0.0", "(3)"), "E0401", 3, &[&["@param(min: 0.0, max: (3.0), default: 1.0)"]]),
+        whole(&param("0.0", "((3))"), "E0401", 3, &[&["@param(min: 0.0, max: ((3.0)), default: 1.0)"]]),
+        whole(&param("0.0", "(-3)"), "E0401", 3, &[&["@param(min: 0.0, max: (-3.0), default: 1.0)"]]),
+        whole(&param("-(3)", "6.0"), "E0401", 3, &[&["@param(min: -(3.0), max: 6.0, default: 1.0)"]]),
+        whole(&int_param("(5.0)"), "E0401", 3, &[&["@param(min: -9, max: (5), default: -6)"]]),
+        whole(&int_param("-(5.0)"), "E0401", 3, &[&["@param(min: -9, max: -(5), default: -6)"]]),
+        whole(&length("I32"), "E0401", 9, &[&["pub const N: U32 = 2"]]),
+        whole(&length("(I32)"), "E0401", 9, &[&["pub const N: (U32) = 2"]]),
+        whole(&length("((I32))"), "E0401", 9, &[&["pub const N: ((U32)) = 2"]]),
+    ]);
+}
+
+/// The rate written as a type in a pair (R-598, §11.3): the type in the pair stays, and the clock is after the pair
+/// (`x: (F32) at sample`: a clock inside the pair would be a pair around a type and a clock); outside a flow the rate
+/// is dropped (`x: (F32)`).
+#[test]
+fn a_candidate_writes_the_clock_of_a_rate_type_after_its_pair() {
+    let sig = |head: &str| format!("{head} {{\n  x\n}}\n");
+    check_whole(&[
+        whole(
+            &sig("pub flow f(x: Sig[F32]) -> F32 at sample"),
+            "E0020",
+            1,
+            &[&["pub flow f(x: F32 at sample) -> F32 at sample {"]],
+        ),
+        whole(
+            &sig("pub flow f(x: (Sig[F32])) -> F32 at sample"),
+            "E0020",
+            1,
+            &[&["pub flow f(x: (F32) at sample) -> F32 at sample {"]],
+        ),
+        whole(
+            &sig("pub flow f(x: ((Sig[F32]))) -> F32 at sample"),
+            "E0020",
+            1,
+            &[&["pub flow f(x: ((F32)) at sample) -> F32 at sample {"]],
+        ),
+        whole(
+            &sig("pub flow f(x: F32 at sample) -> (Sig[F32])"),
+            "E0020",
+            1,
+            &[&["pub flow f(x: F32 at sample) -> (F32) at sample {"]],
+        ),
+        whole(&sig("pub fn f(x: (Sig[F32])) -> F32"), "E0020", 1, &[&["pub fn f(x: (F32)) -> F32 {"]]),
+        whole(&sig("pub fn f(x: F32) -> (Sig[F32])"), "E0020", 1, &[&["pub fn f(x: F32) -> (F32) {"]]),
+    ]);
+}
+
+/// The delay of a sum with an event value in it (§11.11): the form with no pair has `prev~(m.note) + l4` and the delay
+/// of the sum with the event value read at the clock of `l4`. A pair that groups the sum goes with the call that is
+/// cut in the first (a pair that stayed delays the sum again, `prev~((m.note) + l4)`), and the second writes inside it.
+#[test]
+fn a_candidate_that_cuts_a_call_takes_the_pair_that_groups_its_argument() {
+    let bent = "pub struct Bent: Default {\n  note: F32,\n  vel: F32,\n}\n\n";
+    let delay = |arg: &str| {
+        format!(
+            "{bent}pub flow f(m: Bent at event, l4: F32 at (sample / 4)) -> F32 at sample {{\n  let w = prev~({arg})\n  w at sample\n}}\n"
+        )
+    };
+    check_whole(&[
+        whole(
+            &delay("m.note + l4"),
+            "E0815",
+            7,
+            &[&["let w = prev~(m.note) + l4"], &["let w = prev~((m.note at (sample / 4)) + l4)"]],
+        ),
+        whole(
+            &delay("(m.note + l4)"),
+            "E0815",
+            7,
+            &[&["let w = prev~(m.note) + l4"], &["let w = prev~(((m.note at (sample / 4)) + l4))"]],
+        ),
+        whole(
+            &delay("((m.note + l4))"),
+            "E0815",
+            7,
+            &[&["let w = prev~(m.note) + l4"], &["let w = prev~((((m.note at (sample / 4)) + l4)))"]],
+        ),
+    ]);
+}
+
+/// The call that is lifted out of a branch (§11.5, E0811) is written in a new `let` with no pair, and the branch
+/// has the name of the new `let` in the pair that grouped the call (the name of the `let` is the implementation's).
+#[test]
+fn a_candidate_that_lifts_a_call_leaves_the_pair_in_the_branch() {
+    for (pair, name) in [("(", ")"), ("((", "))")] {
+        let text = format!(
+            "pub flow lp(x: F32 at sample) -> F32 at sample {{\n  prev~(x)\n}}\n\n\
+             pub flow g(x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n  let y = if c {{ {pair}lp~(x){name} }} else {{ x }}\n  y\n}}\n"
+        );
+        let got = changes(&text, "E0811", 6).expect("one error");
+        assert_eq!(got.len(), 2, "two candidates: {got:?}");
+        assert_eq!(got[0], [format!("let y = if~ c {{ {pair}lp~(x){name} }} else {{ x }}")]);
+        let (new, kept) = (&got[1][0], &got[1][1]);
+        let bound = new.strip_prefix("let ").and_then(|r| r.strip_suffix(" = lp~(x)")).expect("the new `let`");
+        assert_eq!(kept, &format!("let y = if c {{ {pair}{bound}{name} }} else {{ x }}"), "{got:?}");
+    }
+}
+
 /// The range and the text (`found`) of the error of a chain of names with a name in parentheses are those of the
 /// chain as written, from the node of its last name (W8-23 U2, S-1316: not from the first name to the last, which
 /// would cross a parenthesis, `Int).checked_add`), and the candidates that take a qualifier off or write a `-`

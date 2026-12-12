@@ -1,0 +1,33 @@
+// onsa.toml
+// [test]
+// spec = ["§2.4", "§11.3", "§18.1"]
+// fixes = 1
+
+// W8-18 C4c/t, R-598, S-1317 (§18.1: the minimal edit of the tokens that change; §11.3: "レートを型の形で書く（`x: Sig[F32]`、0.3 の草案の形）と E0020 で、修正候補は flow の入出力では `x: F32 at sample`、flow の外ではレートを外した
+// `x: F32`"): the rate written as a type, `Sig[F32]`, in a pair of parentheses (§2.4: a pair around a whole type only groups), as e0020_sig_rate.onsa has it with no pair. The error is on the type with its pair, and the one
+// candidate writes the type that the rate wraps and keeps the pair: the clock goes after the pair in a flow, `x: (F32) at sample` (a clock inside it would be a pair around a type and a clock, which is no type), and in
+// a function the rate is dropped, `x: (F32)`. The same with two pairs. One error per function (P-01).
+
+pub flow rate_as_a_type_in_a_pair(x: (F32) at sample) -> F32 at sample {   //~ E0020
+  x
+}
+
+pub flow rate_as_a_type_in_two_pairs(x: ((F32)) at sample) -> F32 at sample {   //~ E0020
+  x
+}
+
+pub flow rate_as_a_type_out_in_a_pair(x: F32 at sample) -> (F32) at sample {   //~ E0020
+  x
+}
+
+pub fn rate_as_a_type_in_a_fn_in_a_pair(x: (F32)) -> F32 {   //~ E0020
+  x
+}
+
+pub fn rate_as_a_type_out_of_a_fn_in_a_pair(x: F32) -> (F32) {   //~ E0020
+  x
+}
+
+pub flow fine(x: (F32) at sample) -> (F32) at sample {
+  x
+}

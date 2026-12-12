@@ -266,37 +266,46 @@ fn family(cst: &Cst, n: NodeId, src: &str) -> Option<(&'static str, &'static str
 }
 
 /// The family of the type `n` in its place, none where a pair of parentheses is no grouping of a type (§2.4: the type
-/// of a parameter, the type of a result, the annotation of a `let` or a `var`).
-fn type_family(cst: &Cst, n: NodeId) -> Option<(&'static str, &'static str)> {
+/// of a parameter, the type of a result, the annotation of a `let` or a `var`); `wide` is every place of a type
+/// (the net of the candidates: the type of a `const` and of a constant parameter, of a field, of an alias, in the
+/// type arguments and in another type).
+fn type_family(cst: &Cst, n: NodeId, wide: bool) -> Option<(&'static str, &'static str)> {
     let family = match cst.kind(cst.parent(n)?) {
         K::Param => "ptype",
         K::Fn | K::Flow | K::ClosureExpr => "rtype",
         K::LetStmt | K::VarStmt => "ltype",
+        K::Const if wide => "consttype",
+        K::ConstParam if wide => "constparam",
+        _ if wide => "type",
         _ => return None,
     };
     Some((family, ""))
 }
 
-/// The family of the pattern `n` in its place: the first pattern of a `let`, of an arm and of a `for`.
-fn pat_family(cst: &Cst, n: NodeId) -> Option<(&'static str, &'static str)> {
+/// The family of the pattern `n` in its place: the first pattern of a `let`, of an arm and of a `for`; `wide` is
+/// every place of a pattern.
+fn pat_family(cst: &Cst, n: NodeId, wide: bool) -> Option<(&'static str, &'static str)> {
     let p = cst.parent(n)?;
     let first = cst.child_nodes(p).find(|&c| pat(cst.kind(c))) == Some(n);
     let family = match cst.kind(p) {
         K::LetStmt if first => "lpat",
         K::MatchArm if first => "apat",
         K::ForStmt if first => "fpat",
+        _ if wide => "pat",
         _ => return None,
     };
     Some((family, ""))
 }
 
-/// Every site of the text `src`, none where it has a syntax error.
-pub(super) fn sites(src: &str) -> Vec<Site> {
-    if onsa_syntax::parse(onsa_diag::FileId(0), src).syntax_errors() { Vec::new() } else { all_sites(src) }
+/// Every site of the text `src` that a pair of parentheses can group (§2.4), the types and the patterns in every
+/// place of one, none where it has a syntax error.
+pub(super) fn sites_wide(src: &str) -> Vec<Site> {
+    if onsa_syntax::parse(onsa_diag::FileId(0), src).syntax_errors() { Vec::new() } else { all_sites(src, true) }
 }
 
-/// Every site of the text `src`, a text with a syntax error too (the copy of it is compared where its codes of the syntax stage are the case's).
-fn all_sites(src: &str) -> Vec<Site> {
+/// Every site of the text `src`, a text with a syntax error too (the copy of it is compared where its codes of the syntax stage are the case's);
+/// `wide` is the types and the patterns in every place of one, not in the places the net of the redundant parentheses draws.
+fn all_sites(src: &str, wide: bool) -> Vec<Site> {
     let parsed = onsa_syntax::parse(onsa_diag::FileId(0), src);
     let cst = &parsed.cst;
     let (mut out, mut stack) = (Vec::new(), vec![cst.root()]);
@@ -306,9 +315,9 @@ fn all_sites(src: &str) -> Vec<Site> {
         let found = if expr(k) {
             family(cst, n, src)
         } else if ty(k) {
-            type_family(cst, n)
+            type_family(cst, n, wide)
         } else if pat(k) {
-            pat_family(cst, n)
+            pat_family(cst, n, wide)
         } else {
             None
         };
@@ -359,7 +368,7 @@ fn draw() -> (Vec<File>, Vec<(usize, Site)>) {
             (mode != onsa_tests::Mode::None).then_some(File { path: c.path, text, test })
         })
         .collect();
-    let sites = onsa_tests::single_files::on_stacks(files.len(), |i| all_sites(&files[i].text));
+    let sites = onsa_tests::single_files::on_stacks(files.len(), |i| all_sites(&files[i].text, false));
     let (mut out, mut groups) = (Vec::new(), BTreeMap::<_, Vec<(usize, Site)>>::new());
     for (i, (f, sites)) in files.iter().zip(sites).enumerate() {
         for s in sites {
