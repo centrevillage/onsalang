@@ -1,0 +1,9 @@
+impl I32 {
+  fn twice(self) -> I32 {
+    self * 2
+  }
+}
+
+pub fn f(x: I32) -> I32 {
+  x.twice()
+}
