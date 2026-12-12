@@ -155,6 +155,20 @@ fn text(src: &str) -> String {
     dump(&core(src))
 }
 
+/// The implicit `cfg` of `init` is made before the arguments of its call are
+/// lowered (`item_call`): of a `const` before the flow, which lowers first,
+/// the empty `Config` is before the instance its argument makes.
+#[test]
+fn the_implicit_parameters_of_a_call_are_made_before_its_arguments() {
+    let d = text(
+        "struct W[T] {\n  v: T,\n}\nfn unwrap(w: W[F32]) -> F32 {\n  w.v\n}\nfn one(s: osc.State) -> U32 {\n  1\n}\n\
+         const C: U32 = one(osc.init(unwrap(W { v: 1.0 })))\n\
+         pub flow osc(x: F32 at sample) -> F32 at sample {\n  x\n}\npub fn go() -> U32 {\n  C\n}\n",
+    );
+    let at = |s: &str| d.find(s).unwrap_or_else(|| panic!("no `{s}`:\n{d}"));
+    assert!(at("type t.osc.Config = struct {}") < at("type t.W__F32 ="), "{d}");
+}
+
 #[test]
 fn operators_carry_overflow_modes() {
     let d = text(

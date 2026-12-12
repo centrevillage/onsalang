@@ -1,12 +1,10 @@
-use onsa_diag::FileId;
 use onsa_syntax::ast::StmtKind;
 
 use super::each_bind;
 
 /// The names [`each_bind`] gives of the pattern of the one `let` of `src`.
 fn names(src: &str, into_or: bool) -> Vec<String> {
-    let parsed = onsa_syntax::parse(FileId(0), src);
-    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let parsed = crate::tests::module(src).parsed;
     let ast = &parsed.ast;
     let pat = ast.stmts.iter().find_map(|s| match s.kind {
         StmtKind::Let { pat, .. } => Some(pat),

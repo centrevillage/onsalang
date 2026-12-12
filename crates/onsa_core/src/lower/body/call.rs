@@ -214,7 +214,10 @@ pub(super) fn lower_call(
 /// The call of the instance `(def, gargs)` of a function item, of the
 /// type `ty`, of the arguments `args` lowers: of a `target` declaration
 /// its primitive, else its function, the implicit arguments put in. Of a
-/// call written and of one `array.from_fn` makes (D-15).
+/// call written and of one `array.from_fn` makes (D-15). `args` lowers after
+/// the implicit arguments, whose empty types are thus numbered before the
+/// types it makes (of a `const` before the flow; the test
+/// `the_implicit_parameters_of_a_call_are_made_before_its_arguments`).
 fn item_call(
     lw: &mut Lowerer,
     (def, gargs): (DefId, Vec<GenericArg>),

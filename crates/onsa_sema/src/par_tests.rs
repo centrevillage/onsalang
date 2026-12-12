@@ -6,14 +6,7 @@
 use onsa_diag::Code;
 
 use crate::Analysis;
-use crate::tests::def;
-
-/// The analysis of `src`, which has no syntax error.
-fn check(src: &str) -> Analysis {
-    let parsed = onsa_syntax::parse(onsa_diag::FileId(0), src);
-    assert!(parsed.diagnostics.is_empty(), "{src}\n{:?}", parsed.diagnostics);
-    crate::tests::check(src)
-}
+use crate::tests::{check, def};
 
 /// The code, the text at the main place and the message of each diagnostic.
 fn diags(a: &Analysis, src: &str) -> Vec<(Code, String, String)> {

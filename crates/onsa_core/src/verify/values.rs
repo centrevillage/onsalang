@@ -68,7 +68,7 @@ impl<'a> V<'a> {
         if f.env != 0 {
             return Err(self.err(Rule::V32, format!("the value of `{}`, of an environment, as a pointer", f.name)));
         }
-        self.signature(f, 0, s)
+        self.signature(f, &f.params, s)
     }
 
     /// `Closure { fn_: g, caps }`, of the type `ty`: of a `Closure` of the
@@ -88,7 +88,7 @@ impl<'a> V<'a> {
                 self.err(Rule::V32, format!("a closure of `{}` of {n} capture(s), of an environment of {env}", f.name))
             );
         }
-        let Some((_, params)) = f.env_split() else {
+        let Some((own, params)) = f.env_split() else {
             return Err(self.err(Rule::V32, format!("`{}` of an environment of more than its parameters", f.name)));
         };
         for (c, p) in caps.iter().zip(params) {
@@ -99,7 +99,7 @@ impl<'a> V<'a> {
                 self.captured(c)?;
             }
         }
-        self.signature(f, env, s)
+        self.signature(f, own, s)
     }
 
     /// A capture by address: a chain on a local (V-31) whose root (of an
@@ -130,9 +130,9 @@ impl<'a> V<'a> {
         }
     }
 
-    /// That the signature of `f` but its last `env` parameters is `s`.
-    fn signature(&self, f: &FnDef, env: usize, s: &FnSig) -> R<()> {
-        let own = &f.params[..f.params.len() - env];
+    /// That the signature of `f` of its parameters `own` (but those of its
+    /// environment, [`FnDef::env_split`]) is `s`.
+    fn signature(&self, f: &FnDef, own: &[Param], s: &FnSig) -> R<()> {
         let params =
             own.len() == s.params.len() && own.iter().zip(&s.params).all(|(p, &(m, t))| (p.mode, p.ty) == (m, t));
         match params && f.ret == s.ret {

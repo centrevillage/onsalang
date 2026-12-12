@@ -1177,13 +1177,30 @@ fn init_result_starts_at_zero() {
 /// the item that needs the type (W8-09), not at the start of a file.
 #[test]
 fn the_e0200_of_a_buf_type_is_at_the_item_that_needs_it() {
+    let at = Span::new(FileId(0), 20, 30);
+    assert_eq!(buf_e0200s(&[("m.f", at)], &["m.f"]), [at]);
+}
+
+/// Of two functions that need the same `Buf` type, its one E0200 is at the
+/// one declared first (of the smaller id), not at the last nor at the first
+/// export.
+#[test]
+fn the_e0200_of_a_buf_type_two_items_need_is_at_the_first_declared() {
+    let (first, second) = (Span::new(FileId(0), 20, 30), Span::new(FileId(0), 40, 50));
+    assert_eq!(buf_e0200s(&[("m.f", first), ("m.g", second)], &["m.g", "m.f"]), [first]);
+}
+
+/// The places of the E0200s of [`emit`] of the functions `fns` (a name and
+/// a place each) of [`one_fn`] with a local of a `Buf` type, `exports`
+/// exported.
+fn buf_e0200s(fns: &[(&str, Span)], exports: &[&str]) -> Vec<Span> {
     let f32t = Types::float(FloatKind::F32);
     let mut m = one_fn(f32t, local(0, f32t), Vec::new());
-    let at = Span::new(FileId(0), 20, 30);
-    m.fns[0].span = at;
     m.fns[0].locals.push(Local::value("b", tys().1[3]));
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
+    let f = m.fns.remove(0);
+    m.fns = fns.iter().map(|&(name, span)| FnDef { name: name.into(), span, ..f.clone() }).collect();
+    let export_fns = exports.iter().map(|e| e.to_string()).collect();
+    let opts = EmitOptions { prefix: Some("t_".into()), export_fns, ..Default::default() };
     let Err(d) = emit(&m, &opts) else { panic!("a Buf is unsupported") };
-    let bufs: Vec<Span> = d.iter().filter(|d| d.code == onsa_diag::Code::E0200).map(|d| d.span).collect();
-    assert_eq!(bufs, [at], "{d:?}");
+    d.iter().filter(|d| d.code == onsa_diag::Code::E0200).map(|d| d.span).collect()
 }

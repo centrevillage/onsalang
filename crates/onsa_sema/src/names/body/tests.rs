@@ -27,10 +27,8 @@ fn analysis_with_std(src: &str) -> (Analysis, Module) {
 }
 
 fn analysis_in(src: &str, deps: Vec<std::sync::Arc<Package>>) -> (Analysis, Module) {
-    let module = || Module::new(vec!["main".into()], FileId(0), src.into(), onsa_syntax::parse(FileId(0), src));
-    let m = module();
-    assert!(m.parsed.diagnostics.is_empty(), "a syntax error: {:?}", m.parsed.diagnostics);
-    (analyze(&Package::new("t", vec![module()], deps)), m)
+    let module = || crate::tests::module(src);
+    (analyze(&Package::new("t", vec![module()], deps)), module())
 }
 
 fn def(a: &Analysis, name: &str) -> DefId {

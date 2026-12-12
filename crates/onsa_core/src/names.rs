@@ -10,7 +10,9 @@ use crate::ir::{CTy, FnSig, Mode, Module, TyKind};
 /// The mark of a part of a name lowering makes that no name written has
 /// (§2.3: a name has no `__`), before the part: of an instance
 /// (`Option__U8`), of an item made (`__eq.U8`, `a.f.__fn_0`, `a.g.__tick`).
-/// The one place of it (D-15).
+/// The one place of it (D-15) of the names of items (the functions, types
+/// and constants made, and instances); a local lowering makes (`__i`)
+/// writes its own.
 pub(crate) const GEN: &str = "__";
 
 /// The code of `t` in `m`:

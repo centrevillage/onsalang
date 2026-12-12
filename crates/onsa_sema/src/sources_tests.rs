@@ -1,12 +1,11 @@
 //! Tests of what a value stands for at its position (`crate::sources`,
 //! §5.2, §5.3; S-1113, S-1114, R-482): the leaves of an argument, by text.
 
-use onsa_diag::FileId;
 use onsa_syntax::ast::{ExprId, ExprKind, ItemKind, StmtKind};
 
 use crate::modes::Proj;
 use crate::sources::{Cx, Leaf, Open, What, leaves, written};
-use crate::tests::{check, def};
+use crate::tests::{check, def, module};
 
 const HEAD: &str = "pub struct O { l: Buf[F32], n: F32 }\n\
     pub struct Stereo { l: F32, r: F32 }\n\
@@ -27,8 +26,7 @@ fn with_arg<T>(body: &str, read: impl FnOnce(Cx<'_>, ExprId, &dyn Fn(ExprId) -> 
     let src = format!(
         "{HEAD}pub fn f(c: Bool, d: Bool, a: Span[F32], b: Span[F32], o: O, p: O, v: [F32; 4]) {{\n  {body}\n}}\n"
     );
-    let parsed = onsa_syntax::parse(FileId(0), &src);
-    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let parsed = module(&src).parsed;
     let ast = &parsed.ast;
     let ItemKind::Fn(f) = &ast.item(*ast.root.last().unwrap()).kind else { panic!("not a function") };
     let ExprKind::Block(b) = &ast.expr(f.body.unwrap()).kind else { panic!("no block") };

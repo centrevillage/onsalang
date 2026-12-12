@@ -66,12 +66,7 @@ fn heads_of(src: &str) -> Vec<(String, String)> {
 
 /// The analysis of the one module `src` (with the standard library), and its syntax tree.
 fn analyzed(src: &str) -> (crate::Analysis, onsa_syntax::ast::Ast) {
-    use onsa_diag::FileId;
-    let parsed = onsa_syntax::parse(FileId(0), src);
-    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
-    let modules = vec![crate::Module::new(vec!["main".into()], FileId(0), src.into(), parsed)];
-    let pkg = crate::Package::new("t", modules, vec![crate::tests::std_package()]);
-    (crate::tests::analyze(&pkg), onsa_syntax::parse(FileId(0), src).ast)
+    (crate::tests::check(src), crate::tests::module(src).parsed.ast)
 }
 
 /// The bodies of the module of [`analyzed`].

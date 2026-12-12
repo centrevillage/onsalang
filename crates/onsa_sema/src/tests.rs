@@ -78,11 +78,38 @@ pub(crate) fn check(src: &str) -> Analysis {
 /// [`check`] of a source the parser (and the checks on its tree) reports the
 /// codes `syntax` of, sorted: the analysis of what it read (§18.1).
 pub(crate) fn check_after(syntax: &[Code], src: &str) -> Analysis {
-    let p = pkg(&[("main", src)]);
-    let mut parsed: Vec<Code> = p.modules[0].parsed.diagnostics.iter().map(|d| d.code).collect();
+    analyze(&Package::new("t", vec![module_after(syntax, src)], vec![std_package()]))
+}
+
+/// The module `main` of `src`, the file 0, which parses with no diagnostic:
+/// of a test that reads its tree or makes its own package.
+pub(crate) fn module(src: &str) -> Module {
+    module_after(&[], src)
+}
+
+/// [`module`] of a source the parser reports the codes `syntax` of, sorted:
+/// the one place a test of the crate compares them (R-574).
+fn module_after(syntax: &[Code], src: &str) -> Module {
+    let m = Module::new(vec!["main".into()], FileId(0), src.into(), onsa_syntax::parse(FileId(0), src));
+    let mut parsed: Vec<Code> = m.parsed.diagnostics.iter().map(|d| d.code).collect();
     parsed.sort();
     assert_eq!(parsed, syntax, "the diagnostics of the parser of:\n{src}");
-    analyze(&p)
+    m
+}
+
+/// The helper stops on a code of the parser the test does not say
+/// ([`check`] of a source with one), and on one it says the parser
+/// does not report.
+#[test]
+#[should_panic(expected = "the diagnostics of the parser of:")]
+fn the_helper_stops_on_a_code_of_the_parser_not_said() {
+    check("pub fn f(x: I32) -> I64 {\n  x as I64 as I64\n}\n");
+}
+
+#[test]
+#[should_panic(expected = "the diagnostics of the parser of:")]
+fn the_helper_stops_on_a_code_said_the_parser_does_not_report() {
+    check_after(&[Code::E0011], "pub fn f(x: I32) -> I64 {\n  x as I64\n}\n");
 }
 
 pub(crate) fn codes(a: &Analysis) -> Vec<Code> {
