@@ -1,0 +1,328 @@
+//! The precision of the transcendental functions of `std.math` written in
+//! Onsa (`std/math/soft.onsa`, the port of musl, D-11, W9-01) against the
+//! tables of correctly rounded values (D-12, `tests/precision/FORMAT.md`,
+//! made by `tools/gen_precision_tables.py`): the target of spec §13.4 is
+//! 2 ULP for F32 and F64.
+//!
+//! The file is read as a package of one module (spec §15.1), so the
+//! functions that are not `pub` are found by `<module>.<name>` (the module
+//! is the name of the file). Each function runs in the interpreter at every
+//! point of its table; a test per function, so that they run in parallel.
+//!
+//! How a distance is counted (`ulps`): a value maps to a signed integer,
+//! `+x` to the magnitude of its bits and `-x` to minus it, so neighbouring
+//! floats are 1 apart, subnormals are counted in the steps of the smallest
+//! subnormal, `-min_subnormal` and `+min_subnormal` are 2 apart, and `+0`
+//! and `-0` are both 0: the sign of a zero result is not counted (§13.4 and
+//! §3.4 do not give the sign of a zero of a transcendental function; the
+//! tables hold no input `-0`). An infinity maps to the magnitude of MAX + 1,
+//! the next point of the lattice past MAX (2^(emax+1)): an infinity got for
+//! an expected finite value is counted so. An expected infinity is in a
+//! table only when the exact value is at least 2^(emax+1) + 2 ulp(MAX)
+//! (FORMAT.md), where no finite value is within 2 ULP: the result must then
+//! be that infinity, and anything else is unbounded. A NaN got is unbounded
+//! (the tables hold no NaN).
+//!
+//! Nothing passes by running nothing: a missing or empty table, a function
+//! not found or of another type, and an error of the source fail.
+//!
+//! For development: `ONSA_PRECISION_SOURCE` names the `.onsa` file to read
+//! (relative to the root of the repository, or absolute) in place of
+//! `std/math/soft.onsa`, and `ONSA_PRECISION_ONLY` keeps only the comma
+//! separated functions (`expf,exp`); the tests of the others pass without
+//! running. Without them every function is required.
+
+use std::path::{Path, PathBuf};
+
+use onsa_interp::{Interp, Value};
+
+/// The target of spec §13.4 (F32 and F64).
+const TARGET_ULP: u64 = 2;
+const MAGIC: &[u8] = b"ONSAPREC";
+const VERSION: u32 = 1;
+/// The failing points a message shows.
+const SHOWN: usize = 8;
+
+/// (table, F32 name, F64 name, arity): the names of the functions are
+/// musl's.
+const FUNCTIONS: [(&str, &str, &str, usize); 9] = [
+    ("exp", "expf", "exp", 1),
+    ("exp2", "exp2f", "exp2", 1),
+    ("log", "logf", "log", 1),
+    ("log2", "log2f", "log2", 1),
+    ("sin", "sinf", "sin", 1),
+    ("cos", "cosf", "cos", 1),
+    ("tan", "tanf", "tan", 1),
+    ("tanh", "tanhf", "tanh", 1),
+    ("pow", "powf", "pow", 2),
+];
+
+fn root() -> PathBuf {
+    let up = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    up.canonicalize().unwrap_or(up)
+}
+
+struct Table {
+    wide: bool,
+    arity: usize,
+    /// Each record: the arguments, then the expected value (bits).
+    records: Vec<Vec<u64>>,
+}
+
+fn read_table(path: &Path) -> Result<Table, String> {
+    let data = std::fs::read(path)
+        .map_err(|e| format!("{}: {e} (make it with tools/gen_precision_tables.py)", path.display()))?;
+    parse_table(&data).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A table of `tests/precision/FORMAT.md`; one without a record is an error.
+fn parse_table(data: &[u8]) -> Result<Table, String> {
+    if data.len() < 24 || &data[..8] != MAGIC {
+        return Err("not a table".into());
+    }
+    let word = |i: usize| u32::from_le_bytes(data[8 + 4 * i..12 + 4 * i].try_into().unwrap());
+    let (version, width, arity, count) = (word(0), word(1), word(2) as usize, word(3) as usize);
+    if version != VERSION || !(width == 32 || width == 64) || !(arity == 1 || arity == 2) {
+        return Err(format!("version {version}, width {width}, arity {arity}"));
+    }
+    let size = width as usize / 8;
+    let body = &data[24..];
+    if body.len() != count * (arity + 1) * size {
+        return Err(format!("{} bytes for {count} records", body.len()));
+    }
+    if count == 0 {
+        return Err("no point".into());
+    }
+    let words: Vec<u64> = body
+        .chunks(size)
+        .map(|c| match size {
+            4 => u32::from_le_bytes(c.try_into().unwrap()) as u64,
+            _ => u64::from_le_bytes(c.try_into().unwrap()),
+        })
+        .collect();
+    Ok(Table { wide: width == 64, arity, records: words.chunks(arity + 1).map(<[u64]>::to_vec).collect() })
+}
+
+fn sign_bit(wide: bool) -> u64 {
+    if wide { 1 << 63 } else { 1 << 31 }
+}
+
+fn inf_bits(wide: bool) -> u64 {
+    if wide { 0x7ff0_0000_0000_0000 } else { 0x7f80_0000 }
+}
+
+fn is_nan(b: u64, wide: bool) -> bool {
+    b & !sign_bit(wide) > inf_bits(wide)
+}
+
+fn is_inf(b: u64, wide: bool) -> bool {
+    b & !sign_bit(wide) == inf_bits(wide)
+}
+
+/// The signed integer of a float that is not a NaN (see the module doc).
+fn ordered(b: u64, wide: bool) -> i128 {
+    let mag = (b & !sign_bit(wide)) as i128;
+    if b & sign_bit(wide) != 0 { -mag } else { mag }
+}
+
+/// The distance in ULP of `got` from `want` (bits); `None` is unbounded.
+fn ulps(want: u64, got: u64, wide: bool) -> Option<u64> {
+    if is_nan(got, wide) || is_nan(want, wide) {
+        return None;
+    }
+    if is_inf(want, wide) {
+        return (got == want).then_some(0);
+    }
+    Some(u64::try_from((ordered(want, wide) - ordered(got, wide)).unsigned_abs()).unwrap_or(u64::MAX))
+}
+
+fn show(b: u64, wide: bool) -> String {
+    if wide {
+        format!("{:e} ({b:#018x})", f64::from_bits(b))
+    } else {
+        format!("{:e} ({b:#010x})", f32::from_bits(b as u32))
+    }
+}
+
+fn value(b: u64, wide: bool) -> Value {
+    if wide { Value::F64(f64::from_bits(b)) } else { Value::F32(f32::from_bits(b as u32)) }
+}
+
+/// The names `ONSA_PRECISION_ONLY` keeps (`None`: all); a name that is no
+/// function fails.
+fn only() -> Option<Vec<String>> {
+    let v = std::env::var("ONSA_PRECISION_ONLY").ok()?;
+    let names: Vec<String> = v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+    let known = |n: &str| FUNCTIONS.iter().any(|(_, a, b, _)| *a == n || *b == n);
+    let unknown: Vec<&String> = names.iter().filter(|n| !known(n)).collect();
+    assert!(unknown.is_empty(), "ONSA_PRECISION_ONLY names no function: {unknown:?}");
+    assert!(!names.is_empty(), "ONSA_PRECISION_ONLY is empty");
+    Some(names)
+}
+
+fn source() -> PathBuf {
+    match std::env::var("ONSA_PRECISION_SOURCE") {
+        Ok(p) if Path::new(&p).is_absolute() => PathBuf::from(p),
+        Ok(p) => root().join(p),
+        Err(_) => root().join("std/math/soft.onsa"),
+    }
+}
+
+/// The result of one function over its table.
+struct Measured {
+    points: usize,
+    /// (ULP, point) of the worst point; `None` ULP is unbounded.
+    worst: Option<(Option<u64>, String)>,
+    over: usize,
+    failures: Vec<String>,
+}
+
+fn measure(name: &str, table: &Table) -> Result<Measured, String> {
+    let path = source();
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = path.file_name().and_then(|f| f.to_str()).ok_or("a source without a file name")?.to_string();
+    let module = file.strip_suffix(".onsa").ok_or_else(|| format!("{file}: not a `.onsa` file"))?.to_string();
+    let wide = table.wide;
+    let arity = table.arity;
+    let records = &table.records;
+    // Checking, lowering and the interpreter run on the stack of a command
+    // (R-05, rules/common.md 3.4: the polynomials nest deep).
+    onsa_diag::stack::run(move || {
+        let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file(file.as_str(), text))
+            .map_err(|e| format!("{e:?}"))?;
+        let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| e.render(&loaded.sources))?;
+        if !analyzed.diagnostics.is_empty() {
+            return Err(onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
+        }
+        let core = onsa_driver::lower_core(&analyzed).map_err(|e| e.render(&loaded.sources))?;
+        let interp = Interp::new(&core);
+        let full = format!("{module}.{name}");
+        let f = interp.fn_by_name(&full).ok_or_else(|| format!("no function `{full}` in {}", path.display()))?;
+        let mut m = Measured { points: 0, worst: None, over: 0, failures: vec![] };
+        for rec in records {
+            let (args, want) = (&rec[..arity], rec[arity]);
+            let point = || {
+                let xs: Vec<String> = args.iter().map(|&a| show(a, wide)).collect();
+                format!("{name}({}) want {}", xs.join(", "), show(want, wide))
+            };
+            let (d, got) = match interp.call(f, args.iter().map(|&a| value(a, wide)).collect()) {
+                Ok(Value::F32(y)) if !wide => (ulps(want, y.to_bits() as u64, wide), show(y.to_bits() as u64, wide)),
+                Ok(Value::F64(y)) if wide => (ulps(want, y.to_bits(), wide), show(y.to_bits(), wide)),
+                Ok(v) => return Err(format!("`{full}` returned {v:?}, not an {}", if wide { "F64" } else { "F32" })),
+                Err(e) => (None, format!("a failure: {e:?}")),
+            };
+            m.points += 1;
+            let worse = match &m.worst {
+                None => true,
+                Some((w, _)) => match (d, w) {
+                    (None, _) => w.is_some(),
+                    (Some(_), None) => false,
+                    (Some(a), Some(b)) => a > *b,
+                },
+            };
+            let shown = format!("{} got {got} ({})", point(), d.map_or("unbounded".into(), |d| format!("{d} ULP")));
+            if worse {
+                m.worst = Some((d, shown.clone()));
+            }
+            if d.is_none_or(|d| d > TARGET_ULP) {
+                m.over += 1;
+                if m.failures.len() < SHOWN {
+                    m.failures.push(shown);
+                }
+            }
+        }
+        Ok(m)
+    })
+}
+
+fn check(table_name: &str, wide: bool) {
+    let &(_, f32_name, f64_name, arity) =
+        FUNCTIONS.iter().find(|(t, ..)| *t == table_name).expect("a function of the list");
+    let name = if wide { f64_name } else { f32_name };
+    if let Some(names) = only() {
+        if !names.iter().any(|n| n == name) {
+            println!("{name}: not in ONSA_PRECISION_ONLY");
+            return;
+        }
+    }
+    let path = root().join(format!("tests/precision/{table_name}.{}.bin", if wide { "f64" } else { "f32" }));
+    let table = read_table(&path).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((table.wide, table.arity), (wide, arity), "{}: of another type or arity", path.display());
+    let m = measure(name, &table).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(m.points, table.records.len());
+    let (worst_ulp, worst_at) = m.worst.expect("a point");
+    let summary = format!(
+        "{name}: {} points, worst {} at {worst_at}, {} over {TARGET_ULP} ULP",
+        m.points,
+        worst_ulp.map_or("unbounded".into(), |d| format!("{d} ULP")),
+        m.over
+    );
+    println!("{summary}");
+    assert!(m.over == 0, "{summary} (target of spec §13.4); the first ones:\n  {}", m.failures.join("\n  "));
+}
+
+macro_rules! precision_tests {
+    ($($test:ident: $table:literal, $wide:literal;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                check($table, $wide);
+            }
+        )*
+    };
+}
+
+precision_tests! {
+    expf: "exp", false;
+    exp: "exp", true;
+    exp2f: "exp2", false;
+    exp2: "exp2", true;
+    logf: "log", false;
+    log: "log", true;
+    log2f: "log2", false;
+    log2: "log2", true;
+    sinf: "sin", false;
+    sin: "sin", true;
+    cosf: "cos", false;
+    cos: "cos", true;
+    tanf: "tan", false;
+    tan: "tan", true;
+    tanhf: "tanh", false;
+    tanh: "tanh", true;
+    powf: "pow", false;
+    pow: "pow", true;
+}
+
+#[test]
+fn the_distances() {
+    let (one, w) = (1.0f32.to_bits() as u64, false);
+    assert_eq!(ulps(one, one + 2, w), Some(2));
+    assert_eq!(ulps(0, 0x8000_0000, w), Some(0), "+0 and -0");
+    assert_eq!(ulps(1, 0x8000_0001, w), Some(2), "across zero");
+    assert_eq!(ulps(0x7f7f_ffff, 0x7f80_0000, w), Some(1), "an infinity got for MAX");
+    assert_eq!(ulps(0x7f80_0000, 0x7f7f_ffff, w), None, "MAX got for an expected infinity");
+    assert_eq!(ulps(0x7f80_0000, 0x7f80_0000, w), Some(0));
+    assert_eq!(ulps(0xff80_0000, 0x7f80_0000, w), None);
+    assert_eq!(ulps(one, 0x7fc0_0000, w), None, "a NaN");
+    let w = true;
+    assert_eq!(ulps(1, 1u64 << 63 | 1, w), Some(2));
+    assert_eq!(ulps(0x7fef_ffff_ffff_ffff, 0xffef_ffff_ffff_ffff, w), Some(0xffdf_ffff_ffff_fffe));
+}
+
+#[test]
+fn a_table_without_points_or_of_a_wrong_size_fails() {
+    let head = |count: u32| {
+        let mut d = MAGIC.to_vec();
+        for w in [VERSION, 32, 1, count] {
+            d.extend(w.to_le_bytes());
+        }
+        d
+    };
+    assert_eq!(parse_table(&head(0)).err().as_deref(), Some("no point"));
+    let mut one = head(1);
+    one.extend([0u8; 8]);
+    let t = parse_table(&one).expect("a table of one point");
+    assert_eq!((t.wide, t.arity, t.records), (false, 1, vec![vec![0, 0]]));
+    assert!(parse_table(&one[..one.len() - 1]).is_err());
+    assert!(parse_table(b"ONSAPRE").is_err());
+}

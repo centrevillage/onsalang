@@ -271,6 +271,7 @@
 "panic" = { count = 1, note = "マニフェストのターゲットのキー panic（§15.3。組込みの panic とは別）" }
 
 [same_spelling."crates/onsa_driver/src/platform.rs"]
+"hf" = { count = 1, note = "ターゲットの三つ組の ABI の接尾辞（ARM の eabihf）。std.math.soft の tanhf の末尾と同じ綴り" }
 "host" = { count = 1, note = "マニフェストの platform の値 \"host\"（§15.3。属性 @host とは別）" }
 
 [same_spelling."crates/onsa_sema/src/def.rs"]
