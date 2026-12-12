@@ -332,11 +332,15 @@ pub(crate) struct StageCx {
     /// [`nodes::delay_work`], [`phases::init_delay`], [`lower_flow_expr`]) rest
     /// on three things. What is late is in the first argument of a delay (a
     /// `^name` is nowhere else, E0801), which [`phases::end`] comes to with
-    /// each node. The walk of the end does not go down into the first
-    /// argument of a delay inside: that delay is a node of its own. No
+    /// each node. The walk of the end goes down into the first argument of a
+    /// delay inside, where it has the bindings of the arms around it, and the
+    /// delay's own store does not walk it again (`walked`). No
     /// instance runs at the end: its arguments and conditions read no `^name`
     /// and no binding one chooses (E0801, S-1245), so it is in `done`.
     saving: bool,
+    /// The delays whose first argument the walk of the end went down into
+    /// ([`nodes::delay_work`]), its work done once (R-595).
+    walked: HashSet<NodeId>,
     /// The work of a conditional position ([`hoist::placed`]).
     guards: Option<bool>,
     /// The locals at the head of the function ([`nodes::keep`]).

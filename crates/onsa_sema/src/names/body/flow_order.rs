@@ -311,7 +311,7 @@ impl Walker<'_> {
             Head::Item(entity, owner) => self.called(&PathRes::Item { entity, owner }).is_value(),
             Head::NotFound => return Err(self.fail(self.not_found(name))),
         };
-        Err(self.caret_visible(span, self.ast.token(e), value))
+        Err(self.caret_visible(e, value))
     }
 
     /// `^name` of the later `let` `b` at `e`: the value of the step before in
@@ -343,20 +343,21 @@ impl Walker<'_> {
         Err(self.fail(Fail::Report(d.with_found(found))))
     }
 
-    /// E0020 at `^name` (`span`, its `^` at `caret`) of a visible name
-    /// (§11.2, S-116): of a value, the candidate takes the `^` off in the
-    /// first argument of a delay, and out of it both `name` and
-    /// `prev~(name)`, the intent not being one.
+    /// E0020 at `^name` `e` of a visible name (§11.2, S-116): of a value,
+    /// the candidate takes the `^` off in the first argument of a delay, and
+    /// out of it both `name` and `prev~(name)`, the intent not being one,
+    /// whose `prev~(…)` is inside the parentheses around `e` (§3.1).
     // S-1107: `^` on what is no value (a function `^g`) is this
     // E0020 with no candidate.
-    fn caret_visible(&mut self, span: Span, caret: Span, value: bool) -> Stop {
+    fn caret_visible(&mut self, e: ExprId, value: bool) -> Stop {
+        let (span, caret, inside) = (self.ast.expr(e).span, self.ast.token(e), self.ast.inside(e));
         let fixes = match (value, self.order.reach) {
             (false, _) => Vec::new(),
             (true, Reach::Now) => vec![
                 Fix::delete("read the value now", caret),
                 Fix::new(
                     "read the past value",
-                    vec![Edit::replace(caret, "prev~("), Edit::insert(span.file, span.end, ")")],
+                    vec![Edit::replace(caret, "prev~("), Edit::insert(inside.file, inside.end, ")")],
                 ),
             ],
             (true, _) => vec![Fix::delete("remove `^`", caret)],

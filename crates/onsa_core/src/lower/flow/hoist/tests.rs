@@ -230,3 +230,52 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     let slow = phase(src, "__tick_4");
     assert_eq!((slow.matches(" = s@2.0\n").count(), slow.matches("* 2.0:F32)\n").count()), (1, 1), "{slow}");
 }
+
+/// R-595: a hoisted part that reads a later `let` (`^y`, `FlowInfo::late`)
+/// in the first argument of the innermost of nested delays is written once
+/// at the end of its stage, not once of each delay around it: in `init` of a
+/// `let` at `init` (`k`, the `at sample` on the `let` or on the part), in
+/// `__ctl` of one at `block`; so are the late `init` of a delay and the `d` of
+/// a `vdelay~` there. In an arm of `match~`, the binding it reads is chosen
+/// there, before it.
+#[test]
+fn a_late_part_in_nested_delays_is_written_once() {
+    let flow = |t: &str, q: &str, y: &str| {
+        format!(
+            "pub flow f(x: {t} at sample, k: {t} at init, bl: {t} at block) -> {t} at sample {{
+  let q = {q}
+  let y: {t} = {y}
+  q
+}}"
+        )
+    };
+    for depth in 2..=4 {
+        let (open, close) = ("prev~(".repeat(depth - 1), ")".repeat(depth - 1));
+        let mut srcs = [("k at sample", "100 / ^y"), ("k", "(100 / ^y) at sample"), ("bl at sample", "100 / ^y")]
+            .map(|(y, part)| flow("U32", &format!("prev~(x + {open}{part}{close})"), y))
+            .to_vec();
+        srcs.push(flow("U32", &format!("prev~(x + {open}prev~(x, 100 / ^y){close})"), "k"));
+        srcs.push(flow("F32", &format!("prev~(x + {open}vdelay~(x, (100.0 / ^y) at sample, 8){close})"), "bl"));
+        let arm =
+            flow("U32", &format!("prev~(x + (match~ bl {{ v => {open}100 / (v + ^y){close} }}))"), "bl at sample");
+        srcs.push(arm.clone());
+        for src in &srcs {
+            let m = crate::tests::core(src);
+            let mut parts = 0;
+            for f in ["init", "__ctl", "__tick"] {
+                let text = crate::dump::dump_item(&m, &format!("t.f.{f}"));
+                assert!(!text.is_empty(), "no `{f}` of:\n{src}");
+                let lines: Vec<&str> = text.lines().map(str::trim).collect();
+                for l in lines.iter().filter(|l| l.starts_with("s.") && l.contains(" = ")) {
+                    assert_eq!(lines.iter().filter(|k| *k == l).count(), 1, "`{l}` twice in `{f}` of:\n{src}\n{text}");
+                }
+                parts += lines.iter().filter(|l| l.contains("(100")).count();
+                if *src == arm && f == "__ctl" {
+                    let (bind, part) = (at(&text, "__bind.v = v\n"), at(&text, "(__bind.v + y)"));
+                    assert!(bind < part, "{text}");
+                }
+            }
+            assert_eq!(parts, 1, "{src}");
+        }
+    }
+}

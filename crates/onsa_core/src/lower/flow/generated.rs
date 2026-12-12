@@ -331,6 +331,7 @@ impl<'b> Gen<'b> {
                 expr_override: HashMap::new(),
                 done: HashMap::new(),
                 saving: false,
+                walked: HashSet::new(),
                 guards: None,
                 heads: Vec::new(),
                 sample_rate: lit(Types::float(FloatKind::F32), span, Lit::F32(0.0)),

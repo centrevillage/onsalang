@@ -518,7 +518,8 @@ pub(super) fn wrap_add(x: Expr, span: Span) -> Expr {
 /// and advance; a `par~` that stores stores its replicas in a loop of its
 /// own at its place in the order ([`each_node`]). Of a delay of another
 /// stage, the work of this one in its first argument that reads a `^name`
-/// (`FlowInfo::late`, S-1244).
+/// (`FlowInfo::late`, S-1244), but of one the walk of a delay around it did
+/// (`StageCx::walked`), which the order below puts before (R-595).
 ///
 /// They are the second phase of §11.4 (read all, then store all) with no
 /// temporaries of their own: each node is read once where it is lowered
@@ -533,7 +534,8 @@ fn store_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
     let n = info.node(id);
     let Some(arg) = n.kind.stored() else { return Ok(()) };
     if info.node_stage(id) != Some(stage(cx)) {
-        return if info.late.is_empty() { Ok(()) } else { super::hoist::walk(lw, cx, arg, out) };
+        let walked = cx.flow.as_ref().expect("flow context").now.walked.contains(&id);
+        return if info.late.is_empty() || walked { Ok(()) } else { super::hoist::walk(lw, cx, arg, out) };
     }
     let (span, at) = (cx.ast.expr(n.expr).span, |p| FieldOf::Node(id, p));
     let ring = match n.kind {

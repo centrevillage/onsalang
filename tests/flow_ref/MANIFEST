@@ -7,6 +7,7 @@ file branches_plain.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 wait
 file branches_plain_match.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file branches_tilde.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file bursts_values.tsv rows=227 tests=13 evaluated=12 unavailable=0 skipped=1 waiting=0
+file caret_binding_nested_delays_r595.tsv rows=16 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file caret_chosen_panic_place.tsv rows=115 tests=38 evaluated=38 unavailable=0 skipped=0 waiting=0
 file caret_chosen_values.tsv rows=76 tests=19 evaluated=19 unavailable=0 skipped=0 waiting=0
 file caret_condition_branch_grid.tsv rows=176 tests=47 evaluated=47 unavailable=0 skipped=0 waiting=0
@@ -249,4 +250,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=250 rows=11612 tests=2200 evaluated=2137 unavailable=2 skipped=61 waiting=1
+total files=251 rows=11628 tests=2203 evaluated=2140 unavailable=2 skipped=61 waiting=1

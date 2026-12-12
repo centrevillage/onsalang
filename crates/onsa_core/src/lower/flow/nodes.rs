@@ -168,12 +168,16 @@ pub(super) fn instance(
 /// The work of the stage where the delay `id` is written and not read (§11.3,
 /// S-1233): that in its first argument, its `d` and, in `init`, its `init`
 /// (S-1242); of one in the first argument of a delay, read by the store of
-/// that at the end of the stage, the conditions of its chain (S-1241).
+/// that at the end of the stage, the conditions of its chain (S-1241). At
+/// the end, one walked (`StageCx::walked`), which its own store does not walk.
 pub(super) fn delay_work(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId) -> R<()> {
     let now = &cx.flow.as_ref().expect("flow context").now;
     let (info, stage, saving) = (cx.flow.as_ref().expect("flow context").info, now.stage, now.saving);
     let n = info.node(id);
     if let Some(arg) = n.kind.stored() {
+        if saving {
+            cx.flow.as_mut().expect("flow context").now.walked.insert(id);
+        }
         super::hoist::walk(lw, cx, arg, out)?;
         if info.node_stage(id) == Some(stage) {
             saved_reads(lw, cx, out, &n.saved, (&n.path, n.owner))?;
