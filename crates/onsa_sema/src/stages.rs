@@ -65,14 +65,17 @@ impl Failures {
     /// module, and of the analysis. A diagnostic goes to its unit as the
     /// choice of a unit's diagnostic puts it ([`onsa_syntax::units::Units::assign`]):
     /// the members of an item whose heading has an error are of its unit.
-    /// O(D log U + U + N) for D diagnostics, U units and N defs.
+    /// O(D log U + U + N) for D diagnostics, U units and N defs, those the
+    /// stages run on.
     pub(crate) fn of(pkg: &Package, a: &Analysis) -> Failures {
         let mut of_file: HashMap<FileId, Vec<&Diagnostic>> = HashMap::default();
         for d in &a.diagnostics {
             of_file.entry(d.span.file).or_default().push(d);
         }
         let mut failed: HashMap<(FileId, ItemId), Stage> = HashMap::default();
-        for m in flatten(pkg).into_iter().flat_map(|p| &p.modules) {
+        // None is in a base's modules: its std has no diagnostic, and the
+        // stages after it report in the defs they run on.
+        for m in a.new_pkgs(&flatten(pkg)).flat_map(|(_, p)| &p.modules) {
             let theirs = of_file.remove(&m.file).unwrap_or_default();
             let ds: Vec<&Diagnostic> = m.parsed.diagnostics.iter().chain(theirs).collect();
             if ds.is_empty() {
@@ -96,8 +99,8 @@ impl Failures {
                 }
             }
         }
-        let by_def = (0..a.defs.len() as u32)
-            .map(DefId)
+        let by_def = a
+            .new_defs()
             .filter_map(|id| {
                 let def = a.def(id);
                 let file = a.modules.get(def.module).file?;

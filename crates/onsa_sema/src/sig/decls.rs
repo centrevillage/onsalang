@@ -54,6 +54,9 @@ pub struct Decls {
     /// lowered is an edge the graph missed (an internal error, R-440).
     #[serde(skip)]
     pub(crate) ordering: Option<DefId>,
+    /// The graph of the declarations walked: of std's in a base, on which a
+    /// continued analysis walks its own alone ([`Sema::order_declarations`]).
+    pub(crate) graph: Walked,
 }
 
 /// The generic arguments `(e, k)` a place is under, a chain of
@@ -64,8 +67,10 @@ type Under = usize;
 /// A point: a declaration, anywhere or as a value.
 type Point = (DefId, bool);
 
-struct Graph<'a> {
-    a: &'a Analysis,
+/// The points, edges and clauses of the declarations walked, in the order
+/// of their defs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Walked {
     points: HashMap<Point, usize>,
     of: Vec<Point>,
     edges: Vec<(usize, usize, Under)>,
@@ -73,6 +78,26 @@ struct Graph<'a> {
     clauses: Vec<((DefId, u32), Under)>,
     /// The last argument of a chain and the chain it is under.
     chains: Vec<((DefId, u32), Under)>,
+}
+
+impl Default for Walked {
+    fn default() -> Self {
+        let (points, of, edges, clauses) = Default::default();
+        Walked { points, of, edges, clauses, chains: vec![((DefId(0), 0), 0)] }
+    }
+}
+
+#[cfg(test)]
+impl Walked {
+    /// All but the table of the points, which [`Self::of`] tells.
+    pub(crate) fn shown(&self) -> String {
+        format!("{:?}", (&self.of, &self.edges, &self.clauses, &self.chains))
+    }
+}
+
+struct Graph<'a> {
+    a: &'a Analysis,
+    w: Walked,
 }
 
 /// One walk, from the point `from`, in the module `m` of `ast`: the names of
@@ -88,9 +113,9 @@ struct From<'w> {
 
 impl Graph<'_> {
     fn point(&mut self, p: Point) -> usize {
-        let n = self.of.len();
-        let of = &mut self.of;
-        *self.points.entry(p).or_insert_with(|| {
+        let n = self.w.of.len();
+        let of = &mut self.w.of;
+        *self.w.points.entry(p).or_insert_with(|| {
             of.push(p);
             n
         })
@@ -98,7 +123,7 @@ impl Graph<'_> {
 
     fn edge(&mut self, w: &From, to: Point, under: Under) {
         let to = self.point(to);
-        self.edges.push((w.from, to, if w.anywhere { 0 } else { under }));
+        self.w.edges.push((w.from, to, if w.anywhere { 0 } else { under }));
     }
 
     fn ty(&mut self, w: &From, t: TypeId, value: bool, under: Under) {
@@ -125,7 +150,7 @@ impl Graph<'_> {
             && let Some(i) = w.generics.iter().position(|g| *g == seg.name)
         {
             if value && !w.anywhere {
-                self.clauses.push(((self.of[w.from].0, i as u32), under));
+                self.w.clauses.push(((self.w.of[w.from].0, i as u32), under));
             }
             return;
         }
@@ -156,8 +181,8 @@ impl Graph<'_> {
         for (k, &x) in args.iter().enumerate() {
             match (held.and_then(|(d, gs)| Some((d, &gs.get(k)?.kind))), &w.ast.ty(x).kind) {
                 (Some((d, GenericKind::Type { .. })), _) => {
-                    self.chains.push(((d, k as u32), under));
-                    self.ty(w, x, value, self.chains.len() - 1);
+                    self.w.chains.push(((d, k as u32), under));
+                    self.ty(w, x, value, self.w.chains.len() - 1);
                 }
                 (Some((_, GenericKind::Const(_))), TypeKind::Path { path, args }) if args.is_empty() => {
                     if value || w.anywhere {
@@ -290,7 +315,7 @@ impl Graph<'_> {
 
 /// The least solution of the clauses, by counting: whether each chain holds
 /// (its argument and the chain it is under do; chain 0 does).
-fn solve(g: &Graph) -> Vec<bool> {
+fn solve(g: &Walked) -> Vec<bool> {
     let n = g.chains.len();
     let (mut left, mut holds) = (vec![2u8; n], vec![false; n]);
     let (mut below, mut gives) = (vec![Vec::new(); n], vec![Vec::new(); n]);
@@ -319,29 +344,26 @@ impl<'p> Sema<'p> {
     /// and the aliases and the constants of the modules lowered in its order.
     /// The graph has std's declarations in a continued analysis too: a
     /// type through one of std's generic types holds it as a value or not by
-    /// their clauses. Falls back where a package writes in std's tables.
+    /// their clauses. It walks its defs on the graph of the base's, std's
+    /// first as in a fresh one: no edge of std's reads a def after them, as
+    /// a package that writes in std's tables falls back.
     pub(super) fn order_declarations(&mut self) -> Result<(), crate::base::Fallback> {
         self.alias_heads();
         self.mark_unknown_impls();
         self.name_members()?;
-        let mut g = Graph {
-            a: &*self.a,
-            points: HashMap::default(),
-            of: Vec::new(),
-            edges: Vec::new(),
-            clauses: Vec::new(),
-            chains: vec![((DefId(0), 0), 0)],
-        };
-        for i in 0..self.a.defs.len() {
-            self.walk_def(&mut g, DefId(i as u32));
+        let w = std::mem::take(&mut self.a.decls.graph);
+        let mut g = Graph { a: &*self.a, w };
+        for d in self.a.new_defs() {
+            self.walk_def(&mut g, d);
         }
-        let holds = solve(&g);
-        let mut adj = vec![Vec::new(); g.of.len()];
-        for (u, v, _) in g.edges.iter().filter(|e| holds[e.2]) {
+        let w = g.w;
+        let holds = solve(&w);
+        let mut adj = vec![Vec::new(); w.of.len()];
+        for (u, v, _) in w.edges.iter().filter(|e| holds[e.2]) {
             adj[*u].push(*v);
         }
         let (comp, cycled) = crate::names::cyclic(&adj);
-        let of = g.of;
+        let of = &w.of;
         let cyclic: Vec<usize> = (0..of.len()).filter(|&p| cycled[p]).collect();
         let mut mods: HashMap<usize, Vec<ModId>> = HashMap::default();
         cyclic.iter().for_each(|&p| mods.entry(comp[p]).or_default().push(self.a.def(of[p].0).module));
@@ -397,6 +419,7 @@ impl<'p> Sema<'p> {
             }
         }
         self.a.decls.ordering = None;
+        self.a.decls.graph = w;
         Ok(())
     }
 
@@ -412,12 +435,13 @@ impl<'p> Sema<'p> {
             let (anywhere, gs, this) = at;
             let generics = gs.iter().map(|g| crate::names::param_name(g).name.as_str()).collect();
             let at = (d, anywhere || matches!(def.kind, DefKind::Const(_)));
-            let (w, held) = (From { m: def.module, ast, from: g.point(at), anywhere, generics, this }, g.clauses.len());
+            let held = g.w.clauses.len();
+            let w = From { m: def.module, ast, from: g.point(at), anywhere, generics, this };
             ts.for_each(|t| g.ty(&w, t, true, 0));
             // What a heading whose parameters are an E0304 holds of its
             // arguments is not known (§18.1): none.
             if !crate::names::param_clashes(self.a, def.module, gs, &[]).is_empty() {
-                g.clauses.truncate(held);
+                g.w.clauses.truncate(held);
             }
         };
         match (&def.kind, kind) {

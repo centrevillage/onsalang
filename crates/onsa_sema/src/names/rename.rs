@@ -144,7 +144,8 @@ fn targets(a: &Analysis, ds: &[Diagnostic]) -> HashMap<usize, (Target, Span)> {
             params.entry(i).or_default().push(d);
         }
     }
-    for (&d, names) in &a.names {
+    // An E0320 is of the defs the stages run on: a base's std has none.
+    for (d, names) in a.new_defs().filter_map(|d| Some((d, a.names.get(&d)?))) {
         for (b, x) in names.bindings.iter().enumerate() {
             for i in hits(x.span, &x.name) {
                 locals.entry(i).or_insert(Target::Local(d, BindingId(b as u32)));
@@ -227,7 +228,8 @@ type Table<'a> = (&'a HashMap<String, DefId>, Option<DefId>);
 /// The spaces [`item_clashes`] reads, built once (R-305): the tables of
 /// associated items that hold each member under its name, of a user type
 /// (with its def) or a builtin type, and the names of the parameters and
-/// bindings of the defs of each module.
+/// bindings of the defs of each module the stages run on: an item renamed
+/// is of one, and those whose `use` binds it are too.
 struct Spaces<'a> {
     assoc: HashMap<DefId, Vec<Table<'a>>>,
     bound: HashMap<ModId, HashSet<&'a str>>,
@@ -242,8 +244,8 @@ impl<'a> Spaces<'a> {
                 s.assoc.entry(x).or_default().push((t, ty));
             }
         }
-        for (i, def) in a.defs.iter().enumerate() {
-            s.bound.entry(def.module).or_default().extend(bound_by(a, DefId(i as u32)));
+        for d in a.new_defs() {
+            s.bound.entry(a.def(d).module).or_default().extend(bound_by(a, d));
         }
         s
     }

@@ -251,6 +251,19 @@ const WRONG: &[&str] = &[
     "pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at block {\n  x * g\n}\n",
 ];
 
+/// Inputs whose analysis continues what a base holds of std besides its
+/// tables (W9-10): the graph of the declarations, through std's generic types
+/// and constants and in cycles, the cycles of the constants with the order of
+/// their reports, and the candidates of the E0320, one of them a note (the
+/// name by the rule is bound in the module).
+const ORDERS: &[&str] = &[
+    "pub struct A {\n  o: Option[A],\n}\n\npub struct B {\n  r: Result[I32, B],\n}\n\npub struct C {\n  t: (I32, C),\n}\n\npub struct D {\n  a: [D; 2],\n}\n\npub struct E {\n  o: Option[[(E, I32); 1]],\n}\n",
+    "use std.test.{Gen}\n\nuse std.text.{FixedStr}\n\npub const N: U32 = 4\n\ntype Bits = [F32; N]\n\ntype Opt = Option[Bits]\n\ntype G = Gen[Opt]\n\npub struct S {\n  b: Opt,\n  r: Result[Opt, Bits],\n  g: G,\n  t: FixedStr[N],\n}\n\npub fn f(s: S) -> U32 {\n  N + U32.BITS\n}\n",
+    "type L1 = Option[L2]\n\ntype L2 = Result[L1, I32]\n\npub struct T {\n  l: L1,\n}\n\npub const K: [I32; K2] = [1; K2]\n\npub const K2: U32 = K[0]\n\npub const Z: [I32; Z] = [1]\n",
+    "pub const B: I32 = A + I32.MAX\n\npub const A: I32 = B\n\npub const D: I32 = C\n\npub const C: I32 = D * I32.MIN\n\npub const E: I32 = E\n",
+    "pub fn badName() -> I32 {\n  1\n}\n\npub fn f() -> I32 {\n  let bad_name = 2\n  bad_name + badName()\n}\n\npub fn g(someValue: I32) -> I32 {\n  someValue + I32.MAX\n}\n",
+];
+
 /// Inputs that write in std's tables: the analysis falls back to a fresh one,
 /// which runs every stage on the std it has, read back or parsed.
 const FALLS_BACK: &[&str] = &[
@@ -264,20 +277,38 @@ fn an_analysis_on_a_base_read_back_is_the_fresh_one() {
     let parsed = std_package();
     let bytes = with_seed(0, || Base::new(parsed.clone())).encode().expect("the base writes");
     let (std, read) = Base::decode(&bytes).expect("the base reads back");
+    let walked = |a: &Analysis| a.decls.graph.shown();
+    let none = walked(&Analysis::default());
+    assert!(walked(read.analysis.as_ref().expect("a base")) != none, "the base holds the graph of std's declarations");
     let read = Mutex::new(read);
-    for src in INPUTS.iter().chain(WRONG).chain(FALLS_BACK) {
+    let mut candidates = (0, 0);
+    for src in INPUTS.iter().chain(WRONG).chain(ORDERS).chain(FALLS_BACK) {
         let module =
             || Module::new(vec!["main".into()], FileId(0), src.to_string(), onsa_syntax::parse(FileId(0), src));
-        let continued = analyze_on(&Package::new("t", vec![module()], vec![std.clone()]), &read);
+        let on = |std: &Arc<Package>| Package::new("t", vec![module()], vec![std.clone()]);
+        let continued = analyze_on(&on(&std), &read);
         assert_eq!(continued.continues(), !FALLS_BACK.contains(src), "the std read back is the base's\n{src}");
-        let fresh = analyze(&Package::new("t", vec![module()], vec![parsed.clone()]));
-        let on_read = analyze(&Package::new("t", vec![module()], vec![std.clone()]));
+        let fresh = analyze(&on(&parsed));
+        let on_read = analyze(&on(&std));
         let text = |a: &Analysis| format!("{:?}", (&a.diagnostics, &a.path_diagnostics));
         assert_eq!(text(&continued), text(&fresh), "{src}");
         assert_eq!(text(&on_read), text(&fresh), "{src}");
         let reported = !fresh.diagnostics.is_empty() || !module().parsed.diagnostics.is_empty();
         assert!(reported || !WRONG.contains(src), "no diagnostic of\n{src}");
+        assert!(walked(&continued) == walked(&fresh), "the graph of the declarations of\n{src}");
+        // Of the syntax stage too, as a check gives them (`onsa_driver::analyze`).
+        let renamed = |pkg: &Package, a: &Analysis| {
+            let parsed = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter());
+            let mut ds: Vec<_> = parsed.chain(&a.diagnostics).cloned().collect();
+            crate::rename_fixes(pkg, a, &mut ds);
+            ds
+        };
+        let (was, now) = (renamed(&on(&parsed), &fresh), renamed(&on(&std), &continued));
+        assert_eq!(format!("{was:?}"), format!("{now:?}"), "the candidates of\n{src}");
+        let e0320 = now.iter().filter(|d| d.code == onsa_diag::Code::E0320);
+        e0320.for_each(|d| if d.fixes.is_empty() { candidates.1 += 1 } else { candidates.0 += 1 });
     }
+    assert!(candidates.0 > 0 && candidates.1 > 0, "an E0320 renamed and one by hand: {candidates:?}");
 }
 
 /// `src` as the module of a package on std: with its tree, or without it as a

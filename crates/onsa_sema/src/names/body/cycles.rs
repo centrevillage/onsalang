@@ -24,8 +24,9 @@ pub(super) fn report(flat: &[&Package], a: &mut Analysis) {
         Some(BodyKind::Initializer(_) | BodyKind::Flow(_)) => true,
         Some(BodyKind::Fn(_) | BodyKind::Test(_)) | None => false,
     };
-    let mut points: Vec<DefId> = a.names.keys().copied().filter(point).collect();
-    points.sort();
+    // Of the defs the stages run on: a constant of a base reads none of
+    // them, and the base has no cycle (its std has no diagnostic).
+    let points: Vec<DefId> = a.new_defs().filter(|d| a.names.contains_key(d) && point(d)).collect();
     let at: HashMap<DefId, usize> = points.iter().enumerate().map(|(p, &d)| (d, p)).collect();
     // A name after the stop of a walk (at an error of the names stage) is
     // no edge: the record ends there (S-761 (1)).
