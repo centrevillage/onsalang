@@ -147,9 +147,9 @@ fn notes(
         // No fix; a note of where its row comes from, of an expected type the
         // type alone (not where it was expected) (S-1041).
         let (e, fun) = (ast.expr(c), "the anonymous function");
-        let fn_at = Span::new(e.span.file, e.span.start, e.span.start + 2);
+        let fn_at = ast.token(c);
         let ExprKind::Closure { body, .. } = &e.kind else { bug(Some(e.span), "a scope of no anonymous function") };
-        let head = src(Span::new(e.span.file, e.span.start, ast.expr(*body).span.start));
+        let head = src(Span { end: ast.expr(*body).span.start, ..fn_at });
         let write = match a.effect_written(effect, a.def(r.id).module) {
             true => format!("; write its row: `{} uses {{{name}}} {{ … }}`", head.trim_end()),
             false => String::new(),
@@ -173,7 +173,7 @@ fn notes(
         };
         notes.push((fn_at, why));
     } else if let Some(p) = scope.par {
-        let head = crate::names::body::par_head(ast.expr(p).span, None);
+        let head = crate::names::body::par_head(ast, p, None);
         notes.push((head, "the body of `par` is checked with an empty effect row (§7)".into()));
     }
     if scope.rt && alloc {
@@ -232,10 +232,8 @@ fn notes(
 /// anonymous function `closure` (that a `par` is in too) or else the function
 /// `id` (§10 rule 1, R-567).
 fn rt_note(a: &Analysis, ast: &Ast, id: DefId, closure: Option<ExprId>, name: &str) -> (Span, String) {
-    let (at, what) = match closure.map(|c| ast.expr(c).span) {
-        Some(s) => {
-            (Span::new(s.file, s.start, s.start + 2), "the anonymous function is `rt` by the type expected".into())
-        }
+    let (at, what) = match closure.map(|c| ast.token(c)) {
+        Some(fn_at) => (fn_at, "the anonymous function is `rt` by the type expected".into()),
         None => (a.def(id).name_span, format!("`{}` is `rt`", a.def(id).name)),
     };
     (at, format!("{what}, which cannot have `{name}` in its effect row (§10 rule 1)"))

@@ -83,7 +83,7 @@ impl Place {
     /// `e` without its parentheses: its own span and its slot in them
     /// ([`Slot::Free`] when it has them).
     pub(crate) fn inside(self, ast: &Ast) -> Spot {
-        Spot { span: ast.expr(self.e).span, slot: self.slot }
+        Spot { span: ast.inside(self.e), slot: self.slot }
     }
 
     /// The parent of `e` with its parentheses; none of the root.

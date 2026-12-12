@@ -423,7 +423,7 @@ impl<'a> Checker<'a> {
         let (span, cspan) = (self.expr(e).span, self.expr(callee).span);
         let message = format!("`{}` is a unit variant and takes no arguments", self.last_name(callee).name);
         let d = Diagnostic::new(Stage::Types, Code::E0412, span, message).with_found(self.src(span));
-        let parens = Span { start: cspan.end, ..span };
+        let parens = Span { start: cspan.end, ..self.ast.token(e) };
         let inside = self.src(Span { start: parens.start + 1, end: parens.end - 1, ..span });
         let d = match kind == CallKind::Plain && args.is_empty() && inside.trim().is_empty() {
             true => d.with_fix(Fix::delete("remove the parentheses", parens)),

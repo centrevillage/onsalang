@@ -51,7 +51,7 @@ impl Walker<'_> {
     /// before is used after, §5.2), then its body is walked as an anonymous
     /// function's, its index its parameter.
     pub(super) fn par(&mut self, r: &mut Run, e: ExprId, body: ExprId) {
-        let (info, head) = (self.info, par_head(self.ast.expr(e).span, None));
+        let (info, head) = (self.info, par_head(self.ast, e, None));
         for &l in info.captures.get(&e).into_iter().flatten() {
             self.restore(r, l, (head, None, None));
         }
@@ -104,7 +104,7 @@ impl Walker<'_> {
             };
             let (at, message, note) = match self.is_par(e) {
                 true => (
-                    par_head(self.ast.expr(e).span, None),
+                    par_head(self.ast, e, None),
                     format!(
                         "the body of `par` reads outer values as a closure captures them; `{}` {why} (§7)",
                         local.name

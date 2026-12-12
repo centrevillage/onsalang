@@ -349,7 +349,7 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         match (builtin, kind) {
-            (Some(FlowBuiltin::Delay(d)), CallKind::Flow) => self.check_delay(e, d, args, expected).map(Some),
+            (Some(FlowBuiltin::Delay(d)), CallKind::Flow) => self.check_delay(e, callee, d, args, expected).map(Some),
             (Some(b @ (FlowBuiltin::SampleRate | FlowBuiltin::SampleTick)), CallKind::Plain) => {
                 self.check_time(e, b, args).map(Some)
             }
@@ -481,7 +481,7 @@ impl<'a> Checker<'a> {
     /// `prev~(e)`, `delay~(e, N)`, `vdelay~(e, d, MAX)`, each with an
     /// optional last `init` (§11.4). The number of the arguments is of the
     /// types stage, the length of the flow stage (held, [`Self::flow_hold`]).
-    fn check_delay(&mut self, e: ExprId, d: Delay, args: &[Arg], expected: Option<TyId>) -> R<TyId> {
+    fn check_delay(&mut self, e: ExprId, callee: ExprId, d: Delay, args: &[Arg], expected: Option<TyId>) -> R<TyId> {
         let span = self.expr(e).span;
         let name = d.name();
         let most = d.init_index() + 1;
@@ -511,7 +511,10 @@ impl<'a> Checker<'a> {
                 if n == Some(1) {
                     // The name and the length change, the rest of the call stays (S-251):
                     // the length goes with the `,` before it.
-                    let name = Span::new(span.file, span.start, span.start + Delay::Fixed.name().len() as u32);
+                    let name = match &self.expr(crate::names::body::named(self.ast, callee)).kind {
+                        ExprKind::Path(p) => p.span,
+                        _ => onsa_diag::internal::bug(Some(span), "a delay whose callee is no name"),
+                    };
                     let length = Span::new(span.file, self.ast.outer_span(saved).end, self.ast.outer_span(n_expr).end);
                     let edits = if self.src(name) == Delay::Fixed.name() {
                         vec![Edit::replace(name, Delay::Prev.name()), Edit::delete(length)]

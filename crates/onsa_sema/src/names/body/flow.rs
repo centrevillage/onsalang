@@ -91,10 +91,11 @@ pub(crate) fn outside_flow(form: Outside, span: Span, text: &str) -> Diagnostic 
     }
 }
 
-/// The `par` of the `par` expression at `span`, with its `~` if any (S-745):
-/// the main place of its E0821 and of its E0811 or E0812 (S-392).
-pub(crate) fn par_head(span: Span, tilde: Option<Span>) -> Span {
-    Span { end: tilde.map_or(span.start + "par".len() as u32, |t| t.end), ..span }
+/// The `par` of the `par` expression `e`, with its `~` if any (S-745): the
+/// main place of its E0821 and of its E0811 or E0812 (S-392).
+pub(crate) fn par_head(ast: &Ast, e: ExprId, tilde: Option<Span>) -> Span {
+    let word = ast.token(e);
+    Span { end: tilde.map_or(word.end, |t| t.end), ..word }
 }
 
 /// The form of the call of `f~(…)` whose callee is `callee`, by its text

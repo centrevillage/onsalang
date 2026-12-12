@@ -47,6 +47,9 @@ pub struct Ast {
     /// The copy of [`Ast::parens`] that the choice of the one diagnostic of a
     /// unit reads (§18.1, [`Ast::bare`]), made once by `lower`.
     pub(crate) bare: onsa_diag::Bare,
+    /// The token each expression of some forms is written with: read through
+    /// [`Ast::token`].
+    pub(crate) tokens: BTreeMap<ExprId, Span>,
 }
 
 /// The parentheses around an expression ([`Ast::parens`]): how many, and the
@@ -131,6 +134,26 @@ impl Ast {
     /// written.
     pub fn outer_span(&self, e: ExprId) -> Span {
         self.parens.get(&e).map_or(self.expr(e).span, |p| p.outer)
+    }
+
+    /// `e` inside the parentheses written around it (its span when it has
+    /// none). Only a candidate that writes in those parentheses (one that
+    /// keeps them, §18.1) reads it; the span of a diagnostic and its `found`
+    /// are [`Expr::span`].
+    pub fn inside(&self, e: ExprId) -> Span {
+        self.expr(e).span
+    }
+
+    /// The token the form of `e` is written with, made once by `lower` (as
+    /// the `op_span` of [`ExprKind::Binary`]): the operator of a `Unary`, the
+    /// word of an `If`, a `Match`, a `Closure` (`fn`) and a `Par`, the `^` of
+    /// a `Feedback`, the `(…)` of the arguments of a `Call` and the `[…]` of
+    /// an `Index`. A position at the head or the tail of `e` is read here,
+    /// not counted from the span of `e`: the parentheses written around `e`
+    /// are no part of its form (§3.1).
+    pub fn token(&self, e: ExprId) -> Span {
+        let no_token = || onsa_diag::internal::bug(Some(self.expr(e).span), "an expression with no token of its form");
+        self.tokens.get(&e).copied().unwrap_or_else(no_token)
     }
 
     /// The parentheses of the expressions of the file as the choice of the

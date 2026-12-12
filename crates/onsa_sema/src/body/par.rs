@@ -43,7 +43,7 @@ impl<'a> Checker<'a> {
         // The evaluator of the initializers has no `par` yet (W9-03).
         // SPEC-GAP(S-1302): (c) before the E0808 of its range.
         if matches!(self.a.body_kind(self.def), Some(BodyKind::Initializer(_))) {
-            let head = crate::names::body::par_head(span, None);
+            let head = crate::names::body::par_head(ast, e, None);
             return Err(self.unsupported(head, Feature::ConstPar, &[]));
         }
         let (lo, hi) = (self.par_end(range.lo)?, self.par_end(range.hi)?);

@@ -224,7 +224,7 @@ impl Mixed<'_> {
         // parentheses (§3.1), which the candidate takes off.
         let root = w.cx.pending.iter().map(|p| p.init).chain(w.cx.output);
         let spot = root.filter_map(|y| inside(w.ast, y, call.expr)).next()?;
-        let (call_at, in_at) = (spot.span, w.ast.expr(inner).span);
+        let (call_at, in_at, args) = (spot.span, w.ast.expr(inner).span, w.ast.token(call.expr));
         let [arg_at, e_at] = [self.root, e].map(|y| w.ast.outer_span(y));
         let text = |start, end| Span { start, end, ..call_at }.text_in(w.text);
         let (open, close) = (text(call_at.start, arg_at.start), text(arg_at.end, call_at.end));
@@ -239,11 +239,10 @@ impl Mixed<'_> {
         let cut = |start, end, s: &str| Edit::replace(Span { start, end, ..call_at }, s);
         let mut edits = match (e == lhs, wrap) {
             (true, true) => vec![at(call_at.start, "("), at(e_at.end, ")")],
-            (true, false) => vec![at(e_at.end, ")"), cut(call_at.end - 1, call_at.end, "")],
+            (true, false) => vec![at(e_at.end, ")"), cut(args.end - 1, args.end, "")],
             // The `(` of the call stays (§18.1, the least edit).
             (false, true) => {
-                let paren = open.find('(').map_or(arg_at.start, |i| call_at.start + i as u32);
-                vec![cut(call_at.start, paren, ""), at(e_at.start, open.trim_end()), at(call_at.end, ")")]
+                vec![cut(call_at.start, args.start, ""), at(e_at.start, open.trim_end()), at(call_at.end, ")")]
             }
             (false, false) => vec![cut(call_at.start, arg_at.start, ""), at(e_at.start, open.trim_end())],
         };

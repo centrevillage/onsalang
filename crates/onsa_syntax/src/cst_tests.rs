@@ -814,3 +814,43 @@ fn the_parentheses_of_an_expression_are_a_count_and_an_outer_span() {
     let root = ast.exprs.iter().position(|e| std::ptr::eq(e, plus)).map(|i| ExprId(i as u32)).expect("the `+`");
     assert_eq!(crate::dump::dump_expr(ast, root), "(+ ((a)) ((* b 2)))");
 }
+
+/// The token of the form of an expression ([`Ast::token`]) is the one `lower`
+/// read, the same with parentheses around the expression; [`Ast::inside`] is
+/// the expression in them, of every form.
+#[test]
+fn the_token_of_a_form_is_the_same_in_parentheses() {
+    let forms = [
+        ("-x", "-"),
+        ("!b", "!"),
+        ("if b { x } else { x }", "if"),
+        ("match b { _ => x }", "match"),
+        ("fn(y: I32) -> I32 { y }", "fn"),
+        ("par i in 0..<2 { x }", "par"),
+        ("^x", "^"),
+        ("g( x, x )", "( x, x )"),
+        ("g~(x)", "(x)"),
+        ("a.m!()", "()"),
+        ("a[0]", "[0]"),
+        ("a[0][ 1 ]", "[ 1 ]"),
+    ];
+    for (form, token) in forms {
+        let src = format!("fn f() {{\n  let p = {form}\n  let q = ({form})\n  let r = (( {form} ))\n}}\n");
+        let p = parse(&src);
+        assert!(!p.syntax_errors(), "{form}: {:?}", p.diagnostics);
+        let (ast, text) = (&p.ast, |s: Span| &src[s.start as usize..s.end as usize]);
+        let inits: Vec<ExprId> = ast
+            .stmts
+            .iter()
+            .filter_map(|s| match s.kind {
+                StmtKind::Let { init, .. } => Some(init),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(inits.len(), 3, "{form}");
+        for (k, &e) in inits.iter().enumerate() {
+            assert_eq!(ast.parenthesized(e), k > 0, "{form}");
+            assert_eq!((text(ast.token(e)), text(ast.inside(e))), (token, form), "{form} in {k} parentheses");
+        }
+    }
+}

@@ -102,7 +102,8 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (at, end, x_at) = (self.expr(last).span, self.ast.outer_span(a).end, self.ast.outer_span(x));
-        let fix = self.join_edits("join it to the line before", end, at, Span::new(at.file, at.start + 1, x_at.end));
+        let fix =
+            self.join_edits("join it to the line before", end, at, Span { start: self.ast.token(last).end, ..x_at });
         let patch = Patch::Operand(id, Block { stmts: b.stmts[..i].to_vec(), tail: Some(last) }, last, a);
         // S-1025: the read again of the whole body judges the join, so a body with
         // another error or with names read only in part gets no join (as E0503, S-876).

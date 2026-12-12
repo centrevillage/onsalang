@@ -244,7 +244,28 @@ impl<'a> Lower<'a> {
             _ => self.bug(n, "the kind of an expression"),
         };
         let span = self.span(n);
-        self.add_expr(n, span, kind)
+        let e = self.add_expr(n, span, kind);
+        if let Some(t) = self.token_of(n) {
+            self.ast.tokens.insert(e, t);
+        }
+        e
+    }
+
+    /// The token of the form of the expression `n` ([`Ast::token`]).
+    fn token_of(&self, n: NodeId) -> Option<Span> {
+        match self.cst.kind(n) {
+            NodeKind::PrefixExpr
+            | NodeKind::IfExpr
+            | NodeKind::MatchExpr
+            | NodeKind::ClosureExpr
+            | NodeKind::ParExpr
+            | NodeKind::FeedbackExpr => self.cst.child_tokens(n).next().map(|t| self.cst.token(t).span),
+            NodeKind::CallExpr => self.child(n, NodeKind::ArgList).map(|a| self.span(a)),
+            NodeKind::IndexExpr => {
+                self.tok(n, TokenKind::LBracket).map(|t| Span { start: self.cst.token(t).span.start, ..self.span(n) })
+            }
+            _ => None,
+        }
     }
 
     /// A chain of binary operators (flat in the CST) as the tree of §3.1:

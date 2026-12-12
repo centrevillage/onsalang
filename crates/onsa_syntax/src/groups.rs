@@ -115,32 +115,31 @@ pub(crate) fn check(ast: &Ast, kind_of: &dyn Fn(ExprId) -> NodeKind, limit: Limi
                 // last takes the rest in parentheses (`- - -x` is
                 // `-(-(-x))`); the blanks between two operators give way
                 // to the `(` (S-410).
-                let mut ops = vec![expr.span];
+                let mut ops = vec![ast.token(id)];
                 let (mut e, mut kind) = (id, Some(&expr.kind));
                 while let Some(&ExprKind::Unary { expr: inner, .. }) = kind {
                     (e, kind) = (inner, form(ast, inner));
                     if matches!(kind, Some(ExprKind::Unary { .. })) {
-                        ops.push(ast.expr(inner).span);
+                        ops.push(ast.token(inner));
                     }
                 }
                 let mut edits = Vec::new();
                 for w in ops.windows(2) {
-                    let op_end = w[0].start + 1;
-                    let between = Span::new(w[0].file, op_end, w[1].start);
+                    let between = Span { start: w[0].end, end: w[1].start, ..w[0] };
                     if src(between).trim().is_empty() && !between.is_empty() {
                         edits.push(Edit::replace(between, "("));
                     } else {
-                        edits.push(Edit::insert(w[0].file, op_end, "("));
+                        edits.push(Edit::insert(w[0].file, w[0].end, "("));
                     }
                 }
                 // The blank after the innermost operator goes too (S-410:
                 // `- - x` is `-(-x)`, which leaves no blank after a prefix).
-                let last = ops[ops.len() - 1];
-                let blank = Span::new(last.file, last.start + 1, ast.outer_span(e).start);
+                let (last, operand) = (ops[ops.len() - 1], ast.outer_span(e));
+                let blank = Span { start: last.end, end: operand.start, ..last };
                 if !blank.is_empty() && src(blank).trim().is_empty() {
                     edits.push(Edit::delete(blank));
                 }
-                edits.push(Edit::insert(expr.span.file, expr.span.end, ")".repeat(ops.len() - 1)));
+                edits.push(Edit::insert(operand.file, operand.end, ")".repeat(ops.len() - 1)));
                 let d = Diagnostic::new(
                     Stage::Syntax,
                     Code::E0012,

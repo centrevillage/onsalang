@@ -22,12 +22,13 @@ pub(super) struct ConversionCall {
 }
 
 impl<'a> Checker<'a> {
-    /// The E0411 of `inner as ty` at `span`, a conversion from `from` to
+    /// The E0411 of `inner as ty`, `e`, a conversion from `from` to
     /// `to` that `as` does not write (§3.3). Only the number types have
     /// another way to convert, so only their text names one (`Char`, R-257).
     /// A candidate keeps the operand as it is written and the target as `ty`
     /// writes it, a type parameter too (`T.round_from(k)`).
-    pub(super) fn cast_error(&mut self, span: Span, inner: ExprId, ty: TypeId, from: TyId, to: TyId) -> Diagnostic {
+    pub(super) fn cast_error(&mut self, e: ExprId, inner: ExprId, ty: TypeId, from: TyId, to: TyId) -> Diagnostic {
+        let (span, at) = (self.expr(e).span, self.ast.inside(e));
         let (source, target) = (self.display(from), self.display(to));
         let (f, t) = (self.ty(from), self.ty(to));
         let text = if matches!(f, Ty::Param(_)) || matches!(t, Ty::Param(_)) {
@@ -44,13 +45,13 @@ impl<'a> Checker<'a> {
         let written = self.src(path.span);
         // After the operand, the text the candidates replace; they go around
         // the operand (S-251).
-        let rest = Span::new(span.file, self.ast.outer_span(inner).end, span.end);
+        let rest = Span { start: self.ast.outer_span(inner).end, ..at };
         if from == to && matches!(f, Ty::Param(_)) {
             return d.with_fix(Fix::new(format!("remove `as {written}`"), vec![Edit::delete(rest)]));
         }
         match cast_instead(&self.bounds(), from, to) {
             Instead::Calls(names) => names.iter().fold(d, |d, name| {
-                let head = Edit::insert(span.file, span.start, format!("{written}.{name}("));
+                let head = Edit::insert(at.file, at.start, format!("{written}.{name}("));
                 d.with_fix(Fix::new(format!("call `{written}.{name}`"), vec![head, Edit::replace(rest, ")")]))
             }),
             Instead::Narrowing => d.with_rule(format!(
@@ -215,7 +216,8 @@ impl<'a> Checker<'a> {
             suffix.push_str(&format!(" as {written}"));
         }
         suffix.push_str(&")".repeat(around as usize + some as usize));
-        let Some(edits) = self.around_arg(spot.span, callee, arg, &prefix, &suffix) else { return Err(rule) };
+        let at = (spot.span, self.ast.token(call.e));
+        let Some(edits) = self.around_arg(at, callee, arg, &prefix, &suffix) else { return Err(rule) };
         let title = match (cast, some) {
             (true, false) => format!("write `… as {written}`"),
             (true, true) => format!("write `{ctor}(… as {written})`"),
@@ -226,12 +228,19 @@ impl<'a> Checker<'a> {
     }
 
     /// The edits of the call of `callee(arg)` at `call` (its span in its
-    /// parentheses, [`Checker::place_fits`]) into `prefix arg suffix` (§18.1):
-    /// of what the call and the new text share, the `(` that ends `prefix`
-    /// and the first `)` of `suffix` stay (S-251).
-    fn around_arg(&self, call: Span, callee: ExprId, arg: ExprId, prefix: &str, suffix: &str) -> Option<Vec<Edit>> {
+    /// parentheses, [`Checker::place_fits`], and the `(…)` of its arguments)
+    /// into `prefix arg suffix` (§18.1): of what the call and the new text
+    /// share, the `(` that ends `prefix` and the first `)` of `suffix` stay (S-251).
+    fn around_arg(
+        &self,
+        (call, args): (Span, Span),
+        callee: ExprId,
+        arg: ExprId,
+        prefix: &str,
+        suffix: &str,
+    ) -> Option<Vec<Edit>> {
         let (open, arg) = (self.expr(callee).span.end, self.ast.outer_span(arg));
-        let close = call.end.checked_sub(1)?;
+        let close = args.end.checked_sub(1)?;
         let bytes = self.text.as_bytes();
         if bytes.get(open as usize) != Some(&b'(') || bytes.get(close as usize) != Some(&b')') {
             return None;

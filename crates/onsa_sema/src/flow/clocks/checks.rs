@@ -393,7 +393,7 @@ impl Walk<'_> {
     /// the `par`'s, at the same place, comes first.
     pub(super) fn par_mark(&mut self, e: ExprId, tilde: Option<Span>, holds: bool) {
         let span = self.ast.expr(e).span;
-        let head = crate::names::body::par_head(span, tilde);
+        let head = crate::names::body::par_head(self.ast, e, tilde);
         let (code, msg, fix) = match (tilde, holds) {
             (None, true) => {
                 let msg = "this `par` holds state in its body and is written `par~` (§2.6, §11.5)";
@@ -451,10 +451,10 @@ impl Walk<'_> {
             && !self.names.no_tilde.contains(&head)
             && self.sites.iter().all(|s| matches!(s, Site::Branch { .. }))
         {
-            let at = self.ast.expr(head).span;
+            let at = self.ast.token(head);
             let word = if matches!(self.ast.expr(head).kind, ExprKind::If { .. }) { "if" } else { "match" };
             let title = format!("write `{word}~`, which evaluates every branch");
-            d = d.with_fix(Fix::insert(title, at.file, at.start + word.len() as u32, "~"));
+            d = d.with_fix(Fix::insert(title, at.file, at.end, "~"));
         }
         if let Some(fix) = self.lift(e, kind, frame) {
             d = d.with_fix(fix);
@@ -724,7 +724,7 @@ impl Walk<'_> {
                 // From the `.` at the name: what is between it and the receiver stays.
                 let whole = |m: &ChainModifier| {
                     let dot = m.plan.name.start.saturating_sub(1).max(self.ast.expr(m.receiver).span.end);
-                    Span { start: dot, ..self.ast.expr(m.call).span }
+                    Span { start: dot, ..self.ast.token(m.call) }
                 };
                 let whens = mods().filter(|m| m.plan.modifier == crate::flow_names::Modifier::When);
                 let fix = Fix::new("remove `.when~(…)`", whens.map(|m| Edit::delete(whole(m))).collect());

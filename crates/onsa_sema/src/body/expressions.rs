@@ -356,12 +356,12 @@ impl<'a> Checker<'a> {
                 if crate::cast::cast_allowed(&self.a.types, from, to) || error(from) || error(to) {
                     return Ok(to);
                 }
-                let d = self.cast_error(span, *inner, *ty, from, to);
+                let d = self.cast_error(e, *inner, *ty, from, to);
                 Err(self.diag(d))
             }
             ExprKind::Unary { op, expr: inner } => match self.joined_left(e) {
                 // `a`, then `-x` on the next line, in the form of the candidate `a - x` (§6.1).
-                Some(a) => self.check_binary(BinOp::Sub, Span::new(span.file, span.start, span.start + 1), a, *inner),
+                Some(a) => self.check_binary(BinOp::Sub, self.ast.token(e), a, *inner),
                 None => self.check_unary(e, *op, *inner, span),
             },
             ExprKind::Call { callee, kind, args } => self.check_call(e, *callee, *kind, args, expected),

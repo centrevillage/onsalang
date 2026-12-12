@@ -208,7 +208,7 @@ impl Walker<'_> {
         // edits change only what changes, §18.1, S-251).
         let (ty, last) = (n.first(n.segs.len() - 1).span(ast), n.last().span);
         // Up to the next argument, or to the `)` past a trailing `,`.
-        let end = rest.first().map_or(ast.expr(call).span.end - 1, |a| a.span.start);
+        let end = rest.first().map_or(ast.token(call).end - 1, |a| a.span.start);
         // A receiver that starts with the type (`P.new(x)` of `P.get(P.new(x))`)
         // keeps it.
         let kept =
