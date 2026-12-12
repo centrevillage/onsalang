@@ -1,6 +1,7 @@
 # The classes of the fix stage with an error left at a candidate's place that the parent has read
 # (X-25): `class<TAB>left` a line, sorted. tools/fuzz.py left --seen adds them.
 fix|E0002|end the line before it|E0005	`…` cannot be attached to a struct; it goes on a function or a flow
+fix|E0002|end the line before it|E0005	`…` cannot be attached to an `…`; it goes on a function or a flow
 fix|E0002|end the line before it|E0005	there is no attribute `…`
 fix|E0002|end the line before it|E0020	attributes are written `…`
 fix|E0002|remove the empty brackets|E0002	expected `…` or `…`, found `…`
@@ -119,6 +120,7 @@ fix|E0020|remove the space|E0002	expected module path, found `…`
 fix|E0020|remove the space|E0002	expected newline or `…`, found `…`
 fix|E0020|remove the space|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|take the `…` out|E0002	expected a pattern, found `…`
+fix|E0020|write `…`|E0002	expected `…` (parameter types are always written, P#), found `…`
 fix|E0020|write `…`|E0002	expected `…`, found `…`
 fix|E0020|write a doc comment `…`|E0004	this doc comment documents no declaration; `…` goes right before an item, a memb
 fix|E0020|write a line comment|E0002	expected `…` (a function body), found integer literal
@@ -142,6 +144,7 @@ fix|E0020|write the type arguments as `…`|E0020	type arguments in an expressio
 fix|E0020|write the type arguments as `…`|E0415	the receiver of an `…` method must be a place (a `…`, an `…` parameter, or a fie
 fix|E0020|write the type arguments as `…`|E0416	`…` does not satisfy the bound `…` of `…` (§#.#)
 fix|E0302|add `…`|E0307	neither `…` nor `…` is defined in this module
+fix|E0302|add `…`|E0602	the effect `…` is written twice (§#.#)
 fix|E0308|call `…` on the first argument|E0806	a flow body cannot contain a call with `…`, which calls an `…` method (§#.#, §#.
 fix|E0401|narrow the bound of `…` to `…`|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
 fix|E0411|call `…`|E0401	expected `…`, found `…`
@@ -150,6 +153,7 @@ fix|E0411|remove `…`|E0418	the type of this statement is `…`, not `…`; a s
 fix|E0413|remove the call|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
 fix|E0418|discard the value with `…`|E0405	the type of this float literal cannot be determined; annotate it (§#.#)
 fix|E0418|discard the value with `…`|E0406	the const parameter `…` of `…` cannot be determined by the end of the function;
+fix|E0418|discard the value with `…`|E0406	the element type of `…` cannot be determined by the end of the function; annotat
 fix|E0418|discard the value with `…`|E0413	`…` converts `…` to `…`, so there is no conversion function for this pair (§#.#)
 fix|E0601|add `…`|E0002	expected `…` (a function body), found `…`
 fix|E0714|remove `…`|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
