@@ -13,9 +13,10 @@
 //! `+x` to the magnitude of its bits and `-x` to minus it, so neighbouring
 //! floats are 1 apart, subnormals are counted in the steps of the smallest
 //! subnormal, `-min_subnormal` and `+min_subnormal` are 2 apart, and `+0`
-//! and `-0` are both 0: the sign of a zero result is not counted (§13.4 and
-//! §3.4 do not give the sign of a zero of a transcendental function; the
-//! tables hold no input `-0`). An infinity maps to the magnitude of MAX + 1,
+//! and `-0` are both 0: the sign of a zero result is not counted in the
+//! tables (they hold no input `-0`; the results that C99 Annex F gives,
+//! the sign of a zero among them, are checked bit for bit by `SPECIAL`,
+//! S-1343). An infinity maps to the magnitude of MAX + 1,
 //! the next point of the lattice past MAX (2^(emax+1)): an infinity got for
 //! an expected finite value is counted so. An expected infinity is in a
 //! table only when the exact value is at least 2^(emax+1) + 2 ulp(MAX)
@@ -177,16 +178,14 @@ struct Measured {
     failures: Vec<String>,
 }
 
-fn measure(name: &str, table: &Table) -> Result<Measured, String> {
+/// Runs `body` with the interpreter of the source (`source()`) and the name
+/// of its module, on the stack of a command (R-05, rules/common.md 3.4: the
+/// polynomials nest deep).
+fn with_interp<R: Send>(body: impl FnOnce(&Interp, &str) -> Result<R, String> + Send) -> Result<R, String> {
     let path = source();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let file = path.file_name().and_then(|f| f.to_str()).ok_or("a source without a file name")?.to_string();
     let module = file.strip_suffix(".onsa").ok_or_else(|| format!("{file}: not a `.onsa` file"))?.to_string();
-    let wide = table.wide;
-    let arity = table.arity;
-    let records = &table.records;
-    // Checking, lowering and the interpreter run on the stack of a command
-    // (R-05, rules/common.md 3.4: the polynomials nest deep).
     onsa_diag::stack::run(move || {
         let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file(file.as_str(), text))
             .map_err(|e| format!("{e:?}"))?;
@@ -195,9 +194,17 @@ fn measure(name: &str, table: &Table) -> Result<Measured, String> {
             return Err(onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
         }
         let core = onsa_driver::lower_core(&analyzed).map_err(|e| e.render(&loaded.sources))?;
-        let interp = Interp::new(&core);
+        body(&Interp::new(&core), &module)
+    })
+}
+
+fn measure(name: &str, table: &Table) -> Result<Measured, String> {
+    let wide = table.wide;
+    let arity = table.arity;
+    let records = &table.records;
+    with_interp(|interp, module| {
         let full = format!("{module}.{name}");
-        let f = interp.fn_by_name(&full).ok_or_else(|| format!("no function `{full}` in {}", path.display()))?;
+        let f = interp.fn_by_name(&full).ok_or_else(|| format!("no function `{full}` in {}", source().display()))?;
         let mut m = Measured { points: 0, worst: None, over: 0, failures: vec![] };
         for rec in records {
             let (args, want) = (&rec[..arity], rec[arity]);
@@ -291,6 +298,156 @@ precision_tests! {
     tanh: "tanh", true;
     powf: "pow", false;
     pow: "pow", true;
+}
+
+const INF: f64 = f64::INFINITY;
+const NAN: f64 = f64::NAN;
+
+/// The special values of C99 Annex F (F.9, S-1343): (table, arguments,
+/// result), for F32 and F64 alike. A NaN result stands for any NaN (the sign
+/// and payload are not given, §3.4); every other result is compared bit for
+/// bit, so the sign of a zero counts. The tables of correctly rounded values
+/// hold none of these inputs (D-12).
+const SPECIAL: &[(&str, &[f64], f64)] = &[
+    ("exp", &[0.0], 1.0),
+    ("exp", &[-0.0], 1.0),
+    ("exp", &[INF], INF),
+    ("exp", &[-INF], 0.0),
+    ("exp", &[NAN], NAN),
+    ("exp", &[1000.0], INF),
+    ("exp", &[-1000.0], 0.0),
+    ("exp2", &[0.0], 1.0),
+    ("exp2", &[-0.0], 1.0),
+    ("exp2", &[INF], INF),
+    ("exp2", &[-INF], 0.0),
+    ("exp2", &[NAN], NAN),
+    ("exp2", &[2000.0], INF),
+    ("exp2", &[-2000.0], 0.0),
+    ("log", &[0.0], -INF),
+    ("log", &[-0.0], -INF),
+    ("log", &[1.0], 0.0),
+    ("log", &[-1.0], NAN),
+    ("log", &[-INF], NAN),
+    ("log", &[INF], INF),
+    ("log", &[NAN], NAN),
+    ("log2", &[0.0], -INF),
+    ("log2", &[-0.0], -INF),
+    ("log2", &[1.0], 0.0),
+    ("log2", &[-1.0], NAN),
+    ("log2", &[-INF], NAN),
+    ("log2", &[INF], INF),
+    ("log2", &[NAN], NAN),
+    ("sin", &[0.0], 0.0),
+    ("sin", &[-0.0], -0.0),
+    ("sin", &[INF], NAN),
+    ("sin", &[-INF], NAN),
+    ("sin", &[NAN], NAN),
+    ("cos", &[0.0], 1.0),
+    ("cos", &[-0.0], 1.0),
+    ("cos", &[INF], NAN),
+    ("cos", &[-INF], NAN),
+    ("cos", &[NAN], NAN),
+    ("tan", &[0.0], 0.0),
+    ("tan", &[-0.0], -0.0),
+    ("tan", &[INF], NAN),
+    ("tan", &[-INF], NAN),
+    ("tan", &[NAN], NAN),
+    ("tanh", &[0.0], 0.0),
+    ("tanh", &[-0.0], -0.0),
+    ("tanh", &[INF], 1.0),
+    ("tanh", &[-INF], -1.0),
+    ("tanh", &[NAN], NAN),
+    // pow(±0, y)
+    ("pow", &[0.0, -3.0], INF),
+    ("pow", &[-0.0, -3.0], -INF),
+    ("pow", &[0.0, -2.0], INF),
+    ("pow", &[-0.0, -2.0], INF),
+    ("pow", &[-0.0, -0.5], INF),
+    ("pow", &[0.0, -INF], INF),
+    ("pow", &[-0.0, -INF], INF),
+    ("pow", &[0.0, 3.0], 0.0),
+    ("pow", &[-0.0, 3.0], -0.0),
+    ("pow", &[-0.0, 2.0], 0.0),
+    ("pow", &[-0.0, 0.5], 0.0),
+    ("pow", &[0.0, INF], 0.0),
+    // pow(-1, ±inf), pow(1, y), pow(x, ±0)
+    ("pow", &[-1.0, INF], 1.0),
+    ("pow", &[-1.0, -INF], 1.0),
+    ("pow", &[1.0, NAN], 1.0),
+    ("pow", &[1.0, -INF], 1.0),
+    ("pow", &[1.0, 3.5], 1.0),
+    ("pow", &[NAN, 0.0], 1.0),
+    ("pow", &[NAN, -0.0], 1.0),
+    ("pow", &[INF, 0.0], 1.0),
+    ("pow", &[-2.0, 0.0], 1.0),
+    // a negative base
+    ("pow", &[-2.0, 3.0], -8.0),
+    ("pow", &[-2.0, 2.0], 4.0),
+    ("pow", &[-8.0, 0.5], NAN),
+    ("pow", &[-2.0, 1.5], NAN),
+    // pow(x, ±inf)
+    ("pow", &[0.5, -INF], INF),
+    ("pow", &[-0.5, -INF], INF),
+    ("pow", &[2.0, -INF], 0.0),
+    ("pow", &[-2.0, -INF], 0.0),
+    ("pow", &[0.5, INF], 0.0),
+    ("pow", &[2.0, INF], INF),
+    ("pow", &[-2.0, INF], INF),
+    // pow(±inf, y)
+    ("pow", &[-INF, -3.0], -0.0),
+    ("pow", &[-INF, -2.0], 0.0),
+    ("pow", &[-INF, -0.5], 0.0),
+    ("pow", &[-INF, 3.0], -INF),
+    ("pow", &[-INF, 2.0], INF),
+    ("pow", &[-INF, 0.5], INF),
+    ("pow", &[INF, -1.0], 0.0),
+    ("pow", &[INF, -INF], 0.0),
+    ("pow", &[INF, 0.5], INF),
+    ("pow", &[INF, INF], INF),
+    // a NaN otherwise
+    ("pow", &[NAN, 1.0], NAN),
+    ("pow", &[2.0, NAN], NAN),
+];
+
+fn special(wide: bool) {
+    let failures = with_interp(|interp, module| {
+        let mut failures = vec![];
+        for &(table, args, want) in SPECIAL {
+            let &(_, f32_name, f64_name, arity) =
+                FUNCTIONS.iter().find(|(t, ..)| *t == table).expect("a function of the list");
+            assert_eq!(args.len(), arity, "{table}{args:?}");
+            let name = if wide { f64_name } else { f32_name };
+            let full = format!("{module}.{name}");
+            let f = interp.fn_by_name(&full).ok_or_else(|| format!("no function `{full}`"))?;
+            let bits = |x: f64| if wide { x.to_bits() } else { (x as f32).to_bits() as u64 };
+            let got = match interp.call(f, args.iter().map(|&a| value(bits(a), wide)).collect()) {
+                Ok(Value::F32(y)) if !wide => y.to_bits() as u64,
+                Ok(Value::F64(y)) if wide => y.to_bits(),
+                Ok(v) => return Err(format!("`{full}` returned {v:?}")),
+                Err(e) => {
+                    failures.push(format!("{name}{args:?}: a failure: {e:?}"));
+                    continue;
+                }
+            };
+            let ok = if want.is_nan() { is_nan(got, wide) } else { got == bits(want) };
+            if !ok {
+                failures.push(format!("{name}{args:?} want {want:?} got {}", show(got, wide)));
+            }
+        }
+        Ok(failures)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(failures.is_empty(), "special values (S-1343, C99 Annex F):\n  {}", failures.join("\n  "));
+}
+
+#[test]
+fn special_values_f32() {
+    special(false);
+}
+
+#[test]
+fn special_values_f64() {
+    special(true);
 }
 
 #[test]
