@@ -279,9 +279,9 @@ note = "定数の評価の途中の溢れ（-(-(-128))、-(-128) - 1）は、最
 [[pending]]
 kind = "test-case"
 target = "tests/spec/module/target_std_c_buf_zeroed.onsa"
-reasons = ["R-138"]
+reasons = ["R-138", "S-1339"]
 until = "W10-01"
-note = "使用の位置の E0200 は出る。`Buf` の型の E0200 が位置 1:1 にも出る（emit/types.rs の no_span、R-138）"
+note = "使用の位置の E0200 は出る。`Buf` の型の E0200 が最初に要った項目の位置 24:1 にも出る（W8-18 C3a から。前は 1:1）。型の E0200 の数と位置は仕様が決めない細部（S-1339）で、R-138 が位置を決める"
 
 # --- W3-15/i: 既存言語の書き方の閉じた一覧（spec/foreign-forms.toml、S-250）の行のうち、例がまだ通らないもの。
 # until は W3-15/t2 の案（proc は例が flow の at の構文を使うので W3-10）。照合は onsa_tests::foreign_forms
@@ -524,6 +524,6 @@ note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 [[pending]]
 kind = "test-case"
 target = "tests/spec/module/target_std_c_buf_drop.onsa"
-reasons = ["R-138"]
+reasons = ["R-138", "S-1339"]
 until = "W10-01"
-note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 が位置 1:1 にも出る（emit/types.rs の no_span、R-138）"
+note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 が最初に要った項目の位置 37:1 にも出る（W8-18 C3a から。前は 1:1）。型の E0200 の数と位置は仕様が決めない細部（S-1339）で、R-138 が位置を決める"
