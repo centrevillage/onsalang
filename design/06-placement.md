@@ -33,7 +33,7 @@
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
 | 到達と `walk` | Core の `reach` | R-80 (3) |
-| Core の項目の名前（型・関数・定数の表の名前） | 項目の経路は `Lowerer::qual_name`、名前に入る型は `onsa_core::mangle`（`names.rs`、接頭の符号）、具体化は経路と引数の符号（`mangle_args`）。処理系が作る区切りは `__` で始める（flow の `lower/flow/mod.rs::generated_name`、無名関数の `__fn_<k>`、`__eq`・`__ord`・`__drop`、包みの `__ctor`・`__prim`・`__value`・`__default`）。一意は検証器の V-33 | R-48、W8-11 |
+| Core の項目の名前（型・関数・定数の表の名前） | 項目の経路は `Lowerer::qual_name`、名前に入る型は `onsa_core::mangle`（`names.rs`、接頭の符号）、具体化の名前は `Lowerer::instance_name`、生成した部分の区切り `__` は `names::GEN` の一か所（W8-18 C3a）。処理系が作る区切りは `__` で始める（flow の `lower/flow/mod.rs::generated_name`、無名関数の `__fn_<k>`、`__eq`・`__ord`・`__drop`、包みの `__ctor`・`__prim`・`__value`・`__default`）。一意は検証器の V-33 | R-48、W8-11 |
 | 関数の値を `fn!` の組にする位置 | 降下の `lower/body/call.rs` の `of_type`（引数と、型が `fn!` の合流の腕）。型の旗（`FnPtr` か `Closure`）は `Lowerer::measured_ty` の `STy::Fn` の腕一つで決める | S-1029、W8-09 |
 | 無名関数の出口（`?`・`return`）と、捕捉の枠が `par` か無名関数か | sema の `BodyInfo::exits`・`BodyInfo::capturer`。from_fn の降下（`lower_from_fn`）が一度引く | S-192、R-567、W8-09 |
 | Core の署名が Onsa の型と違う関数の値の包み（構築子・std の関数） | 降下の `lower/wrap.rs` の一つの表。生成した関数は `FnDef.wrapper` | S-1312、W8-09 |
@@ -42,7 +42,7 @@
 | 式の形のトークンの範囲 | `onsa_syntax` の `Ast::token`（`lower` が一度だけ表に記す。自分の頭や尾の位置は範囲の端から数えない） | S-1317、W8-18 |
 | 一つの単位から選ぶ診断の位置の順 | `onsa_diag::Diagnostic::place`（`Ast::bare` の `Bare` を引き、範囲の端の式の括弧を中の式の端に写す。出力の並べ方 `order_in_file` は生の範囲） | S-1317、W8-23 |
 | 候補を挿す位置の範囲と slot の対 | sema の `slot.rs` の `Place::written`（外の範囲と括弧ごとの slot）・`Place::inside`（中の範囲と slot）が返す `Spot` | W8-23 |
-| 名前の鎖の範囲と `found` | sema の `names/body/paths.rs` の `Names`（`span`・`written`・`start_before`。節点の書いた字） | S-1316、W8-23 |
+| 名前の鎖の範囲と `found` | sema の `names/body/paths.rs` の `Names`（`span`・`start_before`。節点の書いた字で、囲む括弧を含む） | S-1316、S-1317、W8-23 |
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |
 | Core の値の破棄の種類（`TyFacts.drop`） | `layout.rs` が葉の型の形から決め、集成体は部品で畳む（破棄する部品があれば `Parts`）。`Parts` の型の `__drop` は降下の `lower/drop.rs` が型ごとに一度作る | W8-04 |
 | `Let` が値を所有しないか（`LocalKind::Unowned`） | Core の `owns::let_kind`。降下（借用の束縛・名付け）と正規化（`order::tree::hold`）が呼ぶ | W8-04 |
