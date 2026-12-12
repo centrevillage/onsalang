@@ -1,0 +1,3 @@
+pub flow f(x: (Sig[F32])) -> F32 at sample {
+  x
+}
