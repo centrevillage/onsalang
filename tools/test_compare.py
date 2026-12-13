@@ -32,6 +32,8 @@ with open(os.path.join(here, "log"), "a") as f:
 with open(os.path.join(here, "calls"), "a") as f:
     f.write(" ".join([name, *sys.argv[1:]]) + "\\n")
 spec = json.load(open(os.path.join(here, "spec.json"))).get(name, {{}})
+if "cwd" in spec and not os.path.samefile(".", spec["cwd"]):
+    sys.exit("wrong working directory")
 code, out, *more = spec.get(" ".join(sys.argv[1:]), spec.get(sys.argv[-1], spec.get("*", [0, {{"diagnostics": []}}])))
 if code == "kill":
     os.kill(os.getpid(), signal.SIGKILL)
@@ -195,6 +197,129 @@ class Compare(unittest.TestCase):
         self.assertEqual((code, lines[:3], lines[-1]), (1, [
             "tests/a.onsa", "  before: not JSON (exit 2): no manifest", "  after:  not JSON (exit 2): no manifest"],
             "5 cases, 0 differ, 0 fell in one binary only, 5 fell in both"))  # fmt: skip
+
+    def test_diags_inputs_classes(self):
+        # The two extra copies of a diagnostic form one class despite different common diagnostics.
+        p = self.root / "tests/p"
+        x, y, z = map(str, (p / "x.onsa", p / "sub/y.onsa", self.root / "tests/a.onsa"))
+        extra = {"code": "E0001", "message": "more"}
+
+        def out(msg, n):
+            return [1, {"diagnostics": [{"message": msg}] + [extra] * n}]
+
+        bins = self.fakes({"b": {x: out("x", 0), y: out("y", 1), z: out("z", 0)},
+                           "a": {x: out("x", 2), y: out("y", 3), z: [101, "boom"]}}, "b", "a")
+        args = ["diags", *bins, "--jobs", "2", "--inputs", str(p), z]
+        code, lines = quiet_out(compare.main, [*args, "--classes"])
+        self.assertEqual((code, lines[:3]), (1, [z, "  before: 1 diagnostic(s)", "  after:  exit 101: boom"]))
+        self.assertEqual(lines[4], f"class 1: 2 input(s), the first {y}")
+        self.assertTrue(lines[5].startswith("  + ") and "E0001" in lines[5])
+        self.assertEqual(lines[6:], [lines[5], "3 cases, 3 differ, 1 fell in one binary only, 0 fell in both"])
+        self.assertEqual(quiet_out(compare.main, args)[1][0::3], [y, x, z, lines[-1]])
+
+    def test_diags_class_places(self):
+        paths = [str(self.root / "tests" / f"{n}.onsa") for n in "abc"]
+        before = {"cwd": os.getcwd()}
+        for path in paths:
+            span = {"file": path, "line": 3, "col": 12, "end_line": 3, "end_col": 17}
+            before[f"check --json {path}"] = [1, {"diagnostics": [{"code": "E0200", "span": span, "message": "m"}]}]
+        bins = self.fakes({"b": before}, "b", "a")
+        args = ["diags", *bins, "--root", str(self.root), "--jobs", "2", "--inputs", *paths]
+        code, lines = quiet_out(compare.main, [*args, "--classes"])
+        self.assertEqual((code, lines[1:]), (1, [
+            f"class 1: 3 input(s), the first {paths[0]}; exit 1 -> 0",
+            '  - ["E0200", "3:12-3:17", "m", [], "[]", "[]"]',
+            "3 cases, 3 differ, 0 fell in one binary only, 0 fell in both"]))
+        self.assertEqual(quiet_out(compare.main, args)[1][1], f"  - E0200 {paths[0]}:3:12-3:17 m")
+
+    def test_diags_exit_only(self):
+        self.assertEqual(self.diags({"after": {"*": [1, {"diagnostics": []}]}}),
+                         (0, ["5 cases, 0 differ, 0 fell in one binary only, 0 fell in both"]))
+
+    def test_test_results(self):
+        # §18.1: the value, panic message, span, exit code and status each change on their own.
+        span = {"file": "f", "line": 1, "col": 2, "end_line": 1, "end_col": 3}
+        ok = {"module": "m", "name": "t", "status": "ok"}
+
+        def out(kind="assert", **changes):
+            f = {"kind": kind, "message": "m", "span": span, "calls": []}
+            if kind == "assert":
+                f.update(left="1", right="2")
+            return [1, {"tests": [ok, dict(ok, name="u", status="failed", failure=f | changes)]}]
+
+        (self.root / "examples").mkdir()
+        (self.root / "examples/e.onsa").write_text("")
+        same = {"cwd": str(self.root), "*": out(), "tests/b.onsa": out("panic"), "tests/d.onsa": [1, {"tests": []}],
+                "examples/e.onsa": [0, {"tests": []}]}
+        after = {**same, "tests/a.onsa": out(left="3"), "tests/b.onsa": out("panic", message="other"),
+                 "tests/c.onsa": out(span=dict(span, col=1)), "tests/d.onsa": [0, {"tests": []}],
+                 "tests/p": [1, {"tests": [ok, dict(ok, name="u")]}],
+                 "examples/e.onsa": [0, {"tests": [], "diagnostics": [{"message": "ignored"}]}]}
+        bins = self.fakes({"b": same, "a": after}, "b", "a")
+        code, lines = quiet_out(compare.main, ["test", *bins, "--jobs", "2", "--root", str(self.root)])
+        self.assertEqual((code, lines[-1]), (1, "6 cases, 5 differ, 0 fell in one binary only, 0 fell in both"))
+        self.assertEqual([x for x in lines if x.startswith("tests/")], compare.cases(self.root))
+        i = lines.index("tests/d.onsa")
+        self.assertEqual(lines[i + 1:i + 3], ["  before: exit 1", "  after:  exit 0"])
+        self.assertIn("b test --json tests/p", (self.bin / "calls").read_text().splitlines())
+
+    def test_test_fields(self):
+        span = {"file": "f", "line": 1, "col": 2, "end_line": 1, "end_col": 3}
+
+        def out(module="m", kind="assert", span=span, **values):
+            failure = dict(kind=kind, message="m", span=span, calls=[], **values)
+            return [1, {"tests": [dict(module=module, name="t", status="failed", failure=failure)]}]
+
+        before = {"*": out(), "tests/a.onsa": out(left="1", right="2")}
+        after = {"tests/a.onsa": out(left="1", right="3"), "tests/b.onsa": out(span=dict(span, end_col=4)),
+                 "tests/c.onsa": out(span=dict(span, file="g")), "tests/d.onsa": out(kind="panic"),
+                 "tests/p": out(module="n")}
+        bins = self.fakes({"b": before, "a": after}, "b", "a")
+        code, lines = quiet_out(compare.main, ["test", *bins, "--root", str(self.root), "--jobs", "2"])
+        self.assertEqual((code, lines[-1]), (1, "5 cases, 5 differ, 0 fell in one binary only, 0 fell in both"))
+
+    def test_test_empty(self):
+        # §18.2: exit 2 can have no stdout. Empty arrays count as results, an empty directory has no inputs.
+        path = str(self.root / "tests/a.onsa")
+        bad = [2, {"tests": [], "diagnostics": [{"code": "E1100"}]}]
+        b, a, manifest = self.fakes({"b": {"*": [0, {"tests": []}]}, "a": {"*": [2, ""]},
+                                     "manifest": {"*": bad}}, "b", "a", "manifest")
+        run = lambda *xs: quiet_out(compare.main, ["test", *xs, "--jobs", "2", "--inputs", path])  # noqa: E731
+        self.assertEqual(run(b, b), (0, ["1 cases, 0 differ, 0 fell in one binary only, 0 fell in both"]))
+        self.assertEqual(run(b, a), (1, [path, "  before: exit 0", "  after:  exit 2",
+                                        "1 cases, 1 differ, 0 fell in one binary only, 0 fell in both"]))
+        self.assertEqual(run(a, a)[0], 1)
+        self.assertEqual(run(manifest, manifest)[0], 0)
+        for cmd in ("test", "diags"):
+            self.assertEqual(quiet_out(compare.main, [cmd, b, a, "--inputs", str(self.bin)]),
+                             (1, [f"{cmd}: no .onsa in {self.bin}"]))
+
+    def test_test_classes_and_falls(self):
+        # One run per binary and input even with three binaries. A fall never goes into a class.
+        p = self.root / "tests/p"
+        z = str(self.root / "tests/d.onsa")
+        one = {"module": "m", "name": "t", "status": "ok"}
+        empty = [0, {"tests": []}]
+        bins = self.fakes({"b": {"*": empty}, "a": {"*": empty},
+                           "c": {"*": [0, {"tests": [one]}], z: [101, "boom"]}}, "b", "a", "c")
+        args = ["test", *bins, "--inputs", str(p), z, "--classes", "--jobs", "2"]
+        code, lines = quiet_out(compare.main, args)
+        self.assertEqual((code, lines[-1]), (1, "3 cases, 3 differ, 1 fell in one binary only, 0 fell in both"))
+        self.assertIn("3 cases, 0 differ, 0 fell in one binary only, 0 fell in both", lines)
+        self.assertIn("1:b -> 3:c", lines)
+        self.assertIn("  after:  exit 101: boom", lines)
+        self.assertIn(f"class 1: 2 input(s), the first {p / 'sub/y.onsa'}", lines)
+        self.assertEqual(len((self.bin / "calls").read_text().splitlines()), 9)
+        b, a, c = bins
+        self.assertEqual(quiet_out(compare.main, ["test", b, c, a, "--inputs", str(p / "x.onsa")])[0], 1)
+        broken = self.fakes({"x": {"*": [0, {}]}, "y": {"*": [0, {}]}}, "x", "y")
+        self.assertEqual(quiet_out(compare.main, ["test", *broken, "--inputs", z])[0], 1)
+        with mock.patch.object(compare, "TIMEOUT", 0):
+            code, lines = quiet_out(compare.main, ["test", *bins[:2], "--inputs", z])
+            self.assertEqual((code, lines[:2]), (1, [z, "  before: timeout (0 s)"]))
+        with mock.patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as e:
+            compare.main(["test", bins[0]])
+        self.assertEqual(e.exception.code, 2)
 
     def test_diags_notes(self):
         # W6-04 U17: below a pair whose notes differ, the notes of one side only (message and place, as `diagnostic`
@@ -754,7 +879,7 @@ class Compare(unittest.TestCase):
             if any(a.dest == "jobs" for a in p._actions):
                 with_jobs.append(name)
                 self.assertEqual(p.get_default("jobs"), compare.JOBS, name)
-        self.assertEqual(with_jobs, ["diags", "fmt", "cst", "core", "graph", "c", "fixes", "loops"])
+        self.assertEqual(with_jobs, ["diags", "test", "fmt", "cst", "core", "graph", "c", "fixes", "loops"])
 
     def test_speed_turns_round(self):
         b1, b2 = self.fakes({}, "b1", "b2")
@@ -961,7 +1086,7 @@ class Compare(unittest.TestCase):
                 want = [n for n, c in compare.COMMANDS.items() if role in c.roles]
                 self.assertEqual((code, [x.split()[0] for x in lines if not x.startswith(" ")]), (0, want or ["（役割"]))
         names = list(compare.COMMANDS)
-        self.assertEqual(names, ["diags", "fmt", "cst", "core", "graph", "c", "fixes", "loops", "speed", "phases", "run-c",
+        self.assertEqual(names, ["diags", "test", "fmt", "cst", "core", "graph", "c", "fixes", "loops", "speed", "phases", "run-c",
                                  "probe"])
         self.assertEqual([x.split()[0] for x in quiet_out(compare.main, ["help"])[1][: len(names)]], names)
         for argv, code in (([], 2), (["--help"], 0)):  # no command is a usage error; `--help` lists the commands

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mutants by hand: put one mutant of a list into a tree, run the commands of the list in order, stop at the first
-that fails, put the tree back; the next mutant, one at a time (X-19 3, X-27 TU1).
+that fails unless given `--all`, put the tree back; the next mutant, one at a time (X-19 3, X-27 TU1).
 
 Its commands are `run`, `match` and `restore` (COMMANDS, rules/tools.md 9.1); `mutate.py help` shows them and the
 text below.
@@ -34,6 +34,8 @@ Each command gets the name of the mutant as `MUTANT` in its environment (over `e
 and then how many of each. Exit 0 when every mutant has one of the first four; 1 on a BAD-MATCH, an error of the
 list, a command that cannot start, a tree it could not put back, a backup left or a stop by a signal; 2 on an error
 of the arguments (argparse).
+With `--all` the line shows every command's result in order, separated by ` | `, a pass as LIVED <label>.
+The count still takes the first failure of each mutant, LIVED if all passed.
 Before a mutant is put in, the texts of its files go to the backup `<tree>/target/mutate.json` (made only when there
 is none; git does not track target/). The files are put back and the backup removed when the commands end, fail,
 time out, or are stopped (an exception, Ctrl-C, SIGTERM, SIGHUP). A backup left (after SIGKILL, or the machine
@@ -197,8 +199,21 @@ def run_command(tree, argv, env, timeout):
         p.wait()
 
 
-def try_mutant(tree, commands, texts, name, timeout):
-    """The result of the commands with the mutant in (put back after, `restore`)."""
+def command_failure(label, code, out):
+    """The failure shown for one command, or None on a pass."""
+    if code is None:
+        return f"TIMEOUT {label}"
+    if code == 0:
+        return None
+    if "could not compile" in out:
+        return f"COMPILE-ERROR {label}"
+    names = FAILED.findall(out)
+    more = "" if len(names) <= SHOWN else f" +{len(names) - SHOWN}"
+    return f"killed by {label}" + (f" [{', '.join(names[:SHOWN])}{more}]" if names else "")
+
+
+def try_mutant(tree, commands, texts, name, timeout, run_all):
+    """The result counted and the text shown for the mutant (put back after, `restore`)."""
     signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)  # a signal waits until the backup and the files are written
     try:
         with open(tree / BACKUP, "x", encoding="utf-8") as f:  # "x": another run on the tree since `_left`
@@ -212,17 +227,17 @@ def try_mutant(tree, commands, texts, name, timeout):
         for rel, (_, new) in texts.items():
             (tree / rel).write_bytes(new.encode("utf-8"))
         signal.pthread_sigmask(signal.SIG_UNBLOCK, STOPS)
+        first, shown = None, []
         for label, argv, env in commands:
             code, out = run_command(tree, argv, {**env, "MUTANT": name}, timeout)
-            if code is None:
-                return f"TIMEOUT {label}"
-            if code != 0:
-                if "could not compile" in out:
-                    return f"COMPILE-ERROR {label}"
-                names = FAILED.findall(out)
-                more = "" if len(names) <= SHOWN else f" +{len(names) - SHOWN}"
-                return f"killed by {label}" + (f" [{', '.join(names[:SHOWN])}{more}]" if names else "")
-        return "LIVED"
+            failure = command_failure(label, code, out)
+            first = first or failure
+            if run_all:
+                shown.append(failure or f"LIVED {label}")
+            elif failure:
+                break
+        result = first or "LIVED"
+        return result, " | ".join(shown) if run_all else result
     finally:
         restore(tree)
 
@@ -254,9 +269,12 @@ def cmd_run(args):
         for name, sites in chosen:
             t0 = time.monotonic()
             texts, bad = put_in(tree, sites)
-            result = f"BAD-MATCH {bad}" if bad else try_mutant(tree, commands, texts, name, args.timeout)
+            if bad:
+                result = shown = f"BAD-MATCH {bad}"
+            else:
+                result, shown = try_mutant(tree, commands, texts, name, args.timeout, args.all)
             results.append(result)
-            print(f"{name}  {result}  {time.monotonic() - t0:.0f}s", flush=True)
+            print(f"{name}  {shown}  {time.monotonic() - t0:.0f}s", flush=True)
     except (KeyboardInterrupt, Stopped) as e:
         raise Fail(f"stopped ({type(e).__name__ if isinstance(e, KeyboardInterrupt) else e}); the tree is put back")
     finally:
@@ -294,15 +312,19 @@ def _list_args(p):
 
 def _run_args(p):
     _list_args(p)
+    p.add_argument("--all", action="store_true",
+                   help="落ちた後も全ての命令を回し、命令ごとの結果（通れば LIVED と命令の名）を | で区切る。"
+                        "集計は変異ごとに最初に落ちた結果、全て通れば LIVED")
     p.add_argument("--timeout", type=float, default=TIMEOUT, help=f"seconds a command (default {TIMEOUT})")
 
 
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example); the help is `help` (repo.parse_command)
 COMMANDS = {
     "run": C(_run_args, cmd_run, ("parent", "t", "i", "b"),
-             "一覧の変異を一つずつ木に当て、命令を順に回し（最初に落ちた所で止める）、戻す。変異ごとに結果と秒を一行",
+             "一覧の変異を一つずつ木に当て、命令を順に回し（既定は最初に落ちた所で止める）、戻す。変異ごとに結果と秒を一行",
              "変異を当てて試験が落ちるかを見るとき（台本を書く代わりに。木は普通 rsync の写し）。変異ごとのバイナリを作るときも"
-             "（命令が $MUTANT の名のディレクトリへバイナリを写す一覧。LIVED は作れた、COMPILE-ERROR は作れないと読む）",
+             "（命令が $MUTANT の名のディレクトリへバイナリを写す一覧。LIVED は作れた、COMPILE-ERROR は作れないと読む）。"
+             "網のどの層が変異を捕まえるかを見るときは --all で",
              "mutate.py run /path/tree /path/mutants.toml flip"),
     "match": C(_list_args, cmd_match, ("parent", "t", "i", "b"),
                "命令を回さずに、各変異の前の字が 1 か所に当たるか（`BAD-MATCH <数>`）を出す",

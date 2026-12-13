@@ -82,6 +82,30 @@ class Mutate(unittest.TestCase):
         self.assertEqual((code, self.lines(out)), (0, {"le": "killed by two [m::a_le, m::b]", "same": "LIVED"}))
         self.assertBack()
 
+    def test_all_commands(self):
+        text = (command("one", CHECK_A) + command("two", "! grep -q 'b = 3' sub/b.rs")
+                + mutant("le", "a.rs", "x < y", "x <= y") + mutant("b", "sub/b.rs", "1", "3")
+                + mutant("same", "sub/b.rs", "let c", "let  c"))  # fmt: skip
+        code, out = self.run_tool(text, "--all")
+        self.assertEqual((code, self.lines(out)), (0, {
+            "le": "killed by one [m::a_le, m::b] | LIVED two",
+            "b": "LIVED one | killed by two", "same": "LIVED one | LIVED two"}))
+        self.assertEqual(out[-1], "mutate: 3 mutant(s): LIVED 1, killed 2")
+        self.assertBack()
+        code, out = self.run_tool(text)
+        self.assertEqual((code, self.lines(out)), (0, {
+            "le": "killed by one [m::a_le, m::b]", "b": "killed by two", "same": "LIVED"}))
+        self.assertBack()
+
+    def test_all_after_compile_error_and_timeout(self):
+        text = (command("c", "echo 'could not compile'; exit 1") + command("slow", "sleep 5")
+                + command("last", CHECK_A) + mutant("le", "a.rs", "x < y", "x <= y"))  # fmt: skip
+        code, out = self.run_tool(text, "--timeout", "0.2", "--all")
+        self.assertEqual((code, self.lines(out)), (0, {
+            "le": "COMPILE-ERROR c | TIMEOUT slow | killed by last [m::a_le, m::b]"}))
+        self.assertEqual(out[-1], "mutate: 1 mutant(s): COMPILE-ERROR 1")
+        self.assertBack()
+
     def test_compile_error_and_shown_names(self):
         names = "".join(f"echo 'test t{i} ... FAILED'; " for i in range(5))
         text = (command("c", "grep -q '<=' a.rs && { echo 'error: could not compile `x`'; exit 101; }; exit 0")

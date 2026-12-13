@@ -2,7 +2,7 @@
 """Before and after: the diagnostics, the formatting, the Core and the time of `onsa` binaries (rules/refactoring.md 8;
 X-9 X9-18, X9-19; X-6 B1).
 
-Its commands are `diags`, `fmt`, `cst`, `core`, `graph`, `c`, `fixes`, `loops`, `speed`, `phases`, `run-c` and `probe`
+Its commands are `diags`, `test`, `fmt`, `cst`, `core`, `graph`, `c`, `fixes`, `loops`, `speed`, `phases`, `run-c` and `probe`
 (COMMANDS, rules/tools.md 9.1); `compare.py help` shows them.
 `diags` runs `check --json` of both binaries on every case of tests/: the seed files of the gate's fuzz
 (`fuzz.seeds`), a file in a package (a directory below tests/ with an `onsa.toml`, the outermost, as the case
@@ -12,6 +12,8 @@ places; the notes of one side only are listed below the pair, a line each), and 
 (exited other than 0, 1 and 2, ran out of time, or printed no JSON).
 It exits 1 when a case differs (a case where both fell the same way is listed, but does not differ) or when no
 case gave JSON on both sides.
+`test` runs `test --json` of each binary on the inputs of `core`, comparing each to the first by exit code and the
+test results (§18.1), listing falls and exiting as `diags`. Both take `--inputs` and `--classes` as `core` (X-31 A).
 `fmt` runs `onsa fmt` of both binaries on the fuzz's seed files, a file at a time, each run on its own copy in a
 temporary directory of its own, and lists the files whose exit code, written text, stdout or the names of the files
 left in the directory differ. `cst` runs `dump --cst --tree` of both on the fuzz's seed files, a file at a time (the
@@ -82,7 +84,7 @@ import fuzz  # noqa: E402
 import repo  # noqa: E402
 
 ROOT = repo.ROOT
-TIMEOUT = 30  # seconds per run of `diags`, `fmt` and `core`
+TIMEOUT = 30  # seconds per run of `diags`, `test`, `fmt` and `core`
 REVIEW = "tests/review-phase1"  # left by `core` and `c`: unknown inputs (`diags` lowers them, as `check` does)
 FLOW_REF_CORPUS = "tests/flow_ref/corpus"  # left by `c`: inputs of the reference evaluator, not cases
 PARTS = ((2, "message"), (3, "fix titles"), (4, "fix edits"), (5, "notes"))  # the parts of `diagnostic` a pair names
@@ -144,17 +146,19 @@ def diagnostic(d) -> tuple:
                        sort_keys=True, ensure_ascii=False))
 
 
-def check(binary, case, root):
-    """The diagnostics of `binary check --json <case>`, or (a str) how it fell."""
+def json_run(binary, command, case, root, read):
+    """The exit code and `read` of the JSON of `check` or `test`, or (a str) how it fell."""
     try:
-        r = subprocess.run([binary, "check", "--json", case], cwd=root, capture_output=True, timeout=TIMEOUT)
+        r = subprocess.run([binary, command, "--json", case], cwd=root, capture_output=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
         return f"timeout ({TIMEOUT} s)"
     head = "".join(f": {h[:100]}" for h in (r.stderr or r.stdout).decode("utf-8", "replace").strip().splitlines()[:1])
     if r.returncode not in (0, 1, 2):
         return (f"signal {-r.returncode}" if r.returncode < 0 else f"exit {r.returncode}") + head
     try:
-        return [diagnostic(d) for d in json.loads(r.stdout)["diagnostics"]]
+        if command == "test" and r.returncode == 2 and not r.stdout:  # §18.2: no JSON on usage or I/O errors
+            return 2, b""
+        return r.returncode, read(json.loads(r.stdout))
     except (ValueError, KeyError, TypeError, AttributeError):
         return f"not JSON (exit {r.returncode}){head}"
 
@@ -195,19 +199,30 @@ def executable(parser, b) -> str:
     return str(p)
 
 
-def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, group=None, found=None) -> int:
-    """`run(binary, case)` of both binaries on every case, `--jobs` at a time. Lists the
+def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, group=None, found=None, others=()) -> int:
+    """`run(binary, case)` once per binary and case, `--jobs` at a time. Against the first binary, lists the
     cases that differ (by `key` of the results) or fell (a str is a fall), each with `show(before, after)`, and the
     count; with `group`, the cases that differ and did not fall are not listed but put in classes by `group(before,
     after)` (`classes`). No pair compared is no pass: every case fell in both, or, with `ran`, no pair is
     `ran(before, after)`. `where` names, below `--root`, where the cases come from. To the list `found` it adds
     (case, before, after) of each case that differs and did not fall."""
-    before, after = (executable(args.parser_, b) for b in (args.before, args.after))
+    bins = [executable(args.parser_, b) for b in (args.before, args.after, *others)]
     if not units:
         print(f"{args.cmd}: no case in {where} of {args.root}")
         return 1
     with ThreadPoolExecutor(args.jobs) as ex:
-        results = list(ex.map(lambda c: (run(before, c), run(after, c)), units))
+        rows = list(ex.map(lambda c: [run(b, c) for b in bins], units))
+    names = labels(bins) if others else []
+    code = 0
+    for i in range(1, len(bins)):
+        if others:
+            print(f"{names[0]} -> {names[i]}")
+        results = [(row[0], row[i]) for row in rows]
+        code |= compare_pair(args, units, results, show, ran, key, group, found)
+    return code
+
+
+def compare_pair(args, units, results, show, ran, key, group, found) -> int:
     differ = one = both = 0
     groups = {}
     for case, (b, a) in zip(units, results):
@@ -229,8 +244,69 @@ def compared(args, units, run, show, ran=None, where="tests", key=lambda r: r, g
     return 1 if differ or both == len(units) else 0  # none compared is no pass
 
 
+def json_lines(records) -> bytes:
+    """One line per diagnostic or test, including any newlines of a message as escapes."""
+    return b"".join(json.dumps(r, sort_keys=True, ensure_ascii=False).encode() + b"\n" for r in records)
+
+
 def diags(args) -> int:
-    return compared(args, cases(args.root), lambda b, c: check(b, c, args.root), changes)
+    units, cwd = (onsa_inputs(args), None) if args.inputs else (cases(args.root), args.root)
+    if args.inputs and not units:
+        return 1
+
+    def run(b, c):
+        return json_run(b, "check", c, cwd, lambda data: [diagnostic(d) for d in data["diagnostics"]])
+
+    def diagnostics(r):
+        return r if isinstance(r, str) else r[1]  # exit codes name classes but do not change what differs
+
+    def group(b, a):
+        def rows(r):
+            # Omit the file only here. It may itself contain colons.
+            return r[0], json_lines((code, ":".join(place.rsplit(":", 3)[1:]), *rest)
+                                    for code, place, *rest in r[1])
+
+        return line_class(rows(b), rows(a))
+
+    return compared(args, units, run, lambda b, a: changes(diagnostics(b), diagnostics(a)),
+                    key=diagnostics, group=args.classes and group)
+
+
+def test_record(t) -> dict:
+    """The result and the panic of §18.1, including the operands shown for a failed comparison."""
+    record = {k: t[k] for k in ("module", "name", "status")}
+    if t["status"] == "failed":
+        f = t["failure"]
+        span = {k: f["span"][k] for k in ("file", "line", "col", "end_line", "end_col")}
+        record["failure"] = {"kind": f["kind"], "message": f["message"], "span": span}
+        record["failure"].update((k, f[k]) for k in ("left", "right") if k in f)
+    return record
+
+
+def test(args) -> int:
+    units, cwd = (onsa_inputs(args), None) if args.inputs else (core_cases(args.root), args.root)
+    if args.inputs and not units:
+        return 1
+
+    def read(data):
+        if not isinstance(data["tests"], list):
+            raise ValueError("tests")
+        return json_lines(test_record(t) for t in data["tests"]) if data["tests"] else None
+
+    # §18.2: exit 2 with no stdout compares like an empty test list, but only the latter gave JSON.
+    no_json = (2, b"")
+
+    def run(b, c):
+        r = json_run(b, "test", c, cwd, read)
+        if isinstance(r, str) or r[1]:
+            return r
+        return no_json if r[1] == b"" else (r[0], b"")
+
+    def ran(b, a):
+        return not isinstance(b, str) and not isinstance(a, str) and not (b is a is no_json)
+
+    return compared(args, units, run, line_changes, ran=ran,
+                    where=f"tests (but {REVIEW}) and examples", group=args.classes and line_class, others=args.others)
 
 
 def outcome(argv, cwd):
@@ -1058,17 +1134,39 @@ def rewrite_args(p):
                         "--sub と一緒なら置き換えた後の行で比べる。終了コードの決まりは付けないときと同じ")
 
 
+def input_args(p, core_inputs="", details=""):
+    default = "（tests と examples。c は HEAD の）" if core_inputs else ""
+    lines = "（--lines と同じ数え方。--sub の後）" if core_inputs else ""
+    if not core_inputs:
+        details = "落ちた入力は一つずつ出す。" + details
+    p.add_argument("--inputs", nargs="+", metavar="PATH", help=f"既定の入力{default}の代わりに、このファイルと"
+                   "ディレクトリ（その下の全ての .onsa）を、今のディレクトリから回す（--root は使わない）。" + core_inputs)
+    p.add_argument("--classes", action="store_true",
+                   help=f"違う入力を一つずつ並べずに、片方だけの行{lines}の多重集合と終了コードで類にまとめ、"
+                        "多い類から、数・最初の入力・その行を出す。" + details)
+
+
+def check_args(p):
+    diags_args(p)
+    input_args(p, details="診断ごとに一行。終了コードだけの違いは数えない。")
+
+
+def test_args(p):
+    diags_args(p)
+    p.add_argument("others", nargs="*", help="三つ目以降のバイナリ。最初と後のそれぞれの組で比べる")
+    input_args(p, details="テストごとに一行。診断は比べない。")
+    p.epilog = ("値は失敗した比較の left と right、panic は kind と message を比べる。"
+                "テストが無くても終了コードと空の結果を比べる。組ごとに、違いがあるか全ての入力で両方が落ちたら終了コード 1。")
+
+
 def core_args(p):
     rewrite_args(p)
-    p.add_argument("--inputs", nargs="+", metavar="PATH", help="既定の入力（tests と examples。c は HEAD の）の代わりに、このファイルと"
-                   "ディレクトリ（その下の全ての .onsa）を、今のディレクトリから回す（--root は使わない）。c は追跡していないファイルも"
+    input_args(p, "c は追跡していないファイルも"
                    "そのまま写し、ディレクトリの下のパッケージ（onsa.toml のあるディレクトリ）を一つに、マニフェストの断片を持つファイルを"
-                   "既定の入力と同じに一つのパッケージにする（パッケージの中の一つのファイルを渡しても、そのパッケージにはならない）")
-    p.add_argument("--classes", action="store_true",
-                   help="違う入力を一つずつ並べずに、片方だけの行（--lines と同じ数え方。--sub の後）の多重集合と終了コードで類にまとめ、"
-                        "多い類から、数・最初の入力・その行を出す。--lines が無ければ並べ替えだけの違いも一つの類になる。"
-                        "c は診断の出力と書いた全てのファイルの行を一緒に数える（ファイルの名はパッケージの名を含むので付けない）。"
-                        "類が粗すぎるか細かすぎるときは --sub で調える。落ちた入力は今までどおり一つずつ")
+                   "既定の入力と同じに一つのパッケージにする（パッケージの中の一つのファイルを渡しても、そのパッケージにはならない）",
+                  "--lines が無ければ並べ替えだけの違いも一つの類になる。"
+                  "c は診断の出力と書いた全てのファイルの行を一緒に数える（ファイルの名はパッケージの名を含むので付けない）。"
+                  "類が粗すぎるか細かすぎるときは --sub で調える。落ちた入力は今までどおり一つずつ")
 
 
 def c_args(p):
@@ -1159,10 +1257,16 @@ def probe_args(p):
 
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example); the help is `help` (repo.parse_command)
 COMMANDS = {
-    "diags": C(diags_args, diags, ("parent", "i", "b"),
+    "diags": C(check_args, diags, ("parent", "i", "b"),
                "二つのバイナリの check --json を tests/ の事例（fuzz の種。パッケージはディレクトリで）に回し、診断（コード・位置・メッセージ・候補の題と編集・note）が違う事例と落ちた事例を並べる。note が違う組は ~ の行の下に、前だけの note（-）と後だけの note（+）を文と位置で一行ずつ（同じ note の数の違いも）",
-               "リファクタリングや診断の文面の直しの前後で、診断と候補が変わっていないか（変わった所が意図どおりか）を見るとき。前のバイナリは主のツリーの target/base/<基>/ にある（基は作業ツリーの git merge-base dev HEAD の短い SHA）",
+               "リファクタリングや診断の文面の直しの前後で、診断と候補が変わっていないか（変わった所が意図どおりか）を見るとき。前のバイナリは主のツリーの target/base/<基>/ にある（基は作業ツリーの git merge-base dev HEAD の短い SHA）。"
+               "生成した入力の診断の差を仕分けるときは --inputs と --classes で",
                "compare.py diags <主のツリー>/target/base/<基>/onsa target/debug/onsa"),
+    "test": C(test_args, test, ("parent", "i", "b"),
+              "二つ以上のバイナリの test --json を core と同じ入力に回し、終了コード・各テストの結果と値・panic・failure.span が違う入力と落ちた入力を並べる",
+              "降下や解釈器の変更の前後で、テストの値や失敗の位置が変わっていないかを見るとき。前のバイナリは diags と同じ。"
+              "生成した入力の差を仕分けるときは --inputs と --classes で",
+              "compare.py test <主のツリー>/target/base/<基>/onsa target/debug/onsa --classes"),
     "fmt": C(diags_args, fmt, ("parent", "i", "b"),
              "二つのバイナリの fmt を、fuzz の種の .onsa を 1 回ごとに一時のディレクトリに写して回し、終了コード・書いた後のファイル・stdout・ディレクトリに残ったファイルの名前のどれかが違う事例と落ちた事例を並べる",
              "字句・行の配置・fmt のリファクタリングの前後で、整形の結果が変わっていないかを見るとき（マージの前の確かめ）。前のバイナリは diags と同じ",
