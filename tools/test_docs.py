@@ -1832,6 +1832,53 @@ class DocsCommands(DocsTree):
         ])  # fmt: skip
 
 
+class DocsNames(unittest.TestCase):
+    """`docs.py names W` (X-31, the 238th session) in a made-up git repository: the short IDs and the names of the code
+    spans of the lines of the work's `単位`."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        git_in(self.root, "init", "-q")
+        self.write(".gitignore", "/target/\n")
+        self.write("crates/a/src/lib.rs", "fn kept_name() {}\nmod env { struct Env; fn interval() {} }\n")
+        self.write("tests/t.onsa", "// the test past_one\n")
+        self.write("tools/t.py", "def tool_only():\n    pass\n")  # not where a name is looked for
+        git_in(self.root, "add", "-A")
+        git_in(self.root, "commit", "-qm", "base")
+        self.sha = git_in(self.root, "rev-parse", "--short=9", "HEAD").strip()
+        self.write("tests/new.rs", "fn fresh() {}\n")  # untracked: looked at
+        self.write("target/x.rs", "fn built() {}\n")  # ignored: not looked at
+        (self.root / "tests" / "b.bin").write_bytes(b"\0 hidden\n")  # not text
+        self.unit = [f"  - U1: 済み（`{self.sha}`）。`kept_name`・`Env::interval`・`Env::gone`・`fresh`・`built`、",
+                     "    `hidden`・`tool_only`・`past_one`、`crates/a/src/lib.rs`・`xs[i]`・`deadbee`・`kept_name`。",
+                     "  - U2: `kept_name` と `ABCDEF0`。"]  # fmt: skip
+        self.write("tasks/W/W1-01.md", '+++\nstatus = "DOING"\n+++\n# W1-01 t\n\n- 内容: `outside` は読まない。\n- 単位:\n'
+                   + "\n".join(self.unit) + "\n- 持ち越し: `other`\n")  # fmt: skip
+
+    def write(self, rel, text):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def test_names(self):
+        code, out = quiet_out(docs_tool.main, ["names", "W1-01", "--root", str(self.root)])
+        at = "tasks/W/W1-01.md"
+        self.assertEqual((code, out), (0, [
+            f"commit\t{self.sha}\tthere\t{at}:8\t1", f"name\tkept_name\tthere\t{at}:8\t3", f"name\tEnv::interval\tthere\t{at}:8\t1",
+            f"name\tEnv::gone\tmissing\t{at}:8\t1", f"name\tfresh\tthere\t{at}:8\t1", f"name\tbuilt\tmissing\t{at}:8\t1",
+            f"name\thidden\tmissing\t{at}:9\t1", f"name\ttool_only\tmissing\t{at}:9\t1", f"name\tpast_one\tthere\t{at}:9\t1",
+            f"commit\tdeadbee\tmissing\t{at}:9\t1", f"name\tABCDEF0\tmissing\t{at}:10\t1",
+            "docs names W1-01: 2 commit(s) (1 not there), 9 name(s) (5 not there), 2 other span(s) of `単位`"]))  # fmt: skip
+        self.assertEqual(quiet_out(docs_tool.main, ["names", "W1-02", "--root", str(self.root)]),
+                         (2, ["docs.py names: W1-02: not found (tasks/W/)"]))  # fmt: skip
+        self.assertEqual(quiet_out(docs_tool.main, ["names", "S-1", "--root", str(self.root)])[0], 2)
+        self.write("tasks/W/W1-01.md", '+++\nstatus = "PLAN"\n+++\n# W1-01 t\n\n- 内容: `kept_name`\n')
+        self.assertEqual(quiet_out(docs_tool.main, ["names", "W1-01", "--root", str(self.root)]),
+                         (0, ["docs names W1-01: 0 commit(s) (0 not there), 0 name(s) (0 not there), 0 other span(s) of `単位`"]))
+
+
 class DocsRange(unittest.TestCase):
     """`docs.py range A..B` (X-27 TU4) in a made-up git repository: the sections, the quotes and the names."""
 

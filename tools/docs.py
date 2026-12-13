@@ -10,7 +10,7 @@
     python3 -B tools/docs.py show ID [--relations] | list KIND [--status S] [--stage W4] [--group N]
                              [--before W4-02|W4] [--no-fix] [--waiting] [--count] | changes [--since DATE]
                              [--stage W3] [--section §6] | ticket W UNIT/ROLE[-handover] [--out FILE]
-                             | stale [--all] | range A..B [--only sections|quotes|names]
+                             | stale [--all] | range A..B [--only sections|quotes|names] | names W
     python3 -B tools/docs.py set ID KEY=VALUE... [--dry-run] | note ID LABEL TEXT [--by WHO] | new KIND [--title T]
                              [--stage W4] [KEY=VALUE...] | draft S... --group N
     python3 -B tools/docs.py blind FILE...|--group N --out FILE | answers FILE...|--group N
@@ -36,6 +36,8 @@ depth 0 with `-` for the type and from).
   `blind` and `answers` (X9-65, X9-66) read the drafts of the gaps (the files given, or of a group).
   `stale` (X-21 P-2) shows the lines of the `持ち越し` of the works (`carried`; not DONE unless `--all`) with no
   mark of a thing done that name a DECIDED S or a DONE R beside a verb of STALE: suspects, exit 0 whatever it finds.
+  `names` (X-31, the 238th session) lists the code spans of the lines of a work's `単位` that are short IDs of commits
+  (in git or not) and names (words of the text files of NAMES_IN or not; NAMES_HELP); exit 0 whatever it finds.
   `range` (X-27 TU4) reads the commits A and B by git (not the working tree): the sections the range changed under
   none of the `spec` of its decisions, the quotes of the comments the range took out of the spec, and the names it
   took out of the code left in the living documents (RANGE_HELP); exit 0 whatever it finds.
@@ -2532,6 +2534,101 @@ def cmd_stale(args):
     return 0
 
 
+# ---------------------------------------------------------------- names (X-31, 238th session): what `単位` names
+
+UNIT = "単位"  # the label whose lines `names` reads
+NAMES_IN = ("crates", "tests")  # where a name of `単位` is looked for (W8-12's and the 223rd session's idea)
+COMMIT_SPAN = re.compile(r"[0-9a-f]{7,40}")  # a code span that is a short ID of a commit
+NAME_SPAN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")  # `name`, `Env::interval`
+NAMES_HELP = """\
+出力の行（タブ区切り。並びは `単位` の行の順で、同じ字は最初の行に一つ。無いものがあっても終了コードは 0）:
+  commit  <短縮 ID>  there | missing | ambiguous  <経路:行>  <行の数>   コミットとして git にあるか
+  name    <名前>     there | missing              <経路:行>  <行の数>   crates/・tests/ の文字のファイルに語としてあるか
+読み方: 読むのは作業のファイルの `単位` の箇条の行（下の行も）のバッククォートの中だけ。16 進の 7〜40 字は短縮 ID、
+  語（`a::b` は `::` で分けた語の全て）は名前、他（経路、式、空白を含むもの）は数えるだけ。名前は git の追跡する
+  ファイルと無視しない未追跡のファイルの語で探す（build の出力は外れる）。過去の名前を記録として
+  書いた行も並ぶので、missing は誤りとは限らない。
+"""
+
+
+def unit_spans(tree, rel):
+    """(line number, code span) of the lines of `単位` (`labelled`), in order."""
+    for n, line, label in labelled(tree, rel):
+        if label == UNIT:
+            yield from ((n, s) for s in CODE_SPAN.findall(line))
+
+
+def commits_there(root, shorts):
+    """{short ID: there / missing / ambiguous} by one `git cat-file --batch-check` of `<ID>^{commit}`."""
+    if not shorts:
+        return {}
+    try:
+        r = subprocess.run(["git", "cat-file", "--batch-check"], cwd=root, capture_output=True, text=True,
+                           input="".join(f"{s}^{{commit}}\n" for s in shorts), timeout=repo.GIT_TIMEOUT)  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise DocsError(f"git cat-file: {e}") from e
+    if r.returncode != 0:
+        raise DocsError(f"git cat-file: {r.stderr.strip() or f'exit {r.returncode}'}")
+    out = r.stdout.splitlines()
+    return {s: "there" if line.split()[1:2] == ["commit"] else line.split()[-1] for s, line in zip(shorts, out)}
+
+
+def words_there(root, words):
+    """The words among `words` that a text file of NAMES_IN holds as a word (WORD): the files git tracks and the
+    untracked ones it does not ignore (`git ls-files`), read once (faster than `git grep -w -o` of the words)."""
+    if not words:
+        return set()
+    held = set()
+    for rel in git_run_z(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *NAMES_IN):
+        try:
+            data = (Path(root) / rel).read_bytes()
+        except OSError:
+            continue  # removed from the working tree
+        if b"\0" not in data:
+            held.update(WORD.findall(data.decode("utf-8", errors="replace")))
+    return held & set(words)
+
+
+def git_run_z(root, *args):
+    """The NUL-separated fields git prints in `root`; a DocsError when git fails."""
+    r = git_run(root, *args)
+    if r.returncode != 0:
+        raise DocsError(f"git {args[0]}: {r.stderr.strip() or f'exit {r.returncode}'}")
+    return [x for x in r.stdout.split("\0") if x]
+
+
+def names_args(p):
+    p.add_argument("id", metavar="W")
+    p.epilog, p.formatter_class = NAMES_HELP, argparse.RawDescriptionHelpFormatter
+
+
+def cmd_names(args):
+    ids = Ids(args.root)
+    ids.require(_id_arg(args.id), ["W"])
+    rel = ids.where(args.id).rel
+    if rel is None:
+        raise DocsError(f"{args.id}: {ids.where(args.id).place()}")
+    seen, other = {}, 0
+    for n, span in unit_spans(ids.tree, rel):
+        kind = "commit" if COMMIT_SPAN.fullmatch(span) else "name" if NAME_SPAN.fullmatch(span) else None
+        if kind is None:
+            other += 1
+        elif (kind, span) in seen:
+            seen[kind, span][1] += 1
+        else:
+            seen[kind, span] = [n, 1]
+    commits = commits_there(args.root, [s for k, s in seen if k == "commit"])
+    words = words_there(args.root, sorted({w for k, s in seen if k == "name" for w in s.split("::")}))
+    counts = {"commit": [0, 0], "name": [0, 0]}
+    for (kind, span), (n, times) in seen.items():
+        state = commits[span] if kind == "commit" else "there" if set(span.split("::")) <= words else "missing"
+        counts[kind][state == "there"] += 1
+        print(f"{kind}\t{span}\t{state}\t{rel.as_posix()}:{n}\t{times}")
+    print(f"docs names {args.id}: {sum(counts['commit'])} commit(s) ({counts['commit'][0]} not there), "
+          f"{sum(counts['name'])} name(s) ({counts['name'][0]} not there), {other} other span(s) of `{UNIT}`")
+    return 0
+
+
 # ---------------------------------------------------------------- range (X-27 TU4): what the commits of a range left
 
 SPEC_MD = f":(glob){repo.SPEC_DIR}/*.md"  # the spec `range` reads (the spec of the tools too)
@@ -2880,6 +2977,12 @@ COMMANDS = {
                "「済み」の印（`（済み: …）`）の無い行を、ID と状態・経路:行・行で並べる（疑いで、誤りとは限らない。終了コードは 0）",
                "文書の点検で、済んだ決定や直しを待つと書いたままの持ち越しを探すとき。既定は DONE でない作業だけ（`--all` で全て）",
                "docs.py stale"),
+    "names": C(names_args, cmd_names, ("parent", "docs"),
+               "作業の `単位` の行のバッククォートの中の短縮 ID（コミットとして git にあるか）と名前（`crates/`・`tests/` に語として"
+               "あるか）を、there・missing と経路:行で並べる（知らせるだけ。終了コードは 0）",
+               "文書の点検と、作業の `単位` の行を写した後に、行が名指すコミットとテストの関数名などが実在するかを確かめるとき"
+               "（過去の名前を記録として書いた行も並ぶので、missing は読んで判じる）",
+               "docs.py names W8-19"),
     "range": C(range_args, cmd_range, ("parent", "docs"),
                "範囲（`A..B` のコミット）で改めた仕様の節のうち範囲の決定の `spec` に無いもの、範囲で仕様から消えた字を引く注、"
                "範囲で消えた名前が生きている文書に残る所を並べる（知らせるだけ。終了コードは 0）",

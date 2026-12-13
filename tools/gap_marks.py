@@ -23,6 +23,11 @@ PARENT and does not fail). A malformed mark fails everywhere: the worker fixes i
 A mark that names an S whose `status` is DROPPED is told as `parent: ...` (PARENT)
 in every tree, and never fails: the S is dropped in the commit of the decision and
 the mark is fixed in a commit of the code, so failing would stop that order.
+
+A mark that names a DECIDED S is told too, and never fails (X-31): as `parent: ...`
+(PARENT) when the S's `tasks` names works and all are DONE (the mark is left behind:
+207th session, S-1276), else as `note: ...` with the works not DONE (the mark waits for
+the work of the decision: rules/process.md 8.6) or with none named, the exit as it was.
 """
 import argparse
 import os
@@ -110,6 +115,32 @@ def mark_id(path, text):
     return m.group("id") if m and len(SPELLING.findall(text)) == 1 else None
 
 
+def decided_works(index):
+    """{S: (the works of its `tasks`, those not DONE)} of the S whose status is DECIDED (`index`: a `docs.Index`; a
+    work with no file, a stage or PH2, counts as not DONE)."""
+    done = index.work_done() if index.known("W") is not None else {}
+    heads = {i: index.tree.head(rel).values or {} for i, rel in index.files.get("S", {}).items()}
+    return {i: (works, [w for w in works if not done.get(w)])
+            for i, v in heads.items() if v.get("status") == "DECIDED" for works in [docs_tool._listed(v.get("tasks"))]}  # fmt: skip
+
+
+def on_decided(marks, decided):
+    """(told: the well-formed marks that name a DECIDED S whose `tasks` are all DONE, notes: the others that name a
+    DECIDED S)."""
+    told, notes = [], []
+    for path, line, text in marks:
+        if (mid := mark_id(path, text)) in decided:
+            works, left = decided[mid]
+            if not works:
+                notes.append(f"{path}:{line}: {mid} is DECIDED with no work in `tasks`")
+            elif left:
+                notes.append(f"{path}:{line}: {mid} is DECIDED; the mark waits for {', '.join(left)}")
+            else:
+                told.append(f"{path}:{line}: {mid} is DECIDED and the works of its `tasks` are DONE; take the mark "
+                            "out, or point it to what is still open")
+    return told, notes
+
+
 def on_dropped(marks, dropped, at):
     """The well-formed marks that name a dropped S (`at`: where the S are read, for messages)."""
     return [f"{path}:{line}: {mid} is DROPPED in {at}; point the mark to the decision that replaced it, or remove it"
@@ -147,7 +178,7 @@ def main(argv=None, root=ROOT):
     try:
         docs, index = pending.load_docs(root), docs_tool.Index.of(root)
         known, known_at = docs.reasons | api_ids(root), f"{docs.reasons_at}, {index.place('A')}"
-        dropped = dropped_ids(index)
+        dropped, decided = dropped_ids(index), decided_works(index)
     except repo.RepoError as e:
         print(f"cannot read the IDs: {e}")
         return 1
@@ -155,14 +186,19 @@ def main(argv=None, root=ROOT):
     problems, for_parent = check(marks, known, known_at)
     if repo.tree_kind(root) != "worktree":  # the main tree and the made-up roots: the parent registers now
         problems, for_parent = problems + for_parent, []
-    told = on_dropped(marks, dropped, index.place("S"))  # told in every tree, never failed
+    on_drop, (left_behind, notes) = on_dropped(marks, dropped, index.place("S")), on_decided(marks, decided)
+    told = on_drop + left_behind  # told in every tree, never failed
     for p in problems:
         print(p)
     for p in for_parent + told:
         print(f"parent: {p}")
+    for p in notes:
+        print(f"note: {p}")
     left = [f"{len(problems)} problem(s)"] if problems else []
     left += [f"{len(for_parent)} for the parent to register"] if for_parent else []
-    left += [f"{len(told)} naming a dropped S"] if told else []
+    left += [f"{len(on_drop)} naming a dropped S"] if on_drop else []
+    left += [f"{len(left_behind)} naming a DECIDED S whose works are DONE"] if left_behind else []
+    left += [f"{len(notes)} naming a DECIDED S still to be put in (noted)"] if notes else []
     print(f"{len(marks)} {TOKEN} mark(s) in {', '.join(SCANNED)}; " + ("; ".join(left) or "all registered"))
     return 1 if problems else gate_steps.PARENT if for_parent or told else 0
 
