@@ -183,7 +183,7 @@ impl Walk<'_> {
             if self.dead {
                 break;
             }
-            let (m, value) = (self.mark(), head.assign && k == 0);
+            let (m, value) = (self.mark(), head.assign && k == 1);
             let (mut r, left, role, counted) = match c {
                 // The base of a link, before an `inout` writes through it (as `paths::reads`).
                 ChildMut::Expr(x, eval, role) => {

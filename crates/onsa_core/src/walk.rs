@@ -142,9 +142,10 @@ macro_rules! lists {
                 StmtKind::Let(_, e) | StmtKind::Return(Some(e)) | StmtKind::Leave(Some(e)) => {
                     f($child::Expr(e, Always, Role::Dest))
                 }
+                // W9-09 probe (2): the place, then the value.
                 StmtKind::Assign(p, e) => {
-                    f($child::Expr(e, Always, Role::Dest));
                     f($child::Place(p, PlaceRole::Write));
+                    f($child::Expr(e, Always, Role::Dest));
                 }
                 StmtKind::Alias(_, p) => f($child::Place(p, PlaceRole::Alias)),
                 StmtKind::Drop { place, .. } => f($child::Place(place, PlaceRole::Drop)),

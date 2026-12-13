@@ -178,9 +178,11 @@ pub enum Wrote<'a> {
 /// the facts of the intervals (D-15): of its child `c` ([`child_wrote`]);
 /// past its children (`None`), the local of a `Let`. Of a place, none: its
 /// parent writes it whole.
-pub fn wrote<'a>(t: &'a Table, of: Of<'_>, c: Option<&Child<'a>>, each: &mut dyn FnMut(Wrote<'a>)) {
+pub fn wrote<'a>(t: &'a Table, of: Of<'a>, c: Option<&Child<'a>>, each: &mut dyn FnMut(Wrote<'a>)) {
     match (of, c) {
         (Of::Stmt(Stmt { kind: StmtKind::Let(l, _), .. }), None) => each(Wrote::Let(*l)),
+        // W9-09 probe (2): the place of an assignment is written at the end of the statement, past its value.
+        (Of::Stmt(Stmt { kind: StmtKind::Assign(p, _), .. }), None) => each(Wrote::Place(p)),
         (Of::Place, _) | (_, None) => {}
         (_, Some(c)) => child_wrote(t, c, each),
     }
@@ -192,7 +194,8 @@ pub fn wrote<'a>(t: &'a Table, of: Of<'_>, c: Option<&Child<'a>>, each: &mut dyn
 /// an assignment or a `Let` makes again: none.
 pub fn child_wrote<'a>(t: &'a Table, c: &Child<'a>, each: &mut dyn FnMut(Wrote<'a>)) {
     match *c {
-        Child::Place(p, PlaceRole::Write) => each(Wrote::Place(p)),
+        // W9-09 probe (2): written past the value, at the end of its statement ([`wrote`]).
+        Child::Place(_, PlaceRole::Write) => {}
         Child::Expr(x, _, Role::Inout) => {
             if !written(t, x, &mut |p| each(Wrote::Arg(p))) {
                 each(Wrote::Opaque)
