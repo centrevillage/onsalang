@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from unittest import mock
 
@@ -386,6 +387,25 @@ class Work(unittest.TestCase):
                          f"{out}: the patch of {wt} from {wip}")  # fmt: skip
         self.assertEqual(quiet_out(work.main, ["patch", "w9", str(out), "--main", str(self.main)]),
                          (1, [f"no worktree w9 (a path, or a name under {work.WORKTREES}/ of the main tree)"]))  # fmt: skip
+
+    def test_worktree_or_directory(self):
+        wt = work.new("tests", self.main)  # tests/ also exists in the main tree
+        (wt.parent / "tools").mkdir()  # neither tools/ is a worktree
+        (self.main / "only_main.py").write_text("x = 1\n")
+        (wt / "only_tests.py").write_text("x = 2\n")
+        out = Path(self.tmp.name) / "tests.patch"
+        with chdir(self.main), mock.patch.object(work, "ROOT", self.main):
+            code, lines = quiet_out(work.main, ["patch", "tests", str(out)])
+            self.assertEqual(code, 0, lines)
+            self.assertIn("only_tests.py", out.read_text())
+            self.assertNotIn("only_main.py", out.read_text())
+            for path in (".", "tools", str(wt / "tests")):
+                for cmd in (["lines", path], ["patch", path, str(out)], ["take", path]):
+                    with self.subTest(cmd=cmd):
+                        code, lines = quiet_out(work.main, cmd)
+                        self.assertEqual(code, 1, lines)
+                        self.assertIn("no worktree", lines[0])
+        self.assertEqual(len((self.main / work.TAKEN).read_text().splitlines()), 1)
 
     def test_take(self):
         wt = self.worktree()
@@ -842,6 +862,8 @@ class Work(unittest.TestCase):
                                            "changes and untracked files too")  # fmt: skip
                 self.assertIn("  1 file(s), +5 -0; without the tests and the data: +5 -0", lines)
         code, lines = quiet_out(work.main, ["lines", "w1", "--base", "HEAD", "--tree", str(self.main)])
+        with chdir(self.main), mock.patch.object(work, "ROOT", self.main):
+            self.assertEqual(quiet_out(work.main, ["lines", "w1", "--base", "HEAD"]), (code, lines))
         self.assertEqual(code, 0, lines)
         self.assertEqual(lines[1:], ["       2      0  c.py", "  1 file(s), +2 -0; without the tests and the data: +2 -0"])
         self.assertEqual(quiet_out(work.main, ["lines", "w9", "--tree", str(self.main)]),
@@ -912,8 +934,12 @@ class Waits(unittest.TestCase):
         "decisions/S/S-1.md": '+++\nstatus = "OPEN"\ntasks = ["W7-05"]\nspec = ["§2"]\n+++\n# S-1 開いた\n',
         "decisions/S/S-2.md": '+++\nstatus = "DECIDED"\ntasks = ["W7-05"]\n+++\n# S-2 決めた\n',
         "decisions/S/S-3.md": '+++\nstatus = "OPEN"\nbefore = "W7-05"\n+++\n# S-3 前に決める\n',  # not `tasks`
+        "decisions/S/S-5.md": '+++\nstatus = "OPEN"\ntasks = ["W9-10"]\n+++\n# S-5 開いた\n',
+        "decisions/S/S-6.md": '+++\nstatus = "DROPPED"\ntasks = ["W9-1"]\n+++\n# S-6 取り下げ\n',
         "issues/R/R-1.md": '+++\nstatus = "OPEN"\nfix = ["W7-05", "W8-01"]\n+++\n# R-1 開いた\n',
         "issues/R/R-2.md": '+++\nstatus = "DONE"\nfix = ["W7-05"]\n+++\n# R-2 直した\n',
+        "issues/R/R-3.md": '+++\nstatus = "OPEN"\nfix = ["W9-10"]\n+++\n# R-3 開いた\n',
+        "issues/R/R-4.md": '+++\nstatus = "DROPPED"\nfix = ["W9-1"]\n+++\n# R-4 取り下げ\n',
     }  # fmt: skip
 
     def setUp(self):
@@ -924,6 +950,10 @@ class Waits(unittest.TestCase):
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.root / rel).write_text(text, encoding="utf-8")
         (self.root / "tests" / "bin.dat").write_bytes(b"\xff until W7-05\n")  # no text
+
+    def test_exact_open_items(self):
+        self.assertEqual(work.open_items(self.root, "W9-1"), ([], []))
+        self.assertEqual(work.open_items(self.root, "W9-10"), (["S-5\tOPEN\t開いた\t-", "R-3\tOPEN\t開いた\t-"], []))
 
     def test_waits(self):
         code, lines = quiet_out(work.main, ["waits", "W7-05", "--tree", str(self.root)])

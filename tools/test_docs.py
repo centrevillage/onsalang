@@ -1862,6 +1862,51 @@ class DocsNames(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
 
+    def names(self, unit):
+        self.write("tasks/W/W1-02.md", '+++\nstatus = "PLAN"\n+++\n# W1-02 t\n\n- 単位: ' + unit + "\n")
+        code, out = quiet_out(docs_tool.main, ["names", "W1-02", "--root", str(self.root)])
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_object_prefixes(self):
+        # Two unreferenced commits of the empty tree with the same first seven digits.
+        for message in (17902, 26499):
+            self.write("obj", "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nauthor t <t@t> 0 +0000\n"
+                       f"committer t <t@t> 0 +0000\n\n{message}\n")
+            git_in(self.root, "hash-object", "-w", "-t", "commit", "obj")
+        git_in(self.root, "branch", "deadbeef")
+        git_in(self.root, "tag", "abcdef0")
+        tree = git_in(self.root, "rev-parse", "HEAD^{tree}").strip()
+        full = "303b29b9b2b9b64575f51672703369a09f655507"
+        out = self.names(f"`303b29b` `303b29b9` `{full}` `{full}0` `{tree}` `deadbeef` `abcdef0`")
+        self.assertEqual(out[:-1], [f"commit\t{s}\t{state}\ttasks/W/W1-02.md:6\t1" for s, state in (
+            ("303b29b", "ambiguous"), ("303b29b9", "there"), (full, "there"), (tree, "missing"),
+            ("deadbeef", "missing"), ("abcdef0", "missing"))])
+        self.assertIn("1 other span(s)", out[-1])  # 41 digits
+
+    def test_spans_and_counts(self):
+        out = self.names(f"`` `a` ``、`{self.sha}`、`kept_name`、``kept_name`` と `fresh`、``` Env ```、`  fresh  `、"
+                         f"`fresh`、`{self.sha}`")
+        self.assertEqual(out, [
+            f"commit\t{self.sha}\tthere\ttasks/W/W1-02.md:6\t2",
+            "name\tkept_name\tthere\ttasks/W/W1-02.md:6\t2",
+            "name\tfresh\tthere\ttasks/W/W1-02.md:6\t2",
+            "name\tEnv\tthere\ttasks/W/W1-02.md:6\t1",
+            "docs names W1-02: 1 commit(s) (0 not there), 3 name(s) (0 not there), 2 other span(s) of `単位`"])
+
+    def test_paths(self):
+        self.write("tests/path\rbreak.txt", "carriage")
+        self.write("tests/.gitignore", "ignored.rs\n")
+        self.write("tests/ignored.rs", "ignored_name")
+        self.write("tests/case/onsa.toml", "")
+        self.write("tests/case/target/f", "package_build")
+        self.write("crates/a/Cargo.toml", "")
+        self.write("crates/a/target/x.rs", "tracked_build")
+        git_in(self.root, "add", "-f", "crates/a/target/x.rs")
+        out = self.names("`carriage` `ignored_name` `package_build` `tracked_build`")
+        self.assertEqual(out[:-1], [f"name\t{s}\t{state}\ttasks/W/W1-02.md:6\t1" for s, state in (
+            ("carriage", "there"), ("ignored_name", "missing"), ("package_build", "missing"), ("tracked_build", "missing"))])
+
     def test_names(self):
         code, out = quiet_out(docs_tool.main, ["names", "W1-01", "--root", str(self.root)])
         at = "tasks/W/W1-01.md"
@@ -2073,6 +2118,9 @@ class ToolHelp(unittest.TestCase):
         self.assertIn("--relations  the head fields and the relations, no body", "\n".join(self.help("show")))
         self.assertNotIn("使わない", "\n".join(self.help("--role", "i", "show")))
         self.assertIn("  （役割 b はこの命令を使わない）", self.help("--role", "b", "ticket"))
+        names = "\n".join(self.help("names"))
+        self.assertIn("小文字の 16 進の 7〜40 字", names)
+        self.assertEqual(names.count("<同じ字の出た数>"), 2)
 
     def test_unknown_role_or_command(self):
         for argv in (["--role", "impl"], ["nosuch"], ["--role", "i", "nosuch"], ["--role", "x", "show"]):

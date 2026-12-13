@@ -705,6 +705,11 @@ def test_lines(text):
 GIT_TIMEOUT = 60
 
 
+def nul_paths(data):
+    """Paths from git -z, split before decoding so that even CR and LF stay in the path."""
+    return [os.fsdecode(p) for p in data.split(b"\0") if p]
+
+
 def git_dirs(root):
     """(git directory, common git directory), absolute, when `root` is the top of a git work
     tree; None otherwise (not git, git missing, a directory inside a tree: the self-tests'

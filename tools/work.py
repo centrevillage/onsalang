@@ -481,7 +481,7 @@ def apply_patch(patch_file, to, how, paths):
 
 def listed(tree, *args):
     """The paths `git <command> -z <the rest>` prints (`-z` before a `--`)."""
-    return [p for p in git(tree, args[0], "-z", *args[1:]).stdout.decode().split("\0") if p]
+    return repo.nul_paths(git(tree, args[0], "-z", *args[1:]).stdout)
 
 
 def checked(patch_file, to):
@@ -560,18 +560,27 @@ def fresh(directory, name):
     return out
 
 
+def named_worktree(main, name):
+    """The path under WORKTREES of the main tree, even for a worktree already removed (`done`)."""
+    return (repo.main_tree(main) or Path(main)) / WORKTREES / name
+
+
 def place(main, worktree):
     """The worktree `worktree` names: a path that is a directory, else a name under WORKTREES of the main tree."""
     wt = Path(worktree)
-    return wt if wt.is_dir() else (repo.main_tree(main) or Path(main)) / WORKTREES / worktree
+    return wt if wt.is_dir() else named_worktree(main, worktree)
 
 
 def worktree_of(main, worktree):
-    """The worktree `worktree` names (`place`), which must be a directory (`take`, `patch`, `lines`)."""
-    wt = place(main, worktree)
-    if not wt.is_dir():
-        raise Failed(f"no worktree {worktree} (a path, or a name under {WORKTREES}/ of the main tree)")
-    return wt
+    """A path takes precedence only at the top of a linked worktree (`take`, `patch`, `lines`)."""
+    path = Path(worktree)
+    if repo.tree_kind(path) == "worktree":
+        return path
+    named = named_worktree(main, worktree)
+    if repo.tree_kind(named) == "worktree":
+        return named
+    why = ": not the top of a linked git worktree" if path.is_dir() or named.is_dir() else ""
+    raise Failed(f"no worktree {worktree} (a path, or a name under {WORKTREES}/ of the main tree){why}")
 
 
 def base_of(tree):
@@ -1003,7 +1012,7 @@ def sync(args):
 
 
 def lines(args):
-    tree = worktree_of(Path(args.tree), args.worktree) if args.worktree else Path(args.tree)
+    tree = worktree_of(Path(args.tree), args.worktree) if args.worktree is not None else Path(args.tree)
     kind = repo.tree_kind(tree)
     why = "not the top of a git tree" if kind is None else in_merge(tree)
     if why:

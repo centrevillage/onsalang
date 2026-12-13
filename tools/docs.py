@@ -94,7 +94,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -365,17 +365,17 @@ DUE_DOCS = tuple(f"{d}/" for d in DUE_WHOLE) + tuple(p.as_posix() for p in repo.
 )
 
 
-def git_run(root, *args):
+def git_run(root, *args, text=True, input=None):
     """git's CompletedProcess in `root`; a DocsError when git does not run."""
     try:
-        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=repo.GIT_TIMEOUT)
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=text, input=input, timeout=repo.GIT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise DocsError(f"git {args[0]}: {e}") from e
 
 
-def git_lines(root, *args):
+def git_lines(root, *args, input=None):
     """The lines git prints in `root`; a DocsError when git fails."""
-    r = git_run(root, *args)
+    r = git_run(root, *args, input=input)
     if r.returncode != 0:
         raise DocsError(f"git {args[0]}: {r.stderr.strip() or f'exit {r.returncode}'}")
     return r.stdout.splitlines()
@@ -2542,9 +2542,9 @@ COMMIT_SPAN = re.compile(r"[0-9a-f]{7,40}")  # a code span that is a short ID of
 NAME_SPAN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")  # `name`, `Env::interval`
 NAMES_HELP = """\
 出力の行（タブ区切り。並びは `単位` の行の順で、同じ字は最初の行に一つ。無いものがあっても終了コードは 0）:
-  commit  <短縮 ID>  there | missing | ambiguous  <経路:行>  <行の数>   コミットとして git にあるか
-  name    <名前>     there | missing              <経路:行>  <行の数>   crates/・tests/ の文字のファイルに語としてあるか
-読み方: 読むのは作業のファイルの `単位` の箇条の行（下の行も）のバッククォートの中だけ。16 進の 7〜40 字は短縮 ID、
+  commit  <短縮 ID>  there | missing | ambiguous  <経路:行>  <同じ字の出た数>   コミットとして git にあるか
+  name    <名前>     there | missing              <経路:行>  <同じ字の出た数>   crates/・tests/ の文字のファイルに語としてあるか
+読み方: 読むのは作業のファイルの `単位` の箇条の行（下の行も）のバッククォートの中だけ。小文字の 16 進の 7〜40 字は短縮 ID、
   語（`a::b` は `::` で分けた語の全て）は名前、他（経路、式、空白を含むもの）は数えるだけ。名前は git の追跡する
   ファイルと無視しない未追跡のファイルの語で探す（build の出力は外れる）。過去の名前を記録として
   書いた行も並ぶので、missing は誤りとは限らない。
@@ -2555,22 +2555,24 @@ def unit_spans(tree, rel):
     """(line number, code span) of the lines of `単位` (`labelled`), in order."""
     for n, line, label in labelled(tree, rel):
         if label == UNIT:
-            yield from ((n, s) for s in CODE_SPAN.findall(line))
+            for a, b in code_spans(line):
+                span = line[a:b].strip("`")
+                yield n, span[1:-1] if span.startswith(" ") and span.endswith(" ") else span
 
 
 def commits_there(root, shorts):
-    """{short ID: there / missing / ambiguous} by one `git cat-file --batch-check` of `<ID>^{commit}`."""
+    """Count only commit objects with each prefix, regardless of the names of branches and tags."""
     if not shorts:
         return {}
-    try:
-        r = subprocess.run(["git", "cat-file", "--batch-check"], cwd=root, capture_output=True, text=True,
-                           input="".join(f"{s}^{{commit}}\n" for s in shorts), timeout=repo.GIT_TIMEOUT)  # fmt: skip
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise DocsError(f"git cat-file: {e}") from e
-    if r.returncode != 0:
-        raise DocsError(f"git cat-file: {r.stderr.strip() or f'exit {r.returncode}'}")
-    out = r.stdout.splitlines()
-    return {s: "there" if line.split()[1:2] == ["commit"] else line.split()[-1] for s, line in zip(shorts, out)}
+    # Overlapping prefixes can give the same object more than once.
+    objects = dict.fromkeys(git_lines(root, "rev-parse", *(f"--disambiguate={s}" for s in shorts)))
+    if not objects:
+        return dict.fromkeys(shorts, "missing")
+    types = git_lines(root, "cat-file", "--batch-check=%(objecttype)", input="".join(f"{o}\n" for o in objects))
+    lengths = set(map(len, shorts))
+    commits = (oid for oid, kind in zip(objects, types, strict=True) if kind == "commit")
+    counts = Counter(oid[:n] for oid in commits for n in lengths)
+    return {s: "missing" if not counts[s] else "there" if counts[s] == 1 else "ambiguous" for s in shorts}
 
 
 def words_there(root, words):
@@ -2580,6 +2582,8 @@ def words_there(root, words):
         return set()
     held = set()
     for rel in git_run_z(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *NAMES_IN):
+        if repo.is_build_output(root, rel):
+            continue
         try:
             data = (Path(root) / rel).read_bytes()
         except OSError:
@@ -2590,11 +2594,11 @@ def words_there(root, words):
 
 
 def git_run_z(root, *args):
-    """The NUL-separated fields git prints in `root`; a DocsError when git fails."""
-    r = git_run(root, *args)
+    """The NUL-separated paths git prints in `root`; a DocsError when git fails."""
+    r = git_run(root, *args, text=False)
     if r.returncode != 0:
-        raise DocsError(f"git {args[0]}: {r.stderr.strip() or f'exit {r.returncode}'}")
-    return [x for x in r.stdout.split("\0") if x]
+        raise DocsError(f"git {args[0]}: {r.stderr.decode(errors='replace').strip() or f'exit {r.returncode}'}")
+    return repo.nul_paths(r.stdout)
 
 
 def names_args(p):

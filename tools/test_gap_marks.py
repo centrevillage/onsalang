@@ -13,7 +13,7 @@ import docs as docs_tool  # noqa: E402
 import gap_marks  # noqa: E402
 import gate_steps  # noqa: E402
 import pending  # noqa: E402
-from selftest_support import quiet, quiet_out, TempRepo  # noqa: E402
+from selftest_support import git_in, quiet, quiet_out, TempRepo  # noqa: E402
 
 
 class SpecGap(TempRepo):
@@ -152,6 +152,20 @@ class SpecGap(TempRepo):
             "2 naming a DECIDED S still to be put in (noted)"]))  # fmt: skip
         self.repo.write("crates/a/src/lib.rs", "// SPEC-GAP(S-61): y\n")  # noted alone: the exit stays 0
         self.assertEqual(quiet_out(gap_marks.main, ["--root", str(self.repo.root)])[0], 0)
+
+    def test_decided_in_worktree(self):
+        root = self.repo.root
+        self.repo.write("decisions/S/S-60.md", '+++\nstatus = "DECIDED"\ntasks = ["W1-01"]\n+++\n# S-60 done\n')
+        self.repo.write("decisions/S/S-61.md", '+++\nstatus = "DECIDED"\ntasks = ["W1-99"]\n+++\n# S-61 no file\n')
+        self.repo.write("crates/a/src/lib.rs", "// SPEC-GAP(S-60): x\n// SPEC-GAP(S-61): y\n")
+        git_in(root, "init", "-q")
+        git_in(root, "add", "-A")
+        git_in(root, "commit", "-qm", "base")
+        git_in(root, "worktree", "add", "-q", "--detach", "wt")
+        code, out = quiet_out(gap_marks.main, ["--root", str(root / "wt")])
+        self.assertEqual(code, gate_steps.PARENT, out)
+        self.assertTrue(out[0].startswith("parent: crates/a/src/lib.rs:1: S-60 is DECIDED"), out)
+        self.assertEqual(out[1], "note: crates/a/src/lib.rs:2: S-61 is DECIDED; the mark waits for W1-99")
 
 
 if __name__ == "__main__":
