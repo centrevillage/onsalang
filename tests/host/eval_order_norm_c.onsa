@@ -32,7 +32,7 @@
 //   { call = "fn", args = { v = 4, lim = 0 }, status = 0, result = 4 },
 //   { call = "fn", args = { v = 9, lim = 2 }, status = 0, result = 3 },
 //   { call = "fn", args = { v = 0, lim = 0 }, status = 0, result = 0 },
-//   { call = "fn", args = { v = 5, lim = 0 }, status = 1, panic_message = "index out of range", panic_line = 892 },
+//   { call = "fn", args = { v = 5, lim = 0 }, status = 1, panic_message = "index out of range", panic_line = 828 },
 // ]
 //
 // # `h_gate`: `a && small(k, lim)`: a false does not call it (k = 9 would panic); a true: 5 > 4 holds (1), 4 > 4 does not (0); a true with k = 9 panics inside `small`.
@@ -44,7 +44,7 @@
 //   { call = "fn", args = { a = 0, k = 9, lim = 0 }, status = 0, result = 0 },
 //   { call = "fn", args = { a = 1, k = 0, lim = 4 }, status = 0, result = 1 },
 //   { call = "fn", args = { a = 1, k = 1, lim = 4 }, status = 0, result = 0 },
-//   { call = "fn", args = { a = 1, k = 9, lim = 0 }, status = 1, panic_message = "index out of range", panic_line = 892 },
+//   { call = "fn", args = { a = 1, k = 9, lim = 0 }, status = 1, panic_message = "index out of range", panic_line = 828 },
 // ]
 //
 // # `h_sum_below`: `while xs[i] < v` over 1, 2, 4, 8, 16 with the sum and `i` read again in every round: v = 9 sums 1 + 2 + 4 + 8 = 15 and stops at i = 4 (1504); v = 3: 1 + 2
@@ -57,7 +57,7 @@
 //   { call = "fn", args = { v = 9 }, status = 0, result = 1504 },
 //   { call = "fn", args = { v = 3 }, status = 0, result = 302 },
 //   { call = "fn", args = { v = 1 }, status = 0, result = 0 },
-//   { call = "fn", args = { v = 100 }, status = 1, panic_message = "index out of range", panic_line = 1102 },
+//   { call = "fn", args = { v = 100 }, status = 1, panic_message = "index out of range", panic_line = 1034 },
 // ]
 //
 // # `h_head_lit`: `while k < v && m != Mode.C(1)` with the continue of the even rounds (spec of `eval_order_head_calls.onsa`): (3, 9): s = 10 + 30, k = 3: 403. (9, 2): k = 2
@@ -71,7 +71,7 @@
 //   { call = "fn", args = { v = 9, stop = 2 }, status = 0, result = 102 },
 //   { call = "fn", args = { v = 9, stop = 4 }, status = 0, result = 404 },
 //   { call = "fn", args = { v = 0, stop = 0 }, status = 0, result = 0 },
-//   { call = "fn", args = { v = 9, stop = 99 }, status = 1, panic_message = "index out of range", panic_line = 1123 },
+//   { call = "fn", args = { v = 9, stop = 99 }, status = 1, panic_message = "index out of range", panic_line = 1055 },
 // ]
 //
 // # `h_head_idx`: `while k < v && m != Mode.C(xs[k])`: (4, 0): m is A, 4 rounds with s = 2 (the odd k): 24. (6, 30): m = C(30) equals C(xs[2]) at k = 2: s = 1: 12. (0, 0): 0.
@@ -84,7 +84,7 @@
 //   { call = "fn", args = { v = 4, c = 0 }, status = 0, result = 24 },
 //   { call = "fn", args = { v = 6, c = 30 }, status = 0, result = 12 },
 //   { call = "fn", args = { v = 0, c = 0 }, status = 0, result = 0 },
-//   { call = "fn", args = { v = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1137 },
+//   { call = "fn", args = { v = 5, c = 0 }, status = 1, panic_message = "index out of range", panic_line = 1069 },
 // ]
 //
 // # `h_head_or`: `while k < 3 || m != Mode.B`: stop 5: s = 2 + 4, k = 5: 65. stop 2: m is B from k = 2, the loop ends at k = 3 with s = 2: 23. stop 4: s = 2 + 4, k = 4: 64.
@@ -107,7 +107,7 @@
 // steps = [
 //   { call = "fn", args = { stop = 5 }, status = 0, result = 5 },
 //   { call = "fn", args = { stop = 0 }, status = 0, result = 0 },
-//   { call = "fn", args = { stop = 9 }, status = 1, panic_message = "index out of range", panic_line = 1170 },
+//   { call = "fn", args = { stop = 9 }, status = 1, panic_message = "index out of range", panic_line = 1102 },
 // ]
 //
 // # `h_and_idx`: `a && m == Mode.C(xs[i])` with xs = 7, 8, 9 (c = 0 is A, 99 is B, else C(c)): a false: 0 whatever i is; C(8) with i = 1: 1, with i = 0: 0; B: 0; a true with
@@ -121,7 +121,7 @@
 //   { call = "fn", args = { a = 1, c = 8, i = 1 }, status = 0, result = 1 },
 //   { call = "fn", args = { a = 1, c = 8, i = 0 }, status = 0, result = 0 },
 //   { call = "fn", args = { a = 1, c = 99, i = 2 }, status = 0, result = 0 },
-//   { call = "fn", args = { a = 1, c = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 901 },
+//   { call = "fn", args = { a = 1, c = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 837 },
 // ]
 //
 // # `h_or_idx`: `a || m != Mode.C(xs[i])`: a true: 1 whatever i is; a false with C(9) and i = 2: 9 != 9 is false (0), with i = 0: 1; with A: 1; a false with i = 5 reads
@@ -135,7 +135,7 @@
 //   { call = "fn", args = { a = 0, c = 9, i = 2 }, status = 0, result = 0 },
 //   { call = "fn", args = { a = 0, c = 9, i = 0 }, status = 0, result = 1 },
 //   { call = "fn", args = { a = 0, c = 0, i = 1 }, status = 0, result = 1 },
-//   { call = "fn", args = { a = 0, c = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 906 },
+//   { call = "fn", args = { a = 0, c = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 842 },
 // ]
 //
 // # `h_and_bump`: `a && m == Mode.C(nx(inout k))` as `result * 100 + k`: a false does not write k (5): 5. a true, C(6), k = 5: k = 6 and C(6) == C(6): 106. k = 6: k = 7, C(6)
@@ -160,15 +160,15 @@
 // steps = [
 //   { call = "fn", args = { i = 1, i2 = 0, w = 7 }, status = 0, result = 1250406 },
 //   { call = "fn", args = { i = 2, i2 = 2, w = 3 }, status = 0, result = 2200507 },
-//   { call = "fn", args = { i = 7, i2 = 1, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 1203 },
-//   { call = "fn", args = { i = 1, i2 = 3, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 1204 },
-//   { call = "fn", args = { i = 1, i2 = 1, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 914 },
-//   { call = "fn", args = { i = 1, i2 = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 1205 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 1135 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 1136 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 850 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 1137 },
 // ]
 //
 // # `s_assign`: `qs[j] = Q { .. }` of the same literal, as `digest(qs[j]) * 10 + qs[1 - j].x`: (1, 0, 7, 1): 12504060 + 1; (2, 2, 3, 0): 22005070 + 5. The literal is
-// # evaluated before the place `qs[j]` (§3.5): with j = 9 and a literal that does not panic the panic is the index of the place; with a literal that panics it is the
-// # literal's.
+// # evaluated after the place qs[j] (§3.5). For j = 9 the range check of the destination always fails first,
+// # even if an element would panic.
 // [[test.host]]
 // name = "c: s_assign"
 // target = "host"
@@ -176,11 +176,11 @@
 // steps = [
 //   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 1 }, status = 0, result = 12504061 },
 //   { call = "fn", args = { i = 2, i2 = 2, w = 3, j = 0 }, status = 0, result = 22005075 },
-//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1216 },
-//   { call = "fn", args = { i = 1, i2 = 3, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1217 },
-//   { call = "fn", args = { i = 1, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 914 },
-//   { call = "fn", args = { i = 1, i2 = 0, w = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 1218 },
-//   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1215 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1147 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1147 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1147 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1147 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1147 },
 // ]
 //
 // # `s_ret`: The value of a function `ret_value` is the same literal: the values of `s_let`, and the panics on the lines of the literal in `ret_value`.
@@ -191,10 +191,10 @@
 // steps = [
 //   { call = "fn", args = { i = 1, i2 = 0, w = 7 }, status = 0, result = 1250406 },
 //   { call = "fn", args = { i = 2, i2 = 2, w = 3 }, status = 0, result = 2200507 },
-//   { call = "fn", args = { i = 7, i2 = 1, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 929 },
-//   { call = "fn", args = { i = 1, i2 = 3, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 930 },
-//   { call = "fn", args = { i = 1, i2 = 1, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 914 },
-//   { call = "fn", args = { i = 1, i2 = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 931 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 865 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0 }, status = 1, panic_message = "index out of range", panic_line = 866 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 850 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 867 },
 // ]
 //
 // # `s_nested`: `W { k: ks[j], p: Q { z, y, x } }` (declared p, k; written k, then p): `digest(v.p) * 100 + v.k` with ks = 3, 4: (1, 0, 7, 0): 125040600 + 3; j = 1: + 4. The
@@ -206,11 +206,11 @@
 // steps = [
 //   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 0 }, status = 0, result = 125040603 },
 //   { call = "fn", args = { i = 1, i2 = 0, w = 7, j = 1 }, status = 0, result = 125040604 },
-//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1234 },
-//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 1 }, status = 1, panic_message = "index out of range", panic_line = 1236 },
-//   { call = "fn", args = { i = 1, i2 = 3, w = 0, j = 1 }, status = 1, panic_message = "index out of range", panic_line = 1237 },
-//   { call = "fn", args = { i = 1, i2 = 1, w = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 914 },
-//   { call = "fn", args = { i = 1, i2 = 0, w = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 1238 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1166 },
+//   { call = "fn", args = { i = 7, i2 = 1, w = 0, j = 1 }, status = 1, panic_message = "index out of range", panic_line = 1168 },
+//   { call = "fn", args = { i = 1, i2 = 3, w = 0, j = 1 }, status = 1, panic_message = "index out of range", panic_line = 1169 },
+//   { call = "fn", args = { i = 1, i2 = 1, w = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 850 },
+//   { call = "fn", args = { i = 1, i2 = 0, w = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 1170 },
 // ]
 //
 // # `s_let_log`: The elements write 1, 2, 3 into a log in the order they are written (z 1, y = mk_in(2) = (50, 2), x 3), as `log * 100000 + x * 10000 + y.a * 100 + y.b * 10 +
@@ -223,14 +223,14 @@
 //   { call = "fn", args = {}, status = 0, result = 12335021 },
 // ]
 //
-// # `s_assign_log`: The same literal assigned to `qs[tick(inout log, 9) % 2]`: the right side first (log 123), then the place (log 1239, index 1): 123900000 + 30000 + 5000 +
+// # s_assign_log checks index 1 and logs 9 before the literal logs 123. The result is 912300000 + 30000 + 5000 +
 // # 20 + 1.
 // [[test.host]]
 // name = "c: s_assign_log"
 // target = "host"
 // fn = "eval_order_norm_c.s_assign_log"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 123935021 },
+//   { call = "fn", args = {}, status = 0, result = 912335021 },
 // ]
 //
 // # `s_ret_log`: The same literal as the value of a function: 12335021.
@@ -271,8 +271,8 @@
 // steps = [
 //   { call = "fn", args = { k = 2, j = 1 }, status = 0, result = 100 },
 //   { call = "fn", args = { k = 2, j = 2 }, status = 0, result = 150 },
-//   { call = "fn", args = { k = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 951 },
-//   { call = "fn", args = { k = 2, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1284 },
+//   { call = "fn", args = { k = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 887 },
+//   { call = "fn", args = { k = 2, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1216 },
 // ]
 //
 // # `p_row_div`: `row(k)[10 / w]`: (2, 5): row(2)[2] = 150. k = 0: the call first (division in `row`); k = 2, w = 0: the division of the index (on the line of the
@@ -283,9 +283,9 @@
 // fn = "eval_order_norm_c.p_row_div"
 // steps = [
 //   { call = "fn", args = { k = 2, w = 5 }, status = 0, result = 150 },
-//   { call = "fn", args = { k = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 951 },
-//   { call = "fn", args = { k = 2, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 1289 },
-//   { call = "fn", args = { k = 2, w = 1 }, status = 1, panic_message = "index out of range", panic_line = 1289 },
+//   { call = "fn", args = { k = 0, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 887 },
+//   { call = "fn", args = { k = 2, w = 0 }, status = 1, panic_message = "division by zero", panic_line = 1221 },
+//   { call = "fn", args = { k = 2, w = 1 }, status = 1, panic_message = "index out of range", panic_line = 1221 },
 // ]
 //
 // # `p_rown`: `rown(inout k)[k]` as `value * 10 + k`: the index reads k after the base wrote it. k0 = 0: [10, 20, 30][1] = 20, k 1: 201. k0 = 1: [20, 40, 60][2] = 60, k 2:
@@ -317,8 +317,8 @@
 // fn = "eval_order_norm_c.p_sum"
 // steps = [
 //   { call = "fn", args = { i = 1, j = 2 }, status = 0, result = 206 },
-//   { call = "fn", args = { i = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1310 },
-//   { call = "fn", args = { i = 1, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1311 },
+//   { call = "fn", args = { i = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1242 },
+//   { call = "fn", args = { i = 1, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1243 },
 // ]
 //
 // # `p_sum_rev`: The same literal written `b` first: (1, 2): 206. Both out of range: `b` is the first panic; only i: `a`.
@@ -328,8 +328,8 @@
 // fn = "eval_order_norm_c.p_sum_rev"
 // steps = [
 //   { call = "fn", args = { i = 1, j = 2 }, status = 0, result = 206 },
-//   { call = "fn", args = { i = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1320 },
-//   { call = "fn", args = { i = 7, j = 2 }, status = 1, panic_message = "index out of range", panic_line = 1321 },
+//   { call = "fn", args = { i = 7, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1252 },
+//   { call = "fn", args = { i = 7, j = 2 }, status = 1, panic_message = "index out of range", panic_line = 1253 },
 // ]
 //
 // # `p_sum_eff`: `sum(P { b: nx(inout k), a: nx(inout k) })` as `result * 10 + k`: written b first. k0 = 0: b 1, a 2: 201, k 2: 2012. k0 = 5: b 6, a 7: 706, k 7: 7067.
@@ -364,8 +364,8 @@
 // steps = [
 //   { call = "fn", args = { i = 1, j = 20 }, status = 0, result = 23 },
 //   { call = "fn", args = { i = 0, j = 60 }, status = 0, result = 11 },
-//   { call = "fn", args = { i = 7, j = 0 }, status = 1, panic_message = "index out of range", panic_line = 1343 },
-//   { call = "fn", args = { i = 1, j = 0 }, status = 1, panic_message = "division by zero", panic_line = 1343 },
+//   { call = "fn", args = { i = 7, j = 0 }, status = 1, panic_message = "index out of range", panic_line = 1275 },
+//   { call = "fn", args = { i = 1, j = 0 }, status = 1, panic_message = "division by zero", panic_line = 1275 },
 // ]
 //
 // # `p_lit_match_eff`: `match Outer.Wrap(Inner.Pair(nx(inout k), nx(inout k)))`: (1, 2), k = 2 in the arm: 12 + 200 = 212.
@@ -388,7 +388,7 @@
 //   { call = "fn", args = { a = 1, b = 4, i = 2 }, status = 0, result = 40 },
 //   { call = "fn", args = { a = 0, b = 5, i = 4 }, status = 0, result = 50 },
 //   { call = "fn", args = { a = 2, b = 3, i = 0 }, status = 0, result = 30 },
-//   { call = "fn", args = { a = 1, b = 3, i = 7 }, status = 1, panic_message = "index out of range", panic_line = 1366 },
+//   { call = "fn", args = { a = 1, b = 3, i = 7 }, status = 1, panic_message = "index out of range", panic_line = 1298 },
 // ]
 //
 // # `p_slice_pick`: `xs.slice(a, b)[pick(z)]` with pick(z) = 7 / z: (1, 3, 7): pick 1, [20, 30][1] = 30. With the range in order and z = 0: the division in `pick`; z = 1: the
@@ -399,8 +399,8 @@
 // fn = "eval_order_norm_c.p_slice_pick"
 // steps = [
 //   { call = "fn", args = { a = 1, b = 3, z = 7 }, status = 0, result = 30 },
-//   { call = "fn", args = { a = 1, b = 3, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 977 },
-//   { call = "fn", args = { a = 1, b = 3, z = 1 }, status = 1, panic_message = "index out of range", panic_line = 1372 },
+//   { call = "fn", args = { a = 1, b = 3, z = 0 }, status = 1, panic_message = "division by zero", panic_line = 913 },
+//   { call = "fn", args = { a = 1, b = 3, z = 1 }, status = 1, panic_message = "index out of range", panic_line = 1304 },
 // ]
 //
 // # `p_slice_eff`: `xs.slice(nx(inout k), nx(inout k) + 2)[k]` with k0 = 0: the range (1, 4) and the index k = 2: [20, 30, 40][2] = 40, as `value * 10 + k` 402.
@@ -420,8 +420,8 @@
 // fn = "eval_order_norm_c.p_sumq"
 // steps = [
 //   { call = "fn", args = { a = 3, j = 2 }, status = 0, result = 20306 },
-//   { call = "fn", args = { a = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 969 },
-//   { call = "fn", args = { a = 2, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1388 },
+//   { call = "fn", args = { a = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 905 },
+//   { call = "fn", args = { a = 2, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1320 },
 // ]
 //
 // # `p_sumq_rev`: The same literal written `n` first: (3, 2): 20306. The index is the first panic: (0, 9); then the call: (0, 1).
@@ -431,8 +431,8 @@
 // fn = "eval_order_norm_c.p_sumq_rev"
 // steps = [
 //   { call = "fn", args = { a = 3, j = 2 }, status = 0, result = 20306 },
-//   { call = "fn", args = { a = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1396 },
-//   { call = "fn", args = { a = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 969 },
+//   { call = "fn", args = { a = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1328 },
+//   { call = "fn", args = { a = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 905 },
 // ]
 //
 // # `p_sumq_eff`: `sumq(Q5 { x: mkp(nx(inout k)), n: nx(inout k) })` as `result * 10 + k`: x = mkp(1) = (60, 1), n 2: 60102, k 2: 601022.
@@ -462,24 +462,6 @@
 //   { call = "fn", args = { k0 = 5 }, status = 0, result = 126046 },
 // ]
 //
-// # `dd2`: `xs[2] = f10(inout xs[0])`: xs[0] 2, the value 20: xs = 2, 2, 20, 4.
-// [[test.host]]
-// name = "c: dd2"
-// target = "host"
-// fn = "eval_order_norm_c.dd2"
-// steps = [
-//   { call = "fn", args = {}, status = 0, result = 22204 },
-// ]
-//
-// # `dd3`: `xs[2] = f10(inout xs[2])`: the call makes xs[2] 4 and returns 40, which replaces it: xs = 1, 2, 40, 4.
-// [[test.host]]
-// name = "c: dd3"
-// target = "host"
-// fn = "eval_order_norm_c.dd3"
-// steps = [
-//   { call = "fn", args = {}, status = 0, result = 12404 },
-// ]
-//
 // # `dd4`: `p.x = nx(inout k)` as `dp(p) * 100 + k` (dp: x * 1000 + y): k0 = 7: p = (8, 2), k 8: 8002 * 100 + 8.
 // [[test.host]]
 // name = "c: dd4"
@@ -507,42 +489,6 @@
 //   { call = "fn", args = {}, status = 0, result = 20002 },
 // ]
 //
-// # `dd7`: `ps[2] = swpi(inout ps[2])` with ps = (1, 2), (3, 4), (5, 6), as `c(ps[0]) * 10000 + c(ps[1]) * 100 + c(ps[2])` (c: x * 10 + y): ps[2] = (6, 5): 12, 34, 65.
-// [[test.host]]
-// name = "c: dd7"
-// target = "host"
-// fn = "eval_order_norm_c.dd7"
-// steps = [
-//   { call = "fn", args = {}, status = 0, result = 123465 },
-// ]
-//
-// # `dd8`: `ps[2] = swpi(inout ps[0])`: ps[2] = (2, 1), ps[0] unchanged: 12, 34, 21.
-// [[test.host]]
-// name = "c: dd8"
-// target = "host"
-// fn = "eval_order_norm_c.dd8"
-// steps = [
-//   { call = "fn", args = {}, status = 0, result = 123421 },
-// ]
-//
-// # `dd9`: `ps[2] = swpw(inout ps[2])`: the value is (6, 9) (swpw writes x = 9 first): 12, 34, 69.
-// [[test.host]]
-// name = "c: dd9"
-// target = "host"
-// fn = "eval_order_norm_c.dd9"
-// steps = [
-//   { call = "fn", args = {}, status = 0, result = 123469 },
-// ]
-//
-// # `dd10`: `ps[2] = swpw(inout ps[0])`: ps[0] = (9, 2), ps[2] = (2, 9): 92, 34, 29.
-// [[test.host]]
-// name = "c: dd10"
-// target = "host"
-// fn = "eval_order_norm_c.dd10"
-// steps = [
-//   { call = "fn", args = {}, status = 0, result = 923429 },
-// ]
-//
 // # `dd11`: `w.p = swpi(inout w.p)` as `c(w.p) * 10 + w.n`: p = (2, 1), n 3: 213.
 // [[test.host]]
 // name = "c: dd11"
@@ -559,16 +505,6 @@
 // fn = "eval_order_norm_c.dd12"
 // steps = [
 //   { call = "fn", args = {}, status = 0, result = 293 },
-// ]
-//
-// # `dd13`: `ps[j] = swpi(inout ps[j])` at a variable index: j = 1: ps[1] = (4, 3): 12, 43, 56. With j = 9 the place of the argument is out of range.
-// [[test.host]]
-// name = "c: dd13"
-// target = "host"
-// fn = "eval_order_norm_c.dd13"
-// steps = [
-//   { call = "fn", args = { j = 1 }, status = 0, result = 124356 },
-//   { call = "fn", args = { j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1506 },
 // ]
 //
 // # `let1`: `let t = f10(inout k)` as `t * 100 + k`: k0 = 4: t 50, k 5: 5005.
@@ -751,8 +687,8 @@
 // fn = "eval_order_norm_c.r_first"
 // steps = [
 //   { call = "fn", args = { z = 1, j = 1 }, status = 0, result = 105 },
-//   { call = "fn", args = { z = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 1661 },
-//   { call = "fn", args = { z = 5, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1661 },
+//   { call = "fn", args = { z = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 1544 },
+//   { call = "fn", args = { z = 5, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1544 },
 // ]
 //
 // # `r_second`: `(ys[j], [100 / z; 12])`: (4, 1): 5 + 25 = 30. The index is first: (0, 9); then the division: (0, 1).
@@ -762,8 +698,8 @@
 // fn = "eval_order_norm_c.r_second"
 // steps = [
 //   { call = "fn", args = { z = 4, j = 1 }, status = 0, result = 30 },
-//   { call = "fn", args = { z = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1668 },
-//   { call = "fn", args = { z = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 1668 },
+//   { call = "fn", args = { z = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 1551 },
+//   { call = "fn", args = { z = 0, j = 1 }, status = 1, panic_message = "division by zero", panic_line = 1551 },
 // ]
 //
 // # `a_proj`: `assert (x, y).0 == [x, y][1]`: holds for x = y (3, 3: 33); (1, 2) fails with the text of the expression.
@@ -773,7 +709,7 @@
 // fn = "eval_order_norm_c.a_proj"
 // steps = [
 //   { call = "fn", args = { x = 3, y = 3 }, status = 0, result = 33 },
-//   { call = "fn", args = { x = 1, y = 2 }, status = 1, panic_message = "assert (x, y).0 == [x, y][1]", panic_line = 1676 },
+//   { call = "fn", args = { x = 1, y = 2 }, status = 1, panic_message = "assert (x, y).0 == [x, y][1]", panic_line = 1559 },
 // ]
 //
 // # `a_proj_struct`: `assert P { a: x, b: y }.b == [x, y][i]`: (3, 5, 1): 5 == 5, 35; (3, 5, 0): 5 == 3 fails.
@@ -783,7 +719,7 @@
 // fn = "eval_order_norm_c.a_proj_struct"
 // steps = [
 //   { call = "fn", args = { x = 3, y = 5, i = 1 }, status = 0, result = 35 },
-//   { call = "fn", args = { x = 3, y = 5, i = 0 }, status = 1, panic_message = "assert P { a: x, b: y }.b == [x, y][i]", panic_line = 1682 },
+//   { call = "fn", args = { x = 3, y = 5, i = 0 }, status = 1, panic_message = "assert P { a: x, b: y }.b == [x, y][i]", panic_line = 1565 },
 // ]
 //
 // # `a_proj_write`: `assert (bump(inout n), 5).1 == [bump(inout n), 5][1]` evaluates each side once: n0 = 0: 2; n0 = 10: 12.
@@ -802,7 +738,7 @@
 // target = "host"
 // fn = "eval_order_norm_c.a_proj_write_fail"
 // steps = [
-//   { call = "fn", args = { n0 = 0 }, status = 1, panic_message = "assert (bump(inout n), 5).0 == [bump(inout n), 5][0]", panic_line = 1696 },
+//   { call = "fn", args = { n0 = 0 }, status = 1, panic_message = "assert (bump(inout n), 5).0 == [bump(inout n), 5][0]", panic_line = 1579 },
 // ]
 
 pub enum Mode: PartialEq {
@@ -1051,10 +987,6 @@ fn dp(p: D) -> U32 {
 
 fn c2(p: D) -> U32 {
   p.x * 10 + p.y
-}
-
-fn dps(ps: [D; 3]) -> U32 {
-  c2(ps[0]) * 10000 + c2(ps[1]) * 100 + c2(ps[2])
 }
 
 fn total(xs: [U32; 12]) -> U32 {
@@ -1423,20 +1355,6 @@ pub fn dd1(k0: U32) -> U32 {
 }
 
 @export
-pub fn dd2() -> U32 {
-  var xs: [U32; 4] = [1, 2, 3, 4]
-  xs[2] = f10(inout xs[0])
-  dxs(xs)
-}
-
-@export
-pub fn dd3() -> U32 {
-  var xs: [U32; 4] = [1, 2, 3, 4]
-  xs[2] = f10(inout xs[2])
-  dxs(xs)
-}
-
-@export
 pub fn dd4(k0: U32) -> U32 {
   var p = D { x: 1, y: 2 }
   var k = k0
@@ -1459,34 +1377,6 @@ pub fn dd6() -> U32 {
 }
 
 @export
-pub fn dd7() -> U32 {
-  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
-  ps[2] = swpi(inout ps[2])
-  dps(ps)
-}
-
-@export
-pub fn dd8() -> U32 {
-  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
-  ps[2] = swpi(inout ps[0])
-  dps(ps)
-}
-
-@export
-pub fn dd9() -> U32 {
-  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
-  ps[2] = swpw(inout ps[2])
-  dps(ps)
-}
-
-@export
-pub fn dd10() -> U32 {
-  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
-  ps[2] = swpw(inout ps[0])
-  dps(ps)
-}
-
-@export
 pub fn dd11() -> U32 {
   var w = Wd { p: D { x: 1, y: 2 }, n: 3 }
   w.p = swpi(inout w.p)
@@ -1498,13 +1388,6 @@ pub fn dd12() -> U32 {
   var w = Wd { p: D { x: 1, y: 2 }, n: 3 }
   w.p = swpw(inout w.p)
   c2(w.p) * 10 + w.n
-}
-
-@export
-pub fn dd13(j: U32) -> U32 {
-  var ps: [D; 3] = [D { x: 1, y: 2 }, D { x: 3, y: 4 }, D { x: 5, y: 6 }]
-  ps[j] = swpi(inout ps[j])
-  dps(ps)
 }
 
 @export

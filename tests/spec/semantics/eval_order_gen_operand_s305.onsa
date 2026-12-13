@@ -346,7 +346,7 @@ test "operand 305.9" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   t = ({
-    h[1][7 / zero()][7 / zero()] = h[nine()][k % 3][k % 3] //~ PANIC "operand 305.9" @36
+    h[1][7 / zero()][7 / zero()] = h[nine()][k % 3][k % 3] //~ PANIC "operand 305.9" @10
     ws[0].m = next(inout k)
     ws[2].ps[1].b
   }) + ps[2].b

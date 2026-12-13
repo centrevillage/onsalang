@@ -250,7 +250,7 @@ test "logic 2.3" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c3_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 620573
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 726598
 }
 
 fn c4_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -274,7 +274,7 @@ test "logic 2.4" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 348842
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 783903
 }
 
 fn c5_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -426,7 +426,7 @@ test "logic 2.12" {
     put3(inout g, next(inout k))
   }) > 22)
   t = if b { 1 } else { 0 }
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 788301
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 692366
 }
 
 test "logic 2.13" {
@@ -557,7 +557,7 @@ test "logic 2.19" {
     xs[0]
   }) > 2)
   t = if b { 1 } else { 0 }
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 753337
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 984135
 }
 
 fn c20_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -595,7 +595,7 @@ test "logic 2.21" {
     next(inout k)
   }) > 29) || (ws[k % 3].ps[k % 3].b + 4 > 26)
   t = if b { 1 } else { 0 }
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 106715
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 999963
 }
 
 test "logic 2.22" {

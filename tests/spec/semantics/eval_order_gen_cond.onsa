@@ -213,17 +213,6 @@ test "cond 4.1" {
   assert c1() == 612390
 }
 
-fn c2_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
-  let u = if (if (tick(inout log, 8) > 18) && (12 / nine() > 28) { 1 } else { 0 }) > 29 {
-    xs[0] = set_to(inout xs[next3(inout k)], tick(inout log, 9))
-    3
-  } else {
-    if tick(inout log, 1) > 22 { tick(inout log, 2) } else { 3 }
-  }
-  t = u
-  Ok(0)
-}
-
 test "cond 4.2" {
   var log: U32 = 0
   var k: U32 = 0
@@ -234,8 +223,13 @@ test "cond 4.2" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let _ = c2_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 466918
+  let u = if set_wm(inout ws[next3(inout k)], xs[k % 3]) > 25 {
+    ws[k % 3].ps[7 / zero()].b = tick(inout log, 8)
+    p.a = if (12 / nine() > 3) || (3 > 25) { 1 } else { 0 }
+    first(p, next(inout k))
+  } else { mix(2, tick(inout log, 9), boom(inout log, 1)) } //~ PANIC "cond 4.2" @39
+  t = u
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 0
 }
 
 test "cond 4.3" {
@@ -305,7 +299,7 @@ fn c5() -> U32 {
 }
 
 test "cond 4.5" {
-  assert c5() == 906543
+  assert c5() == 595868
 }
 
 fn c6_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -358,7 +352,7 @@ test "cond 4.7" {
   } else {
     p.a = 2 + 12 / nine()
   }
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 389074
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 409702
 }
 
 fn c8() -> U32 {
@@ -424,7 +418,7 @@ fn c10() -> U32 {
 }
 
 test "cond 4.10" {
-  assert c10() == 561215
+  assert c10() == 342804
 }
 
 fn c11() -> U32 {
@@ -527,7 +521,7 @@ test "cond 4.14" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c14_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 509536
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 779942
 }
 
 test "cond 4.15" {
@@ -571,7 +565,7 @@ fn c16() -> U32 {
 }
 
 test "cond 4.16" {
-  assert c16() == 573910
+  assert c16() == 203428
 }
 
 test "cond 4.17" {
@@ -607,7 +601,7 @@ test "cond 4.18" {
     }
   }
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 644553
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 694483
 }
 
 fn c19() -> U32 {
@@ -673,7 +667,7 @@ test "cond 4.21" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c21_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 572293
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 116943
 }
 
 fn c22() -> U32 {
@@ -769,7 +763,7 @@ test "cond 4.25" {
   } else {
     ws[next3(inout k)].ps[k % 3].a = k
   }
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 729843
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 805891
 }
 
 fn c26_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {

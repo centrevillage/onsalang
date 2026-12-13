@@ -113,11 +113,11 @@ test "the effects of a statement are done before the next statement" {
   assert a + b == 1106
 }
 
-test "the right side of an assignment is evaluated before the index of its place" {
+test "the right side of an assignment is evaluated after the index of its place" {
   var c: U32 = 0
   var ys: [U32; 4] = [0, 0, 0, 0]
   ys[bump(inout c, 2)] = take(mk_wrap(bump(inout c, 1)).h)
-  assert c == 12
+  assert c == 21
   assert ys[2] == 1101
   assert ys[1] == 0
 }

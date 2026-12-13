@@ -40,7 +40,7 @@
 // target = "host"
 // fn = "eval_order_gen_match.c2"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 532575 },
+//   { call = "fn", args = {}, status = 0, result = 51800 },
 // ]
 //
 // [[test.host]]

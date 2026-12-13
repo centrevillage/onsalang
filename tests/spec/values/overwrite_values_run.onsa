@@ -4,7 +4,7 @@
 // spec = ["§12.2", "§3.5", "§5.2", "§9.1"]
 
 // W8-04 U5-1/i (§12.2, §3.5, §5.2, §9.1): the values of the programs that assign a value to drop to a place that may hold one: §12.2 drops
-// the value the place held there, §3.5 evaluates the value first, then the place (its index once), §5.2 makes a variable moved whole usable
+// the value the place held there, §3.5 evaluates the place (its index once), then the value, §5.2 makes a variable moved whole usable
 // again by an assignment and an `inout` parameter writes the caller's place. Each shape is run in the interpreter, whose drop of a value that
 // is wrong would be an internal error; a test of `onsa_tests` (`overwrites_leave_no_buf`) runs these tests and finds every `Buf` made
 // dropped. The forms of the inputs of the design of W8-04 U5 (`ow.onsa`, `el.onsa`, `a1.onsa`, `a4.onsa`); every value is worked out by
@@ -230,8 +230,8 @@ test "an index of a `?`, the first, the second and the exit" {
   assert waits_at(1, None) == None
 }
 
-test "the value before the index, the index once" {
-  assert index_once(1) == 51
+test "the index once before the value" {
+  assert index_once(1) == 61
 }
 
 test "a value that reads the place it is assigned to" {

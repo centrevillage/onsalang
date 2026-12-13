@@ -18,7 +18,7 @@
 // spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
 //
 // # W8-07 U3f: the functions of the generator of W8-07 U1-U3/b `gen_place.py` of the seeds 1, 2 and 3 (20 functions each, the names with `_s<seed>`), kept as they are made. Each assigns `array.from_fn` to an element of an array,
-// # of a struct or of an `inout` parameter, whose index may read the place itself (§3.5: the right-hand side is evaluated before the place, its index too; §12.7: built in place without changing the value; §13.4).
+// # of a struct or of an `inout` parameter, whose index may read the place itself (§3.5: the place, its index too, is evaluated before the right-hand side; §12.7: built in place without changing the value; §13.4).
 // # The expected values are those of the compiler before W8-07 (its C), which builds the value apart and copies it: not worked out by hand. Each `test` block runs the same calls in the interpreter.
 //
 // [[test.host]]

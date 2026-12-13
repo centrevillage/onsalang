@@ -197,6 +197,12 @@ test "table_w 14.0" {
   assert fold(log, k, t, xs, g, h, ps, ws, p) == 484953
 }
 
+fn c1_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = p.a + set_to(inout p.a, k) + p.a
+  t = u
+  Ok(0)
+}
+
 test "table_w 14.1" {
   var log: U32 = 0
   var k: U32 = 0
@@ -207,21 +213,8 @@ test "table_w 14.1" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  t = set_to(inout ps[2].a, put2(inout [xs, h[k % 3][{
-    p.b = 3
-    k % 3
-  }]], next(inout k))) + ps[{
-    ws[{
-      p.b = g[k % 3][k % 3]
-      1
-    }].m = {
-      bump(inout g[2][k % 3])
-      xs[k % 3] = tick(inout log, 6)
-      set_wp(inout ws[k % 3], next(inout k))
-    }
-    next3(inout k)
-  }].b + ps[k % 3].b
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 374815
+  let _ = c1_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 414858
 }
 
 fn c2_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -655,7 +648,7 @@ fn c23() -> U32 {
 }
 
 test "table_w 14.23" {
-  assert c23() == 281984
+  assert c23() == 840613
 }
 
 test "table_w 14.24" {

@@ -368,7 +368,7 @@ fn c9() -> U32 {
 }
 
 test "borrow_w 36.9" {
-  assert c9() == 565226
+  assert c9() == 771012
 }
 
 test "borrow_w 36.10" {
@@ -442,7 +442,7 @@ fn c11() -> U32 {
 }
 
 test "borrow_w 36.11" {
-  assert c11() == 827171
+  assert c11() == 604849
 }
 
 fn c12() -> U32 {
@@ -479,7 +479,7 @@ fn c12() -> U32 {
 }
 
 test "borrow_w 36.12" {
-  assert c12() == 692955
+  assert c12() == 350351
 }
 
 fn c13() -> U32 {
@@ -520,7 +520,7 @@ test "borrow_w 36.14" {
     }], 5 + tick(inout log, 2))
   })
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 482725
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 262873
 }
 
 fn c15_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -670,7 +670,7 @@ test "borrow_w 36.21" {
     next(inout k)
   }) > 9) { 1 } else { 0 }) + first(ws[k % 3].ps[k % 3], next(inout k))
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 453473
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 274931
 }
 
 fn c22() -> U32 {

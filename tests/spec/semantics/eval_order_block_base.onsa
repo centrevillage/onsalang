@@ -328,7 +328,7 @@ pub fn in_local(c: U32) -> U32 {
   })[c].a
 }
 
-// The index of the place assigned to: the right side first, then the place, its block after it (§3.5).
+// The block in the destination index sets k to 1 before mkp reads it (§3.5).
 pub fn in_dest(c: U32, d: U32) -> U32 {
   var arr = [mkp(20), mkp(31)]
   var grid = [[mkp(40), mkp(50)], [mkp(60), mkp(70)]]
@@ -461,7 +461,7 @@ test "the base a block that declares a local" {
 }
 
 test "the base a block in the index of the place assigned to" {
-  assert in_dest(1, 0) == 541
+  assert in_dest(1, 0) == 141
 }
 
 test "the base a block whose value is an if" {

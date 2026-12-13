@@ -194,12 +194,12 @@ fn what_no_later_child_writes_stays_in_the_tree() {
 #[test]
 fn an_assignment_at_an_index_of_a_move_passes_v10() {
     let body = "  var hs = [mk(1), mk(2)]\n  let b = mk(n)\n  hs[i] = move b\n  hs[0].len()";
-    // An overwrite names its value first and its place of an index by an alias (W8-04 U5-1):
+    // An overwrite names its indexed place by an alias before its value (W8-04 U5-1):
     // the normalization adds no `__t`.
     let parts = [
         "let b: Buf[F32] = t.mk(n)",
-        "let __new: Buf[F32] = move b",
         "alias inout __to: Buf[F32] = hs[__index]",
+        "let __new: Buf[F32] = move b",
         "__to = move __new",
     ];
     let core = passes(&f(body), &["b"], &parts);

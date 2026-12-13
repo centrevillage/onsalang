@@ -417,7 +417,7 @@ fn c7() -> U32 {
 }
 
 test "aggarg_w 13.7" {
-  assert c7() == 172710
+  assert c7() == 435660
 }
 
 test "aggarg_w 13.8" {
@@ -529,7 +529,7 @@ test "aggarg_w 13.12" {
     }], p.b)
   }) > 15 { vbump(inout r) } else { tick(inout log, 4) })
   t = u
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 4692
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 30535
 }
 
 fn c13() -> U32 {
@@ -625,7 +625,7 @@ test "aggarg_w 13.17" {
     r.ws[k % 3].ps[next3(inout k)].a = next(inout k)
     next(inout k)
   } else { peek(inout log, ps[r.k % 3].a) })
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 262520
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 776698
 }
 
 fn c18_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -747,7 +747,7 @@ fn c22() -> U32 {
 }
 
 test "aggarg_w 13.22" {
-  assert c22() == 572015
+  assert c22() == 426799
 }
 
 fn c23_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -790,7 +790,7 @@ test "aggarg_w 13.24" {
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 482421
 }
 
-test "aggarg_w 13.25" {
+fn c25() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -801,12 +801,12 @@ test "aggarg_w 13.25" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let u = rowv([match mke(r.ws[next3(inout k)].ps[next3(inout k)].b, r.ws[k % 3].ps[next3(inout k)].a) { E.A(m6) => m6 + r.ws[7 / zero()].ps[r.k % 3].b, E.B(m7) => m7 + xs[nine()], E.C => next(inout g[next3(inout k)][next3(inout k)]) }, k, xs[nine()]], { //~ PANIC "aggarg_w 13.25" @241
-    g[7 / zero()][next3(inout k)] = next(inout g[boom(inout log, 9)][1])
-    xs[nine()]
-  })
-  t = u
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
+  t = rowv([ws[r.k % 3].ps[r.k % 3].a, 12 / nine(), next(inout xs[next3(inout k)])], vbump(inout r))
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "aggarg_w 13.25" {
+  assert c25() == 298688
 }
 
 fn c26_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -840,7 +840,7 @@ test "aggarg_w 13.26" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let _ = c26_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 624156
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 680327
 }
 
 fn c27() -> U32 {

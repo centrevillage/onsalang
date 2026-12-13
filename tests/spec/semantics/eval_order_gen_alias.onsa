@@ -191,7 +191,7 @@ test "alias 14.0" {
     set_wm(inout ws[next(inout k) % 3], 2)
   }
   t = q.a + u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 120822
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 955382
 }
 
 test "alias 14.1" {

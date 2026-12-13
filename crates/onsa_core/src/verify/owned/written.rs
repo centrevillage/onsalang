@@ -11,9 +11,9 @@ use crate::ir::*;
 use crate::walk::{Child, Of, loops};
 
 /// The roots `of` writes, each given, an alias resolved: of its child `c`,
-/// a place assigned, the places an `inout` argument writes
-/// ([`crate::alias::written`]); past its children (`None`), the local of a
-/// `Let` ([`alias::wrote`], the one reading of the intervals too). A `Move`
+/// the places an `inout` argument writes
+/// ([`crate::alias::written`]); past its children (`None`), the place
+/// assigned or the local of a `Let` ([`alias::wrote`], the one reading of the intervals too). A `Move`
 /// and a `Drop` change no tag: none.
 pub(in crate::verify) fn wrote(aliases: &Table, of: Of<'_>, c: Option<&Child<'_>>, each: &mut dyn FnMut(LocalId)) {
     let root = |l: LocalId| resolve(aliases, &Place::Local(l)).root();

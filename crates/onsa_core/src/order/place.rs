@@ -1,14 +1,12 @@
 //! The places of the normalization (W8-03 C3a2, memo 2.4 and 3.3): a place
-//! walked from its root step by step, the prefix of a step named, and the
-//! reads of a form left at the value of an assignment.
+//! walked from its root step by step, the prefix of a step named.
 
 use onsa_diag::Span;
 
 use super::{Pending, R, Rest, Walk, internal};
 use crate::effects::{self, Own};
-use crate::ir::{Expr, ExprKind, LocalId, Parts, Place, Stmt};
-use crate::paths;
-use crate::walk::{Child, Eval, Of, PlaceRole, Role, Shape, place_children, place_children_mut, shape};
+use crate::ir::{LocalId, Parts, Place, Stmt};
+use crate::walk::{Of, PlaceRole, place_children, place_children_mut};
 
 impl Walk<'_> {
     /// Place `p`, used as `role`, its prefixes named written through when
@@ -46,27 +44,5 @@ impl Walk<'_> {
         let (l, s) = self.named(ty, p, write, at);
         *b = Place::Local(l);
         Ok(s)
-    }
-
-    /// Of the value `x` of an assignment, a form left at the root (through
-    /// the blocks flattened), or a `Logic` the walk may make one (R4): the
-    /// places it reads, its arms too, counted at its head, as those of its
-    /// arms are let go when they put statements out (memo 1.4). Read
-    /// before the walk, so of what may be a form after it (`Shape::Logic`);
-    /// counting every value costs a walk of each (W8-03 C3b1, case B).
-    pub(super) fn recount(&mut self, x: &Expr) {
-        let mut v = x;
-        while let ExprKind::Block(b) = &v.kind {
-            let Some(x) = &b.value else { return };
-            v = x;
-        }
-        if matches!(shape(v), Shape::Form | Shape::Logic) {
-            let (mut reads, views) = (Vec::new(), |t| self.m.facts(t).views);
-            paths::reads(&self.alias, Child::Expr(v, Eval::Always, Role::Dest), &self.m.tys, &views, &mut |p| {
-                reads.push(p)
-            });
-            let reads: Vec<_> = reads.into_iter().map(|p| (p.and_then(|p| self.known(p)), true)).collect();
-            self.reads.extend(reads);
-        }
     }
 }

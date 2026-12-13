@@ -190,7 +190,7 @@ test "args 3.0" {
     tick(inout log, 5) + ws[next3(inout k)].m
   })
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 619632
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 439058
 }
 
 fn c1_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -256,6 +256,12 @@ test "args 3.3" {
   assert c3() == 763171
 }
 
+fn c4_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = mix(first(p, 2), 3, tick(inout log, 9))
+  t = u
+  Ok(0)
+}
+
 test "args 3.4" {
   var log: U32 = 0
   var k: U32 = 0
@@ -266,16 +272,8 @@ test "args 3.4" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let u = mix(if set_wp(inout ws[2], g[k % 3][k % 3]) > 26 { fill_s(inout h[k % 3][k % 3].slice(k % 3, 3), next(inout k)) } else { set_pa(inout p, next(inout k)) }, if (if (next(inout k) > 8) && (12 / nine() > 11) { 1 } else { 0 }) > 6 {
-    ps[k % 3].b = p.a
-    ws[k % 3].m = set_wp(inout ws[k % 3], 12 / nine())
-    12 / nine()
-  } else {
-    ws[next3(inout k)].ps[k % 3].b = ws[k % 3].ps[2].b
-    tick(inout log, 2)
-  }, first(ps[k % 3], next(inout k)))
-  t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 548175
+  let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 51161
 }
 
 test "args 3.5" {
@@ -293,7 +291,7 @@ test "args 3.5" {
     h[0][k % 3][next3(inout k)] = p.b
     5
   })
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 635824
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 582679
 }
 
 test "args 3.6" {

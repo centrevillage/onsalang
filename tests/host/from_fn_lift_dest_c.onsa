@@ -17,7 +17,7 @@
 // mode = "test"
 // spec = ["§3.5", "§5.3", "§6.1", "§9.1", "§12.7", "§13.4"]
 //
-// # W8-09 b3/t (spec §12.7: an aggregate that is built where it is read, `x = f(x)`, is built apart and copied, so the body reads the value before the assignment; §3.5: the right-hand side of an assignment is evaluated before the place;
+// # W8-09 b3/t (spec §12.7: an aggregate that is built where it is read, `x = f(x)`, is built apart and copied, so the body reads the value before the assignment; §3.5: the place of an assignment is evaluated before the right-hand side;
 // # §5.3: a closure reads what it captures, a captured variable is read only; §6.1: `return` leaves the anonymous function; §9.1: `?` leaves the innermost function; std `array.from_fn(f)` is `[f(0), ..., f(N - 1)]`; §13.4: the C gives the values of the interpreter).
 // # An anonymous function written in the call of `array.from_fn` whose body has a `return` or a `?` is a body with an exit (the C back end makes it a function of its own). Here the destination of the assignment is captured by the body:
 // # `ys = array.from_fn(fn(i) { ... ys[...] ... })`. The body reads the old `ys` for every element, also the elements after the first that is written (the new value is put into `ys` after the last element). The rows: `dest_local` a local; `dest_expanded` the same without an exit;

@@ -240,7 +240,7 @@ test "alias_w 32.2" {
     next(inout k)
   }
   t = q + u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 484010
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 101958
 }
 
 fn c3() -> U32 {
@@ -373,7 +373,7 @@ fn c7() -> U32 {
 }
 
 test "alias_w 32.7" {
-  assert c7() == 127196
+  assert c7() == 890304
 }
 
 fn c8() -> U32 {
@@ -460,7 +460,7 @@ test "alias_w 32.10" {
   }][1]
   let u = set_to(inout g[next3(inout k)][next3(inout k)], next(inout k) + tick(inout log, 8))
   t = q + u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 798056
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 170437
 }
 
 test "alias_w 32.11" {
@@ -579,7 +579,7 @@ fn c15() -> U32 {
 }
 
 test "alias_w 32.15" {
-  assert c15() == 70203
+  assert c15() == 439154
 }
 
 fn c16_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -702,7 +702,27 @@ test "alias_w 32.20" {
   assert fold(log, k, t, xs, g, h, ps, ws, p) == 0
 }
 
-fn c21() -> U32 {
+fn c21_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let q = h[{
+    bump(inout ws[next3(inout k)].ps[k % 3].b)
+    1
+  }][1][k % 3]
+  let u = {
+    ps[{
+      put_a(inout p, 77)
+      ws[k % 3].ps[k % 3].b % 3
+    }].b = h[{
+      bump(inout ws[next3(inout k)].ps[k % 3].b)
+      g[k % 3][1] = k
+      4 % 3
+    }][k % 3][1]
+    ws[1].m
+  }
+  t = q + u
+  Ok(0)
+}
+
+test "alias_w 32.21" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -712,66 +732,8 @@ fn c21() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let q = xs[{
-    p.b = set_p(inout ps[{
-      p.a = next(inout k)
-      k % 3
-    }], 4)
-    next3(inout k)
-  }]
-  let u = {
-    h[{
-      g[k % 3][0] = tick(inout log, 6)
-      k % 3
-    }][{
-      g[next3(inout k)][2] = k
-      let _ = next(inout k)
-      2
-    }][k % 3] = {
-      ws[k % 3].m = next(inout k)
-      tick(inout log, 7)
-    }
-    p.a = {
-      ws[2].m = ps[next3(inout k)].a
-      rowv(g[{
-        bump(inout p.b)
-        0
-      }], next(inout k))
-    }
-    {
-      ws[2].ps[{
-        if ws[k % 3].ps[k % 3].b > 25 {
-          g[1][next3(inout k)] = 12 / nine()
-        } else {
-          h[2][0][2] = ps[1].b
-        }
-        1
-      }].b = {
-        xs[2] = k
-        ps[0].a = ws[k % 3].ps[k % 3].b
-        h[1][{
-          if next(inout k) > 28 {
-            ws[k % 3].ps[next3(inout k)].b = tick(inout log, 5)
-          } else {
-            ws[k % 3].m = next(inout k)
-          }
-          k % 3
-        }][k % 3]
-      }
-      ps[1].b = 4
-      {
-        bump(inout p.b)
-        p.a = p.a
-        set_wm(inout ws[k % 3], next(inout k))
-      }
-    }
-  }
-  t = q + u
-  fold(log, k, t, xs, g, h, ps, ws, p)
-}
-
-test "alias_w 32.21" {
-  assert c21() == 623425
+  let _ = c21_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 679706
 }
 
 fn c22_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -802,7 +764,7 @@ test "alias_w 32.22" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c22_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 732188
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 380131
 }
 
 fn c23() -> U32 {

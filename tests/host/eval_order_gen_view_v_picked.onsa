@@ -32,7 +32,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c1"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 606323 },
+//   { call = "fn", args = {}, status = 0, result = 921070 },
 // ]
 //
 // [[test.host]]
@@ -48,7 +48,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c3"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 768789 },
+//   { call = "fn", args = {}, status = 0, result = 602960 },
 // ]
 //
 // [[test.host]]
@@ -64,7 +64,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c5"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 99780 },
+//   { call = "fn", args = {}, status = 1, panic_message = "boom", panic_line = 220 },
 // ]
 //
 // [[test.host]]
@@ -80,7 +80,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c7"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 399981 },
+//   { call = "fn", args = {}, status = 0, result = 307768 },
 // ]
 //
 // [[test.host]]
@@ -96,7 +96,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c9"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 375272 },
+//   { call = "fn", args = {}, status = 0, result = 508319 },
 // ]
 //
 // [[test.host]]
@@ -112,7 +112,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c11"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 813069 },
+//   { call = "fn", args = {}, status = 0, result = 174501 },
 // ]
 //
 // [[test.host]]
@@ -136,7 +136,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_v_picked.c14"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 312160 },
+//   { call = "fn", args = {}, status = 0, result = 515352 },
 // ]
 //
 // [[test.host]]
@@ -483,17 +483,11 @@ pub fn c3() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  ps[{
-    for _ in 0 ..< 2 {
-      ws[2].ps[next3(inout k)].b = 5
-    }
-    next3(inout k)
-  }].b = (if next(inout k) > 14 { ws.slice(0, 2) } else { ws.slice(0, 2) })[{
-    for _ in 0 ..< 2 {
-      ps[k % 3].b = k
-    }
-    0
-  }].ps[vbump(inout r) % 3].a + set_to(inout ws[0].ps[k % 3].a, peek(inout log, r.ws[k % 3].m))
+  var n: U32 = 0
+  while ps.slice(1, 3)[(if k > 4 { return fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) } else { 4 }) % 3 % 2].b + set_to(inout ps[r.k % 3].b, vnext(inout r)) + n < 19 {
+    n = n + 1
+  }
+  t = n
   fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
 }
 
@@ -526,10 +520,15 @@ pub fn c5() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  r.ws[next3(inout k)].m = ws.slice(1, 3)[r.k % 3 % 2].ps[vnext(inout r) % 3].a + ({
-    ws[next3(inout k)].ps[k % 3].a = 2
-    3
-  })
+  let u = ({
+    h[1] = [[next(inout r.ws[k % 3].ps[k % 3].a), next(inout k), boom(inout log, 9)], [7 / zero(), 7 / zero(), 12 / nine()], [peek(inout log, g[k % 3][1]), tick(inout log, 3), r.ws[r.k % 3].ps[r.k % 3].a]]
+    h[k % 3][vnext(inout r) % 3][7 / zero()] = h[r.k % 3][next3(inout k)].slice(0, 3)[7 / zero()]
+    4
+  }) + h[0].slice(0 + ((12 / nine()) % 1), 3)[next3(inout k)][({
+    bump(inout k)
+    k
+  }) % 3]
+  t = u
   fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
 }
 

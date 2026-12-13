@@ -258,11 +258,6 @@ impl Seen {
     pub fn since(&self, m: SeenMark, l: LocalId) -> bool {
         self.at.get(l.0 as usize).is_some_and(|&at| at as usize > m.decls)
     }
-
-    /// Whether a local is declared since `m`.
-    pub fn declared(&self, m: SeenMark) -> bool {
-        self.decls.len() > m.decls
-    }
 }
 
 /// The places child `c` writes, each once to `f`: of a statement

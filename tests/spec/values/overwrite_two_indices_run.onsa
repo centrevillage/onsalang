@@ -4,8 +4,8 @@
 // spec = ["§12.2", "§3.5", "§5.2"]
 
 // W8-04 U5-1/i-fix1 (§12.2, §3.5, §5.2): the values of the programs that assign a value to drop to a place of two or more indices, none
-// shown in range: §12.2 drops the value the place held there, once, §3.5 evaluates the value first, then the place (each index once, the
-// outer before the inner) and reports the first panic of that order. The places of an element of an element, of a field of one, of a whole
+// shown in range: §12.2 drops the value the place held there, once, §3.5 evaluates the place first (each index once, the
+// outer before the inner), then the value, and reports the first panic of that order. The places of an element of an element, of a field of one, of a whole
 // struct, of an element of a field of an element, of three indices, through an `inout` parameter and an instance of a generic, of indices
 // with effects, an `if`, a `return` and a `?`. A test of `onsa_tests` (`overwrites_leave_no_buf`) runs these tests and finds every `Buf`
 // made dropped; every value is worked out by hand.
@@ -134,9 +134,9 @@ fn effects(n: U32) -> U32 uses {Alloc} {
   digits(xs) * 10 + j
 }
 
-test "the value is made before the two indices, each of an effect, and each index once" {
-  assert effects(5) == 52342
-  assert effects(9) == 92342
+test "the value is made after the two indices, each of an effect, and each index once" {
+  assert effects(5) == 72342
+  assert effects(9) == 112342
 }
 
 fn branch(i: U32, c: Bool) -> U32 uses {Alloc} {
@@ -157,7 +157,7 @@ fn ret(i: U32, c: Bool) -> Option[U32] uses {Alloc} {
   Some(digits(xs))
 }
 
-test "an index that returns after the value is made" {
+test "an index that returns before the value is made" {
   assert ret(0, false) == Some(1934)
   assert ret(0, true) == None
   assert ret(1, true) == None
@@ -169,16 +169,16 @@ fn q(o: Option[U32], i: U32) -> Option[U32] uses {Alloc} {
   Some(digits(xs))
 }
 
-test "an index of a ? after the value is made" {
+test "an index of a ? before the value is made" {
   assert q(Some(1), 1) == Some(1239)
   assert q(Some(0), 0) == Some(9234)
   assert q(None, 1) == None
 }
 
-test "the panic of the value is reported before two indices out of range" {
+test "the first index out of range is reported before the value" {
   var xs = grid()
   let (i, j, z): (U32, U32, U32) = (9, 8, 0)
-  xs[i][j] = mkdz(z) //~ PANIC "the panic of the value is reported before two indices out of range" @14
+  xs[i][j] = mkdz(z) //~ PANIC "the first index out of range is reported before the value" @3
   assert digits(xs) == 1234
 }
 

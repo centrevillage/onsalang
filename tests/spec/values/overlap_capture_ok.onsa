@@ -10,8 +10,8 @@
 // reads (`two(fn … xs …, fn … xs …)`, `both(fn … xs …, xs)`); a borrowed parameter or `self` that is captured; the
 // captured variable that is another variable than the one written (another array, a binding of the closure, a variable that
 // the block of the argument declares); a Copy binding of a match arm, "束縛した時点の値で、重ならない" (§5.2); a change
-// written inside the same argument before the closure ("他の引数の中でない"); the destination of an assignment, which is
-// not an argument (§3.5 "代入は右辺を先に評価"); a change in the expression of the callee ("呼び先の式 ... その中の変更は
+// written inside the same argument before the closure ("他の引数の中でない"); a read of the destination of an assignment,
+// allowed by §5.2; a change in the expression of the callee ("呼び先の式 ... その中の変更は
 // 窓の外", §3.5); a function value that is a parameter, which is called with an argument that writes (the closure it holds
 // belongs to the caller, where the call is the one to check); a closure that captures nothing; a closure that captures
 // the variable by a copy `let old = xs` written before (the way the decision S-1305 gives to write it). The values that

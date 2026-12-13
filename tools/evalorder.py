@@ -3,11 +3,11 @@
 
 A case is a small program: a position of the grid (an operand, an argument, a place that is assigned, a condition ...) filled with forms (a read, a
 checked index, a call that writes a scalar, a field, a whole value or a view, a panic, an exit). One tree gives the Onsa text and, run by `Run`, the
-state at the end (or the first panic, found by a mark put in the text) in the order of §3.5: left to right, the right-hand side of an assignment before
-its place (the indices from the left, each checked as it is read), all the arguments before the call, a short circuit, only the arm taken.
+state at the end (or the first panic, found by a mark put in the text) in the order of §3.5: left to right, the place of an assignment
+(the indices from the left, each checked as it is read) before its right-hand side, all the arguments before the call, a short circuit, only the arm taken.
 The expected value is of the oracle, never of an output of the compiler. `check` writes the placed cases again from the seeds of `PLACED`.
 
-An `inout` window that sema rejects (E0702, §5.2, S-1275) is kept out when a case is built (`legal`, a coarse model: by the name of the root);
+The windows of §5.2 (E0702, S-1275, S-1295) are checked by path when a case is built (`legal`, a coarse model);
 `sweep` tells what sema still rejects. The cases that C runs (`--host`) are the ones without a panic and the ones with two panics (the status is 1, the message and
 the line of the first: `panic_message`, `panic_line`, of `MESSAGE` and of the line of its mark).
 The Onsa functions that the cases call are in `tools/evalorder_prelude.onsa`; `fold` there and `fold` here are the same sum.
@@ -162,15 +162,26 @@ class Run:
         s.steps = 0  # the bodies of the loops that were run
         s.again = again  # not §3.5: the end of a `for` is read again before each iteration (`matters`: a case that this gives another value for is about the end being read once)
 
-    def cell(s, pl):  # (container, key) of a place: the indices read from the left, each checked as it is read
+    def keys(s, pl):  # the keys of a place: the indices read from the left, each checked as it is read
         _, root, steps = pl
         c, key = s.st[root] if root == "q" else (s.st, root)
+        out = [key]
         for step in steps:
             c = c[key]
             key = step[1] if step[0] == "f" else s.ev(step[1])
             if step[0] == "i" and not 0 <= key < len(c):
                 raise Panic(step[2])
+            out.append(key)
+        return out
+
+    def at(s, pl, keys):  # (container, key) of a place whose keys were read, in the containers as they are now
+        c, key = s.st[pl[1]] if pl[1] == "q" else (s.st, pl[1])
+        for k in keys[1:]:
+            c, key = c[key], k
         return c, key
+
+    def cell(s, pl):  # (container, key) of a place: the indices read from the left, each checked as it is read
+        return s.at(pl, s.keys(pl))
 
     def base(s, b):
         """The window (the array, the first index, the end) that a base is: a slice is a window of the array of its base (the place itself, not a copy), `if` and `match` take
@@ -377,9 +388,10 @@ class Run:
                 st[x[1]] = s.ev(x[2]) if k == "let" else x[2]
             elif k == "letb":
                 st[x[1]] = s.cond(x[2])
-            elif k == "asg":
+            elif k == "asg":  # the place's indices and checks, the value, then the write where the place is now (§3.5)
+                keys = s.keys(x[1])
                 v = s.ev(x[2])
-                c, key = s.cell(x[1])
+                c, key = s.at(x[1], keys)
                 c[key] = v
             elif k in ("call", "disc"):  # a call alone as a statement, `let _ = <value>`
                 s.ev(x[1])
@@ -766,8 +778,11 @@ def held(e):  # the paths that a plain place held as an argument names: a read, 
 def legal(case):
     """No window of §3.5/§5.2 is broken, by the paths of the places: in a call, an argument that holds a place (an `inout` or borrowed place, or a
     plain place read) is not written by another argument, and an `inout` place is not read as a plain place by another; an index does not write
-    its base (S-1275); the places of a planar literal do not overlap."""
+    its base (S-1275); the right-hand side may read an indexed destination but may not write it (S-1295);
+    the places of a planar literal do not overlap."""
     for n in nodes(case["stmts"]):
+        if n[0] == "asg" and any(step[0] == "i" for step in n[1][2]) and clash(tpaths(n[1]), writes(n[2])):
+            return False
         if n[0] == "peek" and clash({("log",)}, writes(n[1])):  # `inout log` and an index that writes `log`
             return False
         if n[0] in ("mix", "mke", "apl", "wr", "bor", "view"):

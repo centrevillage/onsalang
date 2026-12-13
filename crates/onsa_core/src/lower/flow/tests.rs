@@ -585,10 +585,9 @@ fn the_stage_of_an_event_takes_the_time_of_its_position() {
 }
 
 /// §11.11, S-1251: a tick whose runs of an `.up~` give several events gives
-/// them in an array, one place each in the order they came (made there
-/// through an alias, S-1264's P2; at `__n & (N − 1)`, proved in range,
-/// S-1298), a `None` of the source taking none; the
-/// caller runs the stage of each after the whole work of the callee, in their
+/// them in an array, made directly in their places in order (S-1264's P2,
+/// at `__n & (N − 1)`, proved in range, S-1298). A `None` of the source
+/// takes no place. The caller runs the stage of each after the callee, in their
 /// order. The stage of an event gives one.
 #[test]
 fn a_tick_gives_several_events_in_an_array_in_their_order() {
@@ -606,8 +605,7 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             "let __n: U32 = 0:U32",
             "for __j",
             "Some => {",
-            "alias inout __gave: std.core.Option__U32 = __out[known (__n & 1:U32)]",
-            "__gave = t.two.__ev_0(inout s, payload(__event, Some, 0))\n",
+            "__out[known (__n & 1:U32)] = t.two.__ev_0(inout s, payload(__event, Some, 0))\n",
             "__n = (__n + 1:U32)",
             "_ => {",
         ],
@@ -615,6 +613,7 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
     let e = event_fn(f, "two.__ev_0");
     in_order(&e, &["-> std.core.Option__U32", "__out = t.two.__ev_1(inout s, payload(__event, Some, 0))"]);
     let t = event_fn(f, "four.__tick");
+    assert!(!t.contains("let __t"), "{t}");
     let events = "let __events: [std.core.Option__U32; 2] = t.two.__tick(inout s.0)";
     in_order(
         &t,
@@ -624,8 +623,7 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             events,
             "for __i",
             "= __events[known __i]",
-            "alias inout __gave: std.core.Option__U32 = __out[known (__n & 3:U32)]",
-            "__gave = t.four.__ev_0(",
+            "__out[known (__n & 3:U32)] = t.four.__ev_0(",
         ],
     );
     let t = event_fn(f, "f.__tick");
@@ -653,7 +651,7 @@ fn the_place_of_the_next_event_is_masked_in_an_array_of_a_power_of_two() {
 flow w3() -> U32 at event { Some(jv~().up~(8).when~(sample_tick() % 3 == 0)) }
 pub flow f() -> U32 at sample { cnt~(w3~()) }";
     let t = event_fn(f, "w3.__tick");
-    let at = "alias inout __gave: std.core.Option__U32 = __out[known (__n & 7:U32)]";
+    let at = "__out[known (__n & 7:U32)] = t.w3.__ev_0(";
     in_order(&t, &["-> [std.core.Option__U32; 8]", "let __n: U32 = 0:U32", at, "__n = (__n + 1:U32)"]);
     use crate::ir::*;
     let (mut tys, span) = (Types::default(), onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0));

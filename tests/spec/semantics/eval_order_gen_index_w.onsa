@@ -263,7 +263,7 @@ fn c2() -> U32 {
 }
 
 test "index_w 39.2" {
-  assert c2() == 505970
+  assert c2() == 708201
 }
 
 fn c3() -> U32 {
@@ -312,7 +312,7 @@ test "index_w 39.4" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 646317
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 80763
 }
 
 test "index_w 39.5" {
@@ -437,7 +437,7 @@ test "index_w 39.9" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c9_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 950139
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 712346
 }
 
 fn c10() -> U32 {
@@ -761,7 +761,7 @@ fn c23() -> U32 {
 }
 
 test "index_w 39.23" {
-  assert c23() == 208322
+  assert c23() == 202307
 }
 
 fn c24_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -787,7 +787,7 @@ test "index_w 39.24" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c24_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 461025
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 746227
 }
 
 fn c25() -> U32 {
@@ -844,7 +844,7 @@ test "index_w 39.27" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   t = p.a + put2(inout [g[{
-    h[next3(inout k)][nine()][nine()] = g[nine()][7 / zero()] //~ PANIC "index_w 39.27" @41
+    h[next3(inout k)][nine()][nine()] = g[nine()][7 / zero()] //~ PANIC "index_w 39.27" @5
     p.b = 7 / zero()
     nine()
   }], xs], p.a)

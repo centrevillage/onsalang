@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.2"]
+
+// S-1295: an assignment evaluates its place first (§3.5), so a move in the index takes effect before a read in the value.
+struct P { a: U32, b: U32 }
+
+fn eat(move b: Buf[U32]) -> U32 uses {Alloc} { b.len() }
+
+fn moved(inout xs: [U32; 4], move b: Buf[U32]) uses {Alloc} {
+  xs[eat(move b)] = b.len() //~ E0704
+}
+
+fn moved_field(inout xs: [P; 4], move b: Buf[U32]) uses {Alloc} {
+  xs[eat(move b)].a = b.len() //~ E0704
+}
+
+fn moved_nested(inout xs: [[U32; 4]; 2], move b: Buf[U32]) uses {Alloc} {
+  xs[0][eat(move b)] = b.len() //~ E0704
+}

@@ -4,7 +4,7 @@
 // spec = ["§3.5"]
 
 // W8-03 C3a2 (H1 of the break side and of the advisor): the value of an assignment is a block that ends in a literal reading the place assigned (a field, an element,
-// through a statement of the block or an element made apart), so the literal is made before it is stored. Derived from §3.5: the value before the place, the place after.
+// through a statement of the block or an element made apart), so the literal is made before it is stored. Derived from §3.5: the place first, then the value, then the write.
 
 pub struct P {
   x: U32,

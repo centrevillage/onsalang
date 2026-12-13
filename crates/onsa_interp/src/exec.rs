@@ -144,6 +144,12 @@ impl<'m> Interp<'m> {
 
     #[inline(never)]
     fn exec_assign(&self, f: &mut Frame, p: &Place, e: &Expr, span: Span) -> R<()> {
+        // Only an indexed place needs evaluation before the value (§3.5).
+        if p.indexed() {
+            let r = self.resolve_place(f, p, span)?;
+            let v = self.eval(f, e)?;
+            return self.write(&r, v, span);
+        }
         let v = self.eval(f, e)?;
         // A whole local gone (moved or dropped) is defined again, as by a
         // `let`; one taken by a path is whole again.

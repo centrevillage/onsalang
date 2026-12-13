@@ -346,3 +346,11 @@ fn a_drop_of_a_pick_writes_each_alt() {
     let z = |i| Some(Path { root: LocalId(Z), steps: vec![Step::Field(i)] });
     assert_eq!(written, [z(0), z(1)]);
 }
+
+#[test]
+fn v35_rejects_an_assignment_to_the_choice_of_a_pick_in_its_value() {
+    let a = alias(A, pick(C, vec![fld(at(P), 0), fld(at(P), 1)]));
+    let b = Block { stmts: vec![a], value: Some(Box::new(local(A))) };
+    let value = Expr::new(Types::U32, sp(), ExprKind::Block(b));
+    rejected(&body(vec![st(StmtKind::Assign(at(C), value))]), Rule::V35, "the choice of a `Pick` written past it");
+}

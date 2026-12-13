@@ -254,11 +254,11 @@ test "the second element of an array literal panics when the first does not" {
   assert a[0] == 0
 }
 
-test "a panic of the right-hand side is reported before an index of the place that is out of range" {
+test "an index out of range panics before the right-hand side" {
   let z: I32 = 0
   let i: U32 = 9
   var ys: [I32; 4] = [0, 0, 0, 0]
-  ys[i] = boom(z)   //~ PANIC "a panic of the right-hand side is reported before an index of the place that is out of range" @11
+  ys[i] = boom(z)   //~ PANIC "an index out of range panics before the right-hand side" @3
   assert ys[0] == 0
 }
 
@@ -288,31 +288,31 @@ test "a nested read through a field takes the indices where they are written" {
   assert k == 2
 }
 
-test "an assignment to a nested element runs the right-hand side, then the indices from the left" {
+test "an assignment to a nested element runs the indices from the left, then the right-hand side" {
   var log: U32 = 0
   var grid: [[U32; 4]; 4] = [[0; 4]; 4]
   grid[idx(inout log, 1, 1)][idx(inout log, 2, 2)] = tick(inout log, 3)
-  assert log == 312
+  assert log == 123
   assert grid[1][2] == 3
   assert grid[2][1] == 0
 }
 
-test "an assignment to three nested elements runs the right-hand side first" {
+test "an assignment to three nested elements runs the indices first" {
   var k: U32 = 0
   var cube: [[[U32; 5]; 5]; 5] = [[[0; 5]; 5]; 5]
   cube[next(inout k)][next(inout k)][next(inout k)] = next(inout k)
-  assert cube[2][3][4] == 1
-  assert cube[1][2][3] == 0
+  assert cube[2][3][4] == 0
+  assert cube[1][2][3] == 4
   assert cube[4][3][2] == 0
   assert k == 4
 }
 
-test "an assignment through a field between two indices runs the right-hand side first" {
+test "an assignment through a field between two indices runs the indices first" {
   var k: U32 = 0
   var w = World { cells: [Cell { vals: [0; 4] }, Cell { vals: [0; 4] }, Cell { vals: [0; 4] }] }
   w.cells[next(inout k)].vals[next(inout k)] = next(inout k)
-  assert w.cells[2].vals[3] == 1
-  assert w.cells[1].vals[2] == 0
+  assert w.cells[2].vals[3] == 0
+  assert w.cells[1].vals[2] == 3
   assert k == 3
 }
 

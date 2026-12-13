@@ -446,7 +446,7 @@ enum Pos {
     WhileCond,
     /// `xs[I] = 2`
     Dest,
-    /// `xs[I] = bump(inout k)`: the right-hand side is evaluated first (§3.5).
+    /// `xs[I] = bump(inout k)`: the place is evaluated first, then the right-hand side (§3.5).
     DestBump,
     /// `ws[I].f = 2`
     FieldDest,
@@ -536,8 +536,9 @@ impl Form {
                 once(e, sm)
             }
             Pos::DestBump => {
+                once(e, sm)?;
                 e.k += 1;
-                once(e, sm)
+                Ok(())
             }
             Pos::MatchArm => {
                 if e.v[0] % 3 != 1 {

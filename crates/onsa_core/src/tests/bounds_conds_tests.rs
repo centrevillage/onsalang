@@ -164,7 +164,8 @@ fn an_index_below_the_length_of_its_span_is_proved() {
         assert!(spans(body, *n), "{body}");
     }
     let d = crate::dump::dump_item(&crate::tests::core(&span_src(forms[1].0)), "t.f");
-    assert!(d.contains("xs[known k] = __t") && d.contains("U32 = xs[known k]"), "{d}");
+    // The place first (§3.5): the alias of the place written and the read in the value, both known.
+    assert!(d.contains("alias inout __r: U32 = xs[known k]") && d.matches(": U32 = xs[known k]").count() == 2, "{d}");
 }
 
 /// The forms of spans that keep their index: the length of another span,

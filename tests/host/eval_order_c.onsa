@@ -111,31 +111,31 @@
 //   { call = "fn", args = {}, status = 0, result = 72 },
 // ]
 //
-// # `grid[idx(1, 1)][idx(2, 2)] = tick 3`: the right-hand side first, then the indices from the left: the log is 312, grid[1][2] = 3 and grid[2][1] = 0: 312 * 100 + 3 * 10 + 0.
+// # The indices log 1 and 2, then tick logs 3. The result is 123 * 100 + 3 * 10.
 // [[test.host]]
-// name = "c: an assignment to a nested element runs the right-hand side, then the indices from the left"
+// name = "c: an assignment to a nested element runs the indices from the left, then the right-hand side"
 // target = "host"
 // fn = "eval_order_c.assign_logged"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 31230 },
+//   { call = "fn", args = {}, status = 0, result = 12330 },
 // ]
 //
-// # `cube[next][next][next] = next` from k = 0: the right-hand side is 1, the indices are 2, 3, 4 and k is 4: cube[2][3][4] = 1, cube[1][2][3] = 0, cube[4][3][2] = 0: 1 * 1000 + 0 + 0 + 4.
+// # The indices are 1, 2, 3. The fourth call stores 4 in cube[1][2][3], giving 4 * 100 + 4.
 // [[test.host]]
-// name = "c: an assignment to three nested elements runs the right-hand side first"
+// name = "c: an assignment to three nested elements runs the indices first"
 // target = "host"
 // fn = "eval_order_c.assign_cube"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 1004 },
+//   { call = "fn", args = {}, status = 0, result = 404 },
 // ]
 //
-// # `w.cells[next].vals[next] = next` from k = 0: the right-hand side is 1, the indices are 2 and 3, k is 3: cells[2].vals[3] = 1, cells[1].vals[2] = 0: 1 * 100 + 0 * 10 + 3.
+// # The indices are 1, 2. The third call stores 3 in cells[1].vals[2], giving 3 * 10 + 3.
 // [[test.host]]
-// name = "c: an assignment through a field between two indices runs the right-hand side first"
+// name = "c: an assignment through a field between two indices runs the indices first"
 // target = "host"
 // fn = "eval_order_c.assign_field"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 103 },
+//   { call = "fn", args = {}, status = 0, result = 33 },
 // ]
 
 fn tick(inout log: U32, d: U32) -> U32 {

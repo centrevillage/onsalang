@@ -259,6 +259,11 @@ impl<'a> V<'a> {
             }
             self.alias_named(*l, p);
         }
+        if let StmtKind::Assign(p, _) = &s.kind {
+            self.owned_place(Of::Stmt(s), p, PlaceRole::Write)?;
+            self.alias_chain(|t| Some(Path::of_place(t, p)));
+            self.alias_used(p.root(), true)?;
+        }
         if let Some(p) = stmt_written(s) {
             self.alias_assigned(p)?;
         }
@@ -298,7 +303,7 @@ impl<'a> V<'a> {
         self.expr_end(e, here, form)?;
         match e.kind {
             ExprKind::Local(l) => {
-                self.alias_used(l)?;
+                self.alias_used(l, true)?;
                 self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
@@ -325,7 +330,7 @@ impl<'a> V<'a> {
         self.place_here(p, role)?;
         self.place_end(p)?;
         match p {
-            Place::Local(l) => self.alias_used(*l),
+            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write),
             Place::Field(..) | Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => Ok(()),
         }
     }
@@ -447,7 +452,9 @@ impl<'a> V<'a> {
             Child::Place(p, role) => {
                 self.pick_place(of, p, role)?;
                 self.place(p, role)?;
-                if !matches!(of, Of::Place) {
+                // An index needs its root now too. A field alone may be
+                // written through a root restored by the value.
+                if !matches!(of, Of::Place) && (role != PlaceRole::Write || p.indexed()) {
                     self.owned_place(of, p, role)?;
                 }
                 false

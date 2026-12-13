@@ -62,10 +62,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// The C lvalue of `d`, written in its parts ([`Self::build`],
     /// `build_into`): a place whose text checks or computes an index named
     /// once (`T* p = &…;`, W8-03's B5), its check run once and its index
-    /// read before a part is written. Named before the value is made, as
-    /// §3.5 has it after: the value writes no place an index reads (V-30),
-    /// has no effect when the place has one (V-10), and writes `d` only
-    /// once it is named.
+    /// read before a part is written (§3.5). The value writes no place an
+    /// index reads (V-30) and has no effect when the place has one (V-10).
     pub(super) fn written_apart(&mut self, (target, ty, place): Dest<'_>) -> String {
         match place {
             Some(p) if !simple(p) => {
@@ -93,8 +91,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// order written, which is Core's (V-10): one of `set` built apart again,
     /// another assigned ([`Self::assign_value`]). A `Repeat` is a loop of
     /// its element, evaluated once (§3.5).
-    // SPEC-GAP(S-1266): an element that panics leaves the parts before it
-    // written: the value of the place after a panic is not promised.
+    /// A panic may leave earlier parts written: §9.2 promises no value
+    /// for places written by the interrupted call.
     fn fill(&mut self, target: &str, e: &Expr, set: &Apart) -> R<()> {
         let base = (target.to_string(), false);
         let parts: Vec<(String, &Expr)> = match &e.kind {

@@ -12,7 +12,7 @@
 //! node that writes at a position of a tree goes to a `let __t` before.
 //!
 //! A place is walked step by step (`place.rs`), and an assignment as the
-//! node of its value and its place. The right operand of a `Logic` is
+//! node of its place and its value. The right operand of a `Logic` is
 //! walked at the root of an arm, made an `IfExpr` where it needs one (R4),
 //! and the condition of a `while` in a head, made a `while true` where it
 //! puts statements out, with flags of the jumps in it (`cond.rs`). A Core
@@ -206,7 +206,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Statement `s`, after the statements it puts out. Of an assignment,
-    /// the node of its value and its place (memo 2.4), (DST); of it and of a
+    /// the node of its place and its value (memo 2.4), (DST); of it and of a
     /// `Drop`, what it writes ([`stmt_written`], V-21's and V-29's reading),
     /// of its place before its prefixes are named. A block of `()`
     /// evaluated for its effects leaves nothing. A jump leaves past the
@@ -227,8 +227,7 @@ impl<'a> Walk<'a> {
             // A `Drop` ends its place's value: a read before it is named (W8-04 U8, N1).
             _ => (true, stmt_written(&s).map(|p| Path::of_place(&self.alias, p))),
         };
-        let assign = matches!(&s.kind, StmtKind::Assign(p, _) if p.indexed());
-        let (mut stands, head) = (Vec::new(), Head { write, assign, ..Head::at(s.span) });
+        let (mut stands, head) = (Vec::new(), Head { write, ..Head::at(s.span) });
         stmt_children(&s, &mut |c| stands.push(node::standing(Of::Stmt(&s), &c, false, &self.m.tys)));
         let (mut kids, mut pending) = (Vec::new(), Pending::default());
         stmt_children_mut(&mut s, &mut |c| kids.push(c));

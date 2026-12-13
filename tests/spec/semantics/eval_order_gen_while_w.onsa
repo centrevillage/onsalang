@@ -212,7 +212,7 @@ test "while_w 3.0" {
     }
   }
   t = n
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 541849
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 962857
 }
 
 fn c1() -> U32 {
@@ -248,7 +248,7 @@ fn c1() -> U32 {
 }
 
 test "while_w 3.1" {
-  assert c1() == 562595
+  assert c1() == 400137
 }
 
 test "while_w 3.2" {
@@ -317,7 +317,7 @@ fn c3() -> U32 {
 }
 
 test "while_w 3.3" {
-  assert c3() == 527078
+  assert c3() == 683110
 }
 
 fn c4() -> U32 {
@@ -557,7 +557,7 @@ test "while_w 3.11" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c11_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 158767
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 563241
 }
 
 test "while_w 3.12" {
@@ -582,10 +582,19 @@ test "while_w 3.12" {
     n = n + 1
   }
   t = n
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 144807
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 673147
 }
 
-fn c13() -> U32 {
+fn c13_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  while next(inout k) + p.a + n < 6 {
+    n = n + 1
+  }
+  t = n
+  Ok(0)
+}
+
+test "while_w 3.13" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -595,23 +604,8 @@ fn c13() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  var n: U32 = 0
-  while ({
-    ws[k % 3].m = 3
-    first(ps[k % 3], next(inout k))
-  }) + n < 6 {
-    n = n + 1
-    ws[0].ps[k % 3].b = {
-      ws[next3(inout k)].ps[next(inout k) % 3].b = p.b
-      tick(inout log, 7)
-    }
-  }
-  t = n
-  fold(log, k, t, xs, g, h, ps, ws, p)
-}
-
-test "while_w 3.13" {
-  assert c13() == 267468
+  let _ = c13_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 268096
 }
 
 test "while_w 3.14" {
@@ -702,7 +696,7 @@ test "while_w 3.17" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c17_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 933206
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 220737
 }
 
 test "while_w 3.18" {
@@ -751,7 +745,7 @@ fn c19() -> U32 {
 }
 
 test "while_w 3.19" {
-  assert c19() == 67719
+  assert c19() == 889135
 }
 
 test "while_w 3.20" {
@@ -898,7 +892,7 @@ fn c23() -> U32 {
 }
 
 test "while_w 3.23" {
-  assert c23() == 47923
+  assert c23() == 485104
 }
 
 test "while_w 3.24" {
@@ -928,7 +922,7 @@ test "while_w 3.24" {
     p.a = 3
   }
   t = n
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 933204
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 108750
 }
 
 test "while_w 3.25" {

@@ -291,7 +291,7 @@ fn c2() -> U32 {
 }
 
 test "match 1.2" {
-  assert c2() == 532575
+  assert c2() == 51800
 }
 
 fn c3() -> U32 {

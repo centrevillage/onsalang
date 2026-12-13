@@ -31,9 +31,13 @@ def end(*stmts):
 
 
 class Oracle(unittest.TestCase):
-    def test_right_hand_side_before_the_place(self):  # §3.5: `ys[next(inout k)] = next(inout k)`
+    def test_place_before_the_right_hand_side(self):  # §3.5: `ys[next(inout k)] = next(inout k)`
         st = end(("asg", XS(("next",)), ("next",)))
-        self.assertEqual((st["xs"], st["k"]), ([10, 20, 1, 40], 2))
+        self.assertEqual((st["xs"], st["k"]), ([10, 2, 30, 40], 2))
+
+    def test_assignment_keeps_the_index_across_a_write(self):
+        st = end(("asg", XS(KMOD), ("next",)))
+        self.assertEqual((st["xs"], st["k"]), ([1, 20, 30, 40], 1))
 
     def test_arguments_in_order_before_the_call(self):  # the place is read where the argument stands, `next` writes `k` after it
         st = end(("let", "u", ("wr", "set_to", XS(KMOD), ("next",))))
@@ -41,7 +45,7 @@ class Oracle(unittest.TestCase):
 
     def test_first_panic_in_the_order(self):
         boom = ("boom", 3, 7)
-        self.assertEqual(eo.expect(case(("asg", XS(("nine",), 5), boom))), ("panic", 7))  # `xs[i] = f()`: `f`
+        self.assertEqual(eo.expect(case(("asg", XS(("nine",), 5), boom))), ("panic", 5))  # `xs[i] = f()`: `i`
         self.assertEqual(eo.expect(case(("asg", XS(("nine",), 5), ("n", 1)))), ("panic", 5))
         grid = ("pl", "g", [("i", ("nine",), 1), ("i", ("div", ("n", 7), ("zero",), 9), 2)])  # `g[i][1 / z]`: the range of `i`
         self.assertEqual(eo.expect(case(("let", "u", ("rd", grid)))), ("panic", 1))
@@ -586,6 +590,17 @@ class FailedAndPicked(unittest.TestCase):
 
 
 class Model(unittest.TestCase):
+    def test_indexed_assignment_window(self):
+        x, y = XS(("n", 0)), XS(("n", 1))
+        self.assertFalse(eo.legal(case(("asg", x, ("nextp", y)))))
+        self.assertTrue(eo.legal(case(("asg", x, ("rd", y)))))
+        self.assertTrue(eo.legal(case(("asg", XS(KMOD), ("next",)))))
+        self.assertTrue(eo.legal(case(("asg", ("pl", "k", []), ("next",)))))
+        field = WS(KMOD, "m")
+        self.assertFalse(eo.legal(case(("asg", field, ("wr", "set_wm", WS(KMOD), ("n", 1))))))
+        other = ("pl", "ws", [("i", KMOD, 2), ("f", "ps"), ("i", KMOD, 3), ("f", "a")])
+        self.assertTrue(eo.legal(case(("asg", field, ("nextp", other)))))
+
     def test_windows_of_the_new_forms(self):
         deep = lambda i: ("pl", "r", [("f", "ws"), ("i", i, 1), ("f", "m")])  # noqa: E731
         self.assertFalse(eo.legal(case(("let", "u", ("rd", deep(("vnext", "vnext")))))))  # `r.ws[vnext(inout r)]`: the index writes its base

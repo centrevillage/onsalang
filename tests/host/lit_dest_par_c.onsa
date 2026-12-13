@@ -18,9 +18,9 @@
 // spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
 //
 // # W8-05 U5/t, group A (`par` makes the elements; spec §12.7: "対象の式は、関数呼び出し、struct / 配列 / タプルのリテラル、`par`・`par~`、`if` / `match` の各腕"; §7: `par i in a ..< b { e }` is the array of the values of `e` for each i;
-// # §3.5: the elements of a literal in the order written, the first panic in that order, the right-hand side before the place of an assignment). `Z` has nine `Big`s that `par i in 0 ..< 9 { bg(100 / (i + a)) }` or `array.from_fn(fn(i: U32) -> Big { ... })`
+// # §3.5: the elements of a literal in the order written, the first panic in that order, the place before the right-hand side of an assignment). `Z` has nine `Big`s that `par i in 0 ..< 9 { bg(100 / (i + a)) }` or `array.from_fn(fn(i: U32) -> Big { ... })`
 // # makes, and a field `z = 100 / c` after them: with a = 0 the division of the body is the first panic ("division by zero" at the line of the body: the element 0 is the first to panic, and a body that panics at the same line for every i is the
-// # same line), then the division of `z`; the line tells which. `par_idx` has a place with a variable index (j = 9 is out of range, after the right-hand side). The fold is the one of `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003
+// # same line), then the division of `z`; the line tells which. `par_idx` has a place with a variable index (j = 9 is out of range, before the right-hand side). The fold is the one of `lit_dest_new_fld_c.onsa` (mix(h, x) = (31 h + x) % 1000003
 // # from 7; the nine `Big`s, then `z`). Worked out by hand from §3.5 and §12.7, never from an output.
 //
 // [[test.host]]
@@ -70,8 +70,8 @@
 //   { call = "fn", args = { a = 3, c = 5, j = 0 }, status = 0, result = 771539 },
 //   { call = "fn", args = { a = 2, c = 4, j = 2 }, status = 0, result = 356939 },
 //   { call = "fn", args = { a = 3, c = 5, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 160 },
-//   { call = "fn", args = { a = 0, c = 5, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 162 },
-//   { call = "fn", args = { a = 3, c = 0, j = 9 }, status = 1, panic_message = "division by zero", panic_line = 164 },
+//   { call = "fn", args = { a = 0, c = 5, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 160 },
+//   { call = "fn", args = { a = 3, c = 0, j = 9 }, status = 1, panic_message = "index out of range", panic_line = 160 },
 // ]
 //
 

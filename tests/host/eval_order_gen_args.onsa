@@ -24,7 +24,7 @@
 // target = "host"
 // fn = "eval_order_gen_args.c0"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 619632 },
+//   { call = "fn", args = {}, status = 0, result = 439058 },
 // ]
 //
 // [[test.host]]
@@ -56,7 +56,7 @@
 // target = "host"
 // fn = "eval_order_gen_args.c4"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 548175 },
+//   { call = "fn", args = {}, status = 0, result = 51161 },
 // ]
 //
 // [[test.host]]
@@ -64,7 +64,7 @@
 // target = "host"
 // fn = "eval_order_gen_args.c5"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 635824 },
+//   { call = "fn", args = {}, status = 0, result = 582679 },
 // ]
 //
 // [[test.host]]
@@ -72,7 +72,7 @@
 // target = "host"
 // fn = "eval_order_gen_args.c6"
 // steps = [
-//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 442 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 440 },
 // ]
 //
 // [[test.host]]
@@ -80,7 +80,7 @@
 // target = "host"
 // fn = "eval_order_gen_args.c8"
 // steps = [
-//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 461 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 459 },
 // ]
 //
 // [[test.host]]
@@ -386,6 +386,12 @@ pub fn c3() -> U32 {
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 
+fn c4_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  let u = mix(first(p, 2), 3, tick(inout log, 9))
+  t = u
+  Ok(0)
+}
+
 @export
 pub fn c4() -> U32 {
   var log: U32 = 0
@@ -397,15 +403,7 @@ pub fn c4() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let u = mix(if set_wp(inout ws[2], g[k % 3][k % 3]) > 26 { fill_s(inout h[k % 3][k % 3].slice(k % 3, 3), next(inout k)) } else { set_pa(inout p, next(inout k)) }, if (if (next(inout k) > 8) && (12 / nine() > 11) { 1 } else { 0 }) > 6 {
-    ps[k % 3].b = p.a
-    ws[k % 3].m = set_wp(inout ws[k % 3], 12 / nine())
-    12 / nine()
-  } else {
-    ws[next3(inout k)].ps[k % 3].b = ws[k % 3].ps[2].b
-    tick(inout log, 2)
-  }, first(ps[k % 3], next(inout k)))
-  t = u
+  let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 

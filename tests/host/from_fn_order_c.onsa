@@ -17,8 +17,8 @@
 // mode = "test"
 // spec = ["§3.5", "§7", "§9.2", "§12.7", "§13.4"]
 //
-// # W8-07 U3/t (spec §3.5: "struct / 配列 / タプルのリテラルは書いた順に評価する", "引数を全て評価してから呼び出す" (left to right), "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する",
-// # "panic しうる式が複数あるときは、この順で最初に panic する式が報告される" (`xs[i] = f()` で `f` が panic し `i` も範囲外なら `f`); §9.2: a panic is the status 1 with its message and the line of the expression, §14.2; §12.7: the compiler may build apart and copy only where §12.7 allows,
+// # W8-07 U3/t (spec §3.5: "struct / 配列 / タプルのリテラルは書いた順に評価する", "引数を全て評価してから呼び出す" (left to right), "代入は代入先の場所（添字の式と範囲の検査）を先に評価し、その後に右辺を評価して書く",
+// # "panic しうる式が複数あるときは、この順で最初に panic する式が報告される" (`xs[i] = f()` で `f` が panic し `i` も範囲外なら `i`); §9.2: a panic is the status 1 with its message and the line of the expression, §14.2; §12.7: the compiler may build apart and copy only where §12.7 allows,
 // # the values do not change; §7: `array.from_fn` makes the elements by the body, a closure holds a copy of what it reads (§5.3) when it is made).
 // # An element that is `array.from_fn(...)` is an element like another one: it is evaluated in the place of the written order, and the closure holds the values of the variables at that point. The elements that have an effect are `bump(inout k)` (k goes up by 1, the result is the new k)
 // # and a division `100 / c` that panics for c = 0. The message of the panic is "division by zero" or "index out of range", the line is the line of the expression that panics (the division of the body, of `dv`, of the element; the check of the index is at the statement); the lines are worked out from this file's layout.
@@ -74,14 +74,14 @@
 //   { call = "fn", args = { k0 = 4 }, status = 0, result = 5456 },
 // ]
 //
-// # `ps[bump(inout k)] = from_fn(fn(j) { j + k })` over [[7, 7], [8, 8], [9, 9]]: k0 = 1: the closure holds k = 1 and makes [1, 2], then k = 2 is the index: ps[2] = [1, 2], 778812; k0 = 0: [0, 1] at ps[1], 770199; k0 = 2: the elements are made, then the index 3 is out of range ("index out of range" at the statement).
+// # The index increments k before the closure captures it. For k0 = 1, ps[2] becomes [2, 3]. For k0 = 0, ps[1] becomes [1, 2]. For k0 = 2 the index 3 is out of range.
 // [[test.host]]
-// name = "c: the index of the place is evaluated after the from_fn that is assigned"
+// name = "c: the index of the place is evaluated before the from_fn that is assigned"
 // target = "host"
 // fn = "from_fn_order_c.idx_effect"
 // steps = [
-//   { call = "fn", args = { k0 = 1 }, status = 0, result = 778812 },
-//   { call = "fn", args = { k0 = 0 }, status = 0, result = 770199 },
+//   { call = "fn", args = { k0 = 1 }, status = 0, result = 778823 },
+//   { call = "fn", args = { k0 = 0 }, status = 0, result = 771299 },
 //   { call = "fn", args = { k0 = 2 }, status = 1, panic_message = "index out of range", panic_line = 281 },
 // ]
 //
@@ -132,16 +132,16 @@
 //   { call = "fn", args = { c = 0, d = 1 }, status = 1, panic_message = "division by zero", panic_line = 319 },
 // ]
 //
-// # `ps[i] = from_fn(fn(j) { 100 / (j + d) })` (§3.5: `xs[i] = f()` with `f` that panics and `i` out of range is the panic of `f`): (0, 1) makes [100, 50] (150); (2, 2) makes [50, 33] (83); (5, 1) is "index out of range"; (5, 0) and (0, 0) are "division by zero" (i = 5 is out of range as well, and the body is the one reported).
+// # The destination check of ps[i] precedes from_fn. For i = 5 it fails even when d = 0. Otherwise d = 0 panics in the closure, d = 1 gives 150, and d = 2 gives 83.
 // [[test.host]]
-// name = "c: the from_fn that is assigned panics before the index is checked"
+// name = "c: the index is checked before the from_fn body"
 // target = "host"
 // fn = "from_fn_order_c.pan_idx"
 // steps = [
 //   { call = "fn", args = { i = 0, d = 1 }, status = 0, result = 150 },
 //   { call = "fn", args = { i = 2, d = 2 }, status = 0, result = 83 },
 //   { call = "fn", args = { i = 5, d = 1 }, status = 1, panic_message = "index out of range", panic_line = 328 },
-//   { call = "fn", args = { i = 5, d = 0 }, status = 1, panic_message = "division by zero", panic_line = 328 },
+//   { call = "fn", args = { i = 5, d = 0 }, status = 1, panic_message = "index out of range", panic_line = 328 },
 //   { call = "fn", args = { i = 0, d = 0 }, status = 1, panic_message = "division by zero", panic_line = 328 },
 // ]
 //
@@ -390,9 +390,9 @@ test "ord_args_rev: the arguments are evaluated from the left: the from_fn first
   assert ord_args_rev(4) == 5456
 }
 
-test "idx_effect: the index of the place is evaluated after the from_fn that is assigned" {
-  assert idx_effect(1) == 778812
-  assert idx_effect(0) == 770199
+test "idx_effect: the index of the place is evaluated before the from_fn that is assigned" {
+  assert idx_effect(1) == 778823
+  assert idx_effect(0) == 771299
 }
 
 test "idx_effect(2) panics: index out of range" {
@@ -456,7 +456,7 @@ test "pan_call_after(0, 1) panics: division by zero" {
   let _ = pan_call_after(0, 1) //~ PANIC "pan_call_after(0, 1) panics: division by zero"
 }
 
-test "pan_idx: the from_fn that is assigned panics before the index is checked" {
+test "pan_idx: the index is checked before the from_fn body" {
   assert pan_idx(0, 1) == 150
   assert pan_idx(2, 2) == 83
 }
@@ -465,8 +465,8 @@ test "pan_idx(5, 1) panics: index out of range" {
   let _ = pan_idx(5, 1) //~ PANIC "pan_idx(5, 1) panics: index out of range"
 }
 
-test "pan_idx(5, 0) panics: division by zero" {
-  let _ = pan_idx(5, 0) //~ PANIC "pan_idx(5, 0) panics: division by zero"
+test "pan_idx(5, 0) panics: index out of range" {
+  let _ = pan_idx(5, 0) //~ PANIC "pan_idx(5, 0) panics: index out of range"
 }
 
 test "pan_idx(0, 0) panics: division by zero" {

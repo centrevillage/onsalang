@@ -194,7 +194,7 @@
 //   { call = "fn", args = { k = 7, n = 2 }, status = 0, result = 14021021 },
 // ]
 //
-// # dest_from_fn: `ys = [k, k + 1, k + 2, k + 3]` and, r times, `ys = array.from_fn(fn(i) { ys[3 - i] })` (§3.5: the right-hand side is evaluated before the place, and §12.7: the closure reads `ys` from before the assignment, so one turn reverses it); the result is `ys` folded by 1, 100, 10000, 1000000:
+// # dest_from_fn: `ys = [k, k + 1, k + 2, k + 3]` and, r times, `ys = array.from_fn(fn(i) { ys[3 - i] })` (§3.5: the right-hand side is evaluated before the write, and §12.7: the closure reads `ys` from before the assignment, so one turn reverses it); the result is `ys` folded by 1, 100, 10000, 1000000:
 // # (k, r) = (0, 1) gives [3, 2, 1, 0] = 3 + 200 + 10000 = 10203; (10, 1) gives [13, 12, 11, 10] = 13 + 1200 + 110000 + 10000000 = 10111213; (0, 2) gives [0, 1, 2, 3] = 0 + 100 + 20000 + 3000000 = 3020100; (10, 3) gives the same as (10, 1).
 // [[test.host]]
 // name = "c: the closure of array.from_fn reads the destination from before the assignment"

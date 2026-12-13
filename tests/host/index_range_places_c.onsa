@@ -17,7 +17,7 @@
 // mode = "test"
 // spec = ["§9.2", "§3.5", "§7", "§13.4"]
 //
-// # W8-19 U0/t, spec §9.2, §3.5 (`&&` reads its right operand only when the left one does not decide; an assignment evaluates its right-hand side and then the place; a range is evaluated once), §7 (`for`, `while`, `match`), §13.4.
+// # W8-19 U0/t, spec §9.2, §3.5 (`&&` reads its right operand only when the left one does not decide; an assignment evaluates its place and then the right-hand side; a range is evaluated once), §7 (`for`, `while`, `match`), §13.4.
 // # The same table (`ramp()`: the element at `i` is `100 + i`) is read in the places where an index is written: the end of a `for` (`0 ..< min(a, 8)`, `0 ..= min(a, 7)`, a start that is an expression), two nested loops, a branch of a loop, the right operand of `&&`, the condition of a `while`,
 // # the place of an assignment whose right-hand side writes a variable, an arm of a `match`, a generic function (`xs[i % N]`, `xs[min(i, N)]`), a closure of `array.from_fn`. Each function is run with the last element read and with the index one past the end (a panic, status 1 in C).
 // # A read that the control flow does not reach is no panic (`a < 8 && xs[a] > 0` for a = 8). The values are worked out by hand from the spec and are not an output.
@@ -147,7 +147,7 @@
 //
 // # `xs[a] = next(inout k)`: `next` gives 1 and k is 1: the element a is 1: 1 + 100 (a in range).
 // [[test.host]]
-// name = "c: the place written by an assignment whose right-hand side writes a variable (the right-hand side is evaluated first, §3.5)"
+// name = "c: the place written by an assignment whose right-hand side writes a variable (the place is evaluated first, §3.5)"
 // target = "host"
 // fn = "index_range_places_c.dest_eff"
 // steps = [

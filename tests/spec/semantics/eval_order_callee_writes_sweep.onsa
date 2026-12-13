@@ -248,7 +248,8 @@ fn c28(inout g: G, inout k: U32) -> U32 {
     if i == 1 {
       break
     }
-    g.rows[i].n = c17(inout g, inout k)
+    let v = c17(inout g, inout k)
+    g.rows[i].n = v
   }
   0
 }

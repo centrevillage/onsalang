@@ -9,7 +9,7 @@
 // and on the way that does not, in the interpreter, so what is asked is that the program runs to the end of its test (a drop that is wrong would be an
 // internal error of the interpreter) and that the values that can be seen are the ones the spec says. §9.1: a `?` in the index or in the value leaves the function
 // before the target is written, so the target is as it was (the value that was made before the exit is not seen: it is dropped when the exit leaves, §12.2).
-// §3.5: the value is evaluated first, then the place ("代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"), so an exit of the value hides the effects of the index.
+// §3.5 evaluates the place first. An exit from the index skips the effects of the right-hand side.
 // §12.7: the right-hand side reads the old value (`h = mkh(h.n + 1)`, `p = P { x: p.y, y: p.x }`, `x = f(x)`), and the target is written when it has been evaluated to its end.
 // §5.2: "移した `var` は全体に代入すると再び使え" (a field or an element is a use, E0704), `inout` is a mutable borrow of a place of the caller (the whole and the fields are written
 // from the callee and read by the caller), a `move` parameter is the callee's own and can be written (R-191). §12.2: the drop of the value that an assignment overwrites
@@ -87,7 +87,7 @@ fn grown(h: H) -> H uses {Alloc} {
   mkh(h.n + 2)
 }
 
-// ------------------------------------------------------------------- an exit in the index or in the value that waits
+// ------------------------------------------------------------------- an exit in the index or in the value
 
 fn put_at(inout xs: [Buf[F32]; 3], o: Option[U32], n: U32) -> Option[U32] uses {Alloc} {
   xs[o?] = mk(n)
@@ -155,9 +155,9 @@ test "an exit in the index leaves the element and a later path writes it" {
   assert show(put_at(inout xs, Some(2), 4)) == 154
 }
 
-test "an index out of range panics after the value of an element is made" {
+test "an index out of range panics before the value of an element is made" {
   var xs = [mk(1), mk(2), mk(3)]
-  let r = put_at(inout xs, Some(7), 5) //~ PANIC "an index out of range panics after the value of an element is made"
+  let r = put_at(inout xs, Some(7), 5) //~ PANIC "an index out of range panics before the value of an element is made"
   assert show(r) == 9999
 }
 
@@ -199,40 +199,40 @@ test "an exit in the middle of an array literal that is written whole" {
   assert xs[1].len() == 8
 }
 
-test "two exits: the value is evaluated first and its exit hides the effect of the index" {
+test "two exits: the index and the value both succeed in order" {
   var xs = [mk(1), mk(2), mk(3)]
   var c: U32 = 0
   assert show(put_both(inout xs, inout c, Some(1), Some(5))) == 153
-  assert c == 42
+  assert c == 24
 }
 
 test "two exits: the exit of the value" {
   var xs = [mk(1), mk(2), mk(3)]
   var c: U32 = 0
   assert show(put_both(inout xs, inout c, Some(1), None)) == 9999
-  assert c == 4
+  assert c == 24
   assert xs[1].len() == 2
 }
 
-test "two exits: the exit of the index after the value" {
+test "two exits: the exit of the index skips the value" {
   var xs = [mk(1), mk(2), mk(3)]
   var c: U32 = 0
   assert show(put_both(inout xs, inout c, None, Some(5))) == 9999
-  assert c == 42
+  assert c == 2
   assert xs[1].len() == 2
 }
 
-test "two exits: both exit and only the value runs" {
+test "two exits: both would exit and only the index runs" {
   var xs = [mk(1), mk(2), mk(3)]
   var c: U32 = 0
   assert show(put_both(inout xs, inout c, None, None)) == 9999
-  assert c == 4
+  assert c == 2
 }
 
-test "two exits: an index out of range after the value panics" {
+test "two exits: an index out of range panics before the value" {
   var xs = [mk(1), mk(2), mk(3)]
   var c: U32 = 0
-  let r = put_both(inout xs, inout c, Some(7), Some(5)) //~ PANIC "two exits: an index out of range after the value panics"
+  let r = put_both(inout xs, inout c, Some(7), Some(5)) //~ PANIC "two exits: an index out of range panics before the value"
   assert show(r) == 9999
 }
 
@@ -675,7 +675,7 @@ test "a break in the value leaves the loop before the target is written" {
   assert loop_break_in_value(4, 9) == 1308
 }
 
-test "a continue in the index leaves the round after the value is made" {
+test "a continue in the index leaves the round before the value is made" {
   assert loop_continue_in_index(5) == 101412
 }
 

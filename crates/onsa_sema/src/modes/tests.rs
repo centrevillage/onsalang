@@ -3946,7 +3946,7 @@ pub fn of_t[T: ?Dup](move g: G[T]) -> Buf[F32] uses {Alloc} { g.a }
 /// R-32, S-1038 (§12.2): an assignment drops the value its place held, at
 /// the target, of a `var`, a `move` or an `inout` parameter alike, by the
 /// type of the place: `sure` when no path moved it; none where every path
-/// moved it, of a Copy place, nor of `y = pass(move y)` (the value first,
+/// moved it, of a Copy place, nor of `y = pass(move y)` (the move before the write,
 /// §3.5). Of a binding released on every path (S-1030), kept only if a
 /// release copies (`n`, used after on the path that does not assign).
 #[test]
@@ -4058,7 +4058,7 @@ pub fn look(s: Str) -> U32 { s.len() }
 
 /// R-466 F1 (§3.5, §5.2): the reason is by the back edge of a loop alone,
 /// not by where the use is written. The index of an assignment is read
-/// after its right side (`After`), in a loop too when a `break` follows;
+/// before its right side (no copy), in a loop too when a `break` follows;
 /// a use before the release in a loop is by the next iteration. A release
 /// before the loop joined at its head with one in it makes both `After`
 /// (one mark for the set, true in the order of evaluation). A use after an
@@ -4096,8 +4096,8 @@ fn a_copy_is_by_the_loop_only_through_its_back_edge() {
         let (_, f) = fns.iter().find(|f| f.0 == name).expect("a function");
         copies_of(&format!("{COPIES}pub fn {name}{f}\n"), name)
     };
-    assert_eq!(rows("idx"), [(5, "After 5 by s".to_string())]);
-    assert_eq!(rows("brk"), [(7, "After 7 by s".to_string())]);
+    assert!(rows("idx").is_empty());
+    assert!(rows("brk").is_empty());
     assert_eq!(rows("lp"), [(6, "Loop 6 by s".to_string())]);
     assert_eq!(rows("mixed"), [(4, "After 6 by s".to_string()), (6, "After 6 by s".to_string())]);
     assert_eq!(rows("nest"), [(8, "After 10 by s".to_string())]);

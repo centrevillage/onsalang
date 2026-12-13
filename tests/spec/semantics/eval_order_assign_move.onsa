@@ -1,0 +1,15 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+
+fn eat(move b: Buf[U32]) -> U32 uses {Alloc} {
+  b.len() + 10
+}
+
+test "the index reads a buffer before the value moves it" {
+  var xs: [U32; 4] = [0; 4]
+  let b: Buf[U32] = Buf.zeroed(2)
+  xs[b.len()] = eat(move b)
+  assert xs[2] == 12
+}

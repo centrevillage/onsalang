@@ -506,26 +506,6 @@ test "srcfor_w 73.5" {
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
 }
 
-fn c11_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  var n: U32 = 0
-  for s in g[p.a % 3] {
-    p.a = 2
-    n = n + s
-    r.ws[next3(inout k)].ps[next3(inout k)].b = {
-      h[next3(inout k)][r.k % 3][{
-        r.ws[r.k % 3].ps[r.k % 3].a = tick(inout log, 3)
-        vnext(inout r) % 3
-      }] = {
-        ws[r.k % 3].ps[k % 3].a = 3
-        tick(inout log, 4)
-      }
-      fill_s(inout h[k % 3][k % 3].slice(k % 3, 3), next(inout k))
-    }
-  }
-  t = n
-  Ok(0)
-}
-
 test "srcfor_w 110.19" {
   var log: U32 = 0
   var k: U32 = 0
@@ -537,8 +517,13 @@ test "srcfor_w 110.19" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c11_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 42690
+  var n: U32 = 0
+  for s in h[k % 3][next(inout k) % 3] {
+    n = n + s
+    k = 0
+  }
+  t = n
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 569530
 }
 
 test "srcfor_w 116.9" {
@@ -559,7 +544,7 @@ test "srcfor_w 116.9" {
     ws[k % 3].m = fill_s(inout h[k % 3][k % 3].slice(k % 3, 3), next(inout k))
   }
   t = n
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 245582
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 339864
 }
 
 test "srcfor_w 119.14" {

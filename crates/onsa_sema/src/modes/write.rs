@@ -13,7 +13,7 @@ use onsa_syntax::ast::{ExprId, PatKind, StmtKind};
 
 use super::check::{Changed, Walker};
 use super::flow::Run;
-use super::place::{Place, place_of};
+use super::place::{Place, Proj, place_of};
 use super::state::Status;
 use super::walk::Pos;
 use crate::Kind;
@@ -25,7 +25,7 @@ use crate::sources::written;
 /// What writes a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum How {
-    Assign,
+    Assign(ExprId),
     Inout,
     /// The receiver of an `inout self` method (`x.fill!(0.0)`).
     Bang,
@@ -48,7 +48,7 @@ impl How {
     /// The words of an E0701 of the write.
     pub(super) fn verb(self) -> &'static str {
         match self {
-            How::Assign => "cannot assign to this place",
+            How::Assign(_) => "cannot assign to this place",
             How::Inout => "cannot pass as `inout` this place",
             How::Bang => "cannot call an `inout self` method on this place",
         }
@@ -56,8 +56,8 @@ impl How {
 }
 
 impl Walker<'_> {
-    /// The write `how` of `target`, walked after what is evaluated before
-    /// it (§3.5). An assignment drops the value its place held (R-32,
+    /// The write `how` of `target`, after evaluating the place and any
+    /// assigned value (§3.5). An assignment drops the value its place held (R-32,
     /// `Walker::overwrite`). A whole local assigned is live again, and not read; any
     /// other write reads its place first (an E0704 of a moved or stale root,
     /// S-789). A value captured is not written (R-25). An `inout` argument
@@ -70,7 +70,7 @@ impl Walker<'_> {
         let at = self.ast.expr(target).span;
         let Some(place) = self.written_place(target) else {
             let message = match how {
-                How::Assign => bug(Some(at), "an assignment to no place (the types stage's E0415)"),
+                How::Assign(_) => bug(Some(at), "an assignment to no place (the types stage's E0415)"),
                 How::Inout => {
                     "an `inout` argument must be a place (a `var`, an `inout` parameter, or a field / element of one), not a temporary (§5.2)"
                 }
@@ -79,13 +79,10 @@ impl Walker<'_> {
             self.report(Diagnostic::new(Stage::Modes, Code::E0701, at, message));
             return self.expr(r, target, Pos::Read);
         };
-        self.rewrites(&place);
-        let (l, whole) = (place.root, how == How::Assign && place.proj.is_empty());
-        let of = if how == How::Assign { Of::Other } else { Of::Arg };
-        let live = self.live(r, &place);
-        if !whole {
-            self.expr(r, target, Pos::Read);
-        }
+        let assign = matches!(how, How::Assign(_));
+        let (l, whole) = (place.root, assign && place.proj.is_empty());
+        let of = if assign { Of::Other } else { Of::Arg };
+        let live = self.eval_write(r, target, how, &place, whole);
         if self.captured(l) {
             return self.captured_write(l, at, how);
         }
@@ -99,13 +96,36 @@ impl Walker<'_> {
             // Its E0704 above; overlapping another argument, the E0702 at it, first (S-799).
             return self.record(&place, at, of);
         }
-        if how == How::Assign {
+        if assign {
             self.overwrite(r, (l, whole), target);
         }
         if whole {
             r.cur.change(l, |d| d.revive(l));
         }
         self.change(r, place, at, of);
+    }
+
+    /// Whether the root is live at the check: when evaluating an indexed
+    /// place (§3.5), at the write for fields alone. A whole target is not read.
+    fn eval_write(&mut self, r: &mut Run, target: ExprId, how: How, place: &Place, whole: bool) -> bool {
+        let indexed = match how {
+            How::Assign(value) if place.proj.contains(&Proj::Index) => Some(value),
+            How::Assign(value) => {
+                self.expr(r, value, Pos::Value);
+                self.waits(r, value, Pos::Value);
+                None
+            }
+            _ => None,
+        };
+        self.rewrites(place);
+        let live = self.live(r, place);
+        if !whole {
+            self.expr(r, target, Pos::Read);
+        }
+        if let Some(value) = indexed {
+            self.assigned_value(r, target, value);
+        }
+        live
     }
 
     /// The one place `target` writes ([`written`]: through its partial

@@ -137,7 +137,7 @@ fn set_a(inout x: Holder) {
 
 test "an assignment whose value writes the fields of its place" {
   var x = Holder { a: nine(1, 2, 3, 4, 5, 6, 7, 8, 9), n: 0 }
-  // §3.5: the value first, then the place: each `bump` makes `b<i>` i + 1 and gives it, and `x.a` is then those.
+  // §3.5: the value before the write: each `bump` makes `b<i>` i + 1 and gives it, and `x.a` is then those.
   set_a(inout x)
   assert x.a.b1 == 2
   assert x.a.b5 == 6

@@ -19,7 +19,7 @@
 //
 // # W8-07 U3f: the functions of the generator of W8-07 U1-U3/b `gen_order.py` of the seeds 1 and 2 (40 functions each, the names with `_s<seed>`), kept as they are made. Each puts `array.from_fn` and other elements (pure, an `inout` effect,
 // # a division that may panic, a checked index, a call that returns an aggregate) in a literal or an argument at a place: a `let`, an assignment, a field, a return value, an argument, a tuple, an array of arrays, an element (§3.5: in the order written,
-// # the first panic reported; §12.7; §9.2: the status 1, the message and the line; §13.4). The expected values are those of the compiler before W8-07 (its C): not worked out by hand. Each `test` block runs the same calls in the interpreter.
+// # the first panic reported; §12.7; §9.2: the status 1, the message and the line; §13.4). The expected values are those of the compiler before W8-07 (its C): not worked out by hand, but for those of `f37_s1`, worked out from §3.5 (the place first) in W9-09. Each `test` block runs the same calls in the interpreter.
 //
 // [[test.host]]
 // name = "c: f0_s1"
@@ -396,9 +396,9 @@
 // target = "host"
 // fn = "from_fn_order_gen_c.f37_s1"
 // steps = [
-//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 54648 },
-//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 60804 },
-//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 54648 },
+//   { call = "fn", args = { k0 = 1, z = 0 }, status = 0, result = 54051 },
+//   { call = "fn", args = { k0 = 2, z = 1 }, status = 0, result = 56634 },
+//   { call = "fn", args = { k0 = 1, z = 5 }, status = 0, result = 54051 },
 // ]
 //
 // [[test.host]]
@@ -2101,9 +2101,9 @@ test "f36_s1" {
 }
 
 test "f37_s1" {
-  assert f37_s1(1, 0) == 54648
-  assert f37_s1(2, 1) == 60804
-  assert f37_s1(1, 5) == 54648
+  assert f37_s1(1, 0) == 54051
+  assert f37_s1(2, 1) == 56634
+  assert f37_s1(1, 5) == 54051
 }
 
 test "f38_s1" {

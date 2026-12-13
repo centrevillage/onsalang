@@ -40,7 +40,7 @@
 // target = "host"
 // fn = "eval_order_gen_logic.c3"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 620573 },
+//   { call = "fn", args = {}, status = 0, result = 726598 },
 // ]
 //
 // [[test.host]]
@@ -48,7 +48,7 @@
 // target = "host"
 // fn = "eval_order_gen_logic.c4"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 348842 },
+//   { call = "fn", args = {}, status = 0, result = 783903 },
 // ]
 //
 // [[test.host]]
@@ -112,7 +112,7 @@
 // target = "host"
 // fn = "eval_order_gen_logic.c12"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 788301 },
+//   { call = "fn", args = {}, status = 0, result = 692366 },
 // ]
 //
 // [[test.host]]

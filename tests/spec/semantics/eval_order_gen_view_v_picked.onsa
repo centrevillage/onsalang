@@ -293,7 +293,7 @@ fn c1() -> U32 {
 }
 
 test "view_v 7.1" {
-  assert c1() == 606323
+  assert c1() == 921070
 }
 
 fn c2() -> U32 {
@@ -321,21 +321,6 @@ test "view_v 7.5" {
   assert c2() == 162219
 }
 
-fn c3_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  t = (if next(inout r.k) > 24 { h[k % 3].slice(1, 3) } else {
-    ws[r.k % 3].ps[r.k % 3].a = next(inout xs[r.k % 3])
-    ps[0].b = k
-    g.slice(0, 2)
-  })[{
-    r.ws[next3(inout k)].ps[k % 3].b = (match mke(ws[0].ps.slice(1, 3)[vbump(inout r) % 3 % 2].a, vnext(inout r)) { E.A(m13) => g[next3(inout k)].slice(1 + (m13 % 1), 3 + (m13 % 1)), E.B(m14) => xs.slice(1 + (m14 % 1), 3 + (m14 % 1)), E.C => g[r.k % 3].slice(0, 2) })[r.k % 3 % 2]
-    r.k % 3 % 2
-  }][({
-    bump(inout k)
-    k
-  }) % 3] + put3(inout g, h[0][vnext(inout r) % 3][k % 3])
-  Ok(0)
-}
-
 test "view_v 7.24" {
   var log: U32 = 0
   var k: U32 = 0
@@ -347,8 +332,28 @@ test "view_v 7.24" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c3_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 237232
+  let v = P { a: (if r.ws[k % 3].ps.slice(0, 2)[next3(inout k) % 2].a > 21 { h[r.k % 3].slice(1, 3) } else { g.slice(1, 3) })[k % 3 % 2][({
+    k = 1
+    k
+  }) % 3], b: {
+    h[vnext(inout r) % 3][{
+      bump(inout ws[boom(inout log, 8)].ps[k % 3].b) //~ PANIC "view_v 7.24" @21
+      k % 3
+    }][{
+      for _ in 0 ..< 2 {
+        p.a = peek(inout log, r.k)
+      }
+      g.slice(0, 3)[r.k % 3][next3(inout k)] % 3
+    }] = tick(inout log, 9)
+    h[r.k % 3][{
+      p.a = boom(inout log, 1)
+      r.ws[2].m = 12 / nine()
+      next3(inout k)
+    }][7 / zero()] = boom(inout log, 3)
+    3
+  } }
+  t = (v.a % 1000) * 100 + (v.b % 1000)
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
 }
 
 test "view_v 10.39" {
@@ -370,10 +375,10 @@ test "view_v 10.39" {
     3
   } }
   t = (v.a % 1000) * 100 + (v.b % 1000)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 973717
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 259653
 }
 
-fn c5() -> U32 {
+test "view_v 11.19" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -384,25 +389,28 @@ fn c5() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  for _ in 0 ..< 3 {
-    r.ws[{
-      if k < 2 { continue }
-      h[k % 3][r.k % 3][next3(inout k)] = tick(inout log, 3)
-      r.k % 3
-    }].ps[r.k % 3].b = ({
-      xs[r.k % 3] = peek(inout log, ws[k % 3].m)
-      g[vnext(inout r) % 3][k % 3] = next(inout r.ws[0].m)
-      g.slice(0, 2)
-    })[r.k % 3 % 2][({
-      bump(inout k)
+  let v = ([ws[r.k % 3].ps.slice(1, 3)[({
+    bump(inout k)
+    k
+  }) % 2].b, put2(inout [g[{
+    p.a = 12 / nine()
+    peek(inout log, r.ws[r.k % 3].ps[k % 3].b) % 3
+  }], xs], k), first(p, next(inout k))].slice(1, 3)[vnext(inout r) % 2], {
+    g[(tick(inout log, 3) + r.ws[k % 3].ps[({
+      k = 0
       k
-    }) % 3] + put3(inout g, vbump(inout r))
-  }
-  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
-}
-
-test "view_v 11.19" {
-  assert c5() == 719599
+    }) % 3].a) % 3][r.k % 3] = next(inout k)
+    g[r.k % 3][{
+      bump(inout p.a)
+      k % 3
+    }] = {
+      p.a = sumw(xs, peek(inout log, p.a))
+      next(inout k)
+    }
+    4
+  })
+  t = (v.0 % 1000) * 100 + (v.1 % 1000)
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 681044
 }
 
 fn c6() -> U32 {
@@ -463,27 +471,23 @@ fn c8() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  for _ in 0 ..< 3 {
-    ps[r.k % 3].b = (match r.es[r.k % 3] { E.A(m1) => g.slice(1 + (m1 % 1), 3 + (m1 % 1)), E.B(m2) => g.slice(1 + (m2 % 1), 3 + (m2 % 1)), E.C => g.slice(0, 2) })[r.k % 3 % 2][peek(inout log, g[r.k % 3][next(inout k) % 3]) % 3] + ({
-      g[1] = [3, if k > 4 { break } else { 4 }, set_to(inout ws[k % 3].ps[r.k % 3].b, vbump(inout r))]
-      g[{
-        for _ in 0 ..< 2 {
-          ws[vbump(inout r) % 3].m = k
-        }
-        set_wp(inout ws[vbump(inout r) % 3], next(inout k)) % 3
-      }][r.k % 3] = ws[{
-        bump(inout g[r.k % 3][vbump(inout r) % 3])
-        p.a = vnext(inout r)
-        k % 3
-      }].ps[next3(inout k)].a
-      4
-    })
-  }
+  t = if (match r.es[r.k % 3] { E.A(m1) => g.slice(1 + (m1 % 1), 3 + (m1 % 1)), E.B(m2) => g.slice(1 + (m2 % 1), 3 + (m2 % 1)), E.C => g.slice(0, 2) })[r.k % 3 % 2][vnext(inout r) % 3] > ({
+    g[(if 12 / nine() > 28 {
+      ws[next3(inout k)].m = tick(inout log, 7)
+      ws[vnext(inout r) % 3].m = 12 / nine()
+      tick(inout log, 8)
+    } else { next(inout k) }) % 3][k % 3] = if (vbump(inout r) > 29) || (k > 7) { peek(inout log, g[next3(inout k)][k % 3]) } else {
+      ps[k % 3].a = next(inout k)
+      xs[2] = peek(inout log, xs[r.k % 3])
+      vnext(inout r)
+    }
+    3
+  }) { 1 } else { 0 }
   fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
 }
 
 test "view_v 18.44" {
-  assert c8() == 328348
+  assert c8() == 518531
 }
 
 fn c9() -> U32 {
@@ -577,36 +581,6 @@ test "view_v 37.0" {
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 147288
 }
 
-fn c13_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  t = ({
-    ps[k % 3].b = {
-      ps[next3(inout k)].b = ps[({
-        bump(inout k)
-        k
-      }) % 3].a
-      xs[vbump(inout r) % 3] = h[next3(inout k)][vbump(inout r) % 3].slice(0, 2)[({
-        bump(inout k)
-        k
-      }) % 2]
-      5
-    }
-    ({
-      h[next3(inout k)][r.k % 3][0] = k
-      g.slice(1, 3)
-    })
-  })[k % 3 % 2][vbump(inout r) % 3] + ({
-    g[0] = [tick(inout log, 4), {
-      r.k = r.ws[next3(inout k)].ps.slice(0, 3)[({
-        k = 0
-        k
-      }) % 3].b
-      vnext(inout r)
-    }, put2(inout [g[r.k % 3], xs], next(inout p.b))]
-    5
-  })
-  Ok(0)
-}
-
 test "view_v 38.22" {
   var log: U32 = 0
   var k: U32 = 0
@@ -618,8 +592,15 @@ test "view_v 38.22" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c13_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 159791
+  let v = (g.slice(1, 3)[0][({
+    k = 2
+    k
+  }) % 3], {
+    g[r.k % 3][k % 3] = vnext(inout r)
+    2
+  })
+  t = (v.0 % 1000) * 100 + (v.1 % 1000)
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 688113
 }
 
 fn c14_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -801,7 +782,7 @@ test "view_v 74.40" {
     next(inout k)
   } else { peek(inout log, ps[next3(inout k)].b) }, vbump(inout r))]
   t = ((v[0] % 1000) * 7 + (v[1] % 1000)) * 7 + (v[2] % 1000)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 917591
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 220135
 }
 
 test "view_v 76.17" {
@@ -944,7 +925,7 @@ fn c26() -> U32 {
 }
 
 test "view_v 98.1" {
-  assert c26() == 399981
+  assert c26() == 307768
 }
 
 fn c27() -> U32 {
@@ -1032,7 +1013,7 @@ fn c29() -> U32 {
 }
 
 test "view_v 105.7" {
-  assert c29() == 375272
+  assert c29() == 508319
 }
 
 test "view_v 106.4" {
@@ -1074,7 +1055,7 @@ test "view_v 106.5" {
     }
     5
   })
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 813069
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 174501
 }
 
 fn c32() -> U32 {
@@ -1108,7 +1089,7 @@ fn c32() -> U32 {
 }
 
 test "view_v 106.44" {
-  assert c32() == 526738
+  assert c32() == 649760
 }
 
 test "view_v 111.1" {
@@ -1221,7 +1202,7 @@ test "view_v 123.4" {
     bump(inout k)
     k
   }) % 3].b + set_to(inout ws[k % 3].ps[tick(inout log, 1) % 3].b, ps[r.k % 3].a)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 312160
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 515352
 }
 
 test "view_v 133.43" {
@@ -1294,7 +1275,7 @@ fn c40() -> U32 {
 }
 
 test "view_v 160.10" {
-  assert c40() == 373503
+  assert c40() == 796584
 }
 
 test "view_v 162.20" {
@@ -1356,7 +1337,7 @@ test "view_v 170.10" {
     g[next(inout ps[r.k % 3].a) % 3][vbump(inout r) % 3] = vnext(inout r)
     4
   })
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 640102
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 631921
 }
 
 fn c44() -> U32 {
@@ -1411,7 +1392,7 @@ fn c45() -> U32 {
 }
 
 test "view_v 178.7" {
-  assert c45() == 137225
+  assert c45() == 664951
 }
 
 fn c46() -> U32 {

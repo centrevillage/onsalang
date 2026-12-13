@@ -557,14 +557,13 @@ fn a_prefix_of_an_alias_is_named_as_its_local() {
 }
 
 #[test]
-fn read_takes_a_value_that_writes_what_its_place_reads() {
-    // (b'): the value writes `k`, the place reads it after (§3.5). Known in
-    // range, the place has no effect, so (c) holds not.
+fn a_place_is_named_before_a_value_that_writes_what_it_reads() {
+    // (b) even when the place is known in range and has no effect (§3.5).
     let value = "if c {\n    k = 1\n    7\n  } else {\n    8\n  }";
     for place in ["ys[k % 4]", "ys[k]"] {
         let body = format!("  var ys = xs\n  var k = i\n  {place} = {value}\n  ys[0]");
-        let to = if place == "ys[k]" { "ys[k] = __t" } else { "ys[known (k % 4:U32)] = __t" };
-        written(&f(&body), &["let __t: U32 = if c", "k = 1:U32", to]);
+        let to = if place == "ys[k]" { "ys[k]" } else { "ys[known (k % 4:U32)]" };
+        written(&f(&body), &["alias inout __r: U32 = ", to, "__r = if c", "k = 1:U32"]);
     }
     // On summaries made by hand: of a read, a write seen out of the earlier child.
     let read = |w: &mut Walk<'_>| {
@@ -584,11 +583,10 @@ fn qs(params: &str, body: &str) -> String {
 
 #[test]
 fn an_assignment_counts_the_elements_made_apart_of_its_value() {
-    // The (c) of an assignment: `mkp(a)`, made apart, and the check of
-    // `qs[i]`; it is taken alone, and the literal is assigned as it is.
+    // The check of `qs[i]` precedes `mkp(a)`, made apart (a′).
     let core = written(
         &qs(", a: U32", "  qs[i] = Q { p: mkp(a), n: 1 }"),
-        &["let __t: t.P = t.mkp(a)", "qs[i] = t.Q { p: __t, n: 1:U32 }"],
+        &["alias inout __r: t.Q = qs[i]", "__r = t.Q { p: t.mkp(a), n: 1:U32 }"],
     );
     assert!(!core.contains("let __t: t.Q"), "{core}");
     // The place of no effect: nothing taken.
@@ -600,20 +598,18 @@ fn an_assignment_counts_the_elements_made_apart_of_its_value() {
 }
 
 #[test]
-fn a_place_that_puts_statements_out_takes_a_value_that_writes() {
-    // (w), q2: the value goes before the statements of its place.
+fn the_statements_of_a_place_precede_a_value_that_writes() {
     let body = "  var ys = xs\n  ys[({\n    let z = i\n    z\n  })] = bump(inout k)\n  ys[0]";
-    written(&fk(body), &["let __t: U32 = t.bump(inout k)", "let z: U32 = i", "ys[z] = __t"]);
+    written(&fk(body), &["let z: U32 = i", "alias inout __r: U32 = ys[z]", "__r = t.bump(inout k)"]);
 }
 
 #[test]
 fn a_form_at_the_value_reads_what_its_arms_read() {
-    // The reads of a form at the root of the value, counted at its head:
-    // its arm reads `a` before the place writes it.
+    // The arm reads `a` after the index writes it.
     let body =
         "  var ys = xs\n  var a: U32 = 1\n  ys[({\n    a = 5\n    0\n  })] = if c { a } else { 0 }\n  ys[0] +% a";
     // The index of the block is proved in range (W8-19): `known`.
-    written(&f(body), &["let __t: U32 = if c {\n    a\n", "a = 5:U32", "ys[known 0:U32] = __t"]);
+    written(&f(body), &["a = 5:U32", "ys[known 0:U32] = if c {\n    a\n"]);
 }
 
 #[test]
@@ -643,18 +639,22 @@ fn a_literal_at_a_destination_takes_its_elements_alone() {
 fn dest_takes_a_literal_whose_part_reads_its_place() {
     // (DST), the `g1` of review B-M2: the part named `qs[j].p` reads the
     // place assigned still, so the literal goes to a `let` whole.
-    let parts =
-        ["alias __r: t.P = qs[j].0", "let __t: U32 = t.one(i)", "let __t: t.Q = t.Q { p: __r, n: __t }", "qs[i] = __t"];
+    let parts = [
+        "alias inout __r: t.Q = qs[i]",
+        "alias __r: t.P = qs[j].0",
+        "let __t: t.Q = t.Q { p: __r, n: t.one(i) }",
+        "__r = __t",
+    ];
     written(&qs("", "  qs[i] = Q { p: qs[j].p, n: one(i) }"), &parts);
     // Of a part that reads no more what it read once taken, or of no read of it: assigned as it is.
     let core = written(
         &qs("", "  qs[i] = Q { p: mkp(qs[j].n), n: 1 }"),
-        &["let __t: U32 = qs[j].1", "let __t: t.P = t.mkp(__t)", "qs[i] = t.Q { p: __t, n: 1:U32 }"],
+        &["alias inout __r: t.Q = qs[i]", "let __t: U32 = qs[j].1", "__r = t.Q { p: t.mkp(__t), n: 1:U32 }"],
     );
     assert!(!core.contains("let __t: t.Q"), "{core}");
     written(
         &qs(", p: P", "  qs[i] = Q { p: p, n: one(i) }"),
-        &["let __t: U32 = t.one(i)", "qs[i] = t.Q { p: p, n: __t }"],
+        &["alias inout __r: t.Q = qs[i]", "__r = t.Q { p: p, n: t.one(i) }"],
     );
 }
 
@@ -916,10 +916,10 @@ fn a_logic_made_an_if_stands_as_an_if() {
 #[test]
 fn the_arm_of_a_logic_acts_and_writes_as_those_of_a_form() {
     // Its effect: (c) of the value with the check of the place.
-    let parts = ["let __t: Bool = if c {", "bs[i] = __t"];
+    let parts = ["alias inout __r: Bool = bs[i]", "__r = if c {"];
     written(&fk("  var bs = [false, false]\n  bs[i] = c && bump(inout k) > 0\n  if bs[0] { 1 } else { 0 }"), &parts);
-    // What it writes, seen out of it: (b') of a place that reads it.
-    let parts = ["let __t: Bool = if c {", "bs[", "(k % 2:U32)", "] = __t"];
+    // What it writes, seen out of it: (b) of a place that reads it.
+    let parts = ["alias inout __r: Bool = bs[known (k % 2:U32)]", "__r = if c {"];
     written(
         &fk("  var bs = [false, false]\n  bs[k % 2] = c && bump(inout k) > 0\n  if bs[0] { 1 } else { 0 }"),
         &parts,
@@ -934,10 +934,9 @@ fn the_arm_of_a_logic_acts_and_writes_as_those_of_a_form() {
 
 #[test]
 fn the_value_of_an_assignment_reads_what_its_right_operand_reads() {
-    // Recounted at its head, of no form there (C3b, case A): the arm reads
-    // `a` before the index writes it, so the value goes before (r4.onsa).
+    // The right operand reads `a` after the index writes it.
     let body = "  var bs = [false, false]\n  var a: U32 = 3\n  bs[({\n    a = 9\n    1\n  })] = c && ({\n    let t = a\n    t > 5\n  })\n  if bs[1] { 1 } else { 0 }";
-    written(&f(body), &["let __t: Bool = if c {\n    let t: U32 = a", "a = 9:U32", "] = __t"]);
+    written(&f(body), &["a = 9:U32", "bs[known 1:U32] = if c {\n    let t: U32 = a"]);
 }
 
 /// `t.f` of [`XS`], `body` in the body of a loop `while n < 3` (its

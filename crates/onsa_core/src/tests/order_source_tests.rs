@@ -462,12 +462,10 @@ fn normal(src: &str, name: &str) -> String {
     both(&format!("{ASSIGN}{src}"), name).0
 }
 
-/// S-1264's P1 and P2: the value is taken first when its effects remain
-/// and the place has a check; not when it is pure (it is made where it
-/// goes), nor when the place is known in range (the `k + i` of the call is
-/// taken by E1 only).
+/// A checked target is named before a call, but not for a pure value.
+/// A loop index stays known in range (S-1264 P2).
 #[test]
-fn the_value_is_taken_when_its_effects_remain_before_a_check() {
+fn a_checked_place_is_named_before_an_effect() {
     let src = "pub fn f(i: U32, k: U32) -> U32 {
   var ps = [P { a: 1, b: 1 }; 3]
   ps[i] = mkp(k)
@@ -479,16 +477,14 @@ fn the_value_is_taken_when_its_effects_remain_before_a_check() {
 }
 ";
     let normal = normal(src, "f");
-    has(&normal, "  let __t: t.P = t.mkp(k)\n  ps[i] = __t\n  ps[i] = t.P { a: k, b: 2:U32 }\n");
+    has(&normal, "  alias inout __r: t.P = ps[i]\n  __r = t.mkp(k)\n  ps[i] = t.P { a: k, b: 2:U32 }\n");
     has(&normal, "    let __t: U32 = (k + j)\n    ps[known j] = t.mkp(__t)\n");
 }
 
-/// The supplement of S-1264 (§3.5): a pure value that reads what an index
-/// writes is taken first (the old `k`); a value that writes what an index
-/// reads too, of a place with no check or effects (`k % 30` reads the new
-/// `k`), or with a check (`j` is read after `bmk` writes it).
+/// A write in an index precedes the read of the value. A write in
+/// the value follows the read of the index, even one known in range.
 #[test]
-fn the_value_is_taken_when_an_index_writes_what_it_reads_or_reads_what_it_writes() {
+fn the_index_precedes_the_value_across_reads_and_writes() {
     let src = "pub fn f(x: U32) -> U32 {
   var ys: [U32; 30] = [0; 30]
   var k = x
@@ -501,17 +497,15 @@ fn the_value_is_taken_when_an_index_writes_what_it_reads_or_reads_what_it_writes
 }
 ";
     let normal = normal(src, "f");
-    has(&normal, "  let __t: U32 = k\n  let __t: U32 = t.bump(inout k)\n  ys[known (__t % 30:U32)] = __t\n");
-    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ys[known (k % 30:U32)] = __t\n");
-    has(&normal, "  let __t: t.P = t.bmk(inout j, 3:U32)\n  ps[j] = __t\n");
+    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ys[known (__t % 30:U32)] = k\n");
+    has(&normal, "  alias inout __r: U32 = ys[known (k % 30:U32)]\n  __r = t.bump(inout k)\n");
+    has(&normal, "  alias inout __r: t.P = ps[j]\n  __r = t.bmk(inout j, 3:U32)\n");
 }
 
-/// W8-03's (D): a value taken that is a place of an aggregate is named, not
-/// copied (of the root of the place too, which V-21 passes), unless an index
-/// writes it; a form of statements goes to a `Let` (one with no effects
-/// stays), a scalar too.
+/// Writes inside the target run first. A remaining check precedes
+/// a checked read, a form that acts or a division.
 #[test]
-fn a_value_taken_is_named_unless_an_index_writes_it() {
+fn an_assignment_keeps_reads_and_effects_after_the_target() {
     let src = "pub fn f(x: U32, qs: [P; 3], c: Bool) -> U32 {
   var ps = [P { a: 1, b: 1 }; 3]
   var k = x
@@ -527,17 +521,14 @@ fn a_value_taken_is_named_unless_an_index_writes_it() {
 }
 ";
     let normal = normal(src, "f");
-    has(&normal, "  alias __r: t.P = qs[k]\n  let __t: U32 = t.bump(inout k)\n  ps[known (__t % 3:U32)] = __r\n");
+    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ps[known (__t % 3:U32)] = qs[k]\n");
+    has(&normal, "  let __t: U32 = t.clobber(inout rs)\n  let __t: U32 = (__t + x)\n  ps[__t] = rs[known 0:U32]\n");
+    has(&normal, "  alias inout __r: t.P = ps[x]\n  __r = ps[k]\n");
     has(
         &normal,
-        "  let __t: t.P = rs[known 0:U32]\n  let __t: U32 = t.clobber(inout rs)\n  let __t: U32 = (__t + x)\n  ps[__t] = __t\n",
+        "  alias inout __r: t.P = ps[k]\n  __r = if c {\n    t.mkp(x)\n  } else {\n    qs[known 1:U32]\n  }\n  ps[x] = if c {\n",
     );
-    has(&normal, "  alias __r: t.P = ps[k]\n  ps[x] = __r\n");
-    has(
-        &normal,
-        "  let __t: t.P = if c {\n    t.mkp(x)\n  } else {\n    qs[known 1:U32]\n  }\n  ps[k] = __t\n  ps[x] = if c {\n",
-    );
-    has(&normal, "  let __t: U32 = (100:U32 / k)\n  ys[x] = __t\n");
+    has(&normal, "  alias inout __r: U32 = ys[x]\n  __r = (100:U32 / k)\n");
 }
 
 /// W8-03's (B), its (B-ii): a literal that reads the place assigned goes
@@ -660,10 +651,8 @@ fn a_planar_argument_of_a_place_with_an_index_is_named_once() {
     assert_eq!(normal.matches("let __t").count(), 1, "{normal}");
 }
 
-/// S-1264's P1 and P4: the third condition of the value taken (it writes
-/// what an index reads) is of what stays of it once walked. A child that
-/// writes goes out by R1 first, and what stays reads its temporary: the
-/// literal and the sum are made where they go, with no `Let` of their own.
+/// The target is named before a child of the value writes what its
+/// index reads. The literal and the sum need no temporary of their own.
 #[test]
 fn a_value_whose_child_writes_what_an_index_reads_is_not_taken_whole() {
     let src = "pub fn f() -> U32 {
@@ -676,8 +665,14 @@ fn a_value_whose_child_writes_what_an_index_reads_is_not_taken_whole() {
 }
 ";
     let normal = normal(src, "f");
-    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ps[known (k % 4:U32)] = t.P { a: __t, b: 1:U32 }\n");
-    has(&normal, "  let __t: U32 = t.bump(inout k)\n  ys[known (k % 8:U32)] = (1:U32 + __t)\n");
+    has(
+        &normal,
+        "  alias inout __r: t.P = ps[known (k % 4:U32)]\n  let __t: U32 = t.bump(inout k)\n  __r = t.P { a: __t, b: 1:U32 }\n",
+    );
+    has(
+        &normal,
+        "  alias inout __r: U32 = ys[known (k % 8:U32)]\n  let __t: U32 = t.bump(inout k)\n  __r = (1:U32 + __t)\n",
+    );
     assert_eq!(normal.matches("let __t").count(), 2, "{normal}");
 }
 
@@ -698,15 +693,10 @@ fn the_indices_of_a_prefix_named_are_not_read_again() {
     assert_eq!(normal.matches("alias").count(), 1, "{normal}");
 }
 
-/// S-1264's P1 with an index that acts (the H1 of the
-/// review of U7a2b): the value whose effects remain is taken before an index
-/// with an effect and no check (§3.5: `log(inout l, 2)` first, 221 at the
-/// end), of another place too, and before an index that writes by an
-/// assignment alone; a prefix whose check remains is named before such an
-/// index; a prefix whose index is known but has an effect that remains is
-/// named before a later check (`rem |= r`).
+/// An index that acts precedes the value, and a checked prefix
+/// precedes that index. An effect in a prefix precedes a later check.
 #[test]
-fn the_value_and_a_prefix_are_taken_before_an_index_that_acts() {
+fn a_prefix_precedes_an_index_that_acts_and_the_index_precedes_the_value() {
     let src = "fn log(inout l: U32, d: U32) -> U32 {
   l = l * 10 + d
   d
@@ -732,15 +722,9 @@ pub fn h(i: U32, z: U32, j: U32, v: U32) -> U32 {
 }
 ";
     let f = normal(src, "f");
-    has(
-        &f,
-        "  let __t: U32 = t.log(inout l, 2:U32)\n  let __t: U32 = t.log(inout l, 1:U32)\n  ys[known (__t % 4:U32)] = __t\n",
-    );
-    has(
-        &f,
-        "  let __t: U32 = t.log(inout m, 2:U32)\n  let __t: U32 = t.log(inout l, 1:U32)\n  ys[known (__t % 4:U32)] = __t\n",
-    );
-    has(&f, "  let __t: U32 = t.log(inout m, 3:U32)\n  x = 10:U32\n  ys[known (0:U32 % 4:U32)] = __t\n");
+    has(&f, "  let __t: U32 = t.log(inout l, 1:U32)\n  ys[known (__t % 4:U32)] = t.log(inout l, 2:U32)\n");
+    has(&f, "  let __t: U32 = t.log(inout l, 1:U32)\n  ys[known (__t % 4:U32)] = t.log(inout m, 2:U32)\n");
+    has(&f, "  x = 10:U32\n  ys[known (0:U32 % 4:U32)] = t.log(inout m, 3:U32)\n");
     let h = normal(src, "h");
     has(&h, "  alias inout __r: [U32; 4] = g[i]\n  x = 10:U32\n  __r[known (0:U32 % 4:U32)] = 7:U32\n");
     has(&h, "  alias inout __r: [U32; 4] = g[known ((10:U32 / z) % 4:U32)]\n  __r[j] = v\n");
@@ -748,9 +732,8 @@ pub fn h(i: U32, z: U32, j: U32, v: U32) -> U32 {
 
 /// A prefix whose index leaves (a Core made by hand: sema rejects the
 /// source, E0503): what follows in the place is not reached, so nothing is
-/// named after the `return`, and the value that leaves drops its place: a
-/// value that is a place of an aggregate whose index leaves (`g[j] =
-/// g[{ return x }]`) is not named either.
+/// named after the `return`. An exit in the value retains all earlier
+/// checks of the place, with no write.
 #[test]
 fn a_place_whose_index_leaves_names_nothing_after_it() {
     let src = "pub fn f(x: U32, i: U32, j: U32) -> U32 {\n  var g: [[U32; 3]; 3] = [[0; 3]; 3]\n  g[0][0] = x\n  g[i][j]\n}\n";
@@ -784,7 +767,11 @@ fn a_place_whose_index_leaves_names_nothing_after_it() {
         normalize_f(&mut m);
         let text = plain(&dump_item(&m, "t.f"));
         has(&text, "  return x\n}");
-        assert!(!text.contains("alias") && !text.contains("g[x]"), "{text}");
+        match case {
+            0 => assert!(!text.contains("alias") && !text.contains("g[x]"), "{text}"),
+            1 => has(&text, "  alias inout __r: [U32; 3] = g[x]\n  alias inout __r: U32 = __r[j]\n  return x"),
+            _ => has(&text, "  alias inout __r: [U32; 3] = g[j]\n  return x"),
+        }
     }
 }
 
@@ -1026,24 +1013,26 @@ fn what_the_arm_of_a_logic_leaves_acts() {
     has(&normal, "  let __t: U32 = xs[j]\n  let __t: Bool = if c {\n");
 }
 
-/// C4d (`Walk::recount`): the value of an assignment to a place with an
-/// index is counted again at its head when it is a form, through its
-/// blocks: the reads of its arms, let go by the statements they put out,
-/// take it before the index that writes them. A value of no form, its
-/// reads taken inside it or its block flattened before, is not, and stays.
+/// A value reads the new index variable in its operands, arms and blocks.
 #[test]
-fn the_value_of_an_assignment_is_counted_again_when_it_is_a_form() {
+fn a_write_in_the_place_precedes_the_reads_of_the_value() {
     let pre = "  var xs: [U32; 30] = [0; 30]\n  var j = i\n  xs[bump(inout j) % 30] = ";
     let src = format!("pub fn f(i: U32) -> U32 {{\n{pre}(j +% bump(inout j))\n  xs[0]\n}}\n");
     let (normal, _) = both(&src, "f");
-    has(&normal, "  let __t: U32 = t.bump(inout j)\n  xs[known (__t % 30:U32)] = (__t +% __t)\n");
+    has(
+        &normal,
+        "  let __t: U32 = t.bump(inout j)\n  let __t: U32 = j\n  let __t: U32 = t.bump(inout j)\n  xs[known (__t % 30:U32)] = (__t +% __t)\n",
+    );
     let form = "{\n    let w = 1\n    if c {\n      let z = j\n      z +% w\n    } else {\n      0\n    }\n  }";
     let src = format!("pub fn f(i: U32, c: Bool) -> U32 {{\n{pre}{form}\n  xs[0]\n}}\n");
     let (normal, _) = both(&src, "f");
-    has(&normal, "    (z +% w)\n  } else {\n    0:U32\n  }\n  let __t: U32 = t.bump(inout j)\n");
+    has(
+        &normal,
+        "  let __t: U32 = t.bump(inout j)\n  let w: U32 = 1:U32\n  xs[known (__t % 30:U32)] = if c {\n    let z: U32 = j\n    (z +% w)\n",
+    );
     let src = format!("pub fn f(i: U32) -> U32 {{\n{pre}{{\n    let a = j\n    a +% 1\n  }}\n  xs[0]\n}}\n");
     let (normal, _) = both(&src, "f");
-    has(&normal, "  let __t: U32 = t.bump(inout j)\n  xs[known (__t % 30:U32)] = (a +% 1:U32)\n");
+    has(&normal, "  let __t: U32 = t.bump(inout j)\n  let a: U32 = j\n  xs[known (__t % 30:U32)] = (a +% 1:U32)\n");
 }
 
 /// C4d (DST, now `paths::built_reads`, W8-05 U3): of the literal assigned, the reads of its

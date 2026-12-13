@@ -4,10 +4,10 @@
 // spec = ["§3.5", "§5.2"]
 
 // W8-03 U8t (a net before the normal form of the C back end changes): a call whose value goes to a destination, a `let`, an element of an array at a constant index, a field, the value
-// of a function, an early `return`. §3.5 evaluates the right side of an assignment first and the destination after it ("代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する")
+// of a function, an early return. §3.5 evaluates the destination before the right-hand side
 // and all the arguments before the call; the value of the call replaces the destination as a whole, whatever the call wrote into the place that its `inout` argument names. Here the `inout`
-// argument reads the same root as the destination, the same element or field (`xs[2] = f10(inout xs[2])`), or another one of the same array or struct (`xs[2] = f10(inout xs[0])`):
-// §5.2 allows them (the destination is no argument, E0702 is not there). `f10` makes its place one more and returns ten times the new value, `swpi` returns the struct with its two
+// argument may overlap an unindexed destination. The indexed overlaps are in negative/assign_index_overlap.onsa.
+// `f10` makes its place one more and returns ten times the new value, `swpi` returns the struct with its two
 // fields swapped and `swpw` writes 9 into `x` first. The values are worked out by hand from §3.5, never from an output.
 
 pub struct P {
@@ -87,24 +87,6 @@ test "an element at a constant index gets the value of a call that writes anothe
   assert k == 6
 }
 
-test "an element at a constant index gets the value of a call that writes another element" {
-  var xs: [U32; 4] = [1, 2, 3, 4]
-  xs[2] = f10(inout xs[0])
-  assert xs[0] == 2
-  assert xs[1] == 2
-  assert xs[2] == 20
-  assert xs[3] == 4
-}
-
-test "an element at a constant index gets the value of a call that writes the same element" {
-  var xs: [U32; 4] = [1, 2, 3, 4]
-  xs[2] = f10(inout xs[2])
-  assert xs[0] == 1
-  assert xs[1] == 2
-  assert xs[2] == 40
-  assert xs[3] == 4
-}
-
 test "a field gets the value of a call that writes a variable" {
   var p = P { x: 1, y: 2 }
   var k: U32 = 7
@@ -126,47 +108,6 @@ test "a field gets the value of a call that writes the same field" {
   p.x = f10(inout p.x)
   assert p.x == 20
   assert p.y == 2
-}
-
-test "an element that is a struct gets the value of a call that reads the same element" {
-  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
-  ps[2] = swpi(inout ps[2])
-  assert ps[0].x == 1 && ps[0].y == 2
-  assert ps[1].x == 3 && ps[1].y == 4
-  assert ps[2].x == 6 && ps[2].y == 5
-}
-
-test "an element that is a struct gets the value of a call that reads another element" {
-  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
-  ps[2] = swpi(inout ps[0])
-  assert ps[0].x == 1 && ps[0].y == 2
-  assert ps[1].x == 3 && ps[1].y == 4
-  assert ps[2].x == 2 && ps[2].y == 1
-}
-
-test "an element that is a struct gets the value of a call that writes the same element" {
-  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
-  ps[2] = swpw(inout ps[2])
-  assert ps[0].x == 1 && ps[0].y == 2
-  assert ps[1].x == 3 && ps[1].y == 4
-  assert ps[2].x == 6 && ps[2].y == 9
-}
-
-test "an element that is a struct gets the value of a call that writes another element" {
-  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
-  ps[2] = swpw(inout ps[0])
-  assert ps[0].x == 9 && ps[0].y == 2
-  assert ps[1].x == 3 && ps[1].y == 4
-  assert ps[2].x == 2 && ps[2].y == 9
-}
-
-test "an element at a variable index gets the value of a call that reads the same element" {
-  var ps: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }]
-  var j: U32 = 1
-  ps[j] = swpi(inout ps[j])
-  assert ps[0].x == 1 && ps[0].y == 2
-  assert ps[1].x == 4 && ps[1].y == 3
-  assert ps[2].x == 5 && ps[2].y == 6
 }
 
 test "a field that is a struct gets the value of a call that reads the same field" {

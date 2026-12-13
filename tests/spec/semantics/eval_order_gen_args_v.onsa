@@ -381,46 +381,23 @@ fn c8() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let u = mix(first(p, 4 + 5), {
-    if ws[2].ps[0].a > 24 {
-      p.a = set_to(inout g[k % 3][1], 3)
-    } else {
-      h[{
-        let _ = 5
-        2
-      }][0][{
-        let _ = next(inout k)
-        (12 / nine()) % 3
-      }] = {
-        for _ in 0 ..< 2 {
-          h[0][1][next3(inout k)] = ws[k % 3].ps.slice(0, 2)[k % 3 % 2].a
-        }
-        let _ = ws[k % 3].ps[1].b
-        5
-      }
-    }
-    if (k > 18) || (tick(inout log, 3) > 27) {
-      p.a = tick(inout log, 4)
-    } else {
-      xs[k % 3] = {
-        for _ in 0 ..< 2 {
-          ws[1].ps[k % 3].a = k
-        }
-        bump(inout ws[1].m)
-        ws.slice(0 + (ws[k % 3].m % 1), 2 + (h[k % 3].slice(1, 3)[0][({
-          bump(inout k)
-          k
-        }) % 3] % 1))[next3(inout k) % 2].ps[next3(inout k)].a
-      }
-    }
-    next(inout k)
-  }, next(inout k))
-  t = u
+  for _ in 0 ..< 3 {
+    let u = mix(if (5 > 18) || (({
+      p.b = next(inout k)
+      ps[0].a = next(inout k)
+      3
+    }) > 30) { 1 } else { 0 }, mix(tick(inout log, 8), tick(inout log, 9), {
+      let _ = sumw(xs.slice(2, 4), 3)
+      if k < 1 { continue }
+      mix(next(inout k), next(inout k), xs[2])
+    }), if k > 1 { continue } else { 4 })
+    t = u
+  }
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 
 test "args_v 52.8" {
-  assert c8() == 251254
+  assert c8() == 596762
 }
 
 fn c9_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -510,7 +487,7 @@ test "args_v 52.11" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   t = mix(tick(inout log, 4), (if ({
-    ws[nine()].m = 7 / zero() //~ PANIC "args_v 52.11" @20
+    ws[nine()].m = 7 / zero() //~ PANIC "args_v 52.11" @5
     boom(inout log, 6)
   }) > 0 { ps.slice(0, 2).slice(0, 2) } else {
     (if g[k % 3][({
@@ -870,7 +847,7 @@ test "args_v 52.24" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c24_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 58936
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 720790
 }
 
 test "args_v 52.25" {
@@ -916,7 +893,7 @@ test "args_v 52.26" {
     3
   }), next(inout k))
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 589300
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 94545
 }
 
 test "args_v 52.27" {

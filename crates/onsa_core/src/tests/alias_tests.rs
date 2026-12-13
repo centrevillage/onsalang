@@ -761,3 +761,30 @@ fn a_let_of_no_view_is_none_of_the_views() {
     let d = crate::dump::dump_item(&super::core(src), "t.f");
     assert!(d.contains("let a: [U32; 2] = [x, y]\n  t.bump(inout a)\n") && d.contains("t.fill2(inout __t@"), "{d}");
 }
+
+/// V-21: even the last use of an alias as a target lasts until the write.
+/// An exit in the value skips the write, but not the initial use.
+#[test]
+fn the_last_use_of_an_alias_as_a_target_ends_at_the_write() {
+    let named = || alias(S, xs(0, 0));
+    let put = |p, stmts| {
+        let b = Block { stmts, value: Some(Box::new(n(2))) };
+        st(at(), StmtKind::Assign(p, Expr::new(Types::U32, sp(), ExprKind::Block(b))))
+    };
+    let write = || set(xs(0, 0), 1);
+    let ret = || st(sp(), StmtKind::Return(None));
+    let target = Place::Local(S);
+    let lost = format!("the alias 4 {LOST}");
+    let case = |stmts| module(Mode::Inout, |_| stmts);
+    rejected(&case(vec![named(), put(target.clone(), vec![write()])]), Rule::V21, &lost);
+    rejected(&case(vec![named(), write(), put(target.clone(), vec![ret()])]), Rule::V21, &lost);
+    verify(&case(vec![named(), put(target, vec![write(), ret()])])).unwrap();
+
+    let sibling = module(Mode::Inout, |m| {
+        let t = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into()));
+        let pair = st(sp(), StmtKind::Let(T, m.leaf(t, sp())));
+        let field = |l, i| Place::Field(Box::new(Place::Local(l)), i);
+        vec![pair, alias(U, Place::Local(T)), put(field(U, 0), vec![set(field(T, 1), 1)])]
+    });
+    verify(&sibling).unwrap();
+}

@@ -200,7 +200,7 @@ test "args_w 38.0" {
     tick(inout log, 4)
   }, tick(inout log, 6), 3)
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 592988
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 16066
 }
 
 test "args_w 38.1" {
@@ -286,7 +286,7 @@ fn c3() -> U32 {
 }
 
 test "args_w 38.3" {
-  assert c3() == 717061
+  assert c3() == 107347
 }
 
 test "args_w 38.4" {
@@ -365,7 +365,7 @@ test "args_w 38.6" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c6_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 30561
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 523168
 }
 
 test "args_w 38.7" {
@@ -427,7 +427,7 @@ test "args_w 38.8" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c8_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 116553
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 580996
 }
 
 fn c9() -> U32 {
@@ -459,7 +459,7 @@ fn c9() -> U32 {
 }
 
 test "args_w 38.9" {
-  assert c9() == 670632
+  assert c9() == 189008
 }
 
 fn c10() -> U32 {
@@ -508,7 +508,7 @@ fn c10() -> U32 {
 }
 
 test "args_w 38.10" {
-  assert c10() == 126710
+  assert c10() == 616728
 }
 
 fn c11_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -611,7 +611,7 @@ fn c13() -> U32 {
 }
 
 test "args_w 38.13" {
-  assert c13() == 148128
+  assert c13() == 268160
 }
 
 fn c14() -> U32 {
@@ -668,7 +668,7 @@ test "args_w 38.15" {
     next(inout k)
   })
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 432662
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 797561
 }
 
 fn c16_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -717,7 +717,7 @@ fn c17() -> U32 {
 }
 
 test "args_w 38.17" {
-  assert c17() == 752601
+  assert c17() == 26402
 }
 
 fn c18_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -746,7 +746,7 @@ test "args_w 38.18" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c18_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 268214
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 20051
 }
 
 fn c19() -> U32 {
@@ -791,7 +791,7 @@ fn c19() -> U32 {
 }
 
 test "args_w 38.19" {
-  assert c19() == 355665
+  assert c19() == 211836
 }
 
 fn c20_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -832,9 +832,9 @@ test "args_w 38.21" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   t = mix(xs[{
-    h[k % 3][0][boom(inout log, 8)] = {
+    h[k % 3][0][boom(inout log, 8)] = { //~ PANIC "args_w 38.21" @17
       let _ = 3
-      xs[nine()] + tick(inout log, 1) //~ PANIC "args_w 38.21" @7
+      xs[nine()] + tick(inout log, 1)
     }
     ws[boom(inout log, 2)].ps[3 % 3].a = g[next3(inout k)][k % 3]
     7 / zero()
@@ -860,7 +860,7 @@ test "args_w 38.22" {
   var p: P = P { a: 7, b: 8 }
   let u = mix({
     ps[0].b = next(inout k)
-    xs[boom(inout log, 4)] = xs[nine()] //~ PANIC "args_w 38.22" @30
+    xs[boom(inout log, 4)] = xs[nine()] //~ PANIC "args_w 38.22" @8
     boom(inout log, 6)
   }, set_to(inout ws[k % 3].ps[k % 3].b, next(inout k)), ps[k % 3].a + next(inout k))
   t = u
@@ -929,7 +929,7 @@ test "args_w 38.24" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c24_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 509529
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 993537
 }
 
 test "args_w 38.25" {
@@ -1005,5 +1005,5 @@ test "args_w 38.27" {
     h[next3(inout k)][0][k % 3] + next(inout k)
   }))
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 217063
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 346077
 }

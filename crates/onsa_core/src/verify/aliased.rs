@@ -389,7 +389,9 @@ impl V<'_> {
     /// an alias, reached, at no place remembered; in a loop its `Alias` is
     /// not in, a use of that loop. Its last use forgets it, there or when
     /// the outermost loop its `Alias` is not in is left.
-    pub(super) fn alias_used(&mut self, l: LocalId) -> R<()> {
+    /// A target is checked at evaluation and again at the write, where
+    /// alone the use ends (`finish`).
+    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool) -> R<()> {
         let chain = self.aliased.chain.take();
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
         let (a, dead) = (&mut self.aliased, self.reach.dead);
@@ -408,6 +410,9 @@ impl V<'_> {
                     }
                 }
             }
+        }
+        if !finish {
+            return Ok(());
         }
         let Some(left) = a.left[k].checked_sub(1) else {
             return Err(self.err(Rule::V21, format!("the alias {} used more often than counted", l.0)));

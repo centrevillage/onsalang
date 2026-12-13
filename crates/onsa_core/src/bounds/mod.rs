@@ -551,8 +551,8 @@ impl<'m> Env<'m> {
         }
     }
 
-    /// Past the children of `of`, of the frame `fr`: of a `Let`, the facts
-    /// of its local end; of an `If` of an arm that stays, its facts kept are
+    /// Past the children of `of`, of the frame `fr`: of a `Let` or an assignment,
+    /// the facts of its target end; of an `If` of an arm that stays, its facts kept are
     /// put again, each of its time (a write in the other arm ends it).
     pub fn close(&mut self, fr: Frame, of: Of<'_>) {
         if let Some((facts, aliases, parts)) = self.ending() {

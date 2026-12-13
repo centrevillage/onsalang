@@ -24,7 +24,7 @@
 // target = "host"
 // fn = "eval_order_gen_alias.c0"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 120822 },
+//   { call = "fn", args = {}, status = 0, result = 955382 },
 // ]
 //
 // [[test.host]]

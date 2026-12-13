@@ -427,7 +427,7 @@ test "srctry_v 5.12" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let _ = c5_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 148869
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 936489
 }
 
 fn c6_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -457,5 +457,5 @@ test "srctry_v 58.24" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let _ = c6_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 490482
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 674506
 }

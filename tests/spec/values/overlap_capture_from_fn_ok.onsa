@@ -10,7 +10,7 @@
 // variable in another argument (`take_rev(array.from_fn(fn(i) { k + i }), bump(inout k))`) is no overlap. The arguments
 // are evaluated from left to right (§3.5): the closure reads the variable when `from_fn` is called, the value the variable
 // has there, before or after a change written to its left or right in the same list. The values are worked out from §3.5
-// by hand. An assignment evaluates its right side first, so a closure on the right that reads the destination reads the
+// by hand. An assignment evaluates its right side before storing the result, so a closure on the right that reads the destination reads the
 // old value (`xs = array.from_fn(fn(i) { xs[3 - i] })`). The elements of a struct literal are values taken in the written
 // order and are no arguments of a call (§3.5), as in tests/host/from_fn_order_c.onsa.
 
@@ -108,7 +108,7 @@ test "a change in the same argument before the closure is built" {
 test "the destination of an assignment is read by the closure on the right" {
   var xs: [U32; 4] = [10, 20, 30, 40]
   xs = array.from_fn(fn(i) { xs[3 - i] })
-  // the right side is evaluated first, with the old xs: reversed
+  // the right side is evaluated before the write, with the old xs: reversed
   assert xs[0] == 40
   assert xs[1] == 30
   assert xs[2] == 20

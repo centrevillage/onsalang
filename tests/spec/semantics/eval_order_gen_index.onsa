@@ -304,7 +304,7 @@ fn c6() -> U32 {
 }
 
 test "index 7.6" {
-  assert c6() == 255910
+  assert c6() == 470398
 }
 
 fn c7() -> U32 {
@@ -583,7 +583,7 @@ test "index 7.21" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c21_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 616833
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 681836
 }
 
 fn c22_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {

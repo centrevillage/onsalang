@@ -235,12 +235,9 @@ impl Walker<'_> {
                 let drops = self.drops_of(l);
                 r.declare(l, drops);
             }
-            // The value, then the target (§3.5), which it waits for (A-1).
             StmtKind::Assign { target, value } => {
                 let base = r.items();
-                self.expr(r, *value, Pos::Value);
-                self.waits(r, *value, Pos::Value);
-                self.write_place(r, *target, How::Assign);
+                self.write_place(r, *target, How::Assign(*value));
                 r.forget(base);
             }
             StmtKind::For { pat, moved, iter, body } => {

@@ -500,7 +500,7 @@ test "aggarg_v 19.11" {
     g.slice(1, 3)[r.k % 3 % 2][vbump(inout r) % 3]
   } }, match mke(tick(inout log, 5), tick(inout log, 6)) { E.A(m33) => m33 + next(inout g[r.k % 3][r.k % 3]), E.B(m34) => m34 + peek(inout log, h[1][k % 3][2]), E.C => next(inout k) })
   t = u
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 275821
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 478192
 }
 
 fn c12_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -631,7 +631,7 @@ test "aggarg_v 19.17" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let _ = c17_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 70277
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 488450
 }
 
 test "aggarg_v 19.18" {
@@ -657,7 +657,7 @@ test "aggarg_v 19.18" {
     r.k % 3
   }].m)
   t = u
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 49154
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 187534
 }
 
 fn c19_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -683,7 +683,7 @@ test "aggarg_v 19.19" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let _ = c19_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 280455
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 823226
 }
 
 fn c20() -> U32 {
@@ -708,7 +708,7 @@ fn c20() -> U32 {
 }
 
 test "aggarg_v 19.20" {
-  assert c20() == 270600
+  assert c20() == 863617
 }
 
 fn c21() -> U32 {

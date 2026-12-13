@@ -2762,3 +2762,20 @@ fn w2(move v: (Q, U32)) -> U32 uses {Alloc} {\n  match move v {\n    (Q.D, 1 | _
         assert!(inner.is_none() && matches!(test.kind, ExprKind::Logic { op: o, .. } if o == op), "{name}: {test:?}");
     }
 }
+
+/// A checked target needs its root before the value and again at the
+/// write. A field alone can use the root the value restores.
+#[test]
+fn v11_checks_an_indexed_target_at_both_ends() {
+    let assign = |target, action, value: Expr| {
+        let ty = value.ty;
+        let b = Block { stmts: vec![action], value: Some(Box::new(value)) };
+        st(StmtKind::Assign(target, Expr::new(ty, sp(), ExprKind::Block(b))))
+    };
+    let indexed = || Place::Index(Box::new(part(A, 0)), Box::new(n(0)), sp(), Bounds::Checked);
+    let elem = || leaf(Types::float(FloatKind::F32));
+    let why = "the local `a` the root of a write after a move or a drop";
+    rejected(&g(vec![l(A), m(whole(A)), assign(indexed(), s(whole(A)), elem())], &[]), why);
+    rejected(&g(vec![l(A), assign(indexed(), m(whole(A)), elem())], &[]), why);
+    verify(&g(vec![l(A), m(whole(A)), assign(part(A, 1), s(whole(A)), n(1))], &[])).unwrap();
+}

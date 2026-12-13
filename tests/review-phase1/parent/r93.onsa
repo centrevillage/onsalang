@@ -1,4 +1,4 @@
-// R-93（S-75）、R-81: 評価順。期待は S-75 の規則（Rust と同じ）で、全てのテストが通ること
+// R-93（S-75）、R-81: 評価順。期待は §3.5（代入は S-1295 の試し）で、全てのテストが通ること
 // （"two out-of-range indices" だけは、`index 5` の範囲外で失敗するのが期待）。
 // 今のインタプリタの結果は各テストの上のコメント（2026-10-04 に `onsa test` で確かめた）。
 // `check` は 26 行（フィールドの `pub`）と 77 行（`v`）で止まる。直すと下の「今」のとおり。
@@ -42,12 +42,12 @@ test "nested index left to right" {
   assert(xs[next(inout k)][next(inout k)] == 12)
 }
 
-// 今: ok
-test "assignment: value before place" {
+// S-1295 の試しでは添字が 1、右辺が 2。
+test "assignment: place before value" {
   var k: U32 = 0
   var ys: [U32; 3] = [0, 0, 0]
   ys[next(inout k)] = next(inout k)
-  assert(ys[2] == 1)
+  assert(ys[1] == 2)
 }
 
 // 今: ok（C は借用の引数を値の引数より先に評価する。R-93）

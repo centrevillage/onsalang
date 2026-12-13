@@ -4,8 +4,8 @@
 // spec = ["§3.5"]
 
 // W8-03 C3a2 (M1 and M2 of the break side): a literal assigned to a place with an index, its parts taken one by one: an element made apart (a call of an aggregate)
-// before the check of an index of no known range, and the elements of nested literals that read and write in order. Derived from §3.5: the value before the place,
-// the place after, the elements and the operands from left to right, of a place its prefix before its index.
+// after the check of an index of no known range, and the elements of nested literals that read and write in order. §3.5 specifies
+// the place before the value, the elements and operands from left to right, and a prefix before its index.
 
 pub struct In {
   v: [U32; 3],

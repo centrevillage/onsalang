@@ -40,7 +40,7 @@
 // target = "host"
 // fn = "eval_order_gen_cond.c2"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 466918 },
+//   { call = "fn", args = {}, status = 1, panic_message = "boom", panic_line = 196 },
 // ]
 //
 // [[test.host]]
@@ -64,7 +64,7 @@
 // target = "host"
 // fn = "eval_order_gen_cond.c5"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 906543 },
+//   { call = "fn", args = {}, status = 0, result = 595868 },
 // ]
 //
 // [[test.host]]
@@ -80,7 +80,7 @@
 // target = "host"
 // fn = "eval_order_gen_cond.c7"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 389074 },
+//   { call = "fn", args = {}, status = 0, result = 409702 },
 // ]
 //
 // [[test.host]]
@@ -104,7 +104,7 @@
 // target = "host"
 // fn = "eval_order_gen_cond.c10"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 561215 },
+//   { call = "fn", args = {}, status = 0, result = 342804 },
 // ]
 //
 // [[test.host]]
@@ -136,7 +136,7 @@
 // target = "host"
 // fn = "eval_order_gen_cond.c14"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 509536 },
+//   { call = "fn", args = {}, status = 0, result = 779942 },
 // ]
 //
 
@@ -345,17 +345,6 @@ pub fn c1() -> U32 {
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 
-fn c2_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
-  let u = if (if (tick(inout log, 8) > 18) && (12 / nine() > 28) { 1 } else { 0 }) > 29 {
-    xs[0] = set_to(inout xs[next3(inout k)], tick(inout log, 9))
-    3
-  } else {
-    if tick(inout log, 1) > 22 { tick(inout log, 2) } else { 3 }
-  }
-  t = u
-  Ok(0)
-}
-
 @export
 pub fn c2() -> U32 {
   var log: U32 = 0
@@ -367,7 +356,12 @@ pub fn c2() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let _ = c2_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  let u = if set_wm(inout ws[next3(inout k)], xs[k % 3]) > 25 {
+    ws[k % 3].ps[7 / zero()].b = tick(inout log, 8)
+    p.a = if (12 / nine() > 3) || (3 > 25) { 1 } else { 0 }
+    first(p, next(inout k))
+  } else { mix(2, tick(inout log, 9), boom(inout log, 1)) }
+  t = u
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 

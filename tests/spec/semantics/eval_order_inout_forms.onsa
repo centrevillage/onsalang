@@ -5,7 +5,7 @@
 
 // The forms of the order of evaluation of R-93 and R-81 (spec §3.5), each with a call that writes its `inout`
 // argument where the order shows in the value: the operands of an operator and the indices left to right, the
-// right-hand side of an assignment before its place, the arguments left to right, a read before a later write of
+// place of an assignment before its right-hand side, the arguments left to right, a read before a later write of
 // the same local, the right operand of `&&` only when the left one does not decide, a literal that reads the place
 // it is assigned to (§12.7), and an argument read before the call writes its `inout` receiver (§5.2).
 // Of `xs[i][j]` with both indices out of range, §3.5 reports `i` ("`xs[i][j]` で両方が範囲外なら `i`"); the two
@@ -48,11 +48,11 @@ test "nested index left to right" {
   assert(xs[next(inout k)][next(inout k)] == 12)
 }
 
-test "assignment: value before place" {
+test "assignment: place before value" {
   var k: U32 = 0
   var ys: [U32; 3] = [0, 0, 0]
   ys[next(inout k)] = next(inout k)
-  assert(ys[2] == 1)
+  assert(ys[1] == 2)
 }
 
 test "arguments left to right" {

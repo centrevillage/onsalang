@@ -5,8 +5,7 @@
 
 // S-1275, S-1273 (§3.5, §5.2): the forms that stay valid beside the E0702 of an index that changes its base
 // (negative/overlap_index_*.onsa). "`xs` の評価は、中の添字の範囲の検査を含む" and "添字 `xs[i]` の `i` の中の変更も同じに数え、`xs` と重なる場所を
-// 変更すると E0702 である" leave these alone: the right-hand side of an assignment that changes the base of its target
-// (the right-hand side runs first, S-1264: `xs[0] = reset(inout xs)`), an earlier sibling element that reads the base
+// 変更すると E0702 である" leave these alone: an earlier sibling element that reads the base
 // before a later one changes it (S-806: "兄弟の要素の中の変更は重なりに数えない", `xs[0] + reset(inout xs)`), the base that is read
 // in the index (`xs[xs.len() - 1]`, `ys[ys[0]]`), a change of a place that does not overlap the base ("異なるフィールドは重ならない":
 // `r.buf[bump(inout r.pos)]`, a block of a method that writes the field `pos`, not `buf`), a variable that the block
@@ -78,11 +77,6 @@ pub fn reset(inout xs: [U32; 3]) -> U32 {
   1
 }
 
-pub fn rg(inout g: [[U32; 2]; 2]) -> U32 {
-  g = [[5, 6], [7, 8]]
-  1
-}
-
 pub fn bump(inout p: U32) -> U32 {
   p = p + 1
   p
@@ -91,32 +85,6 @@ pub fn bump(inout p: U32) -> U32 {
 pub fn adv(inout n: U32) -> U32 {
   n = n + 1
   1
-}
-
-// ----------------------------------------------------------- the right-hand side runs first
-
-test "the right-hand side that changes the base of the target runs before the target is placed" {
-  var xs: [U32; 3] = [1, 2, 3]
-  xs[0] = reset(inout xs)
-  assert xs[0] == 1
-  assert xs[1] == 8
-  assert xs[2] == 9
-}
-
-test "the nested target is placed after the right-hand side that changes the whole array" {
-  var g: [[U32; 2]; 2] = [[1, 2], [3, 4]]
-  g[0][1] = rg(inout g)
-  assert g[0][0] == 5
-  assert g[0][1] == 1
-  assert g[1][0] == 7
-}
-
-test "a right-hand side that reads the base after changing it is a sibling of the operator" {
-  var xs: [U32; 3] = [1, 2, 3]
-  xs[2] = reset(inout xs) + xs[0]
-  assert xs[0] == 7
-  assert xs[1] == 8
-  assert xs[2] == 8
 }
 
 // ------------------------------------------------------------------ an earlier sibling element

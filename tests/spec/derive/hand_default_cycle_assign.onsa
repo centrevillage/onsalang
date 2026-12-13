@@ -16,8 +16,8 @@
 // [test]
 // spec = ["§10", "§3.5", "§18.1"]
 
-// W8-02 U1 (spec §10 rule 5: a cycle through a bound (`T.default()`) is an E0903 of the lowering; §18.1: on "循環の中の手で書いた呼び出しのうちソースの順で最初のもの"; §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を
-// 評価する"). An assignment whose place has a call in its index and whose value has a call, both of the cycle: the place is evaluated after the value, and the E0903 is still on the call first in the order of the
+// W8-02 U1 (spec §10 rule 5: a cycle through a bound (`T.default()`) is an E0903 of the lowering; §18.1: on "循環の中の手で書いた呼び出しのうちソースの順で最初のもの"; §3.5: "代入は代入先の場所（添字の式と範囲の検査）を先に評価し、
+// その後に右辺を評価して書く"). An assignment whose place has a call in its index and whose value has a call, both of the cycle: the place is evaluated before the value, and the E0903 is still on the call first in the order of the
 // source, the call in the index. In the second cycle, the assignment is in a function the first call of the cycle reaches, so its two calls are two ways back of one length; the E0903 is on the first call.
 // `onsa check` has no diagnostic in this file (the call of `mk` does not name the `default`).
 

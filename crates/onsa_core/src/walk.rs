@@ -4,8 +4,8 @@
 //! the storage of the locals and tools).
 //!
 //! A list gives one level: the direct parts of a statement, an expression or
-//! a place, in evaluation order (§3.5: an assignment evaluates its value and
-//! then its place). A reader handles [`Child::Block`] in one place, where a
+//! a place, in evaluation order (§3.5: an assignment evaluates its place, then
+//! its value, then writes). A reader handles [`Child::Block`] in one place, where a
 //! scope opens and closes ([`Scope`]); the matches on `StmtKind`, `ExprKind`
 //! and `Place` have no `_` arm, so a new form is a compile error in the list.
 //!
@@ -101,6 +101,7 @@ pub enum Role {
 /// What is done with a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaceRole {
+    /// Evaluated here, written after both children of the assignment.
     Write,
     /// Named by an `Alias` statement: its indices are read there, and it is
     /// used later through the alias.
@@ -143,8 +144,8 @@ macro_rules! lists {
                     f($child::Expr(e, Always, Role::Dest))
                 }
                 StmtKind::Assign(p, e) => {
-                    f($child::Expr(e, Always, Role::Dest));
                     f($child::Place(p, PlaceRole::Write));
+                    f($child::Expr(e, Always, Role::Dest));
                 }
                 StmtKind::Alias(_, p) => f($child::Place(p, PlaceRole::Alias)),
                 StmtKind::Drop { place, .. } => f($child::Place(place, PlaceRole::Drop)),
@@ -417,8 +418,8 @@ pub enum Stand {
 /// value of `of` goes, given `dest`, whether that of `of` is (of a block,
 /// its value). A block is `Own`: each of its statements and its value
 /// begin a tree, and its value goes where its parent's goes (of an arm, a
-/// block expression), or nowhere (of a statement). The value and the place
-/// of an assignment are one tree (S-1264's P1), so are the two ends of a
+/// block expression), or nowhere (of a statement). The place and the value
+/// of an assignment are one tree (§3.5), so are the two ends of a
 /// `for` (the lowering takes `lo` before `hi`), and a condition is in the
 /// tree of its statement. Of the elements of a literal at a destination,
 /// a call of an aggregate and a `Build` are `Own` ([`made_apart`], D2;

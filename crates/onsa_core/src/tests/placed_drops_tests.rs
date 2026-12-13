@@ -236,12 +236,12 @@ fn the_temporaries_and_the_operands_are_named_where_they_drop_alone() {
 }
 
 /// An overwrite (W8-04 U5-1, S-1265): of a place that may hold a value to
-/// drop, the value first, then the indices of the place once, the drop of
+/// drop, the indices of the place once, then the value, the drop of
 /// the value it held (`IfLive` where a path moved the whole), then the
 /// write; whole, a field, an element (through an alias written through,
 /// once), an `inout` parameter alike. None after a move, nor at a type not
 /// to drop (an instance too). In a loop, the value is moved each turn; an
-/// exit in the target drops it.
+/// exit in the target precedes its creation.
 #[test]
 fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     assert_eq!(
@@ -254,8 +254,8 @@ fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     let e = body("t.ow_elem");
     assert!(
         e.contains(
-            "let __new: Buf[F32] = t.mk(n); let __index: U32 = i; alias inout __to: Buf[F32] = xs[__index]; \
-             drop __to; __to = move __new;"
+            "let __index: U32 = i; alias inout __to: Buf[F32] = xs[__index]; \
+             let __new: Buf[F32] = t.mk(n); drop __to; __to = move __new;"
         ),
         "{e}"
     );
@@ -274,26 +274,27 @@ fn an_overwrite_drops_the_value_held_after_the_new_one_is_made() {
     assert!(l.contains("{; let __new: Buf[F32] = t.mk(i); drop b; b = move __new; let __v"), "{l}");
     assert!(!l.contains("drop __new"), "{l}");
     let x = body("t.ow_exit");
-    assert!(x.contains("let __new: Buf[F32] = t.mk(n); let __try"), "{x}");
-    assert!(x.contains("None => {; drop xs via __drop.A2_Buf_F32; drop __new; return"), "{x}");
-    assert!(x.contains("alias inout __to: Buf[F32] = xs[known __index]; drop __to; __to = move __new;"), "{x}");
+    assert!(!x.contains("drop __new"), "{x}");
+    assert!(x.contains("None => {; drop xs via __drop.A2_Buf_F32; return"), "{x}");
+    assert!(x.contains("alias inout __to: Buf[F32] = xs[known __index]; let __new: Buf[F32] = t.mk(n); drop __to; __to = move __new;"), "{x}");
 }
 
 /// An overwrite of a place of two indices not shown in range (W8-04
 /// U5-1's break, its high 1): the place is named once, an alias written
 /// through, which the normalization splits at the outer index (V-10)
 /// before the pair, so its `Drop` and its `Assign` stay next to each other,
-/// of the alias whole; the order is the value, the outer index, the inner.
+/// of the alias whole; the order is the outer index, the inner, the value.
 #[test]
 fn an_overwrite_of_two_indices_is_of_one_alias_named_before_the_pair() {
     let t = body("t.ow_two");
-    let pair = "let __new: Buf[F32] = t.mk(n); let __index@5: U32 = i; let __index@6: U32 = j; \
-                alias inout __r: [Buf[F32]; 2] = xs[__index@5]; alias inout __to: Buf[F32] = __r[__index@6]; \
-                drop __to; __to = move __new;";
+    let pair = "let __index@4: U32 = i; let __index@5: U32 = j; \
+                alias inout __r: [Buf[F32]; 2] = xs[__index@4]; alias inout __to: Buf[F32] = __r[__index@5]; \
+                let __new: Buf[F32] = t.mk(n); drop __to; __to = move __new;";
     assert!(t.contains(pair), "{t}");
     let h = body("t.ow_three");
     assert!(
-        h.contains("alias inout __to: Buf[F32] = __r[__index@") && h.contains("].0; drop __to; __to = move __new;"),
+        h.contains("alias inout __to: Buf[F32] = __r[__index@")
+            && h.contains("].0; let __new: Buf[F32] = t.mk(i); drop __to; __to = move __new;"),
         "{h}"
     );
 }

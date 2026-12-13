@@ -20,7 +20,7 @@
 // # W8-05 U5/t2: the few cases of callee_literal_overlap that every gate runs (the whole set is `tests/heavy/callee_literal_overlap_all_c.onsa`). Each group is one of the files below; names that two files share are renamed with a number.
 // # (from callee_literal_overlap_a_c.onsa)
 // # W8-05 U5/t, group B (spec §12.7: "構築先が、構築に使う値から読まれる場合。構築先が、構築に使う値（引数、フィールドの値、要素）から読まれうるとき（`x = f(x)`、`p = P { x: p.y, y: p.x }`）は、一時的な場所に作ってから構築先へコピーする。
-// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the right-hand side before the place).
+// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the place before the right-hand side).
 // # The callee builds a literal whose later elements read the argument after an earlier element is made, and the caller assigns the result to the place that is the argument: the value is the one of the elements read from the old
 // # argument, whatever the place and the form of the literal are. `W { n, p: P { a, b } }` is the argument of every callee; `tail` rotates the three numbers (n, a, b) to (a, b, n) with a tail literal, `nrvo` and `assign` give
 // # the same through a local variable that is returned (`let r = <literal>; r`) and an existing local that is assigned and returned, `call` is the form of the task's example `W { n: p.p.a, p: mk(p.n) }` (a, n + 1, n + 2),
@@ -32,7 +32,7 @@
 // # This file: the callees that make the literal in the tail (`tail`), in a local variable that is returned (`nrvo`) and in an existing local (`assign`).
 // # (from callee_literal_overlap_b_c.onsa)
 // # W8-05 U5/t, group B (spec §12.7: "構築先が、構築に使う値から読まれる場合。構築先が、構築に使う値（引数、フィールドの値、要素）から読まれうるとき（`x = f(x)`、`p = P { x: p.y, y: p.x }`）は、一時的な場所に作ってから構築先へコピーする。
-// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the right-hand side before the place).
+// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the place before the right-hand side).
 // # The callee builds a literal whose later elements read the argument after an earlier element is made, and the caller assigns the result to the place that is the argument: the value is the one of the elements read from the old
 // # argument, whatever the place and the form of the literal are. `W { n, p: P { a, b } }` is the argument of every callee; `tail` rotates the three numbers (n, a, b) to (a, b, n) with a tail literal, `nrvo` and `assign` give
 // # the same through a local variable that is returned (`let r = <literal>; r`) and an existing local that is assigned and returned, `call` is the form of the task's example `W { n: p.p.a, p: mk(p.n) }` (a, n + 1, n + 2),
@@ -44,7 +44,7 @@
 // # This file: the callees whose literal has a call as an element (`call`) and the callee whose literals are the arms of an `if` (`branch`).
 // # (from callee_literal_overlap_c_c.onsa)
 // # W8-05 U5/t, group B (spec §12.7: "構築先が、構築に使う値から読まれる場合。構築先が、構築に使う値（引数、フィールドの値、要素）から読まれうるとき（`x = f(x)`、`p = P { x: p.y, y: p.x }`）は、一時的な場所に作ってから構築先へコピーする。
-// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the right-hand side before the place).
+// # 重なりの判定は `inout` の重複（§5.2）と同じで、違うフィールドは重ならない。そのため、呼ばれた関数は、出力先が引数と重ならないものとして扱える"; §3.5: the elements of a literal in the order written, the place before the right-hand side).
 // # The callee builds a literal whose later elements read the argument after an earlier element is made, and the caller assigns the result to the place that is the argument: the value is the one of the elements read from the old
 // # argument, whatever the place and the form of the literal are. `W { n, p: P { a, b } }` is the argument of every callee; `tail` rotates the three numbers (n, a, b) to (a, b, n) with a tail literal, `nrvo` and `assign` give
 // # the same through a local variable that is returned (`let r = <literal>; r`) and an existing local that is assigned and returned, `call` is the form of the task's example `W { n: p.p.a, p: mk(p.n) }` (a, n + 1, n + 2),

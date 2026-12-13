@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§3.5", "§5.2", "§12.7"]
 
-// W8-03 U7a2/t: the values of an assignment whose right-hand side and place both have effects (spec §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"; R-93, S-75,
+// W8-03 U7a2/t: the values of an assignment whose right-hand side and place both have effects (spec §3.5: "代入は代入先の場所（添字の式と範囲の検査）を先に評価し、その後に右辺を評価して書く"; R-93, S-75,
 // S-1264, S-1275, R-534). The forms of `eval_order.onsa` (`ys[next(inout k)] = next(inout k)` and the nested `grid[next][next] = next` of scalars) and of
 // `eval_order_struct_index.onsa` (nested indices, the log) are not repeated; the right-hand sides here return an aggregate (`Big`, §12.7: the compiler may build it in the place it is
 // assigned to, which must not change what is read or written), read a place, or build a struct literal into a place that already holds a value. The same forms run in the C that
@@ -89,34 +89,34 @@ fn far_base_index(m: U32) -> U32 {
 
 // ------------------------------------------------- the right-hand side is an aggregate
 
-test "an aggregate right-hand side that writes the index variable runs before the index is read" {
-  // The right-hand side first: k = 1 and `Big` of 1. Then the index `next(inout k)` is 2.
+test "an aggregate right-hand side that writes the index variable runs after the index is read" {
+  // The index is 1. The second call returns a Big of 2.
   var ps = [mkv(7), mkv(7), mkv(7), mkv(7)]
   var k: U32 = 0
   ps[next(inout k)] = next_big(inout k)
-  assert ps[2].xs[0] == 1
-  assert ps[1].xs[0] == 7
+  assert ps[2].xs[0] == 7
+  assert ps[1].xs[0] == 2
   assert ps[0].xs[0] == 7
   assert ps[3].xs[0] == 7
   assert k == 2
 }
 
-test "a right-hand side that writes the variable of the index leaves the index to read the new value" {
-  // The right-hand side first: j = 1 and `Big` of 3. The index `j` is read after it, so it is 1.
+test "a right-hand side that writes the variable of the index uses the original index" {
+  // Save j = 0 before bump_mk increments it.
   var ps = [mkv(0), mkv(0)]
   var j: U32 = 0
   ps[j] = bump_mk(inout j, 3)
-  assert ps[1].xs[0] == 3
-  assert ps[0].xs[0] == 0
+  assert ps[1].xs[0] == 0
+  assert ps[0].xs[0] == 3
   assert j == 1
 }
 
-test "a right-hand side that reads the variable that the index writes reads the old value" {
-  // The right-hand side first: `mkc(c)` with c = 0. Then the index `next(inout c)` is 1.
+test "a right-hand side that reads the variable that the index writes reads the new value" {
+  // The index increments c to 1 before mkc reads it.
   var ps = [mkv(7), mkv(7), mkv(7)]
   var c: U32 = 0
   ps[next(inout c)] = mkc(c)
-  assert ps[1].xs[0] == 0
+  assert ps[1].xs[0] == 1
   assert ps[0].xs[0] == 7
   assert ps[2].xs[0] == 7
   assert c == 1
@@ -138,7 +138,7 @@ test "an assignment of three steps reads the first index before the last index w
 }
 
 test "the three indices of a place that each write are read in their order" {
-  // The right-hand side is 1, then the indices `next(inout k)` give 1, 2 and 3 from k = 0: g[1][2][0] = 1 (3 % 3 = 0), and k = 3.
+  // The indices `next(inout k)` give 1, 2 and 3 from k = 0: g[1][2][0] = 1 (3 % 3 = 0), and k = 3.
   var g: [[[U32; 3]; 3]; 3] = [[[0; 3]; 3]; 3]
   var k: U32 = 0
   g[next(inout k) % 3][next(inout k) % 3][next(inout k) % 3] = 1
@@ -181,25 +181,25 @@ test "an assignment of an aggregate reads the index of the base before the later
 
 // ------------------------------------------------- the right-hand side is a place
 
-test "a right-hand side that reads a place runs before the index that writes a variable" {
-  // The right-hand side `qs[next(inout k)]` first: k = 1, `Big` of 5. Then the index `next(inout k)` is 2.
+test "a right-hand side that reads a place runs after the index that writes a variable" {
+  // The destination index is 1, then qs[2] gives a Big of 6.
   var ps = [mkv(0), mkv(0), mkv(0)]
   let qs = [mkv(4), mkv(5), mkv(6)]
   var k: U32 = 0
   ps[next(inout k)] = qs[next(inout k)]
-  assert ps[2].xs[0] == 5
-  assert ps[1].xs[0] == 0
+  assert ps[2].xs[0] == 0
+  assert ps[1].xs[0] == 6
   assert ps[0].xs[0] == 0
   assert k == 2
 }
 
-test "a scalar right-hand side that reads a place runs before the index that writes a variable" {
+test "a scalar right-hand side that reads a place runs after the index that writes a variable" {
   var ys: [U32; 3] = [0, 0, 0]
   let xs: [U32; 3] = [4, 5, 6]
   var k: U32 = 0
   ys[next(inout k)] = xs[next(inout k)]
-  assert ys[2] == 5
-  assert ys[1] == 0
+  assert ys[2] == 0
+  assert ys[1] == 6
   assert ys[0] == 0
   assert k == 2
 }

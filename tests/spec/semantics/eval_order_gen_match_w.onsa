@@ -581,7 +581,7 @@ fn c12() -> U32 {
 }
 
 test "match_w 36.12" {
-  assert c12() == 590379
+  assert c12() == 85100
 }
 
 fn c13() -> U32 {
@@ -718,7 +718,7 @@ fn c18() -> U32 {
 }
 
 test "match_w 36.18" {
-  assert c18() == 855355
+  assert c18() == 88315
 }
 
 fn c19() -> U32 {

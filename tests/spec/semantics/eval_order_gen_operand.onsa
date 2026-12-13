@@ -270,7 +270,7 @@ test "operand 10.4" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 316947
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 576631
 }
 
 test "operand 10.5" {
@@ -362,7 +362,7 @@ fn c9() -> U32 {
 }
 
 test "operand 10.9" {
-  assert c9() == 15443
+  assert c9() == 557123
 }
 
 test "operand 10.10" {
@@ -404,7 +404,7 @@ fn c11() -> U32 {
 }
 
 test "operand 10.11" {
-  assert c11() == 673585
+  assert c11() == 587425
 }
 
 test "operand 10.12" {
@@ -465,7 +465,7 @@ test "operand 10.14" {
     set_to(inout p.b, next(inout k))
   }) + k
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 771153
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 199649
 }
 
 test "operand 10.15" {
@@ -621,7 +621,7 @@ test "operand 10.22" {
     ws[k % 3].ps[1].b
   }) + next(inout k)
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 174036
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 285476
 }
 
 test "operand 10.23" {

@@ -3,9 +3,9 @@
 // mode = "test"
 // spec = ["§3.5"]
 
-// W8-03 C3a2 (the advisor of C3a1a, stage 2): the value of an assignment is evaluated before its place, where the value is a form or a call left at the root and the
+// W8-03 C3a2 (the advisor of C3a1a, stage 2): the value of an assignment is evaluated after its place, where the value is a form or a call left at the root and the
 // index puts statements out or reads what the value writes (the reads of the arms of a form, which go when the arms put statements out, counted again).
-// Derived from §3.5: "代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する". Checked on the default normalization; the new one (C3) is to give the same.
+// Derived from §3.5: "代入は代入先の場所（添字の式と範囲の検査）を先に評価し、その後に右辺を評価して書く". Checked on the default normalization; the new one (C3) is to give the same.
 
 fn next(inout i: U32) -> U32 {
   i = i + 1
@@ -67,12 +67,12 @@ fn form_writes_tree(c: Bool) -> U32 {
   ys[0] * 100 + ys[1]
 }
 
-test "the value of an assignment before its place" {
-  assert form_reads(true) == 15
+test "the value of an assignment after its place" {
+  assert form_reads(true) == 55
   assert form_reads(false) == 5
-  assert call_writes() == 1001
-  assert form_writes(true) == 1007
+  assert call_writes() == 120
+  assert form_writes(true) == 720
   assert form_writes(false) == 820
-  assert form_writes_tree(true) == 1007
+  assert form_writes_tree(true) == 720
   assert form_writes_tree(false) == 820
 }

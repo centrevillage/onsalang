@@ -1,6 +1,6 @@
 //! The children of each form of Core in evaluation order, with how each is
 //! evaluated, its scope and its role (W8-02 U1, `walk.rs`): an assignment
-//! gives its value before its place (§3.5), the right operand of `&&`/`||`
+//! gives its place before its value (§3.5), the right operand of `&&`/`||`
 //! is conditional, the condition and the body of a `while` are of a loop, a
 //! block expression is inline and always evaluated, the values a panic
 //! shows are observed, and the base of a projection is a base (W8-03 U6b).
@@ -116,8 +116,8 @@ fn the_children_of_each_statement() {
     assert_eq!(of_stmt(StmtKind::Let(LocalId(0), n(1))), ["1 Always Dest"]);
     assert_eq!(
         of_stmt(StmtKind::Assign(indexed(2), n(1))),
-        ["1 Always Dest", "[2] Write"],
-        "the value, then the place"
+        ["[2] Write", "1 Always Dest"],
+        "the place, then the value"
     );
     assert_eq!(of_stmt(StmtKind::Expr(n(1))), ["1 Always Read"]);
     let if_ = StmtKind::If(n(1), blk(2), blk(3));
@@ -231,13 +231,13 @@ fn a_block_is_walked_statements_then_value() {
     assert_eq!(seen, ["1", "2", "3"]);
 }
 
-/// The walk of an assignment: its value, then the index of its place (§3.5).
+/// The walk of an assignment: the index of its place, then its value (§3.5).
 #[test]
-fn an_assignment_is_walked_value_first() {
+fn an_assignment_is_walked_place_first() {
     let s = st(StmtKind::Assign(indexed(2), e(ExprKind::Tuple(vec![n(1)]))));
     let mut seen = Vec::new();
     walk_stmt(&s, &mut |x| seen.push(name(x)));
-    assert_eq!(seen, ["*", "1", "2"]);
+    assert_eq!(seen, ["2", "*", "1"]);
 }
 
 /// The places an `inout` argument writes, and whether it is of the forms

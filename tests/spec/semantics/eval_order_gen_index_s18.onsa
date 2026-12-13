@@ -313,7 +313,7 @@ test "index 18.6" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c6_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 75964
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 863046
 }
 
 fn c7() -> U32 {
@@ -357,7 +357,7 @@ test "index 18.8" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c8_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 31340
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 828904
 }
 
 fn c9() -> U32 {

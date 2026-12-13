@@ -40,7 +40,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_picked.c2"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 910458 },
+//   { call = "fn", args = {}, status = 0, result = 333514 },
 // ]
 //
 // [[test.host]]
@@ -64,7 +64,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_picked.c5"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 648346 },
+//   { call = "fn", args = {}, status = 0, result = 293548 },
 // ]
 //
 // [[test.host]]
@@ -104,7 +104,7 @@
 // target = "host"
 // fn = "eval_order_gen_view_picked.c10"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 924425 },
+//   { call = "fn", args = {}, status = 0, result = 376623 },
 // ]
 //
 // [[test.host]]

@@ -681,30 +681,30 @@ fn waiting_values_leave_no_buf() {
 
 /// Every test of the case of the overwrites (`values/overwrite_values_run.onsa`,
 /// W8-04 U5-1) passes and leaves no `Buf` it made not dropped: the value a
-/// place held is dropped where a new one is assigned to it, once, and the
-/// new one where an exit in the target leaves it.
+/// place held is dropped once at the write. An exit in the target
+/// leaves before the new value is made.
 #[test]
 fn overwrites_leave_no_buf() {
     assert_eq!(no_buf_left("values/overwrite_values_run.onsa", &[]), 0);
     // The cases of the tests of U5-1, but the tests that panic (`//~ PANIC`:
     // the program stops).
     let panics = [
-        "the panic of the value is reported before an index out of range",
+        "an index out of range panics before the value",
         "the panic of the value is reported when the index is in range",
         "an index out of range is reported when the value is right",
-        "the panic of a struct value is reported before an index out of range of a field of an element",
+        "an index out of range panics before the value of a field",
         "an index out of range of a field of an element is reported when the value is right",
         "the panic of a whole struct value is reported",
-        "the panic of a literal that holds a made value is reported before an index out of range",
+        "an index out of range panics before the literal",
     ];
     assert_eq!(no_buf_left("values/overwrite_run.onsa", &panics), panics.len());
     let panics = [
-        "an index out of range panics after the value of an element is made",
-        "two exits: an index out of range after the value panics",
+        "an index out of range panics before the value of an element is made",
+        "two exits: an index out of range panics before the value",
     ];
     assert_eq!(no_buf_left("values/overwrite_exit_loops_run.onsa", &panics), panics.len());
     let panics = [
-        "the panic of the value is reported before two indices out of range",
+        "the first index out of range is reported before the value",
         "the outer index out of range is reported before the inner one",
         "the inner index out of range is reported when the outer is in range",
     ];
@@ -814,7 +814,7 @@ fn the_exits_leave_no_buf() {
         "an argument that does not exit before an index out of range panics",
         "a literal with an index out of range before a later element that exits panics",
         "a literal with an element that does not exit before an index out of range panics",
-        "an assignment whose index is out of range panics after its value",
+        "an assignment whose index is out of range panics before its value",
     ];
     assert_eq!(no_buf_left("values/exit_pending_temps_run.onsa", &pending), pending.len());
     for case in [
@@ -986,4 +986,25 @@ fn bufs_left(case: &str, src: &str, skip: &[&str]) -> usize {
         }
     });
     tests.len() - run.len()
+}
+
+#[test]
+fn a_field_can_be_written_through_a_root_restored_by_the_value() {
+    let src = r#"struct S {
+  b: Buf[U32],
+  n: U32,
+}
+fn take(move x: S) -> U32 uses {Alloc} { x.n }
+test "field" {
+  var p = S { b: Buf.zeroed(2), n: 7 }
+  let a = take(move p)
+  p.n = {
+    p = S { b: Buf.zeroed(1), n: 0 }
+    13
+  }
+  assert p.n == 13
+  assert a == 7
+}
+"#;
+    assert_eq!(compare_normalized("field.onsa", src), 1);
 }

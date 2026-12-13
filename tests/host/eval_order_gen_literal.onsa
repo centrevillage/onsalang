@@ -32,7 +32,7 @@
 // target = "host"
 // fn = "eval_order_gen_literal.c2"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 32252 },
+//   { call = "fn", args = {}, status = 0, result = 765727 },
 // ]
 //
 // [[test.host]]
@@ -88,7 +88,7 @@
 // target = "host"
 // fn = "eval_order_gen_literal.c13"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 116984 },
+//   { call = "fn", args = {}, status = 0, result = 115059 },
 // ]
 //
 // [[test.host]]

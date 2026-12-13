@@ -56,7 +56,7 @@
 // target = "host"
 // fn = "eval_order_gen_index.c6"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 255910 },
+//   { call = "fn", args = {}, status = 0, result = 470398 },
 // ]
 //
 // [[test.host]]

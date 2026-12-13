@@ -1,0 +1,28 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2", "§9.2"]
+
+fn g(inout k: U32) -> U32 {
+  k = k + 1
+  10
+}
+
+fn f() -> U32 {
+  panic("value")
+}
+
+test "the value changes the index variable after the element is selected" {
+  var xs: [U32; 2] = [0, 0]
+  var k: U32 = 0
+  xs[k] = g(inout k)
+  assert xs[0] == 10 && xs[1] == 0
+  assert k == 1
+}
+
+test "the range check precedes f" {
+  var xs: [U32; 2] = [0, 0]
+  let i: U32 = 9
+  xs[i] = f() //~ PANIC "the range check precedes f" @3
+  assert xs[0] == 0
+}

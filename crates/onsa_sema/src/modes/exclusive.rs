@@ -2,7 +2,8 @@
 //! its arguments that are places and the variables the anonymous functions
 //! in its arguments and callee capture (S-1305), which overlap one another
 //! or a change made in another argument (E0702); and of the base of an
-//! index, with a change made in its index (S-1275).
+//! index, with a change made in its index (S-1275), and an indexed
+//! assignment target, with a change made in the value (S-1295).
 
 use std::rc::Rc;
 
@@ -60,11 +61,13 @@ enum Read {
 }
 
 /// The window of E0702's changes (§3.5, §5.2): the arguments of a call,
-/// or the index of an index (S-1275).
+/// the index of an index (S-1275) or the value assigned to an indexed
+/// place (S-1295).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Window {
     Call,
     Index,
+    Assign,
 }
 
 /// The note of a Dup value passed to a `move` parameter (S-801), and of a value with no kind.
@@ -203,19 +206,31 @@ impl Walker<'_> {
     /// base, which stands for its places as a borrowed argument does, is
     /// E0702 ([`Walker::changed_in_args`]); whether one was found.
     pub(super) fn indexed(&mut self, r: &mut Run, base: ExprId, index: ExprId) -> bool {
+        self.in_window(r, (base, Mode::Borrow), (index, Pos::Read), Window::Index)
+    }
+
+    /// The indexed place has been evaluated (§3.5). It counts as an
+    /// `inout` argument until the write, against changes in the value only
+    /// (§5.2, S-1295): the value itself passes no place.
+    pub(super) fn assigned_value(&mut self, r: &mut Run, target: ExprId, value: ExprId) {
+        self.in_window(r, (target, Mode::Inout), (value, Pos::Value), Window::Assign);
+    }
+
+    /// Walk one operand while the place of the other is held.
+    fn in_window(&mut self, r: &mut Run, (base, mode): (ExprId, Mode), (e, pos): (ExprId, Pos), of: Window) -> bool {
         let mut passed = Vec::new();
-        self.pass(leaves(self.cx(), base, Open::Arg), (base, false), Mode::Borrow, &mut passed);
+        self.pass(leaves(self.cx(), base, Open::Arg), (base, false), mode, &mut passed);
         if passed.is_empty() {
-            self.expr(r, index, Pos::Read);
+            self.expr(r, e, pos);
             return false;
         }
         let by_root = ByRoot::new(&self.deps, passed.iter().map(|q| &q.place));
         let start = self.inside.changes.len();
         // One deeper, as the arguments of a call: its changes are recorded.
         self.inside.calls += 1;
-        self.expr(r, index, Pos::Read);
+        self.expr(r, e, pos);
         self.inside.calls -= 1;
-        self.changed_in_args(r, start, (&passed, &by_root), Window::Index)
+        self.changed_in_args(r, start, (&passed, &by_root), of)
     }
 
     /// What the stages after the types read of the body ([`crate::sources`]).
@@ -360,8 +375,9 @@ impl Walker<'_> {
     /// walk, copies (§5.2, S-1030: E0702's test, no error). Out of the
     /// arguments of every call, the record is emptied. The places passed are
     /// looked up by their roots (`index`): linear in the changes and the
-    /// places of no root in common. Of the window of an index (`of`), the
-    /// places are its base's ([`Walker::indexed`]). Whether one was found.
+    /// places of no root in common. In the other windows (`of`), the places
+    /// are the base's ([`Walker::indexed`]) or the assignment target's
+    /// ([`Walker::assigned_value`]). Whether one was found.
     pub(super) fn changed_in_args(
         &mut self,
         r: &mut Run,
@@ -410,6 +426,12 @@ impl Walker<'_> {
                         "`{changed}` is changed in the index while `{arg}` is indexed; the places may overlap (§3.5, §5.2)"
                     ),
                     "indexed here".to_string(),
+                ),
+                Window::Assign => (
+                    format!(
+                        "`{changed}` is changed in the assigned value while `{arg}` is assigned to; the places may overlap (§3.5, §5.2)"
+                    ),
+                    "assigned here".to_string(),
                 ),
             };
             let d = self.at_later(message, (span(q), note), (*at, "changed here".to_string()), &[q]);

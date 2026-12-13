@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.2"]
+
+struct W { a: U32, b: U32 }
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+fn f(inout w: W) -> U32 {
+  w.a = 7
+  w.b = 8
+  9
+}
+
+fn eat(move b: Buf[U32]) -> Buf[U32] {
+  b
+}
+
+test "an indexed destination allows reads of the same array" {
+  var xs: [U32; 2] = [3, 5]
+  let i: U32 = 0
+  let j: U32 = 1
+  xs[i] = xs[j] + 1
+  assert xs[0] == 6
+  assert xs[1] == 5
+}
+
+test "unindexed destinations permit changes to the root before the write" {
+  var k: U32 = 0
+  k = next(inout k)
+  assert k == 1
+  var w = W { a: 1, b: 2 }
+  w.a = f(inout w)
+  assert w.a == 9 && w.b == 8
+  var p: Buf[U32] = Buf.zeroed(3)
+  p = eat(move p)
+  assert p.len() == 3
+}

@@ -7,9 +7,8 @@
 //! made apart (`Own`) of a literal comes after none of its tree. A form
 //! acts when, in it, a node is of effects, a step is checked, a statement
 //! loops or leaves, or a place is written that is not of a local a `Let` in
-//! it declares first. The value of an assignment acts the same way, across
-//! the trees of the elements made apart, and is counted once with its
-//! place. The writes are kept while a form or an assignment is walked
+//! it declares first. An assignment visits its place before its value in one
+//! tree. The writes are kept while a form or an assignment is walked
 //! (`writes::Seen`, the record the normalization reads too): of a call, by
 //! the one door of what it writes (`Writes::call`, V-29), and the place of
 //! a `Let` and of an assignment, read here; a place through a view or an
@@ -19,7 +18,6 @@
 use onsa_diag::Span;
 
 use super::{Broken, R, Rule, V, VerifyError};
-use crate::alias::Table;
 use crate::effects::{self, Own};
 use crate::ir::*;
 use crate::paths::{self, Path};
@@ -48,18 +46,18 @@ pub(super) struct Normal {
     seen: Seen,
     /// Of the locals, those of a known place.
     known: Known,
-    /// Of the assignment walked, where it began, and where its value ends in `seen`.
-    assign: Option<(Mark, usize)>,
+    /// Of the assignment walked, where its value began in `seen`.
+    assign: Option<SeenMark>,
     /// The errors, when they are collected (`normal_errors`).
     pub(super) found: Option<Vec<Broken>>,
 }
 
-/// Where a form or an assignment began: the effects, and what was written and declared.
+/// Where a form began: the effects, and what was written and declared.
 #[derive(Clone, Copy)]
 pub(super) struct Mark(u32, SeenMark);
 
 /// What a statement saved: the tree around it, and the assignment around it.
-pub(super) type Begun = Option<((u8, Option<Span>, &'static str), Option<(Mark, usize)>)>;
+pub(super) type Begun = Option<((u8, Option<Span>, &'static str), Option<SeenMark>)>;
 
 /// What a child saved of its parent's tree: of a tree of its own, that tree.
 pub(super) struct Saved(Option<(u8, Option<Span>, &'static str)>, u32, u32);
@@ -122,21 +120,15 @@ impl<'a> V<'a> {
     /// Before child `c` of `of`, whose value goes where `of`'s does when
     /// `dest`: how it stands, and a tree of its own begun; an element of a
     /// literal made apart after a node of effects of the literal's tree is
-    /// V-10 (D2); before the place of an assignment, its value counted once
-    /// (with its place, P1).
+    /// V-10 (D2).
     pub(super) fn stand(&mut self, of: Of<'a>, dest: bool, c: &Child<'a>) -> R<Saved> {
         let n = &mut self.normal;
         let saved = Saved(None, n.rhs, n.observed);
         if !n.on {
             return Ok(saved);
         }
-        if let (Of::Stmt(Stmt { kind: StmtKind::Assign(_, e), .. }), Child::Place(..), Some((m, _))) = (of, c, n.assign)
-        {
-            let acts = n.acts(m, n.seen.written());
-            n.assign = Some((m, n.seen.written()));
-            if acts && n.count == 0 {
-                self.effect(e.span)?;
-            }
+        if let (Of::Stmt(Stmt { kind: StmtKind::Assign(..), .. }), Child::Expr(..)) = (of, c) {
+            n.assign = Some(n.seen.begin());
         }
         // V-31 (N6): C reads it as an lvalue; a value a panic shows is not evaluated by C.
         if let Child::Expr(x, ..) = c
@@ -184,7 +176,7 @@ impl<'a> V<'a> {
         (n.rhs, n.observed) = (rhs, observed);
     }
 
-    /// Before the children of `s`: its tree, and of an assignment where it begins.
+    /// Before the children of `s`: open its tree and save the enclosing assignment.
     pub(super) fn stmt_begin(&mut self, s: &Stmt) -> Begun {
         let n = &mut self.normal;
         if !n.on {
@@ -203,16 +195,15 @@ impl<'a> V<'a> {
             StmtKind::Leave(_) => "a `leave`",
             StmtKind::Drop { .. } => "a `drop`",
         };
-        let assign = matches!(s.kind, StmtKind::Assign(..)).then(|| n.begin()).map(|m| (m, m.1.writes));
-        Some((n.open(unit), std::mem::replace(&mut n.assign, assign)))
+        Some((n.open(unit), n.assign.take()))
     }
 
     /// After `s` and its checks, given what [`V::stmt_begin`] gave: of an
     /// assignment, V-30 and V-13; what it writes and declares kept.
     pub(super) fn stmt_end(&mut self, s: &Stmt, begun: Begun) -> R<()> {
         let Some((tree, outer)) = begun else { return Ok(()) };
-        if let (StmtKind::Assign(p, e), Some((m, end))) = (&s.kind, self.normal.assign) {
-            self.assigned(p, e, m, end)?;
+        if let (StmtKind::Assign(p, e), Some(m)) = (&s.kind, self.normal.assign) {
+            self.assigned(p, e, m, self.normal.seen.written())?;
             self.normal.seen.end();
         }
         let n = &mut self.normal;
@@ -235,29 +226,17 @@ impl<'a> V<'a> {
     }
 
     /// V-30: no place the value of `p = e` writes (since `m`, before `end`)
-    /// is read by an index of `p`, but of a local defined in it, which `p`
-    /// is not of and does not read (a block of the value does not close its
-    /// names, V-04). V-13: `e`, made in `p`, reads no place that meets `p`
+    /// is read by an index of `p`, except for writes local to `e`.
+    /// V-13: `e`, made in `p`, reads no place that meets `p`
     /// while it is made (`paths::built_reads`, the reading of (DST)).
-    fn assigned(&mut self, p: &Place, e: &Expr, m: Mark, end: usize) -> R<()> {
+    fn assigned(&mut self, p: &Place, e: &Expr, m: SeenMark, end: usize) -> R<()> {
         let (n, place, views) = (&self.normal, Child::Place(p, PlaceRole::Write), |t| self.m.facts(t).views);
-        let (seen, m) = (&n.seen, m.1);
-        let (writes, defined) = (seen.writes(m, end), seen.declared(m));
-        if !writes.is_empty() || defined {
-            let (mut reads, mut inner) = (Vec::new(), defined && seen.since(m, p.root()));
+        if !n.seen.writes(m, end).is_empty() {
+            let mut reads = Vec::new();
             paths::reads(self.aliases, place, &self.m.tys, &views, &mut |r| {
                 reads.push(r.and_then(|r| n.known.path(r)))
             });
-            if defined {
-                paths::reads(&Table::default(), place, &self.m.tys, &views, &mut |r| {
-                    inner |= r.is_none_or(|r| seen.since(m, r.root))
-                });
-            }
-            let meets = |w: &Option<Path>| match w {
-                Some(w) if seen.since(m, w.root) => false,
-                w => reads.iter().any(|r| paths::meets(r.as_ref(), w.as_ref())),
-            };
-            if inner || writes.iter().any(meets) {
+            if n.seen.seen_out(m, end).any(|w| reads.iter().any(|r| paths::meets(r.as_ref(), w.as_ref()))) {
                 let msg = "the value of an assignment writes a place an index of its place reads".to_string();
                 self.fail(Rule::V30, None, msg)?;
             }

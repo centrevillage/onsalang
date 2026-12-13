@@ -40,7 +40,7 @@
 // target = "host"
 // fn = "eval_order_gen_nest.c3"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 772425 },
+//   { call = "fn", args = {}, status = 0, result = 690834 },
 // ]
 //
 // [[test.host]]
@@ -72,7 +72,7 @@
 // target = "host"
 // fn = "eval_order_gen_nest.c8"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 959533 },
+//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 558 },
 // ]
 //
 // [[test.host]]
@@ -144,7 +144,7 @@
 // target = "host"
 // fn = "eval_order_gen_nest.c17"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 864784 },
+//   { call = "fn", args = {}, status = 0, result = 768732 },
 // ]
 //
 // [[test.host]]
@@ -549,7 +549,14 @@ pub fn c8() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  r.ws[k % 3].ps[k % 3].b = vnext(inout r)
+  let v = [ws[next3(inout k)].ps[rowv([if peek(inout log, ws[next3(inout k)].m) > 6 {
+    g[r.k % 3][k % 3] = 2
+    4
+  } else {
+    p.a = vbump(inout r)
+    boom(inout log, 8)
+  }, 7 / zero() + next(inout k), tick(inout log, 1)], 2) % 3], mkp(ws[next3(inout k)].ps[first(ps[k % 3], next(inout k)) % 3].a), mkp(match mke((P { a: ws[0].m, b: first(r.ws[next3(inout k)].ps[0], r.ws[0].m) }).a, first(P { a: xs[nine()] + tick(inout log, 3), b: tick(inout log, 4) }, 4)) { E.A(m19) => m19 + ws[next3(inout k)].m, E.B(m20) => m20 + tick(inout log, 5), E.C => ws[k % 3].ps[next3(inout k)].a })]
+  t = (v[0].a % 1000) * 100 + (v[2].b % 1000)
   fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
 }
 
@@ -723,15 +730,6 @@ pub fn c16() -> U32 {
   fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
 }
 
-fn c17_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  if (mix(fill_s(inout h[r.k % 3][rowv([vbump(inout r), vbump(inout r), peek(inout log, p.a)], p.b) % 3].slice(r.k % 3, 3), match mke(vnext(inout r), next(inout k)) { E.A(m6) => m6 + 5, E.B(m7) => m7 + k, E.C => 12 / nine() }), peek(inout log, r.ws[k % 3].m), first(mkp(mix(tick(inout log, 2), peek(inout log, ws[r.k % 3].ps[vnext(inout r) % 3].b), peek(inout log, p.b))), match mke(vnext(inout r), next(inout k)) { E.A(m18) => m18 + next(inout k), E.B(m19) => m19 + tick(inout log, 3), E.C => k })) > 22) || (set_wm(inout ws[k % 3], next(inout k)) > 29) {
-    r.ws[k % 3].ps[r.k % 3].b = vnext(inout r)
-  } else {
-    ws[ps[next3(inout k)].b % 3].ps[5 % 3].a = tick(inout log, 4)
-  }
-  Ok(0)
-}
-
 @export
 pub fn c17() -> U32 {
   var log: U32 = 0
@@ -744,7 +742,7 @@ pub fn c17() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c17_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
+  t = rowv([tick(inout log, 8), (next(inout k), vnext(inout r)).0, first(mkp(2), next(inout k))], next(inout p.b))
   fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
 }
 

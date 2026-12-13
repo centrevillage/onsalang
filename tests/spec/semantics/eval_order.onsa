@@ -214,22 +214,22 @@ test "a repeated array literal evaluates its element once" {
 
 // ------------------------------------------------------------ assignment, index
 
-test "assignment evaluates the right-hand side before the place" {
+test "assignment evaluates the place before the right-hand side" {
   var k: U32 = 0
   var ys: [U32; 4] = [0, 0, 0, 0]
   ys[next(inout k)] = next(inout k)
-  assert ys[2] == 1
-  assert ys[1] == 0
+  assert ys[2] == 0
+  assert ys[1] == 2
   assert k == 2
 }
 
-test "assignment to a nested element: the right-hand side, then the indices left to right" {
+test "assignment to a nested element: the indices left to right, then the right-hand side" {
   var k: U32 = 0
   var grid: [[U32; 4]; 4] = [[0; 4]; 4]
   grid[next(inout k)][next(inout k)] = next(inout k)
-  assert grid[2][3] == 1
+  assert grid[2][3] == 0
   assert grid[3][2] == 0
-  assert grid[1][2] == 0
+  assert grid[1][2] == 3
   assert grid[2][1] == 0
   assert k == 3
 }

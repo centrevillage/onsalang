@@ -184,18 +184,26 @@ fn c0() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  xs[2] = set_to(inout xs[1], {
-    p.a = next(inout k)
-    4
-  })
+  xs[put3(inout h[k % 3], next(inout k)) % 3] = (if next(inout k) > 29 { ws[2].ps[0].b } else {
+    ws[next3(inout k)].ps[next3(inout k)].b = next(inout k)
+    next(inout k)
+  }) + (if (p.b > 19) || (p.b > 21) { p.b } else { tick(inout log, 5) })
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 
 test "assign 38.0" {
-  assert c0() == 962528
+  assert c0() == 360110
 }
 
-fn c1() -> U32 {
+fn c1_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  ws[1].ps[k % 3].a = if (set_p(inout p, next(inout k)) > 14) || (({
+    g[next3(inout k)][k % 3] = 5
+    tick(inout log, 9)
+  }) > 2) { 1 } else { 0 }
+  Ok(0)
+}
+
+test "assign 38.1" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -205,14 +213,8 @@ fn c1() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  for _ in 0 ..< 3 {
-    h[(12 / nine()) % 3][h[0][next3(inout k)][k % 3] % 3][2] = set_to(inout h[ws[next3(inout k)].m % 3][ps[1].b % 3][1], if k > 4 { continue } else { 4 })
-  }
-  fold(log, k, t, xs, g, h, ps, ws, p)
-}
-
-test "assign 38.1" {
-  assert c1() == 72987
+  let _ = c1_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 610367
 }
 
 fn c2() -> U32 {
@@ -233,7 +235,7 @@ test "assign 38.2" {
   let _ = c2() //~ PANIC "assign 38.2"
 }
 
-fn c3() -> U32 {
+test "assign 38.3" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -243,14 +245,8 @@ fn c3() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  for _ in 0 ..< 3 {
-    ws[2].ps[next3(inout k)] = mkp(set_to(inout ws[k % 3].ps[2 % 3].b, xs[next3(inout k)]))
-  }
-  fold(log, k, t, xs, g, h, ps, ws, p)
-}
-
-test "assign 38.3" {
-  assert c3() == 266100
+  ws[k % 3].m = set_pa(inout ws[k % 3].ps[k % 3], next(inout k))
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 935474
 }
 
 test "assign 38.4" {
@@ -264,7 +260,7 @@ test "assign 38.4" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   ws[next3(inout k)].m = first(p, next(inout k))
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 386103
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 304663
 }
 
 test "assign 38.5" {
@@ -349,7 +345,7 @@ fn c9() -> U32 {
 }
 
 test "assign 38.9" {
-  assert c9() == 763857
+  assert c9() == 784421
 }
 
 fn c10_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -371,6 +367,11 @@ test "assign 38.10" {
   assert fold(log, k, t, xs, g, h, ps, ws, p) == 55383
 }
 
+fn c11_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  h[next3(inout k)][2][k % 3] = chk(inout log, 7)?
+  Ok(0)
+}
+
 test "assign 38.11" {
   var log: U32 = 0
   var k: U32 = 0
@@ -381,15 +382,11 @@ test "assign 38.11" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  ps[1].a = set_to(inout ps[k % 3].b, {
-    ps[1].a = 4
-    ws[0].ps[k % 3].a = next(inout k)
-    next(inout k)
-  })
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 874255
+  let _ = c11_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 935985
 }
 
-test "assign 38.12" {
+fn c12() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -399,11 +396,12 @@ test "assign 38.12" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  g[next3(inout k)][next3(inout k)] = {
-    p.a = fill_s(inout g[k % 3].slice(k % 3, 3), next(inout k))
-    3 + tick(inout log, 5)
-  }
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 54516
+  ps[k % 3].b = p.b
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "assign 38.12" {
+  assert c12() == 15893
 }
 
 fn c13_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -459,7 +457,7 @@ test "assign 38.15" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c15_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 466747
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 904409
 }
 
 fn c16() -> U32 {
@@ -490,12 +488,16 @@ fn c17() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  ws[tick(inout log, 3) % 3].ps[k % 3] = mkp(set_wm(inout ws[k % 3], next(inout k)))
+  ps[2].b = rowv(g[k % 3], {
+    ws[2].ps[next3(inout k)].a = 3
+    xs[0] = next(inout k)
+    12 / nine()
+  })
   fold(log, k, t, xs, g, h, ps, ws, p)
 }
 
 test "assign 38.17" {
-  assert c17() == 531504
+  assert c17() == 405368
 }
 
 test "assign 38.18" {
@@ -508,7 +510,7 @@ test "assign 38.18" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  ps[2] = mkp(set_p(inout ps[k % 3], h[boom(inout log, 4)][k % 3][next3(inout k)])) //~ PANIC "assign 38.18" @40
+  ws[k % 3].m = boom(inout log, 1) //~ PANIC "assign 38.18" @17
   assert fold(log, k, t, xs, g, h, ps, ws, p) == 0
 }
 
@@ -528,7 +530,7 @@ test "assign 38.19" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c19_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 324210
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 695951
 }
 
 test "assign 38.20" {
@@ -579,7 +581,7 @@ fn c22() -> U32 {
 }
 
 test "assign 38.22" {
-  assert c22() == 363259
+  assert c22() == 762209
 }
 
 fn c23() -> U32 {
@@ -597,7 +599,7 @@ fn c23() -> U32 {
 }
 
 test "assign 38.23" {
-  assert c23() == 305522
+  assert c23() == 682890
 }
 
 fn c24() -> U32 {
@@ -656,12 +658,7 @@ test "assign 38.26" {
   assert c26() == 935985
 }
 
-fn c27_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
-  ws[next3(inout k)].m = set_to(inout ws[next3(inout k)].m, ps[k % 3].b)
-  Ok(0)
-}
-
-test "assign 38.27" {
+fn c27() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -671,6 +668,15 @@ test "assign 38.27" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let _ = c27_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 75238
+  for _ in 0 ..< 3 {
+    p = mkp({
+      xs[next3(inout k)] = next(inout k)
+      12 / nine()
+    })
+  }
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "assign 38.27" {
+  assert c27() == 286311
 }

@@ -1,0 +1,261 @@
+// onsa.toml
+// [test]
+// spec = ["§3.5", "§5.2"]
+
+// S-1295: an indexed destination overlaps a change in the value, even in an arm.
+pub fn reset(inout xs: [U32; 3]) -> U32 {
+  xs = [7, 8, 9]
+  1
+}
+
+pub fn rg(inout g: [[U32; 2]; 2]) -> U32 {
+  g = [[5, 6], [7, 8]]
+  1
+}
+
+fn change_base(inout xs: [U32; 3], inout g: [[U32; 2]; 2]) {
+  xs[0] = reset(inout xs) //~ E0702
+}
+
+fn change_base_2(inout xs: [U32; 3], inout g: [[U32; 2]; 2]) {
+  g[0][1] = rg(inout g) //~ E0702
+}
+
+fn change_base_3(inout xs: [U32; 3], inout g: [[U32; 2]; 2]) {
+  xs[2] = reset(inout xs) + xs[0] //~ E0702
+}
+
+struct Voice { out: [U32; 4], n: U32 }
+
+impl Voice {
+  fn tick(inout self) -> U32 {
+    self.n = self.n + 1
+    self.n
+  }
+
+  fn fill(inout self) {
+    for i in 0 ..< 4 {
+      self.out[i] = self.tick!() //~ E0702
+    }
+  }
+}
+
+struct P { a: U32, b: U32 }
+struct O { t: [P; 3] }
+
+fn f(inout o: O) -> U32 {
+  o.t[0].a = 7
+  1
+}
+
+fn nested(inout o: O, k: U32) {
+  o.t[k].a = f(inout o) //~ E0702
+}
+
+fn bump(inout p: P) -> P {
+  var r = P { a: p.b, b: 0 }
+  p.a = p.a + 1
+  r.b = p.a
+  r
+}
+
+fn elements(inout ps: [P; 3], i: U32, j: U32) {
+  ps[i] = bump(inout ps[j]) //~ E0702
+}
+
+fn shrink(inout b: Buf[U32]) -> U32 uses {Alloc} {
+  b = Buf.zeroed(1)
+  7
+}
+
+fn eat(move b: Buf[U32]) -> U32 uses {Alloc} { b.len() }
+
+fn replace(inout b: Buf[U32]) uses {Alloc} {
+  b[3] = shrink(inout b) //~ E0702
+}
+
+// Moving the root in the value gives just E0702.
+fn consume() uses {Alloc} {
+  var b: Buf[U32] = Buf.zeroed(4)
+  b[1] = eat(move b) //~ E0702
+}
+
+// eval_order_direct_dest and its C counterparts dd2, dd3, dd7–10 and dd13.
+struct D { x: U32, y: U32 }
+
+fn f10(inout v: U32) -> U32 {
+  v = v + 1
+  v * 10
+}
+
+fn swpi(inout p: D) -> D {
+  D { x: p.y, y: p.x }
+}
+
+// The argument is written (x = 9) before the value is made: (p.y, 9).
+fn swpw(inout p: D) -> D {
+  p.x = 9
+  D { x: p.y, y: p.x }
+}
+
+fn direct(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  xs[2] = f10(inout xs[0]) //~ E0702
+}
+
+fn direct_2(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  xs[2] = f10(inout xs[2]) //~ E0702
+}
+
+fn direct_3(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  ps[2] = swpi(inout ps[2]) //~ E0702
+}
+
+fn direct_4(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  ps[2] = swpi(inout ps[0]) //~ E0702
+}
+
+fn direct_5(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  ps[2] = swpw(inout ps[2]) //~ E0702
+}
+
+fn direct_6(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  ps[2] = swpw(inout ps[0]) //~ E0702
+}
+
+fn direct_7(inout xs: [U32; 4], inout ps: [D; 3], j: U32) {
+  ps[j] = swpi(inout ps[j]) //~ E0702
+}
+
+// eval_order_assign_generated, f34 and f63.
+struct W { p: P, r: [P; 3] }
+
+fn add_ten(inout x: U32) -> U32 {
+  x = x + 10
+  x
+}
+
+fn post(inout x: U32) -> U32 {
+  x = x + 1
+  x - 1
+}
+
+fn mkp(a: U32, b: U32) -> P {
+  P { a: a, b: b }
+}
+
+fn peek3(a: P, c: U32, b: P) -> U32 {
+  a.a * 7 + a.b + c + b.a * 3 + b.b
+}
+
+fn rev(inout xs: [U32; 3]) -> U32 {
+  let t = xs[0]
+  xs[0] = xs[2]
+  xs[2] = t
+  xs[0]
+}
+
+fn generated(inout xs: [U32; 3], inout p: P, inout w: W, ps: [P; 3], z: U32, m: U32) {
+  xs[add_ten(inout p.a) % m] = peek3(w.p, rev(inout xs), w.p) //~ E0702
+}
+
+fn generated_2(inout xs: [U32; 3], inout p: P, inout w: W, ps: [P; 3], z: U32, m: U32) {
+  w.r[peek3(ps[2 % m], z, mkp(p.a, xs[2 % m])) % m] = ps[post(inout w.r[1 % m].b) % m] //~ E0702
+}
+
+// eval_order_index_writes
+struct E { c: [U32; 4], d: U32 }
+struct T { g: [E; 3] }
+struct B { b: Buf[[U32; 2]], n: U32 }
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+fn value_writes_the_prefix(i: U32, j: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  g[i][j] = (if c {
+    g[0][0] = 9 //~ E0702
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10
+}
+
+fn match_writes_the_prefix(i: U32, j: U32, o: Option[U32]) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  g[i][j] = match o {
+    Some(v) => {
+      g[0][0] = v //~ E0702
+      5
+    },
+    None => 6,
+  }
+  g[1][1] * 100 + g[0][0] * 10
+}
+
+fn value_writes_the_same_field(i: U32, j: U32, c: Bool) -> U32 {
+  var g: [[E; 3]; 3] = [[E { c: [0; 4], d: 0 }; 3]; 3]
+  g[i][j].d = (if c {
+    g[0][0].d = 9 //~ E0702
+    5
+  } else { 6 })
+  g[1][1].d * 100 + g[0][0].d * 10
+}
+
+fn logic_writes_the_prefix(i: U32, j: U32, c: Bool) -> U32 {
+  var g: [[Bool; 4]; 4] = [[false; 4]; 4]
+  g[i][j] = c && ({
+    g[0][0] = true //~ E0702
+    true
+  })
+  (if g[1][1] { 10 } else { 0 }) + (if g[0][0] { 1 } else { 0 })
+}
+
+fn value_writes_the_prefix_under_a_field(i: U32, j: U32, c: Bool) -> U32 {
+  var s = T { g: [E { c: [0; 4], d: 0 }; 3] }
+  s.g[i].c[j] = (if c {
+    s.g[0].c[0] = 9 //~ E0702
+    5
+  } else { 6 })
+  s.g[1].c[1] * 10 + s.g[0].c[0]
+}
+
+fn value_writes_the_prefix_before_an_effect(i: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var k: U32 = 0
+  g[i][next(inout k) % 4] = (if c {
+    g[0][0] = 9 //~ E0702
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10 + k
+}
+
+fn value_writes_the_element_assigned(i: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var k: U32 = 0
+  g[i][next(inout k) % 4] = (if c {
+    g[1][1] = 9 //~ E0702
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10 + k
+}
+
+fn value_writes_the_root(i: U32, c: Bool) -> U32 {
+  var g: [[U32; 4]; 4] = [[0; 4]; 4]
+  var k: U32 = 0
+  g[i][next(inout k) % 4] = (if c {
+    g = [[3; 4]; 4] //~ E0702
+    5
+  } else { 6 })
+  g[1][1] * 100 + g[0][0] * 10 + k
+}
+
+fn value_replaces_the_buf(i: U32, j: U32, c: Bool) -> U32 uses {Alloc} {
+  var s = B { b: Buf.zeroed(2), n: 0 }
+  var t: Buf[[U32; 2]] = Buf.zeroed(4)
+  t[0][0] = 1
+  s.b[i][j] = (if c {
+    s.b = move t //~ E0702
+    5
+  } else { 6 })
+  s.b[1][1] * 10 + s.b.len() + s.n
+}

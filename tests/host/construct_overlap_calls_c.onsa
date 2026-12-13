@@ -18,7 +18,7 @@
 // spec = ["§12.7", "§5.2", "§3.5", "§9.1", "§13.4"]
 //
 // # W8-05 U3/t (spec §12.7: the destination that the arguments read is made apart and copied, for a call that has an `inout` argument, one that returns early, one that returns a `Result` taken with `?`, and one whose arguments are
-// # values; §5.2: the `inout` of a call is for the call only, and the assignment is after it; the `move` parameter; §3.5: the right-hand side is evaluated before the place; §13.4: the C and the interpreter give the same values).
+// # values; §5.2: the `inout` of a call is for the call only, and the write is after it; the `move` parameter; §3.5: the place is evaluated before the right-hand side; §13.4: the C and the interpreter give the same values).
 // # The values are worked out by hand from §3.5 and §12.7 (the value of the right-hand side is made from the old state, then assigned), never from an output, and each `test` block runs the same calls in the interpreter against
 // # the same values. `val_scalar`, `val_idx` and the arm of `inout_other` do not read the destination from the call, so their values are the same with or without the copy.
 //
@@ -52,18 +52,6 @@
 // steps = [
 //   { call = "fn", args = { x = 2, y = 5 }, status = 0, result = 5356 },
 //   { call = "fn", args = { x = 1, y = 2 }, status = 0, result = 2256 },
-// ]
-//
-// # `ps[i] = bump(inout ps[j])` with ps = ((1, 2), (2, 3), (3, 4)) (§3.5: the right-hand side is evaluated first, and the `inout` change of ps[j] is made by it; then ps[i] is assigned). i = 0, j = 1: the result is (3, 3), ps[1] becomes (3, 3), ps[0] = (3, 3): 33 33 34 = 333334.
-// # i = j = 1: the result (3, 3) is written over ps[1] last: 12 33 34 = 123334. i = 2, j = 0: the result (2, 2), ps[0] becomes (2, 2), ps[2] = (2, 2): 22 23 22 = 222322.
-// [[test.host]]
-// name = "c: an element assigned the call that is given an element as `inout` (the same index and another one)"
-// target = "host"
-// fn = "construct_overlap_calls_c.inout_idx"
-// steps = [
-//   { call = "fn", args = { i = 0, j = 1, x = 1, y = 2 }, status = 0, result = 333334 },
-//   { call = "fn", args = { i = 1, j = 1, x = 1, y = 2 }, status = 0, result = 123334 },
-//   { call = "fn", args = { i = 2, j = 0, x = 1, y = 2 }, status = 0, result = 222322 },
 // ]
 //
 // # `p = if c { bump(inout p) } else { swap(p) }`: (3, 4) with c true: (4, 4) = 44; with c false: (4, 3) = 43.
@@ -256,13 +244,6 @@ pub fn inout_field(x: U32, y: U32) -> U32 {
 }
 
 @export
-pub fn inout_idx(i: U32, j: U32, x: U32, y: U32) -> U32 {
-  var ps = [P { a: x, b: y }, P { a: x + 1, b: y + 1 }, P { a: x + 2, b: y + 2 }]
-  ps[i] = bump(inout ps[j])
-  ps[0].a * 100000 + ps[0].b * 10000 + ps[1].a * 1000 + ps[1].b * 100 + ps[2].a * 10 + ps[2].b
-}
-
-@export
 pub fn inout_arm(c: Bool, x: U32, y: U32) -> U32 {
   var p = P { a: x, b: y }
   p = if c { bump(inout p) } else { swap(p) }
@@ -333,12 +314,6 @@ test "a field assigned the call that is given another field as `inout`" {
 test "a field assigned the call that is given the same field as `inout`" {
   assert inout_field(2, 5) == 5356
   assert inout_field(1, 2) == 2256
-}
-
-test "an element assigned the call that is given an element as `inout` (the same index and another one)" {
-  assert inout_idx(0, 1, 1, 2) == 333334
-  assert inout_idx(1, 1, 1, 2) == 123334
-  assert inout_idx(2, 0, 1, 2) == 222322
 }
 
 test "a struct assigned an `if` whose arms are a call that is given it as `inout` and a call that is given it" {

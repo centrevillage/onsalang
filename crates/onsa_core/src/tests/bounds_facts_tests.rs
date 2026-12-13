@@ -563,3 +563,32 @@ fn a_length_is_not_the_value_of_its_root() {
     });
     assert_eq!(met, 1);
 }
+
+/// Under `if i < 4`, the value of `i = xs[i]` still sees the fact. The
+/// following statement cannot use it (V-25).
+#[test]
+fn the_fact_of_the_target_holds_until_the_write() {
+    let mut m = module(
+        |m| {
+            let xs = array(m);
+            let i = || Box::new(local(Types::U32, I));
+            let read = || {
+                expr(Types::U32, ExprKind::Index { base: Box::new(local(xs, XS)), index: i(), bounds: Bounds::Checked })
+            };
+            let lt = ExprKind::Cmp { op: CmpOp::Lt, lhs: i(), rhs: Box::new(u32_(4)) };
+            let set = stmt(StmtKind::Assign(var(I), read()));
+            let after = stmt(StmtKind::Let(LocalId(T), read()));
+            vec![stmt(StmtKind::If(expr(Types::BOOL, lt), block(vec![set, after]), block(vec![])))]
+        },
+        true,
+    );
+    let f = &mut m.fns[0];
+    f.params.push(Param { local: LocalId(I), mode: Mode::Inout, ty: Types::U32 });
+    f.params.push(Param { local: LocalId(XS), mode: Mode::Borrow, ty: f.locals[XS as usize].ty });
+    m.writes = crate::writes::module(&m);
+    assert_eq!(staged(m.clone()), [Bounds::Known, Bounds::Checked]);
+    crate::bounds::module(&mut m);
+    crate::verify::verify_form(&m, m.form).unwrap();
+    super::bounds_tests::each_index(&mut m, &mut |b| *b = Bounds::Known);
+    assert_eq!(crate::verify::verify_form(&m, m.form).unwrap_err().rule, crate::Rule::V25);
+}

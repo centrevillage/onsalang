@@ -433,7 +433,7 @@ fn c11() -> U32 {
 }
 
 test "inout_w 7.11" {
-  assert c11() == 172146
+  assert c11() == 528346
 }
 
 fn c12() -> U32 {
@@ -756,7 +756,7 @@ fn c26() -> U32 {
 }
 
 test "inout_w 7.26" {
-  assert c26() == 350889
+  assert c26() == 799607
 }
 
 fn c27_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {

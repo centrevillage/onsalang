@@ -4,7 +4,7 @@
 // spec = ["§3.5"]
 
 // W8-03 C3a2 (B-M2 of the review of the design of C3): a literal assigned to a place with an index reads that place (by an element taken to a name, or one the index
-// changes), so it is made apart before it is stored. Derived from §3.5: the value before the place, the place after.
+// changes), so it is made apart before it is stored. Derived from §3.5: the index increments j before the literal reads it.
 
 pub struct A {
   x: U32,
@@ -44,5 +44,5 @@ test "a literal assigned reads its place" {
   assert v.arr[1].a.x == 4 && v.arr[1].n == 2
   var u = mk()
   g2(inout u, 0)
-  assert u.arr[1].a.x == 1 && u.arr[1].a.y == 2 && u.arr[1].n == 1 && u.arr[0].a.x == 1
+  assert u.arr[1].a.x == 4 && u.arr[1].a.y == 5 && u.arr[1].n == 1 && u.arr[0].a.x == 1
 }

@@ -16,9 +16,9 @@ test "nested index left to right" {
   assert v == 12
 }
 
-test "assignment: value before place (Rust)" {
+test "assignment: place before value" {
   var k: U32 = 0
   var ys: [U32; 3] = [0, 0, 0]
   ys[next(inout k)] = next(inout k)
-  assert ys[2] == 1
+  assert ys[1] == 2
 }

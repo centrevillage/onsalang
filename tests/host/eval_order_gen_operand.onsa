@@ -56,7 +56,7 @@
 // target = "host"
 // fn = "eval_order_gen_operand.c4"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 316947 },
+//   { call = "fn", args = {}, status = 0, result = 576631 },
 // ]
 //
 // [[test.host]]
@@ -72,7 +72,7 @@
 // target = "host"
 // fn = "eval_order_gen_operand.c6"
 // steps = [
-//   { call = "fn", args = {}, status = 1, panic_message = "division by zero", panic_line = 439 },
+//   { call = "fn", args = {}, status = 1, panic_message = "index out of range", panic_line = 439 },
 // ]
 //
 // [[test.host]]
@@ -80,7 +80,7 @@
 // target = "host"
 // fn = "eval_order_gen_operand.c9"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 15443 },
+//   { call = "fn", args = {}, status = 0, result = 557123 },
 // ]
 //
 // [[test.host]]
@@ -96,7 +96,7 @@
 // target = "host"
 // fn = "eval_order_gen_operand.c11"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 673585 },
+//   { call = "fn", args = {}, status = 0, result = 587425 },
 // ]
 //
 // [[test.host]]
@@ -120,7 +120,7 @@
 // target = "host"
 // fn = "eval_order_gen_operand.c14"
 // steps = [
-//   { call = "fn", args = {}, status = 0, result = 771153 },
+//   { call = "fn", args = {}, status = 0, result = 199649 },
 // ]
 //
 // [[test.host]]

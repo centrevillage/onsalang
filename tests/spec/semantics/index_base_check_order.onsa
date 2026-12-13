@@ -7,7 +7,7 @@
 // `z` が 0 なら `i`". In a nested index the base `grid[i]` is a part of the expression that is written before the later
 // index, and its check is a part of evaluating it, so an index that is out of range is reported before the later index
 // runs: before a division by zero (`grid[i][1 / z]`), a call that panics, a `?` and a `break` of the later index. It holds
-// at every position of the expression: a read, the target of an assignment (after the right-hand side, S-1264), the place
+// at every position of the expression: a read, the target of an assignment (before the right-hand side, S-1295), the place
 // of an `inout` and of a borrowed argument, the iterable of a `for`. A path of fields and three nested indices give the same.
 // The reason of the panic is told by the line of the report: the marker is on the line where the panic expression starts (the
 // base `grid[i]` on the first line, the later index that panics on the second line, so the line of the marker says which

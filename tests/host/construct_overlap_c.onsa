@@ -18,7 +18,7 @@
 // spec = ["§12.7", "§5.2", "§3.5", "§13.4"]
 //
 // # W8-05 U3/t (spec §12.7: "構築先が、構築に使う値から読まれる場合" is made apart and copied; §5.2: the overlap is the one of `inout`, different fields do not overlap and indices overlap whatever
-// # their values; §3.5: the right-hand side is evaluated first; §13.4: the C and the interpreter give the same values). The called functions make their result in steps (they write the local that is returned and then read their
+// # their values; §3.5: the place is evaluated first; §13.4: the C and the interpreter give the same values). The called functions make their result in steps (they write the local that is returned and then read their
 // # arguments), so a result made directly in the destination that the arguments read gives other values. The values are worked out by hand from §3.5 and §12.7 (the value of the right-hand side is made from the old state and then
 // # assigned), never from an output, and each `test` block runs the same calls in the interpreter against the same values. Each exported function folds the state into one `U32` (the digits of the fields; the arguments are
 // # below 10 where a digit is a field).

@@ -7,8 +7,8 @@
 // whose earlier operands are already made or moved. Each shape is run on the way that exits and on the way that does not, so what is checked
 // is that the program runs to the end of its test (a drop that is wrong would be an internal error of the interpreter), and the order of the
 // effects and the values that can be seen: `bump(inout c, d)` appends the digit `d` to the log `c` (`c = c * 10 + d`) and returns `d`, so a log
-// of 12 says that the effect of 1 ran before the effect of 2. §3.5: "左から右に評価する", "代入は右辺を先に評価し、その後に代入先の場所
-// (添字の式) を評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される". §12.2: a temporary that waits is dropped
+// of 12 says that the effect of 1 ran before the effect of 2. §3.5: "左から右に評価する", "代入は代入先の場所（添字の式と範囲の検査）を先に評価し、
+// その後に右辺を評価して書く", "panic しうる式が複数あるときは、この順で最初に panic する式が報告される". §12.2: a temporary that waits is dropped
 // when the call or the operation ends, or at the early exit ("抜けるときに破棄される"); it is not seen as a value, so the file asks only that
 // the effects before the exit have run, the ones after it have not, and the variables that are seen outside (`inout`) are as §3.5 says.
 // Every value is worked out by hand. The loops and the guards of the same family are in values/exit_loops_guards_run.onsa.
@@ -281,7 +281,7 @@ fn idx(inout c: U32, k: U32) -> Option[U32] {
   }
 }
 
-fn assign_then_index(inout xs: [Buf[F32]; 2], inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
+fn index_then_assign(inout xs: [Buf[F32]; 2], inout c: U32, k: U32) -> Option[U32] uses {Alloc} {
   xs[idx(inout c, k)?] = mk(bump(inout c, 4))
   Some(xs[0].len() * 10 + xs[1].len())
 }
@@ -291,37 +291,37 @@ fn assign_literal_with_exit(inout h: H, o: Option[U32]) -> Option[U32] uses {All
   Some(h.n)
 }
 
-test "an assignment evaluates its value before an index that exits" {
+test "an assignment skips its value when the index exits" {
   var xs = [mk(5), mk(6)]
   var c: U32 = 0
-  let r = assign_then_index(inout xs, inout c, 0)
+  let r = index_then_assign(inout xs, inout c, 0)
   assert show(r) == 9999
-  assert c == 42
+  assert c == 2
   assert xs[0].len() == 5
   assert xs[1].len() == 6
 }
 
-test "an assignment to the second element after its value" {
+test "an assignment to the second element evaluates the index first" {
   var xs = [mk(5), mk(6)]
   var c: U32 = 0
-  let r = assign_then_index(inout xs, inout c, 2)
+  let r = index_then_assign(inout xs, inout c, 2)
   assert show(r) == 54
-  assert c == 42
+  assert c == 24
   assert xs[1].len() == 4
 }
 
-test "an assignment to the first element after its value" {
+test "an assignment to the first element evaluates the index first" {
   var xs = [mk(5), mk(6)]
   var c: U32 = 0
-  let r = assign_then_index(inout xs, inout c, 1)
+  let r = index_then_assign(inout xs, inout c, 1)
   assert show(r) == 46
-  assert c == 42
+  assert c == 24
 }
 
-test "an assignment whose index is out of range panics after its value" {
+test "an assignment whose index is out of range panics before its value" {
   var xs = [mk(5), mk(6)]
   var c: U32 = 0
-  let r = assign_then_index(inout xs, inout c, 3) //~ PANIC "an assignment whose index is out of range panics after its value"
+  let r = index_then_assign(inout xs, inout c, 3) //~ PANIC "an assignment whose index is out of range panics before its value"
   assert show(r) == 9999
 }
 

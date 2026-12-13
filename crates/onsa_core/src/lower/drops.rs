@@ -430,15 +430,14 @@ fn drop_of(lw: &mut Lowerer, cx: &FnCx, place: Place, l: LocalId, sure: bool, at
 
 /// The assignment of `value` to `target` (R-32, S-1265, W8-04 U5-1): of a
 /// place sema says may hold a value there (its `Overwrite` point), of a
-/// type with a kind of drop at the instance (decision 1, 3), the value
-/// first, named and held, so that an exit in the target drops it (U4,
-/// decision 6); then the place, each index bound once (it is written
-/// twice), and one of an index named once by an alias written through,
+/// type with a kind of drop at the instance, the place first (§3.5),
+/// each index bound once. Name an indexed place by a writable alias
 /// so that the pair is of a local whole, of which normalization names no
-/// part between them (`walk::overwritten`); the value it held dropped,
+/// part between them (`walk::overwritten`); then the new value made,
+/// the value it held dropped,
 /// `IfLive` where sema is not sure (of a whole one alone), at the target
 /// (where an index out of range panics); then the new one written:
-/// `let __new = v; alias inout __to = p; drop __to; __to = move __new`.
+/// `alias inout __to = p; let __new = v; drop __to; __to = move __new`.
 /// Else false: the assignment as written ([`super::body`]).
 pub(crate) fn overwrite(
     lw: &mut Lowerer,
@@ -449,12 +448,6 @@ pub(crate) fn overwrite(
     let Some(&sure) = cx.drops.overwrites.get(&target).filter(|_| !cx.constant) else { return Ok(false) };
     let at = cx.ast.expr(target).span;
     let Some(ty) = to_drop(lw, cx, target)? else { return Ok(false) };
-    let v = lower_expr(lw, cx, value)?;
-    let (t, owned, new) = let_named(lw, cx, v, "__new", out);
-    if owned {
-        let span = cx.ast.expr(operand(cx, value)).span;
-        cx.held.push(Held { place: Place::Local(t), of: None, at: Some(at), scope: scope(cx), span });
-    }
     let mut p = lower_expr(lw, cx, target)?;
     bind_indices(cx, &mut p, out, &lw.m.tys);
     let Some(mut place) = p.as_place() else { return Err(internal(at, "assignment target is not a place")) };
@@ -463,7 +456,8 @@ pub(crate) fn overwrite(
         out.push(stmt(at, StmtKind::Alias(to, place)));
         place = Place::Local(to);
     }
-    cx.held.retain(|h| !matches!(h.place, Place::Local(l) if l == t));
+    let v = lower_expr(lw, cx, value)?;
+    let new = let_named(lw, cx, v, "__new", out).2;
     let when = if sure { DropWhen::Sure } else { DropWhen::IfLive };
     out.extend(drop_stmt(lw, place.clone(), ty, when, at)?);
     out.push(stmt(at, StmtKind::Assign(place, new)));

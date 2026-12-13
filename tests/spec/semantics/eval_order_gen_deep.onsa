@@ -284,11 +284,6 @@ test "deep 1.2" {
   assert c2() == 764962
 }
 
-fn c3_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  r.ws[k % 3].m = set_wm(inout r.ws[next3(inout k)], 2)
-  Ok(0)
-}
-
 test "deep 1.3" {
   var log: U32 = 0
   var k: U32 = 0
@@ -300,11 +295,11 @@ test "deep 1.3" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c3_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 960803
+  r.ws[1].ps[r.k % 3] = mkp(next(inout r.k))
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 523690
 }
 
-test "deep 1.4" {
+fn c4() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -315,8 +310,12 @@ test "deep 1.4" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  r.ws[next3(inout k)].m = set_wm(inout r.ws[k % 3], next(inout k))
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 609480
+  r.ws[next3(inout k)].ps[next3(inout k)].b = first(mkp(next(inout k)), tick(inout log, 8))
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "deep 1.4" {
+  assert c4() == 936918
 }
 
 test "deep 1.5" {
@@ -330,8 +329,8 @@ test "deep 1.5" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  r.ws[r.k % 3].ps[next3(inout k)] = mkp(vnext(inout r))
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 640083
+  r.ws[next(inout k) % 3].ps[k % 3] = mkp(if (g[next3(inout k)][r.k % 3] > 27) && (next(inout xs[1]) > 22) { 1 } else { 0 })
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 421357
 }
 
 fn c6() -> U32 {
@@ -497,7 +496,7 @@ fn c14() -> U32 {
 }
 
 test "deep 1.14" {
-  assert c14() == 165465
+  assert c14() == 966036
 }
 
 fn c15() -> U32 {
@@ -552,8 +551,8 @@ test "deep 1.17" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  r.ws[k % 3].ps[r.k % 3].a = vbump(inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 60001
+  r.ws[next(inout k) % 3].ps[next3(inout k)].b = next(inout r.k)
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 424710
 }
 
 fn c18() -> U32 {
@@ -629,7 +628,7 @@ fn c21() -> U32 {
 }
 
 test "deep 1.21" {
-  assert c21() == 659672
+  assert c21() == 959533
 }
 
 test "deep 1.22" {
@@ -664,15 +663,10 @@ test "deep 1.23" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let _ = c23_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 59434
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 65761
 }
 
-fn c24_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  r.ws[r.k % 3].m = set_wp(inout r.ws[2], chk(inout log, 7)?)
-  Ok(0)
-}
-
-test "deep 1.24" {
+fn c24() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -683,8 +677,12 @@ test "deep 1.24" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c24_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 621455
+  r.ws[r.k % 3].ps[r.k % 3] = mkp(next(inout k))
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "deep 1.24" {
+  assert c24() == 752424
 }
 
 fn c25() -> U32 {
@@ -706,12 +704,7 @@ test "deep 1.25" {
   assert c25() == 735549
 }
 
-fn c26_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  r.ws[k % 3].ps[0].a = vbump(inout r)
-  Ok(0)
-}
-
-test "deep 1.26" {
+fn c26() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -722,8 +715,14 @@ test "deep 1.26" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c26_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 559367
+  for _ in 0 ..< 3 {
+    r.k = next(inout k)
+  }
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "deep 1.26" {
+  assert c26() == 391437
 }
 
 fn c27() -> U32 {

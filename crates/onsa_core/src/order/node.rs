@@ -77,11 +77,6 @@ pub(crate) struct Head {
     /// A prefix of a place is named written through when `write`, at `at`.
     pub(super) write: bool,
     pub(super) at: Span,
-    /// An assignment to a place with an index (of one with none, the place
-    /// has no statement, read or effect, so no term holds of it): its value
-    /// is one tree across its elements (V-10), and
-    /// a form left there reads what its arms read (memo 2.4).
-    pub(super) assign: bool,
 }
 
 /// What the walk of the children of a node, a statement or a step of a
@@ -98,7 +93,7 @@ pub(super) struct Kids {
 impl Head {
     /// Of nothing but `at`.
     pub(super) fn at(at: Span) -> Head {
-        Head { literal: false, place: false, thru: 0, own: false, write: false, at, assign: false }
+        Head { literal: false, place: false, thru: 0, own: false, write: false, at }
     }
 }
 
@@ -183,15 +178,12 @@ impl Walk<'_> {
             if self.dead {
                 break;
             }
-            let (m, value) = (self.mark(), head.assign && k == 0);
-            let (mut r, left, role, counted) = match c {
+            let m = self.mark();
+            let (r, left, role, counted) = match c {
                 // The base of a link, before an `inout` writes through it (as `paths::reads`).
                 ChildMut::Expr(x, eval, role) => {
                     let base = head.place && paths::is_base(k, &Child::Expr(x, eval, role));
                     let role = if k < head.thru { Role::Inout } else { role };
-                    if value {
-                        self.recount(x);
-                    }
                     // A right operand at the root of an arm, a condition of a `while` in a head (`cond.rs`).
                     let open = self.open(eval);
                     let built = built_apart(x, (stand, dest));
@@ -241,11 +233,6 @@ impl Walk<'_> {
                     (r, Left::One(Slot::Place(p, head.write, head.at)), Role::Base, true)
                 }
             };
-            let mut left = left;
-            if value {
-                r.reads.start = r.reads.start.min(m.reads);
-                saturate(&mut left);
-            }
             self.take(pending, m, &r, counted)?;
             pending.push(left, (role, counted), r, &self.seen);
         }
@@ -362,15 +349,6 @@ impl Walk<'_> {
 pub(super) fn standing(of: Of<'_>, c: &Child<'_>, dest: bool, tys: &Types) -> (Stand, bool, bool) {
     let (stand, dest) = stand(of, c, dest, tys);
     (stand, dest, read_as_place(of, c, tys))
-}
-
-/// Of the value of an assignment, which leaves `left`: one tree across its
-/// elements (V-10, the saturation of C2), so (c) counts an element made apart
-/// left in it (of a value left whole, none: a literal leaves its parts).
-fn saturate(left: &mut Left<'_>) {
-    if let Left::Parts(parts) = left {
-        parts.list.iter_mut().for_each(|p| p.rest.eff |= p.rest.own);
-    }
 }
 
 /// The first term of [`Walk::before`] an earlier child leaving `p`, and a

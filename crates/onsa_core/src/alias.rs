@@ -12,8 +12,7 @@ use crate::ir::{CTy, Expr, ExprKind, FnDef, LocalId, Place, Stmt, StmtKind, Type
 use crate::paths::{self, Path};
 use crate::prim::Prim;
 use crate::walk::{
-    Child, Eval, Of, Part, PlaceRole, Role, Scope, block_children, expr_children, place_children, stmt_children,
-    written_places,
+    Child, Eval, Of, Part, Role, Scope, block_children, expr_children, place_children, stmt_children, written_places,
 };
 
 /// By local of `LocalKind::Alias`: the place its `Alias` statement names,
@@ -176,29 +175,26 @@ pub enum Wrote<'a> {
 
 /// What `of` writes, each given to `each`, the one reading of V-11 and of
 /// the facts of the intervals (D-15): of its child `c` ([`child_wrote`]);
-/// past its children (`None`), the local of a `Let`. Of a place, none: its
-/// parent writes it whole.
-pub fn wrote<'a>(t: &'a Table, of: Of<'_>, c: Option<&Child<'a>>, each: &mut dyn FnMut(Wrote<'a>)) {
+/// past its children (`None`), the local of a `Let` or the place of an
+/// assignment. Of a place, none: its parent writes it whole.
+pub fn wrote<'a>(t: &'a Table, of: Of<'a>, c: Option<&Child<'a>>, each: &mut dyn FnMut(Wrote<'a>)) {
     match (of, c) {
         (Of::Stmt(Stmt { kind: StmtKind::Let(l, _), .. }), None) => each(Wrote::Let(*l)),
+        (Of::Stmt(Stmt { kind: StmtKind::Assign(p, _), .. }), None) => each(Wrote::Place(p)),
         (Of::Place, _) | (_, None) => {}
         (_, Some(c)) => child_wrote(t, c, each),
     }
 }
 
-/// What the child `c` of a node not a place writes ([`wrote`]): a place
-/// assigned, the places an `inout` argument writes ([`written`], through the
+/// What the child `c` of a node not a place writes ([`wrote`]):
+/// the places an `inout` argument writes ([`written`], through the
 /// views of `t`). A `Move` and a `Drop` end a value of a type not Copy, which
 /// an assignment or a `Let` makes again: none.
 pub fn child_wrote<'a>(t: &'a Table, c: &Child<'a>, each: &mut dyn FnMut(Wrote<'a>)) {
-    match *c {
-        Child::Place(p, PlaceRole::Write) => each(Wrote::Place(p)),
-        Child::Expr(x, _, Role::Inout) => {
-            if !written(t, x, &mut |p| each(Wrote::Arg(p))) {
-                each(Wrote::Opaque)
-            }
-        }
-        _ => {}
+    if let Child::Expr(x, _, Role::Inout) = *c
+        && !written(t, x, &mut |p| each(Wrote::Arg(p)))
+    {
+        each(Wrote::Opaque)
     }
 }
 

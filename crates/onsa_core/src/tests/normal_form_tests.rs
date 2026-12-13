@@ -196,7 +196,7 @@ fn a_tree_has_one_node_of_effects() {
     passes(&fun("ps: [P; 3], xs: [U32; 3], i: U32, j: U32", "U32", "  let t = (mkp(i), mkp(j))\n  t.0.a"));
     let r = rejected(&fun(ps, "U32", "  let t = xs[i] ^ xs[j]\n  t"), Rule::V10, "a `let`", false, "xs[j]");
     assert!(r[0].error.message.contains("the first at"), "{r:#?}");
-    rejected(&fun(ps, "U32", "  var ys = xs\n  ys[i] = a / z\n  ys[0]"), Rule::V10, "an assignment", false, "ys[i]");
+    rejected(&fun(ps, "U32", "  var ys = xs\n  ys[i] = a / z\n  ys[0]"), Rule::V10, "an assignment", false, "a / z");
     rejected(&fun(ps, "Bool", "  xs[i] > 0 && xs[j] > 0"), Rule::V10, "the value of a block", true, "xs[j]");
     // Two steps, a condition, a call and its argument, a form that acts and its place.
     let g = fun("g: [[U32; 3]; 3], i: U32, j: U32", "U32", "  var h = g\n  h[i][j] = 1\n  h[0][0]");
@@ -210,7 +210,7 @@ fn a_tree_has_one_node_of_effects() {
     );
     rejected(&fun("ps: [P; 3], i: U32", "U32", "  first(ps[i], 1)"), Rule::V10, "the value of a block", false, "first");
     let arm = fun(ps, "U32", "  var ys = xs\n  ys[i] = if c { first(p, a) } else { 2 }\n  ys[0]");
-    rejected(&arm, Rule::V10, "an assignment", false, "ys[i]");
+    rejected(&arm, Rule::V10, "an assignment", false, "if c");
     // The two scalar elements of a literal at a destination are one tree (D2).
     rejected(&fun(ps, "U32", "  let t = (one(a), one(z))\n  t.0"), Rule::V10, "a `let`", false, "one(z)");
 }
@@ -263,14 +263,14 @@ fn the_readings_of_the_count() {
     rejected(&ends, Rule::V10, "the ends of a `for`", false, "one(b)");
     passes_normalized(&ends);
     let writes = fun(ps, "U32", "  var x = a\n  var ys = xs\n  ys[i] = bump(inout x)\n  ys[0] +% x");
-    rejected(&writes, Rule::V10, "an assignment", false, "ys[i]");
+    rejected(&writes, Rule::V10, "an assignment", false, "bump(inout x)");
     passes_normalized(&writes);
     let outside = fun(
         ps,
         "U32",
         "  var m = a\n  var ys = xs\n  ys[one(k) % 3] = if c {\n    m = 1\n    2\n  } else {\n    3\n  }\n  ys[0] +% m",
     );
-    rejected(&outside, Rule::V10, "an assignment", false, "one(k)");
+    rejected(&outside, Rule::V10, "an assignment", false, "if c");
     passes_normalized(&outside);
     // A local declared in the form is not written outside it.
     passes(&fun(
@@ -606,7 +606,7 @@ fn a_literal_assigned_that_reads_its_place_through_a_view_is_rejected() {
 /// knows (`[s; 1][0]`, made by hand: no source makes one, E0710; of an array
 /// literal `paths::tails` reads each element, W8-05 U3f) meets every
 /// place (`paths::reads` gives `None`): V-30 of an index of the place read
-/// where the value writes, and where it defines a local, and V-13 of a
+/// where the value writes outside itself, and V-13 of a
 /// literal assigned.
 #[test]
 fn a_read_of_a_view_of_no_known_place_meets_every_place() {
@@ -648,7 +648,8 @@ fn a_read_of_a_view_of_no_known_place_meets_every_place() {
     let v30 = "  var k2 = k\n  var ys = xs\n  ys[s.len() % 3] = bump(inout k2)\n  ys[0] +% k2";
     assert_eq!(found(v30, 2, false), [Rule::V31, Rule::V30]);
     let defined = "  var ys = xs\n  let d = k\n  ys[s.len() % 3] = d\n  ys[0]";
-    assert_eq!(found(defined, 2, true), [Rule::V31, Rule::V30]);
+    // A declaration alone writes no place visible to the earlier index.
+    assert_eq!(found(defined, 2, true), [Rule::V31]);
     let v13 = "  var ys = xs\n  ys = [1, 2, s.len()]\n  ys[0]";
     assert_eq!(found(v13, 1, false), [Rule::V31, Rule::V13]);
 }
@@ -677,7 +678,7 @@ fn each_literal_assigned_does_not_read_its_place() {
     }
 }
 
-/// The value of an assignment acts in a tree of its own, its place checked (P1, V-10).
+/// A checked place precedes an element made apart or a form that acts (V-10).
 #[test]
 fn a_value_that_acts_and_a_checked_place_are_two() {
     let q = "pub struct Q {\n  p: P,\n  n: U32,\n}\n";
@@ -737,21 +738,24 @@ fn a_call_through_a_view_writes_no_known_place() {
     assert_eq!(found, [Rule::V30]);
 }
 
-/// H1 of the review of C2: a block of the value of an assignment does not
-/// close its names, so the place may read a local the value defines (V-30).
+/// V-04 in Lowered: the target precedes even the declarations of a
+/// block in the value, for both a local and an alias.
 #[test]
 fn a_place_reads_no_local_its_value_defines() {
     let body = fun("xs: [U32; 3], k: U32", "U32", "  var ys = xs\n  let d = k\n  ys[d % 3] = d\n  ys[0]");
-    assert!(rules(&body).is_empty());
-    let found = rules_with(&body, |f| {
+    let check = |edit: fn(&mut FnDef)| {
+        let mut m = core_unnormalized(&body);
+        edit(m.fns.iter_mut().find(|f| f.name == "t.f").unwrap());
+        assert_eq!(verify_form(&m, Form::Lowered).unwrap_err().rule, Rule::V04);
+    };
+    check(|f| {
         let decl = stmts(f).remove(1);
         let e = assign(&mut stmts(f)[1]).1;
         let d = std::mem::replace(e, local(LocalId(0), Types::U32));
         *e = Expr::new(d.ty, sp(), ExprKind::Block(Block { stmts: vec![decl], value: Some(Box::new(d)) }));
     });
-    assert_eq!(found, [Rule::V30]);
     // An `Alias` of the value: the index reads it.
-    let found = rules_with(&body, |f| {
+    check(|f| {
         let (a, d) = (LocalId(f.locals.len() as u32), LocalId(3));
         f.locals.push(Local { name: "a".into(), ty: Types::U32, kind: LocalKind::Alias { write: false } });
         let (p, e) = assign(&mut stmts(f)[2]);
@@ -762,7 +766,6 @@ fn a_place_reads_no_local_its_value_defines() {
         let stmts = vec![Stmt { span: sp(), kind: StmtKind::Alias(a, Place::Local(d)) }];
         *e = Expr::new(one.ty, sp(), ExprKind::Block(Block { stmts, value: Some(Box::new(one)) }));
     });
-    assert_eq!(found, [Rule::V30]);
 }
 
 /// The marks of the locals a value defines end with its assignment: a

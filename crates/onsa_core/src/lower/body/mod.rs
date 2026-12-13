@@ -564,9 +564,8 @@ fn lower_stmt(lw: &mut Lowerer, cx: &mut FnCx, s: StmtId, out: &mut Vec<Stmt>) -
     }
 }
 
-/// The assignment of `value` to `target`: of a value to drop the place may
-/// hold, the value first ([`super::drops::overwrite`], W8-04 U5-1); else
-/// the target lowered first, as before.
+/// Lower the target before the value (§3.5), including when the old
+/// value needs dropping ([`super::drops::overwrite`]).
 fn lower_assign(lw: &mut Lowerer, cx: &mut FnCx, (target, value): (ExprId, ExprId), out: &mut Vec<Stmt>) -> R<()> {
     if super::drops::overwrite(lw, cx, (target, value), out)? {
         return Ok(());

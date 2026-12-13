@@ -470,18 +470,7 @@ test "srcfor 6.11" {
   assert c8() == 621300
 }
 
-fn c9_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  var n: U32 = 0
-  for s in g[k % 3] {
-    n = n + s
-    let _ = next(inout k)
-    ws[r.k % 3].ps[2].b = set_to(inout ws[2].ps[0].b, k) + fill_s(inout xs.slice(2, 4), next(inout k))
-  }
-  t = n
-  Ok(0)
-}
-
-test "srcfor 7.11" {
+fn c9() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -492,8 +481,19 @@ test "srcfor 7.11" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c9_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 581665
+  for _ in 0 ..< 3 {
+    var n: U32 = 0
+    for s in h[r.k % 3][1] {
+      n = n + s
+      r.k = 0
+    }
+    t = n
+  }
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "srcfor 7.11" {
+  assert c9() == 569530
 }
 
 fn c10() -> U32 {
@@ -818,7 +818,7 @@ test "srcfor 75.11" {
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 327496
 }
 
-test "srcfor 91.18" {
+fn c24() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -829,19 +829,20 @@ test "srcfor 91.18" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  var i: U32 = 1
-  var n: U32 = 0
-  for s in g[i % 3] {
-    n = n + s
-    i = 2
-    ps[1].a = match mke(next(inout k), rowv(g[k % 3], ps[next3(inout k)].b)) { E.A(m3) => m3 + peek(inout log, ws[r.k % 3].ps[next3(inout k)].b), E.B(m4) => m4 + fill_s(inout h[vbump(inout r) % 3][0].slice(r.k % 3, 3), next(inout k)), E.C => {
-      ps[0].a = tick(inout log, 5)
-      r.ws[r.k % 3].m = next(inout k)
-      3
-    } }
+  for _ in 0 ..< 3 {
+    var n: U32 = 0
+    for s in g[r.k % 3] {
+      n = n + s
+      r.k = 2
+      r.k = set_to(inout r.ws[r.k % 3].ps[r.k % 3].a, tick(inout log, 2))
+    }
+    t = n
   }
-  t = n
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 228086
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "srcfor 91.18" {
+  assert c24() == 444894
 }
 
 test "srcfor 96.8" {

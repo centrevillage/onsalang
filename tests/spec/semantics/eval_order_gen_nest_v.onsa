@@ -245,11 +245,6 @@ fn sumw(xs: Span[U32], d: U32) -> U32 {
   (xs[0] % 1000) + (xs[1] % 1000) * 3 + (d % 1000) * 7
 }
 
-fn c0_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  h[next3(inout k)][next3(inout k)][r.k % 3] = set_to(inout h[k % 3][k % 3][k % 3], next(inout k))
-  Ok(0)
-}
-
 test "nest_v 43.0" {
   var log: U32 = 0
   var k: U32 = 0
@@ -261,8 +256,19 @@ test "nest_v 43.0" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c0_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 493921
+  let u = match r.es[next3(inout k)] { E.A(m1) => m1 + k, E.B(m2) => m2 + next(inout k), E.C => {
+    bump(inout p.a)
+    if ({
+      xs[k % 3] = tick(inout log, 5)
+      let _ = k
+      tick(inout log, 4) + peek(inout log, r.ws[next3(inout k)].m)
+    }) > 4 {
+      r.k = 12 / nine()
+      vnext(inout r)
+    } else { rowv(g[k % 3], next(inout k)) }
+  } }
+  t = u
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 118021
 }
 
 fn c1_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
@@ -286,26 +292,6 @@ test "nest_v 43.1" {
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 282508
 }
 
-fn c2_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P, inout r: V) -> Result[U32, U32] {
-  let u = ({
-    p.a = if (k > 0) && (ws[1].ps.slice(0, 3)[vbump(inout r) % 3].a > 19) { 1 } else { 0 }
-    if ({
-      let _ = next(inout k)
-      [next(inout k), next(inout k), p.a][1]
-    }) > 8 {
-      g[next3(inout k)][chk(inout log, 3)? % 3] = if (chk(inout log, 7)? > 18) && (ps[2].a > 7) {
-        g[1][0] = tick(inout log, 4)
-        ws[vnext(inout r) % 3].ps[k % 3].b = h[r.k % 3][0].slice(0, 2)[next3(inout k) % 2]
-        chk(inout log, 7)?
-      } else { tick(inout log, 5) }
-      ws[xs[r.k % 3] % 3].ps[next3(inout k)].b = [xs[next3(inout k) % 4], next(inout k), k][1]
-      if tick(inout log, 6) > 16 { peek(inout log, ps[k % 3].b) } else { tick(inout log, 7) }
-    } else { put2(inout [xs, h[k % 3][k % 3]], next(inout k)) }
-  }) + next(inout k) + 3
-  t = u
-  Ok(0)
-}
-
 test "nest_v 43.2" {
   var log: U32 = 0
   var k: U32 = 0
@@ -317,8 +303,11 @@ test "nest_v 43.2" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  let _ = c2_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p, inout r)
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 997674
+  t = first(p, peek(inout log, h[{
+    bump(inout g[nine()][k % 3]) //~ PANIC "nest_v 43.2" @16
+    r.k % 3
+  }][next3(inout k)][1]))
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
 }
 
 test "nest_v 43.3" {
@@ -512,7 +501,7 @@ test "nest_v 43.8" {
     tick(inout log, 7)
   }) > 10) { 1 } else { 0 } }
   t = u
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 448830
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 513046
 }
 
 fn c9() -> U32 {
@@ -623,20 +612,20 @@ test "nest_v 43.13" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   xs = [4, peek(inout log, p.a), {
-    g[2][7 / zero()] = {
+    g[2][7 / zero()] = { //~ PANIC "nest_v 43.13" @10
       if peek(inout log, ws[0].m) > 17 {
         r.ws[next3(inout k)].ps[next3(inout k)].a = next(inout k)
       } else {
         p.a = k
       }
-      rowv([7 / zero(), h[2].slice(1, 3)[next3(inout k) % 2][k % 3], boom(inout log, 8)], tick(inout log, 9)) //~ PANIC "nest_v 43.13" @13
+      rowv([7 / zero(), h[2].slice(1, 3)[next3(inout k) % 2][k % 3], boom(inout log, 8)], tick(inout log, 9))
     }
     if (set_to(inout g[r.k % 3][r.k % 3], next(inout k)) > 0) && (first(ps[k % 3], next(inout k)) > 4) { 1 } else { 0 }
   }, xs[nine()]]
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
 }
 
-fn c14() -> U32 {
+test "nest_v 43.14" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -647,40 +636,39 @@ fn c14() -> U32 {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  for _ in 0 ..< 3 {
-    t = match r.es[next3(inout k)] { E.A(m1) => m1 + ({
-      r.ws[{
-        for _ in 0 ..< 2 {
-          ws[2].m = g.slice(0, 2)[r.k % 3 % 2][({
-            k = 3
-            k
-          }) % 3]
-        }
-        k % 3
-      }].ps[r.k % 3].b = {
-        if k < 1 { continue }
-        if vbump(inout r) > 10 {
-          ps[k % 3].b = ws[2].ps.slice(0, 3)[k % 3].b
-        } else {
-          r.k = peek(inout log, xs[next3(inout k)])
-        }
-        tick(inout log, 4)
+  let u = mix({
+    for _ in 0 ..< 2 {
+      ps[next3(inout k)].b = {
+        bump(inout xs[vnext(inout r) % 3])
+        put_a(inout p, 81)
+        vbump(inout r)
       }
-      tick(inout log, 5)
-    }), E.B(m2) => m2 + 3, E.C => match r.es[r.k % 3] { E.A(m20) => m20 + ({
-      r.ws[k % 3].ps[r.k % 3].a = tick(inout log, 6)
-      if k < 2 { break }
-      ws[r.k % 3].ps
-    })[next3(inout k)].a, E.B(m21) => m21 + first(ws[{
-      let _ = 12 / nine()
-      r.k % 3
-    }].ps[2], tick(inout log, 8)), E.C => p.b } }
-  }
-  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
-}
-
-test "nest_v 43.14" {
-  assert c14() == 378420
+    }
+    if (set_e(inout r.es[k % 3], next(inout k)) > 0) && (xs.slice(2, 5)[({ //~ PANIC "nest_v 43.14" @58
+      bump(inout k)
+      k
+    }) % 2] + ({
+      let _ = next(inout xs[r.k % 3])
+      {
+        ps[2].a = 12 / nine()
+        tick(inout log, 9)
+      }
+    }) > 11) { 1 } else { 0 }
+  }, vnext(inout r), match mke(set_e(inout r.es[r.k % 3], xs[nine()]) + ({
+    r.k = tick(inout log, 2)
+    vnext(inout r)
+  }), h[2].slice(1, 3)[7 / zero()][({
+    k = 1
+    k
+  }) % 3]) { E.A(m12) => m12 + ({
+    bump(inout r.ws[r.k % 3].ps[k % 3].b)
+    5
+  }), E.B(m13) => m13 + ({
+    let _ = tick(inout log, 4)
+    k
+  }), E.C => set_p(inout r.ws[k % 3].ps[k % 3], next(inout k)) })
+  t = u
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
 }
 
 test "nest_v 43.15" {
@@ -746,7 +734,7 @@ test "nest_v 43.18" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   let u = mix(mix({
-    ws[7 / zero()].ps[r.k % 3].a = next(inout ws[k % 3].ps[nine()].b) //~ PANIC "nest_v 43.18" @47
+    ws[7 / zero()].ps[r.k % 3].a = next(inout ws[k % 3].ps[nine()].b) //~ PANIC "nest_v 43.18" @8
     h[k % 3].slice(1, 3)[k % 3 % 2][vbump(inout r) % 3]
   }, if peek(inout log, h[k % 3][7 / zero()][2]) > 27 {
     ws[k % 3].ps[r.k % 3].b = g[1][next3(inout k)]
@@ -764,7 +752,7 @@ test "nest_v 43.18" {
   assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 0
 }
 
-test "nest_v 43.19" {
+fn c19() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -775,8 +763,27 @@ test "nest_v 43.19" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
-  ps[r.k % 3] = mkp(set_pa(inout ps[k % 3], next(inout k)))
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 988599
+  let u = peek(inout log, xs[r.k % 3]) + (match mke(first(P { a: match mke(first(mkp(vnext(inout r)), if k > 3 { return fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) } else { 4 }), set_p(inout p, vbump(inout r))) { E.A(m4) => m4 + (match mke(ps[r.k % 3].b, xs[nine()]) { E.A(m6) => ws.slice(0 + (m6 % 1), 2 + (m6 % 1)), E.B(m7) => r.ws.slice(1 + (m7 % 1), 3 + (m7 % 1)), E.C => r.ws.slice(1, 3) })[r.k % 3 % 2].m, E.B(m5) => m5 + rowv([2, tick(inout log, 6), tick(inout log, 7)], h[0][r.k % 3].slice(0, 3)[({
+    k = 2
+    k
+  }) % 3]), E.C => {
+    let _ = h[r.k % 3].slice(1, 3)[boom(inout log, 9)][({
+      bump(inout k)
+      k
+    }) % 3]
+    let _ = peek(inout log, r.ws[7 / zero()].m)
+    first(p, ws[k % 3].ps[k % 3].b)
+  } }, b: {
+    let _ = first(p, next(inout k))
+    ps[k % 3].a = if k > 2 { return fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) } else { 4 }
+    set_e(inout r.es[k % 3], first(ps[r.k % 3], next(inout k)))
+  } }, 5), if k > 3 { return fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) } else { 4 }) { E.A(m2) => m2 + next(inout k), E.B(m3) => m3 + 5, E.C => next(inout k) })
+  t = u
+  fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r)
+}
+
+test "nest_v 43.19" {
+  let _ = c19() //~ PANIC "nest_v 43.19"
 }
 
 test "nest_v 43.20" {
@@ -921,7 +928,7 @@ test "nest_v 43.26" {
   var p: P = P { a: 7, b: 8 }
   var r: V = new_v()
   r.ws[sumw(xs, g[0][k % 3]) % 3].m = set_to(inout h[k % 3][k % 3][k % 3], next(inout k))
-  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 118721
+  assert fold_v(fold(log, k, t, xs, g, h, ps, ws, p), r) == 454183
 }
 
 fn c27() -> U32 {

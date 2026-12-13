@@ -337,7 +337,7 @@ test "index_v 43.4" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c4_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 935978
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 754524
 }
 
 test "index_v 43.5" {
@@ -428,7 +428,7 @@ test "index_v 43.7" {
   assert fold(log, k, t, xs, g, h, ps, ws, p) == 0
 }
 
-fn c8() -> U32 {
+test "index_v 43.8" {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -438,27 +438,9 @@ fn c8() -> U32 {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  t = ps[next3(inout k)].b + ({
-    g[2][k % 3] = {
-      g[0][k % 3] = ws.slice(0, 3)[({
-        bump(inout k)
-        k
-      }) % 3].m
-      next(inout k)
-    }
-    for _ in 0 ..< 2 {
-      h[{
-        ps[2].a = h[0][k % 3][0]
-        2
-      }][k % 3][0] = first(ws[k % 3].ps[k % 3], xs[next3(inout k)])
-    }
-    tick(inout log, 4)
-  })
-  fold(log, k, t, xs, g, h, ps, ws, p)
-}
-
-test "index_v 43.8" {
-  assert c8() == 457958
+  let u = 5 + ps.slice(0, 2)[next3(inout k) % 2].b
+  t = u
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 684798
 }
 
 fn c9_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -717,7 +699,7 @@ test "index_v 43.18" {
   assert c18() == 774119
 }
 
-test "index_v 43.19" {
+fn c19() -> U32 {
   var log: U32 = 0
   var k: U32 = 0
   var t: U32 = 0
@@ -727,26 +709,13 @@ test "index_v 43.19" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  let u = ({
-    p.b = {
-      ws[nine()].m = 5 //~ PANIC "index_v 43.19" @7
-      ws[2].m = tick(inout log, 6)
-      next(inout k)
-    }
-    ({
-      g[next3(inout k)][{
-        p.b = 4
-        next3(inout k)
-      }] = 5
-      g[next3(inout k)][h[0].slice(0, 4)[boom(inout log, 3)][({
-        k = 1
-        k
-      }) % 3] % 3] = put2(inout [g[0], xs], tick(inout log, 4))
-      h[k % 3]
-    })[k % 3]
-  })[k % 3] + ws.slice(1 + (tick(inout log, 5) % 1), 3).slice(0, 2)[next3(inout k) % 2].m
+  let u = (if k > 1 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 }) + (if k > 1 { return fold(log, k, t, xs, g, h, ps, ws, p) } else { 4 }) + p.b
   t = u
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 0
+  fold(log, k, t, xs, g, h, ps, ws, p)
+}
+
+test "index_v 43.19" {
+  assert c19() == 832477
 }
 
 fn c20_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
@@ -772,7 +741,7 @@ test "index_v 43.20" {
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
   let _ = c20_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 602440
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 438492
 }
 
 fn c21() -> U32 {
@@ -794,7 +763,7 @@ fn c21() -> U32 {
 }
 
 test "index_v 43.21" {
-  assert c21() == 279283
+  assert c21() == 967285
 }
 
 fn c22() -> U32 {
@@ -863,7 +832,7 @@ test "index_v 43.24" {
     p.b = ws[1].ps[1].b
     k % 3
   }], 12 / nine()) % 1))[next3(inout k) % 2].a
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 242346
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 547881
 }
 
 fn c25_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {

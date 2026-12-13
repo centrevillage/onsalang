@@ -17,10 +17,10 @@
 // mode = "test"
 // spec = ["§3.5", "§12.7", "§7", "§9.2", "§13.4"]
 //
-// # W8-07 U3f (spec §3.5: the right-hand side of an assignment is evaluated before the place, its index too; §12.7: an aggregate is built in the place it is put, and built apart and copied only where §12.7 allows, which changes no value;
+// # W8-07 U3f (spec §3.5: the place, including its index, is evaluated before the right-hand side; §12.7: an aggregate is built in the place it is put, and built apart and copied only where §12.7 allows, which changes no value;
 // # §7 and std `array.from_fn`: `array.from_fn(f)` is `[f(0), ..., f(N - 1)]`; §9.2: a panic is the status 1 with its message and the line of the expression; §13.4: the C gives the values of the interpreter).
-// # The place of a `from_fn` (rows r1 to r9) has an index that reads the place itself: `ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 })` with ps = [[s, 1, 1], [2, 2, 2]]. The value [5, 6, 7] is made first and the index is
-// # read after it, of the old ps: s = 0 writes ps[0] and s = 1 writes ps[1] (an index read again after an element is written would read 5 and write ps[1] too). `dig` folds the six elements into the digits 1, 10, ..., 100000.
+// # The place of a `from_fn` (rows r1 to r9) has an index that reads the place itself: `ps[ps[0][0] % 2] = array.from_fn(fn(j) { j + 5 })` with ps = [[s, 1, 1], [2, 2, 2]]. The index is read from the old ps before the
+// # value [5, 6, 7] is made: s = 0 writes ps[0] and s = 1 writes ps[1] (an index read again after an element is written would read 5 and write ps[1] too). `dig` folds the six elements into the digits 1, 10, ..., 100000.
 // # The places are a local, an `inout` parameter, an element of a struct literal, a field of an element, the same in a loop, an index read before into a local, and the value an `if`, a `match` and a `from_fn` of `from_fn`s.
 // # `fit`, `shrt` and `tail` read a table t = [1, 2, 3] of three elements in the body: of four elements, the last reads t[3], which is out of range ("index out of range" at the line of the body).
 // # `units` makes arrays of `()`: its value is 3 * 10 + 4 = 34, and a body that panics at the element m panics with its message at its line.

@@ -244,7 +244,7 @@ fn c2() -> U32 {
 }
 
 test "for 20.2" {
-  assert c2() == 899898
+  assert c2() == 187429
 }
 
 fn c3() -> U32 {
@@ -287,7 +287,7 @@ test "for 20.4" {
     n = n + j + 1
   }
   t = n
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 620651
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 755300
 }
 
 fn c5() -> U32 {
@@ -623,6 +623,19 @@ test "for 20.20" {
   assert c20() == 452797
 }
 
+fn c21_r(inout log: U32, inout k: U32, inout t: U32, inout xs: [U32; 4], inout g: [[U32; 3]; 3], inout h: [[[U32; 3]; 3]; 3], inout ps: [P; 3], inout ws: [W; 3], inout p: P) -> Result[U32, U32] {
+  var n: U32 = 0
+  for j in ({
+    h[next3(inout k)][next3(inout k)][0] = first(p, k)
+    ws[k % 3].ps[2].b = next(inout k)
+    fill_s(inout h[next3(inout k)][k % 3].slice(next3(inout k), 3), p.a)
+  }) % 3 ..< (first(ps[next3(inout k)], rowv(h[k % 3][k % 3], next(inout k))) % 3) + 1 {
+    n = n + j + 1
+  }
+  t = n
+  Ok(0)
+}
+
 test "for 20.21" {
   var log: U32 = 0
   var k: U32 = 0
@@ -633,20 +646,8 @@ test "for 20.21" {
   var ps: [P; 3] = new_ps()
   var ws: [W; 3] = new_ws()
   var p: P = P { a: 7, b: 8 }
-  var n: U32 = 0
-  for j in (if set_wp(inout ws[k % 3], next(inout k)) > 29 {
-    ps[1].b = next(inout k)
-    ps[k % 3].a = 3
-    p.b
-  } else {
-    ws[0].ps[k % 3].b = set_p(inout ws[k % 3].ps[k % 3], next(inout k))
-    ws[k % 3].m = put2(inout [xs, h[k % 3][k % 3]], next(inout k))
-    set_all(inout xs, next(inout k))
-  }) % 3 ..< ((if (ps[k % 3].a > 22) && (fill_s(inout xs.slice(k % 3, 4), tick(inout log, 8)) > 21) { next(inout k) } else { p.b + g[next3(inout k)][next3(inout k)] }) % 3) + 1 {
-    n = n + j + 1
-  }
-  t = n
-  assert fold(log, k, t, xs, g, h, ps, ws, p) == 498310
+  let _ = c21_r(inout log, inout k, inout t, inout xs, inout g, inout h, inout ps, inout ws, inout p)
+  assert fold(log, k, t, xs, g, h, ps, ws, p) == 699756
 }
 
 fn c22() -> U32 {

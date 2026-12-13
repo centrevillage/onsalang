@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§3.5", "§5.2", "§12.2", "§9.2", "§7"]
 
-// W8-04 U8/t (§3.5: "左から右に評価する"、"引数を全て評価してから呼び出す"、"代入は右辺を先に評価し、その後に代入先の場所（添字の式）を評価する"、"panic しうる式が複数あるときは、この順で最初に panic する式が報告される"; §5.2: "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる";
+// W8-04 U8/t (§3.5: "左から右に評価する"、"引数を全て評価してから呼び出す"、"代入は代入先の場所（添字の式と範囲の検査）を先に評価し、その後に右辺を評価して書く"、"panic しうる式が複数あるときは、この順で最初に panic する式が報告される"; §5.2: "`move` の引数で移した変数は、その引数を評価した時点で使えなくなる";
 // §12.2 and §9.2: the rest of a root whose field was taken out is dropped there, and "panic で抜ける道では破棄されない"): the order of the effects and of the panics around a field of a named root that is taken out. The drop of the rest is not seen as a value, so the tests ask for the
 // values and for the log of the effects (`bump(inout c, d)` appends the digit `d` to the log `c`: a log of 12 says that the effect of 1 ran before the effect of 2, as in values/temp_takeout_order_exits_run.onsa for a value that is made). The take of the field does not move
 // an effect that comes before or after it in the order written. A panic is reported at the first expression of the order that panics, and a field that was taken before a panic does not change the place of it. The take-out is lowered since the work W8-04 U8. Every value is worked out by hand: `mk_holder(n)` has a buffer of length `n` and `m == n + 100`; `take_x(b, x)` is `b.len() * 1000 + x`; `x_take(x, b)` is the same.
@@ -80,12 +80,12 @@ test "the elements of a literal are evaluated in the order written" {
   assert t.2 == 2
 }
 
-test "the right side of an assignment is evaluated before the index of its place" {
+test "the right side of an assignment is evaluated after the index of its place" {
   var c: U32 = 0
   var ys: [U32; 4] = [0, 0, 0, 0]
   let h = mk_holder(3)
   ys[bump(inout c, 2)] = take_x(move h.buf, bump(inout c, 1))
-  assert c == 12
+  assert c == 21
   assert ys[2] == 3001
   assert ys[1] == 0
 }

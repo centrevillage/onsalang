@@ -4,8 +4,8 @@
 // spec = ["§3.5", "§5.2", "§12.2"]
 
 // W8-03 C1x: a `Buf` that is replaced (an assignment of a new `Buf`, a `move` of a variable that is assigned again) at a place of the evaluation order.
-// The expected values are derived by hand from §3.5: left to right ("二項演算子は左の被演算子から"), the arguments in order and all of them before the call, the right-hand side of an assignment
-// before its place, `if` and a block where they are written. A `Buf` is an owned value: what an earlier operand read (a length, an element, a value the call returned) is of the `Buf`
+// The expected values are derived by hand from §3.5: left to right ("二項演算子は左の被演算子から"), the arguments in order and all of them before the call, the place of an assignment
+// before its right-hand side, `if` and a block where they are written. A `Buf` is an owned value: what an earlier operand read (a length, an element, a value the call returned) is of the `Buf`
 // that was in the place when it was read, and what a later operand reads is of the `Buf` that the earlier operand put there (§5.2: a moved `var` is usable again once it is assigned).
 
 struct B {
