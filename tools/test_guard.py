@@ -10,10 +10,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guard  # noqa: E402
+from selftest_support import quiet_out  # noqa: E402
 
 PY = sys.executable
 
@@ -49,6 +51,35 @@ class Guard(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         code, peak, why = guard.guard(command, gb, seconds, out=out, err=err)
         return code, peak, why, out.getvalue()
+
+    def test_ps_only_falls_back_once(self):
+        with mock.patch.object(guard, "use_ps", True), mock.patch.object(guard.subprocess, "run") as ps:
+            ps.return_value.stdout = " 7 100\n8 300\n7 22\n"
+            self.assertEqual(guard.group_rss_kb(7), 122)
+            ps.side_effect = PermissionError()
+            with mock.patch.object(guard, "os_rss_kb", side_effect=[72, 90]):
+                self.assertEqual(guard.group_rss_kb(7), 72)
+                self.assertEqual(guard.group_rss_kb(7), 90)
+            self.assertEqual(ps.call_count, 2)
+
+    def test_unreadable_memory_stops_the_command(self):
+        with mock.patch.object(guard, "use_ps", False), mock.patch.object(
+            guard, "os_rss_kb", side_effect=PermissionError("denied")
+        ):
+            code, lines = quiet_out(guard.main, ["run", "1", "10", "--", "sleep", "10"])
+        self.assertEqual(code, 2)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("denied", lines[0])
+
+    def test_proc_group_and_resident_pages(self):
+        root = Path(self.tmp.name)
+        for pid, group, pages in [(1, 7, 50), (2, 8, 91), (3, 7, 11)]:
+            entry = root / str(pid)
+            entry.mkdir()
+            (entry / "stat").write_text(f"{pid} (a ) b) S 1 {group} 1 0")
+            (entry / "statm").write_text(f"321 {pages} 7")
+        (root / "4").mkdir()  # exited during the scan
+        self.assertEqual(guard.proc_rss_kb(7, root), 61 * os.sysconf("SC_PAGE_SIZE") // 1024)
 
     def test_memory_of_a_grandchild_stops_the_group(self):
         code, peak, why, out = self.run_guard(

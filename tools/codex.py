@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Run an Onsa ticket with Codex in a worktree and read its token usage."""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import repo  # noqa: E402
+import work  # noqa: E402
+
+PREAMBLE = """## 始めに（あなたの定義）
+
+- あなたは Onsa の開発の担当 `onsa-{role}` です。まず `{tree}/.claude/agents/onsa-{role}.md` を読み、本文を自分の定義として従ってください（frontmatter は別の道具のためのもので無視してよい）。定義の「共通の規則」のとおり `{tree}/rules/README.md` を読み、自分の役割の行のファイルを読む。
+- 規則の文の Claude Code に固有の言葉（Agent、SendMessage、フック、`handback/`、scratchpad、作業ツリーの `work.py sync`）はあなたに当たらない。`work.py sync` は回さない。git は読むだけ（コミット・`stash`・`checkout`・`reset`・`merge` をしない）。親が差分を写してコミットする。
+- gate は回さない（親が回す）。`onsa`・`onsa_cases`・`cargo test` の重い処理は `python3 -B {tree}/tools/guard.py run <GB> <秒> -- <命令>` で包む。並列は 4 まで。
+- 台本・出力・一時のファイルは `{out}` の下に置く（一時ファイルは `TMPDIR={out}/tmp`）。報告の名前のファイルは書かない。報告は最後の返答の本文に日本語で。
+
+"""
+
+
+def usage(args):
+    thread = "-"
+    inputs = cached = outputs = 0
+    with (args.out / "events.jsonl").open(encoding="utf-8") as events:
+        for line in events:
+            event = json.loads(line)
+            if event["type"] == "thread.started":
+                thread = event["thread_id"]
+            elif event["type"] == "turn.completed":
+                tokens = event["usage"]
+                inputs += tokens["input_tokens"]
+                cached += tokens["cached_input_tokens"]
+                outputs += tokens["output_tokens"]
+    duration = ""
+    record = args.out / "run.json"
+    if record.exists():
+        times = json.loads(record.read_text(encoding="utf-8"))
+        duration = f" {(times['end'] - times['start']) / 60:.1f} min"
+    print(f"thread {thread} input {inputs} cached {cached} output {outputs}{duration}")
+    return 0
+
+
+def run(args):
+    tree = work.worktree_of(repo.ROOT, args.worktree).resolve()
+    if subprocess.run([sys.executable, "-B", tree / "tools/work.py", "sync"], cwd=tree).returncode:
+        return 1
+    out = args.out.resolve()
+    (out / "tmp").mkdir(parents=True, exist_ok=True)
+    ticket = out / "ticket_full.md"
+    intro = PREAMBLE.format(role=args.role, tree=tree, out=out)
+    ticket.write_text(intro + args.ticket.read_text(encoding="utf-8"), encoding="utf-8")
+    command = ["codex", "exec", "-C", tree, "-s", "workspace-write", "--add-dir", out,
+               "-c", f"model_reasoning_effort={args.effort}", "-o", out / "final.md", "--json", "-"]
+    with ticket.open("rb") as src, (out / "events.jsonl").open("wb") as events, (out / "stderr.txt").open("wb") as err:
+        start = time.time()
+        code = subprocess.run(command, stdin=src, stdout=events, stderr=err).returncode
+        record = dict(start=start, end=time.time(), exit=code)
+    (out / "run.json").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    if work.uncommitted(tree):
+        work.wip(tree, f"WIP: codex {tree.name}")
+    usage(args)
+    return code
+
+
+def run_args(p):
+    p.add_argument("worktree", help=".claude/worktrees/ の下の名前か作業ツリーの経路")
+    p.add_argument("ticket", type=Path, help="前置きを付ける票のファイル")
+    p.add_argument("--out", required=True, type=Path, help="票と実行記録、報告 final.md を置くディレクトリ")
+    p.add_argument("--role", default="impl", help="onsa- に続く役割の名（既定 impl）")
+    p.add_argument("--effort", default="high", help="推論の努力（既定 high）")
+
+
+def usage_args(p):
+    p.add_argument("out", type=Path, help="run の --out に渡したディレクトリ")
+
+
+C = repo.Command
+COMMANDS = {
+    "run": C(run_args, run, ("parent",),
+             "作業ツリーに dev を取り込み、前置きを付けた票で Codex を回し、変更を WIP にまとめる",
+             "親が担当に票を渡すとき。同期で衝突したらそこで止まる。終了後は final.md で報告を読む",
+             "codex.py run x1 /tmp/x1/ticket.md --out /tmp/x1"),
+    "usage": C(usage_args, usage, ("parent",),
+               "スレッド ID、入力（うちキャッシュ）、出力のトークン数と、run.json があれば時間（分）を出す",
+               "親が実行後に events.jsonl の全ターンの使用量を確かめるとき",
+               "codex.py usage /tmp/x1"),
+}  # fmt: skip
+
+
+def main(argv=None):
+    args = repo.parse_command("codex.py", __doc__, COMMANDS, argv)
+    try:
+        return args.run_(args)
+    except (work.Failed, OSError, ValueError, KeyError) as error:
+        print(f"codex.py: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
