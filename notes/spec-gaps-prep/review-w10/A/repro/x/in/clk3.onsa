@@ -1,0 +1,9 @@
+// クロックの検査が拾う取り違え: sample の値を block の入力へ
+flow env(gate: F32 at sample, attack: F32 at block, release: F32 at block) -> F32 at sample {
+  let pe = prev~(^e)
+  let e = if gate > 0.0 { pe + attack * (1.0 - pe) } else { pe - release * pe }
+  e
+}
+pub flow top(gate: F32 at sample, a: F32 at block) -> F32 at sample {
+  env~(a, gate, 0.1)
+}

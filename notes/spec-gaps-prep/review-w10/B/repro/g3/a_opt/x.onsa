@@ -1,0 +1,2 @@
+@export
+pub fn f(x: Option[F32]) -> U32 { 0 }

@@ -1,0 +1,6 @@
+use std.math
+
+@export
+pub fn f(a: F32, b: F64) -> F64 {
+  math.log(a as F64) + math.pow(b, 0.5) + (math.sin(a) as F64)
+}

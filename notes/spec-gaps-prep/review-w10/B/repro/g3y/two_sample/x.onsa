@@ -1,0 +1,4 @@
+pub enum E { A, B }
+pub flow g(a: E at sample, b: E at sample) -> E at sample {
+  a
+}

@@ -1,0 +1,19 @@
+pub fn sum(xs: Span[U32]) -> U32 {
+  var s: U32 = 0
+  for x in xs { s = s + x }
+  s
+}
+
+pub fn bump(inout n: U32) -> U32 {
+  n = n + 1
+  n * 10
+}
+
+test "the destination may be read by the call" {
+  var a: [U32; 3] = [1, 2, 3]
+  a[0] = sum(a)
+  assert a[0] == 6
+  var n: U32 = 1
+  n = bump(inout n)
+  assert n == 20
+}

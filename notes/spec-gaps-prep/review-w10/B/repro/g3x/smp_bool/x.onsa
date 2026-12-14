@@ -1,0 +1,4 @@
+@export
+pub flow g(x: Bool at sample) -> () at sample {
+  ()
+}

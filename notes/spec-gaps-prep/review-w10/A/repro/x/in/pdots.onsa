@@ -1,0 +1,14 @@
+pub flow env(
+  gate: F32 at sample,
+  @param(min: 0.0, max: 2.0, default: 0.01, unit: "s")
+  release: F32 at block,
+  @param(min: 0.0, max: 2.0, default: 0.1, unit: "s")
+  attack: F32 at block,
+) -> F32 at sample {
+  gate * attack * release
+}
+test "params dots" {
+  var g: Buf[F32] = Buf.zeroed(10)
+  let o = env.render(env.Params { attack: 0.5, ... }, g, 48000.0)
+  assert o.out[9] == 0.0
+}

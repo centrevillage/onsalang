@@ -1,0 +1,1 @@
+rt fn mix(_ dry: F32, wet: F32) -> F32 { dry * wet }

@@ -1,0 +1,2 @@
+@export
+pub fn f(inout x: ()) -> U32 { 0 }

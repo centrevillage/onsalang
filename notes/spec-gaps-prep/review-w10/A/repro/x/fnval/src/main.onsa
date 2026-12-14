@@ -1,0 +1,9 @@
+rt fn mix(dry: F32, wet: F32) -> F32 { dry * wet }
+pub fn t() -> F32 {
+  let g = mix
+  g.(1.0, 0.5)
+}
+pub fn u() -> F32 {
+  let g = mix
+  g.(dry: 1.0, wet: 0.5)
+}

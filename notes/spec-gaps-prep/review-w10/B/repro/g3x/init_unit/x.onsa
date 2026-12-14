@@ -1,0 +1,4 @@
+@export
+pub flow g(c: () at init, x: F32 at sample) -> F32 at sample {
+  x
+}

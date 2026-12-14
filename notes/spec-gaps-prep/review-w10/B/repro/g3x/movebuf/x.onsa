@@ -1,0 +1,2 @@
+@export
+pub fn f(move x: Buf[F32]) -> U32 uses {Alloc} { x.len() }

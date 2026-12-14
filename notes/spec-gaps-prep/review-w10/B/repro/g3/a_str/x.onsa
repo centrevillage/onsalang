@@ -1,0 +1,2 @@
+@export
+pub fn f(x: Str) -> U32 { 0 }

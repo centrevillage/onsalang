@@ -1,0 +1,1 @@
+pub fn f(move x: Span[F32], move y: Span[F32]) -> Span[F32] { x }

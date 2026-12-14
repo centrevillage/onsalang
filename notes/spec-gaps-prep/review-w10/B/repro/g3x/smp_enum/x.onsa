@@ -1,0 +1,5 @@
+pub enum E { A, B }
+@export
+pub flow g(x: F32 at sample) -> E at sample {
+  E.A
+}

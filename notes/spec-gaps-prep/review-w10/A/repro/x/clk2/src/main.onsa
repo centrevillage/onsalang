@@ -1,0 +1,7 @@
+// struct の値に init と block を混ぜ、init のフィールドを init の入力へ読む
+pub struct Env { attack: F32, release: F32 }
+flow one(x: F32 at sample, k: F32 at init) -> F32 at sample { x * k }
+pub flow top(gate: F32 at sample, a: F32 at block, r: F32 at init) -> F32 at sample {
+  let s = Env { attack: a, release: r }
+  one~(gate, s.release)
+}

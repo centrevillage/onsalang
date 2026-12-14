@@ -1,0 +1,2 @@
+@export
+pub fn f(x: Span[F32]) -> F32 { x[0] }

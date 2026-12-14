@@ -1,0 +1,15 @@
+// 同じ flow を、外（fn の世界）からは名前で、中（flow の世界）からは位置で呼ぶ
+flow diff(l: F32 at sample, r: F32 at sample) -> F32 at sample { l - r }
+pub flow inner(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  diff~(b, a) // 取り違え。検査は通る
+}
+test "outer by name" {
+  var a: Buf[F32] = Buf.zeroed(4)
+  var b: Buf[F32] = Buf.zeroed(4)
+  a.fill!(3.0)
+  b.fill!(1.0)
+  let o = diff.render(diff.In { r: b, l: a }, 48000.0)
+  assert o.out[0] == 2.0
+  let p = inner.render(inner.In { a: a, b: b }, 48000.0)
+  assert p.out[0] == -2.0
+}

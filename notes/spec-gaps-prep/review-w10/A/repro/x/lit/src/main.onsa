@@ -1,0 +1,7 @@
+// 型が全て違う引数でも、リテラルの取り違えは型の誤りにならない
+rt fn g(count: U32, offset: I64) -> I64 { (count as I64) + offset }
+rt fn h(gain: F32, phase: F64) -> F64 { (gain as F64) + phase }
+pub fn t() -> I64 { g(2, 1) + g(1, 2) }
+pub fn u() -> F64 { h(0.5, 0.25) + h(0.25, 0.5) }
+flow lp(x: F32 at sample, cutoff: F32 at block, q: F32 at init) -> F32 at sample { x * cutoff * q }
+pub flow top(x: F32 at sample) -> F32 at sample { lp~(x, 0.5, 2.0) + lp~(x, 2.0, 0.5) }

@@ -1,0 +1,3 @@
+pub struct P { x: F32, y: F32 }
+pub fn t() -> P { P { y: 2.0, x: 1.0 } }
+pub fn u() -> P { P { x: 1.0, x: 2.0 } }

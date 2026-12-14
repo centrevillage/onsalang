@@ -1,0 +1,2 @@
+rt fn proc(input: Span[F32], inout output: Span[F32]) { output[0] = input[0] }
+pub fn t(a: Span[F32], inout b: Span[F32]) { proc(inout b, a) }

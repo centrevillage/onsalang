@@ -1,0 +1,7 @@
+pub struct Shape { attack: F32, release: F32 }
+@export
+pub flow env(gate: F32 at sample, sh: Shape at block) -> F32 at sample {
+  let pe = prev~(^e)
+  let e = if gate > 0.0 { pe + sh.attack * (1.0 - pe) } else { pe - sh.release * pe }
+  e
+}

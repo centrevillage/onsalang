@@ -1,0 +1,2 @@
+@export
+pub fn f[const N: U32](x: F32) -> F32 { x }

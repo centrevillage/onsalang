@@ -1,0 +1,2 @@
+@export
+pub fn f(x: [F32; 0]) -> U32 { 0 }

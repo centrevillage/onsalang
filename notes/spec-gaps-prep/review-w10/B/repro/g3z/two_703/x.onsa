@@ -1,0 +1,10 @@
+pub fn f(n: U32, m: U32) -> U32 {
+  let p = (move n, 1)
+  let q = (move m, 2)
+  p.0 + q.0
+}
+
+pub fn g(n: U32) -> U32 {
+  let p = (move n, 1)
+  p.0
+}

@@ -1,0 +1,44 @@
+@export
+pub fn tw(inout dst: Span[F32], src: Span[U32]) -> U32 {
+  var acc: U32 = 0
+  var i: U32 = 0
+  while i < dst.len() {
+    dst[i] = 1.0
+    acc = acc +% src[0]
+    i = i + 1
+  }
+  acc
+}
+
+@export
+pub fn psum(inout dst: Span[F32], src: Span[F32]) {
+  var i: U32 = 0
+  while i < dst.len() {
+    dst[i] = src[i] + (if i > 0 { src[i - 1] } else { 0.0 })
+    i = i + 1
+  }
+}
+
+@export
+pub fn two(inout a: U32, inout b: U32) -> U32 {
+  a = a + 1
+  b = b + 1
+  a + b
+}
+
+@export
+pub fn idx(inout dst: Span[U32], ix: Span[U32]) -> U32 {
+  var s: U32 = 0
+  for k in ix {
+    dst[k] = 7
+    s = s +% k
+  }
+  s
+}
+
+test "inside" {
+  var a: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  let b: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  psum(inout a, b)
+  assert a[1] == 2.0
+}

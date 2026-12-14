@@ -1,0 +1,4 @@
+@export
+pub flow g(x: U64 at sample) -> U64 at sample {
+  x
+}

@@ -1,0 +1,9 @@
+pub struct G[T] { a: T, priv b: T }
+pub flow g(x: F32 at sample) -> G[F32] at sample {
+  G { a: x, b: x }
+}
+test "gen out" {
+  let o = g.render([1.0, 2.0], 48000.0)
+  assert o.a[1] == 2.0
+  assert o.b[0] == 1.0
+}

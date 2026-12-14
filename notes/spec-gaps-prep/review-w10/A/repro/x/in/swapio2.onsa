@@ -1,0 +1,7 @@
+flow diff(l: F32 at sample, r: F32 at sample) -> F32 at sample { l - r }
+test "outer wrong name" {
+  var a: Buf[F32] = Buf.zeroed(4)
+  var b: Buf[F32] = Buf.zeroed(4)
+  let o = diff.render(diff.In { l: a, right: b }, 48000.0)
+  assert o.out[0] == 0.0
+}

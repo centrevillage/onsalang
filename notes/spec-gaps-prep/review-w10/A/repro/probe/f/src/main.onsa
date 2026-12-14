@@ -1,0 +1,15 @@
+// 関数の入力を struct にまとめる形と `...`
+pub struct MixArgs { dry: F32, wet: F32 = 0.5, gain: F32 = 1.0 }
+rt fn mix(a: MixArgs) -> F32 { a.dry * (1.0 - a.wet) * a.gain }
+pub rt fn t() -> F32 { mix(MixArgs { dry: 1.0, ... }) }
+
+pub struct Env { attack: F32 = 0.01, release: F32 = 0.1 }
+flow env(gate: F32 at sample, sh: Env at block) -> F32 at sample {
+  let pe = prev~(^e)
+  let e = if gate > 0.0 { pe + sh.attack * (1.0 - pe) } else { pe - sh.release * pe }
+  e
+}
+pub flow top(gate: F32 at sample, a: F32 at block) -> F32 at sample {
+  env~(gate, Env { attack: a, ... })
+}
+test "f" { assert t() == 0.5 }

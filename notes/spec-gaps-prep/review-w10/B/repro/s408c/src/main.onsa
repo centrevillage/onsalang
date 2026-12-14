@@ -1,0 +1,13 @@
+@export
+pub fn tw(inout dst: Span[F32], src: Span[U32]) -> U32 {
+  var acc: U32 = 0
+  var i: U32 = 0
+  while i < dst.len() {
+    let p = src[i]
+    dst[i] = 1.0
+    let q = src[i]
+    acc = acc +% (p ^ q)
+    i = i + 1
+  }
+  acc
+}

@@ -1,0 +1,3 @@
+pub struct P { a: F32 }
+@export
+pub fn f(inout p: P) { }

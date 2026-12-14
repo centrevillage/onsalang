@@ -1,0 +1,4 @@
+pub type Gain = F32
+pub type Buf2 = Span[F32]
+@export
+pub fn f(x: Gain, y: Buf2) -> Gain { x + y[0] }

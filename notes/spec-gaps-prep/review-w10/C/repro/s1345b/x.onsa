@@ -1,0 +1,13 @@
+use std.math
+
+@export
+pub fn k1() -> F64 { math.pow(1.0, F64.NAN) }
+
+@export
+pub fn k2() -> F64 { math.log(0.0) }
+
+@export
+pub fn k3() -> F64 { math.sin(0.0) + 1.0 }
+
+@export
+pub fn k4(y: F64) -> F64 { math.pow(1.0, y) }

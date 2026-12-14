@@ -1,0 +1,13 @@
+@export
+pub fn mix(inout dst: Span[F32], src: Span[F32], g: F32) {
+  var i: U32 = 0
+  while i < dst.len() {
+    dst[i] = dst[i] + src[i] * g
+    i = i + 1
+  }
+}
+
+@export
+pub fn count(inout n: U32, xs: Span[U32]) {
+  for x in xs { n = n + x }
+}

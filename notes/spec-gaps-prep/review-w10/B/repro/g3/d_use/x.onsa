@@ -1,0 +1,35 @@
+pub flow fold2(x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+pub flow dup2(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+pub flow decim(x: F32 at sample) -> F32 at (sample / 2) {
+  fold2~(x).down~(2)
+}
+pub flow allslow(lf: F32 at (sample / 4)) -> F32 at (sample / 4) {
+  lf
+}
+pub flow g(p: U32 at block) -> U32 at (sample / 4) {
+  p
+}
+pub flow h(y: F32 at (sample * 4), z: F32 at sample) -> F32 at (sample * 2) {
+  [y[3], z]
+}
+pub flow mixed(a: F32 at sample, b: F32 at (sample / 2)) -> F32 at sample {
+  a + (b at sample)
+}
+pub flow two(a: F32 at sample, b: F32 at (sample / 2), c: F32 at sample) -> F32 at sample {
+  a + c + (b at sample)
+}
+fn f1(inout st: mixed.State, xs: Span[F32], inout ys: Span[F32]) {
+  mixed.process(inout st, xs, inout ys)
+}
+fn f2(i: two.In) -> U32 { 0 }
+fn f3(r: two.Rendered) -> U32 { 0 }
+fn f4(inout st: mixed.State) { mixed.reset(inout st) }
+fn f5() -> mixed.State { mixed.init(48000.0) }
+@export
+pub flow ex(a: F32 at sample, b: F32 at (sample / 2)) -> F32 at sample {
+  a + (b at sample)
+}

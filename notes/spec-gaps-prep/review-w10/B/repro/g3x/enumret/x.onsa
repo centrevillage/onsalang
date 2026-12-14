@@ -1,0 +1,3 @@
+pub enum E { A, B }
+@export
+pub fn f(x: F32) -> E { E.A }

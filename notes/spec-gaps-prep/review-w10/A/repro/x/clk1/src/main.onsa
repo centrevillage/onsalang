@@ -1,0 +1,10 @@
+// struct のクロックは一つ: sample のフィールドを含む struct を block の入力へ
+pub struct Env { attack: F32, release: F32 }
+flow env(gate: F32 at sample, sh: Env at block) -> F32 at sample {
+  let pe = prev~(^e)
+  let e = if gate > 0.0 { pe + sh.attack * (1.0 - pe) } else { pe - sh.release * pe }
+  e
+}
+pub flow top(gate: F32 at sample, a: F32 at block) -> F32 at sample {
+  env~(gate, Env { attack: gate, release: a })
+}

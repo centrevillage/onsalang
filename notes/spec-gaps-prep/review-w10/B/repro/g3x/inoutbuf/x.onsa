@@ -1,0 +1,2 @@
+@export
+pub fn f(inout x: Buf[F32]) -> U32 { x.len() }

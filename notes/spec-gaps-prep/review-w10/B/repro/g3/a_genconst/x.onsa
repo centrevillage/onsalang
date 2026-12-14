@@ -1,0 +1,2 @@
+@export
+pub fn first[const N: U32](a: [F32; N]) -> F32 { a[0] }

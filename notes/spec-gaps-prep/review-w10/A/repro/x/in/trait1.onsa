@@ -1,0 +1,4 @@
+trait Mixer { fn mix(self, dry: F32, wet: F32) -> F32 }
+pub struct M { g: F32 }
+impl Mixer for M { fn mix(self, wet: F32, dry: F32) -> F32 { self.g * dry * wet } }
+pub fn t() -> F32 { M { g: 1.0 }.mix(1.0, 0.5) }

@@ -1,0 +1,3 @@
+pub struct P { a: F32 }
+@export
+pub fn f(x: P, y: [F32; 2]) -> (F32, F32) { (x.a, y[0]) }

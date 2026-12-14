@@ -1,0 +1,2 @@
+@export
+pub fn f(x: Span[Bool], inout y: Span[Char]) -> U32 { x.len() + y.len() }

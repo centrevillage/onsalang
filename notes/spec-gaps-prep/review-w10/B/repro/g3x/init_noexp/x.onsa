@@ -1,0 +1,4 @@
+pub enum E { A, B }
+pub flow g(c: E at init, x: F32 at sample) -> F32 at sample {
+  x
+}

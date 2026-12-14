@@ -1,0 +1,4 @@
+@export
+pub flow g(e: I64 at event, x: F32 at sample) -> F32 at sample {
+  x
+}

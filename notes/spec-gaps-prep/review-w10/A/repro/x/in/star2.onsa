@@ -1,0 +1,2 @@
+flow env(gate: F32 at sample, *, attack: F32 at block) -> F32 at sample { gate * attack }
+pub flow t3(g: F32 at sample) -> F32 at sample { env~(g, 0.1) }

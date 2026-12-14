@@ -1,0 +1,16 @@
+@export
+pub fn g(inout dst: Span[U32], ix: Span[U32]) {
+  let j = ix[0]
+  if j < dst.len() {
+    dst[0] = 9
+    dst[j] = 1
+    dst[ix[0]] = 2
+  }
+}
+
+@export
+pub fn h(inout dst: Span[U32], n: Span[U32]) {
+  for _ in 0 ..< n[0] {
+    dst[0] = 100
+  }
+}
