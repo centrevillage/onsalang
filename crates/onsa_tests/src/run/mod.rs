@@ -250,7 +250,7 @@ impl std::fmt::Debug for Built {
 /// failure reaches the problems of the case ([`stage_problem`]).
 #[derive(Clone, Copy)]
 pub struct Stages {
-    pub lower_core: fn(&Analyzed) -> Result<onsa_core::Module, LowerError>,
+    pub lower_core: fn(&Analyzed, &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError>,
     pub build: fn(&Loaded, &Analyzed, &str) -> Result<BuildOutput, BuildError>,
     /// Of the check of the analysis, not lowered again (S-224).
     pub interface: fn(&Analyzed, &Checked) -> Result<Interface, LowerError>,
@@ -258,7 +258,7 @@ pub struct Stages {
 
 impl Stages {
     pub const DRIVER: Stages = Stages {
-        lower_core: onsa_driver::lower_core,
+        lower_core: onsa_driver::lower_core_with,
         build: onsa_driver::build_analyzed,
         interface: onsa_driver::checked_interface,
     };
@@ -401,8 +401,10 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
     // The runner's self-tests may change the candidates (`tests::Repo::changing_candidates`).
     #[cfg(test)]
     let analyzed = tests::changed_candidates(root, analyzed);
-    // The check of `onsa check`: lowered once, its Core is the outputs' (S-224).
-    let checked = match onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, stages.lower_core) {
+    // Bind only for cases that run the interpreter, as the CLI does.
+    let opts = onsa_core::LowerOptions { bind_soft: t.mode == Mode::Test, ..Default::default() };
+    let checked = match onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| (stages.lower_core)(a, &opts))
+    {
         Ok(c) => Some(c),
         // The builds and the outputs still run, each reporting its own failure.
         Err(e) => {
@@ -762,7 +764,7 @@ fn outputs(
 ) {
     let Cx { stages, root, case, setup, loaded, analyzed, checked, update, .. } = *cx;
     let t = &setup.test;
-    // The check's Core, not lowered again. A case that wants one (a Core
+    // The check's Core. A case that wants one (a Core
     // golden, `mode = "test"`) has it here but after an internal error of
     // that lowering (reported): `unlowered` needs `mode = "check"`, and a
     // golden stops the case at the check.
@@ -775,8 +777,16 @@ fn outputs(
     if t.golden.contains(&GoldenKind::Core)
         && let Some(m) = module
     {
-        // `lower_core` verified it (R-82).
-        gold(run, golden::core_path(&case.name), &onsa_core::dump(m));
+        // A test may also have a golden for `dump --core`, which never binds soft.
+        let dump = |run: &mut CaseRun, m| gold(run, golden::core_path(&case.name), &onsa_core::dump(m));
+        if m.soft.is_empty() {
+            dump(run, m);
+        } else {
+            match onsa_driver::lower_core(analyzed) {
+                Ok(plain) => dump(run, &plain),
+                Err(e) => run.problems.push(stage_problem(&loaded.sources, StageFailure::Lower(&e))),
+            }
+        }
     }
     // After an internal error of lowering (reported) there is no check to make it of.
     if t.golden.contains(&GoldenKind::Interface)

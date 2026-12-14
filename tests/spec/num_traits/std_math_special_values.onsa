@@ -1,0 +1,866 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§13.4"]
+
+// W9-02 U1/t (N2): the special values of the transcendental functions of `std.math`. Spec §13.4: "特別な値の結果は C99 の付録 F（F.9）に従う（S-1343）。
+// 入力の NaN・±無限大・±0、極（`log(0.0)` は `-inf`）、定義域の外（`log(-1.0)` と `sin(inf)` は NaN）、`pow` の 0 と負の底（`pow(-8.0, 0.5)` は NaN、
+// `pow(-0.0, -3.0)` は `-inf`、`pow(1.0, y)` と `pow(x, 0.0)` は `y` や `x` が NaN でも `1.0`）を含む。付録 F が値を定める結果は、0 の符号も含めて
+// 全ての変換先で同じである（NaN の符号とペイロードは §3.4 のとおり未規定）". A NaN is checked with `is_nan`, a zero, an infinity and 1.0 by the bits
+// (the sign of a zero is seen by `to_bits()`, §3.4).
+//
+// The values are worked out by hand from C99 F.9 (the entries listed there for exp, exp2, log, log2, sin, cos, tan, tanh and pow) and are what the
+// Onsa port (std/math/soft.onsa) gives as well as the libm of the machine, so this file passes before and after the functions are bound to the port;
+// it keeps the special values from changing when they are (the points where the port differs from the libm are in std_math_musl_values_w9_02.onsa).
+
+use std.math.{exp, exp2, log, log2, sin, cos, tan, tanh, pow, is_nan}
+
+// The same values from the initializer of a `const` (§6.6).
+const LOG_ZERO: F64 = log(0.0)
+const LOG_NEGATIVE: F64 = log(-1.0)
+const SIN_NEG_ZERO: F32 = sin(-0.0)
+const POW_ONE_NAN: F64 = pow(1.0, F64.NAN)
+const POW_NEG_ZERO: F32 = pow(-0.0, -3.0)
+const EXP_NEG_INF: F64 = exp(-F64.INFINITY)
+
+// ------------------------------ F64
+
+test "exp(0.0) is 1.0 of F64" {
+  let x: F64 = 0.0
+  assert exp(x).to_bits() == 0x3FF0000000000000
+}
+
+test "exp(-0.0) is 1.0 of F64" {
+  let x: F64 = -0.0
+  assert exp(x).to_bits() == 0x3FF0000000000000
+}
+
+test "exp(-inf) is 0.0 of F64" {
+  let x: F64 = -F64.INFINITY
+  assert exp(x).to_bits() == 0x0000000000000000
+}
+
+test "exp(inf) is inf of F64" {
+  let x: F64 = F64.INFINITY
+  assert exp(x).to_bits() == 0x7FF0000000000000
+}
+
+test "exp(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(exp(x))
+}
+
+test "exp2(0.0) is 1.0 of F64" {
+  let x: F64 = 0.0
+  assert exp2(x).to_bits() == 0x3FF0000000000000
+}
+
+test "exp2(-0.0) is 1.0 of F64" {
+  let x: F64 = -0.0
+  assert exp2(x).to_bits() == 0x3FF0000000000000
+}
+
+test "exp2(-inf) is 0.0 of F64" {
+  let x: F64 = -F64.INFINITY
+  assert exp2(x).to_bits() == 0x0000000000000000
+}
+
+test "exp2(inf) is inf of F64" {
+  let x: F64 = F64.INFINITY
+  assert exp2(x).to_bits() == 0x7FF0000000000000
+}
+
+test "exp2(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(exp2(x))
+}
+
+test "log(0.0) is -inf of F64" {
+  let x: F64 = 0.0
+  assert log(x).to_bits() == 0xFFF0000000000000
+}
+
+test "log(-0.0) is -inf of F64" {
+  let x: F64 = -0.0
+  assert log(x).to_bits() == 0xFFF0000000000000
+}
+
+test "log(-1.0) is NaN of F64" {
+  let x: F64 = -1.0
+  assert is_nan(log(x))
+}
+
+test "log(1.0) is 0.0 of F64" {
+  let x: F64 = 1.0
+  assert log(x).to_bits() == 0x0000000000000000
+}
+
+test "log(inf) is inf of F64" {
+  let x: F64 = F64.INFINITY
+  assert log(x).to_bits() == 0x7FF0000000000000
+}
+
+test "log(-inf) is NaN of F64" {
+  let x: F64 = -F64.INFINITY
+  assert is_nan(log(x))
+}
+
+test "log(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(log(x))
+}
+
+test "log2(0.0) is -inf of F64" {
+  let x: F64 = 0.0
+  assert log2(x).to_bits() == 0xFFF0000000000000
+}
+
+test "log2(-0.0) is -inf of F64" {
+  let x: F64 = -0.0
+  assert log2(x).to_bits() == 0xFFF0000000000000
+}
+
+test "log2(-1.0) is NaN of F64" {
+  let x: F64 = -1.0
+  assert is_nan(log2(x))
+}
+
+test "log2(1.0) is 0.0 of F64" {
+  let x: F64 = 1.0
+  assert log2(x).to_bits() == 0x0000000000000000
+}
+
+test "log2(inf) is inf of F64" {
+  let x: F64 = F64.INFINITY
+  assert log2(x).to_bits() == 0x7FF0000000000000
+}
+
+test "log2(-inf) is NaN of F64" {
+  let x: F64 = -F64.INFINITY
+  assert is_nan(log2(x))
+}
+
+test "log2(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(log2(x))
+}
+
+test "sin(0.0) is 0.0 of F64" {
+  let x: F64 = 0.0
+  assert sin(x).to_bits() == 0x0000000000000000
+}
+
+test "sin(-0.0) is -0.0 of F64" {
+  let x: F64 = -0.0
+  assert sin(x).to_bits() == 0x8000000000000000
+}
+
+test "sin(inf) is NaN of F64" {
+  let x: F64 = F64.INFINITY
+  assert is_nan(sin(x))
+}
+
+test "sin(-inf) is NaN of F64" {
+  let x: F64 = -F64.INFINITY
+  assert is_nan(sin(x))
+}
+
+test "sin(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(sin(x))
+}
+
+test "cos(0.0) is 1.0 of F64" {
+  let x: F64 = 0.0
+  assert cos(x).to_bits() == 0x3FF0000000000000
+}
+
+test "cos(-0.0) is 1.0 of F64" {
+  let x: F64 = -0.0
+  assert cos(x).to_bits() == 0x3FF0000000000000
+}
+
+test "cos(inf) is NaN of F64" {
+  let x: F64 = F64.INFINITY
+  assert is_nan(cos(x))
+}
+
+test "cos(-inf) is NaN of F64" {
+  let x: F64 = -F64.INFINITY
+  assert is_nan(cos(x))
+}
+
+test "cos(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(cos(x))
+}
+
+test "tan(0.0) is 0.0 of F64" {
+  let x: F64 = 0.0
+  assert tan(x).to_bits() == 0x0000000000000000
+}
+
+test "tan(-0.0) is -0.0 of F64" {
+  let x: F64 = -0.0
+  assert tan(x).to_bits() == 0x8000000000000000
+}
+
+test "tan(inf) is NaN of F64" {
+  let x: F64 = F64.INFINITY
+  assert is_nan(tan(x))
+}
+
+test "tan(-inf) is NaN of F64" {
+  let x: F64 = -F64.INFINITY
+  assert is_nan(tan(x))
+}
+
+test "tan(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(tan(x))
+}
+
+test "tanh(0.0) is 0.0 of F64" {
+  let x: F64 = 0.0
+  assert tanh(x).to_bits() == 0x0000000000000000
+}
+
+test "tanh(-0.0) is -0.0 of F64" {
+  let x: F64 = -0.0
+  assert tanh(x).to_bits() == 0x8000000000000000
+}
+
+test "tanh(inf) is 1.0 of F64" {
+  let x: F64 = F64.INFINITY
+  assert tanh(x).to_bits() == 0x3FF0000000000000
+}
+
+test "tanh(-inf) is -1.0 of F64" {
+  let x: F64 = -F64.INFINITY
+  assert tanh(x).to_bits() == 0xBFF0000000000000
+}
+
+test "tanh(NaN) is NaN of F64" {
+  let x: F64 = F64.NAN
+  assert is_nan(tanh(x))
+}
+
+test "pow(1.0, NaN) is 1.0 of F64" {
+  let x: F64 = 1.0
+  let y: F64 = F64.NAN
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(NaN, 0.0) is 1.0 of F64" {
+  let x: F64 = F64.NAN
+  let y: F64 = 0.0
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(NaN, -0.0) is 1.0 of F64" {
+  let x: F64 = F64.NAN
+  let y: F64 = -0.0
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(1.0, inf) is 1.0 of F64" {
+  let x: F64 = 1.0
+  let y: F64 = F64.INFINITY
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(1.0, -inf) is 1.0 of F64" {
+  let x: F64 = 1.0
+  let y: F64 = -F64.INFINITY
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(-8.0, 0.5) is NaN of F64" {
+  let x: F64 = -8.0
+  let y: F64 = 0.5
+  assert is_nan(pow(x, y))
+}
+
+test "pow(-2.0, 1.5) is NaN of F64" {
+  let x: F64 = -2.0
+  let y: F64 = 1.5
+  assert is_nan(pow(x, y))
+}
+
+test "pow(NaN, 1.0) is NaN of F64" {
+  let x: F64 = F64.NAN
+  let y: F64 = 1.0
+  assert is_nan(pow(x, y))
+}
+
+test "pow(2.0, NaN) is NaN of F64" {
+  let x: F64 = 2.0
+  let y: F64 = F64.NAN
+  assert is_nan(pow(x, y))
+}
+
+test "pow(-0.0, -3.0) is -inf of F64" {
+  let x: F64 = -0.0
+  let y: F64 = -3.0
+  assert pow(x, y).to_bits() == 0xFFF0000000000000
+}
+
+test "pow(0.0, -3.0) is inf of F64" {
+  let x: F64 = 0.0
+  let y: F64 = -3.0
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(-0.0, -2.0) is inf of F64" {
+  let x: F64 = -0.0
+  let y: F64 = -2.0
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(0.0, -0.5) is inf of F64" {
+  let x: F64 = 0.0
+  let y: F64 = -0.5
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(-0.0, 3.0) is -0.0 of F64" {
+  let x: F64 = -0.0
+  let y: F64 = 3.0
+  assert pow(x, y).to_bits() == 0x8000000000000000
+}
+
+test "pow(0.0, 3.0) is 0.0 of F64" {
+  let x: F64 = 0.0
+  let y: F64 = 3.0
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(-0.0, 2.0) is 0.0 of F64" {
+  let x: F64 = -0.0
+  let y: F64 = 2.0
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(0.0, 0.5) is 0.0 of F64" {
+  let x: F64 = 0.0
+  let y: F64 = 0.5
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(-1.0, inf) is 1.0 of F64" {
+  let x: F64 = -1.0
+  let y: F64 = F64.INFINITY
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(-1.0, -inf) is 1.0 of F64" {
+  let x: F64 = -1.0
+  let y: F64 = -F64.INFINITY
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(2.0, inf) is inf of F64" {
+  let x: F64 = 2.0
+  let y: F64 = F64.INFINITY
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(2.0, -inf) is 0.0 of F64" {
+  let x: F64 = 2.0
+  let y: F64 = -F64.INFINITY
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(0.5, inf) is 0.0 of F64" {
+  let x: F64 = 0.5
+  let y: F64 = F64.INFINITY
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(0.5, -inf) is inf of F64" {
+  let x: F64 = 0.5
+  let y: F64 = -F64.INFINITY
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(-inf, 3.0) is -inf of F64" {
+  let x: F64 = -F64.INFINITY
+  let y: F64 = 3.0
+  assert pow(x, y).to_bits() == 0xFFF0000000000000
+}
+
+test "pow(-inf, -3.0) is -0.0 of F64" {
+  let x: F64 = -F64.INFINITY
+  let y: F64 = -3.0
+  assert pow(x, y).to_bits() == 0x8000000000000000
+}
+
+test "pow(-inf, 2.0) is inf of F64" {
+  let x: F64 = -F64.INFINITY
+  let y: F64 = 2.0
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(-inf, -2.0) is 0.0 of F64" {
+  let x: F64 = -F64.INFINITY
+  let y: F64 = -2.0
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(inf, -1.0) is 0.0 of F64" {
+  let x: F64 = F64.INFINITY
+  let y: F64 = -1.0
+  assert pow(x, y).to_bits() == 0x0000000000000000
+}
+
+test "pow(inf, 2.5) is inf of F64" {
+  let x: F64 = F64.INFINITY
+  let y: F64 = 2.5
+  assert pow(x, y).to_bits() == 0x7FF0000000000000
+}
+
+test "pow(5.0, 0.0) is 1.0 of F64" {
+  let x: F64 = 5.0
+  let y: F64 = 0.0
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+test "pow(-5.0, -0.0) is 1.0 of F64" {
+  let x: F64 = -5.0
+  let y: F64 = -0.0
+  assert pow(x, y).to_bits() == 0x3FF0000000000000
+}
+
+// ------------------------------ F32
+
+test "exp(0.0) is 1.0 of F32" {
+  let x: F32 = 0.0
+  assert exp(x).to_bits() == 0x3F800000
+}
+
+test "exp(-0.0) is 1.0 of F32" {
+  let x: F32 = -0.0
+  assert exp(x).to_bits() == 0x3F800000
+}
+
+test "exp(-inf) is 0.0 of F32" {
+  let x: F32 = -F32.INFINITY
+  assert exp(x).to_bits() == 0x00000000
+}
+
+test "exp(inf) is inf of F32" {
+  let x: F32 = F32.INFINITY
+  assert exp(x).to_bits() == 0x7F800000
+}
+
+test "exp(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(exp(x))
+}
+
+test "exp2(0.0) is 1.0 of F32" {
+  let x: F32 = 0.0
+  assert exp2(x).to_bits() == 0x3F800000
+}
+
+test "exp2(-0.0) is 1.0 of F32" {
+  let x: F32 = -0.0
+  assert exp2(x).to_bits() == 0x3F800000
+}
+
+test "exp2(-inf) is 0.0 of F32" {
+  let x: F32 = -F32.INFINITY
+  assert exp2(x).to_bits() == 0x00000000
+}
+
+test "exp2(inf) is inf of F32" {
+  let x: F32 = F32.INFINITY
+  assert exp2(x).to_bits() == 0x7F800000
+}
+
+test "exp2(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(exp2(x))
+}
+
+test "log(0.0) is -inf of F32" {
+  let x: F32 = 0.0
+  assert log(x).to_bits() == 0xFF800000
+}
+
+test "log(-0.0) is -inf of F32" {
+  let x: F32 = -0.0
+  assert log(x).to_bits() == 0xFF800000
+}
+
+test "log(-1.0) is NaN of F32" {
+  let x: F32 = -1.0
+  assert is_nan(log(x))
+}
+
+test "log(1.0) is 0.0 of F32" {
+  let x: F32 = 1.0
+  assert log(x).to_bits() == 0x00000000
+}
+
+test "log(inf) is inf of F32" {
+  let x: F32 = F32.INFINITY
+  assert log(x).to_bits() == 0x7F800000
+}
+
+test "log(-inf) is NaN of F32" {
+  let x: F32 = -F32.INFINITY
+  assert is_nan(log(x))
+}
+
+test "log(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(log(x))
+}
+
+test "log2(0.0) is -inf of F32" {
+  let x: F32 = 0.0
+  assert log2(x).to_bits() == 0xFF800000
+}
+
+test "log2(-0.0) is -inf of F32" {
+  let x: F32 = -0.0
+  assert log2(x).to_bits() == 0xFF800000
+}
+
+test "log2(-1.0) is NaN of F32" {
+  let x: F32 = -1.0
+  assert is_nan(log2(x))
+}
+
+test "log2(1.0) is 0.0 of F32" {
+  let x: F32 = 1.0
+  assert log2(x).to_bits() == 0x00000000
+}
+
+test "log2(inf) is inf of F32" {
+  let x: F32 = F32.INFINITY
+  assert log2(x).to_bits() == 0x7F800000
+}
+
+test "log2(-inf) is NaN of F32" {
+  let x: F32 = -F32.INFINITY
+  assert is_nan(log2(x))
+}
+
+test "log2(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(log2(x))
+}
+
+test "sin(0.0) is 0.0 of F32" {
+  let x: F32 = 0.0
+  assert sin(x).to_bits() == 0x00000000
+}
+
+test "sin(-0.0) is -0.0 of F32" {
+  let x: F32 = -0.0
+  assert sin(x).to_bits() == 0x80000000
+}
+
+test "sin(inf) is NaN of F32" {
+  let x: F32 = F32.INFINITY
+  assert is_nan(sin(x))
+}
+
+test "sin(-inf) is NaN of F32" {
+  let x: F32 = -F32.INFINITY
+  assert is_nan(sin(x))
+}
+
+test "sin(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(sin(x))
+}
+
+test "cos(0.0) is 1.0 of F32" {
+  let x: F32 = 0.0
+  assert cos(x).to_bits() == 0x3F800000
+}
+
+test "cos(-0.0) is 1.0 of F32" {
+  let x: F32 = -0.0
+  assert cos(x).to_bits() == 0x3F800000
+}
+
+test "cos(inf) is NaN of F32" {
+  let x: F32 = F32.INFINITY
+  assert is_nan(cos(x))
+}
+
+test "cos(-inf) is NaN of F32" {
+  let x: F32 = -F32.INFINITY
+  assert is_nan(cos(x))
+}
+
+test "cos(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(cos(x))
+}
+
+test "tan(0.0) is 0.0 of F32" {
+  let x: F32 = 0.0
+  assert tan(x).to_bits() == 0x00000000
+}
+
+test "tan(-0.0) is -0.0 of F32" {
+  let x: F32 = -0.0
+  assert tan(x).to_bits() == 0x80000000
+}
+
+test "tan(inf) is NaN of F32" {
+  let x: F32 = F32.INFINITY
+  assert is_nan(tan(x))
+}
+
+test "tan(-inf) is NaN of F32" {
+  let x: F32 = -F32.INFINITY
+  assert is_nan(tan(x))
+}
+
+test "tan(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(tan(x))
+}
+
+test "tanh(0.0) is 0.0 of F32" {
+  let x: F32 = 0.0
+  assert tanh(x).to_bits() == 0x00000000
+}
+
+test "tanh(-0.0) is -0.0 of F32" {
+  let x: F32 = -0.0
+  assert tanh(x).to_bits() == 0x80000000
+}
+
+test "tanh(inf) is 1.0 of F32" {
+  let x: F32 = F32.INFINITY
+  assert tanh(x).to_bits() == 0x3F800000
+}
+
+test "tanh(-inf) is -1.0 of F32" {
+  let x: F32 = -F32.INFINITY
+  assert tanh(x).to_bits() == 0xBF800000
+}
+
+test "tanh(NaN) is NaN of F32" {
+  let x: F32 = F32.NAN
+  assert is_nan(tanh(x))
+}
+
+test "pow(1.0, NaN) is 1.0 of F32" {
+  let x: F32 = 1.0
+  let y: F32 = F32.NAN
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(NaN, 0.0) is 1.0 of F32" {
+  let x: F32 = F32.NAN
+  let y: F32 = 0.0
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(NaN, -0.0) is 1.0 of F32" {
+  let x: F32 = F32.NAN
+  let y: F32 = -0.0
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(1.0, inf) is 1.0 of F32" {
+  let x: F32 = 1.0
+  let y: F32 = F32.INFINITY
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(1.0, -inf) is 1.0 of F32" {
+  let x: F32 = 1.0
+  let y: F32 = -F32.INFINITY
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(-8.0, 0.5) is NaN of F32" {
+  let x: F32 = -8.0
+  let y: F32 = 0.5
+  assert is_nan(pow(x, y))
+}
+
+test "pow(-2.0, 1.5) is NaN of F32" {
+  let x: F32 = -2.0
+  let y: F32 = 1.5
+  assert is_nan(pow(x, y))
+}
+
+test "pow(NaN, 1.0) is NaN of F32" {
+  let x: F32 = F32.NAN
+  let y: F32 = 1.0
+  assert is_nan(pow(x, y))
+}
+
+test "pow(2.0, NaN) is NaN of F32" {
+  let x: F32 = 2.0
+  let y: F32 = F32.NAN
+  assert is_nan(pow(x, y))
+}
+
+test "pow(-0.0, -3.0) is -inf of F32" {
+  let x: F32 = -0.0
+  let y: F32 = -3.0
+  assert pow(x, y).to_bits() == 0xFF800000
+}
+
+test "pow(0.0, -3.0) is inf of F32" {
+  let x: F32 = 0.0
+  let y: F32 = -3.0
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(-0.0, -2.0) is inf of F32" {
+  let x: F32 = -0.0
+  let y: F32 = -2.0
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(0.0, -0.5) is inf of F32" {
+  let x: F32 = 0.0
+  let y: F32 = -0.5
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(-0.0, 3.0) is -0.0 of F32" {
+  let x: F32 = -0.0
+  let y: F32 = 3.0
+  assert pow(x, y).to_bits() == 0x80000000
+}
+
+test "pow(0.0, 3.0) is 0.0 of F32" {
+  let x: F32 = 0.0
+  let y: F32 = 3.0
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(-0.0, 2.0) is 0.0 of F32" {
+  let x: F32 = -0.0
+  let y: F32 = 2.0
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(0.0, 0.5) is 0.0 of F32" {
+  let x: F32 = 0.0
+  let y: F32 = 0.5
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(-1.0, inf) is 1.0 of F32" {
+  let x: F32 = -1.0
+  let y: F32 = F32.INFINITY
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(-1.0, -inf) is 1.0 of F32" {
+  let x: F32 = -1.0
+  let y: F32 = -F32.INFINITY
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(2.0, inf) is inf of F32" {
+  let x: F32 = 2.0
+  let y: F32 = F32.INFINITY
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(2.0, -inf) is 0.0 of F32" {
+  let x: F32 = 2.0
+  let y: F32 = -F32.INFINITY
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(0.5, inf) is 0.0 of F32" {
+  let x: F32 = 0.5
+  let y: F32 = F32.INFINITY
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(0.5, -inf) is inf of F32" {
+  let x: F32 = 0.5
+  let y: F32 = -F32.INFINITY
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(-inf, 3.0) is -inf of F32" {
+  let x: F32 = -F32.INFINITY
+  let y: F32 = 3.0
+  assert pow(x, y).to_bits() == 0xFF800000
+}
+
+test "pow(-inf, -3.0) is -0.0 of F32" {
+  let x: F32 = -F32.INFINITY
+  let y: F32 = -3.0
+  assert pow(x, y).to_bits() == 0x80000000
+}
+
+test "pow(-inf, 2.0) is inf of F32" {
+  let x: F32 = -F32.INFINITY
+  let y: F32 = 2.0
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(-inf, -2.0) is 0.0 of F32" {
+  let x: F32 = -F32.INFINITY
+  let y: F32 = -2.0
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(inf, -1.0) is 0.0 of F32" {
+  let x: F32 = F32.INFINITY
+  let y: F32 = -1.0
+  assert pow(x, y).to_bits() == 0x00000000
+}
+
+test "pow(inf, 2.5) is inf of F32" {
+  let x: F32 = F32.INFINITY
+  let y: F32 = 2.5
+  assert pow(x, y).to_bits() == 0x7F800000
+}
+
+test "pow(5.0, 0.0) is 1.0 of F32" {
+  let x: F32 = 5.0
+  let y: F32 = 0.0
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+test "pow(-5.0, -0.0) is 1.0 of F32" {
+  let x: F32 = -5.0
+  let y: F32 = -0.0
+  assert pow(x, y).to_bits() == 0x3F800000
+}
+
+// ------------------------------ read from a const
+
+test "a const: log(0.0) is -inf" {
+  assert LOG_ZERO.to_bits() == 0xFFF0000000000000
+}
+
+test "a const: log(-1.0) is NaN" {
+  assert is_nan(LOG_NEGATIVE)
+}
+
+test "a const: sin(-0.0) of F32 is -0.0" {
+  assert SIN_NEG_ZERO.to_bits() == 0x80000000
+}
+
+test "a const: pow(1.0, NaN) is 1.0" {
+  assert POW_ONE_NAN.to_bits() == 0x3FF0000000000000
+}
+
+test "a const: pow(-0.0, -3.0) of F32 is -inf" {
+  assert POW_NEG_ZERO.to_bits() == 0xFF800000
+}
+
+test "a const: exp(-inf) is 0.0" {
+  assert EXP_NEG_INF.to_bits() == 0
+}

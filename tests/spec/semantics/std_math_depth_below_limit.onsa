@@ -1,0 +1,145 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.5", "§13.4", "§6.6"]
+
+// W9-02 U1/t (N5, S-1346): the transcendental functions of `std.math` called a little shallower than `std_math_depth_over_limit_w9_02.onsa`
+// pass, the depth of what the port calls is counted and then given back, and the primitives are not calls. `dive_sin(119, x)` has its innermost
+// `dive_sin` at depth 120; the longest chain of the port (7 calls, entry included) ends at 127, under 128. These pass before and after the
+// functions are bound (they are not counted before, and counted without reaching the limit after), so they keep the bound functions from
+// panicking early (for example from a depth that is not given back after a call).
+
+use std.math.{exp, log2, sin, pow, floor, sqrt}
+
+fn dive_sin(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_sin(n - 1, x)
+  }
+}
+
+fn dive_sinf(n: U32, x: F32) -> F32 {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_sinf(n - 1, x)
+  }
+}
+
+fn dive_pow(n: U32, x: F64, y: F64) -> F64 {
+  if n == 0 {
+    pow(x, y)
+  } else {
+    dive_pow(n - 1, x, y)
+  }
+}
+
+fn dive_powf(n: U32, x: F32, y: F32) -> F32 {
+  if n == 0 {
+    pow(x, y)
+  } else {
+    dive_powf(n - 1, x, y)
+  }
+}
+
+fn dive_exp(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    exp(x)
+  } else {
+    dive_exp(n - 1, x)
+  }
+}
+
+fn dive_log2f(n: U32, x: F32) -> F32 {
+  if n == 0 {
+    log2(x)
+  } else {
+    dive_log2f(n - 1, x)
+  }
+}
+
+test "sin of F64 called at depth 121 passes and is the value of a shallow call" {
+  let x: F64 = 1.0e9
+  let r = dive_sin(119, x)
+  assert r.to_bits() == sin(x).to_bits()
+}
+
+test "sin of F32 called at depth 121 passes and is the value of a shallow call" {
+  let x: F32 = 1.0e9
+  let r = dive_sinf(119, x)
+  assert r.to_bits() == sin(x).to_bits()
+}
+
+test "pow of F64 called at depth 121 passes and is the value of a shallow call" {
+  let x: F64 = 2.0
+  let y: F64 = 0.5
+  let r = dive_pow(119, x, y)
+  assert r.to_bits() == pow(x, y).to_bits()
+}
+
+test "pow of F32 called at depth 121 passes and is the value of a shallow call" {
+  let x: F32 = 2.0
+  let y: F32 = 0.5
+  let r = dive_powf(119, x, y)
+  assert r.to_bits() == pow(x, y).to_bits()
+}
+
+test "exp of F64 called at depth 121 passes and is the value of a shallow call" {
+  let x: F64 = 1.0
+  let r = dive_exp(119, x)
+  assert r.to_bits() == exp(x).to_bits()
+}
+
+test "log2 of F32 called at depth 121 passes and is the value of a shallow call" {
+  let x: F32 = 0.1
+  let r = dive_log2f(119, x)
+  assert r.to_bits() == log2(x).to_bits()
+}
+
+// The primitives are not calls: at depth 128 (`dive_prim(127, x)` has its innermost call at 128) `floor` and `sqrt` still run.
+fn dive_prim(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    floor(x) + sqrt(x)
+  } else {
+    dive_prim(n - 1, x)
+  }
+}
+
+test "floor and sqrt at the deepest depth the limit allows" {
+  let r = dive_prim(127, 2.25)
+  let want: F64 = 2.0 + 1.5
+  assert r.to_bits() == want.to_bits()
+}
+
+// The depth is given back when a call returns: many calls one after another, in a loop and in one expression, from a deep place.
+test "calls at depth 121 one after another and in one expression" {
+  let a = dive_sin(119, 1.0e9)
+  let b = dive_sin(119, 1.0e9)
+  assert a.to_bits() == b.to_bits()
+  var s: F64 = 0.0
+  for _ in 0 ..< 4 {
+    s = s + dive_pow(119, 2.0, 0.5)
+  }
+  assert s.to_bits() == (dive_pow(119, 2.0, 0.5) * 4.0).to_bits()
+  let c = dive_exp(119, 1.0) + dive_exp(119, 1.0) + dive_exp(119, 1.0)
+  assert c.to_bits() == (dive_exp(119, 1.0) * 3.0).to_bits()
+}
+
+// A const is its own entry (§12.5): it is evaluated from depth 0, wherever it is read, and the port's calls inside it are counted from there.
+const UNDER_SIN: F64 = dive_sin(119, 1.0e9)
+const UNDER_POWF: F32 = dive_powf(119, 2.0, 0.5)
+
+test "a const evaluated at the depth below the limit and read from a deep place" {
+  assert UNDER_SIN.to_bits() == dive_sin(0, 1.0e9).to_bits()
+  assert UNDER_POWF.to_bits() == dive_powf(0, 2.0, 0.5).to_bits()
+  assert read_deep(119) == UNDER_SIN.to_bits()
+}
+
+fn read_deep(n: U32) -> U64 {
+  if n == 0 {
+    UNDER_SIN.to_bits()
+  } else {
+    read_deep(n - 1)
+  }
+}

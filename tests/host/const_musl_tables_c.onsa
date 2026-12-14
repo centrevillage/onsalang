@@ -1,0 +1,168 @@
+// onsa.toml
+// [package]
+// name = "const_musl_tables_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "cmt_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§6.6", "§13.4"]
+//
+// # W9-02 U1/t (N3, R-108, S-93): the transcendental functions in the initializer of a `const` are evaluated by the Onsa implementation (the port of
+// # musl, std/math/soft.onsa), not by the libm of the machine that builds (§6.6: "初期化式の超越関数（`std.math` の `exp`、`sin` など）は、`std.math` の Onsa で書いた実装（musl の移植）で評価する。
+// # 結果はビルドする機械の libm に依らず、§15.3 の「`onsa.lock` が同じなら成果物は同一」を保つ"). The C that the build writes holds the tables as
+// # constants, so the values the exported functions read from them are the port's values; the functions do not call a transcendental function at run time.
+// # The expected bits are the port's values (std/math/soft.onsa copied into a user package and run by `onsa test`, as in std_math_musl_values_w9_02.onsa), and
+// # at every point of the "points where the libm differs" the libm of this machine (macOS, 2026-12-14) differs from them (by one ULP, two for `tan(-5.0)` of F64).
+//
+// # The table of R-108 (`sin` of F32 over one turn in 1024 steps, `tests/review-phase1/parent/r108`, now in today's syntax): 17 of the 1024 entries differ
+// # between the port and the libm; the entries below are those 17 (the first group) and ten where they agree.
+// [[test.host]]
+// name = "c: R-108's SINE table, the entries where the libm differs from the port"
+// target = "host"
+// fn = "const_musl_tables_c.sine_bits"
+// steps = [
+//   { call = "fn", args = { i = 24 }, status = 0, result = 1041645699 },
+//   { call = "fn", args = { i = 31 }, status = 0, result = 1044486967 },
+//   { call = "fn", args = { i = 39 }, status = 0, result = 1047705169 },
+//   { call = "fn", args = { i = 48 }, status = 0, result = 1049927729 },
+//   { call = "fn", args = { i = 92 }, status = 0, result = 1057551771 },
+//   { call = "fn", args = { i = 395 }, status = 0, result = 1059612165 },
+//   { call = "fn", args = { i = 399 }, status = 0, result = 1059298728 },
+//   { call = "fn", args = { i = 419 }, status = 0, result = 1057638572 },
+//   { call = "fn", args = { i = 429 }, status = 0, result = 1056546859 },
+//   { call = "fn", args = { i = 453 }, status = 0, result = 1052071147 },
+//   { call = "fn", args = { i = 539 }, status = 0, result = 3190349569 },
+//   { call = "fn", args = { i = 559 }, status = 0, result = 3197214179 },
+//   { call = "fn", args = { i = 563 }, status = 0, result = 3198000760 },
+//   { call = "fn", args = { i = 576 }, status = 0, result = 3200511765 },
+//   { call = "fn", args = { i = 617 }, status = 0, result = 3206136321 },
+//   { call = "fn", args = { i = 627 }, status = 0, result = 3206939916 },
+//   { call = "fn", args = { i = 991 }, status = 0, result = 3192778330 },
+// ]
+//
+// [[test.host]]
+// name = "c: R-108's SINE table, the entries where they agree"
+// target = "host"
+// fn = "const_musl_tables_c.sine_bits"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 0 },
+//   { call = "fn", args = { i = 1 }, status = 0, result = 1003032456 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 1011420816 },
+//   { call = "fn", args = { i = 100 }, status = 0, result = 1058236459 },
+//   { call = "fn", args = { i = 256 }, status = 0, result = 1065353216 },
+//   { call = "fn", args = { i = 300 }, status = 0, result = 1064745479 },
+//   { call = "fn", args = { i = 512 }, status = 0, result = 3015425326 },
+//   { call = "fn", args = { i = 768 }, status = 0, result = 3212836864 },
+//   { call = "fn", args = { i = 1000 }, status = 0, result = 3189129332 },
+//   { call = "fn", args = { i = 1023 }, status = 0, result = 3150515766 },
+// ]
+//
+// # The same table read by a flow (`SINE[i]`, the index is the input).
+// [[test.host]]
+// name = "c: the table read by a flow"
+// target = "host"
+// flow = "const_musl_tables_c.osc"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 6, input = [24, 92, 395, 539, 617, 991], status = 0, output = [1041645699, 1057551771, 1059612165, 3190349569, 3206136321, 3192778330] },
+// ]
+//
+// # One point of each of the nine functions in an F32 table and an F64 table, each point one where the port and the libm differ (the points of
+// # std_math_musl_values_w9_02.onsa). The bits of an F64 are read as the high and the low 32 bits.
+// [[test.host]]
+// name = "c: the F32 table of the nine functions"
+// target = "host"
+// fn = "const_musl_tables_c.f32_bits"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 971860338 },  # exp(-7.7)
+//   { call = "fn", args = { i = 1 }, status = 0, result = 1238709480 },  # exp2(20.736109)
+//   { call = "fn", args = { i = 2 }, status = 0, result = 3229032737 },  # log(0.02103859)
+//   { call = "fn", args = { i = 3 }, status = 0, result = 1021970893 },  # log2(1.02)
+//   { call = "fn", args = { i = 4 }, status = 0, result = 1057887975 },  # sin(-3.73)
+//   { call = "fn", args = { i = 5 }, status = 0, result = 3192113939 },  # cos(-4.52)
+//   { call = "fn", args = { i = 6 }, status = 0, result = 1079532123 },  # tan(-5.0)
+//   { call = "fn", args = { i = 7 }, status = 0, result = 3212130834 },  # tanh(-1.92)
+//   { call = "fn", args = { i = 8 }, status = 0, result = 1106313017 },  # pow(7.0, 1.75)
+// ]
+//
+// [[test.host]]
+// name = "c: the F64 table, high 32 bits"
+// target = "host"
+// fn = "const_musl_tables_c.f64_hi"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 1071747037 },  # exp(-0.6)
+//   { call = "fn", args = { i = 1 }, status = 0, result = 1054141114 },  # exp2(-17.613402114332068)
+//   { call = "fn", args = { i = 2 }, status = 0, result = 3216439719 },  # log(0.914162529709856)
+//   { call = "fn", args = { i = 3 }, status = 0, result = 1074613298 },  # log2(12.66)
+//   { call = "fn", args = { i = 4 }, status = 0, result = 1072183225 },  # sin(-4.0)
+//   { call = "fn", args = { i = 5 }, status = 0, result = 1069252298 },  # cos(-4.82)
+//   { call = "fn", args = { i = 6 }, status = 0, result = 1074465611 },  # tan(-5.0)
+//   { call = "fn", args = { i = 7 }, status = 0, result = 3220073705 },  # tanh(-1.84)
+//   { call = "fn", args = { i = 8 }, status = 0, result = 1067327559 },  # pow(7.5, -1.75)
+// ]
+//
+// [[test.host]]
+// name = "c: the F64 table, low 32 bits"
+// target = "host"
+// fn = "const_musl_tables_c.f64_lo"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 1804993764 },  # exp(-0.6)
+//   { call = "fn", args = { i = 1 }, status = 0, result = 2836013885 },  # exp2(-17.613402114332068)
+//   { call = "fn", args = { i = 2 }, status = 0, result = 608498684 },  # log(0.914162529709856)
+//   { call = "fn", args = { i = 3 }, status = 0, result = 1705112305 },  # log2(12.66)
+//   { call = "fn", args = { i = 4 }, status = 0, result = 3722190510 },  # sin(-4.0)
+//   { call = "fn", args = { i = 5 }, status = 0, result = 3649699889 },  # cos(-4.82)
+//   { call = "fn", args = { i = 6 }, status = 0, result = 1939585799 },  # tan(-5.0)
+//   { call = "fn", args = { i = 7 }, status = 0, result = 4020693590 },  # tanh(-1.84)
+//   { call = "fn", args = { i = 8 }, status = 0, result = 1406476069 },  # pow(7.5, -1.75)
+// ]
+
+use std.math.{exp, exp2, log, log2, sin, cos, tan, tanh, pow}
+
+const N: U32 = 1024
+
+fn make_sine() -> [F32; N] {
+  var t: [F32; N] = [0.0; N]
+  for i in 0 ..< N {
+    t[i] = sin((F32.round_from(i) / F32.round_from(N)) * 6.2831855)
+  }
+  t
+}
+
+const SINE: [F32; N] = make_sine()
+const TAB32: [F32; 9] = [exp(-7.7), exp2(20.736109), log(0.02103859), log2(1.02), sin(-3.73), cos(-4.52), tan(-5.0), tanh(-1.92), pow(7.0, 1.75)]
+const TAB64: [F64; 9] = [exp(-0.6), exp2(-17.613402114332068), log(0.914162529709856), log2(12.66), sin(-4.0), cos(-4.82), tan(-5.0), tanh(-1.84), pow(7.5, -1.75)]
+
+@export
+pub fn sine_bits(i: U32) -> U32 {
+  SINE[i].to_bits()
+}
+
+@export
+pub fn f32_bits(i: U32) -> U32 {
+  TAB32[i].to_bits()
+}
+
+@export
+pub fn f64_hi(i: U32) -> U32 {
+  U32.narrow_from(TAB64[i].to_bits() >> 32).unwrap()
+}
+
+@export
+pub fn f64_lo(i: U32) -> U32 {
+  U32.narrow_from(TAB64[i].to_bits() & 0xFFFFFFFF).unwrap()
+}
+
+@export
+pub flow osc(i: U32 at sample) -> U32 at sample {
+  SINE[i].to_bits()
+}

@@ -1,0 +1,141 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.5", "§13.4", "§6.6"]
+
+// W9-02 U1/t (N5, S-1346): once the transcendental functions of `std.math` are bound to the Onsa implementation (the port of musl,
+// std/math/soft.onsa), the calls inside that port count for the depth limit of the interpreter, like any other function of std
+// (§12.5: "数える呼び出しは、処理系が本体を評価する関数の全ての呼び出しである（…std の関数の本体…を含む）。演算子とプリミティブ（処理系が直に与える
+// std の `target` 宣言）は呼び出しではない"; "入れ子の呼び出しが 128 を超えると panic し…"). The depth is 0 at the entry (the body of the test) and
+// counts the nested calls: `dive_sin(125, x)` makes its innermost `dive_sin` the call number 126, the call of `sin` in it is the number 127, and the
+// calls that `sin` makes in its own body are the numbers 128 (allowed), 129 (over the limit), ... So a function of the port that makes a chain of three calls
+// or more (the entry and two inside it) panics, and the panic is inside std (std/math/soft.onsa, or the number helpers of std/core/num.onsa that the port calls; the file of the position is not checked and depends on the depth), because the user's own calls end at 126 and the entry of
+// the function is 127, both under 128. Where the port makes how many nested calls is a matter of its version (§12.5: "上限の近くで止まる位置は版で
+// 変わりうる"), so the depths keep clear of the limit. The points are chosen by what the port does today (the longest chain, entry included: sin
+// of a large argument 7, F32 and F64; `pow` and `powf` of two ordinary arguments 5; `log2` of 0.1 in F32 5; `exp` 4), and each of them panics
+// with a margin of at least one level (and `std_math_depth_below_limit.onsa` passes with a margin).
+// Before the functions are bound, a transcendental function is a primitive and not a call, so none of these panics.
+// The mark is a position seen from the body of the test: the call of `dive_*`. The exact file and line inside std are not part of the expectation, nor
+// is the exact depth at which a chain stops passing: the depths here are those where the result is the same for any count of nested calls the port makes
+// from 3 to 7 (over) and up to 8 (below_limit).
+
+use std.math.{exp, log2, sin, pow}
+
+fn dive_sin(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_sin(n - 1, x)
+  }
+}
+
+fn dive_sinf(n: U32, x: F32) -> F32 {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_sinf(n - 1, x)
+  }
+}
+
+fn dive_pow(n: U32, x: F64, y: F64) -> F64 {
+  if n == 0 {
+    pow(x, y)
+  } else {
+    dive_pow(n - 1, x, y)
+  }
+}
+
+fn dive_powf(n: U32, x: F32, y: F32) -> F32 {
+  if n == 0 {
+    pow(x, y)
+  } else {
+    dive_powf(n - 1, x, y)
+  }
+}
+
+fn dive_exp(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    exp(x)
+  } else {
+    dive_exp(n - 1, x)
+  }
+}
+
+fn dive_log2f(n: U32, x: F32) -> F32 {
+  if n == 0 {
+    log2(x)
+  } else {
+    dive_log2f(n - 1, x)
+  }
+}
+
+test "sin of F64 called at depth 127 panics inside the port" {
+  let r = dive_sin(125, 1.0e9) //~ PANIC "sin of F64 called at depth 127 panics inside the port"
+  assert r.to_bits() == r.to_bits()
+}
+
+test "sin of F32 called at depth 127 panics inside the port" {
+  let r = dive_sinf(125, 1.0e9) //~ PANIC "sin of F32 called at depth 127 panics inside the port"
+  assert r.to_bits() == r.to_bits()
+}
+
+test "pow of F64 called at depth 127 panics inside the port" {
+  let r = dive_pow(125, 2.0, 0.5) //~ PANIC "pow of F64 called at depth 127 panics inside the port"
+  assert r.to_bits() == r.to_bits()
+}
+
+test "pow of F32 called at depth 127 panics inside the port" {
+  let r = dive_powf(125, 2.0, 0.5) //~ PANIC "pow of F32 called at depth 127 panics inside the port"
+  assert r.to_bits() == r.to_bits()
+}
+
+test "exp of F64 called at depth 127 panics inside the port" {
+  let r = dive_exp(125, 1.0) //~ PANIC "exp of F64 called at depth 127 panics inside the port"
+  assert r.to_bits() == r.to_bits()
+}
+
+test "log2 of F32 called at depth 127 panics inside the port" {
+  let r = dive_log2f(125, 0.1) //~ PANIC "log2 of F32 called at depth 127 panics inside the port"
+  assert r.to_bits() == r.to_bits()
+}
+
+// Through a function value (S-1312): the call of a function value is itself a call at most one deeper, and the port still passes 128.
+fn dive_value(n: U32, f: fn(F64) -> F64, x: F64) -> F64 {
+  if n == 0 {
+    f.(x)
+  } else {
+    dive_value(n - 1, f, x)
+  }
+}
+
+test "sin of F64 as a function value, at the depth where it reaches the limit" {
+  let r = dive_value(124, sin, 1.0e9) //~ PANIC "sin of F64 as a function value, at the depth where it reaches the limit"
+  assert r.to_bits() == r.to_bits()
+}
+
+// Through a generic function that calls it.
+fn dive_generic[T: Float](n: U32, x: T) -> T {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_generic(n - 1, x)
+  }
+}
+
+test "sin through a generic function instantiated at F32, at the depth where it reaches the limit" {
+  let x: F32 = 1.0e9
+  let r = dive_generic(124, x) //~ PANIC "sin through a generic function instantiated at F32, at the depth where it reaches the limit"
+  assert r.to_bits() == r.to_bits()
+}
+
+// In a branch and after an earlier call that is shallow: the depth is that of the call, not of what was evaluated before.
+test "a shallow call first, then the deep one in a branch" {
+  let a: F64 = 0.5
+  let first = dive_sin(3, a)
+  let r = if first < 2.0 {
+    dive_sin(125, 1.0e9) //~ PANIC "a shallow call first, then the deep one in a branch"
+  } else {
+    0.0
+  }
+  assert r.to_bits() == r.to_bits()
+}

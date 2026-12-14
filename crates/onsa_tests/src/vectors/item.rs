@@ -81,7 +81,7 @@ pub fn load_fixture(root: &Path, pkg: &str) -> Result<Fixture, BuildFailure> {
 
 /// Lower a checked fixture to Core (`onsa test`'s path).
 pub fn lower_fixture(f: &Fixture) -> Result<Module, BuildFailure> {
-    match onsa_driver::lower_core(&f.analyzed) {
+    match onsa_driver::lower_for_interp(&f.analyzed) {
         Ok(m) => Ok(m),
         Err(onsa_driver::LowerError::Diagnostics(d)) => Err(BuildFailure::of(format!(
             "lowering reports {} diagnostics:\n{}",

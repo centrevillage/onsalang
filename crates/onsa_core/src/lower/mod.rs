@@ -59,6 +59,7 @@ use onsa_syntax::ast::{ExprId, PatId};
 
 use crate::ir::*;
 use crate::names::GEN;
+use crate::prim::MathFn;
 use crate::verify::Form;
 
 /// A generic argument after monomorphization.
@@ -182,6 +183,8 @@ pub(crate) struct Lowerer<'a> {
     /// reached, to lower after its body ([`Self::lower_closures`]).
     closure_work: Vec<(body::Literal, FnId)>,
     worklist: Vec<(DefId, Vec<GenericArg>, FnId)>,
+    /// Primitives to bind, once each in order of first use.
+    soft: Option<Vec<(MathFn, FloatKind, Span)>>,
     type_ids: HashMap<(DefId, Vec<GenericArg>), TypeId>,
     /// The reverse of `type_ids`: the state type of a flow has no row.
     type_defs: HashMap<TypeId, (DefId, Vec<GenericArg>)>,
@@ -193,7 +196,7 @@ pub(crate) struct Lowerer<'a> {
     measures: Vec<Measure>,
     /// The instances §4.5 counts so far, and [`LowerOptions::instance_limit`].
     instances: u32,
-    instance_limit: u32,
+    instance_limit: Option<u32>,
     /// Of each function of `fn_ids`, the call that made it and the function
     /// that call is in: the path of an E0422.
     made_by: HashMap<FnId, (Span, Option<FnId>)>,
@@ -244,6 +247,8 @@ pub struct LowerOptions {
     /// The instances a package may have: [`limits::INSTANCE_LIMIT`]. No key
     /// of the manifest sets it: the tests of Core count with a small one.
     pub instance_limit: u32,
+    /// Bind the transcendental primitives used by this package (§13.4).
+    pub bind_soft: bool,
     /// Leave out the stage [`crate::order`]: the Core the test of the
     /// normalization runs to compare with the normal one (W8-03), verified
     /// as lowered. No command sets it.
@@ -254,7 +259,13 @@ pub struct LowerOptions {
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        LowerOptions { bulk_threshold: None, ptr_size: crate::layout::PTR_SIZE, instance_limit, skip_normalize: false }
+        LowerOptions {
+            bulk_threshold: None,
+            ptr_size: crate::layout::PTR_SIZE,
+            instance_limit,
+            bind_soft: false,
+            skip_normalize: false,
+        }
     }
 }
 
@@ -299,10 +310,22 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
             _ => {}
         }
     }
-    while let Some((def, args, fid)) = lw.worklist.pop() {
-        let span = a.def(def).span;
-        lw.lowering = Some(fid);
-        lw.lower_item(span, |lw| lw.lower_fn(def, &args, fid))?;
+    lw.lower_worklist()?;
+    if let Some(roots) = lw.soft.take() {
+        // Append only after all user instances: their ids and the count of
+        // §4.5 are independent of the interpreter's implementation.
+        lw.instance_limit = None;
+        for (f, k, span) in roots {
+            lw.lower_item(span, |lw| {
+                let Some(def) = f.soft_def(a, k) else {
+                    return Err(internal(span, format!("no soft implementation of {f:?} for {k:?}")));
+                };
+                let id = lw.fn_id(def, Vec::new(), a.def(def).span)?;
+                lw.m.soft.insert((f, k), id);
+                Ok(())
+            })?;
+        }
+        lw.lower_worklist()?;
     }
     let mut diagnostics = std::mem::take(&mut lw.unsupported);
     // V-22 before the walks, which recurse: of a Core too deep, the E0200s
@@ -391,13 +414,14 @@ impl<'a> Lowerer<'a> {
             closures: HashMap::new(),
             closure_work: Vec::new(),
             worklist: Vec::new(),
+            soft: opts.bind_soft.then(Vec::new),
             type_ids: HashMap::new(),
             type_defs: HashMap::new(),
             const_ids: HashMap::new(),
             type_measures: HashMap::new(),
             measures: Vec::new(),
             instances: 0,
-            instance_limit: opts.instance_limit,
+            instance_limit: Some(opts.instance_limit),
             made_by: HashMap::new(),
             lowering: None,
             fills: Vec::new(),
@@ -416,6 +440,16 @@ impl<'a> Lowerer<'a> {
             max_attempts: places + 1,
             unsupported: Vec::new(),
         }
+    }
+
+    fn lower_worklist(&mut self) -> Result<(), LowerFailure> {
+        while let Some((def, args, fid)) = self.worklist.pop() {
+            let span = self.a.def(def).span;
+            self.lowering = Some(fid);
+            self.lower_item(span, |lw| lw.lower_fn(def, &args, fid))?;
+        }
+        self.lowering = None;
+        Ok(())
     }
 
     /// Lower one item (a function, a flow, a `const`) by `attempt`, again

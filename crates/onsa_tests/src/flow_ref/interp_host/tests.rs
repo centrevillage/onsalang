@@ -306,6 +306,7 @@ fn small_module() -> Module {
         fns: vec![],
         messages: vec![],
         flows: vec![],
+        soft: Default::default(),
         moves: vec![],
         facts: Default::default(),
         writes: Default::default(),

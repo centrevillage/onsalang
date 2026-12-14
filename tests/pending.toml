@@ -527,3 +527,10 @@ target = "tests/spec/module/target_std_c_buf_drop.onsa"
 reasons = ["R-138", "S-1339"]
 until = "W10-01"
 note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 が最初に要った項目の位置 37:1 にも出る（W8-18 C3a から。前は 1:1）。型の E0200 の数と位置は仕様が決めない細部（S-1339）で、R-138 が位置を決める"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/std_math_const_depth_w9_02.onsa"
+reasons = ["S-222", "S-1346"]
+until = "W9-03"
+note = "const の評価の中の soft の呼び出しが深さの上限に当たる E0419（S-1346）。onsa check はまだ関数を呼ぶ const の初期化式を評価しない（const_depth_limit.onsa と同じ。§6.6・§15.2 は check も E0419）。W9-03 が check で評価するとき、その評価も soft に結ぶ"

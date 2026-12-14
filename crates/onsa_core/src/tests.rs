@@ -1415,3 +1415,13 @@ fn the_verifier_rejects_an_index_known_after_the_sample_loop() {
     let err = verify(&m).unwrap_err();
     assert_eq!(err.rule, crate::Rule::V25, "{err}");
 }
+
+#[test]
+fn soft_does_not_count_towards_the_instance_limit() {
+    onsa_diag::stack::run(|| {
+        let src = "use std.math.{sin}\npub fn one(x: F64) -> F64 { sin(x) }\n";
+        let m = core_opts(src, crate::LowerOptions { instance_limit: 1, bind_soft: true, ..Default::default() });
+        assert_eq!(m.soft.len(), 1);
+        assert!(m.fns.len() > 1);
+    });
+}

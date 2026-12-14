@@ -121,11 +121,11 @@ impl Lowerer<'_> {
     /// One more instance of `d` (§4.5), at `span`: what it does not count
     /// passes. Over the limit, an E0423.
     pub(super) fn count_instance(&mut self, d: DefId, span: Span) -> R<()> {
+        let Some(limit) = self.instance_limit else { return Ok(()) };
         if !self.counted(d) {
             return Ok(());
         }
         self.instances += 1;
-        let limit = self.instance_limit;
         if self.instances <= limit {
             return Ok(());
         }

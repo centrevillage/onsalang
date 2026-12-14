@@ -17,7 +17,7 @@ use onsa_sema::DefId;
 pub use onsa_sema::ty::{FloatKind, IntKind};
 
 use crate::paths::Step;
-use crate::prim::Prim;
+use crate::prim::{MathFn, Prim};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(pub u32);
@@ -422,6 +422,8 @@ pub struct Module {
     pub types: Vec<TypeDef>,
     pub consts: Vec<ConstDef>,
     pub fns: Vec<FnDef>,
+    /// Implementations of transcendental primitives for the interpreter (§13.4).
+    pub soft: HashMap<(MathFn, FloatKind), FnId>,
     /// Panic messages, by `MsgId`.
     pub messages: Vec<String>,
     /// Flows of the user package: generated functions, layout, parameters.

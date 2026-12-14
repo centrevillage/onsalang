@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use onsa_driver::{Loaded, PackageInput, TestOptions, TestRun as Ran, analyze_loaded, lower_core, run_tests};
+use onsa_driver::{Loaded, PackageInput, TestOptions, TestRun as Ran, analyze_loaded, lower_for_interp, run_tests};
 use onsa_tests::flow_ref::flow::stage_at;
 use onsa_tests::flow_ref::sema_view::View;
 use onsa_tests::flow_ref::walk::{CaseRun, Verdict};
@@ -78,7 +78,7 @@ fn judge(path: &str, input: PackageInput, placed: &HashMap<String, Placed>, out:
     if !analyzed.diagnostics.is_empty() {
         return out.failures.push(format!("{path}: {}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics)));
     }
-    let module = match lower_core(&analyzed) {
+    let module = match lower_for_interp(&analyzed) {
         Ok(m) => m,
         Err(e) => return out.failures.push(format!("{path}: {}", e.render(&loaded.sources))),
     };

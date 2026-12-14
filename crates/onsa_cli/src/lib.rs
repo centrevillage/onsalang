@@ -634,10 +634,11 @@ fn checked(
     io: &mut Io<'_>,
     form: Form,
     paths: &[PathBuf],
+    lower: fn(&onsa_driver::Analyzed) -> Result<onsa_core::Module, onsa_driver::LowerError>,
 ) -> Result<(onsa_driver::Loaded, onsa_driver::Analyzed, Checked), Outcome> {
     let mut loaded = load(io, form, paths)?;
     let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let checked = onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, onsa_driver::lower_core)
+    let checked = onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, lower)
         .map_err(|e| internal(io, &loaded.sources, &e))?;
     if let Checked::Check = checked {
         return Err(print_diagnostics(io, form, &loaded.sources, &analyzed.diagnostics, Outcome::Problems));
@@ -651,8 +652,9 @@ fn lowered(
     io: &mut Io<'_>,
     form: Form,
     paths: &[PathBuf],
+    lower: fn(&onsa_driver::Analyzed) -> Result<onsa_core::Module, onsa_driver::LowerError>,
 ) -> Result<(onsa_driver::Loaded, onsa_core::Module), Outcome> {
-    match checked(io, form, paths)? {
+    match checked(io, form, paths, lower)? {
         (loaded, _, Checked::Core(m)) => Ok((loaded, *m)),
         (loaded, analyzed, checked) => {
             Err(print_diagnostics(io, form, &loaded.sources, checked.diagnostics(&analyzed), Outcome::Problems))
@@ -697,7 +699,7 @@ fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
     if !core {
         return Err(cannot_work(io, "`dump` needs `--core`"));
     }
-    let (_, module) = lowered(io, Form::Text, paths)?;
+    let (_, module) = lowered(io, Form::Text, paths, onsa_driver::lower_core)?;
     out!(io, "{}", onsa_core::dump(&module));
     Ok(Outcome::Ok)
 }
@@ -710,7 +712,7 @@ fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
 // that stop `interface` and `graph` are all those of the package (exit 1),
 // also those of the other modules; only the results are narrowed.
 fn interface(io: &mut Io<'_>, json: bool, paths: &[PathBuf]) -> Done {
-    let (loaded, analyzed, checked) = checked(io, Form::json(json), paths)?;
+    let (loaded, analyzed, checked) = checked(io, Form::json(json), paths, onsa_driver::lower_core)?;
     let narrowed = onsa_driver::checked_interface(&analyzed, &checked).and_then(|mut iface| {
         let narrowed = onsa_driver::guard(|| {
             if let Some(module) = loaded.focus_module() {
@@ -763,7 +765,7 @@ fn graph(io: &mut Io<'_>, svg: bool, flow: &str, paths: &[PathBuf]) -> Done {
 /// the diagnostics that stop the run are all those of the package.
 fn test(io: &mut Io<'_>, json: bool, filter: Option<String>, paths: &[PathBuf]) -> Done {
     let form = if json { Form::TestJson } else { Form::Text };
-    let (loaded, module) = lowered(io, form, paths)?;
+    let (loaded, module) = lowered(io, form, paths, onsa_driver::lower_for_interp)?;
     let focus = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
     let opts = onsa_driver::TestOptions { filter, module: focus };
     let report = match onsa_driver::run_tests(&loaded.sources, &module, &opts) {

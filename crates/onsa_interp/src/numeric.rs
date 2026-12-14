@@ -327,15 +327,6 @@ fn max_f64(a: f64, b: f64) -> f64 {
 
 pub(super) fn math_f32(mf: MathFn, x: f32, y: f32) -> f32 {
     match mf {
-        MathFn::Exp => x.exp(),
-        MathFn::Exp2 => x.exp2(),
-        MathFn::Log => x.ln(),
-        MathFn::Log2 => x.log2(),
-        MathFn::Sin => x.sin(),
-        MathFn::Cos => x.cos(),
-        MathFn::Tan => x.tan(),
-        MathFn::Tanh => x.tanh(),
-        MathFn::Pow => x.powf(y),
         MathFn::Sqrt => x.sqrt(),
         MathFn::Floor => x.floor(),
         MathFn::Ceil => x.ceil(),
@@ -345,20 +336,12 @@ pub(super) fn math_f32(mf: MathFn, x: f32, y: f32) -> f32 {
         MathFn::Min => min_f64(x as f64, y as f64) as f32,
         MathFn::Max => max_f64(x as f64, y as f64) as f32,
         MathFn::Fmod => x % y,
+        _ => unreachable!("transcendental function handled by the interpreter"),
     }
 }
 
 pub(super) fn math_f64(mf: MathFn, x: f64, y: f64) -> f64 {
     match mf {
-        MathFn::Exp => x.exp(),
-        MathFn::Exp2 => x.exp2(),
-        MathFn::Log => x.ln(),
-        MathFn::Log2 => x.log2(),
-        MathFn::Sin => x.sin(),
-        MathFn::Cos => x.cos(),
-        MathFn::Tan => x.tan(),
-        MathFn::Tanh => x.tanh(),
-        MathFn::Pow => x.powf(y),
         MathFn::Sqrt => x.sqrt(),
         MathFn::Floor => x.floor(),
         MathFn::Ceil => x.ceil(),
@@ -368,5 +351,6 @@ pub(super) fn math_f64(mf: MathFn, x: f64, y: f64) -> f64 {
         MathFn::Min => min_f64(x, y),
         MathFn::Max => max_f64(x, y),
         MathFn::Fmod => x % y,
+        _ => unreachable!("transcendental function handled by the interpreter"),
     }
 }

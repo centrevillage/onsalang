@@ -385,6 +385,13 @@ fn lower_target_call(
 /// [`row_prim`] at a use whose result is `ret`, of a call and of a value.
 fn target_prim(lw: &mut Lowerer, (def, row): (DefId, PrimRow), gargs: &[GenericArg], ret: CTy, span: Span) -> R<Prim> {
     let prim = row_prim(lw, def, row, gargs, span)?;
+    if let Prim::Math(f, k) = prim
+        && let Some(roots) = &mut lw.soft
+        && !f.is_exact()
+        && !roots.iter().any(|&(g, t, _)| (g, t) == (f, k))
+    {
+        roots.push((f, k, span));
+    }
     // SPEC-GAP(S-1296): the zero of a function value, which a call through it reads.
     if let (PrimRow::BufZeroed, &TyKind::Buf(elem)) = (row, lw.m.tys.kind(ret))
         && lw.m.holds_fn(elem)

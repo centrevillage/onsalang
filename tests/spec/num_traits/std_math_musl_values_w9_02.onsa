@@ -1,0 +1,321 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§13.4", "§6.6"]
+
+// W9-02 U1/t (N2): the transcendental functions of `std.math` in the interpreter (`onsa test` and the evaluation of a `const`) are bound
+// to the Onsa implementation, the port of musl (std/math/soft.onsa), so the result does not depend on the libm of the machine (§13.4:
+// "インタプリタ（`const` の評価と `onsa test` を含む）と WASM は、Onsa で書いた実装（musl の移植）に対応付けるので、結果はビルドや実行をする機械に依らない";
+// §6.6: "初期化式の超越関数（`std.math` の `exp`、`sin` など）は、`std.math` の Onsa で書いた実装（musl の移植）で評価する。結果はビルドする機械の libm に依らず…").
+//
+// Where the expected bits come from: the value of the port is the spec's value. They were taken by copying std/math/soft.onsa into a user
+// package and calling its `sinf`, `exp`, ... in `onsa test` (the copy runs as Onsa code), not from the function under test. Each point is one
+// where the libm of this machine (macOS, 2026-12-14) differs from the port's value (by one ULP, two for `tan(-5.0)` of F64), found by sweeping the copy against the libm
+// (a grid of two decimals; random points for `exp2` and `log` in F64 and F32 and for the second point of `exp` in F64, where the grid has none): such a test passes only
+// if the function is the port, which a libm that happens to agree would also do at an ordinary point. Two points for each of the nine
+// functions, in F32 and in F64 (`pow` has two arguments); the inputs are written in decimal, so the nearest value of the type (§2.4).
+// Special values are in std_math_special_values.onsa.
+
+use std.math.{exp, exp2, log, log2, sin, cos, tan, tanh, pow}
+
+fn apply[T: Float](f: fn(T) -> T, x: T) -> T {
+  f.(x)
+}
+
+fn apply_cl[T: Float](f: fn!(T) -> T, x: T) -> T {
+  f.(x)
+}
+
+fn apply2[T: Float](f: fn(T, T) -> T, x: T, y: T) -> T {
+  f.(x, y)
+}
+
+fn via_generic[T: Float](x: T) -> T {
+  sin(x)
+}
+
+fn make_f32() -> [F32; 3] {
+  var t: [F32; 3] = [0.0; 3]
+  let xs: [F32; 3] = [-3.73, -2.9, -5.0]
+  for i in 0 ..< 3 {
+    t[i] = if i == 2 { tan(xs[i]) } else { sin(xs[i]) }
+  }
+  t
+}
+
+const S32: F32 = sin(-3.73)
+const E64: F64 = exp(-0.6)
+const D64: F64 = E64 * 2.0
+const TAB64: [F64; 3] = [log2(12.66), pow(7.5, -1.75), tan(-5.0)]
+const TAB32: [F32; 3] = make_f32()
+
+// ---------------------------- F64: one point each
+
+test "exp(-0.6) of F64" {
+  let x: F64 = -0.6
+  assert exp(x).to_bits() == 0x3FE18FDD6B9604E4
+}
+
+test "exp(1.22884930627691) of F64" {
+  let x: F64 = 1.22884930627691
+  assert exp(x).to_bits() == 0x400B569EC48FEE66
+}
+
+test "exp2(-17.613402114332068) of F64" {
+  let x: F64 = -17.613402114332068
+  assert exp2(x).to_bits() == 0x3ED4EABAA90A233D
+}
+
+test "exp2(9.59217976326073) of F64" {
+  let x: F64 = 9.59217976326073
+  assert exp2(x).to_bits() == 0x40881ED029D231F2
+}
+
+test "log(0.914162529709856) of F64" {
+  let x: F64 = 0.914162529709856
+  assert log(x).to_bits() == 0xBFB6F9A72444F3FC
+}
+
+test "log(0.6560193352795679) of F64" {
+  let x: F64 = 0.6560193352795679
+  assert log(x).to_bits() == 0xBFDAFAEBD52C23C1
+}
+
+test "log2(12.66) of F64" {
+  let x: F64 = 12.66
+  assert log2(x).to_bits() == 0x400D4C3265A1F2F1
+}
+
+test "log2(0.86) of F64" {
+  let x: F64 = 0.86
+  assert log2(x).to_bits() == 0xBFCBDA0940C368EC
+}
+
+test "sin(-4.0) of F64" {
+  let x: F64 = -4.0
+  assert sin(x).to_bits() == 0x3FE837B9DDDC1EAE
+}
+
+test "sin(-2.75) of F64" {
+  let x: F64 = -2.75
+  assert sin(x).to_bits() == 0xBFD86D2239C183FB
+}
+
+test "cos(-4.82) of F64" {
+  let x: F64 = -4.82
+  assert cos(x).to_bits() == 0x3FBB7ECAD98A0031
+}
+
+test "cos(-4.46) of F64" {
+  let x: F64 = -4.46
+  assert cos(x).to_bits() == 0xBFCFF6C21BEE9174
+}
+
+test "tan(-5.0) of F64" {
+  let x: F64 = -5.0
+  assert tan(x).to_bits() == 0x400B0B4B739BBB07
+}
+
+test "tan(-14.0) of F64" {
+  let x: F64 = -14.0
+  assert tan(x).to_bits() == 0xC01CFA7A28220CB7
+}
+
+test "tanh(-1.84) of F64" {
+  let x: F64 = -1.84
+  assert tanh(x).to_bits() == 0xBFEE6CE9EFA6EA56
+}
+
+test "tanh(-1.71) of F64" {
+  let x: F64 = -1.71
+  assert tanh(x).to_bits() == 0xBFEDF90444C348EC
+}
+
+test "pow(7.5, -1.75) of F64" {
+  let x: F64 = 7.5
+  let y: F64 = -1.75
+  assert pow(x, y).to_bits() == 0x3F9E204753D51F25
+}
+
+test "pow(8.25, 2.25) of F64" {
+  let x: F64 = 8.25
+  let y: F64 = 2.25
+  assert pow(x, y).to_bits() == 0x405CD676DF68DDCA
+}
+
+// ---------------------------- F32: one point each
+
+test "exp(-7.7) of F32" {
+  let x: F32 = -7.7
+  assert exp(x).to_bits() == 0x39ED6972
+}
+
+test "exp(6.2) of F32" {
+  let x: F32 = 6.2
+  assert exp(x).to_bits() == 0x43F65FDE
+}
+
+test "exp2(20.736109) of F32" {
+  let x: F32 = 20.736109
+  assert exp2(x).to_bits() == 0x49D534E8
+}
+
+test "exp2(-11.279727) of F32" {
+  let x: F32 = -11.279727
+  assert exp2(x).to_bits() == 0x39D2E113
+}
+
+test "log(0.02103859) of F32" {
+  let x: F32 = 0.02103859
+  assert log(x).to_bits() == 0xC0772121
+}
+
+test "log(0.29084036) of F32" {
+  let x: F32 = 0.29084036
+  assert log(x).to_bits() == 0xBF9E13DA
+}
+
+test "log2(1.02) of F32" {
+  let x: F32 = 1.02
+  assert log2(x).to_bits() == 0x3CEA09CD
+}
+
+test "log2(17.36) of F32" {
+  let x: F32 = 17.36
+  assert log2(x).to_bits() == 0x4083C428
+}
+
+test "sin(-3.73) of F32" {
+  let x: F32 = -3.73
+  assert sin(x).to_bits() == 0x3F0E16E7
+}
+
+test "sin(-2.9) of F32" {
+  let x: F32 = -2.9
+  assert sin(x).to_bits() == 0xBE74FDC0
+}
+
+test "cos(-4.52) of F32" {
+  let x: F32 = -4.52
+  assert cos(x).to_bits() == 0xBE43CB13
+}
+
+test "cos(-1.47) of F32" {
+  let x: F32 = -1.47
+  assert cos(x).to_bits() == 0x3DCE14D9
+}
+
+test "tan(-5.0) of F32" {
+  let x: F32 = -5.0
+  assert tan(x).to_bits() == 0x40585A5B
+}
+
+test "tan(-14.0) of F32" {
+  let x: F32 = -14.0
+  assert tan(x).to_bits() == 0xC0E7D3D2
+}
+
+test "tanh(-1.92) of F32" {
+  let x: F32 = -1.92
+  assert tanh(x).to_bits() == 0xBF753A12
+}
+
+test "tanh(-1.76) of F32" {
+  let x: F32 = -1.76
+  assert tanh(x).to_bits() == 0xBF7147E0
+}
+
+test "pow(7.0, 1.75) of F32" {
+  let x: F32 = 7.0
+  let y: F32 = 1.75
+  assert pow(x, y).to_bits() == 0x41F0FF39
+}
+
+test "pow(7.25, 0.75) of F32" {
+  let x: F32 = 7.25
+  let y: F32 = 0.75
+  assert pow(x, y).to_bits() == 0x408D6292
+}
+
+// ---------------------------- a function of std.math as a value
+
+test "a function as a value, F32: let f: fn(F32) -> F32 = sin" {
+  let f: fn(F32) -> F32 = sin
+  let x: F32 = -3.73
+  assert f.(x).to_bits() == 0x3F0E16E7
+}
+
+test "a function as a value, F64: let f: fn(F64) -> F64 = exp" {
+  let f: fn(F64) -> F64 = exp
+  let x: F64 = -0.6
+  assert f.(x).to_bits() == 0x3FE18FDD6B9604E4
+}
+
+test "passed to a generic function that calls it, F64 and F32" {
+  let a: F64 = 12.66
+  let b: F32 = -4.52
+  assert apply(log2, a).to_bits() == 0x400D4C3265A1F2F1
+  assert apply(cos, b).to_bits() == 0xBE43CB13
+}
+
+test "pow as a value of two arguments, F64 and F32" {
+  let a: F64 = 7.5
+  let b: F64 = -1.75
+  assert apply2(pow, a, b).to_bits() == 0x3F9E204753D51F25
+  let c: F32 = 7.0
+  let d: F32 = 1.75
+  let g: fn(F32, F32) -> F32 = pow
+  assert g.(c, d).to_bits() == 0x41F0FF39
+}
+
+test "an array of function values" {
+  let fs: [fn(F64) -> F64; 3] = [exp, log2, tanh]
+  assert fs[0].(1.22884930627691).to_bits() == 0x400B569EC48FEE66
+  assert fs[1].(0.86).to_bits() == 0xBFCBDA0940C368EC
+  assert fs[2].(-1.84).to_bits() == 0xBFEE6CE9EFA6EA56
+}
+
+test "the function chosen by a branch" {
+  let x: F64 = -4.0
+  let y: F64 = -4.82
+  let f: fn(F64) -> F64 = if x > -4.5 { sin } else { cos }
+  let g: fn(F64) -> F64 = if y > -4.5 { sin } else { cos }
+  assert f.(x).to_bits() == 0x3FE837B9DDDC1EAE
+  assert g.(y).to_bits() == 0x3FBB7ECAD98A0031
+}
+
+test "a closure that captures a value and calls it" {
+  let k: F64 = 0.0
+  let x: F64 = -4.82
+  assert apply_cl(fn(v: F64) -> F64 { cos(v) + k }, x).to_bits() == 0x3FBB7ECAD98A0031
+}
+
+test "a generic function instantiated at F32 and at F64" {
+  let a: F32 = -2.9
+  let b: F64 = -2.75
+  assert via_generic(a).to_bits() == 0xBE74FDC0
+  assert via_generic(b).to_bits() == 0xBFD86D2239C183FB
+}
+
+// ---------------------------- a const read by a test
+
+test "the initializer of a const: sin of F32, exp of F64" {
+  assert S32.to_bits() == 0x3F0E16E7
+  assert E64.to_bits() == 0x3FE18FDD6B9604E4
+}
+
+test "an array const of three functions" {
+  assert TAB64[0].to_bits() == 0x400D4C3265A1F2F1
+  assert TAB64[1].to_bits() == 0x3F9E204753D51F25
+  assert TAB64[2].to_bits() == 0x400B0B4B739BBB07
+}
+
+test "an array const made by a function with a loop" {
+  assert TAB32[0].to_bits() == 0x3F0E16E7
+  assert TAB32[1].to_bits() == 0xBE74FDC0
+  assert TAB32[2].to_bits() == 0x40585A5B
+}
+
+test "a const that reads another const (exp scaled by 2.0, exactly)" {
+  assert D64.to_bits() == 0x3FF18FDD6B9604E4
+}

@@ -1,0 +1,80 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6", "§13.4"]
+
+// W9-02 U1/t (N5, S-1346): E0419 through the limit of the call depth, inside the port of the transcendental functions (std/math/soft.onsa)
+// that the compile-time evaluation uses (§6.6: "呼び出しの深さの上限（§12.5）を超えた場合も同じである"; the evaluation of a `const` initializer is an
+// entry of depth 0, §12.5). `dive_sin(125, x)` has its innermost call at depth 126, the call of `sin` is the number 127, and the calls that the port
+// makes inside it pass 128 (std_math_depth_over_limit_w9_02.onsa has the arithmetic). The error is at the position of the initializer, in this file (not in std, where the limit is passed).
+// The same shapes with a margin to the limit (`dive_sin(119, x)` and the like) are accepted, in std_math_depth_below_limit.onsa. Before the
+// functions are bound, a transcendental function is a primitive and not a call, so no error is found. `onsa check` evaluates an initializer
+// that calls a function only from W9-03 (as in const_depth_limit.onsa), and that evaluation binds the port as `onsa test` and `onsa build` do.
+
+use std.math.{exp, log2, sin, pow}
+
+fn dive_sin(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_sin(n - 1, x)
+  }
+}
+
+fn dive_sinf(n: U32, x: F32) -> F32 {
+  if n == 0 {
+    sin(x)
+  } else {
+    dive_sinf(n - 1, x)
+  }
+}
+
+fn dive_pow(n: U32, x: F64, y: F64) -> F64 {
+  if n == 0 {
+    pow(x, y)
+  } else {
+    dive_pow(n - 1, x, y)
+  }
+}
+
+fn dive_powf(n: U32, x: F32, y: F32) -> F32 {
+  if n == 0 {
+    pow(x, y)
+  } else {
+    dive_powf(n - 1, x, y)
+  }
+}
+
+fn dive_exp(n: U32, x: F64) -> F64 {
+  if n == 0 {
+    exp(x)
+  } else {
+    dive_exp(n - 1, x)
+  }
+}
+
+fn dive_log2f(n: U32, x: F32) -> F32 {
+  if n == 0 {
+    log2(x)
+  } else {
+    dive_log2f(n - 1, x)
+  }
+}
+
+const OVER_SIN: F64 = dive_sin(125, 1.0e9)      //~ E0419
+const OVER_POW: F64 = dive_pow(125, 2.0, 0.5)   //~ E0419
+const OVER_POWF: F32 = dive_powf(125, 2.0, 0.5) //~ E0419
+
+// An associated const is an entry too (§6.6).
+pub struct Holder {
+  k: U32,
+}
+
+impl Holder {
+  const OVER_LOG2F: F32 = dive_log2f(125, 0.1) //~ E0419
+}
+
+// The constant clock expression of a flow body is an entry too (§11.3, as in const_depth_flow.onsa).
+pub flow clock_over(x: F64 at sample) -> F64 at sample {
+  let k = dive_exp(125, 1.0) //~ E0419
+  x * k
+}

@@ -85,7 +85,7 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
         return Ok(None);
     }
     let run = |skip_normalize| {
-        let opts = onsa_core::LowerOptions { skip_normalize, ..Default::default() };
+        let opts = onsa_core::LowerOptions { skip_normalize, bind_soft: true, ..Default::default() };
         let sources = &loaded.sources;
         let (module, times) = onsa_diag::timing::record(|| onsa_driver::lower_core_with(&analyzed, &opts));
         let entered = times.phases.iter().find(|p| p.0 == onsa_diag::timing::Phase::Normalize).map_or(0, |p| p.2);

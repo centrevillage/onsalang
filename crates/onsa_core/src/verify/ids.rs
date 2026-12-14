@@ -43,6 +43,26 @@ pub(super) fn table(m: &Module) -> R<()> {
             return fail(&c.name, Some(c.init.span), e);
         }
     }
+    for (&(math, k), &id) in &m.soft {
+        let Some(f) = m.fns.get(id.0 as usize) else {
+            return fail("soft bindings", None, format!("{math:?} for {k:?}: function {} out of range", id.0));
+        };
+        let t = Types::float(k);
+        if math.is_exact()
+            || f.body.is_none()
+            || f.env != 0
+            || f.ret != t
+            || f.params.len() != math.arity()
+            || f.params.iter().any(|p| p.ty != t || p.mode != Mode::Borrow)
+        {
+            return Err(VerifyError {
+                rule: Rule::V02,
+                fn_name: f.name.clone(),
+                span: Some(f.span),
+                message: format!("invalid soft binding of {math:?} for {k:?}"),
+            });
+        }
+    }
     for f in &m.fns {
         let tys = f.params.iter().map(|p| p.ty).chain(f.locals.iter().map(|l| l.ty)).chain([f.ret]);
         let local = |l: LocalId| l.0 as usize >= f.locals.len();

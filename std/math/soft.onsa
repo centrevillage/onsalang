@@ -7,7 +7,7 @@
 //! rounding to nearest only) and gives the same bits as that C compiled
 //! without contraction; the exceptions and `errno` are not ported. The
 //! interpreter and WASM bind the `target` functions of `std.math` to these
-//! (§13.4, §6.6; the binding is W9-02). The names are those of musl and the
+//! (§13.4, §6.6). The names are those of musl and the
 //! functions are visible in std only: whether std offers them to users as
 //! `std.math.exact` is open (§19). Checked against the correctly rounded
 //! tables of `tests/precision/` (D-12) by `crates/onsa_tests/tests/precision.rs`.

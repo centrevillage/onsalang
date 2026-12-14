@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use onsa_diag::Span;
 use onsa_diag::unsupported::is_unsupported;
-use onsa_driver::{Loaded, PackageInput, analyze_loaded, lower_core};
+use onsa_driver::{Loaded, PackageInput, analyze_loaded, lower_for_interp};
 use onsa_sema::def::{FlowDef, FlowFn, FlowInput, FlowTy};
 use onsa_sema::ty::Len;
 use onsa_sema::{DefId, LocalId, Target, Ty, TyId};
@@ -58,7 +58,7 @@ pub fn run_case_with(input: PackageInput, wrappers: &Wrappers, expect: Expect) -
     if let Some(d) = analyzed.diagnostics.iter().find(|d| !is_unsupported(d)) {
         return Err(format!("{:?}: {}", d.code, d.message));
     }
-    let core = lower_core(&analyzed).ok();
+    let core = lower_for_interp(&analyzed).ok();
     let mut host = InterpHost::new(core.as_ref(), wrappers);
     let view = View::new(&analyzed);
     let marked = |name: &str| {

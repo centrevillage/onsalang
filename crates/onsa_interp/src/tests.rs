@@ -1556,3 +1556,12 @@ fn a_build_runs_its_body_for_each_element_in_order() {
         assert_eq!(firsts, [[Some(0), Some(7)], [Some(1), Some(7)]]);
     })
 }
+
+#[test]
+fn unbound_math_is_an_internal_error() {
+    on_stack(|| {
+        let k = FloatKind::F32;
+        let e = prim(Prim::Math(MathFn::Sin, k), Types::float(k), vec![f32_(0.5)]);
+        assert!(internal_error_of(|| eval(e)).contains("without a soft binding"));
+    });
+}

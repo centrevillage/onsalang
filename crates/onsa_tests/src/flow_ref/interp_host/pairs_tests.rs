@@ -166,7 +166,7 @@ fn source(cs: &[(String, String)]) -> String {
 fn run_all(cs: Vec<(String, String)>, core: bool) -> Vec<(String, String)> {
     let src = source(&cs);
     with_checked(&src, true, move |a| {
-        let module = onsa_driver::lower_core(a).expect("the case lowers");
+        let module = onsa_driver::lower_for_interp(a).expect("the case lowers");
         let wrappers = Wrappers::default();
         let mut host = InterpHost::new(core.then_some(&module), &wrappers);
         let interp = Interp::new(&module);

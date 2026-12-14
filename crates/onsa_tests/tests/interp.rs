@@ -24,7 +24,7 @@ fn run(src: &str) -> (Vec<(String, Option<String>)>, SourceMap) {
     let (loaded, analyzed) = load(src);
     let sources = loaded.sources;
     assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&sources, &analyzed.diagnostics));
-    let module = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&sources)));
+    let module = onsa_driver::lower_for_interp(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&sources)));
     let report = match onsa_driver::run_tests(&sources, &module, &onsa_driver::TestOptions::default()) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
         Ok(onsa_driver::TestRun::Unsupported(d)) => panic!("{}", onsa_diag::to_text(&sources, &d)),

@@ -16,6 +16,11 @@ use serde::Serialize;
 
 use crate::{InternalError, debug_contract, fill_found, guard_on_stack, reduce};
 
+/// Lower as for `onsa test`, including the Onsa bodies the interpreter calls (§13.4).
+pub fn lower_for_interp(a: &crate::Analyzed) -> Result<onsa_core::Module, crate::LowerError> {
+    crate::lower_core_with(a, &onsa_core::LowerOptions { bind_soft: true, ..Default::default() })
+}
+
 /// Options of `onsa test`.
 #[derive(Debug, Default, Clone)]
 pub struct TestOptions {

@@ -229,7 +229,7 @@ fn injected(what: &str) -> VerifyFailure {
 
 /// Stages that fail with the verifier, each with its own message.
 const FAILING: Stages = Stages {
-    lower_core: |_| Err(LowerError::Internal(injected("lower_core").into())),
+    lower_core: |_, _| Err(LowerError::Internal(injected("lower_core").into())),
     build: |_, _, _| {
         Err(BuildError::Internal {
             sources: onsa_diag::SourceMap::default(),
@@ -241,7 +241,7 @@ const FAILING: Stages = Stages {
 
 /// [`FAILING`] but for lowering, the driver's: the interface is made of the
 /// check's lowering (S-224), which fails before it in [`FAILING`].
-const LOWERING: Stages = Stages { lower_core: onsa_driver::lower_core, ..FAILING };
+const LOWERING: Stages = Stages { lower_core: onsa_driver::lower_core_with, ..FAILING };
 
 /// A case that reaches every stage: a target (the build), `mode = "test"`
 /// (lowering) and the golden interface.

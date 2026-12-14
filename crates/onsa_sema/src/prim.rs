@@ -102,18 +102,42 @@ impl MathFn {
     /// Bit-exact on every target (correctly rounded or exact, §13.4); the
     /// others are transcendental and match within the precision target.
     pub fn is_exact(self) -> bool {
-        matches!(
-            self,
+        self.soft_name(FloatKind::F32).is_none()
+    }
+
+    /// The implementation of §13.4 in std.math.soft, for each width.
+    pub fn soft_name(self, k: FloatKind) -> Option<&'static str> {
+        let single = match self {
+            MathFn::Exp => "expf",
+            MathFn::Exp2 => "exp2f",
+            MathFn::Log => "logf",
+            MathFn::Log2 => "log2f",
+            MathFn::Sin => "sinf",
+            MathFn::Cos => "cosf",
+            MathFn::Tan => "tanf",
+            MathFn::Tanh => "tanhf",
+            MathFn::Pow => "powf",
             MathFn::Sqrt
-                | MathFn::Floor
-                | MathFn::Ceil
-                | MathFn::Trunc
-                | MathFn::Round
-                | MathFn::Abs
-                | MathFn::Min
-                | MathFn::Max
-                | MathFn::Fmod
-        )
+            | MathFn::Floor
+            | MathFn::Ceil
+            | MathFn::Trunc
+            | MathFn::Round
+            | MathFn::Abs
+            | MathFn::Min
+            | MathFn::Max
+            | MathFn::Fmod => return None,
+        };
+        Some(match k {
+            FloatKind::F32 => single,
+            FloatKind::F64 => self.name(),
+        })
+    }
+
+    /// Resolve the private item in std itself, independently of user imports.
+    pub fn soft_def(self, a: &Analysis, k: FloatKind) -> Option<DefId> {
+        let name = self.soft_name(k)?;
+        let soft = *a.modules.get(math_module(a)?).children.get("soft")?;
+        a.modules.get(soft).items.get(name).copied()
     }
 }
 

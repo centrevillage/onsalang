@@ -1329,12 +1329,12 @@ fn a_diagnostic_of_lowering_stops_a_case_with_targets_at_the_check() {
 
 static LOWERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn counted(a: &Analyzed) -> Result<onsa_core::Module, LowerError> {
+fn counted(a: &Analyzed, opts: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
     LOWERED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    onsa_driver::lower_core(a)
+    onsa_driver::lower_core_with(a, opts)
 }
 
-fn broken_lowering(_: &Analyzed) -> Result<onsa_core::Module, LowerError> {
+fn broken_lowering(_: &Analyzed, _: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
     let message = "injected in the check".to_string();
     Err(LowerError::Internal(InternalError { origin: onsa_driver::Origin::Lowering, span: None, message }))
 }
@@ -1361,12 +1361,12 @@ fn the_check_keeps_the_contracts_of_the_diagnostics_of_lowering() {
     let (cases, _) = case::collect(&repo.0);
     let opts = RunOptions { golden: Update::Off, host_steps: HostSteps::Skip };
     let run = |lower_core| run_case_with(&Stages { lower_core, ..Stages::DRIVER }, &repo.0, &cases[0], opts).problems;
-    let broken = run(|a| lowering_with_candidate(a, "1"));
+    let broken = run(|a, _| lowering_with_candidate(a, "1"));
     assert!(
         matches!(&broken[..], [Problem::Internal(t)] if t.contains("breaks the rules of diagnostics")),
         "{broken:?}"
     );
-    let kept = run(|a| lowering_with_candidate(a, "2"));
+    let kept = run(|a, _| lowering_with_candidate(a, "2"));
     assert!(kept.iter().any(|p| matches!(p, Problem::FixUnchecked(t) if t.contains("E0422"))), "{kept:?}");
     assert!(!kept.iter().any(|p| matches!(p, Problem::Internal(_))), "{kept:?}");
 }

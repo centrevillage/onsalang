@@ -5,7 +5,7 @@ use onsa_core::{Arg, BinOp, Expr, FloatKind, IntKind, Overflow, TyKind};
 use onsa_diag::Span;
 
 use crate::numeric::{float_of, int_of, math_f32, math_f64, mismatch, trunc_to_int};
-use crate::place::Frame;
+use crate::place::{ArgVal, Frame};
 use crate::value::{SpanRef, Value, in_range, int_value, slot, zero_array};
 use crate::{Interp, R, internal, panic};
 
@@ -23,6 +23,9 @@ impl<'m> Interp<'m> {
             vs.push(self.eval(f, &a.expr)?);
         }
         match self.prim_values(prim, &vs, at.span) {
+            // A depth panic belongs to the call of the Onsa body (S-1346),
+            // not to the pure primitive itself.
+            Err(s) if matches!(prim, Prim::Math(f, _) if !f.is_exact()) => Err(s),
             Err(s) => self.own_panic(at, s),
             v => v,
         }
@@ -217,6 +220,12 @@ impl<'m> Interp<'m> {
             let [a] = args(prim, vs, span);
             (float_of(a, k, span), 0.0)
         };
+        if !mf.is_exact() {
+            let Some(&id) = self.m.soft.get(&(mf, k)) else {
+                internal(span, format!("{} lowered without a soft binding", prim.name()));
+            };
+            return self.call_with(id, vs.iter().cloned().map(ArgVal::Val).collect(), span);
+        }
         // An `F32` operand is exact as an `f64`, and back.
         Ok(match k {
             FloatKind::F32 => Value::F32(math_f32(mf, x as f32, y as f32)),

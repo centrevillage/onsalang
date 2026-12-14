@@ -501,3 +501,111 @@ fn a_table_without_points_or_of_a_wrong_size_fails() {
     assert!(parse_table(&one[..one.len() - 1]).is_err());
     assert!(parse_table(b"ONSAPRE").is_err());
 }
+
+/// §13.4: the names of the independent precision tables and their functions
+/// agree with all and only the bindings of the interpreter.
+#[test]
+fn soft_names() {
+    use onsa_core::FloatKind::{F32, F64};
+    use onsa_core::prim::MathFn;
+    let mut names = Vec::new();
+    for f in MathFn::ALL.into_iter().chain([MathFn::Fmod]) {
+        match (f.soft_name(F32), f.soft_name(F64)) {
+            (Some(a), Some(b)) => names.push((f.name(), a, b, f.arity())),
+            (None, None) => {}
+            _ => panic!("{f:?} bound at only one width"),
+        }
+    }
+    assert_eq!(names, FUNCTIONS);
+}
+
+fn bound_math() -> onsa_core::Module {
+    let mut src = String::from("use std.math\n");
+    for (table, single, double, arity) in FUNCTIONS {
+        for (name, k) in [(single, "F32"), (double, "F64")] {
+            let (params, args) = if arity == 1 { (String::new(), "") } else { (format!(", y: {k}"), ", y") };
+            src += &format!("fn via_{name}(x: {k}{params}) -> {k} {{ math.{table}(x{args}) }}\n");
+        }
+    }
+    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("m.onsa", src)).unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    onsa_driver::lower_for_interp(&a).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)))
+}
+
+#[test]
+fn soft_roots_do_not_call_back() {
+    use onsa_core::prim::{MathFn, Prim};
+    use onsa_core::{ExprKind, FloatKind, FnId, Rule};
+    onsa_diag::stack::run(|| {
+        let mut m = bound_math();
+        let roots: Vec<_> = m.soft.values().copied().collect();
+        assert_eq!(roots.len(), FUNCTIONS.len() * 2);
+        assert!(onsa_interp::unsupported(&m, &roots).is_empty());
+        onsa_core::reach(&m, &roots).walk(&m, &mut |e| {
+            if let ExprKind::Prim { prim: Prim::Math(f, _), .. } = e.kind {
+                assert!(f.is_exact(), "{e:?}");
+            }
+        });
+        let key = (MathFn::Pow, FloatKind::F32);
+        for other in [(MathFn::Pow, FloatKind::F64), (MathFn::Sin, FloatKind::F32)] {
+            m.soft.insert(key, m.soft[&other]);
+            assert_eq!(onsa_core::verify(&m).unwrap_err().rule, Rule::V02);
+        }
+        m.soft.insert(key, FnId(u32::MAX));
+        assert_eq!(onsa_core::verify(&m).unwrap_err().rule, Rule::V20);
+    });
+}
+
+/// The primitives of a program lowered as for `onsa test`, against direct
+/// calls of the port. Sample the tables with a fixed seed and include all of
+/// Annex F. Compare even the sign of a zero, but no payload of a NaN.
+#[test]
+fn bound_math_matches_soft() {
+    with_interp(|direct, module| {
+        let m = bound_math();
+        let bound = Interp::new(&m);
+        for wide in [false, true] {
+            let mut seed = 902_u32;
+            let mut inexact = false;
+            for (table, single, double, arity) in FUNCTIONS {
+                let name = if wide { double } else { single };
+                let f = direct.fn_by_name(&format!("{module}.{name}")).unwrap();
+                let g = bound.fn_by_name(&format!("m.via_{name}")).unwrap();
+                let compare = |xs: &[u64]| {
+                    let args = || xs.iter().map(|&x| value(x, wide)).collect();
+                    let bits = |v| match v {
+                        Value::F32(y) if !wide => y.to_bits() as u64,
+                        Value::F64(y) if wide => y.to_bits(),
+                        _ => panic!("{name}: {v:?}"),
+                    };
+                    let want = bits(direct.call(f, args()).unwrap());
+                    let got = bits(bound.call(g, args()).unwrap());
+                    assert!(
+                        got == want || is_nan(got, wide) && is_nan(want, wide),
+                        "{name}{xs:x?}: {got:x} != {want:x}"
+                    );
+                    want
+                };
+                let width = if wide { "f64" } else { "f32" };
+                let t = read_table(&root().join(format!("tests/precision/{table}.{width}.bin")))?;
+                for _ in 0..64 {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let rec = &t.records[seed as usize % t.records.len()];
+                    inexact |= compare(&rec[..arity]) != rec[arity];
+                }
+                for &(_, args, _) in SPECIAL.iter().filter(|(t, ..)| *t == table) {
+                    compare(
+                        &args
+                            .iter()
+                            .map(|&x| if wide { x.to_bits() } else { (x as f32).to_bits() as u64 })
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
+            assert!(inexact, "sample missed every difference from correct rounding");
+        }
+        Ok(())
+    })
+    .unwrap();
+}

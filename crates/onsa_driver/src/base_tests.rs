@@ -404,11 +404,12 @@ fn a_member_of_the_name_of_one_of_std_leaves_std_with_no_diagnostic() {
 /// and those whose chunk of the tables of the bodies it reads back (W9-10):
 /// on a std read back for the test alone, whose chunks no other check has read.
 /// The check reports `fixed` E0320s, each with its candidate, and nothing else.
-fn read_back_by(src: &str, fixed: usize) -> (Vec<String>, Vec<String>) {
+fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<String>) {
     let std = Std::new(EMBEDDED);
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
     let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
-    let checked = check_analyzed_with(&loaded.sources, &analyzed, lower_core).expect("no internal error");
+    let lower = if bind_soft { lower_for_interp } else { lower_core };
+    let checked = check_analyzed_with(&loaded.sources, &analyzed, lower).expect("no internal error");
     let ds = checked.diagnostics(&analyzed);
     let with_fix = |d: &onsa_diag::Diagnostic| d.code == onsa_diag::Code::E0320 && !d.fixes.is_empty();
     assert!(ds.len() == fixed && ds.iter().all(with_fix), "{ds:?}");
@@ -428,7 +429,14 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     // The candidates of an E0320 look at the names the package's bodies bind.
     let rename = std::fs::read_to_string(root.join("tests/spec/fixes/e0320_rename.onsa")).expect("the case reads");
     let read = onsa_diag::stack::run(|| {
-        [read_back_by("", 0), read_back_by(&seq, 0), read_back_by(math, 0), read_back_by(&rename, 7)]
+        [
+            read_back_by("", 0, false),
+            read_back_by(&seq, 0, false),
+            read_back_by(math, 0, false),
+            read_back_by(&rename, 7, false),
+            read_back_by(math, 0, true),
+            read_back_by(&math.replace("sin(x)", "sqrt(x)"), 0, true),
+        ]
     });
     let none = Vec::<String>::new();
     assert_eq!(read[0], (none.clone(), none.clone()), "an empty input");
@@ -436,5 +444,8 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     assert_eq!(read[2].0, ["math"], "a function of std.math, and not std.math.soft");
     assert_eq!(read[1].1, ["core.seq"], "the tables of seq_get_values");
     assert_eq!(read[2].1, ["core.num", "math"], "the tables of a function of std.math, and not of std.math.soft");
+    assert!(read[4].0.iter().any(|m| m == "math.soft"));
+    assert!(read[4].1.iter().any(|m| m == "math.soft"));
+    assert_eq!(read[5], read[2], "exact math needs no soft binding");
     assert_eq!(read[3], (none.clone(), none.clone()), "the candidates of e0320_rename");
 }
