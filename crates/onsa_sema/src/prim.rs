@@ -24,7 +24,7 @@ pub const INTS: [IntKind; 8] =
 
 /// `std.math` functions (`target rt fn`, generic over `Float`), and the
 /// float `%` (§3.4), which is no function of std.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum MathFn {
     Exp,
     Exp2,

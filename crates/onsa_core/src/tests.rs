@@ -1425,3 +1425,27 @@ fn soft_does_not_count_towards_the_instance_limit() {
         assert!(m.fns.len() > 1);
     });
 }
+
+#[test]
+fn soft_does_not_add_to_the_users_moves() {
+    onsa_diag::stack::run(|| {
+        let src = r#"
+use std.math.{exp, exp2, log, log2, sin, cos, tan, tanh, pow}
+
+fn all[T: Float](x: T) -> T {
+  exp(x) + exp2(x) + log(x) + log2(x) + sin(x) + cos(x) + tan(x) + tanh(x) + pow(x, x)
+}
+
+pub fn pick(c: Bool, x: F32, y: F64) -> (F32, F64) {
+  let a = (all(x), all(y))
+  let b = (x, y)
+  if c { a } else { b }
+}
+"#;
+        let plain = core(src);
+        let bound = core_opts(src, crate::LowerOptions { bind_soft: true, ..Default::default() });
+        assert_eq!(bound.soft.len(), 18);
+        assert_eq!(plain.moves.len(), 1);
+        assert_eq!(bound.moves.len(), plain.moves.len());
+    });
+}

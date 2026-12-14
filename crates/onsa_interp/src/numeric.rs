@@ -336,7 +336,15 @@ pub(super) fn math_f32(mf: MathFn, x: f32, y: f32) -> f32 {
         MathFn::Min => min_f64(x as f64, y as f64) as f32,
         MathFn::Max => max_f64(x as f64, y as f64) as f32,
         MathFn::Fmod => x % y,
-        _ => unreachable!("transcendental function handled by the interpreter"),
+        MathFn::Exp
+        | MathFn::Exp2
+        | MathFn::Log
+        | MathFn::Log2
+        | MathFn::Sin
+        | MathFn::Cos
+        | MathFn::Tan
+        | MathFn::Tanh
+        | MathFn::Pow => unreachable!("transcendental function handled by the interpreter"),
     }
 }
 
@@ -351,6 +359,14 @@ pub(super) fn math_f64(mf: MathFn, x: f64, y: f64) -> f64 {
         MathFn::Min => min_f64(x, y),
         MathFn::Max => max_f64(x, y),
         MathFn::Fmod => x % y,
-        _ => unreachable!("transcendental function handled by the interpreter"),
+        MathFn::Exp
+        | MathFn::Exp2
+        | MathFn::Log
+        | MathFn::Log2
+        | MathFn::Sin
+        | MathFn::Cos
+        | MathFn::Tan
+        | MathFn::Tanh
+        | MathFn::Pow => unreachable!("transcendental function handled by the interpreter"),
     }
 }

@@ -10,7 +10,7 @@
 //! - Flows are lowered to ordinary functions (`lower::flow`, D-03); the
 //!   module keeps per-flow metadata in [`Module::flows`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use onsa_diag::Span;
 use onsa_sema::DefId;
@@ -423,7 +423,7 @@ pub struct Module {
     pub consts: Vec<ConstDef>,
     pub fns: Vec<FnDef>,
     /// Implementations of transcendental primitives for the interpreter (§13.4).
-    pub soft: HashMap<(MathFn, FloatKind), FnId>,
+    pub soft: BTreeMap<(MathFn, FloatKind), FnId>,
     /// Panic messages, by `MsgId`.
     pub messages: Vec<String>,
     /// Flows of the user package: generated functions, layout, parameters.

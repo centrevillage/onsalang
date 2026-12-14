@@ -37,7 +37,9 @@ use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_
 
 pub fn collect(m: &Module) -> Vec<MoveSite> {
     let mut out = Vec::new();
-    for (i, f) in m.fns.iter().enumerate() {
+    // `lower_with` appends the interpreter-only roots and their helpers last.
+    let end = m.soft.values().min().map_or(m.fns.len(), |id| id.0 as usize);
+    for (i, f) in m.fns.iter().take(end).enumerate() {
         let Some(body) = &f.body else { continue };
         let ret = f.result_local().map(Place::Local);
         let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref() };
