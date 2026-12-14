@@ -1,0 +1,2 @@
+rt fn mix(dry: F32, wet: F32) -> F32 { dry * wet }
+pub fn t1() -> F32 { mix(dry: 1.0, wet: 0.5) }

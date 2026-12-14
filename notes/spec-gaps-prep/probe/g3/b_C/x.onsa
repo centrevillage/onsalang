@@ -1,0 +1,8 @@
+pub struct C { a: F32, b: U32 }
+@repr(c)
+pub struct R { a: F32, b: U32 }
+pub enum E { A, B }
+@export
+pub flow g(c: C at init, x: F32 at sample) -> F32 at sample {
+  x
+}

@@ -1,0 +1,17 @@
+[package]
+name = "demo"
+edition = "2026"
+
+[targets.src]
+kind = "source"
+lang = "c"
+platform = "host"
+provides = []
+
+[targets.lib]
+kind = "staticlib"
+platform = "host"
+provides = []
+
+[export]
+prefix = "dm_"

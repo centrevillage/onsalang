@@ -1,0 +1,13 @@
+rt fn mix(dry: F32, wet: F32, gain: F32) -> F32 { dry * (1.0 - wet) + gain }
+
+flow env(gate: F32 at sample, attack: F32 at block, release: F32 at block) -> F32 at sample {
+  let pe = prev~(^e)
+  let e = if gate > 0.0 { pe + attack * (1.0 - pe) } else { pe - release * pe }
+  e
+}
+
+pub flow top(gate: F32 at sample) -> F32 at sample {
+  // 取り違え: release と attack を逆に渡した
+  let r = env~(gate, 0.01, 0.1)
+  mix(r, 0.5, 1.0)
+}

@@ -1,0 +1,2 @@
+@export
+pub fn f(x: U32) -> Buf[F32] uses {Alloc} { Buf.zeroed(x) }

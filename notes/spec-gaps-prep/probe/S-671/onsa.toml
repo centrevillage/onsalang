@@ -1,0 +1,11 @@
+[package]
+name = "x"
+edition = "2026"
+
+[targets.c]
+kind = "exe"
+platform = "host"
+provides = []
+
+[targets.c.bind]
+"audio.device" = "x.dev"

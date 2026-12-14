@@ -1,0 +1,19 @@
+pub struct S {
+  n: U32,
+  b: Buf[F32],
+}
+fn id(move s: S) -> S {
+  s
+}
+fn id2(move s: S) -> S {
+  s
+}
+fn mk(n: U32) -> U32 uses {Alloc} {
+  let s = id(S { n: n, b: Buf.zeroed(n) })
+  let t = id2(move s)
+  t.n
+}
+@export
+pub fn top(n: U32) -> U32 uses {Alloc} {
+  mk(n)
+}

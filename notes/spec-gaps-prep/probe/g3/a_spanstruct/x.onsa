@@ -1,0 +1,4 @@
+@repr(c)
+pub struct P { a: F32, b: F32 }
+@export
+pub fn f(x: Span[P]) -> U32 { 0 }

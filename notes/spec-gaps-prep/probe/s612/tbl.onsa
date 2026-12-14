@@ -1,0 +1,23 @@
+const N: U32 = 8
+const SINE: [F32; 8] = [0.0, 0.7071, 1.0, 0.7071, 0.0, -0.7071, -1.0, -0.7071]
+
+impl P { const ZERO: P = P { x: 0.0 } }
+struct P { x: F32 }
+
+@export
+pub rt fn look(i: U32) -> F32 {
+    SINE[i % N]
+}
+
+@export
+pub rt fn look2(i: U32) -> F32 {
+    let t = [1.0, 2.0, 3.0, 4.0]
+    t[i % 4] + P.ZERO.x
+}
+
+@export
+pub flow osc(i: U32 at sample) -> F32 at sample {
+    let k = SINE[3]
+    let w = [0.5, 0.25, 0.125, 0.0625]
+    SINE[i % N] + k + w[i % 4]
+}

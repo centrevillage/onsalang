@@ -1,0 +1,4 @@
+@export
+pub flow big(x: F64 at sample) -> F64 at sample {
+  delay~(x, 4294967295)
+}

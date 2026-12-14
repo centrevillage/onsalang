@@ -1,0 +1,11 @@
+pub fn helper() -> U32 {
+    let s = "ab"
+    s.len()
+}
+
+pub struct P { x: U32, y: F32 }
+
+pub flow g(x: F32 at sample) -> F32 at sample {
+    let y = x * 0.5
+    y + x
+}

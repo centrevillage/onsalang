@@ -1,0 +1,23 @@
+[package]
+name = "tbl"
+edition = "2026"
+
+[export]
+prefix = "tbl_"
+
+[targets.c]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+fp = "strict"
+provides = []
+
+[targets.daisy]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+fp = "strict"
+provides = []
+
+[targets.daisy.memory]
+bulk = true

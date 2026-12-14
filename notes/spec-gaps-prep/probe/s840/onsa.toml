@@ -1,0 +1,22 @@
+[package]
+name = "demo"
+edition = "2026"
+
+[export]
+prefix = "dm_"
+
+[targets.cross]
+kind = "staticlib"
+platform = "aarch64-apple-darwin"
+provides = []
+
+[targets.win]
+kind = "staticlib"
+platform = "x86_64-pc-windows-msvc"
+provides = []
+
+[targets.winsrc]
+kind = "source"
+lang = "c"
+platform = "x86_64-pc-windows-msvc"
+provides = []

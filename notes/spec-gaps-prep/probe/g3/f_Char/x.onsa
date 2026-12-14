@@ -1,0 +1,4 @@
+@export
+pub flow g(x: Char at sample) -> Char at sample {
+  x
+}

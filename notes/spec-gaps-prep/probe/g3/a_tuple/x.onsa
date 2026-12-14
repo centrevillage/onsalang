@@ -1,0 +1,2 @@
+@export
+pub fn f(x: F32) -> (F32, F32) { (x, x) }

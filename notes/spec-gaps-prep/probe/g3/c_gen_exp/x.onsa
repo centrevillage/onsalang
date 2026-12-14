@@ -1,0 +1,5 @@
+pub struct G[T] { a: T, b: T }
+@export
+pub flow g(x: F32 at sample) -> G[F32] at sample {
+  G { a: x, b: x }
+}

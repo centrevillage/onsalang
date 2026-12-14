@@ -1,0 +1,2 @@
+@export
+pub fn f(x: F32, inout y: U32, s: Span[F32], inout o: Span[F32]) -> Bool { true }

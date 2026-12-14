@@ -1,0 +1,5 @@
+extern "C" lib "q" {
+  pub type R
+}
+@export
+pub fn f(x: Ptr[R]) -> U32 { 0 }

@@ -1,0 +1,4 @@
+pub struct H { a: F32, priv b: F32 }
+pub flow g(x: F32 at sample) -> H at sample {
+  H { a: x, b: x }
+}
