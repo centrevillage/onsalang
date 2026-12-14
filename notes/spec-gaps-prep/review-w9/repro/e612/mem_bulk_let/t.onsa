@@ -1,0 +1,5 @@
+@export
+pub flow f(x: F32 at sample) -> F32 at sample {
+    @mem(bulk) let d = delay~(x, 4)
+    d
+}

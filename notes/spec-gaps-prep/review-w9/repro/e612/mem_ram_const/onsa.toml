@@ -1,0 +1,13 @@
+[package]
+name = "t"
+edition = "2026"
+
+[export]
+prefix = "t_"
+
+[targets.c]
+kind = "source"
+lang = "c"
+platform = "thumbv7em-none-eabihf"
+fp = "strict"
+provides = []

@@ -9,6 +9,7 @@
 | ファイル | 中身 |
 |---|---|
 | `w9/W9-remaining.draft.md` | S-612・S-939・S-1338 |
+| `review-w9/` | S-612・S-939・S-1338 の独立のレビュー（推奨を伏せた版 `W9-remaining.blind.md`、段 1 `answer1.md`、段 2 `answer2.md`、再現 `repro/`）。3 件とも案は推奨と一致 |
 | `w10/g1-package-tree.md` | パッケージの木の集め方と絞った check（12 件） |
 | `w10/g3-export-boundary.md` | export の境界（6 件） |
 | `w10/g4-c-promises.md` | C の約束（7 件） |

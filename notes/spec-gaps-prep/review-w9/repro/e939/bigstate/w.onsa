@@ -1,0 +1,19 @@
+pub struct G0[T] { v0: T, v1: T, v2: T, v3: T, v4: T, v5: T, v6: T, v7: T, v8: T, v9: T, v10: T, v11: T, v12: T, v13: T, v14: T, v15: T, v16: T, v17: T, v18: T, v19: T, v20: T, v21: T, v22: T, v23: T, v24: T, v25: T, v26: T, v27: T, v28: T, v29: T, v30: T, v31: T, v32: T, v33: T, v34: T, v35: T, v36: T, v37: T, v38: T, v39: T, v40: T, v41: T, v42: T, v43: T, v44: T, v45: T, v46: T, v47: T, v48: T, v49: T, v50: T, v51: T, v52: T, v53: T, v54: T, v55: T, v56: T, v57: T, v58: T, v59: T, v60: T, v61: T, v62: T, v63: T, v64: T, v65: T, v66: T, v67: T, v68: T, v69: T, v70: T, v71: T, v72: T, v73: T, v74: T, v75: T, v76: T, v77: T, v78: T, v79: T, v80: T, v81: T, v82: T, v83: T, v84: T, v85: T, v86: T, v87: T, v88: T, v89: T, v90: T, v91: T, v92: T, v93: T, v94: T, v95: T, v96: T, v97: T, v98: T, v99: T, v100: T, v101: T, v102: T, v103: T, v104: T, v105: T, v106: T, v107: T, v108: T, v109: T, v110: T, v111: T, v112: T, v113: T, v114: T, v115: T, v116: T, v117: T, v118: T, v119: T, v120: T, v121: T, v122: T, v123: T, v124: T, v125: T, v126: T, v127: T, v128: T, v129: T, v130: T, v131: T, v132: T, v133: T, v134: T, v135: T, v136: T, v137: T, v138: T, v139: T, v140: T, v141: T, v142: T, v143: T, v144: T, v145: T, v146: T, v147: T, v148: T, v149: T, v150: T, v151: T, v152: T, v153: T, v154: T, v155: T, v156: T, v157: T, v158: T, v159: T, v160: T, v161: T, v162: T, v163: T, v164: T, v165: T, v166: T, v167: T, v168: T, v169: T, v170: T, v171: T, v172: T, v173: T, v174: T, v175: T, v176: T, v177: T, v178: T, v179: T, v180: T, v181: T, v182: T, v183: T, v184: T, v185: T, v186: T, v187: T, v188: T, v189: T, v190: T, v191: T, v192: T, v193: T, v194: T, v195: T, v196: T, v197: T, v198: T, v199: T, v200: T, v201: T, v202: T, v203: T, v204: T, v205: T, v206: T, v207: T, v208: T, v209: T, v210: T, v211: T, v212: T, v213: T, v214: T, v215: T, v216: T, v217: T, v218: T, v219: T, v220: T, v221: T, v222: T, v223: T, v224: T, v225: T, v226: T, v227: T, v228: T, v229: T, v230: T, v231: T, v232: T, v233: T, v234: T, v235: T, v236: T, v237: T, v238: T, v239: T, v240: T, v241: T, v242: T, v243: T, v244: T, v245: T, v246: T, v247: T, v248: T, v249: T, v250: T, v251: T, v252: T, v253: T, v254: T, v255: T, v256: T }
+pub struct G1[T] { x: G0[(T, T)] }
+pub struct G2[T] { x: G1[(T, T)] }
+pub struct G3[T] { x: G2[(T, T)] }
+pub struct G4[T] { x: G3[(T, T)] }
+pub struct G5[T] { x: G4[(T, T)] }
+pub struct G6[T] { x: G5[(T, T)] }
+pub struct G7[T] { x: G6[(T, T)] }
+pub struct G8[T] { x: G7[(T, T)] }
+pub struct G9[T] { x: G8[(T, T)] }
+pub struct G10[T] { x: G9[(T, T)] }
+pub struct H { g: G10[U8] }
+pub struct Other { a: U32, b: F64 }
+
+rt fn pick(h: H, x: F32) -> F32 { x }
+pub flow keep(x: F32 at sample, h: H at init) -> F32 at sample {
+    let hh = h
+    pick(hh, x)
+}

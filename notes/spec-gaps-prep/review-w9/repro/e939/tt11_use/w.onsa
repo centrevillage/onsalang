@@ -1,0 +1,14 @@
+pub struct G0[T] { v: T }
+pub struct G1[T] { x: G0[(T, T)], y: G0[Option[T]] }
+pub struct G2[T] { x: G1[(T, T)], y: G1[Option[T]] }
+pub struct G3[T] { x: G2[(T, T)], y: G2[Option[T]] }
+pub struct G4[T] { x: G3[(T, T)], y: G3[Option[T]] }
+pub struct G5[T] { x: G4[(T, T)], y: G4[Option[T]] }
+pub struct G6[T] { x: G5[(T, T)], y: G5[Option[T]] }
+pub struct G7[T] { x: G6[(T, T)], y: G6[Option[T]] }
+pub struct G8[T] { x: G7[(T, T)], y: G7[Option[T]] }
+pub struct G9[T] { x: G8[(T, T)], y: G8[Option[T]] }
+pub struct G10[T] { x: G9[(T, T)], y: G9[Option[T]] }
+pub struct G11[T] { x: G10[(T, T)], y: G10[Option[T]] }
+pub struct H { g: G11[U8] }
+pub fn f(h: H) -> U8 { 0 }

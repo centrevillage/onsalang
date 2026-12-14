@@ -1,0 +1,4 @@
+@mem(ram)
+const SINE: [F32; 8] = [0.0, 0.7071, 1.0, 0.7071, 0.0, -0.7071, -1.0, -0.7071]
+@export
+pub rt fn look(i: U32) -> F32 { SINE[i % 8] }

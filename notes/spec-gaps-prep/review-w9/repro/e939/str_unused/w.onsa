@@ -1,0 +1,3 @@
+pub struct S { name: Str, x: U8 }
+pub struct Q { b: Buf[F32], x: U8 }
+pub struct Other { a: U32 }
