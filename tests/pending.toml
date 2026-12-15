@@ -357,13 +357,6 @@ reasons = ["S-713", "S-329"]
 until = "W9-12"
 note = "定数式の中の `Rg::[F32, 4].CAP` に演算が続く長さと const 引数。演算を含む長さと const 引数は今 E0200（types/array_length_operations_fine.onsa と同じ待ち）"
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/types/type_args_const_in_const_length.onsa"
-reasons = ["S-713", "S-329"]
-until = "W9-12"
-note = "初期化式に `Rg::[F32, 4].CAP` を書いた定数を長さに使う形。計算した定数の長さは今 E0200"
-
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 [[pending]]
 kind = "test-case"
@@ -457,13 +450,6 @@ target = "tests/spec/negative/const_par_eval.onsa"
 reasons = ["S-1177", "S-1352"]
 until = "W9-11"
 note = "(W9-11 E5) `const` の初期化式の `par` の評価（panic の E0419、要素の葉の数え）。今は E0200（`par` in the initializer of a `const`、W8-12 が入れた門）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_cycle_length_silent.onsa"
-reasons = ["S-173", "R-500"]
-until = "W9-12"
-note = "W9-03 U2b: 関数を経る循環の定数を読む長さは黙る。今は計算した長さの E0200（`ComputedArrayLengths`）が出る。W9-12 が外す"
 
 [[pending]]
 kind = "test-case"

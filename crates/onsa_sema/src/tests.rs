@@ -183,7 +183,7 @@ fn const_needs_name_the_reader_and_the_kind_of_edge() {
         fn arg(r: Ring[M]) -> F32 { r.xs[0] }\n\
         const K: [F32; M] = [0.0; 4]\n",
     );
-    assert_eq!(codes(&a), [Code::E0200; 4]);
+    assert!(codes(&a).is_empty());
     assert_eq!(a.needs.len(), 4);
     for (name, through) in [("sig", Use), ("body", Use), ("arg", Use), ("K", Declaration)] {
         let n = a.needs.iter().find(|n| n.by == def(&a, name)).unwrap();
@@ -268,7 +268,7 @@ fn const_needs_key_the_closed_arguments_of_an_impl() {
          type R4 = Rg[[F32; 2], 4]\n\
          type Four = [F32; R4.CAP]\n",
     );
-    assert_eq!(codes(&a), [Code::E0200]);
+    assert!(codes(&a).is_empty());
     assert_eq!(a.needs.len(), 1);
     let n = &a.needs[0];
     assert_eq!(n.by, def(&a, "Four"));

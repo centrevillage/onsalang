@@ -32,7 +32,10 @@ pub use ir::*;
 pub use item_graph::{EvalRoots, ItemGraph};
 pub use layout::{FieldLayout, FlowLayout, RecordLayout, TyFacts, flow_layout, record_extent, size_align};
 pub use lower::flow::{FlowFns, FlowMeta};
-pub use lower::{GenericArg, LowerFailure, LowerOptions, SoftFor, after_evaluation, lower, lower_with};
+pub use lower::{
+    Fragment, GenericArg, LowerFailure, LowerOptions, RootOutcome, SoftFor, after_evaluation, lower, lower_roots,
+    lower_with,
+};
 pub use names::mangle;
 pub use onsa_sema::def::{ParamInfo, ParamKey, ParamKind, ParamNumber};
 pub use onsa_sema::flow_names::FixedField;

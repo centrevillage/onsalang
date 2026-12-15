@@ -308,13 +308,16 @@ impl<'p> Sema<'p> {
         Some(Some(foreign::report(RowId::RateAsType, cx.text, whole, vec![Fix::new(title, edits)])))
     }
 
-    fn const_reader(&self, by: DefId) -> (DefId, crate::Through) {
+    fn const_reader(&self, by: DefId) -> Option<(DefId, crate::Through)> {
+        if matches!(self.a.def(by).kind, DefKind::Flow(_)) {
+            return None;
+        }
         let declaration = !self.flat.is_empty()
             && matches!(
                 self.a.def(by).kind,
                 DefKind::Const(_) | DefKind::Struct(_) | DefKind::Enum(_) | DefKind::Alias(_)
             );
-        (by, if declaration { crate::Through::Declaration } else { crate::Through::Use })
+        Some((by, if declaration { crate::Through::Declaration } else { crate::Through::Use }))
     }
 
     /// One type argument (S-24). `expect_const`: `Some(true)` for a `const`
@@ -483,6 +486,7 @@ impl<'p> Sema<'p> {
                         if !args.is_empty() {
                             return arity_err(self, 0);
                         }
+                        self.a.alias_reads.entry(cx.def).or_default().push(d);
                         self.alias_ty(d)
                     }
                     // An opaque type of an `extern` block, whose kind is a type.

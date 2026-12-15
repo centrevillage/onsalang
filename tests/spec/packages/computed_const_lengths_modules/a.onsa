@@ -1,0 +1,17 @@
+// A module that reads the module after it in the order of the names. `WIDTH` is computed through `pad_total`, whose signature has the
+// length `BASE` of the other module: 3 + 1 (the total of a `Pad`) + 3 (`BASE`) = 7.
+use z.{BASE, Pad, pad_total}
+
+pub const WIDTH: U32 = pad_total(Pad { data: [0.0; 3] }) + BASE
+
+pub fn wide(x: [F32; WIDTH]) -> U32 {
+  x.len()
+}
+
+pub struct Shelf {
+  slots: [U32; WIDTH],
+}
+
+pub fn empty_shelf() -> Shelf {
+  Shelf { slots: [0; 7] }
+}

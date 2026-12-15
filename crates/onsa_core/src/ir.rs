@@ -423,6 +423,8 @@ pub struct Module {
     pub tys: Types,
     pub types: Vec<TypeDef>,
     pub consts: Vec<ConstDef>,
+    /// Root values from earlier rounds, indexed after monomorphization.
+    pub given: BTreeMap<ConstId, u32>,
     pub fns: Vec<FnDef>,
     /// Dependencies just after lowering, including any extension for soft.
     /// Folding and the rewrite after evaluation do not update this graph.

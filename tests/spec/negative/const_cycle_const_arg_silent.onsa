@@ -1,0 +1,87 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§4.5", "§18.1"]
+
+// W9-12 U2a2/t, S-734, S-173 (A′), K-05 (the supplement K1). A constant whose initializer reads itself, directly or through other constants, is
+// E0312 (one for each collection, at the first constant) and is not evaluated, so it has an error value; a length and a const argument that reads
+// it has no diagnostic of its own (spec §6.6: "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）"; §4.5: "初期化式が
+// 循環すると E0312（§6.6）"). const_cycle_length_silent.onsa has the cycles that go through a function and the lengths of arrays;
+// here the cycles are of constants alone, and the places include the const argument of a struct, of an alias and of a field, and the
+// declared type of a constant, in the signature and in the body. A constant that reads a cycle is silent as well (`READS_ALONE`, and a length that reads
+// that constant). The readers have no marker. This version reports E0200 for the length that it does not evaluate (W9-12).
+
+const ALONE: U32 = ALONE + 1   //~ E0312
+
+const PAIR_A: U32 = PAIR_B   //~ E0312
+
+const PAIR_B: U32 = PAIR_A * 2
+
+const RING_A: U32 = RING_B + 1   //~ E0312
+
+const RING_B: U32 = RING_C + 1
+
+const RING_C: U32 = RING_A + 1
+
+const READS_ALONE: U32 = ALONE * 2
+
+pub struct Line[const N: U32] {
+  a: [F32; N],
+}
+
+// ---------------------------------------------------------------- const arguments
+
+pub fn argument_alone(l: Line[ALONE]) -> U32 {
+  1
+}
+
+pub fn result_of_a_pair() -> Line[PAIR_B] {
+  Line { a: [0.0; 3] }
+}
+
+pub fn argument_of_a_ring(l: Line[RING_C]) -> U32 {
+  1
+}
+
+pub fn argument_of_a_reader(l: Line[READS_ALONE]) -> U32 {
+  1
+}
+
+type Strip = Line[PAIR_A]
+
+pub struct Holder {
+  strip: Line[RING_B],
+  more: Line[READS_ALONE],
+}
+
+const TABLE: Line[ALONE] = Line { a: [0.0; 3] }
+
+pub fn in_a_body() -> U32 {
+  let l: Line[PAIR_B] = Line { a: [0.0; 3] }
+  l.a.len()
+}
+
+// ---------------------------------------------------------------------- lengths
+
+pub fn length_alone(x: [F32; ALONE]) -> F32 {
+  1.0
+}
+
+pub fn length_of_a_pair() -> [F32; PAIR_A] {
+  [0.0; 3]
+}
+
+pub fn length_of_a_ring(x: [F32; RING_A]) -> F32 {
+  1.0
+}
+
+pub fn length_of_a_reader(x: [F32; READS_ALONE]) -> F32 {
+  1.0
+}
+
+pub fn repeat_of_a_ring() -> U32 {
+  let z: F32 = 0.0
+  let b = [z; RING_B]
+  b.len()
+}
+
+const TABLE_OF_A_PAIR: [F32; PAIR_B] = [0.0; 3]

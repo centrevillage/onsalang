@@ -272,6 +272,18 @@ pub struct Analysis {
     pub needs: Vec<Need>,
     #[serde(skip)]
     inputs: ConstInputs,
+    /// Current type numbers of the closed instances read in this round.
+    #[serde(skip)]
+    pub const_args: HashMap<ConstKey, Vec<TyId>>,
+    /// Earlier roots read again, for lowering to reuse their values.
+    #[serde(skip)]
+    pub given: HashMap<DefId, Vec<(Vec<TyId>, u32)>>,
+    /// Alias references lost on expansion, for the provenance of a wait.
+    #[serde(skip)]
+    alias_reads: HashMap<DefId, Vec<DefId>>,
+    /// Modules in an import cycle already reported as E0310 (§18.1).
+    #[serde(skip)]
+    import_cycles: HashSet<ModId>,
     pub modules: Modules,
     pub defs: Vec<Def>,
     /// The declarations of effects ([`Def::declares_effect`]) of each name,

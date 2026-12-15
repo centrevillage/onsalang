@@ -26,12 +26,15 @@ pub type NeedIdx = usize;
 /// A definition held by an error alone has no entry in keys.
 pub struct Held {
     pub defs: HashSet<DefId>,
+    /// Direct steps to the pending reads, for positions and notes (§18.1).
+    pub via: HashMap<DefId, BTreeSet<DefId>>,
     pub keys: HashMap<DefId, BTreeSet<NeedIdx>>,
 }
 
 #[derive(Default)]
 struct Reach {
     unread: bool,
+    via: BTreeSet<DefId>,
     keys: BTreeSet<NeedIdx>,
 }
 
@@ -39,6 +42,7 @@ impl Reach {
     fn include(&mut self, held: &Held, id: DefId) {
         self.unread |= held.defs.contains(&id);
         if let Some(keys) = held.keys.get(&id) {
+            self.via.insert(id);
             self.keys.extend(keys);
         }
     }
@@ -53,7 +57,7 @@ impl Analysis {
     /// ([`BodyInfo::read_unread`]), and an rt function an E0903 held back
     /// may be reported in ([`Self::rt_held`]).
     pub fn unread_users(&self, pkg: &Package, files: &[FileId]) -> Vec<Span> {
-        let held = self.held();
+        let held = self.reached(false);
         let rt_held = self.rt_held(pkg);
         let mut out = Vec::new();
         for (i, def) in self.defs.iter().enumerate().filter(|(_, d)| files.contains(&d.span.file)) {
@@ -74,9 +78,13 @@ impl Analysis {
     /// [`Ty::Error`], the type of an alias that read a held name
     /// ([`Self::held_alias_types`]) or a def it reaches. A fixed point: each
     /// round adds a def or a read to a def, or ends. Each read travels
-    /// at most as many edges as there are defs. A body alone is a final
-    /// user (X-3); only its pending reads propagate to further users.
+    /// at most as many edges as there are defs. For unread_users a body
+    /// alone is a final user (X-3); for fragments it stops callers too.
     pub fn held(&self) -> Held {
+        self.reached(true)
+    }
+
+    fn reached(&self, fragment: bool) -> Held {
         let defs = (0..self.defs.len() as u32)
             .map(DefId)
             .filter(|&id| {
@@ -87,12 +95,21 @@ impl Analysis {
                     || self.modules.unread_members(id, self.def(id))
             })
             .collect();
-        let mut held = Held { defs, keys: HashMap::default() };
+        let mut held = Held { defs, keys: HashMap::default(), via: HashMap::default() };
         for (i, n) in self.needs.iter().enumerate() {
             held.defs.insert(n.by);
             if !self.held_error(n.by, true) {
                 held.keys.entry(n.by).or_default().insert(i);
             }
+        }
+        if fragment {
+            // E0310 is on a use, not on the constants. Their initializers
+            // can refer back to one another even through functions.
+            held.defs.extend(
+                (0..self.defs.len() as u32)
+                    .map(DefId)
+                    .filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)),
+            );
         }
         loop {
             let mut memo = self.held_alias_types();
@@ -103,17 +120,31 @@ impl Analysis {
                 for t in self.declared_types(id) {
                     self.ty_reaches(t, &held, &mut memo, &mut r);
                 }
+                if fragment {
+                    for &alias in self.alias_reads.get(&id).into_iter().flatten() {
+                        r.include(&held, alias);
+                    }
+                }
                 let declared = r.unread;
                 if let Some((b, complete)) = self.held_body(id) {
                     self.body_reaches(b, &held, &mut memo, &mut r);
                     if !complete || b.read_unread || r.unread {
-                        users.push(id);
+                        // For lowering, even a body held by an error alone
+                        // must stop all its transitive callers.
+                        if fragment {
+                            more.push((id, BTreeSet::new()));
+                        } else {
+                            users.push(id);
+                        }
                     }
                 }
                 if !r.keys.is_empty() && self.held_error(id, held.keys.contains_key(&id)) {
                     r.keys.clear();
                 }
                 if declared || !r.keys.is_empty() {
+                    if fragment && !r.keys.is_empty() {
+                        held.via.insert(id, r.via);
+                    }
                     more.push((id, r.keys));
                 }
             }
@@ -141,11 +172,17 @@ impl Analysis {
             .or_else(|| self.flows.get(&id).map(|f| (&f.body, f.complete && f.body.complete)))
     }
 
+    fn const_in_import_cycle(&self, id: DefId) -> bool {
+        let d = self.def(id);
+        matches!(d.kind, DefKind::Const(_)) && self.import_cycles.contains(&d.module)
+    }
+
     fn held_error(&self, id: DefId, waiting: bool) -> bool {
-        // A pending read still reports E0200 and may stop its own body.
+        // A pending read can stop its own body without a diagnostic.
         self.failed.contains_key(&id)
-            || !(waiting && self.failures.only_pending(id))
-                && (self.failures.failed(id) || self.held_body(id).is_some_and(|(_, complete)| !complete))
+            || self.failures.failed(id)
+            || self.const_in_import_cycle(id)
+            || !waiting && self.held_body(id).is_some_and(|(_, complete)| !complete)
     }
 
     /// An rt function whose calls are not all edges of the rt recursion: the
@@ -237,6 +274,7 @@ impl Analysis {
         let r = &memo[&ty];
         out.unread |= r.unread;
         out.keys.extend(&r.keys);
+        out.via.extend(&r.via);
     }
 
     /// The types of expressions and locals and the definitions referenced.

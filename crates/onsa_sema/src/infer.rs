@@ -271,21 +271,17 @@ impl Infer {
             return Ok(());
         }
         match (a, b) {
-            (Len::Var(i), Len::Const(n)) | (Len::Const(n), Len::Var(i)) => {
-                let t = types.intern(Ty::ConstVal(n));
-                self.set_bound(i, t, cause);
-                Ok(())
-            }
-            // A const parameter of the body passed on to another generic (R-150).
-            (Len::Var(i), Len::Param(p)) | (Len::Param(p), Len::Var(i)) => {
-                let t = types.intern(Ty::Param(p));
-                self.set_bound(i, t, cause);
-                Ok(())
-            }
-            (Len::Var(i), Len::Var(j)) => {
-                let t = types.intern(Ty::Var(j));
-                self.set_bound(i, t, cause);
-                Ok(())
+            // A variable for an unknown const argument can already be
+            // bound to Error (§18.1). Unify as types so that it absorbs
+            // the other variable instead of losing that binding (E0406).
+            (Len::Var(i), other) | (other, Len::Var(i)) => {
+                let x = types.intern(Ty::Var(i));
+                let y = types.intern(match other {
+                    Len::Const(n) => Ty::ConstVal(n),
+                    Len::Param(p) => Ty::Param(p),
+                    Len::Var(j) => Ty::Var(j),
+                });
+                self.unify(types, x, y, cause)
             }
             _ => Err(Mismatch::Types),
         }

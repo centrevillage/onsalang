@@ -1,0 +1,16 @@
+// The module that the others read, and that comes last in the order of the names. `BASE` is computed (3), the field of `Pad`
+// has it as its length, and `pad_total` has a `Pad` in its signature.
+
+pub fn three() -> U32 {
+  3
+}
+
+pub const BASE: U32 = three()
+
+pub struct Pad {
+  data: [F32; BASE],
+}
+
+pub fn pad_total(p: Pad) -> U32 {
+  p.data.len() + 1
+}

@@ -501,7 +501,7 @@ impl<'a> Checker<'a> {
     /// knows the errors of the headings ([`crate::constarg::ConstErr::unheld`]).
     pub(crate) fn const_expr(&mut self, e: ExprId) -> Result<(crate::constarg::ConstU32, Option<DefId>), Unheld> {
         let cx = crate::constarg::ConstCx {
-            reader: (self.def, crate::Through::Use),
+            reader: self.flow.is_none().then_some((self.def, crate::Through::Use)),
             m: self.m,
             ast: self.ast,
             text: self.text,

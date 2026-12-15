@@ -11,7 +11,10 @@ use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports
 /// Keep the original module for all reads
 /// until the interpreter has finished. For now the values go back into
 /// Core as literal trees.
-pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>)) -> Vec<Diagnostic> {
+pub fn evaluate(
+    module: &mut Module,
+    (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>),
+) -> (Vec<bool>, Vec<Diagnostic>) {
     let (uses, blocked) = module.graph.unsupported_in(onsa_core::EvalRoots::Consts, supports);
     for (p, at) in uses {
         let u = unsupported_at(p, at);
@@ -37,11 +40,22 @@ pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, 
             *interp.consts[i].borrow_mut() = ConstState::Failed;
             continue;
         }
-        match interp.eval_const(id) {
+        let result = if let Some(&v) = module.given.get(&id) {
+            let slot = crate::slot(Value::U32(v));
+            *interp.consts[i].borrow_mut() = ConstState::Done(slot.clone());
+            Ok(slot)
+        } else {
+            interp.eval_const(id)
+        };
+        failed[i] = result.is_err();
+        match result {
             Err(Failure::Upstream(_)) => {}
             Ok(slot) => match value_to_expr(module, &slot.borrow(), c.ty, span) {
                 Some(e) => values.push((i, e)),
-                None => diagnostics.push(Feature::ConstInitializer.diagnostic(Stage::Build, span, &[])),
+                None => {
+                    failed[i] = true;
+                    diagnostics.push(Feature::ConstInitializer.diagnostic(Stage::Build, span, &[]));
+                }
             },
             Err(Failure::Panic(p)) => diagnostics.push(Diagnostic::new(
                 Stage::Build,
@@ -64,7 +78,7 @@ pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, 
     for (i, e) in values {
         module.consts[i].init = e;
     }
-    diagnostics
+    (failed, diagnostics)
 }
 
 /// A literal / aggregate expression with the value `v`.

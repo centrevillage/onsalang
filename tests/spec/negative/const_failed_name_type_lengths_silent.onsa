@@ -1,0 +1,108 @@
+// onsa.toml
+// [test]
+// spec = ["§18.1", "§4.5", "§6.6"]
+
+// W9-12 U2a2/t, R-330, R-500 (2), K-05 (the supplement K1). A constant whose own unit fails at the names stage (E0302: a name that is not
+// found in the initializer, in the declared type or in a call) or at the types stage (E0401: the initializer is not a `U32`) has no
+// value, and a length or a const argument that reads it has no diagnostic of its own (spec §18.1: "読めなかった部分は誤りの型として扱い、
+// それを使う側には診断を出さない"; §4.5: the length reads the value of the constant, which the failed unit does not give). The only
+// diagnostics are the ones of the failed constants, at their own units (a marker each). A constant that only reads a failed one
+// (`READS_MISMATCH`) has no diagnostic either, and is as failed as the one that it reads when it is a length. Every place of a type reads
+// them without a marker: the signature (an argument and a result), the body (an annotation and the repeat count of a literal), the field
+// of a struct, the const argument of a struct and of an alias, an alias, and the declared type of a constant. A constant that is fine but
+// of another type (`WRONG_INT`, an `I32`) is the contrast: that length has its own E0401. The failures of the evaluation (E0419) are in
+// const_failed_eval_lengths_silent.onsa, which is a later stage and so another file (§18.1).
+
+const NAMELESS: U32 = zz   //~ E0302
+
+const BAD_TYPE: Nope = 3   //~ E0302
+
+const CALLS_NOWHERE: U32 = nowhere(1)   //~ E0302
+
+const MISMATCH: U32 = true   //~ E0401
+
+const FLOATY: U32 = 1.5   //~ E0401
+
+const READS_MISMATCH: U32 = MISMATCH + 1
+
+const READS_NAMELESS: U32 = NAMELESS * 2
+
+const WRONG_INT: I32 = 3
+
+pub struct Line[const N: U32] {
+  a: [F32; N],
+}
+
+// ------------------------------------------------------------------ the signature
+
+pub fn argument_with_a_name_error(x: [F32; NAMELESS]) -> F32 {
+  1.0
+}
+
+pub fn argument_with_a_type_error(x: [F32; MISMATCH]) -> F32 {
+  1.0
+}
+
+pub fn result_with_a_bad_type() -> [F32; BAD_TYPE] {
+  [0.0; 3]
+}
+
+pub fn result_with_a_call_error() -> [F32; CALLS_NOWHERE] {
+  [0.0; 3]
+}
+
+pub fn argument_with_a_float() -> [F32; FLOATY] {
+  [0.0; 3]
+}
+
+pub fn argument_that_reads_a_failed_one(x: [F32; READS_MISMATCH]) -> F32 {
+  1.0
+}
+
+pub fn const_argument_with_a_failed_one(l: Line[NAMELESS]) -> U32 {
+  1
+}
+
+pub fn const_argument_that_reads_a_failed_one(l: Line[READS_NAMELESS]) -> U32 {
+  1
+}
+
+// ----------------------------------------------------------------------- the body
+
+pub fn annotation_with_a_failed_one() -> U32 {
+  let a: [F32; MISMATCH] = [0.0; 3]
+  a.len()
+}
+
+pub fn repeat_with_a_failed_one() -> U32 {
+  let z: F32 = 0.0
+  let b = [z; BAD_TYPE]
+  b.len()
+}
+
+pub fn repeat_that_reads_a_failed_one() -> U32 {
+  let z: F32 = 0.0
+  let b = [z; READS_NAMELESS]
+  b.len()
+}
+
+// -------------------------------------------- a struct, an alias and a constant
+
+pub struct Frame {
+  data: [F32; MISMATCH],
+  more: Line[CALLS_NOWHERE],
+}
+
+type Window = [F32; BAD_TYPE]
+
+type Strip = Line[FLOATY]
+
+const TABLE: [F32; NAMELESS] = [0.0; 3]
+
+const TABLE_OF_A_READER: [F32; READS_MISMATCH] = [0.0; 3]
+
+// ------------------------------------------------ the contrast: a length of its own error
+
+pub fn a_constant_of_another_type(x: [F32; WRONG_INT]) -> F32 {   //~ E0401
+  1.0
+}

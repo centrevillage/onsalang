@@ -1,0 +1,77 @@
+// onsa.toml
+// [test]
+// spec = ["§4.4", "§4.5", "§6.6", "§18.1"]
+
+// W9-12 U2a2/t, S-744, S-734, K-05 (the supplement K1). The length and the const argument of the declared type of a constant read a constant
+// whose initializer reads the first one back: the cycle goes through the declared type of a constant, so it is E0311 and not the E0312 of
+// initializers that read each other (spec §4.5: "長さと const 引数が読む定数の宣言の型を通って戻る循環は E0311（§4.4）"; §4.4: "固定長配列の長さと
+// const 引数が読む定数は、その定数の宣言の型を辿る"; §6.6: "定数の宣言の型が長さで自分に戻る循環は E0311"). The cycles of cycle_type_const.onsa and
+// cycle_type_const_later.onsa have an initializer that is a literal, so the way back is the type alone; here the way back goes through the
+// initializer too (`L` is `K.len()`). One diagnostic for each collection of declarations that reach each other, at the name of the first
+// of them in the source (§18.1: a type is the place when it is written before the constants, as in cycle_type_const_later.onsa), and the
+// unit of a constant that is in the collection stops there. The declarations that only use them have no diagnostic (the last functions). The cycles that go through a function are in const_type_cycle_through_fn.onsa
+// (the provisional reading of S-1350). This version reports E0200 for the length that it does not evaluate (W9-12).
+
+pub struct Line[const N: U32] {
+  a: [F32; N],
+}
+
+// The constant first: the length of its type is a constant that reads it.
+const K1: [F32; L1] = [0.0; 4]   //~ E0311
+
+const L1: U32 = K1.len()
+
+// The type first, as an alias: the alias, the constant that reads the length and the constant of that type.
+type A2 = [F32; L2]   //~ E0311
+
+const K2: A2 = [0.0; 4]
+
+const L2: U32 = K2.len()
+
+// A const argument: the type of the constant has the const argument that the other constant is.
+const K3: Line[L3] = Line { a: [0.0; 4] }   //~ E0311
+
+const L3: U32 = K3.a.len()
+
+// The type first, as a struct, whose field has the length.
+pub struct Holder {   //~ E0311
+  a: [F32; L4],
+}
+
+const K4: Holder = Holder { a: [0.0; 4] }
+
+const L4: U32 = K4.a.len()
+
+// Two constants between the type of one and the initializer that reads it.
+const K5: [F32; L5] = [0.0; 4]   //~ E0311
+
+const L5: U32 = M5 + 1
+
+const M5: U32 = K5.len()
+
+// Outside the collections: the declarations that use a declaration of a collection get no diagnostic, and take it as an error type or an error
+// value (§18.1: "集まりの外からそれらを使う宣言には出さず、誤りの型・誤りの値として扱う").
+pub fn reads_a_length(x: [F32; L1]) -> F32 {
+  1.0
+}
+
+pub fn reads_an_alias(x: A2) -> F32 {
+  1.0
+}
+
+pub fn reads_a_const_argument(l: Line[L3]) -> U32 {
+  1
+}
+
+pub fn reads_a_struct(h: Holder) -> U32 {
+  1
+}
+
+pub fn reads_a_middle_one() -> [F32; M5] {
+  [0.0; 4]
+}
+
+// A constant that is not in a collection, with a literal: no diagnostic.
+const FINE_LEN: U32 = 4
+
+const FINE: [F32; FINE_LEN] = [0.0; 4]

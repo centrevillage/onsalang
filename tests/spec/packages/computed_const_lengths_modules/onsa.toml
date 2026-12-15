@@ -1,0 +1,3 @@
+[package]
+name = "computed_const_lengths_modules"
+edition = "2026"

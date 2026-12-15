@@ -1,0 +1,123 @@
+// onsa.toml
+// [test]
+// spec = ["§18.1", "§6.6", "§4.5", "§3.4"]
+
+// W9-12 U2a2/t, R-330, R-500 (2), K-05 (the supplement K1). A constant whose initializer panics when the compile-time evaluation runs it
+// (E0419, at the initializer: an overflow, a division by zero, a `panic` in a function) has no value, and a length or a const argument that
+// reads it has no diagnostic of its own (spec §6.6: "コンパイル時の評価が panic すると、その式の位置で E0419"; §18.1: the use of a failed part gets
+// no diagnostic). The E0419 is reported once at the constant, however many lengths read it. A constant that only reads a failed one
+// (`READS_UNDER`, `READS_VIA_A_FUNCTION`) has no diagnostic either, and it is as failed as the one that it reads where it is a length. The
+// evaluation is a later stage than the names and the types, so the failures of the earlier stages (E0302, E0401) are in
+// const_failed_name_type_lengths_silent.onsa and not in this file (§18.1). The lines without a marker read them, in every place of a
+// type: the signature, the body, the field of a struct, the const argument, an alias and the declared type of a constant.
+
+const ZERO: U32 = 0
+
+const UNDER: U32 = ZERO - 1   //~ E0419
+
+const DIVIDED: U32 = 10 / ZERO   //~ E0419
+
+fn give_up(n: U32) -> U32 {
+  if n > 3 {
+    panic("too big")
+  } else {
+    n
+  }
+}
+
+const GIVES_UP: U32 = give_up(9)   //~ E0419
+
+const FINE: U32 = give_up(2)
+
+fn twice(x: U32) -> U32 {
+  x * 2
+}
+
+const READS_UNDER: U32 = UNDER + 1
+
+const READS_VIA_A_FUNCTION: U32 = twice(DIVIDED)
+
+const READS_A_READER: U32 = READS_UNDER * 2
+
+pub struct Line[const N: U32] {
+  a: [F32; N],
+}
+
+// ------------------------------------------------------------------ the signature
+
+pub fn argument_with_a_subtraction(x: [F32; UNDER]) -> F32 {
+  1.0
+}
+
+pub fn result_with_a_division() -> [F32; DIVIDED] {
+  [0.0; 3]
+}
+
+pub fn argument_with_a_panic(x: [F32; GIVES_UP]) -> F32 {
+  1.0
+}
+
+pub fn argument_that_reads_a_failed_one(x: [F32; READS_UNDER]) -> F32 {
+  1.0
+}
+
+pub fn argument_that_reads_through_a_function(x: [F32; READS_VIA_A_FUNCTION]) -> F32 {
+  1.0
+}
+
+pub fn argument_that_reads_a_reader(x: [F32; READS_A_READER]) -> F32 {
+  1.0
+}
+
+pub fn const_argument_with_a_failed_one(l: Line[UNDER]) -> U32 {
+  1
+}
+
+pub fn const_argument_that_reads_a_failed_one(l: Line[READS_VIA_A_FUNCTION]) -> U32 {
+  1
+}
+
+// ----------------------------------------------------------------------- the body
+
+pub fn annotation_with_a_failed_one() -> U32 {
+  let a: [F32; DIVIDED] = [0.0; 3]
+  a.len()
+}
+
+pub fn repeat_with_a_failed_one() -> U32 {
+  let z: F32 = 0.0
+  let b = [z; GIVES_UP]
+  b.len()
+}
+
+pub fn repeat_that_reads_a_failed_one() -> U32 {
+  let z: F32 = 0.0
+  let b = [z; READS_UNDER]
+  b.len()
+}
+
+// ----------------------------------------------- a struct, an alias and a constant
+
+pub struct Frame {
+  data: [F32; UNDER],
+  more: Line[GIVES_UP],
+}
+
+type Window = [F32; DIVIDED]
+
+type Strip = Line[READS_UNDER]
+
+const TABLE: [F32; UNDER] = [0.0; 3]
+
+const TABLE_OF_A_READER: [F32; READS_VIA_A_FUNCTION] = [0.0; 3]
+
+// ----------------------------- the lengths of a constant that does not panic, for contrast
+
+pub fn the_fine_one(x: [F32; FINE]) -> U32 {
+  x.len()
+}
+
+pub fn read_fine() -> U32 {
+  let a: [F32; FINE] = [0.0; 2]
+  a.len()
+}

@@ -78,6 +78,7 @@ impl Lowerer<'_> {
     /// it is new: the one way to it, which fails as its first use did if it
     /// holds a type lowering does not lower.
     pub(crate) fn named_ty(&mut self, d: DefId, gargs: Vec<GenericArg>, span: Span) -> R<TypeId> {
+        self.available(d, span)?;
         let id = self.type_id(d, gargs, span)?;
         match self.bad_types.get(&id) {
             Some(&bad) => Err(bad.fail(self, span)),

@@ -303,6 +303,7 @@ fn small_module() -> Module {
             ty("O", TypeDefKind::Opaque),
         ],
         consts: vec![],
+        given: Default::default(),
         fns: vec![],
         messages: vec![],
         flows: vec![],

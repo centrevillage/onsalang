@@ -152,7 +152,8 @@ impl From<Diagnostic> for ConstErr {
 /// (a body's, or [`crate::names::body::const_names`]'; §15.1, D-15): of its
 /// names, its chains held as an error and its type arguments.
 pub(crate) struct ConstCx<'r> {
-    pub reader: (DefId, Through),
+    /// None for a flow reader. B4 で外す。
+    pub reader: Option<(DefId, Through)>,
     pub m: ModId,
     pub ast: &'r Ast,
     pub text: &'r str,
@@ -174,7 +175,7 @@ pub(crate) fn expr(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<(ConstU3
 /// when it is held as an error), as [`expr`] reads a chain of names.
 pub(crate) fn path(
     a: &mut Analysis,
-    reader: (DefId, Through),
+    reader: Option<(DefId, Through)>,
     at: (ModId, &Ast, &str),
     records: Option<&[PathRes]>,
     path: &Path,
@@ -323,7 +324,7 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
 /// names stage passes (its E0308).
 fn chain(
     a: &mut Analysis,
-    reader: (DefId, Through),
+    reader: Option<(DefId, Through)>,
     (m, ast, text): (ModId, &Ast, &str),
     records: &[PathRes],
     len: usize,
@@ -412,7 +413,7 @@ fn int_literal(value: u64, shown: String, span: Span) -> Result<Got, Diagnostic>
 /// ([`impl_args`]; `head` is the first name).
 pub(crate) fn of_entity(
     a: &mut Analysis,
-    reader: (DefId, Through),
+    reader: Option<(DefId, Through)>,
     (m, ast, text): (ModId, &Ast, &str),
     (entity, owner): (Entity, Option<TyId>),
     (head, span): (&str, Span),
@@ -444,7 +445,7 @@ pub(crate) fn unread(a: &Analysis, d: DefId) -> bool {
 /// [`of_entity`] of the constant `d` (`def`, `c`), whose value is read.
 fn value_of(
     a: &mut Analysis,
-    reader: (DefId, Through),
+    reader: Option<(DefId, Through)>,
     (m, ast): (ModId, &Ast),
     (d, def, c): (DefId, &crate::def::Def, &crate::def::ConstDef),
     owner: Option<TyId>,
@@ -487,11 +488,11 @@ fn value_of(
     read_value(a, reader, d, &given, c.int_value.or(of_param), found, span).map(Some)
 }
 
-/// The one source of a value in a type position. Until the driver resolves
-/// needs, a missing input still gives the reader its usual E0200.
+/// The one source of a value in a type position. A pending read and a
+/// failed read both hold their users back (§18.1).
 fn read_value(
     a: &mut Analysis,
-    (by, through): (DefId, Through),
+    reader: Option<(DefId, Through)>,
     def: DefId,
     args: &[TyId],
     literal: Option<u64>,
@@ -510,17 +511,24 @@ fn read_value(
             .into()
         });
     }
+    let Some((by, through)) = reader else {
+        return Err(ConstErr::Uncomputed(
+            onsa_diag::unsupported::Feature::ComputedArrayLengths.diagnostic(Stage::Types, span, &[]).with_found(found),
+        ));
+    };
     let key = ConstKey { def, args: args.iter().map(|&t| TyKey::of(&a.types, t, span)).collect() };
     match a.inputs.get(&key) {
-        Some(Given::U32(v)) => Ok(*v),
+        Some(Given::U32(v)) => {
+            if a.const_args.insert(key, args.to_vec()).is_none() {
+                a.given.entry(def).or_default().push((args.to_vec(), *v));
+            }
+            Ok(*v)
+        }
         Some(Given::Failed) => Err(ConstErr::Unknown),
         None => {
+            a.const_args.insert(key.clone(), args.to_vec());
             a.needs.push(Need { key, by, through });
-            Err(ConstErr::Uncomputed(
-                onsa_diag::unsupported::Feature::ComputedArrayLengths
-                    .diagnostic(Stage::Types, span, &[])
-                    .with_found(found),
-            ))
+            Err(ConstErr::Unknown)
         }
     }
 }

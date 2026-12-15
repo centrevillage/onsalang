@@ -297,7 +297,7 @@ codes! {
         "unused binding";
     E0310 = 310, Names, [Names], Optional, Optional,
         "cyclic module import";
-    E0311 = 311, Names, [Names], Optional, Optional,
+    E0311 = 311, Names, [Names, Build], Optional, Optional,
         "the type contains itself as a value";
     E0312 = 312, Names, [Names, Build], Optional, Optional,
         "the initializer of a `const` refers to itself";

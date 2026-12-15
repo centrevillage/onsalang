@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§6.6", "§15.1"]
+
+// W9-12 U2a2/t, K-05 (the supplement K1): a computed constant that another module declares is read as a length and as a const
+// argument, and the value goes through the signature of a function of the other module (spec §4.5: "初期化式で計算した定数は名前で使える";
+// §6.6: the value does not depend on the order of the declarations or on the direction between the modules, as in
+// const_order_panic_modules). `BASE` of `z` is computed (3); `WIDTH` of `a` reads `pad_total`, whose signature has the length
+// `BASE`, so it is 3 + 1 + 3 = 7 (two levels, across two modules: `a` is before `z` in the order of the names and reads it).
+// The root reads both. The values are worked out by hand.
+use a.{WIDTH, wide, empty_shelf}
+use z.BASE
+
+pub struct Row[const N: U32] {
+  cells: [F32; N],
+}
+
+pub fn row_of_base(r: Row[BASE]) -> U32 {
+  r.cells.len()
+}
+
+pub fn narrow(x: [F32; BASE]) -> F32 {
+  x[2]
+}
+
+test "a computed constant of another module is the length" {
+  assert BASE == 3
+  assert WIDTH == 7
+  assert narrow([1.0, 2.0, 3.0]) == 3.0
+  let r: Row[3] = Row { cells: [0.5; 3] }
+  assert row_of_base(r) == 3
+}
+
+test "the value goes through the signature of a function of another module" {
+  let x: [F32; 7] = [1.0; 7]
+  assert wide(x) == 7
+  let s = empty_shelf()
+  assert s.slots.len() == 7
+  let same: [U32; WIDTH] = s.slots
+  assert same[6] == 0
+}

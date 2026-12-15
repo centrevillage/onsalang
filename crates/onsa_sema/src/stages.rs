@@ -40,6 +40,9 @@ pub(crate) fn check_bodies(pkg: &Package, a: &mut Analysis) {
         [rt, timed(Phase::Effects, || effects::check_all(pkg, a, &records))]
     };
     a.diagnostics.extend(found.into_iter().flatten());
+    if !a.needs.is_empty() {
+        a.failures = Failures::of(pkg, a);
+    }
 }
 
 /// `f` in the phase `p` of the measurements (`onsa_diag::timing`).
@@ -57,9 +60,7 @@ fn timed<T>(p: Phase, f: impl FnOnce() -> T) -> T {
 /// bodies tell it (`complete`).
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub(crate) struct Failures {
-    // The flag distinguishes a unit stopped only by a pending value's
-    // E0200 until the driver can resolve it. Stages still see the error.
-    by_def: HashMap<DefId, (Stage, bool)>,
+    by_def: HashMap<DefId, Stage>,
 }
 
 impl Failures {
@@ -74,7 +75,7 @@ impl Failures {
         for d in &a.diagnostics {
             of_file.entry(d.span.file).or_default().push(d);
         }
-        let mut failed: HashMap<(FileId, ItemId), (Stage, bool)> = HashMap::default();
+        let mut failed: HashMap<(FileId, ItemId), Stage> = HashMap::default();
         // None is in a base's modules: its std has no diagnostic, and the
         // stages after it report in the defs they run on.
         for m in a.new_pkgs(&flatten(pkg)).flat_map(|(_, p)| &p.modules) {
@@ -85,16 +86,10 @@ impl Failures {
             }
             let units = &m.parsed.units;
             let (assigned, heading_error) = units.assign(&ds);
-            let mut first: Vec<Option<(Stage, bool)>> = vec![None; units.list.len()];
+            let mut first: Vec<Option<Stage>> = vec![None; units.list.len()];
             for (d, u) in ds.iter().zip(assigned) {
                 if let Some(u) = u {
-                    use onsa_diag::unsupported::Feature;
-                    let pending = matches!(
-                        d.feature,
-                        Some(Feature::ComputedArrayLengths | Feature::FlowConstExprs | Feature::DerivedClockNExprs)
-                    );
-                    let stage = earlier(first[u].map(|(s, _)| s), d.stage);
-                    first[u] = Some((stage, pending && first[u].is_none_or(|(_, wait)| wait)));
+                    first[u] = Some(earlier(first[u], d.stage));
                 }
             }
             for (u, unit) in units.list.iter().enumerate() {
@@ -122,7 +117,7 @@ impl Failures {
     /// error in its unit. One of the same stage does not stop it (the choice
     /// takes the first of a stage by its place).
     pub(crate) fn skips(&self, def: DefId, stage: Stage) -> bool {
-        self.by_def.get(&def).is_some_and(|(s, _)| s.check_rank() < stage.check_rank())
+        self.by_def.get(&def).is_some_and(|s| s.check_rank() < stage.check_rank())
     }
 
     /// A stage found an error in the unit of `def`.
@@ -130,14 +125,10 @@ impl Failures {
         self.by_def.contains_key(&def)
     }
 
-    pub(crate) fn only_pending(&self, def: DefId) -> bool {
-        matches!(self.by_def.get(&def), Some((_, true)))
-    }
-
     /// The earliest stage that found an error in the unit of `def`.
     #[cfg(test)]
     pub(crate) fn of_def(&self, def: DefId) -> Option<Stage> {
-        self.by_def.get(&def).map(|&(s, _)| s)
+        self.by_def.get(&def).copied()
     }
 }
 

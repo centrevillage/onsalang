@@ -1,0 +1,221 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§6.6"]
+
+// W9-12 U2a2/t, K-05 (the supplement K1 of 2026-12-15). A constant that its initializer computes (by an expression, a call, a
+// branch, a loop, a function value or a generic function) is a name that a length and a const argument can read (spec §4.5: "初期化式で計算した
+// 定数（`const N2: U32 = N * 2`）は名前で使える"; "値はコンパイル時に評価し、型は評価した値で比べる"). Every place of a type reads it: the
+// signature, the body (an annotation and the repeat count of a literal), the field of a struct, the const argument of a struct, an
+// alias, the declared type of a constant and an associated constant. The type is compared by the value: `[F32; DOUBLE]` is
+// `[F32; 8]`. The order of the declarations does not matter (§6.6, §15.1), and a value can go through a function whose signature
+// has a computed length (`LEVEL_TWO` reads `pad_total`, which takes a `Pad`, whose field has the length `LEVEL_ONE`): two levels.
+// The values are worked out by hand: `MAX_SR * 0.05` rounds to 2400.0 as an `F32` (the ulp near 2400 is 2^-12, and the error of the
+// product is 3.6e-5), so `MAX_DELAY` is 2400; `DOUBLE` is 4 * 2 = 8; `M` is 4; `BRANCHY` is 6 (`BASE > 3`); `LOOPED` is 1 + 2 + 3 + 4 = 10;
+// `GENERIC` is 5; `CLOSURE` (a function passed as a value) is 2 * 3 = 6; `LEVEL_ONE` is 4 and `LEVEL_TWO` is 4 + 1 = 5; `BACK_DOUBLE` is 5 * 2 = 10 and `BACK_TWO` is 6 + 1 = 7.
+// The operators written inside a type (`[F32; N * 2]`) are not in this case (W9-12 U2b).
+
+const MAX_SR: F32 = 48000.0
+
+const MAX_DELAY: U32 = U32.trunc_from(MAX_SR * 0.05)
+
+const BASE: U32 = 4
+
+const DOUBLE: U32 = BASE * 2
+
+fn four() -> U32 {
+  4
+}
+
+const M: U32 = four()
+
+fn ident[T: Copy](x: T) -> T {
+  x
+}
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn triple(x: U32) -> U32 {
+  x * 3
+}
+
+fn sum_to(n: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< n {
+    s = s + i + 1
+  }
+  s
+}
+
+const BRANCHY: U32 = if BASE > 3 { 6 } else { 2 }
+
+const LOOPED: U32 = sum_to(4)
+
+const GENERIC: U32 = ident(5)
+
+const CLOSURE: U32 = apply(triple, 2)
+
+// ------------------------------------------------------------ the places of a type
+
+pub fn first_and_last(x: [F32; M]) -> F32 {
+  x[0] + x[3]
+}
+
+pub fn make_double() -> [F32; DOUBLE] {
+  [1.0; 8]
+}
+
+type Window = [F32; DOUBLE]
+
+pub struct Echo {
+  buf: [F32; MAX_DELAY],
+  pos: U32,
+}
+
+impl Echo {
+  pub const CAP: U32 = M + 2
+}
+
+pub fn cap_length(x: [F32; Echo.CAP]) -> U32 {
+  x.len()
+}
+
+pub struct Line[const N: U32] {
+  a: [F32; N],
+}
+
+pub fn line_length(l: Line[DOUBLE]) -> U32 {
+  l.a.len()
+}
+
+const TABLE: [F32; M] = [0.25; 4]
+
+pub fn in_the_body() -> U32 {
+  let a: [F32; M] = [0.5; M]
+  let z: F32 = 0.0
+  let b = [z; DOUBLE]
+  a.len() + b.len()
+}
+
+pub struct Kinds {
+  branchy: [U32; BRANCHY],
+  looped: [U32; LOOPED],
+  generic: [U32; GENERIC],
+  closure: [U32; CLOSURE],
+}
+
+fn make_kinds() -> Kinds {
+  Kinds { branchy: [0; 6], looped: [0; 10], generic: [0; 5], closure: [0; 6] }
+}
+
+// ------------------------------------------- written before the constants that it reads
+
+pub fn reversed(x: [F32; BACK_DOUBLE]) -> U32 {
+  x.len()
+}
+
+const BACK_DOUBLE: U32 = BACK * 2
+
+const BACK: U32 = 5
+
+// ------------------------------------------------ a value that goes through a signature
+
+const LEVEL_ONE: U32 = four()
+
+pub struct Pad {
+  data: [F32; LEVEL_ONE],
+}
+
+fn make_pad() -> Pad {
+  Pad { data: [0.0; 4] }
+}
+
+fn pad_total(p: Pad) -> U32 {
+  p.data.len() + 1
+}
+
+const LEVEL_TWO: U32 = pad_total(make_pad())
+
+pub fn after_the_chain(x: [F32; LEVEL_TWO]) -> U32 {
+  x.len()
+}
+
+// The same two levels, written from the last to the first.
+pub fn after_the_back_chain(x: [F32; BACK_TWO]) -> U32 {
+  x.len()
+}
+
+const BACK_TWO: U32 = back_total(back_make())
+
+fn back_make() -> BackPad {
+  BackPad { data: [0.0; 6] }
+}
+
+fn back_total(p: BackPad) -> U32 {
+  p.data.len() + 1
+}
+
+pub struct BackPad {
+  data: [F32; BACK_ONE],
+}
+
+const BACK_ONE: U32 = six()
+
+fn six() -> U32 {
+  6
+}
+
+// ------------------------------------------------------------------------- the tests
+
+test "a length that an expression or a function computes has the value" {
+  assert MAX_DELAY == 2400
+  assert DOUBLE == 8
+  assert M == 4
+  assert first_and_last([1.0, 2.0, 3.0, 4.0]) == 5.0
+  assert make_double().len() == 8
+  assert TABLE.len() == 4
+  assert TABLE[3] == 0.25
+  assert in_the_body() == 12
+}
+
+test "the type is compared by the value of the length" {
+  let eight: [F32; 8] = make_double()
+  assert eight[7] == 1.0
+  let w: Window = make_double()
+  assert w.len() == 8
+  let four_wide: [F32; M] = [0.0; 4]
+  assert four_wide.len() == 4
+  assert reversed([0.0; 10]) == 10
+  assert cap_length([0.0; 6]) == 6
+}
+
+test "a field and a const argument read the computed constant" {
+  let e = Echo { buf: [0.0; MAX_DELAY], pos: 3 }
+  assert e.buf.len() == 2400
+  assert e.pos == 3
+  let l: Line[8] = Line { a: [2.0; 8] }
+  assert line_length(l) == 8
+}
+
+test "a branch, a loop, a generic function and a function value compute a length" {
+  assert BRANCHY == 6
+  assert LOOPED == 10
+  assert GENERIC == 5
+  assert CLOSURE == 6
+  let k = make_kinds()
+  assert k.branchy.len() == 6
+  assert k.looped.len() == 10
+  assert k.generic.len() == 5
+  assert k.closure.len() == 6
+}
+
+test "a value goes through a function with a computed length in its signature" {
+  assert LEVEL_ONE == 4
+  assert LEVEL_TWO == 5
+  assert after_the_chain([0.0; 5]) == 5
+  assert BACK_ONE == 6
+  assert BACK_TWO == 7
+  assert after_the_back_chain([0.0; 7]) == 7
+}

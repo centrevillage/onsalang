@@ -187,6 +187,7 @@ impl<'p> Sema<'p> {
             members[c].push(ModId(m as u32));
         }
         for mods in members.into_iter().filter(|mods| mods.len() > 1) {
+            self.a.import_cycles.extend(&mods);
             let c = comp[mods[0].0 as usize];
             let deps: Vec<(ModId, Dep)> = mods
                 .iter()

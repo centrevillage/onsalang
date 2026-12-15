@@ -44,6 +44,8 @@ mod limits;
 pub mod moves;
 mod ord;
 pub(crate) mod result;
+mod roots;
+pub use roots::{Fragment, RootOutcome, lower_roots};
 mod storage;
 mod types;
 mod wrap;
@@ -174,6 +176,8 @@ enum Stop {
 pub(crate) struct Lowerer<'a> {
     pub pkg: &'a Package,
     pub a: &'a Analysis,
+    held: Option<&'a onsa_sema::Held>,
+    blocked: Vec<DefId>,
     pub m: Module,
     fn_ids: HashMap<(DefId, Vec<GenericArg>), FnId>,
     /// The function of each anonymous function, by the function it is in
@@ -316,6 +320,12 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
         }
     }
     lw.lower_worklist()?;
+    complete(lw, opts, &flat)
+}
+
+/// The common path of a fragment and the whole package.
+fn complete(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<Module, LowerFailure> {
+    let a = lw.a;
     // V-22 before any recursive walk, including reachability.
     let mut deep = crate::verify::depth::module(&lw.m);
     if deep.is_ok() {
@@ -361,7 +371,7 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
     // if any (a Core with placeholders is dropped anyway).
     if deep.is_ok() {
         // A placeholder is no call: what an E0200 hides is no edge of a cycle (S-911).
-        diagnostics.extend(crate::rt_cycles::rt_cycles(&lw.m, a, &flat));
+        diagnostics.extend(crate::rt_cycles::rt_cycles(&lw.m, a, flat));
     }
     if !diagnostics.is_empty() {
         return Err(LowerFailure::Diagnostics(diagnostics));
@@ -458,6 +468,8 @@ impl<'a> Lowerer<'a> {
             pkg,
             a,
             m: Module { facts: crate::layout::Facts::new(opts.ptr_size), ..Module::default() },
+            held: None,
+            blocked: Vec::new(),
             fn_ids: HashMap::new(),
             closures: HashMap::new(),
             closure_work: Vec::new(),
@@ -777,6 +789,7 @@ impl<'a> Lowerer<'a> {
     /// The Core function for a def instance; queues it for lowering on first
     /// use, by the call at `call`.
     pub(crate) fn fn_id(&mut self, d: DefId, args: Vec<GenericArg>, call: Span) -> R<FnId> {
+        self.available(d, call)?;
         if let Some(&id) = self.fn_ids.get(&(d, args.clone())) {
             return Ok(id);
         }
@@ -886,6 +899,7 @@ impl<'a> Lowerer<'a> {
     /// A constant a type stops is reported once (S-67), and each use is
     /// [`FailKind::Stopped`]: the expression that reads it is a placeholder.
     pub(crate) fn const_id(&mut self, d: DefId, gargs: Vec<GenericArg>, span: Span) -> R<ConstId> {
+        self.available(d, span)?;
         if let Some(&id) = self.const_ids.get(&(d, gargs.clone())) {
             return Ok(id);
         }
@@ -922,6 +936,14 @@ impl<'a> Lowerer<'a> {
         };
         self.count_instance(d, span)?;
         let id = ConstId(self.m.consts.len() as u32);
+        if let Some(values) = self.a.given.get(&d) {
+            for (args, v) in values {
+                if self.generic_args(args, &[], span)? == gargs {
+                    self.m.given.insert(id, *v);
+                    break;
+                }
+            }
+        }
         let name = self.instance_name(d, &gargs);
         self.m.consts.push(ConstDef { decl: d, name, ty, init });
         self.const_ids.insert((d, gargs), id);

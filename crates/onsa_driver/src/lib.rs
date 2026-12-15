@@ -15,6 +15,7 @@ pub mod internal;
 pub mod manifest;
 mod platform;
 pub mod reduce;
+mod rounds;
 mod testing;
 pub mod verify;
 
@@ -192,6 +193,7 @@ pub fn check_analyzed_with(
 pub struct Analyzed {
     pub pkg: Package,
     pub analysis: onsa_sema::Analysis,
+    failed_root: Option<Span>,
     /// One diagnostic for each unit (spec §18.1, [`reduce::per_unit`]).
     pub diagnostics: Vec<Diagnostic>,
     /// For each of `diagnostics`, its unit in `units`.
@@ -268,7 +270,7 @@ fn analyze(
 ) -> Result<Analyzed, InternalError> {
     guard(|| {
         let pkg = user_package(sources, std, name, modules);
-        let analysis = onsa_sema::analyze_on(&pkg, &std.base);
+        let (analysis, carried, failed_root) = rounds::analyze(&pkg, std)?;
         let _report = phase(Phase::Report);
         let mut all: Vec<Diagnostic> = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter().cloned()).collect();
         all.extend(analysis.diagnostics.iter().cloned());
@@ -282,10 +284,15 @@ fn analyze(
         let paths: Vec<Diagnostic> = paths.collect();
         diagnostic_units.extend(paths.iter().map(|_| None));
         diagnostics.extend(paths);
+        diagnostics.extend(reduce::exact(carried));
+        diagnostic_units.resize(diagnostics.len(), None);
+        if failed_root.is_some() && diagnostics.is_empty() {
+            onsa_diag::internal::bug(failed_root, "a failed constant without a diagnostic");
+        }
         fill_found(sources, &mut diagnostics);
         debug_contract(sources, &diagnostics, None);
-        Analyzed { pkg, analysis, diagnostics, diagnostic_units, units, plugin_flows }
-    })
+        Ok(Analyzed { pkg, analysis, diagnostics, diagnostic_units, units, plugin_flows, failed_root })
+    })?
 }
 
 /// The command determines the interpreter's roots and the target layout.
@@ -327,7 +334,7 @@ pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa
     let cycles = guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg))?;
     guard_on_stack(|| {
         let before = onsa_core::bounds::const_intervals(&module);
-        let mut diagnostics = onsa_interp::consts::evaluate(&mut module, cycles);
+        let (_, mut diagnostics) = onsa_interp::consts::evaluate(&mut module, cycles);
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             return Err(LowerError::reported(diagnostics));
@@ -353,6 +360,9 @@ pub fn lower_core(analyzed: &Analyzed) -> Result<onsa_core::Module, LowerError> 
 /// stage, which verifies its output (`onsa_core::lower_with`).
 pub fn lower_core_with(analyzed: &Analyzed, opts: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
     let lowered = guard(|| {
+        if analyzed.failed_root.is_some() {
+            onsa_diag::internal::bug(analyzed.failed_root, "lowering a package with failed constants");
+        }
         let _lower = phase(Phase::Lower);
         let mut r = onsa_core::lower_with(&analyzed.pkg, &analyzed.analysis, opts);
         // Every diagnostic names the offending source (§18.1).
