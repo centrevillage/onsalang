@@ -63,6 +63,7 @@ mod event_twins;
 mod excluded_readings_notes;
 mod exit_codes;
 mod explain_e0200;
+mod explain_examples;
 mod failed_names;
 mod feedback_let_notes;
 mod flow_fn_type_cycle_model;

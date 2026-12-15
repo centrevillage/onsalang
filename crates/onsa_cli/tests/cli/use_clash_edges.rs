@@ -307,8 +307,7 @@ fn the_same_candidate_is_left_out_when_the_use_does_close_a_cycle() {
     assert!(array_of(&diagnostics(&doc)[0], "fixes").is_empty(), "{}", doc["diagnostics"]);
 }
 
-/// §15.1: `onsa explain E0310` runs; its text is not checked against the rule of this file (the text is a
-/// placeholder in this version).
+/// §15.1: `onsa explain E0310` runs. Its text and example are checked with the others in `explain_examples`.
 #[test]
 fn explain_e0310_runs() {
     let d = Dir::bare("edge_explain");

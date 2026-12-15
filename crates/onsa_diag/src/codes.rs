@@ -460,10 +460,72 @@ codes! {
 fn explain_text(code: &str) -> Option<String> {
     // Explanations live in `explain/<code>.md`; add an arm when one is written.
     match code {
+        "E0001" => Some(include_str!("../explain/E0001.md").to_string()),
+        "E0003" => Some(include_str!("../explain/E0003.md").to_string()),
+        "E0004" => Some(include_str!("../explain/E0004.md").to_string()),
+        "E0006" => Some(include_str!("../explain/E0006.md").to_string()),
         "E0010" => Some(include_str!("../explain/E0010.md").to_string()),
+        "E0011" => Some(include_str!("../explain/E0011.md").to_string()),
+        "E0012" => Some(include_str!("../explain/E0012.md").to_string()),
+        "E0013" => Some(include_str!("../explain/E0013.md").to_string()),
+        "E0020" => Some(include_str!("../explain/E0020.md").to_string()),
         "E0200" => Some(crate::unsupported::explain()),
+        "E0302" => Some(include_str!("../explain/E0302.md").to_string()),
+        "E0303" => Some(include_str!("../explain/E0303.md").to_string()),
+        "E0304" => Some(include_str!("../explain/E0304.md").to_string()),
+        "E0305" => Some(include_str!("../explain/E0305.md").to_string()),
+        "E0306" => Some(include_str!("../explain/E0306.md").to_string()),
+        "E0307" => Some(include_str!("../explain/E0307.md").to_string()),
+        "E0308" => Some(include_str!("../explain/E0308.md").to_string()),
+        "E0309" => Some(include_str!("../explain/E0309.md").to_string()),
+        "E0310" => Some(include_str!("../explain/E0310.md").to_string()),
+        "E0311" => Some(include_str!("../explain/E0311.md").to_string()),
+        "E0314" => Some(include_str!("../explain/E0314.md").to_string()),
+        "E0320" => Some(include_str!("../explain/E0320.md").to_string()),
+        "E0401" => Some(include_str!("../explain/E0401.md").to_string()),
+        "E0405" => Some(include_str!("../explain/E0405.md").to_string()),
+        "E0406" => Some(include_str!("../explain/E0406.md").to_string()),
+        "E0407" => Some(include_str!("../explain/E0407.md").to_string()),
+        "E0408" => Some(include_str!("../explain/E0408.md").to_string()),
+        "E0410" => Some(include_str!("../explain/E0410.md").to_string()),
+        "E0411" => Some(include_str!("../explain/E0411.md").to_string()),
+        "E0412" => Some(include_str!("../explain/E0412.md").to_string()),
+        "E0413" => Some(include_str!("../explain/E0413.md").to_string()),
+        "E0414" => Some(include_str!("../explain/E0414.md").to_string()),
+        "E0415" => Some(include_str!("../explain/E0415.md").to_string()),
+        "E0416" => Some(include_str!("../explain/E0416.md").to_string()),
+        "E0418" => Some(include_str!("../explain/E0418.md").to_string()),
+        "E0420" => Some(include_str!("../explain/E0420.md").to_string()),
+        "E0421" => Some(include_str!("../explain/E0421.md").to_string()),
+        "E0422" => Some(include_str!("../explain/E0422.md").to_string()),
+        "E0501" => Some(include_str!("../explain/E0501.md").to_string()),
+        "E0502" => Some(include_str!("../explain/E0502.md").to_string()),
+        "E0503" => Some(include_str!("../explain/E0503.md").to_string()),
+        "E0504" => Some(include_str!("../explain/E0504.md").to_string()),
+        "E0601" => Some(include_str!("../explain/E0601.md").to_string()),
+        "E0602" => Some(include_str!("../explain/E0602.md").to_string()),
+        "E0701" => Some(include_str!("../explain/E0701.md").to_string()),
+        "E0702" => Some(include_str!("../explain/E0702.md").to_string()),
+        "E0703" => Some(include_str!("../explain/E0703.md").to_string()),
+        "E0704" => Some(include_str!("../explain/E0704.md").to_string()),
+        "E0710" => Some(include_str!("../explain/E0710.md").to_string()),
+        "E0711" => Some(include_str!("../explain/E0711.md").to_string()),
+        "E0712" => Some(include_str!("../explain/E0712.md").to_string()),
+        "E0713" => Some(include_str!("../explain/E0713.md").to_string()),
+        "E0714" => Some(include_str!("../explain/E0714.md").to_string()),
+        "E0715" => Some(include_str!("../explain/E0715.md").to_string()),
+        "E0716" => Some(include_str!("../explain/E0716.md").to_string()),
+        "E0801" => Some(include_str!("../explain/E0801.md").to_string()),
         "E0806" => Some(include_str!("../explain/E0806.md").to_string()),
+        "E0807" => Some(include_str!("../explain/E0807.md").to_string()),
         "E0811" => Some(include_str!("../explain/E0811.md").to_string()),
+        "E0812" => Some(include_str!("../explain/E0812.md").to_string()),
+        "E0813" => Some(include_str!("../explain/E0813.md").to_string()),
+        "E0815" => Some(include_str!("../explain/E0815.md").to_string()),
+        "E0816" => Some(include_str!("../explain/E0816.md").to_string()),
+        "E0817" => Some(include_str!("../explain/E0817.md").to_string()),
+        "E0901" => Some(include_str!("../explain/E0901.md").to_string()),
+        "E0902" => Some(include_str!("../explain/E0902.md").to_string()),
         _ => None,
     }
 }
@@ -526,6 +588,29 @@ mod tests {
         }
         assert_eq!(Code::E0714.without_fixes(Stage::Types), Code::E0002);
         assert_eq!(Code::E0302.without_fixes(Stage::Syntax), Code::E0302);
+    }
+
+    #[test]
+    fn every_explanation_file_is_shown_under_its_title() {
+        // `explain/<code>.md` is what `onsa explain <code>` prints (E0200 adds its list), and the heading
+        // is the title. E0010's heading predates the rule.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("explain");
+        let mut files = 0;
+        for entry in std::fs::read_dir(dir).expect("read the explain directory") {
+            let path = entry.expect("an entry").path();
+            let stem = path.file_stem().and_then(|s| s.to_str()).expect("a file name");
+            let code = Code::parse(stem).unwrap_or_else(|| panic!("{stem}.md is not a registered code"));
+            let text = std::fs::read_to_string(&path).expect("read an explanation");
+            let shown = code.explain().unwrap_or_else(|| panic!("{stem}.md has no arm in `explain_text`"));
+            assert!(shown.starts_with(&text), "{stem}: `onsa explain` does not print {stem}.md");
+            if code != Code::E0010 {
+                let heading = format!("# {}: {}\n", code.as_str(), code.title());
+                assert!(text.starts_with(&heading), "{stem}.md does not start with `{}`", heading.trim_end());
+            }
+            files += 1;
+        }
+        let wired = Code::ALL.iter().filter(|c| c.explain().is_some()).count();
+        assert_eq!(files, wired, "a code with an explanation has no file");
     }
 
     #[test]
