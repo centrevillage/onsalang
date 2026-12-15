@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4c/t (the forms of W6-02 U7/t held back until S-783 was decided; template target/notes/149/w602/u7/t/after_s783/multiline.onsa).
 // §5.2: an owned binding whose whole is a Dup value (a `Str`) is moved when it is consumed and nothing after it uses it, and copied otherwise, and the

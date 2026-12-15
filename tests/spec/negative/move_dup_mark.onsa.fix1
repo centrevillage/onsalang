@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§5.2"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // S-609 (§5.2): the other side of values/move_dup_args.onsa. "`move` 引数に渡す Dup 値（Copy、Shared、関数値の
 // 変数）には `move` を書かず … 書くと E0703 で、修正候補はその `move` を消す形である（ブロックの末尾も同じで、

@@ -10,7 +10,8 @@
 // kind (a limit on the steps of the walk, not in the spec); the file `kind_chain_a_copy.onsa` has the same
 // forms at the depth 11, and the answers are the same. The kind of an Affine argument at the same depths is
 // `kind_chain_a_affine.onsa` and, with the Affine forms of this depth, at the end of this file. The depth of a
-// declared type stays inside §4.4 (a declaration is a leaf there) so there is no E0422 at any depth.
+// declared type stays inside §4.4 (a declaration is a leaf there), so the stages of the check have no E0422 at any depth.
+// The lowering instantiates the chain at the types that the functions below write, and an instance is over the limit of a type (§4.4), so `check` reports an E0422 for it beside the errors marked (§18.1: a unit that passes the check is lowered whatever the others are): the mark `E0422` is that diagnostic, at the field that makes the instance.
 
 pub struct G0[T] {
   v: T,
@@ -139,7 +140,7 @@ pub struct M0[T: ?Dup] {
 }
 
 pub struct M1[T: ?Dup] {
-  x: M0[(T, T)],
+  x: M0[(T, T)],   //~ E0422 @6
   y: M0[(T, U8)],
 }
 

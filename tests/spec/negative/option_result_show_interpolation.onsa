@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.3", "§6.3", "§4.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W5-03 U4/t, S-71: a value that is interpolated in a string must have `Show` (spec §2.3: "補間される値は `Show` を実装して
 // いなければならない（E0416）"), and `Option` and `Result` have `Show` when the contents have it (§6.3: "`Option[T]`、`Result[T, E]` |

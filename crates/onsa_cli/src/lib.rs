@@ -626,10 +626,8 @@ fn analyzed(
     Ok((loaded, analyzed))
 }
 
-/// Load, analyze and check one package as `check` does, lowering it to Core
-/// when the check reports nothing (`onsa_driver::check_analyzed_with`,
-/// S-224); print the diagnostics of the check and return the outcome when
-/// it reports some.
+/// Load and check as `check` does. The caller handles the combined
+/// diagnostics (including the exception for `interface`, S-1338).
 fn checked(
     io: &mut Io<'_>,
     form: Form,
@@ -641,9 +639,6 @@ fn checked(
     let checked =
         onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| onsa_driver::lower_evaluated(a, purpose))
             .map_err(|e| internal(io, &loaded.sources, &e))?;
-    if let Checked::Check = checked {
-        return Err(print_diagnostics(io, form, &loaded.sources, &analyzed.diagnostics, Outcome::Problems));
-    }
     Ok((loaded, analyzed, checked))
 }
 
@@ -657,8 +652,8 @@ fn lowered(
 ) -> Result<(onsa_driver::Loaded, onsa_core::Module), Outcome> {
     match checked(io, form, paths, purpose)? {
         (loaded, _, Checked::Core(m)) => Ok((loaded, *m)),
-        (loaded, analyzed, checked) => {
-            Err(print_diagnostics(io, form, &loaded.sources, checked.diagnostics(&analyzed), Outcome::Problems))
+        (loaded, _, Checked::Diagnostics(d)) => {
+            Err(print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))
         }
     }
 }

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§6.6", "§11.7", "§7", "§9.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // S-890 (W9-03 U3/t, spec §6.6 and §11.7): the value of a key of `@param` is written by the rule of a `const` initializer, so a `return`
 // and a `?` in it have no function around them: E0002, as in negative/init_exit_no_function.onsa. The numeric keys (`min`, `max`,

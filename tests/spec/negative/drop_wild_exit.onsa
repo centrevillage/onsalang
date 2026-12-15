@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§7", "§9.1", "§9.2", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U6/t, R-32, S-1036 (§5.4: "所有の見出し … が消費した値のうち、パターンが束縛しなかった部分（`_`、最後の `_` が残すフィールド、束縛の無い腕の対象）は、`let` … では文の終わりに、`match` の腕と `for` の本体ではその腕・反復の終わり … に破棄される。腕が panic
 // で抜ければ、その破棄は起きない"; §9.2: "panic で抜ける道では、生きている値の破棄は起きない"): the part that the pattern of an arm leaves unbound is dropped at the end of the arm,

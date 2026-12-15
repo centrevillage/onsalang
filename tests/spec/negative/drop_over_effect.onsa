@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§8.1", "§10", "§12.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5b/t, R-32, S-1038 (§12.2: "代入で上書きされる前の値の破棄を含む … : 要る"; §8.1: "効果行に無い使用は E0601"; §10 rules 1 and 4: an `rt fn` has no `Alloc` row, and does not call a function that is not `rt`): a function that
 // overwrites a value that needs `Alloc` to drop has `uses {Alloc}` in its signature (negative/drop_over_ok.onsa), so the effect reaches the callers: a caller without `uses {Alloc}` is an E0601 at the call, and an

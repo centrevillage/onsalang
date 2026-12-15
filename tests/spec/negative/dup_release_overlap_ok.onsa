@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U4a/t, R-255, S-1030 (§5.2): the contrasts of negative/dup_release_overlap.onsa. The hand-off moves when no other argument or receiver of the same call is the place: the arguments that read
 // the place come before the call (`addn(s.len(), eat_n(s))`: "前の引数で読む形は通る"; `s.len() + eat_n(s)` has no call that holds both), the other arguments are Copy values or another place

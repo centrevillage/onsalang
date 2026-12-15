@@ -4,13 +4,14 @@
 
 // S-782 (§4.6: the kind of an `enum` is found from its payloads like a struct's; §12.2: the drop of what holds a `Str` or a `Buf` needs `Alloc`): the answer for a chain of enums does not depend on its depth.
 // The chain is `E_k[T] { A(E_(k-1)[(T, T)]), B(E_(k-1)[(T, U8)]) }` with `E_0[T] { V(T) }` (all declared `[T: ?Dup]`), at the depth 10. One below the depth 11 where the first implementation stopped finding the kind; the same forms at that depth are `kind_chain_enum_copy.onsa` (Copy and Shared, right), `kind_chain_enum_affine.onsa`, `drop_chain_enum_leaf.onsa` and `drop_chain_enum_needs.onsa`.
+// The lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 for it beside the errors marked (§18.1: a unit that passes the check is lowered whatever the others are): the mark `E0422` is that diagnostic, at the field that makes the instance.
 
 pub enum E0[T: ?Dup] {
   V(T),
 }
 
 pub enum E1[T: ?Dup] {
-  A(E0[(T, T)]),
+  A(E0[(T, T)]),   //~ E0422 @5
   B(E0[(T, U8)]),
 }
 

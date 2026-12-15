@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§18.1", "§8.1", "§4.7"]
+// unlowered = ["SharedTypes"]
 
 // W6-03 U7a, S-691 (the note of 2026-11-15), S-1031, §18.1: "開いた行の関数型を期待する位置には、指しえた効果だけが足りない関数も置ける".
 // The item `Alloc` of this module is an E0304, so each `uses {Alloc}` here is a row that may have meant `Alloc`; `real.b` reads `Alloc`.

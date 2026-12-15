@@ -54,7 +54,7 @@ use std::collections::{HashMap, HashSet};
 
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Diagnostic, Span, Stage};
-use onsa_sema::def::{DefKind, DerivedFn, GenericKind};
+use onsa_sema::def::{DefKind, DerivedFn};
 use onsa_sema::ty::{BuiltinTy, Len, Measure, Ty as STy, TyId};
 use onsa_sema::{Analysis, DefId, ModId, Package};
 use onsa_syntax::ast::{ExprId, PatId};
@@ -292,35 +292,64 @@ pub fn lower(pkg: &Package, a: &Analysis) -> Result<Module, LowerFailure> {
 /// failure stops lowering, and so does a Core too deep (V-22), before the
 /// passes that recurse. A Core that comes out is verified ([`verified`]).
 pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Module, LowerFailure> {
+    lower_selected(pkg, a, opts, None)
+}
+
+/// Lower the roots independent of failed units (§18.1). The driver uses
+/// the partial module only to diagnose compile-time evaluation.
+pub fn lower_selected(
+    pkg: &Package,
+    a: &Analysis,
+    opts: &LowerOptions,
+    held: Option<&onsa_sema::Held>,
+) -> Result<Module, LowerFailure> {
     let flat = onsa_sema::flatten(pkg);
     // Counted with the AST, so that no AST of std is read back for it.
-    let places: usize = flat.iter().flat_map(|p| p.modules.iter()).map(|m| m.parsed.places()).sum();
-    let mut lw = Lowerer::new(pkg, a, opts, places);
-    // Roots: non-generic items of the user package, in definition order.
+    let places = flat.iter().flat_map(|p| &p.modules).map(|m| m.parsed.places()).sum();
+    // Non-generic items of the user package, in definition order.
+    let mut ready = Vec::new();
     for (i, def) in a.defs.iter().enumerate() {
         let id = DefId(i as u32);
-        if !a.modules.is_own(def.module) {
+        if !a.modules.is_own(def.module) || held.is_some_and(|h| h.defs.contains(&id)) {
             continue;
         }
-        match &def.kind {
-            DefKind::Fn(f) if f.body.is_some() && lw.all_generics(id).is_empty() => {
-                lw.lower_item(def.span, |lw| lw.fn_id(id, Vec::new(), def.span).map(drop))?
-            }
-            DefKind::Test { .. } => lw.lower_item(def.span, |lw| lw.fn_id(id, Vec::new(), def.span).map(drop))?,
-            DefKind::Flow(_) => lw.lower_item(def.span, |lw| lw.ensure_flow(id).map(drop))?,
+        let root = match &def.kind {
+            DefKind::Fn(f) if f.body.is_some() && def.generics().is_empty() => Root::Function,
+            DefKind::Test { .. } => Root::Function,
+            DefKind::Flow(_) => Root::Flow,
             // A value of an attribute is read by what it describes (`ParamInfo`).
             DefKind::Const(c)
                 if c.value.is_some()
                     && c.of_attr.is_none()
                     && def.owner.is_none_or(|o| a.def(o).generics().is_empty()) =>
             {
-                lw.lower_item(def.span, |lw| lw.const_id(id, Vec::new(), def.span).map(drop))?
+                Root::Constant
             }
-            _ => {}
-        }
+            _ => continue,
+        };
+        ready.push((id, root));
     }
-    lw.lower_worklist()?;
+    let (lw, _) = roots::isolate(ready, |batch| {
+        let mut lw = Lowerer::new(pkg, a, opts, places);
+        lw.held = held;
+        for &(id, root) in batch {
+            let span = a.def(id).span;
+            lw.lower_item(span, |lw| match root {
+                Root::Function => lw.fn_id(id, Vec::new(), span).map(drop),
+                Root::Flow => lw.ensure_flow(id).map(drop),
+                Root::Constant => lw.const_id(id, Vec::new(), span).map(drop),
+            })?;
+        }
+        lw.lower_ready()
+    })?;
     complete(lw, opts, &flat)
+}
+
+#[derive(Clone, Copy)]
+enum Root {
+    Function,
+    Flow,
+    Constant,
 }
 
 /// The common path of a fragment and the whole package.
@@ -602,12 +631,6 @@ impl<'a> Lowerer<'a> {
         self.m.messages.push(text.to_string());
         self.messages.insert(text.to_string(), id);
         id
-    }
-
-    /// Generic parameters of a def. Methods already list their impl's
-    /// generics first (`sig.rs` lowers them that way).
-    pub(crate) fn all_generics(&self, id: DefId) -> Vec<GenericKind> {
-        self.a.def(id).generics().iter().map(|g| g.kind.clone()).collect()
     }
 
     /// The def is of a dependency, not of the user's package: its qualified

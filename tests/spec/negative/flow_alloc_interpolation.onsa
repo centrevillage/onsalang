@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.5", "§12.2", "§12.3", "§2.4", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-14 U4/t, S-1043 (b), R-457: a flow body uses no effect, and the implicit `Alloc` (§12.2) is one: a string with an interpolation makes a new `Str`,
 // so it is E0805 in a flow body, as the call of a function with effects is (§11.5), whatever the clock of the string is (the hole of a `sample` input, a

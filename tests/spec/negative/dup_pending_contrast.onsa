@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§8.1", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U4a/t, R-32, R-255, S-1030 (§3.5, §5.2, §5.4, §9.1, §12.2): the contrasts of negative/dup_pending_new.onsa and negative/dup_pending_stays.onsa. Every function is legal and stays legal after the Dup
 // value that waits for the operands after it is dropped where a `?` returns: a waiting value that is a value that needs no drop (a string literal, a Copy value: §12.2 "静的な値と破棄の要らない

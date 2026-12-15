@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§4.1", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0020 for `char` and `str` (S-250): the lowercase names of the types `Char` and `Str`. They
 // are in the closed list of foreign type names (spec/foreign-forms.toml, row `lowercase_type`);

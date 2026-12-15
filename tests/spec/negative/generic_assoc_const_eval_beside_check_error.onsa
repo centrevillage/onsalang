@@ -1,0 +1,34 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§18.1"]
+
+// R-608, S-1362 (W9-12 B4b-1): the associated constant of a generic `impl` is made for a type argument when a unit reads it (§6.6: "総称の `impl` の定数は宣言で判定し（届く範囲は
+// 具体化した呼び出しでたどる）"), and an initializer that panics is E0419 at its expression (§6.6). A function that passes the checks, with no constant of its own to read it, is
+// lowered though another unit has a mistake of the checks (§18.1, S-1362), so its instance `S::[F32]` is made and the panic is reported. The same for a `const` that reads the instance
+// (`T2`: a unit of the package that is lowered as a root). The mistake of the checks is in a function that reads neither.
+
+pub struct S[T] {
+  a: T,
+}
+
+impl[T] S[T] {
+  pub const BAD: U32 = 0 - 1   //~ E0419
+}
+
+pub fn reads_instance() -> U32 {
+  S::[F32].BAD
+}
+
+pub struct T2[T] {
+  a: T,
+}
+
+impl[T] T2[T] {
+  pub const BAD2: U32 = 0 - 2   //~ E0419
+}
+
+const READS_ROOT: U32 = T2::[F32].BAD2
+
+pub fn wrong() -> U32 {
+  true   //~ E0401
+}

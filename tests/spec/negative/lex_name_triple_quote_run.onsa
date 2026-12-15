@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 for a name that touches `'''` (spec §2.4, S-942, S-856, S-466; the row `string_delimiter` of
 // spec/foreign-forms.toml, and no row for FAUST). The opening of a delimiter is read as long as it can be, so `'''` is

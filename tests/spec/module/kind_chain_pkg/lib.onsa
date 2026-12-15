@@ -6,7 +6,7 @@ pub struct G0[T: ?Dup] {
 }
 
 pub struct G1[T: ?Dup] {
-  x: G0[(T, T)],
+  x: G0[(T, T)],   //~ E0422 @6
   y: G0[(T, U8)],
 }
 

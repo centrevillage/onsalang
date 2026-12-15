@@ -48,6 +48,7 @@ pub(super) fn report(flat: &[&Package], a: &mut Analysis) {
         // imports, as one of types and constants: its E0310 is the one report
         // (S-760 (2)).
         if a.modules.across_one_cycle(&mods) {
+            a.import_cycle_decls.extend(decls);
             continue;
         }
         let flow = matches!(a.body_kind(decls[0]), Some(BodyKind::Flow(_)));

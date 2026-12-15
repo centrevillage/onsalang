@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§8.1", "§5.4", "§12.2", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4a/t, S-783, S-82, R-87 (6) (§8.1: "診断は最初の使用の位置に置く"; "破棄の使用の位置は、破棄される値を書いた所である。所有の束縛（引数と `self`、`let`・`var`、腕と
 // `for` のパターンの束縛）はその名前"; §18.1: the order of the diagnostics is by the start of the position): a value that is dropped and needs `Alloc` for its drop (a `Buf`, a `Str` that a call returns,

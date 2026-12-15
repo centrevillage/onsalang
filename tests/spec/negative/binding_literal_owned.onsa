@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-613 (§5.4, §10, §12.2): the owned side of values/binding_literal_noalloc.onsa. "これらのどれでもない
 // 要素を持つリテラルは所有の行である（`["a", s]`・`("a", s)`、`s` は借用の `Str` の引数）" and "静的な値でも

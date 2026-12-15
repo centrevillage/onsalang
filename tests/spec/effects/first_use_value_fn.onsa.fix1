@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§8.1", "§12.2", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4a/t, S-783, S-82, R-87 (6) (§8.1: "束縛の無い値（一時の値、早い出口が残す値、所有の `for` が残す反復元）はその式"; §12.2: the temporary value that is not consumed is dropped when the call or the operation that
 // uses it ends, or when an early exit leaves before): a value that has no binding and needs `Alloc` for its drop is a use of `Alloc` at the expression that makes it (the call whose result is the temporary value),

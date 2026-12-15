@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7/t, S-1030, S-609, S-795 (§5.2: "束縛の見出し（`let` / `var` の初期化、`match` の対象、`for` の反復元）の Dup の値の `move` は所有の束縛を選ぶ印として受け付ける"; "所有する束縛 ... の全体が Copy でない Dup の値で、
 // それを消費する位置に置くとき、... 複製せずに移す"; §5.4: "`let y = move x`" and "`match move x`" and "`for s in move xs`" and the destructuring of a `move` heading are owned, and "分解したパターンの各束縛は、その行の種類を受け継ぐ"; §12.2): the

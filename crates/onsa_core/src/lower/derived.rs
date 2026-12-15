@@ -141,11 +141,17 @@ impl Lowerer<'_> {
     /// parameter is instantiated at (§6.3). A type a member is asked of has
     /// it, by the bounds the types stage judged; `Str` and `Bytes` do not come
     /// here, stopped by `core_ty` (E0200).
-    pub(super) fn member_of(&self, ty: CTy, name: &str, span: Span) -> R<(DefId, Vec<GenericArg>)> {
+    pub(super) fn member_of(&mut self, ty: CTy, name: &str, span: Span) -> R<(DefId, Vec<GenericArg>)> {
         let key = match *self.m.tys.kind(ty) {
             TyKind::Struct(id) | TyKind::Enum(id) => {
                 let (d, args) = self.type_decl(id, span)?;
                 let member = self.a.modules.assoc.get(&d).and_then(|t| t.get(name));
+                // A derived default can be the first reader of an item
+                // missing from a hand-written impl (§6.3).
+                if member.is_none() && self.a.modules.holds_member(d, name) {
+                    self.blocked.push(d);
+                    return Err(super::stopped(span));
+                }
                 let of = |&m: &DefId| (m, self.impl_args(m, args));
                 return member.map(of).ok_or_else(|| internal(span, "a member its type does not have"));
             }

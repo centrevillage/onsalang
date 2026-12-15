@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.4", "§5.2", "§5.4", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7 (the parent), S-1030, S-1038 (§5.2, the paragraph that begins "所有する束縛（`move` の引数、`move self`、... の全体が Copy でない Dup の値で"; §5.2: "移した `var` は全体に代入すると
 // 再び使え"; §4.4: "関数値の引数は `move` で、`f.(x)` は直接の呼び出し `Shape.Circle(x)` と同じく要素を値で受ける"): the forms of negative/dup_release_value_ok.onsa that need a statement list.

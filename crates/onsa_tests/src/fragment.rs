@@ -97,9 +97,9 @@ pub struct TestSettings {
     /// Not written: the file is canonical (`Some(true)` says so again).
     #[serde(default)]
     pub canonical: Option<bool>,
-    /// The features (`onsa_diag::unsupported::Feature::name`) whose E0200 of
-    /// lowering to Core the markers are not compared with, in a check that
-    /// reports nothing else; each must have one (`tests/README.md`).
+    /// Features (`onsa_diag::unsupported::Feature::name`) whose E0200 from
+    /// lowering the markers omit. Each must occur at least once. Diagnostics
+    /// of the check stages are still compared (`tests/README.md`).
     #[serde(default)]
     pub unlowered: Option<Vec<String>>,
 }

@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.5", "§12.2", "§15.1", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-14 U4/t, S-1043 (b): the implicit `Alloc` of a flow body (E0805, §11.5, §12.2) does not depend on where the callee or the constant is. A call of a function of
 // another module whose result is dropped with `Alloc` is the same error through the qualified name (`util.mk(1)`) and through a name taken in by `use`

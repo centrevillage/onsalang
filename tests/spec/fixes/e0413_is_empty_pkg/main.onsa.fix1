@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§3.1", "§4.2", "§15.1", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` across modules (§4.2, §15.1, S-98): the receiver comes from another module (a field of an
 // imported struct, the result of an imported function by its imported name and by its qualified name), and

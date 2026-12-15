@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7/t, S-1030 (§5.2, the paragraph that begins "所有する束縛（`move` の引数、`move self`、... の全体が Copy でない Dup の値で": "それを消費する位置に置くとき、その値が Affine であったとして、
 // そこに `move` を置けるなら、複製せずに移す"; "消費する位置" are "束縛の見出し、値を置く位置、`move` の引数、返り値、取り出す形" and the places that hold a value are "代入の右辺、struct / 配列 /

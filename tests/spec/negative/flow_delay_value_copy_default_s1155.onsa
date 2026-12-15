@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // S-1155 (OPEN, a detail), the PROVISIONAL treatment: a delay whose value type is neither Copy nor
 // `Default` and whose `init` is omitted. §11.3 says the value type of a delay must be Copy (E0810, R-458)

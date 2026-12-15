@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§12.2", "§8.1", "§6.3"]
+// unlowered = ["SharedTypes"]
 
 // W8-04 U8/t, S-1034 (a) (§5.2: a field path of a Dup value that is not Copy is taken out when it can be, "置けるなら ... そのフィールドを取り出し（下の段落）"; §12.2: "取り出した残りはそこで破棄される" and "所有する Shared 値・`Buf` と、
 // それらを含む値の破棄は `Alloc` が要る"; §8.1: the position of an E0601 of a drop is the written place: "取り出しの残りは取り出す式"): the forms where the path is taken out and the rest of the root still has to be dropped, so the function

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§8.1", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7/t, S-1030 (§12.2: "一時の値 ... を消費しない位置（借用の引数、受け手、演算子の被演算子、条件、添字とフィールドを読む基）に置くと、... 破棄される。その前に早い出口（`?`、`return`、`break`、`continue`）で抜けるときは、
 // 抜けるときに破棄される"; R-32): the literals that a position that does not consume holds, and the value that a literal waits with when `?` leaves. The element `s` of the literal is moved (nothing uses it

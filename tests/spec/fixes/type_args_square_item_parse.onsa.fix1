@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§4.5", "§4.7", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // W5-10 U3a (R-175, S-256): `parse[I32]("3")` is the E0020 of the type argument written in square brackets whether or not the result has an
 // annotation. The type parameter `T` of `parse` is only in the result, so a call without type arguments is the E0406 of a type that is not

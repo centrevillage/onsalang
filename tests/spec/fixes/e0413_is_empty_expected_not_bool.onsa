@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§4.2", "§4.7", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` in a place whose expected type is known and is not `Bool` (§4.2, §4.7, S-98): the
 // candidate `len() == 0` is a `Bool`, so applied there it would leave a mismatch of types (E0401) in the unit,

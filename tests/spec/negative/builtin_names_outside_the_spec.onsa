@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§6.6", "§4.2", "§15.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W5-14 U4/t (R-294), the controls of negative/builtin_names_not_in_this_version.onsa: a name that the spec does not
 // list after a built-in type is not the E0200 of a feature that this version lacks. It is the E0302 of a name that is

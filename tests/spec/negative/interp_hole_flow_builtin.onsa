@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.4", "§15.1", "§2.4"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // The flow builtins (`prev` `delay` `vdelay` `sample_rate` `sample_tick`) in a hole of an
 // interpolation inside a flow (S-720, §11.4, W4-04 U4). Inside a flow they are found names, and the

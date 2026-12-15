@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.5", "§12.2", "§5.4", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-06 U3a/t, S-1043 (b), S-110 (§11.5: "flow の本体は効果を使わない。… 破棄に `Alloc` の要る所有の値を作る式（呼び出しの結果、所有の行のリテラル、§5.4）は、式のクロックによらず E0805 である。
 // 位置はその式で、修正候補は無い"): the arm of a `match~` is evaluated like the rest of the body, so an expression that makes a value whose drop needs `Alloc` in it is E0805 at that expression, in an arm

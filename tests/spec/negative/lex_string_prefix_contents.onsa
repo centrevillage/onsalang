@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 for a prefix or a suffix on a string or character literal, whatever the literal holds (spec §2.4, §18.1;
 // S-400 as changed by S-406; the row `string_prefix` of spec/foreign-forms.toml). The name that touches a

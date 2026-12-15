@@ -127,8 +127,8 @@ pub fn code_of(d: &Value) -> &str {
 }
 
 /// The E0200 of lowering a `Str` (a Shared type, which this version does not lower): `check` reports it
-/// only for a package with no diagnostic of the check (S-224, §18.1), so a test of what the check says
-/// leaves it out.
+/// for the units that pass the checks, beside the mistakes of the others (S-224, S-1362, §18.1), so a test
+/// of what the check says (its own diagnostics) leaves it out.
 pub fn is_unlowered_str(code: &str, message: &str) -> bool {
     code == "E0200" && message == "this version does not support the Shared type `Str`"
 }

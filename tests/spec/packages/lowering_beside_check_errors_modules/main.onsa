@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§15.1", "§18.1", "§18.2"]
+
+// S-1362 (W9-12 B4b-1), the package of two modules (the module of the same package: negative/lowering_e0200_beside_check_errors.onsa): the diagnostics of the lowering
+// to Core are those of a unit (§18.1), so a unit that passes the checks has its E0200 (a `Str`) though a unit of the package, in its own module or in the other, has a mistake of the
+// checks: `main` and `util` each have a mistake and two units that fail to lower. A unit that calls a function that has a mistake, in another module or in its own, or reads
+// a `const` that reads one, is not lowered and has no diagnostic of the lowering, though it would have an E0200 (§18.1: "読めなかった部分を使う側には診断を出さない"; S-1362).
+// A `use` of a unit that has a mistake is no error of its own.
+use util.{util_wrong, util_fine}
+
+// The unit that has a mistake of the checks.
+pub fn main_wrong() -> U32 {
+  false   //~ E0401
+}
+
+// The units that pass the checks and fail to lower.
+pub fn main_takes_str(s: Str) -> U32 { s.len() }   //~ E0200
+
+pub fn main_writes_str() -> U32 {
+  let _ = "hi"   //~ E0200
+  4
+}
+
+// The readers of the mistakes: of the other module, of its own, and of a reader.
+pub fn reads_util_wrong() -> U32 {
+  let _ = "hi"
+  util_wrong() + 1
+}
+
+pub fn reads_main_wrong() -> U32 {
+  let _ = "hi"
+  main_wrong() + 1
+}
+
+pub fn reads_a_reader() -> U32 {
+  let _ = "hi"
+  reads_util_wrong()
+}
+
+const READS_THROUGH: U32 = reads_main_wrong()
+
+// A unit that calls a unit that lowers.
+pub fn reads_fine() -> U32 {
+  util_fine() + 1
+}

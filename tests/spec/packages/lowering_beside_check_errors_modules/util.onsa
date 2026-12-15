@@ -1,0 +1,25 @@
+// The module that `main` reads: a mistake of the checks, two units that fail to lower, and a unit that reads the mistake.
+
+// The unit that has a mistake of the checks.
+pub fn util_wrong() -> U32 {
+  true   //~ E0401
+}
+
+// The units that pass the checks and fail to lower (a `Str`, in a parameter and in a literal).
+pub fn util_takes_str(s: Str) -> U32 { s.len() }   //~ E0200
+
+pub fn util_writes_str() -> U32 {
+  let _ = "hi"   //~ E0200
+  2
+}
+
+// A reader of the mistake in its own module: no diagnostic.
+pub fn util_reads_wrong() -> U32 {
+  let _ = "hi"
+  util_wrong()
+}
+
+// A unit that passes the checks and lowers.
+pub fn util_fine() -> U32 {
+  3
+}

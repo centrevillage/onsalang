@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§18.1", "§15.1", "§2.4", "§6.6"]
+// unlowered = ["SharedTypes"]
 
 // R-270, S-462: a `use` that fails in the names stage (the module has no such item, a step of the path
 // is not there, the head is not a module) makes the names it would have bound failed names, and a

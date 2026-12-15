@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0810 of the value type of an unnamed delay, where the value of the delay is made by a call (R-458
 // form `prev_owned` of issues/R/R-458/prev_value_type.onsa) or holds a `Buf`. Such a value is also an

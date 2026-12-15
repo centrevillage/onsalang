@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§6.3", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32, S-610, S-613 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; §5.2: "Copy のフィールドは複製されるので、`s` を消費しない"): a Copy field (`n`,
 // `.1`) that is read from a temporary value. The read copies the field and consumes nothing, so the whole temporary value (a struct or a tuple that holds a `Str`, a `Buf`) is dropped, and its

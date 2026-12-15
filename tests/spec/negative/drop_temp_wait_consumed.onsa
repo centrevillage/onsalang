@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32 (§3.5: "左から右に評価する"; §9.1: a `?` that returns leaves like a `return`; §12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"): a temporary value (a call result)
 // that stands in a position that consumes it (a `move` argument, an element of a tuple or an array) and waits for a later operand that is a `?`. If the `?` returns, the value that waits is dropped, and

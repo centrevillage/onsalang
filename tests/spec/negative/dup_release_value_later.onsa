@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7/t, S-1030 (§5.2: "置けるのは、その後で使わず（ループの次の反復と、そこから派生した借用束縛の使用を含む、E0704）... 置けなければ複製し、元の値はその束縛の終わりで破棄される"; §3.5: "struct /
 // 配列 / タプルのリテラルは書いた順に評価する"; §12.2): the first condition for a literal. An element that holds a `move` parameter `s` is copied when `s` is used after it (the next element of the

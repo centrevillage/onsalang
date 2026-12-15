@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§15.2", "§18.1", "§18.2"]
+
+// S-1362 (W9-12 B4b-1), `mode = "test"`: `onsa test` gives the mistakes of the checks and the diagnostics of the lowering (the evaluation of the compile time among them, §18.2: "検査の誤りと
+// Core への降下の診断（§18.1）") as one step, as `onsa check` does, and stops there, so no `test` runs: the test below would fail (and an unmarked failure is an error of the case). Shapes of
+// the evaluation that the other cases of this kind do not have: a cycle of `const` through two functions (§6.6: `const N: U32 = f()` and `fn f() -> U32 { N + 1 }`, one E0312 at the
+// constant), an overflow of an addition, a division and a remainder by a zero, an index past the end of an array (§6.6: "溢れ、ゼロ除算、添字の範囲外"), and a `flow` that
+// takes a delay length from a `const` that reads a unit that has a mistake (no diagnostic of its own, §18.1).
+
+fn wrong() -> U32 {
+  true   //~ E0401
+}
+
+// A cycle of constants through two functions: one diagnostic, at the first constant of the cycle that the source reaches.
+const LOOP_TWO: U32 = first()   //~ E0312
+
+fn first() -> U32 {
+  second() + 1
+}
+
+fn second() -> U32 {
+  LOOP_TWO
+}
+
+// Initializers that panic.
+const ZERO: U32 = 0
+
+const BIG: U32 = 4294967295
+
+const XS: [U32; 3] = [1, 2, 3]
+
+const OVERFLOWS: U32 = BIG + 1   //~ E0419
+
+const DIVIDES: U32 = 7 / ZERO   //~ E0419
+
+const REMAINDER: U32 = 7 % ZERO   //~ E0419
+
+const PAST_END: U32 = XS[ZERO + 5]   //~ E0419
+
+// A constant that is fine, and one that reads a unit that has a mistake (no diagnostic of its own).
+const FINE: U32 = 4
+
+const READS_WRONG: U32 = wrong() + 1
+
+// The flows that read them: a delay length that reads a unit that has a mistake (no diagnostic), and one that is fine.
+pub flow wrong_length(x: F32 at sample) -> F32 at sample {
+  delay~(x, READS_WRONG)
+}
+
+pub flow fine_length(x: F32 at sample) -> F32 at sample {
+  delay~(x, FINE)
+}
+
+test "never runs" {
+  assert 1 == 2
+}

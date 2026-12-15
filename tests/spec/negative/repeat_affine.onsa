@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§4.5", "§4.6"]
+// unlowered = ["SharedTypes"]
 
 // E0416: the element of `[e; N]` is evaluated once and copied N times, so it must be a `Dup`
 // type (Copy or Shared); an Affine one is a kind constraint that is not met, E0416 (spec §2.4:

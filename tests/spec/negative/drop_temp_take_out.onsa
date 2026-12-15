@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32, S-85 (§5.2: "所有する値の Affine のフィールドを消費する位置に置くと（`let b = move s.buf`、`f(move s.buf)`、返り値の `s.buf`）、`s` 全体を消費する。取り出したフィールド以外はその場で
 // 破棄され"; §12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; the 2026-11-13 note of R-32, "一時の値のフィールドの消費"): the Affine field of a temporary value (a call result,

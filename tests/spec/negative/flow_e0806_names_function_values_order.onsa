@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.2", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-04 U1b/t, S-125, S-267, R-286: the three forms that the type stage found (a field after the type arguments of a function, a function
 // value in the hole of a string, a method of a function value) are E0806 of the names stage, so they take part in the order of the names stage

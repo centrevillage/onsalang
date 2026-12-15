@@ -2,30 +2,31 @@
 // [test]
 // spec = ["§2.4", "§2.5", "§18.1"]
 // fixes = 2
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
-// at = "84:11"
+// at = "85:11"
 // code = "E0002"
 // candidate = 1
-// leaves = ["84:13 E0001"]
+// leaves = ["85:13 E0001"]
 //
 // [[test.fix]]
-// at = "84:11"
+// at = "85:11"
 // code = "E0002"
 // candidate = 2
-// leaves = ["84:9 E0001"]
+// leaves = ["85:9 E0001"]
 //
 // [[test.fix]]
-// at = "88:17"
+// at = "89:17"
 // code = "E0002"
 // candidate = 1
-// leaves = ["88:19 E0001"]
+// leaves = ["89:19 E0001"]
 //
 // [[test.fix]]
-// at = "88:17"
+// at = "89:17"
 // code = "E0002"
 // candidate = 2
-// leaves = ["88:15 E0001"]
+// leaves = ["89:15 E0001"]
 
 // E0002 for two string literals side by side in a list (§2.5, S-388): Python and C join them into one
 // literal, and the reading as a missing `,` is the other one, so there are two candidates, in this order:

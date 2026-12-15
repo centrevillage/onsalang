@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§5.2", "§8.1", "§10", "§12.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // W6-04 U2/t, S-1045 (1) (§2.4, §12.2: "総称の長さは、1 以上でしか呼ばれなくても数える（本体は長さの値によらず一度検査する）"; §15.1): the generic functions of `lib.onsa` have the error in their own module, so a caller
 // that gives a length of 3 (`three`, `rt_three`) or of 0 (`zero`) has no error of its own (the `fn`s have `uses {Alloc}`, so that a candidate that adds the row to the generic function makes no error in them), the function with a known length of 2 is legal, and the function that has `uses {Alloc}` is legal for a caller with

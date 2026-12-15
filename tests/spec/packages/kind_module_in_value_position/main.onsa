@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§15.1", "§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // S-103, S-713 (W4-04 U8a): the name of a module that a `use` took (the module of the package or of
 // std) is a namespace, not a value, so it written in a value place is E0308 (§15.1: a name that is

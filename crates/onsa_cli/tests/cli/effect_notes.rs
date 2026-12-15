@@ -34,7 +34,7 @@ use std::sync::OnceLock;
 use serde_json::Value;
 
 use crate::test_support::sweep::{Texts, check_input_out, input_of};
-use crate::test_support::{Span, code_of, diagnostics, doc_of, fixes_of, notes_of, span_of, str_of};
+use crate::test_support::{Span, code_of, diagnostics, doc_of, fixes_of, is_unlowered_str, notes_of, span_of, str_of};
 
 const M: &str = r####"//@ case helpers none
 use std.test.{check, gen}
@@ -644,7 +644,9 @@ struct Run {
     diags: Vec<Value>,
 }
 
-/// The package checked once: the cases and the diagnostics.
+/// The package checked once: the cases and the diagnostics of the check. The E0200 of lowering a `Str` is left out:
+/// `check` reports it for the units that pass the checks, beside the reports of the others (S-1362, §18.1), and the
+/// tests here count the reports of a function (a function with `none` has no report).
 fn run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
@@ -654,7 +656,11 @@ fn run() -> &'static Run {
         let texts: Texts = [("m.onsa", M), ("inner.onsa", INNER)].map(|(f, t)| (f.to_string(), t.to_string())).into();
         let out = check_input_out(&input_of("demo", &texts));
         assert!(out.code == 0 || out.code == 1, "the check ended with {}: {}", out.code, out.stderr);
-        let diags = diagnostics(&doc_of(&out)).clone();
+        let diags = diagnostics(&doc_of(&out))
+            .iter()
+            .filter(|d| !is_unlowered_str(code_of(d), str_of(d, "message")))
+            .cloned()
+            .collect();
         Run { cases, diags }
     })
 }

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.5"]
+// unlowered = ["SharedTypes"]
 
 // W7-05 U2/t, R-17, S-1160, S-1157, R-552 (spec §11.5, §11.3): THE FORMS THAT STAY E0200 IN THIS VERSION, and (2) one that is not. (1) A call of a function that is not `rt` whose arguments are all constants, in a position of a condition that a condition
 // of `block` or `sample` chooses: such a call is a constant expression, which W9-03 evaluates at compile time (§11.3), and until then it is E0200 (not the E0815 of a call with an argument that is not a constant,

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.1", "§4.5", "§4.6", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W5-03 U4/t, S-71: the kind of `Option[T]` and `Result[T, E]` follows the contents (spec §4.1 table: "標準 enum | … | 中身に従う",
 // §4.6: "Copy 要素の固定長配列・タプル・構造体・enum" are Copy). So the element of a `Buf` and of a `Span`, which is

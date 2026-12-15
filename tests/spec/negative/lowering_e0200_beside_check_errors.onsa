@@ -1,0 +1,61 @@
+// onsa.toml
+// [test]
+// spec = ["§18.1", "§18.2"]
+
+// S-1362 (W9-12 B4b-1): the diagnostics of the lowering to Core are those of a unit (§18.1: "Core への降下とビルド…の診断は、検査を全て通った単位にだけ出る。検査の誤りから
+// 連鎖しないので、単位で絞らず全て報告し"), so a unit that passes the checks has its E0200 (here a `Str`, which this version does not lower) though another unit of the package
+// has a mistake of the checks, in the signature, in the body or in a `const`. A unit that has a mistake, and a unit that reads it (it calls the function, or reads the `const`,
+// at any depth), is not lowered and has no diagnostic of the lowering (§18.1: "読めなかった部分を使う側には診断を出さない"; S-1362): each of the readers below would have an
+// E0200 if it were lowered. The E0200 of a `Str` is one per unit, so each unit that has one is marked on one line (the parameter, or the literal). The cases of the same
+// shapes with an evaluation diagnostic are in negative/eval_diagnostics_beside_check_errors.onsa; a package that has both a unit that fails to lower and a unit with a
+// diagnostic of the evaluation is not here (R-609).
+
+// ---------------------------------------------------------------- the units that have a mistake of the checks
+
+pub fn wrong_body() -> U32 {
+  true   //~ E0401
+}
+
+pub fn wrong_signature(x: Gone) -> U32 {   //~ E0302
+  1
+}
+
+const WRONG_CONST: U32 = true   //~ E0401
+
+// ---------------------------------------------------------------- the units that pass the checks and fail to lower
+
+pub fn takes_str(s: Str) -> U32 { s.len() }   //~ E0200
+
+pub fn writes_str() -> U32 {
+  let _ = "hi"   //~ E0200
+  2
+}
+
+// ---------------------------------------------------------------- the units that read a unit that has a mistake: no diagnostic
+
+pub fn calls_wrong_body(s: Str) -> U32 {
+  wrong_body() + s.len()
+}
+
+pub fn calls_wrong_signature(s: Str) -> U32 {
+  wrong_signature(1) + s.len()
+}
+
+// A reader of a reader, two calls away from the mistake.
+pub fn calls_a_reader() -> U32 {
+  let _ = "hi"
+  calls_wrong_body("x")
+}
+
+pub fn reads_wrong_const() -> U32 {
+  let _ = "hi"
+  WRONG_CONST
+}
+
+const READS_THROUGH: U32 = reads_wrong_const()
+
+// ---------------------------------------------------------------- a unit that passes the checks and lowers: no diagnostic
+
+pub fn fine(x: U32) -> U32 {
+  x + 1
+}

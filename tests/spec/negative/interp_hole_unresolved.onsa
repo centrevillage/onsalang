@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§15.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // A hole that names nothing (S-90, §15.1): a name that is not found anywhere is E0302, where a body
 // finds names (a local, a parameter, an item of the module, a built-in type, an imported name).

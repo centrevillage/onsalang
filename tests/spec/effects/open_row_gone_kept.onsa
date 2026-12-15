@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§18.1", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // W6-03 U7a, S-691 (the note of 2026-11-15), §18.1: "指しえた効果は、その経路の最後の名前と同じ名前の効果である". `Gone` may have meant no
 // effect `Alloc`, so a function whose row reads `Alloc` does not fit where `uses {Gone}` is expected (E0401, §8.1 rule 2), an anonymous

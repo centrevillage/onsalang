@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U7/t, S-1030, S-1037 (§5.2: "置けるのは、その後で使わず（ループの次の反復と ... を含む、E0704）... 置けなければ複製し、元の値はその束縛の終わりで破棄される"; §5.4: "`for s in move xs` ... 要素ごとに起きる。ループを出るとき
 // （終わり、`break`、`return`、`?`）に、まだ反復していない要素とヒープの容れ物（`Array`・`Buf`）が破棄される"): the heading of an owned binding, the forms that stay errors. (1) The value is used after the heading (a borrowed read in the next

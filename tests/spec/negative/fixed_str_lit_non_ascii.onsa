@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§4.7", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // S-614 (W5-12 U2): a string literal whose expected type is `FixedStr[N]` and that has a letter outside ASCII is E0408 whatever the capacity is (§4.2: "文字は ASCII(0x00〜0x7F。NUL と
 // 制御文字を含む)に限る"; "容量を超えるか ASCII の外の文字を含むリテラルは E0408"). The letters: `é` written directly, an escape of the first scalar value outside ASCII (`\u{80}`), an

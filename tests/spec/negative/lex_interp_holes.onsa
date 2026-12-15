@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0001: what a hole of an interpolation may not hold (§2.4, S-90, R-102). Only a name path may
 // stand in a hole: a name, and `.` with a name or an integer after it. A call, an index `[i]`, an

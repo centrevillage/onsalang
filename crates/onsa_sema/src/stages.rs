@@ -39,8 +39,9 @@ pub(crate) fn check_bodies(pkg: &Package, a: &mut Analysis) {
         let rt = timed(Phase::Rt, || rt::check_all(pkg, a, &records));
         [rt, timed(Phase::Effects, || effects::check_all(pkg, a, &records))]
     };
+    let failed = found.iter().any(|ds| !ds.is_empty());
     a.diagnostics.extend(found.into_iter().flatten());
-    if !a.needs.is_empty() {
+    if failed || !a.needs.is_empty() {
         a.failures = Failures::of(pkg, a);
     }
 }

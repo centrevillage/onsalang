@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§2.4", "§4.7"]
+// unlowered = ["SharedTypes"]
 
 // S-614 (W5-12 U2): a string literal with an interpolation makes a new `Str` (§2.4: "補間を含む文字列は新しい `Str` を作る"), so it is not a value of `FixedStr[N]`: where the expected
 // type is `FixedStr[N]` it is E0401 (§4.2: "補間を含むリテラルは E0401"), whatever the capacity is. The comparison with a literal that has an interpolation does not give the other side an

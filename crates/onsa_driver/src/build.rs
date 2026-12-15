@@ -180,13 +180,7 @@ fn build_stages(
         }
         LowerError::Internal(e) => BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(e) },
     };
-    if !analyzed.diagnostics.is_empty() {
-        // The check's diagnostics, already reduced per unit.
-        return Err(BuildError::Diagnostics {
-            sources: loaded.sources.clone(),
-            diagnostics: analyzed.diagnostics.clone(),
-        });
-    }
+    let module = crate::lower_evaluated(analyzed, crate::Purpose::Build(settings, roots)).map_err(diagnostics)?;
     let export = &ExportSettings::of(analyzed, loaded.manifest());
     let sources = loaded.sources.clone();
     let emit_opts = EmitOptions {
@@ -214,9 +208,6 @@ fn build_stages(
         return Err(diagnostics(LowerError::reported(export_diags)));
     }
 
-    // Lower and emit.
-    // `bulk_threshold` is not a key of §15.3: `memory.bulk` replaces it (W9-06).
-    let module = crate::lower_evaluated(analyzed, crate::Purpose::Build(settings, roots)).map_err(diagnostics)?;
     let unit = onsa_backend_c::emit(&module, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
     let files = unit.files(&loaded.name);
     Ok(BuildOutput { module, settings: settings.clone(), export: export.clone(), unit, files })

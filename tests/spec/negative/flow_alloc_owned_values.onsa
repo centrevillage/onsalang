@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.5", "§12.2", "§5.4", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-14 U4/t, S-1043 (b) C2 and C3, R-453: a flow body makes no value whose drop needs `Alloc` (§12.2, §11.5), and the expressions that make one are three: the
 // result of a call (the type is the one after the instantiation, so `id("abc")` of the generic `id[T]` is a `Str`), an interpolated string (in

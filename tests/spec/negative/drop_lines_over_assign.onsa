@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4c/t (the forms of W6-02 U5b/t held back until S-783 was decided; template target/notes/148/w602/u5b/after_s783/b1.onsa).
 // §12.2: an assignment drops the value that its place held (a `var`, a `move` parameter or an `inout` parameter, the field or the element by the type of

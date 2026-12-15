@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // (S-201.) E0001: a string literal cannot span lines (§2.4: "文字列リテラルは行をまたげない（改行を含む値は
 // `\n` で書く。閉じないまま行が終わると E0001）"). The diagnostic is on the line where the string

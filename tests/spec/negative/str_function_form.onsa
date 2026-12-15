@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§6.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // E0308 (W5-02 U6/t): `len` is a method of `Str` (§4.2: `s.len() -> U32`), and a method is called on a value. Naming it
 // through the type, `Str.len(s)`, is the method called in the function form: E0308, whose note shows the form

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32, S-610, S-613 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; "静的な値と破棄の要らないリテラル（§5.4）の複製と破棄（一時の値を含む）: 要らない";
 // §5.2: "借用の引数" reads the value and consumes nothing; §3.5: "引数を全て評価してから呼び出す"): a temporary value (the result of a call, a new value, a literal that is not static and

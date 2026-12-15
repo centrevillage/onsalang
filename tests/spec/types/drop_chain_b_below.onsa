@@ -7,6 +7,7 @@
 // E0601 (S-77), as is a drop in a function without `uses {Alloc}`, §8.1): whether a value needs `Alloc` to be
 // dropped is found from its structure and does not change with the number of declarations on the way. The chain is
 // `G_k[T] { x: G_(k-1)[(T, T)], y: G_(k-1)[Option[T]] }` (declared `[T: ?Dup]`), at the depth 13. One below the depth 14, where the first implementation answered "not needed" for a type whose answer it did not find (the drop of an `rt fn` then went unchecked); the same forms at the depth 14 are `drop_chain_b_needs.onsa` (the errors), `drop_chain_b_fine.onsa` (the drops that need nothing) and `drop_chain_b_rest.onsa` (the rest of a destructuring).
+// The lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 for it beside the errors marked (§18.1: a unit that passes the check is lowered whatever the others are): the mark `E0422` is that diagnostic, at the field that makes the instance.
 
 pub struct M0[T: ?Dup] {
   v: T,
@@ -23,7 +24,7 @@ pub struct M2[T: ?Dup] {
 }
 
 pub struct M3[T: ?Dup] {
-  x: M2[(T, T)],
+  x: M2[(T, T)],   //~ E0422 @6
   y: M2[Option[T]],
 }
 

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§12.4"]
+// unlowered = ["SharedTypes"]
 
 // E0810: the value type of a delay is a signal value type and must be Copy, also where the delay is
 // not bound to a name (R-458, S-1047 (d); §11.3: "状態を持つもの（インスタンス、組込みの遅延、`par~`）が

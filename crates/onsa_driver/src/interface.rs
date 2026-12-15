@@ -676,14 +676,16 @@ impl Builder<'_> {
 pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Interface, crate::LowerError> {
     let core = match checked {
         Checked::Core(m) => Some(&**m),
-        Checked::Lowering(d) => {
+        Checked::Diagnostics(d) => {
             // An unsupported layout can be omitted, but an initializer
             // without a value stops every command (§6.6, S-866).
             use onsa_diag::unsupported::{Feature, is_unsupported};
             let d: Vec<_> = d
                 .iter()
                 .filter(|d| {
-                    !is_unsupported(d) || matches!(d.feature, Some(Feature::ConstEvalStdFn | Feature::ConstInitializer))
+                    d.stage != onsa_diag::Stage::Build
+                        || !is_unsupported(d)
+                        || matches!(d.feature, Some(Feature::ConstEvalStdFn | Feature::ConstInitializer))
                 })
                 .cloned()
                 .collect();
@@ -692,7 +694,6 @@ pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Inter
             }
             None
         }
-        Checked::Check => return Err(crate::LowerError::Diagnostics(analyzed.diagnostics.clone())),
     };
     Ok(crate::guard(|| interface_of(analyzed, core))?)
 }

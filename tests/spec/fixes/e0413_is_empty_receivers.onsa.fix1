@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§4.2", "§4.5", "§6.2", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` for each receiver of the family of §4.2 (S-98): `Str`, `Span[T]`, `Buf[T]`, `[T; N]`.
 // The type of the receiver is what the checker knows at the call (§4.7), so the candidate `len() == 0` is

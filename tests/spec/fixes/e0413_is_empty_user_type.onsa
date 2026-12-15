@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§4.2", "§6.2", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` on a type outside the family of §4.2 (S-98): the candidate `len() == 0` belongs to the
 // types of the closed list of §4.2 (`Str`, `Bytes`, `Span`, `Buf`, `[T; N]`, and `Array` `Map` `Set` of the

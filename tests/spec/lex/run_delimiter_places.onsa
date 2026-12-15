@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 in the lexical stage for a run that holds a delimiter of another language (spec §2.4; S-856, S-458,
 // S-468) in the places where a literal stands: an argument, an element, a field, the value of an arm, a

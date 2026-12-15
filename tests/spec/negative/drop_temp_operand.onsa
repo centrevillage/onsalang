@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.1", "§3.5", "§5.2", "§7", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32, S-610, S-613 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; §3.5: the operands are evaluated from the left to the right): a temporary value
 // that stands as an operand of a binary operator, in a condition (`if`, `else if`, `while`), as the heading of a `match` whose value is a `U32`, or in the end of a range. None of these consumes

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // (S-19, R-01.) E0001: a backslash escape that is not in the closed list (§2.4: `\n \t \r \0 \\ \" \' \u{…}`,
 // in strings and in character literals alike), a `\u{…}` that is not a Unicode scalar value (past

@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // How a delimiter with `#` ends when the closing has more `#` than its opening (spec §2.4, S-941, S-858). A delimiter
 // with `#` is closed by a `"` and the same number of `#` as its opening, so `##"x"###` is not closed: `"###` has three

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.5", "§4.6"]
+// unlowered = ["SharedTypes"]
 
 // R-30 (W4-05 U1, W4-16 U3; §4.5: "型パラメータの要求（境界と暗黙の `Dup`）は、型パラメータが決まった文で検査し…満たさな
 // ければ、要求を生んだ式（呼び出し…）の位置に E0416"): a type parameter without a bound needs `Dup`, so a value of a

@@ -2,6 +2,7 @@
 // [test]
 // fixes = 1
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0020 for a tuple index in a hole of an interpolation that starts with `0` and is not `0` itself (spec §2.4, R-290,
 // S-508): `"{t.01}"`, `"{t.00}"`, `"{t.007}"`. A hole is resolved by the rules of an expression, so the index is read

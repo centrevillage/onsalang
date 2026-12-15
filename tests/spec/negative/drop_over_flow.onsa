@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5b/t, R-32, S-1038 (§12.2: "代入で上書きされる前の値の破棄を含む（代入先が `var`・`move` の引数・`inout` の引数のどの場所でも …）: 要る"; §8.1: "効果行に無い使用は E0601"; §10 rule 1): an assignment
 // to an `inout` argument whose old value needs `Alloc` to drop is an E0601 (an `rt fn` too, S-77) wherever it is written in the body: in a loop (the first run drops the value that the call received,

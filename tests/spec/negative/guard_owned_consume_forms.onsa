@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§7", "§5.1", "§5.2", "§5.4"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W6-02 U2b/b, S-1039 (§7: "所有の `match`（`match move x` と場所でない対象、§5.4）のガードでは、その腕の束縛を消費できない（`move`、
 // Affine のフィールドの取り出し、束縛の見出しの `move`、`?` の被演算子、`move self` の受け手、返り値の位置は E0715。修正候補は無い）"): the forms

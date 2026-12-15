@@ -1,4 +1,4 @@
-//! Lower only the instances needed by type positions (§4.5, K-05).
+//! Isolate roots that depend on held definitions, both in type positions and in the final lowering.
 
 use super::*;
 use onsa_sema::{ConstKey, Held};
@@ -27,6 +27,18 @@ impl Lowerer<'_> {
         }
         Ok(())
     }
+
+    /// A limit escapes immediately (§18.1). A blocked module can have
+    /// placeholders, so never pass it to completion.
+    pub(super) fn lower_ready(mut self) -> Result<Result<Self, RootOutcome>, LowerFailure> {
+        self.lower_worklist()?;
+        if self.blocked.is_empty() {
+            return Ok(Ok(self));
+        }
+        self.blocked.sort_unstable();
+        self.blocked.dedup();
+        Ok(Err(RootOutcome::Blocked(self.blocked)))
+    }
 }
 
 /// The fixed point in Held includes callers and users of a held item,
@@ -41,59 +53,94 @@ pub fn lower_roots(
     let flat = onsa_sema::flatten(pkg);
     let places = flat.iter().flat_map(|p| &p.modules).map(|m| m.parsed.places()).sum();
     let mut outcomes: Vec<_> = roots.iter().map(|k| RootOutcome::Blocked(vec![k.def])).collect();
-    let mut ready: Vec<_> = roots.iter().enumerate().filter(|(_, k)| !held.defs.contains(&k.def)).collect();
-    let attempt = |batch: &[(usize, &ConstKey)], out: &mut [RootOutcome]| {
+    let ready: Vec<_> = roots.iter().enumerate().filter(|(_, k)| !held.defs.contains(&k.def)).collect();
+    let mut attempt = |batch: &[(usize, &ConstKey)]| {
         let mut lw = Lowerer::new(pkg, a, opts, places);
         lw.held = Some(held);
         for &(i, key) in batch {
             let span = a.def(key.def).span;
             lw.lower_item(span, |lw| {
                 let args = lw.generic_args(&a.const_args[key], &[], span)?;
-                out[i] = RootOutcome::Lowered(lw.const_id(key.def, args, span)?);
+                outcomes[i] = RootOutcome::Lowered(lw.const_id(key.def, args, span)?);
                 Ok(())
             })?;
         }
-        lw.lower_worklist()?;
-        if !lw.blocked.is_empty() {
-            lw.blocked.sort_unstable();
-            lw.blocked.dedup();
-            return Ok(Err(RootOutcome::Blocked(lw.blocked)));
-        }
+        let lw = match lw.lower_ready()? {
+            Ok(lw) => lw,
+            Err(stop) => return Ok(Err(stop)),
+        };
         complete(lw, opts, &flat).map(Ok)
     };
-    let lower = |batch: &[(usize, &ConstKey)], out: &mut [RootOutcome]| match attempt(batch, out) {
+    // A type-position round retains its per-root diagnostics (S-1363).
+    let (module, stops) = isolate(ready, |batch| match attempt(batch) {
         Err(LowerFailure::Diagnostics(ds)) => Ok(Err(RootOutcome::Stopped(ds))),
         result => result,
+    })?;
+    for ((i, _), stop) in stops {
+        outcomes[i] = stop;
+    }
+    Ok(Fragment { module, roots: outcomes })
+}
+
+type Isolated<T, K> = (T, Vec<(K, RootOutcome)>);
+
+/// Only on a stop, discard the attempt and try each root once on its
+/// own, then share the remaining roots. Fragments also isolate diagnostics
+/// of completion. The whole package completes only after selection.
+pub(super) fn isolate<K: Copy, T>(
+    mut ready: Vec<K>,
+    mut lower: impl FnMut(&[K]) -> Result<Result<T, RootOutcome>, LowerFailure>,
+) -> Result<Isolated<T, K>, LowerFailure> {
+    let mut stops = Vec::new();
+    let stop = match lower(&ready)? {
+        Ok(t) => return Ok((t, stops)),
+        Err(stop) => stop,
     };
-    // A stop discards the module (it may have placeholders). Only on
-    // this path isolate the failing roots, then share the good ones.
-    let module = match lower(&ready, &mut outcomes)? {
-        Ok(m) => m,
-        Err(stop) => {
-            if ready.len() == 1 {
-                outcomes[ready[0].0] = stop;
-                ready.clear();
+    if ready.len() == 1 {
+        stops.push((ready[0], stop));
+        ready.clear();
+    } else {
+        let mut kept = 0;
+        for i in 0..ready.len() {
+            let key = ready[i];
+            if let Err(stop) = lower(&[key])? {
+                stops.push((key, stop));
             } else {
-                for &entry in &ready {
-                    if let Err(stop) = lower(&[entry], &mut outcomes)? {
-                        outcomes[entry.0] = stop;
-                    }
-                }
-                ready.retain(|&(i, _)| matches!(outcomes[i], RootOutcome::Lowered(_)));
-            }
-            match lower(&ready, &mut outcomes)? {
-                Ok(m) => m,
-                Err(RootOutcome::Stopped(ds)) => return Err(LowerFailure::Diagnostics(ds)),
-                _ => onsa_diag::internal::bug(None, "a root blocked only in the combined fragment"),
+                ready[kept] = key;
+                kept += 1;
             }
         }
-    };
-    Ok(Fragment { module, roots: outcomes })
+        ready.truncate(kept);
+    }
+    match lower(&ready)? {
+        Ok(t) => Ok((t, stops)),
+        Err(RootOutcome::Stopped(ds)) => Err(LowerFailure::Diagnostics(ds)),
+        _ => onsa_diag::internal::bug(None, "a root blocked only in the combined lowering"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_lowering_isolates_a_root_blocked_by_a_derived_default() {
+        let (_, pkg) = crate::tests::package(
+            "fn shared(x: U32) -> U32 { x + 1 }\n\
+             pub fn left() -> U32 { shared(1) }\n\
+             fn bad() -> U32 { true }\n\
+             pub struct S: Default { k: U32 = bad() }\n\
+             pub fn blocked() -> S { S.default() }\n\
+             pub fn right() -> U32 { shared(2) }\n",
+        );
+        let a = onsa_sema::analyze(&pkg);
+        let held = a.held();
+        let blocked = a.defs.iter().position(|d| d.name == "blocked").unwrap();
+        assert!(!held.defs.contains(&DefId(blocked as u32)));
+        let m = lower_selected(&pkg, &a, &LowerOptions::default(), Some(&held)).unwrap();
+        assert!(m.consts.is_empty());
+        assert_eq!(m.fns.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["t.shared", "t.left", "t.right"]);
+    }
 
     #[test]
     fn a_fragment_separates_lowered_blocked_and_stopped_roots() {

@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 for a run that holds a delimiter of another language and literals side by side (spec §2.4, S-937, S-941; the
 // row `string_delimiter` of spec/foreign-forms.toml). The run is one form as a whole: `"a"$"b"` is one error that starts

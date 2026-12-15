@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§2.4", "§6.3", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W5-06 U1/t, R-292 (spec §2.4: "補間される値は `Show` を実装していなければならない（E0416）"; §6.3, the table of the built-in types: `Show` is for the integers, the floats, `Bool`, `Char`, `Str`,
 // tuples and arrays of types that have it, `Option` and `Result` of them; `Bytes`, `()`, `Array`, `Map`, `Set`, `Buf`, `Span` and a function value have none, and a user type has it only

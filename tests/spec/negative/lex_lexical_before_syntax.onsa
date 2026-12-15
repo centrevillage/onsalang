@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§18.1", "§2.4", "§2.5"]
+// unlowered = ["SharedTypes"]
 
 // (R-01, S-201; the carry-over of W3-06/b.) A lexical error (E0001) and a syntax error (E0002) in one function (§18.1: the lexical errors
 // and the syntax errors are both of the syntax stage; a unit reports one error, "the first one in

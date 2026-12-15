@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§5.2", "§5.4", "§12.2"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // S-1115 (§5.2, the supplement B1): "E0716 の位置は、消費しない位置（借用の引数と受け手、演算子の被演算子（`assert` を含む）、添字とフィールドを読む基、§12.2）と借用の行の見出し … とする", and the judgment
 // "末尾に書いた式が Copy でない値で、その場所の根が、その腕・ブロックの中で宣言した束縛 … なら、置けない（E0716）". The positions that are not a borrowed argument: the base that an index reads

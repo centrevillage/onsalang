@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§12.4"]
+// unlowered = ["SharedTypes"]
 
 // E0810 of the value type of a delay bound to a `let` (§11.3: "flow の入出力と本体の `let` の値型（信号の
 // 値型）`T` は Copy でなければならない（E0810）"). This is the form that is an error today; the same

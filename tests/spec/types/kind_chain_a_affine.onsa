@@ -10,6 +10,7 @@
 // same at every depth, so it is also the one this file gives at the depth where the first implementation
 // stopped finding the kind and took an unfound kind for Affine (R-30): the errors here do not change. The
 // chain is declared `[T: ?Dup]` so that a `Buf` can be its argument. `mode = "check"` only. One error per function (P-01).
+// The lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 for it beside the errors marked (§18.1: a unit that passes the check is lowered whatever the others are): the mark `E0422` is that diagnostic, at the field that makes the instance.
 
 pub struct M0[T: ?Dup] {
   v: T,
@@ -21,7 +22,7 @@ pub struct M1[T: ?Dup] {
 }
 
 pub struct M2[T: ?Dup] {
-  x: M1[(T, T)],
+  x: M1[(T, T)],   //~ E0422 @6
   y: M1[(T, U8)],
 }
 

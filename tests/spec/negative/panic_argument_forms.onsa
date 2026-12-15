@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§9.2", "§15.1", "§7"]
+// unlowered = ["SharedTypes"]
 
 // The argument of `panic(msg)` (spec §9.2, §15.1): `msg` is a string literal with no interpolation, so
 // a name of a `Str`, a number, a constant, a call and a string with an interpolation are E0417 (the

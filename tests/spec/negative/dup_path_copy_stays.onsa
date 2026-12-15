@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§7", "§12.2", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // W8-04 U8/t, S-1034 (a) (§5.2: the path of a Dup value that is not Copy is taken out only "置けるなら" (the place `move` could be put on, the value taken as if Affine): "その後で使わず（...、E0704）、同じ呼び出しの他の引数・受け手と重ならず（下の E0702
 // と同じ判定）、借用の `for` とガードが持つ場所でない（E0715 と同じ判定）ときである。置けなければ複製し、元の値はその束縛の終わりで破棄される ... 全体の破棄が残る"; "要素の経路と、`Drop` を実装する型を通る経路は複製である"; §8.1: the position of the E0601

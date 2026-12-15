@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-80, R-85 (§5.4, §12.2, §10): the owned forms next to the static values of
 // values/binding_static_leaf.onsa. `var` is an owned binding whatever the initializer is (§5.4:

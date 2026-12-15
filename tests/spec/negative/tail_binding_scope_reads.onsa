@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§5.2", "§5.3", "§5.4"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // S-1115 (§5.2) and its supplement B2, the readings of the places that the first tests found open (W7-12 U2c1, the parent's readings): the judgment is "末尾に書いた式が Copy でない値で、その場所の根が、
 // その腕・ブロックの中で宣言した束縛 … なら、置けない（E0716）" and "束縛の型は見ない". (1) A binding that is a `Dup` value and not `Copy` (`Str`) is not `Copy`, so the binding itself at a

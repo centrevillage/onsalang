@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 in the lexical stage for a run of names, literals and delimiters of other languages that follow one
 // another with no space between them and hold at least one delimiter (spec §2.4; S-856, S-458, S-468, S-858;

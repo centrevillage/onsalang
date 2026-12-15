@@ -114,15 +114,15 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
     Package::new(name, modules, vec![std.clone()])
 }
 
-/// Check a loaded package (`onsa check`): its diagnostics, or, when it has
-/// none, those of lowering it to Core ([`check_analyzed_with`], S-224).
+/// Check a loaded package (`onsa check`): its diagnostics and those
+/// of lowering independent units to Core ([`check_analyzed_with`], S-224).
 /// `std` is attached to `sources`. With a file passed inside the package
 /// (`focus`), the whole package is checked and lowered and only the
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
     let analyzed = analyze_loaded(loaded)?;
     let checked = check_analyzed_with(&loaded.sources, &analyzed, |a| lower_evaluated(a, Purpose::Check))?;
-    let mut result = CheckResult { diagnostics: checked.diagnostics(&analyzed).to_vec() };
+    let mut result = CheckResult { diagnostics: checked.diagnostics().to_vec() };
     // SPEC-GAP(S-636): the outcome is that of the kept diagnostics: none in
     // the passed file is exit 0, whatever the other files have.
     if let Some(focus) = loaded.focus {
@@ -133,20 +133,16 @@ pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
 
 /// What `onsa check` makes of an analysis (S-224, [`check_analyzed_with`]).
 pub enum Checked {
-    /// The check reports diagnostics ([`Analyzed::diagnostics`]): nothing is lowered.
-    Check,
-    /// Lowering to Core reports diagnostics (never none).
-    Lowering(Vec<Diagnostic>),
+    /// Diagnostics of checking, lowering and evaluation (§18.1).
+    Diagnostics(Vec<Diagnostic>),
     /// The package lowered to Core.
     Core(Box<onsa_core::Module>),
 }
 
 impl Checked {
-    /// The diagnostics of the check of `analyzed`, or else of lowering it.
-    pub fn diagnostics<'a>(&'a self, analyzed: &'a Analyzed) -> &'a [Diagnostic] {
+    pub fn diagnostics(&self) -> &[Diagnostic] {
         match self {
-            Checked::Check => &analyzed.diagnostics,
-            Checked::Lowering(d) => d,
+            Checked::Diagnostics(d) => d,
             Checked::Core(_) => &[],
         }
     }
@@ -157,35 +153,23 @@ impl Checked {
             _ => None,
         }
     }
-
-    /// The check of an analysis with no diagnostic, from lowering it.
-    fn lowered(lowered: Result<onsa_core::Module, LowerError>) -> Result<Checked, InternalError> {
-        match lowered {
-            Ok(m) => Ok(Checked::Core(Box::new(m))),
-            Err(LowerError::Diagnostics(d)) => Ok(Checked::Lowering(d)),
-            Err(LowerError::Internal(e)) => Err(e),
-        }
-    }
 }
 
-/// The check of a package that lowers it to Core only when the check reports
-/// nothing, through `lower` (the runner's self-tests give their own): the one
-/// place that decides it (D-15; `lower_core` of an analysis with diagnostics
-/// may not stop, W8-02 U5b). The diagnostics of lowering follow the rules of
-/// diagnostics as the build's do; an internal error of lowering is the error.
+/// Check through `lower` (the runner's self-tests give their own).
+/// Only a complete package can proceed beyond this stage (S-1362).
 pub fn check_analyzed_with(
     sources: &SourceMap,
     analyzed: &Analyzed,
     lower: impl FnOnce(&Analyzed) -> Result<onsa_core::Module, LowerError>,
 ) -> Result<Checked, InternalError> {
-    if !analyzed.diagnostics.is_empty() {
-        return Ok(Checked::Check);
+    match lower(analyzed) {
+        Ok(m) => Ok(Checked::Core(Box::new(m))),
+        Err(LowerError::Diagnostics(d)) => {
+            guard(|| debug_contract(sources, &d, None))?;
+            Ok(Checked::Diagnostics(d))
+        }
+        Err(LowerError::Internal(e)) => Err(e),
     }
-    let checked = Checked::lowered(lower(analyzed))?;
-    if let Checked::Lowering(d) = &checked {
-        guard(|| debug_contract(sources, d, None))?;
-    }
-    Ok(checked)
 }
 
 /// A checked package with its analysis, for the stages after `check`
@@ -193,7 +177,8 @@ pub fn check_analyzed_with(
 pub struct Analyzed {
     pub pkg: Package,
     pub analysis: onsa_sema::Analysis,
-    failed_root: Option<Span>,
+    /// Start of diagnostics carried from the type-position rounds.
+    carried_start: usize,
     /// One diagnostic for each unit (spec §18.1, [`reduce::per_unit`]).
     pub diagnostics: Vec<Diagnostic>,
     /// For each of `diagnostics`, its unit in `units`.
@@ -284,6 +269,7 @@ fn analyze(
         let paths: Vec<Diagnostic> = paths.collect();
         diagnostic_units.extend(paths.iter().map(|_| None));
         diagnostics.extend(paths);
+        let carried_start = diagnostics.len();
         diagnostics.extend(reduce::exact(carried));
         diagnostic_units.resize(diagnostics.len(), None);
         if failed_root.is_some() && diagnostics.is_empty() {
@@ -291,7 +277,7 @@ fn analyze(
         }
         fill_found(sources, &mut diagnostics);
         debug_contract(sources, &diagnostics, None);
-        Ok(Analyzed { pkg, analysis, diagnostics, diagnostic_units, units, plugin_flows, failed_root })
+        Ok(Analyzed { pkg, analysis, diagnostics, diagnostic_units, units, plugin_flows, carried_start })
     })?
 }
 
@@ -326,7 +312,32 @@ pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa
     if let Purpose::Build(settings, _) = purpose {
         opts.ptr_size = settings.platform.ptr_size;
     }
-    let mut module = lower_core_with(analyzed, &opts)?;
+    let failed = !analyzed.diagnostics.is_empty();
+    let result = lower_and_evaluate(analyzed, &opts, failed);
+    if !failed {
+        return result;
+    }
+    // Keep per-unit diagnostics and their order. Only the diagnostics
+    // carried from earlier rounds can recur in the final lowering.
+    let mut diagnostics = analyzed.diagnostics.clone();
+    match result {
+        Err(LowerError::Internal(e)) => return Err(LowerError::Internal(e)),
+        Err(LowerError::Diagnostics(ds)) => {
+            let mut carried = diagnostics.split_off(analyzed.carried_start);
+            carried.extend(ds);
+            diagnostics.extend(reduce::exact(carried));
+        }
+        Ok(_) => {}
+    }
+    Err(LowerError::Diagnostics(diagnostics))
+}
+
+fn lower_and_evaluate(
+    analyzed: &Analyzed,
+    opts: &onsa_core::LowerOptions,
+    partial: bool,
+) -> Result<onsa_core::Module, LowerError> {
+    let mut module = lower_selected(analyzed, opts, partial)?;
     if module.consts.is_empty() {
         return Ok(module);
     }
@@ -338,6 +349,9 @@ pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             return Err(LowerError::reported(diagnostics));
+        }
+        if partial {
+            return Ok(module);
         }
         onsa_core::after_evaluation(module, &before).map_err(|e| match e {
             onsa_core::LowerFailure::Verify { error, item_core } => {
@@ -359,12 +373,21 @@ pub fn lower_core(analyzed: &Analyzed) -> Result<onsa_core::Module, LowerError> 
 /// [`lower_core`] with the target's memory settings (T4-5): the lowering
 /// stage, which verifies its output (`onsa_core::lower_with`).
 pub fn lower_core_with(analyzed: &Analyzed, opts: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
+    if !analyzed.diagnostics.is_empty() {
+        return Err(LowerError::Diagnostics(analyzed.diagnostics.clone()));
+    }
+    lower_selected(analyzed, opts, false)
+}
+
+fn lower_selected(
+    analyzed: &Analyzed,
+    opts: &onsa_core::LowerOptions,
+    partial: bool,
+) -> Result<onsa_core::Module, LowerError> {
     let lowered = guard(|| {
-        if analyzed.failed_root.is_some() {
-            onsa_diag::internal::bug(analyzed.failed_root, "lowering a package with failed constants");
-        }
         let _lower = phase(Phase::Lower);
-        let mut r = onsa_core::lower_with(&analyzed.pkg, &analyzed.analysis, opts);
+        let held = partial.then(|| analyzed.analysis.held());
+        let mut r = onsa_core::lower::lower_selected(&analyzed.pkg, &analyzed.analysis, opts, held.as_ref());
         // Every diagnostic names the offending source (§18.1).
         if let Err(onsa_core::LowerFailure::Diagnostics(d)) = &mut r {
             fill_found_with(d, |file| package_text(&analyzed.pkg, file));

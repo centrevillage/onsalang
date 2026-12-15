@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§5.4", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-14 U7/t, S-1047 (d) (spec §11.3: "状態を持つもの（インスタンス、組込みの遅延、`par~`）が作る値（インスタンスの出力、遅延の値、`par~` の結果の要素）の型も信号の値型で、名前を付けない位置でも Copy
 // でなければならない（E0810。位置はその式で、入れ子なら外の式）。`if~`・`match~` の結果は含めない"): the type of the element of the result of a `par~` is the value type of a signal, so it is Copy

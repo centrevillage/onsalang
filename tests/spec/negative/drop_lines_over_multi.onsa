@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§7", "§8.1", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4c/t (the forms of W6-02 U5b/t held back until S-783 was decided; template target/notes/148/w602/u5b/after_s783/multiline.onsa).
 // §12.2: an assignment drops the value that its place held, and the type of the place decides whether the drop needs `Alloc` (also when the value was set

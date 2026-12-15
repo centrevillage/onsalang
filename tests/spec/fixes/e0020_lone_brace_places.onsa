@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§2.4", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0020 for a single `}` in a string in every place a string can stand (spec §2.4, §18.1; S-439, S-965 R1: the
 // reading of a literal does not depend on the place). The form and the one candidate, the doubled brace `}}`,

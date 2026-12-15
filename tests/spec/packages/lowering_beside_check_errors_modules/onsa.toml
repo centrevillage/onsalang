@@ -1,0 +1,3 @@
+[package]
+name = "lowering_beside_check_errors_modules"
+edition = "2026"

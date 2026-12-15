@@ -1,6 +1,6 @@
-//! `onsa check` reports the diagnostics of the lowering to Core (E0200, E0422, E0423, E0903) of a
-//! package that has no diagnostic of the check (spec §18.1 "Core への降下とビルド…の診断は、検査を全て通った単位に
-//! だけ出る", §4.4, §4.5, §10, S-224; W8-18 C2b).
+//! `onsa check` reports the diagnostics of the lowering to Core (E0200, E0422, E0423, E0903) of the units that
+//! pass the checks (spec §18.1 "Core への降下とビルド…の診断は、検査を全て通った単位にだけ出る", §4.4, §4.5, §10,
+//! S-224, S-1362; W8-18 C2b, W9-12 B4b-1/t).
 //!
 //! What the spec fixes, and so what is checked here:
 //! - a package with no diagnostic of the check but a lowering diagnostic (a function that uses `Str`, a
@@ -15,10 +15,12 @@
 //! - the file given to `check` in a package: only the diagnostics of that file (§15.1, S-636), the ones of
 //!   the lowering too: an E0200 whose cause is written in another file is not printed for this one, a
 //!   lowering diagnostic of this file is printed whatever another file has of its own;
-//! - the lowering is not run for a package that has a diagnostic of the check, so the diagnostics of the
-//!   check come alone (§18.2 the row of `check`: "検査の誤りの無いパッケージの Core への降下の診断", S-1337
-//!   decided: "(2) パッケージに検査の誤りがあれば降ろさない"). The exit code of a file with no diagnostic
-//!   of its own while another file has one is S-636 (open), so it is not read here.
+//! - the lowering is run for the units that pass the checks whatever another unit has (§18.2 the row of
+//!   `check`: "検査を全て通った単位の Core への降下の診断（§18.1）", S-1362, which replaced "(2) パッケージに検査の誤りが
+//!   あれば降ろさない" of S-1337): a mistake of the check and the E0200 of another unit come together, in one file and in
+//!   a package, and the unit that has the mistake has no diagnostic of the lowering of its own. The exit code of a file with no
+//!   diagnostic of its own while another file has one is S-636 (open), so it is not read here.
+//!   The commands that share this judgment, the evaluation diagnostics and `build` and `graph` are in `check_lowering_commands.rs`.
 //!
 //! Not written here: the case runner (`tests/spec` marks, the `unlowered` key), the E0423 of the limit of
 //! 65536 instances (no input of a size that a test of the gate can have: §4.5), an internal error (101,
@@ -147,26 +149,26 @@ fn a_package_that_lowers_is_a_success() {
     assert!(diagnostics(&doc).is_empty(), "{doc}");
 }
 
-/// §18.1, §18.2 (the row of `check`) and S-1337: with a mistake of the check in the package, `check`
-/// reports it and nothing of the lowering, in one file and in a package (the lowering runs after the
-/// mistake is mended, so the E0200 comes the next time), as `onsa test` does (§18.2).
+/// §18.1, §18.2 (the row of `check`) and S-1362: with a mistake of the check in a unit, `check` reports it
+/// and the E0200 of another unit that passes the checks, in one file (in the order of the line) and in a package
+/// (in the order of the file), as `onsa test` does (§18.2). The two units do not read each other.
 #[test]
-fn a_mistake_of_the_check_is_reported_alone() {
+fn a_mistake_of_the_check_does_not_hide_the_e0200_of_another_unit() {
     let d = Dir::bare("mixed_one_file");
     let one = d.file("mixed.onsa", &format!("{CHECK_ERROR_FN}\n{STR_FN}"));
     let (out, doc) = json(&["check", "--json", &one]);
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
-    assert_eq!(only_codes(&doc), vec![pair("E0401", &one)], "{doc}");
+    assert_eq!(only_codes(&doc), vec![pair("E0401", &one), pair("E0200", &one)], "{doc}");
 
     let p = Dir::pkg("mixed_package");
     p.write("a.onsa", CHECK_ERROR_FN);
     p.write("b.onsa", STR_FN);
     let (out, doc) = json(&["check", "--json", &p.arg()]);
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
-    assert_eq!(only_codes(&doc), vec![pair("E0401", "a.onsa")], "{doc}");
+    assert_eq!(only_codes(&doc), vec![pair("E0401", "a.onsa"), pair("E0200", "b.onsa")], "{doc}");
 }
 
-/// The same package after the mistake of the check is mended: the E0200 of the lowering comes.
+/// The same package after the mistake of the check is mended: the E0200 of the lowering stays alone.
 #[test]
 fn the_e0200_comes_after_the_mistake_of_the_check_is_mended() {
     let p = Dir::pkg("mended");
@@ -177,26 +179,27 @@ fn the_e0200_comes_after_the_mistake_of_the_check_is_mended() {
     assert_eq!(only_codes(&doc), vec![pair("E0200", "b.onsa")], "{doc}");
 }
 
-/// §15.1, S-636, §18.2 (the row of `check`), S-1337: the file `a.onsa` that is given has an E0200 of its
-/// own, but `b.onsa` has a mistake of the check, so nothing is lowered and the E0200 of `a.onsa` is not
-/// printed. The mistake of `b.onsa` is not printed for `a.onsa` either, and is for `b.onsa` and for the
+/// §15.1, S-636, §18.2 (the row of `check`), S-1362: the file `a.onsa` that is given has an E0200 of its
+/// own, and `b.onsa` has a mistake of the check; the E0200 of `a.onsa` is printed (the unit passes the checks), for
+/// `a.onsa` and for the package. The mistake of `b.onsa` is not printed for `a.onsa`, and is for `b.onsa` and for the
 /// package.
-// The exit code of `check a.onsa` (no diagnostic of its own, one in another file) is S-636 and is not read.
 #[test]
-fn a_mistake_of_the_check_in_another_file_hides_the_e0200_of_the_given_file() {
+fn a_mistake_of_the_check_in_another_file_does_not_hide_the_e0200_of_the_given_file() {
     let p = Dir::pkg("focus_hidden");
     let a = p.file("a.onsa", STR_FN);
     let b = p.file("b.onsa", CHECK_ERROR_FN);
 
-    let (_, doc) = json(&["check", "--json", &a]);
-    assert_eq!(only_codes(&doc), Vec::<(String, String)>::new(), "{doc}");
+    let (out, doc) = json(&["check", "--json", &a]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert_eq!(only_codes(&doc), vec![pair("E0200", "a.onsa")], "{doc}");
 
     let (out, doc) = json(&["check", "--json", &b]);
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
     assert_eq!(only_codes(&doc), vec![pair("E0401", "b.onsa")], "{doc}");
 
-    let (_, doc) = json(&["check", "--json", &p.arg()]);
-    assert_eq!(only_codes(&doc), vec![pair("E0401", "b.onsa")], "{doc}");
+    let (out, doc) = json(&["check", "--json", &p.arg()]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert_eq!(only_codes(&doc), vec![pair("E0200", "a.onsa"), pair("E0401", "b.onsa")], "{doc}");
 }
 
 /// §15.1, S-636 (c): an E0200 written in the given file is printed (the exit code is 1 for the diagnostic of

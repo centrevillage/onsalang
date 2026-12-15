@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§6.3", "§6.4", "§4.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W5-06 U1/t, S-138, S-145, S-902 (spec §6.4: "`Hash` は §6.3 の約束を満たす"; "`Ordinal` は、列挙子に中身の無い enum にだけ並べられる"; §6.3: "`Hash` は上位の trait を持たない", the table of the
 // built-in types has no `Ordinal`). The derive of `Hash` is the check of the bound only (a hand-written `impl Hash` is E0200, impl_trait_e0200_hand_written.onsa), and `Ordinal` is a bound that an enum with no

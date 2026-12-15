@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§2.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 and a note, with no candidate, for a name touching a string or character literal, and for a literal
 // touching a name (§2.4, S-400): `f"{x}"`, `r"\d+"`, `b"x"`, `u8"x"`, `L"x"`, `b'x'`, `"x"_s`,

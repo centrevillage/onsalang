@@ -24,8 +24,8 @@
 
 use onsa_driver::PackageInput;
 
-use crate::test_support::doc_of;
 use crate::test_support::sweep::check_input_out;
+use crate::test_support::{doc_of, is_unlowered_str};
 
 const HEAD: &str = "pub rt fn mk(n: U32) -> Str { \"x\" }\n\nconst Z: U32 = 0\n\nconst W: U32 = 3\n";
 
@@ -147,6 +147,11 @@ fn a_repeat_of_a_value_that_needs_a_drop_is_dropped_where_the_length_is_or_may_b
                 let code = d["code"].as_str().expect("a code").to_string();
                 let line = d["span"]["line"].as_u64().expect("a line") as usize;
                 let message = d["message"].as_str().expect("a message").to_string();
+                // The E0200 of lowering a `Str` (S-1362: the units that pass the checks are lowered beside the
+                // reports of the others) is no stray: the grid is about the E0601 of the check.
+                if is_unlowered_str(&code, &message) {
+                    continue;
+                }
                 let idx = cases
                     .iter()
                     .enumerate()

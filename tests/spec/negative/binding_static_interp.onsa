@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§8.1", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-80, R-85 (§5.4, §12.2): a string literal with interpolation is not a static value ("補間の無い
 // 文字列リテラル"): it makes a new `Str` (§12.2: "補間文字列" needs `Alloc`), so a `let` of it is an

@@ -5,8 +5,8 @@
 //! (`onsa_driver::build_analyzed`, R-89 (3)):
 //!
 //! - `mode = "parse"`: `parse_only`; the markers are compared with it.
-//! - `"check"` / `"test"`: `onsa check`, the analysis and, when it reports
-//!   nothing, the lowering to Core (S-224, `onsa_driver::check_analyzed_with`;
+//! - `"check"` / `"test"`: `onsa check`, the analysis and the lowering of
+//!   independent units to Core (S-224, `onsa_driver::check_analyzed_with`;
 //!   `[test] unlowered` leaves out the E0200 of lowering of the features it
 //!   names). When it reports a diagnostic, or the case has no target, the
 //!   markers are compared with it and no build runs. Otherwise every target
@@ -411,7 +411,7 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
                 None
             }
         };
-    let check = checked.as_ref().map_or(&[][..], |c| c.diagnostics(&analyzed));
+    let check = checked.as_ref().map_or(&[][..], Checked::diagnostics);
     let cx = Cx {
         stages,
         root,
@@ -637,11 +637,11 @@ fn check_stage(
 ) -> bool {
     let Cx { case, setup, loaded, analyzed, checked, targets, hosts, .. } = *cx;
     let t = &setup.test;
-    let check = checked.map_or(&[][..], |c| c.diagnostics(analyzed));
+    let check = checked.map_or(&[][..], Checked::diagnostics);
     let targeted = markers.iter().filter(|(_, m)| m.targets.is_some()).count();
     of_check(cx, run);
-    if let Some(Checked::Lowering(d)) = checked {
-        run.problems.extend(crate::fix_contract::unchecked(&loaded.sources, d));
+    if checked.is_some() {
+        run.problems.extend(crate::fix_contract::unchecked(&loaded.sources, &check[analyzed.diagnostics.len()..]));
     }
     let compared = compared(run, t, checked, check);
     if targeted > 0 {
@@ -681,33 +681,22 @@ fn check_stage(
 
 /// The diagnostics of the check the markers are compared with: without the
 /// E0200 of lowering of the features `[test] unlowered` names, each of which
-/// must have one (no key is left when its feature lowers). The key needs a
-/// check that lowers: with diagnostics of the check, it is an error of the
-/// case. Not read after an internal error of lowering (reported).
+/// must have one (no key is left when its feature lowers). Not read after
+/// an internal error of lowering (reported).
 fn compared<'d>(
     run: &mut CaseRun,
     t: &TestSettings,
     checked: Option<&Checked>,
     check: &'d [Diagnostic],
 ) -> Cow<'d, [Diagnostic]> {
-    let (Some(names), Some(checked)) = (&t.unlowered, checked) else { return Cow::Borrowed(check) };
-    let lowering = match checked {
-        Checked::Check => {
-            run.problems.push(Problem::Case(format!(
-                "`unlowered` needs a check that reports nothing, which lowers (it reports {})",
-                check.len()
-            )));
-            return Cow::Borrowed(check);
-        }
-        Checked::Lowering(d) => &d[..],
-        Checked::Core(_) => &[],
-    };
-    let named = |d: &Diagnostic, n: &str| d.feature.is_some_and(|f| f.name() == n);
-    for n in names.iter().filter(|n| !lowering.iter().any(|d| named(d, n))) {
+    let (Some(names), Some(_)) = (&t.unlowered, checked) else { return Cow::Borrowed(check) };
+    let named =
+        |d: &Diagnostic, n: &str| d.stage == onsa_diag::Stage::Build && d.feature.is_some_and(|f| f.name() == n);
+    for n in names.iter().filter(|n| !check.iter().any(|d| named(d, n))) {
         run.problems
             .push(Problem::Case(format!("`unlowered` names `{n}`, which lowering does not report; take it out")));
     }
-    Cow::Owned(lowering.iter().filter(|d| !names.iter().any(|n| named(d, n))).cloned().collect())
+    Cow::Owned(check.iter().filter(|d| !names.iter().any(|n| named(d, n))).cloned().collect())
 }
 
 /// The builds of the targets after a check without diagnostics, the

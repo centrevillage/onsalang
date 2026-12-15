@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§12.2", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // W8-04 U8/t, S-1034 (a) (§8.1: "破棄の使用の位置は、破棄される値を書いた所である。所有の束縛（引数と `self`、`let`・`var` ...）はその名前 ... 一時の値 ... はその式 ... 取り出しの残りは取り出す式である。前に `move` を置いた取り出す式 ...
 // では、`move` の後の式である"; §5.2: a field path of a Dup value that is not Copy is taken out when it can be, and the rest is dropped there): the same forms as negative/dup_path_rest_dropped.onsa, written on several lines, so the line of

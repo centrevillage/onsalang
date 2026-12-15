@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§3.1", "§4.2", "§4.7", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` as an operand of `&&` or `||` (§4.2, §3.1, §4.7, S-98): a comparison binds more
 // tightly than `&&` and `||` (§3.1: "比較は論理積より強い"), so the candidate `len() == 0` takes no

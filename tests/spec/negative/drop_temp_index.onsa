@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"): a temporary `Buf[F32]` (or a struct that holds one) that is the base of an index, or a temporary `Str` that is
 // read for the index. The element is a `F32` (Copy), so the element is read and nothing consumes the base: the `Buf` is dropped, and its drop needs `Alloc`: a function without `uses {Alloc}` is an

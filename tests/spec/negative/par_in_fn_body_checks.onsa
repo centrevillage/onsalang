@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§7", "§5.3", "§5.1", "§5.2", "§8.1", "§12.2", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W8-12 U1/t, S-1177 (§7: "本体は、順に頼る形を書けない。外の値は無名関数が捕捉する値と同じく読むだけで（§5.3。代入と `!` の呼び出しは E0701、`inout` 引数と Affine 値は E0712、第二級の値は E0710、Shared の値は §5.4 の捕捉と同じ）"). The body
 // of a `par` in an `fn`, a `test` or an anonymous function reads what is outside as an anonymous function reads what it captures (§5.3: "捕捉した値は読み取り専用で、代入すると E0701。

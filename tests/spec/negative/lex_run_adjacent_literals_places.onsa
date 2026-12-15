@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 for a run of literals side by side with a name or a delimiter of another language in it (spec §2.4, S-937),
 // in the places where a literal stands: an argument, an element, a field, the value of an arm, a closure body, a block

@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§2.4", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0020 for the escapes `\b`, `\f` and `\v` of C, C#, JavaScript and Python (spec §2.4, §18.1; S-461, S-965 R1;
 // the row `escape_fixed_width` of spec/foreign-forms.toml). Their values (8, 12 and 11) are the same in the

@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // What the pass reads today and the decision keeps, for a delimiter with `#` whose content holds a run longer than the
 // closing (spec §2.4, S-941, S-858). The closing of a delimiter with `#` is a `"` and the same number of `#` as the

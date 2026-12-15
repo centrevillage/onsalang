@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§6.6", "§15.2", "§18.1"]
 
-// R-606 (W9-12): the diagnostics of the evaluation stage are those of a unit (§6.6, §18.1), so a unit that has no error of the checks has them
-// though another unit of the package has one. They are the E0312 of a constant that reads itself through a function (§6.6: "前の段で誤りを見つけた単位
+// R-606, S-1362 (W9-12 B4b-1): the diagnostics of the evaluation stage are those of a unit (§6.6, §18.1), so a unit that has no error of the checks has them
+// though another unit of the package has one (a unit that has an error, and a unit that reads it, is not lowered and is silent). They are the E0312 of a constant that reads itself through a function (§6.6: "前の段で誤りを見つけた単位
 // （集まりの定数と届く関数）があれば循環に数えず" is about the units on the way, not about every unit of the package), the E0419 of an initializer that panics (§6.6),
 // the E0200 of a function of `std` that the evaluation does not give (§15.2: "使った位置で E0200 ... `onsa check` も報告する") and the E0312 of constants that read each
 // other by their names. The checks that fail here are a type (E0401, in a function, in a `const` and in a block), and an unknown name (E0302). A `const` that reads a unit that

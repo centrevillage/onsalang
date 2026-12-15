@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5b/t, R-32, S-1038 (§12.2: "代入で上書きされる前の値の破棄を含む（代入先が `var`・`move` の引数・`inout` の引数のどの場所でも …）: 要る"; §5.4: "`move` の引数と `move self` … 所有 … 破棄 起きる"): an
 // assignment to a `move` argument (the whole, a field, an element, a part of `move self`) whose type needs `Alloc` to drop. The argument is owned, so the value that it holds when the body ends is dropped

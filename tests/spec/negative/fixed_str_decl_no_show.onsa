@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§6.3", "§6.4", "§2.4"]
+// unlowered = ["SharedTypes"]
 
 // S-614 (W5-12 U2): `FixedStr[N]` has no `Show` in the first version (§4.2: "最初の版に無いもの: … `Show` と同じ表記、補間で作ること"; the decision A4 and A9). The traits that a user
 // asks of the type are met only when it has them (§6.3, §6.4): the bound `T: Show` given the type is E0416, and an interpolation of a value of this type in a string is E0416 (§2.4: "補間される値は `Show` を実装していなければならない (E0416)").

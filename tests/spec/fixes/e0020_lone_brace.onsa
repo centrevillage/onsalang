@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§2.4", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0020 for a single `}` in a string (spec §2.4: "単独の `}` は E0020 で、修正候補は `}}` である", §18.1; S-439,
 // S-965 R1; the row `lone_brace` of spec/foreign-forms.toml). In the ordinary strings of C, JavaScript and

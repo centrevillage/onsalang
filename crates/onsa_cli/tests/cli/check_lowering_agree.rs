@@ -1,14 +1,15 @@
 //! A net for the lowering that `onsa check` runs (spec §18.2 the row of `check`, §18.1, §4.5, §15.1,
-//! S-224, S-636, S-1337; W8-18 C3/t): the commands that read a package and lower it report one set of
-//! diagnostics for one input, and the diagnostics of the package are those of its files. The sample is a
+//! S-224, S-636, S-1362; W8-18 C3/t): the commands that read a package and lower it report one set of
+//! diagnostics for one input (the mistakes of the check and the diagnostics of the lowering of the units that
+//! pass the checks, together: S-1362), and the diagnostics of the package are those of its files. The sample is a
 //! few inputs of the test corpus (`tests/spec`) picked by a fixed seed, one from each group that has a
 //! diagnostic of the lowering, so the cost is a handful of runs of `onsa` (the whole corpus is swept by
 //! `tools/compare.py`, not by the gate).
 //!
 //! What is read, for an input `p` (a file or a package):
 //! - `check --json p` exits with 0 or 1 and prints its diagnostics (§18.1);
-//! - `test --json --filter <nothing> p`: with a diagnostic of `check` (of the check, then of the lowering,
-//!   "検査の誤り、Core への降下の診断（§18.1）、`--filter` の照合…の順に調べ、誤りがあればそこで止まる"),
+//! - `test --json --filter <nothing> p`: with a diagnostic of `check` (of the check and of the lowering as one
+//!   step, "検査の誤りと Core への降下の診断（§18.1）、`--filter` の照合…の順に調べ、誤りがあればそこで止まる"),
 //!   it stops there with the same `diagnostics` and 1; without one, the filter matches no test and the exit
 //!   code is 2 (a usage error: "空でない値が一つも当たらなければ使い方の誤り");
 //! - `dump --core p` has the exit code of `check` and prints the diagnostics of `check` (the command is

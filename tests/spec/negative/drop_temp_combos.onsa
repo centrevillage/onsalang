@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§6.3", "§7", "§8.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5a/t, R-32 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; §8.1: the body of an anonymous function is checked with the effect row of the expected type and counts in no outer function): the
 // temporary value that no position consumes, in the combinations of a nesting (a temporary value inside another, a value that a `move` argument returns, a field that is taken out in a borrowed argument), a

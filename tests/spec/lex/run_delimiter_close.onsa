@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // How a delimiter of another language ends (spec §2.4; S-856, S-858, S-467). A run of `"` ends at a run of
 // the same number of `"`; a delimiter with `#` ends at a `"` followed by the same number of `#`; a `$` or `@`

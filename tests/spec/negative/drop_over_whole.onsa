@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U5b/t, R-32, S-1038, S-610, S-613 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄 … 代入で上書きされる前の値の破棄を含む（代入先が `var`・`move` の引数・`inout` の引数のどの場所でも、
 // フィールドと要素への代入はその場所の型で決まる）: 要る"; §5.4: "`inout` の引数と `inout self` … 破棄 起きない" is the end of the binding's scope and stays): an assignment drops the value that the place

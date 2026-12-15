@@ -1,30 +1,31 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
-// at = "57:17"
+// at = "58:17"
 // code = "E0813"
 // candidate = 1
-// leaves = ["58:17 E0810"]
+// leaves = ["59:17 E0810"]
 //
 // [[test.fix]]
-// at = "69:11"
+// at = "70:11"
 // code = "E0807"
 // candidate = 1
-// leaves = ["70:17 E0810"]
+// leaves = ["71:17 E0810"]
 //
 // [[test.fix]]
-// at = "181:18"
+// at = "182:18"
 // code = "E0813"
 // candidate = 1
-// leaves = ["182:17 E0810"]
+// leaves = ["183:17 E0810"]
 //
 // [[test.fix]]
-// at = "117:9"
+// at = "118:9"
 // code = "E0813"
 // candidate = 1
-// leaves = ["117:30 E0810"]
+// leaves = ["118:30 E0810"]
 
 // W7-14 U6/t, S-372 (spec §11.3: a type of an expression of a flow body that holds a function type is E0810 of the flow check; §18.1: the order of the stages
 // names → types → flow check → modes and moves → rt and effects → unused bindings, and in a stage the first by position, the start and then the end): where the E0810 of a function

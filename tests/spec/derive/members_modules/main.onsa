@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§6.4", "§6.3", "§15.1", "§6.2"]
+// unlowered = ["SharedTypes"]
 
 // W5-06 U2/t, S-905, S-851 (spec §6.4: "`priv` のフィールドがあっても、他のモジュールから `P.default()` を呼べる"; §15.1: "`priv` のフィールドは、struct の可視性によらずモジュールの中に届く"; "見えない
 // フィールドを持つ struct は、そのフィールドが見えない場所では struct リテラルで作れず…（E0303）"; the members of a type are seen as far as the type is). The members that the derive makes, used by

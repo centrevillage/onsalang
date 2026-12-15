@@ -2,9 +2,10 @@
 // [test]
 // spec = ["§4.6", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
-// at = "24:1"
+// at = "25:1"
 // code = "E0020"
 // candidate = 1
 // clean = true

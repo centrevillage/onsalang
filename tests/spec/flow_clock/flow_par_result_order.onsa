@@ -1,12 +1,13 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§11.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
-// at = "67:9"
+// at = "68:9"
 // code = "E0813"
 // candidate = 1
-// leaves = ["67:43 E0810"]
+// leaves = ["68:43 E0810"]
 
 // W7-14 U7/t, S-1047 (d) (spec §11.3: the type of the element of the result of a `par~` is the value type of a signal and is Copy, E0810 at the `par~`; §18.1: the stages names → types → flow
 // check → modes and moves → rt and effects → unused bindings, and in a stage the first by position, the start and then the end; "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"):

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§7", "§8.1", "§9.2", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U3/t, S-1037, R-32 (§5.4, §12.2): the contrasts of negative/drop_iter_rest.onsa and negative/drop_iter_rest_array.onsa. Every function is legal and stays legal after the
 // owned `for` drops the elements it has not iterated and the heap container when it is left: a fixed-length array that is iterated to its end (S-1037: "固定長の配列を終わりまで

@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§3.3", "§3.4", "§4.2", "§4.7", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0413: a method that does not exist because the spec gives another form. A conversion function
 // for a pair that `as` can write has the `as` form (§3.3); a computation that is a function of

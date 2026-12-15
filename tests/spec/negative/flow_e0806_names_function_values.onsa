@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.2", "§6.1", "§15.1", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W7-04 U1b/t, S-125, S-267: a function value is a form a flow body cannot contain (E0806, §11.2), and the names stage reports it where it
 // finds it, as it does for the function value alone (`let k = g`, in negative/flow_e0806_names_forms.onsa). Three forms of a function value were

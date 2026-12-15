@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§11.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W7-06 U2/t, S-110, S-1094 (1) (§11.5: "`~` が全て評価するのは枝と腕の本体である"): the branches of an `if~` are not a place that the check of the flow body leaves
 // (the `if~` was E0200 before W7-06 and hid them), so the errors of the flow check stage that are found in a branch are reported: a clock that goes the wrong way

@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§5.2", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0714 (W5-02 U6/t): the `!` marks the call of a method with `inout self` (§5.2); a call of any other method with it is
 // E0714. `s.len()` of a `Str` reads the receiver and does not change it (§4.2), so `s.len!()` is E0714. One error per

@@ -34,6 +34,11 @@ impl<'a> Checker<'a> {
         let err = self.a.types.error();
         self.record(e, err);
         if m.error {
+            // The effects stage needs the function type of every closure
+            // in a completed body. The error type has no effect row (§18.1).
+            if self.info.closure_rows.contains_key(&e) {
+                return Err(self.held_stop());
+            }
             return Ok(err);
         }
         let d = match self.wake() {

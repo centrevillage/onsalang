@@ -2,6 +2,7 @@
 // [test]
 // fixes = 1
 // spec = ["§2.4", "§2.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // A literal that touches a keyword, `_`, `true`, `false` or a number in a place the grammar cannot read
 // them together is reported by the general rule, the missing `,` of §2.5 (spec §2.4; S-856, S-474): these

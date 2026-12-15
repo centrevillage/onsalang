@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§6.2", "§15.1", "§4.2", "§9.1", "§3.3", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // S-103, S-713 (W4-04 U8a): the method called in the function form, for the methods of the built-in
 // types and a user type (§15.1: "メソッドを関数の形で呼ぶ（修正候補は `value.m(...)`）", §6.2: the

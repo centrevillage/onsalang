@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§15.1", "§11.6", "§11.1", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // S-103, S-713 (W4-04 U8a): the name of a flow is a namespace (its `State`, `Params` and the
 // functions of §11.6), not a value, so it written in a value place is the E0308 of a name that is

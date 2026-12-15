@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.4", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-604, S-589 (§5.4, §10, §12.2): the other side of values/binding_tail_rt.onsa. "全ての末尾が借用の行
 // なら借用、一つでも所有の行なら所有" (§5.4): one tail that is an owned row (the result of a call,

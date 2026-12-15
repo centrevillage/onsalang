@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§8.1", "§10", "§12.2", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // W6-03 U4a/t, S-783 (C1, C2, B3 and its 2026-11-14 addition), S-77, S-82 (§8.1: "診断は最初の使用の位置に置く"; "最初は診断の並べ方（§18.1）で決め、同じ範囲の作る使用（呼び出し、補間）と破棄は、作る使用を先とする"; §18.1: the
 // diagnostics are ordered by the start of the position, then the end, then the code): which of several uses of `Alloc` in one function is the first. A body of several lines: the use that starts first is the

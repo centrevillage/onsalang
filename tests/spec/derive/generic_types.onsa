@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§6.3", "§6.4", "§4.5", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // W5-06 U1/t, R-35 (spec §6.4: "総称の型（`struct Pair[T]: PartialEq`）は、型引数が満たすときだけ満たす"). In the check of the fields of a generic declaration a type
 // parameter is read as a type that meets the trait that the list generates, and the decision is taken where the type is used with a type argument: a field `T`,

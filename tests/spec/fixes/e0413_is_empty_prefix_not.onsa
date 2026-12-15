@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§3.1", "§4.2", "§18.1"]
 // fixes = 1
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` as the operand of a prefix `!` (§4.2, §3.1, S-98): the candidate is the form
 // `len() == 0`, which is a comparison, and a prefix symbol binds more tightly than a comparison, so the

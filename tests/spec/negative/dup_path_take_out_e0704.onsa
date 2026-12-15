@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§7", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W8-04 U8/t, S-1034 (a), S-85 (§5.2: "所有する値の Affine のフィールドを消費する位置に置くと ... `s` 全体を消費する。... 以後 `s` は使えない（E0704）"; "移した `var` は全体に代入すると再び使え、フィールドや要素への代入は使用に数える（E0704）";
 // "片方の腕でだけ消費した変数は、その後で使えない（E0704）"; "移動は制御の流れに沿って数える。ループの本体で移した変数を次の反復 ... で使うと、反復の回数によらず E0704"): a root `m` whose field is taken out is not usable afterwards. The root `M` is Affine (it has a `Buf`) and has a Dup

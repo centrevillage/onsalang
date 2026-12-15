@@ -16,9 +16,9 @@
 // [test]
 // spec = ["§4.4", "§4.5", "§18.1"]
 
-// S-290 (W5-23 U2), §18.1: the lowering and the build have a diagnostic only for a unit that passes
-// the check, so a file that has a type error (E0401 in `bad`) and a growth that only the lowering
-// finds has the E0401 only; the growth is not reported, and not marked.
+// S-290 (W5-23 U2), §18.1: the lowering and the build have a diagnostic for a unit that passes the check, whatever the other units are, so a file
+// that has a type error (E0401 in `bad`) and a growth that only the lowering finds has both: the E0401 of `bad` and the E0422 of the growth in `g`
+// (`g` and `root` do not read `bad`). The growth is marked at the call that makes the instance (§4.4).
 
 fn bad() -> U32 {
   true  //~ E0401
@@ -28,7 +28,7 @@ fn g[T: Copy](x: T, n: U32) -> U32 {
   if n == 0 {
     return 0
   }
-  g(Some(x), n - 1)
+  g(Some(x), n - 1)   //~ E0422 @3
 }
 
 @export

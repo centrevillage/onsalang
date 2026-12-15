@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.3", "§5.4", "§4.6", "§19.1"]
+// unlowered = ["SharedTypes"]
 
 // R-85 (5), S-80 (§5.3, §5.4): "Shared 型の値を捕捉したときの意味（複製か借用か）は第 2 期に決める" (§5.4 the row
 // of a captured variable, §19.1), so in this version a closure that reads a value of a Shared type is E0200

@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§4.2", "§6.1", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // E0413 of `is_empty` as a statement whose value is dropped (§4.2, §6.1, S-98): the call alone on a line in the
 // middle of a block, and the tail of a block of type `()` (a `fn` without a result, an `if` without an `else`, a

@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§6.6", "§15.2", "§18.1"]
 
-// R-606 (W9-12), the package of two modules (the module of the same package: negative/eval_diagnostics_beside_check_errors.onsa): the diagnostics of the evaluation stage
+// R-606, S-1362 (W9-12 B4b-1), the package of two modules (the module of the same package: negative/eval_diagnostics_beside_check_errors.onsa): the diagnostics of the evaluation stage
 // (§6.6, §15.2, §18.1) are those of a unit, so a unit that has no error of the checks has them though a unit of the package, in its own module or in the other, has one: this
 // module has the E0312 of a constant that reads itself through a function, the E0419 of an initializer that panics and the E0200 of a function of `std` that the evaluation
 // does not give, beside its own error (an E0401), and so does `util`. A constant that reads a unit that has an error of the checks, in this module or in `util`, or a

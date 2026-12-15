@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§3.3", "§3.4", "§4.2", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // E0413 of a method whose form gives a `Bool` (`is_nan`, `is_finite` of `std.math`, and `is_empty`, whose form is
 // `len() == 0`), on the left of `as` (§3.3, §3.4, §4.2, S-98). `as` converts no `Bool` (§3.3), so `is_nan(x) as U32`

@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§18.1", "§18.2"]
+// unlowered = ["SharedTypes"]
+
+// S-1362 (W9-12 B4b-1), the key `unlowered` of a case (tests/README.md): the E0200 of the lowering that a `Str` makes (a Shared type, which this version does not lower) is not
+// compared with the markers, and one is required (a key that no E0200 of its feature needs is an error of the case). It is written beside a mistake of the checks here: the unit
+// `takes_str` passes the checks, so `check` lowers it though `wrong` has a mistake (§18.1: the diagnostics of the lowering are those of a unit), and reports its E0200. The mistake
+// is marked as usual.
+
+pub fn wrong() -> U32 {
+  true   //~ E0401
+}
+
+pub fn takes_str(s: Str) -> U32 {
+  s.len()
+}

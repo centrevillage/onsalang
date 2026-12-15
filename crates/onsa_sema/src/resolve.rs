@@ -563,7 +563,7 @@ pub struct Modules {
 impl Modules {
     /// Whether the name `name` is one a trait gives the type `d` and is not
     /// read of it ([`Self::held`]).
-    pub(crate) fn holds_member(&self, d: DefId, name: &str) -> bool {
+    pub fn holds_member(&self, d: DefId, name: &str) -> bool {
         crate::traits::member_trait(name).is_some_and(|b| self.held.contains(&(d, b)))
     }
 

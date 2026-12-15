@@ -109,10 +109,11 @@ impl Analysis {
             // Even a unit with another error keeps its own pending reads.
             held.keys.entry(n.by).or_default().insert(i);
         }
+        let mut children = HashMap::default();
         if fragment {
-            // E0310 is on a use, not on the constants. Their initializers
-            // can refer back to one another even through functions.
+            held.defs.extend(&self.import_cycle_decls);
             held.defs.extend(self.new_defs().filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)));
+            children = self.unit_children();
         }
         loop {
             let mut memo = self.held_alias_types();
@@ -127,8 +128,11 @@ impl Analysis {
                     for &alias in self.alias_reads.get(&id).into_iter().flatten() {
                         r.include(&held, alias);
                     }
-                    if let Some(flow) = self.generating_flow(id) {
-                        r.include(&held, flow);
+                    if let Some(owner) = self.def(id).owner {
+                        r.include(&held, owner);
+                    }
+                    for &child in children.get(&id).into_iter().flatten() {
+                        r.include(&held, child);
                     }
                     // Instance calls have no Target in the body.
                     if let Some(f) = self.flows.get(&id) {
@@ -152,7 +156,7 @@ impl Analysis {
                         }
                     }
                 }
-                if !r.keys.is_empty() && self.held_error(id, held.keys.contains_key(&id)) {
+                if !r.keys.is_empty() && self.held_error(id, held.keys.contains_key(&id), fragment) {
                     r.keys.clear();
                 }
                 if declared || !r.keys.is_empty() {
@@ -182,6 +186,22 @@ impl Analysis {
         }
     }
 
+    /// Every child depends on its owner. Only a child in the same unit
+    /// (§18.1) also holds up the owner: a generated item or an attribute
+    /// value, for example, but not a field default or a written member.
+    fn unit_children(&self) -> HashMap<DefId, Vec<DefId>> {
+        let mut children: HashMap<DefId, Vec<DefId>> = HashMap::default();
+        for id in self.new_defs() {
+            let d = self.def(id);
+            if let Some(owner) = d.owner
+                && (d.item.is_none() || d.item == self.def(owner).item)
+            {
+                children.entry(owner).or_default().push(id);
+            }
+        }
+        children
+    }
+
     fn held_body(&self, id: DefId) -> Option<(&BodyInfo, bool)> {
         self.bodies
             .get(&id)
@@ -189,15 +209,18 @@ impl Analysis {
             .or_else(|| self.flows.get(&id).map(|f| (&f.body, f.planned() && f.body.complete)))
     }
 
+    // A constant can also refer back through a function, outside the
+    // initializer graph of the names stage. E0310 covers that cycle too.
     fn const_in_import_cycle(&self, id: DefId) -> bool {
         let d = self.def(id);
         matches!(d.kind, DefKind::Const(_)) && self.import_cycles.contains(&d.module)
     }
 
-    fn held_error(&self, id: DefId, waiting: bool) -> bool {
+    fn held_error(&self, id: DefId, waiting: bool, fragment: bool) -> bool {
         // A pending read can stop its own body without a diagnostic.
         self.failed.contains_key(&id)
             || self.failures.failed(id)
+            || fragment && self.import_cycle_decls.contains(&id)
             || self.const_in_import_cycle(id)
             || !waiting && self.held_body(id).is_some_and(|(_, complete)| !complete)
     }
@@ -305,7 +328,7 @@ impl Analysis {
                 | Target::Method { def, .. }
                 | Target::Variant { def, .. }
                 | Target::Const { def, .. } => out.include(held, *def),
-                _ => {}
+                Target::Local(_) | Target::ConstParam(_) | Target::Panic | Target::Value => {}
             }
         }
     }

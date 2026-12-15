@@ -410,7 +410,7 @@ fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<S
     let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
     let lower = |a: &Analyzed| lower_evaluated(a, if bind_soft { Purpose::Test } else { Purpose::Check });
     let checked = check_analyzed_with(&loaded.sources, &analyzed, lower).expect("no internal error");
-    let ds = checked.diagnostics(&analyzed);
+    let ds = checked.diagnostics();
     let with_fix = |d: &onsa_diag::Diagnostic| d.code == onsa_diag::Code::E0320 && !d.fixes.is_empty();
     assert!(ds.len() == fixed && ds.iter().all(with_fix), "{ds:?}");
     let asts = std.package.modules.iter().filter(|m| m.parsed.read_back()).map(|m| m.path()).collect();

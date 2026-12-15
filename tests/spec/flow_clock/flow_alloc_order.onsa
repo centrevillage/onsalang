@@ -1,24 +1,25 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.5", "§12.2", "§18.1"]
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
-// at = "45:17"
+// at = "46:17"
 // code = "E0813"
 // candidate = 1
-// leaves = ["46:18 E0805"]
+// leaves = ["47:18 E0805"]
 //
 // [[test.fix]]
-// at = "57:17"
+// at = "58:17"
 // code = "E0813"
 // candidate = 1
-// leaves = ["58:26 E0805"]
+// leaves = ["59:26 E0805"]
 //
 // [[test.fix]]
-// at = "87:11"
+// at = "88:11"
 // code = "E0807"
 // candidate = 1
-// leaves = ["88:18 E0805"]
+// leaves = ["89:18 E0805"]
 
 // W7-14 U4/t, S-1043 (b): where the E0805 of an implicit `Alloc` (a string with an interpolation, a call whose result is dropped with `Alloc`) comes in the order of
 // the diagnostics of a flow (§18.1). The checks of a unit come in the order syntax, names, types, the flow check, the modes and moves, `rt` and effects, and a

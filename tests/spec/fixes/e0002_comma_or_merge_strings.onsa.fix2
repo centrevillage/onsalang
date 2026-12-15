@@ -2,30 +2,31 @@
 // [test]
 // spec = ["§2.4", "§2.5", "§18.1"]
 // fixes = 2
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
-// at = "84:11"
+// at = "85:11"
 // code = "E0002"
 // candidate = 1
-// leaves = ["84:13 E0001"]
+// leaves = ["85:13 E0001"]
 //
 // [[test.fix]]
-// at = "84:11"
+// at = "85:11"
 // code = "E0002"
 // candidate = 2
-// leaves = ["84:9 E0001"]
+// leaves = ["85:9 E0001"]
 //
 // [[test.fix]]
-// at = "88:17"
+// at = "89:17"
 // code = "E0002"
 // candidate = 1
-// leaves = ["88:19 E0001"]
+// leaves = ["89:19 E0001"]
 //
 // [[test.fix]]
-// at = "88:17"
+// at = "89:17"
 // code = "E0002"
 // candidate = 2
-// leaves = ["88:15 E0001"]
+// leaves = ["89:15 E0001"]
 
 // E0002 for two string literals side by side in a list (§2.5, S-388): Python and C join them into one
 // literal, and the reading as a missing `,` is the other one, so there are two candidates, in this order:
@@ -46,33 +47,33 @@ pub fn show(s: Str) -> U32 {
 
 pub fn an_array_over_two_lines() -> U32 uses {Alloc} {
   let xs = ["ab"
-    ]                                               //~ E0002
+    ]                                            //~ E0002
   xs.len()
 }
 
 pub fn an_array_on_one_line() -> U32 uses {Alloc} {
-  let xs = ["ab" ]                                  //~ E0002
+  let xs = ["ab" ]                                //~ E0002
   xs.len()
 }
 
 pub fn the_third_element() -> U32 uses {Alloc} {
   let xs = ["a", "bc"
-    ]                                               //~ E0002
+    ]                                            //~ E0002
   xs.len()
 }
 
 pub fn an_argument_over_two_lines() -> U32 {
   show("ab"
-    )                                               //~ E0002
+    )                                            //~ E0002
 }
 
 pub fn an_argument_on_one_line() -> U32 {
-  show("ab" )                                       //~ E0002
+  show("ab" )                                     //~ E0002
 }
 
 pub fn a_comment_between() -> U32 uses {Alloc} {
   let xs = ["ab" // the first
-    ]                                               //~ E0002
+    ]                                            //~ E0002
   xs.len()
 }
 
@@ -81,11 +82,11 @@ pub fn two(s: Str, n: U32) -> U32 {
 }
 
 pub fn an_argument_with_an_error_in_the_second() -> U32 {
-  two("a\q" , 1)                                    //~ E0002
+  two("a\q" , 1)                                  //~ E0002
 }
 
 pub fn an_array_with_an_error_in_the_second() -> U32 uses {Alloc} {
-  let xs = ["a\q" ]                                 //~ E0002
+  let xs = ["a\q" ]                               //~ E0002
   xs.len()
 }
 

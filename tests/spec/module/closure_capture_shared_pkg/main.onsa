@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.3", "§5.4", "§4.6", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // R-85 (5), S-80 (§5.3, §5.4): a closure that reads a value of a Shared type is E0200 in this version, and the
 // kind of a type of another module is the one of its declaration there: `lib.Label` holds a `Str`, so it is

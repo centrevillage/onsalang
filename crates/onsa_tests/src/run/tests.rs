@@ -1265,8 +1265,7 @@ const GROW: &str =
     "fn g[T: Copy](x: T, n: U32) -> U32 {\n  if n == 0 {\n    return 0\n  }\n  g(Some(x), n - 1) //~ E0422\n}\n";
 
 /// `[test] unlowered`: the E0200 of lowering of the features it names are not
-/// compared, the others are; an old key, a key of a check with diagnostics or
-/// of another mode, an unknown, a repeated name and an empty list are errors
+/// compared, the others are; an old key, a key of another mode, an unknown, a repeated name and an empty list are errors
 /// of the case. An E0422 of lowering is compared at the check stage.
 #[test]
 fn the_check_compares_the_diagnostics_of_lowering() {
@@ -1278,6 +1277,7 @@ fn the_check_compares_the_diagnostics_of_lowering() {
         ("tests/unkeyed.onsa", STR_FN.to_string()),
         ("tests/old.onsa", with_test(shared, "pub fn f() -> U32 {\n  1\n}\n")),
         ("tests/old_one.onsa", with_test("unlowered = [\"SharedTypes\", \"Ptr\"]", STR_FN)),
+        ("tests/mixed.onsa", with_test(shared, &format!("{STR_FN}\npub fn bad() -> U32 {{\n  true //~ E0401\n}}\n"))),
         ("tests/checked.onsa", with_test(shared, "pub fn f() -> U32 {\n  true //~ E0401\n}\n")),
         ("tests/test_mode.onsa", with_test(&format!("mode = \"test\"\n{shared}"), STR_FN)),
         ("tests/unknown.onsa", with_test("unlowered = [\"Strings\"]", STR_FN)),
@@ -1288,7 +1288,7 @@ fn the_check_compares_the_diagnostics_of_lowering() {
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
     let repo = Repo::new("unlowered", &files);
     let r = repo.run();
-    for p in ["tests/kept.onsa", "tests/both.onsa", "tests/grow.onsa"] {
+    for p in ["tests/kept.onsa", "tests/both.onsa", "tests/grow.onsa", "tests/mixed.onsa"] {
         assert!(case(&r, p).failures.is_empty(), "{p}: {:?}", case(&r, p).failures);
     }
     // The graphs are still checked after the E0200 the key leaves out.
@@ -1304,7 +1304,7 @@ fn the_check_compares_the_diagnostics_of_lowering() {
     has("tests/unkeyed.onsa", "actual:   E0200@tests/unkeyed.onsa:1:10\n");
     has("tests/old.onsa", "`unlowered` names `SharedTypes`, which lowering does not report");
     has("tests/old_one.onsa", "`unlowered` names `Ptr`, which lowering does not report");
-    has("tests/checked.onsa", "`unlowered` needs a check that reports nothing");
+    has("tests/checked.onsa", "`unlowered` names `SharedTypes`, which lowering does not report");
     has("tests/test_mode.onsa", "unlowered needs `mode = \"check\"`");
     has("tests/unknown.onsa", "`Strings` is no `onsa_diag::unsupported::Feature`");
     has("tests/twice.onsa", "\"SharedTypes\" is written twice");

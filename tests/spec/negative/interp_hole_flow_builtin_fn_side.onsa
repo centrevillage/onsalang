@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§11.4", "§15.1", "§2.4"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // The flow builtins (`prev` `delay` `vdelay` `sample_rate` `sample_tick`) in a hole outside a flow
 // (S-720, §11.4): the body of a fn, a `test` and the initializer of a `const` do not see the

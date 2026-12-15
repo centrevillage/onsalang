@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§8.1", "§9.1", "§10", "§12.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 
 // W6-04 U2/t, R-461 (§5.4, §12.2, §15.1): the contrasts of negative/drop_nodrop_wait_pkg. The literal of the imported type that holds a borrowed `Str` is not a literal that needs no drop, so a value that
 // waits for a `?` is dropped (an E0601, in a `fn` and in an `rt fn`), and so are a `Str` that an imported function makes and the copy of a borrowed `Str`; the call of the `rt` function of `lib.onsa`,

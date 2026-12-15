@@ -1,24 +1,25 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§10", "§12.2", "§15.1"]
+// unlowered = ["SharedTypes"]
 //
 // [[test.fix]]
 // at = "lib.onsa:35:38"
 // code = "E0601"
 // candidate = 1
-// leaves = ["main.onsa:72:35 E0601"]
+// leaves = ["main.onsa:73:35 E0601"]
 //
 // [[test.fix]]
 // at = "lib.onsa:39:55"
 // code = "E0601"
 // candidate = 1
-// leaves = ["main.onsa:76:54 E0601"]
+// leaves = ["main.onsa:77:54 E0601"]
 //
 // [[test.fix]]
 // at = "lib.onsa:43:53"
 // code = "E0601"
 // candidate = 1
-// leaves = ["main.onsa:80:59 E0601"]
+// leaves = ["main.onsa:81:59 E0601"]
 
 // W6-02 U5a/t, R-32 (§12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; §15.1): the temporary values of types and functions of another module (`lib.onsa`: its own drops are marked there). The
 // drop of a temporary value is decided from its type, whatever module declares it, so a function of this module that reads a `lib.G` or a `lib.H` that a call returns (a receiver, a borrowed argument, an operand, a

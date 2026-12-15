@@ -285,6 +285,10 @@ pub struct Analysis {
     /// Modules in an import cycle already reported as E0310 (§18.1).
     #[serde(skip)]
     import_cycles: HashSet<ModId>,
+    /// Declarations whose cycle of initializers or instances was reported
+    /// on a use instead (E0310, §18.1).
+    #[serde(skip)]
+    import_cycle_decls: HashSet<DefId>,
     pub modules: Modules,
     pub defs: Vec<Def>,
     /// The declarations of effects ([`Def::declares_effect`]) of each name,

@@ -2,6 +2,7 @@
 // [test]
 // fixes = 2
 // spec = ["§2.4", "§2.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // Two string literals side by side with no name between them are not a run of §2.4 (S-856): they are the
 // form of §2.5, E0002 with two candidates, the `,` after the first literal and the two literals merged into

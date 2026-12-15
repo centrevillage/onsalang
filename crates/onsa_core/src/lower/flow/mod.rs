@@ -420,6 +420,7 @@ impl<'a> Lowerer<'a> {
     /// and one that makes an instance of it, is reported once (S-67), and
     /// each use is [`super::FailKind::Stopped`].
     pub(crate) fn ensure_flow(&mut self, flow: DefId) -> R<FlowFns> {
+        self.available(flow, self.a.def(flow).span)?;
         if let Some(f) = self.flow_fns.get(&flow) {
             return Ok(f.clone());
         }

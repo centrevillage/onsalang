@@ -25,6 +25,18 @@ fn def(a: &Analysis, name: &str) -> crate::DefId {
 }
 
 #[test]
+fn oversized_closure_with_an_unresolved_parameter_stops_the_body() {
+    let mut src = String::new();
+    for i in 1..=10 {
+        let prev = i - 1;
+        src.push_str(&format!("type A{i} = (A{prev}, A{prev})\n"));
+    }
+    src.push_str("fn f() {\n  let _ = fn(x: (A10, A10)) -> U8 { 0 }\n}\n");
+    assert_eq!(codes(&src), [Code::E0302]);
+    assert_eq!(codes(&format!("type A0 = U8\n{src}")), [Code::E0422]);
+}
+
+#[test]
 fn literal_resolved_by_later_statement() {
     let a = ok("pub fn f(xs: [F32; 4]) -> F32 {\n  var acc = 0.0\n  for i in 0..<4 { acc = acc + xs[i] }\n  acc\n}\n");
     let body = &a.bodies[&def(&a, "f")];

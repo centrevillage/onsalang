@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // E0002 in the lexical stage for the delimiters of strings of other languages (spec §2.4, §18.1; S-406, the row
 // `string_delimiter` of spec/foreign-forms.toml): `$"…"` and `@"…"` and `$@"…"` of C#, `r#"…"#` of Rust,

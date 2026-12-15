@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // S-1113, S-1030 (§5.2: "`move` の引数に印を書かずに渡す Dup の値の場所 … は、複製して渡し（重なるときは移さない）、重なりでは借用の引数と同じくその場所の読みとして数える"; "借用の引数に置いた `if`・`match`・ブロック式は、
 // 各末尾の場所（実行されない腕も）をその引数の場所として重なりを見る"; §12.2: the original of a copy is dropped at the end of its binding): the tails of an `if`, a `match` or a block that is an argument are places of that argument, so a

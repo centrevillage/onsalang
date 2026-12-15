@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§5.2", "§5.4", "§12.2", "§8.1"]
+// unlowered = ["SharedTypes"]
 
 // W8-04 U8/t, S-1034 (a) (§5.2: "struct とタプルのフィールドの経路（`p.0`、`self.s`、`p.a.s`）の値が Copy でない Dup の値なら、根の型によらず同じ判定で、置けるならそのフィールドを取り出し（下の段落）、置けなければ複製で、全体の破棄が残る";
 // §12.2: "一時の値の Copy でないフィールドの経路を消費する位置に置くと、そのフィールドを取り出し、残りはそこで破棄される（`mk_g(n).s`…）"): the field path of a `Str` (a Shared type, a Dup value that is not Copy) that is put at a consuming

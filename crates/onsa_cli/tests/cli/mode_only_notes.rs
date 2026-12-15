@@ -42,7 +42,7 @@
 //! (§18.1). Nothing is said of what other notes an E0401 has.
 
 use crate::test_support::sweep::{Texts, check_input_out, input_of};
-use crate::test_support::{code_of, diagnostics, doc_of, fixes_of, notes_of, span_of, str_of};
+use crate::test_support::{code_of, diagnostics, doc_of, fixes_of, is_unlowered_str, notes_of, span_of, str_of};
 use onsa_driver::PackageInput;
 use serde_json::Value;
 
@@ -145,11 +145,13 @@ fn judge(d: &Value, w: &Want) -> Vec<String> {
     bad.into_iter().map(|b| format!("{b}; notes: {shown}")).collect()
 }
 
-/// The diagnostics of the package of `input` (the document `onsa check --json` prints).
+/// The diagnostics of the check of the package of `input` (the document `onsa check --json` prints). The E0200 of
+/// lowering a `Str` is left out: `check` reports it for the units that pass the checks, beside the mistakes of the
+/// others (S-1362, §18.1), and these tests are about the mistakes of the check.
 fn diagnostics_of_input(input: &PackageInput) -> Vec<Value> {
     let out = check_input_out(input);
     assert!(out.code == 0 || out.code == 1, "the command ended with {}: {}", out.code, out.stderr);
-    diagnostics(&doc_of(&out)).clone()
+    diagnostics(&doc_of(&out)).iter().filter(|d| !is_unlowered_str(code_of(d), str_of(d, "message"))).cloned().collect()
 }
 
 /// Check the marked E0401 of the diagnostics of a file `name` of the package; `texts` is the whole package.

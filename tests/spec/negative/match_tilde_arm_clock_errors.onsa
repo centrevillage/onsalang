@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§11.3", "§11.4", "§11.5", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // W7-06 U3a/t, S-110, S-1094 (1) (§11.5: "`~` が全て評価するのは枝と腕の本体である"): the arms of a `match~` are not a place that the check of the flow body leaves (the `match~` was E0200 before
 // W7-06 and hid them), so the errors of the flow check stage that are found in an arm or in a guard are reported: a clock that goes the wrong way (E0815: `at block` over a value of `sample`), the

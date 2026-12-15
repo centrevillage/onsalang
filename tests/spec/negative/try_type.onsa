@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§9.1"]
+// unlowered = ["SharedTypes"]
 
 // E0414: `?` works only when the operand's error type is the same type as
 // the error type of the function's return (§9.1). There is no implicit

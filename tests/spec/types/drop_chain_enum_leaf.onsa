@@ -5,6 +5,7 @@
 
 // S-782 (§4.6: the kind of an `enum` is found from its payloads like a struct's; §12.2: the drop of what holds a `Str` or a `Buf` needs `Alloc`): a parameter taken by `move` is dropped at the end of the function, and the drop needs `Alloc` when the bottom of the chain holds a `Str` or a `Buf` (an E0601, in an `rt fn` too), and needs nothing when it holds only Copy values or the parameter is borrowed.
 // The chain is `E_k[T] { A(E_(k-1)[(T, T)]), B(E_(k-1)[(T, U8)]) }` with `E_0[T] { V(T) }` (all declared `[T: ?Dup]`), at the depth 11. `mode = "check"` only.
+// The lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 for it beside the errors marked (§18.1: a unit that passes the check is lowered whatever the others are): the mark `E0422` is that diagnostic, at the field that makes the instance.
 
 pub enum E0[T: ?Dup] {
   V(T),
@@ -16,7 +17,7 @@ pub enum E1[T: ?Dup] {
 }
 
 pub enum E2[T: ?Dup] {
-  A(E1[(T, T)]),
+  A(E1[(T, T)]),   //~ E0422 @5
   B(E1[(T, U8)]),
 }
 

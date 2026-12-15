@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§5.4", "§8.1", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-04 U2/t, R-461 (§5.4: "`let q = ("gain", s)`" and an operand that is a borrowed `Str` are "所有 / 起きる"; §12.2: "所有する Shared 値・`Buf` と、それらを含む値の破棄: 要る"; the value that
 // waits for an early exit is "抜けるときに破棄される"; §8.1: an E0601 for the use of `Alloc` that the row lacks, and for an `rt fn` too, §10 rule 1): the contrasts of negative/drop_nodrop_wait_ok.onsa. A value

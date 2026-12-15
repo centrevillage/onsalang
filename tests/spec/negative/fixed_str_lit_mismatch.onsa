@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§4.2", "§4.7", "§3.3"]
+// unlowered = ["SharedTypes"]
 
 // S-614 (W5-12 U2): the type `FixedStr[N]` is a type of its own and the literal is a value of it only where the expected type is `FixedStr[N]` (§4.2). A value that is not a literal does
 // not change its type: a `Str` (a variable, a parameter, a field or a call, even one that was a literal when it was made) is not a `FixedStr[N]`, a `FixedStr[N]` is not a `Str`, and a

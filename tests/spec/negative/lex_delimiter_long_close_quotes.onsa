@@ -2,6 +2,7 @@
 // [test]
 // fixes = 0
 // spec = ["§2.4", "§18.1"]
+// unlowered = ["SharedTypes"]
 
 // How a delimiter of another language ends when the run that follows the content has another length than its opening
 // (spec §2.4, S-941, S-858, S-467). A delimiter is closed only by a run of the same number as its opening (a run of `"`

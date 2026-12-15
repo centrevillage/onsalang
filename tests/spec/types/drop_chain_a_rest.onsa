@@ -7,13 +7,14 @@
 // E0601 (S-77), as is a drop in a function without `uses {Alloc}`, §8.1): whether a value needs `Alloc` to be
 // dropped is found from its structure and does not change with the number of declarations on the way. The chain is
 // `G_k[T] { x: G_(k-1)[(T, T)], y: G_(k-1)[(T, U8)] }` (declared `[T: ?Dup]`), at the depth 11. The rest of a value taken apart by `match move h { S { a: x, b: _ } => … }` is dropped there (§5.2: "取り出したフィールド以外はその場で破棄され"), and needs `Alloc` if it holds a `Str` or a `Buf`: an E0601 in an `rt fn` and in a function without `uses {Alloc}`. Each function is on one line so that the line of the error is not in question (the `let` form is `drop_chain_a_rest_let.onsa`). `mode = "check"` only.
+// The lowering of the chain is over the limit of a type (§4.4), so `check` reports an E0422 for it beside the errors marked (§18.1: a unit that passes the check is lowered whatever the others are): the mark `E0422` is that diagnostic, at the field that makes the instance.
 
 pub struct M0[T: ?Dup] {
   v: T,
 }
 
 pub struct M1[T: ?Dup] {
-  x: M0[(T, T)],
+  x: M0[(T, T)],   //~ E0422 @6
   y: M0[(T, U8)],
 }
 

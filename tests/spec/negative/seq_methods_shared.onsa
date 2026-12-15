@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§5.3", "§4.5", "§4.6", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // S-847, S-853 (C), S-1040: a Shared element (`Str`) is Dup and not Copy, so `get` of the array is there
 // (values/seq_get_shared.onsa) and `slice`, `copy_from!` and `add_from!` are the E0416 of the call: a view of

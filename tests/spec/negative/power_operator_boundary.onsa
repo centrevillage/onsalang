@@ -2,6 +2,7 @@
 // [test]
 // spec = ["§3.1", "§18.1"]
 // fixes = 0
+// unlowered = ["SharedTypes"]
 
 // The edge of the row `power_operator` (S-450). Only the one token `**` (and `**=`) is the row. Two `*` that a space
 // divides are two tokens (§2.5), and Onsa has no prefix `*`, so `a * *b` is the general E0002 of an expression that does

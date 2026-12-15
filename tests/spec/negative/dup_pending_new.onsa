@@ -1,6 +1,7 @@
 // onsa.toml
 // [test]
 // spec = ["§3.5", "§5.2", "§8.1", "§9.1", "§10", "§12.2"]
+// unlowered = ["SharedTypes"]
 
 // W6-02 U4a/t, R-32, R-255, S-1030 (§3.5, §5.2: "`move` 引数に渡す Dup 値 ... は ... その場で複製して渡す"; §9.1; §12.2: the drop of a Shared value needs `Alloc` and "Shared 値を含む値の型を組むこと
 // （要素の複製は参照カウントの増加）: 要らない", so the copy that is made is not counted, but its drop is): the Dup value that waits for the operands after it, a copy or a new value. The element of a tuple, an
