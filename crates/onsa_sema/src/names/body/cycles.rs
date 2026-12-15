@@ -51,14 +51,14 @@ pub(super) fn report(flat: &[&Package], a: &mut Analysis) {
             continue;
         }
         let flow = matches!(a.body_kind(decls[0]), Some(BodyKind::Flow(_)));
-        let what =
-            if flow { (Code::E0817, "cyclic flow instances, §11.5") } else { (Code::E0312, "cyclic constant, §6.6") };
+        let (code, what) =
+            if flow { (Code::E0817, "cyclic flow instances, §11.5") } else { crate::names::CONST_CYCLE };
         let in_cycle = |t: &DefId| at.get(t).is_some_and(|&q| comp[q] == c);
         let notes = flow.then(|| {
             let instances = decls.iter().flat_map(|d| &a.names[d].instances).filter(|(_, t, _)| in_cycle(t));
             instances.map(|&(_, _, span)| (span, "this instance is in the cycle".to_string())).collect()
         });
-        let (first, d) = crate::names::cycle_diagnostic((a, flat), what, decls, notes);
+        let (first, d) = crate::names::cycle_diagnostic((a, flat), (onsa_diag::Stage::Names, code, what), decls, notes);
         a.diagnostics.push(d);
         if let Some(n) = a.names.get_mut(&first) {
             (n.reported, n.complete) = (true, false);

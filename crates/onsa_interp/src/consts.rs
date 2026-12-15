@@ -3,17 +3,25 @@
 use onsa_core::{CTy, Expr, ExprKind, Lit, Module, TyKind, TypeDefKind};
 use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
-use crate::{ArrayData, Failure, Interp, Value};
+use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports, std_fns::unsupported_at};
 
 /// Requires Core with its `Module.graph` built by `onsa_core::lower_with`.
-/// Each initializer is an entry at depth zero, including one first read
-/// by another initializer (§12.5). Keep the original module for all reads
+/// Pass its `const_cycles` result (failed instances and diagnostics).
+/// Each remaining initializer is an entry at depth zero (§12.5).
+/// Keep the original module for all reads
 /// until the interpreter has finished. For now the values go back into
 /// Core as literal trees.
-pub fn evaluate(module: &mut Module) -> Vec<Diagnostic> {
+pub fn evaluate(module: &mut Module, (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>)) -> Vec<Diagnostic> {
+    let (uses, blocked) = module.graph.unsupported_in(onsa_core::EvalRoots::Consts, supports);
+    for (p, at) in uses {
+        let u = unsupported_at(p, at);
+        diagnostics.push(Feature::ConstEvalStdFn.diagnostic(Stage::Build, at, &[&u.std_fn]));
+    }
+    for id in blocked {
+        failed[id.0 as usize] = true;
+    }
     let interp = Interp::new(module);
     let mut values = Vec::with_capacity(module.consts.len());
-    let mut diagnostics = Vec::new();
     let mut seen = vec![false; module.consts.len()];
     for id in module.graph.const_order() {
         let i = id.0 as usize;
@@ -25,8 +33,12 @@ pub fn evaluate(module: &mut Module) -> Vec<Diagnostic> {
             onsa_diag::internal::bug(Some(span), format!("duplicate constant {id:?} in evaluation order"));
         }
         let _scope = onsa_diag::internal::item_scope(span);
-        let value = interp.const_slot(id).map_err(|s| Interp::failure_of(s, span));
-        match value {
+        if failed[i] {
+            *interp.consts[i].borrow_mut() = ConstState::Failed;
+            continue;
+        }
+        match interp.eval_const(id) {
+            Err(Failure::Upstream(_)) => {}
             Ok(slot) => match value_to_expr(module, &slot.borrow(), c.ty, span) {
                 Some(e) => values.push((i, e)),
                 None => diagnostics.push(Feature::ConstInitializer.diagnostic(Stage::Build, span, &[])),
@@ -37,7 +49,9 @@ pub fn evaluate(module: &mut Module) -> Vec<Diagnostic> {
                 span,
                 format!("the compile-time evaluation of this `const` panicked (§6.6): {}", p.message),
             )),
-            Err(Failure::Unsupported(u)) => diagnostics.push(u.diagnostic()),
+            Err(Failure::Unsupported(u)) => {
+                onsa_diag::internal::bug(Some(u.span), "unsupported use missed before constant evaluation")
+            }
         }
     }
     if let Some(i) = seen.iter().position(|&done| !done) {

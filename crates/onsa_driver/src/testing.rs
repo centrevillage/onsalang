@@ -316,6 +316,9 @@ fn run_selected(module: &onsa_core::Module, tests: &[(onsa_core::FnId, &onsa_cor
                 None
             }
             Err(onsa_interp::Failure::Panic(p)) => Some(failure_of(module, id, p)),
+            Err(onsa_interp::Failure::Upstream(at)) => {
+                onsa_diag::internal::bug(Some(at), "failed constant reached a test")
+            }
             // `run_tests` found every one before the tests ran.
             Err(onsa_interp::Failure::Unsupported(u)) => onsa_diag::internal::bug(
                 Some(u.span),

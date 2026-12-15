@@ -923,7 +923,7 @@ impl<'a> Lowerer<'a> {
         self.count_instance(d, span)?;
         let id = ConstId(self.m.consts.len() as u32);
         let name = self.instance_name(d, &gargs);
-        self.m.consts.push(ConstDef { name, ty, init });
+        self.m.consts.push(ConstDef { decl: d, name, ty, init });
         self.const_ids.insert((d, gargs), id);
         Ok(id)
     }

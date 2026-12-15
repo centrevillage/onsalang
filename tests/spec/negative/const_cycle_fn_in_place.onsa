@@ -1,0 +1,6 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.2", "§18.1"]
+
+// The table of const_cycle_fn_value.onsa with the function written in place.
+const IN_PLACE: [fn(U32) -> U32; 1] = [fn(x: U32) -> U32 { if x == 0 { 0 } else { IN_PLACE[0].(x - 1) } }]   //~ E0312

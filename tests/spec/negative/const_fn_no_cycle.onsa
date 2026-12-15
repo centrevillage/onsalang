@@ -1,0 +1,121 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§18.1"]
+
+// W9-03 U2b/t, S-173 (A′) (spec §6.6: "届く範囲を型の段まで読んで決まるので、評価の前に報告し、定数の単位はそこで止まる。前の段で誤りを見つけた単位（集まりの定数と届く関数）があれば循環に数えず、
+// その単位を直した後に報告する（§10 の E0903 と同じ）"). The forms that are not an E0312, so that the walk of the functions that an initializer reaches does not report more than the cycles.
+// First, a cycle in which a constant or a reached function has an error of an earlier stage (a type, a name) in its own unit: only that error is reported, and the cycle
+// when the error is fixed. Then the forms that read constants through functions and function values and come back to none: no diagnostic.
+
+// ---------------------------------------------------------------- an error in a unit of the collection
+
+// The reached function has a type error.
+const TYPED: U32 = typed_reads()
+
+fn typed_reads() -> U32 {
+  TYPED + "s"   //~ E0401
+}
+
+// The reached function has an unknown name.
+const NAMED: U32 = named_reads()
+
+fn named_reads() -> U32 {
+  NAMED + missing   //~ E0302
+}
+
+// The unit of the constant itself has a type error.
+const OWN: U32 = own_reads() + "s"   //~ E0401
+
+fn own_reads() -> U32 {
+  OWN
+}
+
+// ---------------------------------------------------------------- no cycle
+
+// A function reads a constant that does not read back.
+const FROM_BASE: U32 = reads_base()
+
+const BASE: U32 = 4
+
+fn reads_base() -> U32 {
+  BASE + 1
+}
+
+// A function that reads a constant and that the initializer of that constant does not reach.
+const LONELY: U32 = 5
+
+const OTHER: U32 = 7
+
+fn reads_lonely() -> U32 {
+  LONELY + OTHER
+}
+
+// A function called by two initializers, one of which reads the other.
+const SHARED_1: U32 = shared() + 1
+
+const SHARED_2: U32 = shared() + SHARED_1
+
+fn shared() -> U32 {
+  BASE * 2
+}
+
+// A recursive function is no cycle of constants.
+const FACT: U32 = fact(5)
+
+fn fact(n: U32) -> U32 {
+  if n == 0 {
+    1
+  } else {
+    n * fact(n - 1)
+  }
+}
+
+// Tables of functions that read no constant that reaches the table.
+const FINE_TABLE: [fn(U32) -> U32; 2] = [plus_one, minus_one]
+
+fn plus_one(x: U32) -> U32 {
+  x + 1
+}
+
+fn minus_one(x: U32) -> U32 {
+  x - 1
+}
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+const STEP: U32 = 3
+
+const FINE_HOLDER: Holder = Holder { f: plus_step }
+
+fn plus_step(x: U32) -> U32 {
+  x + STEP
+}
+
+pub fn reads_the_tables(x: U32) -> U32 {
+  FINE_TABLE[0].(x) + FINE_HOLDER.f.(x) + reads_lonely()
+}
+
+// The default of a field reads a constant that does not call `default()`, and the constant of a generic `impl` at a type that ends in a value.
+const LIMIT: U32 = 9
+
+pub struct Settings: Default {
+  level: U32 = LIMIT,
+}
+
+const DEFAULT_SETTINGS: Settings = Settings.default()
+
+pub struct Wrap[T] {
+  v: T,
+}
+
+impl[T: Copy + Default] Wrap[T] {
+  const ZERO: T = T.default()
+}
+
+struct Leaf: Default {
+  y: U32 = 1,
+}
+
+const WRAPPED: U32 = Wrap::[Leaf].ZERO.y

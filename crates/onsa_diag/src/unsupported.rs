@@ -175,6 +175,8 @@ features! {
     /// S-1296 (OPEN): a function value has no zero, and one is called.
     ZeroedFnValues: Language, "`Buf.zeroed` of elements that are or hold function values", None;
     ConstBindings: Language, "a `const` initializer with local bindings", None;
+    /// S-866: `{}` is the function's path, as for `InterpreterStdFn`.
+    ConstEvalStdFn: Language, "the `std` function `{}` in a compile-time evaluation (a `const` initializer, §6.6)", None;
     /// `{}`: the function's path (`std.test.gen.f32`). W2-03: `onsa test`
     /// finds them before it runs the tests.
     InterpreterStdFn: Language, "the `std` function `{}` in `onsa test` (the interpreter)", None;

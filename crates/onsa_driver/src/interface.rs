@@ -683,8 +683,7 @@ pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Inter
             let d: Vec<_> = d
                 .iter()
                 .filter(|d| {
-                    !is_unsupported(d)
-                        || matches!(d.feature, Some(Feature::InterpreterStdFn | Feature::ConstInitializer))
+                    !is_unsupported(d) || matches!(d.feature, Some(Feature::ConstEvalStdFn | Feature::ConstInitializer))
                 })
                 .cloned()
                 .collect();

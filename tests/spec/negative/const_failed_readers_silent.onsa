@@ -1,0 +1,73 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§18.1"]
+
+// W9-03 U2b/t, R-500 (its supplement of 2026-11-19: "W9-03 で制限を外すとき、失敗した `const` を読む `const` の値は誤りの値として伝え、使う側に診断を出さない"; §18.1: "読めなかった部分は誤りの型として扱い、
+// それを使う側には診断を出さない"; §6.6: コンパイル時の評価が panic すると、その式の位置で E0419). A constant whose initializer panics (E0419, at the initializer) has an error value, and a constant that reads
+// it has no diagnostic of its own, however it reads it: by the name, in an array, in a tuple, as an argument or in the condition of an `if`, in a function that its initializer calls, in
+// a method, through an associated constant, and through other constants that read it, and with an operation on it (the `NOT_REPORTED_TWICE` below). The markers are the
+// initializers that panic by themselves, from values that are fine. The order of the declarations does not matter (const_order_panics.onsa).
+
+const ZERO: U32 = 0
+
+const BAD: U32 = ZERO - 1   //~ E0419
+
+// Readers, written before and after the failed constant.
+const BY_NAME: U32 = BAD
+
+const PLUS: U32 = BAD + 1
+
+const IN_AN_ARRAY: [U32; 2] = [BAD, 2]
+
+const IN_A_TUPLE: (U32, U32) = (1, BAD)
+
+const AS_AN_ARGUMENT: U32 = twice(BAD)
+
+const IN_A_CONDITION: U32 = if BAD == 0 { 1 } else { 2 }
+
+const THROUGH_A_FUNCTION: U32 = reads_bad()
+
+const THROUGH_A_METHOD: U32 = Meter { level: 3 }.plus_bad()
+
+const READS_A_READER: U32 = PLUS + 1
+
+const READS_THE_READER_OF_A_READER: U32 = READS_A_READER * 2
+
+fn twice(x: U32) -> U32 {
+  x * 2
+}
+
+fn reads_bad() -> U32 {
+  BAD + 1
+}
+
+pub struct Meter {
+  level: U32,
+}
+
+impl Meter {
+  fn plus_bad(self) -> U32 {
+    self.level + BAD
+  }
+
+  // A failed associated constant, and a constant that reads it.
+  const TOP: U32 = ZERO - 2   //~ E0419
+}
+
+const READS_TOP: U32 = Meter.TOP + 1
+
+const READS_TOP_IN_AN_ARRAY: [U32; 2] = [Meter.TOP, 0]
+
+// Another constant that panics by itself, for contrast with the readers.
+const OWN: U32 = ZERO - 1   //~ E0419
+
+// An operation on a failed constant: the operand is an error value, and no second diagnostic follows.
+const NOT_REPORTED_TWICE: U32 = BAD - 1
+
+const READS_BEFORE_THE_FAILED: U32 = LATE + 1
+
+const LATE: U32 = ZERO - 5   //~ E0419
+
+pub fn reads_them() -> U32 {
+  BAD + PLUS + READS_TOP
+}

@@ -1,0 +1,13 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§15.2", "§15.1", "§18.2"]
+
+// Both initializers in consts.onsa reach a generator. Evaluation reports both
+// uses before test selection, even though the test reads only LIMIT (S-866).
+
+use consts.LIMIT
+
+test "a const of another module" {
+  assert LIMIT == 3
+}

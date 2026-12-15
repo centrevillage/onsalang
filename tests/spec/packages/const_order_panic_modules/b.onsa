@@ -2,7 +2,7 @@
 // zero with the ZERO of the module `c`.
 use c.{ZERO, FINE_C}
 
-pub const B_TOP: U32 = B_MID + 1   //~ E0419
+pub const B_TOP: U32 = B_MID + 1
 
 pub const B_MID: U32 = ZERO - 1   //~ E0419
 

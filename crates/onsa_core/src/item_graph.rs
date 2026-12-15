@@ -1,9 +1,10 @@
 //! Static dependencies of the lowered items (§6.6, §15.2, S-173).
 //! Walk each body once, including branches a later fold may remove.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use onsa_diag::Span;
+use onsa_diag::{Diagnostic, Span, Stage};
+use onsa_sema::{Analysis, Package};
 
 use crate::ir::*;
 use crate::prim::Prim;
@@ -34,10 +35,16 @@ pub struct ItemGraph {
     pub(crate) uses: Vec<Vec<(Prim, Span)>>,
 }
 
+/// Which initializers to visit in the pre-fold graph (§15.2).
+pub enum EvalRoots<'a> {
+    Consts,
+    Functions(&'a [FnId]),
+}
+
 impl ItemGraph {
     /// The items as written in Core. Only lowering adds the interpreter's
     /// implicit calls to soft, with `extend` after binding it.
-    pub(crate) fn of(m: &Module) -> Self {
+    pub fn of(m: &Module) -> Self {
         let mut graph = Self::default();
         graph.add_items(m);
         graph
@@ -84,16 +91,118 @@ impl ItemGraph {
     }
 
     /// Iterative even on long chains of calls and constant reads.
-    pub(crate) fn reach(&self, mut stack: Vec<u32>, follow_drops: bool) -> Vec<bool> {
+    pub(crate) fn reach(&self, stack: Vec<u32>, follow_drops: bool) -> Vec<bool> {
+        self.follow(stack, |kind| follow_drops || kind != Kind::Drops)
+    }
+
+    fn follow(&self, mut stack: Vec<u32>, take: impl Fn(Kind) -> bool) -> Vec<bool> {
         let mut seen = vec![false; self.out.len()];
         while let Some(node) = stack.pop() {
             let i = node as usize;
             if !seen[i] {
                 seen[i] = true;
-                stack.extend(self.out[i].iter().filter(|e| follow_drops || e.kind != Kind::Drops).map(|e| e.to));
+                stack.extend(self.out[i].iter().filter(|e| take(e.kind)).map(|e| e.to));
             }
         }
         seen
+    }
+
+    /// Uses the interpreter cannot provide, once per source position.
+    /// A test reaches only values of constants. Initializers have already
+    /// been checked as independent roots (S-866).
+    pub fn unsupported_in(
+        &self,
+        roots: EvalRoots<'_>,
+        supports: fn(&Prim) -> bool,
+    ) -> (Vec<(&Prim, Span)>, Vec<ConstId>) {
+        let seen = match roots {
+            EvalRoots::Consts => self.reach(self.const_node.clone(), true),
+            EvalRoots::Functions(fs) => {
+                self.follow(fs.iter().map(|f| self.fn_node[f.0 as usize]).collect(), |k| k != Kind::Reads)
+            }
+        };
+        let mut uses = Vec::new();
+        let mut bad = Vec::new();
+        for (i, ps) in self.uses.iter().enumerate().filter(|(i, _)| seen[*i]) {
+            for (p, at) in ps {
+                if !supports(p) {
+                    uses.push((p, *at));
+                    bad.push(i);
+                }
+            }
+        }
+        uses.sort_by_key(|&(_, at)| at);
+        uses.dedup_by_key(|(_, at)| *at);
+        if bad.is_empty() || matches!(roots, EvalRoots::Functions(_)) {
+            return (uses, Vec::new());
+        }
+        // Mark all initializers reaching a bad use, even through a cycle
+        // or an untaken branch. Walk backwards once for all uses.
+        let mut incoming = vec![Vec::new(); self.out.len()];
+        for (i, edges) in self.out.iter().enumerate() {
+            for e in edges {
+                incoming[e.to as usize].push(i);
+            }
+        }
+        let mut blocked = vec![false; self.out.len()];
+        while let Some(i) = bad.pop() {
+            if !std::mem::replace(&mut blocked[i], true) {
+                bad.extend(&incoming[i]);
+            }
+        }
+        let ids =
+            self.const_node.iter().enumerate().filter(|&(_, n)| blocked[*n as usize]).map(|(i, _)| ConstId(i as u32));
+        (uses, ids.collect())
+    }
+
+    /// E0312 groups constants by declaration before finding cycles, but
+    /// follows calls through the actual instances (§6.6, S-173).
+    pub fn const_cycles(&self, m: &Module, a: &Analysis, pkg: &Package) -> (Vec<bool>, Vec<Diagnostic>) {
+        let mut first = HashMap::new();
+        let mut rep: Vec<_> = (0..self.out.len()).collect();
+        for (c, &n) in m.consts.iter().zip(&self.const_node) {
+            rep[n as usize] = *first.entry(c.decl).or_insert(n as usize);
+        }
+        let mut adj = vec![Vec::new(); rep.len()];
+        for (i, edges) in self.out.iter().enumerate() {
+            adj[rep[i]].extend(edges.iter().map(|e| rep[e.to as usize]));
+        }
+        let (component, cyclic) = onsa_sema::cyclic(&adj);
+        let mut groups = vec![Vec::new(); rep.len()];
+        let mut failed = Vec::new();
+        for (c, &n) in m.consts.iter().zip(&self.const_node) {
+            let r = rep[n as usize];
+            failed.push(cyclic[r]);
+            if cyclic[r] && r == n as usize {
+                groups[component[r]].push(c.decl);
+            }
+        }
+        let mut diagnostics = Vec::new();
+        if !failed.contains(&true) {
+            return (failed, diagnostics);
+        }
+        let flat = onsa_sema::flatten(pkg);
+        let mut notes = vec![Vec::new(); rep.len()];
+        for (f, &n) in m.fns.iter().zip(&self.fn_node) {
+            let group = component[n as usize];
+            if groups[group].is_empty() {
+                continue;
+            }
+            let Some(d) = crate::rt_cycles::written(a, f) else { continue };
+            let edge = self.out[n as usize].iter().find(|e| component[rep[e.to as usize]] == group).unwrap();
+            notes[group].push((edge.span, format!("this use in `{}` is in the cycle", a.shown_name(d))));
+        }
+        for (decls, via) in groups.into_iter().zip(notes) {
+            if !decls.is_empty() {
+                let (code, what) = onsa_sema::CONST_CYCLE;
+                let (_, d) = onsa_sema::cycle_diagnostic((a, &flat), (Stage::Build, code, what), decls, None);
+                // Several instances can point to the same use in the source.
+                let mut seen = HashSet::new();
+                let unique = via.iter().filter(|note| seen.insert(*note));
+                diagnostics.push(unique.fold(d, |d, (at, note)| d.with_note(*at, note)));
+            }
+        }
+        (failed, diagnostics)
     }
 
     /// Tarjan numbers sinks first. Group by component in linear time,

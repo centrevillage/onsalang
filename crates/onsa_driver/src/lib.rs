@@ -324,9 +324,10 @@ pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa
         return Ok(module);
     }
     let pkg = &analyzed.pkg;
+    let cycles = guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg))?;
     guard_on_stack(|| {
         let before = onsa_core::bounds::const_intervals(&module);
-        let mut diagnostics = onsa_interp::consts::evaluate(&mut module);
+        let mut diagnostics = onsa_interp::consts::evaluate(&mut module, cycles);
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             return Err(LowerError::reported(diagnostics));

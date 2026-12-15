@@ -327,6 +327,7 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
         Ok(s) => slot(s),
         Err(onsa_interp::Failure::Panic(p)) => return Ok(Run::Panicked(Panic { at: At::Init, message: p.message })),
         Err(onsa_interp::Failure::Unsupported(u)) => reached(&u),
+        Err(onsa_interp::Failure::Upstream(at)) => return Err(format!("failed constant reached a flow at {at:?}")),
     };
     let params = Value::Struct(shape.params.iter().map(|(_, _, v)| v.clone()).collect());
     let mut inputs = stimuli.into_iter();
@@ -383,6 +384,7 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
                 return Ok(Run::Panicked(Panic { at: At::Block(b), message: p.message }));
             }
             Err(onsa_interp::Failure::Unsupported(u)) => reached(&u),
+            Err(onsa_interp::Failure::Upstream(at)) => return Err(format!("failed constant reached a flow at {at:?}")),
         }
     }
     let mut all = Vec::new();

@@ -2,9 +2,9 @@
 use x.MIN_X
 use y.{Y_TOP, Y_MID, Y_FINE}
 
-pub const Z_TOP: U32 = Y_TOP + 1   //~ E0419
+pub const Z_TOP: U32 = Y_TOP + 1
 
-pub const Z_MID: U32 = Y_MID + 1   //~ E0419
+pub const Z_MID: U32 = Y_MID + 1
 
 pub const Z_FINE: U32 = Y_FINE + 1
 

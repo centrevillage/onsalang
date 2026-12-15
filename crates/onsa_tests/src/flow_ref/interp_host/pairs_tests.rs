@@ -187,6 +187,7 @@ fn run_all(cs: Vec<(String, String)>, core: bool) -> Vec<(String, String)> {
                 let at = module.fns.iter().position(|f| f.name == format!("t.d{i}")).expect("the function of the case");
                 let direct = match onsa_driver::guard(|| interp.call(FnId(at as u32), vec![])) {
                     Ok(Ok(v)) => shown_interp(&v),
+                    Ok(Err(Failure::Upstream(at))) => panic!("failed constant at {at:?}"),
                     Ok(Err(Failure::Panic(_))) => "PANIC".into(),
                     Ok(Err(Failure::Unsupported(_))) => "UNSUPPORTED".into(),
                     Err(_) => "INTERNAL".into(),

@@ -27,8 +27,8 @@ mod typed;
 use crate::sig::Sema;
 
 pub(crate) use clash::hides;
-pub(crate) use cycles::{ImportGraph, cycle_diagnostic};
-pub use cycles::{cyclic, file_key};
+pub(crate) use cycles::ImportGraph;
+pub use cycles::{CONST_CYCLE, cycle_diagnostic, cyclic, file_key};
 pub(crate) use heading::{param_clashes, param_name};
 pub(crate) use typed::{BuiltinMember, PathEnd, builtin_member, builtin_ty, unknown_callee};
 

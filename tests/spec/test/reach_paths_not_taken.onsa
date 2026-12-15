@@ -1,0 +1,69 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§15.2", "§6.6", "§18.2"]
+
+// W9-03 U2b/t, S-866, R-604 (spec §15.2: "届くとは、入口から、呼ぶ関数、値として使う関数、インスタンスを作る flow を静的にたどれることで、実行時に通るかどうかは見ない"; §6.6: 初期化式の中で
+// std の `target` 宣言を使えるかは、コンパイル時の評価が与えるかで決まる). E0200 at a use of a `std` function that the interpreter does not provide is at every use that the
+// walk of the source reaches, whether or not the run would pass it. From the initializer of a `const` (the compile-time evaluation reports it before it runs anything): a branch that is
+// not taken, a loop over a range that is empty, what follows an early `return`, and a function that is only used as a value and never called. The test entries are in reach_empty_loops.onsa.
+
+use std.test.gen
+
+// ---------------------------------------------------------------- from the initializer of a const
+
+fn branch_digit(b: Bool) -> U32 {
+  if b {
+    let _ = gen.u32(0, 1)   //~ E0200
+    1
+  } else {
+    2
+  }
+}
+
+const NOT_TAKEN: U32 = branch_digit(false)
+
+fn empty_loop_digit(n: U32) -> U32 {
+  for i in 5 ..< 0 {
+    let _ = gen.u32(0, i)   //~ E0200
+  }
+  n
+}
+
+const EMPTY_LOOP: U32 = empty_loop_digit(1)
+
+fn early_digit(n: U32) -> U32 {
+  if n == 0 {
+    return 1
+  }
+  let _ = gen.u32(0, n)   //~ E0200
+  n
+}
+
+const EARLY: U32 = early_digit(0)
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+fn held_digit(n: U32) -> U32 {
+  let _ = gen.u32(0, n)   //~ E0200
+  n
+}
+
+const HELD: Holder = Holder { f: held_digit }
+
+fn apply(f: fn(U32) -> U32, n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    f.(n)
+  }
+}
+
+fn passed_digit(n: U32) -> U32 {
+  let _ = gen.u32(1, n)   //~ E0200
+  n
+}
+
+const PASSED: U32 = apply(passed_digit, 0)

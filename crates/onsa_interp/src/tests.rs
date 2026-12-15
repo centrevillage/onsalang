@@ -581,7 +581,7 @@ fn calls_alone_exceed_the_initializer_step_limit() {
         let sum = bin(BinOp::Add, Overflow::Checked, next.clone(), next);
         let r = recursive_fn("r", int(IntKind::U32, 1), sum, vec![]);
         let init = call(0, vec![int(IntKind::U32, 20)]);
-        let k = ConstDef { name: "K".into(), ty: u32_(), init };
+        let k = ConstDef { decl: onsa_core::DefId(0), name: "K".into(), ty: u32_(), init };
         let m = Module { tys: tys(), fns: vec![r], consts: vec![k], ..Default::default() };
         let p = panic_of(Interp::new(&m).const_value(ConstId(0)).unwrap_err());
         assert!(p.message.contains("step limit"), "{p:?}");
@@ -591,9 +591,11 @@ fn calls_alone_exceed_the_initializer_step_limit() {
 /// `n` constants `C0 = 1`, `C(i) = C(i - 1) + 1`: a chain of `const`s that
 /// read `const`s (not calls, S-222).
 fn const_chain(n: u32) -> Module {
-    let mut consts = vec![ConstDef { name: "C0".into(), ty: u32_(), init: int(IntKind::U32, 1) }];
+    let mut consts =
+        vec![ConstDef { decl: onsa_core::DefId(0), name: "C0".into(), ty: u32_(), init: int(IntKind::U32, 1) }];
     for i in 1..n {
         consts.push(ConstDef {
+            decl: DefId(i),
             name: format!("C{i}"),
             ty: u32_(),
             init: bin(BinOp::Add, Overflow::Checked, read_const(i - 1), int(IntKind::U32, 1)),
@@ -602,32 +604,46 @@ fn const_chain(n: u32) -> Module {
     Module { tys: tys(), consts, ..Default::default() }
 }
 
-/// S-222: a chain of `const`s is not counted as calls; every `const` it
-/// evaluates checks the safety net at its entry, so a chain longer than the
-/// stack holds stops with an internal error (until W9-03). Tested on a stack
-/// nearly used up, with a short chain; after it the same interpreter (P-1)
-/// evaluates the chain on the whole stack.
+/// A read before the dependency has been evaluated is an order error.
+/// After the unwind the same interpreter can evaluate in order (P-1).
 #[test]
-fn the_safety_net_stops_a_chain_of_consts() {
+fn reading_a_const_out_of_order_is_an_internal_error() {
     on_stack(|| {
-        let m = const_chain(50);
+        let m = const_chain(2);
         let interp = Interp::new(&m);
-        let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
-            internal_error_of(|| interp.const_value(ConstId(49)))
-        });
-        assert!(message.contains("nest deeper than the stack holds"), "{message}");
-        assert_eq!(interp.const_value(ConstId(49)).map(as_i128), Ok(50));
+        let message = internal_error_of(|| interp.const_value(ConstId(1)));
+        assert!(message.contains("evaluation order"), "{message}");
+        assert_eq!(interp.const_value(ConstId(0)).map(as_i128), Ok(1));
+        assert_eq!(interp.const_value(ConstId(1)).map(as_i128), Ok(2));
     })
 }
 
-/// S-222: a chain of `const`s is not counted as calls: 1000 of them, far
-/// more than the limit, evaluate.
+/// P-1: unwinding while loading a malformed literal outside evaluation
+/// must leave the next literal readable by the same interpreter.
+#[test]
+fn a_literal_read_after_an_internal_error_stays_outside_evaluation() {
+    on_stack(|| {
+        let mut m = const_chain(2);
+        m.consts[1].init = Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Int(2)));
+        let interp = Interp::new(&m);
+        let message = internal_error_of(|| interp.const_val(ConstId(1)));
+        assert!(message.contains("integer literal type"), "{message}");
+        assert!(matches!(interp.const_val(ConstId(0)), Ok(Value::U32(1))));
+    })
+}
+
+/// S-222: even on a nearly used up stack a long chain uses no nested
+/// entries and is not counted as calls.
 #[test]
 fn a_chain_of_consts_is_not_counted() {
     on_stack(|| {
         let m = const_chain(1000);
         let interp = Interp::new(&m);
-        assert_eq!(interp.const_value(ConstId(999)).map(as_i128), Ok(1000));
+        onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
+            for id in ItemGraph::of(&m).const_order() {
+                assert_eq!(interp.const_value(id).map(as_i128), Ok(i128::from(id.0) + 1));
+            }
+        });
     })
 }
 
@@ -640,6 +656,7 @@ fn consts_of_recursion(ds: &[u32]) -> Module {
         .iter()
         .enumerate()
         .map(|(i, d)| ConstDef {
+            decl: DefId(i as u32),
             name: format!("D{i}"),
             ty: u32_(),
             init: call(0, vec![int(IntKind::U32, *d as i128)]),
@@ -656,17 +673,16 @@ fn consts_of_recursion(ds: &[u32]) -> Module {
 fn a_const_counts_from_zero_wherever_it_is_read() {
     on_stack(|| {
         let m = consts_of_recursion(&[crate::MAX_CALL_DEPTH - 1, crate::MAX_CALL_DEPTH]);
-        // Read first 100 calls deep.
+        // A read 100 calls deep after the initializer ran at depth zero.
         let interp = Interp::new(&m);
+        interp.const_value(ConstId(0)).unwrap();
         assert_eq!(interp.call(FnId(1), vec![Value::U32(100)]).map(as_i128), Ok(0));
         // Read first from outside, as a build does.
         let interp = Interp::new(&m);
         assert_eq!(interp.const_value(ConstId(0)).map(as_i128), Ok(0));
-        // One more call: a panic of the evaluation, the same each time.
-        let interp = Interp::new(&m);
-        for _ in 0..2 {
-            assert_eq!(panic_of(interp.const_value(ConstId(1)).unwrap_err()).message, limit_message());
-        }
+        // One more call: a panic, then a silent failed read.
+        assert_eq!(panic_of(interp.const_value(ConstId(1)).unwrap_err()).message, limit_message());
+        assert!(matches!(interp.const_value(ConstId(1)), Err(Failure::Upstream(_))));
     })
 }
 
@@ -681,14 +697,11 @@ fn an_internal_error_leaves_the_interpreter_as_it_was() {
         // Each call of `f` under 64 additions: about 18 K.
         m.fns[0] = recursion_under_additions(64).fns.remove(0);
         let interp = Interp::new(&m);
-        // The safety net stops the `const`, read 100 calls deep in `g`: `g`
-        // fits in the stack left (100 calls of about 1 K), the `const`'s 128
-        // calls of `f` (about 2.3 M) do not.
+        // Stop in the initializer, then retry on the full stack.
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (512 << 10), || {
-            internal_error_of(|| interp.call(FnId(1), vec![Value::U32(100)]))
+            internal_error_of(|| interp.const_value(ConstId(0)))
         });
-        // The net names the nested evaluation, not the limit (W2-04/b2).
-        assert!(message.contains("in 2 nested evaluations"), "{message}");
+        assert!(message.contains("the limit does not fit the stack"), "{message}");
         assert_eq!(interp.const_value(ConstId(0)).map(as_i128), Ok(0));
         assert_eq!(interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH)]).map(as_i128), Ok(0));
         let e = panic_of(interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH + 1)]).unwrap_err());
@@ -1161,8 +1174,7 @@ fn a_call_of_a_function_without_a_body_is_an_internal_error() {
 
 /// S-224, S-242: a `std` function the interpreter does not run is found
 /// before the run ([`crate::unsupported`]) where the entries of the run reach
-/// it (spec §15.2): in the body of a function a root is or calls, and in the
-/// initializer of a `const` a reached function reads; nowhere else. A run
+/// it (spec §15.2). Initializers are checked separately (§6.6). A run
 /// that reaches it stops with [`Failure::Unsupported`], not a panic.
 /// [`crate::prim::supports`] decides both.
 #[test]
@@ -1191,7 +1203,7 @@ fn an_unimplemented_std_function_is_unsupported() {
             hoisted: Vec::new(),
             ret_local: None,
         };
-        let m = Module {
+        let mut m = Module {
             tys: tys(),
             fns: vec![
                 fn_("f", gen_()),
@@ -1201,9 +1213,10 @@ fn an_unimplemented_std_function_is_unsupported() {
                 // Calls `h`.
                 fn_("k", call(2)),
             ],
-            consts: vec![ConstDef { name: "G".into(), ty: Types::UNIT, init: gen_() }],
+            consts: vec![ConstDef { decl: onsa_core::DefId(0), name: "G".into(), ty: Types::UNIT, init: gen_() }],
             ..Default::default()
         };
+        m.graph = ItemGraph::of(&m);
         let found = |roots: &[u32]| {
             let roots: Vec<FnId> = roots.iter().map(|&f| FnId(f)).collect();
             crate::unsupported(&m, &roots)
@@ -1211,15 +1224,13 @@ fn an_unimplemented_std_function_is_unsupported() {
         // No root, or a root that reaches only what the interpreter runs.
         assert!(found(&[]).is_empty());
         assert!(found(&[1]).is_empty(), "{:?}", found(&[1]));
-        // The body of a root; the initializer of a `const` a root reads, and
-        // of one that a function the root calls reads.
-        for roots in [&[0][..], &[2], &[3]] {
-            let got = found(roots);
-            assert_eq!(got.len(), 1, "{roots:?}: {got:?}");
-            assert_eq!(got[0].std_fn, "std.test.gen.f32");
-        }
+        // A read of G is not a use of its initializer in the test.
+        assert!(found(&[2, 3]).is_empty());
+        let (uses, blocked) = m.graph.unsupported_in(EvalRoots::Consts, crate::prim::supports);
+        assert_eq!(uses.len(), 1);
+        assert_eq!(blocked, [ConstId(0)]);
         let all = found(&[0, 1, 2, 3]);
-        assert_eq!(all.len(), 2, "{all:?}");
+        assert_eq!(all.len(), 1, "{all:?}");
         assert!(all.iter().all(|u| u.std_fn == "std.test.gen.f32"));
         let d = all[0].diagnostic();
         assert_eq!(d.code, onsa_diag::Code::E0200);
@@ -1229,7 +1240,7 @@ fn an_unimplemented_std_function_is_unsupported() {
             matches!(interp.call(FnId(0), Vec::new()), Err(Failure::Unsupported(u)) if u.std_fn == "std.test.gen.f32")
         );
         assert!(matches!(interp.const_value(ConstId(0)), Err(Failure::Unsupported(_))));
-        assert!(matches!(interp.call(FnId(3), Vec::new()), Err(Failure::Unsupported(_))));
+        assert!(matches!(interp.call(FnId(3), Vec::new()), Err(Failure::Upstream(_))));
         assert!(interp.call(FnId(1), Vec::new()).is_ok());
     })
 }

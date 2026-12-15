@@ -248,13 +248,16 @@ pub fn file_key(flat: &[&Package], modules: &Modules, m: ModId) -> String {
     }
 }
 
+/// Direct cycles and cycles through functions carry the same diagnosis.
+pub const CONST_CYCLE: (Code, &str) = (Code::E0312, "cyclic constant, §6.6");
+
 /// One diagnostic `code` of a cycle of the declarations `decls` (§18.1,
 /// S-734): at the name of the first of them in the order of the
 /// diagnostics, the others in notes, or the `notes` given (of E0817, the
 /// instances, S-742). The first of them, and the diagnostic.
-pub(crate) fn cycle_diagnostic(
+pub fn cycle_diagnostic(
     (a, flat): (&Analysis, &[&Package]),
-    (code, what): (Code, &str),
+    (stage, code, what): (Stage, Code, &str),
     mut decls: Vec<DefId>,
     notes: Option<Vec<(Span, String)>>,
 ) -> (DefId, Diagnostic) {
@@ -269,7 +272,7 @@ pub(crate) fn cycle_diagnostic(
         let others = decls.iter().zip(&names).skip(1);
         others.map(|(&o, name)| (a.def(o).name_span, format!("{name} is in the cycle"))).collect()
     });
-    let d = Diagnostic::new(Stage::Names, code, a.def(decls[0]).name_span, msg);
+    let d = Diagnostic::new(stage, code, a.def(decls[0]).name_span, msg);
     (decls[0], notes.into_iter().fold(d, |d, (at, note)| d.with_note(at, note)))
 }
 

@@ -79,11 +79,6 @@ enum Unwritten {
 }
 
 /// The value of the field `f` the source does not write, given by `by`.
-// SPEC-GAP(S-173): the default of a field that reads a constant made by this
-// `default()` (`struct P: Default { x: U32 = A.x }`, `const A: P = P.default()`)
-// is no E0312: `const_id` follows no call, so it stops, and the evaluation
-// panics at the cycle (`const_cycle`), as for `const A: U32 = f()` through a
-// function.
 fn field_default(lw: &mut Lowerer, f: &FieldDef, args: &[GenericArg], span: Span, by: Unwritten) -> R<Expr> {
     let ty = lw.core_ty(f.ty, args, span)?;
     match (f.default, by) {

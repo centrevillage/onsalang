@@ -1,0 +1,97 @@
+// onsa.toml
+// [test]
+// spec = ["§15.2", "§6.6"]
+
+// W9-03 U2b/t, S-866 details 2 to 4 (spec §15.2: "コンパイル時の評価がこの版で与えない std の `target` 宣言は、評価を始める前に、使った位置で E0200（機能名と、コンパイル時の評価であることを添える）になり、
+// 変換先へのビルドに進まない。これは変換先によらないので、`onsa check` も報告する"; §6.6: 初期化式の中で std の `target` 宣言を使えるかは、変換先でなくコンパイル時の評価が与えるかで決まる、超越関数は
+// `std.math` の Onsa で書いた実装で評価する). `onsa check` reports the E0200 at the use of a `std` function that the compile-time evaluation does not provide (the generators of
+// `std.test.gen`), in what the initializer of a `const` calls: whether or not anything reads the `const`, in a function, a method, an associated `const`, a generic function and a
+// chain of `const`s, and written in the initializer itself. One use is one diagnostic, however many initializers reach it. The transcendental functions of `std.math` are given (they are
+// evaluated by their Onsa port), so a `const` that calls them has no diagnostic. The wording of the message is not what the case checks. A use that is not reached from any initializer
+// is no E0200 of `check` (reach_check_silent.onsa); the uses that are only reached by being used as a value or on a path that the evaluation does not take are in reach_paths_not_taken.onsa.
+
+use std.test.gen
+use std.math.{exp, sin}
+
+// A function that an initializer calls, and the `const` that nothing reads.
+fn digit(n: U32) -> U32 {
+  let _ = gen.u32(0, n)   //~ E0200
+  n
+}
+
+const NOBODY_READS: U32 = digit(3)
+
+// The same function again from another initializer, and a `const` that reads it: the use is reported once.
+const ANOTHER: U32 = digit(4) + 1
+
+const READS_ANOTHER: U32 = ANOTHER + 1
+
+// A chain of calls.
+fn leaf(n: U32) -> U32 {
+  let _ = gen.f32(0.0, 1.0)   //~ E0200
+  n
+}
+
+fn middle(n: U32) -> U32 {
+  leaf(n) + 1
+}
+
+const THROUGH_TWO_CALLS: U32 = middle(1)
+
+// A method, and an associated constant that calls a function.
+pub struct Dice {
+  sides: U32,
+}
+
+impl Dice {
+  fn roll(self) -> U32 {
+    let _ = gen.u32(1, self.sides)   //~ E0200
+    self.sides
+  }
+
+  const FACES: U32 = face_count()
+}
+
+const BY_A_METHOD: U32 = Dice { sides: 6 }.roll()
+
+fn face_count() -> U32 {
+  let _ = gen.u32(2, 6)   //~ E0200
+  6
+}
+
+// A generic function, called at two types: one position, one diagnostic.
+fn generic_digit[T: Copy](x: T) -> T {
+  let _ = gen.u32(3, 1)   //~ E0200
+  x
+}
+
+const AT_U32: U32 = generic_digit(1)
+
+const AT_F32: F32 = generic_digit(1.5)
+
+// The use written in the initializer itself.
+const WRITTEN_HERE: U32 = {
+  let _ = gen.u32(4, 1)   //~ E0200
+  1
+}
+
+// The transcendental functions are given: no diagnostic, directly and in a function that an initializer calls.
+fn wave(x: F32) -> F32 {
+  sin(x) + exp(x)
+}
+
+const SINE: F32 = sin(0.5)
+
+const EXPONENTIAL: F64 = exp(1.0)
+
+const THROUGH_A_FUNCTION: F32 = wave(0.25)
+
+// A use that the initializers do not reach: not reported by `check`.
+fn nobody_calls(n: U32) -> U32 {
+  let _ = gen.u32(5, n)
+  n
+}
+
+pub fn exported() -> U32 {
+  NOBODY_READS + READS_ANOTHER + THROUGH_TWO_CALLS + BY_A_METHOD + AT_U32 + WRITTEN_HERE + Dice.FACES
+}

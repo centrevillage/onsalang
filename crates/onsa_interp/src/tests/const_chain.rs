@@ -40,8 +40,13 @@ fn module(body: impl Fn(CTy, CTy) -> Expr) -> Module {
     let rows = (0..3).map(|i| Expr::new(row, sp(), ExprKind::Array(vec![int(10 * i), int(10 * i + 1)]))).collect();
     let bad = Expr::new(row, sp(), ExprKind::Array(vec![int(1), div(int(1), int(0))]));
     let consts = vec![
-        ConstDef { name: "G".into(), ty: grid, init: Expr::new(grid, sp(), ExprKind::Array(rows)) },
-        ConstDef { name: "BAD".into(), ty: row, init: bad },
+        ConstDef {
+            decl: onsa_core::DefId(0),
+            name: "G".into(),
+            ty: grid,
+            init: Expr::new(grid, sp(), ExprKind::Array(rows)),
+        },
+        ConstDef { decl: onsa_core::DefId(0), name: "BAD".into(), ty: row, init: bad },
     ];
     let value = body(row, grid);
     let f = FnDef {
@@ -157,7 +162,7 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
             };
             let mut m = Module {
                 tys,
-                consts: vec![ConstDef { name: "BIG".into(), ty: big, init }],
+                consts: vec![ConstDef { decl: onsa_core::DefId(0), name: "BIG".into(), ty: big, init }],
                 fns: vec![f],
                 ..Default::default()
             };
@@ -177,7 +182,7 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
     })
 }
 
-/// §12.5: a nested initializer has its own budget. Use a small remainder
+/// §12.5: a read costs no steps of its own. Use a small remainder
 /// in the caller to exercise a continue and the pre-allocation checks.
 #[test]
 fn steps_belong_to_the_initializer() {
@@ -187,10 +192,11 @@ fn steps_belong_to_the_initializer() {
         let array = m.tys.intern(TyKind::Array(pair, 8));
         let elem = Expr::new(pair, sp(), ExprKind::Tuple(vec![int(0), int(1)]));
         let init = Expr::new(array, sp(), ExprKind::Repeat { elem: Box::new(elem), n: 8 });
-        m.consts.push(ConstDef { name: "A".into(), ty: array, init: init.clone() });
+        m.consts.push(ConstDef { decl: onsa_core::DefId(0), name: "A".into(), ty: array, init: init.clone() });
         let buf = m.tys.intern(TyKind::Buf(Types::float(FloatKind::F32)));
         m.fill_all_facts();
         let interp = Interp::new(&m);
+        interp.const_value(ConstId(0)).unwrap();
         interp.steps.set(Some(12));
         assert!(interp.const_slot(ConstId(0)).is_ok());
         assert_eq!(interp.steps.get(), Some(12));

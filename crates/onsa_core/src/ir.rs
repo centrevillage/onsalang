@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use onsa_diag::Span;
-use onsa_sema::DefId;
+pub use onsa_sema::DefId;
 pub use onsa_sema::ty::{FloatKind, IntKind};
 
 use crate::paths::Step;
@@ -272,6 +272,8 @@ pub enum TypeDefKind {
 
 #[derive(Debug, Clone)]
 pub struct ConstDef {
+    /// The same declaration for all its instances (§6.6).
+    pub decl: DefId,
     pub name: String,
     pub ty: CTy,
     /// Literal / aggregate initializer, or an expression the interpreter
@@ -484,7 +486,12 @@ impl Module {
             let msg = MsgId(self.messages.len() as u32);
             self.messages.push("a leaf of a test".into());
             let init = Expr::new(ty, span, ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() });
-            self.consts.push(ConstDef { name: format!("{}leaf{}", crate::names::GEN, c.0), ty, init });
+            self.consts.push(ConstDef {
+                decl: DefId(c.0),
+                name: format!("{}leaf{}", crate::names::GEN, c.0),
+                ty,
+                init,
+            });
         }
         Expr::new(ty, span, ExprKind::Const(c))
     }

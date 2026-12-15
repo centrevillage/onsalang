@@ -107,6 +107,7 @@ impl FnHost for InterpHost<'_> {
 fn run(interp: &Interp, f: FnId, args: Vec<IValue>) -> (Result<Value, Fault>, bool) {
     match onsa_driver::guard(|| interp.call(f, args)) {
         Err(_) => (Err(Fault::Internal("the interpreter stopped on an internal error")), true),
+        Ok(Err(Failure::Upstream(_))) => (Err(Fault::Internal("failed constant reached a flow")), true),
         Ok(Err(Failure::Panic(_))) => (Err(Fault::Panic(PanicKind::Host)), false),
         Ok(Err(Failure::Unsupported(_))) => (Err(Fault::Unavailable("a std function the interpreter has not")), false),
         Ok(Ok(v)) => (from_interp(&v), false),

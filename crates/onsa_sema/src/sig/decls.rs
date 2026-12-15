@@ -402,7 +402,7 @@ impl<'p> Sema<'p> {
         order.sort_by_key(|&p| comp[p]);
         let order: Vec<DefId> = order.into_iter().map(|p| of[p].0).collect();
         for decls in groups.into_iter().filter(|ds| !ds.is_empty()) {
-            let what = (Code::E0311, "cyclic type, §4.4");
+            let what = (onsa_diag::Stage::Names, Code::E0311, "cyclic type, §4.4");
             let (first, d) = crate::names::cycle_diagnostic((self.a, &self.flat), what, decls, None);
             self.report(first, d);
         }

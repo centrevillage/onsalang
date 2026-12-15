@@ -633,7 +633,7 @@ fn a_negated_integer_const_is_the_negated_literal() {
     let i32t = Types::int(IntKind::I32);
     let mut m = one_fn(i32t, e(i32t, ExprKind::Const(ConstId(0))), Vec::new());
     let init = e(i32t, ExprKind::Unary(UnOp::Neg, Box::new(lit_i32(5))));
-    m.consts.push(ConstDef { name: "m.C".into(), ty: i32t, init });
+    m.consts.push(ConstDef { decl: onsa_core::DefId(0), name: "m.C".into(), ty: i32t, init });
     let c = emit_fn(&m);
     assert!(c.contains(&format!("= {};", int_lit(IntKind::I32, -5))), "{c}");
 }

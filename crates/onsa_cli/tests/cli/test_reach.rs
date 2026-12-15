@@ -1,5 +1,5 @@
-//! `onsa test` reports the E0200 of a `std` function that the interpreter does not run only for
-//! a use that the tests it runs reach (spec §15.2, §18.2; S-242; W2-13).
+//! `onsa test` checks unsupported `std` uses in constant initializers before checking
+//! the uses reached by selected tests (§6.6, §15.2, §18.2).
 //!
 //! What the spec fixes, and so what is checked here:
 //! - a `target` declaration of `std` that the target does not provide is E0200 at the use,
@@ -26,13 +26,10 @@
 //!
 //! Not written here: the shapes of reaching (a call chain, a `const` chain, a method, a closure,
 //! a generic function, several modules), which are the cases `tests/spec/test/reach_*.onsa` and
-//! `tests/spec/packages/reach_modules`, and the build side (`onsa build`), which has its own
+//! `tests/spec/packages/reach_modules` and `reach_const_modules`, and the build side (`onsa build`), which has its own
 //! entries (the exports). An empty `--filter` is the same as no filter (S-286 (e2); a package
 //! with no tests then succeeds), which `test_identity.rs` checks. A file of the package given to
 //! `onsa test` is in `test_file_selection.rs` (S-286 (a), W4-15).
-//!
-//! Tests that the implementation does not pass yet carry `#[ignore = "<work>"]` naming the work
-//! that fixes their cause.
 
 use crate::test_support;
 
@@ -301,10 +298,8 @@ fn a_filter_makes_the_selected_tests_the_entries() {
     }
 }
 
-/// The reaching forms, each by its own test, in one module: a call, a call chain, a `const`, a
-/// chain of `const`s, a method. Selecting one test reports the uses that this test reaches by calls
-/// and no other (spec §15.2, §18.2: the reach starts at the selected tests); the uses in the
-/// initializers of the `const`s are reported with every selection (S-866).
+/// Each test reaches a different form. The two initializers for READ and LOW
+/// are supplied separately to exercise the two stages of §18.2.
 const FORMS: &str = "use std.test.gen
 
 fn direct(n: U32) -> U32 {
@@ -330,14 +325,11 @@ fn for_const(n: U32) -> U32 {
   n
 }
 
-const READ: U32 = for_const(3)
-
 fn for_const_chain(n: U32) -> U32 {
   let _ = gen.u32(3, n)   // use-const-chain
   n
 }
 
-const LOW: U32 = for_const_chain(4)
 const MIDDLE: U32 = LOW + 1
 const HIGH: U32 = MIDDLE + 1
 
@@ -377,59 +369,65 @@ test \"p-plain\" {
 }
 ";
 
-/// `(filter, the tags of the uses that the selected tests reach)`. The uses in the initializers of the
-/// `const`s (`use-const`, `use-const-chain`) are reported whatever is selected: see `CONST_USES`.
+/// Uses reached by the selected tests after successful constant evaluation.
 const FORM_FILTERS: &[(&str, &[&str])] = &[
     ("d-direct", &["use-direct"]),
     ("c-chain", &["use-chain"]),
     ("k-const", &[]),
     ("n-constchain", &[]),
     ("m-method", &["use-method"]),
-    // Two selected tests (`c-chain` and `n-constchain`): the uses of the call chain, and of the consts as always.
+    ("p-plain", &[]),
+    // Selects both c-chain and n-constchain.
     ("chain", &["use-chain"]),
 ];
 
-/// The uses in what the initializers of the `const`s call: the compile-time evaluation reaches them
-/// from no test (spec §6.6, §15.2, S-866 detail 3).
-const CONST_USES: &[&str] = &["use-const", "use-const-chain"];
-
-/// Spec §15.2, §18.2, S-866: the uses reported are the ones in the initializers of every `const`
-/// (whatever is selected, even only the plain test) and exactly the ones the selected tests reach by
-/// a call, a chain of calls or a method. No test runs while there is an E0200.
-#[test]
-#[ignore = "W9-03"]
-fn the_uses_reported_are_the_consts_and_the_ones_the_selected_tests_reach() {
-    let d = Dir::pkg("forms");
-    d.write("m.onsa", FORMS);
+fn check_form_uses(d: &Dir, filter: Option<&str>, tags: &[&str]) {
     let root = d.arg();
-    let want_of = |tags: &[&str]| {
-        let mut want: Vec<(String, u64)> =
-            tags.iter().chain(CONST_USES).map(|t| ("m.onsa".to_string(), line_of(FORMS, t))).collect();
-        want.sort();
-        want
-    };
-
-    for (filter, tags) in FORM_FILTERS {
-        let (jout, doc) = test_json(d.root(), &["--filter", filter, &root]);
-        assert_eq!(jout.code, 1, "--filter {filter:?}: {}", jout.stdout);
-        assert_eq!(positions(&doc, "E0200"), want_of(tags), "--filter {filter:?}: {doc}");
-        assert_eq!(codes(&doc), ["E0200"], "--filter {filter:?}: {doc}");
-        assert!(tests_of(&doc).is_empty(), "--filter {filter:?}: {doc}");
+    let mut args = vec![];
+    if let Some(f) = filter {
+        args.extend(["--filter", f]);
     }
+    args.push(&root);
+    let (out, doc) = test_json(d.root(), &args);
+    if tags.is_empty() {
+        assert_eq!(out.code, 0, "{filter:?}: {doc}");
+        assert!(diagnostics(&doc).is_empty(), "{filter:?}: {doc}");
+        assert_eq!(tests_of(&doc).len(), 1, "{filter:?}: {doc}");
+        return;
+    }
+    let mut want: Vec<_> = tags.iter().map(|t| ("m.onsa".to_string(), line_of(FORMS, t))).collect();
+    want.sort();
+    assert_eq!(out.code, 1, "{filter:?}: {}", out.stdout);
+    assert_eq!(positions(&doc, "E0200"), want, "{filter:?}: {doc}");
+    assert_eq!(codes(&doc), ["E0200"], "{filter:?}: {doc}");
+    assert!(tests_of(&doc).is_empty(), "{filter:?}: {doc}");
+}
 
-    // The plain test reaches none of the uses in the functions, and still the `const`s stop the run.
-    let (jout, doc) = test_json(d.root(), &["--filter", "p-plain", &root]);
-    assert_eq!(jout.code, 1, "{}", jout.stdout);
-    assert_eq!(positions(&doc, "E0200"), want_of(&[]), "{doc}");
-    assert!(tests_of(&doc).is_empty(), "{doc}");
-    let out = run(d.root(), &["test", "--filter", "p-plain", &root]);
+/// §6.6, §18.2, S-866. Evaluation stops at the two initializer uses before
+/// selection, even when a test would reach a different use.
+#[test]
+fn const_errors_stop_the_command_before_test_selection() {
+    let d = Dir::pkg("forms_const");
+    d.write("m.onsa", &format!("{FORMS}\nconst READ: U32 = for_const(3)\nconst LOW: U32 = for_const_chain(4)\n"));
+    let uses = &["use-const", "use-const-chain"];
+    for (filter, _) in FORM_FILTERS {
+        check_form_uses(&d, Some(filter), uses);
+    }
+    check_form_uses(&d, None, uses);
+    let out = run(d.root(), &["test", "--filter", "p-plain", &d.arg()]);
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
     assert!(result_lines(&out).is_empty(), "no test runs: {}", out.stdout);
+}
 
-    // With no filter, every test is an entry: all of the uses.
-    let (jout, doc) = test_json(d.root(), &[&root]);
-    assert_eq!(jout.code, 1);
-    assert_eq!(positions(&doc, "E0200"), want_of(&["use-direct", "use-chain", "use-method"]), "{doc}");
+/// §15.2, §18.2. After evaluation only the selected tests are entries.
+#[test]
+fn only_uses_reached_by_selected_tests_are_reported_after_evaluation() {
+    let d = Dir::pkg("forms");
+    d.write("m.onsa", &format!("{FORMS}\nconst READ: U32 = 3\nconst LOW: U32 = 4\n"));
+    for (filter, tags) in FORM_FILTERS {
+        check_form_uses(&d, Some(filter), tags);
+    }
+    check_form_uses(&d, None, &["use-direct", "use-chain", "use-method"]);
 }
 
 // ---------------------------------------------------------------- the order of the stages

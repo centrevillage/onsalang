@@ -1,8 +1,6 @@
 //! Reachability (spec §15.2, S-242; R-80 (3), D-15): the functions and the
-//! `const`s that the entries of a run or a build reach. The one place that
-//! decides it: the C backend emits what the exports reach, soft is bound
-//! for what the interpreter can reach, and `onsa test`
-//! reports the E0200 of the interpreter for what the tests it runs reach.
+//! `const`s that the entries of a build reach in the supplied Core. For
+//! the interpreter, see the pre-fold graph ([`ItemGraph::unsupported_in`]).
 //!
 //! An entry reaches, statically and in turn, the functions it calls, the
 //! `const`s it reads and the initializers of those `const`s (the calls and the
@@ -33,8 +31,7 @@ pub struct Reach {
 impl Reach {
     /// Every expression of what was reached, depth first: the bodies of the
     /// functions, then the initializers of the `const`s, each in the order of
-    /// its ids. What looks for a form in the code a run reaches (the E0200 of
-    /// the interpreter) walks it here.
+    /// its ids.
     pub fn walk(&self, m: &Module, f: &mut dyn FnMut(&Expr)) {
         for &id in &self.fns {
             if let Some(b) = &m.fn_(id).body {

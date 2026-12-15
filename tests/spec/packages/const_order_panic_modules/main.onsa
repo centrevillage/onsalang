@@ -7,11 +7,9 @@
 // (§6.6). The two chains of the package have the same declarations, in modules of the opposite order: in
 // `a` (the module that reads is the first of the names, `b` is after it, `c` after that) and in `z` (the one that
 // reads is the last, `y` and `x` are before it). In each chain the `const` in the middle panics, the ones that
-// read it need its value and panic too, the ones that read the `const`s that do not panic are fine, and
+// read it have its error value and no diagnostic of their own (R-500, §18.1), the ones that read the `const`s that do not panic are fine, and
 // the negation of the `I32.MIN` that another module declares panics at the reader. The lines without a
-// marker are the forms that do not panic. A marker is at the initializer, which is on one line. (The markers of
-// the readers of the `const` that panics are what the evaluation reports; the spec does not yet say whether a reader of
-// a failed `const` is reported at all.)
+// marker are the forms that do not panic and the readers of a `const` that panics. A marker is at the initializer, which is on one line.
 // (Two modules cannot read each other's constants, because the `use`s would be a cycle: E0310, §15.1.)
 use a.{A_TOP, A_FINE}
 use z.{Z_TOP, Z_FINE}

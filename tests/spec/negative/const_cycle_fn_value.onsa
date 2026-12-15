@@ -1,0 +1,76 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.2", "§18.1"]
+
+// W9-03 U2b/t, S-173 (A′) and its supplement of 2026-12-15 (spec §6.6: "初期化式から届く範囲（§15.2。…評価がその道を通るかは見ない）の関数と flow が読む定数も、
+// 初期化式が読む定数に数える"; §15.2: "届くとは、入口から、呼ぶ関数、値として使う関数、インスタンスを作る flow を静的にたどれること"). A function that the initializer uses as a value is
+// reached, whether or not the value is ever called, so a table of named functions that read the table, a function that is only passed and a function in a tuple or a field are an
+// E0312 as the same initializer with the function written in place as a closure is (the closure form of the table in const_cycle_fn_in_place.onsa was an E0312 before). Writing the function by name or
+// in place does not change the result. The place is the name of the constant. The forms that are no cycle are in const_fn_no_cycle.onsa.
+
+// A table of two functions that read the table: the reads are in the functions, which the evaluation never calls.
+const TABLE: [fn(U32) -> U32; 2] = [even, odd]   //~ E0312
+
+fn even(x: U32) -> U32 {
+  if x == 0 {
+    1
+  } else {
+    TABLE[1].(x - 1)
+  }
+}
+
+fn odd(x: U32) -> U32 {
+  if x == 0 {
+    0
+  } else {
+    TABLE[0].(x - 1)
+  }
+}
+
+// A function that is passed and, with this argument, never called.
+const PASSED: U32 = apply(reads_passed, 0)   //~ E0312
+
+fn apply(f: fn() -> U32, n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    f.()
+  }
+}
+
+fn reads_passed() -> U32 {
+  PASSED
+}
+
+// A function in a tuple and in a field.
+const IN_A_TUPLE: (fn(U32) -> U32, U32) = (reads_tuple, 1)   //~ E0312
+
+fn reads_tuple(x: U32) -> U32 {
+  IN_A_TUPLE.1 + x
+}
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+const IN_A_FIELD: Holder = Holder { f: reads_field }   //~ E0312
+
+fn reads_field(x: U32) -> U32 {
+  IN_A_FIELD.f.(x)
+}
+
+// A function that is read by the initializer of a function value that another constant holds: the cycle goes through both.
+const OUTER: [fn(U32) -> U32; 1] = [reads_inner]   //~ E0312
+
+const INNER: U32 = OUTER[0].(1)
+
+fn reads_inner(x: U32) -> U32 {
+  x + INNER
+}
+
+// A reader of the cycles, outside: no diagnostic of its own.
+const OVERFLOWS: U32 = PASSED + 4294967295
+
+pub fn reads_them() -> U32 {
+  TABLE[0].(1) + PASSED + IN_A_TUPLE.1
+}

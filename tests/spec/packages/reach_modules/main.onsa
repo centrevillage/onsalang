@@ -7,14 +7,10 @@
 // from the tests of several modules of a package (spec §15.2, §18.2). The entries are
 // the tests of every module, so a function that a test of any module calls is reached,
 // wherever the function is defined (here: `util.reached_digit` from `main`,
-// `dsp.voice.voice_digit` from its own module's test, and the initializer of
-// `consts.LIMIT`, a `const` that `main` reads). A function that no test of any module
-// reaches (`util.unreached_digit`, `dsp.voice.unreached_voice`) has no marker: its generator is
-// not an E0200. A `const` is evaluated whether or not a test reads it (spec §6.6, S-866), so the
-// generator in what `consts.UNREAD` calls is an E0200 too. No test runs.
+// `dsp.voice.voice_digit` from its own module's test).
+// No test reaches util.unreached_digit or dsp.voice.unreached_voice.
 
 use util.{reached_digit, plain_len}
-use consts.LIMIT
 
 test "a function of another module" {
   assert reached_digit(2) == 2
@@ -23,8 +19,4 @@ test "a function of another module" {
 
 test "a plain function of another module" {
   assert plain_len(2) == 3
-}
-
-test "a const of another module" {
-  assert LIMIT == 3
 }

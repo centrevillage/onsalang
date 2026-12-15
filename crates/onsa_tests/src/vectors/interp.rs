@@ -128,6 +128,7 @@ fn call(interp: &Interp<'_>, f: FnId, callee: &Callee, args: Vec<Value>) -> Got 
             onsa_driver::Origin::Panic { location: Some(l) } => format!("{} (at {l})", e.message),
             _ => e.message,
         }),
+        Ok(Err(Failure::Upstream(at))) => Got::Internal(format!("failed constant reached a vector at {at:?}")),
         Ok(Err(Failure::Panic(p))) => Got::Panic(p.message),
         // `run_all` found every one before the calls.
         Ok(Err(Failure::Unsupported(u))) => Got::Internal(format!(

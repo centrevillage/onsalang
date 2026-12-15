@@ -631,11 +631,13 @@ fn a_test_that_panics_or_a_const_is_not_counted() {
 }
 
 /// A test that passes and leaves a `Buf` not dropped (its `Drop` taken out
-/// of the Core by hand) stops `onsa test` with an internal error naming it.
+/// of the evaluated Core by hand, as `onsa test` runs it) stops `onsa test`
+/// with an internal error naming it.
 #[test]
 fn a_test_that_leaks_a_buf_is_an_internal_error() {
     let (loaded, analyzed) = load(COUNTED);
-    let mut module = onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+    let mut module = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Test)
+        .unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
     let mk = module.fns.iter_mut().find(|f| f.name == "t.mk").expect("t.mk");
     let body = mk.body.as_mut().expect("a body");
     let before = body.stmts.len();

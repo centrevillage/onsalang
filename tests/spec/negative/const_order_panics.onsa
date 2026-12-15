@@ -8,9 +8,8 @@
 // block is the same set of declarations twice: the reader above the `const` that it reads, and below it.
 // The panic is the reader's own operation (the negation of `I32.MIN`, the subtraction below zero), a
 // division by a `const` that is zero, and a panic in a `const` in the middle of a chain: the `const`s
-// that read it need its value, so the evaluation of each panics too, in either order (the markers of the
-// readers of a `const` that panicked, in the chains and `FROM_ASSOCIATED`, are what the evaluation reports; the spec
-// does not yet say whether such a reader is reported at all).
+// that read it have its error value and no diagnostic of their own, in either order (R-500: a `const` that reads
+// a failed one gets no diagnostic, §18.1; the readers in the chains and `FROM_ASSOCIATED` have no marker).
 // Each initializer is on one line, so the marker is at the initializer. The lines without a marker are the
 // same forms with a value that does not panic.
 
@@ -67,10 +66,10 @@ const DIVIDED_BELOW_FINE: U32 = 6 / TWO_ABOVE
 // ------------------------------------------ a panic in the middle of a chain
 
 // The chain is declared from the last `const` to the first. LOW_A panics, and the two `const`s above it
-// read it, so the evaluation of each of the three panics.
-const TOP_A: U32 = MID_A + 1   //~ E0419
+// read it: only LOW_A is reported.
+const TOP_A: U32 = MID_A + 1
 
-const MID_A: U32 = LOW_A + 1   //~ E0419
+const MID_A: U32 = LOW_A + 1
 
 const LOW_A: U32 = BASE_A - 1   //~ E0419
 
@@ -81,16 +80,16 @@ const BASE_B: U32 = 0
 
 const LOW_B: U32 = BASE_B - 1   //~ E0419
 
-const MID_B: U32 = LOW_B + 1   //~ E0419
+const MID_B: U32 = LOW_B + 1
 
-const TOP_B: U32 = MID_B + 1   //~ E0419
+const TOP_B: U32 = MID_B + 1
 
 // The same chain, with the middle one declared after both ends.
-const TOP_C: U32 = MID_C + 1   //~ E0419
+const TOP_C: U32 = MID_C + 1
 
 const BASE_C: U32 = 0
 
-const MID_C: U32 = LOW_C + 1   //~ E0419
+const MID_C: U32 = LOW_C + 1
 
 const LOW_C: U32 = BASE_C - 1   //~ E0419
 
@@ -138,7 +137,7 @@ pub struct Gauge {
 }
 
 // `Gauge.FLOOR` is read by a `const` above the `impl`, and it reads one that is declared below it.
-const FROM_ASSOCIATED: U32 = Gauge.FLOOR + 1   //~ E0419
+const FROM_ASSOCIATED: U32 = Gauge.FLOOR + 1
 
 impl Gauge {
   const FLOOR: U32 = LIMIT_BELOW - 5   //~ E0419

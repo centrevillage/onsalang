@@ -133,7 +133,7 @@ pub use layout::Layout;
 pub use lazy_ast::LazyAst;
 pub use names::body::{named, receiver};
 pub use names::rename::rename_fixes;
-pub use names::{cyclic, file_key};
+pub use names::{CONST_CYCLE, cycle_diagnostic, cyclic, file_key};
 pub use resolve::{Builtin, Entity, ModInfo, Modules, ResolveError};
 pub use rt::{CycleCall, RtCall, cycle_calls};
 pub use tables::DefTable;

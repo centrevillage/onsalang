@@ -29,7 +29,7 @@ mod tests;
 
 pub use dump::{dump, dump_item};
 pub use ir::*;
-pub use item_graph::ItemGraph;
+pub use item_graph::{EvalRoots, ItemGraph};
 pub use layout::{FieldLayout, FlowLayout, RecordLayout, TyFacts, flow_layout, record_extent, size_align};
 pub use lower::flow::{FlowFns, FlowMeta};
 pub use lower::{GenericArg, LowerFailure, LowerOptions, SoftFor, after_evaluation, lower, lower_with};

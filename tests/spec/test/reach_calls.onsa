@@ -96,6 +96,20 @@ fn from_a_closure() -> [U32; 3] {
   })
 }
 
+// A condition and a range that are known not to be taken or not to run: the use is on the path of the source all the same.
+fn literal_conditions(n: U32) -> U32 {
+  if false {
+    let _ = gen.u32(0, n)   //~ E0200
+  }
+  while false {
+    let _ = gen.u32(1, n)   //~ E0200
+  }
+  for i in 3 ..= 2 {
+    let _ = gen.u32(2, i)   //~ E0200
+  }
+  n
+}
+
 // Not reached by any test, next to the reached ones: no marker.
 fn unreached(n: U32) -> U32 {
   let _ = gen.u32(0, n)
@@ -125,6 +139,10 @@ test "a loop with no iteration" {
 
 test "a call after an early return" {
   assert after_return(0) == 0
+}
+
+test "a condition and a range that are known not to run" {
+  assert literal_conditions(1) == 1
 }
 
 test "a generic function at two types" {

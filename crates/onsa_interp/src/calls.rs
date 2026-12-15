@@ -1,7 +1,7 @@
 //! Calls and the entries of an evaluation: the call depth (spec §12.5), the
 //! safety net of the stack, and the evaluation of the `const`s.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 use onsa_core::{ConstId, FnId, Mode, ResultBy, ResultLocal};
 use onsa_diag::Span;
@@ -14,11 +14,9 @@ const MAX_STEPS: u32 = 1 << 20;
 
 pub(super) enum ConstState {
     Unevaluated,
-    InProgress,
+    Failed,
     /// Its value, read in place by a chain on it ([`Interp::const_slot`]).
     Done(Slot),
-    /// The panic before it passes through any calls around the read.
-    Panicked(Box<crate::Panic>),
 }
 
 /// Where the safety net is checked.
@@ -30,43 +28,24 @@ enum Check {
     Entry,
 }
 
-/// Puts the depth of the evaluation that was running, and the number of
-/// evaluations running, back when an entry ends, also when an internal error
-/// unwinds through it (P-1: a tool may go on with the same interpreter after
-/// an internal error).
+/// Restore the depth and step budget even if an internal error unwinds
+/// through an evaluation (P-1).
 struct DepthBack<'a> {
     depth: &'a Cell<u32>,
     saved: u32,
-    evals: &'a Cell<u32>,
+    steps: &'a Cell<Option<u32>>,
 }
 
 impl Drop for DepthBack<'_> {
     fn drop(&mut self) {
         self.depth.set(self.saved);
-        self.evals.set(self.evals.get() - 1);
+        self.steps.set(None);
     }
 }
 
-/// Restore the caller's budget. An internal error that unwinds or an
-/// unsupported operation must not leave the initializer in progress.
-struct ConstBack<'a> {
-    state: &'a RefCell<ConstState>,
-    steps: &'a Cell<Option<u32>>,
-    saved: Option<u32>,
-}
-
-impl Drop for ConstBack<'_> {
-    fn drop(&mut self) {
-        self.steps.set(self.saved);
-        let mut st = self.state.borrow_mut();
-        if matches!(*st, ConstState::InProgress) {
-            *st = ConstState::Unevaluated;
-        }
-    }
-}
 impl<'m> Interp<'m> {
     /// What an entry at `at` gives back: only a failure leaves an entry
-    /// ([`Interp::run_body`] and [`Interp::eval_const`] take the rest).
+    /// (`run_body` handles returns from functions).
     pub(super) fn failure_of(s: Signal, at: Span) -> Failure {
         match s {
             Signal::Fail(f) => *f,
@@ -76,12 +55,6 @@ impl<'m> Interp<'m> {
         }
     }
 
-    /// A `const`: its value when evaluated, else the evaluation of its
-    /// initializer as an entry of its own, from depth 0, whatever the depth of
-    /// the read (spec §12.5, S-222). So whether it succeeds does not depend on
-    /// where or in which order it is read first (the order of the tests,
-    /// `--filter`, `onsa test` or a build). Keep a panic too, so a chain of
-    /// failed initializers is evaluated only once.
     pub(super) fn const_val(&self, id: ConstId) -> R<Value> {
         Ok(self.const_slot(id)?.borrow().clone())
     }
@@ -92,47 +65,36 @@ impl<'m> Interp<'m> {
     pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
-            ConstState::Panicked(p) => return Err(Signal::Fail(Box::new(Failure::Panic((**p).clone())))),
-            ConstState::InProgress => return self.const_cycle(id),
+            ConstState::Failed => return Err(Signal::Fail(Box::new(Failure::Upstream(self.m.const_(id).init.span)))),
+            ConstState::Unevaluated if self.steps.get().is_some() => {
+                internal(self.m.const_(id).init.span, "constant read before its turn in evaluation order")
+            }
             ConstState::Unevaluated => {}
         }
-        self.enter(self.m.const_(id).init.span, || self.eval_const(id))
+        // Outside compile-time evaluation the initializer is already a
+        // literal tree. Materialize it once on demand, in the current frame
+        // of calls, without starting another entry.
+        self.check_stack(self.m.const_(id).init.span, Check::Entry);
+        self.load_const(id)
     }
 
-    #[cold]
-    #[inline(never)]
-    fn const_cycle<T>(&self, id: ConstId) -> R<T> {
-        let c = self.m.const_(id);
-        panic(c.init.span, format!("const `{}` depends on itself", c.name))
+    /// One top-level initializer (§12.5). Every dependency has a result.
+    pub(super) fn eval_const(&self, id: ConstId) -> Result<Slot, Failure> {
+        let at = self.m.const_(id).init.span;
+        self.enter(at, || {
+            self.steps.set(Some(MAX_STEPS));
+            self.load_const(id)
+        })
+        .map_err(|s| Self::failure_of(s, at))
     }
 
-    /// The initializer of `id`, inside its entry. The evaluation stage
-    /// reports a panic here as E0419 at the initializer (§6.6).
-    #[inline(never)]
-    fn eval_const(&self, id: ConstId) -> R<Slot> {
-        let cell = &self.consts[id.0 as usize];
-        *cell.borrow_mut() = ConstState::InProgress;
-        let _back = ConstBack { state: cell, steps: &self.steps, saved: self.steps.replace(Some(MAX_STEPS)) };
-        let mut f = Frame::new(Vec::new());
-        let init = &self.m.const_(id).init;
-        let v = self.eval(&mut f, init);
-        match v {
-            Ok(v) => {
-                let s = slot(v);
-                *cell.borrow_mut() = ConstState::Done(s.clone());
-                Ok(s)
-            }
-            Err(Signal::Fail(e)) => {
-                if let Failure::Panic(p) = &*e {
-                    *cell.borrow_mut() = ConstState::Panicked(Box::new(p.clone()));
-                }
-                Err(Signal::Fail(e))
-            }
-            // Not out of an initializer into the evaluation that reads it.
-            Err(Signal::Return(_) | Signal::Break(_) | Signal::Continue(_) | Signal::Leave(_)) => {
-                internal(init.span, "control flow escaped a `const` initializer")
-            }
-        }
+    fn load_const(&self, id: ConstId) -> R<Slot> {
+        let result = self.eval(&mut Frame::new(Vec::new()), &self.m.const_(id).init).map(slot);
+        *self.consts[id.0 as usize].borrow_mut() = match &result {
+            Ok(s) => ConstState::Done(s.clone()),
+            Err(_) => ConstState::Failed,
+        };
+        result
     }
 
     /// Charge an initializer before allocating an array or buffer, including all
@@ -164,8 +126,7 @@ impl<'m> Interp<'m> {
     /// counted.
     pub(super) fn enter<T>(&self, at: Span, f: impl FnOnce() -> R<T>) -> R<T> {
         self.check_stack(at, Check::Entry);
-        self.evals.set(self.evals.get() + 1);
-        let _back = DepthBack { depth: &self.depth, saved: self.depth.replace(0), evals: &self.evals };
+        let _back = DepthBack { depth: &self.depth, saved: self.depth.replace(0), steps: &self.steps };
         f()
     }
 
@@ -188,25 +149,13 @@ impl<'m> Interp<'m> {
             )
         };
         let used = onsa_diag::stack::STACK_SIZE - left;
-        // The evaluations the stack holds: the running ones, and the one an
-        // entry starts.
-        let evals = self.evals.get() + matches!(check, Check::Entry) as u32;
-        let message = if evals > 1 {
-            // A `const` read inside another evaluation: not a call (S-222).
-            format!(
-                "the interpreter has used {used} bytes of stack in {evals} nested evaluations: the `const`s read \
-                 inside other evaluations, each an evaluation of its own and not counted as calls (S-222), nest \
-                 deeper than the stack holds (W9-03 evaluates the `const`s in the order of their dependencies)"
-            )
-        } else {
-            match check {
-                Check::Call => format!(
-                    "the interpreter has used {used} bytes of stack at a call depth of {}, below the limit of \
+        let message = match check {
+            Check::Call => format!(
+                "the interpreter has used {used} bytes of stack at a call depth of {}, below the limit of \
                      {MAX_CALL_DEPTH}: the limit does not fit the stack",
-                    self.depth.get()
-                ),
-                Check::Entry => format!("an evaluation starts with only {left} bytes of stack left"),
-            }
+                self.depth.get()
+            ),
+            Check::Entry => format!("an evaluation starts with only {left} bytes of stack left"),
         };
         onsa_diag::internal::bug(Some(at), message)
     }

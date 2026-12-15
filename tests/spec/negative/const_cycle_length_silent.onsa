@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§4.4", "§18.1"]
+
+// W9-03 U2b/t, S-173 (A′) (spec §6.6: "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）"). An array length in a type that reads a constant of a cycle
+// through a function has no diagnostic of its own: the cycle is the one E0312 at the constant, and the length is an error value, in the type of a function, of a field, of an alias and of a
+// `let`; the repeat count of an array literal is the same. This version does not compute the length that a function computes (E0200 `ComputedArrayLengths`, a constant that is no failure
+// too, until W9-12), so the case passes when that work is done as well; what §6.6 says does not depend on the version.
+
+const DIRECT: U32 = reads_direct()   //~ E0312
+
+fn reads_direct() -> U32 {
+  DIRECT + 1
+}
+
+const PAIR_A: U32 = reads_b()   //~ E0312
+
+const PAIR_B: U32 = reads_a()
+
+fn reads_b() -> U32 {
+  PAIR_B + 1
+}
+
+fn reads_a() -> U32 {
+  PAIR_A + 1
+}
+
+pub fn in_a_signature() -> [F32; DIRECT] {
+  [0.0; DIRECT]
+}
+
+pub struct Frame {
+  samples: [F32; PAIR_B],
+}
+
+type Window = [F32; PAIR_A]
+
+pub fn in_a_let() -> U32 {
+  let xs: [F32; DIRECT] = [0.0; DIRECT]
+  xs.len()
+}

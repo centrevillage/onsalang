@@ -1,0 +1,64 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§4.4", "§18.1"]
+
+// W9-03 U2b/t, S-173 (A′) and its supplements (spec §6.6: "初期化式から届く範囲（§15.2。処理系が生成する関数を含み、…）の関数と flow が読む定数も、初期化式が読む定数に数える"; "総称の
+// `impl` の定数は宣言で判定し（届く範囲は具体化した呼び出しでたどる）、型引数の違う具体化を経て値で終わる形も E0312 である"). The `default()` that `: Default` makes is a function that
+// the initializer reaches, and the defaults of the fields are what it reads, so a default that reads the constant that calls `default()` is a cycle. A constant of a generic `impl` is
+// judged at its declaration: it is a cycle when one instance reaches the declaration again, though the other instance it goes through ends in a value. The place is the
+// name of the constant; each constant that is the place is written before the declarations of the types whose defaults take part, so that the first declaration of the collection
+// in the source is the constant whichever way the defaults count. The forms that are no cycle are in const_fn_no_cycle.onsa.
+
+// `default()` of a struct whose default reads the constant.
+const FROM_DEFAULT: Plain = Plain.default()   //~ E0312
+
+struct Plain: Default {
+  x: U32 = FROM_DEFAULT.x,
+}
+
+// Two structs: the default of the outer one calls `default()` of the inner one, whose default reads the constant.
+const NESTED: Outer = Outer.default()   //~ E0312
+
+struct Outer: Default {
+  inner: Inner = Inner.default(),
+}
+
+struct Inner: Default {
+  v: U32 = NESTED.inner.v,
+}
+
+// A constant of a generic `impl`: `Q` ends in a value, `P` reads the declaration again through `Q`. A test reads the instance at `P`.
+pub struct W[T] {
+  v: T,
+}
+
+impl[T: Copy + Default] W[T] {
+  const K: T = T.default()   //~ E0312
+}
+
+struct Q: Default {
+  y: U32 = 1,
+}
+
+struct P: Default {
+  x: U32 = W::[Q].K.y,
+}
+
+test "reads the instance at P" {
+  assert W::[P].K.x == 1
+}
+
+// The same in another type, with a constant that reads the instance at `P2` (the reader is outside the collection: no diagnostic).
+pub struct V[T] {
+  v: T,
+}
+
+impl[T: Copy + Default] V[T] {
+  const K: T = T.default()   //~ E0312
+}
+
+struct P2: Default {
+  x: U32 = V::[Q].K.y,
+}
+
+const BOOT: U32 = V::[P2].K.x

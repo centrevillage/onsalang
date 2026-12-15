@@ -2,7 +2,7 @@
 //! a run before it starts; and the `std` `target fn`s it runs itself.
 
 use onsa_core::prim::Prim;
-use onsa_core::{Expr, ExprKind, FloatKind, FnId, Module, PanicOrigin};
+use onsa_core::{EvalRoots, FloatKind, FnId, Module, PanicOrigin};
 use onsa_diag::Span;
 
 use crate::numeric::float_of;
@@ -19,26 +19,10 @@ pub(super) fn unsupported_at(prim: &Prim, span: Span) -> Unsupported {
     }
 }
 
-/// Every form this version of the interpreter cannot run (E0200, S-224) that
-/// a run from the entries `roots` reaches ([`onsa_core::reach`]; spec §15.2,
-/// S-242): the primitives it does not provide ([`supports`]), in the bodies
-/// of the reached functions, then in the initializers of the reached
-/// `const`s, each in the order of the module. `onsa test` reports them
-/// before it runs any test, with the tests it runs as the roots, so what it
-/// reports does not depend on which code the run passes, only on what it
-/// reaches. A run from the roots evaluates no other `const` (the
-/// interpreter evaluates a `const` when it reads it), so it cannot step on
-/// an unreached one.
+/// Check the selected entries in the graph before folding (§15.2).
 pub fn unsupported(m: &Module, roots: &[FnId]) -> Vec<Unsupported> {
-    let mut out = Vec::new();
-    onsa_core::reach(m, roots).walk(m, &mut |e: &Expr| {
-        if let ExprKind::Prim { prim, .. } = &e.kind
-            && !supports(prim)
-        {
-            out.push(unsupported_at(prim, e.span));
-        }
-    });
-    out
+    let (uses, _) = m.graph.unsupported_in(EvalRoots::Functions(roots), supports);
+    uses.into_iter().map(|(p, at)| unsupported_at(p, at)).collect()
 }
 
 impl<'m> Interp<'m> {

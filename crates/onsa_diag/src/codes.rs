@@ -299,7 +299,7 @@ codes! {
         "cyclic module import";
     E0311 = 311, Names, [Names], Optional, Optional,
         "the type contains itself as a value";
-    E0312 = 312, Names, [Names], Optional, Optional,
+    E0312 = 312, Names, [Names, Build], Optional, Optional,
         "the initializer of a `const` refers to itself";
     E0314 = 314, Names, [Names], Optional, Optional,
         "the alternatives of an or-pattern bind different names";

@@ -46,7 +46,7 @@ fn rt_calls(m: &Module, f: &FnDef) -> Vec<RtCall> {
 
 /// The declaration of `f` when `f` is written in the source: what a derive
 /// makes and what a flow generates are declared with no body.
-fn written(a: &Analysis, f: &FnDef) -> Option<DefId> {
+pub(crate) fn written(a: &Analysis, f: &FnDef) -> Option<DefId> {
     f.decl.filter(|&d| matches!(&a.def(d).kind, DefKind::Fn(s) if s.body.is_some()))
 }
 

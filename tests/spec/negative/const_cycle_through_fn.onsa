@@ -1,0 +1,147 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.2", "§18.1"]
+
+// W9-03 U2b/t, S-173 (A′) (spec §6.6: "初期化式から届く範囲（§15.2。処理系が生成する関数を含み、評価がその道を通るかは見ない）の関数と flow が読む定数も、
+// 初期化式が読む定数に数える（`const N: U32 = f()` と `fn f() -> U32 { N + 1 }`）"; "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）";
+// §18.1: 宣言をまたぐ循環は、互いに辿り合う宣言の集まりごとに一つ、位置は集まりの宣言のうち最初のものの名前). A constant whose initializer calls a function that reads the
+// constant is E0312, as the constant that reads itself directly is. The place is the name of the first constant of the collection in the source, and the functions on the way are
+// notes (their number and order are not what the case checks). The reach follows what the source says, not what the evaluation would run: a read in a branch that is not taken,
+// after an early `return`, in a loop over an empty range, or in a closure that is not called counts as a read. The constants of a cycle are not evaluated, so a constant that
+// only reads one has no diagnostic of its own (an overflow with any value, a division by it, §6.6). The lengths in types are in const_cycle_length_silent.onsa.
+
+// The function reads the constant.
+const DIRECT: U32 = direct_reads()   //~ E0312
+
+fn direct_reads() -> U32 {
+  DIRECT + 1
+}
+
+// The read is three calls away.
+const CHAIN: U32 = chain_top(1)   //~ E0312
+
+fn chain_top(n: U32) -> U32 {
+  chain_mid(n) + 1
+}
+
+fn chain_mid(n: U32) -> U32 {
+  chain_leaf(n) + 1
+}
+
+fn chain_leaf(n: U32) -> U32 {
+  n + CHAIN
+}
+
+// A method that the initializer calls.
+pub struct Gauge {
+  level: U32,
+}
+
+impl Gauge {
+  fn peak(self) -> U32 {
+    PEAK + self.level
+  }
+}
+
+const PEAK: U32 = Gauge { level: 1 }.peak()   //~ E0312
+
+// An associated constant of an `impl`: the place is its name.
+impl Gauge {
+  const FLOOR: U32 = floor_of()   //~ E0312
+}
+
+fn floor_of() -> U32 {
+  Gauge.FLOOR + 1
+}
+
+// A function with `rt`.
+const FROM_RT: U32 = rt_reads()   //~ E0312
+
+rt fn rt_reads() -> U32 {
+  FROM_RT + 1
+}
+
+// A generic function, called at `U32`.
+const GENERIC: U32 = keep(1)   //~ E0312
+
+fn keep[T: Copy](x: T) -> T {
+  if GENERIC == 0 {
+    x
+  } else {
+    x
+  }
+}
+
+// What the evaluation would not run is read all the same.
+const NOT_TAKEN: U32 = pick(false)   //~ E0312
+
+fn pick(b: Bool) -> U32 {
+  if b {
+    NOT_TAKEN
+  } else {
+    1
+  }
+}
+
+const AFTER_RETURN: U32 = early(0)   //~ E0312
+
+fn early(n: U32) -> U32 {
+  if n == 0 {
+    return 1
+  }
+  AFTER_RETURN + n
+}
+
+const EMPTY_LOOP: U32 = count()   //~ E0312
+
+fn count() -> U32 {
+  var s: U32 = 1
+  for _ in 5 ..< 0 {
+    s = s + EMPTY_LOOP
+  }
+  s
+}
+
+const IN_A_CLOSURE: U32 = closure(false)   //~ E0312
+
+fn closure(b: Bool) -> U32 {
+  let add = fn(x: U32) -> U32 { x + IN_A_CLOSURE }
+  if b {
+    add.(1)
+  } else {
+    1
+  }
+}
+
+// Two constants that read each other through two functions: one diagnostic, at the first.
+const PAIR_A: U32 = reads_b()   //~ E0312
+
+const PAIR_B: U32 = reads_a()
+
+fn reads_b() -> U32 {
+  PAIR_B + 1
+}
+
+fn reads_a() -> U32 {
+  PAIR_A + 1
+}
+
+// The first constant of the collection in the source reads a constant directly and the cycle goes through a function:
+// the place is that constant, though the cycle is entered at the other one.
+const FIRST_IN_SOURCE: U32 = ENTERED_AT + 1   //~ E0312
+
+const ENTERED_AT: U32 = back_to_first()
+
+fn back_to_first() -> U32 {
+  FIRST_IN_SOURCE
+}
+
+// Outside the cycles, with no diagnostic of their own: a constant that reads one and would overflow with any value above
+// zero, and a constant that divides by one.
+const OVERFLOWS: U32 = DIRECT + 4294967295
+
+const DIVIDED: U32 = 10 / PEAK
+
+pub fn reads_them() -> U32 {
+  DIRECT + CHAIN + PEAK + GENERIC + PAIR_B
+}

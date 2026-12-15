@@ -453,14 +453,14 @@ note = "const の評価の中の soft の呼び出しが深さの上限に当た
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/packages/reach_modules"
-reasons = ["S-866", "R-155"]
-until = "W9-03"
-note = "(W9-03 U2b) 定数から届く与えない std 関数の使用の E0200（S-866 の細部 2・3）と、テストから届く使用の E0200（§15.2）を一緒に報告する。U1a からは定数の E0200 で止まり、テストから届く `util.onsa`・`dsp/voice.onsa` の 2 件が出ない（U2b が評価の前の一度の歩きで両方を出す）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/negative/const_par_eval.onsa"
 reasons = ["S-1177", "S-1352"]
 until = "W9-11"
 note = "(W9-11 E5) `const` の初期化式の `par` の評価（panic の E0419、要素の葉の数え）。今は E0200（`par` in the initializer of a `const`、W8-12 が入れた門）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/const_cycle_length_silent.onsa"
+reasons = ["S-173", "R-500"]
+until = "W9-12"
+note = "W9-03 U2b: 関数を経る循環の定数を読む長さは黙る。今は計算した長さの E0200（`ComputedArrayLengths`）が出る。W9-12 が外す"

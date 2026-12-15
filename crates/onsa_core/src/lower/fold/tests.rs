@@ -204,7 +204,7 @@ fn the_largest_char_folds_and_one_below_it_does_not() {
 #[test]
 fn a_const_and_the_length_of_an_array_are_constants() {
     let u32t = Types::U32;
-    let consts = vec![ConstDef { name: "m.N".into(), ty: u32t, init: int(IntKind::U32, 0) }];
+    let consts = vec![ConstDef { decl: onsa_sema::DefId(0), name: "m.N".into(), ty: u32t, init: int(IntKind::U32, 0) }];
     let c = cmp(CmpOp::Ge, local(0, u32t), e(u32t, ExprKind::Const(ConstId(0))));
     let f = folded(std::slice::from_ref(&u32t), consts, Vec::new(), c);
     let (v, stmts) = folded_to(value(&f)).expect("folded");
@@ -292,7 +292,8 @@ fn an_assignment_of_a_binding_to_itself_becomes_a_read() {
 fn two_constants_compared_fold_to_the_result() {
     let u32t = Types::U32;
     let k0 = || e(u32t, ExprKind::Const(ConstId(0)));
-    let consts = || vec![ConstDef { name: "m.K0".into(), ty: u32t, init: int(IntKind::U32, 0) }];
+    let consts =
+        || vec![ConstDef { decl: onsa_sema::DefId(0), name: "m.K0".into(), ty: u32t, init: int(IntKind::U32, 0) }];
     // `K0 op K0`, `K0 op 1` and `1 op K0` of every comparison (R-522); no statement is kept.
     let ops = [CmpOp::Eq, CmpOp::Ne, CmpOp::Lt, CmpOp::Le, CmpOp::Gt, CmpOp::Ge];
     let at = [

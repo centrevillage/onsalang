@@ -107,6 +107,18 @@ fn unreached_reader() -> U32 {
   READS_AN_UNREACHED_CONST
 }
 
+// A function that the initializer of a `const` calls and that a test calls too: the use is reported once, whichever way it is reached (S-866: one diagnostic for a use).
+fn shared_digit(n: U32) -> U32 {
+  let _ = gen.u32(5, n)   //~ E0200
+  n
+}
+
+const READS_SHARED: U32 = shared_digit(2)
+
+test "a function that a const and a test both reach" {
+  assert shared_digit(3) == 3
+}
+
 test "a const read by a test" {
   assert READ_BY_A_TEST == 7
   assert false

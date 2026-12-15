@@ -109,6 +109,8 @@ impl Unsupported {
 pub enum Failure {
     Panic(Panic),
     Unsupported(Unsupported),
+    /// A read of a failed initializer, already diagnosed (§6.6).
+    Upstream(Span),
 }
 
 impl Failure {
@@ -117,6 +119,7 @@ impl Failure {
         match self {
             Failure::Panic(p) => p.span,
             Failure::Unsupported(u) => u.span,
+            Failure::Upstream(span) => *span,
         }
     }
 }
@@ -235,12 +238,6 @@ pub const MAX_CALL_DEPTH: u32 = 128;
 /// `onsa_core::CORE_DEPTH_LIMIT` Core nodes of [`STACK_PER_NODE`] each
 /// (asserted below; 3.3 MiB). That holds with the `opt-level` of the dev
 /// profile: without it a level took up to 5.1 K.
-///
-/// The nested evaluations of `const`s (a `const` read in an initializer,
-/// whose initializer reads another, ...) are not calls and have no limit
-/// (S-222): every one checks the net at its entry, and a chain too long for
-/// the stack stops with the internal error. A stand-in until W9-03 evaluates
-/// the `const`s in the order of their dependencies, with no recursion.
 pub const STACK_RESERVE: usize = 4 << 20;
 
 /// The most stack the interpreter takes a Core node: a level of the most
@@ -266,9 +263,6 @@ pub struct Interp<'m> {
     states: Vec<bool>,
     /// The calls nested in the current evaluation (see [`MAX_CALL_DEPTH`]).
     depth: Cell<u32>,
-    /// The evaluations running: more than one when a `const` is evaluated
-    /// inside another evaluation (only for the message of the safety net).
-    evals: Cell<u32>,
     /// In the body of a wrapper (`FnDef::wrapper`), out of any call it makes;
     /// the function the last of those calls called, the callee of the call
     /// of the wrapper (S-1312).
@@ -288,7 +282,6 @@ impl<'m> Interp<'m> {
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
             states: value::state_types(m),
             depth: Cell::new(0),
-            evals: Cell::new(0),
             in_wrapper: Cell::new(false),
             wrapped: Cell::new(None),
             bufs: Cell::new(0),
@@ -348,11 +341,12 @@ impl<'m> Interp<'m> {
         self.enter(site, || self.run_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
-    /// Value of a `const` (evaluated on first use; T3-9), from wherever it is
-    /// read: its initializer is an evaluation of its own (spec §12.5).
+    /// Evaluate a single initializer from outside (§12.5).
     pub fn const_value(&self, id: ConstId) -> Result<Value, Failure> {
-        let at = self.m.const_(id).init.span;
-        self.const_val(id).map_err(|s| Self::failure_of(s, at))
+        if matches!(*self.consts[id.0 as usize].borrow(), ConstState::Unevaluated) {
+            self.eval_const(id)?;
+        }
+        self.const_val(id).map_err(|s| Self::failure_of(s, self.m.const_(id).init.span))
     }
 }
 
