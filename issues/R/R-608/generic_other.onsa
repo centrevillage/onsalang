@@ -1,0 +1,6 @@
+pub struct S[T] { a: T }
+impl[T] S[T] {
+  pub const BAD: U32 = 0 - 1
+}
+pub fn read() -> U32 { S::[F32].BAD }
+fn bad() -> U32 { true }
