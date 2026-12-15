@@ -1,0 +1,108 @@
+// S-579 probe (2026-12-15): fade-in after an initialization, in today's language.
+// Sample rate 1000 in the runs: time 0.01 is n = 10 ticks. The source is a constant 1.0, and
+// `reset_if~` fires at tick 30 (`sample_tick() == 30`).
+use std.math.{max, min}
+
+/// Fade by a counter of its own (state): 0 at `init`, `reset` and `reset_if~`; w = k / n, k = 1..n.
+/// The length is taken at the first tick of the fade (a later `time` waits for the next start).
+pub flow fade_in(x: F32 at sample, time: F32 at sample) -> F32 at sample {
+  let n = max(U32.trunc_sat_from(time * sample_rate()), 1)
+  let pk = prev~(^k)
+  let plen = prev~(^len)
+  let len = if pk == 0 { n } else { plen }
+  let k = min(pk +| 1, len)
+  x * (F32.round_from(k) / F32.round_from(len))
+}
+
+/// Fade from `sample_tick()` (no state): `reset_if~` does not touch `sample_tick()` (§11.4).
+pub flow fade_tick(x: F32 at sample, time: F32 at sample) -> F32 at sample {
+  let n = max(U32.trunc_sat_from(time * sample_rate()), 1)
+  let t = sample_tick()
+  let w = if t >= n { 1.0 } else { F32.round_from(t + 1) / F32.round_from(n) }
+  x * w
+}
+
+/// A part that holds state (a one-tick delay of its input), its output faded inside its body.
+flow part_in(x: F32 at sample) -> F32 at sample {
+  fade_in~(prev~(x, 1.0), 0.01)
+}
+
+flow part_tick_in(x: F32 at sample) -> F32 at sample {
+  fade_tick~(prev~(x, 1.0), 0.01)
+}
+
+flow part(x: F32 at sample) -> F32 at sample {
+  prev~(x, 1.0)
+}
+
+/// Inside: the fade is in the body of the part that `reset_if~` initializes.
+pub flow inside(x: F32 at sample) -> F32 at sample {
+  part_in~(x).reset_if~(sample_tick() == 30)
+}
+
+/// Outside, without its own `reset_if~`: the fade does not start again.
+pub flow outside(x: F32 at sample) -> F32 at sample {
+  fade_in~(part~(x).reset_if~(sample_tick() == 30), 0.01)
+}
+
+/// Outside, with the same condition on the fade.
+pub flow outside_too(x: F32 at sample) -> F32 at sample {
+  fade_in~(part~(x).reset_if~(sample_tick() == 30), 0.01).reset_if~(sample_tick() == 30)
+}
+
+/// The `sample_tick()` fade inside the part.
+pub flow inside_tick(x: F32 at sample) -> F32 at sample {
+  part_tick_in~(x).reset_if~(sample_tick() == 30)
+}
+
+test "inside: the fade starts again at the reset_if~ tick" {
+  let xs: [F32; 50] = [1.0; 50]
+  let o = inside.render(xs, 1000.0)
+  assert o.out[0] == 0.1
+  assert o.out[9] == 1.0
+  assert o.out[29] == 1.0
+  assert o.out[30] == 0.1
+  assert o.out[39] == 1.0
+}
+
+test "outside without its own reset_if~: no new fade" {
+  let xs: [F32; 50] = [1.0; 50]
+  let o = outside.render(xs, 1000.0)
+  assert o.out[0] == 0.1
+  assert o.out[30] == 1.0
+}
+
+test "outside with the same reset_if~ on the fade: the fade starts again" {
+  let xs: [F32; 50] = [1.0; 50]
+  let o = outside_too.render(xs, 1000.0)
+  assert o.out[30] == 0.1
+  assert o.out[39] == 1.0
+}
+
+test "the sample_tick() fade inside the part does not start again at reset_if~" {
+  let xs: [F32; 50] = [1.0; 50]
+  let o = inside_tick.render(xs, 1000.0)
+  assert o.out[0] == 0.1
+  assert o.out[30] == 1.0
+}
+
+test "the fade ends at exactly 1.0, so the output after it is the input bit for bit" {
+  let xs: [F32; 50] = [0.3; 50]
+  let o = fade_in.render(fade_in.In { x: xs, time: [0.01; 50] }, 1000.0)
+  assert o.out[9] == 0.3
+  assert o.out[49] == 0.3
+}
+
+/// The time grows from 0.01 to 0.05 after the fade has ended (tick 20): no dip.
+pub flow longer_later(x: F32 at sample) -> F32 at sample {
+  let t = if sample_tick() < 20 { 0.01 } else { 0.05 }
+  fade_in~(x, t)
+}
+
+test "a longer time after the fade does not dip the output" {
+  let xs: [F32; 40] = [1.0; 40]
+  let o = longer_later.render(xs, 1000.0)
+  assert o.out[9] == 1.0
+  assert o.out[25] == 1.0
+  assert o.out[39] == 1.0
+}

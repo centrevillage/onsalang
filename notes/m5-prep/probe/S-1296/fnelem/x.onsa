@@ -1,0 +1,41 @@
+// S-1296: `Buf.zeroed(n)` of elements that are or hold function values.
+
+fn inc(x: U32) -> U32 { x + 1 }
+
+struct Hold {
+  f: fn(U32) -> U32,
+  k: U32,
+}
+
+fn mk[T: Copy](n: U32) -> Buf[T] uses {Alloc} { Buf.zeroed(n) }
+
+test "len only" {
+  let b = Buf::[fn(U32) -> U32].zeroed(2)
+  assert b.len() == 2
+}
+
+test "overwrite then call" {
+  var b = Buf::[fn(U32) -> U32].zeroed(2)
+  b[0] = inc
+  assert b[0].(1) == 2
+}
+
+test "call the zero" {
+  let b = Buf::[fn(U32) -> U32].zeroed(2)
+  assert b[0].(1) == 2
+}
+
+test "struct holding fn" {
+  let b = Buf::[Hold].zeroed(1)
+  assert b[0].k == 0
+}
+
+test "Option of fn" {
+  let b = Buf::[Option[fn(U32) -> U32]].zeroed(1)
+  assert match b[0] { Some(_) => false, None => true }
+}
+
+test "through a generic fn" {
+  let b: Buf[fn(U32) -> U32] = mk(2)
+  assert b.len() == 2
+}

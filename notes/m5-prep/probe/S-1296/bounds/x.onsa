@@ -1,0 +1,43 @@
+// S-1296: the diagnostic of a member of an `impl` with a bound the type does not meet (the shape (2) and (3) would take).
+
+fn add_bools(inout a: Span[Bool], b: Span[Bool]) {
+  a.add_from(b)
+}
+
+pub struct W[T: Copy] {
+  v: T,
+}
+
+impl[T: Copy] W[T] {
+  pub fn get(self) -> T { self.v }
+}
+
+impl[T: AnyNum] W[T] {
+  pub fn zero() -> W[T] { W { v: T.ZERO } }
+}
+
+impl[T: Copy + Default] W[T] {
+  pub fn dflt() -> W[T] { W { v: T.default() } }
+}
+
+fn by_args() -> Bool {
+  W::[Bool].zero().get()
+}
+
+fn by_expected() -> Bool {
+  let w: W[Bool] = W.zero()
+  w.get()
+}
+
+fn dflt_char() -> Char {
+  W::[Char].dflt().get()
+}
+
+fn dflt_fn() -> U32 {
+  let w: W[fn(U32) -> U32] = W.dflt()
+  w.get().(1)
+}
+
+fn generic_copy[T: Copy]() -> T {
+  W::[T].zero().get()
+}

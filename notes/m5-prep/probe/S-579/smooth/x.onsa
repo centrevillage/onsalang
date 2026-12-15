@@ -1,0 +1,115 @@
+// S-579 probe (2026-12-15): the candidate std smoothers written in today's language, run with
+// `onsa test` (the interpreter) and `onsa build --target c`. Not the std text: the shapes only.
+use std.math.{max, min}
+
+/// One-pole smoother. The pole from seconds by the bilinear transform, with exact operations
+/// only: a = 1 - 2 / (2n + 1), n = time * sample_rate(). Two-product form (as `lin_up`).
+pub flow exp_smooth(x: F32 at sample, time: F32 at sample) -> F32 at sample {
+  let n = max(time * sample_rate(), 0.0)
+  let a = max(1.0 - 2.0 / (2.0 * n + 1.0), 0.0)
+  let y = a * prev~(^y) + (1.0 - a) * x
+  y
+}
+
+/// The same with the pole given per tick (the coefficient form).
+pub flow pole_smooth(x: F32 at sample, a: F32 at sample) -> F32 at sample {
+  let y = a * prev~(^y) + (1.0 - a) * x
+  y
+}
+
+/// Fixed-length line (3a): on a change of the target, a new line from the output of the tick
+/// before to the new target, over n ticks; the length is taken at the start of the line.
+pub flow lin_smooth(x: F32 at sample, time: F32 at sample) -> F32 at sample {
+  let n = max(U32.trunc_sat_from(time * sample_rate()), 1)
+  let py = prev~(^y)
+  let pfrom = prev~(^from)
+  let pk = prev~(^k)
+  let plen = prev~(^len)
+  let moved = x != prev~(x)
+  let from = if moved { py } else { pfrom }
+  let len = if moved { n } else { max(plen, 1) }
+  let k = if moved { 1 } else { min(pk +| 1, len) }
+  let w = F32.round_from(k) / F32.round_from(len)
+  let y = (1.0 - w) * from + w * x
+  y
+}
+
+/// Fixed-length line on the grid of the tick (3c): the target is read when
+/// `sample_tick() % n == 0`, and the line runs from the target read before (as `lin_up`).
+pub flow lin_smooth_grid(x: F32 at sample, time: F32 at sample) -> F32 at sample {
+  let n = max(U32.trunc_sat_from(time * sample_rate()), 1)
+  let j = sample_tick() % n
+  let edge = j == 0
+  let pt = prev~(^goal)
+  let pfrom = prev~(^from)
+  let goal = if edge { x } else { pt }
+  let from = if edge { pt } else { pfrom }
+  let w = F32.round_from(j + 1) / F32.round_from(n)
+  (1.0 - w) * from + w * goal
+}
+
+// ---- runs: sample rate 1000, so time 0.01 is n = 10 ticks ----
+
+pub flow run_lin(dummy: F32 at sample) -> F32 at sample {
+  // the target: 1.0 from tick 0, 3.0 from tick 4 (in the middle of the line), 3.0 after
+  let t = sample_tick()
+  let goal = if t < 4 { 1.0 } else { 3.0 }
+  lin_smooth~(goal + dummy, 0.01)
+}
+
+pub flow run_grid(dummy: F32 at sample) -> F32 at sample {
+  let t = sample_tick()
+  let goal = if t < 4 { 1.0 } else { 3.0 }
+  lin_smooth_grid~(goal + dummy, 0.01)
+}
+
+test "lin_smooth: from 0 to 1 in 10 ticks, then a change at tick 4 restarts from the output" {
+  let xs: [F32; 20] = [0.0; 20]
+  let o = run_lin.render(xs, 1000.0)
+  assert o.out[0] == 0.1
+  assert o.out[3] == 0.4
+  // tick 4: a new line from 0.4 to 3.0 over 10 ticks
+  assert o.out[13] == 3.0
+  assert o.out[12] != 3.0
+  assert o.out[19] == 3.0
+}
+
+test "lin_smooth_grid: the change at tick 4 waits for the grid (tick 10), then 10 ticks" {
+  let xs: [F32; 30] = [0.0; 30]
+  let o = run_grid.render(xs, 1000.0)
+  assert o.out[0] == 0.1
+  assert o.out[9] == 1.0
+  assert o.out[10] == 1.2
+  assert o.out[19] == 3.0
+  assert o.out[29] == 3.0
+}
+
+@export
+pub flow run_exp(x: F32 at sample) -> F32 at sample {
+  exp_smooth~(x, 0.01)
+}
+
+test "exp_smooth: a step of 1.0 does not end exactly at 1.0 in F32 (bilinear pole, 10 ms at 48 kHz)" {
+  let xs: [F32; 48000] = [1.0; 48000]
+  let o = run_exp.render(xs, 48000.0)
+  assert o.out[47999] != 1.0
+  assert o.out[47999] > 0.9999
+}
+
+test "exp_smooth: time 0 (and below) passes the input bit for bit; an infinite time holds" {
+  let xs: [F32; 4] = [0.3, -7.0, 1.0e30, 0.1]
+  let o = exp_smooth.render(exp_smooth.In { x: xs, time: [0.0; 4] }, 48000.0)
+  assert o.out[0] == 0.3
+  assert o.out[1] == -7.0
+  assert o.out[2] == 1.0e30
+  let neg = exp_smooth.render(exp_smooth.In { x: xs, time: [-1.0; 4] }, 48000.0)
+  assert neg.out[3] == 0.1
+  let inf = exp_smooth.render(exp_smooth.In { x: xs, time: [F32.INFINITY; 4] }, 48000.0)
+  assert inf.out[3] == 0.0
+}
+
+test "lin_smooth: an input that stays at 0 gives 0 (no line at the first tick)" {
+  let o = lin_smooth.render(lin_smooth.In { x: [0.0; 5], time: [0.01; 5] }, 1000.0)
+  assert o.out[0] == 0.0
+  assert o.out[4] == 0.0
+}

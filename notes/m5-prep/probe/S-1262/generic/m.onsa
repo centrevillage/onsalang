@@ -1,0 +1,8 @@
+fn same[T: PartialEq + Show](a: T, b: T) {
+  assert a == b
+}
+
+test "generic option" {
+  let a: Option[(F32, U32)] = Some((1.5, 2))
+  same(a, None)
+}

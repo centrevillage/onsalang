@@ -1,0 +1,112 @@
+// S-1296: the elements of `Buf.zeroed(n)` at each element type, in the interpreter (`onsa test`).
+
+enum Mode: PartialEq {
+  Off,
+  Low,
+  High,
+}
+
+// The default is not variant 0.
+impl Default for Mode {
+  rt fn default() -> Mode { Mode.High }
+}
+
+enum Plain: PartialEq {
+  P0,
+  P1,
+}
+
+struct Mix: PartialEq + Default {
+  gain: F32,
+  on: Bool,
+  n: I32,
+}
+
+// A field with a declared default value.
+struct Dflt: PartialEq + Default {
+  gain: F32 = 1.0,
+  on: Bool = true,
+}
+
+test "F32" {
+  let b = Buf::[F32].zeroed(2)
+  assert b[1] == 0.0
+  assert b[1].to_bits() == 0
+  assert F32.default().to_bits() == 0
+}
+
+test "F64" {
+  let b = Buf::[F64].zeroed(2)
+  assert b[1].to_bits() == 0
+}
+
+test "I32" {
+  let b = Buf::[I32].zeroed(2)
+  assert b[1] == 0
+}
+
+test "Bool" {
+  let b = Buf::[Bool].zeroed(2)
+  assert b[1] == false
+  assert b[1] == Bool.default()
+}
+
+test "Char" {
+  let b = Buf::[Char].zeroed(2)
+  assert b[1] == '\0'
+}
+
+test "unit" {
+  let b = Buf::[()].zeroed(2)
+  assert b.len() == 2
+}
+
+test "enum with impl Default (default High, zeroed is variant 0)" {
+  let b = Buf::[Mode].zeroed(2)
+  assert b[1] == Mode.Off
+  assert Mode.default() == Mode.High
+  assert b[1] != Mode.default()
+}
+
+test "enum without Default" {
+  let b = Buf::[Plain].zeroed(2)
+  assert b[1] == Plain.P0
+}
+
+test "Option[U8]" {
+  let b = Buf::[Option[U8]].zeroed(2)
+  assert b[1] == None
+}
+
+test "Result[U8, Bool] (Ok is variant 0)" {
+  let b = Buf::[Result[U8, Bool]].zeroed(1)
+  assert b[0] == Ok(0)
+}
+
+test "struct of number and Bool" {
+  let b = Buf::[Mix].zeroed(2)
+  assert b[1] == Mix { gain: 0.0, on: false, n: 0 }
+  assert b[1] == Mix.default()
+}
+
+test "struct with declared field defaults" {
+  let b = Buf::[Dflt].zeroed(2)
+  assert b[1] == Dflt { gain: 0.0, on: false }
+  assert Dflt.default() == Dflt { gain: 1.0, on: true }
+  assert b[1] != Dflt.default()
+}
+
+test "array of F32" {
+  let b = Buf::[[F32; 3]].zeroed(2)
+  assert b[1] == [0.0, 0.0, 0.0]
+}
+
+test "array of enum" {
+  let b = Buf::[[Mode; 2]].zeroed(2)
+  assert b[1] == [Mode.Off, Mode.Off]
+}
+
+test "tuple" {
+  let b = Buf::[(U8, Char)].zeroed(2)
+  assert b[1] == (0, '\0')
+}

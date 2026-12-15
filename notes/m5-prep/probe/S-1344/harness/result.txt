@@ -1,0 +1,39 @@
+PASS    tests/conformance/delay_chain.onsa[host]
+          delay_chain.tap: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          delay_chain.chain: 24576 samples, 0 differ, max 0 ULP (bit-exact required)
+          delay_chain.planar: 24576 samples, 0 differ, max 0 ULP (bit-exact required)
+PASS    tests/conformance/par_value_gen.onsa[host]
+          par_value_gen.f0_s101: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          par_value_gen.f2_s101: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          par_value_gen.f4_s101: 24576 samples, 0 differ, max 0 ULP (bit-exact required)
+          par_value_gen.f6_s101: 36864 samples, 0 differ, max 0 ULP (bit-exact required)
+          par_value_gen.f10_s103: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+PASS    tests/conformance/resonator.onsa[host]
+          resonator.resonator: 12288 samples, 0 differ, max 0 ULP (2 ULP tolerance)
+FAIL    tests/conformance/s1344_points.onsa[host]
+          s1344_points.res_b: 12288 samples, 0 differ, max 0 ULP (2 ULP tolerance)
+          s1344_points.osc: 12288 samples, 150 differ, max 1 ULP (2 ULP tolerance)
+          s1344_points.annexf: 122880 samples, 0 differ, max 0 ULP (2 ULP tolerance)
+          s1344_points.res_a: worst difference 6463488 ULP exceeds the precision target (2 ULP, S-14)
+          s1344_points.res_c: worst difference 114176 ULP exceeds the precision target (2 ULP, S-14)
+          s1344_points.tfb: worst difference 114688 ULP exceeds the precision target (2 ULP, S-14)
+          s1344_points.zs: worst difference 2147483648 ULP exceeds the precision target (2 ULP, S-14)
+PASS    tests/conformance/state_no_bytes.onsa[host]
+          state_no_bytes.array_none: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          state_no_bytes.array_nested: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          state_no_bytes.records: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          state_no_bytes.units: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          state_no_bytes.option_none: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          state_no_bytes.nested: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+PASS    tests/conformance/unison.onsa[host]
+          unison.unison: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          unison.saw: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+PASS    tests/conformance/voice.onsa[host]
+          voice.resonator: 12288 samples, 0 differ, max 0 ULP (2 ULP tolerance)
+          voice.saw: 12288 samples, 0 differ, max 0 ULP (bit-exact required)
+          voice.smooth: 12288 samples, 0 differ, max 0 ULP (2 ULP tolerance)
+          voice.voice: 12288 samples, 0 differ, max 0 ULP (2 ULP tolerance)
+conformance: 28 flows compared, 0 skipped
+builds: 7 of the 7 targets of 7 cases (0 expect build diagnostics or do not build yet; the case runner reports them)
+error: c-clang/tests/conformance/s1344_points.onsa[host]: fails
+c-clang: 7 cases, 1 failing (0 pending), 1 errors: FAIL

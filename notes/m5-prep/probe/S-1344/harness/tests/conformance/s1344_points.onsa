@@ -1,0 +1,117 @@
+// onsa.toml
+// [package]
+// name = "s1344"
+// edition = "2026"
+//
+// [export]
+// prefix = "s1344_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§13.4"]
+// conformance = true
+
+// S-1344 probe (not in the repository): the conformance harness of today on points where
+// the host libm (C) and std/math/soft.onsa (the interpreter) differ. The parameters are
+// the defaults, as the harness feeds them.
+use std.math.{exp, cos, sin, tan, tanh, pow, log}
+
+// §17.3 resonator at fc where the two cosf differ (sim: max A 6463488)
+@export
+pub flow res_a(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 6025.16357) fc: F32 at block,
+  @param(min: 1.0, max: 2000.0, default: 1.0) bw: F32 at block,
+) -> F32 at sample {
+  let r = exp(-(F32.PI * bw) / sample_rate())
+  let w = (2.0 * F32.PI * fc) / sample_rate()
+  let b1 = 2.0 * r * cos(w)
+  let b2 = r * r
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = ((1.0 - r) * x) + (b1 * y1) - (b2 * y2)
+  y
+}
+
+// the same; the product 2 r cos(w) rounds the difference away (sim: max A 0)
+@export
+pub flow res_b(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 8382.1875) fc: F32 at block,
+  @param(min: 1.0, max: 2000.0, default: 1000.0) bw: F32 at block,
+) -> F32 at sample {
+  let r = exp(-(F32.PI * bw) / sample_rate())
+  let w = (2.0 * F32.PI * fc) / sample_rate()
+  let b1 = 2.0 * r * cos(w)
+  let b2 = r * r
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = ((1.0 - r) * x) + (b1 * y1) - (b2 * y2)
+  y
+}
+
+// a weak resonance (sim: max A 114176)
+@export
+pub flow res_c(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 9225.83203) fc: F32 at block,
+  @param(min: 1.0, max: 2000.0, default: 2000.0) bw: F32 at block,
+) -> F32 at sample {
+  let r = exp(-(F32.PI * bw) / sample_rate())
+  let w = (2.0 * F32.PI * fc) / sample_rate()
+  let b1 = 2.0 * r * cos(w)
+  let b2 = r * r
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = ((1.0 - r) * x) + (b1 * y1) - (b2 * y2)
+  y
+}
+
+// tanh in the feedback, every sample (sim: max A 114688)
+@export
+pub flow tfb(
+  x: F32 at sample,
+  @param(min: 0.0, max: 3.0, default: 0.87) g: F32 at block,
+) -> F32 at sample {
+  let y = tanh((g * prev~(^y)) + x)
+  y
+}
+
+// a sine oscillator, sin every sample, no feedback (sim: max A 1)
+@export
+pub flow osc(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 20000.0) f: F32 at block,
+) -> F32 at sample {
+  let p = prev~(^q)
+  let q = p + (f / sample_rate()) - F32.from_bits(0)
+  let ph = q - (if q >= 1.0 { 1.0 } else { 0.0 })
+  sin(2.0 * F32.PI * ph) + (x * 0.0)
+}
+
+// the sign of a zero from a difference of tanh(0.3) (k is the port's value; the host's is 2 steps below)
+@export
+pub flow zs(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.3) p: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.291312635) k: F32 at block,
+) -> F32 at sample {
+  let d = tanh(p) - k
+  (d * 1.0e-38) * (x * x)
+}
+
+// values of C99 Annex F (§13.4, S-1343), the sign of a zero among them
+@export
+pub flow annexf(x: F32 at sample) -> [F32; 10] at sample {
+  let z = x * 0.0
+  let nz = -z
+  let nan = z / z
+  let inf = 1.0 / (z + 0.0)
+  [sin(nz), tanh(nz), tan(nz), pow(nz, 3.0), pow(-inf, -3.0), exp(-inf), pow(1.0, nan), pow(nan, nz), log(z), tanh(-inf)]
+}

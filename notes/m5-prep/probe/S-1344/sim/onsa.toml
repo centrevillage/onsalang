@@ -1,0 +1,13 @@
+[package]
+name = "s"
+edition = "2026"
+
+[export]
+prefix = "s_"
+
+[targets.c]
+kind = "source"
+lang = "c"
+platform = "host"
+fp = "strict"
+provides = []

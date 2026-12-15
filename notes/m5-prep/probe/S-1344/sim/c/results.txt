@@ -1,0 +1,18 @@
+SWEEP res   points=660 coef/func-differ=0 out-differ=0 | pass: A<=2 660, B<=2 660, B<=4 660, B<=4 on |y|>=1e-3peak 660, SNR>=60dB 660, SNR>=80dB 660 | min SNR inf dB | worst B 0 at fc=20000 bw=2000
+SWEEP lp    points=300 coef/func-differ=0 out-differ=0 | pass: A<=2 300, B<=2 300, B<=4 300, B<=4 on |y|>=1e-3peak 300, SNR>=60dB 300, SNR>=80dB 300 | min SNR inf dB | worst B 0 at t=10
+SWEEP hp    points=300 coef/func-differ=0 out-differ=0 | pass: A<=2 300, B<=2 300, B<=4 300, B<=4 on |y|>=1e-3peak 300, SNR>=60dB 300, SNR>=80dB 300 | min SNR inf dB | worst B 0 at t=10
+SWEEP tfb   points=301 coef/func-differ=185 out-differ=185 | pass: A<=2 130, B<=2 130, B<=4 139, B<=4 on |y|>=1e-3peak 139, SNR>=60dB 301, SNR>=80dB 301 | min SNR 107.6 dB | worst B 114688 at g=0.87
+SWEEP osc   points=300 coef/func-differ=300 out-differ=300 | pass: A<=2 300, B<=2 300, B<=4 300, B<=4 on |y|>=1e-3peak 300, SNR>=60dB 300, SNR>=80dB 300 | min SNR 162.0 dB | worst B 1 at f=20000
+zs    p=0x1.333334p-2 k=port tanh(p) (libm -1) maxA=2147483648  maxB=0           maxB(|y|>=1e-3 peak)=0         head=0      tail=0         differ=12288  B>2=0      B>4=0      signflip=12288 +-0=12288 nan=0 maxabs=0 peak=0 SNR=inf dB
+zs    p=0x1.33350ap-2 k=port tanh(p) (libm +1) maxA=0           maxB=0           maxB(|y|>=1e-3 peak)=0         head=0      tail=0         differ=0      B>2=0      B>4=0      signflip=0    +-0=0   nan=0 maxabs=0 peak=0 SNR=inf dB
+zs    p=0x1.3338b6p-2 k=port tanh(p) (libm +1) maxA=0           maxB=0           maxB(|y|>=1e-3 peak)=0         head=0      tail=0         differ=0      B>2=0      B>4=0      signflip=0    +-0=0   nan=0 maxabs=0 peak=0 SNR=inf dB
+SWEEP res*  points=660 coef/func-differ=660 out-differ=643 | pass: A<=2 17, B<=2 17, B<=4 17, B<=4 on |y|>=1e-3peak 17, SNR>=60dB 660, SNR>=80dB 640 | min SNR 76.3 dB | worst B 1775132672 at fc=7427.5376 bw=5
+SWEEP rcc+1 points=660 coef/func-differ=660 out-differ=647 | pass: A<=2 13, B<=2 13, B<=4 13, B<=4 on |y|>=1e-3peak 13, SNR>=60dB 507, SNR>=80dB 340 | min SNR 26.3 dB | worst B 2039285102 at fc=20 bw=10
+SWEEP rcr+1 points=660 coef/func-differ=660 out-differ=660 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 651, SNR>=80dB 445 | min SNR 57.9 dB | worst B 1939112384 at fc=22.4842 bw=20
+SWEEP rcc+2 points=660 coef/func-differ=660 out-differ=660 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 466, SNR>=80dB 279 | min SNR 20.1 dB | worst B 2056325762 at fc=20 bw=10
+SWEEP rcr+2 points=660 coef/func-differ=660 out-differ=660 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 595, SNR>=80dB 396 | min SNR 52.2 dB | worst B 1950169528 at fc=20 bw=5
+SWEEP lpc+1 points=300 coef/func-differ=300 out-differ=300 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 204, SNR>=80dB 150 | min SNR 23.6 dB | worst B 1788870656 at t=3.96883
+SWEEP hpc+1 points=300 coef/func-differ=300 out-differ=300 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 300, SNR>=80dB 300 | min SNR 105.8 dB | worst B 41942784 at t=2.06244
+SWEEP lpc+2 points=300 coef/func-differ=300 out-differ=300 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 193, SNR>=80dB 138 | min SNR 18.7 dB | worst B 1792016384 at t=6.0619
+SWEEP hpc+2 points=300 coef/func-differ=300 out-differ=300 | pass: A<=2 0, B<=2 0, B<=4 0, B<=4 on |y|>=1e-3peak 0, SNR>=60dB 300, SNR>=80dB 300 | min SNR 103.8 dB | worst B 1791491712 at t=2.06244
+SWEEP res~  points=2000 coef/func-differ=28 out-differ=26 | pass: A<=2 1974, B<=2 1974, B<=4 1974, B<=4 on |y|>=1e-3peak 1974, SNR>=60dB 2000, SNR>=80dB 2000 | min SNR 101.6 dB | worst B 25133056 at fc=16115.3848 bw=1530.44897

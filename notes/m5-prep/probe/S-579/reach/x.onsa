@@ -1,0 +1,65 @@
+// S-579 probe (2026-12-15): which flows reach a transcendental (§13.4, S-14), by the
+// form of the smoother's time constant. Read with `onsa build --target c` and the C.
+use std.math.exp
+
+/// The smoother that takes the pole per tick (the coefficient form).
+flow one_pole(x: F32 at sample, a: F32 at sample) -> F32 at sample {
+  let y = x + a * (prev~(^y) - x)
+  y
+}
+
+/// The smoother that takes seconds (exp inside the std-like flow).
+flow one_pole_secs(x: F32 at sample, time: F32 at block) -> F32 at sample {
+  let a = exp(-1.0 / (time * sample_rate()))
+  let y = x + a * (prev~(^y) - x)
+  y
+}
+
+/// Seconds to the pole by the matched pole (exp).
+pub rt fn tau_pole(time: F32, sr: F32) -> F32 {
+  exp(-1.0 / (time * sr))
+}
+
+/// Seconds to the pole without a transcendental (backward Euler: n / (n + 1)).
+pub rt fn tau_pole_be(time: F32, sr: F32) -> F32 {
+  let n = time * sr
+  n / (n + 1.0)
+}
+
+const A10MS: F32 = exp(-1.0 / 480.0)
+
+@export
+pub flow a_secs(x: F32 at sample, @param(min: 0.001, max: 1.0, default: 0.01) time: F32 at block) -> F32 at sample {
+  one_pole_secs~(x, time)
+}
+
+@export
+pub flow b_coef_param(x: F32 at sample, @param(min: 0.0, max: 0.9999, default: 0.998) a: F32 at block) -> F32 at sample {
+  one_pole~(x, a)
+}
+
+@export
+pub flow c_coef_rtfn_init(x: F32 at sample, time: F32 at init) -> F32 at sample {
+  let a = tau_pole(time, sample_rate())
+  one_pole~(x, a)
+}
+
+@export
+pub flow c2_coef_rtfn_block(x: F32 at sample, @param(min: 0.001, max: 1.0, default: 0.01) time: F32 at block) -> F32 at sample {
+  one_pole~(x, tau_pole(time, sample_rate()))
+}
+
+@export
+pub flow d_coef_literal(x: F32 at sample) -> F32 at sample {
+  one_pole~(x, 0.998)
+}
+
+@export
+pub flow e_coef_const(x: F32 at sample) -> F32 at sample {
+  one_pole~(x, A10MS)
+}
+
+@export
+pub flow f_coef_be(x: F32 at sample, @param(min: 0.001, max: 1.0, default: 0.01) time: F32 at block) -> F32 at sample {
+  one_pole~(x, tau_pole_be(time, sample_rate()))
+}

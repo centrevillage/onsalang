@@ -1,0 +1,4 @@
+21.0.13.1
+Math.ulp(1.0f) = 1.1920929E-7, Math.ulp(0.0f) = 1.4E-45, Math.ulp(-0.0f) = 1.4E-45
+Math.nextUp(-0.0f) = 1.4E-45, Math.nextUp(Float.MAX_VALUE) = Infinity
+Math vs StrictMath on -7..7 step 1e-4 (140001 points): sin 4588, tanh 0, exp 13200, pow(1.7, x) 13326 differ

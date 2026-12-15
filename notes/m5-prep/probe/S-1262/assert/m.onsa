@@ -1,0 +1,48 @@
+test "char" {
+  assert 'a' == 'b'
+}
+
+test "char quote" {
+  assert '\'' == '"'
+}
+
+test "tuple char" {
+  assert ('a', 1) == ('b', 1)
+}
+
+test "long array" {
+  let xs: [F32; 64] = [1.5; 64]
+  let ys: [F32; 64] = [2.5; 64]
+  assert xs == ys
+}
+
+test "option" {
+  let a: Option[I32] = Some(1)
+  let b: Option[I32] = None
+  assert a == b
+}
+
+test "result" {
+  let a: Result[I32, F32] = Ok(1)
+  let b: Result[I32, F32] = Err(2.0)
+  assert a == b
+}
+
+test "float" {
+  let x: F64 = 0.1 + 0.2
+  assert x == 0.3
+}
+
+test "float nan" {
+  let n: F32 = 0.0 / 0.0
+  assert n == n
+}
+
+test "float big" {
+  let b: F64 = 1.0e300
+  assert b * 1.0e10 < 0.0
+}
+
+test "bool" {
+  assert true == false
+}

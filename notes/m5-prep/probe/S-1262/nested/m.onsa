@@ -1,0 +1,9 @@
+test "nested option char" {
+  let a: Option[(Char, U32)] = Some(('\n', 1))
+  assert a == None
+}
+
+test "pair f32 u32" {
+  let a: ((F32, U32), F32) = ((1.5, 2), 1.0e-8)
+  assert a == ((1.5, 2), 0.0)
+}

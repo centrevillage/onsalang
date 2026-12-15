@@ -1,0 +1,11 @@
+The scan ran a copy of the repository (dev 0a67f904, the tree of the branch claude/m5-std-prep-tkmlwb) with one change, built in
+/tmp (not the repository): in crates/onsa_core/src/lower/body/call.rs, fn target_prim, before the SPEC-GAP(S-1296) guard:
+
+    if let (PrimRow::BufZeroed, &TyKind::Buf(elem)) = (row, lw.m.tys.kind(ret)) {
+        eprintln!("S1296Z\t{}\t{}\t{}\t{}", span.file.0, span.start, span.end, crate::dump::type_name(&lw.m, elem));
+    }
+
+scan.py runs `onsa check` of that build on each .onsa under std/, examples/, tests/ holding `zeroed` (the package directory
+when there is an onsa.toml above the file) and keeps the element type of each `Buf.zeroed` that lowering reaches (after
+monomorphization; a use in a generic body is printed once per instance). Uses in files that check rejects before lowering
+(the negative cases) are not reached; they were read by hand (the draft lists them).

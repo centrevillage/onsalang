@@ -1,0 +1,41 @@
+// S-1296: the C representation of the element types (no `Buf` in C in this version).
+
+pub enum Mode: PartialEq {
+  Off,
+  Low,
+  High,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode { Mode.High }
+}
+
+pub struct Mix: PartialEq + Default {
+  gain: F32,
+  on: Bool,
+  n: I32,
+}
+
+fn inc(x: U32) -> U32 { x + 1 }
+
+pub struct Rec {
+  m: Mode,
+  o: Option[U8],
+  c: Char,
+  f: fn(U32) -> U32,
+  mix: Mix,
+  arr: [Mode; 2],
+}
+
+@export
+pub fn rec(k: U32) -> U32 {
+  let r = Rec { m: Mode.default(), o: Some(3), c: 'a', f: inc, mix: Mix.default(), arr: [Mode.Low, Mode.High] }
+  r.f.(k) + (match r.o { Some(v) => v as U32, None => 0 })
+}
+
+@export
+pub fn mode_bits(m: U32) -> U32 {
+  let a = [Mode.Off, Mode.Low, Mode.High]
+  let x = a[m % 3]
+  match x { Mode.Off => 10, Mode.Low => 11, Mode.High => 12 }
+}

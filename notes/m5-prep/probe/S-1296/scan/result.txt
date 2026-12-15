@@ -1,0 +1,30 @@
+files 376 uses (code lines) 827 uses reached by lowering 433
+414 F32
+10 U32
+2 U8
+2 I16
+1 U16
+1 (U8, F32)
+1 infer_buf_element.Pair
+1 [I32; 3]
+1 I32
+
+tests/spec/types/zeroed_alias.onsa 62 U32
+tests/spec/types/zeroed_alias.onsa 95 U32
+tests/spec/semantics/eval_order_assign_move.onsa 12 U32
+tests/spec/semantics/eval_order_buf.onsa 18 U32
+tests/spec/semantics/construct_overlap_move_values.onsa 17 U32
+tests/spec/semantics/construct_overlap_move_values.onsa 26 U32
+tests/spec/semantics/construct_overlap_move_values.onsa 35 U32
+tests/spec/semantics/construct_overlap_move_values.onsa 46 U32
+tests/spec/semantics/infer_buf_element.onsa 31 U16
+tests/spec/semantics/infer_buf_element.onsa 47 (U8, F32)
+tests/spec/semantics/infer_buf_element.onsa 53 infer_buf_element.Pair
+tests/spec/semantics/infer_buf_element.onsa 54 [I32; 3]
+tests/spec/semantics/eval_order_assign_unindexed.onsa 39 U32
+tests/spec/values/place_inout_planar_index.onsa 217 U8
+tests/spec/values/seq_copy_elements.onsa 52 U32
+tests/spec/values/seq_get_values.onsa 133 I32
+tests/spec/num_traits/copy_num_float_fine.onsa 100 I16
+tests/spec/num_traits/copy_anynum_int_fine.onsa 141 I16
+tests/spec/num_traits/copy_anynum_int_fine.onsa 143 U8

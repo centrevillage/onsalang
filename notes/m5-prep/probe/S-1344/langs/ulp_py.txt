@@ -1,0 +1,11 @@
+3.13.18 numpy 2.5.3
+math.ulp(1.0) = 2.220446049250313e-16  math.ulp(0.0) = 5e-324  math.ulp(-0.0) = 5e-324
+math.nextafter(0.0, 1.0) = 5e-324  nextafter(-0.0, 1.0) = 5e-324
+math.nextafter(1.0, 2.0, steps=3) - 1.0 = 6.661338147750939e-16
+math.nextafter(sys.float_info.max, inf) = inf
+numpy nulp_diff(+0, -0) = [0.]
+numpy nulp_diff(+tiny, -tiny) = [2.]
+numpy nulp_diff(1.0, -1.0) = [2.1307064e+09]
+numpy nulp_diff(MAX, inf) = [1.]
+assert_array_max_ulp(+0, -0, maxulp=0): passes
+assert_array_max_ulp(nan, nan): passes

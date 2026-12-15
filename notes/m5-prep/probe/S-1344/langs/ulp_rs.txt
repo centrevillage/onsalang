@@ -1,0 +1,5 @@
+0.0f32.next_up() = 1e-45 (0x1)
+(-0.0f32).next_up() = 1e-45
+0.0f32.next_down() = -1e-45 (0x80000001)
+f32::MAX.next_up() = inf
+bits(0.0) - bits(-0.0) as i64 = 2147483648

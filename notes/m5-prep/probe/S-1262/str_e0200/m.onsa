@@ -1,0 +1,3 @@
+test "str literal" {
+  assert "a" == "b"
+}

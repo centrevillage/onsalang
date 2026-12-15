@@ -1,0 +1,34 @@
+// S-1296: the first value of an omitted `init` of `prev~` (§11.4: `T.default()`) beside the elements of `Buf.zeroed`.
+
+enum Mode: PartialEq {
+  Off,
+  Low,
+  High,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode { Mode.High }
+}
+
+rt fn code(m: Mode) -> U32 {
+  match m {
+    Mode.Off => 0,
+    Mode.Low => 1,
+    Mode.High => 2,
+  }
+}
+
+pub flow first(x: U32 at sample) -> U32 at sample {
+  let m = if x == 0 { Mode.Off } else { Mode.Low }
+  code(prev~(m))
+}
+
+test "prev~ starts at Mode.default() (High); Buf.zeroed starts at Off" {
+  let xs: [U32; 3] = [0, 1, 0]
+  let o = first.render(xs, 8.0)
+  assert o.out[0] == 2
+  assert o.out[1] == 0
+  assert o.out[2] == 1
+  let b = Buf::[Mode].zeroed(1)
+  assert code(b[0]) == 0
+}

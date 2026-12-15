@@ -1,0 +1,199 @@
+// S-1344 probe: each flow twice, `_l` with std.math (the C backend binds the
+// host libm) and `_s` with the musl port of std/math/soft.onsa compiled to C
+// (the bits the interpreter gives). The arithmetic around is the same.
+use std.math.{exp, exp2, log, log2, sin, cos, tan, tanh, pow}
+use soft.{w_expf, w_exp, w_exp2f, w_exp2, w_logf, w_log, w_log2f, w_log2, w_sinf, w_sin, w_cosf, w_cos, w_tanf, w_tan, w_tanhf, w_tanh, w_powf, w_pow}
+
+// §17.3 resonator
+@export
+pub flow res_l(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) fc: F32 at block, @param(min: -1000000.0, max: 1000000.0, default: 1.0) bw: F32 at block) -> F32 at sample {
+  let r = exp(-(F32.PI * bw) / sample_rate())
+  let w = (2.0 * F32.PI * fc) / sample_rate()
+  let b1 = 2.0 * r * cos(w)
+  let b2 = r * r
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = ((1.0 - r) * x) + (b1 * y1) - (b2 * y2)
+  y
+}
+
+@export
+pub flow res_s(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) fc: F32 at block, @param(min: -1000000.0, max: 1000000.0, default: 1.0) bw: F32 at block) -> F32 at sample {
+  let r = w_expf(-(F32.PI * bw) / sample_rate())
+  let w = (2.0 * F32.PI * fc) / sample_rate()
+  let b1 = 2.0 * r * w_cosf(w)
+  let b2 = r * r
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = ((1.0 - r) * x) + (b1 * y1) - (b2 * y2)
+  y
+}
+
+// one-pole lowpass with the coefficient of §17.4 smooth (time at block)
+@export
+pub flow lp_l(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) t: F32 at block) -> F32 at sample {
+  let a = exp(-1.0 / (t * sample_rate()))
+  let y = x + (a * (prev~(^y) - x))
+  y
+}
+
+@export
+pub flow lp_s(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) t: F32 at block) -> F32 at sample {
+  let a = w_expf(-1.0 / (t * sample_rate()))
+  let y = x + (a * (prev~(^y) - x))
+  y
+}
+
+// highpass by subtraction (cancellation): x - lp(x)
+@export
+pub flow hp_l(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) t: F32 at block) -> F32 at sample {
+  let a = exp(-1.0 / (t * sample_rate()))
+  let y = x + (a * (prev~(^y) - x))
+  x - y
+}
+
+@export
+pub flow hp_s(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) t: F32 at block) -> F32 at sample {
+  let a = w_expf(-1.0 / (t * sample_rate()))
+  let y = x + (a * (prev~(^y) - x))
+  x - y
+}
+
+// tanh in the feedback, every sample
+@export
+pub flow tfb_l(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) g: F32 at block) -> F32 at sample {
+  let y = tanh((g * prev~(^y)) + x)
+  y
+}
+
+@export
+pub flow tfb_s(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) g: F32 at block) -> F32 at sample {
+  let y = w_tanhf((g * prev~(^y)) + x)
+  y
+}
+
+// sine oscillator: the phase is exact arithmetic, sin every sample (no feedback of the error)
+@export
+pub flow osc_l(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) f: F32 at block) -> F32 at sample {
+  let p = prev~(^q)
+  let q = p + (f / sample_rate()) - F32.from_bits(0)
+  let ph = q - (if q >= 1.0 { 1.0 } else { 0.0 })
+  sin(2.0 * F32.PI * ph) + (x * 0.0)
+}
+
+@export
+pub flow osc_s(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) f: F32 at block) -> F32 at sample {
+  let p = prev~(^q)
+  let q = p + (f / sample_rate()) - F32.from_bits(0)
+  let ph = q - (if q >= 1.0 { 1.0 } else { 0.0 })
+  w_sinf(2.0 * F32.PI * ph) + (x * 0.0)
+}
+
+// a zero whose sign comes from a difference of a coefficient (underflow of a product)
+@export
+pub flow zs_l(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) p: F32 at block, @param(min: -1000000.0, max: 1000000.0, default: 1.0) k: F32 at block) -> F32 at sample {
+  let d = tanh(p) - k
+  (d * 1.0e-38) * (x * x)
+}
+
+@export
+pub flow zs_s(x: F32 at sample, @param(min: -1000000.0, max: 1000000.0, default: 1.0) p: F32 at block, @param(min: -1000000.0, max: 1000000.0, default: 1.0) k: F32 at block) -> F32 at sample {
+  let d = w_tanhf(p) - k
+  (d * 1.0e-38) * (x * x)
+}
+
+
+// the same forms with the coefficients as inputs, to perturb them by a step or two in C
+@export
+pub flow resc(x: F32 at sample, @param(min: -10.0, max: 10.0, default: 0.0) b0: F32 at block, @param(min: -10.0, max: 10.0, default: 0.0) b1: F32 at block, @param(min: -10.0, max: 10.0, default: 0.0) b2: F32 at block) -> F32 at sample {
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = (b0 * x) + (b1 * y1) - (b2 * y2)
+  y
+}
+
+@export
+pub flow lpc(x: F32 at sample, @param(min: -10.0, max: 10.0, default: 0.0) a: F32 at block) -> F32 at sample {
+  let y = x + (a * (prev~(^y) - x))
+  y
+}
+
+@export
+pub flow hpc(x: F32 at sample, @param(min: -10.0, max: 10.0, default: 0.0) a: F32 at block) -> F32 at sample {
+  let y = x + (a * (prev~(^y) - x))
+  x - y
+}
+
+// per-call function values, for the table checks
+@export
+pub rt fn fl_expf(x: F32) -> F32 { exp(x) }
+@export
+pub rt fn fs_expf(x: F32) -> F32 { w_expf(x) }
+@export
+pub rt fn fl_exp(x: F64) -> F64 { exp(x) }
+@export
+pub rt fn fs_exp(x: F64) -> F64 { w_exp(x) }
+@export
+pub rt fn fl_exp2f(x: F32) -> F32 { exp2(x) }
+@export
+pub rt fn fs_exp2f(x: F32) -> F32 { w_exp2f(x) }
+@export
+pub rt fn fl_exp2(x: F64) -> F64 { exp2(x) }
+@export
+pub rt fn fs_exp2(x: F64) -> F64 { w_exp2(x) }
+@export
+pub rt fn fl_logf(x: F32) -> F32 { log(x) }
+@export
+pub rt fn fs_logf(x: F32) -> F32 { w_logf(x) }
+@export
+pub rt fn fl_log(x: F64) -> F64 { log(x) }
+@export
+pub rt fn fs_log(x: F64) -> F64 { w_log(x) }
+@export
+pub rt fn fl_log2f(x: F32) -> F32 { log2(x) }
+@export
+pub rt fn fs_log2f(x: F32) -> F32 { w_log2f(x) }
+@export
+pub rt fn fl_log2(x: F64) -> F64 { log2(x) }
+@export
+pub rt fn fs_log2(x: F64) -> F64 { w_log2(x) }
+@export
+pub rt fn fl_sinf(x: F32) -> F32 { sin(x) }
+@export
+pub rt fn fs_sinf(x: F32) -> F32 { w_sinf(x) }
+@export
+pub rt fn fl_sin(x: F64) -> F64 { sin(x) }
+@export
+pub rt fn fs_sin(x: F64) -> F64 { w_sin(x) }
+@export
+pub rt fn fl_cosf(x: F32) -> F32 { cos(x) }
+@export
+pub rt fn fs_cosf(x: F32) -> F32 { w_cosf(x) }
+@export
+pub rt fn fl_cos(x: F64) -> F64 { cos(x) }
+@export
+pub rt fn fs_cos(x: F64) -> F64 { w_cos(x) }
+@export
+pub rt fn fl_tanf(x: F32) -> F32 { tan(x) }
+@export
+pub rt fn fs_tanf(x: F32) -> F32 { w_tanf(x) }
+@export
+pub rt fn fl_tan(x: F64) -> F64 { tan(x) }
+@export
+pub rt fn fs_tan(x: F64) -> F64 { w_tan(x) }
+@export
+pub rt fn fl_tanhf(x: F32) -> F32 { tanh(x) }
+@export
+pub rt fn fs_tanhf(x: F32) -> F32 { w_tanhf(x) }
+@export
+pub rt fn fl_tanh(x: F64) -> F64 { tanh(x) }
+@export
+pub rt fn fs_tanh(x: F64) -> F64 { w_tanh(x) }
+@export
+pub rt fn fl_powf(x: F32, y: F32) -> F32 { pow(x, y) }
+@export
+pub rt fn fs_powf(x: F32, y: F32) -> F32 { w_powf(x, y) }
+@export
+pub rt fn fl_pow(x: F64, y: F64) -> F64 { pow(x, y) }
+@export
+pub rt fn fs_pow(x: F64, y: F64) -> F64 { w_pow(x, y) }
