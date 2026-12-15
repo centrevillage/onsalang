@@ -278,6 +278,26 @@ fn a_value_made_with_alloc_to_drop_is_in_error() {
     assert_eq!((f.expr("pick(None)"), f.expr("pair(x)")), (Clock::Init, S));
 }
 
+/// S-1049 (§6.6, §11.5): E0805 suggests a constant only for a call of
+/// constants, for both an explicit effect and a drop that needs Alloc.
+#[test]
+fn alloc_note_only_for_constant_arguments() {
+    let head =
+        "pub fn noisy(x: F32, y: F32) -> F32 uses {Alloc} { x + y }\npub rt fn mk(x: F32, y: F32) -> Str { \"x\" }\n";
+    for (args, expected) in [("1.0, 2.0", true), ("1.0, x", false)] {
+        for value in [format!("noisy({args})"), format!("F32.round_from(mk({args}).len())")] {
+            let src = format!("{head}pub flow f(x: F32 at sample) -> F32 at sample {{ x + {value} }}\n");
+            let a = check(&src);
+            let [d] = a.diagnostics.as_slice() else { panic!("{src}: {:?}", a.diagnostics) };
+            assert_eq!(d.code, onsa_diag::Code::E0805, "{src}");
+            assert!(d.fixes.is_empty(), "{src}");
+            let notes: Vec<_> = d.notes.iter().filter(|n| n.message.contains("`const`")).collect();
+            assert_eq!(notes.len(), usize::from(expected), "{src}: {d:?}");
+            assert!(notes.iter().all(|n| n.span.is_none() && n.message.contains("`Alloc`")), "{src}");
+        }
+    }
+}
+
 /// S-1048 (b), R-551 (§11.3): the type of an expression of a flow body is
 /// not Affine (E0810): a flow state, and a tuple, an `Option` and a struct
 /// that hold one, at the first by place (an arm's binding of one is then

@@ -1,0 +1,22 @@
+// The initializers with an exit, in a module that the package reads from main.onsa. The first is a `const`, the second a `?`, the third
+// the default of a field and the fourth an associated constant.
+
+fn half(n: U32) -> Option[U32] {
+  if n < 100 {
+    Some(n / 2)
+  } else {
+    None
+  }
+}
+
+pub const LIMIT: I32 = { return 1 }          //~ E0002
+
+pub const TRIED: U32 = half(8)?              //~ E0002
+
+pub struct Config {
+  x: I32 = { return 2 },                     //~ E0002
+}
+
+impl Config {
+  pub const WIDE: I32 = { return 3 }         //~ E0002
+}

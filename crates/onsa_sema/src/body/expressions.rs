@@ -143,8 +143,8 @@ impl<'a> Checker<'a> {
     fn check_try(&mut self, e: ExprId, inner: ExprId, span: Span) -> R<TyId> {
         let it = self.check_expr(inner, None)?;
         self.within_par(span, false)?;
+        let ret = self.exit(span, "?")?;
         let it = self.known_shape(it, self.expr(inner).span, "operand of `?`")?;
-        let ret = self.exit();
         let (d, a, lang) = match self.ty(it) {
             Ty::Error => return Ok(it),
             Ty::Named(d, a) => match self.a.modules.lang.of(d) {
@@ -767,7 +767,7 @@ impl<'a> Checker<'a> {
         };
         // The body runs in its own frame: `return` targets the closure (its
         // captures are the record's, §5.3).
-        self.frames.push(Frame { ret: ret_ty, loop_depth: 0, par: false, exits: false });
+        self.frames.push(Frame { ret: ret_ty, fn_: true, loop_depth: 0, par: false, exits: false });
         let r = (|| -> R<()> {
             for (k, (p, (_, t))) in (0..).zip(params.iter().zip(&ptys)) {
                 match &p.name {

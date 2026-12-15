@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§11.6", "§7", "§9.1", "§18.1"]
+
+// S-890 (W9-03 U3/t, spec §6.6 and §11.6): the value of a term of `@latency` is written by the rule of a `const` initializer, so a
+// `return` and a `?` in it have no function around them: E0002, as in negative/init_exit_no_function.onsa. The terms are `samples` (`U32`)
+// and `seconds` (`F32`). Each item has one exit (one error per item, P-01), and the exit is on the line of the marker. The items
+// without a marker are fine: the function that the value calls has its own `return` and `?`, and so has an anonymous function that
+// the value holds.
+
+fn lookahead(n: U32) -> U32 {
+  if n > 64 {
+    return 64
+  }
+  n
+}
+
+fn half(n: U32) -> Option[U32] {
+  if n < 100 {
+    Some(n / 2)
+  } else {
+    None
+  }
+}
+
+@latency(samples: { return 4 })                               //~ E0002
+pub flow samples_return(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@latency(samples: half(8)?)                                   //~ E0002
+pub flow samples_tries(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@latency(seconds: Some(0.25)?)                                //~ E0002
+pub flow seconds_tries(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@latency(seconds: { return 0.25 })                            //~ E0002
+pub flow seconds_return(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// The first term is fine and the second has the exit: one error, at the second.
+@latency(samples: 64, seconds: { return 0.25 })               //~ E0002
+pub flow second_term_return(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@latency(samples: if true { return 4 } else { 8 })            //~ E0002
+pub flow samples_in_a_branch(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// ---- the same forms that have a function around them are fine ----
+
+@latency(samples: lookahead(100))
+pub flow samples_calls_a_function(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@latency(samples: (fn(n: U32) -> U32 {
+  if n > 64 {
+    return 64
+  }
+  n
+}).(100))
+pub flow samples_holds_a_closure(x: F32 at sample) -> F32 at sample {
+  x
+}

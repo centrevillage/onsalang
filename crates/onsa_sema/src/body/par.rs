@@ -54,8 +54,8 @@ impl<'a> Checker<'a> {
             None => None,
         };
         let exp_elem = self.par_index(e, var.span, expected)?.1;
-        let ret = self.frames.last().unwrap().ret;
-        self.frames.push(Frame { ret, loop_depth: 0, par: true, exits: false });
+        let outer = self.frames.last().unwrap();
+        self.frames.push(Frame { ret: outer.ret, fn_: outer.fn_, loop_depth: 0, par: true, exits: false });
         let t = self.check_expr(*body, exp_elem);
         self.frames.pop();
         let t = t?;
@@ -114,9 +114,12 @@ impl<'a> Checker<'a> {
     /// The result type of the frame a `return` or a `?` leaves, after
     /// [`Self::within_par`]: the innermost, a function's or an anonymous
     /// function's (S-192), marked as left ([`BodyInfo::exits`]).
-    pub(crate) fn exit(&mut self) -> TyId {
+    pub(crate) fn exit(&mut self, span: Span, what: &str) -> R<TyId> {
         let f = self.frames.last_mut().unwrap();
+        if !f.fn_ {
+            return Err(self.err(Code::E0002, span, format!("`{what}` outside a function")));
+        }
         f.exits = true;
-        f.ret
+        Ok(f.ret)
     }
 }

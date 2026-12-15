@@ -46,6 +46,12 @@ mod to_sample;
 
 use checks::Branching;
 
+/// Whether the receiver and arguments are all constant, before the provisional `init`
+/// of a call (§11.3, S-1049).
+fn constant_args(joined: Option<Clock>) -> bool {
+    joined == Some(Clock::Const)
+}
+
 /// After type checking: the walk of the clocks, the state marking and the
 /// tables of the flow `id` (§11.2–§11.5). The diagnostic is the first in
 /// the order of the file of the walk, of the marking and of the error the
@@ -529,11 +535,12 @@ impl Walk<'_> {
     /// fault of its value that the rule of its clock rests on (E0805, not
     /// E0810: S-1133, [`Walk::fault`]).
     fn expr(&mut self, e: ExprId) -> Option<Clock> {
-        let c = self.rule(e);
+        let mut call_args = None;
+        let c = self.rule(e, &mut call_args);
         let c = match self.fault(e) {
             Some(f) => {
                 if self.checking() {
-                    self.report_fault(e, f);
+                    self.report_fault(e, f, call_args);
                 }
                 if matches!(f, checks::Fault::Alloc(_)) { Some(Clock::Error) } else { c }
             }
@@ -608,8 +615,9 @@ impl Walk<'_> {
         self.join(e, &ops)
     }
 
-    /// The rule of the clock of each form of expression (§11.3).
-    fn rule(&mut self, e: ExprId) -> Option<Clock> {
+    /// The rule of the clock of each form of expression (§11.3), keeping
+    /// the clock of the arguments of a function call for E0805.
+    fn rule(&mut self, e: ExprId, call_args: &mut Option<Clock>) -> Option<Clock> {
         let ast = self.ast;
         match &ast.expr(e).kind {
             ExprKind::Lit(_)
@@ -658,7 +666,7 @@ impl Walk<'_> {
             }
             ExprKind::Index { base, index } => self.join_of(e, [*base, *index]),
             ExprKind::Par { tilde, body, .. } => self.par(e, *tilde, *body),
-            ExprKind::Call { callee, args, .. } => self.call(e, *callee, args),
+            ExprKind::Call { callee, args, .. } => self.call(e, *callee, args, call_args),
         }
     }
 
@@ -822,7 +830,7 @@ impl Walk<'_> {
     }
 
     /// A call (§11.3, §11.4, §11.5).
-    fn call(&mut self, e: ExprId, callee: ExprId, args: &[Arg]) -> Option<Clock> {
+    fn call(&mut self, e: ExprId, callee: ExprId, args: &[Arg], call_args: &mut Option<Clock>) -> Option<Clock> {
         if let Some(&i) = self.calls.get(&e) {
             let cx = self.cx;
             return self.node(e, &cx.calls[i]);
@@ -839,16 +847,18 @@ impl Walk<'_> {
         let parts = receiver.into_iter().chain(args.iter().map(|x| x.expr));
         let (ops, partial) = self.bottoms(|w| parts.map(|x| (Some(x), w.expr(x))).collect::<Vec<Op>>());
         let r = self.join(e, &ops);
-        if let Some(Target::Fn { def, .. } | Target::Method { def, .. }) = target
-            && (self.signature_failed(*def) || !self.check_fn_call(e, *def, receiver.is_some(), (&ops, partial), r))
-        {
-            return Some(Clock::Error);
+        if let Some(Target::Fn { def, .. } | Target::Method { def, .. }) = target {
+            if self.signature_failed(*def) || !self.check_fn_call(e, *def, receiver.is_some(), (&ops, partial), r) {
+                return Some(Clock::Error);
+            }
+            *call_args = r;
         }
         match target {
             Some(Target::Variant { .. } | Target::Panic) => r,
             Some(Target::Value) => onsa_diag::internal::bug(self.span(e), "a call of a function value in a flow body"),
             // Provisional (W9-03 takes it off, §11.3 "定数のクロックの式"): a
             // call of constants alone is at `init` until they are evaluated.
+            _ if constant_args(r) => Some(Clock::Init),
             _ => self.join(e, &[(None, r), (None, Some(Clock::Init))]),
         }
     }

@@ -79,10 +79,12 @@ pub use info::{
 pub(crate) struct Stop;
 pub(crate) type R<T> = Result<T, Stop>;
 
-/// A function or closure body being checked, or the body of a `par`
+/// A function, closure or initializer being checked, or the body of a `par`
 /// outside a flow, which nothing leaves (§7: E0200, `body/par.rs`).
 pub(crate) struct Frame {
     pub(crate) ret: TyId,
+    /// Whether a function encloses this code (§6.6, S-890).
+    pub(crate) fn_: bool,
     pub(crate) loop_depth: u32,
     pub(crate) par: bool,
     /// A `return` or a `?` leaves it ([`BodyInfo::exits`]).

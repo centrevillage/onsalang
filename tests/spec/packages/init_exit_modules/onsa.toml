@@ -1,0 +1,3 @@
+[package]
+name = "init_exit_modules"
+edition = "2026"

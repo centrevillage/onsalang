@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.1", "§18.1"]
+
+// S-890 (W9-03 U3/t, spec §6.6): the `return` and the `?` in an initializer that has no function around it are the E0002 of the module
+// that declares it (consts.onsa), and the places that read the constants from another module have no error of their own: their
+// types are the declared types (§18.1). The initializers that read them, and the function, are fine here.
+
+use consts.{LIMIT, TRIED, Config}
+
+const READS: I32 = LIMIT + 1
+
+const READS_THE_TRIED: U32 = TRIED * 2
+
+pub fn reads(c: Config) -> I32 {
+  LIMIT + c.x
+}

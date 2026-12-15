@@ -34,6 +34,15 @@ fn shown(c: Clock, at: Span) -> String {
     grounded(c).shown(at)
 }
 
+/// S-1049: both an explicit `Alloc` and a call whose result needs it to drop.
+fn alloc_note(d: Diagnostic, call_args: Option<Clock>) -> Diagnostic {
+    if constant_args(call_args) {
+        d.with_rule("this call reads only constants, so you can move it into a `const` initializer, which may use `Alloc` (§6.6)")
+    } else {
+        d
+    }
+}
+
 /// The note of the E0815 of `sample_tick()` read at a `sample * N` of the
 /// caller (S-1218): the two flows that write its time at the ticks of a
 /// burst and copy it, of N = 2.
@@ -191,7 +200,7 @@ impl Walk<'_> {
     /// S-372: part of it read too, S-1151) or is Affine (S-1048 (b)).
     /// None when the diagnostic kept starts before it, which [`Self::report`]
     /// would keep: the note of the path of an E0810 walks the type.
-    pub(super) fn report_fault(&mut self, e: ExprId, f: Fault) {
+    pub(super) fn report_fault(&mut self, e: ExprId, f: Fault, call_args: Option<Clock>) {
         let span = self.ast.expr(e).span;
         if self.diag.as_ref().is_some_and(|d| Diagnostic::place_before(d.span, span, self.ast.bare())) {
             return;
@@ -201,8 +210,9 @@ impl Walk<'_> {
                 let msg = format!(
                     "{what} makes a value whose drop needs `Alloc`, which a flow body cannot use (§11.5, §12.2)"
                 );
-                Diagnostic::new(Stage::Flow, Code::E0805, span, msg)
-                    .with_rule("a flow uses no heap: make the value in an `rt fn` that returns a value that is Copy")
+                let d = Diagnostic::new(Stage::Flow, Code::E0805, span, msg)
+                    .with_rule("a flow uses no heap: make the value in an `rt fn` that returns a value that is Copy");
+                alloc_note(d, call_args)
             }
             Fault::Fn => {
                 let what = "the type of an expression of a flow body";
@@ -501,7 +511,11 @@ impl Walk<'_> {
         if !f.effects.effects().is_empty() {
             if check {
                 let msg = format!("`{name}` has effects; a flow calls effect-free functions only (§11.5)");
-                self.err(Code::E0805, span, msg);
+                let mut d = Diagnostic::new(Stage::Flow, Code::E0805, span, msg).with_found(self.src(span));
+                if f.effects.effects().len() == 1 && self.a.uses_alloc(&f.effects) {
+                    d = alloc_note(d, r);
+                }
+                self.report(d);
             }
             return false;
         }

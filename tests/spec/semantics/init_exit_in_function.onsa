@@ -1,0 +1,133 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§5.3", "§6.1", "§9.1", "§4.4"]
+
+// S-890 (W9-03 U3/t, spec §6.6): "初期化式の中の、それを含む関数（無名関数を含む）の無い `return` と `?` は E0002 である". The ones that
+// have a function around them are fine: an anonymous function that the initializer is (§5.3) or holds has its own `return` and `?`,
+// and so has a function that the initializer calls. The exits of the initializer itself are negative/init_exit_no_function.onsa. The
+// anonymous functions are the whole initializer of a constant of a function type, of a field default and of an associated constant.
+// The values are worked out by hand and are in the comments.
+
+fn half(n: U32) -> Option[U32] {
+  if n < 100 {
+    Some(n / 2)
+  } else {
+    None
+  }
+}
+
+fn parse(n: U32) -> Result[U32, U32] {
+  if n < 100 {
+    Ok(n)
+  } else {
+    Err(n)
+  }
+}
+
+fn early(x: I32) -> I32 {
+  if x > 1 {
+    return x * 3
+  }
+  0
+}
+
+fn tries(n: U32) -> Option[U32] {
+  let h = half(n)?
+  Some(h + 1)
+}
+
+// ---- an anonymous function that is the initializer ----
+
+// f(5) = 10, f(1) = 0
+const CLOSURE_RETURN: fn(I32) -> I32 = fn(x: I32) -> I32 {
+  if x > 1 {
+    return x * 2
+  }
+  0
+}
+
+// g(8) = Some(half(8) + 1) = Some(5); g(200) = None from the `?`
+const CLOSURE_TRY_OPTION: fn(U32) -> Option[U32] = fn(n: U32) -> Option[U32] {
+  let h = half(n)?
+  Some(h + 1)
+}
+
+// p(300) = Err(300) from the `?`; p(10) = Ok(20)
+const CLOSURE_TRY_RESULT: fn(U32) -> Result[U32, U32] = fn(n: U32) -> Result[U32, U32] {
+  let v = parse(n)?
+  Ok(v * 2)
+}
+
+// the anonymous function inside has its own `return`: inner(4) = 5, so outer(4) = 5; outer(0) = -1
+const CLOSURE_IN_CLOSURE: fn(I32) -> I32 = fn(x: I32) -> I32 {
+  let inner = fn(y: I32) -> I32 {
+    if y < 0 {
+      return 0
+    }
+    y + 1
+  }
+  if x > 0 {
+    return inner.(x)
+  }
+  -1
+}
+
+// ---- a constant that calls them, and a function that the initializer calls ----
+
+// 10 + 0
+const CALLS_THE_CLOSURE: I32 = CLOSURE_RETURN.(5) + CLOSURE_RETURN.(1)
+
+// early(5) = 15, early(1) = 0
+const CALLS_A_FUNCTION: I32 = early(5) + early(1)
+
+const CALLS_A_TRY: Option[U32] = tries(8)
+
+// ---- the default of a field, and an associated constant ----
+
+pub struct Config {
+  f: fn(I32) -> I32 = fn(x: I32) -> I32 {
+    if x > 1 {
+      return x + 1
+    }
+    0
+  },
+  g: fn(U32) -> Option[U32] = fn(n: U32) -> Option[U32] {
+    let h = half(n)?
+    Some(h)
+  },
+}
+
+impl Config {
+  const TRIPLE: fn(I32) -> I32 = fn(x: I32) -> I32 {
+    if x > 1 {
+      return x * 3
+    }
+    0
+  }
+}
+
+test "the exits of an anonymous function that is a const" {
+  assert CLOSURE_RETURN.(5) == 10
+  assert CLOSURE_RETURN.(1) == 0
+  assert CLOSURE_TRY_OPTION.(8).unwrap() == 5
+  assert match CLOSURE_TRY_OPTION.(200) { Some(_) => false, None => true }
+  assert match CLOSURE_TRY_RESULT.(10) { Ok(v) => v == 20, Err(_) => false }
+  assert match CLOSURE_TRY_RESULT.(300) { Ok(_) => false, Err(e) => e == 300 }
+  assert CLOSURE_IN_CLOSURE.(4) == 5
+  assert CLOSURE_IN_CLOSURE.(0) == -1
+}
+
+test "a const that calls them, and the exits of a function that it calls" {
+  assert CALLS_THE_CLOSURE == 10
+  assert CALLS_A_FUNCTION == 15
+  assert CALLS_A_TRY.unwrap() == 5
+}
+
+test "the exits of an anonymous function in a field default and in an associated const" {
+  let config = Config { ... }
+  assert config.f.(4) == 5
+  assert config.f.(1) == 0
+  assert config.g.(10).unwrap() == 5
+  assert Config.TRIPLE.(2) == 6
+}

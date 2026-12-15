@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
             StmtKind::Return(value) => {
                 // S-1302 (b): before an error of the types of its value.
                 self.within_par(stmt.span, false)?;
-                let ret = self.exit();
+                let ret = self.exit(stmt.span, "return")?;
                 match value.or(self.joined_value(s)) {
                     Some(v) => {
                         self.with_why("the result of the function".to_string(), ret, |ck| ck.check_expr(v, Some(ret)))?;
