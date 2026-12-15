@@ -221,7 +221,7 @@ fn const_inputs_supply_both_lengths_or_hold_both_reads() {
 }
 
 #[test]
-fn held_carries_needs_of_declarations_and_bodies_but_not_errors() {
+fn held_carries_needs_of_declarations_and_bodies_and_keeps_own_reads_on_error() {
     let a = check(
         "const MAX_DELAY: U32 = 2 + 2\n\
         struct Echo { buf: [F32; MAX_DELAY] }\n\
@@ -235,7 +235,7 @@ fn held_carries_needs_of_declarations_and_bodies_but_not_errors() {
     );
     let held = a.held();
     assert_eq!(a.needs.len(), 3);
-    for (name, key) in [("Echo", "MAX_DELAY"), ("total", "MAX_DELAY"), ("f", "M"), ("g", "M")] {
+    for (name, key) in [("Echo", "MAX_DELAY"), ("total", "MAX_DELAY"), ("f", "M"), ("g", "M"), ("mixed", "M")] {
         let id = def(&a, name);
         assert!(held.defs.contains(&id), "{name}");
         let keys = &held.keys[&id];
@@ -248,8 +248,8 @@ fn held_carries_needs_of_declarations_and_bodies_but_not_errors() {
     for name in ["bad", "mixed"] {
         let bad = def(&a, name);
         assert!(a.failures.failed(bad) && held.defs.contains(&bad));
-        assert!(!held.keys.contains_key(&bad));
     }
+    assert!(!held.keys.contains_key(&def(&a, "bad")));
 }
 
 #[test]

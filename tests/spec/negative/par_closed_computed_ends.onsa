@@ -1,0 +1,95 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§4.5", "§18.1"]
+
+// W9-12 B4/tfix: an end of the closed range `a ..= b` in the header of a `par~` that is a computed constant expression (a sum, a difference, a product of constants) is a constant expression
+// of the grammar, computed at compile time, and the range has `b - a + 1` replicas (§11.5: "`par~ i in a ..= b { e }` は `N = b - a + 1` 個並べる"; §4.5: "値はコンパイル時に評価し、型は評価した値で比べる").
+// `N` is 3. The count is seen in the type of the result: `N - 2 ..= N + 1` is 1 ..= 4, four replicas, `0 ..= N + 1` is five, `N - 1 ..= 4` is three and `2 ..= N * 1` is two, and the type of
+// another length is E0401. A range with the end before the start (`a ..= b` needs `a <= b`, §11.5) is E0808 where the ends are computed too (`N + 1 ..= N - 2` is 4 ..= 1). One error per
+// flow (§18.1). This file was par_closed_computed_ends_e0200.onsa, the computed ends being E0200 until W9-12 B4 (before that range_inclusive_par_e0200.onsa, the closed range itself being E0200
+// until W7-14; the values of the accepted closed ranges are in flow_semantics/par_closed_edges.onsa, par_closed_forms.onsa and flow_semantics/flow_const_computed_sizes.onsa).
+
+const N: U32 = 3
+
+// ---------------------------------------------------------------- the counts of the replicas
+
+pub flow sums_in_both_ends(x: F32 at sample) -> [F32; 4] at sample {
+  par i in N - 2 ..= N + 1 {
+    x * F32.round_from(i)
+  }
+}
+
+pub flow computed_upper_end(x: F32 at sample) -> [F32; 5] at sample {
+  par i in 0 ..= N + 1 {
+    x * F32.round_from(i)
+  }
+}
+
+pub flow computed_lower_end(x: F32 at sample) -> [F32; 3] at sample {
+  par i in N - 1 ..= 4 {
+    x * F32.round_from(i)
+  }
+}
+
+pub flow computed_end_bound_by_let(x: F32 at sample) -> [F32; 2] at sample {
+  let rows = par i in 2 ..= N * 1 {
+    x + F32.round_from(i)
+  }
+  rows
+}
+
+pub flow computed_ends_of_a_par_tilde(x: F32 at sample) -> [F32; 4] at sample {
+  par~ i in N - 2 ..= N + 1 {
+    prev~(x * F32.round_from(i))
+  }
+}
+
+// ---------------------------------------------------------------- the type of another count
+
+pub flow sums_in_both_ends_are_not_three(x: F32 at sample) -> [F32; 3] at sample {
+  par i in N - 2 ..= N + 1 {                          //~ E0401
+    x * F32.round_from(i)
+  }
+}
+
+pub flow computed_upper_end_is_not_four(x: F32 at sample) -> [F32; 4] at sample {
+  par i in 0 ..= N + 1 {                              //~ E0401
+    x * F32.round_from(i)
+  }
+}
+
+pub flow computed_lower_end_is_not_four(x: F32 at sample) -> [F32; 4] at sample {
+  par i in N - 1 ..= 4 {                              //~ E0401
+    x * F32.round_from(i)
+  }
+}
+
+pub flow computed_end_bound_by_let_is_not_three(x: F32 at sample) -> [F32; 3] at sample {
+  let rows = par i in 2 ..= N * 1 {
+    x + F32.round_from(i)
+  }
+  rows                                                //~ E0401
+}
+
+// ---------------------------------------------------------------- the end before the start
+
+pub flow computed_ends_reversed(x: F32 at sample) -> F32 at sample {
+  let ys = par i in N + 1 ..= N - 2 {                 //~ E0808
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow computed_start_past_the_end(x: F32 at sample) -> F32 at sample {
+  let ys = par i in N * 2 ..= N {                     //~ E0808
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow computed_end_before_a_literal_start(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 5 ..= N + 1 {                    //~ E0808
+    prev~(x * F32.round_from(i))
+  }
+  ys[0]
+}

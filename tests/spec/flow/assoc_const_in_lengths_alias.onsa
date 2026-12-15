@@ -6,7 +6,7 @@
 // const parameter alone (`CAP = N`), is a constant expression with the value of the argument in the places of a flow
 // (§4.5: "`I32.BITS` のような型引数の決まった型（別名を含む）の関連定数"): `R4.CAP` is 4 as the length of `delay~`, the
 // maximum of `vdelay~`, an end of a `par~`, the repeat and the annotation of a flow body, and the type of an input. The
-// array in the annotation has 4 elements, which the repeat with the literal 4 meets (the same type). No diagnostic. Today these are E0200 (a computed constant).
+// array in the annotation has 4 elements, which the repeat with the literal 4 meets (the same type). No diagnostic.
 
 pub struct Rg[T, const N: U32] {
   a: [T; N],

@@ -192,15 +192,6 @@ impl<'p> Sema<'p> {
             Ok((crate::constarg::ConstU32::Param(_), _)) => {
                 onsa_diag::internal::bug(Some(cx.ast.expr(n).span), "a const parameter in the heading of a flow")
             }
-            // In its own words, of the N (§4.5: as the array lengths).
-            Err(crate::constarg::ConstErr::Uncomputed(_)) => {
-                let span = cx.ast.expr(n).span;
-                self.report(
-                    cx.def,
-                    Feature::DerivedClockNExprs.diagnostic(Stage::Names, span, &[]).with_found(src(cx, span)),
-                );
-                return None;
-            }
             Err(e) => {
                 self.const_error(cx.def, e);
                 return None;

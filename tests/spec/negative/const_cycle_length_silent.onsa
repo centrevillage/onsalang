@@ -4,8 +4,8 @@
 
 // W9-03 U2b/t, S-173 (A′) (spec §6.6: "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）"). An array length in a type that reads a constant of a cycle
 // through a function has no diagnostic of its own: the cycle is the one E0312 at the constant, and the length is an error value, in the type of a function, of a field, of an alias and of a
-// `let`; the repeat count of an array literal is the same. This version does not compute the length that a function computes (E0200 `ComputedArrayLengths`, a constant that is no failure
-// too, until W9-12), so the case passes when that work is done as well; what §6.6 says does not depend on the version.
+// `let`; the repeat count of an array literal is the same. A constant computed by a function can be used by name as a length (§4.5).
+// Here the cycle prevents its evaluation (§6.6).
 
 const DIRECT: U32 = reads_direct()   //~ E0312
 

@@ -188,7 +188,7 @@ pub(crate) struct Lowerer<'a> {
     closure_work: Vec<(body::Literal, FnId)>,
     worklist: Vec<(DefId, Vec<GenericArg>, FnId)>,
     type_ids: HashMap<(DefId, Vec<GenericArg>), TypeId>,
-    /// The reverse of `type_ids`: the state type of a flow has no row.
+    /// The reverse of `type_ids`, including the declared State of a flow.
     type_defs: HashMap<TypeId, (DefId, Vec<GenericArg>)>,
     const_ids: HashMap<(DefId, Vec<GenericArg>), ConstId>,
     /// The measure (§4.4) of each instance of a type with arguments.

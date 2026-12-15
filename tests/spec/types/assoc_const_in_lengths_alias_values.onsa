@@ -7,7 +7,7 @@
 // const parameter alone (`CAP = N`), is a constant expression with the value of the argument: `R4.CAP` is 4 as a length
 // (§4.5: "`I32.BITS` のような型引数の決まった型（別名を含む）の関連定数"; §4.4: the alias decides the arguments). The
 // types `[F32; R4.CAP]` and `[F32; 4]` are the same type (§4.5: "型は評価した値で比べる"), which the functions below
-// show by their calls being accepted and their values. Today `R4.CAP` is E0200 (a computed constant). Every value is
+// show by their calls being accepted and their values. Every value is
 // worked out by hand from the arguments of the alias. The places are the signature (argument, return, field, alias,
 // type of a `const`), the body (annotation, repeat) and the const argument of a type; the length of a flow is in
 // flow/assoc_const_in_lengths_alias.onsa.

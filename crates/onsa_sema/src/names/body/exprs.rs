@@ -151,7 +151,10 @@ impl Walker<'_> {
         self.in_const = false;
         r?;
         match std::mem::take(&mut self.const_held) {
-            true => Err(self.fail(Fail::Held)),
+            true => {
+                self.out.held.insert(e);
+                Err(self.fail(Fail::Held))
+            }
             false => Ok(()),
         }
     }

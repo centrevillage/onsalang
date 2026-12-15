@@ -308,16 +308,13 @@ impl<'p> Sema<'p> {
         Some(Some(foreign::report(RowId::RateAsType, cx.text, whole, vec![Fix::new(title, edits)])))
     }
 
-    fn const_reader(&self, by: DefId) -> Option<(DefId, crate::Through)> {
-        if matches!(self.a.def(by).kind, DefKind::Flow(_)) {
-            return None;
-        }
+    fn const_reader(&self, by: DefId) -> (DefId, crate::Through) {
         let declaration = !self.flat.is_empty()
             && matches!(
                 self.a.def(by).kind,
                 DefKind::Const(_) | DefKind::Struct(_) | DefKind::Enum(_) | DefKind::Alias(_)
             );
-        Some((by, if declaration { crate::Through::Declaration } else { crate::Through::Use }))
+        (by, if declaration { crate::Through::Declaration } else { crate::Through::Use })
     }
 
     /// One type argument (S-24). `expect_const`: `Some(true)` for a `const`
@@ -365,9 +362,7 @@ impl<'p> Sema<'p> {
                 // whatever its value reads as, held as its error is.
                 let named = match named {
                     _ if args.is_empty() => named,
-                    Ok(_) | Err(crate::constarg::ConstErr::Uncomputed(_)) => {
-                        Err(self.not_a_const_arg(cx, te.span).into())
-                    }
+                    Ok(_) => Err(self.not_a_const_arg(cx, te.span).into()),
                     Err(crate::constarg::ConstErr::OfOwner(o, _)) => {
                         Err(crate::constarg::ConstErr::OfOwner(o, Box::new(self.not_a_const_arg(cx, te.span).into())))
                     }
@@ -596,7 +591,7 @@ impl<'p> Sema<'p> {
             text: cx.text,
             names: &names.names,
         };
-        let r = crate::constarg::expr(self.a, &rcx, e);
+        let r = crate::constarg::expr(self.a, &rcx, e, None);
         names.names.all_reported(matches!(r, Ok(_) | Err(ConstErr::Unknown)), "the reader");
         r
     }
@@ -650,7 +645,7 @@ impl<'p> Sema<'p> {
         match e {
             ConstErr::OfOwner(owner, e) if !self.flat.is_empty() => self.held_consts.push((def, owner, *e)),
             ConstErr::OfOwner(_, e) => self.const_error(def, *e),
-            ConstErr::Report(d) | ConstErr::Uncomputed(d) => self.report(def, d),
+            ConstErr::Report(d) => self.report(def, d),
             // What a body reads and the check does not (§18.1, S-690), as `const_len`.
             ConstErr::Unknown if self.flat.is_empty() => _ = self.a.read_held.insert(def),
             ConstErr::Unknown => {}

@@ -105,14 +105,10 @@ pub(crate) enum ConstU32 {
 pub(crate) enum ConstErr {
     /// A diagnostic for the caller to report.
     Report(Diagnostic),
-    /// A constant expression whose value this version does not compute (a
-    /// `const` computed by an expression, `I32.BITS`): the diagnostic of the
-    /// array lengths, for the caller to report or to say in its own words.
-    Uncomputed(Diagnostic),
     /// No value because its unit failed or its name was held as an error.
     /// Its users get no diagnostic for it (§18.1, R-71).
     Unknown,
-    /// An error (`Report`, `Uncomputed`) of a constant of the items `owners`
+    /// An error of a constant of the items `owners`
     /// (`impl`s), or of a node over such constants, which an error of one of
     /// their headings holds back (§18.1, S-304): a signature reports it once
     /// the headings are judged; a body knows them ([`unread`]), and reads the
@@ -125,7 +121,6 @@ pub(crate) enum ConstErr {
 #[derive(Debug)]
 pub(crate) enum Unheld {
     Report(Diagnostic),
-    Uncomputed(Diagnostic),
     Unknown,
 }
 
@@ -134,7 +129,6 @@ impl ConstErr {
     pub(crate) fn unheld(self) -> Unheld {
         match self {
             ConstErr::Report(d) => Unheld::Report(d),
-            ConstErr::Uncomputed(d) => Unheld::Uncomputed(d),
             ConstErr::Unknown => Unheld::Unknown,
             ConstErr::OfOwner(_, e) => e.unheld(),
         }
@@ -152,8 +146,7 @@ impl From<Diagnostic> for ConstErr {
 /// (a body's, or [`crate::names::body::const_names`]'; §15.1, D-15): of its
 /// names, its chains held as an error and its type arguments.
 pub(crate) struct ConstCx<'r> {
-    /// None for a flow reader. B4 で外す。
-    pub reader: Option<(DefId, Through)>,
+    pub reader: (DefId, Through),
     pub m: ModId,
     pub ast: &'r Ast,
     pub text: &'r str,
@@ -165,9 +158,25 @@ pub(crate) struct ConstCx<'r> {
 /// the signatures, the bodies and the flows, from the records of their names
 /// (§4.5). `Ok((value, constant))`: `constant` is the `const` item that a
 /// constant expression of one name (in parentheses too) denotes.
-pub(crate) fn expr(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<(ConstU32, Option<DefId>), ConstErr> {
-    let got = node(a, cx, e)?;
+pub(crate) fn expr(
+    a: &mut Analysis,
+    cx: &ConstCx,
+    e: ExprId,
+    body: Option<&mut crate::BodyInfo>,
+) -> Result<(ConstU32, Option<DefId>), ConstErr> {
+    let got = node(a, cx, e, body)?;
     finish(got)
+}
+
+impl crate::BodyInfo {
+    /// Keep the types and targets of the operands as well as the whole
+    /// expression. The flow reference evaluator does the arithmetic itself.
+    pub(crate) fn record_const(&mut self, e: ExprId, ty: TyId, constant: Option<DefId>) {
+        self.expr_types.insert(e, ty);
+        if let Some(def) = constant {
+            self.targets.insert(e, crate::Target::Const { def, of: None, inst: None });
+        }
+    }
 }
 
 /// A const argument written as a path (`Ring[F32, N]`, `G[T.BITS]`), from
@@ -175,7 +184,7 @@ pub(crate) fn expr(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<(ConstU3
 /// when it is held as an error), as [`expr`] reads a chain of names.
 pub(crate) fn path(
     a: &mut Analysis,
-    reader: Option<(DefId, Through)>,
+    reader: (DefId, Through),
     at: (ModId, &Ast, &str),
     records: Option<&[PathRes]>,
     path: &Path,
@@ -194,9 +203,6 @@ enum Got {
     /// The error type: a name held as an error, a constant of a failed unit
     /// in it (§18.1). The nodes above it report nothing.
     Unknown,
-    /// A constant whose value this version does not compute (its error,
-    /// held as of its `impl` too).
-    Uncomputed(ConstErr),
 }
 
 impl Got {
@@ -205,7 +211,7 @@ impl Got {
     fn owners(&self, a: &Analysis) -> Vec<DefId> {
         match self {
             Got::Val(_, Some(d), _) => a.def(*d).owner.into_iter().collect(),
-            Got::Val(_, None, os) | Got::Uncomputed(ConstErr::OfOwner(os, _)) => os.clone(),
+            Got::Val(_, None, os) => os.clone(),
             _ => Vec::new(),
         }
     }
@@ -221,17 +227,12 @@ fn finish(got: Got) -> Result<(ConstU32, Option<DefId>), ConstErr> {
     match got {
         Got::Val(v, d, _) => Ok((v, d)),
         Got::Unknown => Err(ConstErr::Unknown),
-        Got::Uncomputed(e) => Err(e),
     }
 }
 
 /// [`Got`] of what a leaf reads as (an error to report is `Err`).
 fn settle(r: Result<Got, ConstErr>) -> Result<Got, ConstErr> {
     match r {
-        Err(e @ ConstErr::Uncomputed(_)) => Ok(Got::Uncomputed(e)),
-        Err(ConstErr::OfOwner(o, e)) if matches!(*e, ConstErr::Uncomputed(_)) => {
-            Ok(Got::Uncomputed(ConstErr::OfOwner(o, e)))
-        }
         Err(ConstErr::Unknown) => Ok(Got::Unknown),
         r => r,
     }
@@ -242,7 +243,7 @@ fn settle(r: Result<Got, ConstErr>) -> Result<Got, ConstErr> {
 /// read by their type, and the nodes by the grammar (S-966): a node outside
 /// it is E0417 whatever is in it, whose names the names stage does not read
 /// (S-989). The grammar is the syntax's ([`Ast::const_form`]).
-fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
+fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId, mut body: Option<&mut crate::BodyInfo>) -> Result<Got, ConstErr> {
     let expr = cx.ast.expr(e);
     let shown = || expr.span.text_in(cx.text).to_string();
     // A prefix `-` before a numeric literal, whatever its value (S-228).
@@ -263,12 +264,13 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
             settle(chain(a, cx.reader, (cx.m, cx.ast, cx.text), &records, c.names.len(), at))
         }
         // `U32` has no prefix `-` (§3.4, S-228), but of the error type.
-        ConstForm::Neg(x) => match node(a, cx, x)? {
+        ConstForm::Neg(x) => match node(a, cx, x, body)? {
             Got::Unknown => Ok(Got::Unknown),
             x => Err(held(x.owners(a), no_negative(shown(), expr.span).into())),
         },
         ConstForm::Arith(op, lhs, rhs) => {
-            let (l, r) = (node(a, cx, lhs)?, node(a, cx, rhs)?);
+            let l = node(a, cx, lhs, body.as_deref_mut())?;
+            let r = node(a, cx, rhs, body.as_deref_mut())?;
             let owners = [l.owners(a), r.owners(a)].concat();
             match (l, r) {
                 (Got::Unknown, _) | (_, Got::Unknown) => Ok(Got::Unknown),
@@ -277,13 +279,12 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
                     owners,
                     value_not_constant(shown(), "an operation on a const parameter", expr.span).into(),
                 )),
-                // Flow readers still defer the whole operation until B4.
-                _ if cx.reader.is_none() => {
-                    let d = onsa_diag::unsupported::Feature::ArrayLengthExprs.diagnostic(Stage::Types, expr.span, &[]);
-                    Ok(Got::Uncomputed(held(owners, ConstErr::Uncomputed(d))))
-                }
-                (u @ Got::Uncomputed(_), _) | (_, u @ Got::Uncomputed(_)) => Ok(u),
-                (Got::Val(ConstU32::Value(x), ..), Got::Val(ConstU32::Value(y), ..)) => {
+                (Got::Val(ConstU32::Value(x), dx, _), Got::Val(ConstU32::Value(y), dy, _)) => {
+                    if let Some(body) = body {
+                        let ty = a.types.int(IntKind::U32);
+                        body.record_const(lhs, ty, dx);
+                        body.record_const(rhs, ty, dy);
+                    }
                     match crate::int_ops::checked(op, IntKind::U32, x.into(), y.into()) {
                         Ok(v) => Ok(Got::Val(ConstU32::Value(v as u32), None, owners)),
                         Err(p) => {
@@ -335,7 +336,7 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
 /// names stage passes (its E0308).
 fn chain(
     a: &mut Analysis,
-    reader: Option<(DefId, Through)>,
+    reader: (DefId, Through),
     (m, ast, text): (ModId, &Ast, &str),
     records: &[PathRes],
     len: usize,
@@ -424,7 +425,7 @@ fn int_literal(value: u64, shown: String, span: Span) -> Result<Got, Diagnostic>
 /// ([`impl_args`]; `head` is the first name).
 pub(crate) fn of_entity(
     a: &mut Analysis,
-    reader: Option<(DefId, Through)>,
+    reader: (DefId, Through),
     (m, ast, text): (ModId, &Ast, &str),
     (entity, owner): (Entity, Option<TyId>),
     (head, span): (&str, Span),
@@ -439,7 +440,7 @@ pub(crate) fn of_entity(
         return Err(ConstErr::Unknown);
     }
     value_of(a, reader, (m, ast), (d, &def, c), owner, (head, found, span)).map_err(|e| match (e, def.owner) {
-        (e @ (ConstErr::Report(_) | ConstErr::Uncomputed(_)), Some(o)) => ConstErr::OfOwner(vec![o], Box::new(e)),
+        (e @ ConstErr::Report(_), Some(o)) => ConstErr::OfOwner(vec![o], Box::new(e)),
         (e, _) => e,
     })
 }
@@ -456,7 +457,7 @@ pub(crate) fn unread(a: &Analysis, d: DefId) -> bool {
 /// [`of_entity`] of the constant `d` (`def`, `c`), whose value is read.
 fn value_of(
     a: &mut Analysis,
-    reader: Option<(DefId, Through)>,
+    reader: (DefId, Through),
     (m, ast): (ModId, &Ast),
     (d, def, c): (DefId, &crate::def::Def, &crate::def::ConstDef),
     owner: Option<TyId>,
@@ -503,7 +504,7 @@ fn value_of(
 /// failed read both hold their users back (§18.1).
 fn read_value(
     a: &mut Analysis,
-    reader: Option<(DefId, Through)>,
+    reader: (DefId, Through),
     def: DefId,
     args: &[TyId],
     literal: Option<u64>,
@@ -522,11 +523,7 @@ fn read_value(
             .into()
         });
     }
-    let Some((by, through)) = reader else {
-        return Err(ConstErr::Uncomputed(
-            onsa_diag::unsupported::Feature::ComputedArrayLengths.diagnostic(Stage::Types, span, &[]).with_found(found),
-        ));
-    };
+    let (by, through) = reader;
     let key = ConstKey { def, args: args.iter().map(|&t| TyKey::of(&a.types, t, span)).collect() };
     match a.inputs.get(&key) {
         Some(Given::U32(v)) => {

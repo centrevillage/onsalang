@@ -473,18 +473,13 @@ impl<'a> Checker<'a> {
         match self.const_expr(len) {
             Ok((value, constant)) => {
                 let u32 = self.u32();
-                self.record(len, u32);
+                self.info.record_const(len, u32, constant);
                 match value {
-                    crate::constarg::ConstU32::Value(v) => {
-                        if let Some(d) = constant {
-                            self.info.targets.insert(len, Target::Const { def: d, of: None, inst: None });
-                        }
-                        Ok(Some(Len::Const(v)))
-                    }
+                    crate::constarg::ConstU32::Value(v) => Ok(Some(Len::Const(v))),
                     crate::constarg::ConstU32::Param(i) => Ok(Some(Len::Param(i))),
                 }
             }
-            Err(Unheld::Report(d) | Unheld::Uncomputed(d)) => Err(self.diag(d)),
+            Err(Unheld::Report(d)) => Err(self.diag(d)),
             // A constant whose value was not read (S-59) or a name held as an
             // error: no diagnostic, and the check goes on (§18.1, S-690).
             Err(Unheld::Unknown) => {
@@ -501,13 +496,13 @@ impl<'a> Checker<'a> {
     /// knows the errors of the headings ([`crate::constarg::ConstErr::unheld`]).
     pub(crate) fn const_expr(&mut self, e: ExprId) -> Result<(crate::constarg::ConstU32, Option<DefId>), Unheld> {
         let cx = crate::constarg::ConstCx {
-            reader: self.flow.is_none().then_some((self.def, crate::Through::Use)),
+            reader: (self.def, crate::Through::Use),
             m: self.m,
             ast: self.ast,
             text: self.text,
             names: &self.names,
         };
-        crate::constarg::expr(self.a, &cx, e).map_err(crate::constarg::ConstErr::unheld)
+        crate::constarg::expr(self.a, &cx, e, Some(&mut self.info)).map_err(crate::constarg::ConstErr::unheld)
     }
 
     /// The struct literal `e` (§4.4). An alias of the error type is no

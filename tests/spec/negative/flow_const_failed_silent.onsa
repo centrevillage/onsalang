@@ -1,0 +1,209 @@
+// onsa.toml
+// [test]
+// spec = ["§18.1", "§4.5", "§6.6", "§11.4", "§11.5", "§11.9", "§11.3"]
+
+// W9-12 B4/t, R-500 (1), R-510. A constant whose own unit fails at the stage of the names or of the types (E0302 a name that is not found, in the initializer or in the declared type;
+// E0401 an initializer that is not a `U32`; E0312 two constants that read each other) has no value, and a size of a flow that reads it has no diagnostic of its own
+// (§18.1: "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"; §6.6: "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）"; §4.5).
+// The only diagnostics are the ones of the failed constants, each once at its own unit (a marker each), however many sizes read it: no E0200, no error of the flow stage (E0807, E0808 and the
+// errors of the clock of a modifier) and no internal error. The sizes are the places of §4.5: the length of a delay and the maximum of a `vdelay~`, the ends of a `par` and a `par~`, the N of a modifier,
+// and the N of a derived clock in an expression and in the declaration of a port. A constant that only reads a failed one (`READS_BAD`) is as failed as the one that it reads, and so is an expression of
+// it (`BAD + 1`). The associated constants of an `impl` are read the same way (`Tone.BAD`). A constant of another type that is fine (`WRONG_INT`) is the contrast: that size has its own error (E0401).
+// The failures of the evaluation (E0419 of an initializer, E0312 through a function) are a later stage and so another file: flow_const_eval_failed.onsa (§18.1).
+
+const GOOD: U32 = 4
+
+const BAD: U32 = true //~ E0401
+
+const FLOATY: U32 = 1.5 //~ E0401
+
+const NAMELESS: U32 = zz //~ E0302
+
+const WRONG_NAME: Nope = 3 //~ E0302
+
+const READS_BAD: U32 = BAD
+
+const READS_THE_READER: U32 = READS_BAD * 2
+
+const CYC_A: U32 = CYC_B //~ E0312
+const CYC_B: U32 = CYC_A
+
+const WRONG_INT: I32 = 4
+
+fn lost(a: Nope) -> U32 { //~ E0302
+  1
+}
+
+const FROM_A_LOST_FUNCTION: U32 = lost(1)
+
+pub struct Tone {
+  a: F32,
+}
+
+impl Tone {
+  const BAD: U32 = true    //~ E0401
+  const NAMELESS: U32 = zz //~ E0302
+}
+
+flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+flow thru(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// ---------------------------------------------------------------- the length of a delay
+
+pub flow delay_of_a_failed_type(x: F32 at sample) -> F32 at sample {
+  delay~(x, BAD)
+}
+
+pub flow delay_of_a_float(x: F32 at sample) -> F32 at sample {
+  delay~(x, FLOATY, 0.5)
+}
+
+pub flow delay_of_a_failed_name(x: F32 at sample) -> F32 at sample {
+  delay~(x, NAMELESS)
+}
+
+pub flow delay_of_a_failed_declared_type(x: F32 at sample) -> F32 at sample {
+  delay~(x, WRONG_NAME)
+}
+
+pub flow delay_of_a_reader(x: F32 at sample) -> F32 at sample {
+  delay~(x, READS_BAD)
+}
+
+pub flow delay_of_the_reader_of_a_reader(x: F32 at sample) -> F32 at sample {
+  delay~(x, READS_THE_READER)
+}
+
+pub flow delay_of_an_operation_on_a_failed_one(x: F32 at sample) -> F32 at sample {
+  delay~(x, BAD + 1)
+}
+
+pub flow delay_of_a_cycle(x: F32 at sample) -> F32 at sample {
+  delay~(x, CYC_A)
+}
+
+pub flow delay_of_the_other_of_a_cycle(x: F32 at sample) -> F32 at sample {
+  delay~(x, CYC_B - 1)
+}
+
+pub flow delay_of_a_lost_function(x: F32 at sample) -> F32 at sample {
+  delay~(x, FROM_A_LOST_FUNCTION)
+}
+
+pub flow delay_of_an_associated_constant(x: F32 at sample) -> F32 at sample {
+  delay~(x, Tone.BAD)
+}
+
+pub flow delay_of_a_failed_associated_name(x: F32 at sample) -> F32 at sample {
+  delay~(x, Tone.NAMELESS)
+}
+
+// ---------------------------------------------------------------- the maximum of a vdelay
+
+pub flow vdelay_of_a_reader(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, READS_BAD)
+}
+
+pub flow vdelay_of_a_cycle(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, CYC_B, 0.5)
+}
+
+// ---------------------------------------------------------------- the ends of a par and a par~
+
+pub flow par_end_of_a_failed_type(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< BAD {
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_start_of_a_failed_associated_name(x: F32 at sample) -> F32 at sample {
+  let ys = par i in Tone.NAMELESS ..< 8 {
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_tilde_end_of_a_cycle(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< CYC_A {
+    prev~(x * F32.round_from(i))
+  }
+  ys[0]
+}
+
+pub flow par_closed_end_of_a_reader(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..= READS_THE_READER {
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_tilde_end_of_a_failed_function(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< FROM_A_LOST_FUNCTION {
+    prev~(x)
+  }
+  ys[0]
+}
+
+// ---------------------------------------------------------------- the N of a modifier
+
+pub flow down_of_a_reader(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(READS_BAD) at sample
+}
+
+pub flow up_of_a_cycle(x: F32 at sample) -> F32 at sample {
+  thru~(x).up~(CYC_A).down~(2)
+}
+
+pub flow down_of_an_associated_constant(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(Tone.BAD) at sample
+}
+
+// ---------------------------------------------------------------- the N of a derived clock
+
+pub flow clock_of_a_failed_type(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / BAD)
+  a at sample
+}
+
+pub flow clock_of_a_cycle(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / CYC_A)
+  a at sample
+}
+
+pub flow clock_of_an_operation_on_a_failed_one(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / (NAMELESS * 2))
+  a at sample
+}
+
+flow slow_input_of_a_reader(x: F32 at (sample / READS_BAD)) -> F32 at sample {
+  x at sample
+}
+
+flow slow_output_of_a_cycle(p: F32 at block) -> F32 at (sample / CYC_B) {
+  p at (sample / 2)
+}
+
+// ---------------------------------------------------------------- the same sizes in a flow that calls them, and the contrast
+
+pub flow calls_the_flows(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  delay_of_a_reader~(x) + vdelay_of_a_cycle~(x, d)
+}
+
+pub flow good_sizes(x: F32 at sample, p: F32 at block) -> F32 at sample {
+  let a = delay~(x, GOOD)
+  let ys = par i in 0 ..< GOOD {
+    x * F32.round_from(i)
+  }
+  let b = p at (sample / GOOD)
+  a + ys[0] + (b at sample)
+}
+
+pub flow delay_of_a_constant_of_another_type(x: F32 at sample) -> F32 at sample {
+  delay~(x, WRONG_INT) //~ E0401
+}

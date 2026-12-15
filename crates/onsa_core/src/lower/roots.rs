@@ -19,7 +19,9 @@ impl Lowerer<'_> {
     /// Some dependencies (field defaults, closed type arguments) are
     /// known only here. As with a stopped unit, discard all placeholders.
     pub(super) fn available(&mut self, d: DefId, span: Span) -> R<()> {
-        if self.held.is_some_and(|h| h.defs.contains(&d)) {
+        let Some(held) = self.held else { return Ok(()) };
+        let d = self.a.generating_flow(d).unwrap_or(d);
+        if held.defs.contains(&d) {
             self.blocked.push(d);
             return Err(stopped(span));
         }

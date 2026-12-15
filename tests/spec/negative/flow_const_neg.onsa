@@ -7,7 +7,7 @@
 // written (S-228): the same rule as an array length and a const argument. E0808 is only for a value
 // out of range (`N = 0`, an empty `par` range, S-132). One error per flow (P-01). The syntax of the
 // flows is the final one (§11.2). The evaluation of an arithmetic expression (`ONE - 2`, which
-// overflows: E0419) is flow_const_neg_until_w9_03.onsa.
+// overflows: E0419) is flow_const_overflow.onsa.
 
 const ONE: U32 = 1
 const TWO: U32 = 2

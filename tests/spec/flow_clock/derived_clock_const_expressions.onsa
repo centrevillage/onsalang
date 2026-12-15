@@ -4,9 +4,9 @@
 
 // The N of a derived clock is a constant expression (§4.5, S-1077, S-1078), so it may be an arithmetic expression of constants
 // (`(sample / (K * 2))`): the value is the ratio (`K * 2` is 8, the same clock as `(sample / 8)`), and it is checked as the N of
-// a literal is (E0808 for a value that is not a power of two that is 2 or more). This version does not compute the value of a
-// constant expression of a flow (E0200, `FlowConstExprs`, W9-03: flow_delay_const_expression_w9_03.onsa), so the cases wait
-// for it. One error per flow.
+// a literal is (E0808 for a value that is not a power of two that is 2 or more). The value is computed at compile time (§4.5, §11.3: "同じ比は値で比べる"), so the first two flows are fine (`(sample / (K * 2))`
+// and `(sample / 8)` are the same clock, which `a + b` needs). One error per flow. The N that a function computes and the N in the declaration of a port are
+// flow_const_computed_range.onsa and flow_const_computed_sizes.onsa.
 
 const K: U32 = 4
 const TWO: U32 = 2

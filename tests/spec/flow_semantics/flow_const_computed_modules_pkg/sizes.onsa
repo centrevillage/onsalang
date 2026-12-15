@@ -1,0 +1,13 @@
+// The sizes of a module (W9-12 B4/t): a constant that a function computes, and a flow that has it as the length of a delay.
+
+const BASE: U32 = 2
+
+fn taps() -> U32 {
+  BASE + 1
+}
+
+pub const TAPS: U32 = taps()
+
+pub flow echo(x: F32 at sample) -> F32 at sample {
+  delay~(x, TAPS)
+}

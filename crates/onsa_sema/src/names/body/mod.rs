@@ -183,7 +183,9 @@ pub(crate) struct BodyNames {
     pub read_unread: bool,
     /// The chains held as an error (§18.1, S-692), at the node the walk
     /// read them at: the uses of a name of E0304 or E0305, which get no
-    /// diagnostic. Every other node with no record is a form whose names the
+    /// diagnostic. Also the constant expression where such a chain
+    /// stopped the walk, so a flow can stop at it too (§18.1).
+    /// Every other node with no record is a form whose names the
     /// walk does not read (a field of what is no name, `f().x`).
     pub held: HashSet<ExprId>,
 }

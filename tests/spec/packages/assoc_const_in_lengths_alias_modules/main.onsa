@@ -7,7 +7,7 @@
 // the arguments, whose value is the const parameter alone (`CAP = N`), is a constant expression with the value of the
 // argument (§4.5): `R4.CAP` of an alias of this module is 4, and an alias of the other module (`shapes.R8`, taken by
 // the `use`) is 8. The places are the signature, the body and the const argument of a type. The types `[F32; R4.CAP]`
-// and `[F32; 4]` are the same type. No diagnostic. Today these are E0200 (a computed constant). The values are
+// and `[F32; 4]` are the same type. No diagnostic. The values are
 // worked out by hand from the arguments of the aliases.
 use shapes.{R8, Ring, Rg}
 

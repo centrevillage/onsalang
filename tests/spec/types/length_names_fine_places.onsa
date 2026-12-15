@@ -9,8 +9,7 @@
 // 比べる"): the heading of an item (a parameter, a result, a field), the annotation and the repeat `[x; N]` of a body, and
 // the places of a flow body (the length of `delay~` and `vdelay~`, the ends of a `par~`, the repeat). A name resolved once
 // for every place must give the same constant in all of them, so the tests read the length back (`len()`) where it is
-// written in a heading, and the flow is only checked. The computed lengths (`K * 2`) are in array_length_operations_fine.onsa
-// (pending: computed lengths are not evaluated until W9-03). The names that are errors in the same places are in
+// written in a heading, and the flow is only checked. The computed lengths (`K * 2`) are in array_length_operations_fine.onsa. The names that are errors in the same places are in
 // length_names_nonvalue_places.onsa, length_names_nonconst_places.onsa and length_names_after_constant_places.onsa.
 
 pub struct P {

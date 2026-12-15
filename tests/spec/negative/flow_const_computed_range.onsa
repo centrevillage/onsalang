@@ -1,0 +1,161 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§11.3", "§11.4", "§11.5", "§11.9", "§6.6", "§18.1"]
+
+// The value of a size that a function computes is checked as the value of a literal is (W9-12, R-195; §4.5: a constant expression in the places that hold a size is
+// computed at compile time, and an expression of the constants that a function computes is one: `const K: U32 = f()` and `K - 2`, a call is not written in the place
+// itself, E0417). The length of a delay line is 2 or more (1 is E0807, 0 is E0808, §11.4), the maximum of a `vdelay~` is 1 or more and at most 2^24 for an `F32`
+// (E0808), a range of a `par` and a `par~` is not empty (E0808, §11.5), the N of a modifier and of a derived clock is a power of two that is 2 or more (E0808, §11.9, §11.3).
+// One error per flow (§18.1), so each place is a flow of its own, and a unit that is fine reads the computed values with no diagnostic of its own. The errors of the flow
+// stage are with the errors of the flow stage: the overflow and the division by zero of an expression (E0419) are flow_const_overflow.onsa, which is another
+// stage. The last flows are an error of the clock inside a feedback loop (E0815) in a flow that has a length that a function computes, and the flow that calls it:
+// the flow is not planned, and no other diagnostic and no internal error comes from the length it holds nor from the caller.
+
+const BASE: U32 = 2
+
+fn zero() -> U32 {
+  BASE - 2
+}
+
+fn one() -> U32 {
+  BASE - 1
+}
+
+fn three() -> U32 {
+  BASE + 1
+}
+
+fn past_the_limit_of_f32() -> U32 {
+  16777216 + BASE - 1
+}
+
+const ZERO_C: U32 = zero()
+const ONE_C: U32 = one()
+const THREE_C: U32 = three()
+const PAST: U32 = past_the_limit_of_f32()
+
+flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+flow thru(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// ---------------------------------------------------------------- E0807: a delay of 1
+
+pub flow delay_one_by_a_function(x: F32 at sample) -> F32 at sample {
+  delay~(x, ONE_C) //~ E0807
+}
+
+pub flow delay_one_with_an_init(x: F32 at sample) -> F32 at sample {
+  delay~(x, ONE_C, 0.5) //~ E0807
+}
+
+pub flow delay_one_by_arithmetic(x: F32 at sample) -> F32 at sample {
+  delay~(x, THREE_C - 2) //~ E0807
+}
+
+// ---------------------------------------------------------------- E0808: a delay and a vdelay
+
+pub flow delay_zero_by_a_function(x: F32 at sample) -> F32 at sample {
+  delay~(x, ZERO_C) //~ E0808
+}
+
+pub flow delay_zero_by_arithmetic(x: F32 at sample) -> F32 at sample {
+  delay~(x, THREE_C - 3, 0.5) //~ E0808
+}
+
+pub flow vdelay_zero_by_a_function(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, ZERO_C) //~ E0808
+}
+
+pub flow vdelay_past_the_limit_of_f32(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, PAST) //~ E0808
+}
+
+// ---------------------------------------------------------------- E0808: the ends of a par and a par~
+
+pub flow par_empty_by_a_function(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< ZERO_C { //~ E0808
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_tilde_reversed_by_functions(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in THREE_C ..< ONE_C { //~ E0808
+    prev~(x * F32.round_from(i))
+  }
+  ys[0]
+}
+
+pub flow par_closed_reversed_by_functions(x: F32 at sample) -> F32 at sample {
+  let ys = par i in THREE_C ..= ONE_C { //~ E0808
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+// ---------------------------------------------------------------- E0808: the N of a modifier
+
+pub flow down_by_three(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(THREE_C) at sample //~ E0808
+}
+
+pub flow down_by_one(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(ONE_C) at sample //~ E0808
+}
+
+pub flow down_by_zero(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(ZERO_C) at sample //~ E0808
+}
+
+pub flow up_by_three(x: F32 at sample) -> F32 at sample {
+  thru~(x).up~(THREE_C).down~(2) //~ E0808
+}
+
+// ---------------------------------------------------------------- E0808: the N of a derived clock
+
+pub flow clock_by_three(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / THREE_C) //~ E0808
+  a at sample
+}
+
+pub flow clock_by_one(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / ONE_C) //~ E0808
+  a at sample
+}
+
+flow slow_input_by_three(x: F32 at (sample / THREE_C)) -> F32 at sample { //~ E0808
+  x at sample
+}
+
+flow slow_output_by_zero(p: F32 at block) -> F32 at (sample / ZERO_C) { //~ E0808
+  p at (sample / 2)
+}
+
+// ---------------------------------------------------------------- the values that are fine: no diagnostic
+
+pub flow fine(x: F32 at sample, d: F32 at sample, p: F32 at block) -> F32 at sample {
+  let a = delay~(x, THREE_C)
+  let b = vdelay~(x, d, THREE_C, 0.5)
+  let ys = par i in ONE_C ..< THREE_C {
+    x * F32.round_from(i)
+  }
+  let c = lp~(p).down~(THREE_C + 1) at sample
+  let e = p at (sample / (THREE_C + 1))
+  a + b + ys[0] + c + (e at sample)
+}
+
+// ---------------------------------------------------------------- an error of the clock in a feedback loop, in a flow that has a computed length
+
+pub flow loop_error_with_a_computed_length(x: F32 at sample, p: F32 at block) -> F32 at sample {
+  let c = prev~(^c + p)
+  let q = c at block //~ E0815
+  delay~(x, THREE_C) + c
+}
+
+pub flow calls_the_flow_with_the_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+  loop_error_with_a_computed_length~(x, p)
+}

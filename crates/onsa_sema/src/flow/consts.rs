@@ -5,49 +5,27 @@
 
 use super::*;
 use crate::constarg::{ConstU32, Unheld};
-use crate::names::body::PathRes;
-use crate::resolve::Entity;
 
 impl<'a> Checker<'a> {
-    /// A compile-time `U32` (§11.4, §4.5): the value of a constant
-    /// expression. This version computes an integer literal and a `const`
-    /// with a literal value (in parentheses too); the other constant
-    /// expressions are E0200 until W9-03 (R-195), an error of the flow stage
-    /// that is held ([`Checker::flow_hold`]): `None`, a value not computed.
+    /// A compile-time `U32` (§11.4, §4.5). Keep checking after a pending
+    /// or failed read (§18.1), but make no plan in this round.
     pub(super) fn flow_const_u32(&mut self, e: ExprId) -> R<Option<u32>> {
         match self.const_expr(e) {
             Ok((ConstU32::Value(v), constant)) => {
                 let u32 = self.u32();
-                self.record(e, u32);
-                if let Some(def) = constant {
-                    self.info.targets.insert(e, Target::Const { def, of: None, inst: None });
-                }
+                self.info.record_const(e, u32, constant);
                 Ok(Some(v))
             }
-            // A constant whose unit failed has no value, with no diagnostic
-            // (§18.1, R-499), and the flow no plan.
-            Ok((ConstU32::Param(_), _)) | Err(Unheld::Uncomputed(_)) if self.names_failed_const(e) => {
+            Ok((ConstU32::Param(_), _)) => {
+                onsa_diag::internal::bug(Some(self.ast.expr(e).span), "a const parameter in a flow body")
+            }
+            Err(Unheld::Report(d)) => Err(self.diag(d)),
+            // A failed name stopped the names walk here (§18.1, S-692).
+            Err(Unheld::Unknown) if self.names.held.contains(&e) => Err(self.held_stop()),
+            Err(Unheld::Unknown) => {
                 self.fcx().unread = true;
                 Ok(None)
             }
-            // A flow has no const parameters.
-            Ok((ConstU32::Param(_), _)) | Err(Unheld::Uncomputed(_)) => {
-                self.flow_hold_gate(Feature::FlowConstExprs, self.ast.expr(e).span);
-                Ok(None)
-            }
-            Err(Unheld::Report(d)) => Err(self.diag(d)),
-            // A name held as an error, a constant whose unit failed (§18.1).
-            Err(Unheld::Unknown) => {
-                self.failed = true;
-                Err(crate::body::Stop)
-            }
         }
-    }
-
-    /// `e` names a constant (in parentheses too) whose unit failed (§18.1).
-    fn names_failed_const(&self, e: ExprId) -> bool {
-        let named = crate::names::body::named(self.ast, e);
-        matches!(self.names.paths.get(&named), Some(&PathRes::Item { entity: Entity::Def(d) | Entity::Member(d), .. })
-            if self.a.failures.failed(d))
     }
 }

@@ -1,0 +1,111 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§6.6", "§11.4", "§11.5", "§11.6"]
+
+// Each initializer uses a distinct flow so none can supply another's State.
+// All four sizes occur in delays, par bounds, flow outputs and local arrays.
+
+flow a(x: F32 at sample) -> F32 at sample {
+  delay~(x, 6)
+}
+
+flow b(x: F32 at sample) -> F32 at sample {
+  delay~(x, 6)
+}
+
+flow c(x: F32 at sample) -> F32 at sample {
+  delay~(x, 6)
+}
+
+flow d(x: F32 at sample) -> F32 at sample {
+  delay~(x, 6)
+}
+
+fn via_init() -> U32 {
+  let _ = a.init(8.0)
+  2
+}
+
+fn via_reset() -> U32 {
+  var s = b.init(8.0)
+  b.reset(inout s)
+  3
+}
+
+fn via_process() -> U32 {
+  var s = c.init(8.0)
+  let xs: [F32; 4] = [1.0; 4]
+  var ys: [F32; 4] = [0.0; 4]
+  c.process(inout s, xs, inout ys)
+  ys.len()
+}
+
+fn via_state() -> U32 {
+  let _: d.State = d.init(8.0)
+  5
+}
+
+const A: U32 = via_init()
+
+const B: U32 = via_reset()
+
+const C: U32 = via_process()
+
+const D: U32 = via_state()
+
+pub flow delays(x: F32 at sample) -> F32 at sample {
+  delay~(x, A) + delay~(x, B) + delay~(x, C) + delay~(x, D)
+}
+
+pub flow lanes(x: F32 at sample) -> F32 at sample {
+  let aa = par i in 0 ..< A { x }
+  let bb = par i in 0 ..< B { x }
+  let cc = par i in 0 ..< C { x }
+  let dd = par i in 0 ..< D { x }
+  aa[1] + bb[2] + cc[3] + dd[4]
+}
+
+pub flow out_a(x: F32 at sample) -> [F32; A] at sample {
+  [x; 2]
+}
+
+pub flow out_b(x: F32 at sample) -> [F32; B] at sample {
+  [x; 3]
+}
+
+pub flow out_c(x: F32 at sample) -> [F32; C] at sample {
+  [x; 4]
+}
+
+pub flow out_d(x: F32 at sample) -> [F32; D] at sample {
+  [x; 5]
+}
+
+fn lengths() -> [U32; 4] {
+  let aa: [F32; A] = [0.0; A]
+  let bb: [F32; B] = [0.0; B]
+  let cc: [F32; C] = [0.0; C]
+  let dd: [F32; D] = [0.0; D]
+  [aa.len(), bb.len(), cc.len(), dd.len()]
+}
+
+test "array lengths computed with the generated API" {
+  let ns = lengths()
+  assert ns[0] == 2
+  assert ns[1] == 3
+  assert ns[2] == 4
+  assert ns[3] == 5
+}
+
+test "the four delays start at frames two through five" {
+  let xs: [F32; 6] = [1.0; 6]
+  let y = delays.render(xs, 8.0)
+  assert y.out[1] == 0.0
+  assert y.out[2] == 1.0
+  assert y.out[3] == 2.0
+  assert y.out[4] == 3.0
+  assert y.out[5] == 4.0
+  let z = lanes.render(xs, 8.0)
+  assert z.out[0] == 4.0
+}

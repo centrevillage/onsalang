@@ -1,0 +1,79 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§11.4", "§11.5", "§15.1", "§6.6"]
+
+// W9-12 B4/t, R-195, S-50: the sizes of a flow that a module computes (§4.5, §15.1). The size of a flow is a constant expression, and a name of a constant of another module (`sizes.TAPS`, qualified, or the name
+// that a `use` takes in) is one: the value is the value of the constant that the function `taps()` of the module computes (3), also in an expression (`sizes.TAPS + 1`), as the end of a `par~` and in a flow
+// of the module that has it as a length (`sizes.echo~(x)`, the length 3 in the flow of the other module, which the flow of this module calls twice: 6 samples). Each size is read after the constant of the other
+// module has its value. No diagnostic.
+
+use sizes
+use sizes.{TAPS, echo}
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+pub flow qualified_in_an_expression(x: F32 at sample) -> F32 at sample {
+  delay~(x, sizes.TAPS + 1)
+}
+
+pub flow imported_name(x: F32 at sample) -> F32 at sample {
+  delay~(x, TAPS)
+}
+
+pub flow flow_of_the_module(x: F32 at sample) -> F32 at sample {
+  echo~(x)
+}
+
+pub flow flow_of_the_module_twice(x: F32 at sample) -> F32 at sample {
+  sizes.echo~(echo~(x))
+}
+
+pub flow par_over_the_constant(x: F32 at sample) -> [F32; 3] at sample {
+  par~ i in 0 ..< sizes.TAPS { acc~(x + F32.round_from(i)) }
+}
+
+fn ramp() -> [F32; 10] {
+  [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+}
+
+test "a qualified constant of a module in an expression is the length" {
+  // TAPS + 1 is 4.
+  let o = qualified_in_an_expression.render(ramp(), 8.0)
+  assert o.out[3] == 0.0
+  assert o.out[4] == 1.0
+  assert o.out[9] == 6.0
+}
+
+test "an imported name of a constant is the length" {
+  // TAPS is 3.
+  let o = imported_name.render(ramp(), 8.0)
+  assert o.out[2] == 0.0
+  assert o.out[3] == 1.0
+  assert o.out[9] == 7.0
+}
+
+test "the flow of the module has the length that the module computes, once and called twice" {
+  let a = flow_of_the_module.render(ramp(), 8.0)
+  assert a.out[2] == 0.0
+  assert a.out[3] == 1.0
+  let b = flow_of_the_module_twice.render(ramp(), 8.0)
+  assert b.out[5] == 0.0
+  assert b.out[6] == 1.0
+  assert b.out[9] == 4.0
+}
+
+test "a par~ over the constant of a module has TAPS replicas, each with its own instance" {
+  // x = 1.0 each sample: the replica i accumulates 1 + i: 1 2 3, 2 4 6 and 3 6 9.
+  let xs: [F32; 3] = [1.0, 1.0, 1.0]
+  let o = par_over_the_constant.render(xs, 8.0)
+  assert o.out[0][0] == 1.0
+  assert o.out[0][2] == 3.0
+  assert o.out[1][0] == 2.0
+  assert o.out[1][2] == 6.0
+  assert o.out[2][0] == 3.0
+  assert o.out[2][2] == 9.0
+}

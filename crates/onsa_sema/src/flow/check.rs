@@ -35,12 +35,6 @@ impl<'a> Checker<'a> {
         self.flow_hold(d);
     }
 
-    /// [`Self::flow_hold`] of the E0200 of `feature` at `span` (S-224).
-    pub(super) fn flow_hold_gate(&mut self, feature: Feature, span: Span) {
-        let d = feature.diagnostic(Stage::Flow, span, &[]).with_found(self.src(span));
-        self.flow_hold(d);
-    }
-
     /// Entry point: declare the inputs, pre-declare the `let`s, check the body.
     pub(crate) fn check_flow_body(&mut self, body: ExprId, out: TyId) {
         self.flow = Some(FlowCx { diags_before: self.a.diagnostics.len(), ..FlowCx::default() });
@@ -439,7 +433,7 @@ impl<'a> Checker<'a> {
                     self.flow_hold_at(Code::E0808, self.expr(arg.expr).span, msg);
                     Err(())
                 }
-                // A failed constant (§18.1) or a gate of its own.
+                // A pending or failed constant (§18.1).
                 None => Err(()),
             },
             // The rest of `.when~` and `.reset_if~`: the walk of the clocks of its condition.

@@ -401,8 +401,8 @@ fn a_derived_clock_reads_by_the_model_of_its_parts() {
 
 /// The clock of an input, once the declaration of a conversion flow is read (W7-09 U4a, S-1078, S-1077): the same forms
 /// that the model of the test above reads, with a body that reads no port (`0.5`), by what each part is. A base that is
-/// not a name of the clocks (`K`) is E0302 whatever N is; the base `sample` with N the literal `4` or the constant `K` is
-/// no error in either operator; N that needs arithmetic (`(K * 2)`) is E0200 until W9-03; a prefix `-` is E0401; the name
+/// not a name of the clocks (`K`) is E0302 whatever N is; the base `sample` with N the literal `4`, the constant `K` or
+/// the arithmetic `(K * 2)` (8, §4.5) is no error in either operator; a prefix `-` is E0401; the name
 /// `sample` as N is a name of no constant (an error that is not of the syntax: E0002 is for the forms the model does not read).
 #[test]
 fn a_derived_clock_of_an_input_reads_by_the_model_of_its_parts() {
@@ -416,8 +416,7 @@ fn a_derived_clock_of_an_input_reads_by_the_model_of_its_parts() {
                 let codes: Vec<String> = diags(&text).iter().map(|d| code_of(d).to_string()).collect();
                 let fits = match (base, n) {
                     ("K", _) => codes.iter().any(|c| c == "E0302") && !codes.iter().any(|c| c == "E0002"),
-                    (_, "4" | "K") => codes.is_empty(),
-                    (_, "(K * 2)") => codes == ["E0200"],
+                    (_, "4" | "K" | "(K * 2)") => codes.is_empty(),
                     (_, "-4") => codes == ["E0401"],
                     _ => !codes.is_empty() && !codes.iter().any(|c| c == "E0002"),
                 };

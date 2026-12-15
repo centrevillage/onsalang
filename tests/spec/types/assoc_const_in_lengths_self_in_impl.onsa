@@ -9,8 +9,7 @@
 // matter, whether it is the const parameter (`CAP = N`), a literal (`LIT = 4`) or reads another constant (`D`). It is
 // the same in every place: an argument, a return, the annotation of a `let`, the repeat of an array literal, the const
 // argument of a type. There is no candidate (`fixes = 0`). The same constant outside a generic `impl` is not an error
-// (types/assoc_const_in_lengths_kept.onsa). Today these are E0200 (a computed constant), and the independent value
-// passes. One error per unit (P-01).
+// (types/assoc_const_in_lengths_kept.onsa). The independent value (`LIT`) is E0417 too. One error per unit (P-01).
 
 pub struct Ring[T, const N: U32] {
   a: [T; N],

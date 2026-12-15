@@ -1,0 +1,351 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§6.6", "§11.3", "§11.4", "§11.5", "§11.9", "§15.2", "§13.4"]
+
+// W9-12 B4/t, R-195, S-50, S-1077 (spec §4.5: "初期化式で計算した定数（`const N2: U32 = N * 2`）は名前で使える" and "値はコンパイル時に評価し"; §11.4 and §11.5: the length of a delay line, the
+// maximum of a `vdelay~` and the ends of a `par` and a `par~` are constant expressions; §11.9 and §11.3: so are the N of a modifier and of a derived clock, in an expression and in the
+// declaration of a port): the value of a constant that a function computes (`const THREE: U32 = three()`), of an expression of the constants (`FOUR - 1`) and of an associated constant is
+// the size, and the size is seen in the output. Every value is worked out by hand from the sizes: THREE is 3 and FOUR is 4 (`three()` is `BASE + 1` and `four()` is `BASE * 2` with
+// `BASE` 2). The last part is the order of the evaluation, where a size needs a value that a function computes by running a flow that has a size of its own: a flow that calls a flow
+// that has a computed length, a constant that a function computes by running such a flow (`render`, §11.6), and a flow whose size needs the constant of that. Each constant has
+// its value before the size that reads it is read, so no diagnostic and no internal error comes, and the values are the ones of the literals.
+
+const BASE: U32 = 2
+
+fn three() -> U32 {
+  BASE + 1
+}
+
+fn four() -> U32 {
+  BASE * 2
+}
+
+const THREE: U32 = three()
+
+const FOUR: U32 = four()
+
+pub struct Bank {
+  a: F32,
+}
+
+impl Bank {
+  const TAPS: U32 = three()
+}
+
+pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
+  xs[0] + xs[1]
+}
+
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+
+flow accf(f: F32 at block) -> F32 at sample {
+  let n = f + prev~(^n)
+  n
+}
+
+flow rate() -> F32 at sample {
+  sample_rate()
+}
+
+flow thru(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+flow gather(x: F32 at (sample * FOUR)) -> F32 at sample {
+  (x[0] + x[1] + x[2] + x[3]) * 0.25
+}
+
+// ---------------------------------------------------------------- the length of a delay and the maximum of a vdelay
+
+pub flow delayed(x: F32 at sample) -> F32 at sample {
+  delay~(x, THREE)
+}
+
+pub flow delayed_by_a_difference(x: F32 at sample) -> F32 at sample {
+  delay~(x, FOUR - 1, 0.5)
+}
+
+pub flow delayed_by_a_sum(x: F32 at sample) -> F32 at sample {
+  delay~(x, THREE + FOUR)
+}
+
+pub flow delayed_by_an_associated_constant(x: F32 at sample) -> F32 at sample {
+  delay~(x, Bank.TAPS)
+}
+
+pub flow delayed_in_a_branch(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  if~ c { delay~(x, THREE) } else { x }
+}
+
+pub flow clamped(x: F32 at sample, d: F32 at block) -> F32 at sample {
+  vdelay~(x, d, THREE)
+}
+
+// ---------------------------------------------------------------- the ends of a par and a par~
+
+// The replicas are x * 1, x * 2, x * 3, and the type of the output, which is the length of the array that `par` makes, is the computed constant `THREE` (the value 3).
+pub flow replicated(x: F32 at sample) -> [F32; THREE] at sample {
+  par i in 0 ..< THREE { x * F32.round_from(i + 1) }
+}
+
+pub flow replicated_by_a_closed_range(x: F32 at sample) -> [F32; FOUR - 1] at sample {
+  par i in 1 ..= FOUR - 1 { x * F32.round_from(i) }
+}
+
+pub flow replicated_in_both_levels(x: F32 at sample) -> F32 at sample {
+  let rows = par i in 0 ..< THREE {
+    pair_sum(par j in 0 ..< THREE - 1 { x * F32.round_from(10 * i + j) })
+  }
+  rows[0] + rows[1] + rows[2]
+}
+
+// Each replica has its own accumulator of x + i.
+pub flow accumulators(x: F32 at sample) -> [F32; THREE] at sample {
+  par~ i in 0 ..< THREE { acc~(x + F32.round_from(i)) }
+}
+
+// ---------------------------------------------------------------- the N of a modifier
+
+pub flow down_by_a_constant(f: F32 at block) -> F32 at sample {
+  accf~(f).down~(FOUR) at sample
+}
+
+pub flow down_by_a_sum(f: F32 at block) -> F32 at sample {
+  accf~(f).down~(THREE + 1) at sample
+}
+
+pub flow rate_up_down() -> F32 at sample {
+  rate~().up~(THREE - 1).down~(FOUR) at sample
+}
+
+pub flow identity_by_up_and_down(x: F32 at sample) -> F32 at sample {
+  thru~(x).up~(FOUR).down~(FOUR)
+}
+
+// ---------------------------------------------------------------- the N of a derived clock, in an expression and in the declaration of a port
+
+// The ratio is the value: `sample / FOUR` and `sample / 4` are the same clock, so the two can be added. The tick at the frame 0 reads 100.0 from the delay and stores 5.0, the tick at 4 reads 5.0.
+pub flow clock_by_a_constant(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / FOUR)
+  let b = prev~(p at (sample / 4), 100.0)
+  let s = a + b
+  s at sample
+}
+
+pub flow clock_by_an_expression(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / (THREE + 1))
+  let b = prev~(p at (sample / 4), 100.0)
+  let s = a + b
+  s at sample
+}
+
+// The gather has an input at `sample * FOUR`, run by `.down~(FOUR)` (the average of the four frames before the tick, dealt to the four frames from it), and the output at `sample / FOUR`.
+pub flow averaged(x: F32 at sample) -> F32 at sample {
+  gather~(x).down~(FOUR) at sample
+}
+
+flow average_slow(x: F32 at sample) -> F32 at (sample / FOUR) {
+  gather~(x).down~(4)
+}
+
+pub flow averaged_as_a_slow_output(x: F32 at sample) -> F32 at sample {
+  average_slow~(x) at sample
+}
+
+// ---------------------------------------------------------------- the order of the evaluation: a flow with a computed length is read before the constant that runs it
+
+flow echo(x: F32 at sample) -> F32 at sample {
+  delay~(x, THREE)
+}
+
+// A flow that calls a flow that has a computed length: 3 and 3 samples.
+pub flow echo_twice(x: F32 at sample) -> F32 at sample {
+  echo~(echo~(x))
+}
+
+// A constant that a function computes by running `echo`: the output of the input 1 2 3 4 5 6 is 0 0 0 1 2 3, so 0 * 100 + 1 * 10 + 2 is 12.
+fn probe() -> F32 uses {Alloc} {
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let o = echo.render(xs, 8.0)
+  o.out[2] * 100.0 + o.out[3] * 10.0 + o.out[4]
+}
+
+const PROBED: F32 = probe()
+
+// A length that needs the constant that runs a flow: `PROBED` is 12.0, so the size is 12 - 9 = 3.
+fn size_from_the_probe() -> U32 uses {Alloc} {
+  U32.trunc_from(PROBED) - 9
+}
+
+const LATER: U32 = size_from_the_probe()
+
+pub flow delayed_by_the_probe(x: F32 at sample) -> F32 at sample {
+  delay~(x, LATER)
+}
+
+fn ramp() -> [F32; 12] {
+  [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
+}
+
+test "a delay of a computed constant is a delay of its value" {
+  // THREE is 3: the output at n is the input at n - 3, and the first 3 read the initial value 0.
+  let o = delayed.render(ramp(), 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[2] == 0.0
+  assert o.out[3] == 1.0
+  assert o.out[4] == 2.0
+  assert o.out[11] == 9.0
+}
+
+test "a delay of an expression of constants is a delay of its value" {
+  // FOUR - 1 is 3 with the initial value 0.5, THREE + FOUR is 7: the output at 7 is the input at 0.
+  let a = delayed_by_a_difference.render(ramp(), 8.0)
+  assert a.out[0] == 0.5
+  assert a.out[2] == 0.5
+  assert a.out[3] == 1.0
+  assert a.out[5] == 3.0
+  let b = delayed_by_a_sum.render(ramp(), 8.0)
+  assert b.out[6] == 0.0
+  assert b.out[7] == 1.0
+  assert b.out[8] == 2.0
+}
+
+test "a delay of an associated constant and of a constant in a branch of if~" {
+  // Bank.TAPS is 3. The branch of if~ with c true is the delayed input, the other is the input.
+  let a = delayed_by_an_associated_constant.render(ramp(), 8.0)
+  assert a.out[2] == 0.0
+  assert a.out[3] == 1.0
+  assert a.out[4] == 2.0
+  let b = delayed_in_a_branch.render(delayed_in_a_branch.Params { c: true }, ramp(), 8.0)
+  assert b.out[2] == 0.0
+  assert b.out[3] == 1.0
+  assert b.out[11] == 9.0
+  let c = delayed_in_a_branch.render(delayed_in_a_branch.Params { c: false }, ramp(), 8.0)
+  assert c.out[0] == 1.0
+  assert c.out[11] == 12.0
+}
+
+test "the maximum of a vdelay is the value of a computed constant: a longer d is clamped to it" {
+  // THREE is 3, so d = 9.0 is clamped to 3: the output at n is the input at n - 3. (A maximum of 4 would give 0 0 0 0 1 2.)
+  let o = clamped.render(clamped.Params { d: 9.0 }, ramp(), 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[2] == 0.0
+  assert o.out[3] == 1.0
+  assert o.out[4] == 2.0
+  assert o.out[5] == 3.0
+}
+
+test "a par over a computed range has the replicas of its count" {
+  // x = 1.0 and 2.0: the replicas i + 1 = 1 2 3, with the count THREE; the closed range 1..=FOUR - 1 is 1 2 3 too.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let a = replicated.render(xs, 8.0)
+  assert a.out[0][0] == 1.0
+  assert a.out[0][1] == 2.0
+  assert a.out[1][0] == 2.0
+  assert a.out[1][1] == 4.0
+  assert a.out[2][0] == 3.0
+  assert a.out[2][1] == 6.0
+  let b = replicated_by_a_closed_range.render(xs, 8.0)
+  assert b.out[0][0] == 1.0
+  assert b.out[1][0] == 2.0
+  assert b.out[2][1] == 6.0
+}
+
+test "a par inside a par over computed ranges" {
+  // The rows i = 0 1 2, each row is x * (10 i + 0) + x * (10 i + 1) = x * (20 i + 1): 1 21 41, and the sum is 63 x.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = replicated_in_both_levels.render(xs, 8.0)
+  assert o.out[0] == 63.0
+  assert o.out[1] == 126.0
+}
+
+test "each replica of a par~ over a computed range has its own instance" {
+  // x = 1.0 each sample: the replica i accumulates 1 + i: 1 2 3, 2 4 6 and 3 6 9.
+  let xs: [F32; 3] = [1.0, 1.0, 1.0]
+  let o = accumulators.render(xs, 8.0)
+  assert o.out[0][0] == 1.0
+  assert o.out[0][2] == 3.0
+  assert o.out[1][0] == 2.0
+  assert o.out[1][2] == 6.0
+  assert o.out[2][0] == 3.0
+  assert o.out[2][2] == 9.0
+}
+
+test "down by a computed constant is down by its value" {
+  // The part counts 1 2 3 at its ticks, the frames 0, 4, 8, and the output is held between them (as for `.down~(4)`).
+  let a = down_by_a_constant.render(down_by_a_constant.Params { f: 1.0 }, 12, 8.0)
+  assert a.out[0] == 1.0
+  assert a.out[3] == 1.0
+  assert a.out[4] == 2.0
+  assert a.out[7] == 2.0
+  assert a.out[8] == 3.0
+  assert a.out[11] == 3.0
+  let b = down_by_a_sum.render(down_by_a_sum.Params { f: 1.0 }, 12, 8.0)
+  assert b.out[3] == 1.0
+  assert b.out[4] == 2.0
+  assert b.out[8] == 3.0
+}
+
+test "the rate of a part under computed up and down is the host rate times 2 over 4" {
+  // `.up~(THREE - 1).down~(FOUR)` is 48000 * 2 / 4 = 24000 (the same as `.up~(2).down~(4)`, the outermost modifier divides last).
+  let o = rate_up_down.render(4, 48000.0)
+  assert o.out[3] == 24000.0
+}
+
+test "up and down by the same computed constant is the identity of the frames" {
+  // The part `thru` runs FOUR times in a frame and the down 4 reads the frames that are four times as many: the output is the input, 4 frames late. The first FOUR frames are 0, then the input.
+  let o = identity_by_up_and_down.render(ramp(), 8.0)
+  assert o.out[0] == 0.0
+  assert o.out[3] == 0.0
+  assert o.out[4] == 1.0
+  assert o.out[7] == 4.0
+}
+
+test "a derived clock by a computed constant is the clock of the literal" {
+  // The tick at the frame 0 reads 100.0 from the delay and a = 5.0, 105.0; at the frame 4 the delay has 5.0: 10.0. Each value is held 4 frames.
+  let a = clock_by_a_constant.render(clock_by_a_constant.Params { p: 5.0 }, 8, 8.0)
+  assert a.out[0] == 105.0
+  assert a.out[3] == 105.0
+  assert a.out[4] == 10.0
+  assert a.out[7] == 10.0
+  let b = clock_by_an_expression.render(clock_by_an_expression.Params { p: 5.0 }, 8, 8.0)
+  assert b.out[3] == 105.0
+  assert b.out[4] == 10.0
+}
+
+test "the input at sample * FOUR gathers FOUR frames and the output at sample / FOUR holds a value" {
+  // The average of the four frames before the tick, dealt from the tick: 0.0 at the frames 0..3 (nothing before), (1 + 2 + 3 + 4) / 4 = 2.5 at the frames 4..7, (5 + 6 + 7 + 8) / 4 = 6.5 at 8..11.
+  let a = averaged.render(ramp(), 8.0)
+  assert a.out[0] == 0.0
+  assert a.out[3] == 0.0
+  assert a.out[4] == 2.5
+  assert a.out[7] == 2.5
+  assert a.out[8] == 6.5
+  assert a.out[11] == 6.5
+  let b = averaged_as_a_slow_output.render(ramp(), 8.0)
+  assert b.out[3] == 0.0
+  assert b.out[4] == 2.5
+  assert b.out[8] == 6.5
+}
+
+test "a flow that calls a flow with a computed length" {
+  // 3 and 3 samples: the output at n is the input at n - 6.
+  let o = echo_twice.render(ramp(), 8.0)
+  assert o.out[5] == 0.0
+  assert o.out[6] == 1.0
+  assert o.out[7] == 2.0
+  assert o.out[11] == 6.0
+}
+
+test "a constant that a function computes by running a flow with a computed length, and a length that needs it" {
+  assert PROBED == 12.0
+  assert LATER == 3
+  let o = delayed_by_the_probe.render(ramp(), 8.0)
+  assert o.out[2] == 0.0
+  assert o.out[3] == 1.0
+  assert o.out[11] == 9.0
+}

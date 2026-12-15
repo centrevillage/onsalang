@@ -84,6 +84,12 @@ impl Analysis {
         self.reached(true)
     }
 
+    /// Generated items (§11.6) need their flow's plan, both when
+    /// propagating pending reads and when lowering a fragment.
+    pub fn generating_flow(&self, id: DefId) -> Option<DefId> {
+        self.def(id).owner.filter(|&owner| self.def(owner).as_flow().is_some())
+    }
+
     fn reached(&self, fragment: bool) -> Held {
         // The checked base cannot depend on a new definition. Walking its
         // bodies here would read back all of std for a single failed unit.
@@ -100,9 +106,8 @@ impl Analysis {
         let mut held = Held { defs, keys: HashMap::default(), via: HashMap::default() };
         for (i, n) in self.needs.iter().enumerate() {
             held.defs.insert(n.by);
-            if !self.held_error(n.by, true) {
-                held.keys.entry(n.by).or_default().insert(i);
-            }
+            // Even a unit with another error keeps its own pending reads.
+            held.keys.entry(n.by).or_default().insert(i);
         }
         if fragment {
             // E0310 is on a use, not on the constants. Their initializers
@@ -121,6 +126,17 @@ impl Analysis {
                 if fragment {
                     for &alias in self.alias_reads.get(&id).into_iter().flatten() {
                         r.include(&held, alias);
+                    }
+                    if let Some(flow) = self.generating_flow(id) {
+                        r.include(&held, flow);
+                    }
+                    // Instance calls have no Target in the body.
+                    if let Some(f) = self.flows.get(&id) {
+                        for node in &f.nodes {
+                            if let crate::PlanKind::Instance { callee, .. } = node.kind {
+                                r.include(&held, callee);
+                            }
+                        }
                     }
                 }
                 let declared = r.unread;
@@ -141,7 +157,10 @@ impl Analysis {
                 }
                 if declared || !r.keys.is_empty() {
                     if fragment && !r.keys.is_empty() {
-                        held.via.insert(id, r.via);
+                        // The cycle goes through the flow, not a separate
+                        // declaration for e.g. its Rendered (§11.6, S-173).
+                        let via = r.via.into_iter().map(|d| self.generating_flow(d).unwrap_or(d));
+                        held.via.insert(id, via.collect());
                     }
                     more.push((id, r.keys));
                 }
@@ -167,7 +186,7 @@ impl Analysis {
         self.bodies
             .get(&id)
             .map(|b| (b, b.complete))
-            .or_else(|| self.flows.get(&id).map(|f| (&f.body, f.complete && f.body.complete)))
+            .or_else(|| self.flows.get(&id).map(|f| (&f.body, f.planned() && f.body.complete)))
     }
 
     fn const_in_import_cycle(&self, id: DefId) -> bool {

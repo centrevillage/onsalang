@@ -1,70 +1,101 @@
 // onsa.toml
 // [test]
-// spec = ["§4.5", "§11.4", "§11.5"]
+// spec = ["§4.5", "§11.4", "§11.5", "§18.1"]
 
-// A value that is computed from constants (`K + 1`, `K * 2`) is a constant expression of the grammar (§4.5), but this version does not
-// evaluate it (S-50, K-05): E0200 wherever it is written, and the reader of the grammar passes the form on to it, with no other code. W9-03
-// evaluates it, and then this file is replaced by the cases of the values (self/const_exprs_arith.onsa and negative/const_expr_eval.onsa).
-// The places are those of a flow: the length of `delay~`, the maximum of `vdelay~`, the ends of a `par~`, the repeat and the annotation of
-// a flow body, and the type of an input.
-// One error per unit (§18.1).
-
-pub struct Ring[T, const N: U32] {
-  data: [T; N],
-  head: U32,
-}
-
-pub struct P {
-  x: U32,
-}
+// W9-12 B4/tfix: a value that is computed from constants (`K + 1`, `K * 2`) is a constant expression of the grammar (§4.5: "算術の演算子（`+ - * / %`）と前置の `-`、括弧") and its value
+// is computed at compile time and is the size (§4.5: "値はコンパイル時に評価し、型は評価した値で比べる"), wherever it is written: the length of `delay~`, the maximum of `vdelay~`,
+// the ends of a `par~`, the repeat and the annotation of a flow body, and the type of an input. `K` is 4. The value is seen in two ways: a size that is in the range has no diagnostic
+// and the type of the length of its value (the annotation `[F32; 8]` of `K * 2`) is the type; a size that is out of the range has the diagnostic of the value, `K % 3` is 1 (E0807, the
+// length of a delay line is 2 or more, `1` is written `prev~`, §11.4) and `K % 4` is 0 (E0808, §11.4), an empty range of a `par` is E0808 (§11.5), and the type of another length is E0401.
+// A maximum of a `vdelay~` is 1 or more, so `K % 3` is fine there and `K % 4` is E0808. One error per unit (§18.1).
 
 const K: U32 = 4
-const XS: [U32; 2] = [1, 2]
 
-fn g(a: U32) -> U32 {
-  a
-}
+// ---------------------------------------------------------------- the values in the range
 
 pub flow sum_in_a_delay(x: F32 at sample) -> F32 at sample {
-  delay~(x, K + 1)   //~ E0200
+  delay~(x, K + 1)
 }
 
 pub flow product_in_a_delay(x: F32 at sample) -> F32 at sample {
-  delay~(x, K * 2)   //~ E0200
+  delay~(x, K * 2)
+}
+
+pub flow difference_in_a_delay(x: F32 at sample) -> F32 at sample {
+  delay~(x, K - 2)
 }
 
 pub flow product_as_the_end_of_a_par(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0..<(K * 2) { x * F32.round_from(i) }   //~ E0200
-  ys[0]
+  let ys: [F32; 8] = par i in 0..<(K * 2) { x * F32.round_from(i) }
+  ys[0] + ys[7]
 }
 
 pub flow quotient_in_a_delay(x: F32 at sample) -> F32 at sample {
-  delay~(x, K / 2)   //~ E0200
+  delay~(x, K / 2)
 }
 
 pub flow quotient_in_a_flow_repeat(x: F32 at sample) -> F32 at sample {
-  let a = [x; K / 2]   //~ E0200
-  a[0]
-}
-
-pub flow remainder_in_a_delay(x: F32 at sample) -> F32 at sample {
-  delay~(x, K % 3)   //~ E0200
+  let a: [F32; 2] = [x; K / 2]
+  a[0] + a[1]
 }
 
 pub flow remainder_in_a_vdelay(x: F32 at sample, d: F32 at sample) -> F32 at sample {
-  vdelay~(x, d, K % 3)   //~ E0200
-}
-
-pub flow remainder_in_a_flow_annotation(x: F32 at sample) -> F32 at sample {
-  let a: [F32; K % 3] = [x; 4]   //~ E0200
-  a[0]
+  vdelay~(x, d, K % 3)
 }
 
 pub flow nested_in_a_delay(x: F32 at sample) -> F32 at sample {
-  delay~(x, (K + 1) * 2)   //~ E0200
+  delay~(x, (K + 1) * 2)
 }
 
 pub flow nested_as_the_start_of_a_par(x: F32 at sample) -> F32 at sample {
-  let ys = par i in ((K + 1) * 2)..<8 { x * F32.round_from(i) }   //~ E0200
+  let ys: [F32; 2] = par i in ((K + 1) * 2)..<12 { x * F32.round_from(i) }
+  ys[0] + ys[1]
+}
+
+pub flow sum_in_a_flow_input(a: [F32; K + 1] at sample) -> [F32; 5] at sample {
+  a
+}
+
+// ---------------------------------------------------------------- the values out of the range
+
+pub flow remainder_is_one_in_a_delay(x: F32 at sample) -> F32 at sample {
+  delay~(x, K % 3)   //~ E0807
+}
+
+pub flow difference_is_one_in_a_delay(x: F32 at sample) -> F32 at sample {
+  delay~(x, K - 3, 0.5)   //~ E0807
+}
+
+pub flow remainder_is_zero_in_a_delay(x: F32 at sample) -> F32 at sample {
+  delay~(x, K % 4)   //~ E0808
+}
+
+pub flow remainder_is_zero_in_a_vdelay(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, K % 4)   //~ E0808
+}
+
+pub flow nested_start_is_past_the_end_of_a_par(x: F32 at sample) -> F32 at sample {
+  let ys = par i in ((K + 1) * 2)..<8 { x * F32.round_from(i) }   //~ E0808
   ys[0]
+}
+
+// ---------------------------------------------------------------- the type of the value of the length
+
+pub flow remainder_is_not_the_length_of_the_annotation(x: F32 at sample) -> F32 at sample {
+  let a: [F32; K % 3] = [x; 4]   //~ E0401
+  a[0]
+}
+
+pub flow quotient_is_not_the_length_of_the_repeat(x: F32 at sample) -> F32 at sample {
+  let a: [F32; 3] = [x; K / 2]   //~ E0401
+  a[0]
+}
+
+pub flow product_is_not_the_length_of_the_par(x: F32 at sample) -> F32 at sample {
+  let ys: [F32; 4] = par i in 0..<(K * 2) { x * F32.round_from(i) }   //~ E0401
+  ys[0]
+}
+
+pub flow sum_is_not_the_length_of_the_input(a: [F32; K + 1] at sample) -> [F32; 4] at sample {
+  a   //~ E0401
 }

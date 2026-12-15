@@ -105,20 +105,12 @@ features! {
     /// S-43: the placing of a delay line in the bulk storage, with E0818 to
     /// E0820 (W9-06).
     MemStorage: Language, "the storage attribute `@mem` of a `let`", None;
-    ArrayLengthExprs: Language, "operators in constant expressions (lengths, const arguments, bounds of `par`)",
-        Some("write the value as a literal or as the name of a constant");
-    ComputedArrayLengths: Language, "constants computed by expressions as array lengths",
-        Some("give the constant a literal value, or write the length as a literal");
     /// `{}`: the clock. R-17, S-33: hoisting computes it at `init`, but not
     /// with constant arguments only (W9-03; one of a type that is not Copy
     /// is E0805 or E0810, R-552); under a condition decided after `init` it
     /// is E0815.
     NonRtCallAtClock: Language, "a call of a function that is not `rt` in an expression at the clock `{}`",
         Some("bind the call with a `let` of its own, which is computed at `init`");
-    /// §11.3, S-1078: the N of a derived clock of a port computed by an
-    /// expression (`(sample / (K * 2))`, W9-03, as the array lengths).
-    DerivedClockNExprs: Language, "computing the N of a derived clock by an expression",
-        Some("write N as an integer literal, or as a `const` whose value is an integer literal");
     /// §11.9, X26-23: `{}`: the use. A flow with a port of a derived clock
     /// at the boundary, its `process`, `process_inplace` and `render` and
     /// `@export`, which is E0810 from W10-01.
@@ -165,10 +157,6 @@ features! {
     /// R-294: `{}`: a name the spec gives a builtin type (`Str.from_utf8`),
     /// of the table `MISSING` of `onsa_sema`'s `builtin.rs`.
     BuiltinName: Language, "the builtin name `{}`", None;
-    /// R-195: the values of the constant expressions of §4.5 other than an
-    /// integer literal and a `const` with a literal value (W9-03).
-    FlowConstExprs: Language, "computing the value of a constant expression in a flow (a bound of a `par` or `par~`, a delay length, the maximum of a `vdelay~`)",
-        Some("write it as an integer literal, or as a `const` whose value is an integer literal");
     /// R-501, §11.4: the ring of `MAX + 1` elements, until the check of the
     /// size of a state (E0409, S-88 (3), W9-04).
     HugeRing: Language, "a state of more elements than `U32` counts (the ring of a `vdelay~` whose `MAX` is the largest `U32`)", None;

@@ -1,0 +1,130 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§11.3", "§11.4", "§11.5", "§11.9", "§6.6", "§18.1"]
+
+// E0419: the places of a flow that hold a size (the length of a delay line and the maximum of a `vdelay~`, the ends of a `par` and a `par~`, the N of `.down~` and `.up~`, and the N of a derived
+// clock `at (sample / N)`, in an expression and in the declaration of a port) are constant expressions that are computed at compile time as a length of a type is (§4.5: "値はコンパイル時に評価し" and
+// "溢れとゼロ除算は、その式の位置で E0419", §11.4, §11.5, §11.9, §11.3). An overflow (`ONE - 2` of `U32`, `BIG + 1`) and a division by zero (`TWO / ZERO`) in one of them are E0419 at that expression
+// (§6.6), the same as in a length of an array. One error per flow, so each place is a flow of its own. The values that are computed and are out of range (`ONE - 1`, E0808, E0807) are errors of the check
+// of the flow (flow_const_difference_e0808.onsa, flow_const_computed_range.onsa), a different stage of the diagnostics from E0419 of an evaluation (§18.1), so they are other files.
+
+const ZERO: U32 = 0
+const ONE: U32 = 1
+const TWO: U32 = 2
+const BIG: U32 = 4294967295
+
+flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+flow thru(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// ---------------------------------------------------------------- the length of a delay and the maximum of a vdelay
+
+pub flow delay_subtraction(x: F32 at sample) -> F32 at sample {
+  delay~(x, ONE - 2) //~ E0419
+}
+
+pub flow delay_subtraction_with_an_init(x: F32 at sample) -> F32 at sample {
+  delay~(x, ONE - 2, 0.5) //~ E0419
+}
+
+pub flow delay_addition_overflows(x: F32 at sample) -> F32 at sample {
+  delay~(x, BIG + 1) //~ E0419
+}
+
+pub flow delay_product_overflows(x: F32 at sample) -> F32 at sample {
+  delay~(x, BIG * 2) //~ E0419
+}
+
+pub flow delay_division_by_zero(x: F32 at sample) -> F32 at sample {
+  delay~(x, TWO / ZERO) //~ E0419
+}
+
+pub flow delay_remainder_by_zero(x: F32 at sample) -> F32 at sample {
+  delay~(x, TWO % ZERO) //~ E0419
+}
+
+pub flow vdelay_subtraction(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, ONE - 2) //~ E0419
+}
+
+pub flow vdelay_division_by_zero(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, ONE / ZERO, 0.5) //~ E0419
+}
+
+// ---------------------------------------------------------------- the ends of a par and a par~
+
+pub flow par_subtraction(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< ONE - 2 { //~ E0419
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_start_subtraction(x: F32 at sample) -> F32 at sample {
+  let ys = par i in ONE - 2 ..< 2 { //~ E0419
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_closed_division_by_zero(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..= TWO / ZERO { //~ E0419
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_tilde_subtraction(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< ONE - 2 { //~ E0419
+    prev~(x * F32.round_from(i))
+  }
+  ys[0]
+}
+
+// ---------------------------------------------------------------- the N of a modifier
+
+pub flow down_subtraction(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(ONE - 2) at sample //~ E0419
+}
+
+pub flow up_addition_overflows(x: F32 at sample) -> F32 at sample {
+  thru~(x).up~(BIG + 1).down~(2) //~ E0419
+}
+
+pub flow down_after_a_modifier(p: F32 at block, c: Bool at block) -> F32 at sample {
+  lp~(p).when~(c).down~(TWO / ZERO) at sample //~ E0419
+}
+
+// ---------------------------------------------------------------- the N of a derived clock
+
+pub flow clock_subtraction(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / (ONE - 2)) //~ E0419
+  a at sample
+}
+
+pub flow clock_division_by_zero(p: F32 at block, x: F32 at sample) -> F32 at sample {
+  let a = p at (sample / (TWO / ZERO)) //~ E0419
+  x + (a at sample)
+}
+
+// The N of the declaration of a port, which a conversion flow writes (§11.9).
+flow slow_input_subtraction(x: F32 at (sample / (ONE - 2))) -> F32 at sample { //~ E0419
+  x at sample
+}
+
+// ---------------------------------------------------------------- the values that fit: no error
+
+pub flow fine(x: F32 at sample, p: F32 at block) -> F32 at sample {
+  let a = delay~(x, TWO * TWO - TWO)
+  let b = delay~(x, BIG - BIG + 2, 0.5)
+  let ys = par i in ONE - 1 ..< TWO {
+    x * F32.round_from(i)
+  }
+  let c = lp~(p).down~(TWO * TWO) at sample
+  let d = p at (sample / (TWO * TWO))
+  a + b + ys[0] + c + (d at sample)
+}

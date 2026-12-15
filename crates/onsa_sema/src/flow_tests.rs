@@ -437,17 +437,18 @@ fn par_ranges() {
     // Not read by the modes (a local is no constant): no move happens in a
     // `par` head, unlike a `for` head (R-194).
     assert_eq!(par("[F32; 2]", "0..<n.min(2)"), vec![Code::E0417]);
-    // The forms of §4.5 that this version does not compute: E0200 until
-    // W9-03 (R-195); a prefix `-` on a `U32` is E0401 (S-228).
-    assert_eq!(par("[F32; 4]", "0..<3 + 1"), vec![Code::E0200]);
-    assert_eq!(par("[F32; 4]", "0..<(2 * 2)"), vec![Code::E0200]);
+    // Arithmetic in a constant expression (§4.5, R-195); a prefix `-` on a `U32` is E0401 (S-228).
+    assert_eq!(par("[F32; 4]", "0..<3 + 1"), vec![]);
+    assert_eq!(par("[F32; 4]", "0..<(2 * 2)"), vec![]);
     assert_eq!(par("[F32; 4]", "(0)..<(4)"), vec![]);
     assert_eq!(par("[F32; 3]", "-1..<2"), vec![Code::E0401]);
     assert_eq!(par("[F32; 2]", "0..<n + 1"), vec![Code::E0417]);
     let computed = "const N: U32 = 2\nconst M: U32 = N * 2\npub flow f(x: F32 at sample) -> [F32; 4] at sample {\n  par i in 0..<M { x }\n}\n";
-    assert_eq!(codes(computed), vec![Code::E0200]);
+    let a = ok(computed);
+    assert_eq!(a.needs.len(), 1);
+    assert_eq!(a.needs[0].key.def, def(&a, "M"));
     let delay = "const N: U32 = 4\npub flow f(x: F32 at sample) -> F32 at sample {\n  delay~(x, N + 1)\n}\n";
-    assert_eq!(codes(delay), vec![Code::E0200]);
+    assert!(matches!(top_kind(flow(&ok(delay), "f"), 0), PlanKind::Delay { n: 5, .. }));
     // The names of the leaves are resolved first (§18.1): a name that is not
     // declared is E0302, a function is no constant (E0417).
     let g = "pub fn g() -> U32 { 3 }\npub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  par i in 0..<g + 1 { x }\n}\n";

@@ -1,0 +1,149 @@
+// onsa.toml
+// [test]
+// spec = ["§18.1", "§4.5", "§6.6", "§11.4", "§11.5", "§11.9", "§11.3", "§15.2"]
+
+// W9-12 B4/t, R-500 (1), R-510, M4 2.1 (the cases of the waiting). The failures of the compile-time evaluation have no value, and a size of a flow that reads one has no diagnostic of its own
+// (§18.1: the use of a failed part gets no diagnostic; §6.6: a constant whose initializer panics, and a cycle of constants that `const N: U32 = n_of()` makes, are errors at the
+// constant and have no value). An initializer that panics is E0419 at the initializer, however many sizes read the constant, directly or through another constant or a function.
+// A cycle through a function that runs a flow is E0312 at the constant, once (§6.6: "初期化式から届く範囲（§15.2。処理系が生成する関数を含み、評価がその道を通るかは見ない）の関数と
+// flow が読む定数も、初期化式が読む定数に数える"): the function runs the flow by `init` and `process`, by `render`, or through another flow that calls it, and the flow has a size
+// that reads the constant (`delay~(x, N)`), so the size is not read before the constant has a value and the cycle is reported: the diagnostics are the ones of the constants
+// and the flows that are in the cycle have none (no E0200, no error of the flow stage, no internal error). The errors of the stages of the names and of the types are another file:
+// flow_const_failed_silent.onsa, because the diagnostics of this stage are not given while a unit of the package has an error of those (§18.1).
+
+const ZERO: U32 = 0
+
+const UNDER: U32 = ZERO - 1 //~ E0419
+
+const DIVIDED: U32 = 10 / ZERO //~ E0419
+
+fn give_up(n: U32) -> U32 {
+  if n > 3 {
+    panic("too big")
+  } else {
+    n
+  }
+}
+
+const GIVES_UP: U32 = give_up(9) //~ E0419
+
+const FINE: U32 = give_up(2)
+
+fn twice(x: U32) -> U32 {
+  x * 2
+}
+
+const READS_UNDER: U32 = UNDER + 1
+
+const READS_VIA_A_FUNCTION: U32 = twice(DIVIDED)
+
+flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.5
+}
+
+// ---------------------------------------------------------------- the sizes that read a constant whose evaluation panicked
+
+pub flow delay_of_an_overflow(x: F32 at sample) -> F32 at sample {
+  delay~(x, UNDER)
+}
+
+pub flow delay_of_a_reader(x: F32 at sample) -> F32 at sample {
+  delay~(x, READS_UNDER, 0.5)
+}
+
+pub flow delay_of_a_division(x: F32 at sample) -> F32 at sample {
+  delay~(x, DIVIDED + 1)
+}
+
+pub flow vdelay_of_a_panic(x: F32 at sample, d: F32 at sample) -> F32 at sample {
+  vdelay~(x, d, GIVES_UP)
+}
+
+pub flow par_end_of_a_reader_through_a_function(x: F32 at sample) -> F32 at sample {
+  let ys = par i in 0 ..< READS_VIA_A_FUNCTION {
+    x * F32.round_from(i)
+  }
+  ys[0]
+}
+
+pub flow par_tilde_end_of_an_overflow(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< UNDER {
+    prev~(x * F32.round_from(i))
+  }
+  ys[0]
+}
+
+pub flow down_of_a_panic(p: F32 at block) -> F32 at sample {
+  lp~(p).down~(GIVES_UP) at sample
+}
+
+pub flow clock_of_a_division(p: F32 at block) -> F32 at sample {
+  let a = p at (sample / DIVIDED)
+  a at sample
+}
+
+flow slow_input_of_a_reader(x: F32 at (sample / READS_UNDER)) -> F32 at sample {
+  x at sample
+}
+
+// ---------------------------------------------------------------- the cycles through a function that runs a flow
+
+// The function runs the flow `echo` by `init` and `process`, and `echo` has a length that reads `N`.
+const N: U32 = n_of() //~ E0312
+
+pub fn n_of() -> U32 {
+  let xs: [F32; 1] = [1.0]
+  var ys: [F32; 1] = [0.0]
+  var s = echo.init(8.0)
+  echo.process(inout s, xs, inout ys)
+  3
+}
+
+pub flow echo(x: F32 at sample) -> F32 at sample {
+  delay~(x, N)
+}
+
+// The function runs the flow `comb` by `render`, and `comb` has a `par~` that reads `M`.
+const M: U32 = m_of() //~ E0312
+
+fn m_of() -> U32 uses {Alloc} {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let o = comb.render(xs, 8.0)
+  if o.out[0] == 0.0 { 2 } else { 3 }
+}
+
+pub flow comb(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< M {
+    prev~(x * F32.round_from(i))
+  }
+  ys[0]
+}
+
+// The function runs a flow that calls the flow with the maximum that reads `P`.
+const P: U32 = p_of() //~ E0312
+
+fn p_of() -> U32 {
+  let xs: [F32; 1] = [1.0]
+  var ys: [F32; 1] = [0.0]
+  var s = outer.init(8.0)
+  outer.process(inout s, xs, inout ys)
+  4
+}
+
+pub flow outer(x: F32 at sample) -> F32 at sample {
+  inner~(x) * 0.5
+}
+
+flow inner(x: F32 at sample) -> F32 at sample {
+  vdelay~(x, x, P)
+}
+
+// A flow that calls the flows of the cycles: it has no diagnostic either.
+pub flow calls_the_flows_of_the_cycles(x: F32 at sample) -> F32 at sample {
+  echo~(x) + comb~(x) + outer~(x)
+}
+
+// The constant that is fine, for contrast: its flow and the flow that calls it have no diagnostic.
+pub flow delay_of_a_fine_constant(x: F32 at sample) -> F32 at sample {
+  delay~(x, FINE)
+}

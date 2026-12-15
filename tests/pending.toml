@@ -299,34 +299,6 @@ note = "@param の値の関連定数が W9-03 まで E0200（W7-13 U4b）。型�
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/flow_const_neg_until_w9_03.onsa"
-reasons = ["S-228", "S-132", "R-195"]
-until = "W9-12"
-note = "flow の定数式の評価: ONE - 2 は E0419、ONE - 1 は E0808、計算した長さは W9-03 まで E0200（FlowConstExprs）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/flow_delay_const_expression_w9_03.onsa"
-reasons = ["R-195"]
-until = "W9-12"
-note = "遅延の長さの定数式（TWO - 1、TWO + 1）の値が W9-03 まで E0200（FlowConstExprs）。`flow_delay_one.onsa` から W7-06 U2/t で分けた"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_clock/derived_clock_const_expressions_w9_03.onsa"
-reasons = ["S-1077"]
-until = "W9-12"
-note = "導くクロックの N の算術（`(sample / (K * 2))`）。N の値は W9-03 まで E0200（FlowConstExprs）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
-reasons = ["S-1077"]
-until = "W9-12"
-note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/module/target_std_c_buf_drop.onsa"
 reasons = ["R-138", "S-1339"]
 until = "W10-01"
