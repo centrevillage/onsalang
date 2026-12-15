@@ -1,0 +1,90 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§12.5", "§15.1"]
+
+// R-503, R-153: the value of a `const` does not depend on the order of the declarations, on the module that
+// declares it or on the one that is read first (§6.6). The two chains of the package read through three
+// modules each: `a` reads `b` reads `c` (the module that reads is the first of the names), and `z` reads `y`
+// reads `x` (the one that reads is the last), and in each module a `const` is declared above the one
+// that it reads. (Two modules cannot read each other's constants, because the `use`s would be a cycle: E0310,
+// §15.1.) The values are worked out by hand and are in the comments.
+//   c: C2 = 10, C1 = C2 + 1 = 11, C3 = C1 * 2 = 22
+//   b: B2 = C3 + 1 = 23, B1 = B2 + C1 = 34
+//   a: A2 = 5, A1 = B1 + B2 + A2 = 62
+//   x: X1 = 3, X2 = 21
+//   y: Y2 = X2 + 30 = 51, Y1 = Y2 - X1 = 48
+//   z: Z2 = Y2 - Y1 = 3, Z1 = Y1 + Y2 + Z2 = 102
+// The tests read the top of a chain first, the bottom first, and a `const` of the middle first.
+use a.A1
+use b.B1
+use c.{C1, C3}
+use x.X2
+use z.{Z1, Z2}
+
+test "the top of the first chain is read first" {
+  assert A1 == 62
+  assert B1 == 34
+  assert C3 == 22
+}
+
+test "the bottom of the second chain is read first" {
+  assert X2 == 21
+  assert Z2 == 3
+  assert Z1 == 102
+}
+
+test "a const in the middle is read first" {
+  assert B1 == 34
+  assert C1 == 11
+  assert A1 == 62
+}
+
+// ------------------------------------ the constants of one module, read before they are declared
+
+pub struct Pair {
+  lo: U32,
+  hi: U32,
+}
+
+// The reads of a `const` that is declared below, in the forms of a `const` initializer.
+const TOTAL: U32 = HALF + HALF + LAST
+
+const HALF: U32 = LAST / 2
+
+const LAST: U32 = 8
+
+const TABLE: [U32; 3] = [FIRST, LAST, FIRST + LAST]
+
+const FIRST: U32 = 3
+
+const PAIR: Pair = Pair { lo: FIRST, hi: LAST }
+
+const MAYBE: Option[U32] = Some(LAST)
+
+const VIA_FN: U32 = read_later() + 1
+
+fn read_later() -> U32 {
+  LATE + 1
+}
+
+const LATE: U32 = 41
+
+const FROM_ASSOCIATED: U32 = Pair.WIDE * 2
+
+impl Pair {
+  const WIDE: U32 = LAST + FIRST
+}
+
+test "a const that reads the ones that are declared below it" {
+  assert TOTAL == 16
+  assert HALF == 4
+  assert TABLE[0] == 3
+  assert TABLE[1] == 8
+  assert TABLE[2] == 11
+  assert PAIR.lo == 3
+  assert PAIR.hi == 8
+  assert MAYBE.unwrap() == 8
+  assert VIA_FN == 43
+  assert FROM_ASSOCIATED == 22
+}

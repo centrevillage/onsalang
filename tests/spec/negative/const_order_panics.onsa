@@ -1,0 +1,155 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§3.4"]
+
+// R-503, R-153: whether the compile-time evaluation of the initializer of a `const` panics (E0419, at the
+// initializer) does not depend on the order of the declarations (§6.6). A `const` that is read before it
+// is declared has the value that its initializer evaluates to, as the one that is declared first. Each
+// block is the same set of declarations twice: the reader above the `const` that it reads, and below it.
+// The panic is the reader's own operation (the negation of `I32.MIN`, the subtraction below zero), a
+// division by a `const` that is zero, and a panic in a `const` in the middle of a chain: the `const`s
+// that read it need its value, so the evaluation of each panics too, in either order (the markers of the
+// readers of a `const` that panicked, in the chains and `FROM_ASSOCIATED`, are what the evaluation reports; the spec
+// does not yet say whether such a reader is reported at all).
+// Each initializer is on one line, so the marker is at the initializer. The lines without a marker are the
+// same forms with a value that does not panic.
+
+// ------------------------------------------- the reader's own operation panics
+
+const NEG_ABOVE: I32 = -MIN_BELOW   //~ E0419
+
+const MIN_BELOW: I32 = I32.MIN
+
+const MIN_ABOVE: I32 = I32.MIN
+
+const NEG_BELOW: I32 = -MIN_ABOVE   //~ E0419
+
+const NEG_ABOVE_FINE: I32 = -MAX_BELOW
+
+const MAX_BELOW: I32 = I32.MAX
+
+const MAX_ABOVE: I32 = I32.MAX
+
+const NEG_BELOW_FINE: I32 = -MAX_ABOVE
+
+const UNDER_ABOVE: U32 = ONE_BELOW - 2   //~ E0419
+
+const ONE_BELOW: U32 = 1
+
+const ONE_ABOVE: U32 = 1
+
+const UNDER_BELOW: U32 = ONE_ABOVE - 2   //~ E0419
+
+const OVER_ABOVE: U8 = BIG_BELOW + 1   //~ E0419
+
+const BIG_BELOW: U8 = 255
+
+const BIG_ABOVE: U8 = 255
+
+const OVER_BELOW: U8 = BIG_ABOVE + 1   //~ E0419
+
+const DIVIDED_ABOVE: U32 = 7 / ZERO_BELOW   //~ E0419
+
+const ZERO_BELOW: U32 = 0
+
+const ZERO_ABOVE: U32 = 0
+
+const DIVIDED_BELOW: U32 = 7 / ZERO_ABOVE   //~ E0419
+
+const DIVIDED_ABOVE_FINE: U32 = 6 / TWO_BELOW
+
+const TWO_BELOW: U32 = 2
+
+const TWO_ABOVE: U32 = 2
+
+const DIVIDED_BELOW_FINE: U32 = 6 / TWO_ABOVE
+
+// ------------------------------------------ a panic in the middle of a chain
+
+// The chain is declared from the last `const` to the first. LOW_A panics, and the two `const`s above it
+// read it, so the evaluation of each of the three panics.
+const TOP_A: U32 = MID_A + 1   //~ E0419
+
+const MID_A: U32 = LOW_A + 1   //~ E0419
+
+const LOW_A: U32 = BASE_A - 1   //~ E0419
+
+const BASE_A: U32 = 0
+
+// The same chain, declared from the first `const` to the last.
+const BASE_B: U32 = 0
+
+const LOW_B: U32 = BASE_B - 1   //~ E0419
+
+const MID_B: U32 = LOW_B + 1   //~ E0419
+
+const TOP_B: U32 = MID_B + 1   //~ E0419
+
+// The same chain, with the middle one declared after both ends.
+const TOP_C: U32 = MID_C + 1   //~ E0419
+
+const BASE_C: U32 = 0
+
+const MID_C: U32 = LOW_C + 1   //~ E0419
+
+const LOW_C: U32 = BASE_C - 1   //~ E0419
+
+// The chains whose `const`s do not panic.
+const TOP_D: U32 = MID_D + 1
+
+const MID_D: U32 = LOW_D + 1
+
+const LOW_D: U32 = BASE_D + 1
+
+const BASE_D: U32 = 0
+
+const BASE_E: U32 = 5
+
+const LOW_E: U32 = BASE_E - 1
+
+const MID_E: U32 = LOW_E + 1
+
+const TOP_E: U32 = MID_E + 1
+
+// ------------------------------- a function, an array and an associated `const` that read it
+
+fn bump(x: U8) -> U8 {
+  x + 1
+}
+
+const VIA_FN_ABOVE: U8 = bump(TOP_U8_BELOW)   //~ E0419
+
+const TOP_U8_BELOW: U8 = 255
+
+const TOP_U8_ABOVE: U8 = 255
+
+const VIA_FN_BELOW: U8 = bump(TOP_U8_ABOVE)   //~ E0419
+
+const VIA_FN_FINE: U8 = bump(LOW_U8_BELOW)
+
+const LOW_U8_BELOW: U8 = 254
+
+const IN_AN_ARRAY_ABOVE: [U32; 2] = [1, ONE_BELOW - 2]   //~ E0419
+
+const IN_AN_ARRAY_BELOW: [U32; 2] = [1, ONE_ABOVE - 2]   //~ E0419
+
+pub struct Gauge {
+  level: U32,
+}
+
+// `Gauge.FLOOR` is read by a `const` above the `impl`, and it reads one that is declared below it.
+const FROM_ASSOCIATED: U32 = Gauge.FLOOR + 1   //~ E0419
+
+impl Gauge {
+  const FLOOR: U32 = LIMIT_BELOW - 5   //~ E0419
+
+  const CEILING: U32 = LIMIT_BELOW + 5
+}
+
+const LIMIT_BELOW: U32 = 3
+
+const FROM_CEILING: U32 = Gauge.CEILING + 1
+
+pub fn exported() -> U32 {
+  TOP_D + TOP_E
+}

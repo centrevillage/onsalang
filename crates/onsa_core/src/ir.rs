@@ -422,6 +422,9 @@ pub struct Module {
     pub types: Vec<TypeDef>,
     pub consts: Vec<ConstDef>,
     pub fns: Vec<FnDef>,
+    /// Dependencies just after lowering, including any extension for soft.
+    /// Folding and the rewrite after evaluation do not update this graph.
+    pub graph: crate::ItemGraph,
     /// Implementations of transcendental primitives for the interpreter (§13.4).
     pub soft: BTreeMap<(MathFn, FloatKind), FnId>,
     /// Panic messages, by `MsgId`.

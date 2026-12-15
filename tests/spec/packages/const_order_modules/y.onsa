@@ -1,0 +1,6 @@
+// The middle of the second chain: Y1 reads Y2 below it and X1 of the other module.
+use x.{X1, X2}
+
+pub const Y1: U32 = Y2 - X1
+
+pub const Y2: U32 = X2 + 30

@@ -1,0 +1,5 @@
+// The bottom of the second chain: the modules that it reads are the ones before it in the order of the names.
+
+pub const X1: U32 = 3
+
+pub const X2: U32 = X1 * 7

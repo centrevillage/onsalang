@@ -1,0 +1,269 @@
+//! Static dependencies of the lowered items (§6.6, §15.2, S-173).
+//! Walk each body once, including branches a later fold may remove.
+
+use std::collections::HashSet;
+
+use onsa_diag::Span;
+
+use crate::ir::*;
+use crate::prim::Prim;
+use crate::walk::{self, Child, Part, Role};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Reads,
+    Calls,
+    Takes,
+    Drops,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Edge {
+    to: u32,
+    kind: Kind,
+    span: Span,
+}
+
+/// Nodes are numbered as added. Binding soft can append both functions
+/// and constants without moving a node or revisiting a body.
+#[derive(Clone, Debug, Default)]
+pub struct ItemGraph {
+    pub(crate) fn_node: Vec<u32>,
+    pub(crate) const_node: Vec<u32>,
+    out: Vec<Vec<Edge>>,
+    pub(crate) uses: Vec<Vec<(Prim, Span)>>,
+}
+
+impl ItemGraph {
+    /// The items as written in Core. Only lowering adds the interpreter's
+    /// implicit calls to soft, with `extend` after binding it.
+    pub(crate) fn of(m: &Module) -> Self {
+        let mut graph = Self::default();
+        graph.add_items(m);
+        graph
+    }
+
+    fn add_items(&mut self, m: &Module) {
+        let (fs, cs) = (self.fn_node.len(), self.const_node.len());
+        let mut nodes = self.out.len() as u32..;
+        self.fn_node.extend(nodes.by_ref().take(m.fns.len() - fs));
+        self.const_node.extend(nodes.take(m.consts.len() - cs));
+        for f in &m.fns[fs..] {
+            let mut item = Item::new(self);
+            if let Some(b) = &f.body {
+                item.block(b);
+            }
+            let (out, uses) = item.finish();
+            self.out.push(out);
+            self.uses.push(uses);
+        }
+        for c in &m.consts[cs..] {
+            let mut item = Item::new(self);
+            item.expr(&c.init);
+            let (out, uses) = item.finish();
+            self.out.push(out);
+            self.uses.push(uses);
+        }
+    }
+
+    /// Include the helpers and constants of soft, and link math uses in
+    /// both the original and the newly lowered items.
+    pub(crate) fn extend(&mut self, m: &Module) {
+        self.add_items(m);
+        for (out, uses) in self.out.iter_mut().zip(&self.uses) {
+            let mut linked = HashSet::new();
+            for &(ref prim, span) in uses {
+                if let Prim::Math(f, k) = *prim
+                    && let Some(&g) = m.soft.get(&(f, k))
+                    && linked.insert(g)
+                {
+                    out.push(Edge { to: self.fn_node[g.0 as usize], kind: Kind::Calls, span });
+                }
+            }
+        }
+    }
+
+    /// Iterative even on long chains of calls and constant reads.
+    pub(crate) fn reach(&self, mut stack: Vec<u32>, follow_drops: bool) -> Vec<bool> {
+        let mut seen = vec![false; self.out.len()];
+        while let Some(node) = stack.pop() {
+            let i = node as usize;
+            if !seen[i] {
+                seen[i] = true;
+                stack.extend(self.out[i].iter().filter(|e| follow_drops || e.kind != Kind::Drops).map(|e| e.to));
+            }
+        }
+        seen
+    }
+
+    /// Tarjan numbers sinks first. Group by component in linear time,
+    /// keeping constant id order inside each component.
+    pub fn const_order(&self) -> Vec<ConstId> {
+        let adj: Vec<_> = self.out.iter().map(|es| es.iter().map(|e| e.to as usize).collect()).collect();
+        let (component, _) = onsa_sema::cyclic(&adj);
+        let mut groups = vec![Vec::new(); adj.len()];
+        for (i, &node) in self.const_node.iter().enumerate() {
+            groups[component[node as usize]].push(ConstId(i as u32));
+        }
+        groups.into_iter().flatten().collect()
+    }
+}
+
+/// The dependencies of one item, in walk order. Recurse only within
+/// the item (V-22), visiting statements too for the implicit drops.
+struct Item<'a> {
+    graph: &'a ItemGraph,
+    out: Vec<Edge>,
+    uses: Vec<(Prim, Span)>,
+}
+
+impl<'a> Item<'a> {
+    fn new(graph: &'a ItemGraph) -> Self {
+        Self { graph, out: Vec::new(), uses: Vec::new() }
+    }
+
+    fn finish(mut self) -> (Vec<Edge>, Vec<(Prim, Span)>) {
+        // Keep the first position of each kind of edge.
+        let mut seen = HashSet::new();
+        self.out.retain(|e| seen.insert((e.to, e.kind)));
+        (self.out, self.uses)
+    }
+
+    fn function(&mut self, g: FnId, kind: Kind, span: Span) {
+        self.out.push(Edge { to: self.graph.fn_node[g.0 as usize], kind, span });
+    }
+
+    fn block(&mut self, b: &Block) {
+        walk::block_children(b, Role::Read, &mut |part| match part {
+            Part::Value(e, _) => self.expr(e),
+            Part::Stmt(s) => {
+                if let StmtKind::Drop { via: Some(g), .. } = s.kind {
+                    self.function(g, Kind::Drops, s.span);
+                }
+                walk::stmt_children(s, &mut |c| self.child(c));
+            }
+        });
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        let span = e.span;
+        match &e.kind {
+            ExprKind::Const(c) => {
+                self.out.push(Edge { to: self.graph.const_node[c.0 as usize], kind: Kind::Reads, span });
+            }
+            ExprKind::Call { callee: Callee::Fn(g), .. } => self.function(*g, Kind::Calls, span),
+            ExprKind::FnRef(g) | ExprKind::Closure { fn_: g, .. } => self.function(*g, Kind::Takes, span),
+            ExprKind::Prim { prim, .. } => self.uses.push((prim.clone(), span)),
+            _ => {}
+        }
+        walk::expr_children(e, &mut |c| self.child(c));
+    }
+
+    fn child(&mut self, c: Child<'_>) {
+        match c {
+            Child::Expr(e, ..) => self.expr(e),
+            Child::Block(b, ..) => self.block(b),
+            Child::Place(p, role) => walk::place_children(p, role, &mut |c| self.child(c)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{core, core_opts};
+
+    #[test]
+    fn reads_a_constant_in_each_body_position() {
+        // One read per function so a second edge cannot mask a missed child.
+        let bodies = [
+            "C",
+            "let x = C\nx",
+            "let (x, y) = (C, 1)\nx + y",
+            "var x = 0\nx = C\nx",
+            "var a = [0; 2]\na[C] = 1\na[0]",
+            "var a = [0; 2]\na[id(C)] = 1\na[0]",
+            "var a = [S { x: 0 }; 2]\na[C].x = 1\na[0].x",
+            "for _ in C ..< 2 {}\n1",
+            "for _ in 0 ..< C {}\n1",
+            "var x = 0\nfor _ in 0 ..< 2 { x = x + C }\nx",
+            "if C > 0 { 1 } else { 2 }",
+            "if true { C } else { 2 }",
+            "if true { 1 } else { C }",
+            "match C { 0 => 1, _ => 2 }",
+            "match id(1) { 0 => C, _ => 2 }",
+            "match Some(C) { Some(x) => x, None => 0 }",
+            "if true { return C }\n1",
+            "[C, 1][0]",
+            "[1, 2][C]",
+            "[C; 2][0]",
+            "(C, 1).0",
+            "(S { x: C }).x",
+            "id(C)",
+            "[id, id][C].(1)",
+            "{ let _ = id(1)\nC }",
+            "var x = 0\nwhile x < C { x = x + 1 }\nx",
+            "var x = 0\nwhile x < 1 { x = x + C }\nx",
+            "assert C > 0\n1",
+            "if false && C > 0 { 1 } else { 2 }",
+            "if true || C > 0 { 1 } else { 2 }",
+            "C + 1",
+            "let _ = C as U64\n1",
+            "let a = par i in 0 ..< 2 { C + i }\na[0]",
+        ];
+        let mut src = String::from("const C: U32 = 1\npub struct S { x: U32 }\nfn id(x: U32) -> U32 { x }\n");
+        for (i, body) in bodies.iter().enumerate() {
+            src.push_str(&format!("fn f{i}() -> U32 {{\n{body}\n}}\n"));
+        }
+        let m = core(&src);
+        let graph = &m.graph;
+        let c = graph.const_node[m.consts.iter().position(|c| c.name == "t.C").unwrap()];
+        for (i, body) in bodies.iter().enumerate() {
+            let name = format!("t.f{i}");
+            let f = graph.fn_node[m.fns.iter().position(|f| f.name == name).unwrap()];
+            assert!(graph.out[f as usize].iter().any(|e| e.kind == Kind::Reads && e.to == c), "{name}: {body}");
+        }
+    }
+
+    #[test]
+    fn reads_through_a_call_and_takes_and_drops_are_distinct_edges() {
+        let m = core(
+            "const A: U32 = f()\nfn f() -> U32 { B + B }\nconst B: U32 = 1\n\
+             const F: fn() -> U32 = f\n\
+             pub struct H {\n  b: Buf[F32],\n}\n\
+             pub fn take(move h: H) uses {Alloc} {\n}\n",
+        );
+        let graph = &m.graph;
+        let function = |name| graph.fn_node[m.fns.iter().position(|f| f.name == name).unwrap()];
+        let constant = |name| graph.const_node[m.consts.iter().position(|c| c.name == name).unwrap()];
+        let edges = |n: u32| graph.out[n as usize].iter().map(|e| (e.kind, e.to)).collect::<Vec<_>>();
+        assert_eq!(edges(constant("t.A")), [(Kind::Calls, function("t.f"))]);
+        assert_eq!(edges(function("t.f")), [(Kind::Reads, constant("t.B"))]);
+        assert_eq!(edges(constant("t.F")), [(Kind::Takes, function("t.f"))]);
+        assert_eq!(edges(function("t.take")), [(Kind::Drops, function("__drop.N3_t.H"))]);
+        let order = graph.const_order();
+        let rank = |name| order.iter().position(|&id| m.const_(id).name == name).unwrap();
+        assert!(rank("t.B") < rank("t.A"));
+    }
+
+    #[test]
+    fn a_math_use_calls_soft_and_waits_for_its_constants() {
+        onsa_diag::stack::run(|| {
+            let m = core_opts(
+                "use std.math.{sin}\nconst S: F32 = sin(2.0)\n",
+                crate::LowerOptions {
+                    soft: crate::SoftFor::InterpRoots(crate::InterpRoots::Consts),
+                    ..Default::default()
+                },
+            );
+            let graph = &m.graph;
+            let s = graph.const_node[0] as usize;
+            let &[(Prim::Math(f, k), span)] = graph.uses[s].as_slice() else { panic!("expected sin") };
+            let to = graph.fn_node[m.soft[&(f, k)].0 as usize];
+            assert_eq!(graph.out[s], [Edge { to, kind: Kind::Calls, span }]);
+            let order = graph.const_order();
+            let rank = |name: &str| order.iter().position(|&id| m.const_(id).name.ends_with(name)).unwrap();
+            assert!(rank(".F32_PIO2_1") < rank("t.S"));
+        });
+    }
+}

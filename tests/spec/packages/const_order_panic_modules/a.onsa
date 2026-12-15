@@ -1,0 +1,13 @@
+// The top of the first chain: it reads the modules that come after it in the order of the names. What it reads
+// panics in `b`, and the `const`s that read it panic too (the same set of declarations as in the second chain).
+use b.{B_TOP, B_MID, B_FINE}
+use c.MIN_C
+
+pub const A_TOP: U32 = B_TOP + 1   //~ E0419
+
+pub const A_MID: U32 = B_MID + 1   //~ E0419
+
+pub const A_FINE: U32 = B_FINE + 1
+
+// The negation of the `I32.MIN` that another module declares (the module of the `const` is after this one).
+pub const A_NEG: I32 = -MIN_C   //~ E0419

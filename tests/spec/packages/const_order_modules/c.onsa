@@ -1,0 +1,7 @@
+// The bottom of the first chain of const_order_modules: C1 is declared above the C2 that it reads.
+
+pub const C1: U32 = C2 + 1
+
+pub const C2: U32 = 10
+
+pub const C3: U32 = C1 * 2

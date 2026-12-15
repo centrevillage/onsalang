@@ -1,0 +1,6 @@
+// The top of the first chain: it reads the modules that come after it in the order of the names.
+use b.{B1, B2}
+
+pub const A1: U32 = B1 + B2 + A2
+
+pub const A2: U32 = 5

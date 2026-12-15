@@ -1,0 +1,6 @@
+// The middle of the first chain: B1 reads B2, which is declared below it, and C1 and C3 of the other module.
+use c.{C1, C3}
+
+pub const B1: U32 = B2 + C1
+
+pub const B2: U32 = C3 + 1

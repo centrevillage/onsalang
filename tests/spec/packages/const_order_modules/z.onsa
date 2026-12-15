@@ -1,0 +1,6 @@
+// The top of the second chain.
+use y.{Y1, Y2}
+
+pub const Z1: U32 = Y1 + Y2 + Z2
+
+pub const Z2: U32 = Y2 - Y1

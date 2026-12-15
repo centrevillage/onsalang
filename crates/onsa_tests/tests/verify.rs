@@ -319,7 +319,7 @@ fn the_runner_reports_the_failure_of_every_stage() {
 /// user accepted as an internal error, W8-02). `folded`: each `const` after
 /// the one it reads, so the check folds the value of `C0` and lowering
 /// writes it whole; else before, and `C0` passes its value through a call,
-/// so the build-time evaluation writes it (`consts_stage`).
+/// so the build-time evaluation writes it (`onsa_interp::consts::evaluate`).
 fn const_chain(n: usize, folded: bool) -> String {
     let mut s: String = (0..n).map(|i| format!("pub struct S{i} {{\n  a: S{},\n}}\n", i + 1)).collect();
     s += &format!("pub struct S{n} {{\n  b: U32,\n}}\nfn pass(x: S0) -> S0 {{\n  x\n}}\n");

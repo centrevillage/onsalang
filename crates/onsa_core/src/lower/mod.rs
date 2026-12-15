@@ -318,18 +318,21 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
     lw.lower_worklist()?;
     // V-22 before any recursive walk, including reachability.
     let mut deep = crate::verify::depth::module(&lw.m);
+    if deep.is_ok() {
+        lw.m.graph = crate::ItemGraph::of(&lw.m);
+    }
     if let SoftFor::InterpRoots(entries) = opts.soft
         && deep.is_ok()
     {
         let mut roots = Vec::new();
-        entries.reach(&lw.m).walk(&lw.m, &mut |e| {
-            if let ExprKind::Prim { prim: Prim::Math(f, k), .. } = e.kind
+        for &(ref prim, span) in entries.uses(&lw.m) {
+            if let Prim::Math(f, k) = *prim
                 && !f.is_exact()
                 && !roots.iter().any(|&(g, t, _)| (g, t) == (f, k))
             {
-                roots.push((f, k, e.span));
+                roots.push((f, k, span));
             }
-        });
+        }
         // Append only after all user instances: their ids and the count of
         // §4.5 are independent of the interpreter's implementation.
         lw.instance_limit = None;
@@ -346,6 +349,11 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
         if !lw.m.soft.is_empty() {
             lw.lower_worklist()?;
             deep = crate::verify::depth::module(&lw.m);
+            if deep.is_ok() {
+                let mut graph = std::mem::take(&mut lw.m.graph);
+                graph.extend(&lw.m);
+                lw.m.graph = graph;
+            }
         }
     }
     let mut diagnostics = std::mem::take(&mut lw.unsupported);

@@ -1,0 +1,9 @@
+// The middle of the first chain: B_TOP reads B_MID, which is declared below it, and B_MID goes below
+// zero with the ZERO of the module `c`.
+use c.{ZERO, FINE_C}
+
+pub const B_TOP: U32 = B_MID + 1   //~ E0419
+
+pub const B_MID: U32 = ZERO - 1   //~ E0419
+
+pub const B_FINE: U32 = FINE_C + 1

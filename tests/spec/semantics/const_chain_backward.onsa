@@ -1,0 +1,277 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§12.5"]
+
+// R-153: a chain of 120 `const`s that is declared from the last to the first, each initializer of which
+// recurses to the depth of 120 calls and reads the previous `const` at the bottom. Reading a `const` is not
+// a call (§12.5, S-222), so the length of a chain has no limit, and the value of a `const` does not depend
+// on the order of the declarations or on the one that a test reads first (§6.6). The first test reads
+// C120, which is declared first: it needs C119, which needs C118, and so on down to C0, which is
+// declared last, so 120 initializers are in progress at once before any of them has a value. `dive` calls
+// itself 120 times (the limit of the depth is 128) with a long expression at each call (40 nested `match`es:
+// the expression has more depth than the length of the chain needs) and then calls the function that reads
+// the previous `const`. The values are worked out by hand: C0 = 1 and each `const` adds the 120 calls
+// (the `+ 1` of each), so Cn = 120 * n + 1.
+
+fn dive(k: U32, f: fn() -> U32) -> U32 {
+  match k {
+    0 => f.(),
+    _ => (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + (match k { 0 => 0, _ => 0 + dive(k - 1, f) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) + 1,
+  }
+}
+
+fn read120() -> U32 { C119 }
+const C120: U32 = dive(120, read120)
+fn read119() -> U32 { C118 }
+const C119: U32 = dive(120, read119)
+fn read118() -> U32 { C117 }
+const C118: U32 = dive(120, read118)
+fn read117() -> U32 { C116 }
+const C117: U32 = dive(120, read117)
+fn read116() -> U32 { C115 }
+const C116: U32 = dive(120, read116)
+fn read115() -> U32 { C114 }
+const C115: U32 = dive(120, read115)
+fn read114() -> U32 { C113 }
+const C114: U32 = dive(120, read114)
+fn read113() -> U32 { C112 }
+const C113: U32 = dive(120, read113)
+fn read112() -> U32 { C111 }
+const C112: U32 = dive(120, read112)
+fn read111() -> U32 { C110 }
+const C111: U32 = dive(120, read111)
+fn read110() -> U32 { C109 }
+const C110: U32 = dive(120, read110)
+fn read109() -> U32 { C108 }
+const C109: U32 = dive(120, read109)
+fn read108() -> U32 { C107 }
+const C108: U32 = dive(120, read108)
+fn read107() -> U32 { C106 }
+const C107: U32 = dive(120, read107)
+fn read106() -> U32 { C105 }
+const C106: U32 = dive(120, read106)
+fn read105() -> U32 { C104 }
+const C105: U32 = dive(120, read105)
+fn read104() -> U32 { C103 }
+const C104: U32 = dive(120, read104)
+fn read103() -> U32 { C102 }
+const C103: U32 = dive(120, read103)
+fn read102() -> U32 { C101 }
+const C102: U32 = dive(120, read102)
+fn read101() -> U32 { C100 }
+const C101: U32 = dive(120, read101)
+fn read100() -> U32 { C99 }
+const C100: U32 = dive(120, read100)
+fn read99() -> U32 { C98 }
+const C99: U32 = dive(120, read99)
+fn read98() -> U32 { C97 }
+const C98: U32 = dive(120, read98)
+fn read97() -> U32 { C96 }
+const C97: U32 = dive(120, read97)
+fn read96() -> U32 { C95 }
+const C96: U32 = dive(120, read96)
+fn read95() -> U32 { C94 }
+const C95: U32 = dive(120, read95)
+fn read94() -> U32 { C93 }
+const C94: U32 = dive(120, read94)
+fn read93() -> U32 { C92 }
+const C93: U32 = dive(120, read93)
+fn read92() -> U32 { C91 }
+const C92: U32 = dive(120, read92)
+fn read91() -> U32 { C90 }
+const C91: U32 = dive(120, read91)
+fn read90() -> U32 { C89 }
+const C90: U32 = dive(120, read90)
+fn read89() -> U32 { C88 }
+const C89: U32 = dive(120, read89)
+fn read88() -> U32 { C87 }
+const C88: U32 = dive(120, read88)
+fn read87() -> U32 { C86 }
+const C87: U32 = dive(120, read87)
+fn read86() -> U32 { C85 }
+const C86: U32 = dive(120, read86)
+fn read85() -> U32 { C84 }
+const C85: U32 = dive(120, read85)
+fn read84() -> U32 { C83 }
+const C84: U32 = dive(120, read84)
+fn read83() -> U32 { C82 }
+const C83: U32 = dive(120, read83)
+fn read82() -> U32 { C81 }
+const C82: U32 = dive(120, read82)
+fn read81() -> U32 { C80 }
+const C81: U32 = dive(120, read81)
+fn read80() -> U32 { C79 }
+const C80: U32 = dive(120, read80)
+fn read79() -> U32 { C78 }
+const C79: U32 = dive(120, read79)
+fn read78() -> U32 { C77 }
+const C78: U32 = dive(120, read78)
+fn read77() -> U32 { C76 }
+const C77: U32 = dive(120, read77)
+fn read76() -> U32 { C75 }
+const C76: U32 = dive(120, read76)
+fn read75() -> U32 { C74 }
+const C75: U32 = dive(120, read75)
+fn read74() -> U32 { C73 }
+const C74: U32 = dive(120, read74)
+fn read73() -> U32 { C72 }
+const C73: U32 = dive(120, read73)
+fn read72() -> U32 { C71 }
+const C72: U32 = dive(120, read72)
+fn read71() -> U32 { C70 }
+const C71: U32 = dive(120, read71)
+fn read70() -> U32 { C69 }
+const C70: U32 = dive(120, read70)
+fn read69() -> U32 { C68 }
+const C69: U32 = dive(120, read69)
+fn read68() -> U32 { C67 }
+const C68: U32 = dive(120, read68)
+fn read67() -> U32 { C66 }
+const C67: U32 = dive(120, read67)
+fn read66() -> U32 { C65 }
+const C66: U32 = dive(120, read66)
+fn read65() -> U32 { C64 }
+const C65: U32 = dive(120, read65)
+fn read64() -> U32 { C63 }
+const C64: U32 = dive(120, read64)
+fn read63() -> U32 { C62 }
+const C63: U32 = dive(120, read63)
+fn read62() -> U32 { C61 }
+const C62: U32 = dive(120, read62)
+fn read61() -> U32 { C60 }
+const C61: U32 = dive(120, read61)
+fn read60() -> U32 { C59 }
+const C60: U32 = dive(120, read60)
+fn read59() -> U32 { C58 }
+const C59: U32 = dive(120, read59)
+fn read58() -> U32 { C57 }
+const C58: U32 = dive(120, read58)
+fn read57() -> U32 { C56 }
+const C57: U32 = dive(120, read57)
+fn read56() -> U32 { C55 }
+const C56: U32 = dive(120, read56)
+fn read55() -> U32 { C54 }
+const C55: U32 = dive(120, read55)
+fn read54() -> U32 { C53 }
+const C54: U32 = dive(120, read54)
+fn read53() -> U32 { C52 }
+const C53: U32 = dive(120, read53)
+fn read52() -> U32 { C51 }
+const C52: U32 = dive(120, read52)
+fn read51() -> U32 { C50 }
+const C51: U32 = dive(120, read51)
+fn read50() -> U32 { C49 }
+const C50: U32 = dive(120, read50)
+fn read49() -> U32 { C48 }
+const C49: U32 = dive(120, read49)
+fn read48() -> U32 { C47 }
+const C48: U32 = dive(120, read48)
+fn read47() -> U32 { C46 }
+const C47: U32 = dive(120, read47)
+fn read46() -> U32 { C45 }
+const C46: U32 = dive(120, read46)
+fn read45() -> U32 { C44 }
+const C45: U32 = dive(120, read45)
+fn read44() -> U32 { C43 }
+const C44: U32 = dive(120, read44)
+fn read43() -> U32 { C42 }
+const C43: U32 = dive(120, read43)
+fn read42() -> U32 { C41 }
+const C42: U32 = dive(120, read42)
+fn read41() -> U32 { C40 }
+const C41: U32 = dive(120, read41)
+fn read40() -> U32 { C39 }
+const C40: U32 = dive(120, read40)
+fn read39() -> U32 { C38 }
+const C39: U32 = dive(120, read39)
+fn read38() -> U32 { C37 }
+const C38: U32 = dive(120, read38)
+fn read37() -> U32 { C36 }
+const C37: U32 = dive(120, read37)
+fn read36() -> U32 { C35 }
+const C36: U32 = dive(120, read36)
+fn read35() -> U32 { C34 }
+const C35: U32 = dive(120, read35)
+fn read34() -> U32 { C33 }
+const C34: U32 = dive(120, read34)
+fn read33() -> U32 { C32 }
+const C33: U32 = dive(120, read33)
+fn read32() -> U32 { C31 }
+const C32: U32 = dive(120, read32)
+fn read31() -> U32 { C30 }
+const C31: U32 = dive(120, read31)
+fn read30() -> U32 { C29 }
+const C30: U32 = dive(120, read30)
+fn read29() -> U32 { C28 }
+const C29: U32 = dive(120, read29)
+fn read28() -> U32 { C27 }
+const C28: U32 = dive(120, read28)
+fn read27() -> U32 { C26 }
+const C27: U32 = dive(120, read27)
+fn read26() -> U32 { C25 }
+const C26: U32 = dive(120, read26)
+fn read25() -> U32 { C24 }
+const C25: U32 = dive(120, read25)
+fn read24() -> U32 { C23 }
+const C24: U32 = dive(120, read24)
+fn read23() -> U32 { C22 }
+const C23: U32 = dive(120, read23)
+fn read22() -> U32 { C21 }
+const C22: U32 = dive(120, read22)
+fn read21() -> U32 { C20 }
+const C21: U32 = dive(120, read21)
+fn read20() -> U32 { C19 }
+const C20: U32 = dive(120, read20)
+fn read19() -> U32 { C18 }
+const C19: U32 = dive(120, read19)
+fn read18() -> U32 { C17 }
+const C18: U32 = dive(120, read18)
+fn read17() -> U32 { C16 }
+const C17: U32 = dive(120, read17)
+fn read16() -> U32 { C15 }
+const C16: U32 = dive(120, read16)
+fn read15() -> U32 { C14 }
+const C15: U32 = dive(120, read15)
+fn read14() -> U32 { C13 }
+const C14: U32 = dive(120, read14)
+fn read13() -> U32 { C12 }
+const C13: U32 = dive(120, read13)
+fn read12() -> U32 { C11 }
+const C12: U32 = dive(120, read12)
+fn read11() -> U32 { C10 }
+const C11: U32 = dive(120, read11)
+fn read10() -> U32 { C9 }
+const C10: U32 = dive(120, read10)
+fn read9() -> U32 { C8 }
+const C9: U32 = dive(120, read9)
+fn read8() -> U32 { C7 }
+const C8: U32 = dive(120, read8)
+fn read7() -> U32 { C6 }
+const C7: U32 = dive(120, read7)
+fn read6() -> U32 { C5 }
+const C6: U32 = dive(120, read6)
+fn read5() -> U32 { C4 }
+const C5: U32 = dive(120, read5)
+fn read4() -> U32 { C3 }
+const C4: U32 = dive(120, read4)
+fn read3() -> U32 { C2 }
+const C3: U32 = dive(120, read3)
+fn read2() -> U32 { C1 }
+const C2: U32 = dive(120, read2)
+fn read1() -> U32 { C0 }
+const C1: U32 = dive(120, read1)
+const C0: U32 = 1
+
+test "the last const of the chain is read first" {
+  assert C120 == 14401
+}
+
+test "a const in the middle of the chain" {
+  assert C60 == 7201
+}
+
+test "the first const of the chain" {
+  assert C1 == 121
+  assert C0 == 1
+}

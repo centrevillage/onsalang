@@ -1,0 +1,12 @@
+// The top of the second chain: it reads a module that is before it in the order of the names.
+use x.MIN_X
+use y.{Y_TOP, Y_MID, Y_FINE}
+
+pub const Z_TOP: U32 = Y_TOP + 1   //~ E0419
+
+pub const Z_MID: U32 = Y_MID + 1   //~ E0419
+
+pub const Z_FINE: U32 = Y_FINE + 1
+
+// The negation of the `I32.MIN` that another module declares (the module of the `const` is before this one).
+pub const Z_NEG: I32 = -MIN_X   //~ E0419

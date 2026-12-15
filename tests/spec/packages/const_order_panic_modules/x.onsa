@@ -1,0 +1,7 @@
+// The bottom of the second chain: the modules that it reads are the ones before it in the order of the names.
+
+pub const ZERO_X: U32 = 0
+
+pub const MIN_X: I32 = I32.MIN
+
+pub const FINE_X: U32 = 4

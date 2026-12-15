@@ -1,0 +1,7 @@
+// The bottom of the first chain of const_order_panic_modules. Its constants do not panic.
+
+pub const ZERO: U32 = 0
+
+pub const MIN_C: I32 = I32.MIN
+
+pub const FINE_C: U32 = 4

@@ -1,10 +1,11 @@
 //! Compile-time evaluation of the verified Core (§6.6).
 
-use onsa_core::{CTy, ConstId, Expr, ExprKind, Lit, Module, TyKind, TypeDefKind};
+use onsa_core::{CTy, Expr, ExprKind, Lit, Module, TyKind, TypeDefKind};
 use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
 use crate::{ArrayData, Failure, Interp, Value};
 
+/// Requires Core with its `Module.graph` built by `onsa_core::lower_with`.
 /// Each initializer is an entry at depth zero, including one first read
 /// by another initializer (§12.5). Keep the original module for all reads
 /// until the interpreter has finished. For now the values go back into
@@ -13,10 +14,18 @@ pub fn evaluate(module: &mut Module) -> Vec<Diagnostic> {
     let interp = Interp::new(module);
     let mut values = Vec::with_capacity(module.consts.len());
     let mut diagnostics = Vec::new();
-    for (i, c) in module.consts.iter().enumerate() {
+    let mut seen = vec![false; module.consts.len()];
+    for id in module.graph.const_order() {
+        let i = id.0 as usize;
+        let Some(c) = module.consts.get(i) else {
+            onsa_diag::internal::bug(None, format!("unknown constant {id:?} in evaluation order"));
+        };
         let span = c.init.span;
+        if std::mem::replace(&mut seen[i], true) {
+            onsa_diag::internal::bug(Some(span), format!("duplicate constant {id:?} in evaluation order"));
+        }
         let _scope = onsa_diag::internal::item_scope(span);
-        let value = interp.const_slot(ConstId(i as u32)).map_err(|s| Interp::failure_of(s, span));
+        let value = interp.const_slot(id).map_err(|s| Interp::failure_of(s, span));
         match value {
             Ok(slot) => match value_to_expr(module, &slot.borrow(), c.ty, span) {
                 Some(e) => values.push((i, e)),
@@ -30,6 +39,12 @@ pub fn evaluate(module: &mut Module) -> Vec<Diagnostic> {
             )),
             Err(Failure::Unsupported(u)) => diagnostics.push(u.diagnostic()),
         }
+    }
+    if let Some(i) = seen.iter().position(|&done| !done) {
+        onsa_diag::internal::bug(
+            Some(module.consts[i].init.span),
+            format!("constant {i} missing from evaluation order"),
+        );
     }
     drop(interp);
     for (i, e) in values {

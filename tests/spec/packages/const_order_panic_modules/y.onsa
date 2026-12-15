@@ -1,0 +1,8 @@
+// The middle of the second chain: Y_MID panics and Y_TOP, declared below it, reads it.
+use x.{ZERO_X, FINE_X}
+
+pub const Y_MID: U32 = ZERO_X - 1   //~ E0419
+
+pub const Y_TOP: U32 = Y_MID + 1   //~ E0419
+
+pub const Y_FINE: U32 = FINE_X + 1

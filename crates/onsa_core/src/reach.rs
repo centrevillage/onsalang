@@ -19,7 +19,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::ir::{Callee, ConstId, Expr, ExprKind, FnId, Module};
+use crate::ItemGraph;
+use crate::ir::{ConstId, Expr, FnId, Module};
 use crate::walk::{walk_block, walk_expr};
 
 /// What the roots reach, each in the order of its ids.
@@ -33,7 +34,7 @@ impl Reach {
     /// Every expression of what was reached, depth first: the bodies of the
     /// functions, then the initializers of the `const`s, each in the order of
     /// its ids. What looks for a form in the code a run reaches (the E0200 of
-    /// the interpreter, a transcendental primitive) walks it here.
+    /// the interpreter) walks it here.
     pub fn walk(&self, m: &Module, f: &mut dyn FnMut(&Expr)) {
         for &id in &self.fns {
             if let Some(b) = &m.fn_(id).body {
@@ -46,17 +47,22 @@ impl Reach {
     }
 }
 
-/// An item to visit.
-enum Item {
-    Fn(FnId),
-    Const(ConstId),
-}
-
-/// The functions and `const`s that `roots` reach in `m` (the roots
-/// included). Iterative over the items, so a long chain of calls or `const`s
-/// does not grow the stack; only the nesting of one expression does.
+/// Reachability in the supplied Core, including changes by folding and
+/// evaluation. The graph kept on the module predates those changes.
 pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
-    from_items(m, roots.iter().rev().map(|f| Item::Fn(*f)).collect())
+    let graph = ItemGraph::of(m);
+    let seen = graph.reach(roots.iter().map(|f| graph.fn_node[f.0 as usize]).collect(), false);
+    let reached = |&node: &u32| seen[node as usize];
+    Reach {
+        fns: graph.fn_node.iter().enumerate().filter(|(_, n)| reached(n)).map(|(i, _)| FnId(i as u32)).collect(),
+        consts: graph
+            .const_node
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| reached(n))
+            .map(|(i, _)| ConstId(i as u32))
+            .collect(),
+    }
 }
 
 /// The entries that will run in the interpreter (§6.6, §18.2).
@@ -69,48 +75,26 @@ pub enum InterpRoots {
 }
 
 impl InterpRoots {
-    pub(crate) fn reach(self, m: &Module) -> Reach {
-        let mut stack: Vec<_> = (0..m.consts.len()).map(|i| Item::Const(ConstId(i as u32))).collect();
+    /// Reached primitives in function then constant id order, to bind soft.
+    pub(crate) fn uses(self, m: &Module) -> impl Iterator<Item = &(crate::prim::Prim, onsa_diag::Span)> {
+        let graph = &m.graph;
+        let mut roots = graph.const_node.clone();
         if matches!(self, Self::ConstsAndTests) {
             for (i, f) in m.fns.iter().enumerate() {
                 if f.test.is_some() {
-                    stack.push(Item::Fn(FnId(i as u32)));
+                    roots.push(graph.fn_node[i]);
                 }
             }
         }
         if matches!(self, Self::ConstsAndFlows) {
-            stack.extend(m.flows.iter().flat_map(|flow| flow.fns.entries()).map(Item::Fn));
+            roots.extend(m.flows.iter().flat_map(|flow| flow.fns.entries()).map(|f| graph.fn_node[f.0 as usize]));
         }
-        from_items(m, stack)
+        let seen = graph.reach(roots, true);
+        graph
+            .fn_node
+            .iter()
+            .chain(&graph.const_node)
+            .filter(move |&&n| seen[n as usize])
+            .flat_map(|&n| &graph.uses[n as usize])
     }
-}
-
-fn from_items(m: &Module, mut stack: Vec<Item>) -> Reach {
-    let mut r = Reach::default();
-    while let Some(item) = stack.pop() {
-        let mut visit = |e: &Expr| match &e.kind {
-            // A value called adds none: the functions of its value do.
-            ExprKind::Call { callee: Callee::Fn(g), .. } | ExprKind::FnRef(g) => stack.push(Item::Fn(*g)),
-            ExprKind::Closure { fn_, .. } => stack.push(Item::Fn(*fn_)),
-            ExprKind::Const(c) => stack.push(Item::Const(*c)),
-            _ => {}
-        };
-        match item {
-            Item::Fn(f) => {
-                if !r.fns.insert(f) {
-                    continue;
-                }
-                if let Some(b) = &m.fn_(f).body {
-                    walk_block(b, &mut visit);
-                }
-            }
-            Item::Const(c) => {
-                if !r.consts.insert(c) {
-                    continue;
-                }
-                walk_expr(&m.const_(c).init, &mut visit);
-            }
-        }
-    }
-    r
 }
