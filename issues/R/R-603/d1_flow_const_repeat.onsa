@@ -1,0 +1,21 @@
+flow g(x: F32 at sample) -> F32 at sample {
+  let a: [F32; 3000000] = [0.5; 3000000]
+  x * a[7]
+}
+
+flow h(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^q, [1.0; 3000000])
+  let q = p
+  x * p[7]
+}
+
+test "t" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  var out: [F32; 2] = [0.0; 2]
+  var st = g.init(48000.0)
+  g.process(inout st, xs, inout out)
+  assert out[1] == 1.0
+  var st2 = h.init(48000.0)
+  h.process(inout st2, xs, inout out)
+  assert out[1] == 2.0
+}
