@@ -8,14 +8,17 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import guard  # noqa: E402
 import repo  # noqa: E402
 import work  # noqa: E402
 
 PREAMBLE = """## 始めに（あなたの定義）
 
-- あなたは Onsa の開発の担当 `onsa-{role}` です。まず `{tree}/.claude/agents/onsa-{role}.md` を読み、本文を自分の定義として従ってください（frontmatter は別の道具のためのもので無視してよい）。定義の「共通の規則」のとおり `{tree}/rules/README.md` を読み、自分の役割の行のファイルを読む。
+- あなたは Onsa の開発の担当 `onsa-{role}` です。まず `{agent}` を読み、本文を自分の定義として従ってください（frontmatter は別の道具のためのもので無視してよい）。定義の「共通の規則」のとおり `{tree}/rules/README.md` を読み、自分の役割の行のファイルを読む。
 - 規則の文の Claude Code に固有の言葉（Agent、SendMessage、フック、`handback/`、scratchpad、作業ツリーの `work.py sync`）はあなたに当たらない。`work.py sync` は回さない。git は読むだけ（コミット・`stash`・`checkout`・`reset`・`merge` をしない）。親が差分を写してコミットする。
 - gate は回さない（親が回す）。`onsa`・`onsa_cases`・`cargo test` の重い処理は `python3 -B {tree}/tools/guard.py run <GB> <秒> -- <命令>` で包む。並列は 4 まで。
+- cargo は作業ツリーの中でビルドしてよく、テストは絞って回す。
+- 決めた範囲の最小の形で作る。票に無い旗・出力・一般化・既にある所の作り替えを足さない。要ると思ったら作らずに報告の問いに。
 - 台本・出力・一時のファイルは `{out}` の下に置く（一時ファイルは `TMPDIR={out}/tmp`）。報告の名前のファイルは書かない。報告は最後の返答の本文に日本語で。
 
 """
@@ -24,16 +27,24 @@ PREAMBLE = """## 始めに（あなたの定義）
 def usage(args):
     thread = "-"
     inputs = cached = outputs = 0
-    with (args.out / "events.jsonl").open(encoding="utf-8") as events:
+    with (args.out / "events.jsonl").open("rb") as events:
         for line in events:
-            event = json.loads(line)
-            if event["type"] == "thread.started":
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "thread.started" and isinstance(event.get("thread_id"), str):
                 thread = event["thread_id"]
-            elif event["type"] == "turn.completed":
+            elif event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
                 tokens = event["usage"]
-                inputs += tokens["input_tokens"]
-                cached += tokens["cached_input_tokens"]
-                outputs += tokens["output_tokens"]
+                inp, hit, out = tokens.get("input_tokens"), tokens.get("cached_input_tokens"), tokens.get("output_tokens")
+                if not all(type(n) is int for n in (inp, hit, out)):
+                    continue
+                inputs += inp
+                cached += hit
+                outputs += out
     duration = ""
     record = args.out / "run.json"
     if record.exists():
@@ -45,15 +56,23 @@ def usage(args):
 
 def run(args):
     tree = work.worktree_of(repo.ROOT, args.worktree).resolve()
+    out = args.out.resolve()
+    if out.is_relative_to(tree):
+        raise ValueError(f"--out is inside the worktree: {out}")
+    agent = tree / f".claude/agents/onsa-{args.role}.md"
+    if not agent.is_file():
+        raise ValueError(f"missing role definition: {agent}")
+    body = args.ticket.read_text(encoding="utf-8")
     if subprocess.run([sys.executable, "-B", tree / "tools/work.py", "sync"], cwd=tree).returncode:
         return 1
-    out = args.out.resolve()
     (out / "tmp").mkdir(parents=True, exist_ok=True)
     ticket = out / "ticket_full.md"
-    intro = PREAMBLE.format(role=args.role, tree=tree, out=out)
-    ticket.write_text(intro + args.ticket.read_text(encoding="utf-8"), encoding="utf-8")
+    intro = PREAMBLE.format(role=args.role, agent=agent, tree=tree, out=out)
+    ticket.write_text(intro + body, encoding="utf-8")
+    final = out / "final.md"
+    final.unlink(missing_ok=True)
     command = ["codex", "exec", "-C", tree, "-s", "workspace-write", "--add-dir", out,
-               "-c", f"model_reasoning_effort={args.effort}", "-o", out / "final.md", "--json", "-"]
+               "-c", f"model_reasoning_effort={args.effort}", "-o", final, "--json", "-"]
     with ticket.open("rb") as src, (out / "events.jsonl").open("wb") as events, (out / "stderr.txt").open("wb") as err:
         start = time.time()
         code = subprocess.run(command, stdin=src, stdout=events, stderr=err).returncode
@@ -62,7 +81,7 @@ def run(args):
     if work.uncommitted(tree):
         work.wip(tree, f"WIP: codex {tree.name}")
     usage(args)
-    return code
+    return guard.exit_code(code)
 
 
 def run_args(p):

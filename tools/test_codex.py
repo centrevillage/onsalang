@@ -31,12 +31,16 @@ args = sys.argv[1:]
 tree = Path(args[args.index("-C") + 1])
 out = Path(args[args.index("--add-dir") + 1])
 assert Path(os.environ["MARK"]).exists() and (out / "tmp").is_dir()
+assert not (out / "final.md").exists()
 (out / "args").write_text(json.dumps(args))
 (out / "stdin").write_text(sys.stdin.read())
 Path(args[args.index("-o") + 1]).write_text("done")
 print("log", file=sys.stderr)
 print('{"type":"thread.started","thread_id":"abc"}')
 print('{"type":"turn.started"}')
+print('warning: not json')
+print('{"foo":1}')
+print('{"type":"turn.completed","usage":{"input_tokens":99}}')
 for i in (1, 2):
     print(json.dumps(dict(type="turn.completed", usage=dict(
         input_tokens=10*i, cached_input_tokens=4*i, output_tokens=i))))
@@ -65,10 +69,14 @@ class Codex(unittest.TestCase):
             tree = main / ".claude/worktrees/unit"
             (main / "tools").mkdir(parents=True)
             (main / "tools/work.py").write_text(SYNC)
+            agents = main / ".claude/agents"
+            agents.mkdir(parents=True)
+            for role in ("impl", "test"):
+                (agents / f"onsa-{role}.md").touch()
             git_in(main, "init", "-q", "-b", "dev")
             for key, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")):
                 git_in(main, "config", key, value)
-            git_in(main, "add", "tools")
+            git_in(main, "add", "tools", ".claude/agents")
             git_in(main, "commit", "-qm", "base")
             git_in(main, "worktree", "add", "-qb", "unit", str(tree))
             fake = root / "codex"
@@ -79,6 +87,11 @@ class Codex(unittest.TestCase):
                        CONFLICT="1", CODE="0", CHANGE="")
             args = ["run", str(tree), str(ticket), "--out", str(out)]
             with chdir(main), mock.patch.dict(os.environ, env), mock.patch.object(repo, "ROOT", main):
+                for invalid in (args[:-1] + [str(tree / "out")], args + ["--role", "foo"],
+                                args[:2] + [str(root / "missing")] + args[3:]):
+                    code, lines = quiet_out(codex.main, invalid)
+                    self.assertEqual((code, len(lines)), (1, 1))
+                    self.assertFalse((root / "sync").exists())
                 self.assertEqual(quiet_out(codex.main, args)[0], 1)
                 self.assertTrue((root / "sync").exists())
                 self.assertFalse((out / "args").exists())
@@ -104,7 +117,8 @@ class Codex(unittest.TestCase):
             self.assertEqual((out / "stdin").read_text(), full)
             self.assertTrue(full.startswith("## 始めに（あなたの定義）"))
             for part in (f"{tree}/.claude/agents/onsa-test.md", f"{tree}/rules/README.md",
-                         f"{tree}/tools/guard.py", f"TMPDIR={out}/tmp", "git は読むだけ"):
+                         f"{tree}/tools/guard.py", f"TMPDIR={out}/tmp", "git は読むだけ",
+                         "決めた範囲の最小の形で作る。", "cargo は作業ツリーの中でビルドしてよく、テストは絞って回す。"):
                 self.assertIn(part, full)
             self.assertTrue(full.endswith("\n\n" + ticket.read_text()))
             self.assertEqual((out / "final.md").read_text(), "done")

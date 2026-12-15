@@ -7,7 +7,7 @@ own, as tools/bg.py does) and every 0.05 s sums the resident memory of every pro
 pgid=,rss=`: the `ps` of macOS selects no group), so a command wrapped in another (`/usr/bin/time -l onsa …`,
 `sh -c …`) is measured whole, its children with it. Past max_gb or max_seconds it sends SIGKILL to the group
 (SIGKILL makes no crash report, rules/common.md 3.1); when the command ends, it kills what is left of the group.
-Where `ps` cannot start, guard reads the resident memory from the OS (libproc on macOS, /proc on Linux).
+Where `ps` fails or returns no output, guard reads the resident memory from the OS (libproc on macOS, /proc on Linux).
 It prints the whole output of the command (a long one goes to a file with `> file`), then a last line
 `guard: exit <code> peak <MB> MB <seconds> s`, with `killed (memory)` or `killed (time)` when it stopped it
 (the code is then -9). Its own exit is the code of the command, or 128 + 9 when it stopped it (as a shell
@@ -89,12 +89,14 @@ def group_rss_kb(pgid):
     if not use_ps:
         return os_rss_kb(pgid)
     try:
-        out = subprocess.run(["ps", "-A", "-o", "pgid=,rss="], capture_output=True, text=True).stdout
+        ps = subprocess.run(["ps", "-A", "-o", "pgid=,rss="], capture_output=True, text=True)
     except OSError:
+        ps = None
+    if ps is None or ps.returncode or not ps.stdout.strip():
         use_ps = False
         return os_rss_kb(pgid)
     total = 0
-    for line in out.splitlines():
+    for line in ps.stdout.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[0] == str(pgid) and parts[1].isdigit():
             total += int(parts[1])
@@ -166,7 +168,7 @@ def exit_code(code):
 C = repo.Command  # (add_arguments, run, roles, purpose, when, example); the help is `help` (repo.parse_command)
 COMMANDS = {
     "run": C(run_args, run, tuple(repo.ROLES),
-             "命令を、全てのプロセス（子と孫）の常駐メモリの合計と時間の上限の下で回し、超えたらグループごと SIGKILL で止める",
+             "命令を、全てのプロセス（子と孫）の常駐メモリの合計と時間の上限の下で回し、超えたらグループごと SIGKILL で止める。測れないときは組を止め、終了 2 と一行",
              "大きさで増える入力（長い式、深い入れ子、多数の形）を onsa や台本に渡すとき（`rules/common.md` 3.2、全ての役割）。`/usr/bin/time -l` で測るときは、その外側に置く",
              "guard.py run 2 120 -- /usr/bin/time -l target/debug/onsa check big.onsa"),
 }  # fmt: skip

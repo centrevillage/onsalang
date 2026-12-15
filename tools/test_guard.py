@@ -5,6 +5,7 @@ Alone: python3 -B tools/test_guard.py
 """
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -54,6 +55,7 @@ class Guard(unittest.TestCase):
 
     def test_ps_only_falls_back_once(self):
         with mock.patch.object(guard, "use_ps", True), mock.patch.object(guard.subprocess, "run") as ps:
+            ps.return_value.returncode = 0
             ps.return_value.stdout = " 7 100\n8 300\n7 22\n"
             self.assertEqual(guard.group_rss_kb(7), 122)
             ps.side_effect = PermissionError()
@@ -61,6 +63,30 @@ class Guard(unittest.TestCase):
                 self.assertEqual(guard.group_rss_kb(7), 72)
                 self.assertEqual(guard.group_rss_kb(7), 90)
             self.assertEqual(ps.call_count, 2)
+
+    def test_failed_or_empty_ps_uses_os(self):
+        for code, out in [(1, "7 100\n"), (0, "")]:
+            with mock.patch.object(guard, "use_ps", True), mock.patch.object(guard.subprocess, "run") as ps:
+                ps.return_value.returncode, ps.return_value.stdout = code, out
+                with mock.patch.object(guard, "os_rss_kb", return_value=72):
+                    self.assertEqual(guard.group_rss_kb(7), 72)
+                self.assertFalse(guard.use_ps)
+
+    def test_ps_and_os_rss_of_one_child(self):
+        script = "import sys; b = bytearray(32 << 20); print('ready', flush=True); sys.stdin.read()"
+        with subprocess.Popen([PY, "-c", script], start_new_session=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            self.assertEqual(child.stdout.readline(), b"ready\n")
+            try:
+                with mock.patch.object(guard, "use_ps", True):
+                    ps = guard.group_rss_kb(child.pid)
+                    if not guard.use_ps:
+                        self.skipTest("ps unavailable")
+                    rss = guard.os_rss_kb(child.pid)
+            except (OSError, AttributeError) as error:
+                self.skipTest(str(error))
+            self.assertGreater(ps, 0)
+            self.assertAlmostEqual(rss, ps, delta=max(ps * 0.1, 10 * 1024))
 
     def test_unreadable_memory_stops_the_command(self):
         with mock.patch.object(guard, "use_ps", False), mock.patch.object(
