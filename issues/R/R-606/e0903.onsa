@@ -1,0 +1,4 @@
+rt fn a() -> U32 { b() }
+rt fn b() -> U32 { a() }
+fn bad() -> U32 { true }
+test "t" { assert true }

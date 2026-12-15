@@ -1,0 +1,4 @@
+const A: U32 = f()
+fn f() -> U32 { A }
+fn bad() -> U32 { true }
+test "t" { assert true }
