@@ -1,0 +1,2 @@
+pub fn n(s: Str) -> U32 { s.len() }
+const UNDER: U32 = 0 - 1
